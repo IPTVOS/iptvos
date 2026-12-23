@@ -1,0 +1,235 @@
+package store
+
+import (
+	"context"
+	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/credit"
+	"github.com/jackc/pgx/v5"
+)
+
+// Package defines what a line gets and costs when a reseller creates or
+// extends it: duration, connections, bouquets and price in credits – and,
+// for the operator's own customers, a price in money (shop, renewals).
+type Package struct {
+	ID             int           `json:"id"`
+	Name           string        `json:"name"`
+	DurationDays   int           `json:"duration_days"`
+	MaxConnections int           `json:"max_connections"`
+	Credits        credit.Amount `json:"credits"`
+	IsTrial        bool          `json:"is_trial"`
+	Enabled        bool          `json:"enabled"`
+	SortOrder      int           `json:"sort_order"`
+	CreatedAt      time.Time     `json:"created_at"`
+	BouquetIDs     []int         `json:"bouquet_ids"`
+	LineCount      int           `json:"line_count"`
+	PriceCents     int           `json:"price_cents"` // price for customers (shop, renewal); 0 = not for sale
+	InShop         bool          `json:"in_shop"`     // offered in the shop and for renewals
+	// Shop presentation: category, "most popular", feature points (one per line).
+	ShopCategoryID *int   `json:"shop_category_id"`
+	Featured       bool   `json:"featured"`
+	Features       string `json:"features"`
+	// Checkout option: extra connections (price each for the package's duration; 0 = none).
+	ExtraConnCents int          `json:"extra_conn_cents"`
+	ExtraConnMax   int          `json:"extra_conn_max"`
+	Translations   Translations `json:"translations"` // name, features, badge, tagline
+	TrialHours     *int         `json:"trial_hours"`  // trial packages: runtime in hours (nil = duration_days)
+	// Shop presentation and who may buy.
+	Badge        string `json:"badge"`         // a pill on the card ("Best value"); featured without one shows "Most popular"
+	Tagline      string `json:"tagline"`       // a line under the name
+	CompareCents int    `json:"compare_cents"` // crossed-out price (0 = none)
+	FirstOnly    bool   `json:"first_only"`    // only for a customer's first paid order
+	RenewOnly    bool   `json:"renew_only"`    // only for renewals, not for new lines
+	// Prices in further currencies (cents by currency code; PriceCents is the
+	// base currency's) and the lowest price a reseller may ask in its storefront.
+	Prices    map[string]int `json:"prices"`
+	MinPrices map[string]int `json:"min_prices"`
+	// OrderURL: in a storefront that sells through another shop, where the
+	// package is ordered (not stored; "" = the checkout).
+	OrderURL string `json:"order_url,omitempty"`
+	// In a storefront (not stored): the periods it is sold for, or – one
+	// plan per period (ExpandPeriods) – the period this copy is (0 = its own
+	// term that is not whole months).
+	Periods []Period `json:"periods,omitempty"`
+	Months  int      `json:"months,omitempty"`
+}
+
+const packageSelect = `SELECT p.id, p.name, p.duration_days, p.max_connections, p.credits, p.is_trial, p.enabled,
+	p.sort_order, p.created_at,
+	COALESCE((SELECT array_agg(bouquet_id ORDER BY bouquet_id) FROM package_bouquets pb WHERE pb.package_id = p.id), '{}'),
+	(SELECT count(*) FROM users u WHERE u.package_id = p.id), p.price_cents, p.in_shop, p.shop_category_id, p.featured, p.features,
+	p.extra_conn_cents, p.extra_conn_max, p.translations, p.trial_hours, p.badge, p.tagline, p.compare_cents, p.first_only, p.renew_only, p.prices, p.min_prices
+	FROM packages p`
+
+func scanPackage(row interface{ Scan(...any) error }) (*Package, error) {
+	var p Package
+	var b []int32
+	if err := row.Scan(&p.ID, &p.Name, &p.DurationDays, &p.MaxConnections, &p.Credits, &p.IsTrial, &p.Enabled,
+		&p.SortOrder, &p.CreatedAt, &b, &p.LineCount, &p.PriceCents, &p.InShop, &p.ShopCategoryID, &p.Featured, &p.Features, &p.ExtraConnCents, &p.ExtraConnMax, &p.Translations, &p.TrialHours, &p.Badge, &p.Tagline, &p.CompareCents, &p.FirstOnly, &p.RenewOnly, &p.Prices, &p.MinPrices); err != nil {
+		return nil, mapErr(err)
+	}
+	if p.Prices == nil {
+		p.Prices = map[string]int{}
+	}
+	if p.MinPrices == nil {
+		p.MinPrices = map[string]int{}
+	}
+	p.BouquetIDs = make([]int, len(b))
+	for i, v := range b {
+		p.BouquetIDs[i] = int(v)
+	}
+	return &p, nil
+}
+
+func (s *Store) ListPackages(ctx context.Context, onlyEnabled bool) ([]Package, error) {
+	rows, err := s.pool.Query(ctx, packageSelect+` WHERE NOT $1 OR p.enabled ORDER BY p.is_trial DESC, p.sort_order, p.duration_days, p.id`, onlyEnabled)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Package{}
+	for rows.Next() {
+		p, err := scanPackage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) PackageByID(ctx context.Context, id int) (*Package, error) {
+	return scanPackage(s.pool.QueryRow(ctx, packageSelect+` WHERE p.id = $1`, id))
+}
+
+type PackageInput struct {
+	Name           *string
+	DurationDays   *int
+	MaxConnections *int
+	Credits        *credit.Amount
+	IsTrial        *bool
+	Enabled        *bool
+	BouquetIDs     *[]int
+	PriceCents     *int
+	InShop         *bool
+	// Shop: category (0 = none), featured, feature points.
+	ShopCategoryID *int
+	Featured       *bool
+	Features       *string
+	ExtraConnCents *int
+	ExtraConnMax   *int
+	Translations   Translations // nil = unchanged
+	TrialHours     *int         // 0 = none (runtime in days)
+	Badge          *string
+	Tagline        *string
+	CompareCents   *int
+	FirstOnly      *bool
+	RenewOnly      *bool
+	Prices         map[string]int // nil = unchanged
+	MinPrices      map[string]int // nil = unchanged
+}
+
+// SavePackage creates (id == 0) or updates a package.
+func (s *Store) SavePackage(ctx context.Context, id int, in PackageInput) (*Package, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if id == 0 {
+		err = tx.QueryRow(ctx, `
+			INSERT INTO packages (name, duration_days, max_connections, credits, is_trial, enabled, sort_order, price_cents, in_shop)
+			VALUES ($1, $2, COALESCE($3, 1), COALESCE($4, 0), COALESCE($5, false), COALESCE($6, true),
+			        (SELECT COALESCE(max(sort_order), 0) + 1 FROM packages), COALESCE($7, 0), COALESCE($8, false))
+			RETURNING id`, in.Name, in.DurationDays, in.MaxConnections, in.Credits, in.IsTrial, in.Enabled, in.PriceCents, in.InShop).Scan(&id)
+		if err == nil {
+			err = setPackageShop(ctx, tx, id, in)
+		}
+	} else {
+		var tag interface{ RowsAffected() int64 }
+		tag, err = tx.Exec(ctx, `
+			UPDATE packages SET name = COALESCE($2, name), duration_days = COALESCE($3, duration_days),
+				max_connections = COALESCE($4, max_connections), credits = COALESCE($5, credits),
+				is_trial = COALESCE($6, is_trial), enabled = COALESCE($7, enabled),
+				price_cents = COALESCE($8, price_cents), in_shop = COALESCE($9, in_shop)
+			WHERE id = $1`, id, in.Name, in.DurationDays, in.MaxConnections, in.Credits, in.IsTrial, in.Enabled, in.PriceCents, in.InShop)
+		if err == nil {
+			err = setPackageShop(ctx, tx, id, in)
+		}
+		if err == nil && tag.RowsAffected() == 0 {
+			return nil, ErrNotFound
+		}
+	}
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if in.TrialHours != nil {
+		if _, err := tx.Exec(ctx, `UPDATE packages SET trial_hours = NULLIF($2, 0) WHERE id = $1`, id, *in.TrialHours); err != nil {
+			return nil, mapErr(err)
+		}
+	}
+	if in.Prices != nil || in.MinPrices != nil {
+		if _, err := tx.Exec(ctx, `UPDATE packages SET prices = COALESCE($2, prices), min_prices = COALESCE($3, min_prices) WHERE id = $1`, id, in.Prices, in.MinPrices); err != nil {
+			return nil, mapErr(err)
+		}
+	}
+	if in.BouquetIDs != nil {
+		ids := make([]int32, len(*in.BouquetIDs))
+		for i, v := range *in.BouquetIDs {
+			ids[i] = int32(v)
+		}
+		if err := followPackageBouquets(ctx, tx, "package_bouquets", "package_id", id, ids); err != nil { // its lines follow (pkgfollow.go)
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM package_bouquets WHERE package_id = $1`, id); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO package_bouquets (package_id, bouquet_id)
+			SELECT $1, unnest($2::int[]) ON CONFLICT DO NOTHING`, id, ids); err != nil {
+			return nil, mapErr(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	if in.BouquetIDs != nil {
+		s.lists.invalidate() // the lines' bouquets may have followed
+	}
+	return s.PackageByID(ctx, id)
+}
+
+// ShopPackages are the packages customers can buy or renew with (enabled,
+// in the shop, with a price, no trial).
+func (s *Store) ShopPackages(ctx context.Context) ([]Package, error) {
+	all, err := s.ListPackages(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	out := []Package{}
+	for _, p := range all {
+		if p.InShop && p.PriceCents > 0 && !p.IsTrial {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) DeletePackage(ctx context.Context, id int) error {
+	return s.exec1(ctx, `DELETE FROM packages WHERE id = $1`, id)
+}
+
+// setPackageShop stores the shop presentation of a package (nil = unchanged;
+// category 0 = none).
+func setPackageShop(ctx context.Context, tx pgx.Tx, id int, in PackageInput) error {
+	if in.ShopCategoryID == nil && in.Featured == nil && in.Features == nil && in.ExtraConnCents == nil && in.ExtraConnMax == nil && in.Translations == nil {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE packages SET
+		shop_category_id = CASE WHEN $2::int IS NULL THEN shop_category_id ELSE NULLIF($2, 0) END,
+		featured = COALESCE($3, featured), features = COALESCE($4, features),
+		extra_conn_cents = COALESCE($5, extra_conn_cents), extra_conn_max = COALESCE($6, extra_conn_max),
+		translations = COALESCE($7, translations), badge = COALESCE($8, badge), tagline = COALESCE($9, tagline),
+		compare_cents = COALESCE($10, compare_cents), first_only = COALESCE($11, first_only), renew_only = COALESCE($12, renew_only) WHERE id = $1`,
+		id, in.ShopCategoryID, in.Featured, in.Features, in.ExtraConnCents, in.ExtraConnMax, in.Translations, in.Badge, in.Tagline, in.CompareCents, in.FirstOnly, in.RenewOnly)
+	return mapErr(err)
+}

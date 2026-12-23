@@ -1,0 +1,289 @@
+// Package vod runs the VOD library on the main server: metadata from TMDB
+// and the libraries' automatic categories. The titles come from the 2.0
+// stream servers' imports and from remote libraries (URLs); the player API
+// reads them through package catalog.
+package vod
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/secure"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/tmdb"
+	"github.com/IPTVOS/iptvos/panel/internal/vod/catalog"
+)
+
+const (
+	tmdbKeyField = "tmdb_api_key_enc"
+)
+
+type Service struct {
+	st   *store.Store
+	box  *secure.Box
+	log  *i18n.Logger
+	http *http.Client
+
+	tmMu   sync.Mutex
+	tm     *tmdb.Client
+	tmKey  string
+	tmRate int
+	// limits: TMDB requests per second and the periodic refresh in days
+	// (Settings; nil: 10 per second, no refresh)
+	limits atomic.Pointer[func() (rate, refreshDays int)]
+	wake   chan struct{}
+	meta   atomic.Int64 // items processed by the current metadata run
+
+	*catalog.Catalog // what the player API reads: catalogs and play links
+}
+
+func New(st *store.Store, box *secure.Box, log *i18n.Logger) *Service {
+	return &Service{Catalog: catalog.New(st), st: st, box: box, log: log, http: &http.Client{Timeout: 30 * time.Second}, wake: make(chan struct{}, 1)}
+}
+
+func (s *Service) Seal(v string) string { return s.box.Seal(v) }
+
+// errNoMatch is final: TMDB knows nothing under this title / id. Everything
+// else (network, 5xx, 429) is temporary and retried.
+var errNoMatch = errors.New("no TMDB match")
+
+// ---- metadata -----------------------------------------------------------------------------
+
+func (s *Service) client(ctx context.Context) *tmdb.Client {
+	sealed, _ := s.st.Setting(ctx, tmdbKeyField, "")
+	key := ""
+	if sealed != "" {
+		key, _ = s.box.Open(sealed)
+	}
+	rate, _ := s.Limits()
+	s.tmMu.Lock()
+	defer s.tmMu.Unlock()
+	if key != s.tmKey || rate != s.tmRate {
+		if s.tm != nil {
+			s.tm.Close() // workers still holding the old client finish their calls (Close does not block them)
+			s.tm = nil
+		}
+		s.tmKey, s.tmRate = key, rate
+		if key != "" {
+			s.tm = tmdb.New(key, rate)
+		}
+	}
+	return s.tm
+}
+
+// SetLimits gives the TMDB rate and the periodic refresh (Settings).
+func (s *Service) SetLimits(f func() (rate, refreshDays int)) { s.limits.Store(&f) }
+
+// Limits: TMDB requests per second (default 10) and the refresh in days (0 = off).
+func (s *Service) Limits() (rate, refreshDays int) {
+	rate = 10
+	if f := s.limits.Load(); f != nil {
+		r, d := (*f)()
+		if r > 0 {
+			rate = r
+		}
+		refreshDays = d
+	}
+	return rate, refreshDays
+}
+
+// SetTMDBKey validates and stores the API key ("" removes it).
+func (s *Service) SetTMDBKey(ctx context.Context, key string) error {
+	key = strings.TrimSpace(key)
+	if key != "" {
+		c := tmdb.New(key, 5)
+		defer c.Close()
+		if err := c.Check(ctx); err != nil {
+			return err
+		}
+		key = s.box.Seal(key)
+	}
+	if err := s.st.SetSetting(ctx, tmdbKeyField, key); err != nil {
+		return err
+	}
+	s.Wake()
+	return nil
+}
+
+func (s *Service) TMDBConfigured(ctx context.Context) bool { return s.client(ctx) != nil }
+
+// TMDB returns the client for searches from the panel (nil without key).
+func (s *Service) TMDB(ctx context.Context) *tmdb.Client { return s.client(ctx) }
+
+// Wake starts the metadata worker now.
+func (s *Service) Wake() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Service) MetadataProcessed() int64 { return s.meta.Load() }
+
+// RunMetadata fills metadata for new items (8 in parallel, rate-limited).
+func (s *Service) RunMetadata(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	var refreshed time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-s.wake:
+		}
+		c := s.client(ctx)
+		if c == nil {
+			continue
+		}
+		// the optional periodic refresh: titles fetched more than N days ago, hourly
+		if _, days := s.Limits(); days > 0 && time.Since(refreshed) >= time.Hour {
+			refreshed = time.Now()
+			if _, err := s.st.QueueStaleMetadata(ctx, days); err != nil {
+				s.log.Warn("log.metadata_refresh_failed", "error", err.Error())
+			}
+		}
+		for ctx.Err() == nil {
+			items, err := s.st.PendingMetadata(ctx, 64)
+			if err != nil || len(items) == 0 {
+				break
+			}
+			var wg sync.WaitGroup
+			work := make(chan store.PendingItem)
+			stop := atomic.Bool{}
+			var settled atomic.Int64 // items that got metadata or a final "no match"
+			for range 8 {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					for it := range work {
+						err := s.fill(ctx, c, it)
+						switch {
+						case err == nil, errors.Is(err, tmdb.ErrNotFound), errors.Is(err, errNoMatch):
+							settled.Add(1)
+							if err != nil {
+								_ = s.st.ItemMetadataFailed(ctx, it.ID, err.Error())
+							}
+						case errors.Is(err, tmdb.ErrUnauthorized):
+							stop.Store(true)
+							continue
+						default:
+							// Timeouts, 5xx, rate limits: the item stays pending and is
+							// tried again later; the text is shown meanwhile.
+							_ = s.st.ItemMetadataRetry(ctx, it.ID, err.Error())
+						}
+						s.meta.Add(1)
+					}
+				}()
+			}
+			for _, it := range items {
+				work <- it
+			}
+			close(work)
+			wg.Wait()
+			s.Invalidate()
+			if stop.Load() {
+				s.log.Warn("log.tmdb_key_invalid")
+				break
+			}
+			if settled.Load() == 0 {
+				break // TMDB is not answering: wait for the next tick instead of hammering it
+			}
+		}
+	}
+}
+
+func (s *Service) fill(ctx context.Context, c *tmdb.Client, it store.PendingItem) error {
+	tv := it.Kind == "series"
+	id := it.TMDB
+	var err error
+	if id == 0 && it.IMDB != "" {
+		id, err = c.Find(ctx, it.IMDB, "imdb_id", tv)
+	}
+	if id == 0 && tv && it.TVDB > 0 {
+		id, err = c.Find(ctx, fmt.Sprint(it.TVDB), "tvdb_id", true)
+	}
+	if id == 0 {
+		var res []tmdb.SearchResult
+		res, err = c.Search(ctx, it.Title, it.Year, tv, it.Language)
+		if err != nil {
+			return err
+		}
+		id = pick(res, it.Title, it.Year)
+	}
+	if id == 0 {
+		if err == nil || errors.Is(err, tmdb.ErrNotFound) {
+			err = errNoMatch
+		}
+		return err
+	}
+	d, err := c.Details(ctx, id, tv, it.Language)
+	if err != nil {
+		return err
+	}
+	m := store.ItemMetadata{TMDB: d.ID, IMDB: d.IMDB, TVDB: d.TVDB, Title: d.Title, OriginalTitle: d.OriginalTitle,
+		Overview: d.Overview, Poster: d.Poster, Backdrop: d.Backdrop, Genres: d.Genres, GenreIDs: d.GenreIDs, Rating: d.Rating, Runtime: d.Runtime,
+		Actors: strings.Join(d.Actors, ", "), Director: d.Director, Trailer: d.Trailer}
+	if m.Genres == nil {
+		m.Genres = []string{}
+	}
+	if t, err := time.Parse("2006-01-02", d.ReleaseDate); err == nil {
+		m.ReleaseDate = &t
+		m.Year = t.Year()
+	}
+	if err := s.st.SaveItemMetadata(ctx, it.ID, m); err != nil {
+		return err
+	}
+	if tv {
+		seasons, _ := s.st.ItemSeasons(ctx, it.ID)
+		for _, n := range seasons {
+			eps, err := c.Season(ctx, d.ID, n, it.Language)
+			if err != nil {
+				continue
+			}
+			metas := make([]store.EpisodeMeta, 0, len(eps))
+			for _, e := range eps {
+				em := store.EpisodeMeta{Season: e.Season, Episode: e.Episode, Title: e.Title, Overview: e.Overview, Still: e.Still, Runtime: e.Runtime}
+				if t, err := time.Parse("2006-01-02", e.AirDate); err == nil {
+					em.AirDate = &t
+				}
+				metas = append(metas, em)
+			}
+			_ = s.st.SaveEpisodeMeta(ctx, it.ID, metas)
+		}
+	}
+	return nil
+}
+
+// pick prefers an exact title + year match, then the same year, then the first hit.
+func pick(res []tmdb.SearchResult, title string, year int) int {
+	if len(res) == 0 {
+		return 0
+	}
+	norm := func(s string) string {
+		return strings.ToLower(strings.Join(strings.FieldsFunc(s, func(r rune) bool {
+			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r > 127)
+		}), ""))
+	}
+	t := norm(title)
+	for _, r := range res {
+		if norm(r.DisplayTitle()) == t && (year == 0 || r.Year() == year) {
+			return r.ID
+		}
+	}
+	if year > 0 {
+		for _, r := range res {
+			if r.Year() == year {
+				return r.ID
+			}
+		}
+	}
+	return res[0].ID
+}

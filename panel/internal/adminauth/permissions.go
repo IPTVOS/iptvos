@@ -1,0 +1,115 @@
+package adminauth
+
+import (
+	"strings"
+)
+
+// Staff accounts with the role "staff" get rights per area of the panel
+// instead of all of them: none, read or write. The area of a request comes
+// from its API path; paths without an area are refused (safe default).
+
+// Areas lists the permission areas in display order.
+var Areas = []string{"lines", "channels", "vod", "support", "connections", "servers", "accounts", "billing", "storefronts", "settings", "audit"}
+
+// areaOfPrefix maps /api/admin/<prefix>/… to areas. "monitor" (dashboard,
+// statistics) is readable by every staff account.
+var areaOfPrefix = map[string][]string{
+	"dashboard": {"monitor"}, "stats": {"monitor"}, "statistics": {"monitor"}, "health": {"monitor"}, "inbox": {"monitor"},
+	"features": {"monitor"}, "docs": {"monitor"}, // the plan's features and the release notes: read by every page
+	"lines": {"lines"}, "packages": {"lines"}, "customers": {"lines"}, "restream": {"lines"},
+	"newsletters": {"lines"}, "newsletter-templates": {"lines"}, // the newsletter goes to the customers
+	"streams": {"channels"}, "categories": {"channels"}, "bouquets": {"channels"}, "providers": {"channels"},
+	"epg": {"channels"}, "logos": {"channels"}, "import": {"channels"},
+	"adult": {"vod"}, "vod": {"vod"}, "titles": {"vod"}, "playout": {"vod"},
+	"lookup":   {"vod", "support"}, // title search: answering requests
+	"requests": {"support"}, "reports": {"support"}, "tickets": {"support"},
+	"connections": {"connections"},
+	"system":      {"servers"}, "servers": {"servers"}, "engine": {"servers"}, "ops-incidents": {"servers"},
+	"accounts": {"accounts"}, "reseller-reports": {"accounts"}, "reseller-groups": {"accounts"}, "webhooks": {"settings"},
+	"billing": {"billing"}, "shop": {"billing"},
+	"storefronts": {"storefronts", "billing"}, "storefront-demo-images": {"storefronts", "billing"}, "storefront-settings": {"storefronts", "billing"}, // the shops: their own right, or the payments'
+	"settings": {"settings"}, "apps": {"settings"}, "integrations": {"settings"}, "notify": {"settings"}, "logs": {"settings"}, "netguard": {"settings"}, "maintenance": {"settings"},
+	"vpn": {"settings"}, "domains": {"settings"}, "security": {"settings"}, "origin": {"settings"}, "email-guard": {"settings"},
+	"mail-settings": {"settings"}, "mail-templates": {"settings"}, "status-clips": {"settings"}, "tools": {"settings"},
+	"audit": {"audit"},
+}
+
+// areaOfV1 maps /api/v1/<prefix>/… (Reseller API v1) to areas.
+var areaOfV1 = map[string][]string{
+	"ping": {"monitor"}, "credits": {"monitor"}, "lines": {"lines"}, "packages": {"lines"},
+	"whmcs-module": {"lines"}, "storefront": {"storefronts", "billing"}, "sso": {"lines"},
+	"resellers": {"accounts"}, "connections": {"connections"},
+}
+
+// AreasOf returns the areas an admin API path belongs to (nil = none).
+func AreasOf(path string) []string {
+	if rest, ok := strings.CutPrefix(path, "/api/v1/"); ok {
+		prefix, _, _ := strings.Cut(rest, "/")
+		return areaOfV1[prefix]
+	}
+	rest, ok := strings.CutPrefix(path, "/api/admin/")
+	if !ok {
+		return nil
+	}
+	prefix, _, _ := strings.Cut(rest, "/")
+	return areaOfPrefix[prefix]
+}
+
+// ValidPermission reports whether a permission value is known.
+func ValidPermission(v string) bool { return v == "" || v == "none" || v == "read" || v == "write" }
+
+// staffAllows checks a staff account's permissions for a request.
+func staffAllows(perms map[string]string, path string, write bool) bool {
+	for _, area := range AreasOf(path) {
+		if area == "monitor" {
+			if !write {
+				return true
+			}
+			continue
+		}
+		switch perms[area] {
+		case "write":
+			return true
+		case "read":
+			if !write {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Sees reports whether the account may read an area (staff with custom rights:
+// its own right; every other role: yes). For what a response may include, such
+// as a menu count; the routes themselves are checked by area in the middleware.
+func (p *Principal) Sees(area string) bool {
+	if p == nil {
+		return false
+	}
+	if p.Role != "staff" || p.Admin == nil {
+		return true
+	}
+	v := p.Admin.Permissions[area]
+	return v == "read" || v == "write"
+}
+
+// cleanPermissions validates area rights and drops "none" entries.
+func cleanPermissions(in map[string]string) (map[string]string, string) {
+	known := map[string]bool{}
+	for _, a := range Areas {
+		known[a] = true
+	}
+	out := map[string]string{}
+	for area, v := range in {
+		if !known[area] {
+			return nil, "unknown area " + area
+		}
+		if !ValidPermission(v) {
+			return nil, "permission must be none, read or write"
+		}
+		if v == "read" || v == "write" {
+			out[area] = v
+		}
+	}
+	return out, ""
+}

@@ -1,0 +1,13 @@
+# The WHMCS module a panel release ships (scripts/release.sh): a release of
+# github.com/IPTVOS/whmcs-module, its source (IPT-602). The release fetches
+# https://github.com/IPTVOS/whmcs-module/releases/download/v<version>/iptvos-whmcs-<version>.zip,
+# refuses it unless its SHA-256 is this one, and signs that checksum with the
+# release key for the module's one-click update.
+#
+# A new module version: its scripts/release.sh <version> --publish prints the
+# line. api_version is the panel API version the module knows
+# (lib/Service.php API_VERSION); internal/apiv1's test holds it to the
+# panel's, the release checks the zip has it.
+#
+# name          version  api_version  sha256
+iptvos-whmcs    1.1.0    2            af0262e4ebe8f2eaaae34708ace4295cef37fd359ee8ad2abe284f586ece636e

@@ -1,0 +1,379 @@
+// Package hls is the stream agent's classic HLS output (RFC 8216, MPEG-TS
+// segments): a segmenter that cuts a channel's output at its start points
+// into segment files, a live playlist over the newest segments, and a slate
+// that keeps the playlist moving through a source gap.
+//
+// Rules:
+//   - a segment starts at a start point (PAT, PMT, keyframe) of the channel
+//     output: one GOP, or several whole GOPs while they are shorter than
+//     MinSegment; a joint always starts a new segment
+//   - EXT-X-TARGETDURATION is the longest segment so far, rounded up; it
+//     never goes down while the output runs
+//   - the playlist holds Window segments; segment files live in Dir (meant
+//     to be on tmpfs), stay Linger segments longer after they leave the
+//     playlist, and are deleted then; Dir is removed when the output ends
+//   - a joint, a jump of the segmenter's reader, and both ends of a slate
+//     get EXT-X-DISCONTINUITY; media and discontinuity sequence only go up
+//   - no data for SlateAfter: slate segments follow in real time until the
+//     channel has a start point again
+package hls
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/buffer"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
+)
+
+// Options of an output.
+type Options struct {
+	Dir          string        // segment files; created, and removed when the output ends
+	Window       int           // segments in the playlist; at least 6 (default 6)
+	Linger       int           // segments kept as files after they left the playlist (default Window)
+	MinSegment   time.Duration // shorter GOPs are joined into one segment (default 2 s)
+	MaxSegment   time.Duration // a GOP longer than this is cut off; the next segment starts at the next start point (default 30 s)
+	SlateAfter   time.Duration // no data this long starts the slate (default 2 s)
+	SlatePicture time.Duration // picture interval of the slate (default 500 ms, rounded to the channel's frame duration)
+	FirstSeq     uint64        // media sequence of the first segment (continuing an earlier output)
+	FirstDisc    uint64        // discontinuity sequence at the start
+	Carry        *Window       // the window of the same channel's output before an agent upgrade (carry.go)
+	Log          *slog.Logger
+}
+
+func (o Options) withDefaults() Options {
+	if o.Window < 6 {
+		o.Window = 6
+	}
+	if o.Linger <= 0 {
+		o.Linger = o.Window
+	}
+	d := func(v *time.Duration, def time.Duration) {
+		if *v <= 0 {
+			*v = def
+		}
+	}
+	d(&o.MinSegment, 2*time.Second)
+	d(&o.MaxSegment, 30*time.Second)
+	d(&o.SlateAfter, 2*time.Second)
+	d(&o.SlatePicture, 500*time.Millisecond)
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
+	return o
+}
+
+func ticks(d time.Duration) int64 { return int64(d / (time.Second / ts.ClockHz)) }
+
+// Segment is one segment of the output.
+type Segment struct {
+	Seq      uint64
+	Duration int64 // 90 kHz
+	Disc     bool  // EXT-X-DISCONTINUITY before it
+	Slate    bool
+	Size     int64
+	path     string
+}
+
+// Status is a snapshot of an output.
+type Status struct {
+	Ready                 bool
+	Slate                 bool    // slate segments are being written
+	Segments              int     // in the playlist
+	MediaSequence         uint64  // of the first segment in the playlist
+	DiscontinuitySequence uint64  // of the first segment in the playlist
+	TargetDuration        int     // seconds
+	SegmentSeconds        float64 // mean duration of the source segments in the playlist (not slate, not cut short by a gap)
+	LastSegmentSeconds    float64
+	SlateSegments         uint64 // written since the start
+	Discontinuities       uint64 // since the start
+	Bandwidth             int64  // highest bit rate of a segment in the playlist (bit/s)
+	DiskBytes             int64  // segment files, lingering ones included
+}
+
+// Output is one channel's HLS output.
+type Output struct {
+	opt Options
+
+	mu        sync.Mutex
+	segs      []Segment // oldest first; the newest Window ones are in the playlist
+	nextSeq   uint64
+	discSeq   uint64
+	discs     uint64
+	maxDur    int64
+	slate     bool
+	slateSegs uint64
+	full      map[uint64]bool // segments that ended at a start point
+	endDisc   uint64          // Resume's discontinuity sequence once the output ended
+	ended     bool
+	shift     int64   // the segmenter's timestamp shift (segmenter.shift)
+	keep      bool    // KeepFiles: the files outlive the output (an agent upgrade)
+	kept      *Window // the window when the output ended with keep
+	ready     chan struct{}
+	done      chan struct{}
+}
+
+// Start runs an output: open returns the reader of the channel's output
+// (it may wait for the first start point). The output ends when the reader
+// is closed (the channel stopped) or ctx ends; then its files are removed.
+func Start(ctx context.Context, opt Options, open func(context.Context) (*buffer.Reader, error)) *Output {
+	opt = opt.withDefaults()
+	o := &Output{opt: opt, nextSeq: opt.FirstSeq, discSeq: opt.FirstDisc, full: map[uint64]bool{},
+		ready: make(chan struct{}), done: make(chan struct{})}
+	if opt.Carry != nil {
+		o.adopt(*opt.Carry)
+		opt.FirstSeq = o.nextSeq // the next segment is a discontinuity
+	}
+	go func() {
+		defer close(o.done)
+		defer o.cleanup()
+		if err := os.MkdirAll(opt.Dir, 0o750); err != nil {
+			opt.Log.Error("hls: segment directory", "err", err)
+			return
+		}
+		rd, err := open(ctx)
+		if err != nil {
+			return
+		}
+		newSegmenter(o, opt).run(ctx, rd)
+	}()
+	return o
+}
+
+func newSegmenter(o *Output, opt Options) *segmenter {
+	return &segmenter{o: o, opt: opt, discNext: opt.FirstSeq > 0, frameDur: 3600, audio: map[uint16]*audioStream{},
+		live: map[uint16]*pesTimes{}, shift: o.shift}
+}
+
+// Ready is closed when the first segment is in the playlist.
+func (o *Output) Ready() <-chan struct{} { return o.ready }
+
+// Done is closed when the output has ended and its files are gone.
+func (o *Output) Done() <-chan struct{} { return o.done }
+
+// Resume returns the media and discontinuity sequence a following output of
+// the same channel starts with (its first segment is a discontinuity).
+func (o *Output) Resume() (seq, disc uint64) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.ended {
+		return o.nextSeq, o.endDisc
+	}
+	disc = o.discSeq
+	for _, s := range o.playlist() {
+		if s.Disc {
+			disc++
+		}
+	}
+	return o.nextSeq, disc
+}
+
+func (o *Output) cleanup() {
+	_, disc := o.Resume()
+	o.mu.Lock()
+	o.endDisc, o.ended = disc, true
+	keep := o.keep
+	if keep {
+		o.kept = o.windowLocked()
+	}
+	o.segs = nil
+	o.mu.Unlock()
+	if keep {
+		return
+	}
+	if err := os.RemoveAll(o.opt.Dir); err != nil {
+		o.opt.Log.Warn("hls: removing segments", "err", err)
+	}
+}
+
+// playlist returns the segments in the playlist; o.mu is held.
+func (o *Output) playlist() []Segment {
+	if len(o.segs) > o.opt.Window {
+		return o.segs[len(o.segs)-o.opt.Window:]
+	}
+	return o.segs
+}
+
+// publish adds a finished segment (its file named tmp) to the playlist.
+func (o *Output) publish(tmp string, s Segment, full bool) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	s.Seq = o.nextSeq
+	s.path = filepath.Join(o.opt.Dir, strconv.FormatUint(s.Seq, 10)+".ts")
+	if err := os.Rename(tmp, s.path); err != nil {
+		return err
+	}
+	o.nextSeq++
+	o.segs = append(o.segs, s)
+	if full && !s.Slate {
+		o.full[s.Seq] = true
+	}
+	if s.Disc {
+		o.discs++
+	}
+	if n := len(o.segs); n > o.opt.Window && o.segs[n-o.opt.Window-1].Disc {
+		o.discSeq++ // a segment with a discontinuity left the playlist
+	}
+	for len(o.segs) > o.opt.Window+o.opt.Linger {
+		_ = os.Remove(o.segs[0].path)
+		delete(o.full, o.segs[0].Seq)
+		o.segs = o.segs[1:]
+	}
+	o.maxDur = max(o.maxDur, s.Duration)
+	o.slate = s.Slate
+	if s.Slate {
+		o.slateSegs++
+	}
+	select {
+	case <-o.ready:
+	default:
+		close(o.ready)
+	}
+	return nil
+}
+
+func (o *Output) setShift(v int64) {
+	o.mu.Lock()
+	o.shift = v
+	o.mu.Unlock()
+}
+
+// targetLocked is EXT-X-TARGETDURATION; o.mu is held.
+func (o *Output) targetLocked() int {
+	return max(1, int((o.maxDur+ts.ClockHz-1)/ts.ClockHz))
+}
+
+// Playlist renders the live media playlist; query is appended to every
+// segment URI (the session parameter, "" for none).
+func (o *Output) Playlist(query string) []byte {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	pl := o.playlist()
+	var b strings.Builder
+	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n")
+	fmt.Fprintf(&b, "#EXT-X-TARGETDURATION:%d\n", o.targetLocked())
+	var first uint64
+	if len(pl) > 0 {
+		first = pl[0].Seq
+	} else {
+		first = o.nextSeq
+	}
+	fmt.Fprintf(&b, "#EXT-X-MEDIA-SEQUENCE:%d\n#EXT-X-DISCONTINUITY-SEQUENCE:%d\n#EXT-X-INDEPENDENT-SEGMENTS\n", first, o.discSeq)
+	for _, s := range pl {
+		if s.Disc {
+			b.WriteString("#EXT-X-DISCONTINUITY\n")
+		}
+		fmt.Fprintf(&b, "#EXTINF:%.3f,\n%d.ts%s\n", float64(s.Duration)/ts.ClockHz, s.Seq, query)
+	}
+	return []byte(b.String())
+}
+
+// Lookup results.
+const (
+	Found  = iota
+	Gone   // left the window (or the output ended): the client should rejoin
+	NotYet // not written yet
+)
+
+// Lookup finds segment seq's file.
+func (o *Output) Lookup(seq uint64) (path string, state int) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if seq >= o.nextSeq {
+		select {
+		case <-o.done:
+			return "", Gone
+		default:
+		}
+		return "", NotYet
+	}
+	if len(o.segs) == 0 || seq < o.segs[0].Seq {
+		return "", Gone
+	}
+	return o.segs[seq-o.segs[0].Seq].path, Found
+}
+
+// Status returns a snapshot.
+func (o *Output) Status() Status {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	pl := o.playlist()
+	st := Status{Slate: o.slate, Segments: len(pl), DiscontinuitySequence: o.discSeq, TargetDuration: o.targetLocked(),
+		SlateSegments: o.slateSegs, Discontinuities: o.discs, MediaSequence: o.nextSeq}
+	select {
+	case <-o.ready:
+		st.Ready = true
+	default:
+	}
+	if len(pl) > 0 {
+		st.MediaSequence = pl[0].Seq
+		st.LastSegmentSeconds = float64(pl[len(pl)-1].Duration) / ts.ClockHz
+	}
+	var sum int64
+	var n int
+	for _, s := range pl {
+		if o.full[s.Seq] {
+			sum += s.Duration
+			n++
+		}
+		if s.Duration > 0 {
+			st.Bandwidth = max(st.Bandwidth, s.Size*8*ts.ClockHz/s.Duration)
+		}
+	}
+	if n > 0 {
+		st.SegmentSeconds = float64(sum) / float64(n) / ts.ClockHz
+	}
+	for _, s := range o.segs {
+		st.DiskBytes += s.Size
+	}
+	return st
+}
+
+// openFile is a segment being written.
+type openFile struct {
+	f         *os.File
+	w         *bufio.Writer
+	tmp       string
+	size      int64
+	disc      bool
+	first     int64 // first DTS of the key stream
+	haveFirst bool
+	last      int64 // last DTS of the key stream
+}
+
+func (s *segmenter) create(disc bool) (*openFile, error) {
+	tmp := filepath.Join(s.opt.Dir, "w"+strconv.Itoa(s.tmpN)+".tmp")
+	s.tmpN++
+	f, err := os.Create(tmp)
+	if err != nil {
+		return nil, err
+	}
+	return &openFile{f: f, w: bufio.NewWriterSize(f, 64<<10), tmp: tmp, disc: disc}, nil
+}
+
+func (f *openFile) Write(p []byte) (int, error) {
+	n, err := f.w.Write(p)
+	f.size += int64(n)
+	return n, err
+}
+
+func (f *openFile) close() error {
+	err := f.w.Flush()
+	if cerr := f.f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+func (f *openFile) discard() {
+	_ = f.f.Close()
+	_ = os.Remove(f.tmp)
+}

@@ -1,0 +1,251 @@
+name: iptvos
+
+# Local development only. Set independent random ADMIN_TOKEN and SECRET_KEY values before starting.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  iptv-db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: iptv
+      POSTGRES_USER: iptv
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-iptv-dev-password}
+    command: >
+      postgres -c max_connections=200 -c shared_buffers=256MB
+      -c effective_cache_size=768MB -c synchronous_commit=off
+    shm_size: 256mb
+    volumes:
+      # 18: the data lives under /var/lib/postgresql/18/docker (a new volume; 17's was db-data)
+      - db18-data:/var/lib/postgresql
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U iptv -d iptv"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+
+  iptv-cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Cache plus sessions: the append-only file keeps sessions, stream tokens
+    # and bans across restarts. Everything else is rebuilt from Postgres.
+    command: >
+      redis-server --save "" --appendonly yes --appendfsync everysec
+      --maxmemory 256mb --maxmemory-policy volatile-lru
+      --requirepass ${REDIS_PASSWORD:-redis-dev-password}
+    volumes:
+      - redis-data:/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis-dev-password}
+    logging: *logging
+
+  # Read-only gateway to the Docker Engine API so the admin panel can show
+  # per-service CPU/RAM. Same image as iptv-core, started in "docker-proxy"
+  # mode: only GET containers/json, containers/{id}/stats and /top are allowed.
+  # Mounting docker.sock into iptv-core itself would be root-equivalent; this
+  # isolates the socket in a tiny container with no public port.
+  iptv-docker-proxy:
+    build: { context: .., dockerfile: panel/Dockerfile, args: { VERSION: "1.2.25-dev" } }   # same image as iptv-core (built once, cached)
+    image: iptvos/iptv-core:dev
+    command: ["docker-proxy"]
+    user: "0:0"   # needed to open the socket; the process has no other privileges
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      disable: true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [backend]
+    logging: *logging
+
+  iptv-core:
+    # VERSION: the release we work towards + "-dev" (moved on after a release).
+    # The context is the repository's root: the panel needs the root module.
+    build: { context: .., dockerfile: panel/Dockerfile, args: { VERSION: "1.2.25-dev" } }
+    image: iptvos/iptv-core:dev
+    restart: unless-stopped
+    depends_on:
+      iptv-db: { condition: service_healthy }
+      iptv-cache: { condition: service_healthy }
+    environment:
+      ALLOW_PRIVATE_SOURCES: "1"   # development: the mock providers live on this Docker network
+      HTTP_ADDR: ":8080"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://iptv:${POSTGRES_PASSWORD:-iptv-dev-password}@iptv-db:5432/iptv?sslmode=disable
+      REDIS_ADDR: iptv-cache:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis-dev-password}
+      DEFAULT_LANG: ${DEFAULT_LANG:-en}
+      SERVER_NAME: ${SERVER_NAME:-IPTVOS}
+      TIMEZONE: ${TIMEZONE:-UTC}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set a unique local ADMIN_TOKEN}
+      # For host-side seeding, allow only the specific Docker gateway address.
+      ADMIN_TOKEN_FROM: ${ADMIN_TOKEN_FROM:-127.0.0.1,::1}
+      DOCS_DIR: /docs
+      TOKEN_TTL: ${TOKEN_TTL:-24h}
+      CONN_WINDOW: 30s
+      # Proxies whose X-Forwarded-For is believed (empty in development).
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      # Tests only: a Cloudflare API stand-in (empty = the real API).
+      CLOUDFLARE_API_URL: ${CLOUDFLARE_API_URL:-}
+      DOCKER_API_URL: http://iptv-docker-proxy:2375
+      # Encrypts 2FA secrets at rest. Change it once, before going live, and keep it.
+      SECRET_KEY: ${SECRET_KEY:?Set a unique local SECRET_KEY}
+      # Base URL used in e-mail links; empty = taken from the request host.
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      # Outgoing mail (password reset, invitations). Defaults to the local
+      # Mailpit catcher below; point these at your real SMTP server in production.
+      SMTP_HOST: ${SMTP_HOST:-iptv-mail}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-IPTVOS <no-reply@iptvos.local>}
+      SMTP_TLS: ${SMTP_TLS:-none}
+      COMPOSE_PROJECT: iptvos
+      DATA_DIR: /data   # logo library cache; the 2.0 engine's link keys
+      # The 2.0 stream engine's control port (stream servers enroll and connect
+      # here; "off": no engine, else keep :8444 and change ENGINE_LINK_PORT) and
+      # the name or IP they reach it at (empty: the host of PUBLIC_URL; add :port
+      # when ENGINE_LINK_PORT is not 8444).
+      ENGINE_LINK_ADDR: ${ENGINE_LINK_ADDR:-:8444}
+      ENGINE_LINK_HOST: ${ENGINE_LINK_HOST:-}
+      # The play certificate's ACME CA when not the one chosen on the Stream
+      # servers page (empty: Let's Encrypt or its staging CA, as chosen there).
+      ENGINE_ACME_DIRECTORY: ${ENGINE_ACME_DIRECTORY:-}
+      # Where Settings › IPTV OS account links to (empty: https://iptv-os.com) and, for a
+      # local HQ only, plain http (HQ_ALLOW_HTTP=1). Nothing is sent before the owner links.
+      HQ_URL: ${HQ_URL:-}
+      HQ_ALLOW_HTTP: ${HQ_ALLOW_HTTP:-}
+      HQ_ENTITLEMENT_KEY: ${HQ_ENTITLEMENT_KEY:-} # a local HQ's module entitlement key (ignored for iptv-os.com)
+    volumes:
+      - core-data:/data
+      - ./CHANGELOG.md:/docs/CHANGELOG.md:ro   # Help › What's new (live while editing)
+      - ./ROADMAP.md:/docs/ROADMAP.md:ro
+    ports:
+      - "[::1]:${CORE_PORT:-8080}:8080"
+      - "127.0.0.1:${CORE_PORT:-8080}:8080"   # XC API, admin API, web player
+      - "127.0.0.1:${ENGINE_LINK_PORT:-8444}:8444"   # the 2.0 stream engine's control port (mutual TLS)
+    networks: [backend, edge]
+    logging: *logging
+
+  # DEV ONLY: catches all outgoing e-mail; read it at http://127.0.0.1:8025.
+  # Remove this service and set SMTP_* to a real server in production.
+  iptv-mail:
+    image: axllent/mailpit:v1.31.4
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: 200
+    ports:
+      - "127.0.0.1:${MAIL_UI_PORT:-8025}:8025"
+    networks: [edge]
+    logging: *logging
+
+  # DEV ONLY: a test mailbox with IMAP for ticket replies by e-mail (Settings ›
+  # Tickets › Mailbox: host iptv-support-mail, port 3143, no TLS, user support,
+  # password support-dev, address support@iptvos.local). SMTP 3025 delivers into it.
+  iptv-support-mail:
+    image: greenmail/standalone:2.1.3
+    restart: unless-stopped
+    environment:
+      GREENMAIL_OPTS: >-
+        -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0
+        -Dgreenmail.users=support:support-dev@iptvos.local
+    ports:
+      - "127.0.0.1:3025:3025"
+      - "127.0.0.1:3143:3143"
+    networks: [backend, edge]   # edge: the ports reach the host (tests)
+    logging: *logging
+
+  # DEV ONLY (profile "vms"): fresh Ubuntu 24.04 "VMs" with systemd, SSH and
+  # their own Docker, set up by the panel over SSH like real servers
+  # (Monitor → Servers → Set up server, host vm-lb1 / vm-lb2, user root,
+  # password TESTVM_ROOT_PASSWORD). Start: docker compose --profile vms up -d
+  vm-lb1:
+    profiles: [vms]
+    build: ./dev/testvm
+    image: iptvos/testvm:dev
+    hostname: vm-lb1
+    privileged: true
+    cgroup: host
+    restart: unless-stopped
+    environment:
+      TESTVM_ROOT_PASSWORD: ${TESTVM_ROOT_PASSWORD:-}
+    tmpfs: [/run, /run/lock, /tmp]
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - vm-lb1-root:/srv
+      - vm-lb1-docker:/var/lib/docker
+      - vm-lb1-containerd:/var/lib/containerd
+    networks: [edge]
+
+  vm-lb2:
+    profiles: [vms]
+    build: ./dev/testvm
+    image: iptvos/testvm:dev
+    hostname: vm-lb2
+    privileged: true
+    cgroup: host
+    restart: unless-stopped
+    environment:
+      TESTVM_ROOT_PASSWORD: ${TESTVM_ROOT_PASSWORD:-}
+    tmpfs: [/run, /run/lock, /tmp]
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - vm-lb2-root:/srv
+      - vm-lb2-docker:/var/lib/docker
+      - vm-lb2-containerd:/var/lib/containerd
+    networks: [edge]
+
+  # A fresh server (profile vms) for the self-hosted installer: copy
+  # deploy/install-panel.sh and a release package in and run it with --package.
+  vm-main:
+    profiles: [vms]
+    build: ./dev/testvm
+    image: iptvos/testvm:dev
+    hostname: vm-main
+    privileged: true
+    cgroup: host
+    restart: unless-stopped
+    environment:
+      TESTVM_ROOT_PASSWORD: ${TESTVM_ROOT_PASSWORD:-}
+    tmpfs: [/run, /run/lock, /tmp]
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - vm-main-disk:/var/lib
+      - vm-main-opt:/opt
+      - vm-main-srv:/srv
+    ports:
+      - "127.0.0.1:18080:80"
+    networks: [edge]
+
+networks:
+  # Database and cache are unreachable from outside and have no internet.
+  backend:
+    internal: true
+  # Published ports and outbound access.
+  edge: {}
+
+volumes:
+  vm-main-disk:
+  vm-main-opt:
+  vm-main-srv:
+  vm-lb1-root:
+  vm-lb1-docker:
+  vm-lb1-containerd:
+  vm-lb2-root:
+  vm-lb2-docker:
+  vm-lb2-containerd:
+  core-data:
+  redis-data:
+  db18-data:

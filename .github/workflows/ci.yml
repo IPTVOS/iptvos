@@ -1,0 +1,74 @@
+name: ci
+# K-226: CI runs locally on the Mac mini (scripts/ci-local.sh); this workflow
+# only runs when started by hand (Actions minutes on the Free plan), and as
+# the CI gate of the release workflow (release.yml, workflow_call).
+on:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: FFmpeg for the VOD import tests
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      - run: scripts/ci.sh
+  panel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # the panel's database tests run on Postgres, one fresh database per package;
+    # the smoke test runs iptv-core on one more, with Redis as its cache
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      IPTVOS_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      IPTVOS_TEST_REDIS_ADDR: localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: panel/go.mod
+          cache-dependency-path: panel/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: panel/ui/package-lock.json
+      - name: psql and jq for the database and smoke tests, shellcheck
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends postgresql-client-18 jq shellcheck ffmpeg
+      - run: scripts/ci-panel.sh
+  # the 2.0 package layout the installers read (scripts/release.sh builds it the same way, #125):
+  # built per architecture, with the programs of deploy/thirdparty.lock in bin/ (#122)
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: panel/go.mod
+          cache-dependency-path: |
+            go.sum
+            panel/go.sum
+      - run: panel/scripts/check-package.sh ${{ matrix.arch }}

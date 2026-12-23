@@ -1,0 +1,555 @@
+package epg
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/names"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+)
+
+const (
+	keepPast   = 7 * 24 * time.Hour // listings kept behind now (catch-up grids reach 7 days back)
+	keepFuture = 8 * 24 * time.Hour // and ahead
+)
+
+// downloadLimit: the time one guide may take from the request to its last
+// byte. A guide is stored while it is read, so this covers the database's
+// work on it too – 5 minutes, as it was for the download alone, would be
+// short for the largest guides on a busy database.
+const downloadLimit = 30 * time.Minute
+
+// The size limits of a guide: as it is sent (packed or not) and as XML once
+// unpacked (what a small packed file may turn into). Past either the import
+// fails with ErrTooLarge and the guide before stays. They bound the download
+// and the rows of one guide – not the panel's memory, which no longer follows
+// the size of a guide (ParseEach).
+var (
+	maxGuide    int64 = 512 << 20
+	maxUnpacked int64 = 8 << 30
+)
+
+type Service struct {
+	st     *store.Store
+	log    *i18n.Logger
+	client *http.Client
+	mu     sync.Mutex
+	busy   map[int]bool
+
+	autoMapOn func() bool      // map channels without EPG id after imports
+	iptvos    iptvosState      // IPTV OS EPG (iptvos.go)
+	partial   map[int][]string // source id -> the countries its last pack import had to leave out (packs.go)
+	noteMu    sync.Mutex       // the note of the imports that run (settingImporting): one writer at a time
+	cutOffOK  bool             // the imports the process before did not live to finish are recorded (interrupted)
+	stopping  bool             // the panel stops in order: nothing is noted any more (Stopping)
+}
+
+func New(st *store.Store, log *i18n.Logger) *Service {
+	return &Service{st: st, log: log, client: webhooks.SourceClient(downloadLimit, nil), busy: map[int]bool{}, partial: map[int][]string{}}
+}
+
+var (
+	ErrBusy       = errors.New("this source is already being imported")
+	ErrNoChannels = errors.New("the guide contains no channels")
+	// ErrInterrupted: the panel ended while the import ran and could not note
+	// why (killed for its memory, a crash, the power). Recorded at the next start.
+	ErrInterrupted = errors.New("the import was cut off: the panel stopped while it ran")
+)
+
+// settingImporting: [source ids] whose import runs now. Written before an
+// import begins and after it ends, whatever its end, and emptied when the
+// panel stops in order (Stopping: an update, a restart – such an import is
+// simply due again). An id still there when the panel starts belongs to an
+// import that took the process with it (#551: a guide too large for the
+// panel's memory) or went with it (a crash, the power): it is recorded as
+// failed, so it waits the hour a failed import waits (store.DueEPGSources)
+// instead of starting again with every start of the panel.
+const settingImporting = "epg.importing"
+
+// noteImporting writes the imports running now. As well as it can: without
+// the note an import cut off is due again at once, as it was before.
+func (s *Service) noteImporting(ctx context.Context) {
+	s.noteMu.Lock()
+	defer s.noteMu.Unlock()
+	s.mu.Lock()
+	ids := make([]int, 0, len(s.busy))
+	for id := range s.busy {
+		ids = append(ids, id)
+	}
+	stopping := s.stopping
+	s.mu.Unlock()
+	if stopping {
+		return
+	}
+	sort.Ints(ids)
+	b, _ := json.Marshal(ids)
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	_ = s.st.SetSetting(wctx, settingImporting, string(b))
+}
+
+// Stopping is called when the panel stops in order, before it ends: the
+// imports that run end with it and are no failures, so their note goes.
+func (s *Service) Stopping(ctx context.Context) {
+	s.mu.Lock()
+	s.stopping = true
+	s.mu.Unlock()
+	s.noteMu.Lock() // after a write that is on its way
+	defer s.noteMu.Unlock()
+	_ = s.st.SetSetting(ctx, settingImporting, "[]")
+}
+
+// interrupted records the imports the process before left unfinished as
+// failed: once per process, before its first import (tried again until the
+// note could be read).
+func (s *Service) interrupted(ctx context.Context) {
+	s.noteMu.Lock()
+	defer s.noteMu.Unlock()
+	if s.cutOffOK {
+		return
+	}
+	raw, err := s.st.Setting(ctx, settingImporting, "")
+	if err != nil {
+		return
+	}
+	s.cutOffOK = true
+	var ids []int
+	if raw == "" || json.Unmarshal([]byte(raw), &ids) != nil || len(ids) == 0 {
+		return
+	}
+	for _, id := range ids {
+		src, err := s.st.EPGSourceByID(ctx, id)
+		if err != nil {
+			continue // deleted since
+		}
+		_ = s.st.EPGFetchFailed(ctx, id, ErrInterrupted.Error())
+		s.log.Warn("log.epg_import_interrupted", "source", src.Name)
+	}
+	_ = s.st.SetSetting(ctx, settingImporting, "[]")
+}
+
+const downloadFailed = "download failed: " // + HTTP status ("404 Not Found")
+
+// Reason names a failed import, as stored in a source's last_error, by its
+// translation key (and the key's arguments), so the panel shows it in the
+// admin's language. The stored text stays as it is for the log; anything not
+// recognized is error.epg_failed.
+func Reason(msg string) (string, []string) {
+	has := func(parts ...string) bool {
+		for _, p := range parts {
+			if strings.Contains(msg, p) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case msg == ErrNotEntitled.Error():
+		return "error.epg_not_entitled", nil
+	case msg == ErrNotLinked.Error():
+		return "error.epg_not_linked", nil
+	case msg == ErrIPTVOSOff.Error():
+		return "error.epg_iptvos_off", nil
+	case msg == ErrNoChannels.Error():
+		return "error.epg_no_channels", nil
+	case msg == ErrInterrupted.Error():
+		return "error.epg_interrupted", nil
+	case has(ErrTooLarge.Error()):
+		return "error.epg_too_large", nil
+	case strings.HasPrefix(msg, downloadFailed):
+		code, _, _ := strings.Cut(strings.TrimPrefix(msg, downloadFailed), " ")
+		return "error.epg_http", []string{"status", code}
+	case has("deadline exceeded", "Client.Timeout", "i/o timeout"):
+		return "error.epg_timeout", nil
+	case has("no such host", "connection refused", "network is unreachable", "no route to host", "connection reset"):
+		return "error.epg_unreachable", nil
+	case has("x509:", "tls:"):
+		return "error.epg_tls", nil
+	case has("XML syntax error", "gzip:", "unexpected EOF"):
+		return "error.epg_not_xmltv", nil
+	}
+	return "error.epg_failed", nil
+}
+
+// Import downloads and stores one source.
+func (s *Service) Import(ctx context.Context, src *store.EPGSource) (int, int, error) {
+	s.interrupted(ctx)
+	s.mu.Lock()
+	if s.busy[src.ID] {
+		s.mu.Unlock()
+		return 0, 0, ErrBusy
+	}
+	s.busy[src.ID] = true
+	s.mu.Unlock()
+	s.noteImporting(ctx) // before the first byte: an import that ends the process is known at the next start
+	defer func() {
+		s.mu.Lock()
+		delete(s.busy, src.ID)
+		s.mu.Unlock()
+		s.noteImporting(ctx)
+	}()
+
+	failed := func(err error) (int, int, error) {
+		if ctx.Err() != nil { // the panel is stopping (an update): not a failure of the guide; it is due again at the next start
+			return 0, 0, err
+		}
+		_ = s.st.EPGFetchFailed(context.WithoutCancel(ctx), src.ID, err.Error())
+		if !(errors.Is(err, ErrNotEntitled) && src.LastError == err.Error()) { // a module that ended: logged once, not hourly
+			s.log.Warn("log.epg_import_failed", "source", src.Name, "error", err.Error())
+		}
+		return 0, 0, err
+	}
+	// IPTV OS EPG without the module (the trial or the subscription ended):
+	// no request at all, the guide imported before stays
+	if _, ok := IPTVOSCountry(src.URL); ok {
+		if _, err := s.iptvosAccess(ctx); err != nil {
+			return failed(err)
+		}
+	}
+	// The guide goes to the database part by part while it is read (ParseEach,
+	// store.ReplaceEPGParts), a pack country after country: neither a guide nor
+	// a country of one is ever in memory as a whole. The guide before stays
+	// until the last part is in.
+	pack := ""
+	if code, ok := IPTVOSCountry(src.URL); ok && IsPack(code) {
+		pack = code
+	}
+	var skipped []string
+	var fetchErr, storeErr error // the guide's (recorded as a failed import) and the database's (returned, never recorded)
+	nc, np, err := s.st.ReplaceEPGParts(ctx, src.ID, func(parts *store.EPGParts) error {
+		put := func(cs []store.EPGChannel, ps []store.EPGProgramme) error {
+			storeErr = parts.Add(cs, ps)
+			return storeErr
+		}
+		var err error
+		if pack != "" {
+			skipped, err = s.eachPackCountry(ctx, pack, put, parts.Group)
+		} else {
+			err = s.fetch(ctx, src.URL, put)
+		}
+		if storeErr == nil {
+			fetchErr = err
+		}
+		return err
+	})
+	switch {
+	case err == nil && nc == 0:
+		return failed(ErrNoChannels)
+	case err != nil && fetchErr != nil:
+		return failed(fetchErr)
+	case err != nil:
+		return 0, 0, err
+	}
+	s.mu.Lock()
+	if len(skipped) > 0 { // imported without these countries: the log says so
+		s.partial[src.ID] = skipped
+	} else {
+		delete(s.partial, src.ID) // complete, no longer a pack, or never one
+	}
+	s.mu.Unlock()
+	if len(skipped) > 0 {
+		s.log.Warn("log.epg_pack_partial", "source", src.Name, "countries", strings.Join(skipped, ", "))
+	}
+	s.log.Info("log.epg_imported", "source", src.Name, "channels", fmt.Sprint(nc), "programmes", fmt.Sprint(np))
+	s.MapNew(ctx)
+	return nc, np, nil
+}
+
+// bodyReader remembers how a download ended: a file that is damaged or cut
+// off where it lies is read as far as it goes (ParseEach), a download that
+// breaks off (the connection, the time limit, the panel stopping) is a failed
+// import – or half a guide would be stored as a whole one.
+type bodyReader struct {
+	r   io.Reader
+	err error
+}
+
+func (b *bodyReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err != nil && err != io.EOF {
+		b.err = err
+	}
+	return n, err
+}
+
+// fetch downloads a guide and hands it to emit part by part as it arrives
+// (ParseEach says what emit gets). Parts may have been handed over when it
+// fails: the download broke off, the guide is too large, or emit failed.
+func (s *Service) fetch(ctx context.Context, url string, emit func([]store.EPGChannel, []store.EPGProgramme) error) error {
+	cc, iptvos := IPTVOSCountry(url)
+	if iptvos && IsPack(cc) {
+		return errors.New("a pack of IPTV OS EPG is imported country by country") // Import does (packs.go)
+	}
+	if iptvos { // IPTV OS EPG: the signed address now
+		u, err := s.iptvosURL(ctx, cc+".xml.gz")
+		if err != nil {
+			return err
+		}
+		url = u
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "IPTVOS-EPG/1.0")
+	req.Header.Set("Accept-Encoding", "gzip") // Parse handles gzip itself
+	client := s.client
+	if iptvos {
+		client = s.noRedirect() // the signature goes nowhere but the address IPTV OS named
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		if iptvos {
+			err = withoutAddress(err) // the signed address is not stored with the error
+		}
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		if iptvos && resp.StatusCode == http.StatusForbidden {
+			s.forgetIPTVOSAccess() // a signature the Worker no longer takes: a new one next time
+		}
+		return errors.New(downloadFailed + resp.Status)
+	}
+	now := time.Now()
+	body := &bodyReader{r: resp.Body}
+	if err := ParseEach(&capReader{r: body, left: maxGuide}, now.Add(-keepPast), now.Add(keepFuture), emit); err != nil {
+		return err
+	}
+	if body.err != nil {
+		return fmt.Errorf("the download broke off: %w", body.err)
+	}
+	return nil
+}
+
+// Run imports due sources every few minutes (after start-up as well).
+func (s *Service) Run(ctx context.Context) {
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	s.interrupted(ctx) // before the first round: an import that ended the process before is not due at once
+	for {
+		s.resumeIPTVOS(ctx) // the EPG module just started: its sources at once
+		due, err := s.st.DueEPGSources(ctx)
+		if err == nil {
+			for i := range due {
+				if ctx.Err() != nil {
+					return
+				}
+				_, _, _ = s.Import(ctx, &due[i])
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// ---- mapping ----------------------------------------------------------------------
+
+// countryOf reads the country from an EPG id: "ZDF.de" -> de, "CNN.HD.us2"
+// -> us (epgshare01 numbers its regional lists), "BBC.One.gb" -> uk.
+func countryOf(id string) string {
+	i := strings.LastIndex(id, ".")
+	if i <= 0 {
+		return ""
+	}
+	code := strings.TrimRight(strings.ToLower(id[i+1:]), "0123456789")
+	if len(code) != 2 && code != "int" {
+		return ""
+	}
+	if code == "gb" {
+		code = "uk"
+	}
+	return code
+}
+
+// channelKeys: "ZDF" with id "ZDF.de" -> ["de:zdf"]; the first key is the
+// exact one, further keys drop filler words ("Fox News Channel" -> foxnews).
+// Ids without a country suffix give bare name keys.
+func channelKeys(c store.EPGChannel) []string {
+	uhd := names.IsUHD(c.Name) || names.IsUHD(strings.ReplaceAll(c.ChannelID, ".", " "))
+	code := countryOf(c.ChannelID)
+	var out []string
+	for _, k := range names.Variants(c.Name) {
+		if uhd {
+			k += "uhd"
+		}
+		if code != "" {
+			k = code + ":" + k
+		}
+		out = append(out, k)
+	}
+	return out
+}
+
+func channelKey(c store.EPGChannel) string { return channelKeys(c)[0] }
+
+// streamKeys are the lookup keys of a channel name, exact first.
+func streamKeys(name string) []string {
+	prefix, _ := names.Split(name)
+	bare := name
+	if prefix != "" {
+		if i := strings.IndexAny(name, ":|"); i >= 0 {
+			bare = name[i+1:]
+		}
+	}
+	var out []string
+	for _, k := range names.Variants(bare) {
+		if names.IsUHD(name) {
+			k += "uhd"
+		}
+		if prefix != "" {
+			k = prefix + ":" + k
+		}
+		out = append(out, k)
+	}
+	return out
+}
+
+type MapResult struct {
+	Checked   int            `json:"checked"`
+	Mapped    int            `json:"mapped"`
+	Already   int            `json:"already"`   // id already correct (or kept: no better name match)
+	Corrected int            `json:"corrected"` // had an id of another channel (wrong provider tvg-id)
+	NoMatch   int            `json:"no_match"`
+	Samples   []MapSample    `json:"samples"`
+	BySource  map[string]int `json:"by_source"`
+	Applied   bool           `json:"applied"`
+	Unmatched []string       `json:"unmatched"`
+}
+
+type MapSample struct {
+	Stream    string `json:"stream"`
+	OldID     string `json:"old_id,omitempty"`
+	ChannelID string `json:"channel_id"`
+	EPGName   string `json:"epg_name"`
+	Source    string `json:"source"`
+}
+
+// AutoMap assigns EPG ids to live channels by country prefix + normalized
+// name. A name match wins over an existing id: provider playlists often carry
+// wrong tvg-ids (a Sky channel pointing at Das.Erste.de). Channels without a
+// name match keep a known id. With apply false it only reports.
+func (s *Service) AutoMap(ctx context.Context, apply bool) (*MapResult, error) {
+	return s.autoMap(ctx, apply, false)
+}
+
+// AutoMapNew maps only channels without an EPG id (after an import): known
+// ids are never changed without the admin's preview.
+func (s *Service) AutoMapNew(ctx context.Context) (*MapResult, error) {
+	return s.autoMap(ctx, true, true)
+}
+
+func (s *Service) autoMap(ctx context.Context, apply, onlyEmpty bool) (*MapResult, error) {
+	chans, err := s.st.AllEPGChannels(ctx) // best source first
+	if err != nil {
+		return nil, err
+	}
+	byKey := map[string]store.EPGChannel{}
+	known := map[string]bool{}
+	keyOf := map[string]string{} // channel id -> name key (best source)
+	for _, c := range chans {
+		known[c.ChannelID] = true
+		if _, ok := keyOf[c.ChannelID]; !ok {
+			keyOf[c.ChannelID] = channelKey(c)
+		}
+		if k := channelKey(c); k != "" {
+			if _, ok := byKey[k]; !ok {
+				byKey[k] = c
+			}
+		}
+	}
+	// Loose keys (without filler words) only where no exact key exists.
+	for _, c := range chans {
+		for _, k := range channelKeys(c)[1:] {
+			if _, ok := byKey[k]; !ok && k != "" {
+				byKey[k] = c
+			}
+		}
+	}
+	streams, err := s.st.StreamMetas(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res := &MapResult{BySource: map[string]int{}, Applied: apply, Samples: []MapSample{}, Unmatched: []string{}}
+	changes := map[int64]string{}
+	for _, st := range streams {
+		if onlyEmpty && st.EPGID != "" {
+			continue
+		}
+		res.Checked++
+		var c store.EPGChannel
+		ok := false
+		match := ""
+		for _, k := range streamKeys(st.Name) {
+			if c, ok = byKey[k]; ok {
+				match = channelKey(c)
+				break
+			}
+		}
+		if !ok {
+			match = streamKeys(st.Name)[0]
+		}
+		// Keep the current id when it is right (same channel, maybe another
+		// variant such as ATV.tr vs ATV.HD.tr).
+		if ok && (c.ChannelID == st.EPGID || (known[st.EPGID] && keyOf[st.EPGID] == match)) {
+			res.Already++
+			continue
+		}
+		if !ok && st.EPGID != "" && known[st.EPGID] {
+			res.Already++
+			continue
+		}
+		if !ok {
+			res.NoMatch++
+			if len(res.Unmatched) < 50 {
+				res.Unmatched = append(res.Unmatched, st.Name)
+			}
+			continue
+		}
+		changes[st.ID] = c.ChannelID
+		res.Mapped++
+		old := ""
+		if st.EPGID != "" && known[st.EPGID] {
+			res.Corrected++
+			old = st.EPGID
+		}
+		res.BySource[c.SourceName]++
+		if len(res.Samples) < 300 {
+			res.Samples = append(res.Samples, MapSample{Stream: st.Name, OldID: old, ChannelID: c.ChannelID, EPGName: c.Name, Source: c.SourceName})
+		}
+	}
+	if apply {
+		if err := s.st.SetStreamEPGIDs(ctx, changes); err != nil {
+			return nil, err
+		}
+		s.log.Info("log.epg_automapped", "count", fmt.Sprint(len(changes)))
+	}
+	return res, nil
+}
+
+// MapNew links channels without an EPG id after a guide or channel import
+// (setting).
+func (s *Service) MapNew(ctx context.Context) {
+	if s.autoMapOn != nil && !s.autoMapOn() {
+		return
+	}
+	if res, err := s.AutoMapNew(ctx); err == nil && res.Mapped > 0 {
+		s.log.Info("log.epg_automapped_new", "count", fmt.Sprint(res.Mapped))
+	}
+}
+
+// SetAutoMap switches automatic mapping of new channels on/off (settings).
+func (s *Service) SetAutoMap(on func() bool) { s.autoMapOn = on }

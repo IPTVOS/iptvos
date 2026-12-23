@@ -1,0 +1,380 @@
+---
+description: "Viele Streams, Lines oder Reseller in IPTV OS auf einmal ändern und mit Werkzeugen per Klick aufräumen."
+---
+
+# Massenbearbeitung und Werkzeuge
+
+Mit der **Massenbearbeitung** änderst du viele Streams, Lines oder Reseller auf
+einmal: Filter setzen, auswählen, Aktion anwenden. Die **Werkzeuge** sind
+fertige Aufräum-Aufgaben mit einem Klick, z. B. abgelaufene Lines löschen. Das
+durchgehende Beispiel: Dein Provider „Muster-IPTV“ zieht von
+`alt.muster-iptv.example` auf `neu.muster-iptv.example` um, und alle Lines des
+Pakets „Deutschland · 1 Monat“ sollen das Bouquet „Österreich“ bekommen.
+
+Im Menü findest du die Seiten unter **Kunden & Verkauf › Massenbearbeitung**
+und **Wartung › Werkzeuge**. Beide gibt es nur für das Team, nicht für
+Reseller.
+
+---
+
+## 1. Die Begriffe in einem Satz
+
+| Begriff | Was es ist |
+|---|---|
+| **Massenbearbeitung** | Eine Seite mit Tabs, auf der du Einträge per Filter auswählst und gemeinsam änderst. |
+| **Aktionsleiste** | Die Leiste mit den Aktionen, die unten erscheint, sobald etwas ausgewählt ist. Dieselbe Leiste gibt es in den Listen **Live-Streams**, **VOD-Streams** und **Lines**. |
+| **Modus** | Bei Bouquets, Kategorien und Servern: **Hinzufügen**, **Entfernen** oder **Ersetzen**. |
+| **Auftrag** | Eine Massenbearbeitung mit mehr als 1000 Einträgen. Sie läuft im Hintergrund weiter, auch wenn du das Fenster schließt. |
+| **Werkzeug** | Eine feste Wartungsaufgabe auf **Wartung › Werkzeuge**, die vorher zeigt, wie viele Einträge sie betrifft. |
+
+Die Kurzform:
+
+> **Erst filtern, dann auswählen, dann anwenden. Rückgängig machen kann das
+> Panel nichts davon.**
+
+---
+
+## 2. Die Seite Massenbearbeitung
+
+Oben steht: „Wähle viele Streams, Lines oder Reseller per Filter aus und ändere
+sie auf einmal.“ Darunter liegen fünf Tabs:
+
+| Tab | Wofür | Erscheint, wenn du … darfst |
+|---|---|---|
+| **Streams** | Live-Streams, VOD-Streams und eigene Kanäle ändern | Kanäle schreiben |
+| **Lines** | Lines ändern, verlängern, verschieben, löschen | Lines schreiben |
+| **Reseller** | Reseller aktivieren, deaktivieren, Credits geben, löschen | Reseller schreiben |
+| **URL ersetzen** | Text in den Quell-Adressen der Streams ersetzen | Kanäle schreiben |
+| **Link prüfen** | Einen Stream-Link entschlüsseln und prüfen | Lines lesen |
+
+Wechselst du den Tab, geht die Auswahl verloren.
+
+### So wählst du aus
+
+In den Tabs **Streams**, **Lines** und **Reseller** gilt dasselbe:
+
+1. Setze oben die Filter. Die Zeile darüber zeigt „{n} passen zu den Filtern“.
+2. Klicke auf **Alle {n} auswählen**. Das ersetzt die bisherige Auswahl durch
+   alle gefilterten Zeilen. Einzelne Zeilen hakst du in der Tabelle an oder ab.
+3. Die Aktionsleiste zeigt „{n} ausgewählt“. Wähle die Aktion.
+4. Bei Aktionen mit Einstellungen öffnet sich ein Dialog („Gilt für {n}
+   ausgewählte Einträge.“). Bestätige mit **Auf {n} anwenden**.
+
+> **Achtung:** Änderst du danach die Filter, bleibt die Auswahl bestehen. In den
+> Tabs **Streams** und **Lines** wirkt die Aktion auch auf ausgewählte Zeilen,
+> die der neue Filter gerade ausblendet. Klicke vor einer neuen Auswahl auf
+> **Auswahl aufheben**.
+
+Das Ergebnis meldet das Panel als „{n} erledigt“ oder „{ok} erledigt, {failed}
+fehlgeschlagen“. Einträge, die nicht geändert werden konnten, stehen mit
+Grund in der Liste „{n} konnten nicht geändert werden“. Jeder Eintrag läuft
+durch dieselben Prüfungen wie eine Einzeländerung, auch Berechtigungen und Credits.
+
+---
+
+## 3. Tab Streams
+
+### Filter
+
+| Filter | Auswahl |
+|---|---|
+| Typ | **Alle Typen**, **Live-Streams**, **VOD-Streams – Filme**, **VOD-Streams – Serien**, **VOD-Streams** (beide), **Eigene Kanäle** |
+| Kategorie | **Alle Kategorien** oder eine Kategorie des gewählten Typs |
+| Provider | **Alle Provider**, **Eigene Quellen (kein Provider)** oder ein Provider |
+| Status | **Alle**, **An**, **Deaktiviert** |
+| Suche | **Name enthält** und **Quell-URL enthält** |
+
+### Aktionen
+
+| Aktion | Wirkung |
+|---|---|
+| **Starten** | Startet gestoppte Kanäle, höchstens 50 auf einmal. |
+| **Stoppen** / **Neu starten** | Mit Rückfrage. |
+| **Aktivieren** / **Deaktivieren** | Deaktivierte Kanäle sehen die Lines nicht mehr. |
+| **Kategorien** | **Hinzufügen**, **Entfernen** oder **Ersetzen**. Die erste Kategorie ist die Hauptkategorie. |
+| **Bouquets** | **Hinzufügen** oder **Entfernen**. Das betrifft nur Bouquets, in denen der Kanal einzeln steht, nicht die Bouquets seiner Kategorie. |
+| **Server** | „Stream-Server der ausgewählten Live-Kanäle wählen“. Nur solange die Stream-Engine 2.0 läuft. Siehe unten. |
+| **Mehr** | **Provider**, **Titel-Abgleich**, **Zeitversatz**, **Automatischer Neustart**. |
+| **Löschen** | Entfernt die Kanäle endgültig aus allen Bouquets und Kategorien. |
+
+### Server
+
+**Server** legt die Stream-Server vieler Live-Kanäle auf einmal fest, wie die
+Karte **Server** im Kanal-Editor (Kapitel [Live-Streams](./live-streams.md),
+Abschnitt 5.7). Derselbe Knopf steht in der Aktionsleiste von **Live-Streams**.
+
+1. **Ändern**: **Hinzufügen**, **Entfernen** oder **Ersetzen**.
+2. Hake die Server an. Bei **Ersetzen** baust du denselben Baum wie im
+   Kanal-Editor: **Ein Quellserver** oder **Mehrere Quellserver**, und du ziehst
+   einen Server unter einen anderen oder nimmst sein Menü **…**. Bei
+   **Hinzufügen** stehen die angehakten Server oben in ihrer Reihenfolge
+   (ziehen oder Menü **…**); bei **Entfernen** hakst du nur an.
+3. **Auf {n} anwenden**. Ist kein Server angehakt, steht dort „Haken Sie
+   mindestens einen Server an.“
+
+| Ändern | Wirkung |
+|---|---|
+| **Ersetzen** | „Die ausgewählten Live-Kanäle laufen genau mit diesem Baum: Der Quellserver holt die Quelle, jeder Server darunter holt von dem, unter dem er hängt.“ |
+| **Hinzufügen** | „Die angehakten Server kommen ans Ende der Liste jedes Kanals. Ein Kanal ohne Liste bekommt sie als Liste und läuft wieder.“ |
+| **Entfernen** | „Die angehakten Server werden aus jedem Kanal entfernt. Ein Kanal, dem kein Server bliebe, bleibt wie er ist.“ |
+
+Das Ergebnis: „Server bei {changed} Kanälen geändert; {unchanged} waren schon
+so.“ Wurden manche übersprungen, kommt „{n} unverändert: keine Live-Kanäle, oder
+es bliebe kein Server.“ dazu.
+
+> **Für VOD-Streams nimm die Seite VOD-Streams (Schaltfläche oben auf Bibliothek › Filme).** Der Tab **Streams**
+> zeigt immer die Aktionen für Live-Kanäle: **Kategorien** bietet dort nur
+> Live-Kategorien an, und **Direkt** / **Über den Server** fehlen. Die
+> Aktionsleiste der Seite **VOD-Streams** hat die passenden Aktionen (Kapitel
+> [VOD & eigene Kanäle](./vod-und-eigene-kanaele.md)).
+
+---
+
+## 4. Tab Lines
+
+### Filter
+
+| Filter | Auswahl |
+|---|---|
+| Status | **Alle**, **Aktiv**, **Abgelaufen**, **Deaktiviert**, **Gesperrt** |
+| Typ | **Alle Typen**, **Line**, **MAG** |
+| Besitzer | **Alle Besitzer**, **Betreiber** (deine eigenen Lines) oder ein Reseller |
+| Paket | **Alle Pakete** oder ein Paket |
+| Ablauf | **Beliebiger Ablauf** oder **Läuft innerhalb von {n} Tagen ab** (1, 3, 7, 14, 30). Schon abgelaufene Lines zählen hier nicht mit. |
+| Suche | Benutzername, Notizen, Kunden-E-Mail und MAG-Adressen |
+
+### Aktionen
+
+| Aktion | Wirkung |
+|---|---|
+| **Aktivieren** / **Deaktivieren** | Deaktivieren trennt laufende Verbindungen sofort. |
+| **Verlängern** | Mit einem **Paket** oder, nur für das Team, mit **Tage (ohne Paket)**. Für das Team kostet das keine Credits. |
+| **Verbindungen** | Setzt **Max. Verbindungen** (0 = unbegrenzt). |
+| **Ablaufdatum** | „Jede ausgewählte Line läuft am Ende dieses Tages ab.“ |
+| **Bouquets** | **Hinzufügen**, **Entfernen** oder **Ersetzen**. |
+| **18+** | **Anzeigen**, **Mit PIN sperren** oder **Komplett ausblenden**. |
+| **Besitzer** | Verschiebt die Lines zu einem Reseller. |
+| **Löschen** | Entfernt Lines und Verbindungen endgültig. Credits, die innerhalb der Erstattungsfrist berechnet wurden, gehen zurück auf das Konto. |
+
+Die Lines-Aktionen gleichen denen in **Kunden & Verkauf › Lines** (Kapitel
+[Lines](./lines.md)). **Verbindungen**, **Ablaufdatum**, **Bouquets** und
+**Besitzer** gibt es nur für das Team.
+
+### Beispiel: Bouquet „Österreich“ für ein Paket
+
+1. Tab **Lines**, Filter **Paket**: „Deutschland · 1 Monat“, **Status**:
+   **Aktiv**.
+2. **Alle {n} auswählen**.
+3. **Bouquets**, Modus **Hinzufügen**, „Österreich“ anhaken.
+4. **Auf {n} anwenden**.
+
+> **Achtung bei Lines ohne Bouquet:** Eine Line ohne Bouquet sieht alle
+> Kanäle, Filme und Serien. Fügst du ihr ein Bouquet hinzu, sieht sie danach
+> **nur noch dieses**. Das Panel warnt dabei nicht. Prüfe vorher, ob unter den
+> ausgewählten Lines solche ohne Bouquet sind (Kapitel
+> [Bouquets & Kategorien](./bouquets-und-kategorien.md), Abschnitt 4).
+
+---
+
+## 5. Tab Reseller
+
+Filter: Reseller-Gruppe (die Gruppen der gelisteten Konten), Status (**Aktiv**,
+**Deaktiviert**) und Suche nach Benutzername, E-Mail und Firma.
+
+Die Leiste hat eigene Aktionen:
+
+| Aktion | Wirkung |
+|---|---|
+| **Aktivieren** / **Deaktivieren** | Schaltet die Konten an oder aus. |
+| **Credits {n}** | Gibt jedem Konto die Zahl aus dem Feld daneben (Vorgabe 10). Mit Minus ziehst du Credits ab. Ein Guthaben fällt nie unter 0; solche Konten melden „Nicht genügend Credits.“ Im Credit-Verlauf steht als Notiz „Massenbearbeitung“. |
+| **Löschen** | Geht nur bei Konten ohne Lines und ohne Konten darunter. |
+
+Jede Aktion fragt nach: „Dies ändert {n} Konten.“ Anders als in den anderen
+Tabs wirkt sie nur auf ausgewählte Konten, die der Filter gerade zeigt. Mehr
+zu Credits im Kapitel [Reseller & Credits](./reseller-und-credits.md).
+
+---
+
+## 6. URL ersetzen
+
+Hier ersetzt du Text in den Quell-Adressen deiner Streams, z. B. wenn ein
+Provider auf eine neue Domain umzieht. Das Beispiel:
+
+1. **Kunden & Verkauf › Massenbearbeitung**, Tab **URL ersetzen**.
+2. **Suchen**: `alt.muster-iptv.example`.
+3. **Ersetzen durch**: `neu.muster-iptv.example`.
+4. Eingrenzen (optional): Provider „Muster-IPTV“, Typ (**Live-Streams** oder
+   **VOD-Streams**), Kategorie.
+5. Schalter:
+   - **Auch Backup-Quellen** (Vorgabe: an): ersetzt auch in den Backups.
+   - **Groß-/Kleinschreibung ignorieren**.
+   - **Laufende Streams neu starten**: Laufende Streams, deren Hauptquelle sich
+     ändert, starten sofort mit der neuen Adresse. Streams, bei denen sich nur
+     ein Backup ändert, starten nicht neu. Alle anderen nehmen die neue Adresse
+     beim nächsten Start.
+6. **Vorschau**. Die Karte „Vorschau – noch nichts geändert“ zeigt „{streams}
+   Streams, {backups} Backup-Quellen“ und bis zu 10 Beispiele mit alter und
+   neuer Adresse.
+7. **Ersetzen** und bestätigen („In allen passenden Quellen ersetzen?“).
+
+Gut zu wissen:
+
+- Der Suchtext gilt wörtlich, nicht als Muster. Jedes Vorkommen in einer
+  Adresse wird ersetzt.
+- Eigene Kanäle werden nie geändert.
+- Änderst du ein Feld nach der Vorschau, musst du die Vorschau neu starten.
+- Rückgängig geht nur von Hand: dieselbe Ersetzung mit vertauschten Feldern.
+
+Wie du die Quelle eines einzelnen Kanals oder eines ganzen Providers sonst
+noch tauschst, steht im Kapitel [M3U-Import & Provider](./import-und-provider.md).
+
+---
+
+## 7. Link prüfen
+
+Ein Kunde schickt dir einen Link aus seiner Playlist oder einem Player-Log, und
+du willst wissen, zu welcher Line und welchem Kanal er gehört:
+
+1. Tab **Link prüfen**, Link einfügen, **Entschlüsseln**.
+2. Das Panel zeigt **Der Link funktioniert** oder **Der Link funktioniert
+   nicht** mit dem Grund, z. B. „Das Passwort der Line wurde geändert, nachdem
+   der Link erstellt wurde.“
+3. Darunter: **Format** (**Verschlüsselter /play/-Link** oder **Legacy-Link
+   (Benutzername/Passwort)**), die Line (Klick öffnet sie), der Typ und der
+   **Kanal**.
+
+„Der Link funktioniert“ heißt nur: Passwort und Kanal passen. Ob die Line
+abgelaufen, deaktiviert oder gesperrt ist, prüft der Tab nicht; das siehst du
+in der Line selbst. Gehört der Link zu einer gelöschten Line, meldet das Panel
+„Nicht gefunden.“
+
+---
+
+## 8. Große Auswahlen
+
+Bis 1000 Einträge erledigt das Panel sofort. Ab 1001 startet ein **Auftrag**
+mit dem Fenster **Massenbearbeitung** und „{done} von {total}“. Du kannst es mit
+**Schließen (läuft weiter)** schließen; kommst du zurück, zeigt die Seite den
+Auftrag wieder an.
+
+- Ein Auftrag fasst bis zu 200 000 Einträge.
+- Im ganzen Panel laufen höchstens 4 Aufträge gleichzeitig.
+- **Starten** läuft nie als Auftrag; es gilt die Grenze von 50 Kanälen.
+
+---
+
+## 9. Wartung › Werkzeuge
+
+„Wartung mit einem Klick – jedes Werkzeug zeigt vorher, was es betrifft.“
+Jedes Werkzeug hat ein Kennzeichen „{n} betroffen“ und den Button
+**Ausführen**. Bei 0 ist der Button gesperrt, bei Werkzeugen, die löschen oder
+abschalten, ist er rot. Die Zahlen werden alle 30 Sekunden neu geladen.
+
+### Vor dem Lauf: die Vorschau
+
+**Ausführen** startet das Werkzeug noch nicht. Es öffnet ein Fenster, das mit
+Namen auflistet, was das Werkzeug gerade betrifft: „Betrifft diese {n}.
+Ausführen ändert nur, was hier steht:“
+
+| Werkzeug | Die Liste zeigt |
+|---|---|
+| **Ausgefallene Kanäle neu starten**, **Problem-Quellen prüfen**, **Doppelte Kanäle deaktivieren** | Kanäle mit ihrer Kategorie |
+| **Leere Live-Kategorien löschen** | Kategorien |
+| **Abgelaufene Lines löschen**, **Abgelaufene Test-Lines löschen**, **Abgelaufene und gesperrte Lines trennen**, **ISP-Sperren zurücksetzen** | Lines mit ihrem Ablaufdatum |
+| **EPG jetzt aktualisieren** | EPG-Quellen |
+| **Temporäre IP-Sperren aufheben** | gesperrte IPs mit dem Grund |
+
+Neben Kanälen und Lines steht ein Link, der sie in einem neuen Tab öffnet.
+
+Der Button im Fenster heißt **Für {n} ausführen**. Er führt das Werkzeug nur für
+das aus, was in der Liste stand, und davon nur für das, was noch betroffen ist:
+Eine Line, die inzwischen verlängert wurde, wird nicht gelöscht.
+**Abbrechen** schließt das Fenster ohne Lauf.
+
+- **Ausgefallene Kanäle neu starten** erledigt höchstens 50 pro Lauf,
+  **Problem-Quellen prüfen** höchstens 30. Sind es mehr, steht im Fenster „Ein
+  Durchlauf erledigt höchstens {n}; für den Rest erneut ausführen.“
+- Das Fenster listet höchstens 500 Einträge. Darunter steht „… und {n} weitere
+  (Ausführen betrifft sie auch).“
+- **Temporäre IP-Sperren aufheben** hebt immer alle Sperren auf, die beim Lauf
+  gelten.
+- **Fehlende TMDB-Daten laden** kann seine Titel nicht vorher auflisten: „Dieses
+  Werkzeug kann vorher nicht auflisten, was es betrifft.“
+- Gibt es nichts zu tun, steht im Fenster „Gerade gibt es nichts zu tun.“
+
+### Kanäle
+
+| Werkzeug | Was es tut |
+|---|---|
+| **Ausgefallene Kanäle neu starten** | Startet aktive Live-Kanäle mit Catch-up, die nicht laufen. Höchstens 50 pro Lauf; sind es mehr, führst du es erneut aus. |
+| **Problem-Quellen prüfen** | Prüft die Quelle von Kanälen, die als nicht funktionierend markiert sind, höchstens 30 pro Lauf. Jede Prüfung belegt kurz eine Provider-Verbindung. |
+| **Doppelte Kanäle deaktivieren** | Streams mit derselben Quelle wie ein älterer Stream werden deaktiviert, der älteste bleibt. Das gilt auch für VOD-Streams. |
+| **Leere Live-Kategorien löschen** | Löscht Live-Kategorien ohne Kanal, auch wenn sie in einem Bouquet stehen. Eine Kategorie mit nur deaktivierten Kanälen gilt nicht als leer. |
+
+### Lines
+
+| Werkzeug | Was es tut |
+|---|---|
+| **Abgelaufene Lines löschen** | Löscht Lines, die vor mehr als N Tagen abgelaufen sind. N wählst du daneben: 7, 30 (Vorgabe), 90, 180 oder 365 Tage. Ohne Gutschrift. |
+| **Abgelaufene Test-Lines löschen** | Löscht alle abgelaufenen Testlines, egal wie lange her. |
+| **Abgelaufene und gesperrte Lines trennen** | Trennt Lines, die abgelaufen, deaktiviert oder gesperrt, aber noch verbunden sind. |
+| **ISP-Sperren zurücksetzen** | Lines mit ISP-Sperre binden sich bei der nächsten Nutzung neu an den Internetanbieter, z. B. nach einem Anbieterwechsel der Kunden. |
+
+### Bibliothek und EPG
+
+| Werkzeug | Was es tut |
+|---|---|
+| **EPG jetzt aktualisieren** | Lädt jede aktive EPG-Quelle neu, im Hintergrund (Kapitel [EPG & Logos](./epg-und-logos.md)). |
+| **Fehlende TMDB-Daten laden** | Holt Poster, Beschreibung und Besetzung für Titel, denen sie fehlen. Ohne Zahl; das Panel meldet „Gestartet – läuft im Hintergrund.“ |
+
+### Sicherheit
+
+| Werkzeug | Was es tut |
+|---|---|
+| **Temporäre IP-Sperren aufheben** | IPs, die wegen Fehlversuchen oder zu vieler Anfragen gesperrt sind, können sich sofort wieder verbinden, auch auf den Load Balancern. |
+
+Jeder Lauf steht im Protokoll, mit Werkzeug, Anzahl und wer es ausgeführt hat.
+
+> **Tipp:** **EPG jetzt aktualisieren** meldet „Erledigt“, sobald der Lauf
+> gestartet ist. Fertig ist es erst einige Zeit später.
+
+---
+
+## 10. Wer darf was?
+
+| Seite | Inhaber, Admin | Mitarbeiter | Betrachter |
+|---|---|---|---|
+| **Massenbearbeitung** | alle Tabs | die Tabs, für deren Bereich (**Kanäle**, **Lines & Pakete**, **Reseller**) sie Schreibrecht haben; **Link prüfen** mit Schreibrecht für **Lines & Pakete** | keine Änderungen |
+| **Werkzeuge** | alles | mit Berechtigung **Einstellungen**: lesen = Liste sehen, schreiben = ausführen | kein Zugriff |
+
+Reseller haben beide Seiten nicht. Die Aktionsleiste für Lines sehen sie aber in
+ihrer eigenen Liste **Lines**, nur für ihre eigenen Lines und ohne die
+Team-Aktionen (Kapitel [Das Reseller-Panel](./reseller-panel.md)).
+
+---
+
+## 11. Häufige Fragen
+
+**Kann ich eine Massenbearbeitung rückgängig machen?**
+Nein. Gelöschte Streams und Lines sind weg. Andere Änderungen machst du mit der
+umgekehrten Aktion rückgängig, z. B. **Entfernen** statt **Hinzufügen**. Jede
+Änderung steht im Audit-Log.
+
+**Warum wurden mehr Lines geändert, als der Filter zeigt?**
+Die Auswahl bleibt beim Umstellen der Filter bestehen. Hebe sie vor jeder neuen
+Auswahl mit **Auswahl aufheben** auf.
+
+**Ich habe „Ausgefallene Kanäle neu starten“ ausgeführt, aber es sind noch
+welche aus.**
+Pro Lauf startet das Werkzeug höchstens 50 Kanäle. Führe es erneut aus. Bleibt
+ein Kanal aus, prüfe seine Quelle (**Problem-Quellen prüfen** oder im
+Kanal-Editor).
+
+**Bekommen Reseller Credits zurück, wenn ich abgelaufene Lines lösche?**
+Mit dem Werkzeug **Abgelaufene Lines löschen** nicht. Beim Löschen über die
+Aktionsleiste nur für Credits, die innerhalb der Erstattungsfrist berechnet
+wurden.
+
+**Wie gebe ich allen Resellern 50 Credits?**
+Tab **Reseller**, **Alle {n} auswählen**, im Feld `50` eintragen, **Credits 50**
+und bestätigen.

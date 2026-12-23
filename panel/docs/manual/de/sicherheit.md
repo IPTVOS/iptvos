@@ -1,0 +1,447 @@
+---
+description: "Schütze dein IPTV OS Panel vor Bots, erratenen Passwörtern, geteilten Zugängen, VPNs und Angriffen auf den Hauptserver, und lege Zugangscodes an."
+---
+
+# Sicherheit
+
+Unter **Einstellungen**, in der Gruppe **Sicherheit** des Menüs, schützt du dein Panel und deine Streams:
+vor Bots auf den Anmeldeformularen, vor erratenen Line-Passwörtern, vor geteilten
+Zugängen, vor VPNs und Rechenzentren, vor Angriffen auf den Hauptserver und vor
+Clients, die du gar nicht haben willst. Dazu kommen die **Zugangscodes**, also die
+geheimen Adressen deiner Panels.
+
+Das durchgehende Beispiel: Dein Panel läuft unter `panel.example.com`. Ein
+Scraper aus einem Rechenzentrum ruft ständig Playlists ab, und eine Line wird
+offensichtlich in mehreren Ländern gleichzeitig genutzt. Du richtest den Schutz so
+ein, dass beides aufhört, und stellst das Panel hinter Cloudflare.
+
+---
+
+## 1. Die Begriffe in einem Satz
+
+| Begriff | Was es ist |
+|---|---|
+| **ALTCHA** | Ein Rechenrätsel, das der Browser vor dem Absenden eines Formulars löst. Bots kostet das Zeit, Menschen merken nichts. |
+| **Brute-Force-Schutz** | Sperrt eine IP für eine Weile nach zu vielen falschen Line-Passwörtern. |
+| **Account-Sharing** | Eine Line wird in 24 Stunden von mehr IPs oder Ländern genutzt, als du erlaubst. |
+| **VPN-Sperre** | Weist Lines ab, die über ein VPN, einen Proxy oder ein Rechenzentrum kommen. |
+| **ASN** | Die Nummer eines Netzes, z. B. eines Hosters. Damit sperrst du einen ganzen Anbieter auf einmal. |
+| **Origin-Schutz** | Die Adresse des Hauptservers verbergen und Stream-Links an den Zuschauer binden. |
+| **Stream-Token** | Der Teil eines Stream-Links, der ihn nur für kurze Zeit (und auf Wunsch nur für eine IP) gültig macht. |
+| **Zugangscode** | Der geheime erste Teil der Adresse eines Panels, z. B. `/k7m2q/login`. |
+
+Die Kurzform:
+
+> **ALTCHA und Brute-Force-Schutz anlassen, den Admin-Code geheim halten,
+> das Panel hinter Cloudflare stellen und danach den Leak-Check laufen lassen.**
+
+---
+
+## 2. Aufbau der Seite
+
+Die Sicherheitseinstellungen sind die Gruppe **Sicherheit** im Menü links unter
+**Einstellungen** (auf kleinen Bildschirmen: Tabs über der Seite). Jeder Bereich
+hat eine eigene Adresse, die du als Lesezeichen speichern kannst:
+
+| Bereich | Adresse | Inhalt |
+|---|---|---|
+| **Schutz** | `/settings#protection` | ALTCHA, Brute-Force-Schutz, Abmelden nach Inaktivität, Account-Sharing, VPN-Sperre |
+| **Origin-Schutz** | `/settings#origin` | Cloudflare, Stream-Tokens, Leak-Check |
+| **Gesperrte IPs** | `/settings#blocked-ips` | IPs und CIDR-Netze, die abgewiesen werden |
+| **Gesperrte Netze** | `/settings#blocked-networks` | ganze Netze über ihre AS-Nummer |
+| **Nie sperren** | `/settings#never-block` | Ausnahmen, die nie gesperrt werden |
+| **User-Agents** | `/settings#user-agents` | Clients, die an ihrem User-Agent erkannt werden |
+| **Temporäre Sperren** | `/settings#bans` | IPs, die der Brute-Force-Schutz gerade sperrt |
+
+Neben jeder Liste steht, wie viele Einträge gerade wirken. Die alte Adresse
+`/settings#security` öffnet **Schutz**. „Einstellungen durchsuchen…“ oben auf der
+Seite findet auch die Sicherheitseinstellungen (Kapitel
+[Einstellungen](./einstellungen.md), Abschnitt 2.1).
+
+**Schutz** und **Origin-Schutz** speicherst du mit der Leiste unten auf der Seite
+(„{n} Änderungen speichern“), wie den Rest der Einstellungen. Die Listen, der
+proxycheck.io-Key und die Zugangscodes speichern sofort: „Änderungen an den Listen
+gelten sofort.“
+
+---
+
+## 3. Schutz
+
+### 3.1 Bot-Schutz für öffentliche Formulare (ALTCHA)
+
+„Anmeldung, Registrierung und Passwort-Reset – Panels, Kundenbereich und
+Checkout.“
+
+- **ALTCHA verlangen** (Vorgabe an). „Aus: Die Formulare funktionieren ohne
+  Prüfung (z. B. für Skripte bei Tests).“
+- Geschützt sind die Anmeldung, die Registrierung, „Passwort vergessen“ und das
+  Zurücksetzen im Admin- und Reseller-Panel und im Kundenbereich, dazu das
+  Kontaktformular der Shops.
+- Adressen, die sehr viele Rätsel anfordern oder falsche Lösungen schicken,
+  bekommen 10 Minuten lang deutlich schwerere Rätsel. Jede Lösung gilt nur einmal.
+
+Darunter zeigt **Letzte 14 Tage**, was ALTCHA getan hat:
+
+| Kachel | Bedeutung |
+|---|---|
+| **Durchgelassen** | Formulare mit gültiger Lösung |
+| **Abgelehnt** | Formulare ohne oder mit falscher Lösung, meist Skripte |
+| **Wiederverwendete Lösungen** | Eine Lösung wurde ein zweites Mal geschickt und blockiert. |
+| **Schwerere Rätsel** | So oft bekamen Adressen, die sich wie Bots verhalten, schwerere Rätsel. |
+
+Die Empfehlung des Panels: „Lass es an.“
+
+### 3.2 Brute-Force-Schutz
+
+„Sperrt eine IP für eine Weile nach zu vielen falschen Line-Passwörtern“.
+
+| Feld | Vorgabe | Bedeutung |
+|---|---|---|
+| **Fehlgeschlagene Logins bis zur Sperre** | 10 pro IP / 15 Min. | 0 = aus |
+| **Sperrdauer** | 60 Minuten | bis zu 10 080 Minuten (7 Tage) |
+
+Gezählt werden falsche Passwörter überall, wo sich eine Line anmeldet: Playlist,
+Player-API, Stream-Links, EPG und VOD, MAG-Boxen, die App und der Kundenbereich
+(auch Kunden-Logins per E-Mail). Ist das Limit erreicht:
+
+- Die IP landet unter **Temporäre Sperren** (Abschnitt 5.5) und bekommt keine
+  Antwort mehr, bis die Sperrdauer vorbei ist.
+- Der Benutzername ist zusätzlich 5 Minuten gesperrt, auch von anderen Adressen.
+- Du bekommst eine Benachrichtigung vom Typ **Sicherheit** (Kapitel
+  [Einstellungen](./einstellungen.md), Benachrichtigungen).
+
+Bei MAG-Boxen sperrt das Panel außerdem eine IP, von der in einer Stunde 6
+Anmeldungen unbekannter Boxen kommen.
+
+IPs und Netze unter **Nie sperren** sperrt der Brute-Force-Schutz nie.
+
+> **Hinweis:** Die Anmeldung im Admin- und Reseller-Panel zählt hier nicht mit.
+> Sie hat ein eigenes, festes Limit (mehr als 10 falsche Passwörter für ein Konto
+> oder 30 Versuche von einer IP in 15 Minuten, Kapitel
+> [Erste Schritte](./erste-schritte.md)). Dabei wird die IP nicht gesperrt,
+> sondern nur kurz abgewiesen.
+
+### 3.3 Abmelden nach Inaktivität
+
+Ebenfalls in dieser Karte:
+
+| Feld | Vorgabe | Gilt für |
+|---|---|---|
+| **Panels nach Inaktivität abmelden** | 20 Minuten | Team und Reseller |
+| **Kundenbereich nach Inaktivität abmelden** | 20 Minuten | Kunden im Kundenbereich |
+
+„Ein Countdown zeigt die Restzeit, eine Minute vorher kommt eine Warnung. 0 =
+aus.“ Die Grenze gilt auf dem Server, nicht nur im Browser: Als Aktivität zählt,
+was du im Panel tust, nicht ein offener Tab.
+
+### 3.4 Account-Sharing
+
+„Eine Line, die innerhalb von 24 Stunden von mehr IPs oder Ländern als erlaubt
+genutzt wird, wird gemeldet (Benachrichtigungen › Sicherheit) und in der
+Line-Liste markiert.“
+
+| Feld | Vorgabe | Bedeutung |
+|---|---|---|
+| **Max. IPs pro Line** | 10 in 24 h | 0 = aus |
+| **Max. Länder pro Line** | 2 in 24 h | 0 = aus |
+| **Bei Überschreitung** | **Nur melden** | **Nur melden** („Du entscheidest, was passiert.“) oder **Line deaktivieren** |
+
+Mit **Line deaktivieren** setzt das Panel die Line sofort auf deaktiviert, ihre
+Streams stoppen. Sie bleibt deaktiviert, bis du sie wieder einschaltest. Das Panel
+rät dazu: „Mobile Nutzer wechseln oft die IP – setz das IP-Limit großzügig.“
+
+Pro Line kommt höchstens alle 6 Stunden eine Benachrichtigung. Restream-Lines
+prüft das Panel hier nie; für sie gibt es den Restream-Verdacht (Kapitel
+[Vorfälle & Restream](./vorfaelle-und-restream.md)).
+
+### 3.5 Sperre für VPN, Proxy und Rechenzentren
+
+„Restreamer und Account-Sharer nutzen oft Server oder VPNs; Player zu Hause oder
+mobil nicht.“ Diese Sperre schützt dein Panel vor fremden VPNs deiner Kunden.
+
+| Feld | Vorgabe | Bedeutung |
+|---|---|---|
+| **VPNs, Proxys und Rechenzentren sperren** | aus | „Für Streams, Playlists und die Player-API. Einzelne Lines lassen sich ausnehmen (Line → VPN erlauben).“ |
+| **Erkennung** | integriert | siehe unten |
+| **Immer sperren (ASN)** | leer | Netze, die immer als VPN gelten, eines pro Zeile, z. B. `AS64500` |
+
+Die zwei Arten der **Erkennung**:
+
+- **Integriert (Netzwerkliste, kein externer Dienst)**: „Prüft das Netzwerk der IP
+  gegen bekannte Hosting- und VPN-Anbieter. Schnell und privat; erkennt manche VPNs
+  nicht.“ Grundlage ist die Netzwerkdatenbank DB-IP ASN Lite, die das Panel beim
+  Start lädt.
+- **proxycheck.io**: „Fragt proxycheck.io pro IP ab (einen Tag zwischengespeichert;
+  ohne Key bis zu 1.000 Abfragen pro Tag). Fällt auf die integrierte Prüfung
+  zurück.“ Mit einem **proxycheck.io-API-Key** gehen mehr Abfragen. Den Key
+  speicherst du mit **Speichern** sofort und verschlüsselt, **Entfernen** löscht
+  ihn.
+
+Unter **IP prüfen** trägst du eine Adresse ein und klickst **Prüfen**. Das Panel
+zeigt das Netz und ob es die IP als **VPN / Rechenzentrum** oder **Privat / mobil**
+behandelt, mit dem Grund, z. B. „bekanntes Hosting-Netzwerk“ oder „auf deiner
+Sperrliste“.
+
+Ausnahmen:
+
+- Einzelne Lines nimmst du mit **VPN erlauben** an der Line aus (Kapitel
+  [Lines](./lines.md), **Zugriff einschränken**). Das kann nur das Team.
+- IPs, Netze und ASNs unter **Nie sperren** gelten nie als VPN.
+
+> **Achtung:** **Immer sperren (ASN)** wirkt nur, solange **VPNs, Proxys und
+> Rechenzentren sperren** an ist, und nicht bei Lines mit **VPN erlauben**. Willst
+> du ein Netz für alle und immer sperren, trag es unter **Gesperrte Netze** ein
+> (Abschnitt 5.2).
+
+---
+
+## 4. Origin-Schutz
+
+„Wer die Adresse des Hauptservers kennt, kann ihn angreifen – dann stehen Panel,
+Shop, Logins und Streams still. Stell das Panel hinter Cloudflare, lass nur
+Cloudflare und deine Load Balancer durch die Firewall und binde Stream-Links an den
+Zuschauer. Streams laufen weiterhin direkt von den Load Balancern (keine doppelte
+Bandbreite).“
+
+Jede Karte hat ein **Was ist das?** mit „Was es macht“, „Was es bringt“ und
+„Empfohlen“.
+
+### 4.1 Cloudflare vor dem Panel
+
+Ein Kennzeichen zeigt, ob du die Seite gerade über Cloudflare oder direkt
+aufrufst.
+
+- **Cloudflare-Modus** (Vorgabe aus): „Die von Cloudflare gemeldete
+  Besucheradresse (CF-Connecting-IP) verwenden – nur aus den Netzen von Cloudflare
+  akzeptiert.“
+- Darunter steht, welche Adresse das Panel von dir sieht und wie viele
+  Cloudflare-Netze es kennt. Die Liste ist eingebaut und wird, solange der Modus an
+  ist, täglich bei Cloudflare aktualisiert.
+
+**So richtest du es ein**:
+
+1. „Füge deine Domain bei Cloudflare hinzu (Free-Plan) und richte ihre Einträge
+   auf den Hauptserver.“
+2. „Stell die Einträge für Panel, Login-DNS und Shop auf "Proxied" (orange Wolke);
+   Auslieferungs-Domains bleiben auf "DNS only".“
+3. „SSL/TLS-Modus "Full (strict)" – der Server behält sein eigenes Zertifikat.“
+4. „Schalte hier den Cloudflare-Modus ein und führe unten den Leak-Check aus.“
+
+> **Achtung:** Die Wiedergabe-Domain der Stream-Server, über die das Video
+> läuft, nie über Cloudflare leiten (Kapitel [Einstellungen](./einstellungen.md),
+> Abschnitt 6.3). Und: Laufen deine Domains über Cloudflare, aber der
+> Cloudflare-Modus ist aus, sieht das Panel alle Besucher mit einer
+> Cloudflare-Adresse. Sperren und Limits treffen dann die falschen.
+
+Die Firewall des Hauptservers stellt das Panel nicht für dich ein. Dass nur
+Cloudflare und deine Load Balancer durchkommen, richtest du beim Hoster oder auf
+dem Server selbst ein.
+
+### 4.2 Stream-Links an den Zuschauer gebunden
+
+„Ein Stream-Link funktioniert nur von der Adresse, die ihn angefordert hat, und nur
+für kurze Zeit.“
+
+| Feld | Vorgabe | Bedeutung |
+|---|---|---|
+| **Stream-Tokens an die IP binden** | an | Ein Stream-Link spielt nur von der IP, die ihn geholt hat. Geteilte Links funktionieren anderswo nicht. |
+| **Gültigkeit der Stream-Tokens** | 12 Stunden | „Stunden, die ein Stream-Link gültig bleibt.“ 1 bis 720. |
+
+Die Empfehlung des Panels: „An, mit kurzer Gültigkeit (z. B. 6 Stunden). Kunden,
+deren Adresse sehr oft wechselt (manche Mobilfunknetze), bekommen von ihrer App
+einfach einen neuen Link.“
+
+Das Binden setzt voraus, dass Panel und Streaming-Server dieselbe Adresse des
+Zuschauers sehen. Stehen unterschiedliche Proxys oder NAT davor, schalte es aus.
+MAG-Boxen sind immer an ihre IP gebunden.
+
+### 4.3 Leak-Check
+
+„Sucht Stellen, die die Adresse des Hauptservers verraten“: Domains, die nicht
+über Cloudflare laufen, Reseller-DNS, die öffentlichen URLs und Kanäle, die der
+Hauptserver selbst streamt. **Check starten** führt ihn aus; „Nach jeder Änderung
+an Domains, Cloudflare oder Load Balancern ausführen.“
+
+Mögliche Ergebnisse und was du tust:
+
+| Meldung (gekürzt) | Was du tust |
+|---|---|
+| Die öffentliche Adresse des Hauptservers ist unbekannt | Unter **Einstellungen › Domains** bei Cloudflare DNS die IP des Hauptservers eintragen. |
+| {host} zeigt direkt auf den Hauptserver | Den Eintrag in Cloudflare auf "Proxied" stellen. |
+| Domains laufen über Cloudflare, aber der Cloudflare-Modus ist aus | Den **Cloudflare-Modus** einschalten. |
+| Stream-Links sind nicht an die Adresse des Zuschauers gebunden | **Stream-Tokens an die IP binden** einschalten. |
+
+„Nichts gefunden.“ heißt: Der Check hat keine Lücke entdeckt.
+
+---
+
+## 5. Listen
+
+Hier sperrst du Adressen, Netze und Clients von Hand. Die Listen gelten für alles,
+was Lines und Kunden nutzen: Player-API, Playlists, Streams, EPG, VOD, MAG-Portal,
+App, Kundenbereich und Shop. Das Admin- und Reseller-Panel sperren sie nicht.
+
+### 5.1 Gesperrte IPs
+
+„Einzelne IPs oder CIDR-Netze; ihre Anfragen werden abgewiesen.“ Oben steht deine
+eigene IP. Einen Eintrag, der deine eigene IP sperren würde, lehnt das Panel ab.
+
+### 5.2 Gesperrte Netze
+
+„Ganze Provider über ihre AS-Nummer (z. B. ein Hoster): Jede Anfrage von ihren
+Adressen wird abgewiesen.“ Die AS-Nummer gibst du mit oder ohne „AS“ ein. Hier
+prüft das Panel nicht, ob deine eigene IP im Netz liegt.
+
+### 5.3 Nie sperren
+
+„Hier eingetragene IPs, Netze und ASNs werden nie gesperrt – weder durch die
+Listen, Sperren, den Brute-Force-Schutz noch die VPN-Sperre.“ Beim Hinzufügen
+wählst du den **Typ**: **IP / Netz** oder **ASN**. Hierhin gehören z. B. dein
+Büro, deine eigenen Server oder ein Partner, der viele Lines über eine Adresse
+nutzt.
+
+### 5.4 User-Agents
+
+„Clients, deren User-Agent einen Eintrag enthält, werden abgewiesen (ohne
+Groß-/Kleinschreibung); &lt;empty&gt; sperrt Clients ohne User-Agent.“
+
+**Empfohlene Liste hinzufügen** trägt typische Skript-Werkzeuge ein, z. B. `curl/`,
+`wget`, `python-requests` und `<empty>`. Prüfe vorher, ob einer deiner Kunden
+einen Player nutzt, der sich so meldet.
+
+### 5.5 Temporäre Sperren
+
+Die Karte **Gesperrte IPs** zeigt, wen der Brute-Force-Schutz gerade sperrt:
+„Nach zu vielen fehlgeschlagenen Logins vorübergehend gesperrt. Sie werden
+automatisch wieder freigegeben.“ Spalten sind **IP-Adresse**, **Grund** (z. B.
+„Zu viele fehlgeschlagene Logins“) und **Läuft ab**.
+
+- **Entsperren** gibt eine IP sofort frei und setzt ihren Fehlerzähler zurück.
+- **Liste leeren** hebt alle temporären Sperren auf.
+
+Von Hand trägst du hier nichts ein. Benachrichtigungen über Sperren verlinken
+direkt auf diesen Abschnitt.
+
+### 5.6 Einträge hinzufügen, ändern, entfernen
+
+In den Listen 5.1 bis 5.4:
+
+1. **Hinzufügen** öffnet „Hinzufügen zu: {name}“.
+2. Unter **Einträge** einen Wert pro Zeile (auch durch Kommas getrennt). Zeilen,
+   die mit `#` beginnen, ignoriert das Panel.
+3. Optional eine **Notiz**, z. B. „Scraper, Abuse-Meldung“.
+4. **Läuft ab**: **Nie** oder nach einer Stunde bis 90 Tagen. „Danach wirkt der
+   Eintrag nicht mehr (er bleibt als abgelaufen gelistet).“
+
+Die Tabelle zeigt **Eintrag**, **Notiz**, **Hinzugefügt von**, **Hinzugefügt** und
+**Läuft ab**. Über das Menü der Zeile **Bearbeiten** (nur Notiz und Ablauf; „Der
+Ablauf zählt ab jetzt.“) oder **Löschen**. Mehrere Zeilen markierst du und
+entfernst sie auf einmal, **Liste leeren** entfernt alles.
+
+Neue Einträge wirken nach spätestens etwa 30 Sekunden auf allen Servern.
+Abgelaufene bleiben mit dem Kennzeichen **Abgelaufen** stehen, bis du sie löschst.
+
+### Beispiel: den Scraper und die geteilte Line stoppen
+
+1. In der Benachrichtigung zum Account-Sharing siehst du die Line. Unter
+   **Schutz › Account-Sharing** lässt du **Max. Länder pro Line** auf 2 und stellst
+   **Bei Überschreitung** auf **Line deaktivieren**, **Max. IPs pro Line** lässt du
+   großzügig bei 10. Dann unten mit der Leiste speichern.
+2. Der Scraper kommt aus einem Rechenzentrum. Unter **IP prüfen** trägst du seine
+   Adresse ein: „VPN / Rechenzentrum“, mit der AS-Nummer des Hosters.
+3. Unter **Listen › Gesperrte Netze** **Hinzufügen**, die AS-Nummer eintragen,
+   **Notiz** „Scraper“, **Läuft ab** 30 Tage.
+4. Dein eigenes Monitoring läuft beim selben Hoster: dessen IP trägst du unter
+   **Nie sperren** ein.
+
+---
+
+## 6. Zugangscodes
+
+Die Zugangscodes stehen nicht in der Gruppe Sicherheit, sondern unter **Einstellungen ›
+Allgemein** in der Karte **Zugangscodes**. „Die Panels liegen unter einer eigenen
+geheimen Adresse. Team-Konten melden sich nur im Admin-Panel an, Reseller nur im
+Reseller-Panel.“
+
+| Feld | Bedeutung |
+|---|---|
+| **Admin-Panel** | „Halte ihn geheim, wie ein zweites Passwort.“ Der Würfel daneben erzeugt einen zufälligen Code. |
+| **Reseller-Panel** | „Deine Reseller nutzen diese Adresse; sie darf bekannt sein.“ |
+
+Darunter stehen zum Kopieren die **Adresse des Admin-Panels** und die **Adresse
+des Reseller-Panels**. Regeln: „3–40 Zeichen: Kleinbuchstaben, Ziffern, - und _;
+beide Codes verschieden; kein reserviertes Wort (api, account, shop …).“
+
+Beim Speichern fragt das Panel „Zugangscodes ändern?“: „Die alten Adressen
+funktionieren sofort nicht mehr; informiere dein Team und deine Reseller.“ Danach
+springt dein Browser auf die neue Adresse.
+
+- Ändern kann die Codes nur der Inhaber.
+- Nutzt das Admin-Panel noch die Adresse `/admin`, warnt das Panel: „Wähle einen
+  eigenen Code, damit Bots die Anmeldung nicht finden.“
+- Wer sich im falschen Panel anmeldet, bekommt dieselbe Meldung wie bei einem
+  falschen Passwort.
+- Code vergessen? Laut Panel setzt der IPTV-OS-Support ihn zurück; dafür schreibst
+  du ein Ticket in deinem IPTV-OS-Kundenbereich.
+
+---
+
+## 7. Empfohlene Grundeinstellungen
+
+Diese Liste stützt sich auf die Empfehlungen, die das Panel selbst gibt:
+
+- [ ] **ALTCHA verlangen** anlassen.
+- [ ] Unter **Zugangscodes** einen eigenen Code für das **Admin-Panel** wählen und
+      ihn geheim halten.
+- [ ] Panel-, Login- und Shop-Domains über Cloudflare leiten (Free-Plan reicht),
+      dann den **Cloudflare-Modus** einschalten.
+- [ ] **Stream-Tokens an die IP binden** anlassen, die **Gültigkeit der
+      Stream-Tokens** kurz halten (das Panel nennt 6 Stunden als Beispiel).
+- [ ] Nach jeder Änderung an Domains, Cloudflare oder Load Balancern den
+      **Leak-Check** laufen lassen.
+- [ ] Bei **Account-Sharing** mit **Line deaktivieren** das IP-Limit großzügig
+      setzen.
+- [ ] Optional unter **User-Agents** die **Empfohlene Liste hinzufügen**.
+
+---
+
+## 8. Wer darf was?
+
+| Aktion | Inhaber | Admin | Mitarbeiter | Betrachter |
+|---|---|---|---|---|
+| Sicherheit ansehen | ✓ | ✓ | Bereich **Einstellungen** | ✓ (ohne ALTCHA-Zahlen, **IP prüfen** und **Leak-Check**) |
+| Schutz und Origin-Schutz ändern | ✓ | ✓ | Bereich **Einstellungen**, schreiben | – |
+| Listen und Sperren bearbeiten | ✓ | ✓ | Bereich **Einstellungen**, schreiben | – |
+| **IP prüfen**, **Leak-Check** | ✓ | ✓ | Bereich **Einstellungen** | – |
+| Zugangscodes ändern | ✓ | – | – | – |
+| **VPN erlauben** an einer Line | ✓ | ✓ | Bereich **Lines & Pakete**, schreiben | – |
+
+Reseller sehen die Einstellungen nicht.
+
+---
+
+## 9. Häufige Fragen
+
+**Ein Kunde sagt, er komme plötzlich nicht mehr rein.**
+Schau unter **Temporäre Sperren**, ob seine IP gesperrt ist, und klicke
+**Entsperren**. Hat er nach einem Passwortwechsel noch alte Daten im Player, wird
+er wieder gesperrt; dann muss er die Zugangsdaten im Player korrigieren.
+
+**Ich habe mich selbst gesperrt.**
+Das Admin-Panel sperren die Listen nicht, du kommst also weiter hinein. Lösche den
+Eintrag oder trag deine IP unter **Nie sperren** ein.
+
+**Seit Cloudflare werden plötzlich viele Kunden gleichzeitig gesperrt.**
+Der **Cloudflare-Modus** ist vermutlich aus. Dann sieht das Panel für alle die
+Adresse von Cloudflare. Schalte ihn ein und führe den **Leak-Check** aus.
+
+**Ein Kunde nutzt bewusst ein VPN. Wie lasse ich ihn durch?**
+Schalte an seiner Line **VPN erlauben** ein (Kapitel [Lines](./lines.md)).
+
+**Geteilte Stream-Links funktionieren noch.**
+Prüfe, ob **Stream-Tokens an die IP binden** an ist. Ein Link funktioniert dann
+nur von der IP, die ihn geholt hat, und nur so lange, wie die **Gültigkeit der
+Stream-Tokens** erlaubt.
+
+**Warum sehe ich die Zugangscodes, kann sie aber nicht ändern?**
+Nur der Inhaber kann sie ändern.

@@ -1,0 +1,545 @@
+---
+description: "Create, start and check live channels in IPTV OS, back them up with spare sources and set up each channel in the channel editor."
+---
+
+# Live Streams
+
+A **live stream** (in the panel usually "channel") is a TV channel your server
+takes from a source and passes on to your viewers. This chapter shows the
+channel list, how you start, stop and check channels, and the channel editor
+section by section, with one running example, "Muster Sport 1 HD".
+
+In the menu you find everything under **Streams › Live Streams**.
+
+You rarely create channels by hand; most come from a provider's playlist. How
+that works is in the chapter [M3U import & providers](./import-and-providers.md).
+
+---
+
+## 1. The terms in one sentence
+
+| Term | What it is |
+|---|---|
+| **Source** | The address the server reads the channel from, usually an entry of a provider's playlist. |
+| **Main source / backup** | Row 1 of the sources is the main source, up to 10 more rows are backups. When a source fails, the channel moves on to the next one. |
+| **Provider** | A supplier of channels with a limited number of connections (chapter [M3U import & providers](./import-and-providers.md)). |
+| **Ingest** | Your server reading the source. |
+| **Slug** | The channel's fixed short id in stream addresses, e.g. `muster-sport-1-hd`. |
+
+The short version:
+
+> **A channel runs while someone watches it. Only catch-up keeps it running
+> all the time.**
+
+---
+
+## 2. When does a channel run?
+
+The stream servers start every channel with its first viewer and stop it 60
+seconds after the last one. Only a channel with catch-up runs all the time,
+because it is being recorded. So a channel only uses a provider connection
+while someone watches it, or while it is recorded.
+
+There is no mode to choose: a channel without catch-up always starts with its
+first viewer, a channel with catch-up (section 5.6) always runs.
+
+---
+
+## 3. The list
+
+### Summary strip
+
+At the top are counters: **Total**, **Online** (with "… watched"),
+**Starting…** (only while channels come up), **Down**, **Problems** and
+**Disabled**. A click filters the list, a second click removes the filter.
+**Viewers** and **Ingest** (the bitrate of all running channels) sort by viewers
+or bitrate.
+
+When the stream server does not answer, the page says so: whether channels are
+running is then unknown, and "Online" shows 0.
+
+### A channel's status
+
+| Status | Meaning |
+|---|---|
+| **Online** | Running. After it the uptime, if it applies **backup source** (running on a backup right now) and e.g. "3× dropped / 24 h". |
+| **Starting…** | The server is bringing the channel up. |
+| **Down** | A channel with catch-up that is not running, usually because the source does not answer. Team members see **Restart** right next to it. |
+| **Waiting** | Any other channel that is not running: it waits for its first viewer ("last ran …" or "not watched yet"). |
+| **Source problems** / **Source down** | A waiting channel whose source had problems in the last checks. |
+| **Stopped** | Stopped in the panel; after it, since when. It does not start, not even for a viewer, until you press **Start** or **Restart**. |
+| **Disabled** | Hidden from every user. With "turned off automatically – source down" when the panel switched it off by itself. |
+
+Hover over the status to see why a start failed, per server.
+
+The status comes from the stream servers' reports
+(every 5 seconds): **Running**, **Starting** or **Down**. When a channel runs on
+any server, it counts as running. An idle channel shows **Waiting**. Hovering
+over **Down** gives the reason:
+
+| Reason | Meaning |
+|---|---|
+| "The source does not work" | The source does not answer or delivers nothing. |
+| "Every source failed; the next try comes shortly" | Every source failed several times and is rested for a while (30 minutes, then 60). While someone watches, the server tries the source that is free again soonest every 30 seconds. |
+| "No server can play it" | None of the channel's servers can take viewers (not connected, draining or agent too old). |
+
+**Viewers** then counts the viewers of all stream servers. The column **Source
+server** shows which server reads the channel's source right now.
+
+### Quality problems
+
+The **Quality** column shows icons as soon as a running channel stands out:
+
+| Problem | Meaning |
+|---|---|
+| **Frozen picture** | The picture has not changed for a while. |
+| **No audio** | The source sends no audio track. |
+| **Looping** | The same content repeats instead of the live programme. |
+| **Low bitrate** | The source sends far less data than its resolution needs. Only a hint. |
+
+Frozen picture, no audio and looping count as **Problems**, together with
+channels that are down and sources with problems. In every case: check the
+source or use another one (section 5.1).
+
+### Filter and search
+
+In the toolbar:
+
+- **All / Online / Ready / Down / Problems / Stopped / Disabled**,
+- **All categories** or one category,
+- **All providers**, **Own sources (no provider)** or one provider,
+- the issue filter: **Any issue**, **Frozen picture**, **No audio**,
+  **Looping**, **Low bitrate**, **Source failing** or **No EPG**.
+
+The search box finds name, slug, source URL and EPG id; `#123` searches by id.
+The `/` key jumps into the search box.
+
+Every filter is part of the page address. A bookmark on "Down" or "No EPG" opens
+the list filtered the same way later.
+
+### Adjust the view
+
+- **Columns**: show and hide columns, **Default columns** brings back the
+  start. Hidden by default are **EPG**, **Catch-up**, **Auto restart** and
+  **Created**.
+- **Compact rows** / **Comfortable rows**.
+- **Rows per page**: 25 to 500.
+
+Your browser remembers these settings.
+
+### Who is watching?
+
+When the number under **Viewers** is above 0, a click on it opens
+"Watching now: …" with the lines that watch the channel. There you can
+**Disconnect** single viewers or mark the whole channel with **Fingerprint
+channel** (see section 4).
+
+---
+
+## 4. Start, stop and check channels
+
+Every row has its actions on the right:
+
+| Action | What happens |
+|---|---|
+| **Start** / **Stop** | Channels with catch-up: starts the channel or ends it. |
+| **Test** | Channels without catch-up: plays the channel briefly to check its source; afterwards it waits for viewers again. |
+| **Restart** | The channel starts over. Viewers are disconnected for a moment. |
+| **Preview** | Plays the channel in the browser. |
+| **Edit** | Opens the channel editor (section 5). A click on the row does the same. |
+
+The **Actions** menu (three dots) also has:
+
+- **Check source**: the panel opens the source for a few seconds and reports
+  video, audio and bitrate, or the error. A running channel is not checked
+  ("running right now, no check needed").
+- **Replace source from providers…**: opens the search in your providers'
+  playlists (section 5.1). The chosen source is saved at once.
+- **Fingerprint**: marks the channel. Everyone watching it right now sees
+  their own username (or line ID, or a custom text) in the picture for a short
+  time. When the channel turns up as a restream somewhere, the name in it shows
+  which line leaks it. Details in the chapter [Dashboard & statistics](./dashboard-and-statistics.md),
+  section 3.4.
+- **Copy slug**, **Copy source URL**.
+- **Delete**: the channel disappears for every user. This cannot be undone.
+
+When viewers are watching, the panel asks before **Stop** and **Restart** and
+tells you how many. A stopped channel stays stopped: it shows **Stopped** and
+does not start again, not for a viewer, a preview or an automatic restart, until
+you press **Start** or **Restart**. It stays in your lines' playlists. Its
+catch-up recording pauses while it is stopped. **Stop** is also offered for a
+channel with catch-up that is down.
+
+What the buttons do on the stream servers:
+
+| Action | What happens |
+|---|---|
+| **Start** | The channel starts on its source server (else on the first server that can take viewers). When nobody watches, it stops again after 60 seconds. |
+| **Restart** | Every server the channel runs on reads its sources again, starting with the main source. Viewers stay connected. When the channel runs nowhere, it is started. |
+| **Stop** | The channel is stopped on every server, its viewers are disconnected, and it stays **Stopped** as above. |
+
+Only team members see **Start**, **Stop**, **Restart**, **Fingerprint** and
+**Copy source URL**. Accounts with read access only see the list without
+editing.
+
+### Several channels at once
+
+Tick rows and a bar appears at the bottom. It only offers what changes
+something for the selection:
+
+- **Start** (at most 50 at once), **Stop**, **Restart**,
+- **Activate**, **Deactivate**,
+- **Categories**, **Bouquets**,
+- **Servers** (only while the 2.0 stream engine runs, section 5.7),
+- under **More**: **Provider**, **Title sync**, **Time offset**, **Auto
+  restart**,
+- **Delete**.
+
+More bulk changes, for example replacing a source URL in many channels, are
+under **Mass Edit** (a chapter of its own).
+
+---
+
+## 5. The channel editor
+
+**New channel** opens an empty editor, a click on a row the existing channel. At
+the top is a fixed bar with name, status, slug and ID, the arrows
+**Previous channel** / **Next channel** and the buttons **Start** / **Stop**,
+**Restart**, **Preview**, **Check** and **Delete**. Below it you jump straight to
+a section.
+
+The editor starts with the channel itself: the logo, the **Channel name** and,
+right next to it, **Categories** and **Bouquets**; below them **Enabled** and
+**More** (section 5.2). Under that the **Sources** are on the left and the
+**Servers** at the top of the right column, followed by **Status**, **Logo &
+display** and **Info**; EPG, catch-up and **Advanced** follow on the left. On a
+narrow screen the right column comes after the sources.
+
+Everything is saved together with **Save** (for new channels **Create**) in the
+bar at the bottom, or with `Ctrl`+`S` (Mac: `⌘`+`S`). If you move to another
+channel with unsaved changes, the panel asks first.
+
+### 5.1 Sources
+
+The example: "Muster Sport 1 HD" comes from "Muster Provider", and the same
+channel at "Second Provider" is the spare.
+
+1. **Row 1** is the **main source**. Enter the URL or click
+   **Pick from providers** (the antenna icon) and search for the channel in
+   your providers' playlists.
+2. Pick the row's **Provider** on the right. Every row can use another provider;
+   the connection counts at that provider.
+3. **Add row** or **Providers** adds a **backup**, here the entry from "Second
+   Provider". Up to 10 backups are possible, in failover order from top to
+   bottom.
+4. **Save**.
+5. **Scan all**: the panel checks every saved row one after the other and shows
+   resolution, video, audio and bitrate, or the error, under **Stream info**.
+   **Sort by quality** moves the best working source to the top.
+
+Allowed are addresses with `http(s)://`, `rtsp(s)://`, `rtmp(s)://`, `srt://`
+and `udp://`. An address the stream servers cannot read is refused on saving,
+with the reason. Only saved rows can be scanned; every scan uses a provider
+connection for a few seconds.
+
+**What the stream servers read:**
+
+| Source | Example | Note |
+|---|---|---|
+| MPEG-TS over HTTP(S) | `http://source.example.com/live/123.ts` | The usual case. |
+| HLS | `https://source.example.com/live/123.m3u8` | For a master playlist the server takes the variant with the highest bandwidth, or the highest up to **Max. HLS bandwidth** (below). A separate audio track of the playlist is read along, AES-128 is decrypted. Not read: fMP4/CMAF segments, SAMPLE-AES and audio-only segments; the source then counts as down, with the reason. |
+| UDP | `udp://239.1.1.1:5000` | Multicast or unicast, also in RTP. The address must be an IP; `?iface=eth1` picks the network card for multicast. |
+| RTSP, RTSPS | `rtsp://camera.example.com/stream` | The first video (H.264 or H.265) and the first audio track. |
+| RTMP(S), SRT, files over HTTP(S) | `srt://source.example.com:9000` | Through FFmpeg, only repackaged, never re-encoded. Files end in `.mp4`, `.m4v`, `.mov` or `.flv` and play in real time. |
+
+An HLS row (an address ending in `.m3u8`) has the field **Max. HLS bandwidth**
+in kbit/s under its URL: "For an HLS master playlist: the stream servers take
+the highest variant at or below this bandwidth (the lowest when every one is
+above). Empty: the highest variant." The field moves with its row.
+
+Every row has: **Scan**, **Pick from providers**, **Make primary** (the row
+becomes the main source, the old main source the first backup), **Remove row**
+and arrows to move it.
+
+**How failover works:** when a source stops delivering, the channel moves on to
+the next row. While it runs on a backup, the editor says so and the running row
+is marked **Active**. At its next start the channel goes back to the main
+source.
+
+In detail: when a source answers "not
+found" (404 or 410), the channel moves to the next row at once; on other errors
+it tries the same source once more, then the next one. An MPEG-TS source that
+delivers nothing for 1.5 seconds while someone watches counts as stalled. While
+the channel runs on a backup, the server checks the main source every 5 minutes
+and switches back as soon as it delivers a picture, without breaking the
+running picture. Viewers stay connected through every switch.
+
+Below the table:
+
+| Field | Effect |
+|---|---|
+| **User agent of the main source** | Sent instead of the provider's user agent. Filled in by the import when the playlist names one. Empty = the provider's. |
+| **Referer of the main source** | For sources that only answer with this referer. Not sent for backups. |
+
+At the top right is the switch **Keep the name in sync with the provider**: when
+the provider renames the channel, the channel name follows. The channel needs a
+provider for that. Every change goes into the channel's **Name history**, where
+**Restore** brings an old name back (and turns the sync off for that channel).
+How often the panel checks the names (hourly by default) you set under
+**Settings › Streaming › Title sync**.
+
+### 5.2 Details
+
+The block at the top. A click on the logo opens **Choose from logo library**.
+
+| Field | Effect |
+|---|---|
+| **Channel name** | What viewers see in the app. |
+| **Categories**, **Bouquets** | Right next to the name (section 5.3). The (i) beside each explains it. |
+| **Enabled** | Off = hidden from every user. Shows after the channel is created. |
+| **More** | Unfolds "Slug, sort order, notes". Open by itself on a new channel. |
+| **Slug (URL id)** | Under **More**. Letters, digits, `-` and `_`. Suggested from the name; cannot be changed after creation. |
+| **Type** | Under **More**. **Live** or **Movie (VOD)**. Only when you create the channel. |
+| **Sort order** | Under **More**. Lower numbers come first within a category. |
+| **Notes** | Under **More**. Internal only, e.g. "check backup on weekends". |
+
+### 5.3 Categories & bouquets
+
+Both stand next to the channel name. A channel can be in several categories;
+the starred one is the **primary category**. Under **Bouquets** you choose
+bouquets that contain the channel directly. Bouquets with a lock already contain
+it through one of its categories; you change that in the bouquet. All about it
+in the chapter [Bouquets & Categories](./bouquets-and-categories.md).
+
+### 5.4 EPG
+
+Under **EPG channel ID** you enter the XMLTV id (tvg-id) whose programme the
+apps show for this channel. **Search guide channels…** finds it in your EPG
+sources, and below you see the programme of the coming hours. **Time offset**
+shifts the guide, e.g. by +1:00 h for a +1 channel that uses the guide of the
+original.
+
+EPG sources themselves are set up under **Streams › EPG** (chapter
+[EPG and Logos](./epg-and-logos.md)).
+
+### 5.5 Logo & display
+
+**Choose from logo library** or enter a **Logo URL**. The apps show the logo in
+the channel list. To give many channels a logo at once, use **Assign logos** in
+the list.
+
+### 5.6 Catch-up
+
+**Catch-up (TV archive)** records the channel around the clock, so customers
+can watch past programmes from the EPG. Under **Keep recordings for** you choose
+**Off** or 1 to 30 days.
+
+Keep in mind:
+
+- Recording runs permanently and keeps a provider connection busy, even when
+  nobody watches.
+- While the channel runs, the panel estimates the disk space per day.
+- When the channel has several servers, only one records it (**Recorded on**).
+
+#### Where catch-up is recorded
+
+The channel's **timeshift server** records it. **Recorded on** says which one
+it is:
+
+- "{name}, the timeshift server chosen under the channel's Servers › Advanced." You chose it
+  under **Advanced** in the **Servers** card (section 5.7).
+- "{name}, chosen automatically: the channel's source server while it can
+  record." The panel stays with this server when the load shifts, so the
+  recording does not wander.
+- In red: "{name} cannot record right now (offline, or its agent is too old): …"
+  or "No stream server can record this channel right now: …".
+
+Where the recordings are: in the timeshift server's recording directory, in
+pieces of 10 minutes. The install and every agent update create it next to the
+server's movie library, on the disk with the most free space:
+`/var/lib/iptvos/agent/record`, or `<disk>/iptvos-record` on another disk.
+When that disk fills up, the oldest recordings are deleted first. Without a
+recording directory (`record.dir`, for example on a server whose agent was not
+updated yet) the server does not record, and the panel reports "{channel} is
+not being recorded on {server}: …".
+
+What you should know:
+
+- **When the timeshift server changes**, the new server records from then on.
+  The old recordings stay on the previous server and are still played from
+  there until they expire after the set days. A request goes to the server whose
+  recording holds the start of the programme. While that server cannot be
+  reached, its period is missing.
+- **Older recordings** are deleted by the server in whole pieces once they are
+  older than **Keep recordings for**. When you switch catch-up off, the
+  recordings so far stay and expire the same way.
+- **Gaps**: when more than 3 seconds of the recording are missing (source gone,
+  server restarted), there is a gap. Players that know gaps in HLS jump over
+  it; others get an error for that piece and then play on. A request that
+  starts inside a gap gets an error.
+- **Disk**: the server checks it every 10 seconds.
+
+| Used | What happens | Message |
+|---|---|---|
+| from 85 % | Warning | "The recording disk of {server} is {used} % full ({free} GB free)." |
+| from 92 % or less than 5 GB free | The oldest recordings, of any channel, are deleted until there is room again | "… the oldest catch-up is being deleted." |
+| from 97 % | Recording stops; it goes on once there is room. Live viewers keep watching. | "The recording disk of {server} is full …: recording has stopped." |
+
+These messages go to your notifications (chapter [Settings](./settings.md)),
+each once when the state lasts 30 seconds, and again when it is over. The same
+goes for a channel that is not being recorded.
+
+#### Minute Delay
+
+With **Minute Delay** the channel plays live this many minutes behind, from the
+recording on its timeshift server, e.g. for viewers in another time zone. The
+field appears only when catch-up is on.
+
+1. **Catch-up**: **Keep recordings for** at least 1 day.
+2. **Minute Delay**: e.g. `60` min. 0 means off; at most the catch-up days
+   times 1440 minus 1.
+3. **If the recording is unavailable**:
+   - **Play live**: "Viewers get the live picture without the delay, and an alarm
+     goes out."
+   - **Stop the channel**: "Viewers get no picture until the recording is back,
+     and an alarm goes out."
+4. **Save**.
+
+Viewers of a delayed channel go only to the timeshift server. The recording
+first has to reach back that far: until then, and when nothing reaches the
+recording for 30 seconds, the chosen fallback applies. When the timeshift server
+cannot be reached, the panel reports "The timeshift server of {channel} cannot
+be reached: …", and "{channel} plays with its Minute Delay again." when it is
+over.
+
+### 5.7 Servers
+
+Here you choose which stream servers carry the channel and from where each one
+gets it (chapter [Servers](./servers.md)). A live channel needs at least one:
+a new one shows the card **Servers** with a box per server (on an install with
+Main only, Main is ticked) and is not saved without one ("Pick at least one
+stream server: a channel without one does not run."); a channel without one
+shows "No server: this channel does not run". A saved live channel has the card
+**Servers** at the top of the right column: "The source server pulls from the
+provider; every server below pulls from the one it hangs under." Custom 24/7
+channels do not have it.
+
+At the top of the card you choose **One source server** (default: "One
+connection to the provider; the other servers pull from the source server.")
+or **Several source servers** ("Every server with viewers connects to the
+provider itself: check the provider's connection limit.").
+
+Below that the ticked servers stand as a tree:
+
+- With **One source server** the first one is the source server and has the
+  label **Source**. Every other server hangs under it or under another server
+  and pulls the channel from that one. The tree goes at most 4 levels deep, the
+  source server included.
+- With **Several source servers** every ticked server has the label **Source**
+  and pulls from the provider itself; there is no nesting. Switching back
+  brings the tree back.
+
+Main has the label **Main**, a server that is not connected **Away**, one whose
+agent has not enrolled yet **Waiting**. The servers that are not ticked follow
+under **Not used**; those that are away or waiting stand greyed under **Away or
+waiting**. With no server ticked it says "No server ticked: the channel does not
+run. Tick at least one." (chapter [Servers](./servers.md), section 7.)
+
+This is how you put the channel "Muster Sport 1 HD" on three servers, with the
+third one getting it through the second:
+
+1. Tick "LB Frankfurt", the second and the third server. A newly ticked server
+   hangs under the source server.
+2. Drag a server onto another to put it under that one, or between two to
+   change the order. The **…** menu of each server does the same with the
+   keyboard: **Make source server**, **Move up**, **Move down**, **Pull from
+   {name}** (under the server above it) and **Move out from under {name}**.
+3. **Save** at the foot of the editor. The servers are saved with the rest of
+   the channel; **Discard** also takes back a change in this card.
+
+The order counts: "If the source server is away, the next server in the tree
+takes over." Below the tree is one line: "Source now on {name} · Provider
+connections: {n}". When the source server's network card is above 90 %, it
+adds "The source server's network card is above 90 %." When no ticked server
+can be reached, it says "No server in the list is online: the channel does not
+start."
+
+When only one server is ticked, every viewer gets the channel from it; the other
+servers do not carry the channel then.
+
+Under it the box **Now** shows the plan in force ("Who reads the provider and
+who pulls from whom, as the panel planned it a moment ago."): every server that
+carries the channel now, each under the server it pulls from. The source server
+has the label **The provider**, a server below it names its parent, and one
+whose parent cannot be reached has **The provider (its server is not
+reachable)**: it reads the provider itself until the panel plans again, so its
+viewers go on. The server that records the channel has **Records**.
+
+To change the servers of many live channels at once, use **Servers** in Mass
+Edit (chapter [Mass edit & tools](./mass-edit-and-tools.md)).
+
+#### Advanced
+
+Click **Advanced** to unfold the rest. It opens by itself when one of these is
+not at its default:
+
+| Field | Effect |
+|---|---|
+| **Viewer distribution** | **As in Settings › Streaming**, **By free capacity** or **In turn** (chapter [Servers](./servers.md), section 7). |
+| **Timeshift server** | Where catch-up is recorded (section 5.6): **Automatic** or a ticked server. |
+| **Thumbnail server** | **Automatic** or a ticked server. |
+
+### 5.8 Status and info
+
+For an existing channel the right column shows:
+
+- **Status**: viewers, uptime, video and audio values, traffic, quality,
+  **Dropouts**, why the last start failed on which server, and
+  **Watch preview**.
+- **Info**: ID (`stream_id`), created, provider and the channel's
+  **Playback URLs (XC)**, e.g. `/live/USER/PASS/123.ts`.
+
+> **About the preview:** it does not count as a line connection. If the channel
+> is idle it is started and uses one provider connection while you watch. The
+> browser cannot play every codec; your viewers' apps still get every track.
+
+**The preview says "This panel runs on HTTPS, but the stream server's play
+address is plain HTTP …".** The browser does not load plain HTTP video into an
+HTTPS page, so the preview does not try. Click **Set a play domain**: under
+**Settings › Streaming**, enter a **Play domain** in the **Play certificate**
+card (chapter [Settings](./settings.md), section 6.3). The stream servers then get a
+certificate and play over HTTPS. Players and apps are not affected.
+
+---
+
+## 6. Frequently asked questions
+
+**I stopped a channel. Why does it not come back?**
+**Stop** keeps a channel stopped until you press **Start** or **Restart**, also
+for viewers. Look for **Stopped** in the list.
+
+**A channel shows "Down".**
+Hover over the status: the reason is there. Check the source (**Check source**),
+replace it (**Replace source from providers…**) or give the channel a backup.
+
+**Channels do not start although the source works.**
+Often the provider's connections are all in use. Look on the provider page how
+many connections are in use.
+
+**Why is "Scan" greyed out?**
+Only saved rows can be scanned. Save first.
+
+**Can I change the slug later?**
+No. It is part of every stream address. Create a new channel if you need to.
+
+**My channel stops when nobody watches.**
+That is how it works: the stream servers start every channel with its first viewer and stop it 60 seconds after the last one (section 2). Only channels with catch-up run all the time.
+
+**Catch-up is on, but there are no recordings.**
+Look at what **Recorded on** says under **Catch-up**, and in your notifications
+whether "… is not being recorded on …" was reported (section 5.6).
+
+**The channel runs on a backup. How do I get back to the main source?**
+At its next start it takes the main source again. You can **Restart** it for
+that. The server also checks the main source every 5 minutes and goes back by
+itself.

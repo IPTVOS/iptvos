@@ -1,0 +1,1082 @@
+# Stream engine
+
+IPTV OS 2.0 runs one stream agent per server. The agent reads channel sources itself (no FFmpeg on the main path),
+keeps one continuous MPEG-TS output across source changes and serves viewers from a small buffer that starts at
+the last keyframe. This page describes what is built.
+
+## Phase 1
+
+| Package | What it does |
+|---|---|
+| `internal/engine/ts` | MPEG-TS packet, PES and PSI helpers; keyframe detection (H.264, HEVC, MPEG-2, MPEG-4 part 2) |
+| `internal/engine/norm` | One continuous output from any number of source sessions: own PAT/PMT on fixed PIDs (PMT 0x1000, streams from 0x100), PMT version up when the streams change, the source's PCR/PTS/DTS kept with one constant offset per joint (chosen so the keyframe comes after the last DTS, the last shown picture's PTS and the last PCR), continuity counters rewritten, nothing before a session's first keyframe. After a joint a stream whose timestamps lag the keyframe (audio muxed ahead) drops its PES packets until it is past what it already sent, so no PID goes back in time. A PCR on a PCR-only PID (or on a stream not passed) goes out as adaptation-field-only packets on 0x1FF. Codecs without keyframe rules (VC-1, AVS) start on the random access indicator; audio-only programs get a start point about every second. A jump of the source clock inside one connection (more than 10 s forward or 1 s back: encoder restart, looped file) is joined like a new session |
+| `internal/engine/buffer` | The channel buffer: the newest GOP, the GOP before it for one second after a new keyframe, never more than the cap (32 MB per channel; a GOP longer than that loses its start point); pooled pages, no allocation per packet. A new viewer starts at the newest keyframe; a viewer that falls behind jumps to it |
+| `internal/engine/source` | Native HTTP(S) MPEG-TS reader (RTSP and RTSPS: phase 2a, below): resync, stall detection (1.5 s with viewers, 2.5 s without), 404/410 = dead, everything else = try again, DNS on every connection with the last good answer kept 30 s. A source with a bad URL, a control character in a header, User-Agent or cookie, or a hop/framing header is a configuration error (refused at config load, dead at run time), not retried |
+| `internal/engine/channel` | Source order and rules: 404 → next source and breaker; other failures → the same source once more, then the next; three failures in a row that span at least 2 min → breaker (30 min, then 60 min), so a short outage never opens it; when every breaker is open and viewers are attached, the soonest source is tried every 30 s; a round of sources without data pauses 1, 2, 5, 10 s. The primary source is tried every 5 min in the background and takes over at its first keyframe while the playing source keeps playing; without a keyframe in 15 s the attempt is given up (a failed source is replaced at once). Idle stop 60 s after the last viewer, never with a viewer |
+| `internal/engine/admission` | A new channel is refused when less than 20 % of the buffer budget or of the machine's memory would stay free; every running channel counts at least 6 MB, so a burst of new channels is held back |
+| `internal/engine/agent`, `cmd/iptv-agent` | HTTP: `GET /live/<id>.ts` (MPEG-TS; the connection stays open through a source gap and closes after 30 s without data), `GET /metrics` (Prometheus), `GET /healthz` |
+| Status page (`internal/engine/agent/status.go`) | `GET /status` (HTML, refreshes every 5 s, light and dark) and `GET /status.json`: channels, state, viewers, uptime, every source with its active/breaker state and last error, failures, stalls, joints, buffer, the last failure and when; agent totals. Source addresses are shown as scheme and host only, never the path (provider credentials often sit there) |
+| `cmd/iptv-testsrc` | Synthetic test channels for local development and load tests (`/ch/<n>.ts`, `/dead`, `/flaky`, `/stall`, `/short`; for bench runs the chaos routes `/silent`, `/restart`, `/jump`, HTTPS and `GET /events`, see [bench.md](bench.md)) |
+
+Not in phase 1: TLS/RTSP worker processes, HLS output and slate (phase 2, both below); seed tree, tokens, the Main connection
+and the link's admission rules (phase 3). HTTPS sources moved to worker processes in phase 2a.
+
+Measured (Apple M-series, one core, `go test -bench Pipeline ./internal/engine/norm/`): one second of an
+~8 Mbit/s channel goes through the normalizer into the buffer in about 0.3 ms, with no allocation per packet.
+
+## Phase 2a: source workers (TLS and RTSP)
+
+HTTPS, RTSP and RTSPS sources are read by small worker processes (`cmd/iptv-worker`, a static Go binary,
+`CGO_ENABLED=0`), so an agent restart or upgrade drops no source connection (an RTSP session cannot be handed
+over to another process). Plain HTTP stays in the agent. The routing is by URL scheme (`worker.Uses`).
+
+| Part | What it does |
+|---|---|
+| `internal/engine/worker` (`Server`) | The worker's side. It runs `source.Reader` per session, so stall detection, 404/410 dead vs transient, DNS per connection with the 30 s fallback and header validation are the same as in the agent. Up to 50 sessions per worker (`per_worker`) |
+| `internal/engine/worker` (`Pool`) | The agent's side: starts workers, places sessions (fullest worker with room first), re-attaches after a restart, stops idle workers (30 s empty), applies quarantine. `Pool.Runner(channel)` is the channel's `channel.Runner`: HTTPS, RTSP and RTSPS to a worker, the rest in-process |
+| `internal/engine/source` (`rtsp.go`) | The RTSP reader (see below); the worker turns the RTSP session into MPEG-TS on the session's data socket, so the agent's pipeline is the same as for HTTP |
+| `cmd/iptv-worker` | The worker program. Sets its own `RLIMIT_AS` (Linux, default 2048 MB: a static Go binary maps about 1.3 GB of address space at start), `GOGC=50`, ignores SIGPIPE/SIGHUP/SIGINT, ends on SIGTERM |
+
+**RTSP and RTSPS** (`gortsplib/v5` client, `mediacommon/v2` MPEG-TS muxer, both MIT):
+
+- Transport: RTP interleaved over the RTSP TCP connection (no UDP; RTSPS is RTSP over TLS, trusting the system
+  roots and the workers' `ca_file`). Credentials come from the URL's user info (basic or digest). DNS goes through
+  the same resolver as HTTP (on every connection, the last good answer kept 30 s). The source's User-Agent is sent
+  (without one, the client's default `gortsplib`); its cookie and extra headers are added to every request. Headers
+  the client sets itself (CSeq, Session, Transport, Require, Proxy-Require, Authorization, Range, Accept) are a
+  configuration error on an RTSP source.
+- Tracks: the first video track (H.264 or H.265) and the first audio track (AAC as MPEG-4 audio, RFC 3640;
+  MPEG-1 audio; AC-3). Other tracks are not set up. A source that offers neither is dead. A source that carries
+  MPEG-TS itself (`MP2T/90000`) is passed through unchanged.
+- Output: video on PID 0x100 (it carries the PCR), audio on 0x101, PAT/PMT before every keyframe (audio-only:
+  audio on 0x100 with the PCR, and PAT/PMT before every audio PES, about two packets per frame). Nothing goes
+  out before the first video keyframe (audio waits for it, so the PCR stays on the video PID); SPS/PPS (and VPS)
+  from the SDP or the stream are repeated before every keyframe. PTS comes from the RTP timestamps (tracks aligned
+  at their first packet by gortsplib), plus 10 s so DTS and PCR start positive; DTS is computed from the slice
+  headers (B-frames work). The muxer writes a PCR (100 ms before the frame's DTS) at the start of every third
+  video frame; when the last PCR is 50 ms or more behind a frame's, an adaptation-field-only PCR packet with that
+  frame's PCR goes on the video PID just before the frame, so PCRs are at most about 90 ms apart at 25 fps (at
+  frame rates below 20 fps the gap is one frame). The PTS of a frame is the RTP time of its packets; a camera that
+  marks the end of a frame only by the next frame's timestamp (no marker bit) gets each frame with the next one's
+  PTS (not handled). A clock jump of the source is left to the
+  normalizer (joined like a new session).
+- Kinds: RTSP 404/410 dead; 401, 403, 5xx, network and TLS errors transient; no RTP packet of a used track for the
+  stall time is a stall; packets that make no MPEG-TS for 15 s (no keyframe, no parameter sets, audio the muxer
+  cannot write) end the session as transient. MPEG-2 (LSF) audio is not muxed: the audio track stops and the video goes on.
+
+**Runtime directory** (`workers.runtime_dir`, default `/run/iptvos/workers`, tmpfs in production; mode 0700):
+
+```
+<runtime>/<worker id>/pid        pid, written once the control socket listens
+<runtime>/<worker id>/ctl.sock   control socket
+<runtime>/<worker id>/<sid>.sock data socket of one session (sid: 16 hex digits)
+<runtime>/<worker id>/crash      channel id of a session that panicked (quarantine attribution)
+<runtime>/<worker id>/log        the worker's stderr
+```
+
+**Protocol** (version 1). Control: newline-delimited JSON, at most 64 KB per message. The agent sends `hello`
+(answered with pid, worker id, dedicated channel and the running sessions with channel, spec hash, attached and
+dropped batches), `open` (session id, channel, source, stall time), `stall` (new stall time: stricter with
+viewers) and `close`. The worker answers `opened` and reports `ended` with the kind (`transient`, `dead`, `stall`,
+`stopped`), HTTP status and error. Data: after `opened` the agent connects to `<sid>.sock` and reads raw,
+packet-aligned MPEG-TS until EOF; the worker connects to the source at the first data connection, closes the data
+connection when the session ends and then sends `ended`. A new connection on either socket replaces the old one.
+
+**Survival.** `Agent.Close` (SIGTERM to the agent) detaches: it closes its sockets without `close`, so workers and
+source connections stay. A worker without a data connection keeps reading and drops the data (batches queued
+for a data connection that went away are dropped too, so the next agent never gets old data ahead of the gap);
+while the agent is slow the reader waits up to 250 ms for room in the queue (8 batches of 16 packets) before it
+drops, so a keyframe that arrives as one burst larger than the queue is not cut (#32); without a control connection for `orphan_timeout` (default 60 min) it exits,
+and a session without a data connection that long ends. At start the new agent (`Agent.Resume`) re-attaches every
+worker that answers, closes sessions whose channel and source (spec hash) are not in its configuration, stops
+workers left empty, kills a worker that does not answer (Linux: only when `/proc/<pid>/cmdline` shows it is the
+worker of that directory) and removes its directory, then starts the channels that still have a session: their
+first `Run` of that source claims the session instead of connecting again. Sessions no channel claims in 2 min
+are closed. The channel restarts at its first source, so a channel that was on a backup source reconnects to the
+primary first; breaker state does not survive a restart. With systemd the agent unit needs `KillMode=process`
+(or the workers in a unit of their own), otherwise systemd kills the workers with the agent.
+
+**Supervision.** Each worker runs in its own process group (`Setpgid`); stop is SIGTERM to the group, SIGKILL
+after 3 s, then the directory is removed. A control connection that ends without the agent stopping the worker is
+a crash: its sessions end as transient (the channel retries as usual). The crash counts against the channel named
+in `crash` (a session that panicked), otherwise against every channel on that worker. A channel with 3 crashes in
+10 min is quarantined: its sessions go to a worker of its own (`-dedicated`), shown as `quarantined` and with its
+worker pids on the status page and as `iptv_channel_quarantined` in the metrics; `iptv_agent_workers` counts the
+workers. Quarantine lasts for the agent's lifetime (and across a restart while the dedicated worker still has a session). A slow agent costs dropped batches (the worker's queue is full); an agent that takes nothing for 30 s loses its data connection and the session ends as transient.
+`Agent.StopWorkers` stops every worker (uninstall, tests).
+
+**Config** (`"workers"` in the agent config): `disabled` (read HTTPS and RTSP in the agent; development only), `binary`
+(default `iptv-worker` next to the agent), `runtime_dir`, `per_worker`, `orphan_timeout` (`"60m"`), `rlimit_as_mb`,
+`ca_file` (extra trusted roots, PEM, for HTTPS and RTSPS). The agent refuses to start when a channel has an
+HTTPS, RTSP or RTSPS source and the worker program is missing or the runtime directory is unusable.
+
+**Measured memory** (`IPTV_WORKER_RSS=1 go test -run WorkerRSS -v ./internal/engine/worker/`, Linux arm64 in
+Docker on an Apple M-series Mac, synthetic HTTPS test pattern, one worker process):
+
+| Sessions | Bitrate each | RSS | anonymous | file-backed (binary, shared between workers) |
+|---|---|---|---|---|
+| 1 | 8 Mbit/s | 11.0 MB | 5.4 MB | 5.6 MB |
+| 10 | 8 Mbit/s | 13.2 MB | 7.5 MB | 5.6 MB |
+| 50 | 8 Mbit/s | 20.0 MB | 14.2 MB | 5.8 MB |
+| 50 | 2 Mbit/s | 16.8 MB | 11.1 MB | 5.7 MB |
+
+The 8 MB target per worker is **not met** with Go and 50 TLS sessions: the Go runtime with `net/http` and
+`crypto/tls` costs about 5 MB of private memory and 6 MB of mapped program before the first session, and a TLS
+session about 150–180 KB at 8 Mbit/s (TLS record buffers, read buffers, goroutine stacks, garbage between
+collections). A hard Go memory limit of 6 MB brought 50 sessions down to 16.6 MB but keeps the collector running
+almost all the time, so it is not used. Not measured on amd64 or on a real server. On macOS `ps` shows about
+28 MB for 50 sessions (it counts more shared memory).
+
+**RTSP** (`IPTV_WORKER_RSS=1 IPTV_WORKER_RSS_SRC=rtsp …`, same machine; synthetic H.264 and AAC from an in-process
+RTSP server, interleaved TCP; 13 December 2026). The RTSP client and muxer make the program larger: its mapped part
+grew from about 5.8 to 7.0–7.4 MB, so the same HTTPS run now measures 21.9 MB (50 × 8 Mbit/s) and 19.1 MB
+(50 × 2 Mbit/s).
+
+| Sessions | Bitrate each | RSS | anonymous | file-backed |
+|---|---|---|---|---|
+| 1 | 8 Mbit/s | 13.2 MB | 6.3 MB | 7.0 MB |
+| 10 | 8 Mbit/s | 15.5 MB | 8.5 MB | 7.1 MB |
+| 50 | 8 Mbit/s | 23.7 MB | 16.6 MB | 7.0 MB |
+| 50 | 2 Mbit/s | 19.8 MB | 12.7 MB | 7.1 MB |
+
+50 RTSP sessions stay under the 24 MB per 50 channels of the 2.0 plan (K-216), at 8 Mbit/s only just. An RTSP
+session costs about 210 KB at 8 Mbit/s (RTP reassembly of whole access units, the muxer's copy of each access
+unit, goroutines of the RTSP client, garbage between collections). Real cameras and RTSPS were not measured.
+
+## Phase 2b: HLS output and slate
+
+Classic HLS (RFC 8216, MPEG-TS segments; no fMP4, no LL-HLS) is the second output next to MPEG-TS
+(`internal/engine/hls`, HTTP in `internal/engine/agent/hls.go`).
+
+| URL | What |
+|---|---|
+| `GET /live/<id>.m3u8` | Master playlist with one variant; opens a session. `BANDWIDTH` is the highest segment bit rate in the window |
+| `GET /live/<id>/index.m3u8?s=<session>` | Live media playlist (`Cache-Control: no-cache`). Without a valid `s` a new session is opened |
+| `GET /live/<id>/<seq>.ts?s=<session>` | Segment (`Cache-Control: max-age=…, immutable`, Range requests). A segment that has left the window answers `302` to the live playlist (rejoin); one not written yet `404` |
+
+- **Segments.** The segmenter reads the channel buffer like a viewer (it does not count as one) and cuts at the
+  channel's start points (PAT, PMT, keyframe), so every segment starts with PAT/PMT and a keyframe
+  (`EXT-X-INDEPENDENT-SEGMENTS`). A segment is one GOP, or several whole GOPs while they are shorter than 2 s; a GOP
+  longer than 30 s is cut off and the next segment starts at the next keyframe. `EXT-X-TARGETDURATION` is the
+  longest segment so far rounded up; it never goes down while the output runs, but a longer segment than any
+  before raises it (RFC 8216 asks for a fixed value). The real segment duration
+  (mean of the source segments in the playlist) is in `/metrics` (`iptv_channel_hls_segment_seconds`), in
+  `/status.json` and on the status page.
+- **Window and files.** 6 segments in the playlist (config `hls.window`, at least 6). Segment files are written to
+  `hls.dir` (default `/dev/shm/iptv-hls` on Linux, a tmpfs), one directory per running output, never held in the
+  Go heap. A file stays one window longer after it leaves the playlist (RFC 8216 6.2.2), then it is deleted; the
+  directory is removed when the channel stops.
+- **Discontinuities.** A joint (new source session or clock jump; the channel marks it in the buffer), a jump of
+  the segmenter's reader, the start of a slate and its end get `EXT-X-DISCONTINUITY`. The media sequence never
+  goes back, `EXT-X-DISCONTINUITY-SEQUENCE` goes up as discontinuities leave the window, and when a channel
+  starts again the numbering continues with a discontinuity. Media sequence numbers start at the agent's start
+  time in seconds, so they also go up across agent restarts and a cached segment URL never names other content.
+- **Slate.** 2 s without output data starts slate segments, written in real time until the channel has a start
+  point again. No encoder is involved: the slate repeats the channel's last keyframe access unit (same codec,
+  resolution and parameter sets: a frozen picture) with advancing timestamps on the channel's frame grid, two
+  pictures a second, a PCR every 40 ms on the channel's PCR PID, and silent audio frames in the source's format: AAC-LC in
+  ADTS (any of the 13 sample rates, channel configurations 1–7: elements without spectral data) and MPEG-1/2
+  audio layers I–III (the source's header, zero bits after it). AC-3, E-AC-3, DTS, LATM, AAC other than LC and
+  AAC with an in-band program config get no audio in the slate (the slate then has video only, an audio-only
+  channel PCR-only segments). Limits: the picture rate of the slate is lower than the channel's; consecutive
+  H.264 IDR pictures share their `idr_pic_id` and an I picture that is not an IDR (recovery point, HEVC CRA) is
+  repeated as it is; HE-AAC (signalled as LC in ADTS) gets LC silence. None of this is verified on real
+  players yet.
+- **Timeline across a slate.** The slate continues the channel's timeline (its first picture one frame after the
+  last one; each audio stream's silence from where that stream's audio ended; its PCR leads its DTS as the
+  channel's last PCR did). The live output after it goes on after the slate: the HLS output adds one constant
+  shift to every PCR, PTS and DTS from then on, the slate's length or more, so that every stream's next PES and
+  the PCR come after what the slate wrote (the normalizer already put them after the live output's own last
+  timestamps). So the HLS timeline never goes back at a slate's end, even behind its `EXT-X-DISCONTINUITY`, and no
+  slate audio frame overlaps live audio (#97). Shifts add up over slates and ride along with the window at an
+  agent upgrade; the MPEG-TS output has no slate and no shift.
+- **Sessions.** The session id rides in the URIs (no cookie, no token yet); a media playlist requested without
+  one counts as one session per client address, and at most 20,000 sessions are counted. A session counts as a viewer of the
+  channel until 60 s without a request, so a channel with only HLS viewers does not idle-stop; idle stop follows
+  the session's end. `iptv_channel_hls_sessions`, `iptv_channel_hls_slate`, `iptv_channel_hls_target_duration_seconds`
+  and `iptv_channel_hls_disk_bytes` are in `/metrics`.
+
+## Phase 3 groundwork: who may watch (`internal/engine/access`)
+
+Libraries; the agent uses them in LB mode (below):
+
+| Part | Rule |
+|---|---|
+| Viewer token | Signed by Main with Ed25519, so an LB can check a token but never make one (token and cache signatures carry different contexts). Names the line, the channel, the LB and the viewer's IP; lives 30 s; used once (used nonces are kept in memory: an LB that restarts within a token's 32 s could accept it once more); 2 s clock tolerance; a token issued before its line was revoked is refused |
+| LB session | After the token the LB gives its own session id; 60 s without a request ends it; bound to the channel and the address. Used for HLS segments, Range requests and reconnects. The LB's own session count is the one that counts; the share check and the open are one locked step |
+| No admission without Main (K-251) | An LB admits a viewer only with Main's token or a session opened by one; there is no line login on an LB. The line cache that let an LB check lines itself while Main was away (K-158: by share for 60 min, a backup LB one over) was removed on 19 Dec 2026. An agent before protocol 21 still has it, so the panel gives such an agent no channel list, no routes and no viewers (`ViewerProtocol`, the planner's and the token's eligibility); its server shows the critical issue "Update needed" (`too_old`) until it is updated |
+| Reconcile | When Main is back, the newest sessions over a line's limit close softly, each at a random moment 30–90 s later (`access.Reconcile`) |
+
+## Phase 3: the link to Main (`internal/engine/uplink`)
+
+Library for both ends; the agent uses it in LB mode (below), the panel is wired to it later.
+
+| Part | Rule |
+|---|---|
+| Main's link CA | Ed25519, made once per Main. It signs the LBs' client certificates and the control port's server certificate. The LB trusts only this CA, Main accepts only certificates it issued and still allows |
+| Enrollment | Main makes a one-time code (valid 24 h) for an LB id: a secret plus the first 32 hex digits (128 bits) of the CA fingerprint. The LB makes its own key, sends the code and its public key; it accepts Main only with a server certificate for Main's host that verifies against a CA with that fingerprint (an LB's client certificate from the same CA does not pass), and it checks the answer: the pinned CA, a client certificate for its own key and LB id. Main answers with the LB's certificate, the CA, Main's token key, a fresh HMAC key (it keyed the line cache; unused since K-251) and the control URL. The LB writes them 0600, all files first under temporary names and then renamed, so key and certificate stay a pair; no root password or SSH is involved; redirects are not followed. A code is used once, also when the enrollment fails |
+| Control stream | The LB connects out (TLS 1.3, its client certificate) to `GET /lb/v1/control`: newline-delimited JSON from Main, starting with the revocations and the bridge (`Hub.Hello`): `revoke`, `policy`, `close`, `cancel`, and a `ping` every 5 s (`cache`, the line cache of K-158, is retired: protocol 21 ignores it and Main sends none). One stream per LB; a newer one replaces the older. The LB drops a stream that is silent for four report intervals and reconnects after 1, 2, 5, 10, 15 s |
+| Reports | Every 5 s `POST /lb/v1/report` (at most 8 MB): open sessions, channels and viewers (overshares only from agents before 21), agent version, protocol version and drain (phase 4). Main takes the LB id from the certificate, not from the body. Without a registry of allowed LBs Main admits none |
+| Without Main (K-251, 19 Dec 2026, replaces K-158) | Contact means a message on the control stream (reports alone do not count), measured on the monotonic clock so a clock step changes nothing. Main counts as gone after 15 s without contact. From then on the LB admits nobody new (`503`, also with a token Main issued just before) and its running viewers play on for the bridge, then every viewer ends and every channel stops. The bridge is the operator's setting (Settings › Streaming, 0–10 min, default 5; 0 ends them as soon as Main counts as gone), sent with `policy` (protocol 21); it exists only so a restart or an update of the panel does not drop viewers. An agent that has no `policy` yet uses 5 min; an upgrade hands the bridge in force over. On a new control stream Main's revocations come before anything else (`Hub.Hello`), so lines banned or disabled meanwhile end first; while Main is connected a ban or a disable ends the line's sessions at once (`revoke`). "Cancel server" stops at once. An agent that never reached Main since its start admits nobody |
+
+## Phase 3: the play domain's certificate (`internal/engine/certs`)
+
+| Part | Rule |
+|---|---|
+| Obtain | Main runs ACME (Let's Encrypt) with HTTP-01. Before asking the CA to validate, it pushes the challenge answer to every LB over the control stream (`acme` message) and checks with a request to each LB's port 80 that all of them serve it, so whichever LB round-robin DNS gives the CA can answer; the answer is removed afterwards and expires on its own after 10 min. No DNS record is needed |
+| Store on Main | The private key is kept encrypted (AES-256-GCM with a 32-byte master key outside the database) |
+| Distribute | The chain and key go to the LBs over the mutual-TLS link (`cert` message). An LB checks the pair, that it is valid now and names the play domain, writes key and chain into one file `play.pem` 0600 (a temporary file, synced, then renamed: no half-replaced pair) and serves the new certificate at once; `Reload` (SIGHUP) reads it again. A broken file does not stop the LB; it starts without a certificate until Main sends one. Main re-sends the stored pair to an LB that connects |
+| Renew | 30 days before expiry, checked at most hourly, each attempt limited to 5 min; when renewing fails with 21 days or less left (or no certificate), an alarm goes out. A certificate obtained but not saved is saved on the next try instead of asking the CA again |
+| Serve | TLS 1.2 and up, HTTP/1.1 only (no h2 on the play domain) |
+
+Tested against Let's Encrypt's test CA (Pebble) running in the test, with real HTTP-01 validation against an LB's challenge handler; no request goes to Let's Encrypt itself.
+
+**Certificates for IP addresses (#182, `panel/internal/streamlink/ipcert.go`).** Without a play domain, every load
+balancer whose play address is a public IP gets a certificate for that address: an ACME order with an `ip`
+identifier and Let's Encrypt's `shortlived` profile (the only one that names IP addresses, about 160 hours; the
+issuer's `Profile`), HTTP-01 through that server alone (the answer goes only to it, the panel checks it on its
+port 80), the address in the CSR and never as the common name. Stored per server in `settings`
+(`engine_ip_cert_<id>`, the key sealed), renewed with 80 hours left, sent with `cert` to that server only (it
+gets no play certificate then); `engine_ip_certs` = `off` turns it off. With a play domain every server gets the
+play certificate as before (round-robin DNS). The panel's own server keeps Caddy's certificate; an IP-only panel
+gets one for its public IP address from Caddy itself (#192: `CADDY_PANEL_IP` from `panel_ip_cert`, ENGINE_LINK_HOST
+when it is a public address; `issuer acme { profile shortlived }`, Caddy 2.10; `PANEL_IP_CERT=off` in `.env` turns
+it off), so `https://<ip>` works next to `http://<ip>`; `iptvos render` writes that address as `PANEL_HTTPS_IP` into `core.env`, and Main then hands a browser on `https://<ip>` HTTPS stream addresses (no mixed content) while Caddy holds a valid certificate for it (#198, `CADDY_CERT_DIR`, above). Both tested with Pebble and the short-lived profile.
+
+**HTTPS by itself, never forced (#192).** Every server serves its viewer routes over HTTPS (when it has a
+certificate for the address) and over plain HTTP on port 80; Caddy on the panel's server makes no HTTP-to-HTTPS
+redirects (`auto_https disable_redirects`; the play names' HTTP block forwards to the agent instead of redirecting).
+Which one a viewer gets is `panel/internal/playscheme`: HTTPS for a browser (Sec-Fetch headers, the HTML portal's
+player), our apps (user agent `IPTVOS-App`) and any client that reached the panel over HTTPS; HTTP for MAG and other
+old boxes (their user agent by token: `MAG<model>`, `stbapp`, `Infomir`; every portal session, box or app, also on an
+HTTPS portal, except the HTML portal's player) and unknown players; a line's **Playback address**
+(`users.play_scheme`: auto, https, http, migration 0220) overrides it. The engine hands out HTTPS only where the
+certificate the server reports (`Report.Cert`, protocol 20) names the address and is valid, or on Main where the
+address is the panel's HTTPS one; an address with its own port stays as it is. The panel's pages are redirected to
+HTTPS by the panel (`web.Panels`), and its sign-ins and panel APIs (`/api/auth/`, `/api/admin/`, `/api/reseller/`,
+`/api/account/`), the billing API the WHMCS module calls (`/api/v1/`) and the shop (`/api/shop/`) refuse plain HTTP from the proxy (403) once `PUBLIC_URL` is HTTPS; the player API, the stream paths
+and the portal stay on HTTP. An IP-only panel is not redirected (its certificate lives six days; a failed renewal
+must not lock the admin out). An "HTTPS only" switch is on the roadmap.
+
+## Phase 3: play addresses and proxy servers (#190, #191)
+
+**Play addresses (`panel/internal/streamlink/addresses.go`, `addrhealth.go`, `addrapi.go`, migration 0217).** A load
+balancer or proxy server has an ordered list of addresses (`engine_play_addresses`: `scheme://host[:port]`, enabled,
+a scope: everyone, one reseller (`reseller_id`, an address the operator gave it) or countries (ISO codes),
+its health and, for a domain, its own certificate). `engine_servers.play_url` stays the first enabled general address
+(for everyone; relays, the play port check and the IP certificate read it), kept in step whenever the
+list changes; the server form's play address replaces the first general address (never a reseller's or a country's);
+a server made with a play address gets it as its first entry. The list (`PUT …/addresses`) is the
+operator's alone (resellers add none, migration 0223); `DELETE …/addresses/{addr}` removes one. Every address has `tls` (migration 0222,
+default on): off means HTTP only (an `https://` address becomes `http://`), no ACME attempt, and a stored certificate
+leaves the server. A bare name is taken as `https://name`.
+
+**Main's own names (`maindomains.go`, migration 0222; owner, 19 Dec 2026).** Main has the same list (the entry 0221
+removed is back as its first one); without one its address is the panel's own (`withDefaults`), and emptying the list
+gives that back. Its rows are stored as `http://name` (HTTP always works there; the scheme a viewer gets is chosen per
+player, #192) and may be marked `panel`: only those of Main's names serve the admin and reseller panels (`MainHost`,
+the host rules in `server.Public`; IP addresses and the panel's own address always do, a Settings domain with the
+panel role keeps it). On a name without the mark the panels' API and sign-in (`/api/admin/`, `/api/reseller/`,
+`/api/auth/`) and their pages answer 404, over HTTP and HTTPS (`mainViewerOnly`). Caddy answers for every name, so:
+
+| Part | Rule |
+|---|---|
+| Check | `dns` (A/AAAA at the panel's server: its link host and PUBLIC_URL's host, also resolved, its interfaces, its control address) and `port` (80, from the panel; a server behind NAT that cannot reach its own public address passes when Caddy listens on its port 80, `Options.MainLocalHTTP`, with a remark in `last_error`); no `cert`/`tls` step: a missing certificate does not fail the address (viewers get HTTP) |
+| HTTPS sites | The panel writes the names with `tls` on whose DNS check passed (a name that has its site keeps it through a failing DNS check for an hour, with or without a certificate; its since time survives a flap and a restart; a name of the play certificate is no site: Caddy serves it with that certificate, its view says `play`) to `main-sites` in its data dir, only when they change. `iptvos-playcert.path` watches it; `iptvos caddy-sync` renders (`read_main_sites`: a regular file only, 64 KiB, given up after 5 s; `main_sites`: valid host names only, no IP, without the panel's domain and the play certificate's names, at most 200) and reloads Caddy. Each name is an `https://` site with Caddy's own ACME certificate; its HTTP is the catch-all on port 80. A name that does not point here never becomes a site, so Caddy asks a CA for nothing else |
+| Why Caddy's ACME | Caddy terminates TLS there and already holds the panel's and the IP certificate; it issues, renews, retries with backoff (against the CA's staging endpoint after failures), staples OCSP and works while the engine or Main's agent is down (the panel's ACME answers HTTP-01 through an agent); no key passes the database |
+| Certificates seen | `CADDY_CERT_DIR` (core.env: Caddy's storage, read only, every 30 s and with each check; `<issuer>/<name>/<name>.crt`; a staging issuer, `acme-staging…`, is left out): Main hands out HTTPS for a name only while a valid certificate for it is there and the name is a site; the same for `PANEL_HTTPS_IP` (#198: an IP certificate configured but not obtained, or expired, is HTTP). Without `CADDY_CERT_DIR` (development) Main's names stay HTTP and `PANEL_HTTPS_IP` is taken as it is |
+| Issues | A site or the IP-only panel's address without a valid certificate 15 min after it was listed (`cert_failed`), or one close to its end (`cert_expiring`): warnings with an incident (HTTP keeps working) |
+| Resellers | A reseller's own domain (its DNS) is a CNAME to one of Main's names, or an A record to Main's address when Main has no name (owner, 20 Dec 2026; `MainTargets`, `GET /api/admin/my-domain`, `panel/internal/server/resellerdomain.go`). It is no row of this list: Caddy's catch-all on port 80 answers it, HTTPS comes on demand (`/api/tls/allowed`) |
+| Reserved names | `reserved.go`: no play address (any server) takes the panel's address (PUBLIC_URL's host, `DOMAIN`), a shop's or storefront's domain or a reseller's brand domain; a name of the play certificate is refused on Main (`error.engine_address_reserved`) |
+
+**Old set-top boxes (owner, 19 Dec 2026).** No Caddy site sends `Strict-Transport-Security` (the panel and the agent
+never did): a MAG box's browser that saw it once over HTTPS would turn every later `http://` request of that name into
+HTTPS. Every HTTPS site keeps TLS 1.2 beside 1.3 (one `(tls)` snippet). The player API, the portal and the stream
+paths answer over HTTP on every name and are never redirected (the panel redirects only its own pages, `web.Panels`).
+A portal session's stream links (`create_link`, channels, VOD, series, catch-up) use HTTP also when the portal came
+over HTTPS (`stbBase`), unless the line is set to HTTPS or the request is a browser's; logos stay on the page's
+scheme.
+
+| Part | Rule |
+|---|---|
+| Choice | Per redirect (live, catch-up, VOD, preview): the line's owner, then each account above it, with usable addresses on the server; else the viewer's country (`Options.Country`, GeoIP) with usable addresses; else the general addresses by the server's `address_distribution`: `failover` (the first usable in order) or `round_robin` (a cursor per server and rule). Usable: enabled and checked `ok`, or not checked yet. Nothing usable: `play_url` (the first enabled general address), as before the list. Nothing rotates by itself (K-252) |
+| Scheme | `playScheme` (`playscheme.go`) decides HTTP or HTTPS per viewer and address; today it keeps the address's own. #192 plugs in there and only there |
+| Check | Every 2 min and at once after a change (`POST …/addresses/check`), for each enabled address of a connected server: `dns` (a domain resolves to one of the server's addresses: its control stream's source, its interfaces' public addresses (not private, loopback, link-local or container networks), its SSH host), `cert` (a domain the play certificate does not name gets its own: ACME HTTP-01 through that server alone, the key sealed in the row, renewed 30 days before its end; required for an https address; not tried for a private address; after a failure the name waits 30 min, kept by the name in `engine_addr_cert_failures` so removing and adding the domain does not start over), `port` (TCP from the panel), `tls` (an https address serves a valid certificate for its name). The first failing step marks the address `failed` with the error and since when: the server issue `address_failed` (warning, incident) |
+| Named certificates | Protocol 23: `cert` with `cert_name` installs a certificate for one name, kept in `<state>/play/names/<name>.pem` (0600) and served by TLS SNI beside the play certificate; an empty one removes it. The report lists them (`named_certs`); Main sends what a server lacks and removes what it no longer has, at most every 30 s per name |
+| Resellers | Resellers add no addresses (owner, 20 Dec 2026: their domain is a CNAME to Main and never names a stream server; resellers never see a server's address). The operator may give a reseller addresses (scope `reseller_id`); migration 0223 turned the former resellers' own domains (#190's `play_domains`) into such rows and dropped `added_by` and the rate limit log |
+
+**Proxy servers (`panel/internal/streamlink/proxies.go`, `internal/engine/agent/proxyserver.go`, migration 0218).**
+A server of the role `proxy` is installed, enrolled and updated like a load balancer (the same agent, `lbinstall.sh`,
+the release from Main) and takes no part in the plans (`takesPart`): no channels, recordings or VOD. Per stream server
+(`engine_server_proxies`): its proxies in order, each for everyone or for some countries, and `proxy_direct` (off by default, migration 0221: K-252,
+viewers never learn a stream server's address).
+
+| Part | Rule |
+|---|---|
+| Choice | Proxies for the viewer's country first, then those for everyone, each in order; the first usable one (active, connected, a fresh report, protocol 23, not draining, its play port reachable from the panel, a usable play address of its own, fewer than 3 failed forwards in a row to this server as its last report says). The redirect names that proxy's play address (its own list, the rules above) and `/x/<server>`; a proxy with no usable address for the viewer: the next one. No proxy meant for the viewer: directly. Proxies meant for it but none usable: directly only with `proxy_direct`, else the server takes no new viewer from there (the planner's choice skips it). A stream server before protocol 23 with proxies: the same (no proxied viewers; directly only with `proxy_direct`), and the issue `update_needed` (reason `proxy_too_old`; also for a proxy server before protocol 23) |
+| Link | Main's `proxy` message (protocol 23): a stream server the proxies it trusts, a proxy the stream servers it forwards to with their relay addresses |
+| Forward | The proxy forwards `GET /x/<lb>/<path>` for the viewer routes only (`/live/`, `/vod/`, `/movie/`, `/series/`, `/timeshift/`, `/streaming/timeshift.php`, with their HLS parts; never relays or VOD origin) to the server's relay address over mutual TLS with its link certificate (server name `lb-<id>.relay.iptv-os.invalid`, the server checked by its certificate); streams back without buffering or caching; the server's redirects to its sessions get the `/x/<lb>` prefix. Without Main it admits nobody new and stops with the policy (K-251). Its report counts the forwards, failures and bytes, and per server the failures in a row (`proxy_unreachable`, warning, incident, at 3). That is temporary: the proxy probes each failing server every 15 s (a mutual-TLS handshake over the link) and a success resets the count; a failure older than 2 min no longer counts. The forwarded path must be clean (`path.Clean`, no `..`, also escaped). A draining proxy takes no new viewers on `/x/` and its forwards in flight count as viewers (`WaitDrained`). A new link certificate gives the forwarding a new transport |
+| Viewer address | The proxy sends the viewer's TCP address in `X-Iptvos-Viewer`; a server takes it only on a request over mutual TLS from a proxy Main named for it, and refuses the header (403) on any other request. So tokens bound to the viewer's address, the limits, GeoIP and bans work as for a direct viewer |
+
+Not built: the VOD pull-through cache on a proxy, proxies in front of proxies.
+
+Tested end to end (database tests): `TestPlayAddresses` (the first entry from the play address, input checks, the
+reseller rule for a line of an account below, the country rule, failover and round robin, a switched-off address, a
+failing DNS check skipped and raised as an issue, play through a second address, the server form, Main's rows as `http://name` with the panel mark, an address without a certificate),
+`TestMainNamesAndMAGOverCaddy` (the real Caddyfile with a local Caddy and its own CA in front of the panel and Main's
+agent: a name gets its site after its DNS check, one without a certificate never does, HTTPS only once Caddy holds
+the certificate; a MAG box over HTTP and with an `https://` portal URL: handshake, `create_link`, the redirects and
+the stream with no `https://` link, no HSTS and no redirect to HTTPS; a browser on HTTPS gets HTTPS),
+`TestPlaySchemeIPPanelCertificate` (#198), `TestAddressCertificate` (Pebble as the CA: a domain's certificate
+through its server, stored sealed, served by its name, reported, removed with the address), `TestProxyServers` (Main,
+a stream server and two proxies: a viewer at ::1 plays through the proxy while the server sees the proxy at 127.0.0.1;
+a direct request with a forged header refused; the first proxy away → the second; both away → no viewer, then
+directly with `proxy_direct`; a proxy for one country). In the agent: `TestProxyServer` (untrusted proxy refused,
+the redirect prefix, the token for another address refused, relays not forwarded, a server not reached → 502 and the
+report, Main away → 503) and `TestNamedCertificates`.
+
+## Phase 3: seed tree and relay (`internal/engine/seed`, `internal/engine/agent/relay.go`)
+
+Per channel the operator assigns an ordered list of servers; the order is the priority (owner decision, #24; no
+score in v1). In single source mode only the source node reads the provider and every other server reads it from
+another server, so a channel has one provider connection however many LBs deliver it.
+
+| Part | Rule |
+|---|---|
+| Planner (`seed.Compute`) | Pure and deterministic (no clock, network or randomness; the servers in any order give the same plan). Input: the channel's ordered server list, the is_source flag, source mode, the provider's max_conn, every server's online state, NIC use and viewers of the channel, parent and role pins, broken hops. Nothing outside the list is ever used |
+| Source node | The server flagged is_source, then the list in order: the first online one holds the source (`SeedBy`: `is-source`, `order`, `takeover`). It goes offline → the next one takes over at once; an earlier one comes back → the source moves back to it. No score, no hysteresis, no NIC penalty, no borrowing; `Region` is for display and filters only. Nobody online → no source, the channel does not start. Above 90 % NIC the plan carries a hint (`SourceNICHigh`), the choice stays |
+| Source mode | `single` (default): one provider connection (`ProviderConns` 1). `multi`: every assigned server reads the provider itself once it needs the channel (the source node always), so idle servers open nothing, nobody relays, parent pins are ignored; the plan warns that up to one connection per online server opens (or only when that exceeds a known max_conn) |
+| Tree (single) | The source node is level 1; without a pin every server that needs the channel (viewers, timeshift or thumbnail) pulls from it (level 2). Levels 3 and 4 come only from parent pins (in order; an offline, broken, too deep or unassigned pin is skipped, then the source node). A pinned parent without viewers joins as a relay. No self-pull; a pin cycle is broken by attaching its first server (by id) to the source node. A server whose hop to the source node is broken is detached |
+| Roles | Timeshift and thumbnail: the first online pinned server in the list, else the one with the least NIC use; independent of the source node. A role pinned to the is_source server (or two roles to one server) warns "bandwidth conflict" |
+| Viewers (`seed.Pick`) | A new viewer goes to one of the channel's healthy servers with room: `weighted` (default) is a smooth weighted round-robin by free capacity (capacity − viewers), `strict_rr` takes them in turn. The caller keeps a `Cursor` per channel |
+| Region hint (`seed.SuggestRegion`) | For the panel: suggest a server in another region when the hint is on, the channel is watched from two or more regions and the last hint is 7 days old or older |
+| Hop health (`seed.HopHealth`) | Per hop: 3 failures in a row break it, one success heals it. A broken hop is not used: the subtree under it is rebuilt (`seed.Changed` lists the servers to tell) |
+| Lease (`seed.Lease`) | One source node per channel in single mode: TTL 30 s, a fencing token that goes up with every new holder; an expired or released token fails `Check`. `MemLease` is in memory; the panel's is `RedisLease` (below) |
+| Relay endpoint | `GET /relay/v1/<id>.ts`: the channel's normalized TS for another LB. Mutual TLS with the LBs' link certificates from Main's link CA (TLS 1.3): both sides verify the peer's certificate against the CA with the client-auth usage, and the puller checks that it reached the LB it meant (server name `lb-<id>.relay.iptv-os.invalid`, so one listener can serve the play domain and relays: `RelayTLSConfig(base)`). Refused: no or foreign certificate (403), the LB itself, the LB's own parent (cycle), a channel this LB has no route for (409: it would open a second provider connection) |
+| Routes in the agent | `AssignSeed` (the source node; in multi mode every server of the channel), `AssignParent(id, {LB, Addr})`, `Unassign`; `RelayStatus` shows per channel the parent, connected, failures in a row, last error, RTT (TCP connect time) and relays served. A child reads its parent like a source: the existing normalizer keeps timestamps and continuity counters continuous across a new parent or a hand-over (a joint). Relay attempts without data are retried inside one source session (250 ms doubling to 2 s), so a parent that is away never counts against the provider sources' breakers |
+| Fallback (#188, protocol 21) | A relay route may carry `fallback` (Main sets it in single mode when the provider has a connection to spare: no known limit, or the plan's connections below it). After 3 attempts in a row that did not reach the parent (as many as break the hop on Main's side), and only while Main is connected, the relay reads the channel's provider sources itself (`AssignParentFallback`; a pooled provider asks Main for a slot as always, and without one it keeps waiting for the parent). It stays so until the route changes (the next plan); `RelayStatus` and the report's hop carry `fallback`. Without the permission, or with Main away, it waits for the parent as before |
+
+Chosen over an HMAC relay token: the LBs already hold link certificates from enrollment, so mutual TLS needs no
+new secret. Main's side (the panel's planner, the Redis lease, the `routes` message) is described under "the panel
+as Main" below. Known limits: routes live in the agent's memory, so an agent without a route (fresh start or an
+upgrade before Main's routes arrive) reads the provider itself; a source node cut off from Main keeps reading the
+provider for its own viewers until it gets new routes (it cannot be told; Main's bridge ends them, K-251); an LB that is in the tree serves any LB
+of the same Main, not only its planned children (cycles longer than two LBs are prevented by the planner only).
+Not built yet: relay lines in `/metrics` and on the status page, NIC use in the reports (the 90 % hint).
+
+## Phase 3: LB mode (`internal/engine/agent/lbmode.go`, `viewer_auth.go`)
+
+The agent runs as one of Main's stream servers when it has a state directory (`-state <dir>` or `"main":
+{"state_dir": …}` in the config); without one it stays in the standalone mode above (a `"main"` block without a
+state directory is refused). Channels without a `num` are not served in LB mode.
+
+```sh
+iptv-agent enroll -url https://<main>/lb/v1/enroll -code <code> -state /var/lib/iptvos/agent
+iptv-agent -config agent.json -state /var/lib/iptvos/agent
+```
+
+| Part | Rule |
+|---|---|
+| Identity | `enroll` writes key, certificate, CA and bundle into the state directory (uplink.Enroll); the agent refuses to start in LB mode without them. The play certificate lives in `<state>/play/play.pem` |
+| Channels | Tokens name channels by number: `"num"` in a channel's config (unique; a channel id may not be another channel's num). Play URLs take the num or the config id |
+| Channels from Main | The `channels` control message (protocol 3) carries Main's list of live channels (id, num, sources with user agent, cookie and headers). It replaces the config file's channels as a whole (entries that break the config file's rules are left out and logged); a removed channel stops, a changed one stops and starts with the new config on its next viewer, new ones start on demand. The list is carried over an upgrade. An agent that never got a list serves the config file's. Protocol 5 adds the recording settings (`record`, `timeshift_days`, `minute_delay`, `delay_fallback`; Main sets them only for the channel's timeshift server): the recorder follows every new list (starts, stops, takes a new retention or delay) without restarting the channel; a channel no longer recorded keeps its archive (still served; it expires by the retention it had, or for space). Without `record.dir` Main's channels are not recorded (the state says why, Main raises the alarm); the agent still starts |
+| Admission | `GET /live/<num>.ts?t=<token>`: Main's token, checked once (signature, this LB, the TCP peer address, 30 s, revocations), opens an LB session and answers `302` to `/live/<num>.ts?s=<session>`; that URL serves reconnects (one connection per session: a new one replaces the old). A session serves one format: MPEG-TS or HLS, not both. `/live/<num>.m3u8?t=…` (or `?s=…`) serves the master playlist whose variant carries the session; media playlist and segments need `?s=`. A session ends 60 s after its last request; an open MPEG-TS connection keeps it alive. No token, an unknown session or a refused token: `403`. The address is the TCP peer; only a proxy server Main named for this server may pass the viewer's address, inside its mutual-TLS link (below, #191) |
+| Main away | uplink.Policy, applied every second (K-251, above): nobody new (`503`), running sessions until the bridge ends, then every session and viewer ends and every channel stops; on `cancel` at once. A line login (`/live/<user>/<pass>/…`, `/movie/…`, `/series/…`, `/timeshift/<user>/<pass>/…` without `?t=` or `?s=`) is never admitted on an LB: `403` while Main is connected (its links carry tokens), `503` without it. An agent that never reached Main since its start admits nobody |
+| Control messages | `revoke` → Verifier, and the line's sessions opened before the revocation time plus a token's life (32 s) close, so a late message still catches a token issued just before it and a repeated entry does not close sessions from newer tokens; `close` → each session ends at its time; `cancel` → everything stops; `policy` → the bridge (protocol 21) and Main's release (`main_version`, an optional field from #186: status.json's `link.main_version`, what `iptvos update` on the server asks the updater for); `acme` → challenge answer added (empty key authorization: removed); `cert` → certs.Store.Set; `routes` → the channels' seed tree roles (`ApplyRoutes`; a stale fencing token is ignored); `control` (protocol 7, #82) → start a channel now (it stops after the idle time with nobody watching), stop it (its viewers end with its buffer), or restart it: the playing source session ends without counting as a failure, every breaker closes and the primary is read again, joined to the output like a reconnect, so the viewers stay |
+| Reports | Every 5 s: open sessions, channels running, viewers (MPEG-TS and HLS), agent version (`-ldflags "-X main.version=…"`), relay hops (protocol 4), the recording (protocol 5: the disk level, used share, free bytes, each recorded or delayed channel's state with its start and its delay fallbacks), and (protocol 6, #73) each started channel's state (`running`, `starting`, `down` with `source_failed` or `breaker_open`), viewers, source in use, uptime, source failures of the last 24 h, in/out bits per second and worker process, the agent's and workers' resident memory (`/proc`, none elsewhere) and the totals in/out; (protocol 7, #82) each session's bytes sent and user agent, each started channel's source failures since its start, the failed source, and its output's tracks (`internal/engine/probe`: codecs by FFmpeg's names, size, profile and frame rate of the video, channels, sample rate and language of the audio, subtitle streams; read from the normalized output with `channel.Peek`, again when the PMT version or the joints change, every 30 s while incomplete, every 10 min anyway) |
+| Listeners | Play domain over TLS on `main.play_listen` (default `:443`, HTTP/1.1, only the viewer routes, the relays and `/healthz`); optional `main.proxy_listen` (loopback only: plain HTTP for a reverse proxy on the same server, the viewer's address from its `X-Forwarded-For`; Caddy on the panel's server, #69); `main.http_listen` (default `:80`) answers ACME HTTP-01 and serves the viewer routes in plain HTTP as TLS does (an LB added by its IP has no play domain: the panel gives it `http://<ip>`, with a play domain `https://<ip>`; also for players without working TLS), the relays and VOD origin refused there (no link certificate); status, metrics and the standalone routes stay on `listen` (default `127.0.0.1:8090`). SIGHUP reloads the play certificate |
+| Status | `/status` and `/status.json` show the link: state (connected, away since, never connected, cancelled), the current admission rule, the bridge, sessions, the certificate's expiry |
+
+Tested in process (`lbmode_test.go`): enrollment with a Main made of uplink.CA, Enroller and Hub; TS and HLS with
+tokens, replayed and wrong-address tokens, revoke, soft close; Main away (K-251: a valid token and every line login
+refused with `503`, the running viewer plays on until the bridge ends, then everything stops; a bridge of 0 ends it as
+soon as Main counts as gone), never reached; cancel; the certificate on the TLS listener; ACME on the port-80 handler. Against the real panel: below.
+
+## Phase 3: the panel as Main (`panel/internal/streamlink`, #45)
+
+The panel's module requires the root module (`replace github.com/IPTVOS/iptvos => ../` in `panel/go.mod`); Go's
+internal rule lets `github.com/IPTVOS/iptvos/panel/...` import `internal/engine/...`, so no engine package moved.
+
+| Part | Rule |
+|---|---|
+| Control port | `ENGINE_LINK_ADDR` (default `:8444`; `off`: no engine), certificate from the link CA for `ENGINE_LINK_HOST` (default the host of `PUBLIC_URL`). One TLS 1.3 listener: `POST /lb/v1/enroll` without a client certificate, control and reports with one |
+| Keys | Link CA and token key made once, sealed with `SECRET_KEY` (AES-GCM) in `<data>/engine-link.key` 0600; another `SECRET_KEY` is an error, never new keys. Each server's enrollment HMAC key sealed in `engine_servers.hmac_key_enc` (uplink.Enroll still issues one; nothing uses it since the line cache went, K-251) |
+| Servers | Table `engine_servers` (migrations 0160, 0163); one "Servers" page (#65, K-223): Main (the panel's own server, role `main`: while its agent is not enrolled the panel writes `engine-main.enroll` (0600) into its data dir, the enrollment URL on 127.0.0.1 and a one-time code, and the host enrolls the agent with it and switches it to LB mode next to Caddy (#172: `iptvos-main-enroll.path` runs `iptvos main-enroll` when the file appears, so also when the engine is switched on after the install with `iptvos engine on <address>`; `iptvos agent-sync` and `iptvos check` remain for a look by hand); Main serves viewers like a load balancer, below) and the load balancers. "Add load balancer" takes IP, SSH port and root password, and optionally (under "Advanced") the SHA256 fingerprint of the server's SSH host key, which the operator reads in the provider's console (`host_fingerprint`: the complete canonical OpenSSH form, `SHA256:` and 43 base64 characters; anything else but empty is refused before a row is made or a connection opened): the panel logs in over SSH (the password is used for that login only, never stored or logged); in that same connection's key exchange (`HostKeyCallback`, `install_ssh.go`) it compares the host key with the fingerprint, or with the key in the server's record once there is one, before the password or a keyboard-interactive answer is sent, and saves the key that matched. Without a fingerprint and without a record (owner's decision of 19 Dec 2026) the key the server shows first is taken on first use (ED25519 preferred; a later key exchange on the same connection must show the same key), saved the same way and marked `ssh_key_first_use` (migration 0215; the job and the server page say so and offer to compare it with the console); from then on it is the record like any other. "Forget SSH key" (`DELETE …/servers/{id}/ssh-key`) clears a record for a reinstalled server. A key that did not match is not saved, logged or shown (the job names only its kind); no request replaces a saved key (a fingerprint sent for a server with one must name it, else `409`; the job reads the record again before it dials); a failed first install leaves no row (one a stopped panel left is removed at the next start, once it is an hour old); a saved key is asked for by its own kind (`HostKeyAlgorithms`), so one more host key on the server is not a changed server; keys saved on sight by earlier builds are cleared by migration 0204. It then checks Ubuntu 24.04/26.04 (amd64/arm64), downloads the agent's signed release of the panel's own version **from Main** (below: "Release from Main"; a development build has none to give) and checks it as the installer does, writes the systemd unit, enrolls with a one-time code and waits until the server connects (`install.go`, `lbinstall.sh`); "Update agent" does the same again with the saved key (a running agent hands over); while the server has none it takes the key on first use or checks the fingerprint it is given. The install command stays for servers without SSH: add (name, play address, capacity) → one line with a one-time code that installs the agent from Main and enrolls it (`printf 'Authorization: Bearer %s\n' '<bootstrap token>' | curl -k --pinnedpubkey sha256//<control port key> -H @- https://<main>:8444/lb/v1/install.sh | sudo bash`: the line holds neither the download token nor the code, and `printf` is a shell builtin, so the bootstrap token is on no process's command line; the first GET of `install.sh` spends it; a development build: the `iptv-agent enroll` line alone); list with connected/away, agent version and protocol, viewers, sessions, last report; new code, edit, cancel, delete. The registry allows an active server's current certificate only; cancel and delete send `cancel` at once and drop the stream |
+| Main as a stream server (#69, #188, `mainserver.go`, `deploy/panel/iptvos`) | The XUI model (#188, as the owner corrected it on 19 Dec 2026): Main is one of the stream servers a channel's server list can name, like any load balancer; there is no switch that takes Main out (migration 0213 drops 0210's `serves_viewers` column and the "Add load balancer" question's pending switch-off `engine_main_off_on_enroll`) and no default servers (0214 drops `engine_default_servers`). `takesPart` is "an active server" for both roles. A server carries a channel exactly when its list names it (the first holds the source); a live channel without a server is "No server" (`noserver.go`): the planner gives it to nobody, `NoServerChannels` lists it for the dashboard, the health page (an incident), `GET /api/admin/engine/channels/no-server` and the Live Streams filter; `PUT /api/admin/engine/channels/{id}` with no server is refused (`error.channel_no_server`), the bulk `add` gives a channel without one its servers, `remove` never empties a list; the panel's create paths need `server_ids` (`admin/noserver.go`); `GET /api/admin/engine/servers/{id}/sole-channels` names the channels a removal would leave without one. `Options.ListlessEverywhere` keeps the old fallback for the older test rigs only. Nothing moves files by itself. Caddy owns 80 and 443 on the panel's server, so the agent listens next to it: `proxy_listen` `127.0.0.1:8447` (plain HTTP, loopback peers only, the viewer's address from the last `X-Forwarded-For` entry, which Caddy sets), `http_listen` `127.0.0.1:8446` (ACME answers) and `play_listen` `:8445` (the relays and VOD origin requests from the load balancers: mutual TLS, which Caddy cannot pass on; the installer opens 8444 and 8445). Caddy forwards, on the panel's address (and on port 80), `/live/*`, `/timeshift/*`, `/streaming/timeshift.php`, `/vod/*`, `/movie/*`, `/series/*` when they carry `?t=` or `?s=` (the panel's own paths never do), `/.well-known/acme-challenge/*` to the agent, and on the play certificate's names everything. TLS for the play domain: Caddy serves the certificate the panel issued and sent the agent (a copy in Caddy's data dir; `iptvos-playcert.path` re-renders the Caddyfile and reloads Caddy when it changes), not one of its own: with round-robin DNS over Main and the load balancers only the panel's ACME, which answers on every server, gets one. Main's play address defaults to the panel's (`PUBLIC_URL`, else `http://` and the link host) once its agent's report says a proxy forwards to it (`proxied`, additive) and while the panel is not behind a CDN (edge mode: the token would name the visitor, the agent see the CDN; set a play address the CDN does not proxy); without a play address Main takes no viewers. Its relay address defaults to the link host and port 8445; both can be set on the Servers page. The play certificate's challenge check includes Main only when its play address is a play domain name or no load balancer is connected, so a Main outside the play domain's DNS never holds back the load balancers' certificate; every connected server gets the certificate. `iptvos agent-sync` moves an agent enrolled before (#67) to these listeners and, where the installer set up ufw, opens 8444 and 8445; Caddy's copy of the certificate is taken only when its key fits and is removed when the agent's has gone or names nothing. Tested in process (`main_e2e_test.go`): the panel and Main only (live MPEG-TS and HLS, catch-up and a VOD movie through the Caddy routes), Main and one load balancer (viewers on both, the LB relays from Main's play port, Main left out of the list); `maincaddy_test.go`: every Caddyfile form passes `caddy validate` (no HSTS, TLS 1.2 on every HTTPS site) and the routes are checked with a local Caddy (`IPTVOS_CADDY_BIN`, or the release archive in the local CI's third-party cache) or else Caddy in a container. Not verified on a real server |
+| Channels | Every enabled, not stopped live channel (`c<id>`, num = stream id, the main source and its backups, the source user agent and referer), to each server only the channels it carries (below), after its routes, on connect and when the list changes. A server that is connected but not usable (no fresh report, draining) keeps its channel list, so its running viewers keep their channels, but its routes follow the plans (a source node that lost the source relays from the new one). A channel that leaves a server keeps its route until the list without it was sent |
+| Channel servers (#52, K-219/K-220) | Tables `engine_channels` and `engine_channel_servers` (migration 0161): per channel an ordered server list (the priority), `is_source` (at most one; before the order), `source_mode` single or multi, `distribution` (empty: the engine setting), a parent pin per server (levels 3–4, single mode) and the timeshift and thumbnail servers. A channel without a list runs on the default group (Settings › Streaming, `engine_default_servers`; #188), else on every active load balancer, else (a one-server install) on Main while it serves viewers, by id; the first of them holds the source. Admin API `GET /api/admin/engine/channels` (the plans in force), `GET`/`PUT /api/admin/engine/channels/{id}`; the channel editor's "Stream servers (2.0)" card, the channel list's "Source server" column |
+| Planner | Every tick (1 s) and at once after a change: `seed.Compute` per channel over the usable servers of its list (active, control stream up, a report of the last 15 s, not draining, protocol 4). Every usable server of the list is in the plan (a channel starts on demand, so a route opens nothing), so it carries the channel and has its route before a viewer comes. Agents before protocol 4 take no routes: they carry the channels they are listed for (or every channel) and read the provider themselves, as before |
+| Source lease | `seed.Lease` on the panel's Redis (`RedisLease`: one key per channel with the holder and a TTL of 30 s, a counter per channel for the fencing tokens, so a token never goes back, also not over a panel restart). The panel takes the lease for the plan's source node and renews it every 10 s. When the source moves (the source node offline, an earlier one back, the list changed) the panel releases the old grant first and takes a new one: the takeover and the move back happen at once (K-220), each with a higher token. A grant the panel does not know (another Main, or this panel before a restart with another source node) is waited out (its TTL); meanwhile the channel keeps its previous plan, or, after a restart, every server keeps the channel and route it has. A lease that cannot be released (Redis away) is tried again on the next tick; while Redis is away no source moves |
+| Routes | Control message `routes` (protocol 4): this server's whole route list, per channel role `seed` or `relay` with the parent's id and relay address (`engine_servers.relay_addr`, else host and port of the play address; the agent serves relays on its play port) and the lease's fencing token. The agent applies it (`AssignSeed`, `AssignParent`, `Unassign` for a channel no longer listed) and ignores a route whose token is lower than the highest it applied for the channel. Sent when it changes and again on every reconnect; the agent forgets the tokens on a new control stream (Main's counter may have started over) |
+| Hop health | Reports (protocol 4) carry each relay hop: parent, connected, failures in a row, attempts in a row that did not reach the parent (TCP or TLS), RTT. Only the unreachable attempts count (`seed.HopHealth`, 3 in a row break the hop): a parent that is reached but has nothing to send (its source is down) does not break it. A broken hop is out of the plan (a pinned child pulls from the source node; a child whose hop to the source node is broken is detached) and is tried again after 1 min. A detached server keeps the channel and reads the provider itself (route `seed`, the plan's `fallback` list; #188) while the provider has a connection to spare, so its viewers play on; otherwise it no longer carries the channel and its viewers end |
+| Bridge (K-251) | Settings › Streaming, "Viewers without the panel": `engine_bridge_minutes` (0–10, default 5; `PUT /api/admin/engine/settings` {`bridge_minutes`}). Every new control stream gets it with `policy` right after the revocations (`Hub.Hello`), every connected server when it changes. There is no line cache any more: a server checks no line itself |
+| Revocations | A trigger on `users` (status, expiry, password, connections, delete) notifies `engine_lines`; the panel revokes the line on every connected server at once when it may no longer watch or its password changed, and a lower limit schedules a reconcile. The revocations of the last 60 min go again, first of all, to every server whose control stream (re)connects (`Hub.Hello`, before its first ping; K-251), which then gets its bridge, channel list and routes anew. They are kept in the database too (`engine_revocations`, the newest time per line, pruned after 60 min): after a restart of the panel the engine loads them before its control port takes the first stream, so a server that reconnects gets the lines revoked before the restart as it would without one. This changes no normal behaviour: a restart of the panel never stops the load balancers (the bridge, 5 min by default, covers it); the stored revocations only make sure that those made just before a restart still reach a server that was briefly disconnected Changes of bouquets or the adult setting reach new tokens; the build closes the sessions on channels a line lost (`chanaccess.go`). Each build also revokes lines that left the list (expiry). After the panel's start, the first reconcile revokes lines in the reports that may no longer watch |
+| Viewers | Live channels of `/live/…`, `/u/p/id`, `/play/<token>` and the M3U and player API links (which lead there) answer `302` to `<play address>/live/<num>.ts` (or `.m3u8` when the delivery format is HLS) `?t=<token>`: the line, the channel, the server, the viewer's address, 30 s. Server choice: `seed.Pick` with the channel's distribution (else the setting `weighted` or `strict_rr`) over the servers that carry the channel, connected, not draining and with a fresh report, in the channel's order. Limit: sessions in the fresh reports plus tokens not yet seen as a session, except those of the same channel from the viewer's own address (a reconnect is not refused); agents before protocol 3 get no viewers; over it the "too many devices" clip or `403` |
+| Path | Viewers always go to the stream servers; there is no mode setting (the 1.x path was removed in #61). A MAG portal's `create_link` gets the server's URL with a token directly (a portal app asking from its vendor's servers keeps the panel's URL). Movies and series with a file on the stream servers play there (VOD below) |
+| Staff preview (`PreviewURL`, `panel/internal/admin/preview.go`) | The channel editor's and the list's preview of a live channel gets the channel's HLS address on one of its stream servers, as a viewer would, with a token of the preview line 0 (`streamlink.PreviewLine`: no line has id 0) for the browser's address. No limit applies, and its sessions are not viewers of a line (connections, statistics, limits) |
+| Cross-origin reads (`viewerCORS`, `internal/engine/agent/agent.go`) | The agent's viewer routes (`/live/`, `/vod/`, `/movie/`, `/series/`, `/timeshift/`, `/streaming/timeshift.php`) answer `Access-Control-Allow-Origin: *`, so hls.js on the panel's origin (the web player and the preview) can read them; tokens and sessions are in the URL and no cookie is read. The relay, VOD origin (and `/vod/queue.json`), status and admin routes get no such header |
+| Recording (#31, `recording.go`) | The channel's catch-up days (`streams.archive_days`, 1–30 in the editor) and Minute Delay (`engine_channel_delay`: minutes, shorter than the catch-up, and the fallback `live` or `stop`; `GET`/`PUT /api/admin/engine/channels/{id}/delay`; the Catch-up card of the channel editor) go only to the channel's timeshift server, in its channel list (protocol 5; Main too, #69). The timeshift server: the pinned one, else the source server (`is_source` or the first of the list) while it can record (usable, protocol 5), else the server that records the channel now, else the first of the list that can record (without a list: the one that records now, else the first by id), so the recording does not wander with the servers' load; with none, the planner's own rule. When it moves, the other server records from then on. The archive does not move (copying it over mutual TLS was the other option; it was left out as the larger and less robust one): the first server keeps what it recorded, serves it until it expires by the channel's catch-up days and reports its ranges (`RecordReport.Archives`, additive: each archive's span split at holes of a minute or more, the newest 16). A catch-up goes to the server whose archive holds its start, the timeshift server first; when none does (the start lies in a hole or before every archive), to the one holding most of the span, else to the timeshift server. That server need not carry the channel any more (it must not be full, draining or away): its token comes after the line's limit as usual; the agent looks the archive up by the channel's number only after admission. While the old server is away its range has no server (the timeshift server answers what it has). Catch-up (`/timeshift/<user>/<pass>/<min>/<start>/<id>.ts` or `.m3u8`, `/streaming/timeshift.php`, the portal's catch-up links) answers `302` to `<play address>/timeshift/-/-/<min>/<Unix start>/<id>.ts?t=<token>` on the server whose archive holds the span (above), after the line's limit as for live; no server (offline, before protocol 5): `503`. Viewers of a delayed channel go only to the timeshift server; without it (or when it is full) they play live on any server (`live`) or get `503` (`stop`). Alarms (notify, health), each once per state change that lasted 30 s (the all-clear too, so nothing flaps): the recording disk at 85 % (warning), 92 % (warning: the oldest catch-up is deleted), 97 % or below the floor, or not measurable (critical: recording stopped); a recorder that does not record (waiting, error, stopped); a recorded channel without a server that can record it (offline, an agent before protocol 5) and, for a delayed one, the fallback in force; a server that played a delayed channel's fallback (at most hourly). An alarm whose subject is gone (server cancelled or removed, channel no longer recorded) gets its all-clear at once |
+| VOD (#34, `vod.go`, `vodplay.go`, `vod_api.go`) | Table `engine_vod_files` (migration 0170). **Import**: the "Movies and series" card (admin API `GET`/`POST /api/admin/engine/vod`, `POST …/upload`, `POST …/{id}/retry`, `DELETE …/{id}`) adds a file from a URL, from a path in a server's Watch Folder, or as an upload (kept in `<data>/engine-vod/` and fetched by the home node from the control port, `GET /lb/v1/vod-upload/{id}` with its link certificate and a MAC; removed once imported), into a library with the source "URLs" (remote). The home node is the server asked for, else the connected server with a library and the most free space (`place.Place`). The panel sends `vod_import` and follows the report (`vod`: the request, then its import job): queued (also "downloading"), importing (the stage), ready, failed (the error; retry), duplicate (the same content as another file: not imported again). **Limits (#71)**: the largest file is a setting (`engine_vod_max_gb`, default 100 GB, `PUT …/vod/settings`); an upload over it, or one the panel's disk (the file and 2 GB) or the home server (twice the file and the 5 % headroom: the download and the imported copy) has no room for, is refused before it comes in (413 or 507, in words); with no server asked for, the home is one with room. Downloads get the limit as `max_bytes`; the home node stops at it (`too_big`) or when its disk has no room (`no_space`), and the card words both. An upload row is `uploading` until the file is in (it is never sent to its home before); one a panel restart cut off fails (`upload_cut`) and its retry asks for the file again. The card lists each connected server's VOD part in words (`state`: ok, low_space below 10 GB beyond the headroom, no_library: a cache only or an agent without VOD, which gets one with its next update, no_ffmpeg, error: VOD could not start, with why) and never names the agent config. Pinned files too big for a server's cache (`pins_too_big` in its report) raise a warning (`notify.vod_pins_too_big`) with an all-clear. **Ready**: a file in the home node's `vod_ready` gets one mirror (a connected server with a cache, the fewest mirrored files first) and becomes a title of its library: a remote `vod_files` row `engine://<id>` (movie: title and year from the file name; series: the show, season and episode, `vodparse`), so it is listed only now and its metadata comes from TMDB as for every remote title. A ready file the panel did not ask for (a Watch Folder) is added the same way, to the first remote library of its kind. **Catalog**: every server with VOD gets all ready files (`vod`, full: num = the Xtream stream id of the movie or episode for the newest file of a title, origins home first then mirrors, pinned on the file's mirrors and for the 20 most played titles of the last 7 days on every cache, which fetch them ahead), the lines on `variant` (MAG lines) and the 50 most played files; sent when it changes and on every reconnect. **Viewers**: `/movie/…` and `/series/…` (and the player API links to them) of a title with a ready file answer `302` to `<play address>/vod/<num>.mp4?t=<token>` (`uplink.VODChannel(num)`), the limit counted as for live (a reconnect from the viewer's own address on the same title passes); the server: the home node (when it has a library) or any server with a cache (Main too, #69), by the distribution setting. **Delete**: the title goes at once; the home node gets `vod_import` delete when it is connected, and again while its report still has the file (the job becomes `removed`, also one still importing, its directory deleted); the row stays as `deleted`, so the file is never taken in again. A title is made once: one deleted in its library is not made again. A title whose only file is on the stream servers answers `503` while they cannot play it (engine off, its file not listed yet). **HLS**: a player asking for `.m3u8` gets `<play address>/vod/<num>/hls/master.m3u8?t=<token>` when the file has HLS VOD (with its subtitle renditions). **Portal**: a MAG portal's `create_link` of a movie or an episode gets the stream server's URL with a VOD token as for live (box sessions; an app session keeps the panel's URL); the play is counted there. **Line mode** (migration 0191, `users.vod_mode`, the line form, staff only): `auto` (default: `variant` for MAG lines, `direct` for the rest), `direct`, `variant`; sent as the catalog's `lines`. **New home** (`vod_move.go`, migration 0190): a ready file moves to another server with a library that takes copies (`VODStatus.Moves`) by the admin's "Move" (`POST …/vod/{id}/move` {server_id, 0: chosen}, `DELETE …/move` stops it), by itself once its home has been away `engine_vod_move_days` (default 3, 0: never; `PUT …/vod/settings` {move_days}), and at once when its home server was deleted. The new home: the one asked for, else a mirror with a library, else the most free space (twice the file and the headroom). It imports the file from a server that holds it (`vod_import` with `origin`: the home while it is there, else a mirror's cache, over the LBs' mutual TLS; another origin after a failed copy) through its own import (HLS, poster, variant made again there). Its subtitles come along (#94): the origin lists them (`<id>/subs.json`, origin requests only) and the new home takes each `subs/*.vtt` with the copy as its own (also as HLS renditions); a mirror fetches a pinned file's list and subtitles ahead with the file, so a copy from its cache has them too (an origin without the list: no subtitles). Viewers keep playing from the mirrors meanwhile (`move_to` and the step on the card). Once ready the new server is the home (the mirror list without it, a new mirror chosen), the old copy is listed in `left_copies` and deleted on its server once that is back (never taken in as a Watch Folder file; not while the file moves back there: it may be the file again); move requests no file needs any more are forgotten and their copies deleted. A move the admin stopped or one given up after 4 failed copies (`move_stopped`), and whether a move started by itself (`move_auto`: dropped when the home is back before the copy is ready), are on the file's row (migration 0192), so a panel restart keeps them. A file still importing (queued, downloading, in the import) when its home is lost the same way starts its import again on another server with a library, from its source (a URL, or an upload the panel holds until the file is ready; a Watch Folder file waits for its server); the request and its job on the old home are dropped there once it is back (`left_copies` `<server>/import:<ref>`; not in the middle of a download) |
+| Play certificate (#51, `playcert.go`) | Names (one or more, no wildcard, no IP) and CA (Let's Encrypt, the default, or its staging CA; `ENGINE_ACME_DIRECTORY` overrides both, for another RFC 8555 CA without external account binding) on the "Stream servers (2.0)" page, settings `engine_play_domains` and `engine_acme_ca`. `certs.Renewer` checks at the start, every hour, after a change of the settings and when a server connects while none was; nothing is tried while no server is connected or no name is set. A certificate from another CA or without every name counts as missing. Each HTTP-01 answer goes as `acme` to every connected server, and the panel waits (at most 60 s) until `certs.SelfCheck` passes on each server's port 80: the host of its play address, or, when that is a play domain name (round-robin DNS), the address its control stream comes from; afterwards an `acme` with an empty key authorization removes it. Account key and certificate key sealed with `SECRET_KEY` (`engine_acme_account`, `engine_play_key`), the chain and its CA in `engine_play_cert` and `engine_play_cert_dir`; after saving, `cert` to every connected server, and to every server whose stream (re)connects, together with the answers still pending. Renewing fails with 21 days or less left (or none): a health alarm (`notify.play_cert_failed`, once a day) and the error on the page; the next success sends the all-clear. Port 80 of every server must be reachable from the panel and the CA; a server that DNS names but that is away is not checked and may fail a validation. Behind NAT, a proxy, or with an outgoing address other than the one serving port 80, give each server a play address with its own name or IP (the control stream's address is then not used). A failed attempt takes its answers back from every server. Not shown yet: whether a server refused the certificate (its own `play_names` not covered; only in its log) |
+| Servers table and Restart agent (#143, K-227) | Protocol 17: `Report.Host` carries the server's own load from `/proc` (CPU since the last report, memory used and total, uptime, network in/out over all interfaces but loopback; `agent/hostload.go`), shown on the Servers page (older agents: "–"). `agent_restart` makes the agent hand over to a new process of the binary on disk, as an upgrade does (`POST /api/admin/engine/servers/{id}/restart`, 409 for a server away or an agent before 17). `POST /api/admin/engine/channels/servers` sets, adds or removes servers on many channels at once (Mass Edit; a channel whose list would be empty stays as it is, `bulk.go`). The distribution and the play certificate are set in Settings › Streaming |
+| Server page (#145, K-228) | Protocol 18: `HostLoad.Disks` (data file systems from `/proc/mounts`, one per device, its shortest mount that can be measured) and `HostLoad.Addrs` (the interfaces' addresses without loopback and link-local); `Hub.Addr` is where a server's control stream comes from. The panel lists a server's addresses public first, with the country from its GeoIP database (`serverpage.go`), averages each server's load per minute into `engine_server_load` (kept 25 h, `serverload.go`; `GET /api/admin/engine/servers/{id}/load`) and serves one server with its storage and pinned host key fingerprint (`GET /api/admin/engine/servers/{id}`). `engine_servers.max_mbps` (no new viewers while the server sends that much: its network's rate, else its viewers' data), `nic_mbps` (the card speed typed by the operator; 0: the speed the agent detects, `HostLoad.NICMbps`, protocol 22, #189: the default route's interface, a bond's own speed (else its members summed), a bridge's fastest physical port, a VLAN's card, through a bridge on a VLAN on a bond; a speed file of `-1` or none = unknown; `HostLoad.NICVirtual` marks a virtual card (no device, tun/tap, a hypervisor's driver such as virtio_net, vmxnet3, e1000, hv_netvsc), whose speed is not used; `nic_mbps` `-1` ignores the detected speed. `HostLoad.NICIf`, `NICInBps`, `NICOutBps` are the bytes of the interface the speed belongs to (the bond, the bridge's port, the VLAN's parent): the network bar and the busy-card warning use them, not `NetIn/OutBps`, which sum every interface and count a bond and its members twice. The effective speed feeds the 90 % hint of plan §3.4 and, at 95 % of the card's own rate, the `nic_busy` warning (owner, 20 Dec 2026: a busy card no longer keeps new viewers away, only `max_mbps` does); an agent that names no card interface gets no such warning) and `drain` (the operator's drain, `PUT …/servers/{id}/drain`: no new viewers, also no catch-up, and no source node: the planner treats it like an agent that drains; it keeps carrying its channels for its viewers; the dashboard shows it as draining) |
+| Channel servers as a tree (#146, K-228) | The channel editor and Mass Edit show a channel's servers as a tree (`panel/ui/src/lib/serverTree.ts`): it is a view of the same ordered list with parent pins and source mode. Single: the first server is the root (source server), a server without a pin hangs under it, a pinned one under its parent; the list is the tree read top to bottom (the takeover order); pins the planner would not use (to the source server, unlisted, a loop, deeper than `MaxDepth` 4) become "pulls from the source server". Multi: every server a root, pins kept but unused. Mass Edit's set may carry `parents` (server → parent, all in `servers`) and `source_mode`; with either, each channel gets exactly that tree |
+| Release from Main (owner's decision of 19 Dec 2026, `releaseserve.go`) | A load balancer gets the release from Main only, never from the internet (the release repository is private until it goes public, and only Main holds the token that reads it, `docs/release.md`). The host keeps the open package's files of each kept release in `/opt/iptvos/dist/<version>/` (`iptvos release-keep`, at every install and update: `SHA256SUMS`, its signature, the amd64 and arm64 packages, each checked against the signed list; `RELEASE_DIST_DIR`), and the control port serves them: `GET /lb/v1/release/<version>/<file>` (only those names, regular files, no other path), `GET /lb/v1/release/lbinstall.sh` (with the release key, no secret) and `GET /lb/v1/install.sh` (the install command's script). Allowed: an active load balancer with its current link certificate (mutual TLS; its updater), or the bearer of a download token: made for one server and one version, kept as a hash in memory (a restart voids it), dropped when its SSH install ends (an hour at most; that install's own token only, not an install command's for the same server) or when the server enrolls (the install command's token lives as long as its code, 24 h). An install over SSH writes the link CA and the token into `/root/iptvos-lb` (root only, over the login whose host key was checked; never on a command line) and runs `lbinstall.sh download <Main> <version>`, which checks Main's certificate against that CA (curl `--cacert`), deletes the token after use and verifies the signature with the release key; the updater uses the agent's link certificate, CA and `main_url` (`bundle.json`). The install command pins the control port's public key (it is made anew at each start, like the codes and tokens) and carries a single-use bootstrap token only; the script its first GET returns brings the CA, a download token (written into `main.header` by `printf`) and the enrollment code, which it hands to `lbinstall.sh bootstrap` on standard input; `lbinstall.sh` gives the code to `iptv-agent enroll -code -` on standard input as well. A version or architecture Main does not keep: exit 23 (`not_published`, "sudo iptvos release-keep"); Main unreachable or the download refused: exit 20 |
+| Self update (#181, protocol 20, `agentupdate.go`, `agent/selfupdate.go`, `lbinstall.sh auto-update`) | After the panel started on a release version it asks every load balancer behind that version, one after the other (45 s after the start, then every minute for servers that came back), with `agent_update` {version}. The agent cannot replace its program (service user, `ProtectSystem=strict`): it writes the version into `<state_dir>/update/request`; the updater the installer set up (`iptvos-agent-update.path` → `lbinstall.sh auto-update` as root) reads it as the agent's user, refuses an older release, downloads the signed release from Main with the agent's link certificate (above) and checks it as an install does and installs it with `AUTO=1`: the running agent hands over; before anything that would restart the agent (new storage paths, a stopped agent) it stops with exit 50. Its result (`running`, `done`, `failed <code> <message>`) is written as the agent's user and reported (`Report.Update`; nil without an updater). The panel waits up to 15 minutes for the new version in the report; a refusal (`would_interrupt`), a failure or a timeout is not tried again for that version; away, no updater (an agent before 20 or installed before the updater) and the setting `auto_update_agents` off are skipped and looked at again every round. The state is in memory; `GET /api/admin/updates` returns it with every server's version (`servers`) and adds its steps to the finished update job's log (`==> Load balancer <name>: …`). Main is never touched by it (its agent follows the host's update) |
+| Link health and carried channels (#188, `linkhealth.go`) | The server page (`GET /api/admin/engine/servers/{id}`, `detail.link`) shows the link to the panel: drops of the control stream in the last hour (flaps), since when the current stream is up, the last report, the last drop, the slowest relay connect time to its parents; the ping is the Servers page's. Three drops or more in an hour are a server issue (`link_flaps`, warning, alarmed: an incident with notifications that resolves itself). `detail.channels` lists the channels the server carries in the plans in force with its role: `source` (it reads the provider; every server in multi mode), `relay` (and of whom), `fallback` (cut off from the tree, it reads the provider), and whether it records the channel. The channel editor shows the plan in force as a chart under the server list |
+| Server issues (#183, `serverissues.go`) | Every error the panel sees of a server is a `ServerIssue` on the list and page (`issues`): away (30 s), update needed (with the rollout's reason) or failed (also an Update agent over SSH, 24 h), certificate failed (within 21 days of its end) or running out (a quarter of its life left), a disk 95 % full (or the recording disk stopped, the VOD disk 97 %), channels down there, relays to a parent that did not reach it three times, its play port not reachable from the panel (a TCP check every two minutes, two failures; the host of a play domain is the address its control stream comes from), its network card 95 % busy (`nic_busy`, a warning without an alarm: the dashboard and the server page only; viewers are not limited). Those that raise an alarm go into `admin.HealthIssues` (`admin.issue_srv_<kind>`, the changing figure as `value`, the detail as `error`), so the health watcher opens an incident with notifications and resolves it when the issue is gone; channels down and the play domain's certificate keep their own alarms. The dashboard adds what its problems did not show yet (`withIssues`). Protocol 20 also reports the certificate the agent serves (`Report.Cert`), shown on the server page with the panel's view of it |
+| Reach watch (#193, `reach.go`) | Per server, every 10 s, the viewers of its fresh report by country and network (the panel's GeoIP country and ASN databases; `Options.ASN`) and the viewer tokens it was given: a token whose viewer never shows up as a session on that server in any report while the token lived or within 15 s after (`reachSeen` keeps the sessions of every report that started lately, so a short one between two samples counts) is a failed start (refused TLS, no connection, a block on the way); a server without a fresh report after the token's life does not count its tokens; the staff preview is left out. GeoIP lookups run outside the engine's lock, cached in two generations of 25,000 addresses. Minutes are kept 75 minutes in memory (a panel restart starts again). Once a minute: a drop, when one group's mean of the last 5 minutes is `drop_pct` below its mean of 65 to 10 minutes ago (at least `min_viewers`, the server seen in 30 of those minutes) while the server's other viewers keep 70 % of theirs; failed starts, when in the last 10 minutes at least `min_starts` of one group's starts came, `fail_pct` of them failed from at least `min_ips` viewer addresses (one household zapping is not a network), the hour before stayed under half of that, and the server's other starts (everyone, `*`, without the group) are at least `min_starts` and do not fail alike (a group that is nearly all of the server is the server). Neither rule judges a server whose reports are stale (sampled in the last minute and all but one minute of the window). Each raises a health warning `notify.reach_drop` / `notify.reach_fail` ("Viewers from <who> may not reach <server>", the numbers, no cause), incident `reach:<server>:<group>`, linked to the server page, raised again every minute while it lasts and resolved 30 minutes after the last. Nothing changes by itself. Settings `engine_reach` (JSON; on, 20 viewers, 90 %, 25 starts, 50 %, 5 addresses), `GET`/`PUT /api/admin/engine/reach`, Settings › Streaming › Reach watch. Unit tests with synthetic series (`reach_test.go`); not seen against a real block |
+| Dashboard and process view (#73, `dashboard.go`) | The dashboard shows the stream servers' health, with the panel host's load and disks, the EPG sources and the providers: servers up of those enrolled, channels running / starting / down, viewers, traffic in/out, the play certificate's days, and the problems with a link each (a server away, channels down by reason: source failed, breaker open, no server that can take viewers; disk at 85 % or full; the certificate under 30 days, critical under 21; agents older than the panel). A channel's state over its servers: running anywhere wins, then starting, then down; not started is idle, or down when no server can take its viewers. `GET /api/admin/engine/dashboard`, `GET /api/admin/engine/states` (the channel list's status column), `GET /api/admin/engine/servers/{id}/processes` (Servers › a server: channels with state, source, uptime, restarts in 24 h, viewers, bitrate and process; the processes with memory; the VOD import queue). Agents before protocol 6 show "–" |
+| Admin views (#82, `views.go`, `starts.go`, `statmeter.go`) | The admin views take their data from the reports and controls: Live connections (the fresh reports' sessions: line, channel or VOD title, address, server, start, bytes, user agent; kick = `close` at now on its server, the session left out of the list for 15 s), the channel states of `/api/admin/stats` and the channel editor's live data and Streams card (the agents' probe; the source node's first), Start (`control` start on the channel's source node, else its first server that can take viewers; with wait the outcome from the reports, at most 30 s), Restart (`control` restart on every server that runs it; not running anywhere: started), Stop (marked stopped, the list built and sent at once, `control` stop on its servers, the sessions closed), the start history (table `engine_start_attempts`, migration 0175: per channel and server a start that played or went down with the agent's words, sorted into the panel's reasons; the same outcome in a row counts as a repeat; 30 kept per channel) and the stream health's failed starts, the stream health (running channels marked working, the reported source failures counted as failed starts), the statistics (every 5 s the reports are sampled into a minute: peak sessions and lines, per server peak viewers and average rates, per channel viewers averaged, peak and new sessions; the statistics service stores the minutes in its usual rows: `main` with every viewer and line and the panel host's traffic, `engine-<id>` per other server), and the lines' connection counts (tickets, the customer area, the lines list). Agents before protocol 7 show their sessions without bytes and their channels without tracks or start history |
+| Reconcile | When a server is back after its stream dropped, after an overshare in a report (an agent before protocol 21), and 25 s after the panel's start: the newest sessions over a line's limit close softly (`close`), once all servers that report have their stream back |
+
+Tested end to end (`panel/internal/streamlink/e2e_test.go`, database tests): the panel with its database, cache and
+Xtream routes in process and two agents in LB mode: enrollment from the admin API, the channel list on both, an
+Xtream URL redirected with a token and played, the limit across both servers (a reconnect from the same address
+passes), a password change that closes both viewers, the bridge setting (0–10, refused outside) on the servers,
+the panel away (K-251: a line login on either server `503`, no token; the viewers play on; a line disabled meanwhile
+ends first thing when the panel is back, the other plays on; with a 2 s bridge the viewer ends after it and the
+channel stops), cancel server. The play certificate
+(`playcert_test.go`): Pebble in process as the CA, two servers whose port-80 handlers both serve each answer
+before the CA validates on one of them, the certificate stored with its key sealed and served on both servers' TLS
+listeners, a third server that connects later and one whose stream dropped while a new certificate was saved get it
+on connecting; a CA that cannot be reached raises the alarm (none while no server is connected).
+
+Tested end to end (`panel/internal/streamlink/plan_e2e_test.go`, database tests): three agents in LB mode with
+relay listeners: a channel without a list (the first server by id holds the source, the others relay), an ordered
+list (the source on #1, the others relay from it, one provider connection while viewers play on all three), #1
+killed (#2 takes over with a higher token, viewers on the others play on, one provider connection), #1 back (the
+source moves back at once), a route with a stale token ignored, a parent pin (level 3), a list of one server
+(the others lose the channel, every viewer goes to it) and multi mode (one provider connection per server with a
+viewer). `TestRelayFallbackToProvider` (#188): the parent's relay port gone while it stays connected: the relay reads
+the provider, the next plan keeps it so (`fallback`), its viewer plays on; `relay_test.go`
+(`TestRelayFallsBackToProvider`): with Main away or without the permission a relay waits for its parent.
+
+The image is built from the repository's root (`docker build -f panel/Dockerfile .`, `Dockerfile.dockerignore`
+keeps the context to the two modules); `docker compose` publishes the control port (`ENGINE_LINK_PORT`, default
+8444).
+
+Tested end to end (`panel/internal/streamlink/record_e2e_test.go`, database tests): two agents in LB mode that
+record (fake disk, a "minute" of 100 ms): the settings reach only the pinned timeshift server; a catch-up URL (path
+and PHP form) is redirected there with a token and plays from the archive; a Minute Delay above the catch-up is
+refused, then every delayed viewer goes there and plays delayed; a new retention applies while the recording and
+the delayed viewer go on; the recording disk at 93 % and 98 % raises one alarm each and the recorder's failure, 50 %
+the all-clear; the timeshift server killed: the other server records and takes the delayed viewers. The timeshift
+role moved while the first server stays up (`TestCatchupFollowsTheArchive`): a catch-up whose start lies in the first
+server's range goes there and plays its kept archive to the end, one in the new range goes to the new server; the
+first server gone, its range goes to the timeshift server.
+
+Tested end to end (`panel/internal/streamlink/vod_e2e_test.go`, database tests): three agents (a home node with a library and a Watch Folder, two with a cache; the media work faked): a URL import queued, importing, not listed until ready, then a title; the mirror pinned and filled ahead; the movie URL redirected with a token to each server in turn and Range requests served (the others pull through from the home); the limit (another address refused, the own reconnect not); an upload over the control port; a Watch Folder file made a title and deleted on the home node; a failing URL failed and retried; the home node gone and a new server pulling the file from the mirror; the panel away and a line login refused (`503`, K-251).
+
+Not built yet: the agent's installer (#46). Note on portal links: the panel's Stalker protocol sessions are all app sessions (`stbStartSession(…, app=true)`), so a `create_link` there keeps the panel's URL (which then sends the TV on with a token for its own address); the stream server's URL goes out directly only for a box session.
+
+## Phase 3: moving Main to another server (`panel/internal/mainmove`, `streamlink/move.go`, `uplink/moved.go`, #147)
+
+Main's identity is its link CA and its token key (`engine-link.key` in the panel's data folder, sealed with
+`SECRET_KEY`). A backup carries both (the data folder and `SECRET_KEY` in its settings), so a Main restored from it
+has the same identity: every load balancer's certificate stays valid and nothing enrolls again. What changes is the
+address the load balancers dial (`main_url` in their `bundle.json`).
+
+| Part | Rule |
+|---|---|
+| Prepare (old Main) | `POST /api/admin/move` (owner, Maintenance › Move Main; `iptvos move start`): the backup passphrase must match the stored one, the new server's address is an IP or a DNS name (no loopback, "any", link-local or multicast address; a private one is the owner's choice). A record (`settings.main_move`: move id, the code's salted SHA-256, 24 h, the new address, this Main's link URL, the servers' fingerprint – id, role, state and certificate of each, `ServersFingerprint`) is written first, then the backup starts, so the backup carries the record. The code (120 random bits, base32 in groups of four) is in that answer only (`no-store`). `DATA_DIR/move/source` names the move this server prepared; `move/` is one of the backup's skipped folders and a restore refuses it, so the restored copy never takes a claim. A new prepare replaces the old record and its code. Until the claim or a cancel the servers are locked (`mainmove.Pending`): adding, installing, cancelling and removing a server, its enrollment code and an enrollment answer 409 `error.move_servers_locked` |
+| Claim (new Main) | `POST /api/admin/move/claim` (`iptvos move finish`; the code from the terminal into iptv-core's environment, never an argument). The new Main issues itself a 10-minute client certificate from the shared link CA named `iptv-os main move` (`CA.IssueMover`) and posts `{id, code, new_url, new_panel}` to the old Main's `POST /lb/v1/move/claim`, TLS 1.3, the old Main's certificate checked against the same CA, no redirects. `new_url` is its own link URL: the install with `--ip <new IP>` gives it an address of its own (the domain still points to the old server); one equal to the old Main's is refused. When the answer is lost and the claim repeated, the old Main's 409 carries the move's id and its new URL; one equal to the claimant's own counts as done (`MarkArrived` is idempotent) |
+| Hand-over (old Main) | Refused without a verified client certificate of the CA named for moves (403). The record must be this server's (`move/source`), prepared, not expired, not void; a wrong code counts, five void the move. `new_url`'s host must be the address entered at Prepare, or a name and an address of which one resolves to the other; an internal host (loopback, "any", link-local, private, CGNAT, or a name resolving to one) only when exactly that address was entered. The servers' fingerprint must still be the one of Prepare (409 otherwise). Then the old Main checks the new link URL itself (`ProbeMain`: a TLS handshake whose certificate chains to its CA and names the host). Only then: state `moved` (the code's hash is dropped: used once), `main_moved` signed for each connected load balancer (not Main's own server), the streams dropped after 3 s |
+| `main_moved` (protocol 24) | `Message.Moved`: the LB id, the new URL (`https://host:port`), an expiry (7 days) and an Ed25519 signature by Main's token key over a context of its own (`iptv-os main moved v1`), so a viewer token or another signature can never pass as one. The agent checks the signature with the token key from its enrollment, its own id and the expiry (Main's clock may run up to 10 minutes ahead), that the URL is not loopback, "any" or `localhost`, then `ProbeMain` with its link certificate against the CA it trusts, then rewrites `bundle.json` (0600, temporary file and rename) and points the client at the new URL (`Client.SetMainURL`, the control stream reconnects at once). Anything that fails leaves the link as it was. A `main_moved` is no contact (K-251): the bridge runs on until the new Main answers |
+| Moved mode | The old panel: every write to `/api/` answers 409 `error.move_moved_to` (with `moved_to`, the new panel's address) except signing in and out, keeping a session (`touch`) and the move's routes (`/api/admin/move` and below); the customer area (`/api/account/`) answers 410 with the same notice for everything but signing in and out and `touch`; viewer tokens are refused (`issue`, `VODPlayURL`: `ErrMovedAway`); every background runner of iptv-core stops (`mainmove.Workers`: started through it, their context is cancelled at the move, none starts on a moved panel; the web server, the link port, the settings reload, the update check and the host's metrics stay); the link port answers a load balancer of protocol 24 or later with one signed `main_moved` and ends it, an older agent (which would count any answer as contact, K-251), Main's own server and every other link route with 410. `iptvos restore` refuses a moved panel without `--force-moved` and drops `DATA_DIR/move` on every restore. A load balancer that was away learns the address when it reconnects, as long as the old server runs. `GET /api/admin/move/state` feeds the banner on every page |
+| By hand | Old Main: `POST /api/admin/move/finish` (`iptvos move mark-moved <url>`) when the new one cannot reach it: moved, the load balancers told `https://<new address>:8444`, each checks it as above. A load balancer: `iptv-agent main-address -state <dir> -url <host[:port]>` (`iptvos main-address`) – the same probe against its CA, then `bundle.json`; the operator command restarts the agent by handover. An address of another CA is refused and nothing changes |
+| The new Main | Its own stream agent enrolls anew (the restore's database knows the old one's certificate: `main_reset`). `GET /api/admin/move` lists the load balancers with whether each reported since the hand-over (`MoveServers`); the record stays `arrived` until **Close the move** |
+
+Covered by `streamlink/move_e2e_test.go` (Main A with a load balancer and a viewer, a real backup restored as Main B on
+another database, a wrong code, a claim without the certificate, the claim, the viewer playing on, B issuing tokens
+and A not, the spent code, a forged and a misleading `main_moved`, the re-point with the right and a wrong CA),
+`uplink/moved_test.go`, `mainmove` and `panel/deploy/test/cli-host.sh`.
+
+## Phase 4: upgrade without dropping viewers, drain, chaos tests (`internal/engine/upgrade`, `internal/engine/agent/handover.go`, `drain.go`)
+
+Owner decisions: #32 ("Ajan güncellemesinde kaynak kopması 0"). Panel and database updates never touch the agent;
+an agent update hands its sockets to the new program; a worker update drains.
+
+**Upgrade by handover.** `iptv-agent upgrade -config <file>` (or SIGUSR2, or `POST /admin/upgrade`) makes the
+running agent start the program now at its own path (the package manager has replaced the file) with the same
+arguments and one end of a Unix socket pair as descriptor 3. Over that socket (`internal/engine/upgrade`,
+SCM_RIGHTS, Linux and macOS) the exchange is:
+
+| Step | Who | What |
+|---|---|---|
+| Prepare | new | Loads and checks its config, the worker program, the LB identity; says `hello` (protocol, version, pid). Nothing has changed in the old process yet: a new process that does not say hello in 30 s (bad binary, bad config, crash) is killed and the old one goes on |
+| Commit | old | Closes its listeners after duplicating them (connections waiting in the kernel queue go to the new process), refuses new viewers and channel starts, stops its link to Main, recording and VOD, lets go of the workers without closing their sessions, halts each channel (the source stops, the buffer stays) and lets every MPEG-TS viewer send what its channel still holds, then takes the viewer's TCP connection out of its HTTP server. It keeps the HLS segment files and records each channel's output timeline |
+| Handoff | old → new | The listening sockets, the viewer connections (64 descriptors per frame) and a JSON state: timelines, HLS windows, sessions and sequence numbers, in LB mode the LB sessions, the revocations, used token nonces, the bridge and the last contact with Main, and whether the node drains |
+| Resume | new | Starts each channel on its old timeline (continuity counters, timestamps and the PMT version go on: one joint), re-attaches the workers (`Resume`: the same source sessions, no reconnect), adopts the HLS windows (the files move into its own directory, the playlist keeps its segments and numbering, the next segment carries a discontinuity) and the HLS sessions, and writes on to each handed connection from the channel's next start point (an HTTP/1.1 response goes on in chunks). Then it listens on the handed sockets, says `ready` and tells systemd it is the main process |
+| Exit | old | On `ready` it lets what it still serves finish (VOD downloads, catch-up and delayed viewers; at most 60 s) and exits. When the new process fails after the commit (no `ready` in 60 s, or it gives up), it is killed and the old one serves again: a new worker pool re-attaches the workers, recording and VOD start, it listens on the copies it kept. Viewer connections handed in that moment are lost (they reconnect) |
+
+What a viewer sees: an MPEG-TS viewer over plain HTTP keeps its TCP connection; its stream jumps from the last packet
+the old process made to the new process's first keyframe (a joint, the timestamps continue). An HLS viewer keeps its
+session id; its playlist keeps the old segments (they stay fetchable) and goes on. Not handed over, by design or as a
+limit:
+
+- Connections over TLS (the play domain in LB mode, relay pulls between LBs): the TLS state cannot leave the
+  process. They end; the viewer reconnects with its LB session (handed over), a relay child reconnects (a joint).
+- Sources read in the agent itself (plain HTTP): they reconnect once in the new process. HTTPS, RTSP and RTSPS
+  are read by workers and keep their connection.
+- Delayed (Minute Delay) and catch-up viewers and VOD responses: they finish from the old process while it lingers
+  (60 s); a response still running then ends and the player reconnects or resumes with a Range request (its LB
+  session is handed over). VOD's import, variants and cache pulls stop in the old process at the commit (`vod.Node.Close`) and start
+  in the new one; work in progress is treated as on an agent restart (not tested across an upgrade).
+- Soft closes Main scheduled (`close` with a time) are not handed over; Main's next list repeats them.
+- Direct Stream viewers (#114) are handed over like a channel's MPEG-TS viewers (plain TCP), but there is no buffer
+  to go on from: the old process writes whole TS packets only and stops between two; the new process opens the
+  source again for each one, or takes over the worker session the old one left (HTTPS: the same provider
+  connection), and writes on from the next whole packet (three packets in a row). The player keeps its connection
+  and sees one discontinuity (the source's own counters and timestamps, nothing rewritten). Over TLS they reconnect
+  with their session.
+- The new process's link to Main starts again (the last contact is carried, so the rule for Main being away holds).
+
+Measured (chaos test `TestChaosAgentUpgrade`, development Mac, real processes, HTTPS test source through a worker):
+the upgrade call returns after 243 ms; the MPEG-TS viewer's longest wait for data across the upgrade 238 ms, one
+source connection, the same worker process. The evidence run (below) with FFmpeg's H.264/AAC pattern: 0 decode
+errors in the TS and the HLS recording, both clients on one connection, source served one connection.
+
+A second upgrade call while the first one finishes is refused. A viewer still writing when the handoff was sent is not handed late: its response
+ends and it reconnects. Directories `<id>.p<pid>.<n>.hls` of a pid that a new process got after a reboot are kept
+until the next start without that pid (tmpfs is empty after a reboot anyway).
+
+**systemd.** `Type=notify`, `NotifyAccess=all` (after an upgrade the main process is the new one: it sends
+`MAINPID` and `READY`), `KillMode=process` (workers outlive the agent, phase 2a), `ExecReload=/bin/kill -HUP
+$MAINPID` stays the certificate reload; upgrades go through `iptv-agent upgrade` or `kill -USR2 $MAINPID`.
+
+**Drain** (worker updates, and when a handover is not possible). The node takes no new viewers: in LB mode the
+report says `draining` (Main sends new viewers to other LBs, one LB at a time); standalone, new viewers get `503`
+with `Retry-After: 30` and `/healthz` answers `503 draining`, so a balancer or a client goes elsewhere. Viewers
+already watching go on: HLS segments and playlists of a known session, LB sessions, VOD Range requests that do
+not start at 0. `iptv-agent drain -then restart` waits until nobody watches or 2 min, then hands over to a new
+process with the workers stopped (the new process starts new workers from the program on disk; their sources
+reconnect once) and the drain ends with it. A drain without a restart is kept across an upgrade.
+
+| Admin call (admin socket only, #129) | CLI |
+|---|---|
+| `GET /admin/drain`: draining, since, viewers | `iptv-agent drain -status` |
+| `POST /admin/drain?then=none\|restart&wait=2m` | `iptv-agent drain [-then restart] [-wait 2m]` |
+| `DELETE /admin/drain` | `iptv-agent drain -off` |
+| `POST /admin/upgrade` | `iptv-agent upgrade` |
+
+The admin calls are served only on a Unix socket, `admin.sock` in the workers' runtime directory
+(`/run/iptvos-agent/workers/admin.sock` as installed; `admin_socket` in the config overrides it): mode 0600, owned by
+the agent's user, and the caller's credentials (`SO_PEERCRED`) must be root or the agent's user, so another user on
+the machine cannot drain or restart the agent. The status listener has no admin
+routes. The socket is handed to the new process with the other listeners on an upgrade. The CLI (`-config`, or
+`-socket`) calls the socket; only when nobody listens there (an agent from before #129, the one an update replaces)
+it calls the old routes on the status listener. The upgrade always starts the agent's own path. `/status.json`
+shows `draining`, `/metrics` has `iptv_agent_draining`.
+
+**Protocol N-1** (`uplink.ProtocolVersion`, now 4; 3 added the `channels` message and the viewer's address in reported sessions, #45; 4 the `routes` message and the relay hops in reports, #52). Main and agents may differ by one version during an update. The
+link only grows: message types and fields are added, never removed, renamed or given another meaning or type, and a
+new field's zero value means what the older version did; receivers ignore message types and fields they do not
+know (the LB skips unknown control messages, JSON decoding drops unknown fields); a feature that needs both sides
+waits until every agent reports a protocol that has it. Reports carry `agent_version` and `protocol` (absent: 1).
+The handover state between two agent processes follows the same rule (`HandoverProto`, `upgrade.Proto`). Tested:
+an unknown message type and unknown fields on the control stream, reports of an older and a newer agent.
+
+**Chaos tests** (in `scripts/ci.sh` and GitHub Actions; Linux, no Docker; a red run blocks a release).
+`internal/engine/chaos` runs the real `iptv-agent` and `iptv-worker` against an HTTPS test pattern;
+`internal/engine/agent/chaos_test.go` runs in process. Numbers from the development Mac:
+
+| Test | Asserts | Measured |
+|---|---|---|
+| `TestChaosAgentUpgrade` | one source connection, same worker, TS viewer connected with continuity counters and timestamps intact, longest wait ≤ 3 s, HLS session's playlist goes on, an old segment still served | 243 ms upgrade, 238 ms longest wait |
+| `TestChaosUpgradeToBrokenBinary` | a program that does not start: the old agent goes on, viewer unaffected | 22 ms longest wait |
+| `TestChaosUpgradeFailsAfterHandoff` | the new process takes the handoff and fails (its status address is taken): the old agent takes everything back, one source connection, a new viewer has data ≤ 5 s | 1.0 s |
+| `TestChaosAgentKill` | SIGKILL and start again: the worker keeps the source (one connection), the viewer has data ≤ 5 s after the start | 0.7 s |
+| `TestChaosWorkerCrash` | SIGKILL the worker: the viewer's connection stays, data again ≤ 5 s (one source reconnect) | 1.0 s |
+| `TestChaosSourceLoss` | source silent 5 s: viewer connected, data ≤ 3 s after it is back, HLS moves on during the gap | 0.2 s |
+| `TestChaosMainAwayAndBack` | Main away 2 s (policy shortened, within the bridge): viewers play on, a new viewer is refused (`503`), link back and tokens and reports work again | link back 0.6 s after Main |
+| `TestChaosRecordingDiskFull` | the disk check says full: recording stops, the live viewer plays on, recording starts again when there is room | stop and restart within one check (50 ms in the test; 10 s in production) |
+
+In-process tests: `TestHandoverKeepsSourceAndViewers` (freeze one agent, resume a second from its handoff:
+source, TS continuity through Go's chunked decoder, HLS window and session), `TestFreezeThenThaw` (rollback),
+`TestDrain`, `upgrade` (descriptor passing with a re-executed test binary: listener and connection, no hello,
+refused hello, rollback after commit, 150 descriptors and a 1 MB state), timeline, HLS window and access state round
+trips, and the worker fixes found by the evidence run (a keyframe burst larger than the queue, stale batches after
+a re-attach). Not tested: a real disk filling up (ENOSPC on write), TLS viewers on a real play domain, upgrades
+under systemd, many viewers at once, Main's side of draining (not built).
+
+## Phase 5: recording, catch-up and Minute Delay (`internal/engine/record`, `internal/engine/agent/timeshift.go`)
+
+The recorder is one more reader of the channel buffer (`Channel.Tap`), never a second connection to the source. It
+holds the channel running (`Channel.Hold`: no idle stop, not counted as a viewer) and writes the normalized output to
+disk. Owner decisions: #26.
+
+| Part | Rule |
+|---|---|
+| Where | Per channel `record` and `timeshift_days` (1–365) in the channel config; `record_node` names the node that records it (empty: every agent that has the channel). The node's name is `record.node`, in LB mode by default the LB id. The recording directory `record.dir` (meant to be its own disk) is required when a channel is recorded on the node; the agent refuses to start without it. The installers set it (Default layout below) |
+| Files | Per channel `<dir>/<channel>/<id>.ts` and `<id>.idx`, a new pair (chunk) every 10 min, and `archive.json` (the archive's retention and channel number). The TS file holds whole GOPs back to back, each from a start point (PAT, PMT, keyframe). The index has a 16-byte header (`IPTVRIDX`, version 2) and one 56-byte record per GOP: wall time (ms), offset, size, wall and media (DTS) duration, HLS segment number, discontinuity sequence, flags, CRC-32C of the GOP's TS data, CRC-32 of the record. An index without the header (the 48-byte records before #31) is not read: its chunk is dropped |
+| Crash safety | The index is append-only and each record is written after its GOP's data. A chunk that closes is fsynced (TS file, then index) and then sealed: a last record that says its data reached the disk. At start every chunk is checked: the index is cut after the last record that is whole, passes its CRC, is contiguous and lies inside the TS file. A chunk that is not sealed (it was open at a crash or power loss) has its data read once and checked against each GOP's CRC-32C: it is cut before the first GOP whose data is zeroed, torn or short, then fsynced and sealed, so the next start reads nothing; a sealed chunk is not read again. The TS file is cut after the last kept record's data (the GOP being written is lost, nothing else). A chunk without a valid record, a TS file without an index and an index without a TS file are removed. Segment numbers a player or cache may already hold never name other bytes: a process crash loses only the GOP being written, which had no number yet, so numbering goes on; the numbers of records dropped by the data check are skipped; when records may be lost unread (a torn or damaged index record, data lost: a machine crash or power loss) 1000 more are skipped. Chunks are fsynced when they close, not per GOP: after a power loss the newest GOPs of an open chunk can be lost (up to a chunk, 10 min; the file system usually wrote most of it), never served as zeros. The check reads at most one open chunk per channel |
+| Clock | Start times are the wall clock but only go up: when the clock steps back (NTP, a resumed VM) the next GOPs get the last start + 1 ms, so nothing is lost or reordered; time order is not checked at recovery |
+| Holes | A pause in the data longer than 3 s (source gap, recorder or agent down, a jump of the buffer reader) is a hole; the GOP after it, a joint and the first GOP after a recorder start carry a discontinuity. Once the data has paused that long the open GOP is committed and its segment closed (the data that resumes waits for the next keyframe), so the playlists can list it. A hole of H ms takes ceil(H / 6 s) segment numbers before the next segment's: they are its gap entries in the playlists. Holes are kept in memory (newest 1000) and rebuilt from the index at start |
+| Segments | GOPs are grouped into HLS segments while recording: a segment is one GOP or several whole GOPs while they are shorter than 4 s (media time); a discontinuity and a new chunk start a new segment. Segment numbers only go up, also across restarts, so a segment URL always names the same bytes; the numbers of a hole's gap entries are never a segment's. The 1000 numbers skipped after a power loss are listed as further gap entries of the hole that follows, sharing its last 6 s (each a few ms long); after a process crash there are none |
+| Retention | Whole chunks are deleted once they ended more than `timeshift_days` ago (checked every 10 s). The retention is kept in `archive.json`. A channel no longer recorded on the node (its recording moved to another server, catch-up turned off, the channel removed) keeps its archive: it is still served (catch-up of the range it holds; Main sends viewers there) and its chunks expire by the retention it had (365 days when `archive.json` is missing), or earlier for space like any other; once empty the archive and its directory are removed. Catch-up turned off therefore does not delete the recordings at once. A directory under `record.dir` that is not a channel's (a dot or space in its name) is left alone with a warning |
+| Disk | Checked every 10 s on the file system of `record.dir`: at 85 % used a warning (status, metrics, log); at 92 %, or with less than 5 GB free, the oldest chunks of any channel are deleted, whatever their age, until it is below again (if a deletion frees nothing, the check stops deleting and logs an `ALARM`, so files held open or data outside the directory never wipe every archive at once); at 97 %, or below 5 GB free with nothing left to delete, recording stops (`Store.Writable` is false: imports must check it too) and starts again when there is room. A disk that cannot be measured counts as full. Only the recording directory is touched: VOD lives elsewhere. Thresholds: `record.warn_pct`, `prune_pct`, `stop_pct`, `floor_gb` (0 < warn ≤ prune < stop ≤ 100, else the agent refuses to start) |
+
+**Catch-up URLs** (Xtream-compatible; the start time is in `record.timezone`, default UTC):
+
+| URL | What |
+|---|---|
+| `GET /timeshift/<user>/<pass>/<min>/<YYYY-MM-DD:HH-MM>/<ch>.ts` | One MPEG-TS stream from the GOP whose keyframe is the nearest at or before the start, holes skipped (concatenated). While the programme runs it follows the recording until its end |
+| `GET /timeshift/<user>/<pass>/<min>/<YYYY-MM-DD:HH-MM>/<ch>.m3u8` | HLS media playlist: `EVENT` (no `ENDLIST`) until the span has ended and its last segment is complete, then `VOD` with `ENDLIST` (an `ENDLIST` is never taken back). A segment still being written is never listed. A hole between two segments is listed as gap entries (`EXT-X-GAP`, 6 s each, the last one shorter), so the playlist's timeline is the wall clock's; the segment after it gets `EXT-X-DISCONTINUITY` with `EXT-X-PROGRAM-DATE-TIME`; the first entry carries the date too. `EXT-X-TARGETDURATION` is the archive's: at least 8 s (twice the joining length), raised only when a segment longer than any before is recorded (rebuilt from the index at start), so a running playlist keeps its target |
+| `GET /timeshift/…/<ch>/<seq>.ts` | One complete segment (`Content-Length`, `Cache-Control: max-age=3600`); unknown, still open or a gap entry: `404` (a player that does not know `EXT-X-GAP` asks for it and goes on) |
+
+In LB mode a token request (TS and HLS) is answered with `302` to the same URL with `?s=<session>`, so playlist reloads use the session. A span with no recording: `404` when it lies before the archive (or after it), `503` when it falls into a hole.
+`<min>` is 1 to 1440. Admission is the same as for live: standalone without a check (user and password are not checked,
+as for `/live/`); in LB mode Main's token (`?t=`, then `302` to `?s=<session>` for the TS form) or an LB session; a
+line login without either is refused (K-251: `403`, `503` while Main is away). The HLS
+playlist's segment URLs carry the session.
+
+**Minute Delay.** Per channel `minute_delay` (minutes; it needs `record` and must be shorter than the timeshift).
+`/live/<ch>.ts` then plays from the recording: it starts at the GOP whose keyframe is the nearest at or before
+now − N min and sends each GOP 1 s before it is due, so the viewer stays N minutes behind; nothing but a read buffer
+is held in memory and channel admission is not asked (the disk is the only cost). `/live/<ch>.m3u8` answers a master
+playlist whose variant is `/live/<ch>/delay.m3u8`, a sliding window of the 6 newest entries that started
+at or before now − N min (segments `/live/<ch>/d<seq>.ts`). A hole is in the window as gap entries, also while it
+still lasts and a recorder waits for the data (6 s each from its start; without a recorder the window stays as it is; an entry keeps its number and start once the hole has ended, only the last
+one's length is then known), so a viewer plays through a hole of any length; the window is never empty while the
+archive reaches back to now − N min. The live HLS playlist and segments of a delayed channel (`/live/<ch>/index.m3u8`, `/live/<ch>/<seq>.ts`) answer `403` unless
+the fallback to live is in effect, so the delay is not bypassed by editing the URL. When the recording cannot serve the delay (not recorded
+on this node, no data reached the archive for 30 s, or the archive does not reach back N minutes yet; a recorder restart or a chunk change does not count) the request falls back:
+`delay_fallback: live` (default) plays live, `stop` answers `503`; either way the log gets an `ALARM` line and
+`iptv_record_delay_fallbacks_total` goes up. A delayed MPEG-TS viewer whose recording stops ends after 30 s without
+data, its reconnect falls back.
+
+**Status and metrics.** `/status.json` has `recording`: node, the disk check (size, free, used %, level `ok`, `warn`,
+`prune`, `stop`, thresholds, chunks deleted for space and by age) and per channel the state (`recording`, `starting`,
+`waiting: …`, `stopped: disk full`, `stopped: Main away or server cancelled`, `elsewhere`), the archive span, bytes,
+chunks, holes (count, seconds, the newest 20), delay viewers and fallbacks. `/metrics`: `iptv_record_recording`,
+`iptv_record_archive_seconds`, `iptv_record_archive_bytes`, `iptv_record_holes`, `iptv_record_hole_seconds`,
+`iptv_record_delay_viewers`, `iptv_record_delay_fallbacks_total`, `iptv_record_timeshift_requests_total` per
+channel; `iptv_record_disk_used_ratio`, `iptv_record_disk_free_bytes`, `iptv_record_disk_level` (0–3),
+`iptv_record_pruned_chunks_total`, `iptv_record_expired_chunks_total`. `kept` lists the archives of channels no
+longer recorded here (span, bytes, retention). The HTML status page (`/status`) has a Recording section: the disk
+(used share, level, free space, thresholds, chunks deleted), per channel the recorder's state, catch-up days, the
+archive's span and size, holes, Minute Delay with its viewers and fallbacks, catch-up requests, and the kept archives.
+
+```json
+{"record": {"dir": "/srv/iptv-record", "timezone": "Europe/Berlin"},
+ "channels": [{"id": "news", "num": 7, "sources": [{"url": "http://…"}],
+               "record": true, "timeshift_days": 7, "minute_delay": 60, "delay_fallback": "live"}]}
+```
+
+Tested: index round trip, recovery from a torn and a damaged index record and from TS data after the last record,
+lost chunk files, numbering and a hole across a restart, seeking (keyframe at or before the start, holes), TS over a
+hole, playlists (EVENT vs VOD, the open segment left out, discontinuity at a hole), the disk levels and the floor with
+a fake disk, retention, Minute Delay (plays N behind, sends nothing early, not ready without a recorder) with a
+manual clock; in the agent with the test pattern at ten times real time and a 100 ms "minute": catch-up TS and HLS,
+the delayed channel about 9 s of media behind live, delayed HLS, both fallbacks, metrics and status, admission in LB
+mode (token, session, replayed token, line login refused while Main is there, segments need the session).
+`IPTV_FFMPEG=1 go test -run RecordingDecodesWithFFmpeg ./internal/engine/agent/` records 20 s of FFmpeg's H.264/AAC
+test pattern (B-frames) and decodes the catch-up as HLS segments and as one TS stream with FFmpeg: 500 of 500 video
+frames, no decoder warning (13 Dec 2026, development Mac).
+
+Review fixes covered by tests: token-opened HLS catch-up survives a playlist reload, an ended span with an open last segment stays EVENT, a clock step back loses nothing, segment numbers skip after a cut, a stray directory and bad thresholds, the live playlist of a delayed channel refused.
+
+Rest of #31, tested: a power loss simulated on an open chunk (its tail zeroed, a zeroed page in the middle, the
+file shorter, one bit flipped): every damaged GOP and those after it are cut, nothing zeroed is served, the chunk is
+sealed and the next start reads nothing; a sealed chunk is not read again. Catch-up over a 20 s hole: four gap
+entries (6, 6, 6, 2.5 s), the playlist's length the span's, each URI's number its media sequence number, the same
+playlist after a restart. A delayed HLS window walking through a 10 minute hole while it lasts and after it ended:
+always 6 entries, no entry changes its number, kind or length (but the last of a running hole), one target
+duration. An 11 s segment raises the target to 11, kept after a restart. An archive whose channel is released
+expires chunk by chunk and its directory goes; an archive in use is kept empty; one without `archive.json` gets
+365 days. In the agent: the HTML page, a channel dropped from Main's list whose archive is still served by number
+(TS, HLS, a segment) and reported. Evidence with FFmpeg (`TestCatchupHoleWithFFmpeg`, real time, Linux container,
+internal test archive `2026-12-13-catchup-gaps`).
+
+Main's side (settings, the timeshift server, routing catch-up and delayed viewers to it, alarms) is under "the panel
+as Main" above. The agent also takes the start as Unix seconds (Main's links) and redirects
+`/streaming/timeshift.php?username=&password=&stream=&start=&duration=` to the path form. The archive does not move
+with the timeshift role: each server keeps and serves what it recorded (see Retention) and reports its ranges; Main
+sends a catch-up to the server that holds its start (below). A gap entry has no slate: players that know `EXT-X-GAP`
+(hls.js, AVPlayer, ExoPlayer) skip it, others get `404` for it. Not built yet: imports (they must stop with
+recording). Not tested on real players or a real disk filling up.
+
+## Phase 6: VOD (`internal/engine/vod`, `internal/engine/agent/vod.go`)
+
+Files, not channels. A server with a library imports files and is their **home node**; mirrors and LBs serve them
+through a pull-through cache. FFmpeg is used only here (import and variants), never on the live path and never on
+play: delivery is the file itself with HTTP Range requests.
+
+| Part | Rule |
+|---|---|
+| VOD node (`vod.node`) | Serves files only: the agent refuses a config with channels, so it never opens a live source, holds a live buffer or seeds a channel |
+| Default layout (#71, #104, #105) | Nobody edits the config: both installers (`install-panel.sh`/`iptvos render` and `iptvos agent-sync` on Main, `lbinstall.sh` on an LB, also on **Update agent**) run `iptv-agent storage-setup` of the release (`vod-setup` is the same command under its first name). It gives the config, key by key, what it lacks of the default storage and keeps every key it has: `library`, `state_dir` and a `cache` on the file system with the most free space (`vod.DefaultRoot`): the candidates are the mounted writable ext2/3/4, xfs, btrfs, zfs, f2fs and bcachefs file systems outside `/boot`, `/home`, `/root`, `/tmp`, `/usr`, `/var/log`, `/run`, `/snap`, `/media` and the container tools' directories; the most free space wins, and when that is the state directory's own file system the root is `<state dir>/vod` (`/var/lib/iptvos/agent/vod`), else `<mount point>/iptvos-vod`. The cache is 10 % of that file system (at most 500 GB; none below 5 GB). Without a `derivatives` key: HLS, subtitles and poster (trickplay stays off: an encode per title). Without a `watch_folders` key: `<root>/watch/movies` (movie) and `<root>/watch/series` (series), where `<root>` is the library's own root (`library/` and `state/` side by side), else the new default root. Without `record.dir` (not on a VOD node): the recording directory beside a default root (`<state dir>/record`, or `<mount point>/iptvos-record`), inside a root set by hand (`<root>/record`), so catch-up and Minute Delay record; the disk rules of the recording guard that disk. A key set on purpose stays (`"derivatives": {}`, `"watch_folders": []`, a `record.dir`); a library that is set stays (an update never moves files). Only the edited block is rewritten (`confedit`); the rest of the file stays byte for byte. Directories are made by a walk from `/` one directory handle at a time: missing parents are root's (0755), the new directory goes to the service user (0750, by its handle); a link is followed only in a directory root owns and nobody else may write to, anywhere else the command refuses and the config stays. The installers add the directories outside the state directory to the unit's `ReadWritePaths`; a running agent takes the new settings by handover, or with one restart when the service may write to a new directory only then (a handover keeps the old sandbox). The LB install also installs FFmpeg. VOD that cannot start (its config or directories) leaves the agent running and the report says why (`vod.error`); a library without FFmpeg reports `no_ffmpeg` |
+| Import queue (`vod/ingest`) | Uploaded (`Pipeline.Add`) or found (Watch Folder) → `hash` (SHA-256 over the size and the first and last 4 MB) → `verify` only for a candidate duplicate (same quick hash): full SHA-256 of both files in its own background worker; equal full hashes make the file a `duplicate` of the other → `probe` (FFprobe, then the conformance decision) → `conform` → `derive` → `ready`. A file that is not ready is not listed. Workers per stage (hash 2, verify 1, probe 2, conform and derive bounded by the FFmpeg slots). Every job is a JSON file in `state_dir/jobs/`, written when it enters a stage; after a restart each job resumes at the stage it was in (a cut-off conform or derive starts that stage over, earlier stages are not repeated). `GET /vod/queue.json` (admin listener) shows the queue: stage per file, running or waiting, the decision, errors, the FFmpeg slots. A failed job is retried with `Pipeline.Retry`; when a job fails, the oldest file deduplicated against it is imported instead and the other duplicates point to it. With recording on the node, conform, derive and variants pause while `record.Store.Writable` says the disk is full (`paused` in the queue) |
+| Conformance (`ffx.Decide`) | Output is always MP4 with the index at the front (`-movflags +faststart`). Every stream fits (video H.264 8-bit 4:2:0 up to High, or HEVC Main/Main 10; audio AAC, MP3, AC-3, E-AC-3): **remux** only. Otherwise **encode once**, only the streams that do not fit (video to H.264 High, CRF 20; audio to AAC, at most 5.1). The resolution never changes without an explicit profile (`profile.max_height`: e.g. 4K → 1080p); without one a 4K file stays 4K, also when it is encoded. Subtitles and data streams stay out of the MP4; cover art is not taken for the video |
+| Derivatives | `vod.mp4`; optional (`derivatives`): HLS VOD (`hls/master.m3u8`, `hls/index.m3u8` with `EXT-X-PLAYLIST-TYPE:VOD`, MPEG-TS segments, fMP4 for HEVC; stream copy), trickplay (sprite sheets of 10×10 thumbnails every 10 s, an image playlist with `EXT-X-IMAGES-ONLY`/`EXT-X-TILES` in the master as `EXT-X-IMAGE-STREAM-INF`, and `trick.vtt` with `#xywh`), `poster.jpg` (at 10 % of the duration, at most 5 min in, at most 720 lines), text subtitles as WebVTT (`subs/<n>-<lang>.vtt`; picture subtitles are noted as skipped), extracted once at import; with HLS also as subtitle renditions (`hls/sub<n>.m3u8`, one segment `hls/sub<n>.vtt`: the WebVTT with `X-TIMESTAMP-MAP` on the segments' clock, read from the first segment's and `vod.mp4`'s start times; `EXT-X-MEDIA:TYPE=SUBTITLES` in the master, the variant with `SUBTITLES="subs"`). `meta.json` next to them: size, ETag (the quick hash of `vod.mp4`: a file under an id never changes), whether old devices need a variant |
+| Watch Folder (`ingest.Watcher`) | Per server, `watch_folders` with kind `movie` or `series`, scanned every `watch_interval` (default 5 min). A file is queued once it has the same size and time in two scans in a row (a copy still running waits); hidden files and directories and partial downloads (`.part`, `.tmp`, `.crdownload`, `.!qb`) are skipped; a file the import already has (path, size, time) is not queued again, also after a restart. Metadata matching (TMDB) is not built: `ingest.Matcher` is the hook, called once a file is ready |
+| FFmpeg (`vod/ffx`) | `ffmpeg.ffmpeg` and `ffmpeg.ffprobe` are config paths (default from `PATH`). Each run is a child process in its own process group, nice 10, `RLIMIT_AS` 4096 MB on Linux (`rlimit_as_mb`, -1 none); both are set right after the start (Go cannot set them between fork and exec), before FFmpeg has opened its input. Stop: SIGTERM to the group, SIGKILL after 3 s. Inputs are passed as `file:` with `-protocol_whitelist file`, so neither a name nor a file's content (a playlist disguised as `.mkv`) makes FFmpeg read another file or a URL; files FFprobe sees as HLS, concat, image sequences or pipes are refused. At most `ffmpeg_slots` runs (default 2) |
+| Delivery | `GET /vod/<n>.mp4`: 200 or 206 with `Accept-Ranges`, `Content-Length`, `Content-Range`, a strong `ETag`; a seek is a Range request; `If-Range` with the same ETag resumes an interrupted download, with another one the whole new file comes; 416, `If-None-Match`, HEAD. `GET /vod/<n>/<derivative>` serves the HLS playlists and segments, trickplay, poster, subtitles; playlists and `trick.vtt` get the session in every link. A response whose viewer takes nothing for 30 s ends |
+| Sessions and counting | In LB mode exactly as live: Main's token (`?t=`, once) opens an LB session and answers `302` to `?s=<session>`; Range requests, seeks and resumes use the session, never a token. A VOD token names `uplink.VODChannel(num)` (the number with the top bit set), so a channel's token never opens a file and the other way round. Several Range connections of one session are one viewer; the session counts against the line's connections like a live one and is in the reports. A revoke, a soft close or "cancel server" ends running downloads at once, and the bridge ends them as live (K-251). `/movie/<user>/<pass>/<num>.<ext>` and `/series/…` on a server are refused like a live line login |
+| Home node and mirrors (`vod/place`) | Main places a ready file (pure planner): the home node in the requested region when a node there has room, else anywhere, the most free space wins, 5 % of a node's capacity stays free; mirrors first one per other region, then more by free space. `place.Origins` orders a node's tries: home, mirrors in its own region, the other mirrors |
+| Pull-through cache (`vod/cache`) | Mirrors and LBs: a hit is served from disk; a miss is passed through to the first origin that has the file while a background download (2 at once, ended after 30 s without data) fills the cache; the next request comes from disk. Small files read whole (playlists) are downloaded first. Origins: `GET /vod-origin/v1/<id>[/<name>]` with the LBs' mutual TLS (link certificates, like `/relay/v1/`) on the play port, chosen by the relay server name; answered from the library or the cache only (never pulled further). The client is picked per request, so a renewed link certificate is used at once. A revoke, close or cancel also stops a download served from disk (the next write fails). Background downloads end on shutdown; an origin that sends no headers for 15 s is given up. **Failover**: 404, a network error, a 5xx or a copy with another ETag → the next origin; none can serve → `503` with `Retry-After` (30 s) and an alarm (log, `iptv_vod_unavailable_total`, `vod_alarms` in the next report) |
+| Tiers, LRU, pins | Its own pool, apart from the live buffers and the live HLS directory: `cache.hot` (SSD) and optional `cache.cold` (HDD), each with a size. New files go to hot; over its size the least recently used go to cold (copied in the background, served from where they were until then), cold over its size deletes its least recently used; a cold hit moves back to hot. Pinned titles (`pinned` in Main's list; a pinned file id pins its derivatives) are never evicted or moved to cold; a tier full of pinned files goes over its size and says so. The cache survives a restart (partial downloads are removed; the LRU order after a restart is that of the last writes) |
+| Old MAG / HEVC (`vod/variant`) | Per line `direct` (default) or `variant` (Main's `lines`: the line's VOD mode, by default `variant` for MAG lines). Direct first: a line on `variant` gets the original when it already plays on old devices (H.264 ≤ 1080p, AAC/MP3/AC-3 stereo: `ffx.CompatProfile`). Otherwise the compatibility variant `compat.mp4`, made once per file on its home node in the variant class of the FFmpeg slots: a free slot goes to a waiting variant before any import, at most `variant_slots` (default 1) at once. Until it is ready the device gets `503` with `X-VOD-State: preparing` and `Retry-After` (no alarm); LBs pass it on and cache the variant once it is there. The first `variant_prebuild` (default 20) of Main's `popular` list get their variant in advance. A failed variant is tried again on a request after 10 min |
+| Main ↔ LB | Additive: the `vod` control message (files with num, size, ETag, origins, pinned, needs-variant; removed ids; line modes; popular ids), the `vod_import` message (download a URL, Main's own link address with the link certificate, or take a file of a Watch Folder; a file on another LB's origin address with `origin` set, fetched with the relay's link certificate, for a new home; retry, forget a request, delete a library file: its job becomes `removed`, so a Watch Folder does not take the source again, while an import asked for by path takes it anew; `max_bytes`: the largest file Main takes, else the node's own 500 GB), and in the report `vod_alarms`, `vod_ready` (imported files Main has not listed yet, up to 500 per report, until Main lists them) and `vod` (library, cache, the library disk's size and free space, the import queue's files that are not ready, at most 200, and the state of Main's import requests, kept in `state_dir/imports.json`; `error`, `no_ffmpeg`, `pins_too_big`, `moves`: the library takes copies from other LBs). A download needs twice its size and 5 % of the disk free (checked at the start, and every GB when no length is given) and stops at the size limit. A mirror fetches its pinned files ahead (one at a time; a failed one waits 1 min, then twice as long each time, at most an hour); a pinned file larger than the hot tier is never fetched (it would stay over the tier's size for good): one alarm and `pins_too_big` in the report |
+| Metrics | `iptv_vod_import_jobs{stage}`, `iptv_vod_ffmpeg_running{class}`, `iptv_vod_cache_bytes{tier}`, `iptv_vod_cache_hits_total`, `iptv_vod_cache_misses_total`, `iptv_vod_unavailable_total` |
+
+```json
+"vod": {"node": true, "library": "/srv/vod/library", "state_dir": "/var/lib/iptvos/vod",
+        "ffmpeg": {"ffmpeg": "/usr/bin/ffmpeg", "ffprobe": "/usr/bin/ffprobe"},
+        "derivatives": {"hls": true, "trickplay": true, "poster": true, "subtitles": true},
+        "watch_folders": [{"path": "/srv/vod/in/movies", "kind": "movie"}, {"path": "/srv/vod/in/series", "kind": "series"}],
+        "cache": {"hot": {"dir": "/srv/ssd/vod-cache", "max_mb": 400000}, "cold": {"dir": "/srv/hdd/vod-cache", "max_mb": 4000000}}}
+```
+
+Tested: the decision table (remux vs encode, the resolution never reduced without a profile), the FFmpeg runner
+(group stop with the grace, limits on Linux), the slots (variants first, their cap), the pipeline with fakes (resume
+after a restart at the stage it was in, dedupe on a quick-hash candidate decided by the full hash, two equal files at
+once, a duplicate of a failed job), the Watch Folder, Range/206/ETag/If-Range/416, the cache (pull-through, LRU over two
+tiers, pins, restart), failover and 503, "preparing", placement, and in the agent: VOD tokens, sessions, counting,
+revoke of a running download, a second LB pulling over the LBs' mutual TLS, the alarm in the report. With FFmpeg
+(tests skip without it; CI installs it): files made with `testsrc2` are probed, remuxed and encoded, get HLS VOD,
+trickplay, poster and WebVTT subtitles, an HEVC file gets an H.264 variant, and a Watch Folder file is imported and
+served by a standalone agent. Main's side is in "Phase 3: the panel as Main" (VOD, #34). Not built or not verified: real players and old MAG boxes, real disks (SSD/HDD across file systems), the cache's LRU order across a
+restart.
+
+### Automatic downloads (removed, K-262)
+
+The automatic downloads of #109, #113 and #122 (indexers, a download client on a stream server, `download_folders`,
+the `download_call` message and `POST /lb/v1/download-reply`, `Report.DownloadClient`) were removed with Usenet
+(K-262, 20 December 2026). The protocol numbers 13 and 15 stay as they are; a newer side ignores the old fields.
+Files reach a library only through the import (Watch Folders, a URL, an upload).
+
+## UDP, FFmpeg sources and 24/7 channels (`internal/engine/source/udp.go`, `internal/engine/ffsrc`, #81)
+
+Which part reads a source is decided by its URL (`source.ViaFFmpeg`, `worker.Uses`):
+
+| Source | Read by |
+|---|---|
+| `http://…` MPEG-TS or HLS (`.m3u8`), `udp://…` | the agent itself |
+| `https://…` MPEG-TS or HLS (`.m3u8`), `rtsp://`, `rtsps://` | a worker process (phase 2a) |
+| `rtmp://`, `rtmps://`, `srt://host:port`, `http(s)://…` ending in `.mp4`, `.m4v`, `.mov` or `.flv`, `playout:` | FFmpeg (`ffsrc`) |
+
+The panel's source editor and importers use the same rule (`source.Spec.Validate` through `store.SourceURLError`),
+so they take exactly what the engine reads and say why they refuse the rest. HLS sources: next section.
+
+**UDP** (`udp.go`): MPEG-TS in UDP datagrams, multicast or unicast, plain or in RTP (payload type 33: the RTP
+header is removed). `udp://239.1.1.1:5000` joins the group on the system's interface, `udp://@239.1.1.1:5000?iface=eth1`
+on eth1 ('@' is optional); `udp://:5000` or `udp://0.0.0.0:5000` listens on every local address, `udp://10.0.0.5:5000`
+on that one. The host must be an IP address. Options: `iface` or `localaddr` (the interface by its address, FFmpeg's
+name), both for a multicast group only; FFmpeg's socket options that imported playlists carry (`pkt_size`,
+`fifo_size`, `overrun_nonfatal`, `buffer_size`, `timeout`, `reuse`, `reuse_socket`, `ttl`) are accepted and ignored;
+anything else is a configuration error. A multicast socket is bound to the group's address, not to 0.0.0.0 (on
+Linux a socket on the any address gets every group joined on its port, and headends put many groups on one port;
+`IP_MULTICAST_ALL` is off as well), so channels on several groups of one port each get only their own. Packets are aligned as on HTTP and handed over in batches of up to 64 (at least every 20 ms);
+no packet for the stall time is a stall; a socket that cannot be opened (port in use, no such interface) is
+transient. The receive buffer asks for 4 MB (the kernel may give less: `net.core.rmem_max`).
+
+**FFmpeg as a process** (2.0 plan §2): FFmpeg is called as an external program (never linked) and only remuxes
+(`-c copy`) into MPEG-TS on a pipe; the agent's normal path takes it from there (normalizer, buffer, breaker, backup
+sources). Each FFmpeg runs in its own process group with an address-space limit (`RLIMIT_AS`, Linux, default
+2048 MB, `ffmpeg.rlimit_as_mb`) and is stopped with SIGTERM to the group, SIGKILL 3 s later. Each has a pid file in
+the runtime directory (`ffmpeg.runtime_dir`, default `/run/iptvos/ffmpeg`) with the agent's pid and the command line;
+at start (`CollectFFmpeg`) the agent stops the FFmpeg processes whose agent is gone and whose command line is still
+the recorded one (a reused pid is left alone; an old agent during a handover stops its own). `iptv_agent_ffmpeg_processes`
+in `/metrics` counts the running ones. The agent refuses to start when a config-file channel needs FFmpeg and it is
+missing (`ffmpeg.ffmpeg`, default from `PATH`; `ffmpeg.ffprobe` for playout files).
+
+**Pull** (RTMP, RTMPS, SRT, MP4/MOV/FLV over HTTP(S)): only the protocols of the scheme are allowed
+(`-protocol_whitelist`), a network timeout of 10 s (`-rw_timeout`), every video and audio stream copied (the
+normalizer picks what it passes). HTTP(S) sends the source's User-Agent, cookie and headers; the other schemes ignore
+them, SRT takes its options in the URL (`?streamid=…&latency=…&passphrase=…`). The URL (with an RTMP stream key or
+an SRT passphrase) and the HTTP headers are on FFmpeg's command line, which other local users can read in
+`/proc/<pid>/cmdline` (the servers run nothing else); the pid file is 0600. FFmpeg's error message is reported with
+every URL in it cut to scheme and host. Files over HTTP(S) come out of FFmpeg
+faster than real time, so they are paced by their PCR (up to 1 s ahead); live inputs are not paced. Kinds as for the
+native readers: HTTP 404/410 dead; another status, a refused connection, a crash (a signal: "ffmpeg crashed:
+segmentation fault") or an ended input transient (the same source once more, then the next, breaker after the
+streak); no output for the stall time a stall (before the first output FFmpeg has its timeout plus 5 s to connect
+and probe). Not done: an RTMP server in the agent (push), `rtmpt`.
+
+**Playout lists** (24/7 channels, 2.0 plan §13): a source `{"url": "playout:", "playout": {"epoch": …, "files":
+[…]}}`, at most 5,000 files, each a file id of this server's VOD library (`"vod"`, its `vod.mp4`) or a path under
+`ffmpeg.playout_root` (`"path"`: relative, no `..`, and after resolving symlinks still under the root; without a root
+every path is refused), with its length in the schedule (`duration_ms`, else probed). The files play in order and
+loop for ever. With an epoch a start begins where the loop is since the epoch (input seek to the keyframe before the
+position; under 2 s from a file's start it starts at the start), so an on-demand channel matches its guide; without
+one it starts at the first file.
+
+- **The end of a file is not a failure** and the loop is seamless: the next file's FFmpeg starts when the previous
+  one's output is read, while the output still runs up to 1 s ahead (the pacer keeps real time across the joint:
+  the next file's first PCR is due 40 ms after the last one). The source hands an empty batch to the channel before
+  the next file's first packets; the channel joins it like a new session (`norm.NewSession`): one constant offset per
+  file, so PTS, DTS and PCR never step back and continuity counters and PAT/PMT stay the channel's own; the video
+  timeline steps by up to about 0.16 s at a joint (the next file starts 40 ms after the last timestamp of either
+  stream, and the audio of a file runs a little past its last picture). Audio is written one frame per PES (`-pes_payload_size 0`), so the joint also lands after the last audio frame
+  of the previous file (with several frames per PES the next file's audio overlapped the previous one's end).
+- **Copy only, nothing encoded live:** every file must have the video codec and the first audio codec of the list's
+  first readable file; another file is skipped with the reason ("codecs mpeg4/aac, the list's first file has
+  h264/aac: not played (conform it at import)"). The VOD import's default profile keeps H.264 and HEVC and AAC, MP3,
+  AC-3 and E-AC-3 as they are, so a list that mixes them plays only the files like its first one; the others need
+  an import profile that encodes them (conform happens at import, never live). A file that cannot be found, read or played (an FFmpeg
+  error or crash, nothing for the stall time) is skipped and logged; only a whole round of files without data ends
+  the session: dead when every file was refused (not found, other codecs), else transient. Then the channel's rules
+  apply (backup sources, breaker).
+- A restart (idle stop and a new viewer, an agent restart) starts again at the schedule's position.
+
+**From the panel** (`panel/internal/streamlink/sources.go`, uplink protocol 8): a 24/7 channel (`streams.source_url`
+`playout:<slug>`, `panel/internal/playout`) goes to the servers as a playout list of its programmes in the editor's
+order, each with the newest ready file of its movie or episode in the 2.0 VOD library (`engine_vod_files`), the
+loop's epoch and the files' durations; programmes without such a file (not imported into the 2.0 library) are left out, a channel without any is not sent. An agent of protocol 7 or older gets every
+channel without its udp, rtmp(s), srt, HTTP file and playout sources (a channel left with none is not sent to it).
+The channel's seed goes to the server most of its files are on (their home), unless the operator chose a source
+server; a channel whose sources are all new ones (a playout list, udp, rtmp(s), srt, HTTP files) is planned only on
+servers of protocol 8, so an older agent is never its seed or a parent. Not done: a file of another server than the
+seed is skipped there; the guide is still computed from the library files' durations
+(`playout.Schedule`), so a 2.0 list whose files are shorter or longer drifts from it until the next start; the
+editor's "transcode" mode and audio language are not used (copy only, the first audio track).
+
+**Verified** (`go test ./internal/engine/ffsrc/ ./internal/engine/source/`, Linux with FFmpeg 7.1 in Docker and on
+CI): UDP unicast plain and in RTP from a Go sender, multicast on Linux; RTMP from an FFmpeg RTMP listener; SRT from
+an FFmpeg SRT listener; an MP4 over HTTP paced to real time and a missing one dead; a loop of three 2 s files
+(H.264 with B-frames, AAC) through the channel for two rounds: 0 decode errors (`ffmpeg -v error … -f null -`),
+video DTS never back and no step over 0.2 s, real time; a file with another codec refused with its reason; a crashing
+FFmpeg goes to the backup source; SIGTERM to the group and SIGKILL after the grace time (a child FFmpeg and one
+ignoring SIGTERM both end); orphans of a gone agent collected, a running agent's left alone; `RLIMIT_AS` set. The
+evidence scenario `playout` (`SCENARIOS=playout scripts/evidence/run.sh`, run folder `2026-12-13-playout-loop` in
+the internal test archive) records MPEG-TS and HLS of a loop of three 7 s 720p files for 45 s with FFmpeg clients:
+0 decode errors, no DTS step back, the largest video DTS step 0.157 s, 6 joints, no failure, one FFmpeg when
+sampled at the end and no pid file left after the agent stopped. The agent's `Close` waits for its FFmpeg processes
+and starts no new one. Not measured: whether wall time and media time drift apart over many joints of a long loop
+(the pacer steps 40 ms past the last PCR, the normalizer 40 ms past the last timestamp of either stream). Not verified: real multicast networks and interfaces, real RTMP/SRT providers, long runs.
+
+## HLS sources (`internal/engine/source/hls.go`, #89)
+
+An `http(s)://` source whose path ends in `.m3u8` (or one that answers with an `mpegurl` Content-Type) is read as
+HLS, natively in Go (no FFmpeg), by the same `source.Reader`: in the agent over HTTP, in a worker over HTTPS. A
+playlist over HTTP that leads to HTTPS (a variant, an audio rendition, a key or segment URI, a redirect) moves to a
+worker too (#92): the agent's reader stops before the first HTTPS request (`source.ErrNeedsWorker`), the same
+session goes on in a worker (after a joint when packets went out already), and the source's later sessions start
+there (remembered for an hour). Without workers (`workers.disabled`) the agent reads it itself.
+
+- **Variant:** a master playlist's variant with the highest `BANDWIDTH`; with `hls_max_bandwidth` (bits/s, per
+  source) the highest at or below it, the lowest when every one is above. I-frame playlists, video and subtitle
+  renditions are not read.
+- **Audio renditions (#92):** when the chosen variant names an `AUDIO` group whose rendition has its own URI
+  (`EXT-X-MEDIA:TYPE=AUDIO`), the group's `DEFAULT=YES` rendition (else its first) is read as a second track with
+  the same rules (start, reloads, stall, keys, joints) and merged with the video (`hls_mux.go`): the packets are
+  interleaved by the DTS of their PES and no timestamp is changed (renditions share one timeline, RFC 8216
+  4.3.4.2.1), so the sync is the packager's. The video's PAT and PMT go out with the audio's streams added to the
+  PMT (an audio PID the video program uses is moved to 0x1F00 and up; the rendition's 3-letter `LANGUAGE` becomes
+  an ISO 639 descriptor when the audio has none); nothing of the video goes out before the audio's PMT is known.
+  Audio from before the video's first PES is dropped at the start and after a joint (the audio track starts a
+  segment early), and audio more than 5 s behind the video too (a rendition on another timeline must not hold the
+  picture up). A joint on one track waits for the other's (a restarted packager cuts both): the channel gets one
+  joint when both reached theirs, or when the other ran a target duration past the point where the first
+  stopped. When the audio playlist ends the video goes on alone. A rendition in the variant's own segments (no
+  URI) needs nothing. Packed audio (`.aac`, `.mp3`, `.ac3`, `.ec3` segments, or data that starts with ID3) and
+  fMP4 renditions are refused as dead with the reason ("audio rendition: packed audio segments … are not
+  supported"). Language choice is not offered: the default rendition plays.
+- **Start and reloads:** three segments before the live edge (an ended playlist from its start). The media
+  playlist is reloaded after the target duration when it changed; after an unchanged reload, after half
+  the target duration with viewers (the channel's stall time below 2 s), after all of it without. Relative URIs
+  resolve against the address that answered (after redirects); reloads go to the configured URL again.
+- **Segments:** one after another over keep-alive connections (a transport of its own, at most eight idle per host),
+  MPEG-TS only. `EXT-X-BYTERANGE` is sent as a Range request. AES-128 (`EXT-X-KEY`, the IV from the tag or the media
+  sequence number) is decrypted as the data comes; keys are fetched with the source's headers and kept per URI.
+  fMP4/CMAF (`EXT-X-MAP`, `.m4s`/`.mp4` segments, or segment data that starts with an MP4 box), `SAMPLE-AES` and
+  packed audio (raw AAC/MP3 with ID3) are refused as dead, with the reason in the status page's error.
+- **Output pacing:** the packets go out in real time by the PCR (at most 1 s ahead; a PCR jump or a stream that
+  fell more than a second behind starts the timing again), so a segment is not one burst (the HLS output would
+  otherwise start slate between segments); up to 2 MB are read ahead, which bridges the next segment's request.
+  The packet-gap stall rule of TS sources is not used.
+- **Joints:** `EXT-X-DISCONTINUITY`, segments that left the playlist before they were read (the reader fell
+  behind) and a media sequence that went back (a restarted packager: the playlist starts before the last one's
+  start or ends before its end) hand the channel an empty batch, which it joins like a new session (normalizer
+  joint). A playlist that went back but whose segments are the ones of the last playlist at the same numbers (same
+  URI and duration: an older copy from a cache or a second server) is skipped once; the second such reload in a
+  row is a restart too (a packager that names and cuts its segments as before), so a small reset never ends in a
+  stall (#92). A worker sends it on its data socket as a null packet with a fixed
+  payload (`source.JoinMark`), which the agent turns back into an empty batch.
+- **Kinds (plan 21 §3.2, §12):** a stall is two reloads in a row without a new segment, or a segment that cannot be
+  downloaded (asked twice; no data for the target duration, at least 2 s, counts as not downloaded). A 404 or 410
+  of the playlist or of a key is dead; another failed reload counts as a reload without a new segment (two in a row
+  end the session as transient, with the status). A playlist or key request is bounded as a whole (the target
+  duration, at least 2 s, plus 5 s), so a body that stops after its headers cannot hold the rule up.
+  `EXT-X-ENDLIST` plays to the end, then the session ends as transient. A session of the same media playlist that
+  starts within three target durations of the last one (a retry) continues after the last segment that began to
+  play, but never further from the live edge than a fresh start (no segment twice; a playlist that stopped
+  advancing then stalls again without data), so the channel's usual rule (the same source once more, then the next)
+  moves to the backup. A reload whose window lies wholly past what was seen starts before its live edge again.
+- **Headers:** the source's User-Agent, cookie and headers go with every playlist, key and segment request;
+  cookies the server sets are kept for the session; redirects are followed.
+- **From the panel** (uplink protocol 9): `.m3u8` sources and `hls_max_bandwidth` go only to agents of protocol 9; a
+  channel whose sources are all HLS is planned only on such servers (`streamlink/sources.go`). `hls_max_bandwidth`
+  is set per source in the channel editor (#92): an HLS row (or one with a value) has "Max. HLS bandwidth" in
+  kbit/s under its URL, empty for the highest variant; it is stored in bits/s (`streams.source_hls_max_bandwidth`
+  for the main source, `stream_sources.hls_max_bandwidth` for a backup), moves with its row and goes out on its
+  source in the channels message.
+
+**Verified** (`go test ./internal/engine/source/ ./internal/engine/channel/ ./internal/engine/worker/`, FFmpeg 7.1
+in Docker and on CI): playlist parsing (variants, keys with IV, byte ranges, refusals); live window read in real
+time from three segments before the edge, with the source's headers, a redirect and a cookie the server set; the
+stall rule (with viewers after about 1.5 target durations, without about 2) and the retry without repeated data;
+segment 404 a stall after two requests, key 404 dead, fMP4 dead; a discontinuity and a reader that fell behind each
+one joint; an HTTPS HLS source in a worker with its joint carried to the agent. With FFmpeg-made HLS (H.264 with
+B-frames, AAC, 1 s segments) through a channel, every viewer output decoded with `ffmpeg -xerror`: AES-128
+encrypted by FFmpeg, a discontinuity to another timeline, the variant choice (highest, and `hls_max_bandwidth`), a
+playlist that stops advancing (stall, retry, backup) and a 404 (dead, breaker). The evidence scenario `hls-source`
+(`SCENARIOS=hls-source scripts/evidence/run.sh`, run folder `2026-12-13-hls-source` in the internal test archive):
+two live HLS sources written by FFmpeg (A a master of two variants with AES-128, B one playlist, each restarting
+every 20 s, so an `EXT-X-DISCONTINUITY`), MPEG-TS and HLS recorded for 75 s: 0 decode errors, no DTS step back, the
+highest variant and the key fetched, two joints and no failure before A was frozen, B playing 6.9 s after the
+freeze, the MPEG-TS viewer on one connection. Its first run found audio PES overlapping at a joint (fixed in the
+normalizer: after a joint a PES that starts before its PID's last one ended is dropped; the key stream is left out of
+that rule, since its keyframe is placed only the 40 ms guard after the last DTS; since #92 the rule ends at a PID's
+first PES that goes out after the joint, as the new session's own PES vary in length). Not verified: real
+providers' HLS, LL-HLS playlists (read as plain HLS), long runs, key rotation by a real DRM-free provider.
+
+**Verified for #92:** FFmpeg-made HLS with the audio in a separate rendition (`-var_stream_map` with an audio group,
+FFmpeg's own master playlist) served live through a channel: 0 decode errors, every white flash of the picture with
+its beep within one frame (measured 0 ms), and again with a restart in both renditions (one joint); rendition choice
+(DEFAULT, first, in-band, none), packed audio and fMP4 renditions refused; a small sequence reset (back onto numbers
+seen before, or a few numbers behind the last) joined without a stall, an older playlist copy not joined, a longer
+DVR window not taken for a restart; `ErrNeedsWorker` for a variant, a segment and a redirect to HTTPS, and the worker
+runner reading a mixed playlist; `hls_max_bandwidth` per source through the store into the channels message
+(database test) and in a local panel (saved, read back, moved with its row). The evidence scenario `hls-audio`
+(run folder `2026-12-13-hls-audio`): audio rendition read and in sync (62 flashes, 0 ms), 3 restarts three numbers
+back each one joint with no stall, the backup's HTTPS segments read by a worker 5.9 s after the freeze, the MPEG-TS
+recording clean; the HLS recording had 3 audio decode errors where the HLS output's slate ends (its timeline goes
+back behind a discontinuity at the slate's end; not an HLS source problem, not fixed here).
+
+## Fingerprint (`internal/engine/fpmark`, `agent/fingerprint.go`, `agent/overlay.go`, #108)
+
+Owner decision K-224: two parts. Both need LB mode (a viewer's line comes from its session).
+
+**Invisible mark** (a channel's option, Main's `Channel.Fingerprint`, protocol 11). Every viewer's output of
+the channel carries an H.264/H.265 SEI message of type `user_data_unregistered` (payloadType 5; ITU-T H.264
+D.1.6, H.265 D.2.6) with our own UUID (`6a9f2cd1-4e83-47b5-9a16-e27c583bf0a4`, no zero byte) and a 37-byte
+record: version, server, line, channel, unix seconds and a 96-bit HMAC-SHA256 tag. The picture is not touched
+and nothing is transcoded.
+
+- **Where:** in the first packet of a video PES, after its access unit delimiter (before its first NAL unit
+  when it has none), at every keyframe and at least every 5 s of PTS. The bytes that no longer fit go into one
+  new packet of the same PID right after it (adaptation-field stuffing); the video PID's continuity counters
+  move on by one per mark and a set `PES_packet_length` grows. Everything else passes unchanged.
+- **Per viewer, not shared:** the channel, its buffer and its HLS segment files are the same for everyone; the
+  mark is added by each viewer's writer. Cost (`BenchmarkMarker`, Apple M6): 1.8 ns per packet more than the
+  plain copy on a 4 Mbit/s stream, about 13 ns on a low-rate sample where per-frame work weighs most; no
+  allocation per packet. A channel without the option costs nothing.
+- **HLS:** a segment is marked once, at its start, with the segment file's time, so every request of it
+  (Range requests too) gets the same bytes; its counters start at its media sequence number, so they go on
+  from segment to segment.
+- Marked too: Minute Delay (MPEG-TS) and viewers handed over by an upgrade (their counters start over there).
+  Not marked: Direct Stream channels (#102: the source's bytes pass untouched), relays between servers,
+  catch-up and the Minute Delay's HLS (archive files).
+- **Keys:** Main's mark key is derived from its token key's seed (nothing new stored); each server gets only
+  `LBKey(panel key, server)` in the `fingerprint` message over the mutual-TLS link. The record names the
+  server, and the detector derives the key the tag must have: a server can sign only in its own name, and
+  nobody without a key can make a valid record. A record proves whose stream it is, not who passed it on.
+- **What survives:** any copy of the stream (`ffmpeg -c copy` into MPEG-TS, MP4, MKV, FLV, an HLS restream).
+  A re-encode drops the SEI, and so does a restreamer who knows to strip SEI units (`-bsf filter_units`):
+  then only the visible fingerprint helps. A record is not bound to the picture: it can be copied into another
+  stream, so a found mark proves that someone had that line's stream, never that a missing mark means
+  innocence. Our SEI goes right after the AUD, before a source's own SEI messages (a strict analyser may want a
+  buffering-period message first; players do not mind).
+- **Detector:** `fpmark.Scanner` reads MPEG-TS per PID (a mark split across packets is found) and any other
+  container as bytes; `fpmark.Fetch` reads a URL (a stream for 20 s, or an HLS playlist's newest segments).
+  The panel's **Restream suspects › Find the line** takes a recording (up to 512 MB) or a public address and
+  checks every tag with the panel's key; `iptv-fingerprint [-key FILE] <file or URL>` does the same on the
+  command line (without `-key` it lists the records unverified).
+
+**Visible fingerprint** (`fingerprint` message's overlays; the admin turns it on for a line on a channel
+until a time, at most 10 in force per panel). While that line watches that channel on a server, one FFmpeg
+encodes the channel with the text (drawtext, read from a file with expansion off; size, position, opacity, 3–7 s
+in every 12 s) and the line's MPEG-TS and HLS viewers get that copy; it stops 15 s after the line's last
+viewer. At most `fingerprint.max_overlays` (default 4) run per server; a line beyond it gets the channel
+without the text. A failed encode is not started again for a minute. The encodes run under the FFmpeg rules of
+§2 (`ffsrc.Runner.StartFilter`). When a line's overlay starts, changes or ends, its sessions on that channel
+end, so its players reconnect to the right picture. The servers report what runs, waits at the limit or
+failed (`Report.Overlays`); the panel's fingerprint dialog shows it.
+
+## Provider connection limit and Direct Stream (#114)
+
+A channel reads its provider once however many viewers and servers it has (the seed tree); a **Direct Stream**
+channel (plan §8) opens one provider connection per viewer. Those count against the provider's `max_connections`
+(providers with `enforce_limit`), together with every channel source connection of the same provider.
+
+| Part | Rule |
+|---|---|
+| Messages (protocol 12) | `Source.Provider` names each source's provider in the channels message (main source: `streams.provider_id`, backups: `stream_sources.provider_id`); the report's `providers` lists per provider the connections the server holds (`conns`) and how many of them are Direct Stream viewers (`direct`); Main's `providers` message gives the server its share per limited provider (the whole list; a provider not in it has no limit there) |
+| Counting (agent, `providers.go`) | A source connection counts from the moment the agent opens it until it ends: a channel reading its source (the seed, or a server without a route; a relay from another server opens none), Direct Source included, and every Direct Stream viewer. A channel's connection is counted, never refused |
+| Shares (Main, `streamlink/providers.go`) | Per limited provider: free = `max_connections` minus what the servers of protocol 12 report; each server may hold what it holds now plus a part of the free ones; the free ones go to the servers that carry a Direct Stream channel of the provider, the remainder first to those with the most Direct Stream viewers of it, then by id. Recomputed every tick, sent when changed |
+| Refusal | Main refuses a viewer of a Direct Stream channel whose provider is full on every server (reports plus viewer tokens on their way to a Direct Stream channel of it; a reconnect of the same line from the same address is left to the server): HTTP 503, `error.provider_connections_full` in the panel's language. The server refuses a viewer over its share after waiting up to 2 s for a connection to come back (a reconnecting player's old connection): 503, "All connections of this channel's provider are in use. Try again later." |
+| Edits | A change of a Direct Stream channel's source (or of its delivery, a setting with Restart on Edit, its removal) ends its viewers at once, as a running channel restarts: they reconnect to what the channel is now. The editor asks before such a save while viewers watch |
+| Dashboard | A Direct Stream channel with viewers is in the report's channel states: running while one of them plays (source 0, uptime since the first of them, rates), starting while they wait for the source; the dashboard, the channel list and the editor's viewer count read it like any channel |
+
+Limits: servers before protocol 12 report nothing and get no shares (they open what they open, as before); a server
+that just connected has no share until its first report reaches Main (a few seconds: no limit there meanwhile); the
+shares follow the reports, so two servers admitting at the same moment can go over by what they admitted between two
+reports (the account pool below closes that for servers of protocol 14); after an upgrade a worker session of a Direct Stream viewer that did not come back (over TLS) stays
+open, uncounted, until the worker's adoption grace closes it.
+
+## Provider account pool (#119)
+
+The panel never opens more provider connections than the provider allows, for every channel (plan 21 §3.1, §13).
+A provider with an enforced limit (`enforce_limit`, `max_connections` > 0) has a pool of accounts: its own line
+(the login in its playlist URL, `max_connections` less what its account check saw open elsewhere) and its extra
+accounts (`provider_accounts`, Providers › a provider › Accounts: user name, password, connections). Each
+connection to the provider is a slot of one account, taken from Main before the server opens the source.
+
+| Part | Rule |
+|---|---|
+| Messages (protocol 14) | `Source.Pool`: the source's connection comes from Main's pool. `POST /lb/v1/slot` (`SlotRequest`: holder, channel, provider, the source URL as sent; `release`): `SlotGrant` with the account and the source URL in its login, 409 when every account is full, 503 when Main cannot answer yet. The report's `slots` lists the slots the server holds |
+| Holders (agent, `slots.go`) | A channel holds one slot per provider while it reads that provider here (`<channel>/<provider>`): its sessions, reconnects and joints use it without asking again (a running channel goes on while Main is away); it goes back at once when the channel stops, 30 s after its last session when only the source changed (a backup of another provider plays, the route made it a relay). Each Direct Stream viewer holds its own (`<channel>/<provider>/<session>`). Relays read the source node and hold none. A request Main does not answer is tried again for up to 6 s |
+| Starts | Every start goes through it: a viewer (TS or HLS: a channel that is not running here and whose provider this server reads must get a slot for one of its sources first, else 503 with the provider's words), a recording, a relay request to the source node, Main's start control, whatever the source is (TS, HLS, a file over HTTP, RTSP, read by the agent, a worker or FFmpeg). A source whose slot is refused fails like a source (transient): the channel tries its backups, a backup of another provider takes a slot of that provider |
+| Picking (Main, `streamlink/pool.go`) | Under the engine's lock, so two starts never get the last connection twice: a holder Main knows gets its account again; a new one gets the channel's last account of that provider when it has room, else the first with room in order (the line, then the accounts by id) whose login can be put in the URL: the line's own login (read from the provider's playlist URL) is replaced where it stands, in the query (`username`, `password`) or as two path segments (`/live/<user>/<pass>/…`, `/<user>/<pass>/<id>`). A URL without the line's login can only use the line. Servers before protocol 14 count on the line by their reported connections |
+| Refusal | Main refuses a viewer of a channel that runs nowhere (no server reports it, no slot held for it) when none of its sources can get a slot: 503, `error.provider_connections_full`. Viewers of a running channel are always let in: one connection serves them all |
+| Reports | A slot the server's report does not list is free 15 s after it was granted; a slot given back is not taken from a report for 20 s (one built before the release); a slot a report lists that Main does not know (Main restarted) counts; the slots of a server without a report for 2 min are free. After its start Main grants nothing until every connected server has reported once |
+| Elsewhere | As on 1.x: when the provider's account check (Xtream Codes `user_info`, every 5 min) is newer than Main's start and seen within 20 s of it, the line's connections beyond the slots Main counts on it then are taken off the line's limit until the next check. Extra accounts are not checked |
+| Credentials | The extra accounts' passwords are sealed with `SECRET_KEY`; the channels message carries the URLs as stored (the line's login); a granted URL travels only in the slot answer over the mutual-TLS link and is opened, never logged or reported: in a source error of an account's URL the parts of its login become the line's and URLs keep only scheme and host (a redirect's or segment's URL too); the worker's log keeps scheme and host of every URL. An agent restart keeps a worker's source session of an account (the channel asks for the same slot again and gets the same URL) |
+
+Limits: while Main is away no new channel can start on a pooled provider (running ones go on); the provider's own
+connections elsewhere are known only for its line, every 5 min; an account removed or disabled keeps its running
+channels until they stop; an account change reaches the pool with the next channel build (5 s); while a backup of the
+same provider plays, the channel's look at its primary (up to 15 s) opens a second connection on the same slot.
+
+## Running it locally
+
+```sh
+go run ./cmd/iptv-testsrc -channels 20 &
+cat > /tmp/agent.json <<'JSON'
+{"listen": "127.0.0.1:8090",
+ "channels": [
+   {"id": "one", "sources": [{"url": "http://127.0.0.1:9100/dead/1.ts"}, {"url": "http://127.0.0.1:9100/ch/1.ts"}]},
+   {"id": "two", "sources": [{"url": "http://127.0.0.1:9100/short/2.ts"}, {"url": "http://127.0.0.1:9100/ch/2.ts"}]}
+ ]}
+JSON
+go run ./cmd/iptv-agent -config /tmp/agent.json &
+ffprobe http://127.0.0.1:8090/live/one.ts   # or any player
+ffprobe http://127.0.0.1:8090/live/one.m3u8 # HLS
+curl -s http://127.0.0.1:8090/metrics | grep iptv_channel
+```
+
+Load, soak and chaos runs with pictured reports against plan 21 §12: [bench.md](bench.md) (`tools/bench`,
+`scripts/bench/local.sh`).
+
+## Verified with real codecs
+
+13 Dec 2026, on the development Mac: an FFmpeg test pattern (1280×720 H.264, 25 fps, GOP 2 s, B-frames; AAC
+stereo 48 kHz) served over HTTP as the only source of a channel; one FFmpeg client recording the MPEG-TS output
+and one the HLS output for 45 s; the source paused for 8 s after 15 s. Result after the fixes of #17: both
+recordings 45 s long and decoded by FFmpeg without a single error; the TS viewer stayed connected through the gap
+(1 127 video packets in 45 s); HLS carried 5 slate segments (frozen picture, silent AAC) and continued live; one
+joint, the breaker stayed closed. Before #17 the breaker opened for 30 min after the 8 s pause and the channel did
+not come back.
+
+The run is reproducible with one command (#28): `scripts/evidence/run.sh <out-dir>` starts the FFmpeg sources in
+Docker (`linuxserver/ffmpeg`), builds and runs the agent, goes through five scenarios (steady, source pause,
+backup source and back to the primary, agent restart, agent upgrade by handover: phase 4), records MPEG-TS and HLS for each and writes `report.md`
+with pass/fail checks, frame mosaics (PNG) and timelines (SVG). It takes about ten minutes, most of it waiting
+for the 5-minute primary retry. Each run is kept in the internal test archive.
+The upgrade scenario (`SCENARIOS=upgrade`, 13 Dec 2026, run folder `2026-12-13-agent-upgrade-handover`) passed: an
+HTTPS source read by a worker, the program replaced by another build and `iptv-agent upgrade` while an FFmpeg client
+recorded MPEG-TS and one HLS: one source connection, both clients on one connection, 0 decode errors, no DTS step
+back. Its first run found the worker bug fixed in #32 (every keyframe larger than the worker's queue lost packets).

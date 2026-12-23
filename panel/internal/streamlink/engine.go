@@ -1,0 +1,1677 @@
+// Package streamlink makes the panel the Main of the 2.0 stream engine
+// (docs/stream-engine.md, issue #45): stream servers (iptv-agent in LB
+// mode) enroll with a one-time code and keep a control stream to the
+// panel over mutual TLS (uplink.Hub); the panel sends each one its
+// channels, revocations at once (and first on every new stream), the bridge
+// (K-251) and soft closes after an outage, and it sends viewers to a server
+// with a viewer token (access.Sign) after checking the line's connection
+// limit against the servers' reports. Without the panel a server admits
+// nobody (K-251).
+//
+// The engine packages live in the root module (github.com/IPTVOS/iptvos,
+// internal/engine/...); the panel's module requires it with a replace to
+// ../, and Go's internal rule lets panel packages import them (their path
+// starts with the root module's), so nothing had to move.
+package streamlink
+
+import (
+	"cmp"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/IPTVOS/iptvos/internal/engine/access"
+	"github.com/IPTVOS/iptvos/internal/engine/seed"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/panel/internal/alert"
+	"github.com/IPTVOS/iptvos/panel/internal/mainmove"
+	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
+	"github.com/IPTVOS/iptvos/panel/internal/secure"
+)
+
+const (
+	settingDist   = "engine_distribution"
+	settingBridge = "engine_bridge_minutes" // K-251: how long a server's viewers play on without the panel (0–10)
+)
+
+// Options configure the engine.
+type Options struct {
+	Pool    *pgxpool.Pool
+	Box     *secure.Box // SECRET_KEY: the link keys and the servers' enrollment keys at rest
+	DataDir string      // the link keys (engine-link.key, 0600)
+	// LinkAddr is the control port's listen address (default ":8444");
+	// LinkHost the name or IP the stream servers reach it at (its
+	// certificate names it). LinkHost may carry a port when it differs from
+	// the listener's (a port mapping).
+	LinkAddr string
+	LinkHost string
+	Log      *slog.Logger
+	// Suspended tells whether an owner's lines are suspended (their unpaid
+	// plan): they are revoked on the servers.
+	Suspended func(owner int64) bool
+
+	// Tick, CacheEvery and Ping shorten the engine's timing in tests:
+	// the main loop (1 s), the build of lines and channels (5 s), the pings (5 s).
+	Tick       time.Duration
+	CacheEvery time.Duration
+	Ping       time.Duration
+	// BridgeUnit is what one minute of the bridge setting is on the servers
+	// (K-251; default a minute, tests shorten it).
+	BridgeUnit time.Duration
+	// WrapLink wraps the control port's handler (tests take the panel away).
+	WrapLink func(http.Handler) http.Handler
+	// SoftClose moves a reconcile's close time (tests: sooner). Nil: the
+	// 30–90 s access.Reconcile chose.
+	SoftClose func(at time.Time) time.Time
+	// Lease is the channels' source lease (the panel passes RedisLease on
+	// its Redis); nil: in memory (seed.MemLease). LeaseTTL is its TTL
+	// (30 s; it must match the lease's own).
+	Lease    seed.Lease
+	LeaseTTL time.Duration
+	// ListlessEverywhere (tests only): a channel without a server list runs
+	// on every server as before the owner's correction of #188. In the
+	// panel a channel without a server is "No server" and does not run.
+	ListlessEverywhere bool
+
+	// The play domain's certificate (playcert.go). ACMEDirectory overrides
+	// the CA chosen in the settings (ENGINE_ACME_DIRECTORY); ACMEHTTPClient
+	// and ChallengeAddr (a server's port 80) are for tests. Notify gets the
+	// alarm when renewing fails.
+	ACMEDirectory  string
+	ACMEHTTPClient *http.Client
+	ChallengeAddr  func(lb uint32) string
+	// IPCertPrivate: private addresses get certificates for their address
+	// too (ipcert.go; tests, whose servers are on 127.0.0.1).
+	IPCertPrivate bool
+	Notify        alert.Notifier
+	// RecordAlarmAfter: a recording problem raises its alarm when it lasted
+	// this long (recording.go; default 30 s, tests shorten it).
+	RecordAlarmAfter time.Duration
+	// StatEvery is how often the statistics sample the reports
+	// (statmeter.go; default 5 s, tests shorten it).
+	StatEvery time.Duration
+
+	// Installing a load balancer (install.go, #65): its agent comes from
+	// Main only (releaseserve.go): ReleaseDir holds the release files the
+	// host keeps (RELEASE_DIST_DIR/<version>/), Version is this panel's
+	// version (the one the load balancers get) and ReleaseKey the release
+	// signing key lbinstall.sh checks them with (default the installer's;
+	// tests sign with their own).
+	ReleaseDir string
+	Version    string
+	ReleaseKey string
+
+	// Country maps a public address to its country (ISO code; the panel's
+	// GeoIP database): the servers' countries on the Servers page (#145).
+	// Nil: none shown.
+	Country func(ip string) string
+	// ASN maps a public address to its network (number and name; the
+	// panel's GeoIP ASN database): the reach watch (#193). Nil: countries only.
+	ASN func(ip string) (int64, string)
+
+	// The load balancers' own updates (agentupdate.go, #181):
+	// AutoUpdateAgents tells whether they follow the panel's version (the
+	// auto_update_agents setting; nil: they do); UpdateDelay, UpdateEvery
+	// and UpdateTimeout shorten the rollout's timing in tests.
+	AutoUpdateAgents func() bool
+	UpdateDelay      time.Duration
+	UpdateEvery      time.Duration
+	UpdateTimeout    time.Duration
+	// PortEvery is how often the panel checks the load balancers' play
+	// ports from outside (serverissues.go; default 2 min, tests shorten it).
+	PortEvery time.Duration
+
+	// The play addresses' checks (addrhealth.go, #190): how often (default
+	// 2 min), the resolver and the roots their TLS step trusts (nil: the
+	// system's); tests set them.
+	AddrEvery  time.Duration
+	LookupHost func(ctx context.Context, host string) ([]string, error)
+	AddrRoots  *x509.CertPool
+	// MainHTTPAddr: tests: where Main's names answer HTTP (Caddy's port;
+	// default each name's address and port 80).
+	MainHTTPAddr string
+	// MainLocalHTTP: where Caddy listens for HTTP on the panel's own host
+	// (default 127.0.0.1:80): a Main name whose public address does not
+	// answer from the server itself (NAT without hairpin) is checked there.
+	MainLocalHTTP string
+
+	// PublicURL is the panel's address (PUBLIC_URL): Main's play address
+	// unless one is set on the Servers page (Caddy on the panel's server
+	// forwards the agent's paths, #69).
+	PublicURL string
+	// PanelHTTPSIP is the IP address Caddy on the panel's server holds an
+	// IP certificate for when the panel has no domain (PANEL_HTTPS_IP in
+	// core.env, written by `iptvos render` from panel_ip_cert, #192): Main
+	// serves HTTPS on it, so a browser on https://<ip> gets HTTPS stream
+	// addresses (no mixed content). "": none.
+	PanelHTTPSIP string
+	// Move is the move of Main to another server (#147, move.go); nil: none.
+	Move *mainmove.Service
+	// CaddyCertDir is Caddy's certificate storage on the panel's server
+	// (CADDY_CERT_DIR in core.env, written by `iptvos render`; read only,
+	// maindomains.go): Main hands out HTTPS for a name, and for
+	// PanelHTTPSIP, only while Caddy holds a valid certificate for it
+	// (#198). "": not known (development: PanelHTTPSIP is taken as it is,
+	// Main's names stay HTTP).
+	CaddyCertDir string
+	// PanelDomain is the panel's domain (DOMAIN in core.env; reserved.go:
+	// no play address takes it). "": none.
+	PanelDomain string
+}
+
+// Timing.
+const (
+	reportFresh  = 15 * time.Second // an older report does not count (three report intervals)
+	revokeKeep   = time.Hour        // revocations sent again to a server that connects
+	reconcileLag = 10 * time.Second // wait for every server's report before reconciling
+)
+
+// Engine is Main's side of the 2.0 stream engine.
+type Engine struct {
+	claiming bool // transfer in progress, retry reports after restoring bindings
+	o        Options
+	d        db
+	log      *slog.Logger
+	keys     *Keys
+	hub      *uplink.Hub
+	enroll   *uplink.Enroller
+	srvCert  tls.Certificate
+	mainURL  string
+	ln       net.Listener
+	lag      time.Duration // reconcileLag (tests shorten it)
+
+	relMu     sync.Mutex         // the download tokens (releaseserve.go)
+	relTokens map[string]dlToken // by the token's hash
+
+	build     sync.Mutex // one build at a time
+	refreshMu sync.Mutex
+	lease     seed.Lease
+	leaseTTL  time.Duration
+
+	routeMu sync.Mutex           // one plan at a time; holds plans
+	plans   map[string]*chanPlan // per channel ("c<id>")
+
+	mu          sync.Mutex
+	servers     map[uint32]Server
+	hmac        map[uint32][]byte
+	live        map[uint32]*lbLive
+	tokens      []issued
+	cursors     map[uint64]*seed.Cursor
+	dist        string
+	bridge      int                  // minutes (settingBridge)
+	noServer    []int64              // live channels with no server in their list: they do not run (#188, plan.go)
+	snapshot    map[int64]lineInfo   // the lines of the last build
+	revoked     map[uint64]time.Time // revocations of the last 60 min: sent again to a server that connects
+	closing     map[string]time.Time // sessions a reconcile closes: until when it is not asked again
+	reconcileAt time.Time
+	// policyChanged: the bridge changed; the main loop sends it to every
+	// connected server (sendPolicy)
+	policyChanged bool
+	dirty         bool // a line changed: build now
+	lastBuild     time.Time
+	chans         []uplink.Channel       // the live channels as the servers get them
+	chanInfo      map[string]liveChannel // by channel id ("c<id>"); nil before the first build
+	confs         map[int64]chanConf     // the channels' server settings
+	hops          map[string]*seed.HopHealth
+	hopSeen       map[hopKey]int // unreachable attempts last reported per hop
+	brokenAt      map[hopAt]time.Time
+	orders        map[string][]uint32 // per channel: its servers in priority order
+	dists         map[string]seed.Distribution
+	sources       map[string]uint32     // per channel: its source node
+	planView      map[string]*seed.Plan // the plans in force
+	fellBack      map[string][]uint32   // per channel: servers cut off from the tree that read the provider (#188)
+	vod           vodMain               // VOD on the stream servers (vod.go); its own lock
+	recAl         recAlarms             // recording alarms (recording.go)
+	provMax       map[int64]int         // providers with a connection limit (providers.go)
+	// the provider account pool (pool.go): the pools of the limited
+	// providers, the connections their lines have open elsewhere, the
+	// slots the servers hold, each channel's last account per provider,
+	// the sources the servers got per channel, since when slots are counted
+	pools     map[int64]*provPool
+	elsewhere map[int64]int
+	slots     map[slotKey]*poolSlot
+	released  map[slotKey]time.Time // slots given back lately (a report built before must not bring them back)
+	slotAcct  map[string]int64
+	chanSrc   map[string][]uplink.Source
+	poolSince time.Time
+
+	// the admin views (#82): kicked sessions, the start history and health
+	// events waiting for the main loop, the statistics' minute (views.go,
+	// starts.go, statmeter.go)
+	kicked   map[string]time.Time
+	outcomes map[trackKey]startEvent
+	starts   []startEvent
+	fails    []failEvent
+	health   HealthSink
+	stat     statMeter
+	load     loadMeter   // the servers' load per minute (serverload.go)
+	flushing atomic.Bool // flushStarts runs
+
+	instOnce sync.Once // load balancers installed over SSH (install.go)
+	installs *installer
+
+	fp fpMain // the fingerprint (fingerprint.go); its own lock
+
+	certMu   sync.Mutex // the play certificate (playcert.go); not held with mu
+	cs       certState
+	certKick chan struct{}
+
+	// play addresses (#190, addresses.go) and proxy servers (#191,
+	// proxies.go), read with the servers; the round-robin cursors; the
+	// lines' owners and the resellers' parents (the reseller rule)
+	addrs     map[uint32][]PlayAddress
+	addrRR    map[string]uint64
+	proxies   map[uint32][]ServerProxy
+	lineOwner map[int64]int64
+	parents   map[int64]int64
+	addrChk   addrChecks                      // the addresses' health checks (addrhealth.go)
+	mainTLS   mainTLS                         // Main's names with HTTPS and Caddy's certificates (maindomains.go)
+	mainHosts atomic.Pointer[map[string]bool] // Main's play domains: serve the panels (MainHost)
+
+	upd   updState   // the load balancers' own updates (agentupdate.go)
+	ports portProbes // their play ports from outside (serverissues.go)
+	ipc   ipCerts    // certificates for IP-only load balancers (ipcert.go)
+	reach reachState // viewers and starts by country and network (reach.go, #193)
+}
+
+type lbLive struct {
+	awaitingRelease map[string]time.Time // shared channels stopped for reauthorization
+	rep             uplink.Report
+	repAt           time.Time // when the panel got it
+	saved           time.Time
+	connected       bool
+	lostAt          time.Time
+	chanHash        [32]byte
+	routeHash       [32]byte
+	provHash        [32]byte                // the provider shares last sent (providers.go)
+	proxyHash       [32]byte                // its part in the proxy servers last sent (proxies.go)
+	carry           map[string]bool         // the channels it carries (its list and routes were sent)
+	routes          map[string]uplink.Route // the routes last sent, by channel
+	overshares      map[string]time.Time    // seen overshares (outage/session) → when; agents before protocol 21
+	drops           []time.Time             // its control stream's drops in the last hour (linkhealth.go)
+	upSince         time.Time               // the current control stream's start
+	tracks          map[string]*chanTrack   // its channels as the last report showed them (starts.go)
+}
+
+type issued struct {
+	holder string
+	nonce  uint64
+	spent  bool
+	line   uint64
+	ch     uint64
+	lb     uint32
+	ip     netip.Addr
+	at     time.Time
+}
+
+type lineInfo struct {
+	passHash string
+	maxConn  int
+}
+
+// New loads (or makes once) the link keys and prepares the hub; Start
+// opens the control port.
+func New(o Options) (*Engine, error) {
+	if o.Pool == nil {
+		return nil, errors.New("streamlink: no database")
+	}
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
+	if o.LinkAddr == "" {
+		o.LinkAddr = ":8444"
+	}
+	if o.Tick <= 0 {
+		o.Tick = time.Second
+	}
+	if o.CacheEvery <= 0 {
+		o.CacheEvery = 5 * time.Second
+	}
+	keys, err := LoadKeys(o.DataDir, o.Box)
+	if err != nil {
+		return nil, err
+	}
+	e := &Engine{o: o, d: db{o.Pool}, log: o.Log.With("component", "stream engine"), keys: keys,
+		servers: map[uint32]Server{}, hmac: map[uint32][]byte{}, live: map[uint32]*lbLive{}, cursors: map[uint64]*seed.Cursor{},
+		revoked: map[uint64]time.Time{}, closing: map[string]time.Time{}, dist: string(seed.Weighted), lag: reconcileLag,
+		lease: o.Lease, leaseTTL: o.LeaseTTL, plans: map[string]*chanPlan{}, hops: map[string]*seed.HopHealth{}, hopSeen: map[hopKey]int{},
+		brokenAt: map[hopAt]time.Time{}, kicked: map[string]time.Time{}, outcomes: map[trackKey]startEvent{},
+		cs: certState{chals: map[string]string{}, peers: map[uint32]string{}}, certKick: make(chan struct{}, 1),
+		elsewhere: map[int64]int{}, slots: map[slotKey]*poolSlot{}, released: map[slotKey]time.Time{}, slotAcct: map[string]int64{}, poolSince: time.Now(),
+		addrRR: map[string]uint64{}, lineOwner: map[int64]int64{}, parents: map[int64]int64{}}
+	if e.leaseTTL <= 0 {
+		e.leaseTTL = 30 * time.Second
+	}
+	if e.lease == nil {
+		e.lease = &seed.MemLease{TTL: e.leaseTTL}
+	}
+	e.bridge = int(uplink.DefaultBridge / time.Minute)
+	e.hub = &uplink.Hub{CA: keys.CA, Registry: registry{e}, OnReport: e.onReport, Ping: o.Ping, OnConnect: e.onConnect, OnSlot: e.onSlot,
+		Hello: e.hello}
+	e.enroll = &uplink.Enroller{CA: keys.CA, TokenKey: keys.Token.Public().(ed25519.PublicKey), Store: e.storeEnrollment}
+	return e, nil
+}
+
+// ErrNoLinkHost: the panel has neither ENGINE_LINK_HOST nor a PUBLIC_URL
+// (installed without --domain), so the stream servers cannot reach it and
+// the engine stays off (#170).
+var ErrNoLinkHost = errors.New("streamlink: no link host (ENGINE_LINK_HOST or PUBLIC_URL)")
+
+// Start opens the control port and runs the engine until ctx ends.
+func (e *Engine) Start(ctx context.Context) error {
+	host, port := e.o.LinkHost, ""
+	if h, p, err := net.SplitHostPort(host); err == nil {
+		host, port = h, p
+	}
+	host = strings.Trim(host, "[]")
+	if host == "" {
+		return ErrNoLinkHost
+	}
+	ln, err := net.Listen("tcp", e.o.LinkAddr)
+	if err != nil {
+		return err
+	}
+	if port == "" {
+		_, port, _ = net.SplitHostPort(ln.Addr().String())
+	}
+	cert, err := e.keys.CA.ServerCert(uniq([]string{host, "localhost", "127.0.0.1"}), 2*365*24*time.Hour)
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	e.srvCert, e.ln = cert, ln
+	e.mainURL = "https://" + net.JoinHostPort(host, port)
+	e.enroll.MainURL = e.mainURL
+	// installs a stopped panel left half done (install.go)
+	if n, err := e.d.dropUnfinishedInstalls(ctx); err != nil {
+		e.log.Warn("unfinished load balancer installs not removed", "err", err)
+	} else if n > 0 {
+		e.log.Info("unfinished load balancer installs removed", "servers", n)
+	}
+	if err := e.refresh(ctx); err != nil {
+		e.log.Warn("stream servers not loaded", "err", err)
+	}
+	e.restoreGrants()
+	e.loadRevoked(ctx)
+	link := e.linkHandler()
+	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			w.Header().Set("Connection", "close")
+		}
+		link.ServeHTTP(w, r)
+	})
+	if e.o.WrapLink != nil {
+		h = e.o.WrapLink(h)
+	}
+	tlsCfg := e.hub.TLSConfig(cert)
+	tlsCfg.ClientAuth = tls.VerifyClientCertIfGiven // enrollment comes without a certificate; the hub refuses streams without one
+	srv := &http.Server{Handler: h, TLSConfig: tlsCfg, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
+		ErrorLog: slog.NewLogLogger(e.log.Handler(), slog.LevelDebug)}
+	go func() {
+		if err := srv.Serve(tls.NewListener(ln, tlsCfg)); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			e.log.Error("control port", "err", err)
+		}
+	}()
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
+		srv.Close()
+	}()
+	e.mu.Lock()
+	e.reconcileAt = time.Now().Add(reportFresh + e.lag) // the panel was away from every server
+	e.mu.Unlock()
+	if err := e.loadPlayCert(ctx); err != nil {
+		e.log.Error("play certificate not loaded", "err", err)
+	}
+	go e.listenLines(ctx)
+	go e.loop(ctx)
+	go e.certLoop(ctx)
+	go e.agentUpdateLoop(ctx)
+	go e.portLoop(ctx)
+	go e.addrLoop(ctx)
+	go e.caddyLoop(ctx)
+	e.log.Info("control port listening", "addr", ln.Addr().String(), "url", e.mainURL)
+	return nil
+}
+
+// LinkURL is the control port's URL as the stream servers reach it.
+func (e *Engine) LinkURL() string { return e.mainURL }
+
+func (e *Engine) linkHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("POST /lb/v1/enroll", e.enroll)
+	mux.HandleFunc("POST "+moveClaimPath, e.moveClaimHandler)      // a new Main claims a move of Main (move.go, #147)
+	mux.HandleFunc("GET /lb/v1/vod-upload/{id}", e.serveVODUpload) // an uploaded VOD file for its home node
+	e.registerRelease(mux)                                         // the release for the load balancers, from Main only (releaseserve.go)
+	mux.Handle("/lb/v1/", e.notePeer(e.hub.Handler()))
+	return e.movedLink(mux) // a panel that moved away only says where it went
+}
+
+func uniq(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// registry tells the hub which certificates are allowed: an active
+// server's current one. A cancelled or removed server's is refused.
+type registry struct{ e *Engine }
+
+func (r registry) Allowed(lb uint32, cert *x509.Certificate) bool {
+	r.e.mu.Lock()
+	defer r.e.mu.Unlock()
+	s, ok := r.e.servers[lb]
+	return ok && s.Status == StatusActive && s.CertFP != "" && s.CertFP == uplink.Fingerprint(cert.Raw)
+}
+
+// storeEnrollment keeps a new server's certificate and its enrollment HMAC
+// key (uplink.Enroll still issues one; the line cache it keyed is gone, K-251).
+func (e *Engine) storeEnrollment(lb uint32, cert *x509.Certificate, hmacKey []byte) error {
+	if e.o.Move.Pending() { // a move of Main is prepared: its backup holds the servers as they are (#147)
+		e.log.Warn("enrollment refused: a move of Main is prepared", "lb", lb)
+		return mainmove.ErrPending
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := e.d.enrolled(ctx, lb, uplink.Fingerprint(cert.Raw), e.o.Box.Seal(base64.StdEncoding.EncodeToString(hmacKey))); err != nil {
+		e.log.Warn("enrollment refused", "lb", lb, "err", err)
+		return err
+	}
+	e.hub.Drop(lb)           // a stream with an earlier certificate
+	e.dropDownloadTokens(lb) // its install command has done its work
+	if err := e.refresh(ctx); err != nil {
+		return err
+	}
+	e.log.Info("stream server enrolled", "lb", lb)
+	return nil
+}
+
+// refresh reads the servers and the engine settings.
+func (e *Engine) refresh(ctx context.Context) error {
+	e.refreshMu.Lock() // one at a time: an older read never lands after a newer one
+	defer e.refreshMu.Unlock()
+	list, err := e.d.servers(ctx)
+	if err != nil {
+		return err
+	}
+	dist, err := e.d.setting(ctx, settingDist, string(seed.Weighted))
+	if err != nil {
+		return err
+	}
+	bridgeS, err := e.d.setting(ctx, settingBridge, strconv.Itoa(int(uplink.DefaultBridge/time.Minute)))
+	if err != nil {
+		return err
+	}
+	bridge, err := strconv.Atoi(bridgeS)
+	if err != nil || bridge < 0 || bridge > int(uplink.MaxBridge/time.Minute) {
+		bridge = int(uplink.DefaultBridge / time.Minute)
+	}
+	if err := e.d.ensureFirstAddresses(ctx); err != nil {
+		return err
+	}
+	addrs, err := e.d.playAddresses(ctx)
+	if err != nil {
+		return err
+	}
+	proxies, err := e.d.serverProxies(ctx)
+	if err != nil {
+		return err
+	}
+	if len(addrs) > 0 { // play_url follows the first enabled general address (a server made since)
+		for i, s := range list {
+			if a, ok := firstGeneral(addrs[s.ID]); ok {
+				list[i].PlayURL = a.URL
+			}
+		}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.addrs, e.proxies = addrs, proxies
+	e.setMainHosts(list, addrs)
+	known := map[uint32]bool{}
+	for _, s := range list {
+		known[s.ID] = true
+		old, had := e.servers[s.ID]
+		if had && (old.CertFP != s.CertFP || s.Status != StatusActive) {
+			if l := e.live[s.ID]; l != nil {
+				l.rep.Sessions = nil
+			}
+			for k := range e.slots {
+				if k.lb == s.ID {
+					delete(e.slots, k)
+				}
+			}
+			keep := e.tokens[:0]
+			for _, t := range e.tokens {
+				if t.lb != s.ID {
+					keep = append(keep, t)
+				}
+			}
+			e.tokens = keep
+		}
+		s = e.withDefaults(s)
+		e.servers[s.ID] = s
+		if s.HMACEnc != "" && (!had || old.HMACEnc != s.HMACEnc || e.hmac[s.ID] == nil) {
+			if plain, err := e.o.Box.Open(s.HMACEnc); err == nil {
+				if k, err := base64.StdEncoding.DecodeString(plain); err == nil {
+					e.hmac[s.ID] = k
+				}
+			} else {
+				e.log.Error("a stream server's enrollment key cannot be opened (another SECRET_KEY?)", "lb", s.ID)
+			}
+		}
+	}
+	for id := range e.servers {
+		if !known[id] {
+			delete(e.servers, id)
+			delete(e.hmac, id)
+			delete(e.live, id)
+		}
+	}
+	e.dist = dist
+	if e.bridge != bridge {
+		e.bridge = bridge
+		e.policyChanged = true
+	}
+	return nil
+}
+
+func (e *Engine) loop(ctx context.Context) {
+	defer e.saveGrants()
+	t := time.NewTicker(e.o.Tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		e.tick(ctx)
+	}
+}
+
+func (e *Engine) tick(ctx context.Context) {
+	if err := e.refresh(ctx); err != nil && ctx.Err() == nil {
+		e.log.Warn("stream servers not loaded", "err", err)
+	}
+	now := time.Now()
+	connected := map[uint32]bool{}
+	for _, id := range e.hub.Connected() {
+		connected[id] = true
+	}
+	var drop []uint32
+	fresh := false
+	e.mu.Lock()
+	for id := range connected {
+		s, ok := e.servers[id]
+		if !ok || s.Status != StatusActive {
+			drop = append(drop, id)
+			continue
+		}
+		l := e.lb(id)
+		if !l.connected {
+			l.connected, fresh, l.upSince = true, true, now
+			// send everything again
+			l.chanHash, l.routeHash, l.provHash, l.proxyHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
+			if !l.lostAt.IsZero() { // back after an outage: its sessions and shares may be over the limits
+				e.reconcileSoon(now)
+			}
+		}
+	}
+	for id, l := range e.live {
+		if l.connected && !connected[id] {
+			l.connected, l.lostAt = false, now
+			l.noteDrop(now)
+		}
+	}
+	due := fresh || e.dirty || now.Sub(e.lastBuild) >= e.o.CacheEvery
+	reconcile := !e.reconcileAt.IsZero() && !now.Before(e.reconcileAt)
+	if reconcile {
+		e.reconcileAt = time.Time{}
+	}
+	e.mu.Unlock()
+	for _, id := range drop {
+		e.hub.Drop(id)
+	}
+	if due {
+		if err := e.Build(ctx); err != nil && ctx.Err() == nil {
+			e.log.Warn("lines and channels not read", "err", err)
+		}
+	}
+	e.sendPolicy()
+	e.route(ctx)
+	e.proxyTick()
+	e.providerTick(now)
+	e.fingerprintTick(ctx, now)
+	e.vodTick(ctx, now)
+	e.recordTick(now)
+	if reconcile {
+		e.reconcile(now)
+	}
+	e.mu.Lock()
+	e.statSample(now)
+	reach := e.reachSample(now)   // viewers and starts by country and network (reach.go, #193)
+	loadRows := e.loadSample(now) // the server page's charts (serverload.go)
+	e.mu.Unlock()
+	e.reachRecord(reach) // their GeoIP lookups, outside e.mu
+	e.reachCheck(ctx, now)
+	e.saveLoad(ctx, loadRows, now)
+	e.flushStarts(ctx)
+	e.persist(ctx)
+}
+
+// hello is what a new control stream starts with, before anything else
+// (K-251): the revocations of the last hour, so a server back from an
+// outage ends the sessions of lines revoked meanwhile first, then the
+// bridge.
+func (e *Engine) hello(id uint32) []uplink.Message {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if s, ok := e.servers[id]; !ok || s.Status != StatusActive {
+		return nil
+	}
+	var out []uplink.Message
+	if len(e.revoked) > 0 {
+		rev := make(map[uint64]time.Time, len(e.revoked))
+		for ln, at := range e.revoked {
+			rev[ln] = at
+		}
+		out = append(out, uplink.Message{Type: uplink.MsgRevoke, Revoke: rev})
+	}
+	return append(out, e.policyMsg())
+}
+
+// policyMsg is the bridge as servers get it (e.mu held).
+func (e *Engine) policyMsg() uplink.Message {
+	unit := cmp.Or(e.o.BridgeUnit, time.Minute)
+	sec := int(time.Duration(e.bridge) * unit / time.Second)
+	return uplink.Message{Type: uplink.MsgPolicy, BridgeSeconds: &sec, MainVersion: e.releaseTarget()}
+}
+
+// sendPolicy sends a changed bridge to every connected server (the main
+// loop; a new stream gets it with hello).
+func (e *Engine) sendPolicy() {
+	e.mu.Lock()
+	if !e.policyChanged {
+		e.mu.Unlock()
+		return
+	}
+	e.policyChanged = false
+	m := e.policyMsg()
+	e.mu.Unlock()
+	for _, id := range e.hub.Connected() {
+		if !e.hub.Send(id, m) {
+			e.mu.Lock()
+			e.policyChanged = true // tried again on the next tick
+			e.mu.Unlock()
+		}
+	}
+}
+
+// onConnect: a new control stream (also a quick reconnect the main loop
+// would not notice): everything is sent again on the next tick (the
+// revocations and the bridge went first, with hello).
+func (e *Engine) onConnect(id uint32) {
+	now := time.Now()
+	e.mu.Lock()
+	if s, ok := e.servers[id]; !ok || s.Status != StatusActive {
+		e.mu.Unlock()
+		return
+	}
+	l := e.lb(id)
+	if l.connected || !l.lostAt.IsZero() { // a reconnect: sessions and shares may be over the limits
+		e.reconcileSoon(now)
+	}
+	if l.connected { // a new stream replaced one the main loop still had: a drop too
+		l.noteDrop(now)
+	}
+	l.connected, l.upSince = true, now
+	l.chanHash, l.routeHash, l.provHash, l.proxyHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
+	e.dirty = true
+	e.mu.Unlock()
+	e.vodConnected(id)
+	e.fingerprintForget(id)
+	e.sendPlayCert(id)
+}
+
+// lb returns the live state of a server (e.mu held).
+func (e *Engine) lb(id uint32) *lbLive {
+	l := e.live[id]
+	if l == nil {
+		l = &lbLive{overshares: map[string]time.Time{}}
+		e.live[id] = l
+	}
+	return l
+}
+
+func (e *Engine) reconcileSoon(now time.Time) {
+	if at := now.Add(e.lag); e.reconcileAt.IsZero() || at.Before(e.reconcileAt) {
+		e.reconcileAt = at
+	}
+}
+
+// onReport takes a server's report (the hub's handler goroutine).
+func (e *Engine) onReport(rep uplink.Report) {
+	if len(rep.Sessions) > 50000 || len(rep.Relays) > 32768 || len(rep.Slots) > 32768 || len(rep.VODReady) > 32768 || len(rep.Overshares) > 256 || len(rep.Providers) > 32768 || len(rep.AgentVersion) > 128 {
+		return
+	}
+	for _, r := range rep.Relays {
+		if len(r.Channel) > 128 {
+			return
+		}
+	}
+	for _, r := range rep.Slots {
+		if len(r.Holder) > 256 {
+			return
+		}
+	}
+	for _, r := range rep.VODReady {
+		if len(r.ID) > 128 || len(r.Name) > 1024 || len(r.ETag) > 256 || len(r.Kind) > 16 {
+			return
+		}
+	}
+
+	now := time.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if s, ok := e.servers[rep.LB]; !ok || s.Status != StatusActive {
+		return
+	}
+	if e.claiming {
+		return
+	}
+	l := e.lb(rep.LB)
+	if h := rep.Host; h != nil { // the agent keeps to these; a wrong one must not grow the page (#145)
+		if len(h.Disks) > uplink.MaxHostDisks {
+			h.Disks = h.Disks[:uplink.MaxHostDisks]
+		}
+		if len(h.Addrs) > uplink.MaxHostAddrs {
+			h.Addrs = h.Addrs[:uplink.MaxHostAddrs]
+		}
+	}
+	reported := rep.Sessions
+	rep.Sessions = e.grantedSessions(l, rep, now)
+	if len(reported) != len(rep.Sessions) && e.hub != nil {
+		// A pre-checkpoint upgrade has no trusted sessions to restore.
+		// Ask only the reporting server to reconnect these viewers.
+		valid := make(map[string]bool, len(rep.Sessions))
+		for _, s := range rep.Sessions {
+			valid[s.Session] = true
+		}
+		var closeList []uplink.SessionClose
+		for _, s := range reported {
+			if !valid[s.Session] && len(s.Session) > 0 && len(s.Session) <= 96 {
+				closeList = append(closeList, uplink.SessionClose{Session: s.Session, At: now})
+				if len(closeList) >= 512 {
+					break
+				}
+			}
+		}
+		if len(closeList) > 0 {
+			e.hub.Send(rep.LB, uplink.Message{Type: uplink.MsgClose, Close: closeList})
+		}
+	}
+	rep.Providers = e.assignedProviders(l, rep)
+	rep.Viewers = min(max(0, rep.Viewers), len(rep.Sessions))
+	l.rep, l.repAt = rep, now
+	e.reachSeen(rep.LB, rep.Sessions, now) // sessions that started lately (reach.go, #193)
+	e.slotReport(rep.LB, rep, now)
+	e.hopReport(rep.LB, rep.Relays)
+	e.trackReport(rep.LB, l, rep, now)
+	for _, o := range rep.Overshares { // an agent before protocol 21 (K-251) that admitted by share
+		key := strconv.FormatUint(o.Outage, 10) + "/" + o.Session
+		if _, seen := l.overshares[key]; seen {
+			continue
+		}
+		for k, at := range l.overshares {
+			if now.Sub(at) > time.Hour {
+				delete(l.overshares, k)
+			}
+		}
+		l.overshares[key] = now
+		e.log.Warn("viewer admitted over its share while the panel was away", "lb", rep.LB, "line", o.Line, "outage", o.Outage, "session", o.Session)
+		e.reconcileSoon(now)
+	}
+}
+
+// persist writes the newest reports to the database (the servers page).
+func (e *Engine) persist(ctx context.Context) {
+	type row struct {
+		id  uint32
+		at  time.Time
+		rep uplink.Report
+	}
+	var rows []row
+	e.mu.Lock()
+	for id, l := range e.live {
+		if !l.repAt.IsZero() && l.repAt.After(l.saved) && time.Since(l.saved) >= 5*time.Second {
+			l.saved = l.repAt
+			rows = append(rows, row{id, l.repAt, l.rep})
+		}
+	}
+	e.mu.Unlock()
+	if len(rows) > 0 {
+		e.saveGrants()
+	}
+	for _, r := range rows {
+		if err := e.d.saveReport(ctx, r.id, r.at, r.rep); err != nil && ctx.Err() == nil {
+			e.log.Warn("report not saved", "lb", r.id, "err", err)
+		}
+	}
+}
+
+// ---- channels, revocations --------------------------------------------------
+
+// Build builds the channel list (route sends it); it also revokes the lines that may no longer
+// watch since the last build (expired, disabled, deleted, password
+// changed) and closes the sessions on channels their line may no longer
+// watch (bouquets, adult mode: chanaccess.go). The main loop calls it every 5 s.
+func (e *Engine) Build(ctx context.Context) error {
+	e.build.Lock()
+	defer e.build.Unlock()
+	now := time.Now() // before the lines: a revocation after it is newer than this read
+	lines, owners, err := e.d.lines(ctx)
+	if err != nil {
+		return err
+	}
+	chans, err := e.d.channels(ctx)
+	if err != nil {
+		return err
+	}
+	confs, err := e.d.channelConfs(ctx)
+	if err != nil {
+		return err
+	}
+	bq, err := e.d.bouquetChannels(ctx)
+	if err != nil {
+		return err
+	}
+	playouts, homes, err := e.d.playoutLists(ctx)
+	if err != nil {
+		return err
+	}
+	provMax, err := e.d.providerLimits(ctx)
+	if err != nil {
+		return err
+	}
+	pools, err := e.d.providerPools(ctx, func(enc string) (string, error) {
+		if e.o.Box == nil {
+			return "", errors.New("no secret key")
+		}
+		return e.o.Box.Open(enc)
+	})
+	if err != nil {
+		return err
+	}
+	if e.o.Suspended != nil {
+		keep := lines[:0]
+		for _, l := range lines {
+			if o := owners[l.ID]; o == nil || !e.o.Suspended(*o) {
+				keep = append(keep, l)
+			}
+		}
+		lines = keep
+	}
+
+	// revocations: lines of the last build that may not watch any more
+	snap := make(map[int64]lineInfo, len(lines))
+	byLine := make(map[int64]line, len(lines))
+	lineOwner := make(map[int64]int64, len(lines))
+	for _, l := range lines {
+		snap[l.ID] = lineInfo{passHash: l.PassHash, maxConn: l.MaxConn}
+		byLine[l.ID] = l
+		if o := owners[l.ID]; o != nil {
+			lineOwner[l.ID] = *o
+		}
+	}
+	parents, err := e.d.resellerParents(ctx)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	e.lineOwner, e.parents = lineOwner, parents
+	prev := e.snapshot
+	e.snapshot, e.dirty, e.lastBuild = snap, false, now
+	e.mu.Unlock()
+	revoke := map[uint64]time.Time{}
+	for id, old := range prev {
+		if cur, ok := snap[id]; !ok || cur.passHash != old.passHash {
+			revoke[uint64(id)] = now
+		}
+	}
+	if len(revoke) > 0 {
+		e.revoke(revoke)
+	}
+
+	// the channel list (route sends each server the channels it carries)
+	live, adult := map[int64]bool{}, map[int64]bool{}
+	list := make([]uplink.Channel, 0, len(chans))
+	info := make(map[string]liveChannel, len(chans))
+	for _, c := range chans {
+		c.Home = homes[c.ID]
+		info[chanID(c.ID)] = c
+		live[c.ID] = true
+		adult[c.ID] = c.Adult
+		ch := uplink.Channel{ID: "c" + strconv.FormatInt(c.ID, 10), Num: uint64(c.ID)}
+		if isPlayout(c.Source) { // a 24/7 channel: its files (sources.go); no backups
+			if pl := playouts[c.ID]; pl != nil {
+				ch.Sources = []uplink.Source{{URL: playoutPrefix, Playout: pl}}
+			}
+		}
+		for i, u := range append([]string{c.Source}, c.Backups...) {
+			if isPlayout(u) {
+				break
+			}
+			if u == "" || len(ch.Sources) == 10 {
+				continue
+			}
+			s := uplink.Source{URL: u, UserAgent: c.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: c.provider(i)}
+			s.Pool = s.Provider != 0 && pools[s.Provider] != nil // its connection comes from the provider's pool (pool.go)
+			if c.Referer != "" {
+				s.Headers = map[string]string{"Referer": c.Referer}
+			}
+			for k, v := range sourceHeaders(c.Source, u, c.Headers) {
+				if s.Headers == nil {
+					s.Headers = map[string]string{}
+				}
+				s.Headers[k] = v
+			}
+			ch.Sources = append(ch.Sources, s)
+		}
+		applyOptions(&ch, c.Opts)
+		if len(ch.Sources) > 0 {
+			c.First = ch.Sources[0].Provider // an empty main source: the first backup's (providers.go)
+			info[ch.ID] = c
+			list = append(list, ch)
+		} else {
+			delete(info, ch.ID)
+		}
+	}
+
+	e.markChannels(list) // the fingerprint option (fingerprint.go)
+
+	e.vodModes(lines) // the lines on "variant" (vod.go)
+
+	e.mu.Lock()
+	e.applyPools(pools, provMax)
+	chanSrc := make(map[string][]uplink.Source, len(list))
+	for _, ch := range list {
+		chanSrc[ch.ID] = ch.Sources
+	}
+	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc = list, info, confs, provMax, chanSrc
+	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})
+	e.mu.Unlock()
+	for id, list := range denied {
+		if !e.hub.Send(id, uplink.Message{Type: uplink.MsgClose, Close: list}) {
+			e.log.Warn("closes of sessions on channels their line lost not sent", "lb", id, "sessions", len(list))
+		} else {
+			e.log.Info("sessions on channels their line lost closed", "lb", id, "sessions", len(list))
+		}
+	}
+	return nil
+}
+
+// loadRevoked takes the revocations of the last hour from before a restart
+// (saveRevocations), before the control port takes the first stream.
+func (e *Engine) loadRevoked(ctx context.Context) {
+	rev, err := e.d.loadRevocations(ctx, revokeKeep)
+	if err != nil {
+		e.log.Warn("revocations from before the restart not loaded", "err", err)
+		return
+	}
+	e.mu.Lock()
+	for ln, at := range rev {
+		if old, ok := e.revoked[ln]; !ok || at.After(old) {
+			e.revoked[ln] = at
+		}
+	}
+	e.mu.Unlock()
+	if len(rev) > 0 {
+		e.log.Info("revocations from before the restart loaded", "lines", len(rev))
+	}
+}
+
+// revoke tells every connected server that lines are revoked at once: their
+// sessions close and their tokens and cache entries from before are refused.
+func (e *Engine) revoke(lines map[uint64]time.Time) {
+	e.mu.Lock()
+	keep := e.tokens[:0]
+	for _, t := range e.tokens {
+		if _, gone := lines[t.line]; !gone {
+			keep = append(keep, t)
+		}
+	}
+	e.tokens = keep
+	now := time.Now()
+	for ln, at := range lines {
+		if old, ok := e.revoked[ln]; !ok || at.After(old) {
+			e.revoked[ln] = at
+		}
+	}
+	for ln, at := range e.revoked { // longer than any bridge (uplink.MaxBridge): no session from before is left
+		if now.Sub(at) > revokeKeep {
+			delete(e.revoked, ln)
+		}
+	}
+	e.mu.Unlock()
+	// kept in the database too: a server that reconnects after a restart of
+	// the panel gets them first of all, as without the restart (K-251)
+	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := e.d.saveRevocations(sctx, lines, revokeKeep); err != nil {
+		e.log.Warn("revocations not saved: a restart of the panel within the hour forgets them", "lines", len(lines), "err", err)
+	}
+	cancel()
+	ids := e.hub.Connected()
+	for _, id := range ids {
+		if !e.hub.Send(id, uplink.Message{Type: uplink.MsgRevoke, Revoke: lines}) {
+			e.log.Warn("revocation not sent (the server's queue is full)", "lb", id)
+		}
+	}
+	e.log.Info("lines revoked on the stream servers", "lines", len(lines), "servers", len(ids))
+}
+
+// listenLines revokes a line at once when the database says it changed
+// (trigger engine_line_changed: status, expiry, password, connections, delete).
+func (e *Engine) listenLines(ctx context.Context) {
+	for ctx.Err() == nil {
+		err := e.listenOnce(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		e.log.Warn("line changes not heard (the caches still catch them within 5 s)", "err", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+func (e *Engine) listenOnce(ctx context.Context) error {
+	conn, err := e.o.Pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "LISTEN engine_lines"); err != nil {
+		return err
+	}
+	defer func() {
+		c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(c, "UNLISTEN engine_lines")
+	}()
+	for {
+		n, err := conn.Conn().WaitForNotification(ctx)
+		if err != nil {
+			return err
+		}
+		id, err := strconv.ParseInt(n.Payload, 10, 64)
+		if err != nil {
+			continue
+		}
+		e.lineChanged(ctx, id)
+	}
+}
+
+// lineChanged revokes line id when it may no longer watch or its password
+// changed, and has the caches built on the next tick.
+func (e *Engine) lineChanged(ctx context.Context, id int64) {
+	var passHash, status string
+	var exp *time.Time
+	var owner *int64
+	var maxConn int
+	err := e.o.Pool.QueryRow(ctx, `SELECT password, status, exp_date, owner_id, CASE WHEN kind = 'restream' THEN 0 ELSE max_connections END
+		FROM users WHERE id = $1`, id).Scan(&passHash, &status, &exp, &owner, &maxConn)
+	gone := err != nil // deleted (or unreadable: revoking is the safe side)
+	if !gone {
+		gone = status == "disabled" || status == "banned" || (exp != nil && time.Now().After(*exp)) ||
+			(owner != nil && e.o.Suspended != nil && e.o.Suspended(*owner))
+	}
+	e.mu.Lock()
+	old, known := e.snapshot[id]
+	changed := known && old.passHash != passHash
+	if gone || changed {
+		delete(e.snapshot, id) // the next build does not revoke it again
+	}
+	if known && !gone && maxConn > 0 && (old.maxConn <= 0 || maxConn < old.maxConn) {
+		e.reconcileSoon(time.Now()) // a lower limit: the newest sessions over it close softly (after the next build)
+	}
+	e.dirty = true
+	e.mu.Unlock()
+	if known && (gone || changed) {
+		e.revoke(map[uint64]time.Time{uint64(id): time.Now()})
+	}
+}
+
+// ---- reconcile -----------------------------------------------------------
+
+// reconcile closes the newest sessions of lines over their limit, softly
+// (after the panel or a server was away: overshares, shares by an old view).
+func (e *Engine) reconcile(now time.Time) {
+	e.mu.Lock()
+	for id, l := range e.live {
+		if !l.connected && now.Sub(l.repAt) <= reportFresh && e.servers[id].Status == StatusActive {
+			e.reconcileSoon(now) // a server reports but its control stream is not back yet: wait for it
+			e.mu.Unlock()
+			return
+		}
+	}
+	var open []access.OpenSession
+	maxConn := map[uint64]int{}
+	stale := map[uint64]time.Time{} // lines that lost their access while the panel was away
+	for id, l := range e.live {
+		if !l.connected || now.Sub(l.repAt) > reportFresh {
+			continue
+		}
+		for _, s := range l.rep.Sessions {
+			if s.Line == PreviewLine {
+				continue // a staff preview: no line to limit or revoke
+			}
+			info, ok := e.snapshot[int64(s.Line)]
+			if !ok && e.snapshot != nil {
+				stale[s.Line] = now
+				continue
+			}
+			if !ok || info.maxConn <= 0 {
+				continue // no limit: nothing to close
+			}
+			if until, closing := e.closing[s.Session]; closing && now.Before(until) {
+				continue
+			}
+			maxConn[s.Line] = info.maxConn
+			open = append(open, access.OpenSession{Session: s.Session, LB: id, Line: s.Line, Started: s.Started})
+		}
+	}
+	for sid, until := range e.closing {
+		if now.After(until) {
+			delete(e.closing, sid)
+		}
+	}
+	// Prefer the most recent connection on reconnect, including across LBs.
+	replacements := e.reconnections(now, maxConn)
+	filtered := open[:0]
+	for _, s := range open {
+		if !replacements[s.LB][s.Session] {
+			filtered = append(filtered, s)
+		}
+	}
+	closes := access.Reconcile(filtered, maxConn, now)
+	byLB := map[uint32][]uplink.SessionClose{}
+	for id, old := range replacements {
+		for sid := range old {
+			byLB[id] = append(byLB[id], uplink.SessionClose{Session: sid, At: now})
+		}
+	}
+	for _, c := range closes {
+		at := c.At
+		if e.o.SoftClose != nil {
+			at = e.o.SoftClose(at)
+		}
+		e.closing[c.Session] = at.Add(2 * time.Minute)
+		byLB[c.LB] = append(byLB[c.LB], uplink.SessionClose{Session: c.Session, At: at})
+	}
+	e.mu.Unlock()
+	if len(stale) > 0 {
+		e.revoke(stale)
+	}
+	for id, list := range byLB {
+		if !e.hub.Send(id, uplink.Message{Type: uplink.MsgClose, Close: list}) {
+			e.log.Warn("soft closes not sent", "lb", id, "sessions", len(list))
+		}
+	}
+	if len(closes) > 0 {
+		e.log.Info("sessions over their line's limit close softly", "sessions", len(closes))
+	}
+}
+
+// ---- viewers ---------------------------------------------------------------
+
+// Play errors.
+var (
+	ErrNoServer = errors.New("streamlink: no stream server can take the viewer")
+	ErrBadIP    = errors.New("streamlink: the viewer's address is not an IP")
+)
+
+// PlayURL sends a viewer of line to channel: it checks the line's limit
+// (maxConn, 0: none) against the servers' reports and the tokens of the
+// last 30 s (sessions and tokens from the viewer's own address do not
+// count: a player that reconnects), picks a server by the distribution and
+// returns its play URL with a viewer token. limited is true when the line
+// has no connection left.
+func (e *Engine) PlayURL(ctx context.Context, lineID int64, maxConn int, ip string, ch int64, hls bool) (string, bool, error) {
+	if _, err := netip.ParseAddr(ip); err != nil {
+		return "", false, ErrBadIP
+	}
+	now := time.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	// a delayed channel plays from its recording on the timeshift server
+	only, refuse := e.delayTarget(chanID(ch), now)
+	if refuse {
+		return "", false, ErrNoServer
+	}
+	lb, tok, limited, err := e.issue(lineID, maxConn, ip, ch, only, now)
+	if errors.Is(err, ErrNoServer) && only != 0 && e.chanInfo[chanID(ch)].Rec.Fallback != "stop" {
+		// the timeshift server is full: live on another one, as when it is away
+		lb, tok, limited, err = e.issue(lineID, maxConn, ip, ch, 0, now)
+	}
+	if limited || err != nil {
+		return "", limited, err
+	}
+	ext := ".ts"
+	if hls {
+		ext = ".m3u8"
+	}
+	base, ok := e.playBase(ctx, lb, e.viewerOf(lineID, netip.MustParseAddr(ip).Unmap(), hls), now)
+	if !ok {
+		return "", false, ErrNoServer
+	}
+	return base + "/live/" + strconv.FormatInt(ch, 10) + ext + "?t=" + url.QueryEscape(tok), false, nil
+}
+
+// PreviewLine is the line of a staff preview's token: no line has id 0.
+// Its sessions are no viewers of a line (connections, statistics, limits).
+const PreviewLine = 0
+
+// PreviewURL is a channel's HLS address on one of its stream servers for
+// the panel's own preview (staff): a token of PreviewLine for the browser's
+// address, no limit.
+func (e *Engine) PreviewURL(ctx context.Context, ip string, ch int64) (string, error) {
+	if _, ok := playscheme.From(ctx); !ok {
+		ctx = playscheme.With(ctx, playscheme.Auto, playscheme.TLS) // a browser: HTTPS where the server has it (#192)
+	}
+	dest, _, err := e.PlayURL(ctx, PreviewLine, 0, ip, ch, true)
+	return dest, err
+}
+
+// issue checks the line's limit, picks a server of the channel (only that
+// one when only is not 0) and signs a viewer token for it (e.mu held).
+func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint32, now time.Time, archive ...bool) (uint32, string, bool, error) {
+	if e.moved() { // this panel moved to another server (#147): no viewers here
+		return 0, "", false, ErrMovedAway
+	}
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return 0, "", false, ErrBadIP
+	}
+	addr = addr.Unmap()
+	ln := uint64(lineID)
+	e.pruneTokens(now)
+	if e.overLimit(ln, addr, ch, maxConn, now) {
+		return 0, "", true, nil
+	}
+	if e.providerFull(ln, addr, ch, now) { // a Direct Stream viewer is a provider connection (providers.go)
+		return 0, "", false, ErrProviderFull
+	}
+	if e.poolFull(ch, now) { // the channel would start, and no account of its providers has room (pool.go)
+		return 0, "", false, ErrProviderFull
+	}
+	// only the servers that carry the channel (its list, its plan), in the
+	// channel's order
+	chID := chanID(ch)
+	country := e.viewerOf(lineID, addr, false).country
+	var targets []seed.Target
+	for _, id := range e.orders[chID] {
+		if (only != 0 && id != only) || !e.servable(id, chID, now) || !e.reachable(id, country, now) {
+			continue
+		}
+		l, s := e.live[id], e.servers[id]
+		if overBandwidth(s, l.rep) { // its bandwidth limit is reached (#145)
+			continue
+		}
+		viewers := l.rep.Viewers
+		for _, t := range e.tokens {
+			if t.lb == id && e.pending(t) {
+				viewers++
+			}
+		}
+		capacity := s.Capacity
+		if capacity <= 0 {
+			capacity = 1 << 30
+		}
+		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: capacity, Viewers: viewers})
+	}
+	dist := e.dists[chID]
+	if dist == "" {
+		dist = seed.Distribution(e.dist)
+	}
+	cur := e.cursors[uint64(ch)]
+	if cur == nil {
+		cur = &seed.Cursor{}
+		e.cursors[uint64(ch)] = cur
+	}
+	pick, ok := seed.Pick(dist, targets, cur)
+	if !ok {
+		return 0, "", false, ErrNoServer
+	}
+	lb := uint32(lbNum(pick))
+	return lb, e.sign(ln, ch, lb, addr, now, archive...), false, nil
+}
+
+// pruneTokens forgets the tokens that have expired (e.mu held).
+func (e *Engine) pruneTokens(now time.Time) {
+	keep := e.tokens[:0]
+	for _, t := range e.tokens {
+		if now.Sub(t.at) < grantWindow {
+			keep = append(keep, t)
+		}
+	}
+	e.tokens = keep
+}
+
+// pending: a token still on its way: no session of its line from its
+// address opened on its server since it was issued is in that server's
+// last report (e.mu held).
+func (e *Engine) pending(t issued) bool {
+	if t.nonce != 0 {
+		return !t.spent && time.Since(t.at) < access.TokenTTL
+	}
+	l := e.live[t.lb]
+	if l == nil {
+		return true
+	}
+	ip := t.ip.String()
+	for _, s := range l.rep.Sessions {
+		if s.Line == t.line && s.IP == ip && !s.Started.Before(t.at.Add(-access.ClockSkew)) {
+			return false
+		}
+	}
+	return true
+}
+
+// sign issues a token for line ln on server lb and remembers it (e.mu held).
+func (e *Engine) sign(ln uint64, ch int64, lb uint32, addr netip.Addr, now time.Time, archive ...bool) string {
+	var nb [8]byte
+	_, _ = rand.Read(nb[:])
+	tok := access.Sign(e.keys.Token, access.Claims{Archive: len(archive) > 0 && archive[0] && e.live[lb] != nil && e.live[lb].rep.Protocol >= 25, Line: ln, Channel: uint64(ch), LB: lb, IP: addr,
+		Expires: now.Add(access.TokenTTL).Truncate(time.Millisecond), Nonce: binary.BigEndian.Uint64(nb[:])})
+	e.tokens = append(e.tokens, issued{nonce: binary.BigEndian.Uint64(nb[:]), line: ln, ch: uint64(ch), lb: lb, ip: addr, at: now})
+	return tok
+}
+
+// overLimit: line ln has maxConn connections other than this one (channel
+// ch from addr), counting the servers' sessions and the tokens on their
+// way (e.mu held; e.tokens already pruned).
+func (e *Engine) overLimit(ln uint64, addr netip.Addr, ch int64, maxConn int, now time.Time) bool {
+	if maxConn <= 0 {
+		return false
+	}
+	n := 0
+	for _, l := range e.live {
+		if !l.connected || now.Sub(l.repAt) > reportFresh {
+			continue
+		}
+		for _, s := range l.rep.Sessions {
+			if s.Line == ln && !(s.IP == addr.String() && s.Channel == uint64(ch)) {
+				n++
+			}
+		}
+	}
+	for _, t := range e.tokens {
+		if t.line == ln && !(t.ip == addr && t.ch == uint64(ch)) && e.pending(t) {
+			n++
+		}
+	}
+	return n >= maxConn
+}
+
+func lbNum(s string) uint64 {
+	n, _ := strconv.ParseUint(s, 10, 32)
+	return n
+}
+
+// ---- servers (the admin API) ------------------------------------------------
+
+// NewCode returns a one-time enrollment code for server id (24 h).
+func (e *Engine) NewCode(ctx context.Context, id uint32) (string, error) {
+	s, err := e.d.server(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if s.Status == StatusCancelled || s.Role == RoleMain { // Main enrolls by itself (EnsureMain)
+		return "", errCancelled
+	}
+	return e.enroll.NewCode(id), nil
+}
+
+var errCancelled = errors.New("streamlink: the server is cancelled")
+
+// Cancel cancels a server: its certificate is refused from now on and it
+// stops every channel and viewer at once ("cancel server").
+func (e *Engine) Cancel(ctx context.Context, id uint32) error {
+	if err := e.d.cancel(ctx, id); err != nil {
+		return err
+	}
+	e.forget(id)
+	e.cancelLink(id)
+	return e.refresh(ctx)
+}
+
+// Remove deletes a server (cancelled first when it is still connected).
+func (e *Engine) Remove(ctx context.Context, id uint32) error {
+	if err := e.d.remove(ctx, id); err != nil {
+		return err
+	}
+	e.dropIPCert(ctx, id)
+	e.forget(id)
+	e.cancelLink(id)
+	return e.refresh(ctx)
+}
+
+// forget refuses a server's certificate at once, before the refresh.
+func (e *Engine) forget(id uint32) {
+	e.mu.Lock()
+	if s, ok := e.servers[id]; ok {
+		s.Status = StatusCancelled
+		e.servers[id] = s
+	}
+	e.mu.Unlock()
+}
+
+func (e *Engine) cancelLink(id uint32) {
+	if e.hub.Send(id, uplink.Message{Type: uplink.MsgCancel}) {
+		time.AfterFunc(2*time.Second, func() { e.hub.Drop(id) }) // after the message went out
+	} else {
+		e.hub.Drop(id)
+	}
+}
+
+// restartProtocol is the first protocol whose agents restart on Main's
+// request (uplink.MsgAgentRestart).
+const restartProtocol = 17
+
+var errNotConnected = errors.New("streamlink: the server is not connected")
+
+// RestartAgent asks a connected server's agent to restart itself (a new
+// process takes over its viewers, as an update does). errNotConnected
+// when it is away or its agent is older than protocol 17.
+func (e *Engine) RestartAgent(id uint32) error {
+	e.mu.Lock()
+	s, ok := e.servers[id]
+	up := false
+	if l := e.live[id]; l != nil {
+		up = l.connected && l.rep.Protocol >= restartProtocol
+	}
+	e.mu.Unlock()
+	if !ok {
+		return errNotFound
+	}
+	if s.Status == StatusCancelled {
+		return errCancelled
+	}
+	if !up {
+		return errNotConnected
+	}
+	if !e.hub.Send(id, uplink.Message{Type: uplink.MsgAgentRestart}) {
+		return errNotConnected
+	}
+	e.log.Info("agent restart sent", "server", id)
+	return nil
+}
+
+// ServerView is a server on the servers page.
+type ServerView struct {
+	Server
+	Connected bool `json:"connected"`
+	Enrolled  bool `json:"enrolled"`
+	// PlayAt is the play address in use: Main's own, else the panel's
+	// (withDefaults); a load balancer's play_url.
+	PlayAt string `json:"play_at"`
+	// Host is the server's load from its latest report (protocol 17, #143);
+	// nil: an older agent or no report.
+	Host *uplink.HostLoad `json:"host"`
+	// #145 (serverpage.go): its addresses with their countries, the used
+	// share of its fullest disk (nil: not reported, protocol 18), the live
+	// data it sends to viewers (bit/s) and, on the server page, the details.
+	IPs     []ServerIP    `json:"ips"`
+	DiskPct *float64      `json:"disk_pct"`
+	OutBps  int64         `json:"out_bps"`
+	Detail  *ServerDetail `json:"detail,omitempty"`
+	// #156: the round trip of the control stream's pings in milliseconds
+	// (protocol 19; nil: not connected, an older agent or no answer yet),
+	// and whether its agent is older than the panel (its protocol or its
+	// version).
+	PingMs *float64 `json:"ping_ms"`
+	Behind bool     `json:"behind"`
+	// #189: the network card speed in use (Mbit/s, 0: unknown) and where
+	// it comes from (NICManual, NICDetected; NICVirtual, NICIgnored: one
+	// was detected but is not used; "": unknown); the detected one is
+	// Host.NICMbps
+	NICEffective int    `json:"nic_effective_mbps"`
+	NICSource    string `json:"nic_source"`
+	// #183: every error the panel sees of the server (serverissues.go),
+	// and on the server page its certificate (#182).
+	Issues []ServerIssue `json:"issues"`
+	Cert   *CertView     `json:"cert,omitempty"`
+}
+
+// Servers lists the servers with their link state.
+func (e *Engine) Servers(ctx context.Context) ([]ServerView, error) {
+	list, err := e.d.servers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pc := e.playSnap()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]ServerView, 0, len(list))
+	for _, s := range list {
+		out = append(out, e.serverView(s, e.hub.Addr(s.ID), pc))
+	}
+	return out, nil
+}
+
+// Settings are the engine's settings.
+type Settings struct {
+	Distribution string `json:"distribution"` // weighted | strict_rr
+	LinkURL      string `json:"link_url"`
+	// BridgeMinutes (K-251): how long a server's running viewers play on
+	// once the panel is gone (0–10, default 5; 0: they end at once). New
+	// viewers are never admitted without the panel.
+	BridgeMinutes int `json:"bridge_minutes"`
+}
+
+// SettingsIn changes settings; nil fields stay as they are.
+type SettingsIn struct {
+	Distribution  *string `json:"distribution"`
+	BridgeMinutes *int    `json:"bridge_minutes"`
+}
+
+// GetSettings returns the settings.
+func (e *Engine) GetSettings() Settings {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return Settings{Distribution: e.dist, LinkURL: e.mainURL, BridgeMinutes: e.bridge}
+}
+
+// SetSettings changes the settings; a new bridge reaches every connected
+// server on the next tick.
+func (e *Engine) SetSettings(ctx context.Context, in SettingsIn) error {
+	if in.Distribution != nil {
+		switch seed.Distribution(*in.Distribution) {
+		case seed.Weighted, seed.StrictRR:
+		default:
+			return errBadSetting
+		}
+	}
+	if b := in.BridgeMinutes; b != nil && (*b < 0 || *b > int(uplink.MaxBridge/time.Minute)) {
+		return errBadSetting
+	}
+	if in.Distribution != nil {
+		if err := e.d.setSetting(ctx, settingDist, *in.Distribution); err != nil {
+			return err
+		}
+	}
+	if in.BridgeMinutes != nil {
+		if err := e.d.setSetting(ctx, settingBridge, strconv.Itoa(*in.BridgeMinutes)); err != nil {
+			return err
+		}
+	}
+	return e.refresh(ctx)
+}
+
+var errBadSetting = errors.New("streamlink: bad setting")
+
+// FromEnv starts the engine as the panel's environment sets it up:
+// ENGINE_LINK_ADDR (the control port, default ":8444"; "off": no engine)
+// and ENGINE_LINK_HOST (the name or IP the stream servers reach it at,
+// default the host of the panel's public URL); ENGINE_ACME_DIRECTORY, when
+// set, is the ACME CA of the play certificate instead of the one chosen in
+// the settings. Nil without an error when it is off.
+func FromEnv(ctx context.Context, o Options, publicURL string) (*Engine, error) {
+	o.LinkAddr = strings.TrimSpace(os.Getenv("ENGINE_LINK_ADDR"))
+	if o.LinkAddr == "off" {
+		return nil, nil
+	}
+	o.LinkHost = strings.TrimSpace(os.Getenv("ENGINE_LINK_HOST"))
+	o.ACMEDirectory = strings.TrimSpace(os.Getenv("ENGINE_ACME_DIRECTORY"))
+	o.PanelHTTPSIP = strings.TrimSpace(os.Getenv("PANEL_HTTPS_IP"))
+	o.CaddyCertDir = strings.TrimSpace(os.Getenv("CADDY_CERT_DIR"))
+	o.PanelDomain = strings.ToLower(strings.TrimSpace(os.Getenv("DOMAIN")))
+	o.PublicURL = publicURL
+	if o.LinkHost == "" {
+		if u, err := url.Parse(publicURL); err == nil {
+			o.LinkHost = u.Hostname()
+		}
+	}
+	e, err := New(o)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.Start(ctx); err != nil {
+		return nil, err
+	}
+	if err := e.EnsureMain(ctx); err != nil { // the panel's own server on the Servers page (#65)
+		e.log.Warn("the panel's own server is not on the Servers page", "err", err)
+	}
+	return e, nil
+}

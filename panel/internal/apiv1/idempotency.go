@@ -1,0 +1,174 @@
+package apiv1
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+)
+
+// Idempotency-Key (header) on v1 writes. The module builds it as
+// whmcs:<serviceid>:<action>:<invoiceid or timestamp>.
+//
+//   - first call: runs; a 2xx response is kept for 48 hours (store.IdempotencyTTL);
+//   - same key, same request (method, path, query, body): the kept response
+//     again, with Idempotent-Replayed: true – nothing runs, nothing is charged;
+//   - same key, other request: 422 idempotency_key_reused;
+//   - same key while the first call still runs: 409 idempotency_in_progress;
+//   - a call that fails (4xx, 5xx) is not kept: nothing changed, so the
+//     retry with the same key runs again (after topping up credits, say);
+//   - a 2xx response larger than 1 MB keeps its status and a short marker
+//     body instead (truncatedBody): the write happened, so the key is never
+//     released and a retry never runs it again;
+//   - a call that never finished (the panel stopped, the handler panicked)
+//     keeps answering 409 until the key expires: it may have charged, so it
+//     is never run a second time – the module finds the line by external_ref.
+//
+// Keys belong to the account: two accounts may use the same key.
+
+const (
+	idemHeader   = "Idempotency-Key"
+	maxIdemKey   = 200
+	maxKeptBody  = 1 << 20 // larger responses are kept as truncatedBody
+	replayHeader = "Idempotent-Replayed"
+)
+
+// truncatedBody is kept instead of a 2xx response larger than maxKeptBody:
+// the retry learns the write succeeded and reads the resource again.
+const truncatedBody = `{"idempotent_replay":"truncated","message":"The first response to this Idempotency-Key was larger than 1 MB and is not kept. The request succeeded; read the resource again."}`
+
+// validIdemKey: printable ASCII without spaces, 1–200 characters.
+func validIdemKey(k string) bool {
+	if k == "" || len(k) > maxIdemKey {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		if k[i] <= ' ' || k[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+// requestHash identifies a request for its key: method, path with query, body.
+func requestHash(r *http.Request, body []byte) string {
+	h := sha256.New()
+	io.WriteString(h, r.Method+" "+r.URL.RequestURI()+"\n")
+	h.Write(body)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// keeper passes the response through and keeps a copy of it.
+type keeper struct {
+	http.ResponseWriter
+	status int
+	buf    bytes.Buffer
+	over   bool
+}
+
+func (k *keeper) WriteHeader(code int) {
+	if k.status == 0 {
+		k.status = code
+	}
+	k.ResponseWriter.WriteHeader(code)
+}
+
+func (k *keeper) Write(b []byte) (int, error) {
+	if k.status == 0 {
+		k.status = http.StatusOK
+	}
+	if !k.over {
+		if k.buf.Len()+len(b) > maxKeptBody {
+			k.over, k.buf = true, bytes.Buffer{}
+		} else {
+			k.buf.Write(b)
+		}
+	}
+	return k.ResponseWriter.Write(b)
+}
+
+// idempotent wraps a v1 write (inside the guard: the principal is known).
+func (a *API) idempotent(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key := r.Header.Get(idemHeader)
+		if key == "" {
+			next(w, r)
+			return
+		}
+		if !validIdemKey(key) {
+			a.fail(w, r, http.StatusBadRequest, "error.idempotency_key_invalid")
+			return
+		}
+		var body []byte
+		if r.Body != nil {
+			b, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+			if err != nil || len(b) > maxBody {
+				a.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "request body too large")
+				return
+			}
+			body = b
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		account := adminauth.PrincipalFrom(r.Context()).ID()
+		hash := requestHash(r, body)
+		prev, claimed, err := a.st.ClaimIdempotency(r.Context(), account, key, hash)
+		if err != nil {
+			a.internal(w, r, err)
+			return
+		}
+		if !claimed {
+			a.replay(w, r, prev, hash)
+			return
+		}
+		// The outcome is saved even when the caller hung up meanwhile: that
+		// is exactly the retry this is for.
+		save := func(fn func(ctx context.Context) error) {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+			defer cancel()
+			if err := fn(ctx); err != nil {
+				a.log.Error("log.request_failed", "method", r.Method, "path", r.URL.Path, "error", "idempotency: "+err.Error())
+			}
+		}
+		release := func(ctx context.Context) error { return a.st.ReleaseIdempotency(ctx, account, key) }
+		k := &keeper{ResponseWriter: w}
+		next(k, r)
+		if k.status == 0 {
+			k.status = http.StatusOK
+		}
+		if k.status < 200 || k.status > 299 {
+			save(release)
+			return
+		}
+		ctype, body := k.Header().Get("Content-Type"), k.buf.Bytes()
+		if k.over {
+			ctype, body = "application/json", []byte(truncatedBody)
+		}
+		save(func(ctx context.Context) error {
+			return a.st.FinishIdempotency(ctx, account, key, k.status, ctype, body)
+		})
+	}
+}
+
+// replay answers a repeated key with the kept response.
+func (a *API) replay(w http.ResponseWriter, r *http.Request, prev *store.IdempotentResponse, hash string) {
+	switch {
+	case prev.RequestHash != hash:
+		a.fail(w, r, http.StatusUnprocessableEntity, "error.idempotency_key_reused")
+	case prev.Status == 0:
+		w.Header().Set("Retry-After", "5")
+		a.fail(w, r, http.StatusConflict, "error.idempotency_in_progress")
+	default:
+		if prev.ContentType != "" {
+			w.Header().Set("Content-Type", prev.ContentType)
+		}
+		w.Header().Set(replayHeader, "true")
+		w.WriteHeader(prev.Status)
+		_, _ = w.Write(prev.Body)
+	}
+}

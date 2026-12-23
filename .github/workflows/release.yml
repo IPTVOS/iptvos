@@ -1,0 +1,84 @@
+name: release
+# Publishes an IPTV OS 2.0 panel release (docs/release.md, #125). Only started
+# by hand (Actions › release › Run workflow, branch main) and only after the
+# owner approves the run in the environment "release" (required reviewer: the
+# owner). Nothing starts it by itself: no tag, push or schedule triggers.
+#
+#   version  2.0.0-beta.1 – built from main, published to the beta channel
+#   channel  beta (build, sign, check, publish) or stable (promote a version
+#            already published to beta; builds nothing)
+#
+# The ci job is ci.yml on this commit; the release job runs
+# scripts/release.sh <version> --publish --yes with the release key of the
+# secret RELEASE_SIGNING_KEY (a 0600 file in the runner's temp directory,
+# removed at the end whatever happened; never printed).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version (X.Y.Z or X.Y.Z-pre, with a section in panel/CHANGELOG.md)
+        required: true
+        type: string
+      channel:
+        description: beta (build and publish) or stable (promote a published version)
+        required: true
+        type: choice
+        options: [beta, stable]
+        default: beta
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Started from main with a valid version
+        env:
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::start the release from main (this run: $GITHUB_REF)"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::invalid version"; exit 1; }
+          [[ "$CHANNEL" =~ ^(beta|stable)$ ]] || { echo "::error::channel: beta or stable"; exit 1; }
+  ci:
+    needs: guard
+    if: inputs.channel == 'beta'
+    uses: ./.github/workflows/ci.yml
+  release:
+    needs: [guard, ci]
+    # stable builds nothing, so it needs no CI run; beta needs the ci job green
+    if: always() && needs.guard.result == 'success' && (needs.ci.result == 'success' || (inputs.channel == 'stable' && needs.ci.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: The commit the ci job tested is main
+        run: |
+          [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "::error::main moved since this run started – start the release again"; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: The signing key (from the secret; written to a 0600 file, never printed)
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "::error::the secret RELEASE_SIGNING_KEY is not set (docs/release.md)"; exit 1; }
+          (umask 077 && printf '%s\n' "$RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/release-signing.key")
+      - name: scripts/release.sh --publish
+        env:
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          GH_TOKEN: ${{ github.token }}
+          IPTVOS_RELEASE_CI_PASSED: ${{ inputs.channel == 'beta' && '1' || '' }}
+        run: scripts/release.sh "$VERSION" --channel "$CHANNEL" --publish --yes --key "$RUNNER_TEMP/release-signing.key"
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release-signing.key"

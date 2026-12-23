@@ -1,0 +1,1412 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// ---- nodes (load balancers / storage servers) ------------------------------------
+
+type Node struct {
+	ID         int             `json:"id"`
+	Name       string          `json:"name"`
+	APIURL     string          `json:"api_url"`
+	PublicURL  string          `json:"public_url"`
+	SecretEnc  string          `json:"-"`
+	Enabled    bool            `json:"enabled"`
+	LastSeenAt *time.Time      `json:"last_seen_at"`
+	Info       json.RawMessage `json:"info"`
+	LastError  string          `json:"last_error"`
+	CreatedAt  time.Time       `json:"created_at"`
+	// Set up and managed by the panel over SSH.
+	Managed     bool   `json:"managed"`
+	SSHHost     string `json:"ssh_host"`
+	SSHPort     int    `json:"ssh_port"`
+	SSHUser     string `json:"ssh_user"`
+	SSHHostKey  string `json:"-"`
+	Roots       string `json:"roots"` // "id=/path;…"
+	SetupStatus string `json:"setup_status"`
+	SetupLog    string `json:"setup_log"`
+	// StreamURL overrides where players reach the server's live channels
+	// ("" = the public URL with HTTPS, else port 8888 of its host).
+	StreamURL string `json:"stream_url"`
+	// Load balancing: preferred viewer countries (empty = everyone) and limits (0 = none).
+	Countries  []string `json:"countries"`
+	MaxViewers int      `json:"max_viewers"`
+	MaxMbps    int      `json:"max_mbps"`
+	// VOD: library folders run on this server (else live only).
+	VOD bool `json:"vod"`
+	// TSPassthrough: live TS without RTSP – the ingest writes MPEG-TS to the
+	// delivery's socket too, every stream copied (IPT-286).
+	TSPassthrough bool `json:"ts_passthrough"`
+}
+
+// nodeCols reads a server with its status (node_status: what its agent reported).
+const nodeCols = `SELECT id, name, api_url, public_url, secret_enc, enabled, last_seen_at, COALESCE(info, '{}'), COALESCE(last_error, ''), created_at,
+	managed, ssh_host, ssh_port, ssh_user, ssh_host_key, roots, setup_status, setup_log, stream_url, countries, max_viewers, max_mbps, vod, ts_passthrough
+	FROM nodes LEFT JOIN node_status ON node_status.node_id = nodes.id`
+
+func scanNode(row pgx.Row) (*Node, error) {
+	var n Node
+	if err := row.Scan(&n.ID, &n.Name, &n.APIURL, &n.PublicURL, &n.SecretEnc, &n.Enabled, &n.LastSeenAt, &n.Info, &n.LastError, &n.CreatedAt,
+		&n.Managed, &n.SSHHost, &n.SSHPort, &n.SSHUser, &n.SSHHostKey, &n.Roots, &n.SetupStatus, &n.SetupLog, &n.StreamURL, &n.Countries, &n.MaxViewers, &n.MaxMbps, &n.VOD, &n.TSPassthrough); err != nil {
+		return nil, mapErr(err)
+	}
+	return &n, nil
+}
+
+func (s *Store) ListNodes(ctx context.Context) ([]Node, error) {
+	rows, err := s.pool.Query(ctx, nodeCols+` ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Node{}
+	for rows.Next() {
+		n, err := scanNode(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *n)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) NodeByID(ctx context.Context, id int) (*Node, error) {
+	return scanNode(s.pool.QueryRow(ctx, nodeCols+` WHERE id = $1`, id))
+}
+
+type NodeInput struct {
+	Name       *string
+	APIURL     *string
+	PublicURL  *string
+	SecretEnc  *string
+	Enabled    *bool
+	StreamURL  *string
+	Countries  *[]string
+	MaxViewers *int
+	MaxMbps    *int
+	// TSPassthrough: see Node.
+	TSPassthrough *bool
+}
+
+func (s *Store) CreateNode(ctx context.Context, in NodeInput) (*Node, error) {
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
+	var id int
+	if err := s.pool.QueryRow(ctx, `INSERT INTO nodes (name, api_url, public_url, secret_enc, enabled, stream_url) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+		deref(in.Name), deref(in.APIURL), deref(in.PublicURL), deref(in.SecretEnc), enabled, deref(in.StreamURL)).Scan(&id); err != nil {
+		return nil, mapErr(err)
+	}
+	return s.NodeByID(ctx, id)
+}
+
+func (s *Store) UpdateNode(ctx context.Context, id int, in NodeInput) (*Node, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE nodes SET name = COALESCE($2, name), api_url = COALESCE($3, api_url),
+		public_url = COALESCE($4, public_url), secret_enc = COALESCE($5, secret_enc), enabled = COALESCE($6, enabled),
+		stream_url = COALESCE($7, stream_url), countries = COALESCE($8, countries), max_viewers = COALESCE($9, max_viewers),
+		max_mbps = COALESCE($10, max_mbps), ts_passthrough = COALESCE($11, ts_passthrough) WHERE id = $1`,
+		id, in.Name, in.APIURL, in.PublicURL, in.SecretEnc, in.Enabled, in.StreamURL, in.Countries, in.MaxViewers, in.MaxMbps, in.TSPassthrough)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return s.NodeByID(ctx, id)
+}
+
+func (s *Store) DeleteNode(ctx context.Context, id int) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM nodes WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// NodeChecked stores the result of a health check (info on success).
+func (s *Store) NodeChecked(ctx context.Context, id int, info []byte, errMsg string) error {
+	if errMsg != "" {
+		_, err := s.pool.Exec(ctx, `INSERT INTO node_status (node_id, last_error) VALUES ($1, $2)
+			ON CONFLICT (node_id) DO UPDATE SET last_error = EXCLUDED.last_error`, id, errMsg)
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO node_status (node_id, info, last_error, last_seen_at) VALUES ($1, $2, '', now())
+		ON CONFLICT (node_id) DO UPDATE SET info = EXCLUDED.info, last_error = '', last_seen_at = now()`, id, info)
+	return err
+}
+
+// ---- libraries and roots ---------------------------------------------------------------
+
+type Library struct {
+	ID         int       `json:"id"`
+	Name       string    `json:"name"`
+	Kind       string    `json:"kind"`
+	Source     string    `json:"source"`      // files (scanned folders on servers) | remote (URLs; migration 0124)
+	RemoteMode string    `json:"remote_mode"` // remote: direct (the player fetches the URL) | relay (through the panel; migration 0125)
+	Language   string    `json:"language"`
+	Prefix     string    `json:"prefix"`
+	Enabled    bool      `json:"enabled"`
+	SortOrder  int       `json:"sort_order"`
+	CreatedAt  time.Time `json:"created_at"`
+	Items      int       `json:"items"`
+	Files      int       `json:"files"`
+	Bytes      int64     `json:"bytes"`
+	Pending    int       `json:"pending_metadata"`
+	Unmatched  int       `json:"unmatched_files"`
+	BouquetIDs []int     `json:"bouquet_ids"`
+	Convert    string    `json:"convert"`    // off | keep | replace: files to MP4 on the load balancer
+	ScanEvery  int       `json:"scan_every"` // hours between folder scans; 0 = by hand and after downloads only
+	ScanHour   int       `json:"scan_hour"`  // with scan_every 24: the hour of the day (server time); -1 = any
+	// how its titles are grouped for the players (automatic categories, migration 0110)
+	CatMode   string      `json:"cat_mode"`   // genre | years | genre_years | off
+	CatSmart  []string    `json:"cat_smart"`  // smart rows (store.SmartRows)
+	CatYears  []YearRange `json:"cat_years"`  // year ranges; empty = DefaultYears
+	CatPrefix bool        `json:"cat_prefix"` // category names start with the library prefix
+	CatGenres int         `json:"cat_genres"` // genre categories per title (its first ones); 0 = all
+	CatMin    int         `json:"cat_min"`    // titles a genre needs for a category
+	Adult     bool        `json:"adult"`      // XXX content: adult for every line, no TMDB, no requests
+}
+
+// The counters come from one pass over the items and one over the files per
+// library (the list is polled every 10 s; five separate scans added up).
+const libraryCols = `SELECT l.id, l.name, l.kind, l.source, l.remote_mode, l.language, l.prefix, l.enabled, l.sort_order, l.created_at,
+	COALESCE(it.n, 0), COALESCE(fl.n, 0), COALESCE(fl.bytes, 0), COALESCE(it.pending, 0), COALESCE(fl.unmatched, 0),
+	COALESCE((SELECT array_agg(bl.bouquet_id ORDER BY bl.bouquet_id) FROM bouquet_libraries bl WHERE bl.library_id = l.id), '{}'),
+	l.convert, l.scan_every, l.scan_hour, l.cat_mode, l.cat_smart, l.cat_years, l.cat_prefix, l.cat_genres, l.cat_min, l.adult
+	FROM vod_libraries l
+	LEFT JOIN LATERAL (SELECT count(*) AS n, count(*) FILTER (WHERE i.metadata_at IS NULL) AS pending
+		FROM vod_items i WHERE i.library_id = l.id) it ON true
+	LEFT JOIN LATERAL (SELECT count(*) AS n, COALESCE(sum(f.size), 0)::bigint AS bytes, count(*) FILTER (WHERE f.item_id IS NULL OR (l.kind = 'series' AND f.episode_id IS NULL)) AS unmatched
+		FROM vod_files f LEFT JOIN vod_roots r ON r.id = f.root_id LEFT JOIN vod_items fi ON fi.id = f.item_id
+		WHERE COALESCE(r.library_id, fi.library_id) = l.id) fl ON true`
+
+func scanLibrary(row pgx.Row) (*Library, error) {
+	var l Library
+	var bq []int32
+	var years []byte
+	if err := row.Scan(&l.ID, &l.Name, &l.Kind, &l.Source, &l.RemoteMode, &l.Language, &l.Prefix, &l.Enabled, &l.SortOrder, &l.CreatedAt,
+		&l.Items, &l.Files, &l.Bytes, &l.Pending, &l.Unmatched, &bq, &l.Convert, &l.ScanEvery, &l.ScanHour, &l.CatMode, &l.CatSmart, &years, &l.CatPrefix, &l.CatGenres, &l.CatMin, &l.Adult); err != nil {
+		return nil, mapErr(err)
+	}
+	_ = json.Unmarshal(years, &l.CatYears)
+	if l.CatSmart == nil {
+		l.CatSmart = []string{}
+	}
+	if l.CatYears == nil {
+		l.CatYears = []YearRange{}
+	}
+	l.BouquetIDs = make([]int, len(bq))
+	for i, b := range bq {
+		l.BouquetIDs[i] = int(b)
+	}
+	return &l, nil
+}
+
+func (s *Store) ListLibraries(ctx context.Context) ([]Library, error) {
+	rows, err := s.pool.Query(ctx, libraryCols+` ORDER BY l.sort_order, l.name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Library{}
+	for rows.Next() {
+		l, err := scanLibrary(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *l)
+	}
+	return out, rows.Err()
+}
+
+// LibraryLanguage is the metadata language of the first enabled library of a kind ("" without one).
+func (s *Store) LibraryLanguage(ctx context.Context, kind string) (string, error) {
+	var lang string
+	err := s.pool.QueryRow(ctx, `SELECT language FROM vod_libraries WHERE kind = $1 AND enabled ORDER BY sort_order, id LIMIT 1`, kind).Scan(&lang)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return lang, err
+}
+
+func (s *Store) LibraryByID(ctx context.Context, id int) (*Library, error) {
+	return scanLibrary(s.pool.QueryRow(ctx, libraryCols+` WHERE l.id = $1`, id))
+}
+
+type LibraryInput struct {
+	Name       *string
+	Kind       *string
+	Source     *string // on creation: files (default) | remote
+	RemoteMode *string // remote libraries: direct | relay | servers
+	Language   *string
+	Prefix     *string
+	Enabled    *bool
+	SortOrder  *int
+	BouquetIDs *[]int
+	Convert    *string
+	ScanEvery  *int
+	ScanHour   *int
+	CatMode    *string
+	CatSmart   *[]string
+	CatYears   *[]YearRange
+	CatPrefix  *bool
+	CatGenres  *int
+	CatMin     *int
+	Adult      *bool
+}
+
+func (s *Store) SaveLibrary(ctx context.Context, id int, in LibraryInput) (*Library, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if id == 0 {
+		enabled, sort := true, 0
+		if in.Enabled != nil {
+			enabled = *in.Enabled
+		}
+		if in.SortOrder != nil {
+			sort = *in.SortOrder
+		}
+		lang := "de-DE"
+		if in.Language != nil {
+			lang = *in.Language
+		}
+		conv := "off"
+		if in.Convert != nil {
+			conv = *in.Convert
+		}
+		every, hour := 12, -1
+		if deref(in.Kind) == "series" {
+			every = 6
+		}
+		if in.ScanEvery != nil {
+			every = *in.ScanEvery
+		}
+		if in.ScanHour != nil {
+			hour = *in.ScanHour
+		}
+		source := "files"
+		if in.Source != nil && *in.Source != "" {
+			source = *in.Source
+		}
+		if source == "remote" { // nothing to scan or convert
+			every, conv = 0, "off"
+		}
+		mode := "direct"
+		if in.RemoteMode != nil && *in.RemoteMode != "" {
+			mode = *in.RemoteMode
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO vod_libraries (name, kind, language, prefix, enabled, sort_order, convert, scan_every, scan_hour, source, remote_mode)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`, deref(in.Name), deref(in.Kind), lang, deref(in.Prefix), enabled, sort, conv, every, hour, source, mode).Scan(&id); err != nil {
+			return nil, mapErr(err)
+		}
+	} else {
+		tag, err := tx.Exec(ctx, `UPDATE vod_libraries SET name = COALESCE($2, name), language = COALESCE($3, language),
+			prefix = COALESCE($4, prefix), enabled = COALESCE($5, enabled), sort_order = COALESCE($6, sort_order),
+			convert = COALESCE($7, convert),
+			scan_every = COALESCE($8, scan_every), scan_hour = COALESCE($9, scan_hour),
+			cat_mode = COALESCE($10, cat_mode), cat_smart = COALESCE($11, cat_smart), cat_years = COALESCE($12, cat_years), cat_prefix = COALESCE($13, cat_prefix),
+			cat_genres = COALESCE($14, cat_genres), cat_min = COALESCE($15, cat_min), remote_mode = COALESCE($16, remote_mode)
+			WHERE id = $1`,
+			id, in.Name, in.Language, in.Prefix, in.Enabled, in.SortOrder, in.Convert, in.ScanEvery, in.ScanHour,
+			in.CatMode, in.CatSmart, yearsJSON(in.CatYears), in.CatPrefix, in.CatGenres, in.CatMin, in.RemoteMode)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil, ErrNotFound
+		}
+	}
+	if in.Adult != nil {
+		if _, err := tx.Exec(ctx, `UPDATE vod_libraries SET adult = $2 WHERE id = $1`, id, *in.Adult); err != nil {
+			return nil, mapErr(err)
+		}
+	}
+	if in.BouquetIDs != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM bouquet_libraries WHERE library_id = $1`, id); err != nil {
+			return nil, err
+		}
+		ids := make([]int32, len(*in.BouquetIDs))
+		for i, b := range *in.BouquetIDs {
+			ids[i] = int32(b)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO bouquet_libraries (bouquet_id, library_id) SELECT unnest($2::int[]), $1 ON CONFLICT DO NOTHING`, id, ids); err != nil {
+			return nil, mapErr(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.LibraryByID(ctx, id)
+}
+
+func yearsJSON(y *[]YearRange) *string {
+	if y == nil {
+		return nil
+	}
+	b, _ := json.Marshal(*y)
+	v := string(b)
+	return &v
+}
+
+func (s *Store) DeleteLibrary(ctx context.Context, id int) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM vod_libraries WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+type VODRoot struct {
+	ID         int             `json:"id"`
+	LibraryID  int             `json:"library_id"`
+	NodeID     int             `json:"node_id"`
+	NodeName   string          `json:"node_name"`
+	Root       string          `json:"root"`
+	LastScanAt *time.Time      `json:"last_scan_at"`
+	ScanMS     int             `json:"scan_ms"`
+	FileCount  int             `json:"file_count"`
+	TotalBytes int64           `json:"total_bytes"`
+	ScanError  string          `json:"scan_error"`
+	Kind       string          `json:"kind"`      // of the library
+	LastScan   json.RawMessage `json:"last_scan"` // the last scan's report (vod.ScanStatus)
+}
+
+const rootCols = `SELECT r.id, r.library_id, r.node_id, n.name, r.root, r.last_scan_at, r.scan_ms, r.file_count, r.total_bytes, r.scan_error, l.kind, r.last_scan
+	FROM vod_roots r JOIN nodes n ON n.id = r.node_id JOIN vod_libraries l ON l.id = r.library_id`
+
+func (s *Store) queryRoots(ctx context.Context, where string, args ...any) ([]VODRoot, error) {
+	rows, err := s.pool.Query(ctx, rootCols+where+` ORDER BY n.name, r.root`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []VODRoot{}
+	for rows.Next() {
+		var r VODRoot
+		if err := rows.Scan(&r.ID, &r.LibraryID, &r.NodeID, &r.NodeName, &r.Root, &r.LastScanAt, &r.ScanMS, &r.FileCount, &r.TotalBytes, &r.ScanError, &r.Kind, &r.LastScan); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListRoots(ctx context.Context) ([]VODRoot, error) { return s.queryRoots(ctx, "") }
+
+func (s *Store) RootByID(ctx context.Context, id int) (*VODRoot, error) {
+	list, err := s.queryRoots(ctx, ` WHERE r.id = $1`, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, ErrNotFound
+	}
+	return &list[0], nil
+}
+
+func (s *Store) AddRoot(ctx context.Context, libraryID, nodeID int, root string) (*VODRoot, error) {
+	var id int
+	if err := s.pool.QueryRow(ctx, `INSERT INTO vod_roots (library_id, node_id, root) VALUES ($1, $2, $3) RETURNING id`,
+		libraryID, nodeID, root).Scan(&id); err != nil {
+		return nil, mapErr(err)
+	}
+	return s.RootByID(ctx, id)
+}
+
+func (s *Store) DeleteRoot(ctx context.Context, id int) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM vod_roots WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SaveScanReport keeps the report of a folder's last scan (only the last one).
+func (s *Store) SaveScanReport(ctx context.Context, id int, report []byte) error {
+	_, err := s.pool.Exec(ctx, `UPDATE vod_roots SET last_scan = $2 WHERE id = $1`, id, report)
+	return err
+}
+
+// RootUnmatched counts a folder's files that could not be put under a title.
+func (s *Store) RootUnmatched(ctx context.Context, id int) int {
+	var n int
+	_ = s.pool.QueryRow(ctx, `SELECT count(*) FROM vod_files f JOIN vod_roots r ON r.id = f.root_id JOIN vod_libraries l ON l.id = r.library_id
+		WHERE f.root_id = $1 AND (f.item_id IS NULL OR (l.kind = 'series' AND f.episode_id IS NULL))`, id).Scan(&n)
+	return n
+}
+
+func (s *Store) RootScanned(ctx context.Context, id int, ms, files int, bytes int64, errMsg string) error {
+	if errMsg != "" {
+		_, err := s.pool.Exec(ctx, `UPDATE vod_roots SET scan_error = $2, last_scan_at = now() WHERE id = $1`, id, errMsg)
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE vod_roots SET last_scan_at = now(), scan_ms = $2, file_count = $3, total_bytes = $4, scan_error = '' WHERE id = $1`,
+		id, ms, files, bytes)
+	return err
+}
+
+// ---- scanning -------------------------------------------------------------------------
+
+type KnownFile struct {
+	ID    int64
+	Size  int64
+	MTime int64
+}
+
+// RootFiles returns what the database knows about a root (rel path -> file).
+func (s *Store) RootFiles(ctx context.Context, rootID int) (map[string]KnownFile, error) {
+	rows, err := s.pool.Query(ctx, `SELECT rel_path, id, size, mtime FROM vod_files WHERE root_id = $1`, rootID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]KnownFile{}
+	for rows.Next() {
+		var p string
+		var k KnownFile
+		if err := rows.Scan(&p, &k.ID, &k.Size, &k.MTime); err != nil {
+			return nil, err
+		}
+		out[p] = k
+	}
+	return out, rows.Err()
+}
+
+// ScannedFile is a new or changed file with its parsed name.
+type ScannedFile struct {
+	RelPath    string
+	Size       int64
+	MTime      int64
+	Folder     string // "" = could not be grouped (unmatched)
+	Title      string
+	Year       int
+	TMDB       int
+	IMDB       string
+	TVDB       int
+	Season     int // -1 = not an episode
+	Episode    int
+	EpTitle    string // XXX scenes: the name and the date, from the file (no TMDB)
+	EpDate     *time.Time
+	Resolution int
+	Quality    string
+	Codec      string
+	HDR        bool
+	Group      string
+	Container  string
+}
+
+// DisableAdultLibraries switches off the libraries Adult Content made: the
+// module is no longer part of the panel, their files and titles stay.
+func (s *Store) DisableAdultLibraries(ctx context.Context) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE vod_libraries SET enabled = false WHERE adult AND enabled`)
+	if err == nil && tag.RowsAffected() > 0 {
+		s.lists.invalidate()
+	}
+	return err
+}
+
+// LibraryItemTitles: the titles of a library in name order (Adult Scenes: its studios).
+func (s *Store) LibraryItemTitles(ctx context.Context, libraryID int) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT title FROM vod_items WHERE library_id = $1 AND title <> '' ORDER BY title`, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// ItemsNeedNoMetadata: titles that get none (Adult Content without a TMDB id: from the file names).
+func (s *Store) ItemsNeedNoMetadata(ctx context.Context, libraryID int) error {
+	_, err := s.pool.Exec(ctx, `UPDATE vod_items SET metadata_at = now() WHERE library_id = $1 AND metadata_at IS NULL AND COALESCE(tmdb_id, 0) <= 0`, libraryID)
+	return err
+}
+
+// DeleteFiles removes files that disappeared from disk.
+func (s *Store) DeleteFiles(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `DELETE FROM vod_files WHERE id = ANY($1)`, ids)
+	return err
+}
+
+// UpsertScanned writes a batch of new / changed files of one root, creating
+// movies, series and episodes as needed. Returns how many items were new.
+func (s *Store) UpsertScanned(ctx context.Context, root *VODRoot, files []ScannedFile) (int, error) {
+	if len(files) == 0 {
+		return 0, nil
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+
+	// 1) items (one per folder)
+	type item struct {
+		title, imdb    string
+		year, tmdb, tv int
+	}
+	byFolder := map[string]item{}
+	for _, f := range files {
+		if f.Folder != "" {
+			if _, ok := byFolder[f.Folder]; !ok {
+				byFolder[f.Folder] = item{f.Title, f.IMDB, f.Year, f.TMDB, f.TVDB}
+			}
+		}
+	}
+	folders := make([]string, 0, len(byFolder))
+	titles, imdbs := []string{}, []string{}
+	years, tmdbs, tvdbs := []int32{}, []int32{}, []int32{}
+	for k, v := range byFolder {
+		folders = append(folders, k)
+		titles = append(titles, v.title)
+		imdbs = append(imdbs, v.imdb)
+		years = append(years, int32(v.year))
+		tmdbs = append(tmdbs, int32(v.tmdb))
+		tvdbs = append(tvdbs, int32(v.tv))
+	}
+	itemIDs := map[string]int64{}
+	created := 0
+	if len(folders) > 0 {
+		rows, err := tx.Query(ctx, `
+			INSERT INTO vod_items (library_id, kind, folder, title, year, tmdb_id, imdb_id, tvdb_id)
+			SELECT $1, $2, f, t, NULLIF(y, 0), NULLIF(tm, 0), im, NULLIF(tv, 0)
+			FROM unnest($3::text[], $4::text[], $5::int[], $6::int[], $7::text[], $8::int[]) AS x(f, t, y, tm, im, tv)
+			ON CONFLICT (library_id, folder) DO UPDATE SET updated_at = now(),
+				tmdb_id = CASE WHEN EXCLUDED.tmdb_id < 0 THEN EXCLUDED.tmdb_id ELSE vod_items.tmdb_id END -- a studio scanned before it had its stand-in id
+			RETURNING id, folder, (xmax = 0)`, root.LibraryID, root.Kind, folders, titles, years, tmdbs, imdbs, tvdbs)
+		if err != nil {
+			return 0, mapErr(err)
+		}
+		for rows.Next() {
+			var id int64
+			var folder string
+			var inserted bool
+			if err := rows.Scan(&id, &folder, &inserted); err != nil {
+				rows.Close()
+				return 0, err
+			}
+			itemIDs[folder] = id
+			if inserted {
+				created++
+			}
+		}
+		rows.Close()
+	}
+
+	// 2) episodes
+	episodeIDs := map[[3]int64]int64{}
+	if root.Kind == "series" {
+		var eItems []int64
+		var eSeasons, eNums []int32
+		seen := map[[3]int64]bool{}
+		for _, f := range files {
+			id, ok := itemIDs[f.Folder]
+			if !ok || f.Season < 0 || f.Episode < 0 {
+				continue
+			}
+			k := [3]int64{id, int64(f.Season), int64(f.Episode)}
+			if !seen[k] {
+				seen[k] = true
+				eItems = append(eItems, id)
+				eSeasons = append(eSeasons, int32(f.Season))
+				eNums = append(eNums, int32(f.Episode))
+			}
+		}
+		if len(eItems) > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO vod_episodes (item_id, season, episode)
+				SELECT * FROM unnest($1::bigint[], $2::int[], $3::int[]) ON CONFLICT DO NOTHING`, eItems, eSeasons, eNums); err != nil {
+				return 0, err
+			}
+			rows, err := tx.Query(ctx, `SELECT id, item_id, season, episode FROM vod_episodes WHERE item_id = ANY($1)`, eItems)
+			if err != nil {
+				return 0, err
+			}
+			for rows.Next() {
+				var id, item int64
+				var se, ep int
+				if err := rows.Scan(&id, &item, &se, &ep); err != nil {
+					rows.Close()
+					return 0, err
+				}
+				episodeIDs[[3]int64{item, int64(se), int64(ep)}] = id
+			}
+			rows.Close()
+			for _, f := range files {
+				if f.EpTitle == "" {
+					continue
+				}
+				if id, ok := episodeIDs[[3]int64{itemIDs[f.Folder], int64(f.Season), int64(f.Episode)}]; ok {
+					if _, err := tx.Exec(ctx, `UPDATE vod_episodes SET title = $2, air_date = $3 WHERE id = $1`, id, f.EpTitle, f.EpDate); err != nil {
+						return 0, err
+					}
+				}
+			}
+		}
+	}
+
+	// 3) files
+	n := len(files)
+	paths, quals, codecs, groups, conts := make([]string, n), make([]string, n), make([]string, n), make([]string, n), make([]string, n)
+	sizes, mtimes, items, eps := make([]int64, n), make([]int64, n), make([]int64, n), make([]int64, n)
+	res := make([]int32, n)
+	hdrs := make([]bool, n)
+	for i, f := range files {
+		paths[i], sizes[i], mtimes[i] = f.RelPath, f.Size, f.MTime
+		items[i] = itemIDs[f.Folder]
+		eps[i] = episodeIDs[[3]int64{items[i], int64(f.Season), int64(f.Episode)}]
+		res[i], quals[i], codecs[i], hdrs[i], groups[i], conts[i] = int32(f.Resolution), f.Quality, f.Codec, f.HDR, f.Group, f.Container
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO vod_files (root_id, rel_path, size, mtime, item_id, episode_id, resolution, quality, codec, hdr, release_group, container)
+		SELECT $1, p, s, m, NULLIF(i, 0), NULLIF(e, 0), r, q, c, h, g, ct
+		FROM unnest($2::text[], $3::bigint[], $4::bigint[], $5::bigint[], $6::bigint[], $7::int[], $8::text[], $9::text[], $10::bool[], $11::text[], $12::text[])
+		     AS x(p, s, m, i, e, r, q, c, h, g, ct)
+		ON CONFLICT (root_id, rel_path) DO UPDATE SET size = EXCLUDED.size, mtime = EXCLUDED.mtime, item_id = EXCLUDED.item_id,
+			episode_id = EXCLUDED.episode_id, resolution = EXCLUDED.resolution, quality = EXCLUDED.quality, codec = EXCLUDED.codec,
+			hdr = EXCLUDED.hdr, release_group = EXCLUDED.release_group, container = EXCLUDED.container`,
+		root.ID, paths, sizes, mtimes, items, eps, res, quals, codecs, hdrs, groups, conts); err != nil {
+		return 0, mapErr(err)
+	}
+	return created, tx.Commit(ctx)
+}
+
+// CleanupLibrary drops movies / series / episodes that no longer have files.
+func (s *Store) CleanupLibrary(ctx context.Context, libraryID int) (int64, error) {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM vod_episodes e USING vod_items i
+		WHERE e.item_id = i.id AND i.library_id = $1 AND NOT EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id)`, libraryID); err != nil {
+		return 0, err
+	}
+	tag, err := s.pool.Exec(ctx, `DELETE FROM vod_items i WHERE i.library_id = $1
+		AND NOT EXISTS (SELECT 1 FROM vod_files f WHERE f.item_id = i.id)`, libraryID)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// ---- metadata ----------------------------------------------------------------------------
+
+type PendingItem struct {
+	ID       int64
+	Kind     string
+	Title    string
+	Year     int
+	TMDB     int
+	IMDB     string
+	TVDB     int
+	Language string
+}
+
+func (s *Store) PendingMetadata(ctx context.Context, limit int) ([]PendingItem, error) {
+	// the language: the title's category's (#516; "DE Movies" → de-DE), else
+	// the library's; an adult library always fetches in its own (en-US)
+	rows, err := s.pool.Query(ctx, `SELECT i.id, i.kind, i.title, COALESCE(i.year, 0), COALESCE(i.tmdb_id, 0), i.imdb_id, COALESCE(i.tvdb_id, 0),
+			CASE WHEN l.adult THEN l.language ELSE COALESCE(NULLIF(c.content_language, ''), l.language) END
+		FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
+		LEFT JOIN vod_item_categories ic ON ic.item_id = i.id LEFT JOIN categories c ON c.id = ic.category_id
+		WHERE i.metadata_at IS NULL AND (NOT l.adult OR i.tmdb_id > 0) AND (i.metadata_error = '' OR i.updated_at < now() - interval '15 minutes')
+		ORDER BY i.metadata_queued, i.id LIMIT $1`, limit) // new titles before a scan started by hand
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PendingItem
+	for rows.Next() {
+		var p PendingItem
+		if err := rows.Scan(&p.ID, &p.Kind, &p.Title, &p.Year, &p.TMDB, &p.IMDB, &p.TVDB, &p.Language); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+type ItemMetadata struct {
+	TMDB          int
+	IMDB          string
+	TVDB          int
+	Title         string
+	OriginalTitle string
+	Year          int
+	Overview      string
+	Poster        string
+	Backdrop      string
+	Genres        []string
+	GenreIDs      []int
+	Rating        float32
+	Runtime       int
+	ReleaseDate   *time.Time
+	Actors        string
+	Director      string
+	Trailer       string
+}
+
+func (s *Store) SaveItemMetadata(ctx context.Context, id int64, m ItemMetadata) error {
+	_, err := s.pool.Exec(ctx, `UPDATE vod_items SET tmdb_id = NULLIF($2, 0), imdb_id = $3, tvdb_id = COALESCE(NULLIF($4, 0), tvdb_id),
+		title = $5, original_title = $6, year = COALESCE(NULLIF($7, 0), year), overview = $8, poster = $9, backdrop = $10,
+		genres = $11, rating = $12, runtime = $13, release_date = $14, actors = $15, director = $16, trailer = $17,
+		genre_ids = COALESCE($18::int[], '{}'), metadata_at = now(), metadata_error = '', metadata_queued = false, updated_at = now() WHERE id = $1`,
+		id, m.TMDB, m.IMDB, m.TVDB, m.Title, m.OriginalTitle, m.Year, m.Overview, m.Poster, m.Backdrop,
+		m.Genres, m.Rating, m.Runtime, m.ReleaseDate, m.Actors, m.Director, m.Trailer, m.GenreIDs)
+	return err
+}
+
+// ItemMetadataFailed is final (no match): the item is not tried again until reset.
+func (s *Store) ItemMetadataFailed(ctx context.Context, id int64, msg string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE vod_items SET metadata_at = now(), metadata_error = $2, metadata_queued = false WHERE id = $1`, id, msg)
+	return err
+}
+
+// ItemMetadataRetry keeps the item pending after a temporary TMDB error; the
+// text is shown, and PendingMetadata leaves it alone for a while (updated_at).
+func (s *Store) ItemMetadataRetry(ctx context.Context, id int64, msg string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE vod_items SET metadata_error = $2, updated_at = now() WHERE id = $1`, id, msg)
+	return err
+}
+
+// ResetMetadata queues items for a new metadata fetch (optionally forcing a TMDB id).
+func (s *Store) ResetMetadata(ctx context.Context, itemID int64, libraryID int, tmdbID int) (int64, error) {
+	if itemID > 0 {
+		tag, err := s.pool.Exec(ctx, `UPDATE vod_items SET metadata_at = NULL, metadata_error = '', metadata_queued = true,
+			tmdb_id = CASE WHEN $2 > 0 THEN $2 ELSE tmdb_id END WHERE id = $1`, itemID, tmdbID)
+		return tag.RowsAffected(), err
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE vod_items SET metadata_at = NULL, metadata_error = '', metadata_queued = true WHERE library_id = $1`, libraryID)
+	return tag.RowsAffected(), err
+}
+
+// Metadata scans started by hand (#516).
+const (
+	MetadataMissing = "missing" // titles without a match, poster or overview
+	MetadataAll     = "all"     // every title of the kind
+)
+
+// QueueMetadata queues the movies or series of a scan (scope MetadataMissing
+// or MetadataAll) for a new TMDB fetch; titles already waiting and those of
+// adult libraries without a TMDB id (never matched by name) are left out.
+// How many were queued.
+func (s *Store) QueueMetadata(ctx context.Context, kind, scope string) (int64, error) {
+	where := ``
+	switch scope {
+	case MetadataMissing:
+		where = ` AND (i.tmdb_id IS NULL OR i.metadata_error <> '' OR i.poster = '' OR i.overview = '')`
+	case MetadataAll:
+	default:
+		return 0, ErrNotFound
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE vod_items i SET metadata_at = NULL, metadata_error = '', metadata_queued = true
+		FROM vod_libraries l WHERE l.id = i.library_id AND i.kind = $1 AND i.metadata_at IS NOT NULL
+		AND (NOT l.adult OR i.tmdb_id > 0)`+where, kind)
+	return tag.RowsAffected(), err
+}
+
+// QueueStaleMetadata queues titles fetched more than days ago (the optional
+// periodic refresh, Settings › Integrations › TMDB).
+func (s *Store) QueueStaleMetadata(ctx context.Context, days int) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE vod_items i SET metadata_at = NULL, metadata_error = '', metadata_queued = true
+		FROM vod_libraries l WHERE l.id = i.library_id AND i.metadata_at < now() - make_interval(days => $1)
+		AND (NOT l.adult OR i.tmdb_id > 0)`, days)
+	return tag.RowsAffected(), err
+}
+
+// MetadataQueue is what is waiting for TMDB among the movies or series:
+// queued by a scan, and new titles fetched for the first time.
+type MetadataQueue struct {
+	Queued int `json:"queued"`
+	New    int `json:"new"`
+}
+
+func (s *Store) MetadataQueueOf(ctx context.Context, kind string) (MetadataQueue, error) {
+	var q MetadataQueue
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE i.metadata_queued), count(*) FILTER (WHERE NOT i.metadata_queued)
+		FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
+		WHERE i.kind = $1 AND i.metadata_at IS NULL AND (NOT l.adult OR i.tmdb_id > 0)`, kind).Scan(&q.Queued, &q.New)
+	return q, err
+}
+
+// StopMetadataQueue ends a scan: the queued titles keep what they have (a
+// title never matched shows up under "Fetch missing" again). New titles stay
+// queued: their first fetch is part of the import. How many were stopped.
+func (s *Store) StopMetadataQueue(ctx context.Context, kind string) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE vod_items SET metadata_at = now(), metadata_queued = false
+		WHERE kind = $1 AND metadata_queued AND metadata_at IS NULL`, kind)
+	return tag.RowsAffected(), err
+}
+
+// ItemSeasons lists the season numbers that have files.
+func (s *Store) ItemSeasons(ctx context.Context, itemID int64) ([]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT season FROM vod_episodes WHERE item_id = $1 ORDER BY season`, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+type EpisodeMeta struct {
+	Season   int
+	Episode  int
+	Title    string
+	Overview string
+	AirDate  *time.Time
+	Still    string
+	Runtime  int
+}
+
+func (s *Store) SaveEpisodeMeta(ctx context.Context, itemID int64, eps []EpisodeMeta) error {
+	batch := &pgx.Batch{}
+	for _, e := range eps {
+		batch.Queue(`UPDATE vod_episodes SET title = $4, overview = $5, air_date = $6, still = $7, runtime = $8
+			WHERE item_id = $1 AND season = $2 AND episode = $3`, itemID, e.Season, e.Episode, e.Title, e.Overview, e.AirDate, e.Still, e.Runtime)
+	}
+	return s.pool.SendBatch(ctx, batch).Close()
+}
+
+// ---- browsing (admin) ---------------------------------------------------------------------
+
+type VODItem struct {
+	ID            int64      `json:"id"`
+	LibraryID     int        `json:"library_id"`
+	Kind          string     `json:"kind"`
+	Folder        string     `json:"folder"`
+	Title         string     `json:"title"`
+	OriginalTitle string     `json:"original_title"`
+	Year          *int       `json:"year"`
+	TMDB          *int       `json:"tmdb_id"`
+	IMDB          string     `json:"imdb_id"`
+	TVDB          *int       `json:"tvdb_id"`
+	Overview      string     `json:"overview"`
+	Poster        string     `json:"poster"`
+	Backdrop      string     `json:"backdrop"`
+	Genres        []string   `json:"genres"`
+	GenreIDs      []int      `json:"genre_ids"` // TMDB ids of Genres (same order)
+	Rating        float32    `json:"rating"`
+	Runtime       int        `json:"runtime"`
+	ReleaseDate   *time.Time `json:"release_date"`
+	Actors        string     `json:"actors"`
+	Director      string     `json:"director"`
+	Trailer       string     `json:"trailer"`
+	MetadataAt    *time.Time `json:"metadata_at"`
+	MetadataError string     `json:"metadata_error"`
+	AddedAt       time.Time  `json:"added_at"`
+	Files         int        `json:"files"`
+	Episodes      int        `json:"episodes"`
+	Seasons       int        `json:"seasons"`
+	MaxResolution int        `json:"max_resolution"`
+	Container     string     `json:"container"` // of the best file
+}
+
+const itemCols = `SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
+	i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer,
+	i.metadata_at, i.metadata_error, i.added_at,
+	(SELECT count(*) FROM vod_files f WHERE f.item_id = i.id),
+	(SELECT count(*) FROM vod_episodes e WHERE e.item_id = i.id),
+	(SELECT count(DISTINCT e.season) FROM vod_episodes e WHERE e.item_id = i.id AND e.season > 0),
+	COALESCE((SELECT max(f.resolution) FROM vod_files f WHERE f.item_id = i.id), 0),
+	COALESCE((SELECT f.container FROM vod_files f WHERE f.item_id = i.id ORDER BY f.resolution DESC, f.size DESC LIMIT 1), '')
+	FROM vod_items i`
+
+func scanItem(row pgx.Row) (*VODItem, error) {
+	var it VODItem
+	if err := row.Scan(&it.ID, &it.LibraryID, &it.Kind, &it.Folder, &it.Title, &it.OriginalTitle, &it.Year, &it.TMDB, &it.IMDB, &it.TVDB,
+		&it.Overview, &it.Poster, &it.Backdrop, &it.Genres, &it.GenreIDs, &it.Rating, &it.Runtime, &it.ReleaseDate, &it.Actors, &it.Director, &it.Trailer,
+		&it.MetadataAt, &it.MetadataError, &it.AddedAt, &it.Files, &it.Episodes, &it.Seasons, &it.MaxResolution, &it.Container); err != nil {
+		return nil, mapErr(err)
+	}
+	if it.Genres == nil {
+		it.Genres = []string{}
+	}
+	if it.GenreIDs == nil {
+		it.GenreIDs = []int{}
+	}
+	return &it, nil
+}
+
+// SearchItems pages through a library. filter: all | missing (no metadata yet) | failed (metadata error).
+func (s *Store) SearchItems(ctx context.Context, libraryID int, q, filter, sort string, limit, offset int) ([]VODItem, int, error) {
+	where := ` WHERE i.library_id = $1 AND ($2 = '' OR i.title ILIKE '%' || $2 || '%' OR i.original_title ILIKE '%' || $2 || '%' OR i.folder ILIKE '%' || $2 || '%')`
+	switch filter {
+	case "missing":
+		where += ` AND i.metadata_at IS NULL`
+	case "failed":
+		where += ` AND i.metadata_error <> ''`
+	}
+	var total int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM vod_items i`+where, libraryID, q).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	order := ` ORDER BY i.added_at DESC, i.id DESC`
+	switch sort {
+	case "title":
+		order = ` ORDER BY i.title, i.year`
+	case "year":
+		order = ` ORDER BY i.year DESC NULLS LAST, i.title`
+	case "rating":
+		order = ` ORDER BY i.rating DESC, i.title`
+	}
+	rows, err := s.pool.Query(ctx, itemCols+where+order+` LIMIT $3 OFFSET $4`, libraryID, q, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []VODItem{}
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, *it)
+	}
+	return out, total, rows.Err()
+}
+
+func (s *Store) ItemByID(ctx context.Context, id int64) (*VODItem, error) {
+	return scanItem(s.pool.QueryRow(ctx, itemCols+` WHERE i.id = $1`, id))
+}
+
+type VODFile struct {
+	ID         int64     `json:"id"`
+	RootID     int       `json:"root_id"`
+	Root       string    `json:"root"`
+	NodeID     int       `json:"node_id"`
+	NodeName   string    `json:"node_name"`
+	RelPath    string    `json:"rel_path"`
+	Size       int64     `json:"size"`
+	Resolution int       `json:"resolution"`
+	Quality    string    `json:"quality"`
+	Codec      string    `json:"codec"`
+	HDR        bool      `json:"hdr"`
+	Group      string    `json:"release_group"`
+	Container  string    `json:"container"`
+	EpisodeID  *int64    `json:"episode_id"`
+	AddedAt    time.Time `json:"added_at"`
+	SourceURL  string    `json:"source_url,omitempty"` // a remote title's URL (no root then)
+}
+
+const fileCols = `SELECT f.id, COALESCE(f.root_id, 0), COALESCE(r.root, ''), COALESCE(r.node_id, 0), COALESCE(n.name, ''), f.rel_path, f.size, f.resolution, f.quality, f.codec, f.hdr,
+	f.release_group, f.container, f.episode_id, f.added_at, f.source_url
+	FROM vod_files f LEFT JOIN vod_roots r ON r.id = f.root_id LEFT JOIN nodes n ON n.id = r.node_id`
+
+func (s *Store) queryFiles(ctx context.Context, where string, args ...any) ([]VODFile, error) {
+	rows, err := s.pool.Query(ctx, fileCols+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []VODFile{}
+	for rows.Next() {
+		var f VODFile
+		if err := rows.Scan(&f.ID, &f.RootID, &f.Root, &f.NodeID, &f.NodeName, &f.RelPath, &f.Size, &f.Resolution, &f.Quality, &f.Codec, &f.HDR,
+			&f.Group, &f.Container, &f.EpisodeID, &f.AddedAt, &f.SourceURL); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ItemFiles(ctx context.Context, itemID int64) ([]VODFile, error) {
+	return s.queryFiles(ctx, ` WHERE f.item_id = $1 ORDER BY f.resolution DESC, f.size DESC`, itemID)
+}
+
+// UnmatchedFiles lists files of a library that could not be grouped.
+func (s *Store) UnmatchedFiles(ctx context.Context, libraryID, limit int) ([]VODFile, error) {
+	// a series file without season / episode in its name is not playable either
+	return s.queryFiles(ctx, ` WHERE r.library_id = $1 AND (f.item_id IS NULL OR (f.episode_id IS NULL AND EXISTS (SELECT 1 FROM vod_libraries l WHERE l.id = r.library_id AND l.kind = 'series')))
+		ORDER BY f.rel_path LIMIT $2`, libraryID, limit)
+}
+
+type VODEpisode struct {
+	ID        int64      `json:"id"`
+	Season    int        `json:"season"`
+	Episode   int        `json:"episode"`
+	Title     string     `json:"title"`
+	Overview  string     `json:"overview"`
+	AirDate   *time.Time `json:"air_date"`
+	Still     string     `json:"still"`
+	Runtime   int        `json:"runtime"`
+	Container string     `json:"container"`
+	Files     int        `json:"files"`
+}
+
+func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, error) {
+	rows, err := s.pool.Query(ctx, `SELECT e.id, e.season, e.episode, e.title, e.overview, e.air_date, e.still, e.runtime,
+		COALESCE((SELECT f.container FROM vod_files f WHERE f.episode_id = e.id ORDER BY f.resolution DESC LIMIT 1), ''),
+		(SELECT count(*) FROM vod_files f WHERE f.episode_id = e.id)
+		FROM vod_episodes e WHERE e.item_id = $1 ORDER BY e.season, e.episode`, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []VODEpisode{}
+	for rows.Next() {
+		var e VODEpisode
+		if err := rows.Scan(&e.ID, &e.Season, &e.Episode, &e.Title, &e.Overview, &e.AirDate, &e.Still, &e.Runtime, &e.Container, &e.Files); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ---- catalog (player API) ------------------------------------------------------------------
+
+// CatalogItems returns every item of a library that has at least one file.
+func (s *Store) CatalogItems(ctx context.Context, libraryID int) ([]VODItem, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
+		       i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer,
+		       i.metadata_at, i.metadata_error, i.added_at, b.files, 0, 0, b.res, b.container
+		FROM vod_items i
+		JOIN LATERAL (SELECT count(*) AS files, max(f.resolution) AS res,
+		                     (array_agg(f.container ORDER BY f.resolution DESC, f.size DESC))[1] AS container
+		              FROM vod_files f WHERE f.item_id = i.id) b ON b.files > 0
+		WHERE i.library_id = $1 ORDER BY i.added_at DESC, i.id DESC`, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []VODItem
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *it)
+	}
+	return out, rows.Err()
+}
+
+// LibrariesForUser: enabled libraries a line may see (bouquet rules as for channels).
+func (s *Store) LibrariesForUser(ctx context.Context, userID int64) ([]Library, error) {
+	rows, err := s.pool.Query(ctx, libraryCols+` WHERE l.enabled AND (
+		(NOT l.adult AND NOT EXISTS (SELECT 1 FROM user_bouquets ub WHERE ub.user_id = $1)) -- Adult Content only through a bouquet
+		OR EXISTS (SELECT 1 FROM user_bouquets ub JOIN bouquet_libraries bl ON bl.bouquet_id = ub.bouquet_id
+		           WHERE ub.user_id = $1 AND bl.library_id = l.id))
+		ORDER BY l.sort_order, l.name`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Library{}
+	for rows.Next() {
+		l, err := scanLibrary(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *l)
+	}
+	return out, rows.Err()
+}
+
+// PlayFile picks the best file of a movie (or episode) on an enabled node.
+type PlayFile struct {
+	RelPath    string
+	Root       string
+	Container  string
+	NodeID     int
+	PublicURL  string
+	SecretEnc  string
+	LibraryID  int
+	Media      []byte // mediainfo.Info JSON, nil = not probed yet
+	DurationMS int64
+	SourceURL  string // a remote title: the URL itself, no server (NodeID 0)
+	RemoteMode string // a remote title: direct | relay | servers (its library's)
+	ServerIDs  []int  // a remote title in servers mode: the load balancers it plays through (none: the main server)
+}
+
+// PlayNode is a load balancer that can pass a remote title on (remote_mode servers).
+type PlayNode struct {
+	ID        int
+	PublicURL string
+	SecretEnc string
+}
+
+// RemoteServers are the load balancers among ids a remote title can be
+// delivered through (#516): enabled, with a public address, and their agent
+// answered the health check (node_status, every 15 s) within the last 3
+// minutes without an error. only > 0: that server alone, healthy or not (the
+// server a viewer was already given).
+func (s *Store) RemoteServers(ctx context.Context, ids []int, only int) ([]PlayNode, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT n.id, n.public_url, n.secret_enc FROM nodes n JOIN node_status ns ON ns.node_id = n.id
+		WHERE n.enabled AND n.id = ANY($2::int[]) AND n.public_url <> '' AND n.secret_enc <> ''
+		AND CASE WHEN $1 > 0 THEN n.id = $1 ELSE ns.last_error = '' AND ns.last_seen_at > now() - interval '3 minutes' END
+		ORDER BY n.id`, only, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PlayNode
+	for rows.Next() {
+		var n PlayNode
+		if err := rows.Scan(&n.ID, &n.PublicURL, &n.SecretEnc); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) BestFile(ctx context.Context, itemID, episodeID int64) (*PlayFile, error) {
+	// a remote title (migration 0124), a file on the stream servers (engine://):
+	// its URL. Files in folders of the 1.x servers (root_id) have no server
+	// any more (#61) and are left out.
+	var p PlayFile
+	var servers []int32
+	err := s.pool.QueryRow(ctx, `SELECT f.source_url, f.container, i.library_id, f.duration_ms, l.remote_mode, f.server_ids
+		FROM vod_files f JOIN vod_items i ON i.id = f.item_id JOIN vod_libraries l ON l.id = i.library_id
+		WHERE f.root_id IS NULL AND (($1 > 0 AND f.item_id = $1) OR ($2 > 0 AND f.episode_id = $2))
+		ORDER BY f.resolution DESC, f.id LIMIT 1`, itemID, episodeID).Scan(&p.SourceURL, &p.Container, &p.LibraryID, &p.DurationMS, &p.RemoteMode, &servers)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	for _, id := range servers {
+		p.ServerIDs = append(p.ServerIDs, int(id))
+	}
+	return &p, nil
+}
+
+// EpisodeLibrary returns the library of an episode (for access checks).
+func (s *Store) EpisodeLibrary(ctx context.Context, episodeID int64) (int, error) {
+	var lib int
+	err := s.pool.QueryRow(ctx, `SELECT i.library_id FROM vod_episodes e JOIN vod_items i ON i.id = e.item_id WHERE e.id = $1`, episodeID).Scan(&lib)
+	return lib, mapErr(err)
+}
+
+func (s *Store) ItemLibrary(ctx context.Context, itemID int64) (int, error) {
+	var lib int
+	err := s.pool.QueryRow(ctx, `SELECT library_id FROM vod_items WHERE id = $1`, itemID).Scan(&lib)
+	return lib, mapErr(err)
+}
+
+// RecentItems lists the newest titles across all libraries (dashboard).
+func (s *Store) RecentItems(ctx context.Context, limit int) ([]VODItem, error) {
+	rows, err := s.pool.Query(ctx, itemCols+` WHERE EXISTS (SELECT 1 FROM vod_files f WHERE f.item_id = i.id)
+		AND NOT EXISTS (SELECT 1 FROM vod_libraries al WHERE al.id = i.library_id AND al.adult)
+		ORDER BY i.added_at DESC, i.id DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []VODItem{}
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *it)
+	}
+	return out, rows.Err()
+}
+
+// ---- managed nodes (SSH) ---------------------------------------------------------------
+
+// SetNodeSSH stores how the panel reaches a managed node.
+func (s *Store) SetNodeSSH(ctx context.Context, id int, host string, port int, user, hostKey, roots string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE nodes SET managed = true, ssh_host = $2, ssh_port = $3, ssh_user = $4, ssh_host_key = $5, roots = $6 WHERE id = $1`,
+		id, host, port, user, hostKey, roots)
+	return err
+}
+
+// SetNodeSetup records the state and log of a provisioning / update run.
+func (s *Store) SetNodeSetup(ctx context.Context, id int, status, log string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE nodes SET setup_status = $2, setup_log = $3 WHERE id = $1`, id, status, log)
+	return err
+}
+
+func (s *Store) SetNodeRoots(ctx context.Context, id int, roots string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE nodes SET roots = $2 WHERE id = $1`, id, roots)
+	return err
+}
+
+// SetNodeVOD switches VOD on or off for a server (with its library folders).
+func (s *Store) SetNodeVOD(ctx context.Context, id int, vod bool, roots string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE nodes SET vod = $2, roots = $3 WHERE id = $1`, id, vod, roots)
+	return err
+}
+
+// NodeLibraries counts the library folders that use a server.
+func (s *Store) NodeLibraries(ctx context.Context, id int) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM vod_roots WHERE node_id = $1`, id).Scan(&n)
+	return n, err
+}
+
+// PanelKey returns the panel's SSH key (sealed private key, public line).
+func (s *Store) PanelKey(ctx context.Context, name string) (privateEnc, public string, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT private_enc, public FROM panel_keys WHERE name = $1`, name).Scan(&privateEnc, &public)
+	return privateEnc, public, mapErr(err)
+}
+
+// SavePanelKey stores a new key unless one exists (concurrent first use keeps the first).
+func (s *Store) SavePanelKey(ctx context.Context, name, privateEnc, public string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO panel_keys (name, private_enc, public) VALUES ($1, $2, $3) ON CONFLICT (name) DO NOTHING`, name, privateEnc, public)
+	return err
+}
+
+// ---- conversion to MP4 ----------------------------------------------------------------
+
+// ConvertFile is a library file to convert to MP4 on its load balancer.
+type ConvertFile struct {
+	FileID  int64
+	RootID  int
+	NodeID  int
+	Root    string // node root id
+	RelPath string
+	Replace bool // delete the original afterwards
+}
+
+// FilesToConvert lists files of libraries with conversion on that are no MP4
+// yet, have no MP4 next to them and did not fail before.
+func (s *Store) FilesToConvert(ctx context.Context, limit int) ([]ConvertFile, error) {
+	rows, err := s.pool.Query(ctx, `SELECT f.id, r.id, r.node_id, r.root, f.rel_path, l.convert = 'replace'
+		FROM vod_files f JOIN vod_roots r ON r.id = f.root_id JOIN vod_libraries l ON l.id = r.library_id
+		JOIN nodes n ON n.id = r.node_id AND n.enabled
+		WHERE l.convert <> 'off' AND f.convert_error = '' AND lower(f.container) NOT IN ('mp4', 'm4v', 'mov')
+		  AND NOT EXISTS (SELECT 1 FROM vod_files m WHERE m.root_id = f.root_id
+		                  AND m.rel_path = regexp_replace(f.rel_path, '\.[^./]+$', '') || '.mp4')
+		ORDER BY f.added_at LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ConvertFile
+	for rows.Next() {
+		var c ConvertFile
+		if err := rows.Scan(&c.FileID, &c.RootID, &c.NodeID, &c.Root, &c.RelPath, &c.Replace); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// SetConvertError marks a file whose conversion failed (not tried again).
+func (s *Store) SetConvertError(ctx context.Context, rootID int, relPath, msg string) error {
+	if msg == "" {
+		msg = "failed"
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE vod_files SET convert_error = $3 WHERE root_id = $1 AND rel_path = $2`, rootID, relPath, msg)
+	return err
+}
+
+// ResetConvertErrors lets failed files of a library be tried again.
+func (s *Store) ResetConvertErrors(ctx context.Context, libraryID int) error {
+	_, err := s.pool.Exec(ctx, `UPDATE vod_files f SET convert_error = '' FROM vod_roots r WHERE r.id = f.root_id AND r.library_id = $1`, libraryID)
+	return err
+}
+
+// RootIDFor finds a library folder by its node and the node's root id.
+func (s *Store) RootIDFor(ctx context.Context, nodeID int, root string) (int, error) {
+	var id int
+	err := s.pool.QueryRow(ctx, `SELECT id FROM vod_roots WHERE node_id = $1 AND root = $2`, nodeID, root).Scan(&id)
+	return id, mapErr(err)
+}
+
+// NodesConverting lists the servers with at least one converting library.
+func (s *Store) NodesConverting(ctx context.Context) (map[int]bool, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT r.node_id FROM vod_roots r JOIN vod_libraries l ON l.id = r.library_id WHERE l.convert <> 'off'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]bool{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// LibrariesOfBouquets: enabled libraries a line with these bouquets sees
+// (none: every library, as for a line without bouquets).
+func (s *Store) LibrariesOfBouquets(ctx context.Context, bouquetIDs []int) ([]Library, error) {
+	rows, err := s.pool.Query(ctx, libraryCols+` WHERE l.enabled AND (cardinality($1::int[]) = 0
+		OR EXISTS (SELECT 1 FROM bouquet_libraries bl WHERE bl.bouquet_id = ANY($1) AND bl.library_id = l.id))
+		ORDER BY l.sort_order, l.name`, bouquetIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Library{}
+	for rows.Next() {
+		l, err := scanLibrary(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *l)
+	}
+	return out, rows.Err()
+}
+
+// PlaylistEpisodes: the episodes with a file of the series (by item), in
+// season and episode order, each with its best file's container – the M3U
+// playlist lists them (get.php, Settings › playlist_library). One query for
+// every series of the line.
+func (s *Store) PlaylistEpisodes(ctx context.Context, itemIDs []int64) (map[int64][]VODEpisode, error) {
+	out := map[int64][]VODEpisode{}
+	if len(itemIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT e.item_id, e.id, e.season, e.episode, e.title, COALESCE(f.container, '')
+		FROM vod_episodes e
+		JOIN LATERAL (SELECT vf.container FROM vod_files vf WHERE vf.episode_id = e.id ORDER BY vf.resolution DESC LIMIT 1) f ON true
+		WHERE e.item_id = ANY($1) ORDER BY e.item_id, e.season, e.episode`, itemIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item int64
+		var e VODEpisode
+		if err := rows.Scan(&item, &e.ID, &e.Season, &e.Episode, &e.Title, &e.Container); err != nil {
+			return nil, err
+		}
+		e.Files = 1
+		out[item] = append(out[item], e)
+	}
+	return out, rows.Err()
+}

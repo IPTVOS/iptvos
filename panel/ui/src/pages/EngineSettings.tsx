@@ -1,0 +1,94 @@
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Zap } from 'lucide-react';
+import { api, ApiError } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { useI18n } from '../lib/i18n';
+import type { EngineCertificate } from './EngineCertificateCard';
+import type { CertView, HostLoad, ServerDetail, ServerIP, ServerIssue } from '../lib/serverPage';
+import { Button, Card, CardActions, CardBody, CardHeader, Field, Select, useConfirmAction } from '../components/ui';
+
+// The stream servers' settings (#143, K-227): the viewer distribution, the
+// bridge without the panel (K-251) and the play certificate. They sat folded on the Servers page; they live in
+// Settings › Streaming now, so the Servers page is the server list alone.
+
+export interface EngineServer {
+  id: number; name: string; play_url: string; relay_addr: string; capacity: number; status: 'pending' | 'active' | 'cancelled';
+  enrolled: boolean; connected: boolean; agent_version: string; protocol: number; viewers: number; sessions: number;
+  channels_running: number; draining: boolean; last_report_at?: string | null; created_at: string;
+  role: 'main' | 'lb' | 'proxy'; ssh_host: string; ssh_port: number;
+  address_distribution?: 'failover' | 'round_robin'; proxy_direct?: boolean; // #190, #191
+  ssh_pinned?: boolean; // its SSH host key is saved: "Update agent" asks for no fingerprint
+  ssh_key_first_use?: boolean; // the saved key was accepted on first use, not checked against a fingerprint
+  play_at: string; // the play address in use (Main: its own, else the panel's)
+  host: HostLoad | null; // the server's load (protocol 17); null: an older agent or no report
+  // #145: Mbit/s (0: not set), the operator's drain, its addresses, its fullest disk, the data it sends to
+  // viewers, and on the server page its details (lib/serverPage.ts)
+  max_mbps: number; nic_mbps: number; drain: boolean; ips: ServerIP[] | null; disk_pct: number | null; out_bps: number;
+  detail?: ServerDetail;
+  // #156: the control stream's round trip in ms (protocol 19; null: away, an older agent or none yet) and an agent older than the panel
+  ping_ms: number | null; behind: boolean;
+  // #183: what the panel sees wrong with it; #182: on the server page, its certificate
+  issues?: ServerIssue[] | null; cert?: CertView;
+}
+export type { HostLoad };
+export interface EngineSettingsValues {
+  distribution: 'weighted' | 'strict_rr'; link_url: string;
+  bridge_minutes: number; // K-251: running viewers play on this long once a load balancer loses the panel (0–10)
+}
+export interface EngineOverview { settings: EngineSettingsValues; servers: EngineServer[]; certificate?: EngineCertificate; protocol: number }
+
+export const ENGINE_KEY = ['engine-servers'];
+
+/** The stream servers and their settings; `off` when the 2.0 engine is off on this panel (404). */
+export function useEngineOverview(refetchInterval: number | false = 5_000) {
+  const q = useQuery({ queryKey: ENGINE_KEY, queryFn: () => api<EngineOverview>('GET', '/api/admin/engine'), refetchInterval, retry: false });
+  const off = q.error instanceof ApiError && q.error.status === 404;
+  return { ...q, off };
+}
+
+/** The bridge's choices in minutes (K-251: 0–10, default 5). */
+const BRIDGE_MINUTES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+export function DistributionCard({ s }: { s: EngineSettingsValues }) {
+  const { t } = useI18n();
+  const { canWrite } = useAuth();
+  const qc = useQueryClient();
+  const [dist, setDist] = useState(s.distribution);
+  const [bridge, setBridge] = useState(s.bridge_minutes);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setDist(s.distribution); }, [s.distribution]);
+  useEffect(() => { setBridge(s.bridge_minutes); }, [s.bridge_minutes]);
+  const changed = dist !== s.distribution || bridge !== s.bridge_minutes;
+  const confirmAction = useConfirmAction();
+  const save = () => confirmAction({
+    title: t('admin.es_settings_save'), description: t('admin.es_settings_save_desc'),
+    action: async () => {
+      setBusy(true);
+      try {
+        await api('PUT', '/api/admin/engine/settings', { distribution: dist, bridge_minutes: bridge });
+        await qc.invalidateQueries({ queryKey: ENGINE_KEY });
+      }
+      finally { setBusy(false); }
+    },
+  });
+  return (
+    <Card>
+      <CardHeader icon={<Zap />} accent="blue" title={t('admin.es_settings')} description={t('admin.es_settings_sub')} />
+      <CardBody className="space-y-5">
+        <Field label={t('admin.es_distribution')} hint={t('admin.es_distribution_hint')}>
+          {(id) => <Select id={id} value={dist} disabled={!canWrite} onChange={(e) => setDist(e.target.value as EngineSettingsValues['distribution'])}>
+            <option value="weighted">{t('admin.es_dist_weighted')}</option>
+            <option value="strict_rr">{t('admin.es_dist_strict')}</option>
+          </Select>}
+        </Field>
+        <Field label={t('admin.es_bridge')} hint={t('admin.es_bridge_hint')}>
+          {(id) => <Select id={id} value={String(bridge)} disabled={!canWrite} onChange={(e) => setBridge(Number(e.target.value))}>
+            {BRIDGE_MINUTES.map((n) => <option key={n} value={n}>{n === 0 ? t('admin.es_bridge_now') : t('admin.es_bridge_min', { n })}</option>)}
+          </Select>}
+        </Field>
+      </CardBody>
+      {canWrite && <CardActions><Button variant="primary" disabled={!changed} loading={busy} onClick={save}>{t('admin.save')}</Button></CardActions>}
+    </Card>
+  );
+}

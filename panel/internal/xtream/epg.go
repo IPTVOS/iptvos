@@ -1,0 +1,237 @@
+package xtream
+
+import (
+	"bufio"
+	"compress/gzip"
+	"encoding/base64"
+	"encoding/xml"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/auth"
+	"github.com/IPTVOS/iptvos/panel/internal/secure"
+
+	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+)
+
+const (
+	guidePast   = 12 * time.Hour
+	guideFuture = 7 * 24 * time.Hour
+)
+
+// xmltv serves GET /xmltv.php?username=&password= — the guide for the
+// channels this line can watch (players load it via the M3U url-tvg header).
+func (h *Handler) xmltv(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	u, r, err := h.authenticate(r, q.Get("username"), q.Get("password"))
+	if err != nil {
+		h.authError(w, r, err)
+		return
+	}
+	h.xmltvFor(w, r, u)
+}
+
+// xmltvToken serves GET /xmltv/{token}: the guide behind a sealed play token
+// (kind guide), the url-tvg of playlists with encrypted links – a leaked
+// playlist then holds no credentials at all.
+func (h *Handler) xmltvToken(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	if h.links == nil {
+		http.NotFound(w, r)
+		return
+	}
+	t, err := h.links.Open(r.PathValue("token"))
+	if err != nil || t.Kind != secure.PlayGuide {
+		h.failedLogin(r, "play")
+		httpx.Text(w, r, h.b, http.StatusNotFound, "error.stream_not_found")
+		return
+	}
+	u, err := h.auth.UserByID(r.Context(), t.LineID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && secure.PasswordFingerprint(u.PasswordHash) != t.PassFP) {
+		httpx.Text(w, r, h.b, http.StatusForbidden, "error.link_expired")
+		return
+	}
+	if err == nil {
+		err = auth.CheckAccount(u)
+	}
+	if err != nil {
+		h.authError(w, r, err)
+		return
+	}
+	h.xmltvFor(w, r, u)
+}
+
+// guideLink is the url-tvg of a playlist: with encrypted links a sealed
+// token, otherwise the classic xmltv.php with the credentials.
+func (h *Handler) guideLink(r *http.Request, u *store.User, username, password string) string {
+	base := panelBase(r)
+	if h.links != nil && h.set.Get().PlaylistLinks != "legacy" && h.set.Get().PlaylistLinks != "token" {
+		return base + "/xmltv/" + h.links.Seal(secure.PlayToken{Kind: secure.PlayGuide, LineID: u.ID, PassFP: secure.PasswordFingerprint(u.PasswordHash)})
+	}
+	return base + "/xmltv.php?username=" + url.QueryEscape(username) + "&password=" + url.QueryEscape(password)
+}
+
+// xmltvFor renders the guide of a line (at most PlaylistPerHour times an hour,
+// like the playlist: it is the heaviest answer the API gives).
+func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User) {
+	if v := h.set.Get(); v.PlaylistPerHour > 0 {
+		if n, err := h.c.Hit(r.Context(), "rl:epg:"+strconv.FormatInt(u.ID, 10), time.Hour); err == nil && n > int64(v.PlaylistPerHour) {
+			w.Header().Set("Retry-After", "3600")
+			httpx.Text(w, r, h.b, http.StatusTooManyRequests, "error.playlist_limit")
+			return
+		}
+	}
+	streams, err := h.st.StreamsForUser(r.Context(), u.ID, "live")
+	if err != nil {
+		h.authError(w, r, err)
+		return
+	}
+	base := panelBase(r)
+	type ch struct{ name, icon string }
+	chans := map[string]ch{}
+	var ids []string
+	for _, s := range streams {
+		if s.EPGKey() == "" {
+			continue
+		}
+		if _, ok := chans[s.EPGKey()]; !ok {
+			chans[s.EPGKey()] = ch{s.Name, logo(base, s.LogoURL)}
+			ids = append(ids, s.EPGKey())
+		}
+	}
+	now := time.Now()
+	progs, err := h.play.Programmes(r.Context(), ids, now.Add(-guidePast), now.Add(guideFuture), 0)
+	if err != nil {
+		h.authError(w, r, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	var out io.Writer = w
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Header().Set("Content-Encoding", "gzip")
+		gz := gzip.NewWriter(w)
+		defer gz.Close()
+		out = gz
+	}
+	bw := bufio.NewWriterSize(out, 64<<10)
+	defer bw.Flush()
+
+	esc := func(s string) { _ = xml.EscapeText(bw, []byte(s)) }
+	bw.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<!DOCTYPE tv SYSTEM "xmltv.dtd">` + "\n")
+	bw.WriteString(`<tv generator-info-name="`)
+	esc(h.serverName())
+	bw.WriteString(`">` + "\n")
+	// Only channels with listings: players otherwise show empty rows.
+	has := map[string]bool{}
+	for _, p := range progs {
+		has[p.ChannelID] = true
+	}
+	for _, id := range ids {
+		if !has[id] {
+			continue
+		}
+		c := chans[id]
+		bw.WriteString(`  <channel id="`)
+		esc(id)
+		bw.WriteString(`"><display-name>`)
+		esc(c.name)
+		bw.WriteString(`</display-name>`)
+		if c.icon != "" {
+			bw.WriteString(`<icon src="`)
+			esc(c.icon)
+			bw.WriteString(`"/>`)
+		}
+		bw.WriteString("</channel>\n")
+	}
+	const layout = "20060102150405 -0700"
+	for _, p := range progs {
+		bw.WriteString(`  <programme start="` + p.Start.Format(layout) + `" stop="` + p.Stop.Format(layout) + `" channel="`)
+		esc(p.ChannelID)
+		bw.WriteString(`"><title>`)
+		esc(p.Title)
+		bw.WriteString(`</title>`)
+		if p.SubTitle != "" {
+			bw.WriteString(`<sub-title>`)
+			esc(p.SubTitle)
+			bw.WriteString(`</sub-title>`)
+		}
+		if p.Description != "" {
+			bw.WriteString(`<desc>`)
+			esc(p.Description)
+			bw.WriteString(`</desc>`)
+		}
+		if p.Category != "" {
+			bw.WriteString(`<category>`)
+			esc(p.Category)
+			bw.WriteString(`</category>`)
+		}
+		bw.WriteString("</programme>\n")
+	}
+	bw.WriteString("</tv>\n")
+}
+
+// archiveSince is the moment from which the channel's catch-up archive can
+// be watched: the archive window.
+func (h *Handler) archiveSince(s *store.Stream, now time.Time) time.Time {
+	return now.Add(-time.Duration(s.ArchiveDays) * 24 * time.Hour)
+}
+
+// shortEPG answers get_short_epg (next listings, ?limit=) and
+// get_simple_data_table (everything in the guide window) for one stream.
+func (h *Handler) shortEPG(w http.ResponseWriter, r *http.Request, u *store.User, action string) {
+	empty := map[string]any{"epg_listings": []any{}}
+	id, _ := strconv.ParseInt(r.Form.Get("stream_id"), 10, 64)
+	s, err := h.st.StreamForUser(r.Context(), u.ID, id)
+	if err != nil || s.EPGKey() == "" {
+		httpx.JSON(w, http.StatusOK, empty)
+		return
+	}
+	now := time.Now()
+	from, limit := now, 4
+	if action == "get_simple_data_table" {
+		from, limit = now.Add(-guidePast), 0
+	} else if l, err := strconv.Atoi(r.Form.Get("limit")); err == nil && l > 0 && l <= 100 {
+		limit = l
+	}
+	progs, err := h.play.Programmes(r.Context(), []string{s.EPGKey()}, from, now.Add(guideFuture), limit)
+	if err != nil {
+		httpx.JSON(w, http.StatusOK, empty)
+		return
+	}
+	b64 := func(v string) string { return base64.StdEncoding.EncodeToString([]byte(v)) }
+	archiveFrom := h.archiveSince(s, now)
+	list := make([]map[string]any, 0, len(progs))
+	for i, p := range progs {
+		playing := 0
+		if !now.Before(p.Start) && now.Before(p.Stop) {
+			playing = 1
+		}
+		// Programmes that started within the archive can be watched again.
+		archive := 0
+		// (a programme already running when recording began plays from there)
+		if s.ArchiveDays > 0 && p.Start.Before(now) && p.Stop.After(archiveFrom) {
+			archive = 1
+		}
+		list = append(list, map[string]any{
+			"id": strconv.Itoa(i + 1), "epg_id": strconv.Itoa(i + 1),
+			"title": b64(p.Title), "description": b64(p.Description), "lang": "",
+			"start": p.Start.In(h.loc()).Format("2006-01-02 15:04:05"), "end": p.Stop.In(h.loc()).Format("2006-01-02 15:04:05"),
+			"start_timestamp": strconv.FormatInt(p.Start.Unix(), 10), "stop_timestamp": strconv.FormatInt(p.Stop.Unix(), 10),
+			"channel_id": p.ChannelID, "stream_id": strconv.FormatInt(s.ID, 10), "now_playing": playing, "has_archive": archive,
+		})
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"epg_listings": list})
+}

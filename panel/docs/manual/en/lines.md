@@ -1,0 +1,336 @@
+---
+description: "Create customer lines in IPTV OS, hand out playlist links and the Xtream Codes login, extend lines and secure them."
+---
+
+# Lines
+
+A **line** is a customer account: username and password for IPTV apps, plus the
+playlist links, the Xtream Codes login and, if wanted, a MAG box. This chapter
+shows how to create lines, hand them out, extend them and secure them, with one
+running example, "Sample customer".
+
+In the menu you find everything under **Customers & sales › Lines**.
+
+---
+
+## 1. The terms in one sentence
+
+| Term | What it is |
+|---|---|
+| **Line** | A customer account with username and password. Works in every app that supports M3U or Xtream Codes. |
+| **Test line** | A line from a trial package, with a short runtime. Player apps show it as a trial account. |
+| **MAG line** | A line for exactly one MAG box (or a Smart STB device). Instead of username and password, the MAC address counts. Emulators and apps: [Settings › Emulators and older boxes](./settings.md). |
+| **Connection** | One stream playing at the same time. **Max connections** limits how many streams a line plays at once. |
+| **Package** | The template for new lines: duration, connections, bouquets, price (see the chapter [Packages](./packages.md)). |
+
+---
+
+## 2. The list
+
+**Customers & sales › Lines** shows all lines. At the top are the buttons
+**Test line**, **New MAG line** and **New line**.
+
+You can filter by:
+
+- status: **All**, **Active**, **Expired**, **Disabled** (with counts),
+- type: **All types**, **Line**, **MAG**,
+- owner: **All owners**, **Owner (panel)** or a specific reseller,
+- **Search…**: username, notes, customer e-mail, MAC address.
+
+The **Status** of a line is one of:
+
+| Status | Meaning |
+|---|---|
+| **Active** | The line works. |
+| **Expired** | The expiry date has passed. |
+| **Disabled** | Switched off by you or a reseller. The runtime keeps running. |
+| **Paused** | The line itself is active, but an account above it paused its lines (**Pause all lines**) or its unlimited plan is not paid. It plays again once that is lifted. The **Disabled** filter includes it. |
+| **Banned** | Banned by the team. Only the team can lift the ban. |
+
+Badges next to the username show more: **MAG**,
+**Trial** or, in red, **Shared?**. The last one appears when the line was used
+from more IPs or countries in the last 24 hours than the sharing limits in the
+settings allow.
+
+A click on a row opens the **Access** dialog (section 4). A click on the meter in
+the **Connections** column shows what the line is playing right now (section 8).
+
+---
+
+## 3. The example: a line for "Sample customer"
+
+A new customer wants to watch on two devices for one month. You have a package
+"Germany · 1 month" with 2 connections.
+
+### Step 1 – New line
+
+1. **Customers & sales › Lines**, **New line**.
+2. **Username**: the panel suggests a free name (a word with digits, e.g.
+   `harbor42`). You can overwrite it or get a new one with **Generate**. Letters,
+   digits and `_ . @ -` are allowed, at most 64 characters.
+3. **Password**: the panel creates a random password with 10 characters.
+   4–72 characters are allowed, but no spaces and none of `/ ? # &`.
+4. **Notes**: e.g. `Sample customer, phone 0123 456789`. Only visible in the panel.
+
+### Step 2 – Choose a package
+
+In the **Package** card choose `Germany · 1 month`. The panel takes the duration,
+**Max connections**, trial yes/no and the bouquets from it. As a team member you
+can still change everything afterwards.
+
+To set the line up entirely by hand, choose **Custom (no package)**.
+
+### Step 3 – Check the subscription
+
+In the **Subscription** card:
+
+- **Status**: **Active**.
+- **Language**: the language of the line.
+- **Expiry date**: the line expires at the end of this day (23:59:59).
+  Empty = never expires.
+- **Max connections**: `2`. 0 = unlimited.
+- **Trial account**: off.
+- **Owner**: **Owner (panel)**, a reseller or a customer account. If the line
+  belongs to a reseller, its playlist links use the reseller's DNS.
+- **Movies and series on the stream servers**: leave it on **Automatic**. For
+  older set-top boxes there is **A copy for older devices** (chapter
+  [Library](./library.md), section 4.6).
+
+### Step 4 – Bouquets and adult content
+
+- **Bouquets**: come from the package. Without a bouquet the line sees every
+  channel, movie and series. More in the chapter
+  [Bouquets & Categories](./bouquets-and-categories.md).
+- **Adult channels**:
+
+| Option | Effect |
+|---|---|
+| **Panel default** | Uses the default from **Settings › General**. |
+| **Show** | Adult categories are visible like all others. |
+| **Lock with PIN** | The web player keeps adult categories locked until the PIN is entered. Apps use their own parental control. |
+| **Hide completely** | Adult channels are removed from playlist, apps and EPG and cannot be played. |
+
+  With **Lock with PIN** you can set a **PIN** of 4–8 digits.
+  Empty = the customer picks one in the web player.
+
+### Step 5 – Create
+
+Click **Create**. The panel opens the **Access** dialog straight away, with all
+access data for the customer.
+
+---
+
+## 4. Handing out access data: the "Access" dialog
+
+Open it with a click on the line or with **Access** in the row. It contains:
+
+| Section | Content | For |
+|---|---|---|
+| **M3U playlist** | The links **M3U Plus** and **M3U**, plus **Download** (saves `<username>.m3u`). | Apps that expect a playlist URL or file. |
+| **Enigma2 (Dreambox, Vu+, Gigablue)** | **Install command** and **Bouquet file (userbouquet)**. | The customer runs the command once on the receiver (Telnet / SSH). |
+| **Xtream Codes login** | **Server URL**, username, password. | Apps with "Xtream Codes" / "XC API". |
+| QR code | The M3U Plus link as a QR code. | Scan it with a phone. |
+
+Good to know:
+
+- If the line belongs to a reseller, the links start with the reseller's DNS.
+- For the **Viewer** role the dialog shows neither password nor links.
+- For very old lines you may see "Password not available". Set a new password
+  in the form; the links then appear.
+
+---
+
+## 5. Special cases: test lines and MAG lines
+
+### Test line
+
+For prospects there is the **Test line** button:
+
+1. Choose a **Trial package**. If there is none yet, create a package with the
+   **Package type** **Trial package** under **Packages**.
+2. Username (starts with `test`) and password are filled in already.
+3. **Note**: e.g. name or phone of the prospect. It is shown in the line list.
+4. **Create test line**.
+
+The dialog also shows how many test lines of the last 30 days became paying
+lines. A test line becomes a paying line as soon as you **extend** it with a
+normal package.
+
+Resellers have limits: at most **Test lines per day** (default 5) and
+**Running at the same time** (default 20). You set the defaults under
+**Settings › General**, per reseller group or per account under **Permissions &
+Prices**. The team has no limits.
+
+### MAG line
+
+1. **New MAG line**.
+2. Enter the **MAC address** of the box, e.g. `00:1A:79:12:34:56` (on the sticker
+   of the box or in the emulator settings).
+3. Package and subscription as for a normal line. **Max connections** is fixed
+   at 1: a MAG line is one box.
+4. **Create**.
+
+The panel makes up the username and password itself. Instead of playlist links,
+the **Access** dialog shows the **Portal URL of this line**. The customer enters
+this address as "Portal 1" on the box (Settings › Servers › Portals) or in Smart
+STB. The portal URL is the line's secret. **Generate new** gives the line a new
+one and signs out every box on the old address.
+
+Under **Devices** you see whether the box is already **bound** or still
+**waiting for first sign-in**. **Unbind** releases the binding, e.g. when the
+customer has a new box.
+
+Emulators (Stb Emulator for Windows, StbEmu) and apps with a Stalker portal
+(TiviMate, Formuler / MYTVOnline and others) use the same portal URL and MAC.
+Setup and troubleshooting: section "Emulators and older boxes" in chapter
+[Settings](./settings.md) (10.1).
+
+---
+
+## 6. Extending
+
+1. In the row choose **Actions › Extend** (or select several lines and click
+   **Extend** in the bar).
+2. Choose:
+   - **Package**: the package's duration is added. The line's current package is
+     preselected.
+   - **Custom days** (team and resellers with an Unlimited plan only):
+     1–3660 days.
+3. Check **Current expiry** and **New expiry**. Resellers also see the **Cost**
+   in credits and the balance afterwards.
+4. Confirm: "Extended until {date}."
+
+The duration is added to the current expiry date, or to today if the line has
+already expired.
+
+Extending with a **package** also applies:
+
+- the package's **Max connections** (plus extra connections bought in the shop),
+- the package's **bouquets**, if the package has any (they replace the current
+  ones; a line renewed with its own package keeps a choice of some of the
+  package's bouquets),
+- a test line becomes a normal line.
+
+**Custom days** only changes the expiry date.
+
+**Who pays?** Resellers pay the package's credits from their balance. If it is
+not enough, you see "Not enough credits." The team and resellers with an
+Unlimited plan pay nothing. Resellers cannot use trial packages to extend.
+
+---
+
+## 7. Restricting access
+
+The line's form (**Edit**) has the card **Restrict access**. All fields are
+optional; empty fields allow everything. They are checked at login, playlist,
+API and stream start.
+
+Under **IP, country and app limits**:
+
+| Field | Effect |
+|---|---|
+| **Allowed IPs / networks** | One per line, e.g. `203.0.113.7` or `198.51.100.0/24`. Careful: mobile and home connections often change their IP. |
+| **Allowed countries** | Countries by IP address. Empty = **Any country**. |
+| **Allowed apps (user agent)** | One per line, part of the user agent, case does not matter (e.g. `TiviMate`). Not on MAG lines. |
+
+Each list takes at most 50 entries.
+
+Also:
+
+- **ISP lock**: the line only works through the internet provider it is first
+  used with. This prevents shared logins across several households. Below it you
+  see which provider it is **Locked to**. If the customer changes provider,
+  click **Reset**.
+- **Allow VPN** (team only): the line is exempt from the VPN / proxy block in
+  the settings.
+
+---
+
+## 8. More actions
+
+In the row under **Actions**:
+
+| Action | What it does |
+|---|---|
+| **Extend** | Section 6. |
+| **IP history** | Where the line was used from (apps, playlist, streams): IP address, client, last seen, hits. At the top a summary of the last 24 hours. |
+| **View as customer** | Opens the customer area the way the customer sees it. |
+| **Fingerprint** (team only) | Shows a text (e.g. the username) for about 30 seconds in the picture of the channel the line is watching. If a restream turns up, the text shows who passes it on. |
+| **Delete** | Playlists and running streams stop working immediately. This cannot be undone. |
+
+**Disconnecting running connections:** click the meter in the
+**Connections** column, then **Disconnect** at the connection.
+
+**Deactivating and activating:** in the line's **Actions** menu, **Deactivate**
+(after a confirmation) or **Activate**, or in the form through **Status**.
+Banning: only in the form. When the status,
+password or username changes, old sessions and playlists become invalid
+immediately. After a rename the customer needs the new name in playlists and
+apps.
+
+**Credits on delete:** if you delete a line shortly after creating or extending
+it, the reseller gets the credits back. How long that works is set under
+**Settings › General**, **Credit refund window** (default 30 minutes,
+0 = never). The delete dialog then tells you how many credits go back.
+
+### Many lines at once
+
+Select lines in the list. The bar shows **Activate**, **Deactivate**, **Extend**,
+**18+** and **Delete**; for the team also **Connections**, **Expiry date**,
+**Bouquets** and **Owner** (move lines to a reseller). Each action asks first and
+ends with **Apply to {n}**. With **Delete**, credits go back within the refund
+window, as with a single delete. Extending costs resellers the package credits for
+each line.
+
+For even bigger changes there is **Customers & sales › Mass Edit**.
+
+---
+
+## 9. What resellers see differently
+
+Resellers only see their own lines and those of all accounts below them, at any
+depth. Also:
+
+- A new line is always made from a **package**. Expiry date, connections,
+  trial and owner come from the package and cannot be changed.
+- **Bouquets** (new line and **Edit**): resellers see only the bouquets of the
+  line's package, all ticked on a new line. They can untick some and tick them
+  again, but not add others, and at least one stays ticked. Bouquets you gave the
+  line besides stay when a reseller changes its choice. A package without
+  bouquets gives no choice.
+- Resellers can change: username, password, notes, language, status
+  (**Active** / **Disabled**), adult content with PIN, the limits under
+  **Restrict access** and the **ISP lock**.
+- The form shows the cost and the balance afterwards. If the balance is too low,
+  the line cannot be saved.
+- Resellers with an Unlimited plan pay nothing and may pick any expiry date.
+
+---
+
+## 10. Frequently asked questions
+
+**The customer cannot sign in.**
+Check the status in the list (**Expired**, **Disabled**, **Banned**) and
+**Restrict access** in the form: do their IP, country and app match? If the
+**ISP lock** is bound to another provider, click **Reset**.
+
+**The customer cannot watch on another device.**
+Probably as many streams are already running as **Max connections** allows.
+Click the **Connections** column and disconnect old connections, or raise the
+number.
+
+**I changed the password, now the app no longer works.**
+That is intended: old sessions and playlists become invalid. Give the customer
+the new data from **Access**.
+
+**The box no longer signs in after a swap.**
+The MAG line is bound to the old box. Open **Access**, under **Devices** click
+**Unbind**. The next box then signs in with the new device code.
+
+**A reseller has no package to choose.**
+"No packages available. Ask your provider to enable one." There is no enabled
+package. Create or enable one under **Customers & sales › Packages**.
+
+**The line shows "Shared?".**
+The line was used from more IPs or countries in the last 24 hours than the
+sharing limits allow. Look at **IP history** to see where the access comes from.

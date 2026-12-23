@@ -1,0 +1,328 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"time"
+)
+
+// The panel's newsletter: the customers' consent and the campaigns (0099).
+
+// SetCustomerNews records a customer's yes or no to the newsletter.
+func (s *Store) SetCustomerNews(ctx context.Context, id int64, on bool) error {
+	return s.exec1(ctx, `UPDATE customers SET news_ok = $2, news_changed_at = now() WHERE id = $1`, id, on)
+}
+
+// CustomerNewsToken: the customer's unsubscribe token (made on first use).
+func (s *Store) CustomerNewsToken(ctx context.Context, id int64) (string, error) {
+	b := make([]byte, 18)
+	_, _ = rand.Read(b)
+	var tok string
+	err := s.pool.QueryRow(ctx, `UPDATE customers SET news_token = COALESCE(news_token, $2) WHERE id = $1 RETURNING news_token`,
+		id, base64.RawURLEncoding.EncodeToString(b)).Scan(&tok)
+	return tok, mapErr(err)
+}
+
+// UnsubscribeNews: the link of a newsletter; false for an unknown token.
+func (s *Store) UnsubscribeNews(ctx context.Context, token string) (bool, error) {
+	if token == "" {
+		return false, nil
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE customers SET news_ok = false, news_changed_at = now() WHERE news_token = $1`, token)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// newsAudience: who a newsletter may go to – agreed, a confirmed address,
+// active, and not asleep (newsAsleep).
+const newsAudience = `c.news_ok AND c.email_verified AND c.status = 'active' AND ($1 = '' OR c.lang = $1)`
+
+// newsAsleep: a customer the newsletters no longer reach – an earlier one
+// bounced or was marked as spam, or three tracked ones in six months were
+// never opened and the customer has not signed in for six months. Sending on
+// to them brings spam traps and complaints, so they are left out.
+const newsAsleep = `(EXISTS (SELECT 1 FROM newsletter_sends s WHERE s.customer_id = c.id AND s.delivery IN ('bounced', 'complained'))
+	OR ((SELECT count(*) FROM newsletter_sends s JOIN newsletters n ON n.id = s.newsletter_id
+			WHERE s.customer_id = c.id AND n.track AND s.state = 'sent' AND s.created_at > now() - interval '6 months') >= 3
+		AND NOT EXISTS (SELECT 1 FROM newsletter_sends s WHERE s.customer_id = c.id AND s.opened_at > now() - interval '6 months')
+		AND (c.last_login_at IS NULL OR c.last_login_at < now() - interval '6 months')))`
+
+// newsFirst: the most engaged first (a recent open, a recent sign-in, a line
+// that runs) – a newsletter warming up reaches those who want it.
+const newsFirst = `(SELECT max(s.opened_at) FROM newsletter_sends s WHERE s.customer_id = c.id) DESC NULLS LAST,
+	c.last_login_at DESC NULLS LAST, c.id`
+
+// activeLine: a customer with a paid line that runs.
+const activeLine = `EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id AND NOT u.is_trial AND u.status = 'active' AND (u.exp_date IS NULL OR u.exp_date > now()))`
+
+// NewsAudiences: the groups a newsletter can go to (within those who agreed).
+var NewsAudiences = map[string]string{
+	"all":     ``,
+	"active":  ` AND ` + activeLine,
+	"expired": ` AND EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id AND NOT u.is_trial) AND NOT ` + activeLine,
+	"trial":   ` AND EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id AND u.is_trial) AND NOT ` + activeLine,
+	"none":    ` AND NOT EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id)`,
+}
+
+// NewsAudience counts the customers of an audience in lang ("" = all) a newsletter would reach.
+func (s *Store) NewsAudience(ctx context.Context, lang, audience string) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM customers c WHERE `+newsAudience+NewsAudiences[audience]+` AND NOT `+newsAsleep, lang).Scan(&n)
+	return n, err
+}
+
+// NewsSkipped counts the customers of an audience left out as asleep (newsAsleep).
+func (s *Store) NewsSkipped(ctx context.Context, lang, audience string) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM customers c WHERE `+newsAudience+NewsAudiences[audience]+` AND `+newsAsleep, lang).Scan(&n)
+	return n, err
+}
+
+// NewsRecipient: one customer to send to.
+type NewsRecipient struct {
+	ID    int64
+	Email string
+	Name  string
+	Lang  string
+	Token string
+}
+
+// NewsRecipients: up to limit customers of the audience a newsletter has not gone to yet.
+func (s *Store) NewsRecipients(ctx context.Context, newsletter int64, lang, audience string, limit int) ([]NewsRecipient, error) {
+	rows, err := s.pool.Query(ctx, `SELECT c.id, c.email, c.name, c.lang, COALESCE(c.news_token, '') FROM customers c
+		WHERE `+newsAudience+NewsAudiences[audience]+` AND NOT `+newsAsleep+` AND NOT EXISTS (SELECT 1 FROM newsletter_sends n WHERE n.newsletter_id = $2 AND n.customer_id = c.id)
+		ORDER BY `+newsFirst+` LIMIT $3`, lang, newsletter, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []NewsRecipient
+	for rows.Next() {
+		var r NewsRecipient
+		if err := rows.Scan(&r.ID, &r.Email, &r.Name, &r.Lang, &r.Token); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Newsletter is one campaign.
+type Newsletter struct {
+	ID           int64      `json:"id"`
+	Subject      string     `json:"subject"`
+	Body         string     `json:"body"`
+	Lang         string     `json:"lang"`
+	State        string     `json:"state"`
+	Format       string     `json:"format"` // text | html
+	Preheader    string     `json:"preheader"`
+	Audience     string     `json:"audience"`
+	ScheduledAt  *time.Time `json:"scheduled_at"`
+	Track        bool       `json:"track"`
+	Unsubscribed int        `json:"unsubscribed"`
+	PauseReason  string     `json:"pause_reason,omitempty"`
+	BaseURL      string     `json:"-"`
+	Sent         int        `json:"sent_count"`
+	Failed       int        `json:"failed_count"`
+	CreatedBy    string     `json:"created_by"`
+	CreatedAt    time.Time  `json:"created_at"`
+	StartedAt    *time.Time `json:"started_at"`
+	FinishedAt   *time.Time `json:"finished_at"`
+	NextTryAt    *time.Time `json:"next_try_at"`
+}
+
+const newsletterCols = `id, subject, body, lang, state, pause_reason, base_url, sent_count, failed_count, created_by, created_at, started_at, finished_at, next_try_at,
+	format, preheader, audience, scheduled_at, track, unsubscribed`
+
+func scanNewsletter(row interface{ Scan(...any) error }) (*Newsletter, error) {
+	var n Newsletter
+	if err := row.Scan(&n.ID, &n.Subject, &n.Body, &n.Lang, &n.State, &n.PauseReason, &n.BaseURL, &n.Sent, &n.Failed, &n.CreatedBy,
+		&n.CreatedAt, &n.StartedAt, &n.FinishedAt, &n.NextTryAt, &n.Format, &n.Preheader, &n.Audience, &n.ScheduledAt, &n.Track, &n.Unsubscribed); err != nil {
+		return nil, mapErr(err)
+	}
+	return &n, nil
+}
+
+func (s *Store) Newsletters(ctx context.Context) ([]Newsletter, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+newsletterCols+` FROM newsletters ORDER BY id DESC LIMIT 200`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Newsletter{}
+	for rows.Next() {
+		n, err := scanNewsletter(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *n)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) NewsletterByID(ctx context.Context, id int64) (*Newsletter, error) {
+	return scanNewsletter(s.pool.QueryRow(ctx, `SELECT `+newsletterCols+` FROM newsletters WHERE id = $1`, id))
+}
+
+// NewsletterInput: what the editor saves.
+type NewsletterInput struct {
+	Subject, Body, Lang, Format, Preheader, Audience string
+	Track                                            bool
+}
+
+// SaveNewsletter adds (id 0) or changes a draft (a scheduled one goes back to draft).
+func (s *Store) SaveNewsletter(ctx context.Context, id int64, in NewsletterInput, by string) (*Newsletter, error) {
+	if id == 0 {
+		err := s.pool.QueryRow(ctx, `INSERT INTO newsletters (subject, body, lang, format, preheader, audience, track, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+			in.Subject, in.Body, in.Lang, in.Format, in.Preheader, in.Audience, in.Track, by).Scan(&id)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+	} else if err := s.exec1(ctx, `UPDATE newsletters SET subject = $2, body = $3, lang = $4, format = $5, preheader = $6, audience = $7, track = $8,
+		state = 'draft', scheduled_at = NULL WHERE id = $1 AND state IN ('draft', 'scheduled')`, id, in.Subject, in.Body, in.Lang, in.Format, in.Preheader, in.Audience, in.Track); err != nil {
+		return nil, err
+	}
+	return s.NewsletterByID(ctx, id)
+}
+
+// ScheduleNewsletter: a draft goes out at a time (its links to base).
+func (s *Store) ScheduleNewsletter(ctx context.Context, id int64, at time.Time, base string) error {
+	return s.exec1(ctx, `UPDATE newsletters SET state = 'scheduled', scheduled_at = $2, base_url = CASE WHEN $3 = '' THEN base_url ELSE $3 END
+		WHERE id = $1 AND state IN ('draft', 'scheduled')`, id, at, base)
+}
+
+func (s *Store) DeleteNewsletter(ctx context.Context, id int64) error {
+	return s.exec1(ctx, `DELETE FROM newsletters WHERE id = $1 AND state IN ('draft', 'scheduled')`, id)
+}
+
+// StartNewsletter: a draft (or a paused one) goes out, its links to base.
+func (s *Store) StartNewsletter(ctx context.Context, id int64, base string) error {
+	return s.exec1(ctx, `UPDATE newsletters SET state = 'sending', pause_reason = '', next_try_at = NULL,
+		base_url = CASE WHEN $2 = '' THEN base_url ELSE $2 END, started_at = COALESCE(started_at, now())
+		WHERE id = $1 AND state IN ('draft', 'paused', 'scheduled')`, id, base)
+}
+
+// SendingNewsletters: the ones to work on now.
+func (s *Store) SendingNewsletters(ctx context.Context) ([]Newsletter, error) {
+	_, _ = s.pool.Exec(ctx, `UPDATE newsletters SET state = 'sending', started_at = COALESCE(started_at, now()) WHERE state = 'scheduled' AND scheduled_at <= now()`)
+	rows, err := s.pool.Query(ctx, `SELECT `+newsletterCols+` FROM newsletters WHERE state = 'sending' AND (next_try_at IS NULL OR next_try_at <= now()) ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Newsletter
+	for rows.Next() {
+		n, err := scanNewsletter(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *n)
+	}
+	return out, rows.Err()
+}
+
+// NoteNewsSend records one recipient (sent, failed or refused) once.
+func (s *Store) NoteNewsSend(ctx context.Context, newsletter, customer int64, state, msg, messageID string) {
+	tag, err := s.pool.Exec(ctx, `INSERT INTO newsletter_sends (newsletter_id, customer_id, state, error, message_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
+		newsletter, customer, state, msg, messageID)
+	if err != nil || tag.RowsAffected() == 0 {
+		return
+	}
+	if state == "sent" {
+		_, _ = s.pool.Exec(ctx, `UPDATE newsletters SET sent_count = sent_count + 1 WHERE id = $1`, newsletter)
+	} else {
+		_, _ = s.pool.Exec(ctx, `UPDATE newsletters SET failed_count = failed_count + 1 WHERE id = $1`, newsletter)
+	}
+}
+
+// NewsletterWait: the day's cap is reached – on again at until.
+func (s *Store) NewsletterWait(ctx context.Context, id int64, until time.Time) {
+	_, _ = s.pool.Exec(ctx, `UPDATE newsletters SET next_try_at = $2 WHERE id = $1`, id, until)
+}
+
+// PauseNewsletter: stopped by a brake (or by hand); it can be resumed.
+func (s *Store) PauseNewsletter(ctx context.Context, id int64, reason string) error {
+	return s.exec1(ctx, `UPDATE newsletters SET state = 'paused', pause_reason = $2 WHERE id = $1 AND state = 'sending'`, id, reason)
+}
+
+func (s *Store) FinishNewsletter(ctx context.Context, id int64) {
+	_, _ = s.pool.Exec(ctx, `UPDATE newsletters SET state = 'sent', finished_at = now(), next_try_at = NULL WHERE id = $1 AND state = 'sending'`, id)
+}
+
+// NewsOpened / NewsClicked: the tracking pixel and links of a newsletter (the first time counts).
+func (s *Store) NewsOpened(ctx context.Context, newsletter, customer int64) {
+	_, _ = s.pool.Exec(ctx, `UPDATE newsletter_sends SET opened_at = COALESCE(opened_at, now()) WHERE newsletter_id = $1 AND customer_id = $2`, newsletter, customer)
+}
+
+func (s *Store) NewsClicked(ctx context.Context, newsletter, customer int64) {
+	_, _ = s.pool.Exec(ctx, `UPDATE newsletter_sends SET clicked_at = COALESCE(clicked_at, now()), opened_at = COALESCE(opened_at, now())
+		WHERE newsletter_id = $1 AND customer_id = $2`, newsletter, customer)
+}
+
+// NewsUnsubscribedFrom counts an unsubscribe through a newsletter's link.
+func (s *Store) NewsUnsubscribedFrom(ctx context.Context, newsletter int64) {
+	_, _ = s.pool.Exec(ctx, `UPDATE newsletters SET unsubscribed = unsubscribed + 1 WHERE id = $1`, newsletter)
+}
+
+// NewsStats: a newsletter's numbers.
+type NewsStats struct {
+	Sent       int `json:"sent"`
+	Failed     int `json:"failed"`
+	Opened     int `json:"opened"`
+	Clicked    int `json:"clicked"`
+	Delivered  int `json:"delivered"`
+	Bounced    int `json:"bounced"`
+	Complained int `json:"complained"`
+}
+
+func (s *Store) NewsletterStats(ctx context.Context, id int64) (NewsStats, error) {
+	var st NewsStats
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state = 'sent'), count(*) FILTER (WHERE state <> 'sent'),
+		count(opened_at), count(clicked_at), count(*) FILTER (WHERE delivery = 'delivered'), count(*) FILTER (WHERE delivery = 'bounced'),
+		count(*) FILTER (WHERE delivery = 'complained') FROM newsletter_sends WHERE newsletter_id = $1`, id).
+		Scan(&st.Sent, &st.Failed, &st.Opened, &st.Clicked, &st.Delivered, &st.Bounced, &st.Complained)
+	return st, err
+}
+
+// NewsletterTemplate: one of the panel's own starting points.
+type NewsletterTemplate struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	Subject   string    `json:"subject"`
+	Preheader string    `json:"preheader"`
+	Body      string    `json:"body"`
+	Format    string    `json:"format"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (s *Store) NewsletterTemplates(ctx context.Context) ([]NewsletterTemplate, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, name, subject, preheader, body, format, created_by, created_at FROM newsletter_templates ORDER BY name LIMIT 200`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []NewsletterTemplate{}
+	for rows.Next() {
+		var t NewsletterTemplate
+		if err := rows.Scan(&t.ID, &t.Name, &t.Subject, &t.Preheader, &t.Body, &t.Format, &t.CreatedBy, &t.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SaveNewsletterTemplate(ctx context.Context, t NewsletterTemplate) (int64, error) {
+	var id int64
+	err := s.pool.QueryRow(ctx, `INSERT INTO newsletter_templates (name, subject, preheader, body, format, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+		t.Name, t.Subject, t.Preheader, t.Body, t.Format, t.CreatedBy).Scan(&id)
+	return id, mapErr(err)
+}
+
+func (s *Store) DeleteNewsletterTemplate(ctx context.Context, id int64) error {
+	return s.exec1(ctx, `DELETE FROM newsletter_templates WHERE id = $1`, id)
+}

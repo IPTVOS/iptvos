@@ -1,0 +1,144 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// StreamMove is a VOD stream moved into the library (#516, "Move to
+// Movies"): the title it became, and the provider line it came from.
+type StreamMove struct {
+	StreamID   int64
+	ItemID     int64
+	EpisodeID  int64 // an episode stream: its episode of the series ItemID (0 = a film)
+	ProviderID *int64
+	ServerIDs  []int // the stream's load balancers: the title plays through them
+}
+
+// RecordStreamMoves keeps what moved streams became before they are deleted:
+// the old id → title map (old links keep playing) and the provider on the
+// title's file (the source badge, the provider's checks).
+func (s *Store) RecordStreamMoves(ctx context.Context, moves []StreamMove) error {
+	if len(moves) == 0 {
+		return nil
+	}
+	b := &pgx.Batch{}
+	for _, m := range moves {
+		var ep *int64
+		if m.EpisodeID > 0 {
+			ep = &m.EpisodeID
+		}
+		b.Queue(`INSERT INTO stream_moved (stream_id, item_id, episode_id) VALUES ($1, $2, $3)
+			ON CONFLICT (stream_id) DO UPDATE SET item_id = EXCLUDED.item_id, episode_id = EXCLUDED.episode_id, moved_at = now()`, m.StreamID, m.ItemID, ep)
+		// the provider and the servers go on the title's files (an episode: its own file)
+		if m.ProviderID != nil {
+			b.Queue(`UPDATE vod_files SET provider_id = $2 WHERE item_id = $1 AND ($3::bigint IS NULL OR episode_id = $3) AND provider_id IS NULL`, m.ItemID, *m.ProviderID, ep)
+		}
+		if len(m.ServerIDs) > 0 {
+			b.Queue(`UPDATE vod_files SET server_ids = $2 WHERE item_id = $1 AND ($3::bigint IS NULL OR episode_id = $3) AND cardinality(server_ids) = 0`, m.ItemID, m.ServerIDs, ep)
+		}
+	}
+	return s.pool.SendBatch(ctx, b).Close()
+}
+
+// MovedStream is the title a moved VOD stream became and, for an episode
+// stream, its episode (0 = a film); ErrNotFound: the id never was a moved stream.
+func (s *Store) MovedStream(ctx context.Context, streamID int64) (item, episode int64, err error) {
+	var ep *int64
+	err = s.pool.QueryRow(ctx, `SELECT item_id, episode_id FROM stream_moved WHERE stream_id = $1`, streamID).Scan(&item, &ep)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, 0, ErrNotFound
+	}
+	if ep != nil {
+		episode = *ep
+	}
+	return item, episode, err
+}
+
+// RemoteEpisodeFiles maps episode URLs of a series library to their series
+// and episode: the episode streams that became them keep their old ids
+// (RecordStreamMoves). Only that library: the same URL elsewhere is another title.
+func (s *Store) RemoteEpisodeFiles(ctx context.Context, libraryID int, urls []string) (map[string][2]int64, error) {
+	out := map[string][2]int64{}
+	if len(urls) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ON (f.source_url) f.source_url, f.item_id, f.episode_id FROM vod_files f JOIN vod_items i ON i.id = f.item_id
+		WHERE f.source_url = ANY($1) AND f.episode_id IS NOT NULL AND i.kind = 'series' AND i.library_id = $2 ORDER BY f.source_url, f.id`, urls, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var u string
+		var item, ep int64
+		if err := rows.Scan(&u, &item, &ep); err != nil {
+			return nil, err
+		}
+		out[u] = [2]int64{item, ep}
+	}
+	return out, rows.Err()
+}
+
+// StreamMoveBlocks are the VOD streams moveToMovies leaves as streams
+// because a library title would lose something: a bouquet holding the stream
+// itself (a title is only granted through its category), backup sources
+// (a title has one URL). By stream id.
+func (s *Store) StreamMoveBlocks(ctx context.Context) (inBouquet, backups map[int64]bool, err error) {
+	inBouquet, backups = map[int64]bool{}, map[int64]bool{}
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT bs.stream_id, 'b' FROM bouquet_streams bs JOIN streams s ON s.id = bs.stream_id AND s.stream_type = 'vod'
+		UNION ALL SELECT DISTINCT ss.stream_id, 's' FROM stream_sources ss JOIN streams s ON s.id = ss.stream_id AND s.stream_type = 'vod'`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var kind string
+		if err := rows.Scan(&id, &kind); err != nil {
+			return nil, nil, err
+		}
+		if kind == "b" {
+			inBouquet[id] = true
+		} else {
+			backups[id] = true
+		}
+	}
+	return inBouquet, backups, rows.Err()
+}
+
+// LibraryMovieURLs maps the URLs of remote movie files to their title: a VOD
+// stream whose film is in the library already joins that title instead of
+// becoming a second one.
+func (s *Store) LibraryMovieURLs(ctx context.Context) (map[string]int64, error) {
+	rows, err := s.pool.Query(ctx, `SELECT f.source_url, min(f.item_id) FROM vod_files f JOIN vod_items i ON i.id = f.item_id
+		WHERE f.source_url IS NOT NULL AND f.source_url <> '' AND i.kind = 'movie' GROUP BY f.source_url`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var u string
+		var id int64
+		if err := rows.Scan(&u, &id); err != nil {
+			return nil, err
+		}
+		out[u] = id
+	}
+	return out, rows.Err()
+}
+
+// VODStreamMark changes whenever a VOD stream comes, goes or is edited: how
+// many there are, the newest id, the last change. RunVODLibrary moves them
+// into the library when it changed.
+func (s *Store) VODStreamMark(ctx context.Context) (string, error) {
+	var n, last int64
+	var changed string
+	err := s.pool.QueryRow(ctx, `SELECT count(*), COALESCE(max(id), 0), COALESCE(max(updated_at)::text, '') FROM streams WHERE stream_type = 'vod'`).
+		Scan(&n, &last, &changed)
+	return fmt.Sprintf("%d/%d/%s", n, last, changed), err
+}

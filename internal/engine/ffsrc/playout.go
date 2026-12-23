@@ -1,0 +1,276 @@
+package ffsrc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
+)
+
+// Playout (2.0 plan §13): the files of a list play one after the other in
+// a loop. The end of a file is not a failure, and the loop is seamless:
+// the next file's FFmpeg starts while the output still has Lead of the
+// previous one, the pacer keeps real time across the joint, and the empty
+// batch before the next file makes the normalizer join it (one constant
+// offset, so PTS/DTS/PCR go on without a gap or a step back).
+//
+// Files are only copied, never encoded on the live path: a file whose
+// video or audio codec differs from the list's first file is refused with
+// the reason (conform it at import). A file that cannot be found, read or
+// played is skipped; only a whole round of files without data ends the
+// session (then the channel's rules apply: retry, backup source, breaker).
+
+// mediaInfo is what a playout file was probed to be.
+type mediaInfo struct {
+	size     int64
+	mod      time.Time
+	video    string // codec name, "" for none
+	audio    string
+	duration time.Duration
+}
+
+func (m mediaInfo) codecs() string {
+	a := m.audio
+	if a == "" {
+		a = "no audio"
+	}
+	return m.video + "/" + a
+}
+
+// resolve finds a playout file on disk.
+func (r *Runner) resolve(f source.PlayoutFile) (string, error) {
+	if f.VOD != "" {
+		if r.Library == nil {
+			return "", errors.New("this server has no VOD library")
+		}
+		p, ok := r.Library(f.VOD)
+		if !ok {
+			return "", fmt.Errorf("library file %s is not ready on this server", f.VOD)
+		}
+		return p, nil
+	}
+	if r.Root == "" {
+		return "", errors.New("no playout root configured (ffmpeg.playout_root)")
+	}
+	if !source.CleanRelPath(f.Path) {
+		return "", fmt.Errorf("path %q leaves the playout root", f.Path)
+	}
+	root, err := filepath.EvalSymlinks(r.Root)
+	if err != nil {
+		return "", fmt.Errorf("playout root: %w", err)
+	}
+	real, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(f.Path)))
+	if err != nil {
+		return "", fmt.Errorf("file %q: %w", f.Path, errors.Unwrap(err))
+	}
+	if rel, err := filepath.Rel(root, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("path %q leaves the playout root", f.Path)
+	}
+	return real, nil
+}
+
+// mediaOf probes a file (cached by path, size and modification time).
+func (r *Runner) mediaOf(ctx context.Context, path string) (mediaInfo, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return mediaInfo{}, err
+	}
+	if !st.Mode().IsRegular() {
+		return mediaInfo{}, errors.New("not a regular file")
+	}
+	r.mu.Lock()
+	m, ok := r.media[path]
+	r.mu.Unlock()
+	if ok && m.size == st.Size() && m.mod.Equal(st.ModTime()) {
+		return m, nil
+	}
+	pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	pr, err := r.probe.ProbeSource(pctx, path)
+	if err != nil {
+		return mediaInfo{}, fmt.Errorf("probe: %w", err)
+	}
+	if err := pr.CheckFormat(); err != nil {
+		return mediaInfo{}, err
+	}
+	v, ok := pr.Video()
+	if !ok {
+		return mediaInfo{}, errors.New("no video stream")
+	}
+	m = mediaInfo{size: st.Size(), mod: st.ModTime(), video: v.Codec,
+		duration: time.Duration(pr.Duration * float64(time.Second))}
+	if as := pr.Of("audio"); len(as) > 0 {
+		m.audio = as[0].Codec
+	}
+	r.mu.Lock()
+	if len(r.media) > 20000 {
+		r.media = map[string]mediaInfo{}
+	}
+	r.media[path] = m
+	r.mu.Unlock()
+	return m, nil
+}
+
+// position is where the loop is now: the file and the offset into it.
+// Without an epoch it is the first file's start.
+func (r *Runner) position(ctx context.Context, pl *source.Playout) (int, time.Duration) {
+	if pl.Epoch.IsZero() {
+		return 0, 0
+	}
+	durs := make([]time.Duration, len(pl.Files))
+	var cycle time.Duration
+	for i, f := range pl.Files {
+		d := time.Duration(f.DurationMS) * time.Millisecond
+		if d == 0 {
+			if p, err := r.resolve(f); err == nil {
+				if m, err := r.mediaOf(ctx, p); err == nil {
+					d = m.duration
+				}
+			}
+		}
+		durs[i] = d
+		cycle += d
+	}
+	el := time.Since(pl.Epoch)
+	if cycle <= 0 || el < 0 {
+		return 0, 0
+	}
+	off := el % cycle
+	for i, d := range durs {
+		if off < d {
+			if off < 2*time.Second { // not worth a seek
+				off = 0
+			}
+			return i, off
+		}
+		off -= d
+	}
+	return 0, 0
+}
+
+// runPlayout plays the list until ctx ends or a whole round of files
+// brought no data.
+func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func() time.Duration, sink func([]byte)) error {
+	n := len(pl.Files)
+	var ref *mediaInfo
+	refusedAll := true
+	var firstErr error
+	for i := 0; i < n && ref == nil; i++ { // the reference codecs: the list's first file that can be read
+		p, err := r.resolve(pl.Files[i])
+		if err == nil {
+			var m mediaInfo
+			if m, err = r.mediaOf(ctx, p); err == nil {
+				ref = &m
+				break
+			}
+		}
+		if firstErr == nil {
+			firstErr = fmt.Errorf("file %d: %w", i+1, err)
+		}
+		if ctx.Err() != nil {
+			return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+		}
+	}
+	if ref == nil {
+		return &source.Error{Kind: source.KindDead, Err: fmt.Errorf("no playable file: %w", firstErr)}
+	}
+	idx, inpoint := r.position(ctx, pl)
+	pace := &pacer{lead: r.Lead, sleep: sleepCtx}
+	played := false // a file of this session sent data: the next one is a joint
+	empty := 0      // files in a row without data
+	var lastErr error
+	for {
+		f := pl.Files[idx]
+		o, err := r.playFile(ctx, f, *ref, inpoint, stall, pace, func() {
+			if played {
+				pace.next()
+				sink(source.GetBatch(1)[:0]) // the joint marker (package source)
+			}
+			played = true
+		}, sink)
+		inpoint = 0
+		if o.stopped || ctx.Err() != nil { // the channel or the agent stops: not the file's fault
+			return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+		}
+		var rf errRefused
+		if err != nil {
+			r.Log.Warn("playout file not played", "file", idx+1, "err", err)
+			lastErr = fmt.Errorf("file %d: %w", idx+1, err)
+		}
+		if o.data {
+			empty, refusedAll = 0, true // a new round starts
+		} else {
+			if !errors.As(err, &rf) {
+				refusedAll = false
+			}
+			empty++
+			if empty >= n { // a whole round without data
+				if refusedAll {
+					return &source.Error{Kind: source.KindDead, Err: lastErr}
+				}
+				return &source.Error{Kind: source.KindTransient, Err: lastErr}
+			}
+		}
+		idx = (idx + 1) % n
+	}
+}
+
+// errRefused marks a file that was not started (not found, unreadable,
+// other codecs): a configuration problem, not a failure of FFmpeg.
+type errRefused struct{ error }
+
+// playFile plays one file to its end. err says why it did not play (or
+// ended badly); a clean end is nil.
+func (r *Runner) playFile(ctx context.Context, f source.PlayoutFile, ref mediaInfo, inpoint time.Duration,
+	stall func() time.Duration, pace *pacer, first func(), sink func([]byte)) (outcome, error) {
+	path, err := r.resolve(f)
+	if err != nil {
+		return outcome{}, errRefused{err}
+	}
+	m, err := r.mediaOf(ctx, path)
+	if err != nil {
+		if ctx.Err() != nil {
+			return outcome{stopped: true}, nil
+		}
+		return outcome{}, errRefused{err}
+	}
+	if m.video != ref.video || m.audio != ref.audio {
+		return outcome{}, errRefused{fmt.Errorf("codecs %s, the list's first file has %s: not played (conform it at import)",
+			m.codecs(), ref.codecs())}
+	}
+	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
+	if inpoint > 0 {
+		args = append(args, "-ss", strconv.FormatFloat(inpoint.Seconds(), 'f', 3, 64))
+	}
+	args = append(args, ffx.SourceInput(path)...)
+	args = append(args, "-map", "0:v:0", "-map", "0:a:0?", "-dn", "-sn", "-c", "copy",
+		// one audio frame per PES: the normalizer then knows where the file's
+		// audio ends, and the next file joins after it (no audio overlap)
+		"-pes_payload_size", "0", "-f", "mpegts", "pipe:1")
+	if ctx.Err() != nil {
+		return outcome{stopped: true}, nil
+	}
+	p, err := r.start(args)
+	if err != nil {
+		return outcome{}, fmt.Errorf("ffmpeg: %w", err)
+	}
+	o := pump(ctx, p, stall, 10*time.Second, pace, first, sink)
+	switch {
+	case o.stopped:
+		return o, nil
+	case o.stalled:
+		return o, errors.New("ffmpeg sent nothing for the stall time")
+	case o.exitErr != nil:
+		return o, classify(o.exitErr, p.stderr.all()).Err
+	case !o.data:
+		return o, errors.New("no packets")
+	}
+	return o, nil
+}

@@ -1,0 +1,229 @@
+package streamlink
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// fakeUpdater plays the root updater of a server (lbinstall.sh
+// auto-update): it takes the agent's request and calls do with the version.
+func fakeUpdater(t *testing.T, l *testLB, do func(version string)) {
+	t.Helper()
+	stop := make(chan struct{})
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(stop) }) })
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(30 * time.Millisecond):
+			}
+			b, err := os.ReadFile(filepath.Join(l.updDir, "request"))
+			if err != nil {
+				continue
+			}
+			_ = os.Remove(filepath.Join(l.updDir, "request"))
+			do(strings.TrimSpace(string(b)))
+		}
+	}()
+}
+
+func writeResult(t *testing.T, l *testLB, line string) {
+	if err := os.WriteFile(filepath.Join(l.updDir, "result"), []byte(line+"\n"), 0o640); err != nil {
+		t.Error(err)
+	}
+}
+
+// After an update of the panel its load balancers follow, one after the
+// other (#181): one that can hands over to the new version, one without an
+// updater and one whose update would make viewers reconnect keep theirs and
+// say why; Main is never touched.
+func TestLoadBalancersFollowThePanelsVersion(t *testing.T) {
+	var auto atomic.Bool
+	auto.Store(true)
+	r := newRig(t, func(o *Options) {
+		o.Version = "2.1.0"
+		o.AutoUpdateAgents = auto.Load
+		o.UpdateDelay, o.UpdateEvery, o.UpdateTimeout = 100*time.Millisecond, 200*time.Millisecond, 10*time.Second
+	})
+	r.lbVersion, r.lbUpdater = "2.0.0", true
+	ok := r.addServer("lb-ok")
+	refuses := r.addServer("lb-refuses")
+	r.lbUpdater = false
+	old := r.addServer("lb-old")
+	r.lbVersion = "2.1.0"
+	current := r.addServer("lb-current")
+
+	var mu sync.Mutex
+	updating, maxAtOnce := 0, 0
+	begin := func() {
+		mu.Lock()
+		updating++
+		maxAtOnce = max(maxAtOnce, updating)
+		mu.Unlock()
+	}
+	end := func() {
+		mu.Lock()
+		updating--
+		mu.Unlock()
+	}
+	fakeUpdater(t, ok, func(v string) {
+		begin()
+		defer end()
+		if v != "2.1.0" {
+			t.Errorf("asked for %q", v)
+		}
+		writeResult(t, ok, "running "+v)
+		time.Sleep(300 * time.Millisecond)
+		// the handover: a new process of the new version takes over
+		ok.kill()
+		ok.version = v
+		ok.restart()
+		writeResult(t, ok, "done "+v+" updated")
+	})
+	fakeUpdater(t, refuses, func(v string) {
+		begin()
+		defer end()
+		time.Sleep(300 * time.Millisecond)
+		writeResult(t, refuses, "failed "+v+" 50 the agent would have to restart (new storage): viewers would reconnect")
+	})
+
+	waitUntil(t, "the rollout", 30*time.Second, func() bool {
+		ro, err := r.e.AgentRollout(r.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		states := map[string]string{}
+		for _, u := range ro.Updates {
+			states[u.Name] = u.State + "/" + u.Reason
+		}
+		return states["lb-ok"] == UpdUpdated+"/" && states["lb-refuses"] == UpdFailed+"/"+ReasonWouldInterrupt &&
+			states["lb-old"] == UpdSkipped+"/"+ReasonNoUpdater
+	})
+	mu.Lock()
+	if maxAtOnce != 1 {
+		t.Fatalf("%d servers updated at once", maxAtOnce)
+	}
+	mu.Unlock()
+
+	ro, _ := r.e.AgentRollout(r.ctx)
+	if ro.Total != 4 || ro.Current != 2 || ro.Target != "2.1.0" || !ro.Auto {
+		t.Fatalf("rollout %+v", ro)
+	}
+	for _, u := range ro.Updates {
+		if u.ServerID == current.id {
+			t.Fatal("a server on the version was asked")
+		}
+	}
+	log := strings.Join(ro.LogLines(), "\n")
+	for _, want := range []string{"==> Load balancer lb-ok: agent updated to 2.1.0", "==> Load balancer lb-old: skipped: its agent cannot update itself yet",
+		"==> Load balancer lb-refuses: update failed: viewers would reconnect"} {
+		if !strings.Contains(log, want) {
+			t.Fatalf("log without %q:\n%s", want, log)
+		}
+	}
+
+	// the servers that keep their version say why, on the list and as an incident
+	views := r.servers()
+	issue := func(id uint32, kind string) *ServerIssue {
+		for _, is := range views[id].Issues {
+			if is.Kind == kind {
+				return &is
+			}
+		}
+		return nil
+	}
+	if is := issue(old.id, IssueUpdateNeeded); is == nil || is.Reason != ReasonNoUpdater || !is.Alarm {
+		t.Fatalf("lb-old: %+v", views[old.id].Issues)
+	}
+	if is := issue(refuses.id, IssueUpdateFailed); is == nil || is.Reason != ReasonWouldInterrupt || !strings.Contains(is.Detail, "viewers would reconnect") {
+		t.Fatalf("lb-refuses: %+v", views[refuses.id].Issues)
+	}
+	if len(views[ok.id].Issues) != 0 || views[ok.id].AgentVersion != "2.1.0" {
+		t.Fatalf("lb-ok: %s %+v", views[ok.id].AgentVersion, views[ok.id].Issues)
+	}
+	alarms, err := r.e.ServerIssues(r.ctx)
+	if err != nil || len(alarms) != 2 {
+		t.Fatalf("alarms %+v %v", alarms, err)
+	}
+	d, err := r.e.Dashboard(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]int{}
+	for _, p := range d.Problems {
+		keys[p.Key]++
+	}
+	if keys[IssueKey(IssueUpdateNeeded)] != 1 || keys[IssueKey(IssueUpdateFailed)] != 1 || keys["admin.dash_p_agents_behind"] != 0 {
+		t.Fatalf("dashboard problems %v", keys)
+	}
+
+	// a refused server is not asked again for this version
+	time.Sleep(600 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(refuses.updDir, "request")); err == nil {
+		t.Fatal("asked again")
+	}
+
+	// switched off: nothing is asked, the servers behind say so
+	auto.Store(false)
+	r.e.upd.mu.Lock()
+	r.e.upd.target = "" // a new version's rollout
+	r.e.upd.mu.Unlock()
+	waitUntil(t, "auto off", 10*time.Second, func() bool {
+		for _, is := range r.servers()[old.id].Issues {
+			if is.Kind == IssueUpdateNeeded && is.Reason == ReasonAutoOff {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// A load balancer whose updater found no release file on Main (exit 23:
+// Main did not keep that version, or not yet for its architecture) is
+// skipped, not failed for the version: a later round asks it again, and
+// once Main has the file it updates.
+func TestRolloutRetriesWhenMainLacksTheRelease(t *testing.T) {
+	r := newRig(t, func(o *Options) {
+		o.Version = "2.1.0"
+		o.UpdateDelay, o.UpdateEvery, o.UpdateTimeout = 100*time.Millisecond, 200*time.Millisecond, 10*time.Second
+	})
+	r.lbVersion, r.lbUpdater = "2.0.0", true
+	lb := r.addServer("lb-arm")
+	var asked atomic.Int32
+	fakeUpdater(t, lb, func(v string) {
+		if asked.Add(1) == 1 {
+			time.Sleep(updateQuiet + 200*time.Millisecond)
+			writeResult(t, lb, "failed "+v+" 23 the panel keeps no such release file: iptvos-panel-"+v+"-linux-arm64.tar.gz")
+			return
+		}
+		lb.kill()
+		lb.version = v
+		lb.restart()
+		writeResult(t, lb, "done "+v+" updated")
+	})
+	waitUntil(t, "skipped, not failed", 20*time.Second, func() bool {
+		ro, _ := r.e.AgentRollout(r.ctx)
+		for _, u := range ro.Updates {
+			if u.Name == "lb-arm" && u.State == UpdFailed {
+				t.Fatalf("failed for good: %+v", u)
+			}
+		}
+		return asked.Load() >= 2
+	})
+	waitUntil(t, "updated on a later round", 20*time.Second, func() bool {
+		ro, _ := r.e.AgentRollout(r.ctx)
+		for _, u := range ro.Updates {
+			if u.Name == "lb-arm" {
+				return u.State == UpdUpdated
+			}
+		}
+		return false
+	})
+}

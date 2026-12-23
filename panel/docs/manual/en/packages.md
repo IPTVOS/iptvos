@@ -1,0 +1,238 @@
+---
+description: "Packages in IPTV OS: templates for new lines with duration, connections, bouquets and price, for resellers, the shop and trials."
+---
+
+# Packages
+
+A **package** is the template new lines are made from: duration, connections,
+bouquets and price. Resellers create lines only from packages, and customers buy
+packages in the shop. This chapter shows how to create packages and what happens
+when you change or delete them, with one running example, "Germany · 1 month".
+
+In the menu you find everything under **Customers & sales › Packages**.
+
+---
+
+## 1. The terms in one sentence
+
+| Term | What it is |
+|---|---|
+| **Official package** | A normal line: resellers pay credits, customers can buy it in the shop. |
+| **Trial package** | A short test: its lines are marked as trial, it is not sold in the shop. |
+| **Credits** | The currency between you and your resellers. A reseller pays a package's credits when it creates or extends a line with it. |
+| **Price** | What your own customers pay in the shop and when they renew, in money. |
+| **Restream package** | A separate offer for customers who relay channels to their own servers (section 6). |
+
+The short version:
+
+> **Resellers pay credits. Customers pay the price in the shop.**
+
+---
+
+## 2. The list
+
+**Customers & sales › Packages** has two tabs: **Line packages** and
+**Restream packages**. The list of line packages shows per package:
+
+| Column | Content |
+|---|---|
+| **Name** | With the badges **Trial package**, **Disabled** or **Shop** (sold in the shop). |
+| **Duration** | In days, for trial packages also in hours. |
+| **Connections** | ∞ = unlimited. |
+| **Credits** | Price for resellers, **Free** at 0. |
+| **Price** | Price in the shop, "–" if not for sale. |
+| **Bouquets** | **All channels** or the number of bouquets. |
+| **Lines** | How many lines use the package. |
+
+Trial packages are always at the top. A click on a row opens the package,
+**New package** creates one.
+
+---
+
+## 3. The example: "Germany · 1 month"
+
+### Step 1 – Basics
+
+1. **New package**.
+2. **Enabled**: on. Disabled packages cannot be sold by resellers.
+3. **Package type**: **Official package**.
+4. **Name**: `Germany · 1 month`. Resellers see the name when they create a line.
+5. **Duration**: **1 month** (= 30 days). There are presets from 1 day to
+   12 months; 1–3660 days are allowed.
+6. **Max connections**: `2`. 0 = unlimited.
+
+### Step 2 – Price for resellers
+
+**Price (credits)**: `1`. A reseller pays this per line, when creating it and on
+every extension, unless the account above it set it another price
+(**Permissions & Prices**, chapter [Resellers & credits](./resellers-and-credits.md)).
+0 = free, no credits are charged.
+
+### Step 3 – Sale to customers (optional)
+
+To sell the package in your own shop:
+
+1. **Offer in the shop and for renewals**: on. New customers can buy it in the
+   shop; customers of your own lines can renew with it.
+2. **Price (EUR)**: e.g. `9.99`. Without a price the package cannot be offered in
+   the shop.
+3. Optional:
+   - **Minimum price for resellers**: the lowest price a reseller may ask for
+     this package in its own storefront.
+   - **Other currencies**: a fixed price per currency. Empty = the base price
+     converted.
+   - **Extra connection** and **Max. extra connections** (0–20): customers can
+     add connections in the checkout.
+
+The currency is the one of your payment setup. How to set up the shop is
+explained in the chapter [Shop, payments & newsletter](./shop-and-payments.md).
+
+### Step 4 – Presentation in the shop
+
+If the package is in the shop, there is the card **Presentation in the shop**:
+
+| Field | Effect |
+|---|---|
+| **Shop category** | Where the package appears in the shop. Without a category it is listed under "Plans". |
+| **Most popular** | Highlights the package in its category. One per category works best. |
+| **Feature points** | One per line, e.g. `2 devices at the same time`. Shown on the plan card. |
+| **Badge** | A label on the card, e.g. "Best value". |
+| **Compare price** | Shown crossed out next to the price, with the saving. |
+| **Tagline** | One line under the name, e.g. "For the whole family". |
+| **Translations** | Name, tagline, badge and feature points per extra language. |
+
+Under **Who may buy** you limit when the package is offered (only one of the two
+switches can be on):
+
+- **First order only**: a welcome offer. Customers who already paid an order
+  cannot pick it, and it is not offered for renewals.
+- **Renewals only**: not in the shop for new lines, only when a line is extended.
+
+### Step 5 – Bouquets
+
+Tick the bouquets that lines from this package get, e.g. `Germany`. Without a
+bouquet: "No bouquet selected: lines get every channel." More in the chapter
+[Bouquets & Categories](./bouquets-and-categories.md).
+
+### Step 6 – Create
+
+At the bottom the panel shows a summary (duration · connections · credits ·
+price · bouquets). Click **Create**.
+
+---
+
+## 4. Trial packages
+
+You create a trial package the same way, only with **Package type**
+**Trial package**:
+
+- **Duration** in **Hours** (1–720, default 24) or **Days**.
+- **Price (credits)** is 0 on new trial packages; you can still charge credits.
+- No sale in the shop: the shop cards are not shown.
+
+This is how trial packages are used:
+
+- In the panel through **Customers & sales › Lines › Test line** (see the chapter
+  [Lines](./lines.md)).
+- In the shop, visitors request a free trial. Which trial packages a storefront
+  offers is set in the storefront under **Offer › Free trials**. One trial per
+  customer account, and per IP address within the storefront's days (30 unless
+  set there).
+- Resellers cannot extend a line with a trial package.
+- If you extend a test line with a normal package, it becomes a paying line.
+
+How many test lines resellers may create is set under **Settings › General**:
+**Test lines per day** (default 5) and **Running at the same time** (default 20).
+A reseller group, or a single account on its **Permissions & Prices** page, can
+set its own limits (**Test lines per day**, **Running test lines at most**).
+
+---
+
+## 5. How packages work
+
+| Action | What the package decides |
+|---|---|
+| **New line by a reseller** | The package is required. Duration, connections and bouquets come from the package; the credits are charged. |
+| **New line by the team** | The package fills in the form; everything stays editable. Or **Custom (no package)**. No credits are charged. |
+| **Purchase in the shop** | The line gets the package's connections (plus bought extra connections) and bouquets. |
+| **Extending with the package** | The duration is added; the package's connections and bouquets are applied again (bouquets only if the package has any). |
+
+### Changing a package
+
+Changes apply to **future** lines and extensions. Existing lines keep their
+connections. The bouquets take effect immediately for all lines of the package:
+the package's lines follow. A bouquet you add to the package is given to its
+lines, one you remove is taken from them. Bouquets you gave a single line on top
+stay; a line without bouquets keeps seeing every channel; a line that would be
+left without any takes what the package has. The form says so above the list.
+
+A bouquet for every package at once: **Streams › Bouquets › New bouquet** with
+**Add to all packages** (see the chapter
+[Bouquets & Categories](./bouquets-and-categories.md), section 4).
+
+### Deleting a package
+
+The panel asks first and shows how many lines use the package. Those lines keep
+their current settings and keep running. Open shop orders for the package can
+no longer be fulfilled afterwards, though.
+
+> **Tip:** If you only want to stop selling a package, switch off **Enabled**
+> instead of deleting it.
+
+---
+
+## 6. Restream packages
+
+In the **Restream packages** tab you create offers for customers who relay
+channels to their own servers. They buy a line with a fixed number of
+connections (one per relayed channel) for a price per month, for the periods
+each storefront sells (**Storefronts › Offer**). Restream packages never appear where line packages are chosen.
+
+**New restream package** opens a dialog:
+
+| Field | Effect |
+|---|---|
+| **Name** | e.g. `Restream 50`. |
+| **Type** | **Live** (live channels) or **VOD** (movies and series). |
+| **Connections** | One per relayed channel, default 50. |
+| **Price per month** | Longer periods get the **Discount per period** below. |
+| **Trial (days)** | 0 = sold per month. Otherwise a paid trial, once per customer, with a one-off price. |
+| **VOD add-on discount (%)** | Live only: discount on a VOD package bought together with this live package. |
+| **Discount per period (%)** | Off the monthly price when a customer pays 2–12 months or 2 years ahead (0–90 %). A period without its own value gets the one below it, e.g. 4 months = the 3-month discount. It sets a period's automatic price; a storefront can set its own. |
+| **Enabled** | Off: not sold any more; existing restream lines keep running. |
+
+Plus shop category, **Most popular**, feature points, translations and bouquets
+as for line packages. Restream packages have no credits: restream lines are only
+created through the shop or by the team.
+
+If restream sales are off, the page tells you. You switch them on under
+**Shop › Storefronts**, tab **Payments**, card **Restream packages**
+(**Sell restream packages**).
+
+---
+
+## 7. Frequently asked questions
+
+**A reseller does not see my new package.**
+Check that it is **Enabled**. Resellers only see enabled packages, and only
+those their permission **Packages** allows (their group or **Permissions &
+Prices**).
+
+**I raised the connections in the package, but the customers still have the old
+number.**
+Of a package's changes only its bouquets reach the existing lines by
+themselves; connections apply to new lines and extensions.
+Change existing lines with a bulk edit (**Connections**).
+
+**The package does not appear in the shop.**
+It needs **Offer in the shop and for renewals**, a price above 0 and **Enabled**.
+Trial packages are never sold. With **Renewals only** on, it only appears when
+extending.
+
+**What does a package with 0 credits cost?**
+Nothing, unless the account above a reseller set it a price. Otherwise
+resellers create and extend lines with it for free.
+
+**Can I change the order of the packages?**
+No. Trial packages are at the top, then the packages in the order you created
+them.

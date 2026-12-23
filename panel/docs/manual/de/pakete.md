@@ -1,0 +1,248 @@
+---
+description: "Pakete in IPTV OS: Vorlagen für neue Lines mit Laufzeit, Verbindungen, Bouquets und Preis, für Reseller, Shop und Testzugänge."
+---
+
+# Pakete
+
+Ein **Paket** ist die Vorlage, aus der neue Lines entstehen: Laufzeit,
+Verbindungen, Bouquets und Preis. Reseller erstellen Lines nur aus Paketen,
+und im Shop kaufen Kunden Pakete. Dieses Kapitel zeigt, wie du Pakete anlegst
+und was beim Ändern und Löschen passiert – mit einem durchgehenden Beispiel
+„Deutschland · 1 Monat“.
+
+Im Menü findest du alles unter **Kunden & Verkauf › Pakete**.
+
+---
+
+## 1. Die Begriffe in einem Satz
+
+| Begriff | Was es ist |
+|---|---|
+| **Offizielles Paket** | Eine normale Line: Reseller zahlen Credits, Kunden können es im Shop kaufen. |
+| **Testpaket** | Ein kurzer Test: Lines daraus werden als Test markiert, kein Verkauf im Shop. |
+| **Credits** | Die Währung zwischen dir und deinen Resellern. Ein Reseller zahlt die Credits eines Pakets, wenn er damit eine Line erstellt oder verlängert. |
+| **Preis** | Was deine eigenen Kunden im Shop und beim Verlängern zahlen, in Geld. |
+| **Restream-Paket** | Ein eigenes Angebot für Kunden, die Kanäle auf ihre eigenen Server weiterleiten (Abschnitt 6). |
+
+Die Kurzform:
+
+> **Credits zahlen Reseller. Den Preis zahlen Kunden im Shop.**
+
+---
+
+## 2. Die Liste
+
+**Kunden & Verkauf › Pakete** hat zwei Tabs: **Line-Pakete** und
+**Restream-Pakete**. Die Liste der Line-Pakete zeigt pro Paket:
+
+| Spalte | Inhalt |
+|---|---|
+| **Name** | Mit Kennzeichen **Testpaket**, **Deaktiviert** oder **Shop** (wird im Shop verkauft). |
+| **Laufzeit** | In Tagen, bei Testpaketen auch in Stunden. |
+| **Verbindungen** | ∞ = unbegrenzt. |
+| **Credits** | Preis für Reseller, **Kostenlos** bei 0. |
+| **Preis** | Preis im Shop, „–“ wenn nicht käuflich. |
+| **Bouquets** | **Alle Kanäle** oder die Anzahl der Bouquets. |
+| **Lines** | Wie viele Lines das Paket nutzen. |
+
+Testpakete stehen immer oben. Ein Klick auf eine Zeile öffnet das Paket,
+**Neues Paket** legt eines an.
+
+---
+
+## 3. Das Beispiel: „Deutschland · 1 Monat“
+
+### Schritt 1 – Grundlagen
+
+1. **Neues Paket**.
+2. **Aktiviert**: an. Deaktivierte Pakete können von Resellern nicht verkauft
+   werden.
+3. **Paketart**: **Offizielles Paket**.
+4. **Name**: `Deutschland · 1 Monat`. Reseller sehen den Namen beim Erstellen
+   einer Line.
+5. **Laufzeit**: **1 Monat** (= 30 Tage). Es gibt Schnellwahlen von 1 Tag bis
+   12 Monate, erlaubt sind 1–3660 Tage.
+6. **Max. Verbindungen**: `2`. 0 = unbegrenzt.
+
+### Schritt 2 – Preis für Reseller
+
+**Preis (Credits)**: `1`. Das zahlt ein Reseller pro Line, beim Erstellen und
+bei jedem Verlängern, sofern ihm das Konto darüber keinen anderen Preis gesetzt
+hat (**Berechtigungen & Preise**, Kapitel [Reseller & Credits](./reseller-und-credits.md)).
+0 = kostenlos, es werden keine Credits abgebucht.
+
+### Schritt 3 – Verkauf an Kunden (optional)
+
+Willst du das Paket im eigenen Shop verkaufen:
+
+1. **Im Shop und für Verlängerungen anbieten**: an. Neukunden können es im Shop
+   kaufen, Kunden deiner eigenen Lines können damit verlängern.
+2. **Preis (EUR)**: z. B. `9.99`. Ohne Preis lässt sich das Paket nicht im Shop
+   anbieten.
+3. Optional:
+   - **Mindestpreis für Reseller**: der niedrigste Preis, den ein Reseller in
+     seinem eigenen Shop für dieses Paket verlangen darf.
+   - **Weitere Währungen**: ein fester Preis pro Währung. Leer = der Basispreis
+     umgerechnet.
+   - **Zusätzliche Verbindung** und **Max. zusätzliche Verbindungen** (0–20):
+     Kunden können an der Kasse Verbindungen dazukaufen.
+
+Die Währung ist die deiner Zahlungseinrichtung. Wie du den Shop einrichtest,
+steht im Kapitel [Shop, Zahlungen & Newsletter](./shop-und-zahlungen.md).
+
+### Schritt 4 – Darstellung im Shop
+
+Ist das Paket im Shop, gibt es den Bereich **Darstellung im Shop**:
+
+| Feld | Wirkung |
+|---|---|
+| **Shop-Kategorie** | Wo das Paket im Shop erscheint. Ohne Kategorie steht es unter „Tarife“. |
+| **Am beliebtesten** | Hebt das Paket in seiner Kategorie hervor. Am besten eins pro Kategorie. |
+| **Leistungspunkte** | Einer pro Zeile, z. B. `2 Geräte gleichzeitig`. Erscheint auf der Tarifkarte. |
+| **Badge** | Ein Etikett auf der Karte, z. B. „Bestes Angebot“. |
+| **Vergleichspreis** | Durchgestrichen neben dem Preis, mit der Ersparnis. |
+| **Tagline** | Eine Zeile unter dem Namen, z. B. „Für die ganze Familie“. |
+| **Übersetzungen** | Name, Tagline, Badge und Leistungspunkte pro weiterer Sprache. |
+
+Unter **Wer kaufen darf** schränkst du ein, wann das Paket angeboten wird
+(nur einer der beiden Schalter geht):
+
+- **Nur erste Bestellung**: ein Willkommensangebot. Kunden mit bezahlter
+  Bestellung können es nicht wählen, und es wird nicht zum Verlängern angeboten.
+- **Nur Verlängerungen**: nicht im Shop für neue Lines, nur beim Verlängern
+  einer Line.
+
+### Schritt 5 – Bouquets
+
+Hake die Bouquets an, die Lines aus diesem Paket bekommen, z. B. `Deutschland`.
+Ohne Bouquet gilt: „Kein Bouquet ausgewählt: Lines erhalten alle Kanäle.“
+Mehr dazu im Kapitel [Bouquets & Kategorien](./bouquets-und-kategorien.md).
+
+### Schritt 6 – Erstellen
+
+Unten zeigt das Panel eine Zusammenfassung (Laufzeit · Verbindungen · Credits ·
+Preis · Bouquets). Klicke **Erstellen**.
+
+---
+
+## 4. Testpakete
+
+Ein Testpaket legst du genauso an, nur mit **Paketart** **Testpaket**:
+
+- **Laufzeit** wahlweise in **Stunden** (1–720, Standard 24) oder **Tagen**.
+- **Preis (Credits)** steht bei neuen Testpaketen auf 0; du kannst trotzdem
+  Credits verlangen.
+- Kein Verkauf im Shop: Die Bereiche zum Shop fallen weg.
+
+So werden Testpakete genutzt:
+
+- Im Panel über **Kunden & Verkauf › Lines › Testline** (siehe Kapitel
+  [Lines](./lines.md)).
+- Im Shop fragen Besucher einen kostenlosen Test an. Welche Testpakete ein
+  Shop anbietet, stellst du im Shop unter **Angebot › Kostenlose Tests** ein.
+  Ein Test pro Kundenkonto und pro IP-Adresse innerhalb der Tage des Shops
+  (30, wenn dort nichts anderes eingestellt ist).
+- Reseller können mit einem Testpaket keine Line verlängern.
+- Verlängerst du eine Testline mit einem normalen Paket, wird sie zur zahlenden
+  Line.
+
+Wie viele Testlines Reseller anlegen dürfen, stellst du unter
+**Einstellungen › Allgemein** ein: **Testlines pro Tag** (Standard 5) und
+**Gleichzeitig laufend** (Standard 20). Eine Reseller-Gruppe oder ein einzelnes
+Konto auf seiner Seite **Berechtigungen & Preise** kann eigene Grenzen setzen
+(**Testlines pro Tag**, **Höchstens laufende Testlines**).
+
+---
+
+## 5. Wie Pakete wirken
+
+| Vorgang | Was das Paket bestimmt |
+|---|---|
+| **Neue Line durch einen Reseller** | Das Paket ist Pflicht. Laufzeit, Verbindungen und Bouquets kommen aus dem Paket, die Credits werden abgebucht. |
+| **Neue Line durch das Team** | Das Paket füllt das Formular vor; alles bleibt änderbar. Oder **Individuell (ohne Paket)**. Credits fallen nicht an. |
+| **Kauf im Shop** | Die Line bekommt Verbindungen (plus gekaufte Zusatzverbindungen) und Bouquets des Pakets. |
+| **Verlängern mit dem Paket** | Laufzeit kommt dazu; Verbindungen und Bouquets des Pakets werden erneut übernommen (Bouquets nur, wenn das Paket welche hat). |
+
+### Ein Paket ändern
+
+Änderungen gelten für **künftige** Lines und Verlängerungen. Bestehende Lines
+behalten ihre Verbindungen. Die Bouquets wirken sofort auf alle Lines des
+Pakets: Die Lines des Pakets folgen. Ein Bouquet, das du dem Paket hinzufügst,
+bekommen seine Lines dazu, ein entferntes wird ihnen genommen. Bouquets, die
+eine einzelne Line zusätzlich hat, bleiben; eine Line ohne Bouquets sieht
+weiterhin alle Sender; eine Line, die sonst ohne Bouquet dastünde, übernimmt die
+des Pakets. Das Formular sagt es über der Liste.
+
+Ein Bouquet für alle Pakete auf einmal: **Streams › Bouquets › Neues Bouquet**
+mit **Zu allen Paketen hinzufügen** (siehe Kapitel
+[Bouquets & Kategorien](./bouquets-und-kategorien.md), Abschnitt 4).
+
+### Ein Paket löschen
+
+Das Panel fragt nach und zeigt, wie viele Lines das Paket nutzen. Diese Lines
+behalten ihre aktuellen Einstellungen und laufen weiter. Offene Shop-Bestellungen
+für das Paket können danach aber nicht mehr ausgeführt werden.
+
+> **Tipp:** Willst du ein Paket nur nicht mehr verkaufen, schalte **Aktiviert**
+> aus, statt es zu löschen.
+
+---
+
+## 6. Restream-Pakete
+
+Im Tab **Restream-Pakete** legst du Angebote für Kunden an, die Kanäle auf
+ihre eigenen Server weiterleiten. Sie kaufen im Shop eine Line mit einer festen
+Zahl an Verbindungen (eine pro weitergeleitetem Kanal) zu einem Monatspreis,
+für die Zeiträume, die der jeweilige Shop verkauft (**Shops › Angebot**).
+Restream-Pakete erscheinen nie dort, wo Line-Pakete gewählt
+werden.
+
+**Neues Restream-Paket** öffnet einen Dialog:
+
+| Feld | Wirkung |
+|---|---|
+| **Name** | z. B. `Restream 50`. |
+| **Typ** | **Live** (Live-Kanäle) oder **VOD** (Filme und Serien). |
+| **Verbindungen** | Eine pro weitergeleitetem Kanal, Standard 50. |
+| **Preis pro Monat** | Längere Zeiträume bekommen den **Rabatt pro Zeitraum** weiter unten. |
+| **Test (Tage)** | 0 = monatlicher Verkauf. Sonst ein bezahlter Test, einmal pro Kunde, mit Einmalpreis. |
+| **Rabatt für VOD-Zusatzoption (%)** | Nur bei Live: Rabatt auf ein VOD-Paket, das zusammen mit diesem Live-Paket gekauft wird. |
+| **Rabatt pro Zeitraum (%)** | Rabatt auf den Monatspreis, wenn ein Kunde 2–12 Monate oder 2 Jahre im Voraus zahlt (0–90 %). Ein Zeitraum ohne eigenen Wert erhält den des nächstkleineren, z. B. 4 Monate = Rabatt für 3 Monate. Er bestimmt den automatischen Preis eines Zeitraums; ein Shop kann einen eigenen setzen. |
+| **Aktiviert** | Aus: wird nicht mehr verkauft; bestehende Restream-Lines laufen weiter. |
+
+Dazu Shop-Kategorie, **Am beliebtesten**, Leistungspunkte, Übersetzungen und
+Bouquets wie bei Line-Paketen. Credits gibt es bei Restream-Paketen nicht:
+Restream-Lines entstehen nur über den Shop oder durch das Team.
+
+Ist der Restream-Verkauf ausgeschaltet, weist die Seite darauf hin. Du schaltest
+ihn unter **Shop › Shops**, Tab **Zahlungen**, Karte **Restream-Pakete** ein
+(**Restream-Pakete verkaufen**).
+
+---
+
+## 7. Häufige Fragen
+
+**Ein Reseller sieht mein neues Paket nicht.**
+Prüfe, ob es **Aktiviert** ist. Reseller sehen nur aktivierte Pakete, und nur
+die, die ihre Berechtigung **Pakete** erlaubt (Gruppe oder **Berechtigungen &
+Preise**).
+
+**Ich habe die Verbindungen im Paket erhöht, aber die Kunden haben weiterhin
+die alte Zahl.**
+Von den Änderungen eines Pakets erreichen nur die Bouquets die bestehenden
+Lines von selbst; Verbindungen gelten für neue
+Lines und Verlängerungen. Ändere bestehende Lines per Massenbearbeitung
+(**Verbindungen**).
+
+**Das Paket erscheint nicht im Shop.**
+Es braucht **Im Shop und für Verlängerungen anbieten**, einen Preis über 0 und
+**Aktiviert**. Testpakete werden nie verkauft. Steht **Nur Verlängerungen** an,
+erscheint es nur beim Verlängern.
+
+**Was kostet ein Paket mit 0 Credits?**
+Nichts, sofern das Konto über einem Reseller ihm keinen Preis gesetzt hat. Sonst
+erstellen und verlängern Reseller damit kostenlos Lines.
+
+**Kann ich die Reihenfolge der Pakete ändern?**
+Nein. Testpakete stehen oben, danach die Pakete in der Reihenfolge, in der du
+sie angelegt hast.

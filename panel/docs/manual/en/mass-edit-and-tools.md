@@ -1,0 +1,371 @@
+---
+description: "Change many streams, lines or resellers at once with Mass Edit in IPTV OS, and clean up with one-click tools."
+---
+
+# Mass edit and tools
+
+With **Mass Edit** you change many streams, lines or resellers at once: set
+filters, select, apply an action. The **Tools** are ready-made clean-up tasks
+in one click, e.g. deleting expired lines. The running example: your provider
+"Muster-IPTV" moves from `alt.muster-iptv.example` to
+`neu.muster-iptv.example`, and every line of the package "Germany · 1 month"
+is to get the bouquet "Austria".
+
+In the menu the pages are under **Customers & sales › Mass Edit** and
+**Maintenance › Tools**. Both are for the team only, not for resellers.
+
+---
+
+## 1. The terms in one sentence
+
+| Term | What it is |
+|---|---|
+| **Mass Edit** | A page with tabs where you select entries by filter and change them together. |
+| **Action bar** | The bar with the actions that appears at the bottom as soon as something is selected. The same bar is in the **Live Streams**, **VOD Streams** and **Lines** lists. |
+| **Mode** | For bouquets, categories and servers: **Add**, **Remove** or **Replace**. |
+| **Job** | A mass edit of more than 1,000 entries. It keeps running in the background, even when you close the window. |
+| **Tool** | A fixed maintenance task on **Maintenance › Tools** that shows first how many entries it touches. |
+
+In short:
+
+> **Filter first, then select, then apply. The panel cannot undo any of it.**
+
+---
+
+## 2. The Mass Edit page
+
+At the top it says: "Choose many streams, lines or resellers with filters and
+change them at once." Below are five tabs:
+
+| Tab | For | Shown if you may … |
+|---|---|---|
+| **Streams** | Changing live streams, VOD streams and custom channels | write channels |
+| **Lines** | Changing, extending, moving, deleting lines | write lines |
+| **Resellers** | Activating, deactivating, giving credits to, deleting resellers | write resellers |
+| **Replace URL** | Replacing text in the streams' source addresses | write channels |
+| **Check link** | Decoding and checking a stream link | read lines |
+
+Switching tabs drops the selection.
+
+### How to select
+
+The **Streams**, **Lines** and **Resellers** tabs work the same way:
+
+1. Set the filters at the top. The line above shows "{n} match the filters".
+2. Click **Select all {n}**. This replaces the current selection with every
+   filtered row. You tick or untick single rows in the table.
+3. The action bar shows "{n} selected". Pick the action.
+4. Actions with settings open a dialog ("Applies to {n} selected entries.").
+   Confirm with **Apply to {n}**.
+
+> **Caution:** If you change the filters afterwards, the selection stays. In
+> the **Streams** and **Lines** tabs the action also applies to selected rows
+> the new filter currently hides. Click **Clear selection** before you start a
+> new selection.
+
+The panel reports the result as "{n} done" or "{ok} done, {failed} failed".
+Entries that could not be changed are listed with their reason under "{n}
+could not be changed". Every entry goes through the same checks as a single
+change, including permissions and credits.
+
+---
+
+## 3. Streams tab
+
+### Filters
+
+| Filter | Choices |
+|---|---|
+| Type | **All types**, **Live Streams**, **VOD streams – movies**, **VOD streams – series**, **VOD Streams** (both), **Custom Channels** |
+| Category | **All categories** or a category of the chosen type |
+| Provider | **All providers**, **Own sources (no provider)** or one provider |
+| Status | **All**, **On**, **Disabled** |
+| Search | **Name contains** and **Source URL contains** |
+
+### Actions
+
+| Action | Effect |
+|---|---|
+| **Start** | Starts stopped channels, at most 50 at once. |
+| **Stop** / **Restart** | With a confirmation. |
+| **Activate** / **Deactivate** | Lines no longer see deactivated channels. |
+| **Categories** | **Add**, **Remove** or **Replace**. The first category is the main one. |
+| **Bouquets** | **Add** or **Remove**. This only touches bouquets the channel is in on its own, not the bouquets of its category. |
+| **Servers** | "Choose the stream servers of the selected live channels". Only while the 2.0 stream engine runs. See below. |
+| **More** | **Provider**, **Title sync**, **Time offset**, **Auto restart**. |
+| **Delete** | Removes the channels for good from every bouquet and category. |
+
+### Servers
+
+**Servers** sets the stream servers of many live channels at once, like the
+**Servers** card in the channel editor (chapter [Live Streams](./live-streams.md),
+section 5.7). The same button is in the action bar of **Live Streams**.
+
+1. **Change**: **Add**, **Remove** or **Replace**.
+2. Tick the servers. With **Replace** you build the same tree as in the
+   channel editor: **One source server** or **Several source servers**, and you
+   drag a server under another one or use its **…** menu. With **Add** the
+   ticked servers come first in their order (drag or **…** menu); with
+   **Remove** you only tick.
+3. **Apply to {n}**. With no server ticked it says "Tick at least one server."
+
+| Change | Effect |
+|---|---|
+| **Replace** | "The selected live channels run on exactly this tree: the source server pulls the source, every server below pulls from the one it hangs under." |
+| **Add** | "The servers ticked join the end of each channel's list. A channel without a list gets them as its list and runs again." |
+| **Remove** | "The servers ticked leave each channel. A channel that would have no server left stays as it is." |
+
+The result: "Servers changed on {changed} channels; {unchanged} were already
+so." When some were skipped it adds "{n} left as they are: not live channels,
+or no server would be left."
+
+> **For VOD streams use the VOD Streams page (button at the top of Library › Movies).** The **Streams** tab
+> always shows the actions for live channels: **Categories** only offers live
+> categories there, and **Direct** / **Through the server** are missing. The
+> action bar on the **VOD Streams** page has the right actions (chapter
+> [VOD & custom channels](./vod-and-custom-channels.md)).
+
+---
+
+## 4. Lines tab
+
+### Filters
+
+| Filter | Choices |
+|---|---|
+| Status | **All**, **Active**, **Expired**, **Disabled**, **Banned** |
+| Type | **All types**, **Line**, **MAG** |
+| Owner | **All owners**, **Operator** (your own lines) or a reseller |
+| Package | **All packages** or one package |
+| Expiry | **Any expiry** or **Expires within {n} days** (1, 3, 7, 14, 30). Lines that have already expired are not counted here. |
+| Search | Username, notes, customer e-mail and MAG addresses |
+
+### Actions
+
+| Action | Effect |
+|---|---|
+| **Activate** / **Deactivate** | Deactivating ends running connections at once. |
+| **Extend** | With a **Package** or, for the team only, with **Days (no package)**. For the team this costs no credits. |
+| **Connections** | Sets **Max connections** (0 = unlimited). |
+| **Expiry date** | "Every selected line expires at the end of this day." |
+| **Bouquets** | **Add**, **Remove** or **Replace**. |
+| **18+** | **Show**, **Lock with PIN** or **Hide completely**. |
+| **Owner** | Moves the lines to a reseller. |
+| **Delete** | Removes lines and connections for good. Credits charged within the refund window go back to the account. |
+
+The line actions match those in **Customers & sales › Lines** (chapter
+[Lines](./lines.md)). **Connections**, **Expiry date**, **Bouquets** and
+**Owner** are for the team only.
+
+### Example: bouquet "Austria" for a package
+
+1. **Lines** tab, filter **Package**: "Germany · 1 month", **Status**:
+   **Active**.
+2. **Select all {n}**.
+3. **Bouquets**, mode **Add**, tick "Austria".
+4. **Apply to {n}**.
+
+> **Careful with lines without a bouquet:** A line without a bouquet sees
+> every channel, movie and series. If you add a bouquet to it, it then sees
+> **only that one**. The panel does not warn about this. Check first whether
+> the selected lines include some without a bouquet (chapter
+> [Bouquets & Categories](./bouquets-and-categories.md), section 4).
+
+---
+
+## 5. Resellers tab
+
+Filters: reseller group (the groups of the listed accounts), status (**Active**,
+**Disabled**) and a search by username, e-mail and company.
+
+The bar has its own actions:
+
+| Action | Effect |
+|---|---|
+| **Activate** / **Deactivate** | Switches the accounts on or off. |
+| **Credits {n}** | Gives each account the number from the field next to it (default 10). With a minus you take credits away. A balance never drops below 0; such accounts report "Not enough credits." The credit history shows the note "Mass edit". |
+| **Delete** | Only works for accounts without lines and without accounts below them. |
+
+Every action asks first: "This changes {n} accounts." Unlike the other tabs,
+it only applies to selected accounts the filter currently shows. More about
+credits in the chapter [Resellers & credits](./resellers-and-credits.md).
+
+---
+
+## 6. Replace URL
+
+Here you replace text in your streams' source addresses, e.g. when a provider
+moves to a new domain. The example:
+
+1. **Customers & sales › Mass Edit**, tab **Replace URL**.
+2. **Find**: `alt.muster-iptv.example`.
+3. **Replace with**: `neu.muster-iptv.example`.
+4. Narrow it down (optional): provider "Muster-IPTV", type (**Live Streams**
+   or **VOD Streams**), category.
+5. Switches:
+   - **Also backup sources** (default: on): replaces in the backups too.
+   - **Ignore upper/lower case**.
+   - **Restart running streams**: running streams whose main source changes
+     restart at once with the new address. Streams where only a backup changes
+     do not restart. All others pick up the new address at their next start.
+6. **Preview**. The card "Preview – nothing changed yet" shows "{streams}
+   streams, {backups} backup sources" and up to 10 examples with the old and
+   the new address.
+7. **Replace** and confirm ("Replace in all matching sources?").
+
+Good to know:
+
+- The search text is taken literally, not as a pattern. Every occurrence in
+  an address is replaced.
+- Custom channels are never changed.
+- If you change a field after the preview, run the preview again.
+- Undoing only works by hand: the same replacement with the fields swapped.
+
+Other ways to swap the source of one channel or a whole provider are in the
+chapter [M3U import & providers](./import-and-providers.md).
+
+---
+
+## 7. Check link
+
+A customer sends you a link from their playlist or a player log, and you want
+to know which line and which channel it belongs to:
+
+1. **Check link** tab, paste the link, **Decode**.
+2. The panel shows **The link works** or **The link does not work** with the
+   reason, e.g. "The password of the line was changed after the link was
+   made."
+3. Below: **Format** (**Encrypted /play/ link** or **Legacy link
+   (username/password)**), the line (a click opens it), the type and the
+   **Channel**.
+
+"The link works" only means: password and channel fit. Whether the line is
+expired, disabled or banned is not checked here; you see that in the line
+itself. If the link belongs to a deleted line, the panel reports "Not found."
+
+---
+
+## 8. Large selections
+
+Up to 1,000 entries the panel handles at once. From 1,001 a **job** starts
+with the **Mass edit** window and "{done} of {total}". You can close it with
+**Close (keeps running)**; when you come back, the page shows the job again.
+
+- A job holds up to 200,000 entries.
+- At most 4 jobs run at the same time in the whole panel.
+- **Start** never runs as a job; the limit of 50 channels applies.
+
+---
+
+## 9. Maintenance › Tools
+
+"Maintenance in one click – each tool shows first how much it touches." Every
+tool has a badge "{n} affected" and the button **Run**. At 0 the button is
+locked; for tools that delete or switch off, it is red. The numbers reload every
+30 seconds.
+
+### Before the run: the preview
+
+**Run** does not start the tool yet. It opens a window that lists by name what
+the tool touches right now: "Affects these {n}. Run touches only what is listed
+here:"
+
+| Tool | The list shows |
+|---|---|
+| **Restart down channels**, **Check problem sources**, **Deactivate duplicate channels** | channels with their category |
+| **Delete empty live categories** | categories |
+| **Delete expired lines**, **Delete expired test lines**, **Disconnect expired and blocked lines**, **Reset ISP locks** | lines with their expiry date |
+| **Update EPG now** | EPG sources |
+| **Lift temporary IP bans** | banned IPs with the reason |
+
+Channels and lines have a link next to them that opens them in a new tab.
+
+The button in the window reads **Run on {n}**. It runs the tool only on what
+was listed, and of that only on what is still a target: a line that was
+extended in the meantime is not deleted. **Cancel** closes the window without a
+run.
+
+- **Restart down channels** handles at most 50 per run, **Check problem
+  sources** at most 30. If there are more, the window says "One run handles at
+  most {n}; run it again for the rest."
+- The window lists at most 500 entries. Below that: "… and {n} more (Run covers
+  them too)."
+- **Lift temporary IP bans** always lifts every ban that is in force when it
+  runs.
+- **Fetch missing TMDB data** cannot list its titles in advance: "This tool
+  cannot list in advance what it touches."
+- With nothing to do the window says "Nothing to do right now."
+
+### Channels
+
+| Tool | What it does |
+|---|---|
+| **Restart down channels** | Starts active live channels with catch-up that are not running. At most 50 per run; if there are more, run it again. |
+| **Check problem sources** | Checks the source of channels marked as not working, at most 30 per run. Each check briefly uses a provider connection. |
+| **Deactivate duplicate channels** | Streams with the same source as an older stream are deactivated, the oldest stays. This includes VOD streams. |
+| **Delete empty live categories** | Deletes live categories without a channel, even if they are in a bouquet. A category with only deactivated channels does not count as empty. |
+
+### Lines
+
+| Tool | What it does |
+|---|---|
+| **Delete expired lines** | Deletes lines that expired more than N days ago. You choose N next to it: 7, 30 (default), 90, 180 or 365 days. No refund. |
+| **Delete expired test lines** | Deletes every expired test line, however long ago. |
+| **Disconnect expired and blocked lines** | Disconnects lines that are expired, disabled or banned but still connected. |
+| **Reset ISP locks** | Lines with an ISP lock bind to the internet provider of their next use again, e.g. after customers changed provider. |
+
+### Library and EPG
+
+| Tool | What it does |
+|---|---|
+| **Update EPG now** | Loads every active EPG source again, in the background (chapter [EPG & logos](./epg-and-logos.md)). |
+| **Fetch missing TMDB data** | Fetches posters, descriptions and cast for titles that lack them. No number; the panel reports "Started – runs in the background." |
+
+### Security
+
+| Tool | What it does |
+|---|---|
+| **Lift temporary IP bans** | IPs banned for failed logins or too many requests can connect again at once, on the load balancers too. |
+
+Every run is written to the log, with the tool, the number and who ran it.
+
+> **Tip:** **Update EPG now** reports "Done" as soon as the run has started. It
+> finishes some time later.
+
+---
+
+## 10. Who may do what?
+
+| Page | Owner, admin | Staff | Viewer |
+|---|---|---|---|
+| **Mass Edit** | all tabs | the tabs for whose area (**Channels**, **Lines & packages**, **Resellers**) they have write access; **Check link** with write access to **Lines & packages** | no changes |
+| **Tools** | everything | with the **Settings** right: read = see the list, write = run | no access |
+
+Resellers have neither page. They do get the line action bar in their own
+**Lines** list, for their own lines only and without the team actions
+(chapter [The reseller panel](./reseller-panel.md)).
+
+---
+
+## 11. Frequently asked questions
+
+**Can I undo a mass edit?**
+No. Deleted streams and lines are gone. Other changes you undo with the
+opposite action, e.g. **Remove** instead of **Add**. Every change is in the
+audit log.
+
+**Why were more lines changed than the filter shows?**
+The selection stays when you switch filters. Clear it with **Clear selection**
+before each new selection.
+
+**I ran "Restart down channels", but some are still down.**
+Each run starts at most 50 channels. Run it again. If a channel stays down,
+check its source (**Check problem sources** or in the channel editor).
+
+**Do resellers get credits back when I delete expired lines?**
+Not with the **Delete expired lines** tool. When deleting through the action
+bar, only for credits charged within the refund window.
+
+**How do I give every reseller 50 credits?**
+**Resellers** tab, **Select all {n}**, enter `50` in the field, **Credits 50**
+and confirm.

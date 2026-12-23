@@ -1,0 +1,303 @@
+---
+description: "Einen Provider in IPTV OS anlegen, seine M3U-Playlist mit M3U importieren übernehmen und später einzelne Quellen ersetzen."
+---
+
+# M3U-Import & Provider
+
+Ein **Provider** ist die Line eines Lieferanten, von der du Kanäle beziehst –
+eine M3U-Playlist mit begrenzten Verbindungen. Dieses Kapitel zeigt, wie du
+einen Provider anlegst, seine Playlist mit **M3U importieren** übernimmst und
+später einzelne Quellen ersetzt – mit einem durchgehenden Beispiel
+„Muster-Provider“.
+
+Im Menü findest du Provider unter **Streams › Provider**, den Import unter
+**Streams › Live-Streams › M3U importieren**.
+
+---
+
+## 1. Die Begriffe in einem Satz
+
+| Begriff | Was es ist |
+|---|---|
+| **Provider** | Eine M3U-Line, aus der du Streams beziehst, mit URL und Verbindungslimit. |
+| **Playlist** | Die Liste aller Einträge des Providers (Kanäle, Filme, Folgen), in **Gruppen** sortiert. |
+| **Gruppe** | Eine Gruppe der Playlist, z. B. „DE \| Sport“. Der Import macht daraus eine Kategorie. |
+| **Eintrag** | Ein einzelner Stream der Playlist. Im Panel wird er zur Quelle eines Kanals. |
+| **Verbindung** | Ein gleichzeitig geöffneter Stream beim Provider. Laufende Kanäle und Prüfungen verbrauchen Verbindungen, das Herunterladen der Playlist nicht. |
+| **Duplikat** | Ein Eintrag, zu dem es schon einen Kanal gibt (gleiche Quelle, gleicher Stream, gleiche EPG-ID oder gleicher Name). |
+
+Die Kurzform:
+
+> **Erst den Provider anlegen, dann seine Playlist importieren. Nichts wird
+> importiert, bevor du bestätigst.**
+
+---
+
+## 2. Einen Provider anlegen
+
+1. **Streams › Provider › Provider hinzufügen**.
+2. **Name**: `Muster-Provider`.
+3. **M3U-URL**: der m3u_plus-Link deiner Line, z. B.
+   `https://provider.example.com/playlist/USER/PASS/m3u_plus` (neues Format)
+   oder `https://provider.example.com/get.php?username=…&password=…&type=m3u_plus`
+   (Legacy). URL und Proxy werden verschlüsselt gespeichert.
+4. **Max. Verbindungen**: wie viele Streams die Line gleichzeitig öffnen darf,
+   0 = unbegrenzt. Prüfungen zählen mit.
+   Ist es eine Xtream-Codes-Line, steht dort stattdessen **vom Provider**: Das
+   Panel liest das Limit alle 5 Minuten selbst aus und zieht Verbindungen ab,
+   die die Line anderswo offen hat.
+5. **Verbindungslimit durchsetzen**: an (empfohlen). Ein Kanal startet dann nur,
+   wenn eine Verbindung frei ist. Sonst bekommen Zuschauer einen Fehler, statt
+   dass der Provider deine Line wegen zu vieler Verbindungen sperrt.
+6. **Aktiviert**: an. Ist ein Provider deaktiviert, startet keiner seiner Kanäle
+   und es laufen keine Prüfungen.
+7. Optional unter **Verbindung**:
+   - **User-Agent**: **FFmpeg (Standard)**, **VLC**, **TiviMate**,
+     **IPTV Smarters** oder **Benutzerdefiniert**. Manche Provider akzeptieren
+     nur bestimmte Player. Gilt für Playlist-Downloads, Prüfungen und den Ingest.
+   - **Ausgehender Proxy**: Playlist-Downloads, Prüfungen und Ingest laufen über
+     diesen HTTP-Proxy, sodass der Provider die IP deines Servers nie sieht.
+8. **Notizen** (nur im Panel sichtbar), dann speichern.
+
+Beim Bearbeiten bleibt das Feld **M3U-URL** leer: Leer lassen behält die
+aktuelle URL. Ein gesetzter Proxy lässt sich mit **Proxy entfernen** löschen.
+
+---
+
+## 3. Die Provider-Liste
+
+| Spalte | Inhalt |
+|---|---|
+| **Name** | Mit Host und Kennzeichen: **Deaktiviert**, **Proxy**, „… neu“ (neue, noch nicht importierte Einträge seit dem letzten Neuladen), „… Quellen weg“ (Kanäle, deren Eintrag aus der Playlist verschwunden ist). |
+| **Verbindungen** | Belegte / erlaubte Verbindungen, darunter die Kanäle, die sie gerade belegen, oder „inaktiv“. |
+| **Provider-Konto** | Bei Xtream-Codes-Lines: Status, Ablaufdatum und „… / … live“ (offene Verbindungen der Line insgesamt). Sonst „reines M3U (keine Kontoinfos)“. |
+| **Einträge** | Anzahl der Einträge der Playlist und wann sie geladen wurde. |
+| **Live-Streams** | Wie viele Kanäle diesen Provider nutzen. |
+
+Rechts: **Durchsuchen** (öffnet die Provider-Seite), **Playlist neu laden**,
+**Bearbeiten** und im Menü **Löschen**.
+
+Löschst du einen Provider, behalten seine Kanäle ihre Quell-URL, sind aber nicht
+mehr mit ihm verknüpft.
+
+---
+
+## 4. Die Playlist importieren
+
+**Streams › Live-Streams › M3U importieren** führt dich in drei Schritten durch
+den Import. Bis zum letzten Klick wird nichts gespeichert.
+
+### Schritt 1 – Quelle wählen
+
+Wähle oben:
+
+- **Provider**: einen angelegten Provider, hier `Muster-Provider`.
+- **URL**: eine Playlist-URL ohne Provider. Der Server lädt sie einmal herunter,
+  es wird kein Stream geöffnet.
+- **Datei**: eine `.m3u`- / `.m3u8`-Datei von deinem Computer, bis 256 MB. Sie
+  bleibt eine Stunde auf dem Server, lange genug für Prüfung und Import.
+
+Klicke **Vorschau laden**. Eine große Playlist kann einige Minuten dauern. Danach
+zeigt das Panel Hinweise, wenn nötig:
+
+- Einträge, die ausgelassen wurden (zu lange Zeilen, Adressen, die kein Stream
+  sind),
+- „Kategorien, Bouquets und Adult-Markierungen deines letzten Imports von diesem
+  Provider wurden auf … Gruppen übernommen“ – bei einem erneuten Import,
+- **Die Playlist nennt einen TV-Guide**: Mit **Als EPG-Quelle hinzufügen**
+  bekommen die importierten Kanäle gleich ihr Programm.
+
+### Schritt 2 – pro Gruppe entscheiden
+
+Links stehen alle Gruppen der Playlist, rechts die gerade gewählte Gruppe.
+
+**Die Gruppenliste**
+
+- Ein Haken pro Gruppe: wird importiert oder nicht. **Alle auswählen** und
+  **Auswahl aufheben** wirken auf die angezeigten Gruppen; **nur ausgewählte**
+  blendet den Rest aus.
+- Unter dem Gruppennamen steht die Kategorie und das Bouquet. **Grün** = gefunden
+  (vorhandene Kategorie, Bouquet am Namen erkannt oder vom letzten Import),
+  **orange** = neue Kategorie bzw. Bouquet nicht erkannt.
+- **Gruppen zeigen** filtert nach **Bouquet nicht erkannt**, **Bouquet erkannt**,
+  **Neue Kategorie** oder **Vorhandene Kategorie**.
+- **Bouquet für nicht erkannte Gruppen**: Gruppen, deren Name kein Bouquet
+  ergibt, kommen in dieses Bouquet. Vorgabe ist `Sonstige`; leer = kein Bouquet.
+  Gruppen mit Erwachseneninhalten kommen nie hierher.
+
+Gruppen mit Erwachseneninhalten (z. B. „XXX“, „Adult“ oder „18+“ im Namen) sind
+anfangs nicht angehakt und als **18+** markiert.
+
+**Die gewählte Gruppe**
+
+Im Beispiel `DE | Sport`:
+
+| Feld | Wirkung |
+|---|---|
+| **Importieren** | Dasselbe wie der Haken links. |
+| **In Kategorie** | **Neue Kategorie** oder eine vorhandene. Gibt es schon eine Kategorie mit gleichem Namen, ist sie vorausgewählt – ein erneuter Import landet also in derselben Kategorie. |
+| **Kategoriename** und **Typ** | Bei einer neuen Kategorie: Name (Vorschlag: der Gruppenname) und **TV-Kanal** oder **Film (VOD)**. |
+| **Zu Bouquets hinzufügen** | Vorhandene Bouquets. Das Panel schlägt passende nach dem Gruppennamen vor, z. B. `Deutschland`. |
+| **Neues Bouquet** | Legt beim Import ein Bouquet an. Bei Gruppen mit Präfix („DE \| …“) steht ein Vorschlag daneben. |
+| **Als Serien importieren** | Nur bei VOD-Gruppen mit Folgen: Folgen kommen nach Serien und Staffeln geordnet in die Serienbibliothek. Einträge ohne Folgenangabe bleiben VOD-Streams. |
+| **Erwachseneninhalte (18+)** | Die Kategorie bekommt die Adult-Markierung. |
+| **Eigene Auslieferung** | Aus: Es gelten die Vorgaben aus Schritt 3. An: eigene Einstellungen für diese Gruppe. |
+
+Unten in der Gruppe stehen ihre **Kanäle**, mit den Filtern **Alle**, **Neu**,
+**Duplikate** und **Geändert**:
+
+- Neue Kanäle hakst du einzeln an oder ab (**Neue Kanäle: Alle auswählen /
+  Auswahl aufheben**).
+- Mit dem Stift (**Kanal bearbeiten**) änderst du vor dem Import Name, Logo-URL,
+  EPG-ID (tvg-id) und Kategorie eines Kanals. **Zurücksetzen** nimmt das zurück.
+
+Mit **Bouquet pro Präfix** in der unteren Leiste bekommen alle ausgewählten
+Gruppen mit gleichem Präfix ein gemeinsames neues Bouquet.
+
+### Duplikate
+
+Gibt es zu einem Eintrag schon einen Kanal, zeigt die Spalte **Vorhandener
+Kanal** ihn an, mit dem Grund: **gleiche Quelle**, **gleicher Stream** (derselbe
+Stream des Providers unter neuer Adresse, typisch nach neuem Host oder neuen
+Zugangsdaten), **gleiche EPG-ID** oder **gleicher Name**.
+
+Pro Duplikat wählst du:
+
+| Aktion | Was passiert |
+|---|---|
+| **Überspringen** | Nichts. Der vorhandene Kanal bleibt, wie er ist. |
+| **Vorhandenen aktualisieren** | Der vorhandene Kanal bekommt die Quell-URL, das Logo und die EPG-ID aus der Playlist. Kategorie, Bouquets und Einstellungen bleiben; der Name nur, wenn du ihn bearbeitest. |
+| **Neu anlegen** | Ein zweiter Kanal entsteht. |
+
+Ohne eigene Wahl gilt **Je Treffer**: gleiche Quelle → überspringen, alle
+anderen Treffer → aktualisieren. Für eine ganze Gruppe stellst du unter
+**Duplikate** um: **Alle überspringen**, **Alle vorhandenen Kanäle
+aktualisieren** oder **Alle als neue Kanäle hinzufügen**. Jeder vorhandene Kanal
+wird pro Import höchstens einmal aktualisiert.
+
+> **Tipp:** Hat dein Provider den Host oder die Zugangsdaten geändert, importiere
+> die Playlist erneut und lass die Duplikate aktualisieren. Deine Kanäle behalten
+> ID, Kategorien und Bouquets, nur die Quelle wechselt.
+
+### Schritt 3 – Vorgaben und Start
+
+Die untere Leiste zählt mit: Gruppen, neue Kanäle, Aktualisierungen,
+übersprungene Duplikate, neue Kategorien und Bouquets. Klicke
+**… Kanäle importieren**. Im Dialog legst du die Auslieferung der neuen Kanäle fest:
+
+| Feld | Wirkung |
+|---|---|
+| **Direktmodus für VOD beibehalten** | Das Panel überträgt externe Dateien in beiden Modi und zählt die Verbindungen. Der Player erhält einen Wiedergabelink, der die Anbieteradresse verbirgt. |
+| **Catch-up (TV-Archiv)** | **Aus**, 1–30 Tage oder **Wie in der Playlist** (wenn die Playlist Catch-up angibt). Jede Aufnahme belegt dauerhaft eine Provider-Verbindung. Bestehende Kanäle, die der Import aktualisiert, bekommen das gewählte Catch-up ebenfalls. Jeder Kanal startet mit seinem ersten Zuschauer, ein Kanal mit Catch-up läuft ständig (Kapitel [Live-Streams](./live-streams.md), Abschnitt 2). |
+| **Serienbibliothek** | Wenn Gruppen als Serien importiert werden. Gibt es noch keine, legt der Import eine an. |
+| **Inhaltssprache neuer Film- und Serienkategorien** | Nur wenn Filme oder Serien importiert werden. Die Sprache, in der Poster und Beschreibungen von TMDB kommen. **Automatisch (aus dem Namen)**: das Sprachkürzel jeder Gruppe (`DE Movies` → Deutsch, `TR Filmler` → Türkçe), sonst **Einstellungen › Standard-Inhaltssprache**. Bestehende Kategorien behalten ihre. |
+
+Gruppen mit **Eigene Auslieferung** behalten ihre eigenen Einstellungen. Alles
+lässt sich später pro Kanal oder per Massenbearbeitung ändern.
+
+**Import starten**. Am Ende zeigt das Panel, wie viele Kanäle erstellt,
+aktualisiert und übersprungen wurden und welche Kategorien und Bouquets neu
+sind. Von dort geht es zu **Live-Streams**, **VOD-Streams** oder mit **Weitere
+importieren** zurück zum Anfang.
+
+---
+
+## 5. Die Provider-Seite
+
+Ein Klick auf einen Provider (oder **Durchsuchen**) öffnet seine Seite. Oben
+stehen **Titel jetzt abgleichen** und **Playlist neu laden**.
+
+### Übersicht
+
+- Kacheln: **Verbindungen**, **Einträge**, **Live-Streams**, **Playlist
+  geladen** (mit „Limit wird durchgesetzt“ oder nicht).
+- **Provider-Konto** (nur Xtream-Codes-Lines): Status, Ablauf, **Verbindungen
+  beim Provider** („… durch dieses Panel“) und wann zuletzt geprüft wurde. Das
+  Panel prüft das alle 5 Minuten, ohne eine Stream-Verbindung zu belegen;
+  **Jetzt prüfen** prüft sofort. Warnungen wie „läuft innerhalb von 7 Tagen ab“
+  oder „alle Verbindungen belegt“ stehen darunter.
+- **… Quellen beim Provider verschwunden**: Kanäle, deren Eintrag nicht mehr in
+  der Playlist steht. Gelöscht wird nichts – ersetze die Quelle (siehe unten)
+  oder prüfe den Kanal.
+- **Letztes Neuladen**: was sich seit der vorherigen Playlist geändert hat –
+  **neu**, **weg**, **umbenannt**, **URL geändert**. Ein Klick zeigt die Namen.
+  **Ungenutzte Einträge zeigen** filtert die Liste auf neue Einträge.
+
+### Die Einträge
+
+Die Tabelle zeigt alle Einträge der Playlist. Filtern kannst du nach Suche,
+Gruppe und **Alle**, **Nicht verwendet**, **In Verwendung** oder **Gleicher
+Name** (ein Kanal heißt gleich, nutzt aber eine andere Quelle).
+
+Pro Eintrag:
+
+- **Prüfen**: öffnet den Stream kurz und zeigt Video, Ton und Bitrate. Prüfungen
+  laufen nacheinander mit kurzer Pause und nur, solange der Provider eine freie
+  Verbindung hat – so wird deine Line nicht wegen zu vieler Verbindungen
+  gesperrt.
+- **Als neuen Kanal hinzufügen**: Name und Kategorien wählen, dann **Kanal
+  hinzufügen**.
+- **Quelle eines Kanals ersetzen**: siehe nächster Abschnitt.
+
+**Mehrere auf einmal:** Hake die Einträge an (auch über Seiten und Gruppen
+hinweg) und klicke unten in der Leiste auf **N als Kanäle hinzufügen**. Wähle die
+**Kategorie** (wie ihre Anbieter-Gruppe, bei Bedarf angelegt; eine bestehende;
+oder eine neue), die **Bouquets**, die sie bekommen, optional den
+**Titel-Sync**. Einträge, deren
+Quelle schon ein Kanal ist, werden übersprungen; Filme kommen wie beim Import in
+die Bibliothek.
+
+### Die Quelle eines Kanals ersetzen
+
+Fällt „Muster Sport 1 HD“ aus und der Provider hat den Sender unter neuer
+Adresse:
+
+1. Suche den Eintrag auf der Provider-Seite, z. B. mit dem Filter **Gleicher
+   Name**.
+2. **Quelle eines Kanals ersetzen**.
+3. **Jetzt prüfen** – die Prüfung öffnet für einige Sekunden genau eine
+   Verbindung. Schlägt sie fehl, kannst du den Eintrag trotzdem nehmen, er wird
+   aber wahrscheinlich nicht abspielen.
+4. **Kanal**: Bei gleichem Namen ist der Kanal schon gewählt, sonst suche ihn.
+5. Optional **Logo des Providers übernehmen**.
+6. **Laufenden Kanal jetzt umschalten**: an = läuft der Kanal gerade, startet
+   der Ingest sofort mit der neuen Quelle neu (kurzer Aussetzer). Aus = die neue
+   Quelle gilt ab dem nächsten Start.
+7. **Quelle ersetzen**.
+
+Der Kanal behält Name, Kategorien, Bouquets und ID. Die Apps deiner Zuschauer
+merken nichts.
+
+Dasselbe geht aus der Kanalliste mit **Quelle aus Providern ersetzen…** und im
+Kanal-Editor mit **Aus Providern wählen** – dort kannst du den Eintrag auch als
+Backup hinzufügen.
+
+---
+
+## 6. Häufige Fragen
+
+**Verbraucht der Import Verbindungen meines Providers?**
+Nein. Das Herunterladen der Playlist öffnet keinen Stream. Verbindungen kosten
+nur laufende Kanäle und Prüfungen.
+
+**Ich importiere dieselbe Playlist noch einmal. Entstehen doppelte Kanäle?**
+Nein, solange du es nicht willst. Einträge mit gleicher Quelle werden
+übersprungen, andere Treffer aktualisiert. Importierst du von einem Provider,
+übernimmt das Panel außerdem deine Entscheidungen vom letzten Import dieses
+Providers (Kategorien, Bouquets, 18+).
+
+**Mein Provider hat Kanäle umbenannt.**
+Schalte in den Kanälen **Namen mit dem Provider abgleichen** ein (Kapitel
+[Live-Streams](./live-streams.md)). Das Panel gleicht die Namen dann regelmäßig
+ab (Vorgabe: stündlich); **Titel jetzt abgleichen** auf der Provider-Seite tut es sofort. Das kostet
+nur einen Playlist-Download, keine Stream-Verbindung.
+
+**Warum stehen auf der Provider-Seite „Quellen weg“?**
+Der Provider hat Einträge aus seiner Playlist genommen. Deine Kanäle bleiben,
+starten aber wahrscheinlich nicht mehr. Ersetze ihre Quelle oder gib ihnen ein
+Backup.
+
+**Zuschauer bekommen einen Fehler, obwohl der Kanal funktioniert.**
+Sieh unter **Verbindungen** nach. Sind alle belegt und das Limit wird
+durchgesetzt, startet kein weiterer Kanal. Verteile Kanäle über
+Backups auf einen zweiten Provider.

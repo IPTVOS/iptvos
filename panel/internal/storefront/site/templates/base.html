@@ -1,0 +1,193 @@
+{{/* The document every storefront page shares: head, the theme's layout around the content. */}}
+{{define "doc"}}<!doctype html>
+<html lang="{{.Lang}}" data-theme="{{.Theme}}" data-mode="{{.Mode}}"{{if .Preview}} data-preview{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+{{with .Description}}<meta name="description" content="{{.}}">
+{{end}}{{with .Robots}}<meta name="robots" content="{{.}}">
+{{end}}{{with .Canonical}}<link rel="canonical" href="{{.}}">
+{{end}}{{range .Alternates}}<link rel="alternate" hreflang="{{.Lang}}" href="{{.URL}}">
+{{end}}<meta property="og:type" content="{{.OGType}}">
+<meta property="og:site_name" content="{{.Name}}">
+<meta property="og:title" content="{{.Title}}">
+{{with .Description}}<meta property="og:description" content="{{.}}">
+{{end}}{{with .Canonical}}<meta property="og:url" content="{{.}}">
+{{end}}{{with .OGLocale}}<meta property="og:locale" content="{{.}}">
+{{end}}{{with .OGImage}}<meta property="og:image" content="{{.}}">
+{{end}}<meta name="twitter:card" content="{{if .OGImage}}summary_large_image{{else}}summary{{end}}">
+<meta name="twitter:title" content="{{.Title}}">
+{{with .Description}}<meta name="twitter:description" content="{{.}}">
+{{end}}<meta name="theme-color" content="{{.ThemeColor}}">
+{{with .Favicon}}<link rel="icon" href="{{.}}">
+{{end}}{{range .Preload}}<link rel="preload" as="font" type="font/woff2" href="{{.}}" crossorigin>
+{{end}}<style>{{.Style}}</style>
+<link rel="stylesheet" href="{{.CSSHref}}">
+<script src="{{.JSHref}}" defer></script>
+{{range .LD}}<script type="application/ld+json">{{.}}</script>
+{{end}}</head>
+<body data-site="{{.Site}}" data-lang="{{.Lang}}"{{if .NotFound}} data-notfound{{end}}>
+<a class="sf-skip" href="#main">{{.T "skip"}}</a>
+{{render (print "layout-" .Theme) .}}
+{{with .Pop}}<aside class="sf-pop" id="sf-pop" role="dialog" aria-modal="false" aria-labelledby="sf-pop-t" data-delay="{{.Delay}}" hidden>
+<h2 id="sf-pop-t">{{.Title}}</h2>{{with .Text}}<p>{{.}}</p>{{end}}
+<ul class="sf-pop-points">{{with .Hours}}<li>{{icon "check"}}{{.}}</li>{{end}}<li>{{icon "check"}}{{$.T "trial_pop_nopay"}}</li><li>{{icon "check"}}{{$.T "trial_pop_once"}}</li></ul>
+<div class="sf-pop-actions"><a class="sf-btn sf-btn--primary sf-btn--sm" href="{{.Href}}" data-track="trial" rel="nofollow">{{$.T "trial_pop_go"}}</a><button type="button" class="sf-btn sf-btn--ghost sf-btn--sm" data-pop-close>{{$.T "trial_pop_later"}}</button></div>
+</aside>{{end}}
+</body>
+</html>
+{{end}}
+
+{{/* ---- pieces of the layouts ---- */}}
+
+{{define "brand"}}<a class="sf-brand" href="{{.HomeHref}}"{{if .Logo}} aria-label="{{.Name}}"{{end}}>{{if .Logo}}<img src="{{.Logo}}" alt="{{.Name}}" height="36">{{else}}<span class="sf-brand-name">{{.Name}}</span>{{end}}</a>{{end}}
+
+{{define "notice"}}{{with .Notice}}<div class="sf-notice sf-notice--{{.Tone}}" role="note"><div class="sf-wrap">{{if .Link}}<a href="{{.Link}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</div></div>{{end}}{{end}}
+
+{{define "nav-toggle"}}<input type="checkbox" id="sf-nav-toggle" class="sf-nav-toggle" aria-label="{{.T "menu"}}"><label for="sf-nav-toggle" class="sf-burger" aria-hidden="true">{{icon "menu"}}</label>{{end}}
+
+{{define "nav-items"}}{{range .Nav}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>{{end}}{{if lt (len .Nav) 5}}{{range .More}}<li><a href="{{.Href}}">{{.Label}}</a></li>{{end}}{{end}}{{end}}
+
+{{define "langs"}}{{if .Langs}}<details class="sf-lang"><summary aria-label="{{.T "language"}}">{{icon "globe"}}<span>{{.LangName}}</span>{{icon "chevron"}}</summary><ul>{{range .Langs}}<li><a href="{{.Href}}" hreflang="{{.Code}}" lang="{{.Code}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a></li>{{end}}</ul></details>{{end}}{{end}}
+
+{{define "foot-pages"}}<ul>{{range .Nav}}<li><a href="{{.Href}}">{{.Label}}</a></li>{{end}}{{range .More}}<li><a href="{{.Href}}">{{.Label}}</a></li>{{end}}<li><a href="{{.Account}}" rel="nofollow">{{.T "account"}}</a></li></ul>{{end}}
+
+{{define "foot-legal"}}{{if .Legal}}<ul>{{range .Legal}}<li><a href="{{.Href}}"{{if .Ext}} rel="noopener"{{end}}>{{.Label}}</a></li>{{end}}</ul>{{end}}{{end}}
+
+{{define "foot-support"}}<ul class="sf-contacts">{{with .Support.Email}}<li><a href="mailto:{{.}}">{{icon "mail"}}<span>{{.}}</span></a></li>{{end}}{{with .Support.Telegram}}<li><a href="https://t.me/{{.}}" rel="noopener">{{icon "send"}}<span>Telegram</span></a></li>{{end}}{{with .Support.WhatsApp}}<li><a href="https://wa.me/{{.}}" rel="noopener">{{icon "chat"}}<span>WhatsApp</span></a></li>{{end}}{{with .Support.Hours}}<li class="sf-hours">{{icon "clock"}}<span>{{.}}</span></li>{{end}}</ul>{{end}}
+
+{{define "copyright"}}<p class="sf-copy">© {{.Year}} {{.Name}}</p>{{end}}
+
+{{/* ---- the content between header and footer ---- */}}
+
+{{define "content"}}{{if eq .Kind "page"}}{{if .Heading}}<header class="sf-pagehead"><div class="sf-wrap"><h1>{{.Heading}}</h1></div></header>{{end}}{{range .Sections}}{{if .Empty}}<section class="sf-sec sf-empty" id="{{.ID}}"><div class="sf-wrap"><p>{{.V.T "preview_empty" "type" .Type}}</p></div></section>{{else}}{{render .Tpl .}}{{end}}
+{{end}}{{else if eq .Kind "posts"}}{{template "posts" .}}{{else if eq .Kind "post"}}{{template "post" .}}{{else if eq .Kind "review"}}{{template "review" .}}{{else}}{{template "gone" .}}{{end}}{{end}}
+
+{{/* ---- hero pieces (each theme composes its own hero from them) ---- */}}
+
+{{define "hero-title"}}{{if .D.H1}}<h1 class="sf-hero-title">{{.D.Headline}}</h1>{{else}}<h2 class="sf-hero-title">{{.D.Headline}}</h2>{{end}}{{end}}
+
+{{define "hero-actions"}}<div class="sf-hero-actions"><a class="sf-btn sf-btn--primary" href="{{.D.Href}}"{{if .D.Test}} data-ab="{{.D.Test}}:{{.D.Variant}}"{{end}}>{{.D.CTA}}{{icon "arrow"}}</a>{{with .D.Try}}<a class="sf-btn sf-btn--ghost" href="{{.}}" data-track="trial" rel="nofollow">{{$.V.T "try_free"}}</a>{{end}}</div>{{end}}
+
+{{define "hero-badges"}}{{with .D.Badges}}<ul class="sf-badges">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}{{end}}
+
+{{/* ---- sections: one template per type, the same in every theme ---- */}}
+
+
+{{/* the picture of a section, beside its text (sf-sec--pic) */}}
+{{define "sec-pic"}}{{with .Pic}}<figure class="sf-sec-pic"><img src="{{.Src}}" alt="{{.Alt}}" loading="lazy" decoding="async" width="1600" height="900"></figure>{{end}}{{end}}
+
+{{define "sec-features"}}<section class="sf-sec sf-features{{if .Pic}} sf-sec--pic{{end}}" id="{{.ID}}"><div class="sf-wrap">{{template "sec-pic" .}}
+<h2 class="sf-h2{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_features")}}</h2>
+<ul class="sf-features-list">{{range .D.Items}}<li class="sf-feature"><span class="sf-feature-ico">{{icon .Icon}}</span><div><h3>{{.Title}}</h3>{{with .Text}}<p>{{.}}</p>{{end}}</div></li>{{end}}</ul>
+</div></section>{{end}}
+
+{{define "sec-pricing"}}<section class="sf-sec sf-pricing" id="{{.ID}}">{{with .Anchor}}<span id="{{.}}" class="sf-anchor"></span>{{end}}<div class="sf-wrap">
+<div class="sf-sec-head"><h2 class="sf-h2{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_plans")}}</h2>{{with .D.Intro}}<p class="sf-lead">{{.}}</p>{{end}}</div>
+{{if .D.Count}}{{render (print "plans-" .V.Theme) .}}
+{{with .D.Refund}}<p class="sf-fine">{{.}}</p>{{end}}
+{{if .D.Via}}<p class="sf-via">{{range .D.Via}}<a class="sf-btn sf-btn--ghost" href="{{.Href}}" rel="noopener nofollow">{{icon "chat"}}{{.Label}}</a>{{end}}</p>{{end}}
+{{with .D.TryHref}}<div class="sf-trial" id="trial"><div><h3>{{$.V.T "try_title"}}</h3><p>{{$.V.T "try_text"}}</p></div><a class="sf-btn sf-btn--primary" href="{{.}}" data-track="trial" rel="nofollow">{{$.V.T "try_free"}}{{icon "arrow"}}</a></div>{{end}}
+{{else}}<p class="sf-none">{{.V.T "no_plans"}}</p>{{end}}
+</div></section>{{end}}
+
+{{define "plan-group-head"}}{{if or .Name .Headline}}<div class="sf-plan-group-head"><h3>{{or .Headline .Name}}</h3>{{with .Description}}<p>{{.}}</p>{{end}}</div>{{end}}{{end}}
+
+{{define "plan-price"}}<p class="sf-price">{{with .Compare}}<s class="sf-price-old"><span class="sf-vh">{{$.Was}} </span>{{.}}</s> {{end}}<span class="sf-price-now"><span class="sf-vh">{{.Price.Text}}</span><span class="sf-price-parts" aria-hidden="true">{{if .Price.Before}}<span class="sf-price-sign">{{.Price.Sign}}</span>{{end}}<span class="sf-price-whole">{{.Price.Whole}}</span>{{with .Price.Frac}}<span class="sf-price-frac">{{$.Price.Sep}}{{.}}</span>{{end}}{{if not .Price.Before}}<span class="sf-price-sign">&nbsp;{{.Price.Sign}}</span>{{end}}</span></span> <span class="sf-price-term">/ {{.Term}}</span></p>{{with .Monthly}}<p class="sf-price-eq">{{.}}</p>{{end}}{{end}}
+
+{{define "plan-points"}}<ul class="sf-plan-points">{{with .Conns}}<li>{{icon "users"}}{{.}}</li>{{end}}{{with .Channels}}<li>{{icon "tv"}}{{.}}</li>{{end}}{{range .Features}}<li>{{icon "check"}}{{.}}</li>{{end}}</ul>{{end}}
+
+{{define "sec-compare"}}{{$s := .}}<section class="sf-sec sf-compare" id="{{.ID}}"><div class="sf-wrap">
+<div class="sf-sec-head"><h2 class="sf-h2{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_compare")}}</h2>{{with .D.Intro}}<p class="sf-lead">{{.}}</p>{{end}}</div>
+{{range $g := .D.Groups}}<div class="sf-cmp-group">{{with .Name}}<h3 class="sf-cmp-name">{{.}}</h3>{{end}}
+<div class="sf-cmp{{if .Tabs}} sf-tabs{{end}}">{{if .Tabs}}{{range .Tables}}<input type="radio" class="sf-cmp-pick sf-vh" name="{{$s.ID}}-{{$g.Slug}}" id="{{$s.ID}}-{{.ID}}"{{if .Default}} checked{{end}}><label for="{{$s.ID}}-{{.ID}}">{{.Label}}</label>{{end}}{{end}}
+{{range .Tables}}<div class="sf-cmp-panel sf-tab-panel" role="region" aria-label="{{with $g.Name}}{{.}} · {{end}}{{.Label}}" tabindex="0"><table class="sf-cmp-table">
+<caption class="sf-vh">{{with $g.Name}}{{.}} · {{end}}{{.Label}}</caption>
+<thead><tr><td></td>{{range .Plans}}<th scope="col"{{if .Featured}} class="is-featured"{{end}}><span class="sf-cmp-plan">{{.Name}}</span>{{with .Badge}}<span class="sf-plan-badge">{{.}}</span>{{end}}</th>{{end}}</tr></thead>
+<tbody>{{range .Rows}}<tr><th scope="row">{{.Label}}</th>{{range .Cells}}<td>{{if .Yes}}{{icon "check"}}<span class="sf-vh">{{$s.V.T "cmp_yes"}}</span>{{else if .No}}<span class="sf-cmp-no" aria-hidden="true">—</span><span class="sf-vh">{{$s.V.T "cmp_no"}}</span>{{else if .Text}}{{.Text}}{{else}}<span class="sf-cmp-no" aria-hidden="true">—</span>{{end}}</td>{{end}}</tr>{{end}}</tbody>
+<tfoot><tr><td></td>{{range .Plans}}<td><a class="sf-btn {{if .Featured}}sf-btn--primary{{else}}sf-btn--ghost{{end}} sf-btn--sm" href="{{.Href}}" data-track="package" data-item="{{.Name}}"{{if .Pass}} data-pass{{end}} rel="nofollow{{if .Ext}} noopener{{end}}">{{.Buy}}</a></td>{{end}}</tr></tfoot>
+</table></div>{{end}}
+</div></div>{{end}}
+</div></section>{{end}}
+
+{{define "sec-stats"}}<section class="sf-sec sf-stats" id="{{.ID}}"><div class="sf-wrap">
+<h2 class="sf-h2 sf-h2--small{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_stats")}}</h2>
+<dl class="sf-stats-list">{{range .D.Items}}<div class="sf-stat"><dt>{{.Label}}</dt><dd>{{.Value}}</dd></div>{{end}}</dl>
+</div></section>{{end}}
+
+{{define "sec-logos"}}<section class="sf-sec sf-logos" id="{{.ID}}"><div class="sf-wrap">
+<h2 class="sf-h2 sf-h2--small{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_logos")}}</h2>
+<ul class="sf-logos-list">{{range .D.Logos}}<li><img src="{{.}}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="96" height="56"></li>{{end}}</ul>
+</div></section>{{end}}
+
+{{define "sec-devices"}}<section class="sf-sec sf-devices{{if .Pic}} sf-sec--pic{{end}}" id="{{.ID}}"><div class="sf-wrap">{{template "sec-pic" .}}
+<h2 class="sf-h2{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_devices")}}</h2>
+<ul class="sf-devices-list">{{range .D.Items}}<li class="sf-device"><span class="sf-device-ico">{{icon (print "dev-" .Kind)}}</span><div><h3>{{.Name}}</h3>{{with .Note}}<p>{{.}}</p>{{end}}</div></li>{{end}}</ul>
+</div></section>{{end}}
+
+{{define "sec-how"}}<section class="sf-sec sf-how{{if .Pic}} sf-sec--pic{{end}}" id="{{.ID}}"><div class="sf-wrap">{{template "sec-pic" .}}
+<h2 class="sf-h2{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_how")}}</h2>
+<ol class="sf-steps">{{range .D.Steps}}<li class="sf-step"><span class="sf-step-n" aria-hidden="true">{{.N}}</span><div><h3>{{.Title}}</h3>{{with .Text}}<p>{{.}}</p>{{end}}</div></li>{{end}}</ol>
+</div></section>{{end}}
+
+{{define "sec-faq"}}<section class="sf-sec sf-faq" id="{{.ID}}"><div class="sf-wrap">
+<h2 class="sf-h2{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_faq")}}</h2>
+<div class="sf-faq-list">{{range .D.Items}}<details class="sf-q"><summary><h3>{{.Q}}</h3>{{icon "chevron"}}</summary><div class="sf-a"><p>{{.A}}</p></div></details>{{end}}</div>
+</div></section>{{end}}
+
+{{define "sec-troubleshoot"}}<section class="sf-sec sf-trouble" id="{{.ID}}"><div class="sf-wrap">
+<div class="sf-sec-head"><h2 class="sf-h2{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_trouble")}}</h2>{{with .D.Intro}}<p class="sf-lead">{{.}}</p>{{end}}</div>
+{{with .D.Items}}<dl class="sf-trouble-list">{{range .}}<div class="sf-trouble-item"><dt>{{.Problem}}</dt><dd>{{.First}}</dd></div>{{end}}</dl>{{end}}
+{{with .D.Checklist}}<div class="sf-trouble-send"><div><h3>{{$.V.T "trouble_send"}}</h3><ol>{{range .}}<li>{{.}}</li>{{end}}</ol></div>{{if $.D.Support}}{{template "foot-support" $.V}}{{end}}</div>{{end}}
+</div></section>{{end}}
+
+{{define "sec-reviews"}}<section class="sf-sec sf-reviews" id="{{.ID}}"><div class="sf-wrap">
+<div class="sf-sec-head"><h2 class="sf-h2{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_reviews")}}</h2>{{with .D.Summary}}<p class="sf-lead">{{.}} · {{$.V.T "reviews_verified"}}</p>{{end}}</div>
+<ul class="sf-reviews-list">{{range .D.Items}}<li class="sf-review"><p class="sf-stars"><span aria-hidden="true">{{stars .Stars}}</span><span class="sf-vh">{{$.V.T "stars_of" "n" (print .Stars)}}</span></p>{{with .Text}}<blockquote><p>{{.}}</p></blockquote>{{end}}<p class="sf-review-by">{{.Name}}{{if .Date}} · <time datetime="{{.ISO}}">{{.Date}}</time>{{end}}</p>{{with .Reply}}<div class="sf-review-reply"><p class="sf-review-reply-by">{{$.V.T "review_reply" "name" $.V.Name}}</p><p>{{.}}</p></div>{{end}}</li>{{end}}</ul>
+</div></section>{{end}}
+
+{{define "sec-payment"}}<section class="sf-sec sf-payment" id="{{.ID}}"><div class="sf-wrap">
+<h2 class="sf-h2{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_payment")}}</h2>
+{{with .D.Methods}}<ul class="sf-pay-list">{{range .}}<li class="sf-pay"><span class="sf-pay-ico">{{icon .Icon}}</span><div><h3>{{.Label}}</h3><p>{{.Text}}</p></div></li>{{end}}</ul>{{end}}
+{{with .D.Note}}<p class="sf-fine">{{.}}</p>{{end}}
+</div></section>{{end}}
+
+{{define "sec-richtext"}}<section class="sf-sec sf-rich{{if .Pic}} sf-sec--pic{{end}}" id="{{.ID}}"><div class="sf-wrap sf-wrap--text">
+{{template "sec-pic" .}}{{with .D.Title}}<h2 class="sf-h2">{{.}}</h2>{{end}}
+<div class="sf-prose">{{.D.HTML}}</div>
+</div></section>{{end}}
+
+{{define "sec-cta"}}<section class="sf-sec sf-cta{{if .Pic}} sf-sec--pic{{end}}" id="{{.ID}}"><div class="sf-wrap"><div class="sf-cta-box">
+{{template "sec-pic" .}}<div>{{with .D.Headline}}<h2 class="sf-h2">{{.}}</h2>{{end}}{{with .D.Text}}<p class="sf-lead">{{.}}</p>{{end}}</div>
+<a class="sf-btn sf-btn--primary sf-btn--lg" href="{{.D.Href}}">{{.D.Button}}{{icon "arrow"}}</a>
+</div></div></section>{{end}}
+
+{{define "sec-contact"}}<section class="sf-sec sf-contact" id="{{.ID}}">{{with .Anchor}}<span id="{{.}}" class="sf-anchor"></span>{{end}}<div class="sf-wrap">
+<div class="sf-sec-head"><h2 class="sf-h2{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_contact")}}</h2>{{with .D.Intro}}<p class="sf-lead">{{.}}</p>{{end}}</div>
+<div class="sf-contact-grid">
+<ul class="sf-contacts sf-contacts--big">{{with .D.Email}}<li><a href="mailto:{{.}}">{{icon "mail"}}<span><b>{{$.V.T "contact_email"}}</b>{{.}}</span></a></li>{{end}}{{with .D.Telegram}}<li><a href="https://t.me/{{.}}" rel="noopener">{{icon "send"}}<span><b>Telegram</b>@{{.}}</span></a></li>{{end}}{{with .D.WhatsApp}}<li><a href="https://wa.me/{{.}}" rel="noopener">{{icon "chat"}}<span><b>WhatsApp</b>+{{.}}</span></a></li>{{end}}{{with .D.Hours}}<li class="sf-hours">{{icon "clock"}}<span><b>{{$.V.T "contact_hours"}}</b>{{.}}</span></li>{{end}}</ul>
+{{if .D.Form}}<form class="sf-form" method="post" action="/api/storefront/contact" data-sf-contact data-sending="{{.V.T "form_sending"}}" data-failed="{{.V.T "form_failed"}}" novalidate>
+<div class="sf-field"><label for="{{.ID}}-name">{{.V.T "form_name"}}</label><input id="{{.ID}}-name" name="name" type="text" autocomplete="name" maxlength="100" required></div>
+<div class="sf-field"><label for="{{.ID}}-email">{{.V.T "form_email"}}</label><input id="{{.ID}}-email" name="email" type="email" autocomplete="email" maxlength="200" required></div>
+<div class="sf-field sf-hp" aria-hidden="true"><label for="{{.ID}}-web">Website</label><input id="{{.ID}}-web" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+<div class="sf-field"><label for="{{.ID}}-msg">{{.V.T "form_message"}}</label><textarea id="{{.ID}}-msg" name="message" rows="6" maxlength="5000" required></textarea></div>
+<input type="hidden" name="lang" value="{{.V.Lang}}">
+<p class="sf-form-note" role="status" aria-live="polite" hidden></p>
+<button class="sf-btn sf-btn--primary" type="submit">{{.V.T "form_send"}}</button>
+<noscript><p class="sf-fine">{{.V.T "form_noscript"}}</p></noscript>
+</form>{{end}}
+</div>
+</div></section>{{end}}
+
+{{define "sec-channels"}}<section class="sf-sec sf-channels" id="{{.ID}}"><div class="sf-wrap">
+<div class="sf-sec-head"><h2 class="sf-h2{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_channels")}}</h2>{{with .D.Intro}}<p class="sf-lead">{{.}}</p>{{end}}</div>
+<ul class="sf-channels-list">{{range .D.Groups}}<li><span>{{.Name}}</span><span class="sf-count">{{.Count}}</span></li>{{end}}</ul>
+</div></section>{{end}}
+
+{{define "sec-posts"}}<section class="sf-sec sf-posts" id="{{.ID}}"><div class="sf-wrap">
+<div class="sf-sec-head sf-sec-head--row"><h2 class="sf-h2{{if not .D.Title}} sf-vh{{end}}">{{or .D.Title (.V.T "h_posts")}}</h2>{{with .D.More}}<a class="sf-more" href="{{.}}">{{$.V.T "posts_all"}}{{icon "arrow"}}</a>{{end}}</div>
+<ul class="sf-post-cards">{{range .D.Items}}{{template "post-card" .}}{{end}}</ul>
+</div></section>{{end}}
+
+{{define "post-card"}}<li class="sf-post-card">{{with .Cover}}<img src="{{.}}" alt="" loading="lazy" decoding="async" width="640" height="360">{{end}}<div><p class="sf-post-meta"><span>{{.Kind}}</span>{{with .Date}}<time datetime="{{$.ISO}}">{{.}}</time>{{end}}</p><h3><a href="{{.Href}}">{{.Title}}</a></h3>{{with .Summary}}<p>{{.}}</p>{{end}}</div></li>{{end}}

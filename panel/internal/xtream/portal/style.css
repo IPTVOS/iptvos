@@ -1,0 +1,116 @@
+/* IPTVOS set-top box portal – 1280×720 layout, scaled to the screen by app.js.
+   Own designs: override these rules in Settings › Set-top boxes › Custom CSS.
+   The variables below are the quickest way to restyle the portal. */
+:root {
+  --accent: #3b82f6;
+  --bg: #0b0f17;
+  --panel: rgba(20, 26, 38, 0.92);
+  --panel-2: rgba(32, 40, 56, 0.95);
+  --text: #f1f4f9;
+  --muted: #8d97a8;
+  --focus-text: #ffffff;
+  --radius: 10px;
+  --font: "Segoe UI", Roboto, Arial, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 18px; }
+/* Video on a box (fullscreen or preview): the page must be transparent above the
+   video plane – <html> too, its background paints the whole canvas. */
+html.playing, body.playing { background: transparent; }
+#stage { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform-origin: 0 0; -webkit-transform-origin: 0 0; overflow: hidden; }
+body.playing #stage { background: transparent; }
+#vid { position: absolute; left: 0; top: 0; width: 1px; height: 1px; background: #000; display: none; }
+#app { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; }
+
+/* header / footer */
+.header { position: absolute; left: 40px; right: 40px; top: 24px; height: 52px; }
+.brand { position: absolute; left: 0; top: 4px; font-size: 26px; font-weight: 700; letter-spacing: 0.3px; }
+.brand img { height: 44px; vertical-align: middle; margin-right: 12px; }
+.clock { position: absolute; right: 0; top: 8px; font-size: 24px; color: var(--muted); }
+.crumb { position: absolute; left: 0; top: 4px; font-size: 26px; font-weight: 600; }
+.hints { position: absolute; left: 40px; right: 40px; bottom: 18px; height: 28px; font-size: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.hints span { margin-right: 26px; }
+.key { display: inline-block; min-width: 22px; padding: 1px 6px; margin-right: 6px; border-radius: 4px; background: var(--panel-2); color: var(--text); font-size: 13px; text-align: center; }
+.k-red { background: #c0392b; } .k-green { background: #27ae60; } .k-yellow { background: #d4ac0d; color: #111; } .k-blue { background: #2e6fd8; }
+
+/* home */
+.tiles { position: absolute; left: 40px; right: 40px; top: 210px; height: 260px; white-space: nowrap; }
+.tile { display: inline-block; position: relative; width: 278px; height: 250px; margin-right: 22px; border-radius: 16px; background: var(--panel); vertical-align: top; border: 3px solid transparent; }
+.tile .ico { position: absolute; left: 0; right: 0; top: 46px; text-align: center; font-size: 66px; }
+.tile .lbl { position: absolute; left: 0; right: 0; bottom: 46px; text-align: center; font-size: 24px; font-weight: 600; }
+.tile .sub { position: absolute; left: 0; right: 0; bottom: 20px; text-align: center; font-size: 15px; color: var(--muted); }
+.tile.focus { border-color: var(--accent); background: var(--panel-2); -webkit-transform: scale(1.04); transform: scale(1.04); }
+.account { position: absolute; left: 40px; right: 40px; top: 520px; font-size: 16px; color: var(--muted); }
+.notice { position: absolute; left: 40px; right: 40px; top: 110px; padding: 14px 18px; border-radius: var(--radius); background: var(--panel-2); font-size: 17px; }
+
+/* lists */
+.col { position: absolute; top: 96px; bottom: 60px; border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.col .title { height: 42px; line-height: 42px; padding: 0 16px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+.list { position: absolute; left: 0; right: 0; top: 42px; bottom: 0; overflow: hidden; }
+.row { position: relative; height: 46px; line-height: 46px; padding: 0 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 18px; border-left: 4px solid transparent; }
+.row .num { display: inline-block; width: 52px; color: var(--muted); font-size: 15px; }
+.row .logo { display: inline-block; width: 44px; height: 30px; margin: 8px 10px 0 0; vertical-align: top; background-position: center; background-repeat: no-repeat; background-size: contain; }
+.row .badge { position: absolute; right: 14px; top: 0; font-size: 14px; color: var(--muted); }
+.row.sel { border-left-color: var(--accent); color: var(--focus-text); }
+.row.focus { background: var(--accent); color: var(--focus-text); border-left-color: var(--accent); }
+.row.focus .num, .row.focus .badge { color: var(--focus-text); }
+.row.playing:not(.focus) { color: var(--accent); }
+.empty { padding: 20px 16px; color: var(--muted); font-size: 16px; }
+
+/* live: preview + epg */
+.preview { position: absolute; left: 760px; top: 96px; width: 480px; height: 270px; border-radius: var(--radius); background: #000; overflow: hidden; }
+.preview .ph { position: absolute; left: 0; right: 0; top: 118px; text-align: center; color: var(--muted); font-size: 16px; }
+body.playing .preview { background: transparent; }
+.epg { position: absolute; left: 760px; top: 380px; width: 480px; bottom: 60px; border-radius: var(--radius); background: var(--panel); padding: 14px 16px; overflow: hidden; }
+.epg .ch { font-size: 20px; font-weight: 600; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.epg .now { font-size: 17px; margin-bottom: 4px; }
+.epg .time { color: var(--muted); font-size: 15px; margin-right: 8px; }
+.epg .bar { height: 4px; border-radius: 2px; background: var(--panel-2); margin: 6px 0 10px; }
+.epg .bar div { height: 4px; border-radius: 2px; background: var(--accent); }
+.epg .next { font-size: 15px; color: var(--muted); line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.epg .desc { font-size: 14px; color: var(--muted); line-height: 20px; max-height: 80px; overflow: hidden; margin-bottom: 6px; }
+
+/* fullscreen overlay */
+.osd { position: absolute; left: 40px; right: 40px; bottom: 30px; padding: 18px 24px; border-radius: 14px; background: var(--panel); }
+.osd .ch { font-size: 24px; font-weight: 700; }
+.osd .ch .num { color: var(--accent); margin-right: 12px; }
+.osd .prog { margin-top: 6px; font-size: 18px; }
+.osd .bar { height: 5px; border-radius: 3px; background: var(--panel-2); margin-top: 10px; }
+.osd .bar div { height: 5px; border-radius: 3px; background: var(--accent); }
+.osd .meta { margin-top: 6px; font-size: 15px; color: var(--muted); }
+.numinput { position: absolute; right: 40px; top: 30px; padding: 10px 22px; border-radius: 12px; background: var(--panel); font-size: 40px; font-weight: 700; color: var(--accent); }
+
+/* vod grid */
+.grid { position: absolute; left: 320px; right: 40px; top: 96px; bottom: 60px; overflow: hidden; }
+.card { display: inline-block; position: relative; width: 170px; height: 280px; margin: 0 14px 14px 0; vertical-align: top; border-radius: 10px; border: 3px solid transparent; background: var(--panel); overflow: hidden; }
+.card .poster { width: 164px; height: 232px; background-color: var(--panel-2); background-position: center; background-size: cover; background-repeat: no-repeat; }
+.card .name { height: 42px; padding: 4px 8px; font-size: 14px; line-height: 17px; overflow: hidden; }
+.card .prog { position: absolute; left: 0; bottom: 42px; height: 4px; background: var(--accent); }
+.card.focus { border-color: var(--accent); -webkit-transform: scale(1.05); transform: scale(1.05); }
+
+/* details */
+.backdrop { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; background-position: center; background-size: cover; background-repeat: no-repeat; opacity: 0.25; }
+.details { position: absolute; left: 40px; right: 40px; top: 96px; bottom: 60px; }
+.details .poster { position: absolute; left: 0; top: 0; width: 260px; height: 370px; border-radius: 12px; background-color: var(--panel-2); background-position: center; background-size: cover; background-repeat: no-repeat; }
+.details .info { position: absolute; left: 290px; right: 0; top: 0; bottom: 0; }
+.details h1 { font-size: 34px; margin-bottom: 6px; }
+.details .meta { color: var(--muted); font-size: 16px; margin-bottom: 14px; }
+.details .plot { font-size: 17px; line-height: 25px; max-height: 125px; overflow: hidden; margin-bottom: 18px; }
+.btns { white-space: nowrap; }
+.btn { display: inline-block; padding: 12px 26px; margin-right: 14px; border-radius: 10px; background: var(--panel-2); font-size: 18px; border: 3px solid transparent; }
+.btn.focus { background: var(--accent); border-color: var(--accent); color: var(--focus-text); }
+.seasons { position: absolute; left: 290px; width: 200px; top: 230px; bottom: 0; }
+.episodes { position: absolute; left: 510px; right: 0; top: 230px; bottom: 0; }
+.seasons .row, .episodes .row { border-radius: 8px; }
+
+/* dialogs */
+.dialog { position: absolute; left: 340px; top: 220px; width: 600px; padding: 26px 30px; border-radius: 16px; background: var(--panel-2); text-align: center; }
+.dialog h2 { font-size: 26px; margin-bottom: 12px; }
+.dialog p { font-size: 17px; color: var(--muted); line-height: 25px; }
+.dialog .mac { margin-top: 14px; font-size: 28px; font-weight: 700; color: var(--text); letter-spacing: 2px; }
+.dialog .pin { margin-top: 16px; font-size: 40px; letter-spacing: 16px; color: var(--accent); }
+.dialog .err { margin-top: 12px; color: #f87171; }
+#toast { position: absolute; left: 50%; top: 30px; width: 600px; margin-left: -300px; padding: 12px 18px; border-radius: 10px; background: var(--panel-2); text-align: center; font-size: 17px; display: none; }
+.spinner { position: absolute; left: 610px; top: 330px; width: 60px; height: 60px; border-radius: 50%; border: 6px solid var(--panel-2); border-top-color: var(--accent); -webkit-animation: spin 1s linear infinite; animation: spin 1s linear infinite; }
+@-webkit-keyframes spin { to { -webkit-transform: rotate(360deg); } }
+@keyframes spin { to { transform: rotate(360deg); } }

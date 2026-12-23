@@ -1,0 +1,353 @@
+---
+description: "EPG-Quellen in IPTV OS anlegen, Kanäle mit dem Programmführer verknüpfen und Logos aus der Logo-Bibliothek zuweisen."
+---
+
+# EPG und Logos
+
+Der **EPG** (elektronischer Programmführer, im Panel auch „Guide“) zeigt deinen
+Zuschauern, was gerade läuft und was als Nächstes kommt. **Logos** sind die
+Senderbilder in der Kanalliste der Apps. Dieses Kapitel zeigt, wie du
+EPG-Quellen anlegst, Kanäle mit dem Guide verknüpfst und Logos aus der
+Logo-Bibliothek zuweist – mit einem durchgehenden Beispiel „DE: Muster Sport 1
+HD“.
+
+Im Menü findest du den EPG unter **Streams › EPG**, die Logo-Bibliothek unter
+**Einstellungen › Logos**. Pro Kanal stellst du beides im Kanal-Editor ein
+(Kapitel [Live-Streams](./live-streams.md)).
+
+---
+
+## 1. Die Begriffe in einem Satz
+
+| Begriff | Was es ist |
+|---|---|
+| **EPG-Quelle** | Eine XMLTV-Datei (`.xml` oder `.xml.gz`) im Internet, aus der das Panel das Programm vieler Sender holt. |
+| **Guide-Kanal** | Ein Sender in einer EPG-Quelle, mit eigener ID, z. B. `MusterSport.de`. |
+| **EPG-Kanal-ID** (tvg-id) | Die ID des Guide-Kanals, die bei einem deiner Kanäle eingetragen ist. Darüber findet das Panel dessen Programm. |
+| **Priorität** | Entscheidet, welche Quelle gewinnt, wenn mehrere Quellen dieselbe ID kennen. Niedriger gewinnt. |
+| **Zeitversatz** | Verschiebt das Programm einer Quelle oder eines einzelnen Kanals. |
+| **Logo-Bibliothek** | Rund 11.000 Senderlogos, die dein Panel selbst ausliefert. |
+
+Die Kurzform:
+
+> **Quelle anlegen, Kanäle zuordnen, fertig. Die Apps holen sich den Guide
+> danach selbst.**
+
+---
+
+## 2. Die EPG-Seite
+
+Unter **Streams › EPG** stehen oben drei Kacheln:
+
+| Kachel | Bedeutung |
+|---|---|
+| **Live-Kanäle mit Guide** | Wie viele deiner Live-Kanäle eine EPG-Kanal-ID haben, die eine aktivierte Quelle auch kennt. Diese Kanäle zeigen in den Apps ein Programm. |
+| **Kanäle mit EPG-ID** | Wie viele Kanäle überhaupt eine ID haben, auch IDs aus der Provider-Playlist, die keine deiner Quellen kennt. |
+| **Guide für Player** | Die Adresse, unter der Apps den Guide laden (`/xmltv.php?username=…&password=…`). |
+
+Ist die erste Zahl deutlich kleiner als die zweite, tragen viele Kanäle eine ID,
+zu der es kein Programm gibt. Dann hilft **Kanäle automatisch zuordnen**
+(Abschnitt 4).
+
+Darunter stehen deine Quellen mit **Priorität**, **Daten** (wie viele Kanäle
+und Sendungen die Quelle geliefert hat) und **Status**: wann sie zuletzt
+abgerufen wurde und wie oft („alle 12 h“), **Noch nicht abgerufen** oder die
+Fehlermeldung in Rot. Während ein von dir gestartetes **Jetzt importieren**
+läuft, zeigt die Zeile **Importiere…**.
+
+Im Menü einer Quelle (drei Punkte) stehen **Jetzt importieren**, **Bearbeiten**
+und **Löschen**.
+
+---
+
+## 3. Eine EPG-Quelle anlegen
+
+Das Beispiel: Deine Kanäle sind deutsche Sender, und du hast die XMLTV-URL
+eines deutschen Guides (eines kostenlosen oder den deines Anbieters bzw. eines
+kostenpflichtigen Guide-Dienstes).
+
+1. Öffne **Streams › EPG** und klicke auf **Eigene XMLTV-Quelle**.
+2. Trage unter **Name** einen Namen und unter **XMLTV-URL** die Adresse ein
+   (Zugangsdaten in der URL sind erlaubt).
+3. Lass **Priorität** auf 100 und **Aktualisieren alle** auf 12 Stunden,
+   **Speichern**.
+
+Der erste Import läuft sofort im Hintergrund. Nach kurzer Zeit zeigt die Zeile
+unter **Daten**, wie viele Kanäle und Sendungen die Quelle hat.
+
+Die Felder im Überblick:
+
+| Feld | Wirkung |
+|---|---|
+| **Name** | Nur für dich, bis 100 Zeichen. |
+| **XMLTV-URL** | Adresse der Datei, `http://` oder `https://`, unkomprimiert oder gzip. |
+| **Priorität** | 0 bis 1000, Vorgabe 100. Niedriger gewinnt (Abschnitt 3.1). |
+| **Aktualisieren alle** | 1 bis 168 Stunden, Vorgabe 12. |
+| **Zeitversatz** | Verschiebt alle Sendungen dieser Quelle, z. B. wenn der Guide in der falschen Zeitzone ist. Gilt sofort, ohne neuen Import. |
+| **Aktiviert** | Aus = die Quelle wird nicht mehr importiert und nicht mehr für das Programm genutzt. |
+
+Gut zu wissen:
+
+- Das Panel behält das Programm von 7 Tagen zurück bis 8 Tage voraus. Die
+  Apps bekommen davon 12 Stunden zurück bis 7 Tage voraus.
+- Änderst du die **XMLTV-URL** einer vorhandenen Quelle, holt das Panel die
+  neue Datei erst beim nächsten planmäßigen Abruf. Willst du sie sofort,
+  wähle **Jetzt importieren**.
+- Schlägt ein Import fehl, versucht das Panel es erst nach dem eingestellten
+  Abstand wieder. Das Dashboard meldet dann „EPG-Quelle … konnte nicht
+  importiert werden“.
+- Alle Quellen auf einmal aktualisierst du unter **Wartung › Werkzeuge** mit
+  **EPG jetzt aktualisieren**.
+
+**Löschen** entfernt die Programmdaten der Quelle. Deine Kanäle behalten ihre
+EPG-Kanal-ID und nutzen eine andere Quelle, wenn eine sie kennt.
+
+### 3.1 Mehrere Quellen und die Priorität
+
+Du kannst beliebig viele Quellen anlegen, z. B. einen kostenpflichtigen Guide
+mit Priorität 1 und einen kostenlosen mit 100. Kennen mehrere Quellen dieselbe
+EPG-Kanal-ID, kommt das ganze Programm dieses Senders aus der Quelle mit der
+niedrigsten Zahl. Die Programme zweier Quellen werden nicht gemischt.
+
+### 3.2 Guide aus der Playlist übernehmen
+
+Nennt die Playlist eines Providers selbst einen TV-Guide, bietet der
+**M3U importieren**-Assistent **Als EPG-Quelle hinzufügen** an (Kapitel
+[M3U-Import & Provider](./import-und-provider.md)). Die neue Quelle heißt dann
+„Playlist-Guide · …“ und bekommt die Vorgaben (Priorität 100, alle 12 h).
+
+
+### 3.3 IPTV OS EPG
+
+IPTV OS EPG bietet verknüpften Panels täglich aktualisierte Guides nach Land. Der Marketplace zeigt eine Vorschau. Käufe und Testphasen sind noch nicht verfügbar. Eigene XMLTV-Quellen kannst du ohne Konto hinzufügen.
+
+Der Bereich **IPTV OS EPG** unter **Streams › EPG** zeigt, was gilt:
+
+| Der Bereich zeigt | Bedeutung |
+|---|---|
+| **Mit deinem IPTV-OS-Konto verbinden** | Das Panel ist nicht verbunden. Der Knopf öffnet **Einstellungen › IPTV-OS-Konto**. |
+| **Marketplace öffnen** | Das Panel ist verknüpft, aber IPTV OS EPG ist inaktiv. Der Knopf öffnet die Vorschau des Marketplace. Ändert sich dein Zugriff, klicke auf **Erneut prüfen**. |
+| **Kostenloser Test bis …** oder **Aktiv** | Das Modul läuft. Unter **Pakete** und **Länder** fügst du Guides hinzu. |
+
+Einen Guide hinzufügen: Klicke unter **Länder** auf ein Land; die Quelle „IPTV
+OS EPG · Deutschland“ wird mit Priorität 100 und Aktualisierung alle 12 Stunden
+angelegt. Unter **Pakete** legt **Hinzufügen** neben einem Paket die Guides
+mehrerer Länder in eine Quelle: **Ganze Welt** ist jedes Land, eine Region wie
+**Europa** nur ihre eigenen. Ein Land, das IPTV OS EPG später bekommt, gehört
+von selbst zu seinem Paket. Ein Paket ist groß: Nimm eine Region statt der
+ganzen Welt, wenn deine Kanäle aus einer stammen. Der Schalter neben der Suche
+sortiert die Länder: **Meiste Sender**, **A–Z** oder **Nach Region**.
+
+Das Panel holt die Dateien mit einer Adresse, die IPTV OS nur für dieses Panel
+signiert; sie gilt wenige Stunden und nie über das Ende deines Tests oder
+Abos hinaus. Endet der Test oder das Abo, oder wird das Modul auf ein anderes
+Panel verschoben, zeigt der Bereich **IPTV OS EPG wird nicht mehr
+aktualisiert**, und der **Status** der Quellen nennt den Grund: Die
+IPTV-OS-EPG-Quellen werden nicht mehr aktualisiert, die schon importierten
+Guides bleiben, bis ihre Sendungen abgelaufen sind, und nichts wird gelöscht.
+Kaufe EPG (oder verschiebe es zurück) und klicke auf **Erneut prüfen**: Die
+Quellen werden in der nächsten Runde wieder importiert.
+
+**Erneut prüfen** sieht der Inhaber des Panels; es tut dasselbe wie **Jetzt
+melden** unter **Einstellungen › IPTV-OS-Konto**.
+
+---
+
+## 4. Kanäle zuordnen
+
+Ein Kanal zeigt ein Programm, wenn seine **EPG-Kanal-ID** zu einem Guide-Kanal
+einer aktivierten Quelle passt. Die ID kommt auf drei Wegen in den Kanal.
+
+### 4.1 Automatisch bei neuen Kanälen
+
+Unter **Einstellungen › Allgemein** steht **Neue Kanäle automatisch mit dem
+Guide verknüpfen** (Vorgabe: an). Nach jedem EPG- und jedem Kanal-Import bekommen
+Kanäle **ohne** ID eine passende anhand von Name und Land. Vorhandene IDs
+ändert diese Einstellung nie.
+
+### 4.2 Viele Kanäle auf einmal: Kanäle automatisch zuordnen
+
+Provider-Playlists bringen oft eigene IDs mit, und manche davon sind falsch.
+Dafür gibt es auf der EPG-Seite **Kanäle automatisch zuordnen**:
+
+1. Klicke auf **Kanäle automatisch zuordnen**.
+2. Klicke auf **Vorschau**. Noch ändert sich nichts.
+3. Das Panel zeigt vier Zahlen:
+
+   | Zahl | Bedeutung |
+   |---|---|
+   | **Neu** | Kanäle, die eine ID bekommen. |
+   | **Korrigiert (falsche ID)** | Kanäle, deren bisherige ID durch eine passendere ersetzt wird. |
+   | **Bereits korrekt** | Bleiben, wie sie sind. |
+   | **Kein Treffer** | Kein passender Guide-Kanal gefunden. |
+
+   Darunter siehst du Beispiele: Kanal, alte ID (durchgestrichen), neue ID und
+   Quelle.
+4. Passt die Vorschau, klicke auf **{n} Änderungen übernehmen**.
+
+So ordnet das Panel zu:
+
+- Es nimmt das **Länderpräfix** aus dem Kanalnamen („DE:“ oder „DE |“) und das
+  Land aus der Guide-ID (`MusterSport.de` → de).
+- Es vergleicht die Namen ohne Groß-/Kleinschreibung, Akzente, Sonderzeichen und
+  Qualitätsangaben wie HD, FHD, SD oder RAW. „DE: Muster Sport 1 HD“ passt also
+  zu „Muster Sport 1“ im deutschen Guide.
+- UHD- und 4K-Kanäle bleiben getrennt von der HD-Fassung.
+- Kennen mehrere Quellen den Sender, gewinnt die mit der niedrigsten Priorität.
+
+> **Achtung:** Findet das Panel einen Namenstreffer, ersetzt es auch eine ID,
+> die du selbst eingetragen hast. Sieh dir deshalb die Beispiele in der
+> Vorschau an, bevor du übernimmst. Kanäle ohne Namenstreffer behalten ihre ID.
+
+Den Zeitversatz der Kanäle ändert die Zuordnung nicht.
+
+### 4.3 Einzeln im Kanal-Editor
+
+Im Kanal-Editor unter **EPG** (Karte **Guide-Kanal**):
+
+1. Unter **Guide-Kanäle suchen…** steht schon der Kanalname ohne Länderpräfix
+   und Qualitätsangabe. Die Liste zeigt passende Guide-Kanäle aus deinen
+   aktivierten Quellen mit ID und Quelle.
+2. Klicke auf den richtigen Eintrag. Seine ID steht jetzt unter
+   **EPG-Kanal-ID**. Du kannst sie auch von Hand eintragen; **Entfernen** leert
+   das Feld.
+3. Die Karte **Programm** zeigt die nächsten Sendungen, die laufende mit
+   **Jetzt**. Steht dort **Keine Programmdaten**, hat keine aktive Quelle in
+   den nächsten 48 Stunden Sendungen für diese ID.
+4. **Speichern**.
+
+**Zeitversatz** verschiebt das Programm nur dieses Kanals, z. B. um +1:00 h für
+einen +1-Kanal, der das Programm des Originals nutzt. Er kommt zum Zeitversatz
+der Quelle dazu. Wählbar sind −12 h bis +12 h, zwischen −2 h und +2 h in
+Schritten von 15 Minuten. Viele Kanäle auf einmal verschiebst du in der
+Kanalliste über die Massenaktion **Zeitversatz**.
+
+**EPG verwalten** führt zurück zur EPG-Seite.
+
+### 4.4 Kanäle ohne EPG finden
+
+In der Kanalliste unter **Streams › Live-Streams** zeigt der Problemfilter
+**Kein EPG** alle Kanäle ohne EPG-Kanal-ID. Die Spalte **EPG** (unter
+**Spalten** einblenden) zeigt ein Häkchen, wenn eine ID eingetragen ist.
+
+Beachte: Beides prüft nur, ob eine ID eingetragen ist, nicht, ob eine Quelle sie
+kennt. Wie viele Kanäle wirklich ein Programm haben, zeigt die Kachel **Live-Kanäle mit
+Guide** auf der EPG-Seite.
+
+### 4.5 Eigene Kanäle
+
+Eigene 24/7-Kanäle (**Streams › Eigene Kanäle**) brauchen keine Zuordnung: Ihr
+Programm entsteht automatisch aus dem Ablaufplan. **Kanäle automatisch
+zuordnen** und **Logos zuweisen** lassen sie aus.
+
+---
+
+## 5. Was die Apps bekommen
+
+- Jede M3U-Playlist verlinkt den Guide im Kopf (`url-tvg`). Apps mit
+  Xtream-Codes-Login laden ihn automatisch über `xmltv.php`.
+- Jede Line bekommt nur das Programm ihrer eigenen Live-Kanäle, also der Kanäle
+  in ihren Bouquets, und nur für Kanäle, zu denen es Sendungen gibt.
+- Name und Logo im Guide kommen von deinem Kanal, nicht aus der EPG-Quelle.
+
+---
+
+## 6. Logos
+
+### 6.1 Die Logo-Bibliothek
+
+Unter **Einstellungen › Logos** steht die Karte **Logo-Bibliothek**. Die Logos
+stammen aus der freien Sammlung github.com/tv-logo/tv-logos. Dein Panel lädt
+jedes Logo bei der ersten Nutzung herunter und liefert es danach von deiner
+eigenen Domain aus. Die Apps deiner Kunden und Reseller laden es also nicht
+von GitHub.
+
+| Anzeige / Button | Bedeutung |
+|---|---|
+| **Logos in der Bibliothek** | Wie viele Logos die Liste kennt. |
+| **Auf diesem Server gespeichert** | Wie viele davon schon heruntergeladen sind und wie viel Platz sie belegen. |
+| **Liste aktualisieren** | Holt die aktuelle Liste der Sammlung. Das passiert nicht automatisch. |
+| **Alle herunterladen (≈210 MB)** | Lädt alle Logos im Hintergrund vorab herunter. Nötig ist das nicht. |
+
+### 6.2 Ein Logo für einen Kanal
+
+Im Kanal-Editor unter **Logo & Darstellung**:
+
+1. Klicke auf **Aus Logo-Bibliothek wählen**.
+2. Oben stehen bis zu 12 **Vorschläge für „…“** passend zum Kanalnamen. Findest du
+   dort nichts, suche unter **Logos suchen…** und grenze mit dem Land ein
+   (**Alle Länder**).
+3. Klicke auf ein Logo, dann **Speichern**.
+
+Unter **Logo-URL** steht danach eine Adresse, die mit `/logos/` beginnt,
+darunter **Von deinem Panel gehostet.** Du kannst stattdessen auch jede andere
+Bildadresse eintragen. Solche fremden Adressen gibt das Panel unverändert an die
+Apps weiter. Fällt der fremde Server aus, fehlt das Logo.
+
+Hochladen kannst du Senderlogos nicht. Du wählst sie aus der Bibliothek oder
+trägst eine Adresse ein.
+
+### 6.3 Logos für viele Kanäle: Logos zuweisen
+
+Auf der Seite **Streams › Live-Streams** oben:
+
+1. Klicke auf **Logos zuweisen**.
+2. Wähle den Modus:
+
+   | Modus | Wirkung |
+   |---|---|
+   | **Nur fehlende** (Vorgabe) | Nur Kanäle ohne Logo bekommen eines. |
+   | **Alle ersetzen** | Auch Kanäle mit einer fremden Logo-Adresse (aus der Provider-Playlist oder von Hand eingetragen) bekommen das Bibliotheks-Logo, wenn es einen Treffer gibt. |
+
+3. Die Vorschau zeigt, wie viele Kanäle ein Logo erhalten, und einige Beispiele.
+4. Klicke auf **{n} Logos zuweisen**.
+
+Gut zu wissen:
+
+- Logos, die schon aus der Bibliothek kommen (`/logos/…`), ersetzt keiner der
+  beiden Modi.
+- Verlinkt ein Kanal ein Logo direkt auf GitHub, stellt das Panel ihn in
+  beiden Modi auf die Kopie in deinem Panel um.
+- Zugeordnet wird über den Namen und das Land. Das Land kommt aus dem
+  Länderpräfix des Kanals oder, wenn der Name keines hat, aus dem Präfix seiner
+  Kategorie (z. B. „DE | Sport“).
+
+---
+
+## 7. Wer darf was?
+
+EPG und Logos gehören zum Bereich **Kanäle**. Mit Leserecht siehst du alles,
+ändern kannst du nur mit Schreibrecht. **Einstellungen › Logos** und die
+Einstellung **Neue Kanäle automatisch mit dem Guide verknüpfen** liegen in den
+**Einstellungen**. Reseller sehen die EPG-Seite nicht.
+
+---
+
+## 8. Häufige Fragen
+
+**Ein Kanal zeigt in der App kein Programm.**
+Öffne den Kanal und sieh in **EPG** nach: Steht unter **Programm** „Keine
+Programmdaten“, kennt keine aktive Quelle die ID. Such unter **Guide-Kanäle
+suchen…** den richtigen Eintrag. Die Apps laden den Guide meist nur ein paarmal
+am Tag; bis die Änderung dort ankommt, kann es dauern.
+
+**Das Programm ist um eine Stunde verschoben.**
+Liegt es an der ganzen Quelle, stell in der Quelle einen **Zeitversatz** ein.
+Betrifft es nur einen Kanal (z. B. einen +1-Kanal), stell ihn im Kanal ein.
+
+**Eine Quelle zeigt eine Fehlermeldung.**
+Prüfe die **XMLTV-URL**, z. B. ob dein Zugang beim Guide-Anbieter noch gilt, und
+klicke dann auf **Jetzt importieren**.
+
+**„Kanäle automatisch zuordnen“ findet einen Kanal nicht.**
+Die Zuordnung braucht einen Namen, der dem im Guide ähnelt, am besten mit
+Länderpräfix („DE: …“). Benenne den Kanal um oder wähle den Guide-Kanal im
+Kanal-Editor von Hand.
+
+**Ich habe eine ID von Hand eingetragen. Ändert die Auto-Zuordnung sie?**
+Die Einstellung für neue Kanäle nicht. **Kanäle automatisch zuordnen** ersetzt
+sie, wenn es einen Namenstreffer gibt. Prüfe die Vorschau, bevor du übernimmst.
+
+**Muss ich „Alle herunterladen“ drücken?**
+Nein. Jedes Logo wird beim ersten Abruf gespeichert. Das Vorab-Laden spart nur
+die kurze Wartezeit beim ersten Mal.

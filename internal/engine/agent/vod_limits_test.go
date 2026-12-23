@@ -1,0 +1,121 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/record"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/internal/engine/vod"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
+)
+
+// TestVODDownloadLimits (#71): a download larger than Main's limit (by its
+// length, or while it comes without one), one the disk has no room for (at
+// the start, or once it filled up meanwhile) stops with an error Main
+// words itself; one within both is downloaded.
+func TestVODDownloadLimits(t *testing.T) {
+	const size = 300_000
+	body := strings.Repeat("x", size)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("chunked") == "" {
+			w.Header().Set("Content-Length", strconv.Itoa(size))
+		}
+		for i := 0; i < size; i += 1000 {
+			_, _ = w.Write([]byte(body[i : i+1000]))
+			if f, ok := w.(http.Flusher); ok && r.URL.Query().Get("chunked") != "" {
+				f.Flush()
+			}
+		}
+	}))
+	defer srv.Close()
+	oldDisk, oldCheck := diskUsage, downloadCheck
+	defer func() { diskUsage, downloadCheck = oldDisk, oldCheck }()
+	var free, later atomic.Int64 // later: the free space from the second check on (0: free)
+	var calls atomic.Int32
+	diskUsage = func(string) (record.Usage, error) {
+		if calls.Add(1) > 1 && later.Load() > 0 {
+			return record.Usage{Total: 1 << 30, Free: uint64(later.Load())}, nil
+		}
+		return record.Usage{Total: 1 << 30, Free: uint64(free.Load())}, nil
+	}
+	headroom := int64((1 << 30) / 20) // place.Headroom
+	dir := t.TempDir()
+	v := &vodImporter{a: &Agent{}, dir: dir}
+	fetch := func(max int64, query string) error {
+		return v.fetch(context.Background(), &vodImp{Ref: "1", Max: max}, srv.URL+"/f.mkv"+query, filepath.Join(dir, "f"))
+	}
+	free.Store(headroom + 10*size)
+	for _, c := range []struct {
+		name  string
+		max   int64
+		query string
+		want  string
+	}{
+		{"larger than the limit by its length", size - 1, "", uplink.VODErrTooBig + ": "},
+		{"larger than the limit while it comes", size - 1, "?chunked=1", uplink.VODErrTooBig + ": "},
+		{"within the limit", size, "", ""},
+		{"no limit from Main: the node's own", 0, "?chunked=1", ""},
+	} {
+		err := fetch(c.max, c.query)
+		if (c.want == "") != (err == nil) || (err != nil && !strings.HasPrefix(err.Error(), c.want)) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "f")); len(b) != size {
+		t.Fatalf("downloaded %d bytes", len(b))
+	}
+	// not twice the file and the headroom free: refused before a byte comes
+	free.Store(headroom + 2*size - 1)
+	if err := fetch(0, ""); err == nil || !strings.HasPrefix(err.Error(), uplink.VODErrNoSpace+": ") {
+		t.Fatalf("no room: %v", err)
+	}
+	// without a length the disk is checked while it comes
+	downloadCheck = 50_000
+	calls.Store(0)
+	free.Store(headroom + 10*size)
+	later.Store(headroom - 1)
+	if err := fetch(0, "?chunked=1"); err == nil || !strings.HasPrefix(err.Error(), uplink.VODErrNoSpace+": ") || calls.Load() < 2 {
+		t.Fatalf("filled meanwhile: %v (%d checks)", err, calls.Load())
+	}
+	// a disk that cannot be checked here: the download goes on (the write says it)
+	diskUsage = func(string) (record.Usage, error) { return record.Usage{}, errors.New("not supported") }
+	if err := fetch(0, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestVODOffReported (#71): VOD that cannot start leaves the agent running
+// and the report says why; a library whose FFmpeg is missing says so.
+func TestVODOffReported(t *testing.T) {
+	dir := t.TempDir()
+	a := New(Config{}, channel.Timing{}, nil)
+	defer a.Close()
+	if err := a.EnableVOD(vod.Config{Library: "relative/lib", StateDir: filepath.Join(dir, "state")}); err == nil {
+		t.Fatal("a relative library accepted")
+	}
+	var rep uplink.Report
+	a.vodReport(&rep)
+	if rep.VOD == nil || rep.VOD.Library || !strings.Contains(rep.VOD.Error, "absolute") {
+		t.Fatalf("report %+v", rep.VOD)
+	}
+	err := a.EnableVOD(vod.Config{Library: filepath.Join(dir, "lib"), StateDir: filepath.Join(dir, "state"),
+		FFmpeg: ffx.Config{FFmpeg: filepath.Join(dir, "no-ffmpeg"), FFprobe: filepath.Join(dir, "no-ffprobe")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep = uplink.Report{}
+	a.vodReport(&rep)
+	if rep.VOD == nil || !rep.VOD.Library || rep.VOD.Error != "" || !rep.VOD.NoFFmpeg {
+		t.Fatalf("report %+v", rep.VOD)
+	}
+}

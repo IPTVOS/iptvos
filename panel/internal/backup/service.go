@@ -1,0 +1,423 @@
+package backup
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Settings is the owner's choice (stored in the settings table as
+// backup_config; the passphrase sealed with SECRET_KEY's box, never sent to
+// the browser).
+type Settings struct {
+	Schedule   string `json:"schedule"` // off | daily | weekly (Sundays)
+	Hour       int    `json:"hour"`     // 0–23, the panel's time zone
+	Keep       int    `json:"keep"`     // automatic backups kept, 1–60
+	Passphrase string `json:"passphrase,omitempty"`
+}
+
+// File is one backup on the server.
+type File struct {
+	Name    string    `json:"name"`
+	Size    int64     `json:"size"`
+	Created time.Time `json:"created_at"`
+	Auto    bool      `json:"auto"`
+}
+
+// Result is how the last backup went.
+type Result struct {
+	At    time.Time `json:"at"`
+	OK    bool      `json:"ok"`
+	Auto  bool      `json:"auto"`
+	Name  string    `json:"name,omitempty"`
+	Error string    `json:"error,omitempty"`
+}
+
+// Store keeps the settings (the panel's settings table).
+type Store interface {
+	Setting(ctx context.Context, key, def string) (string, error)
+	SetSetting(ctx context.Context, key, value string) error
+}
+
+// Logger is the panel's translated log (i18n.Logger).
+type Logger interface {
+	Info(key string, kv ...string)
+	Warn(key string, kv ...string)
+	Error(key string, kv ...string)
+}
+
+// Sealer seals the passphrase at rest (secure.Box).
+type Sealer interface {
+	Seal(plain string) string
+	Open(sealed string) (string, error)
+}
+
+const (
+	settingsKey = "backup_config"
+	resultKey   = "backup_last"
+	ext         = ".iptvos-backup"
+	defaultKeep = 7
+	defaultHour = 3
+)
+
+var nameRe = regexp.MustCompile(`^iptvos-[0-9]{8}-[0-9]{6}-(auto|manual)\` + ext + `$`)
+
+// ValidName tells a backup's file name (the only names download and delete take).
+func ValidName(n string) bool { return nameRe.MatchString(n) }
+
+// ErrNoPassphrase: no passphrase set yet.
+var ErrNoPassphrase = errors.New("set a passphrase first")
+
+// ErrBusy: a backup is being made.
+var ErrBusy = errors.New("a backup is being made")
+
+// Service makes, lists and prunes the panel's backups.
+type Service struct {
+	st      Store
+	box     Sealer
+	dir     string
+	src     Source
+	loc     *time.Location
+	log     Logger
+	now     func() time.Time
+	mu      sync.Mutex
+	running bool
+}
+
+// New: dir is where the backups are kept (DATA_DIR/backups); src what they hold.
+func New(st Store, box Sealer, dir string, src Source, loc *time.Location, log Logger) *Service {
+	if loc == nil {
+		loc = time.UTC
+	}
+	return &Service{st: st, box: box, dir: dir, src: src, loc: loc, log: log, now: time.Now}
+}
+
+// Dir is the backups' folder.
+func (s *Service) Dir() string { return s.dir }
+
+// Settings returns the settings with the defaults filled in (the passphrase
+// stays sealed).
+func (s *Service) Settings(ctx context.Context) (Settings, error) {
+	raw, err := s.st.Setting(ctx, settingsKey, "")
+	if err != nil {
+		return Settings{}, err
+	}
+	v := Settings{Schedule: "off", Hour: defaultHour, Keep: defaultKeep}
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), &v); err != nil {
+			return Settings{}, err
+		}
+	}
+	return v, nil
+}
+
+// Update is a change of the settings; a nil field stays.
+type Update struct {
+	Schedule   *string `json:"schedule"`
+	Hour       *int    `json:"hour"`
+	Keep       *int    `json:"keep"`
+	Passphrase *string `json:"passphrase"`
+}
+
+// SetSettings validates and stores a change.
+func (s *Service) SetSettings(ctx context.Context, u Update) (Settings, error) {
+	v, err := s.Settings(ctx)
+	if err != nil {
+		return v, err
+	}
+	if u.Schedule != nil {
+		switch *u.Schedule {
+		case "off", "daily", "weekly":
+			v.Schedule = *u.Schedule
+		default:
+			return v, errors.New("schedule: off, daily or weekly")
+		}
+	}
+	if u.Hour != nil {
+		if *u.Hour < 0 || *u.Hour > 23 {
+			return v, errors.New("hour: 0 to 23")
+		}
+		v.Hour = *u.Hour
+	}
+	if u.Keep != nil {
+		if *u.Keep < 1 || *u.Keep > 60 {
+			return v, errors.New("keep: 1 to 60")
+		}
+		v.Keep = *u.Keep
+	}
+	if u.Passphrase != nil {
+		if len([]rune(*u.Passphrase)) < MinPassphrase {
+			return v, fmt.Errorf("the passphrase needs at least %d characters", MinPassphrase)
+		}
+		v.Passphrase = s.box.Seal(*u.Passphrase)
+	}
+	if v.Schedule != "off" && v.Passphrase == "" {
+		return v, ErrNoPassphrase
+	}
+	b, _ := json.Marshal(v)
+	return v, s.st.SetSetting(ctx, settingsKey, string(b))
+}
+
+// Last is the result of the last backup (nil: none yet).
+func (s *Service) Last(ctx context.Context) *Result {
+	raw, err := s.st.Setting(ctx, resultKey, "")
+	if err != nil || raw == "" {
+		return nil
+	}
+	var r Result
+	if json.Unmarshal([]byte(raw), &r) != nil {
+		return nil
+	}
+	return &r
+}
+
+// Running tells whether a backup is being made.
+func (s *Service) Running() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running
+}
+
+// List returns the backups, newest first.
+func (s *Service) List() ([]File, error) {
+	ents, err := os.ReadDir(s.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return []File{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := []File{}
+	for _, e := range ents {
+		if !e.Type().IsRegular() || !ValidName(e.Name()) {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil {
+			continue
+		}
+		out = append(out, File{Name: e.Name(), Size: fi.Size(), Created: createdOf(e.Name(), fi.ModTime()), Auto: strings.HasSuffix(e.Name(), "-auto"+ext)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name > out[j].Name })
+	return out, nil
+}
+
+func createdOf(name string, def time.Time) time.Time {
+	if len(name) < len("iptvos-20060102-150405") {
+		return def
+	}
+	t, err := time.ParseInLocation("20060102-150405", name[len("iptvos-"):len("iptvos-20060102-150405")], time.UTC)
+	if err != nil {
+		return def
+	}
+	return t
+}
+
+// Open opens a backup for download.
+func (s *Service) Open(name string) (*os.File, error) {
+	if !ValidName(name) {
+		return nil, os.ErrNotExist
+	}
+	return os.Open(filepath.Join(s.dir, name))
+}
+
+// Delete removes a backup.
+func (s *Service) Delete(name string) error {
+	if !ValidName(name) {
+		return os.ErrNotExist
+	}
+	return os.Remove(filepath.Join(s.dir, name))
+}
+
+// Start makes a backup in the background (ErrBusy, ErrNoPassphrase).
+func (s *Service) Start(ctx context.Context, auto bool) error {
+	_, err := s.StartNamed(ctx, auto)
+	return err
+}
+
+// StartNamed is Start that returns the name the backup's file will have
+// (a move of Main waits for that one, #147).
+func (s *Service) StartNamed(ctx context.Context, auto bool) (string, error) {
+	v, err := s.Settings(ctx)
+	if err != nil {
+		return "", err
+	}
+	pass, err := s.passphrase(v)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	if s.running {
+		s.mu.Unlock()
+		return "", ErrBusy
+	}
+	s.running = true
+	name := s.nameFor(auto)
+	s.mu.Unlock()
+	go func() {
+		defer func() { s.mu.Lock(); s.running = false; s.mu.Unlock() }()
+		bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Hour)
+		defer cancel()
+		s.make(bctx, name, pass, auto, v.Keep)
+	}()
+	return name, nil
+}
+
+// CheckPassphrase tells whether p is the stored passphrase (the move of Main
+// asks for it before its backup, so the owner is sure to have it, #147).
+func (s *Service) CheckPassphrase(ctx context.Context, p string) (bool, error) {
+	v, err := s.Settings(ctx)
+	if err != nil {
+		return false, err
+	}
+	stored, err := s.passphrase(v)
+	if err != nil {
+		return false, err
+	}
+	return subtle.ConstantTimeCompare(stored, []byte(p)) == 1, nil
+}
+
+func (s *Service) nameFor(auto bool) string {
+	kind := "manual"
+	if auto {
+		kind = "auto"
+	}
+	return "iptvos-" + s.now().UTC().Format("20060102-150405") + "-" + kind + ext
+}
+
+func (s *Service) passphrase(v Settings) ([]byte, error) {
+	if v.Passphrase == "" {
+		return nil, ErrNoPassphrase
+	}
+	p, err := s.box.Open(v.Passphrase)
+	if err != nil {
+		return nil, fmt.Errorf("the stored passphrase cannot be read (SECRET_KEY changed?): set it again")
+	}
+	return []byte(p), nil
+}
+
+// Make makes a backup now and waits for it (the background job's body).
+func (s *Service) make(ctx context.Context, name string, pass []byte, auto bool, keep int) {
+	res := Result{At: s.now().UTC(), Auto: auto, Name: name}
+	err := s.write(ctx, name, pass)
+	if err != nil {
+		res.Error = err.Error()
+		s.log.Error("log.backup_failed", "error", err.Error())
+	} else {
+		res.OK = true
+		s.log.Info("log.backup_made", "name", name)
+		if auto {
+			s.prune(keep)
+		}
+	}
+	b, _ := json.Marshal(res)
+	if err := s.st.SetSetting(context.WithoutCancel(ctx), resultKey, string(b)); err != nil {
+		s.log.Warn("log.backup_failed", "error", err.Error())
+	}
+}
+
+func (s *Service) write(ctx context.Context, name string, pass []byte) error {
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(s.dir, ".partial-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := Write(ctx, tmp, pass, s.src); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), filepath.Join(s.dir, name))
+}
+
+// prune keeps the newest keep automatic backups; the ones made by hand stay.
+func (s *Service) prune(keep int) {
+	files, err := s.List()
+	if err != nil {
+		return
+	}
+	n := 0
+	for _, f := range files {
+		if !f.Auto {
+			continue
+		}
+		n++
+		if n > keep {
+			if err := os.Remove(filepath.Join(s.dir, f.Name)); err == nil {
+				s.log.Info("log.backup_pruned", "name", f.Name)
+			}
+		}
+	}
+}
+
+// due tells whether an automatic backup is due at now (local time) given the last automatic one.
+func due(v Settings, now time.Time, lastAuto time.Time) bool {
+	if v.Schedule == "off" || v.Passphrase == "" || now.Hour() != v.Hour {
+		return false
+	}
+	if v.Schedule == "weekly" && now.Weekday() != time.Sunday {
+		return false
+	}
+	return now.Sub(lastAuto) > 20*time.Hour
+}
+
+// Run makes the automatic backups (checked every minute) and removes
+// leftovers of a backup cut off by a restart.
+func (s *Service) Run(ctx context.Context) {
+	if ents, err := os.ReadDir(s.dir); err == nil {
+		for _, e := range ents {
+			if strings.HasPrefix(e.Name(), ".partial-") {
+				os.Remove(filepath.Join(s.dir, e.Name()))
+			}
+		}
+	}
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		v, err := s.Settings(ctx)
+		if err != nil || v.Schedule == "off" {
+			continue
+		}
+		var lastAuto time.Time
+		if files, err := s.List(); err == nil {
+			for _, f := range files {
+				if f.Auto {
+					lastAuto = f.Created
+					break
+				}
+			}
+		}
+		if due(v, s.now().In(s.loc), lastAuto) {
+			if err := s.Start(ctx, true); err != nil && !errors.Is(err, ErrBusy) {
+				s.log.Error("log.backup_failed", "error", err.Error())
+			}
+		}
+	}
+}

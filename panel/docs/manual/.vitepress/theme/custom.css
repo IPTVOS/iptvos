@@ -1,0 +1,111 @@
+/* The iptv-os.com tokens (ui/src/styles.css): primary blue for links and
+   buttons, the navy of the logo, the soft blue glow and the dotted grid of the
+   site's heroes. White button text on #2563eb is 5.2:1. */
+:root {
+  --vp-c-brand-1: #2563eb;
+  --vp-c-brand-2: #1d4ed8;
+  --vp-c-brand-3: #2563eb;
+  --vp-c-brand-soft: #e6eeff;
+
+  --vp-button-brand-bg: #2563eb;
+  --vp-button-brand-hover-bg: #1d4ed8;
+  --vp-button-brand-active-bg: #1d4ed8;
+  --vp-button-brand-text: #ffffff;
+  --vp-button-brand-hover-text: #ffffff;
+  --vp-button-brand-active-text: #ffffff;
+
+  /* the site's two-tone title: primary into sky-500 */
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(90deg, #2563eb, #0ea5e9);
+}
+
+.dark {
+  --vp-c-brand-1: #5b9dff;
+  --vp-c-brand-2: #7db1ff;
+  --vp-c-brand-3: #2563eb;
+  --vp-c-brand-soft: rgb(91 157 255 / 0.16);
+  --vp-c-bg: #0e0f11;
+  --vp-c-bg-alt: #17181b;
+  --vp-c-bg-soft: #17181b;
+  --vp-c-bg-elv: #1d1f23;
+  --vp-home-hero-name-background: linear-gradient(90deg, #5b9dff, #38bdf8);
+}
+
+/* the home hero: a soft brand glow and a dotted grid fading out */
+.VPHome {
+  background: radial-gradient(60rem 24rem at 70% -10%, var(--vp-c-brand-soft), transparent) no-repeat;
+}
+.VPHome .VPHero {
+  position: relative;
+}
+.VPHome .VPHero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(var(--vp-c-divider) 1px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: linear-gradient(180deg, black, transparent 75%);
+  opacity: 0.6;
+}
+.VPHome .VPButton {
+  border-radius: 999px;
+}
+.VPHero .image-src {
+  max-width: 160px;
+  max-height: 160px;
+  border-radius: 40px; /* the mark's rx 8 of 32 */
+  box-shadow: 0 24px 60px -20px rgb(37 99 235 / 0.45);
+}
+
+.VPFeature {
+  transition: border-color 0.25s;
+}
+a.VPFeature:hover {
+  border-color: var(--vp-c-brand-1);
+}
+
+/* the chapter list under the home features */
+.VPHome .vp-doc {
+  max-width: 1152px;
+  margin: 0 auto;
+}
+
+/* feature icons in the site's area accents (Lucide, like the site) */
+.VPFeature .icon {
+  --accent: #2563eb;
+  --accent-soft: #e6eeff;
+  color: var(--accent);
+  background-color: var(--accent-soft);
+}
+.VPFeature .icon svg {
+  width: 24px;
+  height: 24px;
+}
+.VPFeatures .item:nth-child(2) .icon { --accent: #7c3aed; --accent-soft: #f1e9ff; }
+.VPFeatures .item:nth-child(3) .icon { --accent: #0d9488; --accent-soft: #d7f5f0; }
+.VPFeatures .item:nth-child(4) .icon { --accent: #ea580c; --accent-soft: #ffeadb; }
+.VPFeatures .item:nth-child(5) .icon { --accent: #475569; --accent-soft: #e6ebf2; }
+.VPFeatures .item:nth-child(6) .icon { --accent: #db2777; --accent-soft: #fde6f0; }
+.dark .VPFeature .icon { --accent: #5b9dff; --accent-soft: rgb(91 157 255 / 0.18); }
+.dark .VPFeatures .item:nth-child(2) .icon { --accent: #a78bfa; --accent-soft: rgb(167 139 250 / 0.18); }
+.dark .VPFeatures .item:nth-child(3) .icon { --accent: #2dd4bf; --accent-soft: rgb(45 212 191 / 0.16); }
+.dark .VPFeatures .item:nth-child(4) .icon { --accent: #fb923c; --accent-soft: rgb(251 146 60 / 0.17); }
+.dark .VPFeatures .item:nth-child(5) .icon { --accent: #aab3c0; --accent-soft: rgb(170 179 192 / 0.13); }
+.dark .VPFeatures .item:nth-child(6) .icon { --accent: #f472b6; --accent-soft: rgb(244 114 182 / 0.17); }
+
+/* "EN" after a chapter that the Turkish, French and Spanish manuals link in English */
+.lang-en {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  color: var(--vp-c-text-2);
+  vertical-align: 1px;
+}

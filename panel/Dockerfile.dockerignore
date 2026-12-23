@@ -1,0 +1,22 @@
+# The context of panel/Dockerfile is the repository's root (docker build -f
+# panel/Dockerfile .): only the two Go modules and the UI's sources go in.
+*
+!LICENSE
+!NOTICE
+!go.mod
+!go.sum
+!internal
+!panel/go.mod
+!panel/go.sum
+!panel/cmd
+!panel/internal
+!panel/ui
+panel/ui/node_modules
+panel/ui/dist
+panel/internal/web/admin_dist
+panel/internal/webplayer/dist
+**/*_test.go
+**/testdata
+
+!panel/scripts/notices.py
+!panel/scripts/attribution

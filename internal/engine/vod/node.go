@@ -1,0 +1,755 @@
+// Package vod is the VOD side of a stream server (docs/stream-engine.md,
+// "Phase 6: VOD"). A node that holds a library imports files
+// (internal/engine/vod/ingest) and is their home node; mirrors and LBs
+// serve them through a pull-through cache (internal/engine/vod/cache) from
+// the home node and its mirrors. Delivery is the file itself with HTTP
+// Range requests: no transcoding on play. Old devices on lines set to
+// "variant" get a compatibility variant (internal/engine/vod/variant).
+//
+// A VOD node only serves files: it never opens a live source, holds a
+// live buffer or seeds a channel (the agent refuses channels in its
+// config when vod.node is set).
+package vod
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/vod/cache"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ingest"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/variant"
+)
+
+// Config is "vod" in the agent config.
+type Config struct {
+	// Node makes the server a VOD node: files only, no channels.
+	Node bool `json:"node,omitempty"`
+	// Library and StateDir turn the import on: the node is the home node
+	// of what it imports. Both absolute.
+	Library  string     `json:"library,omitempty"`
+	StateDir string     `json:"state_dir,omitempty"`
+	FFmpeg   ffx.Config `json:"ffmpeg"`
+	// FFmpegSlots is how many FFmpeg runs go at once (default 2);
+	// VariantSlots how many of them may be variants (default 1).
+	FFmpegSlots  int                `json:"ffmpeg_slots,omitempty"`
+	VariantSlots int                `json:"variant_slots,omitempty"`
+	Profile      *ffx.Profile       `json:"profile,omitempty"` // conformance; default: keep the resolution
+	Derivatives  ingest.Derivatives `json:"derivatives"`
+	WatchFolders []ingest.Folder    `json:"watch_folders,omitempty"`
+	// WatchInterval between scans, e.g. "5m" (default).
+	WatchInterval string `json:"watch_interval,omitempty"`
+	// VariantPrebuild is how many of the most popular titles get their
+	// variant in advance (default 20; -1 none).
+	VariantPrebuild int `json:"variant_prebuild,omitempty"`
+	// Cache is the pull-through cache of a mirror or an LB (its own pool,
+	// apart from the live buffers).
+	Cache *cache.Config `json:"cache,omitempty"`
+	// RetryAfter of a 503 in seconds (default 30).
+	RetryAfter int `json:"retry_after,omitempty"`
+	// Writable says whether imports and variants may write now (the
+	// recording store's disk check); nil: always.
+	Writable func() bool `json:"-"`
+	// Media replaces FFmpeg in the import (tests); nil: FFmpeg.
+	Media ingest.Media `json:"-"`
+}
+
+// Validate checks the config.
+func (c *Config) Validate() error {
+	if (c.Library == "") != (c.StateDir == "") {
+		return errors.New("vod: library and state_dir go together")
+	}
+	if c.Library != "" && (!filepath.IsAbs(c.Library) || !filepath.IsAbs(c.StateDir)) {
+		return errors.New("vod: library and state_dir must be absolute")
+	}
+	if len(c.WatchFolders) > 0 && c.Library == "" {
+		return errors.New("vod: watch folders need a library")
+	}
+	for _, f := range c.WatchFolders {
+		if f.Kind != ingest.KindMovie && f.Kind != ingest.KindSeries {
+			return fmt.Errorf("vod: watch folder %q: kind must be movie or series", f.Path)
+		}
+	}
+	if c.WatchInterval != "" {
+		if _, err := time.ParseDuration(c.WatchInterval); err != nil {
+			return fmt.Errorf("vod: watch_interval: %w", err)
+		}
+	}
+	return nil
+}
+
+// File is a VOD file as Main lists it to a node.
+type File struct {
+	ID           string
+	Num          uint64 // what tokens and play URLs name
+	Size         int64
+	ETag         string
+	NeedsVariant bool
+	Pinned       bool
+	HLS          bool
+	Origins      []cache.Origin // home node first, then mirrors (the node itself left out)
+}
+
+// Node is the VOD part of an agent.
+type Node struct {
+	cfg      Config
+	log      *slog.Logger
+	pipe     *ingest.Pipeline // nil without a library
+	watch    *ingest.Watcher
+	variants *variant.Manager
+	store    *cache.Store // nil without a cache
+	puller   *cache.Puller
+	runner   *ffx.Runner
+	slots    *ffx.Slots
+
+	mu      sync.Mutex
+	byNum   map[uint64]File
+	byID    map[string]File
+	lines   map[uint64]variant.Mode
+	popular []string
+	alarms  []cache.Alarm
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+
+	prefetch   chan struct{}       // a pinned file may be missing from the cache
+	fetching   map[string]bool     // pinned files being fetched
+	pinsTooBig map[string]bool     // pinned files larger than the cache (mirror.go)
+	pinRetry   map[string]pinRetry // pinned files that failed: their next try
+	noSubs     map[string]bool     // pinned files whose origins have no subtitle list (older servers): not asked again
+	ffmpeg     bool                // the import uses FFmpeg (not a test's fake)
+}
+
+// New sets up the node: import (with a library), cache (with a cache
+// config). Origin requests of the cache use client (mutual TLS between
+// LBs); nil: http.DefaultClient.
+func New(cfg Config, client *http.Client, log *slog.Logger) (*Node, error) {
+	return newNode(cfg, client, log, cfg.Media, nil)
+}
+
+// newNode is New with the media work replaceable (tests): nil means FFmpeg.
+func newNode(cfg Config, client *http.Client, log *slog.Logger, media ingest.Media, enc variant.Encoder) (*Node, error) {
+	if log == nil {
+		log = slog.Default()
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	n := &Node{cfg: cfg, log: log.With("part", "vod"), byNum: map[uint64]File{}, byID: map[string]File{}, lines: map[uint64]variant.Mode{},
+		prefetch: make(chan struct{}, 1), fetching: map[string]bool{}, pinsTooBig: map[string]bool{}, pinRetry: map[string]pinRetry{},
+		noSubs: map[string]bool{}}
+	total, vcap := cfg.FFmpegSlots, cfg.VariantSlots
+	if total <= 0 {
+		total = 2
+	}
+	if vcap <= 0 {
+		vcap = 1
+	}
+	n.slots = ffx.NewSlots(total, vcap)
+	n.runner = ffx.NewRunner(cfg.FFmpeg, n.log)
+	if cfg.Library != "" {
+		prof := ffx.DefaultProfile
+		if cfg.Profile != nil {
+			prof = *cfg.Profile
+		}
+		if media == nil {
+			media = &ingest.FFmedia{R: n.runner, Make: cfg.Derivatives}
+			n.ffmpeg = true
+		}
+		if enc == nil {
+			enc = variant.FFencoder{R: n.runner}
+		}
+		p, err := ingest.Open(ingest.Config{StateDir: cfg.StateDir, LibraryDir: cfg.Library, Profile: prof, Writable: cfg.Writable}, media, n.slots, n.log)
+		if err != nil {
+			return nil, err
+		}
+		n.pipe = p
+		n.variants = &variant.Manager{Library: cfg.Library, Enc: enc, Slots: n.slots, Log: n.log, Writable: cfg.Writable}
+		if len(cfg.WatchFolders) > 0 {
+			iv, _ := time.ParseDuration(cfg.WatchInterval)
+			n.watch = &ingest.Watcher{Folders: cfg.WatchFolders, Interval: iv, Known: p.Has, Log: n.log,
+				Add: func(path, kind string) error { _, _, err := p.Add(path, kind); return err }}
+		}
+	}
+	if cfg.Cache != nil {
+		s, err := cache.Open(*cfg.Cache, n.log)
+		if err != nil {
+			return nil, err
+		}
+		n.store = s
+		n.puller = &cache.Puller{Store: s, Client: client, Log: n.log, RetryAfter: cfg.RetryAfter, OnAlarm: n.alarm}
+	}
+	return n, nil
+}
+
+// SetClientFor sets how origin requests pick their client (per origin,
+// at request time). Call it before serving.
+func (n *Node) SetClientFor(f func(cache.Origin) *http.Client) {
+	if n.puller != nil {
+		n.puller.ClientFor = f
+	}
+}
+
+// Start runs the import and the Watch Folders.
+func (n *Node) Start() {
+	ctx, cancel := context.WithCancel(context.Background())
+	n.cancel = cancel
+	if n.pipe != nil {
+		if err := n.runner.Available(); err != nil {
+			n.log.Error("vod: FFmpeg not found: the import waits", "err", err)
+		}
+		n.pipe.Start()
+	}
+	if n.watch != nil {
+		n.wg.Add(1)
+		go func() { defer n.wg.Done(); n.watch.Run(ctx) }()
+	}
+	if n.puller != nil {
+		n.wg.Add(1)
+		go func() { defer n.wg.Done(); n.prefetchLoop(ctx) }()
+	}
+}
+
+// Close stops the import, the variants and the downloads.
+func (n *Node) Close() {
+	if n.cancel != nil {
+		n.cancel()
+	}
+	n.wg.Wait()
+	if n.pipe != nil {
+		n.pipe.Close()
+		n.variants.Close()
+	}
+	if n.puller != nil {
+		n.puller.Close()
+	}
+}
+
+// Pipeline is the import (nil without a library).
+func (n *Node) Pipeline() *ingest.Pipeline { return n.pipe }
+
+// SetCatalog takes Main's list of files: full replaces the list, else the
+// files are added or updated and removed ones dropped. Pins follow.
+func (n *Node) SetCatalog(files []File, removed []string, full bool) {
+	n.mu.Lock()
+	if full {
+		n.byNum, n.byID = map[uint64]File{}, map[string]File{}
+	}
+	for _, id := range removed {
+		if f, ok := n.byID[id]; ok {
+			delete(n.byNum, f.Num)
+			delete(n.byID, id)
+		}
+	}
+	for _, f := range files {
+		if old, ok := n.byID[f.ID]; ok {
+			delete(n.byNum, old.Num)
+		}
+		n.byID[f.ID] = f
+		if f.Num != 0 {
+			n.byNum[f.Num] = f
+		}
+	}
+	var pins []string
+	for id, f := range n.byID {
+		if f.Pinned {
+			pins = append(pins, id)
+		}
+	}
+	n.mu.Unlock()
+	if n.store != nil {
+		n.store.SetPins(pins)
+		select { // a mirror fills its cache with its pinned files
+		case n.prefetch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// SetLines sets the lines' VOD modes (absent: direct).
+func (n *Node) SetLines(modes map[uint64]variant.Mode, full bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if full {
+		n.lines = map[uint64]variant.Mode{}
+	}
+	for l, m := range modes {
+		if m == variant.Direct || m == "" {
+			delete(n.lines, l)
+		} else {
+			n.lines[l] = m
+		}
+	}
+}
+
+// SetPopular takes the most popular file ids (most first); the home node
+// makes variants for the first ones in advance.
+func (n *Node) SetPopular(ids []string) {
+	n.mu.Lock()
+	n.popular = append([]string(nil), ids...)
+	n.mu.Unlock()
+	if n.pipe == nil || n.cfg.VariantPrebuild < 0 {
+		return
+	}
+	limit := n.cfg.VariantPrebuild
+	if limit == 0 {
+		limit = 20
+	}
+	var files []variant.File
+	for _, id := range ids {
+		if j, ok := n.pipe.Job(id); ok && j.Stage == ingest.StageReady && j.Output != nil && j.Output.Probe != nil {
+			files = append(files, variant.File{ID: id, NeedsVariant: j.Output.NeedsVariant, Probe: *j.Output.Probe})
+		}
+	}
+	n.variants.Prebuild(files, limit)
+}
+
+// Lookup finds a file by the id in a play URL: Main's number, or (for a
+// file of this node's own library) its id.
+func (n *Node) Lookup(pathID string) (File, bool) {
+	n.mu.Lock()
+	if num, err := strconv.ParseUint(pathID, 10, 64); err == nil {
+		if f, ok := n.byNum[num]; ok {
+			n.mu.Unlock()
+			return f, true
+		}
+	}
+	f, ok := n.byID[pathID]
+	n.mu.Unlock()
+	if ok {
+		return f, true
+	}
+	if j, ok := n.local(pathID); ok {
+		return File{ID: j.ID, Size: j.Output.Size, ETag: j.Output.ETag, NeedsVariant: j.Output.NeedsVariant, HLS: j.Output.HLS}, true
+	}
+	return File{}, false
+}
+
+// LocalFile is the path of a ready file of this node's own library (a
+// playout list names it by id).
+func (n *Node) LocalFile(id string) (string, bool) {
+	j, ok := n.local(id)
+	if !ok {
+		return "", false
+	}
+	return filepath.Join(n.cfg.Library, j.ID, "vod.mp4"), true
+}
+
+// local is a ready file of this node's library.
+func (n *Node) local(id string) (ingest.Job, bool) {
+	if n.pipe == nil {
+		return ingest.Job{}, false
+	}
+	j, ok := n.pipe.Job(id)
+	if !ok || j.Stage != ingest.StageReady || j.Output == nil {
+		return ingest.Job{}, false
+	}
+	return j, true
+}
+
+// Mode is a line's VOD mode.
+func (n *Node) Mode(line uint64) variant.Mode {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if m, ok := n.lines[line]; ok {
+		return m
+	}
+	return variant.Direct
+}
+
+var derivName = regexp.MustCompile(`^(hls/[A-Za-z0-9_-]+\.(m3u8|ts|m4s|mp4|vtt)|hls/trick/[A-Za-z0-9_-]+\.(jpg|m3u8)|subs/[A-Za-z0-9_-]+\.vtt|poster\.jpg|trick\.vtt)$`)
+
+// SubsList names the list of a file's subtitles for another server
+// (origin requests only, JSON: SubList): a new home that copies the file
+// takes its subtitles too, which vod.mp4 does not carry (#94).
+const SubsList = "subs.json"
+
+// SubList is a file's subtitles (SubsList).
+type SubList struct {
+	Subtitles []SubFile `json:"subtitles"`
+}
+
+// SubFile is one subtitle: its derivative name (subs/<n>-<lang>.vtt) and
+// language.
+type SubFile struct {
+	Name     string `json:"name"`
+	Language string `json:"language,omitempty"`
+}
+
+func subsList(subs []ingest.Subtitle) SubList {
+	out := SubList{Subtitles: []SubFile{}}
+	for _, s := range subs {
+		out.Subtitles = append(out.Subtitles, SubFile{Name: s.File, Language: s.Language})
+	}
+	return out
+}
+
+// Valid reports whether its name is a subtitle's derivative name.
+func (s SubFile) Valid() bool { return strings.HasPrefix(s.Name, "subs/") && ValidName(s.Name) }
+
+// ValidName reports whether name is a derivative a viewer may ask for.
+func ValidName(name string) bool { return derivName.MatchString(name) && path.Clean(name) == name }
+
+func contentType(name string) string {
+	switch path.Ext(name) {
+	case ".m3u8":
+		return "application/vnd.apple.mpegurl"
+	case ".ts":
+		return "video/mp2t"
+	case ".m4s":
+		return "video/iso.segment"
+	case ".vtt":
+		return "text/vtt; charset=utf-8"
+	case ".mp4":
+		return "video/mp4"
+	}
+	if t := mime.TypeByExtension(path.Ext(name)); t != "" {
+		return t
+	}
+	return "application/octet-stream"
+}
+
+// rewritable files carry links that need the viewer's session.
+func rewritable(name string) bool {
+	return name == "trick.vtt" || strings.HasSuffix(name, ".m3u8")
+}
+
+// Serve answers a viewer: name "" is the file itself (the variant for a
+// line on "variant" when the file needs one), else a derivative. query
+// ("s=<session>") is added to the links in playlists.
+func (n *Node) Serve(w http.ResponseWriter, r *http.Request, f File, name string, line uint64, query string) {
+	key, want := f.ID, cache.Want{ETag: f.ETag, ContentType: "video/mp4"}
+	useVariant := name == "" && variant.UseVariant(n.Mode(line), f.NeedsVariant)
+	switch {
+	case useVariant:
+		key, want = f.ID+"/"+variant.FileName, cache.Want{ContentType: "video/mp4"}
+	case name != "":
+		if !ValidName(name) {
+			http.NotFound(w, r)
+			return
+		}
+		key, want = f.ID+"/"+name, cache.Want{ContentType: contentType(name)}
+	}
+	if j, ok := n.local(f.ID); ok { // the home node
+		n.serveLocal(w, r, j, key, query, true)
+		return
+	}
+	if n.puller == nil {
+		n.unavailable(w, key, errors.New("not in the library and no cache"))
+		return
+	}
+	if name != "" && rewritable(name) && query != "" {
+		n.serveRewritten(w, r, key, f.Origins, want, query)
+		return
+	}
+	n.puller.ServeHTTP(w, r, key, f.Origins, want)
+}
+
+// ServeOrigin answers another node (a mirror or an LB filling its cache):
+// from the library or this node's cache only, never pulled from further.
+func (n *Node) ServeOrigin(w http.ResponseWriter, r *http.Request, key string) {
+	id, name, _ := strings.Cut(key, "/")
+	if name != "" && name != variant.FileName && name != SubsList && !ValidName(name) {
+		http.NotFound(w, r)
+		return
+	}
+	if j, ok := n.local(id); ok {
+		n.serveLocal(w, r, j, key, "", false)
+		return
+	}
+	if n.store != nil {
+		if name == SubsList && n.subsMissing(id) {
+			http.NotFound(w, r) // a list without all its subtitles here: none (the copy goes on without them)
+			return
+		}
+		if f, m, ok := n.store.Open(key); ok {
+			defer f.Close()
+			cache.Serve(w, r, f, m)
+			return
+		}
+	}
+	http.NotFound(w, r)
+}
+
+func (n *Node) serveLocal(w http.ResponseWriter, r *http.Request, j ingest.Job, key, query string, viewer bool) {
+	_, name, _ := strings.Cut(key, "/")
+	dir := filepath.Join(n.cfg.Library, j.ID)
+	var p string
+	m := cache.Meta{Key: key, ContentType: contentType(name)}
+	switch name {
+	case "":
+		p, m.ETag, m.Size, m.ModTime, m.ContentType = filepath.Join(dir, "vod.mp4"), j.Output.ETag, j.Output.Size, j.Output.ModTime, "video/mp4"
+	case SubsList:
+		b, _ := json.Marshal(subsList(j.Output.Subtitles))
+		sum := sha256.Sum256(b)
+		m.ETag, m.Size, m.ModTime = `"`+hex.EncodeToString(sum[:16])+`"`, int64(len(b)), j.Output.ModTime
+		cache.Serve(w, r, bytes.NewReader(b), m)
+		return
+	case variant.FileName:
+		if !j.Output.NeedsVariant { // nothing to make: the file itself plays
+			n.serveLocal(w, r, j, j.ID, query, viewer)
+			return
+		}
+		vm, ok := n.variants.Request(j.ID, *j.Output.Probe)
+		if !ok {
+			preparing(w, n.cfg.RetryAfter)
+			return
+		}
+		p, m.ETag, m.Size, m.ModTime = n.variants.Path(j.ID), vm.ETag, vm.Size, vm.ModTime
+	default:
+		p = filepath.Join(dir, filepath.FromSlash(name))
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	if m.ETag == "" { // a derivative: its size and time (it never changes under its id)
+		if st, err := f.Stat(); err == nil {
+			m.ModTime = st.ModTime()
+			m.ETag = fmt.Sprintf(`"%x-%x"`, st.Size(), st.ModTime().UnixNano())
+		}
+	}
+	if viewer && query != "" && rewritable(name) {
+		b, err := io.ReadAll(io.LimitReader(f, maxPlaylist))
+		if err != nil {
+			http.Error(w, "read error", http.StatusInternalServerError)
+			return
+		}
+		serveBytes(w, r, rewrite(name, b, query), m)
+		return
+	}
+	cache.Serve(w, r, f, m)
+}
+
+const maxPlaylist = 8 << 20
+
+// serveRewritten fills the cache with a small text file at once and
+// serves it with the session in its links.
+func (n *Node) serveRewritten(w http.ResponseWriter, r *http.Request, key string, origins []cache.Origin, want cache.Want, query string) {
+	f, m, err := n.puller.Get(r.Context(), key, origins, want)
+	if err != nil {
+		var ue *cache.UnavailableError
+		if errors.As(err, &ue) && ue.Preparing {
+			preparing(w, n.cfg.RetryAfter)
+			return
+		}
+		n.unavailable(w, key, nil) // Get raised the alarm
+		return
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxPlaylist))
+	if err != nil {
+		http.Error(w, "read error", http.StatusInternalServerError)
+		return
+	}
+	_, name, _ := strings.Cut(key, "/")
+	serveBytes(w, r, rewrite(name, b, query), m)
+}
+
+func serveBytes(w http.ResponseWriter, r *http.Request, b []byte, m cache.Meta) {
+	m.ETag = "" // it differs per session
+	w.Header().Set("Cache-Control", "no-store")
+	cache.Serve(w, r, bytes.NewReader(b), m)
+}
+
+// unavailable answers 503 with Retry-After; with err it raises an alarm.
+func (n *Node) unavailable(w http.ResponseWriter, key string, err error) {
+	if err != nil {
+		n.alarm(cache.Alarm{Key: key, At: time.Now().UTC(), Error: err.Error()})
+		n.log.Error("vod: file unavailable", "key", key, "err", err)
+	}
+	ra := n.cfg.RetryAfter
+	if ra <= 0 {
+		ra = 30
+	}
+	w.Header().Set("Retry-After", fmt.Sprint(ra))
+	w.Header().Set("Cache-Control", "no-store")
+	http.Error(w, "file unavailable", http.StatusServiceUnavailable)
+}
+
+// preparing is the answer while a variant is being made.
+func preparing(w http.ResponseWriter, retry int) {
+	if retry <= 0 {
+		retry = 30
+	}
+	w.Header().Set(cache.StateHeader, cache.Preparing)
+	w.Header().Set("Retry-After", fmt.Sprint(retry))
+	w.Header().Set("Cache-Control", "no-store")
+	http.Error(w, "preparing", http.StatusServiceUnavailable)
+}
+
+// rewrite adds query to every link of a playlist (URI lines and URI="…"
+// attributes) or of the trickplay WebVTT (before the #xywh fragment).
+func rewrite(name string, b []byte, query string) []byte {
+	add := func(u string) string {
+		if u == "" || strings.Contains(u, "://") || strings.HasPrefix(u, "/") {
+			return u
+		}
+		frag := ""
+		if i := strings.IndexByte(u, '#'); i >= 0 {
+			u, frag = u[:i], u[i:]
+		}
+		if strings.Contains(u, "?") {
+			return u + "&" + query + frag
+		}
+		return u + "?" + query + frag
+	}
+	lines := strings.Split(string(b), "\n")
+	for i, l := range lines {
+		t := strings.TrimRight(l, "\r")
+		switch {
+		case strings.HasSuffix(name, ".vtt"):
+			if strings.Contains(t, "#xywh=") {
+				lines[i] = add(t)
+			}
+		case t == "":
+		case strings.HasPrefix(t, "#"):
+			if j := strings.Index(t, `URI="`); j >= 0 {
+				rest := t[j+5:]
+				if k := strings.IndexByte(rest, '"'); k >= 0 {
+					lines[i] = t[:j+5] + add(rest[:k]) + rest[k:]
+				}
+			}
+		default:
+			lines[i] = add(t)
+		}
+	}
+	return []byte(strings.Join(lines, "\n"))
+}
+
+func (n *Node) alarm(a cache.Alarm) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.alarms = append(n.alarms, a)
+	if len(n.alarms) > 100 {
+		n.alarms = n.alarms[len(n.alarms)-100:]
+	}
+}
+
+// TakeAlarms returns the alarms since the last call (for the report).
+func (n *Node) TakeAlarms() []cache.Alarm {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	a := n.alarms
+	n.alarms = nil
+	return a
+}
+
+// Ready is a file of this node's library Main has not listed yet (it goes
+// into the reports until Main lists it).
+type Ready struct {
+	ID           string  `json:"id"`
+	Kind         string  `json:"kind,omitempty"`
+	Name         string  `json:"name"`
+	Size         int64   `json:"size"`
+	ETag         string  `json:"etag"`
+	Duration     float64 `json:"duration"`
+	NeedsVariant bool    `json:"needs_variant"`
+	HLS          bool    `json:"hls"`
+}
+
+// Unlisted returns up to max ready files Main has not listed.
+func (n *Node) Unlisted(max int) []Ready {
+	if n.pipe == nil {
+		return nil
+	}
+	n.mu.Lock()
+	listed := make(map[string]bool, len(n.byID))
+	for id := range n.byID {
+		listed[id] = true
+	}
+	n.mu.Unlock()
+	var out []Ready
+	for _, j := range n.pipe.Ready() {
+		if listed[j.ID] {
+			continue
+		}
+		out = append(out, Ready{ID: j.ID, Kind: j.Kind, Name: filepath.Base(j.Source), Size: j.Output.Size, ETag: j.Output.ETag,
+			Duration: j.Output.Duration, NeedsVariant: j.Output.NeedsVariant, HLS: j.Output.HLS})
+		if len(out) >= max {
+			break
+		}
+	}
+	return out
+}
+
+// View is the VOD state for the status page and metrics.
+type View struct {
+	Queue  *ingest.QueueView `json:"queue,omitempty"`
+	Cache  *cache.View       `json:"cache,omitempty"`
+	Files  int               `json:"files"` // listed by Main
+	Alarms uint64            `json:"alarms"`
+}
+
+// View returns the node's VOD state.
+func (n *Node) View() View {
+	v := View{}
+	if n.pipe != nil {
+		q := n.pipe.Queue()
+		v.Queue = &q
+	}
+	if n.store != nil {
+		c := n.store.View()
+		v.Cache = &c
+		v.Alarms = n.puller.Alarms()
+	}
+	n.mu.Lock()
+	v.Files = len(n.byID)
+	n.mu.Unlock()
+	return v
+}
+
+// sortedStages lists the stages in pipeline order (metrics).
+func sortedStages(m map[ingest.Stage]int) []ingest.Stage {
+	order := map[ingest.Stage]int{ingest.StageHash: 0, ingest.StageVerify: 1, ingest.StageProbe: 2, ingest.StageConform: 3,
+		ingest.StageDerive: 4, ingest.StageReady: 5, ingest.StageDuplicate: 6, ingest.StageFailed: 7, ingest.StageRemoved: 8}
+	var out []ingest.Stage
+	for s := range m {
+		out = append(out, s)
+	}
+	sort.Slice(out, func(a, b int) bool { return order[out[a]] < order[out[b]] })
+	return out
+}
+
+// Metrics writes the VOD lines of /metrics.
+func (n *Node) Metrics(w io.Writer) {
+	v := n.View()
+	if v.Queue != nil {
+		fmt.Fprintf(w, "# HELP iptv_vod_import_jobs VOD import jobs per stage\n# TYPE iptv_vod_import_jobs gauge\n")
+		for _, s := range sortedStages(v.Queue.Counts) {
+			fmt.Fprintf(w, "iptv_vod_import_jobs{stage=%q} %d\n", s, v.Queue.Counts[s])
+		}
+		fmt.Fprintf(w, "# HELP iptv_vod_ffmpeg_running FFmpeg runs per class\n# TYPE iptv_vod_ffmpeg_running gauge\n")
+		for _, c := range []string{"variant", "import"} {
+			fmt.Fprintf(w, "iptv_vod_ffmpeg_running{class=%q} %d\n", c, v.Queue.Slots.Running[c])
+		}
+	}
+	if c := v.Cache; c != nil {
+		fmt.Fprintf(w, "# HELP iptv_vod_cache_bytes bytes cached per tier\n# TYPE iptv_vod_cache_bytes gauge\n")
+		for i, t := range c.Tiers {
+			fmt.Fprintf(w, "iptv_vod_cache_bytes{tier=%q} %d\n", []string{"hot", "cold"}[i], t.Used)
+		}
+		fmt.Fprintf(w, "# HELP iptv_vod_cache_hits_total cache hits\n# TYPE iptv_vod_cache_hits_total counter\niptv_vod_cache_hits_total %d\n", c.Stats.Hits)
+		fmt.Fprintf(w, "# HELP iptv_vod_cache_misses_total cache misses\n# TYPE iptv_vod_cache_misses_total counter\niptv_vod_cache_misses_total %d\n", c.Stats.Misses)
+		fmt.Fprintf(w, "# HELP iptv_vod_unavailable_total requests no node could serve (alarms)\n# TYPE iptv_vod_unavailable_total counter\niptv_vod_unavailable_total %d\n", v.Alarms)
+	}
+}

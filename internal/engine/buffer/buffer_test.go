@@ -1,0 +1,211 @@
+package buffer
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
+)
+
+func pkt(seq int) []byte {
+	p := make([]byte, ts.PacketSize)
+	p[0] = ts.SyncByte
+	p[4], p[5], p[6], p[7] = byte(seq>>24), byte(seq>>16), byte(seq>>8), byte(seq)
+	return p
+}
+
+func seqOf(p []byte) int { return int(p[4])<<24 | int(p[5])<<16 | int(p[6])<<8 | int(p[7]) }
+
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time { return c.t }
+
+func TestReaderStartsAtNewestStart(t *testing.T) {
+	b := New(time.Second, 1<<30)
+	if _, ok := b.NewReader(); ok {
+		t.Fatal("reader before any start point")
+	}
+	for i := 0; i < 1000; i++ {
+		b.Append(pkt(i), i%300 == 0)
+	}
+	b.Flush()
+	r, ok := b.NewReader()
+	if !ok {
+		t.Fatal("no reader")
+	}
+	dst := make([]byte, 50*ts.PacketSize)
+	n, err := r.Read(context.Background(), dst, time.Second)
+	if err != nil || n != len(dst) {
+		t.Fatalf("read %d %v", n, err)
+	}
+	if got := seqOf(dst); got != 900 {
+		t.Fatalf("first packet %d, want 900 (the newest start)", got)
+	}
+	for i := 1; i < n/ts.PacketSize; i++ {
+		if seqOf(dst[i*ts.PacketSize:]) != 900+i {
+			t.Fatalf("packet %d out of order", i)
+		}
+	}
+}
+
+func TestMemoryStaysBoundedAndSlowReaderSkips(t *testing.T) {
+	c := &clock{t: time.Unix(1000, 0)}
+	b := New(time.Second, 1<<30)
+	b.now = c.now
+	r := (*Reader)(nil)
+	for i := 0; i < 100_000; i++ {
+		if i%250 == 0 {
+			c.t = c.t.Add(time.Second + time.Millisecond) // a 2 s GOP: the one before leaves after 1 s
+		}
+		b.Append(pkt(i), i%500 == 0)
+		if i == 600 {
+			r, _ = b.NewReader()
+		}
+	}
+	if max := 4 * pageBytes; b.Bytes() > max {
+		t.Fatalf("buffer holds %d bytes, want at most %d", b.Bytes(), max)
+	}
+	dst := make([]byte, 10*ts.PacketSize)
+	if _, err := r.Read(context.Background(), dst, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if r.Skips != 1 || seqOf(dst) != 99_500 {
+		t.Fatalf("skips %d first %d: the slow reader must jump to the newest start", r.Skips, seqOf(dst))
+	}
+}
+
+func TestPreviousGOPKeptForTheWindow(t *testing.T) {
+	c := &clock{t: time.Unix(1000, 0)}
+	b := New(time.Second, 1<<30)
+	b.now = c.now
+	for i := 0; i < 600; i++ {
+		b.Append(pkt(i), i == 0 || i == 400)
+	}
+	r := &Reader{b: b, seq: 100} // a reader still in the previous GOP
+	dst := make([]byte, ts.PacketSize)
+	if _, err := r.Read(context.Background(), dst, time.Second); err != nil || seqOf(dst) != 100 || r.Skips != 0 {
+		t.Fatalf("within the window: seq %d skips %d err %v", seqOf(dst), r.Skips, err)
+	}
+	c.t = c.t.Add(2 * time.Second)
+	b.Append(pkt(600), false)
+	if _, err := r.Read(context.Background(), dst, time.Second); err != nil || r.Skips != 1 || seqOf(dst) != 400 {
+		t.Fatalf("after the window: seq %d skips %d err %v", seqOf(dst), r.Skips, err)
+	}
+}
+
+func TestReadWaitsIdleAndClose(t *testing.T) {
+	b := New(time.Second, 1<<30)
+	b.Append(pkt(0), true)
+	b.Flush()
+	r, _ := b.NewReader()
+	dst := make([]byte, 4*ts.PacketSize)
+	if n, _ := r.Read(context.Background(), dst, time.Second); n != ts.PacketSize {
+		t.Fatalf("n=%d", n)
+	}
+	if _, err := r.Read(context.Background(), dst, 50*time.Millisecond); !errors.Is(err, ErrIdle) {
+		t.Fatalf("err %v, want ErrIdle", err)
+	}
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		b.Append(pkt(1), false)
+		b.Flush()
+	}()
+	if n, err := r.Read(context.Background(), dst, time.Second); err != nil || seqOf(dst[:n]) != 1 {
+		t.Fatalf("woken read: %d %v", n, err)
+	}
+	go func() { time.Sleep(20 * time.Millisecond); b.Close() }()
+	if _, err := r.Read(context.Background(), dst, time.Second); !errors.Is(err, ErrClosed) {
+		t.Fatalf("err %v, want ErrClosed", err)
+	}
+}
+
+func TestHardCapWithoutNewKeyframes(t *testing.T) {
+	b := New(time.Second, 1<<20)
+	b.Append(pkt(0), true)
+	for i := 1; i < 100_000; i++ { // one GOP that never ends: 18 MB
+		b.Append(pkt(i), false)
+	}
+	if b.Bytes() > 1<<20+2*pageBytes {
+		t.Fatalf("buffer holds %d bytes past its 1 MB cap", b.Bytes())
+	}
+	if b.HasStart() {
+		t.Fatal("the dropped start point is still offered")
+	}
+	b.Append(pkt(100_000), true)
+	if r, ok := b.NewReader(); !ok || r.seq != 100_000 {
+		t.Fatal("a new start point is not readable")
+	}
+}
+
+func TestReadMarkedStopsAtStartPoints(t *testing.T) {
+	b := New(time.Minute, 1<<30)
+	b.Append(pkt(0), true)
+	for i := 1; i < 10; i++ {
+		b.Append(pkt(i), false)
+	}
+	b.MarkJoint()
+	b.Append(pkt(10), true)
+	for i := 11; i < 15; i++ {
+		b.Append(pkt(i), false)
+	}
+	b.Flush()
+	r := &Reader{b: b, seq: 0}
+	dst := make([]byte, 100*ts.PacketSize)
+	check := func(first, want int, mark Mark) {
+		t.Helper()
+		n, m, err := r.ReadMarked(context.Background(), dst, time.Second)
+		if err != nil || n/ts.PacketSize != want || seqOf(dst) != first || m != mark {
+			t.Fatalf("read from %d: %d packets, first %d, mark %+v, err %v", first, n/ts.PacketSize, seqOf(dst), m, err)
+		}
+	}
+	check(0, 10, Mark{Start: true})
+	check(10, 5, Mark{Start: true, Joint: true})
+	b.Append(pkt(15), true)
+	b.Append(pkt(16), false)
+	b.Flush()
+	check(15, 2, Mark{Start: true})
+	b.Append(pkt(17), false)
+	b.Flush()
+	check(17, 1, Mark{})
+}
+
+// TestStartAt: a start point marked after its packet was appended (Direct
+// Source); refused when the packet is gone or not after the newest start
+// point; a pending joint goes with it. Without HoldUntilStart only a page
+// is held before the first start point.
+func TestStartAt(t *testing.T) {
+	b := New(time.Second, 32<<20)
+	b.HoldUntilStart()
+	for i := 0; i < 1000; i++ {
+		b.Append(pkt(i), false)
+	}
+	if b.StartAt(1000) || b.StartAt(-1) {
+		t.Fatal("a packet not appended yet became a start point")
+	}
+	b.MarkJoint()
+	if !b.StartAt(10) {
+		t.Fatal("a held packet was refused")
+	}
+	if b.StartAt(10) || b.StartAt(5) {
+		t.Fatal("a start point not after the newest one was taken")
+	}
+	r, ok := b.NewReader()
+	if !ok {
+		t.Fatal("no reader")
+	}
+	dst := make([]byte, ts.PacketSize)
+	n, mark, err := r.ReadMarked(context.Background(), dst, time.Second)
+	if err != nil || n != ts.PacketSize || seqOf(dst) != 10 || !mark.Start || !mark.Joint {
+		t.Fatalf("read %d %+v %v seq %d", n, mark, err, seqOf(dst))
+	}
+
+	plain := New(time.Second, 1<<20)
+	for i := 0; i < 1000; i++ {
+		plain.Append(pkt(i), false)
+	}
+	if plain.StartAt(10) || !plain.StartAt(999) {
+		t.Fatal("without HoldUntilStart only the last page is held")
+	}
+}

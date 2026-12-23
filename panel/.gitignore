@@ -1,0 +1,29 @@
+# secrets and local settings
+.env
+*.key
+
+# build output
+dist/
+ui/node_modules/
+internal/web/admin_dist/*
+!internal/web/admin_dist/.gitkeep
+
+# editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# local test builds
+/iptv-core
+.builder-amd64
+.vpn-amd64
+ci-logs/
+
+# TypeScript build info (tsc -b writes it on every run)
+ui/tsconfig.tsbuildinfo
+
+# the paid modules' overlay (docs/modules.md): never part of the open tree
+/modules/
+/ui/src/modules/
+/cmd/iptv-core/modules_overlay.go

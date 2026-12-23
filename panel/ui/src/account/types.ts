@@ -1,0 +1,107 @@
+// API types of the customer area (/api/account, /api/shop).
+
+export interface IPCheck { ip: string; banned: boolean; blocked: boolean; ban_expires_in?: number }
+
+/** The portal key as typed (or pasted, maybe as the whole portal URL): the 12 base62 characters of the token. */
+export const portalKeyOf = (s: string): string => {
+  const m = /\/s\/([0-9A-Za-z]{12})(?:\/|$)/.exec(s);
+  return (m ? m[1] : s.replace(/[^0-9A-Za-z]/g, '')).slice(0, 12);
+};
+
+export interface Offer {
+  currency: string; renew_enabled: boolean; shop_enabled: boolean; signup_enabled: boolean;
+  btcpay: boolean; manual: boolean; manual_info?: string; coupons_active: boolean;
+  restream?: boolean;
+}
+
+export interface Rewards { enabled: boolean; balance_cents: number; code: string; referrer_cents: number; referred_cents: number; loyalty_percent: number; max_spend_percent: number }
+
+export interface Session {
+  type: 'customer' | 'line';
+  server_name: string;
+  offer: Offer;
+  mail: boolean;
+  customer?: { id: number; email: string; name: string; lang: string; email_verified: boolean; created_at: string; trial_used?: boolean; news?: boolean };
+  rewards?: Rewards;
+  line_id?: number;
+  /** Panel account looking at the customer area as this customer (view only). */
+  viewed_by?: string;
+  /** Sign-out after inactivity. */
+  idle?: { timeout: number; remaining: number };
+}
+
+export type LineStatus = 'active' | 'disabled' | 'banned' | 'expired' | 'paused';
+
+export interface LineSummary {
+  id: number;
+  username: string;
+  kind: 'line' | 'mag' | 'restream';
+  status: LineStatus;
+  exp_date: string | null;
+  max_connections: number;
+  extra_connections?: number;
+  is_trial: boolean;
+  package: string | null;
+  mac?: string;
+}
+
+export interface LineDetail extends LineSummary {
+  created_at: string;
+  active_connections: number;
+  can_renew: boolean;
+  // billed_externally: another shop bills the line (its storefront sells through WHMCS, or WHMCS made it):
+  // no payment here, renewed and managed at renew_url (can_renew is false then)
+  billed_externally?: boolean;
+  renew_url?: string;
+  currency: string;
+  allowed_countries: string[];
+  ip_restricted: boolean;
+  allowed_ips?: string[]; // restream lines: the customer's servers
+  ip: IPCheck;
+  server_name: string;
+  devices?: { mac: string; model: string; bound: boolean; last_seen_at: string | null; last_ip: string }[];
+}
+
+export interface Access {
+  kind: 'line' | 'mag';
+  username?: string;
+  password?: string;
+  server: string;
+  m3u?: string;
+  portal?: string;
+  mac?: string;
+  portal_key?: string; // MAG: the secret of the portal URL; with the MAC it signs in here
+  account: string;
+  exp_date?: string;
+}
+
+export interface ShopPackage {
+  id: number; name: string; duration_days: number; max_connections: number; price_cents: number; extra_conn_cents?: number; extra_conn_max?: number;
+  /** a line package: the period this entry is (one per period sold; 0/none = its own term) */
+  months?: number;
+  /** a restream package: the periods it is paid for ahead here, with their prices */
+  periods?: { months: number; days: number; price_cents: number; full_cents?: number; discount?: number }[];
+}
+
+export interface CustomerOrder {
+  ref: string;
+  kind: string;
+  status: 'pending' | 'paid' | 'expired' | 'invalid' | 'failed';
+  invoice_status: string;
+  description: string;
+  amount_cents: number;
+  currency: string;
+  checkout_url: string;
+  created_at: string;
+  paid_at: string | null;
+  days: number;
+  user_id: number | null;
+  username: string;
+  method: 'btcpay' | 'manual' | 'free';
+  discount_cents: number;
+  coupon_code: string;
+  manual_info?: string;
+  billed_externally?: boolean; // open, but its storefront now sells through another shop: not paid here (no checkout_url)
+}
+
+export interface LineIP { ip: string; country: string; user_agent: string; first_seen: string; last_seen: string; hits: number }

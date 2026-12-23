@@ -1,0 +1,115 @@
+IPTV OS Community License 1.0
+
+1. Scope
+
+The Core is the IPTV OS source code, documentation and compiled software
+provided with this license, including the panel, streaming engine, agent
+and installer. The same conditions apply to the Core in a modified version
+or a larger work. Each copyright holder grants only the rights they hold
+in the Core. You are the person or organization exercising those rights.
+
+Third-party components retain their own licenses. This license grants no
+rights to separately licensed modules, hosted services, media or customer
+data. You are responsible for the rights needed to supply your content.
+
+2. Grant
+
+Subject to this license, each copyright holder grants you a worldwide,
+non-exclusive, royalty-free copyright license to run, reproduce, study,
+modify and distribute the Core, including in source and compiled form,
+for the purposes below. You accept the conditions when you exercise a
+right that requires permission under this license.
+
+You may install the Core on any number of servers you control, including
+rented infrastructure. You may operate your own commercial IPTV service,
+charge for subscriptions and give staff, customers and resellers access
+to manage that service. You may use your own branding subject to section 5.
+The Core needs no paid module subscription under this license.
+
+You may charge for installation, configuration, migration, development,
+training, maintenance and support on a customer's behalf. The customer
+must control the installation and receive the Core under this license.
+You may administer it as their contractor. Supplying general-purpose
+infrastructure without a bundled panel is also permitted.
+
+3. Sharing and development
+
+You may fork the Core, submit contributions and share copies and changes
+at no charge under this license. Include the complete LICENSE and NOTICE,
+retain existing legal notices, identify material changes and make clear
+who maintains a modified distribution. Each recipient receives rights
+directly under this license. You may not impose further restrictions on
+those rights or grant a different license to the Core.
+
+You may build integrations and modules for your own use and share
+non-competing extensions free of charge. A commercial add-on designed to
+load into the Core requires a separate Marketplace agreement to distribute
+or offer to others. Independent external applications that communicate
+only through published interfaces and contain no Core code are outside
+the scope of this license. You retain your rights in your own work.
+
+4. Reserved commercial uses
+
+The following uses of the Core require separate written permission from
+the IPTV OS rights holders or their authorized representative:
+
+- Selling, renting, sublicensing or charging for copies of the Core,
+  modified versions, licenses or access to the panel as a product.
+- Offering a hosted or managed panel service to other operators or
+  bundling a preinstalled panel with a paid server, VPS or hosting plan.
+  Describing the panel as free in a paid bundle does not change this rule.
+- Using the Core to offer a competing panel or a substitute for it to
+  others, even free of charge or under a different name. This means a
+  product or service offered to other operators as an alternative to
+  IPTV OS. Sharing a development fork, patch or integration for the
+  purposes in section 3 is permitted.
+- Using the Core to bypass module entitlement checks, distribute paid
+  modules without permission or provide access to them without the
+  required authorization.
+
+Charging for your own IPTV service or for individual professional services
+as described in section 2 is permitted. Charging operators for a ready-made
+panel remains a reserved use regardless of the billing label.
+
+5. Attribution and name
+
+Keep "Powered by IPTV OS" visible and legible on the administrator and
+reseller sign-in screens and in the footers of both management interfaces.
+An equivalent translation of "Powered by" is permitted. You may restyle
+the credit but may not obscure it or put it behind another action.
+
+Keep existing credits on customer pages, the web player and storefront
+where the unmodified Core displays them. You may use the branding settings
+provided by the Core. Further removal on customer-facing surfaces requires
+a separate written white-label permission. It does not waive the management
+interface requirement. Separately licensed branded apps follow their own
+terms.
+
+You may accurately identify the original software, describe compatibility,
+give credit and retain the original name on unmodified copies. Do not use
+IPTV OS or its logo as the brand of your own product or service, present a
+modified distribution as official or imply endorsement. This license
+grants no other rights to names or logos.
+
+6. Compliance and termination
+
+When you first receive written notice of a breach from a rights holder
+or its authorized representative, you have 32 calendar days from receipt
+to stop the breach, restore compliance and take reasonable steps to remedy
+its effects. Your rights continue during that period and thereafter if
+you cure the breach in time. Otherwise they end automatically when that
+period expires. A further breach after a cure ends your rights immediately.
+A rights holder may reinstate rights in writing. Termination does not end
+the rights of recipients who comply with this license.
+
+7. Limits
+
+The Core is provided as is, without warranties of any kind, including
+fitness for a particular purpose, merchantability and non-infringement.
+To the extent permitted by law, the rights holders are not liable for
+loss or damage arising from the Core or its use.
+
+Nothing in this license limits rights that applicable law does not allow
+the parties to restrict. If a provision is unenforceable, the other
+provisions continue to the extent permitted by law. A later license
+version does not automatically replace the terms supplied with your copy.

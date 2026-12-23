@@ -1,0 +1,172 @@
+package admin
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/xtream"
+)
+
+// Where the players find library titles:
+//
+//	GET /api/admin/vod/preview?kind=&bouquet_ids=1,2&user_id=   the categories a line sees (with titles)
+//	GET /api/admin/vod/items/{id}/play?episode_id=              watch the title (vodplay.go)
+//
+// and per title in the list and on its page: its categories (manual first,
+// then the automatic ones it matches, in panel order) and bouquets.
+
+func (h *Handler) registerTitlePlaces(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/admin/vod/preview", h.protect(h.vodPreview))
+	mux.HandleFunc("GET /api/admin/vod/items/{id}/play", h.protect(h.playItem))
+}
+
+// placer works out titles' categories and bouquets (one per request).
+type placer struct {
+	assign  map[int64]int
+	ordered []store.Category
+	cats    map[int]store.Category
+	byLib   map[int][]int
+	byCat   map[int][]int
+	bqNames map[int]string
+	libName map[int]string
+	now     time.Time
+}
+
+func (h *Handler) newPlacer(ctx context.Context) (*placer, error) {
+	p := &placer{cats: map[int]store.Category{}, libName: map[int]string{}, now: time.Now()}
+	var err error
+	if p.assign, err = h.st.ItemCategoryAssignments(ctx); err != nil {
+		return nil, err
+	}
+	if p.ordered, err = h.st.CachedCategories(ctx); err != nil {
+		return nil, err
+	}
+	for _, c := range p.ordered {
+		p.cats[c.ID] = c
+	}
+	if p.byLib, p.byCat, p.bqNames, err = h.st.BouquetPlaces(ctx); err != nil {
+		return nil, err
+	}
+	if libs, err := h.st.ListLibraries(ctx); err == nil {
+		for _, l := range libs {
+			p.libName[l.ID] = l.Name
+		}
+	}
+	return p, nil
+}
+
+// place: the title's categories (none matching: the library's catch-all, id 0) and bouquets.
+func (p *placer) place(it *store.VODItem, kind string) (cats, bouquets []store.TitlePlace) {
+	typ := "vod"
+	if kind == "series" {
+		typ = "series"
+	}
+	cats = []store.TitlePlace{}
+	var ids []int
+	if cid, ok := p.assign[it.ID]; ok && p.cats[cid].Type == typ {
+		ids = append(ids, cid)
+		cats = append(cats, store.TitlePlace{ID: cid, Name: p.cats[cid].Name})
+	}
+	for _, c := range p.ordered {
+		if c.Auto != nil && c.Type == typ && c.Auto.Match(it, p.now) && !slices.Contains(ids, c.ID) {
+			ids = append(ids, c.ID)
+			cats = append(cats, store.TitlePlace{ID: c.ID, Name: c.Name, Auto: true})
+		}
+	}
+	if len(cats) == 0 {
+		cats = append(cats, store.TitlePlace{Name: p.libName[it.LibraryID], Auto: true})
+	}
+	bq := slices.Clone(p.byLib[it.LibraryID])
+	for _, id := range ids {
+		bq = append(bq, p.byCat[id]...)
+	}
+	slices.Sort(bq)
+	bouquets = []store.TitlePlace{}
+	for _, b := range slices.Compact(bq) {
+		bouquets = append(bouquets, store.TitlePlace{ID: b, Name: p.bqNames[b]})
+	}
+	return cats, bouquets
+}
+
+// placeTitles fills the list rows' stream, categories and bouquets.
+func (h *Handler) placeTitles(ctx context.Context, list []store.Title) {
+	if h.vod == nil {
+		return
+	}
+	var ids []int64
+	for _, t := range list {
+		if t.ItemID != nil {
+			ids = append(ids, *t.ItemID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	streams, _ := h.st.TitleStreams(ctx, ids)
+	p, err := h.newPlacer(ctx)
+	if err != nil {
+		return
+	}
+	for i := range list {
+		t := &list[i]
+		if t.ItemID == nil {
+			continue
+		}
+		if s, ok := streams[*t.ItemID]; ok {
+			t.Stream = &s
+		}
+		lib, err := h.vod.Library(ctx, t.LibraryID)
+		if err != nil {
+			continue
+		}
+		if it, ok := lib.Item(*t.ItemID); ok {
+			t.Categories, t.Bouquets = p.place(it, t.Kind)
+		}
+	}
+}
+
+func (h *Handler) vodPreview(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	kind := q.Get("kind")
+	if kind != "movie" && kind != "series" {
+		h.badRequest(w, r, "kind must be movie or series")
+		return
+	}
+	if h.vod == nil {
+		httpx.JSON(w, http.StatusOK, map[string]any{"categories": []any{}})
+		return
+	}
+	var bq []int
+	for _, s := range strings.Split(q.Get("bouquet_ids"), ",") {
+		if id, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && id > 0 {
+			bq = append(bq, id)
+		}
+	}
+	hideAdult := q.Get("adult") == "hide"
+	if uid, err := strconv.ParseInt(q.Get("user_id"), 10, 64); err == nil && uid > 0 { // a line: its bouquets and adult mode
+		u, err := h.st.UserByID(r.Context(), uid)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		all, err := h.st.UserBouquets(r.Context())
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		bq = all[uid]
+		hideAdult = u.AdultMode == "hide"
+	}
+	cats, err := xtream.LibraryPreview(r.Context(), h.st, h.vod.Catalog, bq, hideAdult, kind)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"categories": cats})
+}

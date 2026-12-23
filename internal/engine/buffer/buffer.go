@@ -1,0 +1,323 @@
+// Package buffer is a channel's output buffer: the packets from the last
+// start point (the PAT before a keyframe) to now, plus the GOP before it for
+// one window after each new start point. Packets live in fixed pages that are reused, so
+// a running channel does not allocate per packet. One writer, many readers.
+package buffer
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
+)
+
+// PagePackets is the number of packets per page.
+const PagePackets = 256
+
+const pageBytes = PagePackets * ts.PacketSize
+
+var pagePool = sync.Pool{New: func() any { b := make([]byte, pageBytes); return &b }}
+
+// Errors of Read.
+var (
+	ErrClosed = errors.New("buffer: closed")
+	ErrIdle   = errors.New("buffer: no data")
+)
+
+type start struct {
+	seq   int64
+	at    time.Time
+	joint bool // the start point is a joint (a new source session)
+}
+
+// Buffer holds a channel's recent output.
+type Buffer struct {
+	mu       sync.Mutex
+	pages    []*[]byte
+	basePage int64 // page number of pages[0]
+	first    int64 // oldest readable packet
+	next     int64 // sequence number of the next packet
+	starts   []start
+	joint    bool // the next start point is a joint
+	notify   chan struct{}
+	closed   bool
+	window   time.Duration
+	maxBytes int
+	holdMore bool // HoldUntilStart
+	now      func() time.Time
+}
+
+// New returns a buffer that keeps the newest GOP, the GOP before it for
+// window after a new start point, and never more than maxBytes (plus one
+// page): a GOP larger than that loses its start point.
+func New(window time.Duration, maxBytes int) *Buffer {
+	return &Buffer{window: window, maxBytes: maxBytes, notify: make(chan struct{}), now: time.Now}
+}
+
+// Append adds one packet; start marks a start point. Only one goroutine may
+// append. Readers are woken by Flush.
+func (b *Buffer) Append(pkt []byte, isStart bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	page := b.next / PagePackets
+	idx := int(page - b.basePage)
+	for idx >= len(b.pages) {
+		b.pages = append(b.pages, pagePool.Get().(*[]byte))
+	}
+	off := int(b.next%PagePackets) * ts.PacketSize
+	copy((*b.pages[idx])[off:off+ts.PacketSize], pkt)
+	if isStart {
+		b.starts = append(b.starts, start{seq: b.next, at: b.now(), joint: b.joint})
+		b.joint = false
+	}
+	b.next++
+	b.evict()
+}
+
+// Seq is the sequence number the next appended packet gets.
+func (b *Buffer) Seq() int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.next
+}
+
+// StartAt marks the packet seq, appended already, as a start point: for a
+// writer that learns only later where a viewer may start (a channel that
+// passes its source unchanged finds the keyframe after the PAT it starts
+// at). A packet no longer held, or not after the newest start point, is
+// left as it is (false).
+func (b *Buffer) StartAt(seq int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed || seq < b.first || seq >= b.next || (len(b.starts) > 0 && seq <= b.starts[len(b.starts)-1].seq) {
+		return false
+	}
+	b.starts = append(b.starts, start{seq: seq, at: b.now(), joint: b.joint})
+	b.joint = false
+	b.evict()
+	return true
+}
+
+// evict drops what is older than the window and the byte limit.
+func (b *Buffer) evict() {
+	if len(b.starts) == 0 {
+		// no start point: keep one page before the newest packet (with
+		// HoldUntilStart more, so a start point found late is still held)
+		b.trim(b.next - b.noStartKeep())
+		return
+	}
+	// the newest GOP, and the one before it while the newest is younger than
+	// the window: a reader up to that far behind is not cut off at a keyframe
+	keep := len(b.starts) - 1
+	if keep > 0 && b.now().Sub(b.starts[keep].at) <= b.window {
+		keep--
+	}
+	for keep < len(b.starts)-1 && int(b.next-b.starts[keep].seq)*ts.PacketSize > b.maxBytes {
+		keep++
+	}
+	if keep > 0 {
+		b.starts = append(b.starts[:0], b.starts[keep:]...)
+	}
+	from := b.starts[0].seq
+	// hard cap: a GOP that never ends (no further keyframe found) must not
+	// grow the buffer without bound; start points that fall out are dropped
+	if limit := b.next - int64(b.maxBytes/ts.PacketSize); from < limit {
+		from = limit
+		i := 0
+		for i < len(b.starts) && b.starts[i].seq < limit {
+			i++
+		}
+		b.starts = append(b.starts[:0], b.starts[i:]...)
+	}
+	b.trim(from)
+	if len(b.starts) == 0 {
+		b.trim(b.next - b.noStartKeep())
+	}
+}
+
+// noStartKeep is how many packets are kept without a start point.
+func (b *Buffer) noStartKeep() int64 {
+	if !b.holdMore {
+		return PagePackets
+	}
+	return max(PagePackets, int64(b.maxBytes/8/ts.PacketSize))
+}
+
+// HoldUntilStart keeps an eighth of the byte limit (not one page) while
+// there is no start point: for a writer that marks start points later
+// (StartAt). Call it before the first Append.
+func (b *Buffer) HoldUntilStart() {
+	b.mu.Lock()
+	b.holdMore = true
+	b.mu.Unlock()
+}
+
+// trim releases the pages that end before seq.
+func (b *Buffer) trim(seq int64) {
+	if seq <= b.first {
+		return
+	}
+	b.first = seq
+	for len(b.pages) > 1 && (b.basePage+1)*PagePackets <= seq {
+		pagePool.Put(b.pages[0])
+		b.pages[0] = nil
+		b.pages = b.pages[1:]
+		b.basePage++
+	}
+}
+
+// MarkJoint flags the next start point as a joint: the output after it may
+// differ from what came before (another source, new streams), although its
+// timestamps continue. HLS puts a discontinuity there.
+func (b *Buffer) MarkJoint() {
+	b.mu.Lock()
+	b.joint = true
+	b.mu.Unlock()
+}
+
+// Flush wakes the readers.
+func (b *Buffer) Flush() {
+	b.mu.Lock()
+	close(b.notify)
+	b.notify = make(chan struct{})
+	b.mu.Unlock()
+}
+
+// Close ends every reader and releases the pages.
+func (b *Buffer) Close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	b.closed = true
+	close(b.notify)
+	for _, p := range b.pages {
+		pagePool.Put(p)
+	}
+	b.pages = nil
+}
+
+// Bytes is the memory the buffer holds.
+func (b *Buffer) Bytes() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.pages) * pageBytes
+}
+
+// HasStart reports whether a reader can start.
+func (b *Buffer) HasStart() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.starts) > 0
+}
+
+// Wait returns a channel closed on the next Flush or Close.
+func (b *Buffer) Wait() <-chan struct{} {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.notify
+}
+
+// Reader reads a buffer from a start point on.
+type Reader struct {
+	b     *Buffer
+	seq   int64
+	Skips int // times the reader fell behind and jumped to the newest start
+}
+
+// NewReader returns a reader at the newest start point; ok is false when
+// there is none yet.
+func (b *Buffer) NewReader() (*Reader, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.starts) == 0 || b.closed {
+		return nil, false
+	}
+	return &Reader{b: b, seq: b.starts[len(b.starts)-1].seq}, true
+}
+
+// Read copies whole packets into dst (at least one packet must fit). It
+// waits for data at most idle; then it returns ErrIdle. A reader whose
+// position was dropped jumps to the newest start point.
+func (r *Reader) Read(ctx context.Context, dst []byte, idle time.Duration) (int, error) {
+	n, _, err := r.read(ctx, dst, idle, false)
+	return n, err
+}
+
+// Mark describes the first packet of a ReadMarked result.
+type Mark struct {
+	Start bool // it is a start point
+	Joint bool // the start point is a joint (see MarkJoint)
+}
+
+// ReadMarked is Read that never reads past a start point: the packets
+// returned begin at most one start point (the first packet), so a caller can
+// cut the output at start points.
+func (r *Reader) ReadMarked(ctx context.Context, dst []byte, idle time.Duration) (int, Mark, error) {
+	return r.read(ctx, dst, idle, true)
+}
+
+func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marked bool) (int, Mark, error) {
+	timer := time.NewTimer(idle)
+	defer timer.Stop()
+	for {
+		r.b.mu.Lock()
+		if r.b.closed {
+			r.b.mu.Unlock()
+			return 0, Mark{}, ErrClosed
+		}
+		if r.seq < r.b.first {
+			if len(r.b.starts) > 0 {
+				r.seq = r.b.starts[len(r.b.starts)-1].seq
+			} else {
+				r.seq = r.b.next
+			}
+			r.Skips++
+		}
+		n := 0
+		limit := r.b.next
+		var mark Mark
+		if marked {
+			// every start point at or after a readable position is still
+			// in starts (eviction only drops those before first)
+			for _, s := range r.b.starts {
+				switch {
+				case s.seq == r.seq:
+					mark = Mark{Start: true, Joint: s.joint}
+				case s.seq > r.seq && s.seq < limit:
+					limit = s.seq
+				}
+			}
+		}
+		for r.seq < limit && n+ts.PacketSize <= len(dst) {
+			idx := int(r.seq/PagePackets - r.b.basePage)
+			off := int(r.seq%PagePackets) * ts.PacketSize
+			// copy a run within one page
+			run := int(min(limit-r.seq, PagePackets-r.seq%PagePackets))
+			if room := (len(dst) - n) / ts.PacketSize; run > room {
+				run = room
+			}
+			copy(dst[n:], (*r.b.pages[idx])[off:off+run*ts.PacketSize])
+			n += run * ts.PacketSize
+			r.seq += int64(run)
+		}
+		wait := r.b.notify
+		r.b.mu.Unlock()
+		if n > 0 {
+			return n, mark, nil
+		}
+		select {
+		case <-ctx.Done():
+			return 0, Mark{}, ctx.Err()
+		case <-timer.C:
+			return 0, Mark{}, ErrIdle
+		case <-wait:
+		}
+	}
+}

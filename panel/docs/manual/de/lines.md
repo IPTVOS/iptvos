@@ -1,0 +1,345 @@
+---
+description: "Kundenzugänge (Lines) in IPTV OS anlegen, Playlist-Links und Xtream-Codes-Zugang weitergeben, Lines verlängern und absichern."
+---
+
+# Lines
+
+Eine **Line** ist ein Kundenzugang: Benutzername und Passwort für IPTV-Apps,
+dazu die Playlist-Links, der Xtream-Codes-Login und auf Wunsch eine MAG-Box.
+Dieses Kapitel zeigt, wie du Lines anlegst, weitergibst, verlängerst und
+absicherst – mit einem durchgehenden Beispiel „Muster-Kunde“.
+
+Im Menü findest du alles unter **Kunden & Verkauf › Lines**.
+
+---
+
+## 1. Die Begriffe in einem Satz
+
+| Begriff | Was es ist |
+|---|---|
+| **Line** | Ein Kundenzugang mit Benutzername und Passwort. Funktioniert in jeder App, die M3U oder Xtream Codes kann. |
+| **Testline** | Eine Line aus einem Testpaket, mit kurzer Laufzeit. In Player-Apps wird sie als Testkonto angezeigt. |
+| **MAG-Line** | Eine Line für genau eine MAG-Box (oder ein Smart-STB-Gerät). Statt Benutzername und Passwort zählt die MAC-Adresse. Emulatoren und Apps: [Einstellungen › Emulatoren und ältere Boxen](./einstellungen.md). |
+| **Verbindung** | Ein gleichzeitig laufender Stream. **Max. Verbindungen** begrenzt, wie viele Streams eine Line zugleich abspielt. |
+| **Paket** | Die Vorlage für neue Lines: Laufzeit, Verbindungen, Bouquets, Preis (siehe Kapitel [Pakete](./pakete.md)). |
+
+---
+
+## 2. Die Liste
+
+**Kunden & Verkauf › Lines** zeigt alle Lines. Oben stehen die Buttons
+**Testline**, **Neue MAG-Line** und **Neue Line**.
+
+Filtern kannst du nach:
+
+- Status: **Alle**, **Aktiv**, **Abgelaufen**, **Deaktiviert** (mit Anzahl),
+- Typ: **Alle Typen**, **Line**, **MAG**,
+- Besitzer: **Alle Besitzer**, **Inhaber (Panel)** oder ein bestimmter Reseller,
+- **Suchen…**: Benutzername, Notizen, E-Mail des Kunden, MAC-Adresse.
+
+Der **Status** einer Line ist einer von:
+
+| Status | Bedeutung |
+|---|---|
+| **Aktiv** | Die Line funktioniert. |
+| **Abgelaufen** | Das Ablaufdatum ist vorbei. |
+| **Deaktiviert** | Von dir oder einem Reseller abgeschaltet. Die Laufzeit läuft weiter. |
+| **Pausiert** | Die Line selbst ist aktiv, aber ein Konto über ihr hat seine Lines pausiert (**Alle Lines pausieren**) oder sein Flatrate-Plan ist nicht bezahlt. Sie spielt wieder, sobald das aufgehoben ist. Der Filter **Deaktiviert** zeigt sie mit an. |
+| **Gesperrt** | Vom Team gesperrt. Nur das Team kann die Sperre aufheben. |
+
+Neben dem Benutzernamen stehen bei Bedarf Kennzeichen: **MAG**,
+**Testline** oder in Rot **Geteilt?**. Letzteres erscheint,
+wenn die Line in den letzten 24 Stunden von mehr IPs oder Ländern genutzt wurde,
+als die Sharing-Grenzen in den Einstellungen erlauben.
+
+Ein Klick auf eine Zeile öffnet den Dialog **Zugriff** (Abschnitt 4). Ein Klick
+auf die Anzeige in der Spalte **Verbindungen** zeigt, was die Line gerade
+abspielt (Abschnitt 8).
+
+---
+
+## 3. Das Beispiel: eine Line für „Muster-Kunde“
+
+Ein neuer Kunde möchte einen Monat lang auf zwei Geräten schauen. Du hast ein
+Paket „Deutschland · 1 Monat“ mit 2 Verbindungen.
+
+### Schritt 1 – Neue Line
+
+1. **Kunden & Verkauf › Lines**, **Neue Line**.
+2. **Benutzername**: Das Panel schlägt einen freien Namen vor (ein Wort mit
+   Ziffern, z. B. `harbor42`). Du kannst ihn überschreiben oder mit
+   **Generieren** einen neuen holen. Erlaubt sind Buchstaben, Ziffern und
+   `_ . @ -`, höchstens 64 Zeichen.
+3. **Passwort**: Das Panel erzeugt ein zufälliges Passwort mit 10 Zeichen.
+   Erlaubt sind 4–72 Zeichen, aber keine Leerzeichen und keines von `/ ? # &`.
+4. **Notizen**: z. B. `Muster-Kunde, Telefon 0123 456789`. Nur im Panel sichtbar.
+
+### Schritt 2 – Paket wählen
+
+Im Bereich **Paket** wählst du `Deutschland · 1 Monat`. Das Panel übernimmt
+daraus Laufzeit, **Max. Verbindungen**, Testkonto ja/nein und die Bouquets. Als
+Team-Mitglied kannst du alles danach noch ändern.
+
+Willst du die Line ganz von Hand einstellen, wähle **Individuell (ohne Paket)**.
+
+### Schritt 3 – Abonnement prüfen
+
+Im Bereich **Abonnement**:
+
+- **Status**: **Aktiv**.
+- **Sprache**: die Sprache der Line.
+- **Ablaufdatum**: Die Line läuft am Ende dieses Tages ab (23:59:59).
+  Leer = läuft nie ab.
+- **Max. Verbindungen**: `2`. 0 = unbegrenzt.
+- **Testkonto**: aus.
+- **Besitzer**: **Inhaber (Panel)**, ein Reseller oder ein Kundenkonto. Gehört
+  die Line einem Reseller, nutzen ihre Playlist-Links dessen DNS.
+- **Filme und Serien auf den Stream-Servern**: **Automatisch** lassen. Für
+  ältere Set-Top-Boxen gibt es **Eine Kopie für ältere Geräte** (Kapitel
+  [Bibliothek](./bibliothek.md), Abschnitt 4.6).
+
+### Schritt 4 – Bouquets und Erwachseneninhalte
+
+- **Bouquets**: kommen aus dem Paket. Ohne Bouquet sieht die Line alle Kanäle,
+  Filme und Serien. Mehr dazu im Kapitel
+  [Bouquets & Kategorien](./bouquets-und-kategorien.md).
+- **Erwachsenenkanäle**:
+
+| Option | Wirkung |
+|---|---|
+| **Panel-Standard** | Verwendet den Standard aus **Einstellungen › Allgemein**. |
+| **Anzeigen** | Erwachsenenkategorien sind wie alle anderen sichtbar. |
+| **Mit PIN sperren** | Der Web-Player hält Erwachsenenkategorien gesperrt, bis die PIN eingegeben wird. Apps nutzen ihre eigene Kindersicherung. |
+| **Komplett ausblenden** | Erwachsenenkanäle werden aus Playlist, Apps und EPG entfernt und können nicht abgespielt werden. |
+
+  Bei **Mit PIN sperren** kannst du eine **PIN** mit 4–8 Ziffern vorgeben.
+  Leer = der Kunde wählt eine im Web-Player.
+
+### Schritt 5 – Erstellen
+
+Klicke **Erstellen**. Das Panel öffnet direkt den Dialog **Zugriff** mit allen
+Zugangsdaten für den Kunden.
+
+---
+
+## 4. Zugangsdaten weitergeben: der Dialog „Zugriff“
+
+Du öffnest ihn über einen Klick auf die Line oder über **Zugriff** in der Zeile.
+Er enthält:
+
+| Abschnitt | Inhalt | Wofür |
+|---|---|---|
+| **M3U-Playlist** | Die Links **M3U Plus** und **M3U**, dazu **Herunterladen** (speichert `<benutzername>.m3u`). | Apps, die eine Playlist-URL oder -Datei erwarten. |
+| **Enigma2 (Dreambox, Vu+, Gigablue)** | **Installationsbefehl** und **Bouquet-Datei (userbouquet)**. | Den Befehl führt der Kunde einmal auf dem Receiver aus (Telnet / SSH). |
+| **Xtream-Codes-Login** | **Server-URL**, Benutzername, Passwort. | Apps mit „Xtream Codes“ / „XC API“. |
+| QR-Code | Der M3U-Plus-Link als QR-Code. | Mit dem Handy scannen. |
+
+Gut zu wissen:
+
+- Gehört die Line einem Reseller, beginnen die Links mit dessen DNS.
+- Der Rolle **Betrachter** zeigt der Dialog weder Passwort noch Links.
+- Bei sehr alten Lines kann „Passwort nicht verfügbar“ erscheinen. Lege dann im
+  Formular ein neues Passwort fest, danach erscheinen die Links.
+
+---
+
+## 5. Sonderfälle: Testlines und MAG-Lines
+
+### Testline
+
+Für Interessenten gibt es den Button **Testline**:
+
+1. **Testpaket** wählen. Gibt es noch keines, lege unter **Pakete** ein Paket mit
+   der Paketart **Testpaket** an.
+2. Benutzername (beginnt mit `test`) und Passwort sind schon ausgefüllt.
+3. **Notiz**: z. B. Name oder Telefon des Interessenten. Sie erscheint in der
+   Line-Liste.
+4. **Testline erstellen**.
+
+Der Dialog zeigt auch, wie viele Testlines der letzten 30 Tage zu zahlenden
+Lines wurden. Eine Testline wird zur zahlenden Line, sobald du sie mit einem
+normalen Paket **verlängerst**.
+
+Für Reseller gelten Grenzen: höchstens **Testlines pro Tag** (Standard 5) und
+**Gleichzeitig laufend** (Standard 20). Die Standardwerte stellst du unter
+**Einstellungen › Allgemein** ein, pro Reseller-Gruppe oder pro Konto unter
+**Berechtigungen & Preise**. Für das Team gibt es keine Grenzen.
+
+### MAG-Line
+
+1. **Neue MAG-Line**.
+2. **MAC-Adresse** der Box eintragen, z. B. `00:1A:79:12:34:56` (steht auf dem
+   Aufkleber der Box oder in den Einstellungen des Emulators).
+3. Paket und Abonnement wie bei einer normalen Line. **Max. Verbindungen** ist
+   fest 1: Eine MAG-Line ist eine Box.
+4. **Erstellen**.
+
+Benutzername und Passwort erzeugt das Panel selbst. Der Dialog **Zugriff** zeigt
+statt Playlist-Links die **Portal-URL dieser Line**. Diese Adresse trägt der Kunde
+als „Portal 1“ auf der Box ein (Einstellungen › Server › Portale) oder in Smart
+STB. Die Portal-URL ist das Geheimnis der Line. Mit **Neu erzeugen** bekommt die
+Line eine neue, alle Boxen an der alten Adresse werden abgemeldet.
+
+Unter **Geräte** siehst du, ob die Box schon **gebunden** ist oder noch
+**wartet auf erste Anmeldung**. **Lösen** gibt die Bindung frei, z. B. wenn der
+Kunde eine neue Box hat.
+
+Emulatoren (Stb Emulator for Windows, StbEmu) und Apps mit Stalker-Portal
+(TiviMate, Formuler / MYTVOnline und andere) nutzen dieselbe Portal-URL und MAC.
+Einrichtung und Fehlersuche: Abschnitt „Emulatoren und ältere Boxen“ im Kapitel
+[Einstellungen](./einstellungen.md) (10.1).
+
+---
+
+## 6. Verlängern
+
+1. In der Zeile **Aktionen › Verlängern** (oder mehrere Lines markieren und in
+   der Leiste **Verlängern**).
+2. Wählen:
+   - **Paket**: die Laufzeit des Pakets kommt dazu. Vorausgewählt ist das
+     bisherige Paket der Line.
+   - **Eigene Tage** (nur Team und Reseller mit Unlimited-Plan): 1–3660 Tage.
+3. Prüfen: **Aktueller Ablauf** und **Neuer Ablauf**. Reseller sehen zusätzlich
+   die **Kosten** in Credits und das **Guthaben danach**.
+4. Bestätigen: „Verlängert bis {Datum}.“
+
+Die Laufzeit kommt zum aktuellen Ablaufdatum dazu, bei einer schon
+abgelaufenen Line zu heute.
+
+Verlängern mit einem **Paket** übernimmt außerdem:
+
+- die **Max. Verbindungen** des Pakets (plus im Shop gekaufte Zusatzverbindungen),
+- die **Bouquets** des Pakets, wenn das Paket welche hat (sie ersetzen die
+  bisherigen; eine mit ihrem eigenen Paket verlängerte Line behält eine Auswahl
+  aus den Bouquets des Pakets),
+- aus einer Testline wird eine normale Line.
+
+**Eigene Tage** ändert nur das Ablaufdatum.
+
+**Wer zahlt?** Reseller zahlen die Credits des Pakets von ihrem Guthaben. Reicht
+es nicht, heißt es „Nicht genügend Credits.“ Das Team und Reseller mit
+Unlimited-Plan zahlen nichts. Testpakete können Reseller nicht zum Verlängern
+nutzen.
+
+---
+
+## 7. Zugriff einschränken
+
+Im Formular der Line (**Bearbeiten**) gibt es den Bereich
+**Zugriff einschränken**. Alle Felder sind optional; leere Felder erlauben alles.
+Geprüft wird bei Login, Playlist, API und Stream-Start.
+
+Unter **IP-, Länder- und App-Grenzen**:
+
+| Feld | Wirkung |
+|---|---|
+| **Erlaubte IPs / Netze** | Eine pro Zeile, z. B. `203.0.113.7` oder `198.51.100.0/24`. Achtung: Mobil- und Heimanschlüsse wechseln oft ihre IP. |
+| **Erlaubte Länder** | Länder anhand der IP-Adresse. Leer = **Alle Länder**. |
+| **Erlaubte Apps (User-Agent)** | Einer pro Zeile, ein Teil des User-Agents, Groß-/Kleinschreibung egal (z. B. `TiviMate`). Nicht bei MAG-Lines. |
+
+Pro Liste sind höchstens 50 Einträge erlaubt.
+
+Außerdem:
+
+- **ISP-Sperre**: Die Line funktioniert nur über den Internetanbieter, über den
+  sie zuerst genutzt wird. Das verhindert geteilte Logins über mehrere Haushalte.
+  Darunter steht, an welchen Anbieter sie **Gebunden an** ist. Wechselt der
+  Kunde den Anbieter, klicke **Zurücksetzen**.
+- **VPN erlauben** (nur Team): Die Line ist von der VPN-/Proxy-Sperre in den
+  Einstellungen ausgenommen.
+
+---
+
+## 8. Weitere Aktionen
+
+In der Zeile unter **Aktionen**:
+
+| Aktion | Was sie tut |
+|---|---|
+| **Verlängern** | Abschnitt 6. |
+| **IP-Verlauf** | Von wo die Line genutzt wurde (Apps, Playlist, Streams): IP-Adresse, Client, zuletzt gesehen, Zugriffe. Oben die Zusammenfassung der letzten 24 Stunden. |
+| **Als Kunde ansehen** | Öffnet den Kundenbereich so, wie der Kunde ihn sieht. |
+| **Fingerprint** (nur Team) | Blendet für etwa 30 Sekunden einen Text (z. B. den Benutzernamen) in das Bild des Kanals ein, den die Line gerade schaut. Taucht ein Restream auf, zeigt der Text, wer ihn weitergibt. |
+| **Löschen** | Playlists und laufende Streams funktionieren sofort nicht mehr. Das kann nicht rückgängig gemacht werden. |
+
+**Gerade laufende Verbindungen trennen:** Klick auf die Anzeige in der Spalte
+**Verbindungen**, dann bei der Verbindung **Trennen**.
+
+**Deaktivieren und aktivieren:** im Menü **Aktionen** der Line, **Deaktivieren**
+(nach einer Rückfrage) oder **Aktivieren**, oder im Formular über **Status**.
+Sperren: nur im Formular. Ändern sich Status,
+Passwort oder Benutzername, werden alte Sitzungen und Playlists sofort ungültig.
+Nach einer Umbenennung braucht der Kunde in Playlists und Apps den neuen Namen.
+
+**Credits beim Löschen:** Löschst du eine Line kurz nach dem Erstellen oder
+Verlängern, bekommt der Reseller die Credits zurück. Wie lange das geht,
+stellst du unter **Einstellungen › Allgemein** bei
+**Erstattungsfrist für Credits** ein (Standard 30 Minuten, 0 = nie). Der
+Löschdialog sagt dir dann, wie viele Credits zurückgehen.
+
+### Viele Lines auf einmal
+
+Markiere Lines in der Liste. In der Leiste erscheinen **Aktivieren**,
+**Deaktivieren**, **Verlängern**, **18+** und **Löschen**, für das Team außerdem
+**Verbindungen**, **Ablaufdatum**, **Bouquets** und **Besitzer** (Lines zu einem
+Reseller verschieben). Jede Aktion fragt nach und endet mit **Auf {n} anwenden**.
+Beim **Löschen** gehen Credits wie beim einzelnen Löschen innerhalb der
+Erstattungsfrist zurück.
+Verlängern kostet Reseller dabei die Credits des Pakets für jede Line.
+
+Für noch größere Änderungen gibt es **Kunden & Verkauf › Massenbearbeitung**.
+
+---
+
+## 9. Was Reseller anders sehen
+
+Reseller sehen nur ihre eigenen Lines und die aller Konten unter ihnen, in jeder
+Tiefe. Außerdem:
+
+- Eine neue Line entsteht immer aus einem **Paket**. Ablaufdatum, Verbindungen,
+  Testkonto und Besitzer kommen aus dem Paket und sind nicht änderbar.
+- **Bouquets** (neue Line und **Bearbeiten**): Reseller sehen nur die Bouquets
+  des Pakets der Line, bei einer neuen Line alle angehakt. Sie können welche
+  abhaken und wieder anhaken, aber keine anderen hinzufügen, und mindestens eines
+  bleibt angehakt. Bouquets, die du der Line zusätzlich gegeben hast, bleiben,
+  wenn ein Reseller seine Auswahl ändert. Ein Paket ohne Bouquets lässt keine
+  Wahl.
+- Ändern können Reseller: Benutzername, Passwort, Notizen, Sprache, Status
+  (**Aktiv** / **Deaktiviert**), Erwachseneninhalte mit PIN, die Grenzen unter
+  **Zugriff einschränken** und die **ISP-Sperre**.
+- Das Formular zeigt die Kosten und das Guthaben danach. Reicht das Guthaben
+  nicht, lässt sich die Line nicht speichern.
+- Reseller mit Unlimited-Plan zahlen nichts und dürfen ein beliebiges
+  Ablaufdatum wählen.
+
+---
+
+## 10. Häufige Fragen
+
+**Der Kunde kann sich nicht anmelden.**
+Prüfe in der Liste den Status (**Abgelaufen**, **Deaktiviert**, **Gesperrt**)
+und im Formular **Zugriff einschränken**: Passt seine IP, sein Land, seine App?
+Ist die **ISP-Sperre** an einen anderen Anbieter gebunden, klicke
+**Zurücksetzen**.
+
+**Der Kunde kann auf einem weiteren Gerät nicht schauen.**
+Vermutlich laufen schon so viele Streams wie **Max. Verbindungen** erlaubt. Klicke auf
+die Spalte **Verbindungen** und trenne alte Verbindungen, oder erhöhe die Zahl.
+
+**Ich habe das Passwort geändert, jetzt geht die App nicht mehr.**
+Das ist so gewollt: Alte Sitzungen und Playlists werden ungültig. Gib dem
+Kunden die neuen Daten aus **Zugriff**.
+
+**Die Box meldet sich nach einem Tausch nicht mehr an.**
+Die MAG-Line ist an die alte Box gebunden. Öffne **Zugriff**, unter **Geräte**
+**Lösen**. Die nächste Box meldet sich dann mit dem neuen Gerätecode an.
+
+**Ein Reseller hat keine Paketauswahl.**
+„Keine Pakete verfügbar. Bitte deinen Anbieter, eines freizuschalten.“ Es gibt
+kein aktiviertes Paket. Lege unter **Kunden & Verkauf › Pakete** eines an oder
+aktiviere eines.
+
+**Neben der Line steht „Geteilt?“.**
+Die Line wurde in den letzten 24 Stunden aus mehr IPs oder Ländern genutzt, als
+die Sharing-Grenzen erlauben. Sieh dir unter **IP-Verlauf** an, woher die
+Zugriffe kommen.

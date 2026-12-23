@@ -1,0 +1,900 @@
+import { isResellerRole, PLAY_SCHEMES, type LineAccess, type Package, type PlayScheme, type User } from '../lib/types';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, KeyRound, Link2, Lock, Minus, MonitorPlay, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical } from 'lucide-react';
+import { WhitelistEditor } from '../components/WhitelistEditor';
+import { TrialDrawer } from './TrialLines';
+import { api, openCustomerArea } from '../lib/api';
+import { useI18n } from '../lib/i18n';
+import { LineFingerprint } from './Fingerprint';
+import { BulkActions } from './BulkActions';
+import { useAuth } from '../lib/auth';
+import { useBackToList } from '../lib/backToList';
+import { contains, useSelection } from '../lib/listState';
+import {
+  useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, usePackages, useSaveUser, useUsers, type UserInput, useLineIPs, useLineDevices, useSetLineDevices, useRotatePortalToken
+} from '../lib/queries';
+import { fmtDate, fmtRelative, isExpired } from '../lib/format';
+import { COUNTRY_CODES, countryName, flag } from '../lib/countries';
+import { StbDevicesSection, StbDeviceList } from './StbDevices';
+import { LineConnections } from './StreamViewers';
+import { LineBouquetOrder } from '../components/LineBouquetOrder';
+import {
+  Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, CopyField, DataTable, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, QRCode, RefreshButton,
+  SearchInput, Segmented, Select, Skeleton, Switch, Toolbar, useConfirm, useToast, type Column, type Tone, MultiSelect, Textarea, cn, FormBar,
+} from '../components/ui';
+import { bouquetHint } from '../lib/bouquets';
+
+type Filter = 'all' | 'active' | 'expired' | 'disabled';
+type KindFilter = 'all' | 'line' | 'mag';
+
+function lineState(u: User): { key: Filter; tone: Tone; label: string } {
+  if (u.status === 'banned') return { key: 'disabled', tone: 'danger', label: 'admin.status_banned' };
+  if (u.status === 'disabled') return { key: 'disabled', tone: 'neutral', label: 'admin.status_disabled' };
+  if (isExpired(u.exp_date)) return { key: 'expired', tone: 'warning', label: 'admin.status_expired' };
+  if (u.paused) return { key: 'disabled', tone: 'warning', label: 'admin.status_paused' };
+  return { key: 'active', tone: 'success', label: 'admin.status_active' };
+}
+
+const randomPassword = () => {
+  const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const buf = new Uint32Array(10);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (n) => chars[n % chars.length]).join('');
+};
+// The server picks a free word+digits name ("harbor42"); if it cannot be
+// reached a local one of the same shape stands in (a taken one fails at save).
+const fallbackWords = ['amber', 'cedar', 'harbor', 'maple', 'meadow', 'pebble', 'pine', 'river', 'willow', 'zephyr'];
+const localUsername = () => {
+  const buf = new Uint32Array(4);
+  crypto.getRandomValues(buf);
+  return fallbackWords[buf[0] % fallbackWords.length] + String(1000 + (buf[1] % 9000));
+};
+const freeUsername = () =>
+  api<{ username: string }>('GET', '/api/admin/lines/username').then((r) => r.username, () => localUsername());
+const toDateInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const addMonths = (n: number) => { const d = new Date(); d.setMonth(d.getMonth() + n); return toDateInput(d); };
+
+/** "Germany · 1 Monat — 30 d · 1 conn · 1 credit" */
+function packageLabel(p: Package, t: (k: string, v?: Record<string, string | number>) => string) {
+  const cost = p.credits === 0 ? t('admin.free') : t(p.credits === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: p.credits });
+  return `${p.name} — ${t('admin.n_days', { n: p.duration_days })} · ${t('admin.n_conn', { n: p.max_connections || '∞' })} · ${cost}`;
+}
+
+export function LinesPage() {
+  const { t, lang } = useI18n();
+  const { canWrite, isStaff, admin } = useAuth();
+  const lines = useUsers();
+  const bouquets = useBouquets();
+  const packages = usePackages();
+  const accounts = useAccounts(isStaff);
+  const del = useDeleteUser();
+  const bulk = useBulk('lines');
+  const confirm = useConfirm();
+  const toast = useToast();
+  const [params, setParams] = useSearchParams();
+  const nav = useNavigate();
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [kind, setKind] = useState<KindFilter>('all');
+  const [owner, setOwner] = useState('all');
+  const [accessId, setAccessId] = useState<number | null>(null);
+  const [connsOf, setConnsOf] = useState<User | null>(null); // the line's connections right now
+  const [extending, setExtending] = useState<User | null>(null);
+  const [ipsOf, setIpsOf] = useState<User | null>(null);
+  const [fpOf, setFpOf] = useState<User | null>(null);
+  const [wlOf, setWlOf] = useState<User | null>(null);
+  const [trialOpen, setTrialOpen] = useState(false);
+
+  const bouquetName = useMemo(() => new Map((bouquets.data ?? []).map((b) => [b.id, b.name])), [bouquets.data]);
+  const packageName = useMemo(() => new Map((packages.data ?? []).map((p) => [p.id, p.name])), [packages.data]);
+  const accountName = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a.username])), [accounts.data]);
+  // old links (?edit=5, ?new=1) go to the pages; ?access=5 opens the access details
+  const editId = params.get('edit');
+  const creating = params.get('new') === '1';
+  const accessParam = Number(params.get('access')) || null;
+  useEffect(() => {
+    if (editId) nav(`/lines/${editId}/edit`, { replace: true });
+    else if (creating) nav(`/lines/new${params.get('kind') === 'mag' ? '?kind=mag' : ''}`, { replace: true });
+    else if (accessParam) { setAccessId(accessParam); setParams({}, { replace: true }); }
+  }, [editId, creating, accessParam]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const counts = useMemo(() => {
+    const c = { all: 0, active: 0, expired: 0, disabled: 0, line: 0, mag: 0 };
+    for (const u of lines.data ?? []) { c.all++; c[lineState(u).key]++; c[u.kind === 'mag' ? 'mag' : 'line']++; }
+    return c;
+  }, [lines.data]);
+
+  const { selection, ids: selectedIds, clear: clearSelection } = useSelection();
+  const rows = useMemo(() => (lines.data ?? []).filter((u) =>
+    (filter === 'all' || lineState(u).key === filter) &&
+    (kind === 'all' || (u.kind === 'mag' ? 'mag' : 'line') === kind) &&
+    (owner === 'all' || (owner === 'none' ? u.owner_id === null : String(u.owner_id) === owner)) &&
+    (contains(`${u.username} ${u.notes} ${u.admin_notes ?? ''} ${u.customer_email ?? ''} ${(u.macs ?? []).join(' ')}`, q))), [lines.data, q, filter, kind, owner]);
+
+  const remove = async (u: User) => {
+    // Credits of the last minutes (refund window) come back on delete.
+    const refund = await api<{ credits: number; minutes: number }>('GET', `/api/admin/lines/${u.id}/refund`).catch(() => null);
+    const ok = await confirm({
+      title: t('admin.delete_user_title', { name: u.username }),
+      description: t('admin.confirm_delete_user', { name: u.username })
+        + (refund && refund.credits > 0 ? ' ' + t(refund.credits === 1 ? 'admin.delete_line_refund_one' : 'admin.delete_line_refund', { n: refund.credits, minutes: refund.minutes }) : ''),
+      confirmLabel: t('admin.delete'), cancelLabel: t('admin.cancel'), danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await del.mutateAsync(u.id);
+      toast(res?.refunded ? t(res.refunded === 1 ? 'admin.deleted_refunded_one' : 'admin.deleted_refunded', { n: res.refunded }) : t('admin.deleted'));
+    } catch (e) { toast((e as Error).message, 'error'); }
+  };
+
+  // Deactivate / Activate one line: the bulk action for a single id (same handler, webhooks and cache as an edit).
+  const setActive = async (u: User, on: boolean) => {
+    if (!on && !(await confirm({ title: t('admin.line_deactivate_title', { name: u.username }), description: t('admin.line_deactivate_desc'),
+      confirmLabel: t('admin.bulk_deactivate'), cancelLabel: t('admin.cancel'), danger: true }))) return;
+    try {
+      const res = await bulk.mutateAsync({ ids: [u.id], action: on ? 'enable' : 'disable' });
+      if (res.failed.length > 0) toast(res.failed[0].message, 'error');
+      else toast(t(on ? 'admin.line_activated' : 'admin.line_deactivated', { name: u.username }));
+    } catch (e) { toast((e as Error).message, 'error'); }
+  };
+
+  const columns: Column<User>[] = [
+    {
+      key: 'username', header: t('admin.col_username'), sortValue: (u) => u.username,
+      cell: (u) => (
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            {u.kind === 'mag' && <Badge tone="info"><MonitorPlay className="size-3" />MAG</Badge>}
+            {u.kind === 'restream' && <Badge tone="info">Restream</Badge>}
+            <span className="font-medium text-text">{u.username}</span>
+            {u.is_trial && <Badge tone="info">{t('admin.trial')}</Badge>}
+            {u.sharing && <span title={t('admin.share_badge_title', { ips: u.sharing[0], countries: u.sharing[1] })}><Badge tone="danger">{t('admin.share_badge')}</Badge></span>}
+          </div>
+          {u.kind === 'mag' && (u.macs ?? []).length > 0 && <div className="max-w-48 truncate font-mono text-xs text-text-2">{u.macs.join(', ')}</div>}
+          {u.customer_email && <div className="max-w-48 truncate text-xs text-text-2" title={t('admin.customer')}>{u.customer_email}</div>}
+          {u.notes && <div className="max-w-48 truncate text-xs text-muted">{u.notes}</div>}
+          {u.admin_notes && <div className="flex max-w-48 items-center gap-1 text-xs text-muted" title={t('admin.admin_notes')}><Lock className="size-3 shrink-0" aria-label={t('admin.admin_notes')} /><span className="truncate">{u.admin_notes}</span></div>}
+        </div>
+      ),
+    },
+    { key: 'status', header: t('admin.col_status'), sortValue: (u) => lineState(u).key, cell: (u) => { const s = lineState(u); return <Badge tone={s.tone} dot>{t(s.label)}</Badge>; } },
+    {
+      key: 'expires', header: t('admin.col_expires'), sortValue: (u) => (u.exp_date ? new Date(u.exp_date).getTime() : Number.MAX_SAFE_INTEGER),
+      cell: (u) => u.exp_date ? (
+        <div>
+          <div className="text-text">{fmtDate(u.exp_date, lang)}</div>
+          <div className={isExpired(u.exp_date) ? 'text-xs text-warning' : 'text-xs text-muted'}>{fmtRelative(u.exp_date, lang)}</div>
+        </div>
+      ) : <span className="text-text-2">{t('admin.never')}</span>,
+    },
+    {
+      key: 'conns', header: t('admin.col_connections'), sortValue: (u) => u.active_connections,
+      // click: what the line watches right now (channel / title, address, app, since)
+      cell: (u) => (
+        <button type="button" className="block w-full rounded text-left hover:bg-surface-2" title={t('admin.line_conns_open')}
+          onClick={(e) => { e.stopPropagation(); setConnsOf(u); }}>
+          <Meter value={u.active_connections} max={u.max_connections} label={`${u.active_connections} / ${u.max_connections || '∞'}`} />
+        </button>
+      ),
+    },
+    {
+      key: 'package', header: t('admin.col_package'), hideBelow: 'md',
+      cell: (u) => u.package_id ? <span className="text-text-2">{packageName.get(u.package_id) ?? '–'}</span>
+        : u.bouquet_ids.length === 0 ? <span className="text-muted">{t('admin.all_channels')}</span>
+          // no package: just how many bouquets, the names on hover
+          : <span title={u.bouquet_ids.map((id) => bouquetName.get(id) ?? '#' + id).join(', ')}><Badge tone="info">{t(u.bouquet_ids.length === 1 ? 'admin.pkg_bouquets_count_one' : 'admin.pkg_bouquets_count', { n: u.bouquet_ids.length })}</Badge></span>,
+    },
+    ...(isStaff ? [{
+      key: 'owner', header: t('admin.col_owner'), hideBelow: 'lg' as const, sortValue: (u: User) => u.customer_email || (accountName.get(u.owner_id ?? 0) ?? ''),
+      cell: (u: User) => u.customer_email
+        ? <span className="inline-flex max-w-40 items-center gap-1.5 text-text-2" title={u.customer_email}><Badge tone="info">{t('admin.customer')}</Badge><span className="truncate">{u.customer_email}</span></span>
+        : u.owner_id ? <span className="inline-flex max-w-40 items-center gap-1.5 text-text-2"><Badge>{t('admin.reseller')}</Badge><span className="truncate">{accountName.get(u.owner_id) ?? '#' + u.owner_id}</span></span>
+        : <span className="text-muted">{t('admin.owner_operator')}</span>,
+    }] : []),
+    actionsColumn(t('admin.actions'), (u) => (
+        <span className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          {canWrite && <Link to={`/lines/${u.id}/edit`} title={t('admin.edit')} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-text-2 hover:bg-surface-2 hover:text-text"><Pencil className="size-3.5" /><span className="sr-only 2xl:not-sr-only">{t('admin.edit')}</span></Link>}
+          {/* below 2xl the two buttons are icons (named for screen readers, with a tooltip): the list then fits at 1280–1440 px */}
+          <Button size="sm" variant="ghost" icon={<Link2 />} title={t('admin.access_short')} onClick={() => setAccessId(u.id)}><span className="sr-only 2xl:not-sr-only">{t('admin.access_short')}</span></Button>
+          {canWrite && (
+            <Menu label={t('admin.actions')} items={[
+              { label: t('admin.extend'), icon: <CalendarPlus />, onSelect: () => setExtending(u) },
+              { label: t('admin.ip_history'), icon: <Globe />, onSelect: () => setIpsOf(u) },
+              { label: t('admin.view_as_customer'), icon: <Eye />, onSelect: () => { openCustomerArea(`/api/admin/lines/${u.id}/view-as`).catch((e) => toast((e as Error).message, 'error')); } },
+              ...(u.kind === 'restream' ? [{ label: t('ui.wl_title'), icon: <Server />, onSelect: () => setWlOf(u) }] : []),
+              ...(isStaff ? [{ label: t('admin.fp_short'), icon: <Fingerprint />, onSelect: () => setFpOf(u) }] : []),
+              'separator',
+              ...(u.status === 'active' ? [{ label: t('admin.bulk_deactivate'), icon: <CirclePause />, onSelect: () => { void setActive(u, false); } }]
+                : u.status === 'disabled' ? [{ label: t('admin.bulk_activate'), icon: <CirclePlay />, onSelect: () => { void setActive(u, true); } }] : []),
+              { label: t('admin.delete'), icon: <Trash2 />, danger: true, onSelect: () => remove(u) },
+            ]} />
+          )}
+        </span>
+      ),
+    'w-44'),
+  ];
+
+  const resellerOptions = (accounts.data ?? []).filter((a) => isResellerRole(a.role));
+  return (
+    <>
+      <PageHeader
+        title={t('admin.nav_lines')}
+        description={t('admin.lines_sub')}
+        actions={<>
+          {!isStaff && admin && <Badge tone="info"><Coins className="size-3.5" />{t(admin.credits === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: admin.credits })}</Badge>}
+          <RefreshButton keys={['users', 'connections', 'packages']} />
+          {canWrite && <Button icon={<FlaskConical />} onClick={() => setTrialOpen(true)}>{t('admin.trial_new')}</Button>}
+          {canWrite && <Button icon={<MonitorPlay />} onClick={() => nav('/lines/new?kind=mag')}>{t('admin.new_mag_line')}</Button>}
+          {canWrite && <Button variant="primary" icon={<Plus />} onClick={() => nav('/lines/new')}>{t('admin.new_line')}</Button>}
+        </>}
+      />
+      <Card>
+        <Toolbar>
+          <Segmented<Filter> value={filter} onChange={setFilter} size="sm" options={[
+            { value: 'all', label: t('admin.filter_all'), count: counts.all },
+            { value: 'active', label: t('admin.status_active'), count: counts.active },
+            { value: 'expired', label: t('admin.status_expired'), count: counts.expired },
+            { value: 'disabled', label: t('admin.filter_disabled'), count: counts.disabled },
+          ]} />
+          <Segmented<KindFilter> value={kind} onChange={setKind} size="sm" options={[
+            { value: 'all', label: t('admin.kind_all') },
+            { value: 'line', label: t('admin.kind_line'), count: counts.line },
+            { value: 'mag', label: 'MAG', count: counts.mag },
+          ]} />
+          {isStaff && resellerOptions.length > 0 && (
+            <div className="w-full sm:w-56">
+       <Select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label={t('admin.col_owner')}>
+                <option value="all">{t('admin.all_owners')}</option>
+                <option value="none">{t('admin.owner_operator')}</option>
+                {resellerOptions.map((a) => <option key={a.id} value={a.id}>{a.username} · {t(`admin.role_${a.role}`)}</option>)}
+              </Select>
+            </div>
+          )}
+          <div className="flex-1" />
+          <SearchInput value={q} onChange={setQ} placeholder={t('admin.search')} />
+        </Toolbar>
+        <DataTable
+          selection={canWrite ? selection : undefined}
+          rows={lines.data ? rows : undefined}
+          columns={columns}
+          rowKey={(u) => u.id}
+          loading={lines.isLoading}
+          defaultSort={{ key: 'username', dir: 'asc' }}
+          onRowClick={(u) => setAccessId(u.id)}
+          empty={
+            q || filter !== 'all' || kind !== 'all' || owner !== 'all'
+              ? <EmptyState title={t('admin.no_results')} />
+              : <EmptyState icon={<Tv />} title={t('admin.empty_lines')} description={t('admin.lines_sub')}
+                  action={canWrite && <Button variant="primary" icon={<Plus />} onClick={() => nav('/lines/new')}>{t('admin.new_line')}</Button>} />
+          }
+        />
+      </Card>
+      {accessId && <AccessDrawer id={accessId} line={lines.data?.find((u) => u.id === accessId)} onClose={() => setAccessId(null)} />}
+      {connsOf && <LineConnections line={connsOf} onClose={() => setConnsOf(null)} />}
+      {extending && <ExtendDrawer line={extending} onClose={() => setExtending(null)} />}
+      {ipsOf && <IPHistoryDrawer line={ipsOf} onClose={() => setIpsOf(null)} />}
+      {fpOf && <LineFingerprint lineId={fpOf.id} username={fpOf.username} onClose={() => setFpOf(null)} />}
+      {trialOpen && <TrialDrawer onClose={() => setTrialOpen(false)} onCreated={(id) => { setTrialOpen(false); setAccessId(id); }} />}
+      {wlOf && (
+        <Modal open onClose={() => setWlOf(null)} width={640} title={`${t('ui.wl_title')}: ${wlOf.username}`} description={t('ui.wl_admin_sub')}>
+          <WhitelistEditor getPath={`/api/admin/lines/${wlOf.id}/whitelist`} putPath={`/api/admin/lines/${wlOf.id}/whitelist`} readOnly={!canWrite} />
+        </Modal>
+      )}
+      {canWrite && <BulkActions kind="lines" ids={selectedIds} onClear={clearSelection} />}
+    </>
+  );
+}
+
+// ---- access: M3U / Xtream data ------------------------------------------------------
+
+function AccessDrawer({ id, line, onClose }: { id: number; line?: User; onClose: () => void }) {
+  const { t } = useI18n();
+  const access = useLineAccess(id);
+  const a = access.data;
+  const copy = { copyLabel: t('admin.copy'), copiedLabel: t('admin.copied_short') };
+  return (
+    <Modal open onClose={onClose} width={560} title={line?.username ?? '…'} description={t(line?.kind === 'mag' ? 'admin.mag_line_sub' : 'admin.line_access_sub')}
+      footer={<Button variant="primary" onClick={onClose}>{t('admin.done')}</Button>}>
+      {access.isLoading && <div className="space-y-3"><Skeleton className="h-4 w-32" /><Skeleton className="h-10" /><Skeleton className="h-10" /><Skeleton className="h-10 w-2/3" /></div>}
+      {access.isError && <Alert tone="danger">{access.error.message}</Alert>}
+      {a && a.kind === 'mag' && <MagAccess id={id} access={a} />}
+      {a && a.kind !== 'mag' && !a.password && <Alert tone="warning" title={t('admin.no_password_title')}>{t('admin.no_password_desc')}</Alert>}
+      {a && a.kind !== 'mag' && a.password && <>
+        <section className="space-y-3">
+          <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{t('admin.m3u_playlist')}</h3>
+          <CopyField label={t('admin.m3u_plus')} value={a.m3u_plus!} {...copy}
+            actions={<a href={a.m3u_plus} download={`${a.username}.m3u`} className="inline-flex items-center gap-1.5 border-l border-border px-3 text-[13px] font-medium text-text-2 hover:bg-surface-3"><Download className="size-4" />{t('admin.download')}</a>} />
+          <CopyField label="M3U" value={a.m3u!} {...copy} />
+        </section>
+        {a.enigma2_script && (
+          <section className="space-y-3 border-t border-border pt-5">
+            <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">Enigma2 (Dreambox, Vu+, Gigablue)</h3>
+            <p className="text-[13px] text-muted">{t('admin.enigma2_hint')}</p>
+            <CopyField label={t('admin.enigma2_install')} value={'wget -qO- "' + a.enigma2_script + '" | sh'} {...copy} />
+            <CopyField label={t('admin.enigma2_bouquet')} value={a.enigma2!} {...copy} />
+          </section>
+        )}
+        <section className="space-y-3 border-t border-border pt-5">
+          <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{t('admin.xtream_login')}</h3>
+          <p className="text-[13px] text-muted">{t('admin.xtream_hint')}</p>
+          <CopyField label={t('admin.server_url')} value={a.server} {...copy} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <CopyField label={t('admin.f_username')} value={a.username!} {...copy} />
+            <CopyField label={t('admin.f_password')} value={a.password} secret {...copy} />
+          </div>
+        </section>
+        <section className="flex items-center gap-4 border-t border-border pt-5">
+          <QRCode value={a.m3u_plus!} size={132} label="M3U QR" />
+          <p className="text-[13px] text-muted">{t('admin.qr_hint')}</p>
+        </section>
+      </>}
+    </Modal>
+  );
+}
+
+/** Access of a MAG line: its own secret portal URL (with "Generate new"), the shared portal while it
+ *  still works, and the boxes. */
+function MagAccess({ id, access }: { id: number; access: LineAccess }) {
+  const { t } = useI18n();
+  const { canWrite } = useAuth();
+  const confirm = useConfirm();
+  const toast = useToast();
+  const rotate = useRotatePortalToken();
+  const copy = { copyLabel: t('admin.copy'), copiedLabel: t('admin.copied_short') };
+  const regenerate = async () => {
+    if (!await confirm({ title: t('admin.portal_regenerate'), description: t('admin.portal_regenerate_confirm'), confirmLabel: t('admin.portal_regenerate'), cancelLabel: t('admin.cancel'), danger: true })) return;
+    try {
+      await rotate.mutateAsync(id);
+      toast(t('admin.portal_regenerated'));
+    } catch (e) { toast((e as Error).message, 'error'); }
+  };
+  return <>
+    <Alert tone="info" title={t('admin.mag_access_title')}>{t('admin.mag_access_desc')}</Alert>
+    <section className="space-y-3">
+      {access.portal
+        ? <CopyField label={t('admin.portal_url_line')} value={access.portal} {...copy}
+            actions={canWrite && <button type="button" onClick={regenerate} disabled={rotate.isPending} className="inline-flex items-center gap-1.5 border-l border-border px-3 text-[13px] font-medium text-text-2 hover:bg-surface-3 disabled:opacity-60"><RefreshCw className={`size-4 ${rotate.isPending ? 'animate-spin' : ''}`} />{t('admin.portal_regenerate')}</button>} />
+        : <Alert tone="warning">{t('admin.portal_url_hidden')}</Alert>}
+      <p className="text-[13px] text-muted">{t('admin.portal_url_hint')} {t('admin.portal_line_hint')}</p>
+      {access.portal_shared && <>
+        <CopyField label={t('admin.portal_shared_url')} value={access.portal_shared} {...copy} />
+        <p className="text-[13px] text-muted">{t('admin.portal_shared_hint')}</p>
+      </>}
+    </section>
+    <section className="space-y-3 border-t border-border pt-5">
+      <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{t('admin.stb_devices')}</h3>
+      <StbDeviceList lineId={id} />
+    </section>
+  </>;
+}
+
+// ---- extend ---------------------------------------------------------------------------
+
+function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
+  const { t, lang } = useI18n();
+  const { isStaff, admin } = useAuth();
+  // Unlimited plan: free and of any length.
+  const unlimited = useMyPlan(!isStaff).data?.plan?.status === 'active' && !isStaff;
+  const packages = usePackages();
+  const extend = useExtendLine();
+  const toast = useToast();
+  const choices = (packages.data ?? []).filter((p) => p.enabled && (isStaff || !p.is_trial));
+  const [pkgId, setPkgId] = useState<number>(line.package_id && choices.some((p) => p.id === line.package_id) ? line.package_id : choices[0]?.id ?? 0);
+  // Packages usually arrive after the first render: pick the line's package (or the first) once they do.
+  useEffect(() => {
+    if (!pkgId && choices.length > 0) setPkgId(line.package_id && choices.some((p) => p.id === line.package_id) ? line.package_id : choices[0].id);
+  }, [pkgId, choices, line.package_id]);
+  const [days, setDays] = useState(30);
+  const [mode, setMode] = useState<'package' | 'days'>('package');
+  const [error, setError] = useState<string | null>(null);
+  const pkg = choices.find((p) => p.id === pkgId);
+  const addDays = mode === 'package' ? pkg?.duration_days ?? 0 : days;
+  const base = line.exp_date && !isExpired(line.exp_date) ? new Date(line.exp_date) : new Date();
+  const newExp = new Date(base.getTime() + addDays * 86400000);
+  const cost = mode === 'package' && !isStaff && !unlimited ? pkg?.credits ?? 0 : 0;
+
+  const submit = async () => {
+    try {
+      await extend.mutateAsync({ id: line.id, body: mode === 'package' ? { package_id: pkgId } : { days } });
+      toast(t('admin.extended', { date: fmtDate(newExp.toISOString(), lang) }));
+      onClose();
+    } catch (e) { setError((e as Error).message); }
+  };
+  return (
+    <Modal open onClose={onClose} onSubmit={submit} width={480} title={t('admin.extend_title', { name: line.username })} description={t('admin.extend_sub')}
+      footer={<><Button onClick={onClose}>{t('admin.cancel')}</Button><Button type="submit" variant="primary" loading={extend.isPending} disabled={addDays <= 0}>{t('admin.extend')}</Button></>}>
+      {error && <Alert tone="danger">{error}</Alert>}
+      {(isStaff || unlimited) && <Segmented<'package' | 'days'> value={mode} onChange={setMode} options={[{ value: 'package', label: t('admin.col_package') }, { value: 'days', label: t('admin.custom_days') }]} />}
+      {mode === 'package' ? (
+        <Field label={t('admin.col_package')}>
+          {(id) => choices.length === 0 ? <Alert tone="warning">{t('admin.no_packages')}</Alert> : (
+            <Select id={id} value={pkgId} onChange={(e) => setPkgId(Number(e.target.value))}>
+              {choices.map((p) => <option key={p.id} value={p.id}>{packageLabel(p, t)}</option>)}
+            </Select>
+          )}
+        </Field>
+      ) : (
+        <Field label={t('admin.days')}>{(id) => <NumberInput id={id} min={1} max={3660} value={days} onChange={(v) => setDays(v)} />}</Field>
+      )}
+      <div className="space-y-2 rounded-md border border-border bg-surface-2 p-4 text-sm">
+        <div className="flex justify-between"><span className="text-muted">{t('admin.current_expiry')}</span><span>{line.exp_date ? fmtDate(line.exp_date, lang) : t('admin.never')}</span></div>
+        <div className="flex justify-between"><span className="text-muted">{t('admin.new_expiry')}</span><span className="font-medium">{fmtDate(newExp.toISOString(), lang)}</span></div>
+        {!isStaff && <div className="flex justify-between border-t border-border pt-2"><span className="text-muted">{t('admin.cost')}</span><span className="font-medium">{unlimited ? t('admin.plan_free') : `${t(cost === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: cost })} · ${t('admin.balance_after', { n: (admin?.credits ?? 0) - cost })}`}</span></div>}
+      </div>
+    </Modal>
+  );
+}
+
+// ---- create / edit -----------------------------------------------------------------------
+
+// The generated name of a MAG line follows its MAC (mag + MAC without colons), like the
+// server renames it on save; a name chosen by hand stays.
+function magName(username: string, mac: string): string {
+  const hex = mac.replace(/[:-]/g, '').toLowerCase();
+  return /^mag[0-9a-f]{12}$/.test(username) && /^[0-9a-f]{12}$/.test(hex) ? `mag${hex}` : username;
+}
+
+function LineForm({ line, kind, onClose, onCreated, onAccess }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void }) {
+  const { t, lang, supported, languageName } = useI18n();
+  const { isStaff, admin } = useAuth();
+  const unlimited = useMyPlan(!isStaff).data?.plan?.status === 'active' && !isStaff;
+  const [expTouched, setExpTouched] = useState(false);
+  const save = useSaveUser();
+  const devices = useLineDevices(line?.id ?? null);
+  const saveDevices = useSetLineDevices();
+  const [macs, setMacs] = useState('');
+  const [macsTouched, setMacsTouched] = useState(false);
+  const macText = macsTouched ? macs : (devices.data?.[0]?.mac ?? '');
+  const bouquets = useBouquets();
+  const packages = usePackages();
+  const accounts = useAccounts(isStaff);
+  const toast = useToast();
+  const confirm = useConfirm();
+  const edit = !!line;
+  const mag = kind === 'mag';
+  const choices = (packages.data ?? []).filter((p) => p.enabled);
+
+  const [username, setUsername] = useState(line?.username ?? '');
+  const [genName, setGenName] = useState(false);
+  const [generated, setGenerated] = useState('');
+  const generateName = (keepTyped: boolean) => {
+    setGenName(true);
+    void freeUsername().then((n) => {
+      setGenerated(n);
+      setUsername((cur) => (keepTyped && cur !== '' ? cur : n));
+    }).finally(() => setGenName(false));
+  };
+  // A typed name is checked once typing pauses, not on every key; the line's
+  // own name and a freshly generated one are known to be fine.
+  const typedName = username.trim();
+  const [checkName, setCheckName] = useState('');
+  useEffect(() => { const h = setTimeout(() => setCheckName(typedName), 500); return () => clearTimeout(h); }, [typedName]);
+  const nameCheck = useQuery({
+    queryKey: ['line-username-check', checkName],
+    queryFn: () => api<{ valid: boolean; taken: boolean }>('GET', `/api/admin/lines/username?name=${encodeURIComponent(checkName)}`),
+    enabled: !mag && checkName !== '' && checkName !== line?.username && checkName !== generated,
+    retry: false, staleTime: 10_000,
+  });
+  const nameState = nameCheck.data && checkName === typedName ? nameCheck.data : null;
+  const nameError = nameState && !nameState.valid ? t('admin.username_invalid') : nameState?.taken ? t('admin.username_taken') : null;
+  const renamed = edit && typedName !== line!.username;
+  // A new line starts with a free generated name (unless one was typed meanwhile).
+  useEffect(() => {
+    if (!edit && !mag) generateName(true);
+  }, [edit, mag]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [password, setPassword] = useState(edit ? '' : randomPassword());
+  const [showPw, setShowPw] = useState(!edit);
+  const [pkgId, setPkgId] = useState<number>(line?.package_id ?? (isStaff ? 0 : choices[0]?.id ?? 0));
+  // Packages usually arrive after the first render: a reseller's new line takes the first one once they do.
+  useEffect(() => {
+    if (!edit && !isStaff && !pkgId && choices.length > 0) setPkgId(choices[0].id);
+  }, [edit, isStaff, pkgId, choices]);
+  const [notes, setNotes] = useState(line?.notes ?? '');
+  const [adminNotes, setAdminNotes] = useState(line?.admin_notes ?? '');
+  const [vodMode, setVodMode] = useState<string>(line?.vod_mode ?? 'auto');
+  const [status, setStatus] = useState<string>(line?.status ?? 'active');
+  const [userLang, setUserLang] = useState(line?.lang_preference ?? lang);
+  // staff-only fields
+  const [maxConn, setMaxConn] = useState(line?.max_connections ?? 1);
+  const [exp, setExp] = useState(line ? (line.exp_date ? toDateInput(new Date(line.exp_date)) : '') : addMonths(1));
+  const [trial, setTrial] = useState(line?.is_trial ?? false);
+  const [bouquetIds, setBouquetIds] = useState<number[]>(line?.bouquet_ids ?? []);
+  // its last bouquet taken away: allowed, but the line then sees everything
+  const bouquetsCleared = isStaff && edit && (line?.bouquet_ids?.length ?? 0) > 0 && bouquetIds.length === 0;
+  // Owner: a reseller ("r:<id>"), a customer ("c:<id>") or "" = the operator (the panel owner).
+  const [ownerKey, setOwnerKey] = useState<string>(line?.customer_id ? `c:${line.customer_id}` : line?.owner_id ? `r:${line.owner_id}` : '');
+  const customers = useQuery({ queryKey: ['customers'], queryFn: () => api<{ id: number; email: string; name: string }[]>('GET', '/api/admin/customers'), enabled: isStaff });
+  const [adultMode, setAdultMode] = useState<string>(line?.adult_mode ?? '');
+  const [adultPin, setAdultPin] = useState('');
+  const [pinRemoved, setPinRemoved] = useState(false);
+  const [ips, setIps] = useState((line?.allowed_ips ?? []).join('\n'));
+  const [countries, setCountries] = useState<string[]>(line?.allowed_countries ?? []);
+  const [uas, setUas] = useState((line?.allowed_uas ?? []).join('\n'));
+  const [ispLock, setIspLock] = useState(line?.isp_lock ?? false);
+  const [resetIsp, setResetIsp] = useState(false);
+  const [allowVpn, setAllowVpn] = useState(line?.allow_vpn ?? false);
+  const [playScheme, setPlayScheme] = useState<PlayScheme>(line?.play_scheme ?? 'auto');
+  const [showLimits, setShowLimits] = useState(!!(line?.allowed_ips?.length || line?.allowed_countries?.length || line?.allowed_uas?.length));
+  const [showOrder, setShowOrder] = useState(false);
+  const limitCount = [ips.trim(), countries.length, uas.trim()].filter(Boolean).length;
+  const listOf = (s: string) => s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
+  const countryOptions = useMemo(() => COUNTRY_CODES.map((c, i) => ({ id: i, label: `${flag(c)} ${countryName(c, lang)}`, hint: c }))
+    .sort((a, b) => a.label.localeCompare(b.label, lang)), [lang]);
+  const [error, setError] = useState<string | null>(null);
+
+  const pkg = choices.find((p) => p.id === pkgId);
+  // A reseller chooses among the bouquets of the line's package (new line: the chosen package; edit: the line's own):
+  // all ticked on a new line, the line's own on edit (all when it has none of them, i.e. sees everything).
+  const bqPkg = isStaff ? undefined : edit ? (packages.data ?? []).find((p) => p.id === line?.package_id) : pkg;
+  const pkgBq = useMemo(() => bqPkg?.bouquets ?? [], [bqPkg]);
+  const defaultBq = useMemo(() => {
+    const all = pkgBq.map((b) => b.id);
+    const own = edit ? all.filter((id) => line?.bouquet_ids?.includes(id)) : [];
+    return own.length > 0 ? own : all;
+  }, [pkgBq, edit, line?.bouquet_ids]);
+  const [pickedBq, setPickedBq] = useState<number[] | null>(null); // null: the default above
+  const resellerBq = pickedBq ?? defaultBq;
+  // A package fills in duration, connections and bouquets (staff can still change them).
+  const choosePackage = (id: number) => {
+    setPkgId(id);
+    setPickedBq(null); // another package: all of its bouquets
+    const p = choices.find((x) => x.id === id);
+    if (p && !edit && unlimited && !expTouched) {
+      const d = new Date(); d.setDate(d.getDate() + p.duration_days); setExp(toDateInput(d));
+    }
+    if (p && isStaff && !edit) {
+      setMaxConn(p.max_connections);
+      const d = new Date(); d.setDate(d.getDate() + p.duration_days); setExp(toDateInput(d));
+      setTrial(p.is_trial);
+      setBouquetIds(p.bouquet_ids);
+    }
+  };
+
+  const submit = async () => {
+    setError(null);
+    const body: UserInput = { notes, lang_preference: userLang };
+    const macList = macs.trim() ? [macs.trim()] : []; // one box per MAG line
+    if (mag && macList.length === 0 && (!edit || macsTouched)) { setError(t('admin.mag_need_mac')); return; }
+    if (password && !mag) body.password = password;
+    if (!mag && nameError) { setError(nameError); return; }
+    if (!edit) {
+      if (mag) { body.kind = 'mag'; body.macs = macList; } else body.username = typedName;
+      if (pkgId) body.package_id = pkgId;
+    } else if (!mag && renamed) body.username = typedName;
+    if (status !== line?.status) body.status = status;
+    const same = (a: string[], b: string[] = []) => a.join('|') === b.join('|');
+    if (!same(listOf(ips), line?.allowed_ips)) body.allowed_ips = listOf(ips);
+    if (!same(countries, line?.allowed_countries)) body.allowed_countries = countries;
+    if (!same(listOf(uas), line?.allowed_uas)) body.allowed_uas = listOf(uas);
+    if (ispLock !== (line?.isp_lock ?? false)) body.isp_lock = ispLock;
+    if (resetIsp) body.reset_isp = true;
+    if (allowVpn !== (line?.allow_vpn ?? false)) body.allow_vpn = allowVpn;
+    if (playScheme !== (line?.play_scheme ?? 'auto')) body.play_scheme = playScheme;
+    if (adultMode && adultMode !== line?.adult_mode) body.adult_mode = adultMode;
+    if (adultPin) body.adult_pin = adultPin;
+    else if (pinRemoved) body.adult_pin = '';
+    if (adultPin && !/^[0-9]{4,8}$/.test(adultPin)) { setError(t('error.adult_pin_format')); return; }
+    // Unlimited plan: any expiry (without a change the package's duration).
+    if (unlimited && !edit && expTouched && exp) body.exp_date = new Date(`${exp}T23:59:59`).toISOString();
+    if (!isStaff && pkgBq.length > 0) {
+      if (resellerBq.length === 0) { setError(t('error.line_bouquet_required')); return; }
+      const changed = resellerBq.length !== defaultBq.length || resellerBq.some((id) => !defaultBq.includes(id));
+      if (!edit || changed) body.bouquet_ids = resellerBq;
+    }
+    if (isStaff && adminNotes.trim() !== (line?.admin_notes ?? '')) body.admin_notes = adminNotes.trim();
+    if (isStaff && vodMode !== (line?.vod_mode ?? 'auto')) body.vod_mode = vodMode;
+    if (isStaff) {
+      Object.assign(body, {
+        max_connections: mag ? 1 : maxConn, is_trial: trial, bouquet_ids: bouquetIds,
+        exp_date: exp ? new Date(`${exp}T23:59:59`).toISOString() : null,
+      });
+      const [ownerKind, ownerIdStr] = ownerKey.split(':');
+      const prevKey = line?.customer_id ? `c:${line.customer_id}` : line?.owner_id ? `r:${line.owner_id}` : '';
+      if (!edit || ownerKey !== prevKey) {
+        body.owner_id = ownerKind === 'r' ? Number(ownerIdStr) : 0;
+        body.customer_id = ownerKind === 'c' ? Number(ownerIdStr) : 0;
+      }
+    }
+    if (bouquetsCleared && !(await confirm({ title: t('admin.line_bouquets_cleared_title'), description: t('admin.line_bouquets_cleared'),
+      confirmLabel: t('admin.save'), cancelLabel: t('admin.cancel'), danger: true }))) return;
+    try {
+      const u = await save.mutateAsync({ id: line?.id, body });
+      if (edit && mag && macsTouched) await saveDevices.mutateAsync({ id: u.id, macs: macList });
+      toast(edit ? t('admin.saved') : t('admin.line_created', { name: u.username }));
+      if (edit) onClose(); // saved: back to the list
+      else onCreated(u.id);
+    } catch (e) { setError((e as Error).message); }
+  };
+
+  const ownerChoices = (accounts.data ?? []).filter((a) => isResellerRole(a.role));
+  const cost = !isStaff && !edit && !unlimited ? pkg?.credits ?? 0 : 0;
+  const insufficient = !isStaff && !edit && !unlimited && !!pkg && (admin?.credits ?? 0) < pkg.credits;
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); submit(); }} noValidate>
+      <Link to="/lines" className="mb-3 inline-flex items-center gap-1 text-sm text-muted hover:text-text"><ArrowLeft className="size-3.5" />{t('admin.nav_lines')}</Link>
+      <PageHeader icon={edit ? false : undefined}
+        title={<span className="flex items-center gap-2">{mag && <Badge tone="info"><MonitorPlay className="size-3" />MAG</Badge>}{edit ? magName(line!.username, macText) : t(mag ? 'admin.new_mag_line' : 'admin.new_line')}</span>}
+        description={edit ? t('admin.edit_line') : t(mag ? 'admin.mag_line_sub' : 'admin.lines_sub')}
+        actions={edit && onAccess && <Button icon={<Link2 />} onClick={onAccess}>{t('admin.access_short')}</Button>} />
+      {error && <Alert tone="danger" className="mb-4">{error}</Alert>}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="space-y-4">
+      <Card><CardHeader title={t('admin.section_account')} /><CardBody className="space-y-4">
+        {mag ? <StbDevicesSection lineId={line?.id} value={macText} onChange={(v) => { setMacs(v); setMacsTouched(true); }} /> : <>
+        <Field label={t('admin.f_username')} required error={nameError} hint={renamed && typedName ? t('admin.username_rename_hint') : undefined}>
+          {(id) => (
+            <div className="flex gap-2">
+              <div className="flex-1"><Input id={id} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" className="font-mono" aria-invalid={!!nameError} /></div>
+              {!edit && <Button icon={<RefreshCw />} onClick={() => generateName(false)} loading={genName} aria-label={t('admin.generate')} />}
+            </div>
+          )}
+        </Field>
+        <Field label={t('admin.f_password')} required={!edit} hint={edit ? t('admin.f_password_keep') : undefined}>
+          {(id) => (
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <Input id={id} type={showPw ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" className="font-mono"
+                  trailing={<Button variant="ghost" size="icon-sm" onClick={() => setShowPw((s) => !s)} icon={showPw ? <EyeOff /> : <Eye />} aria-label={t(showPw ? 'admin.hide' : 'admin.show')} />} />
+              </div>
+              <Button icon={<KeyRound />} onClick={() => { setPassword(randomPassword()); setShowPw(true); }}>{t('admin.generate')}</Button>
+            </div>
+          )}
+        </Field>
+        </>}
+        <Field label={t('admin.notes')} hint={t(isStaff ? 'admin.line_notes_hint_staff' : 'admin.notes_hint')}>{(id) => <Input id={id} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
+        {isStaff && (
+          <Field label={t('admin.admin_notes')} hint={t('admin.admin_notes_hint')}>
+            {(id) => <Textarea id={id} rows={3} value={adminNotes} onChange={(e) => setAdminNotes(e.target.value)} />}
+          </Field>
+        )}
+      </CardBody></Card>
+
+      {!edit && (
+        <Card><CardHeader title={t('admin.col_package')} /><CardBody className="space-y-3">
+          {choices.length === 0 && !isStaff ? <Alert tone="warning">{t('admin.no_packages')}</Alert> : (
+            <Select value={pkgId} onChange={(e) => choosePackage(Number(e.target.value))} aria-label={t('admin.col_package')}>
+              {isStaff && <option value={0}>{t('admin.custom_line')}</option>}
+              {choices.map((p) => <option key={p.id} value={p.id}>{packageLabel(p, t)}</option>)}
+            </Select>
+          )}
+          {insufficient && <Alert tone="danger">{t('error.insufficient_credits')}</Alert>}
+          {!isStaff && !edit && !unlimited && pkg && pkg.credits === 0 && <p className="text-xs text-muted">{t('admin.pkg_free_hint')}</p>}
+          {unlimited && (
+            <Field label={t('admin.f_expires')} hint={expTouched && exp ? fmtRelative(new Date(`${exp}T23:59:59`).toISOString(), lang) : t('admin.plan_expiry_hint')}>
+              {(id) => <Input id={id} type="date" value={exp} onChange={(e) => { setExpTouched(true); setExp(e.target.value); }} />}
+            </Field>
+          )}
+        </CardBody></Card>
+      )}
+
+      <Card><CardHeader title={t('admin.section_subscription')} /><CardBody className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('admin.f_status')}>
+            {(id) => (
+              <Select id={id} value={status} onChange={(e) => setStatus(e.target.value)}>
+                {(isStaff ? ['active', 'disabled', 'banned'] : ['active', 'disabled']).map((s) => <option key={s} value={s}>{t(`admin.status_${s}`)}</option>)}
+              </Select>
+            )}
+          </Field>
+          <Field label={t('admin.f_language')}>
+            {(id) => <Select id={id} value={userLang} onChange={(e) => setUserLang(e.target.value)}>{supported.map((c) => <option key={c} value={c}>{languageName(c)}</option>)}</Select>}
+          </Field>
+        </div>
+        {isStaff && <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={t('admin.f_expires')} hint={exp ? fmtRelative(new Date(`${exp}T23:59:59`).toISOString(), lang) : t('admin.f_expires_hint')}>
+              {(id) => <Input id={id} type="date" value={exp} onChange={(e) => setExp(e.target.value)} />}
+            </Field>
+            {mag ? (
+              <Field label={t('admin.f_max_connections')} hint={t('admin.mag_one_connection')}>
+                {(id) => <Input id={id} value="1" disabled className="tabular w-16! text-center" />}
+              </Field>
+            ) : <Field label={t('admin.f_max_connections')} hint={t('admin.f_max_hint')}>
+              {(id) => (
+                <div className="flex items-center gap-1.5">
+                  <Button size="icon" icon={<Minus />} onClick={() => setMaxConn((n) => Math.max(0, n - 1))} aria-label={t('admin.minus_one')} />
+                  <NumberInput id={id} min={0} value={maxConn} onChange={(v) => setMaxConn(v)} className="tabular w-16! text-center" />
+                  <Button size="icon" icon={<Plus />} onClick={() => setMaxConn((n) => n + 1)} aria-label={t('admin.plus_one')} />
+                </div>
+              )}
+            </Field>}
+          </div>
+          <Switch checked={trial} onChange={setTrial} label={t('admin.f_trial')} description={t('admin.trial_desc')} />
+          <Field label={t('admin.col_owner')} hint={t('admin.owner_hint')}>
+            {(id) => (
+              <Select id={id} value={ownerKey} onChange={(e) => setOwnerKey(e.target.value)}>
+                <option value="">{t('admin.owner_operator')}</option>
+                {ownerChoices.length > 0 && (
+                  <optgroup label={t('admin.nav_resellers')}>
+                    {ownerChoices.map((a) => <option key={a.id} value={`r:${a.id}`}>{a.username} · {t(`admin.role_${a.role}`)}</option>)}
+                  </optgroup>
+                )}
+                {(customers.data ?? []).length > 0 && (
+                  <optgroup label={t('admin.nav_customers')}>
+                    {(customers.data ?? []).map((c) => <option key={c.id} value={`c:${c.id}`}>{c.name ? `${c.name} · ${c.email}` : c.email}</option>)}
+                  </optgroup>
+                )}
+              </Select>
+            )}
+          </Field>
+          <Field label={t('admin.line_vod_mode')} hint={t(`admin.line_vod_mode_${vodMode}_hint`)}>
+            {(id) => (
+              <Select id={id} value={vodMode} onChange={(e) => setVodMode(e.target.value)}>
+                {['auto', 'direct', 'variant'].map((m) => <option key={m} value={m}>{t(`admin.line_vod_mode_${m}`)}</option>)}
+              </Select>
+            )}
+          </Field>
+        </>}
+      </CardBody></Card>
+
+      <Card><CardHeader title={t('admin.adult_section')} /><CardBody className="space-y-4">
+        <Field label={t('admin.adult_mode')} hint={t(`admin.adult_mode_${adultMode || 'default'}_hint`)}>
+          {(id) => (
+            <Select id={id} value={adultMode} onChange={(e) => setAdultMode(e.target.value)}>
+              {!edit && <option value="">{t('admin.adult_mode_default')}</option>}
+              {['allow', 'pin', 'hide'].map((m) => <option key={m} value={m}>{t(`admin.adult_mode_${m}`)}</option>)}
+            </Select>
+          )}
+        </Field>
+        {adultMode !== 'hide' && adultMode !== 'allow' && (
+          <Field label={t('admin.adult_pin')} hint={line?.adult_pin_set && !pinRemoved ? t('admin.adult_pin_keep') : t('admin.adult_pin_hint')}>
+            {(id) => (
+              <div className="flex gap-2">
+                <div className="flex-1">
+                  <Input id={id} value={adultPin} inputMode="numeric" maxLength={8} autoComplete="off" className="font-mono tracking-widest"
+                    placeholder={line?.adult_pin_set && !pinRemoved ? '••••' : ''}
+                    onChange={(e) => setAdultPin(e.target.value.replace(/[^0-9]/g, ''))} />
+                </div>
+                {line?.adult_pin_set && !pinRemoved && !adultPin && (
+                  <Button icon={<Trash2 />} onClick={() => setPinRemoved(true)}>{t('admin.adult_pin_remove')}</Button>
+                )}
+              </div>
+            )}
+          </Field>
+        )}
+      </CardBody></Card>
+
+      </div>
+      <div className="space-y-4">
+      {isStaff && (
+        <Card><CardHeader title={t('admin.nav_bouquets')} actions={(bouquets.data ?? []).length > 0 && (
+          <span className="flex gap-1">
+            <Button size="sm" variant="ghost" disabled={bouquetIds.length === (bouquets.data ?? []).length} onClick={() => setBouquetIds((bouquets.data ?? []).map((b) => b.id))}>{t('admin.select_all')}</Button>
+            <Button size="sm" variant="ghost" disabled={bouquetIds.length === 0} onClick={() => setBouquetIds([])}>{t('admin.select_none')}</Button>
+          </span>
+        )} /><CardBody className="space-y-3">
+          {bouquetsCleared ? <Alert tone="warning">{t('admin.line_bouquets_cleared')}</Alert>
+            : <p className="text-[13px] text-muted">{bouquetIds.length === 0 ? t('admin.user_bouquets_none') : t(bouquetIds.length === 1 ? 'admin.user_bouquets_some_one' : 'admin.user_bouquets_some', { n: bouquetIds.length })}</p>}
+          <CheckList value={bouquetIds} onChange={setBouquetIds} maxHeight={420} emptyLabel={t('admin.no_results')} searchPlaceholder={t('admin.search')} allLabel={t('admin.select_all')}
+            options={(bouquets.data ?? []).map((b) => ({ id: b.id, label: b.name, hint: bouquetHint(t, b) }))} />
+          {edit && line && <>
+            <button type="button" onClick={() => setShowOrder((v) => !v)} className="flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
+              <ChevronDown className={cn('size-4 transition-transform', showOrder && 'rotate-180')} />{t('admin.bq_order_title')}
+            </button>
+            {showOrder && <LineBouquetOrder base={`/api/admin/lines/${line.id}`} />}
+          </>}
+        </CardBody></Card>
+      )}
+      {!isStaff && bqPkg && (
+        <Card><CardHeader title={t('admin.nav_bouquets')} /><CardBody className="space-y-3">
+          {pkgBq.length === 0 ? <p className="text-[13px] text-muted">{t('admin.line_pkg_no_bouquets')}</p> : <>
+            <p className="text-[13px] text-muted">{t('admin.line_pkg_bouquets_hint')}</p>
+            {resellerBq.length === 0
+              ? <Alert tone="warning">{t('error.line_bouquet_required')}</Alert>
+              : <p className="text-[13px] text-muted">{t('admin.line_pkg_bouquets_count', { n: resellerBq.length, total: pkgBq.length })}</p>}
+            <CheckList value={resellerBq} onChange={setPickedBq} maxHeight={420} emptyLabel={t('admin.no_results')} searchPlaceholder={t('admin.search')} allLabel={t('admin.select_all')}
+              options={pkgBq.map((b) => ({ id: b.id, label: b.name }))} />
+          </>}
+        </CardBody></Card>
+      )}
+      <Card><CardHeader title={t('admin.restrict_section')} /><CardBody className="space-y-4">
+        <button type="button" onClick={() => setShowLimits((v) => !v)} className="flex w-full items-center gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-left text-[13px] hover:bg-surface-3">
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium text-text">{t('admin.limits_title')}</span>
+            <span className="block text-muted">{limitCount === 0 ? t('admin.limits_none') : t('admin.limits_some', { n: limitCount })}</span>
+          </span>
+          <ChevronDown className={cn('size-4 shrink-0 text-muted transition-transform', showLimits && 'rotate-180')} />
+        </button>
+        {showLimits && <div className="space-y-4 border-l-2 border-border pl-4">
+        <p className="text-[13px] text-muted">{t('admin.restrict_hint')}</p>
+        <Field label={t('admin.restrict_ips')} hint={t('admin.restrict_ips_hint')}>
+          {(id) => <Textarea id={id} rows={2} value={ips} onChange={(e) => setIps(e.target.value)} placeholder={'203.0.113.7\n198.51.100.0/24'} className="font-mono text-[13px]" />}
+        </Field>
+        <Field label={t('admin.restrict_countries')} hint={t('admin.restrict_countries_hint')}>
+          {() => <MultiSelect options={countryOptions} value={countries.map((c) => COUNTRY_CODES.indexOf(c)).filter((i) => i >= 0)}
+            onChange={(ids) => setCountries(ids.map((i) => COUNTRY_CODES[i]))} placeholder={t('admin.restrict_any_country')} removeLabel={t('admin.remove')} />}
+        </Field>
+        {!mag && <Field label={t('admin.restrict_uas')} hint={t('admin.restrict_uas_hint')}>
+          {(id) => <Textarea id={id} rows={2} value={uas} onChange={(e) => setUas(e.target.value)} placeholder={'TiviMate\nIPTVSmarters'} className="font-mono text-[13px]" />}
+        </Field>}
+        </div>}
+        <Switch checked={ispLock} onChange={setIspLock} label={t('admin.isp_lock')} description={t('admin.isp_lock_desc')} />
+        {ispLock && line?.isp_lock && (
+          <div className="flex items-center gap-3 rounded-md border border-border bg-surface-2 px-3 py-2 text-[13px]">
+            <span className="min-w-0 flex-1 truncate">{line.isp_asn && !resetIsp ? <>{t('admin.isp_locked_to')} <b className="font-medium text-text">{line.isp_name || 'AS' + line.isp_asn}</b> <span className="text-muted">AS{line.isp_asn}</span></> : <span className="text-muted">{t('admin.isp_not_yet')}</span>}</span>
+            {!!line.isp_asn && !resetIsp && <Button size="sm" variant="ghost" onClick={() => setResetIsp(true)}>{t('admin.isp_reset')}</Button>}
+          </div>
+        )}
+        {isStaff && <Switch checked={allowVpn} onChange={setAllowVpn} label={t('admin.allow_vpn')} description={t('admin.allow_vpn_desc')} />}
+        <Field label={t('admin.line_play_scheme')} hint={t(`admin.line_play_scheme_${playScheme}_hint`)}>
+          {(id) => (
+            <Select id={id} value={playScheme} onChange={(e) => setPlayScheme(e.target.value as PlayScheme)}>
+              {PLAY_SCHEMES.map((m) => <option key={m} value={m}>{t(`admin.line_play_scheme_${m}`)}</option>)}
+            </Select>
+          )}
+        </Field>
+      </CardBody></Card>
+
+      </div>
+      </div>
+      <FormBar onCancel={onClose} saveLabel={edit ? t('admin.save') : t('admin.create')} saving={save.isPending} disabled={(!edit && !isStaff && !pkg) || insufficient}
+        info={!edit && !isStaff && <span>{t('admin.cost')}: {unlimited ? t('admin.plan_free') : `${t(cost === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: cost })} · ${t('admin.balance_after', { n: (admin?.credits ?? 0) - cost })}`}</span>} />
+    </form>
+  );
+}
+
+/** Create or edit a line on its own page: /lines/new (?kind=mag) and /lines/:id/edit. */
+export function LineEditPage() {
+  const { t } = useI18n();
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  const nav = useNavigate();
+  const backToList = useBackToList('/lines');
+  const lines = useUsers();
+  const line = id ? lines.data?.find((u) => String(u.id) === id) : undefined;
+  const [access, setAccess] = useState(false);
+  if (id && lines.isLoading) return <Skeleton className="h-96" />;
+  if (id && lines.isError) return <EmptyState title={lines.error.message} action={<Link to="/lines" className={buttonClass()}>{t('admin.nav_lines')}</Link>} />;
+  if (id && !line) return <EmptyState title={t('admin.line_not_found')} action={<Link to="/lines" className={buttonClass()}>{t('admin.nav_lines')}</Link>} />;
+  const kind = line ? (line.kind === 'mag' ? 'mag' : 'line') : params.get('kind') === 'mag' ? 'mag' : 'line';
+  return (
+    <>
+      <LineForm key={line?.id ?? 'new-' + kind} line={line} kind={kind} onClose={backToList}
+        onCreated={(nid) => nav(`/lines?access=${nid}`, { replace: true })} onAccess={line ? () => setAccess(true) : undefined} />
+      {access && line && <AccessDrawer id={line.id} line={line} onClose={() => setAccess(false)} />}
+    </>
+  );
+}
+
+
+
+function IPHistoryDrawer({ line, onClose }: { line: User; onClose: () => void }) {
+  const { t, lang } = useI18n();
+  const q = useLineIPs(line.id);
+  const d = q.data;
+  const over = d && ((d.max_ips > 0 && d.day_ips > d.max_ips) || (d.max_countries > 0 && d.day_countries > d.max_countries));
+  return (
+    <Modal open onClose={onClose} width={720} title={`${t('admin.ip_history')}: ${line.username}`} description={t('admin.ip_history_sub')}
+      footer={<Button onClick={onClose}>{t('admin.close')}</Button>}>
+      {q.isError && <Alert tone="danger">{q.error.message}</Alert>}
+      {q.isLoading && <div className="space-y-3"><Skeleton className="h-10" /><Skeleton className="h-6" /><Skeleton className="h-6" /><Skeleton className="h-6" /></div>}
+      {d && <>
+        <Alert tone={over ? 'danger' : 'info'}>{t('admin.ip_history_day', { ips: d.day_ips, countries: d.day_countries })}{over ? ` – ${t('admin.share_over')}` : ''}</Alert>
+        {d.ips.length === 0 ? <EmptyState title={t('admin.ip_history_empty')} /> : (
+          <div className="relative overflow-x-auto">
+            <table className="w-full text-[13px]">
+              <thead><tr className="border-b border-border text-left text-xs text-muted">
+                <th className="py-2 pr-3 font-medium">{t('admin.col_ip')}</th>
+                <th className="py-2 pr-3 font-medium">{t('admin.col_client')}</th>
+                <th className="py-2 pr-3 font-medium">{t('admin.ip_last_seen')}</th>
+                <th className="py-2 text-right font-medium">{t('admin.ip_hits')}</th>
+              </tr></thead>
+              <tbody>
+                {d.ips.map((r) => (
+                  <tr key={r.ip} className="border-b border-border last:border-0">
+                    <td className="py-2 pr-3 font-mono tabular" title={r.country ? countryName(r.country, lang) : ''}>{r.country && <span className="mr-1.5">{flag(r.country)}</span>}{r.ip}</td>
+                    <td className="max-w-56 truncate py-2 pr-3 text-text-2" title={r.user_agent}>{r.user_agent || '–'}</td>
+                    <td className="py-2 pr-3 text-text-2" title={fmtDate(r.first_seen, lang)}>{fmtRelative(r.last_seen, lang)}</td>
+                    <td className="py-2 text-right tabular">{r.hits}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </>}
+    </Modal>
+  );
+}

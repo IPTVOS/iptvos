@@ -1,0 +1,108 @@
+package billing
+
+import (
+	"context"
+	"strings"
+
+	"github.com/IPTVOS/iptvos/panel/internal/mailer"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+)
+
+// LineAccess is what a shop customer needs to start watching.
+type LineAccess struct {
+	Kind      string `json:"kind"` // line | mag
+	Username  string `json:"username,omitempty"`
+	Password  string `json:"password,omitempty"`
+	Server    string `json:"server"`
+	M3U       string `json:"m3u,omitempty"`
+	Portal    string `json:"portal,omitempty"`
+	MAC       string `json:"mac,omitempty"`
+	PortalKey string `json:"portal_key,omitempty"` // the token of the portal URL: with the MAC it signs the customer in to the customer area
+	Account   string `json:"account"`              // customer area
+	ExpDate   string `json:"exp_date,omitempty"`
+}
+
+// Access returns the access data of the line an order created.
+// base is the panel address the customer uses (the owner's DNS for lines of
+// resellers).
+func (s *Service) Access(ctx context.Context, u *store.User, base string) (*LineAccess, error) {
+	a := &LineAccess{Kind: u.Kind, Server: base, Account: base + "/account"}
+	if u.ExpDate != nil {
+		a.ExpDate = u.ExpDate.Format("2006-01-02")
+	}
+	if u.Kind == "mag" {
+		tok, err := s.st.EnsurePortalToken(ctx, u)
+		if err != nil {
+			return nil, err
+		}
+		a.Portal, a.PortalKey = store.PortalURL(s.set.Get().MagPortalBase(base), tok), tok
+		if list, err := s.st.LineDevices(ctx, u.ID); err == nil && len(list) > 0 {
+			a.MAC = list[0].MAC
+		}
+		return a, nil
+	}
+	a.Username = u.Username
+	if u.PasswordEnc != nil {
+		pw, err := s.box.Open(*u.PasswordEnc)
+		if err != nil {
+			return nil, err
+		}
+		a.Password = pw
+		a.M3U = s.set.Get().PlaylistURL(base, u.Username, pw, "m3u_plus", "ts")
+	}
+	return a, nil
+}
+
+// mailLine sends a shop customer the access data of the new line.
+func (s *Service) mailLine(ctx context.Context, o *store.Order, u *store.User) {
+	if s.mail == nil || !s.mail.Enabled() {
+		return
+	}
+	// A reseller's line is reached under the reseller's address; the mail of a
+	// storefront carries its name and points to its own customer area.
+	base := s.publicURL
+	if u.OwnerID != nil {
+		if dns, err := s.st.EffectiveDNS(ctx, *u.OwnerID); err == nil && dns != "" {
+			base = strings.TrimRight(dns, "/")
+		}
+	}
+	a, err := s.Access(ctx, u, base)
+	if err != nil {
+		return
+	}
+	name, site := s.frontBrand(ctx, o.StorefrontID)
+	if site != "" {
+		a.Account = site + "/account"
+	}
+	lang := s.b.Default()
+	if o.CustomerID != nil {
+		if c, err := s.st.CustomerByID(ctx, *o.CustomerID); err == nil {
+			lang = s.b.Resolve(c.Lang, "", "")
+		}
+	}
+	t := func(k string, args ...string) string { return s.b.T(lang, k, args...) }
+	var acc strings.Builder // the access part: the same in the template and the plain text
+	switch {
+	case a.Kind == "mag" && a.Portal != "":
+		acc.WriteString(t("mail.line_mag", "portal", a.Portal, "mac", a.MAC, "key", a.PortalKey))
+	case a.Kind == "mag":
+		acc.WriteString(t("mail.line_mag_hidden", "mac", a.MAC, "key", a.PortalKey))
+	default:
+		acc.WriteString(t("mail.line_xtream", "server", a.Server, "username", a.Username, "password", a.Password) + "\n\n")
+		acc.WriteString(t("mail.line_m3u") + "\n" + a.M3U)
+	}
+	if done, err := s.sendTemplate(ctx, "line", lang, o.Email, s.withBrand(ctx, o.StorefrontID, map[string]string{"access": acc.String(), "line.username": a.Username, "line.expires": a.ExpDate, "account.url": a.Account})); done {
+		if err != nil {
+			s.log.Warn("log.billing_mail_failed", "order", o.Ref[:8], "error", err.Error())
+		}
+		return
+	}
+	var b strings.Builder
+	b.WriteString(t("mail.line_hello", "name", name) + "\n\n" + acc.String() + "\n\n")
+	b.WriteString(t("mail.line_expires", "date", a.ExpDate) + "\n")
+	b.WriteString(t("mail.line_account", "url", a.Account) + "\n")
+	err = s.mail.Send(ctx, mailer.Message{Category: "order", To: o.Email, Subject: t("mail.line_subject", "name", name), Text: b.String(), FromName: name}) // the access data of a paid order
+	if err != nil {
+		s.log.Warn("log.billing_mail_failed", "order", o.Ref[:8], "error", err.Error())
+	}
+}

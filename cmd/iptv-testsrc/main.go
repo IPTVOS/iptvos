@@ -1,0 +1,158 @@
+// Command iptv-testsrc serves synthetic MPEG-TS test channels for the
+// stream agent's local development and load tests. The streams are a test
+// pattern (fake H.264 access units and audio frames with real timestamps);
+// no real channel is involved.
+//
+//	iptv-testsrc -listen 127.0.0.1:9100 -channels 50
+//	iptv-testsrc -listen :9100 -tls-listen :9443 -tls-dir /out/tls -tls-hosts testsrc,127.0.0.1
+//
+// Routes: /ch/<n>.ts plays channel n at real time; /dead/<n>.ts answers 404;
+// /flaky/<n>.ts answers 503; /stall/<n>.ts sends two seconds and then goes
+// silent; /short/<n>.ts sends ten seconds and ends.
+//
+// Chaos routes for load tests (tools/bench), each fault about every
+// -chaos-every (the first one at a random point between half and one and a
+// half of it, so channels do not fail together):
+// /silent/<n>.ts goes silent and keeps the connection open (a stalled
+// source: the reader has to notice by its stall timer); /restart/<n>.ts ends
+// the connection (an encoder restart: the next connection starts the clock
+// again); /jump/<n>.ts moves its clock one hour ahead inside the connection.
+//
+// GET /events?since=<seq> lists what happened (connect, close, silent, end,
+// jump) per channel with the wall clock, for the bench collector to match the
+// agent's stall detection and recovery against.
+//
+// With -tls-listen the same routes are served over HTTPS with a self-signed
+// certificate made at start for -tls-hosts; its certificate is written to
+// <tls-dir>/cert.pem so an agent can trust it (workers.ca_file).
+package main
+
+import (
+	"flag"
+	"log"
+	"math/rand/v2"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/tstest"
+)
+
+func main() {
+	listen := flag.String("listen", "127.0.0.1:9100", "address")
+	channels := flag.Int("channels", 50, "number of channels")
+	kbps := flag.Int("kbps", 4000, "approximate bit rate per channel")
+	every := flag.Duration("chaos-every", 45*time.Second, "mean time between faults on the chaos routes")
+	tlsListen := flag.String("tls-listen", "", "also serve over HTTPS on this address")
+	tlsDir := flag.String("tls-dir", "", "with -tls-listen: directory for the generated cert.pem")
+	tlsHosts := flag.String("tls-hosts", "127.0.0.1,localhost", "with -tls-listen: names and addresses of the certificate")
+	flag.Parse()
+
+	frame := *kbps * 1000 / 8 / 25 // bytes per frame at 25 fps
+	s := &server{
+		channels: *channels,
+		every:    *every,
+		events:   newEventLog(100_000),
+		gen: func(n int) *tstest.Gen {
+			return &tstest.Gen{Base: int64(n) * 1_000_000, KeySize: frame * 3, FrameSize: frame * 22 / 24}
+		},
+	}
+	mux := http.NewServeMux()
+	for _, m := range []string{"ch", "short", "stall", "silent", "restart", "jump"} {
+		mux.HandleFunc("GET /"+m+"/{n}", s.route(m))
+	}
+	mux.HandleFunc("GET /dead/{n}", http.NotFound)
+	mux.HandleFunc("GET /flaky/{n}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+	mux.HandleFunc("GET /events", s.events.serve)
+	if *tlsListen != "" {
+		cfg, err := selfSigned(strings.Split(*tlsHosts, ","), *tlsDir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		srv := &http.Server{Addr: *tlsListen, Handler: mux, TLSConfig: cfg}
+		go func() { log.Fatal(srv.ListenAndServeTLS("", "")) }()
+		log.Printf("test sources over HTTPS on %s", *tlsListen)
+	}
+	log.Printf("test sources on %s (%d channels, ~%d kbit/s)", *listen, *channels, *kbps)
+	log.Fatal(http.ListenAndServe(*listen, mux))
+}
+
+type server struct {
+	channels int
+	every    time.Duration
+	events   *eventLog
+	gen      func(n int) *tstest.Gen
+}
+
+const frameTime = 40 * time.Millisecond
+
+func (s *server) route(mode string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		n, err := strconv.Atoi(strings.TrimSuffix(r.PathValue("n"), ".ts"))
+		if err != nil || n < 0 || (mode == "ch" && n >= s.channels) { // the test routes take any number, as before
+			http.NotFound(w, r)
+			return
+		}
+		s.events.add(n, mode, "connect", r.RemoteAddr)
+		why := s.play(w, r, n, mode)
+		s.events.add(n, mode, why, r.RemoteAddr)
+	}
+}
+
+// play streams channel n until the client goes away ("close") or the route's
+// fault ends it ("end"); a silent connection waits for the client to leave.
+func (s *server) play(w http.ResponseWriter, r *http.Request, n int, mode string) string {
+	w.Header().Set("Content-Type", "video/mp2t")
+	rc := http.NewResponseController(w)
+	g := s.gen(n)
+	frames := -1
+	switch mode {
+	case "short":
+		frames = 250
+	case "stall":
+		frames = 50
+	}
+	nextFault := func() int { // frames until the next fault
+		f := s.every.Seconds() * (0.5 + rand.Float64())
+		return max(1, int(f*25))
+	}
+	fault := -1
+	switch mode {
+	case "silent", "restart", "jump":
+		fault = nextFault()
+	}
+	start := time.Now()
+	for i := 0; frames < 0 || i < frames; i++ {
+		if i == fault {
+			switch mode {
+			case "silent":
+				s.events.add(n, mode, "silent", r.RemoteAddr)
+				<-r.Context().Done()
+				return "close"
+			case "restart":
+				return "end"
+			case "jump":
+				g.Base += 3600 * 90_000 // one hour ahead
+				s.events.add(n, mode, "jump", r.RemoteAddr)
+				fault = i + nextFault()
+			}
+		}
+		if _, err := w.Write(g.Next()); err != nil {
+			return "close"
+		}
+		_ = rc.Flush()
+		wait := time.Until(start.Add(time.Duration(i+1) * frameTime))
+		select {
+		case <-r.Context().Done():
+			return "close"
+		case <-time.After(wait):
+		}
+	}
+	if mode == "stall" {
+		s.events.add(n, mode, "silent", r.RemoteAddr)
+		<-r.Context().Done()
+		return "close"
+	}
+	return "end"
+}

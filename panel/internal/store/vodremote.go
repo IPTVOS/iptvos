@@ -1,0 +1,263 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Remote titles (migration 0124): a library with source 'remote' holds
+// movies and series whose files are URLs – what an Xtream UI / XUI One
+// panel calls movie and series streams. They are vod_items / vod_episodes
+// like scanned ones, so categories, bouquets, metadata and every player API
+// treat them alike; only the file row has a source_url instead of a root,
+// and playing sends the viewer straight to that URL (catalog.PlayTarget).
+
+// RemoteTitle is a movie (URL) or a series (Episodes) to add to a remote library.
+type RemoteTitle struct {
+	Key           string          `json:"key"` // identifies the title in its library (vod_items.folder), e.g. "xui:series:123"; "" = the title and year
+	Title         string          `json:"title"`
+	OriginalTitle string          `json:"original_title"`
+	Year          int             `json:"year"`
+	TMDB          int             `json:"tmdb_id"`
+	IMDB          string          `json:"imdb_id"`
+	Overview      string          `json:"overview"`
+	Poster        string          `json:"poster"`
+	Backdrop      string          `json:"backdrop"`
+	Genres        []string        `json:"genres"`
+	Rating        float32         `json:"rating"`
+	Runtime       int             `json:"runtime"` // minutes
+	ReleaseDate   *time.Time      `json:"release_date"`
+	Actors        string          `json:"actors"`
+	Director      string          `json:"director"`
+	Trailer       string          `json:"trailer"` // YouTube key
+	URL           string          `json:"url"`     // a movie's source
+	Container     string          `json:"container"`
+	Episodes      []RemoteEpisode `json:"episodes"` // a series' episodes
+	// ServerIDs: the servers its files play through (#523; 0 = the main
+	// server, nil = leave them as they are – new files: none yet).
+	ServerIDs []int `json:"server_ids,omitempty"`
+}
+
+// TitleServers is a title's servers as stored: a stream's or an import's
+// servers, the main server as 0 (every title has its servers, #523).
+func TitleServers(ids []int) []int {
+	if len(ids) == 0 {
+		return []int{0}
+	}
+	return ids
+}
+
+// RemoteEpisode is one episode of a remote series.
+type RemoteEpisode struct {
+	Season    int        `json:"season"`
+	Episode   int        `json:"episode"`
+	Title     string     `json:"title"`
+	Overview  string     `json:"overview"`
+	AirDate   *time.Time `json:"air_date"`
+	Still     string     `json:"still"`
+	Runtime   int        `json:"runtime"` // minutes
+	URL       string     `json:"url"`
+	Container string     `json:"container"`
+	// Key identifies the episode in RemoteResult.EpisodeIDs ("" = not reported).
+	Key string `json:"-"`
+}
+
+// RemoteResult says what UpsertRemoteTitles did.
+type RemoteResult struct {
+	Titles   int `json:"titles"`   // titles seen
+	Created  int `json:"created"`  // titles new to the library
+	Episodes int `json:"episodes"` // episode files written (series)
+	// ItemIDs: the item of each title by its given Key (titles with a Key only).
+	ItemIDs map[string]int64 `json:"-"`
+	// EpisodeIDs: the episode of each RemoteEpisode by its Key (episodes with a Key only).
+	EpisodeIDs map[string]int64 `json:"-"`
+}
+
+// ErrNotRemote: the library holds scanned files, not URLs.
+var ErrNotRemote = errors.New("the library is not a remote one")
+
+// RemoteKey is the item key for a title without an external id.
+func RemoteKey(title string, year int) string {
+	k := strings.ToLower(strings.TrimSpace(title))
+	if year > 0 {
+		k += fmt.Sprintf(" (%d)", year)
+	}
+	return k
+}
+
+// UpsertRemoteTitles adds titles to a remote library, or refreshes ones
+// already there (same key): the given details overwrite empty fields and
+// the files are added; files and episodes not mentioned stay. TMDB metadata
+// is fetched afterwards as for scanned titles (metadata_at stays empty).
+func (s *Store) UpsertRemoteTitles(ctx context.Context, libraryID int, titles []RemoteTitle) (*RemoteResult, error) {
+	var kind, source string
+	if err := s.pool.QueryRow(ctx, `SELECT kind, source FROM vod_libraries WHERE id = $1`, libraryID).Scan(&kind, &source); err != nil {
+		return nil, mapErr(err)
+	}
+	if source != "remote" {
+		return nil, ErrNotRemote
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	res, err := upsertRemoteTitles(ctx, tx, libraryID, kind, titles)
+	if err != nil {
+		return nil, err
+	}
+	return res, tx.Commit(ctx)
+}
+
+// upsertRemoteTitles writes titles to a remote library of the given kind in tx.
+func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind string, titles []RemoteTitle) (*RemoteResult, error) {
+	res := &RemoteResult{ItemIDs: map[string]int64{}, EpisodeIDs: map[string]int64{}}
+	for _, t := range titles {
+		key := t.Key
+		if key == "" {
+			key = RemoteKey(t.Title, t.Year)
+		}
+		if key == "" || strings.TrimSpace(t.Title) == "" {
+			continue
+		}
+		genres := t.Genres
+		if genres == nil {
+			genres = []string{}
+		}
+		var itemID int64
+		var inserted bool
+		// COALESCE / NULLIF: the given details fill empty fields, never blank filled ones
+		if err := tx.QueryRow(ctx, `INSERT INTO vod_items (library_id, kind, folder, title, original_title, year, tmdb_id, imdb_id, overview, poster, backdrop, genres, rating, runtime, release_date, actors, director, trailer)
+			VALUES ($1, $2, $3, $4, $5, NULLIF($6, 0), NULLIF($7, 0), $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+			ON CONFLICT (library_id, folder) DO UPDATE SET updated_at = now(),
+				title = CASE WHEN vod_items.metadata_at IS NULL THEN EXCLUDED.title ELSE vod_items.title END,
+				original_title = COALESCE(NULLIF(vod_items.original_title, ''), EXCLUDED.original_title),
+				year = COALESCE(vod_items.year, EXCLUDED.year), tmdb_id = COALESCE(vod_items.tmdb_id, EXCLUDED.tmdb_id),
+				imdb_id = COALESCE(NULLIF(vod_items.imdb_id, ''), EXCLUDED.imdb_id), overview = COALESCE(NULLIF(vod_items.overview, ''), EXCLUDED.overview),
+				poster = COALESCE(NULLIF(vod_items.poster, ''), EXCLUDED.poster), backdrop = COALESCE(NULLIF(vod_items.backdrop, ''), EXCLUDED.backdrop),
+				genres = CASE WHEN cardinality(vod_items.genres) = 0 THEN EXCLUDED.genres ELSE vod_items.genres END,
+				rating = CASE WHEN vod_items.rating = 0 THEN EXCLUDED.rating ELSE vod_items.rating END,
+				runtime = CASE WHEN vod_items.runtime = 0 THEN EXCLUDED.runtime ELSE vod_items.runtime END,
+				release_date = COALESCE(vod_items.release_date, EXCLUDED.release_date),
+				actors = COALESCE(NULLIF(vod_items.actors, ''), EXCLUDED.actors), director = COALESCE(NULLIF(vod_items.director, ''), EXCLUDED.director),
+				trailer = COALESCE(NULLIF(vod_items.trailer, ''), EXCLUDED.trailer)
+			RETURNING id, (xmax = 0)`,
+			libraryID, kind, key, strings.TrimSpace(t.Title), t.OriginalTitle, t.Year, t.TMDB, t.IMDB, t.Overview, t.Poster, t.Backdrop, genres, t.Rating, t.Runtime, t.ReleaseDate, t.Actors, t.Director, t.Trailer).
+			Scan(&itemID, &inserted); err != nil {
+			return nil, mapErr(err)
+		}
+		res.Titles++
+		if t.Key != "" {
+			res.ItemIDs[t.Key] = itemID
+		}
+		if inserted {
+			res.Created++
+		}
+		if kind == "movie" {
+			if t.URL != "" {
+				if err := upsertRemoteFile(ctx, tx, itemID, 0, t.URL, t.Container, t.Runtime, t.ServerIDs); err != nil {
+					return nil, err
+				}
+			}
+			continue
+		}
+		for _, e := range t.Episodes {
+			if e.URL == "" || e.Season < 0 || e.Episode < 0 {
+				continue
+			}
+			var epID int64
+			if err := tx.QueryRow(ctx, `INSERT INTO vod_episodes (item_id, season, episode, title, overview, air_date, still, runtime)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+				ON CONFLICT (item_id, season, episode) DO UPDATE SET
+					title = COALESCE(NULLIF(vod_episodes.title, ''), EXCLUDED.title), overview = COALESCE(NULLIF(vod_episodes.overview, ''), EXCLUDED.overview),
+					air_date = COALESCE(vod_episodes.air_date, EXCLUDED.air_date), still = COALESCE(NULLIF(vod_episodes.still, ''), EXCLUDED.still),
+					runtime = CASE WHEN vod_episodes.runtime = 0 THEN EXCLUDED.runtime ELSE vod_episodes.runtime END
+				RETURNING id`, itemID, e.Season, e.Episode, e.Title, e.Overview, e.AirDate, e.Still, e.Runtime).Scan(&epID); err != nil {
+				return nil, mapErr(err)
+			}
+			if err := upsertRemoteFile(ctx, tx, itemID, epID, e.URL, e.Container, e.Runtime, t.ServerIDs); err != nil {
+				return nil, err
+			}
+			if e.Key != "" {
+				res.EpisodeIDs[e.Key] = epID
+			}
+			res.Episodes++
+		}
+	}
+	return res, nil
+}
+
+func upsertRemoteFile(ctx context.Context, tx pgx.Tx, itemID, episodeID int64, url, container string, runtimeMin int, servers []int) error {
+	if container == "" {
+		container = containerOf(url)
+	}
+	var ids []int32 // nil: keep (NULL)
+	if servers != nil {
+		ids = make([]int32, len(servers))
+		for i, n := range servers {
+			ids[i] = int32(n)
+		}
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO vod_files (root_id, rel_path, size, mtime, item_id, episode_id, container, source_url, duration_ms, server_ids)
+		VALUES (NULL, '', 0, 0, $1, NULLIF($2, 0), $3, $4, $5, COALESCE($6::int[], '{}'))
+		ON CONFLICT (item_id, COALESCE(episode_id, 0), source_url) WHERE root_id IS NULL
+		DO UPDATE SET container = EXCLUDED.container, duration_ms = CASE WHEN vod_files.duration_ms > 0 THEN vod_files.duration_ms ELSE EXCLUDED.duration_ms END,
+			server_ids = COALESCE($6::int[], vod_files.server_ids)`,
+		itemID, episodeID, strings.ToLower(container), url, int64(runtimeMin)*60_000, ids)
+	return mapErr(err)
+}
+
+// SetTitleServers sets the servers of titles' remote files (#523; 0 = the
+// main server): the films and episodes play through them. How many titles.
+func (s *Store) SetTitleServers(ctx context.Context, itemIDs []int64, servers []int) (int64, error) {
+	ids := make([]int32, 0, len(servers))
+	for _, n := range TitleServers(servers) {
+		ids = append(ids, int32(n))
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE vod_files SET server_ids = $2 WHERE item_id = ANY($1) AND root_id IS NULL`, itemIDs, ids)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	err = s.pool.QueryRow(ctx, `SELECT count(DISTINCT item_id) FROM vod_files WHERE item_id = ANY($1) AND root_id IS NULL`, itemIDs).Scan(&n)
+	_ = tag
+	return n, err
+}
+
+// containerOf guesses the container from a URL's extension (mp4, mkv, …; "" unknown).
+func containerOf(u string) string {
+	p := u
+	if i := strings.IndexAny(p, "?#"); i >= 0 {
+		p = p[:i]
+	}
+	if i := strings.LastIndex(p, "/"); i >= 0 {
+		p = p[i+1:]
+	}
+	i := strings.LastIndex(p, ".")
+	if i < 0 || len(p)-i > 6 {
+		return ""
+	}
+	ext := strings.ToLower(p[i+1:])
+	switch ext {
+	case "mp4", "mkv", "avi", "m4v", "mov", "ts", "m3u8", "webm", "flv", "wmv", "mpg", "mpeg":
+		return ext
+	}
+	return ""
+}
+
+// DeleteRemoteTitle removes a remote title with its episodes and files.
+func (s *Store) DeleteRemoteTitle(ctx context.Context, itemID int64) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM vod_items i USING vod_libraries l WHERE i.id = $1 AND l.id = i.library_id AND l.source = 'remote'`, itemID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

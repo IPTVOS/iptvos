@@ -1,0 +1,129 @@
+import type { ReactNode } from 'react';
+import { Settings2 } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
+import type { ChannelOptions } from '../lib/types';
+import { Badge, Card, CardBody, CardHeader, Field, Input, NumberInput, Segmented, Select, Switch } from '../components/ui';
+
+// The channel editor's Advanced card: the channel settings of plan §8 (#102).
+// Sensible defaults; one short line of help per setting. The settings the 2.0
+// stream servers apply show only while the panel uses them (engine); Allow
+// recording, Custom channel SID and title sync are the panel's own.
+
+type Delivery = 'normal' | 'direct_source' | 'direct_stream';
+
+/** Whether the channel may be recorded (catch-up, Minute Delay). */
+export const recordable = (o: ChannelOptions) => o.allow_recording && !o.direct_source && !o.direct_stream;
+
+export function ChannelAdvanced({ value, onChange, engine, disabled, nameSync, onNameSync, hasProvider }: {
+  value: ChannelOptions; onChange: (o: ChannelOptions) => void;
+  /** the 2.0 stream servers deliver the panel's channels */
+  engine: boolean; disabled?: boolean;
+  nameSync: boolean; onNameSync: (v: boolean) => void; hasProvider: boolean;
+}) {
+  const { t } = useI18n();
+  const set = <K extends keyof ChannelOptions>(k: K, v: ChannelOptions[K]) => onChange({ ...value, [k]: v });
+  const delivery: Delivery = value.direct_source ? 'direct_source' : value.direct_stream ? 'direct_stream' : 'normal';
+  return (
+    <Card>
+      <CardHeader icon={<Settings2 />} title={t('admin.adv_title')} description={t('admin.adv_sub')} />
+      <CardBody className="space-y-5">
+        {engine && (
+          <Group title={t('admin.adv_group_source')}>
+            <Switch checked={value.fps_restart} onChange={(v) => set('fps_restart', v)} disabled={disabled}
+              label={t('admin.adv_fps_restart')} description={t('admin.adv_fps_restart_hint')} />
+            {value.fps_restart && (
+              <Field label={t('admin.adv_fps_threshold')} hint={t('admin.adv_fps_threshold_hint')}>
+                {(id) => <NumberInput id={id} value={value.fps_threshold} min={50} max={100} integer disabled={disabled} className="tabular"
+                  onChange={(n) => set('fps_threshold', n)} trailing={<span className="text-xs text-muted">%</span>} />}
+              </Field>
+            )}
+            <Field label={t('admin.adv_llod')} hint={t('admin.adv_llod_hint')}>
+              {(id) => (
+                <Select id={id} value={value.llod} disabled={disabled} onChange={(e) => set('llod', e.target.value as ChannelOptions['llod'])}>
+                  <option value="">{t('admin.adv_llod_off')}</option>
+                  <option value="v3">{t('admin.adv_llod_v3')}</option>
+                  <option value="v2">{t('admin.adv_llod_v2')}</option>
+                </Select>
+              )}
+            </Field>
+            <Field label={t('admin.adv_probesize')} hint={t('admin.adv_probesize_hint')}>
+              {(id) => <NumberInput id={id} value={value.probesize} min={32} max={52428800} integer disabled={disabled} className="tabular"
+                onChange={(n) => set('probesize', n)} trailing={<span className="text-xs text-muted">B</span>} />}
+            </Field>
+            <Switch checked={value.gen_pts} onChange={(v) => set('gen_pts', v)} disabled={disabled}
+              label={t('admin.adv_gen_pts')} description={t('admin.adv_gen_pts_hint')} />
+            <Switch checked={value.native_frames} onChange={(v) => set('native_frames', v)} disabled={disabled}
+              label={t('admin.adv_native_frames')} description={t('admin.adv_native_frames_hint')} />
+          </Group>
+        )}
+
+        <Group title={t('admin.adv_group_output')}>
+          {engine && (
+            <>
+              <Field label={t('admin.adv_delivery')} hint={t(`admin.adv_delivery_${delivery}_hint`)} className="sm:col-span-2">
+                {() => (
+                  <div className="overflow-x-auto">
+                    <Segmented<Delivery> value={delivery} onChange={(v) => !disabled && onChange({ ...value, direct_source: v === 'direct_source', direct_stream: v === 'direct_stream' })} options={[
+                      { value: 'normal', label: t('admin.adv_delivery_normal') },
+                      { value: 'direct_source', label: t('admin.adv_delivery_direct_source') },
+                      { value: 'direct_stream', label: t('admin.adv_delivery_direct_stream') },
+                    ]} />
+                  </div>
+                )}
+              </Field>
+              <Switch checked={value.all_streams} onChange={(v) => set('all_streams', v)} disabled={disabled || delivery !== 'normal'}
+                label={t('admin.adv_all_codecs')} description={t('admin.adv_all_codecs_hint')} />
+            </>
+          )}
+          <Switch checked={value.allow_recording && delivery === 'normal'} onChange={(v) => set('allow_recording', v)} disabled={disabled || delivery !== 'normal'}
+            label={t('admin.adv_allow_recording')} description={t('admin.adv_allow_recording_hint')} />
+          {engine && (
+            <>
+              <Field label={t('admin.adv_transcode')} hint={<Badge tone="neutral">{t('admin.adv_next_release')}</Badge>}>
+                {(id) => <Select id={id} value="" disabled><option value="">{t('admin.adv_llod_off')}</option></Select>}
+              </Field>
+              <Switch checked={false} onChange={() => {}} disabled label={<>{t('admin.adv_adaptive')} <Badge tone="neutral">{t('admin.adv_next_release')}</Badge></>} />
+            </>
+          )}
+        </Group>
+
+        {engine && (
+          <Group title={t('admin.adv_group_restarts')}>
+            <div className="space-y-2">
+              <Switch checked={value.auto_restart} onChange={(v) => set('auto_restart', v)} disabled={disabled}
+                label={t('admin.adv_auto_restart')} description={t('admin.adv_auto_restart_hint')} />
+              {value.auto_restart && (
+                <Field label={t('admin.adv_auto_restart_time')}>
+                  {(id) => <Input id={id} type="time" value={value.auto_restart_time} disabled={disabled} className="w-32! tabular"
+                    onChange={(e) => e.target.value && set('auto_restart_time', e.target.value)} />}
+                </Field>
+              )}
+            </div>
+            <Switch checked={value.restart_on_edit} onChange={(v) => set('restart_on_edit', v)} disabled={disabled}
+              label={t('admin.adv_restart_on_edit')} description={t('admin.adv_restart_on_edit_hint')} />
+          </Group>
+        )}
+
+        <Group title={t('admin.adv_group_players')}>
+          <Field label={t('admin.adv_custom_sid')} hint={t('admin.adv_custom_sid_hint')}>
+            {(id) => <Input id={id} value={value.custom_sid} maxLength={64} disabled={disabled} className="font-mono text-[13px]"
+              onChange={(e) => set('custom_sid', e.target.value)} />}
+          </Field>
+          <span title={hasProvider ? undefined : t('admin.title_sync_needs_provider')}>
+            <Switch checked={nameSync && hasProvider} onChange={onNameSync} disabled={disabled || !hasProvider}
+              label={t('admin.title_sync_switch')} description={hasProvider ? t('admin.title_sync_switch_desc') : t('admin.title_sync_needs_provider')} />
+          </span>
+        </Group>
+      </CardBody>
+    </Card>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-3 border-t border-border pt-4 first:border-t-0 first:pt-0">
+      <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
+      <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">{children}</div>
+    </section>
+  );
+}

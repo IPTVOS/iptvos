@@ -1,0 +1,3068 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "IPTV OS Reseller API",
+    "version": "1",
+    "description": "The versioned API for billing systems such as WHMCS. It acts as the account of its API key, with the account's role, its lines (its own and its sub-resellers') and its credits, exactly as the panel does: the same credit charges, plan limits, audit log and webhooks.\n\nThe contract is frozen for v1: request bodies may carry fields v1 does not know (they are ignored), errors carry a stable `code` (see `ErrorCode`), and anything incompatible comes as /api/v2. The `message` of an error is localized and may change.\n\nEvery write accepts an `Idempotency-Key` header. Its first successful answer is kept for 48 hours: the same key with the same request answers it again (header `Idempotent-Replayed: true`) without running or charging a second time; the same key with another request is 422 `idempotency_key_reused`; while the first request still runs it is 409 `idempotency_in_progress`. A failed request (4xx, 5xx) keeps nothing, so the retry runs. Keys belong to the account. The WHMCS module builds them as `whmcs:<serviceid>:<action>:<invoiceid or timestamp>`.\n\nLimits: 300 requests a minute per key (429 `rate_limited`). A key may be limited to scopes and to IP addresses.",
+    "license": {
+      "name": "MIT (this document)",
+      "identifier": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "{panel}/api/v1",
+      "variables": {
+        "panel": {
+          "default": "https://panel.example.com",
+          "description": "The panel's address"
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "paths": {
+    "/ping": {
+      "get": {
+        "operationId": "ping",
+        "summary": "Test the connection",
+        "description": "The account, its role and credits, the key's scopes and the panel's version. `api_version` is the version of this API (2: credit amounts carry one decimal place, 2.5); a client written for a lower version should warn. `whmcs_module` is the WHMCS module this panel ships (null = none): its version, changelog, lowest `api_version` and the signed checksum for an update from the panel.",
+        "x-scope": "",
+        "responses": {
+          "200": {
+            "description": "The key works.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ping"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": []
+      }
+    },
+    "/packages": {
+      "get": {
+        "operationId": "listPackages",
+        "summary": "List packages",
+        "description": "The packages lines can be made with. A reseller sees the enabled packages its permissions let it sell (its group's, or its own; never more than the account above it), and `credits` is its own price: the one the account above set for it, else the package's credits.",
+        "x-scope": "packages:read",
+        "responses": {
+          "200": {
+            "description": "The packages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "packages"
+                  ],
+                  "properties": {
+                    "packages": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Package"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": []
+      }
+    },
+    "/credits": {
+      "get": {
+        "operationId": "getCredits",
+        "summary": "Credit balance",
+        "description": "The account's credits and its credits.low threshold. The team is not billed in credits: `credits` is null.",
+        "x-scope": "credits:read",
+        "responses": {
+          "200": {
+            "description": "The balance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Credits"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": []
+      }
+    },
+    "/lines": {
+      "get": {
+        "operationId": "findLines",
+        "summary": "List and find lines",
+        "description": "The account's lines (its own and its sub-resellers'), oldest first, a page at a time: `limit` lines (default 100, at most 500) after the line id `after`; the next page starts after `next_after`. Filters: `external_ref` (the billing system's id), `username`, `status` and `updated_since` (lines changed at or after this time, see `Line.updated_at`). Lines of other accounts are never listed.",
+        "x-scope": "lines:read",
+        "parameters": [
+          {
+            "name": "external_ref",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "username",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "suspended",
+                "banned"
+              ]
+            }
+          },
+          {
+            "name": "updated_since",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "RFC 3339, e.g. 2026-11-28T12:00:00Z."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The `next_after` of the page before."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of lines (maybe none).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "bad_request"
+        ]
+      },
+      "post": {
+        "operationId": "createLine",
+        "summary": "Create a line",
+        "description": "Makes a line with the package's days, connections and bouquets and charges the account's price of the package in the same transaction (a reseller: the price the account above set for it, else the package's credits; see `GET /packages`). Too few credits: 409 `insufficient_credits`, nothing is made. Without `username` (kind `line`) the panel picks a free one, without `password` a random one: read them from `access`. A MAG line takes its box's `mac`; its login is generated. `external_ref` is unique among the account's lines (409 `external_ref_taken`). Resellers need `package_id`; the team may leave it out (a line without package and expiry). A trial package counts against the account's trial limits (`trials_off`, `trial_limit`). A reseller may only use the packages its permissions let it sell: 403 `package_not_allowed`.",
+        "x-scope": "lines:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "package_id": {
+                    "type": "integer",
+                    "description": "Required for resellers."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "line",
+                      "mag"
+                    ],
+                    "default": "line"
+                  },
+                  "username": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_.@-]{1,64}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 72,
+                    "description": "Not / ? # & or spaces."
+                  },
+                  "mac": {
+                    "type": "string",
+                    "description": "MAG lines: the box's MAC address (00:1A:79:…)."
+                  },
+                  "notes": {
+                    "type": "string"
+                  },
+                  "external_ref": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "description": "The billing system's id of the line (WHMCS service id), printable characters without spaces."
+                  }
+                }
+              },
+              "example": {
+                "package_id": 3,
+                "external_ref": "whmcs-1042",
+                "notes": "WHMCS service 1042"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The line was made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Line"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "bad_request",
+          "insufficient_credits",
+          "package_disabled",
+          "username_taken",
+          "mac_taken",
+          "external_ref_taken",
+          "plan_overdue",
+          "plan_line_limit",
+          "trials_off",
+          "trial_limit",
+          "package_not_allowed"
+        ]
+      }
+    },
+    "/lines/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/LineID"
+        }
+      ],
+      "get": {
+        "operationId": "getLine",
+        "summary": "Get a line",
+        "description": "Status, expiry and package.",
+        "x-scope": "lines:read",
+        "responses": {
+          "200": {
+            "description": "The line.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Line"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found"
+        ]
+      },
+      "delete": {
+        "operationId": "deleteLine",
+        "summary": "Delete a line",
+        "description": "The line is gone at once and its players stop. Charges of the panel's refund window (Settings, by default the last 30 minutes) go back to the account: `refunded`. A reseller needs the permission to delete lines: without it 403 `delete_lines_off`.",
+        "x-scope": "lines:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deleted"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "delete_lines_off"
+        ]
+      }
+    },
+    "/lines/{id}/suspend": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/LineID"
+        }
+      ],
+      "post": {
+        "operationId": "suspendLine",
+        "summary": "Suspend a line",
+        "description": "The line stops playing (status `suspended`). Free; the expiry does not change. A line suspended already answers as it is. A banned line stays banned: 409 `line_banned`. `reason` is kept in the audit log.",
+        "x-scope": "lines:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The line.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Line"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "line_banned"
+        ]
+      }
+    },
+    "/lines/{id}/unsuspend": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/LineID"
+        }
+      ],
+      "post": {
+        "operationId": "unsuspendLine",
+        "summary": "Unsuspend a line",
+        "description": "The line plays again (status `active`). Free; the expiry does not change (renew when it passed). A banned line stays banned: 409 `line_banned`. On an unpaid unlimited plan: 402 `plan_overdue`; at the plan's line limit: 409 `plan_line_limit`.",
+        "x-scope": "lines:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The line.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Line"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "line_banned",
+          "plan_overdue",
+          "plan_line_limit"
+        ]
+      }
+    },
+    "/lines/{id}/renew": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/LineID"
+        }
+      ],
+      "post": {
+        "operationId": "renewLine",
+        "summary": "Renew a line",
+        "description": "Adds the package's days to the expiry (counted from now when it passed) and charges the account's price of the package, in one transaction: 409 `insufficient_credits` changes nothing. Without `package_id` the line's own package. Send the Idempotency-Key: a retried renew must not charge twice. Resellers cannot renew with a trial package; a trial line is converted by renewing it with a paid package. A package the reseller may not sell: 403 `package_not_allowed`.",
+        "x-scope": "lines:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "package_id": {
+                    "type": "integer",
+                    "description": "Default: the line's package."
+                  }
+                }
+              },
+              "example": {
+                "package_id": 3
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The renewed line.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Line"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "bad_request",
+          "insufficient_credits",
+          "package_disabled",
+          "line_banned",
+          "plan_overdue",
+          "package_not_allowed"
+        ]
+      }
+    },
+    "/lines/{id}/change-package": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/LineID"
+        }
+      ],
+      "post": {
+        "operationId": "changeLinePackage",
+        "summary": "Change the package",
+        "description": "Moves the line to another package (its connections and bouquets); the expiry stays. An upgrade charges the difference of the account's prices of the packages per day over the time the line has left, rounded up to the next 0.1 credit – for two packages of the same length `(new price − old price) × remaining days / package days`. A downgrade charges nothing and refunds nothing, an expired line pays nothing, and lines of an account on an unlimited plan or of the team are free. Too few credits: 409 `insufficient_credits`, nothing changes. The same package answers `charged: 0`. Trial lines and trial packages cannot change package (renew instead). A package the reseller may not sell: 403 `package_not_allowed`.",
+        "x-scope": "lines:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "package_id": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "package_id"
+                ]
+              },
+              "example": {
+                "package_id": 5
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The line and the credits charged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageChange"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "bad_request",
+          "insufficient_credits",
+          "package_disabled",
+          "line_banned",
+          "plan_overdue",
+          "package_not_allowed"
+        ]
+      }
+    },
+    "/lines/{id}/password": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/LineID"
+        }
+      ],
+      "post": {
+        "operationId": "setLinePassword",
+        "summary": "Change the password",
+        "description": "Sets the line's password (a random one without `password`). Playlists with the old one stop working; read the new one from `access`.",
+        "x-scope": "lines:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 72
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The line.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Line"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "bad_request"
+        ]
+      }
+    },
+    "/lines/panel-orders": {
+      "get": {
+        "operationId": "listPanelOrders",
+        "summary": "Panel orders on lines a billing system manages",
+        "description": "The pending and paid orders of the panel's own checkout (shop, renewal, extra connections, add-ons) on the caller's lines that have an `external_ref`, by order id a page at a time. A line a billing system manages should only be billed there; the WHMCS module's reconciliation lists these as \"Panel charge on WHMCS line\". Expired, invalid and failed orders took no money and are not listed.",
+        "x-scope": "lines:read",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The `next_after` of the page before."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of orders.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "orders",
+                    "next_after"
+                  ],
+                  "properties": {
+                    "orders": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PanelOrder"
+                      }
+                    },
+                    "next_after": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Pass as `after` for the next page; null on the last one."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "bad_request"
+        ]
+      }
+    },
+    "/lines/{id}/access": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/LineID"
+        }
+      ],
+      "get": {
+        "operationId": "getLineAccess",
+        "summary": "Access data",
+        "description": "What the customer enters in a player, on the account's own domain (white-label DNS): M3U links, the Xtream login (server, username, password), Enigma2, and for MAG lines the portal. Fields the account may not see are empty or null (Settings › Apps can hide the server address from resellers).",
+        "x-scope": "lines:read",
+        "responses": {
+          "200": {
+            "description": "The access data.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found"
+        ]
+      }
+    },
+    "/lines/{id}/external-ref": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/LineID"
+        }
+      ],
+      "post": {
+        "operationId": "setLineExternalRef",
+        "summary": "Link the line to a billing system's service",
+        "description": "Sets the line's `external_ref`, the billing system's id of the service it belongs to (WHMCS: the service id); `\"\"` clears it. The WHMCS module re-links a line with it and marks the lines it imports. Nothing is charged and nothing else changes. Up to 100 printable characters without spaces, unique among the account's lines (409 `external_ref_taken`).",
+        "x-scope": "lines:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "external_ref"
+                ],
+                "properties": {
+                  "external_ref": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                }
+              },
+              "example": {
+                "external_ref": "1042"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The line.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Line"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "bad_request",
+          "external_ref_taken"
+        ]
+      }
+    },
+    "/whmcs-module/download": {
+      "get": {
+        "operationId": "downloadWHMCSModule",
+        "summary": "Download the WHMCS module",
+        "description": "The zip of `whmcs_module` in ping: the module made for this panel. Check its SHA-256 against ping's `sha256sums` (and that line's signature) before unpacking it.",
+        "x-scope": "lines:read",
+        "responses": {
+          "200": {
+            "description": "The zip.",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "application/zip"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found"
+        ]
+      }
+    },
+    "/sso": {
+      "post": {
+        "operationId": "ssoLink",
+        "summary": "Sign-in link to the panel",
+        "description": "A one-time link that signs the browser in to the panel as the key's account (\"Open in panel\"), good for 60 seconds. With `line_id` (one of the account's lines) it opens that line. The session has the account's own rights but stays the key's: the key must still have `panel:login` (and the asking address be in its allow-list) when the link is opened, the session ends when the key is revoked or loses the scope, lasts at most two hours, and cannot change the account itself (password, second factor, passkeys, API keys, other sessions, profile: 403 `error.sso_session`) nor sign in as another account. The account's password and second factor are not asked. Only with a personal API key that has the scope `panel:login`, which is never part of a preset by default. Not replayed with an Idempotency-Key: ask for a new link each time.",
+        "x-scope": "panel:login",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "line_id": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SSOLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "The panel knows no public address for the link yet (no PUBLIC_URL, and no team member has signed in under its address): `public_url_missing`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-errors": [
+          "bad_request",
+          "not_found",
+          "forbidden",
+          "public_url_missing"
+        ]
+      }
+    },
+    "/storefront/external-urls": {
+      "get": {
+        "operationId": "getExternalShops",
+        "summary": "Storefronts and their external-shop addresses",
+        "description": "The account's own storefronts (the operator's for the team) that are not closed, with how each sells through another shop such as WHMCS.",
+        "x-scope": "storefront:write",
+        "responses": {
+          "200": {
+            "description": "The storefronts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "storefronts"
+                  ],
+                  "properties": {
+                    "storefronts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ExternalShop"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": []
+      },
+      "put": {
+        "operationId": "setExternalShop",
+        "summary": "Set the external-shop addresses",
+        "description": "Replaces the external-shop addresses of one storefront (a setup wizard fills in the order address of each package). `storefront_id` may be left out when the account has exactly one storefront. `external: true` makes the storefront sell through the other shop, `false` sends it back to the checkout; left out, that stays as it is. Addresses must start with https://; per package only packages of the panel. While external, `renew_url` and `url` or one package address are required. A reseller storefront can only start selling elsewhere while the operator allows it.",
+        "x-scope": "storefront:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "storefront_id": {
+                    "type": "integer"
+                  },
+                  "external": {
+                    "type": "boolean"
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "packages": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "maxProperties": 500
+                  },
+                  "renew_url": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "panel_trials": {
+                    "type": "boolean"
+                  },
+                  "panel_login": {
+                    "type": "string",
+                    "enum": [
+                      "readonly",
+                      "off"
+                    ],
+                    "description": "Default readonly."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The storefront as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalShop"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "bad_request",
+          "not_found"
+        ]
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "openapi",
+        "summary": "This document",
+        "description": "The contract of this API, without a key.",
+        "security": [],
+        "x-scope": "",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1",
+            "content": {
+              "application/json": {}
+            }
+          }
+        },
+        "x-errors": []
+      }
+    },
+    "/resellers": {
+      "get": {
+        "operationId": "listResellers",
+        "summary": "List resellers",
+        "description": "The reseller accounts the caller sees, by id: a reseller its whole tree below it, the team every reseller account. Reseller accounts and the team only (403 `forbidden` for others).",
+        "x-scope": "account:read",
+        "parameters": [
+          {
+            "name": "parent_id",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Only the accounts directly below this one."
+          },
+          {
+            "name": "username",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Exact username, case-insensitive."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The `next_after` of the page before."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of resellers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "forbidden"
+        ]
+      },
+      "post": {
+        "operationId": "createReseller",
+        "summary": "Create a reseller",
+        "description": "Opens a reseller account. A reseller opens it directly below itself, in a group its own group may open (`group_id` may be left out when there is only one), and needs the permission to open accounts (`create_resellers_off`). The team places it anywhere (`parent_id`; without `group_id` the default group). Without `password` the account gets an invitation e-mail; the panel's e-mail must be set up (`email_disabled`).",
+        "x-scope": "account:admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "username",
+                  "email"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "description": "Left out: an invitation e-mail."
+                  },
+                  "group_id": {
+                    "type": "integer"
+                  },
+                  "parent_id": {
+                    "type": "integer",
+                    "description": "The team only: the reseller above it (left out: top level)."
+                  },
+                  "company": {
+                    "type": "string"
+                  },
+                  "notes": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerCreated"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "account_exists",
+          "create_resellers_off",
+          "group_not_allowed",
+          "group_not_found",
+          "email_disabled",
+          "forbidden"
+        ]
+      }
+    },
+    "/resellers/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResellerID"
+        }
+      ],
+      "get": {
+        "operationId": "getReseller",
+        "summary": "Get a reseller",
+        "description": "One reseller account the caller sees (never the caller itself).",
+        "x-scope": "account:read",
+        "responses": {
+          "200": {
+            "description": "The reseller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reseller"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "forbidden"
+        ]
+      },
+      "patch": {
+        "operationId": "updateReseller",
+        "summary": "Change a reseller",
+        "description": "Changes the fields sent. `disabled` stops its sign-in, `lines_paused` stops its lines and those below it (a pause the team set only the team lifts: `lines_paused_by_team`). `group_id` must be one the caller's group may open. A reseller changes only accounts directly below it (`direct`).",
+        "x-scope": "account:admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "disabled": {
+                    "type": "boolean"
+                  },
+                  "lines_paused": {
+                    "type": "boolean"
+                  },
+                  "group_id": {
+                    "type": "integer"
+                  },
+                  "company": {
+                    "type": "string"
+                  },
+                  "notes": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The reseller after the change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reseller"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "group_not_allowed",
+          "group_not_found",
+          "lines_paused_by_team",
+          "forbidden"
+        ]
+      }
+    },
+    "/resellers/{id}/credits": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResellerID"
+        }
+      ],
+      "post": {
+        "operationId": "changeResellerCredits",
+        "summary": "Give or take back credits",
+        "description": "`amount` > 0 gives credits: a reseller hands down its own (`insufficient_credits` when it has fewer), the team grants them. `amount` < 0 takes credits back, at most the account's balance. Both land in the credit log with `note`. A reseller moves credits only to and from accounts directly below it.",
+        "x-scope": "account:admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "amount"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "number",
+                    "description": "Not 0, at most ±1,000,000. One decimal place (2.5)."
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The reseller and, for a reseller, its own balance after.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerCredits"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "invalid_amount",
+          "insufficient_credits",
+          "forbidden"
+        ]
+      }
+    },
+    "/resellers/{id}/prices": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ResellerID"
+        }
+      ],
+      "get": {
+        "operationId": "getResellerPrices",
+        "summary": "Reseller prices",
+        "description": "What the account pays per package it may sell.",
+        "x-scope": "account:read",
+        "responses": {
+          "200": {
+            "description": "Its prices.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerPrices"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "forbidden"
+        ]
+      },
+      "put": {
+        "operationId": "setResellerPrices",
+        "summary": "Set reseller prices",
+        "description": "Replaces the account's prices: a package left out costs its own credits again (`list_credits`). A price is at least 0.1 credit (`price_too_low`); one below what the caller pays is allowed.",
+        "x-scope": "account:admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "prices"
+                ],
+                "properties": {
+                  "prices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "package_id",
+                        "credits"
+                      ],
+                      "properties": {
+                        "package_id": {
+                          "type": "integer"
+                        },
+                        "credits": {
+                          "type": "number",
+                          "description": "One decimal place (2.5)."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Its prices after the change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResellerPrices"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "price_too_low",
+          "invalid_amount",
+          "forbidden"
+        ]
+      }
+    },
+    "/connections": {
+      "get": {
+        "operationId": "listConnections",
+        "summary": "Live connections",
+        "description": "Who watches now: the connections of the caller's lines (a reseller: its own and those of the accounts below it; the team: all).",
+        "x-scope": "account:read",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Only this line's connections."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The connections, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "stream_server_unavailable"
+        ]
+      }
+    },
+    "/connections/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ConnectionID"
+        }
+      ],
+      "delete": {
+        "operationId": "closeConnection",
+        "summary": "End a connection",
+        "description": "Ends the connection; the player may connect again. One that ended meanwhile, or of a line the caller does not see, is `not_found`.",
+        "x-scope": "account:admin",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ended.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionClosed"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "stream_server_unavailable"
+        ]
+      }
+    },
+    "/lines/{id}/activity": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/LineID"
+        }
+      ],
+      "get": {
+        "operationId": "getLineActivity",
+        "summary": "Line activity",
+        "description": "The addresses the line was used from, with country, player and when.",
+        "x-scope": "lines:read",
+        "responses": {
+          "200": {
+            "description": "The addresses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineActivity"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found"
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A personal API key (ipk_…) from Account › API keys. The WHMCS preset gives lines, packages and credits."
+      }
+    },
+    "parameters": {
+      "LineID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[!-~]{1,200}$"
+        },
+        "description": "Printable ASCII without spaces. The first successful answer is kept 48 hours and replayed for the same request."
+      },
+      "ResellerID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "ConnectionID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "schemas": {
+      "ErrorCode": {
+        "type": "string",
+        "enum": [
+          "bad_request",
+          "unauthorized",
+          "forbidden",
+          "scope_missing",
+          "ip_not_allowed",
+          "api_disabled",
+          "not_found",
+          "conflict",
+          "rate_limited",
+          "internal_error",
+          "idempotency_key_invalid",
+          "idempotency_key_reused",
+          "idempotency_in_progress",
+          "insufficient_credits",
+          "package_disabled",
+          "line_banned",
+          "username_taken",
+          "mac_taken",
+          "external_ref_taken",
+          "plan_overdue",
+          "plan_line_limit",
+          "trials_off",
+          "trial_limit",
+          "public_url_missing",
+          "package_not_allowed",
+          "delete_lines_off",
+          "account_exists",
+          "create_resellers_off",
+          "group_not_allowed",
+          "group_not_found",
+          "email_disabled",
+          "invalid_amount",
+          "price_too_low",
+          "lines_paused_by_team",
+          "stream_server_unavailable",
+          "key_expired"
+        ],
+        "description": "Stable error codes of v1: new ones may be added, none is renamed or reused. Unknown codes are handled by their HTTP status."
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              "message": {
+                "type": "string",
+                "description": "Localized; may change."
+              }
+            }
+          }
+        },
+        "example": {
+          "error": {
+            "code": "insufficient_credits",
+            "message": "Not enough credits."
+          }
+        }
+      },
+      "Ping": {
+        "type": "object",
+        "required": [
+          "api_version",
+          "panel_version",
+          "account_id",
+          "username",
+          "role",
+          "credits",
+          "scopes",
+          "whmcs_module",
+          "allowed_ips",
+          "client_ip",
+          "key_expires_at"
+        ],
+        "properties": {
+          "api_version": {
+            "type": "integer",
+            "example": 1
+          },
+          "panel_version": {
+            "type": "string",
+            "example": "1.1.0"
+          },
+          "account_id": {
+            "type": "integer",
+            "description": "0 = the panel's ADMIN_TOKEN"
+          },
+          "username": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "description": "owner | admin | staff | viewer | reseller (a reseller account at any depth; its group and permissions are in the panel)"
+          },
+          "credits": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Reseller accounts; null for the team. One decimal place (2.5)."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "lines:read",
+                "lines:write",
+                "packages:read",
+                "credits:read",
+                "account:read",
+                "account:admin",
+                "storefront:write",
+                "panel:login"
+              ]
+            }
+          },
+          "key_name": {
+            "type": "string"
+          },
+          "whmcs_module": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WHMCSModule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The WHMCS module this panel ships, for the module's update notice and one-click update; null when the panel offers none."
+          },
+          "allowed_ips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The key's allow-list (IPs and CIDRs); empty = any address."
+          },
+          "client_ip": {
+            "type": "string",
+            "example": "203.0.113.24",
+            "description": "The address this call came from, as the panel sees it: the one to put on the key's allow-list."
+          },
+          "key_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the key stops working (`key_expired`); null: never. The account gets an e-mail when a key it uses ends within 7 days."
+          }
+        }
+      },
+      "Package": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "duration_days",
+          "trial_hours",
+          "max_connections",
+          "credits",
+          "is_trial",
+          "enabled"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "duration_days": {
+            "type": "integer"
+          },
+          "trial_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Trial packages: runtime in hours (null = duration_days)."
+          },
+          "max_connections": {
+            "type": "integer",
+            "description": "0 = unlimited"
+          },
+          "credits": {
+            "type": "number",
+            "description": "Charged per new line and per renewal. One decimal place (2.5)."
+          },
+          "is_trial": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Credits": {
+        "type": "object",
+        "required": [
+          "credits",
+          "credits_low_at"
+        ],
+        "properties": {
+          "credits": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "One decimal place (2.5)."
+          },
+          "credits_low_at": {
+            "type": "number",
+            "description": "credits.low threshold the account set (0 = off). One decimal place (2.5)."
+          }
+        }
+      },
+      "Line": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "kind",
+          "status",
+          "expired",
+          "exp_date",
+          "package_id",
+          "package_name",
+          "max_connections",
+          "is_trial",
+          "macs",
+          "external_ref",
+          "own",
+          "customer_email",
+          "notes",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "line",
+              "mag",
+              "restream"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "suspended",
+              "banned"
+            ],
+            "description": "banned: by the team; only the team lifts it."
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "exp_date has passed."
+          },
+          "exp_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "null = never expires"
+          },
+          "package_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "package_name": {
+            "type": "string"
+          },
+          "max_connections": {
+            "type": "integer",
+            "description": "0 = unlimited"
+          },
+          "is_trial": {
+            "type": "boolean"
+          },
+          "macs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "MAG lines: their boxes."
+          },
+          "external_ref": {
+            "type": "string"
+          },
+          "own": {
+            "type": "boolean",
+            "description": "The line is the key's account's own, not one of an account below it (for a team key: the operator's, no reseller's). external_ref is unique only per owner: a billing system finds its service's line among the own lines."
+          },
+          "customer_email": {
+            "type": "string",
+            "description": "The e-mail of the customer account the line belongs to; \"\" when none. The WHMCS module's import matches its client by it."
+          },
+          "notes": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The last change of status, expiry, package, connections, password, username, notes, external_ref or MAG boxes (not of connection counts)."
+          }
+        }
+      },
+      "PackageChange": {
+        "type": "object",
+        "required": [
+          "line",
+          "charged"
+        ],
+        "properties": {
+          "line": {
+            "$ref": "#/components/schemas/Line"
+          },
+          "charged": {
+            "type": "number",
+            "description": "Credits charged (0: a downgrade, the same package, a free account). One decimal place (2.5)."
+          }
+        }
+      },
+      "Deleted": {
+        "type": "object",
+        "required": [
+          "id",
+          "deleted",
+          "refunded"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "deleted": {
+            "type": "boolean",
+            "const": true
+          },
+          "refunded": {
+            "type": "number",
+            "description": "Credits given back (refund window). One decimal place (2.5)."
+          }
+        }
+      },
+      "Access": {
+        "type": "object",
+        "required": [
+          "kind",
+          "server",
+          "password"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "line",
+              "mag"
+            ]
+          },
+          "server": {
+            "type": "string",
+            "description": "The panel address the customer uses (Xtream server)."
+          },
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "m3u": {
+            "type": "string"
+          },
+          "m3u_plus": {
+            "type": "string"
+          },
+          "enigma2": {
+            "type": "string"
+          },
+          "enigma2_script": {
+            "type": "string"
+          },
+          "player_api": {
+            "type": "string",
+            "description": "Xtream player_api.php with the login."
+          },
+          "portal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "MAG: the line's own portal URL (a secret, like a password)."
+          },
+          "portal_shared": {
+            "type": "string",
+            "description": "MAG: the shared portal when lines have no own one."
+          }
+        }
+      },
+      "LineEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "username": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "The panel's status: active | disabled | banned."
+              },
+              "exp_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "max_connections": {
+                "type": "integer"
+              },
+              "is_trial": {
+                "type": "boolean"
+              },
+              "owner_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "package_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string"
+              },
+              "customer_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "external_ref": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "CreditsLowEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string",
+            "const": "credits.low"
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "account_id": {
+                "type": "integer"
+              },
+              "username": {
+                "type": "string"
+              },
+              "credits": {
+                "type": "number",
+                "description": "The balance after the charge. One decimal place (2.5)."
+              },
+              "threshold": {
+                "type": "number",
+                "description": "One decimal place (2.5)."
+              }
+            }
+          }
+        }
+      },
+      "WHMCSModule": {
+        "type": "object",
+        "required": [
+          "version",
+          "file",
+          "size",
+          "sha256",
+          "changelog",
+          "min_api_version",
+          "download_url",
+          "sha256sums",
+          "signature"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "example": "1.0.0"
+          },
+          "file": {
+            "type": "string",
+            "example": "iptvos-whmcs-1.0.0.zip"
+          },
+          "size": {
+            "type": "integer",
+            "description": "Bytes."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Hex SHA-256 of the zip."
+          },
+          "changelog": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "This version's entries of the module's CHANGELOG.md."
+          },
+          "min_api_version": {
+            "type": "integer",
+            "description": "The lowest panel `api_version` the module works with: a panel below it is to be updated first."
+          },
+          "download_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "GET with the key (scope `lines:read`)."
+          },
+          "sha256sums": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `sha256sum` line of the zip (`<hex>  <file>`), signed with the IPTV OS release key. null: the release is unsigned; do not update by one click."
+          },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Base64 ed25519 signature of `sha256sums` (exactly its bytes) with the release key (`deploy/release-signing.pub`; raw key in the module's `lib/ReleaseKey.php`). A module takes an update only when the signature verifies and the downloaded zip has the hash `sha256sums` lists for its file."
+          }
+        }
+      },
+      "LinePage": {
+        "type": "object",
+        "required": [
+          "lines",
+          "next_after"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            }
+          },
+          "next_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Pass as `after` for the next page; null on the last page."
+          }
+        }
+      },
+      "ExternalShop": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "status",
+          "is_default",
+          "external",
+          "url",
+          "packages",
+          "renew_url",
+          "panel_trials",
+          "panel_login",
+          "open_orders"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "published"
+            ]
+          },
+          "is_default": {
+            "type": "boolean"
+          },
+          "external": {
+            "type": "boolean",
+            "description": "The storefront sells through another shop, which then bills every line there: its plans link to the addresses below instead of the checkout, and the panel takes no money – no renewals, package changes, extra connections, restream or coupon quotes (the customer area answers `billed_externally`). Only the free trials can stay on the panel."
+          },
+          "url": {
+            "type": "string",
+            "description": "Order address for every package without its own (\"\" = none). A package with neither is not shown."
+          },
+          "packages": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Package id → its order address (e.g. the WHMCS cart link of the product)."
+          },
+          "renew_url": {
+            "type": "string",
+            "description": "The other shop's client area, where customers renew and manage their lines. Required while `external` is true."
+          },
+          "panel_trials": {
+            "type": "boolean",
+            "description": "Free trials stay on the panel; false: the trial links to the trial package's own address. Needs `panel_login` `readonly` (a trial needs a customer account): refused together with `off`."
+          },
+          "panel_login": {
+            "type": "string",
+            "enum": [
+              "readonly",
+              "off"
+            ],
+            "description": "While `external`: `readonly` – customers still sign in to the panel's customer area and see their lines, access data and devices, change their password and open tickets, but pay nothing there; `off` – the sign-in is refused with a link to `renew_url` (or `url`) and open sessions on the storefront end."
+          },
+          "open_orders": {
+            "type": "integer",
+            "description": "Unpaid orders of the panel's checkout. They stay open – nothing is cancelled – but customers are no longer shown how to pay them once the storefront is external."
+          }
+        }
+      },
+      "SSOLink": {
+        "type": "object",
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Open it in the browser of the person signing in. It works once."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PanelOrder": {
+        "type": "object",
+        "required": [
+          "id",
+          "line_id",
+          "external_ref",
+          "kind",
+          "status",
+          "method",
+          "amount_cents",
+          "currency",
+          "created_at",
+          "paid_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "line_id": {
+            "type": "integer"
+          },
+          "external_ref": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "line",
+              "renew"
+            ],
+            "description": "line: bought in the shop; renew: a renewal, package change, extra connections or add-on."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "btcpay",
+              "manual",
+              "free"
+            ]
+          },
+          "amount_cents": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string",
+            "example": "EUR"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paid_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "Reseller": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "email",
+          "parent_id",
+          "group_id",
+          "group_name",
+          "credits",
+          "disabled",
+          "lines_paused",
+          "lines_paused_by_team",
+          "line_count",
+          "company",
+          "notes",
+          "direct",
+          "created_at",
+          "last_login_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The reseller above it; null: top level, directly below the operator."
+          },
+          "group_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "group_name": {
+            "type": "string"
+          },
+          "credits": {
+            "type": "number",
+            "description": "Its balance. One decimal place (2.5)."
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "It cannot sign in. Its lines keep playing."
+          },
+          "lines_paused": {
+            "type": "boolean",
+            "description": "None of its lines, nor those of the accounts below it, play."
+          },
+          "lines_paused_by_team": {
+            "type": "boolean",
+            "description": "The team paused them: only the team resumes them."
+          },
+          "line_count": {
+            "type": "integer",
+            "description": "Its own lines."
+          },
+          "company": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "direct": {
+            "type": "boolean",
+            "description": "Directly below the caller, so the caller may change it (the team: always). A reseller sees its whole tree but changes only the accounts directly below it."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_login_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ResellerPage": {
+        "type": "object",
+        "required": [
+          "resellers",
+          "next_after"
+        ],
+        "properties": {
+          "resellers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reseller"
+            }
+          },
+          "next_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Pass as `after` for the next page; null on the last page."
+          }
+        }
+      },
+      "ResellerCreated": {
+        "type": "object",
+        "required": [
+          "reseller",
+          "invited"
+        ],
+        "properties": {
+          "reseller": {
+            "$ref": "#/components/schemas/Reseller"
+          },
+          "invited": {
+            "type": "boolean",
+            "description": "An invitation e-mail went out (no password was given)."
+          }
+        }
+      },
+      "ResellerCredits": {
+        "type": "object",
+        "required": [
+          "reseller",
+          "your_credits"
+        ],
+        "properties": {
+          "reseller": {
+            "$ref": "#/components/schemas/Reseller"
+          },
+          "your_credits": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "A reseller's own balance after the transfer; null for the team. One decimal place (2.5)."
+          }
+        }
+      },
+      "ResellerPrices": {
+        "type": "object",
+        "required": [
+          "reseller_id",
+          "prices"
+        ],
+        "properties": {
+          "reseller_id": {
+            "type": "integer"
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "package_id",
+                "name",
+                "duration_days",
+                "list_credits",
+                "parent_credits",
+                "credits"
+              ],
+              "properties": {
+                "package_id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "duration_days": {
+                  "type": "integer"
+                },
+                "list_credits": {
+                  "type": "number",
+                  "description": "The package's own credits. One decimal place (2.5)."
+                },
+                "parent_credits": {
+                  "type": "number",
+                  "description": "What the account above pays for it (top level: list_credits)."
+                },
+                "credits": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "The price set for this account; null: it pays list_credits."
+                }
+              }
+            }
+          }
+        }
+      },
+      "Connection": {
+        "type": "object",
+        "required": [
+          "id",
+          "line_id",
+          "username",
+          "kind",
+          "stream",
+          "stream_name",
+          "ip",
+          "country",
+          "isp",
+          "user_agent",
+          "server",
+          "started_at",
+          "bytes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Pass to DELETE /connections/{id}."
+          },
+          "line_id": {
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "live",
+              "movie",
+              "episode"
+            ]
+          },
+          "stream": {
+            "type": "string",
+            "description": "A channel's slug, or a movie's or episode's title."
+          },
+          "stream_name": {
+            "type": "string",
+            "description": "A channel's name (empty for titles)."
+          },
+          "ip": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string",
+            "description": "ISO code, empty when unknown."
+          },
+          "isp": {
+            "type": "string"
+          },
+          "user_agent": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string",
+            "description": "The stream server; empty: the panel itself."
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        }
+      },
+      "ConnectionList": {
+        "type": "object",
+        "required": [
+          "connections"
+        ],
+        "properties": {
+          "connections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Connection"
+            }
+          }
+        }
+      },
+      "ConnectionClosed": {
+        "type": "object",
+        "required": [
+          "id",
+          "closed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "closed": {
+            "type": "boolean",
+            "const": true
+          }
+        }
+      },
+      "LineActivity": {
+        "type": "object",
+        "required": [
+          "line_id",
+          "addresses"
+        ],
+        "properties": {
+          "line_id": {
+            "type": "integer"
+          },
+          "addresses": {
+            "type": "array",
+            "description": "At most 200, most recent first.",
+            "items": {
+              "type": "object",
+              "required": [
+                "ip",
+                "country",
+                "user_agent",
+                "first_seen",
+                "last_seen",
+                "hits"
+              ],
+              "properties": {
+                "ip": {
+                  "type": "string"
+                },
+                "country": {
+                  "type": "string"
+                },
+                "user_agent": {
+                  "type": "string"
+                },
+                "first_seen": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "last_seen": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "hits": {
+                  "type": "integer",
+                  "description": "Uses from the address, counted at most once per 10 minutes."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "No key, or an unknown one, or one whose time is up (`key_expired`).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "unauthorized",
+                "message": "…"
+              }
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The key lacks the scope (`scope_missing`), calls from another address (`ip_not_allowed`), the API is switched off for the account (`api_disabled`: the panel's setting, or the API keys permission of the account or of an account above it), the package is not one the reseller may sell (`package_not_allowed`), the reseller may not delete lines (`delete_lines_off`) or open accounts (`create_resellers_off`), a group it may not open (`group_not_allowed`), lines the team paused (`lines_paused_by_team`), or the role may not do this (`forbidden`).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "scope_missing",
+                "message": "…"
+              }
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "`insufficient_credits`, `account_exists`, `username_taken`, `external_ref_taken`, `mac_taken`, `package_disabled`, `line_banned`, `plan_line_limit`, `trial_limit`, `idempotency_in_progress` (with Retry-After) …",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "insufficient_credits",
+                "message": "…"
+              }
+            }
+          }
+        }
+      },
+      "IdempotencyKeyReused": {
+        "description": "The Idempotency-Key was used for another request.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "idempotency_key_reused",
+                "message": "…"
+              }
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "More than 300 requests a minute (Retry-After).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "rate_limited",
+                "message": "…"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "webhooks": {
+    "line.suspended": {
+      "post": {
+        "summary": "line.suspended",
+        "description": "A line went from active to suspended (the panel's status disabled), by the API or in the panel. line.updated is sent as well. Signed like every webhook: `X-IPTVOS-Signature: sha256=<HMAC-SHA256 of the body with the hook's secret>`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LineEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received (any 2xx)."
+          }
+        }
+      }
+    },
+    "line.unsuspended": {
+      "post": {
+        "summary": "line.unsuspended",
+        "description": "A suspended line is active again. line.updated is sent as well. Signed like every webhook: `X-IPTVOS-Signature: sha256=<HMAC-SHA256 of the body with the hook's secret>`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LineEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received (any 2xx)."
+          }
+        }
+      }
+    },
+    "credits.low": {
+      "post": {
+        "summary": "credits.low",
+        "description": "A line charge made in the panel or through the API (new line, renewal, package change) took the account's balance below the threshold it set (Account › API keys). Sent once per crossing, with an e-mail to the account. Signed like every webhook: `X-IPTVOS-Signature: sha256=<HMAC-SHA256 of the body with the hook's secret>`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditsLowEvent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received (any 2xx)."
+          }
+        }
+      }
+    }
+  }
+}

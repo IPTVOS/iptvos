@@ -1,0 +1,107 @@
+package adminauth
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/IPTVOS/iptvos/panel/internal/cache"
+	"github.com/IPTVOS/iptvos/panel/internal/db"
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+)
+
+// TestHostRecovery (#186: iptvos admin password|unlock): with the host's
+// ADMIN_TOKEN (or as the owner) a team account gets a new random password,
+// shown once, that signs in; the account's and an address's failed sign-ins
+// are forgotten; an admin who is not the owner may do none of it.
+// Runs against a throwaway database (IPTVOS_TEST_DATABASE_URL).
+func TestHostRecovery(t *testing.T) {
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := i18n.Load("en")
+	st := store.New(pool)
+	c, err := cache.New(ctx, cache.Options{Addr: miniredis.RunT(t).Addr(), UserTTL: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{st: st, c: c, b: b, log: i18n.NewLogger(b, "en", slog.New(slog.NewTextHandler(io.Discard, nil)))}
+	sfx := strconv.FormatInt(time.Now().UnixNano(), 36)
+	mk := func(name, role string) *store.Admin {
+		a, err := st.CreateAdmin(ctx, store.NewAdmin{Username: name + sfx, Email: name + sfx + "@example.com", PasswordHash: "x", Role: role, Lang: "en"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	sam := mk("rc-sam", "admin")
+	other := mk("rc-other", "admin")
+	call := func(p *Principal, h http.HandlerFunc, path, id, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", path, strings.NewReader(body))
+		if id != "" {
+			r.SetPathValue("id", id)
+		}
+		r = r.WithContext(WithPrincipal(r.Context(), p))
+		w := httptest.NewRecorder()
+		h(w, r)
+		return w
+	}
+	key := &Principal{APIKey: true, Role: "owner"}
+	id := strconv.FormatInt(sam.ID, 10)
+
+	// not the owner: refused
+	if w := call(&Principal{Admin: other, Role: "admin"}, s.newPassword, "/x", id, ""); w.Code != http.StatusForbidden {
+		t.Fatalf("an admin sets another admin's password: %d", w.Code)
+	}
+	_, _ = c.Hit(ctx, "rl:login:acct:"+strings.ToLower(sam.Username), 15*time.Minute)
+	w := call(key, s.newPassword, "/x", id, "")
+	var out struct{ Username, Password string }
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Username != sam.Username || len(out.Password) < 20 ||
+		w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("new password: %d %s", w.Code, w.Body)
+	}
+	got, err := st.AdminByID(ctx, sam.ID)
+	if err != nil || bcrypt.CompareHashAndPassword([]byte(got.PasswordHash), []byte(out.Password)) != nil {
+		t.Fatalf("the new password does not sign in: %v", err)
+	}
+	if s.failedTooOften(ctx, "login:acct:"+strings.ToLower(sam.Username), 0) {
+		t.Fatal("the account's failed sign-ins stay after a new password")
+	}
+
+	for i := 0; i < 12; i++ {
+		_, _ = c.Hit(ctx, "rl:login:acct:"+strings.ToLower(sam.Email), 15*time.Minute)
+		_, _ = c.Hit(ctx, "rl:login:ip:203.0.113.7", 15*time.Minute)
+	}
+	if w := call(key, s.unlockAccount, "/x", id, ""); w.Code != http.StatusNoContent || s.failedTooOften(ctx, "login:acct:"+strings.ToLower(sam.Email), 0) {
+		t.Fatalf("unlock the account: %d", w.Code)
+	}
+	if w := call(key, s.unlockAddress, "/x", "", `{"ip":"203.0.113.7"}`); w.Code != http.StatusNoContent || s.failedTooOften(ctx, "login:ip:203.0.113.7", 0) {
+		t.Fatalf("unlock the address: %d", w.Code)
+	}
+	if w := call(key, s.unlockAddress, "/x", "", `{"ip":"not-an-ip"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("a bad address: %d", w.Code)
+	}
+}

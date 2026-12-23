@@ -1,0 +1,562 @@
+---
+description: "Live-Kanäle in IPTV OS anlegen, starten und prüfen, mit Backup-Quellen absichern und jeden Kanal im Kanal-Editor einstellen."
+---
+
+# Live-Streams
+
+Ein **Live-Stream** (im Panel meist „Kanal“) ist ein Sender, den dein Server von
+einer Quelle holt und an deine Zuschauer weitergibt. Dieses Kapitel zeigt die
+Kanalliste, wie du Kanäle startest, stoppst und prüfst, und den Kanal-Editor
+Abschnitt für Abschnitt – mit einem durchgehenden Beispiel „Muster Sport 1 HD“.
+
+Im Menü findest du alles unter **Streams › Live-Streams**.
+
+Die meisten Kanäle legst du nicht von Hand an, sondern übernimmst sie aus der
+Playlist eines Providers. Wie das geht, steht im Kapitel
+[M3U-Import & Provider](./import-und-provider.md).
+
+---
+
+## 1. Die Begriffe in einem Satz
+
+| Begriff | Was es ist |
+|---|---|
+| **Quelle** | Die Adresse, von der der Server den Kanal holt, meist ein Eintrag aus der Playlist eines Providers. |
+| **Hauptquelle / Backup** | Zeile 1 der Quellen ist die Hauptquelle, bis zu 10 weitere Zeilen sind Backups. Fällt eine Quelle aus, wechselt der Kanal zur nächsten. |
+| **Provider** | Ein Lieferant von Kanälen mit begrenzten Verbindungen (Kapitel [M3U-Import & Provider](./import-und-provider.md)). |
+| **Ingest** | Das Einlesen der Quelle durch deinen Server. |
+| **Slug** | Die feste Kurz-ID des Kanals in Stream-Adressen, z. B. `muster-sport-1-hd`. |
+
+Die Kurzform:
+
+> **Ein Kanal läuft, solange jemand schaut. Nur Catch-up hält ihn ständig am
+> Laufen.**
+
+---
+
+## 2. Wann läuft ein Kanal?
+
+Die Stream-Server starten jeden Kanal mit seinem ersten Zuschauer und stoppen
+ihn 60 Sekunden nach dem letzten. Nur ein Kanal mit Catch-up läuft ständig,
+weil er aufgenommen wird. Ein Kanal belegt eine Provider-Verbindung also nur,
+solange jemand schaut oder er aufgenommen wird.
+
+Einen Modus gibt es nicht zu wählen: Ein Kanal ohne Catch-up startet immer mit
+seinem ersten Zuschauer, ein Kanal mit Catch-up (Abschnitt 5.6) läuft immer.
+
+---
+
+## 3. Die Liste
+
+### Zählerleiste
+
+Oben stehen Zähler: **Gesamt**, **Online** (mit „… mit Zuschauern“),
+**Startet…** (nur wenn gerade Kanäle hochfahren), **Ausgefallen**, **Probleme**
+und **Deaktiviert**. Ein Klick filtert die Liste, ein zweiter Klick hebt den
+Filter wieder auf. **Zuschauer** und **Eingang** (die Bitrate aller laufenden
+Kanäle) sortieren nach Zuschauern bzw. Bitrate.
+
+Antwortet der Streaming-Server nicht, zeigt die Seite einen Hinweis: Dann ist
+unbekannt, ob Kanäle laufen, und „Online“ zeigt 0.
+
+### Der Status eines Kanals
+
+| Status | Bedeutung |
+|---|---|
+| **Online** | Läuft. Dahinter die Laufzeit, gegebenenfalls **Backup-Quelle** (läuft gerade über ein Backup) und z. B. „3× abgebrochen / 24 h“. |
+| **Startet…** | Der Server fährt den Kanal gerade hoch. |
+| **Ausgefallen** | Ein Kanal mit Catch-up, der nicht läuft – meist antwortet die Quelle nicht. Teammitglieder sehen daneben direkt **Neu starten**. |
+| **Wartet** | Jeder andere Kanal, der nicht läuft: Er wartet auf den ersten Zuschauer („lief zuletzt …“ oder „noch nicht geschaut“). |
+| **Quelle instabil** / **Quelle ausgefallen** | Ein wartender Kanal, dessen Quelle bei den Prüfungen zuletzt Probleme hatte. |
+| **Gestoppt** | Im Panel gestoppt; dahinter, seit wann. Er startet nicht, auch nicht für einen Zuschauer, bis du **Starten** oder **Neu starten** drückst. |
+| **Deaktiviert** | Für alle Nutzer ausgeblendet. Mit „automatisch abgeschaltet – Quelle ausgefallen“, wenn das Panel ihn selbst abgeschaltet hat. |
+
+Fährt der Mauszeiger über den Status, siehst du den Grund, warum ein Start
+fehlschlug, pro Server.
+
+Der Status kommt aus den Meldungen der Stream-Server
+(alle 5 Sekunden): **Läuft**, **Startet** oder **Ausgefallen**. Läuft ein
+Kanal auf irgendeinem Server, gilt er als laufend. Ein ruhender Kanal steht auf
+**Wartet**. Beim Mauszeiger über **Ausgefallen** steht der Grund:
+
+| Grund | Bedeutung |
+|---|---|
+| „Die Quelle funktioniert nicht“ | Die Quelle antwortet nicht oder liefert nichts. |
+| „Alle Quellen sind ausgefallen; der nächste Versuch folgt in Kürze“ | Jede Quelle ist mehrmals gescheitert und wird eine Weile geschont (30 Minuten, danach 60). Schaut jemand, versucht der Server alle 30 Sekunden die Quelle, die am ehesten wieder frei ist. |
+| „Kein Server kann ihn abspielen“ | Kein Server des Kanals kann Zuschauer annehmen (nicht verbunden, wird geleert oder Agent zu alt). |
+
+**Zuschauer** zählt dann die Zuschauer aller Stream-Server. Die Spalte
+**Quellserver** zeigt, welcher Server die Quelle des Kanals gerade holt.
+
+### Qualitätsprobleme
+
+Die Spalte **Qualität** zeigt Symbole, sobald ein laufender Kanal auffällt:
+
+| Problem | Bedeutung |
+|---|---|
+| **Standbild** | Das Bild hat sich länger nicht verändert. |
+| **Kein Ton** | Die Quelle liefert keine Tonspur. |
+| **Schleife** | Derselbe Inhalt wiederholt sich, statt des Live-Programms. |
+| **Niedrige Bitrate** | Die Quelle sendet deutlich weniger Daten, als ihre Auflösung braucht. Nur ein Hinweis. |
+
+Standbild, Kein Ton und Schleife zählen zu **Probleme**, zusammen mit
+ausgefallenen Kanälen und Quellen mit Problemen. In allen Fällen gilt: Prüfe
+die Quelle oder nimm eine andere (Abschnitt 5.1).
+
+### Filtern und suchen
+
+In der Werkzeugleiste:
+
+- **Alle / Online / Bereit / Ausgefallen / Probleme / Gestoppt / Deaktiviert**,
+- **Alle Kategorien** oder eine Kategorie,
+- **Alle Provider**, **Eigene Quellen (kein Provider)** oder ein Provider,
+- der Problemfilter: **Irgendein Problem**, **Standbild**, **Kein Ton**,
+  **Schleife**, **Niedrige Bitrate**, **Quelle fällt aus** oder **Kein EPG**.
+
+Das Suchfeld findet Name, Slug, Quell-URL und EPG-ID; `#123` sucht nach der ID.
+Die Taste `/` springt ins Suchfeld.
+
+Alle Filter stehen in der Adresse der Seite. Ein Lesezeichen auf
+„Ausgefallen“ oder „Kein EPG“ öffnet die Liste später genauso gefiltert.
+
+### Ansicht anpassen
+
+- **Spalten**: Spalten ein- und ausblenden, **Standardspalten** stellt den
+  Anfang wieder her. Standardmäßig ausgeblendet sind **EPG**, **Catch-up**,
+  **Auto-Neustart** und **Erstellt**.
+- **Kompakte Zeilen** / **Bequeme Zeilen**.
+- **Zeilen pro Seite**: 25 bis 500.
+
+Diese Einstellungen merkt sich dein Browser.
+
+### Wer schaut gerade?
+
+Ist die Zahl in **Zuschauer** größer als 0, öffnet ein Klick darauf die Liste
+„Schaut gerade: …“ mit den Lines, die den Kanal sehen. Dort kannst du einzelne
+Zuschauer **Trennen**; **Kanal mit Fingerprint markieren** markiert den ganzen
+Kanal (siehe Abschnitt 4).
+
+---
+
+## 4. Kanäle starten, stoppen, prüfen
+
+Jede Zeile hat rechts ihre Aktionen:
+
+| Aktion | Was passiert |
+|---|---|
+| **Starten** / **Stoppen** | Kanäle mit Catch-up: startet den Kanal bzw. beendet ihn. |
+| **Testen** | Kanäle ohne Catch-up: spielt den Kanal kurz, um die Quelle zu prüfen; danach wartet er wieder auf Zuschauer. |
+| **Neu starten** | Der Kanal startet neu. Zuschauer werden kurz getrennt. |
+| **Vorschau** | Spielt den Kanal im Browser ab. |
+| **Bearbeiten** | Öffnet den Kanal-Editor (Abschnitt 5). Ein Klick auf die Zeile tut dasselbe. |
+
+Im Menü **Aktionen** (drei Punkte) stehen außerdem:
+
+- **Quelle prüfen**: Das Panel öffnet die Quelle für ein paar Sekunden und
+  meldet Video, Ton und Bitrate oder den Fehler. Ein laufender Kanal wird nicht
+  geprüft („läuft gerade, keine Prüfung nötig“).
+- **Quelle aus Providern ersetzen…**: Öffnet die Suche in den Playlists deiner
+  Provider (Abschnitt 5.1). Die gewählte Quelle wird sofort gespeichert.
+- **Fingerprint**: Markiert den Kanal. Jeder, der ihn gerade schaut, sieht für
+  kurze Zeit seinen eigenen Benutzernamen (oder seine Line-ID oder einen eigenen
+  Text) im Bild. Taucht der Kanal irgendwo als Restream auf, zeigt der Name
+  darin, welche Line ihn weitergibt. Mehr im Kapitel
+  [Dashboard & Statistiken](./dashboard-und-statistiken.md), Abschnitt 3.4.
+- **Slug kopieren**, **Quell-URL kopieren**.
+- **Löschen**: Der Kanal verschwindet für alle Nutzer. Das lässt sich nicht
+  rückgängig machen.
+
+Schauen gerade Zuschauer, fragt das Panel vor **Stoppen** und **Neu starten**
+nach und nennt die Zahl. Ein gestoppter Kanal bleibt gestoppt: Er steht auf
+**Gestoppt** und startet nicht wieder, weder für einen Zuschauer noch für eine
+Vorschau oder einen automatischen Neustart, bis du **Starten** oder **Neu
+starten** drückst. In den Playlists deiner Lines bleibt er. Seine
+Catch-up-Aufnahme pausiert, solange er gestoppt ist. **Stoppen** gibt es auch für
+einen Kanal mit Catch-up, der ausgefallen ist.
+
+Was die Knöpfe auf den Stream-Servern tun:
+
+| Aktion | Was passiert |
+|---|---|
+| **Starten** | Der Kanal startet auf seinem Quellserver (sonst auf dem ersten Server, der Zuschauer annehmen kann). Schaut niemand, stoppt er nach 60 Sekunden wieder. |
+| **Neu starten** | Jeder Server, auf dem der Kanal läuft, liest die Quellen neu, beginnend mit der Hauptquelle. Die Zuschauer bleiben verbunden. Läuft der Kanal nirgends, wird er gestartet. |
+| **Stoppen** | Der Kanal wird auf allen Servern angehalten, seine Zuschauer werden getrennt, und er bleibt **Gestoppt** wie oben. |
+
+**Starten**, **Stoppen**, **Neu starten**, **Fingerprint** und **Quell-URL
+kopieren** sehen nur Teammitglieder. Wer nur Leserechte hat, sieht die Liste
+ohne Bearbeiten.
+
+### Mehrere Kanäle auf einmal
+
+Hake Zeilen an, dann erscheint unten eine Leiste. Sie zeigt nur, was für die
+Auswahl etwas ändert:
+
+- **Starten** (höchstens 50 auf einmal), **Stoppen**, **Neu starten**,
+- **Aktivieren**, **Deaktivieren**,
+- **Kategorien**, **Bouquets**,
+- **Server** (nur solange die Stream-Engine 2.0 läuft, Abschnitt 5.7),
+- unter **Mehr**: **Provider**, **Titel-Abgleich**, **Zeitversatz**,
+  **Automatischer Neustart**,
+- **Löschen**.
+
+Weitere Massenänderungen, z. B. eine Quell-URL in vielen Kanälen ersetzen, gibt
+es unter **Massenbearbeitung** (eigenes Kapitel).
+
+---
+
+## 5. Der Kanal-Editor
+
+**Neuer Kanal** öffnet einen leeren Editor, ein Klick auf eine Zeile den
+vorhandenen Kanal. Oben steht eine feste Leiste mit Name, Status, Slug und ID,
+den Pfeilen **Vorheriger Kanal** / **Nächster Kanal** und den Knöpfen
+**Starten** / **Stoppen**, **Neu starten**, **Vorschau**, **Prüfen** und
+**Löschen**. Darunter springst du direkt zu einem Abschnitt.
+
+Der Editor beginnt mit dem Kanal selbst: dem Logo, dem **Kanalname** und direkt
+daneben **Kategorien** und **Bouquets**; darunter **Aktiviert** und **Mehr**
+(Abschnitt 5.2). Darunter stehen links die **Quellen** und oben in der rechten
+Spalte die **Server**, danach **Status**, **Logo & Darstellung** und **Info**;
+EPG, Catch-up und **Erweitert** folgen links. Auf einem schmalen Bildschirm
+kommt die rechte Spalte nach den Quellen.
+
+Gespeichert wird alles zusammen mit **Speichern** (bei neuen Kanälen
+**Erstellen**) unten in der Leiste, oder mit `Strg`+`S` (Mac: `⌘`+`S`). Wechselst
+du mit ungespeicherten Änderungen zu einem anderen Kanal, fragt das Panel nach.
+
+### 5.1 Quellen
+
+Das Beispiel: „Muster Sport 1 HD“ kommt vom „Muster-Provider“, als Ersatz
+gibt es denselben Sender beim „Zweit-Provider“.
+
+1. **Zeile 1** ist die **Hauptquelle**. Trage die URL ein oder klicke auf
+   **Aus Providern wählen** (Antennen-Symbol) und suche den Sender in den
+   Playlists deiner Provider.
+2. Wähle rechts den **Provider** der Zeile. Jede Zeile kann einen anderen
+   Provider haben; die Verbindung zählt bei diesem Provider.
+3. **Zeile hinzufügen** oder **Provider** legt ein **Backup** an, hier den
+   Eintrag vom „Zweit-Provider“. Bis zu 10 Backups sind möglich, in
+   Failover-Reihenfolge von oben nach unten.
+4. **Speichern**.
+5. **Alle scannen**: Das Panel prüft jede gespeicherte Zeile nacheinander und
+   zeigt in **Stream-Info** Auflösung, Video, Ton und Bitrate oder den Fehler.
+   **Nach Qualität sortieren** setzt die beste funktionierende Quelle nach oben.
+
+Erlaubt sind Adressen mit `http(s)://`, `rtsp(s)://`, `rtmp(s)://`, `srt://`
+und `udp://`. Eine Adresse, die die Stream-Server nicht lesen können, lehnt das
+Panel beim Speichern mit dem Grund ab. Gescannt werden nur gespeicherte Zeilen;
+jeder Scan belegt für ein paar Sekunden eine Provider-Verbindung.
+
+**Was die Stream-Server lesen:**
+
+| Quelle | Beispiel | Hinweis |
+|---|---|---|
+| MPEG-TS über HTTP(S) | `http://quelle.example.com/live/123.ts` | Der Normalfall. |
+| HLS | `https://quelle.example.com/live/123.m3u8` | Bei einer Master-Playlist nimmt der Server die Variante mit der höchsten Bandbreite, oder die höchste bis **Max. HLS-Bandbreite** (unten). Eine eigene Tonspur der Playlist wird mitgelesen, AES-128 wird entschlüsselt. Nicht gelesen werden fMP4/CMAF-Segmente, SAMPLE-AES und reine Audio-Segmente: Die Quelle gilt dann als ausgefallen, mit dem Grund. |
+| UDP | `udp://239.1.1.1:5000` | Multicast oder Unicast, auch in RTP. Die Adresse muss eine IP sein; `?iface=eth1` wählt die Netzwerkkarte für Multicast. |
+| RTSP, RTSPS | `rtsp://kamera.example.com/stream` | Erste Video- (H.264 oder H.265) und erste Tonspur. |
+| RTMP(S), SRT, Dateien über HTTP(S) | `srt://quelle.example.com:9000` | Über FFmpeg, nur umverpackt, nie neu codiert. Dateien enden auf `.mp4`, `.m4v`, `.mov` oder `.flv` und laufen in Echtzeit. |
+
+Bei einer HLS-Zeile (Adresse auf `.m3u8`) steht unter der URL das Feld **Max.
+HLS-Bandbreite** in kbit/s: „Die Stream-Server nehmen die höchste Variante bis
+zu dieser Bandbreite (die niedrigste, wenn alle darüber liegen). Leer: die
+höchste Variante.“ Das Feld zieht mit, wenn du die Zeile verschiebst.
+
+Pro Zeile gibt es: **Scannen**, **Aus Providern wählen**, **Als primär
+festlegen** (die Zeile wird Hauptquelle, die alte Hauptquelle erstes Backup),
+**Zeile entfernen** und Pfeile zum Verschieben.
+
+**So funktioniert der Failover:** Liefert eine Quelle nichts mehr, wechselt der
+Kanal zur nächsten Zeile. Läuft er gerade über ein Backup, zeigt der Editor das
+an, die laufende Zeile ist als **Aktiv** markiert. Beim nächsten Start kehrt
+der Kanal zur Hauptquelle zurück.
+
+Im Einzelnen: Antwortet eine Quelle mit
+„nicht gefunden“ (404 oder 410), geht der Kanal sofort zur nächsten Zeile; bei
+anderen Fehlern versucht er dieselbe Quelle noch einmal, dann die nächste.
+Eine MPEG-TS-Quelle, die 1,5 Sekunden lang nichts liefert, während jemand
+schaut, gilt als hängend. Läuft der Kanal über ein Backup, prüft der Server alle 5 Minuten die
+Hauptquelle und wechselt zurück, sobald sie ein Bild liefert, ohne dass das
+laufende Bild abreißt. Die Zuschauer bleiben bei jedem Wechsel verbunden.
+
+Unter der Tabelle:
+
+| Feld | Wirkung |
+|---|---|
+| **User-Agent der Hauptquelle** | Wird statt des User-Agents des Providers gesendet. Der Import trägt ihn ein, wenn die Playlist einen nennt. Leer = der des Providers. |
+| **Referer der Hauptquelle** | Für Quellen, die nur mit diesem Referer antworten. Wird für Backups nicht gesendet. |
+
+Oben rechts steht der Schalter **Namen mit dem Provider abgleichen**: Benennt
+der Provider den Sender um, zieht der Kanalname nach. Dafür braucht der Kanal
+einen Provider. Jede Änderung landet im **Namensverlauf** des Kanals und lässt
+sich dort mit **Wiederherstellen** zurückholen (dabei wird der Abgleich für den
+Kanal ausgeschaltet). Wie oft das Panel die Namen prüft (Vorgabe: stündlich), stellst du unter
+**Einstellungen › Streaming › Titel-Abgleich** ein.
+
+### 5.2 Details
+
+Der Block ganz oben. Ein Klick auf das Logo öffnet **Aus Logo-Bibliothek
+wählen**.
+
+| Feld | Wirkung |
+|---|---|
+| **Kanalname** | Was Zuschauer in der App sehen. |
+| **Kategorien**, **Bouquets** | Direkt neben dem Namen (Abschnitt 5.3). Das (i) daneben erklärt sie. |
+| **Aktiviert** | Aus = für alle Nutzer ausgeblendet. Erscheint erst nach dem Anlegen. |
+| **Mehr** | Klappt „Slug, Sortierreihenfolge, Notizen“ auf. Bei einem neuen Kanal von selbst offen. |
+| **Slug (URL-ID)** | Unter **Mehr**. Buchstaben, Ziffern, `-` und `_`. Wird aus dem Namen vorgeschlagen und ist nach dem Anlegen nicht mehr änderbar. |
+| **Typ** | Unter **Mehr**. **Live** oder **Film (VOD)**. Nur beim Anlegen wählbar. |
+| **Sortierreihenfolge** | Unter **Mehr**. Niedrigere Zahlen stehen innerhalb einer Kategorie weiter oben. |
+| **Notizen** | Unter **Mehr**. Nur intern, z. B. „Backup am Wochenende prüfen“. |
+
+### 5.3 Kategorien & Bouquets
+
+Beide stehen neben dem Kanalnamen. Ein Kanal kann in mehreren Kategorien sein;
+die markierte ist die **primäre Kategorie**. Unter **Bouquets** wählst du
+Bouquets, die den Kanal direkt enthalten. Bouquets mit Schloss enthalten ihn
+schon über eine seiner Kategorien – das änderst du im Bouquet. Alles dazu im
+Kapitel [Bouquets & Kategorien](./bouquets-und-kategorien.md).
+
+### 5.4 EPG
+
+Unter **EPG-Kanal-ID** trägst du die XMLTV-ID (tvg-id) ein, deren Programm die
+Apps für diesen Kanal zeigen. Die Suche **Guide-Kanäle suchen…** findet sie in
+deinen EPG-Quellen, darunter siehst du das Programm der nächsten Stunden.
+**Zeitversatz** verschiebt das Programm, z. B. um +1:00 h für einen +1-Kanal,
+der das Programm des Originals nutzt.
+
+EPG-Quellen selbst legst du unter **Streams › EPG** an (Kapitel
+[EPG und Logos](./epg-und-logos.md)).
+
+### 5.5 Logo & Darstellung
+
+**Aus Logo-Bibliothek wählen** oder eine **Logo-URL** eintragen. Das Logo
+zeigen die Apps in der Kanalliste. Viele Kanäle auf einmal versorgst du in der
+Liste mit **Logos zuweisen**.
+
+### 5.6 Catch-up
+
+**Catch-up (TV-Archiv)** zeichnet den Kanal rund um die Uhr auf, damit Kunden
+vergangene Sendungen über den EPG ansehen können. Unter **Aufnahmen behalten
+für** wählst du **Aus** oder 1 bis 30 Tage.
+
+Beachte:
+
+- Die Aufnahme läuft dauerhaft und belegt eine Provider-Verbindung, auch wenn
+  niemand zuschaut.
+- Läuft der Kanal, schätzt das Panel den Speicherbedarf pro Tag.
+- Hat der Kanal mehrere Server, nimmt nur einer auf (**Aufgenommen auf**).
+
+#### Wo Catch-up aufgenommen wird
+
+Der **Timeshift-Server** des Kanals nimmt auf. Unter **Aufgenommen auf** steht,
+welcher es ist:
+
+- „{name}, der unter Server › Erweitert des Kanals gewählte Timeshift-Server.“ Du hast
+  ihn unter **Erweitert** in der Karte **Server** gewählt (Abschnitt 5.7).
+- „{name}, automatisch gewählt: der Quell-Server des Kanals, solange er
+  aufnehmen kann.“ Das Panel bleibt bei diesem Server, auch wenn sich die Last
+  verschiebt, damit die Aufnahme nicht wandert.
+- Rot: „{name} kann gerade nicht aufnehmen (offline oder sein Agent ist zu
+  alt): …“ oder „Kein Stream-Server kann diesen Kanal gerade aufnehmen: …“.
+
+Wo die Aufnahmen liegen: im Aufnahmeverzeichnis des Timeshift-Servers, in
+Stücken von 10 Minuten. Die Installation und jedes Agent-Update legen es neben
+der Filmbibliothek des Servers an, auf der Festplatte mit dem meisten freien
+Platz: `/var/lib/iptvos/agent/record` oder `<Festplatte>/iptvos-record` auf
+einer anderen Festplatte. Wird diese Festplatte voll, werden die ältesten
+Aufnahmen zuerst gelöscht. Ohne Aufnahmeverzeichnis (`record.dir`, etwa auf
+einem Server, dessen Agent noch nicht aktualisiert wurde) nimmt der Server
+nicht auf, und das Panel meldet „{channel} wird auf {server} nicht
+aufgenommen: …“.
+
+Was du wissen solltest:
+
+- **Wechselt der Timeshift-Server**, nimmt ab dann der neue Server auf. Die
+  alten Aufnahmen bleiben auf dem bisherigen Server und werden dort weiter
+  abgespielt, bis sie nach den eingestellten Tagen ablaufen. Ein Abruf geht an
+  den Server, dessen Aufnahme den Anfang der Sendung enthält. Ist dieser Server
+  gerade nicht erreichbar, fehlt sein Zeitraum.
+- **Ältere Aufnahmen** löscht der Server in ganzen Stücken, sobald sie älter
+  sind als **Aufnahmen behalten für**. Schaltest du Catch-up aus, bleiben die
+  bisherigen Aufnahmen und laufen genauso ab.
+- **Lücken**: Fehlen der Aufnahme mehr als 3 Sekunden (Quelle weg, Server
+  neu gestartet), entsteht eine Lücke. Player, die Lücken in HLS kennen,
+  springen darüber; andere bekommen für dieses Stück einen Fehler und spielen
+  danach weiter. Beginnt ein Abruf mitten in einer Lücke, bekommt der Player
+  einen Fehler.
+- **Festplatte**: Der Server prüft sie alle 10 Sekunden.
+
+| Belegt | Was passiert | Meldung |
+|---|---|---|
+| ab 85 % | Warnung | „Die Aufnahme-Disk von {server} ist zu {used} % voll ({free} GB frei).“ |
+| ab 92 % oder weniger als 5 GB frei | Die ältesten Aufnahmen, egal welches Kanals, werden gelöscht, bis wieder Platz ist | „… Das älteste Catch-up wird gelöscht.“ |
+| ab 97 % | Die Aufnahme hält an; sie geht weiter, sobald wieder Platz ist. Live-Zuschauer schauen weiter. | „Die Aufnahme-Disk von {server} ist voll …: Die Aufnahme ist angehalten.“ |
+
+Diese Meldungen gehen an deine Benachrichtigungen (Kapitel
+[Einstellungen](./einstellungen.md)), jede einmal, wenn der Zustand 30 Sekunden
+anhält, und wieder, wenn er vorbei ist. Dasselbe gilt für einen Kanal, der
+nicht aufgenommen wird.
+
+#### Minute Delay
+
+Mit **Minute Delay** läuft der Kanal live so viele Minuten versetzt, aus der
+Aufnahme auf seinem Timeshift-Server, z. B. für Zuschauer in einer anderen
+Zeitzone. Das Feld erscheint nur, wenn Catch-up an ist.
+
+1. **Catch-up**: **Aufnahmen behalten für** mindestens 1 Tag.
+2. **Minute Delay**: z. B. `60` Min. 0 heißt aus; höchstens die Catch-up-Tage
+   mal 1440 minus 1.
+3. **Wenn die Aufnahme nicht verfügbar ist**:
+   - **Live zeigen**: „Zuschauer sehen das Live-Bild ohne Versatz, und ein Alarm
+     geht raus.“
+   - **Kanal anhalten**: „Zuschauer sehen kein Bild, bis die Aufnahme wieder da
+     ist, und ein Alarm geht raus.“
+4. **Speichern**.
+
+Zuschauer eines versetzten Kanals gehen nur an den Timeshift-Server. Die
+Aufnahme muss erst so weit zurückreichen: Bis dahin, und wenn 30 Sekunden lang
+nichts in der Aufnahme ankommt, gilt die gewählte Ausweichlösung. Ist der
+Timeshift-Server nicht erreichbar, meldet das Panel „Der Timeshift-Server von
+{channel} ist nicht erreichbar: …“, und „{channel} läuft wieder mit seinem
+Minute Delay.“, wenn es vorbei ist.
+
+### 5.7 Server
+
+Hier legst du fest, welche Stream-Server den Kanal führen und woher jeder ihn
+bekommt (Kapitel [Server](./server.md)). Ein Live-Kanal braucht mindestens
+einen: Ein neuer zeigt die Karte **Server** mit einem Kästchen pro Server (bei
+einer Installation nur mit Main ist Main angehakt) und wird ohne keinen
+gespeichert („Wähle mindestens einen Stream-Server: Ein Kanal ohne Server läuft
+nicht.“); ein Kanal ohne zeigt „Kein Server: Dieser Kanal läuft nicht“. Ein gespeicherter Live-Kanal hat oben
+in der rechten Spalte die Karte **Server**: „Der Quellserver holt vom Anbieter;
+jeder Server darunter holt von dem Server, unter dem er hängt.“ Eigene
+24/7-Kanäle haben sie nicht.
+
+Oben in der Karte wählst du **Ein Quellserver** (Vorgabe: „Eine Verbindung zum
+Anbieter; die anderen Server holen vom Quellserver.“) oder **Mehrere
+Quellserver** („Jeder Server mit Zuschauern verbindet sich selbst mit dem
+Anbieter: Prüfen Sie das Verbindungslimit des Anbieters.“).
+
+Darunter stehen die angehakten Server als Baum:
+
+- Bei **Ein Quellserver** ist der erste der Quellserver und trägt das Etikett
+  **Quelle**. Jeder andere Server hängt unter ihm oder unter einem anderen
+  Server und holt den Kanal von dort. Der Baum ist höchstens 4 Ebenen tief, der
+  Quellserver mitgezählt.
+- Bei **Mehrere Quellserver** trägt jeder angehakte Server das Etikett
+  **Quelle** und holt selbst vom Anbieter; nichts hängt unter einem anderen.
+  Schaltest du zurück, ist der Baum wieder da.
+
+Main trägt das Etikett **Main**, ein nicht verbundener Server **Nicht
+verbunden**, einer, dessen Agent sich noch nicht angemeldet hat, **Wartet**.
+Die nicht angehakten Server folgen unter **Nicht verwendet**; nicht verbundene
+und wartende stehen ausgegraut unter **Nicht verbunden oder wartend**. Ist kein
+Server angehakt, steht dort „Kein Server angehakt: Der Kanal läuft nicht. Hake
+mindestens einen an.“ (Kapitel [Server](./server.md), Abschnitt 7.)
+
+So stellst du den Kanal „Muster Sport 1 HD“ auf drei Server, wobei der dritte
+ihn über den zweiten bekommt:
+
+1. Hake „LB Frankfurt“, den zweiten und den dritten Server an. Ein neu
+   angehakter Server hängt unter dem Quellserver.
+2. Zieh einen Server auf einen anderen, um ihn darunter zu hängen, oder
+   zwischen zwei, um die Reihenfolge zu ändern. Das Menü **…** jedes Servers
+   kann dasselbe mit der Tastatur: **Zum Quellserver machen**, **Nach oben**,
+   **Nach unten**, **Von {name} holen** (unter den Server darüber) und **Unter
+   {name} herausnehmen**.
+3. **Speichern** unten im Editor. Die Server werden mit dem übrigen Kanal
+   gespeichert; **Verwerfen** nimmt auch eine Änderung in dieser Karte zurück.
+
+Die Reihenfolge zählt: „Ist der Quellserver nicht verbunden, übernimmt der
+nächste Server im Baum.“ Unter dem Baum steht eine Zeile: „Quelle zurzeit auf
+{name} · Verbindungen zum Anbieter: {n}“. Liegt die Netzwerkkarte des
+Quellservers über 90 %, kommt „Die Netzwerkkarte des Quellservers liegt über
+90 %.“ dazu. Ist kein angehakter Server erreichbar, steht dort „Kein Server der
+Liste ist erreichbar: Der Kanal startet nicht.“
+
+Ist nur ein Server angehakt, bekommen alle Zuschauer den Kanal von ihm; die
+anderen Server führen den Kanal dann nicht.
+
+Darunter zeigt der Kasten **Zurzeit** den Plan, der gerade gilt („Wer vom
+Anbieter liest und wer von wem holt, so wie das Panel es gerade geplant hat.“):
+jeden Server, der den Kanal jetzt führt, jeweils unter dem Server, von dem er
+holt. Der Quellserver trägt **Der Anbieter**, ein Server darunter nennt den
+Server, von dem er holt, und einer, dessen Server nicht erreichbar ist, trägt
+**Der Anbieter (sein Server ist nicht erreichbar)**: Er liest den Anbieter
+selbst, bis das Panel neu plant, so schauen seine Zuschauer weiter. Der Server,
+der den Kanal aufzeichnet, trägt **Zeichnet auf**.
+
+Die Server vieler Live-Kanäle auf einmal änderst du mit **Server** in der
+Massenbearbeitung (Kapitel
+[Massenbearbeitung & Werkzeuge](./massenbearbeitung-und-werkzeuge.md)).
+
+#### Erweitert
+
+Ein Klick auf **Erweitert** klappt den Rest auf. Der Bereich ist von selbst
+offen, wenn hier etwas nicht auf der Vorgabe steht:
+
+| Feld | Wirkung |
+|---|---|
+| **Zuschauerverteilung** | **Wie unter Einstellungen › Streaming**, **Nach freier Kapazität** oder **Der Reihe nach** (Kapitel [Server](./server.md), Abschnitt 7). |
+| **Timeshift-Server** | Wo Catch-up aufgenommen wird (Abschnitt 5.6): **Automatisch** oder ein angehakter Server. |
+| **Vorschaubild-Server** | **Automatisch** oder ein angehakter Server. |
+
+### 5.8 Status und Info
+
+Bei einem vorhandenen Kanal zeigt die rechte Spalte:
+
+- **Status**: Zuschauer, Laufzeit, Video- und Tonwerte, Traffic, Qualität,
+  **Ausfälle**, warum der letzte Start auf welchem Server fehlschlug, und
+  **Vorschau ansehen**.
+- **Info**: ID (`stream_id`), Erstellt, Provider und die **Wiedergabe-URLs
+  (XC)** des Kanals, z. B. `/live/USER/PASS/123.ts`.
+
+> **Zur Vorschau:** Sie zählt nicht als Line-Verbindung. Ist der Kanal im
+> Leerlauf, wird er gestartet und belegt eine Provider-Verbindung, solange du
+> zusiehst. Manche Codecs kann der Browser nicht abspielen; die Apps der
+> Zuschauer bekommen trotzdem jede Spur.
+
+**Die Vorschau meldet „Dieses Panel läuft über HTTPS, die Wiedergabeadresse des
+Stream-Servers ist aber einfaches HTTP …“.** Der Browser lädt kein HTTP-Video in
+eine HTTPS-Seite, darum versucht es die Vorschau gar nicht erst. Klicke auf
+**Wiedergabe-Domain festlegen**: Trage unter **Einstellungen › Streaming** in
+der Karte **Wiedergabe-Zertifikat** eine **Wiedergabe-Domain** ein (Kapitel
+[Einstellungen](./einstellungen.md), Abschnitt 6.3). Die Stream-Server bekommen dann ein
+Zertifikat und spielen über HTTPS ab. Player und Apps sind davon nicht
+betroffen.
+
+---
+
+## 6. Häufige Fragen
+
+**Ich habe einen Kanal gestoppt. Warum kommt er nicht wieder?**
+**Stoppen** hält einen Kanal gestoppt, bis du **Starten** oder **Neu starten**
+drückst, auch für Zuschauer. Suche in der Liste nach **Gestoppt**.
+
+**Ein Kanal steht auf „Ausgefallen“.**
+Fahre mit der Maus über den Status: Dort steht der Grund. Prüfe die Quelle
+(**Quelle prüfen**), ersetze sie (**Quelle aus Providern ersetzen…**) oder gib
+dem Kanal ein Backup.
+
+**Kanäle starten nicht, obwohl die Quelle funktioniert.**
+Oft sind die Verbindungen des Providers belegt. Sieh auf der Provider-Seite
+nach, wie viele Verbindungen in Gebrauch sind.
+
+**Warum ist „Scannen“ ausgegraut?**
+Nur gespeicherte Zeilen lassen sich scannen. Speichere zuerst.
+
+**Kann ich den Slug später ändern?**
+Nein. Er ist Teil jeder Stream-Adresse. Brauchst du einen anderen, lege einen neuen Kanal an.
+
+**Mein Kanal stoppt, wenn niemand schaut.**
+So ist es gedacht: Die Stream-Server starten jeden Kanal mit seinem ersten Zuschauer und stoppen ihn 60 Sekunden nach dem letzten (Abschnitt 2). Nur Kanäle mit Catch-up laufen ständig.
+
+**Catch-up ist an, aber es gibt keine Aufnahmen.**
+Sieh unter **Catch-up** nach, was bei **Aufgenommen auf** steht, und in deinen
+Benachrichtigungen, ob „… wird auf … nicht aufgenommen“ gemeldet wurde
+(Abschnitt 5.6).
+
+**Der Kanal läuft über ein Backup. Wie komme ich zurück zur Hauptquelle?**
+Beim nächsten Start nimmt er wieder die Hauptquelle. Du kannst ihn dafür
+**Neu starten**. Der Server prüft die Hauptquelle außerdem alle 5 Minuten und
+kehrt von selbst zurück.

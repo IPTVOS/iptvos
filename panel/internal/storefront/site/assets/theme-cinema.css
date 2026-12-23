@@ -1,0 +1,49 @@
+
+/* ---- cinema: an evening in front of the screen. Dark, a wall of posters
+   behind the headline, condensed capitals, plans as tickets. ---- */
+[data-theme=cinema] h1,[data-theme=cinema] h2,[data-theme=cinema] .sf-plan-name,[data-theme=cinema] .sf-brand-name{text-transform:uppercase;letter-spacing:.02em;font-weight:600}
+[data-theme=cinema] .sf-head{position:sticky;top:0;background:color-mix(in srgb,var(--sf-bg) 82%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid color-mix(in srgb,var(--sf-fg) 9%,transparent)}
+[data-theme=cinema] .sf-nav li a{font-family:var(--sf-font-h);text-transform:uppercase;letter-spacing:.08em;font-size:.95rem;font-weight:500}
+@media (min-width:60rem){.ci-nav ul{margin-inline:auto}}
+.ci-hero{min-height:min(46rem,82vh);display:flex;align-items:flex-end;overflow:hidden;isolation:isolate}
+.ci-wall{position:absolute;inset:-18% -12%;z-index:-2;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.75rem;transform:rotate(-7deg);opacity:.6}
+.ci-wall img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:calc(var(--sf-radius)*.8);background:var(--sf-surface)}
+.ci-wall img:nth-child(odd){transform:translateY(2.5rem)}
+@media (max-width:48rem){.ci-wall{grid-template-columns:repeat(3,minmax(0,1fr));inset:-10% -25%}}
+.ci-hero-img{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover}
+.ci-hero-glow{position:absolute;inset:0;z-index:-2;background:radial-gradient(60rem 30rem at 85% 10%,color-mix(in srgb,var(--sf-primary) 38%,transparent),transparent 70%),radial-gradient(40rem 26rem at 10% 90%,color-mix(in srgb,var(--sf-accent) 22%,transparent),transparent 70%)}
+.ci-hero-shade{position:absolute;inset:0;z-index:-1;background:linear-gradient(to top,var(--sf-bg) 4%,color-mix(in srgb,var(--sf-bg) 72%,transparent) 48%,color-mix(in srgb,var(--sf-bg) 35%,transparent)),linear-gradient(to right,color-mix(in srgb,var(--sf-bg) 85%,transparent),transparent 75%)}
+.ci-hero-in{padding-block:8rem clamp(3rem,7vw,5.5rem)}
+.ci-hero .sf-hero-title{font-size:clamp(2.6rem,1.2rem + 6.4vw,6rem);line-height:1;max-width:14ch}
+.ci-hero .sf-hero-sub{color:color-mix(in srgb,var(--sf-fg) 82%,transparent)}
+.ci-hero .sf-badges{color:color-mix(in srgb,var(--sf-fg) 75%,transparent);text-transform:uppercase;letter-spacing:.1em;font-size:.8rem}
+[data-theme=cinema] .sf-sec:nth-of-type(even):not(.sf-hero){background:var(--sf-surface)}
+[data-theme=cinema] .sf-sec:nth-of-type(even) .sf-plan,[data-theme=cinema] .sf-sec:nth-of-type(even) .sf-device,[data-theme=cinema] .sf-sec:nth-of-type(even) .sf-review,[data-theme=cinema] .sf-sec:nth-of-type(even) .sf-post-card{background:var(--sf-bg)}
+[data-theme=cinema] .sf-h2::after{content:"";display:block;width:3.5rem;height:3px;margin-top:.8rem;background:var(--sf-primary)}
+[data-theme=cinema] .sf-h2--small::after,[data-theme=cinema] .sf-cta-box .sf-h2::after{display:none}
+/* a plan is a ticket: the price on a stub behind a perforation */
+.ci-plan{padding:0;gap:0;overflow:hidden;border-color:color-mix(in srgb,var(--sf-fg) 12%,transparent)}
+.ci-plan>*{margin-inline:1.6rem}
+.ci-plan-top{padding-top:1.6rem;display:grid;gap:.5rem;min-height:6.5rem;align-content:start;justify-items:start}
+.ci-plan-stub{position:relative;margin:1.25rem 0;padding:1.25rem 1.6rem;border-block:2px dashed color-mix(in srgb,var(--sf-fg) 22%,transparent)}
+.ci-plan-stub::before,.ci-plan-stub::after{content:"";position:absolute;top:50%;width:1.4rem;height:1.4rem;margin-top:-.7rem;border-radius:50%;background:var(--sf-bg);box-shadow:0 0 0 1px color-mix(in srgb,var(--sf-fg) 12%,transparent)}
+.ci-plan-stub::before{left:-.7rem}
+.ci-plan-stub::after{right:-.7rem}
+[data-theme=cinema] .sf-sec:nth-of-type(even) .ci-plan-stub::before,[data-theme=cinema] .sf-sec:nth-of-type(even) .ci-plan-stub::after{background:var(--sf-surface)}
+.ci-plan .sf-price-eq{margin-top:.35rem}
+.ci-plan .sf-plan-points{margin-bottom:1.25rem}
+.ci-plan .sf-btn{width:auto;margin-bottom:1.6rem}
+.ci-plan .sf-fine{margin:-.9rem 1.6rem 1.4rem}
+.ci-plan.is-featured{border-color:var(--sf-primary);box-shadow:0 0 0 1px var(--sf-primary),0 20px 60px -20px color-mix(in srgb,var(--sf-primary) 55%,transparent)}
+[data-theme=cinema] .sf-stats{border-block:1px solid color-mix(in srgb,var(--sf-fg) 10%,transparent)}
+[data-theme=cinema] .sf-stat dd{color:var(--sf-accent)}
+[data-theme=cinema] .sf-logos-list li{background:color-mix(in srgb,var(--sf-fg) 92%,var(--sf-bg))}
+[data-theme=cinema] .sf-cta-box{position:relative;background:linear-gradient(120deg,var(--sf-primary),color-mix(in srgb,var(--sf-primary) 60%,#000));padding-block:clamp(2.5rem,5vw,3.75rem)}
+[data-theme=cinema] .sf-cta-box::before,[data-theme=cinema] .sf-cta-box::after{content:"";position:absolute;left:0;right:0;height:.7rem;background:repeating-linear-gradient(90deg,transparent 0 .6rem,color-mix(in srgb,var(--sf-primary-fg) 35%,transparent) .6rem 1.3rem);opacity:.6}
+[data-theme=cinema] .sf-cta-box::before{top:.5rem}
+[data-theme=cinema] .sf-cta-box::after{bottom:.5rem}
+.ci-foot{position:relative;overflow:hidden;background:#000;color:#e4e4e7;padding-block:3.5rem 2rem;--sf-muted:#a1a1aa;--sf-line:#27272a}
+.ci-foot-mark{font:700 clamp(4rem,17vw,14rem)/.8 var(--sf-font-h);text-transform:uppercase;white-space:nowrap;color:rgb(255 255 255/.05);margin:0 0 -1.5rem -.05em;user-select:none}
+.ci-foot-cols{position:relative;display:grid;gap:2.5rem;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))}
+.ci-foot-about p{color:var(--sf-muted);margin-top:.9rem;max-width:22rem}
+.ci-foot-end{margin-top:3rem;padding-top:1.25rem;border-top:1px solid var(--sf-line)}

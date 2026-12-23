@@ -1,0 +1,389 @@
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Check, ChevronLeft, ChevronRight, CircleAlert, Clapperboard, Eye, HardDrive, Inbox, LayoutGrid, Library, List, LoaderCircle, RefreshCw,
+  Rows3, Star, Tv } from 'lucide-react';
+import { api } from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
+import { useAuth } from '../../lib/auth';
+import { fmtBytes, fmtRelative } from '../../lib/format';
+import { useLibraries, useTMDBStatus, useInbox } from '../../lib/queries';
+import type { Title, TitleSource, TitleState } from '../../lib/types';
+import {
+  Alert, Badge, BulkBar, Button, buttonClass, Card, EmptyState, Modal, PageHeader, RefreshButton, SearchInput, Segmented, Select, Skeleton, StatCard, Toolbar, cn,
+  useToast } from '../../components/ui';
+import { Poster, resLabel } from '../vod/VODPage';
+import { VodGaps } from './VodOsPage';
+import { CategoryLine, Languages, PlayButton, PlayModal, streamLine } from './TitlePlaces';
+import { MetadataMenu, MetadataProgress } from './MetadataScan';
+
+export const titlePath = (kind: 'movie' | 'series', lib: number, tmdb: number) => `/${kind === 'movie' ? 'movies' : 'series'}/${lib}/${tmdb}`;
+const linkOf = (it: Title) => (it.stream_id ? `/channels/${it.stream_id}` : it.tmdb_id > 0 ? titlePath(it.kind, it.library_id, it.tmdb_id) : it.item_id ? `/vod/${it.item_id}` : `/${it.kind === 'movie' ? 'movies' : 'series'}`); // no item and no TMDB id: nothing of its own to open
+
+type Stats = {
+  titles: number; in_library: number; files: number; bytes: number; episodes: number;
+  res: Record<string, number>; servers: { node_id: number; name: string; files: number; bytes: number }[];
+};
+
+// The source filter (#516): on the servers, or played from a URL elsewhere (remote, XUI, provider, M3U).
+const SOURCES = ['files', 'external'] as const;
+
+/** Where a title comes from: one list for every movie and series, two badges (#516). A title on the
+ *  servers stands out (green, a disk); every other plays from a URL elsewhere ("M3U"). The tooltip
+ *  names the exact source (remote library, XUI import, the provider, a playlist). */
+export function SourceBadge({ source, provider, overlay }: { source: TitleSource; provider?: string; overlay?: boolean }) {
+  const { t } = useI18n();
+  const local = source === 'files';
+  const label = t(local ? 'admin.t_src_files' : 'admin.t_src_external');
+  const hint = (local ? '' : `${provider || t(`admin.t_src_${source}`)}: `) + t(`admin.t_src_${source}_hint`);
+  if (overlay) {
+    return (
+      <span className={cn('inline-flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white', local && 'ring-1 ring-success')} title={hint}>
+        {local && <HardDrive className="size-3 text-success" aria-hidden />}{label}
+      </span>
+    );
+  }
+  return <span title={hint}><Badge tone={local ? 'success' : 'neutral'}>{local && <HardDrive className="size-3" aria-hidden />}{label}</Badge></span>;
+}
+
+/** Lines watching a title right now (an episode counts for its series). */
+function Watching({ n, overlay }: { n?: number; overlay?: boolean }) {
+  const { t } = useI18n();
+  if (!n) return overlay ? null : <span className="text-muted">–</span>;
+  return (
+    <span title={t('admin.t_watching_now', { n })} aria-label={t('admin.t_watching_now', { n })}
+      className={cn('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular',
+        overlay ? 'bg-success text-white' : 'bg-success-soft text-success')}>
+      <Eye className="size-3" />{n}
+    </span>
+  );
+}
+
+/** The episodes of a series with a file. */
+function EpisodeBar({ it }: { it: Title }) {
+  const { t } = useI18n();
+  if (it.kind !== 'series') return null;
+  return <span className="text-xs text-muted">{it.episodes > 0 ? t('admin.n_episodes', { n: it.episodes }) : '–'}</span>;
+}
+
+export function Tile({ it, selected, onToggle, selecting }: { it: Title; selected: boolean; onToggle: () => void; selecting: boolean }) {
+  const { t } = useI18n();
+  const inLib = it.files > 0;
+  return (
+    <div className="group relative space-y-1.5">
+      <Link to={linkOf(it)} className="block" onClick={(e) => { if (selecting) { e.preventDefault(); onToggle(); } }}>
+        <div className={cn('relative rounded-md', selected && 'ring-2 ring-primary ring-offset-2 ring-offset-surface')}>
+          <Poster item={it} className={cn('transition-transform group-hover:scale-[1.02] group-hover:shadow-pop', !inLib && 'opacity-70 saturate-50')} />
+          <div className="absolute top-1.5 left-9 flex flex-wrap gap-1">
+            {inLib && resLabel(it.max_resolution) && <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">{resLabel(it.max_resolution)}</span>}
+            {!inLib && <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">{t('admin.t_not_in_library')}</span>}
+            {(it.stream?.languages.length ?? 0) > 1 && <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white" title={it.stream?.languages.join(', ').toUpperCase()}>{t('admin.tp_multi', { n: it.stream?.languages.length ?? 0 })}</span>}
+          </div>
+          <div className="absolute top-1.5 right-1.5 flex flex-col items-end gap-1">
+            <Watching n={it.viewers} overlay />
+            {it.no_match && <span className="rounded-full bg-danger p-1 text-white" title={t('admin.unmatched_titles_tab')}><CircleAlert className="size-3" /></span>}
+            {it.requests > 0 && <span className="rounded-full bg-warning px-1.5 py-0.5 text-[10px] font-semibold text-white" title={t('admin.t_requests', { n: it.requests })}><Inbox className="inline size-3" /> {it.requests}</span>}
+          </div>
+          <div className="absolute right-1.5 bottom-1.5"><SourceBadge source={it.source} provider={it.provider} overlay /></div>
+        </div>
+      </Link>
+      {!it.stream_id && <button type="button" onClick={onToggle} aria-label={t('admin.select')} aria-pressed={selected}
+        className={cn('absolute top-1.5 left-1.5 flex size-6 items-center justify-center rounded-md border transition-opacity',
+          selected ? 'border-primary bg-primary text-white opacity-100' : 'border-white/70 bg-black/40 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+          selecting && 'opacity-100')}>
+        {selected && <Check className="size-3.5" strokeWidth={3} />}
+      </button>}
+      <div className="min-w-0">
+        <Link to={linkOf(it)} className="block truncate text-[13px] font-medium text-text hover:text-primary" title={it.title}>{it.title}</Link>
+        <div className="flex items-center gap-1.5 text-xs text-muted">
+          {it.year && <span>{it.year}</span>}
+          {it.rating > 0 && <span className="flex items-center gap-0.5"><Star className="size-3 fill-current text-warning" />{it.rating.toFixed(1)}</span>}
+          {it.kind === 'series' && it.episodes > 0 && <span>{t('admin.n_episodes', { n: it.episodes })}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<string>; toggle: (k: string) => void; toggleAll: () => void }) {
+  const { t, lang } = useI18n();
+  const [play, setPlay] = useState<Title | null>(null);
+  const all = rows.some((r) => !r.stream_id) && rows.every((r) => r.stream_id || sel.has(r.key));
+  const series = rows[0]?.kind === 'series';
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[1140px] text-[13px]">
+        <thead><tr className="border-b border-border text-left text-xs text-muted">
+          <th className="w-10 px-3 py-2"><input type="checkbox" checked={all} onChange={toggleAll} aria-label={t('admin.select_page')} className="accent-[var(--color-primary)]" /></th>
+          <th className="py-2 pr-3 font-medium">{t('admin.col_title')}</th>
+          <th className="py-2 pr-3 font-medium">{t('admin.tp_categories')}</th>
+          <th className="py-2 pr-3 font-medium">{t('admin.nav_bouquets')}</th>
+          {series && <th className="w-32 py-2 pr-3 font-medium">{t('admin.episodes')}</th>}
+          <th className="py-2 pr-3 font-medium">{t('admin.tp_stream')}</th>
+          <th className="py-2 pr-3 font-medium">{t('admin.tp_servers')}</th>
+          <th className="py-2 pr-3 text-right font-medium">{t('admin.size')}</th>
+          <th className="py-2 pr-3 text-right font-medium">{t('admin.col_viewers')}</th>
+          <th className="py-2 pr-3 font-medium">{t('admin.status')}</th>
+          <th className="py-2 pr-3 font-medium">{t('admin.t_added')}</th>
+          <th className="w-10 py-2 pr-3" />
+        </tr></thead>
+        <tbody>
+          {rows.map((it) => {
+            const st = streamLine(it.stream);
+            return (
+              <tr key={it.key} className={cn('border-b border-border align-top last:border-0 hover:bg-surface-2', sel.has(it.key) && 'bg-primary-soft/40')}>
+                <td className="px-3 py-2">{!it.stream_id && <input type="checkbox" checked={sel.has(it.key)} onChange={() => toggle(it.key)} aria-label={it.title} className="accent-[var(--color-primary)]" />}</td>
+                <td className="max-w-64 py-2 pr-3">
+                  <Link to={linkOf(it)} className="font-medium text-text hover:text-primary">{it.title}</Link>{it.year && <span className="ml-1.5 text-muted">{it.year}</span>}
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted"><SourceBadge source={it.source} provider={it.provider} />
+                    {/* where it plays from (#523): the main server or its load balancers */}
+                    {it.library_name || it.provider}{it.rating > 0 && <> · <Star className="inline size-3 fill-current text-warning" /> {it.rating.toFixed(1)}</>}</div>
+                </td>
+                <td className="max-w-56 py-2 pr-3"><CategoryLine cats={it.categories} /></td>
+                <td className="max-w-40 py-2 pr-3">
+                  {it.bouquets?.length ? <span className="block truncate text-text-2" title={it.bouquets.map((b) => b.name).join('\n')}>
+                    {it.bouquets[0].name}{it.bouquets.length > 1 && <span className="text-muted"> {t('admin.tp_more', { n: it.bouquets.length - 1 })}</span>}
+                  </span> : it.item_id ? <span className="text-xs text-warning">{t('admin.tp_no_bouquet')}</span> : <span className="text-muted">–</span>}
+                </td>
+                {series && <td className="py-2 pr-3"><EpisodeBar it={it} /></td>}
+                <td className="py-2 pr-3">
+                  {it.files > 0 && it.item_id ? <>
+                    <span className="flex items-center gap-1.5">{(resLabel(it.max_resolution) || it.source === 'files') && <Badge tone="info">{resLabel(it.max_resolution) || 'SD'}</Badge>}<span className="text-xs text-text-2">{st.video || (it.source !== 'files' && !resLabel(it.max_resolution) ? '–' : '')}</span></span>
+                    <Languages s={it.stream} />
+                  </> : <span className="text-muted">–</span>}
+                </td>
+                <td className="py-2 pr-3 text-xs text-text-2">{it.stream?.servers?.join(', ') || '–'}</td>
+                <td className="py-2 pr-3 text-right tabular text-text-2">{it.bytes > 0 ? fmtBytes(it.bytes) : '–'}</td>
+                <td className="py-2 pr-3 text-right"><Watching n={it.viewers} /></td>
+                <td className="py-2 pr-3">
+                  <span className="flex flex-wrap items-center gap-1">
+                    {it.files > 0 ? <Badge tone="success" dot>{t('admin.in_library')}</Badge> : null}
+                    {it.no_match && <Badge tone="danger">{t('admin.t_state_nomatch')}</Badge>}
+                  </span>
+                </td>
+                <td className="py-2 pr-3 text-text-2">{it.added_at ? fmtRelative(it.added_at, lang) : '–'}</td>
+                <td className="py-1 pr-3">{it.item_id && it.files > 0 && <PlayButton label={t('admin.tp_play')} onClick={() => setPlay(it)} />}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {play?.item_id && <PlayModal itemId={play.item_id} title={play.title} onClose={() => setPlay(null)} />}
+    </div>
+  );
+}
+
+type BulkAction = 'refresh';
+
+/** One action on the selected titles. */
+function BulkDrawer({ kind, keys, action, onClose, onDone }: {
+  kind: 'movie' | 'series'; keys: string[]; action: BulkAction; onClose: () => void; onDone: () => void;
+}) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ done: number; failed: number; errors: string[] }>('POST', '/api/admin/titles/bulk',
+        { kind, keys, action });
+      toast(r.failed ? t('admin.t_bulk_partial', { done: r.done, failed: r.failed, error: r.errors[0] ?? '' }) : t('admin.t_bulk_done', { n: r.done }), r.failed ? 'error' : 'success');
+      onDone();
+      onClose();
+    } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} onSubmit={go} width={520} title={t(`admin.t_bulk_${action}`)} description={t('admin.t_bulk_selected', { n: keys.length })}
+      footer={<><Button onClick={onClose}>{t('admin.cancel')}</Button><Button type="submit" variant="primary" loading={busy}>{t(`admin.t_bulk_${action}`)}</Button></>}>
+      {null}
+    </Modal>
+  );
+}
+
+const PER_PAGE = [24, 48, 96, 200];
+
+/** Movies or Series: the libraries and VOD streams of one kind together – numbers, filters, grid or table, and actions on many at once. */
+export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
+  const { t } = useI18n();
+  const { canWrite, canSee, isStaff } = useAuth();
+  const qc = useQueryClient();
+  const libs = useLibraries();
+  const tmdb = useTMDBStatus();
+  const inbox = useInbox();
+  const own = (libs.data ?? []).filter((l) => l.kind === kind);
+  const [params, setParams] = useSearchParams();
+  const libraryId = Number(params.get('library')) || 0;
+  const nodeId = Number(params.get('server')) || 0;
+  const debounced = params.get('q') ?? '';
+  const state = (params.get('state') || 'all') as TitleState;
+  const res = params.get('res') ?? '';
+  const source = (SOURCES as readonly string[]).includes(params.get('source') ?? '') ? params.get('source')! : ''; // an old link (?source=stream, =m3u) shows every source
+  const sort = params.get('sort') || 'added';
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  const [perPage, setPerPage] = useState(() => { try { return Number(localStorage.getItem('titles.per_page')) || 48; } catch { return 48; } });
+  const [view, setView] = useState<'grid' | 'table'>(() => { try { return (localStorage.getItem('titles.view') as 'grid' | 'table') || 'grid'; } catch { return 'grid'; } });
+  const [q, setQ] = useState(debounced);
+  const [sel, setSel] = useState<Map<string, Title>>(new Map());
+  const [bulk, setBulk] = useState<BulkAction | null>(null);
+  const nomatch = (kind === 'movie' ? inbox.data?.nomatch_movies : inbox.data?.nomatch_series) ?? 0;
+  const update = (patch: Record<string, string>) => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    for (const [k, v] of Object.entries(patch)) { if (v) next.set(k, v); else next.delete(k); }
+    return next;
+  }, { replace: true });
+  useEffect(() => {
+    const h = setTimeout(() => { if (q !== debounced) update({ q, page: '' }); }, 250);
+    return () => clearTimeout(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+  useEffect(() => { setSel(new Map()); }, [kind]);
+  const scope = { kind, library_id: String(libraryId), node_id: String(nodeId) };
+  const list = useQuery({
+    queryKey: ['titles', kind, libraryId, nodeId, debounced, state, source, res, sort, page, perPage],
+    queryFn: () => api<{ titles: Title[]; total: number; per_page: number; counts: Record<string, number> }>('GET',
+      `/api/admin/titles?${new URLSearchParams({ ...scope, q: debounced, state, source, res, sort, page: String(page), per_page: String(perPage) })}`),
+    placeholderData: (prev) => prev,
+    refetchInterval: 15_000,
+  });
+  const stats = useQuery({ queryKey: ['titles-stats', kind, libraryId, nodeId], queryFn: () => api<Stats>('GET', `/api/admin/titles/stats?${new URLSearchParams(scope)}`), refetchInterval: 60_000 });
+  const data = list.data;
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.per_page)) : 1;
+  const c = data?.counts;
+  const st = stats.data;
+  const title = t(kind === 'movie' ? 'admin.nav_movies' : 'admin.nav_series');
+  // VOD streams are not picked for the bulk actions
+  const toggle = (it: Title) => { if (!it.stream_id) setSel((m) => { const n = new Map(m); if (n.has(it.key)) n.delete(it.key); else n.set(it.key, it); return n; }); };
+  const rows = data?.titles ?? [];
+  const pickable = rows.filter((r) => !r.stream_id); // VOD streams are managed under Streams › VOD streams
+  const toggleAll = () => setSel((m) => {
+    const n = new Map(m);
+    const all = pickable.every((r) => n.has(r.key));
+    for (const r of pickable) { if (all) n.delete(r.key); else n.set(r.key, r); }
+    return n;
+  });
+  const done = () => { setSel(new Map()); ['titles', 'titles-stats', 'vod-libraries'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); };
+  // no library of the kind: the setup hint, unless VOD streams fill the movies
+  if (libs.data && own.length === 0 && (kind === 'series' || (c !== undefined && !c['source:stream']))) {
+    return <><PageHeader title={title} /><Card><EmptyState icon={<Library />} title={t(kind === 'movie' ? 'admin.t_no_movie_library' : 'admin.t_no_series_library')} description={t('admin.vod_setup_hint')}
+      action={<Link to="/libraries" className={buttonClass({ variant: 'primary' })}>{t('admin.nav_libraries')}</Link>} /></Card></>;
+  }
+  const states: TitleState[] = kind === 'series'
+    ? ['all', 'library', 'empty', 'nomatch']
+    : ['all', 'library', 'nomatch'];
+  return (
+    <>
+      <PageHeader title={title} description={t(kind === 'movie' ? 'admin.t_movies_sub' : 'admin.t_series_sub')}
+        actions={<><RefreshButton keys={['titles', 'titles-stats', 'libraries']} />
+          {/* the VOD streams' own page (no menu entry since #450): what stays a stream, and its bulk actions – provider, servers */}
+          {kind === 'movie' && isStaff && canSee('/vod-streams') && <Link to="/vod-streams" className={buttonClass({ variant: 'secondary' })}>{t('admin.nav_vod_streams')}</Link>}
+          {canWrite && <MetadataMenu kind={kind} disabled={tmdb.data !== undefined && !tmdb.data.configured} />}</>} />
+      <VodGaps />
+      <MetadataProgress kind={kind} canStop={canWrite} configured={tmdb.data?.configured === true} />
+      {/* only what TMDB found nothing for needs a hand: open it and pick the right title */}
+      {nomatch > 0 && state !== 'nomatch' && (
+        <Alert tone="warning" className="mb-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="flex-1">{t('admin.t_nomatch_notice', { n: nomatch.toLocaleString() })}</span>
+            <Button size="sm" onClick={() => update({ state: 'nomatch', page: '' })}>{t('admin.t_nomatch_show')}</Button>
+          </div>
+        </Alert>
+      )}
+      <div className="mb-4 grid grid-cols-2 gap-5 md:grid-cols-4">
+        <StatCard icon={kind === 'movie' ? <Clapperboard /> : <Tv />} accent="orange" loading={!st} label={t(kind === 'movie' ? 'admin.nav_movies' : 'admin.nav_series')}
+          value={(st?.in_library ?? 0).toLocaleString()} />
+        {kind === 'series'
+          ? <StatCard icon={<Rows3 />} accent="blue" loading={!st} label={t('admin.episodes')} value={(st?.episodes ?? 0).toLocaleString()} />
+          : <StatCard icon={<Rows3 />} accent="blue" loading={!st} label={t('admin.t_quality')} value={`${(st?.res['2160'] ?? 0).toLocaleString()} 4K`}
+            sub={st && `${(st.res['1080'] ?? 0).toLocaleString()} 1080p · ${(st.res['720'] ?? 0).toLocaleString()} 720p · ${(st.res['sd'] ?? 0).toLocaleString()} SD`} />}
+        <StatCard icon={<HardDrive />} accent="teal" loading={!st} label={t('admin.size')} value={fmtBytes(st?.bytes ?? 0)} sub={st && t('admin.t_stat_files', { n: st.files.toLocaleString() })} />
+        <StatCard icon={<HardDrive />} accent="violet" loading={!st} label={t('admin.t_stat_servers')} value={st?.servers.length ?? 0}
+          sub={st && (st.servers.map((x) => `${x.name} ${fmtBytes(x.bytes)}`).join(' · ') || '–')} />
+      </div>
+      {own.length > 1 && (
+        <div className="mb-4 flex flex-wrap gap-2">
+          {[{ id: 0, name: t('admin.filter_all') }, ...own].map((l) => (
+            <button key={l.id} type="button" aria-pressed={l.id === libraryId} onClick={() => update({ library: l.id ? String(l.id) : '', page: '' })}
+              className={cn('flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
+                l.id === libraryId ? 'border-primary bg-primary-soft text-primary' : 'border-border text-text-2 hover:bg-surface-2')}>
+              {kind === 'movie' ? <Clapperboard className="size-3.5" /> : <Tv className="size-3.5" />}{l.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <Card>
+        <div className="space-y-3 border-b border-border p-3">
+          <Toolbar>
+            <SearchInput value={q} onChange={setQ} placeholder={t('admin.search')} className="w-full sm:w-64" />
+            <Select value={res} onChange={(e) => update({ res: e.target.value, page: '' })} aria-label={t('admin.t_quality')} className="w-full sm:w-36">
+              <option value="">{t('admin.t_any_quality')}</option><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="sd">SD</option>
+            </Select>
+            <Select value={source} onChange={(e) => update({ source: e.target.value, page: '' })} aria-label={t('admin.t_source')} className="w-full sm:w-44">
+              <option value="">{t('admin.t_any_source')}</option>
+              {SOURCES.map((s) => (
+                <option key={s} value={s}>{t(`admin.t_src_${s}`)}{c?.[`source:${s}`] !== undefined ? ` (${c[`source:${s}`].toLocaleString()})` : ''}</option>
+              ))}
+            </Select>
+            <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+              <Select value={sort} onChange={(e) => update({ sort: e.target.value === 'added' ? '' : e.target.value, page: '' })} aria-label={t('admin.sort')} className="min-w-0 flex-1 sm:w-44">
+                <option value="added">{t('admin.sort_added')}</option><option value="title">{t('admin.sort_title')}</option>
+                <option value="year">{t('admin.sort_year')}</option><option value="rating">{t('admin.sort_rating')}</option>
+                <option value="size">{t('admin.t_sort_size')}</option>
+              </Select>
+              <Segmented size="sm" value={view} onChange={(v) => { setView(v); try { localStorage.setItem('titles.view', v); } catch { /* private mode */ } }}
+                options={[{ value: 'grid', label: <LayoutGrid className="size-4" aria-label={t('admin.t_view_grid')} /> }, { value: 'table', label: <List className="size-4" aria-label={t('admin.t_view_table')} /> }]} />
+            </div>
+          </Toolbar>
+          <div className="overflow-x-auto">
+            <Segmented size="sm" value={state} onChange={(v) => update({ state: v === 'all' ? '' : v, page: '' })}
+              options={states.map((s) => ({ value: s, label: t(`admin.t_state_${s}`), count: c?.[s] }))} />
+          </div>
+        </div>
+        {canWrite && rows.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2 text-xs text-text-2">
+            <button type="button" className="font-medium text-primary hover:underline" onClick={toggleAll}>{pickable.length > 0 && pickable.every((r) => sel.has(r.key)) ? t('admin.t_unselect_page') : t('admin.select_page')}</button>
+            {sel.size > 0 && <span>{t('admin.t_bulk_selected', { n: sel.size })}</span>}
+          </div>
+        )}
+        <div className={view === 'grid' ? 'p-4' : ''}>
+          {tmdb.data?.configured === false && (
+            <Alert tone="warning" className="m-4">{t('admin.tmdb_needed')} <Link to="/settings#integrations" className="font-medium text-primary hover:underline">{t('admin.tmdb_configure_link')}</Link></Alert>
+          )}
+          {list.isLoading && (
+            <div className="grid grid-cols-2 gap-4 p-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+              {Array.from({ length: 8 }, (_, i) => <div key={i} className="space-y-1.5"><Skeleton className="aspect-[2/3]" /><Skeleton className="h-3.5 w-3/4" /></div>)}
+            </div>
+          )}
+          {list.isError && <Alert tone="danger" className="m-4">{(list.error as Error).message}</Alert>}
+          {data && rows.length === 0 && (
+            <EmptyState icon={<LoaderCircle />} title={t('admin.no_results')} />
+          )}
+          {view === 'grid'
+            ? <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+              {rows.map((it) => <Tile key={it.key} it={it} selected={sel.has(it.key)} onToggle={() => toggle(it)} selecting={sel.size > 0} />)}
+            </div>
+            : rows.length > 0 && <TableView rows={rows} sel={new Set(sel.keys())} toggle={(k) => { const it = rows.find((r) => r.key === k); if (it) toggle(it); }} toggleAll={toggleAll} />}
+        </div>
+        {data && (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-2.5 text-[13px] text-muted">
+            <span>{t('admin.t_total', { n: data.total.toLocaleString() })}</span>
+            <Select value={perPage} onChange={(e) => { const v = Number(e.target.value); setPerPage(v); try { localStorage.setItem('titles.per_page', String(v)); } catch { /* private mode */ } update({ page: '' }); }}
+              aria-label={t('admin.t_per_page')} className="w-24">
+              {PER_PAGE.map((n) => <option key={n} value={n}>{n}</option>)}
+            </Select>
+            <span className="tabular">{page} / {pages}</span>
+            <Button size="icon-sm" icon={<ChevronLeft />} aria-label={t('ui.prev_page')} disabled={page <= 1} onClick={() => update({ page: page - 1 > 1 ? String(page - 1) : '' })} />
+            <Button size="icon-sm" icon={<ChevronRight />} aria-label={t('ui.next_page')} disabled={page >= pages} onClick={() => update({ page: String(page + 1) })} />
+          </div>
+        )}
+      </Card>
+      {canWrite && (
+        <BulkBar count={sel.size} label={t('admin.t_bulk_selected', { n: sel.size })} clearLabel={t('admin.cancel')} onClear={() => setSel(new Map())}>
+          <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={() => setBulk('refresh')}>{t('admin.t_bulk_refresh')}</Button>
+        </BulkBar>
+      )}
+      {bulk && <BulkDrawer kind={kind} keys={[...sel.keys()]} action={bulk} onClose={() => setBulk(null)} onDone={done} />}
+    </>
+  );
+}
+

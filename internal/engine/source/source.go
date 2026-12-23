@@ -1,0 +1,448 @@
+// Package source reads a channel's source natively, without FFmpeg: HTTP(S)
+// MPEG-TS, HLS (hls.go), RTSP(S) (muxed into MPEG-TS, rtsp.go) and UDP
+// (udp.go). HTTPS and RTSP(S) sources (HLS over https too) run in worker
+// processes (internal/engine/worker). The sources only FFmpeg reads (RTMP,
+// SRT, MP4/FLV over HTTP, playout lists; ViaFFmpeg) are checked here and run
+// by internal/engine/ffsrc.
+//
+// A sink may get an empty batch: it marks the start of a new stream inside
+// the session (the next file of a playout list, an HLS discontinuity), which
+// the channel joins like a new session.
+package source
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
+)
+
+// Spec is one source of a channel.
+type Spec struct {
+	URL       string            `json:"url"`
+	UserAgent string            `json:"user_agent,omitempty"`
+	Cookie    string            `json:"cookie,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	// Playout is the file list of a "playout:" source (a 24/7 channel made
+	// of files; ffsrc plays it).
+	Playout *Playout `json:"playout,omitempty"`
+	// HLSMaxBandwidth picks the variant of an HLS master playlist: the
+	// highest bandwidth at or below it (bits/s; the lowest when every one is
+	// above). 0: the highest.
+	HLSMaxBandwidth int64 `json:"hls_max_bandwidth,omitempty"`
+
+	// The channel's settings for how its sources are read (plan §8, #102);
+	// the channel sets them on every source it opens.
+	GenPTS       bool `json:"gen_pts,omitempty"`       // FFmpeg: generate missing PTS (-fflags +genpts)
+	NativeFrames bool `json:"native_frames,omitempty"` // FFmpeg: read the input at its native frame rate (-re)
+	Probesize    int  `json:"probesize,omitempty"`     // FFmpeg: bytes probed before the start (0: FFmpeg's own)
+	LowLatency   bool `json:"low_latency,omitempty"`   // LLOD v2: FFmpeg without input buffering and with a short analysis
+	LiveEdge     bool `json:"live_edge,omitempty"`     // LLOD v3: an HLS source starts at its newest segment
+}
+
+// MaxProbesize is the largest Spec.Probesize (50 MB).
+const MaxProbesize = 50 << 20
+
+// Kind classifies how a source session ended.
+type Kind int
+
+// Kinds of Error.
+const (
+	KindTransient Kind = iota // network error, 5xx, 401, 403, an ended body: try again
+	KindDead                  // 404, 410, an RTSP source without a usable track: go to the next one
+	KindStall                 // connected, but no packets for the stall time
+	KindStopped               // the caller stopped it
+)
+
+func (k Kind) String() string {
+	switch k {
+	case KindDead:
+		return "dead"
+	case KindStall:
+		return "stall"
+	case KindStopped:
+		return "stopped"
+	}
+	return "transient"
+}
+
+// Error is how a session ended.
+type Error struct {
+	Kind   Kind
+	Status int // HTTP or RTSP status, 0 when there was none
+	Err    error
+}
+
+func (e *Error) Error() string {
+	if e.Status != 0 {
+		return fmt.Sprintf("%s: status %d", e.Kind, e.Status)
+	}
+	if e.Err != nil {
+		return fmt.Sprintf("%s: %v", e.Kind, e.Err)
+	}
+	return e.Kind.String()
+}
+
+func (e *Error) Unwrap() error { return e.Err }
+
+// KindOf returns the kind of a session error.
+func KindOf(err error) Kind {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Kind
+	}
+	return KindTransient
+}
+
+// hopHeaders may not be set per source.
+var hopHeaders = map[string]bool{"host": true, "content-length": true, "transfer-encoding": true,
+	"connection": true, "te": true, "trailer": true, "upgrade": true, "keep-alive": true,
+	"proxy-authorization": true, "proxy-authenticate": true, "proxy-connection": true}
+
+// rtspOwnHeaders are set by the RTSP client per request; a source may not
+// set them.
+var rtspOwnHeaders = map[string]bool{"cseq": true, "session": true, "transport": true, "require": true,
+	"proxy-require": true, "authorization": true, "range": true, "accept": true}
+
+func cleanValue(v string) bool {
+	for _, c := range v {
+		if (c < 0x20 && c != '\t') || c == 0x7F {
+			return false
+		}
+	}
+	return true
+}
+
+// headerAllowed checks a custom header: a token name that is not a hop or
+// framing header, and a value without control characters.
+func headerAllowed(k, v string) bool {
+	if k == "" || !cleanValue(v) {
+		return false
+	}
+	for _, c := range k {
+		if c <= ' ' || c >= 0x7F || strings.ContainsRune("()<>@,;:\\\"/[]?={}", c) {
+			return false
+		}
+	}
+	return !hopHeaders[strings.ToLower(k)]
+}
+
+// Validate checks a source's settings; a bad one is a configuration error,
+// not something to retry. User-Agent, cookie and headers are used by HTTP(S)
+// and RTSP(S) sources only (the others ignore them), but they are checked
+// on every source.
+func (s Spec) Validate() error {
+	if s.HLSMaxBandwidth < 0 {
+		return fmt.Errorf("hls_max_bandwidth must not be negative")
+	}
+	if s.Probesize < 0 || s.Probesize > MaxProbesize {
+		return fmt.Errorf("probesize must be 0 to %d bytes", MaxProbesize)
+	}
+	if !cleanValue(s.UserAgent) || !cleanValue(s.Cookie) {
+		return fmt.Errorf("user agent or cookie has control characters")
+	}
+	for k, v := range s.Headers {
+		if !headerAllowed(k, v) || (IsRTSP(s.URL) && rtspOwnHeaders[strings.ToLower(k)]) {
+			return fmt.Errorf("header %q not allowed", k)
+		}
+	}
+	u, err := url.Parse(s.URL)
+	if err != nil {
+		return errBadURL
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme == "playout" {
+		if s.Playout == nil {
+			return fmt.Errorf("a playout: source needs its file list")
+		}
+		return s.Playout.Validate()
+	}
+	if s.Playout != nil {
+		return fmt.Errorf("a file list belongs to a playout: source")
+	}
+	switch scheme {
+	case "http", "https", "rtsp", "rtsps", "rtmp", "rtmps":
+		if u.Host == "" {
+			return errBadURL
+		}
+	case "srt":
+		if u.Hostname() == "" || u.Port() == "" {
+			return fmt.Errorf("an srt:// source needs host and port")
+		}
+	case "udp":
+		_, err := parseUDP(u)
+		return err
+	default:
+		return errBadURL
+	}
+	return nil
+}
+
+var errBadURL = errors.New("source url must be http(s), rtsp(s), rtmp(s), srt or udp with a host")
+
+// ffmpegExt are the paths of HTTP(S) sources that are files, not MPEG-TS:
+// FFmpeg reads them.
+var ffmpegExt = map[string]bool{".mp4": true, ".m4v": true, ".mov": true, ".flv": true}
+
+// ViaFFmpeg tells whether FFmpeg reads the source (internal/engine/ffsrc):
+// RTMP(S), SRT, a playout list and HTTP(S) paths ending in .mp4, .m4v,
+// .mov or .flv. Everything else is read natively.
+func ViaFFmpeg(spec Spec) bool {
+	u, err := url.Parse(spec.URL)
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "rtmp", "rtmps", "srt", "playout":
+		return true
+	case "http", "https":
+		return ffmpegExt[strings.ToLower(path.Ext(u.Path))]
+	}
+	return false
+}
+
+// Reader opens sources. It is safe for concurrent use.
+type Reader struct {
+	Client   *http.Client
+	Resolver *Resolver
+	// ConnectTimeout bounds DNS, TCP, TLS and the response header. Default 5 s.
+	ConnectTimeout time.Duration
+	// BatchPackets is the number of packets handed over at once. Default 64.
+	BatchPackets int
+	// ReadBuffer is the size of the read buffer of one session. Default 64 KB.
+	ReadBuffer int
+	// RTSPTLS is the TLS configuration of rtsps:// sources; nil uses the
+	// system roots.
+	RTSPTLS *tls.Config
+
+	// HLSTLSInWorker: an HLS source over HTTP whose variant, rendition,
+	// key or segments are HTTPS ends with ErrNeedsWorker instead of being
+	// read here (the agent's reader, when it has worker processes).
+	HLSTLSInWorker bool
+
+	hlsOnce sync.Once
+	hlsTr   http.RoundTripper // Client's transport with keep-alive (hls.go)
+	hlsMu   sync.Mutex
+	hlsLast map[string]hlsResume // where a retry of a media playlist continues
+	hlsTLS  map[string]time.Time // HLS sources over HTTP that need a worker (NeedsWorker)
+}
+
+// NewReader returns a reader with its own transport and resolver.
+func NewReader() *Reader {
+	r := &Reader{Resolver: NewResolver(30 * time.Second), ConnectTimeout: 5 * time.Second}
+	tr := &http.Transport{
+		DialContext:           r.Resolver.DialContext,
+		TLSHandshakeTimeout:   r.ConnectTimeout,
+		ResponseHeaderTimeout: r.ConnectTimeout,
+		ForceAttemptHTTP2:     false,
+		DisableCompression:    true,
+		MaxIdleConnsPerHost:   0,
+		DisableKeepAlives:     true,
+	}
+	r.Client = &http.Client{Transport: tr}
+	return r
+}
+
+var batchPool sync.Pool
+
+// GetBatch returns an empty batch buffer for n packets; give it back with
+// PutBatch.
+func GetBatch(n int) []byte {
+	if b, ok := batchPool.Get().(*[]byte); ok && cap(*b) >= n*ts.PacketSize {
+		return (*b)[:0]
+	}
+	return make([]byte, 0, n*ts.PacketSize)
+}
+
+// PutBatch returns a batch the sink no longer needs.
+func PutBatch(b []byte) { b = b[:0]; batchPool.Put(&b) }
+
+// Run reads spec until ctx ends or the source fails, handing aligned packet
+// batches to sink (the sink owns a batch and gives it back with PutBatch).
+// stall returns the current stall time (it may change while running: a
+// channel with viewers is stricter). Run always returns an *Error.
+func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration, sink func([]byte)) error {
+	batchN := r.BatchPackets
+	if batchN <= 0 {
+		batchN = 64
+	}
+	if err := spec.Validate(); err != nil {
+		return &Error{Kind: KindDead, Err: err}
+	}
+	if IsRTSP(spec.URL) {
+		return r.runRTSP(ctx, spec, stall, sink, batchN)
+	}
+	if IsUDP(spec.URL) {
+		return r.runUDP(ctx, spec, stall, sink, batchN)
+	}
+	if ViaFFmpeg(spec) {
+		return &Error{Kind: KindDead, Err: errors.New("this source is read by FFmpeg, not here")}
+	}
+	if IsHLS(spec.URL) {
+		return r.runHLS(ctx, spec, stall, sink, batchN, nil)
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, spec.URL, nil)
+	if err != nil {
+		return &Error{Kind: KindDead, Err: err}
+	}
+	setHeaders(req, spec)
+	resp, err := r.Client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return &Error{Kind: KindStopped, Err: ctx.Err()}
+		}
+		return &Error{Kind: KindTransient, Err: err}
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+		return &Error{Kind: KindDead, Status: resp.StatusCode}
+	case resp.StatusCode < 200 || resp.StatusCode > 299:
+		return &Error{Kind: KindTransient, Status: resp.StatusCode}
+	}
+	if isPlaylistType(resp.Header.Get("Content-Type")) { // an HLS playlist behind a URL without .m3u8
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxPlaylist+1))
+		if err != nil || len(body) > maxPlaylist {
+			return &Error{Kind: KindTransient, Err: errors.New("playlist could not be read")}
+		}
+		return r.runHLS(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body})
+	}
+
+	var last atomic.Int64
+	last.Store(time.Now().UnixNano())
+	errStall := errors.New("stall")
+	go func() { // stall watchdog
+		t := time.NewTicker(100 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if time.Since(time.Unix(0, last.Load())) > stall() {
+					cancel(errStall)
+					resp.Body.Close()
+					return
+				}
+			}
+		}
+	}()
+
+	bufSize := r.ReadBuffer
+	if bufSize < 2*ts.PacketSize {
+		bufSize = 64 * 1024
+	}
+	buf := make([]byte, bufSize)
+	have := 0
+	for {
+		n, rerr := resp.Body.Read(buf[have:])
+		have += n
+		// align: find a sync byte followed by another one a packet later
+		start := 0
+		for start < have && !(buf[start] == ts.SyncByte && (start+ts.PacketSize >= have || buf[start+ts.PacketSize] == ts.SyncByte)) {
+			start++
+		}
+		whole := (have - start) / ts.PacketSize
+		if whole > 0 {
+			last.Store(time.Now().UnixNano())
+			data := buf[start : start+whole*ts.PacketSize]
+			for len(data) > 0 {
+				k := min(len(data)/ts.PacketSize, batchN)
+				b := append(GetBatch(batchN), data[:k*ts.PacketSize]...)
+				sink(b)
+				data = data[k*ts.PacketSize:]
+			}
+		}
+		used := start + whole*ts.PacketSize
+		have = copy(buf, buf[used:have])
+		if rerr != nil {
+			switch {
+			case errors.Is(context.Cause(ctx), errStall):
+				return &Error{Kind: KindStall}
+			case ctx.Err() != nil:
+				return &Error{Kind: KindStopped, Err: ctx.Err()}
+			case rerr == io.EOF:
+				return &Error{Kind: KindTransient, Err: io.ErrUnexpectedEOF}
+			}
+			return &Error{Kind: KindTransient, Err: rerr}
+		}
+	}
+}
+
+// Resolver resolves a host on every connection and falls back to the last
+// good answer for a while when DNS fails.
+type Resolver struct {
+	keep   time.Duration
+	mu     sync.Mutex
+	good   map[string]goodAnswer
+	lookup func(ctx context.Context, host string) ([]net.IPAddr, error)
+	dialer net.Dialer
+}
+
+type goodAnswer struct {
+	addrs []net.IPAddr
+	at    time.Time
+}
+
+// NewResolver keeps the last good answer of a host for keep.
+func NewResolver(keep time.Duration) *Resolver {
+	return &Resolver{keep: keep, good: map[string]goodAnswer{}, lookup: net.DefaultResolver.LookupIPAddr,
+		dialer: net.Dialer{Timeout: 5 * time.Second, KeepAlive: 15 * time.Second}}
+}
+
+// Lookup resolves host (an IP is returned as is).
+func (r *Resolver) Lookup(ctx context.Context, host string) ([]net.IPAddr, error) {
+	if ip := net.ParseIP(host); ip != nil {
+		return []net.IPAddr{{IP: ip}}, nil
+	}
+	lctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	addrs, err := r.lookup(lctx, host)
+	cancel()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err == nil && len(addrs) > 0 {
+		r.good[host] = goodAnswer{addrs: addrs, at: time.Now()}
+		return addrs, nil
+	}
+	if g, ok := r.good[host]; ok && time.Since(g.at) <= r.keep {
+		return g.addrs, nil
+	}
+	if err == nil {
+		err = fmt.Errorf("no address for %s", host)
+	}
+	return nil, err
+}
+
+// DialContext dials the addresses of a host in turn.
+func (r *Resolver) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	addrs, err := r.Lookup(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	var last error
+	for _, a := range addrs {
+		c, err := r.dialer.DialContext(ctx, network, net.JoinHostPort(a.IP.String(), port))
+		if err == nil {
+			return c, nil
+		}
+		last = err
+	}
+	return nil, last
+}

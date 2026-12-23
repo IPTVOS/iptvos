@@ -1,0 +1,632 @@
+package agent
+
+// Main's VOD imports (uplink.MsgVODImport): a home node downloads a file
+// from a URL (an upload is a URL on Main's link port, fetched with the link
+// certificate) or takes one from its Watch Folders, and queues it in its
+// import (vod/ingest). The report says how far each request is (VODStatus);
+// Main forgets a request once its file is ready. Requests are kept in
+// <state_dir>/imports.json, so a restart resumes them (a download starts
+// over).
+//
+//	/movie/<user>/<pass>/<n>.<ext>, /series/<user>/<pass>/<n>.<ext>
+//	    refused like every line login on a stream server (K-251)
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/record"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/internal/engine/vod"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ingest"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/place"
+)
+
+// Import request states (uplink.VODImportState).
+const (
+	impDownloading = "downloading"
+	impQueued      = "queued"
+	impFailed      = "failed"
+)
+
+// downloadStall ends a download that brings no data for this long.
+var downloadStall = 2 * time.Minute
+
+// Download limits (#71): the largest file without a limit from Main, and
+// the room a download needs: the file twice (the download and the imported
+// copy) and place.Headroom of the disk left free; while it runs the disk
+// is checked every downloadCheck bytes.
+var (
+	maxDownload   int64 = 500 << 30
+	downloadCheck int64 = 1 << 30
+	diskUsage           = record.DiskUsage
+)
+
+// maxQueue bounds the import jobs one report lists.
+const maxQueue = 200
+
+type vodImp struct {
+	Ref   string `json:"ref"`
+	Kind  string `json:"kind"`
+	URL   string `json:"url,omitempty"`
+	Path  string `json:"path,omitempty"`
+	Name  string `json:"name,omitempty"`
+	State string `json:"state"`
+	Job   string `json:"job,omitempty"`
+	Error string `json:"error,omitempty"`
+	File  string `json:"file,omitempty"` // the downloaded source
+	Max   int64  `json:"max,omitempty"`  // Main's size limit (0: maxDownload)
+	// Origin: URL is that LB's origin address (a copy for a new home)
+	Origin  uint32 `json:"origin,omitempty"`
+	Largest bool   `json:"largest,omitempty"` // a folder gives its largest video file only
+	// Files: the video files of a folder import (Path a folder), below it;
+	// the first is imported, Main asks for the others itself
+	Files []string `json:"files,omitempty"`
+
+	bytes  int64
+	cancel context.CancelFunc
+}
+
+type vodImporter struct {
+	a    *Agent
+	pipe *ingest.Pipeline
+	dir  string // <state_dir>/incoming
+	file string // <state_dir>/imports.json
+
+	mu sync.Mutex
+	m  map[string]*vodImp
+}
+
+var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+// newVODImporter loads the requests of an earlier run and resumes them.
+func newVODImporter(a *Agent, pipe *ingest.Pipeline, stateDir string) (*vodImporter, error) {
+	v := &vodImporter{a: a, pipe: pipe, dir: filepath.Join(stateDir, "incoming"), file: filepath.Join(stateDir, "imports.json"),
+		m: map[string]*vodImp{}}
+	if err := os.MkdirAll(v.dir, 0o750); err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(v.file)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	if len(b) > 0 {
+		var list []*vodImp
+		if err := json.Unmarshal(b, &list); err != nil {
+			a.log.Warn("vod: import requests unreadable, dropped", "err", err)
+		}
+		for _, im := range list {
+			v.m[im.Ref] = im
+		}
+	}
+	for _, im := range v.m {
+		if im.State == impDownloading { // cut off: start over
+			v.start(im)
+		}
+	}
+	return v, nil
+}
+
+// save writes the requests (v.mu held).
+func (v *vodImporter) save() {
+	list := make([]*vodImp, 0, len(v.m))
+	for _, im := range v.m {
+		list = append(list, im)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Ref < list[j].Ref })
+	b, _ := json.Marshal(list)
+	tmp := v.file + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o640); err == nil {
+		err = os.Rename(tmp, v.file)
+		if err != nil {
+			v.a.log.Warn("vod: import requests not saved", "err", err)
+		}
+	}
+}
+
+// handle applies Main's requests.
+func (v *vodImporter) handle(reqs []uplink.VODImport) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, r := range reqs {
+		switch {
+		case r.Delete:
+			if err := v.pipe.Remove(r.Ref); err != nil {
+				v.a.log.Warn("vod: library file not deleted", "file", r.Ref, "err", err)
+			} else {
+				v.a.log.Info("vod: library file deleted", "file", r.Ref)
+			}
+		case r.Forget:
+			if im := v.m[r.Ref]; im != nil {
+				if im.cancel != nil {
+					im.cancel()
+				}
+				if j, ok := v.pipe.Job(im.Job); im.File != "" && (!ok || j.Stage.Final()) {
+					os.Remove(im.File) // a source the import still reads stays
+					os.RemoveAll(subsDir(im.File))
+				}
+				delete(v.m, r.Ref)
+			}
+		case r.Retry:
+			im := v.m[r.Ref]
+			if im == nil {
+				continue
+			}
+			v.refresh(im)
+			if im.State != impFailed {
+				continue
+			}
+			if j, ok := v.pipe.Job(im.Job); ok && j.Stage == ingest.StageFailed {
+				if err := v.pipe.Retry(im.Job); err == nil {
+					im.State, im.Error = impQueued, ""
+					continue
+				}
+			}
+			im.Job, im.Error = "", ""
+			v.start(im)
+		default:
+			if r.Ref == "" || v.m[r.Ref] != nil {
+				continue // known: Main sends its requests again after a reconnect
+			}
+			im := &vodImp{Ref: r.Ref, Kind: r.Kind, URL: r.URL, Path: r.Path, Name: r.Name, Max: r.MaxBytes, Origin: r.Origin, Largest: r.Largest}
+			v.m[r.Ref] = im
+			v.start(im)
+		}
+	}
+	v.save()
+}
+
+// start queues a request: a file of a Watch Folder at once, a URL after its
+// download (v.mu held).
+func (v *vodImporter) start(im *vodImp) {
+	if im.Kind != ingest.KindMovie && im.Kind != ingest.KindSeries {
+		im.State, im.Error = impFailed, "kind must be movie or series"
+		return
+	}
+	if im.Path != "" {
+		if err := v.startPath(im); err != nil {
+			im.State, im.Error = impFailed, err.Error()
+			return
+		}
+		im.State, im.Error = impQueued, ""
+		return
+	}
+	u, err := url.Parse(im.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		im.State, im.Error = impFailed, "the URL must be http or https"
+		return
+	}
+	name := im.Name
+	if name == "" {
+		name = path.Base(u.Path)
+	}
+	name = strings.Trim(unsafeName.ReplaceAllString(name, "_"), "._")
+	if name == "" {
+		name = "file"
+	}
+	if len(name) > 120 {
+		name = name[len(name)-120:]
+	}
+	im.File = filepath.Join(v.dir, strings.Trim(unsafeName.ReplaceAllString(im.Ref, "_"), "._")+"-"+name)
+	im.State, im.Error, im.bytes = impDownloading, "", 0
+	ctx, cancel := context.WithCancel(context.Background())
+	im.cancel = cancel
+	go v.download(ctx, im, im.URL, im.File)
+}
+
+// startPath queues a file of the server, or the first video file of a
+// folder (Files lists them all: Main asks for the others with requests of
+// their own) (v.mu held).
+func (v *vodImporter) startPath(im *vodImp) error {
+	p, err := v.watched(im.Path)
+	if err != nil {
+		return err
+	}
+	im.Job, im.Files = "", nil
+	if st, err := os.Stat(p); err == nil && st.IsDir() {
+		kind := im.Kind
+		if im.Largest {
+			kind = ingest.KindMovie // the largest file only
+		}
+		files, err := ingest.FolderVideos(p, kind)
+		if err != nil {
+			return err
+		}
+		for _, f := range files {
+			rel, err := filepath.Rel(p, f)
+			if err != nil {
+				return err
+			}
+			im.Files = append(im.Files, filepath.ToSlash(rel))
+		}
+		p = files[0]
+	}
+	j, added, err := v.pipe.Add(p, im.Kind)
+	if err != nil {
+		return err
+	}
+	if !added && j.Stage == ingest.StageFailed && v.pipe.Retry(j.ID) == nil {
+		j.Stage = ingest.StageHash // asked again after it failed (a new request for the same file)
+	}
+	im.Job = j.ID
+	return nil
+}
+
+// watched checks that p is under one of the Watch Folders.
+func (v *vodImporter) watched(p string) (string, error) {
+	if !filepath.IsAbs(p) {
+		return "", errors.New("the path must be absolute")
+	}
+	p = filepath.Clean(p)
+	if real, err := filepath.EvalSymlinks(p); err == nil { // a link may not lead out of the folders
+		p = real
+	}
+	for _, f := range v.a.vod.node.ImportFolders() {
+		root := filepath.Clean(f)
+		if real, err := filepath.EvalSymlinks(root); err == nil {
+			root = real
+		}
+		if strings.HasPrefix(p, root+string(filepath.Separator)) {
+			return p, nil
+		}
+	}
+	return "", errors.New("the path is not in a Watch Folder of this server")
+}
+
+func (v *vodImporter) download(ctx context.Context, im *vodImp, src, dst string) {
+	err := v.fetch(ctx, im, src, dst)
+	var subs []ingest.Subtitle
+	if err == nil && im.Origin != 0 {
+		subs, err = v.fetchSubs(ctx, im, src, subsDir(dst))
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.m[im.Ref] != im || ctx.Err() != nil { // forgotten meanwhile
+		os.Remove(dst)
+		os.RemoveAll(subsDir(dst))
+		return
+	}
+	im.cancel = nil
+	if err == nil {
+		var j ingest.Job
+		j, _, err = v.pipe.AddWithSubs(dst, im.Kind, subs)
+		im.Job = j.ID
+	}
+	if err != nil {
+		os.Remove(dst)
+		os.RemoveAll(subsDir(dst))
+		im.State, im.Error = impFailed, err.Error()
+		v.a.log.Warn("vod: import download failed", "ref", im.Ref, "err", err)
+	} else {
+		im.State = impQueued
+		v.a.log.Info("vod: import downloaded and queued", "ref", im.Ref, "job", im.Job)
+	}
+	v.save()
+}
+
+// fetch downloads src to dst; a URL on Main's link port goes with the link
+// certificate, one on another LB's origin address with the relay's.
+func (v *vodImporter) fetch(ctx context.Context, im *vodImp, src, dst string) error {
+	c := v.client(src)
+	if im.Origin != 0 {
+		if c = v.a.vodClient(im.Origin); c == nil {
+			return errors.New("no link identity yet for a copy from another server")
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download: %s", resp.Status)
+	}
+	limit := im.Max // Main's setting (the admin's choice, also above the node's own)
+	if limit <= 0 {
+		limit = maxDownload
+	}
+	if resp.ContentLength > limit {
+		return tooBig(resp.ContentLength, limit)
+	}
+	if err := v.room(resp.ContentLength); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640)
+	if err != nil {
+		return err
+	}
+	buf := make([]byte, 256<<10)
+	var werr error
+	var got, checked int64
+	stall := time.AfterFunc(downloadStall, func() { resp.Body.Close() }) // no data for a while: give up
+	defer stall.Stop()
+	for {
+		n, rerr := resp.Body.Read(buf)
+		stall.Reset(downloadStall)
+		if n > 0 {
+			if got += int64(n); got > limit {
+				werr = tooBig(got, limit)
+				break
+			}
+			if _, werr = f.Write(buf[:n]); werr != nil {
+				if errors.Is(werr, syscall.ENOSPC) {
+					werr = fmt.Errorf("%s: the disk is full", uplink.VODErrNoSpace)
+				}
+				break
+			}
+			if got-checked >= downloadCheck { // no length given, or the disk filled meanwhile
+				checked = got
+				if werr = v.room(0); werr != nil {
+					break
+				}
+			}
+			v.mu.Lock()
+			im.bytes += int64(n)
+			v.mu.Unlock()
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			werr = rerr
+			break
+		}
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	return werr
+}
+
+// subsDir holds the subtitles that came with a downloaded source.
+func subsDir(file string) string { return file + ".subs" }
+
+// Subtitles of a copy from another server: at most maxSubs, each at most
+// maxSubBytes.
+const (
+	maxSubs           = 64
+	maxSubBytes int64 = 32 << 20
+)
+
+// fetchSubs takes the subtitles of a file copied from another server
+// (src is its origin URL): vod.mp4 does not carry them (they were
+// extracted from the first source), the origin lists them (vod.SubsList).
+// An origin without the list (an older server, or a mirror that has not
+// cached it) gives none; a listed subtitle that does not come fails the
+// copy (it is tried again, from another origin).
+func (v *vodImporter) fetchSubs(ctx context.Context, im *vodImp, src, dir string) ([]ingest.Subtitle, error) {
+	c := v.a.vodClient(im.Origin)
+	if c == nil {
+		return nil, errors.New("no link identity yet for a copy from another server")
+	}
+	get := func(name string, limit int64) (io.ReadCloser, int, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, src+"/"+name, nil)
+		if err != nil {
+			return nil, 0, err
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			return nil, 0, err
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return nil, resp.StatusCode, fmt.Errorf("%s: %s", name, resp.Status)
+		}
+		// no data for downloadStall: given up, as the file's download
+		stall := time.AfterFunc(downloadStall, func() { resp.Body.Close() })
+		return stallBody{r: io.LimitReader(resp.Body, limit+1), c: resp.Body, t: stall}, resp.StatusCode, nil
+	}
+	body, code, err := get(vod.SubsList, 1<<20)
+	if code == http.StatusNotFound {
+		v.a.log.Info("vod: the origin lists no subtitles of a copy", "ref", im.Ref)
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var list vod.SubList
+	err = json.NewDecoder(body).Decode(&list)
+	body.Close()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", vod.SubsList, err)
+	}
+	os.RemoveAll(dir) // a download cut off by a restart starts over
+	var out []ingest.Subtitle
+	for _, s := range list.Subtitles {
+		if !s.Valid() {
+			continue
+		}
+		if len(out) >= maxSubs {
+			break
+		}
+		if len(out) == 0 {
+			if err := os.MkdirAll(dir, 0o750); err != nil {
+				return nil, err
+			}
+		}
+		body, _, err := get(s.Name, maxSubBytes)
+		if err != nil {
+			return nil, err
+		}
+		b, err := io.ReadAll(body)
+		body.Close()
+		if err == nil && int64(len(b)) > maxSubBytes {
+			err = fmt.Errorf("%s: larger than %d bytes", s.Name, maxSubBytes)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := v.room(int64(len(b))); err != nil {
+			return nil, err
+		}
+		p := filepath.Join(dir, strconv.Itoa(len(out))+".vtt")
+		if err := os.WriteFile(p, b, 0o640); err != nil {
+			return nil, err
+		}
+		out = append(out, ingest.Subtitle{File: p, Language: s.Language, Codec: "webvtt"})
+	}
+	return out, nil
+}
+
+// stallBody closes a response body that brings no data for downloadStall.
+type stallBody struct {
+	r io.Reader
+	c io.Closer
+	t *time.Timer
+}
+
+func (b stallBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.t.Reset(downloadStall)
+	return n, err
+}
+
+func (b stallBody) Close() error {
+	b.t.Stop()
+	return b.c.Close()
+}
+
+func tooBig(size, limit int64) error {
+	return fmt.Errorf("%s: %d bytes, the limit is %d", uplink.VODErrTooBig, size, limit)
+}
+
+// room checks that the download directory's disk has room for a file of
+// size bytes (twice, and the headroom; size 0: only the headroom).
+func (v *vodImporter) room(size int64) error {
+	u, err := diskUsage(v.dir)
+	if err != nil {
+		return nil // not known here (another system): the write says it
+	}
+	need := int64(float64(u.Total) * place.Headroom)
+	if size > 0 {
+		need += 2 * size
+	}
+	if int64(u.Free) < need {
+		return fmt.Errorf("%s: %d bytes free, %d needed", uplink.VODErrNoSpace, u.Free, need)
+	}
+	return nil
+}
+
+var importTransport = &http.Transport{Proxy: http.ProxyFromEnvironment, TLSHandshakeTimeout: 15 * time.Second,
+	ResponseHeaderTimeout: 60 * time.Second, IdleConnTimeout: 90 * time.Second}
+
+// client is the HTTP client for src: Main's link port with the link
+// certificate (and only the link CA), anything else as it is.
+func (v *vodImporter) client(src string) *http.Client {
+	if l := v.a.lb; l != nil && l.id != nil && l.client.MainURL() != "" && strings.HasPrefix(src, strings.TrimRight(l.client.MainURL(), "/")+"/") {
+		return &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13,
+			Certificates: []tls.Certificate{l.id.TLS}, RootCAs: l.id.CAs}, TLSHandshakeTimeout: 15 * time.Second,
+			ResponseHeaderTimeout: 60 * time.Second, DisableKeepAlives: true}}
+	}
+	return &http.Client{Transport: importTransport}
+}
+
+// refresh follows a queued request's job: failed, removed, or a duplicate
+// (then the request names the file it duplicates) (v.mu held).
+func (v *vodImporter) refresh(im *vodImp) {
+	if im.State != impQueued || im.Job == "" {
+		return
+	}
+	for range 8 {
+		j, ok := v.pipe.Job(im.Job)
+		if !ok {
+			im.State, im.Error = impFailed, "the import job is gone"
+			return
+		}
+		switch j.Stage {
+		case ingest.StageFailed:
+			im.State, im.Error = impFailed, j.Error
+		case ingest.StageRemoved:
+			im.State, im.Error = impFailed, "the file was deleted"
+		case ingest.StageDuplicate:
+			if j.DuplicateOf != "" {
+				im.Job = j.DuplicateOf
+				continue
+			}
+		}
+		return
+	}
+}
+
+// states is the requests for the report.
+func (v *vodImporter) states() []uplink.VODImportState {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	out := make([]uplink.VODImportState, 0, len(v.m))
+	for _, im := range v.m {
+		v.refresh(im)
+		out = append(out, uplink.VODImportState{Ref: im.Ref, State: im.State, Job: im.Job, Bytes: im.bytes, Error: im.Error, Files: im.Files})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Ref < out[j].Ref })
+	return out
+}
+
+func (v *vodImporter) close() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, im := range v.m {
+		if im.cancel != nil {
+			im.cancel()
+		}
+	}
+}
+
+// vodImportMessage applies Main's import requests.
+func (l *LB) vodImportMessage(m uplink.Message) {
+	a := l.a
+	if a.vod == nil || a.vod.imp == nil || len(m.VODImports) == 0 {
+		return
+	}
+	a.vod.imp.handle(m.VODImports)
+}
+
+// vodStatus is the VOD part of the report beyond alarms and ready files.
+func (a *Agent) vodStatus() *uplink.VODStatus {
+	n := a.vod.node
+	st := n.Status(maxQueue)
+	out := &uplink.VODStatus{Library: st.Library, Cache: st.Cache, NoFFmpeg: st.NoFFmpeg, PinsTooBig: st.PinsTooBig,
+		Moves: a.vod.imp != nil}
+	if dir := n.LibraryDir(); dir != "" {
+		if u, err := record.DiskUsage(dir); err == nil {
+			out.Capacity, out.Free = int64(u.Total), int64(u.Free)
+		}
+	}
+	for _, j := range st.Queue {
+		out.Queue = append(out.Queue, uplink.VODJob{ID: j.ID, Name: j.Name, Kind: j.Kind, Stage: string(j.Stage), Running: j.Running,
+			Error: j.Error, DuplicateOf: j.DuplicateOf})
+	}
+	if a.vod.imp != nil {
+		out.Imports = a.vod.imp.states()
+	}
+	return out
+}
+
+// serveVODLineLogin: GET /movie/<user>/<pass>/<n>.<ext> and
+// /series/<user>/<pass>/<n>.<ext>: refused as every line login (K-251).
+func (a *Agent) serveVODLineLogin(w http.ResponseWriter, r *http.Request) {
+	if a.lb == nil || a.vod == nil {
+		http.NotFound(w, r)
+		return
+	}
+	a.lb.refuseLineLogin(w)
+}

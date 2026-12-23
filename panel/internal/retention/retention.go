@@ -1,0 +1,93 @@
+// Package retention keeps growing log tables small: rows older than the
+// configured number of days are deleted in small batches every few hours.
+package retention
+
+import (
+	"context"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/settings"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+)
+
+type Service struct {
+	st  *store.Store
+	set *settings.Service
+	log *i18n.Logger
+
+	mu      sync.Mutex
+	lastRun time.Time
+	last    map[string]int64 // rows deleted per table in the last run
+}
+
+func New(st *store.Store, set *settings.Service, log *i18n.Logger) *Service {
+	return &Service{st: st, set: set, log: log, last: map[string]int64{}}
+}
+
+// Run cleans up shortly after start and then every 6 hours.
+func (s *Service) Run(ctx context.Context) {
+	t := time.NewTimer(5 * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		_, _ = s.Prune(ctx)
+		t.Reset(6 * time.Hour)
+	}
+}
+
+// Prune deletes expired rows of every log table now.
+func (s *Service) Prune(ctx context.Context) (map[string]int64, error) {
+	v := s.set.Get()
+	out := map[string]int64{}
+	var firstErr error
+	for _, t := range store.LogTables {
+		days := v.RetainDays(t.Key)
+		if days <= 0 {
+			continue
+		}
+		n, err := s.st.PruneLog(ctx, t, time.Now().AddDate(0, 0, -days))
+		out[t.Key] = n
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+		if n > 0 {
+			s.log.Info("log.retention_pruned", "table", t.Key, "rows", strconv.FormatInt(n, 10), "days", strconv.Itoa(days))
+		}
+	}
+	// Idempotency keys of API writes live 48 hours, whatever the settings say.
+	if _, err := s.st.PurgeIdempotency(ctx); err != nil && firstErr == nil {
+		firstErr = err
+	}
+	s.mu.Lock()
+	s.lastRun, s.last = time.Now(), out
+	s.mu.Unlock()
+	return out, firstErr
+}
+
+// Clear empties one log table completely.
+func (s *Service) Clear(ctx context.Context, key string) error {
+	for _, t := range store.LogTables {
+		if t.Key == key {
+			return s.st.ClearLog(ctx, t)
+		}
+	}
+	return store.ErrNotFound
+}
+
+// LastRun returns when the cleanup ran last and what it deleted.
+func (s *Service) LastRun() (time.Time, map[string]int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := make(map[string]int64, len(s.last))
+	for k, n := range s.last {
+		cp[k] = n
+	}
+	return s.lastRun, cp
+}

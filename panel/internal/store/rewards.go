@@ -1,0 +1,242 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Rewards of the shop: invite a friend (both get a reward when the friend's
+// first order is paid), a share of every paid order (loyalty), a balance
+// that pays part of the next order.
+
+// RewardConfig: the rules (billing_config.rewards).
+type RewardConfig struct {
+	Enabled         bool `json:"enabled"`
+	ReferrerCents   int  `json:"referrer_cents"`    // the inviter gets, once per friend
+	ReferredCents   int  `json:"referred_cents"`    // the friend gets with the first paid order
+	LoyaltyPercent  int  `json:"loyalty_percent"`   // of every paid order (0 = off)
+	MinOrderCents   int  `json:"min_order_cents"`   // a first order below this earns no referral reward
+	MaxPerCustomer  int  `json:"max_per_customer"`  // cap of referral rewards per inviter in cents (0 = none)
+	MaxSpendPercent int  `json:"max_spend_percent"` // at most this share of an order from the balance (0 = 100)
+	SharePercent    int  `json:"share_percent"`     // of a friend\'s later paid orders to the inviter (0 = off)
+	ShareMonths     int  `json:"share_months"`      // for this long after the friend signed up (0 = always)
+	ExpireDays      int  `json:"expire_days"`       // a balance untouched this long is dropped (0 = never)
+}
+
+// RewardEntry is a line of the log.
+type RewardEntry struct {
+	ID        int64     `json:"id"`
+	Delta     int       `json:"delta"`
+	Balance   int       `json:"balance"`
+	Reason    string    `json:"reason"`
+	OrderRef  string    `json:"order_ref,omitempty"`
+	OtherMail string    `json:"other,omitempty"` // the friend's e-mail, masked for customers by the caller
+	Note      string    `json:"note,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// RewardStats: what a customer earned and who they invited.
+type RewardStats struct {
+	Balance  int `json:"balance_cents"`
+	Earned   int `json:"earned_cents"`
+	Invited  int `json:"invited"`  // friends who signed up
+	Rewarded int `json:"rewarded"` // friends whose first order was paid
+}
+
+var ErrRewardBalance = errors.New("not enough reward balance")
+
+func (s *Store) RewardConfig(ctx context.Context) (RewardConfig, error) {
+	var raw []byte
+	var c RewardConfig
+	if err := s.pool.QueryRow(ctx, `SELECT rewards FROM billing_config WHERE id = 1`).Scan(&raw); err != nil {
+		return c, mapErr(err)
+	}
+	_ = json.Unmarshal(raw, &c)
+	return c, nil
+}
+
+func (s *Store) SaveRewardConfig(ctx context.Context, c RewardConfig) error {
+	b, _ := json.Marshal(c)
+	_, err := s.pool.Exec(ctx, `UPDATE billing_config SET rewards = $1, updated_at = now() WHERE id = 1`, b)
+	return err
+}
+
+const refChars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+// CustomerRefCode: the customer's invitation code (made on first use).
+func (s *Store) CustomerRefCode(ctx context.Context, id int64) (string, error) {
+	var code *string
+	if err := s.pool.QueryRow(ctx, `SELECT ref_code FROM customers WHERE id = $1`, id).Scan(&code); err != nil {
+		return "", mapErr(err)
+	}
+	if code != nil && *code != "" {
+		return *code, nil
+	}
+	for try := 0; try < 5; try++ {
+		b := make([]byte, 8)
+		_, _ = rand.Read(b)
+		for i := range b {
+			b[i] = refChars[int(b[i])%len(refChars)]
+		}
+		tag, err := s.pool.Exec(ctx, `UPDATE customers SET ref_code = $2 WHERE id = $1 AND ref_code IS NULL`, id, string(b))
+		if err == nil && tag.RowsAffected() == 1 {
+			return string(b), nil
+		}
+		if err == nil { // somebody set it meanwhile
+			return s.CustomerRefCode(ctx, id)
+		}
+	}
+	return "", errors.New("no free code")
+}
+
+// CustomerByRefCode finds the inviter.
+func (s *Store) CustomerByRefCode(ctx context.Context, code string) (*Customer, error) {
+	return scanCustomer(s.pool.QueryRow(ctx, `SELECT `+customerCols+` FROM customers c WHERE c.ref_code = $1 AND c.status = 'active'`, code))
+}
+
+// SetReferredBy records who invited a customer (only once).
+func (s *Store) SetReferredBy(ctx context.Context, id, by int64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE customers SET referred_by = $2 WHERE id = $1 AND referred_by IS NULL AND id <> $2`, id, by)
+	return err
+}
+
+// GrantReward changes a balance (delta may be negative: spent) and logs it.
+func (s *Store) GrantReward(ctx context.Context, customerID int64, delta int, reason string, orderID, otherID *int64, note string) (int, error) {
+	var balance int
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		balance, err = rewardTx(ctx, tx, customerID, delta, reason, orderID, otherID, note)
+		return err
+	})
+	return balance, err
+}
+
+func rewardTx(ctx context.Context, tx pgx.Tx, customerID int64, delta int, reason string, orderID, otherID *int64, note string) (int, error) {
+	var balance int
+	if err := tx.QueryRow(ctx, `SELECT reward_cents FROM customers WHERE id=$1 FOR NO KEY UPDATE`, customerID).Scan(&balance); err != nil {
+		return 0, mapErr(err)
+	}
+	if orderID != nil && delta > 0 && reason != "released" {
+		var done bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM reward_log WHERE customer_id=$1 AND reason=$2 AND
+ (order_id=$3 OR ($2='referred') OR ($2='referral' AND other_id=$4)))`, customerID, reason, *orderID, otherID).Scan(&done); err != nil {
+			return 0, err
+		}
+		if done {
+			return balance, nil
+		}
+	}
+	balance += delta
+	if balance < 0 {
+		return 0, ErrRewardBalance
+	}
+	if _, err := tx.Exec(ctx, `UPDATE customers SET reward_cents=$2 WHERE id=$1`, customerID, balance); err != nil {
+		return 0, err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO reward_log (customer_id,delta,balance,reason,order_id,other_id,note) VALUES ($1,$2,$3,$4,$5,$6,$7)`, customerID, delta, balance, reason, orderID, otherID, note)
+	return balance, err
+}
+
+func rewardSpent(ctx context.Context, tx pgx.Tx, id, customer int64) (int, error) {
+	var spent int
+	err := tx.QueryRow(ctx, `SELECT -COALESCE(sum(delta),0) FROM reward_log WHERE order_id=$1 AND customer_id=$2 AND reason IN ('spent','released')`, id, customer).Scan(&spent)
+	return spent, err
+}
+
+// CloseUnpaidOrder serializes refunds with settlement and other callbacks.
+func (s *Store) CloseUnpaidOrder(ctx context.Context, id int64, status, msg string) error {
+	return s.closeUnpaid(ctx, id, status, msg, false)
+}
+func (s *Store) closeUnpaid(ctx context.Context, id int64, status, msg string, missingInvoice bool) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		var customer *int64
+		err := tx.QueryRow(ctx, `UPDATE orders SET status=$2,error=$3,updated_at=now() WHERE id=$1 AND status<>'paid' AND (NOT $4::boolean OR (status='pending' AND method IN ('btcpay','free') AND invoice_id='')) RETURNING customer_id`, id, status, msg, missingInvoice).Scan(&customer)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil || customer == nil {
+			return err
+		}
+		spent, err := rewardSpent(ctx, tx, id, *customer)
+		if err != nil || spent <= 0 {
+			return err
+		}
+		_, err = rewardTx(ctx, tx, *customer, spent, "released", &id, nil, "")
+		return err
+	})
+}
+
+// RewardLog: the last entries of a customer.
+func (s *Store) RewardLog(ctx context.Context, customerID int64, limit int) ([]RewardEntry, error) {
+	rows, err := s.pool.Query(ctx, `SELECT l.id, l.delta, l.balance, l.reason, COALESCE(o.ref, ''), COALESCE(c.email, ''), l.note, l.created_at
+		FROM reward_log l LEFT JOIN orders o ON o.id = l.order_id LEFT JOIN customers c ON c.id = l.other_id
+		WHERE l.customer_id = $1 ORDER BY l.id DESC LIMIT $2`, customerID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RewardEntry{}
+	for rows.Next() {
+		var e RewardEntry
+		if err := rows.Scan(&e.ID, &e.Delta, &e.Balance, &e.Reason, &e.OrderRef, &e.OtherMail, &e.Note, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+func (s *Store) RewardStats(ctx context.Context, customerID int64) (RewardStats, error) {
+	var st RewardStats
+	err := s.pool.QueryRow(ctx, `SELECT c.reward_cents,
+		(SELECT COALESCE(sum(delta), 0) FROM reward_log WHERE customer_id = c.id AND delta > 0 AND reason <> 'released'),
+		(SELECT count(*) FROM customers x WHERE x.referred_by = c.id),
+		(SELECT count(*) FROM reward_log WHERE customer_id = c.id AND reason = 'referral')
+		FROM customers c WHERE c.id = $1`, customerID).Scan(&st.Balance, &st.Earned, &st.Invited, &st.Rewarded)
+	return st, mapErr(err)
+}
+
+// ReferralGiven: the inviter was already rewarded for this friend.
+func (s *Store) ReferralGiven(ctx context.Context, inviter, friend int64) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reward_log WHERE customer_id = $1 AND other_id = $2 AND reason = 'referral')`, inviter, friend).Scan(&ok)
+	return ok, err
+}
+
+// ReferralEarned: the sum of referral rewards of an inviter (the cap).
+func (s *Store) ReferralEarned(ctx context.Context, inviter int64) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT COALESCE(sum(delta), 0) FROM reward_log WHERE customer_id = $1 AND reason = 'referral'`, inviter).Scan(&n)
+	return n, err
+}
+
+// PaidOrders of a customer (money orders, free ones left out).
+func (s *Store) PaidOrders(ctx context.Context, customerID int64) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM orders WHERE customer_id = $1 AND status = 'paid' AND method <> 'free'`, customerID).Scan(&n)
+	return n, err
+}
+
+// RecoverInvoiceStarts releases reservations left behind by an interrupted
+// invoice setup. Check the invoice again under the same lock as settlement.
+func (s *Store) RecoverInvoiceStarts(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM orders WHERE status='pending' AND invoice_id='' AND method IN ('btcpay','free') AND created_at < now()-interval '30 minutes' ORDER BY id LIMIT 100`)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := s.closeUnpaid(ctx, id, "failed", "checkout setup timed out", true); err != nil {
+			return err
+		}
+	}
+	return nil
+}

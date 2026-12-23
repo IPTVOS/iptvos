@@ -1,0 +1,52 @@
+{{/* Pages that are not built from sections: the post lists, a post, the
+     review form and the page of a storefront that is not open. */}}
+
+{{define "posts"}}<section class="sf-sec sf-posts sf-posts--page"><div class="sf-wrap">
+<header class="sf-pagehead sf-pagehead--inline"><h1>{{.Posts.Title}}</h1></header>
+{{if .Posts.Items}}<ul class="sf-post-cards">{{range .Posts.Items}}{{template "post-card" .}}{{end}}</ul>{{else}}<p class="sf-none">{{.T "posts_none"}}</p>{{end}}
+</div></section>{{end}}
+
+{{define "post"}}<article class="sf-sec sf-post"><div class="sf-wrap sf-wrap--text">
+<p class="sf-post-meta"><a href="{{.Post.BackHref}}">{{.Post.Kind}}</a>{{if .Post.Date}}<time datetime="{{.Post.ISO}}">{{.Post.Date}}</time>{{end}}</p>
+<h1>{{.Post.Title}}</h1>
+{{with .Post.Summary}}<p class="sf-lead">{{.}}</p>{{end}}
+{{with .Post.Cover}}<img class="sf-post-cover" src="{{.}}" alt="" decoding="async" width="1280" height="720">{{end}}
+<div class="sf-prose">{{.Post.Body}}</div>
+<p class="sf-post-back"><a class="sf-more" href="{{.Post.BackHref}}">{{.T "posts_back" "kind" .Post.Kind}}</a></p>
+</div></article>{{end}}
+
+{{define "review"}}<section class="sf-sec sf-reviewform"><div class="sf-wrap sf-wrap--text">
+{{if eq .Review.State "form"}}<h1>{{.T "review_title" "name" .Name}}</h1>
+<p class="sf-lead">{{.T "review_intro"}}</p>
+{{with .Review.Error}}<p class="sf-form-note is-error" role="alert">{{.}}</p>{{end}}
+<form class="sf-form" method="post" action="{{.Review.Action}}">
+<fieldset class="sf-rate"><legend>{{.T "review_stars"}}</legend>{{range .Review.Choices}}<label><input type="radio" name="stars" value="{{.N}}"{{if .Checked}} checked{{end}} required><span aria-hidden="true">{{stars .N}}</span><span class="sf-vh">{{.Label}}</span></label>{{end}}</fieldset>
+<div class="sf-field"><label for="rv-name">{{.T "review_name"}}</label><input id="rv-name" name="name" type="text" maxlength="60" value="{{.Review.Name}}" autocomplete="given-name"><p class="sf-fine">{{.T "review_name_hint"}}</p></div>
+<div class="sf-field"><label for="rv-text">{{.T "review_text"}}</label><textarea id="rv-text" name="body" rows="6" maxlength="2000">{{.Review.Text}}</textarea></div>
+<p class="sf-fine">{{.T "review_note"}}</p>
+<button class="sf-btn sf-btn--primary" type="submit">{{.T "review_send"}}</button>
+</form>
+{{else if eq .Review.State "done"}}<h1>{{.T "review_done_title"}}</h1><p class="sf-lead">{{.T "review_done_text"}}</p><p><a class="sf-btn sf-btn--ghost" href="{{.HomeHref}}">{{.T "back_home"}}</a></p>
+{{else if eq .Review.State "closed"}}<h1>{{.T "review_closed_title"}}</h1><p class="sf-lead">{{.T "review_closed_text"}}</p><p><a class="sf-btn sf-btn--ghost" href="{{.HomeHref}}">{{.T "back_home"}}</a></p>
+{{else}}<h1>{{.T "review_gone_title"}}</h1><p class="sf-lead">{{.T "review_gone_text"}}</p><p><a class="sf-btn sf-btn--ghost" href="{{.HomeHref}}">{{.T "back_home"}}</a></p>{{end}}
+</div></section>{{end}}
+
+{{define "gone"}}<section class="sf-sec sf-gone"><div class="sf-wrap sf-wrap--text">
+<h1>{{.Heading}}</h1><p class="sf-lead">{{.Intro}}</p><p><a class="sf-btn sf-btn--ghost" href="{{.HomeHref}}">{{.T "back_home"}}</a></p>
+</div></section>{{end}}
+
+{{/* A storefront that is not open has no menu, no plans, nothing to index: a
+     plain page in its colours. */}}
+{{define "closed"}}<!doctype html>
+<html lang="{{.Lang}}" data-theme="{{.Theme}}" data-mode="{{.Mode}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{.Title}}</title>
+<style>{{.Style}}</style>
+<link rel="stylesheet" href="{{.CSSHref}}">
+</head>
+<body><main id="main" class="sf-closed"><div class="sf-wrap sf-wrap--text">{{template "brand" .}}<h1>{{.Heading}}</h1><p class="sf-lead">{{.Intro}}</p></div></main></body>
+</html>
+{{end}}

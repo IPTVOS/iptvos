@@ -1,0 +1,2643 @@
+#!/usr/bin/env bash
+# iptvos – manage a self-hosted IPTV OS panel server: the panel (iptv-core),
+# its database (PostgreSQL), cache (Redis), the stream agent (iptv-agent) and
+# HTTPS (Caddy), all native systemd services on one server. Installed by
+# deploy/install-panel.sh; each release brings its own copy.
+#
+#   /opt/iptvos/releases/<version>/   unpacked releases (bin/, templates)
+#   /opt/iptvos/current               -> the running release
+#   /opt/iptvos/dist/<version>/       the open package's release files Main gives its load balancers
+#   /opt/iptvos/bin/                  iptv-agent and iptv-worker (copies, see install_agent_bins)
+#   /opt/iptvos/.env                  secrets and settings (0600)
+#   /etc/iptvos/agent.json            the stream agent's config (written once)
+#   /var/lib/iptvos/                  db, redis, core (the panel's data dir), caddy, backups
+#
+# Updates fetch the public release channel file and the release files, both verified with the release
+# signing key ($APP/release-signing.pub). A panel that runs the package with
+# modules (docs/modules.md) gets that package through its IPTV OS account link
+# (iptv-core module-package), verified with the same key.
+set -euo pipefail
+
+APP=/opt/iptvos
+DATA=/var/lib/iptvos
+CUR="$APP/current"
+BIN="$APP/bin"
+ETC=/etc/iptvos
+AGENT_CONF="$ETC/agent.json"
+DUMPS="$DATA/backups"          # pre-update database dumps (root only)
+PUBKEY="$APP/release-signing.pub"
+KEEP_RELEASES=3
+KEEP_DUMPS=2
+DEFAULT_BASE=https://github.com/IPTVOS/iptvos/releases
+# With the release token (a private repository, rel_get below) the panel
+# cannot read the channel itself: the host reads it for the panel into
+# CHANNELS when the panel asks (RELEASE_CHECK, iptvos-release-check.path).
+CHANNELS="$APP/channels"
+RELEASE_CHECK="$DATA/core/release-check"
+# The load balancers get the release from Main only, never from the internet
+# (docs/stream-engine.md): Main keeps the open package's files (both
+# architectures, SHA256SUMS and its signature) of each kept release in
+# DIST/<version>/, and the panel serves them on its control port.
+DIST="$APP/dist"
+# The stream agent of this server ("Main" on the Servers page, #65/#69). Caddy
+# owns 80 and 443 here, so the agent listens elsewhere: viewers come through
+# Caddy to its proxy listener, the play domain's ACME answers to its HTTP
+# listener; its play port takes the relays from the load balancers (mutual
+# TLS, which Caddy cannot pass on) and is open to them.
+MAIN_STATE="$DATA/agent/link"
+AGENT_PROXY=127.0.0.1:8447
+AGENT_HTTP=127.0.0.1:8446
+AGENT_PLAY_PORT=8445
+CADDY_PLAY_PEM="$DATA/caddy/play.pem"   # Caddy's copy of the play certificate (render_caddy)
+# Main's names with HTTPS (Servers › Main › Addresses), written by the panel
+# (streamlink.MainSitesFile); render_caddy makes each one a Caddy site
+MAIN_SITES="$DATA/core/main-sites"
+MAX_MAIN_SITES=200
+# the keys a backup may set on restore (written by iptv-core backup-restore)
+RESTORE_KEYS="SECRET_KEY ADMIN_TOKEN ADMIN_TOKEN_FROM ADMIN_PATH PUBLIC_URL DOMAIN ACME_EMAIL SERVER_NAME DEFAULT_LANG TIMEZONE UPDATE_CHANNEL"
+
+# PostgreSQL: the cluster runs with the version it was made with (its
+# PG_VERSION); a new one gets the newest installed (Ubuntu's own package).
+pg_ver_of() { local v; v="$(cat "$1/PG_VERSION" 2>/dev/null || true)"; if [[ "$v" =~ ^[0-9]+$ ]]; then echo "$v"; fi; }
+pg_bin() {
+  local v; v="$(pg_ver_of "$1")"
+  [ -n "$v" ] || v="$(find /usr/lib/postgresql -mindepth 1 -maxdepth 1 -printf '%f\n' 2>/dev/null | grep -E '^[0-9]+$' | sort -n | tail -1 || true)"
+  echo "/usr/lib/postgresql/${v:-16}/bin"
+}
+PGBIN="$(pg_bin "$DATA/db")"
+
+# colours only on a terminal (and never with NO_COLOR): logs and pipes get plain text
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then C_B=$'\033[1;34m' C_Y=$'\033[1;33m' C_R=$'\033[1;31m' C_G=$'\033[1;32m' C_0=$'\033[0m'; else C_B='' C_Y='' C_R='' C_G='' C_0=''; fi
+if [ -t 2 ] && [ -z "${NO_COLOR:-}" ]; then E_Y=$'\033[1;33m' E_R=$'\033[1;31m' E_0=$'\033[0m'; else E_Y='' E_R='' E_0=''; fi
+say() { printf '%s==>%s %s\n' "$C_B" "$C_0" "$*"; }
+warn() { printf '%s!!%s %s\n' "$E_Y" "$E_0" "$*" >&2; }
+die() { printf '%sxx%s %s\n' "$E_R" "$E_0" "$*" >&2; exit 1; }
+need_root() { [ "$(id -u)" -eq 0 ] || die "run as root (sudo iptvos $*)"; }
+
+# env_get KEY: value from .env without surrounding quotes ("" when unset).
+env_get() { { grep "^$1=" "$APP/.env" 2>/dev/null || true; } | head -1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
+# env_set KEY VALUE: add or replace a line of .env; the value is taken literally.
+env_set() {
+  [[ "$1" =~ ^[A-Z][A-Z0-9_]*$ ]] || die "env_set: invalid key $1"
+  case "$2" in *$'\n'*|*$'\r'*) die "env_set: line break in the value of $1" ;; esac
+  local tmp; tmp="$(mktemp "$APP/.env.XXXXXX")"
+  K="$1" V="$2" awk 'BEGIN { k = ENVIRON["K"]; v = ENVIRON["V"] }
+    index($0, k "=") == 1 { if (!done) print k "=" v; done = 1; next }
+    { print }
+    END { if (!done) print k "=" v }' "$APP/.env" > "$tmp"
+  chmod 600 "$tmp" && mv -f "$tmp" "$APP/.env"
+}
+
+# The panel's data dir belongs to the service user iptvos: root reads and
+# writes there only as that user, so a link planted in it gains nothing.
+as_svc() { runuser -u iptvos -- "$@"; }
+svc_put() { # svc_put FILE [MODE]: stdin to FILE as the service user (complete or not at all)
+  # Expand positional parameters only inside the service user's shell.
+  # shellcheck disable=SC2016
+  as_svc sh -c 't="$(mktemp "$1.XXXXXX")" && cat > "$t" && chmod "$2" "$t" && mv -f "$t" "$1" || { rm -f "$t"; exit 1; }' sh "$1" "${2:-644}"
+}
+
+# newer A B: A is a newer version than B (semver: 1.0.0 > 1.0.0-rc.1 > 1.0.0-beta.2)
+newer() {
+  [ "$1" != "$2" ] || return 1
+  local a="${1%%-*}" b="${2%%-*}"
+  if [ "$a" != "$b" ]; then [ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | tail -1)" = "$a" ]; return; fi
+  [ "$1" = "$a" ] && return 0   # A is the release, B a pre-release of it
+  [ "$2" = "$b" ] && return 1
+  [ "$(printf '%s\n%s\n' "${1#*-}" "${2#*-}" | sort -V | tail -1)" = "${1#*-}" ]
+}
+valid_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; }
+host_arch() { case "$(uname -m)" in x86_64) echo amd64 ;; aarch64|arm64) echo arm64 ;; *) uname -m ;; esac; }
+# pkg_name VERSION [EDITION]: the package file (EDITION modules: the package with modules)
+pkg_name() { if [ "${2:-open}" = modules ]; then echo "iptvos-panel-modules-$1-linux-$(host_arch).tar.gz"; else echo "iptvos-panel-$1-linux-$(host_arch).tar.gz"; fi; }
+# edition_of DIR: the package a release folder holds (EDITION; none before 2.x's modules: open)
+edition_of() { local e; e="$(cat "$1/EDITION" 2>/dev/null || true)"; if [ "$e" = modules ]; then echo modules; else echo open; fi; }
+# edition_of_file NAME: the package a file name says
+edition_of_file() { case "$(basename "$1")" in iptvos-panel-modules-*) echo modules ;; *) echo open ;; esac; }
+
+# agent_vod_setup (#71, #104, #105): the stream agent's storage – VOD library,
+# cache, Watch Folders, derivatives and its recording directory – goes on the
+# disk with the most free space (iptv-agent storage-setup of this release,
+# docs/stream-engine.md); what the config has stays, nothing moves.
+# AGENT_RW: what the agent's service may write. A config that just got some
+# of it is marked for agent-sync (agent_vod_reload).
+AGENT_RW="$DATA/agent"
+VOD_MARK="$ETC/agent-vod.new"
+AGENT_UNIT=/etc/systemd/system/iptvos-agent.service
+agent_vod_setup() {
+  local out d cur
+  # what the unit allows now: kept when storage-setup cannot tell (an older
+  # release's agent after a rollback, an error), so no disk is taken away
+  cur="$(sed -n "s/^ReadWritePaths=//p" "$AGENT_UNIT" 2>/dev/null | head -n 1 || true)"
+  AGENT_RW="${cur:-$DATA/agent}"
+  [ -x "$CUR/bin/iptv-agent" ] || return 0
+  if ! out="$("$CUR/bin/iptv-agent" storage-setup -config "$AGENT_CONF" -state "$DATA/agent" -owner iptvos 2>&1)"; then
+    warn "the stream agent's storage (VOD, recordings) was not set up: $(tail -n 1 <<< "$out")"
+    return 0
+  fi
+  AGENT_RW="$DATA/agent"
+  # a running agent takes it in agent-sync; a stopped one when it starts. The
+  # mark keeps what the running agent may write (render rewrites the unit
+  # before agent-sync runs)
+  if [ "$(head -n 1 <<< "$out")" = changed ] && systemctl is-active -q iptvos-agent && [ ! -f "$VOD_MARK" ]; then
+    printf '%s\n' "${cur:-$DATA/agent}" > "$VOD_MARK"
+  fi
+  while IFS= read -r d; do
+    case "$d" in
+      "$DATA/agent" | "$DATA/agent"/* | *[[:space:]]*) ;;
+      /*) AGENT_RW="$AGENT_RW -$d" ;;
+    esac
+  done < <(tail -n +2 <<< "$out")
+}
+
+# agent_vod_reload: a running agent takes a config that just got storage
+# (a VOD library, Watch Folders, a recording directory): by handover (viewers
+# stay) when the service may write to all of it already, else by a restart
+# (it may write to a new directory only after one; viewers reconnect once).
+agent_vod_reload() {
+  local was
+  [ -f "$VOD_MARK" ] || return 0
+  was="$(head -n 1 "$VOD_MARK")"
+  rm -f "$VOD_MARK"
+  systemctl is-active -q iptvos-agent || return 0
+  if [ "$AGENT_RW" != "${was:-$DATA/agent}" ]; then
+    say "Stream agent: restarting once for its new storage directories"
+    systemctl restart iptvos-agent
+  elif [ "${HANDED:-0}" = 0 ]; then
+    say "Stream agent: taking its storage settings (handover, viewers stay connected)"
+    runuser -u iptvos -- "$BIN/iptv-agent" upgrade -config "$AGENT_CONF" \
+      || warn "the stream agent did not take its storage settings – it does with its next restart"
+  fi
+}
+
+# play_names [DOMAIN]: the DNS names of the certificate on stdin (the play
+# certificate the panel sent this server's agent), one per line, lower case,
+# only valid host names, without DOMAIN (the panel's own).
+play_names() {
+  { openssl x509 -noout -text 2>/dev/null || true; } | awk '/Subject Alternative Name/ { getline; print; exit }' |
+    { grep -oE 'DNS:[^,[:space:]]+' || true; } | cut -c5- | tr '[:upper:]' '[:lower:]' |
+    { grep -E '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$' || true; } |
+    { grep -vxF -e "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')" || true; } | LC_ALL=C sort -u
+}
+
+# pem_pair_ok: the certificate and the key on stdin belong together.
+pem_pair_ok() {
+  local pem a b
+  pem="$(cat)"
+  a="$(printf '%s\n' "$pem" | openssl x509 -noout -pubkey 2>/dev/null)" || return 1
+  b="$(printf '%s\n' "$pem" | openssl pkey -pubout 2>/dev/null)" || return 1
+  [ -n "$a" ] && [ "$a" = "$b" ]
+}
+
+# main_sites [DOMAIN [PLAY_NAME…]]: Main's names with HTTPS from the panel's
+# list on stdin, one per line, lower case, only valid host names (not an
+# IP address: the last label starts with a letter), without
+# DOMAIN and the play certificate's names (they have sites of their own),
+# each once, at most MAX_MAIN_SITES.
+main_sites() {
+  local skip
+  skip="$(printf '%s\n' "$@" | tr '[:upper:]' '[:lower:]')"
+  { grep -v '^#' || true; } | tr -d '\r' | tr '[:upper:]' '[:lower:]' |
+    { grep -E '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]([a-z0-9-]*[a-z0-9])?$' || true; } |
+    { grep -vxF -e "${skip:-.}" || true; } | LC_ALL=C sort -u | awk -v n="$MAX_MAIN_SITES" 'NR <= n'
+}
+
+# read_main_sites FILE: at most 64 KiB of the panel's list of Main's names,
+# read as the service user; nothing unless FILE is a regular file (not a
+# link). The read gives up after 5 seconds: a FIFO or a device put in its
+# place after the test cannot hold up render_caddy.
+read_main_sites() {
+  # Expand positional parameters only inside the service user's shell.
+  # shellcheck disable=SC2016
+  timeout -k 1 5 runuser -u iptvos -- sh -c '[ -f "$1" ] && [ ! -L "$1" ] || exit 0; exec head -c 65536 -- "$1"' sh "$1" 2>/dev/null || true
+}
+
+# caddyfile DOMAIN EMAIL PEM [PLAY_NAME…]: the Caddyfile of the panel's server.
+# Besides the panel it forwards the stream agent's viewers (#69): on the
+# panel's address the agent's paths with the panel's token (?t=) or the
+# agent's session (?s=), which the panel's own paths never carry; on the play
+# domain's names (certificate PEM) everything. The play domain's ACME answers
+# on port 80 go to the agent (Caddy answers its own challenges first).
+#
+# HTTPS by itself, never forced (#192): every address is served over HTTPS
+# and over plain HTTP. Caddy's own HTTP-to-HTTPS redirects are off (they
+# would send old set-top boxes, which cannot do TLS, to HTTPS); the panel
+# sends its pages to HTTPS and refuses its sign-ins and API over HTTP itself
+# (web.Panels) and leaves the player API and the stream paths on HTTP.
+# Without a domain, CADDY_PANEL_IP (a public address, panel_ip_cert) gets a
+# Let's Encrypt certificate for the IP address (its short-lived profile,
+# about 6 days; Caddy renews it); HTTP stays the panel's address there.
+#
+# Old set-top boxes (owner, 19 Dec 2026): no Strict-Transport-Security
+# anywhere (a MAG box's browser that once saw it over HTTPS would send
+# every later http:// request of that name to HTTPS, which its player
+# cannot do); TLS 1.2 stays on beside 1.3 for older clients.
+#
+# CADDY_MAIN_SITES (main_sites, space separated): Main's names with HTTPS
+# (Servers › Main › Addresses; the panel lists only names whose DNS points
+# at this server, so Caddy asks a CA for nothing else). Each is a site with
+# Caddy's own certificate; their HTTP is the catch-all on port 80.
+caddyfile() {
+  local domain="$1" email="$2" pem="$3" snippets ip="${CADDY_PANEL_IP:-}" ipsite="" mains="" n
+  shift 3
+  for n in ${CADDY_MAIN_SITES:-}; do mains="$mains${mains:+, }https://$n"; done
+  snippets="# The stream agent on this server (Servers: Main): viewers with the panel's
+# token or the agent's session go to its proxy listener.
+(agent) {
+	@agent {
+		path /live/* /timeshift/* /streaming/timeshift.php /vod/* /movie/* /series/*
+		expression \`{query.t} != \"\" || {query.s} != \"\"\`
+	}
+	handle @agent {
+		reverse_proxy $AGENT_PROXY {
+			flush_interval -1
+		}
+	}
+}
+
+# ACME HTTP-01 answers for the play domain: the panel pushes them to the agent.
+(acme) {
+	handle /.well-known/acme-challenge/* {
+		reverse_proxy $AGENT_HTTP
+	}
+}
+
+# TLS 1.2 stays on beside 1.3 (older players and boxes).
+(tls) {
+	protocols tls1.2 tls1.3
+}
+
+# The panel behind a name: streams unbuffered, the rest compressed.
+(panel) {
+	@stream path /stream/* /live/* /movie/* /series/* /timeshift/* /play/* /hls/*
+	handle @stream {
+		reverse_proxy 127.0.0.1:8080 {
+			flush_interval -1
+		}
+	}
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}"
+  if [ -n "$domain" ]; then
+    cat <<EOF
+{
+	# the admin API on a socket only this server's IPTV OS user can open
+	admin unix//run/iptvos-caddy/admin.sock|0600
+	${email:+email $email}
+	# HTTP stays HTTP (old set-top boxes); the panel redirects its own pages
+	auto_https disable_redirects
+	# Resellers' own domains get a certificate on their first visit; the
+	# panel only allows domains that belong to a reseller.
+	on_demand_tls {
+		ask http://127.0.0.1:8080/api/tls/allowed
+	}
+}
+
+$snippets
+
+$domain {
+	tls {
+		import tls
+	}
+	import agent
+	import panel
+}
+
+# Resellers' domains (white label), HTTPS on demand.
+https:// {
+	tls {
+		on_demand
+		import tls
+	}
+	import panel
+}
+
+# Plain HTTP stays open for IPTV apps and set-top boxes (same API); the panel
+# itself redirects its pages to HTTPS and refuses its sign-ins over HTTP.
+http://$domain, :80 {
+	import agent
+	import acme
+	reverse_proxy 127.0.0.1:8080
+}
+EOF
+  else
+    if [ -n "$ip" ]; then
+      case "$ip" in *:*) ipsite="https://[$ip]" ;; *) ipsite="https://$ip" ;; esac
+    fi
+    cat <<EOF
+# No domain: the panel over plain HTTP on port 80 (sudo iptvos domain <name> adds HTTPS).
+{
+	admin unix//run/iptvos-caddy/admin.sock|0600
+	${email:+email $email}
+	auto_https disable_redirects
+}
+
+$snippets
+EOF
+    [ -z "$ipsite" ] || cat <<EOF
+
+# HTTPS on the server's IP address (#192): Let's Encrypt issues certificates
+# for IP addresses in its short-lived profile only. Plain HTTP below stays.
+$ipsite {
+	tls {
+		issuer acme {
+			profile shortlived
+		}
+		import tls
+	}
+	import agent
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}
+EOF
+    cat <<EOF
+
+:80 {
+	import agent
+	import acme
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}
+EOF
+  fi
+  [ -z "$mains" ] || cat <<EOF
+
+# Main's play addresses with HTTPS (Servers › Main › Addresses): Caddy's own
+# certificate for each; HTTP for them is the catch-all on port 80.
+$mains {
+	tls {
+		import tls
+	}
+	import agent
+	import panel
+}
+EOF
+  [ $# -gt 0 ] || return 0
+  local https="" http="" n
+  for n in "$@"; do https="$https${https:+, }https://$n"; http="$http${http:+, }http://$n"; done
+  cat <<EOF
+
+# The play domain (Servers › Play certificate): the certificate the panel
+# sent this server's agent; every request goes to the agent.
+$https {
+	tls $pem $pem {
+		import tls
+	}
+	reverse_proxy $AGENT_PROXY {
+		flush_interval -1
+	}
+}
+
+$http {
+	import acme
+	handle {
+		reverse_proxy $AGENT_PROXY {
+			flush_interval -1
+		}
+	}
+}
+EOF
+}
+
+# panel_ip_cert: the address the panel's own HTTPS certificate names when
+# it has no domain (#192): ENGINE_LINK_HOST when it is a public IP address,
+# else nothing (PANEL_IP_CERT=off in .env turns it off).
+panel_ip_cert() {
+  local h
+  [ -z "$(env_get DOMAIN)" ] || return 0
+  [ "$(env_get PANEL_IP_CERT)" != off ] || return 0
+  h="$(host_of "$(env_get ENGINE_LINK_HOST)")"
+  valid_address "$h" || return 0
+  { valid_ipv4 "$h" || [[ "$h" == *:* ]]; } || return 0
+  local_only "$h" || itself "$h" || echo "$h"
+}
+
+# core_env_https_ip IP: the panel learns which IP address Caddy holds an IP
+# certificate for (#192), so Main hands browsers on https://<ip> HTTPS
+# stream addresses: PANEL_HTTPS_IP in core.env ("" leaves it out). The
+# panel reads it at its start (a domain change restarts it).
+core_env_https_ip() {
+  local f="$APP/core.env"
+  [ -f "$f" ] || return 0
+  { grep -v '^PANEL_HTTPS_IP=' "$f" || true; [ -z "$1" ] || echo "PANEL_HTTPS_IP=$1"; } > "$f.new"
+  chmod 600 "$f.new"
+  mv -f "$f.new" "$f"
+}
+
+# the programs in $BIN are copies (install_agent_bins)
+put_bin() { # put_bin SRC NAME: atomic copy to $BIN/NAME
+  install -m 0755 "$1" "$BIN/$2.new" && mv -f "$BIN/$2.new" "$BIN/$2"
+}
+same_file() { [ -f "$1" ] && [ -f "$2" ] && [ "$(sha256sum < "$1")" = "$(sha256sum < "$2")" ]; }
+
+# ---- the stream engine and Main's agent (#172) -------------------------------------------
+# The engine is on when the panel has an address its stream servers reach it
+# at: ENGINE_LINK_HOST (install-panel.sh --ip, `iptvos engine on`), else the
+# host of PUBLIC_URL (a domain). The panel then opens the control port and
+# writes $MAIN_ENROLL for the agent of its own server; iptvos-main-enroll.path
+# runs `iptvos main-enroll` when that file appears, so Main enrolls by itself
+# whenever the engine comes on (install, update, `iptvos engine on`, a
+# restart) – no command to run by hand.
+MAIN_ENROLL="$DATA/core/engine-main.enroll"
+# the lock load balancer installs in the panel share with this command
+# (internal/streamlink/install.go, InstallLockFile): the panel holds it shared
+# while an install runs, a restart would drop the job. installs_hold takes it
+# exclusively without waiting – fails while an install runs, and no install
+# starts while it is held – and keeps it until installs_release. The service
+# user opens the file (its directory, nothing of it is opened as root); the
+# holder also ends when this command dies (end of its input).
+INSTALLS_LOCK="$DATA/core/engine-installs.lock"
+INSTALLS_HOLDER="" INSTALLS_TO=""
+installs_hold() {
+  local d line=""
+  installs_release
+  d="$(mktemp -d)" || return 1
+  mkfifo "$d/in" "$d/out" || { rm -rf "$d"; return 1; }
+  # root opens both pipes (a directory only root reads); the holder gets them
+  # as its input and output and never sees a path
+  # 8>&-: the agent lock (agent_lock) stays with root, not with the service user
+  as_svc flock -n -x "$INSTALLS_LOCK" sh -c 'echo held; read -r _ || true' < "$d/in" > "$d/out" 2>/dev/null 8>&- &
+  INSTALLS_HOLDER=$!
+  exec {INSTALLS_TO}> "$d/in"
+  exec {INSTALLS_FROM}< "$d/out"
+  rm -rf "$d"
+  IFS= read -r -t 30 line <&"$INSTALLS_FROM" || true
+  exec {INSTALLS_FROM}<&-
+  [ "$line" = held ] && return 0
+  installs_release
+  return 1
+}
+installs_release() {
+  [ -n "$INSTALLS_HOLDER" ] || return 0
+  # a line ends the holder (other processes may share the pipe, so not EOF)
+  # and the kernel drops the lock with it; a holder that never got the lock
+  # is gone already (no SIGPIPE for this command then)
+  (trap '' PIPE; echo release >&"$INSTALLS_TO") 2>/dev/null || true
+  exec {INSTALLS_TO}>&-
+  wait "$INSTALLS_HOLDER" 2>/dev/null || true
+  INSTALLS_HOLDER="" INSTALLS_TO=""
+}
+AGENT_LOCK=/run/iptvos-agent.lock
+PROC_NET=/proc/net
+PROC_UPTIME=/proc/uptime
+# seconds `iptvos check --wait` and `iptvos engine on` wait for Main's agent,
+# and tries (2 s apart) for the panel's health; the tests shorten both
+ENGINE_WAIT="${IPTVOS_ENGINE_WAIT:-60}"
+HEALTH_TRIES="${IPTVOS_HEALTH_TRIES:-90}"
+{ [[ "$ENGINE_WAIT" =~ ^[1-9][0-9]{0,2}$ ]] && [[ "$HEALTH_TRIES" =~ ^[1-9][0-9]{0,2}$ ]]; } || { ENGINE_WAIT=60; HEALTH_TRIES=90; }
+
+# agent_lock / agent_unlock: one command at a time changes the agent's config
+# and programs (agent-sync of an update against main-enroll of the path
+# unit). A lock that cannot be had in 5 minutes is passed with a warning.
+agent_lock() {
+  [ "${AGENT_LOCKED:-0}" = 0 ] || return 0
+  exec 8> "$AGENT_LOCK" || return 0
+  flock -w 300 8 || warn "another iptvos command still works on the stream agent – going on without waiting longer"
+  AGENT_LOCKED=1
+}
+agent_unlock() {
+  [ "${AGENT_LOCKED:-0}" = 1 ] || return 0
+  flock -u 8 2>/dev/null || true
+  exec 8>&-
+  AGENT_LOCKED=0
+}
+
+# port_listening PORT: a program listens on that TCP port (from /proc: no tools needed)
+port_listening() {
+  local h
+  while read -r h; do
+    [ "$((16#$h))" = "$1" ] && return 0
+  done < <(cat "$PROC_NET/tcp" "$PROC_NET/tcp6" 2>/dev/null | awk '$4 == "0A" { n = split($2, a, ":"); print a[n] }' | sort -u)
+  return 1
+}
+
+# valid_address A: an IPv4 or IPv6 address or a DNS name, nothing else (it
+# goes into .env and a certificate; no port, no path, no blanks)
+valid_ipv4() {
+  local IFS=. o n=0
+  [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+  for o in $1; do
+    [ "$((10#$o))" -le 255 ] || return 1
+    [ "${#o}" = 1 ] || [ "${o#0}" = "$o" ] || return 1   # no leading zero (read as octal elsewhere)
+    n=$((n + 1))
+  done
+  [ "$n" = 4 ]
+}
+valid_address() {
+  if [[ "$1" =~ ^[0-9.]+$ ]]; then valid_ipv4 "$1"; return; fi
+  if [[ "$1" == *:* ]]; then # IPv6: hex groups, at most 8, "::" at most once
+    local c="${1//[^:]/}"
+    [[ "$1" =~ ^[0-9A-Fa-f:]{2,39}$ ]] && [[ "$1" =~ [0-9A-Fa-f] ]] && [[ "$1" != *:::* ]] && [[ "$1" != *::*::* ]] &&
+      ! [[ "$1" =~ [0-9A-Fa-f]{5} ]] && [[ "$1" != :[!:]* ]] && [[ "$1" != *[!:]: ]] &&
+      [ "${#c}" -ge 2 ] && [ "${#c}" -le 7 ] && { [[ "$1" == *::* ]] || [ "${#c}" = 7 ]; }
+    return
+  fi
+  [ "${#1}" -le 253 ] && [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,}$ ]]
+}
+# itself A: this server's own loopback or the "any" address
+itself() {
+  case "$1" in
+    ::1 | :: | 0:0:0:0:0:0:0:1 | 0:0:0:0:0:0:0:0) return 0 ;;
+    127.* | 0.*) valid_ipv4 "$1" ;;
+    *) return 1 ;;
+  esac
+}
+# local_only A: an IP address only this server or its own network reaches
+local_only() {
+  valid_ipv4 "$1" || [[ "$1" == *:* ]] || return 1
+  case "$1" in
+    127.* | 0.* | 10.* | 192.168.* | 169.254.* | ::1 | [Ff][CcDd]* | [Ff][Ee][89AaBb]*) return 0 ;;
+    172.*) local b="${1#172.}"; b="${b%%.*}"; [ "$b" -ge 16 ] && [ "$b" -le 31 ] ;;
+    *) return 1 ;;
+  esac
+}
+# server_address: this server's own address without asking anybody (the
+# source address of the default route)
+server_address() {
+  local ip
+  ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }' || true)"
+  [ -n "$ip" ] || ip="$(hostname -I 2>/dev/null | awk '{ print $1 }' || true)"
+  echo "$ip"
+}
+# link_host: the address the stream servers reach this panel at ("" none: the engine is off)
+# (without a port: one set by hand in ENGINE_LINK_HOST is link_public_port's)
+host_of() { # HOST[:PORT] | [V6]:PORT | V6 -> the host
+  case "$1" in
+    \[*) local h="${1#\[}"; echo "${h%%\]*}" ;;
+    *:*:*) echo "$1" ;;
+    *) echo "${1%%:*}" ;;
+  esac
+}
+link_host() {
+  local h
+  h="$(env_get ENGINE_LINK_HOST)"
+  if [ -z "$h" ]; then
+    h="$(env_get PUBLIC_URL)"
+    case "$h" in http://* | https://*) h="${h#*://}"; h="${h%%/*}" ;; *) h="" ;; esac
+  fi
+  host_of "$h"
+}
+# link_port: the port the panel listens on; link_public_port: the one the
+# stream servers dial (another one only when ENGINE_LINK_HOST names it)
+link_port() {
+  local a
+  a="$(env_get ENGINE_LINK_ADDR)"; a="${a##*:}"
+  if [[ "$a" =~ ^[0-9]{1,5}$ ]]; then echo "$a"; else echo 8444; fi
+}
+link_public_port() {
+  local h; h="$(env_get ENGINE_LINK_HOST)"
+  case "$h" in \[*\]:* | *:*) ;; *) link_port; return 0 ;; esac
+  case "$h" in *:*:*) case "$h" in \[*\]:*) ;; *) link_port; return 0 ;; esac ;; esac
+  h="${h##*:}"
+  if [[ "$h" =~ ^[0-9]{1,5}$ ]]; then echo "$h"; else link_port; fi
+}
+# engine_wanted: the settings ask for the engine (not off, an address)
+engine_wanted() { [ "$(env_get ENGINE_LINK_ADDR)" != off ] && [ -n "$(link_host)" ]; }
+# identity_addr: the panel's address in the identity of Main's agent, as the
+# agent dials it (host:port, [v6]:port; "" none); link_addr: the same of now
+identity_addr() {
+  as_svc sed -n 's/.*"main_url":"https:\/\/\([^"/]*\)".*/\1/p' "$MAIN_STATE/bundle.json" 2>/dev/null | head -n 1 | tr '[:upper:]' '[:lower:]' || true
+}
+link_addr() {
+  local h; h="$(link_host | tr '[:upper:]' '[:lower:]')"
+  case "$h" in *:*) echo "[$h]:$(link_public_port)" ;; *) echo "$h:$(link_public_port)" ;; esac
+}
+# identity_stale: the agent of this server has an identity the panel of now
+# cannot be reached or does not answer with – prints why: "address" (it is
+# enrolled for another address or port and dials that), "certificate" (the
+# panel's database holds another certificate than the agent's: a backup
+# restored over it). False when either side cannot be read.
+identity_stale() {
+  local i fp db
+  engine_wanted || return 1
+  i="$(identity_addr)"
+  if [ -n "$i" ] && [ "$i" != "$(link_addr)" ]; then echo address; return 0; fi
+  fp="$(as_svc cat "$MAIN_STATE/cert.pem" 2>/dev/null | openssl x509 -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)" || return 1
+  [[ "$fp" =~ ^[0-9a-f]{64}$ ]] || return 1
+  db="$(pg psql -d iptv -tAc "SELECT 'fp=' || cert_fp FROM engine_servers WHERE role = 'main'" 2>/dev/null)" || return 1
+  case "$db" in fp=*) ;; *) return 1 ;; esac
+  [ "${db#fp=}" != "$fp" ] || return 1
+  echo certificate
+}
+# main_reports: the panel heard from the agent of its own server in the last
+# 30 seconds (it reports every 5) and since the panel started – a report from
+# before a restart says nothing about now: the real sign that Main is connected.
+# (the start from systemd's monotonic clock against /proc/uptime: no date
+# or time zone is parsed)
+main_reports() {
+  local start up secs=30
+  start="$(systemctl show -p ActiveEnterTimestampMonotonic --value iptvos-core 2>/dev/null || true)"
+  up="$(cut -d. -f1 "$PROC_UPTIME" 2>/dev/null || true)"
+  if [[ "$start" =~ ^[0-9]{1,18}$ ]] && [[ "$up" =~ ^[0-9]{1,12}$ ]]; then
+    secs=$((up - start / 1000000))
+    # a start "after now": the two clocks are not the same one (a container
+    # shows its own uptime) – the last 30 seconds then, as without a start
+    if [ "$secs" -gt 30 ] || [ "$secs" -lt 0 ]; then secs=30; fi
+  fi
+  [ "$(pg psql -d iptv -tAc "SELECT count(*) FROM engine_servers WHERE role = 'main' AND cert_fp <> '' AND last_report_at > now() - make_interval(secs => $secs)" 2>/dev/null || true)" = 1 ]
+}
+# main_on_record: the panel's database has an enrolled agent for its own server
+main_on_record() {
+  [ "$(pg psql -d iptv -tAc "SELECT count(*) FROM engine_servers WHERE role = 'main' AND cert_fp <> ''" 2>/dev/null || true)" = 1 ]
+}
+# main_reset: Main enrolls anew with the panel's next start – the panel
+# forgets the identity of its own server's agent and the agent's identity
+# files go (its play certificate and its storage stay). For an address that
+# changed (the agent's identity names the old one) and for a database that
+# knows an agent this server has no identity of (a restored backup). Only
+# with the engine wanted: the panel then writes a new code at its next start
+# (without one the agent, which needs an identity to start, would be left
+# with none). The files first: if the database step fails, the state is
+# "lost-identity" and the next check does it again.
+main_reset() {
+  engine_wanted || return 1
+  if [ -L "$MAIN_STATE" ] || [ -L "$DATA/agent" ]; then warn "$MAIN_STATE is a link – skipped"; return 1; fi
+  # shellcheck disable=SC2016 # expanded by the service user's shell
+  as_svc sh -c 'for f in cert.pem key.pem ca.pem bundle.json; do rm -f -- "$1/$f" || exit 1; done' sh "$MAIN_STATE" 2>/dev/null || return 1
+  pg psql -d iptv -q -v ON_ERROR_STOP=1 -c "UPDATE engine_servers SET cert_fp = '' WHERE role = 'main'" >/dev/null 2>&1 || return 1
+}
+# engine_state: one word – off (switched off in .env), no-address, down (the
+# control port is not open), not-enrolled, lost-identity (the panel knows an
+# agent of this server, the server has no identity of it), agent-stopped,
+# not-connected, ready
+engine_state() {
+  [ "$(env_get ENGINE_LINK_ADDR)" != off ] || { echo off; return 0; }
+  [ -n "$(link_host)" ] || { echo no-address; return 0; }
+  port_listening "$(link_port)" || { echo down; return 0; }
+  if [ ! -f "$MAIN_STATE/cert.pem" ]; then
+    if ! as_svc test -f "$MAIN_ENROLL" && main_on_record; then echo lost-identity; else echo not-enrolled; fi
+    return 0
+  fi
+  systemctl is-active -q iptvos-agent || { echo agent-stopped; return 0; }
+  main_reports || { echo not-connected; return 0; }
+  echo ready
+}
+# engine_report STATE: what the state means and the one next step (English;
+# no secret is printed). Returns 0 for ready and for an engine that is off
+# because nobody switched it on, 3 otherwise.
+engine_report() {
+  local a
+  a="$(server_address)"
+  [ -n "$a" ] || a="<public IP of this server>"
+  case "$1" in
+    ready)
+      echo "  Stream engine: ready (Main's agent is connected; address for load balancers: $(link_host), port $(link_public_port))" ;;
+    off)
+      echo "  Stream engine: off (ENGINE_LINK_ADDR=off in $APP/.env)"
+      echo "  Next step:     sudo iptvos engine on" ;;
+    no-address)
+      echo "  Stream engine: off (the panel has no address its stream servers can reach)"
+      echo "  Next step:     sudo iptvos engine on $a   (or: sudo iptvos domain <name>)" ;;
+    down)
+      echo "  Stream engine: NOT READY – the control port $(link_port) is not open"
+      echo "  Next step:     sudo iptvos logs core   (look for \"the stream engine is off\"), then: sudo iptvos check"
+      return 3 ;;
+    not-enrolled)
+      echo "  Stream engine: NOT READY – the agent of this server (Main) is not enrolled yet"
+      echo "  Next step:     sudo iptvos restart core   (the panel writes a new one-time code and Main enrolls by itself), then: sudo iptvos check --wait"
+      return 3 ;;
+    lost-identity)
+      echo "  Stream engine: NOT READY – the panel has an agent of this server on record, but the server has no identity of it (a restored backup)"
+      echo "  Next step:     sudo iptvos check --wait   (it enrolls this server's agent anew)"
+      return 3 ;;
+    agent-stopped)
+      echo "  Stream engine: NOT READY – the stream agent is not running"
+      echo "  Next step:     sudo iptvos start agent   then: sudo iptvos check   (why it stopped: sudo iptvos logs agent)"
+      return 3 ;;
+    not-connected)
+      echo "  Stream engine: NOT READY – the panel has not heard from Main's agent in the last 30 seconds"
+      case "$(identity_stale || true)" in
+        address)
+          echo "                 The agent is enrolled for $(identity_addr), the panel's address is $(link_addr) now."
+          echo "  Next step:     sudo iptvos check --wait   (it enrolls this server's agent anew for the address of now)"
+          return 3 ;;
+        certificate)
+          echo "                 The panel's database holds another certificate than this server's agent has (a restored backup)."
+          echo "  Next step:     sudo iptvos check --wait   (it enrolls this server's agent anew)"
+          return 3 ;;
+      esac
+      echo "                 The agent reaches the panel at $(link_host), port $(link_public_port): this server must reach that address itself."
+      echo "  Next step:     sudo iptvos logs agent   (its last lines say why); if this server cannot reach that address: sudo iptvos engine on <an address it can reach>"
+      return 3 ;;
+  esac
+  return 0
+}
+# engine_settle: after the panel (re)started with the engine on – enroll
+# Main's agent if the path unit has not done so yet, then wait until the
+# panel hears from it. Prints the final state.
+engine_settle() {
+  local st=down i tried=0 reset=0 held=0
+  for i in $(seq 1 "$ENGINE_WAIT"); do
+    st="$(engine_state)"
+    case "$st" in
+      ready | off | no-address) break ;;
+      lost-identity | not-connected)
+        # once: the panel forgets an identity this server has not (a restored
+        # backup) or one for another address, and writes a new code. Judged
+        # again under the lock (an enrollment may just have finished).
+        if [ "$reset" = 0 ] && [ "$i" -gt 1 ]; then
+          agent_lock
+          st="$(engine_state)"
+          if [ "$st" = lost-identity ] || { [ "$st" = not-connected ] && identity_stale >/dev/null; }; then
+            if ! installs_hold; then
+              # the new enrollment needs a restart of the panel, and a restart
+              # forgets a running install: wait for it (this loop asks again)
+              if [ "$held" = 0 ]; then
+                held=1
+                warn "a load balancer install is running in the panel: the panel is not restarted now (Monitor › Servers shows the install; when it has ended: sudo iptvos check --wait)"
+              fi
+            else
+              reset=1
+              say "Stream agent: enrolling this server's agent anew (the panel knows another identity than this server has)" >&2
+              # held through the restart: the old panel takes no install now,
+              # the new one forgot none
+              if main_reset; then
+                systemctl restart iptvos-core || warn "the panel did not restart (sudo iptvos logs core)"
+                installs_release
+                wait_healthy || true
+              else warn "the agent's old enrollment could not be cleared (its files in $MAIN_STATE or the database row)"; fi
+              installs_release
+            fi
+          fi
+          agent_unlock
+        fi ;;
+      not-enrolled) # one try here; a refused one is not repeated with the same code
+        if [ "$tried" = 0 ] && as_svc test -f "$MAIN_ENROLL"; then tried=1; agent_lock; main_enroll >&2; agent_unlock; fi ;;
+    esac
+    [ "$i" = "$ENGINE_WAIT" ] || sleep 1
+  done
+  # what the last round did (an enrollment) counts too
+  case "$st" in ready | off | no-address) ;; *) st="$(engine_state)" ;; esac
+  echo "$st"
+}
+
+# main_enroll: the panel enrolls the agent of its own server (the "Main" row
+# of Servers, #65), no code to paste. While that agent is not enrolled the
+# panel writes $DATA/core/engine-main.enroll (0600, the service user's): line 1
+# the enrollment URL on 127.0.0.1, line 2 a one-time code. The agent enrolls
+# with it once and runs in LB mode from then on. Caddy keeps 80 and 443 and
+# forwards the agent's viewers and ACME answers (render_caddy); the play port
+# takes the relays from the load balancers (#69).
+MAIN_LISTEN="\"play_listen\": \":$AGENT_PLAY_PORT\", \"http_listen\": \"$AGENT_HTTP\", \"proxy_listen\": \"$AGENT_PROXY\""
+OLD_LISTEN='"play_listen": "127.0.0.1:8445", "http_listen": "127.0.0.1:8446"}'
+main_enroll() {
+  local f="$MAIN_ENROLL" url code
+  if [ -f "$MAIN_STATE/cert.pem" ]; then
+    # enrolled before Main served viewers (#67): the listeners above
+    if grep -qF "$OLD_LISTEN" "$AGENT_CONF"; then
+      sed -i "s#\"play_listen\": \"127.0.0.1:8445\", \"http_listen\": \"127.0.0.1:8446\"}#$MAIN_LISTEN}#" "$AGENT_CONF"
+      main_firewall
+      systemctl restart iptvos-agent
+      say "Stream agent: serves viewers through Caddy (Servers: Main)"
+    elif grep -q '"main"' "$AGENT_CONF" && ! grep -q '"proxy_listen"' "$AGENT_CONF"; then
+      warn "$AGENT_CONF has no proxy_listen: the panel's server takes no viewers – add $MAIN_LISTEN to its \"main\""
+    fi
+    return 0
+  fi
+  as_svc test -f "$f" || return 0   # the 2.0 engine is off, or it is enrolled
+  url="$(as_svc sed -n 1p "$f")"; code="$(as_svc sed -n 2p "$f")"
+  if ! [[ "$url" =~ ^https://127\.0\.0\.1:[0-9]{1,5}/lb/v1/enroll$ ]] || ! [[ "$code" =~ ^[a-z2-7]{16,64}\.[0-9a-f]{32}$ ]]; then
+    warn "the panel's enrollment file for its own stream agent is not valid – skipped"
+    return 0
+  fi
+  # made by the service user, never by root: $DATA/agent is that user's
+  # (a link planted there must not make root change another directory)
+  if [ -L "$MAIN_STATE" ] || [ -L "$DATA/agent" ]; then warn "$MAIN_STATE is a link – skipped"; return 0; fi
+  as_svc mkdir -p -m 750 "$MAIN_STATE"
+  if ! as_svc "$BIN/iptv-agent" enroll -url "$url" -code "$code" -state "$MAIN_STATE" >/dev/null; then
+    warn "the stream agent could not enroll to the panel (sudo iptvos check names the next step)"
+    return 0
+  fi
+  as_svc rm -f "$f"
+  if ! grep -q '"main"' "$AGENT_CONF"; then
+    sed -i "0,/{/s##{\"main\": {\"state_dir\": \"$MAIN_STATE\", $MAIN_LISTEN}, #" "$AGENT_CONF"
+  fi
+  main_firewall
+  systemctl restart iptvos-agent
+  say "Stream agent: enrolled to the panel (Servers: Main)"
+}
+
+# main_firewall: an install whose firewall the installer set up (its 443 rule
+# is there) opens the load balancers' ports too: the control port (8444) and
+# the relays from this server's agent (8445). Others are left alone.
+main_firewall() {
+  command -v ufw >/dev/null || return 0
+  local added
+  added="$(ufw show added 2>/dev/null || true)"
+  grep -q 'allow 443/tcp' <<< "$added" || return 0
+  grep -q 'allow 8444/tcp' <<< "$added" || ufw allow 8444/tcp >/dev/null || true
+  grep -q "allow $AGENT_PLAY_PORT/tcp" <<< "$added" || ufw allow "$AGENT_PLAY_PORT/tcp" >/dev/null || true
+}
+
+# ---- the release source (the same lines in install-panel.sh and panel/iptvos) ----
+# rel_get BASE PATH FILE: BASE/download/PATH (v<version>/<file> or
+# channels/<channel>[.sig]) into FILE. Returns 0; 4 when it is not published;
+# 1 when it cannot be read (the reason on stderr). Without the release token
+# it is the public address, as always. With it ($RELEASE_TOKEN, root only:
+# the repository is private until the owner makes it public) and a GitHub
+# address (https://github.com/<owner>/<repo>/releases) the file comes through
+# GitHub's API: the release by its tag, the asset by its name, the asset's
+# bytes with the token; the redirect to GitHub's storage is followed without
+# the token. The token goes from its file into a header file (0600) that only
+# curl reads: never on a command line, never printed. The signatures are
+# checked as without it: the token only gets the bytes.
+# (TestReleaseSourceSame keeps both copies equal.)
+RELEASE_TOKEN="${IPTVOS_RELEASE_TOKEN:-/etc/iptvos/release-token}"
+GITHUB_API="${IPTVOS_GITHUB_API:-https://api.github.com}"
+# HTTPS only; plain HTTP only for a test's stand-ins (IPTVOS_TEST_ALLOW_HTTP=1)
+REL_PROTO='=https'
+if [ "${IPTVOS_TEST_ALLOW_HTTP:-}" = 1 ]; then REL_PROTO='=https,http'; fi
+rel_repo() { # BASE -> owner/repo of a GitHub releases address
+  [[ "$1" =~ ^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases$ ]] && echo "${BASH_REMATCH[1]}"
+}
+rel_private() { [ -s "$RELEASE_TOKEN" ] && [ -n "$(rel_repo "$1")" ]; }
+# rel_token_ok FILE: one GitHub token (github_pat_…, ghp_…), nothing else
+rel_token_ok() { local v; v="$(tr -d '[:space:]' < "$1")"; [[ "$v" =~ ^[A-Za-z0-9_]{20,255}$ ]]; }
+# rel_token_put FILE: keep the token as $RELEASE_TOKEN (root, 0600)
+rel_token_put() {
+  install -d -m 755 "$(dirname "$RELEASE_TOKEN")"
+  ( umask 077; tr -d '[:space:]' < "$1" > "$RELEASE_TOKEN.new" )
+  chown root:root "$RELEASE_TOKEN.new" 2>/dev/null || true
+  chmod 600 "$RELEASE_TOKEN.new" && mv -f "$RELEASE_TOKEN.new" "$RELEASE_TOKEN"
+}
+# rel_auth DIR: DIR/auth, the header with the token (0600)
+rel_auth() { ( umask 077; { printf 'Authorization: Bearer '; tr -d '[:space:]' < "$RELEASE_TOKEN"; printf '\n'; } > "$1/auth" ); }
+# rel_api DIR URL OUT: a GET of GitHub's API with the token; the HTTP status on stdout
+rel_api() { curl -sS --proto "$REL_PROTO" --max-time 60 -H @"$1/auth" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' -o "$3" -w '%{http_code}' "$2" 2>/dev/null || true; }
+rel_why() { # HTTP status of GitHub's API -> the reason
+  case "$1" in
+    401) echo "GitHub refused the release token (expired or revoked?): sudo iptvos release-token set <file>" ;;
+    403|429) echo "GitHub refused the request (HTTP $1: the token lacks Contents: read, or the rate limit)" ;;
+    000) echo "GitHub's API cannot be reached ($GITHUB_API)" ;;
+    *) echo "GitHub's API answered HTTP $1" ;;
+  esac
+}
+rel_get() (
+  set +e
+  base="$1" path="$2" out="$3"
+  if ! rel_private "$base"; then
+    code="$(curl -sS -L --proto "$REL_PROTO" --proto-redir "$REL_PROTO" --max-time 900 -o "$out" -w '%{http_code}' "$base/download/$path" 2>/dev/null || true)"
+    case "$code" in 200) exit 0 ;; 404) exit 4 ;; *) exit 1 ;; esac
+  fi
+  command -v jq >/dev/null || { echo "jq is needed to read the releases with the release token (apt-get install jq)" >&2; exit 1; }
+  repo="$(rel_repo "$base")" tag="${path%%/*}" asset="${path#*/}"
+  d="$(mktemp -d)" || exit 1
+  trap 'rm -rf "$d"' EXIT
+  rel_auth "$d" || exit 1
+  code="$(rel_api "$d" "$GITHUB_API/repos/$repo/releases/tags/$tag" "$d/release.json")"
+  case "$code" in
+    200) ;;
+    404) exit 4 ;; # no such release (or, the same answer, the token cannot read the repository: iptvos release-token status)
+    *) rel_why "$code" >&2; exit 1 ;;
+  esac
+  id="$(jq -r --arg n "$asset" 'first(.assets[]? | select(.name == $n) | .id) // empty' "$d/release.json" 2>/dev/null)"
+  [[ "$id" =~ ^[0-9]+$ ]] || exit 4
+  # the asset: GitHub answers with a redirect to its storage, which gets no token
+  res="$(curl -sS --proto "$REL_PROTO" --max-time 900 -H @"$d/auth" -H 'Accept: application/octet-stream' -H 'X-GitHub-Api-Version: 2022-11-28' \
+    -o "$out" -w '%{http_code} %{redirect_url}' "$GITHUB_API/repos/$repo/releases/assets/$id" 2>/dev/null || true)"
+  case "${res%% *}" in
+    200) exit 0 ;;
+    301|302|303|307|308) ;;
+    404) exit 4 ;;
+    *) rel_why "${res%% *}" >&2; exit 1 ;;
+  esac
+  loc="${res#* }"
+  { [ -n "$loc" ] && [ "$loc" != "${res%% *}" ]; } || { echo "GitHub's API sent a redirect without an address" >&2; exit 1; }
+  code="$(curl -sS -L --proto "$REL_PROTO" --proto-redir "$REL_PROTO" --max-time 900 -o "$out" -w '%{http_code}' "$loc" 2>/dev/null || true)"
+  [ "$code" = 200 ] && exit 0
+  echo "GitHub's storage answered HTTP $code for $asset" >&2
+  exit 1
+)
+# ---- end of the release source ----
+
+# panel_moved: the panel's database says it moved to another server (#147).
+panel_moved() {
+  local v
+  v="$(pg psql -d iptv -tAc "SELECT value FROM settings WHERE key = 'main_move'" 2>/dev/null || true)"
+  grep -q '"state":"moved"' <<< "$v"
+}
+
+# forget_move_source: this server prepared no move any more (a restored
+# record of one is the new Main's, never a claim to take here). As the
+# service user: root never writes into its folder.
+forget_move_source() {
+  [ -e "$DATA/core/move" ] || [ -L "$DATA/core/move" ] || return 0
+  as_svc rm -rf "$DATA/core/move" || warn "could not remove $DATA/core/move: remove it by hand"
+}
+
+# Stop here when sourced for tests (IPTVOS_LIB_ONLY=1): the helpers above only.
+# shellcheck disable=SC2317 # exit when run, return when sourced
+if [ "${IPTVOS_LIB_ONLY:-}" = 1 ]; then return 0 2>/dev/null || exit 0; fi
+
+# ---- services --------------------------------------------------------------------------
+unit_of() {
+  case "$1" in
+    db) echo iptvos-db ;; cache) echo iptvos-cache ;; core|panel) echo iptvos-core ;;
+    agent) echo iptvos-agent ;; caddy|web) echo iptvos-web ;;
+    *) die "unknown service: $1 (db, cache, core, agent, caddy)" ;;
+  esac
+}
+units_of() { local s; for s in "$@"; do unit_of "$s"; done; }
+services() { echo "db cache core agent caddy"; }
+
+core_healthy() { systemctl is-active -q iptvos-core && HTTP_ADDR=127.0.0.1:8080 "$CUR/bin/iptv-core" healthcheck >/dev/null 2>&1; }
+health() {
+  local u; u="$(unit_of "$1")"
+  if ! systemctl is-active -q "$u"; then systemctl is-enabled -q "$u" 2>/dev/null && echo stopped || echo off; return; fi
+  if [ "$1" = core ]; then core_healthy && echo healthy || echo starting; else echo running; fi
+}
+wait_healthy() { for _ in $(seq 1 "$HEALTH_TRIES"); do core_healthy && return 0; sleep 2; done; return 1; }
+
+cmd_up() {
+  need_root up
+  local s
+  systemctl daemon-reload
+  # shellcheck disable=SC2046
+  for s in $(services); do systemctl enable -q "$(unit_of "$s")"; done
+  # shellcheck disable=SC2046
+  systemctl start $(units_of $(services))
+}
+
+# ---- generated files ------------------------------------------------------------------
+# render: configs and systemd units from .env and the current release.
+# Run by the installer and after updates; idempotent.
+cmd_render() {
+  need_root render
+  [ -d "$CUR" ] || die "$CUR is missing (run the installer)"
+  install -d -m 755 "$ETC" "$BIN"
+  install -d -m 700 "$DUMPS"
+  install -d -m 750 -o iptvos -g iptvos "$DATA/core" "$DATA/caddy" "$DATA/agent"
+  local rp
+  rp="$(env_get REDIS_PASSWORD)"
+  if "$PGBIN/pg_isready" -q -h 127.0.0.1 2>/dev/null; then
+    db_app || warn "could not set up the database role iptvos_app – the panel keeps the superuser login"
+  fi
+  umask 077
+  # fixed settings of the panel next to .env (read after it, so they win)
+  {
+    cat <<EOF
+HTTP_ADDR=127.0.0.1:8080
+DATABASE_URL=$(db_url)
+REDIS_ADDR=127.0.0.1:6379
+DATA_DIR=$DATA/core
+RELEASE_PUBKEY=$PUBKEY
+RELEASE_CHANNELS_DIR=$CHANNELS
+RELEASE_CHECK_FILE=$RELEASE_CHECK
+RELEASE_DIST_DIR=$DIST
+PG_BIN_DIR=$PGBIN
+TRUSTED_PROXIES=127.0.0.1,::1
+DOCKER_API_URL=
+CONN_WINDOW=30s
+SYSMON_UNITS=core=iptvos-core.service,agent=iptvos-agent.service,caddy=iptvos-web.service,db=iptvos-db.service,cache=iptvos-cache.service
+CADDY_CERT_DIR=$DATA/caddy/caddy/certificates
+EOF
+  } > "$APP/core.env"
+  umask 022
+  # Redis: cache plus sessions (the append-only file keeps sessions across restarts)
+  install -m 0640 -o root -g redis /dev/null "$APP/redis.conf"
+  cat > "$APP/redis.conf" <<EOF
+bind 127.0.0.1
+port 6379
+protected-mode yes
+daemonize no
+supervised no
+dir $DATA/redis
+logfile ""
+save ""
+appendonly yes
+appendfsync everysec
+maxmemory $(env_get REDIS_MAXMEMORY)
+maxmemory-policy volatile-lru
+requirepass $rp
+EOF
+  # the stream agent's config: written once; the panel (as Main) owns it after that
+  if [ ! -e "$AGENT_CONF" ]; then
+    install -m 0644 /dev/null "$AGENT_CONF"
+    cat > "$AGENT_CONF" <<'EOF'
+{"listen": "127.0.0.1:8090", "channels": [], "workers": {"runtime_dir": "/run/iptvos-agent/workers"}}
+EOF
+  fi
+  [ -x "$BIN/iptv-agent" ] || install_agent_bins
+  agent_vod_setup
+  render_caddy
+  render_units
+  install_jobs_units
+  install_playcert_units
+  install_main_enroll_units
+  install_release_check_units
+  [ -f "$CUR/99-iptvos.conf" ] && install -m 0644 "$CUR/99-iptvos.conf" /etc/sysctl.d/99-iptvos.conf && { sysctl --system >/dev/null 2>&1 || true; }
+  systemctl daemon-reload
+}
+
+render_caddy() {
+  local domain names="" ipc
+  domain="$(env_get DOMAIN)"
+  # Caddy serves its own copy of the agent's play certificate (a file it
+  # cannot read would stop it from starting); the names come from that copy
+  # cannot read would stop it from starting): a pair whose key fits, with
+  # names; none (gone, no names) removes the copy. A broken new one keeps
+  # the copy Caddy serves now.
+  if as_svc test -s "$MAIN_STATE/play/play.pem"; then
+    names="$(as_svc cat "$MAIN_STATE/play/play.pem" | play_names "$domain")"
+    if [ -z "$names" ]; then
+      as_svc rm -f "$CADDY_PLAY_PEM"
+    elif as_svc cat "$MAIN_STATE/play/play.pem" | pem_pair_ok; then
+      as_svc cat "$MAIN_STATE/play/play.pem" | svc_put "$CADDY_PLAY_PEM" 600
+    else
+      warn "the stream agent's play certificate does not fit its key – Caddy keeps the one it has"
+    fi
+    names=""
+  else
+    as_svc rm -f "$CADDY_PLAY_PEM"
+  fi
+  if as_svc test -s "$CADDY_PLAY_PEM"; then
+    names="$(as_svc cat "$CADDY_PLAY_PEM" | play_names "$domain")"
+  fi
+  ipc="$(panel_ip_cert)"
+  # Main's names with HTTPS (the panel's file, read as the service user)
+  local mains
+  # shellcheck disable=SC2086 # one argument per name
+  mains="$(read_main_sites "$MAIN_SITES" | main_sites "$domain" $names | tr '\n' ' ')"
+  # shellcheck disable=SC2086 # one argument per name
+  CADDY_PANEL_IP="$ipc" CADDY_MAIN_SITES="$mains" caddyfile "$domain" "$(env_get ACME_EMAIL)" "$CADDY_PLAY_PEM" $names > "$APP/Caddyfile.new"
+  chmod 644 "$APP/Caddyfile.new"
+  mv -f "$APP/Caddyfile.new" "$APP/Caddyfile"
+  core_env_https_ip "$ipc"
+}
+
+# caddy-sync: the agent's play certificate or Main's names with HTTPS
+# changed (iptvos-playcert.path): Caddy takes them with a reload (viewers
+# stay connected).
+cmd_caddy_sync() {
+  need_root caddy-sync
+  render_caddy
+  if systemctl is-active -q iptvos-web; then
+    systemctl reload iptvos-web || warn "Caddy did not take the new certificate or names – iptvos logs caddy"
+  fi
+}
+
+# Hardening shared by the services that run as the iptvos user.
+HARDEN='NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes'
+
+render_units() {
+  local journal=""
+  getent group systemd-journal >/dev/null 2>&1 && journal="SupplementaryGroups=systemd-journal"
+  cat > /etc/systemd/system/iptvos-db.service <<EOF
+[Unit]
+Description=IPTV OS database (PostgreSQL)
+After=network.target
+
+[Service]
+Type=notify
+User=postgres
+Group=postgres
+EnvironmentFile=$APP/.env
+RuntimeDirectory=iptvos-db
+RuntimeDirectoryMode=0700
+# loopback only; the socket directory is for root and postgres only
+ExecStart=$PGBIN/postgres -D $DATA/db -c listen_addresses=127.0.0.1 -c unix_socket_directories=/run/iptvos-db -c unix_socket_permissions=0700 -c max_connections=200 -c shared_buffers=\${PG_SHARED_BUFFERS} -c effective_cache_size=\${PG_CACHE_SIZE} -c work_mem=16MB -c maintenance_work_mem=256MB -c wal_compression=on -c checkpoint_completion_target=0.9 -c random_page_cost=1.1
+ExecReload=/bin/kill -HUP \$MAINPID
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStartSec=infinity
+TimeoutStopSec=120
+LimitNOFILE=65536
+OOMScoreAdjust=-900
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat > /etc/systemd/system/iptvos-cache.service <<EOF
+[Unit]
+Description=IPTV OS cache and sessions (Redis)
+After=network.target
+
+[Service]
+User=redis
+Group=redis
+ExecStart=/usr/bin/redis-server $APP/redis.conf
+ReadWritePaths=$DATA/redis
+$HARDEN
+LimitNOFILE=65536
+Restart=always
+RestartSec=3
+OOMScoreAdjust=-900
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat > /etc/systemd/system/iptvos-core.service <<EOF
+[Unit]
+Description=IPTV OS panel
+After=network-online.target iptvos-db.service iptvos-cache.service
+Wants=network-online.target iptvos-db.service iptvos-cache.service
+
+[Service]
+User=iptvos
+Group=iptvos
+$journal
+EnvironmentFile=$APP/.env
+EnvironmentFile=$APP/core.env
+# the database superuser stays with the database: the panel logs in as iptvos_app
+UnsetEnvironment=POSTGRES_PASSWORD
+ExecStart=$CUR/bin/iptv-core
+ReadWritePaths=$DATA/core
+$HARDEN
+LimitNOFILE=1048576
+Restart=always
+RestartSec=3
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  # The stream agent (docs/stream-engine.md, phase 4): after an upgrade by
+  # handover the main process is the new one (it sends MAINPID and READY), the
+  # source workers outlive the agent (KillMode=process) and keep their sockets
+  # in the preserved runtime directory. Panel and database updates never
+  # restart it; a new agent comes by `iptv-agent upgrade`.
+  cat > /etc/systemd/system/iptvos-agent.service <<EOF
+[Unit]
+Description=IPTV OS stream agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=all
+User=iptvos
+Group=iptvos
+ExecStart=$BIN/iptv-agent -config $AGENT_CONF
+ExecReload=/bin/kill -HUP \$MAINPID
+KillMode=process
+RuntimeDirectory=iptvos-agent
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ReadWritePaths=$AGENT_RW
+$HARDEN
+LimitNOFILE=1048576
+Restart=always
+RestartSec=3
+TimeoutStartSec=90
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat > /etc/systemd/system/iptvos-web.service <<EOF
+[Unit]
+Description=IPTV OS HTTPS (Caddy)
+After=network-online.target iptvos-core.service
+Wants=network-online.target
+
+[Service]
+User=iptvos
+Group=iptvos
+Environment=XDG_DATA_HOME=$DATA/caddy XDG_CONFIG_HOME=$DATA/caddy/config
+RuntimeDirectory=iptvos-caddy
+RuntimeDirectoryMode=0700
+ExecStart=$CUR/bin/caddy run --config $APP/Caddyfile --adapter caddyfile
+ExecReload=$CUR/bin/caddy reload --config $APP/Caddyfile --adapter caddyfile --force
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ReadWritePaths=$DATA/caddy
+$HARDEN
+LimitNOFILE=1048576
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+# ---- the stream agent's programs ---------------------------------------------------------
+# iptv-agent and iptv-worker are copies in $BIN, not links into a release:
+# `iptv-agent upgrade` starts the program now at the agent's own path, which
+# the kernel reports with links resolved.
+install_agent_bins() {
+  install -d -m 755 "$BIN"
+  [ -x "$CUR/bin/iptv-agent" ] || die "the release has no bin/iptv-agent"
+  put_bin "$CUR/bin/iptv-agent" iptv-agent
+  [ -x "$CUR/bin/iptv-worker" ] && put_bin "$CUR/bin/iptv-worker" iptv-worker
+  return 0
+}
+
+# agent_sync: bring $BIN to the current release's agent and worker. A running
+# agent hands over to the new program (viewers stay); a changed worker drains
+# the agent and restarts it with new workers (sources reconnect once).
+cmd_agent_sync() {
+  need_root agent-sync
+  agent_lock
+  HANDED=0
+  agent_vod_setup   # its directories (render made the library; also when agent-sync runs alone)
+  if [ -f "$VOD_MARK" ]; then render_units; systemctl daemon-reload; fi
+  agent_bins_sync
+  agent_vod_reload
+  main_enroll
+  agent_unlock
+}
+
+# main-enroll: run by iptvos-main-enroll.path when the panel wrote its
+# enrollment file (the engine came on, or the panel restarted while Main was
+# not enrolled). A file that is gone again (enrolled meanwhile) is no error.
+cmd_main_enroll() {
+  need_root main-enroll
+  agent_lock
+  main_enroll   # one try per file: a refused code is used up, the panel's next start writes a new one
+  agent_unlock
+}
+
+# check: is the panel ready, is the stream engine ready – two answers, each
+# with the one next step when it is not. Exit 0: both (or the engine is off
+# on purpose), 2: the panel is not ready, 3: the panel is, the engine is not.
+cmd_check() {
+  need_root check
+  local st rc=0 wait="${1:-}"
+  echo "IPTV OS $(cat "$CUR/VERSION" 2>/dev/null || echo '?')"
+  if core_healthy; then
+    echo "  Panel:         ready (it answers on this server)"
+  else
+    echo "  Panel:         NOT READY – iptv-core does not answer its health check"
+    echo "  Next step:     sudo iptvos logs core   (its last lines say why), then: sudo iptvos restart core"
+    echo "  Stream engine: not checked (it is part of the panel)"
+    return 2
+  fi
+  if [ "$wait" = --wait ]; then st="$(engine_settle)"; else st="$(engine_state)"; fi
+  engine_report "$st" || rc=$?
+  return "$rc"
+}
+
+# engine [status] | on [address] | off: the stream engine without editing a
+# file. `on` takes the address the load balancers reach this server at (a
+# public IP or a DNS name; default: the panel's domain, else this server's
+# own address), restarts the panel, enrolls Main's agent and checks both.
+cmd_engine() {
+  need_root engine
+  local sub="${1:-status}" addr="${2:-}" old was st rc=0
+  [ $# -le 2 ] || die "usage: iptvos engine [status] | on [address] | off"
+  case "$sub" in
+    status) engine_report "$(engine_state)" || rc=$?; return "$rc" ;;
+    off)
+      # a control port set by hand comes back with `engine on`
+      was="$(env_get ENGINE_LINK_ADDR)"
+      if [ -n "$was" ] && [ "$was" != off ]; then env_set ENGINE_LINK_ADDR_WAS "$was"; fi
+      env_set ENGINE_LINK_ADDR off
+      systemctl restart iptvos-core
+      wait_healthy || die "the panel is not healthy – next step: sudo iptvos logs core"
+      say "Stream engine: off (load balancers and Main's agent stay installed; sudo iptvos engine on brings it back)"
+      return 0 ;;
+    on) ;;
+    *) die "usage: iptvos engine [status] | on [address] | off" ;;
+  esac
+  old="$(env_get ENGINE_LINK_HOST)"; was="$(link_host)"
+  if [ "$#" -ge 2 ] && [ -z "$addr" ]; then die "no address given – next step: sudo iptvos engine on <public IP or name>"; fi
+  # no address given: what is set stays as it is (also one with a port, set by
+  # hand); nothing set and no domain: this server's own address
+  if [ -z "$addr" ] && [ -z "$was" ]; then
+    addr="$(server_address)"
+    [ -n "$addr" ] || die "this server's address could not be found – next step: sudo iptvos engine on <public IP or name>"
+  fi
+  if [ -n "$addr" ]; then
+    valid_address "$addr" || die "not an IP address or a DNS name: $addr – next step: sudo iptvos engine on <public IP or name> (no port, no http://)"
+    ! itself "$addr" || die "$addr is this server itself: load balancers need an address they can reach – next step: sudo iptvos engine on <public IP or name>"
+    if local_only "$addr"; then warn "$addr is a private address: load balancers outside this network cannot reach it (this server's own streams work)"; fi
+    env_set ENGINE_LINK_HOST "$addr"
+  fi
+  if [ "$(env_get ENGINE_LINK_ADDR)" = off ]; then
+    env_set ENGINE_LINK_ADDR "$(env_get ENGINE_LINK_ADDR_WAS)"; env_set ENGINE_LINK_ADDR_WAS ""
+  fi
+  address_changed "$was"
+  say "Step 1/3: the address for the stream servers is $(link_host)"
+  say "Step 2/3: restarting the panel"
+  systemctl restart iptvos-core
+  wait_healthy || die "the panel is not healthy – next step: sudo iptvos logs core"
+  main_firewall
+  say "Step 3/3: enrolling the agent of this server (Main) and waiting for it"
+  st="$(engine_settle)"
+  echo "  Panel:         ready (it answers on this server)"
+  engine_report "$st" || rc=$?
+  [ "$rc" = 0 ] || return "$rc"
+  echo "  Load balancers are added in the panel: Servers › Add load balancer."
+}
+
+# address_changed WAS: the engine's address is another one than WAS – said,
+# and Main's agent (its identity names the old address) enrolls anew with the
+# panel's next start. Call it before that restart.
+address_changed() {
+  local now; now="$(link_host)"
+  if [ -n "$1" ] && [ -n "$now" ] && [ "$1" != "$now" ]; then
+    warn "the address changes from $1 to $now: load balancers added with the old one keep using it (Servers › Update agent after the change)"
+  fi
+  # by the agent's identity, not by what .env said before: also after a
+  # domain was removed in between; never while the engine stays off
+  identity_stale >/dev/null || return 0
+  say "Stream agent: enrolling anew for the new address (viewers on this server reconnect once)"
+  agent_lock
+  main_reset || warn "the agent's old enrollment could not be cleared (sudo iptvos check --wait does it again)"
+  agent_unlock
+}
+
+agent_bins_sync() {
+  local rel="$CUR" changed_agent=0 changed_worker=0
+  same_file "$rel/bin/iptv-agent" "$BIN/iptv-agent" || changed_agent=1
+  if [ -x "$rel/bin/iptv-worker" ]; then same_file "$rel/bin/iptv-worker" "$BIN/iptv-worker" || changed_worker=1; fi
+  if [ "$changed_agent" = 0 ] && [ "$changed_worker" = 0 ]; then return 0; fi
+  if ! systemctl is-active -q iptvos-agent; then
+    install_agent_bins
+    return 0
+  fi
+  if [ "$changed_agent" = 1 ]; then
+    say "Stream agent: handing over to the new program (viewers stay connected)"
+    cp -p "$BIN/iptv-agent" "$BIN/iptv-agent.old"
+    put_bin "$rel/bin/iptv-agent" iptv-agent
+    if ! runuser -u iptvos -- "$BIN/iptv-agent" upgrade -config "$AGENT_CONF"; then
+      mv -f "$BIN/iptv-agent.old" "$BIN/iptv-agent"
+      warn "the stream agent's upgrade failed – the old agent goes on; its program is back in place"
+      return 0
+    fi
+    rm -f "$BIN/iptv-agent.old"
+    HANDED=1
+  fi
+  if [ "$changed_worker" = 1 ]; then
+    say "Stream agent: new source workers (draining, at most about 2 minutes)"
+    put_bin "$rel/bin/iptv-worker" iptv-worker
+    runuser -u iptvos -- "$BIN/iptv-agent" drain -config "$AGENT_CONF" -then restart \
+      || warn "the drain did not finish – the new workers start with the next agent restart"
+  fi
+}
+
+cmd_status() {
+  echo "IPTV OS $(cat "$CUR/VERSION" 2>/dev/null || echo '?') – panel server, $(edition_of "$CUR") package"
+  local s
+  for s in core agent caddy db cache; do printf '  %-8s %s\n' "$s" "$(health "$s")"; done
+  echo
+  df -h "$DATA" | tail -1 | awk '{print "  data disk:   "$4" free of "$2" ("$5" used)"}'
+}
+
+# ---- database ------------------------------------------------------------------------
+pg() { local t="$1"; shift; PGPASSWORD="$(env_get POSTGRES_PASSWORD)" "$PGBIN/$t" -h 127.0.0.1 -U iptv "$@"; }
+superuser_url() { echo "postgres://iptv:$(env_get POSTGRES_PASSWORD)@127.0.0.1:5432/iptv?sslmode=disable"; }
+
+# db_app: the panel's own database role "iptvos_app" (no superuser: an SQL
+# injection cannot reach the server). It owns the panel's tables. Idempotent.
+db_app() {
+  local pw; pw="$(env_get DB_APP_PASSWORD)"
+  if [ -z "$pw" ]; then pw="$(openssl rand -hex 24)"; env_set DB_APP_PASSWORD "$pw"; fi
+  pg psql -d iptv -q -v ON_ERROR_STOP=1 -v pw="$pw" >/dev/null <<'SQL' || return 1
+SET client_min_messages = warning;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'iptvos_app') THEN CREATE ROLE iptvos_app LOGIN; END IF;
+END $$;
+ALTER ROLE iptvos_app WITH LOGIN NOSUPERUSER NOCREATEDB NOBYPASSRLS PASSWORD :'pw';
+GRANT pg_monitor TO iptvos_app;
+ALTER DATABASE iptv OWNER TO iptvos_app;
+ALTER SCHEMA public OWNER TO iptvos_app;
+DO $$ DECLARE r record; BEGIN
+  FOR r IN SELECT c.oid::regclass AS name, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f') AND c.relowner <> 'iptvos_app'::regrole
+        AND NOT (c.relkind = 'S' AND EXISTS (SELECT FROM pg_depend d WHERE d.objid = c.oid AND d.deptype IN ('a', 'i')))
+  LOOP
+    EXECUTE format('ALTER %s %s OWNER TO iptvos_app',
+      CASE r.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END, r.name);
+  END LOOP;
+  FOR r IN SELECT t.oid::regtype AS name FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+      WHERE n.nspname = 'public' AND t.typtype IN ('e', 'd', 'c') AND t.typowner <> 'iptvos_app'::regrole
+        AND NOT EXISTS (SELECT FROM pg_class c WHERE c.reltype = t.oid)
+  LOOP
+    EXECUTE format('ALTER TYPE %s OWNER TO iptvos_app', r.name);
+  END LOOP;
+  FOR r IN SELECT p.oid::regprocedure AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proowner <> 'iptvos_app'::regrole
+  LOOP
+    EXECUTE format('ALTER ROUTINE %s OWNER TO iptvos_app', r.name);
+  END LOOP;
+END $$;
+SQL
+  env_set DB_APP 1
+}
+db_url() {
+  if [ "$(env_get DB_APP)" = 1 ] && [ -n "$(env_get DB_APP_PASSWORD)" ]; then
+    echo "postgres://iptvos_app:$(env_get DB_APP_PASSWORD)@127.0.0.1:5432/iptv?sslmode=disable"
+  else
+    superuser_url
+  fi
+}
+db_wait() { for _ in $(seq 1 30); do "$PGBIN/pg_isready" -q -h 127.0.0.1 && return 0; sleep 1; done; return 1; }
+# admins: the panel's team accounts ("" when the panel's tables do not exist yet)
+admins() { pg psql -d iptv -tAc "SELECT count(*) FROM admins WHERE role IN ('owner', 'admin', 'viewer', 'staff')" 2>/dev/null || true; }
+
+# ---- domain (HTTPS) ----------------------------------------------------------------------
+cmd_domain() {
+  need_root domain
+  local d="${1:-}" email="${2:-}" was
+  was="$(link_host)"
+  [ -n "$d" ] || { echo "Domain: $(env_get DOMAIN)"; echo "usage: iptvos domain <name> [email] | iptvos domain --none"; return 0; }
+  if [ "$d" = --none ]; then
+    env_set DOMAIN ""; env_set PUBLIC_URL ""
+  else
+    [[ "$d" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "invalid domain: $d"
+    env_set DOMAIN "$d"; env_set PUBLIC_URL "https://$d"
+    [ -z "$email" ] || env_set ACME_EMAIL "$email"
+  fi
+  render_caddy
+  address_changed "$was"
+  systemctl restart iptvos-web iptvos-core
+  wait_healthy || die "the panel is not healthy – iptvos logs core"
+  if [ "$d" = --none ]; then say "No domain: HTTP on the server address"; else say "Domain $d: HTTPS on 443 (certificate on the first request), HTTP on 80 stays open"; fi
+  # the engine's address follows the domain unless one was set (iptvos engine on)
+  engine_report "$(engine_settle)" || true
+}
+
+# ---- releases and updates --------------------------------------------------------------
+# A release holds SHA256SUMS and SHA256SUMS.sig (Ed25519, raw signature over
+# SHA256SUMS); the channel file channels/<channel> (first line: the version)
+# has a .sig of its own. Both are checked with $PUBKEY.
+base_url() { local u; u="$(env_get UPDATE_URL)"; echo "${u:-$DEFAULT_BASE}"; }
+verify_sig() { # file signature
+  [ -f "$PUBKEY" ] || die "no release signing key at $PUBKEY"
+  openssl pkeyutl -verify -pubin -inkey "$PUBKEY" -rawin -in "$1" -sigfile "$2" >/dev/null 2>&1
+}
+verify_pkg() { # DIR NAME: the signed SHA256SUMS of DIR lists NAME with its hash
+  { [ -f "$1/SHA256SUMS" ] && [ -f "$1/SHA256SUMS.sig" ]; } || die "SHA256SUMS and SHA256SUMS.sig are missing next to $2 – unsigned releases are refused"
+  verify_sig "$1/SHA256SUMS" "$1/SHA256SUMS.sig" || die "the release signature does not match – refusing it"
+  local line; line="$(awk -v n="$2" '$2 == n || $2 == "*" n' "$1/SHA256SUMS" | head -1)"
+  [ -n "$line" ] || die "$2 is not listed in the signed SHA256SUMS"
+  (cd "$1" && printf '%s\n' "$line" | sha256sum -c --quiet -) || die "checksum mismatch: $2"
+  say "Signature and checksum verified: $2"
+}
+# channel_version CHANNEL: the newest version of the channel (signed)
+channel_version() {
+  local url tmp v
+  url="$(base_url)"
+  tmp="$(mktemp -d "$APP/.ch.XXXXXX")"
+  if ! rel_get "$url" "channels/$1" "$tmp/ch" || ! rel_get "$url" "channels/$1.sig" "$tmp/ch.sig"; then
+    rm -rf "$tmp"; die "cannot read the release channel $1 at $url"
+  fi
+  verify_sig "$tmp/ch" "$tmp/ch.sig" || { rm -rf "$tmp"; die "the channel file is not signed with the release key – refusing it"; }
+  v="$(head -1 "$tmp/ch" | tr -d '[:space:]')"
+  rm -rf "$tmp"
+  valid_version "$v" || die "invalid version in the channel file: $v"
+  echo "$v"
+}
+fetch_release() { # VERSION DIR
+  local url v="$1" d="$2" f
+  url="$(base_url)"
+  say "Downloading IPTV OS $v"
+  for f in SHA256SUMS SHA256SUMS.sig "$(pkg_name "$v")"; do
+    rel_get "$url" "v$v/$f" "$d/$f" || die "download failed: $f"
+  done
+  verify_pkg "$d" "$(pkg_name "$v")"
+}
+# ---- the release token (a private repository) ----------------------------------------------
+# release-token set <file> | clear | status. The token (a fine-grained GitHub
+# token, Contents: read on the repository) is kept in $RELEASE_TOKEN, root
+# only; it is read from a file, never from the command line, and never
+# printed or put into a support bundle. With it, `iptvos update` and the
+# installer read the releases through GitHub's API (rel_get), and the
+# panel's update check gets the channel from the host (release_channels).
+cmd_release_token() {
+  need_root release-token
+  case "${1:-status}" in
+    set)
+      local f="${2:-}"
+      [ -n "$f" ] || die "usage: iptvos release-token set <file> (a file holding the token only; delete it afterwards)"
+      { [ -f "$f" ] && [ -r "$f" ]; } || die "cannot read $f"
+      rel_token_ok "$f" || die "$f does not hold one GitHub token (github_pat_… or ghp_…)"
+      if ! command -v jq >/dev/null; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends jq >/dev/null 2>&1 || die "jq is needed: apt-get install jq"
+      fi
+      rel_token_put "$f"
+      say "The release token is kept in $RELEASE_TOKEN (root only). You can delete $f now."
+      release_token_test || true
+      release_channels || true
+      ;;
+    clear)
+      rm -f "$RELEASE_TOKEN"
+      rm -rf "$CHANNELS"
+      say "The release token is removed: releases come from the public address again ($(base_url))."
+      ;;
+    status)
+      if [ ! -s "$RELEASE_TOKEN" ]; then echo "release token: none (public releases at $(base_url))"; return 0; fi
+      echo "release token: set ($RELEASE_TOKEN, $(stat -c '%U %a' "$RELEASE_TOKEN"))"
+      release_token_test || return 1
+      if [ -f "$CHANNELS/status" ]; then echo "channels for the panel: $(head -c 300 "$CHANNELS/status") ($(date -d "@$(stat -c %Y "$CHANNELS/status")" '+%F %T'))"; fi
+      ;;
+    *) die "usage: iptvos release-token set <file> | clear | status" ;;
+  esac
+}
+# release_token_test: can the token read the repository of UPDATE_URL?
+release_token_test() {
+  local repo d code
+  repo="$(rel_repo "$(base_url)")" || true
+  if [ -z "$repo" ]; then warn "UPDATE_URL ($(base_url)) is not a GitHub releases address: the token is not used"; return 1; fi
+  command -v jq >/dev/null || { warn "jq is missing (apt-get install jq): the token cannot be used"; return 1; }
+  d="$(mktemp -d)"
+  rel_auth "$d"
+  code="$(rel_api "$d" "$GITHUB_API/repos/$repo" "$d/repo.json")"
+  rm -rf "$d"
+  case "$code" in
+    200) say "The release token reads $repo." ;;
+    404) warn "the release token cannot read $repo (no access to the repository)"; return 1 ;;
+    *) warn "$(rel_why "$code")"; return 1 ;;
+  esac
+}
+# release-channels: the channel files for the panel (it cannot read the
+# token): stable, beta and dev with their signatures into $CHANNELS (read only for
+# the panel, which checks the signatures itself) and a status line ("ok" or
+# "error <reason>"). Run by iptvos-release-check.path when the panel asks
+# (it writes $RELEASE_CHECK); at most once in 30 s, a later request gets the
+# last answer again. Without the token there is nothing to do: the panel
+# reads the public channel itself.
+release_channels() {
+  need_root release-channels
+  rm -f "$RELEASE_CHECK"   # the panel's request (its content is never read)
+  local url tmp ch rc msg=ok
+  url="$(base_url)"
+  if ! rel_private "$url"; then rm -rf "$CHANNELS"; return 0; fi
+  install -d -m 755 "$CHANNELS"
+  if [ -f "$CHANNELS/status" ] && [ $(($(date +%s) - $(stat -c %Y "$CHANNELS/status"))) -lt 30 ]; then
+    touch "$CHANNELS/status"; return 0
+  fi
+  tmp="$(mktemp -d "$APP/.channels.XXXXXX")"
+  for ch in stable beta dev; do
+    rc=0; rel_get "$url" "channels/$ch" "$tmp/$ch" 2> "$tmp/err" || rc=$?
+    case "$rc" in
+      0) rel_get "$url" "channels/$ch.sig" "$tmp/$ch.sig" 2> "$tmp/err" || msg="error the channel $ch has no signature" ;;
+      4) rm -f "$tmp/$ch" ;; # not published (yet)
+      *) msg="error cannot read the channel $ch: $(head -c 200 "$tmp/err" | tr '\n' ' ')" ;;
+    esac
+  done
+  if [ "$msg" = ok ]; then
+    for ch in stable beta dev; do
+      if [ -f "$tmp/$ch" ]; then
+        install -m 0644 "$tmp/$ch" "$CHANNELS/$ch.new" && install -m 0644 "$tmp/$ch.sig" "$CHANNELS/$ch.sig.new"
+        mv -f "$CHANNELS/$ch.new" "$CHANNELS/$ch" && mv -f "$CHANNELS/$ch.sig.new" "$CHANNELS/$ch.sig"
+      else
+        rm -f "$CHANNELS/$ch" "$CHANNELS/$ch.sig"
+      fi
+    done
+  fi
+  rm -rf "$tmp"
+  printf '%s\n' "$msg" > "$CHANNELS/status.new" && chmod 644 "$CHANNELS/status.new" && mv -f "$CHANNELS/status.new" "$CHANNELS/status"
+  [ "$msg" = ok ] || { warn "${msg#error }"; return 1; }
+}
+install_release_check_units() {
+  cat > /etc/systemd/system/iptvos-release-check.service <<EOF
+[Unit]
+Description=IPTV OS: read the release channel for the panel (release token)
+
+[Service]
+Type=oneshot
+ExecStart=$CUR/iptvos release-channels
+EOF
+  cat > /etc/systemd/system/iptvos-release-check.path <<EOF
+[Unit]
+Description=Watch the panel's request to read the release channel
+
+[Path]
+PathExists=$RELEASE_CHECK
+
+[Install]
+WantedBy=paths.target
+EOF
+  systemctl daemon-reload
+  systemctl enable -q iptvos-release-check.path >/dev/null 2>&1 || true
+  systemctl restart iptvos-release-check.path >/dev/null 2>&1 || true
+}
+
+# ---- the release files for the load balancers ------------------------------------------------
+# release_keep VERSION [DIR]: keep the open package's release files of VERSION
+# in $DIST/VERSION for the load balancers: SHA256SUMS, its signature and the
+# packages of both architectures (a load balancer may be arm64 beside an
+# amd64 Main). Taken from DIR when it holds them (the files an install or an
+# update just downloaded and verified), else from what is kept, else
+# downloaded (rel_get, with the release token when there is one). Each file
+# is checked against the signed SHA256SUMS; one that fails or cannot be had
+# is left out with a warning. Never fails an install or an update: the
+# load balancers' install says what Main lacks.
+release_keep() {
+  need_root release-keep
+  local v="$1" src="${2:-}" url tmp a name line kept=""
+  valid_version "$v" || { warn "no release files kept: $v is not a release version"; return 0; }
+  url="$(base_url)"
+  install -d -m 755 "$DIST"
+  tmp="$(mktemp -d "$DIST/.keep.XXXXXX")"
+  # the open package's signed list (a package with modules has its own)
+  if [ -n "$src" ] && [ -f "$src/SHA256SUMS.sig" ] && grep -q " \*\?iptvos-panel-$v-linux-" "$src/SHA256SUMS" 2>/dev/null; then
+    cp "$src/SHA256SUMS" "$src/SHA256SUMS.sig" "$tmp/"
+  elif [ -f "$DIST/$v/SHA256SUMS" ] && [ -f "$DIST/$v/SHA256SUMS.sig" ]; then
+    cp "$DIST/$v/SHA256SUMS" "$DIST/$v/SHA256SUMS.sig" "$tmp/"
+  elif ! rel_get "$url" "v$v/SHA256SUMS" "$tmp/SHA256SUMS" || ! rel_get "$url" "v$v/SHA256SUMS.sig" "$tmp/SHA256SUMS.sig"; then
+    rm -rf "$tmp"; warn "the release files of $v were not kept for the load balancers (cannot download SHA256SUMS): sudo iptvos release-keep"; return 0
+  fi
+  if ! verify_sig "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.sig"; then
+    rm -rf "$tmp"; warn "the release files of $v were not kept for the load balancers (SHA256SUMS is not signed with the release key)"; return 0
+  fi
+  for a in amd64 arm64; do
+    name="iptvos-panel-$v-linux-$a.tar.gz"
+    line="$(awk -v n="$name" '$2 == n || $2 == "*" n' "$tmp/SHA256SUMS" | head -1)"
+    [ -n "$line" ] || continue
+    if [ -n "$src" ] && [ -f "$src/$name" ]; then cp "$src/$name" "$tmp/"
+    elif [ -f "$DIST/$v/$name" ]; then cp "$DIST/$v/$name" "$tmp/"
+    elif ! rel_get "$url" "v$v/$name" "$tmp/$name"; then rm -f "$tmp/$name"; warn "the $a package of $v was not kept for the load balancers (download failed)"; continue
+    fi
+    if ! (cd "$tmp" && printf '%s\n' "$line" | sha256sum -c --quiet - >/dev/null 2>&1); then
+      rm -f "$tmp/$name"; warn "the $a package of $v was not kept for the load balancers (checksum mismatch)"; continue
+    fi
+    kept="$kept $a"
+  done
+  if [ -z "$kept" ]; then rm -rf "$tmp"; warn "no package of $v is kept for the load balancers"; return 0; fi
+  chmod 644 "$tmp"/*; chmod 755 "$tmp"
+  rm -rf "$DIST/.old.$v"
+  if [ -d "$DIST/$v" ]; then mv "$DIST/$v" "$DIST/.old.$v"; fi
+  mv "$tmp" "$DIST/$v" && rm -rf "$DIST/.old.$v"
+  say "Kept for the load balancers: IPTV OS $v ($(echo "$kept" | sed 's/^ //; s/ /, /'))"
+}
+# release_prune: the load balancers' files of releases no longer kept
+release_prune() {
+  local d v
+  for d in "$DIST"/*/; do
+    [ -d "$d" ] || continue
+    v="$(basename "$d")"
+    [ -d "$APP/releases/$v" ] || [ -d "$APP/releases/$v+modules" ] || rm -rf "$d"
+  done
+}
+
+# pre_update_dump OLD: the database as it is before the new panel migrates it
+# module_helper ARGS…: iptv-core module-package as the panel's user with the
+# panel's settings (its account link and entitlement are the panel's files,
+# the secrets stay in the environment files and out of the command line)
+# (sandboxed like the panel's own unit: it writes into the jobs folder only)
+module_helper() {
+  local h hp=()
+  while IFS= read -r h; do [ -z "$h" ] || hp+=(-p "$h"); done <<<"$HARDEN"
+  systemd-run --quiet --wait --pipe --collect --service-type=exec \
+    -p User=iptvos -p Group=iptvos -p EnvironmentFile="$APP/.env" -p EnvironmentFile="$APP/core.env" \
+    -p UnsetEnvironment=POSTGRES_PASSWORD "${hp[@]}" -p ReadWritePaths="$DATA/core/jobs" \
+    "$CUR/bin/iptv-core" module-package "$@" </dev/null
+}
+# releases/<v> holds the open package, releases/<v>+modules the one with
+# modules ("+" is not part of a version: no name of one can be the other's)
+release_dir() { if [ "$2" = modules ]; then echo "$APP/releases/$1+modules"; else echo "$APP/releases/$1"; fi; }
+# fetch_modules_release VERSION DIR: the package with modules from IPTV OS
+# (through the panel's link), checked here again with the release key. Returns
+# 3 when IPTV OS says no module of this panel needs it (the caller decides).
+fetch_modules_release() {
+  local v="$1" d="$2" sd name f rc=0
+  say "Downloading IPTV OS $v (package with modules) from IPTV OS"
+  # the panel's user writes into a folder of its own; root reads the files as
+  # that user and never follows anything planted there
+  sd="$(as_svc mktemp -d "$DATA/core/jobs/pkg.XXXXXX")" || die "cannot create a download folder for the package with modules"
+  name="$(module_helper fetch -version "$v" -arch "$(host_arch)" -out "$sd")" || rc=$?
+  if [ "$rc" != 0 ]; then
+    as_svc rm -rf -- "$sd"
+    case "$rc" in
+      3) warn "no module of this panel needs the package with modules"; return 3 ;;
+      4) die "IPTV OS has no package with modules for $v ($(host_arch)) – try again later" ;;
+      *) die "the package with modules could not be downloaded (iptv-core module-package, exit $rc)" ;;
+    esac
+  fi
+  [ "$name" = "$(pkg_name "$v" modules)" ] || { as_svc rm -rf -- "$sd"; die "the download is not the package with modules of $v: $name"; }
+  # read as the panel's user, at most what a package can be (a full /opt is no update either)
+  for f in SHA256SUMS SHA256SUMS.sig "$name"; do
+    as_svc head -c $((2 * 1024 * 1024 * 1024 + 1)) -- "$sd/$f" > "$d/$f" || { as_svc rm -rf -- "$sd"; die "cannot read the downloaded $f"; }
+    [ "$(stat -c %s "$d/$f")" -le $((2 * 1024 * 1024 * 1024)) ] || { as_svc rm -rf -- "$sd"; die "the downloaded $f is too large"; }
+  done
+  as_svc rm -rf -- "$sd"
+  verify_pkg "$d" "$name"
+}
+pre_update_dump() {
+  local f
+  install -d -m 700 "$DUMPS"
+  f="$DUMPS/pre-update-$1-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  say "Database dump before the update: $f"
+  ( umask 077; pg pg_dump -Fc -d iptv -f "$f" ) || { rm -f "$f"; die "the database dump before the update failed – nothing was changed"; }
+  # shellcheck disable=SC2012 # plain names we wrote ourselves
+  ls -1t "$DUMPS"/pre-update-*.dump 2>/dev/null | tail -n +$((KEEP_DUMPS + 1)) | while read -r old; do rm -f "$old"; done
+}
+
+# update [--check] [--channel stable|beta|dev] [--version V] [--modules|--open] [<release.tar.gz>]
+# The package: --modules the package with modules, --open the open one; by
+# default the one that runs – and the open one again once no module of the
+# panel needs the package with modules (its data stays).
+# --channel sets the panel's channel too (#195): stable and beta are the
+# customers' (stable once it is published), dev ours – never offered in the
+# panel, set and left only here (K-247). The panel's own update job passes
+# the channel it follows (FROM_PANEL): only .env follows it then.
+cmd_update() {
+  need_root update
+  local pkg="" check=0 channel="" version="" edition=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --check) check=1 ;;
+      --channel) channel="${2:-}"; shift ;;
+      --version) version="${2:-}"; shift ;;
+      --modules) edition=modules ;;
+      --open) edition=open ;;
+      -*) die "unknown option: $1" ;;
+      *) pkg="$1" ;;
+    esac
+    shift
+  done
+  if [ -n "$channel" ]; then
+    # --check only looks: it never changes the channel
+    [ "$check" = 0 ] || die "--check does not change the channel: sudo iptvos update --channel $channel (it sets the channel and updates)"
+    [[ "$channel" =~ ^(stable|beta|dev)$ ]] || die "channel: stable, beta or dev"
+    # the panel first (it refuses stable while none is published), then .env;
+    # never .env alone: the panel's setting and .env would differ
+    if [ "${FROM_PANEL:-0}" != 1 ]; then
+      core_healthy || die "the panel is not running – start it (sudo iptvos start core) or change the channel in the panel (Maintenance › Updates)"
+      panel_ctl release-channel "$channel" || die "the release channel stays $(env_get UPDATE_CHANNEL)"
+    fi
+    env_set UPDATE_CHANNEL "$channel"
+  fi
+  [ -z "$version" ] || valid_version "$version" || die "invalid version: $version"
+  local old new dir cur_ed want_ed needs=""
+  old="$(cat "$CUR/VERSION")"
+  cur_ed="$(edition_of "$CUR")"
+  want_ed="${edition:-$cur_ed}"
+  if [ -z "$pkg" ]; then
+    # what the panel's signed entitlement says (no request): does a module need the package with modules?
+    needs="$(module_helper status 2>/dev/null | head -1 || true)"
+    if [ -z "$edition" ] && [ "$cur_ed" = modules ] && [ "$needs" = open ]; then
+      [ "$check" = 1 ] || say "No module of this panel needs the package with modules any more: the open package is installed (the data stays)"
+      want_ed=open
+    fi
+  fi
+  # on the data disk: /tmp may be small (RAM) or mounted noexec
+  tmp="$(mktemp -d "$APP/.update.XXXXXX")"
+  # a hand-over from the older host command (below) leaves its folder to this one
+  local handed="${IPTVOS_HANDOFF_TMP:-}"
+  [[ "$handed" =~ ^/opt/iptvos/\.update\.[A-Za-z0-9]+$ ]] || handed=""
+  trap 'rm -rf "${tmp:-}" ${handed:+"$handed"}' EXIT
+  if [ -z "$pkg" ]; then
+    new="$version"
+    if [ -z "$new" ]; then
+      channel="$(env_get UPDATE_CHANNEL)"; channel="${channel:-stable}"
+      new="$(channel_version "$channel")"
+    fi
+    if [ "$check" = 1 ]; then
+      if newer "$new" "$old"; then echo "update available: $old -> $new"; else echo "up to date ($old)"; fi
+      echo "package: $cur_ed$([ "$want_ed" != "$cur_ed" ] && echo " (the next update installs the $want_ed package)")"
+      [ "$needs" != modules ] || [ "$cur_ed" = modules ] || echo "a module of this panel needs the package with modules: iptvos update --modules"
+      return 0
+    fi
+    newer "$new" "$old" || [ -n "$version" ] || [ "$want_ed" != "$cur_ed" ] || { say "already up to date ($old)"; return 0; }
+    if [ "$want_ed" = modules ]; then
+      local frc=0
+      fetch_modules_release "$new" "$tmp" || frc=$?
+      if [ "$frc" != 0 ]; then
+        # IPTV OS knows better than the panel's last document (a module ended
+        # early): a plain update goes on with the open package, a switch stops
+        [ -z "$edition" ] || die "the package with modules is not handed to this panel (iptvos update --open installs the open package)"
+        say "The open package is installed instead (the data stays)"
+        want_ed=open
+        fetch_release "$new" "$tmp"
+      fi
+    else
+      fetch_release "$new" "$tmp"
+    fi
+    pkg="$tmp/$(pkg_name "$new" "$want_ed")"
+  else
+    want_ed="$(edition_of_file "$pkg")"
+    [ -f "$pkg" ] || die "usage: iptvos update [<iptvos-panel-x.y.z-linux-arch.tar.gz>]"
+    mkdir -p "$tmp/pkg"
+    { cp "$pkg" "$tmp/pkg/" && cp "$(dirname "$pkg")/SHA256SUMS" "$(dirname "$pkg")/SHA256SUMS.sig" "$tmp/pkg/" 2>/dev/null; } || true
+    verify_pkg "$tmp/pkg" "$(basename "$pkg")"
+    pkg="$tmp/pkg/$(basename "$pkg")"
+  fi
+  mkdir -p "$tmp/x"
+  tar -C "$tmp/x" -xzf "$pkg"
+  dir="$(find "$tmp/x" -maxdepth 2 -name VERSION -printf '%h\n' | head -1)"
+  { [ -n "$dir" ] && [ -x "$dir/bin/iptv-core" ]; } || die "not an IPTV OS panel release (iptvos-panel-…): $pkg"
+  new="$(cat "$dir/VERSION")"
+  valid_version "$new" || die "invalid version in $pkg"
+  [ "$(cat "$dir/ARCH" 2>/dev/null)" = "$(host_arch)" ] || die "$pkg is not built for this server ($(uname -m))"
+  # the file's name, its signed hash and what it holds say the same package
+  [ "$(edition_of "$dir")" = "$want_ed" ] || die "$pkg holds the $(edition_of "$dir") package, not the $want_ed one – refusing it"
+  [ "$(basename "$pkg")" = "$(pkg_name "$new" "$want_ed")" ] || die "$(basename "$pkg") is not the name of IPTV OS $new ($want_ed package) – refusing it"
+  # the same version may be installed again (a repair); an older one never:
+  # the newer panel may have changed the database already
+  if [ "$new" != "$old" ] && ! newer "$new" "$old"; then die "$new is older than the installed $old – refusing"; fi
+  # the release's own host command installs it (its units, its settings): the
+  # verified package goes on with the new script, which verifies it again
+  if [ -z "${IPTVOS_HANDOFF:-}" ] && ! cmp -s "$dir/iptvos" "$(readlink -f "$0")"; then
+    say "Handing over to the host command of $new"
+    trap - EXIT
+    IPTVOS_HANDOFF=1 IPTVOS_HANDOFF_TMP="$tmp" exec bash "$dir/iptvos" update "$pkg"
+  fi
+  pre_update_dump "$old"
+  if [ "$new" = "$old" ] && [ "$want_ed" != "$cur_ed" ]; then say "Switching IPTV OS $new to the $want_ed package"; else say "Updating $old -> $new"; fi
+  local rel prev
+  rel="$(release_dir "$new" "$want_ed")"
+  prev="$(readlink -f "$CUR")"
+  rm -rf "$rel.new" && mkdir -p "$APP/releases" && cp -a "$dir" "$rel.new"
+  [ "$(readlink -f "$rel")" = "$prev" ] && prev="$prev.previous" && rm -rf "$prev" && mv "$rel" "$prev"
+  rm -rf "$rel" && mv "$rel.new" "$rel"
+  ln -sfn "$rel" "$APP/current.new" && mv -T "$APP/current.new" "$CUR"
+  cmd_render
+  # the load balancers follow this version, from Main: its files stay here
+  # (the open package's; a package with modules has other files). Kept
+  # before the restart: the new panel asks its load balancers to update
+  # soon after it starts, and they download the release from Main.
+  if [ "$want_ed" = open ]; then release_keep "$new" "$(dirname "$pkg")"; else release_keep "$new"; fi
+  # with a release token: the channel files for the new panel's checker
+  # (it reads them through the host from its first start)
+  if [ -s "$RELEASE_TOKEN" ]; then release_channels || true; fi
+  # the panel and HTTPS restart; the database, cache and the agent keep running
+  say "Restarting the panel and waiting for it to answer"
+  # shellcheck disable=SC2046
+  systemctl restart iptvos-core iptvos-web
+  if ! wait_healthy; then
+    warn "IPTV OS $new is not healthy – switching back to $old"
+    ln -sfn "$prev" "$APP/current.new" && mv -T "$APP/current.new" "$CUR"
+    cmd_render
+    # shellcheck disable=SC2046
+    systemctl restart iptvos-core iptvos-web
+    wait_healthy || warn "the old version does not come up either: the new one may have changed the database – restore the dump in $DUMPS (pg_restore) and see iptvos logs core"
+    die "update failed – iptvos logs core"
+  fi
+  install -m 0755 "$rel/iptvos" /usr/local/bin/iptvos.new && mv -f /usr/local/bin/iptvos.new /usr/local/bin/iptvos
+  cmd_agent_sync
+  write_host_info
+  # keep the newest releases (the running one always stays)
+  # shellcheck disable=SC2012
+  ls -1dt "$APP"/releases/*/ 2>/dev/null | tail -n +$((KEEP_RELEASES + 1)) | while read -r d; do
+    [ "$(readlink -f "$d")" = "$(readlink -f "$CUR")" ] || rm -rf "$d"
+  done
+  release_prune
+  say "IPTV OS $new is running ($want_ed package)."
+}
+
+# ---- restore a backup of the panel ---------------------------------------------------------
+# restore <file> [--force]: a backup made in the panel (Maintenance › Backups)
+# into this server's database, which must not hold a panel yet (--force
+# replaces it). The passphrase comes from IPTVOS_BACKUP_PASSPHRASE or the
+# terminal. iptv-core backup-restore decrypts it, restores the database
+# (pg_restore --no-owner), puts the panel's data files back and writes the
+# settings of the backup (the secret key its stored secrets need, the access
+# code, the domain …) to a file merged into .env here.
+# A panel that moved to another server (#147, Maintenance › Move Main) is
+# not restored over without --force-moved: it would serve again beside the
+# new Main. A restore never makes this server the source of a move again:
+# the marker of a move it prepared ($DATA/core/move) goes, so a restored
+# "prepared" move takes no claim here.
+cmd_restore() {
+  need_root restore
+  local file="" force=0 force_moved=0
+  while [ $# -gt 0 ]; do
+    case "$1" in --force) force=1 ;; --force-moved) force_moved=1 ;; -*) die "unknown option: $1" ;; *) file="$1" ;; esac
+    shift
+  done
+  [ -n "$file" ] || die "usage: iptvos restore <backup file> [--force] [--force-moved]"
+  { [ -f "$file" ] && [ -r "$file" ]; } || die "cannot read the backup $file"
+  file="$(readlink -f "$file")"
+  [ -x "$CUR/bin/iptv-core" ] || die "no panel installed (run the installer)"
+  systemctl start iptvos-db
+  db_wait || die "the database does not start – iptvos logs db"
+  local tables
+  tables="$(pg psql -d iptv -tAc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'" 2>/dev/null || echo 0)"
+  if [ "${tables:-0}" != 0 ] && [ "$force" = 0 ]; then
+    die "this server's database already holds a panel – restore on a fresh server, or add --force to replace it"
+  fi
+  if [ "${tables:-0}" != 0 ] && panel_moved; then
+    [ "$force_moved" = 1 ] || die "this panel moved to another server (Maintenance › Move Main): a restore here would run it again beside the new Main – add --force-moved only if the new Main is gone for good"
+    warn "this panel moved to another server: restoring it here anyway (--force-moved). Its load balancers follow the new Main; point them back by hand (on each: sudo iptvos main-address <this server>) and stop the new Main"
+  fi
+  if [ -z "${IPTVOS_BACKUP_PASSPHRASE:-}" ]; then
+    [ -r /dev/tty ] || die "no terminal for the passphrase: set IPTVOS_BACKUP_PASSPHRASE"
+    printf 'Passphrase of the backup: ' > /dev/tty
+    IFS= read -rs IPTVOS_BACKUP_PASSPHRASE < /dev/tty
+    printf '\n' > /dev/tty
+    [ -n "$IPTVOS_BACKUP_PASSPHRASE" ] || die "no passphrase given"
+  fi
+  say "Restoring $file"
+  systemctl stop iptvos-core 2>/dev/null || true
+  # into a database of its own first: a wrong passphrase or a damaged file
+  # leaves the panel's database as it was (with --force too)
+  pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS iptv_restore WITH (FORCE)" -c "CREATE DATABASE iptv_restore" >/dev/null
+  local out; out="$(mktemp -d "$APP/.restore.XXXXXX")"
+  chmod 700 "$out"
+  if ! IPTVOS_BACKUP_PASSPHRASE="$IPTVOS_BACKUP_PASSPHRASE" DATABASE_URL="$(superuser_url | sed 's#/iptv?#/iptv_restore?#')" PG_BIN_DIR="$PGBIN" \
+      "$CUR/bin/iptv-core" backup-restore -in "$file" -env-out "$out/env" -data-dir "$out/data"; then
+    rm -rf "$out"
+    pg psql -d postgres -q -c "DROP DATABASE IF EXISTS iptv_restore WITH (FORCE)" >/dev/null 2>&1 || true
+    systemctl start iptvos-core 2>/dev/null || true
+    die "the restore failed (a wrong passphrase, or a damaged file) – nothing was changed"
+  fi
+  pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS iptv WITH (FORCE)" -c "ALTER DATABASE iptv_restore RENAME TO iptv" >/dev/null
+  forget_move_source
+  # the panel's files: those of the backup over what is there
+  # copied as the service user: root never writes into its folder (a link
+  # planted there would lead root elsewhere)
+  if [ -d "$out/data" ]; then
+    chown -R iptvos:iptvos "$out/data" && chmod 711 "$out"
+    as_svc cp -a "$out/data/." "$DATA/core/"
+  fi
+  local key val line
+  while IFS= read -r line; do
+    key="${line%%=*}"; val="${line#*=}"
+    case " $RESTORE_KEYS " in *" $key "*) env_set "$key" "$val" ;; *) [ -z "$line" ] || warn "ignored from the backup: $key" ;; esac
+  done < "$out/env"
+  rm -rf "$out"
+  chown -R iptvos:iptvos "$DATA/core"
+  cmd_render
+  systemctl restart iptvos-web
+  systemctl start iptvos-core
+  wait_healthy || die "the restored panel is not healthy – iptvos logs core"
+  say "The backup is restored. Sign in with the accounts of the restored panel."
+}
+
+cmd_setup_token() {
+  need_root setup-token
+  local n; n="$(admins)"
+  if [ -n "$n" ] && [ "$n" != 0 ]; then
+    say "The panel is set up (it has team accounts): there is no setup token to enter any more."
+    return 0
+  fi
+  echo "Setup token (enter it on the page \"Set up your panel\"): $(env_get ADMIN_TOKEN)"
+}
+
+# ---- jobs from the panel ------------------------------------------------------------------
+# The panel queues jobs in $DATA/core/jobs/queue (it cannot run anything on
+# the host itself); iptvos-jobs.path starts this. The folder belongs to the
+# service user: job files are moved, read and answered as that user, never by
+# root. Only the update job is accepted, with channel= (stable|beta; dev only
+# where the server follows dev already: the panel never sets it), version=
+# (semver) and edition= (open|modules); nothing else is read from it.
+JOBS="$DATA/core/jobs"
+cmd_jobs() {
+  need_root jobs
+  local f id job kind ch ver ed st
+  while IFS= read -r f; do
+    id="${f%.job}"
+    case "$id" in ""|*[!A-Za-z0-9-]*) as_svc rm -f -- "$JOBS/queue/$f"; continue ;; esac
+    as_svc mv -f -- "$JOBS/queue/$id.job" "$JOBS/$id.job" || { as_svc rm -f -- "$JOBS/queue/$id.job"; continue; }
+    job="$(as_svc head -c 4096 -- "$JOBS/$id.job" 2>/dev/null || true)"
+    kind="$(printf '%s\n' "$job" | sed -n 's/^type=//p' | head -1)"
+    ch="$(printf '%s\n' "$job" | sed -n 's/^channel=//p' | head -1)"
+    ver="$(printf '%s\n' "$job" | sed -n 's/^version=//p' | head -1)"
+    ed="$(printf '%s\n' "$job" | sed -n 's/^edition=//p' | head -1)"
+    echo running | svc_put "$JOBS/$id.status"
+    st=0
+    # shellcheck disable=SC2016 # expanded by the service user's shell
+    (
+      echo "== $kind $(date -u +%FT%TZ)"
+      case "$kind" in
+        update)
+          args=()
+          # dev is set only with the server's own command (K-247), never by a
+          # job from the panel: channel=dev only where this server follows dev already
+          if [ -n "$ch" ]; then
+            [[ "$ch" =~ ^(stable|beta|dev)$ ]] || die "invalid channel: $ch"
+            [ "$ch" != dev ] || [ "$(env_get UPDATE_CHANNEL)" = dev ] || die "the panel may not set the dev channel – only on the server: sudo iptvos update --channel dev"
+            args+=(--channel "$ch")
+          fi
+          if [ -n "$ver" ]; then valid_version "$ver" || die "invalid version: $ver"; args+=(--version "$ver"); fi
+          case "$ed" in "") ;; open|modules) args+=("--$ed") ;; *) die "invalid edition: $ed" ;; esac
+          FROM_PANEL=1 cmd_update "${args[@]}" ;;
+        *) die "unknown job: $kind" ;;
+      esac
+    ) </dev/null 2>&1 | as_svc sh -c 'umask 022; cat > "$1"' sh "$JOBS/$id.log" || st=$?
+    if [ "$st" = 0 ]; then st="done"; else st="failed"; fi
+    echo "$st" | svc_put "$JOBS/$id.status"
+  done < <(as_svc find "$JOBS/queue/" -maxdepth 1 -type f -name '*.job' -printf '%f\n' 2>/dev/null | sort)
+  as_svc find "$JOBS/queue/" -mindepth 1 -maxdepth 1 ! -name '*.job' -mmin +10 -exec rm -rf -- {} + 2>/dev/null || true
+  # download folders of the package with modules left by a run that was killed
+  as_svc find "$JOBS/" -mindepth 1 -maxdepth 1 -type d -name 'pkg.*' -mmin +60 -exec rm -rf -- {} + 2>/dev/null || true
+  # shellcheck disable=SC2016 # expanded by the service user's shell
+  as_svc sh -c 'ls -1t "$1"/*.job 2>/dev/null | tail -n +31 | while read -r old; do rm -f "$old" "${old%.job}.status" "${old%.job}.log"; done' sh "$JOBS"
+}
+# write_host_info: tells the panel that the host side is installed (hostops.AgentInfo).
+write_host_info() {
+  local d
+  for d in "$DATA/core/jobs" "$DATA/core/jobs/queue"; do as_svc mkdir -p "$d" || warn "cannot create $d"; done
+  printf '{"version":"%s","edition":"%s"}\n' "$(cat "$CUR/VERSION" 2>/dev/null)" "$(edition_of "$CUR")" | svc_put "$DATA/core/agent.json"
+}
+install_jobs_units() {
+  cat > /etc/systemd/system/iptvos-jobs.service <<'EOF'
+[Unit]
+Description=IPTV OS jobs from the panel (updates)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/iptvos jobs
+EOF
+  cat > /etc/systemd/system/iptvos-jobs.path <<'EOF'
+[Unit]
+Description=Watch for IPTV OS jobs from the panel
+
+[Path]
+PathExistsGlob=/var/lib/iptvos/core/jobs/queue/*.job
+
+[Install]
+WantedBy=paths.target
+EOF
+  systemctl daemon-reload
+  systemctl reset-failed iptvos-jobs.path iptvos-jobs.service >/dev/null 2>&1 || true
+  systemctl enable -q iptvos-jobs.path >/dev/null 2>&1 || true
+  systemctl restart iptvos-jobs.path >/dev/null 2>&1 || true
+}
+
+# The play certificate the panel sends this server's agent: Caddy serves it
+# for the play domain (render_caddy) and takes a renewed one at once; the
+# same for Main's names with HTTPS (MAIN_SITES, written by the panel).
+install_playcert_units() {
+  cat > /etc/systemd/system/iptvos-playcert.service <<'EOF'
+[Unit]
+Description=IPTV OS: Caddy takes the stream agent's play certificate and Main's names
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/iptvos caddy-sync
+TimeoutStartSec=120
+EOF
+  cat > /etc/systemd/system/iptvos-playcert.path <<EOF
+[Unit]
+Description=Watch the stream agent's play certificate and Main's names with HTTPS
+
+[Path]
+PathChanged=$MAIN_STATE/play/play.pem
+PathChanged=$MAIN_SITES
+
+[Install]
+WantedBy=paths.target
+EOF
+  systemctl daemon-reload
+  systemctl enable -q iptvos-playcert.path >/dev/null 2>&1 || true
+  systemctl restart iptvos-playcert.path >/dev/null 2>&1 || true
+}
+
+# Main enrolls by itself (#172): the panel writes its enrollment file when the
+# engine is on and the agent of this server is not enrolled (each start a new
+# one, moved into place); the path unit runs `iptvos main-enroll` then. A
+# failed try does not loop: the next one comes with the next file.
+install_main_enroll_units() {
+  # the running release's own host command (during an update /usr/local/bin
+  # still holds the one before)
+  cat > /etc/systemd/system/iptvos-main-enroll.service <<EOF
+[Unit]
+Description=IPTV OS: enroll the stream agent of the panel's own server (Main)
+After=iptvos-core.service
+
+[Service]
+Type=oneshot
+ExecStart=$CUR/iptvos main-enroll
+EOF
+  cat > /etc/systemd/system/iptvos-main-enroll.path <<EOF
+[Unit]
+Description=Watch the panel's enrollment file for its own stream agent
+
+[Path]
+PathChanged=$MAIN_ENROLL
+
+[Install]
+WantedBy=paths.target
+EOF
+  systemctl daemon-reload
+  systemctl enable -q iptvos-main-enroll.path >/dev/null 2>&1 || true
+  systemctl restart iptvos-main-enroll.path >/dev/null 2>&1 || true
+}
+
+# ---- operator commands (#186) ---------------------------------------------------------
+# The panel's own commands go through its local API (iptv-core ctl): the
+# ADMIN_TOKEN is read from .env here and handed over in the environment of
+# that one process – never on a command line, never printed. The host's own
+# checks (firewall, ports, the support bundle, the certificate Caddy serves)
+# are done here.
+panel_ctl() {
+  local tok
+  tok="$(env_get ADMIN_TOKEN)"
+  [ -n "$tok" ] || die "no ADMIN_TOKEN in $APP/.env – the installation is incomplete (sudo iptvos check)"
+  core_healthy || die "the panel does not answer – next step: sudo iptvos check"
+  IPTVOS_ADMIN_TOKEN="$tok" IPTVOS_PANEL_URL=http://127.0.0.1:8080 "$CUR/bin/iptv-core" ctl "$@"
+}
+
+# move …: moving this panel (Main) to another server (#147; Maintenance › Move
+# Main in the panel). The backup's passphrase and the move code are read from
+# the terminal (or the first line of standard input) and handed to the one
+# iptv-core process in its environment: never on a command line, never
+# printed. The code the old Main makes is printed once by iptv-core.
+#   on the old Main: move start <new address> | status | cancel | mark-moved <new panel address>
+#   on the new Main: move finish
+read_secret() { # read_secret PROMPT VAR: from the terminal, else standard input's first line
+  local v=""
+  if [ -r /dev/tty ] && [ -t 0 ]; then
+    printf '%s' "$1" > /dev/tty
+    IFS= read -rs v < /dev/tty || true
+    printf '\n' > /dev/tty
+  else
+    IFS= read -r v || true
+  fi
+  printf -v "$2" '%s' "$v"
+}
+cmd_move() {
+  need_root move
+  local sub="${1:-status}" secret=""
+  case "$sub" in
+    start)
+      [ $# -eq 2 ] || die "usage: iptvos move start <the new server's public IP or name>"
+      valid_address "$2" || die "not an IP address or a DNS name: $2 (no port, no http://)"
+      ! itself "$2" || die "$2 is this server itself: give the new server's address"
+      if [ -n "${IPTVOS_BACKUP_PASSPHRASE:-}" ]; then secret="$IPTVOS_BACKUP_PASSPHRASE"
+      else read_secret "Passphrase of the backups (Maintenance › Backups): " secret; fi
+      [ -n "$secret" ] || die "no passphrase given"
+      IPTVOS_MOVE_PASSPHRASE="$secret" panel_ctl move start "$2" ;;
+    finish)
+      [ $# -eq 1 ] || die "usage: iptvos move finish   (it asks for the move code)"
+      if [ -n "${IPTVOS_MOVE_CODE:-}" ]; then secret="$IPTVOS_MOVE_CODE"
+      else read_secret "Move code (shown once on the old Main): " secret; fi
+      [ -n "$secret" ] || die "no move code given"
+      IPTVOS_MOVE_CODE="$secret" panel_ctl move finish ;;
+    status | cancel) [ $# -eq 1 ] || die "usage: iptvos move $sub"; panel_ctl move "$sub" ;;
+    mark-moved) [ $# -eq 2 ] || die "usage: iptvos move mark-moved <the new panel's address, https://…>"; panel_ctl move mark-moved "$2" ;;
+    *) die "usage: iptvos move start <address> | status | cancel | finish | mark-moved <address>" ;;
+  esac
+}
+
+# ufw_state: active | inactive | none
+ufw_state() {
+  command -v ufw >/dev/null || { echo none; return; }
+  if grep -q '^Status: active' <<< "$(ufw status 2>/dev/null)"; then echo active; else echo inactive; fi
+}
+
+# ufw_allows PORT/PROTO: the firewall lets it in (or there is no active firewall)
+ufw_allows() {
+  [ "$(ufw_state)" = active ] || return 0
+  grep -Eq "(allow|limit) ($1|${1%/*})( |$)" <<< "$(ufw show added 2>/dev/null)"
+}
+
+cmd_firewall() {
+  need_root firewall
+  case "${1:-status}" in
+    status) ;;
+    *) die "usage: iptvos firewall status" ;;
+  esac
+  local st p desc
+  st="$(ufw_state)"
+  case "$st" in
+    none) warn "ufw is not installed: this server's ports are open as far as its provider's firewall allows" ;;
+    inactive) warn "ufw is installed but off: every listening port is reachable (sudo ufw enable after allowing SSH)" ;;
+    active) say "ufw is on" ;;
+  esac
+  echo
+  printf '  %-10s %-8s %s\n' PORT ALLOWED "WHAT"
+  while IFS= read -r line; do
+    p="${line%%:*}"; desc="${line#*:}"
+    if [ "$st" != active ]; then printf '  %-10s %-8s %s\n' "$p" "-" "$desc"
+    elif ufw_allows "$p"; then printf '  %-10s %s%-8s%s %s\n' "$p" "$C_G" yes "$C_0" "$desc"
+    else printf '  %-10s %s%-8s%s %s\n' "$p" "$C_R" NO "$C_0" "$desc"; fi
+  done < <(printf '%s\n' "80/tcp:HTTP (ACME, redirect)" "443/tcp:HTTPS (panel, customer area, players)" "8444/tcp:the stream servers' control link" "8445/tcp:relays from load balancers to Main's agent")
+  if [ "$st" = active ]; then echo; ufw status verbose 2>/dev/null | sed 's/^/  /'; fi
+}
+
+# ports: what listens on this server, which service it is and whether the
+# firewall lets it in from outside.
+cmd_ports() {
+  need_root ports
+  local json=0
+  [ "${1:-}" = --json ] && json=1
+  command -v ss >/dev/null || die "ss (iproute2) is not installed"
+  local proto addr port proc who open first=1
+  [ "$json" = 1 ] && printf '['
+  [ "$json" = 1 ] || printf '  %-6s %-28s %-24s %s\n' PROTO ADDRESS SERVICE "FROM OUTSIDE"
+  while read -r proto addr proc; do
+    port="${addr##*:}"
+    case "$proc" in
+      *iptv-core*) who=panel ;; *iptv-agent*) who="stream agent" ;; *caddy*) who="Caddy (HTTPS)" ;;
+      *postgres*) who=PostgreSQL ;; *redis*) who=Redis ;; *sshd*) who=SSH ;;
+      *) who="$(sed -n 's/.*(("\([^"]*\)".*/\1/p' <<< "$proc")"; who="${who:-?}" ;;
+    esac
+    case "$addr" in
+      127.*|\[::1\]*|localhost*) open="no (this server only)" ;;
+      *) if ufw_allows "$port/$proto"; then open=yes; else open="no (firewall)"; fi ;;
+    esac
+    if [ "$json" = 1 ]; then
+      [ "$first" = 1 ] || printf ','
+      first=0
+      printf '{"proto":"%s","address":"%s","service":"%s","outside":"%s"}' "$proto" "$addr" "$who" "$open"
+    else
+      printf '  %-6s %-28s %-24s %s\n' "$proto" "$addr" "$who" "$open"
+    fi
+  done < <(ss -Hlntup 2>/dev/null | awk '{print $1, $5, $7}' | sort -u -k2,2)
+  [ "$json" = 1 ] && printf ']\n'
+  return 0
+}
+
+# panel_cert: the certificate Caddy serves for the panel's domain.
+panel_cert() {
+  local d end days
+  d="$(env_get DOMAIN)"
+  if [ -z "$d" ]; then echo "  Panel (HTTPS):  no domain – plain HTTP on this server's address (sudo iptvos domain <name>)"; return 0; fi
+  end="$(echo | timeout 10 openssl s_client -connect 127.0.0.1:443 -servername "$d" 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)"
+  if [ -z "$end" ]; then echo "  Panel (HTTPS):  ${C_R}no certificate served for $d${C_0} – next step: sudo iptvos logs caddy"; return 1; fi
+  days=$(( ( $(date -d "$end" +%s) - $(date +%s) ) / 86400 ))
+  if [ "$days" -lt 7 ]; then
+    echo "  Panel (HTTPS):  $d · ${C_Y}valid until $(date -d "$end" +%F) ($days days)${C_0} – Caddy renews it by itself; if not: sudo iptvos logs caddy"
+  else
+    echo "  Panel (HTTPS):  $d · valid until $(date -d "$end" +%F) ($days days, Caddy renews it by itself)"
+  fi
+}
+
+cmd_cert() {
+  need_root cert
+  case "${1:-status}" in
+    status)
+      [ "${2:-}" = --json ] && { panel_ctl cert status --json; return; }
+      panel_cert || true
+      if engine_wanted; then panel_ctl cert status; else echo "  Stream servers: the stream engine is off (no play certificates)"; fi ;;
+    renew)
+      say "The panel's HTTPS certificate is Caddy's: it renews by itself 30 days ahead (reloading Caddy now)"
+      systemctl reload iptvos-caddy 2>/dev/null || systemctl restart iptvos-caddy
+      if engine_wanted; then panel_ctl cert renew; fi ;;
+    *) die "usage: iptvos cert status|renew" ;;
+  esac
+}
+
+# doctor: one run of every check, with the next step for each problem.
+cmd_doctor() {
+  need_root doctor
+  local s bad=0 d free pct t
+  ok() { printf '  %sok  %s %s\n' "$C_G" "$C_0" "$*"; }
+  wn() { printf '  %swarn%s %s\n' "$C_Y" "$C_0" "$*"; }
+  fl() { printf '  %sFAIL%s %s\n' "$C_R" "$C_0" "$*"; bad=1; }
+  echo "IPTV OS $(cat "$CUR/VERSION" 2>/dev/null || echo '?') – doctor"
+  echo
+  echo "This server"
+  for s in db cache core agent caddy; do
+    if [ "$s" = agent ] && ! engine_wanted; then continue; fi
+    if systemctl is-active -q "$(unit_of "$s")"; then ok "service $s runs"
+    else fl "service $s does not run – next step: sudo iptvos start $s; why: sudo iptvos logs $s"; fi
+  done
+  pct="$(df -P "$DATA" | awk 'NR==2 {gsub("%","",$5); print $5}')"
+  free="$(df -h "$DATA" | awk 'NR==2 {print $4}')"
+  if [ "${pct:-0}" -ge 95 ]; then fl "data disk ${pct}% full ($free free) – next step: delete old backups (sudo iptvos backup list) or enlarge the disk"
+  elif [ "${pct:-0}" -ge 85 ]; then wn "data disk ${pct}% full ($free free)"
+  else ok "data disk ${pct}% full ($free free)"; fi
+  t="$(free -m 2>/dev/null | awk '/^Mem:/ {print int($7*100/$2)}')"
+  if [ -n "$t" ] && [ "$t" -lt 5 ]; then fl "memory: ${t}% available – next step: sudo iptvos status, then fewer channels or more RAM"
+  elif [ -n "$t" ] && [ "$t" -lt 15 ]; then wn "memory: ${t}% available"
+  elif [ -n "$t" ]; then ok "memory: ${t}% available"; fi
+  if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = yes ]; then ok "clock synchronised"
+  else wn "the clock is not synchronised (tokens and certificates need the right time) – next step: sudo timedatectl set-ntp true"; fi
+  d="$(env_get DOMAIN)"
+  if [ -n "$d" ]; then
+    if getent ahosts "$d" >/dev/null 2>&1; then ok "DNS: $d resolves"
+    else fl "DNS: $d does not resolve – next step: its A record must point to this server"; fi
+  fi
+  if panel_cert >/dev/null 2>&1; then ok "$(panel_cert | sed 's/^ *//')"; else fl "$(panel_cert | sed 's/^ *//')"; fi
+  case "$(ufw_state)" in
+    active) for s in 80/tcp 443/tcp; do
+        if ufw_allows "$s"; then ok "firewall lets in $s"; else fl "firewall blocks $s – next step: sudo ufw allow $s"; fi
+      done ;;
+    inactive) wn "ufw is off: every listening port is open (sudo iptvos ports)" ;;
+    none) wn "no ufw on this server (sudo iptvos ports shows what listens)" ;;
+  esac
+  case "$(env_get UPDATE_CHANNEL)" in
+    stable|"") ok "release channel: stable" ;;
+    dev) ok "release channel: dev (the development channel, set on this server: sudo iptvos update --channel beta leaves it)" ;;
+    *) ok "release channel: $(env_get UPDATE_CHANNEL)" ;;
+  esac
+  if engine_wanted; then
+    if engine_report "$(engine_state)" >/dev/null; then ok "stream engine ready (Main's agent connected)"
+    else fl "stream engine not ready – next step: sudo iptvos check"; fi
+  fi
+  echo
+  echo "The panel"
+  if core_healthy; then panel_ctl doctor || bad=1; else fl "the panel does not answer – next step: sudo iptvos logs core, then: sudo iptvos restart core"; fi
+  echo
+  if [ "$bad" = 0 ]; then say "No problem found."; else warn "Problems found: the lines marked FAIL say what to do."; return 1; fi
+}
+
+# redact: secrets out of a text (support bundle): key=value of secret names,
+# Bearer tokens, line logins in stream URLs (/live/<user>/<pass>/…), the
+# tokens of play links (?t=, ?s=, &token=).
+redact() {
+  sed -E \
+    -e 's/((SECRET|TOKEN|PASSWORD|PASS|KEY|PRIVATE)[A-Z_]*=)[^[:space:]"]*/\1[removed]/g' \
+    -e 's/("[A-Za-z_]*(secret|token|password|pass|key)[A-Za-z_]*" *: *")[^"]*"/\1[removed]"/gI' \
+    -e 's/(Bearer )[A-Za-z0-9._~+\/=-]+/\1[removed]/g' \
+    -e 's/(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/\1[removed]/g' \
+    -e 's#/(live|movie|series|timeshift)/[^/[:space:]]+/[^/[:space:]]+/#/\1/[user]/[pass]/#g' \
+    -e 's/([?&](t|s|token|password|pass|key)=)[^&[:space:]"]*/\1[removed]/g'
+}
+
+# support-bundle: logs and settings without secrets in one file to send.
+cmd_support_bundle() {
+  need_root support-bundle
+  local stamp dir out s
+  stamp="$(date -u +%Y%m%d-%H%M%S)"
+  dir="$(mktemp -d)"
+  out="/root/iptvos-support-$stamp.tar.gz"
+  say "Collecting (no passwords, keys or tokens; the logs name viewers' IP addresses – send it only to someone you trust)"
+  {
+    # shellcheck disable=SC1091 # the system's own file
+    echo "IPTV OS $(cat "$CUR/VERSION" 2>/dev/null) $(edition_of "$CUR") · $(uname -srm) · $(. /etc/os-release && echo "$PRETTY_NAME")"
+    date -u; uptime; echo; df -h; echo; free -m
+  } > "$dir/system.txt" 2>&1
+  cmd_status > "$dir/status.txt" 2>&1 || true
+  cmd_doctor > "$dir/doctor.txt" 2>&1 || true
+  cmd_ports > "$dir/ports.txt" 2>&1 || true
+  cmd_firewall > "$dir/firewall.txt" 2>&1 || true
+  # .env: the names only (and the values of a few harmless ones)
+  sed -E 's/^([A-Z_][A-Z0-9_]*)=.*/\1/' "$APP/.env" > "$dir/env-keys.txt" 2>/dev/null || true
+  for s in UPDATE_CHANNEL DOMAIN ENGINE_LINK_HOST ENGINE_LINK_ADDR TIMEZONE DEFAULT_LANG; do
+    printf '%s=%s\n' "$s" "$(env_get "$s")" >> "$dir/env-values.txt"
+  done
+  redact < "$AGENT_CONF" > "$dir/agent.json" 2>/dev/null || true
+  for s in core agent caddy db cache; do
+    journalctl -u "$(unit_of "$s")" -n 2000 --no-pager -o short-iso 2>/dev/null | redact > "$dir/log-$s.txt" || true
+  done
+  if core_healthy; then
+    for s in servers versions status-page; do panel_ctl "$s" --json > "$dir/panel-$s.json" 2>&1 || true; done
+  fi
+  tar -C "$dir" -czf "$out" . && chmod 600 "$out"
+  rm -rf "$dir"
+  say "Support bundle: $out ($(du -h "$out" | cut -f1))"
+}
+
+# access-path rotate: a new random access path for the admin panel; the old
+# one stops at once. The panel prints the new full address once; its path
+# comes back in a root-only file (never on a command line) for .env.
+cmd_access_path() {
+  need_root access-path
+  [ "${1:-}" = rotate ] || die "usage: iptvos access-path rotate"
+  local res p
+  res="$(mktemp)"
+  if ! (export IPTVOS_CTL_RESULT="$res"; panel_ctl access-path "$@"); then rm -f "$res"; exit 1; fi
+  p="$(head -n 1 "$res" 2>/dev/null | tr -d '[:space:]')"
+  rm -f "$res"
+  if [[ "$p" =~ ^[a-z0-9][a-z0-9_-]{2,39}$ ]]; then env_set ADMIN_PATH "$p"; fi
+}
+
+# db size|vacuum|shell: the panel's database, through PostgreSQL's local
+# socket (only its system user may open it, so no password is read, typed or
+# printed). shell is a superuser-capable psql for root: the socket trusts
+# every login, so it starts as the panel's role (iptvos_app, as the panel
+# sees the data) but \c - iptv in it is the database's superuser. It is not
+# a limited or read-only shell.
+DB_SOCK=/run/iptvos-db
+db_role() { if [ "$(env_get DB_APP)" = 1 ]; then echo iptvos_app; else echo iptv; fi; }
+db_as() { # db_as ROLE PROGRAM ARGS… (from /: postgres may not enter root's directory)
+  local role="$1" prog="$2"
+  shift 2
+  (cd / && runuser -u postgres -- env PSQL_HISTORY=/dev/null "$PGBIN/$prog" -h "$DB_SOCK" -U "$role" -d iptv "$@")
+}
+cmd_db() {
+  need_root db
+  local sub="${1:-size}" json=0 a before after t0
+  [ $# -eq 0 ] || shift
+  for a in "$@"; do case "$a" in --json) json=1 ;; *) die "usage: iptvos db size [--json] | vacuum | shell" ;; esac; done
+  case "$sub" in size|vacuum|shell) ;; *) die "usage: iptvos db size [--json] | vacuum | shell" ;; esac
+  systemctl is-active -q iptvos-db || die "the database does not run – next step: sudo iptvos start db"
+  case "$sub" in
+    size)
+      if [ "$json" = 1 ]; then
+        db_as "$(db_role)" psql -X -tA -c "SELECT json_build_object('database', pg_database_size(current_database()),
+          'tables', (SELECT coalesce(json_agg(json_build_object('table', t.relname, 'bytes', t.b) ORDER BY t.b DESC), '[]')
+            FROM (SELECT c.relname, pg_total_relation_size(c.oid) AS b FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'm') ORDER BY 2 DESC LIMIT 10) t))"
+        return
+      fi
+      echo "Database: $(db_as "$(db_role)" psql -X -tA -c "SELECT pg_size_pretty(pg_database_size(current_database()))") ($(df -h "$DATA" 2>/dev/null | awk 'NR==2 {print $4}') free on its disk)"
+      echo
+      printf '  %-40s %s\n' TABLE SIZE
+      db_as "$(db_role)" psql -X -tA -F $'\t' -c "SELECT c.relname, pg_size_pretty(pg_total_relation_size(c.oid)) FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'm')
+          ORDER BY pg_total_relation_size(c.oid) DESC LIMIT 10" | while IFS=$'\t' read -r a t0; do printf '  %-40s %s\n' "$a" "$t0"; done ;;
+    vacuum)
+      [ "$json" = 0 ] || die "usage: iptvos db vacuum"
+      before="$(db_as iptv psql -X -tA -c "SELECT pg_size_pretty(pg_database_size(current_database()))")"
+      say "VACUUM (ANALYZE) of the panel's database ($before): nothing is locked, the panel and the viewers go on"
+      t0="$(date +%s)"
+      db_as iptv psql -X -q -v ON_ERROR_STOP=1 -c "VACUUM (ANALYZE)" || die "the vacuum failed – sudo iptvos logs db"
+      after="$(db_as iptv psql -X -tA -c "SELECT pg_size_pretty(pg_database_size(current_database()))")"
+      say "Done in $(($(date +%s) - t0)) s: the space of deleted rows is free for new ones and the statistics are fresh ($after; the files shrink only with a dump and restore)" ;;
+    shell)
+      [ "$json" = 0 ] || die "usage: iptvos db shell"
+      if [ -t 0 ]; then warn "psql on the panel's database as $(db_role); it can become the superuser (\\c - iptv): changes count at once and are not undone – \\q leaves"; fi
+      db_as "$(db_role)" psql -X ;;
+  esac
+}
+
+# uninstall [--keep-data] [--no-dump] [--yes]: IPTV OS off this server. Asks
+# for the server's name to be typed (--yes: scripts). A final database dump
+# with the .env its stored secrets need is kept in /root/iptvos-final-<time>/
+# (root only) unless --no-dump; --keep-data leaves /var/lib/iptvos and always
+# keeps .env (and /etc/iptvos/agent.json) there, even with --no-dump: the
+# data stays encrypted with its keys. The release token is never copied. The
+# Ubuntu packages (PostgreSQL, Redis, FFmpeg) and the firewall rules stay.
+cmd_uninstall() {
+  need_root uninstall
+  local keep=0 yes=0 dump=1 a name out="" u
+  for a in "$@"; do
+    case "$a" in --keep-data) keep=1 ;; --no-dump) dump=0 ;; --yes) yes=1 ;; *) die "usage: iptvos uninstall [--keep-data] [--no-dump] [--yes]" ;; esac
+  done
+  name="$(hostname -s 2>/dev/null || hostname)"
+  [ -n "$name" ] || name=iptvos
+  if [ "$yes" = 0 ]; then
+    [ -t 0 ] || die "not on a terminal: sudo iptvos uninstall --yes [--keep-data] [--no-dump]"
+    echo "This removes IPTV OS from ${C_B}$name${C_0}: the panel, its stream agent, database, cache and HTTPS."
+    if [ "$keep" = 1 ]; then echo "  $DATA stays (--keep-data)."
+    else echo "  ${C_R}$DATA is deleted${C_0}: the database, the backups on this server, recordings and settings."; fi
+    if [ "$dump" = 1 ]; then echo "  A final database dump is kept in /root/iptvos-final-<time>/ (root only)."
+    else echo "  ${C_Y}No final database dump${C_0} (--no-dump)."; fi
+    if [ "$keep" = 1 ]; then echo "  The settings and keys the kept data needs (.env, agent.json) are copied to /root/iptvos-final-<time>/ (root only)."; fi
+    echo "  Its load balancers lose their panel: remove them too (on each: sudo iptvos uninstall)."
+    printf 'Type the name of this server (%s) to remove IPTV OS: ' "$name"
+    read -r a || a=""
+    [ "$a" = "$name" ] || die "not confirmed – nothing was removed"
+  fi
+  if [ "$dump" = 1 ] || [ "$keep" = 1 ]; then
+    out="/root/iptvos-final-$(date -u +%Y%m%d-%H%M%S)"
+    install -d -m 700 "$out"
+  fi
+  if [ "$dump" = 1 ]; then
+    systemctl start iptvos-db 2>/dev/null || true
+    db_wait || { rm -rf "$out"; die "the database does not start: no final dump – nothing was removed (--no-dump removes without one)"; }
+    ( umask 077; pg pg_dump -Fc -d iptv -f "$out/iptv.dump" ) || { rm -rf "$out"; die "the final database dump failed – nothing was removed (--no-dump removes without one)"; }
+  fi
+  if [ -n "$out" ]; then
+    # the settings and keys the data needs; never the release token
+    install -m 600 "$APP/.env" "$out/env" || { rm -rf "$out"; die "cannot copy $APP/.env to $out – nothing was removed"; }
+    if [ -f "$AGENT_CONF" ]; then install -m 600 "$AGENT_CONF" "$out/agent.json" || { rm -rf "$out"; die "cannot copy $AGENT_CONF to $out – nothing was removed"; }; fi
+    if [ "$dump" = 1 ]; then say "Final database dump: $out/iptv.dump (the settings and keys its data needs: $out/env)"
+    else say "The settings and keys the kept data needs: $out/env$([ -f "$out/agent.json" ] && echo " and $out/agent.json")"; fi
+  fi
+  say "Stopping and removing the services"
+  for u in /etc/systemd/system/iptvos-*.path /etc/systemd/system/iptvos-*.timer /etc/systemd/system/iptvos-*.service; do
+    [ -e "$u" ] || continue
+    systemctl disable -q --now "$(basename "$u")" 2>/dev/null || true
+    rm -f "$u"
+  done
+  systemctl daemon-reload 2>/dev/null || true
+  rm -f /etc/sysctl.d/99-iptvos.conf
+  rm -rf "$APP" "$ETC" /usr/local/bin/iptvos
+  if [ "$keep" = 0 ]; then
+    rm -rf "$DATA"
+    userdel iptvos 2>/dev/null || true
+  fi
+  say "IPTV OS is removed from $name$([ "$keep" = 1 ] && echo "; its data stays in $DATA")."
+  echo "  Stay: the Ubuntu packages (postgresql, redis-server, ffmpeg: sudo apt-get remove …), the firewall rules (sudo ufw status)"
+  echo "  and VOD or recording folders on other disks (<disk>/iptvos-vod, <disk>/iptvos-record)."
+}
+
+# usage [group]: the commands by group (iptvos help [group]).
+usage() {
+  local g="${1:-}"
+  case "$g" in
+    ""|all) ;;
+    panel|access|servers|streams|maintenance|diagnostics) ;;
+    *) warn "no help group \"$g\" – the groups: panel, access, servers, streams, maintenance, diagnostics"; g="" ;;
+  esac
+  printf '%siptvos%s – IPTV OS panel server (%s)   iptvos help <group> shows one group\n' "$C_B" "$C_0" "$(cat "$CUR/VERSION" 2>/dev/null || echo '?')"
+  if [ -z "$g" ] || [ "$g" = all ] || [ "$g" = panel ]; then cat <<EOF
+
+${C_B}panel${C_0} – the panel's services and its version
+  iptvos status                     services, health, version, disk
+  iptvos check [--wait]             is the panel ready, is the stream engine ready (and the next step if not)
+  iptvos logs [service] [-f]        logs (core, agent, caddy, db, cache, stream)
+  iptvos restart [service…]         restart everything or some services
+  iptvos stop|start <service…>      stop / start services
+  iptvos update                     install the newest release of the channel (signed)
+  iptvos update --check             is a newer release available?
+  iptvos update --channel beta      follow another channel (stable once published | beta) and update
+  iptvos update <release.tar.gz>    install a release file (SHA256SUMS and .sig next to it)
+  iptvos update --modules           switch to the package with modules (a paid module needs it; same version)
+  iptvos update --open              switch back to the open package (same version; the data stays)
+  iptvos release-token set <file>   a GitHub token for the releases while the repository is private (root only)
+  iptvos release-token clear|status remove it / does it read the releases?
+  iptvos release-keep [version]     keep a release's files for the load balancers (done by every install and update)
+  iptvos version
+  iptvos uninstall [--keep-data]    remove IPTV OS from this server (asks for its name; --yes for scripts;
+                                    a final database dump stays in /root unless --no-dump)
+EOF
+  fi
+  if [ -z "$g" ] || [ "$g" = all ] || [ "$g" = access ]; then cat <<EOF
+
+${C_B}access${C_0} – addresses and team accounts
+  iptvos url                        the panel's addresses (admin with its access path, resellers, customers, status)
+  iptvos admin list                 the team's accounts (role, 2FA, last sign-in)
+  iptvos admin password <user>      a new random password, shown once (the account's sessions and API keys end)
+  iptvos admin 2fa-off <user>       two-factor sign-in off (a lost phone)
+  iptvos admin unlock <user|ip>     forget the failed sign-ins of an account or an address (and lift its ban)
+  iptvos access-path rotate         a new random admin access path, its address shown once (the old one stops)
+  iptvos setup-token                the token for the first sign-in (until the panel is set up)
+  iptvos domain <name> [email]      set the domain (HTTPS); --none removes it
+EOF
+  fi
+  if [ -z "$g" ] || [ "$g" = all ] || [ "$g" = servers ]; then cat <<EOF
+
+${C_B}servers${C_0} – the stream engine, load balancers, certificates
+  iptvos servers                    Main and the load balancers: state, address, version, viewers, ping, errors
+  iptvos versions                   every server's version against the panel's
+  iptvos lb update <name>|--all     a load balancer updates itself to the panel's version (by handover; asked through the panel)
+  iptvos cert status                the panel's HTTPS certificate and the stream servers' certificates
+  iptvos cert renew                 check the certificates now and renew those due or failed
+  iptvos engine on [address]        switch the stream engine on: the public IP or name load balancers reach this server at
+  iptvos engine [status|off]        the stream engine's state; off switches it off
+EOF
+  fi
+  if [ -z "$g" ] || [ "$g" = all ] || [ "$g" = streams ]; then cat <<EOF
+
+${C_B}streams${C_0} – channels, viewers and lines
+  iptvos channels [--down|--no-server]   the live channels: state, viewers, why one is down
+  iptvos channel restart|stop|start <id|slug>
+                                    restart (viewers stay), stop (off its servers) or start a channel
+  iptvos connections [--line <name>] [--server <name>]
+                                    who watches what, where, from which address
+  iptvos kick <line|ip>             end the connections of a line or an address now
+  iptvos line show <name>           a line: state, expiry, connections
+  iptvos line enable|disable <name> let the line play again / stop it
+  iptvos line extend <name> [days]  extend it (without days: by its package)
+EOF
+  fi
+  if [ -z "$g" ] || [ "$g" = all ] || [ "$g" = maintenance ]; then cat <<EOF
+
+${C_B}maintenance${C_0} – maintenance windows, the status page, backups
+  iptvos maintenance list           the windows (scheduled, running, past)
+  iptvos maintenance announce --title T --start "YYYY-MM-DD HH:MM" (--end … | --minutes N)
+                    [--announce now|1d|3d|7d|"YYYY-MM-DD HH:MM"] [--text T] [--components a,b] [--broadcast]
+                                    schedule one: on the status page, in the customer area and the reseller panel
+  iptvos maintenance start <id>     start a scheduled one now
+  iptvos maintenance start --title T [--minutes N]   start a new one at once (an urgent update)
+  iptvos maintenance end [id]       end the running one
+  iptvos maintenance extend <id> <minutes>
+  iptvos maintenance cancel <id>    cancel a scheduled one
+  iptvos status-page on|off|status  the public status page (/status)
+  iptvos backup now|list            an encrypted backup now; the backups on this server
+  iptvos restore <backup> [--force] restore a backup made in the panel (a panel that moved away: --force-moved)
+  iptvos move start <address>       move this panel (Main) to a new server: the move's backup and its
+                                    one-time code (asks for the backup passphrase; Maintenance › Move Main)
+  iptvos move status|cancel         the move's state and next step / drop a prepared move
+  iptvos move finish                on the new server, after the install with --restore: take over from
+                                    the old Main (asks for the move code); its load balancers follow
+  iptvos move mark-moved <url>      on the old Main, when the new one cannot reach it: stop here by hand
+  iptvos db size|vacuum|shell       the database: its size and largest tables; VACUUM (ANALYZE); psql (root: superuser-capable)
+EOF
+  fi
+  if [ -z "$g" ] || [ "$g" = all ] || [ "$g" = diagnostics ]; then cat <<EOF
+
+${C_B}diagnostics${C_0}
+  iptvos doctor                     every check of this server and the panel, with the next step for each problem
+  iptvos firewall status            ufw and the panel's ports (80, 443, 8444, 8445)
+  iptvos ports                      what listens on this server and whether it is reachable from outside
+  iptvos support-bundle             logs and settings without secrets in one file to send
+
+Most commands take --json (output for scripts). Colours only on a terminal (NO_COLOR=1: none).
+EOF
+  fi
+}
+
+# shellcheck disable=SC2046 # restart / stop / start split the unit names on purpose
+case "${1:-}" in
+  status) cmd_status ;;
+  jobs) cmd_jobs ;;
+  render) cmd_render ;;
+  caddy-sync) cmd_caddy_sync ;;
+  up) cmd_up ;;
+  agent-sync) cmd_agent_sync ;;
+  main-enroll) cmd_main_enroll ;;
+  check) shift; cmd_check "$@" ;;
+  engine) shift; cmd_engine "$@" ;;
+  host-info) need_root host-info; write_host_info ;;
+  wait-healthy) wait_healthy || die "the panel is not healthy – iptvos logs core" ;;
+  logs) shift; svc="${1:-}"; [ $# -gt 0 ] && shift
+        if [ -n "$svc" ] && [ "$svc" != -f ]; then journalctl -u "$(unit_of "$svc")" -n 200 --no-pager "$@"
+        else journalctl $(printf -- '-u %s ' $(units_of $(services))) -n 200 --no-pager ${svc:+"$svc"} "$@"; fi ;;
+  restart) shift; need_root restart
+           if [ $# -gt 0 ]; then systemctl restart $(units_of "$@"); else systemctl restart $(units_of $(services)); fi ;;
+  stop) shift; need_root stop; [ $# -gt 0 ] || die "usage: iptvos stop <service…>"; systemctl stop $(units_of "$@") ;;
+  start) shift; need_root start; [ $# -gt 0 ] || die "usage: iptvos start <service…>"; systemctl start $(units_of "$@") ;;
+  update) shift; cmd_update "$@" ;;
+  release-token) shift; cmd_release_token "$@" ;;
+  release-channels) release_channels ;;
+  release-keep) shift; release_keep "${1:-$(cat "$CUR/VERSION")}" "${2:-}" ;;
+  restore) shift; cmd_restore "$@" ;;
+  move) shift; cmd_move "$@" ;;
+  setup-token) cmd_setup_token ;;
+  domain) shift; cmd_domain "$@" ;;
+  version) cat "$CUR/VERSION" ;;
+  url|admin|servers|versions|lb|backup|maintenance|status-page|channels|channel|connections|kick|line)
+    need_root "$1"; panel_ctl "$@" ;;
+  access-path) shift; cmd_access_path "$@" ;;
+  db) shift; cmd_db "$@" ;;
+  uninstall) shift; cmd_uninstall "$@" ;;
+  cert) shift; cmd_cert "$@" ;;
+  doctor) cmd_doctor ;;
+  firewall) shift; cmd_firewall "$@" ;;
+  ports) shift; cmd_ports "$@" ;;
+  support-bundle) cmd_support_bundle ;;
+  help) shift; usage "${1:-}" ;;
+  ""|-h|--help) usage ;;
+  *) warn "unknown command: $1"; usage >&2; exit 1 ;;
+esac

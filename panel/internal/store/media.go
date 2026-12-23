@@ -1,0 +1,591 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// ---- logo library --------------------------------------------------------------
+
+type Logo struct {
+	Path    string `json:"path"`
+	Country string `json:"country"`
+	Code    string `json:"code"`
+	Key     string `json:"-"`
+	Name    string `json:"name"`
+	Size    int    `json:"size"`
+}
+
+// ReplaceLogoIndex swaps the whole library index in one transaction.
+func (s *Store) ReplaceLogoIndex(ctx context.Context, logos []Logo) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM logo_library`); err != nil {
+		return err
+	}
+	_, err = tx.CopyFrom(ctx, pgx.Identifier{"logo_library"}, []string{"path", "country", "code", "key", "name", "size"},
+		pgx.CopyFromSlice(len(logos), func(i int) ([]any, error) {
+			l := logos[i]
+			return []any{l.Path, l.Country, l.Code, l.Key, l.Name, l.Size}, nil
+		}))
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) LogoCount(ctx context.Context) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM logo_library`).Scan(&n)
+	return n, err
+}
+
+func (s *Store) LogoExists(ctx context.Context, path string) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM logo_library WHERE path = $1)`, path).Scan(&ok)
+	return ok, err
+}
+
+func (s *Store) queryLogos(ctx context.Context, sql string, args ...any) ([]Logo, error) {
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Logo{}
+	for rows.Next() {
+		var l Logo
+		if err := rows.Scan(&l.Path, &l.Country, &l.Code, &l.Key, &l.Name, &l.Size); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+const logoCols = `SELECT path, country, code, key, name, size FROM logo_library`
+
+// SearchLogos pages through the library (q matches name or path).
+func (s *Store) SearchLogos(ctx context.Context, q, country string, limit, offset int) ([]Logo, int, error) {
+	var total int
+	where := ` WHERE ($1 = '' OR name ILIKE '%' || $1 || '%' OR path ILIKE '%' || $1 || '%') AND ($2 = '' OR country = $2)`
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM logo_library`+where, q, country).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	list, err := s.queryLogos(ctx, logoCols+where+` ORDER BY name, path LIMIT $3 OFFSET $4`, q, country, limit, offset)
+	return list, total, err
+}
+
+// LogoCountries lists library folders with their logo count.
+func (s *Store) LogoCountries(ctx context.Context) (map[string]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT country, count(*) FROM logo_library GROUP BY country`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var c string
+		var n int
+		if err := rows.Scan(&c, &n); err != nil {
+			return nil, err
+		}
+		out[c] = n
+	}
+	return out, rows.Err()
+}
+
+// SuggestLogos ranks logos for a channel: exact name key first (same country
+// code preferred), then keys starting with or containing it.
+func (s *Store) SuggestLogos(ctx context.Context, code, key string, limit int) ([]Logo, error) {
+	if key == "" {
+		return []Logo{}, nil
+	}
+	return s.queryLogos(ctx, logoCols+`
+		WHERE key = $2 OR key LIKE $2 || '%' OR (length($2) >= 4 AND key LIKE '%' || $2 || '%')
+		ORDER BY (key = $2) DESC, (code = $1) DESC, (key LIKE $2 || '%') DESC, length(key), path
+		LIMIT $3`, code, key, limit)
+}
+
+// AllLogos loads the index (≈11k rows) for bulk matching.
+func (s *Store) AllLogos(ctx context.Context) ([]Logo, error) {
+	return s.queryLogos(ctx, logoCols)
+}
+
+// SetStreamLogos writes many logo URLs at once (id -> url).
+func (s *Store) SetStreamLogos(ctx context.Context, logos map[int64]string) error {
+	if len(logos) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(logos))
+	urls := make([]string, 0, len(logos))
+	for id, u := range logos {
+		ids = append(ids, id)
+		urls = append(urls, u)
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE streams s SET logo_url = x.u, updated_at = now()
+		FROM unnest($1::bigint[], $2::text[]) AS x(id, u) WHERE s.id = x.id`, ids, urls)
+	if err == nil {
+		s.lists.invalidate()
+	}
+	return err
+}
+
+// SetStreamEPGIDs writes many EPG channel ids at once (id -> tvg-id).
+func (s *Store) SetStreamEPGIDs(ctx context.Context, m map[int64]string) error {
+	if len(m) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(m))
+	vals := make([]string, 0, len(m))
+	for id, v := range m {
+		ids = append(ids, id)
+		vals = append(vals, v)
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE streams s SET epg_channel_id = x.v, updated_at = now()
+		FROM unnest($1::bigint[], $2::text[]) AS x(id, v) WHERE s.id = x.id`, ids, vals)
+	if err == nil {
+		s.lists.invalidate()
+	}
+	return err
+}
+
+// StreamMeta is the minimal view used by logo / EPG matching.
+type StreamMeta struct {
+	ID       int64
+	Name     string
+	Logo     string
+	EPGID    string
+	Category string // name of the primary category ("" = none)
+}
+
+// StreamMetas lists the live channels from a source: a 24/7 channel keeps the
+// logo and the generated guide its owner gave it.
+func (s *Store) StreamMetas(ctx context.Context) ([]StreamMeta, error) {
+	rows, err := s.pool.Query(ctx, `SELECT s.id, s.name, s.logo_url, s.epg_channel_id, COALESCE(c.name, '')
+		FROM streams s LEFT JOIN categories c ON c.id = s.category_id
+		WHERE s.stream_type = 'live' AND s.source_url NOT LIKE 'playout:%'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []StreamMeta
+	for rows.Next() {
+		var m StreamMeta
+		if err := rows.Scan(&m.ID, &m.Name, &m.Logo, &m.EPGID, &m.Category); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// ---- EPG ------------------------------------------------------------------------
+
+type EPGSource struct {
+	ID             int        `json:"id"`
+	Name           string     `json:"name"`
+	URL            string     `json:"url"`
+	Enabled        bool       `json:"enabled"`
+	Priority       int        `json:"priority"`
+	RefreshHours   int        `json:"refresh_hours"`
+	LastFetchedAt  *time.Time `json:"last_fetched_at"`
+	LastError      string     `json:"last_error"`
+	ChannelCount   int        `json:"channel_count"`
+	ProgrammeCount int        `json:"programme_count"`
+	TimeOffset     int        `json:"time_offset"` // minutes added to every listing
+	CreatedAt      time.Time  `json:"created_at"`
+}
+
+const epgSourceCols = `SELECT id, name, url, enabled, priority, refresh_hours, last_fetched_at, last_error,
+	channel_count, programme_count, time_offset, created_at FROM epg_sources`
+
+func scanEPGSource(row pgx.Row) (*EPGSource, error) {
+	var e EPGSource
+	err := row.Scan(&e.ID, &e.Name, &e.URL, &e.Enabled, &e.Priority, &e.RefreshHours, &e.LastFetchedAt, &e.LastError,
+		&e.ChannelCount, &e.ProgrammeCount, &e.TimeOffset, &e.CreatedAt)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return &e, nil
+}
+
+func (s *Store) ListEPGSources(ctx context.Context) ([]EPGSource, error) {
+	rows, err := s.pool.Query(ctx, epgSourceCols+` ORDER BY priority, name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []EPGSource{}
+	for rows.Next() {
+		e, err := scanEPGSource(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *e)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) EPGSourceByID(ctx context.Context, id int) (*EPGSource, error) {
+	return scanEPGSource(s.pool.QueryRow(ctx, epgSourceCols+` WHERE id = $1`, id))
+}
+
+type EPGSourceInput struct {
+	Name         *string
+	URL          *string
+	Enabled      *bool
+	Priority     *int
+	RefreshHours *int
+	TimeOffset   *int
+}
+
+func (s *Store) CreateEPGSource(ctx context.Context, in EPGSourceInput) (*EPGSource, error) {
+	enabled, prio, refresh := true, 100, 12
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
+	if in.Priority != nil {
+		prio = *in.Priority
+	}
+	if in.RefreshHours != nil {
+		refresh = *in.RefreshHours
+	}
+	var id int
+	if err := s.pool.QueryRow(ctx, `INSERT INTO epg_sources (name, url, enabled, priority, refresh_hours, time_offset)
+		VALUES ($1, $2, $3, $4, $5, COALESCE($6, 0)) RETURNING id`, deref(in.Name), deref(in.URL), enabled, prio, refresh, in.TimeOffset).Scan(&id); err != nil {
+		return nil, mapErr(err)
+	}
+	return s.EPGSourceByID(ctx, id)
+}
+
+func (s *Store) UpdateEPGSource(ctx context.Context, id int, in EPGSourceInput) (*EPGSource, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE epg_sources SET
+		name = COALESCE($2, name), url = COALESCE($3, url), enabled = COALESCE($4, enabled),
+		priority = COALESCE($5, priority), refresh_hours = COALESCE($6, refresh_hours),
+		time_offset = COALESCE($7, time_offset)
+		WHERE id = $1`, id, in.Name, in.URL, in.Enabled, in.Priority, in.RefreshHours, in.TimeOffset)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return s.EPGSourceByID(ctx, id)
+}
+
+func (s *Store) DeleteEPGSource(ctx context.Context, id int) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM epg_sources WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DueEPGSources returns enabled sources whose refresh interval has passed, and
+// those whose last import failed an hour ago or longer (a vendor or a guide
+// host that was briefly away must not cost the guide half a day).
+// EPGSourceDue makes a source due at the next round of imports.
+func (s *Store) EPGSourceDue(ctx context.Context, id int) error {
+	_, err := s.pool.Exec(ctx, `UPDATE epg_sources SET last_fetched_at = NULL WHERE id = $1`, id)
+	return err
+}
+
+func (s *Store) DueEPGSources(ctx context.Context) ([]EPGSource, error) {
+	rows, err := s.pool.Query(ctx, epgSourceCols+` WHERE enabled AND
+		(last_fetched_at IS NULL OR last_fetched_at < now() - make_interval(hours => refresh_hours)
+			OR (last_error <> '' AND last_fetched_at < now() - interval '1 hour'))`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []EPGSource
+	for rows.Next() {
+		e, err := scanEPGSource(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *e)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) EPGFetchFailed(ctx context.Context, id int, msg string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE epg_sources SET last_fetched_at = now(), last_error = $2 WHERE id = $1`, id, msg)
+	return err
+}
+
+type EPGChannel struct {
+	SourceID   int    `json:"source_id"`
+	ChannelID  string `json:"channel_id"`
+	Name       string `json:"name"`
+	Icon       string `json:"icon"`
+	SourceName string `json:"source_name,omitempty"`
+	Priority   int    `json:"-"`
+}
+
+type EPGProgramme struct {
+	ChannelID   string    `json:"channel_id"`
+	Start       time.Time `json:"start"`
+	Stop        time.Time `json:"stop"`
+	Title       string    `json:"title"`
+	SubTitle    string    `json:"sub_title,omitempty"`
+	Description string    `json:"description,omitempty"`
+	Category    string    `json:"category,omitempty"`
+}
+
+// EPGParts takes a guide part by part (ReplaceEPGParts).
+type EPGParts struct {
+	// Add stores one part. A channel handed over again replaces the one
+	// before; of a programme handed over twice (the same channel and start)
+	// the first stays.
+	Add func([]EPGChannel, []EPGProgramme) error
+	// Group runs f and keeps what it added only when f returns nil: a guide
+	// of several (a pack's countries) that fails half way leaves nothing
+	// behind, and the ones before it stay.
+	Group func(f func() error) error
+}
+
+// ReplaceEPGParts replaces a source's guide with what fill hands over, part
+// by part (a few thousand programmes at a time as the guide is read; a pack
+// of IPTV OS EPG: country after country), in one transaction: the guide
+// before stays readable until every part is in, and stays for good when fill
+// fails. Each part goes to the database as it comes, so the memory an import
+// needs does not follow the size of the guide. It returns the channels and
+// programmes stored.
+func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EPGParts) error) (int, int, error) {
+	var tx pgx.Tx // the whole replacement
+	var in pgx.Tx // where parts go now: tx, or the savepoint of a group
+	defer func() {
+		if tx != nil {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+	nc, np := 0, 0
+	grouped := false
+	add := func(chans []EPGChannel, progs []EPGProgramme) error {
+		if tx == nil { // the first part: only now a connection and the guide before go – not while the first download runs
+			t, err := s.pool.Begin(ctx)
+			if err != nil {
+				return err
+			}
+			tx, in = t, t
+			if _, err := tx.Exec(ctx, `DELETE FROM epg_programmes WHERE source_id = $1`, sourceID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM epg_channels WHERE source_id = $1`, sourceID); err != nil {
+				return err
+			}
+			// programmes go through here: a guide may list one twice (the first counts), and
+			// nobody keeps a list of millions of them in memory to know
+			if _, err := tx.Exec(ctx, `CREATE TEMP TABLE epg_programmes_part (LIKE epg_programmes) ON COMMIT DROP`); err != nil {
+				return err
+			}
+		}
+		if grouped && in == tx { // a group's first part: its savepoint, as late as the transaction itself
+			sp, err := tx.Begin(ctx)
+			if err != nil {
+				return err
+			}
+			in = sp
+		}
+		if len(chans) > 0 {
+			at := make(map[string]int, len(chans)) // a channel twice in one part: the later one
+			ids, names, icons := make([]string, 0, len(chans)), make([]string, 0, len(chans)), make([]string, 0, len(chans))
+			for _, c := range chans {
+				if i, ok := at[c.ChannelID]; ok {
+					names[i], icons[i] = c.Name, c.Icon
+					continue
+				}
+				at[c.ChannelID] = len(ids)
+				ids, names, icons = append(ids, c.ChannelID), append(names, c.Name), append(icons, c.Icon)
+			}
+			// one that was there replaces the one before (ParseEach: a channel programmes named first)
+			var added int
+			if err := in.QueryRow(ctx, `WITH put AS (
+					INSERT INTO epg_channels (source_id, channel_id, name, icon)
+					SELECT $1, u.id, u.name, u.icon FROM unnest($2::text[], $3::text[], $4::text[]) u(id, name, icon)
+					ON CONFLICT (source_id, channel_id) DO UPDATE SET name = EXCLUDED.name, icon = EXCLUDED.icon
+					RETURNING (xmax = 0) AS added)
+				SELECT count(*) FILTER (WHERE added) FROM put`, sourceID, ids, names, icons).Scan(&added); err != nil {
+				return err
+			}
+			nc += added
+		}
+		if len(progs) > 0 {
+			type slot struct {
+				ch string
+				at int64
+			}
+			had := make(map[slot]bool, len(progs)) // listed twice in one part: the first (across parts the database sees to it)
+			first := progs[:0]
+			for _, p := range progs {
+				if k := (slot{p.ChannelID, p.Start.UnixNano()}); !had[k] {
+					had[k] = true
+					first = append(first, p)
+				}
+			}
+			progs = first
+			if _, err := in.CopyFrom(ctx, pgx.Identifier{"epg_programmes_part"},
+				[]string{"source_id", "channel_id", "start", "stop", "title", "sub_title", "description", "category"},
+				pgx.CopyFromSlice(len(progs), func(i int) ([]any, error) {
+					p := progs[i]
+					return []any{sourceID, p.ChannelID, p.Start, p.Stop, p.Title, p.SubTitle, p.Description, p.Category}, nil
+				})); err != nil {
+				return err
+			}
+			tag, err := in.Exec(ctx, `INSERT INTO epg_programmes (source_id, channel_id, start, stop, title, sub_title, description, category)
+				SELECT source_id, channel_id, start, stop, title, sub_title, description, category FROM epg_programmes_part
+				ON CONFLICT (source_id, channel_id, start) DO NOTHING`)
+			if err != nil {
+				return err
+			}
+			np += int(tag.RowsAffected())
+			if _, err := in.Exec(ctx, `TRUNCATE epg_programmes_part`); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	group := func(f func() error) error {
+		if grouped {
+			return errors.New("a group of guide parts inside another")
+		}
+		grouped = true
+		c0, p0 := nc, np
+		err := f()
+		grouped = false
+		if in == tx { // nothing was added
+			return err
+		}
+		sp := in
+		in = tx
+		if err != nil {
+			nc, np = c0, p0
+			if rerr := sp.Rollback(ctx); rerr != nil {
+				return errors.Join(err, rerr)
+			}
+			return err
+		}
+		return sp.Commit(ctx)
+	}
+	if err := fill(&EPGParts{Add: add, Group: group}); err != nil {
+		return 0, 0, err
+	}
+	if tx == nil || nc == 0 { // nothing came: the guide before stays
+		return 0, 0, nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE epg_sources SET last_fetched_at = now(), last_error = '',
+		channel_count = $2, programme_count = $3 WHERE id = $1`, sourceID, nc, np); err != nil {
+		return 0, 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, 0, err
+	}
+	tx = nil
+	return nc, np, nil
+}
+
+// AllEPGChannels returns the channels of enabled sources (best source first).
+func (s *Store) AllEPGChannels(ctx context.Context) ([]EPGChannel, error) {
+	rows, err := s.pool.Query(ctx, `SELECT c.source_id, c.channel_id, c.name, c.icon, s.name, s.priority
+		FROM epg_channels c JOIN epg_sources s ON s.id = c.source_id AND s.enabled
+		ORDER BY s.priority, s.id, c.channel_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []EPGChannel
+	for rows.Next() {
+		var c EPGChannel
+		if err := rows.Scan(&c.SourceID, &c.ChannelID, &c.Name, &c.Icon, &c.SourceName, &c.Priority); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// SearchEPGChannels finds channels by id or name (for the channel picker).
+func (s *Store) SearchEPGChannels(ctx context.Context, q string, limit int) ([]EPGChannel, error) {
+	rows, err := s.pool.Query(ctx, `SELECT c.source_id, c.channel_id, c.name, c.icon, s.name, s.priority
+		FROM epg_channels c JOIN epg_sources s ON s.id = c.source_id AND s.enabled
+		WHERE $1 = '' OR c.channel_id ILIKE '%' || $1 || '%' OR c.name ILIKE '%' || $1 || '%'
+		ORDER BY (c.name ILIKE $1) DESC, (c.name ILIKE $1 || '%') DESC, s.priority, c.name LIMIT $2`, q, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []EPGChannel{}
+	for rows.Next() {
+		var c EPGChannel
+		if err := rows.Scan(&c.SourceID, &c.ChannelID, &c.Name, &c.Icon, &c.SourceName, &c.Priority); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// Programmes returns the listings of the given channel ids between from and
+// to, each channel taken from its best (lowest priority) enabled source.
+func (s *Store) Programmes(ctx context.Context, channelIDs []string, from, to time.Time, perChannel int) ([]EPGProgramme, error) {
+	if len(channelIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		WITH best AS (
+			SELECT DISTINCT ON (c.channel_id) c.channel_id, c.source_id, make_interval(mins => s.time_offset) AS shift
+			FROM epg_channels c JOIN epg_sources s ON s.id = c.source_id AND s.enabled
+			WHERE c.channel_id = ANY($1)
+			ORDER BY c.channel_id, s.priority, s.id
+		), ranked AS (
+			SELECT p.channel_id, p.start + b.shift AS start, p.stop + b.shift AS stop, p.title, p.sub_title, p.description, p.category,
+			       row_number() OVER (PARTITION BY p.channel_id ORDER BY p.start) AS n
+			FROM epg_programmes p JOIN best b ON b.source_id = p.source_id AND b.channel_id = p.channel_id
+			WHERE p.stop + b.shift > $2 AND p.start + b.shift < $3
+		)
+		SELECT channel_id, start, stop, title, sub_title, description, category FROM ranked
+		WHERE $4 = 0 OR n <= $4 ORDER BY channel_id, start`, channelIDs, from, to, perChannel)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []EPGProgramme
+	for rows.Next() {
+		var p EPGProgramme
+		if err := rows.Scan(&p.ChannelID, &p.Start, &p.Stop, &p.Title, &p.SubTitle, &p.Description, &p.Category); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// KnownEPGIDs returns which of the ids exist in an enabled source.
+func (s *Store) KnownEPGIDs(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT c.channel_id FROM epg_channels c
+		JOIN epg_sources s ON s.id = c.source_id AND s.enabled`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}

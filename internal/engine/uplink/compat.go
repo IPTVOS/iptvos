@@ -1,0 +1,97 @@
+package uplink
+
+import "time"
+
+// ProtocolVersion is the version of the link's messages an agent speaks.
+//
+// Compatibility rule (N-1): Main and its agents may differ by one version
+// during an update, in either direction. So the link only grows:
+//   - message types and fields are only added, never removed, renamed or
+//     given another meaning or type; a new field has a zero value that
+//     means what the older version did
+//   - a receiver ignores message types and fields it does not know (the
+//     LB skips unknown control messages; JSON decoding drops unknown fields)
+//   - a feature that needs both sides waits until every agent reports a
+//     protocol (and agent_version) that has it; Main reads the version from
+//     every report
+//
+// Version 2 (#32) added Report.Protocol and Report.Draining; version 3 (#45)
+// the `channels` message (Main's channel list) and ReportSession.IP; version 4
+// (#52) the `routes` message (the seed tree) and Report.Relays; version 5
+// (#31) the recording fields of Channel and Report.Record; version 6 (#73)
+// Report.ChannelStates, Processes, InBps and OutBps (the dashboard); version 7
+// (#82) the `control` message, ReportSession.Bytes and UserAgent, and
+// ChannelState.Failures, FailedSource and Tracks (the panel's admin views);
+// version 8 (#81) the source schemes udp, rtmp(s), srt, MP4/FLV/MOV over
+// http(s) and playout lists (Source.Playout): Main sends them only to agents
+// of version 8; version 9 (#89) HLS sources (.m3u8) and
+// Source.HLSMaxBandwidth: Main sends them only to agents of version 9; version
+// 10 (#102) the channel settings of plan §8 (Channel.GenPTS … RestartOnEdit):
+// an older agent ignores them and runs the channel as before; version 11
+// (#108) the fingerprint: Channel.Fingerprint, the `fingerprint` message and
+// Report.Overlays (an older agent ignores them: no marks, no visible text);
+// version 12 (#114) Source.Provider, the `providers` message and
+// Report.Providers (the provider connection limit for Direct Stream
+// viewers), and Direct Stream channels in ChannelStates;
+// version 13 (#113) added the `download_call` message, POST
+// /lb/v1/download-reply and Report.DownloadClient; they were removed with
+// the Usenet downloads (K-262) and the version number stays: Main sends no
+// download call, and an older agent's Report.DownloadClient is ignored.
+// version 14 (#119) the provider account pool: Source.Pool, the slot request
+// (POST /lb/v1/slot, SlotRequest/SlotGrant) and Report.Slots. An older agent
+// ignores Source.Pool and opens the source as Main sent it (counted, never
+// refused, as on 12); version 15 (#122) larger download call bodies (removed
+// with the Usenet downloads, K-262; the version number stays).
+// version 16 (#131) ChannelState.Quality: frozen picture, no audio, silence
+// and loops of a running channel (an older agent sends none: no flags).
+// version 17 (#143) Report.Host (the server's CPU, memory, network and
+// uptime; an older agent sends none: the Servers page shows "–") and the
+// `agent_restart` message (Main offers "Restart agent" only to agents of
+// version 17).
+// version 18 (#145) HostLoad.Disks and HostLoad.Addrs (the server page's
+// disks per mount and the server's addresses; an older agent sends none:
+// the panel shows "–").
+// version 19 (#156) Message.Seq on pings and POST /lb/v1/pong: the agent
+// answers every numbered ping at once and Main keeps the round trip (the
+// Servers page's ping). Main of 18 sends no number, so the agent does not
+// answer; an agent of 18 does not answer either: the panel shows "–".
+// version 20 (#181, #182) the `agent_update` message and Report.Update (the
+// agent updates itself through the updater the installer set up; Main asks
+// only agents of 20 whose report has Update) and Report.Cert (the
+// certificate the agent serves; an older agent sends none: "–").
+// version 21 (K-251, #188) the `policy` message (the bridge: how long running
+// viewers play on once Main is gone; an older agent ignores it and keeps its
+// own K-158 rule), Route.Fallback and RelayHop.Fallback (a relay whose parent
+// cannot be reached reads the provider itself; an older agent waits for the
+// parent). An agent of 21 admits no line login without Main and ignores
+// `cache`, which Main no longer sends.
+// version 22 (#189) HostLoad.NICMbps: the network card's link speed the
+// agent detects (an older agent sends none: the panel uses the speed the
+// operator typed, else shows none).
+// version 23 (#190, #191) Message.CertName (a certificate for one play
+// address, served by its name beside the play certificate), the `proxy`
+// message (proxy servers: the stream servers behind a proxy, the proxies a
+// stream server trusts with ViewerHeader), Report.NamedCerts and
+// Report.Proxy. Main sends named certificates and proxied viewers only to
+// agents of 23.
+// version 24 (#147) the `main_moved` message: Main moved to another server,
+// signed with its token key (moved.go); the agent checks the new address
+// against its link CA, keeps it and connects there. An older agent ignores
+// it and is re-pointed by hand (iptvos main-address).
+// Version 25 adds peer enrollment pins, grant nonces and scoped archives.
+const ProtocolVersion = 25
+
+// SetLastContact carries the last contact with Main over an agent upgrade,
+// so the new process applies the same rule for Main being away (and is not
+// "never connected") until its own control stream is up.
+func (c *Client) SetLastContact(t time.Time) {
+	if t.IsZero() {
+		return
+	}
+	// keep the monotonic reading: measured from now, not from the wall clock
+	mono := time.Now().Add(-time.Since(t))
+	if mono.After(time.Now()) {
+		mono = time.Now()
+	}
+	c.lastContact.Store(&mono)
+}

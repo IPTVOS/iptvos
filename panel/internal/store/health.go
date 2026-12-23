@@ -1,0 +1,192 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// StreamHealth is the health record of a channel (see package streamhealth).
+type StreamHealth struct {
+	StreamID     int64      `json:"stream_id"`
+	Status       string     `json:"status"` // ok | backup | failing | dead
+	Fails        int        `json:"fails"`
+	CheckedAt    *time.Time `json:"checked_at"`
+	OKAt         *time.Time `json:"ok_at"`
+	FailAt       *time.Time `json:"fail_at"`
+	LastError    string     `json:"last_error"`
+	AutoDisabled bool       `json:"auto_disabled"`
+}
+
+// ListStreamHealth returns every health record.
+func (s *Store) ListStreamHealth(ctx context.Context) ([]StreamHealth, error) {
+	rows, err := s.pool.Query(ctx, `SELECT stream_id, status, fails, checked_at, ok_at, fail_at, last_error, auto_disabled FROM stream_health`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []StreamHealth{}
+	for rows.Next() {
+		var h StreamHealth
+		if err := rows.Scan(&h.StreamID, &h.Status, &h.Fails, &h.CheckedAt, &h.OKAt, &h.FailAt, &h.LastError, &h.AutoDisabled); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// StreamHealthOf returns one record (nil when the channel has none yet).
+func (s *Store) StreamHealthOf(ctx context.Context, id int64) (*StreamHealth, error) {
+	var h StreamHealth
+	err := s.pool.QueryRow(ctx, `SELECT stream_id, status, fails, checked_at, ok_at, fail_at, last_error, auto_disabled
+		FROM stream_health WHERE stream_id = $1`, id).Scan(&h.StreamID, &h.Status, &h.Fails, &h.CheckedAt, &h.OKAt, &h.FailAt, &h.LastError, &h.AutoDisabled)
+	if err != nil {
+		if errors.Is(mapErr(err), ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &h, nil
+}
+
+// HealthOK records that slugs are working (running channels, passed checks).
+// checked marks a scheduled check; status is ok or backup.
+func (s *Store) HealthOK(ctx context.Context, ids []int64, status string, checked bool) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO stream_health (stream_id, status, fails, ok_at, checked_at)
+		SELECT id, $2, 0, now(), CASE WHEN $3 THEN now() END FROM unnest($1::bigint[]) AS id
+		ON CONFLICT (stream_id) DO UPDATE SET status = $2, fails = 0, ok_at = now(),
+			checked_at = CASE WHEN $3 THEN now() ELSE stream_health.checked_at END,
+			last_error = CASE WHEN $2 = 'ok' THEN '' ELSE stream_health.last_error END`, ids, status, checked)
+	return err
+}
+
+// HealthOnAir records that a channel went on air (its ingest publishes the
+// source) without touching its status: ok_at, so that an outage in the
+// first minute a channel is watched is not taken for a channel that is
+// offline (the running scan, every minute, sets the status).
+func (s *Store) HealthOnAir(ctx context.Context, id int64) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO stream_health (stream_id, status, fails, ok_at) VALUES ($1, 'ok', 0, now())
+		ON CONFLICT (stream_id) DO UPDATE SET ok_at = now()`, id)
+	return err
+}
+
+// HealthFailed records a failure and returns the new record. A channel is
+// dead after deadAfter failures in a row, failing before.
+func (s *Store) HealthFailed(ctx context.Context, id int64, msg string, checked bool, deadAfter int) (*StreamHealth, error) {
+	var h StreamHealth
+	err := s.pool.QueryRow(ctx, `
+		INSERT INTO stream_health (stream_id, status, fails, fail_at, checked_at, last_error)
+		VALUES ($1, CASE WHEN $4 <= 1 THEN 'dead' ELSE 'failing' END, 1, now(), CASE WHEN $3 THEN now() END, $2)
+		ON CONFLICT (stream_id) DO UPDATE SET fails = stream_health.fails + 1, fail_at = now(), last_error = $2,
+			checked_at = CASE WHEN $3 THEN now() ELSE stream_health.checked_at END,
+			status = CASE WHEN stream_health.fails + 1 >= $4 THEN 'dead' ELSE 'failing' END
+		RETURNING stream_id, status, fails, checked_at, ok_at, fail_at, last_error, auto_disabled`, id, msg, checked, deadAfter).
+		Scan(&h.StreamID, &h.Status, &h.Fails, &h.CheckedAt, &h.OKAt, &h.FailAt, &h.LastError, &h.AutoDisabled)
+	return &h, err
+}
+
+// StreamNamesBySlug maps slugs to the channels' names.
+func (s *Store) StreamNamesBySlug(ctx context.Context, slugs []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(slugs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT stream_slug, name FROM streams WHERE stream_slug = ANY($1)`, slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var slug, name string
+		if err := rows.Scan(&slug, &name); err != nil {
+			return nil, err
+		}
+		out[slug] = name
+	}
+	return out, rows.Err()
+}
+
+// StreamIDsBySlug maps slugs to stream ids.
+func (s *Store) StreamIDsBySlug(ctx context.Context, slugs []string) (map[string]int64, error) {
+	out := map[string]int64{}
+	if len(slugs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT stream_slug, id FROM streams WHERE stream_slug = ANY($1)`, slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var slug string
+		var id int64
+		if err := rows.Scan(&slug, &id); err != nil {
+			return nil, err
+		}
+		out[slug] = id
+	}
+	return out, rows.Err()
+}
+
+// RecordFailure logs one failed ingest of a channel.
+func (s *Store) RecordFailure(ctx context.Context, id int64, source int) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO stream_failures (stream_id, source) VALUES ($1, $2)`, id, source)
+	return err
+}
+
+// FailureCounts returns failed ingests per channel since t.
+func (s *Store) FailureCounts(ctx context.Context, since time.Time) (map[int64]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT stream_id, count(*) FROM stream_failures WHERE at > $1 GROUP BY stream_id`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// PruneFailures deletes failures older than t.
+func (s *Store) PruneFailures(ctx context.Context, before time.Time) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM stream_failures WHERE at < $1`, before)
+	return err
+}
+
+// StreamQuality is a running channel's quality problem (package streamhealth
+// derives it from the delivery hubs); a channel without problems has no row.
+type StreamQuality struct {
+	StreamID     int64     `json:"stream_id"`
+	Frozen       bool      `json:"frozen"`
+	NoAudio      bool      `json:"no_audio"`
+	Loops        int       `json:"loops"`
+	LowBitrate   bool      `json:"low_bitrate"`
+	ProblemSince time.Time `json:"problem_since"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// Same reports whether the flags are equal (the timestamps do not count).
+func (q StreamQuality) Same(o StreamQuality) bool {
+	return q.Frozen == o.Frozen && q.NoAudio == o.NoAudio && q.Loops == o.Loops && q.LowBitrate == o.LowBitrate
+}
+
+// HealthNote writes a note into a channel's health record (last_error)
+// without touching its status, e.g. "restarted: frozen".
+func (s *Store) HealthNote(ctx context.Context, id int64, note string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO stream_health (stream_id, status, fails, last_error) VALUES ($1, 'ok', 0, $2)
+		ON CONFLICT (stream_id) DO UPDATE SET last_error = $2`, id, note)
+	return err
+}

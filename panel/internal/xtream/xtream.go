@@ -1,0 +1,911 @@
+// Package xtream emulates the Xtream Codes (XC) client API so standard IPTV
+// players (TiviMate, IPTV Smarters, etc.) can log in natively:
+//
+//	GET /get.php?username=&password=&type=m3u_plus&output=ts   M3U playlist (channels, VOD streams, library movies and episodes)
+//	GET /player_api.php?username=&password=[&action=...]      JSON API
+//	GET /live/{username}/{password}/{id}.{ext}                 live redirect
+//	GET /movie/{username}/{password}/{id}.{ext}                VOD redirect
+//	GET /series/{username}/{password}/{id}.{ext}               episode redirect
+//	GET /{username}/{password}/{id}                            short live form
+//
+// Stream requests are answered with a 302 to one of the channel's stream
+// servers with a viewer token (engine2.go).
+package xtream
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"github.com/IPTVOS/iptvos/panel/internal/clientip"
+	"net"
+	"net/http"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/alert"
+	"github.com/IPTVOS/iptvos/panel/internal/auth"
+	"github.com/IPTVOS/iptvos/panel/internal/branding"
+	"github.com/IPTVOS/iptvos/panel/internal/cache"
+	"github.com/IPTVOS/iptvos/panel/internal/config"
+	"github.com/IPTVOS/iptvos/panel/internal/domains"
+	"github.com/IPTVOS/iptvos/panel/internal/edge"
+	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/secure"
+	"github.com/IPTVOS/iptvos/panel/internal/settings"
+	"github.com/IPTVOS/iptvos/panel/internal/statusclip"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/vod/catalog"
+)
+
+type Handler struct {
+	cfg  *config.Config
+	b    *i18n.Bundle
+	log  *i18n.Logger
+	auth *auth.Service
+	st   *store.Store // reads; the writes go to sink
+	sink edge.Sink
+	c    *cache.Cache
+	set  *settings.Service
+	vod  *catalog.Catalog // VOD libraries
+	play Guide            // EPG incl. generated 24/7 schedules
+
+	notify alert.Notifier
+	links  *secure.PlayBox  // encrypted /play/ links
+	doms   *domains.Service // login DNS
+	brands *branding.Service
+	clips  *statusclip.Service // videos instead of playback errors
+	// engine2 is the stream engine (engine2.go); nil: nothing plays
+	engine2 StreamEngine
+}
+
+// SetStatusClips plays a video instead of an error when a line may not watch.
+func (h *Handler) SetStatusClips(c *statusclip.Service) {
+	h.clips = c
+}
+
+// playError answers a refused stream request: the situation's clip when
+// there is one and it is switched on, else the error as before.
+func (h *Handler) playError(w http.ResponseWriter, r *http.Request, err error) {
+	if k, ok := statusclip.ForError(err); ok && h.statusClip(w, r, k) {
+		return
+	}
+	h.authError(w, r, err)
+}
+
+// statusClip plays a situation's clip; false when there is none or it is off.
+func (h *Handler) statusClip(w http.ResponseWriter, r *http.Request, k statusclip.Kind) bool {
+	if h.clips == nil || !h.clips.Enabled(r.Context(), k) {
+		return false
+	}
+	return h.clips.Serve(w, r, k, streamExt(r) == "m3u8")
+}
+
+// SetBranding shows resellers' brands under their domains (portal).
+func (h *Handler) SetBranding(b *branding.Service) { h.brands = b }
+
+// SetDomains plugs in the domains (login DNS).
+func (h *Handler) SetDomains(d *domains.Service) { h.doms = d }
+
+// SetNotifier reports IP bans.
+func (h *Handler) SetNotifier(n alert.Notifier) { h.notify = n }
+
+func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, st *store.Store, c *cache.Cache, set *settings.Service, v *catalog.Catalog, play Guide) *Handler {
+	pb, _ := secure.NewPlayBox(cfg.SecretKey) // nil without SECRET_KEY: playlists use stream tokens
+	return &Handler{sink: edge.Local{Store: st}, cfg: cfg, b: b, log: log, auth: a, st: st, c: c, set: set, vod: v, play: play, links: pb}
+}
+
+// serverName and loc are the panel's name and timezone (Settings › General).
+func (h *Handler) serverName() string  { return h.set.Get().ServerName }
+func (h *Handler) loc() *time.Location { return h.set.Get().Location() }
+
+func (h *Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /get.php", h.getPlaylist)
+	h.registerPlay(mux)
+	h.registerRelay(mux) // relayed remote titles (vodrelay.go)
+	mux.HandleFunc("POST /stb/api/login", h.stbLogin)
+	mux.HandleFunc("POST "+portalTokenPrefix+"/stb/api/login", h.stbLogin) // the per-line portal's sign-in
+	mux.HandleFunc("GET /stb/api/ping", h.stbPing)
+	h.registerPortal(mux) // the customer area's routes: package account
+	h.registerStalker(mux)
+	mux.HandleFunc("GET /xmltv.php", h.xmltv)
+	h.registerLineAPI(mux)
+	mux.HandleFunc("GET /player_api.php", h.playerAPI)
+	mux.HandleFunc("POST /player_api.php", h.playerAPI)
+	mux.HandleFunc("GET /timeshift/{username}/{password}/{minutes}/{start}/{file}", h.timeshiftPath)
+	mux.HandleFunc("GET /streaming/timeshift.php", h.timeshiftPHP)
+	mux.HandleFunc("GET /status-clip/{file}", func(w http.ResponseWriter, r *http.Request) {
+		if h.clips == nil {
+			http.NotFound(w, r)
+			return
+		}
+		h.clips.ServeSegment(w, r)
+	})
+	mux.HandleFunc("GET /live/{username}/{password}/{file}", h.streamRedirect("live"))
+	mux.HandleFunc("GET /movie/{username}/{password}/{file}", h.streamRedirect("vod"))
+	mux.HandleFunc("GET /series/{username}/{password}/{file}", h.streamRedirect("series"))
+	mux.HandleFunc("GET /{username}/{password}/{file}", h.streamRedirect("live"))
+}
+
+// authenticate validates credentials and switches the request language to
+// the user's preference (unless ?lang= overrides it). A set-top box passes
+// its session token as the password; MAG lines accept nothing else.
+func (h *Handler) authenticate(r *http.Request, username, password string) (*store.User, *http.Request, error) {
+	var u *store.User
+	var err error
+	stb, app := strings.HasPrefix(password, stbTokenPrefix), false
+	if stb {
+		u, app, err = h.stbSession(r, username, password)
+	} else if h.lineLocked(r, username) {
+		err = auth.ErrInvalidCredentials // too many wrong passwords for this line lately, from anywhere
+	} else {
+		u, err = h.auth.Authenticate(r.Context(), username, password)
+		if errors.Is(err, auth.ErrInvalidCredentials) {
+			h.failedLogin(r, username)
+		}
+		if err == nil && u.Kind == "mag" {
+			err = auth.ErrMagOnly
+		}
+	}
+	if stb && err == nil {
+		r = withSTB(r, app)
+	}
+	if u != nil {
+		r = r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference)))
+	}
+	if err == nil && !(stb && app) { // a portal app's calls come from its vendor's servers: the stream server checks and records the TV
+		if cerr := h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent()); cerr != nil {
+			h.log.Info("log.line_restricted", "user", u.Username, "ip", httpx.ClientIP(r), "reason", h.log.T(auth.MessageKey(cerr)))
+			return u, r, cerr
+		}
+		h.auth.Observe(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
+	}
+	return u, r, err
+}
+
+func (h *Handler) authError(w http.ResponseWriter, r *http.Request, err error) {
+	if !auth.IsClientError(err) {
+		h.log.Error("log.request_failed", "method", r.Method, "path", httpx.LogPath(r), "error", err.Error())
+		httpx.Text(w, r, h.b, http.StatusInternalServerError, "error.internal")
+		return
+	}
+	status := http.StatusForbidden
+	if errors.Is(err, auth.ErrInvalidCredentials) || errors.Is(err, auth.ErrMissingCredentials) || errors.Is(err, auth.ErrSTBSession) {
+		status = http.StatusUnauthorized
+	}
+	httpx.Text(w, r, h.b, status, auth.MessageKey(err))
+}
+
+// AuthError, Gate, FailedLogin and TokenHash are shared with the customer
+// area (package account).
+func (h *Handler) AuthError(w http.ResponseWriter, r *http.Request, err error) {
+	h.authError(w, r, err)
+}
+func (h *Handler) Gate(w http.ResponseWriter, r *http.Request) bool { return h.gate(w, r) }
+func (h *Handler) FailedLogin(r *http.Request, username string)     { h.failedLogin(r, username) }
+func TokenHash(tok string) string                                   { return stbHash(tok) }
+
+// LineLocked: the line's username is locked after too many wrong passwords
+// (see lineLocked); the customer area refuses its sign-in like the API does.
+func (h *Handler) LineLocked(r *http.Request, username string) bool { return h.lineLocked(r, username) }
+
+// ---- security (Settings → Playlist & API security) --------------------------
+
+// gate rejects blocked IPs / clients and enforces the per-IP request rate
+// before any credentials are checked. It writes the response when it fails.
+func (h *Handler) gate(w http.ResponseWriter, r *http.Request) bool {
+	v, ip, ctx := h.set.Get(), httpx.ClientIP(r), r.Context()
+	if h.set.Blocked(ctx, ip) {
+		httpx.Text(w, r, h.b, http.StatusForbidden, "error.ip_blocked")
+		return false
+	}
+	if v.UABlocked(r.UserAgent()) && !h.set.Allowed(ip) {
+		h.log.Info("log.client_blocked", "ip", ip, "agent", r.UserAgent())
+		httpx.Text(w, r, h.b, http.StatusForbidden, "error.client_blocked")
+		return false
+	}
+	if v.APIPerMinute > 0 {
+		if n, err := h.c.Hit(ctx, "rl:api:"+clientip.RateKey(ip), time.Minute); err == nil && n > int64(v.APIPerMinute) {
+			w.Header().Set("Retry-After", "60")
+			httpx.Text(w, r, h.b, http.StatusTooManyRequests, "error.rate_limited")
+			return false
+		}
+	}
+	return true
+}
+
+// failedLogin counts wrong credentials per IP and bans the IP for a while
+// once the limit is reached (brute-force / credential-stuffing protection).
+func (h *Handler) failedLogin(r *http.Request, username string) {
+	v, ip := h.set.Get(), httpx.ClientIP(r)
+	if v.BruteforceMax <= 0 || h.set.Allowed(ip) {
+		return
+	}
+	if username != "" && username != "play" {
+		if n, err := h.c.Hit(r.Context(), "bf:u:"+username, 15*time.Minute); err == nil && n >= int64(v.BruteforceMax) {
+			_ = h.c.KVSet(r.Context(), "bf:lock:"+username, "1", 5*time.Minute)
+		}
+	}
+	n, err := h.c.Hit(r.Context(), "bf:"+clientip.RateKey(ip), 15*time.Minute)
+	if err == nil && n >= int64(v.BruteforceMax) {
+		_ = h.c.BanIP(r.Context(), ip, "bruteforce", time.Duration(v.BruteforceBanMinutes)*time.Minute)
+		h.log.Warn("log.ip_banned", "ip", ip, "user", username, "count", strconv.FormatInt(n, 10))
+		alert.Send(h.notify, alert.Event{Type: alert.TypeSecurity, Level: alert.LevelWarning, Key: "notify.ip_banned", Link: "/settings#bans",
+			Args:   map[string]string{"ip": ip, "user": username, "count": strconv.FormatInt(n, 10), "minutes": strconv.Itoa(v.BruteforceBanMinutes)},
+			Dedupe: "ip_banned:" + ip})
+	}
+}
+
+// lineLocked: a username with BruteforceMax wrong passwords in 15 minutes
+// (from any address) refuses every password for 5 minutes – a distributed
+// guess against one known line is slowed down like a single address.
+func (h *Handler) lineLocked(r *http.Request, username string) bool {
+	v := h.set.Get()
+	if v.BruteforceMax <= 0 || username == "" {
+		return false
+	}
+	_, locked, _ := h.c.KVGet(r.Context(), "bf:lock:"+username)
+	return locked
+}
+
+// issueToken returns the stream token, bound to the client IP when enabled.
+func (h *Handler) issueToken(r *http.Request, uid int64) (string, error) {
+	bind := ""
+	if h.set.Get().BindTokenIP || (isSTB(r) && !isSTBApp(r)) {
+		bind = httpx.ClientIP(r) // a box plays from where it signed in; an app's TV may fetch from another address than the app's servers
+	}
+	return h.c.IssueToken(r.Context(), uid, bind)
+}
+
+// ---- URL helpers ---------------------------------------------------------
+
+// panelBase is the scheme + host the client used (reseller DNS included).
+func panelBase(r *http.Request) string {
+	scheme := httpx.Scheme(r)
+	host := r.Host
+	if h, p, err := net.SplitHostPort(host); err == nil && strings.EqualFold(h, "localhost") {
+		host = net.JoinHostPort("127.0.0.1", p)
+	}
+	return scheme + "://" + host
+}
+
+// logo turns library logos ("/logos/…", hosted by the panel) into absolute URLs.
+func logo(base, u string) string {
+	if strings.HasPrefix(u, "/") {
+		return base + u
+	}
+	return u
+}
+
+func splitHost(r *http.Request) (host, port string) {
+	host, port, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host, port = r.Host, "80"
+		if httpx.IsHTTPS(r) {
+			port = "443"
+		}
+	}
+	return host, port
+}
+
+// ---- /get.php ------------------------------------------------------------
+
+func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	v := h.set.Get()
+	if !v.PlaylistEnabled {
+		httpx.Text(w, r, h.b, http.StatusForbidden, "error.playlist_disabled")
+		return
+	}
+	q := r.URL.Query()
+	u, r, err := h.authenticate(r, q.Get("username"), q.Get("password"))
+	if err == nil && isSTB(r) {
+		err = auth.ErrMagOnly // boxes use the portal, not playlists
+	}
+	if err != nil {
+		h.authError(w, r, err)
+		return
+	}
+	if v.PlaylistPerHour > 0 {
+		key := "rl:m3u:" + strconv.FormatInt(u.ID, 10)
+		if n, err := h.c.Hit(r.Context(), key, time.Hour); err == nil && n > int64(v.PlaylistPerHour) {
+			w.Header().Set("Retry-After", "3600")
+			httpx.Text(w, r, h.b, http.StatusTooManyRequests, "error.playlist_limit")
+			return
+		}
+	}
+	streams, err := h.st.StreamsForUser(r.Context(), u.ID, "")
+	if err != nil {
+		h.authError(w, r, err)
+		return
+	}
+	cats, _ := h.st.CachedCategories(r.Context())
+	ord, _ := h.st.OrderingFor(r.Context(), u.ID)
+	placed := place(streams, cats, ord)
+	if typ := q.Get("type"); typ == "enigma2" || typ == "dreambox" || typ == "enigma22_script" {
+		live := placed[:0:0]
+		for _, p := range placed {
+			if p.s.StreamType == "live" {
+				live = append(live, p)
+			}
+		}
+		bouquet := enigmaBouquet(h.serverName(), func(s store.Stream) string {
+			return h.permanentLink(r, u, q.Get("username"), q.Get("password"), s)
+		}, live)
+		w.Header().Set("Cache-Control", "no-store")
+		file := e2File(h.serverName())
+		if typ == "enigma22_script" {
+			w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+			w.Header().Set("Content-Disposition", `attachment; filename="iptvos-enigma2.sh"`)
+			_, _ = w.Write([]byte(enigmaScript(file, bouquet)))
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+file+`"`)
+		_, _ = w.Write([]byte(bouquet))
+		return
+	}
+	token, err := h.issueToken(r, u.ID)
+	if err != nil {
+		h.authError(w, r, err)
+		return
+	}
+
+	plus := q.Get("type") != "m3u" // m3u_plus is the default, like XC
+	base := panelBase(r)
+	var lib []m3uLibEntry
+	if v.PlaylistLibrary {
+		lib = h.libraryM3U(r, u)
+	}
+	// written as it goes: with the library a playlist can hold hundreds of thousands of lines
+	w.Header().Set("Content-Type", "audio/x-mpegurl; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="playlist.m3u"`)
+	w.Header().Set("Cache-Control", "no-store")
+	sb := bufio.NewWriterSize(w, 64<<10)
+	defer sb.Flush()
+	if plus {
+		// Players pick up the guide automatically from the header.
+		epgURL := h.guideLink(r, u, q.Get("username"), q.Get("password"))
+		fmt.Fprintf(sb, "#EXTM3U url-tvg=\"%s\" x-tvg-url=\"%s\"\n", m3uAttr(epgURL), m3uAttr(epgURL))
+	} else {
+		sb.WriteString("#EXTM3U\n")
+	}
+	num := 0 // the library's titles are numbered after the highest channel number
+	for _, p := range placed {
+		s := p.s
+		num = max(num, p.num)
+		if plus {
+			fmt.Fprintf(sb, "#EXTINF:-1 tvg-chno=\"%d\" tvg-id=\"%s\" tvg-name=\"%s\" tvg-logo=\"%s\" group-title=\"%s\",%s\n",
+				p.num, m3uAttr(s.EPGKey()), m3uAttr(s.Name), m3uAttr(logo(base, s.LogoURL)), m3uAttr(p.catName), m3uName(s.Name))
+		} else {
+			fmt.Fprintf(sb, "#EXTINF:-1,%s\n", m3uName(s.Name))
+		}
+		sb.WriteString(h.streamLink(r, u, q.Get("username"), q.Get("password"), *s, token))
+		sb.WriteByte('\n')
+	}
+	for _, e := range lib {
+		num++
+		if plus {
+			fmt.Fprintf(sb, "#EXTINF:-1 tvg-chno=\"%d\" tvg-id=\"\" tvg-name=\"%s\" tvg-logo=\"%s\" group-title=\"%s\",%s\n",
+				num, m3uAttr(e.name), m3uAttr(logo(base, e.logo)), m3uAttr(e.group), m3uName(e.name))
+		} else {
+			fmt.Fprintf(sb, "#EXTINF:-1,%s\n", m3uName(e.name))
+		}
+		sb.WriteString(h.libraryLink(base, u, q.Get("username"), q.Get("password"), e))
+		sb.WriteByte('\n')
+	}
+}
+
+// ---- stream redirects ------------------------------------------------------
+
+func (h *Handler) streamRedirect(kind string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		file := r.PathValue("file")
+		idStr := strings.TrimSuffix(file, path.Ext(file))
+		id, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if !h.gate(w, r) {
+			return
+		}
+		u, r, err := h.authenticate(r, r.PathValue("username"), r.PathValue("password"))
+		if err != nil {
+			h.playError(w, r, err)
+			return
+		}
+		h.sendStream(w, r, u, kind, id)
+	}
+}
+
+// sendStream redirects an authorized line to a stream (live, vod) or a
+// library title (movie / series ids above the offsets).
+func (h *Handler) sendStream(w http.ResponseWriter, r *http.Request, u *store.User, kind string, id int64) {
+	{
+		switch {
+		case kind == "series" && id > episodeOffset:
+			h.libraryRedirect(w, r, u, 0, id-episodeOffset)
+			return
+		case kind == "vod" && id > movieOffset && id < episodeOffset:
+			h.libraryRedirect(w, r, u, id-movieOffset, 0)
+			return
+		case kind == "series":
+			// an episode under its XUI id (an XUI import, migration 0148)
+			if eps, err := h.st.XUIMappedAll(r.Context(), store.XUIKindEpisode, id); err == nil {
+				for _, ep := range eps {
+					if h.libraryAccess(r.Context(), u, 0, ep) {
+						h.libraryRedirect(w, r, u, 0, ep)
+						return
+					}
+				}
+			}
+			http.NotFound(w, r)
+			return
+		}
+		s, err := h.st.StreamForUser(r.Context(), u.ID, id)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && s.StreamType != kind) {
+			// a movie or a channel under its XUI id that it could not keep here
+			// (with several XUI sources: the first one this line may watch)
+			switch kind {
+			case "vod":
+				// a VOD stream moved into the library (#516) first: an XUI movie map
+				// of the same id was made while that stream held the id
+				if item, ep, ok := h.movedStream(r.Context(), u, id); ok {
+					h.libraryRedirect(w, r, u, item, ep)
+					return
+				}
+				if items, merr := h.st.XUIMappedAll(r.Context(), store.XUIKindMovie, id); merr == nil {
+					for _, item := range items {
+						if h.libraryAccess(r.Context(), u, item, 0) {
+							h.libraryRedirect(w, r, u, item, 0)
+							return
+						}
+					}
+				}
+			case "live":
+				if ls := h.xuiChannel(r.Context(), u, id); ls != nil {
+					s, err = ls, nil
+				}
+			}
+		}
+		if errors.Is(err, store.ErrNotFound) || (err == nil && s.StreamType != kind) {
+			httpx.Text(w, r, h.b, http.StatusNotFound, "error.stream_not_found")
+			return
+		}
+		if err != nil {
+			h.playError(w, r, err)
+			return
+		}
+		if s.StreamType == "vod" {
+			// Legacy streams never send provider credentials to the player.
+			tag := ""
+			if r.Method != http.MethodHead {
+				tag, err = h.vodSession(r, u, -s.ID, 0)
+				if err != nil {
+					h.playError(w, r, err)
+					return
+				}
+			}
+			proxyRemote(w, r, s.SourceURL, func(n int64) bool { return h.relayTouch(tag, n) })
+			return
+		}
+		h.engine2Live(w, r, u, s) // the stream servers (engine2.go)
+	}
+}
+
+// xuiChannel is the channel an XUI import made of XUI channel id under
+// another id, when the line may watch it (nil: none).
+func (h *Handler) xuiChannel(ctx context.Context, u *store.User, id int64) *store.Stream {
+	locals, err := h.st.XUIMappedAll(ctx, store.XUIKindStream, id)
+	if err != nil {
+		return nil
+	}
+	for _, local := range locals {
+		if local == id {
+			continue
+		}
+		if s, err := h.st.StreamForUser(ctx, u.ID, local); err == nil && s.StreamType == "live" {
+			return s
+		}
+	}
+	return nil
+}
+
+// outageGrace: a channel on air this recently is in an outage, not offline.
+// The running scan marks a channel on air every minute, so an outage of up
+// to 2 min is bridged.
+const outageGrace = 3 * time.Minute
+
+// offline tells whether a channel gets the offline clip: its sources are
+// dead, and it was not on air within outageGrace. A channel whose only
+// source fails is dead at its first failed restart, and stays dead until
+// the next running scan after the source is back; a player that reconnects
+// meanwhile goes to the channel (its ingest retries the source) instead of
+// a clip that never turns into the picture.
+func offline(hl *store.StreamHealth, now time.Time) bool {
+	return hl != nil && hl.Status == "dead" && (hl.OKAt == nil || now.Sub(*hl.OKAt) >= outageGrace)
+}
+
+// ---- /player_api.php -------------------------------------------------------
+
+type category struct {
+	CategoryID   string `json:"category_id"`
+	CategoryName string `json:"category_name"`
+	ParentID     int    `json:"parent_id"`
+}
+
+func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
+	if !h.gate(w, r) {
+		return
+	}
+	_ = r.ParseForm()                           // XC clients send credentials as query or form values
+	w.Header().Set("Cache-Control", "no-store") // the answer carries the line's password
+	username, password := r.Form.Get("username"), r.Form.Get("password")
+	u, r, err := h.authenticate(r, username, password)
+	if err != nil {
+		if !auth.IsClientError(err) || errors.Is(err, auth.ErrSTBSession) { // a box signs in again on 401
+			h.authError(w, r, err)
+			return
+		}
+		// XC convention: HTTP 200 with auth=0 so players show the message.
+		httpx.JSON(w, http.StatusOK, map[string]any{
+			"user_info": map[string]any{
+				"auth":    0,
+				"status":  xcStatus(u, err),
+				"message": h.b.T(i18n.LangFrom(r.Context()), auth.MessageKey(err)),
+			},
+		})
+		return
+	}
+
+	ctx := r.Context()
+	base := panelBase(r)
+	switch action := r.Form.Get("action"); action {
+	case "":
+		httpx.JSON(w, http.StatusOK, map[string]any{
+			"user_info":   h.userInfo(r, u, password),
+			"server_info": h.serverInfo(r),
+		})
+	case "get_live_categories", "get_vod_categories":
+		streams, err := h.st.StreamsForUser(ctx, u.ID, typeFor(action))
+		if err != nil {
+			h.authError(w, r, err)
+			return
+		}
+		cats, err := h.st.CachedCategories(ctx)
+		if err != nil {
+			h.authError(w, r, err)
+			return
+		}
+		ord, _ := h.st.OrderingFor(ctx, u.ID)
+		out := categoriesOf(place(streams, cats, ord), cats)
+		if action == "get_vod_categories" {
+			out = h.libraryVODCategories(ctx, u, out)
+		}
+		httpx.JSON(w, http.StatusOK, out)
+	case "get_live_streams", "get_vod_streams":
+		streams, err := h.st.StreamsForUser(ctx, u.ID, typeFor(action))
+		if err != nil {
+			h.authError(w, r, err)
+			return
+		}
+		cats, _ := h.st.CachedCategories(ctx)
+		catFilter := r.Form.Get("category_id")
+		ord, _ := h.st.OrderingFor(ctx, u.ID)
+		placed := place(streams, cats, ord)
+		out := make([]map[string]any, 0, len(placed))
+		for _, p := range placed {
+			catID := strconv.Itoa(p.catID)
+			if catFilter != "" && catFilter != catID {
+				continue
+			}
+			out = append(out, h.streamEntry(base, p.num, *p.s, catID))
+		}
+		if action == "get_vod_streams" {
+			out = append(out, h.libraryVODStreams(ctx, u, catFilter, len(out))...)
+		}
+		httpx.JSON(w, http.StatusOK, out)
+	case "get_vod_info":
+		id, _ := strconv.ParseInt(r.Form.Get("vod_id"), 10, 64)
+		if id > movieOffset {
+			h.libraryVODInfo(w, r, u, id)
+			return
+		}
+		s, err := h.st.StreamForUser(ctx, u.ID, id)
+		if err != nil || s.StreamType != "vod" {
+			if item, ep, ok := h.movedStream(ctx, u, id); ok && ep == 0 { // a favourite from before the move (#516); an episode has no film info
+				h.libraryVODInfo(w, r, u, movieOffset+item)
+				return
+			}
+			httpx.JSON(w, http.StatusOK, map[string]any{"info": []any{}, "movie_data": map[string]any{}})
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]any{
+			"info": map[string]any{
+				"name": s.Name, "movie_image": logo(panelBase(r), s.LogoURL), "cover_big": logo(panelBase(r), s.LogoURL),
+				"plot": "", "genre": s.CategoryName, "releasedate": "", "duration_secs": 0, "rating": "",
+			},
+			"movie_data": map[string]any{
+				"stream_id": s.ID, "name": s.Name, "added": strconv.FormatInt(s.CreatedAt.Unix(), 10),
+				"category_id": categoryID(*s), "container_extension": "m3u8", "custom_sid": "", "direct_source": "",
+			},
+		})
+	case "get_series_categories":
+		httpx.JSON(w, http.StatusOK, h.seriesCategories(ctx, u))
+	case "get_series":
+		httpx.JSON(w, http.StatusOK, h.seriesList(ctx, u, r.Form.Get("category_id")))
+	case "get_series_info":
+		id, _ := strconv.ParseInt(r.Form.Get("series_id"), 10, 64)
+		h.seriesInfo(w, r, u, id)
+	case "get_play_tracks": // web player: languages of a library movie or episode
+		id, _ := strconv.ParseInt(r.Form.Get("stream_id"), 10, 64)
+		httpx.JSON(w, http.StatusOK, h.playTracks(ctx, u, id))
+	case "get_short_epg", "get_simple_data_table":
+		h.shortEPG(w, r, u, action)
+	default:
+		httpx.JSON(w, http.StatusOK, []any{})
+	}
+}
+
+func typeFor(action string) string {
+	if strings.Contains(action, "vod") {
+		return "vod"
+	}
+	return "live"
+}
+
+func categoryID(s store.Stream) string {
+	if s.CategoryID == nil {
+		return "0"
+	}
+	return strconv.Itoa(*s.CategoryID)
+}
+
+// placement is a stream shown inside one of its categories. A stream with
+// several categories yields several placements (same stream_id), because XC
+// apps group entries by their single category_id.
+type placement struct {
+	s       *store.Stream
+	catID   int // 0 = uncategorized
+	catName string
+	num     int // channel number in the apps
+}
+
+// place expands streams into placements in the order the line's apps show
+// them: categories by the line's bouquet order (then the panel's category
+// order, uncategorized last), channels by their position in the category.
+// Numbers count on through the list; a category with a fixed first number
+// starts there.
+func place(streams []store.Stream, cats []store.Category, ord *store.Ordering) []placement {
+	pos := make(map[int]int, len(cats))
+	names := make(map[int]string, len(cats))
+	for i, c := range cats {
+		pos[c.ID] = i
+		names[c.ID] = c.Name
+	}
+	out := make([]placement, 0, len(streams))
+	for i := range streams {
+		s := &streams[i]
+		if len(s.CategoryIDs) == 0 {
+			out = append(out, placement{s: s, catName: "Uncategorized"})
+			continue
+		}
+		for _, id := range s.CategoryIDs {
+			name, ok := names[id]
+			if !ok {
+				name = s.CategoryName // category cache slightly stale
+			}
+			out = append(out, placement{s: s, catID: id, catName: name})
+		}
+	}
+	catRank := func(p placement) (int, int) {
+		if p.catID == 0 {
+			return 1 << 30, len(cats)
+		}
+		v, ok := pos[p.catID]
+		if !ok {
+			v = len(cats)
+		}
+		return ord.CategoryRank(p.catID), v
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		bi, ci := catRank(out[i])
+		bj, cj := catRank(out[j])
+		if bi != bj {
+			return bi < bj
+		}
+		if ci != cj {
+			return ci < cj
+		}
+		return ord.Position(out[i].catID, out[i].s.ID) < ord.Position(out[j].catID, out[j].s.ID)
+	})
+	n, last := 0, -1
+	for i := range out {
+		if out[i].catID != last {
+			last = out[i].catID
+			if start := ord.NumberStart(last); start > 0 && start > n {
+				n = start - 1
+			}
+		}
+		n++
+		out[i].num = n
+	}
+	return out
+}
+
+// categoriesOf lists the categories that contain at least one placement, in
+// panel order (uncategorized last). Empty categories are hidden from apps.
+func categoriesOf(placed []placement, cats []store.Category) []category {
+	seen := map[int]bool{}
+	out := []category{}
+	for _, p := range placed { // the placements' order is the line's category order
+		if seen[p.catID] {
+			continue
+		}
+		seen[p.catID] = true
+		if p.catID == 0 {
+			continue
+		}
+		out = append(out, category{CategoryID: strconv.Itoa(p.catID), CategoryName: p.catName})
+	}
+	if seen[0] {
+		out = append(out, category{CategoryID: "0", CategoryName: "Uncategorized"})
+	}
+	return out
+}
+
+func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string) map[string]any {
+	catIDs := s.CategoryIDs
+	if len(catIDs) == 0 {
+		catIDs = []int{0}
+	}
+	e := map[string]any{
+		"num":           num,
+		"name":          s.Name,
+		"stream_id":     s.ID,
+		"stream_icon":   logo(base, s.LogoURL),
+		"added":         strconv.FormatInt(s.CreatedAt.Unix(), 10),
+		"is_adult":      adultFlag(s.IsAdult),
+		"category_id":   catID,
+		"category_ids":  catIDs,
+		"custom_sid":    "",
+		"direct_source": "",
+	}
+	if s.StreamType == "vod" {
+		e["stream_type"] = "movie"
+		e["rating"] = ""
+		e["rating_5based"] = 0
+		e["container_extension"] = "m3u8"
+	} else {
+		e["stream_type"] = "live"
+		e["custom_sid"] = s.EngineOptions.CustomSID // the channel's Custom Channel SID (#102): Enigma2 links the guide by it
+		e["epg_channel_id"] = s.EPGKey()
+		e["tv_archive"], e["tv_archive_duration"] = archiveFlags(s)
+	}
+	return e
+}
+
+func xcStatus(u *store.User, err error) string {
+	switch {
+	case u == nil:
+		return "Disabled"
+	case errors.Is(err, auth.ErrExpired):
+		return "Expired"
+	case errors.Is(err, auth.ErrBanned):
+		return "Banned"
+	case errors.Is(err, auth.ErrDisabled), errors.Is(err, auth.ErrSuspended):
+		return "Disabled"
+	}
+	return "Active"
+}
+
+func (h *Handler) userInfo(r *http.Request, u *store.User, password string) map[string]any {
+	var exp any // XC sends null for unlimited accounts
+	if u.ExpDate != nil {
+		exp = strconv.FormatInt(u.ExpDate.Unix(), 10)
+	}
+	trial := "0"
+	if u.IsTrial {
+		trial = "1"
+	}
+	return map[string]any{
+		"username":               u.Username,
+		"password":               password,
+		"message":                h.lineMessage(r, u),
+		"auth":                   1,
+		"status":                 "Active",
+		"exp_date":               exp,
+		"is_trial":               trial,
+		"active_cons":            strconv.Itoa(h.auth.ActiveConnections(r.Context(), u.ID)),
+		"created_at":             strconv.FormatInt(u.CreatedAt.Unix(), 10),
+		"max_connections":        strconv.Itoa(u.MaxConnections),
+		"allowed_output_formats": []string{"m3u8", "ts"},
+		"lang":                   i18n.LangFrom(r.Context()),
+		"adult_mode":             adultMode(u),
+		"broadcast":              h.set.Get().BroadcastMessage,
+		"expiry_warning":         h.expiresSoon(u),
+		"adult_pin_set":          u.AdultPinHash != "",
+	}
+}
+
+func (h *Handler) serverInfo(r *http.Request) map[string]any {
+	host, port := splitHost(r)
+	now := time.Now().In(h.loc())
+	return map[string]any{
+		"url":             host,
+		"port":            port,
+		"https_port":      "443",
+		"server_protocol": httpx.Scheme(r), // apps build stream URLs from this: never send them to plain HTTP on a TLS-only panel
+		"rtmp_port":       "1935",
+		"timezone":        h.set.Get().Timezone,
+		"timestamp_now":   now.Unix(),
+		"time_now":        now.Format("2006-01-02 15:04:05"),
+		"process":         true,
+		// IPTV OS extra: the playlist link form the panel hands out (Settings ›
+		// Playlist & API), so the web player copies the same one.
+		"playlist_url_style": h.set.Get().PlaylistURLStyle,
+	}
+}
+
+func adultFlag(b bool) string {
+	if b {
+		return "1"
+	}
+	return "0"
+}
+
+// Guide returns EPG listings (imported guides and generated 24/7 schedules).
+type Guide interface {
+	Programmes(ctx context.Context, channelIDs []string, from, to time.Time, perChannel int) ([]store.EPGProgramme, error)
+}
+
+// expiresSoon reports whether the line expires within the notice period.
+func (h *Handler) expiresSoon(u *store.User) bool {
+	days := h.set.Get().ExpiryNoticeDays
+	return days > 0 && u.ExpDate != nil && time.Until(*u.ExpDate) < time.Duration(days)*24*time.Hour
+}
+
+// lineMessage is the text IPTV apps show from user_info.message: the
+// operator's broadcast and an expiry notice, or the welcome text.
+func (h *Handler) lineMessage(r *http.Request, u *store.User) string {
+	lang := i18n.LangFrom(r.Context())
+	var parts []string
+	if m := strings.TrimSpace(h.set.Get().BroadcastMessage); m != "" {
+		parts = append(parts, m)
+	}
+	if h.expiresSoon(u) {
+		parts = append(parts, h.b.T(lang, "api.expiry_notice", "date", u.ExpDate.In(h.loc()).Format("02.01.2006")))
+	}
+	if len(parts) == 0 {
+		return h.b.T(lang, "api.welcome", "server", h.serverName())
+	}
+	return strings.Join(parts, " · ")
+}
+
+// m3uName is a name as it may appear after the comma of #EXTINF: one line,
+// no control characters (a name could otherwise add entries to the playlist).
+func m3uName(s string) string {
+	if strings.IndexFunc(s, m3uBad) < 0 {
+		return s
+	}
+	return strings.Map(func(c rune) rune {
+		if m3uBad(c) {
+			return ' '
+		}
+		return c
+	}, s)
+}
+
+// m3uAttr is a value inside the double quotes of an #EXTINF attribute.
+func m3uAttr(s string) string {
+	return strings.ReplaceAll(m3uName(s), "\"", "'")
+}
+
+func m3uBad(c rune) bool { return c < 0x20 || c == 0x7f || c == 0x2028 || c == 0x2029 || c == 0x85 }

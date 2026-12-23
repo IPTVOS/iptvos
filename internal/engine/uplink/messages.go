@@ -1,0 +1,824 @@
+package uplink
+
+import "time"
+
+// Message types on the control stream (Main → LB).
+const (
+	// MsgPing keeps the stream alive; every message counts as contact. From
+	// protocol 19 (#156) a ping carries Seq and the agent answers it at once
+	// with POST /lb/v1/pong: Main measures the round trip (the Servers
+	// page's ping). Main of 18 sends no Seq, so a newer agent does not answer.
+	MsgPing = "ping"
+	// MsgCache carried a signed line cache for line logins while Main was
+	// away (K-158). Retired with K-251 (protocol 21): Main sends none and an
+	// agent of 21 ignores it; the name stays so the type is never reused.
+	MsgCache  = "cache"
+	MsgRevoke = "revoke" // Revoke: lines revoked at a time
+	MsgClose  = "close"  // Close: sessions to end softly
+	MsgCancel = "cancel" // "cancel server": stop everything at once
+	MsgACME   = "acme"   // ACMEToken, ACMEKeyAuth (empty: remove): an HTTP-01 answer to serve
+	MsgCert   = "cert"   // CertPEM, KeyPEM: the play domain's certificate
+	MsgVOD    = "vod"    // VOD: the VOD files this LB serves, the lines' VOD modes, popular titles
+	// MsgVODImport carries VODImports: files Main has this server (a VOD
+	// home node) import into its library, and library files to delete.
+	// An agent without a library ignores it; Main sends it only to servers
+	// whose report has VOD.Library.
+	MsgVODImport = "vod_import"
+	// MsgChannels carries Channels: the live channels this LB runs (protocol
+	// 3). The list replaces the config file's channels; an agent that never
+	// got one serves the config file's.
+	MsgChannels = "channels"
+	// MsgRoutes carries Routes: this LB's place in each channel's seed tree
+	// (protocol 4). The list is whole: a channel that is not in it has no
+	// route here any more. A route whose Token is lower than the highest
+	// this LB has applied for the channel is stale and ignored.
+	MsgRoutes = "routes"
+	// MsgControl carries Controls: channels Main starts, stops or restarts
+	// now (protocol 7, #82). An agent before it ignores the message.
+	MsgControl = "control"
+	// MsgFingerprint carries Fingerprint: this server's mark key and the
+	// visible fingerprints in force (protocol 11, #108). The message is
+	// whole: an overlay missing from it is over. An agent before it
+	// ignores the message.
+	MsgFingerprint = "fingerprint"
+	// MsgProviders carries Providers: per provider the connections this LB
+	// may hold (protocol 12, #114). The list is whole: a provider not in it
+	// has no limit here. An agent before it ignores the message.
+	MsgProviders = "providers"
+	// MsgAgentRestart (protocol 17, #143): the agent restarts itself now
+	// the way an upgrade does (a new process takes over the listeners and
+	// the viewers' connections; the binary on disk is started again). An
+	// agent before it ignores the message; Main offers it only to agents
+	// of protocol 17.
+	MsgAgentRestart = "agent_restart"
+	// MsgAgentUpdate (protocol 20, #181): the agent updates itself to
+	// Message.Version. It only asks: it writes the version into its update
+	// directory, and the updater the panel's installer set up on the server
+	// (a root service, lbinstall.sh auto-update) downloads that signed
+	// release, refuses an older one and anything that would make viewers
+	// reconnect, and hands over to the new program as an update over SSH
+	// does. The report's Update says how it went. An agent without the
+	// updater (Report.Update nil) or before protocol 20 ignores the message.
+	MsgAgentUpdate = "agent_update"
+	// MsgPolicy (protocol 21, K-251) carries BridgeSeconds: how long this
+	// server's running viewers keep playing once Main counts as gone (the
+	// operator's setting, 0–600 s; 0: they end at once). Main sends it
+	// right after the revocations on every new stream and when the setting
+	// changes. An agent before it ignores the message (it never had a bridge:
+	// its own K-158 rule applies).
+	MsgPolicy = "policy"
+	// MsgProxy (protocol 23, #191) carries Proxy: on a stream server the
+	// proxy servers that may forward viewers to it (their link ids: only
+	// over such a link does it take the viewer's address from the proxy's
+	// ViewerHeader), on a proxy server the stream servers it forwards to.
+	// The message is whole. An agent before it ignores the message: Main
+	// sends viewers through a proxy only to servers of protocol 23.
+	MsgProxy = "proxy"
+)
+
+// ViewerHeader carries the viewer's address from a proxy server to the
+// stream server behind it (#191). A stream server reads it only on a
+// request that came over mutual TLS from a proxy Main named (MsgProxy);
+// on any other request the header is refused, so a viewer cannot claim
+// another address.
+const ViewerHeader = "X-Iptvos-Viewer"
+
+// Message is one line of the control stream.
+type Message struct {
+	Type   string               `json:"type"`
+	At     time.Time            `json:"at"`
+	Seq    uint64               `json:"seq,omitempty"` // a ping's number (protocol 19): the agent's pong names it
+	Cache  []byte               `json:"cache,omitempty"`
+	Revoke map[uint64]time.Time `json:"revoke,omitempty"`
+	Close  []SessionClose       `json:"close,omitempty"`
+
+	ACMEToken   string `json:"acme_token,omitempty"`
+	ACMEKeyAuth string `json:"acme_key_auth,omitempty"`
+	CertPEM     []byte `json:"cert_pem,omitempty"`
+	KeyPEM      []byte `json:"key_pem,omitempty"` // only over the mutual-TLS link
+
+	VOD        *VOD        `json:"vod,omitempty"`
+	VODImports []VODImport `json:"vod_imports,omitempty"`
+
+	Channels []Channel `json:"channels,omitempty"`
+
+	Routes []Route `json:"routes,omitempty"`
+
+	Controls []ChannelControl `json:"controls,omitempty"`
+
+	Fingerprint *Fingerprints   `json:"fingerprint,omitempty"`
+	Providers   []ProviderShare `json:"providers,omitempty"`
+
+	Version string `json:"version,omitempty"` // MsgAgentUpdate: the release to update to (x.y.z)
+
+	BridgeSeconds *int `json:"bridge_seconds,omitempty"` // MsgPolicy: the bridge (0 is a value: at once)
+	// MainVersion (MsgPolicy, #186): the panel's release, so the operator's
+	// `iptvos update` on a load balancer knows what to ask its updater for
+	// ("": a development build). Optional: an agent that does not know the
+	// field ignores it, no protocol version needed.
+	MainVersion string `json:"main_version,omitempty"`
+
+	// CertName (MsgCert, protocol 23, #190): the certificate is for this
+	// one play address (a DNS name) and is served beside the play
+	// certificate to viewers that ask for that name (TLS SNI); empty: the
+	// play certificate as before. Main sends named certificates only to
+	// agents of 23 (an older agent would take one as its play certificate).
+	// A named certificate with empty CertPEM removes that name's.
+	CertName string `json:"cert_name,omitempty"`
+
+	Proxy *ProxyConfig `json:"proxy,omitempty"` // MsgProxy
+
+	Moved *MainMoved `json:"moved,omitempty"` // MsgMainMoved (protocol 24, #147; moved.go)
+}
+
+// ProxyConfig is a server's part in the proxy servers (#191, protocol 23).
+type ProxyConfig struct {
+	PeerProtocol int               `json:"peer_protocol,omitempty"`
+	Pins         map[uint32]string `json:"pins,omitempty"`
+	// Peers (a stream server): the proxy servers that forward viewers to
+	// it; their link certificates are trusted with ViewerHeader.
+	Peers []uint32 `json:"peers,omitempty"`
+	// Upstreams (a proxy server): the stream servers it forwards viewers
+	// to, with their relay address (mutual TLS, as a relay).
+	Upstreams []ProxyUpstream `json:"upstreams,omitempty"`
+}
+
+// ProxyUpstream is a stream server behind a proxy server.
+type ProxyUpstream struct {
+	LB   uint32 `json:"lb"`
+	Addr string `json:"addr"` // host:port of its relay listener
+}
+
+// ProxyReport is what a proxy server forwarded (protocol 23): the requests
+// since its start, those that failed to reach their stream server, and per
+// stream server the failures in a row and the last error.
+type ProxyReport struct {
+	Forwarded uint64         `json:"forwarded"`
+	Failed    uint64         `json:"failed"`
+	Bytes     int64          `json:"bytes"` // sent to viewers since the start
+	Upstreams []ProxyUpState `json:"upstreams,omitempty"`
+}
+
+// ProxyUpState is one stream server as its proxy sees it.
+type ProxyUpState struct {
+	LB        uint32    `json:"lb"`
+	Failures  int       `json:"failures"` // forwards in a row that did not reach it
+	LastError string    `json:"last_error,omitempty"`
+	LastOK    time.Time `json:"last_ok,omitempty"`
+}
+
+// ProviderShare is a provider's connections one LB may hold (protocol 12):
+// Main splits the provider's max_connections over its LBs by what each
+// reports open (Report.Providers). The LB refuses a Direct Stream viewer
+// that would need one more; a channel's own source connection is counted,
+// not refused.
+type ProviderShare struct {
+	ID    int64 `json:"id"`
+	Conns int   `json:"conns"`
+}
+
+// ProviderUse is what an LB holds of a provider (protocol 12): its open
+// source connections, Direct of them for Direct Stream viewers.
+type ProviderUse struct {
+	ID     int64 `json:"id"`
+	Conns  int   `json:"conns"`
+	Direct int   `json:"direct,omitempty"`
+}
+
+// Fingerprints is Main's fingerprint state for one server (protocol 11).
+type Fingerprints struct {
+	// Key is this server's mark key (fpmark.LBKey of the panel's): it
+	// signs the invisible marks of the channels with Channel.Fingerprint.
+	// Only over the mutual-TLS link; empty: no marks.
+	Key []byte `json:"key,omitempty"`
+	// Overlays are the visible fingerprints: a line's viewers of a channel
+	// get the channel with the text in the picture (one FFmpeg encode per
+	// line and channel, only while the line watches it).
+	Overlays []Overlay `json:"overlays,omitempty"`
+}
+
+// Overlay is one visible fingerprint (protocol 11).
+type Overlay struct {
+	Line    uint64 `json:"line"`
+	Channel uint64 `json:"channel"`  // Main's channel number
+	Text    string `json:"text"`     // at most 60 characters; the agent drops control characters
+	Size    string `json:"size"`     // small, medium (default) or large
+	Pos     string `json:"position"` // moving (default), top-left, top-right, bottom-left, bottom-right or center
+	Opacity int    `json:"opacity"`  // percent, 20–100 (0: 80)
+	Period  int    `json:"period"`   // seconds between two appearances, 10–600 (0: 12)
+	Visible int    `json:"visible"`  // seconds the text stays in each period, 3–7 (0: 5)
+}
+
+// Channel controls (protocol 7).
+const (
+	// ControlStart starts the channel now as a viewer would; with nobody
+	// watching it stops again after the idle time.
+	ControlStart = "start"
+	// ControlStop stops the channel now; its viewers' connections end. Main
+	// also takes it out of the channel list so nobody starts it again.
+	ControlStop = "stop"
+	// ControlRestart connects to the channel's sources again (the primary
+	// first, breakers closed) while its viewers stay; a channel that is not
+	// running is started.
+	ControlRestart = "restart"
+)
+
+// ChannelControl is one of Main's channel controls (MsgControl).
+type ChannelControl struct {
+	Channel string `json:"channel"` // the agent's channel id
+	Action  string `json:"action"`  // ControlStart, ControlStop or ControlRestart
+}
+
+// Route roles.
+const (
+	RoleSeed  = "seed"  // the LB reads the provider (the source node; in multi mode every LB of the channel)
+	RoleRelay = "relay" // the LB reads the channel from its parent LB
+)
+
+// Route is a channel's place in the seed tree for one LB, as Main planned
+// it (internal/engine/seed).
+type Route struct {
+	Channel string `json:"channel"` // the agent's channel id
+	Role    string `json:"role"`    // RoleSeed or RoleRelay
+	// ParentLB and ParentAddr name the LB a relay reads from: its link id
+	// (checked against its certificate) and host:port of its relay listener.
+	ParentLB   uint32 `json:"parent_lb,omitempty"`
+	ParentAddr string `json:"parent_addr,omitempty"`
+	// Token is the fencing token of the channel's source lease: it goes up
+	// whenever another LB becomes the channel's source.
+	Token uint64 `json:"token"`
+	// Fallback (protocol 21, #188): a relay whose parent cannot be reached
+	// may read the channel's provider sources itself until Main's next plan
+	// for the channel, while Main is connected. Main sets it only when the
+	// provider has a connection to spare for it. False: it waits for the
+	// parent, as before.
+	Fallback bool `json:"fallback,omitempty"`
+}
+
+// RelayHop is a relay connection to a parent LB as the child reports it
+// (protocol 4): Main counts the hop's failures (seed.HopHealth).
+type RelayHop struct {
+	Channel   string `json:"channel"`
+	ParentLB  uint32 `json:"parent_lb"`
+	Connected bool   `json:"connected"`
+	Failures  int    `json:"failures"` // relay attempts in a row that brought no data
+	// Unreachable counts the attempts in a row that did not reach the
+	// parent at all (TCP or TLS failed): the hop's own health, apart from
+	// a parent that is reached but has nothing to send (its source is down).
+	Unreachable int    `json:"unreachable,omitempty"`
+	RTTMillis   int64  `json:"rtt_ms,omitempty"`
+	LastError   string `json:"last_error,omitempty"`
+	// Fallback (protocol 21, #188): the parent could not be reached and the
+	// channel reads its provider sources here until Main's next plan.
+	Fallback bool `json:"fallback,omitempty"`
+}
+
+// Channel is a live channel an LB runs, as Main configures it. Channels
+// start on a viewer's demand as always; the list only says what exists.
+type Channel struct {
+	ID         string   `json:"id"`  // the agent's channel id: letters, digits, '-' and '_'
+	Num        uint64   `json:"num"` // Main's channel number (tokens name it)
+	Sources    []Source `json:"sources"`
+	AllStreams bool     `json:"all_streams,omitempty"`
+
+	// Recording (protocol 5): Main sets them only for the channel's
+	// timeshift server; zero values: not recorded here.
+	Record        bool   `json:"record,omitempty"`
+	TimeshiftDays int    `json:"timeshift_days,omitempty"` // retention, 1–365
+	MinuteDelay   int    `json:"minute_delay,omitempty"`   // live plays this many minutes behind (needs Record)
+	DelayFallback string `json:"delay_fallback,omitempty"` // "live" (default) or "stop"
+
+	// The channel settings of the 2.0 plan §8 (protocol 10, #102). Zero
+	// values do what an agent before them did; Main sends the panel's
+	// defaults (Generate PTS on, FPS restart on at 85 %, probesize 512000).
+	GenPTS        bool   `json:"gen_pts,omitempty"`         // FFmpeg sources: -fflags +genpts
+	NativeFrames  bool   `json:"native_frames,omitempty"`   // FFmpeg sources: read at the native frame rate (-re)
+	Probesize     int    `json:"probesize,omitempty"`       // FFmpeg sources: -probesize in bytes (0: FFmpeg's own)
+	DirectSource  bool   `json:"direct_source,omitempty"`   // the first source's packets pass unchanged: no normalizer, no backups, MPEG-TS only
+	DirectStream  bool   `json:"direct_stream,omitempty"`   // every viewer gets the first source's bytes through the LB: no channel, no backups, MPEG-TS only
+	FPSRestart    bool   `json:"fps_restart,omitempty"`     // a source whose frame rate drops below FPSThreshold is reconnected
+	FPSThreshold  int    `json:"fps_threshold,omitempty"`   // percent of the nominal frame rate (0: 85)
+	AutoRestart   string `json:"auto_restart,omitempty"`    // "HH:MM" in the server's local time: the channel restarts daily ("": never)
+	LLOD          string `json:"llod,omitempty"`            // low latency on demand: "" off, "v2" (FFmpeg sources) or "v3" (the Go readers)
+	RestartOnEdit bool   `json:"restart_on_edit,omitempty"` // a running channel restarts at once on a change; off: at its next start
+
+	// Fingerprint (protocol 11, #108): every viewer's output carries the
+	// invisible mark of its line (signed with Fingerprint.Key).
+	Fingerprint bool `json:"fingerprint,omitempty"`
+}
+
+// Source is one of a channel's sources, in order (the first is the primary).
+type Source struct {
+	URL       string            `json:"url"`
+	UserAgent string            `json:"user_agent,omitempty"`
+	Cookie    string            `json:"cookie,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	// Playout (protocol 8) is the file list of a "playout:" source: a 24/7
+	// channel made of files of the server's VOD library.
+	Playout *Playout `json:"playout,omitempty"`
+	// HLSMaxBandwidth (protocol 9) picks the variant of an HLS master
+	// playlist: the highest at or below it (bits/s); 0: the highest.
+	HLSMaxBandwidth int64 `json:"hls_max_bandwidth,omitempty"`
+	// Provider (protocol 12) is the panel's provider the source belongs to
+	// (0: none): its connections count against that provider's limit.
+	Provider int64 `json:"provider,omitempty"`
+	// Pool (protocol 14, #119): the provider's connections come from
+	// Main's account pool. Before it opens the source the agent asks Main
+	// for a slot (Client.Slot) and opens the URL of the account Main
+	// gives; with no slot the source is not opened.
+	Pool bool `json:"pool,omitempty"`
+}
+
+// SlotRequest asks Main for a provider connection (protocol 14, POST
+// /lb/v1/slot). Holder names what holds it on this LB: a channel's source
+// connection ("<channel>/<provider>") or a Direct Stream viewer
+// ("<channel>/<provider>/<session>"). A request for a holder Main already
+// counts gets the same account again. Release gives the holder's
+// connection back.
+type SlotRequest struct {
+	Nonce    uint64 `json:"nonce,omitempty"`
+	Holder   string `json:"holder"`
+	Channel  string `json:"channel"`
+	Provider int64  `json:"provider"`
+	URL      string `json:"url,omitempty"` // the source as Main sent it (Source.URL)
+	Release  bool   `json:"release,omitempty"`
+}
+
+// SlotGrant is Main's answer to a granted SlotRequest: the source's URL
+// with the credentials of the account that holds the connection. It
+// carries credentials: never logged, never in a report.
+type SlotGrant struct {
+	Account int64  `json:"account"` // 0: the provider's own line
+	URL     string `json:"url"`
+}
+
+// SlotFull is the status of a refused slot request: every account of the
+// provider is full (Main's body says so in plain words).
+const SlotFull = 409
+
+// SlotHeld is a provider connection an LB holds from Main's pool
+// (protocol 14), in its report: Main frees the slots an LB no longer
+// reports.
+type SlotHeld struct {
+	Holder   string `json:"holder"`
+	Provider int64  `json:"provider"`
+	Account  int64  `json:"account"`
+}
+
+// Playout is a 24/7 channel's file list (source.Playout).
+type Playout struct {
+	Epoch time.Time     `json:"epoch,omitzero"` // the loop's start: a start begins where the loop is now
+	Files []PlayoutFile `json:"files"`
+}
+
+// PlayoutFile is one file of a playout list.
+type PlayoutFile struct {
+	VOD        string `json:"vod,omitempty"`  // the file id in the server's VOD library
+	Path       string `json:"path,omitempty"` // under the agent's playout root (config-file channels)
+	DurationMS int64  `json:"duration_ms,omitempty"`
+}
+
+// VOD tells an LB (or a VOD node) about VOD files. A VOD viewer token and
+// its LB session name the file as the channel VODChannel(num), so a
+// token for a channel never opens a file and the other way round; the
+// sessions count against the line like live ones.
+type VOD struct {
+	Full    bool      `json:"full,omitempty"` // Files replaces the list; else they are added or updated
+	Files   []VODFile `json:"files,omitempty"`
+	Removed []string  `json:"removed,omitempty"`
+	// Lines maps a line to its VOD mode, "direct" (also when absent) or
+	// "variant" (old devices); LinesFull replaces the map.
+	Lines     map[uint64]string `json:"lines,omitempty"`
+	LinesFull bool              `json:"lines_full,omitempty"`
+	// Popular lists file ids, most watched first: a home node makes the
+	// variants of the first ones in advance.
+	Popular []string `json:"popular,omitempty"`
+}
+
+// VODChannel is the channel number tokens and sessions use for VOD file
+// num (the top bit set: never a live channel).
+func VODChannel(num uint64) uint64 { return num | 1<<63 }
+
+// VODFile is one ready file.
+type VODFile struct {
+	ID           string      `json:"id"`
+	Num          uint64      `json:"num"`
+	Size         int64       `json:"size"`
+	ETag         string      `json:"etag"`
+	NeedsVariant bool        `json:"needs_variant,omitempty"`
+	Pinned       bool        `json:"pinned,omitempty"`
+	HLS          bool        `json:"hls,omitempty"`
+	Origins      []VODOrigin `json:"origins"` // home node first, then mirrors
+}
+
+// VODOrigin is a node that holds a file, reached over the LBs' mutual TLS.
+type VODOrigin struct {
+	LB   uint32 `json:"lb"`
+	Addr string `json:"addr"` // host:port of its origin listener
+}
+
+// VODAlarm is a VOD request no node could serve.
+type VODAlarm struct {
+	Key     string    `json:"key"`
+	At      time.Time `json:"at"`
+	Error   string    `json:"error"`
+	Origins int       `json:"origins"`
+}
+
+// VODReady is a file this node imported that Main has not listed yet.
+type VODReady struct {
+	ID           string  `json:"id"`
+	Kind         string  `json:"kind,omitempty"`
+	Name         string  `json:"name"`
+	Size         int64   `json:"size"`
+	ETag         string  `json:"etag"`
+	Duration     float64 `json:"duration"`
+	NeedsVariant bool    `json:"needs_variant,omitempty"`
+	HLS          bool    `json:"hls,omitempty"`
+}
+
+// VODImport is one request of Main to a VOD home node (MsgVODImport).
+type VODImport struct {
+	Ref  string `json:"ref"`            // Main's name for the import (also when it is retried or forgotten)
+	Kind string `json:"kind,omitempty"` // "movie" or "series"
+	// URL is where the file is downloaded from (http or https; Main's own
+	// link address with the link certificates); Path a file on the server,
+	// under one of its Watch Folders, or such a folder below them (a
+	// movie's largest video file; of a series the first, the others listed
+	// in VODImportState.Files).
+	// Name is the file name to keep for a download ("" the URL's).
+	URL  string `json:"url,omitempty"`
+	Path string `json:"path,omitempty"`
+	Name string `json:"name,omitempty"`
+	// Origin: URL is another LB's origin address (/vod-origin/v1/<file id>
+	// on its relay listener), fetched with the link certificate and only
+	// that LB's certificate accepted: a new home node copies a file from a
+	// node that has it (VODStatus.Moves says the node can).
+	Origin uint32 `json:"origin,omitempty"`
+	// Largest: a folder (Path) gives its largest video file only, also for
+	// a series (one episode).
+	Largest bool `json:"largest,omitempty"`
+	// MaxBytes is the largest file Main takes (0: the node's own limit); a
+	// larger download stops with VODErrTooBig.
+	MaxBytes int64 `json:"max_bytes,omitempty"`
+	// Retry imports a failed one again; Forget drops the request (a running
+	// download stops; a downloaded source file is removed, the library's
+	// file stays). Delete removes library file Ref (a file id) with its
+	// derivatives.
+	Retry  bool `json:"retry,omitempty"`
+	Forget bool `json:"forget,omitempty"`
+	Delete bool `json:"delete,omitempty"`
+}
+
+// VODStatus is a server's VOD part in its report: what it can do, its
+// library's disk, its import queue and Main's import requests.
+type VODStatus struct {
+	Library  bool  `json:"library,omitempty"`  // imports files (a home node)
+	Cache    bool  `json:"cache,omitempty"`    // a pull-through cache (mirror, LB)
+	Capacity int64 `json:"capacity,omitempty"` // bytes of the library's disk
+	Free     int64 `json:"free,omitempty"`
+	// Queue: the import's files that are not ready (waiting, running,
+	// failed, duplicates), oldest first, at most 200.
+	Queue   []VODJob         `json:"queue,omitempty"`
+	Imports []VODImportState `json:"imports,omitempty"`
+	// Error: VOD is configured but could not start (the config or its
+	// directories); NoFFmpeg: the library's imports wait for FFmpeg;
+	// PinsTooBig: pinned files larger than the cache, never fetched (#71).
+	Error      string   `json:"error,omitempty"`
+	NoFFmpeg   bool     `json:"no_ffmpeg,omitempty"`
+	PinsTooBig []string `json:"pins_too_big,omitempty"`
+	// Moves: the library takes imports from another LB (VODImport.Origin),
+	// so Main may make it a file's new home.
+	Moves bool `json:"moves,omitempty"`
+}
+
+// Import errors Main words itself: a VODImportState's Error starts with
+// one, then ": " and the detail (#71).
+const (
+	VODErrTooBig  = "too_big"  // larger than MaxBytes (or the node's own limit)
+	VODErrNoSpace = "no_space" // the node's disk has no room for it
+)
+
+// VODJob is a file in a node's import queue.
+type VODJob struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind,omitempty"`
+	Stage       string `json:"stage"`
+	Running     bool   `json:"running,omitempty"`
+	Error       string `json:"error,omitempty"`
+	DuplicateOf string `json:"duplicate_of,omitempty"`
+}
+
+// VODImportState is how far one of Main's import requests is.
+type VODImportState struct {
+	Ref   string `json:"ref"`
+	State string `json:"state"`           // "downloading", "queued" (in the import: Job), "failed"
+	Job   string `json:"job,omitempty"`   // the import job (its file id once ready)
+	Bytes int64  `json:"bytes,omitempty"` // downloaded so far
+	Error string `json:"error,omitempty"`
+	// Files: the video files of a folder import (Path a folder), their
+	// paths below it; Job is the first's, Main imports the others with
+	// requests of their own.
+	Files []string `json:"files,omitempty"`
+}
+
+// SessionClose asks an LB to end a session at a time.
+type SessionClose struct {
+	Session string    `json:"session"`
+	At      time.Time `json:"at"`
+}
+
+// ReportSession is an open session as an LB reports it.
+type ReportSession struct {
+	Nonce   uint64    `json:"nonce,omitempty"`
+	Session string    `json:"session"`
+	Line    uint64    `json:"line"`
+	Channel uint64    `json:"channel"`
+	Started time.Time `json:"started"`
+	IP      string    `json:"ip,omitempty"` // the viewer's address (protocol 3): Main lets a reconnect from it in
+	// Protocol 7 (#82): the panel's connection list.
+	Bytes     int64  `json:"bytes,omitempty"`      // sent to the viewer so far
+	UserAgent string `json:"user_agent,omitempty"` // of the request that opened or last continued it
+}
+
+// Overshare is a viewer admitted over the share while Main was away. Only
+// agents before protocol 21 send it (K-251 removed line logins without Main).
+type Overshare struct {
+	Line    uint64 `json:"line"`
+	Outage  uint64 `json:"outage"`
+	Session string `json:"session"`
+}
+
+// Report is what an LB sends every few seconds (LB → Main).
+type Report struct {
+	LB              uint32          `json:"lb"`
+	At              time.Time       `json:"at"`
+	AgentVersion    string          `json:"agent_version"`
+	Protocol        int             `json:"protocol,omitempty"` // ProtocolVersion of the agent (compat.go); absent: 1
+	Draining        bool            `json:"draining,omitempty"` // the agent takes no new viewers (drain before a restart)
+	ChannelsRunning int             `json:"channels_running"`
+	Viewers         int             `json:"viewers"`
+	Sessions        []ReportSession `json:"sessions"`
+	Overshares      []Overshare     `json:"overshares,omitempty"`
+	VODAlarms       []VODAlarm      `json:"vod_alarms,omitempty"`
+	VODReady        []VODReady      `json:"vod_ready,omitempty"`
+	Relays          []RelayHop      `json:"relays,omitempty"` // protocol 4: this LB's hops to its parents
+	VOD             *VODStatus      `json:"vod,omitempty"`    // nil: VOD is off on this server
+	Record          *RecordReport   `json:"record,omitempty"` // protocol 5: the recording disk and recorders (nil: nothing recorded here)
+	// Proxied: the agent serves viewers behind a reverse proxy on its
+	// server (main.proxy_listen: Caddy on the panel's own server, #69), so
+	// Main sends it viewers at the panel's address. Additive.
+	Proxied bool `json:"proxied,omitempty"`
+
+	// Protocol 6 (#73): the dashboard and the process view. An older agent
+	// sends none of them; Main shows "–" for it (Protocol < 6).
+	ChannelStates []ChannelState `json:"channel_states,omitempty"` // the started channels (a channel not in it is idle)
+	Processes     []ProcessState `json:"processes,omitempty"`      // the agent and its worker processes
+	InBps         int64          `json:"in_bps,omitempty"`         // live sources read, bits per second (since the last report)
+	OutBps        int64          `json:"out_bps,omitempty"`        // live data sent to viewers, bits per second
+
+	// Protocol 12 (#114): the provider connections open on this LB (a
+	// provider with none is left out).
+	Providers []ProviderUse `json:"providers,omitempty"`
+	// Protocol 14 (#119): the provider connections this LB holds from
+	// Main's account pool.
+	Slots []SlotHeld `json:"slots,omitempty"`
+	// Protocol 11 (#108): the visible fingerprints that run or wait here.
+	Overlays []OverlayState `json:"overlays,omitempty"`
+	// Protocol 17 (#143): the server's own load (the Servers page's CPU,
+	// RAM, network and uptime columns); nil: not measured (an older agent,
+	// or a system without /proc).
+	Host *HostLoad `json:"host,omitempty"`
+	// Protocol 20 (#181, #182): the agent's own update (nil: no updater
+	// on this server, so Main cannot update it by itself) and the
+	// certificate it serves on its TLS port (nil: none).
+	Update *UpdateStatus `json:"update,omitempty"`
+	Cert   *CertInfo     `json:"cert,omitempty"`
+	// Protocol 23 (#190, #191): the certificates it serves for single play
+	// addresses (CertName), and what it forwarded as a proxy server (nil:
+	// not a proxy).
+	NamedCerts []CertInfo   `json:"named_certs,omitempty"`
+	Proxy      *ProxyReport `json:"proxy,omitempty"`
+}
+
+// Update states of an agent (UpdateStatus.State).
+const (
+	UpdateIdle      = "idle"      // nothing asked, or the result was read
+	UpdateRequested = "requested" // the request waits for the updater
+	UpdateRunning   = "running"   // the updater downloads and installs
+	UpdateDone      = "done"      // the version is installed (or was already)
+	UpdateFailed    = "failed"    // see Code and Error
+)
+
+// UpdateRestartCode is the updater's exit code when the update would make
+// viewers reconnect (the agent's service must restart: new storage or a new
+// group); the operator updates it by hand then (Servers › Update agent).
+const UpdateRestartCode = 50
+
+// UpdateStatus is the agent's self update (protocol 20, MsgAgentUpdate).
+type UpdateStatus struct {
+	State   string    `json:"state"`
+	Version string    `json:"version,omitempty"` // the version asked for
+	Code    int       `json:"code,omitempty"`    // the updater's exit code (lbinstall.sh)
+	Error   string    `json:"error,omitempty"`   // its last line, at most 300 characters
+	At      time.Time `json:"at,omitempty"`      // when the updater wrote its result
+}
+
+// CertInfo is the certificate an agent serves on its TLS port (protocol 20).
+type CertInfo struct {
+	Names     []string  `json:"names,omitempty"` // DNS names and IP addresses it names (at most 20)
+	Issuer    string    `json:"issuer,omitempty"`
+	NotBefore time.Time `json:"not_before"`
+	NotAfter  time.Time `json:"not_after"`
+}
+
+// HostLoad is the load of the server an agent runs on (protocol 17): the
+// whole machine, not the agent alone.
+type HostLoad struct {
+	CPUPct    float64 `json:"cpu_pct"`     // 0–100 of all cores, since the last report
+	Cores     int     `json:"cores"`       // CPU cores
+	MemUsed   uint64  `json:"mem_used"`    // bytes in use (total minus available)
+	MemTotal  uint64  `json:"mem_total"`   // bytes
+	UptimeS   int64   `json:"uptime_s"`    // seconds since the server booted
+	NetInBps  int64   `json:"net_in_bps"`  // bits per second received on its network interfaces (loopback left out)
+	NetOutBps int64   `json:"net_out_bps"` // bits per second sent
+	// Protocol 18 (#145): the server page's disks and addresses. An older
+	// agent sends none: the panel shows "–".
+	Disks []HostDisk `json:"disks,omitempty"` // its local disks (one per device), at most MaxHostDisks
+	Addrs []string   `json:"addrs,omitempty"` // its network interfaces' addresses (loopback and link-local left out), at most MaxHostAddrs
+	// Protocol 22 (#189): the link speed in Mbit/s of the network card its
+	// default route leaves through (a bond: its own speed, else its members' sum); 0:
+	// unknown (a virtual card that names none, or an older agent).
+	NICMbps int `json:"nic_mbps,omitempty"`
+	// Still protocol 22, additive (#189 review): the interface the card's
+	// bytes are counted on (a bond itself, a bridge's physical port, a
+	// VLAN's parent; "": unknown, an older agent) and its rates in bit/s.
+	// NetIn/OutBps sum every interface, so a bond and its members, a
+	// bridge and its port count twice: the 95 % gate and the network bar
+	// use these. NICVirtual: the speed is a virtual card's (a VM's virtio,
+	// vmxnet3, emulated e1000, a veth or tap), not the uplink's.
+	NICIf      string `json:"nic_if,omitempty"`
+	NICInBps   int64  `json:"nic_in_bps,omitempty"`
+	NICOutBps  int64  `json:"nic_out_bps,omitempty"`
+	NICVirtual bool   `json:"nic_virtual,omitempty"`
+}
+
+// HostDisk is one disk (file system) of the server (protocol 18).
+type HostDisk struct {
+	Mount string `json:"mount"` // where it is mounted ("/", "/srv" …)
+	Total uint64 `json:"total"` // bytes
+	Used  uint64 `json:"used"`  // bytes not available (total minus what an ordinary process may still use)
+}
+
+// The most disks and addresses a report carries.
+const (
+	MaxHostDisks = 16
+	MaxHostAddrs = 16
+)
+
+// Overlay states in a report (protocol 11).
+const (
+	OverlayRunning = "running" // the encode runs: the line's viewers see the text
+	OverlayRefused = "refused" // the line watches, but the server's limit of encodes is reached
+	OverlayFailed  = "failed"  // FFmpeg failed (Error); the line's viewers got the channel without the text
+)
+
+// OverlayState is a visible fingerprint whose line watches its channel on
+// this server.
+type OverlayState struct {
+	Line    uint64 `json:"line"`
+	Channel uint64 `json:"channel"`
+	State   string `json:"state"`
+	Viewers int    `json:"viewers"`
+	Error   string `json:"error,omitempty"`
+}
+
+// Channel states in a report (protocol 6).
+const (
+	ChannelRunning  = "running"  // a source plays
+	ChannelStarting = "starting" // started, no source plays yet and none failed
+	ChannelDown     = "down"     // started, no source plays and they failed
+)
+
+// Reasons of a down channel (protocol 6).
+const (
+	ReasonSourceFailed = "source_failed" // its sources fail (refused, no data, stalled)
+	ReasonBreakerOpen  = "breaker_open"  // every source's breaker is open: the agent waits before it tries again
+)
+
+// ChannelState is a started channel in a report (protocol 6).
+type ChannelState struct {
+	ID            string `json:"id"`
+	State         string `json:"state"`            // ChannelRunning, ChannelStarting or ChannelDown
+	Reason        string `json:"reason,omitempty"` // ChannelDown: ReasonSourceFailed or ReasonBreakerOpen
+	Viewers       int    `json:"viewers"`
+	Source        int    `json:"source"`  // the source that plays (0 the primary, n the n-th backup); -1 none
+	Sources       int    `json:"sources"` // how many it has
+	UptimeSeconds int64  `json:"uptime_s"`
+	Restarts24h   int    `json:"restarts_24h"` // source failures (the channel reconnected or switched) in the last 24 h
+	InBps         int64  `json:"in_bps"`
+	OutBps        int64  `json:"out_bps"`
+	WorkerPID     int    `json:"worker_pid,omitempty"` // the worker process reading its source (0: the agent itself)
+	LastFailure   string `json:"last_failure,omitempty"`
+
+	// Protocol 7 (#82): the panel's start history, stream health and
+	// channel editor.
+	Failures     uint64  `json:"failures,omitempty"`      // source failures since the channel started (with UptimeSeconds a new start shows)
+	FailedSource int     `json:"failed_source,omitempty"` // the source of LastFailure (0 the primary)
+	Tracks       *Tracks `json:"tracks,omitempty"`        // its output's streams as the agent probed them (nil: not yet)
+
+	// Protocol 16 (#131): what the output's bitstream shows (nil: no
+	// problem, or an agent before 16).
+	Quality *ChannelQuality `json:"quality,omitempty"`
+}
+
+// ChannelQuality is a running channel's quality problems (protocol 16),
+// read from its output without decoding (internal/engine/channel/quality.go).
+type ChannelQuality struct {
+	Frozen  bool `json:"frozen,omitempty"`   // the picture does not change
+	NoAudio bool `json:"no_audio,omitempty"` // no audio stream, or the audio stopped
+	Silent  bool `json:"silent,omitempty"`   // AAC audio that carries silence
+	Loops   int  `json:"loops,omitempty"`    // loops (timestamp jumps, repeated content) in the last 10 min
+}
+
+// Tracks are the streams of a channel's output (protocol 7): codecs by
+// FFmpeg's names, the video's size and frame rate, audio channels and
+// languages (internal/engine/probe).
+type Tracks struct {
+	Video     *VideoTrack     `json:"video,omitempty"`
+	Audio     []AudioTrack    `json:"audio,omitempty"`
+	Subtitles []SubtitleTrack `json:"subtitles,omitempty"`
+}
+
+// VideoTrack is a channel's video.
+type VideoTrack struct {
+	Codec   string  `json:"codec"`
+	Width   int     `json:"width,omitempty"`
+	Height  int     `json:"height,omitempty"`
+	FPS     float64 `json:"fps,omitempty"`
+	Profile string  `json:"profile,omitempty"`
+}
+
+// AudioTrack is one of a channel's audio streams.
+type AudioTrack struct {
+	Codec      string `json:"codec"`
+	Language   string `json:"language,omitempty"`
+	Channels   int    `json:"channels,omitempty"`
+	SampleRate int    `json:"sample_rate,omitempty"`
+}
+
+// SubtitleTrack is a subtitle or teletext stream the output carries.
+type SubtitleTrack struct {
+	Codec    string `json:"codec"`
+	Language string `json:"language,omitempty"`
+}
+
+// ProcessState is a process of the agent in a report (protocol 6).
+type ProcessState struct {
+	PID      int    `json:"pid"`
+	Kind     string `json:"kind"`                // "agent" or "worker"
+	RSSBytes int64  `json:"rss_bytes,omitempty"` // resident memory (0: not measurable on this system)
+	Channels int    `json:"channels"`            // a worker: the channels it reads; the agent: those it reads itself
+	Sessions int    `json:"sessions,omitempty"`  // a worker's source connections
+}
+
+// RecordReport is an LB's recording as Main needs it for alarms (protocol 5).
+type RecordReport struct {
+	// Disk is the recording disk's level: "ok", "warn" (85 %), "prune"
+	// (92 %: the oldest catch-up is deleted), "stop" (97 % or below the
+	// floor: recording stopped); "" without a recording directory.
+	Disk     string          `json:"disk,omitempty"`
+	UsedPct  float64         `json:"used_pct,omitempty"`
+	Free     uint64          `json:"free_bytes,omitempty"`
+	DiskErr  string          `json:"disk_error,omitempty"`
+	Channels []RecordChannel `json:"channels,omitempty"`
+	// Archives (#31, additive) is every archive on the LB that holds
+	// recordings, also of channels no longer recorded there (the recording
+	// moved): Main sends catch-up of a range to the server that holds it.
+	// An agent without it serves only the channels it records.
+	Archives []RecordArchive `json:"archives,omitempty"`
+}
+
+// RecordArchive is the span one archive holds (unix ms).
+type RecordArchive struct {
+	Channel   string `json:"channel"`
+	First     int64  `json:"first"`
+	Last      int64  `json:"last"`
+	Recording bool   `json:"recording,omitempty"` // the channel is recorded there now
+}
+
+// RecordChannel is one channel this LB records or delays.
+type RecordChannel struct {
+	Channel string    `json:"channel"`
+	State   string    `json:"state"` // "recording", "starting", "waiting: …", "stopped: …", "error: …"
+	Since   time.Time `json:"since"` // when the state began
+	// DelayFallbacks counts delayed requests the recording could not serve
+	// (they played live or were refused) since the agent started.
+	DelayFallbacks uint64 `json:"delay_fallbacks,omitempty"`
+}
+
+// Pong answers a ping (protocol 19, #156): POST /lb/v1/pong.
+type Pong struct {
+	Seq uint64 `json:"seq"`
+}

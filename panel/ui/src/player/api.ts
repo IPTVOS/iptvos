@@ -1,0 +1,174 @@
+// Xtream Codes client for the web player. The player talks to the same
+// player_api.php a native app uses; credentials stay in the browser.
+
+export interface Account { server: string; username: string; password: string; label?: string; savedAt?: number }
+
+export interface UserInfo {
+  auth: number; status: string; exp_date: string | null; max_connections: string; active_cons: string | number; message?: string; is_trial?: string;
+  adult_mode?: 'allow' | 'pin' | 'hide'; adult_pin_set?: boolean;
+  broadcast?: string; expiry_warning?: boolean;
+  /** From server_info: the playlist link form of the panel (xui /playlist/… or legacy get.php). */
+  playlist_url_style?: 'xui' | 'legacy';
+}
+export interface Category { category_id: string; category_name: string }
+export interface LiveStream { stream_id: number; num: number; name: string; stream_icon: string; category_id: string; epg_channel_id: string | null; is_adult?: string; tv_archive?: number; tv_archive_duration?: number }
+export interface VodStream {
+  stream_id: number; name: string; title?: string; year?: string; stream_icon: string; category_id: string; category_ids?: number[]; container_extension: string; rating: string; added: string;
+}
+export interface Series { series_id: number; name: string; cover: string; plot: string; genre: string; rating: string; releaseDate?: string; category_id: string; category_ids?: number[]; backdrop_path?: string[]; last_modified?: string }
+export interface VodInfo {
+  info: { name?: string; description?: string; plot?: string; genre?: string; releasedate?: string; duration?: string; rating?: string; cast?: string; director?: string; backdrop_path?: string[]; cover_big?: string; youtube_trailer?: string };
+  movie_data: { stream_id: number; name: string; container_extension: string };
+}
+export interface Episode { id: string; episode_num: number; title: string; container_extension: string; season: number; info?: { plot?: string; duration?: string; movie_image?: string; rating?: string } }
+export interface SeriesInfo {
+  info: { name: string; plot?: string; cover?: string; genre?: string; releaseDate?: string; rating?: string; cast?: string; backdrop_path?: string[] };
+  seasons: { season_number: number; name: string; episode_count?: number }[];
+  episodes: Record<string, Episode[]>;
+}
+/** Audio / subtitle track of the file a library title plays (index = among its kind). */
+export interface PlayTrack { index: number; lang: string; codec: string; channels?: number; default?: boolean; forced?: boolean; text?: boolean }
+export interface PlayTracks { duration: number; audio: PlayTrack[]; subs: PlayTrack[]; container?: string; video?: string }
+export interface GuideProg { start: number; stop: number; title: string; desc?: string; archive?: boolean }
+export interface EPGEntry { title: string; description: string; start_timestamp: string; stop_timestamp: string; has_archive?: number }
+
+const enc = encodeURIComponent;
+
+export class XC {
+  constructor(readonly acc: Account) {}
+
+  private q() {
+    return `username=${enc(this.acc.username)}&password=${enc(this.acc.password)}`;
+  }
+
+  async call<T>(action = '', extra = ''): Promise<T> {
+    const r = await fetch(`${this.acc.server}/player_api.php?${this.q()}${action ? `&action=${action}` : ''}${extra}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }
+
+  login = () => this.call<{ user_info: UserInfo; server_info?: { playlist_url_style?: UserInfo['playlist_url_style'] } }>();
+  liveCategories = () => this.call<Category[]>('get_live_categories');
+  live = () => this.call<LiveStream[]>('get_live_streams');
+  vodCategories = () => this.call<Category[]>('get_vod_categories');
+  vod = () => this.call<VodStream[]>('get_vod_streams');
+  vodInfo = (id: number) => this.call<VodInfo>('get_vod_info', `&vod_id=${id}`);
+  /** Languages of a library movie or episode (empty lists for channels and old VOD). */
+  tracks = (id: number | string) => this.call<PlayTracks>('get_play_tracks', `&stream_id=${id}`);
+  seriesCategories = () => this.call<Category[]>('get_series_categories');
+  series = () => this.call<Series[]>('get_series');
+  seriesInfo = (id: number) => this.call<SeriesInfo>('get_series_info', `&series_id=${id}`);
+  /** Whole guide window of a channel (incl. past programmes with has_archive). */
+  async fullEPG(id: number): Promise<EPGEntry[]> {
+    const r = await this.call<{ epg_listings: EPGEntry[] }>('get_simple_data_table', `&stream_id=${id}`);
+    return (r.epg_listings ?? []).map((e) => ({ ...e, title: b64(e.title), description: b64(e.description) }));
+  }
+  /** Catch-up URL for a past programme (start/stop in unix seconds). */
+  timeshiftURL = (id: number, start: number, stop: number) =>
+    `${this.acc.server}/streaming/timeshift.php?${this.q()}&stream=${id}&start=${start}&duration=${Math.max(1, Math.ceil((stop - start) / 60))}`;
+  async shortEPG(id: number, limit = 4): Promise<EPGEntry[]> {
+    const r = await this.call<{ epg_listings: EPGEntry[] }>('get_short_epg', `&stream_id=${id}&limit=${limit}`);
+    return (r.epg_listings ?? []).map((e) => ({ ...e, title: b64(e.title), description: b64(e.description) }));
+  }
+
+  liveURL = (id: number) => `${this.acc.server}/live/${enc(this.acc.username)}/${enc(this.acc.password)}/${id}.m3u8`;
+  movieURL = (id: number, ext: string) => `${this.acc.server}/movie/${enc(this.acc.username)}/${enc(this.acc.password)}/${id}.${ext || 'mp4'}`;
+  episodeURL = (id: string | number, ext: string) => `${this.acc.server}/series/${enc(this.acc.username)}/${enc(this.acc.password)}/${id}.${ext || 'mp4'}`;
+  m3uURL = (style?: 'xui' | 'legacy') => style === 'legacy'
+    ? `${this.acc.server}/get.php?${this.q()}&type=m3u_plus&output=ts`
+    : `${this.acc.server}/playlist/${enc(this.acc.username)}/${enc(this.acc.password)}/m3u_plus?output=ts`;
+
+  // Line API: requests and problem reports.
+  private async line<T>(method: string, path: string, body?: Record<string, string | number>): Promise<T> {
+    const form = new URLSearchParams({ username: this.acc.username, password: this.acc.password });
+    for (const [k, v] of Object.entries(body ?? {})) form.set(k, String(v));
+    const url = method === 'GET' ? `${this.acc.server}/api/line/${path}${path.includes('?') ? '&' : '?'}${form}` : `${this.acc.server}/api/line/${path}`;
+    const r = await fetch(url, { method, body: method === 'GET' ? undefined : form });
+    const text = await r.text();
+    const data = text ? JSON.parse(text) : null;
+    if (!r.ok) throw new Error(data?.error?.message ?? `HTTP ${r.status}`);
+    return data as T;
+  }
+  lookup = (q: string, kind: string, language: string) =>
+    this.line<LookupHit[]>('GET', `lookup?q=${enc(q)}&kind=${kind}&language=${language}`);
+  suggest = (kind: string, language: string, source: 'trending' | 'new' | 'new_shows' | 'new_seasons' | 'popular') =>
+    this.line<(LookupHit & { rating?: number })[]>('GET', `suggest?kind=${kind}&language=${language}&source=${source}`);
+  myRequests = () => this.line<LineRequest[]>('GET', 'requests');
+  request = (kind: string, tmdb_id: number, language: string, note: string) => this.line('POST', 'requests', { kind, tmdb_id, language, note });
+  guide = (ids: number[], from: number, to: number) =>
+    this.line<Record<string, GuideProg[]>>('GET', `guide?ids=${ids.join(',')}&from=${Math.floor(from)}&to=${Math.floor(to)}`);
+  progress = () => this.line<Record<string, { pos: number; dur: number; at: number }>>('GET', 'progress');
+  saveProgress = (key: string, pos: number, dur: number) => this.line('POST', 'progress', { key, pos: Math.round(pos), dur: Math.round(dur) });
+  report = (target: string, id: number, reason: string, message: string) => this.line('POST', 'reports', { target, id, reason, message });
+  adultUnlock = (pin: string) => this.line<{ ok: boolean }>('POST', 'adult/unlock', { pin });
+  adultSetPin = (new_pin: string, pin = '') => this.line<{ ok: boolean }>('POST', 'adult/pin', { pin, new_pin });
+}
+
+export interface LookupHit { id: number; title: string; year: number; poster: string; overview: string; in_library: boolean; requested: boolean }
+export interface LineRequest { id: number; title: string; year: number | null; poster: string; kind: string; status: string; reply: string; created_at: string }
+
+function b64(s: string) {
+  try { return new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0))); } catch { return s; }
+}
+
+// ---- storage ----------------------------------------------------------------------------
+
+const ACCOUNTS = 'iptvos.player.accounts';
+const SESSION = 'iptvos.player.session';
+
+const read = <T,>(s: Storage, k: string, def: T): T => { try { const v = s.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } };
+const write = (s: Storage, k: string, v: unknown) => { try { s.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } };
+
+export const accountKey = (a: Account) => `${a.server}|${a.username}`;
+
+/** Accounts saved with "stay signed in" (this device only). */
+export const savedAccounts = (): Account[] => read<Account[]>(localStorage, ACCOUNTS, []);
+export function saveAccount(a: Account) {
+  const list = savedAccounts().filter((x) => accountKey(x) !== accountKey(a));
+  write(localStorage, ACCOUNTS, [{ ...a, savedAt: Date.now() }, ...list].slice(0, 8));
+}
+export function forgetAccount(a: Account) {
+  write(localStorage, ACCOUNTS, savedAccounts().filter((x) => accountKey(x) !== accountKey(a)));
+}
+/** The account of the current tab session (or the last remembered one). */
+export const currentSession = (): Account | null => read<Account | null>(sessionStorage, SESSION, null) ?? read<Account | null>(localStorage, SESSION, null);
+export function setSession(a: Account | null, remember: boolean) {
+  try { sessionStorage.removeItem(SESSION); localStorage.removeItem(SESSION); } catch { /* ignore */ }
+  if (!a) return;
+  write(remember ? localStorage : sessionStorage, SESSION, a);
+}
+
+type ResumeEntry = { pos: number; dur: number; at: number };
+const sentAt = new Map<string, number>();
+
+/**
+ * Watch progress follows the line across devices: positions are kept locally
+ * and sent to the panel at most every 15 s per title (and when a title is
+ * finished, so it leaves "continue watching" everywhere).
+ */
+export function syncResume(xc: XC, key: string, entry: ResumeEntry | null) {
+  const now = Date.now();
+  if (entry && now - (sentAt.get(key) ?? 0) < 15_000) return;
+  sentAt.set(key, now);
+  xc.saveProgress(key, entry ? entry.pos : -1, entry ? entry.dur : 0).catch(() => { /* offline: local copy stays */ });
+}
+
+/** Merges the panel's progress into the local copy (newer entry wins). */
+export async function pullResume(xc: XC) {
+  const store = prefs(xc.acc);
+  const remote = await xc.progress().catch(() => null);
+  if (!remote) return;
+  const local = store.get<Record<string, ResumeEntry>>('resume', {});
+  const merged: Record<string, ResumeEntry> = { ...local };
+  for (const [k, r] of Object.entries(remote)) if (!merged[k] || r.at > merged[k].at) merged[k] = r;
+  store.set('resume', Object.fromEntries(Object.entries(merged).sort((a, b) => b[1].at - a[1].at).slice(0, 200)));
+}
+
+/** Per-account preferences: favorites, recents, resume positions. */
+export function prefs(acc: Account) {
+  const key = (k: string) => `iptvos.player.${k}.${accountKey(acc)}`;
+  return {
+    get: <T,>(k: string, def: T) => read<T>(localStorage, key(k), def),
+    set: (k: string, v: unknown) => write(localStorage, key(k), v),
+  };
+}

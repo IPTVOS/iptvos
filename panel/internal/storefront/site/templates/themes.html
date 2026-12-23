@@ -1,0 +1,250 @@
+{{/* The themes. Each has its own layout (header, footer, the order of
+     their parts), its own hero and its own way to show the plans; the other
+     sections share their markup and are styled by the theme's stylesheet. */}}
+
+{{/* ================= cinema: dark, a wall of posters, condensed display type ================= */}}
+
+{{define "layout-cinema"}}{{template "notice" .}}
+<header class="sf-head ci-head"><div class="sf-wrap ci-head-in">
+{{template "brand" .}}
+{{template "nav-toggle" .}}
+<nav class="sf-nav ci-nav" aria-label="{{.T "menu"}}"><ul>{{template "nav-items" .}}</ul>
+<div class="sf-nav-side">{{template "langs" .}}<a class="sf-link" href="{{.Account}}" rel="nofollow">{{.T "sign_in"}}</a><a class="sf-btn sf-btn--primary sf-btn--sm" href="{{.BuyHref}}">{{.T "see_plans"}}</a></div></nav>
+</div></header>
+<main id="main">{{template "content" .}}</main>
+<footer class="sf-foot ci-foot"><div class="sf-wrap">
+<p class="ci-foot-mark" aria-hidden="true">{{.Name}}</p>
+<div class="ci-foot-cols">
+<div class="ci-foot-about">{{template "brand" .}}{{with .Tagline}}<p>{{.}}</p>{{end}}</div>
+<nav aria-label="{{.T "foot_pages"}}"><h2>{{.T "foot_pages"}}</h2>{{template "foot-pages" .}}</nav>
+<div><h2>{{.T "foot_support"}}</h2>{{template "foot-support" .}}</div>
+{{if .Legal}}<nav aria-label="{{.T "foot_legal"}}"><h2>{{.T "foot_legal"}}</h2>{{template "foot-legal" .}}</nav>{{end}}
+</div>
+<div class="ci-foot-end">{{template "copyright" .}}</div>
+</div></footer>{{end}}
+
+{{define "hero-cinema"}}<section class="sf-hero ci-hero ci-hero--{{.D.Style}}" id="{{.ID}}">
+{{if .D.Posters}}<div class="ci-wall" aria-hidden="true">{{range .D.Posters}}<img src="{{.}}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="171" height="256">{{end}}</div>{{else if .D.Image}}<img class="ci-hero-img" src="{{.D.Image}}" alt="" fetchpriority="high" decoding="async">{{else}}<div class="ci-hero-glow" aria-hidden="true"></div>{{end}}
+<div class="ci-hero-shade" aria-hidden="true"></div>
+<div class="sf-wrap ci-hero-in">
+{{template "hero-title" .}}
+{{with .D.Subline}}<p class="sf-hero-sub">{{.}}</p>{{end}}
+{{template "hero-actions" .}}
+{{template "hero-badges" .}}
+</div></section>{{end}}
+
+{{define "plans-cinema"}}{{range .D.Groups}}<div class="sf-plan-group" id="cat-{{.Slug}}">{{template "plan-group-head" .}}
+<ul class="sf-plans ci-plans">{{range .Plans}}<li class="sf-plan ci-plan{{if .Featured}} is-featured{{end}}">
+<div class="ci-plan-top">{{with .Badge}}<p class="sf-plan-badge">{{.}}</p>{{end}}<h3 class="sf-plan-name">{{.Name}}</h3>{{with .Tagline}}<p class="sf-plan-tag">{{.}}</p>{{end}}</div>
+<div class="ci-plan-stub">{{template "plan-price" .}}</div>
+{{template "plan-points" .}}
+<a class="sf-btn {{if .Featured}}sf-btn--primary{{else}}sf-btn--ghost{{end}} sf-btn--block" href="{{.Href}}" data-track="package" data-item="{{.Name}}"{{if .Pass}} data-pass{{end}} rel="nofollow{{if .Ext}} noopener{{end}}">{{.Buy}}</a>
+{{if .First}}<p class="sf-fine">{{.FirstNote}}</p>{{end}}
+</li>{{end}}</ul></div>{{end}}{{end}}
+
+{{/* ================= clean: light, white cards, soft shadows ================= */}}
+
+{{define "layout-clean"}}{{template "notice" .}}
+<header class="sf-head cl-head"><div class="sf-wrap cl-head-in">
+{{template "brand" .}}
+{{template "nav-toggle" .}}
+<nav class="sf-nav cl-nav" aria-label="{{.T "menu"}}"><ul>{{template "nav-items" .}}<li class="cl-nav-account"><a href="{{.Account}}" rel="nofollow">{{.T "sign_in"}}</a></li></ul>
+<div class="sf-nav-side">{{template "langs" .}}<a class="sf-btn sf-btn--primary sf-btn--sm" href="{{.BuyHref}}">{{.T "get_started"}}</a></div></nav>
+</div></header>
+<main id="main">{{template "content" .}}</main>
+<footer class="sf-foot cl-foot"><div class="sf-wrap">
+<div class="cl-foot-top">{{template "brand" .}}{{with .Tagline}}<p>{{.}}</p>{{end}}<a class="sf-btn sf-btn--ghost sf-btn--sm" href="{{.BuyHref}}">{{.T "see_plans"}}</a></div>
+<div class="cl-foot-cols">
+<nav aria-label="{{.T "foot_pages"}}"><h2>{{.T "foot_pages"}}</h2>{{template "foot-pages" .}}</nav>
+<div><h2>{{.T "foot_support"}}</h2>{{template "foot-support" .}}</div>
+{{if .Legal}}<nav aria-label="{{.T "foot_legal"}}"><h2>{{.T "foot_legal"}}</h2>{{template "foot-legal" .}}</nav>{{end}}
+</div>
+<div class="cl-foot-end">{{template "copyright" .}}{{template "langs" .}}</div>
+</div></footer>{{end}}
+
+{{define "hero-clean"}}<section class="sf-hero cl-hero cl-hero--{{.D.Style}}" id="{{.ID}}"><div class="sf-wrap cl-hero-in">
+<div class="cl-hero-text">
+{{template "hero-badges" .}}
+{{template "hero-title" .}}
+{{with .D.Subline}}<p class="sf-hero-sub">{{.}}</p>{{end}}
+{{template "hero-actions" .}}
+{{with .D.From}}<p class="cl-hero-from">{{$.V.T "from_price" "price" .Text}}</p>{{end}}
+</div>
+<div class="cl-hero-art" aria-hidden="true">{{if .D.Image}}<img src="{{.D.Image}}" alt="" fetchpriority="high" decoding="async">{{else}}<div class="cl-screen">{{if .D.Posters}}{{range .D.Posters}}<img src="{{.}}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="114" height="171">{{end}}{{else}}<span></span><span></span><span></span><span></span><span></span><span></span>{{end}}</div><div class="cl-screen-foot"></div>{{end}}</div>
+</div></section>{{end}}
+
+{{define "plans-clean"}}{{range .D.Groups}}<div class="sf-plan-group" id="cat-{{.Slug}}">{{template "plan-group-head" .}}
+<ul class="sf-plans cl-plans">{{range .Plans}}<li class="sf-plan cl-plan{{if .Featured}} is-featured{{end}}">
+{{with .Badge}}<p class="sf-plan-badge">{{.}}</p>{{end}}
+<h3 class="sf-plan-name">{{.Name}}</h3>{{with .Tagline}}<p class="sf-plan-tag">{{.}}</p>{{end}}
+{{template "plan-price" .}}
+<a class="sf-btn {{if .Featured}}sf-btn--primary{{else}}sf-btn--soft{{end}} sf-btn--block" href="{{.Href}}" data-track="package" data-item="{{.Name}}"{{if .Pass}} data-pass{{end}} rel="nofollow{{if .Ext}} noopener{{end}}">{{.Buy}}</a>
+{{template "plan-points" .}}
+{{if .First}}<p class="sf-fine">{{.FirstNote}}</p>{{end}}
+</li>{{end}}</ul></div>{{end}}{{end}}
+
+{{/* ================= bold: blocks of colour, heavy type, the price as the picture ================= */}}
+
+{{define "layout-bold"}}{{template "notice" .}}
+<header class="sf-head bo-head"><div class="bo-head-in">
+<div class="bo-brand">{{template "brand" .}}</div>
+{{template "nav-toggle" .}}
+<nav class="sf-nav bo-nav" aria-label="{{.T "menu"}}"><ul>{{template "nav-items" .}}</ul>
+<div class="sf-nav-side">{{template "langs" .}}<a class="sf-link" href="{{.Account}}" rel="nofollow">{{.T "sign_in"}}</a></div></nav>
+<a class="bo-head-cta" href="{{.BuyHref}}">{{.T "see_plans"}}{{icon "arrow"}}</a>
+</div></header>
+<main id="main">{{template "content" .}}</main>
+<footer class="sf-foot bo-foot">
+<div class="bo-foot-call"><div class="sf-wrap"><p>{{.Name}}</p><a class="sf-btn sf-btn--primary sf-btn--lg" href="{{.BuyHref}}">{{.T "see_plans"}}{{icon "arrow"}}</a></div></div>
+<div class="sf-wrap bo-foot-cols">
+<nav aria-label="{{.T "foot_pages"}}"><h2>{{.T "foot_pages"}}</h2>{{template "foot-pages" .}}</nav>
+<div><h2>{{.T "foot_support"}}</h2>{{template "foot-support" .}}</div>
+{{if .Legal}}<nav aria-label="{{.T "foot_legal"}}"><h2>{{.T "foot_legal"}}</h2>{{template "foot-legal" .}}</nav>{{end}}
+<div class="bo-foot-about">{{with .Tagline}}<p>{{.}}</p>{{end}}{{template "copyright" .}}</div>
+</div></footer>{{end}}
+
+{{define "hero-bold"}}<section class="sf-hero bo-hero bo-hero--{{.D.Style}}" id="{{.ID}}">
+<div class="bo-hero-main">
+{{template "hero-title" .}}
+{{with .D.Subline}}<p class="sf-hero-sub">{{.}}</p>{{end}}
+{{template "hero-actions" .}}
+</div>
+<div class="bo-hero-side">{{if .D.Image}}<img src="{{.D.Image}}" alt="" fetchpriority="high" decoding="async">{{end}}
+{{with .D.From}}<p class="bo-hero-price"><span class="bo-hero-price-from">{{$.V.T "from"}}</span><span class="sf-vh">{{.Text}}</span><span class="bo-hero-price-num" aria-hidden="true">{{if .Before}}<small>{{.Sign}}</small>{{end}}{{.Whole}}{{with .Frac}}<small>{{$.D.From.Sep}}{{.}}</small>{{end}}{{if not .Before}}<small>&nbsp;{{.Sign}}</small>{{end}}</span></p>{{end}}
+{{with .D.Badges}}<ul class="bo-hero-tags">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+</div></section>{{end}}
+
+{{define "plans-bold"}}{{range .D.Groups}}<div class="sf-plan-group" id="cat-{{.Slug}}">{{template "plan-group-head" .}}
+<ul class="sf-plans bo-plans">{{range .Plans}}<li class="sf-plan bo-plan{{if .Featured}} is-featured{{end}}">
+<div class="bo-plan-head"><h3 class="sf-plan-name">{{.Name}}</h3>{{with .Badge}}<p class="sf-plan-badge">{{.}}</p>{{end}}</div>
+{{template "plan-price" .}}
+{{with .Tagline}}<p class="sf-plan-tag">{{.}}</p>{{end}}
+{{template "plan-points" .}}
+<a class="sf-btn sf-btn--primary sf-btn--block" href="{{.Href}}" data-track="package" data-item="{{.Name}}"{{if .Pass}} data-pass{{end}} rel="nofollow{{if .Ext}} noopener{{end}}">{{.Buy}}{{icon "arrow"}}</a>
+{{if .First}}<p class="sf-fine">{{.FirstNote}}</p>{{end}}
+</li>{{end}}</ul></div>{{end}}{{end}}
+
+{{/* ================= minimal: one column of text, a price list instead of cards ================= */}}
+
+{{define "layout-minimal"}}{{template "notice" .}}
+<header class="sf-head mi-head"><div class="sf-wrap sf-wrap--text">
+<div class="mi-head-top">{{template "brand" .}}<div class="mi-head-side">{{template "langs" .}}<a class="sf-link" href="{{.Account}}" rel="nofollow">{{.T "sign_in"}}</a></div></div>
+<nav class="mi-nav" aria-label="{{.T "menu"}}"><ul><li><a href="{{.HomeHref}}">{{.T "nav_home"}}</a></li>{{template "nav-items" .}}</ul></nav>
+</div></header>
+<main id="main">{{template "content" .}}</main>
+<footer class="sf-foot mi-foot"><div class="sf-wrap sf-wrap--text">
+{{with .Tagline}}<p class="mi-foot-about">{{.}}</p>{{end}}
+<nav class="mi-foot-links" aria-label="{{.T "foot_pages"}}">{{template "foot-pages" .}}{{template "foot-legal" .}}</nav>
+{{template "foot-support" .}}
+{{template "copyright" .}}
+</div></footer>{{end}}
+
+{{define "hero-minimal"}}<section class="sf-hero mi-hero" id="{{.ID}}"><div class="sf-wrap sf-wrap--text">
+{{template "hero-title" .}}
+{{with .D.Subline}}<p class="sf-hero-sub">{{.}}</p>{{end}}
+<p class="mi-hero-actions"><a class="mi-cta" href="{{.D.Href}}"{{if .D.Test}} data-ab="{{.D.Test}}:{{.D.Variant}}"{{end}}>{{.D.CTA}}{{icon "arrow"}}</a>{{with .D.Try}}<a class="mi-cta mi-cta--quiet" href="{{.}}" data-track="trial" rel="nofollow">{{$.V.T "try_free"}}</a>{{end}}</p>
+{{with .D.Badges}}<p class="mi-hero-notes">{{range $i, $b := .}}{{if $i}} · {{end}}{{$b}}{{end}}</p>{{end}}
+{{if and .D.Image (eq .D.Style "image")}}<figure class="mi-hero-fig"><img src="{{.D.Image}}" alt="" fetchpriority="high" decoding="async"></figure>{{end}}
+</div></section>{{end}}
+
+{{define "plans-minimal"}}{{range .D.Groups}}<div class="sf-plan-group" id="cat-{{.Slug}}">{{template "plan-group-head" .}}
+<ul class="mi-plans">{{range .Plans}}<li class="sf-plan mi-plan{{if .Featured}} is-featured{{end}}">
+<div class="mi-plan-what"><h3 class="sf-plan-name">{{.Name}}{{with .Badge}} <span class="sf-plan-badge">{{.}}</span>{{end}}</h3>
+<p class="mi-plan-facts">{{.Term}}{{with .Conns}} · {{.}}{{end}}{{with .Channels}} · {{.}}{{end}}</p>
+{{with .Tagline}}<p class="sf-plan-tag">{{.}}</p>{{end}}{{with .Features}}<p class="mi-plan-more">{{range $i, $f := .}}{{if $i}}, {{end}}{{$f}}{{end}}</p>{{end}}
+{{if .First}}<p class="sf-fine">{{.FirstNote}}</p>{{end}}</div>
+<div class="mi-plan-buy">{{template "plan-price" .}}<a class="mi-cta" href="{{.Href}}" data-track="package" data-item="{{.Name}}"{{if .Pass}} data-pass{{end}} rel="nofollow{{if .Ext}} noopener{{end}}">{{.Buy}}{{icon "arrow"}}</a></div>
+</li>{{end}}</ul></div>{{end}}{{end}}
+
+{{/* ================= sports: match-day energy, slanted shapes, a strip above the menu ================= */}}
+
+{{define "layout-sports"}}{{template "notice" .}}
+{{if .Ticker}}<div class="sp-strip"><div class="sf-wrap"><ul>{{range .Ticker}}<li>{{.}}</li>{{end}}</ul><a href="{{.Account}}" rel="nofollow">{{.T "sign_in"}}</a></div></div>{{end}}
+<header class="sf-head sp-head"><div class="sf-wrap sp-head-in">
+<div class="sp-brand">{{template "brand" .}}</div>
+{{template "nav-toggle" .}}
+<nav class="sf-nav sp-nav" aria-label="{{.T "menu"}}"><ul>{{template "nav-items" .}}</ul>
+<div class="sf-nav-side">{{template "langs" .}}{{if not .Ticker}}<a class="sf-link" href="{{.Account}}" rel="nofollow">{{.T "sign_in"}}</a>{{end}}<a class="sf-btn sf-btn--primary sf-btn--sm" href="{{.BuyHref}}">{{.T "see_plans"}}</a></div></nav>
+</div></header>
+<main id="main">{{template "content" .}}</main>
+<footer class="sf-foot sp-foot"><div class="sp-foot-stripes" aria-hidden="true"></div><div class="sf-wrap">
+<div class="sp-foot-cols">
+<div class="sp-foot-about"><div class="sp-brand">{{template "brand" .}}</div>{{with .Tagline}}<p>{{.}}</p>{{end}}</div>
+<nav aria-label="{{.T "foot_pages"}}"><h2>{{.T "foot_pages"}}</h2>{{template "foot-pages" .}}</nav>
+<div><h2>{{.T "foot_support"}}</h2>{{template "foot-support" .}}</div>
+{{if .Legal}}<nav aria-label="{{.T "foot_legal"}}"><h2>{{.T "foot_legal"}}</h2>{{template "foot-legal" .}}</nav>{{end}}
+</div>
+{{template "copyright" .}}
+</div></footer>{{end}}
+
+{{define "hero-sports"}}<section class="sf-hero sp-hero sp-hero--{{.D.Style}}" id="{{.ID}}">
+<div class="sp-hero-art" aria-hidden="true">{{if .D.Image}}<img src="{{.D.Image}}" alt="" fetchpriority="high" decoding="async">{{else if .D.Posters}}<div class="sp-hero-posters">{{range .D.Posters}}<img src="{{.}}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="114" height="171">{{end}}</div>{{else}}<div class="sp-hero-pitch"></div>{{end}}</div>
+<div class="sf-wrap sp-hero-in">
+<div class="sp-hero-text">
+{{template "hero-title" .}}
+{{with .D.Subline}}<p class="sf-hero-sub">{{.}}</p>{{end}}
+{{template "hero-actions" .}}
+</div>
+{{with .D.From}}<p class="sp-hero-score"><span>{{$.V.T "from"}}</span><b>{{.Text}}</b></p>{{end}}
+</div></section>{{end}}
+
+{{define "plans-sports"}}{{range .D.Groups}}<div class="sf-plan-group" id="cat-{{.Slug}}">{{template "plan-group-head" .}}
+<ul class="sf-plans sp-plans">{{range .Plans}}<li class="sf-plan sp-plan{{if .Featured}} is-featured{{end}}">
+<div class="sp-plan-band"><h3 class="sf-plan-name">{{.Name}}</h3>{{with .Badge}}<p class="sf-plan-badge">{{.}}</p>{{end}}</div>
+<div class="sp-plan-body">
+<div class="sp-plan-score">{{template "plan-price" .}}</div>
+{{with .Tagline}}<p class="sf-plan-tag">{{.}}</p>{{end}}
+{{template "plan-points" .}}
+<a class="sf-btn {{if .Featured}}sf-btn--primary{{else}}sf-btn--ghost{{end}} sf-btn--block" href="{{.Href}}" data-track="package" data-item="{{.Name}}"{{if .Pass}} data-pass{{end}} rel="nofollow{{if .Ext}} noopener{{end}}">{{.Buy}}</a>
+{{if .First}}<p class="sf-fine">{{.FirstNote}}</p>{{end}}
+</div></li>{{end}}</ul></div>{{end}}{{end}}
+
+{{/* ================= clarity: the written rules of a shop – white, thin lines, numbered points ================= */}}
+
+{{define "layout-clarity"}}{{template "notice" .}}
+<header class="sf-head cy-head"><div class="sf-wrap cy-head-in">
+{{template "brand" .}}
+{{template "nav-toggle" .}}
+<nav class="sf-nav cy-nav" aria-label="{{.T "menu"}}"><ul>{{template "nav-items" .}}<li class="cy-nav-account"><a href="{{.Account}}" rel="nofollow">{{.T "sign_in"}}</a></li></ul>
+<div class="sf-nav-side">{{template "langs" .}}<a class="sf-btn sf-btn--primary sf-btn--sm" href="{{.BuyHref}}">{{.T "see_plans"}}</a></div></nav>
+</div></header>
+{{$toc := .Contents}}{{if and (eq .Kind "page") (ge (len $toc) 3)}}<div class="cy-doc">
+<nav class="cy-toc" aria-label="{{.T "on_this_page"}}"><p class="cy-toc-head">{{.T "on_this_page"}}</p><ol>{{range $toc}}<li><a href="#{{.ID}}">{{.Head}}</a></li>{{end}}</ol></nav>
+<main id="main">{{template "content" .}}</main>
+</div>{{else}}<main id="main">{{template "content" .}}</main>{{end}}
+<footer class="sf-foot cy-foot"><div class="sf-wrap">
+<div class="cy-foot-top"><div>{{template "brand" .}}{{with .Tagline}}<p>{{.}}</p>{{end}}</div><a class="sf-btn sf-btn--ghost sf-btn--sm" href="{{.BuyHref}}">{{.T "see_plans"}}</a></div>
+<div class="cy-foot-cols">
+<nav aria-label="{{.T "foot_pages"}}"><h2>{{.T "foot_pages"}}</h2>{{template "foot-pages" .}}</nav>
+<div><h2>{{.T "foot_support"}}</h2>{{template "foot-support" .}}</div>
+{{if .Legal}}<nav aria-label="{{.T "foot_legal"}}"><h2>{{.T "foot_legal"}}</h2>{{template "foot-legal" .}}</nav>{{end}}
+</div>
+<div class="cy-foot-end">{{template "copyright" .}}{{template "langs" .}}</div>
+</div></footer>
+{{if ne .Page "pricing"}}<div class="cy-dock" data-cy-dock><a class="sf-btn sf-btn--primary" href="{{.BuyHref}}">{{.T "see_plans"}}</a>{{with .TryHref}}<a class="sf-btn sf-btn--ghost" href="{{.}}" data-track="trial" rel="nofollow">{{$.T "try_free"}}</a>{{end}}</div>{{end}}{{end}}
+
+{{define "hero-clarity"}}<section class="sf-hero cy-hero cy-hero--{{.D.Style}}" id="{{.ID}}"><div class="sf-wrap cy-hero-in">
+<div class="cy-hero-text">
+<p class="cy-kicker">{{.V.Name}}</p>
+{{template "hero-title" .}}
+{{with .D.Subline}}<p class="sf-hero-sub">{{.}}</p>{{end}}
+{{template "hero-actions" .}}
+{{with .D.From}}<p class="cy-from">{{$.V.T "from_price" "price" .Text}}</p>{{end}}
+</div>
+{{if and .D.Image (eq .D.Style "image")}}<figure class="cy-hero-fig"><img src="{{.D.Image}}" alt="" fetchpriority="high" decoding="async"></figure>{{end}}
+{{with .D.Badges}}<ul class="cy-trust">{{range .}}<li>{{icon "check"}}<span>{{.}}</span></li>{{end}}</ul>{{end}}
+</div></section>{{end}}
+
+{{define "plans-clarity"}}{{$s := .}}{{range $g := .D.Groups}}<div class="sf-plan-group" id="cat-{{.Slug}}">{{template "plan-group-head" .}}
+{{if .Terms}}<div class="sf-tabs cy-terms">{{range .Terms}}<input type="radio" class="sf-vh" name="{{$s.ID}}-{{$g.Slug}}" id="{{$s.ID}}-{{.ID}}"{{if .Default}} checked{{end}}><label for="{{$s.ID}}-{{.ID}}">{{.Label}}</label>{{end}}
+{{range .Terms}}<div class="sf-tab-panel" data-term="{{.Key}}"><ul class="sf-plans cy-plans">{{range .Plans}}{{template "plan-clarity" .}}{{end}}</ul></div>{{end}}
+</div>{{else}}<ul class="sf-plans cy-plans">{{range .Plans}}{{template "plan-clarity" .}}{{end}}</ul>{{end}}</div>{{end}}{{end}}
+
+{{define "plan-clarity"}}<li class="sf-plan cy-plan{{if .Featured}} is-featured{{end}}">
+<div class="cy-plan-head"><h3 class="sf-plan-name">{{.Name}}</h3>{{with .Badge}}<p class="sf-plan-badge">{{.}}</p>{{end}}</div>
+{{with .Tagline}}<p class="sf-plan-tag">{{.}}</p>{{end}}
+<div class="cy-plan-price">{{template "plan-price" .}}</div>
+{{template "plan-points" .}}
+<a class="sf-btn {{if .Featured}}sf-btn--primary{{else}}sf-btn--ghost{{end}} sf-btn--block" href="{{.Href}}" data-track="package" data-item="{{.Name}}"{{if .Pass}} data-pass{{end}} rel="nofollow{{if .Ext}} noopener{{end}}">{{.Buy}}</a>
+{{if .First}}<p class="sf-fine">{{.FirstNote}}</p>{{end}}
+</li>{{end}}

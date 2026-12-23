@@ -1,0 +1,273 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, Check, Flag, Heart, Play, RotateCcw, Star } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
+import { Button, SearchInput, cn } from '../components/ui';
+import { prefs, type Episode, type Series, type VodStream, type XC, syncResume } from './api';
+import { IconToggle } from './LiveView';
+import { Video, type Source, type VideoHandle } from './Video';
+import { useShortcuts } from './shortcuts';
+import { PlayerFooter } from './Footer';
+
+type Kind = 'movie' | 'series';
+interface Card { id: number; title: string; year: string; poster: string; rating: number; categories: string[]; added: number }
+
+/** Every category of a title: category_ids (library titles are in several), else its one category_id. */
+const catsOf = (x: VodStream | Series) => (x.category_ids?.length ? x.category_ids.map(String) : [x.category_id]);
+interface Resume { pos: number; dur: number; at: number }
+export type ReportTarget = { kind: 'channel' | 'movie' | 'series' | 'episode'; id: number; name: string };
+
+const PAGE = 60;
+
+const toCard = (k: Kind, x: VodStream | Series): Card => k === 'movie'
+  ? { id: (x as VodStream).stream_id, title: (x as VodStream).title || x.name.replace(/\s*\(\d{4}\)$/, ''), year: (x as VodStream).year || (x.name.match(/\((\d{4})\)$/)?.[1] ?? ''), poster: (x as VodStream).stream_icon, rating: Number(x.rating) || 0, categories: catsOf(x), added: Number((x as VodStream).added) || 0 }
+  : { id: (x as Series).series_id, title: x.name.replace(/\s*\(\d{4}\)$/, ''), year: x.name.match(/\((\d{4})\)$/)?.[1] ?? ((x as Series).releaseDate ?? '').slice(0, 4), poster: (x as Series).cover, rating: Number(x.rating) || 0, categories: catsOf(x), added: Number((x as Series).last_modified) || 0 };
+
+function Poster({ src, title, className }: { src: string; title: string; className?: string }) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <div className={cn('relative aspect-[2/3] overflow-hidden rounded-lg bg-surface-3', className)}>
+      {src && !broken
+        ? <img src={src.replace('/w500/', '/w342/')} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />
+        : <div className="flex size-full items-center justify-center p-3 text-center text-xs font-medium text-muted">{title}</div>}
+    </div>
+  );
+}
+
+export function VodView({ xc, kind, onReport, onRequest }: { xc: XC; kind: Kind; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
+  const { t } = useI18n();
+  const store = useMemo(() => prefs(xc.acc), [xc]);
+  const cats = useQuery({ queryKey: [kind, 'cats', xc.acc.username], queryFn: kind === 'movie' ? xc.vodCategories : xc.seriesCategories, staleTime: 300_000 });
+  const items = useQuery({
+    queryKey: [kind, 'items', xc.acc.username], staleTime: 300_000,
+    queryFn: async () => (kind === 'movie' ? await xc.vod() : await xc.series()).map((x) => toCard(kind, x)),
+  });
+  const [cat, setCat] = useState('all');
+  const [sort, setSort] = useState<'added' | 'title' | 'rating' | 'year'>('added');
+  const [q, setQ] = useState('');
+  const [limit, setLimit] = useState(PAGE);
+  const [open, setOpen] = useState<Card | null>(null);
+  const [favs, setFavs] = useState<number[]>(() => store.get(`fav.${kind}`, []));
+  const resume = store.get<Record<string, Resume>>('resume', {});
+
+  useEffect(() => { setLimit(PAGE); }, [cat, q, sort]);
+  const list = useMemo(() => {
+    let l = items.data ?? [];
+    if (cat === 'fav') l = l.filter((c) => favs.includes(c.id));
+    else if (cat === 'continue') l = l.filter((c) => resume[`${kind}:${c.id}`]);
+    else if (cat !== 'all') l = l.filter((c) => c.categories.includes(cat));
+    const needle = q.trim().toLowerCase();
+    if (needle) l = l.filter((c) => c.title.toLowerCase().includes(needle));
+    const cmp: Record<typeof sort, (a: Card, b: Card) => number> = {
+      added: (a, b) => b.added - a.added, title: (a, b) => a.title.localeCompare(b.title), rating: (a, b) => b.rating - a.rating, year: (a, b) => Number(b.year) - Number(a.year),
+    };
+    return [...l].sort(cmp[sort]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.data, cat, q, sort, favs]);
+
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el) return;
+    const io = new IntersectionObserver((e) => e[0].isIntersecting && setLimit((l) => l + PAGE), { rootMargin: '600px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [list.length]);
+
+  const toggleFav = (id: number) => {
+    const f = favs.includes(id) ? favs.filter((x) => x !== id) : [...favs, id];
+    setFavs(f);
+    store.set(`fav.${kind}`, f);
+  };
+
+  if (open) return <Detail xc={xc} kind={kind} card={open} onBack={() => setOpen(null)} fav={favs.includes(open.id)} onFav={() => toggleFav(open.id)} onReport={onReport} onRequest={onRequest} />;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-2">
+        <select value={cat} onChange={(e) => setCat(e.target.value)} aria-label={t('ui.category')} className="h-9 max-w-64 rounded-md border border-border-strong bg-surface-2 px-2 text-sm text-text">
+          <option value="all">{t('ui.all')} ({items.data?.length ?? 0})</option>
+          <option value="continue">{t('ui.continue_watching')}</option>
+          <option value="fav">{t('ui.favorites')} ({favs.length})</option>
+          {(cats.data ?? []).map((c) => <option key={c.category_id} value={c.category_id}>{c.category_name}</option>)}
+        </select>
+        <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label={t('ui.sort')} className="h-9 rounded-md border border-border-strong bg-surface-2 px-2 text-sm text-text">
+          <option value="added">{t('ui.sort_added')}</option><option value="title">{t('ui.sort_title')}</option>
+          <option value="rating">{t('ui.sort_rating')}</option><option value="year">{t('ui.sort_year')}</option>
+        </select>
+        <SearchInput value={q} onChange={setQ} placeholder={kind === 'movie' ? t('ui.search_movies') : t('ui.search_series')} className="w-full sm:ml-auto sm:w-64" />
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3 lg:p-4">
+        {items.isLoading && <p className="text-sm text-muted">{t('ui.loading')}</p>}
+        {!items.isLoading && list.length === 0 && (
+          <div className="mx-auto max-w-sm py-12 text-center">
+            <p className="text-sm text-muted">{q ? t('ui.nothing_found', { q }) : t('ui.no_streams')}</p>
+            <Button className="mt-3" onClick={onRequest}>{t('ui.request_title')}</Button>
+          </div>
+        )}
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-3 lg:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] lg:gap-4">
+          {list.slice(0, limit).map((c) => {
+            const r = resume[`${kind}:${c.id}`];
+            return (
+              <button key={c.id} type="button" onClick={() => setOpen(c)} className="group text-left">
+                <div className="relative">
+                  <Poster src={c.poster} title={c.title} className="transition-transform group-hover:scale-[1.03] group-focus-visible:ring-2 group-focus-visible:ring-primary" />
+                  {c.rating > 0 && <span className="absolute top-1.5 left-1.5 flex items-center gap-0.5 rounded bg-black/70 px-1 py-0.5 text-[11px] font-semibold text-white"><Star className="size-3 fill-warning text-warning" />{c.rating.toFixed(1)}</span>}
+                  {favs.includes(c.id) && <Heart className="absolute top-1.5 right-1.5 size-4 fill-danger text-danger drop-shadow" />}
+                  {r && r.dur > 0 && <div className="absolute inset-x-1.5 bottom-1.5 h-1 overflow-hidden rounded-full bg-black/60"><div className="h-full bg-primary" style={{ width: `${(100 * r.pos) / r.dur}%` }} /></div>}
+                </div>
+                <div className="mt-1.5 truncate text-[13px] font-medium text-text">{c.title}</div>
+                <div className="text-xs text-muted">{c.year}</div>
+              </button>
+            );
+          })}
+        </div>
+        {limit < list.length && <div ref={sentinel} className="h-10" />}
+        {!items.isLoading && limit >= list.length && <div className="-mx-3 -mb-3 mt-auto pt-8 lg:-mx-4 lg:-mb-4"><PlayerFooter onRequest={onRequest} /></div>}
+      </div>
+    </div>
+  );
+}
+
+function Detail({ xc, kind, card, onBack, fav, onFav, onReport, onRequest }: { xc: XC; kind: Kind; card: Card; onBack: () => void; fav: boolean; onFav: () => void; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
+  const { t } = useI18n();
+  const store = useMemo(() => prefs(xc.acc), [xc]);
+  const movie = useQuery({ queryKey: ['vod-info', card.id], queryFn: () => xc.vodInfo(card.id), enabled: kind === 'movie' });
+  const series = useQuery({ queryKey: ['series-info', card.id], queryFn: () => xc.seriesInfo(card.id), enabled: kind === 'series' });
+  const [src, setSrc] = useState<(Source & { key: string; ep?: Episode }) | null>(null);
+  const [season, setSeason] = useState<string>('');
+  const [resume, setResume] = useState<Record<string, Resume>>(() => store.get('resume', {}));
+  const player = useRef<VideoHandle>(null);
+  useShortcuts({
+    f: () => player.current?.toggleFullscreen(), i: () => player.current?.toggleStats(), ' ': () => player.current?.togglePlay(), k: () => player.current?.togglePlay(),
+    ArrowLeft: () => player.current?.seek(-10), ArrowRight: () => player.current?.seek(10), Escape: () => (src ? setSrc(null) : onBack()),
+  });
+
+  const info = kind === 'movie' ? movie.data?.info : series.data?.info;
+  const backdrop = info?.backdrop_path?.[0];
+  const seasons = Object.keys(series.data?.episodes ?? {}).sort((a, b) => Number(a) - Number(b));
+  const curSeason = season || seasons[0] || '';
+  const episodes = series.data?.episodes?.[curSeason] ?? [];
+  const plot = kind === 'movie' ? (movie.data?.info.plot || movie.data?.info.description) : series.data?.info.plot;
+
+  const saveResume = (key: string, pos: number, dur: number) => {
+    const all = store.get<Record<string, Resume>>('resume', {});
+    if (dur > 0 && pos > dur - 90) { // watched to the end
+      if (all[key]) syncResume(xc, key, null);
+      delete all[key];
+    } else if (pos > 30) {
+      all[key] = { pos, dur, at: Date.now() };
+      syncResume(xc, key, all[key]);
+    }
+    const trimmed = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 200));
+    store.set('resume', trimmed);
+    setResume(trimmed);
+  };
+
+  const playMovie = (fromStart = false) => {
+    const md = movie.data?.movie_data;
+    const key = `movie:${card.id}`;
+    setSrc({ key, url: xc.movieURL(card.id, md?.container_extension ?? 'mkv'), live: false, title: card.title, subtitle: card.year, startAt: fromStart ? 0 : resume[key]?.pos });
+  };
+  const playEpisode = (ep: Episode, fromStart = false) => {
+    const key = `episode:${ep.id}`;
+    setSrc({ key, ep, url: xc.episodeURL(ep.id, ep.container_extension), live: false, title: card.title, subtitle: `S${String(ep.season).padStart(2, '0')}E${String(ep.episode_num).padStart(2, '0')} · ${ep.title}`, startAt: fromStart ? 0 : resume[key]?.pos });
+    // Mark the series as "continue watching".
+    saveResume(`series:${card.id}`, 31, 0);
+  };
+  const nextEpisode = () => {
+    if (!src?.ep) return;
+    const all = seasons.flatMap((s) => series.data?.episodes?.[s] ?? []);
+    const i = all.findIndex((e) => e.id === src.ep!.id);
+    if (i >= 0 && i + 1 < all.length) { setSeason(String(all[i + 1].season)); playEpisode(all[i + 1], true); }
+  };
+  const movieResume = resume[`movie:${card.id}`];
+  // Languages of the file being played (the player may need a remux to start).
+  const trackId = src ? (src.ep ? src.ep.id : card.id) : null;
+  const tracks = useQuery({ queryKey: ['play-tracks', trackId], queryFn: () => xc.tracks(trackId!), enabled: trackId != null, staleTime: 300_000, retry: 1 });
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      {src && (
+        <div className="bg-black">
+          <Video ref={player} src={src} tracks={tracks.isError ? null : tracks.data} onTime={(p, d) => saveResume(src.key, p, d)} onEnded={nextEpisode} className="mx-auto max-h-[78vh]" />
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-2 px-3 py-2">
+            <Button size="sm" variant="ghost" icon={<ArrowLeft />} onClick={() => setSrc(null)} className="text-white hover:bg-white/10">{t('ui.back')}</Button>
+            {src.ep && <Button size="sm" variant="ghost" onClick={nextEpisode} className="text-white hover:bg-white/10">{t('ui.next_episode')} →</Button>}
+            <span className="ml-auto" />
+            <Button size="sm" variant="ghost" icon={<Flag />} className="text-white hover:bg-white/10"
+              onClick={() => onReport(src.ep ? { kind: 'episode', id: Number(src.ep.id), name: `${card.title} ${src.subtitle}` } : { kind: 'movie', id: card.id, name: card.title })}>{t('ui.report_problem')}</Button>
+          </div>
+        </div>
+      )}
+      <div className="relative">
+          {backdrop && <div className="absolute inset-0 h-80 bg-cover bg-center opacity-25" style={{ backgroundImage: `url(${backdrop.replace('/w1280/', '/w780/')})`, maskImage: 'linear-gradient(to bottom, black, transparent)' }} />}
+          <div className="relative mx-auto max-w-5xl p-4 lg:p-6">
+            <Button size="sm" variant="ghost" icon={<ArrowLeft />} onClick={onBack}>{t('ui.back')}</Button>
+            <div className="mt-3 flex flex-col gap-5 sm:flex-row">
+              <Poster src={card.poster} title={card.title} className="w-40 shrink-0 shadow-pop sm:w-52" />
+              <div className="min-w-0 flex-1 space-y-3">
+                <h1 className="text-2xl font-semibold text-text">{card.title}</h1>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
+                  {card.year && <span>{card.year}</span>}
+                  {card.rating > 0 && <span className="flex items-center gap-1"><Star className="size-3.5 fill-warning text-warning" />{card.rating.toFixed(1)}</span>}
+                  {info?.genre && <span>{info.genre}</span>}
+                  {kind === 'movie' && movie.data?.info.duration && <span>{movie.data.info.duration}</span>}
+                </div>
+                {plot && <p className="max-w-2xl text-sm leading-relaxed text-text-2">{plot}</p>}
+                {info?.cast && <p className="text-xs text-muted"><span className="font-medium text-text-2">{t('ui.cast')}:</span> {info.cast}</p>}
+                {kind === 'movie' && movie.data?.info.director && <p className="text-xs text-muted"><span className="font-medium text-text-2">{t('ui.director')}:</span> {movie.data.info.director}</p>}
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {kind === 'movie' && (movieResume
+                    ? <><Button variant="primary" icon={<Play />} onClick={() => playMovie()}>{t('ui.resume_at', { time: fmtMin(movieResume.pos) })}</Button><Button icon={<RotateCcw />} onClick={() => playMovie(true)}>{t('ui.from_start')}</Button></>
+                    : <Button variant="primary" icon={<Play />} loading={movie.isLoading} onClick={() => playMovie()}>{t('ui.play')}</Button>)}
+                  <IconToggle on={fav} label={t('ui.favorite')} onClick={onFav}><Heart /></IconToggle>
+                  <IconToggle label={t('ui.report_problem')} onClick={() => onReport({ kind: kind === 'movie' ? 'movie' : 'series', id: card.id, name: card.title })}><Flag /></IconToggle>
+                </div>
+              </div>
+            </div>
+
+            {kind === 'series' && (
+              <div className="mt-6">
+                <div className="flex gap-1 overflow-x-auto border-b border-border">
+                  {seasons.map((s) => (
+                    <button key={s} type="button" onClick={() => setSeason(s)}
+                      className={cn('shrink-0 border-b-2 px-3 py-2 text-sm', s === curSeason ? 'border-primary font-medium text-primary' : 'border-transparent text-muted hover:text-text')}>{t('ui.season_n', { n: s })}</button>
+                  ))}
+                </div>
+                {series.isLoading && <p className="py-4 text-sm text-muted">{t('ui.loading')}</p>}
+                <ul className="divide-y divide-border">
+                  {episodes.map((ep) => {
+                    const r = resume[`episode:${ep.id}`];
+                    return (
+                      <li key={ep.id}>
+                        <button type="button" onClick={() => playEpisode(ep)} aria-current={src?.ep?.id === ep.id || undefined}
+                          className={cn('flex w-full items-center gap-3 py-2.5 text-left hover:bg-surface-2', src?.ep?.id === ep.id && 'bg-primary-soft')}>
+                          <span className="relative flex aspect-video w-32 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-3">
+                            {ep.info?.movie_image ? <img src={ep.info.movie_image} alt="" loading="lazy" className="size-full object-cover" /> : <Play className="size-5 text-muted" />}
+                            {r && r.dur > 0 && <span className="absolute inset-x-1 bottom-1 h-1 overflow-hidden rounded-full bg-black/60"><span className="block h-full bg-primary" style={{ width: `${(100 * r.pos) / r.dur}%` }} /></span>}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className={cn('block truncate text-sm font-medium', src?.ep?.id === ep.id ? 'text-primary' : 'text-text')}>{ep.episode_num}. {ep.title}</span>
+                            {ep.info?.plot && <span className="line-clamp-2 text-xs text-muted">{ep.info.plot}</span>}
+                          </span>
+                          {ep.info?.duration && <span className="shrink-0 text-xs text-muted">{ep.info.duration}</span>}
+                          {r && r.dur === 0 && <Check className="size-4 text-success" />}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+          </div>
+        </div>
+      <PlayerFooter onRequest={onRequest} />
+    </div>
+  );
+}
+
+const fmtMin = (s: number) => {
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${String(m).padStart(2, '0')} h` : `${m} min`;
+};

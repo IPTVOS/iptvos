@@ -1,0 +1,348 @@
+// Package probe checks a single upstream stream without FFmpeg: it opens one
+// connection, reads a short sample (MPEG-TS) or one segment (HLS), detects
+// codecs, resolution and bitrate, and closes the connection again.
+//
+// Exactly one connection is open at any time (HLS playlists and the segment
+// are fetched one after another, keep-alive is off), so a check never uses
+// more than one slot of a provider line.
+package probe
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Options struct {
+	UserAgent string        // "" = an FFmpeg-like default, as the ingest uses
+	Referer   string        // optional (the channel's, from its playlist)
+	Proxy     *url.URL      // optional HTTP(S)/SOCKS5 proxy
+	Timeout   time.Duration // whole check (default 20s)
+	Sample    time.Duration // MPEG-TS sample length (default 3s)
+	// Dial replaces the plain dialer (nil: net.Dialer), e.g. to keep a check
+	// run for the panel off this machine's own services.
+	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+}
+
+// DefaultUserAgent mirrors FFmpeg's libavformat, which the ingest uses when
+// no user agent is configured.
+const DefaultUserAgent = "Lavf/61.7.100"
+
+type Result struct {
+	OK          bool      `json:"ok"`
+	Error       string    `json:"error,omitempty"`
+	HTTPStatus  int       `json:"http_status,omitempty"`
+	Format      string    `json:"format,omitempty"` // mpegts | hls | mp4 | mkv | unknown
+	LatencyMS   int       `json:"latency_ms"`
+	BitrateKbps int       `json:"bitrate_kbps,omitempty"`
+	Video       string    `json:"video,omitempty"`
+	Audio       []string  `json:"audio,omitempty"`
+	Width       int       `json:"width,omitempty"`
+	Height      int       `json:"height,omitempty"`
+	Variants    int       `json:"variants,omitempty"` // HLS master playlists
+	CheckedAt   time.Time `json:"checked_at"`
+}
+
+type prober struct {
+	client *http.Client
+	ua     string
+	ref    string
+}
+
+func Probe(ctx context.Context, raw string, o Options) Result {
+	res := Result{CheckedAt: time.Now().UTC()}
+	if o.Timeout <= 0 {
+		o.Timeout = 20 * time.Second
+	}
+	if o.Sample <= 0 {
+		o.Sample = 3 * time.Second
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		res.Error = "unsupported URL (only http/https can be checked)"
+		return res
+	}
+	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
+	defer cancel()
+
+	tr := &http.Transport{
+		DisableKeepAlives:     true, // the provider sees the connection end right away
+		ResponseHeaderTimeout: 10 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		MaxConnsPerHost:       1,
+	}
+	if o.Dial != nil {
+		tr.DialContext = o.Dial
+	}
+	if o.Proxy != nil {
+		tr.Proxy = http.ProxyURL(o.Proxy)
+	}
+	defer tr.CloseIdleConnections()
+	p := &prober{client: &http.Client{Transport: tr}, ua: o.UserAgent, ref: o.Referer}
+	if p.ua == "" {
+		p.ua = DefaultUserAgent
+	}
+
+	start := time.Now()
+	resp, err := p.get(ctx, u.String())
+	if err != nil {
+		res.Error = cleanErr(err)
+		return res
+	}
+	defer resp.Body.Close()
+	res.LatencyMS = int(time.Since(start).Milliseconds())
+	res.HTTPStatus = resp.StatusCode
+	if resp.StatusCode != http.StatusOK {
+		res.Error = "HTTP " + resp.Status
+		return res
+	}
+
+	br := bufio.NewReaderSize(resp.Body, 64<<10)
+	head, _ := br.Peek(1024)
+	switch {
+	case bytes.Contains(head, []byte("#EXTM3U")):
+		res.Format = "hls"
+		p.hls(ctx, br, resp.Request.URL, &res)
+	case syncOffset(head) >= 0:
+		res.Format = "mpegts"
+		p.mpegts(ctx, br, o.Sample, &res)
+	case len(head) >= 8 && string(head[4:8]) == "ftyp":
+		res.Format, res.OK = "mp4", true
+	case len(head) >= 4 && bytes.Equal(head[:4], []byte{0x1A, 0x45, 0xDF, 0xA3}):
+		res.Format, res.OK = "mkv", true
+	default:
+		res.Format = "unknown"
+		res.Error = "no playable data (content type " + resp.Header.Get("Content-Type") + ")"
+	}
+	return res
+}
+
+func (p *prober) get(ctx context.Context, u string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", p.ua)
+	if p.ref != "" {
+		req.Header.Set("Referer", p.ref)
+	}
+	req.Header.Set("Accept", "*/*")
+	return p.client.Do(req)
+}
+
+func cleanErr(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err.Error()
+	}
+	return err.Error()
+}
+
+// mpegts samples a continuous TS stream for d (or 6 MB) and analyzes it.
+func (p *prober) mpegts(ctx context.Context, r io.Reader, d time.Duration, res *Result) {
+	var buf bytes.Buffer
+	start := time.Now()
+	chunk := make([]byte, 32<<10)
+	for time.Since(start) < d && buf.Len() < 6<<20 && ctx.Err() == nil {
+		n, err := r.Read(chunk)
+		buf.Write(chunk[:n])
+		if err != nil {
+			break
+		}
+	}
+	elapsed := time.Since(start).Seconds()
+	if buf.Len() < 188*10 {
+		res.Error = "stream sent almost no data"
+		return
+	}
+	if elapsed > 0.5 {
+		res.BitrateKbps = int(float64(buf.Len()) * 8 / elapsed / 1000)
+	}
+	info := analyzeTS(buf.Bytes())
+	info.apply(res)
+	res.OK = res.Video != "" || len(res.Audio) > 0
+	if !res.OK {
+		res.Error = "no audio or video tracks found"
+	}
+}
+
+type variant struct {
+	uri       string
+	bandwidth int
+	w, h      int
+}
+
+// hls resolves a master playlist to its best variant, then downloads the
+// newest complete segment and analyzes it. Requests run strictly in sequence.
+func (p *prober) hls(ctx context.Context, r io.Reader, base *url.URL, res *Result) {
+	body, _ := io.ReadAll(io.LimitReader(r, 2<<20))
+	variants, segs := parsePlaylist(string(body))
+	if len(variants) > 0 {
+		res.Variants = len(variants)
+		best := variants[0]
+		for _, v := range variants[1:] {
+			if v.bandwidth > best.bandwidth {
+				best = v
+			}
+		}
+		res.Width, res.Height = best.w, best.h
+		vu, err := base.Parse(best.uri)
+		if err != nil {
+			res.Error = "bad variant URL"
+			return
+		}
+		resp, err := p.get(ctx, vu.String())
+		if err != nil {
+			res.Error = cleanErr(err)
+			return
+		}
+		body, _ = io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			res.Error = "variant playlist: HTTP " + resp.Status
+			return
+		}
+		base = resp.Request.URL
+		_, segs = parsePlaylist(string(body))
+	}
+	if len(segs) == 0 {
+		res.Error = "playlist has no segments"
+		return
+	}
+	// The newest segment can still be incomplete on some origins; take the one before.
+	seg := segs[len(segs)-1]
+	if len(segs) > 2 {
+		seg = segs[len(segs)-2]
+	}
+	su, err := base.Parse(seg.uri)
+	if err != nil {
+		res.Error = "bad segment URL"
+		return
+	}
+	resp, err := p.get(ctx, su.String())
+	if err != nil {
+		res.Error = cleanErr(err)
+		return
+	}
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		res.Error = "segment: HTTP " + resp.Status
+		return
+	}
+	if seg.dur > 0 {
+		res.BitrateKbps = int(float64(len(data)) * 8 / seg.dur / 1000)
+	}
+	if syncOffset(data) < 0 {
+		// fMP4 / CMAF segments: reachable and non-empty is all we verify.
+		res.OK = len(data) > 0
+		if !res.OK {
+			res.Error = "empty segment"
+		}
+		return
+	}
+	info := analyzeTS(data)
+	w, h := res.Width, res.Height
+	info.apply(res)
+	if res.Width == 0 {
+		res.Width, res.Height = w, h
+	}
+	res.OK = res.Video != "" || len(res.Audio) > 0
+	if !res.OK {
+		res.Error = "no audio or video tracks found"
+	}
+}
+
+type segment struct {
+	uri string
+	dur float64
+}
+
+func parsePlaylist(s string) (variants []variant, segs []segment) {
+	var pendingVar *variant
+	var pendingDur float64
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, "#EXT-X-STREAM-INF:"):
+			v := variant{}
+			attrs := line[len("#EXT-X-STREAM-INF:"):]
+			for _, kv := range splitAttrs(attrs) {
+				k, val, _ := strings.Cut(kv, "=")
+				switch k {
+				case "BANDWIDTH":
+					v.bandwidth, _ = strconv.Atoi(val)
+				case "RESOLUTION":
+					ws, hs, _ := strings.Cut(val, "x")
+					v.w, _ = strconv.Atoi(ws)
+					v.h, _ = strconv.Atoi(hs)
+				}
+			}
+			pendingVar = &v
+		case strings.HasPrefix(line, "#EXTINF:"):
+			d, _, _ := strings.Cut(line[len("#EXTINF:"):], ",")
+			pendingDur, _ = strconv.ParseFloat(strings.TrimSpace(d), 64)
+		case strings.HasPrefix(line, "#"):
+		default:
+			if pendingVar != nil {
+				pendingVar.uri = line
+				variants = append(variants, *pendingVar)
+				pendingVar = nil
+			} else {
+				segs = append(segs, segment{uri: line, dur: pendingDur})
+				pendingDur = 0
+			}
+		}
+	}
+	return variants, segs
+}
+
+// splitAttrs splits an HLS attribute list on commas outside quotes.
+func splitAttrs(s string) []string {
+	var out []string
+	inQ, start := false, 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '"':
+			inQ = !inQ
+		case ',':
+			if !inQ {
+				out = append(out, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	return append(out, s[start:])
+}
+
+// Summary is a short human-readable line, e.g. "H.264 1920×1080 · AAC · 5.2 Mbit/s".
+func (r Result) Summary() string {
+	var parts []string
+	if r.Video != "" {
+		v := r.Video
+		if r.Width > 0 {
+			v += fmt.Sprintf(" %d×%d", r.Width, r.Height)
+		}
+		parts = append(parts, v)
+	}
+	if len(r.Audio) > 0 {
+		parts = append(parts, strings.Join(r.Audio, "+"))
+	}
+	if r.BitrateKbps > 0 {
+		parts = append(parts, fmt.Sprintf("%.1f Mbit/s", float64(r.BitrateKbps)/1000))
+	}
+	return strings.Join(parts, " · ")
+}
