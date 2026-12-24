@@ -34,6 +34,12 @@ Pay container to verify authenticated store access as well. Setup waits
 for this check before issuing a pairing code. Updates do not issue codes.
 This check does not verify external DNS, certificates or blockchain access.
 
+The container runs as UID 1000 to match Bitcart's plugin directory owner.
+Keep the data directory private (0700). After a restore, verify ownership
+and run the readiness check before reopening access. For a detached,
+pinned Bitcart Docker checkout use `./update.sh --skip-git-pull` to refresh
+images at the current revision.
+
 | | |
 | --- | --- |
 | Update Bitcart | `cd /opt/iptvos-pay/bitcart-docker && ./update.sh` |

@@ -7,6 +7,9 @@ services:
     pull_policy: build
     build:
       context: ./plugins/docker/iptvos-pay/src
+    # Bitcart assigns its plugin tree to UID 1000 at startup. Match the
+    # owner of the private data directory without granting DAC_OVERRIDE.
+    user: "1000:1000"
     read_only: true
     cap_drop:
       - ALL
