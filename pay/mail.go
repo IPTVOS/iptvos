@@ -423,7 +423,7 @@ func (s *server) paymentAlerts(rec payRecord, id string, v *paymentView) {
 			state += " (review required)"
 		}
 		body := "Invoice " + id + " is now " + state + ". Open your 11Pay console to review the payment before fulfilling the order.\r\n" + s.console.Origin + "/console/#invoices"
-		if err := s.enqueueLetter(hash(id+"/"+securityKey(m.User)+"/"+v.Status+"/"+v.Paid), "", s.now().Add(24*time.Hour), letter{To: sec.Email, Subject: "11Pay payment update", Text: body, Recipient: securityKey(m.User), Store: rec.Store, Status: v.Status, Exception: rec.Exception, Refunded: rec.Refunded}); err != nil {
+		if err := s.enqueueLetter(hash(id+"/"+securityKey(m.User)+"/"+v.Status+"/"+v.Paid+"/"+rec.Exception+"/"+fmt.Sprint(rec.Refunded)), "", s.now().Add(24*time.Hour), letter{To: sec.Email, Subject: "11Pay payment update", Text: body, Recipient: securityKey(m.User), Store: rec.Store, Status: v.Status, Exception: rec.Exception, Refunded: rec.Refunded}); err != nil {
 			s.logAction("", rec.Store, "queue payment notification", "Failed")
 		}
 	}
