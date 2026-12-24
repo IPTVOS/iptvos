@@ -3,6 +3,7 @@ module github.com/IPTVOS/iptvos/pay
 go 1.27
 
 require (
+	github.com/btcsuite/btcd/btcutil v1.2.0
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/pquerna/otp v1.5.0
 	golang.org/x/crypto v0.62.0

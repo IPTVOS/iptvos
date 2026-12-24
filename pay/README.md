@@ -220,3 +220,17 @@ all changes. The paid filter selects paid invoices. Final selects paid,
 expired or failed invoices. Review selects exceptions, failures and refunds.
 Webhook payloads remain payment.updated with a payment ID. Fetch the
 invoice for current status before processing an order.
+
+### Manual refunds
+
+From a paid invoice record a refund request. Open it in **Refunds** and
+select **Request address**. Privately share the 24-hour link with the buyer.
+The buyer can submit a lowercase native SegWit v0 or v1 receiving address once.
+Verify the buyer, amount, receiving address and network independently before
+using your own wallet. The link alone is not proof of identity. No payout
+is submitted by 11Pay. A reported transaction ID is a merchant record.
+
+Revoke the link to correct a mistake. The active request clears the encrypted
+address on revocation, recording a transfer, expiry or closure during cleanup.
+Old journal records and backups can retain encrypted copies. Protect them
+with the same controls as the service secrets. An expired link must be reissued.

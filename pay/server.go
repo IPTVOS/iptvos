@@ -60,6 +60,7 @@ type webhook struct {
 }
 
 type payStore struct {
+	Claims       map[string]claim `json:"claims,omitempty"`
 	Integrations []integration    `json:"integrations,omitempty"`
 	Discounts    []promotion      `json:"discounts,omitempty"`
 	Parent       string           `json:"parent,omitempty"`
@@ -86,6 +87,7 @@ type pairing struct {
 }
 
 type payRecord struct {
+	Coin          string   `json:"coin,omitempty"`
 	Receipt       *receipt `json:"receipt,omitempty"`
 	Sale          *sale    `json:"sale,omitempty"`
 	UpstreamOrder string   `json:"upstream_order,omitempty"`
@@ -613,7 +615,7 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale) (any, er
 	if err != nil {
 		return nil, err
 	}
-	rec = payRecord{Receipt: receiptFor(&v), Sale: line, UpstreamOrder: upstreamOrder, Exception: v.Exception, Refunded: v.Status == "refunded", Amount: out.Amount, Currency: out.Currency, Created: s.now().Unix(), Store: st.ID, Order: in.OrderID, Hash: h, Seen: out.Status + " " + out.Paid}
+	rec = payRecord{Coin: detail(&v, nil, payRecord{}).Coin, Receipt: receiptFor(&v), Sale: line, UpstreamOrder: upstreamOrder, Exception: v.Exception, Refunded: v.Status == "refunded", Amount: out.Amount, Currency: out.Currency, Created: s.now().Unix(), Store: st.ID, Order: in.OrderID, Hash: h, Seen: out.Status + " " + out.Paid}
 	if err := s.j.putIndexed("pay/"+v.ID, rec, k, v.ID); err != nil {
 		return nil, err
 	}
@@ -680,6 +682,10 @@ func (s *server) recordUpdate(id string, rec payRecord, source *bcInvoice, v *pa
 	refunded := source.Status == "refunded"
 	changed := rec.Exception != source.Exception || rec.Refunded != refunded
 	notifyChange := changed
+	if coin := detail(source, nil, payRecord{}).Coin; coin != "" && rec.Coin != coin {
+		rec.Coin = coin
+		changed = true
+	}
 	next := receiptFor(source)
 	if source.TxHashes != nil && ((next == nil) != (rec.Receipt == nil) || next != nil && rec.Receipt != nil && *next != *rec.Receipt) {
 		rec.Receipt = next

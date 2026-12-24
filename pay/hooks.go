@@ -222,6 +222,7 @@ func (s *server) run(ctx context.Context) {
 		if s.now().Sub(last) >= time.Minute {
 			last = s.now()
 			s.sweep(ctx)
+			s.cleanupClaims()
 		}
 		s.deliver(ctx)
 	}

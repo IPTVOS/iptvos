@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Refund request · 11Pay</title>
+    <link rel="icon" href="favicon.svg" />
+    <link rel="stylesheet" href="app.css" />
+    <script defer src="refund.js"></script>
+  </head>
+  <body class="buyer">
+    <main class="card pad section">
+      <img src="logo.svg" width="118" alt="11Pay" />
+      <p id="seller"></p>
+      <h1>Refund request</h1>
+      <h2 id="value"></h2>
+      <p id="status" role="status">Checking request…</p>
+      <form hidden autocomplete="off">
+        <label
+          >Public receiving address<input
+            name="address"
+            required
+            spellcheck="false"
+            maxlength="90"
+            autocapitalize="none"
+        /></label>
+        <label
+          >Repeat address<input
+            name="repeat"
+            required
+            spellcheck="false"
+            maxlength="90"
+            autocapitalize="none"
+        /></label>
+        <p>
+          Use your own lowercase native SegWit address. Never enter a recovery
+          phrase or private key. Contact the seller directly to correct a saved
+          address.
+        </p>
+        <button class="btn primary" type="submit">Submit address</button>
+      </form>
+      <p class="error" role="alert"></p>
+      <p class="muted">
+        The seller sends the refund manually. A recorded transfer is a seller
+        report. Verify receipt in your wallet.
+      </p>
+    </main>
+  </body>
+</html>

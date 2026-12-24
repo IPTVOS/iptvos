@@ -74,6 +74,9 @@ func configuredConsole(dir string, live bool, cfg config) (*console, error) {
 	} else if c.AllowSetup || (c.Network != "" && c.Network != "testnet") {
 		return nil, errors.New("invalid testnet console settings")
 	}
+	if !live {
+		c.Network = "testnet"
+	}
 	c.mail, err = loadMailer(dir)
 	if err != nil {
 		return nil, err
@@ -114,7 +117,7 @@ func loadConsole(file string) (*console, error) {
 }
 func (c *console) mount(s *server, m *http.ServeMux) {
 	routes := http.NewServeMux()
-	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "reports.js": "text/javascript", "buyer.js": "text/javascript", "buyer.html": "text/html; charset=utf-8", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
+	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "reports.js": "text/javascript", "buyer.js": "text/javascript", "buyer.html": "text/html; charset=utf-8", "refund.html": "text/html; charset=utf-8", "refund.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
 		body, err := web.ReadFile("console/" + file)
 		if err != nil {
 			panic(err)
@@ -166,6 +169,8 @@ func decodeConsole(r *http.Request, v any) error {
 }
 func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (out any, result error) {
 	switch r.PathValue("action") {
+	case "claim-status", "claim-submit":
+		return c.claim(s, r, "")
 	case "buyer-quote", "buyer-confirm":
 		return s.buyer(r)
 	case "access-options":
@@ -214,7 +219,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, err
 	}
 	switch action {
-	case "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
+	case "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -224,6 +229,11 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		}()
 	}
 	switch action {
+	case "claim-view", "claim-link", "claim-revoke":
+		if user.Role != "merchant" {
+			return nil, errNotFound
+		}
+		return c.claim(s, r, user.Store)
 	case "invite", "resume-user", "suspend-user", "cancel-invite", "change-role":
 		return c.managePeople(s, user, principal, r)
 	case "verify-email", "payment-alerts":

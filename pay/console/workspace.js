@@ -983,8 +983,77 @@ async function workspaceAction(action, id) {
       await navigator.clipboard.writeText($("#draft").value);
       toast("Draft copied");
       break;
+    case "confirm-revoke-claim":
+      modal(
+        "Revoke refund request",
+        message(
+          "Remove destination",
+          "This invalidates the link and removes the saved receiving address from the current request.",
+        ) + button("claim-revoke", "Revoke & clear", "btn", id),
+      );
+      break;
+    case "claim-link":
+    case "claim-revoke": {
+      const scope = data;
+      const result = await api(action, { invoice: id });
+      if (scope !== data || root.inert || !dialog.open) return true;
+      if (action === "claim-link")
+        modal(
+          "Private refund request",
+          message(
+            "Shown once",
+            "Share directly with the buyer. This link expires in 24 hours and replaces earlier links.",
+          ) +
+            '<textarea aria-label="Refund link" readonly rows="4">' +
+            esc(result.link) +
+            "</textarea>" +
+            button("copy-invite", "Copy link", "btn primary"),
+        );
+      else {
+        dialog.close();
+        toast("Link revoked. Saved destination removed.");
+      }
+      break;
+    }
     case "refund": {
       const x = data.refunds?.find((v) => v.Invoice === id);
+      const scope = data;
+      const claim =
+        x && !x.Transaction ? await api("claim-view", { invoice: id }) : null;
+      if (scope !== data || root.inert) return true;
+      if (claim?.closed) {
+        modal(
+          "Refund unavailable",
+          message(
+            "Check payment status",
+            "This payment is no longer eligible for this refund.",
+          ) +
+            (claim.open
+              ? button("confirm-revoke-claim", "Revoke & clear", "link", id)
+              : ""),
+        );
+        return true;
+      }
+      const request = !claim
+        ? ""
+        : (claim.address
+            ? message(
+                "Verify with the buyer",
+                "Independently confirm the address, network and amount before sending from your wallet. A private link does not prove buyer identity.",
+                "warn",
+              ) +
+              '<code class="secret">' +
+              esc(claim.address) +
+              "</code>"
+            : button(
+                "claim-link",
+                claim.open ? "Replace private link" : "Request address",
+                "btn",
+                id,
+              )) +
+          (claim.open || claim.address
+            ? button("confirm-revoke-claim", "Revoke & clear", "link", id)
+            : "");
       const info = hidden("invoice", id) + line("Invoice", id);
       modal(
         "Manual refund",
@@ -995,6 +1064,7 @@ async function workspaceAction(action, id) {
               line("Value", x.Amount + " " + x.Currency) +
               line("Network", x.Coin) +
               line("Reason", x.Reason || "—") +
+              request +
               (x.Transaction
                 ? line("Reported transaction", x.Transaction)
                 : submit(
@@ -1017,7 +1087,10 @@ async function workspaceAction(action, id) {
                     selected.amount,
                     'required type="number" step="0.01" min="0.01"',
                   ) +
-                  '<label>Refund network<select name="coin"><option>BTC</option><option>LTC</option></select></label>' +
+                  (["BTC", "LTC"].includes(selected.coin)
+                    ? line("Refund network", selected.coin) +
+                      hidden("coin", selected.coin)
+                    : '<label>Refund network<select name="coin" required><option value="">Select payment network</option><option>BTC</option><option>LTC</option></select></label>') +
                   field("Reason", "reason", "", "maxlength=240"),
                 "Save refund request",
               )),

@@ -295,12 +295,16 @@ func (s *server) refund(st payStore, r *http.Request) (any, error) {
 			if v.Transaction != "" || len(in.Transaction) != 64 || err != nil {
 				return bad("transaction", "Enter the 64-character transaction ID for an open refund.")
 			}
+			if v, ok := cur.Claims[in.Invoice]; ok {
+				v.Cipher = nil
+				cur.Claims[in.Invoice] = v
+			}
 			cur.Refunds[i].Transaction = in.Transaction
 			cur.Refunds[i].Recorded = s.now()
 			return nil
 		}
-		if !validPrice(in.Amount) || !validPrice(rec.Amount) || len(in.Reason) > 240 || in.Transaction != "" || (in.Coin != "BTC" && in.Coin != "LTC") {
-			return bad("refund", "Check the refund amount, network and reason.")
+		if receiptCoin(rec) != "" && !strings.EqualFold(receiptCoin(rec), in.Coin) || !validPrice(in.Amount) || !validPrice(rec.Amount) || len(in.Reason) > 240 || in.Transaction != "" || (in.Coin != "BTC" && in.Coin != "LTC") {
+			return bad("refund", "Check the refund amount, original payment network and reason.")
 		}
 		value, _ := new(big.Rat).SetString(in.Amount)
 		total, _ := new(big.Rat).SetString(rec.Amount)
