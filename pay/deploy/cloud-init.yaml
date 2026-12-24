@@ -1,0 +1,17 @@
+#cloud-config
+# One-click server image or "user data" for any provider with cloud-init.
+# Replace the two values. The pairing code is in /root/iptvos-pay.txt.
+# The installer waits up to 30 minutes for the DNS record.
+write_files:
+  - path: /root/iptvos-pay.env
+    permissions: "0600"
+    content: |
+      DOMAIN=pay.example.com
+      EMAIL=you@example.com
+runcmd:
+  - |
+    set -a; . /root/iptvos-pay.env; set +a
+    export HOME=/root
+    curl -fsSL https://raw.githubusercontent.com/IPTVOS/iptvos/main/pay/deploy/install.sh -o /root/install-iptvos-pay.sh || exit 1
+    for i in $(seq 60); do getent ahostsv4 "api.$DOMAIN" >/dev/null && break; sleep 30; done
+    (umask 077; bash /root/install-iptvos-pay.sh --domain "$DOMAIN" --email "$EMAIL" >/root/iptvos-pay.txt 2>&1)

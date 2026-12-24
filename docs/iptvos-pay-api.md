@@ -1,19 +1,26 @@
 # IPTV OS Pay API, version 1 (draft)
 
 What the panel needs from a Pay server. The hosted server and a self-hosted
-one answer the same way; only the address differs. Bitcart sits behind it and
-is never reachable by the panel or the public directly.
+one answer the same way; only the address differs. The server is in [`pay/`](../pay).
+The panel never talks to Bitcart itself.
 
 - Base: `https://<pay server>/v1`, JSON, `Authorization: Bearer <store key>`.
-- A key belongs to one store. It creates and reads payments and manages
-  webhooks. It cannot change wallets and cannot move money.
+- A key belongs to one store. The panel owner and every reseller have a store,
+  a key and wallets of their own.
+- The store key (`ipk_`) creates and reads payments and manages webhooks. It
+  cannot change wallets and cannot move money.
+- The wallet key (`ipw_`) only changes wallets. The panel shows it once and
+  must not store it.
 - Amounts are decimal strings (`"12.50"`), never numbers.
 - Errors: `{"error":{"code":"bad_key","message":"..."}}` with a 4xx/5xx status.
 
 | Call | What it does |
 | --- | --- |
-| `GET /store` | `{"name"}`. The connection test. |
-| `POST /payments` | Opens a payment. `Idempotency-Key` is required: the same key returns the same payment, the same key with another body answers 409. |
+| `POST /pair` | No key. `{"code","name","currency"}` gives `{"store","key","wallet_key"}`. A code works once, for 24 hours. |
+| `GET /store` | Name, currency, `paused`, connected `wallets`, `offered` coins. The connection test. |
+| `PUT /wallets` | Wallet key. `{"coin":"USDT","network":"tron","key":"T..."}`. One per coin and network. A private key or recovery phrase answers `secret_refused` and is not stored. |
+| `DELETE /wallets/{coin}/{network}` | Wallet key. Open payments to the old wallet are still watched. |
+| `POST /payments` | Opens a payment. 402 when the store is paused, 503 when no coin is ready. `Idempotency-Key` is required: the same key returns the same payment, the same key with another body answers 409. |
 | `GET /payments/{id}` | The payment now. |
 | `POST /webhooks` | `{"url","secret","events":["payment.updated"]}` gives `{"id"}`. |
 | `DELETE /webhooks/{id}` | 204, or 404 when unknown. |
