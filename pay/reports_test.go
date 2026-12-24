@@ -46,6 +46,11 @@ func TestReportScopeAndSnapshot(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	q["snapshot"] = first["snapshot"]
+	q["export"] = true
+	if len(b.call("report", q, 200)["rows"].([]any)) != 504 {
+		t.Fatal("incomplete export")
+	}
+	delete(q, "export")
 	for i := 0; i < 504; i += reportPage {
 		q["offset"] = i
 		page := b.call("report", q, 200)
@@ -62,6 +67,9 @@ func TestReportScopeAndSnapshot(t *testing.T) {
 	}
 	rec.Store = store
 	put("item001", rec)
+	b.call("report", q, 422)
+	q["offset"] = 0
+	q["export"] = true
 	b.call("report", q, 422)
 	b.call("report", map[string]any{"store": other.ID}, 404)
 	b.call("report", map[string]any{"from": "2026-02-30"}, 422)

@@ -14,6 +14,7 @@ import (
 const reportPage = 100
 
 type reportFilter struct {
+	Export                                    bool
 	From, To, Store, Status, Search, Snapshot string
 	Offset                                    int
 }
@@ -162,6 +163,12 @@ func (s *server) report(a operator, r *http.Request) (any, error) {
 	snapshot := hex.EncodeToString(digest.Sum(nil))
 	if f.Offset > len(rows) || f.Snapshot != "" && f.Snapshot != snapshot {
 		return nil, bad("changed", "Invoices changed. Apply filters again for a consistent report.")
+	}
+	if f.Export {
+		if f.Snapshot == "" || f.Offset != 0 || len(rows) > 50000 {
+			return nil, bad("export", "Apply filters to export at most 50,000 rows.")
+		}
+		return map[string]any{"rows": rows}, nil
 	}
 	return map[string]any{"rows": rows[f.Offset:min(f.Offset+reportPage, len(rows))], "snapshot": snapshot, "total": len(rows), "totals": sums, "limit": reportPage}, nil
 }

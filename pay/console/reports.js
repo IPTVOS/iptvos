@@ -143,19 +143,12 @@ async function reportAction(action) {
       offset + (action === "report-next" ? 1 : -1) * result.limit,
       result.snapshot,
     );
-  const rows = [];
-  for (let pos = 0; pos < result.total; pos += result.limit) {
-    const page =
-      pos === offset
-        ? result
-        : await api("report", {
-            ...filters,
-            offset: pos,
-            snapshot: result.snapshot,
-          });
-    if (!dest.isConnected || dest.state !== state) return;
-    rows.push(...page.rows);
-  }
+  const { rows } = await api("report", {
+    ...filters,
+    export: true,
+    snapshot: result.snapshot,
+  });
+  if (!dest.isConnected || dest.state !== state) return;
   if (rows.length !== result.total)
     throw Error("Refresh the report and try again.");
   exportRecords(rows);
