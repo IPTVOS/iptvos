@@ -16,7 +16,7 @@ inside, so the working tree is not touched; only committed changes are tested.
 
 | Job | What runs | As on GitHub |
 |---|---|---|
-| `go` | `scripts/ci.sh`: gofmt, vet, tests with the race detector (chaos tests included), build; FFmpeg installed | `go` |
+| `go` | `scripts/ci.sh`: gofmt, vet, tests with the race detector (including chaos tests), build for the engine and the separate Pay module; FFmpeg installed | `go` |
 | `panel` | `scripts/ci-panel.sh` with `CI=true`, a Postgres 18 and a Redis server in the container | `panel` |
 | `pkg-amd64`, `pkg-arm64` | `panel/scripts/check-package.sh <arch>` | `package` |
 
