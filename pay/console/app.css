@@ -1014,3 +1014,13 @@ details summary {
   color: var(--gold);
   background: #fff1db;
 }
+
+.report-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%, 185px),1fr));
+  align-items: end;
+  gap: 12px;
+}
+.report-filters label { min-width: 0; }
+.report-bar { margin: 20px 0 12px; flex-wrap: wrap; gap: 12px; }
+#report-result { margin-top: 18px; }

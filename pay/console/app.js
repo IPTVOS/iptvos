@@ -304,7 +304,7 @@ function render() {
  <main class="content"><div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
  ${pageActions(key)}${admin() || blocked || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
  ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) ? message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
- ${data.count > 500 ? message("Latest 500 invoices", "Status counts, charts and search cover the 500 most recent records.") : ""}
+ ${key !== "reports" && data.count > 500 ? message("Latest 500 invoices", "Status counts, charts and search cover the 500 most recent records.") : ""}
  ${key === "overview" ? metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : key === "wallets" ? wallets() : workspacePage(key)}</main></div></div>`;
   if ($("#results")) results();
   loadWorkspace(key);

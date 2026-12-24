@@ -170,3 +170,13 @@ Check your receiving wallet independently. **Store settings** supports
 **Email server → Test connection** calls Bitcart's SMTP ping on the saved
 approved host. It does not send a message. **Webhook deliveries** shows
 attempt numbers and HTTP statuses without storing response bodies.
+
+### Invoice history
+
+Reports reads local invoice records across the selected store, or all stores
+for an operator. Both date boundaries are inclusive UTC dates. Leave both
+empty to include undated legacy entries. Filter by order, invoice or transaction
+ID. Totals cover all matching records. They exclude known Bitcart refunds and
+do not subtract fees or manually recorded refunds. CSV distinguishes these
+two refund types. Reapply filters if the underlying records change while
+paging or exporting. Search does not refresh Bitcart or trigger webhooks.

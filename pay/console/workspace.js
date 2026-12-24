@@ -81,7 +81,7 @@ function availablePages() {
     reports: [
       "Reports",
       "report",
-      "Review the latest invoices by currency and export the records.",
+      "Filter your invoice history and export the matching records.",
     ],
     ...(admin()
       ? {
@@ -177,11 +177,8 @@ function pageActions(k) {
     return button("product", icon("plus") + " New product", "btn primary");
   if (k === "settings" && data.canAdd)
     return button("add-store", "Add store", "btn primary");
-  if (k === "reports" && data.invoices.length)
-    return actionRow(
-      recentPaid().length ? button("recheck", "Recheck paid") : "",
-      button("export", "Export CSV", "btn primary"),
-    );
+  if (k === "reports" && recentPaid().length)
+    return button("recheck", "Recheck latest paid");
   if (k === "system") return button("sync", "Check now", "btn primary");
   return "";
 }
@@ -322,42 +319,8 @@ function workspacePage(k) {
           "Open a paid invoice to start a manual refund.",
         )
       );
-    case "reports": {
-      const groups = new Map();
-      for (const x of rows) {
-        if (!groups.has(x.Currency))
-          groups.set(x.Currency, { count: 0, total: 0n, paid: 0, open: 0 });
-        const v = groups.get(x.Currency);
-        v.count++;
-        if (x.Status === "paid") {
-          v.paid++;
-          const [whole, part = ""] = x.Amount.split(".");
-          if (/^\d+$/.test(whole))
-            v.total += BigInt(whole + part.padEnd(2, "0").slice(0, 2));
-        }
-        if (["pending", "confirming"].includes(x.Status)) v.open++;
-      }
-      return (
-        list(
-          ["Currency", "Invoices", "Open", "Paid", "Paid invoice value"],
-          [...groups].map(([unit, g]) => [
-            esc(unit),
-            g.count,
-            g.open,
-            g.paid,
-            esc(
-              String(g.total / 100n) +
-                "." +
-                String(g.total % 100n).padStart(2, "0"),
-            ),
-          ]),
-        ) +
-        message(
-          "Invoice totals",
-          "Latest 500 invoices. Totals exclude known Bitcart refunds, but include manual refund records and do not deduct fees. Recheck the 10 latest paid invoices or open an individual invoice to update its status.",
-        )
-      );
-    }
+    case "reports":
+      return reportPage();
     case "settings":
       return grid(
         card(
@@ -604,6 +567,7 @@ function workspacePage(k) {
   return "";
 }
 async function loadWorkspace(k) {
+  if (k === "reports") return showReport({});
   if (k === "rates" || k === "wallets") return loadFinance(k);
   const dest = $("#sessions") || $("#system");
   if (!dest) return;
@@ -670,7 +634,7 @@ function proof() {
       : "")
   );
 }
-function exportRecords() {
+function exportRecords(rows) {
   const cell = (v) => {
     let value = String(v ?? "");
     if (/^[\s]*[=+@-]/.test(value) || /^[\r\n\t]/.test(value))
@@ -690,10 +654,13 @@ function exportRecords() {
     "Discount",
     "Exception",
     "TransactionIDs",
+    "ManualRefund",
+    "ManualAmount",
+    "RefundTransaction",
   ];
   const csv = [
     keys.join(","),
-    ...data.invoices.map((x) =>
+    ...rows.map((x) =>
       keys
         .map((k) =>
           cell(
@@ -785,7 +752,9 @@ async function workspaceAction(action, id) {
       await recheckRecent();
       break;
     case "export":
-      exportRecords();
+    case "report-back":
+    case "report-next":
+      await reportAction(action);
       break;
     case "add-store":
       modal(
@@ -952,6 +921,10 @@ async function workspaceAction(action, id) {
   return true;
 }
 async function workspaceSubmit(action, body, f, currentForm) {
+  if (action === "report") {
+    await showReport(body);
+    return true;
+  }
   if (
     ![
       "password",

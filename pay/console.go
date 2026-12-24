@@ -114,7 +114,7 @@ func loadConsole(file string) (*console, error) {
 }
 func (c *console) mount(s *server, m *http.ServeMux) {
 	routes := http.NewServeMux()
-	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
+	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "reports.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
 		body, err := web.ReadFile("console/" + file)
 		if err != nil {
 			panic(err)
@@ -226,6 +226,8 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return c.mailRequest(s, r, principal)
 	case "passkey-add", "passkey-save", "passkey-remove":
 		return c.passkeys(s, w, r, principal)
+	case "report":
+		return s.report(user, r)
 	case "system":
 		if user.Role != "admin" {
 			return nil, errNotFound
@@ -474,15 +476,9 @@ func (s *server) overview(user operator) any {
 		if !s.j.get(k, &rec) || !permitted[rec.Store] {
 			continue
 		}
-		status, paid, _ := strings.Cut(rec.Seen, " ")
-		rows = append(rows, consoleRow{rec.Receipt, rec.Exception, rec.Refunded, rec.Sale, strings.TrimPrefix(k, "pay/"), rec.Store, rec.Order, rec.Amount, rec.Currency, status, paid, rec.Created})
+		rows = append(rows, invoiceRow(k, rec))
 	}
-	sort.Slice(rows, func(i, j int) bool {
-		if rows[i].Created == rows[j].Created {
-			return rows[i].ID > rows[j].ID
-		}
-		return rows[i].Created > rows[j].Created
-	})
+	sort.Slice(rows, func(i, j int) bool { return newest(rows[i], rows[j]) })
 	count := len(rows)
 	if count > 500 {
 		rows = rows[:500]
