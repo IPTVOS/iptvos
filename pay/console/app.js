@@ -126,9 +126,9 @@ function metrics() {
         "amber",
       ],
       [
-        "Paid",
+        "Marked paid",
         rows.filter((x) => x.Status === "paid").length,
-        "Reported by Bitcart",
+        "Bitcart status, including manual tests",
         "ok",
         "green",
       ],

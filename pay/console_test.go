@@ -125,3 +125,32 @@ func TestConsoleAccess(t *testing.T) {
 	r.s.now = func() time.Time { return now }
 	request("overview", nil, 401)
 }
+
+func TestHistoricalInvoiceMetadata(t *testing.T) {
+	r := newRig(t)
+	st := payStore{ID: "history", Bitcart: "online"}
+	rec := payRecord{Store: st.ID, Order: "previous", Final: true, Seen: "paid 12.00"}
+	if err := r.s.j.put("store/history", st); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.j.put("pay/inv", rec); err != nil {
+		t.Fatal(err)
+	}
+	row := map[string]any{"id": "inv", "price": "12.00", "currency": "USD", "created": "2026-01-10T12:30:45.000Z", "store_id": "another"}
+	r.f.invoices["inv"] = row
+	r.s.addDisplayFields(t.Context(), "pay/inv", st.ID)
+	var got payRecord
+	if !r.s.j.get("pay/inv", &got) || got != rec {
+		t.Fatal("wrong store accepted")
+	}
+	r.f.mu.Lock()
+	row["store_id"] = st.Bitcart
+	r.f.mu.Unlock()
+	r.s.addDisplayFields(t.Context(), "pay/inv", st.ID)
+	rec.Amount = "12.00"
+	rec.Currency = "USD"
+	rec.Created = time.Date(2026, 1, 10, 12, 30, 45, 0, time.UTC).Unix()
+	if !r.s.j.get("pay/inv", &got) || got != rec || len(r.s.j.list("out/")) != 0 {
+		t.Fatal("historical invoice mismatch")
+	}
+}

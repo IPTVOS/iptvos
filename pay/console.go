@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -292,4 +293,51 @@ func (s *server) overview(user operator) any {
 		rows = rows[:500]
 	}
 	return map[string]any{"name": user.Name, "role": user.Role, "stores": stores, "invoices": rows, "count": count, "now": s.now()}
+}
+
+// Older records have no display metadata. Read Bitcart at most once per
+// missing row at startup, without changing payment state or emitting events.
+func (s *server) backfillConsole(ctx context.Context) {
+	tick := time.NewTicker(400 * time.Millisecond)
+	defer tick.Stop()
+	left := 500
+	for _, k := range s.j.list("pay/") {
+		var rec payRecord
+		if !s.j.get(k, &rec) || rec.Created != 0 {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		s.addDisplayFields(ctx, k, rec.Store)
+		left--
+		if left == 0 {
+			return
+		}
+	}
+}
+func (s *server) addDisplayFields(ctx context.Context, k, store string) {
+	var st payStore
+	if !s.j.get("store/"+store, &st) || st.Bitcart == "" {
+		return
+	}
+	v, err := s.b.invoice(ctx, strings.TrimPrefix(k, "pay/"))
+	if err != nil || v.StoreID != st.Bitcart || !currencyRe.MatchString(v.Currency) || !amountRe.MatchString(v.Price) {
+		return
+	}
+	created, err := time.Parse(time.RFC3339Nano, v.Created)
+	if err != nil || created.Unix() <= 0 {
+		return
+	}
+	defer s.lock(k)()
+	var current payRecord
+	if !s.j.get(k, &current) || current.Store != store || current.Created != 0 {
+		return
+	}
+	current.Amount, current.Currency, current.Created = v.Price, v.Currency, created.Unix()
+	if err := s.j.put(k, current); err != nil {
+		return
+	}
 }

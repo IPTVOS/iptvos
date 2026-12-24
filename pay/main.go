@@ -120,6 +120,9 @@ func serve() error {
 		if b.token.Load().(string) == "" && !firstStart(ctx, b, sec) {
 			return
 		}
+		if s.console != nil {
+			go s.backfillConsole(ctx)
+		}
 		s.run(ctx)
 	}()
 	srv := &http.Server{Addr: env("PAY_LISTEN", ":8080"), Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second,

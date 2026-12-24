@@ -779,3 +779,51 @@ input.check {
 form label.row {
   display: flex;
 }
+@media (max-width: 680px) {
+  .scroll table,
+  .scroll tbody,
+  .scroll tr {
+    display: block;
+  }
+  .scroll thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(100%);
+  }
+  .scroll tr {
+    border-top: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 8px 13px;
+    flex-wrap: wrap;
+    padding: 15px 17px;
+  }
+  .scroll td {
+    border: none;
+    padding: 0;
+  }
+  .scroll td:first-child {
+    width: 100%;
+  }
+  .scroll .name {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .scroll td:last-child {
+    margin-left: auto;
+  }
+  .scroll td small {
+    display: block;
+    margin-top: 3px;
+  }
+  .scroll td .row {
+    gap: 12px;
+  }
+  .scroll td .btn {
+    min-height: 34px;
+    padding: 6px 9px;
+  }
+}
