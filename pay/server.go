@@ -58,6 +58,11 @@ type webhook struct {
 }
 
 type payStore struct {
+	Parent   string           `json:"parent,omitempty"`
+	Settings merchantSettings `json:"settings,omitempty"`
+	Products []catalogItem    `json:"products,omitempty"`
+	Refunds  []refundRecord   `json:"refunds,omitempty"`
+
 	ID       string    `json:"id"`
 	Name     string    `json:"name"`
 	Currency string    `json:"currency"`

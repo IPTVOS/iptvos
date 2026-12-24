@@ -118,6 +118,16 @@ func (s *server) send(ctx context.Context, k string, d delivery) {
 	if !s.j.get(k, &now) || !now.Next.Equal(d.Next) {
 		return // changed meanwhile: the newer one goes out next
 	}
+	if h != nil && s.console != nil {
+		result := "Delivered"
+		if err != nil {
+			result = "Retry scheduled"
+			if d.Tries >= len(retryAfter) {
+				result = "Retries exhausted"
+			}
+		}
+		s.logAction("", d.Store, "webhook "+d.Payment, result)
+	}
 	if err == nil || d.Tries >= len(retryAfter) {
 		if err != nil {
 			slog.Warn("webhook given up", "store", d.Store, "payment", d.Payment, "error", err.Error())

@@ -54,7 +54,7 @@ write_plugin() {
     chmod 700 "$to/data"
     rm -rf "$to/src.new"
     mkdir "$to/src.new"
-    cp "$src"/go.mod "$src"/*.go "$src"/Dockerfile "$src"/LICENSE "$to/src.new/"
+    cp "$src"/go.mod "$src"/go.sum "$src"/*.go "$src"/Dockerfile "$src"/LICENSE "$to/src.new/"
     cp -R "$src/console" "$to/src.new/console"
     rm -f "$to"/src.new/*_test.go
     rm -rf "$to/src"

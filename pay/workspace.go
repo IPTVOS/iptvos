@@ -1,0 +1,372 @@
+package main
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"math/big"
+	"net/http"
+	"net/mail"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type catalogItem struct {
+	ID, Name, Amount, Description string
+	Archived                      bool
+}
+type refundRecord struct {
+	Invoice, Amount, Currency, Coin, Reason, Transaction string
+	Requested, Recorded                                  time.Time
+}
+type merchantSettings struct {
+	Logo, Support, Email, MailHost, Sender string
+	Expiration, MailPort                   int
+	Dark                                   bool
+}
+type logItem struct {
+	At                          time.Time
+	User, Store, Action, Result string
+}
+
+func (s *server) logAction(user, store, action, result string) {
+	now := s.now().UTC()
+	key := "activity/" + now.Format("20060102150405.000000000") + "/" + token(8)
+	if s.j.put(key, logItem{now, user, store, action, result}) != nil {
+		return
+	}
+	// Keep a bounded history. Never persist request payloads, credentials or URLs.
+	keys := s.j.list("activity/")
+	if len(keys) > 2000 {
+		_ = s.j.put(keys[0], nil)
+	}
+}
+func (s *server) activity(a operator) any {
+	rows := []logItem{}
+	keys := s.j.list("activity/")
+	for i := len(keys) - 1; i >= 0 && len(rows) < 150; i-- {
+		var e logItem
+		if s.j.get(keys[i], &e) && (a.Role == "admin" || (e.Store == a.Store && (e.User == a.Name || e.User == ""))) {
+			rows = append(rows, e)
+		}
+	}
+	return rows
+}
+func (c *console) selectStore(s *server, a operator, r *http.Request) (operator, error) {
+	id := r.Header.Get("X-11Pay-Store")
+	if id == "" || a.Role != "merchant" || a.Store == id || r.PathValue("action") == "login" {
+		return a, nil
+	}
+	var st payStore
+	if !s.j.get("store/"+id, &st) || st.Parent != a.Store || st.ID != id {
+		return a, errNotFound
+	}
+	a.Store = id
+	return a, nil
+}
+func (c *console) workspace(s *server, a, principal operator) map[string]any {
+	view := s.overview(a).(map[string]any)
+	sec := s.security(principal)
+	view["security"] = map[string]bool{"password": len(sec.Verifier) > 0, "otp": len(sec.Factor) > 0}
+	view["activity"] = s.activity(a)
+	if a.Role == "admin" {
+		users := []map[string]any{}
+		for _, u := range c.Users {
+			info := s.security(u)
+			users = append(users, map[string]any{"name": u.Name, "role": u.Role, "store": u.Store, "password": len(info.Verifier) > 0, "otp": len(info.Factor) > 0})
+		}
+		view["users"] = users
+		var check struct {
+			Created  time.Time  `json:"created"`
+			Restored *time.Time `json:"restored"`
+		}
+		if raw, err := os.ReadFile(filepath.Join(dataDir(), "backup-check.json")); err == nil && json.Unmarshal(raw, &check) == nil && !check.Created.IsZero() {
+			view["backup"] = check
+		}
+		view["privateHooks"] = s.cfg.PrivateHooks
+		view["checkout"] = s.cfg.CheckoutURL
+		view["limit"] = max(1, c.MaxStores)
+		return view
+	}
+	var st payStore
+	if !s.j.get("store/"+a.Store, &st) {
+		return view
+	}
+	owner := principal.Store
+	managed := []map[string]string{}
+	for _, k := range s.j.list("store/") {
+		var next payStore
+		if s.j.get(k, &next) && (next.ID == owner || next.Parent == owner) {
+			managed = append(managed, map[string]string{"id": next.ID, "name": next.Name, "currency": next.Currency})
+		}
+	}
+	view["managed"] = managed
+	view["canAdd"] = c.AllowSetup && c.MaxStores > len(managed) && !(st.ID == owner && st.Parent != "")
+	view["settings"] = st.Settings
+	view["smtpHosts"] = c.SMTPHosts
+	view["templates"] = s.templates(st.ID)
+	queue := []delivery{}
+	for _, k := range s.j.list("out/") {
+		var d delivery
+		if s.j.get(k, &d) && d.Store == st.ID {
+			queue = append(queue, d)
+		}
+	}
+	view["queue"] = queue
+	view["products"] = st.Products
+	view["refunds"] = st.Refunds
+	view["apiActive"] = st.KeyHash != ""
+	view["apiEnabled"] = c.MerchantAPI
+	hooks := []map[string]string{}
+	for _, h := range st.Hooks {
+		u, err := url.Parse(h.URL)
+		if err == nil {
+			hooks = append(hooks, map[string]string{"id": h.ID, "host": u.Host})
+		}
+	}
+	view["endpoints"] = hooks
+	return view
+}
+
+func (c *console) anotherStore(s *server, user operator, r *http.Request) (any, error) {
+	if !c.AllowSetup || c.MaxStores < 2 || user.Role != "merchant" {
+		return nil, errNotFound
+	}
+	var in struct{ Name, Currency string }
+	if err := decodeConsole(r, &in); err != nil {
+		return nil, err
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 100 || strings.ContainsAny(in.Name, "\r\n\t") || (in.Currency != "EUR" && in.Currency != "USD") {
+		return nil, bad("store", "Check the name and currency.")
+	}
+	var primary payStore
+	if !s.j.get("store/"+user.Store, &primary) {
+		return nil, errNotFound
+	}
+	id := primary.ID
+	if primary.Parent != "" {
+		return nil, errNotFound
+	}
+	defer s.lock("store/" + id)()
+	if !s.j.get("store/"+id, &primary) || primary.Paused {
+		return nil, errNotFound
+	}
+	count := 1
+	for _, k := range s.j.list("store/") {
+		var st payStore
+		if s.j.get(k, &st) && st.Parent == id {
+			count++
+		}
+	}
+	if count >= c.MaxStores {
+		return nil, bad("limit", "Store limit reached.")
+	}
+	st := payStore{ID: "st" + hash(token(16))[:16], Parent: id, Name: in.Name, Currency: in.Currency, Created: s.now(), Wallets: []wallet{}, Hooks: []webhook{}}
+	var existing payStore
+	if s.j.get("store/"+st.ID, &existing) {
+		return nil, errNotFound
+	}
+	if err := s.j.put("store/"+st.ID, st); err != nil {
+		return nil, err
+	}
+	return map[string]string{"id": st.ID}, nil
+}
+
+func (s *server) operations(ctx context.Context) any {
+	_, err := s.ready((&http.Request{}).WithContext(ctx))
+	pending, delayed := 0, 0
+	for _, k := range s.j.list("out/") {
+		var d delivery
+		if s.j.get(k, &d) {
+			pending++
+			if d.Tries > 0 {
+				delayed++
+			}
+		}
+	}
+	return map[string]any{"backend": err == nil, "pending": pending, "delayed": delayed, "checked": s.now()}
+}
+
+func validPrice(amount string) bool {
+	if !amountRe.MatchString(amount) {
+		return false
+	}
+	n, ok := new(big.Rat).SetString(amount)
+	return ok && n.Sign() > 0
+}
+func (s *server) catalog(st payStore, r *http.Request) (any, error) {
+	var in catalogItem
+	if err := decodeConsole(r, &in); err != nil {
+		return nil, err
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 100 || !validPrice(in.Amount) || len(in.Description) > 160 {
+		return nil, bad("product", "Check the product name, price and description.")
+	}
+	return nil, s.change(st.ID, func(current *payStore) error {
+		if in.ID == "" {
+			if len(current.Products) >= 200 {
+				return bad("limit", "Product limit reached.")
+			}
+			in.ID = token(12)
+			current.Products = append(current.Products, in)
+			return nil
+		}
+		for i, item := range current.Products {
+			if in.ID == item.ID {
+				current.Products[i] = in
+				return nil
+			}
+		}
+		return errNotFound
+	})
+}
+
+func (s *server) refund(st payStore, r *http.Request) (any, error) {
+	var in struct{ Invoice, Amount, Reason, Coin, Transaction string }
+	if err := decodeConsole(r, &in); err != nil {
+		return nil, err
+	}
+	var rec payRecord
+	if !s.j.get("pay/"+in.Invoice, &rec) || rec.Store != st.ID || !strings.HasPrefix(rec.Seen, "paid ") {
+		return nil, errNotFound
+	}
+	return nil, s.change(st.ID, func(cur *payStore) error {
+		for i, v := range cur.Refunds {
+			if v.Invoice != in.Invoice {
+				continue
+			}
+			_, err := hex.DecodeString(in.Transaction)
+			if v.Transaction != "" || len(in.Transaction) != 64 || err != nil {
+				return bad("transaction", "Enter the 64-character transaction ID for an open refund.")
+			}
+			cur.Refunds[i].Transaction = in.Transaction
+			cur.Refunds[i].Recorded = s.now()
+			return nil
+		}
+		if !validPrice(in.Amount) || !validPrice(rec.Amount) || len(in.Reason) > 240 || in.Transaction != "" || (in.Coin != "BTC" && in.Coin != "LTC") {
+			return bad("refund", "Check the refund amount, network and reason.")
+		}
+		value, _ := new(big.Rat).SetString(in.Amount)
+		total, _ := new(big.Rat).SetString(rec.Amount)
+		if value.Cmp(total) > 0 {
+			return bad("amount", "Refund exceeds the invoice total.")
+		}
+		cur.Refunds = append(cur.Refunds, refundRecord{Currency: rec.Currency, Invoice: in.Invoice, Amount: in.Amount, Coin: in.Coin, Requested: s.now(), Reason: in.Reason})
+		return nil
+	})
+}
+
+func validContact(v string) bool {
+	a, err := mail.ParseAddress(v)
+	return err == nil && a.Address == v && len(v) <= 254
+}
+func (s *server) settings(st payStore, r *http.Request) (any, error) {
+	if st.Bitcart == "" {
+		return nil, bad("wallet", "Connect your first wallet before configuring Bitcart.")
+	}
+	var in struct {
+		Name, Logo, Support, Email, Host, Sender, User, Password string
+		Expiration, Port                                         int
+		Dark, Remove                                             bool
+	}
+	if err := decodeConsole(r, &in); err != nil {
+		return nil, err
+	}
+	return nil, s.change(st.ID, func(cur *payStore) error {
+		changes := map[string]any{}
+		cfg := &cur.Settings
+		if r.PathValue("action") == "smtp" {
+			// Bitcart owns the SMTP credentials. Never return or journal a password.
+			settings := map[string]any{}
+			if !in.Remove {
+				permitted := false
+				for _, host := range s.console.SMTPHosts {
+					if strings.EqualFold(in.Host, host) {
+						permitted = true
+						break
+					}
+				}
+				if !permitted {
+					return bad("host", "Choose an approved SMTP server.")
+				}
+				if !validContact(in.Sender) || !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{1,250}\.[a-zA-Z]{2,63}$`).MatchString(in.Host) || in.User == "" || in.Password == "" || (in.Port != 465 && in.Port != 587) {
+					return bad("smtp", "Enter a DNS host, sender, user, password and port 465 or 587.")
+				}
+				mode := "starttls"
+				if in.Port == 465 {
+					mode = "ssl/tls"
+				}
+				settings = map[string]any{"host": in.Host, "address": in.Sender, "port": in.Port, "user": in.User, "password": in.Password, "auth_mode": mode}
+				cfg.Sender, cfg.MailHost, cfg.MailPort = in.Sender, in.Host, in.Port
+			} else {
+				settings = map[string]any{"host": "", "address": "", "port": 587, "user": "", "password": "", "auth_mode": "starttls"}
+				cfg.Sender, cfg.MailHost, cfg.MailPort = "", "", 0
+			}
+			changes["email_settings"] = settings
+		} else {
+			in.Name = strings.TrimSpace(in.Name)
+			if len(in.Name) > 100 || in.Name == "" || in.Expiration < 5 || in.Expiration > 1440 || in.Email != "" && !validContact(in.Email) {
+				return bad("settings", "Check store name, expiration and contact email.")
+			}
+			for _, link := range []string{in.Logo, in.Support} {
+				if link != "" && (!webURL(link) || !strings.HasPrefix(link, "https://")) {
+					return bad("link", "Use HTTPS links.")
+				}
+			}
+			cur.Name = in.Name
+			cfg.Email, cfg.Logo, cfg.Support, cfg.Dark, cfg.Expiration = in.Email, in.Logo, in.Support, in.Dark, in.Expiration
+			changes["name"] = in.Name
+			changes["checkout_settings"] = map[string]any{"custom_logo_link": in.Logo, "support_url": in.Support, "support_email": in.Email, "use_dark_mode": in.Dark, "expiration": in.Expiration, "transaction_speed": 1, "email_required": false, "allow_anonymous_invoice_creation": false, "pos_screen_enabled": false}
+		}
+		if err := s.b.do(r.Context(), http.MethodPatch, "/stores/"+url.PathEscape(cur.Bitcart), changes, nil); err != nil {
+			return errUpstream
+		}
+		return nil
+	})
+}
+
+func (s *server) retryHook(st payStore, invoice, hook string) error {
+	defer s.lock("pay/" + invoice)()
+	var d delivery
+	k := "out/" + invoice + "/" + hook
+	if !s.j.get(k, &d) || d.Payment != invoice || d.Store != st.ID || d.Hook != hook || d.Tries < 1 {
+		return errNotFound
+	}
+	d.Next = s.now()
+	if err := s.j.put(k, d); err != nil {
+		return err
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+type messageDraft struct{ Kind, Subject, Text string }
+
+func (s *server) templates(id string) []messageDraft {
+	var drafts []messageDraft
+	for _, kind := range []string{"Invoice", "Receipt", "Refund"} {
+		v := messageDraft{Kind: kind, Subject: kind + " · {order}", Text: "{store}\n{order} · {amount} {currency}\n{link}"}
+		s.j.get("draft/"+id+"/"+kind, &v)
+		drafts = append(drafts, v)
+	}
+	return drafts
+}
+func (s *server) saveTemplate(st payStore, r *http.Request) (any, error) {
+	var in messageDraft
+	if err := decodeConsole(r, &in); err != nil {
+		return nil, err
+	}
+	if (in.Kind != "Invoice" && in.Kind != "Receipt" && in.Kind != "Refund") || len(in.Subject) > 150 || strings.ContainsAny(in.Subject, "\r\n") || len(in.Text) > 3000 || strings.TrimSpace(in.Text) == "" {
+		return nil, bad("invalid", "Check subject and message.")
+	}
+	return nil, s.j.put("draft/"+st.ID+"/"+in.Kind, in)
+}

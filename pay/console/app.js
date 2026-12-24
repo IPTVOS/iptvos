@@ -4,6 +4,7 @@ const $ = (s) => document.querySelector(s),
   dialog = $("#dialog"),
   notice = $("#notice");
 const paths = {
+  ...workspaceIcons,
   dashboard: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   payments: "M3 7h17l-4-4m5 14H4l4 4M3 7v4m18 6v-4",
   wallet:
@@ -36,11 +37,12 @@ const logo = '<img src="logo.svg" alt="11Pay" class="logo">';
 const live = document.documentElement.dataset.mainnet === "true";
 const network = live ? "Mainnet" : "Testnet";
 const badge = `<span class="pill ${live ? "active" : "test"}">${network}</span>`;
-const keyPattern = (coin) => !live
-  ? /^[tuv]pub[1-9A-HJ-NP-Za-km-z]{107}$/
-  : coin === "LTC"
-    ? /^([xyz]pub|[LM]tub)[1-9A-HJ-NP-Za-km-z]{107}$/
-    : /^[xyz]pub[1-9A-HJ-NP-Za-km-z]{107}$/;
+const keyPattern = (coin) =>
+  !live
+    ? /^[tuv]pub[1-9A-HJ-NP-Za-km-z]{107}$/
+    : coin === "LTC"
+      ? /^([xyz]pub|[LM]tub)[1-9A-HJ-NP-Za-km-z]{107}$/
+      : /^[xyz]pub[1-9A-HJ-NP-Za-km-z]{107}$/;
 const pill = (status) =>
   `<span class="pill ${esc(status)}">${esc(status)}</span>`;
 const button = (action, text, style = "btn", id = "") =>
@@ -62,7 +64,8 @@ const line = (name, value) =>
   `<div class="between line"><span class="muted">${name}</span><strong>${esc(value)}</strong></div>`;
 const account = () => data.stores[0],
   admin = () => data.role === "admin";
-let data,
+let activeStore = "",
+  data,
   toastTimer,
   selected,
   version = 0,
@@ -70,10 +73,14 @@ let data,
   filter = "",
   storeFilter = "",
   current = 1;
-async function api(action, body = {}) {
+async function api(action, body = {}, store = activeStore) {
   const res = await fetch("api/" + action, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-11Pay": "console" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-11Pay": "console",
+      "X-11Pay-Store": store,
+    },
     body: JSON.stringify(body),
     cache: "no-store",
     redirect: "error",
@@ -84,6 +91,10 @@ async function api(action, body = {}) {
     if (res.status === 401 && action !== "login") {
       login();
       throw Error("Sign in to continue.");
+    }
+    if (action === "login" && result?.error?.code === "factor_required") {
+      $("#login .second").hidden = false;
+      $("#login input[name=otp]").focus();
     }
     throw Error(result?.error?.message || "Could not reach 11Pay. Try again.");
   }
@@ -98,6 +109,7 @@ function toast(text) {
 function login() {
   version++;
   data = null;
+  activeStore = "";
   selected = null;
   dialog.close();
   dialog.innerHTML = "";
@@ -105,7 +117,9 @@ function login() {
   current = 1;
   root.innerHTML = `<div class="login"><main><div class="between">${logo}${badge}</div><h1>Welcome back</h1><p>Sign in to your 11Pay workspace.</p>
  <form id="login"><label>Username<input name="name" autocomplete="username" required placeholder="Your username" maxlength="64"></label>
- <label>Access code<input type="password" name="code" required autocomplete="current-password" placeholder="Your private console code" maxlength="128"></label>
+ <label>Password or access code<input type="password" name="code" required autocomplete="current-password" placeholder="Your password or initial code" maxlength="256"></label>
+ <div class="second" hidden><label>Verification code<input name="otp" autocomplete="one-time-code" maxlength="16" placeholder="Authenticator or recovery code"></label></div>
+ <p class="hint">First sign-in? Use your private access code, then set a password in Account.</p>
  <p role="alert" class="error"></p><button class="btn primary">Sign in ${icon("exit")}</button></form>
  ${live ? message("Real payments", "This workspace uses Bitcoin and Litecoin mainnet. Never share your recovery phrase or private key.", "warn") : message("Test network only", "Use test BTC or LTC. Never enter a wallet recovery phrase or private key.")}</main>
  <section class="art"><div><svg viewBox="0 0 500 320" aria-hidden="true"><defs>
@@ -227,7 +241,7 @@ function wallets() {
 function setup() {
   document.title = "Create store · 11Pay Mainnet";
   root.innerHTML = `<main class="setup">
-    <div class="between">${logo}<div class="row">${badge}${ib("logout", "Sign out", "exit")}</div></div>
+    <div class="between">${logo}<div class="row">${badge}${button("first-password", "Account", "link")}${ib("logout", "Sign out", "exit")}</div></div>
     <section class="card pad">
       <div class="eyebrow">Merchant setup · 1 of 2</div>
       <h1>Create your store</h1>
@@ -245,25 +259,15 @@ function setup() {
 }
 function render() {
   if (!data) return;
-  if (data.setup) return setup();
-  const pages = {
-    overview: ["Overview", "dashboard", "Monitor payment activity."],
-    invoices: [
-      "Invoices",
-      "payments",
-      "Find an order and check its latest status.",
-    ],
-    ...(admin()
-      ? { stores: ["Stores", "store", "Manage access to new invoices."] }
-      : {
-          wallets: ["Wallets", "wallet", "Manage receiving wallets."],
-        }),
-  };
+  if (data.setup && location.hash !== "#account") return setup();
+  const pages = availablePages();
   const key = Object.hasOwn(pages, location.hash.slice(1))
     ? location.hash.slice(1)
     : "overview";
   const [title, , desc] = pages[key],
-    st = account(),
+    st =
+      account() ||
+      (data.setup ? { name: "Store setup", wallets: [] } : undefined),
     role = admin() ? "Administrator" : "Merchant";
   if (!admin() && !st) {
     login();
@@ -274,21 +278,24 @@ function render() {
     noWallet = !admin() && !st.wallets.length;
   document.title = title + " · 11Pay " + network;
   root.innerHTML = `<div class="layout"><aside><div class="between">${logo}<div class="mobile">${ib("close", "Close menu")}</div></div><div class="row workspace"><div class="square blue">${icon(admin() ? "security" : "store")}</div><div><strong>${esc(admin() ? "Operations" : st.name)}</strong><small>${role}</small></div></div>
- <div class="eyebrow">Workspace</div><nav class="nav">${Object.entries(pages)
+ ${storePicker()}<div class="eyebrow">Workspace</div><nav class="nav">${Object.entries(
+   pages,
+ )
    .map(
      ([k, [label, i]]) =>
-       `<a href="#${k}" ${key === k ? 'aria-current="page" class="current"' : ""}>${icon(i)} ${label}</a>`,
+       `${navGroup(k)}<a href="#${k}" ${key === k ? 'aria-current="page" class="current"' : ""}>${icon(i)} ${label}</a>`,
    )
    .join("")}</nav>
  <div class="foot"><div class="msg warn">${icon("info")}<div><strong>${network}</strong><p>${live ? "Real funds. Verify the address." : "Use test coins only."}</p></div></div>
  <div class="user"><span class="avatar">${esc(data.name[0].toUpperCase())}</span><div><strong>${esc(data.name)}</strong><small>${role}</small></div>${ib("logout", "Sign out", "exit")}</div></div></aside>
- <div><header class="top between"><div class="row"><div class="mobile">${ib("menu", "Open menu")}</div>${logo}<div class="row crumb"><span class="muted">${role}</span>${icon("right", 13)}<strong>${title}</strong></div></div><div class="row">${badge}<span class="sync muted">Updated ${new Date(data.now).toLocaleTimeString("en-GB")}</span>${ib("sync", "Refresh")}</div></header>
+ <div><header class="top between"><div class="row"><div class="mobile">${ib("menu", "Open menu")}</div>${logo}<div class="row crumb"><span class="muted">${role}</span>${icon("right", 13)}<strong>${title}</strong></div></div><div class="row">${badge}<a href="#account" class="account-shortcut" title="Account" aria-label="Account settings">${icon("person", 17)}</a><span class="sync muted">Updated ${new Date(data.now).toLocaleTimeString("en-GB")}</span>${ib("sync", "Refresh")}</div></header>
  <main class="content"><div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
- ${admin() || blocked || key === "wallets" ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
- ${blocked ? message("Store paused", "You can still review existing invoices.", "warn") : noWallet && key !== "wallets" ? message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
+ ${pageActions(key)}${admin() || blocked || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
+ ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : noWallet && ["overview", "invoices", "links"].includes(key) ? message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
  ${data.count > 500 ? message("Latest 500 invoices", "Status counts, charts and search cover the 500 most recent records.") : ""}
- ${key === "overview" ? metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : wallets()}</main></div></div>`;
+ ${key === "overview" ? metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : key === "wallets" ? wallets() : workspacePage(key)}</main></div></div>`;
   if ($("#results")) results();
+  loadWorkspace(key);
 }
 async function refresh() {
   const id = ++version,
@@ -315,11 +322,14 @@ function details(v) {
  ${line("Order", v.order_id)}${line("Invoice ID", v.id)}${line("Received", (v.paid_amount || "0") + " " + v.currency)}
  ${canOpen ? `<div class="row actions"><a class="btn primary" rel="noopener noreferrer" target="_blank" href="${esc(link)}">Open checkout ↗</a>${button("copy", icon("copy", 15) + " Copy link")}</div>` : ""}
  ${message(network, live ? "Real funds. Check the address against your receiving wallet before sending or sharing. Status is reported by Bitcart." : "Payment status comes from Bitcart. This screen does not independently verify the blockchain.")}
+ ${!admin() ? button("draft", "Message draft", "btn", v.id) : ""} ${!admin() && v.status === "paid" ? button("refund", "Log refund", "btn", v.id) : ""}
  ${button("invoice", icon("sync", 15) + " Check status", "btn", v.id)}`,
   );
 }
 function error(e) {
-  const label = dialog.open ? $("#dialog .error") : $("#login .error, #setup .error");
+  const label = dialog.open
+    ? $("#dialog .error")
+    : $("#login .error, #setup .error");
   if (label) label.textContent = e.message;
   else toast(e.message);
 }
@@ -330,6 +340,7 @@ document.addEventListener("click", async (e) => {
   const { do: action, id } = el.dataset;
   el.disabled = true;
   try {
+    if (await workspaceAction(action, id)) return;
     switch (action) {
       case "close":
       case "menu":
@@ -419,21 +430,23 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target,
-    action = f.id,
+    action = f.getAttribute("id"),
     body = Object.fromEntries(new FormData(f)),
     btn = f.querySelector("button");
   if (btn.disabled) return;
   btn.disabled = true;
   try {
-    if (
-      action === "wallet" &&
-      !keyPattern(body.coin).test(body.public)
-    ) {
+    if (action === "wallet" && !keyPattern(body.coin).test(body.public)) {
       f.elements.public.value = "";
       throw Error(
         `Only ${network.toLowerCase()} extended public keys are accepted. Nothing was sent.`,
       );
     }
+    if (action === "login") {
+      body.password = body.code;
+      delete body.code;
+    }
+    if (await workspaceSubmit(action, body, f)) return;
     if (action === "pause")
       body.paused = !data.stores.find((x) => x.id === body.store).paused;
     if (action === "create") body.amount = Number(body.amount).toFixed(2);
@@ -486,8 +499,10 @@ setInterval(() => {
   if (
     data &&
     !data.setup &&
+    !root.inert &&
     !document.hidden &&
     !dialog.open &&
+    !document.querySelector("main.content form") &&
     !document.activeElement.matches("input,select") &&
     !$("aside.open")
   )

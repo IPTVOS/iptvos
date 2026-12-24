@@ -91,3 +91,23 @@ network and extended public key before connecting. This reveals address
 history. Verify the checkout address in the receiving wallet before
 sending or sharing a payment link. Real transfers incur network fees.
 Treat status as Bitcart's report and verify receipt independently.
+
+### Console sign-in and access
+
+Use the provisioned name and access code for first sign-in. Open **Account**
+and set a password of at least 12 characters. This retires the provisioning
+code and ends other sessions. To enable optional TOTP, scan the QR code
+with your authenticator, confirm it and store the single-use recovery codes
+offline. Keep the service admin key and journal together in protected backups.
+Changing the service key without migrating the enrolled factors prevents
+verification. Issue a fresh provisioning code for a reassigned identity.
+Do not restore an old configuration or downgrade to a code-only build after
+enrollment. That can restore obsolete sign-in credentials.
+
+These accounts belong to 11Pay. A console admin can inspect all 11Pay stores
+and invoices in this instance. A merchant only sees their assigned store and
+its direct children. Store creation requires AllowSetup, with MaxStores
+defaulting to one. MerchantAPI and SMTPHosts are explicit opt-ins.
+Email templates are drafts. Refunds record a manual transfer made by the
+merchant in their own wallet. Recording a transaction ID does not send funds
+or establish that a transfer was confirmed.

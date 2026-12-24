@@ -29,10 +29,17 @@ type operator struct {
 	Store  string
 }
 type consoleSession struct {
-	User    operator
-	Expires time.Time
+	Started, Until time.Time
+	Pending        string
+	User           operator
+	Expires        time.Time
 }
 type console struct {
+	MaxStores   int
+	MerchantAPI bool
+	SMTPHosts   []string
+
+	authMu     sync.Mutex
 	Network    string
 	AllowSetup bool
 	Origin     string
@@ -99,7 +106,7 @@ func loadConsole(file string) (*console, error) {
 }
 func (c *console) mount(s *server, m *http.ServeMux) {
 	routes := http.NewServeMux()
-	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
+	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "workspace.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
 		body, err := web.ReadFile("console/" + file)
 		if err != nil {
 			panic(err)
@@ -125,7 +132,7 @@ func (c *console) mount(s *server, m *http.ServeMux) {
 	})
 	m.Handle("/console/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -147,72 +154,43 @@ func decodeConsole(r *http.Request, v any) error {
 	}
 	return nil
 }
-func (c *console) authenticate(w http.ResponseWriter, r *http.Request, now time.Time) (operator, error) {
-	var credentials struct{ Name, Code string }
-	var zero operator
-	action := r.PathValue("action")
-	if action == "login" {
-		if err := decodeConsole(r, &credentials); err != nil {
-			return zero, err
-		}
-	}
-	cookie := &http.Cookie{Name: sessionName, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
-	id := ""
-	if old, err := r.Cookie(sessionName); err == nil {
-		id = hash(old.Value)
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for k, v := range c.sessions {
-		if !now.Before(v.Expires) {
-			delete(c.sessions, k)
-		}
-	}
-	denied := &apiErr{401, "sign_in", "Sign in with your console credentials."}
-	switch action {
-	case "logout":
-		delete(c.sessions, id)
-		cookie.MaxAge = -1
-		http.SetCookie(w, cookie)
-		return zero, nil
-	case "login":
-		if !now.Before(c.window) {
-			c.window = now.Add(time.Minute)
-			c.attempts = 0
-		}
-		if c.attempts >= 30 || len(c.sessions) >= 512 {
-			return zero, &apiErr{429, "busy", "Too many attempts. Please try again later."}
-		}
-		digest := hash(credentials.Code)
-		for _, a := range c.Users {
-			if same(a.Digest, digest) && a.Name == credentials.Name && len(credentials.Code) >= 32 {
-				delete(c.sessions, id)
-				cookie.Value = token(32)
-				cookie.MaxAge = 8 * 3600
-				c.sessions[hash(cookie.Value)] = consoleSession{a, now.Add(8 * time.Hour)}
-				http.SetCookie(w, cookie)
-				return a, nil
-			}
-		}
-		c.attempts++
-		return zero, denied
-	}
-	if sess, ok := c.sessions[id]; ok {
-		return sess.User, nil
-	}
-	return zero, denied
-}
-func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (any, error) {
-	user, err := c.authenticate(w, r, s.now())
+func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (out any, result error) {
+	user, err := c.authenticate(s, w, r, s.now())
 	if err != nil {
 		return nil, err
 	}
 	action := r.PathValue("action")
+	principal := user
+	user, err = c.selectStore(s, user, r)
+	if err != nil {
+		return nil, err
+	}
 	switch action {
+	case "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template":
+		defer func() {
+			status := "Success"
+			if result != nil {
+				status = "Rejected"
+			}
+			s.logAction(user.Name, user.Store, action, status)
+		}()
+	}
+	switch action {
+	case "system":
+		if user.Role != "admin" {
+			return nil, errNotFound
+		}
+		return s.operations(r.Context()), nil
+	case "add-store":
+		return c.anotherStore(s, principal, r)
+	case "account":
+		return c.accountView(s, principal, r), nil
+	case "password", "begin-factor", "confirm-factor", "disable-factor", "renew-recovery", "revoke-sessions":
+		return c.manageSecurity(s, principal, r)
 	case "logout":
 		return nil, nil
 	case "login", "overview":
-		return s.overview(user), nil
+		return c.workspace(s, user, principal), nil
 	case "setup":
 		if user.Role != "merchant" || !c.AllowSetup || c.Network != "mainnet" {
 			return nil, errNotFound
@@ -237,7 +215,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (an
 		if err := s.j.put(k, st); err != nil {
 			return nil, err
 		}
-		return s.overview(user), nil
+		return c.workspace(s, user, principal), nil
 	case "invoice":
 		var in struct{ ID string }
 		if err := decodeConsole(r, &in); err != nil {
@@ -284,7 +262,60 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (an
 		req.Body = io.NopCloser(bytes.NewReader(buf))
 		return req
 	}
+	if st.Paused && action != "create" && action != "remove-hook" && action != "revoke-key" {
+		return nil, bad("paused", "This store is paused")
+	}
 	switch action {
+	case "product":
+		return s.catalog(st, r)
+	case "settings", "smtp":
+		return s.settings(st, r)
+	case "refund":
+		return s.refund(st, r)
+	case "save-template":
+		return s.saveTemplate(st, r)
+	case "api-key", "revoke-key":
+		if !c.MerchantAPI {
+			return nil, errNotFound
+		}
+		if err := c.reauthenticate(s, principal, r); err != nil {
+			return nil, err
+		}
+		plain, digest := "", ""
+		if action == "api-key" {
+			plain = "ipk_" + st.ID + "." + token(32)
+			digest = hash(plain)
+		}
+		if err := s.change(st.ID, func(cur *payStore) error { cur.KeyHash = digest; return nil }); err != nil {
+			return nil, err
+		}
+		return map[string]string{"key": plain}, nil
+	case "webhook":
+		var in struct{ URL string }
+		if err := decodeConsole(r, &in); err != nil {
+			return nil, err
+		}
+		if !strings.HasPrefix(in.URL, "https://") || s.cfg.PrivateHooks {
+			return nil, bad("url", "Use a public HTTPS endpoint.")
+		}
+		secret := token(32)
+		if _, err := s.addHook(forward(map[string]string{"url": in.URL, "secret": secret}), &st); err != nil {
+			return nil, err
+		}
+		return map[string]string{"secret": secret}, nil
+	case "remove-hook":
+		var in struct{ ID string }
+		if err := decodeConsole(r, &in); err != nil {
+			return nil, err
+		}
+		r.SetPathValue("id", in.ID)
+		return s.dropHook(r, &st)
+	case "retry-hook":
+		var in struct{ Invoice, Hook string }
+		if err := decodeConsole(r, &in); err != nil {
+			return nil, err
+		}
+		return nil, s.retryHook(st, in.Invoice, in.Hook)
 	case "create":
 		var in struct{ Amount, Order, Description string }
 		if err := decodeConsole(r, &in); err != nil {
@@ -334,7 +365,7 @@ func (s *server) overview(user operator) any {
 		for _, w := range st.Wallets {
 			wallets = append(wallets, map[string]string{"coin": w.Coin, "network": w.Network, "fingerprint": hash(w.Key)[:12]})
 		}
-		stores = append(stores, map[string]any{"id": st.ID, "name": st.Name, "currency": st.Currency, "paused": st.Paused, "created": st.Created, "wallets": wallets, "hooks": len(st.Hooks)})
+		stores = append(stores, map[string]any{"id": st.ID, "name": st.Name, "currency": st.Currency, "paused": st.Paused, "created": st.Created, "wallets": wallets, "smtp": st.Settings.MailHost != "", "hooks": len(st.Hooks)})
 	}
 	rows := []consoleRow{}
 	for _, k := range s.j.list("pay/") {
