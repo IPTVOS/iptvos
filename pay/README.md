@@ -40,6 +40,10 @@ and run the readiness check before reopening access. For a detached,
 pinned Bitcart Docker checkout use `./update.sh --skip-git-pull` to refresh
 images at the current revision.
 
+The Pay plugin sets the backend and worker log level to WARNING unless a
+stricter level is configured. Keep access to the deployment and its backups
+restricted to operators.
+
 | | |
 | --- | --- |
 | Update Bitcart | `cd /opt/iptvos-pay/bitcart-docker && ./update.sh` |

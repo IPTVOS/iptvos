@@ -49,7 +49,8 @@ if $TESTNET; then COINS=btc,ltc; fi
 # The plugin folder: our source, one service file, and the data folder.
 write_plugin() {
     local to=$1 src=$2
-    mkdir -p "$to/components" "$to/data"
+    mkdir -p "$to/components" "$to/data" "$to/rules"
+    cp "$src/deploy/pay_logging.py" "$to/rules/pay_logging.py"
     chmod 700 "$to/data"
     rm -rf "$to/src.new"
     mkdir "$to/src.new"
@@ -91,8 +92,11 @@ if ! $UPDATE; then
     [ "$free_mb" -ge 15000 ] || die "15 GB of free disk space is needed, there are $((free_mb / 1024)) GB"
     ram_mb=$(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo)
     [ "$ram_mb" -ge 1800 ] || die "2 GB of memory is needed, there are $ram_mb MB"
-    if command -v ss >/dev/null && ss -Hltn '( sport = :80 or sport = :443 )' | grep -q .; then
-        die "port 80 or 443 is in use. IPTV OS Pay needs its own server, not the panel's"
+    if command -v ss >/dev/null; then
+        listeners=$(ss -Hltn '( sport = :80 or sport = :443 )') || die "could not check ports 80 and 443"
+        if [ -n "$listeners" ]; then
+            die "port 80 or 443 is in use. IPTV OS Pay needs its own server, not the panel's"
+        fi
     fi
 fi
 
