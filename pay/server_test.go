@@ -506,3 +506,43 @@ func TestBootstrapAfterACut(t *testing.T) {
 		t.Fatalf("somebody else's Bitcart: %v", err)
 	}
 }
+
+func TestInstallerReadiness(t *testing.T) {
+	r := newRig(t)
+	const path = "/admin/v1/ready"
+	check := func(key string, want int) {
+		t.Helper()
+		st, out := r.call("POST", path, key, "", nil)
+		if st != want || (want == 200 && (len(out) != 1 || out["status"] != "ready")) || (want == 503 && code(out) != "not_ready") {
+			t.Fatalf("readiness status %d, want %d", st, want)
+		}
+	}
+	check("", 401)
+	r.s.b.token.Store("")
+	check("ADMIN", 503)
+	if st, _ := r.call("POST", "/admin/v1/pairing-codes", "ADMIN", "", map[string]string{}); st != 503 {
+		t.Fatal("pairing before bootstrap")
+	}
+	if st, _ := r.call("GET", "/healthz", "", "", nil); st != 200 {
+		t.Fatal("liveness during bootstrap")
+	}
+	for _, tc := range []struct {
+		body         string
+		status, want int
+	}{
+		{"0", 200, 200}, {"17", 200, 200}, {"null", 200, 503}, {"-1", 200, 503}, {"{}", 200, 503}, {"", 401, 503}, {"", 502, 503},
+	} {
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.Method != "GET" || req.URL.Path != "/stores/count" || req.Header.Get("Authorization") != "Bearer BT" {
+				w.WriteHeader(403)
+				return
+			}
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		}))
+		r.s.b.base = upstream.URL
+		r.s.b.token.Store("BT")
+		check("ADMIN", tc.want)
+		upstream.Close()
+	}
+}

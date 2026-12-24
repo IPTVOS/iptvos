@@ -32,12 +32,14 @@ func main() {
 	switch a := os.Args[1:]; {
 	case len(a) == 0:
 		err = serve()
+	case a[0] == "ready" && len(a) == 1:
+		err = adminCommand("/admin/v1/ready", nil, "status")
 	case a[0] == "pair":
 		err = adminCommand("/admin/v1/pairing-codes", map[string]string{"ref": strings.Join(a[1:], " ")}, "code")
 	case a[0] == "wallet-key" && len(a) == 2:
 		err = adminCommand("/admin/v1/stores/"+url.PathEscape(a[1])+"/wallet-key", nil, "wallet_key")
 	default:
-		err = errors.New("usage: iptvos-pay [pair [note] | wallet-key <store id>]")
+		err = errors.New("usage: iptvos-pay [ready | pair [note] | wallet-key <store id>]")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "iptvos-pay:", err)
@@ -144,11 +146,11 @@ func firstStart(ctx context.Context, b *bitcart, sec *secrets) bool {
 		tok, err := b.bootstrap(ctx, sec.Email, sec.Password, env("PAY_HOOK_HOST", "iptvos-pay"))
 		if err == nil {
 			sec.Token = tok
-			b.token.Store(tok)
 			if err := sec.save(); err != nil {
 				slog.Error("token not saved", "error", err.Error())
 				return false
 			}
+			b.token.Store(tok)
 			slog.Info("Bitcart is connected")
 			return true
 		}

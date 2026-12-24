@@ -11,7 +11,7 @@ installed as a Bitcart Docker plugin.
 
 ## Install
 
-A fresh Linux server (2 GB memory, 15 GB disk), not the one the panel runs on,
+A fresh Linux server (2 GB memory, at least 15,000 MiB free on /var after OS installation), not the one the panel runs on,
 and one DNS record: `*.pay.example.com  A  <server address>`.
 
     git clone https://github.com/IPTVOS/iptvos && cd iptvos
@@ -21,7 +21,18 @@ It ends with an address and a pairing code for the panel. `--testnet` uses test
 coins (Bitcoin and Litecoin only). [`deploy/cloud-init.yaml`](deploy/cloud-init.yaml)
 does the same at a hosting provider without logging in.
 
+For a test deployment before release, check out the `iptvos-pay-gateway`
+branch and run the installer from that checkout with `--testnet`. Keep
+the Bitcart registration endpoint inaccessible from the internet until the
+initial administrator has been created and registration has been disabled.
+Repeat the testnet flag on every test installation and update.
+
 ## Look after it
+
+`GET /healthz` checks the Pay process. Run `/iptvos-pay ready` inside the
+Pay container to verify authenticated store access as well. Setup waits
+for this check before issuing a pairing code. Updates do not issue codes.
+This check does not verify external DNS, certificates or blockchain access.
 
 | | |
 | --- | --- |

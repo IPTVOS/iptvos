@@ -145,13 +145,18 @@ cd "$DIR"
 
 pay() { docker compose -p "${NAME:-compose}" -f "$DIR/compose/generated.yml" exec -T iptvos-pay /iptvos-pay "$@"; }
 say "Waiting for IPTV OS Pay"
-code=""
+ready=false
 for _ in $(seq 60); do
-    [ -s "$DIR/compose/plugins/docker/iptvos-pay/data/secrets.json" ] && code=$(pay pair "first store" 2>/dev/null) && break
+    if pay ready >/dev/null 2>&1; then
+        ready=true
+        break
+    fi
     sleep 5
 done
-[ -n "$code" ] || die "it did not start. See: docker compose -p ${NAME:-compose} -f $DIR/compose/generated.yml logs iptvos-pay"
+$ready || die "it did not start. See: docker compose -p ${NAME:-compose} -f $DIR/compose/generated.yml logs iptvos-pay"
 $UPDATE && { say "Updated."; exit 0; }
+code=$(pay pair "first store") || die "Could not create a pairing code"
+[ -n "$code" ] || die "Empty pairing code"
 cat <<END
 
 IPTV OS Pay is ready.

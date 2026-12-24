@@ -146,6 +146,7 @@ func (s *server) handler() http.Handler {
 	store("GET /v1/payments/{id}", s.getPayment)
 	store("POST /v1/webhooks", s.addHook)
 	store("DELETE /v1/webhooks/{id}", s.dropHook)
+	admin("POST /admin/v1/ready", s.ready)
 	admin("POST /admin/v1/pairing-codes", s.newCode)
 	admin("GET /admin/v1/stores", s.listStores)
 	admin("PUT /admin/v1/stores/{id}/paused", s.pause)
@@ -231,9 +232,30 @@ func (s *server) view(st *payStore) map[string]any {
 	return map[string]any{"id": st.ID, "name": st.Name, "currency": st.Currency, "paused": st.Paused, "wallets": coins, "offered": offered}
 }
 
+// The process can be alive while Bitcart is still starting. Require a
+// successful authenticated read before setup announces a usable installation.
+// Never return the store count or upstream error to the caller.
+var errNotReady = &apiErr{http.StatusServiceUnavailable, "not_ready", "Bitcart is not ready"}
+
+func (s *server) ready(r *http.Request) (any, error) {
+	if s.b.token.Load().(string) == "" {
+		return nil, errNotReady
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	var count *int
+	if err := s.b.do(ctx, http.MethodGet, "/stores/count", nil, &count); err != nil || count == nil || *count < 0 {
+		return nil, errNotReady
+	}
+	return map[string]string{"status": "ready"}, nil
+}
+
 // ---- pairing: one code makes one store and its key
 
 func (s *server) newCode(r *http.Request) (any, error) {
+	if s.b.token.Load().(string) == "" {
+		return nil, errNotReady
+	}
 	var in struct {
 		Ref string `json:"ref"`
 	}
