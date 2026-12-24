@@ -1,0 +1,60 @@
+# IPTV OS Pay API, version 1 (draft)
+
+What the panel needs from a Pay server. The hosted server and a self-hosted
+one answer the same way; only the address differs. Bitcart sits behind it and
+is never reachable by the panel or the public directly.
+
+- Base: `https://<pay server>/v1`, JSON, `Authorization: Bearer <store key>`.
+- A key belongs to one store. It creates and reads payments and manages
+  webhooks. It cannot change wallets and cannot move money.
+- Amounts are decimal strings (`"12.50"`), never numbers.
+- Errors: `{"error":{"code":"bad_key","message":"..."}}` with a 4xx/5xx status.
+
+| Call | What it does |
+| --- | --- |
+| `GET /store` | `{"name"}`. The connection test. |
+| `POST /payments` | Opens a payment. `Idempotency-Key` is required: the same key returns the same payment, the same key with another body answers 409. |
+| `GET /payments/{id}` | The payment now. |
+| `POST /webhooks` | `{"url","secret","events":["payment.updated"]}` gives `{"id"}`. |
+| `DELETE /webhooks/{id}` | 204, or 404 when unknown. |
+
+`POST /payments` takes `amount`, `currency`, `order_id`, `description`,
+`redirect_url` and optionally `customer_email`.
+
+A payment:
+
+```json
+{
+  "id": "pay_1", "status": "pending", "checkout_url": "https://pay.example.com/i/1",
+  "order_id": "REF1", "amount": "12.50", "paid_amount": "0.00", "currency": "EUR"
+}
+```
+
+| Pay status | Bitcart status | Panel status |
+| --- | --- | --- |
+| `pending` | `pending` | New |
+| `confirming` | `paid`, `confirmed` | Processing |
+| `paid` | `complete` | Settled (PaidOver when `paid_amount` > `amount`) |
+| `expired` | `expired` | Expired (PaidPartial when `paid_amount` > 0) |
+| `failed` | `invalid` | Invalid |
+
+`paid_amount` is in the payment's currency, at the rate fixed when it was opened.
+
+## Webhook
+
+`POST` to the panel with `{"type":"payment.updated","payment_id":"pay_1"}` and
+
+    IPTVOS-Pay-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, t + "." + body)>
+
+The panel refuses calls older than 5 minutes. The body carries no status on
+purpose: the panel always reads the payment back before it delivers anything.
+Failed deliveries are repeated. The panel also asks every minute, so a lost
+webhook only delays an order.
+
+## Retiring BTCPay
+
+1. Gateway seam and Pay client (this change). BTCPay still serves everything.
+2. Both connections are stored side by side, and every order remembers which
+   one opened it. New orders use Pay, open BTCPay orders finish on BTCPay.
+3. When no BTCPay order is open, the connection can be removed. Old orders
+   stay in the list. The code goes one release later.

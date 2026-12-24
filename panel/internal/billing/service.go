@@ -150,8 +150,8 @@ func (s *Service) saveConfig(ctx context.Context, seller *int64, cfg *store.Bill
 	return s.st.SaveSellerBillingConfig(ctx, *seller, cfg)
 }
 
-// clientFor returns the BTCPay connection of a seller's setup.
-func (s *Service) clientFor(ctx context.Context, seller *int64) (*btcpay, *store.BillingConfig, error) {
+// clientFor returns the payment server connection of a seller's setup.
+func (s *Service) clientFor(ctx context.Context, seller *int64) (gateway, *store.BillingConfig, error) {
 	cfg, err := s.configFor(ctx, seller)
 	if err != nil {
 		return nil, nil, err
@@ -561,7 +561,7 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 	if o.AmountCents == 0 {
 		method = "free"
 	}
-	var c *btcpay
+	var c gateway
 	if method == "btcpay" {
 		var setupErr error
 		c, _, setupErr = s.clientFor(ctx, o.SellerID)
@@ -767,7 +767,7 @@ func (s *Service) newLine(ctx context.Context, o *store.Order) (*store.NewUser, 
 // (BTCPay asks the buyer for the rest while the invoice is open). Nothing is
 // delivered or booked: the amount is noted on the order and the team gets a
 // notice to settle it with the buyer (grant credits by hand, or pay back).
-func (s *Service) partial(ctx context.Context, c *btcpay, o *store.Order) error {
+func (s *Service) partial(ctx context.Context, c gateway, o *store.Order) error {
 	paid, err := c.PaidCents(ctx, o.InvoiceID)
 	if err != nil {
 		return err
