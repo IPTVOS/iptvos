@@ -21,6 +21,9 @@ import (
 
 // Login secrets belong to the console identity, separate from Bitcart and API keys.
 type accountSecurity struct {
+	Alerts                 bool
+	Keys                   []securityKeyEntry
+	Email                  string
 	Binding                string
 	Salt, Verifier, Factor []byte
 	LastStep               int64
@@ -167,8 +170,9 @@ func (c *console) authenticate(s *server, w http.ResponseWriter, r *http.Request
 	if err := c.budget(now); err != nil {
 		return zero, err
 	}
-	for _, a := range c.Users {
-		if a.Name != in.Name {
+	for _, member := range c.directory(s) {
+		a := member.User
+		if a.Name != in.Name || member.blocked() {
 			continue
 		}
 		sec := s.security(a)
@@ -198,14 +202,10 @@ func (c *console) authenticate(s *server, w http.ResponseWriter, r *http.Request
 				return zero, err
 			}
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		delete(c.sessions, id)
+		if err := c.signIn(w, r, a, now); err != nil {
+			return zero, err
+		}
 		c.attempts--
-		cookie.Value = token(32)
-		cookie.MaxAge = 8 * 3600
-		c.sessions[hash(cookie.Value)] = consoleSession{User: a, Expires: now.Add(8 * time.Hour), Started: now}
-		http.SetCookie(w, cookie)
 		return a, nil
 	}
 	return zero, denied
@@ -221,7 +221,11 @@ func (c *console) accountView(s *server, a operator, r *http.Request) any {
 			sessions = append(sessions, map[string]any{"current": id == sessionID(r), "started": v.Started, "expires": v.Expires})
 		}
 	}
-	return map[string]any{"password": len(sec.Verifier) > 0, "otp": len(sec.Factor) > 0, "remaining": len(sec.Recovery), "sessions": sessions}
+	keys := []map[string]any{}
+	for _, k := range sec.Keys {
+		keys = append(keys, map[string]any{"id": k.ID, "added": k.Added})
+	}
+	return map[string]any{"keys": keys, "email": sec.Email, "alerts": sec.Alerts, "mailer": c.mail != nil, "password": len(sec.Verifier) > 0, "otp": len(sec.Factor) > 0, "remaining": len(sec.Recovery), "sessions": sessions}
 }
 
 func (c *console) manageSecurity(s *server, a operator, r *http.Request) (any, error) {

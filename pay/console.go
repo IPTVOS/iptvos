@@ -35,6 +35,10 @@ type consoleSession struct {
 	Expires        time.Time
 }
 type console struct {
+	mail        *accountMailer
+	mailCount   int
+	mailWindow  time.Time
+	ceremonies  map[string]ceremony
 	MaxStores   int
 	MerchantAPI bool
 	SMTPHosts   []string
@@ -70,6 +74,10 @@ func configuredConsole(dir string, live bool, cfg config) (*console, error) {
 	} else if c.AllowSetup || (c.Network != "" && c.Network != "testnet") {
 		return nil, errors.New("invalid testnet console settings")
 	}
+	c.mail, err = loadMailer(dir)
+	if err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 
@@ -92,10 +100,10 @@ func loadConsole(file string) (*console, error) {
 	}
 	names := map[string]bool{}
 	for _, a := range c.Users {
-		if a.Name == "" || names[a.Name] || !regexp.MustCompile("^[0-9a-f]{64}$").MatchString(a.Digest) || names[a.Digest] {
+		if a.Name == "" || names[strings.ToLower(a.Name)] || !regexp.MustCompile("^[0-9a-f]{64}$").MatchString(a.Digest) || names[a.Digest] {
 			return nil, invalid
 		}
-		names[a.Name] = true
+		names[strings.ToLower(a.Name)] = true
 		names[a.Digest] = true
 		if !(a.Role == "admin" && a.Store == "") && !(a.Role == "merchant" && regexp.MustCompile("^st[0-9a-f]{16}$").MatchString(a.Store)) {
 			return nil, invalid
@@ -106,7 +114,7 @@ func loadConsole(file string) (*console, error) {
 }
 func (c *console) mount(s *server, m *http.ServeMux) {
 	routes := http.NewServeMux()
-	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
+	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
 		body, err := web.ReadFile("console/" + file)
 		if err != nil {
 			panic(err)
@@ -155,18 +163,54 @@ func decodeConsole(r *http.Request, v any) error {
 	return nil
 }
 func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (out any, result error) {
+	switch r.PathValue("action") {
+	case "access-options":
+		return map[string]bool{"signup": c.registration(), "recovery": c.mail != nil}, nil
+	case "link-details":
+		var in struct{ Token string }
+		if err := decodeConsole(r, &in); err != nil {
+			return nil, err
+		}
+		var link emailChallenge
+		if !s.j.get("challenge/"+hash(in.Token), &link) || link.Kind != "verify-email" || !s.now().Before(link.Expires) {
+			return nil, errNotFound
+		}
+		m, valid := c.challengeUser(s, link)
+		if !valid {
+			return nil, errNotFound
+		}
+		return map[string]string{"email": link.Email, "name": m.User.Name}, nil
+	case "signup", "recover":
+		return c.mailRequest(s, r, operator{})
+	case "finish-signup", "finish-recover", "finish-verify-email":
+		return c.mailFinish(s, r)
+	case "accept":
+		return c.accept(s, r)
+	case "passkey-options", "passkey-login":
+		return c.passkeys(s, w, r, operator{})
+	}
 	user, err := c.authenticate(s, w, r, s.now())
 	if err != nil {
 		return nil, err
 	}
 	action := r.PathValue("action")
+	if action == "logout" {
+		return nil, nil
+	}
+	m, ok := c.member(s, user.Name)
+	if !ok || m.blocked() || m.User != user {
+		return nil, denied
+	}
+	if !allowMember(m.Access, action) || teamAccess(m.Access) && r.Header.Get("X-11Pay-Store") != "" && r.Header.Get("X-11Pay-Store") != user.Store {
+		return nil, errNotFound
+	}
 	principal := user
 	user, err = c.selectStore(s, user, r)
 	if err != nil {
 		return nil, err
 	}
 	switch action {
-	case "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
+	case "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -176,6 +220,12 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		}()
 	}
 	switch action {
+	case "invite", "resume-user", "suspend-user", "cancel-invite", "change-role":
+		return c.managePeople(s, user, principal, r)
+	case "verify-email", "payment-alerts":
+		return c.mailRequest(s, r, principal)
+	case "passkey-add", "passkey-save", "passkey-remove":
+		return c.passkeys(s, w, r, principal)
 	case "system":
 		if user.Role != "admin" {
 			return nil, errNotFound
@@ -187,8 +237,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return c.accountView(s, principal, r), nil
 	case "password", "begin-factor", "confirm-factor", "disable-factor", "renew-recovery", "revoke-sessions":
 		return c.manageSecurity(s, principal, r)
-	case "logout":
-		return nil, nil
+
 	case "login", "overview":
 		return c.workspace(s, user, principal), nil
 	case "setup":

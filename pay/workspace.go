@@ -83,14 +83,32 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	view := s.overview(a).(map[string]any)
 	sec := s.security(principal)
 	view["security"] = map[string]bool{"password": len(sec.Verifier) > 0, "otp": len(sec.Factor) > 0}
-	view["activity"] = s.activity(a)
-	if a.Role == "admin" {
-		users := []map[string]any{}
-		for _, u := range c.Users {
-			info := s.security(u)
-			users = append(users, map[string]any{"name": u.Name, "role": u.Role, "store": u.Store, "password": len(info.Verifier) > 0, "otp": len(info.Factor) > 0})
+	m, _ := c.member(s, principal.Name)
+	view["access"] = m.Access
+	if teamAccess(m.Access) {
+		for _, store := range view["stores"].([]map[string]any) {
+			delete(store, "hooks")
+			delete(store, "smtp")
+			for _, w := range store["wallets"].([]map[string]string) {
+				delete(w, "fingerprint")
+			}
 		}
-		view["users"] = users
+		view["activity"] = []logItem{}
+		view["canAdd"] = false
+		if m.Access == "cashier" {
+			var st payStore
+			if s.j.get("store/"+a.Store, &st) {
+				view["products"] = st.Products
+				view["discounts"] = st.Discounts
+			}
+		}
+		return view
+	}
+	view["activity"] = s.activity(a)
+	view["people"] = c.peopleView(s, a)
+	view["pending"] = c.pendingView(s, a)
+	view["canInvite"] = a.Role != "admin" || c.AllowSetup && c.Network == "mainnet"
+	if a.Role == "admin" {
 		var check struct {
 			Created  time.Time  `json:"created"`
 			Restored *time.Time `json:"restored"`

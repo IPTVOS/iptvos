@@ -107,6 +107,11 @@ function availablePages() {
           ],
         }
       : {
+          team: [
+            "Team",
+            "team",
+            "Invite people and manage access to this store.",
+          ],
           settings: [
             "Store settings",
             "store",
@@ -157,6 +162,13 @@ function storePicker() {
   return `<select id="choose-store" aria-label="Active store">${data.managed.map((x) => `<option value="${esc(x.id)}" ${account().id === x.id ? "selected" : ""}>${esc(x.name)} · ${esc(x.currency)}</option>`).join("")}</select>`;
 }
 function pageActions(k) {
+  if ((k === "team" || k === "users") && data.canInvite)
+    return button(
+      "invite",
+      icon("plus") + (admin() ? " Invite merchant" : " Invite member"),
+      "btn primary",
+    );
+  if (staff()) return "";
   if (k === "discounts" && !account().paused)
     return button("discount", icon("plus") + " New discount", "btn primary");
   if (k === "rates" || k === "wallets")
@@ -224,7 +236,7 @@ function workspacePage(k) {
           card(
             "Sign-in",
             line("Username", data.name) +
-              line("Role", admin() ? "Administrator" : "Merchant") +
+              line("Role", data.access) +
               line(
                 "Sign-in method",
                 data.security.password ? "Password" : "Initial access code",
@@ -264,22 +276,8 @@ function workspacePage(k) {
         "No stores yet.",
       );
     case "users":
-      return (
-        list(
-          ["Username", "Role", "Assigned store", "Login", "2FA"],
-          data.users.map((u) => [
-            esc(u.name),
-            esc(u.role),
-            esc(u.store ? nameFor(u.store) || u.store : "All stores"),
-            esc(u.password ? "Password" : "Access code"),
-            pill(u.otp ? "active" : "off"),
-          ]),
-        ) +
-        message(
-          "Managed access",
-          "Accounts are provisioned on the server. Public registration is closed.",
-        )
-      );
+    case "team":
+      return people();
     case "links":
       return list(
         ["Order", "Amount", "Created", "Link"],
@@ -301,7 +299,7 @@ function workspacePage(k) {
           esc(x.Amount + " " + st.currency),
           pill(x.Archived ? "archived" : "active"),
           actionRow(
-            button("product", "Edit", "link", x.ID),
+            staff() ? "" : button("product", "Edit", "link", x.ID),
             x.Archived || st.paused || !st.wallets.length
               ? ""
               : button("sell", "New invoice", "btn", x.ID),
@@ -635,19 +633,21 @@ async function loadWorkspace(k) {
           "This check uses authenticated Bitcart access. Verify blockchain sync separately.",
         );
     else
-      dest.innerHTML = card(
-        "Active sessions",
-        v.sessions
-          .map((x) =>
-            line(
-              x.current ? "This session" : "Other session",
-              "Expires " + stamp(x.expires),
-            ),
-          )
-          .join("") +
-          (v.otp ? line("Recovery codes left", v.remaining) : "") +
-          actionRow(button("revoke-sessions", "Sign out other sessions")),
-      );
+      dest.innerHTML =
+        identityCards(v) +
+        card(
+          "Active sessions",
+          v.sessions
+            .map((x) =>
+              line(
+                x.current ? "This session" : "Other session",
+                "Expires " + stamp(x.expires),
+              ),
+            )
+            .join("") +
+            (v.otp ? line("Recovery codes left", v.remaining) : "") +
+            actionRow(button("revoke-sessions", "Sign out other sessions")),
+        );
   } catch (e) {
     dest.textContent = e.message;
   }

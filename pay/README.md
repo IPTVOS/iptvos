@@ -65,7 +65,7 @@ Testnet installs can serve an operator and merchant console at `/console/` on th
 
 Provision each account offline with a different 32-byte random access code encoded as unpadded base64url. Digest is the lowercase SHA-256 hex digest of that encoded string. Never use a human password, a wallet key or a Pay API key. Restrict the configuration file to the Pay service user. Restart Pay after provisioning or revoking accounts. All sessions end at restart or after eight hours.
 
-Operators can review stores and invoices and pause or resume new payments. Merchants can add a testnet watch-only wallet for an unused network, create invoices, copy checkout links and query Bitcart. The console only supports BTC and LTC testnet. Use a dedicated test wallet you control. No wallet replacement, withdrawal, signup or password reset is exposed. The latest 500 invoices are searchable. Older journal entries may lack dates and amounts. Open an invoice for current data. A status returned by Bitcart is not independent proof of an on-chain payment.
+Operators can review stores and invoices and pause or resume new payments. Merchants can add a testnet watch-only wallet for an unused network, create invoices, copy checkout links and query Bitcart. The console only supports BTC and LTC testnet. Use a dedicated test wallet you control. Wallet replacement, withdrawal and public signup are disabled in testnet. Email recovery requires separate provisioning. The latest 500 invoices are searchable. Older journal entries may lack dates and amounts. Open an invoice for current data. A status returned by Bitcart is not independent proof of an on-chain payment.
 
 ## Private mainnet pilot
 
@@ -103,6 +103,38 @@ Changing the service key without migrating the enrolled factors prevents
 verification. Issue a fresh provisioning code for a reassigned identity.
 Do not restore an old configuration or downgrade to a code-only build after
 enrollment. That can restore obsolete sign-in credentials.
+
+After setting a password, use **Account** to enroll a discoverable passkey.
+Passkey sign-in requires user verification at the configured HTTPS origin.
+With TOTP enabled the password route still requires the second factor.
+Keep a recovery code offline. Passkey enrollment and removal require the
+current password and any configured second factor.
+
+**Users** lets operators invite store owners when mainnet setup is enabled.
+**Team** lets the owner of the selected store invite viewers and cashiers.
+Viewers read invoice history and reports. Cashiers can also issue invoices.
+Neither role can manage wallets or access another store. Send the one-use
+invitation through a private channel. It expires after 24 hours. Platform
+and store suspensions are independent. Role changes end all sessions.
+Suspending an owner login does not pause a store or revoke API access.
+
+#### Optional account mail
+
+Supply a private file named `account-mail.json` in the service data
+directory, readable only by the service user (0600). Restart after provisioning.
+It accepts the JSON fields `Host`, `Port` (465 for TLS or 587 for STARTTLS),
+`User`, `Password`, `From` (bare address) and `Registration` (default false).
+Use a dedicated SMTP account. Keep this file out of source control and logs.
+This transport is separate from seller SMTP. Without it, email features stay off.
+Registration also requires mainnet console setup to be explicitly enabled.
+
+Verification and recovery links expire in 20 minutes. Password recovery
+preserves the authenticator, removes passkeys and signs out every session.
+Review store API access separately. Payment updates are opt-in for owners
+with verified addresses and cover their direct child stores. Changing an
+address turns these alerts off. Delivery retries use an encrypted local
+outbox and recheck the recipient before each attempt. Allow for duplicate
+delivery after a crash or an ambiguous SMTP response.
 
 These accounts belong to 11Pay. A console admin can inspect all 11Pay stores
 and invoices in this instance. A merchant only sees their assigned store and

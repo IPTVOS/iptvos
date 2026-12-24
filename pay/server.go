@@ -694,6 +694,7 @@ func (s *server) recordUpdate(id string, rec payRecord, source *bcInvoice, v *pa
 	if err := s.j.put("pay/"+id, rec); err != nil {
 		return err
 	}
+	s.paymentAlerts(rec, id, v)
 	select {
 	case s.wake <- struct{}{}:
 	default:

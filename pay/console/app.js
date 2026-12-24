@@ -121,7 +121,7 @@ function login() {
  <label>Password or access code<input type="password" name="code" required autocomplete="current-password" placeholder="Your password or initial code" maxlength="256"></label>
  <div class="second" hidden><label>Verification code<input name="otp" autocomplete="one-time-code" maxlength="16" placeholder="Authenticator or recovery code"></label></div>
  <p class="hint">First sign-in? Use your private access code, then set a password in Account.</p>
- <p role="alert" class="error"></p><button class="btn primary">Sign in ${icon("exit")}</button></form>
+ <p role="alert" class="error"></p><button class="btn primary">Sign in ${icon("exit")}</button></form><div id="access-options" class="row actions"></div>
  ${live ? message("Real payments", "This workspace uses Bitcoin and Litecoin mainnet. Never share your recovery phrase or private key.", "warn") : message("Test network only", "Use test BTC or LTC. Never enter a wallet recovery phrase or private key.")}</main>
  <section class="art"><div><svg viewBox="0 0 500 320" aria-hidden="true"><defs>
  <linearGradient id="glass" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".34"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
@@ -133,6 +133,7 @@ function login() {
  <circle cx="105" cy="120" r="46" fill="#f5ad34" stroke="#ffce6c" stroke-width="5"/><text x="105" y="139" font-size="54" font-weight="700" text-anchor="middle" fill="white">₿</text>
  <circle cx="389" cy="232" r="41" fill="#17bc92" stroke="#94f2dc" stroke-width="4"/><path d="M370 232l12 12 26-28" stroke="white" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
  <h2>From invoice to confirmation.</h2><p>Follow every payment across your stores, from the first request to the last update.</p></div></section></div>`;
+  showAccess().catch(error);
 }
 function metrics() {
   const rows = data.invoices;
@@ -190,7 +191,7 @@ function graph() {
 }
 function summary() {
   let active = data.stores.filter((st) => !st.paused).length;
-  return `<section class="card pad"><div class="between"><h2>${admin() ? "Store overview" : "Store details"}</h2><a class="link" href="${admin() ? "#stores" : "#wallets"}">Manage →</a></div>${admin() ? line("Active stores", active) + line("Paused stores", data.stores.length - active) : line("Store", account().name) + line("Currency", account().currency)}${line(
+  return `<section class="card pad"><div class="between"><h2>${admin() ? "Store overview" : "Store details"}</h2><a class="link" href="${admin() ? "#stores" : staff() ? "#invoices" : "#wallets"}">Manage →</a></div>${admin() ? line("Active stores", active) + line("Paused stores", data.stores.length - active) : line("Store", account().name) + line("Currency", account().currency)}${line(
     "Connected wallets",
     data.stores.reduce((n, st) => n + st.wallets.length, 0),
   )}${line("Network", network)}</section>`;
@@ -271,7 +272,7 @@ function setup() {
 function render() {
   if (!data) return;
   if (data.setup && location.hash !== "#account") return setup();
-  const pages = availablePages();
+  const pages = visiblePages();
   const key = Object.hasOwn(pages, location.hash.slice(1))
     ? location.hash.slice(1)
     : "overview";
@@ -279,7 +280,7 @@ function render() {
     st =
       account() ||
       (data.setup ? { name: "Store setup", wallets: [] } : undefined),
-    role = admin() ? "Administrator" : "Merchant";
+    role = admin() ? "Administrator" : staff() ? data.access : "Merchant";
   if (!admin() && !st) {
     login();
     toast("No assigned store. Contact your operator.");
@@ -301,8 +302,8 @@ function render() {
  <div class="user"><span class="avatar">${esc(data.name[0].toUpperCase())}</span><div><strong>${esc(data.name)}</strong><small>${role}</small></div>${ib("logout", "Sign out", "exit")}</div></div></aside>
  <div><header class="top between"><div class="row"><div class="mobile">${ib("menu", "Open menu")}</div>${logo}<div class="row crumb"><span class="muted">${role}</span>${icon("right", 13)}<strong>${title}</strong></div></div><div class="row">${badge}<a href="#account" class="account-shortcut" title="Account" aria-label="Account settings">${icon("person", 17)}</a><span class="sync muted">Updated ${new Date(data.now).toLocaleTimeString("en-GB")}</span>${ib("sync", "Refresh")}</div></header>
  <main class="content"><div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
- ${pageActions(key)}${admin() || blocked || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
- ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : noWallet && ["overview", "invoices", "links"].includes(key) ? message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
+ ${pageActions(key)}${admin() || blocked || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
+ ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) ? message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
  ${data.count > 500 ? message("Latest 500 invoices", "Status counts, charts and search cover the 500 most recent records.") : ""}
  ${key === "overview" ? metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : key === "wallets" ? wallets() : workspacePage(key)}</main></div></div>`;
   if ($("#results")) results();
@@ -334,7 +335,7 @@ function details(v) {
  ${receiptInfo(v)}
  ${canOpen ? `<div class="row actions"><a class="btn primary" rel="noopener noreferrer" target="_blank" href="${esc(link)}">Open checkout ↗</a>${button("copy", icon("copy", 15) + " Copy link")}</div>` : ""}
  ${message(network, live ? "Real funds. Check the address against your receiving wallet before sending or sharing. Status is reported by Bitcart." : "Payment status comes from Bitcart. This screen does not independently verify the blockchain.")}
- ${!admin() ? button("draft", "Message draft", "btn", v.id) : ""} ${!admin() && v.status === "paid" ? button("refund", "Log refund", "btn", v.id) : ""}
+ ${!staff() && !admin() ? button("draft", "Message draft", "btn", v.id) : ""} ${!staff() && !admin() && v.status === "paid" ? button("refund", "Log refund", "btn", v.id) : ""}
  ${button("invoice", icon("sync", 15) + " Check status", "btn", v.id)}`,
   );
 }
@@ -348,10 +349,31 @@ function error(e) {
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-do]");
   if (e.target.closest("nav a")) $("aside")?.classList.remove("open");
-  if (!el || !data) return;
+  if (!el) return;
   const { do: action, id } = el.dataset;
   el.disabled = true;
   try {
+    if (action === "dismiss") {
+      dialog.close();
+      return;
+    }
+    if (!data) {
+      if (action === "passkey-login") await signWithKey();
+      if (["recover", "signup"].includes(action))
+        modal(
+          action === "recover" ? "Recover password" : "Register",
+          submit(action, emailField(), "Send verification link"),
+        );
+      return;
+    }
+    if (action === "copy-invite") {
+      await navigator.clipboard.writeText(
+        dialog.querySelector("textarea").value,
+      );
+      toast("Copied");
+      return;
+    }
+    if (accessDialog(action, id)) return;
     if (await workspaceAction(action, id)) return;
     switch (action) {
       case "close":
@@ -470,6 +492,7 @@ document.addEventListener("submit", async (e) => {
       body.password = body.code;
       delete body.code;
     }
+    if (await accessSubmit(action, body, currentForm)) return;
     if (await workspaceSubmit(action, body, f, currentForm)) return;
     if (!currentForm()) return;
     if (action === "pause")
@@ -501,7 +524,14 @@ document.addEventListener("input", (e) => {
     results();
   }
 });
-window.addEventListener("hashchange", () => {
+window.addEventListener("hashchange", async () => {
+  if (
+    await linkScreen().catch((e) => {
+      error(e);
+      return true;
+    })
+  )
+    return;
   dialog.close();
   filter = query = "";
   current = 1;
@@ -534,9 +564,14 @@ setInterval(() => {
   )
     refresh().catch(error);
 }, 60000);
-refresh().catch((e) => {
-  if (!$("#login")) {
-    login();
+refresh()
+  .catch((e) => {
+    if (!$("#login")) {
+      login();
+      error(e);
+    }
+  })
+  .then(() => linkScreen())
+  .catch((e) => {
     error(e);
-  }
-});
+  });

@@ -122,6 +122,9 @@ func serve() error {
 		}
 		if s.console != nil {
 			go s.backfillConsole(ctx)
+			if s.console.mail != nil {
+				go s.mailWorker(ctx)
+			}
 		}
 		s.run(ctx)
 	}()
