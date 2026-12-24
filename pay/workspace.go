@@ -24,19 +24,30 @@ type refundRecord struct {
 	Requested, Recorded                                  time.Time
 }
 type merchantSettings struct {
+	Confirmations                          int
+	HideFee, StayOnCheckout                bool
 	Logo, Support, Email, MailHost, Sender string
 	Expiration, MailPort                   int
 	Dark                                   bool
 }
+type attempt struct {
+	Invoice, Hook string
+	Number, HTTP  int
+}
 type logItem struct {
+	Attempt                     *attempt `json:",omitempty"`
 	At                          time.Time
 	User, Store, Action, Result string
 }
 
 func (s *server) logAction(user, store, action, result string) {
+	s.recordEvent(logItem{User: user, Store: store, Action: action, Result: result})
+}
+func (s *server) recordEvent(e logItem) {
 	now := s.now().UTC()
+	e.At = now
 	key := "activity/" + now.Format("20060102150405.000000000") + "/" + token(8)
-	if s.j.put(key, logItem{now, user, store, action, result}) != nil {
+	if s.j.put(key, e) != nil {
 		return
 	}
 	// Keep a bounded history. Never persist request payloads, credentials or URLs.
@@ -118,6 +129,7 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	}
 	view["queue"] = queue
 	view["products"] = st.Products
+	view["discounts"] = st.Discounts
 	view["refunds"] = st.Refunds
 	view["apiActive"] = st.KeyHash != ""
 	view["apiEnabled"] = c.MerchantAPI
@@ -179,6 +191,10 @@ func (c *console) anotherStore(s *server, user operator, r *http.Request) (any, 
 
 func (s *server) operations(ctx context.Context) any {
 	_, err := s.ready((&http.Request{}).WithContext(ctx))
+	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
+	defer cancel()
+	var ready struct{ Status string }
+	healthy := s.b.do(ctx, http.MethodGet, "/health/ready", nil, &ready) == nil && ready.Status == "ok"
 	pending, delayed := 0, 0
 	for _, k := range s.j.list("out/") {
 		var d delivery
@@ -189,7 +205,7 @@ func (s *server) operations(ctx context.Context) any {
 			}
 		}
 	}
-	return map[string]any{"backend": err == nil, "pending": pending, "delayed": delayed, "checked": s.now()}
+	return map[string]any{"ready": healthy, "backend": err == nil, "pending": pending, "delayed": delayed, "checked": s.now()}
 }
 
 func validPrice(amount string) bool {
@@ -272,6 +288,8 @@ func (s *server) settings(st payStore, r *http.Request) (any, error) {
 	}
 	var in struct {
 		Name, Logo, Support, Email, Host, Sender, User, Password string
+		Confirmations                                            *int
+		HideFee, StayOnCheckout                                  bool
 		Expiration, Port                                         int
 		Dark, Remove                                             bool
 	}
@@ -319,10 +337,17 @@ func (s *server) settings(st payStore, r *http.Request) (any, error) {
 					return bad("link", "Use HTTPS links.")
 				}
 			}
+			if in.Confirmations != nil {
+				if *in.Confirmations < 1 || *in.Confirmations > 10 {
+					return bad("confirmations", "Choose between 1 and 10 confirmations.")
+				}
+				cfg.Confirmations = *in.Confirmations
+				cfg.HideFee, cfg.StayOnCheckout = in.HideFee, in.StayOnCheckout
+			}
 			cur.Name = in.Name
 			cfg.Email, cfg.Logo, cfg.Support, cfg.Dark, cfg.Expiration = in.Email, in.Logo, in.Support, in.Dark, in.Expiration
 			changes["name"] = in.Name
-			changes["checkout_settings"] = map[string]any{"custom_logo_link": in.Logo, "support_url": in.Support, "support_email": in.Email, "use_dark_mode": in.Dark, "expiration": in.Expiration, "transaction_speed": 1, "email_required": false, "allow_anonymous_invoice_creation": false, "pos_screen_enabled": false}
+			changes["checkout_settings"] = map[string]any{"custom_logo_link": in.Logo, "support_url": in.Support, "support_email": in.Email, "use_dark_mode": in.Dark, "expiration": in.Expiration, "transaction_speed": max(1, cfg.Confirmations), "show_recommended_fee": !cfg.HideFee, "auto_redirect": !cfg.StayOnCheckout, "email_required": false, "allow_anonymous_invoice_creation": false, "pos_screen_enabled": false}
 		}
 		if err := s.b.do(r.Context(), http.MethodPatch, "/stores/"+url.PathEscape(cur.Bitcart), changes, nil); err != nil {
 			return errUpstream

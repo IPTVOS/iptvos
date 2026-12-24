@@ -110,8 +110,9 @@ func (s *server) send(ctx context.Context, k string, d delivery) {
 		}
 	}
 	var err error
+	status := 0
 	if h != nil {
-		err = s.post(ctx, h, d.Payment)
+		status, err = s.post(ctx, h, d.Payment)
 	}
 	defer s.lock("pay/" + d.Payment)()
 	var now delivery
@@ -126,11 +127,11 @@ func (s *server) send(ctx context.Context, k string, d delivery) {
 				result = "Retries exhausted"
 			}
 		}
-		s.logAction("", d.Store, "webhook "+d.Payment, result)
+		s.recordEvent(logItem{Store: d.Store, Action: "webhook " + d.Payment, Result: result, Attempt: &attempt{Invoice: d.Payment, Hook: d.Hook, Number: d.Tries + 1, HTTP: status}})
 	}
 	if err == nil || d.Tries >= len(retryAfter) {
 		if err != nil {
-			slog.Warn("webhook given up", "store", d.Store, "payment", d.Payment, "error", err.Error())
+			slog.Warn("webhook given up", "store", d.Store, "payment", d.Payment, "http_status", status)
 		}
 		_ = s.j.put(k, nil)
 		return
@@ -140,26 +141,26 @@ func (s *server) send(ctx context.Context, k string, d delivery) {
 	_ = s.j.put(k, d)
 }
 
-func (s *server) post(ctx context.Context, h *webhook, payment string) error {
+func (s *server) post(ctx context.Context, h *webhook, payment string) (int, error) {
 	body, _ := json.Marshal(map[string]string{"type": "payment.updated", "payment_id": payment})
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.URL, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("IPTVOS-Pay-Signature", sign(h.Secret, s.now(), body))
 	res, err := s.hc.Do(req)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer res.Body.Close()
 	_, _ = io.CopyN(io.Discard, res.Body, 64<<10)
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		return fmt.Errorf("HTTP %d", res.StatusCode)
+		return res.StatusCode, fmt.Errorf("HTTP %d", res.StatusCode)
 	}
-	return nil
+	return res.StatusCode, nil
 }
 
 // hookClient follows no redirects and, unless private is set, connects to

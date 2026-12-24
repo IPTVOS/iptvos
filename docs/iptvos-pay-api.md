@@ -40,10 +40,12 @@ A payment:
 | Pay status | Bitcart status | Panel status |
 | --- | --- | --- |
 | `pending` | `pending` | New |
-| `confirming` | `paid`, `confirmed` | Processing |
+| `confirming` | `paid`, `unconfirmed`, `confirmed` | Processing |
 | `paid` | `complete` | Settled (PaidOver when `paid_amount` > `amount`) |
 | `expired` | `expired` | Expired (PaidPartial when `paid_amount` > 0) |
-| `failed` | `invalid` | Invalid |
+| `failed` | `invalid`, `refunded` | Invalid |
+
+An upstream refund cannot authorize new fulfillment. This mapping does not reverse earlier delivery or send funds. A merchant’s manual refund log is independent of the upstream invoice status.
 
 `paid_amount` is in the payment's currency, at the rate fixed when it was opened.
 

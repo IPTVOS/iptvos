@@ -16,6 +16,7 @@ type consoleBrowser struct {
 	h      http.Handler
 	cookie *http.Cookie
 	store  string
+	actor  string
 }
 
 func (b *consoleBrowser) call(action string, body any, want int) map[string]any {
@@ -26,6 +27,9 @@ func (b *consoleBrowser) call(action string, body any, want int) map[string]any 
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", origin)
 	r.Header.Set("X-11Pay", "console")
+	if b.actor != "" {
+		r.Header.Set("X-11Pay-Actor", b.actor)
+	}
 	if b.store != "" {
 		r.Header.Set("X-11Pay-Store", b.store)
 	}

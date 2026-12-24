@@ -58,10 +58,11 @@ type webhook struct {
 }
 
 type payStore struct {
-	Parent   string           `json:"parent,omitempty"`
-	Settings merchantSettings `json:"settings,omitempty"`
-	Products []catalogItem    `json:"products,omitempty"`
-	Refunds  []refundRecord   `json:"refunds,omitempty"`
+	Discounts []promotion      `json:"discounts,omitempty"`
+	Parent    string           `json:"parent,omitempty"`
+	Settings  merchantSettings `json:"settings,omitempty"`
+	Products  []catalogItem    `json:"products,omitempty"`
+	Refunds   []refundRecord   `json:"refunds,omitempty"`
 
 	ID       string    `json:"id"`
 	Name     string    `json:"name"`
@@ -82,14 +83,19 @@ type pairing struct {
 }
 
 type payRecord struct {
-	Amount   string `json:"amount,omitempty"`
-	Currency string `json:"currency,omitempty"`
-	Created  int64  `json:"created,omitempty"`
-	Store    string `json:"store"`
-	Order    string `json:"order"`
-	Hash     string `json:"hash,omitempty"` // of the request, to refuse another one under the same key
-	Seen     string `json:"seen"`           // last state reported
-	Final    bool   `json:"final"`
+	Receipt       *receipt `json:"receipt,omitempty"`
+	Sale          *sale    `json:"sale,omitempty"`
+	UpstreamOrder string   `json:"upstream_order,omitempty"`
+	Exception     string   `json:"exception,omitempty"`
+	Refunded      bool     `json:"refunded,omitempty"`
+	Amount        string   `json:"amount,omitempty"`
+	Currency      string   `json:"currency,omitempty"`
+	Created       int64    `json:"created,omitempty"`
+	Store         string   `json:"store"`
+	Order         string   `json:"order"`
+	Hash          string   `json:"hash,omitempty"` // of the request, to refuse another one under the same key
+	Seen          string   `json:"seen"`           // last state reported
+	Final         bool     `json:"final"`
 }
 
 type apiErr struct {
@@ -493,10 +499,9 @@ type paymentView struct {
 	Currency    string `json:"currency"`
 }
 
-// states: Bitcart's "complete" is the only one that means paid. "refunded"
-// was complete before.
+// A refunded upstream invoice must never authorize a new fulfillment.
 var states = map[string]string{"pending": "pending", "paid": "confirming", "unconfirmed": "confirming", "confirmed": "confirming",
-	"complete": "paid", "refunded": "paid", "expired": "expired", "invalid": "failed"}
+	"complete": "paid", "refunded": "failed", "expired": "expired", "invalid": "failed"}
 
 func (s *server) paymentView(v *bcInvoice, order string) (*paymentView, error) {
 	state, ok := states[v.Status]
@@ -516,6 +521,9 @@ func sameAmount(a, b string) bool {
 }
 
 func (s *server) createPayment(r *http.Request, st *payStore) (any, error) {
+	return s.openPayment(r, st, nil)
+}
+func (s *server) openPayment(r *http.Request, st *payStore, line *sale) (any, error) {
 	var in struct {
 		Amount      string `json:"amount"`
 		Currency    string `json:"currency"`
@@ -528,8 +536,8 @@ func (s *server) createPayment(r *http.Request, st *payStore) (any, error) {
 		return nil, err
 	}
 	idem := r.Header.Get("Idempotency-Key")
-	switch n, _ := new(big.Rat).SetString(in.Amount); {
-	case !amountRe.MatchString(in.Amount) || n == nil || n.Sign() <= 0:
+	switch {
+	case !validPrice(in.Amount):
 		return nil, bad("bad_amount", "amount must be a string like \"12.50\"")
 	case !currencyRe.MatchString(in.Currency):
 		return nil, bad("bad_currency", "currency must be a code like EUR")
@@ -541,6 +549,10 @@ func (s *server) createPayment(r *http.Request, st *payStore) (any, error) {
 		return nil, bad("bad_redirect", "redirect_url must be a web address")
 	}
 	body, _ := json.Marshal(in)
+	if line != nil {
+		meta, _ := json.Marshal(line)
+		body = append(body, meta...)
+	}
 	h := hash(string(body))
 	k := "order/" + st.ID + "/" + hash(idem)
 	defer s.lock(k)()
@@ -567,14 +579,15 @@ func (s *server) createPayment(r *http.Request, st *payStore) (any, error) {
 		req["buyer_email"] = in.Email
 	}
 	var v bcInvoice
-	if err := s.b.do(r.Context(), http.MethodPost, "/invoices/order_id/"+st.ID+"-"+hash(idem)[:32], req, &v); err != nil {
+	upstreamOrder := st.ID + "-" + hash(idem)[:32]
+	if err := s.b.do(r.Context(), http.MethodPost, "/invoices/order_id/"+upstreamOrder, req, &v); err != nil {
 		slog.Warn("payment not created", "store", st.ID, "error", err.Error())
 		if bitcartStatus(err) == http.StatusUnprocessableEntity {
 			return nil, bad("refused", "The payment server refused this payment. Check the currency and the email")
 		}
 		return nil, errUpstream
 	}
-	if v.ID == "" || v.StoreID != st.Bitcart || !sameAmount(v.Price, in.Amount) || v.Currency != in.Currency {
+	if !upstreamID.MatchString(v.ID) || v.OrderID != upstreamOrder || v.StoreID != st.Bitcart || !sameAmount(v.Price, in.Amount) || v.Currency != in.Currency {
 		return nil, errors.New("Bitcart made another payment than asked for")
 	}
 	if len(v.Payments) == 0 { // no coin could be prepared: nothing to show a buyer
@@ -584,7 +597,7 @@ func (s *server) createPayment(r *http.Request, st *payStore) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rec = payRecord{Amount: out.Amount, Currency: out.Currency, Created: s.now().Unix(), Store: st.ID, Order: in.OrderID, Hash: h, Seen: out.Status + " " + out.Paid}
+	rec = payRecord{Receipt: receiptFor(&v), Sale: line, UpstreamOrder: upstreamOrder, Exception: v.Exception, Refunded: v.Status == "refunded", Amount: out.Amount, Currency: out.Currency, Created: s.now().Unix(), Store: st.ID, Order: in.OrderID, Hash: h, Seen: out.Status + " " + out.Paid}
 	if err := s.j.put("pay/"+v.ID, rec); err != nil {
 		return nil, err
 	}
@@ -609,10 +622,9 @@ func (s *server) getPayment(r *http.Request, st *payStore) (any, error) {
 }
 
 func (s *server) read(ctx context.Context, id string, rec *payRecord) (*paymentView, error) {
-	v, err := s.b.invoice(ctx, id)
+	v, err := s.checkInvoice(ctx, id, rec)
 	if err != nil {
-		slog.Warn("payment not read", "payment", id, "error", err.Error())
-		return nil, errUpstream
+		return nil, err
 	}
 	return s.paymentView(v, rec.Order)
 }
@@ -638,12 +650,33 @@ func (s *server) refresh(ctx context.Context, id string) error {
 	if !s.j.get("pay/"+id, &rec) {
 		return nil
 	}
-	v, err := s.read(ctx, id, &rec)
+	upstream, err := s.checkInvoice(ctx, id, &rec)
 	if err != nil {
 		return err
 	}
+	v, err := s.paymentView(upstream, rec.Order)
+	if err != nil {
+		return err
+	}
+	return s.recordUpdate(id, rec, upstream, v)
+}
+
+// Caller holds the invoice lock. A metadata-only change needs no webhook.
+func (s *server) recordUpdate(id string, rec payRecord, source *bcInvoice, v *paymentView) error {
 	seen := v.Status + " " + v.Paid
+	refunded := source.Status == "refunded"
+	changed := rec.Exception != source.Exception || rec.Refunded != refunded
+	next := receiptFor(source)
+	if source.TxHashes != nil && ((next == nil) != (rec.Receipt == nil) || next != nil && rec.Receipt != nil && *next != *rec.Receipt) {
+		rec.Receipt = next
+		changed = true
+	}
+	rec.Exception = source.Exception
+	rec.Refunded = refunded
 	if seen == rec.Seen {
+		if changed {
+			return s.j.put("pay/"+id, rec)
+		}
 		return nil
 	}
 	var st payStore

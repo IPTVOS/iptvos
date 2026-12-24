@@ -111,3 +111,30 @@ defaulting to one. MerchantAPI and SMTPHosts are explicit opt-ins.
 Email templates are drafts. Refunds record a manual transfer made by the
 merchant in their own wallet. Recording a transaction ID does not send funds
 or establish that a transfer was confirmed.
+
+### Merchant operations
+
+**Products → New invoice** applies one optional percentage discount.
+The merchant selects it before sharing the checkout link. Codes are store
+specific and can be restricted to one product, disabled or given a last
+valid UTC date. The server verifies the final amount with decimal arithmetic,
+rounds half up to cents and keeps the sale terms with the invoice.
+Editing the catalog does not reprice a committed order.
+
+**Payment review** highlights partial, excess, failed and upstream-refunded
+payments. **Transactions** lists transaction IDs reported for invoices,
+not general wallet history. Details are retrieved on demand and update
+the local record. A changed payment can queue a signed webhook.
+A Bitcart refund maps to failed for fulfillment. It never authorizes a
+new delivery. Existing settled orders still require manual reconciliation.
+After upgrading, use **Reports → Recheck paid** for up to ten recent paid
+invoices and inspect older invoices individually. Logs and reports use the
+latest 150 activity entries and 500 invoices respectively.
+
+**Exchange rates** uses the assigned Bitcart store. **Wallets** queries
+individual connected wallets. A provider can return zero on a wallet error.
+Check your receiving wallet independently. **Store settings** supports
+1–10 confirmations, recommended fee display and automatic redirect.
+**Email server → Test connection** calls Bitcart's SMTP ping on the saved
+approved host. It does not send a message. **Webhook deliveries** shows
+attempt numbers and HTTP statuses without storing response bodies.

@@ -986,3 +986,31 @@ details summary {
     display: none;
   }
 }
+.quote {
+  background: var(--pale);
+  color: var(--blue);
+  display: block;
+  border-radius: 12px;
+  font-size: 17px;
+  padding: 14px;
+  font-weight: 650;
+}
+.hashes {
+  display: grid;
+  gap: 4px;
+  max-width: 24rem;
+  min-width: 12rem;
+}
+.hashes code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+#finance {
+  margin-bottom: 18px;
+}
+.pill.refunded,
+.pill.disabled {
+  color: var(--gold);
+  background: #fff1db;
+}

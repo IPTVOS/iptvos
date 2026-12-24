@@ -84,6 +84,10 @@ func (b *bitcart) do(ctx context.Context, method, path string, in, out any) erro
 }
 
 type bcInvoice struct {
+	Exception string            `json:"exception_status"`
+	TimeLeft  *int              `json:"time_left"`
+	TxHashes  []string          `json:"tx_hashes"`
+	PaymentID string            `json:"payment_id"`
 	Created   string            `json:"created"`
 	ID        string            `json:"id"`
 	StoreID   string            `json:"store_id"`

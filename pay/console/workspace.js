@@ -1,5 +1,9 @@
 "use strict";
 const workspaceIcons = {
+  percent:
+    "M5 19 19 5 M9 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M19 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
+  arrows: "M3 7h17l-4-4m4 4-4 4M21 17H4l4 4m-4-4 4-4",
+  transfer: "M2 5h20M2 12h20M2 19h20M7 2v6M17 9v6M10 16v6",
   person: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a8 6 0 0 1 16 0v2",
   team: "M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M2 21v-2a8 6 0 0 1 16 0v2 M17 4a4 4 0 0 1 0 7 M19 14q4 1 3 7",
   pulse: "M2 12h5l3-9 4 18 3-9h5",
@@ -29,6 +33,16 @@ function availablePages() {
       "payments",
       "Find an order and check its latest status.",
     ],
+    transactions: [
+      "Transactions",
+      "transfer",
+      "Transaction IDs reported by Bitcart for recent invoices.",
+    ],
+    review: [
+      "Payment review",
+      "security",
+      "Check partial, excess, failed and refunded payments.",
+    ],
     ...(admin()
       ? {
           stores: [
@@ -52,6 +66,11 @@ function availablePages() {
             "Products",
             "package",
             "Save reusable items and create individual invoices.",
+          ],
+          discounts: [
+            "Discounts",
+            "percent",
+            "Apply a percentage discount to a product before creating its invoice.",
           ],
           refunds: [
             "Refunds",
@@ -94,6 +113,11 @@ function availablePages() {
             "Set your store identity, checkout appearance and support details.",
           ],
           wallets: ["Wallets", "wallet", "Manage receiving wallets."],
+          rates: [
+            "Exchange rates",
+            "arrows",
+            "Check the BTC and LTC rates resolved by your store.",
+          ],
           developers: [
             "Developers",
             "code",
@@ -111,6 +135,11 @@ function availablePages() {
           ],
         }),
     alerts: ["Alerts", "bell", "Review issues that need attention."],
+    deliveries: [
+      "Webhook deliveries",
+      "chain",
+      "Follow payment notifications and inspect response codes.",
+    ],
     activity: ["Activity", "pulse", "Recent actions and webhook attempts."],
     ...accountPage,
   };
@@ -128,12 +157,19 @@ function storePicker() {
   return `<select id="choose-store" aria-label="Active store">${data.managed.map((x) => `<option value="${esc(x.id)}" ${account().id === x.id ? "selected" : ""}>${esc(x.name)} · ${esc(x.currency)}</option>`).join("")}</select>`;
 }
 function pageActions(k) {
+  if (k === "discounts" && !account().paused)
+    return button("discount", icon("plus") + " New discount", "btn primary");
+  if (k === "rates" || k === "wallets")
+    return button("sync", icon("sync") + " Refresh", "btn");
   if (k === "products")
     return button("product", icon("plus") + " New product", "btn primary");
   if (k === "settings" && data.canAdd)
     return button("add-store", "Add store", "btn primary");
   if (k === "reports" && data.invoices.length)
-    return button("export", "Export CSV", "btn primary");
+    return actionRow(
+      recentPaid().length ? button("recheck", "Recheck paid") : "",
+      button("export", "Export CSV", "btn primary"),
+    );
   if (k === "system") return button("sync", "Check now", "btn primary");
   return "";
 }
@@ -167,6 +203,21 @@ function workspacePage(k) {
     cfg = data.settings || {},
     rows = data.invoices;
   switch (k) {
+    case "discounts":
+      return discountTable();
+    case "transactions":
+      return transactionTable();
+    case "review":
+      return reconciliation();
+    case "deliveries":
+      return deliveryTable();
+    case "rates":
+      return st.wallets.length
+        ? '<div id="finance" role="status">Checking exchange rates…</div>'
+        : message(
+            "Connect a wallet",
+            "Your store can resolve rates after you connect a receiving wallet.",
+          );
     case "account":
       return (
         grid(
@@ -305,7 +356,7 @@ function workspacePage(k) {
         ) +
         message(
           "Invoice totals",
-          "Gross invoice values by currency before refunds and fees. Only the latest 500 invoices are included. Review final receipt in your wallet.",
+          "Latest 500 invoices. Totals exclude known Bitcart refunds, but include manual refund records and do not deduct fees. Recheck the 10 latest paid invoices or open an individual invoice to update its status.",
         )
       );
     }
@@ -317,7 +368,7 @@ function workspacePage(k) {
             line("Invoice currency", st.currency) +
             line("Status", st.paused ? "Paused" : "Active") +
             line("Created", stamp(st.created)) +
-            line("Payment confirmation", "1 block") +
+            line("Required confirmations", cfg.Confirmations || 1) +
             message(
               "Checkout",
               "Changes are sent to this store in Bitcart. An active receiving wallet is required.",
@@ -342,6 +393,14 @@ function workspacePage(k) {
                 cfg.Expiration || 15,
                 'type="number" required min="5" max="1440"',
               ) +
+              field(
+                "Required confirmations",
+                "confirmations",
+                cfg.Confirmations || 1,
+                'type="number" required min="1" max="10" step="1"',
+              ) +
+              `<label class="row"><input name="hideFee" type="checkbox" class="check" ${cfg.HideFee ? "checked" : ""}>Hide the recommended network fee</label>
+              <label class="row"><input name="stayOnCheckout" type="checkbox" class="check" ${cfg.StayOnCheckout ? "checked" : ""}>Stay on checkout after payment</label>` +
               `<label class="row"><input name="dark" type="checkbox" class="check" ${cfg.Dark ? "checked" : ""}>Dark checkout theme</label>`,
             "Save checkout settings",
           ),
@@ -355,7 +414,12 @@ function workspacePage(k) {
           line("Host", cfg.MailHost || "Not configured") +
             line("Port", cfg.MailPort || "—") +
             line("From", cfg.Sender || "—") +
-            (cfg.MailHost ? button("remove-smtp", "Disconnect") : ""),
+            (cfg.MailHost
+              ? actionRow(
+                  button("smtp-check", "Test connection"),
+                  button("remove-smtp", "Disconnect"),
+                )
+              : ""),
         ),
         card(
           "SMTP settings",
@@ -542,6 +606,7 @@ function workspacePage(k) {
   return "";
 }
 async function loadWorkspace(k) {
+  if (k === "rates" || k === "wallets") return loadFinance(k);
   const dest = $("#sessions") || $("#system");
   if (!dest) return;
   try {
@@ -553,6 +618,10 @@ async function loadWorkspace(k) {
           card(
             "Payment service",
             line("Bitcart API", v.backend ? "Connected" : "Unavailable") +
+              line(
+                "Database, Redis and coin services",
+                v.ready ? "Ready" : "Check services",
+              ) +
               line("Checked", stamp(v.checked)) +
               line("Network", network),
           ),
@@ -617,6 +686,10 @@ function exportRecords() {
     "Amount",
     "Currency",
     "Paid",
+    "Product",
+    "Discount",
+    "Exception",
+    "TransactionIDs",
   ];
   const csv = [
     keys.join(","),
@@ -626,7 +699,15 @@ function exportRecords() {
           cell(
             k === "Created" && x[k]
               ? new Date(x[k] * 1000).toISOString()
-              : x[k],
+              : k === "Product"
+                ? x.Sale?.Name
+                : k === "Discount"
+                  ? x.Sale?.Code
+                  : k === "TransactionIDs"
+                    ? x.Receipt?.Hashes
+                    : k === "Status" && x.Refunded
+                      ? "refunded"
+                      : x[k],
           ),
         )
         .join(","),
@@ -689,6 +770,20 @@ async function workspaceAction(action, id) {
     case "first-password":
       location.hash = "account";
       break;
+    case "recheck":
+      modal(
+        "Recheck paid invoices",
+        message(
+          "Update " + recentPaid().length + " recent paid invoices",
+          "11Pay will ask Bitcart for the latest status. Changes can trigger signed webhooks. Closing this dialog stops further checks.",
+        ) +
+          '<p id="recheck-progress" role="status"></p>' +
+          button("run-recheck", "Check now", "btn primary"),
+      );
+      break;
+    case "run-recheck":
+      await recheckRecent();
+      break;
     case "export":
       exportRecords();
       break;
@@ -731,30 +826,16 @@ async function workspaceAction(action, id) {
       );
       break;
     }
-    case "sell": {
-      const x = data.products.find((v) => v.ID === id);
-      modal(
-        "New invoice",
-        submit(
-          "create",
-          line("Product", x.Name) +
-            line("Price", x.Amount + " " + account().currency) +
-            hidden("amount", x.Amount) +
-            hidden(
-              "description",
-              (x.Name + " " + x.Description).slice(0, 150),
-            ) +
-            field(
-              "Order reference",
-              "order",
-              "INV-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
-              'required maxlength="64"',
-            ),
-          "Create invoice",
-        ),
-      );
+    case "sell":
+      sellProduct(data.products.find((x) => x.ID === id));
       break;
-    }
+    case "discount":
+      editDiscount(id);
+      break;
+    case "smtp-check":
+      await api("smtp-check");
+      toast("SMTP connection verified. No email was sent.");
+      break;
     case "draft": {
       const v = selected;
       const fields = {
@@ -870,7 +951,7 @@ async function workspaceAction(action, id) {
   }
   return true;
 }
-async function workspaceSubmit(action, body, f) {
+async function workspaceSubmit(action, body, f, currentForm) {
   if (
     ![
       "password",
@@ -882,6 +963,7 @@ async function workspaceSubmit(action, body, f) {
       "settings",
       "add-store",
       "product",
+      "discount",
       "refund",
       "webhook",
       "remove-hook",
@@ -897,12 +979,25 @@ async function workspaceSubmit(action, body, f) {
     if (body.new !== body.repeat) throw Error("Passwords do not match.");
     delete body.repeat;
   }
+  if (action === "discount") {
+    body.percent = Number(body.percent);
+    body.disabled = !!body.disabled;
+    if (!body.code) throw Error("Choose a code.");
+    if (
+      !f.elements.code.readOnly &&
+      data.discounts?.some((x) => x.Code === body.code.trim().toUpperCase())
+    )
+      throw Error("This discount already exists. Open it to edit.");
+  }
   if (action === "product") {
     body.archived = !!body.archived;
     body.amount = Number(body.amount).toFixed(2);
   }
   if (action === "settings") {
     body.dark = !!body.dark;
+    body.confirmations = Number(body.confirmations);
+    body.hideFee = !!body.hideFee;
+    body.stayOnCheckout = !!body.stayOnCheckout;
     body.expiration = Number(body.expiration);
   }
   if (action === "smtp") {
@@ -910,6 +1005,7 @@ async function workspaceSubmit(action, body, f) {
     if (!body.remove) body.port = Number(body.port);
   }
   const result = await api(action, body);
+  if (!currentForm()) return true;
   if (action === "begin-factor") {
     modal(
       "Scan with your authenticator",

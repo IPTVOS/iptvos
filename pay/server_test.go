@@ -53,6 +53,15 @@ func (f *fakeBitcart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{}
 	switch p := r.URL.Path; {
+	case r.Method == "GET" && p == "/health/ready":
+		out["status"] = "ok"
+	case r.Method == "GET" && p == "/stores/bs1/rates" && r.URL.Query().Get("currencies") == "BTC_EUR,BTC_USD,LTC_EUR,LTC_USD":
+		out["rates"] = []any{map[string]any{"rate": "100.50", "message": "internal detail"}, map[string]any{"rate": nil}, map[string]any{"rate": "15"}, map[string]any{"rate": "invalid"}}
+	case r.Method == "GET" && p == "/wallets/w1/balance":
+		out = map[string]any{"confirmed": "0.01", "unconfirmed": "0.001", "unmatured": "0", "internal": "internal detail"}
+	case r.Method == "GET" && p == "/stores/bs1/ping":
+		_ = json.NewEncoder(w).Encode(true)
+		return
 	case r.Method == "POST" && p == "/wallets":
 		out["id"] = fmt.Sprintf("w%d", len(f.wallets)+1)
 		f.wallets = append(f.wallets, in)
@@ -60,7 +69,9 @@ func (f *fakeBitcart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id := fmt.Sprintf("bs%d", len(f.stores)+1)
 		f.stores[id], out["id"] = in, id
 	case r.Method == "PATCH" && strings.HasPrefix(p, "/stores/"):
-		f.stores[p[len("/stores/"):]]["wallets"] = in["wallets"]
+		for key, value := range in {
+			f.stores[p[len("/stores/"):]][key] = value
+		}
 	case r.Method == "POST" && strings.HasPrefix(p, "/invoices/order_id/"):
 		ord := p[len("/invoices/order_id/"):]
 		for _, v := range f.invoices {
@@ -350,7 +361,7 @@ func TestPayments(t *testing.T) {
 
 func TestStates(t *testing.T) {
 	r := newRig(t)
-	for in, want := range map[string]string{"pending": "pending", "paid": "confirming", "confirmed": "confirming", "complete": "paid", "refunded": "paid", "expired": "expired", "invalid": "failed"} {
+	for in, want := range map[string]string{"pending": "pending", "paid": "confirming", "confirmed": "confirming", "complete": "paid", "refunded": "failed", "expired": "expired", "invalid": "failed"} {
 		if v, err := r.s.paymentView(&bcInvoice{Status: in}, ""); err != nil || v.Status != want {
 			t.Errorf("%s: %v %v", in, v, err)
 		}

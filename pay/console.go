@@ -106,7 +106,7 @@ func loadConsole(file string) (*console, error) {
 }
 func (c *console) mount(s *server, m *http.ServeMux) {
 	routes := http.NewServeMux()
-	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "workspace.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
+	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
 		body, err := web.ReadFile("console/" + file)
 		if err != nil {
 			panic(err)
@@ -166,7 +166,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, err
 	}
 	switch action {
-	case "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template":
+	case "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -222,18 +222,22 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 			return nil, err
 		}
 		var rec payRecord
+		defer s.lock("pay/" + in.ID)()
 		if !s.j.get("pay/"+in.ID, &rec) || user.Role != "admin" && rec.Store != user.Store {
 			return nil, errNotFound
 		}
-		var st payStore
-		if !s.j.get("store/"+rec.Store, &st) {
-			return nil, errNotFound
+		source, err := s.checkInvoice(r.Context(), in.ID, &rec)
+		if err != nil {
+			return nil, err
 		}
-		v, err := s.b.invoice(r.Context(), in.ID)
-		if err != nil || v.StoreID != st.Bitcart {
+		view, err := s.paymentView(source, rec.Order)
+		if err != nil {
 			return nil, errUpstream
 		}
-		return s.paymentView(v, rec.Order)
+		if err := s.recordUpdate(in.ID, rec, source, view); err != nil {
+			return nil, err
+		}
+		return detail(source, view, rec), nil
 	case "pause":
 		var in struct {
 			Store  string
@@ -262,10 +266,20 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		req.Body = io.NopCloser(bytes.NewReader(buf))
 		return req
 	}
+	switch action {
+	case "balances":
+		return s.balances(r.Context(), st), nil
+	case "rates":
+		return s.rates(r.Context(), st)
+	}
 	if st.Paused && action != "create" && action != "remove-hook" && action != "revoke-key" {
 		return nil, bad("paused", "This store is paused")
 	}
 	switch action {
+	case "discount":
+		return s.discount(st, r)
+	case "smtp-check":
+		return s.pingSMTP(r.Context(), st)
 	case "product":
 		return s.catalog(st, r)
 	case "settings", "smtp":
@@ -317,16 +331,50 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		}
 		return nil, s.retryHook(st, in.Invoice, in.Hook)
 	case "create":
-		var in struct{ Amount, Order, Description string }
+		var in struct{ Amount, Order, Description, Product, Discount string }
 		if err := decodeConsole(r, &in); err != nil {
 			return nil, err
 		}
 		if !regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$").MatchString(in.Order) || len(in.Description) > 160 {
 			return nil, bad("invalid", "Check the reference and description")
 		}
+		var line *sale
+		if in.Product != "" || in.Discount != "" {
+			// Retry a committed order against its original terms even after a promotion ends.
+			var existing string
+			var prior payRecord
+			if s.j.get("order/"+st.ID+"/"+hash("console/"+in.Order), &existing) && s.j.get("pay/"+existing, &prior) {
+				if prior.Store != st.ID || prior.Sale == nil || prior.Sale.Product != in.Product || prior.Sale.Code != in.Discount || !validPrice(in.Amount) || !sameAmount(prior.Amount, in.Amount) {
+					return nil, &apiErr{409, "order_changed", "This order reference is already in use."}
+				}
+				source, err := s.checkInvoice(r.Context(), existing, &prior)
+				if err != nil {
+					return nil, err
+				}
+				view, err := s.paymentView(source, prior.Order)
+				if err != nil {
+					return nil, errUpstream
+				}
+				return detail(source, view, prior), nil
+			}
+			quoted, amount, err := st.quote(in.Product, in.Discount, s.now())
+			if err != nil {
+				return nil, err
+			}
+			if !validPrice(in.Amount) || !sameAmount(amount, in.Amount) {
+				return nil, bad("price", "The price changed. Refresh the product and confirm the new price.")
+			}
+			line = &quoted
+			in.Amount = amount
+			in.Description = quoted.Name
+		}
 		req := forward(map[string]string{"amount": in.Amount, "currency": st.Currency, "order_id": in.Order, "description": in.Description})
 		req.Header.Set("Idempotency-Key", "console/"+in.Order)
-		return s.createPayment(req, &st)
+		result, err := s.openPayment(req, &st, line)
+		if err != nil {
+			return nil, err
+		}
+		return invoiceDetail{paymentView: result.(*paymentView), Product: line}, nil
 	case "wallet":
 		var in struct{ Coin, Public string }
 		if err := decodeConsole(r, &in); err != nil {
@@ -348,6 +396,10 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 }
 
 type consoleRow struct {
+	Receipt                                          *receipt
+	Exception                                        string
+	Refunded                                         bool
+	Sale                                             *sale
 	ID, Store, Order, Amount, Currency, Status, Paid string
 	Created                                          int64
 }
@@ -374,7 +426,7 @@ func (s *server) overview(user operator) any {
 			continue
 		}
 		status, paid, _ := strings.Cut(rec.Seen, " ")
-		rows = append(rows, consoleRow{strings.TrimPrefix(k, "pay/"), rec.Store, rec.Order, rec.Amount, rec.Currency, status, paid, rec.Created})
+		rows = append(rows, consoleRow{rec.Receipt, rec.Exception, rec.Refunded, rec.Sale, strings.TrimPrefix(k, "pay/"), rec.Store, rec.Order, rec.Amount, rec.Currency, status, paid, rec.Created})
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Created == rows[j].Created {

@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"image/png"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -128,6 +129,15 @@ func (c *console) authenticate(s *server, w http.ResponseWriter, r *http.Request
 	for k, v := range c.sessions {
 		if !now.Before(v.Expires) {
 			delete(c.sessions, k)
+		}
+	}
+	// A second browser tab can replace the cookie while the first is still open.
+	if sess, ok := c.sessions[id]; ok && action != "login" {
+		if actor := r.Header.Get("X-11Pay-Actor"); actor != "" {
+			if name, err := url.PathUnescape(actor); err != nil || name != sess.User.Name {
+				c.mu.Unlock()
+				return zero, &apiErr{409, "actor", "Your account changed in another tab. Reload before continuing."}
+			}
 		}
 	}
 	if action == "logout" {

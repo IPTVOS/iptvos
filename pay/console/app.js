@@ -80,6 +80,7 @@ async function api(action, body = {}, store = activeStore) {
       "Content-Type": "application/json",
       "X-11Pay": "console",
       "X-11Pay-Store": store,
+      "X-11Pay-Actor": data ? encodeURIComponent(data.name) : "",
     },
     body: JSON.stringify(body),
     cache: "no-store",
@@ -196,7 +197,7 @@ function summary() {
 }
 const nameFor = (id) => data.stores.find((x) => x.id === id)?.name || "—";
 function invoices(full) {
-  return `<section class="card"><div class="between tablebar"><h2>${full ? "All invoices" : "Recent invoices"}</h2>${full ? `<div class="row"><input id="search" type="search" aria-label="Search invoices" placeholder="Search orders…" value="${esc(query)}"><select id="filter" aria-label="Filter status"><option value="">All statuses</option>${["pending", "confirming", "paid", "expired", "failed"].map((s) => `<option ${s === filter ? "selected" : ""} value="${s}">${s[0].toUpperCase() + s.slice(1)}</option>`).join("")}</select></div>` : '<a class="link" href="#invoices">View all →</a>'}</div>${storeFilter ? `<div class="pad">${button("clear", esc(nameFor(storeFilter)) + " ×")}</div>` : ""}<div id="results"></div></section>`;
+  return `<section class="card"><div class="between tablebar"><h2>${full ? "All invoices" : "Recent invoices"}</h2>${full ? `<div class="row"><input id="search" type="search" aria-label="Search invoices" placeholder="Search orders…" value="${esc(query)}"><select id="filter" aria-label="Filter status"><option value="">All statuses</option>${["pending", "confirming", "paid", "expired", "failed", "refunded"].map((s) => `<option ${s === filter ? "selected" : ""} value="${s}">${s[0].toUpperCase() + s.slice(1)}</option>`).join("")}</select></div>` : '<a class="link" href="#invoices">View all →</a>'}</div>${storeFilter ? `<div class="pad">${button("clear", esc(nameFor(storeFilter)) + " ×")}</div>` : ""}<div id="results"></div></section>`;
 }
 function results() {
   const full = location.hash === "#invoices",
@@ -204,9 +205,16 @@ function results() {
   const rows = data.invoices.filter(
     (x) =>
       !full ||
-      ((!filter || filter === x.Status) &&
+      ((!filter || filter === (x.Refunded ? "refunded" : x.Status)) &&
         (!storeFilter || storeFilter === x.Store) &&
-        [x.Order, nameFor(x.Store), x.ID]
+        [
+          x.Order,
+          nameFor(x.Store),
+          x.ID,
+          x.Sale?.Name,
+          x.Sale?.Code,
+          x.Receipt?.Hashes,
+        ]
           .join(" ")
           .toLowerCase()
           .includes(query.toLowerCase())),
@@ -218,7 +226,7 @@ function results() {
         .slice((current - 1) * size, current * size)
         .map(
           (x) =>
-            `<tr><td>${button("invoice", esc(x.Order), "link name", x.ID)}</td>${admin() ? `<td><span class="name">${esc(nameFor(x.Store))}</span></td>` : ""}<td>${pill(x.Status)}</td><td><strong>${esc(x.Amount || "—")} ${esc(x.Currency)}</strong></td><td class="muted">${date(x.Created)}</td><td>${button("invoice", "Details", "link", x.ID)}</td></tr>`,
+            `<tr><td>${button("invoice", esc(x.Order), "link name", x.ID)}</td>${admin() ? `<td><span class="name">${esc(nameFor(x.Store))}</span></td>` : ""}<td>${pill(x.Refunded ? "refunded" : x.Status)}</td><td><strong>${esc(x.Amount || "—")} ${esc(x.Currency)}</strong></td><td class="muted">${date(x.Created)}</td><td>${button("invoice", "Details", "link", x.ID)}</td></tr>`,
         )
         .join(
           "",
@@ -229,7 +237,10 @@ function stores() {
   return `<section class="card"><div class="between tablebar"><h2>All stores</h2><small>${data.stores.length} total</small></div><div class="scroll"><table><thead><tr><th>Store</th><th>Status</th><th>Networks</th><th>Webhooks</th><th>Actions</th></tr></thead><tbody>${data.stores.map((st) => `<tr><td><strong class="name">${esc(st.name)}</strong><small>${esc(st.currency)} · ${esc(st.id)}</small></td><td>${pill(st.paused ? "paused" : "active")}</td><td>${esc(st.wallets.map((w) => w.coin).join(" · ") || "No wallets")}</td><td>${st.hooks}</td><td><div class="row">${button("store", "Invoices", "link", st.id)}${button("pause", st.paused ? "Resume" : "Pause", "btn", st.id)}</div></td></tr>`).join("")}</tbody></table></div></section>`;
 }
 function wallets() {
-  return `<div class="networks">${["BTC", "LTC"]
+  return `${account().wallets.length ? '<div id="finance" role="status">Checking balances…</div>' : ""}<div class="networks">${[
+    "BTC",
+    "LTC",
+  ]
     .map((c) => {
       const existing = account().wallets.find((w) => w.coin === c);
       return `<section class="card pad"><div class="between"><div class="row"><span class="coin ${c}">${c === "BTC" ? "₿" : "Ł"}</span><h2>${c === "BTC" ? "Bitcoin" : "Litecoin"}</h2></div>${pill(existing ? "active" : "not linked")}</div>${line("Network", c + " " + network)}${line("Key fingerprint", existing?.fingerprint || "—")}<div class="actions">${existing ? "<small>Watch-only · Contact the operator to change this wallet.</small>" : account().paused ? "Store paused" : button("add", "Connect " + c + " wallet", "btn", c)}</div></section>`;
@@ -318,8 +329,9 @@ function details(v) {
     link.startsWith("https://");
   modal(
     "Invoice details",
-    `<div class="total"><div class="between">${pill(v.status)}${badge}</div><h1>${esc(v.amount)} ${esc(v.currency)}</h1><small>Last checked with Bitcart at ${new Date().toLocaleTimeString("en-GB")}</small></div>
+    `<div class="total"><div class="between">${pill(v.refunded ? "refunded" : v.status)}${badge}</div><h1>${esc(v.amount)} ${esc(v.currency)}</h1><small>Last checked with Bitcart at ${new Date().toLocaleTimeString("en-GB")}</small></div>
  ${line("Order", v.order_id)}${line("Invoice ID", v.id)}${line("Received", (v.paid_amount || "0") + " " + v.currency)}
+ ${receiptInfo(v)}
  ${canOpen ? `<div class="row actions"><a class="btn primary" rel="noopener noreferrer" target="_blank" href="${esc(link)}">Open checkout ↗</a>${button("copy", icon("copy", 15) + " Copy link")}</div>` : ""}
  ${message(network, live ? "Real funds. Check the address against your receiving wallet before sending or sharing. Status is reported by Bitcart." : "Payment status comes from Bitcart. This screen does not independently verify the blockchain.")}
  ${!admin() ? button("draft", "Message draft", "btn", v.id) : ""} ${!admin() && v.status === "paid" ? button("refund", "Log refund", "btn", v.id) : ""}
@@ -374,14 +386,22 @@ document.addEventListener("click", async (e) => {
         location.hash = "invoices";
         break;
       case "invoice": {
+        const scope = data;
         const v = await api("invoice", { id });
-        if (!data) break;
+        if (scope !== data || root.inert) break;
         const row = data.invoices.find((x) => x.ID === id);
         if (row) {
           Object.assign(row, {
             Amount: v.amount,
             Currency: v.currency,
             Status: v.status,
+            Paid: v.paid_amount,
+            Exception: v.exception,
+            Refunded: v.refunded,
+            Sale: v.product,
+            Receipt: v.hashes?.length
+              ? { Coin: v.coin, Hashes: v.hashes.join(",") }
+              : null,
           });
           render();
         }
@@ -433,6 +453,10 @@ document.addEventListener("submit", async (e) => {
     action = f.getAttribute("id"),
     body = Object.fromEntries(new FormData(f)),
     btn = f.querySelector("button");
+  const scope = data,
+    inModal = dialog.contains(f);
+  const currentForm = () =>
+    scope === data && !root.inert && f.isConnected && (!inModal || dialog.open);
   if (btn.disabled) return;
   btn.disabled = true;
   try {
@@ -446,11 +470,13 @@ document.addEventListener("submit", async (e) => {
       body.password = body.code;
       delete body.code;
     }
-    if (await workspaceSubmit(action, body, f)) return;
+    if (await workspaceSubmit(action, body, f, currentForm)) return;
+    if (!currentForm()) return;
     if (action === "pause")
       body.paused = !data.stores.find((x) => x.id === body.store).paused;
     if (action === "create") body.amount = Number(body.amount).toFixed(2);
     const result = await api(action, body);
+    if (!currentForm()) return;
     if (action === "login" || action === "setup") {
       data = result;
       if (action === "setup") location.hash = "wallets";
@@ -462,7 +488,7 @@ document.addEventListener("submit", async (e) => {
     else toast(action === "pause" ? "Store updated" : "Wallet connected");
     await refresh();
   } catch (e) {
-    error(e);
+    if (currentForm()) error(e);
   } finally {
     btn.disabled = false;
   }
