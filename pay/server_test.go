@@ -203,15 +203,18 @@ func TestGuard(t *testing.T) {
 
 func TestSecretsNeverLeave(t *testing.T) {
 	r := newRig(t)
-	_, key := r.store("A")
-	words := "legal winner thank year wave sausage worth useful legal winner thank yellow"
-	st, out := r.call("PUT", "/v1/wallets", key, "", map[string]string{"coin": "BTC", "network": "bitcoin", "key": words})
-	if st != 422 || code(out) != "secret_refused" || strings.Contains(fmt.Sprint(out), "sausage") {
-		t.Fatalf("%d %v", st, out)
-	}
-	disk, _ := os.ReadFile(filepath.Join(r.dir, "journal"))
-	if len(r.f.sent) != 0 || bytes.Contains(disk, []byte("sausage")) {
-		t.Fatal("the phrase left the guard")
+	for _, c := range []*console{nil, {Network: "mainnet"}, {Network: "testnet"}} {
+		r.s.console = c
+		_, key := r.store("A")
+		words := "legal winner thank year wave sausage worth useful legal winner thank yellow"
+		st, out := r.call("PUT", "/v1/wallets", key, "", map[string]string{"coin": "BTC", "network": "bitcoin", "key": words})
+		if st != 422 || code(out) != "secret_refused" || strings.Contains(fmt.Sprint(out), "sausage") {
+			t.Fatalf("%d %v", st, out)
+		}
+		disk, _ := os.ReadFile(filepath.Join(r.dir, "journal"))
+		if len(r.f.sent) != 0 || bytes.Contains(disk, []byte("sausage")) {
+			t.Fatal("the phrase left the guard")
+		}
 	}
 }
 
