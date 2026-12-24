@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Review order · 11Pay</title>
+    <link rel="icon" href="favicon.svg" />
+    <link rel="stylesheet" href="app.css" />
+    <script defer src="buyer.js"></script>
+  </head>
+  <body class="buyer">
+    <main class="card pad section">
+      <img src="logo.svg" width="118" alt="11Pay" />
+      <strong class="pill">Testnet</strong>
+      <p class="eyebrow" id="merchant">Private order</p>
+      <h1 id="product">Review order</h1>
+      <p id="units"></p>
+      <h2 id="total" aria-live="polite"></h2>
+      <form id="offer" hidden>
+        <label
+          >Discount code (optional)<input
+            name="discount"
+            maxlength="32"
+            autocomplete="off"
+        /></label>
+        <button class="btn" type="submit">Update total</button>
+        <button type="button" class="btn primary" id="confirm">
+          Create invoice
+        </button>
+      </form>
+      <p role="alert" class="error"></p>
+      <a class="btn primary" id="checkout" rel="noreferrer" hidden
+        >Continue to checkout →</a
+      >
+      <p class="muted">
+        Creating an invoice locks the total. Complete payment in checkout. Never
+        enter a private key or recovery phrase here.
+      </p>
+    </main>
+  </body>
+</html>

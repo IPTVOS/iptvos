@@ -31,15 +31,16 @@ type config struct {
 }
 
 type server struct {
-	console *console
-	cfg     config
-	j       *journal
-	b       *bitcart
-	hook    string // secret part of the address Bitcart calls
-	hc      *http.Client
-	now     func() time.Time
-	locks   [256]sync.Mutex // by name; never hold two
-	wake    chan struct{}
+	console        *console
+	cfg            config
+	j              *journal
+	b              *bitcart
+	hook           string // secret part of the address Bitcart calls
+	hc             *http.Client
+	now            func() time.Time
+	catalogWriters sync.Map
+	locks          [256]sync.Mutex // by name; never hold two
+	wake           chan struct{}
 }
 
 // What the journal holds: store/<id>, code/<hash>, pay/<id>, order/<store>/<order>, out/<id>.
@@ -598,10 +599,7 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale) (any, er
 		return nil, err
 	}
 	rec = payRecord{Receipt: receiptFor(&v), Sale: line, UpstreamOrder: upstreamOrder, Exception: v.Exception, Refunded: v.Status == "refunded", Amount: out.Amount, Currency: out.Currency, Created: s.now().Unix(), Store: st.ID, Order: in.OrderID, Hash: h, Seen: out.Status + " " + out.Paid}
-	if err := s.j.put("pay/"+v.ID, rec); err != nil {
-		return nil, err
-	}
-	if err := s.j.put(k, v.ID); err != nil {
+	if err := s.j.putIndexed("pay/"+v.ID, rec, k, v.ID); err != nil {
 		return nil, err
 	}
 	return out, nil

@@ -276,30 +276,56 @@ function workspacePage(k) {
     case "team":
       return people();
     case "links":
-      return list(
-        ["Order", "Amount", "Created", "Link"],
-        rows
-          .filter((x) => ["pending", "confirming"].includes(x.Status))
-          .map((x) => [
-            esc(x.Order),
-            esc(x.Amount + " " + x.Currency),
-            date(x.Created),
-            button("invoice", "Check & share", "btn", x.ID),
-          ]),
-        "Create an invoice to share a checkout link.",
+      return (
+        (data.offers?.length
+          ? card(
+              "Unclaimed offers",
+              list(
+                ["Product", "Units", "Expires", ""],
+                data.offers.map((x) => [
+                  esc(x.Product),
+                  x.Units,
+                  x.Invalid ? "Product changed · invalid" : stamp(x.Expires),
+                  button("cancel-offer", "Revoke", "link", x.ID),
+                ]),
+              ),
+            )
+          : "") +
+        list(
+          ["Order", "Amount", "Created", "Link"],
+          rows
+            .filter((x) => ["pending", "confirming"].includes(x.Status))
+            .map((x) => [
+              esc(x.Order),
+              esc(x.Amount + " " + x.Currency),
+              date(x.Created),
+              button("invoice", "Check & share", "btn", x.ID),
+            ]),
+          "Create an invoice to share a checkout link.",
+        )
       );
     case "products":
       return list(
-        ["Product", "Price", "Status", ""],
+        ["Product", "Category", "Unit price", "Available", "Status", ""],
         (data.products || []).map((x) => [
           esc(x.Name),
+          esc(x.Category || "—"),
           esc(x.Amount + " " + st.currency),
+          x.Capacity == null
+            ? "Unlimited"
+            : Math.max(0, x.Capacity - x.Allocated) + " of " + x.Capacity,
           pill(x.Archived ? "archived" : "active"),
           actionRow(
             staff() ? "" : button("product", "Edit", "link", x.ID),
-            x.Archived || st.paused || !st.wallets.length
+            x.Archived ||
+              (x.Capacity != null && x.Allocated >= x.Capacity) ||
+              st.paused ||
+              !st.wallets.length
               ? ""
-              : button("sell", "New invoice", "btn", x.ID),
+              : actionRow(
+                  button("sell", "New invoice", "btn", x.ID),
+                  staff() ? "" : button("offer", "Buyer link", "link", x.ID),
+                ),
           ),
         ]),
         "Add your first product to reuse its name and price.",
@@ -651,6 +677,8 @@ function exportRecords(rows) {
     "Currency",
     "Paid",
     "Product",
+    "Category",
+    "Quantity",
     "Discount",
     "Exception",
     "TransactionIDs",
@@ -668,13 +696,19 @@ function exportRecords(rows) {
               ? new Date(x[k] * 1000).toISOString()
               : k === "Product"
                 ? x.Sale?.Name
-                : k === "Discount"
-                  ? x.Sale?.Code
-                  : k === "TransactionIDs"
-                    ? x.Receipt?.Hashes
-                    : k === "Status" && x.Refunded
-                      ? "refunded"
-                      : x[k],
+                : k === "Category"
+                  ? x.Sale?.Category
+                  : k === "Quantity"
+                    ? x.Sale
+                      ? x.Sale.Quantity || 1
+                      : ""
+                    : k === "Discount"
+                      ? x.Sale?.Code
+                      : k === "TransactionIDs"
+                        ? x.Receipt?.Hashes
+                        : k === "Status" && x.Refunded
+                          ? "refunded"
+                          : x[k],
           ),
         )
         .join(","),
@@ -774,12 +808,24 @@ async function workspaceAction(action, id) {
         submit(
           "product",
           hidden("id", id) +
+            hidden("revision", x.Revision || "") +
             field("Product name", "name", x.Name, 'required maxlength="100"') +
             field(
-              "Price · " + account().currency,
+              "Unit price · " + account().currency,
               "amount",
               x.Amount,
               'type="number" required step="0.01" min="0.01" max="999999999"',
+            ) +
+            field("Category", "category", x.Category, 'maxlength="60"') +
+            field(
+              "Total inventory · leave empty for unlimited",
+              "capacity",
+              x.Capacity ?? "",
+              "type=number min=0 max=100000000 step=1",
+            ) +
+            message(
+              (x.Allocated || 0) + " units allocated",
+              "Enter total supply, including units already invoiced. Only expired invoices with zero paid release stock automatically.",
             ) +
             field(
               "Description",
@@ -788,9 +834,56 @@ async function workspaceAction(action, id) {
               'maxlength="160"',
             ) +
             (id
-              ? `<label class="row"><input name="archived" type="checkbox" class="check" ${x.Archived ? "checked" : ""}>Archive product</label>`
+              ? message(
+                  "Existing buyer links",
+                  "Saving this product invalidates its unclaimed links. Issued invoices keep their original terms.",
+                ) +
+                `<label class="row"><input name="archived" type="checkbox" class="check" ${x.Archived ? "checked" : ""}>Archive product</label>`
               : ""),
           "Save product",
+        ),
+      );
+      break;
+    }
+    case "cancel-offer":
+      modal(
+        "Revoke buyer link",
+        submit(
+          "cancel-offer",
+          hidden("id", id) +
+            message(
+              "Revoke access",
+              "This prevents new orders through the link. Existing invoices remain payable.",
+            ),
+          "Revoke link",
+        ),
+      );
+      break;
+    case "offer": {
+      const x = data.products.find((v) => v.ID === id);
+      modal(
+        "Private buyer link",
+        submit(
+          "offer",
+          line("Product", x.Name) +
+            line("Unit price", x.Amount + " " + account().currency) +
+            hidden("product", x.ID) +
+            hidden("revision", x.Revision || "") +
+            field(
+              "Quantity",
+              "quantity",
+              "1",
+              "type=number min=1 required step=1 max=" +
+                Math.min(
+                  999,
+                  x.Capacity == null ? 999 : x.Capacity - x.Allocated,
+                ),
+            ) +
+            message(
+              "One order per link",
+              "The buyer can apply a discount before creating the invoice. Stock is checked on confirmation. The link expires in 24 hours.",
+            ),
+          "Create link",
         ),
       );
       break;
@@ -921,6 +1014,26 @@ async function workspaceAction(action, id) {
   return true;
 }
 async function workspaceSubmit(action, body, f, currentForm) {
+  if (action === "offer" || action === "cancel-offer") {
+    if (action === "offer") body.quantity = Number(body.quantity);
+    const result = await api(action, body);
+    if (!currentForm()) return true;
+    if (action === "offer")
+      modal(
+        "Private buyer link",
+        message(
+          "Shown once",
+          "Share this link privately. Revoke unused links in Payment links.",
+        ) +
+          '<textarea readonly rows="4" aria-label="Buyer link">' +
+          esc(result.link) +
+          "</textarea>" +
+          button("copy-invite", "Copy link", "btn primary"),
+      );
+    else dialog.close();
+    await refresh();
+    return true;
+  }
   if (action === "report") {
     await showReport(body);
     return true;
@@ -963,6 +1076,7 @@ async function workspaceSubmit(action, body, f, currentForm) {
       throw Error("This discount already exists. Open it to edit.");
   }
   if (action === "product") {
+    body.capacity = body.capacity === "" ? null : Number(body.capacity);
     body.archived = !!body.archived;
     body.amount = Number(body.amount).toFixed(2);
   }

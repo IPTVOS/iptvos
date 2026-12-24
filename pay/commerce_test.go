@@ -61,7 +61,7 @@ func TestCatalogDiscount(t *testing.T) {
 	discount.Percent = 10
 	discount.Product = "foreign"
 	b.call("discount", discount, 404)
-	b.call("product", catalogItem{ID: id, Name: "Changed", Amount: "1", Archived: true}, 204)
+	b.call("product", catalogItem{ID: id, Revision: st.Products[0].Revision, Name: "Changed", Amount: "1", Archived: true}, 204)
 	b.call("create", in, 404)
 	details := b.call("invoice", map[string]any{"id": view["id"]}, 200)
 	if details["product"].(map[string]any)["Name"] != "Example" {

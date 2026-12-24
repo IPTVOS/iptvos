@@ -180,3 +180,23 @@ ID. Totals cover all matching records. They exclude known Bitcart refunds and
 do not subtract fees or manually recorded refunds. CSV distinguishes these
 two refund types. Reapply filters if the underlying records change while
 paging or exporting. Search does not refresh Bitcart or trigger webhooks.
+
+### Catalog and private buyer links
+
+Owners can set a category and total inventory for a product. Blank is unlimited.
+Invoices allocate the requested units, including earlier sales, across all
+statuses. Automatic release requires expiry, zero paid, no payment exception
+and no recorded transaction. Review late payments and returns manually.
+Prices use the unit price times quantity and the applicable percentage, rounded
+once to two decimal places. Historical sales retain their original terms.
+
+Use **Products → Buyer link** for an individual order. Share the link once
+through a trusted private channel. A holder can enter a discount code and
+confirm the total before moving to Bitcart Checkout. A link expires in 24 hours,
+has no inventory guarantee until invoice creation, and cannot create a second
+invoice. Revoke unused links under **Payment links**. Saving a product invalidates
+unclaimed links for it. Revocation never cancels an existing invoice.
+Exports support up to 50,000 matching rows per request. Narrow the date range
+for larger exports. Order records and their idempotency indexes are now written
+in a single journal entry. Always use a backup made with the target version
+before downgrading.

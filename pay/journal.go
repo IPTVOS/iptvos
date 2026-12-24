@@ -25,8 +25,11 @@ type journal struct {
 }
 
 type entry struct {
-	K string          `json:"k"`
-	V json.RawMessage `json:"v"` // null = removed
+	// Optional secondary index in the same durable journal line.
+	Index string          `json:"index,omitempty"`
+	ID    string          `json:"id,omitempty"`
+	K     string          `json:"k"`
+	V     json.RawMessage `json:"v"` // null = removed
 }
 
 func openJournal(path string) (*journal, error) {
@@ -54,7 +57,7 @@ func openJournal(path string) (*journal, error) {
 	}
 	w := bufio.NewWriter(tmp)
 	for _, k := range j.keys("") {
-		b, _ := json.Marshal(entry{k, j.m[k]})
+		b, _ := json.Marshal(entry{K: k, V: j.m[k]})
 		w.Write(append(b, '\n'))
 	}
 	err = errors.Join(w.Flush(), tmp.Sync(), tmp.Close(), os.Rename(path+".new", path), syncDir(filepath.Dir(path)))
@@ -109,15 +112,21 @@ func (j *journal) apply(e entry) {
 		return
 	}
 	j.m[e.K] = e.V
+	if e.Index != "" {
+		j.m[e.Index], _ = json.Marshal(e.ID)
+	}
 }
 
 // put stores v under k (nil removes it).
 func (j *journal) put(k string, v any) error {
+	return j.putIndexed(k, v, "", "")
+}
+func (j *journal) putIndexed(k string, v any, index, id string) error {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	e := entry{k, raw}
+	e := entry{K: k, V: raw, Index: index, ID: id}
 	b, err := json.Marshal(e)
 	if err != nil {
 		return err

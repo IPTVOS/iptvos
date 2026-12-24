@@ -1024,3 +1024,9 @@ details summary {
 .report-filters label { min-width: 0; }
 .report-bar { margin: 20px 0 12px; flex-wrap: wrap; gap: 12px; }
 #report-result { margin-top: 18px; }
+
+body.buyer { display:grid; min-height:100svh; place-items:center; padding:16px; }
+.buyer main { width:min(100%,460px); min-width:0; overflow-wrap:anywhere; }
+.buyer main > * { margin-block:12px; }
+.buyer form { display:grid; gap:12px; }
+.buyer [hidden] { display:none; }

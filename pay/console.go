@@ -114,17 +114,19 @@ func loadConsole(file string) (*console, error) {
 }
 func (c *console) mount(s *server, m *http.ServeMux) {
 	routes := http.NewServeMux()
-	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "reports.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
+	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "reports.js": "text/javascript", "buyer.js": "text/javascript", "buyer.html": "text/html; charset=utf-8", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
 		body, err := web.ReadFile("console/" + file)
 		if err != nil {
 			panic(err)
 		}
-		if file == "index.html" {
+		if file == "index.html" || file == "buyer.html" {
 			if c.Network == "mainnet" {
 				body = bytes.ReplaceAll(body, []byte("Testnet"), []byte("Mainnet"))
 				body = bytes.Replace(body, []byte("<html "), []byte(`<html data-mainnet="true" `), 1)
 			}
-			file = "{$}"
+			if file == "index.html" {
+				file = "{$}"
+			}
 		}
 		routes.HandleFunc("GET /console/"+file, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", kind)
@@ -164,6 +166,8 @@ func decodeConsole(r *http.Request, v any) error {
 }
 func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (out any, result error) {
 	switch r.PathValue("action") {
+	case "buyer-quote", "buyer-confirm":
+		return s.buyer(r)
 	case "access-options":
 		return map[string]bool{"signup": c.registration(), "recovery": c.mail != nil}, nil
 	case "link-details":
@@ -210,7 +214,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, err
 	}
 	switch action {
-	case "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
+	case "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -305,6 +309,12 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		}
 		return nil, s.change(in.Store, func(st *payStore) error { st.Paused = *in.Paused; return nil })
 	}
+	if action == "offer" || action == "cancel-offer" || action == "create" || action == "product" || action == "discount" {
+		if !s.enterCatalog(user.Store) {
+			return nil, busy
+		}
+		defer s.catalogWriters.Delete(user.Store)
+	}
 	var st payStore
 	if user.Role != "merchant" || !s.j.get("store/"+user.Store, &st) {
 		return nil, errNotFound
@@ -323,10 +333,12 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 	case "rates":
 		return s.rates(r.Context(), st)
 	}
-	if st.Paused && action != "create" && action != "remove-hook" && action != "revoke-key" {
+	if st.Paused && action != "create" && action != "remove-hook" && action != "revoke-key" && action != "cancel-offer" {
 		return nil, bad("paused", "This store is paused")
 	}
 	switch action {
+	case "offer", "cancel-offer":
+		return c.offer(s, st, r)
 	case "discount":
 		return s.discount(st, r)
 	case "smtp-check":
@@ -382,12 +394,22 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		}
 		return nil, s.retryHook(st, in.Invoice, in.Hook)
 	case "create":
-		var in struct{ Amount, Order, Description, Product, Discount string }
+		var in struct {
+			Amount, Order, Description, Product, Discount string
+			Quantity                                      *int
+		}
 		if err := decodeConsole(r, &in); err != nil {
 			return nil, err
 		}
 		if !regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$").MatchString(in.Order) || len(in.Description) > 160 {
 			return nil, bad("invalid", "Check the reference and description")
+		}
+		qty := 1
+		if in.Quantity != nil {
+			qty = *in.Quantity
+			if qty < 1 || qty > 999 || in.Product == "" {
+				return nil, bad("quantity", "Select between 1 and 999 units.")
+			}
 		}
 		var line *sale
 		if in.Product != "" || in.Discount != "" {
@@ -395,7 +417,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 			var existing string
 			var prior payRecord
 			if s.j.get("order/"+st.ID+"/"+hash("console/"+in.Order), &existing) && s.j.get("pay/"+existing, &prior) {
-				if prior.Store != st.ID || prior.Sale == nil || prior.Sale.Product != in.Product || prior.Sale.Code != in.Discount || !validPrice(in.Amount) || !sameAmount(prior.Amount, in.Amount) {
+				if prior.Store != st.ID || prior.Sale == nil || prior.Sale.Product != in.Product || prior.Sale.Code != in.Discount || saleUnits(prior.Sale) != qty || !validPrice(in.Amount) || !sameAmount(prior.Amount, in.Amount) {
 					return nil, &apiErr{409, "order_changed", "This order reference is already in use."}
 				}
 				source, err := s.checkInvoice(r.Context(), existing, &prior)
@@ -408,12 +430,16 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 				}
 				return detail(source, view, prior), nil
 			}
-			quoted, amount, err := st.quote(in.Product, in.Discount, s.now())
+			quoted, amount, err := st.quote(in.Product, in.Discount, s.now(), qty)
 			if err != nil {
 				return nil, err
 			}
 			if !validPrice(in.Amount) || !sameAmount(amount, in.Amount) {
 				return nil, bad("price", "The price changed. Refresh the product and confirm the new price.")
+			}
+			item, _ := st.item(in.Product)
+			if err := s.checkSupply(r, st, item, qty); err != nil {
+				return nil, err
 			}
 			line = &quoted
 			in.Amount = amount

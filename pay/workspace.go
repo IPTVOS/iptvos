@@ -16,6 +16,10 @@ import (
 )
 
 type catalogItem struct {
+	Category                      string
+	Capacity                      *int
+	Allocated                     int
+	Revision                      string
 	ID, Name, Amount, Description string
 	Archived                      bool
 }
@@ -98,7 +102,7 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 		if m.Access == "cashier" {
 			var st payStore
 			if s.j.get("store/"+a.Store, &st) {
-				view["products"] = st.Products
+				view["products"] = s.products(st)
 				view["discounts"] = st.Discounts
 			}
 		}
@@ -146,8 +150,9 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 		}
 	}
 	view["queue"] = queue
-	view["products"] = st.Products
+	view["products"] = s.products(st)
 	view["discounts"] = st.Discounts
+	view["offers"] = s.offers(st)
 	view["refunds"] = st.Refunds
 	view["apiActive"] = st.KeyHash != ""
 	view["apiEnabled"] = c.MerchantAPI
@@ -239,6 +244,11 @@ func (s *server) catalog(st payStore, r *http.Request) (any, error) {
 		return nil, err
 	}
 	in.Name = strings.TrimSpace(in.Name)
+	in.Category = strings.TrimSpace(in.Category)
+	if len(in.Category) > 60 || strings.ContainsAny(in.Category, "\r\n\t") || in.Capacity != nil && (*in.Capacity < 0 || *in.Capacity > 100000000) {
+		return nil, bad("inventory", "Check the category and inventory limit.")
+	}
+	in.Allocated = 0
 	if in.Name == "" || len(in.Name) > 100 || !validPrice(in.Amount) || len(in.Description) > 160 {
 		return nil, bad("product", "Check the product name, price and description.")
 	}
@@ -248,11 +258,16 @@ func (s *server) catalog(st payStore, r *http.Request) (any, error) {
 				return bad("limit", "Product limit reached.")
 			}
 			in.ID = token(12)
+			in.Revision = token(12)
 			current.Products = append(current.Products, in)
 			return nil
 		}
 		for i, item := range current.Products {
 			if in.ID == item.ID {
+				if item.Revision != in.Revision {
+					return &apiErr{409, "stale", "The product changed. Refresh and try again."}
+				}
+				in.Revision = token(12)
 				current.Products[i] = in
 				return nil
 			}

@@ -497,7 +497,10 @@ document.addEventListener("submit", async (e) => {
     if (!currentForm()) return;
     if (action === "pause")
       body.paused = !data.stores.find((x) => x.id === body.store).paused;
-    if (action === "create") body.amount = Number(body.amount).toFixed(2);
+    if (action === "create") {
+      body.amount = Number(body.amount).toFixed(2);
+      if (body.product) body.quantity = Number(body.quantity);
+    }
     const result = await api(action, body);
     if (!currentForm()) return;
     if (action === "login" || action === "setup") {

@@ -92,7 +92,17 @@ function sellProduct(x) {
     submit(
       "create",
       line("Product", x.Name) +
-        line("List price", x.Amount + " " + account().currency) +
+        line("Unit price", x.Amount + " " + account().currency) +
+        field(
+          "Quantity",
+          "quantity",
+          "1",
+          "type=number required min=1 step=1 max=" +
+            Math.min(
+              999,
+              x.Capacity == null ? 999 : Math.max(0, x.Capacity - x.Allocated),
+            ),
+        ) +
         hidden("product", x.ID) +
         hidden("amount", x.Amount) +
         `<label>Discount<select name="discount"><option value="">No discount</option>${options}</select></label><output class="quote" aria-live="polite"></output>` +
@@ -112,14 +122,24 @@ function sellProduct(x) {
       data.discounts?.find((d) => d.Code === select.value)?.Percent || 0;
     const [whole, fraction = ""] = x.Amount.split(".");
     const cents = Number(whole + fraction.padEnd(2, "0"));
-    const amount = Math.floor((cents * (100 - percent) + 50) / 100);
+    const units = Number(f.elements.quantity.value);
+    const valid =
+      Number.isInteger(units) &&
+      units >= 1 &&
+      units <= Number(f.elements.quantity.max);
+    const amount = valid
+      ? Number(
+          (BigInt(cents) * BigInt(units) * BigInt(100 - percent) + 50n) / 100n,
+        )
+      : 0;
+    const validTotal = amount > 0 && amount <= 99999999999;
     f.elements.amount.value = (amount / 100).toFixed(2);
-    f.querySelector("output").textContent =
-      amount > 0
-        ? "Total due · " + f.elements.amount.value + " " + account().currency
-        : "Price must be at least 0.01";
-    f.querySelector("button").disabled = amount <= 0;
+    f.querySelector("output").textContent = validTotal
+      ? "Total due · " + f.elements.amount.value + " " + account().currency
+      : "Check quantity and total price.";
+    f.querySelector("button").disabled = !validTotal;
   };
+  f.elements.quantity.addEventListener("input", update);
   select.addEventListener("change", update);
   update();
 }
@@ -217,8 +237,10 @@ function receiptInfo(v) {
     (label ? message("Payment review", label, "warn") : "") +
     (p
       ? line("Product", p.Name) +
+        line("Quantity", p.Quantity || 1) +
+        (p.Category ? line("Category", p.Category) : "") +
         (p.Code
-          ? line("List price", p.Original + " " + v.currency) +
+          ? line("Unit price", p.Original + " " + v.currency) +
             line("Discount", p.Code + " · " + p.Percent + "%")
           : "")
       : "") +

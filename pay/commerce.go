@@ -22,6 +22,8 @@ type promotion struct {
 	Disabled bool
 }
 type sale struct {
+	Category                      string `json:",omitempty"`
+	Quantity                      int    `json:",omitempty"`
 	Product, Name, Original, Code string
 	Percent                       int
 }
@@ -80,12 +82,15 @@ func (st *payStore) item(id string) (catalogItem, bool) {
 	}
 	return catalogItem{}, false
 }
-func (st *payStore) quote(id, code string, now time.Time) (sale, string, error) {
+func (st *payStore) quote(id, code string, now time.Time, quantity int) (sale, string, error) {
 	x, ok := st.item(id)
 	if !ok || x.Archived || !validPrice(x.Amount) {
 		return sale{}, "", errNotFound
 	}
-	line := sale{Product: id, Name: x.Name, Original: x.Amount}
+	if quantity < 1 || quantity > 999 {
+		return sale{}, "", bad("quantity", "Select between 1 and 999 units.")
+	}
+	line := sale{Category: x.Category, Quantity: quantity, Product: id, Name: x.Name, Original: x.Amount}
 	if code != "" {
 		for _, d := range st.Discounts {
 			if d.Code == code && !d.Disabled && (d.Product == "" || d.Product == id) && (d.Ends == "" || d.Ends >= now.UTC().Format(time.DateOnly)) {
@@ -99,10 +104,10 @@ func (st *payStore) quote(id, code string, now time.Time) (sale, string, error) 
 	}
 	price, _ := new(big.Rat).SetString(x.Amount)
 	// Price has at most nine whole digits. Round the final price half up.
-	price.Mul(price, big.NewRat(int64(100-line.Percent), 100))
+	price.Mul(price, big.NewRat(int64((100-line.Percent)*quantity), 100))
 	amount := price.FloatString(2)
 	if !validPrice(amount) {
-		return sale{}, "", bad("price", "Discounted price must be at least 0.01.")
+		return sale{}, "", bad("price", "The order total must be between 0.01 and 999999999.99.")
 	}
 	return line, amount, nil
 }
