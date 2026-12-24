@@ -181,6 +181,7 @@ func TestMainnetSetup(t *testing.T) {
 	if _, err := configuredConsole(r.dir, false, cfg); err == nil {
 		t.Fatal("testnet accepted live accounts")
 	}
+	r.s.cfg.Coins, r.s.cfg.PrivateHooks, r.s.cfg.CheckoutURL = cfg.Coins, cfg.PrivateHooks, cfg.CheckoutURL
 	cc, err := configuredConsole(r.dir, true, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -232,8 +233,10 @@ func TestMainnetSetup(t *testing.T) {
 	}
 	request("wallet", map[string]string{"coin": "BTC", "public": zpub}, 204)
 	request("wallet", map[string]string{"coin": "BTC", "public": ext("0488b21e", 3)}, 422)
+	request("wallet", map[string]string{"coin": "LTC", "public": ext("043587cf", 2)}, 422)
+	request("wallet", map[string]string{"coin": "LTC", "public": ext("019da462", 2)}, 204)
 	v = request("create", map[string]string{"order": "demo-1", "amount": "3.00"}, 200)
-	if !strings.Contains(v, "https://pay/i/") {
+	if !strings.Contains(v, cfg.CheckoutURL+"/i/") {
 		t.Fatal("missing checkout link")
 	}
 }
