@@ -491,6 +491,26 @@ function workspacePage(k) {
           ),
         ) +
         card(
+          "Integration keys",
+          list(
+            ["Name", "Access", "Expires", ""],
+            (data.integrations || []).map((v) => [
+              esc(v.name),
+              esc(v.scope),
+              stamp(v.expires),
+              button("remove-integration", "Revoke", "link", v.id),
+            ]),
+            "No integration keys yet.",
+          ) +
+            (data.apiEnabled && !st.paused && data.security.password
+              ? button("integration", "Issue integration key", "btn primary")
+              : "") +
+            message(
+              "Independent access",
+              "Each key expires separately. Revoking a key does not remove registered webhook endpoints. Review those separately.",
+            ),
+        ) +
+        card(
           "Delivery queue",
           list(
             ["Invoice", "Attempts", "Next attempt", ""],
@@ -845,6 +865,40 @@ async function workspaceAction(action, id) {
       );
       break;
     }
+    case "integration":
+      modal(
+        "Issue integration key",
+        submit(
+          action,
+          field("Name", "name", "", "required maxlength=60") +
+            '<label>Access<select name="scope"><option value="read">Read store and invoices</option><option value="invoice">Read and create invoices</option><option value="panel">Invoices and all store webhooks</option></select></label>' +
+            field(
+              "Days until expiration",
+              "days",
+              "90",
+              "type=number required min=1 max=365 step=1",
+            ) +
+            proof(),
+          "Issue key",
+        ),
+      );
+      break;
+    case "remove-integration":
+      modal(
+        "Revoke integration key",
+        submit(
+          action,
+          hidden("id", id) +
+            message(
+              "Stop access",
+              data.integrations.find((v) => v.id === id).name +
+                " will lose API access immediately.",
+            ) +
+            proof(),
+          "Revoke key",
+        ),
+      );
+      break;
     case "cancel-offer":
       modal(
         "Revoke buyer link",
@@ -1056,6 +1110,8 @@ async function workspaceSubmit(action, body, f, currentForm) {
       "retry-hook",
       "api-key",
       "revoke-key",
+      "integration",
+      "remove-integration",
       "save-template",
       "smtp",
     ].includes(action)
@@ -1075,6 +1131,7 @@ async function workspaceSubmit(action, body, f, currentForm) {
     )
       throw Error("This discount already exists. Open it to edit.");
   }
+  if (action === "integration") body.days = Number(body.days);
   if (action === "product") {
     body.capacity = body.capacity === "" ? null : Number(body.capacity);
     body.archived = !!body.archived;

@@ -154,6 +154,7 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	view["discounts"] = st.Discounts
 	view["offers"] = s.offers(st)
 	view["refunds"] = st.Refunds
+	view["integrations"] = integrationView(st)
 	view["apiActive"] = st.KeyHash != ""
 	view["apiEnabled"] = c.MerchantAPI
 	hooks := []map[string]string{}

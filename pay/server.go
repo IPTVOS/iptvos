@@ -59,11 +59,12 @@ type webhook struct {
 }
 
 type payStore struct {
-	Discounts []promotion      `json:"discounts,omitempty"`
-	Parent    string           `json:"parent,omitempty"`
-	Settings  merchantSettings `json:"settings,omitempty"`
-	Products  []catalogItem    `json:"products,omitempty"`
-	Refunds   []refundRecord   `json:"refunds,omitempty"`
+	Integrations []integration    `json:"integrations,omitempty"`
+	Discounts    []promotion      `json:"discounts,omitempty"`
+	Parent       string           `json:"parent,omitempty"`
+	Settings     merchantSettings `json:"settings,omitempty"`
+	Products     []catalogItem    `json:"products,omitempty"`
+	Refunds      []refundRecord   `json:"refunds,omitempty"`
 
 	ID       string    `json:"id"`
 	Name     string    `json:"name"`
@@ -230,7 +231,20 @@ func (s *server) auth(r *http.Request, prefix string) (*payStore, error) {
 	if prefix == "ipw_" {
 		want = st.Owner
 	}
-	if subtle.ConstantTimeCompare([]byte(want), []byte(hash(k))) != 1 {
+	digest := hash(k)
+	if subtle.ConstantTimeCompare([]byte(want), []byte(digest)) != 1 {
+		if prefix == "ipk_" {
+			for _, v := range st.Integrations {
+				if subtle.ConstantTimeCompare([]byte(v.Digest), []byte(digest)) == 1 && v.allows(r.Pattern, s.now()) {
+					if r.Pattern == "GET /v1/store" {
+						for i := range st.Wallets {
+							st.Wallets[i].Key = ""
+						}
+					}
+					return &st, nil
+				}
+			}
+		}
 		return nil, errAuth
 	}
 	return &st, nil

@@ -200,3 +200,14 @@ Exports support up to 50,000 matching rows per request. Narrow the date range
 for larger exports. Order records and their idempotency indexes are now written
 in a single journal entry. Always use a backup made with the target version
 before downgrading.
+
+### Named integrations
+
+With MerchantAPI enabled and a password configured, use **Developers** to
+issue separate credentials for up to 20 applications. Choose 1–365 days.
+Read permits store metadata and invoice reads. Invoice also creates invoices.
+Panel additionally manages all store webhooks. Named keys omit wallet public
+keys from store metadata. No payment credential can change wallets.
+Revocation and expiry stop subsequent requests. Existing registered webhooks
+keep delivering until removed. Review them separately. Rotating the original
+store payment key does not rotate named credentials.

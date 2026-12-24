@@ -214,7 +214,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, err
 	}
 	switch action {
-	case "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
+	case "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -333,7 +333,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 	case "rates":
 		return s.rates(r.Context(), st)
 	}
-	if st.Paused && action != "create" && action != "remove-hook" && action != "revoke-key" && action != "cancel-offer" {
+	if st.Paused && action != "create" && action != "remove-hook" && action != "revoke-key" && action != "cancel-offer" && action != "remove-integration" {
 		return nil, bad("paused", "This store is paused")
 	}
 	switch action {
@@ -351,6 +351,8 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return s.refund(st, r)
 	case "save-template":
 		return s.saveTemplate(st, r)
+	case "integration", "remove-integration":
+		return c.integration(s, principal, st.ID, r)
 	case "api-key", "revoke-key":
 		if !c.MerchantAPI {
 			return nil, errNotFound
