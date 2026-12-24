@@ -370,7 +370,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		}
 		return map[string]string{"key": plain}, nil
 	case "webhook":
-		var in struct{ URL string }
+		var in struct{ URL, Route string }
 		if err := decodeConsole(r, &in); err != nil {
 			return nil, err
 		}
@@ -378,7 +378,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 			return nil, bad("url", "Use a public HTTPS endpoint.")
 		}
 		secret := token(32)
-		if _, err := s.addHook(forward(map[string]string{"url": in.URL, "secret": secret}), &st); err != nil {
+		if _, err := s.addHook(forward(map[string]string{"url": in.URL, "secret": secret, "route": in.Route}), &st); err != nil {
 			return nil, err
 		}
 		return map[string]string{"secret": secret}, nil

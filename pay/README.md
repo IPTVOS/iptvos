@@ -211,3 +211,12 @@ keys from store metadata. No payment credential can change wallets.
 Revocation and expiry stop subsequent requests. Existing registered webhooks
 keep delivering until removed. Review them separately. Rotating the original
 store payment key does not rotate named credentials.
+
+### Notification filters
+
+Configure account email in Account and choose the notification filter when
+adding a signed webhook in Developers. Existing subscriptions still receive
+all changes. The paid filter selects paid invoices. Final selects paid,
+expired or failed invoices. Review selects exceptions, failures and refunds.
+Webhook payloads remain payment.updated with a payment ID. Fetch the
+invoice for current status before processing an order.

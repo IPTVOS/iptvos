@@ -35,6 +35,7 @@ func (s *server) addHook(r *http.Request, st *payStore) (any, error) {
 		URL    string   `json:"url"`
 		Secret string   `json:"secret"`
 		Events []string `json:"events"`
+		Route  string   `json:"route"`
 	}
 	if err := decode(r, &in); err != nil {
 		return nil, err
@@ -46,7 +47,10 @@ func (s *server) addHook(r *http.Request, st *payStore) (any, error) {
 	if len(in.Secret) < 16 || len(in.Secret) > 200 {
 		return nil, bad("bad_secret", "secret must have 16 to 200 characters")
 	}
-	h := webhook{ID: "wh" + token(12), URL: in.URL, Secret: in.Secret}
+	if !validRoute(in.Route) || len(in.Events) > 1 || len(in.Events) == 1 && in.Events[0] != "payment.updated" {
+		return nil, bad("events", "Choose a supported payment update filter.")
+	}
+	h := webhook{Route: in.Route, ID: "wh" + token(12), URL: in.URL, Secret: in.Secret}
 	err = s.change(st.ID, func(st *payStore) error {
 		if len(st.Hooks) >= 5 {
 			return bad("too_many", "A store can have 5 webhooks")

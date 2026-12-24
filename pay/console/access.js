@@ -1,4 +1,27 @@
 "use strict";
+function paymentRouting(selected = "all") {
+  return (
+    '<label>Send updates for<select name="route">' +
+    [
+      ["all", "All changes"],
+      ["paid", "Paid"],
+      ["final", "Paid, expired or failed"],
+      ["review", "Failures, exceptions and refunds"],
+    ]
+      .map(
+        ([id, name]) =>
+          '<option value="' +
+          id +
+          '" ' +
+          (id === selected ? "selected" : "") +
+          ">" +
+          name +
+          "</option>",
+      )
+      .join("") +
+    "</select></label>"
+  );
+}
 const staff = () => ["viewer", "cashier"].includes(data?.access);
 function visiblePages() {
   const pages = availablePages();
@@ -97,9 +120,9 @@ function identityCards(v) {
             data.access === "owner" && v.email
               ? button(
                   "payment-alerts",
-                  v.alerts ? "Disable payment alerts" : "Enable payment alerts",
+                  v.alerts ? "Manage payment alerts" : "Enable payment alerts",
                   "btn",
-                  v.alerts ? "off" : "on",
+                  v.alerts ? v.alertRoute || "all" : "on",
                 )
               : "",
           )
@@ -170,12 +193,11 @@ function accessDialog(action, id) {
     fields = field("Email", "email", "", "type=email required maxlength=254");
   if (action === "payment-alerts")
     fields =
-      hidden("enabled", id) +
+      '<label class="check"><input type="checkbox" name="enabled" checked>Email me payment updates</label>' +
+      paymentRouting(id) +
       message(
         "Payment updates",
-        id === "on"
-          ? "Send updates to your verified email for payments in stores you own."
-          : "Stop sending payment updates to your email.",
+        "Uses your verified email for stores you own. Clear the checkbox to unsubscribe.",
       );
   modal(
     titles[action],

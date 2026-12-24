@@ -161,7 +161,7 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	for _, h := range st.Hooks {
 		u, err := url.Parse(h.URL)
 		if err == nil {
-			hooks = append(hooks, map[string]string{"id": h.ID, "host": u.Host})
+			hooks = append(hooks, map[string]string{"id": h.ID, "host": u.Host, "route": h.Route})
 		}
 	}
 	view["endpoints"] = hooks

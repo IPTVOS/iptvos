@@ -484,6 +484,7 @@ function workspacePage(k) {
               .map(
                 (h) =>
                   line("Host", h.host) +
+                  line("Updates", h.route || "all") +
                   button("remove-hook", "Remove endpoint", "link", h.id),
               )
               .join("") +
@@ -1037,7 +1038,9 @@ async function workspaceAction(action, id) {
           message(
             "Payment updates",
             "Only the payment ID and event type are delivered. Check the signature and retrieve the invoice separately.",
-          ) + field("HTTPS URL", "url", "", "type=url required"),
+          ) +
+            field("HTTPS URL", "url", "", "type=url required") +
+            paymentRouting(),
           "Create endpoint",
         ),
       );

@@ -22,6 +22,7 @@ import (
 // Login secrets belong to the console identity, separate from Bitcart and API keys.
 type accountSecurity struct {
 	Alerts                 bool
+	AlertRoute             string
 	Keys                   []securityKeyEntry
 	Email                  string
 	Binding                string
@@ -225,7 +226,7 @@ func (c *console) accountView(s *server, a operator, r *http.Request) any {
 	for _, k := range sec.Keys {
 		keys = append(keys, map[string]any{"id": k.ID, "added": k.Added})
 	}
-	return map[string]any{"keys": keys, "email": sec.Email, "alerts": sec.Alerts, "mailer": c.mail != nil, "password": len(sec.Verifier) > 0, "otp": len(sec.Factor) > 0, "remaining": len(sec.Recovery), "sessions": sessions}
+	return map[string]any{"keys": keys, "email": sec.Email, "alerts": sec.Alerts, "alertRoute": sec.AlertRoute, "mailer": c.mail != nil, "password": len(sec.Verifier) > 0, "otp": len(sec.Factor) > 0, "remaining": len(sec.Recovery), "sessions": sessions}
 }
 
 func (c *console) manageSecurity(s *server, a operator, r *http.Request) (any, error) {

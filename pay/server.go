@@ -53,6 +53,7 @@ type wallet struct {
 }
 
 type webhook struct {
+	Route  string `json:"route,omitempty"`
 	ID     string `json:"id"`
 	URL    string `json:"url"`
 	Secret string `json:"secret"`
@@ -678,6 +679,7 @@ func (s *server) recordUpdate(id string, rec payRecord, source *bcInvoice, v *pa
 	seen := v.Status + " " + v.Paid
 	refunded := source.Status == "refunded"
 	changed := rec.Exception != source.Exception || rec.Refunded != refunded
+	notifyChange := changed
 	next := receiptFor(source)
 	if source.TxHashes != nil && ((next == nil) != (rec.Receipt == nil) || next != nil && rec.Receipt != nil && *next != *rec.Receipt) {
 		rec.Receipt = next
@@ -685,7 +687,7 @@ func (s *server) recordUpdate(id string, rec payRecord, source *bcInvoice, v *pa
 	}
 	rec.Exception = source.Exception
 	rec.Refunded = refunded
-	if seen == rec.Seen {
+	if seen == rec.Seen && !notifyChange {
 		if changed {
 			return s.j.put("pay/"+id, rec)
 		}
@@ -694,6 +696,9 @@ func (s *server) recordUpdate(id string, rec payRecord, source *bcInvoice, v *pa
 	var st payStore
 	if s.j.get("store/"+rec.Store, &st) {
 		for _, h := range st.Hooks {
+			if !matchesRoute(h.Route, v.Status, source.Exception, refunded) {
+				continue
+			}
 			d := delivery{Store: st.ID, Hook: h.ID, Payment: id, Next: s.now()}
 			if err := s.j.put("out/"+id+"/"+h.ID, d); err != nil {
 				return err

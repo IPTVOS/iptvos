@@ -23,7 +23,10 @@ type accountMailer struct {
 	Registration               bool
 	send                       func(context.Context, letter) error
 }
-type letter struct{ To, Subject, Text, Recipient string }
+type letter struct {
+	To, Subject, Text, Recipient, Store, Status, Exception string
+	Refunded                                               bool
+}
 type mailTask struct {
 	Cipher        []byte
 	Try           int
@@ -140,7 +143,11 @@ func (c *console) maySend(s *server, v emailChallenge, msg letter) bool {
 		return false
 	}
 	sec := s.security(m.User)
-	return sec.Email == msg.To && sec.Alerts && sec.Binding == identityBinding(m.User)
+	var st payStore
+	if !s.j.get("store/"+msg.Store, &st) || st.ID != m.User.Store && st.Parent != m.User.Store {
+		return false
+	}
+	return matchesRoute(sec.AlertRoute, msg.Status, msg.Exception, msg.Refunded) && sec.Email == msg.To && sec.Alerts && sec.Binding == identityBinding(m.User)
 }
 func (s *server) sendPending(ctx context.Context) {
 	if s.console == nil || s.console.mail == nil {
@@ -180,7 +187,7 @@ func (s *server) sendPending(ctx context.Context) {
 			if err != nil {
 				label = "Delivery failed"
 			}
-			s.logAction("", "", "account notification", label)
+			s.logAction("", msg.Store, "email delivery", label)
 			_ = s.j.put(k, nil)
 		} else {
 			task.Next = s.now().Add(time.Duration(1<<task.Try) * time.Minute)
@@ -223,6 +230,7 @@ func (c *console) mailRequest(s *server, r *http.Request, user operator) (any, e
 		proofFields
 		Email   string
 		Enabled bool
+		Route   string
 	}
 	if err := decodeConsole(r, &in); err != nil {
 		return nil, err
@@ -241,6 +249,10 @@ func (c *console) mailRequest(s *server, r *http.Request, user operator) (any, e
 			if sec.Email == "" || user.Role != "merchant" {
 				return nil, errNotFound
 			}
+			if !validRoute(in.Route) {
+				return nil, errNotFound
+			}
+			sec.AlertRoute = in.Route
 			sec.Alerts = in.Enabled
 			return nil, s.j.put(securityKey(user), sec)
 		}
@@ -309,7 +321,7 @@ func (c *console) mailRequest(s *server, r *http.Request, user operator) (any, e
 		return nil, err
 	}
 	body := "Open the following link within 20 minutes. If you did not request this, ignore this message.\r\n\r\n" + c.Origin + "/console/#" + kind + "=" + raw
-	return nil, s.enqueueLetter(hash(raw), k, link.Expires, letter{link.Email, title, body, ""})
+	return nil, s.enqueueLetter(hash(raw), k, link.Expires, letter{To: link.Email, Subject: title, Text: body})
 }
 func (c *console) mailFinish(s *server, r *http.Request) (any, error) {
 	var in struct{ Token, Name, Password, OTP string }
@@ -401,11 +413,17 @@ func (s *server) paymentAlerts(rec payRecord, id string, v *paymentView) {
 			}
 		}
 		sec := s.security(m.User)
-		if sec.Binding != identityBinding(m.User) || !sec.Alerts || sec.Email == "" {
+		if !matchesRoute(sec.AlertRoute, v.Status, rec.Exception, rec.Refunded) || sec.Binding != identityBinding(m.User) || !sec.Alerts || sec.Email == "" {
 			continue
 		}
-		body := "Invoice " + id + " is now " + v.Status + ". Open your 11Pay console to review the payment before fulfilling the order.\r\n" + s.console.Origin + "/console/#invoices"
-		if err := s.enqueueLetter(hash(id+"/"+securityKey(m.User)+"/"+v.Status+"/"+v.Paid), "", s.now().Add(24*time.Hour), letter{sec.Email, "11Pay payment update", body, securityKey(m.User)}); err != nil {
+		state := v.Status
+		if rec.Refunded {
+			state = "refunded"
+		} else if rec.Exception != "" && rec.Exception != "none" {
+			state += " (review required)"
+		}
+		body := "Invoice " + id + " is now " + state + ". Open your 11Pay console to review the payment before fulfilling the order.\r\n" + s.console.Origin + "/console/#invoices"
+		if err := s.enqueueLetter(hash(id+"/"+securityKey(m.User)+"/"+v.Status+"/"+v.Paid), "", s.now().Add(24*time.Hour), letter{To: sec.Email, Subject: "11Pay payment update", Text: body, Recipient: securityKey(m.User), Store: rec.Store, Status: v.Status, Exception: rec.Exception, Refunded: rec.Refunded}); err != nil {
 			s.logAction("", rec.Store, "queue payment notification", "Failed")
 		}
 	}
