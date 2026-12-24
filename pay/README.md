@@ -58,3 +58,11 @@ The API is in [`docs/iptvos-pay-api.md`](../docs/iptvos-pay-api.md).
 
 MIT, see [LICENSE](LICENSE). It covers this folder. The rest of the repository
 keeps its own licence, and the IPTV OS name and logo are not part of either.
+
+## Optional testnet console
+
+Testnet installs can serve an operator and merchant console at `/console/` on the HTTPS Pay API host. The console is off unless both `PAY_TESTNET=true` and a local `/data/console.json` are present. The latter is an object with `Origin` (exact HTTPS origin, no trailing slash) and `Users` (array). Each entry has a unique `Name`, a unique `Digest` and a `Role`. Use `admin` without a store or `merchant` with an existing Pay store ID in `Store`.
+
+Provision each account offline with a different 32-byte random access code encoded as unpadded base64url. Digest is the lowercase SHA-256 hex digest of that encoded string. Never use a human password, a wallet key or a Pay API key. Restrict the configuration file to the Pay service user. Restart Pay after provisioning or revoking accounts. All sessions end at restart or after eight hours.
+
+Operators can review stores and invoices and pause or resume new payments. Merchants can add a testnet watch-only wallet for an unused network, create invoices, copy checkout links and query Bitcart. The console only supports BTC and LTC testnet. Use a dedicated test wallet you control. No wallet replacement, withdrawal, signup or password reset is exposed. The latest 500 invoices are searchable. Older journal entries may lack dates and amounts. Open an invoice for current data. A status returned by Bitcart is not independent proof of an on-chain payment.

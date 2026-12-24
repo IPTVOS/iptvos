@@ -31,14 +31,15 @@ type config struct {
 }
 
 type server struct {
-	cfg   config
-	j     *journal
-	b     *bitcart
-	hook  string // secret part of the address Bitcart calls
-	hc    *http.Client
-	now   func() time.Time
-	locks [256]sync.Mutex // by name; never hold two
-	wake  chan struct{}
+	console *console
+	cfg     config
+	j       *journal
+	b       *bitcart
+	hook    string // secret part of the address Bitcart calls
+	hc      *http.Client
+	now     func() time.Time
+	locks   [256]sync.Mutex // by name; never hold two
+	wake    chan struct{}
 }
 
 // What the journal holds: store/<id>, code/<hash>, pay/<id>, order/<store>/<order>, out/<id>.
@@ -76,11 +77,14 @@ type pairing struct {
 }
 
 type payRecord struct {
-	Store string `json:"store"`
-	Order string `json:"order"`
-	Hash  string `json:"hash,omitempty"` // of the request, to refuse another one under the same key
-	Seen  string `json:"seen"`           // last state reported
-	Final bool   `json:"final"`
+	Amount   string `json:"amount,omitempty"`
+	Currency string `json:"currency,omitempty"`
+	Created  int64  `json:"created,omitempty"`
+	Store    string `json:"store"`
+	Order    string `json:"order"`
+	Hash     string `json:"hash,omitempty"` // of the request, to refuse another one under the same key
+	Seen     string `json:"seen"`           // last state reported
+	Final    bool   `json:"final"`
 }
 
 type apiErr struct {
@@ -117,6 +121,9 @@ func hash(s string) string {
 
 func (s *server) handler() http.Handler {
 	m := http.NewServeMux()
+	if s.console != nil {
+		s.console.mount(s, m)
+	}
 	open := func(p string, f func(*http.Request) (any, error)) { m.HandleFunc(p, answer(f)) }
 	keyed := func(prefix, p string, f func(*http.Request, *payStore) (any, error)) {
 		open(p, func(r *http.Request) (any, error) {
@@ -357,6 +364,10 @@ func (s *server) newWalletKey(r *http.Request) (any, error) {
 // ---- wallets
 
 func (s *server) putWallet(r *http.Request, st *payStore) (any, error) {
+	return s.saveWallet(r, st, false)
+}
+
+func (s *server) saveWallet(r *http.Request, st *payStore, addOnly bool) (any, error) {
 	var in struct{ Coin, Network, Key string }
 	if err := decode(r, &in); err != nil {
 		return nil, err
@@ -374,7 +385,13 @@ func (s *server) putWallet(r *http.Request, st *payStore) (any, error) {
 	}
 	var out map[string]any
 	err = s.change(st.ID, func(st *payStore) error {
+		if addOnly && st.Paused {
+			return bad("paused", "This store is paused")
+		}
 		for _, w := range st.Wallets {
+			if addOnly && w.Coin == in.Coin && w.Network == in.Network && w.Key != key {
+				return bad("connected", "This network already has a wallet")
+			}
 			if w.Coin == in.Coin && w.Network == in.Network && w.Key == key {
 				out = s.view(st)
 				return nil
@@ -559,7 +576,7 @@ func (s *server) createPayment(r *http.Request, st *payStore) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rec = payRecord{Store: st.ID, Order: in.OrderID, Hash: h, Seen: out.Status + " " + out.Paid}
+	rec = payRecord{Amount: out.Amount, Currency: out.Currency, Created: s.now().Unix(), Store: st.ID, Order: in.OrderID, Hash: h, Seen: out.Status + " " + out.Paid}
 	if err := s.j.put("pay/"+v.ID, rec); err != nil {
 		return nil, err
 	}

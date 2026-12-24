@@ -1,0 +1,295 @@
+package main
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed console/*
+var web embed.FS
+
+// A credential is an independently generated 256-bit access code, not a
+// password or a store key. Only its digest is provisioned on the server.
+type operator struct {
+	Name   string
+	Digest string
+	Role   string
+	Store  string
+}
+type consoleSession struct {
+	User    operator
+	Expires time.Time
+}
+type console struct {
+	Origin   string
+	Users    []operator
+	mu       sync.Mutex
+	sessions map[string]consoleSession
+	window   time.Time
+	attempts int
+}
+
+const sessionName = "__Host-11pay"
+
+func loadConsole(file string) (*console, error) {
+	b, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var c console
+	invalid := errors.New("invalid console configuration")
+	if json.Unmarshal(b, &c) != nil || len(c.Users) == 0 {
+		return nil, invalid
+	}
+	u, err := url.Parse(c.Origin)
+	if err != nil || u.Host == "" || c.Origin != "https://"+u.Host {
+		return nil, invalid
+	}
+	names := map[string]bool{}
+	for _, a := range c.Users {
+		if a.Name == "" || names[a.Name] || !regexp.MustCompile("^[0-9a-f]{64}$").MatchString(a.Digest) || names[a.Digest] {
+			return nil, invalid
+		}
+		names[a.Name] = true
+		names[a.Digest] = true
+		if !(a.Role == "admin" && a.Store == "") && !(a.Role == "merchant" && regexp.MustCompile("^st[0-9a-f]{16}$").MatchString(a.Store)) {
+			return nil, invalid
+		}
+	}
+	c.sessions = make(map[string]consoleSession)
+	return &c, nil
+}
+func (c *console) mount(s *server, m *http.ServeMux) {
+	routes := http.NewServeMux()
+	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
+		body, err := web.ReadFile("console/" + file)
+		if err != nil {
+			panic(err)
+		}
+		if file == "index.html" {
+			file = "{$}"
+		}
+		routes.HandleFunc("GET /console/"+file, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", kind)
+			_, _ = w.Write(body)
+		})
+	}
+	routes.HandleFunc("POST /console/api/{action}", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") != c.Origin || r.Header.Get("X-11Pay") != "console" || r.Header.Get("Content-Type") != "application/json" {
+			http.Error(w, "Forbidden", 403)
+			return
+		}
+		answer(func(r *http.Request) (any, error) { return c.request(s, w, r) })(w, r)
+	})
+	m.Handle("/console/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if "https://"+r.Host != c.Origin {
+			http.NotFound(w, r)
+			return
+		}
+		routes.ServeHTTP(w, r)
+	}))
+}
+func (c *console) authenticate(w http.ResponseWriter, r *http.Request, now time.Time) (operator, error) {
+	var credentials struct{ Name, Code string }
+	var zero operator
+	action := r.PathValue("action")
+	if action == "login" {
+		if err := decode(r, &credentials); err != nil {
+			return zero, err
+		}
+	}
+	cookie := &http.Cookie{Name: sessionName, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
+	id := ""
+	if old, err := r.Cookie(sessionName); err == nil {
+		id = hash(old.Value)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, v := range c.sessions {
+		if !now.Before(v.Expires) {
+			delete(c.sessions, k)
+		}
+	}
+	denied := &apiErr{401, "sign_in", "Sign in with your console credentials."}
+	switch action {
+	case "logout":
+		delete(c.sessions, id)
+		cookie.MaxAge = -1
+		http.SetCookie(w, cookie)
+		return zero, nil
+	case "login":
+		if !now.Before(c.window) {
+			c.window = now.Add(time.Minute)
+			c.attempts = 0
+		}
+		if c.attempts >= 30 || len(c.sessions) >= 512 {
+			return zero, &apiErr{429, "busy", "Too many attempts. Please try again later."}
+		}
+		digest := hash(credentials.Code)
+		for _, a := range c.Users {
+			if same(a.Digest, digest) && a.Name == credentials.Name && len(credentials.Code) >= 32 {
+				delete(c.sessions, id)
+				cookie.Value = token(32)
+				cookie.MaxAge = 8 * 3600
+				c.sessions[hash(cookie.Value)] = consoleSession{a, now.Add(8 * time.Hour)}
+				http.SetCookie(w, cookie)
+				return a, nil
+			}
+		}
+		c.attempts++
+		return zero, denied
+	}
+	if sess, ok := c.sessions[id]; ok {
+		return sess.User, nil
+	}
+	return zero, denied
+}
+func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (any, error) {
+	user, err := c.authenticate(w, r, s.now())
+	if err != nil {
+		return nil, err
+	}
+	action := r.PathValue("action")
+	switch action {
+	case "logout":
+		return nil, nil
+	case "login", "overview":
+		return s.overview(user), nil
+	case "invoice":
+		var in struct{ ID string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		var rec payRecord
+		if !s.j.get("pay/"+in.ID, &rec) || user.Role != "admin" && rec.Store != user.Store {
+			return nil, errNotFound
+		}
+		var st payStore
+		if !s.j.get("store/"+rec.Store, &st) {
+			return nil, errNotFound
+		}
+		v, err := s.b.invoice(r.Context(), in.ID)
+		if err != nil || v.StoreID != st.Bitcart {
+			return nil, errUpstream
+		}
+		return s.paymentView(v, rec.Order)
+	case "pause":
+		var in struct {
+			Store  string
+			Paused *bool
+		}
+		if user.Role != "admin" {
+			return nil, errNotFound
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if in.Paused == nil {
+			return nil, bad("missing", "Select a store action")
+		}
+		return nil, s.change(in.Store, func(st *payStore) error { st.Paused = *in.Paused; return nil })
+	}
+	var st payStore
+	if user.Role != "merchant" || !s.j.get("store/"+user.Store, &st) {
+		return nil, errNotFound
+	}
+	// Forward only allowlisted fields. Never accept a store, redirect, callback
+	// or customer email from a browser.
+	forward := func(body any) *http.Request {
+		buf, _ := json.Marshal(body)
+		req := r.Clone(r.Context())
+		req.Body = io.NopCloser(bytes.NewReader(buf))
+		return req
+	}
+	switch action {
+	case "create":
+		var in struct{ Amount, Order, Description string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if !regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$").MatchString(in.Order) || len(in.Description) > 160 {
+			return nil, bad("invalid", "Check the reference and description")
+		}
+		req := forward(map[string]string{"amount": in.Amount, "currency": st.Currency, "order_id": in.Order, "description": in.Description})
+		req.Header.Set("Idempotency-Key", "console/"+in.Order)
+		return s.createPayment(req, &st)
+	case "wallet":
+		var in struct{ Coin, Public string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		network := map[string]string{"BTC": "bitcoin", "LTC": "litecoin"}[in.Coin]
+		if network == "" || !regexp.MustCompile("^[tuv]pub[1-9A-HJ-NP-Za-km-z]{107}$").MatchString(in.Public) {
+			return nil, bad("public_only", "Use a testnet extended public key.")
+		}
+		if st.Paused {
+			return nil, bad("paused", "This store is paused")
+		}
+		req := forward(map[string]string{"Coin": in.Coin, "Network": network, "Key": in.Public})
+
+		_, err := s.saveWallet(req, &st, true)
+		return nil, err
+	}
+	return nil, errNotFound
+}
+
+type consoleRow struct {
+	ID, Store, Order, Amount, Currency, Status, Paid string
+	Created                                          int64
+}
+
+func (s *server) overview(user operator) any {
+	stores := []map[string]any{}
+	permitted := map[string]bool{}
+	for _, k := range s.j.list("store/") {
+		var st payStore
+		if !s.j.get(k, &st) || user.Role != "admin" && st.ID != user.Store {
+			continue
+		}
+		permitted[st.ID] = true
+		wallets := []map[string]string{}
+		for _, w := range st.Wallets {
+			wallets = append(wallets, map[string]string{"coin": w.Coin, "network": w.Network, "fingerprint": hash(w.Key)[:12]})
+		}
+		stores = append(stores, map[string]any{"id": st.ID, "name": st.Name, "currency": st.Currency, "paused": st.Paused, "created": st.Created, "wallets": wallets, "hooks": len(st.Hooks)})
+	}
+	rows := []consoleRow{}
+	for _, k := range s.j.list("pay/") {
+		var rec payRecord
+		if !s.j.get(k, &rec) || !permitted[rec.Store] {
+			continue
+		}
+		status, paid, _ := strings.Cut(rec.Seen, " ")
+		rows = append(rows, consoleRow{strings.TrimPrefix(k, "pay/"), rec.Store, rec.Order, rec.Amount, rec.Currency, status, paid, rec.Created})
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].Created == rows[j].Created {
+			return rows[i].ID > rows[j].ID
+		}
+		return rows[i].Created > rows[j].Created
+	})
+	count := len(rows)
+	if count > 500 {
+		rows = rows[:500]
+	}
+	return map[string]any{"name": user.Name, "role": user.Role, "stores": stores, "invoices": rows, "count": count, "now": s.now()}
+}

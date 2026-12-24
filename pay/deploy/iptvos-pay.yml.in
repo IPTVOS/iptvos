@@ -20,6 +20,7 @@ services:
     environment:
       PAY_CHECKOUT_URL: "https://checkout.@DOMAIN@"
       PAY_BITCART_EMAIL: "@EMAIL@"
+      PAY_TESTNET: "@TESTNET@"
       PAY_COINS: "@COINS@"
       PAY_PRIVATE_WEBHOOKS: "@PRIVATE@"
       VIRTUAL_NETWORK: nginx-proxy

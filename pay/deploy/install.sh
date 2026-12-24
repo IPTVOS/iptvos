@@ -55,10 +55,11 @@ write_plugin() {
     rm -rf "$to/src.new"
     mkdir "$to/src.new"
     cp "$src"/go.mod "$src"/*.go "$src"/Dockerfile "$src"/LICENSE "$to/src.new/"
+    cp -R "$src/console" "$to/src.new/console"
     rm -f "$to"/src.new/*_test.go
     rm -rf "$to/src"
     mv "$to/src.new" "$to/src"
-    sed -e "s|@DOMAIN@|$DOMAIN|g" -e "s|@EMAIL@|$EMAIL|g" -e "s|@COINS@|$COINS|g" -e "s|@PRIVATE@|$PRIVATE|g" \
+    sed -e "s|@DOMAIN@|$DOMAIN|g" -e "s|@EMAIL@|$EMAIL|g" -e "s|@COINS@|$COINS|g" -e "s|@TESTNET@|$TESTNET|g" -e "s|@PRIVATE@|$PRIVATE|g" \
         "$src/deploy/iptvos-pay.yml.in" >"$to/components/iptvos-pay.yml"
 }
 
