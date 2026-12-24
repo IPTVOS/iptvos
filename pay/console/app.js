@@ -33,7 +33,14 @@ const esc = (value) =>
       ],
   );
 const logo = '<img src="logo.svg" alt="11Pay" class="logo">';
-const badge = '<span class="pill test">Testnet</span>';
+const live = document.documentElement.dataset.mainnet === "true";
+const network = live ? "Mainnet" : "Testnet";
+const badge = `<span class="pill ${live ? "active" : "test"}">${network}</span>`;
+const keyPattern = (coin) => !live
+  ? /^[tuv]pub[1-9A-HJ-NP-Za-km-z]{107}$/
+  : coin === "LTC"
+    ? /^([xyz]pub|[LM]tub)[1-9A-HJ-NP-Za-km-z]{107}$/
+    : /^[xyz]pub[1-9A-HJ-NP-Za-km-z]{107}$/;
 const pill = (status) =>
   `<span class="pill ${esc(status)}">${esc(status)}</span>`;
 const button = (action, text, style = "btn", id = "") =>
@@ -100,7 +107,7 @@ function login() {
  <form id="login"><label>Username<input name="name" autocomplete="username" required placeholder="Your username" maxlength="64"></label>
  <label>Access code<input type="password" name="code" required autocomplete="current-password" placeholder="Your private console code" maxlength="128"></label>
  <p role="alert" class="error"></p><button class="btn primary">Sign in ${icon("exit")}</button></form>
- ${message("Test network only", "Use test BTC or LTC. Never enter a wallet recovery phrase or private key.")}</main>
+ ${live ? message("Real payments", "This workspace uses Bitcoin and Litecoin mainnet. Never share your recovery phrase or private key.", "warn") : message("Test network only", "Use test BTC or LTC. Never enter a wallet recovery phrase or private key.")}</main>
  <section class="art"><div><svg viewBox="0 0 500 320" aria-hidden="true"><defs>
  <linearGradient id="glass" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".34"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
  <linearGradient id="card" x2="0.3" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#dce9ff"/></linearGradient></defs>
@@ -110,7 +117,7 @@ function login() {
  <g fill="#2257df"><circle cx="163" cy="229" r="6"/><circle cx="182" cy="229" r="6"/><circle cx="201" cy="229" r="6"/><circle cx="220" cy="229" r="6"/></g></g>
  <circle cx="105" cy="120" r="46" fill="#f5ad34" stroke="#ffce6c" stroke-width="5"/><text x="105" y="139" font-size="54" font-weight="700" text-anchor="middle" fill="white">₿</text>
  <circle cx="389" cy="232" r="41" fill="#17bc92" stroke="#94f2dc" stroke-width="4"/><path d="M370 232l12 12 26-28" stroke="white" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
- <h2>From invoice to confirmation.</h2><p>Follow every test payment across your stores, from the first request to the last update.</p></div></section></div>`;
+ <h2>From invoice to confirmation.</h2><p>Follow every payment across your stores, from the first request to the last update.</p></div></section></div>`;
 }
 function metrics() {
   const rows = data.invoices;
@@ -128,7 +135,7 @@ function metrics() {
       [
         "Marked paid",
         rows.filter((x) => x.Status === "paid").length,
-        "Bitcart status, including manual tests",
+        "Status reported by Bitcart",
         "ok",
         "green",
       ],
@@ -171,7 +178,7 @@ function summary() {
   return `<section class="card pad"><div class="between"><h2>${admin() ? "Store overview" : "Store details"}</h2><a class="link" href="${admin() ? "#stores" : "#wallets"}">Manage →</a></div>${admin() ? line("Active stores", active) + line("Paused stores", data.stores.length - active) : line("Store", account().name) + line("Currency", account().currency)}${line(
     "Connected wallets",
     data.stores.reduce((n, st) => n + st.wallets.length, 0),
-  )}${line("Network", "Testnet")}</section>`;
+  )}${line("Network", network)}</section>`;
 }
 const nameFor = (id) => data.stores.find((x) => x.id === id)?.name || "—";
 function invoices(full) {
@@ -211,16 +218,36 @@ function wallets() {
   return `<div class="networks">${["BTC", "LTC"]
     .map((c) => {
       const existing = account().wallets.find((w) => w.coin === c);
-      return `<section class="card pad"><div class="between"><div class="row"><span class="coin ${c}">${c === "BTC" ? "₿" : "Ł"}</span><h2>${c === "BTC" ? "Bitcoin" : "Litecoin"}</h2></div>${pill(existing ? "active" : "not linked")}</div>${line("Network", c + " testnet")}${line("Key fingerprint", existing?.fingerprint || "—")}<div class="actions">${existing ? "<small>Watch-only · Contact the operator to change this wallet.</small>" : account().paused ? "Store paused" : button("add", "Connect " + c + " wallet", "btn", c)}</div></section>`;
+      return `<section class="card pad"><div class="between"><div class="row"><span class="coin ${c}">${c === "BTC" ? "₿" : "Ł"}</span><h2>${c === "BTC" ? "Bitcoin" : "Litecoin"}</h2></div>${pill(existing ? "active" : "not linked")}</div>${line("Network", c + " " + network)}${line("Key fingerprint", existing?.fingerprint || "—")}<div class="actions">${existing ? "<small>Watch-only · Contact the operator to change this wallet.</small>" : account().paused ? "Store paused" : button("add", "Connect " + c + " wallet", "btn", c)}</div></section>`;
     })
     .join(
       "",
-    )}</div>${message("Only connect a test wallet you control", "Use an extended public key from a dedicated testnet wallet. It reveals address history. Never use a mainnet wallet, recovery phrase or private key.", "warn")}`;
+    )}</div>${live ? message("Connect a dedicated wallet you control", "Use a fresh account for each coin. Its extended public key reveals address history. Verify the first checkout address in your receiving wallet before paying.", "warn") : message("Only connect a test wallet you control", "Use an extended public key from a dedicated testnet wallet. It reveals address history. Never use a mainnet wallet, recovery phrase or private key.", "warn")}`;
+}
+function setup() {
+  document.title = "Create store · 11Pay Mainnet";
+  root.innerHTML = `<main class="setup">
+    <div class="between">${logo}<div class="row">${badge}${ib("logout", "Sign out", "exit")}</div></div>
+    <section class="card pad">
+      <div class="eyebrow">Merchant setup · 1 of 2</div>
+      <h1>Create your store</h1>
+      <p>Choose a name for checkout and a currency for your invoices. Next, connect your receiving wallet.</p>
+      <form id="setup">
+       <label>Store name<input name="name" maxlength="100" required autocomplete="organization" placeholder="Business or store name"></label>
+       <label>Invoice currency<select name="currency" required>
+         <option value="">Choose currency</option><option value="EUR">EUR · Euro</option><option value="USD">USD · US dollar</option>
+       </select></label>
+       ${message("Before you continue", "You can create one store. Its currency cannot be changed here. Payments go directly to your wallet.")}
+       <p role="alert" class="error"></p><button class="btn primary">Create store ${icon("right")}</button>
+      </form>
+    </section>
+  </main>`;
 }
 function render() {
   if (!data) return;
+  if (data.setup) return setup();
   const pages = {
-    overview: ["Overview", "dashboard", "Monitor testnet payment activity."],
+    overview: ["Overview", "dashboard", "Monitor payment activity."],
     invoices: [
       "Invoices",
       "payments",
@@ -229,7 +256,7 @@ function render() {
     ...(admin()
       ? { stores: ["Stores", "store", "Manage access to new invoices."] }
       : {
-          wallets: ["Wallets", "wallet", "Manage testnet receiving wallets."],
+          wallets: ["Wallets", "wallet", "Manage receiving wallets."],
         }),
   };
   const key = Object.hasOwn(pages, location.hash.slice(1))
@@ -245,7 +272,7 @@ function render() {
   }
   const blocked = !admin() && st.paused,
     noWallet = !admin() && !st.wallets.length;
-  document.title = title + " · 11Pay Testnet";
+  document.title = title + " · 11Pay " + network;
   root.innerHTML = `<div class="layout"><aside><div class="between">${logo}<div class="mobile">${ib("close", "Close menu")}</div></div><div class="row workspace"><div class="square blue">${icon(admin() ? "security" : "store")}</div><div><strong>${esc(admin() ? "Operations" : st.name)}</strong><small>${role}</small></div></div>
  <div class="eyebrow">Workspace</div><nav class="nav">${Object.entries(pages)
    .map(
@@ -253,12 +280,12 @@ function render() {
        `<a href="#${k}" ${key === k ? 'aria-current="page" class="current"' : ""}>${icon(i)} ${label}</a>`,
    )
    .join("")}</nav>
- <div class="foot"><div class="msg warn">${icon("info")}<div><strong>Testnet only</strong><p>Use test coins only.</p></div></div>
+ <div class="foot"><div class="msg warn">${icon("info")}<div><strong>${network}</strong><p>${live ? "Real funds. Verify the address." : "Use test coins only."}</p></div></div>
  <div class="user"><span class="avatar">${esc(data.name[0].toUpperCase())}</span><div><strong>${esc(data.name)}</strong><small>${role}</small></div>${ib("logout", "Sign out", "exit")}</div></div></aside>
  <div><header class="top between"><div class="row"><div class="mobile">${ib("menu", "Open menu")}</div>${logo}<div class="row crumb"><span class="muted">${role}</span>${icon("right", 13)}<strong>${title}</strong></div></div><div class="row">${badge}<span class="sync muted">Updated ${new Date(data.now).toLocaleTimeString("en-GB")}</span>${ib("sync", "Refresh")}</div></header>
  <main class="content"><div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
  ${admin() || blocked || key === "wallets" ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
- ${blocked ? message("Store paused", "You can still review existing invoices.", "warn") : noWallet && key !== "wallets" ? message("Connect your first wallet", "Add your own BTC or LTC testnet wallet before creating an invoice.") : ""}
+ ${blocked ? message("Store paused", "You can still review existing invoices.", "warn") : noWallet && key !== "wallets" ? message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
  ${data.count > 500 ? message("Latest 500 invoices", "Status counts, charts and search cover the 500 most recent records.") : ""}
  ${key === "overview" ? metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : wallets()}</main></div></div>`;
   if ($("#results")) results();
@@ -287,12 +314,12 @@ function details(v) {
     `<div class="total"><div class="between">${pill(v.status)}${badge}</div><h1>${esc(v.amount)} ${esc(v.currency)}</h1><small>Last checked with Bitcart at ${new Date().toLocaleTimeString("en-GB")}</small></div>
  ${line("Order", v.order_id)}${line("Invoice ID", v.id)}${line("Received", (v.paid_amount || "0") + " " + v.currency)}
  ${canOpen ? `<div class="row actions"><a class="btn primary" rel="noopener noreferrer" target="_blank" href="${esc(link)}">Open checkout ↗</a>${button("copy", icon("copy", 15) + " Copy link")}</div>` : ""}
- ${message("Testnet only", "Payment status comes from Bitcart. This screen does not independently verify the blockchain.")}
+ ${message(network, live ? "Real funds. Check the address against your receiving wallet before sending or sharing. Status is reported by Bitcart." : "Payment status comes from Bitcart. This screen does not independently verify the blockchain.")}
  ${button("invoice", icon("sync", 15) + " Check status", "btn", v.id)}`,
   );
 }
 function error(e) {
-  const label = dialog.open ? $("#dialog .error") : $("#login .error");
+  const label = dialog.open ? $("#dialog .error") : $("#login .error, #setup .error");
   if (label) label.textContent = e.message;
   else toast(e.message);
 }
@@ -356,11 +383,11 @@ document.addEventListener("click", async (e) => {
         break;
       case "new":
         modal(
-          "New test invoice",
-          `<p>${esc(account().name)} · Testnet</p><form id="create">
+          live ? "New invoice" : "New test invoice",
+          `<p>${esc(account().name)} · ${network}</p><form id="create">
  <label>Amount (${esc(account().currency)})<input name="amount" type="number" inputmode="decimal" min="0.01" max="999999999" step="0.01" required placeholder="0.00"></label>
  <label>Order reference<input required name="order" maxlength="64" pattern="[A-Za-z0-9_\\-]+" value="INV-${crypto.randomUUID().slice(0, 8).toUpperCase()}"></label>
- <label>Description (optional)<input name="description" maxlength="160" placeholder="Test order"></label>
+ <label>Description (optional)<input name="description" maxlength="160" placeholder="Order description"></label>
  <button class="btn primary">Create invoice</button></form>`,
         );
         break;
@@ -368,9 +395,9 @@ document.addEventListener("click", async (e) => {
         modal(
           "Connect " + esc(id) + " wallet",
           `<form id="wallet"><input type="hidden" name="coin" value="${esc(id)}">
- ${message("Watch-only wallet", "Only enter an extended public key for a testnet wallet you own. The wallet cannot be replaced here.", "warn")}
- <label>Testnet public key<input type="password" name="public" autocomplete="off" spellcheck="false" maxlength="111" placeholder="tpub… / upub… / vpub…" required></label>
- <label class="row"><input type="checkbox" class="check" required> I control this test wallet.</label>
+ ${live ? message("Watch-only wallet", "Use a dedicated mainnet account for " + esc(id) + ". Check the coin and account carefully. You cannot replace this wallet here. Never enter a private key or seed phrase.", "warn") : message("Watch-only wallet", "Only enter an extended public key for a testnet wallet you own. The wallet cannot be replaced here.", "warn")}
+ <label>${network} public key<input type="password" name="public" autocomplete="off" spellcheck="false" maxlength="111" placeholder="${live ? (id === "BTC" ? "xpub… / ypub… / zpub…" : "Litecoin extended public key") : "tpub… / upub… / vpub…"}" required></label>
+ <label class="row"><input type="checkbox" class="check" required> I control this ${network.toLowerCase()} wallet.</label>
  <button class="btn primary">Connect wallet</button></form>`,
         );
         break;
@@ -400,19 +427,20 @@ document.addEventListener("submit", async (e) => {
   try {
     if (
       action === "wallet" &&
-      !/^[tuv]pub[1-9A-HJ-NP-Za-km-z]{107}$/.test(body.public)
+      !keyPattern(body.coin).test(body.public)
     ) {
       f.elements.public.value = "";
       throw Error(
-        "Only testnet extended public keys are accepted. Nothing was sent.",
+        `Only ${network.toLowerCase()} extended public keys are accepted. Nothing was sent.`,
       );
     }
     if (action === "pause")
       body.paused = !data.stores.find((x) => x.id === body.store).paused;
     if (action === "create") body.amount = Number(body.amount).toFixed(2);
     const result = await api(action, body);
-    if (action === "login") {
+    if (action === "login" || action === "setup") {
       data = result;
+      if (action === "setup") location.hash = "wallets";
       render();
       return;
     }
@@ -457,6 +485,7 @@ window.addEventListener("pageshow", (e) => {
 setInterval(() => {
   if (
     data &&
+    !data.setup &&
     !document.hidden &&
     !dialog.open &&
     !document.activeElement.matches("input,select") &&

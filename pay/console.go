@@ -33,15 +33,38 @@ type consoleSession struct {
 	Expires time.Time
 }
 type console struct {
-	Origin   string
-	Users    []operator
-	mu       sync.Mutex
-	sessions map[string]consoleSession
-	window   time.Time
-	attempts int
+	Network    string
+	AllowSetup bool
+	Origin     string
+	Users      []operator
+	mu         sync.Mutex
+	sessions   map[string]consoleSession
+	window     time.Time
+	attempts   int
 }
 
 const sessionName = "__Host-11pay"
+
+// Live operation requires a separate opt-in file. A copied test configuration
+// cannot enable production accounts or change the wallet key policy.
+func configuredConsole(dir string, live bool, cfg config) (*console, error) {
+	name := "console.json"
+	if live {
+		name = "console-mainnet.json"
+	}
+	c, err := loadConsole(dir + "/" + name)
+	if c == nil || err != nil {
+		return c, err
+	}
+	if live {
+		if c.Network != "mainnet" || !cfg.Coins["btc"] || !cfg.Coins["ltc"] || len(cfg.Coins) != 2 || cfg.PrivateHooks || !strings.HasPrefix(cfg.CheckoutURL, "https://") {
+			return nil, errors.New("invalid mainnet console settings")
+		}
+	} else if c.AllowSetup || (c.Network != "" && c.Network != "testnet") {
+		return nil, errors.New("invalid testnet console settings")
+	}
+	return c, nil
+}
 
 func loadConsole(file string) (*console, error) {
 	b, err := os.ReadFile(file)
@@ -82,6 +105,10 @@ func (c *console) mount(s *server, m *http.ServeMux) {
 			panic(err)
 		}
 		if file == "index.html" {
+			if c.Network == "mainnet" {
+				body = bytes.ReplaceAll(body, []byte("Testnet"), []byte("Mainnet"))
+				body = bytes.Replace(body, []byte("<html "), []byte(`<html data-mainnet="true" `), 1)
+			}
 			file = "{$}"
 		}
 		routes.HandleFunc("GET /console/"+file, func(w http.ResponseWriter, _ *http.Request) {
@@ -109,12 +136,23 @@ func (c *console) mount(s *server, m *http.ServeMux) {
 		routes.ServeHTTP(w, r)
 	}))
 }
+func decodeConsole(r *http.Request, v any) error {
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return bad("invalid", "Check the form fields.")
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return bad("invalid", "Check the form fields.")
+	}
+	return nil
+}
 func (c *console) authenticate(w http.ResponseWriter, r *http.Request, now time.Time) (operator, error) {
 	var credentials struct{ Name, Code string }
 	var zero operator
 	action := r.PathValue("action")
 	if action == "login" {
-		if err := decode(r, &credentials); err != nil {
+		if err := decodeConsole(r, &credentials); err != nil {
 			return zero, err
 		}
 	}
@@ -175,9 +213,34 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (an
 		return nil, nil
 	case "login", "overview":
 		return s.overview(user), nil
+	case "setup":
+		if user.Role != "merchant" || !c.AllowSetup || c.Network != "mainnet" {
+			return nil, errNotFound
+		}
+		var in struct{ Name, Currency string }
+		if err := decodeConsole(r, &in); err != nil {
+			return nil, err
+		}
+		in.Name = strings.TrimSpace(in.Name)
+		if in.Name == "" || len(in.Name) > 100 || strings.ContainsAny(in.Name, "\r\n\t") || (in.Currency != "EUR" && in.Currency != "USD") {
+			return nil, bad("invalid_store", "Enter a store name of up to 100 bytes and select EUR or USD.")
+		}
+		// A provisioned identity can initialize only its assigned, unused ID.
+		// No API keys are issued to the browser.
+		k := "store/" + user.Store
+		defer s.lock(k)()
+		var st payStore
+		if s.j.get(k, &st) {
+			return nil, &apiErr{409, "exists", "This store already exists. Refresh the page."}
+		}
+		st = payStore{ID: user.Store, Name: in.Name, Currency: in.Currency, Created: s.now(), Wallets: []wallet{}, Hooks: []webhook{}}
+		if err := s.j.put(k, st); err != nil {
+			return nil, err
+		}
+		return s.overview(user), nil
 	case "invoice":
 		var in struct{ ID string }
-		if err := decode(r, &in); err != nil {
+		if err := decodeConsole(r, &in); err != nil {
 			return nil, err
 		}
 		var rec payRecord
@@ -201,7 +264,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (an
 		if user.Role != "admin" {
 			return nil, errNotFound
 		}
-		if err := decode(r, &in); err != nil {
+		if err := decodeConsole(r, &in); err != nil {
 			return nil, err
 		}
 		if in.Paused == nil {
@@ -224,7 +287,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (an
 	switch action {
 	case "create":
 		var in struct{ Amount, Order, Description string }
-		if err := decode(r, &in); err != nil {
+		if err := decodeConsole(r, &in); err != nil {
 			return nil, err
 		}
 		if !regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$").MatchString(in.Order) || len(in.Description) > 160 {
@@ -235,12 +298,12 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (an
 		return s.createPayment(req, &st)
 	case "wallet":
 		var in struct{ Coin, Public string }
-		if err := decode(r, &in); err != nil {
+		if err := decodeConsole(r, &in); err != nil {
 			return nil, err
 		}
 		network := map[string]string{"BTC": "bitcoin", "LTC": "litecoin"}[in.Coin]
-		if network == "" || !regexp.MustCompile("^[tuv]pub[1-9A-HJ-NP-Za-km-z]{107}$").MatchString(in.Public) {
-			return nil, bad("public_only", "Use a testnet extended public key.")
+		if network == "" || !matchesNetwork(in.Coin, in.Public, c.Network == "mainnet") {
+			return nil, bad("public_only", "Use an extended public key for the selected coin and network.")
 		}
 		if st.Paused {
 			return nil, bad("paused", "This store is paused")
@@ -292,7 +355,7 @@ func (s *server) overview(user operator) any {
 	if count > 500 {
 		rows = rows[:500]
 	}
-	return map[string]any{"name": user.Name, "role": user.Role, "stores": stores, "invoices": rows, "count": count, "now": s.now()}
+	return map[string]any{"setup": s.console != nil && s.console.AllowSetup && user.Role == "merchant" && len(stores) == 0, "name": user.Name, "role": user.Role, "stores": stores, "invoices": rows, "count": count, "now": s.now()}
 }
 
 // Older records have no display metadata. Read Bitcart at most once per

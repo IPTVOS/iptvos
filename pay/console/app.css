@@ -827,3 +827,13 @@ form label.row {
     padding: 6px 9px;
   }
 }
+
+.setup {
+  width: min(520px, 92%);
+  padding: clamp(30px, 9vh, 100px) 0;
+  margin: auto;
+}
+.setup .card { margin-top: 30px; padding: clamp(20px, 5vw, 38px); }
+.setup .eyebrow { margin: 0 0 12px; color: var(--blue); }
+.setup form { margin-top: 24px; }
+.setup .msg { margin-top: 20px; }

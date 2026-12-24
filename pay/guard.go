@@ -109,3 +109,15 @@ func base58Check(v string) ([]byte, bool) {
 	h = sha256.Sum256(h[:])
 	return body, bytes.Equal(h[:4], sum)
 }
+
+// The checksum and public key marker are checked separately by checkWalletKey.
+func matchesNetwork(coin, key string, live bool) bool {
+	prefix := "[tuv]pub"
+	if live {
+		prefix = "[xyz]pub"
+		if coin == "LTC" {
+			prefix = "([xyz]pub|[LM]tub)"
+		}
+	}
+	return regexp.MustCompile("^" + prefix + "[1-9A-HJ-NP-Za-km-z]{107}$").MatchString(key)
+}

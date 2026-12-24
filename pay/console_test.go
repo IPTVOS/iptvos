@@ -80,6 +80,8 @@ func TestConsoleAccess(t *testing.T) {
 	request("pause", map[string]any{"store": one, "paused": true}, 404)
 	invoice := map[string]string{"order": "example", "amount": "2.00", "store": two}
 	request("create", invoice, 422)
+	delete(invoice, "store")
+	request("create", invoice, 422)
 	wallet := map[string]string{"coin": "BTC", "public": zpub}
 	request("wallet", wallet, 422)
 	wallet["public"] = ext("043587cf", 2)
@@ -152,5 +154,86 @@ func TestHistoricalInvoiceMetadata(t *testing.T) {
 	rec.Created = time.Date(2026, 1, 10, 12, 30, 45, 0, time.UTC).Unix()
 	if !r.s.j.get("pay/inv", &got) || got != rec || len(r.s.j.list("out/")) != 0 {
 		t.Fatal("historical invoice mismatch")
+	}
+}
+
+func TestMainnetSetup(t *testing.T) {
+	r := newRig(t)
+	const origin = "https://main.example.test"
+	const assigned = "st1122334455667788"
+	code := token(32)
+	admin := token(32)
+	c := console{Origin: origin, AllowSetup: true, Users: []operator{{"owner", hash(code), "merchant", assigned}, {"admin", hash(admin), "admin", ""}}}
+	cfg := config{Coins: map[string]bool{"btc": true, "ltc": true}, CheckoutURL: "https://checkout.example.test"}
+	write := func(path string) {
+		raw, _ := json.Marshal(&c)
+		if err := os.WriteFile(filepath.Join(r.dir, path), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("console-mainnet.json")
+	if _, err := configuredConsole(r.dir, true, cfg); err == nil {
+		t.Fatal("missing mainnet opt-in")
+	}
+	c.Network = "mainnet"
+	write("console-mainnet.json")
+	write("console.json")
+	if _, err := configuredConsole(r.dir, false, cfg); err == nil {
+		t.Fatal("testnet accepted live accounts")
+	}
+	cc, err := configuredConsole(r.dir, true, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.s.console = cc
+	h := r.s.handler()
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, httptest.NewRequest("GET", origin+"/console/", nil))
+	if !strings.Contains(page.Body.String(), `data-mainnet="true"`) || strings.Contains(page.Body.String(), "Testnet") {
+		t.Fatal("wrong network")
+	}
+	var browser *http.Cookie
+	request := func(action string, input any, want int) string {
+		t.Helper()
+		raw, _ := json.Marshal(input)
+		req := httptest.NewRequest("POST", origin+"/console/api/"+action, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-11Pay", "console")
+		req.Header.Set("Origin", origin)
+		if browser != nil {
+			req.AddCookie(browser)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s: got %d want %d", action, w.Code, want)
+		}
+		if cookies := w.Result().Cookies(); len(cookies) > 0 {
+			browser = cookies[0]
+		}
+		return w.Body.String()
+	}
+	setup := map[string]string{"name": "Shop", "currency": "EUR"}
+	request("login", map[string]string{"name": "admin", "code": admin}, 200)
+	request("setup", setup, 404)
+	v := request("login", map[string]string{"name": "owner", "code": code}, 200)
+	if !strings.Contains(v, `"setup":true`) {
+		t.Fatal("missing setup")
+	}
+	request("setup", map[string]string{"name": "Shop", "currency": "BTC"}, 422)
+	request("setup", map[string]string{"name": "Shop", "currency": "USD", "store": "other"}, 422)
+	v = request("setup", setup, 200)
+	if strings.Contains(v, "ipk_") || strings.Contains(v, "ipw_") || !strings.Contains(v, assigned) || !strings.Contains(v, `"setup":false`) {
+		t.Fatal("unexpected store")
+	}
+	request("setup", setup, 409)
+	for _, badKey := range []string{ext("043587cf", 2), ext("019da462", 2), ext("0488ade4", 0), "invalid"} {
+		request("wallet", map[string]string{"coin": "BTC", "public": badKey}, 422)
+	}
+	request("wallet", map[string]string{"coin": "BTC", "public": zpub}, 204)
+	request("wallet", map[string]string{"coin": "BTC", "public": ext("0488b21e", 3)}, 422)
+	v = request("create", map[string]string{"order": "demo-1", "amount": "3.00"}, 200)
+	if !strings.Contains(v, "https://pay/i/") {
+		t.Fatal("missing checkout link")
 	}
 }

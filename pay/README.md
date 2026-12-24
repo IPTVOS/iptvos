@@ -66,3 +66,28 @@ Testnet installs can serve an operator and merchant console at `/console/` on th
 Provision each account offline with a different 32-byte random access code encoded as unpadded base64url. Digest is the lowercase SHA-256 hex digest of that encoded string. Never use a human password, a wallet key or a Pay API key. Restrict the configuration file to the Pay service user. Restart Pay after provisioning or revoking accounts. All sessions end at restart or after eight hours.
 
 Operators can review stores and invoices and pause or resume new payments. Merchants can add a testnet watch-only wallet for an unused network, create invoices, copy checkout links and query Bitcart. The console only supports BTC and LTC testnet. Use a dedicated test wallet you control. No wallet replacement, withdrawal, signup or password reset is exposed. The latest 500 invoices are searchable. Older journal entries may lack dates and amounts. Open an invoice for current data. A status returned by Bitcart is not independent proof of an on-chain payment.
+
+## Private mainnet pilot
+
+A live console is opt-in. Set `PAY_TESTNET=false`, configure BTC and LTC
+only, keep private webhooks off and use an HTTPS checkout URL. A live
+installation reads only `/data/console-mainnet.json`. In addition to
+`Origin` and `Users` as above, set `Network` to `mainnet`. Never reuse a
+test account, access code, data volume or wallet on a live deployment.
+Confirm both upstream daemons are connected and synchronized on mainnet
+before admitting users. Limit public access to the console and the
+endpoints required by checkout. Keep registration and administrative
+endpoints private.
+
+For owner setup, enable `AllowSetup` and assign the merchant a unique,
+unused `Store` ID (the prefix `st` and 16 random lowercase hex digits).
+Never assign an existing store unless the user is its authorized owner.
+The merchant chooses a store name and invoice currency (EUR or USD)
+once. Bitcart creates its store on first wallet connection. The browser
+receives no API credentials. Use separate administrator credentials.
+
+Use a fresh, dedicated receiving account for each coin. Check the coin,
+network and extended public key before connecting. This reveals address
+history. Verify the checkout address in the receiving wallet before
+sending or sharing a payment link. Real transfers incur network fees.
+Treat status as Bitcart's report and verify receipt independently.

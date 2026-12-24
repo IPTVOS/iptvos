@@ -376,6 +376,9 @@ func (s *server) saveWallet(r *http.Request, st *payStore, addOnly bool) (any, e
 	if !ok || !s.cfg.Coins[a.Currency] {
 		return nil, bad("unknown_coin", errUnknown.Error())
 	}
+	if s.console != nil && a.Kind == "xpub" && !matchesNetwork(in.Coin, strings.TrimSpace(in.Key), s.console.Network == "mainnet") {
+		return nil, bad("wrong_network", "Check the coin and wallet network.")
+	}
 	key, err := checkWalletKey(a.Kind, in.Key)
 	if errors.Is(err, errSecret) {
 		return nil, bad("secret_refused", err.Error())

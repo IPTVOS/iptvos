@@ -110,8 +110,8 @@ func serve() error {
 	b := newBitcart(env("PAY_BITCART_URL", "http://backend:8000"))
 	b.token.Store(env("PAY_BITCART_TOKEN", sec.Token))
 	s := &server{cfg: cfg, j: j, b: b, hook: sec.Hook, hc: hookClient(cfg.PrivateHooks), now: time.Now, wake: make(chan struct{}, 1)}
-	if env("PAY_TESTNET", "") == "true" {
-		s.console, err = loadConsole(filepath.Join(dataDir(), "console.json"))
+	if mode := env("PAY_TESTNET", ""); mode == "true" || mode == "false" {
+		s.console, err = configuredConsole(dataDir(), mode == "false", cfg)
 		if err != nil {
 			return err
 		}
