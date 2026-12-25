@@ -97,14 +97,14 @@ func verifyBackup(dir string, out io.Writer) error {
 				}
 				matches := 0
 				for _, old := range st.Wallets {
-					if old.ID == w.ID {
+					if old.ID == w.ID || old.Key == w.Key && old.Network == w.Network {
 						return failure
 					}
 					if old.Coin == w.Coin && old.Network == w.Network && old.Key != w.Key {
 						matches++
 					}
 				}
-				if matches != 1 {
+				if matches > 1 || len(st.Wallets) == 0 {
 					return failure
 				}
 				report.Moves++

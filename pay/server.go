@@ -412,10 +412,12 @@ func (s *server) newWalletKey(r *http.Request) (any, error) {
 // ---- wallets
 
 func (s *server) putWallet(r *http.Request, st *payStore) (any, error) {
-	return s.saveWallet(r, st, false)
+	return s.saveWallet(r, st, nil)
 }
 
-func (s *server) saveWallet(r *http.Request, st *payStore, addOnly bool) (any, error) {
+func (s *server) saveWallet(r *http.Request, st *payStore, sessionActive func() bool) (any, error) {
+	addOnly := sessionActive != nil
+	owner := st.Owner
 	var in struct{ Coin, Network, Key string }
 	if err := decode(r, &in); err != nil {
 		return nil, err
@@ -439,6 +441,15 @@ func (s *server) saveWallet(r *http.Request, st *payStore, addOnly bool) (any, e
 	gate.Lock()
 	defer gate.Unlock()
 	err = s.change(st.ID, func(st *payStore) error {
+		active := func() bool {
+			if addOnly {
+				return sessionActive()
+			}
+			return st.Owner != "" && same(st.Owner, owner)
+		}
+		if !active() {
+			return denied
+		}
 		if st.Move != nil {
 			return errWalletPending
 		}
@@ -454,9 +465,27 @@ func (s *server) saveWallet(r *http.Request, st *payStore, addOnly bool) (any, e
 				return nil
 			}
 		}
+		// A second network changes the upstream wallet set just like a rotation.
+		if st.Bitcart != "" && s.console != nil && s.console.WalletRotation {
+			if a.Kind != "xpub" || st.Paused {
+				return bad("wallet", "Only active BTC and LTC stores can add a network here.")
+			}
+			ids, err := s.prepareMove(r.Context(), *st)
+			if err != nil {
+				return err
+			}
+			if err := s.stageMove(r.Context(), st, ids, in.Coin, in.Network, key, active); err != nil {
+				return err
+			}
+			out = s.view(st)
+			return nil
+		}
 		w, err := s.watchWallet(r.Context(), st, in.Coin, in.Network, key)
 		if err != nil {
 			return err
+		}
+		if !active() {
+			return denied
 		}
 		// The old wallet leaves the store but stays in Bitcart: payments
 		// opened with it are still watched.
@@ -675,10 +704,7 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 	created := s.now().Unix()
 	freshIntent := false
 	if strings.HasPrefix(idem, "console/") || (s.console != nil && s.console.WalletRotation) {
-		var intent struct {
-			Request, Generation string
-			Created             int64
-		}
+		var intent paymentIntent
 		if s.j.get(k, &intent) {
 			if intent.Request != h {
 				return nil, &apiErr{409, "order_changed", "This order reference is already in use."}
@@ -694,9 +720,10 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 				intent.Generation = buyer.Generation
 			}
 			intent.Request = h
-			if err := s.j.put(k, intent); err != nil {
-				return nil, err
-			}
+		}
+		intent.LastAttempt = s.now().Unix()
+		if err := s.j.put(k, intent); err != nil {
+			return nil, err
 		}
 	}
 	var v bcInvoice

@@ -248,7 +248,7 @@ function wallets() {
   ]
     .map((c) => {
       const existing = account().wallets.find((w) => w.coin === c);
-      return `<section class="card pad"><div class="between"><div class="row"><span class="coin ${c}">${c === "BTC" ? "₿" : "Ł"}</span><h2>${c === "BTC" ? "Bitcoin" : "Litecoin"}</h2></div>${pill(existing ? "active" : "not linked")}</div>${line("Network", c + " " + network)}${line("Key fingerprint", existing?.fingerprint || "—")}<div class="actions">${existing ? rotationAction(c) : data.walletPending ? "Wallet change pending" : account().paused ? "Store paused" : button("add", "Connect " + c + " wallet", "btn", c)}</div></section>`;
+      return `<section class="card pad"><div class="between"><div class="row"><span class="coin ${c}">${c === "BTC" ? "₿" : "Ł"}</span><h2>${c === "BTC" ? "Bitcoin" : "Litecoin"}</h2></div>${pill(existing ? "active" : "not linked")}</div>${line("Network", c + " " + network)}${line("Key fingerprint", existing?.fingerprint || "—")}<div class="actions">${existing || data.walletPending?.coin === c ? rotationAction(c) : data.walletPending ? "Wallet change pending" : account().paused ? "Store paused" : button("add", "Connect " + c + " wallet", "btn", c)}</div></section>`;
     })
     .join(
       "",

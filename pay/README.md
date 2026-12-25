@@ -372,7 +372,8 @@ Wallet rotation is opt-in. Keep `WalletRotation` off unless this instance
 uses a private Bitcart backend with 11Pay as its only invoice and wallet
 writer. Before enabling it, ensure every affected merchant can access the
 console. The wallet API then supports enrollment and identical retries only.
-It cannot replace or remove a connected wallet.
+It cannot replace or remove a connected wallet. Adding a second network
+uses the same invoice checks and interruption recovery as replacement.
 
 In **Wallets**, an owner with a password can choose **Change wallet** for
 BTC or LTC. Use a dedicated watch-only extended public key. Review the store,
@@ -383,7 +384,7 @@ text. It is not a BIP32 master fingerprint or proof of ownership.
 
 11Pay checks the store's local orders and Bitcart's filtered invoice list.
 Retry interrupted requests with their original references. An unresolved
-request requires a five-minute wait before a fresh Bitcart check can clear
+request requires a five-minute wait after its latest attempt before a fresh Bitcart check can clear
 the rotation hold. Existing invoices must settle or expire first. Keep the
 old receiving account. The previous watch wallet stays in Bitcart. Verify
 the first new checkout address independently.

@@ -54,6 +54,11 @@ func (s *server) checkUpstreamOrders(ctx context.Context, id string) error {
 	return nil
 }
 
+type paymentIntent struct {
+	Request, Generation  string
+	Created, LastAttempt int64
+}
+
 func (s *server) checkOrders(store string) error {
 	for _, k := range s.j.list("order/" + store + "/") {
 		var id string
@@ -61,11 +66,8 @@ func (s *server) checkOrders(store string) error {
 		if !s.j.get(k, &id) {
 			// An interrupted request may have no local invoice. After a grace
 			// period the filtered Bitcart query must still confirm no open orders.
-			var intent struct {
-				Request string
-				Created int64
-			}
-			if s.j.get(k, &intent) && intent.Request != "" && intent.Created > 0 && s.now().Unix()-intent.Created >= 300 {
+			var intent paymentIntent
+			if s.j.get(k, &intent) && intent.Request != "" && intent.Created > 0 && s.now().Unix()-max(intent.Created, intent.LastAttempt) >= 300 {
 				continue
 			}
 			return &apiErr{409, "unfinished", "Retry the original invoice or wait five minutes before checking Bitcart again."}
@@ -157,7 +159,7 @@ func (c *console) rotateWallet(s *server, owner operator, store string, r *http.
 			old = w
 		}
 	}
-	if old.ID == "" {
+	if old.ID == "" && !recovering {
 		return nil, errNotFound
 	}
 	if recovering {
@@ -172,10 +174,9 @@ func (c *console) rotateWallet(s *server, owner operator, store string, r *http.
 	}
 	next := hash(key)[:12]
 	revision := hash(strings.Join([]string{store, old.ID, old.Key, in.Coin, key}, "\x00"))
-	if err := s.checkOrders(store); err != nil {
-		return nil, err
-	}
-	if err := s.checkUpstreamOrders(r.Context(), st.Bitcart); err != nil {
+	ctx := r.Context()
+	ids, err := s.prepareMove(ctx, st)
+	if err != nil {
 		return nil, err
 	}
 	if preview {
@@ -184,41 +185,56 @@ func (c *console) rotateWallet(s *server, owner operator, store string, r *http.
 	if (!recovering && in.Revision != revision) || in.Confirm != next[6:] {
 		return nil, errWalletChanged
 	}
-	ctx := r.Context()
-	ids, err := s.remoteWallets(ctx, st)
-	if err != nil {
-		return nil, err
-	}
 	active := func() bool { return c.sessionActive(s, owner, r) && (st.ID == owner.Store || st.Parent == owner.Store) }
 	if !active() {
 		return nil, denied
 	}
-	if !recovering {
-		if !sameWallets(ids, st.Wallets) {
-			return nil, errWalletChanged
-		}
-		w, err := s.watchWallet(ctx, &st, in.Coin, network, key)
-		if err != nil {
-			return nil, err
-		}
-		if slices.Contains(ids, w.ID) {
-			return nil, errWalletChanged
-		}
-		if !active() {
-			return nil, denied
-		}
-		st.Move = &w
-		// Do not patch Bitcart until the recovery marker is durable.
-		if err := s.j.put("store/"+store, st); err != nil {
-			return nil, err
-		}
+	if recovering {
+		err = s.finishMove(ctx, &st, ids, active)
+	} else {
+		err = s.stageMove(ctx, &st, ids, in.Coin, network, key, active)
 	}
-	return nil, s.finishMove(ctx, st, ids, active)
+	if err != nil {
+		return nil, err
+	}
+	return nil, s.j.put("store/"+store, st)
+}
+
+func (s *server) prepareMove(ctx context.Context, st payStore) ([]string, error) {
+	if err := s.checkOrders(st.ID); err != nil {
+		return nil, err
+	}
+	if err := s.checkUpstreamOrders(ctx, st.Bitcart); err != nil {
+		return nil, err
+	}
+	return s.remoteWallets(ctx, st)
+}
+
+func (s *server) stageMove(ctx context.Context, st *payStore, ids []string, coin, network, key string, active func() bool) error {
+	if !sameWallets(ids, st.Wallets) {
+		return errWalletChanged
+	}
+	w, err := s.watchWallet(ctx, st, coin, network, key)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(ids, w.ID) {
+		return errWalletChanged
+	}
+	if !active() {
+		return denied
+	}
+	st.Move = &w
+	// Keep the recovery marker durable until the caller commits the verified set.
+	if err := s.j.put("store/"+st.ID, st); err != nil {
+		return err
+	}
+	return s.finishMove(ctx, st, ids, active)
 }
 
 // Roll forward only. A timed-out PATCH may still be in flight. Never clear
 // the marker just because the old wallet set was read back.
-func (s *server) finishMove(ctx context.Context, st payStore, ids []string, active func() bool) error {
+func (s *server) finishMove(ctx context.Context, st *payStore, ids []string, active func() bool) error {
 	w := *st.Move
 	var check struct {
 		ID, Xpub, Currency string
@@ -232,14 +248,14 @@ func (s *server) finishMove(ctx context.Context, st payStore, ids []string, acti
 		return denied
 	}
 	if !sameWallets(ids, ws) {
-		if !sameWallets(ids, st.Wallets) || s.setWallets(ctx, &st, ws) != nil {
+		if !sameWallets(ids, st.Wallets) || s.setWallets(ctx, st, ws) != nil {
 			return errWalletPending
 		}
-		got, err := s.remoteWallets(ctx, st)
+		got, err := s.remoteWallets(ctx, *st)
 		if err != nil || !sameWallets(got, ws) {
 			return errWalletPending
 		}
 	}
 	st.Wallets, st.Move = ws, nil
-	return s.j.put("store/"+st.ID, st)
+	return nil
 }

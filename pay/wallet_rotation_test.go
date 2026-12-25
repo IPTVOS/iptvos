@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWalletRotation(t *testing.T) {
@@ -159,4 +160,38 @@ func TestWalletRotationLitecoin(t *testing.T) {
 	if !r.s.j.get("store/"+store, &st) || len(st.Wallets) != 2 || st.Wallets[0].Key != zpub || st.Wallets[1].Key != key {
 		t.Fatal("changed wrong network")
 	}
+}
+
+func TestWalletEnrollmentRecovery(t *testing.T) {
+	r, b, pw := invitedOwner(t)
+	c := r.s.console
+	c.WalletRotation = true
+	r.s.cfg.Coins["ltc"] = true
+	r.f.loseWalletReply = true
+	key := ext("019da462", 2)
+	b.call("wallet", map[string]string{"coin": "LTC", "public": key}, 409)
+	b.call("create", map[string]string{"order": "demo", "amount": "2.00"}, 409)
+	b.call("recover-wallet", map[string]string{"coin": "LTC", "store": c.Users[0].Store, "current": pw, "confirm": hash(key)[6:12]}, 204)
+	b.call("create", map[string]string{"order": "demo", "amount": "2.00"}, 200)
+}
+
+func TestRetryRestartsWalletHold(t *testing.T) {
+	r, b, _ := invitedOwner(t)
+	r.s.console.WalletRotation = true
+	store := r.s.console.Users[0].Store
+	now := r.s.now()
+	r.s.now = func() time.Time { return now }
+	r.f.down = true
+	order := map[string]string{"order": "retry", "amount": "2.00"}
+	b.call("create", order, 502)
+	now = now.Add(6 * time.Minute)
+	if err := r.s.checkOrders(store); err != nil {
+		t.Fatal(err)
+	}
+	b.call("create", order, 502)
+	r.f.down = false
+	in := map[string]string{"coin": "BTC", "store": store, "public": ext("04b24746", 3)}
+	b.call("wallet-preview", in, 409)
+	now = now.Add(6 * time.Minute)
+	b.call("wallet-preview", in, 200)
 }

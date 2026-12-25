@@ -14,12 +14,17 @@ function rotationAction(coin) {
 
 function startRotation(coin) {
   const current = account().wallets.find((w) => w.coin === coin);
-  if (!current || !data.rotationEnabled || staff()) return;
+  if (!data.rotationEnabled || staff()) return;
   if (data.walletPending) {
     if (data.walletPending.coin === coin)
-      confirmRotation(coin, current.fingerprint, data.walletPending.next);
+      confirmRotation(
+        coin,
+        current?.fingerprint || "Not linked",
+        data.walletPending.next,
+      );
     return;
   }
+  if (!current) return;
   modal(
     "Change " + coin + " wallet",
     submit(
