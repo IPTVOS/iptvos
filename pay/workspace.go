@@ -123,7 +123,7 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 			view["backup"] = check
 		}
 		var audit backupAudit
-		if raw, err := os.ReadFile(filepath.Join(dataDir(), "backup-audit.json")); err == nil && json.Unmarshal(raw, &audit) == nil && !audit.Checked.IsZero() && !audit.Checked.After(s.now()) && audit.Stores >= 0 && audit.Invoices >= 0 && audit.Orders >= 0 && audit.Pending >= 0 && audit.Encrypted >= 0 {
+		if raw, err := os.ReadFile(filepath.Join(dataDir(), "backup-audit.json")); err == nil && json.Unmarshal(raw, &audit) == nil && !audit.Checked.IsZero() && !audit.Checked.After(s.now()) && audit.Moves >= 0 && audit.Moves <= audit.Stores && audit.Stores >= 0 && audit.Invoices >= 0 && audit.Orders >= 0 && audit.Pending >= 0 && audit.Encrypted >= 0 {
 			view["backupAudit"] = audit
 		}
 		view["privateHooks"] = s.cfg.PrivateHooks
@@ -134,6 +134,10 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	var st payStore
 	if !s.j.get("store/"+a.Store, &st) {
 		return view
+	}
+	view["rotationEnabled"] = c.WalletRotation || st.Move != nil
+	if st.Move != nil {
+		view["walletPending"] = map[string]string{"coin": st.Move.Coin, "next": hash(st.Move.Key)[:12]}
 	}
 	owner := principal.Store
 	managed := []map[string]string{}

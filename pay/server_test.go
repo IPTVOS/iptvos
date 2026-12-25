@@ -21,14 +21,16 @@ import (
 
 // fakeBitcart answers like Bitcart 0.11.2 for the calls this service makes.
 type fakeBitcart struct {
-	mu       sync.Mutex
-	invoices map[string]map[string]any
-	wallets  []map[string]any
-	stores   map[string]map[string]any
-	down     bool
-	noCoins  bool
-	noRates  bool
-	sent     []string // every request body
+	loseWalletReply                           bool
+	walletError, refuseInvoice, remotePending bool
+	mu                                        sync.Mutex
+	invoices                                  map[string]map[string]any
+	wallets                                   []map[string]any
+	stores                                    map[string]map[string]any
+	down                                      bool
+	noCoins                                   bool
+	noRates                                   bool
+	sent                                      []string // every request body
 }
 
 func (f *fakeBitcart) set(id, status, sent string) {
@@ -62,13 +64,30 @@ func (f *fakeBitcart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out["rates"] = []any{map[string]any{"rate": "100.50", "message": "internal detail"}, map[string]any{"rate": nil}, map[string]any{"rate": "15"}, map[string]any{"rate": "invalid"}}
-	case r.Method == "GET" && p == "/wallets/w1/balance":
+	case r.Method == "GET" && (p == "/wallets/w1/balance" || p == "/wallets/w2/balance"):
 		out = map[string]any{"confirmed": "0.01", "unconfirmed": "0.001", "unmatured": "0", "internal": "internal detail"}
 	case r.Method == "GET" && p == "/stores/bs1/ping":
 		_ = json.NewEncoder(w).Encode(true)
 		return
+	case r.Method == "GET" && p == "/invoices":
+		if r.URL.Query().Get("query") != "store_id:bs1 status:pending status:paid status:confirmed status:unconfirmed" {
+			w.WriteHeader(400)
+			return
+		}
+		out["count"] = 0
+		out["result"] = []any{}
+		if f.remotePending {
+			out["count"] = 1
+		}
+	case r.Method == "GET" && strings.HasPrefix(p, "/wallets/w"):
+		for i, w := range f.wallets {
+			id := fmt.Sprintf("w%d", i+1)
+			if p == "/wallets/"+id {
+				out = map[string]any{"id": id, "error": f.walletError, "xpub": w["xpub"], "currency": w["currency"]}
+			}
+		}
 	case r.Method == "GET" && p == "/stores/bs1":
-		out = map[string]any{"id": "bs1", "checkout_settings": f.stores["bs1"]["checkout_settings"], "email_settings": f.stores["bs1"]["email_settings"]}
+		out = map[string]any{"id": "bs1", "wallets": f.stores["bs1"]["wallets"], "checkout_settings": f.stores["bs1"]["checkout_settings"], "email_settings": f.stores["bs1"]["email_settings"]}
 	case r.Method == "POST" && p == "/wallets":
 		out["id"] = fmt.Sprintf("w%d", len(f.wallets)+1)
 		f.wallets = append(f.wallets, in)
@@ -91,7 +110,15 @@ func (f *fakeBitcart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for key, value := range in {
 			f.stores[p[len("/stores/"):]][key] = value
 		}
+		if in["wallets"] != nil && f.loseWalletReply {
+			w.WriteHeader(502)
+			return
+		}
 	case r.Method == "POST" && strings.HasPrefix(p, "/invoices/order_id/"):
+		if f.refuseInvoice {
+			w.WriteHeader(422)
+			return
+		}
 		ord := p[len("/invoices/order_id/"):]
 		for _, v := range f.invoices {
 			if v["order_id"] == ord && v["price"] == in["price"] {

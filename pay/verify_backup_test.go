@@ -44,7 +44,7 @@ func TestOfflineBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := payRecord{Store: "demo", Order: "ord1", Buyer: &buyerContact{Cipher: box.Seal(nil, nil, []byte("demo@example.test"), nil)}}
-	if j.put("store/demo", payStore{ID: "demo", Currency: "EUR"}) != nil || j.putIndexed("pay/inv1", rec, "order/demo/ref", "inv1") != nil || j.close() != nil {
+	if j.put("store/demo", payStore{ID: "demo", Currency: "EUR", Bitcart: "bs1", Wallets: []wallet{{"w1", "BTC", "bitcoin", zpub}}, Move: &wallet{"w2", "BTC", "bitcoin", ext("04b24746", 3)}}) != nil || j.putIndexed("pay/inv1", rec, "order/demo/ref", "inv1") != nil || j.close() != nil {
 		t.Fatal("fixture")
 	}
 	file, err := os.ReadFile(path)
@@ -53,7 +53,7 @@ func TestOfflineBackup(t *testing.T) {
 	}
 	run(true)
 	var result backupAudit
-	if json.Unmarshal(report.Bytes(), &result) != nil || result.Stores != 1 || result.Invoices != 1 || result.Orders != 1 || result.Encrypted != 1 || bytes.Contains(report.Bytes(), []byte("demo")) {
+	if json.Unmarshal(report.Bytes(), &result) != nil || result.Moves != 1 || result.Stores != 1 || result.Invoices != 1 || result.Orders != 1 || result.Encrypted != 1 || bytes.Contains(report.Bytes(), []byte("demo")) {
 		t.Fatal("unexpected output")
 	}
 	current, _ := os.ReadFile(path)

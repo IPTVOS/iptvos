@@ -595,6 +595,7 @@ function workspacePage(k) {
                   line("Invoices", data.backupAudit.invoices) +
                   line("Order references", data.backupAudit.orders) +
                   line("Unresolved requests", data.backupAudit.pending) +
+                  line("Unfinished wallet changes", data.backupAudit.moves) +
                   line(
                     "Encrypted records checked",
                     data.backupAudit.encrypted,
@@ -779,6 +780,10 @@ function exportRecords(rows) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 async function workspaceAction(action, id) {
+  if (action === "rotate-wallet") {
+    startRotation(id);
+    return true;
+  }
   const titles = {
     password: data.security.password ? "Change password" : "Set password",
     "begin-factor": "Set up 2FA",
@@ -1216,6 +1221,10 @@ async function workspaceAction(action, id) {
   return true;
 }
 async function workspaceSubmit(action, body, f, currentForm) {
+  if (["wallet-preview", "replace-wallet", "recover-wallet"].includes(action)) {
+    await rotationSubmit(action, body, currentForm);
+    return true;
+  }
   if (["register-app", "delete-app", "approve-app"].includes(action)) {
     await applicationSubmit(action, body, currentForm);
     return true;

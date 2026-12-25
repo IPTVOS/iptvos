@@ -65,7 +65,7 @@ Testnet installs can serve an operator and merchant console at `/console/` on th
 
 Provision each account offline with a different 32-byte random access code encoded as unpadded base64url. Digest is the lowercase SHA-256 hex digest of that encoded string. Never use a human password, a wallet key or a Pay API key. Restrict the configuration file to the Pay service user. Restart Pay after provisioning or revoking accounts. All sessions end at restart or after eight hours.
 
-Operators can review stores and invoices and pause or resume new payments. Merchants can add a testnet watch-only wallet for an unused network, create invoices, copy checkout links and query Bitcart. The console only supports BTC and LTC testnet. Use a dedicated test wallet you control. Wallet replacement, withdrawal and public signup are disabled in testnet. Email recovery requires separate provisioning. The latest 500 invoices are searchable. Older journal entries may lack dates and amounts. Open an invoice for current data. A status returned by Bitcart is not independent proof of an on-chain payment.
+Operators can review stores and invoices and pause or resume new payments. Merchants can add a testnet watch-only wallet for an unused network, create invoices, copy checkout links and query Bitcart. The console only supports BTC and LTC testnet. Use a dedicated test wallet you control. Wallet replacement is off by default. Withdrawals and public signup are disabled in testnet. Email recovery requires separate provisioning. The latest 500 invoices are searchable. Older journal entries may lack dates and amounts. Open an invoice for current data. A status returned by Bitcart is not independent proof of an on-chain payment.
 
 ## Private mainnet pilot
 
@@ -365,3 +365,33 @@ exposes the console and health check.
    switches, store pauses or owner suspension block access until restored.
    Revoke grants for permanent removal. Manual keys and connections share
    20 slots per store. Expired grants are pruned on the next issue.
+
+### Changing a receiving account
+
+Wallet rotation is opt-in. Keep `WalletRotation` off unless this instance
+uses a private Bitcart backend with 11Pay as its only invoice and wallet
+writer. Before enabling it, ensure every affected merchant can access the
+console. The wallet API then supports enrollment and identical retries only.
+It cannot replace or remove a connected wallet.
+
+In **Wallets**, an owner with a password can choose **Change wallet** for
+BTC or LTC. Use a dedicated watch-only extended public key. Review the store,
+network and both fingerprints, then type the last six characters of the new
+fingerprint, the current password and any required second factor. The
+fingerprint here is the first 12 hex characters of SHA-256 of the public key
+text. It is not a BIP32 master fingerprint or proof of ownership.
+
+11Pay checks the store's local orders and Bitcart's filtered invoice list.
+Retry interrupted requests with their original references. An unresolved
+request requires a five-minute wait before a fresh Bitcart check can clear
+the rotation hold. Existing invoices must settle or expire first. Keep the
+old receiving account. The previous watch wallet stays in Bitcart. Verify
+the first new checkout address independently.
+
+If the change is interrupted, new invoices stop. Reload **Wallets** and
+use **Finish wallet change**. This rechecks the exact replacement and
+finishes the original change, even if the feature flag was switched off.
+A mismatched wallet set needs operator investigation. Never edit the journal
+to undo a change. Before rollback to an older binary, check a stopped copy
+with `verify-backup` and finish all outstanding changes (`moves` must be
+zero). Older binaries do not recognize this hold.

@@ -14,6 +14,7 @@ import (
 // A read-only check of an extracted gateway copy. Never initialize an empty
 // installation, start workers, contact Bitcart, or print identifiers.
 type backupAudit struct {
+	Moves     int       `json:"moves"`
 	Checked   time.Time `json:"checked"`
 	Stores    int       `json:"stores"`
 	Invoices  int       `json:"invoices"`
@@ -86,6 +87,27 @@ func verifyBackup(dir string, out io.Writer) error {
 			var st payStore
 			if id == "" || !j.get(k, &st) || st.ID != id || !currencyRe.MatchString(st.Currency) {
 				return failure
+			}
+			if w := st.Move; w != nil {
+				if !upstreamID.MatchString(st.Bitcart) || !upstreamID.MatchString(w.ID) || assets[w.Coin+"/"+w.Network].Kind != "xpub" {
+					return failure
+				}
+				if key, err := checkWalletKey("xpub", w.Key); err != nil || key != w.Key {
+					return failure
+				}
+				matches := 0
+				for _, old := range st.Wallets {
+					if old.ID == w.ID {
+						return failure
+					}
+					if old.Coin == w.Coin && old.Network == w.Network && old.Key != w.Key {
+						matches++
+					}
+				}
+				if matches != 1 {
+					return failure
+				}
+				report.Moves++
 			}
 			if st.Parent != "" && (st.Parent == id || j.m["store/"+st.Parent] == nil) {
 				return failure

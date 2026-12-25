@@ -97,7 +97,11 @@ async function api(action, body = {}, store = activeStore) {
       $("#login .second").hidden = false;
       $("#login input[name=otp]").focus();
     }
-    throw Error(result?.error?.message || "Could not reach 11Pay. Try again.");
+    const problem = Error(
+      result?.error?.message || "Could not reach 11Pay. Try again.",
+    );
+    problem.code = result?.error?.code;
+    throw problem;
   }
   return result;
 }
@@ -238,13 +242,13 @@ function stores() {
   return `<section class="card"><div class="between tablebar"><h2>All stores</h2><small>${data.stores.length} total</small></div><div class="scroll"><table><thead><tr><th>Store</th><th>Status</th><th>Networks</th><th>Webhooks</th><th>Actions</th></tr></thead><tbody>${data.stores.map((st) => `<tr><td><strong class="name">${esc(st.name)}</strong><small>${esc(st.currency)} · ${esc(st.id)}</small></td><td>${pill(st.paused ? "paused" : "active")}</td><td>${esc(st.wallets.map((w) => w.coin).join(" · ") || "No wallets")}</td><td>${st.hooks}</td><td><div class="row">${button("store", "Invoices", "link", st.id)}${button("pause", st.paused ? "Resume" : "Pause", "btn", st.id)}</div></td></tr>`).join("")}</tbody></table></div></section>`;
 }
 function wallets() {
-  return `${account().wallets.length ? '<div id="finance" role="status">Checking balances…</div>' : ""}<div class="networks">${[
+  return `${data.walletPending ? message("Wallet change unfinished", "New payments are on hold. Verify the receiving wallet before resuming.", "warn") : ""}${account().wallets.length ? '<div id="finance" role="status">Checking balances…</div>' : ""}<div class="networks">${[
     "BTC",
     "LTC",
   ]
     .map((c) => {
       const existing = account().wallets.find((w) => w.coin === c);
-      return `<section class="card pad"><div class="between"><div class="row"><span class="coin ${c}">${c === "BTC" ? "₿" : "Ł"}</span><h2>${c === "BTC" ? "Bitcoin" : "Litecoin"}</h2></div>${pill(existing ? "active" : "not linked")}</div>${line("Network", c + " " + network)}${line("Key fingerprint", existing?.fingerprint || "—")}<div class="actions">${existing ? "<small>Watch-only · Contact the operator to change this wallet.</small>" : account().paused ? "Store paused" : button("add", "Connect " + c + " wallet", "btn", c)}</div></section>`;
+      return `<section class="card pad"><div class="between"><div class="row"><span class="coin ${c}">${c === "BTC" ? "₿" : "Ł"}</span><h2>${c === "BTC" ? "Bitcoin" : "Litecoin"}</h2></div>${pill(existing ? "active" : "not linked")}</div>${line("Network", c + " " + network)}${line("Key fingerprint", existing?.fingerprint || "—")}<div class="actions">${existing ? rotationAction(c) : data.walletPending ? "Wallet change pending" : account().paused ? "Store paused" : button("add", "Connect " + c + " wallet", "btn", c)}</div></section>`;
     })
     .join(
       "",
@@ -448,7 +452,7 @@ document.addEventListener("click", async (e) => {
         modal(
           "Connect " + esc(id) + " wallet",
           `<form id="wallet"><input type="hidden" name="coin" value="${esc(id)}">
- ${live ? message("Watch-only wallet", "Use a dedicated mainnet account for " + esc(id) + ". Check the coin and account carefully. You cannot replace this wallet here. Never enter a private key or seed phrase.", "warn") : message("Watch-only wallet", "Only enter an extended public key for a testnet wallet you own. The wallet cannot be replaced here.", "warn")}
+ ${live ? message("Watch-only wallet", "Use a dedicated mainnet account for " + esc(id) + ". Check the coin and account carefully. Never enter a private key or seed phrase.", "warn") : message("Watch-only wallet", "Only enter an extended public key for a testnet wallet you own. Never enter a private key or seed phrase.", "warn")}
  <label>${network} public key<input type="password" name="public" autocomplete="off" spellcheck="false" maxlength="111" placeholder="${live ? (id === "BTC" ? "xpub… / ypub… / zpub…" : "Litecoin extended public key") : "tpub… / upub… / vpub…"}" required></label>
  <label class="row"><input type="checkbox" class="check" required> I control this ${network.toLowerCase()} wallet.</label>
  <button class="btn primary">Connect wallet</button></form>`,
@@ -482,7 +486,10 @@ document.addEventListener("submit", async (e) => {
   if (btn.disabled) return;
   btn.disabled = true;
   try {
-    if (action === "wallet" && !keyPattern(body.coin).test(body.public)) {
+    if (
+      ["wallet", "wallet-preview", "replace-wallet"].includes(action) &&
+      !keyPattern(body.coin).test(body.public)
+    ) {
       f.elements.public.value = "";
       throw Error(
         `Only ${network.toLowerCase()} extended public keys are accepted. Nothing was sent.`,

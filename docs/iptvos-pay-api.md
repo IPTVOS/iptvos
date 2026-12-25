@@ -87,3 +87,13 @@ The `read` scope permits GET of the store and known payments. The `invoice`
 scope also permits payment creation. Payment idempotency is scoped to the
 application within the store. App access never covers wallet or webhook
 management. Grants expire at most 90 days after owner approval.
+
+### Wallet rotation policy
+
+With the optional console policy `WalletRotation` enabled, `PUT /wallets`
+only adds an unused network or repeats an identical binding. Replacement
+and `DELETE /wallets/{coin}/{network}` return 422. Owners change a BTC or LTC
+account in Wallets after all store invoices close. During a pending switch,
+new payments and wallet writes return 409 (`wallet_pending`). Existing
+payment lookups and matching payment retries remain available. Do not
+change Bitcart bindings outside 11Pay.

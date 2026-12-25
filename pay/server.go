@@ -40,7 +40,8 @@ type server struct {
 	hc             *http.Client
 	now            func() time.Time
 	catalogWriters sync.Map
-	locks          [256]sync.Mutex // by name; never hold two
+	funding        [64]sync.RWMutex // acquire before a journal stripe, never after
+	locks          [256]sync.Mutex  // by name; never hold two
 	wake           chan struct{}
 }
 
@@ -61,6 +62,7 @@ type webhook struct {
 }
 
 type payStore struct {
+	Move         *wallet      `json:"pending_wallet,omitempty"`
 	Assets       []storeAsset `json:"assets,omitempty"`
 	Buyer        buyerPolicy
 	Claims       map[string]claim `json:"claims,omitempty"`
@@ -433,12 +435,18 @@ func (s *server) saveWallet(r *http.Request, st *payStore, addOnly bool) (any, e
 		return nil, bad("wrong_network", "Check the coin and wallet network.")
 	}
 	var out map[string]any
+	gate := s.paymentGate(st.ID)
+	gate.Lock()
+	defer gate.Unlock()
 	err = s.change(st.ID, func(st *payStore) error {
+		if st.Move != nil {
+			return errWalletPending
+		}
 		if addOnly && st.Paused {
 			return bad("paused", "This store is paused")
 		}
 		for _, w := range st.Wallets {
-			if addOnly && w.Coin == in.Coin && w.Network == in.Network && w.Key != key {
+			if (addOnly || (s.console != nil && s.console.WalletRotation)) && w.Coin == in.Coin && w.Network == in.Network && w.Key != key {
 				return bad("connected", "This network already has a wallet")
 			}
 			if w.Coin == in.Coin && w.Network == in.Network && w.Key == key {
@@ -446,20 +454,13 @@ func (s *server) saveWallet(r *http.Request, st *payStore, addOnly bool) (any, e
 				return nil
 			}
 		}
-		var w struct {
-			ID string `json:"id"`
-		}
-		if err := s.b.do(r.Context(), http.MethodPost, "/wallets", map[string]any{"name": st.ID + " " + in.Coin + " " + in.Network,
-			"currency": a.Currency, "contract": a.Contract, "xpub": key}, &w); err != nil {
-			if bitcartStatus(err) == http.StatusUnprocessableEntity {
-				return bad("bad_wallet", errKey.Error())
-			}
-			slog.Warn("wallet not created", "store", st.ID, "status", bitcartStatus(err))
-			return errUpstream
+		w, err := s.watchWallet(r.Context(), st, in.Coin, in.Network, key)
+		if err != nil {
+			return err
 		}
 		// The old wallet leaves the store but stays in Bitcart: payments
 		// opened with it are still watched.
-		next := append(without(st.Wallets, in.Coin, in.Network), wallet{w.ID, in.Coin, in.Network, key})
+		next := append(without(st.Wallets, in.Coin, in.Network), w)
 		if err := s.setWallets(r.Context(), st, next); err != nil {
 			return err
 		}
@@ -470,6 +471,26 @@ func (s *server) saveWallet(r *http.Request, st *payStore, addOnly bool) (any, e
 		return nil, err
 	}
 	return out, nil
+}
+
+func (s *server) watchWallet(ctx context.Context, st *payStore, coin, network, key string) (wallet, error) {
+	a := assets[coin+"/"+network]
+	var w struct {
+		ID string `json:"id"`
+	}
+	if err := s.b.do(ctx, http.MethodPost, "/wallets", map[string]any{"name": st.ID + " " + coin + " " + network,
+		"currency": a.Currency, "contract": a.Contract, "xpub": key}, &w); err != nil {
+		if bitcartStatus(err) == http.StatusUnprocessableEntity {
+			return wallet{}, bad("bad_wallet", errKey.Error())
+		}
+		slog.Warn("wallet not created", "store", st.ID, "status", bitcartStatus(err))
+		return wallet{}, errUpstream
+	}
+
+	if !upstreamID.MatchString(w.ID) {
+		return wallet{}, errUpstream
+	}
+	return wallet{w.ID, coin, network, key}, nil
 }
 
 func without(ws []wallet, coin, network string) []wallet {
@@ -513,7 +534,16 @@ func (s *server) setWallets(ctx context.Context, st *payStore, ws []wallet) erro
 }
 
 func (s *server) dropWallet(r *http.Request, st *payStore) (any, error) {
+	gate := s.paymentGate(st.ID)
+	gate.Lock()
+	defer gate.Unlock()
 	return nil, s.change(st.ID, func(st *payStore) error {
+		if st.Move != nil {
+			return errWalletPending
+		}
+		if s.console != nil && s.console.WalletRotation {
+			return bad("connected", "Use Wallets in the console to change a receiving account.")
+		}
 		next := without(st.Wallets, r.PathValue("coin"), r.PathValue("network"))
 		if len(next) == len(st.Wallets) {
 			return errNotFound
@@ -592,6 +622,9 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 		body = append(body, []byte("\x00buyer\x00"+recipient)...)
 	}
 	h := hash(string(body))
+	gate := s.paymentGate(st.ID)
+	gate.RLock()
+	defer gate.RUnlock()
 	k := "order/" + st.ID + "/" + hash(idem)
 	defer s.lock(k)()
 	var rec payRecord
@@ -601,6 +634,9 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 			return nil, &apiErr{http.StatusConflict, "idempotency_key_reused", "This Idempotency-Key was used for another payment"}
 		}
 		return s.read(r.Context(), id, &rec)
+	}
+	if err := s.checkFunding(st); err != nil {
+		return nil, err
 	}
 	// Checked after the replay: a paused store still gets its open payments.
 	if st.Paused {
@@ -637,7 +673,8 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 	// Reserve the original console terms before the upstream call. On success
 	// putIndexed atomically replaces this intent with the final invoice ID.
 	created := s.now().Unix()
-	if strings.HasPrefix(idem, "console/") {
+	freshIntent := false
+	if strings.HasPrefix(idem, "console/") || (s.console != nil && s.console.WalletRotation) {
 		var intent struct {
 			Request, Generation string
 			Created             int64
@@ -651,6 +688,7 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 				buyer.Generation = intent.Generation
 			}
 		} else {
+			freshIntent = true
 			intent.Created = created
 			if buyer != nil {
 				intent.Generation = buyer.Generation
@@ -666,6 +704,12 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 	if err := s.b.do(r.Context(), http.MethodPost, "/invoices/order_id/"+upstreamOrder, req, &v); err != nil {
 		slog.Warn("payment not created", "store", st.ID, "status", bitcartStatus(err))
 		if bitcartStatus(err) == http.StatusUnprocessableEntity {
+			// A definite rejection of a first request leaves no invoice.
+			if freshIntent {
+				if err := s.j.put(k, nil); err != nil {
+					return nil, err
+				}
+			}
 			return nil, bad("refused", "The payment server refused this payment. Check the currency and the email")
 		}
 		return nil, errUpstream
