@@ -395,3 +395,22 @@ A mismatched wallet set needs operator investigation. Never edit the journal
 to undo a change. Before rollback to an older binary, check a stopped copy
 with `verify-backup` and finish all outstanding changes (`moves` must be
 zero). Older binaries do not recognize this hold.
+
+### Operator chain reports
+
+The admin **System health** screen distinguishes authenticated API reachability
+and service readiness from manually imported chain observations. The normal
+gateway credential does not have Bitcart server management permission.
+
+From a trusted operator environment with an existing authorized Bitcart
+session, pipe a fresh JSON response from the matching instance's
+`GET /manage/syncinfo` to `/iptvos-pay import-syncinfo` on standard input
+inside the running gateway container. Keep the upstream credential outside
+11Pay. The command stores only BTC/LTC connectivity, daemon state, sync flag,
+height and the local import time. Invalid input leaves the last report intact.
+The operator must check the instance and network before importing.
+
+**Check now** reads the current snapshot. There is no polling job. Only
+configured chains are displayed. Missing or incomplete information cannot
+produce a synced state. Reports are stale five minutes after import. The
+clock records import time, not when the upstream node last saw a new block.

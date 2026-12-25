@@ -675,9 +675,22 @@ async function loadWorkspace(k) {
             line("Waiting", v.pending) + line("Retrying", v.delayed),
           ),
         ) +
+        card(
+          "Chain reports",
+          list(
+            ["Chain", "Daemon status", "Block height", "Imported"],
+            v.chains.map((x) => [
+              esc(x.coin),
+              esc(x.state),
+              esc(x.height ?? "—"),
+              x.imported ? stamp(x.imported) : "—",
+            ]),
+            "No monitored chains.",
+          ),
+        ) +
         message(
-          "Health scope",
-          "This check uses authenticated Bitcart access. Verify blockchain sync separately.",
+          "Operator snapshots",
+          "Check now refreshes the service and reads the latest imported Bitcart report. A report becomes stale five minutes after import. Verify payments in your own wallet.",
         );
     else
       dest.innerHTML =

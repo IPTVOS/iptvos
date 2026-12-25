@@ -246,7 +246,7 @@ func (s *server) operations(ctx context.Context) any {
 			}
 		}
 	}
-	return map[string]any{"ready": healthy, "backend": err == nil, "pending": pending, "delayed": delayed, "checked": s.now()}
+	return map[string]any{"chains": s.chainHealth(dataDir()), "ready": healthy, "backend": err == nil, "pending": pending, "delayed": delayed, "checked": s.now()}
 }
 
 func validPrice(amount string) bool {
