@@ -118,7 +118,7 @@ func loadConsole(file string) (*console, error) {
 }
 func (c *console) mount(s *server, m *http.ServeMux) {
 	routes := http.NewServeMux()
-	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "reports.js": "text/javascript", "customer.js": "text/javascript", "buyer.js": "text/javascript", "buyer.html": "text/html; charset=utf-8", "refund.html": "text/html; charset=utf-8", "refund.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
+	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "reports.js": "text/javascript", "customer.js": "text/javascript", "register.js": "text/javascript", "buyer.js": "text/javascript", "buyer.html": "text/html; charset=utf-8", "refund.html": "text/html; charset=utf-8", "refund.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
 		body, err := web.ReadFile("console/" + file)
 		if err != nil {
 			panic(err)
@@ -282,7 +282,10 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 			return nil, err
 		}
 		return c.workspace(s, user, principal), nil
-	case "invoice":
+	case "invoice", "register":
+		if action == "register" && user.Role != "merchant" {
+			return nil, errNotFound
+		}
 		var in struct{ ID string }
 		if err := decodeConsole(r, &in); err != nil {
 			return nil, err
@@ -302,6 +305,9 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		}
 		if err := s.recordUpdate(in.ID, rec, source, view); err != nil {
 			return nil, err
+		}
+		if action == "register" {
+			return registerInvoice(view, source)
 		}
 		return detail(source, view, rec), nil
 	case "pause":

@@ -62,6 +62,11 @@ function availablePages() {
             "chain",
             "Share a checkout link for an individual invoice.",
           ],
+          register: [
+            "Point of sale",
+            "store",
+            "Choose an item or enter an amount. Show the checkout code to your buyer.",
+          ],
           products: [
             "Products",
             "package",
@@ -304,6 +309,8 @@ function workspacePage(k) {
           "Create an invoice to share a checkout link.",
         )
       );
+    case "register":
+      return registerPage(st, rows);
     case "products":
       return list(
         ["Product", "Category", "Unit price", "Available", "Status", ""],
@@ -937,6 +944,9 @@ async function workspaceAction(action, id) {
       break;
     case "edit-rates":
       editRates(id);
+      break;
+    case "show-code":
+      openRegister(id);
       break;
     case "preview-template":
       await previewTemplate(id);

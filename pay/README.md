@@ -275,3 +275,16 @@ enabled second factor. It sends a generated rule string to Bitcart's rate
 endpoint, reads it back, then requests quotes again. Existing custom rules
 remain read-only. The active processor must support the selected sources.
 A saved profile does not guarantee a quote. Check availability before selling.
+
+### Point of sale
+
+Owners and cashiers can search the active catalog, choose a product, set its
+quantity and discount, or use **Custom amount**. Each sale has one line.
+The register can reopen the ten most recent pending or confirming invoices
+in the workspace. The QR image is generated locally from the HTTPS checkout
+link. It opens a web page, not a wallet address. Check the host before sharing.
+The dialog checks Bitcart every eight seconds while visible and offers a
+manual refresh. Only pending invoices without an exception show the code.
+Confirming, expired, failed, refunded and review states are not proof of
+payment. This view does not authorize fulfillment or enable anonymous
+Bitcart invoice creation.

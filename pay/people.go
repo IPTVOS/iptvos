@@ -91,7 +91,7 @@ func allowMember(access, action string) bool {
 	switch action {
 	case "report", "overview", "login", "account", "password", "begin-factor", "confirm-factor", "disable-factor", "renew-recovery", "revoke-sessions", "invoice", "passkey-add", "passkey-save", "passkey-remove", "verify-email":
 		return true
-	case "create":
+	case "create", "register":
 		return access == "cashier"
 	}
 	return false

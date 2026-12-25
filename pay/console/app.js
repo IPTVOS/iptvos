@@ -509,6 +509,11 @@ document.addEventListener("submit", async (e) => {
       render();
       return;
     }
+    if (action === "create" && location.hash === "#register") {
+      openRegister(result.id);
+      await refresh();
+      return;
+    }
     dialog.close();
     if (action === "create") details(result);
     else toast(action === "pause" ? "Store updated" : "Wallet connected");

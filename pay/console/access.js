@@ -34,7 +34,7 @@ function visiblePages() {
     "reports",
     "account",
   ];
-  if (data.access === "cashier") allow.push("products", "links");
+  if (data.access === "cashier") allow.push("products", "links", "register");
   return Object.fromEntries(
     Object.entries(pages).filter(([k]) => allow.includes(k)),
   );

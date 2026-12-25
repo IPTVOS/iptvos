@@ -40,7 +40,7 @@ func TestTeamBoundaries(t *testing.T) {
 	if view["access"] != "viewer" || view["people"] != nil || view["settings"] != nil || view["templates"] != nil {
 		t.Fatal("viewer scope")
 	}
-	for _, op := range []string{"wallet", "setup", "suspend-user", "invite", "create", "add-store", "balances", "rate-sources", "smtp", "buyer-preferences", "preview-template", "api-key", "refund", "webhook", "password-reset"} {
+	for _, op := range []string{"wallet", "setup", "suspend-user", "invite", "create", "add-store", "balances", "register", "rate-sources", "smtp", "buyer-preferences", "preview-template", "api-key", "refund", "webhook", "password-reset"} {
 		member.call(op, nil, 404)
 	}
 	child := payStore{ID: "st2222222222222222", Parent: r.s.console.Users[0].Store}
@@ -53,7 +53,9 @@ func TestTeamBoundaries(t *testing.T) {
 	b.call("change-role", map[string]string{"access": "cashier", "name": "reader", "current": pw}, 204)
 	member.call("overview", nil, 401)
 	member.call("login", login, 200)
-	member.call("create", map[string]string{"order": "order-01", "amount": "10.00"}, 200)
+	v := member.call("create", map[string]string{"order": "order-01", "amount": "10.00"}, 200)
+	member.call("register", map[string]any{"id": v["id"]}, 200)
+	member.call("create", map[string]string{"order": "order-02", "amount": "5.00", "email": "demo@example.test"}, 404)
 	member.call("settings", nil, 404)
 	b.call("suspend-user", map[string]string{"name": "reader", "current": pw}, 204)
 	member.call("overview", nil, 401)
