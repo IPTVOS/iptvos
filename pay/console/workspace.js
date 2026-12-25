@@ -136,7 +136,7 @@ function availablePages() {
           templates: [
             "Templates",
             "payments",
-            "Prepare messages to copy and send yourself.",
+            "Preview and edit messages for buyer email.",
           ],
         }),
     alerts: ["Alerts", "bell", "Review issues that need attention."],
@@ -395,68 +395,51 @@ function workspacePage(k) {
       );
     case "email": {
       const hosts = data.smtpHosts || [];
-      return grid(
-        card(
-          "Mail delivery",
-          line("Host", cfg.MailHost || "Not configured") +
-            line("Port", cfg.MailPort || "—") +
-            line("From", cfg.Sender || "—") +
-            (cfg.MailHost
-              ? actionRow(
-                  button("smtp-check", "Test connection"),
-                  button("remove-smtp", "Disconnect"),
+      return (
+        grid(
+          card(
+            "Mail delivery",
+            line("Host", cfg.MailHost || "Not configured") +
+              line("Port", cfg.MailPort || "—") +
+              line("From", cfg.Sender || "—") +
+              (cfg.MailHost
+                ? actionRow(
+                    button("smtp-check", "Test connection"),
+                    button("remove-smtp", "Disconnect"),
+                  )
+                : ""),
+          ),
+          card(
+            "SMTP settings",
+            hosts.length
+              ? submit(
+                  "smtp",
+                  `<label>SMTP host<select name="host">${hosts.map((h) => `<option>${esc(h)}</option>`).join("")}</select></label><label>Encryption<select name="port"><option value="587">STARTTLS · 587</option><option value="465">TLS · 465</option></select></label>` +
+                    field(
+                      "Sender address",
+                      "sender",
+                      cfg.Sender,
+                      'type="email" required',
+                    ) +
+                    field("Username", "user", "", "required") +
+                    field(
+                      "SMTP password",
+                      "password",
+                      "",
+                      'type="password" required autocomplete="off"',
+                    ),
+                  "Save in Bitcart",
                 )
-              : ""),
-        ),
-        card(
-          "SMTP settings",
-          hosts.length
-            ? submit(
-                "smtp",
-                `<label>SMTP host<select name="host">${hosts.map((h) => `<option>${esc(h)}</option>`).join("")}</select></label><label>Encryption<select name="port"><option value="587">STARTTLS · 587</option><option value="465">TLS · 465</option></select></label>` +
-                  field(
-                    "Sender address",
-                    "sender",
-                    cfg.Sender,
-                    'type="email" required',
-                  ) +
-                  field("Username", "user", "", "required") +
-                  field(
-                    "SMTP password",
-                    "password",
-                    "",
-                    'type="password" required autocomplete="off"',
-                  ),
-                "Save in Bitcart",
-              )
-            : message(
-                "No approved host",
-                "An operator must allow an SMTP host before it can be configured. You can still create message drafts.",
-              ),
-        ),
+              : message(
+                  "No approved host",
+                  "An operator must allow an SMTP host before it can be configured. You can still create message drafts.",
+                ),
+          ),
+        ) + deliveryPanel()
       );
     }
     case "templates":
-      return (
-        grid(
-          ...data.templates.map((x) =>
-            card(
-              x.Kind,
-              submit(
-                "save-template",
-                hidden("kind", x.Kind) +
-                  field("Subject", "subject", x.Subject, 'maxlength="150"') +
-                  `<label>Message<textarea name="text" maxlength="3000" required>${esc(x.Text)}</textarea></label>`,
-                "Save draft",
-              ),
-            ),
-          ),
-        ) +
-        message(
-          "Message fields",
-          "Use {store}, {order}, {amount}, {currency} and {link}. Open an invoice to copy the draft. No email is sent automatically.",
-        )
-      );
+      return templatePage();
     case "developers":
       return (
         grid(
@@ -949,6 +932,12 @@ async function workspaceAction(action, id) {
     case "discount":
       editDiscount(id);
       break;
+    case "delivery-settings":
+      deliverySettings();
+      break;
+    case "preview-template":
+      await previewTemplate(id);
+      break;
     case "smtp-check":
       await api("smtp-check");
       toast("SMTP connection verified. No email was sent.");
@@ -1144,6 +1133,11 @@ async function workspaceAction(action, id) {
   return true;
 }
 async function workspaceSubmit(action, body, f, currentForm) {
+  if (action.startsWith("template-")) action = "save-template";
+  if (action === "buyer-preferences") {
+    for (const k of ["Invoice", "Receipt", "Refund"])
+      body[k] = body[k] === "on";
+  }
   if (action === "offer" || action === "cancel-offer") {
     if (action === "offer") body.quantity = Number(body.quantity);
     const result = await api(action, body);
@@ -1188,6 +1182,7 @@ async function workspaceSubmit(action, body, f, currentForm) {
       "revoke-key",
       "integration",
       "remove-integration",
+      "buyer-preferences",
       "save-template",
       "smtp",
     ].includes(action)

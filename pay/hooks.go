@@ -170,6 +170,10 @@ func (s *server) post(ctx context.Context, h *webhook, payment string) (int, err
 // hookClient follows no redirects and, unless private is set, connects to
 // public addresses only. The check is on the address really dialled.
 func hookClient(private bool) *http.Client {
+	d := outboundDialer(private)
+	return hookTransport(d)
+}
+func outboundDialer(private bool) *net.Dialer {
 	d := &net.Dialer{Timeout: 10 * time.Second}
 	if !private {
 		d.Control = func(_, addr string, _ syscall.RawConn) error {
@@ -180,6 +184,9 @@ func hookClient(private bool) *http.Client {
 			return nil
 		}
 	}
+	return d
+}
+func hookTransport(d *net.Dialer) *http.Client {
 	return &http.Client{
 		Timeout:       15 * time.Second,
 		Transport:     &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: 10 * time.Second, MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Minute},

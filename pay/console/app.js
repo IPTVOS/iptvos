@@ -441,7 +441,7 @@ document.addEventListener("click", async (e) => {
  <label>Amount (${esc(account().currency)})<input name="amount" type="number" inputmode="decimal" min="0.01" max="999999999" step="0.01" required placeholder="0.00"></label>
  <label>Order reference<input required name="order" maxlength="64" pattern="[A-Za-z0-9_\\-]+" value="INV-${crypto.randomUUID().slice(0, 8).toUpperCase()}"></label>
  <label>Description (optional)<input name="description" maxlength="160" placeholder="Order description"></label>
- <button class="btn primary">Create invoice</button></form>`,
+ ${customerField()}<button class="btn primary">Create invoice</button></form>`,
         );
         break;
       case "add":

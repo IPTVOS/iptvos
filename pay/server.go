@@ -60,6 +60,7 @@ type webhook struct {
 }
 
 type payStore struct {
+	Buyer        buyerPolicy
 	Claims       map[string]claim `json:"claims,omitempty"`
 	Integrations []integration    `json:"integrations,omitempty"`
 	Discounts    []promotion      `json:"discounts,omitempty"`
@@ -87,20 +88,21 @@ type pairing struct {
 }
 
 type payRecord struct {
-	Coin          string   `json:"coin,omitempty"`
-	Receipt       *receipt `json:"receipt,omitempty"`
-	Sale          *sale    `json:"sale,omitempty"`
-	UpstreamOrder string   `json:"upstream_order,omitempty"`
-	Exception     string   `json:"exception,omitempty"`
-	Refunded      bool     `json:"refunded,omitempty"`
-	Amount        string   `json:"amount,omitempty"`
-	Currency      string   `json:"currency,omitempty"`
-	Created       int64    `json:"created,omitempty"`
-	Store         string   `json:"store"`
-	Order         string   `json:"order"`
-	Hash          string   `json:"hash,omitempty"` // of the request, to refuse another one under the same key
-	Seen          string   `json:"seen"`           // last state reported
-	Final         bool     `json:"final"`
+	Buyer         *buyerContact `json:"buyer,omitempty"`
+	Coin          string        `json:"coin,omitempty"`
+	Receipt       *receipt      `json:"receipt,omitempty"`
+	Sale          *sale         `json:"sale,omitempty"`
+	UpstreamOrder string        `json:"upstream_order,omitempty"`
+	Exception     string        `json:"exception,omitempty"`
+	Refunded      bool          `json:"refunded,omitempty"`
+	Amount        string        `json:"amount,omitempty"`
+	Currency      string        `json:"currency,omitempty"`
+	Created       int64         `json:"created,omitempty"`
+	Store         string        `json:"store"`
+	Order         string        `json:"order"`
+	Hash          string        `json:"hash,omitempty"` // of the request, to refuse another one under the same key
+	Seen          string        `json:"seen"`           // last state reported
+	Final         bool          `json:"final"`
 }
 
 type apiErr struct {
@@ -437,7 +439,7 @@ func (s *server) saveWallet(r *http.Request, st *payStore, addOnly bool) (any, e
 			if bitcartStatus(err) == http.StatusUnprocessableEntity {
 				return bad("bad_wallet", errKey.Error())
 			}
-			slog.Warn("wallet not created", "store", st.ID, "error", err.Error())
+			slog.Warn("wallet not created", "store", st.ID, "status", bitcartStatus(err))
 			return errUpstream
 		}
 		// The old wallet leaves the store but stays in Bitcart: payments
@@ -488,7 +490,7 @@ func (s *server) setWallets(ctx context.Context, st *payStore, ws []wallet) erro
 		err = s.b.do(ctx, http.MethodPatch, "/stores/"+url.PathEscape(st.Bitcart), map[string]any{"wallets": ids}, nil)
 	}
 	if err != nil {
-		slog.Warn("store not updated", "store", st.ID, "error", err.Error())
+		slog.Warn("store not updated", "store", st.ID, "status", bitcartStatus(err))
 		return errUpstream
 	}
 	st.Wallets = ws
@@ -539,9 +541,9 @@ func sameAmount(a, b string) bool {
 }
 
 func (s *server) createPayment(r *http.Request, st *payStore) (any, error) {
-	return s.openPayment(r, st, nil)
+	return s.openPayment(r, st, nil, "")
 }
-func (s *server) openPayment(r *http.Request, st *payStore, line *sale) (any, error) {
+func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipient string) (any, error) {
 	var in struct {
 		Amount      string `json:"amount"`
 		Currency    string `json:"currency"`
@@ -571,6 +573,9 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale) (any, er
 		meta, _ := json.Marshal(line)
 		body = append(body, meta...)
 	}
+	if recipient != "" {
+		body = append(body, []byte("\x00buyer\x00"+recipient)...)
+	}
 	h := hash(string(body))
 	k := "order/" + st.ID + "/" + hash(idem)
 	defer s.lock(k)()
@@ -589,17 +594,50 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale) (any, er
 	if st.Bitcart == "" || len(st.Wallets) == 0 {
 		return nil, bad("no_wallet", "Connect a wallet first")
 	}
+	var buyer *buyerContact
+	if recipient != "" {
+		var err error
+		buyer, err = s.customerContact(st, recipient, in.OrderID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// Asking by order id makes a repeat safe even if this process stopped
 	// between Bitcart's answer and our record.
 	req := map[string]any{"price": in.Amount, "currency": in.Currency, "store_id": st.Bitcart, "redirect_url": in.RedirectURL,
 		"notification_url": s.cfg.HookURL + "/hooks/bitcart/" + s.hook, "notes": in.Description}
-	if in.Email != "" {
-		req["buyer_email"] = in.Email
+	// Bitcart invoice responses can be public. Do not forward customer_email.
+	// Reserve the original console terms before the upstream call. On success
+	// putIndexed atomically replaces this intent with the final invoice ID.
+	created := s.now().Unix()
+	if strings.HasPrefix(idem, "console/") {
+		var intent struct {
+			Request, Generation string
+			Created             int64
+		}
+		if s.j.get(k, &intent) {
+			if intent.Request != h {
+				return nil, &apiErr{409, "order_changed", "This order reference is already in use."}
+			}
+			created = intent.Created
+			if buyer != nil {
+				buyer.Generation = intent.Generation
+			}
+		} else {
+			intent.Created = created
+			if buyer != nil {
+				intent.Generation = buyer.Generation
+			}
+			intent.Request = h
+			if err := s.j.put(k, intent); err != nil {
+				return nil, err
+			}
+		}
 	}
 	var v bcInvoice
 	upstreamOrder := st.ID + "-" + hash(idem)[:32]
 	if err := s.b.do(r.Context(), http.MethodPost, "/invoices/order_id/"+upstreamOrder, req, &v); err != nil {
-		slog.Warn("payment not created", "store", st.ID, "error", err.Error())
+		slog.Warn("payment not created", "store", st.ID, "status", bitcartStatus(err))
 		if bitcartStatus(err) == http.StatusUnprocessableEntity {
 			return nil, bad("refused", "The payment server refused this payment. Check the currency and the email")
 		}
@@ -615,7 +653,10 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale) (any, er
 	if err != nil {
 		return nil, err
 	}
-	rec = payRecord{Coin: detail(&v, nil, payRecord{}).Coin, Receipt: receiptFor(&v), Sale: line, UpstreamOrder: upstreamOrder, Exception: v.Exception, Refunded: v.Status == "refunded", Amount: out.Amount, Currency: out.Currency, Created: s.now().Unix(), Store: st.ID, Order: in.OrderID, Hash: h, Seen: out.Status + " " + out.Paid}
+	if buyer != nil && out.Status == "paid" {
+		buyer.PaidAt = s.now().Unix()
+	}
+	rec = payRecord{Buyer: buyer, Coin: detail(&v, nil, payRecord{}).Coin, Receipt: receiptFor(&v), Sale: line, UpstreamOrder: upstreamOrder, Exception: v.Exception, Refunded: v.Status == "refunded", Amount: out.Amount, Currency: out.Currency, Created: created, Store: st.ID, Order: in.OrderID, Hash: h, Seen: out.Status + " " + out.Paid}
 	if err := s.j.putIndexed("pay/"+v.ID, rec, k, v.ID); err != nil {
 		return nil, err
 	}
@@ -712,6 +753,9 @@ func (s *server) recordUpdate(id string, rec payRecord, source *bcInvoice, v *pa
 		}
 	}
 	// Last: if this fails, the change is found again and told twice, never lost.
+	if rec.Buyer != nil && v.Status == "paid" && rec.Buyer.PaidAt == 0 {
+		rec.Buyer.PaidAt = s.now().Unix()
+	}
 	rec.Seen = seen
 	rec.Final = v.Status == "paid" || v.Status == "failed" || v.Status == "expired"
 	if err := s.j.put("pay/"+id, rec); err != nil {

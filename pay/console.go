@@ -41,6 +41,7 @@ type console struct {
 	ceremonies  map[string]ceremony
 	MaxStores   int
 	MerchantAPI bool
+	BuyerMail   bool
 	SMTPHosts   []string
 
 	authMu     sync.Mutex
@@ -117,7 +118,7 @@ func loadConsole(file string) (*console, error) {
 }
 func (c *console) mount(s *server, m *http.ServeMux) {
 	routes := http.NewServeMux()
-	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "reports.js": "text/javascript", "buyer.js": "text/javascript", "buyer.html": "text/html; charset=utf-8", "refund.html": "text/html; charset=utf-8", "refund.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
+	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "reports.js": "text/javascript", "customer.js": "text/javascript", "buyer.js": "text/javascript", "buyer.html": "text/html; charset=utf-8", "refund.html": "text/html; charset=utf-8", "refund.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
 		body, err := web.ReadFile("console/" + file)
 		if err != nil {
 			panic(err)
@@ -219,7 +220,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, err
 	}
 	switch action {
-	case "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
+	case "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -338,6 +339,10 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return req
 	}
 	switch action {
+	case "buyer-preferences":
+		return c.buyerPreferences(s, principal, st.ID, r)
+	case "preview-template":
+		return s.previewBuyer(r, st)
 	case "balances":
 		return s.balances(r.Context(), st), nil
 	case "rates":
@@ -407,14 +412,17 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, s.retryHook(st, in.Invoice, in.Hook)
 	case "create":
 		var in struct {
-			Amount, Order, Description, Product, Discount string
-			Quantity                                      *int
+			Amount, Order, Description, Product, Discount, Email string
+			Quantity                                             *int
 		}
 		if err := decodeConsole(r, &in); err != nil {
 			return nil, err
 		}
 		if !regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$").MatchString(in.Order) || len(in.Description) > 160 {
 			return nil, bad("invalid", "Check the reference and description")
+		}
+		if in.Email != "" && teamAccess(m.Access) {
+			return nil, errNotFound
 		}
 		qty := 1
 		if in.Quantity != nil {
@@ -429,7 +437,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 			var existing string
 			var prior payRecord
 			if s.j.get("order/"+st.ID+"/"+hash("console/"+in.Order), &existing) && s.j.get("pay/"+existing, &prior) {
-				if prior.Store != st.ID || prior.Sale == nil || prior.Sale.Product != in.Product || prior.Sale.Code != in.Discount || saleUnits(prior.Sale) != qty || !validPrice(in.Amount) || !sameAmount(prior.Amount, in.Amount) {
+				if prior.Store != st.ID || !s.sameBuyer(prior, in.Email) || prior.Sale == nil || prior.Sale.Product != in.Product || prior.Sale.Code != in.Discount || saleUnits(prior.Sale) != qty || !validPrice(in.Amount) || !sameAmount(prior.Amount, in.Amount) {
 					return nil, &apiErr{409, "order_changed", "This order reference is already in use."}
 				}
 				source, err := s.checkInvoice(r.Context(), existing, &prior)
@@ -457,9 +465,9 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 			in.Amount = amount
 			in.Description = quoted.Name
 		}
-		req := forward(map[string]string{"amount": in.Amount, "currency": st.Currency, "order_id": in.Order, "description": in.Description})
+		req := forward(map[string]any{"amount": in.Amount, "currency": st.Currency, "order_id": in.Order, "description": in.Description})
 		req.Header.Set("Idempotency-Key", "console/"+in.Order)
-		result, err := s.openPayment(req, &st, line)
+		result, err := s.openPayment(req, &st, line, in.Email)
 		if err != nil {
 			return nil, err
 		}

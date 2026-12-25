@@ -140,9 +140,39 @@ These accounts belong to 11Pay. A console admin can inspect all 11Pay stores
 and invoices in this instance. A merchant only sees their assigned store and
 its direct children. Store creation requires AllowSetup, with MaxStores
 defaulting to one. MerchantAPI and SMTPHosts are explicit opt-ins.
-Email templates are drafts. Refunds record a manual transfer made by the
+Refunds record a manual transfer made by the
 merchant in their own wallet. Recording a transaction ID does not send funds
 or establish that a transfer was confirmed.
+
+### Optional buyer email
+
+Buyer mail is off by default. Set `BuyerMail` in the console configuration
+only for deployments authorized to send transactional mail. Allow specific
+DNS names in `SMTPHosts`. Under **Email server**, the store owner connects
+a dedicated account on TLS port 465 or STARTTLS port 587 and chooses
+**Manage delivery**. Saving requires a password and any enabled second factor.
+Credentials stay in Bitcart and are read in memory before sending. Delivery
+requires matching host, sender and port and a public destination. There is no
+fallback to platform SMTP.
+
+Use **Templates** to preview sample data and save the text used at send time.
+Enter a consenting buyer's email on a new console invoice. A blank address
+skips all messages. API credentials, team members and buyer links cannot
+request mail. The address is encrypted in the payment journal with a key
+derived from the gateway admin key. Protect backups accordingly. Changing
+the recipient requires a new reference. The gateway does not populate
+Bitcart's public invoice email field.
+
+The worker checks pending invoices, completed payments and manually recorded
+refund transfers. A refund notice reports the seller's entry, not blockchain
+confirmation. Editing delivery preferences or SMTP stops pending messages
+under the previous settings. An SMTP change disables delivery. There are up
+to three attempts per store per sweep (20-second timer, four stores in
+parallel). Each event expires after 24 hours. Transient errors retry after
+1, 2, 4 and 8 minutes. A permanent SMTP rejection is final. **Accepted**
+means the SMTP server accepted the message. **Check delivery** requires
+manual verification after a lost acknowledgment or interruption. The last
+50 attempts appear under **Email server** without recipient details.
 
 ### Merchant operations
 

@@ -103,6 +103,7 @@ function sellProduct(x) {
               x.Capacity == null ? 999 : Math.max(0, x.Capacity - x.Allocated),
             ),
         ) +
+        customerField() +
         hidden("product", x.ID) +
         hidden("amount", x.Amount) +
         `<label>Discount<select name="discount"><option value="">No discount</option>${options}</select></label><output class="quote" aria-live="polite"></output>` +

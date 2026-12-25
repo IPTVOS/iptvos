@@ -26,7 +26,10 @@ The panel never talks to Bitcart itself.
 | `DELETE /webhooks/{id}` | 204, or 404 when unknown. |
 
 `POST /payments` takes `amount`, `currency`, `order_id`, `description`,
-`redirect_url` and optionally `customer_email`.
+`redirect_url` and optionally `customer_email`. The legacy email field is
+accepted for request compatibility and idempotency only. It is not forwarded
+to Bitcart and does not enable notifications. Only the authenticated store
+owner can request buyer mail in the console.
 
 A payment:
 

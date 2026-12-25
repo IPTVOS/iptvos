@@ -142,6 +142,9 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	view["settings"] = st.Settings
 	view["smtpHosts"] = c.SMTPHosts
 	view["templates"] = s.templates(st.ID)
+	view["delivery"] = st.Buyer
+	view["canDeliver"] = c.buyerAllowed(st)
+	view["mailHistory"] = s.buyerHistory(st.ID)
 	queue := []delivery{}
 	for _, k := range s.j.list("out/") {
 		var d delivery
@@ -364,6 +367,7 @@ func (s *server) settings(st payStore, r *http.Request) (any, error) {
 				settings = map[string]any{"host": "", "address": "", "port": 587, "user": "", "password": "", "auth_mode": "starttls"}
 				cfg.Sender, cfg.MailHost, cfg.MailPort = "", "", 0
 			}
+			cur.Buyer = buyerPolicy{Generation: token(12)}
 			changes["email_settings"] = settings
 		} else {
 			in.Name = strings.TrimSpace(in.Name)
@@ -423,12 +427,15 @@ func (s *server) templates(id string) []messageDraft {
 	}
 	return drafts
 }
+func validDraft(in messageDraft) bool {
+	return (in.Kind == "Invoice" || in.Kind == "Receipt" || in.Kind == "Refund") && strings.TrimSpace(in.Subject) != "" && len(in.Subject) <= 150 && !strings.ContainsAny(in.Subject, "\r\n\x00") && len(in.Text) <= 3000 && strings.TrimSpace(in.Text) != "" && !strings.ContainsRune(in.Text, 0)
+}
 func (s *server) saveTemplate(st payStore, r *http.Request) (any, error) {
 	var in messageDraft
 	if err := decodeConsole(r, &in); err != nil {
 		return nil, err
 	}
-	if (in.Kind != "Invoice" && in.Kind != "Receipt" && in.Kind != "Refund") || len(in.Subject) > 150 || strings.ContainsAny(in.Subject, "\r\n") || len(in.Text) > 3000 || strings.TrimSpace(in.Text) == "" {
+	if !validDraft(in) {
 		return nil, bad("invalid", "Check subject and message.")
 	}
 	return nil, s.j.put("draft/"+st.ID+"/"+in.Kind, in)

@@ -62,6 +62,8 @@ func (f *fakeBitcart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && p == "/stores/bs1/ping":
 		_ = json.NewEncoder(w).Encode(true)
 		return
+	case r.Method == "GET" && p == "/stores/bs1":
+		out = map[string]any{"id": "bs1", "email_settings": f.stores["bs1"]["email_settings"]}
 	case r.Method == "POST" && p == "/wallets":
 		out["id"] = fmt.Sprintf("w%d", len(f.wallets)+1)
 		f.wallets = append(f.wallets, in)
@@ -86,6 +88,9 @@ func (f *fakeBitcart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		id := fmt.Sprintf("inv%d", len(f.invoices)+1)
 		out = map[string]any{"id": id, "store_id": in["store_id"], "order_id": ord, "status": "pending", "price": in["price"], "sent_price": "0.00", "currency": in["currency"], "payments": pm}
+		if email, ok := in["buyer_email"]; ok {
+			out["buyer_email"] = email
+		}
 		f.invoices[id] = out
 	case r.Method == "GET" && f.invoices[strings.TrimPrefix(p, "/invoices/")] != nil:
 		out = f.invoices[strings.TrimPrefix(p, "/invoices/")]

@@ -163,7 +163,7 @@ func (s *server) buyer(r *http.Request) (any, error) {
 	req := r.Clone(r.Context())
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.Header.Set("Idempotency-Key", "offer/"+o.Order)
-	result, err := s.openPayment(req, &st, &line)
+	result, err := s.openPayment(req, &st, &line, "")
 	if err != nil {
 		return nil, err
 	}

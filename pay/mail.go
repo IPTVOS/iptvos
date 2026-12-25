@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/http"
 	"net/smtp"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,7 +59,16 @@ func loadMailer(dir string) (*accountMailer, error) {
 	return &m, nil
 }
 func (m *accountMailer) deliver(ctx context.Context, msg letter) error {
-	var dial net.Dialer
+	return m.sendSMTP(ctx, msg, false)
+}
+
+var errAmbiguousDelivery = errors.New("SMTP acknowledgment unknown")
+
+func (m *accountMailer) sendSMTP(ctx context.Context, msg letter, merchant bool) error {
+	if !validContact(m.From) || !validContact(msg.To) || strings.ContainsAny(msg.To+m.From+msg.Subject, "\x00\r\n") {
+		return errNotFound
+	}
+	dial := outboundDialer(!merchant)
 	conn, err := dial.DialContext(ctx, "tcp", net.JoinHostPort(m.Host, fmt.Sprint(m.Port)))
 	if err != nil {
 		return err
@@ -65,7 +77,11 @@ func (m *accountMailer) deliver(ctx context.Context, msg letter) error {
 	if err := conn.SetDeadline(time.Now().Add(16 * time.Second)); err != nil {
 		return err
 	}
-	cfg := &tls.Config{ServerName: m.Host, MinVersion: tls.VersionTLS12}
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	return m.submit(conn, msg, merchant, &tls.Config{ServerName: m.Host, MinVersion: tls.VersionTLS12})
+}
+func (m *accountMailer) submit(conn net.Conn, msg letter, merchant bool, cfg *tls.Config) error {
 	if m.Port == 465 {
 		conn = tls.Client(conn, cfg)
 	}
@@ -92,10 +108,32 @@ func (m *accountMailer) deliver(ctx context.Context, msg letter) error {
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(wc, "From: 11Pay <%s>\r\nTo: <%s>\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n", m.From, msg.To, msg.Subject, time.Now().UTC().Format(time.RFC1123Z), msg.Text); err != nil {
+	sender := "11Pay "
+	if merchant {
+		sender = ""
+	}
+	if _, err := fmt.Fprintf(wc, "From: %s<%s>\r\nTo: <%s>\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n", sender, m.From, msg.To, mime.QEncoding.Encode("utf-8", msg.Subject), time.Now().UTC().Format(time.RFC1123Z)); err != nil {
 		return err
 	}
-	return wc.Close()
+	enc := quotedprintable.NewWriter(wc)
+	if _, err := enc.Write([]byte(msg.Text)); err != nil {
+		return err
+	}
+	if err := enc.Close(); err != nil {
+		return err
+	}
+	return smtpAcknowledgment(wc.Close())
+}
+func smtpAcknowledgment(err error) error {
+	var reply *textproto.Error
+	if err == nil || errors.As(err, &reply) && reply.Code >= 400 && reply.Code < 600 {
+		return err
+	}
+	return errAmbiguousDelivery
+}
+func permanentSMTP(err error) bool {
+	var reply *textproto.Error
+	return errors.As(err, &reply) && reply.Code >= 500 && reply.Code < 600
 }
 func (s *server) enqueueLetter(id, challenge string, expires time.Time, msg letter) error {
 	if !validContact(msg.To) || strings.ContainsAny(msg.To+msg.Subject, "\r\n") {
@@ -182,7 +220,7 @@ func (s *server) sendPending(ctx context.Context) {
 		timeout, cancel := context.WithTimeout(ctx, 18*time.Second)
 		err = s.console.mail.send(timeout, msg)
 		cancel()
-		if err == nil || task.Try >= 4 {
+		if err == nil || permanentSMTP(err) || errors.Is(err, errAmbiguousDelivery) || task.Try >= 4 {
 			label := "Success"
 			if err != nil {
 				label = "Delivery failed"
