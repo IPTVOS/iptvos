@@ -120,6 +120,10 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 		if raw, err := os.ReadFile(filepath.Join(dataDir(), "backup-check.json")); err == nil && json.Unmarshal(raw, &check) == nil && !check.Created.IsZero() {
 			view["backup"] = check
 		}
+		var audit backupAudit
+		if raw, err := os.ReadFile(filepath.Join(dataDir(), "backup-audit.json")); err == nil && json.Unmarshal(raw, &audit) == nil && !audit.Checked.IsZero() && !audit.Checked.After(s.now()) && audit.Stores >= 0 && audit.Invoices >= 0 && audit.Orders >= 0 && audit.Pending >= 0 && audit.Encrypted >= 0 {
+			view["backupAudit"] = audit
+		}
 		view["privateHooks"] = s.cfg.PrivateHooks
 		view["checkout"] = s.cfg.CheckoutURL
 		view["limit"] = max(1, c.MaxStores)

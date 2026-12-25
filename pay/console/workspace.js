@@ -563,6 +563,27 @@ function workspacePage(k) {
                 "Ask the operator to verify a recent archive and a restore.",
               ),
         ) +
+          card(
+            "Offline gateway check",
+            data.backupAudit
+              ? line("Checked", stamp(data.backupAudit.checked)) +
+                  line("Stores", data.backupAudit.stores) +
+                  line("Invoices", data.backupAudit.invoices) +
+                  line("Order references", data.backupAudit.orders) +
+                  line("Unresolved requests", data.backupAudit.pending) +
+                  line(
+                    "Encrypted records checked",
+                    data.backupAudit.encrypted,
+                  ) +
+                  message(
+                    "Operator report",
+                    "Compare these counts with the source. This check does not verify the payment database or a full restore.",
+                  )
+              : message(
+                  "No offline report",
+                  "Run verify-backup on an isolated copy and import its report on the server.",
+                ),
+          ),
         grid(
           card(
             "Backup scope",

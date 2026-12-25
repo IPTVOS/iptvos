@@ -288,3 +288,32 @@ manual refresh. Only pending invoices without an exception show the code.
 Confirming, expired, failed, refunded and review states are not proof of
 payment. This view does not authorize fulfillment or enable anonymous
 Bitcart invoice creation.
+
+### Check a restored gateway copy offline
+
+Extract a trusted archive into an isolated directory. Keep the original
+untouched. Use the corresponding image with no network and a read-only
+mount of the extracted gateway data. Never start the server on the copy.
+
+```sh
+docker run --rm --network=none --read-only --cap-drop=ALL \
+  -v "$RESTORED_DATA:/data:ro" "$PAY_IMAGE" verify-backup > audit.tmp &&
+  mv audit.tmp backup-audit.json
+```
+
+The command opens existing files only. It checks the journal's complete
+lines, store and payment references, available console/mail configuration
+and decryption of stored buyer contacts, claim destinations, queued account
+mail and second factors. A locked snapshot, missing required files, unsafe
+file modes and invalid references fail the check. Success prints UTC time
+and aggregate counts only. Compare these against the source inventory.
+Zero encrypted records means that key correspondence was not tested.
+A complete-line truncation or missing optional files may be undetectable
+without a trusted source inventory.
+
+An operator can install the report as `backup-audit.json` in the gateway
+data directory to display it under **Backups**. This imported summary is
+separate from operator restore attestations. It does not verify archive
+authenticity, off-site retention, PostgreSQL, external service credentials,
+proxy rules or end-to-end recovery. Verify those independently on an
+isolated recovery host before any production restore.

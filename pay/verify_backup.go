@@ -1,0 +1,147 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// A read-only check of an extracted gateway copy. Never initialize an empty
+// installation, start workers, contact Bitcart, or print identifiers.
+type backupAudit struct {
+	Checked   time.Time `json:"checked"`
+	Stores    int       `json:"stores"`
+	Invoices  int       `json:"invoices"`
+	Orders    int       `json:"orders"`
+	Pending   int       `json:"pending"`
+	Encrypted int       `json:"encrypted"`
+}
+
+func verifyBackup(dir string, out io.Writer) error {
+	failure := errors.New("invalid or incomplete gateway snapshot")
+	for _, name := range []string{"journal", "secrets.json", "journal.lock", "console.json", "console-mainnet.json", "account-mail.json"} {
+		info, err := os.Lstat(filepath.Join(dir, name))
+		if os.IsNotExist(err) && name != "journal" && name != "secrets.json" {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+			return errors.New("missing or unsafe snapshot file")
+		}
+	}
+	lock, err := os.Open(filepath.Join(dir, "journal.lock"))
+	if err == nil {
+		defer lock.Close()
+		if syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil {
+			return errors.New("snapshot is in use")
+		}
+	} else if !os.IsNotExist(err) {
+		return failure
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "secrets.json"))
+	var sec secrets
+	if err != nil || json.Unmarshal(raw, &sec) != nil || sec.AdminKey == "" || sec.Password == "" || sec.Hook == "" {
+		return failure
+	}
+	for _, file := range []string{"console.json", "console-mainnet.json"} {
+		if _, err := loadConsole(filepath.Join(dir, file)); err != nil {
+			return errors.New("invalid saved console configuration")
+		}
+	}
+	if _, err := loadMailer(dir); err != nil {
+		return errors.New("invalid saved mail configuration")
+	}
+	f, err := os.Open(filepath.Join(dir, "journal"))
+	if err != nil {
+		return failure
+	}
+	defer f.Close()
+	j := &journal{m: make(map[string]json.RawMessage)}
+	if j.replay(f, true) != nil {
+		return errors.New("snapshot journal is damaged or truncated")
+	}
+	s := server{cfg: config{AdminKey: sec.AdminKey}}
+	report := backupAudit{Checked: time.Now().UTC()}
+	check := func(scope string, ciphertext []byte) bool {
+		box, err := s.box(scope)
+		if err != nil {
+			return false
+		}
+		value, err := box.Open(nil, nil, ciphertext, nil)
+		if err != nil || len(value) == 0 {
+			return false
+		}
+		report.Encrypted++
+		return true
+	}
+	indexed := map[string]bool{}
+	for k := range j.m {
+		prefix, id, _ := strings.Cut(k, "/")
+		switch prefix {
+		case "store":
+			var st payStore
+			if id == "" || !j.get(k, &st) || st.ID != id || !currencyRe.MatchString(st.Currency) {
+				return failure
+			}
+			if st.Parent != "" && (st.Parent == id || j.m["store/"+st.Parent] == nil) {
+				return failure
+			}
+			for invoice, c := range st.Claims {
+				if len(c.Cipher) > 0 && !check("claim/"+id+"/"+invoice, c.Cipher) {
+					return failure
+				}
+			}
+			report.Stores++
+		case "pay":
+			var r payRecord
+			if id == "" || !j.get(k, &r) || r.Order == "" || j.m["store/"+r.Store] == nil {
+				return failure
+			}
+			if r.Buyer != nil && !check("buyer/"+r.Store+"/"+r.Order, r.Buyer.Cipher) {
+				return failure
+			}
+			report.Invoices++
+		case "order":
+			store, ref, ok := strings.Cut(id, "/")
+			if !ok || ref == "" || j.m["store/"+store] == nil {
+				return failure
+			}
+			var target string
+			if j.get(k, &target) {
+				var r payRecord
+				if target == "" || !j.get("pay/"+target, &r) || r.Store != store {
+					return failure
+				}
+				indexed[target] = true
+				report.Orders++
+			} else {
+				var intent struct {
+					Request string
+					Created int64
+				}
+				if !j.get(k, &intent) || intent.Request == "" || intent.Created <= 0 {
+					return failure
+				}
+				report.Pending++
+			}
+		case "security":
+			var info accountSecurity
+			if !j.get(k, &info) || len(info.Factor) > 0 && !check(k, info.Factor) {
+				return failure
+			}
+		case "mail":
+			var m mailTask
+			if !j.get(k, &m) || !check(k, m.Cipher) {
+				return failure
+			}
+		}
+	}
+	if len(indexed) != report.Invoices {
+		return failure
+	}
+	return json.NewEncoder(out).Encode(report)
+}

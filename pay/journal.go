@@ -89,18 +89,25 @@ func (j *journal) load(path string) error {
 		return err
 	}
 	defer f.Close()
+	return j.replay(f, false)
+}
+
+func (j *journal) replay(f *os.File, strict bool) error {
 	r := bufio.NewReader(f)
 	for n := 1; ; n++ {
 		line, err := r.ReadBytes('\n')
 		if err == io.EOF {
+			if strict && len(line) != 0 {
+				return errors.New("incomplete journal line")
+			}
 			return nil // a line without its end was never confirmed to anyone
 		}
 		if err != nil {
 			return err
 		}
 		var e entry
-		if err := json.Unmarshal(line, &e); err != nil {
-			return fmt.Errorf("%s line %d is damaged: restore a backup", path, n)
+		if err := json.Unmarshal(line, &e); err != nil || strict && (e.K == "" || len(e.V) == 0 || (e.Index == "") != (e.ID == "")) {
+			return fmt.Errorf("%s line %d is damaged: restore a backup", f.Name(), n)
 		}
 		j.apply(e)
 	}
