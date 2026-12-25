@@ -145,14 +145,24 @@ func (s *server) rates(ctx context.Context, st payStore) (any, error) {
 	}
 	pairs := []string{"BTC_EUR", "BTC_USD", "LTC_EUR", "LTC_USD"}
 	var result struct{ Rates []struct{ Rate string } }
+	// An unavailable price source must not lock the owner out of switching it.
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	if err := s.b.do(ctx, http.MethodGet, "/stores/"+st.Bitcart+"/rates?currencies="+url.QueryEscape(strings.Join(pairs, ",")), nil, &result); err != nil || len(result.Rates) != len(pairs) {
-		return nil, errUpstream
+	quotes := make(chan error, 1)
+	go func() {
+		quotes <- s.b.do(ctx, http.MethodGet, "/stores/"+st.Bitcart+"/rates?currencies="+url.QueryEscape(strings.Join(pairs, ",")), nil, &result)
+	}()
+	raw, profileErr := s.rateRules(ctx, st.Bitcart)
+	if err := <-quotes; err != nil || len(result.Rates) != len(pairs) {
+		if profileErr != nil {
+			return nil, errUpstream
+		}
+		result.Rates = nil
 	}
 	values := map[string]string{}
-	for i, p := range pairs {
-		v := result.Rates[i].Rate
+	for i, quote := range result.Rates {
+		p := pairs[i]
+		v := quote.Rate
 		if decimalValue.MatchString(v) {
 			if n, ok := new(big.Rat).SetString(v); ok && n.Sign() > 0 {
 				values[p] = v
@@ -160,7 +170,7 @@ func (s *server) rates(ctx context.Context, st payStore) (any, error) {
 		}
 	}
 	view := map[string]any{"rates": values, "checked": s.now()}
-	if raw, err := s.rateRules(ctx, st.Bitcart); err == nil {
+	if profileErr == nil {
 		if profile := identifyRates(raw); profile != nil {
 			view["sources"] = profile
 			view["revision"] = hash(st.Bitcart + "\x00" + raw)

@@ -27,6 +27,7 @@ type fakeBitcart struct {
 	stores   map[string]map[string]any
 	down     bool
 	noCoins  bool
+	noRates  bool
 	sent     []string // every request body
 }
 
@@ -56,6 +57,10 @@ func (f *fakeBitcart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && p == "/health/ready":
 		out["status"] = "ok"
 	case r.Method == "GET" && p == "/stores/bs1/rates" && r.URL.Query().Get("currencies") == "BTC_EUR,BTC_USD,LTC_EUR,LTC_USD":
+		if f.noRates {
+			w.WriteHeader(503)
+			return
+		}
 		out["rates"] = []any{map[string]any{"rate": "100.50", "message": "internal detail"}, map[string]any{"rate": nil}, map[string]any{"rate": "15"}, map[string]any{"rate": "invalid"}}
 	case r.Method == "GET" && p == "/wallets/w1/balance":
 		out = map[string]any{"confirmed": "0.01", "unconfirmed": "0.001", "unmatured": "0", "internal": "internal detail"}

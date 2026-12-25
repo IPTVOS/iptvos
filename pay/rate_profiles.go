@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -44,17 +45,24 @@ func identifyRates(raw string) *rateProfile {
 	return nil
 }
 
-func (s *server) rateRules(ctx context.Context, id string) (string, error) {
+func (s *server) checkoutSettings(ctx context.Context, id string) (map[string]json.RawMessage, error) {
 	var v struct {
 		ID       string
-		Settings *struct {
-			Rules *string `json:"rate_rules"`
-		} `json:"checkout_settings"`
+		Settings map[string]json.RawMessage `json:"checkout_settings"`
 	}
-	if !upstreamID.MatchString(id) || s.b.do(ctx, http.MethodGet, "/stores/"+url.PathEscape(id), nil, &v) != nil || v.ID != id || v.Settings == nil || v.Settings.Rules == nil {
+	if !upstreamID.MatchString(id) || s.b.do(ctx, http.MethodGet, "/stores/"+url.PathEscape(id), nil, &v) != nil || v.ID != id || v.Settings == nil {
+		return nil, errUpstream
+	}
+	return v.Settings, nil
+}
+
+func (s *server) rateRules(ctx context.Context, id string) (string, error) {
+	cfg, err := s.checkoutSettings(ctx, id)
+	var rules *string
+	if err != nil || json.Unmarshal(cfg["rate_rules"], &rules) != nil || rules == nil {
 		return "", errUpstream
 	}
-	return *v.Settings.Rules, nil
+	return *rules, nil
 }
 
 func (c *console) changeRates(s *server, owner operator, store string, r *http.Request) (any, error) {

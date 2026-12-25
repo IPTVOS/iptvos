@@ -13,14 +13,23 @@ func TestQuoteSources(t *testing.T) {
 	if cfg()["rate_rules"] != want {
 		t.Fatal("wrong rules")
 	}
+	cfg()["confirmation_timeout"] = float64(13)
 	b.call("settings", map[string]any{"name": "Demo", "expiration": 30, "confirmations": 3}, 204)
 	if cfg()["rate_rules"] != want {
 		t.Fatal("lost rate rules")
 	}
+	if cfg()["confirmation_timeout"] != float64(13) {
+		t.Fatal("lost independent checkout settings")
+	}
 	req["btc"] = "BTC_USD = 1"
 	b.call("rate-sources", req, 422)
 	req["btc"] = "default"
-	req["revision"] = b.call("rates", nil, 200)["revision"]
+	r.f.noRates = true
+	fallback := b.call("rates", nil, 200)
+	if len(fallback["rates"].(map[string]any)) != 0 || fallback["sources"] == nil {
+		t.Fatal("cannot change an unavailable rate source")
+	}
+	req["revision"] = fallback["revision"]
 	b.call("rate-sources", req, 204)
 	if cfg()["rate_rules"] != "" {
 		t.Fatal("failed to restore default")
