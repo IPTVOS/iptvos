@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -60,6 +61,7 @@ type webhook struct {
 }
 
 type payStore struct {
+	Assets       []storeAsset `json:"assets,omitempty"`
 	Buyer        buyerPolicy
 	Claims       map[string]claim `json:"claims,omitempty"`
 	Integrations []integration    `json:"integrations,omitempty"`
@@ -181,8 +183,11 @@ func (s *server) handler() http.Handler {
 }
 
 func answer(f func(*http.Request) (any, error)) http.HandlerFunc {
+	return answerLimit(f, 64<<10)
+}
+func answerLimit(f func(*http.Request) (any, error), limit int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		out, err := f(r)
@@ -593,6 +598,18 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 	}
 	if st.Bitcart == "" || len(st.Wallets) == 0 {
 		return nil, bad("no_wallet", "Connect a wallet first")
+	}
+	if line != nil && line.File != "" {
+		if s.console == nil || !s.console.DigitalFiles {
+			return nil, bad("files", "Digital delivery is disabled.")
+		}
+		a, ok := st.asset(line.File)
+		if !ok {
+			return nil, errNotFound
+		}
+		if _, err := s.readAsset(filepath.Dir(s.j.f.Name()), st.ID, a); err != nil {
+			return nil, bad("file", "Product file unavailable. No new invoice was opened.")
+		}
 	}
 	var buyer *buyerContact
 	if recipient != "" {

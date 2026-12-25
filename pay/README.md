@@ -317,3 +317,25 @@ separate from operator restore attestations. It does not verify archive
 authenticity, off-site retention, PostgreSQL, external service credentials,
 proxy rules or end-to-end recovery. Verify those independently on an
 isolated recovery host before any production restore.
+
+### Optional digital products
+
+`DigitalFiles` is off by default. Enable it only for trusted merchants.
+**Files** accepts PDF, JPEG and PNG files with simple names up to 2 MiB each,
+64 files and 32 MiB per store. The proxy must accept 3 MiB JSON requests for
+the upload action. Type and size checks are not malware scanning. Review
+materials separately. Never upload private keys or other credentials.
+
+Choose an uploaded file when editing a product. The invoice keeps that
+version. Only unused files can be removed. File contents are encrypted with
+a key derived from the service admin key. Include the entire private data
+directory in backups. The offline check verifies decryption and references.
+
+Open a paid invoice and choose **Create download link**. Send the link to the
+buyer privately. It is a bearer credential, valid for one download within
+24 hours. Replacing it invalidates the previous link. The service checks the
+original invoice, store, full amount and Bitcart status before issue and
+redemption. Refund requests, exceptions and paused stores block downloads.
+The link is consumed before the response is written. If a transfer fails,
+the merchant can issue a replacement. There is no automatic delivery or
+payment acceptance based on the buyer's browser.

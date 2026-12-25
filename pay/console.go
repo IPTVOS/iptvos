@@ -35,14 +35,15 @@ type consoleSession struct {
 	Expires        time.Time
 }
 type console struct {
-	mail        *accountMailer
-	mailCount   int
-	mailWindow  time.Time
-	ceremonies  map[string]ceremony
-	MaxStores   int
-	MerchantAPI bool
-	BuyerMail   bool
-	SMTPHosts   []string
+	DigitalFiles bool
+	mail         *accountMailer
+	mailCount    int
+	mailWindow   time.Time
+	ceremonies   map[string]ceremony
+	MaxStores    int
+	MerchantAPI  bool
+	BuyerMail    bool
+	SMTPHosts    []string
 
 	authMu     sync.Mutex
 	Network    string
@@ -126,7 +127,7 @@ func loadConsole(file string) (*console, error) {
 }
 func (c *console) mount(s *server, m *http.ServeMux) {
 	routes := http.NewServeMux()
-	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "reports.js": "text/javascript", "customer.js": "text/javascript", "register.js": "text/javascript", "buyer.js": "text/javascript", "buyer.html": "text/html; charset=utf-8", "refund.html": "text/html; charset=utf-8", "refund.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
+	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "reports.js": "text/javascript", "files.js": "text/javascript", "download.html": "text/html; charset=utf-8", "download.js": "text/javascript", "customer.js": "text/javascript", "register.js": "text/javascript", "buyer.js": "text/javascript", "buyer.html": "text/html; charset=utf-8", "refund.html": "text/html; charset=utf-8", "refund.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
 		body, err := web.ReadFile("console/" + file)
 		if err != nil {
 			panic(err)
@@ -150,7 +151,11 @@ func (c *console) mount(s *server, m *http.ServeMux) {
 			http.Error(w, "Forbidden", 403)
 			return
 		}
-		answer(func(r *http.Request) (any, error) { return c.request(s, w, r) })(w, r)
+		limit := int64(64 << 10)
+		if c.DigitalFiles && r.PathValue("action") == "upload" {
+			limit = 3 << 20
+		}
+		answerLimit(func(r *http.Request) (any, error) { return c.request(s, w, r) }, limit)(w, r)
 	})
 	m.Handle("/console/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -178,6 +183,8 @@ func decodeConsole(r *http.Request, v any) error {
 }
 func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (out any, result error) {
 	switch r.PathValue("action") {
+	case "download":
+		return c.fileLink(s, r, "")
 	case "claim-status", "claim-submit":
 		return c.claim(s, r, "")
 	case "buyer-quote", "buyer-confirm":
@@ -228,7 +235,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, err
 	}
 	switch action {
-	case "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
+	case "remove-file", "upload", "file-link", "revoke-download", "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -353,6 +360,20 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return req
 	}
 	switch action {
+	case "revoke-download", "file-link":
+		return c.fileLink(s, r, st.ID)
+	case "upload", "remove-file":
+		if !c.DigitalFiles || st.Paused {
+			return nil, errNotFound
+		}
+		if !s.enterCatalog(st.ID) {
+			return nil, busy
+		}
+		defer s.catalogWriters.Delete(st.ID)
+		if action == "remove-file" {
+			return nil, s.removeAsset(st.ID, r)
+		}
+		return nil, s.uploadAsset(st.ID, r)
 	case "buyer-preferences":
 		return c.buyerPreferences(s, principal, st.ID, r)
 	case "preview-template":

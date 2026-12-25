@@ -70,6 +70,9 @@ func TestOfflineBackup(t *testing.T) {
 	write("journal", append(file, []byte("{\"k\":\"order/demo/bad\",\"v\":\"missing\"}\n")...))
 	run(false)
 	for _, extra := range []entry{
+		{K: "store/demo", V: json.RawMessage(`{"id":"demo","currency":"EUR","products":[{"File":"missing"}]}`)},
+		{K: "pay/inv1", V: json.RawMessage(`{"store":"demo","order":"ord1","sale":{"File":"missing"}}`)},
+		{K: "download/demo/missing", V: json.RawMessage(`{}`)},
 		{K: "order/demo/duplicate", V: json.RawMessage(`"inv1"`)},
 		{K: "pay/inv1", V: json.RawMessage(`{"store":"demo","order":"ord1","upstream_order":"demo-unrelated"}`)},
 		{K: "store/demo", V: json.RawMessage(`{"id":"demo","currency":"EUR","refunds":[{"Invoice":"missing"}]}`)},

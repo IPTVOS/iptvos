@@ -67,6 +67,15 @@ function availablePages() {
             "store",
             "Choose an item or enter an amount. Show the checkout code to your buyer.",
           ],
+          ...(data.digital
+            ? {
+                files: [
+                  "Files",
+                  "data",
+                  "Manage private files for paid products.",
+                ],
+              }
+            : {}),
           products: [
             "Products",
             "package",
@@ -309,6 +318,8 @@ function workspacePage(k) {
           "Create an invoice to share a checkout link.",
         )
       );
+    case "files":
+      return filePage(st);
     case "register":
       return registerPage(st, rows);
     case "products":
@@ -841,6 +852,7 @@ async function workspaceAction(action, id) {
           "product",
           hidden("id", id) +
             hidden("revision", x.Revision || "") +
+            filePicker(x) +
             field("Product name", "name", x.Name, 'required maxlength="100"') +
             field(
               "Unit price · " + account().currency,
@@ -965,6 +977,24 @@ async function workspaceAction(action, id) {
       break;
     case "edit-rates":
       editRates(id);
+      break;
+    case "remove-file":
+      modal(
+        "Remove unused file",
+        submit(
+          "remove-file",
+          hidden("id", id) +
+            message(
+              "Permanent removal",
+              "Only files without a product or invoice can be removed.",
+            ),
+          "Remove file",
+        ),
+      );
+      break;
+    case "file-link":
+    case "revoke-download":
+      await fileAction(action, id);
       break;
     case "show-code":
       openRegister(id);
@@ -1167,6 +1197,24 @@ async function workspaceAction(action, id) {
   return true;
 }
 async function workspaceSubmit(action, body, f, currentForm) {
+  if (action === "upload") {
+    const file = f.elements.asset.files[0];
+    if (!file || !file.size || file.size > 2 * 1024 * 1024)
+      throw Error("Choose a file up to 2 MiB.");
+    const body64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = () => reject(Error("Could not read the file."));
+      reader.readAsDataURL(file);
+    });
+    if (!currentForm()) return true;
+    await api(action, { name: file.name, body: body64 });
+    if (currentForm()) {
+      toast("File uploaded");
+      await refresh();
+    }
+    return true;
+  }
   if (action.startsWith("template-")) action = "save-template";
   if (action === "buyer-preferences") {
     for (const k of ["Invoice", "Receipt", "Refund"])
@@ -1219,6 +1267,7 @@ async function workspaceSubmit(action, body, f, currentForm) {
       "buyer-preferences",
       "rate-sources",
       "save-template",
+      "remove-file",
       "smtp",
     ].includes(action)
   )

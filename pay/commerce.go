@@ -22,6 +22,7 @@ type promotion struct {
 	Disabled bool
 }
 type sale struct {
+	File                          string `json:",omitempty"`
 	Category                      string `json:",omitempty"`
 	Quantity                      int    `json:",omitempty"`
 	Product, Name, Original, Code string
@@ -90,7 +91,7 @@ func (st *payStore) quote(id, code string, now time.Time, quantity int) (sale, s
 	if quantity < 1 || quantity > 999 {
 		return sale{}, "", bad("quantity", "Select between 1 and 999 units.")
 	}
-	line := sale{Category: x.Category, Quantity: quantity, Product: id, Name: x.Name, Original: x.Amount}
+	line := sale{File: x.File, Category: x.Category, Quantity: quantity, Product: id, Name: x.Name, Original: x.Amount}
 	if code != "" {
 		for _, d := range st.Discounts {
 			if d.Code == code && !d.Disabled && (d.Product == "" || d.Product == id) && (d.Ends == "" || d.Ends >= now.UTC().Format(time.DateOnly)) {

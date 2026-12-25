@@ -107,6 +107,17 @@ func verifyBackup(dir string, out io.Writer) error {
 					return failure
 				}
 			}
+			for _, item := range st.Products {
+				if _, ok := st.asset(item.File); item.File != "" && !ok {
+					return failure
+				}
+			}
+			for _, a := range st.Assets {
+				if _, err := s.readAsset(dir, id, a); err != nil {
+					return failure
+				}
+				report.Encrypted++
+			}
 			report.Stores++
 		case "pay":
 			var r payRecord
@@ -116,7 +127,23 @@ func verifyBackup(dir string, out io.Writer) error {
 			if r.Buyer != nil && !check("buyer/"+r.Store+"/"+r.Order, r.Buyer.Cipher) {
 				return failure
 			}
+			if r.Sale != nil && r.Sale.File != "" {
+				var st payStore
+				if !j.get("store/"+r.Store, &st) {
+					return failure
+				}
+				if _, ok := st.asset(r.Sale.File); !ok {
+					return failure
+				}
+			}
 			report.Invoices++
+		case "download":
+			store, invoice, ok := strings.Cut(id, "/")
+			var r payRecord
+			var pass assetPass
+			if !ok || !j.get(k, &pass) || len(pass.Digest) != 64 || pass.Expires.IsZero() || !j.get("pay/"+invoice, &r) || r.Store != store || r.Sale == nil || r.Sale.File == "" {
+				return failure
+			}
 		case "order":
 			store, ref, ok := strings.Cut(id, "/")
 			if !ok || ref == "" || j.m["store/"+store] == nil {

@@ -332,7 +332,7 @@ function details(v) {
     "Invoice details",
     `<div class="total"><div class="between">${pill(v.refunded ? "refunded" : v.status)}${badge}</div><h1>${esc(v.amount)} ${esc(v.currency)}</h1><small>Last checked with Bitcart at ${new Date().toLocaleTimeString("en-GB")}</small></div>
  ${line("Order", v.order_id)}${line("Invoice ID", v.id)}${line("Received", (v.paid_amount || "0") + " " + v.currency)}
- ${receiptInfo(v)}
+ ${receiptInfo(v)} ${fileActions(v)}
  ${canOpen ? `<div class="row actions"><a class="btn primary" rel="noopener noreferrer" target="_blank" href="${esc(link)}">Open checkout ↗</a>${button("copy", icon("copy", 15) + " Copy link")}</div>` : ""}
  ${message(network, live ? "Real funds. Check the address against your receiving wallet before sending or sharing. Status is reported by Bitcart." : "Payment status comes from Bitcart. This screen does not independently verify the blockchain.")}
  ${!staff() && !admin() ? button("draft", "Message draft", "btn", v.id) : ""} ${!staff() && !admin() && v.status === "paid" ? button("refund", "Log refund", "btn", v.id) : ""}

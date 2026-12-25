@@ -16,6 +16,7 @@ import (
 )
 
 type catalogItem struct {
+	File                          string `json:",omitempty"`
 	Category                      string
 	Capacity                      *int
 	Allocated                     int
@@ -159,6 +160,10 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	view["queue"] = queue
 	view["products"] = s.products(st)
 	view["discounts"] = st.Discounts
+	if c.DigitalFiles {
+		view["files"] = st.Assets
+		view["digital"] = true
+	}
 	view["offers"] = s.offers(st)
 	view["refunds"] = st.Refunds
 	view["integrations"] = integrationView(st)
@@ -261,6 +266,17 @@ func (s *server) catalog(st payStore, r *http.Request) (any, error) {
 		return nil, bad("product", "Check the product name, price and description.")
 	}
 	return nil, s.change(st.ID, func(current *payStore) error {
+		if !s.console.DigitalFiles {
+			previous, _ := current.item(in.ID)
+			if in.File != previous.File {
+				return bad("file", "File changes are disabled.")
+			}
+		}
+		if in.File != "" {
+			if _, ok := current.asset(in.File); !ok {
+				return bad("file", "Select an available file in this store.")
+			}
+		}
 		if in.ID == "" {
 			if len(current.Products) >= 200 {
 				return bad("limit", "Product limit reached.")
