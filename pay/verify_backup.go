@@ -48,7 +48,7 @@ func verifyBackup(dir string, out io.Writer) error {
 		return failure
 	}
 	for _, file := range []string{"console.json", "console-mainnet.json"} {
-		if _, err := loadConsole(filepath.Join(dir, file)); err != nil {
+		if c, err := loadConsole(filepath.Join(dir, file)); err != nil || c != nil && !c.validNetwork(file == "console-mainnet.json") {
 			return errors.New("invalid saved console configuration")
 		}
 	}
@@ -90,7 +90,19 @@ func verifyBackup(dir string, out io.Writer) error {
 			if st.Parent != "" && (st.Parent == id || j.m["store/"+st.Parent] == nil) {
 				return failure
 			}
+			linked := func(invoice string) bool {
+				var r payRecord
+				return invoice != "" && j.get("pay/"+invoice, &r) && r.Store == id
+			}
+			for _, refund := range st.Refunds {
+				if !linked(refund.Invoice) {
+					return failure
+				}
+			}
 			for invoice, c := range st.Claims {
+				if !linked(invoice) {
+					return failure
+				}
 				if len(c.Cipher) > 0 && !check("claim/"+id+"/"+invoice, c.Cipher) {
 					return failure
 				}
@@ -113,7 +125,7 @@ func verifyBackup(dir string, out io.Writer) error {
 			var target string
 			if j.get(k, &target) {
 				var r payRecord
-				if target == "" || !j.get("pay/"+target, &r) || r.Store != store {
+				if target == "" || indexed[target] || !j.get("pay/"+target, &r) || r.Store != store || r.UpstreamOrder != "" && (len(ref) != 64 || r.UpstreamOrder != store+"-"+ref[:32]) {
 					return failure
 				}
 				indexed[target] = true

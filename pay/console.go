@@ -59,6 +59,13 @@ const sessionName = "__Host-11pay"
 
 // Live operation requires a separate opt-in file. A copied test configuration
 // cannot enable production accounts or change the wallet key policy.
+func (c *console) validNetwork(live bool) bool {
+	if live {
+		return c.Network == "mainnet"
+	}
+	return !c.AllowSetup && (c.Network == "" || c.Network == "testnet")
+}
+
 func configuredConsole(dir string, live bool, cfg config) (*console, error) {
 	name := "console.json"
 	if live {
@@ -68,12 +75,13 @@ func configuredConsole(dir string, live bool, cfg config) (*console, error) {
 	if c == nil || err != nil {
 		return c, err
 	}
+	if !c.validNetwork(live) {
+		return nil, errors.New("invalid console network")
+	}
 	if live {
-		if c.Network != "mainnet" || !cfg.Coins["btc"] || !cfg.Coins["ltc"] || len(cfg.Coins) != 2 || cfg.PrivateHooks || !strings.HasPrefix(cfg.CheckoutURL, "https://") {
+		if !cfg.Coins["btc"] || !cfg.Coins["ltc"] || len(cfg.Coins) != 2 || cfg.PrivateHooks || !strings.HasPrefix(cfg.CheckoutURL, "https://") {
 			return nil, errors.New("invalid mainnet console settings")
 		}
-	} else if c.AllowSetup || (c.Network != "" && c.Network != "testnet") {
-		return nil, errors.New("invalid testnet console settings")
 	}
 	if !live {
 		c.Network = "testnet"

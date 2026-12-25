@@ -69,7 +69,25 @@ func TestOfflineBackup(t *testing.T) {
 	run(false)
 	write("journal", append(file, []byte("{\"k\":\"order/demo/bad\",\"v\":\"missing\"}\n")...))
 	run(false)
+	for _, extra := range []entry{
+		{K: "order/demo/duplicate", V: json.RawMessage(`"inv1"`)},
+		{K: "pay/inv1", V: json.RawMessage(`{"store":"demo","order":"ord1","upstream_order":"demo-unrelated"}`)},
+		{K: "store/demo", V: json.RawMessage(`{"id":"demo","currency":"EUR","refunds":[{"Invoice":"missing"}]}`)},
+		{K: "store/demo", V: json.RawMessage(`{"id":"demo","currency":"EUR","claims":{"missing":{}}}`)},
+	} {
+		raw, _ := json.Marshal(extra)
+		write("journal", append(append(file, raw...), '\n'))
+		run(false)
+	}
 	write("journal", file)
+	consoleCopy := console{Origin: "https://console.example.test", Network: "testnet", Users: []operator{{Name: "ops", Role: "admin", Digest: hash("sample")}}}
+	raw, _ := json.Marshal(&consoleCopy)
+	write("console-mainnet.json", raw)
+	run(false)
+	consoleCopy.Network = "mainnet"
+	raw, _ = json.Marshal(&consoleCopy)
+	write("console-mainnet.json", raw)
+	run(true)
 	if err = os.Symlink(path, filepath.Join(dir, "account-mail.json")); err != nil {
 		t.Fatal(err)
 	}
