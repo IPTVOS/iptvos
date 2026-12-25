@@ -389,7 +389,11 @@ func (s *server) settings(st payStore, r *http.Request) (any, error) {
 			cur.Name = in.Name
 			cfg.Email, cfg.Logo, cfg.Support, cfg.Dark, cfg.Expiration = in.Email, in.Logo, in.Support, in.Dark, in.Expiration
 			changes["name"] = in.Name
-			changes["checkout_settings"] = map[string]any{"custom_logo_link": in.Logo, "support_url": in.Support, "support_email": in.Email, "use_dark_mode": in.Dark, "expiration": in.Expiration, "transaction_speed": max(1, cfg.Confirmations), "show_recommended_fee": !cfg.HideFee, "auto_redirect": !cfg.StayOnCheckout, "email_required": false, "allow_anonymous_invoice_creation": false, "pos_screen_enabled": false}
+			rules, err := s.rateRules(r.Context(), cur.Bitcart)
+			if err != nil {
+				return err
+			}
+			changes["checkout_settings"] = map[string]any{"rate_rules": rules, "custom_logo_link": in.Logo, "support_url": in.Support, "support_email": in.Email, "use_dark_mode": in.Dark, "expiration": in.Expiration, "transaction_speed": max(1, cfg.Confirmations), "show_recommended_fee": !cfg.HideFee, "auto_redirect": !cfg.StayOnCheckout, "email_required": false, "allow_anonymous_invoice_creation": false, "pos_screen_enabled": false}
 		}
 		if err := s.b.do(r.Context(), http.MethodPatch, "/stores/"+url.PathEscape(cur.Bitcart), changes, nil); err != nil {
 			return errUpstream

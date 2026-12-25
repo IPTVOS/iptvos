@@ -264,3 +264,14 @@ Revoke the link to correct a mistake. The active request clears the encrypted
 address on revocation, recording a transfer, expiry or closure during cleanup.
 Old journal records and backups can retain encrypted copies. Protect them
 with the same controls as the service secrets. An expired link must be reissued.
+
+### Store exchange rates
+
+**Exchange rates → Change sources** lets a store owner choose Bitcart default,
+CoinGecko or Kraken for BTC and LTC, each against EUR and USD. Other pairs use
+the processor default. Changing both selectors to default clears the managed
+rules. The console checks the active revision and requires password and any
+enabled second factor. It sends a generated rule string to Bitcart's rate
+endpoint, reads it back, then requests quotes again. Existing custom rules
+remain read-only. The active processor must support the selected sources.
+A saved profile does not guarantee a quote. Check availability before selling.

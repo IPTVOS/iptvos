@@ -63,13 +63,25 @@ func (f *fakeBitcart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(true)
 		return
 	case r.Method == "GET" && p == "/stores/bs1":
-		out = map[string]any{"id": "bs1", "email_settings": f.stores["bs1"]["email_settings"]}
+		out = map[string]any{"id": "bs1", "checkout_settings": f.stores["bs1"]["checkout_settings"], "email_settings": f.stores["bs1"]["email_settings"]}
 	case r.Method == "POST" && p == "/wallets":
 		out["id"] = fmt.Sprintf("w%d", len(f.wallets)+1)
 		f.wallets = append(f.wallets, in)
 	case r.Method == "POST" && p == "/stores":
 		id := fmt.Sprintf("bs%d", len(f.stores)+1)
+		if cfg, ok := in["checkout_settings"].(map[string]any); ok {
+			cfg["rate_rules"] = ""
+		}
 		f.stores[id], out["id"] = in, id
+	case r.Method == "PATCH" && p == "/stores/bs1/rate_rules":
+		var rules string
+		if json.Unmarshal(raw, &rules) != nil {
+			w.WriteHeader(422)
+			return
+		}
+		f.stores["bs1"]["checkout_settings"].(map[string]any)["rate_rules"] = rules
+		_ = json.NewEncoder(w).Encode("BTC_USD: sample")
+		return
 	case r.Method == "PATCH" && strings.HasPrefix(p, "/stores/"):
 		for key, value := range in {
 			f.stores[p[len("/stores/"):]][key] = value

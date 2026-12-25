@@ -220,7 +220,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, err
 	}
 	switch action {
-	case "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
+	case "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -331,7 +331,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, errNotFound
 	}
 	// Forward only allowlisted fields. Never accept a store, redirect, callback
-	// or customer email from a browser.
+	// or customer email for the upstream invoice.
 	forward := func(body any) *http.Request {
 		buf, _ := json.Marshal(body)
 		req := r.Clone(r.Context())
@@ -356,6 +356,8 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return c.offer(s, st, r)
 	case "discount":
 		return s.discount(st, r)
+	case "rate-sources":
+		return c.changeRates(s, principal, st.ID, r)
 	case "smtp-check":
 		return s.pingSMTP(r.Context(), st)
 	case "product":

@@ -159,7 +159,16 @@ func (s *server) rates(ctx context.Context, st payStore) (any, error) {
 			}
 		}
 	}
-	return map[string]any{"rates": values, "checked": s.now()}, nil
+	view := map[string]any{"rates": values, "checked": s.now()}
+	if raw, err := s.rateRules(ctx, st.Bitcart); err == nil {
+		if profile := identifyRates(raw); profile != nil {
+			view["sources"] = profile
+			view["revision"] = hash(st.Bitcart + "\x00" + raw)
+		} else {
+			view["custom"] = true
+		}
+	}
+	return view, nil
 }
 
 func (s *server) pingSMTP(ctx context.Context, st payStore) (any, error) {

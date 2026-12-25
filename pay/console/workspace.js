@@ -935,6 +935,9 @@ async function workspaceAction(action, id) {
     case "delivery-settings":
       deliverySettings();
       break;
+    case "edit-rates":
+      editRates(id);
+      break;
     case "preview-template":
       await previewTemplate(id);
       break;
@@ -1183,6 +1186,7 @@ async function workspaceSubmit(action, body, f, currentForm) {
       "integration",
       "remove-integration",
       "buyer-preferences",
+      "rate-sources",
       "save-template",
       "smtp",
     ].includes(action)

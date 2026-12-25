@@ -338,6 +338,7 @@ async function loadFinance(k) {
           ),
         ) +
         checked +
+        rateSources(result) +
         message(
           "Indicative rates",
           "Bitcart resolves these pairs with your store’s rate rules. Each new invoice receives its own quote.",
@@ -392,5 +393,65 @@ async function recheckRecent() {
       " invoices. " +
       failed +
       " unavailable.",
+  );
+}
+
+const rateNames = {
+  default: "Bitcart default",
+  kraken: "Kraken",
+  coingecko: "CoinGecko",
+};
+function rateSources(result) {
+  const v = result.sources;
+  if (!v)
+    return result.custom
+      ? message(
+          "Custom rules",
+          "Your existing Bitcart rules are preserved. This editor only changes standard profiles.",
+        )
+      : message("Sources unavailable", "Refresh to check the active sources.");
+  return card(
+    "Quote sources",
+    line("Bitcoin", rateNames[v.BTC]) +
+      line("Litecoin", rateNames[v.LTC]) +
+      (data.security.password
+        ? button(
+            "edit-rates",
+            "Change sources",
+            "btn",
+            [result.revision, v.BTC, v.LTC].join(":"),
+          )
+        : message(
+            "Password required",
+            "Set a password in Account to change sources.",
+          )),
+  );
+}
+function editRates(id) {
+  const [version, btc, ltc] = id.split(":");
+  function fieldFor(coin, current) {
+    return `<label>${coin} · EUR and USD<select name="${coin}">${Object.entries(
+      rateNames,
+    )
+      .map(
+        ([key, label]) =>
+          `<option value="${key}" ${current === key ? "selected" : ""}>${label}</option>`,
+      )
+      .join("")}</select></label>`;
+  }
+  modal(
+    "Change quote sources",
+    submit(
+      "rate-sources",
+      hidden("revision", version) +
+        fieldFor("BTC", btc) +
+        fieldFor("LTC", ltc) +
+        message(
+          "New invoices",
+          "Changing sources can change the amount due on new invoices. Check all four quotes after saving. A missing quote can prevent checkout.",
+        ) +
+        proof(),
+      "Save sources",
+    ),
   );
 }
