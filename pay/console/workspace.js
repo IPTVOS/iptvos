@@ -160,6 +160,17 @@ function availablePages() {
       "Follow payment notifications and inspect response codes.",
     ],
     activity: ["Activity", "pulse", "Recent actions and webhook attempts."],
+    ...(data.apps
+      ? {
+          applications: [
+            "Applications",
+            "code",
+            admin()
+              ? "Register trusted applications and manage their access."
+              : "Approve and revoke third-party access for this store.",
+          ],
+        }
+      : {}),
     ...accountPage,
   };
 }
@@ -318,6 +329,8 @@ function workspacePage(k) {
           "Create an invoice to share a checkout link.",
         )
       );
+    case "applications":
+      return applicationPage();
     case "files":
       return filePage(st);
     case "register":
@@ -915,8 +928,9 @@ async function workspaceAction(action, id) {
           hidden("id", id) +
             message(
               "Stop access",
-              data.integrations.find((v) => v.id === id).name +
-                " will lose API access immediately.",
+              [...data.integrations, ...(data.connections || [])].find(
+                (v) => v.id === id,
+              ).name + " will lose API access immediately.",
             ) +
             proof(),
           "Revoke key",
@@ -977,6 +991,11 @@ async function workspaceAction(action, id) {
       break;
     case "edit-rates":
       editRates(id);
+      break;
+    case "register-app":
+    case "delete-app":
+    case "approve-app":
+      applicationDialog(action, id);
       break;
     case "remove-file":
       modal(
@@ -1197,6 +1216,10 @@ async function workspaceAction(action, id) {
   return true;
 }
 async function workspaceSubmit(action, body, f, currentForm) {
+  if (["register-app", "delete-app", "approve-app"].includes(action)) {
+    await applicationSubmit(action, body, currentForm);
+    return true;
+  }
   if (action === "upload") {
     const file = f.elements.asset.files[0];
     if (!file || !file.size || file.size > 2 * 1024 * 1024)

@@ -166,6 +166,7 @@ func (s *server) handler() http.Handler {
 	}
 	open("GET /healthz", func(*http.Request) (any, error) { return map[string]bool{"ok": true}, nil })
 	open("POST /v1/pair", s.pair)
+	open("POST /v1/applications/exchange", s.exchangeApplication)
 	store("GET /v1/store", func(_ *http.Request, st *payStore) (any, error) { return s.view(st), nil })
 	owner("PUT /v1/wallets", s.putWallet)
 	owner("DELETE /v1/wallets/{coin}/{network}", s.dropWallet)
@@ -245,7 +246,16 @@ func (s *server) auth(r *http.Request, prefix string) (*payStore, error) {
 	if subtle.ConstantTimeCompare([]byte(want), []byte(digest)) != 1 {
 		if prefix == "ipk_" {
 			for _, v := range st.Integrations {
-				if subtle.ConstantTimeCompare([]byte(v.Digest), []byte(digest)) == 1 && v.allows(r.Pattern, s.now()) {
+				want := v.Digest
+				if v.App != nil {
+					want = v.App.Digest
+				}
+				if subtle.ConstantTimeCompare([]byte(want), []byte(digest)) == 1 && v.allows(r.Pattern, s.now()) && s.appAllowed(&st, v) {
+					if v.App != nil && r.Pattern == "POST /v1/payments" {
+						if idem := r.Header.Get("Idempotency-Key"); idem != "" && len(idem) <= 200 {
+							r.Header.Set("Idempotency-Key", "app/"+v.App.Client+"/"+hash(idem))
+						}
+					}
 					if r.Pattern == "GET /v1/store" {
 						for i := range st.Wallets {
 							st.Wallets[i].Key = ""

@@ -339,3 +339,29 @@ redemption. Refund requests, exceptions and paused stores block downloads.
 The link is consumed before the response is written. If a transfer fails,
 the merchant can issue a replacement. There is no automatic delivery or
 payment acceptance based on the buyer's browser.
+
+### Connected applications
+
+This feature requires both `Applications` and `MerchantAPI` in the console
+configuration. Keep it disabled until the operator has provisioned a trusted
+server application and an appropriate API route. The hosted pilot proxy only
+exposes the console and health check.
+
+1. In **Applications**, an administrator verifies the publisher and registers
+   the HTTPS origin and maximum permission. The origin is displayed for
+   identification only. No redirect or automatic website verification occurs.
+   Transfer the one-time application credential securely to its backend.
+2. Under **Applications** the store owner reviews the publisher and store,
+   selects read access or invoice creation, and approves 1–90 days with
+   the current password and any enabled second factor. The owner enters
+   the single-use code in the approved application within ten minutes.
+3. The application's backend exchanges the code once. It can read store
+   details without wallet keys and retrieve invoices by ID. The invoice
+   permission additionally permits new payments. Neither permission covers
+   wallet changes, refunds or webhook management. Store API keys belong on
+   the backend. Never expose them in browser code, URLs or logs.
+4. Revoke a pending or connected grant in **Applications**. Removing an
+   application in the operator console disables all its grants. Disabled
+   switches, store pauses or owner suspension block access until restored.
+   Revoke grants for permanent removal. Manual keys and connections share
+   20 slots per store. Expired grants are pruned on the next issue.

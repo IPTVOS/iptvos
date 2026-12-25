@@ -1,0 +1,217 @@
+package main
+
+import (
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Only server-side applications can redeem a consent code. An application
+// credential alone grants no store access. Browser redirects are not used.
+type registeredApp struct {
+	ID, Name, Site, Scope, Digest string
+	Created                       time.Time
+}
+type appConsent struct {
+	Client, Site, Owner, Binding, CodeHash, Digest string
+	Deadline                                       time.Time
+}
+
+var appHost = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+var appName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9 ._()-]{0,59}$`)
+
+func (a registeredApp) permits(scope string) bool {
+	return (a.Scope == "read" || a.Scope == "invoice") && (scope == "read" || scope == a.Scope)
+}
+func (c *console) appsEnabled() bool { return c != nil && c.MerchantAPI && c.Applications }
+func (s *server) appList() []map[string]any {
+	apps := []map[string]any{}
+	for _, k := range s.j.list("app/") {
+		var a registeredApp
+		if s.j.get(k, &a) {
+			apps = append(apps, map[string]any{"id": a.ID, "name": a.Name, "site": a.Site, "scope": a.Scope, "created": a.Created})
+		}
+	}
+	return apps
+}
+func (s *server) appAllowed(st *payStore, g integration) bool {
+	if g.App == nil {
+		return true
+	}
+	c := s.console
+	if !c.appsEnabled() || st.Paused {
+		return false
+	}
+	var a registeredApp
+	if !s.j.get("app/"+g.App.Client, &a) || a.ID != g.App.Client || !a.permits(g.Scope) || a.Site != g.App.Site {
+		return false
+	}
+	m, ok := c.member(s, g.App.Owner)
+	return ok && !m.blocked() && m.Access == "owner" && securityKey(m.User) == g.App.Binding && (m.User.Store == st.ID || st.Parent != "" && m.User.Store == st.Parent)
+}
+func (c *console) manageApplication(s *server, principal operator, store string, r *http.Request) (any, error) {
+	var in struct {
+		proofFields
+		ID, Name, Site, Scope, Store string
+		Days                         int
+	}
+	action := r.PathValue("action")
+	grant := action == "approve-app"
+	if grant && principal.Role != "merchant" || !grant && principal.Role != "admin" || (!c.appsEnabled() && action != "delete-app") {
+		return nil, errNotFound
+	}
+	if err := decodeConsole(r, &in); err != nil {
+		return nil, err
+	}
+	if !c.authMu.TryLock() {
+		return nil, busy
+	}
+	defer c.authMu.Unlock()
+	if err := c.permission(s, principal, r, in.proofFields); err != nil {
+		return nil, err
+	}
+	if action == "register-app" {
+		name := strings.TrimSpace(in.Name)
+		site := strings.TrimSuffix(strings.TrimSpace(in.Site), "/")
+		u, err := url.Parse(site)
+		if !appName.MatchString(name) || err != nil || u.Scheme != "https" || site != "https://"+u.Host || !appHost.MatchString(u.Host) || len(u.Host) > 253 || (in.Scope != "invoice" && in.Scope != "read") {
+			return nil, bad("app", "Enter a name, a lowercase HTTPS website origin and a supported permission.")
+		}
+		apps := s.appList()
+		if len(apps) >= 100 {
+			return nil, bad("limit", "Remove an unused application before adding another.")
+		}
+		for _, a := range apps {
+			if strings.EqualFold(a["name"].(string), name) || a["site"] == site {
+				return nil, bad("duplicate", "This name or website is already registered.")
+			}
+		}
+		id := token(18)
+		secret := "ipa_" + id + "." + token(32)
+		a := registeredApp{ID: id, Name: name, Site: site, Scope: in.Scope, Digest: hash(secret), Created: s.now()}
+		if err := s.j.put("app/"+id, a); err != nil {
+			return nil, err
+		}
+		return map[string]string{"credential": secret}, nil
+	}
+	var app registeredApp
+	if !upstreamID.MatchString(in.ID) || !s.j.get("app/"+in.ID, &app) || app.ID != in.ID {
+		return nil, errNotFound
+	}
+	if action == "delete-app" {
+		return nil, s.j.put("app/"+app.ID, nil)
+	}
+	if !grant || store != in.Store || !app.permits(in.Scope) || in.Days < 1 || in.Days > 90 {
+		return nil, bad("consent", "Check the store, permission and duration.")
+	}
+	var response any
+	err := s.change(store, func(st *payStore) error {
+		if st.Paused || st.ID != store {
+			return errNotFound
+		}
+		now := s.now()
+		st.pruneIntegrations(now)
+		for _, v := range st.Integrations {
+			if v.App != nil && v.App.Client == app.ID {
+				return bad("connected", "Revoke this application's previous access before reconnecting.")
+			}
+		}
+		if len(st.Integrations) >= 20 {
+			return bad("limit", grantLimit)
+		}
+		id := token(12)
+		code := "ipc_" + store + "." + id + "." + token(32)
+		until := now.Add(10 * time.Minute)
+		v := integration{ID: id, Name: app.Name, Scope: in.Scope, Created: now, Expires: now.Add(time.Duration(in.Days) * 24 * time.Hour), App: &appConsent{Client: app.ID, Site: app.Site, Owner: principal.Name, Binding: securityKey(principal), Deadline: until, CodeHash: hash(code)}}
+		if !s.appAllowed(st, v) {
+			return errNotFound
+		}
+		st.Integrations = append(st.Integrations, v)
+		response = map[string]any{"code": code, "deadline": until, "site": app.Site}
+		return nil
+	})
+	return response, err
+}
+
+func (s *server) exchangeApplication(r *http.Request) (any, error) {
+	c := s.console
+	if !c.appsEnabled() {
+		return nil, errNotFound
+	}
+	auth := r.Header.Get("Authorization")
+	client, _, ok := strings.Cut(strings.TrimPrefix(auth, "Bearer ipa_"), ".")
+	var a registeredApp
+	if !ok || !strings.HasPrefix(auth, "Bearer ipa_") || !upstreamID.MatchString(client) || !s.j.get("app/"+client, &a) || a.ID != client || !same(a.Digest, hash(bearer(r))) {
+		return nil, errAuth
+	}
+	var in struct{ Code string }
+	if err := decodeConsole(r, &in); err != nil {
+		return nil, errAuth
+	}
+	parts := strings.Split(strings.TrimPrefix(in.Code, "ipc_"), ".")
+	if len(parts) != 3 || !upstreamID.MatchString(parts[0]) || !upstreamID.MatchString(parts[1]) || len(parts[2]) != 43 {
+		return nil, errAuth
+	}
+	store, id := parts[0], parts[1]
+	var out any
+	err := s.change(store, func(st *payStore) error {
+		for i, v := range st.Integrations {
+			if v.ID != id || v.App == nil || v.App.Client != client {
+				continue
+			}
+			now := s.now()
+			if v.App.Digest != "" || !same(v.App.CodeHash, hash(in.Code)) || !now.Before(v.App.Deadline) || !now.Before(v.Expires) || !s.appAllowed(st, v) {
+				return errAuth
+			}
+			key := "ipk_" + store + "." + token(32)
+			// Older builds must not treat an application key as an ordinary integration.
+			v.App.Digest = hash(key)
+			v.App.CodeHash = ""
+			st.Integrations[i] = v
+			out = map[string]any{"key": key, "scope": v.Scope, "expires": v.Expires, "store": store}
+			return nil
+		}
+		return errAuth
+	})
+	if err == errNotFound {
+		return nil, errAuth
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.logAction("", store, "Connected application · "+a.Name, "Success")
+	return out, nil
+}
+
+func (c *console) applicationView(s *server, view map[string]any, a operator) {
+	rows := []map[string]any{}
+	var st payStore
+	if a.Role == "merchant" && s.j.get("store/"+a.Store, &st) {
+		now := s.now()
+		for _, v := range st.Integrations {
+			if v.App == nil {
+				continue
+			}
+			state := "Connected"
+			expires := v.Expires
+			if v.App.CodeHash != "" {
+				state = "Waiting for code"
+				expires = v.App.Deadline
+			}
+			if !s.appAllowed(&st, v) {
+				state = "Disabled"
+			}
+			if !now.Before(expires) {
+				state = "Expired"
+			}
+			rows = append(rows, map[string]any{"name": v.Name, "id": v.ID, "site": v.App.Site, "client": v.App.Client, "scope": v.Scope, "state": state, "expires": expires})
+		}
+	}
+	if c.appsEnabled() || len(rows) > 0 || a.Role == "admin" && len(s.j.list("app/")) > 0 {
+		view["appEnabled"] = c.appsEnabled()
+		view["apps"] = s.appList()
+		view["connections"] = rows
+	}
+}

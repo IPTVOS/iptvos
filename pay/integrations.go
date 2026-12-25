@@ -9,6 +9,7 @@ import (
 // Named payment credentials are independent of the provisioning key and
 // the separate wallet owner key. Never serialize a grant to a console client.
 type integration struct {
+	App                     *appConsent `json:"app,omitempty"`
 	ID, Name, Scope, Digest string
 	Created, Expires        time.Time
 }
@@ -35,6 +36,9 @@ func (v integration) allows(route string, now time.Time) bool {
 func integrationView(st payStore) []map[string]any {
 	out := []map[string]any{}
 	for _, v := range st.Integrations {
+		if v.App != nil {
+			continue
+		}
 		out = append(out, map[string]any{"id": v.ID, "name": v.Name, "scope": v.Scope, "created": v.Created, "expires": v.Expires})
 	}
 	return out
@@ -71,12 +75,16 @@ func (c *console) integration(s *server, a operator, store string, r *http.Reque
 			return errNotFound
 		}
 		now := s.now()
+		cur.pruneIntegrations(now)
+		if len(cur.Integrations) >= 20 {
+			return bad("limit", grantLimit)
+		}
 		name := strings.TrimSpace(in.Name)
-		if cur.Paused || name == "" || len(name) > 60 || strings.ContainsAny(name, "\r\n\t") || in.Days < 1 || in.Days > 365 || len(cur.Integrations) >= 20 {
-			return bad("integration", "Enter a name, 1–365 days and keep at most 20 integration keys.")
+		if cur.Paused || name == "" || len(name) > 60 || strings.ContainsAny(name, "\r\n\t") || in.Days < 1 || in.Days > 365 {
+			return bad("integration", "Enter a name and a duration of 1–365 days.")
 		}
 		for _, v := range cur.Integrations {
-			if strings.EqualFold(v.Name, name) {
+			if v.App == nil && strings.EqualFold(v.Name, name) {
 				return bad("integration", "Choose a unique integration name.")
 			}
 		}
@@ -90,4 +98,17 @@ func (c *console) integration(s *server, a operator, store string, r *http.Reque
 		return nil
 	})
 	return out, err
+}
+
+const grantLimit = "This store has 20 grants. Revoke one in Developers or Applications."
+
+func (st *payStore) pruneIntegrations(now time.Time) {
+	keep := st.Integrations[:0]
+	for _, v := range st.Integrations {
+		if !now.Before(v.Expires) || v.App != nil && v.App.CodeHash != "" && !now.Before(v.App.Deadline) {
+			continue
+		}
+		keep = append(keep, v)
+	}
+	st.Integrations = keep
 }

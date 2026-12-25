@@ -40,7 +40,7 @@ func TestTeamBoundaries(t *testing.T) {
 	if view["access"] != "viewer" || view["people"] != nil || view["settings"] != nil || view["templates"] != nil {
 		t.Fatal("viewer scope")
 	}
-	for _, op := range []string{"wallet", "setup", "suspend-user", "invite", "create", "add-store", "balances", "upload", "remove-file", "file-link", "revoke-download", "register", "rate-sources", "smtp", "buyer-preferences", "preview-template", "api-key", "refund", "webhook", "password-reset"} {
+	for _, op := range []string{"wallet", "setup", "suspend-user", "invite", "create", "add-store", "balances", "approve-app", "register-app", "delete-app", "upload", "remove-file", "file-link", "revoke-download", "register", "rate-sources", "smtp", "buyer-preferences", "preview-template", "api-key", "refund", "webhook", "password-reset"} {
 		member.call(op, nil, 404)
 	}
 	child := payStore{ID: "st2222222222222222", Parent: r.s.console.Users[0].Store}

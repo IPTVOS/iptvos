@@ -70,3 +70,20 @@ webhook only delays an order.
    one opened it. New orders use Pay, open BTCPay orders finish on BTCPay.
 3. When no BTCPay order is open, the connection can be removed. Old orders
    stay in the list. The code goes one release later.
+
+### Application consent
+
+`POST /v1/applications/exchange` is a server-to-server JSON operation.
+Authenticate with the registered application's bearer credential. Submit
+one `code` from the owner's approval screen in the body. Never use query
+parameters. A successful response contains `key`, `store`, `scope` and
+`expires` (UTC). Use the returned payment credential only on the backend.
+A code expires after ten minutes and is invalid after the first exchange.
+If the response is lost, the owner must revoke and reconnect. Invalid
+credentials and expired or reused codes return 401. Disabled deployments
+return 404.
+
+The `read` scope permits GET of the store and known payments. The `invoice`
+scope also permits payment creation. Payment idempotency is scoped to the
+application within the store. App access never covers wallet or webhook
+management. Grants expire at most 90 days after owner approval.

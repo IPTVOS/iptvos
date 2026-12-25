@@ -110,6 +110,7 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 		return view
 	}
 	view["activity"] = s.activity(a)
+	c.applicationView(s, view, a)
 	view["people"] = c.peopleView(s, a)
 	view["pending"] = c.pendingView(s, a)
 	view["canInvite"] = a.Role != "admin" || c.AllowSetup && c.Network == "mainnet"
