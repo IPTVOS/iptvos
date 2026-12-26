@@ -119,6 +119,12 @@ func (s *server) report(a operator, r *http.Request) (any, error) {
 		}
 		if q != "" {
 			text := row.ID + " " + row.Order + " " + row.RefundTransaction
+			if row.Sale != nil {
+				text += " " + row.Sale.Name + " " + row.Sale.Category + " " + row.Sale.Code
+				for _, i := range row.Sale.Items {
+					text += " " + i.Name + " " + i.Category + " " + i.Discount
+				}
+			}
 			if row.Receipt != nil {
 				text += " " + row.Receipt.Hashes
 			}

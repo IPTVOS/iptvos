@@ -55,6 +55,8 @@ func (s *server) checkUpstreamOrders(ctx context.Context, id string) error {
 }
 
 type paymentIntent struct {
+	Buyer                *buyerContact `json:",omitempty"`
+	Basket               *heldBasket   `json:",omitempty"`
 	Request, Generation  string
 	Created, LastAttempt int64
 }

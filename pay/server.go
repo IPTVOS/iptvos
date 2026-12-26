@@ -712,7 +712,10 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 		}
 	}
 	var buyer *buyerContact
-	if recipient != "" {
+	var previous paymentIntent
+	if recipient != "" && s.j.get(k, &previous) && previous.Buyer != nil && previous.Request == h {
+		buyer = previous.Buyer
+	} else if recipient != "" {
 		var err error
 		buyer, err = s.customerContact(st, recipient, in.OrderID)
 		if err != nil {
@@ -741,6 +744,10 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 		} else {
 			freshIntent = true
 			intent.Created = created
+			if line != nil && strings.HasPrefix(idem, "console/") {
+				intent.Buyer = buyer
+				intent.Basket = &heldBasket{Order: in.OrderID, Amount: in.Amount, Contact: recipient != "", Sale: line}
+			}
 			if buyer != nil {
 				intent.Generation = buyer.Generation
 			}

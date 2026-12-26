@@ -195,6 +195,9 @@ func verifyBackup(dir string, out io.Writer) error {
 			if r.Buyer != nil && !check("buyer/"+r.Store+"/"+r.Order, r.Buyer.Cipher) {
 				return failure
 			}
+			if r.Sale != nil && r.Sale.Items != nil && !validBasket(r.Sale, r.Amount) {
+				return failure
+			}
 			if r.Sale != nil && r.Sale.File != "" {
 				var st payStore
 				if !j.get("store/"+r.Store, &st) {
@@ -226,12 +229,26 @@ func verifyBackup(dir string, out io.Writer) error {
 				indexed[target] = true
 				report.Orders++
 			} else {
-				var intent struct {
-					Request string
-					Created int64
-				}
+				var intent paymentIntent
 				if !j.get(k, &intent) || intent.Request == "" || intent.Created <= 0 {
 					return failure
+				}
+				if intent.Buyer != nil && (intent.Basket == nil || !intent.Basket.Contact || !check("buyer/"+store+"/"+intent.Basket.Order, intent.Buyer.Cipher)) {
+					return failure
+				}
+				if b := intent.Basket; b != nil {
+					if b.Order == "" || hash("console/"+b.Order) != ref || b.Sale == nil || b.Contact != (intent.Buyer != nil) || !validPrice(b.Amount) || (b.Sale.Items != nil && !validBasket(b.Sale, b.Amount)) || (b.Sale.Items == nil && (b.Sale.Product == "" || b.Sale.Quantity < 1 || b.Sale.Quantity > 999)) {
+						return failure
+					}
+					if b.Sale.File != "" {
+						var st payStore
+						if !j.get("store/"+store, &st) {
+							return failure
+						}
+						if _, ok := st.asset(b.Sale.File); !ok {
+							return failure
+						}
+					}
 				}
 				report.Pending++
 			}

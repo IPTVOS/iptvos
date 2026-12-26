@@ -465,6 +465,8 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 	case "create":
 		var in struct {
 			Amount, Order, Description, Product, Discount, Email string
+			Resume                                               bool
+			Items                                                []basketChoice
 			Quantity                                             *int
 		}
 		if err := decodeConsole(r, &in); err != nil {
@@ -476,6 +478,12 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		if in.Email != "" && teamAccess(m.Access) {
 			return nil, errNotFound
 		}
+		if in.Resume {
+			if in.Product != "" || in.Email != "" || in.Discount != "" || in.Description != "" || in.Items != nil || in.Amount != "" || in.Quantity != nil {
+				return nil, errCartOrder
+			}
+			return s.resumeSale(r, st, in.Order, m.Access == "owner")
+		}
 		qty := 1
 		if in.Quantity != nil {
 			qty = *in.Quantity
@@ -484,12 +492,22 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 			}
 		}
 		var line *sale
-		if in.Product != "" || in.Discount != "" {
+		if in.Items != nil {
+			if in.Product != "" || in.Discount != "" || in.Quantity != nil || in.Description != "" {
+				return nil, bad("basket", "Submit a basket without a separate item or price override.")
+			}
+			quoted, err := s.basket(r.Context(), st, in.Order, in.Amount, in.Items)
+			if err != nil {
+				return nil, err
+			}
+			line = quoted
+			in.Description = quoted.Name
+		} else if in.Product != "" || in.Discount != "" {
 			// Retry a committed order against its original terms even after a promotion ends.
 			var existing string
 			var prior payRecord
 			if s.j.get("order/"+st.ID+"/"+hash("console/"+in.Order), &existing) && s.j.get("pay/"+existing, &prior) {
-				if prior.Store != st.ID || !s.sameBuyer(prior, in.Email) || prior.Sale == nil || prior.Sale.Product != in.Product || prior.Sale.Code != in.Discount || saleUnits(prior.Sale) != qty || !validPrice(in.Amount) || !sameAmount(prior.Amount, in.Amount) {
+				if prior.Store != st.ID || !s.sameBuyer(prior, in.Email) || prior.Sale == nil || len(prior.Sale.Items) > 0 || prior.Sale.Product != in.Product || prior.Sale.Code != in.Discount || saleUnits(prior.Sale) != qty || !validPrice(in.Amount) || !sameAmount(prior.Amount, in.Amount) {
 					return nil, &apiErr{409, "order_changed", "This order reference is already in use."}
 				}
 				source, err := s.checkInvoice(r.Context(), existing, &prior)
@@ -501,6 +519,14 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 					return nil, errUpstream
 				}
 				return detail(source, view, prior), nil
+			}
+			var pending paymentIntent
+			if s.j.get("order/"+st.ID+"/"+hash("console/"+in.Order), &pending) && pending.Basket != nil {
+				hold := pending.Basket
+				if hold.Sale == nil || len(hold.Sale.Items) > 0 || hold.Sale.Product != in.Product || hold.Sale.Code != in.Discount || saleUnits(hold.Sale) != qty || !validPrice(in.Amount) || !sameAmount(hold.Amount, in.Amount) || !s.sameBuyer(payRecord{Order: in.Order, Store: st.ID, Buyer: pending.Buyer}, in.Email) {
+					return nil, errCartOrder
+				}
+				return s.resumeSale(r, st, in.Order, m.Access == "owner")
 			}
 			quoted, amount, err := st.quote(in.Product, in.Discount, s.now(), qty)
 			if err != nil {

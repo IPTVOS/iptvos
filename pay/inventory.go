@@ -35,7 +35,21 @@ func (s *server) allocated(ctx context.Context, id string) (map[string]int, erro
 		if state == "expired" && !rec.Refunded && rec.Receipt == nil && (rec.Exception == "" || rec.Exception == "none") && sameAmount(paid, "0") {
 			continue
 		}
-		used[rec.Sale.Product] += saleUnits(rec.Sale)
+		if len(rec.Sale.Items) == 0 {
+			used[rec.Sale.Product] += saleUnits(rec.Sale)
+		} else {
+			for _, item := range rec.Sale.Items {
+				used[item.Product] += item.Quantity
+			}
+		}
+	}
+	for _, pending := range s.heldBaskets(id) {
+		if len(pending.Sale.Items) == 0 {
+			used[pending.Sale.Product] += saleUnits(pending.Sale)
+		}
+		for _, item := range pending.Sale.Items {
+			used[item.Product] += item.Quantity
+		}
 	}
 	return used, nil
 }

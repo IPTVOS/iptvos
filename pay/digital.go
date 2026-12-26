@@ -225,6 +225,11 @@ func (s *server) removeAsset(store string, r *http.Request) error {
 				return used
 			}
 		}
+		for _, held := range s.heldBaskets(store) {
+			if held.Sale.File == in.ID {
+				return used
+			}
+		}
 		for _, key := range s.j.list("pay/") {
 			var rec payRecord
 			if !s.j.get(key, &rec) || rec.Store == store && rec.Sale != nil && rec.Sale.File == in.ID {

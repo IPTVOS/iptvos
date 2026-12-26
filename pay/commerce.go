@@ -22,9 +22,10 @@ type promotion struct {
 	Disabled bool
 }
 type sale struct {
-	File                          string `json:",omitempty"`
-	Category                      string `json:",omitempty"`
-	Quantity                      int    `json:",omitempty"`
+	Items                         []basketLine `json:",omitempty"`
+	File                          string       `json:",omitempty"`
+	Category                      string       `json:",omitempty"`
+	Quantity                      int          `json:",omitempty"`
 	Product, Name, Original, Code string
 	Percent                       int
 }
