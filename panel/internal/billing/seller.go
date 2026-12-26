@@ -53,6 +53,9 @@ func (s *Service) registerSeller(mux *http.ServeMux, guard *adminauth.Service) {
 			h(w, r, p.ID())
 		})
 	}
+	for _, method := range []string{"GET", "POST"} {
+		mux.HandleFunc(method+" /api/admin/billing/sell/11pay", any(func(w http.ResponseWriter, r *http.Request, id int64) { s.pay11Setup(w, r, &id) }))
+	}
 	mux.HandleFunc("GET /api/admin/billing/sell", any(s.sellSetup))
 	mux.HandleFunc("PUT /api/admin/billing/sell", any(s.sellSaveSetup))
 	mux.HandleFunc("POST /api/admin/billing/sell/check", any(s.sellCheck))

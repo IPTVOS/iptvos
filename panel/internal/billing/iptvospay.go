@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"io"
 	"math/big"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -23,9 +25,10 @@ import (
 // The key belongs to one store and may create and read payments, and manage
 // webhooks. It can never move money: wallets there are receive only.
 type iptvosPay struct {
-	base string // https://pay.example.com
-	key  string
-	hc   *http.Client
+	expected *store.Order
+	base     string // https://pay.example.com
+	key      string
+	hc       *http.Client
 }
 
 // payment is a payment as IPTV OS Pay reports it.
@@ -99,16 +102,29 @@ func (c *iptvosPay) do(ctx context.Context, method, path, idem string, in, out a
 	return nil
 }
 
+var paymentDecimal = regexp.MustCompile(`^[0-9]{1,12}(\.[0-9]{1,24})?$`)
+
+func invoiceCents(s string) (int, error) {
+	_, fraction, _ := strings.Cut(s, ".")
+	if len(fraction) > 2 && strings.Trim(fraction[2:], "0") != "" {
+		return 0, errPay11
+	}
+	return moneyCents(s)
+}
+
 // moneyCents reads "12.34" exactly (no float), rounding down below a cent.
 func moneyCents(s string) (int, error) {
+	if !paymentDecimal.MatchString(s) {
+		return 0, errPay11
+	}
 	r, ok := new(big.Rat).SetString(s)
 	if !ok || r.Sign() < 0 || strings.ContainsAny(s, "eE/") {
-		return 0, fmt.Errorf("IPTV OS Pay: bad amount %q", s)
+		return 0, errPay11
 	}
 	r.Mul(r, big.NewRat(100, 1))
 	n := new(big.Int).Quo(r.Num(), r.Denom())
 	if !n.IsInt64() || n.Int64() > 1<<31-1 {
-		return 0, fmt.Errorf("IPTV OS Pay: bad amount %q", s)
+		return 0, errPay11
 	}
 	return int(n.Int64()), nil
 }
@@ -116,7 +132,7 @@ func moneyCents(s string) (int, error) {
 // invoice translates a payment into the panel's terms. An unknown status is
 // an error, never "nothing happened": the order stays open and is asked again.
 func (p *payment) invoice() (*invoice, error) {
-	want, err := moneyCents(p.Amount)
+	want, err := invoiceCents(p.Amount)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +161,7 @@ func (p *payment) invoice() (*invoice, error) {
 	case "failed":
 		inv.Status = "Invalid"
 	default:
-		return nil, fmt.Errorf("IPTV OS Pay: unknown status %q", p.Status)
+		return nil, errPay11
 	}
 	return inv, nil
 }
@@ -179,13 +195,13 @@ func (c *iptvosPay) CreateInvoice(ctx context.Context, cents int, currency, orde
 	if err := c.do(ctx, http.MethodPost, "/payments", "iptvos:"+orderRef, in, &p); err != nil {
 		return nil, err
 	}
-	got, err := moneyCents(p.Amount)
+	got, err := invoiceCents(p.Amount)
 	if err != nil {
 		return nil, err
 	}
 	// A server that answers with another order or price must not be trusted
 	// with the buyer.
-	if p.ID == "" || p.OrderID != orderRef || got != cents || !strings.EqualFold(p.Currency, currency) {
+	if !pay11ID.MatchString(p.ID) || p.OrderID != orderRef || got != cents || !strings.EqualFold(p.Currency, currency) {
 		return nil, errors.New("IPTV OS Pay answered with a different order or amount")
 	}
 	return p.invoice()
@@ -194,7 +210,19 @@ func (c *iptvosPay) CreateInvoice(ctx context.Context, cents int, currency, orde
 func (c *iptvosPay) payment(ctx context.Context, id string) (*payment, error) {
 	var p payment
 	if err := c.do(ctx, http.MethodGet, "/payments/"+url.PathEscape(id), "", nil, &p); err != nil {
-		return nil, err
+		return nil, errPay11
+	}
+	if o := c.expected; o != nil {
+		amount, err := invoiceCents(p.Amount)
+		if err != nil || o.Ref != p.OrderID || amount != o.AmountCents || !strings.EqualFold(o.Currency, p.Currency) || id != o.InvoiceID {
+			return nil, errPay11
+		}
+		if p.Status == "paid" {
+			paid, e := p.paidCents()
+			if e != nil || paid < amount {
+				return nil, errPay11
+			}
+		}
 	}
 	if p.ID != id {
 		return nil, errors.New("IPTV OS Pay answered with a different payment")

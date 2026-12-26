@@ -428,12 +428,13 @@ func (s *Service) payment(ctx context.Context, f *store.Storefront) (bool, strin
 		return true, ""
 	}
 	o := s.bill.OfferFor(ctx, f.OwnerID)
-	btc, manual := o.BTCPay, o.Manual
+	pay11, btc, manual := o.Pay11, o.BTCPay, o.Manual
 	if len(f.PayMethods) > 0 {
+		pay11 = pay11 && in(f.PayMethods, "11pay")
 		btc, manual = btc && in(f.PayMethods, "btcpay"), manual && in(f.PayMethods, "manual")
 	}
-	if !btc && !manual {
-		return false, "no payment method is set up: connect BTCPay or allow manual payment"
+	if !pay11 && !btc && !manual {
+		return false, "no payment method is set up: connect 11Pay, BTCPay or allow manual payment"
 	}
 	if f.OwnerID != nil {
 		cfg, err := s.st.SellerBillingConfig(ctx, *f.OwnerID)

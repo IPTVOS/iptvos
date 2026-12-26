@@ -143,3 +143,14 @@ func TestPayClient(t *testing.T) {
 		t.Fatalf("bad key: %v", err)
 	}
 }
+
+func TestPay11ExactPrice(t *testing.T) {
+	for _, v := range []string{"1.009", "0x100", "1p5", "10_2", "-1", "2e5", "1.0000000000000000000000000001"} {
+		if _, err := invoiceCents(v); err == nil {
+			t.Fatal("accepted malformed price")
+		}
+	}
+	if n, err := invoiceCents("1.00000000"); err != nil || n != 100 {
+		t.Fatal("price with trailing zeroes")
+	}
+}

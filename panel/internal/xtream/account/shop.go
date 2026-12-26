@@ -47,6 +47,7 @@ func (h *Handler) shopInfo(w http.ResponseWriter, r *http.Request) {
 		f := storefront.From(r.Context())
 		off := h.bill.OfferIn(r.Context(), f)
 		out["enabled"], out["currency"], out["info"], out["signup"] = off.ShopEnabled, off.Currency, off.ShopInfo, off.SignupEnabled
+		out["pay11"] = off.Pay11
 		out["btcpay"], out["manual"], out["coupons_active"] = off.BTCPay, off.Manual, off.CouponsActive
 		if off.Trial {
 			trials := []map[string]any{}

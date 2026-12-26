@@ -912,6 +912,9 @@ func (s *Service) buildSection(ctx context.Context, v *view, out *section, data 
 		out.D, out.Empty = rv, len(rv.Items) == 0
 	case *storefront.Payment:
 		pv := paymentView{Title: v.tx(d.Title), Note: v.tx(d.Note)}
+		if v.offer.Pay11 {
+			pv.Methods = append(pv.Methods, payMethod{Icon: "coin", Label: "11Pay", Text: v.T("pay_crypto_text")})
+		}
 		if v.offer.BTCPay {
 			pv.Methods = append(pv.Methods, payMethod{Icon: "coin", Label: v.T("pay_crypto"), Text: v.T("pay_crypto_text")})
 		}

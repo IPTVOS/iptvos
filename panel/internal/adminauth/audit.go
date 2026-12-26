@@ -134,7 +134,7 @@ func nameOf(m map[string]any) string {
 // auditWrite runs a write request and records it.
 func (s *Service) auditWrite(w http.ResponseWriter, r *http.Request, p *Principal, next http.HandlerFunc) {
 	var body []byte
-	if r.Body != nil && strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+	if auditBodyAllowed(r) && r.Body != nil && strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		body, _ = io.ReadAll(io.LimitReader(r.Body, maxAuditBody+1))
 		rest := io.Reader(bytes.NewReader(body))
 		if len(body) > maxAuditBody {
@@ -217,4 +217,10 @@ func (s *Service) AuditEvent(r *http.Request, a *store.Admin, login, action stri
 		e.ActorID, e.Actor, e.Role, e.TargetID, e.TargetName = &id, a.Username, a.Role, "", a.Username
 	}
 	s.recordAudit(e)
+}
+
+// Keep action, actor and result for connection changes without capturing
+// credentials, including rejected or incorrectly named fields.
+func auditBodyAllowed(r *http.Request) bool {
+	return !strings.HasSuffix(r.URL.Path, "/11pay") && !strings.HasSuffix(r.Pattern, "/11pay")
 }

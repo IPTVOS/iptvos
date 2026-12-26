@@ -36,6 +36,10 @@ import (
 // Register adds the panel endpoints and the webhook.
 func (s *Service) Register(mux *http.ServeMux, guard *adminauth.Service) {
 	staff := func(h http.HandlerFunc) http.HandlerFunc { return guard.Protect("viewer", h) }
+	for _, method := range []string{"GET", "POST"} {
+		mux.HandleFunc(method+" /api/admin/billing/11pay", staff(func(w http.ResponseWriter, r *http.Request) { s.pay11Setup(w, r, nil) }))
+	}
+	mux.HandleFunc("POST "+pay11HookPath+"{connection}", s.pay11Webhook)
 	mux.HandleFunc("GET /api/admin/billing", staff(s.getSetup))
 	mux.HandleFunc("PUT /api/admin/billing", staff(s.putSetup))
 	mux.HandleFunc("POST /api/admin/billing/check", staff(s.postCheck))
@@ -96,6 +100,8 @@ func (s *Service) Fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.stb_mac_taken")
 	case errors.Is(err, store.ErrNotFound):
 		httpx.Error(w, r, s.b, http.StatusNotFound, "error.not_found")
+	case errors.Is(err, errPay11):
+		httpx.Error(w, r, s.b, http.StatusBadGateway, "error.billing_provider")
 	case errors.As(err, &ae):
 		s.log.Warn("log.billing_invoice_failed", "order", "-", "error", err.Error())
 		httpx.Error(w, r, s.b, http.StatusBadGateway, "error.billing_provider")
