@@ -109,8 +109,20 @@ func TestPay11Isolation(t *testing.T) {
 			t.Fatal("storefront currency")
 		}
 	}
+	// Pausing the legacy gateway must not suspend either 11Pay store.
+	if _, err := pool.Exec(ctx, `UPDATE billing_config SET btcpay_paused=true WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := pool.Exec(ctx, `UPDATE billing_config SET btcpay_paused=false WHERE id=1`); err != nil {
+			t.Error(err)
+		}
+	}()
 	a := create(nil)
 	b := create(&seller)
+	if _, err := pool.Exec(ctx, `UPDATE billing_config SET btcpay_paused=false WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
 	if a.Pay11Connection != op.ID || b.Pay11Connection != reseller.ID {
 		t.Fatal("wrong routing")
 	}

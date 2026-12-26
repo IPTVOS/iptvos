@@ -87,6 +87,7 @@ func (s *Store) DeleteCreditPack(ctx context.Context, owner *int64, id int) erro
 
 // BillingConfig is the payment setup (one row). Secrets stay sealed here.
 type BillingConfig struct {
+	BTCPayPaused     bool   `json:"-"`
 	ServerURL        string `json:"server_url"`
 	StoreID          string `json:"store_id"`
 	APIKeyEnc        string `json:"-"`
@@ -127,11 +128,11 @@ func (s *Store) BillingConfig(ctx context.Context) (*BillingConfig, error) {
 	var c BillingConfig
 	err := s.pool.QueryRow(ctx, `SELECT server_url, store_id, api_key_enc, webhook_id, webhook_secret_enc, currency,
 		credits_enabled, renew_enabled, shop_enabled, shop_info, signup_enabled, manual_enabled, manual_info, reminder_days, updated_at,
-		restream_enabled, shop_headline, shop_subline, shop_trust, shop_faq, shop_translations, shop_color, fx, price_round, fx_live
+		restream_enabled, shop_headline, shop_subline, shop_trust, shop_faq, shop_translations, shop_color, fx, price_round, fx_live, btcpay_paused
 		FROM billing_config WHERE id = 1`).Scan(
 		&c.ServerURL, &c.StoreID, &c.APIKeyEnc, &c.WebhookID, &c.WebhookSecretEnc, &c.Currency,
 		&c.CreditsEnabled, &c.RenewEnabled, &c.ShopEnabled, &c.ShopInfo, &c.SignupEnabled, &c.ManualEnabled, &c.ManualInfo, &c.ReminderDays, &c.UpdatedAt,
-		&c.RestreamEnabled, &c.ShopHeadline, &c.ShopSubline, &c.ShopTrust, &c.ShopFAQ, &c.ShopTranslations, &c.ShopColor, &c.FX, &c.PriceRound, &c.FXLive)
+		&c.RestreamEnabled, &c.ShopHeadline, &c.ShopSubline, &c.ShopTrust, &c.ShopFAQ, &c.ShopTranslations, &c.ShopColor, &c.FX, &c.PriceRound, &c.FXLive, &c.BTCPayPaused)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -232,9 +233,10 @@ func (s *Store) SaveBillingConfig(ctx context.Context, c *BillingConfig) error {
 func (s *Store) SellerBillingConfig(ctx context.Context, accountID int64) (*BillingConfig, error) {
 	c := BillingConfig{Currency: "EUR"}
 	err := s.pool.QueryRow(ctx, `SELECT server_url, store_id, api_key_enc, webhook_id, webhook_secret_enc, currency,
-		credits_enabled, manual_enabled, manual_info, updated_at, shop_enabled FROM seller_billing WHERE account_id = $1`, accountID).Scan(
+		credits_enabled, manual_enabled, manual_info, updated_at, shop_enabled,
+        (SELECT btcpay_paused FROM billing_config WHERE id=1) FROM seller_billing WHERE account_id = $1`, accountID).Scan(
 		&c.ServerURL, &c.StoreID, &c.APIKeyEnc, &c.WebhookID, &c.WebhookSecretEnc, &c.Currency,
-		&c.CreditsEnabled, &c.ManualEnabled, &c.ManualInfo, &c.UpdatedAt, &c.SellerShop)
+		&c.CreditsEnabled, &c.ManualEnabled, &c.ManualInfo, &c.UpdatedAt, &c.SellerShop, &c.BTCPayPaused)
 	if errors.Is(mapErr(err), ErrNotFound) {
 		return &c, nil
 	}
@@ -337,6 +339,8 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	return &o, nil
 }
 
+var ErrBTCPayPaused = errors.New("BTCPay checkout paused")
+
 // CreateOrder stores a new pending order (the invoice is attached afterwards).
 func (s *Store) CreateOrder(ctx context.Context, o *Order) (*Order, error) {
 	var id int64
@@ -348,6 +352,18 @@ func (s *Store) CreateOrder(ctx context.Context, o *Order) (*Order, error) {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if o.Method == "btcpay" {
+		// Serialize against a host pause before reserving coupons or rewards.
+		// A pause waits for admitted orders to commit, including orders that
+		// have not received an upstream invoice ID yet.
+		var paused bool
+		if err := tx.QueryRow(ctx, `SELECT btcpay_paused FROM billing_config WHERE id=1 FOR SHARE`).Scan(&paused); err != nil {
+			return nil, err
+		}
+		if paused {
+			return nil, ErrBTCPayPaused
+		}
+	}
 	if o.Method == "11pay" {
 		var id string
 		if err = tx.QueryRow(ctx, `SELECT id FROM pay11_connections WHERE id=$1 AND seller_id IS NOT DISTINCT FROM $2 AND selected AND enabled FOR SHARE`, o.Pay11Connection, o.SellerID).Scan(&id); err != nil {

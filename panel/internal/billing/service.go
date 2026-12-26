@@ -248,7 +248,7 @@ func (s *Service) offerCurrency(ctx context.Context, seller *int64, currency str
 		currency = cfg.Currency
 	}
 	if seller != nil {
-		o := Offer{Currency: currency, Pay11: len(currency) == 3 && s.pay11Available(ctx, seller), BTCPay: err == nil, Manual: cfg.ManualEnabled}
+		o := Offer{Currency: currency, Pay11: len(currency) == 3 && s.pay11Available(ctx, seller), BTCPay: err == nil && !cfg.BTCPayPaused, Manual: cfg.ManualEnabled}
 		if o.Pay11 || o.BTCPay || o.Manual {
 			o.CreditsEnabled = cfg.CreditsEnabled
 			if o.Manual {
@@ -257,7 +257,7 @@ func (s *Service) offerCurrency(ctx context.Context, seller *int64, currency str
 		}
 		return o
 	}
-	o := Offer{Currency: currency, SignupEnabled: cfg.SignupEnabled, Pay11: len(currency) == 3 && s.pay11Available(ctx, seller), BTCPay: err == nil, Manual: cfg.ManualEnabled}
+	o := Offer{Currency: currency, SignupEnabled: cfg.SignupEnabled, Pay11: len(currency) == 3 && s.pay11Available(ctx, seller), BTCPay: err == nil && !cfg.BTCPayPaused, Manual: cfg.ManualEnabled}
 	if !o.Pay11 && !o.BTCPay && !o.Manual {
 		return o
 	}
@@ -597,6 +597,9 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 	}
 	o.Ref, o.Method = randomToken(18), method
 	o, err = s.st.CreateOrder(ctx, o)
+	if errors.Is(err, store.ErrBTCPayPaused) {
+		return nil, ErrMethod
+	}
 	if errors.Is(err, store.ErrCouponUnavailable) {
 		return nil, ErrCoupon
 	}

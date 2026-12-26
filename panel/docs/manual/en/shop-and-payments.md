@@ -75,6 +75,12 @@ yet" at the top, nobody can pay yet. You can offer more than one method.
 
 **Turn off** stops new 11Pay orders. Use **Change connection** while disabled to switch stores. Keep the previous store and its key available until pending orders have settled. BTCPay and manual orders keep their original method.
 
+**Switching from BTCPay to 11Pay**
+
+On the panel host, `sudo iptvos btcpay status` shows totals across the operator and all resellers. Check that every storefront has a working alternative first. Run `sudo iptvos btcpay pause` to stop new BTCPay orders on this panel. Existing invoices can still settle through their original stores. Keep the credentials and webhooks in place. Use `sudo iptvos btcpay resume` to offer BTCPay again wherever it was configured.
+
+Check `pending` again after pausing. The reseller, missing invoice and older than 72 hours counts overlap. Review failed, expired and invalid invoices separately for late or partial payments. A zero pending count alone does not authorize deleting a connection.
+
 **BTCPay** (card **BTCPay Server**): "Payments go straight to your own BTCPay
 store – the panel never holds money."
 

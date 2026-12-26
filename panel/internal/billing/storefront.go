@@ -168,7 +168,11 @@ func (s *Service) offerIn(ctx context.Context, f *store.Storefront) Offer {
 		}
 		o := s.offerCurrency(ctx, nil, currency)
 		payMethods(&o, f)
-		if !storefront.Open(f) || (!o.Pay11 && !o.BTCPay && !o.Manual) {
+		paid := o.Pay11 || o.BTCPay || o.Manual
+		if !paid {
+			o.RenewEnabled = false
+		}
+		if !storefront.Open(f) || !paid {
 			o.Restream = false // restream packages are always paid here
 			if !storefront.Open(f) || !allOut {
 				o.ShopEnabled = false
@@ -195,7 +199,7 @@ func (s *Service) offerIn(ctx context.Context, f *store.Storefront) Offer {
 		o.Currency = cfg.Currency
 	}
 	o.Pay11 = s.pay11Available(ctx, f.OwnerID)
-	o.BTCPay, o.Manual = err == nil, cfg.ManualEnabled
+	o.BTCPay, o.Manual = err == nil && !cfg.BTCPayPaused, cfg.ManualEnabled
 	if o.Manual {
 		o.ManualInfo = cfg.ManualInfo
 	}
