@@ -1,5 +1,63 @@
 "use strict";
 
+// A request lives only in the initiating tab. The server verifies every field
+// again at approval and supplies the only allowed return address.
+let pendingAuthorization = (() => {
+  const prefix = "#authorize=";
+  if (!location.hash.startsWith(prefix)) return null;
+  const raw = location.hash.slice(prefix.length);
+  history.replaceState(null, "", "/console/#applications");
+  const q = new URLSearchParams(raw);
+  return {
+    raw,
+    id: q.get("client_id"),
+    scope: q.get("scope"),
+    redirect: q.get("redirect_uri"),
+  };
+})();
+function requestedAccess(a) {
+  const req = pendingAuthorization;
+  return a.redirect &&
+    req &&
+    req.id === a.id &&
+    req.redirect === a.redirect &&
+    (req.scope === "read" || (req.scope === "invoice" && a.scope === "invoice"))
+    ? req
+    : null;
+}
+function requestCard(enabled, choices) {
+  if (!pendingAuthorization) return "";
+  const a = data.apps.find(requestedAccess);
+  if (!a || !data.appEnabled)
+    return message(
+      "Connection unavailable",
+      "Restart the connection from the application.",
+      "warn",
+    );
+  const connected = !choices.includes(a);
+  return card(
+    "Connection request",
+    line("Application", a.name) +
+      line("Return to", a.redirect) +
+      line("Store", account().name) +
+      line("Requested permission", appScope(pendingAuthorization.scope)) +
+      (connected
+        ? message(
+            "Already connected",
+            "Revoke the existing connection below before approving a new one.",
+          )
+        : account().paused
+          ? message("Store paused", "Select an active store to grant access.")
+          : "") +
+      actionRow(
+        enabled && !connected && !account().paused
+          ? button("approve-app", "Review access", "btn primary", a.id)
+          : "",
+        button("deny-app", "Decline", "btn", a.id),
+      ),
+  );
+}
+
 const appScope = (scope) =>
   scope === "invoice" ? "Read and create invoices" : "Read only";
 function accessOptions(maximum) {
@@ -42,10 +100,16 @@ function applicationPage() {
             : ""),
       ) +
       list(
-        ["Application", "Website", "Maximum permission", "Registered", ""],
+        [
+          "Application",
+          "Website or callback",
+          "Maximum permission",
+          "Registered",
+          "",
+        ],
         data.apps.map((a) => [
           esc(a.name),
-          esc(a.site),
+          esc(a.redirect || a.site),
           appScope(a.scope),
           stamp(a.created),
           data.security.password
@@ -61,6 +125,7 @@ function applicationPage() {
   );
   return (
     head +
+    requestCard(enabled, choices) +
     card(
       "Access to " + account().name,
       list(
@@ -85,14 +150,18 @@ function applicationPage() {
       ) +
         list(
           ["Application", "Website", "Maximum permission", ""],
-          choices.map((a) => [
-            esc(a.name),
-            esc(a.site),
-            appScope(a.scope),
-            enabled && !account().paused
-              ? button("approve-app", "Review access", "btn", a.id)
-              : "",
-          ]),
+          choices
+            .filter((a) => !requestedAccess(a))
+            .map((a) => [
+              esc(a.name),
+              esc(a.site),
+              appScope(a.scope),
+              a.redirect
+                ? "Start from the app"
+                : enabled && !account().paused
+                  ? button("approve-app", "Review access", "btn", a.id)
+                  : "",
+            ]),
           "No other applications are available.",
         ),
     )
@@ -112,6 +181,16 @@ function applicationDialog(action, id) {
             "site",
             "",
             'required type="url" placeholder="https://billing.example.com"',
+          ) +
+          field(
+            "OAuth callback URL (optional)",
+            "redirect",
+            "",
+            'type="url" maxlength="512" placeholder="https://billing.example.com/oauth/callback"',
+          ) +
+          message(
+            "Connection method",
+            "Use a fixed path on the verified website for OAuth with PKCE. Leave blank for manual codes.",
           ) +
           accessOptions("invoice") +
           proof(),
@@ -142,6 +221,24 @@ function applicationDialog(action, id) {
     );
     return;
   }
+  const req = requestedAccess(app);
+  if (app.redirect && !req) return;
+  if (action === "deny-app") {
+    if (!req) return;
+    modal(
+      "Decline access",
+      submit(
+        action,
+        summary +
+          hidden("store", account().id) +
+          hidden("scope", req.scope) +
+          line("Return to", app.redirect) +
+          message("No new access", "Existing connections will not change."),
+        "Decline and return",
+      ),
+    );
+    return;
+  }
   modal(
     "Review access",
     submit(
@@ -149,7 +246,11 @@ function applicationDialog(action, id) {
       summary +
         hidden("store", account().id) +
         line("Store", account().name) +
-        accessOptions(app.scope) +
+        (req
+          ? line("Return to", app.redirect) +
+            hidden("scope", req.scope) +
+            line("Permission", appScope(req.scope))
+          : accessOptions(app.scope)) +
         field(
           "Access duration in days",
           "days",
@@ -160,21 +261,33 @@ function applicationDialog(action, id) {
           "Read access",
           "The application can view store details, order references, payment status and checkout links for invoices by ID.",
         ) +
-        (app.scope === "invoice"
+        ((req?.scope || app.scope) === "invoice"
           ? message(
               "Invoice creation",
-              "If selected, the application can also create invoices on behalf of this store.",
+              req
+                ? "The application can create invoices for this store."
+                : "If selected, the application can also create invoices on behalf of this store.",
             )
           : "") +
         proof(),
-      "Approve and get code",
+      req ? "Approve and return" : "Approve and get code",
     ),
   );
 }
 async function applicationSubmit(action, body, currentForm) {
   if (action === "approve-app") body.days = Number(body.days);
+  const app = data.apps.find((a) => a.id === body.id);
+  const redirect =
+    app?.redirect && (action === "approve-app" || action === "deny-app");
+  if (redirect) body.request = requestedAccess(app)?.raw;
   const result = await api(action, body);
   if (!currentForm()) return;
+  if (redirect) {
+    if (!result.redirect?.startsWith(app.redirect + "?"))
+      throw new Error("Invalid callback.");
+    location.replace(result.redirect);
+    return;
+  }
   if (action === "delete-app") {
     dialog.close();
     toast("Application removed");
@@ -191,6 +304,7 @@ async function applicationSubmit(action, body, currentForm) {
               ". Never send it in chat or email. Each code works once.",
         "warn",
       ) +
+        (register ? line("Client ID", result.id) : "") +
         "<label>" +
         (register ? "Server credential" : "Connection code") +
         '<textarea readonly autocomplete="off" spellcheck="false">' +

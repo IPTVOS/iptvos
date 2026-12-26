@@ -119,6 +119,7 @@ function toast(text) {
   toastTimer = setTimeout(() => (notice.hidden = true), 3700);
 }
 function login() {
+  if (data) pendingAuthorization = null;
   version++;
   till = null;
   data = null;

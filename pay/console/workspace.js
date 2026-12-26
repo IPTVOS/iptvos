@@ -1092,6 +1092,7 @@ async function workspaceAction(action, id) {
       break;
     case "register-app":
     case "delete-app":
+    case "deny-app":
     case "approve-app":
       applicationDialog(action, id);
       break;
@@ -1346,7 +1347,7 @@ async function workspaceSubmit(action, body, f, currentForm) {
     await rotationSubmit(action, body, currentForm);
     return true;
   }
-  if (["register-app", "delete-app", "approve-app"].includes(action)) {
+  if (["register-app", "delete-app", "approve-app", "deny-app"].includes(action)) {
     await applicationSubmit(action, body, currentForm);
     return true;
   }

@@ -99,6 +99,58 @@ scope also permits payment creation. Payment idempotency is scoped to the
 application within the store. App access never covers wallet or webhook
 management. Grants expire at most 90 days after owner approval.
 
+### OAuth authorization code
+
+Only confidential server applications with a registered callback use this
+flow. Manual applications continue to use `/v1/applications/exchange`.
+Both `Applications` and `MerchantAPI` must be enabled. Only expose the
+required paths through a trusted HTTPS proxy. Disable query, body and
+authorization header logging, including at the return endpoint.
+
+1. Register one exact HTTPS callback on the verified website origin.
+   Use a dedicated handler with a nonempty path (up to 512 characters
+   including origin). Use letters, digits, hyphens and underscores, with
+   optional dot-separated components. No port, query, fragment, encoded
+   characters, wildcard, open redirect or third-party script is allowed.
+2. Create an unpredictable single-use `state` and a fresh PKCE verifier
+   on the backend. Store both with the initiating session and expected
+   issuer. Use 32 random bytes encoded as unpadded base64url for each.
+   Send the browser to `GET /console/authorize` on the console origin.
+   Supply each of these query parameters exactly once.
+
+   | Parameter | Value |
+   | --- | --- |
+   | `response_type` | `code` |
+   | `client_id` | Registered client ID |
+   | `redirect_uri` | Exact registered URL |
+   | `scope` | `read` or `invoice` within the registered limit |
+   | `state` | 22–128 base64url characters without padding |
+   | `code_challenge_method` | `S256` |
+   | `code_challenge` | Unpadded base64url of the SHA-256 digest of the ASCII verifier |
+
+3. The store owner selects a store and reviews the requested permission.
+   Approval requires fresh authentication. The return query contains
+   `state`, `iss` (console origin) and either `code` or `error=access_denied`.
+   Verify the session, single-use state and exact expected issuer before
+   processing either result. Reject duplicate fields. Clear the query with
+   a redirect to a clean local URL. Invalid requests stay on 11Pay.
+4. Within two minutes, send `POST /v1/oauth/token` to the configured API
+   origin with HTTP Basic authentication (client ID and the complete
+   application credential). Use `application/x-www-form-urlencoded` with
+   `grant_type=authorization_code`, `code`, `redirect_uri` and `code_verifier`.
+   The verifier contains 43–128 unreserved ASCII characters. The response
+   contains `access_token`, `token_type` (`Bearer`), `scope`, `store` and
+   `expires_in` in seconds. Bind the grant to the returned store. Keep it
+   server-side. There is no refresh token. Repeating a successful exchange
+   with the same client, code and verifier invalidates the issued grant.
+   If delivery is uncertain, revoke in Applications and start over.
+5. To disconnect, send `POST /v1/oauth/revoke` with the same client
+   authentication and form encoding, including `token` and optionally
+   `token_type_hint=access_token`. An unknown or already revoked token
+   returns the same empty 200 response. The owner can also revoke in
+   Applications. Invalid client authentication returns 401, invalid forms
+   or grants return 400, and disabled endpoints return 404.
+
 ### Wallet rotation policy
 
 With the optional console policy `WalletRotation` enabled, `PUT /wallets`
