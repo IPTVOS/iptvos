@@ -34,6 +34,10 @@ func main() {
 		err = serve()
 	case a[0] == "import-syncinfo" && len(a) == 1:
 		err = importChains(dataDir(), os.Stdin, time.Now())
+	case a[0] == "compare-backup" && len(a) == 2:
+		err = compareBackup(env("PAY_SOURCE", "/source"), dataDir(), a[1], os.Stdout)
+	case a[0] == "import-recovery" && len(a) == 1:
+		err = importRecovery(dataDir(), os.Stdin, time.Now())
 	case a[0] == "verify-backup" && len(a) == 1:
 		err = verifyBackup(dataDir(), os.Stdout)
 	case a[0] == "ready" && len(a) == 1:
@@ -43,7 +47,7 @@ func main() {
 	case a[0] == "wallet-key" && len(a) == 2:
 		err = adminCommand("/admin/v1/stores/"+url.PathEscape(a[1])+"/wallet-key", nil, "wallet_key")
 	default:
-		err = errors.New("usage: iptvos-pay [ready | import-syncinfo | verify-backup | pair [note] | wallet-key <store id>]")
+		err = errors.New("usage: iptvos-pay [ready | import-syncinfo | verify-backup | compare-backup <archive-time> | import-recovery | pair [note] | wallet-key <store id>]")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "iptvos-pay:", err)

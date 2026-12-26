@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -131,17 +129,7 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	view["pending"] = c.pendingView(s, a)
 	view["canInvite"] = a.Role != "admin" || c.AllowSetup && c.Network == "mainnet"
 	if a.Role == "admin" {
-		var check struct {
-			Created  time.Time  `json:"created"`
-			Restored *time.Time `json:"restored"`
-		}
-		if raw, err := os.ReadFile(filepath.Join(dataDir(), "backup-check.json")); err == nil && json.Unmarshal(raw, &check) == nil && !check.Created.IsZero() {
-			view["backup"] = check
-		}
-		var audit backupAudit
-		if raw, err := os.ReadFile(filepath.Join(dataDir(), "backup-audit.json")); err == nil && json.Unmarshal(raw, &audit) == nil && !audit.Checked.IsZero() && !audit.Checked.After(s.now()) && audit.Moves >= 0 && audit.Moves <= audit.Stores && audit.Stores >= 0 && audit.Invoices >= 0 && audit.Orders >= 0 && audit.Pending >= 0 && audit.Encrypted >= 0 {
-			view["backupAudit"] = audit
-		}
+		backupView(view, dataDir(), s.now())
 		view["privateHooks"] = s.cfg.PrivateHooks
 		view["checkout"] = s.cfg.CheckoutURL
 		view["limit"] = max(1, c.MaxStores)

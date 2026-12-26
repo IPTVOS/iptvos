@@ -24,25 +24,45 @@ type backupAudit struct {
 }
 
 func verifyBackup(dir string, out io.Writer) error {
-	failure := errors.New("invalid or incomplete gateway snapshot")
+	release, err := holdBackup(dir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	var report backupAudit
+	if err := auditBackup(dir, &report); err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(report)
+}
+
+func holdBackup(dir string) (func(), error) {
 	for _, name := range []string{"journal", "secrets.json", "journal.lock", "console.json", "console-mainnet.json", "account-mail.json"} {
 		info, err := os.Lstat(filepath.Join(dir, name))
 		if os.IsNotExist(err) && name != "journal" && name != "secrets.json" {
 			continue
 		}
 		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-			return errors.New("missing or unsafe snapshot file")
+			return nil, errors.New("missing or unsafe snapshot file")
 		}
 	}
 	lock, err := os.Open(filepath.Join(dir, "journal.lock"))
-	if err == nil {
-		defer lock.Close()
-		if syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil {
-			return errors.New("snapshot is in use")
-		}
-	} else if !os.IsNotExist(err) {
-		return failure
+	if os.IsNotExist(err) {
+		return func() {}, nil
 	}
+	if err != nil {
+		return nil, errors.New("cannot open snapshot lock")
+	}
+	if syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil {
+		lock.Close()
+		return nil, errors.New("snapshot is in use")
+	}
+	return func() { lock.Close() }, nil
+}
+
+// The caller holds the snapshot lock until all comparisons finish.
+func auditBackup(dir string, report *backupAudit) error {
+	failure := errors.New("invalid or incomplete gateway snapshot")
 	raw, err := os.ReadFile(filepath.Join(dir, "secrets.json"))
 	var sec secrets
 	if err != nil || json.Unmarshal(raw, &sec) != nil || sec.AdminKey == "" || sec.Password == "" || sec.Hook == "" {
@@ -66,7 +86,7 @@ func verifyBackup(dir string, out io.Writer) error {
 		return errors.New("snapshot journal is damaged or truncated")
 	}
 	s := server{j: j, cfg: config{AdminKey: sec.AdminKey}}
-	report := backupAudit{Checked: time.Now().UTC()}
+	*report = backupAudit{Checked: time.Now().UTC()}
 	check := func(scope string, ciphertext []byte) bool {
 		box, err := s.box(scope)
 		if err != nil {
@@ -267,5 +287,5 @@ func verifyBackup(dir string, out io.Writer) error {
 	if len(indexed) != report.Invoices {
 		return failure
 	}
-	return json.NewEncoder(out).Encode(report)
+	return nil
 }
