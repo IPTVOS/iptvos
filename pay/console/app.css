@@ -710,8 +710,8 @@ dialog .total {
     width: auto;
   }
   .tablebar .row select {
-    max-width: 42%;
-    font-size: 14px;
+    flex: none;
+    min-width: max-content;
   }
 }
 @media (max-width: 550px) {
@@ -982,6 +982,10 @@ details summary {
   margin-top: 18px;
 }
 @media (max-width: 420px) {
+  .tablebar .row {
+    flex-direction: column;
+    align-items: stretch;
+  }
   .account-shortcut {
     display: none;
   }
