@@ -169,6 +169,10 @@ func (s *server) handler() http.Handler {
 	open("GET /healthz", func(*http.Request) (any, error) { return map[string]bool{"ok": true}, nil })
 	open("POST /v1/pair", s.pair)
 	open("POST /v1/applications/exchange", s.exchangeApplication)
+	// A panel needs identity and readiness, never the public wallet keys.
+	store("GET /v1/panel/store", func(_ *http.Request, st *payStore) (any, error) {
+		return map[string]any{"id": st.ID, "name": st.Name, "ready": len(st.Wallets) > 0 && !st.Paused && st.Move == nil}, nil
+	})
 	store("GET /v1/store", func(_ *http.Request, st *payStore) (any, error) { return s.view(st), nil })
 	owner("PUT /v1/wallets", s.putWallet)
 	owner("DELETE /v1/wallets/{coin}/{network}", s.dropWallet)

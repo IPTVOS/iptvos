@@ -609,3 +609,23 @@ func TestInstallerReadiness(t *testing.T) {
 		upstream.Close()
 	}
 }
+
+func TestPanelStore(t *testing.T) {
+	r := newRig(t)
+	key, owner := r.store("Example")
+	if code, v := r.call("GET", "/v1/panel/store", key, "", nil); code != 200 || v["ready"] != false || len(v) != 3 {
+		t.Fatal("unconfigured")
+	}
+	if code, _ := r.call("GET", "/v1/panel/store", owner, "", nil); code != 401 {
+		t.Fatal("wallet key")
+	}
+	r.call("PUT", "/v1/wallets", owner, "", map[string]string{"coin": "BTC", "network": "bitcoin", "key": zpub})
+	if code, v := r.call("GET", "/v1/panel/store", key, "", nil); code != 200 || v["ready"] != true || v["id"] == "" || len(v) != 3 {
+		t.Fatal("ready")
+	}
+	for _, scope := range []string{"panel", "read", "invoice"} {
+		if (integration{Scope: scope, Expires: time.Now().Add(time.Hour)}).allows("GET /v1/panel/store", time.Now()) != (scope == "panel") {
+			t.Fatal(scope)
+		}
+	}
+}

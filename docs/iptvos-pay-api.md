@@ -97,3 +97,11 @@ account in Wallets after all store invoices close. During a pending switch,
 new payments and wallet writes return 409 (`wallet_pending`). Existing
 payment lookups and matching payment retries remain available. Do not
 change Bitcart bindings outside 11Pay.
+
+### Panel connection check
+
+`GET /v1/panel/store` requires a payment key or a named panel grant. Read,
+invoice-only and wallet credentials cannot use it. The response contains
+only `id`, `name` and `ready`. Readiness requires an active store with a
+receiving wallet and no incomplete wallet change. This read creates no
+invoice, subscription or webhook and does not verify chain synchronization.
