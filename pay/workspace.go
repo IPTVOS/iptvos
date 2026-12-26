@@ -130,6 +130,7 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	view["canInvite"] = a.Role != "admin" || c.AllowSetup && c.Network == "mainnet"
 	if a.Role == "admin" {
 		backupView(view, dataDir(), s.now())
+		backupJobView(view, env("PAY_BACKUP_STATUS_DIR", "/run/11pay-backup"), s.now())
 		view["privateHooks"] = s.cfg.PrivateHooks
 		view["checkout"] = s.cfg.CheckoutURL
 		view["limit"] = max(1, c.MaxStores)
