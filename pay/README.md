@@ -338,6 +338,28 @@ authenticity, off-site retention, PostgreSQL, external service credentials,
 proxy rules or end-to-end recovery. Verify those independently on an
 isolated recovery host before any production restore.
 
+### Scheduled backup status
+
+**Backups** shows an optional operator report. Mount a dedicated directory
+read-only at `/run/11pay-backup` or set `PAY_BACKUP_STATUS_DIR`. The host
+worker replaces `status.json` atomically. The console has no job controls,
+repository address or storage credentials. Mount the directory so file
+replacement is visible. The gateway never needs access to the Docker socket.
+
+The report contains only `target` (`local`, `s3` or `unset` during setup),
+`state` (`running`, `failed`, `verified`), `phase`, and RFC 3339 timestamps
+`started`, `updated` and `lastVerified`. An absent prior success uses JSON
+null. Phases are `setup`, `capture`, `database`, `gateway`, `upload`,
+`restore`, `compare` and `complete`. The last successful check is host-wide
+and may refer to an earlier destination. A running job older than two hours
+or a report older than 36 hours appears overdue. Missing and invalid
+reports have separate warnings.
+
+Verified means the operator reports that the gateway files and PostgreSQL
+dump matched a read-back of the stored snapshot. It says nothing about
+replication, retention or the ability to start a complete installation.
+Test database recovery separately. The host configures the schedule.
+
 ### Compare two offline gateway copies
 
 Keep a trusted, stopped source snapshot from the same backup point. Restore

@@ -25,6 +25,11 @@ function requestedAccess(a) {
     ? req
     : null;
 }
+const callbackLine = (url) =>
+  '<div class="between line callback-line"><span class="muted">Return to</span><strong>' +
+  esc(url) +
+  "</strong></div>";
+
 function requestCard(enabled, choices) {
   if (!pendingAuthorization) return "";
   const a = data.apps.find(requestedAccess);
@@ -38,7 +43,7 @@ function requestCard(enabled, choices) {
   return card(
     "Connection request",
     line("Application", a.name) +
-      line("Return to", a.redirect) +
+      callbackLine(a.redirect) +
       line("Store", account().name) +
       line("Requested permission", appScope(pendingAuthorization.scope)) +
       (connected
@@ -232,7 +237,7 @@ function applicationDialog(action, id) {
         summary +
           hidden("store", account().id) +
           hidden("scope", req.scope) +
-          line("Return to", app.redirect) +
+          callbackLine(app.redirect) +
           message("No new access", "Existing connections will not change."),
         "Decline and return",
       ),
@@ -247,7 +252,7 @@ function applicationDialog(action, id) {
         hidden("store", account().id) +
         line("Store", account().name) +
         (req
-          ? line("Return to", app.redirect) +
+          ? callbackLine(app.redirect) +
             hidden("scope", req.scope) +
             line("Permission", appScope(req.scope))
           : accessOptions(app.scope)) +

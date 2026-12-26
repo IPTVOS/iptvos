@@ -726,7 +726,7 @@ dialog .total {
   }
   .metric .between {
     flex-direction: row-reverse;
-    justify-content: end;
+    justify-content: flex-end;
     gap: 9px;
   }
   .metric small {
@@ -1165,6 +1165,32 @@ table.recovery-counts {
   .recovery-label { display: inline; }
   .scroll td:has(.recovery-label) {
     white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+.job-summary { margin-bottom: 20px; }
+.job-summary .between { gap: 8px; flex-wrap: wrap; }
+.job-summary h2 { margin: 0; }
+.job-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 14px;
+  padding: 18px 0;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.job-stats strong { display: block; margin-top: 4px; }
+.job-summary p.hint { margin: 0; }
+
+@media (max-width: 550px) {
+  .section .line.callback-line, dialog .line.callback-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .line.callback-line > strong {
+    max-width: 100%;
+    text-align: left;
     overflow-wrap: anywhere;
   }
 }

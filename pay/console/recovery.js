@@ -103,6 +103,90 @@ function recoveryCell(label, value) {
     esc(value)
   );
 }
+function backupJobCard() {
+  const j = data.backupJob;
+  if (data.jobInvalid)
+    return message(
+      "Backup report rejected",
+      "Check the host worker and its status file.",
+      "warn",
+    );
+  if (!j)
+    return message(
+      "No scheduled backup report",
+      "Connect the host worker to see automatic runs here.",
+    );
+  const phases = {
+    setup: "Checking configuration",
+    capture: "Copying gateway files",
+    database: "Exporting PostgreSQL",
+    gateway: "Checking the gateway copy",
+    upload: "Writing the encrypted backup",
+    restore: "Reading back the backup",
+    compare: "Comparing restored files",
+    complete: "Read-back complete",
+  };
+  const [label, tone] = data.jobStale
+    ? ["Overdue", "failed"]
+    : {
+        running: ["Running", "confirming"],
+        verified: ["Verified", "paid"],
+        failed: ["Failed", "failed"],
+      }[j.state];
+  const target = {
+    s3: "S3-compatible storage",
+    local: "Local repository",
+    unset: "Not configured",
+  }[j.target];
+  return (
+    '<section class="card pad section job-summary"><div class="between"><h2>Scheduled backup</h2><span class="pill ' +
+    tone +
+    '">' +
+    label +
+    "</span></div>" +
+    '<div class="job-stats">' +
+    [
+      ["Destination", target],
+      ["Last update", stamp(j.updated)],
+      [
+        "Last verified on host",
+        j.lastVerified ? stamp(j.lastVerified) : "None recorded",
+      ],
+    ]
+      .map(
+        ([k, v]) =>
+          '<div><span class="muted">' +
+          k +
+          "</span><strong>" +
+          esc(v) +
+          "</strong></div>",
+      )
+      .join("") +
+    "</div>" +
+    (data.jobStale
+      ? message(
+          "Check the host timer",
+          "The last report is overdue. Check the service before relying on this backup.",
+          "warn",
+        )
+      : "") +
+    (j.state === "failed"
+      ? message(
+          "Backup failed",
+          phases[j.phase] +
+            ". Check the host before retrying. No older snapshot was removed.",
+          "warn",
+        )
+      : '<p class="hint">' +
+        esc(phases[j.phase]) +
+        (j.state === "verified"
+          ? " · Gateway files and PostgreSQL dump matched. Test database recovery separately."
+          : "") +
+        "</p>") +
+    "</section>"
+  );
+}
+
 function recoveryPage() {
   const rows = data.recoveries || [],
     latest = rows[0],
@@ -115,6 +199,7 @@ function recoveryPage() {
   const audit = data.backupAudit,
     operator = data.backup;
   return (
+    backupJobCard() +
     (data.recoveryInvalid
       ? message(
           "History unavailable",
