@@ -270,8 +270,8 @@ function subscriptionPage(st, plan) {
       line("Store", st.name) + line("Status", label) + line("Per month", cost) +
       (plan.until ? line(active ? "Paid through" : "Expired on", stamp(plan.until * 1000)) : "") +
       '<p class="hint">One store per subscription. There is no automatic charge. At expiry, new orders stop and existing invoices remain available.</p>'),
-    card(plan.pending ? "Renewal invoice" : "Monthly access",
-      '<p class="hint">Pay from your wallet on Bitcart Checkout. Each confirmed invoice adds one calendar month. Early renewal preserves remaining time.</p>' +
+    card(plan.pending ? (plan.until ? "Renewal invoice" : "First invoice") : "Monthly access",
+      '<p class="hint">Pay from your wallet on Bitcart Checkout. Each payment adds one calendar month after 11Pay verifies the full amount. Early renewal preserves remaining time.</p>' +
       actionRow(next, button("plan-check", "Check status"))),
   );
 }
