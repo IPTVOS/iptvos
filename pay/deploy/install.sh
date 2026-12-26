@@ -3,7 +3,7 @@
 # Running it again updates IPTV OS Pay and keeps all data.
 set -euo pipefail
 
-DOMAIN="" EMAIL="" COINS="btc,ltc,trx,eth,bnb" TESTNET=false DRY=false SKIP_DNS=false PRIVATE=false
+DOMAIN="" EMAIL="" COINS="btc,ltc" COINS_SET=false TESTNET=false DRY=false SKIP_DNS=false PRIVATE=false
 DIR=${PAY_DIR:-/opt/iptvos-pay/bitcart-docker}
 BITCART_REPO=https://github.com/bitcart/bitcart-docker
 PAY_REPO=https://github.com/IPTVOS/iptvos
@@ -12,7 +12,8 @@ PAY_REF=${PAY_REF:-main}
 usage() {
     cat <<'END'
 Usage: install.sh --domain pay.example.com --email you@example.com [options]
-  --coins LIST        btc,ltc,trx,eth,bnb (default: all of them)
+  --coins LIST        Default btc,ltc. Updates retain the existing list.
+                      API options: btc,ltc,trx,eth,bnb
   --testnet           Test coins instead of real money; Bitcoin and Litecoin only
   --private-webhooks  Allow webhooks to private addresses (panel in the same network)
   --skip-dns-check    Install before the DNS record works
@@ -28,7 +29,7 @@ while [ $# -gt 0 ]; do
     case $1 in
     --domain | --email | --coins)
         [ $# -ge 2 ] || die "$1 needs a value"
-        case $1 in --domain) DOMAIN=${2,,} ;; --email) EMAIL=$2 ;; --coins) COINS=${2,,} ;; esac
+        case $1 in --domain) DOMAIN=${2,,} ;; --email) EMAIL=$2 ;; --coins) COINS=${2,,}; COINS_SET=true ;; esac
         shift ;;
     --testnet) TESTNET=true ;;
     --private-webhooks) PRIVATE=true ;;
@@ -42,9 +43,16 @@ done
 
 [[ $DOMAIN =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || { usage >&2; die "give a domain like pay.example.com"; }
 [[ $EMAIL =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { usage >&2; die "give an email address"; }
-[[ $COINS =~ ^(btc|ltc|trx|eth|bnb)(,(btc|ltc|trx|eth|bnb))*$ ]] || die "coins: btc,ltc,trx,eth,bnb"
-# Bitcart has a test network for these two only. The others would stay on real money.
-if $TESTNET; then COINS=btc,ltc; fi
+valid_coins() {
+    [[ $1 =~ ^(btc|ltc|trx|eth|bnb)(,(btc|ltc|trx|eth|bnb))*$ ]]
+}
+valid_coins "$COINS" || die "coins: btc,ltc,trx,eth,bnb"
+if $TESTNET; then
+    if $COINS_SET && [[ $COINS != btc,ltc && $COINS != ltc,btc ]]; then
+        die "testnet needs BTC and LTC only. Omit --coins"
+    fi
+    COINS=btc,ltc
+fi
 
 # The plugin folder: our source, one service file, and the data folder.
 write_plugin() {
@@ -83,9 +91,43 @@ case $(uname -m) in x86_64 | aarch64 | arm64) ;; *) die "this processor is not s
 exec 9>/var/lock/iptvos-pay-install.lock
 flock -n 9 || die "another installation is running"
 
+# Read only the two generated fields. Do not source the plugin configuration.
+# Refuse ambiguous or missing settings before touching an existing installation.
+plugin="$DIR/compose/plugins/docker/iptvos-pay"
+component="$plugin/components/iptvos-pay.yml"
 UPDATE=false
-[ -f "$DIR/compose/plugins/docker/iptvos-pay/components/iptvos-pay.yml" ] && UPDATE=true
-if ! $UPDATE; then
+if [[ -e $component || -L $component ]]; then
+    UPDATE=true
+    [[ -f $component && ! -L $component ]] || die "invalid plugin configuration"
+    previous=$(awk '
+        /^[[:space:]]*PAY_COINS[[:space:]]*:/ {
+            if ($0 !~ /^      PAY_COINS: "[a-z,]+"$/ || coins++) exit 1
+            list = $2
+        }
+        /^[[:space:]]*PAY_TESTNET[[:space:]]*:/ {
+            if ($0 !~ /^      PAY_TESTNET: "(true|false)"$/ || networks++) exit 1
+            mode = $2
+        }
+        END {
+            if (coins != 1 || networks != 1) exit 1
+            gsub(/"/, "", list)
+            gsub(/"/, "", mode)
+            print mode, list
+        }
+    ' "$component") || die "cannot verify installed payment settings"
+    read -r previous_testnet previous_coins <<<"$previous"
+    valid_coins "$previous_coins" || die "unsupported installed coins"
+    [[ $TESTNET == "$previous_testnet" ]] || die "network mismatch. Use the original network settings"
+    if $TESTNET && [[ $previous_coins != btc,ltc ]]; then
+        die "invalid installed testnet coins"
+    fi
+    if $COINS_SET && [[ $COINS != "$previous_coins" ]]; then
+        die "coin list mismatch. Omit --coins to retain installed coins"
+    fi
+    COINS=$previous_coins
+elif [[ -e $plugin/data ]]; then
+    die "plugin data exists without payment settings. Restore the component before updating"
+else
     if [ -e /etc/profile.d/bitcart-env.sh ]; then
         die "Bitcart is already installed on this server. Use a fresh server"
     fi
@@ -135,7 +177,7 @@ if [ ! -d "$DIR/.git" ]; then
     git clone -q "$BITCART_REPO" "$DIR"
 fi
 say "Adding the plugin"
-write_plugin "$DIR/compose/plugins/docker/iptvos-pay" "$SRC"
+write_plugin "$plugin" "$SRC"
 
 # Only these settings are given to Bitcart. No lightning: it would need a hot wallet.
 export BITCART_HOST="bitcart.$DOMAIN" BITCART_CHECKOUT_HOST="checkout.$DOMAIN" BITCART_LETSENCRYPT_EMAIL="$EMAIL"

@@ -18,10 +18,13 @@ and one DNS record: `*.pay.example.com  A  <server address>`.
     git clone https://github.com/IPTVOS/iptvos && cd iptvos
     sudo pay/deploy/install.sh --domain pay.example.com --email you@example.com --coins btc,ltc
 
-Pass `--coins btc,ltc` explicitly for the mainnet console. The installer
-defaults to a broader set for API installations, which the mainnet console
-rejects. Extra daemon observations do not require enabling those coins in
-the gateway.
+New installations default to `btc,ltc`, the mainnet console configuration.
+Use the same network on every update, including `--testnet` on test servers.
+Omit `--coins` when updating to keep the installed list. A different list
+or a network mismatch stops the update before it replaces the plugin.
+If the generated configuration is missing or ambiguous, restore the matching
+component from backup first. A routine update cannot migrate payment networks.
+Extra daemon observations do not require enabling those coins in the gateway.
 
 The installer ends with an address and a one-time store provisioning code. `--testnet` uses test
 coins (Bitcoin and Litecoin only). [`deploy/cloud-init.yaml`](deploy/cloud-init.yaml)
