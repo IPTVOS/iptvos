@@ -13,21 +13,24 @@ import (
 // The operator supplies Bitcart /manage/syncinfo over stdin. Do not grant
 // server_management to the gateway or retain unfiltered daemon responses.
 type chainSample struct {
-	Currency  string `json:"currency"`
-	Running   *bool  `json:"running"`
-	Connected *bool  `json:"connected"`
-	Synced    *bool  `json:"synchronized"`
-	Height    *int64 `json:"blockchain_height"`
+	Currency     string `json:"currency"`
+	Running      *bool  `json:"running"`
+	Connected    *bool  `json:"connected"`
+	Synced       *bool  `json:"synchronized"`
+	Height       *int64 `json:"blockchain_height"`
+	ServerHeight *int64 `json:"server_height"`
 }
 type chainReport struct {
 	Imported time.Time     `json:"imported"`
 	Rows     []chainSample `json:"rows"`
 }
 type chainStatus struct {
-	Coin     string     `json:"coin"`
-	State    string     `json:"state"`
-	Imported *time.Time `json:"imported,omitempty"`
-	Height   *int64     `json:"height,omitempty"`
+	Coin         string     `json:"coin"`
+	State        string     `json:"state"`
+	Imported     *time.Time `json:"imported,omitempty"`
+	Height       *int64     `json:"height,omitempty"`
+	ServerHeight *int64     `json:"serverHeight,omitempty"`
+	MonitorOnly  bool       `json:"monitorOnly,omitempty"`
 }
 
 var errSyncReport = errors.New("invalid Bitcart sync report")
@@ -41,6 +44,12 @@ func readSync(r io.Reader, v any) error {
 	return nil
 }
 
+var monitoredChains = [...]string{"BTC", "LTC", "ETH", "TRX", "BNB", "MATIC"}
+
+func validHeight(value *int64) bool {
+	return value == nil || (*value >= 0 && *value <= 1<<53-1)
+}
+
 func acceptedChains(rows []chainSample) (map[string]chainSample, error) {
 	out := map[string]chainSample{}
 	for _, row := range rows {
@@ -49,11 +58,20 @@ func acceptedChains(rows []chainSample) (map[string]chainSample, error) {
 			row.Currency = "BTC"
 		case "LTC", "LITECOIN":
 			row.Currency = "LTC"
+		case "ETH", "TRX", "BNB", "MATIC":
+			row.Currency = strings.ToUpper(row.Currency)
+			// Bitcart's block processor starts at -1 before loading its first height.
+			if row.Height != nil && *row.Height == -1 {
+				row.Height = nil
+			}
 		default:
 			continue
 		}
-		if _, exists := out[row.Currency]; exists || row.Running == nil || row.Height != nil && (*row.Height < 0 || *row.Height > 1<<53-1) {
+		if _, exists := out[row.Currency]; exists || row.Running == nil || !validHeight(row.Height) || !validHeight(row.ServerHeight) {
 			return nil, errSyncReport
+		}
+		if !*row.Running || row.Connected != nil && !*row.Connected {
+			row.Height, row.ServerHeight, row.Synced = nil, nil, nil
 		}
 		out[row.Currency] = row
 	}
@@ -73,7 +91,7 @@ func importChains(dir string, input io.Reader, now time.Time) error {
 		return err
 	}
 	report := chainReport{Imported: now.UTC()}
-	for _, coin := range []string{"BTC", "LTC"} {
+	for _, coin := range monitoredChains {
 		if row, ok := selected[coin]; ok {
 			report.Rows = append(report.Rows, row)
 		}
@@ -122,26 +140,31 @@ func (s *server) chainHealth(dir string) []chainStatus {
 	now := s.now()
 	at, rows := readChains(dir, now)
 	out := []chainStatus{}
-	for _, coin := range []string{"BTC", "LTC"} {
-		if !s.cfg.Coins[strings.ToLower(coin)] {
+	for _, coin := range monitoredChains {
+		// Only BTC and LTC are console networks. Additional rows describe
+		// reported daemon observations, independent of API coin settings.
+		extra := coin != "BTC" && coin != "LTC"
+		row, reported := rows[coin]
+		if (extra && !reported) || (!extra && !s.cfg.Coins[strings.ToLower(coin)]) {
 			continue
 		}
-		status := chainStatus{Coin: coin, State: "No report"}
-		if row, ok := rows[coin]; ok {
+		status := chainStatus{Coin: coin, State: "No report", MonitorOnly: extra}
+		if reported {
 			status.Imported = &at
 			status.Height = row.Height
+			status.ServerHeight = row.ServerHeight
 			switch {
 			case now.Sub(at) >= 5*time.Minute:
 				status.State = "Stale"
 			case !*row.Running:
-				status.State = "Stopped"
+				status.State = "Unavailable"
 			case row.Connected == nil:
 				status.State = "Unknown"
 			case !*row.Connected:
 				status.State = "Disconnected"
 			case row.Synced == nil || row.Height == nil:
 				status.State = "Unknown"
-			case !*row.Synced || *row.Height == 0:
+			case !*row.Synced || *row.Height == 0 || row.ServerHeight != nil && *row.Height < *row.ServerHeight:
 				status.State = "Syncing"
 			default:
 				status.State = "Synced"
