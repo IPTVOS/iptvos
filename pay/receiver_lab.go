@@ -33,7 +33,8 @@ type receiverBinding struct {
 }
 
 type receiverBook struct {
-	mu, syncMu sync.Mutex
+	mu         sync.Mutex
+	refreshing map[string]*receiverRefresh
 	inventory  receiverInventory
 	verified   map[string]time.Time
 	journal    *journal
@@ -97,7 +98,7 @@ func openReceiverBook(path string, fresh bool) (*receiverBook, error) {
 		j.close()
 		return nil, errReceiverConfig
 	}
-	b := &receiverBook{journal: j, taken: map[string]bool{}, verified: map[string]time.Time{}}
+	b := &receiverBook{journal: j, taken: map[string]bool{}, verified: map[string]time.Time{}, refreshing: map[string]*receiverRefresh{}}
 	slots := map[string]string{}
 	hasInventory := j.get("inventory", &b.inventory)
 	if hasInventory {

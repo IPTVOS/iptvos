@@ -69,6 +69,14 @@ func TestReceiverInventory(t *testing.T) {
 	}
 	seedReceivers(t, b, c, "shop", pool[:2])
 	check(receiverCounts{Available: 2})
+	if err := b.syncInventory(t.Context(), newBitcart(""), "shop", "ETH", pool[:2]); err != errReceiverConfig {
+		t.Fatal("empty instance")
+	}
+	check(receiverCounts{Frozen: 2})
+	if _, _, err := b.reserve(order, c); err != errReceiverConfig {
+		t.Fatal("used previous instance")
+	}
+	seedReceivers(t, b, c, "shop", pool[:2])
 	alias := pool[0]
 	alias.ID = "alias"
 	for _, list := range [][]wallet{pool[:1], {alias}, {pool[2], pool[2]}} {
@@ -263,5 +271,80 @@ func TestReceiverRejectIncompleteInventory(t *testing.T) {
 	if other, err := openReceiverBook(path, false); err == nil {
 		other.journal.close()
 		t.Fatal("accepted damaged inventory")
+	}
+}
+
+func TestReceiverParallelRefresh(t *testing.T) {
+	for _, scenario := range []string{"retire-other", "retire-same", "claim-same-address", "different-addresses"} {
+		t.Run(scenario, func(t *testing.T) {
+			b, err := openReceiverBook(filepath.Join(t.TempDir(), "book"), true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.journal.close()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			c := newBitcart("https://fixture.invalid")
+			first := []wallet{labReceiver("ETH", 1)}
+			other := []wallet{labReceiver("ETH", 2)}
+			if scenario == "retire-other" {
+				seedReceivers(t, b, c, "two", other)
+			}
+			if scenario == "retire-same" {
+				seedReceivers(t, b, c, "one", first)
+			}
+			slow := labInventory(c, "one", first)
+			transport := slow.hc.Transport
+			started, release := make(chan struct{}), make(chan struct{})
+			slow.hc.Transport = inventoryTransport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/stores/one" {
+					close(started)
+					select {
+					case <-release:
+					case <-ctx.Done():
+					}
+				}
+				return transport.RoundTrip(r)
+			})
+			done := make(chan error, 1)
+			go func() { done <- b.syncInventory(ctx, slow, "one", "ETH", first) }()
+			select {
+			case <-started:
+			case <-ctx.Done():
+				t.Fatal("no refresh")
+			}
+			switch scenario {
+			case "retire-other", "retire-same":
+				store := "two"
+				if scenario == "retire-same" {
+					store = "one"
+				}
+				if err := b.syncInventory(ctx, c, store, "ETH", nil); err != nil {
+					t.Error(err)
+				}
+				if b.counts(store, "ETH") != (receiverCounts{Retired: 1}) {
+					t.Error("retirement blocked")
+				}
+			case "claim-same-address":
+				seedReceivers(t, b, c, "two", first)
+			default:
+				seedReceivers(t, b, c, "two", other)
+			}
+			close(release)
+			err = <-done
+			if scenario == "retire-same" || scenario == "claim-same-address" {
+				if err == nil || b.counts("one", "ETH").Available != 0 {
+					t.Fatal("stale response accepted")
+				}
+			} else if err != nil || b.counts("one", "ETH").Available != 1 {
+				t.Fatal("independent store failed")
+			}
+			if scenario == "retire-other" && b.counts("two", "ETH") != (receiverCounts{Retired: 1}) {
+				t.Fatal("lost retirement")
+			}
+			if scenario != "retire-same" && scenario != "retire-other" && b.counts("two", "ETH").Available != 1 {
+				t.Fatal("lost committed update")
+			}
+		})
 	}
 }

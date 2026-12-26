@@ -49,29 +49,20 @@ func receiverClient(client *bitcart) *bitcart {
 	return upstream
 }
 
-// Replace the operator's complete allowlist for one store and asset.
-// Removed slots remain tombstones. This verifies linkage, not ownership,
-// previous use or the completeness of a restored journal.
-func (b *receiverBook) syncInventory(ctx context.Context, client *bitcart, store, coin string, expected []wallet) error {
-	if !upstreamID.MatchString(store) || (coin != "ETH" && coin != "TRX") {
-		return errReceiverConfig
-	}
-	b.syncMu.Lock()
-	defer b.syncMu.Unlock()
-	scope := store + "/" + coin
-	b.mu.Lock()
-	delete(b.verified, scope)
-	current := b.inventory
-	b.mu.Unlock()
-	next := receiverInventory{Instance: hash(client.base), Slots: slices.Clone(current.Slots)}
-	if len(expected) > 256 || client.base == "" || current.Instance != "" && current.Instance != next.Instance {
-		return errReceiverConfig
+type receiverRefresh struct{ cancel context.CancelFunc }
+
+// Build against the latest committed snapshot. Another store can claim
+// the same wallet between our initial check and the final journal write.
+func (current receiverInventory) replace(instance, store, coin string, expected []wallet) (receiverInventory, error) {
+	next := receiverInventory{Instance: instance, Slots: slices.Clone(current.Slots)}
+	if len(expected) > 256 || current.Instance != "" && current.Instance != next.Instance {
+		return receiverInventory{}, errReceiverConfig
 	}
 	byID := map[string]receiverSlot{}
 	for _, w := range expected {
 		dest, err := receiverIdentity(w)
 		if err != nil || w.Coin != coin || byID[w.ID].Wallet != "" {
-			return errReceiverConfig
+			return receiverInventory{}, errReceiverConfig
 		}
 		byID[w.ID] = receiverSlot{Store: store, Coin: coin, Wallet: w.ID, Destination: dest}
 	}
@@ -81,7 +72,7 @@ func (b *receiverBook) syncInventory(ctx context.Context, client *bitcart, store
 		}
 		if candidate, ok := byID[s.Wallet]; ok {
 			if candidate != s {
-				return errReceiverConfig
+				return receiverInventory{}, errReceiverConfig
 			}
 			delete(byID, s.Wallet)
 		} else {
@@ -94,11 +85,45 @@ func (b *receiverBook) syncInventory(ctx context.Context, client *bitcart, store
 		}
 	}
 	if !next.valid() {
+		return receiverInventory{}, errReceiverConfig
+	}
+	return next, nil
+}
+
+// Replace the operator's complete allowlist for one store and asset.
+// Removed slots remain tombstones. This verifies linkage, not ownership,
+// previous use or the completeness of a restored journal.
+func (b *receiverBook) syncInventory(ctx context.Context, client *bitcart, store, coin string, expected []wallet) error {
+	if !upstreamID.MatchString(store) || (coin != "ETH" && coin != "TRX") {
 		return errReceiverConfig
 	}
+	scope := store + "/" + coin
 	expires := time.Now().Add(5 * time.Minute)
 	ctx, cancel := context.WithDeadline(ctx, expires)
 	defer cancel()
+	request := &receiverRefresh{cancel: cancel}
+	b.mu.Lock()
+	if old := b.refreshing[scope]; old != nil {
+		old.cancel()
+	}
+	b.refreshing[scope] = request
+	delete(b.verified, scope)
+	current := b.inventory
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.refreshing[scope] == request {
+			delete(b.refreshing, scope)
+		}
+	}()
+	if client == nil || client.base == "" || client.hc == nil {
+		return errReceiverConfig
+	}
+	instance := hash(client.base)
+	if _, err := current.replace(instance, store, coin, expected); err != nil {
+		return err
+	}
 	if len(expected) > 0 {
 		upstream := receiverClient(client)
 		ids, err := (&server{b: upstream}).remoteWallets(ctx, payStore{Bitcart: store})
@@ -125,8 +150,12 @@ func (b *receiverBook) syncInventory(ctx context.Context, client *bitcart, store
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if ctx.Err() != nil || !time.Now().Before(expires) {
+	if b.refreshing[scope] != request || ctx.Err() != nil || !time.Now().Before(expires) {
 		return errReceiverConfig
+	}
+	next, err := b.inventory.replace(instance, store, coin, expected)
+	if err != nil {
+		return err
 	}
 	if next.Instance != b.inventory.Instance || !slices.Equal(next.Slots, b.inventory.Slots) {
 		if err := b.journal.put("inventory", next); err != nil {
