@@ -91,6 +91,9 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	view["security"] = map[string]bool{"password": len(sec.Verifier) > 0, "otp": len(sec.Factor) > 0}
 	m, _ := c.member(s, principal.Name)
 	view["access"] = m.Access
+	if m.Access == "owner" && a.Role == "merchant" && s.metered(a.Store) && len(view["stores"].([]map[string]any)) == 1 {
+		view["plan"] = s.plan(a.Store).view(s, true)
+	}
 	if teamAccess(m.Access) {
 		for _, store := range view["stores"].([]map[string]any) {
 			delete(store, "hooks")

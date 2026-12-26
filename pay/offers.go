@@ -55,7 +55,7 @@ func (c *console) offer(s *server, st payStore, r *http.Request) (any, error) {
 		return nil, s.j.put(prefix+in.ID, nil)
 	}
 	x, ok := st.item(in.Product)
-	if !ok || x.Archived || st.Paused || st.Bitcart == "" || len(st.Wallets) == 0 || x.Revision != in.Revision {
+	if !ok || x.Archived || st.Paused || !s.canInvoice(st.ID) || st.Bitcart == "" || len(st.Wallets) == 0 || x.Revision != in.Revision {
 		return nil, errNotFound
 	}
 	if _, _, err := st.quote(x.ID, "", s.now(), in.Quantity); err != nil {
@@ -138,7 +138,7 @@ func (s *server) buyer(r *http.Request) (any, error) {
 		return out, nil
 	}
 	x, ok := st.item(o.Product)
-	if !ok || st.Paused || x.Archived || x.Revision != o.Revision || o.Currency != st.Currency {
+	if !ok || st.Paused || !s.canInvoice(st.ID) || x.Archived || x.Revision != o.Revision || o.Currency != st.Currency {
 		return nil, errNotFound
 	}
 	code := strings.ToUpper(strings.TrimSpace(in.Discount))

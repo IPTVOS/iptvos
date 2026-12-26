@@ -32,6 +32,8 @@ type config struct {
 }
 
 type server struct {
+	collector      string
+	planWriters    sync.Map
 	console        *console
 	cfg            config
 	j              *journal
@@ -184,7 +186,7 @@ func (s *server) handler() http.Handler {
 		return map[string]bool{"matches": matches}, nil
 	})
 	store("GET /v1/panel/store", func(_ *http.Request, st *payStore) (any, error) {
-		return map[string]any{"id": st.ID, "name": st.Name, "ready": len(st.Wallets) > 0 && !st.Paused && st.Move == nil}, nil
+		return map[string]any{"id": st.ID, "name": st.Name, "ready": len(st.Wallets) > 0 && !st.Paused && st.Move == nil && s.canInvoice(st.ID)}, nil
 	})
 	store("GET /v1/store", func(_ *http.Request, st *payStore) (any, error) { return s.view(st), nil })
 	owner("PUT /v1/wallets", s.putWallet)
@@ -594,6 +596,9 @@ func (s *server) dropWallet(r *http.Request, st *payStore) (any, error) {
 		if len(next) == len(st.Wallets) {
 			return errNotFound
 		}
+		if st.ID == s.collector && len(next) == 0 {
+			return bad("collector_wallet", "Keep at least one receiving wallet on the hosted billing store.")
+		}
 		return s.setWallets(r.Context(), st, next)
 	})
 }
@@ -684,6 +689,9 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 	if err := s.checkFunding(st); err != nil {
 		return nil, err
 	}
+	if !s.canInvoice(st.ID) {
+		return nil, errPlanInactive
+	}
 	// Checked after the replay: a paused store still gets its open payments.
 	if st.Paused {
 		return nil, &apiErr{http.StatusPaymentRequired, "store_paused", "This store cannot take new payments. Check the subscription"}
@@ -720,7 +728,7 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 	// putIndexed atomically replaces this intent with the final invoice ID.
 	created := s.now().Unix()
 	freshIntent := false
-	if strings.HasPrefix(idem, "console/") || (s.console != nil && s.console.WalletRotation) {
+	if strings.HasPrefix(idem, "console/") || (st.ID == s.collector && strings.HasPrefix(idem, "hosted/")) || (s.console != nil && s.console.WalletRotation) {
 		var intent paymentIntent
 		if s.j.get(k, &intent) {
 			if intent.Request != h {

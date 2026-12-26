@@ -65,7 +65,7 @@ func verifyBackup(dir string, out io.Writer) error {
 	if j.replay(f, true) != nil {
 		return errors.New("snapshot journal is damaged or truncated")
 	}
-	s := server{cfg: config{AdminKey: sec.AdminKey}}
+	s := server{j: j, cfg: config{AdminKey: sec.AdminKey}}
 	report := backupAudit{Checked: time.Now().UTC()}
 	check := func(scope string, ciphertext []byte) bool {
 		box, err := s.box(scope)
@@ -79,10 +79,56 @@ func verifyBackup(dir string, out io.Writer) error {
 		report.Encrypted++
 		return true
 	}
+	if _, exists := j.m[hostMarker]; exists {
+		var collector payStore
+		if !j.get(hostMarker, &s.collector) || s.collector == "" || !j.get("store/"+s.collector, &collector) || collector.ID != s.collector || collector.Currency != "EUR" || collector.Parent != "" || collector.Bitcart == "" || len(collector.Wallets) == 0 {
+			return failure
+		}
+	}
 	indexed := map[string]bool{}
+	allocated := map[string]bool{}
+	reserved := map[string]bool{}
 	for k := range j.m {
 		prefix, id, _ := strings.Cut(k, "/")
 		switch prefix {
+		case "plan":
+			var p subscription
+			if !s.metered(id) || id == "" || j.m["store/"+id] == nil || !j.get(k, &p) || p.Store != id || p.Revision <= 0 {
+				return failure
+			}
+			if (p.LastInvoice == "") != p.Until.IsZero() || !p.Until.IsZero() && (p.Anchor < 1 || p.Anchor > 31) {
+				return failure
+			}
+			if p.Pending != "" {
+				if reserved[p.Pending] || !strings.HasPrefix(p.Pending, "sub-") {
+					return failure
+				}
+				reserved[p.Pending] = true
+				if invoice, _, ok := p.invoice(&s); ok {
+					if allocated[invoice] {
+						return failure
+					}
+					allocated[invoice] = true
+				} else {
+					var idx string
+					if p.Review || j.get("order/"+s.collector+"/"+hash("hosted/"+p.Pending), &idx) {
+						return failure
+					}
+				}
+			} else if p.Review {
+				return failure
+			}
+			for _, invoice := range []string{p.LastInvoice, p.ClosedReview} {
+				if invoice == "" {
+					continue
+				}
+				var rec payRecord
+				if allocated[invoice] || !j.get("pay/"+invoice, &rec) || reserved[rec.Order] || rec.Store != s.collector || rec.Currency != "EUR" || !sameAmount(rec.Amount, hostedPrice) || !strings.HasPrefix(rec.Order, "sub-") {
+					return failure
+				}
+				allocated[invoice] = true
+				reserved[rec.Order] = true
+			}
 		case "store":
 			var st payStore
 			if id == "" || !j.get(k, &st) || st.ID != id || !currencyRe.MatchString(st.Currency) {

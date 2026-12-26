@@ -237,7 +237,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, err
 	}
 	switch action {
-	case "replace-wallet", "recover-wallet", "register-app", "delete-app", "approve-app", "remove-file", "upload", "file-link", "revoke-download", "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
+	case "plan-close", "plan-invoice", "replace-wallet", "recover-wallet", "register-app", "delete-app", "approve-app", "remove-file", "upload", "file-link", "revoke-download", "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -247,6 +247,13 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		}()
 	}
 	switch action {
+	case "plan-close":
+		return c.closeReview(s, principal, r)
+	case "plan-invoice", "plan-check":
+		if m.Access != "owner" || user.Role != "merchant" {
+			return nil, errNotFound
+		}
+		return s.hostedAction(r, user.Store)
 	case "register-app", "delete-app", "approve-app":
 		return c.manageApplication(s, principal, user.Store, r)
 	case "claim-view", "claim-link", "claim-revoke":
@@ -560,6 +567,15 @@ func (s *server) overview(user operator) any {
 			wallets = append(wallets, map[string]string{"coin": w.Coin, "network": w.Network, "fingerprint": hash(w.Key)[:12]})
 		}
 		stores = append(stores, map[string]any{"id": st.ID, "name": st.Name, "currency": st.Currency, "paused": st.Paused, "created": st.Created, "wallets": wallets, "smtp": st.Settings.MailHost != "", "hooks": len(st.Hooks)})
+		if s.metered(st.ID) {
+			p := s.plan(st.ID)
+			stores[len(stores)-1]["subscription"] = p.view(s, false)
+			if user.Role == "admin" && p.Review {
+				if id, _, ok := p.invoice(s); ok {
+					stores[len(stores)-1]["reviewInvoice"] = id
+				}
+			}
+		}
 	}
 	rows := []consoleRow{}
 	for _, k := range s.j.list("pay/") {
