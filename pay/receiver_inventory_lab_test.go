@@ -93,6 +93,7 @@ func TestReceiverInventory(t *testing.T) {
 	check(receiverCounts{Available: 1, Held: 1})
 	seedReceivers(t, b, c, "shop", pool[2:])
 	check(receiverCounts{Retired: 1, Held: 1, Available: 1})
+	history := labHistory(t, b)
 	if err := b.journal.close(); err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +102,9 @@ func TestReceiverInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.journal.close()
+	if err := b.reconcileReplay(history); err != nil {
+		t.Fatal(err)
+	}
 	check(receiverCounts{Held: 1, Retired: 1, Frozen: 1})
 	order.Reference = "second"
 	if _, _, err := b.reserve(order, c); err != errReceiverConfig {

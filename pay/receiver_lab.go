@@ -33,12 +33,13 @@ type receiverBinding struct {
 }
 
 type receiverBook struct {
-	mu         sync.Mutex
-	refreshing map[string]*receiverRefresh
-	inventory  receiverInventory
-	verified   map[string]time.Time
-	journal    *journal
-	taken      map[string]bool
+	replayLocked bool
+	mu           sync.Mutex
+	refreshing   map[string]*receiverRefresh
+	inventory    receiverInventory
+	verified     map[string]time.Time
+	journal      *journal
+	taken        map[string]bool
 }
 
 func receiverIdentity(w wallet) (string, error) {
@@ -98,7 +99,7 @@ func openReceiverBook(path string, fresh bool) (*receiverBook, error) {
 		j.close()
 		return nil, errReceiverConfig
 	}
-	b := &receiverBook{journal: j, taken: map[string]bool{}, verified: map[string]time.Time{}, refreshing: map[string]*receiverRefresh{}}
+	b := &receiverBook{replayLocked: !fresh, journal: j, taken: map[string]bool{}, verified: map[string]time.Time{}, refreshing: map[string]*receiverRefresh{}}
 	slots := map[string]string{}
 	hasInventory := j.get("inventory", &b.inventory)
 	if hasInventory {
@@ -138,11 +139,63 @@ func openReceiverBook(path string, fresh bool) (*receiverBook, error) {
 	return b, nil
 }
 
+// A separate, current ledger must account for every slot (including
+// retired wallets) and every reservation (including ambiguous submissions).
+// This lab checks equality only. It has no trusted history provider and
+// cannot establish freshness if the evidence itself was rolled back.
+type receiverHistory struct {
+	Instance string
+	Slots    map[string]receiverSlot    // wallet ID
+	Bindings map[string]receiverBinding // order digest
+}
+
+// A restored copy is indistinguishable from an ordinary restart. Keep
+// both frozen until a complete comparison succeeds. No persisted lease
+// is restored and a fresh inventory check is still required.
+func (b *receiverBook) reconcileReplay(history receiverHistory) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.replayLocked || !txID.MatchString(history.Instance) ||
+		(b.inventory.Instance != "" && history.Instance != b.inventory.Instance) ||
+		history.Slots == nil || history.Bindings == nil || len(history.Slots) != len(b.inventory.Slots) {
+		return errReceiverHold
+	}
+	for _, slot := range b.inventory.Slots {
+		if history.Slots[slot.Wallet] != slot {
+			return errReceiverHold
+		}
+	}
+	keys := b.journal.list("receiver/")
+	if len(keys) != len(history.Bindings) {
+		return errReceiverHold
+	}
+	for _, k := range keys {
+		var v receiverBinding
+		if !b.journal.get(k, &v) || history.Bindings[v.Order] != v {
+			return errReceiverHold
+		}
+	}
+	// A stop before the first refresh leaves only the version record.
+	// Require explicit empty evidence and persist its instance before use.
+	if b.inventory.Instance == "" {
+		initial := receiverInventory{Instance: history.Instance}
+		if err := b.journal.put("inventory", initial); err != nil {
+			return err
+		}
+		b.inventory = initial
+	}
+	b.replayLocked = false
+	return nil
+}
+
 // Exactly one call may submit the first request. A timeout, expiry or a
 // partial payment never releases an address. A retry may only read by ID.
 func (b *receiverBook) reserve(o receiverOrder, client *bitcart) (receiverBinding, bool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.replayLocked {
+		return receiverBinding{}, false, errReceiverHold
+	}
 	if hash(client.base) != b.inventory.Instance || !upstreamID.MatchString(o.Store) || !upstreamID.MatchString(o.Reference) ||
 		!currencyRe.MatchString(o.Currency) || !validPrice(o.Amount) || (o.Coin != "ETH" && o.Coin != "TRX") {
 		return receiverBinding{}, false, errReceiverConfig

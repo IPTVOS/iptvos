@@ -69,6 +69,7 @@ func TestReceiverIsolation(t *testing.T) {
 			if successes.Load() != 32 {
 				t.Fatal("incorrect inventory count")
 			}
+			history := labHistory(t, book)
 			if err := book.journal.close(); err != nil {
 				t.Fatal(err)
 			}
@@ -77,6 +78,9 @@ func TestReceiverIsolation(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer book.journal.close()
+			if err := book.reconcileReplay(history); err != nil {
+				t.Fatal(err)
+			}
 			seedReceivers(t, book, client, "shop0", pool[:8])
 			if _, _, err := book.reserve(receiverOrder{"shop0", "new", coin, "EUR", "1"}, client); err != errReceiverEmpty {
 				t.Fatal("inventory reused after restart")
@@ -159,6 +163,7 @@ func TestReceiverInvoice(t *testing.T) {
 			if id, err := book.create(ctx, client, o); err != nil || id != "invoice" {
 				t.Fatal("initial reservation", err)
 			}
+			history := labHistory(t, book)
 			if err := book.journal.close(); err != nil {
 				t.Fatal(err)
 			}
@@ -167,6 +172,12 @@ func TestReceiverInvoice(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer book.journal.close()
+			if id, err := book.create(ctx, client, o); err != errReceiverHold || id != "" {
+				t.Fatal("returned invoice before reconciliation")
+			}
+			if err := book.reconcileReplay(history); err != nil {
+				t.Fatal(err)
+			}
 			if id, err := book.create(ctx, client, o); err != nil || id != "invoice" {
 				t.Fatal("replay", err)
 			}

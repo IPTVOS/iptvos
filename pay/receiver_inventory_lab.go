@@ -103,6 +103,10 @@ func (b *receiverBook) syncInventory(ctx context.Context, client *bitcart, store
 	defer cancel()
 	request := &receiverRefresh{cancel: cancel}
 	b.mu.Lock()
+	if b.replayLocked {
+		b.mu.Unlock()
+		return errReceiverHold
+	}
 	if old := b.refreshing[scope]; old != nil {
 		old.cancel()
 	}
