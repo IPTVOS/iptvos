@@ -27,6 +27,7 @@ type refundRecord struct {
 	Requested, Recorded                                  time.Time
 }
 type merchantSettings struct {
+	Brand                                  string
 	Confirmations                          int
 	HideFee, StayOnCheckout                bool
 	Logo, Support, Email, MailHost, Sender string
@@ -358,11 +359,11 @@ func (s *server) settings(st payStore, r *http.Request) (any, error) {
 		return nil, bad("wallet", "Connect your first wallet before configuring Bitcart.")
 	}
 	var in struct {
-		Name, Logo, Support, Email, Host, Sender, User, Password string
-		Confirmations                                            *int
-		HideFee, StayOnCheckout                                  bool
-		Expiration, Port                                         int
-		Dark, Remove                                             bool
+		Name, Brand, Logo, Support, Email, Host, Sender, User, Password string
+		Confirmations                                                   *int
+		HideFee, StayOnCheckout                                         bool
+		Expiration, Port                                                int
+		Dark, Remove                                                    bool
 	}
 	if err := decodeConsole(r, &in); err != nil {
 		return nil, err
@@ -404,11 +405,14 @@ func (s *server) settings(st payStore, r *http.Request) (any, error) {
 			if len(in.Name) > 100 || in.Name == "" || in.Expiration < 5 || in.Expiration > 1440 || in.Email != "" && !validContact(in.Email) {
 				return bad("settings", "Check store name, expiration and contact email.")
 			}
-			for _, link := range []string{in.Logo, in.Support} {
-				if link != "" && (!webURL(link) || !strings.HasPrefix(link, "https://")) {
-					return bad("link", "Use HTTPS links.")
-				}
+			if in.Support != "" && (!webURL(in.Support) || !strings.HasPrefix(in.Support, "https://")) {
+				return bad("link", "Use HTTPS links.")
 			}
+			brand, logo, err := s.resolveLogo(in.Brand, in.Logo, in.Dark, *cfg)
+			if err != nil {
+				return err
+			}
+			cfg.Brand = brand
 			if in.Confirmations != nil {
 				if *in.Confirmations < 1 || *in.Confirmations > 10 {
 					return bad("confirmations", "Choose between 1 and 10 confirmations.")
@@ -424,7 +428,7 @@ func (s *server) settings(st payStore, r *http.Request) (any, error) {
 				return err
 			}
 			// Bitcart replaces this nested object. Preserve fields outside this form.
-			for name, value := range map[string]any{"custom_logo_link": in.Logo, "support_url": in.Support, "support_email": in.Email, "use_dark_mode": in.Dark, "expiration": in.Expiration, "transaction_speed": max(1, cfg.Confirmations), "show_recommended_fee": !cfg.HideFee, "auto_redirect": !cfg.StayOnCheckout, "email_required": false, "allow_anonymous_invoice_creation": false, "pos_screen_enabled": false} {
+			for name, value := range map[string]any{"custom_logo_link": logo, "support_url": in.Support, "support_email": in.Email, "use_dark_mode": in.Dark, "expiration": in.Expiration, "transaction_speed": max(1, cfg.Confirmations), "show_recommended_fee": !cfg.HideFee, "auto_redirect": !cfg.StayOnCheckout, "email_required": false, "allow_anonymous_invoice_creation": false, "pos_screen_enabled": false} {
 				raw, err := json.Marshal(value)
 				if err != nil {
 					return err

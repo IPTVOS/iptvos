@@ -465,11 +465,13 @@ function workspacePage(k) {
       );
     case "reports":
       return reportPage();
-    case "settings":
+    case "settings": {
+      const brand = cfg.Brand || (cfg.Logo ? "custom" : "bitcart");
       return grid(
         card(
           "Store profile",
-          line("Store ID", st.id) +
+          checkoutPreview(st.currency) +
+            line("Store ID", st.id) +
             line("Invoice currency", st.currency) +
             line("Status", st.paused ? "Paused" : "Active") +
             line("Created", stamp(st.created)) +
@@ -484,11 +486,16 @@ function workspacePage(k) {
           submit(
             "settings",
             field("Store name", "name", st.name, 'required maxlength="100"') +
+              `<label>Checkout logo<select name="brand">
+                <option value="11pay" ${brand === "11pay" ? "selected" : ""}>11Pay</option>
+                <option value="custom" ${brand === "custom" ? "selected" : ""}>My own logo</option>
+                <option value="bitcart" ${brand === "bitcart" ? "selected" : ""}>Bitcart</option>
+              </select></label>` +
               field(
                 "Logo URL",
                 "logo",
                 cfg.Logo,
-                'type="url" placeholder="https://"',
+                'type="url" maxlength="1999" pattern="https://.+" placeholder="https://example.com/logo.svg"',
               ) +
               field("Support URL", "support", cfg.Support, 'type="url"') +
               field("Support email", "email", cfg.Email, 'type="email"') +
@@ -506,11 +513,12 @@ function workspacePage(k) {
               ) +
               `<label class="row"><input name="hideFee" type="checkbox" class="check" ${cfg.HideFee ? "checked" : ""}>Hide the recommended network fee</label>
               <label class="row"><input name="stayOnCheckout" type="checkbox" class="check" ${cfg.StayOnCheckout ? "checked" : ""}>Stay on checkout after payment</label>` +
-              `<label class="row"><input name="dark" type="checkbox" class="check" ${cfg.Dark ? "checked" : ""}>Dark checkout theme</label>`,
+              `<label class="row"><input name="dark" type="checkbox" class="check" ${cfg.Dark ? "checked" : ""}>Use a logo for dark backgrounds</label>`,
             "Save checkout settings",
           ),
         ),
       );
+    }
     case "email": {
       const hosts = data.smtpHosts || [];
       return (
@@ -680,7 +688,54 @@ function workspacePage(k) {
   }
   return "";
 }
+function checkoutPreview(currency) {
+  return `<div class="checkout-demo" aria-label="Checkout preview">
+    <div class="demo-head"><strong>Checkout preview</strong><span>Sample invoice</span></div>
+    <div class="demo-invoice">
+      <div class="demo-head">
+        <img id="demo-logo" alt="11Pay" width="92" height="39">
+        <strong id="demo-brand"></strong>
+        <span id="demo-time"></span>
+      </div>
+      <p>Pay <strong id="demo-shop"></strong></p>
+      <div class="demo-total">25.00 <small>${esc(currency)}</small></div>
+    </div>
+    <p class="hint" id="demo-caption"></p>
+  </div>`;
+}
+
+function previewBranding() {
+  const form = $("#settings");
+  if (!form) return;
+  const { brand, logo, dark, expiration } = form.elements;
+  const show = () => {
+    const custom = brand.value === "custom";
+    const builtin = brand.value === "11pay";
+    logo.closest("label").hidden = !custom;
+    logo.required = custom;
+    logo.disabled = !custom;
+    dark.closest("label").hidden = brand.value === "bitcart";
+    $(".demo-invoice").classList.toggle("night", dark.checked && brand.value !== "bitcart");
+    const img = $("#demo-logo");
+    img.hidden = !builtin;
+    if (builtin) {
+      const src = dark.checked ? "/console/brand/11pay-dark.svg" : "/console/brand/11pay.svg";
+      if (img.getAttribute("src") !== src) img.src = src;
+    }
+    $("#demo-brand").hidden = builtin;
+    $("#demo-brand").textContent = custom ? "Your logo" : "Bitcart";
+    $("#demo-shop").textContent = form.elements.namedItem("name").value.trim() || "Your store";
+    $("#demo-time").textContent = expiration.validity.valid ? expiration.value + " min" : "—";
+    $("#demo-caption").textContent = custom
+      ? "External images are hidden in this preview. Choose the background that suits your logo."
+      : "Buyers choose their checkout theme. This preview shows the logo background.";
+  };
+  form.addEventListener("input", show);
+  show();
+}
+
 async function loadWorkspace(k) {
+  if (k === "settings") return previewBranding();
   if (k === "reports") return showReport({});
   if (k === "rates" || k === "wallets") return loadFinance(k);
   const dest = $("#sessions") || $("#system");

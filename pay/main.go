@@ -97,6 +97,10 @@ func (s *secrets) save() error {
 func serve() error {
 	cfg := config{HookURL: strings.TrimRight(env("PAY_HOOK_URL", "http://iptvos-pay:8080"), "/"), CheckoutURL: strings.TrimRight(env("PAY_CHECKOUT_URL", ""), "/"),
 		Coins: map[string]bool{}, PrivateHooks: env("PAY_PRIVATE_WEBHOOKS", "") == "true"}
+	cfg.PublicOrigin = strings.TrimRight(env("PAY_PUBLIC_ORIGIN", ""), "/")
+	if cfg.PublicOrigin != "" && !validBrandOrigin(cfg.PublicOrigin) {
+		return errors.New("PAY_PUBLIC_ORIGIN must be an HTTPS origin")
+	}
 	if !webURL(cfg.HookURL) || !webURL(cfg.CheckoutURL) {
 		return errors.New("set PAY_CHECKOUT_URL")
 	}

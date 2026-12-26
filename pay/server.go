@@ -24,6 +24,7 @@ import (
 )
 
 type config struct {
+	PublicOrigin string // Public API host for checkout artwork
 	HookURL      string // where Bitcart reaches this service, inside the Docker network
 	CheckoutURL  string // https://pay.example.com: the buyer's page
 	AdminKey     string // creates pairing codes, pauses stores
@@ -145,6 +146,7 @@ func hash(s string) string {
 
 func (s *server) handler() http.Handler {
 	m := http.NewServeMux()
+	mountBrand(m)
 	if s.console != nil {
 		s.console.mount(s, m)
 	}
@@ -561,8 +563,13 @@ func (s *server) setWallets(ctx context.Context, st *payStore, ws []wallet) erro
 		var b struct {
 			ID string `json:"id"`
 		}
+		logo := s.logoURL(false)
+		if logo != "" {
+			st.Settings.Brand = brandPay
+		}
 		err = s.b.do(ctx, http.MethodPost, "/stores", map[string]any{"name": st.Name, "default_currency": st.Currency, "wallets": ids,
 			"checkout_settings": map[string]any{
+				"custom_logo_link":  logo,
 				"transaction_speed": 1, // a payment counts after one confirmation, not when it is only seen
 				"email_required":    false, "allow_anonymous_invoice_creation": false, "pos_screen_enabled": false,
 			}}, &b)

@@ -1221,3 +1221,64 @@ table.recovery-counts {
   border-top: 1px solid var(--line);
   padding-top: 12px;
 }
+
+/* A sample invoice stays local, even when the merchant enters a logo URL. */
+.checkout-demo {
+  padding: 16px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.demo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.demo-head > span {
+  color: var(--dim);
+  font-size: 12px;
+}
+.demo-invoice {
+  background: white;
+  color: var(--ink);
+  border-radius: 14px;
+  margin: 16px auto;
+  max-width: 370px;
+  padding: 20px;
+  box-shadow: 0 6px 18px #16274312;
+}
+.demo-invoice.night {
+  color: #f5f7ff;
+  background: #121c33;
+}
+.demo-invoice p {
+  color: inherit;
+  margin: 20px 0 4px;
+  font-size: 14px;
+}
+#demo-brand {
+  font-size: 20px;
+  line-height: 39px;
+}
+#demo-time {
+  color: inherit;
+  border: 1px solid #8193b287;
+  font-variant-numeric: tabular-nums;
+  padding: 6px 10px;
+  border-radius: 40px;
+}
+.demo-total {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.demo-total small {
+  display: inline;
+  font-size: 14px;
+  color: inherit;
+}
+#settings [hidden], .demo-invoice [hidden] {display:none}

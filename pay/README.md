@@ -68,6 +68,29 @@ The API is in [`docs/iptvos-pay-api.md`](../docs/iptvos-pay-api.md).
 MIT, see [LICENSE](LICENSE). It covers this folder. The rest of the repository
 keeps its own licence, and the IPTV OS name and logo are not part of either.
 
+## Checkout branding
+
+When a store connects its first receiving wallet, Pay sends Bitcart a
+public 11Pay logo URL. Bitcart still hosts the invoice, renders payment
+methods and handles the payment. Checkout links and refund paths are
+unchanged. No existing store is rewritten on upgrade.
+
+Under **Store settings → Checkout & branding**, choose **11Pay**,
+**My own logo** or **Bitcart**. A custom logo must have a public HTTPS
+URL. Use a static image URL without credentials. Buyers' browsers will
+request it from that host. The preview never requests an external image.
+**Use a logo for dark backgrounds** chooses the logo background. Buyers
+control their checkout theme. Save to send the selection to Bitcart.
+
+The installer sets `PAY_PUBLIC_ORIGIN` to the HTTPS API origin. A manual
+installation can use the console's configured HTTPS origin instead.
+If neither is set, new stores keep Bitcart's native branding. Publish
+`/console/brand/11pay.svg` and `/console/brand/11pay-dark.svg` on the
+chosen origin without a login challenge, even when the console is off.
+Check both routes from the buyer network. These paths serve static
+artwork only. After an origin change, save the store settings again to
+replace the old logo address in Bitcart.
+
 ## Optional testnet console
 
 Testnet installs can serve an operator and merchant console at `/console/` on the HTTPS Pay API host. The console is off unless both `PAY_TESTNET=true` and a local `/data/console.json` are present. The latter is an object with `Origin` (exact HTTPS origin, no trailing slash) and `Users` (array). Each entry has a unique `Name`, a unique `Digest` and a `Role`. Use `admin` without a store or `merchant` with an existing Pay store ID in `Store`.
