@@ -205,8 +205,10 @@ function graph() {
     )}</div>${data.activitySummary.missingDate ? "<p><small>Earlier invoices without dates are excluded.</small></p>" : ""}</section>`;
 }
 function summary() {
-  let active = data.stores.filter((st) => !st.paused).length;
-  return `<section class="card pad"><div class="between"><h2>${admin() ? "Store overview" : "Store details"}</h2><a class="link" href="${admin() ? "#stores" : staff() ? "#invoices" : "#wallets"}">Manage →</a></div>${admin() ? line("Active stores", active) + line("Paused stores", data.stores.length - active) : line("Store", account().name) + line("Currency", account().currency)}${line(
+  const paused = data.stores.filter((st) => st.paused).length;
+  const inactive = data.stores.filter((st) => !st.paused && planBlocked(st)).length;
+  const active = data.stores.length - paused - inactive;
+  return `<section class="card pad"><div class="between"><h2>${admin() ? "Store overview" : "Store details"}</h2><a class="link" href="${admin() ? "#stores" : staff() ? "#invoices" : "#wallets"}">Manage →</a></div>${admin() ? line("Active stores", active) + line("Paused stores", paused) + (inactive ? line("Inactive subscriptions", inactive) : "") : line("Store", account().name) + line("Currency", account().currency)}${line(
     "Connected wallets",
     data.stores.reduce((n, st) => n + st.wallets.length, 0),
   )}${line("Network", network)}</section>`;
@@ -249,8 +251,15 @@ function results() {
         )}</tbody></table></div>${full && pages > 1 ? `<div class="between tablebar">${button("prev", "Previous")} Page ${current} of ${pages} ${button("next", "Next")}</div>` : ""}`
     : `<div class="empty">${data.count ? "No matching invoices." : "No invoices yet."}</div>`;
 }
+const planBlocked = (st) => st?.subscription && st.subscription.state !== "active";
+function planStatus(st) {
+  if (!st.subscription) return "";
+  const p = st.subscription;
+  const status = p.review ? "Review payment" : p.pending ? "Invoice pending" : p.state;
+  return `<small>Plan · ${esc(status)}${p.until ? " · " + esc(stamp(p.until * 1000)) : ""}</small>`;
+}
 function stores() {
-  return `<section class="card"><div class="between tablebar"><h2>All stores</h2><small>${data.stores.length} total</small></div><div class="scroll"><table><thead><tr><th>Store</th><th>Status</th><th>Networks</th><th>Webhooks</th><th>Actions</th></tr></thead><tbody>${data.stores.map((st) => `<tr><td><strong class="name">${esc(st.name)}</strong><small>${esc(st.currency)} · ${esc(st.id)}</small></td><td>${pill(st.paused ? "paused" : "active")}</td><td>${esc(st.wallets.map((w) => w.coin).join(" · ") || "No wallets")}</td><td>${st.hooks}</td><td><div class="row">${button("store", "Invoices", "link", st.id)}${button("pause", st.paused ? "Resume" : "Pause", "btn", st.id)}</div></td></tr>`).join("")}</tbody></table></div></section>`;
+  return `<section class="card"><div class="between tablebar"><h2>All stores</h2><small>${data.stores.length} total</small></div><div class="scroll"><table><thead><tr><th>Store</th><th>Status</th><th>Networks</th><th>Webhooks</th><th>Actions</th></tr></thead><tbody>${data.stores.map((st) => `<tr><td><strong class="name">${esc(st.name)}</strong><small>${esc(st.currency)} · ${esc(st.id)}</small></td><td>${pill(st.paused ? "paused" : planBlocked(st) ? "inactive" : "active")}${planStatus(st)}</td><td>${esc(st.wallets.map((w) => w.coin).join(" · ") || "No wallets")}</td><td>${st.hooks}</td><td><div class="row">${button("store", "Invoices", "link", st.id)}${st.reviewInvoice ? button("plan-review", "Review", "btn", st.id) : ""}${button("pause", st.paused ? "Resume" : "Pause", "btn", st.id)}</div></td></tr>`).join("")}</tbody></table></div></section>`;
 }
 function wallets() {
   return `${data.walletPending ? message("Wallet change unfinished", "New payments are on hold. Verify the receiving wallet before resuming.", "warn") : ""}${account().wallets.length ? '<div id="finance" role="status">Checking balances…</div>' : ""}<div class="networks">${[
@@ -317,8 +326,10 @@ function render() {
  <div class="user"><span class="avatar">${esc(data.name[0].toUpperCase())}</span><div><strong>${esc(data.name)}</strong><small>${role}</small></div>${ib("logout", "Sign out", "exit")}</div></div></aside>
  <div><header class="top between"><div class="row"><div class="mobile">${ib("menu", "Open menu")}</div>${logo}<div class="row crumb"><span class="muted">${role}</span>${icon("right", 13)}<strong>${title}</strong></div></div><div class="row">${badge}<a href="#account" class="account-shortcut" title="Account" aria-label="Account settings">${icon("person", 17)}</a><span class="sync muted">Updated ${displayTime(new Date(data.now))}</span>${ib("sync", "Refresh")}</div></header>
  <main class="content"><div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
- ${pageActions(key)}${admin() || blocked || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
+ ${pageActions(key)}${admin() || blocked || planBlocked(st) || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
  ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) ? message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
+ ${!admin() && !blocked && planBlocked(st) && key !== "subscription" && key !== "account" ?
+ message("Hosted access inactive", data.plan ? "Open Subscription to activate this store." : "Ask the store owner to check the subscription.", "warn") : ""}
  ${key !== "reports" && data.count > 500 ? message("Latest 500 invoices", "Invoice search here covers the 500 most recent records. Dashboard totals and activity include all matching records.") : ""}
  ${key === "overview" ? metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : key === "wallets" ? wallets() : workspacePage(key)}</main></div></div>`;
   if ($("#results")) results();
@@ -473,7 +484,7 @@ document.addEventListener("click", async (e) => {
         const st = data.stores.find((x) => x.id === id);
         modal(
           st.paused ? "Resume store?" : "Pause store?",
-          `<form id="pause"><input type="hidden" name="store" value="${esc(id)}"><p>${esc(st.name)} ${st.paused ? "will be able to create invoices again." : "will stop accepting new invoices. Existing payments remain available."}</p><button class="btn primary">${st.paused ? "Resume" : "Pause"} store</button></form>`,
+          `<form id="pause"><input type="hidden" name="store" value="${esc(id)}"><p>${esc(st.name)} ${st.paused ? (planBlocked(st) ? "will resume. New invoices also require an active subscription." : "will be able to create invoices again.") : "will stop accepting new invoices. Existing payments remain available."}</p><button class="btn primary">${st.paused ? "Resume" : "Pause"} store</button></form>`,
         );
         break;
       }

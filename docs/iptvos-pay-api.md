@@ -122,3 +122,15 @@ for the registered callback. The only response field, `matches`, is true
 for that store's exact URL and ID on the default event route. This does
 not send a test event. It checks registration, not delivery or connectivity.
 The panel re-reads the payment before applying any balance change.
+
+### Hosted store access
+
+On a hosted gateway, an inactive subscription sets `ready` to false on
+the connection check. New payments require an active term. HTTP 402
+`subscription_required` means the store owner must activate or renew from
+**Subscription** in the gateway console. An operator pause is independent.
+Do not switch providers on existing orders or retry checkout under a
+different order ID. Replaying an already issued payment with the original
+idempotency key still returns that payment. A panel payment key cannot
+purchase time, resolve a dispute or change a subscription. Self-hosted
+gateways have no subscription requirement by default.

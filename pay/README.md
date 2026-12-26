@@ -440,3 +440,40 @@ currency supported by your store and check any storefront method restrictions.
 An HTTPS panel URL enables signed callbacks. The panel rechecks the invoice
 with the original provider before delivery and continues polling without a
 public callback. Turning off new orders does not cancel open invoices.
+
+## Optional hosted store subscriptions
+
+Self-hosted installations are free. Leave `PAY_HOSTED_STORE` unset. The
+installer and the 11SYS self-hosted image do not enroll anyone in a plan.
+
+For a dedicated hosted installation, first configure the console, HTTPS
+checkout and one root store in EUR with a receiving wallet. Verify that
+Bitcart can quote EUR. Set `PAY_HOSTED_STORE` to that store's 11Pay ID
+in the gateway service environment using a private Compose override and
+recreate the service. Verify the collection store before adding merchants.
+This setting binds the journal to that store. Keep the override with the
+deployment configuration and restore it with the same ID. Startup rejects
+switching collectors, dropping the setting or enabling billing for an
+existing installation with several stores. Keep at least one wallet on
+the collection store. Reserve this store for operator billing.
+
+Each other store, including a reseller's store, has its own subscription.
+In **Subscription**, the owner can open an invoice for EUR 9.00 and pay
+through checkout. Renewal is manual. A month runs from verified activation
+or the previous paid-through date if still active. The billing day stays
+anchored in UTC across short months. An expired term starts again on
+verification. No background task opens invoices or debits wallets.
+
+An inactive plan blocks new customer invoices. Existing orders and
+idempotent retries of created payments remain available. A separate
+operator pause survives renewal. After an interrupted request, retry
+the original invoice from Subscription. Do not pay twice. The gateway
+checks terminal payments in the background and supports manual refresh.
+Only an exact, complete, exception-free payment grants time.
+
+For a disputed payment, verify the original invoice and resolve the
+difference with the merchant. The owner can recheck a corrected payment.
+In **Stores**, the administrator can close a resolved exception with
+password and any configured second factor. Closing grants no time, returns
+no funds and permits a fresh invoice. Handle refunds after activation
+manually and pause the store separately if needed.

@@ -171,6 +171,9 @@ function availablePages() {
           ],
         }
       : {}),
+    ...(data.plan ? {
+      subscription: ["Subscription", "payments", "Hosted service for the selected store."],
+    } : {}),
     ...accountPage,
   };
 }
@@ -248,11 +251,38 @@ const alertText = () =>
     "Send the refund yourself from your wallet. This record does not send funds or change the invoice status.",
     "warn",
   );
+function subscriptionPage(st, plan) {
+  const active = plan.state === "active";
+  const cost = plan.amount + " " + plan.currency;
+  const label = active ? "Active" : plan.state === "expired" ? "Expired" : "Not activated";
+  let next = button("plan-open", active ? "Add one month" : "Start one month", "btn primary");
+  if (plan.review) {
+    next = message("Payment under review", "Contact your operator before making another payment.", "warn");
+  } else if (st.paused) {
+    next = message("Paused by operator", "A subscription payment cannot remove an operator pause.", "warn");
+  } else if (plan.pending) {
+    next = plan.checkout
+      ? `<a class="btn primary" target="_blank" rel="noopener noreferrer" href="${esc(plan.checkout)}">Open checkout ↗</a>`
+      : button("plan-open", "Retry invoice", "btn primary");
+  }
+  return grid(
+    card("Hosted 11Pay",
+      line("Store", st.name) + line("Status", label) + line("Per month", cost) +
+      (plan.until ? line(active ? "Paid through" : "Expired on", stamp(plan.until * 1000)) : "") +
+      '<p class="hint">One store per subscription. There is no automatic charge. At expiry, new orders stop and existing invoices remain available.</p>'),
+    card(plan.pending ? "Renewal invoice" : "Monthly access",
+      '<p class="hint">Pay from your wallet on Bitcart Checkout. Each confirmed invoice adds one calendar month. Early renewal preserves remaining time.</p>' +
+      actionRow(next, button("plan-check", "Check status"))),
+  );
+}
+
 function workspacePage(k) {
   const st = account(),
     cfg = data.settings || {},
     rows = data.invoices;
   switch (k) {
+    case "subscription":
+      return subscriptionPage(st, data.plan);
     case "discounts":
       return discountTable();
     case "transactions":
@@ -371,7 +401,7 @@ function workspacePage(k) {
               ? ""
               : actionRow(
                   button("sell", "New invoice", "btn", x.ID),
-                  staff() ? "" : button("offer", "Buyer link", "link", x.ID),
+                  staff() || planBlocked(st) ? "" : button("offer", "Buyer link", "link", x.ID),
                 ),
           ),
         ]),
@@ -809,6 +839,40 @@ function exportRecords(rows) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 async function workspaceAction(action, id) {
+  if (action === "plan-review" && admin()) {
+    const st = data.stores.find((x) => x.id === id);
+    if (!st?.reviewInvoice) return true;
+    if (!data.security.password) {
+      toast("Set a password in Account before resolving a payment.");
+      return true;
+    }
+    modal("Close subscription review", submit("plan-close",
+      hidden("store", st.id) + hidden("invoice", st.reviewInvoice) +
+      hidden("revision", st.subscription.revision) +
+      line("Store", st.name) + line("Invoice", st.reviewInvoice) +
+      message("Check the invoice first", "Closing the review allows another invoice. It grants no access and sends no funds.", "warn") +
+      '<label class="row"><input class="check" type="checkbox" name="resolved" required> I resolved this payment with the merchant.</label>' +
+      proof(), "Close without activation"));
+    return true;
+  }
+  if (action === "plan-open" && data.plan) {
+    const plan = data.plan;
+    modal("One month of hosted 11Pay", submit("plan-invoice",
+      hidden("revision", plan.revision) + hidden("store", account().id) +
+      line("Store", account().name) + line("Total", plan.amount + " " + plan.currency) +
+      message("Manual payment", "Creating this invoice does not transfer funds. Pay only after checking the store and amount."),
+      plan.pending ? "Retry invoice" : "Create invoice"));
+    return true;
+  }
+  if (action === "plan-check" && data.plan) {
+    const scope = data;
+    try {
+      await api("plan-check", {revision: data.plan.revision});
+    } finally {
+      if (data === scope) await refresh();
+    }
+    return true;
+  }
   if (action === "rotate-wallet") {
     startRotation(id);
     return true;
@@ -1250,6 +1314,34 @@ async function workspaceAction(action, id) {
   return true;
 }
 async function workspaceSubmit(action, body, f, currentForm) {
+  if (action === "plan-close") {
+    await api(action, {...body, revision: Number(body.revision), resolved: body.resolved === "on"});
+    if (currentForm()) {
+      dialog.close();
+      await refresh();
+    }
+    return true;
+  }
+  if (action === "plan-invoice") {
+    if (!data.plan || body.store !== account().id || Number(body.revision) !== data.plan.revision)
+      throw Error("The selected store or plan changed. Reopen the form.");
+    let failure;
+    try {
+      await api(action, {revision: data.plan.revision});
+    } catch (e) {
+      failure = e;
+    }
+    if (currentForm()) {
+      dialog.close();
+      try {
+        await refresh();
+      } catch (e) {
+        failure ||= e;
+      }
+      if (failure && data && account()?.id === body.store) toast(failure.message);
+    }
+    return true;
+  }
   if (["wallet-preview", "replace-wallet", "recover-wallet"].includes(action)) {
     await rotationSubmit(action, body, currentForm);
     return true;

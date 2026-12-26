@@ -1,7 +1,7 @@
 "use strict";
 
 function registerPage(st, rows) {
-  if (st.paused || !st.wallets.length)
+  if (st.paused || planBlocked(st) || !st.wallets.length)
     return message(
       "Register unavailable",
       "An active store with a receiving wallet is required.",
