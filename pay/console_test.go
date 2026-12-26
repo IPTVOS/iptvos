@@ -77,6 +77,11 @@ func TestConsoleAccess(t *testing.T) {
 		t.Fatal("store scope")
 	}
 	merchant := browser
+	request("display", map[string]string{"locale": "de-DE", "clock": "24", "zone": "other"}, 422)
+	request("display", map[string]string{"locale": "de-DE", "clock": "24", "zone": "UTC"}, 200)
+	if v := request("overview", nil, 200); !strings.Contains(v, `"locale":"de-DE"`) {
+		t.Fatal("saved format missing")
+	}
 	request("pause", map[string]any{"store": one, "paused": true}, 404)
 	invoice := map[string]string{"order": "example", "amount": "2.00", "store": two}
 	request("create", invoice, 422)
@@ -102,7 +107,7 @@ func TestConsoleAccess(t *testing.T) {
 	if v := request("overview", nil, 200); strings.Contains(v, "tpub") || strings.Contains(v, "ipw_") || !strings.Contains(v, "example") {
 		t.Fatal("unsafe overview")
 	}
-	if v := login("other", c); strings.Contains(v, "example") {
+	if v := login("other", c); strings.Contains(v, "example") || strings.Contains(v, `"locale":"de-DE"`) {
 		t.Fatal("cross-store row")
 	}
 	request("invoice", f, 404)
@@ -238,5 +243,18 @@ func TestMainnetSetup(t *testing.T) {
 	v = request("create", map[string]string{"order": "demo-1", "amount": "3.00"}, 200)
 	if !strings.Contains(v, cfg.CheckoutURL+"/i/") {
 		t.Fatal("missing checkout link")
+	}
+}
+
+func TestActivityBeyondPage(t *testing.T) {
+	now := time.Date(2026, time.December, 26, 0, 3, 0, 0, time.UTC)
+	rows := make([]consoleRow, 620)
+	for i := range rows {
+		rows[i] = consoleRow{Created: now.Unix() - int64(i%10), Status: "paid"}
+	}
+	rows = append(rows, consoleRow{Status: "confirming", Created: now.Add(-time.Hour).Unix()}, consoleRow{Status: "pending", Created: now.Add(-9 * 24 * time.Hour).Unix()}, consoleRow{})
+	a := summarizeInvoices(rows, now)
+	if a.Waiting != 2 || a.Paid != 620 || a.MissingDate != 1 || len(a.Minutes) != 3 || a.Minutes[now.Unix()/60] != 62 {
+		t.Fatal("incomplete activity")
 	}
 }

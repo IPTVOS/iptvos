@@ -269,6 +269,8 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return s.operations(r.Context()), nil
 	case "add-store":
 		return c.anotherStore(s, principal, r)
+	case "display":
+		return c.saveDisplay(s, principal, r)
 	case "account":
 		return c.accountView(s, principal, r), nil
 	case "password", "begin-factor", "confirm-factor", "disable-factor", "renew-recovery", "revoke-sessions":
@@ -568,11 +570,13 @@ func (s *server) overview(user operator) any {
 		rows = append(rows, invoiceRow(k, rec))
 	}
 	sort.Slice(rows, func(i, j int) bool { return newest(rows[i], rows[j]) })
+	now := s.now()
+	activity := summarizeInvoices(rows, now)
 	count := len(rows)
 	if count > 500 {
 		rows = rows[:500]
 	}
-	return map[string]any{"setup": s.console != nil && s.console.AllowSetup && user.Role == "merchant" && len(stores) == 0, "name": user.Name, "role": user.Role, "stores": stores, "invoices": rows, "count": count, "now": s.now()}
+	return map[string]any{"setup": s.console != nil && s.console.AllowSetup && user.Role == "merchant" && len(stores) == 0, "name": user.Name, "role": user.Role, "stores": stores, "invoices": rows, "count": count, "now": now, "activitySummary": activity}
 }
 
 // Older records have no display metadata. Read Bitcart at most once per

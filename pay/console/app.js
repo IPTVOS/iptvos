@@ -49,9 +49,16 @@ const button = (action, text, style = "btn", id = "") =>
   `<button type="button" class="${style}" data-do="${action}" data-id="${esc(id)}">${text}</button>`;
 const ib = (action, text, symbol = action) =>
   `<button class="icon" data-do="${action}" aria-label="${text}" title="${text}">${icon(symbol)}</button>`;
+const displayLocale = () => data?.display?.locale || "en-GB";
+const clockOptions = () => ({
+  timeZone: data?.display?.zone === "UTC" ? "UTC" : undefined,
+  hourCycle: data?.display?.clock === "12" ? "h12" : "h23",
+});
+const displayTime = (d) => d.toLocaleTimeString(displayLocale(), clockOptions());
 const date = (t) =>
   t
-    ? new Date(t * 1000).toLocaleString("en-GB", {
+    ? new Date(t * 1000).toLocaleString(displayLocale(), {
+        ...clockOptions(),
         month: "short",
         day: "numeric",
         hour: "2-digit",
@@ -140,21 +147,20 @@ function login() {
   showAccess().catch(error);
 }
 function metrics() {
-  const rows = data.invoices;
   return (
     '<div class="metrics">' +
     [
       ["Invoices", data.count, "All recorded invoices", "payments", "blue"],
       [
         "Awaiting payment",
-        rows.filter((x) => ["pending", "confirming"].includes(x.Status)).length,
+        data.activitySummary.waiting,
         "Pending or confirming",
         "clock",
         "amber",
       ],
       [
         "Marked paid",
-        rows.filter((x) => x.Status === "paid").length,
+        data.activitySummary.paid,
         "Status reported by Bitcart",
         "ok",
         "green",
@@ -169,18 +175,23 @@ function metrics() {
   );
 }
 function graph() {
-  const start = new Date(data.now);
-  start.setHours(0, 0, 0, 0);
+  // Group once by calendar day in the same zone used by the invoice table.
+  const utc = data.display?.zone === "UTC";
+  const key = (d) => utc ? d.toISOString().slice(0, 10) : d.toDateString();
+  const counts = new Map();
+  for (const [minute, total] of Object.entries(data.activitySummary.minutes)) {
+    const day = key(new Date(Number(minute) * 60000));
+    counts.set(day, (counts.get(day) || 0) + total);
+  }
   const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(start);
-    d.setDate(d.getDate() - 6 + i);
+    const d = new Date(data.now);
+    if (utc) d.setUTCDate(d.getUTCDate() - 6 + i);
+    else d.setDate(d.getDate() - 6 + i);
     return {
-      name: d.toLocaleDateString("en-GB", { weekday: "short" }),
-      count: data.invoices.filter(
-        (x) =>
-          x.Created &&
-          new Date(x.Created * 1000).toDateString() === d.toDateString(),
-      ).length,
+      name: d.toLocaleDateString(displayLocale(), {
+        weekday: "short", timeZone: clockOptions().timeZone,
+      }),
+      count: counts.get(key(d)) || 0,
     };
   });
   const max = Math.max(1, ...days.map((d) => d.count));
@@ -191,7 +202,7 @@ function graph() {
     })
     .join(
       "",
-    )}</div>${data.invoices.some((x) => !x.Created) ? "<p><small>Earlier invoices without dates are excluded.</small></p>" : ""}</section>`;
+    )}</div>${data.activitySummary.missingDate ? "<p><small>Earlier invoices without dates are excluded.</small></p>" : ""}</section>`;
 }
 function summary() {
   let active = data.stores.filter((st) => !st.paused).length;
@@ -304,11 +315,11 @@ function render() {
    .join("")}</nav>
  <div class="foot"><div class="msg warn">${icon("info")}<div><strong>${network}</strong><p>${live ? "Real funds. Verify the address." : "Use test coins only."}</p></div></div>
  <div class="user"><span class="avatar">${esc(data.name[0].toUpperCase())}</span><div><strong>${esc(data.name)}</strong><small>${role}</small></div>${ib("logout", "Sign out", "exit")}</div></div></aside>
- <div><header class="top between"><div class="row"><div class="mobile">${ib("menu", "Open menu")}</div>${logo}<div class="row crumb"><span class="muted">${role}</span>${icon("right", 13)}<strong>${title}</strong></div></div><div class="row">${badge}<a href="#account" class="account-shortcut" title="Account" aria-label="Account settings">${icon("person", 17)}</a><span class="sync muted">Updated ${new Date(data.now).toLocaleTimeString("en-GB")}</span>${ib("sync", "Refresh")}</div></header>
+ <div><header class="top between"><div class="row"><div class="mobile">${ib("menu", "Open menu")}</div>${logo}<div class="row crumb"><span class="muted">${role}</span>${icon("right", 13)}<strong>${title}</strong></div></div><div class="row">${badge}<a href="#account" class="account-shortcut" title="Account" aria-label="Account settings">${icon("person", 17)}</a><span class="sync muted">Updated ${displayTime(new Date(data.now))}</span>${ib("sync", "Refresh")}</div></header>
  <main class="content"><div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
  ${pageActions(key)}${admin() || blocked || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
  ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) ? message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
- ${key !== "reports" && data.count > 500 ? message("Latest 500 invoices", "Status counts, charts and search cover the 500 most recent records.") : ""}
+ ${key !== "reports" && data.count > 500 ? message("Latest 500 invoices", "Invoice search here covers the 500 most recent records. Dashboard totals and activity include all matching records.") : ""}
  ${key === "overview" ? metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : key === "wallets" ? wallets() : workspacePage(key)}</main></div></div>`;
   if ($("#results")) results();
   loadWorkspace(key);
@@ -334,7 +345,7 @@ function details(v) {
     link.startsWith("https://");
   modal(
     "Invoice details",
-    `<div class="total"><div class="between">${pill(v.refunded ? "refunded" : v.status)}${badge}</div><h1>${esc(v.amount)} ${esc(v.currency)}</h1><small>Last checked with Bitcart at ${new Date().toLocaleTimeString("en-GB")}</small></div>
+    `<div class="total"><div class="between">${pill(v.refunded ? "refunded" : v.status)}${badge}</div><h1>${esc(v.amount)} ${esc(v.currency)}</h1><small>Last checked with Bitcart at ${displayTime(new Date())}</small></div>
  ${line("Order", v.order_id)}${line("Invoice ID", v.id)}${line("Received", (v.paid_amount || "0") + " " + v.currency)}
  ${receiptInfo(v)} ${fileActions(v)}
  ${canOpen ? `<div class="row actions"><a class="btn primary" rel="noopener noreferrer" target="_blank" href="${esc(link)}">Open checkout ↗</a>${button("copy", icon("copy", 15) + " Copy link")}</div>` : ""}
@@ -510,6 +521,12 @@ document.addEventListener("submit", async (e) => {
     }
     const result = await api(action, body);
     if (!currentForm()) return;
+    if (action === "display") {
+      data.display = result;
+      render();
+      toast("Display preferences saved");
+      return;
+    }
     if (action === "login" || action === "setup") {
       data = result;
       if (action === "setup") location.hash = "wallets";

@@ -21,6 +21,7 @@ import (
 
 // Login secrets belong to the console identity, separate from Bitcart and API keys.
 type accountSecurity struct {
+	Display                displayPreferences
 	Alerts                 bool
 	AlertRoute             string
 	Keys                   []securityKeyEntry

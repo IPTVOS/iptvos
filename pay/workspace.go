@@ -87,6 +87,7 @@ func (c *console) selectStore(s *server, a operator, r *http.Request) (operator,
 func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	view := s.overview(a).(map[string]any)
 	sec := s.security(principal)
+	view["display"] = sec.Display.display()
 	view["security"] = map[string]bool{"password": len(sec.Verifier) > 0, "otp": len(sec.Factor) > 0}
 	m, _ := c.member(s, principal.Name)
 	view["access"] = m.Access

@@ -415,3 +415,28 @@ The operator must check the instance and network before importing.
 configured chains are displayed. Missing or incomplete information cannot
 produce a synced state. Reports are stale five minutes after import. The
 clock records import time, not when the upstream node last saw a new block.
+
+## Personal display preferences
+
+In **Account → Date and time**, choose the date format, device time or UTC,
+and a 12- or 24-hour clock. These settings belong to the signed-in person,
+including when they switch stores. The dashboard groups invoices by day in
+the selected time zone. Exports, UTC report boundaries, store currency and
+checkout amounts do not change. A date format does not translate the console.
+
+Dashboard status totals include every invoice visible to the signed-in role.
+The seven-day chart counts all dated invoices in that period. Only recent
+invoice search is capped at 500 records. Use Reports for older orders.
+
+## Connect a store from the IPTV OS panel
+
+Use builds of both services from the same integration branch. In **Developers**,
+issue a named key with **Panel** access for each seller's own store. Keep
+the store key active while its invoices are open. In panel payment settings,
+enter the public HTTPS API origin and the payment key under **11Pay**. Select
+**Verify and connect**, check the store identity, then explicitly opt in with
+**Enable 11Pay**. A connected store starts disabled. Choose a three-letter
+currency supported by your store and check any storefront method restrictions.
+An HTTPS panel URL enables signed callbacks. The panel rechecks the invoice
+with the original provider before delivery and continues polling without a
+public callback. Turning off new orders does not cancel open invoices.

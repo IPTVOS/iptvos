@@ -217,7 +217,23 @@ const list = (heads, rows, zero = "No records yet.") =>
   rows.length
     ? `<section class="card"><div class="scroll"><table><thead><tr>${heads.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div></section>`
     : `<section class="card">${empty(zero)}</section>`;
-const stamp = (v) => new Date(v).toLocaleString("en-GB");
+const stamp = (v) => new Date(v).toLocaleString(displayLocale(), clockOptions());
+function displayCard() {
+  const choose = (name, label, items) =>
+    `<label>${label}<select name="${name}">${items.map(([value, text]) =>
+      `<option value="${value}"${data.display?.[name] === value ? " selected" : ""}>${text}</option>`,
+    ).join("")}</select></label>`;
+  return card("Date and time", submit("display",
+    choose("locale", "Date format", [
+      ["en-GB", "English (UK)"], ["en-US", "English (US)"],
+      ["de-DE", "Deutsch"], ["tr-TR", "Türkçe"], ["fr-FR", "Français"], ["es-ES", "Español"],
+    ]) +
+    choose("zone", "Time zone", [["device", "This device"], ["UTC", "UTC"]]) +
+    choose("clock", "Clock", [["24", "24 hours"], ["12", "12 hours"]]) +
+    line("Current display", stamp(data.now)) +
+    '<p class="hint">Only your console dates and dashboard change. Report periods and exports stay in UTC.</p>',
+    "Save display preferences"));
+}
 const field = (label, name, value = "", opts = "") =>
   `<label>${esc(label)}<input name="${name}" value="${esc(value)}" ${opts}></label>`;
 const hidden = (name, value) =>
@@ -285,7 +301,7 @@ function workspacePage(k) {
                     )
                 : '<p class="hint">Set a password before adding an authenticator.</p>'),
           ),
-        ) + '<div id="sessions" role="status">Checking sessions…</div>'
+        ) + displayCard() + '<div id="sessions" role="status">Checking sessions…</div>'
       );
     case "mailboxes":
       return list(
