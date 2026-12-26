@@ -105,3 +105,9 @@ invoice-only and wallet credentials cannot use it. The response contains
 only `id`, `name` and `ready`. Readiness requires an active store with a
 receiving wallet and no incomplete wallet change. This read creates no
 invoice, subscription or webhook and does not verify chain synchronization.
+
+`POST /v1/panel/check-webhook` has the same scope. Send `id` and `url`
+for the registered callback. The only response field, `matches`, is true
+for that store's exact URL and ID on the default event route. This does
+not send a test event. It checks registration, not delivery or connectivity.
+The panel re-reads the payment before applying any balance change.

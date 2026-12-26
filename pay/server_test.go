@@ -623,6 +623,17 @@ func TestPanelStore(t *testing.T) {
 	if code, v := r.call("GET", "/v1/panel/store", key, "", nil); code != 200 || v["ready"] != true || v["id"] == "" || len(v) != 3 {
 		t.Fatal("ready")
 	}
+	url := "https://panel.example.test/hook"
+	code, hook := r.call("POST", "/v1/webhooks", key, "", map[string]string{"url": url, "secret": token(32)})
+	if code != 200 || hook["id"] == nil {
+		t.Fatalf("hook %d", code)
+	}
+	for _, address := range []string{url, url + "/different"} {
+		code, v := r.call("POST", "/v1/panel/check-webhook", key, "", map[string]any{"id": hook["id"], "url": address})
+		if code != 200 || len(v) != 1 || v["matches"] != (address == url) {
+			t.Fatalf("check %d", code)
+		}
+	}
 	for _, scope := range []string{"panel", "read", "invoice"} {
 		if (integration{Scope: scope, Expires: time.Now().Add(time.Hour)}).allows("GET /v1/panel/store", time.Now()) != (scope == "panel") {
 			t.Fatal(scope)

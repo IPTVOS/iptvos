@@ -170,6 +170,19 @@ func (s *server) handler() http.Handler {
 	open("POST /v1/pair", s.pair)
 	open("POST /v1/applications/exchange", s.exchangeApplication)
 	// A panel needs identity and readiness, never the public wallet keys.
+	store("POST /v1/panel/check-webhook", func(r *http.Request, st *payStore) (any, error) {
+		var in struct{ ID, URL string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		matches := false
+		for _, h := range st.Hooks {
+			if h.ID == in.ID && h.URL == in.URL && (h.Route == "" || h.Route == "all") {
+				matches = true
+			}
+		}
+		return map[string]bool{"matches": matches}, nil
+	})
 	store("GET /v1/panel/store", func(_ *http.Request, st *payStore) (any, error) {
 		return map[string]any{"id": st.ID, "name": st.Name, "ready": len(st.Wallets) > 0 && !st.Paused && st.Move == nil}, nil
 	})

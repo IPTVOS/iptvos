@@ -28,7 +28,7 @@ func (v integration) allows(route string, now time.Time) bool {
 		return true
 	case "POST /v1/payments":
 		return v.Scope != "read"
-	case "GET /v1/panel/store", "POST /v1/webhooks", "DELETE /v1/webhooks/{id}":
+	case "POST /v1/panel/check-webhook", "GET /v1/panel/store", "POST /v1/webhooks", "DELETE /v1/webhooks/{id}":
 		return v.Scope == "panel"
 	}
 	return false
