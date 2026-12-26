@@ -1,6 +1,7 @@
 package billing
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -173,11 +174,7 @@ func (s *Service) sellOrderAction(w http.ResponseWriter, r *http.Request, me int
 			return
 		}
 		// A paid order that failed (the seller lacked credits) is delivered again.
-		if o.Status != "failed" {
-			s.Fail(w, r, ErrNotOffered)
-			return
-		}
-		if err := s.fulfilPaid(ctx, o, o.PaidCents); err != nil {
+		if err := s.retryDelivery(ctx, o); err != nil {
 			if errors.Is(err, store.ErrInsufficientCredits) {
 				err = ErrSellerCredits
 			}
@@ -203,4 +200,20 @@ func (s *Service) sellMargin(w http.ResponseWriter, r *http.Request, me int64) {
 		}
 	}
 	httpx.JSON(w, http.StatusOK, m)
+}
+
+// Failed includes both a failed invoice creation and a paid delivery failure.
+// For gateway orders always confirm settlement again, even after a top-up.
+func (s *Service) retryDelivery(ctx context.Context, o *store.Order) error {
+	if o.Status != "failed" {
+		return ErrNotOffered
+	}
+	switch o.Method {
+	case "11pay", "btcpay":
+		return s.check(ctx, o)
+	case "manual", "free":
+		return s.fulfilPaid(ctx, o, o.PaidCents)
+	default:
+		return ErrNotOffered
+	}
 }

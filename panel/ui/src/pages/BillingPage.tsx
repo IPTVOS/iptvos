@@ -96,13 +96,13 @@ function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => 
         <span onClick={(e) => e.stopPropagation()}>
           <Menu label={t('admin.actions')} items={[
             ...(webLink(o.checkout_url) ? [{ label: t('admin.order_open_invoice'), icon: <ExternalLink />, onSelect: () => window.open(webLink(o.checkout_url), '_blank', 'noopener') }] : []),
-            ...(staff && onCheck && o.status !== 'paid' && (o.method === 'btcpay'||o.method === '11pay') ? [{ label: t('admin.order_check'), icon: <RefreshCw />, onSelect: () => onCheck(o) }] : []),
+            ...(staff && onCheck && o.status !== 'paid' && o.status !== 'failed' && o.invoice_id && (o.method === 'btcpay' || o.method === '11pay') ? [{ label: t('admin.order_check'), icon: <RefreshCw />, onSelect: () => onCheck(o) }] : []),
             ...(staff && onManual && o.method === 'manual' && o.status === 'pending' ? [
               { label: t('admin.order_confirm'), icon: <CheckCircle2 />, onSelect: () => onManual(o, 'confirm') },
               { label: t('admin.order_cancel'), icon: <XCircle />, danger: true, onSelect: () => onManual(o, 'cancel') },
             ] : []),
             // A seller's paid order that failed (not enough credits): deliver once topped up.
-            ...(staff && onManual && o.by_seller && o.status === 'failed' ? [
+            ...(staff && onManual && o.by_seller && o.status === 'failed' && (o.invoice_id || o.method === 'manual' || o.method === 'free') ? [
               { label: t('admin.order_deliver'), icon: <CheckCircle2 />, onSelect: () => onManual(o, 'deliver') },
             ] : []),
           ]} />
@@ -309,7 +309,7 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
       if (setupChanges > 0) {
         const res = await save.mutateAsync({ ...form, ...(sell ? { restream_enabled: undefined } : { seller_shop: undefined }), ...(apiKey ? { api_key: apiKey } : {}) });
         setApiKey('');
-        setCheck(res.check);
+        setCheck(res.setup.server_url || res.setup.has_api_key || res.setup.store_id ? res.check : null);
       }
       toast(t('admin.saved'));
     } catch (e) { setError((e as Error).message); }

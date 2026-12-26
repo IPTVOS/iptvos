@@ -104,6 +104,11 @@ func TestPay11Isolation(t *testing.T) {
 		}
 		return o
 	}
+	for _, owner := range []*int64{nil, &seller} {
+		if s.offerCurrency(ctx, owner, "USDT").Pay11 || !s.offerCurrency(ctx, owner, "EUR").Pay11 {
+			t.Fatal("storefront currency")
+		}
+	}
 	a := create(nil)
 	b := create(&seller)
 	if a.Pay11Connection != op.ID || b.Pay11Connection != reseller.ID {
@@ -133,6 +138,15 @@ func TestPay11Isolation(t *testing.T) {
 	}
 	if err = s.check(ctx, a); err == nil {
 		t.Fatal("wrong order accepted")
+	}
+	failed := *b
+	failed.Status = "failed"
+	if err := s.retryDelivery(ctx, &failed); err == nil {
+		t.Fatal("pending invoice retried")
+	}
+	failed.InvoiceID = ""
+	if err := s.retryDelivery(ctx, &failed); err == nil {
+		t.Fatal("missing invoice retried")
 	}
 	reportedRef.Store(a.Ref)
 	if err = s.check(ctx, a); err != nil {

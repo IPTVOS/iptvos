@@ -162,10 +162,11 @@ func (s *Service) offerIn(ctx context.Context, f *store.Storefront) Offer {
 	// every plan ordered in another shop: no payment setup needed here
 	allOut := s.ExternalIn(ctx, f) != nil
 	if f.OwnerID == nil {
-		o := s.Offer(ctx)
-		if cur := s.Currencies(ctx); f.Currency != "" && cur.Has(f.Currency) {
-			o.Currency = f.Currency
+		currency := ""
+		if f.Currency != "" && s.Currencies(ctx).Has(f.Currency) {
+			currency = f.Currency
 		}
+		o := s.offerCurrency(ctx, nil, currency)
 		payMethods(&o, f)
 		if !storefront.Open(f) || (!o.Pay11 && !o.BTCPay && !o.Manual) {
 			o.Restream = false // restream packages are always paid here

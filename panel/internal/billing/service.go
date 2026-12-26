@@ -236,12 +236,19 @@ func (s *Service) Offer(ctx context.Context) Offer { return s.OfferFor(ctx, nil)
 // OfferFor is the offer of a seller (nil = the operator). A reseller account
 // only sells credits, without coupons.
 func (s *Service) OfferFor(ctx context.Context, seller *int64) Offer {
+	return s.offerCurrency(ctx, seller, "")
+}
+
+func (s *Service) offerCurrency(ctx context.Context, seller *int64, currency string) Offer {
 	_, cfg, err := s.clientFor(ctx, seller)
 	if cfg == nil {
 		return Offer{Currency: "EUR"}
 	}
+	if currency == "" {
+		currency = cfg.Currency
+	}
 	if seller != nil {
-		o := Offer{Currency: cfg.Currency, Pay11: len(cfg.Currency) == 3 && s.pay11Available(ctx, seller), BTCPay: err == nil, Manual: cfg.ManualEnabled}
+		o := Offer{Currency: currency, Pay11: len(currency) == 3 && s.pay11Available(ctx, seller), BTCPay: err == nil, Manual: cfg.ManualEnabled}
 		if o.Pay11 || o.BTCPay || o.Manual {
 			o.CreditsEnabled = cfg.CreditsEnabled
 			if o.Manual {
@@ -250,7 +257,7 @@ func (s *Service) OfferFor(ctx context.Context, seller *int64) Offer {
 		}
 		return o
 	}
-	o := Offer{Currency: cfg.Currency, SignupEnabled: cfg.SignupEnabled, Pay11: len(cfg.Currency) == 3 && s.pay11Available(ctx, seller), BTCPay: err == nil, Manual: cfg.ManualEnabled}
+	o := Offer{Currency: currency, SignupEnabled: cfg.SignupEnabled, Pay11: len(currency) == 3 && s.pay11Available(ctx, seller), BTCPay: err == nil, Manual: cfg.ManualEnabled}
 	if !o.Pay11 && !o.BTCPay && !o.Manual {
 		return o
 	}
@@ -700,8 +707,8 @@ func (s *Service) CheckOrder(ctx context.Context, o *store.Order) *store.Order {
 
 // check reads the invoice and acts on its status.
 func (s *Service) check(ctx context.Context, o *store.Order) error {
-	if o.BySeller && o.SellerID == nil {
-		return ErrNotConfigured // the selling account was deleted
+	if o.InvoiceID == "" || o.BySeller && o.SellerID == nil {
+		return ErrNotConfigured
 	}
 	c, err := s.orderGateway(ctx, o)
 	if err != nil {
@@ -712,6 +719,9 @@ func (s *Service) check(ctx context.Context, o *store.Order) error {
 		return err
 	}
 	_ = s.st.SetInvoiceStatus(ctx, o.ID, inv.Status)
+	if o.Status == "failed" && inv.Status != "Settled" {
+		return ErrNotOffered
+	}
 	switch inv.Status {
 	case "Settled":
 		// Paid more than ordered: delivered as ordered, the amount is noted and
