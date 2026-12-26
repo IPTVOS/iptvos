@@ -9,15 +9,15 @@ The panel never talks to Bitcart itself.
   a key and wallets of their own.
 - The store key (`ipk_`) creates and reads payments and manages webhooks. It
   cannot change wallets and cannot move money.
-- The wallet key (`ipw_`) only changes wallets. The panel shows it once and
-  must not store it.
+- The wallet key (`ipw_`) only changes wallets. Keep it in the merchant setup flow.
+  Never enter it into the IPTV OS panel.
 - Amounts are decimal strings (`"12.50"`), never numbers.
 - Errors: `{"error":{"code":"bad_key","message":"..."}}` with a 4xx/5xx status.
 
 | Call | What it does |
 | --- | --- |
 | `POST /pair` | No key. `{"code","name","currency"}` gives `{"store","key","wallet_key"}`. A code works once, for 24 hours. |
-| `GET /store` | Name, currency, `paused`, connected `wallets`, `offered` coins. The connection test. |
+| `GET /store` | Name, currency, `paused`, connected `wallets`, `offered` coins. General store information. |
 | `PUT /wallets` | Wallet key. `{"coin":"USDT","network":"tron","key":"T..."}`. One per coin and network. A private key or recovery phrase answers `secret_refused` and is not stored. |
 | `DELETE /wallets/{coin}/{network}` | Wallet key. Open payments to the old wallet are still watched. |
 | `POST /payments` | Opens a payment. 402 when the store is paused, 503 when no coin is ready. `Idempotency-Key` is required: the same key returns the same payment, the same key with another body answers 409. |
@@ -65,11 +65,22 @@ webhook only delays an order.
 
 ## Retiring BTCPay
 
-1. Gateway seam and Pay client (this change). BTCPay still serves everything.
-2. Both connections are stored side by side, and every order remembers which
-   one opened it. New orders use Pay, open BTCPay orders finish on BTCPay.
-3. When no BTCPay order is open, the connection can be removed. Old orders
-   stay in the list. The code goes one release later.
+1. 11Pay starts disabled. The operator and each seller can verify their own
+   store and explicitly enable payments. A store can still offer BTCPay or
+   manual payment. Check each storefront's allowed methods and currency.
+2. The order keeps its original method. For 11Pay the order also references
+   the original connection. Turning off new orders does not migrate, cancel
+   or settle outstanding invoices. Keep credentials valid until settlement.
+3. Do not retire BTCPay before the panel has been accepted and pending
+   BTCPay orders have been reconciled. Preserve historical order data.
+
+### Panel setup
+
+Use the public HTTPS API origin without `/v1`. In **11Pay**, enter the
+`ipk_` payment credential and select **Verify and connect**. Prefer a
+dedicated named credential with the Panel scope. Confirm the store name
+and ID before selecting **Enable 11Pay**. A pairing code initializes
+a new store through `POST /v1/pair`. It cannot authenticate panel calls.
 
 ### Application consent
 

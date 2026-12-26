@@ -169,6 +169,10 @@ IPTV OS Pay is ready.
   Address:       https://api.$DOMAIN
   Pairing code:  $code   (for one store, 24 hours)
 
-Enter both in the panel. For another store (each reseller has its own):
+Use the code once with POST /v1/pair to provision a new store.
+For an existing store, skip pairing. In the IPTV OS panel, use the API
+address above and an ipk_ payment key with Panel access. Never enter a
+wallet key, recovery phrase or pairing code into the panel.
+For another store (each reseller has its own):
   docker compose -p ${NAME:-compose} -f $DIR/compose/generated.yml exec iptvos-pay /iptvos-pay pair "reseller name"
 END

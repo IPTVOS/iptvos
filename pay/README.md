@@ -17,7 +17,7 @@ and one DNS record: `*.pay.example.com  A  <server address>`.
     git clone https://github.com/IPTVOS/iptvos && cd iptvos
     sudo pay/deploy/install.sh --domain pay.example.com --email you@example.com
 
-It ends with an address and a pairing code for the panel. `--testnet` uses test
+It ends with an address and a one-time store provisioning code. `--testnet` uses test
 coins (Bitcoin and Litecoin only). [`deploy/cloud-init.yaml`](deploy/cloud-init.yaml)
 does the same at a hosting provider without logging in.
 
