@@ -57,7 +57,7 @@ export interface Storefront {
 }
 export interface ShopInfo {
   enabled: boolean; signup: boolean; server_name: string; currency?: string; info?: string;
-  btcpay?: boolean; manual?: boolean; coupons_active?: boolean; trial?: TrialInfo;
+  btcpay?: boolean; pay11?: boolean; manual?: boolean; coupons_active?: boolean; trial?: TrialInfo;
   trials?: TrialInfo[]; // every trial of the storefront (trial = the first)
   trial_url?: string; // the trial is asked for in the shop the storefront sells through (no trial here then)
   // the storefront sells through another shop, which bills its lines (manage_url: its client area);
@@ -243,7 +243,7 @@ export function ShopPage() {
       {s?.info && (
         <section className="mx-auto max-w-3xl px-4 py-6"><p className="text-center text-sm whitespace-pre-wrap text-text-2">{s.info}</p></section>
       )}
-      {!s?.options?.hide_payment && <PaymentStrip btc={!!s?.btcpay} manual={!!s?.manual} />}
+      {!s?.options?.hide_payment && <PaymentStrip pay11={!!s?.pay11} btc={!!s?.btcpay} manual={!!s?.manual} />}
       {!s?.options?.hide_faq && <FaqTeaser />}
       {cat && <FinalCTA onPlans={toPlans} trial={!!(s?.trial || s?.trial_url)} from={hasLines && Number.isFinite(from) && from > 0 ? fmtMoney(Math.round(from), cur, lang) : ''} />}
     </ShopFrame>
@@ -415,13 +415,14 @@ function Devices() {
   );
 }
 
-function PaymentStrip({ btc, manual }: { btc: boolean; manual: boolean }) {
+function PaymentStrip({ btc, pay11, manual }: { pay11: boolean; btc: boolean; manual: boolean }) {
   const { t } = useI18n();
-  if (!btc && !manual) return null;
+  if (!btc && !pay11 && !manual) return null;
   return (
     <section className="mx-auto max-w-4xl px-4 py-6">
       <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3 rounded-2xl border border-border bg-surface px-6 py-4 text-sm text-text-2">
         <span className="flex items-center gap-2 font-medium text-text"><ShieldCheck className="size-4 text-success" />{t('account.shop_pay_secure')}</span>
+        {pay11 && <span className="flex items-center gap-2"><Bitcoin className="size-4 text-primary" />11Pay</span>}
         {btc && <span className="flex items-center gap-2"><Bitcoin className="size-4 text-primary" />{t('account.shop_pay_btc')}</span>}
         {manual && <span className="flex items-center gap-2"><Landmark className="size-4 text-primary" />{t('account.shop_pay_manual')}</span>}
         <span className="flex items-center gap-2"><RefreshCw className="size-4 text-primary" />{t('account.shop_trust_no_sub')}</span>

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Optional 11Pay checkout**. Operators and resellers can connect their own stores, verify the connection and enable payments separately. Pending orders keep their payment provider when the setup changes.
+
 ## [2.0.0] - 2026-12-23
 
 IPTV OS 2.0.0 is the first public Stable release of the self-hosted panel and streaming engine. Install the core for free on your Ubuntu server and bring your own licensed media.

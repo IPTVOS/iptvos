@@ -407,7 +407,7 @@ export interface CreditPack { id: number; name: string; credits: number; price_c
 
 export interface BillingOffer {
   currency: string; credits_enabled: boolean; renew_enabled: boolean; shop_enabled: boolean; shop_info: string;
-  btcpay: boolean; manual: boolean; manual_info?: string; coupons_active: boolean;
+  btcpay: boolean; pay11: boolean; manual: boolean; manual_info?: string; coupons_active: boolean;
 }
 
 export interface Coupon {
@@ -432,6 +432,7 @@ export interface FXLiveCur {
 export interface CouponQuote { valid: boolean; price_cents: number; discount_cents: number; total_cents: number }
 
 export interface BillingSetup {
+  pay11: boolean;
   server_url: string;
   store_id: string;
   webhook_id: string;
@@ -452,6 +453,7 @@ export interface BillingSetup {
   shop_translations?: Record<string, ShopText>;
   shop_color?: string; // brand colour of the shop ("" = default)
   seller_shop?: boolean; // a reseller account: its storefronts sell lines through this setup
+  updated_at: string;
   has_api_key: boolean;
   webhook_url: string;
 }
@@ -490,7 +492,7 @@ export interface Order {
   account_name: string;
   username: string;
   customer_email: string;
-  method: 'btcpay' | 'manual' | 'free';
+  method: 'btcpay' | '11pay' | 'manual' | 'free';
   discount_cents: number;
   coupon_code: string;
 }

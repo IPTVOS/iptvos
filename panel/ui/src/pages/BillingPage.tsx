@@ -1,3 +1,4 @@
+import { PanelConnect } from './PanelConnect';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { AlertTriangle, BellRing, LayoutGrid, Infinity as InfinityIcon, Radio, Bitcoin, Gift, CheckCircle2, Coins, ExternalLink, Landmark, MailX, Pencil, Plus, RefreshCw, Store, TicketPercent, Trash2, Wallet, Receipt, XCircle } from 'lucide-react';
@@ -95,7 +96,7 @@ function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => 
         <span onClick={(e) => e.stopPropagation()}>
           <Menu label={t('admin.actions')} items={[
             ...(webLink(o.checkout_url) ? [{ label: t('admin.order_open_invoice'), icon: <ExternalLink />, onSelect: () => window.open(webLink(o.checkout_url), '_blank', 'noopener') }] : []),
-            ...(staff && onCheck && o.status !== 'paid' && o.method === 'btcpay' ? [{ label: t('admin.order_check'), icon: <RefreshCw />, onSelect: () => onCheck(o) }] : []),
+            ...(staff && onCheck && o.status !== 'paid' && (o.method === 'btcpay'||o.method === '11pay') ? [{ label: t('admin.order_check'), icon: <RefreshCw />, onSelect: () => onCheck(o) }] : []),
             ...(staff && onManual && o.method === 'manual' && o.status === 'pending' ? [
               { label: t('admin.order_confirm'), icon: <CheckCircle2 />, onSelect: () => onManual(o, 'confirm') },
               { label: t('admin.order_cancel'), icon: <XCircle />, danger: true, onSelect: () => onManual(o, 'cancel') },
@@ -120,7 +121,7 @@ export const settingsTabs: SettingsTab[] = ['storefronts', 'setup', 'categories'
 
 export const useBillingReady = (enabled = true) => {
   const setup = useBillingSetup(enabled);
-  const ready = (!!setup.data?.has_api_key && !!setup.data?.server_url && !!setup.data?.store_id) || !!setup.data?.manual_enabled;
+  const ready = !!setup.data?.pay11 || (!!setup.data?.has_api_key && !!setup.data?.server_url && !!setup.data?.store_id) || !!setup.data?.manual_enabled;
   return { loaded: !!setup.data, ready };
 };
 
@@ -293,7 +294,8 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
   const [apiKey, setApiKey] = useState('');
   const [check, setCheck] = useState<BillingCheck | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { if (s) setForm(setupForm(s)); }, [s]);
+  // Independent 11Pay checks refresh readiness without discarding edits here.
+  useEffect(() => { if (s) setForm(setupForm(s)); }, [s?.updated_at, sell]);
   if (!s) return null;
   const saved = setupForm(s);
   const setupChanges = (Object.keys(saved) as (keyof SetupForm)[]).filter((k) => JSON.stringify(form[k]) !== JSON.stringify(saved[k])).length + Number(apiKey !== '');
@@ -315,6 +317,8 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
   const origin = location.origin;
   const copy = { copyLabel: t('admin.copy'), copiedLabel: t('admin.copied_short') };
   return (
+    <div className="space-y-5">
+    <PanelConnect sell={sell} canWrite={canWrite} />
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {error && <Alert tone="danger">{error}</Alert>}
       {check && (check.ok
@@ -410,6 +414,7 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
       {canWrite && <FormBar autoHide dirty={changes > 0} onDiscard={discard} saving={save.isPending || currencies.saving} disabled={changes === 0}
         saveLabel={changes > 0 ? t(changes === 1 ? 'admin.save_n_changes_one' : 'admin.save_n_changes', { n: changes }) : t('admin.save')} />}
     </form>
+    </div>
   );
 }
 
@@ -445,8 +450,13 @@ function BuyCredits() {
   const [coupon, setCoupon] = useState('');
   const [quotes, setQuotes] = useState<Record<number, CouponQuote>>({});
   const off = d?.offer;
-  const [method, setMethod] = useState<'btcpay' | 'manual'>('btcpay');
-  const useMethod = off && !off.btcpay ? 'manual' : off && !off.manual ? 'btcpay' : method;
+  const [method, setMethod] = useState<'btcpay' | '11pay' | 'manual'>('btcpay');
+  const options = [
+    ...(off?.btcpay ? [{ value: 'btcpay' as const, label: t('admin.pay_method_btcpay') }] : []),
+    ...(off?.pay11 ? [{ value: '11pay' as const, label: '11Pay' }] : []),
+    ...(off?.manual ? [{ value: 'manual' as const, label: t('admin.pay_method_manual') }] : []),
+  ];
+  const useMethod = options.find((x) => x.value === method)?.value ?? options[0]?.value;
   const applyCoupon = useMutation({
     mutationFn: async () => {
       const out: Record<number, CouponQuote> = {};
@@ -476,12 +486,12 @@ function BuyCredits() {
         <Card><EmptyState icon={<Coins />} title={t('admin.buy_closed')} description={t(admin?.parent_id ? 'admin.buy_from_parent' : 'admin.buy_closed_desc')} /></Card>
       ) : (
         <>
-        {(off?.coupons_active || (off?.btcpay && off?.manual)) && (
+        {(off?.coupons_active || (options.length > 1)) && (
           <Card className="mb-4">
             <CardBody className="flex flex-wrap items-end gap-4">
-              {off?.btcpay && off?.manual && (
+              {options.length > 1 && (
                 <Field label={t('admin.pay_method')}>
-                  {() => <Segmented value={method} onChange={setMethod} options={[{ value: 'btcpay', label: t('admin.pay_method_btcpay') }, { value: 'manual', label: t('admin.pay_method_manual') }]} />}
+                  {() => <Segmented value={useMethod} onChange={setMethod} options={options} />}
                 </Field>
               )}
               {off?.coupons_active && (
@@ -508,7 +518,7 @@ function BuyCredits() {
                   {' · '}{t('admin.per_credit_value', { v: fmtMoney(Math.round((quotes[p.id]?.valid ? quotes[p.id].total_cents : p.price_cents) / p.credits), d!.offer.currency, lang) })}
                 </div>
                 <Button variant="primary" className="w-full" loading={buy.isPending && buy.variables?.pack_id === p.id} onClick={() => pay(p)}>
-                  {useMethod === 'manual' ? t('admin.pay_manual') : t('admin.pay_with_btcpay')}
+                  {useMethod === 'manual' ? t('admin.pay_manual') : useMethod === '11pay' ? t('admin.pay11_buy') : t('admin.pay_with_btcpay')}
                 </Button>
               </CardBody>
             </Card>

@@ -5,15 +5,15 @@ import { useI18n } from '../lib/i18n';
 import { fmtMoney } from '../lib/money';
 import { Button, Field, Input, Segmented } from '../components/ui';
 
-export interface PayChoice { method: 'btcpay' | 'manual'; coupon: string; total?: number }
+export interface PayChoice { method: 'btcpay' | '11pay' | 'manual'; coupon: string; total?: number }
 interface Quote { valid: boolean; price_cents: number; discount_cents: number; total_cents: number }
 
 /**
  * Payment method (crypto / manual) and coupon of a renewal or shop order.
  * The coupon is checked on "Apply"; the order uses it only when valid.
  */
-export function PayOptions({ btcpay, manual, coupons, scope, packageId, currency, value, onChange }: {
-  btcpay: boolean; manual: boolean; coupons: boolean; scope: 'renew' | 'shop'; packageId: number; currency: string;
+export function PayOptions({ btcpay, pay11, manual, coupons, scope, packageId, currency, value, onChange }: {
+  btcpay: boolean; pay11: boolean; manual: boolean; coupons: boolean; scope: 'renew' | 'shop'; packageId: number; currency: string;
   value: PayChoice; onChange: (v: PayChoice) => void;
 }) {
   const { t, lang } = useI18n();
@@ -33,14 +33,16 @@ export function PayOptions({ btcpay, manual, coupons, scope, packageId, currency
       onChange({ ...value, coupon: '', total: undefined });
     } finally { setBusy(false); }
   };
-  if (!coupons && !(btcpay && manual)) return null;
+  const multiple = [btcpay, pay11, manual].filter(Boolean).length > 1;
+  if (!coupons && !multiple) return null;
   return (
     <div className="space-y-3">
-      {btcpay && manual && (
+      {multiple && (
         <Field label={t('account.pay_method')}>
           {() => <Segmented value={value.method} onChange={(m) => onChange({ ...value, method: m })} options={[
-            { value: 'btcpay', label: t('account.pay_method_btcpay') },
-            { value: 'manual', label: <span className="flex items-center gap-1.5"><Landmark className="size-4" />{t('account.pay_method_manual')}</span> },
+            ...(btcpay ? [{ value: 'btcpay' as const, label: pay11 ? 'BTCPay' : t('account.pay_method_btcpay') }] : []),
+            ...(pay11 ? [{ value: '11pay' as const, label: '11Pay' }] : []),
+            ...(manual ? [{ value: 'manual' as const, label: <span className="flex items-center gap-1.5"><Landmark className="size-4" />{t('account.pay_method_manual')}</span> }] : []),
           ]} />}
         </Field>
       )}

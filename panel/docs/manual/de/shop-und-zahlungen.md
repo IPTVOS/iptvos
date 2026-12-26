@@ -25,7 +25,7 @@ Shop und BTCPay-Zahlungen beschreibt auch iptv-os.com: [Shop und Krypto-Zahlunge
 | **Shop** | Eine Verkaufs-Website mit eigenem Namen, Theme, Texten, Sprachen, Währung und eigenen Domains. Du kannst beliebig viele haben. |
 | **Haupt-Shop** | Der Shop, den ältere Panels schon vor den Shops hatten. Er antwortet unter der Adresse des Panels und kann nicht gelöscht werden. Neue Panels haben keinen. |
 | **Entwurf** / **Veröffentlicht** / **Geschlossen** | Die drei Zustände eines Shops. Nur ein veröffentlichter Shop ist für Besucher erreichbar. |
-| **Zahlungseinrichtung** | BTCPay und/oder manuelle Zahlung. Sie gilt für alle deine Shops. |
+| **Zahlungseinrichtung** | 11Pay, BTCPay oder manuelle Zahlung. Sie gilt für alle deine Shops. |
 | **Bestellung** | Ein Kauf im Shop: neue Line, Verlängerung oder Credit-Paket. |
 | **Kundenkonto** | Das Konto, mit dem sich ein Kunde im **Kundenbereich** anmeldet. Darin liegen seine Lines und Bestellungen. |
 
@@ -45,7 +45,7 @@ eigene Tabs:
 | Tab | Inhalt |
 |---|---|
 | **Shops** | Deine Shops und die Shops deiner Reseller. |
-| **Zahlungen** | BTCPay, manuelle Zahlungen, was bezahlt werden kann, Währungen. Ein roter Punkt zeigt, dass noch etwas fehlt. |
+| **Zahlungen** | 11Pay, BTCPay, manuelle Zahlungen, was bezahlt werden kann, Währungen. Ein roter Punkt zeigt, dass noch etwas fehlt. |
 | **Shop-Kategorien** | Die obere Navigation der Shops und die Senderlogos. |
 | **Credit-Pakete** | Credit-Mengen, die Reseller kaufen können. |
 | **Unlimited-Pläne** | Monatspläne für Reseller. |
@@ -63,8 +63,17 @@ Welche Pakete ein Shop verkauft, stellst du im Paket selbst ein (Kapitel
 ### Schritt 1 – Zahlungen einrichten
 
 **Shop › Shops**, Tab **Zahlungen**. Steht oben „Zahlungen sind noch nicht
-eingerichtet“, kann noch niemand bezahlen. Du hast zwei Wege, auch beide
-zusammen:
+eingerichtet“, kann noch niemand bezahlen. Du kannst mehrere Zahlungsarten anbieten.
+
+**11Pay** ist anfangs ausgeschaltet. Jeder Reseller verbindet seinen eigenen Shop.
+
+1. Richte in 11Pay eine Wallet für den Empfang ein. Erstelle unter **Developers** einen eigenen Zahlungsschlüssel mit Panelzugriff.
+2. Gib unter **11Pay-API-Adresse** die öffentliche HTTPS-Adresse der API ohne Pfad und unter **API-Key** den `ipk_`-Schlüssel ein. Gib niemals einen Wallet-Schlüssel oder eine Wiederherstellungsphrase ein.
+3. Wähle **Prüfen und verbinden**. Kontrolliere Shopname und ID. Kunden können damit noch nicht bezahlen.
+4. Verwende einen dreistelligen Währungscode und wähle **11Pay aktivieren**. Falls du die Zahlungsarten im Shop einschränkst, wähle dort auch **11Pay** aus.
+5. **Verbindung testen** prüft den Shop und den registrierten Webhook. Bei einer öffentlichen HTTPS-Adresse des Panels löst eine signierte Meldung die Rechnungsprüfung aus. Das Panel fragt den Status auch regelmäßig ab.
+
+**Ausschalten** stoppt neue 11Pay-Bestellungen. Danach kannst du mit **Verbindung ändern** den Shop wechseln. Halte den bisherigen Shop und seinen Schlüssel für offene Bestellungen verfügbar. BTCPay und manuelle Bestellungen behalten ihre Zahlungsart.
 
 **BTCPay** (Karte **BTCPay Server**): „Zahlungen gehen direkt an deinen eigenen
 BTCPay-Store – das Panel hält nie Geld.“

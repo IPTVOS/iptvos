@@ -45,7 +45,7 @@ function abVariants(): Record<string, string> | undefined {
 }
 interface PriceItem { type: 'plan' | 'extra' | 'period_discount' | 'addon' | 'addon_discount' | 'coupon' | 'rewards'; name?: string; n?: number; cents: number }
 interface CheckoutPrice { items: PriceItem[]; total_cents: number; currency: string; coupon_valid: boolean; months?: number; days?: number }
-type Method = 'btcpay' | 'manual';
+type Method = 'btcpay' | '11pay' | 'manual';
 
 const perConn = (p: ShopPlan) => p.price_cents / Math.max(1, p.max_connections);
 const isTrial = (p: ShopPlan) => (p.trial_days ?? 0) > 0;
@@ -84,7 +84,10 @@ export function CheckoutPage() {
   const [method, setMethod] = useState<Method | ''>('');
   const ab = useMemo(abVariants, []);
   // The first offered method is preselected: crypto, else bank transfer.
-  useEffect(() => { if (s?.btcpay) setMethod('btcpay'); else if (s?.manual) setMethod('manual'); }, [s]);
+  useEffect(() => { setMethod((prev) => {
+    if (prev === '11pay' && s?.pay11 || prev === 'manual' && s?.manual || prev === 'btcpay' && s?.btcpay) return prev;
+    return s?.btcpay ? 'btcpay' : s?.pay11 ? '11pay' : s?.manual ? 'manual' : '';
+  }); }, [s]);
   // Options that do not fit the new plan are dropped when the plan changes.
   useEffect(() => { setExtra((x) => Math.min(x, plan?.extra_conn_cents ? plan.extra_conn_max ?? 0 : 0)); }, [plan]);
   useEffect(() => { if (!restream || trial || plan?.restream_kind !== 'live') setVod(0); }, [restream, trial, plan?.restream_kind]);
@@ -256,10 +259,14 @@ export function CheckoutPage() {
               </div>
             ) : (
             <div className="space-y-3">
-              {(s.btcpay || s.manual) && (
+              {(s.pay11 || s.btcpay || s.manual) && (
                 <div className="space-y-3" role="radiogroup" aria-label={t('account.co_step_pay')}>
+                  {s.pay11 && (
+                    <PayCard checked={method === '11pay'} onSelect={() => setMethod('11pay')} title="11Pay" desc={t('account.pay11_desc')}
+                      icon={<Bitcoin className="size-7 text-primary" />} />
+                  )}
                   {s.btcpay && (
-                    <PayCard checked={method === 'btcpay'} onSelect={() => setMethod('btcpay')} title={t('account.co_pay_crypto')} desc={t('account.co_pay_crypto_desc')}
+                    <PayCard checked={method === 'btcpay'} onSelect={() => setMethod('btcpay')} title={s.pay11 ? 'BTCPay' : t('account.co_pay_crypto')} desc={t('account.co_pay_crypto_desc')}
                       icon={<Bitcoin className="size-7 text-[#f7931a]" />} />
                   )}
                   {s.manual && (
@@ -268,7 +275,7 @@ export function CheckoutPage() {
                   )}
                 </div>
               )}
-              {!s.btcpay && !s.manual && <Alert tone="warning">{t('account.co_no_payment')}</Alert>}
+              {!s.pay11 && !s.btcpay && !s.manual && <Alert tone="warning">{t('account.co_no_payment')}</Alert>}
               <UseRewards rewards={session.data?.rewards} currency={s.currency ?? 'EUR'} value={useRw} onChange={setUseRw} />
               {!restream && s.coupons_active && !opt?.hide_coupon && (
                 couponOpen || coupon ? (

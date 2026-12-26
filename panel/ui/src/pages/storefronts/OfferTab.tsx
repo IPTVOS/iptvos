@@ -205,12 +205,12 @@ export function OfferTab({ ed }: { ed: EditorApi }) {
         <CardHeader icon={<CreditCard />} title={t('admin.sf_offer_pay')} description={t(own ? 'admin.sf_offer_pay_sub_reseller' : 'admin.sf_offer_pay_sub')} />
         <CardBody className="space-y-3">
           <div className="flex flex-wrap gap-x-6 gap-y-2">
-            {(['btcpay', 'manual'] as const).map((m) => (
-              <Checkbox key={m} checked={methods.length === 0 || methods.includes(m)} disabled={ro} label={t(`admin.pay_method_${m}`)}
+            {(['btcpay', '11pay', 'manual'] as const).map((m) => (
+              <Checkbox key={m} checked={methods.length === 0 || methods.includes(m)} disabled={ro || (methods.length === 1 && methods.includes(m))} label={t(`admin.pay_method_${m}`)}
                 onChange={(v) => {
-                  const cur2 = methods.length === 0 ? ['btcpay', 'manual'] : methods;
+                  const cur2 = methods.length === 0 ? ['btcpay', '11pay', 'manual'] : methods;
                   const next = v ? [...new Set([...cur2, m])] : cur2.filter((x) => x !== m);
-                  ed.patch({ pay_methods: next.length === 2 ? [] : next });
+                  ed.patch({ pay_methods: next.length === 3 ? [] : next });
                 }} />
             ))}
           </div>

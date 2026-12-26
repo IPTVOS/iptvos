@@ -23,7 +23,7 @@ export function SellCreditsPage() {
   const tab: Tab = asked === 'coupons' || asked === 'setup' || (asked === 'packs' && hasSubs) ? asked : hasSubs ? 'packs' : 'setup';
   const setup = useBillingSetup(true, true);
   const s = setup.data;
-  const payment = !!s && ((s.has_api_key && !!s.server_url && !!s.store_id) || s.manual_enabled);
+  const payment = !!s && ((s.has_api_key && !!s.server_url && !!s.store_id) || s.pay11 || s.manual_enabled);
   const ready = payment && (!!s?.seller_shop || (hasSubs && !!s?.credits_enabled));
   // the orders have their own page now (old links, mails: ?tab=orders)
   if (asked === 'orders') return <Navigate to="/orders" replace />;

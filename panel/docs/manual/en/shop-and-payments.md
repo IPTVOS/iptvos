@@ -25,7 +25,7 @@ The shop and BTCPay payments are also described on iptv-os.com: [Shop and crypto
 | **Storefront** | A sales website with its own name, theme, texts, languages, currency and domains. You can have as many as you like. |
 | **Main shop** | The shop older panels had before storefronts existed. It answers on the panel's address and cannot be deleted. New panels have none. |
 | **Draft** / **Published** / **Closed** | The three states of a storefront. Only a published one is open to visitors. |
-| **Payment setup** | BTCPay and/or manual payment. It applies to all your storefronts. |
+| **Payment setup** | 11Pay, BTCPay or manual payment. It applies to all your storefronts. |
 | **Order** | A purchase in the shop: a new line, a renewal or a credit pack. |
 | **Customer account** | The account a customer signs in with in the **Customer area**. It holds their lines and orders. |
 
@@ -45,7 +45,7 @@ of its own:
 | Tab | Content |
 |---|---|
 | **Storefronts** | Your storefronts and your resellers' storefronts. |
-| **Payments** | BTCPay, manual payments, what can be paid, currencies. A red dot shows that something is still missing. |
+| **Payments** | 11Pay, BTCPay, manual payments, what can be paid, currencies. A red dot shows that something is still missing. |
 | **Shop categories** | The storefronts' top navigation and the channel logos. |
 | **Credit packs** | Amounts of credits resellers can buy. |
 | **Unlimited plans** | Monthly plans for resellers. |
@@ -63,7 +63,17 @@ Which packages a storefront sells you set in the package itself (chapter
 ### Step 1 – Set up payments
 
 **Shop › Storefronts**, tab **Payments**. If it says "Payments are not set up
-yet" at the top, nobody can pay yet. There are two ways, and you can use both:
+yet" at the top, nobody can pay yet. You can offer more than one method.
+
+**11Pay** starts off. Each reseller connects their own store.
+
+1. Set up a receiving wallet in 11Pay. Create a dedicated payment key with panel access in **Developers**.
+2. Under **11Pay API address**, enter the public HTTPS origin of your 11Pay API. Enter the `ipk_` key in **API key**. Never enter a wallet key or recovery phrase.
+3. Select **Verify and connect**. Check the displayed store name and ID. This does not turn on checkout.
+4. Use a three-letter currency and select **Enable 11Pay**. If a storefront limits payment methods, include **11Pay** there too.
+5. **Test connection** checks the store and any registered webhook. With a public HTTPS panel URL, a signed notification prompts an invoice check. The panel also polls for updates.
+
+**Turn off** stops new 11Pay orders. Use **Change connection** while disabled to switch stores. Keep the previous store and its key available until pending orders have settled. BTCPay and manual orders keep their original method.
 
 **BTCPay** (card **BTCPay Server**): "Payments go straight to your own BTCPay
 store – the panel never holds money."
