@@ -65,7 +65,7 @@ function availablePages() {
           register: [
             "Point of sale",
             "store",
-            "Choose an item or enter an amount. Show the checkout code to your buyer.",
+            "Add products, review the total and show one checkout code to your buyer.",
           ],
           ...(data.digital
             ? {
@@ -811,15 +811,15 @@ function exportRecords(rows) {
             k === "Created" && x[k]
               ? new Date(x[k] * 1000).toISOString()
               : k === "Product"
-                ? x.Sale?.Name
+                ? x.Sale?.Items?.map(i => i.Quantity + " × " + i.Name + " (" + i.Total + ")").join(" | ") || x.Sale?.Name
                 : k === "Category"
-                  ? x.Sale?.Category
+                  ? x.Sale?.Items?.map(i => i.Category).join(" | ") || x.Sale?.Category
                   : k === "Quantity"
                     ? x.Sale
                       ? x.Sale.Quantity || 1
                       : ""
                     : k === "Discount"
-                      ? x.Sale?.Code
+                      ? x.Sale?.Items?.map(i => i.Discount).join(" | ") || x.Sale?.Code
                       : k === "TransactionIDs"
                         ? x.Receipt?.Hashes
                         : k === "Status" && x.Refunded
@@ -1511,6 +1511,7 @@ async function switchStore(id) {
     const next = await api("overview", {}, id);
     if (generation !== version || next.stores[0]?.id !== id)
       throw Error("Store selection expired.");
+    till = null;
     activeStore = id;
     data = next;
     filter = query = storeFilter = "";

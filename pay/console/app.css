@@ -1059,3 +1059,69 @@ body.buyer { display:grid; min-height:100svh; place-items:center; padding:16px; 
 .sale-code { display:block; box-sizing: border-box; width:min(288px,100%); background:#fff; padding:32px; margin:auto; image-rendering:pixelated; }
 .screen-code small { display: block; margin-bottom: 12px; }
 .payment-screen .pill, .screen-code .btn { margin-inline: auto; }
+
+.register-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(310px, 1fr);
+  align-items: start;
+  gap: 18px;
+  margin: 18px 0;
+}
+.register-layout.single { grid-template-columns: minmax(0, 1fr); }
+.register-layout .card { margin: 0; }
+.register-layout label { margin-top: 16px; }
+#basket, .basket-item { overflow-wrap: anywhere; }
+#basket h2 { margin: 0; }
+.basket-item {
+  display: grid;
+  gap: 8px;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.basket-item .between, .basket-summary .between { gap: 8px; flex-wrap: wrap; }
+.basket-item .btn { padding: 5px 9px; font-size: 12px; }
+.basket-item select { min-width: 0; width: 100%; font-size: 13px; }
+.basket-summary { margin: 16px 0; color: var(--dim); }
+.basket-summary strong { font-size: 19px; color: var(--ink); }
+.basket-summary .line strong { font-size: 14px; color: var(--green); }
+.basket-pay { width: 100%; }
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg);
+  border-radius: 9px;
+  border: 1px solid var(--line);
+}
+.stepper button { background: transparent; color: var(--blue); width: 34px; height: 36px; font-size: 20px; }
+.stepper input { appearance: textfield; width: 49px; padding: 2px; text-align: center; height: 32px; }
+.stepper input::-webkit-inner-spin-button { appearance: none; }
+@media (max-width: 1000px) {
+  .register-layout { grid-template-columns: minmax(0, 1fr); }
+}
+.till-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.till-tools .btn { min-width: 0; }
+.register-layout .register-grid { grid-template-columns: repeat(auto-fit,minmax(min(165px,100%),1fr)); }
+.tile-count {
+  display: grid;
+  place-items: center;
+  padding: 0 6px;
+  min-width: 25px;
+  height: 25px;
+  border-radius: 8px;
+  color: var(--blue);
+  background: var(--pale);
+  font-size: 14px;
+}
+.tile-count, .item-tile small { flex-shrink: 0; }
+.item-tile .between small { min-width: 0; flex: 1; }
+#basket-jump { display: none; }
+#basket { scroll-margin-top: 85px; }
+#basket input[aria-invalid] { border-color: #bf2738; }
+@media (max-width:1000px) {
+  #basket-jump { display: flex; width:100%; margin-bottom:14px; background:var(--pale); color:var(--blue); }
+  .register-layout .register-grid { grid-template-columns:repeat(auto-fit,minmax(min(104px,100%),1fr)); gap:8px; }
+  .register-layout .item-tile { padding:10px; }
+  .register-layout .item-tile span { font-size:15px; }
+  .till-tools .btn { flex:1; padding:9px; font-size:12px; }
+}

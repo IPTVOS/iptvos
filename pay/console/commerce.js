@@ -236,7 +236,7 @@ function receiptInfo(v) {
   const p = v.product;
   return (
     (label ? message("Payment review", label, "warn") : "") +
-    (p
+    (p?.Items ? basketReceipt(p.Items, v.currency) : p
       ? line("Product", p.Name) +
         line("Quantity", p.Quantity || 1) +
         (p.Category ? line("Category", p.Category) : "") +

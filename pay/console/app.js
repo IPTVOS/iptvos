@@ -120,6 +120,7 @@ function toast(text) {
 }
 function login() {
   version++;
+  till = null;
   data = null;
   activeStore = "";
   selected = null;
@@ -231,6 +232,7 @@ function results() {
           x.ID,
           x.Sale?.Name,
           x.Sale?.Code,
+          x.Sale?.Items?.map((i) => [i.Name, i.Category, i.Discount]),
           x.Receipt?.Hashes,
         ]
           .join(" ")
@@ -400,6 +402,7 @@ document.addEventListener("click", async (e) => {
       return;
     }
     if (accessDialog(action, id)) return;
+    if (basketAction(action, id)) return;
     if (await workspaceAction(action, id)) return;
     switch (action) {
       case "close":
@@ -521,6 +524,7 @@ document.addEventListener("submit", async (e) => {
       body.password = body.code;
       delete body.code;
     }
+    if (action === "basket-payment") { await basketPayment(f, body, currentForm); return; }
     if (await accessSubmit(action, body, currentForm)) return;
     if (await workspaceSubmit(action, body, f, currentForm)) return;
     if (!currentForm()) return;
@@ -529,6 +533,10 @@ document.addEventListener("submit", async (e) => {
     if (action === "create") {
       body.amount = Number(body.amount).toFixed(2);
       if (body.product) body.quantity = Number(body.quantity);
+    }
+    if (action === "create" && body.product && location.hash === "#register") {
+      await quickPayment(body,currentForm);
+      return;
     }
     const result = await api(action, body);
     if (!currentForm()) return;

@@ -278,8 +278,28 @@ A saved profile does not guarantee a quote. Check availability before selling.
 
 ### Point of sale
 
-Owners and cashiers can search the active catalog, choose a product, set its
-quantity and discount, or use **Custom amount**. Each sale has one line.
+Owners and cashiers can add up to 20 different products to one basket.
+Choose 1–999 units per line, subject to available stock. Choose an eligible
+discount for each product. A basket can include one product with a download.
+Use **Review sale** to check the store, line totals and amount before
+**Create invoice**. Bitcart receives one invoice for the sum of the rounded
+lines. The original names, unit prices, quantities and discounts remain in
+11Pay under **Invoices**, even after catalog changes. Reports can search
+those names, categories and discount codes. CSV keeps one row per invoice.
+
+**Quick sale** opens the single-product form. **Custom amount** creates
+a separate invoice. Neither mode adds a charge to the current basket.
+Unsubmitted items stay in this tab until a store change, logout or reload.
+
+If a response is lost, check the previous sale before creating another.
+Use **View invoice** if the invoice exists. Use **Recover** under
+**Interrupted sales** to retry the original request. Reserved stock stays
+unavailable while the result is unknown. Recovery uses the original
+reference and prices. Only an owner can recover a sale with a buyer email.
+The address stays encrypted and is never displayed during recovery.
+Unpaid expiry releases inventory. Partial payments and refunds require
+manual review.
+
 The register can reopen the ten most recent pending or confirming invoices
 in the workspace. The QR image is generated locally from the HTTPS checkout
 link. It opens a web page, not a wallet address. Check the host before sharing.
