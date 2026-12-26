@@ -75,6 +75,8 @@ eingerichtet“, kann noch niemand bezahlen. Du kannst mehrere Zahlungsarten anb
 
 **Ausschalten** stoppt neue 11Pay-Bestellungen. Danach kannst du mit **Verbindung ändern** den Shop wechseln. Halte den bisherigen Shop und seinen Schlüssel für offene Bestellungen verfügbar. BTCPay und manuelle Bestellungen behalten ihre Zahlungsart.
 
+Unter **Credits kaufen** zeigt jedes Paket **Mit 11Pay bezahlen**, wenn diese Zahlungsart ausgewählt ist. Auch bei geschlossenem Verkauf bleiben bisherige Bestellungen unter **Meine Bestellungen** sichtbar. Prüfe dort den Status, bevor du eine weitere Zahlung startest.
+
 **Von BTCPay zu 11Pay wechseln**
 
 Auf dem Panel-Server zeigt `sudo iptvos btcpay status` die Gesamtzahlen für den Betreiber und alle Reseller. Prüfe zuerst, ob jeder Shop eine funktionierende Alternative anbietet. Mit `sudo iptvos btcpay pause` stoppst du neue BTCPay-Bestellungen im gesamten Panel. Bereits ausgestellte Rechnungen können weiterhin über den ursprünglichen Shop bezahlt werden. Behalte Zugangsdaten und Webhooks bei. Mit `sudo iptvos btcpay resume` bietest du BTCPay wieder überall dort an, wo es eingerichtet war.
