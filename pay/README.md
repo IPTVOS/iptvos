@@ -338,6 +338,54 @@ authenticity, off-site retention, PostgreSQL, external service credentials,
 proxy rules or end-to-end recovery. Verify those independently on an
 isolated recovery host before any production restore.
 
+### Compare two offline gateway copies
+
+Keep a trusted, stopped source snapshot from the same backup point. Restore
+the archive into a separate empty volume. Do not start either copy before
+comparison. Startup compacts the journal and changes its bytes. Do not use
+a running gateway as the source. Supply the archive creation time in RFC
+3339 format from a trusted inventory. It is operator input.
+
+```sh
+umask 077
+report=$(mktemp) || exit 1
+status=0
+docker run --rm --network=none --read-only --cap-drop=ALL \
+  --mount "type=bind,src=$SOURCE_DATA,dst=/source,readonly" \
+  --mount "type=bind,src=$RESTORED_DATA,dst=/data,readonly" \
+  "$PAY_IMAGE" compare-backup "$ARCHIVE_TIME" > "$report" || status=$?
+printf 'Comparison exit %s, report file %s\n' "$status" "$report"
+```
+
+The two paths must be independent. The command reads existing files only.
+It validates each snapshot, then compares the file inventory and contents
+of the journal, gateway credentials, optional console and mail settings and
+all `asset-` files. Runtime locks, health snapshots and operator reports
+are excluded. Matching counts can hide changed file contents. Only a
+`matched` result exits successfully. A nonzero status can also produce a
+report for a failed comparison. Preserve such reports for investigation.
+A missing or empty report never indicates success.
+
+To add the result to **Backups**, copy the original JSON through a trusted
+channel to the host. Use the gateway data volume for this reporting step.
+The import stores counts, timestamps and status. No filenames, file hashes,
+account identifiers or credential values are included. Reports are
+operator-provided and carry no proof of origin. Leave their encoding intact.
+
+```sh
+docker run --rm -i --network=none --read-only --cap-drop=ALL \
+  --mount "type=bind,src=$GATEWAY_DATA,dst=/data" \
+  "$PAY_IMAGE" import-recovery < "$report"
+```
+
+The operator view keeps the 30 latest comparisons by check time. **Details**
+shows the original and restored counts. Re-importing an identical report
+has no effect. Conflicting timestamps, invalid inputs and damaged history
+stop the import. Preserve `recovery-history.json` for investigation if the
+history is unreadable. The browser has no write access to backups.
+Test the Bitcart database, proxy, external dependencies and sign-in
+separately. A successful gateway comparison alone cannot certify recovery.
+
 ### Optional digital products
 
 `DigitalFiles` is off by default. Enable it only for trusted merchants.

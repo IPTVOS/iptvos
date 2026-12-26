@@ -112,7 +112,7 @@ function availablePages() {
           backups: [
             "Backups",
             "data",
-            "Check the last recorded backup and restore procedure.",
+            "Compare offline copies and review recovery checks.",
           ],
           rules: [
             "Rules",
@@ -616,63 +616,7 @@ function workspacePage(k) {
         ),
       );
     case "backups":
-      return (
-        card(
-          "Last operator check",
-          data.backup?.created
-            ? line("Archive checked", stamp(data.backup.created)) +
-                line(
-                  "Restore verified",
-                  data.backup.restored
-                    ? stamp(data.backup.restored)
-                    : "Pending",
-                ) +
-                line("Scope", "Local snapshot · no off-site copy verified")
-            : message(
-                "No recorded backup",
-                "Ask the operator to verify a recent archive and a restore.",
-              ),
-        ) +
-          card(
-            "Offline gateway check",
-            data.backupAudit
-              ? line("Checked", stamp(data.backupAudit.checked)) +
-                  line("Stores", data.backupAudit.stores) +
-                  line("Invoices", data.backupAudit.invoices) +
-                  line("Order references", data.backupAudit.orders) +
-                  line("Unresolved requests", data.backupAudit.pending) +
-                  line("Unfinished wallet changes", data.backupAudit.moves) +
-                  line(
-                    "Encrypted records checked",
-                    data.backupAudit.encrypted,
-                  ) +
-                  message(
-                    "Operator report",
-                    "Compare these counts with the source. This check does not verify the payment database or a full restore.",
-                  )
-              : message(
-                  "No offline report",
-                  "Run verify-backup on an isolated copy and import its report on the server.",
-                ),
-          ),
-        grid(
-          card(
-            "Backup scope",
-            line("Payment records", "Bitcart PostgreSQL") +
-              line("Store settings", "11Pay journal") +
-              line("Account security", "Journal and service secrets") +
-              line("Proxy rules", "Separate deployment files"),
-          ),
-          card(
-            "Restore checklist",
-            "<p>Use the server backup utility. Keep encrypted copies off the payment host. Restore first into a network-isolated environment, then compare records and verify console access.</p>" +
-              message(
-                "Server access required",
-                "The browser cannot start a backup or download secrets.",
-              ),
-          ),
-        )
-      );
+      return recoveryPage();
     case "alerts":
     case "activity": {
       const items = data.activity.filter(
@@ -839,6 +783,10 @@ function exportRecords(rows) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 async function workspaceAction(action, id) {
+  if (action === "recovery-detail" && admin()) {
+    recoveryDialog(id);
+    return true;
+  }
   if (action === "plan-review" && admin()) {
     const st = data.stores.find((x) => x.id === id);
     if (!st?.reviewInvoice) return true;
