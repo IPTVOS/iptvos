@@ -32,7 +32,7 @@ type entry struct {
 	V     json.RawMessage `json:"v"` // null = removed
 }
 
-func openJournal(path string) (*journal, error) {
+func lockJournal(path string) (*journal, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -44,7 +44,15 @@ func openJournal(path string) (*journal, error) {
 		lock.Close()
 		return nil, fmt.Errorf("%s is in use by another process", path)
 	}
-	j := &journal{m: map[string]json.RawMessage{}, lock: lock}
+	return &journal{m: map[string]json.RawMessage{}, lock: lock}, nil
+}
+
+func openJournal(path string) (*journal, error) {
+	j, err := lockJournal(path)
+	if err != nil {
+		return nil, err
+	}
+	lock := j.lock
 	if err := j.load(path); err != nil {
 		lock.Close()
 		return nil, err
@@ -60,7 +68,7 @@ func openJournal(path string) (*journal, error) {
 		b, _ := json.Marshal(entry{K: k, V: j.m[k]})
 		w.Write(append(b, '\n'))
 	}
-	err = errors.Join(w.Flush(), tmp.Sync(), tmp.Close(), os.Rename(path+".new", path), syncDir(filepath.Dir(path)))
+	err = finishJournalCopy(w, tmp, path)
 	if err == nil {
 		j.f, err = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
 	}
@@ -180,3 +188,14 @@ func (j *journal) keys(prefix string) []string {
 }
 
 func (j *journal) close() error { return errors.Join(j.f.Close(), j.lock.Close()) }
+
+// A failed write must leave the original journal in place.
+func finishJournalCopy(w *bufio.Writer, tmp *os.File, path string) error {
+	if err := errors.Join(w.Flush(), tmp.Sync(), tmp.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
+}
