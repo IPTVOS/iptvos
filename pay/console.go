@@ -129,6 +129,9 @@ func loadConsole(file string) (*console, error) {
 }
 func (c *console) mount(s *server, m *http.ServeMux) {
 	routes := http.NewServeMux()
+	routes.HandleFunc("GET /console/authorize", s.authorize)
+	m.HandleFunc("POST /v1/oauth/token", s.oauthEndpoint)
+	m.HandleFunc("POST /v1/oauth/revoke", s.oauthEndpoint)
 	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "reports.js": "text/javascript", "applications.js": "text/javascript", "wallets.js": "text/javascript", "files.js": "text/javascript", "download.html": "text/html; charset=utf-8", "download.js": "text/javascript", "customer.js": "text/javascript", "register.js": "text/javascript", "buyer.js": "text/javascript", "buyer.html": "text/html; charset=utf-8", "refund.html": "text/html; charset=utf-8", "refund.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
 		body, err := web.ReadFile("console/" + file)
 		if err != nil {
@@ -237,7 +240,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, err
 	}
 	switch action {
-	case "plan-close", "plan-invoice", "replace-wallet", "recover-wallet", "register-app", "delete-app", "approve-app", "remove-file", "upload", "file-link", "revoke-download", "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
+	case "plan-close", "plan-invoice", "replace-wallet", "recover-wallet", "register-app", "delete-app", "approve-app", "deny-app", "remove-file", "upload", "file-link", "revoke-download", "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -254,7 +257,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 			return nil, errNotFound
 		}
 		return s.hostedAction(r, user.Store)
-	case "register-app", "delete-app", "approve-app":
+	case "register-app", "delete-app", "approve-app", "deny-app":
 		return c.manageApplication(s, principal, user.Store, r)
 	case "claim-view", "claim-link", "claim-revoke":
 		if user.Role != "merchant" {
