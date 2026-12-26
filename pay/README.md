@@ -591,3 +591,13 @@ In **Stores**, the administrator can close a resolved exception with
 password and any configured second factor. Closing grants no time, returns
 no funds and permits a fresh invoice. Handle refunds after activation
 manually and pause the store separately if needed.
+
+### Development-only receiver tests
+
+Run `go test -race -tags paylab -run '^TestReceiver' .` from `pay/`.
+The lab assigns a separate, previously unused public receiving address to
+each synthetic order and asks Bitcart for a single wallet. Tests cover
+concurrency, retries, held reservations, restart and mismatched responses.
+The experiment has no checkout endpoint, production switch or settlement
+authority. Standard builds exclude it. Never use a live wallet or a copy
+of a deployment journal for these tests.
