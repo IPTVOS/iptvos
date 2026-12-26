@@ -56,6 +56,9 @@ func (f *fakeBitcart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{}
 	switch p := r.URL.Path; {
+	case r.Method == "GET" && p == "/stores/count":
+		_ = json.NewEncoder(w).Encode(len(f.stores))
+		return
 	case r.Method == "GET" && p == "/health/ready":
 		out["status"] = "ok"
 	case r.Method == "GET" && p == "/stores/bs1/rates" && r.URL.Query().Get("currencies") == "BTC_EUR,BTC_USD,LTC_EUR,LTC_USD":

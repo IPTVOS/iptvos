@@ -102,7 +102,7 @@ function availablePages() {
           system: [
             "System health",
             "pulse",
-            "Check the Bitcart connection and webhook queue.",
+            "Check network sync, Bitcart and webhook delivery.",
           ],
           mailboxes: [
             "Email services",
@@ -210,6 +210,47 @@ function pageActions(k) {
   if (k === "system") return button("sync", "Check now", "btn primary");
   return "";
 }
+function chainReports(v) {
+  const snapshot = v.chains.find((x) => x.imported)?.imported;
+  const hints = {
+    "No report": "Import a fresh Bitcart report.",
+    Stale: "Check the monitor and refresh the report.",
+    Unavailable: "Check the daemon and its RPC connection.",
+    Disconnected: "Check the upstream node connection.",
+    Unknown: "Check for missing sync data.",
+    Syncing: "Wait for the next report.",
+  };
+  function row(x) {
+    const tone = x.state === "Synced" ? "green"
+      : ["Unavailable", "Disconnected"].includes(x.state) ? "failed" : "amber";
+    const gap = x.serverHeight != null && x.height != null
+      ? x.serverHeight - x.height : 0;
+    const tip = x.state === "Syncing" && gap > 0
+      ? `${gap} block${gap === 1 ? "" : "s"} behind`
+      : hints[x.state];
+    const height = x.height != null ? "Block " + x.height : "";
+    const detail = [height, tip].filter(Boolean).join(" · ");
+    return `<li><div class="between"><strong>${esc(x.coin)}</strong>
+      <span class="pill ${tone}">${esc(x.state)}</span></div>
+      <div class="muted">${esc(detail)}</div></li>`;
+  }
+  const section = (title, chains, note) =>
+    chains.length
+      ? card(title, `<ul class="chain-list">${chains.map(row).join("")}</ul>
+          <p class="chain-note muted">${esc(note)}</p>`)
+      : "";
+  if (!v.chains.length) return empty("No monitored chains.");
+  return grid(
+    section("Gateway networks", v.chains.filter((x) => !x.monitorOnly),
+      "Verify payments in your wallet. Sync status alone cannot confirm receipt."),
+    section("Monitoring only", v.chains.filter((x) => x.monitorOnly),
+      "These reports track daemon health. They do not change which networks accept payments."),
+  ) + message(
+    snapshot ? "Report imported " + stamp(snapshot) : "No report imported",
+    "Reports expire after five minutes. Check now reads the last import and checks the services.",
+  );
+}
+
 const card = (title, body) =>
   `<section class="card pad section"><h2>${esc(title)}</h2>${body}</section>`;
 const grid = (...cells) => `<div class="groupgrid">${cells.join("")}</div>`;
@@ -662,26 +703,11 @@ async function loadWorkspace(k) {
           ),
           card(
             "Webhook queue",
-            line("Waiting", v.pending) + line("Retrying", v.delayed),
+            line("Waiting for first attempt", v.pending - v.delayed) +
+              line("Retrying", v.delayed),
           ),
         ) +
-        card(
-          "Chain reports",
-          list(
-            ["Chain", "Daemon status", "Block height", "Imported"],
-            v.chains.map((x) => [
-              esc(x.coin),
-              esc(x.state),
-              esc(x.height ?? "—"),
-              x.imported ? stamp(x.imported) : "—",
-            ]),
-            "No monitored chains.",
-          ),
-        ) +
-        message(
-          "Operator snapshots",
-          "Check now refreshes the service and reads the latest imported Bitcart report. A report becomes stale five minutes after import. Verify payments in your own wallet.",
-        );
+        chainReports(v);
     else
       dest.innerHTML =
         identityCards(v) +

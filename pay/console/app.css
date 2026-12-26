@@ -1194,3 +1194,26 @@ table.recovery-counts {
     overflow-wrap: anywhere;
   }
 }
+
+.chain-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chain-list li {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.chain-list .between {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chain-list .muted,
+.chain-note {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.chain-note {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}

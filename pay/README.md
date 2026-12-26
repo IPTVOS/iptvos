@@ -7,7 +7,8 @@ installed as a Bitcart Docker plugin.
 - Nobody else holds the money: only public keys and receiving addresses are
   stored. Private keys and recovery phrases are refused.
 - Every seller has a store of their own: the panel owner, and each reseller.
-- BTC, LTC, TRX, ETH, BNB, and USDT/USDC on their networks.
+- The operator console uses BTC and LTC. The API also has mappings for
+  TRX, ETH, BNB and tokens. Keep those disabled pending payment validation.
 
 ## Install
 
@@ -15,9 +16,14 @@ A fresh Linux server (2 GB memory, at least 15,000 MiB free on /var after OS ins
 and one DNS record: `*.pay.example.com  A  <server address>`.
 
     git clone https://github.com/IPTVOS/iptvos && cd iptvos
-    sudo pay/deploy/install.sh --domain pay.example.com --email you@example.com
+    sudo pay/deploy/install.sh --domain pay.example.com --email you@example.com --coins btc,ltc
 
-It ends with an address and a one-time store provisioning code. `--testnet` uses test
+Pass `--coins btc,ltc` explicitly for the mainnet console. The installer
+defaults to a broader set for API installations, which the mainnet console
+rejects. Extra daemon observations do not require enabling those coins in
+the gateway.
+
+The installer ends with an address and a one-time store provisioning code. `--testnet` uses test
 coins (Bitcoin and Litecoin only). [`deploy/cloud-init.yaml`](deploy/cloud-init.yaml)
 does the same at a hosting provider without logging in.
 
@@ -506,13 +512,19 @@ From a trusted operator environment with an existing authorized Bitcart
 session, pipe a fresh JSON response from the matching instance's
 `GET /manage/syncinfo` to `/iptvos-pay import-syncinfo` on standard input
 inside the running gateway container. Keep the upstream credential outside
-11Pay. The command stores only BTC/LTC connectivity, daemon state, sync flag,
-height and the local import time. Invalid input leaves the last report intact.
+11Pay. Each import replaces the snapshot. The command keeps only daemon
+labels, connectivity, availability, sync flags, local and upstream heights
+and the local import time for BTC, LTC, ETH, TRX, BNB and MATIC. Invalid input leaves the last report intact.
 The operator must check the instance and network before importing.
 
-**Check now** reads the current snapshot. There is no polling job. Only
-configured chains are displayed. Missing or incomplete information cannot
-produce a synced state. Reports are stale five minutes after import. The
+**Check now** reads the current snapshot without contacting nodes. The
+gateway does not schedule imports. The screen separates configured BTC/LTC
+networks from **Monitoring only** observations for ETH, TRX, BNB and MATIC.
+An observation never changes allowed payment methods. Token transfers and
+sender attribution require separate validation. A disconnected daemon may
+omit its height. When the upstream height is available and greater than the
+local height, the screen shows the gap even if the daemon reports sync.
+An unavailable daemon may be stopped or unreachable. Reports are stale five minutes after import. The
 clock records import time, not when the upstream node last saw a new block.
 
 ## Personal display preferences
