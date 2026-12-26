@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 var (
@@ -32,9 +33,11 @@ type receiverBinding struct {
 }
 
 type receiverBook struct {
-	mu      sync.Mutex
-	journal *journal
-	taken   map[string]bool
+	mu, syncMu sync.Mutex
+	inventory  receiverInventory
+	verified   map[string]time.Time
+	journal    *journal
+	taken      map[string]bool
 }
 
 func receiverIdentity(w wallet) (string, error) {
@@ -83,30 +86,49 @@ func openReceiverBook(path string, fresh bool) (*receiverBook, error) {
 		return nil, err
 	}
 	if fresh {
-		if err = j.put("version", 1); err == nil {
+		if err = j.put("version", 2); err == nil {
 			err = syncDir(filepath.Dir(path))
 		}
 	} else {
 		err = j.replay(j.f, true)
 	}
 	var version int
-	if err != nil || !j.get("version", &version) || version != 1 {
+	if err != nil || !j.get("version", &version) || version != 2 {
 		j.close()
 		return nil, errReceiverConfig
 	}
-	b := &receiverBook{journal: j, taken: map[string]bool{}}
+	b := &receiverBook{journal: j, taken: map[string]bool{}, verified: map[string]time.Time{}}
+	slots := map[string]string{}
+	hasInventory := j.get("inventory", &b.inventory)
+	if hasInventory {
+		if !b.inventory.valid() {
+			j.close()
+			return nil, errReceiverConfig
+		}
+		for _, s := range b.inventory.Slots {
+			slots[s.Wallet] = s.Destination
+		}
+	}
 	for _, k := range j.list("") {
 		if k == "version" {
 			continue
 		}
+		if k == "inventory" {
+			if !hasInventory {
+				j.close()
+				return nil, errReceiverConfig
+			}
+			continue
+		}
 		var v receiverBinding
-		if !j.get(k, &v) || k != "receiver/"+v.Order || !txID.MatchString(v.Order) || !txID.MatchString(v.Terms) || !txID.MatchString(v.Destination) ||
+		if !j.get(k, &v) || slots[v.Wallet] != v.Destination || k != "receiver/"+v.Order || !txID.MatchString(v.Order) || !txID.MatchString(v.Terms) || !txID.MatchString(v.Destination) ||
 			!upstreamID.MatchString(v.Wallet) || b.taken[v.Destination] || b.taken["wallet/"+v.Wallet] ||
 			(v.Invoice != "" || v.Method != "") && (!upstreamID.MatchString(v.Invoice) || !upstreamID.MatchString(v.Method) || b.taken["invoice/"+v.Invoice] || b.taken["method/"+v.Method]) {
 			j.close()
 			return nil, errReceiverConfig
 		}
 		if v.Invoice != "" {
+			b.taken["bound/"+v.Wallet] = true
 			b.taken["invoice/"+v.Invoice], b.taken["method/"+v.Method] = true, true
 		}
 		b.taken[v.Destination] = true
@@ -117,10 +139,10 @@ func openReceiverBook(path string, fresh bool) (*receiverBook, error) {
 
 // Exactly one call may submit the first request. A timeout, expiry or a
 // partial payment never releases an address. A retry may only read by ID.
-func (b *receiverBook) reserve(o receiverOrder, pool []wallet) (receiverBinding, bool, error) {
+func (b *receiverBook) reserve(o receiverOrder, client *bitcart) (receiverBinding, bool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if !upstreamID.MatchString(o.Store) || !upstreamID.MatchString(o.Reference) ||
+	if hash(client.base) != b.inventory.Instance || !upstreamID.MatchString(o.Store) || !upstreamID.MatchString(o.Reference) ||
 		!currencyRe.MatchString(o.Currency) || !validPrice(o.Amount) || (o.Coin != "ETH" && o.Coin != "TRX") {
 		return receiverBinding{}, false, errReceiverConfig
 	}
@@ -133,16 +155,13 @@ func (b *receiverBook) reserve(o receiverOrder, pool []wallet) (receiverBinding,
 		}
 		return v, false, nil
 	}
-	seen := map[string]bool{}
-	for _, w := range pool {
-		dest, err := receiverIdentity(w)
-		key := "wallet/" + w.ID
-		if err != nil || w.Coin != o.Coin || seen[dest] || seen[key] {
-			return receiverBinding{}, false, errReceiverConfig
-		}
-		seen[dest], seen[key] = true, true
-		if v.Wallet == "" && !b.taken[dest] && !b.taken[key] {
-			v = receiverBinding{Order: order, Terms: terms, Destination: dest, Wallet: w.ID}
+	if !time.Now().Before(b.verified[o.Store+"/"+o.Coin]) {
+		return receiverBinding{}, false, errReceiverConfig
+	}
+	for _, s := range b.inventory.Slots {
+		if s.Store == o.Store && s.Coin == o.Coin && !s.Retired && !b.taken[s.Destination] && !b.taken["wallet/"+s.Wallet] {
+			v = receiverBinding{Order: order, Terms: terms, Destination: s.Destination, Wallet: s.Wallet}
+			break
 		}
 	}
 	if v.Wallet == "" {
@@ -195,16 +214,13 @@ func (v receiverInvoice) match(o receiverOrder, b receiverBinding) (string, erro
 
 // Return an invoice identifier only after a durable binding. Never grant
 // fulfillment here. The upstream order endpoint can replace expired invoices.
-func (b *receiverBook) create(ctx context.Context, client *bitcart, o receiverOrder, pool []wallet) (string, error) {
-	binding, fresh, err := b.reserve(o, pool)
+func (b *receiverBook) create(ctx context.Context, client *bitcart, o receiverOrder) (string, error) {
+	binding, fresh, err := b.reserve(o, client)
 	if err != nil {
 		return "", err
 	}
 	// A redirected POST must never become a second invoice submission.
-	httpClient := *client.hc
-	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	upstream := &bitcart{base: client.base, hc: &httpClient}
-	upstream.token.Store(client.token.Load().(string))
+	upstream := receiverClient(client)
 	var v receiverInvoice
 	if fresh {
 		req := map[string]any{"price": o.Amount, "currency": o.Currency, "store_id": o.Store, "payment_methods": []string{binding.Wallet}}
@@ -231,6 +247,7 @@ func (b *receiverBook) create(ctx context.Context, client *bitcart, o receiverOr
 		if err := b.journal.put("receiver/"+binding.Order, binding); err != nil {
 			return "", err
 		}
+		b.taken["bound/"+binding.Wallet] = true
 	}
 	return v.ID, nil
 }

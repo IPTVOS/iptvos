@@ -601,3 +601,11 @@ concurrency, retries, held reservations, restart and mismatched responses.
 The experiment has no checkout endpoint, production switch or settlement
 authority. Standard builds exclude it. Never use a live wallet or a copy
 of a deployment journal for these tests.
+
+The lab reconciles a complete list of public wallets per store and coin
+against synthetic Bitcart store and wallet responses. It checks membership,
+asset and destination before allocation. A failed refresh, restart or
+five-minute timeout freezes new allocations for the affected pool. A
+removed wallet stays retired. Use a fresh **synthetic** version 2 journal
+for this test suite. Version 1 lab files are rejected. This check cannot
+prove ownership or detect a stale backup. It does not authorize real funds.

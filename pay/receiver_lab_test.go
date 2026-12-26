@@ -41,13 +41,17 @@ func TestReceiverIsolation(t *testing.T) {
 			for n := 1; n <= 32; n++ {
 				pool = append(pool, labReceiver(coin, byte(n)))
 			}
+			client := newBitcart("https://fixture.invalid")
+			for i := range 4 {
+				seedReceivers(t, book, client, fmt.Sprintf("shop%d", i), pool[i*8:i*8+8])
+			}
 			var successes atomic.Int32
 			var seen sync.Map
 			var group sync.WaitGroup
 			for n := range 128 {
 				group.Go(func() {
 					o := receiverOrder{fmt.Sprintf("shop%d", n%4), fmt.Sprintf("order%d", n), coin, "EUR", "9.00"}
-					b, fresh, err := book.reserve(o, pool)
+					b, fresh, err := book.reserve(o, client)
 					if err == errReceiverEmpty {
 						return
 					}
@@ -73,7 +77,8 @@ func TestReceiverIsolation(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer book.journal.close()
-			if _, _, err := book.reserve(receiverOrder{"new", "new", coin, "EUR", "1"}, pool); err != errReceiverEmpty {
+			seedReceivers(t, book, client, "shop0", pool[:8])
+			if _, _, err := book.reserve(receiverOrder{"shop0", "new", coin, "EUR", "1"}, client); err != errReceiverEmpty {
 				t.Fatal("inventory reused after restart")
 			}
 			data, err := os.ReadFile(path)
@@ -150,7 +155,8 @@ func TestReceiverInvoice(t *testing.T) {
 			defer srv.Close()
 			client := newBitcart(srv.URL)
 			ctx := context.Background()
-			if id, err := book.create(ctx, client, o, pool); err != nil || id != "invoice" {
+			seedReceivers(t, book, client, "shop", pool)
+			if id, err := book.create(ctx, client, o); err != nil || id != "invoice" {
 				t.Fatal("initial reservation", err)
 			}
 			if err := book.journal.close(); err != nil {
@@ -161,17 +167,17 @@ func TestReceiverInvoice(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer book.journal.close()
-			if id, err := book.create(ctx, client, o, nil); err != nil || id != "invoice" {
+			if id, err := book.create(ctx, client, o); err != nil || id != "invoice" {
 				t.Fatal("replay", err)
 			}
 			for _, name := range []string{"partial", "timeout", "paid", "method", "amount", "chain", "address", "extra", "contract", "expired", "other", "wallet", "lost"} {
 				fault.Store(name)
-				if id, err := book.create(ctx, client, o, nil); err != errReceiverHold || id != "" {
+				if id, err := book.create(ctx, client, o); err != errReceiverHold || id != "" {
 					t.Fatal("incorrect invoice accepted", name)
 				}
 			}
 			o.Amount = "9.01"
-			if _, err := book.create(ctx, client, o, pool); err != errReceiverHold {
+			if _, err := book.create(ctx, client, o); err != errReceiverHold {
 				t.Fatal("changed terms")
 			}
 			o.Reference = "second"
@@ -180,8 +186,11 @@ func TestReceiverInvoice(t *testing.T) {
 			if coin == "ETH" {
 				w2.Key = "0x" + strings.ToUpper(w.Key[2:])
 			}
-			if _, err := book.create(ctx, client, o, []wallet{w2}); err != errReceiverEmpty {
+			if err := book.syncInventory(ctx, labInventory(client, "shop", []wallet{w2}), "shop", coin, []wallet{w2}); err != errReceiverConfig {
 				t.Fatal("address reused")
+			}
+			if book.counts("shop", coin) != (receiverCounts{Bound: 1}) {
+				t.Fatal("lost binding")
 			}
 			if posts.Load() != 1 {
 				t.Fatal("multiple invoice submissions")
@@ -203,9 +212,10 @@ func TestReceiverUncertainSubmission(t *testing.T) {
 	order := receiverOrder{"shop", "same", "ETH", "EUR", "1"}
 	pool := []wallet{labReceiver("ETH", 171), labReceiver("ETH", 172)}
 	var group sync.WaitGroup
+	seedReceivers(t, book, client, "shop", pool)
 	for range 32 {
 		group.Go(func() {
-			if _, err := book.create(context.Background(), client, order, pool); err != errReceiverHold {
+			if _, err := book.create(context.Background(), client, order); err != errReceiverHold {
 				t.Error("ambiguous result")
 			}
 		})
@@ -215,7 +225,7 @@ func TestReceiverUncertainSubmission(t *testing.T) {
 		t.Fatal("ambiguous invoice resubmitted")
 	}
 	order.Reference = "next"
-	v, _, err := book.reserve(order, pool)
+	v, _, err := book.reserve(order, client)
 	if err != nil || v.Wallet != pool[1].ID {
 		t.Fatal("unknown outcome returned to inventory")
 	}
@@ -230,7 +240,9 @@ func TestReceiverJournalFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := b.reserve(receiverOrder{"store", "reference", "ETH", "EUR", "9"}, []wallet{labReceiver("ETH", 91)}); err != nil {
+	client := newBitcart("https://fixture.invalid")
+	seedReceivers(t, b, client, "store", []wallet{labReceiver("ETH", 91)})
+	if _, _, err := b.reserve(receiverOrder{"store", "reference", "ETH", "EUR", "9"}, client); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.journal.close(); err != nil {
@@ -273,7 +285,9 @@ func TestReceiverRedirect(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	if _, err := b.create(context.Background(), newBitcart(srv.URL), receiverOrder{"store", "reference", "ETH", "EUR", "1"}, []wallet{labReceiver("ETH", 1)}); err != errReceiverHold || calls.Load() != 1 {
+	client := newBitcart(srv.URL)
+	seedReceivers(t, b, client, "store", []wallet{labReceiver("ETH", 1)})
+	if _, err := b.create(context.Background(), client, receiverOrder{"store", "reference", "ETH", "EUR", "1"}); err != errReceiverHold || calls.Load() != 1 {
 		t.Fatal("redirect followed")
 	}
 }
@@ -305,9 +319,11 @@ func TestReceiverDuplicateIdentifiers(t *testing.T) {
 		})
 	}))
 	defer srv.Close()
+	client := newBitcart(srv.URL)
+	seedReceivers(t, b, client, "shop", pool)
 	for n := range pool {
 		order := receiverOrder{"shop", fmt.Sprint(n), "ETH", "EUR", "1"}
-		id, err := b.create(context.Background(), newBitcart(srv.URL), order, pool)
+		id, err := b.create(context.Background(), client, order)
 		if n == 0 && (id != "invoice" || err != nil) || n > 0 && (err != errReceiverHold || id != "") {
 			t.Fatal("unexpected binding", n)
 		}
