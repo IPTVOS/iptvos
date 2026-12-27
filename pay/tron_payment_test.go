@@ -53,11 +53,13 @@ func (p *paymentPool) Apply(_ context.Context, store, actor string, in poolComma
 
 type tronRig struct {
 	*rig
-	b    *consoleBrowser
-	p    *paymentPool
-	key  string
-	now  time.Time
-	told chan string
+	// USDT and TRX at each price source. Empty means no answer.
+	prices [2][2]string
+	b      *consoleBrowser
+	p      *paymentPool
+	key    string
+	now    time.Time
+	told   chan string
 }
 
 func newTronRig(t *testing.T) *tronRig {
@@ -75,9 +77,35 @@ func newTronRig(t *testing.T) *tronRig {
 		x.told <- in["payment_id"]
 	}))
 	t.Cleanup(hook.Close)
+	x.prices = [2][2]string{{"0.85", "0.25"}, {"0.851", "0.2501"}}
+	sources := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		switch q.URL.Path {
+		case "/api/v3/simple/price":
+			var parts []string
+			for i, coin := range []string{"tether", "tron"} {
+				if v := x.prices[0][i]; v != "" {
+					parts = append(parts, `"`+coin+`":{"eur":`+v+`}`)
+				}
+			}
+			_, _ = io.WriteString(w, "{"+strings.Join(parts, ",")+"}")
+		case "/v2/prices/USDT-EUR/spot", "/v2/prices/TRX-EUR/spot":
+			base, v := "USDT", x.prices[1][0]
+			if strings.Contains(q.URL.Path, "TRX") {
+				base, v = "TRX", x.prices[1][1]
+			}
+			if v == "" {
+				w.WriteHeader(500)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"amount": v, "base": base, "currency": "EUR"}})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(sources.Close)
+	r.s.priceHosts = [2]string{sources.URL, sources.URL}
 	x.key = "ipk_" + id + "." + token(32)
-	r.f.stores["bs1"] = map[string]any{}
-	st := payStore{ID: id, Name: "Lab", Currency: "EUR", Bitcart: "bs1", KeyHash: hash(x.key), Hooks: []webhook{{ID: "wh1", URL: hook.URL, Secret: strings.Repeat("s", 20)}}}
+	st := payStore{ID: id, Name: "Lab", Currency: "EUR", KeyHash: hash(x.key), Hooks: []webhook{{ID: "wh1", URL: hook.URL, Secret: strings.Repeat("s", 20)}}}
 	if err := r.s.j.put("store/"+id, st); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +171,7 @@ func TestTronPaymentPaidOnce(t *testing.T) {
 		t.Fatal(v)
 	}
 	// A second click, or another coin, stays on the first reservation.
-	x.f.tronRates = []string{"1", "1"}
+	x.prices = [2][2]string{{"1", "1"}, {"1", "1"}}
 	x.now = x.now.Add(2 * time.Minute)
 	if v := x.choose(id, "TRX", 200)["Bill"].(map[string]any); v["Asset"] != "USDT" || v["Expected"] != "14.71" || x.p.opened != 1 {
 		t.Fatal(v)
@@ -269,16 +297,28 @@ func TestTronPaymentPrices(t *testing.T) {
 		raw, _ := json.Marshal(x.b.call("test-invoice", link, 200)["Offers"])
 		return string(raw)
 	}
-	for _, c := range [][3]string{
-		{"0.01", "0.25", `[{"Amount":"50.00","Asset":"TRX"}]`}, // a stablecoin off its peg
-		{"-1", "0.25", `[{"Amount":"50.00","Asset":"TRX"}]`},
-		{"0.85", "", `[{"Amount":"14.71","Asset":"USDT"}]`},
-		{"x", "0", "null"},
+	usdt, trx := `[{"Amount":"14.71","Asset":"USDT"}]`, `[{"Amount":"50.00","Asset":"TRX"}]`
+	for _, c := range []struct {
+		prices [2][2]string
+		want   string
+	}{
+		{[2][2]string{{"0.01", "0.25"}, {"0.01", "0.25"}}, trx}, // a stablecoin off its peg
+		{[2][2]string{{"-1", "0.25"}, {"0.85", "0.25"}}, trx},
+		{[2][2]string{{"0.85", "0.25"}, {"0.85", "0.26"}}, usdt}, // sources disagree
+		{[2][2]string{{"0.85", "0"}, {"0.86", "0.25"}}, usdt},
+		{[2][2]string{{"0.85", "0.25"}, {}}, usdt}, // one silent: the last agreed price
+		{[2][2]string{{"0.85", "0.25"}, {"0.9", "0.3"}}, "null"},
 	} {
-		x.f.tronRates = []string{c[0], c[1]}
-		if got := offers(); got != c[2] {
+		x.prices = c.prices
+		if got := offers(); got != c.want {
 			t.Fatal(c, got)
 		}
+	}
+	// An old price is not kept for ever.
+	x.prices = [2][2]string{}
+	x.now = x.now.Add(9 * time.Minute)
+	if got := offers(); got != "null" {
+		t.Fatal(got)
 	}
 	x.choose(id, "USDT", 503)
 	if x.p.opened != 0 {

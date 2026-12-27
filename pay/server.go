@@ -43,7 +43,8 @@ type server struct {
 	hc             *http.Client
 	now            func() time.Time
 	catalogWriters sync.Map
-	tronPrices     sync.Map         // store/currency: *tronRate
+	tronPrices     sync.Map // currency: *tronRate
+	priceHosts     [2]string
 	funding        [64]sync.RWMutex // acquire before a journal stripe, never after
 	locks          [256]sync.Mutex  // by name; never hold two
 	wake           chan struct{}

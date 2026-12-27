@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"math/big"
 	"net/http"
@@ -14,7 +15,7 @@ import (
 )
 
 // A TRON payment belongs to this gateway. The monitor watches the chain and
-// decides whether it is paid. Bitcart only supplies the exchange rate.
+// decides whether it is paid. Bitcart takes no part in it.
 // Testnet only: it follows the same switch as the receiver pool.
 type tronTerms struct {
 	Until    int64      `json:"until"` // a coin can be chosen until then
@@ -179,40 +180,94 @@ func tronAmount(price string, rate *big.Rat) (string, bool) {
 	return out, watchAmount.MatchString(out) && watchNonzero.MatchString(out)
 }
 
-// tronRates reads both prices through the store's own rate source. A wrong
-// source must not sell an order for a fraction of its price, so a stablecoin
-// far from its peg counts as no price.
-func (s *server) tronRates(ctx context.Context, st payStore, currency string) (*tronRate, error) {
-	key := st.ID + "/" + currency
-	if v, ok := s.tronPrices.Load(key); ok && s.now().Sub(v.(*tronRate).at) < time.Minute {
-		return v.(*tronRate), nil
-	}
-	noPrice := &apiErr{http.StatusServiceUnavailable, "no_price", "Prices are not available right now. Try again in a few minutes"}
-	if !upstreamID.MatchString(st.Bitcart) {
-		return nil, noPrice
-	}
-	var result struct{ Rates []struct{ Rate string } }
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	if err := s.b.do(ctx, http.MethodGet, "/stores/"+st.Bitcart+"/rates?currencies="+url.QueryEscape("USDT_"+currency+",TRX_"+currency), nil, &result); err != nil || len(result.Rates) != 2 {
-		return nil, noPrice
-	}
-	out := &tronRate{at: s.now()}
-	for i, to := range []**big.Rat{&out.usdt, &out.trx} {
-		raw := result.Rates[i].Rate
-		if n, ok := new(big.Rat).SetString(raw); ok && decimalValue.MatchString(raw) && n.Sign() > 0 {
-			*to = n
+var errNoPrice = &apiErr{http.StatusServiceUnavailable, "no_price", "Prices are not available right now. Try again in a few minutes"}
+
+// tronRates reads both prices from two independent public sources. Bitcart
+// only prices the coins that it runs itself. One wrong source must not sell an
+// order for a fraction of its price: a coin on which they disagree by more
+// than 2 % has no price, and so has a stablecoin far from its peg.
+func (s *server) tronRates(ctx context.Context, currency string) (*tronRate, error) {
+	var old *tronRate
+	if v, ok := s.tronPrices.Load(currency); ok {
+		old = v.(*tronRate)
+		if s.now().Sub(old.at) < time.Minute {
+			return old, nil
 		}
 	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	other := make(chan tronRate, 1)
+	go func() { other <- s.coinbasePrices(ctx, currency) }()
+	first := s.coingeckoPrices(ctx, currency)
+	second := <-other
+	out := &tronRate{usdt: agreed(first.usdt, second.usdt), trx: agreed(first.trx, second.trx), at: s.now()}
 	peg := map[string][2]*big.Rat{"USD": {big.NewRat(9, 10), big.NewRat(11, 10)}, "EUR": {big.NewRat(1, 2), big.NewRat(3, 2)}}
 	if p, ok := peg[currency]; ok && out.usdt != nil && (out.usdt.Cmp(p[0]) < 0 || out.usdt.Cmp(p[1]) > 0) {
 		out.usdt = nil
 	}
 	if out.usdt == nil && out.trx == nil {
-		return nil, noPrice
+		// A short outage of a source keeps the last agreed price for 10 minutes.
+		silent := first.usdt == nil && first.trx == nil || second.usdt == nil && second.trx == nil
+		if silent && old != nil && s.now().Sub(old.at) < 10*time.Minute {
+			return old, nil
+		}
+		return nil, errNoPrice
 	}
-	s.tronPrices.Store(key, out)
+	s.tronPrices.Store(currency, out)
 	return out, nil
+}
+
+func agreed(a, b *big.Rat) *big.Rat {
+	if a == nil || b == nil {
+		return nil
+	}
+	gap := new(big.Rat).Sub(a, b)
+	if gap.Abs(gap).Cmp(new(big.Rat).Mul(a, big.NewRat(2, 100))) > 0 {
+		return nil
+	}
+	return a
+}
+
+func (s *server) price(ctx context.Context, link string, v any) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
+	if err != nil {
+		return false
+	}
+	res, err := s.hc.Do(req)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	return res.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(v) == nil
+}
+
+func positive(raw string) *big.Rat {
+	n, ok := new(big.Rat).SetString(raw)
+	if !ok || !decimalValue.MatchString(raw) || n.Sign() <= 0 {
+		return nil
+	}
+	return n
+}
+
+func (s *server) coingeckoPrices(ctx context.Context, currency string) (out tronRate) {
+	k := strings.ToLower(currency)
+	var v map[string]map[string]json.Number
+	if s.price(ctx, s.priceHosts[0]+"/api/v3/simple/price?ids=tether,tron&vs_currencies="+url.QueryEscape(k), &v) {
+		out.usdt, out.trx = positive(v["tether"][k].String()), positive(v["tron"][k].String())
+	}
+	return out
+}
+
+func (s *server) coinbasePrices(ctx context.Context, currency string) (out tronRate) {
+	for base, to := range map[string]**big.Rat{"USDT": &out.usdt, "TRX": &out.trx} {
+		var v struct {
+			Data struct{ Amount, Base, Currency string }
+		}
+		if s.price(ctx, s.priceHosts[1]+"/v2/prices/"+base+"-"+url.PathEscape(currency)+"/spot", &v) && v.Data.Base == base && v.Data.Currency == currency {
+			*to = positive(v.Data.Amount)
+		}
+	}
+	return out
 }
 
 func (r *tronRate) of(asset string) *big.Rat {
@@ -274,7 +329,7 @@ func (s *server) tronPage(ctx context.Context, id, asset string) (any, error) {
 	if !s.tronPayments(st) {
 		return out, nil // no offers: the page says that no coin is ready
 	}
-	rates, err := s.tronRates(ctx, st, rec.Currency)
+	rates, err := s.tronRates(ctx, rec.Currency)
 	if err != nil {
 		return out, nil
 	}
@@ -296,7 +351,7 @@ func (s *server) chooseTron(ctx context.Context, id string, rec *payRecord, st p
 	if !s.tronPayments(st) {
 		return nil, nil, bad("store_paused", "This store cannot take payments right now.")
 	}
-	rates, err := s.tronRates(ctx, st, rec.Currency)
+	rates, err := s.tronRates(ctx, rec.Currency)
 	if err != nil {
 		return nil, nil, err
 	}
