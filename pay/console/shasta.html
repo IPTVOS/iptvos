@@ -14,6 +14,7 @@
   <p class="attention">Use test tokens only. Never send mainnet funds.</p>
   <div id="invoice" hidden>
     <p id="merchant"></p>
+    <small id="amount-label">Invoice total</small>
     <h1 id="amount"></h1>
     <div class="between"><strong id="state" aria-live="polite"></strong><span id="clock"></span></div>
     <p id="help"></p>
@@ -25,6 +26,8 @@
     </section>
     <dl>
       <dt>Invoice</dt><dd id="reference"></dd>
+      <dt id="total-label" hidden>Invoice total</dt><dd id="total" hidden></dd>
+      <dt id="extra-label" hidden>Excess received</dt><dd id="extra" hidden></dd>
       <dt>Received</dt><dd id="received"></dd>
       <dt id="time-label">Payment deadline</dt><dd id="expires"></dd>
       <dt id="monitor-label" hidden>Monitoring ends</dt><dd id="until" hidden></dd>

@@ -62,8 +62,25 @@ func TestShastaCheckoutIsolation(t *testing.T) {
 		t.Fatal("expired")
 	}
 	bill := &p.snapshot.Bills[0]
+	p.snapshot.Now = 60
+	bill.State, bill.Exception, bill.Due, bill.Received = "Pending", "Underpayment", "0.000001", "0.999999"
+	if v := read(); v["Address"] != "receiver" || v["Due"] != "0.000001" {
+		t.Fatal("valid top-up hidden")
+	}
+	for _, due := range []string{"", "0", "1", "0.0000001", "0.000002", "1e-6"} {
+		bill.Due = due
+		if v := read(); v["Address"] != "" || v["Due"] != "" {
+			t.Fatal("inconsistent top-up")
+		}
+	}
+	bill.Due = "0.000001"
+	p.snapshot.Current = false
+	if v := read(); v["Address"] != "" || v["Due"] != "" {
+		t.Fatal("stale top-up")
+	}
+	p.snapshot.Current = true
 	bill.State, bill.Received, bill.Reason = "Review", "400", "late"
-	if v := read(); v["Received"] != "" || v["Reason"] != "" {
+	if v := read(); v["Received"] != "" || v["Reason"] != "" || v["Due"] != "" || v["Exception"] != "" {
 		t.Fatal("review disclosure")
 	}
 	bill.Asset = "USDT"

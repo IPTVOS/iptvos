@@ -205,10 +205,17 @@ async function loadTronPool(dest) {
       <h2>Test invoices</h2><small>Shasta · Latest 100 · Simulated delivery only</small>
       ${bills.map(b=>{
         const url=b.Link && /^[a-f0-9]{48}$/.test(b.Link) ? new URL("shasta.html#"+b.Link,location.href).href : "";
+        const status=({Waiting:"Pending",Received:"Processing",Review:"Needs review",Monitoring:"Expired"})[b.State] || b.State;
+        const exception=b.Exception || tronPaymentLabel(b.Reason);
+        const summary=b.Excess ? b.Excess+" "+b.Asset+" extra" :
+          b.State==="Pending" && b.Due ? b.Due+" "+b.Asset+" remaining" :
+          b.Delivered ? "Test delivery recorded" : b.State==="Monitoring" ? "Monitoring until "+when(b.Until) :
+          b.State==="Review" || exception==="Late payment" ? "Check payment tracking" :
+          b.State==="Expired" ? "Payment window closed" : "Waiting for payment";
         return `<article>
-          <div class="between"><strong>${esc(b.Order)}</strong><strong class="${b.State==="Review"?"attention":"ready"}">${esc(b.State)}</strong></div>
-          <div>${esc(b.Expected)} ${esc(b.Asset)} · ${esc(tronPaymentLabel(b.Reason) || (b.Delivered?"Test delivery recorded":b.State==="Expired"?"No payment":"Monitor until "+when(b.Until)))}</div>
-          <small>Due ${esc(when(b.Expires))}${b.Reason?" · Check Payment tracking for individual transfers":""}</small>
+          <div class="between"><strong>${esc(b.Order)}</strong><strong class="${exception||b.State==="Review"?"attention":b.Delivered?"ready":""}">${esc(status)}${exception?" · "+esc(exception):""}</strong></div>
+          <div>${esc(b.Expected)} ${esc(b.Asset)} · ${esc(summary)}</div>
+          <small>${b.Received?"Received "+esc(b.Received)+" "+esc(b.Asset)+" · ":""}${b.Delivered?"Paid at "+esc(when(b.Delivered)):"Due "+esc(when(b.Expires))}</small>
           ${url?`<div class="row"><a class="btn" target="_blank" rel="noreferrer" href="${esc(url)}">Open checkout</a><button class="btn" data-copy-bill>Copy link</button></div>`:""}
         </article>`;
       }).join("")}</section>`:"";

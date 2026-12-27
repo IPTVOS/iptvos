@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math/big"
 	"net/http"
 	"regexp"
 )
@@ -8,7 +9,24 @@ import (
 // Test-only invoice. There is no conversion to paymentView or Bitcart status.
 type testBill struct {
 	Order, Link, State, Reason, Asset, Address, Contract, Expected, Received string
+	Exception, Due, Excess                                                   string
 	Opened, Expires, Until, Delivered                                        int64
+}
+
+// A top-up may only request the unpaid balance in the original asset.
+func validTopUp(b testBill) bool {
+	if b.Exception != "Underpayment" || b.Delivered != 0 || b.Excess != "" {
+		return false
+	}
+	for _, v := range []string{b.Expected, b.Received, b.Due} {
+		if !watchAmount.MatchString(v) || !watchNonzero.MatchString(v) {
+			return false
+		}
+	}
+	expected, _ := new(big.Rat).SetString(b.Expected)
+	received, _ := new(big.Rat).SetString(b.Received)
+	due, _ := new(big.Rat).SetString(b.Due)
+	return received.Add(received, due).Cmp(expected) == 0
 }
 
 var billLink = regexp.MustCompile(`^[0-9a-f]{48}$`)
@@ -37,10 +55,16 @@ func (c *console) testInvoice(s *server, r *http.Request) (any, error) {
 	b := view.Bills[0]
 	b.Link, b.Reason = "", ""
 	if b.State == "Review" {
-		b.Received = ""
+		b.Received, b.Exception, b.Excess = "", "", ""
 	}
-	if !view.Current || view.Now < b.Opened || view.Now >= b.Expires || b.State != "Waiting" {
-		b.Address = ""
+	if b.Exception == "Late payment" {
+		b.Received, b.Excess = "", ""
+	}
+	fresh := b.State == "Waiting" && b.Delivered == 0 && b.Exception == "" &&
+		(b.Received == "" || b.Received == "0") && (b.Due == "" || b.Due == b.Expected)
+	if !view.Current || view.Now < b.Opened || view.Now >= b.Expires ||
+		!(fresh || b.State == "Pending" && validTopUp(b)) {
+		b.Address, b.Due = "", ""
 	}
 	if b.Asset != "TRX" && b.Asset != "USDT" || b.Asset == "USDT" && b.Contract != "TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs" {
 		return nil, errNotFound
