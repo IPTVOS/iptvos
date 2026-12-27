@@ -148,21 +148,21 @@ function sellProduct(x) {
 function exceptionLabel(x) {
   if (x.Refunded) return "Refunded by provider";
   const labels = {
-    paid_over: "Overpaid",
-    paid_partial: "Partially paid",
+    paid_over: "Overpayment",
+    paid_partial: "Underpayment",
     failed_confirm: "Confirmation failed",
   };
   if (Object.hasOwn(labels, x.Exception)) return labels[x.Exception];
   if (x.Status === "expired" && Number(x.Paid) > 0)
     return "Expired with payment";
   if (x.Status === "failed") return "Failed";
-  if (x.Amount && Number(x.Paid) > Number(x.Amount)) return "Overpaid";
+  if (x.Amount && Number(x.Paid) > Number(x.Amount)) return "Overpayment";
   if (
     x.Status === "pending" &&
     Number(x.Paid) > 0 &&
     Number(x.Paid) < Number(x.Amount)
   )
-    return "Partially paid";
+    return "Underpayment";
   return "";
 }
 function reconciliation() {

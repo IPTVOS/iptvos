@@ -142,6 +142,13 @@ function watchBalances(slots, when) {
   };
 }
 
+// The invoice and transfer feeds use different codes for the same amount gap.
+function tronPaymentLabel(value) {
+  if (value === "Partial" || value === "Underpaid") return "Underpayment";
+  if (value === "Excess" || value === "Overpaid") return "Overpayment";
+  return value;
+}
+
 // The pool is only attached to isolated test consoles. The browser cannot
 // supply payment evidence, change a receiving address or settle an invoice.
 async function loadTronPool(dest) {
@@ -200,7 +207,7 @@ async function loadTronPool(dest) {
         const url=b.Link && /^[a-f0-9]{48}$/.test(b.Link) ? new URL("shasta.html#"+b.Link,location.href).href : "";
         return `<article>
           <div class="between"><strong>${esc(b.Order)}</strong><strong class="${b.State==="Review"?"attention":"ready"}">${esc(b.State)}</strong></div>
-          <div>${esc(b.Expected)} ${esc(b.Asset)} · ${esc(b.Reason || (b.Delivered?"Test delivery recorded":b.State==="Expired"?"No payment":"Monitor until "+when(b.Until)))}</div>
+          <div>${esc(b.Expected)} ${esc(b.Asset)} · ${esc(tronPaymentLabel(b.Reason) || (b.Delivered?"Test delivery recorded":b.State==="Expired"?"No payment":"Monitor until "+when(b.Until)))}</div>
           <small>Due ${esc(when(b.Expires))}${b.Reason?" · Check Payment tracking for individual transfers":""}</small>
           ${url?`<div class="row"><a class="btn" target="_blank" rel="noreferrer" href="${esc(url)}">Open checkout</a><button class="btn" data-copy-bill>Copy link</button></div>`:""}
         </article>`;
@@ -287,7 +294,7 @@ async function loadTronPool(dest) {
         return `<details class="watch-entry">
           <summary><span><strong>${esc(r.Order || "Unassigned")}</strong>
             <small>${esc(r.Received || "0")}${r.Expected ? " / "+esc(r.Expected) : ""} ${esc(r.Asset)}</small></span>
-            <span class="${status}">${r.Flagged ? "⚑ " : ""}${esc(r.State)}</span></summary>
+            <span class="${status}">${r.Flagged ? "⚑ " : ""}${esc(tronPaymentLabel(r.State))}</span></summary>
           ${r.Expires ? `<small>Due ${esc(when(r.Expires))} · Monitor until ${esc(when(r.Until))}</small>` : ""}
           ${r.Observed ? `<small>Seen ${esc(when(r.Observed))} · ${esc(r.Transfer)}</small>` : ""}
           <small>Receiver ${r.Slot} · ${esc(r.Address)}</small>
