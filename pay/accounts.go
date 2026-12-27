@@ -354,6 +354,10 @@ func (c *console) reauthenticate(s *server, a operator, r *http.Request) error {
 	if err := decodeConsole(r, &in); err != nil {
 		return err
 	}
+	return c.verifyCurrent(s, a, in.Current, in.OTP)
+}
+
+func (c *console) verifyCurrent(s *server, a operator, current, otp string) error {
 	if !c.authMu.TryLock() {
 		return busy
 	}
@@ -363,7 +367,7 @@ func (c *console) reauthenticate(s *server, a operator, r *http.Request) error {
 		return err
 	}
 	sec := s.security(a)
-	if !sec.verifies(a, in.Current) || !s.useFactor(a, &sec, strings.TrimSpace(in.OTP), now) {
+	if !sec.verifies(a, current) || !s.useFactor(a, &sec, strings.TrimSpace(otp), now) {
 		return bad("credentials", "Check your credential and verification code.")
 	}
 	if len(sec.Factor) > 0 {

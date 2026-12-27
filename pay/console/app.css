@@ -1313,3 +1313,8 @@ table.recovery-counts {
   .pool-slot small { font-size: 11px; }
   #tron-pool .pad { padding: 13px; }
 }
+.pool-confirm, .pool-case .pool-locked, .pool-history { margin-top: 16px; }
+.pool-confirm summary { cursor: pointer; font-weight: 600; padding-block: 10px; }
+.pool-confirm form { padding-top: 12px; border-top: 1px solid var(--line); }
+.pool-confirm small { margin-top: 8px; }
+.pool-confirm [role=alert] { font-weight: 600; color: var(--ink); }

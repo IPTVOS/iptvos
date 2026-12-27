@@ -13,10 +13,10 @@ type tronPool interface {
 }
 
 type poolCommand struct {
-	Action   string
-	Revision int64
-	Slot     int
-	Case     string
+	Action              string
+	Revision            int64
+	Slot                int
+	Case, Order, Reason string
 }
 type poolSnapshot struct {
 	Store          string
@@ -25,6 +25,10 @@ type poolSnapshot struct {
 	Current        bool
 	Slots          []poolReceiver
 	Reviews        []poolReview
+	Links          []poolLink
+}
+type poolLink struct {
+	Case, Order, Amount, Asset, Actor string
 }
 type poolReceiver struct {
 	Number                      int
@@ -38,8 +42,8 @@ type poolReview struct {
 	Candidates                []poolCandidate
 }
 type poolCandidate struct {
-	Order, Amount, State string
-	Exact, Reference     bool
+	Order, Amount, State       string
+	Exact, Reference, Verified bool
 }
 
 func (c *console) poolAvailable(s *server, st payStore) bool {
@@ -51,10 +55,15 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		r.Header.Get("X-11Pay-Store") != st.ID {
 		return nil, errNotFound
 	}
-	var in poolCommand
-	if err := decodeConsole(r, &in); err != nil {
+	// Credentials terminate here. They are never serialized for the provider.
+	var request struct {
+		poolCommand
+		Current, OTP string
+	}
+	if err := decodeConsole(r, &request); err != nil {
 		return nil, err
 	}
+	in := request.poolCommand
 	valid := false
 	switch in.Action {
 	case "view":
@@ -63,6 +72,12 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		valid = in.Revision > 0 && in.Slot > 0 && in.Slot <= 4096 && in.Case == ""
 	case "flag", "unflag":
 		valid = in.Revision > 0 && in.Slot == 0 && upstreamID.MatchString(in.Case)
+	case "link":
+		valid = in.Revision > 0 && in.Slot == 0 && upstreamID.MatchString(in.Case) &&
+			upstreamID.MatchString(in.Order) && in.Reason == "verified-late"
+	}
+	if in.Action != "link" && (in.Order != "" || in.Reason != "" || request.Current != "" || request.OTP != "") {
+		valid = false
 	}
 	if !valid || (in.Action == "view") != (r.PathValue("action") == "pool-view") {
 		return nil, bad("pool_command", "Check the selected action.")
@@ -78,11 +93,27 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	if !ok || m.Access != "owner" || !c.sessionActive(s, principal, r) {
 		return nil, denied
 	}
+	if in.Action == "link" {
+		if err := c.verifyCurrent(s, principal, request.Current, request.OTP); err != nil {
+			return nil, err
+		}
+		if !c.sessionActive(s, principal, r) {
+			return nil, denied
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	view, err := c.pool.Apply(ctx, st.ID, principal.Name, in)
 	if err != nil || view == nil || view.Store != st.ID || view.Revision < 1 || (in.Action != "view" && view.Revision <= in.Revision) {
 		return nil, bad("pool_changed", "Pool unavailable or changed. Refresh and check the latest state.")
+	}
+	if in.Action == "link" {
+		for _, link := range view.Links {
+			if link.Case == in.Case && link.Order == in.Order && link.Actor == principal.Name {
+				return view, nil
+			}
+		}
+		return nil, bad("pool_changed", "Link not confirmed. Refresh and check the latest state.")
 	}
 	return view, nil
 }

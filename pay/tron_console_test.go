@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"github.com/pquerna/otp/totp"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type poolStub struct {
@@ -20,7 +22,11 @@ func (p *poolStub) Apply(ctx context.Context, store, actor string, in poolComman
 	if actor != "owner" {
 		return nil, errNotFound
 	}
-	return &poolSnapshot{Store: store, Revision: in.Revision + 1, Current: true}, nil
+	view := &poolSnapshot{Store: store, Revision: in.Revision + 1, Current: true}
+	if in.Action == "link" && in.Order == "INV-104" {
+		view.Links = []poolLink{{Case: in.Case, Order: in.Order, Actor: actor}}
+	}
+	return view, nil
 }
 
 func TestPoolOwnerBoundary(t *testing.T) {
@@ -124,5 +130,60 @@ func TestPoolRejectsStaleStore(t *testing.T) {
 	req.AddCookie(b.cookie)
 	if _, err := c.poolAction(r.s, req, c.Users[0], st, "owner"); err != errNotFound || p.calls != 0 {
 		t.Fatal("stale store authorized")
+	}
+}
+
+func TestPoolLinkRequiresFreshProof(t *testing.T) {
+	r, b, code := consoleRig(t)
+	c := r.s.console
+	p := &poolStub{}
+	c.Network, c.AllowSetup, c.pool = "testnet", false, p
+	now := time.Now().UTC().Truncate(30 * time.Second)
+	r.s.now = func() time.Time { return now }
+	id := c.Users[0].Store
+	if err := r.s.j.put("store/"+id, payStore{ID: id, Name: "Studio", Currency: "EUR"}); err != nil {
+		t.Fatal(err)
+	}
+	b.call("login", map[string]string{"name": "owner", "code": code}, 200)
+	b.store = id
+	body := map[string]any{"Action": "link", "Revision": 1, "Case": "transfer-1_0", "Order": "INV-104", "Reason": "verified-late"}
+	b.call("pool-change", body, 422)
+	body["Current"] = code
+	b.call("pool-view", body, 422)
+	body["Evidence"] = true
+	b.call("pool-change", body, 422)
+	delete(body, "Evidence")
+	body["Reason"] = "force"
+	b.call("pool-change", body, 422)
+	body["Reason"] = "verified-late"
+	pw := token(19)
+	b.call("password", map[string]string{"current": code, "new": pw}, 204)
+	body["Current"] = pw
+	secret := b.call("begin-factor", map[string]string{"current": pw}, 200)["secret"].(string)
+	otp := func() string {
+		v, err := totp.GenerateCode(secret, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	b.call("confirm-factor", map[string]string{"otp": otp()}, 200)
+	now = now.Add(30 * time.Second)
+	b.call("pool-change", body, 422)
+	if p.calls != 0 {
+		t.Fatal("unauthorized link")
+	}
+	body["OTP"] = otp()
+	b.call("pool-change", body, 200)
+	b.call("pool-change", body, 422)
+	if p.calls != 1 {
+		t.Fatal("replayed factor reached provider")
+	}
+	now = now.Add(30 * time.Second)
+	body["OTP"] = otp()
+	body["Order"] = "INV-208"
+	b.call("pool-change", body, 422)
+	if p.calls != 2 {
+		t.Fatal("missing provider acknowledgement was not tested")
 	}
 }
