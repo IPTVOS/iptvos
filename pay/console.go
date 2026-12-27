@@ -35,6 +35,7 @@ type consoleSession struct {
 	Expires        time.Time
 }
 type console struct {
+	pool           tronPool
 	WalletRotation bool
 	Applications   bool
 	DigitalFiles   bool
@@ -240,7 +241,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, err
 	}
 	switch action {
-	case "plan-close", "plan-invoice", "replace-wallet", "recover-wallet", "register-app", "delete-app", "approve-app", "deny-app", "remove-file", "upload", "file-link", "revoke-download", "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
+	case "pool-change", "plan-close", "plan-invoice", "replace-wallet", "recover-wallet", "register-app", "delete-app", "approve-app", "deny-app", "remove-file", "upload", "file-link", "revoke-download", "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -376,6 +377,11 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return req
 	}
 	switch action {
+	case "pool-view", "pool-change":
+		if st.ID != user.Store {
+			return nil, errNotFound
+		}
+		return c.poolAction(s, r, principal, st, m.Access)
 	case "revoke-download", "file-link":
 		return c.fileLink(s, r, st.ID)
 	case "upload", "remove-file":

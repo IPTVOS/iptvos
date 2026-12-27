@@ -141,6 +141,9 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	if !s.j.get("store/"+a.Store, &st) {
 		return view
 	}
+	if m.Access == "owner" && c.poolAvailable(s, st) {
+		view["tronPool"] = true
+	}
 	view["rotationEnabled"] = c.WalletRotation || st.Move != nil
 	if st.Move != nil {
 		view["walletPending"] = map[string]string{"coin": st.Move.Coin, "next": hash(st.Move.Key)[:12]}

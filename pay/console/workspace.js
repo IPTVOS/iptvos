@@ -132,6 +132,7 @@ function availablePages() {
             "Set your store identity, checkout appearance and support details.",
           ],
           wallets: ["Wallets", "wallet", "Manage receiving wallets."],
+          ...(data.tronPool ? { "tron-pool": ["TRON pool", "transfer", "Review TRX and USDT transfers across receiving addresses."] } : {}),
           rates: [
             "Exchange rates",
             "arrows",
@@ -322,6 +323,8 @@ function workspacePage(k) {
     cfg = data.settings || {},
     rows = data.invoices;
   switch (k) {
+    case "tron-pool":
+      return '<div id="tron-pool" aria-live="polite">Loading receivers…</div>';
     case "subscription":
       return subscriptionPage(st, data.plan);
     case "discounts":
@@ -735,6 +738,7 @@ function previewBranding() {
 }
 
 async function loadWorkspace(k) {
+  if (k === "tron-pool") return loadTronPool($("#tron-pool"));
   if (k === "settings") return previewBranding();
   if (k === "reports") return showReport({});
   if (k === "rates" || k === "wallets") return loadFinance(k);

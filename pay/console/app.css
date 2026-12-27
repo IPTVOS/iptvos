@@ -1282,3 +1282,34 @@ table.recovery-counts {
   color: inherit;
 }
 #settings [hidden], .demo-invoice [hidden] {display:none}
+
+#tron-pool .pool-bar { gap: 12px; margin-bottom: 14px; }
+.pool-counts, .pool-columns { display: grid; gap: 16px; }
+.pool-counts { grid-template-columns: repeat(3, 1fr); padding: 18px; margin-bottom: 16px; }
+.pool-counts strong { display: block; font-size: 24px; letter-spacing: -.04em; }
+.pool-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: start; }
+#tron-pool .ready { color: var(--green); }
+#tron-pool .attention { color: var(--gold); }
+#tron-pool small { display: block; }
+.pool-case, .pool-slot, .pool-match, .pool-foot { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.pool-case { margin-top: 14px; padding-top: 16px; }
+.pool-case h2 { font-size: 22px; letter-spacing: -.04em; margin: 12px 0 2px; }
+.pool-case p { color: var(--dim); margin: 0 0 16px; }
+.pool-slot, .pool-match { display: grid; gap: 8px; align-items: center; padding: 13px 0; }
+.pool-match { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pool-match div:last-child { text-align: right; }
+.pool-slot { grid-template-columns: 1fr 1.2fr 76px; }
+.pool-slot:first-of-type { margin-top: 14px; }
+.pool-slot .btn { width: 100%; padding-inline: 4px; }
+.pool-foot { padding-top: 14px; }
+.pool-foot button { width: 100%; margin-top: 14px; }
+@media(max-width: 1100px) {
+  .pool-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media(max-width: 520px) {
+  .pool-counts { gap: 6px; padding: 14px; }
+  .pool-counts strong { font-size: 20px; }
+  .pool-slot { font-size: 13px; grid-template-columns: 1fr 1.1fr 66px; }
+  .pool-slot small { font-size: 11px; }
+  #tron-pool .pad { padding: 13px; }
+}

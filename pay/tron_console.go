@@ -1,0 +1,88 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"time"
+)
+
+// Only available on a test console with an explicitly attached provider.
+// Never accept a merchant identity, destination, amount or settlement from the browser.
+type tronPool interface {
+	Apply(context.Context, string, string, poolCommand) (*poolSnapshot, error)
+}
+
+type poolCommand struct {
+	Action   string
+	Revision int64
+	Slot     int
+	Case     string
+}
+type poolSnapshot struct {
+	Store          string
+	Revision       int64
+	Minutes, Grace int
+	Current        bool
+	Slots          []poolReceiver
+	Reviews        []poolReview
+}
+type poolReceiver struct {
+	Number                      int
+	State, Order, Asset, Amount string
+	Uses                        int
+}
+type poolReview struct {
+	ID, Asset, Amount, Reason string
+	Slot                      int
+	FollowUp                  bool
+	Candidates                []poolCandidate
+}
+type poolCandidate struct {
+	Order, Amount, State string
+	Exact, Reference     bool
+}
+
+func (c *console) poolAvailable(s *server, st payStore) bool {
+	return c.pool != nil && c.Network == "testnet" && !st.Paused && st.Move == nil && s.canInvoice(st.ID)
+}
+
+func (c *console) poolAction(s *server, r *http.Request, principal operator, st payStore, access string) (any, error) {
+	if access != "owner" || principal.Role != "merchant" || !c.poolAvailable(s, st) ||
+		r.Header.Get("X-11Pay-Store") != st.ID {
+		return nil, errNotFound
+	}
+	var in poolCommand
+	if err := decodeConsole(r, &in); err != nil {
+		return nil, err
+	}
+	valid := false
+	switch in.Action {
+	case "view":
+		valid = in.Revision == 0 && in.Slot == 0 && in.Case == ""
+	case "pause", "resume":
+		valid = in.Revision > 0 && in.Slot > 0 && in.Slot <= 4096 && in.Case == ""
+	case "flag", "unflag":
+		valid = in.Revision > 0 && in.Slot == 0 && upstreamID.MatchString(in.Case)
+	}
+	if !valid || (in.Action == "view") != (r.PathValue("action") == "pool-view") {
+		return nil, bad("pool_command", "Check the selected action.")
+	}
+	// The body may have arrived after a store pause or wallet rotation.
+	defer s.lock("store/" + st.ID)()
+	var latest payStore
+	if !s.j.get("store/"+st.ID, &latest) || latest.ID != st.ID ||
+		(principal.Store != st.ID && latest.Parent != principal.Store) || !c.poolAvailable(s, latest) {
+		return nil, errNotFound
+	}
+	m, ok := c.member(s, principal.Name)
+	if !ok || m.Access != "owner" || !c.sessionActive(s, principal, r) {
+		return nil, denied
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	view, err := c.pool.Apply(ctx, st.ID, principal.Name, in)
+	if err != nil || view == nil || view.Store != st.ID || view.Revision < 1 || (in.Action != "view" && view.Revision <= in.Revision) {
+		return nil, bad("pool_changed", "Pool unavailable or changed. Refresh and check the latest state.")
+	}
+	return view, nil
+}
