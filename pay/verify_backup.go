@@ -228,6 +228,12 @@ func auditBackup(dir string, report *backupAudit) error {
 				}
 			}
 			report.Invoices++
+		case "upstream":
+			var target string
+			var r payRecord
+			if !j.get(k, &target) || !j.get("pay/"+target, &r) || r.Tron == nil {
+				return failure
+			}
 		case "download":
 			store, invoice, ok := strings.Cut(id, "/")
 			var r payRecord

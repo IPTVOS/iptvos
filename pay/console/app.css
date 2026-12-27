@@ -1434,8 +1434,13 @@ table.recovery-counts {
 .test-buyer dl { display: grid; grid-template-columns: 2fr 3fr; gap: 10px; margin: 0; }
 .test-buyer dd { margin: 0; text-align: right; font-weight: 600; }
 .test-buyer dt, .test-buyer #bill-note { color: var(--dim); }
-.test-buyer #contract { margin-top: 10px; }
+.test-buyer #contract { margin-top: 10px; overflow-wrap: anywhere; }
+.test-buyer #network { display: block; margin-top: 12px; }
+.test-buyer #network[hidden], .test-buyer #choices[hidden] { display: none; }
+.test-buyer #choices { display: grid; gap: 16px; }
+.test-buyer #choices .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 6px; }
 .test-bills { margin-bottom: 16px; }
 .test-bills article { border-top: 1px solid var(--line); padding-block: 12px; overflow-wrap: anywhere; }
 .test-bills article .row { margin-top: 10px; }
 @media print { .test-buyer button, .test-buyer #bill-note, .test-buyer #destination { display:none; } }
+.pool-networks { margin-bottom: 16px; }

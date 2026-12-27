@@ -1,6 +1,9 @@
 "use strict";
 const el=id=>document.getElementById(id);
 const link=location.hash.slice(1);
+// A buyer must see the network. The same 0x address exists on several.
+const nets={Shasta:"TRON · Shasta",Sepolia:"Ethereum · Sepolia","BSC Testnet":"BNB Smart Chain · Testnet"};
+const slow="Transfer found. Ethereum confirms it for good in about 15 minutes. Do not send again.";
 const stamp=t=>new Date(t*1000).toLocaleString();
 let timer, busy=false, bill, offset, checked;
 function hideAddress(){
@@ -28,12 +31,23 @@ function choose({Bill:b,Merchant,Now,Offers,Price}){
   for(const [id,value] of Object.entries(text)) el(id).textContent=value;
   for(const id of ["received","received-label","price","price-label"]) el(id).hidden=true;
   el("time-label").textContent="Choose a coin by";
-  el("choices").replaceChildren(...(open&&Offers||[]).map(o=>{
+  const groups=new Map();
+  for(const o of open&&Offers||[]){
     const button=document.createElement("button");
     button.className="btn primary";
-    button.textContent="Pay "+o.Amount+" "+o.Asset;
-    button.onclick=()=>refresh(o.Asset);
-    return button;
+    button.textContent=o.Amount?"Pay "+o.Amount+" "+o.Asset:"Pay with "+o.Asset;
+    button.onclick=()=>refresh(o);
+    const title=nets[o.Network]||"Bitcoin and Litecoin · Test network";
+    if(!groups.has(title)) groups.set(title,[]);
+    groups.get(title).push(button);
+  }
+  el("choices").replaceChildren(...[...groups].map(([title,buttons])=>{
+    const box=document.createElement("section"),label=document.createElement("small"),row=document.createElement("div");
+    label.textContent=title;
+    row.className="row";
+    row.append(...buttons);
+    box.append(label,row);
+    return box;
   }));
   el("choices").hidden=!(open&&Offers);
   el("invoice").hidden=false;
@@ -43,7 +57,7 @@ function render(view){
   const {Bill:b,Current,Merchant,Now,Price,Redirect}=view;
   if(Price){
     for(const id of ["delivery","delivery-label"]) el(id).hidden=true;
-    el("scope").textContent="11Pay on the Shasta test network · No real money.";
+    el("scope").textContent="11Pay on test networks · No real money.";
     el("back").hidden=!Redirect;
     if(Redirect && /^https?:/.test(Redirect)) el("shop").href=Redirect;
   }
@@ -64,6 +78,15 @@ function render(view){
     Paid:"Payment verified. Your test receipt is ready.",
     Expired:"This invoice has expired. Ask for a new invoice."
   };
+  const net=nets[b.Network], coin=b.Network==="Bitcart";
+  if(net && b.Network!=="Shasta")
+    messages.Waiting="Send the exact amount once, on "+net+" only. Already sent? Wait. Do not send again.";
+  if(coin){
+    messages.Waiting="Send the exact amount once. Already sent? Wait. Do not send again.";
+    messages.Monitoring="Payment time is over. We are checking the network. Do not send funds.";
+    messages.Received="Payment found. Waiting for network confirmations. Do not send again.";
+  }
+  if(b.Seen) messages.Waiting=messages.Pending=messages.Monitoring=b.Network==="Sepolia"?slow:"Transfer found. Waiting for the network. Do not send again.";
   const active=["Waiting","Pending","Monitoring","Received"].includes(b.State);
   const topUp=b.State==="Pending" && b.Exception==="Underpayment" && b.Due && b.Address && Current;
   const excess=b.State==="Paid" && b.Exception==="Overpayment";
@@ -71,23 +94,25 @@ function render(view){
   if(b.Exception==="Underpayment") messages.Expired="Payment window closed. Contact the merchant about your partial payment.";
   if(late) messages.Expired="Payment arrived late. Contact the merchant. Do not send again.";
   if(excess) messages.Paid="Payment verified. Contact the merchant about the excess. No more funds are due.";
-  if(b.State==="Pending" && !topUp) messages.Pending="Balance unavailable. Do not send funds.";
+  if(b.State==="Pending" && !topUp && !b.Seen) messages.Pending="Balance unavailable. Do not send funds.";
   const states={Waiting:"Pending",Received:"Processing",Paid:"Paid · Test",Review:"Needs review",Monitoring:"Expired"};
-  const status=states[b.State] || b.State;
+  const status=b.Seen && active ? "Confirming" : states[b.State] || b.State;
   el("total-label").hidden=el("total").hidden=!topUp;
   el("extra-label").hidden=el("extra").hidden=!excess;
   el("value").textContent=topUp?"Copy balance":"Copy amount";
-  el("monitor-label").hidden=b.State!=="Monitoring";
-  el("until").hidden=b.State!=="Monitoring";
+  el("monitor-label").hidden=el("until").hidden=b.State!=="Monitoring" || !b.Until;
   const text={merchant:Merchant,reference:b.Order,amount:(topUp?b.Due:b.Expected)+" "+b.Asset,
     "amount-label":topUp?"Remaining balance":"Invoice total",
     total:b.Expected+" "+b.Asset,extra:excess?b.Excess+" "+b.Asset:"",
     state:status+(b.Exception?" · "+b.Exception:""),received:b.State==="Review"||late?"Under review":b.Received+" "+b.Asset,
     expires:stamp(b.Delivered || b.Expires),until:stamp(b.Until),delivery:b.Delivered?"Simulated once":"None",
-    contract:b.Contract?"Shasta TRC20 · "+b.Contract:"Native TRX · Shasta",
+    network:net?"Only send on "+net:"",
+    contract:!net||b.Network==="Shasta"?(coin?"Test "+b.Asset+" only":b.Contract?"Shasta TRC20 · "+b.Contract:"Native TRX · Shasta"):
+      b.Contract?b.Asset+" contract · "+b.Contract:"Native "+b.Asset,
     help:!Current&&active?"Scanner delayed. Do not send funds.":messages[b.State],
     "bill-note":"Checked "+new Date().toLocaleTimeString()+(active?" · Auto refresh every 8 seconds":"")};
   for(const [id,value] of Object.entries(text)) el(id).textContent=value;
+  el("network").hidden=!net;
   hideAddress();
   if(Current && (b.State==="Waiting" || topUp) && b.Address){
     el("address").textContent=b.Address;
@@ -99,22 +124,22 @@ function render(view){
   tick();
   return active;
 }
-async function refresh(asset){
+async function refresh(offer){
   if(busy || document.hidden) return;
   clearTimeout(timer);
   busy=true;
   el("refresh").disabled=true;
-  for(const b of el("choices").children) b.disabled=true;
+  for(const b of el("choices").querySelectorAll("button")) b.disabled=true;
   let retry=true;
   try{
     if(!/^[0-9a-f]{48}$/.test(link)){retry=false;throw Error();}
-    const r=await fetch(asset?"api/test-choose":"api/test-invoice",{method:"POST",credentials:"omit",cache:"no-store",
-      signal:AbortSignal.timeout(6500),headers:{"Content-Type":"application/json","X-11Pay":"console"},
-      body:JSON.stringify(asset?{Link:link,Asset:asset}:{Link:link})});
-    if(asset && r.status===422){
+    const r=await fetch(offer?"api/test-choose":"api/test-invoice",{method:"POST",credentials:"omit",cache:"no-store",
+      signal:AbortSignal.timeout(offer?12000:6500),headers:{"Content-Type":"application/json","X-11Pay":"console"},
+      body:JSON.stringify(offer?{Link:link,Network:offer.Network,Asset:offer.Asset}:{Link:link})});
+    if(offer && (r.status===422 || r.status===503)){
       const {error}=await r.json();
-      el("bill-note").textContent=error.code==="no_receiver"?"No address is free for this amount right now. Choose the other coin or try again in a few minutes.":error.message;
-      for(const b of el("choices").children) b.disabled=false;
+      el("bill-note").textContent=error.code==="no_receiver"?"No address is free for this amount right now. Choose another coin or try again in a few minutes.":error.message;
+      for(const b of el("choices").querySelectorAll("button")) b.disabled=false;
       return;
     }
     if(!r.ok) throw Error();

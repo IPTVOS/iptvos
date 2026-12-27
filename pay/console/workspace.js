@@ -132,7 +132,7 @@ function availablePages() {
             "Set your store identity, checkout appearance and support details.",
           ],
           wallets: ["Wallets", "wallet", "Manage receiving wallets."],
-          ...(data.tronPool ? { "tron-pool": ["TRON pool", "tron", "Monitor test balances and review incoming transfers."] } : {}),
+          ...(data.tronPool ? { "tron-pool": ["Address pools", "tron", "Connect receiving addresses and review incoming transfers."] } : {}),
           rates: [
             "Exchange rates",
             "arrows",

@@ -83,11 +83,16 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	var request struct {
 		poolCommand
 		Current, OTP, Signature string
+		Network                 string // which pool, empty for Shasta
 	}
 	if err := decodeConsole(r, &request); err != nil {
 		return nil, err
 	}
 	in := request.poolCommand
+	net, pool := networkNamed(request.Network), c.poolOf(request.Network)
+	if net == nil || pool == nil {
+		return nil, errNotFound
+	}
 	reservation := in.Action == "track" || in.Action == "invoice" || in.Action == "quickInvoice"
 	valid := false
 	switch in.Action {
@@ -98,14 +103,13 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	case "flag", "unflag":
 		valid = in.Revision > 0 && in.Slot == 0 && upstreamID.MatchString(in.Case)
 	case "enroll":
-		addr, ok := base58Check(in.Candidate)
-		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot == 0 && len(in.Candidate) == 34 && ok && len(addr) == 21 && addr[0] == 0x41
+		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot == 0 && net.address(in.Candidate)
 	case "challenge", "prove":
 		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot > 0 && in.Slot <= 64
 	case "windows":
 		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot == 0 && in.Minutes >= 5 && in.Minutes <= 1440 && in.Grace >= 1 && in.Grace <= 1440
 	case "track", "invoice", "quickInvoice":
-		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot == 0 && in.Reason == "" && watchOrder.MatchString(in.Order) && (in.Asset == "TRX" || in.Asset == "TRC20") && watchAmount.MatchString(in.Expected) && watchNonzero.MatchString(in.Expected)
+		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot == 0 && in.Reason == "" && watchOrder.MatchString(in.Order) && net.wire(in.Asset) && watchAmount.MatchString(in.Expected) && watchNonzero.MatchString(in.Expected)
 	case "link":
 		valid = c.TronWatchStore == "" && in.Revision > 0 && in.Slot == 0 && upstreamID.MatchString(in.Case) &&
 			upstreamID.MatchString(in.Order) && in.Reason == "verified-late"
@@ -144,10 +148,10 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if in.Action == "prove" {
-		fresh, err := c.pool.Apply(ctx, st.ID, principal.Name, poolCommand{Action: "view"})
+		fresh, err := pool.Apply(ctx, st.ID, principal.Name, poolCommand{Action: "view"})
 		if err == nil && fresh != nil && fresh.Store == st.ID && fresh.Revision == in.Revision {
 			for _, slot := range fresh.Slots {
-				if slot.Number == in.Slot && receiverSigned(slot.Address, c.receiverMessage(fresh, slot, time.Now().Unix()), request.Signature) {
+				if slot.Number == in.Slot && receiverSigned(net, slot.Address, c.receiverMessage(fresh, slot, time.Now().Unix()), request.Signature) {
 					in.ProofNonce = slot.Challenge
 					break
 				}
@@ -157,11 +161,11 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 			return nil, bad("receiver_proof", "Check your wallet address and request a fresh verification message.")
 		}
 	}
-	view, err := c.pool.Apply(ctx, st.ID, principal.Name, in)
+	view, err := pool.Apply(ctx, st.ID, principal.Name, in)
 	if err == duplicateOrder || err == noReceiver {
 		return nil, err
 	}
-	if err != nil || view == nil || view.Store != st.ID || view.Revision < 1 || (in.Action != "view" && view.Revision <= in.Revision) {
+	if err != nil || view == nil || view.Store != st.ID || net.Name != shasta && view.Mode != net.Name || view.Revision < 1 || (in.Action != "view" && view.Revision <= in.Revision) {
 		return nil, bad("pool_changed", "Pool unavailable or changed. Refresh and check the latest state.")
 	}
 	for i, slot := range view.Slots {

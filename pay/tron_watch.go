@@ -12,7 +12,7 @@ import (
 
 // Read-only chain observation has no access to invoice settlement, wallets or signing.
 // The sibling process owns its own data and accepts only one configured test store.
-type watchSocket struct{ path, store string }
+type watchSocket struct{ path, store, network string }
 type watchRow struct {
 	Order, Asset, Expected, Received, State, Transfer, Address string
 	Slot                                                       int
@@ -30,13 +30,13 @@ var watchOrder = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$`)
 
 func (c *console) attachWatch(dir string) error {
 	if c.TronWatchStore == "" {
-		return nil
+		return c.attachPools(dir)
 	}
 	if c.Network != "testnet" || !regexp.MustCompile(`^st[0-9a-f]{16}$`).MatchString(c.TronWatchStore) {
 		return errNotFound
 	}
-	c.pool = watchSocket{filepath.Join(dir, "tron-watch", "service.sock"), c.TronWatchStore}
-	return nil
+	c.pool = watchSocket{filepath.Join(dir, "tron-watch", "service.sock"), c.TronWatchStore, shasta}
+	return c.attachPools(dir)
 }
 func (w watchSocket) Apply(ctx context.Context, store, actor string, in poolCommand) (*poolSnapshot, error) {
 	if store != w.store || in.Action == "link" {
@@ -77,7 +77,7 @@ func (w watchSocket) Apply(ctx context.Context, store, actor string, in poolComm
 		}
 	}
 	var v poolSnapshot
-	if json.Unmarshal(raw, &v) != nil || v.Store != store || (v.Mode != "Shasta" && v.Mode != "Demo") {
+	if json.Unmarshal(raw, &v) != nil || v.Store != store || (v.Mode != w.network && (w.network != shasta || v.Mode != "Demo")) {
 		return nil, errNotFound
 	}
 	return &v, nil

@@ -11,32 +11,39 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
-// A TRON payment belongs to this gateway. The monitor watches the chain and
-// decides whether it is paid. Bitcart takes no part in it.
+// A payment with a coin choice belongs to this gateway. The buyer picks a coin
+// and a network. A monitor then watches the chain and decides whether it is
+// paid, or Bitcart does so for BTC and LTC. The names here say TRON because it
+// was the first network, and the journal keeps that key.
 // Testnet only: it follows the same switch as the receiver pool.
 type tronTerms struct {
 	Until    int64      `json:"until"` // a coin can be chosen until then
 	Redirect string     `json:"redirect,omitempty"`
 	Quote    *tronQuote `json:"quote,omitempty"`
+	Upstream string     `json:"upstream,omitempty"` // Bitcart invoice of a BTC or LTC choice
 }
 type tronQuote struct {
-	Asset    string `json:"asset"` // TRX or USDT
-	Expected string `json:"expected"`
-	Rate     string `json:"rate"` // price of one coin in the payment currency
+	Network  string `json:"network,omitempty"` // empty means Shasta
+	Asset    string `json:"asset"`
+	Expected string `json:"expected,omitempty"`
+	Rate     string `json:"rate,omitempty"` // price of one coin in the payment currency
 	At       int64  `json:"at"`
 }
 type tronRate struct {
-	usdt, trx *big.Rat
-	at        time.Time
+	coins map[string]*big.Rat
+	at    time.Time
 }
 
 const tronChoice = 30 * time.Minute
 
-var tronAssets = map[string]string{"USDT": "TRC20", "TRX": "TRX"}
+// Coin -> its id at CoinGecko. Coinbase uses the same symbols as we do.
+var pricedCoins = map[string]string{"USDT": "tether", "USDC": "usd-coin", "TRX": "tron", "ETH": "ethereum", "BNB": "binancecoin"}
 
 func (s *server) tronPayments(st payStore) bool {
 	c := s.console
@@ -74,32 +81,39 @@ func (s *server) newTronPayment(st *payStore, k, h, amount, currency, order, red
 // tronBill reads the monitor's invoice, or opens it when quote is given.
 func (s *server) tronBill(ctx context.Context, id string, rec *payRecord, quote *tronQuote) (*poolSnapshot, *testBill, error) {
 	c := s.console
-	if c == nil || c.pool == nil || c.Network != "testnet" || c.TronWatchStore != rec.Store {
+	if c == nil || c.Network != "testnet" || c.TronWatchStore != rec.Store {
 		return nil, nil, errUpstream
 	}
 	in := poolCommand{Action: "payment", Order: tronRef(id)}
 	want := rec.Tron.Quote
 	if quote != nil {
 		want = quote
-		in.Asset, in.Expected = tronAssets[quote.Asset], quote.Expected
 	}
-	view, err := c.pool.Apply(ctx, rec.Store, "gateway", in)
+	if want == nil {
+		return nil, nil, errUpstream
+	}
+	net := networkNamed(want.Network)
+	pool, asset := c.poolOf(want.Network), net.asset(want.Asset)
+	if pool == nil || asset == nil {
+		return nil, nil, errUpstream
+	}
+	if quote != nil {
+		in.Asset, in.Expected = asset.Wire, quote.Expected
+	}
+	view, err := pool.Apply(ctx, rec.Store, "gateway", in)
 	if err == unknownOrder || err == noReceiver {
 		return nil, nil, err
 	}
-	if err != nil || view == nil || view.Store != rec.Store || view.Mode != "Shasta" || len(view.Bills) != 1 {
+	if err != nil || view == nil || view.Store != rec.Store || view.Mode != net.Name || len(view.Bills) != 1 {
 		return nil, nil, errUpstream
 	}
 	b := &view.Bills[0]
-	if want == nil || b.Order != in.Order || b.Asset != want.Asset || !sameAmount(b.Expected, want.Expected) || !tronContract(*b) {
+	if b.Order != in.Order || b.Asset != want.Asset || !sameAmount(b.Expected, want.Expected) || !net.owns(*b) {
 		slog.Error("tron invoice does not match its payment", "payment", id)
 		return nil, nil, errUpstream
 	}
+	b.Network = net.Name
 	return view, b, nil
-}
-
-func tronContract(b testBill) bool {
-	return b.Asset == "TRX" && b.Contract == "" || b.Asset == "USDT" && b.Contract == "TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs"
 }
 
 // tronState is the payment's state and, once a coin is chosen, its invoice.
@@ -109,6 +123,9 @@ func (s *server) tronState(ctx context.Context, id string, rec *payRecord) (*bcI
 	}
 	if rec.Tron.Quote == nil {
 		return s.tronInvoice(id, rec, nil), nil, nil, nil
+	}
+	if rec.Tron.Quote.Network == viaBitcart {
+		return s.bitcartState(ctx, id, rec)
 	}
 	view, b, err := s.tronBill(ctx, id, rec, nil)
 	if err != nil && err != unknownOrder {
@@ -169,21 +186,22 @@ func tronPaid(price, received, expected string) string {
 	return new(big.Rat).SetFrac(new(big.Int).Quo(r.Num(), r.Denom()), big.NewInt(100)).FloatString(2)
 }
 
-// tronAmount converts a price, rounded up to two decimals of the coin.
-func tronAmount(price string, rate *big.Rat) (string, bool) {
+// tronAmount converts a price, rounded up to so many decimals of the coin.
+func tronAmount(price string, rate *big.Rat, places int) (string, bool) {
 	p, ok := new(big.Rat).SetString(price)
 	if !ok || p.Sign() <= 0 || rate == nil || rate.Sign() <= 0 {
 		return "", false
 	}
-	p.Quo(p, rate).Mul(p, big.NewRat(100, 1))
+	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(places)), nil)
+	p.Quo(p, rate).Mul(p, new(big.Rat).SetInt(scale))
 	n := new(big.Int).Add(p.Num(), new(big.Int).Sub(p.Denom(), big.NewInt(1)))
-	out := new(big.Rat).SetFrac(n.Quo(n, p.Denom()), big.NewInt(100)).FloatString(2)
+	out := new(big.Rat).SetFrac(n.Quo(n, p.Denom()), scale).FloatString(places)
 	return out, watchAmount.MatchString(out) && watchNonzero.MatchString(out)
 }
 
 var errNoPrice = &apiErr{http.StatusServiceUnavailable, "no_price", "Prices are not available right now. Try again in a few minutes"}
 
-// tronRates reads both prices from two independent public sources. Bitcart
+// tronRates reads the prices from two independent public sources. Bitcart
 // only prices the coins that it runs itself. One wrong source must not sell an
 // order for a fraction of its price: a coin on which they disagree by more
 // than 2 % has no price, and so has a stablecoin far from its peg.
@@ -201,14 +219,19 @@ func (s *server) tronRates(ctx context.Context, currency string) (*tronRate, err
 	go func() { other <- s.coinbasePrices(ctx, currency) }()
 	first := s.coingeckoPrices(ctx, currency)
 	second := <-other
-	out := &tronRate{usdt: agreed(first.usdt, second.usdt), trx: agreed(first.trx, second.trx), at: s.now()}
+	out := &tronRate{coins: map[string]*big.Rat{}, at: s.now()}
 	peg := map[string][2]*big.Rat{"USD": {big.NewRat(9, 10), big.NewRat(11, 10)}, "EUR": {big.NewRat(1, 2), big.NewRat(3, 2)}}
-	if p, ok := peg[currency]; ok && out.usdt != nil && (out.usdt.Cmp(p[0]) < 0 || out.usdt.Cmp(p[1]) > 0) {
-		out.usdt = nil
+	for coin := range pricedCoins {
+		v := agreed(first.coins[coin], second.coins[coin])
+		p, pegged := peg[currency]
+		if v == nil || pegged && strings.HasPrefix(coin, "USD") && (v.Cmp(p[0]) < 0 || v.Cmp(p[1]) > 0) {
+			continue
+		}
+		out.coins[coin] = v
 	}
-	if out.usdt == nil && out.trx == nil {
+	if len(out.coins) == 0 {
 		// A short outage of a source keeps the last agreed price for 10 minutes.
-		silent := first.usdt == nil && first.trx == nil || second.usdt == nil && second.trx == nil
+		silent := len(first.coins) == 0 || len(second.coins) == 0
 		if silent && old != nil && s.now().Sub(old.at) < 10*time.Minute {
 			return old, nil
 		}
@@ -253,35 +276,53 @@ func positive(raw string) *big.Rat {
 	return n
 }
 
-func (s *server) coingeckoPrices(ctx context.Context, currency string) (out tronRate) {
+func (s *server) coingeckoPrices(ctx context.Context, currency string) tronRate {
 	k := strings.ToLower(currency)
+	out := tronRate{coins: map[string]*big.Rat{}}
+	var ids []string
+	for _, id := range pricedCoins {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
 	var v map[string]map[string]json.Number
-	if s.price(ctx, s.priceHosts[0]+"/api/v3/simple/price?ids=tether,tron&vs_currencies="+url.QueryEscape(k), &v) {
-		out.usdt, out.trx = positive(v["tether"][k].String()), positive(v["tron"][k].String())
-	}
-	return out
-}
-
-func (s *server) coinbasePrices(ctx context.Context, currency string) (out tronRate) {
-	for base, to := range map[string]**big.Rat{"USDT": &out.usdt, "TRX": &out.trx} {
-		var v struct {
-			Data struct{ Amount, Base, Currency string }
-		}
-		if s.price(ctx, s.priceHosts[1]+"/v2/prices/"+base+"-"+url.PathEscape(currency)+"/spot", &v) && v.Data.Base == base && v.Data.Currency == currency {
-			*to = positive(v.Data.Amount)
+	if s.price(ctx, s.priceHosts[0]+"/api/v3/simple/price?ids="+strings.Join(ids, ",")+"&vs_currencies="+url.QueryEscape(k), &v) {
+		for coin, id := range pricedCoins {
+			if p := positive(v[id][k].String()); p != nil {
+				out.coins[coin] = p
+			}
 		}
 	}
 	return out
 }
 
-func (r *tronRate) of(asset string) *big.Rat {
-	if asset == "USDT" {
-		return r.usdt
+func (s *server) coinbasePrices(ctx context.Context, currency string) tronRate {
+	out := tronRate{coins: map[string]*big.Rat{}}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for base := range pricedCoins {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var v struct {
+				Data struct{ Amount, Base, Currency string }
+			}
+			if s.price(ctx, s.priceHosts[1]+"/v2/prices/"+base+"-"+url.PathEscape(currency)+"/spot", &v) && v.Data.Base == base && v.Data.Currency == currency {
+				if p := positive(v.Data.Amount); p != nil {
+					mu.Lock()
+					out.coins[base] = p
+					mu.Unlock()
+				}
+			}
+		}()
 	}
-	return r.trx
+	wg.Wait()
+	return out
 }
 
-type tronOffer struct{ Asset, Amount string }
+type tronOffer struct {
+	Asset, Amount string
+	Network       string // empty amount: Bitcart prices the coin when it is chosen
+}
 type tronView struct {
 	Bill     testBill
 	Current  bool
@@ -294,7 +335,7 @@ type tronView struct {
 
 // tronPage serves the buyer's page. asset is empty for a plain refresh.
 // Whoever holds the random link may choose a coin, never an amount.
-func (s *server) tronPage(ctx context.Context, id, asset string) (any, error) {
+func (s *server) tronPage(ctx context.Context, id, network, asset string) (any, error) {
 	defer s.lock("pay/" + id)()
 	var rec payRecord
 	var st payStore
@@ -306,10 +347,19 @@ func (s *server) tronPage(ctx context.Context, id, asset string) (any, error) {
 		return nil, err
 	}
 	if b == nil && v.Status == "pending" && asset != "" {
-		if snap, b, err = s.chooseTron(ctx, id, &rec, st, asset); err != nil {
-			return nil, err
+		if network == viaBitcart {
+			if err := s.chooseCoin(ctx, id, &rec, st, asset); err != nil {
+				return nil, err
+			}
+			if v, snap, b, err = s.bitcartState(ctx, id, &rec); err != nil {
+				return nil, err
+			}
+		} else {
+			if snap, b, err = s.chooseTron(ctx, id, &rec, st, network, asset); err != nil {
+				return nil, err
+			}
+			v = s.tronInvoice(id, &rec, b)
 		}
-		v = s.tronInvoice(id, &rec, b)
 	}
 	view, err := s.paymentView(v, rec.Order)
 	if err != nil {
@@ -321,7 +371,9 @@ func (s *server) tronPage(ctx context.Context, id, asset string) (any, error) {
 	out := tronView{Now: s.now().Unix(), Current: true, Merchant: st.Name, Price: rec.Amount + " " + rec.Currency, Redirect: rec.Tron.Redirect}
 	if b != nil {
 		out.Current, out.Now = snap.Current, snap.Now
-		out.Bill = buyerBill(*b, snap)
+		if out.Bill = *b; snap.Mode != viaBitcart {
+			out.Bill = buyerBill(*b, snap)
+		}
 		out.Bill.Order = rec.Order
 		return out, nil
 	}
@@ -333,14 +385,20 @@ func (s *server) tronPage(ctx context.Context, id, asset string) (any, error) {
 	if !s.tronPayments(st) {
 		return out, nil // no offers: the page says that no coin is ready
 	}
-	rates, err := s.tronRates(ctx, rec.Currency)
-	if err != nil {
-		return out, nil
-	}
-	for _, a := range []string{"USDT", "TRX"} {
-		if n, ok := tronAmount(rec.Amount, rates.of(a)); ok {
-			out.Offers = append(out.Offers, tronOffer{a, n})
+	ready := s.readyNetworks(ctx, st.ID)
+	if len(ready) > 0 {
+		if rates, err := s.tronRates(ctx, rec.Currency); err == nil {
+			for _, n := range payNetworks {
+				for _, a := range n.Assets {
+					if amount, ok := tronAmount(rec.Amount, rates.coins[a.Name], a.Places); ok && ready[n.Name] {
+						out.Offers = append(out.Offers, tronOffer{a.Name, amount, n.Name})
+					}
+				}
+			}
 		}
+	}
+	for _, coin := range s.bitcartCoins(st) {
+		out.Offers = append(out.Offers, tronOffer{coin, "", viaBitcart})
 	}
 	return out, nil
 }
@@ -348,9 +406,11 @@ func (s *server) tronPage(ctx context.Context, id, asset string) (any, error) {
 // chooseTron fixes the quote and reserves a receiver. The caller holds the
 // payment lock. The quote is stored first: if the answer is lost, the next
 // request finds the same invoice instead of reserving a second address.
-func (s *server) chooseTron(ctx context.Context, id string, rec *payRecord, st payStore, asset string) (*poolSnapshot, *testBill, error) {
-	if tronAssets[asset] == "" {
-		return nil, nil, bad("asset", "Choose USDT or TRX.")
+func (s *server) chooseTron(ctx context.Context, id string, rec *payRecord, st payStore, network, asset string) (*poolSnapshot, *testBill, error) {
+	net := networkNamed(network)
+	coin := net.asset(asset)
+	if coin == nil || s.console.poolOf(net.Name) == nil {
+		return nil, nil, bad("asset", "Choose one of the offered coins.")
 	}
 	if !s.tronPayments(st) {
 		return nil, nil, bad("store_paused", "This store cannot take payments right now.")
@@ -359,11 +419,11 @@ func (s *server) chooseTron(ctx context.Context, id string, rec *payRecord, st p
 	if err != nil {
 		return nil, nil, err
 	}
-	expected, ok := tronAmount(rec.Amount, rates.of(asset))
+	expected, ok := tronAmount(rec.Amount, rates.coins[asset], coin.Places)
 	if !ok {
 		return nil, nil, bad("asset", "This coin has no price right now. Choose the other one.")
 	}
-	quote := &tronQuote{Asset: asset, Expected: expected, Rate: rates.of(asset).FloatString(8), At: s.now().Unix()}
+	quote := &tronQuote{Network: net.Name, Asset: asset, Expected: expected, Rate: rates.coins[asset].FloatString(8), At: s.now().Unix()}
 	before := rec.Tron.Quote
 	terms := *rec.Tron
 	terms.Quote = quote
@@ -382,8 +442,20 @@ func (s *server) chooseTron(ctx context.Context, id string, rec *payRecord, st p
 	return snap, b, err
 }
 
+func (s *server) chooseCoin(ctx context.Context, id string, rec *payRecord, st payStore, coin string) error {
+	if !s.tronPayments(st) {
+		return bad("store_paused", "This store cannot take payments right now.")
+	}
+	for _, known := range s.bitcartCoins(st) {
+		if known == coin {
+			return s.chooseBitcart(ctx, id, rec, st, coin)
+		}
+	}
+	return bad("asset", "Choose one of the offered coins.")
+}
+
 func (c *console) tronChoose(s *server, r *http.Request) (any, error) {
-	var in struct{ Link, Asset string }
+	var in struct{ Link, Network, Asset string }
 	if !c.TronPayments || c.Network != "testnet" || decodeConsole(r, &in) != nil || !billLink.MatchString(in.Link) || in.Asset == "" {
 		return nil, errNotFound
 	}
@@ -392,7 +464,7 @@ func (c *console) tronChoose(s *server, r *http.Request) (any, error) {
 		return nil, errUpstream
 	}
 	defer done()
-	return s.tronPage(r.Context(), in.Link, in.Asset)
+	return s.tronPage(r.Context(), in.Link, in.Network, in.Asset)
 }
 
 func (c *console) reader() (func(), bool) {

@@ -44,6 +44,9 @@ type server struct {
 	now            func() time.Time
 	catalogWriters sync.Map
 	tronPrices     sync.Map // currency: *tronRate
+	readyMu        sync.Mutex
+	readyAt        time.Time
+	readyNets      map[string]bool // networks that can take a payment now
 	priceHosts     [2]string
 	funding        [64]sync.RWMutex // acquire before a journal stripe, never after
 	locks          [256]sync.Mutex  // by name; never hold two
@@ -849,7 +852,12 @@ func (s *server) bitcartHook(r *http.Request) (any, error) {
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
-	return nil, s.refresh(r.Context(), in.ID)
+	if !upstreamID.MatchString(in.ID) {
+		return nil, nil
+	}
+	id := in.ID
+	_ = s.j.get("upstream/"+in.ID, &id) // the invoice of a BTC or LTC choice
+	return nil, s.refresh(r.Context(), id)
 }
 
 // refresh reads a payment and queues a webhook when it changed.

@@ -248,7 +248,7 @@ func detail(v *bcInvoice, view *paymentView, rec payRecord) invoiceDetail {
 			continue
 		}
 		coin := strings.ToUpper(m.Currency)
-		if coin == "BTC" || coin == "LTC" || coin == "TRX" || coin == "USDT" {
+		if coin == "BTC" || coin == "LTC" || pricedCoins[coin] != "" {
 			out.Coin = coin
 			out.Confirmations = m.Confirmations
 			out.Required = m.Required

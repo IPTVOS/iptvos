@@ -20,11 +20,22 @@ type paymentPool struct {
 	down    bool
 	lose    bool // reserve, then lose the answer
 	stopped bool // the scanner is behind
+	network string
+	views   int
 }
 
 func (p *paymentPool) Apply(_ context.Context, store, actor string, in poolCommand) (*poolSnapshot, error) {
 	if p.down {
 		return nil, io.EOF
+	}
+	net := networkNamed(p.network)
+	if in.Action == "view" {
+		p.views++
+		slot := poolReceiver{Number: 1, State: "Available"}
+		if p.full {
+			slot.State = "Reserved"
+		}
+		return &poolSnapshot{Store: store, Mode: net.Name, Current: !p.stopped, Revision: 1, Slots: []poolReceiver{slot}}, nil
 	}
 	if in.Action != "payment" || actor != "gateway" || !strings.HasPrefix(in.Order, "pay-") || len(in.Order) != 32 {
 		return nil, errNotFound
@@ -39,22 +50,25 @@ func (p *paymentPool) Apply(_ context.Context, store, actor string, in poolComma
 		}
 		p.opened++
 		at := p.now().Unix()
-		b = &testBill{Order: in.Order, State: "Waiting", Asset: "TRX", Address: "TReceiver", Expected: in.Expected, Received: "0", Due: in.Expected, Opened: at, Expires: at + 1800, Until: at + 2400}
-		if in.Asset == "TRC20" {
-			b.Asset, b.Contract = "USDT", "TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs"
+		b = &testBill{Order: in.Order, State: "Waiting", Address: "TReceiver", Expected: in.Expected, Received: "0", Due: in.Expected, Opened: at, Expires: at + 1800, Until: at + 2400}
+		for _, a := range net.Assets {
+			if a.Wire == in.Asset {
+				b.Asset, b.Contract = a.Name, a.Contract
+			}
 		}
 		p.bills[in.Order] = b
 		if p.lose {
 			return nil, io.EOF
 		}
 	}
-	return &poolSnapshot{Store: store, Mode: "Shasta", Now: p.now().Unix(), Current: !p.stopped, Bills: []testBill{*b}}, nil
+	return &poolSnapshot{Store: store, Mode: net.Name, Now: p.now().Unix(), Current: !p.stopped, Bills: []testBill{*b}}, nil
 }
 
 type tronRig struct {
 	*rig
 	// USDT and TRX at each price source. Empty means no answer.
 	prices [2][2]string
+	other  map[string]string // ETH, BNB, USDC: both sources agree
 	b      *consoleBrowser
 	p      *paymentPool
 	key    string
@@ -87,7 +101,17 @@ func newTronRig(t *testing.T) *tronRig {
 					parts = append(parts, `"`+coin+`":{"eur":`+v+`}`)
 				}
 			}
+			for coin, v := range x.other {
+				parts = append(parts, `"`+pricedCoins[coin]+`":{"eur":`+v+`}`)
+			}
 			_, _ = io.WriteString(w, "{"+strings.Join(parts, ",")+"}")
+		case "/v2/prices/ETH-EUR/spot", "/v2/prices/BNB-EUR/spot", "/v2/prices/USDC-EUR/spot":
+			base := strings.Split(strings.Split(q.URL.Path, "/")[3], "-")[0]
+			if x.other[base] == "" {
+				w.WriteHeader(404)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"amount": x.other[base], "base": base, "currency": "EUR"}})
 		case "/v2/prices/USDT-EUR/spot", "/v2/prices/TRX-EUR/spot":
 			base, v := "USDT", x.prices[1][0]
 			if strings.Contains(q.URL.Path, "TRX") {
@@ -163,7 +187,7 @@ func TestTronPaymentPaidOnce(t *testing.T) {
 	page := x.b.call("test-invoice", map[string]string{"Link": id}, 200)
 	offers, _ := json.Marshal(page["Offers"])
 	// 12.50 / 0.85 = 14.7058..., rounded up.
-	if string(offers) != `[{"Amount":"14.71","Asset":"USDT"},{"Amount":"50.00","Asset":"TRX"}]` || page["Price"] != "12.50 EUR" {
+	if string(offers) != `[{"Amount":"14.71","Asset":"USDT","Network":"Shasta"},{"Amount":"50.00","Asset":"TRX","Network":"Shasta"}]` || page["Price"] != "12.50 EUR" {
 		t.Fatal(page)
 	}
 	v := x.choose(id, "USDT", 200)["Bill"].(map[string]any)
@@ -297,7 +321,7 @@ func TestTronPaymentPrices(t *testing.T) {
 		raw, _ := json.Marshal(x.b.call("test-invoice", link, 200)["Offers"])
 		return string(raw)
 	}
-	usdt, trx := `[{"Amount":"14.71","Asset":"USDT"}]`, `[{"Amount":"50.00","Asset":"TRX"}]`
+	usdt, trx := `[{"Amount":"14.71","Asset":"USDT","Network":"Shasta"}]`, `[{"Amount":"50.00","Asset":"TRX","Network":"Shasta"}]`
 	for _, c := range []struct {
 		prices [2][2]string
 		want   string

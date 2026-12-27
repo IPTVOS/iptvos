@@ -1,0 +1,325 @@
+package main
+
+import (
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/btcec/v2/ecdsa"
+	"golang.org/x/crypto/sha3"
+)
+
+// newChoiceRig has all three test networks and a store with BTC and LTC.
+func newChoiceRig(t *testing.T) (*tronRig, map[string]*paymentPool) {
+	x := newTronRig(t)
+	x.other = map[string]string{"ETH": "1480.19", "BNB": "435.2", "USDC": "0.93"}
+	pools := map[string]*paymentPool{shasta: x.p}
+	x.s.console.pools = map[string]tronPool{}
+	for _, name := range []string{"Sepolia", "BSC Testnet"} {
+		pools[name] = &paymentPool{now: x.s.now, bills: map[string]*testBill{}, network: name}
+		x.s.console.pools[name] = pools[name]
+	}
+	var st payStore
+	id := x.s.console.Users[0].Store
+	x.s.j.get("store/"+id, &st)
+	st.Bitcart, st.Wallets = "bs1", []wallet{{ID: "w1", Coin: "btc"}, {ID: "w2", Coin: "ltc"}}
+	if err := x.s.j.put("store/"+id, st); err != nil {
+		t.Fatal(err)
+	}
+	x.f.methods = []any{
+		map[string]any{"id": "m1", "currency": "btc", "amount": "0.00012500", "payment_address": "tb1qbtc", "lightning": false},
+		map[string]any{"id": "m2", "currency": "ltc", "amount": "0.15000000", "payment_address": "tltc1qltc", "lightning": false}}
+	return x, pools
+}
+
+func (x *tronRig) pick(id, network, asset string, code int) map[string]any {
+	x.t.Helper()
+	v := x.b.call("test-choose", map[string]string{"Link": id, "Network": network, "Asset": asset}, code)
+	b, _ := v["Bill"].(map[string]any)
+	return b
+}
+
+func (x *tronRig) offers(id string) string {
+	x.t.Helper()
+	var out []string
+	list, _ := x.b.call("test-invoice", map[string]string{"Link": id}, 200)["Offers"].([]any)
+	for _, o := range list {
+		m := o.(map[string]any)
+		out = append(out, fmt.Sprintf("%v/%v %v", m["Network"], m["Asset"], m["Amount"]))
+	}
+	return strings.Join(out, ", ")
+}
+
+func TestChoiceOffersOnlyReadyNetworks(t *testing.T) {
+	x, pools := newChoiceRig(t)
+	id := x.open("A")
+	sha, eth := "Shasta/USDT 14.71, Shasta/TRX 50.00", "Sepolia/USDT 14.71, Sepolia/USDC 13.45, Sepolia/ETH 0.00845"
+	bsc, btc := "BSC Testnet/USDT 14.71, BSC Testnet/USDC 13.45, BSC Testnet/BNB 0.0288", "Bitcart/BTC , Bitcart/LTC "
+	if got := x.offers(id); got != strings.Join([]string{sha, eth, bsc, btc}, ", ") {
+		t.Fatal(got)
+	}
+	x.offers(id)
+	if pools["Sepolia"].views != 1 {
+		t.Fatal("every page load asks the monitors", pools["Sepolia"].views)
+	}
+	pools["Sepolia"].stopped, pools[shasta].down, pools["BSC Testnet"].full = true, true, true
+	x.now = x.now.Add(11 * time.Second)
+	if got := x.offers(id); got != btc {
+		t.Fatal(got)
+	}
+	pools["BSC Testnet"].full = false
+	x.now = x.now.Add(11 * time.Second)
+	if got := x.offers(id); got != bsc+", "+btc {
+		t.Fatal(got)
+	}
+}
+
+func TestChoicePaidOnEachNetwork(t *testing.T) {
+	x, pools := newChoiceRig(t)
+	for i, c := range []struct{ network, asset, expected, contract string }{
+		{"Sepolia", "ETH", "0.00845", ""}, {"Sepolia", "USDC", "13.45", "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238"},
+		{"BSC Testnet", "BNB", "0.0288", ""}, {"BSC Testnet", "USDT", "14.71", "0x337610d27c682e347c9cd60bd4b3b107c9d34ddd"},
+	} {
+		id := x.open(fmt.Sprint("O", i))
+		b := x.pick(id, c.network, c.asset, 200)
+		if b["Expected"] != c.expected || b["Contract"] != c.contract || b["Network"] != c.network || b["Address"] != "TReceiver" {
+			t.Fatal(b)
+		}
+		// Another network or coin cannot follow the first choice.
+		if b := x.pick(id, shasta, "TRX", 200); b["Network"] != c.network || b["Asset"] != c.asset || x.p.opened != 0 {
+			t.Fatal(b)
+		}
+		bill := pools[c.network].bills[tronRef(id)]
+		bill.State, bill.Received, bill.Transfers = "Paid", bill.Expected, []string{strings.Repeat("a", 64)}
+		x.want(id, "paid", "12.50")
+		if n := x.hooks(); n != 1 {
+			t.Fatal(n)
+		}
+		var rec payRecord
+		if x.s.j.get("pay/"+id, &rec); rec.Coin != c.asset || !rec.Final || rec.Receipt == nil {
+			t.Fatalf("%+v", rec)
+		}
+	}
+	// A bill with another contract is not this payment.
+	id := x.open("fake")
+	x.pick(id, "BSC Testnet", "USDC", 200)
+	pools["BSC Testnet"].bills[tronRef(id)].Contract = "0x" + strings.Repeat("1", 40)
+	if code, _ := x.call("GET", "/v1/payments/"+id, x.key, "", nil); code != 502 {
+		t.Fatal(code)
+	}
+}
+
+func TestChoiceSeenBeforeFinality(t *testing.T) {
+	x, pools := newChoiceRig(t)
+	id := x.open("A")
+	x.pick(id, "Sepolia", "ETH", 200)
+	b := pools["Sepolia"].bills[tronRef(id)]
+	b.Seen, b.Address = true, ""
+	v := x.b.call("test-invoice", map[string]string{"Link": id}, 200)["Bill"].(map[string]any)
+	if v["Seen"] != true || v["Address"] != "" || v["State"] != "Waiting" {
+		t.Fatal(v)
+	}
+	x.want(id, "pending", "0") // no receipt before finality
+	if n := x.hooks(); n != 0 {
+		t.Fatal(n)
+	}
+}
+
+func TestChoiceRefusesUnknownCoins(t *testing.T) {
+	x, pools := newChoiceRig(t)
+	id := x.open("A")
+	for _, c := range [][2]string{{"Sepolia", "TRX"}, {"Sepolia", "BNB"}, {"BSC Testnet", "ETH"}, {"Ethereum", "ETH"}, {"BSC", "BNB"}, {"Bitcart", "USDT"}, {"Bitcart", "XMR"}, {shasta, "TRC20"}} {
+		x.pick(id, c[0], c[1], 422)
+	}
+	for _, p := range pools {
+		if p.opened != 0 {
+			t.Fatal("reserved")
+		}
+	}
+	if len(x.f.invoices) != 0 {
+		t.Fatal("invoice opened")
+	}
+	// A failed choice leaves the others open.
+	pools["Sepolia"].full = true
+	x.pick(id, "Sepolia", "ETH", 422)
+	x.f.down = true
+	x.pick(id, viaBitcart, "BTC", 502)
+	x.f.down = false
+	if b := x.pick(id, "BSC Testnet", "BNB", 200); b["Asset"] != "BNB" {
+		t.Fatal(b)
+	}
+}
+
+func (x *tronRig) upstream(id string) string {
+	var rec payRecord
+	x.s.j.get("pay/"+id, &rec)
+	return rec.Tron.Upstream
+}
+
+func (x *tronRig) bitcart(id string, set map[string]any) {
+	x.f.mu.Lock()
+	defer x.f.mu.Unlock()
+	for k, v := range set {
+		x.f.invoices[x.upstream(id)][k] = v
+	}
+}
+
+func TestChoiceBitcoin(t *testing.T) {
+	x, _ := newChoiceRig(t)
+	id := x.open("A")
+	x.pick(id, viaBitcart, "BTC", 200)
+	page := func() map[string]any {
+		return x.b.call("test-invoice", map[string]string{"Link": id}, 200)["Bill"].(map[string]any)
+	}
+	if b := page(); b["Address"] != "tb1qbtc" || b["Expected"] != "0.00012500" || b["Asset"] != "BTC" || b["State"] != "Waiting" || b["Order"] != "A" {
+		t.Fatal(b)
+	}
+	x.pick(id, viaBitcart, "LTC", 200) // stays on the first choice
+	x.pick(id, shasta, "TRX", 200)
+	if len(x.f.invoices) != 1 || x.p.opened != 0 || page()["Asset"] != "BTC" {
+		t.Fatal("a second invoice was opened")
+	}
+	code, v := x.call("GET", "/v1/payments/"+id, x.key, "", nil)
+	if code != 200 || v["id"] != id || v["checkout_url"] != "https://console.example.test/console/shasta.html#"+id {
+		t.Fatal(code, v)
+	}
+	x.bitcart(id, map[string]any{"exception_status": "paid_partial", "sent_amount": "0.00005", "sent_price": "5.00", "payment_id": "m1"})
+	if b := page(); b["State"] != "Pending" || b["Due"] != "0.000075" || b["Address"] != "tb1qbtc" {
+		t.Fatal(b)
+	}
+	x.bitcart(id, map[string]any{"payment_id": "m2"}) // the part came in the other coin
+	if b := page(); b["Address"] != "" || b["Due"] != "" {
+		t.Fatal(b)
+	}
+	x.hooks()
+	// Bitcart's hook names its own invoice. The shop hears of this payment.
+	x.bitcart(id, map[string]any{"status": "complete", "exception_status": "none", "sent_price": "12.50", "sent_amount": "0.000125", "payment_id": "m1"})
+	if code, _ := x.call("POST", "/hooks/bitcart/"+x.s.hook, "", "", map[string]any{"id": x.upstream(id)}); code >= 300 {
+		t.Fatal(code)
+	}
+	x.want(id, "paid", "12.50")
+	if n := x.hooks(); n != 1 {
+		t.Fatal(n)
+	}
+	if n := x.hooks(); n != 0 {
+		t.Fatal("told twice")
+	}
+	if b := page(); b["State"] != "Paid" || b["Address"] != "" && b["State"] != "Paid" {
+		t.Fatal(b)
+	}
+}
+
+func TestChoiceBitcoinEndings(t *testing.T) {
+	x, _ := newChoiceRig(t)
+	for _, c := range []struct {
+		set    map[string]any
+		status string
+		state  string
+	}{
+		{map[string]any{"status": "expired"}, "expired", "Expired"},
+		{map[string]any{"status": "expired", "exception_status": "paid_late"}, "expired", "Expired"},
+		{map[string]any{"status": "invalid", "exception_status": "failed_confirm"}, "failed", "Review"},
+		{map[string]any{"status": "paid"}, "confirming", "Received"},
+		{map[string]any{"status": "pending", "time_left": 0}, "pending", "Monitoring"},
+	} {
+		id := x.open(fmt.Sprint(c.set))
+		x.pick(id, viaBitcart, "LTC", 200)
+		x.bitcart(id, c.set)
+		x.want(id, c.status, "0.00")
+		b := x.b.call("test-invoice", map[string]string{"Link": id}, 200)["Bill"].(map[string]any)
+		if b["State"] != c.state || b["Address"] != "" {
+			t.Fatal(c, b)
+		}
+	}
+	// Another invoice in its place is refused.
+	for _, set := range []map[string]any{{"price": "1.00"}, {"store_id": "bs9"}, {"order_id": "x"}, {"currency": "USD"}} {
+		id := x.open("bad" + fmt.Sprint(set))
+		x.pick(id, viaBitcart, "BTC", 200)
+		x.bitcart(id, set)
+		if code, _ := x.call("GET", "/v1/payments/"+id, x.key, "", nil); code != 502 {
+			t.Fatal(set, code)
+		}
+	}
+}
+
+func TestWatchNetworksConfiguration(t *testing.T) {
+	st := "st1111111111111111"
+	for _, c := range []struct {
+		names []string
+		store string
+		ok    bool
+	}{{[]string{"Sepolia", "BSC Testnet"}, st, true}, {nil, st, true}, {[]string{"Ethereum"}, st, false}, {[]string{"BSC"}, st, false},
+		{[]string{"Sepolia", "Sepolia"}, st, false}, {[]string{"Shasta"}, st, false}, {[]string{""}, st, false}, {[]string{"Sepolia"}, "", false}} {
+		con := console{Network: "testnet", TronWatchStore: c.store, WatchNetworks: c.names}
+		if err := con.attachWatch(t.TempDir()); (err == nil) != c.ok {
+			t.Fatal(c, err)
+		}
+	}
+	con := console{Network: "mainnet", TronWatchStore: st, WatchNetworks: []string{"Sepolia"}}
+	if con.attachWatch("") == nil {
+		t.Fatal("mainnet")
+	}
+}
+
+// The contracts must be the ones that the monitor accepts.
+func TestPinnedContractsMatchMonitor(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "notes", "lab", "tron_pool", "evm.py"))
+	if err != nil {
+		t.Skip("the monitor is in another repository")
+	}
+	for _, n := range payNetworks {
+		if !n.EVM {
+			continue
+		}
+		_, part, ok := strings.Cut(string(raw), `"`+n.Name+`": dict(`)
+		part, _, _ = strings.Cut(part, "}),")
+		for _, a := range n.Assets {
+			if !ok || a.Contract != "" && !strings.Contains(part, `"`+a.Name+`": ("`+a.Contract+`"`) || a.Contract == "" && !strings.Contains(part, `coin="`+a.Name+`"`) {
+				t.Fatal(n.Name, a)
+			}
+		}
+	}
+}
+
+func TestReceiverProofEthereum(t *testing.T) {
+	key, err := btcec.NewPrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Zero()
+	h := sha3.NewLegacyKeccak256()
+	h.Write(key.PubKey().SerializeUncompressed()[1:])
+	addr := "0x" + hex.EncodeToString(h.Sum(nil)[12:])
+	c := console{Origin: "https://console.example.test", TronWatchStore: "st1111111111111111"}
+	slot := poolReceiver{Number: 1, Address: addr, Deadline: 1300, Challenge: "00112233445566778899aabbccddeeff"}
+	message := c.receiverMessage(&poolSnapshot{Mode: "BSC Testnet", Store: c.TronWatchStore}, slot, 1000)
+	if !strings.Contains(message, "(BSC testnet)") {
+		t.Fatal(message)
+	}
+	sign := func(name string) string {
+		h.Reset()
+		fmt.Fprintf(h, "\x19%s Signed Message:\n%d%s", name, len(message), message)
+		compact := ecdsa.SignCompact(key, h.Sum(nil), false)
+		return "0x" + hex.EncodeToString(append(compact[1:], compact[0]))
+	}
+	net, sig := networkNamed("BSC Testnet"), sign("Ethereum")
+	if !receiverSigned(net, addr, message, sig) || !receiverSigned(net, "0x"+strings.ToUpper(addr[2:]), message, sig) {
+		t.Fatal("valid proof rejected")
+	}
+	other := c.receiverMessage(&poolSnapshot{Mode: "Sepolia", Store: c.TronWatchStore}, slot, 1000)
+	if receiverSigned(net, addr, message, sign("TRON")) || receiverSigned(net, addr, other, sig) || receiverSigned(net, evm, message, sig) || receiverSigned(networkNamed(shasta), addr, message, sig) {
+		t.Fatal("wrong proof accepted")
+	}
+	slot.Address = tron
+	if c.receiverMessage(&poolSnapshot{Mode: "Sepolia", Store: c.TronWatchStore}, slot, 1000) != "" {
+		t.Fatal("a TRON address on Ethereum")
+	}
+	if c.receiverMessage(&poolSnapshot{Store: c.TronWatchStore}, slot, 1000) != "" {
+		t.Fatal("no network")
+	}
+}

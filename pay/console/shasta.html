@@ -10,7 +10,7 @@
 </head>
 <body class="buyer test-buyer">
 <main class="card pad">
-  <header class="between"><img src="logo.svg" width="102" alt="11Pay"><strong class="pill">Shasta testnet</strong></header>
+  <header class="between"><img src="logo.svg" width="102" alt="11Pay"><strong class="pill">Test network</strong></header>
   <p class="attention">Use test tokens only. Never send mainnet funds.</p>
   <div id="invoice" hidden>
     <p id="merchant"></p>
@@ -18,11 +18,12 @@
     <h1 id="amount"></h1>
     <div class="between"><strong id="state" aria-live="polite"></strong><span id="clock"></span></div>
     <p id="help"></p>
-    <div id="choices" class="row" hidden></div>
+    <div id="choices" hidden></div>
     <section id="destination" hidden>
       <label for="address">Receiving address</label>
       <code id="address"></code>
       <div class="row"><button id="copy" class="btn primary">Copy address</button><button id="value" class="btn">Copy amount</button></div>
+      <strong id="network" class="attention" hidden></strong>
       <small id="contract"></small>
     </section>
     <dl>

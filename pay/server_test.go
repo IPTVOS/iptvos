@@ -29,6 +29,7 @@ type fakeBitcart struct {
 	stores                                    map[string]map[string]any
 	down                                      bool
 	noCoins                                   bool
+	methods                                   []any // payment methods of a new invoice
 	noRates                                   bool
 	sent                                      []string // every request body
 }
@@ -130,6 +131,9 @@ func (f *fakeBitcart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		pm := []any{map[string]any{}}
+		if f.methods != nil {
+			pm = f.methods
+		}
 		if f.noCoins {
 			pm = []any{}
 		}
@@ -137,6 +141,9 @@ func (f *fakeBitcart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out = map[string]any{"id": id, "store_id": in["store_id"], "order_id": ord, "status": "pending", "price": in["price"], "sent_price": "0.00", "currency": in["currency"], "payments": pm}
 		if email, ok := in["buyer_email"]; ok {
 			out["buyer_email"] = email
+		}
+		if f.methods != nil {
+			out["time_left"] = 900
 		}
 		f.invoices[id] = out
 	case r.Method == "GET" && f.invoices[strings.TrimPrefix(p, "/invoices/")] != nil:

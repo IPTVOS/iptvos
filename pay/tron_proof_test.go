@@ -28,11 +28,11 @@ func TestReceiverProof(t *testing.T) {
 	fmt.Fprintf(hash, "\x19TRON Signed Message:\n%d%s", len(message), message)
 	compact := ecdsa.SignCompact(key, hash.Sum(nil), false)
 	sig := hex.EncodeToString(append(compact[1:], compact[0]))
-	if !receiverSigned(addr, message, "0x"+sig) || !receiverSigned(addr, message, sig) {
+	if !receiverSigned(networkNamed(shasta), addr, message, "0x"+sig) || !receiverSigned(networkNamed(shasta), addr, message, sig) {
 		t.Fatal("valid proof rejected")
 	}
 	for _, badSig := range []string{"", sig[2:], sig + "00", sig[:128] + "02", sig[:128] + "ff"} {
-		if receiverSigned(addr, message, badSig) {
+		if receiverSigned(networkNamed(shasta), addr, message, badSig) {
 			t.Fatal("malformed proof")
 		}
 	}
@@ -40,12 +40,12 @@ func TestReceiverProof(t *testing.T) {
 		t.Fatal("outside lifetime")
 	}
 	slot.Number++
-	if receiverSigned(addr, c.receiverMessage(&view, slot, 1000), sig) {
+	if receiverSigned(networkNamed(shasta), addr, c.receiverMessage(&view, slot, 1000), sig) {
 		t.Fatal("cross slot")
 	}
 	slot.Number--
 	c.Origin = "https://other.example.test"
-	if receiverSigned(addr, c.receiverMessage(&view, slot, 1000), sig) {
+	if receiverSigned(networkNamed(shasta), addr, c.receiverMessage(&view, slot, 1000), sig) {
 		t.Fatal("cross origin")
 	}
 	view.Store = "other"

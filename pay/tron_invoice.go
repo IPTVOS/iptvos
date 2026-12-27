@@ -12,6 +12,8 @@ type testBill struct {
 	Exception, Due, Excess                                                   string
 	Transfers                                                                []string `json:",omitempty"`
 	Opened, Expires, Until, Delivered                                        int64
+	Network                                                                  string `json:",omitempty"`
+	Seen                                                                     bool   `json:",omitempty"` // on the chain, not final
 }
 
 // A top-up may only request the unpaid balance in the original asset.
@@ -45,20 +47,30 @@ func (c *console) testInvoice(s *server, r *http.Request) (any, error) {
 	}
 	defer done()
 	if s.j.get("pay/"+in.Link, &payRecord{}) {
-		return s.tronPage(r.Context(), in.Link, "")
+		return s.tronPage(r.Context(), in.Link, "", "")
 	}
 	var st payStore
 	if !s.j.get("store/"+c.TronWatchStore, &st) || st.ID != c.TronWatchStore || !c.poolAvailable(s, st) {
 		return nil, errNotFound
 	}
-	view, err := c.pool.Apply(r.Context(), st.ID, "checkout", poolCommand{Action: "checkout", Case: in.Link})
-	if err != nil || view == nil || view.Store != st.ID || view.Mode != "Shasta" || len(view.Bills) != 1 {
+	// A test invoice of the console lives in one ledger. The link is random.
+	var view *poolSnapshot
+	var net *payNetwork
+	for _, name := range c.networks() {
+		got, err := c.poolOf(name).Apply(r.Context(), st.ID, "checkout", poolCommand{Action: "checkout", Case: in.Link})
+		if err == nil && got != nil && got.Store == st.ID && got.Mode == name && len(got.Bills) == 1 {
+			view, net = got, networkNamed(name)
+			break
+		}
+	}
+	if view == nil {
 		return nil, errNotFound
 	}
 	b := buyerBill(view.Bills[0], view)
-	if !tronContract(b) {
+	if !net.owns(b) {
 		return nil, errNotFound
 	}
+	b.Network = net.Name
 	return struct {
 		Bill     testBill
 		Current  bool

@@ -143,6 +143,7 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	}
 	if m.Access == "owner" && c.poolAvailable(s, st) {
 		view["tronPool"] = true
+		view["poolNetworks"] = c.networks()
 	}
 	view["rotationEnabled"] = c.WalletRotation || st.Move != nil
 	if st.Move != nil {
