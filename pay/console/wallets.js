@@ -148,7 +148,7 @@ async function loadTronPool(dest) {
           <button class="btn" type="submit">Save windows</button>
         </form>
       </details>
-      ${!view.Current || !open ? `<p class="attention">${!view.Current ? "Tracking paused until the scanner catches up." : count("Verify address") ? "Verify a receiving address below to start tracking." : "All receivers are busy or paused."}</p>` :
+      ${!view.Current || !open ? `<p class="attention">${!view.Current ? "Tracking paused until the scanner catches up." : !slots.length && view.Enrollment ? "Connect a Shasta test address below to start tracking." : count("Verify address") ? "Verify a receiving address below to start tracking." : "All receivers are busy or paused."}</p>` :
         `<details><summary>Track an order</summary>
           <form data-watch="track" method="post">
           ${field("Order reference","Order","","required maxlength=32 pattern='[A-Za-z0-9][A-Za-z0-9_\\-]{0,31}'")}
@@ -171,6 +171,9 @@ async function loadTronPool(dest) {
         ${s.Message ? `<pre class="watch-proof">${esc(s.Message)}</pre>${control("prove","Sign with TronLink",s.Number)}` : ""}
         ${control("challenge",s.Message ? "New message" : "Verify address",s.Number)}`;
     };
+    const enroll = view.Enrollment ? `<div class="watch-receiver">
+      <small>Select a fresh test account in TronLink. Verify the address before using it on Shasta. Never send mainnet funds.</small>
+      ${control("enroll","Connect TronLink")}</div>` : "";
     const inventory = slots.map(s => `<div class="watch-receiver"><div class="between">
       <div><strong>Receiver ${s.Number}</strong><small>${esc(s.State)}</small></div>
       ${s.State === "Available" ? control("pause","Pause",s.Number) : s.State === "Paused" ? control("resume","Resume",s.Number) : ""}
@@ -181,7 +184,7 @@ async function loadTronPool(dest) {
           <select aria-label="Payment status">${["All","Review","Waiting","Observed","Expired","Flagged"].map(s => `<option ${filter===s?"selected":""}>${s}</option>`).join("")}</select></div>
         <div class="watch-list"></div>
       </section>
-      <div class="watch-controls">${options}<details class="card pad watch-inventory" ${action==="challenge" ? "open" : ""}><summary>Receiving addresses</summary>${inventory}</details></div>
+      <div class="watch-controls">${options}<details class="card pad watch-inventory" ${(action==="challenge" || action==="enroll" || !slots.length) ? "open" : ""}><summary>Receiving addresses</summary>${enroll}${inventory}</details></div>
       </div>`;
     const list = dest.querySelector(".watch-list");
     function draw() {
@@ -238,6 +241,25 @@ async function loadTronPool(dest) {
       btn.onclick = async () => {
         if (Action === "view") return run();
         const input = {Action, Slot, Revision:view.Revision};
+        if (Action === "enroll") {
+          if (!window.tronLink?.request) return toast("Open this page in a browser with TronLink.");
+          btn.disabled = true;
+          try {
+            const approval = await window.tronLink.request({method:"tron_requestAccounts"});
+            if (approval?.code && approval.code !== 200) return toast("Connection was declined.");
+            const Candidate = window.tronWeb?.defaultAddress?.base58;
+            if (typeof Candidate !== "string" || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(Candidate))
+              return toast("Select a Shasta test account in TronLink first.");
+            if (slots.some(s=>s.Address===Candidate && s.State!=="Pending signature"))
+              return toast("This address is already listed. Select another account.");
+            if (current() && btn.isConnected) await run({...input,Candidate});
+          } catch {
+            if (current()) toast("Could not connect to TronLink. Unlock your wallet and try again.");
+          } finally {
+            btn.disabled = false;
+          }
+          return;
+        }
         if (Action !== "prove") return run(input);
         if (!receiver?.Message || busy || !current() || expired()) return;
         if (!window.tronLink?.request) return toast("Open this page in a browser with TronLink.");

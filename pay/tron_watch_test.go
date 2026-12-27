@@ -78,7 +78,7 @@ func TestWatchBoundaries(t *testing.T) {
 	b.call("login", map[string]string{"name": "owner", "code": code}, 200)
 	b.store = id
 	for _, input := range []poolCommand{
-		{Action: "challenge", Slot: 65}, {Action: "prove", Slot: 1}, {Action: "challenge", Slot: 1, ProofNonce: "client"},
+		{Action: "enroll", Candidate: "invalid"}, {Action: "view", Candidate: "not allowed"}, {Action: "challenge", Slot: 65}, {Action: "prove", Slot: 1}, {Action: "challenge", Slot: 1, ProofNonce: "client"},
 		{Action: "windows", Minutes: 4, Grace: 10}, {Action: "windows", Minutes: 30, Grace: 0},
 		{Action: "windows", Minutes: 30, Grace: 1441}, {Action: "flag", Case: "receipt", Minutes: 30},
 		{Action: "track", Order: "X", Expected: "1e2", Asset: "TRX"},

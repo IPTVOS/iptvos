@@ -7,13 +7,14 @@ import (
 )
 
 // Only available on a test console with an explicitly attached provider.
-// Never accept a merchant identity, destination, received amount or settlement from the browser.
+// Never accept a merchant identity, payment evidence, received amount or settlement from the browser.
 type tronPool interface {
 	Apply(context.Context, string, string, poolCommand) (*poolSnapshot, error)
 }
 
 type poolCommand struct {
 	Action              string
+	Candidate           string `json:",omitempty"`
 	ProofNonce          string `json:",omitempty"`
 	Revision            int64
 	Slot                int
@@ -26,6 +27,7 @@ type poolSnapshot struct {
 	Revision        int64
 	Minutes, Grace  int
 	Current         bool
+	Enrollment      bool
 	Slots           []poolReceiver
 	Reviews         []poolReview
 	Links           []poolLink
@@ -81,6 +83,9 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		valid = in.Revision > 0 && in.Slot > 0 && in.Slot <= 4096 && in.Case == ""
 	case "flag", "unflag":
 		valid = in.Revision > 0 && in.Slot == 0 && upstreamID.MatchString(in.Case)
+	case "enroll":
+		addr, ok := base58Check(in.Candidate)
+		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot == 0 && len(in.Candidate) == 34 && ok && len(addr) == 21 && addr[0] == 0x41
 	case "challenge", "prove":
 		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot > 0 && in.Slot <= 64
 	case "windows":
@@ -100,7 +105,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	if in.Action != "link" && (in.Action != "track" && in.Order != "" || in.Reason != "" || request.Current != "" || request.OTP != "") {
 		valid = false
 	}
-	if in.ProofNonce != "" || (request.Signature != "") != (in.Action == "prove") || !valid || (in.Action == "view") != (r.PathValue("action") == "pool-view") {
+	if in.Action != "enroll" && in.Candidate != "" || in.ProofNonce != "" || (request.Signature != "") != (in.Action == "prove") || !valid || (in.Action == "view") != (r.PathValue("action") == "pool-view") {
 		return nil, bad("pool_command", "Check the selected action.")
 	}
 	// The body may have arrived after a store pause or wallet rotation.
