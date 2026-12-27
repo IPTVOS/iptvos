@@ -120,7 +120,7 @@ async function loadTronPool(dest) {
     `<button type="button" class="btn ${style}" data-pool="${command}" data-target="${esc(target)}">${esc(label)}</button>`;
   const empty = (rows, text) => rows.length ? rows.join("") : `<p class="muted">${text}</p>`;
   let filter = "All", search = "", auto = false, timer;
-  function watch(view, slots, count) {
+  function watch(view, slots, count, action) {
     const rows = view.Tracking || [];
     const when = seconds => new Date(seconds * 1000).toLocaleString(undefined, {
       month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"
@@ -181,7 +181,7 @@ async function loadTronPool(dest) {
           <select aria-label="Payment status">${["All","Review","Waiting","Observed","Expired","Flagged"].map(s => `<option ${filter===s?"selected":""}>${s}</option>`).join("")}</select></div>
         <div class="watch-list"></div>
       </section>
-      <div class="watch-controls">${options}<details class="card pad watch-inventory" ${slots.some(s=>s.Message) ? "open" : ""}><summary>Receiving addresses</summary>${inventory}</details></div>
+      <div class="watch-controls">${options}<details class="card pad watch-inventory" ${action==="challenge" ? "open" : ""}><summary>Receiving addresses</summary>${inventory}</details></div>
       </div>`;
     const list = dest.querySelector(".watch-list");
     function draw() {
@@ -225,28 +225,36 @@ async function loadTronPool(dest) {
     }
     for (const btn of dest.querySelectorAll("[data-pool]")) {
       if (list.contains(btn)) continue;
+      const Action = btn.dataset.pool, Slot = Number(btn.dataset.target);
+      const receiver = slots.find(s=>s.Number===Slot);
+      function expired() {
+        if (Date.now() < receiver.Deadline*1000) return false;
+        btn.disabled = true;
+        btn.textContent = "Message expired";
+        return true;
+      }
+      if (Action === "prove" && !expired())
+        setTimeout(expired, receiver.Deadline*1000 - Date.now() + 1);
       btn.onclick = async () => {
-        const Action = btn.dataset.pool, Slot = Number(btn.dataset.target);
         if (Action === "view") return run();
         const input = {Action, Slot, Revision:view.Revision};
         if (Action !== "prove") return run(input);
-        const receiver = slots.find(s=>s.Number===Slot);
-        if (!receiver?.Message || busy || !current()) return;
+        if (!receiver?.Message || busy || !current() || expired()) return;
         if (!window.tronLink?.request) return toast("Open this page in a browser with TronLink.");
         btn.disabled = true;
         try {
           await window.tronLink.request({method:"tron_requestAccounts"});
           const wallet = window.tronWeb;
-          if (!current() || !btn.isConnected) return;
+          if (!current() || !btn.isConnected || expired()) return;
           if (wallet?.defaultAddress?.base58 !== receiver.Address)
             return toast("Select the receiving address in TronLink first.");
           const sig = await wallet.trx.signMessageV2(receiver.Message);
           if (typeof sig !== "string" || !/^(0x)?[a-fA-F0-9]{130}$/.test(sig)) throw Error();
-          if (current() && btn.isConnected) await run({...input, Signature:sig});
+          if (current() && btn.isConnected && !expired()) await run({...input, Signature:sig});
         } catch {
           if (current()) toast("Message signing was cancelled or unavailable.");
         } finally {
-          btn.disabled = false;
+          if (!expired()) btn.disabled = false;
         }
       };
     }
@@ -261,11 +269,11 @@ async function loadTronPool(dest) {
     dest.querySelector("#watch-auto").onchange=e=>{auto=e.target.checked;schedule();};
     schedule();
   }
-  function paint(view) {
+  function paint(view, action) {
     if (view.Store !== store) throw new Error("Store changed");
     const slots = view.Slots || [], reviews = view.Reviews || [];
     const count = (state) => slots.filter(s => s.State === state).length;
-    if (view.Mode) return watch(view, slots, count);
+    if (view.Mode) return watch(view, slots, count, action);
     const rows = slots.map(s => {
       const id = esc(s.Number);
       const action = s.State === "Available" ? control("pause", "Pause", id)
@@ -369,7 +377,7 @@ async function loadTronPool(dest) {
     try {
       const view = await api(input ? "pool-change" : "pool-view", input || {Action:"view"}, store);
       if (current()) {
-        paint(view);
+        paint(view, input?.Action);
         if (input?.Action === "prove" && view.Slots?.some(s=>s.Number===input.Slot && s.Verified))
           toast("Receiving address verified.");
       }
