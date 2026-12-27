@@ -87,6 +87,7 @@ type bcInvoice struct {
 	Checkout   string            `json:"-"` // set for payments that do not use Bitcart's page
 	Exception  string            `json:"exception_status"`
 	TimeLeft   *int              `json:"time_left"`
+	PaidDate   string            `json:"paid_date"`
 	TxHashes   []string          `json:"tx_hashes"`
 	PaymentID  string            `json:"payment_id"`
 	Created    string            `json:"created"`

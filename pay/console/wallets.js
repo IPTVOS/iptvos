@@ -580,7 +580,7 @@ async function loadTronPool(dest) {
       }
     } catch (err) {
       if (!current()) return;
-      if (err.code === "receiver_proof") {
+      if (err.code === "receiver_proof" || err.code === "receiver_used") {
         toast(err.message);
         return;
       }

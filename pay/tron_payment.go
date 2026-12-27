@@ -101,7 +101,7 @@ func (s *server) tronBill(ctx context.Context, id string, rec *payRecord, quote 
 		in.Asset, in.Expected = asset.Wire, quote.Expected
 	}
 	view, err := pool.Apply(ctx, rec.Store, "gateway", in)
-	if err == unknownOrder || err == noReceiver {
+	if err == unknownOrder || err == noReceiver || err == monitorDown {
 		return nil, nil, err
 	}
 	if err != nil || view == nil || view.Store != rec.Store || view.Mode != net.Name || len(view.Bills) != 1 {
@@ -128,6 +128,9 @@ func (s *server) tronState(ctx context.Context, id string, rec *payRecord) (*bcI
 		return s.bitcartState(ctx, id, rec)
 	}
 	view, b, err := s.tronBill(ctx, id, rec, nil)
+	if err == monitorDown {
+		err = errUpstream
+	}
 	if err != nil && err != unknownOrder {
 		return nil, nil, nil, err
 	}
@@ -206,14 +209,21 @@ var errNoPrice = &apiErr{http.StatusServiceUnavailable, "no_price", "Prices are 
 // order for a fraction of its price: a coin on which they disagree by more
 // than 2 % has no price, and so has a stablecoin far from its peg.
 func (s *server) tronRates(ctx context.Context, currency string) (*tronRate, error) {
+	// One question at a time for everybody, and a short memory for failures.
+	s.pricesMu.Lock()
+	defer s.pricesMu.Unlock()
 	var old *tronRate
+	if at, ok := s.noPrices[currency]; ok && s.now().Sub(at) < 10*time.Second {
+		return nil, errNoPrice
+	}
 	if v, ok := s.tronPrices.Load(currency); ok {
 		old = v.(*tronRate)
 		if s.now().Sub(old.at) < time.Minute {
 			return old, nil
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	// The answer serves the other buyers too, also when this one leaves.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
 	defer cancel()
 	other := make(chan tronRate, 1)
 	go func() { other <- s.coinbasePrices(ctx, currency) }()
@@ -235,6 +245,10 @@ func (s *server) tronRates(ctx context.Context, currency string) (*tronRate, err
 		if silent && old != nil && s.now().Sub(old.at) < 10*time.Minute {
 			return old, nil
 		}
+		if s.noPrices == nil || len(s.noPrices) > 200 {
+			s.noPrices = map[string]time.Time{}
+		}
+		s.noPrices[currency] = s.now()
 		return nil, errNoPrice
 	}
 	s.tronPrices.Store(currency, out)
@@ -432,7 +446,7 @@ func (s *server) chooseTron(ctx context.Context, id string, rec *payRecord, st p
 		return nil, nil, err
 	}
 	snap, b, err := s.tronBill(ctx, id, rec, quote)
-	if err == noReceiver {
+	if err == noReceiver || err == monitorDown {
 		// Definite: nothing was reserved.
 		terms.Quote = before
 		if err := s.j.put("pay/"+id, *rec); err != nil {
@@ -459,7 +473,7 @@ func (c *console) tronChoose(s *server, r *http.Request) (any, error) {
 	if !c.TronPayments || c.Network != "testnet" || decodeConsole(r, &in) != nil || !billLink.MatchString(in.Link) || in.Asset == "" {
 		return nil, errNotFound
 	}
-	done, ok := c.reader()
+	done, ok := c.buyer(in.Link)
 	if !ok {
 		return nil, errUpstream
 	}
@@ -467,6 +481,29 @@ func (c *console) tronChoose(s *server, r *http.Request) (any, error) {
 	return s.tronPage(r.Context(), in.Link, in.Network, in.Asset)
 }
 
+// buyer admits a few requests per payment link, so that one link cannot use up
+// the page for everybody else.
+func (c *console) buyer(link string) (func(), bool) {
+	c.buyersMu.Lock()
+	defer c.buyersMu.Unlock()
+	if c.buyers == nil {
+		c.buyers = map[string]int{}
+	}
+	if c.buyers[link] >= 4 || len(c.buyers) >= 512 {
+		return nil, false
+	}
+	c.buyers[link]++
+	return func() {
+		c.buyersMu.Lock()
+		defer c.buyersMu.Unlock()
+		if c.buyers[link]--; c.buyers[link] <= 0 {
+			delete(c.buyers, link)
+		}
+	}, true
+}
+
+// reader admits lookups of console test invoices. Their links are not known
+// here, so a guess costs a question to every monitor.
 func (c *console) reader() (func(), bool) {
 	select {
 	case c.billReaders <- struct{}{}:

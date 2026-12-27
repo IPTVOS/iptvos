@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -222,19 +223,43 @@ func TestChoiceBitcoinEndings(t *testing.T) {
 		state  string
 	}{
 		{map[string]any{"status": "expired"}, "expired", "Expired"},
-		{map[string]any{"status": "expired", "exception_status": "paid_late"}, "expired", "Expired"},
+		{map[string]any{"status": "complete", "paid_date": "LATE"}, "expired", "Expired"},
+		{map[string]any{"status": "paid", "paid_date": "LATE"}, "expired", "Expired"},
 		{map[string]any{"status": "invalid", "exception_status": "failed_confirm"}, "failed", "Review"},
 		{map[string]any{"status": "paid"}, "confirming", "Received"},
-		{map[string]any{"status": "pending", "time_left": 0}, "pending", "Monitoring"},
+		{map[string]any{"status": "complete", "paid_date": "INTIME"}, "paid", "Paid"},
 	} {
 		id := x.open(fmt.Sprint(c.set))
 		x.pick(id, viaBitcart, "LTC", 200)
+		for _, r := range []struct {
+			name string
+			at   time.Duration
+		}{{"LATE", 30 * time.Minute}, {"INTIME", 30*time.Minute - time.Second}} {
+			if c.set["paid_date"] == r.name {
+				c.set["paid_date"] = x.now.Add(r.at).Format(time.RFC3339Nano)
+			}
+		}
 		x.bitcart(id, c.set)
 		x.want(id, c.status, "0.00")
 		b := x.b.call("test-invoice", map[string]string{"Link": id}, 200)["Bill"].(map[string]any)
 		if b["State"] != c.state || b["Address"] != "" {
 			t.Fatal(c, b)
 		}
+	}
+	// 30 minutes to pay, then 10 more in which Bitcart still looks.
+	id := x.open("window")
+	x.pick(id, viaBitcart, "BTC", 200)
+	if !strings.Contains(x.f.sent[len(x.f.sent)-1]+strings.Join(x.f.sent, ""), `"expiration":40`) {
+		t.Fatal("no expiration sent")
+	}
+	x.now = x.now.Add(30 * time.Minute)
+	if b := x.b.call("test-invoice", map[string]string{"Link": id}, 200)["Bill"].(map[string]any); b["State"] != "Monitoring" || b["Address"] != "" {
+		t.Fatal(b)
+	}
+	// Paid now, and Bitcart does not say when: never delivered unseen.
+	x.bitcart(id, map[string]any{"status": "complete", "sent_price": "12.50"})
+	if code, v := x.call("GET", "/v1/payments/"+id, x.key, "", nil); code != 200 || v["status"] != "expired" || v["exception"] != "paid_late" {
+		t.Fatal(code, v)
 	}
 	// Another invoice in its place is refused.
 	for _, set := range []map[string]any{{"price": "1.00"}, {"store_id": "bs9"}, {"order_id": "x"}, {"currency": "USD"}} {
@@ -321,5 +346,74 @@ func TestReceiverProofEthereum(t *testing.T) {
 	}
 	if c.receiverMessage(&poolSnapshot{Store: c.TronWatchStore}, slot, 1000) != "" {
 		t.Fatal("no network")
+	}
+}
+
+func TestChoiceWhenAMonitorIsDown(t *testing.T) {
+	x, pools := newChoiceRig(t)
+	id := x.open("A")
+	x.offers(id) // Sepolia is still offered from the cache
+	pools["Sepolia"].gone = true
+	x.pick(id, "Sepolia", "ETH", 503)
+	if b := x.pick(id, "BSC Testnet", "BNB", 200); b["Asset"] != "BNB" {
+		t.Fatal("locked to a network that is down", b)
+	}
+	// Once reserved, silence never releases the choice.
+	pools["BSC Testnet"].gone = true
+	x.b.call("test-choose", map[string]string{"Link": id, "Network": viaBitcart, "Asset": "BTC"}, 502)
+}
+
+func TestOneAddressPerEVMNetwork(t *testing.T) {
+	x, pools := newChoiceRig(t)
+	c, id := x.s.console, x.s.console.Users[0].Store
+	pools["Sepolia"].address = "0x" + strings.Repeat("aB", 20)
+	ctx := context.Background()
+	same := "0x" + strings.Repeat("Ab", 20)
+	bsc := networkNamed("BSC Testnet")
+	if err := c.usedOnAnother(ctx, bsc, id, "owner", same); err != usedElsewhere {
+		t.Fatal(err)
+	}
+	if err := c.usedOnAnother(ctx, networkNamed("Sepolia"), id, "owner", same); err != nil {
+		t.Fatal("its own network", err)
+	}
+	if err := c.usedOnAnother(ctx, bsc, id, "owner", evm[:40]+"11"); err != nil {
+		t.Fatal(err)
+	}
+	pools["Sepolia"].gone = true
+	if err := c.usedOnAnother(ctx, bsc, id, "owner", same); err != networksBusy {
+		t.Fatal(err)
+	}
+	// A ledger filled by hand can still share one. Neither network is offered.
+	pools["Sepolia"].gone, pools["BSC Testnet"].address = false, same
+	if got := x.offers(x.open("A")); strings.Contains(got, "Sepolia") || strings.Contains(got, "BSC") || !strings.Contains(got, shasta) {
+		t.Fatal(got)
+	}
+}
+
+func TestBuyersDoNotBlockEachOther(t *testing.T) {
+	x, _ := newChoiceRig(t)
+	a, b := x.open("A"), x.open("B")
+	for range 4 { // stuck requests of one link, and of unknown links
+		if _, ok := x.s.console.buyer(a); !ok {
+			t.Fatal("refused too early")
+		}
+		x.s.console.reader()
+	}
+	x.b.call("test-invoice", map[string]string{"Link": a}, 502)
+	x.b.call("test-invoice", map[string]string{"Link": b}, 200)
+	done, _ := x.s.console.buyer(b)
+	done()
+	if x.s.console.buyers[b] != 0 || len(x.s.console.buyers) != 1 {
+		t.Fatal(x.s.console.buyers)
+	}
+	// Missing prices are asked for once, not once per page load.
+	x.prices, x.other = [2][2]string{}, nil
+	before := x.asked
+	x.now = x.now.Add(11 * time.Minute)
+	for range 5 {
+		x.offers(b)
+	}
+	if x.asked-before != 1 {
+		t.Fatal("price requests", x.asked-before)
 	}
 }

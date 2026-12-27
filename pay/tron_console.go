@@ -147,11 +147,19 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	if in.Action == "enroll" {
+		if err := c.usedOnAnother(ctx, net, st.ID, principal.Name, in.Candidate); err != nil {
+			return nil, err
+		}
+	}
 	if in.Action == "prove" {
 		fresh, err := pool.Apply(ctx, st.ID, principal.Name, poolCommand{Action: "view"})
 		if err == nil && fresh != nil && fresh.Store == st.ID && fresh.Revision == in.Revision {
 			for _, slot := range fresh.Slots {
 				if slot.Number == in.Slot && receiverSigned(net, slot.Address, c.receiverMessage(fresh, slot, time.Now().Unix()), request.Signature) {
+					if err := c.usedOnAnother(ctx, net, st.ID, principal.Name, slot.Address); err != nil {
+						return nil, err
+					}
 					in.ProofNonce = slot.Challenge
 					break
 				}

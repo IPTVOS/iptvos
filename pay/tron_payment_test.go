@@ -22,16 +22,21 @@ type paymentPool struct {
 	stopped bool // the scanner is behind
 	network string
 	views   int
+	gone    bool // no process behind the socket
+	address string
 }
 
 func (p *paymentPool) Apply(_ context.Context, store, actor string, in poolCommand) (*poolSnapshot, error) {
+	if p.gone {
+		return nil, monitorDown
+	}
 	if p.down {
 		return nil, io.EOF
 	}
 	net := networkNamed(p.network)
 	if in.Action == "view" {
 		p.views++
-		slot := poolReceiver{Number: 1, State: "Available"}
+		slot := poolReceiver{Number: 1, State: "Available", Address: p.address}
 		if p.full {
 			slot.State = "Reserved"
 		}
@@ -68,6 +73,7 @@ type tronRig struct {
 	*rig
 	// USDT and TRX at each price source. Empty means no answer.
 	prices [2][2]string
+	asked  int               // price requests at the first source
 	other  map[string]string // ETH, BNB, USDC: both sources agree
 	b      *consoleBrowser
 	p      *paymentPool
@@ -95,6 +101,7 @@ func newTronRig(t *testing.T) *tronRig {
 	sources := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		switch q.URL.Path {
 		case "/api/v3/simple/price":
+			x.asked++
 			var parts []string
 			for i, coin := range []string{"tether", "tron"} {
 				if v := x.prices[0][i]; v != "" {

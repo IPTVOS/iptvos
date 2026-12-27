@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"math/big"
 	"net/http"
 	"regexp"
+	"time"
 )
 
 // Test-only invoice. There is no conversion to paymentView or Bitcart status.
@@ -41,14 +43,19 @@ func (c *console) testInvoice(s *server, r *http.Request) (any, error) {
 	if c.Network != "testnet" || c.TronWatchStore == "" || decodeConsole(r, &in) != nil || !billLink.MatchString(in.Link) {
 		return nil, errNotFound
 	}
+	if s.j.get("pay/"+in.Link, &payRecord{}) {
+		done, ok := c.buyer(in.Link)
+		if !ok {
+			return nil, errUpstream
+		}
+		defer done()
+		return s.tronPage(r.Context(), in.Link, "", "")
+	}
 	done, ok := c.reader()
 	if !ok {
 		return nil, errUpstream
 	}
 	defer done()
-	if s.j.get("pay/"+in.Link, &payRecord{}) {
-		return s.tronPage(r.Context(), in.Link, "", "")
-	}
 	var st payStore
 	if !s.j.get("store/"+c.TronWatchStore, &st) || st.ID != c.TronWatchStore || !c.poolAvailable(s, st) {
 		return nil, errNotFound
@@ -56,8 +63,10 @@ func (c *console) testInvoice(s *server, r *http.Request) (any, error) {
 	// A test invoice of the console lives in one ledger. The link is random.
 	var view *poolSnapshot
 	var net *payNetwork
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
 	for _, name := range c.networks() {
-		got, err := c.poolOf(name).Apply(r.Context(), st.ID, "checkout", poolCommand{Action: "checkout", Case: in.Link})
+		got, err := c.poolOf(name).Apply(ctx, st.ID, "checkout", poolCommand{Action: "checkout", Case: in.Link})
 		if err == nil && got != nil && got.Store == st.ID && got.Mode == name && len(got.Bills) == 1 {
 			view, net = got, networkNamed(name)
 			break

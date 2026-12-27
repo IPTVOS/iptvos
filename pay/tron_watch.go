@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"net/http"
 	"path/filepath"
 	"regexp"
 	"time"
@@ -22,6 +23,7 @@ type watchRow struct {
 
 var duplicateOrder = bad("duplicate_order", "That order is already tracked. Use its existing reservation.")
 var unknownOrder = bad("unknown_order", "That order is not tracked.")
+var monitorDown = &apiErr{http.StatusServiceUnavailable, "network_down", "This network is not ready right now. Choose another one or try again in a few minutes"}
 var noReceiver = bad("no_receiver", "No receiver is ready. Refresh to check availability.")
 
 var watchAmount = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})(\.[0-9]{1,6})?$`)
@@ -44,7 +46,7 @@ func (w watchSocket) Apply(ctx context.Context, store, actor string, in poolComm
 	}
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", w.path)
 	if err != nil {
-		return nil, err
+		return nil, monitorDown // nothing was asked yet
 	}
 	defer conn.Close()
 	deadline := time.Now().Add(4 * time.Second)

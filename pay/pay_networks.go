@@ -128,6 +128,31 @@ func (c *console) networks() []string {
 	return out
 }
 
+var usedElsewhere = bad("receiver_used", "This address already receives on another network. Use a separate wallet account for each network.")
+var networksBusy = bad("pool_changed", "The other networks could not be checked. Try again in a few minutes.")
+
+// usedOnAnother refuses an address that receives on another EVM network. The
+// same key owns it everywhere, so a payment on the wrong network would
+// otherwise settle the invoice of somebody else.
+func (c *console) usedOnAnother(ctx context.Context, net *payNetwork, store, actor, address string) error {
+	for _, name := range c.networks() {
+		other := networkNamed(name)
+		if !net.EVM || !other.EVM || other.Name == net.Name {
+			continue
+		}
+		view, err := c.poolOf(name).Apply(ctx, store, actor, poolCommand{Action: "view"})
+		if err != nil || view == nil || view.Store != store || view.Mode != name {
+			return networksBusy
+		}
+		for _, slot := range view.Slots {
+			if strings.EqualFold(slot.Address, address) {
+				return usedElsewhere
+			}
+		}
+	}
+	return nil
+}
+
 // readyNetworks are those whose monitor is up to date and has a free receiver.
 // A buyer is never offered a coin that nobody watches.
 func (s *server) readyNetworks(ctx context.Context, store string) map[string]bool {
@@ -139,6 +164,8 @@ func (s *server) readyNetworks(ctx context.Context, store string) map[string]boo
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	out := map[string]bool{}
+	owners := map[string]string{} // address -> EVM network
+	shared := map[string]bool{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, name := range s.console.networks() {
@@ -146,20 +173,29 @@ func (s *server) readyNetworks(ctx context.Context, store string) map[string]boo
 		go func() {
 			defer wg.Done()
 			view, err := s.console.poolOf(name).Apply(ctx, store, "gateway", poolCommand{Action: "view"})
-			if err != nil || view == nil || view.Store != store || view.Mode != name || !view.Current {
+			if err != nil || view == nil || view.Store != store || view.Mode != name {
 				return
 			}
+			mu.Lock()
+			defer mu.Unlock()
 			for _, slot := range view.Slots {
-				if slot.State == "Available" {
-					mu.Lock()
+				if view.Current && slot.State == "Available" {
 					out[name] = true
-					mu.Unlock()
-					return
+				}
+				if address := strings.ToLower(slot.Address); networkNamed(name).EVM && address != "" {
+					if other := owners[address]; other != "" && other != name {
+						shared[name], shared[other] = true, true
+					}
+					owners[address] = name
 				}
 			}
 		}()
 	}
 	wg.Wait()
+	for name := range shared {
+		slog.Error("a receiver is used on two networks", "network", name)
+		delete(out, name)
+	}
 	s.readyNets, s.readyAt = out, s.now()
 	return out
 }
@@ -180,12 +216,31 @@ func (s *server) bitcartCoins(st payStore) []string {
 	return out
 }
 
+const bitcartGrace = 10 * time.Minute
+
+// bitcartRules applies the store's windows to a Bitcart invoice. Bitcart has
+// one window and no late payment, so the paid time decides. Without that time
+// a payment cannot count as punctual once the window is over.
+func (s *server) bitcartRules(v *bcInvoice, opened int64) {
+	if states[v.Status] != "confirming" && states[v.Status] != "paid" {
+		return
+	}
+	at, err := time.Parse(time.RFC3339Nano, v.PaidDate)
+	if err != nil {
+		at = s.now()
+	}
+	if at.Unix() >= opened+int64(tronChoice/time.Second) {
+		v.Status, v.Exception = "expired", "paid_late"
+	}
+}
+
 func upstreamOrderOf(id string, st payStore) string { return st.ID + "-" + hash("choice/" + id)[:32] }
 
 // chooseBitcart opens the one Bitcart invoice of this payment. Its order id
 // follows from the payment, so a repeat finds the same invoice.
 func (s *server) chooseBitcart(ctx context.Context, id string, rec *payRecord, st payStore, coin string) error {
-	req := map[string]any{"price": rec.Amount, "currency": rec.Currency, "store_id": st.Bitcart,
+	// Bitcart stops looking after this time. The buyer sees 30 minutes.
+	req := map[string]any{"expiration": int((tronChoice + bitcartGrace) / time.Minute), "price": rec.Amount, "currency": rec.Currency, "store_id": st.Bitcart,
 		"redirect_url": rec.Tron.Redirect, "notification_url": s.cfg.HookURL + "/hooks/bitcart/" + s.hook, "notes": ""}
 	order := upstreamOrderOf(id, st)
 	var v bcInvoice
@@ -219,6 +274,7 @@ func (s *server) bitcartState(ctx context.Context, id string, rec *payRecord) (*
 	if err != nil || v.StoreID != st.Bitcart || !sameAmount(rec.Amount, v.Price) || v.Currency != rec.Currency || v.OrderID != upstreamOrderOf(id, st) {
 		return nil, nil, nil, errUpstream
 	}
+	s.bitcartRules(v, rec.Tron.Quote.At)
 	b, err := s.bitcartBill(v, rec)
 	if err != nil {
 		return nil, nil, nil, err
@@ -251,10 +307,8 @@ func (s *server) bitcartBill(v *bcInvoice, rec *payRecord) (*testBill, error) {
 		return nil, errUpstream
 	}
 	now := s.now().Unix()
-	b := &testBill{Asset: coin, Network: viaBitcart, Expected: m.Amount, Due: m.Amount, Received: "0", Opened: rec.Tron.Quote.At, Expires: now}
-	if v.TimeLeft != nil && *v.TimeLeft > 0 {
-		b.Expires = now + int64(*v.TimeLeft)
-	}
+	b := &testBill{Asset: coin, Network: viaBitcart, Expected: m.Amount, Due: m.Amount, Received: "0", Opened: rec.Tron.Quote.At,
+		Expires: rec.Tron.Quote.At + int64(tronChoice/time.Second), Until: rec.Tron.Quote.At + int64((tronChoice+bitcartGrace)/time.Second)}
 	switch state {
 	case "pending":
 		b.State = "Waiting"

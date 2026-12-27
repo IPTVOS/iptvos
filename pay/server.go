@@ -44,6 +44,8 @@ type server struct {
 	now            func() time.Time
 	catalogWriters sync.Map
 	tronPrices     sync.Map // currency: *tronRate
+	pricesMu       sync.Mutex
+	noPrices       map[string]time.Time // currency: last failure
 	readyMu        sync.Mutex
 	readyAt        time.Time
 	readyNets      map[string]bool // networks that can take a payment now

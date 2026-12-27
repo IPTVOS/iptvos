@@ -41,6 +41,8 @@ type console struct {
 	TronPayments   bool     // API payments of that store use the receiver pools
 	WatchNetworks  []string // further networks with a monitor, by name
 	pools          map[string]tronPool
+	buyersMu       sync.Mutex
+	buyers         map[string]int // open requests per payment link
 	WalletRotation bool
 	Applications   bool
 	DigitalFiles   bool
