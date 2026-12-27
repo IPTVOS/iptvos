@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -241,9 +242,12 @@ func (s *server) price(ctx context.Context, link string, v any) bool {
 	return res.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(v) == nil
 }
 
+// Coinbase sends some prices with 30 or more decimals.
+var priceValue = regexp.MustCompile(`^[0-9]{1,12}(\.[0-9]{1,80})?$`)
+
 func positive(raw string) *big.Rat {
 	n, ok := new(big.Rat).SetString(raw)
-	if !ok || !decimalValue.MatchString(raw) || n.Sign() <= 0 {
+	if !ok || !priceValue.MatchString(raw) || n.Sign() <= 0 {
 		return nil
 	}
 	return n

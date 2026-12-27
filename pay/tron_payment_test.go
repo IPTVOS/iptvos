@@ -77,7 +77,7 @@ func newTronRig(t *testing.T) *tronRig {
 		x.told <- in["payment_id"]
 	}))
 	t.Cleanup(hook.Close)
-	x.prices = [2][2]string{{"0.85", "0.25"}, {"0.851", "0.2501"}}
+	x.prices = [2][2]string{{"0.85", "0.25"}, {"0.851", "0.250100000000000000000000000001"}}
 	sources := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		switch q.URL.Path {
 		case "/api/v3/simple/price":
