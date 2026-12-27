@@ -132,7 +132,7 @@ function availablePages() {
             "Set your store identity, checkout appearance and support details.",
           ],
           wallets: ["Wallets", "wallet", "Manage receiving wallets."],
-          ...(data.tronPool ? { "tron-pool": ["TRON pool", "transfer", "Review TRX and USDT transfers across receiving addresses."] } : {}),
+          ...(data.tronPool ? { "tron-pool": ["TRON pool", "tron", "Monitor test balances and review incoming transfers."] } : {}),
           rates: [
             "Exchange rates",
             "arrows",
@@ -178,14 +178,74 @@ function availablePages() {
     ...accountPage,
   };
 }
-function navGroup(k) {
-  const label = {
-    system: "Operations",
-    settings: "Configuration",
-    alerts: "Monitoring",
-  }[k];
-  return label ? `<div class="eyebrow group">${label}</div>` : "";
+function navigation(pages, key) {
+  const groups = [
+    ["Checkout", "package", ["register","links","products","discounts","files","refunds"]],
+    ["Finance", "wallet", ["wallets","rates","reports","subscription"]],
+    ["Store", "store", ["settings","team","email","templates"]],
+    ["Operations", "gear", ["system","mailboxes","backups","rules"]],
+    ["Integrations", "code", ["developers","applications","deliveries"]],
+    ["Monitoring", "pulse", ["alerts","activity"]],
+  ];
+  const link = k => `<a href="#${k}" ${key===k ? 'aria-current="page" class="current"' : ""}>${icon(pages[k][1],17)}${pages[k][0]}</a>`;
+  const grouped = new Set(groups.flatMap(g=>g[2]));
+  const main = Object.keys(pages).filter(k=>!grouped.has(k) && k!=="account");
+  const folders = groups.map(([label,symbol,items])=>{
+    const entries=items.filter(k=>Object.hasOwn(pages,k));
+    if(!entries.length) return "";
+    return `<details name="navigation" ${entries.includes(key) ? "open" : ""}>
+      <summary>${icon(symbol,17)}${label}${icon("right",14)}</summary>
+      <div>${entries.map(link).join("")}</div></details>`;
+  }).join("");
+  return `<nav class="nav" aria-label="Workspace">${main.map(link).join("")}
+    ${folders ? '<div class="nav-divider"></div>'+folders : ""}
+    ${pages.account ? link("account") : ""}</nav>`;
 }
+
+function menuOpen(open) {
+  const side=$("aside");
+  if(!side) return;
+  side.classList.toggle("open",open);
+  $(".work-area").inert=open;
+  const toggle=$('[data-do="menu"]');
+  toggle?.setAttribute("aria-expanded",String(open));
+  if(open) side.querySelector('[data-do="close"]')?.focus();
+  else if(toggle && !toggle.disabled) toggle.focus();
+}
+
+window.matchMedia("(max-width:820px)").addEventListener("change",()=>{
+  if($("aside.open")) menuOpen(false);
+});
+function jumpToPage() {
+  if(!data || dialog.open || !$("aside")) return;
+  if($("aside.open")) menuOpen(false);
+  const items=Object.entries(visiblePages());
+  modal("Go to page", '<input type="search" aria-label="Find a page" placeholder="Find a page…" autocomplete="off" id="find-page"><div class="jump-results"></div>');
+  const search=$("#find-page"), results=$(".jump-results");
+  search.oninput=()=>{
+    const term=search.value.trim().toLowerCase();
+    results.innerHTML=items.filter(([k,[label]])=>(label+" "+k).toLowerCase().includes(term))
+      .map(([k,[label,i]])=>`<a href="#${k}">${icon(i,17)}${esc(label)}</a>`).join("") || '<p role="status">No matching pages.</p>';
+    results.scrollTop=0;
+  };
+  results.onclick=e=>{if(e.target.closest("a")) dialog.close();};
+  search.onkeydown=e=>{
+    if(e.key==="Enter") {
+      e.preventDefault();
+      results.querySelector("a")?.click();
+    }
+  };
+  search.oninput();
+  search.focus();
+}
+document.addEventListener("keydown",e=>{
+  if(!data || dialog.open) return;
+  if(e.key==="Escape" && $("aside.open")) menuOpen(false);
+  if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="k" && $("aside")){
+    e.preventDefault();
+    jumpToPage();
+  }
+});
 function storePicker() {
   if (!data.managed || data.managed.length < 2) return "";
   return `<select id="choose-store" aria-label="Active store">${data.managed.map((x) => `<option value="${esc(x.id)}" ${account().id === x.id ? "selected" : ""}>${esc(x.name)} · ${esc(x.currency)}</option>`).join("")}</select>`;

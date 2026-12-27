@@ -5,6 +5,9 @@ const $ = (s) => document.querySelector(s),
   notice = $("#notice");
 const paths = {
   ...workspaceIcons,
+  tether: "M4 4h16v3h-6v13h-4V7H4z M10 10C0 10 0 14 12 14s12-4 2-4",
+  find: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
+  tron: "M3 3l14 3 4 4-11 12L3 3l10 8 8-1M13 11l4-5m-4 5-3 11",
   dashboard: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   payments: "M3 7h17l-4-4m5 14H4l4 4M3 7v4m18 6v-4",
   wallet:
@@ -316,18 +319,18 @@ function render() {
   const blocked = !admin() && st.paused,
     noWallet = !admin() && !st.wallets.length;
   document.title = title + " · 11Pay " + network;
-  root.innerHTML = `<div class="layout"><aside><div class="between">${logo}<div class="mobile">${ib("close", "Close menu")}</div></div><div class="row workspace"><div class="square blue">${icon(admin() ? "security" : "store")}</div><div><strong>${esc(admin() ? "Operations" : st.name)}</strong><small>${role}</small></div></div>
- ${storePicker()}<div class="eyebrow">Workspace</div><nav class="nav">${Object.entries(
-   pages,
- )
-   .map(
-     ([k, [label, i]]) =>
-       `${navGroup(k)}<a href="#${k}" ${key === k ? 'aria-current="page" class="current"' : ""}>${icon(i)} ${label}</a>`,
-   )
-   .join("")}</nav>
- <div class="foot"><div class="msg warn">${icon("info")}<div><strong>${network}</strong><p>${live ? "Real funds. Verify the address." : "Use test coins only."}</p></div></div>
- <div class="user"><span class="avatar">${esc(data.name[0].toUpperCase())}</span><div><strong>${esc(data.name)}</strong><small>${role}</small></div>${ib("logout", "Sign out", "exit")}</div></div></aside>
- <div><header class="top between"><div class="row"><div class="mobile">${ib("menu", "Open menu")}</div>${logo}<div class="row crumb"><span class="muted">${role}</span>${icon("right", 13)}<strong>${title}</strong></div></div><div class="row">${badge}<a href="#account" class="account-shortcut" title="Account" aria-label="Account settings">${icon("person", 17)}</a><span class="sync muted">Updated ${displayTime(new Date(data.now))}</span>${ib("sync", "Refresh")}</div></header>
+  root.innerHTML = `<div class="layout">
+ <aside id="sidebar"><div class="between brand-line">${logo}<div class="mobile">${ib("close","Close menu")}</div></div>
+ <div class="row workspace"><div class="square blue">${icon(admin()?"security":"store")}</div><div><strong>${esc(admin()?"Operations":st.name)}</strong><small>${role}</small></div></div>
+ ${storePicker()}${navigation(pages,key)}
+ <div class="side-note">${icon(live?"security":"info",15)}${live?"Mainnet · Real funds":"Testnet · Test coins only"}</div></aside>
+ <button class="nav-shade" data-do="close" aria-label="Dismiss navigation" tabindex="-1"></button>
+ <div class="work-area"><header class="top between">
+ <div class="row location"><div class="mobile">${ib("menu","Open menu")}</div>${logo}
+ <div class="row crumb"><span class="muted">${role}</span>${icon("right",13)}<strong>${title}</strong></div></div>
+ <div class="row tools">
+ <button type="button" data-do="jump" class="jump" aria-label="Go to page" aria-keyshortcuts="Control+K Meta+K">${icon("find",16)}<span>Go to page</span><kbd>${/Mac/.test(navigator.platform)?"⌘":"Ctrl+"}K</kbd></button>
+ ${badge}${ib("sync","Refresh")}<a href="#account" class="profile" title="Account" aria-label="Account settings"><span class="avatar">${esc(data.name[0].toUpperCase())}</span><strong>${esc(data.name)}</strong></a>${ib("logout","Sign out","exit")}</div></header>
  <main class="content"><div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
  ${pageActions(key)}${admin() || blocked || planBlocked(st) || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
  ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) ? message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
@@ -335,6 +338,9 @@ function render() {
  message("Hosted access inactive", data.plan ? "Open Subscription to activate this store." : "Ask the store owner to check the subscription.", "warn") : ""}
  ${key !== "reports" && data.count > 500 ? message("Latest 500 invoices", "Invoice search here covers the 500 most recent records. Dashboard totals and activity include all matching records.") : ""}
  ${key === "overview" ? metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : key === "wallets" ? wallets() : workspacePage(key)}</main></div></div>`;
+  const toggle=$('[data-do="menu"]');
+  toggle.setAttribute("aria-expanded","false");
+  toggle.setAttribute("aria-controls","sidebar");
   if ($("#results")) results();
   loadWorkspace(key);
 }
@@ -377,7 +383,7 @@ function error(e) {
 }
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-do]");
-  if (e.target.closest("nav a")) $("aside")?.classList.remove("open");
+  if (e.target.closest("nav a") && $("aside.open")) menuOpen(false);
   if (!el) return;
   const { do: action, id } = el.dataset;
   el.disabled = true;
@@ -406,9 +412,12 @@ document.addEventListener("click", async (e) => {
     if (basketAction(action, id)) return;
     if (await workspaceAction(action, id)) return;
     switch (action) {
+      case "jump":
+        jumpToPage();
+        break;
       case "close":
       case "menu":
-        $("aside").classList.toggle("open");
+        menuOpen(action==="menu");
         break;
       case "logout":
         await api("logout");

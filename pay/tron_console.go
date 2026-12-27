@@ -28,6 +28,7 @@ type poolSnapshot struct {
 	Minutes, Grace  int
 	Current         bool
 	Enrollment      bool
+	BalancesEnabled bool
 	Slots           []poolReceiver
 	Reviews         []poolReview
 	Links           []poolLink
@@ -43,9 +44,18 @@ type poolReceiver struct {
 	Address, Challenge, Message string
 	Deadline                    int64
 	Verified                    bool
+	Balance                     *receiverBalance
 	State, Order, Asset, Amount string
 	Uses                        int
 }
+
+// Display-only Shasta account balances, never evidence of a payment.
+type receiverBalance struct {
+	TRX, USDT string
+	At        int64
+	Stale     bool
+}
+
 type poolReview struct {
 	ID, Asset, Amount, Reason string
 	Slot                      int

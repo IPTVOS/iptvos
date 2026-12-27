@@ -109,6 +109,39 @@ async function rotationSubmit(action, body, currentForm) {
   toast("Wallet updated. Verify the first new checkout address.");
 }
 
+function watchBalances(slots, when) {
+  const verified=slots.filter(s=>s.Verified);
+  if (!verified.length) return {summary:"",address:()=>""};
+  const amount=(b,key)=>b && typeof b[key]==="string" && /^[0-9]{1,78}$/.test(b[key]) ? BigInt(b[key]) : null;
+  const format=n=>{
+    if(n===null) return "—";
+    const decimals=String(n%1000000n).padStart(6,"0").replace(/0+$/,"");
+    return (n/1000000n).toLocaleString("en-US")+(decimals ? "."+decimals : "");
+  };
+  const stale=b=>!b || b.Stale || !b.At || (Date.now()/1000-b.At)>300;
+  const card=(key,symbol,description)=>{
+    const balances=verified.map(s=>s.Balance);
+    const amounts=balances.map(b=>amount(b,key));
+    const known=amounts.filter(n=>n!==null);
+    const total=known.length ? known.reduce((a,b)=>a+b,0n) : null;
+    const partial=known.length<verified.length;
+    const isOld=balances.some(b=>b && stale(b));
+    const oldest=Math.min(...balances.filter(Boolean).map(b=>b.At));
+    const time=total===null ? "Balance unavailable" :
+      (partial ? `Partial · ${known.length}/${verified.length} · ` : "")+
+      (isOld ? "Last known · " : "Updated ") + when(oldest);
+    return `<article class="card chain-card ${key.toLowerCase()}">
+      <div class="asset-mark">${icon(symbol,24)}</div>
+      <div><small>${description}</small><strong>${format(total)} <span>${key}</span></strong>
+      <small class="${isOld||partial?"attention":""}">${esc(time)}</small></div></article>`;
+  };
+  return {
+    summary:`<div class="chain-grid">${card("TRX","tron","Shasta · Native balance")}${card("USDT","tether","Shasta · Test USDT")}</div>
+      <small class="asset-caption">${verified.length} verified ${verified.length===1?"address":"addresses"} · Test tokens only. Balances do not confirm orders.</small>`,
+    address:s=>s.Verified ? `<small class="receiver-funds">${format(amount(s.Balance,"TRX"))} TRX · ${format(amount(s.Balance,"USDT"))} USDT · ${s.Balance?.At ? (stale(s.Balance)?"Last known ":"")+esc(when(s.Balance.At)) : "Unavailable"}</small>` : "",
+  };
+}
+
 // The pool is only attached to isolated test consoles. The browser cannot
 // supply payment evidence, change a receiving address or settle an invoice.
 async function loadTronPool(dest) {
@@ -132,11 +165,13 @@ async function loadTronPool(dest) {
     const switchNetwork = "Switch TronLink to the Shasta test network (api.shasta.trongrid.io).";
     const range = (label, name, value, min) => field(label, name, value,
       `required type="number" min="${min}" max="1440" step="1"`);
+    const funds = watchBalances(view.BalancesEnabled && view.Mode==="Shasta" ? slots : [],when);
     const header = `<div class="between pool-bar">
       <div><strong class="${view.Current ? "ready" : "attention"}">${esc(view.Mode)} · ${view.Current ? "Up to date" : "Scanner delayed"}</strong>
       <small>${view.Height ? `Block ${esc(view.Height)} · ${esc(when(view.Scanned))}` : "Waiting for first block"}</small></div>
       <div class="row"><label><input type="checkbox" id="watch-auto" ${auto ? "checked" : ""}> Auto 30s</label>${control("view","Refresh")}</div>
       </div>
+      ${funds.summary}
       <div class="card pool-counts">
         <div><small>Available</small><strong>${open} / ${slots.length-pending}</strong></div>
         <div><small>Waiting</small><strong>${rows.filter(waiting).length}</strong></div>
@@ -168,7 +203,7 @@ async function loadTronPool(dest) {
     const verification = s => {
       if (view.Mode !== "Shasta") return "";
       const address = `<small class="watch-address">${esc(s.Address)}</small>`;
-      if (s.Verified) return address + '<small class="ready">Address verified</small>';
+      if (s.Verified) return address + funds.address(s) + '<small class="ready">Address verified</small>';
       return address + `<small>Sign a message with this address in TronLink. No payment or transaction is requested.</small>
         ${s.Message ? `<pre class="watch-proof">${esc(s.Message)}</pre>${control("prove","Sign with TronLink",s.Number)}` : ""}
         ${control("challenge",s.Message ? "New message" : "Verify address",s.Number)}`;
@@ -188,6 +223,24 @@ async function loadTronPool(dest) {
       </section>
       <div class="watch-controls">${options}<details class="card pad watch-inventory" ${(action==="challenge" || action==="enroll") ? "open" : ""}><summary>Receiving addresses</summary>${enroll}${inventory}</details></div>
       </div>`;
+    // Update age labels without re-rendering forms or making network calls.
+    const grid = dest.querySelector(".chain-grid");
+    if (grid) {
+      const ageLabels = () => {
+        if (!current() || !grid.isConnected) return;
+        const updated = watchBalances(slots,when);
+        const box = document.createElement("div");
+        box.innerHTML = updated.summary;
+        grid.innerHTML = box.querySelector(".chain-grid").innerHTML;
+        const verified = slots.filter(s=>s.Verified);
+        dest.querySelectorAll(".receiver-funds").forEach((label,i)=>{
+          label.outerHTML = updated.address(verified[i]);
+        });
+        if (verified.some(s=>s.Balance && Date.now()/1000-s.Balance.At<=300))
+          setTimeout(ageLabels,15000);
+      };
+      setTimeout(ageLabels,15000);
+    }
     const list = dest.querySelector(".watch-list");
     function draw() {
       const filtered = rows.filter(r => (filter==="All" || filter===r.State ||
