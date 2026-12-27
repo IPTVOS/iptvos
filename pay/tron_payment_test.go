@@ -96,7 +96,7 @@ func (x *tronRig) open(order string) string {
 	}
 	return id
 }
-func realNow() time.Time { return time.Now() }
+func realNow() time.Time                { return time.Now() }
 func orderFor(id string) map[string]any { return order(id) }
 
 func (x *tronRig) want(id, status, paid string) {
