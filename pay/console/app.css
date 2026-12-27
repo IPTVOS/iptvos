@@ -1343,3 +1343,7 @@ table.recovery-counts {
 #watch-auto { height: 16px; width: 16px; padding: 0; margin: 0; }
 .watch-settings form > small { margin-bottom: 12px; }
 .watch-layout .watch-entry > summary { color: var(--ink); }
+
+.watch-address, .watch-proof { overflow-wrap: anywhere; white-space: pre-wrap; }
+.watch-proof { font-size: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.watch-receiver .btn { margin: 6px 4px 0 0; }

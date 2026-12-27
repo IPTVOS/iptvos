@@ -14,6 +14,7 @@ type tronPool interface {
 
 type poolCommand struct {
 	Action              string
+	ProofNonce          string `json:",omitempty"`
 	Revision            int64
 	Slot                int
 	Case, Order, Reason string
@@ -37,6 +38,9 @@ type poolLink struct {
 }
 type poolReceiver struct {
 	Number                      int
+	Address, Challenge, Message string
+	Deadline                    int64
+	Verified                    bool
 	State, Order, Asset, Amount string
 	Uses                        int
 }
@@ -63,7 +67,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	// Credentials terminate here. They are never serialized for the provider.
 	var request struct {
 		poolCommand
-		Current, OTP string
+		Current, OTP, Signature string
 	}
 	if err := decodeConsole(r, &request); err != nil {
 		return nil, err
@@ -77,6 +81,8 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		valid = in.Revision > 0 && in.Slot > 0 && in.Slot <= 4096 && in.Case == ""
 	case "flag", "unflag":
 		valid = in.Revision > 0 && in.Slot == 0 && upstreamID.MatchString(in.Case)
+	case "challenge", "prove":
+		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot > 0 && in.Slot <= 64
 	case "windows":
 		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot == 0 && in.Minutes >= 5 && in.Minutes <= 1440 && in.Grace >= 1 && in.Grace <= 1440
 	case "track":
@@ -94,7 +100,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	if in.Action != "link" && (in.Action != "track" && in.Order != "" || in.Reason != "" || request.Current != "" || request.OTP != "") {
 		valid = false
 	}
-	if !valid || (in.Action == "view") != (r.PathValue("action") == "pool-view") {
+	if in.ProofNonce != "" || (request.Signature != "") != (in.Action == "prove") || !valid || (in.Action == "view") != (r.PathValue("action") == "pool-view") {
 		return nil, bad("pool_command", "Check the selected action.")
 	}
 	// The body may have arrived after a store pause or wallet rotation.
@@ -118,12 +124,30 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	if in.Action == "prove" {
+		fresh, err := c.pool.Apply(ctx, st.ID, principal.Name, poolCommand{Action: "view"})
+		if err == nil && fresh != nil && fresh.Store == st.ID && fresh.Revision == in.Revision {
+			for _, slot := range fresh.Slots {
+				if slot.Number == in.Slot && receiverSigned(slot.Address, c.receiverMessage(fresh, slot, time.Now().Unix()), request.Signature) {
+					in.ProofNonce = slot.Challenge
+					break
+				}
+			}
+		}
+		if in.ProofNonce == "" {
+			return nil, bad("receiver_proof", "Check your wallet address and request a fresh verification message.")
+		}
+	}
 	view, err := c.pool.Apply(ctx, st.ID, principal.Name, in)
 	if err == duplicateOrder || err == noReceiver {
 		return nil, err
 	}
 	if err != nil || view == nil || view.Store != st.ID || view.Revision < 1 || (in.Action != "view" && view.Revision <= in.Revision) {
 		return nil, bad("pool_changed", "Pool unavailable or changed. Refresh and check the latest state.")
+	}
+	for i, slot := range view.Slots {
+		view.Slots[i].Message = c.receiverMessage(view, slot, time.Now().Unix())
+		view.Slots[i].Challenge = ""
 	}
 	if in.Action == "link" {
 		for _, link := range view.Links {

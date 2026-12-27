@@ -53,6 +53,10 @@ func (w watchSocket) Apply(ctx context.Context, store, actor string, in poolComm
 	if err := conn.SetDeadline(deadline); err != nil {
 		return nil, err
 	}
+	// An older monitor must reject reservations rather than allocate unchecked addresses.
+	if in.Action == "track" {
+		in.Action = "reserveVerified"
+	}
 	if err := json.NewEncoder(conn).Encode([]any{store, actor, in}); err != nil {
 		return nil, err
 	}

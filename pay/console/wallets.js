@@ -148,7 +148,7 @@ async function loadTronPool(dest) {
           <button class="btn" type="submit">Save windows</button>
         </form>
       </details>
-      ${!view.Current || !open ? `<p class="attention">${!view.Current ? "Tracking paused until the scanner catches up." : "All receivers are busy or paused."}</p>` :
+      ${!view.Current || !open ? `<p class="attention">${!view.Current ? "Tracking paused until the scanner catches up." : count("Verify address") ? "Verify a receiving address below to start tracking." : "All receivers are busy or paused."}</p>` :
         `<details><summary>Track an order</summary>
           <form data-watch="track" method="post">
           ${field("Order reference","Order","","required maxlength=32 pattern='[A-Za-z0-9][A-Za-z0-9_\\-]{0,31}'")}
@@ -163,17 +163,25 @@ async function loadTronPool(dest) {
         </details>`}
       <small>${view.Mode === "Demo" ? "Local simulation" : "Shasta testnet"} · Tracking only. No invoice settlement or delivery. Auto refresh pauses while details are open.</small>
       </section>`;
-    const inventory = slots.map(s => `<div class="between watch-receiver">
+    const verification = s => {
+      if (view.Mode !== "Shasta") return "";
+      const address = `<small class="watch-address">${esc(s.Address)}</small>`;
+      if (s.Verified) return address + '<small class="ready">Address verified</small>';
+      return address + `<small>Sign a message with this address in TronLink. No payment or transaction is requested.</small>
+        ${s.Message ? `<pre class="watch-proof">${esc(s.Message)}</pre>${control("prove","Sign with TronLink",s.Number)}` : ""}
+        ${control("challenge",s.Message ? "New message" : "Verify address",s.Number)}`;
+    };
+    const inventory = slots.map(s => `<div class="watch-receiver"><div class="between">
       <div><strong>Receiver ${s.Number}</strong><small>${esc(s.State)}</small></div>
       ${s.State === "Available" ? control("pause","Pause",s.Number) : s.State === "Paused" ? control("resume","Resume",s.Number) : ""}
-      </div>`).join("");
+      </div>${verification(s)}</div>`).join("");
     dest.innerHTML = header + `<div class="pool-columns watch-layout">
       <section class="card pad"><h2>Payment tracking</h2><small>Latest 200 entries · Each transfer is shown separately.</small>
         <div class="watch-fields"><input type="search" aria-label="Search payments" placeholder="Order or transfer" value="${esc(search)}">
           <select aria-label="Payment status">${["All","Review","Waiting","Observed","Expired","Flagged"].map(s => `<option ${filter===s?"selected":""}>${s}</option>`).join("")}</select></div>
         <div class="watch-list"></div>
       </section>
-      <div class="watch-controls">${options}<details class="card pad watch-inventory"><summary>Receiving addresses</summary>${inventory}</details></div>
+      <div class="watch-controls">${options}<details class="card pad watch-inventory" ${slots.some(s=>s.Message) ? "open" : ""}><summary>Receiving addresses</summary>${inventory}</details></div>
       </div>`;
     const list = dest.querySelector(".watch-list");
     function draw() {
@@ -217,8 +225,30 @@ async function loadTronPool(dest) {
     }
     for (const btn of dest.querySelectorAll("[data-pool]")) {
       if (list.contains(btn)) continue;
-      btn.onclick = () => run(btn.dataset.pool==="view" ? null :
-        {Action:btn.dataset.pool,Slot:Number(btn.dataset.target),Revision:view.Revision});
+      btn.onclick = async () => {
+        const Action = btn.dataset.pool, Slot = Number(btn.dataset.target);
+        if (Action === "view") return run();
+        const input = {Action, Slot, Revision:view.Revision};
+        if (Action !== "prove") return run(input);
+        const receiver = slots.find(s=>s.Number===Slot);
+        if (!receiver?.Message || busy || !current()) return;
+        if (!window.tronLink?.request) return toast("Open this page in a browser with TronLink.");
+        btn.disabled = true;
+        try {
+          await window.tronLink.request({method:"tron_requestAccounts"});
+          const wallet = window.tronWeb;
+          if (!current() || !btn.isConnected) return;
+          if (wallet?.defaultAddress?.base58 !== receiver.Address)
+            return toast("Select the receiving address in TronLink first.");
+          const sig = await wallet.trx.signMessageV2(receiver.Message);
+          if (typeof sig !== "string" || !/^(0x)?[a-fA-F0-9]{130}$/.test(sig)) throw Error();
+          if (current() && btn.isConnected) await run({...input, Signature:sig});
+        } catch {
+          if (current()) toast("Message signing was cancelled or unavailable.");
+        } finally {
+          btn.disabled = false;
+        }
+      };
     }
     function schedule() {
       clearTimeout(timer);
@@ -338,9 +368,17 @@ async function loadTronPool(dest) {
     if (form) form.querySelector("button").disabled = true;
     try {
       const view = await api(input ? "pool-change" : "pool-view", input || {Action:"view"}, store);
-      if (current()) paint(view);
+      if (current()) {
+        paint(view);
+        if (input?.Action === "prove" && view.Slots?.some(s=>s.Number===input.Slot && s.Verified))
+          toast("Receiving address verified.");
+      }
     } catch (err) {
       if (!current()) return;
+      if (err.code === "receiver_proof") {
+        toast(err.message);
+        return;
+      }
       if (form && form.dataset.watch && ["duplicate_order","no_receiver"].includes(err.code)) {
         toast(err.message);
         return;
