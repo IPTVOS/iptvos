@@ -191,7 +191,7 @@ async function loadTronPool(dest) {
           <option value="quickInvoice">Quick test · 5 min + 1 min</option>
           <option value="invoice">Store default · ${view.Minutes} min + ${view.Grace} min</option>
         </select></label>
-        <small>Choose a new amount for each test. One payment per invoice. Test delivery runs after monitoring.</small>
+        <small>Choose a new amount for each test. One payment per invoice. Exact payments close as soon as the network confirms them.</small>
         <button class="btn primary" type="submit">Create checkout</button>
       </form></details>`:"";
     const invoiceList=bills.length ? `<section class="card pad test-bills">
@@ -209,7 +209,7 @@ async function loadTronPool(dest) {
       ${invoiceForm}
       <details><summary>Payment window · ${view.Minutes} min + ${view.Grace} min</summary>
         <form data-watch="windows" method="post">
-          <small>Applies to new orders only. Addresses remain reserved through monitoring.</small>
+          <small>New orders only. Paid test invoices release their receiver immediately.</small>
           <div class="watch-fields">${range("Pay within (min)", "Minutes", view.Minutes,5)}${range("Monitor after (min)", "Grace",view.Grace,1)}</div>
           <button class="btn" type="submit">Save windows</button>
         </form>
@@ -227,7 +227,7 @@ async function loadTronPool(dest) {
           <button class="btn primary" type="submit">Reserve address</button>
           </form>
         </details>`}
-      <small>${view.Mode === "Demo" ? "Local simulation" : "Shasta testnet"} · Tracking only. No invoice settlement or delivery. Auto refresh pauses while details are open.</small>
+      <small>${view.Mode === "Demo" ? "Local simulation" : "Shasta testnet"} · No real charges or product delivery. Auto refresh pauses while details are open.</small>
       </section>`;
     const verification = s => {
       if (view.Mode !== "Shasta") return "";

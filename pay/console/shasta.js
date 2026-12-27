@@ -20,16 +20,18 @@ function render({Bill:b,Current,Merchant,Now}){
   offset=Now*1000-checked;
   const messages={
     Waiting:"Send the exact amount once from a separate Shasta account. Already sent? Wait for finality. Do not send again.",
-    Received:"Exact transfer received. Checking for additional transfers before test delivery.",
+    Received:"Exact transfer received. Verifying payment. Do not send again.",
     Monitoring:"Payment time is over. We are checking finalized blocks. Do not send funds.",
     Review:"Contact the merchant for review. Do not send more funds.",
     Paid:"Payment verified. Your test receipt is ready.",
     Expired:"This invoice has expired. Ask for a new invoice."
   };
   const active=["Waiting","Monitoring","Received"].includes(b.State);
+  el("monitor-label").hidden=b.State!=="Monitoring";
+  el("until").hidden=b.State!=="Monitoring";
   const text={merchant:Merchant,reference:b.Order,amount:b.Expected+" "+b.Asset,
     state:b.State==="Paid"?"Paid · Test":b.State,received:b.State==="Review"?"Under review":b.Received+" "+b.Asset,
-    expires:stamp(b.Expires),until:stamp(b.Until),delivery:b.Delivered?"Simulated once":"None",
+    expires:stamp(b.Delivered || b.Expires),until:stamp(b.Until),delivery:b.Delivered?"Simulated once":"None",
     contract:b.Contract?"Shasta TRC20 · "+b.Contract:"Native TRX · Shasta",
     help:!Current&&active?"Scanner delayed. Do not send funds.":messages[b.State],
     "bill-note":"Checked "+new Date().toLocaleTimeString()+(active?" · Auto refresh every 8 seconds":"")};
@@ -39,6 +41,7 @@ function render({Bill:b,Current,Merchant,Now}){
     el("address").textContent=b.Address;
     el("destination").hidden=false;
   }
+  el("time-label").textContent=b.Delivered?"Paid at":"Payment deadline";
   el("invoice").hidden=false;
   el("print").hidden=!b.Delivered;
   tick();
