@@ -38,6 +38,7 @@ type console struct {
 	pool           tronPool
 	billReaders    chan struct{}
 	TronWatchStore string
+	TronPayments   bool // API payments of that store use the receiver pool
 	WalletRotation bool
 	Applications   bool
 	DigitalFiles   bool
@@ -211,6 +212,8 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 	switch r.PathValue("action") {
 	case "test-invoice":
 		return c.testInvoice(s, r)
+	case "test-choose":
+		return c.tronChoose(s, r)
 	case "download":
 		return c.fileLink(s, r, "")
 	case "claim-status", "claim-submit":

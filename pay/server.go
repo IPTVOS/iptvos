@@ -43,6 +43,7 @@ type server struct {
 	hc             *http.Client
 	now            func() time.Time
 	catalogWriters sync.Map
+	tronPrices     sync.Map         // store/currency: *tronRate
 	funding        [64]sync.RWMutex // acquire before a journal stripe, never after
 	locks          [256]sync.Mutex  // by name; never hold two
 	wake           chan struct{}
@@ -95,6 +96,7 @@ type pairing struct {
 }
 
 type payRecord struct {
+	Tron          *tronTerms    `json:"tron,omitempty"`
 	Buyer         *buyerContact `json:"buyer,omitempty"`
 	Coin          string        `json:"coin,omitempty"`
 	Receipt       *receipt      `json:"receipt,omitempty"`
@@ -188,7 +190,7 @@ func (s *server) handler() http.Handler {
 		return map[string]bool{"matches": matches}, nil
 	})
 	store("GET /v1/panel/store", func(_ *http.Request, st *payStore) (any, error) {
-		return map[string]any{"id": st.ID, "name": st.Name, "ready": len(st.Wallets) > 0 && !st.Paused && st.Move == nil && s.canInvoice(st.ID)}, nil
+		return map[string]any{"id": st.ID, "name": st.Name, "ready": (len(st.Wallets) > 0 || s.tronPayments(*st)) && !st.Paused && st.Move == nil && s.canInvoice(st.ID)}, nil
 	})
 	store("GET /v1/store", func(_ *http.Request, st *payStore) (any, error) { return s.view(st), nil })
 	owner("PUT /v1/wallets", s.putWallet)
@@ -631,7 +633,11 @@ func (s *server) paymentView(v *bcInvoice, order string) (*paymentView, error) {
 	if !ok {
 		return nil, errors.New("Bitcart: unknown status " + v.Status)
 	}
-	return &paymentView{ID: v.ID, Status: state, CheckoutURL: s.cfg.CheckoutURL + "/i/" + url.PathEscape(v.ID), OrderID: order,
+	link := v.Checkout
+	if link == "" {
+		link = s.cfg.CheckoutURL + "/i/" + url.PathEscape(v.ID)
+	}
+	return &paymentView{ID: v.ID, Status: state, CheckoutURL: link, OrderID: order,
 		Amount: v.Price, Paid: v.SentPrice, Currency: v.Currency}, nil
 }
 
@@ -702,6 +708,9 @@ func (s *server) openPayment(r *http.Request, st *payStore, line *sale, recipien
 	// Checked after the replay: a paused store still gets its open payments.
 	if st.Paused {
 		return nil, &apiErr{http.StatusPaymentRequired, "store_paused", "This store cannot take new payments. Check the subscription"}
+	}
+	if s.tronOrder(*st, line, recipient, idem) {
+		return s.newTronPayment(st, k, h, in.Amount, in.Currency, in.OrderID, in.RedirectURL)
 	}
 	if st.Bitcart == "" || len(st.Wallets) == 0 {
 		return nil, bad("no_wallet", "Connect a wallet first")

@@ -10,6 +10,7 @@ import (
 type testBill struct {
 	Order, Link, State, Reason, Asset, Address, Contract, Expected, Received string
 	Exception, Due, Excess                                                   string
+	Transfers                                                                []string `json:",omitempty"`
 	Opened, Expires, Until, Delivered                                        int64
 }
 
@@ -38,11 +39,13 @@ func (c *console) testInvoice(s *server, r *http.Request) (any, error) {
 	if c.Network != "testnet" || c.TronWatchStore == "" || decodeConsole(r, &in) != nil || !billLink.MatchString(in.Link) {
 		return nil, errNotFound
 	}
-	select {
-	case c.billReaders <- struct{}{}:
-		defer func() { <-c.billReaders }()
-	default:
+	done, ok := c.reader()
+	if !ok {
 		return nil, errUpstream
+	}
+	defer done()
+	if s.j.get("pay/"+in.Link, &payRecord{}) {
+		return s.tronPage(r.Context(), in.Link, "")
 	}
 	var st payStore
 	if !s.j.get("store/"+c.TronWatchStore, &st) || st.ID != c.TronWatchStore || !c.poolAvailable(s, st) {
@@ -52,8 +55,21 @@ func (c *console) testInvoice(s *server, r *http.Request) (any, error) {
 	if err != nil || view == nil || view.Store != st.ID || view.Mode != "Shasta" || len(view.Bills) != 1 {
 		return nil, errNotFound
 	}
-	b := view.Bills[0]
-	b.Link, b.Reason = "", ""
+	b := buyerBill(view.Bills[0], view)
+	if !tronContract(b) {
+		return nil, errNotFound
+	}
+	return struct {
+		Bill     testBill
+		Current  bool
+		Now      int64
+		Merchant string
+	}{b, view.Current, view.Now, st.Name}, nil
+}
+
+// buyerBill hides everything a buyer must not see or act on.
+func buyerBill(b testBill, view *poolSnapshot) testBill {
+	b.Link, b.Reason, b.Transfers = "", "", nil
 	if b.State == "Review" {
 		b.Received, b.Exception, b.Excess = "", "", ""
 	}
@@ -66,13 +82,5 @@ func (c *console) testInvoice(s *server, r *http.Request) (any, error) {
 		!(fresh || b.State == "Pending" && validTopUp(b)) {
 		b.Address, b.Due = "", ""
 	}
-	if b.Asset != "TRX" && b.Asset != "USDT" || b.Asset == "USDT" && b.Contract != "TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs" {
-		return nil, errNotFound
-	}
-	return struct {
-		Bill     testBill
-		Current  bool
-		Now      int64
-		Merchant string
-	}{b, view.Current, view.Now, st.Name}, nil
+	return b
 }

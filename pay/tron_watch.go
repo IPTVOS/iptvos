@@ -21,6 +21,7 @@ type watchRow struct {
 }
 
 var duplicateOrder = bad("duplicate_order", "That order is already tracked. Use its existing reservation.")
+var unknownOrder = bad("unknown_order", "That order is not tracked.")
 var noReceiver = bad("no_receiver", "No receiver is ready. Refresh to check availability.")
 
 var watchAmount = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})(\.[0-9]{1,6})?$`)
@@ -69,6 +70,8 @@ func (w watchSocket) Apply(ctx context.Context, store, actor string, in poolComm
 		switch issue.Error {
 		case "duplicate_order":
 			return nil, duplicateOrder
+		case "unknown_order":
+			return nil, unknownOrder
 		case "no_receiver":
 			return nil, noReceiver
 		}

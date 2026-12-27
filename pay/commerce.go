@@ -230,7 +230,7 @@ func receiptFor(v *bcInvoice) *receipt {
 func detail(v *bcInvoice, view *paymentView, rec payRecord) invoiceDetail {
 	out := invoiceDetail{paymentView: view, Product: rec.Sale, Refunded: v.Status == "refunded", Seconds: v.TimeLeft}
 	switch v.Exception {
-	case "paid_partial", "paid_over", "failed_confirm":
+	case "paid_partial", "paid_over", "paid_late", "review", "failed_confirm":
 		out.Exception = v.Exception
 	}
 	for _, id := range v.TxHashes {
@@ -248,7 +248,7 @@ func detail(v *bcInvoice, view *paymentView, rec payRecord) invoiceDetail {
 			continue
 		}
 		coin := strings.ToUpper(m.Currency)
-		if coin == "BTC" || coin == "LTC" {
+		if coin == "BTC" || coin == "LTC" || coin == "TRX" || coin == "USDT" {
 			out.Coin = coin
 			out.Confirmations = m.Confirmations
 			out.Required = m.Required
@@ -258,6 +258,10 @@ func detail(v *bcInvoice, view *paymentView, rec payRecord) invoiceDetail {
 }
 
 func (s *server) checkInvoice(ctx context.Context, id string, rec *payRecord) (*bcInvoice, error) {
+	if rec.Tron != nil {
+		v, _, _, err := s.tronState(ctx, id, rec)
+		return v, err
+	}
 	var st payStore
 	if !s.j.get("store/"+rec.Store, &st) || st.Bitcart == "" {
 		return nil, errUpstream

@@ -84,6 +84,7 @@ func (b *bitcart) do(ctx context.Context, method, path string, in, out any) erro
 }
 
 type bcInvoice struct {
+	Checkout  string            `json:"-"` // set for payments that do not use Bitcart's page
 	Exception string            `json:"exception_status"`
 	TimeLeft  *int              `json:"time_left"`
 	TxHashes  []string          `json:"tx_hashes"`

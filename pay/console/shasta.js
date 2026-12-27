@@ -17,7 +17,41 @@ function tick(){
   el("clock").textContent=!el("destination").hidden ?
     Math.floor(left/60)+":"+String(left%60).padStart(2,"0")+" left" : "";
 }
-function render({Bill:b,Current,Merchant,Now}){
+function choose({Bill:b,Merchant,Now,Offers,Price}){
+  bill=null;
+  hideAddress();
+  const open=b.State==="Choose";
+  const text={merchant:Merchant,reference:b.Order,amount:Price,"amount-label":"Price",state:open?"Pending":"Expired",clock:"",
+    expires:stamp(b.Expires),help:!open?"This payment has expired. Start again in the shop.":
+      Offers?"Choose a coin. The address and the amount are then reserved for you.":"No coin is ready right now. Try again in a few minutes.",
+    "bill-note":"Checked "+new Date().toLocaleTimeString()};
+  for(const [id,value] of Object.entries(text)) el(id).textContent=value;
+  for(const id of ["received","received-label","price","price-label"]) el(id).hidden=true;
+  el("time-label").textContent="Choose a coin by";
+  el("choices").replaceChildren(...(open&&Offers||[]).map(o=>{
+    const button=document.createElement("button");
+    button.className="btn primary";
+    button.textContent="Pay "+o.Amount+" "+o.Asset;
+    button.onclick=()=>refresh(o.Asset);
+    return button;
+  }));
+  el("choices").hidden=!(open&&Offers);
+  el("invoice").hidden=false;
+  return open;
+}
+function render(view){
+  const {Bill:b,Current,Merchant,Now,Price,Redirect}=view;
+  if(Price){
+    for(const id of ["delivery","delivery-label"]) el(id).hidden=true;
+    el("scope").textContent="11Pay on the Shasta test network · No real money.";
+    el("back").hidden=!Redirect;
+    if(Redirect && /^https?:/.test(Redirect)) el("shop").href=Redirect;
+  }
+  if(b.State==="Choose"||b.State==="Closed") return choose(view);
+  el("choices").hidden=true;
+  for(const id of ["received","received-label"]) el(id).hidden=false;
+  for(const id of ["price","price-label"]) el(id).hidden=!Price;
+  el("price").textContent=Price||"";
   bill=b;
   checked=Date.now();
   offset=Now*1000-checked;
@@ -65,17 +99,24 @@ function render({Bill:b,Current,Merchant,Now}){
   tick();
   return active;
 }
-async function refresh(){
+async function refresh(asset){
   if(busy || document.hidden) return;
   clearTimeout(timer);
   busy=true;
   el("refresh").disabled=true;
+  for(const b of el("choices").children) b.disabled=true;
   let retry=true;
   try{
     if(!/^[0-9a-f]{48}$/.test(link)){retry=false;throw Error();}
-    const r=await fetch("api/test-invoice",{method:"POST",credentials:"omit",cache:"no-store",
+    const r=await fetch(asset?"api/test-choose":"api/test-invoice",{method:"POST",credentials:"omit",cache:"no-store",
       signal:AbortSignal.timeout(6500),headers:{"Content-Type":"application/json","X-11Pay":"console"},
-      body:JSON.stringify({Link:link})});
+      body:JSON.stringify(asset?{Link:link,Asset:asset}:{Link:link})});
+    if(asset && r.status===422){
+      const {error}=await r.json();
+      el("bill-note").textContent=error.code==="no_receiver"?"No address is free for this amount right now. Choose the other coin or try again in a few minutes.":error.message;
+      for(const b of el("choices").children) b.disabled=false;
+      return;
+    }
     if(!r.ok) throw Error();
     retry=render(await r.json());
   }catch{
@@ -87,7 +128,7 @@ async function refresh(){
   }finally{
     busy=false;
     el("refresh").disabled=false;
-    if(retry)timer=setTimeout(refresh,8000);
+    if(retry)timer=setTimeout(()=>refresh(),8000);
   }
 }
 for(const id of ["copy","value"]) el(id).onclick=async()=>{
@@ -98,7 +139,7 @@ for(const id of ["copy","value"]) el(id).onclick=async()=>{
     el("bill-note").textContent=id==="copy"?"Address copied":"Amount copied";
   }catch{el("bill-note").textContent="Select the text to copy it manually.";}
 };
-el("refresh").onclick=refresh;
+el("refresh").onclick=()=>refresh();
 el("print").onclick=()=>window.print();
 window.addEventListener("hashchange",()=>location.reload());
 document.addEventListener("visibilitychange",()=>{hideAddress();refresh();});

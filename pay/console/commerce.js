@@ -151,6 +151,8 @@ function exceptionLabel(x) {
     paid_over: "Overpayment",
     paid_partial: "Underpayment",
     failed_confirm: "Confirmation failed",
+    paid_late: "Late payment",
+    review: "Needs review",
   };
   if (Object.hasOwn(labels, x.Exception)) return labels[x.Exception];
   if (x.Status === "expired" && Number(x.Paid) > 0)

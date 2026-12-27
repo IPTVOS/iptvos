@@ -18,6 +18,7 @@
     <h1 id="amount"></h1>
     <div class="between"><strong id="state" aria-live="polite"></strong><span id="clock"></span></div>
     <p id="help"></p>
+    <div id="choices" class="row" hidden></div>
     <section id="destination" hidden>
       <label for="address">Receiving address</label>
       <code id="address"></code>
@@ -26,17 +27,19 @@
     </section>
     <dl>
       <dt>Invoice</dt><dd id="reference"></dd>
+      <dt id="price-label" hidden>Price</dt><dd id="price" hidden></dd>
       <dt id="total-label" hidden>Invoice total</dt><dd id="total" hidden></dd>
       <dt id="extra-label" hidden>Excess received</dt><dd id="extra" hidden></dd>
-      <dt>Received</dt><dd id="received"></dd>
+      <dt id="received-label">Received</dt><dd id="received"></dd>
       <dt id="time-label">Payment deadline</dt><dd id="expires"></dd>
       <dt id="monitor-label" hidden>Monitoring ends</dt><dd id="until" hidden></dd>
-      <dt>Test delivery</dt><dd id="delivery"></dd>
+      <dt id="delivery-label">Test delivery</dt><dd id="delivery"></dd>
     </dl>
   </div>
   <p id="bill-note" role="status">Checking invoice…</p>
   <div class="between"><button class="btn" id="refresh">Refresh</button><button class="btn" id="print" hidden>Print receipt</button></div>
-  <small>11Pay test invoice · No real purchase or delivery.</small>
+  <p id="back" hidden><a id="shop" rel="noreferrer">Back to the shop</a></p>
+  <small id="scope">11Pay test invoice · No real purchase or delivery.</small>
 </main>
 </body>
 </html>

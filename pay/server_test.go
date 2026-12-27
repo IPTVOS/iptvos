@@ -30,6 +30,7 @@ type fakeBitcart struct {
 	down                                      bool
 	noCoins                                   bool
 	noRates                                   bool
+	tronRates                                 []string
 	sent                                      []string // every request body
 }
 
@@ -67,6 +68,12 @@ func (f *fakeBitcart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out["rates"] = []any{map[string]any{"rate": "100.50", "message": "internal detail"}, map[string]any{"rate": nil}, map[string]any{"rate": "15"}, map[string]any{"rate": "invalid"}}
+	case r.Method == "GET" && p == "/stores/bs1/rates" && strings.HasPrefix(r.URL.Query().Get("currencies"), "USDT_"):
+		rate := func(v string) any { return map[string]any{"rate": v} }
+		if f.tronRates == nil {
+			f.tronRates = []string{"0.85", "0.25"}
+		}
+		out["rates"] = []any{rate(f.tronRates[0]), rate(f.tronRates[1])}
 	case r.Method == "GET" && (p == "/wallets/w1/balance" || p == "/wallets/w2/balance"):
 		out = map[string]any{"confirmed": "0.01", "unconfirmed": "0.001", "unmatured": "0", "internal": "internal detail"}
 	case r.Method == "GET" && p == "/stores/bs1/ping":
