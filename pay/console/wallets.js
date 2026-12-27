@@ -127,7 +127,9 @@ async function loadTronPool(dest) {
     });
     const waiting = r => ["Waiting","Monitoring"].includes(r.State);
     const review = r => !waiting(r) && !["Observed","Expired"].includes(r.State);
-    const open = count("Available");
+    const open = count("Available"), pending = count("Pending signature");
+    const shasta = () => /^https:\/\/api\.shasta\.trongrid\.io\/?$/i.test(window.tronWeb?.fullNode?.host || "");
+    const switchNetwork = "Switch TronLink to the Shasta test network (api.shasta.trongrid.io).";
     const range = (label, name, value, min) => field(label, name, value,
       `required type="number" min="${min}" max="1440" step="1"`);
     const header = `<div class="between pool-bar">
@@ -136,7 +138,7 @@ async function loadTronPool(dest) {
       <div class="row"><label><input type="checkbox" id="watch-auto" ${auto ? "checked" : ""}> Auto 30s</label>${control("view","Refresh")}</div>
       </div>
       <div class="card pool-counts">
-        <div><small>Available</small><strong>${open} / ${slots.length}</strong></div>
+        <div><small>Available</small><strong>${open} / ${slots.length-pending}</strong></div>
         <div><small>Waiting</small><strong>${rows.filter(waiting).length}</strong></div>
         <div><small>Review</small><strong class="attention">${rows.filter(review).length}</strong></div>
       </div>`;
@@ -148,7 +150,7 @@ async function loadTronPool(dest) {
           <button class="btn" type="submit">Save windows</button>
         </form>
       </details>
-      ${!view.Current || !open ? `<p class="attention">${!view.Current ? "Tracking paused until the scanner catches up." : !slots.length && view.Enrollment ? "Connect a Shasta test address below to start tracking." : count("Verify address") ? "Verify a receiving address below to start tracking." : "All receivers are busy or paused."}</p>` :
+      ${!view.Current || !open ? `<p class="attention">${!view.Current ? "Tracking paused until the scanner catches up." : pending ? "Sign the message under Receiving addresses to finish connecting." : !slots.length && view.Enrollment ? "Open Receiving addresses to connect a Shasta test account." : count("Verify address") ? "Verify a receiving address below to start tracking." : "All receivers are busy or paused."}</p>` :
         `<details><summary>Track an order</summary>
           <form data-watch="track" method="post">
           ${field("Order reference","Order","","required maxlength=32 pattern='[A-Za-z0-9][A-Za-z0-9_\\-]{0,31}'")}
@@ -184,7 +186,7 @@ async function loadTronPool(dest) {
           <select aria-label="Payment status">${["All","Review","Waiting","Observed","Expired","Flagged"].map(s => `<option ${filter===s?"selected":""}>${s}</option>`).join("")}</select></div>
         <div class="watch-list"></div>
       </section>
-      <div class="watch-controls">${options}<details class="card pad watch-inventory" ${(action==="challenge" || action==="enroll" || !slots.length) ? "open" : ""}><summary>Receiving addresses</summary>${enroll}${inventory}</details></div>
+      <div class="watch-controls">${options}<details class="card pad watch-inventory" ${(action==="challenge" || action==="enroll") ? "open" : ""}><summary>Receiving addresses</summary>${enroll}${inventory}</details></div>
       </div>`;
     const list = dest.querySelector(".watch-list");
     function draw() {
@@ -246,7 +248,8 @@ async function loadTronPool(dest) {
           btn.disabled = true;
           try {
             const approval = await window.tronLink.request({method:"tron_requestAccounts"});
-            if (approval?.code && approval.code !== 200) return toast("Connection was declined.");
+            if (approval?.code !== 200) return toast("Connection was declined.");
+            if (!shasta()) return toast(switchNetwork);
             const Candidate = window.tronWeb?.defaultAddress?.base58;
             if (typeof Candidate !== "string" || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(Candidate))
               return toast("Select a Shasta test account in TronLink first.");
@@ -265,12 +268,15 @@ async function loadTronPool(dest) {
         if (!window.tronLink?.request) return toast("Open this page in a browser with TronLink.");
         btn.disabled = true;
         try {
-          await window.tronLink.request({method:"tron_requestAccounts"});
+          const approval = await window.tronLink.request({method:"tron_requestAccounts"});
+          if (approval?.code !== 200) return toast("Connection was declined.");
+          if (!shasta()) return toast(switchNetwork);
           const wallet = window.tronWeb;
           if (!current() || !btn.isConnected || expired()) return;
           if (wallet?.defaultAddress?.base58 !== receiver.Address)
             return toast("Select the receiving address in TronLink first.");
           const sig = await wallet.trx.signMessageV2(receiver.Message);
+          if (!shasta()) return toast(switchNetwork);
           if (typeof sig !== "string" || !/^(0x)?[a-fA-F0-9]{130}$/.test(sig)) throw Error();
           if (current() && btn.isConnected && !expired()) await run({...input, Signature:sig});
         } catch {
