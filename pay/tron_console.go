@@ -35,6 +35,9 @@ type poolSnapshot struct {
 	Mode, Token     string
 	Scanned, Height int64
 	Tracking        []watchRow
+	InvoiceEnabled  bool
+	Now             int64
+	Bills           []testBill
 }
 type poolLink struct {
 	Case, Order, Amount, Asset, Actor string
@@ -85,6 +88,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		return nil, err
 	}
 	in := request.poolCommand
+	reservation := in.Action == "track" || in.Action == "invoice" || in.Action == "quickInvoice"
 	valid := false
 	switch in.Action {
 	case "view":
@@ -100,7 +104,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot > 0 && in.Slot <= 64
 	case "windows":
 		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot == 0 && in.Minutes >= 5 && in.Minutes <= 1440 && in.Grace >= 1 && in.Grace <= 1440
-	case "track":
+	case "track", "invoice", "quickInvoice":
 		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot == 0 && in.Reason == "" && watchOrder.MatchString(in.Order) && (in.Asset == "TRX" || in.Asset == "TRC20") && watchAmount.MatchString(in.Expected) && watchNonzero.MatchString(in.Expected)
 	case "link":
 		valid = c.TronWatchStore == "" && in.Revision > 0 && in.Slot == 0 && upstreamID.MatchString(in.Case) &&
@@ -109,10 +113,10 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	if in.Action != "windows" && (in.Minutes != 0 || in.Grace != 0) {
 		valid = false
 	}
-	if in.Action != "track" && (in.Asset != "" || in.Expected != "") {
+	if !reservation && (in.Asset != "" || in.Expected != "") {
 		valid = false
 	}
-	if in.Action != "link" && (in.Action != "track" && in.Order != "" || in.Reason != "" || request.Current != "" || request.OTP != "") {
+	if in.Action != "link" && (!reservation && in.Order != "" || in.Reason != "" || request.Current != "" || request.OTP != "") {
 		valid = false
 	}
 	if in.Action != "enroll" && in.Candidate != "" || in.ProofNonce != "" || (request.Signature != "") != (in.Action == "prove") || !valid || (in.Action == "view") != (r.PathValue("action") == "pool-view") {

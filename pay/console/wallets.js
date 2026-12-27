@@ -177,7 +177,36 @@ async function loadTronPool(dest) {
         <div><small>Waiting</small><strong>${rows.filter(waiting).length}</strong></div>
         <div><small>Review</small><strong class="attention">${rows.filter(review).length}</strong></div>
       </div>`;
+    const canBill=view.InvoiceEnabled && view.Mode==="Shasta";
+    const bills=canBill ? (view.Bills||[]) : [];
+    const invoiceForm=canBill && view.Current && open ? `<details ${action==="invoice"?"open":""}>
+      <summary>Create test invoice</summary>
+      <form data-watch="invoice" method="post">
+        ${field("Invoice reference","Order","","required maxlength=32 pattern='[A-Za-z0-9][A-Za-z0-9_\\-]{0,31}'")}
+        <div class="watch-fields">
+          <label>Asset<select name="Asset">${view.Token==="TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs" ? '<option value="TRC20">USDT · TRC20</option>' : ""}<option>TRX</option></select></label>
+          ${field("Exact amount","Expected","","required inputmode=decimal maxlength=16 placeholder='2.01'")}
+        </div>
+        <label>Payment + monitoring<select name="Window">
+          <option value="quickInvoice">Quick test · 5 min + 1 min</option>
+          <option value="invoice">Store default · ${view.Minutes} min + ${view.Grace} min</option>
+        </select></label>
+        <small>Choose a new amount for each test. One payment per invoice. Test delivery runs after monitoring.</small>
+        <button class="btn primary" type="submit">Create checkout</button>
+      </form></details>`:"";
+    const invoiceList=bills.length ? `<section class="card pad test-bills">
+      <h2>Test invoices</h2><small>Shasta · Latest 100 · Simulated delivery only</small>
+      ${bills.map(b=>{
+        const url=b.Link && /^[a-f0-9]{48}$/.test(b.Link) ? new URL("shasta.html#"+b.Link,location.href).href : "";
+        return `<article>
+          <div class="between"><strong>${esc(b.Order)}</strong><strong class="${b.State==="Review"?"attention":"ready"}">${esc(b.State)}</strong></div>
+          <div>${esc(b.Expected)} ${esc(b.Asset)} · ${esc(b.Reason || (b.Delivered?"Test delivery recorded":b.State==="Expired"?"No payment":"Monitor until "+when(b.Until)))}</div>
+          <small>Due ${esc(when(b.Expires))}${b.Reason?" · Check Payment tracking for individual transfers":""}</small>
+          ${url?`<div class="row"><a class="btn" target="_blank" rel="noreferrer" href="${esc(url)}">Open checkout</a><button class="btn" data-copy-bill>Copy link</button></div>`:""}
+        </article>`;
+      }).join("")}</section>`:"";
     const options = `<section class="card pad watch-settings">
+      ${invoiceForm}
       <details><summary>Payment window · ${view.Minutes} min + ${view.Grace} min</summary>
         <form data-watch="windows" method="post">
           <small>Applies to new orders only. Addresses remain reserved through monitoring.</small>
@@ -216,11 +245,11 @@ async function loadTronPool(dest) {
       ${s.State === "Available" ? control("pause","Pause",s.Number) : s.State === "Paused" ? control("resume","Resume",s.Number) : ""}
       </div>${verification(s)}</div>`).join("");
     dest.innerHTML = header + `<div class="pool-columns watch-layout">
-      <section class="card pad"><h2>Payment tracking</h2><small>Latest 200 entries · Each transfer is shown separately.</small>
+      <div>${invoiceList}<section class="card pad"><h2>Payment tracking</h2><small>Latest 200 entries · Each transfer is shown separately.</small>
         <div class="watch-fields"><input type="search" aria-label="Search payments" placeholder="Order or transfer" value="${esc(search)}">
           <select aria-label="Payment status">${["All","Review","Waiting","Observed","Expired","Flagged"].map(s => `<option ${filter===s?"selected":""}>${s}</option>`).join("")}</select></div>
         <div class="watch-list"></div>
-      </section>
+      </section></div>
       <div class="watch-controls">${options}<details class="card pad watch-inventory" ${(action==="challenge" || action==="enroll") ? "open" : ""}><summary>Receiving addresses</summary>${enroll}${inventory}</details></div>
       </div>`;
     // Update age labels without re-rendering forms or making network calls.
@@ -240,6 +269,12 @@ async function loadTronPool(dest) {
           setTimeout(ageLabels,15000);
       };
       setTimeout(ageLabels,15000);
+    }
+    for (const button of dest.querySelectorAll("[data-copy-bill]")){
+      button.onclick=async()=>{
+        try { await navigator.clipboard.writeText(button.previousElementSibling.href);toast("Test checkout link copied."); }
+        catch {toast("Use Open checkout to copy the URL.");}
+      };
     }
     const list = dest.querySelector(".watch-list");
     function draw() {
@@ -278,7 +313,9 @@ async function loadTronPool(dest) {
           values.Expected=values.Expected.trim();
           filter="All";search="";
         }
-        run({Action:form.dataset.watch,Revision:view.Revision,...values}, form);
+        const command=values.Window || form.dataset.watch;
+        delete values.Window;
+        run({Action:command,Revision:view.Revision,...values}, form);
       };
     }
     for (const btn of dest.querySelectorAll("[data-pool]")) {
@@ -469,7 +506,7 @@ async function loadTronPool(dest) {
         return;
       }
       if (form && form.dataset.watch && ["duplicate_order","no_receiver"].includes(err.code)) {
-        toast(err.message);
+        toast(err.code==="no_receiver" && form.dataset.watch==="invoice" ? "No eligible receiver. Try a new amount or wait for monitoring to end." : err.message);
         return;
       }
       if (form && form.dataset.watch && err.code === "pool_command") {

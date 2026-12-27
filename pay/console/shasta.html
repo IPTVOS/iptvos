@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Test invoice · 11Pay</title>
+  <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="app.css">
+  <script defer src="shasta.js"></script>
+</head>
+<body class="buyer test-buyer">
+<main class="card pad">
+  <header class="between"><img src="logo.svg" width="102" alt="11Pay"><strong class="pill">Shasta testnet</strong></header>
+  <p class="attention">Use test tokens only. Never send mainnet funds.</p>
+  <div id="invoice" hidden>
+    <p id="merchant"></p>
+    <h1 id="amount"></h1>
+    <div class="between"><strong id="state" aria-live="polite"></strong><span id="clock"></span></div>
+    <p id="help"></p>
+    <section id="destination" hidden>
+      <label for="address">Receiving address</label>
+      <code id="address"></code>
+      <div class="row"><button id="copy" class="btn primary">Copy address</button><button id="value" class="btn">Copy amount</button></div>
+      <small id="contract"></small>
+    </section>
+    <dl>
+      <dt>Invoice</dt><dd id="reference"></dd>
+      <dt>Received</dt><dd id="received"></dd>
+      <dt>Payment deadline</dt><dd id="expires"></dd>
+      <dt>Monitoring ends</dt><dd id="until"></dd>
+      <dt>Test delivery</dt><dd id="delivery"></dd>
+    </dl>
+  </div>
+  <p id="bill-note" role="status">Checking invoice…</p>
+  <div class="between"><button class="btn" id="refresh">Refresh</button><button class="btn" id="print" hidden>Print receipt</button></div>
+  <small>11Pay test invoice · No real purchase or delivery.</small>
+</main>
+</body>
+</html>

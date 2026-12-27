@@ -1423,3 +1423,19 @@ table.recovery-counts {
  .tools .pill { padding-inline:5px; font-size:11px; }
  .tools .icon, .tools .jump { width:32px; padding:7px; }
 }
+
+.test-buyer main { max-width: 490px; width: 100%; font-variant-numeric: tabular-nums; }
+.test-buyer #invoice { display: grid; gap: 14px; }
+.test-buyer #invoice[hidden] { display: none; }
+.test-buyer h1, .test-buyer p { margin: 0; }
+.test-buyer #state { color: var(--blue); }
+.test-buyer #destination { border-block: 1px solid var(--line); padding-block: 16px; }
+.test-buyer code { display: block; padding: 12px; background: var(--pale); border-radius: 8px; margin: 8px 0 12px; user-select: all; }
+.test-buyer dl { display: grid; grid-template-columns: 2fr 3fr; gap: 10px; margin: 0; }
+.test-buyer dd { margin: 0; text-align: right; font-weight: 600; }
+.test-buyer dt, .test-buyer #bill-note { color: var(--dim); }
+.test-buyer #contract { margin-top: 10px; }
+.test-bills { margin-bottom: 16px; }
+.test-bills article { border-top: 1px solid var(--line); padding-block: 12px; overflow-wrap: anywhere; }
+.test-bills article .row { margin-top: 10px; }
+@media print { .test-buyer button, .test-buyer #bill-note, .test-buyer #destination { display:none; } }

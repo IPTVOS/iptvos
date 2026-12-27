@@ -36,6 +36,7 @@ type consoleSession struct {
 }
 type console struct {
 	pool           tronPool
+	billReaders    chan struct{}
 	TronWatchStore string
 	WalletRotation bool
 	Applications   bool
@@ -134,6 +135,21 @@ func loadConsole(file string) (*console, error) {
 }
 func (c *console) mount(s *server, m *http.ServeMux) {
 	routes := http.NewServeMux()
+	if c.Network == "testnet" && c.TronWatchStore != "" {
+		if c.billReaders == nil {
+			c.billReaders = make(chan struct{}, 4)
+		}
+		for file, kind := range map[string]string{"shasta.html": "text/html; charset=utf-8", "shasta.js": "text/javascript"} {
+			body, err := web.ReadFile("console/" + file)
+			if err != nil {
+				panic(err)
+			}
+			routes.HandleFunc("GET /console/"+file, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", kind)
+				_, _ = w.Write(body)
+			})
+		}
+	}
 	routes.HandleFunc("GET /console/authorize", s.authorize)
 	m.HandleFunc("POST /v1/oauth/token", s.oauthEndpoint)
 	m.HandleFunc("POST /v1/oauth/revoke", s.oauthEndpoint)
@@ -193,6 +209,8 @@ func decodeConsole(r *http.Request, v any) error {
 }
 func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (out any, result error) {
 	switch r.PathValue("action") {
+	case "test-invoice":
+		return c.testInvoice(s, r)
 	case "download":
 		return c.fileLink(s, r, "")
 	case "claim-status", "claim-submit":
