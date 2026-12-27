@@ -96,6 +96,7 @@ func (x *tronRig) open(order string) string {
 	}
 	return id
 }
+func realNow() time.Time { return time.Now() }
 func orderFor(id string) map[string]any { return order(id) }
 
 func (x *tronRig) want(id, status, paid string) {
@@ -195,6 +196,10 @@ func TestTronPaymentEndings(t *testing.T) {
 		x.want(id, c.status, c.paid)
 		if n := x.hooks(); n != 1 {
 			t.Fatal(c.order, n)
+		}
+		_, v := x.call("GET", "/v1/payments/"+id, x.key, "", nil)
+		if e, _ := v["exception"].(string); (e == c.kept) != (c.kept == "review" || c.kept == "paid_late") {
+			t.Fatal(c.order, v)
 		}
 		var rec payRecord
 		x.s.j.get("pay/"+id, &rec)

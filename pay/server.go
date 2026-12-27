@@ -622,6 +622,8 @@ type paymentView struct {
 	Amount      string `json:"amount"`
 	Paid        string `json:"paid_amount"`
 	Currency    string `json:"currency"`
+	// review: a transfer needs a person. paid_late: money after the deadline.
+	Exception string `json:"exception,omitempty"`
 }
 
 // A refunded upstream invoice must never authorize a new fulfillment.
@@ -637,8 +639,12 @@ func (s *server) paymentView(v *bcInvoice, order string) (*paymentView, error) {
 	if link == "" {
 		link = s.cfg.CheckoutURL + "/i/" + url.PathEscape(v.ID)
 	}
-	return &paymentView{ID: v.ID, Status: state, CheckoutURL: link, OrderID: order,
-		Amount: v.Price, Paid: v.SentPrice, Currency: v.Currency}, nil
+	view := &paymentView{ID: v.ID, Status: state, CheckoutURL: link, OrderID: order,
+		Amount: v.Price, Paid: v.SentPrice, Currency: v.Currency}
+	if v.Exception == "review" || v.Exception == "paid_late" {
+		view.Exception = v.Exception
+	}
+	return view, nil
 }
 
 var amountRe = regexp.MustCompile(`^\d{1,9}(\.\d{1,2})?$`)
