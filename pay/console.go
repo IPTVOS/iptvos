@@ -36,6 +36,7 @@ type consoleSession struct {
 }
 type console struct {
 	pool           tronPool
+	TronWatchStore string
 	WalletRotation bool
 	Applications   bool
 	DigitalFiles   bool
@@ -89,6 +90,9 @@ func configuredConsole(dir string, live bool, cfg config) (*console, error) {
 	}
 	if !live {
 		c.Network = "testnet"
+	}
+	if err := c.attachWatch(dir); err != nil {
+		return nil, err
 	}
 	c.mail, err = loadMailer(dir)
 	if err != nil {

@@ -119,10 +119,123 @@ async function loadTronPool(dest) {
   const control = (command, label, target = "", style = "") =>
     `<button type="button" class="btn ${style}" data-pool="${command}" data-target="${esc(target)}">${esc(label)}</button>`;
   const empty = (rows, text) => rows.length ? rows.join("") : `<p class="muted">${text}</p>`;
+  let filter = "All", search = "", auto = false, timer;
+  function watch(view, slots, count) {
+    const rows = view.Tracking || [];
+    const when = seconds => new Date(seconds * 1000).toLocaleString(undefined, {
+      month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"
+    });
+    const waiting = r => ["Waiting","Monitoring"].includes(r.State);
+    const review = r => !waiting(r) && !["Observed","Expired"].includes(r.State);
+    const open = count("Available");
+    const range = (label, name, value, min) => field(label, name, value,
+      `required type="number" min="${min}" max="1440" step="1"`);
+    const header = `<div class="between pool-bar">
+      <div><strong class="${view.Current ? "ready" : "attention"}">${esc(view.Mode)} · ${view.Current ? "Up to date" : "Scanner delayed"}</strong>
+      <small>${view.Height ? `Block ${esc(view.Height)} · ${esc(when(view.Scanned))}` : "Waiting for first block"}</small></div>
+      <div class="row"><label><input type="checkbox" id="watch-auto" ${auto ? "checked" : ""}> Auto 30s</label>${control("view","Refresh")}</div>
+      </div>
+      <div class="card pool-counts">
+        <div><small>Available</small><strong>${open} / ${slots.length}</strong></div>
+        <div><small>Waiting</small><strong>${rows.filter(waiting).length}</strong></div>
+        <div><small>Review</small><strong class="attention">${rows.filter(review).length}</strong></div>
+      </div>`;
+    const options = `<section class="card pad watch-settings">
+      <details><summary>Payment window · ${view.Minutes} min + ${view.Grace} min</summary>
+        <form data-watch="windows" method="post">
+          <small>Applies to new orders only. Addresses remain reserved through monitoring.</small>
+          <div class="watch-fields">${range("Pay within (min)", "Minutes", view.Minutes,5)}${range("Monitor after (min)", "Grace",view.Grace,1)}</div>
+          <button class="btn" type="submit">Save windows</button>
+        </form>
+      </details>
+      ${!view.Current || !open ? `<p class="attention">${!view.Current ? "Tracking paused until the scanner catches up." : "All receivers are busy or paused."}</p>` :
+        `<details><summary>Track an order</summary>
+          <form data-watch="track" method="post">
+          ${field("Order reference","Order","","required maxlength=32 pattern='[A-Za-z0-9][A-Za-z0-9_\\-]{0,31}'")}
+          <div class="watch-fields">
+          <label>Asset<select name="Asset"><option>TRX</option>${view.Token ? "<option>TRC20</option>" : ""}</select></label>
+          ${field("Expected amount","Expected","","required inputmode=decimal maxlength=16 placeholder='50.00'")}
+          </div>
+          ${view.Token ? `<small>Test token · ${esc(view.Token)} · 6 decimals</small>` : ""}
+          <small>Use a decimal point and up to six decimals. Only use test funds.</small>
+          <button class="btn primary" type="submit">Reserve address</button>
+          </form>
+        </details>`}
+      <small>${view.Mode === "Demo" ? "Local simulation" : "Shasta testnet"} · Tracking only. No invoice settlement or delivery. Auto refresh pauses while details are open.</small>
+      </section>`;
+    const inventory = slots.map(s => `<div class="between watch-receiver">
+      <div><strong>Receiver ${s.Number}</strong><small>${esc(s.State)}</small></div>
+      ${s.State === "Available" ? control("pause","Pause",s.Number) : s.State === "Paused" ? control("resume","Resume",s.Number) : ""}
+      </div>`).join("");
+    dest.innerHTML = header + `<div class="pool-columns watch-layout">
+      <section class="card pad"><h2>Payment tracking</h2><small>Latest 200 entries · Each transfer is shown separately.</small>
+        <div class="watch-fields"><input type="search" aria-label="Search payments" placeholder="Order or transfer" value="${esc(search)}">
+          <select aria-label="Payment status">${["All","Review","Waiting","Observed","Expired","Flagged"].map(s => `<option ${filter===s?"selected":""}>${s}</option>`).join("")}</select></div>
+        <div class="watch-list"></div>
+      </section>
+      <div class="watch-controls">${options}<details class="card pad watch-inventory"><summary>Receiving addresses</summary>${inventory}</details></div>
+      </div>`;
+    const list = dest.querySelector(".watch-list");
+    function draw() {
+      const filtered = rows.filter(r => (filter==="All" || filter===r.State ||
+        (filter==="Review" && review(r)) || (filter==="Waiting" && waiting(r)) ||
+        (filter==="Flagged" && r.Flagged)) &&
+        [r.Order,r.Transfer,r.Address,r.Asset].join(" ").toLowerCase().includes(search.toLowerCase()));
+      list.innerHTML = empty(filtered.map(r => {
+        const status = r.State === "Observed" ? "ready" : review(r) ? "attention" : "";
+        return `<details class="watch-entry">
+          <summary><span><strong>${esc(r.Order || "Unassigned")}</strong>
+            <small>${esc(r.Received || "0")}${r.Expected ? " / "+esc(r.Expected) : ""} ${esc(r.Asset)}</small></span>
+            <span class="${status}">${r.Flagged ? "⚑ " : ""}${esc(r.State)}</span></summary>
+          ${r.Expires ? `<small>Due ${esc(when(r.Expires))} · Monitor until ${esc(when(r.Until))}</small>` : ""}
+          ${r.Observed ? `<small>Seen ${esc(when(r.Observed))} · ${esc(r.Transfer)}</small>` : ""}
+          <small>Receiver ${r.Slot} · ${esc(r.Address)}</small>
+          ${r.Transfer ? control(r.Flagged ? "unflag" : "flag",r.Flagged ? "Remove flag" : "Flag for follow-up",r.Transfer) : ""}
+        </details>`;
+      }),"No matching payments.");
+      for (const btn of list.querySelectorAll("button")) {
+        btn.onclick = () => run({Action:btn.dataset.pool, Case:btn.dataset.target, Revision:view.Revision});
+      }
+    }
+    draw();
+    dest.querySelector("input[type=search]").oninput = e => {search=e.target.value;draw();};
+    dest.querySelector("select[aria-label]").onchange = e => {filter=e.target.value;draw();};
+    for (const form of dest.querySelectorAll("form[data-watch]")) {
+      form.onsubmit = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const values = Object.fromEntries(new FormData(form));
+        if (form.dataset.watch==="windows") {
+          values.Minutes=Number(values.Minutes);
+          values.Grace=Number(values.Grace);
+        } else {
+          values.Expected=values.Expected.trim();
+          filter="All";search="";
+        }
+        run({Action:form.dataset.watch,Revision:view.Revision,...values}, form);
+      };
+    }
+    for (const btn of dest.querySelectorAll("[data-pool]")) {
+      if (list.contains(btn)) continue;
+      btn.onclick = () => run(btn.dataset.pool==="view" ? null :
+        {Action:btn.dataset.pool,Slot:Number(btn.dataset.target),Revision:view.Revision});
+    }
+    function schedule() {
+      clearTimeout(timer);
+      if (auto) timer=setTimeout(() => {
+        if (!current()) return;
+        if (document.hidden || busy || dest.querySelector("details[open],input:focus:not(#watch-auto),select:focus")) schedule();
+        else run();
+      },30000);
+    }
+    dest.querySelector("#watch-auto").onchange=e=>{auto=e.target.checked;schedule();};
+    schedule();
+  }
   function paint(view) {
     if (view.Store !== store) throw new Error("Store changed");
     const slots = view.Slots || [], reviews = view.Reviews || [];
     const count = (state) => slots.filter(s => s.State === state).length;
+    if (view.Mode) return watch(view, slots, count);
     const rows = slots.map(s => {
       const id = esc(s.Number);
       const action = s.State === "Available" ? control("pause", "Pause", id)
@@ -228,6 +341,15 @@ async function loadTronPool(dest) {
       if (current()) paint(view);
     } catch (err) {
       if (!current()) return;
+      if (form && form.dataset.watch && ["duplicate_order","no_receiver"].includes(err.code)) {
+        toast(err.message);
+        return;
+      }
+      if (form && form.dataset.watch && err.code === "pool_command") {
+        toast("Check the order reference, amount (up to six decimal places) and time limits.");
+        return;
+      }
+      clearTimeout(timer);
       if (form && err.code === "credentials") {
         form.querySelector("[role=alert]").textContent = err.message;
         return;

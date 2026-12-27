@@ -1318,3 +1318,28 @@ table.recovery-counts {
 .pool-confirm form { padding-top: 12px; border-top: 1px solid var(--line); }
 .pool-confirm small { margin-top: 8px; }
 .pool-confirm [role=alert] { font-weight: 600; color: var(--ink); }
+#watch-auto { width: auto; accent-color: var(--blue); }
+.watch-layout { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.watch-layout > * { min-width: 0; overflow-wrap: anywhere; }
+.watch-layout summary { cursor: pointer; font-weight: 600; padding-block: 12px; }
+.watch-settings, .watch-fields { margin-bottom: 14px; }
+.watch-settings details + details, .watch-entry, .watch-receiver { border-top: 1px solid var(--line); }
+.watch-settings details + details summary { color: var(--blue); }
+.watch-fields { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap: 10px; }
+.watch-layout small + .watch-fields { margin-top: 15px; }
+.watch-fields label { min-width: 0; }
+.watch-settings .btn { margin: 0 0 12px; }
+.watch-entry > summary { display: flex; align-items: center; gap: 10px; }
+.watch-entry > summary span:last-child { text-align: right; margin-left: auto; }
+.watch-entry > summary::after { content: "⌄"; color: var(--dim); }
+.watch-entry[open] > summary::after { transform: rotate(180deg); }
+.watch-entry[open], .watch-receiver { padding-block: 8px; }
+.watch-entry .btn { margin-top: 12px; }
+@media (max-width: 940px) {
+  .watch-layout { grid-template-columns: minmax(0,1fr); }
+  .watch-layout .watch-controls { grid-row: 1; }
+}
+#tron-pool .pool-bar label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+#watch-auto { height: 16px; width: 16px; padding: 0; margin: 0; }
+.watch-settings form > small { margin-bottom: 12px; }
+.watch-layout .watch-entry > summary { color: var(--ink); }
