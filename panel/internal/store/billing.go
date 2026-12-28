@@ -200,32 +200,112 @@ type FXHeld struct {
 	MovePct float64 `json:"move_pct"`
 }
 
-// SaveFXLive stores the live-rate state together with the rates in use.
-func (s *Store) SaveFXLive(ctx context.Context, live FXLive, fx map[string]float64) error {
+// ErrCurrencyChanged: the main currency is another one than the exchange
+// table to be saved was counted from.
+var ErrCurrencyChanged = errors.New("the main currency has changed")
+
+const mainCurrency = `COALESCE(NULLIF(currency, ''), 'EUR')`
+
+// SaveFXLive stores the live-rate state together with the rates in use,
+// both counted from base.
+func (s *Store) SaveFXLive(ctx context.Context, base string, live FXLive, fx map[string]float64) error {
+	return s.saveRates(ctx, base, live, fx, nil)
+}
+
+// SaveCurrencies stores the operator's exchange table, counted from base,
+// and price rounding.
+func (s *Store) SaveCurrencies(ctx context.Context, base string, live FXLive, fx map[string]float64, round string) error {
+	return s.saveRates(ctx, base, live, fx, &round)
+}
+
+func (s *Store) saveRates(ctx context.Context, base string, live FXLive, fx map[string]float64, round *string) error {
 	if fx == nil {
 		fx = map[string]float64{}
 	}
 	if live.Currencies == nil {
 		live.Currencies = map[string]FXLiveCur{}
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE billing_config SET fx_live = $1, fx = $2, updated_at = now() WHERE id = 1`, live, fx)
-	return err
-}
-
-// SaveMainCurrency makes cur the currency the operator's prices are in, with
-// the exchange table and live setup counted from it.
-func (s *Store) SaveMainCurrency(ctx context.Context, cur string, live FXLive, fx map[string]float64) error {
-	_, err := s.pool.Exec(ctx, `UPDATE billing_config SET currency = $1, fx_live = $2, fx = $3, updated_at = now() WHERE id = 1`, cur, live, fx)
-	return err
-}
-
-// SaveCurrencies stores the operator's exchange table and price rounding.
-func (s *Store) SaveCurrencies(ctx context.Context, fx map[string]float64, round string) error {
-	if fx == nil {
-		fx = map[string]float64{}
+	tag, err := s.pool.Exec(ctx, `UPDATE billing_config SET fx_live = $1, fx = $2, price_round = COALESCE($3, price_round), updated_at = now()
+		WHERE id = 1 AND `+mainCurrency+` = $4`, live, fx, round, base)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrCurrencyChanged
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE billing_config SET fx = $1, price_round = $2, updated_at = now() WHERE id = 1`, fx, round)
 	return err
+}
+
+// SaveMainCurrency makes to the currency the operator's prices are in
+// (from: the one until now), with the exchange table and live setup counted
+// from it. Amounts keep their numbers, everywhere: the operator's
+// storefronts that sold in the main currency sell in the new one, with
+// their own prices, and so do the minimums for resellers. A package with an
+// exact price in the new currency takes that one.
+func (s *Store) SaveMainCurrency(ctx context.Context, from, to string, live FXLive, fx map[string]float64) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+	var old map[string]float64
+	err = tx.QueryRow(ctx, `SELECT fx FROM billing_config WHERE id = 1 AND `+mainCurrency+` = $1 FOR UPDATE`, from).Scan(&old)
+	if errors.Is(mapErr(err), ErrNotFound) {
+		return ErrCurrencyChanged
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE billing_config SET currency = $1, fx_live = $2, fx = $3, updated_at = now() WHERE id = 1`, to, live, fx); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE packages SET min_prices = min_prices || jsonb_build_object($2::text, min_prices->$1::text)
+		WHERE min_prices ? $1::text AND NOT min_prices ? $2::text`, from, to); err != nil {
+		return err
+	}
+	for _, table := range []string{"packages", "restream_packages"} {
+		if _, err := tx.Exec(ctx, `UPDATE `+table+` SET price_cents = (prices->>$1::text)::int, prices = prices - $1::text
+			WHERE COALESCE((prices->>$1::text)::int, 0) > 0`, to); err != nil {
+			return err
+		}
+	}
+	// the storefronts that sold in the main currency: set to it, or to one without a rate (Currencies.Of)
+	rows, err := tx.Query(ctx, `SELECT id, currency, periods FROM storefronts WHERE owner_id IS NULL FOR UPDATE`)
+	if err != nil {
+		return err
+	}
+	type front struct {
+		id      int64
+		cur     string
+		periods SFOfferPeriods
+	}
+	var fronts []front
+	for rows.Next() {
+		var f front
+		if err := rows.Scan(&f.id, &f.cur, &f.periods); err != nil {
+			rows.Close()
+			return err
+		}
+		if f.cur == "" || f.cur == from || old[f.cur] <= 0 {
+			fronts = append(fronts, f)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, f := range fronts {
+		for _, packages := range []SFPeriods{f.periods.Line, f.periods.Restream} {
+			for _, months := range packages {
+				for _, prices := range months {
+					if v, ok := prices[from]; ok && prices[to] == 0 {
+						prices[to] = v
+					}
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE storefronts SET currency = $2, periods = $3, updated_at = now() WHERE id = $1`, f.id, to, f.periods); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // SaveBillingConfig saves the operator's setup without its currencies (SaveCurrencies,

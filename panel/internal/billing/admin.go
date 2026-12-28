@@ -17,7 +17,6 @@ import (
 //
 //	GET    /api/admin/billing                  staff: setup
 //	PUT    /api/admin/billing                  staff: save setup
-//	POST   /api/admin/billing/check            staff: check the connection again
 //	GET    /api/admin/billing/packs            staff: the operator's credit packs · reseller accounts: the packs
 //	                                           on sale by the account above them (or the operator) and its offer
 //	POST   /api/admin/billing/packs            staff
@@ -91,6 +90,8 @@ func (s *Service) Fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, r, s.b, http.StatusTooManyRequests, "error.rate_limited")
 	case errors.Is(err, ErrSellerCredits), errors.Is(err, store.ErrInsufficientCredits):
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.seller_no_credits")
+	case errors.Is(err, store.ErrCurrencyChanged):
+		httpx.Error(w, r, s.b, http.StatusConflict, "error.currency_changed")
 	case errors.Is(err, store.ErrConflict):
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.stb_mac_taken")
 	case errors.Is(err, store.ErrNotFound):

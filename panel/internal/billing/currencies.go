@@ -107,6 +107,7 @@ func (s *Service) getCurrencies(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) putCurrencies(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		Base       string                 `json:"base"` // what the rates are counted from; "" = not checked
 		FX         map[string]float64     `json:"fx"`
 		PriceRound string                 `json:"price_round"`
 		Live       map[string]fxLiveInput `json:"live"`         // nil = unchanged
@@ -123,6 +124,10 @@ func (s *Service) putCurrencies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := cfg.Currencies().Base
+	if in.Base != "" && in.Base != base {
+		s.Fail(w, r, store.ErrCurrencyChanged) // a page from before the change
+		return
+	}
 	fx := map[string]float64{}
 	for cur, rate := range in.FX {
 		cur = strings.ToUpper(strings.TrimSpace(cur))
@@ -156,11 +161,7 @@ func (s *Service) putCurrencies(w http.ResponseWriter, r *http.Request) {
 		s.bad(w, r, msg)
 		return
 	}
-	if err := s.st.SaveCurrencies(r.Context(), fx, in.PriceRound); err != nil {
-		s.Fail(w, r, err)
-		return
-	}
-	if err := s.st.SaveFXLive(r.Context(), live, fx); err != nil {
+	if err := s.st.SaveCurrencies(r.Context(), base, live, fx, in.PriceRound); err != nil {
 		s.Fail(w, r, err)
 		return
 	}

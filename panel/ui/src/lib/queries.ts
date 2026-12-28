@@ -399,7 +399,7 @@ export const useCurrencies = (enabled = true) =>
 export function useSaveCurrencies() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { fx: Record<string, number>; price_round: string; live?: Record<string, { live: boolean; markup_pct: number }>; max_move_pct?: number; every_hours?: number }) =>
+    mutationFn: (body: { base: string; fx: Record<string, number>; price_round: string; live?: Record<string, { live: boolean; markup_pct: number }>; max_move_pct?: number; every_hours?: number }) =>
       api<Currencies>('PUT', '/api/admin/billing/currencies', body),
     onSuccess: (d) => qc.setQueryData(['billing-currencies'], d),
   });

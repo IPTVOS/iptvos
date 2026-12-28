@@ -64,7 +64,10 @@ func (s *Service) registerFXLive(mux *http.ServeMux, protect func(role string, h
 			s.bad(w, r, err.Error())
 			return
 		}
-		if err := s.ConfirmRate(r.Context(), strings.ToUpper(strings.TrimSpace(in.Currency))); err != nil {
+		if err := s.ConfirmRate(r.Context(), strings.ToUpper(strings.TrimSpace(in.Currency))); errors.Is(err, store.ErrCurrencyChanged) {
+			s.Fail(w, r, err)
+			return
+		} else if err != nil {
 			s.bad(w, r, err.Error())
 			return
 		}
@@ -106,7 +109,7 @@ func (s *Service) SetMainCurrency(ctx context.Context, cur string) error {
 		return nil
 	}
 	live, fx := rebase(cfg.FXLive, cfg.FX, old, cur)
-	if err := s.st.SaveMainCurrency(ctx, cur, live, fx); err != nil {
+	if err := s.st.SaveMainCurrency(ctx, old, cur, live, fx); err != nil {
 		return err
 	}
 	if _, err := s.RefreshRates(ctx, true); err != nil && !errors.Is(err, errNoLive) {
@@ -119,7 +122,8 @@ func (s *Service) SetMainCurrency(ctx context.Context, cur string) error {
 }
 
 // rebase counts the exchange table from another main currency. The old one
-// becomes a live currency. Live rates are cleared, so the next fetch is
+// becomes a live currency when there is one already, else a manual one: no
+// request goes out that the operator had switched off. Live rates are cleared, so the next fetch is
 // taken whatever it says; until then the converted rates are in use.
 // Without a rate between the two, typed rates cannot be carried over.
 func rebase(old store.FXLive, fx map[string]float64, from, to string) (store.FXLive, map[string]float64) {
@@ -132,7 +136,7 @@ func rebase(old store.FXLive, fx map[string]float64, from, to string) (store.FXL
 	}
 	known := knownCurrency(from) // an older setup could have any code
 	if known {
-		live.Currencies[from] = store.FXLiveCur{Live: true}
+		live.Currencies[from] = store.FXLiveCur{Live: old.AnyLive()}
 	}
 	out := map[string]float64{}
 	step := fx[to]
@@ -201,7 +205,7 @@ func (s *Service) RefreshRates(ctx context.Context, force bool) (store.FXLive, e
 	got, ferr := src.Fetch(fctx, cfg.Currencies().Base, want)
 	cancel()
 	fx, held := applyRates(&live, cfg.FX, got, ferr, now)
-	if err := s.st.SaveFXLive(ctx, live, fx); err != nil {
+	if err := s.st.SaveFXLive(ctx, cfg.Currencies().Base, live, fx); err != nil {
 		return live, err
 	}
 	if s.fronts != nil {
@@ -283,7 +287,7 @@ func (s *Service) ConfirmRate(ctx context.Context, cur string) error {
 	if v.Live {
 		fx[cur] = fxrates.WithMarkup(v.Rate, v.MarkupPct)
 	}
-	if err := s.st.SaveFXLive(ctx, live, fx); err != nil {
+	if err := s.st.SaveFXLive(ctx, cfg.Currencies().Base, live, fx); err != nil {
 		return err
 	}
 	if s.fronts != nil {

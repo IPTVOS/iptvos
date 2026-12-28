@@ -85,7 +85,7 @@ export function useCurrencyForm(enabled = true) {
     }
     const move = parsePct(v.maxMove);
     if (Number.isNaN(move) || (move !== 0 && (move < 0.5 || move > 50))) throw new Error(t('admin.fx_move_invalid'));
-    await save.mutateAsync({ fx, price_round: v.round, live, max_move_pct: move, every_hours: v.every });
+    await save.mutateAsync({ base: d.base, fx, price_round: v.round, live, max_move_pct: move, every_hours: v.every });
   };
   return { data: d, value: v, setValue: setV, changes, reset: () => base && setV(base), submit, saving: save.isPending };
 }

@@ -128,7 +128,10 @@ Weitere Karten auf demselben Tab:
     9,99 USD, auch bei Credit-Paketen und Prämienguthaben. Prüfe danach deine
     Preise. Bereits aufgegebene Bestellungen behalten ihre Währung.
     Manuelle Kurse rechnet das Panel auf die neue Hauptwährung um. Hatte sie
-    keinen Kurs, gibst du sie neu ein.
+    keinen Kurs, gibst du sie neu ein. Deine eigenen Shops, die in der alten
+    Hauptwährung verkaufen, wechseln mit, auch ihre eigenen Preise und die
+    Mindestpreise für Reseller. Ein Paket mit exaktem Preis in der neuen
+    Währung übernimmt diesen Preis.
   - **Automatisch**: Das Panel liest den Kurs selbst von
     [Frankfurter](https://frankfurter.dev) und nutzt ihn mit deinem
     **Aufschlag** (z. B. `2` %). Die Karte zeigt den Marktkurs und sein Datum.

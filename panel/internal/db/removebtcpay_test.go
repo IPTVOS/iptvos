@@ -82,6 +82,14 @@ func TestRemoveBTCPayMigration(t *testing.T) {
 		if err := pool.QueryRow(ctx, `SELECT string_agg(slug || '=' || array_to_string(pay_methods,'+'), ' ' ORDER BY slug) FROM storefronts WHERE slug IN ('a','b','c','d')`).Scan(&fronts); err != nil {
 			t.Fatal(err)
 		}
+		// no rates yet: every storefront sold in the main currency, and still does
+		var others int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM storefronts WHERE slug IN ('a','b','c','d') AND currency <> $1`, c.currency).Scan(&others); err != nil {
+			t.Fatal(err)
+		}
+		if c.live == 6 && others != 0 {
+			t.Errorf("%d: %d storefronts would change their currency with the first rates", i, others)
+		}
 		if want := "a=11pay b=11pay c=manual+11pay d="; fronts != want {
 			t.Errorf("%d: %s, want %s", i, fronts, want)
 		}

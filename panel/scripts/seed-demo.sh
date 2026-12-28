@@ -160,8 +160,8 @@ if [ "$(credits "$SIGMA")" = "0" ]; then
 fi
 
 # Each seller sells credits to the accounts directly below it (own prices, manual payment).
-ses alpha-media PUT /api/admin/billing/sell '{"server_url":"","store_id":"","currency":"EUR","credits_enabled":true,"renew_enabled":false,"shop_enabled":false,"shop_info":"","signup_enabled":false,"manual_enabled":true,"manual_info":"Alpha Media GmbH · IBAN DE00 1111 1111 1111 1111 11 (Demo)","reminder_days":0,"trial_package_id":0}' >/dev/null
-ses beta-stream PUT /api/admin/billing/sell '{"server_url":"","store_id":"","currency":"EUR","credits_enabled":true,"renew_enabled":false,"shop_enabled":false,"shop_info":"","signup_enabled":false,"manual_enabled":true,"manual_info":"Beta Stream · PayPal beta@beta-stream.test (Demo)","reminder_days":0,"trial_package_id":0}' >/dev/null
+ses alpha-media PUT /api/admin/billing/sell '{"currency":"EUR","credits_enabled":true,"renew_enabled":false,"shop_enabled":false,"shop_info":"","signup_enabled":false,"manual_enabled":true,"manual_info":"Alpha Media GmbH · IBAN DE00 1111 1111 1111 1111 11 (Demo)","reminder_days":0,"trial_package_id":0}' >/dev/null
+ses beta-stream PUT /api/admin/billing/sell '{"currency":"EUR","credits_enabled":true,"renew_enabled":false,"shop_enabled":false,"shop_info":"","signup_enabled":false,"manual_enabled":true,"manual_info":"Beta Stream · PayPal beta@beta-stream.test (Demo)","reminder_days":0,"trial_package_id":0}' >/dev/null
 if [ "$(ses alpha-media GET /api/admin/billing/sell/packs | js "x.packs.length")" = "0" ]; then
   ses alpha-media POST /api/admin/billing/sell/packs '{"name":"Reseller 100","credits":100,"price_cents":11000}' >/dev/null
   ses alpha-media POST /api/admin/billing/sell/packs '{"name":"Reseller 250","credits":250,"price_cents":25000}' >/dev/null

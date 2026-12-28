@@ -19,10 +19,18 @@ UPDATE storefronts SET pay_methods = CASE WHEN '11pay' = ANY(pay_methods)
 ALTER TABLE storefronts DROP CONSTRAINT storefronts_pay_methods_check,
     ADD CONSTRAINT storefronts_pay_methods_check CHECK (pay_methods <@ ARRAY['manual','11pay']::TEXT[]);
 
+-- A storefront of the operator set to a currency without a rate sells in the
+-- main currency. It keeps doing so once that currency gets a rate (below).
+UPDATE storefronts f SET currency = COALESCE(NULLIF(b.currency, ''), 'EUR') FROM billing_config b
+ WHERE b.id = 1 AND f.owner_id IS NULL AND f.currency <> COALESCE(NULLIF(b.currency, ''), 'EUR')
+   AND COALESCE((b.fx->>f.currency)::numeric, 0) <= 0
+   AND COALESCE(b.fx_live->'currencies', '{}') = '{}';
+
 -- Exchange rates come from Frankfurter by themselves. A panel whose
 -- currencies were never set up gets them automatic; typed rates and
 -- currencies already live stay as they are.
 UPDATE billing_config SET fx_live = jsonb_build_object('currencies',
         (SELECT jsonb_object_agg(c, jsonb_build_object('live', true, 'markup_pct', 0))
            FROM unnest(ARRAY['EUR','USD','GBP','CAD','AUD','CHF','TRY']) c WHERE c <> billing_config.currency))
- WHERE fx = '{}' AND COALESCE(fx_live->'currencies', '{}') = '{}';
+ WHERE fx = '{}' AND COALESCE(fx_live->'currencies', '{}') = '{}'
+   AND currency = ANY(ARRAY['EUR','USD','GBP','CAD','AUD','CHF','TRY']);

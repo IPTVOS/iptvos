@@ -163,8 +163,8 @@ func TestRebase(t *testing.T) {
 		t.Error("the stored setup was changed")
 	}
 	live, fx = rebase(store.FXLive{}, map[string]float64{"GBP": 0.85}, "EUR", "TRY")
-	if len(fx) != 0 || !live.Currencies["EUR"].Live {
-		t.Errorf("no rate between the two: %v %+v", fx, live)
+	if len(fx) != 0 || live.Currencies["EUR"].Live {
+		t.Errorf("no rate between the two, and nothing automatic is switched on: %v %+v", fx, live)
 	}
 	live, fx = rebase(store.FXLive{}, map[string]float64{"EUR": 0.9}, "USDT", "EUR")
 	if len(fx) != 0 || len(live.Currencies) != 0 {

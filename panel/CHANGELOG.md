@@ -10,7 +10,7 @@
 - The server command `iptvos btcpay`, and the setup fields and endpoints for BTCPay in the admin API.
 
 ### Added
-- **Main currency** (Shop › Payments › Currencies): choose the currency your prices are in, EUR by default. Amounts are not converted when you change it.
+- **Main currency** (Shop › Payments › Currencies): choose the currency your prices are in, EUR by default. Amounts are not converted when you change it, and your own storefronts that sell in the old main currency move along.
 - **Exchange rates update by themselves** every 12 or 24 hours, your choice, from [Frankfurter](https://frankfurter.dev). Each currency is Automatic, Manual or Not offered. If you never set up further currencies, they are Automatic after the update and the panel contacts `api.frankfurter.dev`; set them to Manual or Not offered to stop that. Rates you typed stay as they are.
 - **Settings › Shop & Payment** leads to the shop, payment and currency settings, which are under Shop.
 

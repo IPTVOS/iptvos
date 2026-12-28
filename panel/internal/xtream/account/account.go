@@ -838,9 +838,13 @@ func (h *Handler) accountRenew(w http.ResponseWriter, r *http.Request, _ *sessio
 
 // orderView is an order as its buyer sees it.
 func orderView(o *store.Order) map[string]any {
+	pay := o.CheckoutURL
+	if o.Method == "btcpay" {
+		pay = "" // from before 2.0.2: the panel would not see the payment
+	}
 	return map[string]any{
 		"ref": o.Ref, "kind": o.Kind, "status": o.Status, "invoice_status": o.InvoiceStatus, "description": o.Description,
-		"amount_cents": o.AmountCents, "currency": o.Currency, "checkout_url": o.CheckoutURL, "user_id": o.UserID,
+		"amount_cents": o.AmountCents, "currency": o.Currency, "checkout_url": pay, "user_id": o.UserID,
 		"created_at": o.CreatedAt, "paid_at": o.PaidAt, "days": o.Days, "months": o.Months, "username": o.Username,
 		"method": o.Method, "discount_cents": o.DiscountCents, "coupon_code": o.CouponCode,
 	}
