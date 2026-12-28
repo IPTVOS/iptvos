@@ -273,8 +273,8 @@ func TestPay11RecoversInterruptedStart(t *testing.T) {
 		{"", "31 minutes", "failed"}, {"", "1 minute", "pending"}, {"pay_1", "31 minutes", "pending"},
 	} {
 		var id int64
-		if err := pool.QueryRow(ctx, `INSERT INTO orders (ref, kind, description, amount_cents, currency, method, invoice_id, created_at)
-			VALUES ($1, 'credits', 'test', 300, 'EUR', '11pay', $2, now()-$3::interval) RETURNING id`, randomToken(18), c.invoice, c.age).Scan(&id); err != nil {
+		if err := pool.QueryRow(ctx, `INSERT INTO orders (ref, kind, description, amount_cents, currency, method, invoice_id, pay11_connection, created_at)
+			VALUES ($1, 'credits', 'test', 300, 'EUR', '11pay', $2, 'test', now()-$3::interval) RETURNING id`, randomToken(18), c.invoice, c.age).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.st.RecoverInvoiceStarts(ctx); err != nil {
