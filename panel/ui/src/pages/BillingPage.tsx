@@ -23,7 +23,7 @@ import { fmtDate, fmtRelative } from '../lib/format';
 import type { BillingSetup, Coupon, CouponQuote, CreditPack, Order, OrderStatus } from '../lib/types';
 import {
   Alert, Badge, Button, buttonClass, Card, CardBody, CardGrid, CardHeader, CopyField, DataTable, actionsColumn, FormBar, FormModal, EmptyState, Field, Input, CreditInput, NumberInput, Menu, PageHeader, Segmented,
-  Select, Switch, Tabs, Textarea, Toolbar, useConfirm, useDeleteAction, useToast, type Column, type Tone,
+  Select, Switch, Tabs, Textarea, Toolbar, useConfirm, useDeleteAction, useToast, type Column, type Tone, Wide,
 } from '../components/ui';
 
 const statusTone: Record<OrderStatus, Tone> = { paid: 'success', pending: 'warning', expired: 'neutral', invalid: 'danger', failed: 'danger' };
@@ -389,7 +389,7 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
           <p className="text-[13px] text-muted">{t('admin.restream_packages_hint')}</p>
         </CardBody>
       </Card>
-      <CurrenciesCard form={currencies} />
+      <Wide><CurrenciesCard form={currencies} /></Wide>
       </>}
       </CardGrid>
       {canWrite && <FormBar autoHide dirty={changes > 0} onDiscard={discard} saving={save.isPending || currencies.saving} disabled={changes === 0}

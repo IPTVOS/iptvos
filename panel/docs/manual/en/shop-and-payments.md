@@ -126,7 +126,8 @@ More cards on the same tab:
   - **Main currency**: you type every price in it, `EUR` at first. When you
     change it, the panel does **not** convert amounts: 9.99 EUR becomes
     9.99 USD, also for credit packs and reward balances. Check your prices
-    afterwards. Orders already placed keep their currency.
+    afterwards. Orders already placed keep their currency. Manual rates are
+    recounted to the new main currency; if it had no rate, type them again.
   - **Automatic**: the panel reads the rate itself from
     [Frankfurter](https://frankfurter.dev) and uses it with your **Markup**
     (e.g. `2` %). The card shows the market rate and its date. This is how the

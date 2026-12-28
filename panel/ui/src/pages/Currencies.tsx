@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Coins, RefreshCw } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { useCurrencies, useCurrencyAction, useSaveCurrencies } from '../lib/queries';
-import { dateTime, fmtDate } from '../lib/format';
+import { fmtDate, fmtTime } from '../lib/format';
 import { centsInput, convertPrice, fmtMoney, parseMoney, roundPrice } from '../lib/money';
 import { Alert, Button, Card, CardBody, CardHeader, Field, Input, Select, useConfirm, useToast } from '../components/ui';
 import type { Currencies } from '../lib/types';
@@ -104,6 +104,10 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
   const toast = useToast();
   const confirm = useConfirm();
   const { data: d, value: v, setValue } = form;
+  // Settings › Shop & Payment leads here (#currencies); the card comes with its data, after the browser looked for it
+  const top = useRef<HTMLDivElement>(null);
+  const shown = !!d && !!v;
+  useEffect(() => { if (shown && window.location.hash === '#currencies') top.current?.scrollIntoView({ block: 'start' }); }, [shown]);
   if (!d || !v) return null;
   const others = d.currencies.filter((c) => c !== d.base);
   const lv = d.live?.currencies ?? {};
@@ -119,6 +123,7 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
   const mains = d.currencies.includes(d.base) ? d.currencies : [d.base, ...d.currencies]; // an older setup could have any code
   const sample = 999; // what a typical plan price becomes in each currency
   return (
+    <div ref={top} id="currencies" className="scroll-mt-20">
     <Card>
       <CardHeader icon={<Coins />} accent="teal" title={t('admin.sfb_currencies')} description={t('admin.sfb_currencies_sub', { base: d.base })}
         actions={canWrite && savedLive && (
@@ -134,7 +139,7 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
               </Select>
             )}
           </Field>
-          <Field label={t('admin.fx_every')} hint={d.live?.checked_at && savedLive ? t('admin.fx_checked', { time: dateTime(d.live.checked_at) }) : t('admin.fx_every_hint')}>
+          <Field label={t('admin.fx_every')} hint={d.live?.checked_at && savedLive ? t('admin.fx_checked', { time: `${fmtDate(d.live.checked_at, lang)}, ${fmtTime(Date.parse(d.live.checked_at), lang)}` }) : t('admin.fx_every_hint')}>
             {(id) => (
               <Select id={id} value={v.every} disabled={!canWrite || !anyLive} onChange={(e) => setValue({ ...v, every: Number(e.target.value) })}>
                 {d.hours.map((h) => <option key={h} value={h}>{t('admin.fx_every_n', { n: h })}</option>)}
@@ -142,7 +147,7 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
             )}
           </Field>
         </div>
-        <div className="divide-y divide-border">
+        <div className="grid gap-3 lg:grid-cols-2">
           {others.map((c) => {
             const l = v.live[c] ?? { live: false, markup: '' };
             const st = lv[c];
@@ -152,7 +157,7 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
             // the rate in use: live = the last fetched rate with the markup typed now
             const rate = l.live ? (st?.rate ? st.rate * (1 + (Number.isNaN(markup) ? 0 : markup) / 100) : NaN) : parseRate(raw);
             return (
-              <div key={c} className="space-y-1.5 py-3 first:pt-0 last:pb-0">
+              <div key={c} className="space-y-1.5 rounded-lg border border-border px-4 py-3">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <span className="w-10 text-sm font-semibold text-text">{c}</span>
                   <Select aria-label={t('admin.fx_mode_for', { currency: c })} value={mode} disabled={!canWrite} className="w-40!"
@@ -217,6 +222,7 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
         {anyLive && <p className="text-[13px] text-muted">{t('admin.fx_privacy')} <a href="https://frankfurter.dev" target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">frankfurter.dev</a></p>}
       </CardBody>
     </Card>
+    </div>
   );
 }
 

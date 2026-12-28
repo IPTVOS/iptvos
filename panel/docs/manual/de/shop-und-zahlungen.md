@@ -127,6 +127,8 @@ Weitere Karten auf demselben Tab:
     Wechsel rechnet das Panel Beträge **nicht** um: Aus 9,99 EUR werden
     9,99 USD, auch bei Credit-Paketen und Prämienguthaben. Prüfe danach deine
     Preise. Bereits aufgegebene Bestellungen behalten ihre Währung.
+    Manuelle Kurse rechnet das Panel auf die neue Hauptwährung um. Hatte sie
+    keinen Kurs, gibst du sie neu ein.
   - **Automatisch**: Das Panel liest den Kurs selbst von
     [Frankfurter](https://frankfurter.dev) und nutzt ihn mit deinem
     **Aufschlag** (z. B. `2` %). Die Karte zeigt den Marktkurs und sein Datum.
