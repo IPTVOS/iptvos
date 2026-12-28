@@ -71,7 +71,7 @@ type poolCandidate struct {
 }
 
 func (c *console) poolAvailable(s *server, st payStore) bool {
-	return c.pool != nil && (c.TronWatchStore == "" || c.TronWatchStore == st.ID) && c.Network == "testnet" && !st.Paused && st.Move == nil && s.canInvoice(st.ID)
+	return c.pool != nil && (c.TronWatchStore == "" || c.TronWatchStore == st.ID) && (c.Network == "testnet" || c.live() && c.TronWatchStore != "") && !st.Paused && st.Move == nil && s.canInvoice(st.ID)
 }
 
 func (c *console) poolAction(s *server, r *http.Request, principal operator, st payStore, access string) (any, error) {
@@ -83,18 +83,22 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	var request struct {
 		poolCommand
 		Current, OTP, Signature string
-		Network                 string // which pool, empty for Shasta
+		Network                 string // which pool, empty for the first one
 	}
 	if err := decodeConsole(r, &request); err != nil {
 		return nil, err
 	}
 	in := request.poolCommand
-	net, pool := networkNamed(request.Network), c.poolOf(request.Network)
+	net, pool := c.network(request.Network), c.poolOf(request.Network)
 	if net == nil || pool == nil {
 		return nil, errNotFound
 	}
 	reservation := in.Action == "track" || in.Action == "invoice" || in.Action == "quickInvoice"
 	valid := false
+	if reservation && c.live() {
+		// Test invoices and orders by hand end in a simulated delivery.
+		return nil, bad("pool_command", "Check the selected action.")
+	}
 	switch in.Action {
 	case "view":
 		valid = in.Revision == 0 && in.Slot == 0 && in.Case == ""

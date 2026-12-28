@@ -149,12 +149,15 @@ function tronPaymentLabel(value) {
   return value;
 }
 
-// The pool is only attached to isolated test consoles. The browser cannot
+// A console has either the test networks or the main ones. The browser cannot
 // supply payment evidence, change a receiving address or settle an invoice.
 const poolChains = {
   Shasta: { title:"TRON · Shasta", assets:["TRX"] },
   Sepolia: { title:"Ethereum · Sepolia", chain:"0xaa36a7", assets:["USDT","USDC","ETH"] },
   "BSC Testnet": { title:"BNB Smart Chain · Testnet", chain:"0x61", assets:["USDT","USDC","BNB"] },
+  TRON: { title:"TRON", live:true, assets:["TRX"] },
+  Ethereum: { title:"Ethereum", live:true, chain:"0x1", assets:["USDT","USDC","ETH"] },
+  BSC: { title:"BNB Smart Chain", live:true, chain:"0x38", assets:["USDT","USDC","BNB"] },
 };
 async function loadTronPool(dest) {
   if (!dest || !data.tronPool || !account()) return;
@@ -164,6 +167,7 @@ async function loadTronPool(dest) {
   const networks = (data.poolNetworks || ["Shasta"]).filter(n => poolChains[n]);
   let network = networks[0] || "Shasta";
   const evm = () => poolChains[network].chain;
+  const real = () => poolChains[network].live;
   const walletName = () => evm() ? "your browser wallet" : "TronLink";
   const picker = () => networks.length < 2 ? "" : `<nav class="row pool-networks" aria-label="Network">${networks.map(n =>
     `<button type="button" class="btn ${n===network?"primary":""}" data-network="${esc(n)}" ${n===network?'aria-current="true"':""}>${esc(poolChains[n].title)}</button>`).join("")}</nav>`;
@@ -196,8 +200,10 @@ async function loadTronPool(dest) {
     const waiting = r => ["Waiting","Monitoring"].includes(r.State);
     const review = r => !waiting(r) && !["Observed","Expired"].includes(r.State);
     const open = count("Available"), pending = count("Pending signature");
-    const shasta = () => /^https:\/\/api\.shasta\.trongrid\.io\/?$/i.test(window.tronWeb?.fullNode?.host || "");
-    const switchNetwork = "Switch TronLink to the Shasta test network (api.shasta.trongrid.io).";
+    const rightTron = () => (real() ? /^https:\/\/api\.trongrid\.io\/?$/i : /^https:\/\/api\.shasta\.trongrid\.io\/?$/i)
+      .test(window.tronWeb?.fullNode?.host || "");
+    const switchNetwork = real() ? "Switch TronLink to the TRON main network (api.trongrid.io)." :
+      "Switch TronLink to the Shasta test network (api.shasta.trongrid.io).";
     const range = (label, name, value, min) => field(label, name, value,
       `required type="number" min="${min}" max="1440" step="1"`);
     const funds = watchBalances(view.BalancesEnabled && view.Mode==="Shasta" ? slots : [],when);
@@ -213,7 +219,7 @@ async function loadTronPool(dest) {
         <div><small>Waiting</small><strong>${rows.filter(waiting).length}</strong></div>
         <div><small>Review</small><strong class="attention">${rows.filter(review).length}</strong></div>
       </div>`;
-    const canBill=view.InvoiceEnabled && live;
+    const canBill=view.InvoiceEnabled && live && !real();
     const bills=canBill ? (view.Bills||[]) : [];
     const invoiceForm=canBill && view.Current && open ? `<details ${action==="invoice"?"open":""}>
       <summary>Create test invoice</summary>
@@ -257,8 +263,8 @@ async function loadTronPool(dest) {
           <button class="btn" type="submit">Save windows</button>
         </form>
       </details>
-      ${!view.Current || !open ? `<p class="attention">${!view.Current ? "Tracking paused until the scanner catches up." : pending ? "Sign the message under Receiving addresses to finish connecting." : !slots.length && view.Enrollment ? "Open Receiving addresses to connect a test account." : count("Verify address") ? "Verify a receiving address below to start tracking." : "All receivers are busy or paused."}</p>` :
-        `<details><summary>Track an order</summary>
+      ${!view.Current || !open ? `<p class="attention">${!view.Current ? "Tracking paused until the scanner catches up." : pending ? "Sign the message under Receiving addresses to finish connecting." : !slots.length && view.Enrollment ? "Open Receiving addresses to connect an account." : count("Verify address") ? "Verify a receiving address below to start tracking." : "All receivers are busy or paused."}</p>` :
+        real() ? "" : `<details><summary>Track an order</summary>
           <form data-watch="track" method="post">
           ${field("Order reference","Order","","required maxlength=32 pattern='[A-Za-z0-9][A-Za-z0-9_\\-]{0,31}'")}
           <div class="watch-fields">
@@ -270,7 +276,7 @@ async function loadTronPool(dest) {
           <button class="btn primary" type="submit">Reserve address</button>
           </form>
         </details>`}
-      <small>${view.Mode === "Demo" ? "Local simulation" : esc(poolChains[network].title)} · No real charges or product delivery. Auto refresh pauses while details are open.</small>
+      <small>${view.Mode === "Demo" ? "Local simulation" : esc(poolChains[network].title)} · ${real() ? "Real payments." : "No real charges or product delivery."} Auto refresh pauses while details are open.</small>
       </section>`;
     const verification = s => {
       if (!live) return "";
@@ -281,7 +287,7 @@ async function loadTronPool(dest) {
         ${control("challenge",s.Message ? "New message" : "Verify address",s.Number)}`;
     };
     const enroll = view.Enrollment ? `<div class="watch-receiver">
-      <small>Select a fresh test account in ${walletName()}. Verify the address before using it. Never send mainnet funds.</small>
+      <small>Select a fresh ${real() ? "" : "test "}account in ${walletName()}. Verify the address before using it. ${real() ? "Use it for this network and this store only. 11Pay never asks for its recovery words." : "Never send mainnet funds."}</small>
       ${control("enroll",evm() ? "Connect wallet" : "Connect TronLink")}</div>` : "";
     const inventory = slots.map(s => `<div class="watch-receiver"><div class="between">
       <div><strong>Receiver ${s.Number}</strong><small>${esc(s.State)}</small></div>
@@ -399,10 +405,10 @@ async function loadTronPool(dest) {
           try {
             const approval = await window.tronLink.request({method:"tron_requestAccounts"});
             if (approval?.code !== 200) return toast("Connection was declined.");
-            if (!shasta()) return toast(switchNetwork);
+            if (!rightTron()) return toast(switchNetwork);
             const Candidate = window.tronWeb?.defaultAddress?.base58;
             if (typeof Candidate !== "string" || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(Candidate))
-              return toast("Select a Shasta test account in TronLink first.");
+              return toast("Select an account in TronLink first.");
             if (slots.some(s=>s.Address===Candidate && s.State!=="Pending signature"))
               return toast("This address is already listed. Select another account.");
             if (current() && btn.isConnected) await run({...input,Candidate});
@@ -439,13 +445,13 @@ async function loadTronPool(dest) {
         try {
           const approval = await window.tronLink.request({method:"tron_requestAccounts"});
           if (approval?.code !== 200) return toast("Connection was declined.");
-          if (!shasta()) return toast(switchNetwork);
+          if (!rightTron()) return toast(switchNetwork);
           const wallet = window.tronWeb;
           if (!current() || !btn.isConnected || expired()) return;
           if (wallet?.defaultAddress?.base58 !== receiver.Address)
             return toast("Select the receiving address in TronLink first.");
           const sig = await wallet.trx.signMessageV2(receiver.Message);
-          if (!shasta()) return toast(switchNetwork);
+          if (!rightTron()) return toast(switchNetwork);
           if (typeof sig !== "string" || !/^(0x)?[a-fA-F0-9]{130}$/.test(sig)) throw Error();
           if (current() && btn.isConnected && !expired()) await run({...input, Signature:sig});
         } catch {

@@ -14,7 +14,7 @@ import (
 // Never accept a message or address from the browser. The private provider
 // binds the single-use challenge to the authenticated actor and store.
 func (c *console) receiverMessage(view *poolSnapshot, slot poolReceiver, now int64) string {
-	net := networkNamed(view.Mode)
+	net := c.network(view.Mode)
 	if net == nil || view.Mode == "" || view.Store != c.TronWatchStore || slot.Verified || slot.Deadline <= now || slot.Deadline-now > 300 || len(slot.Challenge) != 32 || slot.Number < 1 || slot.Number > 64 {
 		return ""
 	}
@@ -24,7 +24,11 @@ func (c *console) receiverMessage(view *poolSnapshot, slot poolReceiver, now int
 	if !net.address(slot.Address) {
 		return ""
 	}
-	return fmt.Sprintf("11Pay receiver verification (%s)\nThis message does not authorize a payment.\nOrigin %s\nStore %s\nReceiver %d\nAddress %s\nExpires %s\nNonce %s", strings.TrimSuffix(net.Name, " Testnet")+" testnet", c.Origin, view.Store, slot.Number, slot.Address, time.Unix(slot.Deadline, 0).UTC().Format(time.RFC3339), slot.Challenge)
+	scope := strings.TrimSuffix(net.Name, " Testnet") + " testnet"
+	if net.Live {
+		scope = net.Name + " main network"
+	}
+	return fmt.Sprintf("11Pay receiver verification (%s)\nThis message does not authorize a payment.\nOrigin %s\nStore %s\nReceiver %d\nAddress %s\nExpires %s\nNonce %s", scope, c.Origin, view.Store, slot.Number, slot.Address, time.Unix(slot.Deadline, 0).UTC().Format(time.RFC3339), slot.Challenge)
 }
 
 // TronWeb signMessageV2 and personal_sign (EIP-191) differ in the prefix only.

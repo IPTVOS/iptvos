@@ -33,7 +33,7 @@ func (p *paymentPool) Apply(_ context.Context, store, actor string, in poolComma
 	if p.down {
 		return nil, io.EOF
 	}
-	net := networkNamed(p.network)
+	net := p.net()
 	if in.Action == "view" {
 		p.views++
 		slot := poolReceiver{Number: 1, State: "Available", Address: p.address}
@@ -67,6 +67,13 @@ func (p *paymentPool) Apply(_ context.Context, store, actor string, in poolComma
 		}
 	}
 	return &poolSnapshot{Store: store, Mode: net.Name, Now: p.now().Unix(), Current: !p.stopped, Bills: []testBill{*b}}, nil
+}
+
+func (p *paymentPool) net() *payNetwork {
+	if p.network == "" {
+		return networkNamed(shasta)
+	}
+	return networkNamed(p.network)
 }
 
 type tronRig struct {
@@ -150,7 +157,7 @@ func (x *tronRig) open(order string) string {
 		x.t.Fatal(code, v)
 	}
 	id := v["id"].(string)
-	if v["checkout_url"] != "https://console.example.test/console/shasta.html#"+id || !billLink.MatchString(id) {
+	if v["checkout_url"] != x.s.tronCheckout(id) || !billLink.MatchString(id) {
 		x.t.Fatal(v)
 	}
 	return id
@@ -374,8 +381,8 @@ func TestTronPaymentScope(t *testing.T) {
 		t.Fatal(code, v)
 	}
 	x.s.console.TronPayments = true
-	x.s.console.Network = "mainnet"
+	x.s.console.pool = nil // no monitor belongs to this console
 	if code, _ := x.call("POST", "/v1/payments", x.key, "iptvos:B", order("B")); code != 422 {
-		t.Fatal("mainnet", code)
+		t.Fatal("no monitor", code)
 	}
 }

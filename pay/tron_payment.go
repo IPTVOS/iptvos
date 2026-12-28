@@ -21,7 +21,7 @@ import (
 // and a network. A monitor then watches the chain and decides whether it is
 // paid, or Bitcart does so for BTC and LTC. The names here say TRON because it
 // was the first network, and the journal keeps that key.
-// Testnet only: it follows the same switch as the receiver pool.
+// It follows the same switch as the receiver pool.
 type tronTerms struct {
 	Until    int64      `json:"until"` // a coin can be chosen until then
 	Redirect string     `json:"redirect,omitempty"`
@@ -29,7 +29,7 @@ type tronTerms struct {
 	Upstream string     `json:"upstream,omitempty"` // Bitcart invoice of a BTC or LTC choice
 }
 type tronQuote struct {
-	Network  string `json:"network,omitempty"` // empty means Shasta
+	Network  string `json:"network,omitempty"` // empty means the first one
 	Asset    string `json:"asset"`
 	Expected string `json:"expected,omitempty"`
 	Rate     string `json:"rate,omitempty"` // price of one coin in the payment currency
@@ -54,7 +54,11 @@ func (s *server) tronPayments(st payStore) bool {
 func tronRef(id string) string { return "pay-" + hash("tron/" + id)[:28] }
 
 func (s *server) tronCheckout(id string) string {
-	return s.console.Origin + "/console/shasta.html#" + id
+	page := "shasta.html"
+	if s.console.live() {
+		page = "pay.html"
+	}
+	return s.console.Origin + "/console/" + page + "#" + id
 }
 
 // newTronPayment opens a payment without reserving a receiver. An abandoned
@@ -81,7 +85,7 @@ func (s *server) newTronPayment(st *payStore, k, h, amount, currency, order, red
 // tronBill reads the monitor's invoice, or opens it when quote is given.
 func (s *server) tronBill(ctx context.Context, id string, rec *payRecord, quote *tronQuote) (*poolSnapshot, *testBill, error) {
 	c := s.console
-	if c == nil || c.Network != "testnet" || c.TronWatchStore != rec.Store {
+	if c == nil || c.TronWatchStore != rec.Store {
 		return nil, nil, errUpstream
 	}
 	in := poolCommand{Action: "payment", Order: tronRef(id)}
@@ -92,7 +96,7 @@ func (s *server) tronBill(ctx context.Context, id string, rec *payRecord, quote 
 	if want == nil {
 		return nil, nil, errUpstream
 	}
-	net := networkNamed(want.Network)
+	net := c.network(want.Network)
 	pool, asset := c.poolOf(want.Network), net.asset(want.Asset)
 	if pool == nil || asset == nil {
 		return nil, nil, errUpstream
@@ -421,7 +425,7 @@ func (s *server) tronPage(ctx context.Context, id, network, asset string) (any, 
 // payment lock. The quote is stored first: if the answer is lost, the next
 // request finds the same invoice instead of reserving a second address.
 func (s *server) chooseTron(ctx context.Context, id string, rec *payRecord, st payStore, network, asset string) (*poolSnapshot, *testBill, error) {
-	net := networkNamed(network)
+	net := s.console.network(network)
 	coin := net.asset(asset)
 	if coin == nil || s.console.poolOf(net.Name) == nil {
 		return nil, nil, bad("asset", "Choose one of the offered coins.")
@@ -470,7 +474,7 @@ func (s *server) chooseCoin(ctx context.Context, id string, rec *payRecord, st p
 
 func (c *console) tronChoose(s *server, r *http.Request) (any, error) {
 	var in struct{ Link, Network, Asset string }
-	if !c.TronPayments || c.Network != "testnet" || decodeConsole(r, &in) != nil || !billLink.MatchString(in.Link) || in.Asset == "" {
+	if !c.TronPayments || c.pool == nil || decodeConsole(r, &in) != nil || !billLink.MatchString(in.Link) || in.Asset == "" {
 		return nil, errNotFound
 	}
 	done, ok := c.buyer(in.Link)

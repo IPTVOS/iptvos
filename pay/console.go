@@ -140,7 +140,7 @@ func loadConsole(file string) (*console, error) {
 }
 func (c *console) mount(s *server, m *http.ServeMux) {
 	routes := http.NewServeMux()
-	if c.Network == "testnet" && c.TronWatchStore != "" {
+	if c.pool != nil && c.TronWatchStore != "" {
 		if c.billReaders == nil {
 			c.billReaders = make(chan struct{}, 4)
 		}
@@ -148,6 +148,10 @@ func (c *console) mount(s *server, m *http.ServeMux) {
 			body, err := web.ReadFile("console/" + file)
 			if err != nil {
 				panic(err)
+			}
+			if c.live() {
+				file = strings.Replace(file, "shasta", "pay", 1)
+				body = livePage(body)
 			}
 			routes.HandleFunc("GET /console/"+file, func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", kind)

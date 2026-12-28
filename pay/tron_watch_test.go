@@ -12,8 +12,12 @@ import (
 func TestWatchConfiguration(t *testing.T) {
 	id := "st1111111111111111"
 	c := &console{Network: "mainnet", TronWatchStore: id}
+	if err := c.attachWatch("/data"); err != nil || c.pool.(watchSocket).network != tronMain {
+		t.Fatal("main network", err)
+	}
+	c.Network = "" // neither the live nor the test console
 	if c.attachWatch("/data") == nil {
-		t.Fatal("enabled on mainnet")
+		t.Fatal("no network")
 	}
 	c.Network = "testnet"
 	c.TronWatchStore = "../other"

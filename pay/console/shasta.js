@@ -2,7 +2,9 @@
 const el=id=>document.getElementById(id);
 const link=location.hash.slice(1);
 // A buyer must see the network. The same 0x address exists on several.
-const nets={Shasta:"TRON · Shasta",Sepolia:"Ethereum · Sepolia","BSC Testnet":"BNB Smart Chain · Testnet"};
+const live=document.documentElement.dataset.mainnet==="true";
+const nets=live?{TRON:"TRON (TRC20)",Ethereum:"Ethereum (ERC20)",BSC:"BNB Smart Chain (BEP20)"}:
+  {Shasta:"TRON · Shasta",Sepolia:"Ethereum · Sepolia","BSC Testnet":"BNB Smart Chain · Testnet"};
 const slow="Transfer found. Ethereum confirms it for good in about 15 minutes. Do not send again.";
 const stamp=t=>new Date(t*1000).toLocaleString();
 let timer, busy=false, bill, offset, checked;
@@ -37,7 +39,7 @@ function choose({Bill:b,Merchant,Now,Offers,Price}){
     button.className="btn primary";
     button.textContent=o.Amount?"Pay "+o.Amount+" "+o.Asset:"Pay with "+o.Asset;
     button.onclick=()=>refresh(o);
-    const title=nets[o.Network]||"Bitcoin and Litecoin · Test network";
+    const title=nets[o.Network]||(live?"Bitcoin and Litecoin":"Bitcoin and Litecoin · Test network");
     if(!groups.has(title)) groups.set(title,[]);
     groups.get(title).push(button);
   }
@@ -57,7 +59,7 @@ function render(view){
   const {Bill:b,Current,Merchant,Now,Price,Redirect}=view;
   if(Price){
     for(const id of ["delivery","delivery-label"]) el(id).hidden=true;
-    el("scope").textContent="11Pay on test networks · No real money.";
+    el("scope").textContent=live?"Payment page by 11Pay":"11Pay on test networks · No real money.";
     el("back").hidden=!Redirect;
     if(Redirect && /^https?:/.test(Redirect)) el("shop").href=Redirect;
   }
@@ -75,7 +77,7 @@ function render(view){
     Received:"Exact transfer received. Verifying payment. Do not send again.",
     Monitoring:"Payment time is over. We are checking finalized blocks. Do not send funds.",
     Review:"Contact the merchant for review. Do not send more funds.",
-    Paid:"Payment verified. Your test receipt is ready.",
+    Paid:live?"Payment verified. Thank you.":"Payment verified. Your test receipt is ready.",
     Expired:"This invoice has expired. Ask for a new invoice."
   };
   const net=nets[b.Network], coin=b.Network==="Bitcart";
@@ -86,7 +88,7 @@ function render(view){
     messages.Monitoring="Payment time is over. We are checking the network. Do not send funds.";
     messages.Received="Payment found. Waiting for network confirmations. Do not send again.";
   }
-  if(b.Seen) messages.Waiting=messages.Pending=messages.Monitoring=b.Network==="Sepolia"?slow:"Transfer found. Waiting for the network. Do not send again.";
+  if(b.Seen) messages.Waiting=messages.Pending=messages.Monitoring=["Sepolia","Ethereum"].includes(b.Network)?slow:"Transfer found. Waiting for the network. Do not send again.";
   const active=["Waiting","Pending","Monitoring","Received"].includes(b.State);
   const topUp=b.State==="Pending" && b.Exception==="Underpayment" && b.Due && b.Address && Current;
   const excess=b.State==="Paid" && b.Exception==="Overpayment";
@@ -95,7 +97,7 @@ function render(view){
   if(late) messages.Expired="Payment arrived late. Contact the merchant. Do not send again.";
   if(excess) messages.Paid="Payment verified. Contact the merchant about the excess. No more funds are due.";
   if(b.State==="Pending" && !topUp && !b.Seen) messages.Pending="Balance unavailable. Do not send funds.";
-  const states={Waiting:"Pending",Received:"Processing",Paid:"Paid · Test",Review:"Needs review",Monitoring:"Expired"};
+  const states={Waiting:"Pending",Received:"Processing",Paid:live?"Paid":"Paid · Test",Review:"Needs review",Monitoring:"Expired"};
   const status=b.Seen && active ? "Confirming" : states[b.State] || b.State;
   el("total-label").hidden=el("total").hidden=!topUp;
   el("extra-label").hidden=el("extra").hidden=!excess;
@@ -107,7 +109,7 @@ function render(view){
     state:status+(b.Exception?" · "+b.Exception:""),received:b.State==="Review"||late?"Under review":b.Received+" "+b.Asset,
     expires:stamp(b.Delivered || b.Expires),until:stamp(b.Until),delivery:b.Delivered?"Simulated once":"None",
     network:net?"Only send on "+net:"",
-    contract:!net||b.Network==="Shasta"?(coin?"Test "+b.Asset+" only":b.Contract?"Shasta TRC20 · "+b.Contract:"Native TRX · Shasta"):
+    contract:!net||b.Network==="Shasta"?(coin?(live?"Send "+b.Asset+" only":"Test "+b.Asset+" only"):b.Contract?"Shasta TRC20 · "+b.Contract:"Native TRX · Shasta"):
       b.Contract?b.Asset+" contract · "+b.Contract:"Native "+b.Asset,
     help:!Current&&active?"Scanner delayed. Do not send funds.":messages[b.State],
     "bill-note":"Checked "+new Date().toLocaleTimeString()+(active?" · Auto refresh every 8 seconds":"")};

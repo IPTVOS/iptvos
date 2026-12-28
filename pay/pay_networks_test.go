@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -285,9 +286,15 @@ func TestWatchNetworksConfiguration(t *testing.T) {
 			t.Fatal(c, err)
 		}
 	}
-	con := console{Network: "mainnet", TronWatchStore: st, WatchNetworks: []string{"Sepolia"}}
-	if con.attachWatch("") == nil {
-		t.Fatal("mainnet")
+	for _, c := range []struct {
+		network string
+		names   []string
+		ok      bool
+	}{{"mainnet", []string{"Ethereum", "BSC"}, true}, {"mainnet", []string{"Sepolia"}, false}, {"mainnet", []string{"TRON"}, false}, {"mainnet", []string{"Ethereum", "BSC Testnet"}, false}, {"", nil, false}} {
+		con := console{Network: c.network, TronWatchStore: st, WatchNetworks: c.names}
+		if err := con.attachWatch(t.TempDir()); (err == nil) != c.ok {
+			t.Fatal(c, err)
+		}
 	}
 }
 
@@ -297,8 +304,16 @@ func TestPinnedContractsMatchMonitor(t *testing.T) {
 	if err != nil {
 		t.Skip("the monitor is in another repository")
 	}
+	tron, err := os.ReadFile(filepath.Join("..", "..", "notes", "lab", "tron_pool", "watch.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, n := range payNetworks {
 		if !n.EVM {
+			_, part, ok := strings.Cut(string(tron), `"`+n.Name+`": (`)
+			if part, _, _ = strings.Cut(part, ")"); !ok || !strings.Contains(part, `"`+n.asset("USDT").Contract+`"`) {
+				t.Fatal(n.Name)
+			}
 			continue
 		}
 		_, part, ok := strings.Cut(string(raw), `"`+n.Name+`": dict(`)
@@ -415,5 +430,109 @@ func TestBuyersDoNotBlockEachOther(t *testing.T) {
 	}
 	if x.asked-before != 1 {
 		t.Fatal("price requests", x.asked-before)
+	}
+}
+
+// newLiveRig is the same store on the main networks.
+func newLiveRig(t *testing.T) (*tronRig, map[string]*paymentPool) {
+	x, _ := newChoiceRig(t)
+	c := x.s.console
+	c.Network, c.pools = "mainnet", map[string]tronPool{}
+	pools := map[string]*paymentPool{}
+	for _, name := range []string{tronMain, "Ethereum", "BSC"} {
+		pools[name] = &paymentPool{now: x.s.now, bills: map[string]*testBill{}, network: name}
+		c.pools[name] = pools[name]
+	}
+	c.pool = pools[tronMain]
+	delete(c.pools, tronMain)
+	x.b.h = x.s.handler()
+	return x, pools
+}
+
+func TestMainNetworksPayment(t *testing.T) {
+	x, pools := newLiveRig(t)
+	id := x.open("A")
+	want := "TRON/USDT 14.71, TRON/TRX 50.00, Ethereum/USDT 14.71, Ethereum/USDC 13.45, Ethereum/ETH 0.00845, " +
+		"BSC/USDT 14.71, BSC/USDC 13.45, BSC/BNB 0.0288, Bitcart/BTC , Bitcart/LTC "
+	if got := x.offers(id); got != want {
+		t.Fatal(got)
+	}
+	if link := x.s.tronCheckout(id); !strings.HasSuffix(link, "/console/pay.html#"+id) {
+		t.Fatal(link)
+	}
+	// Test networks do not exist here.
+	for _, name := range []string{shasta, "Sepolia", "BSC Testnet"} {
+		x.pick(id, name, "USDT", 422)
+	}
+	for i, c := range []struct{ network, asset, contract string }{
+		{tronMain, "USDT", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"}, {"Ethereum", "USDT", "0xdac17f958d2ee523a2206206994597c13d831ec7"},
+		{"BSC", "USDC", "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d"}, {"BSC", "BNB", ""},
+	} {
+		id := x.open(fmt.Sprint("L", i))
+		if b := x.pick(id, c.network, c.asset, 200); b["Network"] != c.network || b["Contract"] != c.contract {
+			t.Fatal(b)
+		}
+		bill := pools[c.network].bills[tronRef(id)]
+		bill.State, bill.Received, bill.Transfers = "Paid", bill.Expected, []string{strings.Repeat("a", 64)}
+		x.want(id, "paid", "12.50")
+	}
+	// A quote of a test network never settles on a live console.
+	var rec payRecord
+	x.s.j.get("pay/"+id, &rec)
+	for _, name := range []string{shasta, "Sepolia"} {
+		rec.Tron.Quote = &tronQuote{Network: name, Asset: "USDT", Expected: "14.71", At: 1}
+		if err := x.s.j.put("pay/"+id, rec); err != nil {
+			t.Fatal(err)
+		}
+		if code, _ := x.call("GET", "/v1/payments/"+id, x.key, "", nil); code != 502 {
+			t.Fatal(name, code)
+		}
+	}
+}
+
+func TestMainNetworksPages(t *testing.T) {
+	x, _ := newLiveRig(t)
+	get := func(file string) (int, string) {
+		w := httptest.NewRecorder()
+		x.b.h.ServeHTTP(w, httptest.NewRequest("GET", "https://console.example.test/console/"+file, nil))
+		return w.Code, w.Body.String()
+	}
+	code, page := get("pay.html")
+	if code != 200 || !strings.Contains(page, `data-mainnet="true"`) || !strings.Contains(page, `src="pay.js"`) || strings.Contains(strings.ToLower(page), "test network") ||
+		strings.Contains(page, "Test ") || strings.Contains(page, "test tokens") || strings.Contains(page, "mainnet funds") {
+		t.Fatal(code, page)
+	}
+	if code, _ := get("pay.js"); code != 200 {
+		t.Fatal(code)
+	}
+	if code, _ := get("shasta.html"); code != 404 {
+		t.Fatal(code)
+	}
+	x.b.call("test-invoice", map[string]string{"Link": strings.Repeat("c", 48)}, 404)
+	c := x.s.console
+	message := c.receiverMessage(&poolSnapshot{Mode: "BSC", Store: c.TronWatchStore},
+		poolReceiver{Number: 1, Address: "0x" + strings.Repeat("1", 40), Deadline: 1300, Challenge: "00112233445566778899aabbccddeeff"}, 1000)
+	if !strings.Contains(message, "(BSC main network)") {
+		t.Fatal(message)
+	}
+	// A proof made for a test network is worthless here.
+	if c.receiverMessage(&poolSnapshot{Mode: "BSC Testnet", Store: c.TronWatchStore},
+		poolReceiver{Number: 1, Address: "0x" + strings.Repeat("1", 40), Deadline: 1300, Challenge: "00112233445566778899aabbccddeeff"}, 1000) != "" {
+		t.Fatal("test proof")
+	}
+}
+
+func TestMainNetworksRefuseTestInvoices(t *testing.T) {
+	x, pools := newLiveRig(t)
+	c := x.s.console
+	code := token(32)
+	c.Users[0].Digest = hash(code)
+	x.b.call("login", map[string]string{"name": c.Users[0].Name, "code": code}, 200)
+	x.b.store = c.Users[0].Store
+	for _, action := range []string{"invoice", "quickInvoice", "track"} {
+		x.b.call("pool-change", poolCommand{Action: action, Revision: 1, Order: "A1", Asset: "TRX", Expected: "5"}, 422)
+	}
+	if len(pools[tronMain].bills) != 0 {
+		t.Fatal("reserved")
 	}
 }

@@ -138,7 +138,7 @@ function login() {
  <div class="second" hidden><label>Verification code<input name="otp" autocomplete="one-time-code" maxlength="16" placeholder="Authenticator or recovery code"></label></div>
  <p class="hint">First sign-in? Use your private access code, then set a password in Account.</p>
  <p role="alert" class="error"></p><button class="btn primary">Sign in ${icon("exit")}</button></form><div id="access-options" class="row actions"></div>
- ${live ? message("Real payments", "This workspace uses Bitcoin and Litecoin mainnet. Never share your recovery phrase or private key.", "warn") : message("Test network only", "Use test BTC or LTC. Never enter a wallet recovery phrase or private key.")}</main>
+ ${live ? message("Real payments", "This workspace takes real payments on the main networks. Never share your recovery phrase or private key.", "warn") : message("Test network only", "Use test BTC or LTC. Never enter a wallet recovery phrase or private key.")}</main>
  <section class="art"><div><svg viewBox="0 0 500 320" aria-hidden="true"><defs>
  <linearGradient id="glass" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".34"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
  <linearGradient id="card" x2="0.3" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#dce9ff"/></linearGradient></defs>

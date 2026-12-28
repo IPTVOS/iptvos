@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ type payNetwork struct {
 	Name   string // the monitor's mode, also stored with a quote
 	Dir    string // folder of the monitor's socket
 	EVM    bool
+	Live   bool // real money, only with the main network console
 	Assets []payAsset
 }
 type payAsset struct {
@@ -30,12 +32,13 @@ type payAsset struct {
 }
 
 const (
-	shasta = "Shasta"
+	shasta   = "Shasta"
+	tronMain = "TRON"
 	// BTC and LTC are watched by Bitcart, which makes one address per invoice.
 	viaBitcart = "Bitcart"
 )
 
-// Test networks only. A main network needs its own reviewed change.
+// An installation serves either the test networks or the main ones, never both.
 var payNetworks = []payNetwork{
 	{Name: shasta, Dir: "tron-watch", Assets: []payAsset{
 		{"USDT", "TRC20", "TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs", 2}, {"TRX", "TRX", "", 2}}},
@@ -45,13 +48,40 @@ var payNetworks = []payNetwork{
 	{Name: "BSC Testnet", Dir: "bsc-watch", EVM: true, Assets: []payAsset{
 		{"USDT", "USDT", "0x337610d27c682e347c9cd60bd4b3b107c9d34ddd", 2},
 		{"USDC", "USDC", "0x64544969ed7ebf5f083679233325356ebe738930", 2}, {"BNB", "BNB", "", 4}}},
+	{Name: tronMain, Dir: "tron-watch", Live: true, Assets: []payAsset{
+		{"USDT", "TRC20", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", 2}, {"TRX", "TRX", "", 2}}},
+	{Name: "Ethereum", Dir: "eth-watch", EVM: true, Live: true, Assets: []payAsset{
+		{"USDT", "USDT", "0xdac17f958d2ee523a2206206994597c13d831ec7", 2},
+		{"USDC", "USDC", "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", 2}, {"ETH", "ETH", "", 5}}},
+	{Name: "BSC", Dir: "bsc-watch", EVM: true, Live: true, Assets: []payAsset{
+		{"USDT", "USDT", "0x55d398326f99059ff775485246999027b3197955", 2},
+		{"USDC", "USDC", "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d", 2}, {"BNB", "BNB", "", 4}}},
 }
 
-// networkNamed treats a quote without a network as Shasta, the first one.
-func networkNamed(name string) *payNetwork {
-	if name == "" {
-		name = shasta
+func (c *console) live() bool { return c.Network == "mainnet" }
+
+// firstNetwork is the TRON network of this installation. Its name may be left
+// out, as in the records from before there was a second one.
+func (c *console) firstNetwork() string {
+	if c.live() {
+		return tronMain
 	}
+	return shasta
+}
+
+// network finds one of this installation's networks. A test network does not
+// exist for a live console, and the other way round.
+func (c *console) network(name string) *payNetwork {
+	if name == "" {
+		name = c.firstNetwork()
+	}
+	if n := networkNamed(name); n != nil && n.Live == c.live() {
+		return n
+	}
+	return nil
+}
+
+func networkNamed(name string) *payNetwork {
 	for i := range payNetworks {
 		if payNetworks[i].Name == name {
 			return &payNetworks[i]
@@ -98,7 +128,7 @@ func (n *payNetwork) address(raw string) bool {
 }
 
 func (c *console) poolOf(network string) tronPool {
-	if network == "" || network == shasta {
+	if network == "" || network == c.firstNetwork() {
 		return c.pool
 	}
 	return c.pools[network]
@@ -106,8 +136,8 @@ func (c *console) poolOf(network string) tronPool {
 
 func (c *console) attachPools(dir string) error {
 	for _, name := range c.WatchNetworks {
-		n := networkNamed(name)
-		if n == nil || name == "" || name == shasta || c.pools[name] != nil || c.TronWatchStore == "" {
+		n := c.network(name)
+		if n == nil || name == "" || name == c.firstNetwork() || c.pools[name] != nil || c.TronWatchStore == "" {
 			return errors.New("invalid WatchNetworks")
 		}
 		if c.pools == nil {
@@ -121,7 +151,7 @@ func (c *console) attachPools(dir string) error {
 func (c *console) networks() []string {
 	var out []string
 	for _, n := range payNetworks {
-		if c.poolOf(n.Name) != nil {
+		if n.Live == c.live() && c.poolOf(n.Name) != nil {
 			out = append(out, n.Name)
 		}
 	}
@@ -354,4 +384,20 @@ func remaining(want, got string) string {
 		return ""
 	}
 	return strings.TrimRight(strings.TrimRight(new(big.Rat).Sub(w, g).FloatString(8), "0"), ".")
+}
+
+// livePage turns the buyer's page of the test networks into the one for real
+// payments. The script reads the attribute for its own texts.
+func livePage(body []byte) []byte {
+	for _, x := range [][2]string{
+		{"<html ", `<html data-mainnet="true" `}, {"shasta.js", "pay.js"},
+		{"<title>Test invoice", "<title>Payment"},
+		{`<strong class="pill">Test network</strong>`, ""},
+		{"Use test tokens only. Never send mainnet funds.", "Send only the coin and the network shown here. Other transfers can be lost."},
+		{"11Pay test invoice · No real purchase or delivery.", "Payment page by 11Pay"},
+		{"Test delivery", "Delivery"},
+	} {
+		body = bytes.ReplaceAll(body, []byte(x[0]), []byte(x[1]))
+	}
+	return body
 }

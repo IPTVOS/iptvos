@@ -34,10 +34,10 @@ func (c *console) attachWatch(dir string) error {
 	if c.TronWatchStore == "" {
 		return c.attachPools(dir)
 	}
-	if c.Network != "testnet" || !regexp.MustCompile(`^st[0-9a-f]{16}$`).MatchString(c.TronWatchStore) {
+	if c.Network != "testnet" && !c.live() || !regexp.MustCompile(`^st[0-9a-f]{16}$`).MatchString(c.TronWatchStore) {
 		return errNotFound
 	}
-	c.pool = watchSocket{filepath.Join(dir, "tron-watch", "service.sock"), c.TronWatchStore, shasta}
+	c.pool = watchSocket{filepath.Join(dir, "tron-watch", "service.sock"), c.TronWatchStore, c.firstNetwork()}
 	return c.attachPools(dir)
 }
 func (w watchSocket) Apply(ctx context.Context, store, actor string, in poolCommand) (*poolSnapshot, error) {

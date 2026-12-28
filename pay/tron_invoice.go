@@ -40,7 +40,7 @@ var billLink = regexp.MustCompile(`^[0-9a-f]{48}$`)
 // an order ID, amount, store, or chain observation from this endpoint.
 func (c *console) testInvoice(s *server, r *http.Request) (any, error) {
 	var in struct{ Link string }
-	if c.Network != "testnet" || c.TronWatchStore == "" || decodeConsole(r, &in) != nil || !billLink.MatchString(in.Link) {
+	if c.pool == nil || c.TronWatchStore == "" || decodeConsole(r, &in) != nil || !billLink.MatchString(in.Link) {
 		return nil, errNotFound
 	}
 	if s.j.get("pay/"+in.Link, &payRecord{}) {
@@ -50,6 +50,9 @@ func (c *console) testInvoice(s *server, r *http.Request) (any, error) {
 		}
 		defer done()
 		return s.tronPage(r.Context(), in.Link, "", "")
+	}
+	if c.live() {
+		return nil, errNotFound // no test invoices with real money
 	}
 	done, ok := c.reader()
 	if !ok {
