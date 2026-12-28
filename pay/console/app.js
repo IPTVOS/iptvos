@@ -276,9 +276,7 @@ function wallets() {
       const existing = account().wallets.find((w) => w.coin === c);
       return `<section class="card pad"><div class="between"><div class="row"><span class="coin ${c}">${c === "BTC" ? "₿" : "Ł"}</span><h2>${c === "BTC" ? "Bitcoin" : "Litecoin"}</h2></div>${pill(existing ? "active" : "not linked")}</div>${line("Network", c + " " + network)}${line("Key fingerprint", existing?.fingerprint || "—")}<div class="actions">${existing || data.walletPending?.coin === c ? rotationAction(c) : data.walletPending ? "Wallet change pending" : account().paused ? "Store paused" : button("add", "Connect " + c + " wallet", "btn", c)}</div></section>`;
     })
-    .join(
-      "",
-    )}</div>${live ? message("Connect a dedicated wallet you control", "Use a fresh account for each coin. Its extended public key reveals address history. Verify the first checkout address in your receiving wallet before paying.", "warn") : message("Only connect a test wallet you control", "Use an extended public key from a dedicated testnet wallet. It reveals address history. Never use a mainnet wallet, recovery phrase or private key.", "warn")}`;
+    .join("")}${poolCards()}</div><div id="wallet-pool"></div>${live ? message("Connect a dedicated wallet you control", "Use a fresh account for each network. An extended public key reveals address history. Never enter a recovery phrase or private key. Verify the first checkout address in your receiving wallet before paying.", "warn") : message("Only connect a test wallet you control", "Use an extended public key from a dedicated testnet wallet. It reveals address history. Never use a mainnet wallet, recovery phrase or private key.", "warn")}`;
 }
 function setup() {
   document.title = "Create store · 11Pay Mainnet";
@@ -412,6 +410,9 @@ document.addEventListener("click", async (e) => {
     if (basketAction(action, id)) return;
     if (await workspaceAction(action, id)) return;
     switch (action) {
+      case "wallet-pool":
+        await openPoolWallet(id);
+        break;
       case "jump":
         jumpToPage();
         break;

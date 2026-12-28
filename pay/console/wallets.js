@@ -159,12 +159,46 @@ const poolChains = {
   Ethereum: { title:"Ethereum", live:true, chain:"0x1", assets:["USDT","USDC","ETH"] },
   BSC: { title:"BNB Smart Chain", live:true, chain:"0x38", assets:["USDT","USDC","BNB"] },
 };
-async function loadTronPool(dest) {
+// TRON, Ethereum and BNB Smart Chain use a few fixed addresses instead of an
+// extended public key. The owner still finds every wallet on one page.
+const poolNetworks = () => data.tronPool && !staff() ? (data.poolNetworks || ["Shasta"]).filter(n => poolChains[n]) : [];
+function poolCards() {
+  return poolNetworks().map(n => {
+    const { title, chain, assets } = poolChains[n];
+    const native = assets.at(-1);
+    return `<section class="card pad" data-pool-card="${esc(n)}"><div class="between"><div class="row"><span class="coin ${native}">${chain ? native==="ETH" ? "Ξ" : "B" : icon("tron",18)}</span><h2>${esc(title)}</h2></div><span class="pool-state">${pill("checking")}</span></div>
+      ${line("Coins", (chain ? assets : ["USDT",...assets]).join(" · "))}
+      <div class="between line"><span class="muted">Receiving addresses</span><strong class="pool-ready">—</strong></div>
+      <div class="actions">${button("wallet-pool","Checking…","btn",n)}</div></section>`;
+  }).join("");
+}
+function paintPoolCard(n, view) {
+  const card = [...document.querySelectorAll("[data-pool-card]")].find(c => c.dataset.poolCard === n);
+  if (!card) return;
+  const slots = view?.Slots || [], ready = slots.filter(s => s.Verified);
+  card.querySelector(".pool-state").innerHTML = pill(!view ? "unavailable" : !ready.length ? "not linked" : view.Current ? "active" : "delayed");
+  card.querySelector(".pool-ready").textContent = !view ? "—" : ready.length ? ready.length + " verified" : "None";
+  card.querySelector("button").textContent = ready.length || !view ? "Manage addresses" : "Connect wallet";
+}
+async function loadPoolCards() {
+  const store = account()?.id;
+  await Promise.all(poolNetworks().map(async n => {
+    const view = await api("pool-view", {Action:"view",Network:n}, store).catch(() => null);
+    if (account()?.id === store) paintPoolCard(n, view);
+  }));
+}
+function openPoolWallet(n) {
+  const dest = $("#wallet-pool");
+  if (!dest) return;
+  dest.innerHTML = '<div class="pool-wallet" aria-live="polite"></div>';
+  return loadTronPool(dest.firstChild, n).then(() => dest.scrollIntoView({block:"nearest"}));
+}
+async function loadTronPool(dest, only) {
   if (!dest || !data.tronPool || !account()) return;
   const store = account().id;
   const current = () => dest.isConnected && account()?.id === store;
   let busy = false;
-  const networks = (data.poolNetworks || ["Shasta"]).filter(n => poolChains[n]);
+  const networks = only ? [only] : (data.poolNetworks || ["Shasta"]).filter(n => poolChains[n]);
   let network = networks[0] || "Shasta";
   const evm = () => poolChains[network].chain;
   const real = () => poolChains[network].live;
@@ -293,7 +327,11 @@ async function loadTronPool(dest) {
       <div><strong>Receiver ${s.Number}</strong><small>${esc(s.State)}</small></div>
       ${s.Verified && s.State !== "Paused" ? control("pause","Pause",s.Number) : s.State === "Paused" ? control("resume","Resume",s.Number) : ""}
       </div>${verification(s)}</div>`).join("");
-    dest.innerHTML = header + `<div class="pool-columns watch-layout">
+    if (only) {
+      paintPoolCard(only, view);
+      dest.innerHTML = `<section class="card pad watch-inventory"><div class="between"><h2>${esc(poolChains[only].title)} addresses</h2>${control("view","Refresh")}</div>
+        <small>Each open invoice keeps one address for up to ${view.Minutes+view.Grace} minutes. More addresses let more buyers pay at the same time.</small>${enroll}${inventory}</section>`;
+    } else dest.innerHTML = header + `<div class="pool-columns watch-layout">
       <div>${invoiceList}<section class="card pad"><h2>Payment tracking</h2><small>Latest 200 entries · Each transfer is shown separately.</small>
         <div class="watch-fields"><input type="search" aria-label="Search payments" placeholder="Order or transfer" value="${esc(search)}">
           <select aria-label="Payment status">${["All","Review","Waiting","Observed","Expired","Dust","Flagged"].map(s => `<option ${filter===s?"selected":""}>${s}</option>`).join("")}</select></div>
@@ -326,7 +364,7 @@ async function loadTronPool(dest) {
         catch {toast("Use Open checkout to copy the URL.");}
       };
     }
-    const list = dest.querySelector(".watch-list");
+    const list = only ? document.createElement("div") : dest.querySelector(".watch-list");
     function draw() {
       const filtered = rows.filter(r => (filter==="All" || filter===r.State ||
         (filter==="Review" && review(r)) || (filter==="Waiting" && waiting(r)) ||
@@ -349,8 +387,10 @@ async function loadTronPool(dest) {
       }
     }
     draw();
-    dest.querySelector("input[type=search]").oninput = e => {search=e.target.value;draw();};
-    dest.querySelector("select[aria-label]").onchange = e => {filter=e.target.value;draw();};
+    if (!only) {
+      dest.querySelector("input[type=search]").oninput = e => {search=e.target.value;draw();};
+      dest.querySelector("select[aria-label]").onchange = e => {filter=e.target.value;draw();};
+    }
     for (const form of dest.querySelectorAll("form[data-watch]")) {
       form.onsubmit = e => {
         e.preventDefault();
@@ -469,6 +509,7 @@ async function loadTronPool(dest) {
         else run();
       },30000);
     }
+    if (only) return;
     dest.querySelector("#watch-auto").onchange=e=>{auto=e.target.checked;schedule();};
     schedule();
   }

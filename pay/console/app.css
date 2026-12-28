@@ -1283,14 +1283,14 @@ table.recovery-counts {
 }
 #settings [hidden], .demo-invoice [hidden] {display:none}
 
-#tron-pool .pool-bar { gap: 12px; margin-bottom: 14px; }
+:is(#tron-pool, .pool-wallet) .pool-bar { gap: 12px; margin-bottom: 14px; }
 .pool-counts, .pool-columns { display: grid; gap: 16px; }
 .pool-counts { grid-template-columns: repeat(3, 1fr); padding: 18px; margin-bottom: 16px; }
 .pool-counts strong { display: block; font-size: 24px; letter-spacing: -.04em; }
 .pool-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: start; }
-#tron-pool .ready { color: var(--green); }
-#tron-pool .attention { color: var(--gold); }
-#tron-pool small { display: block; }
+:is(#tron-pool, .pool-wallet) .ready { color: var(--green); }
+:is(#tron-pool, .pool-wallet) .attention { color: var(--gold); }
+:is(#tron-pool, .pool-wallet) small { display: block; }
 .pool-case, .pool-slot, .pool-match, .pool-foot { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .pool-case { margin-top: 14px; padding-top: 16px; }
 .pool-case h2 { font-size: 22px; letter-spacing: -.04em; margin: 12px 0 2px; }
@@ -1311,7 +1311,7 @@ table.recovery-counts {
   .pool-counts strong { font-size: 20px; }
   .pool-slot { font-size: 13px; grid-template-columns: 1fr 1.1fr 66px; }
   .pool-slot small { font-size: 11px; }
-  #tron-pool .pad { padding: 13px; }
+  :is(#tron-pool, .pool-wallet) .pad { padding: 13px; }
 }
 .pool-confirm, .pool-case .pool-locked, .pool-history { margin-top: 16px; }
 .pool-confirm summary { cursor: pointer; font-weight: 600; padding-block: 10px; }
@@ -1339,7 +1339,7 @@ table.recovery-counts {
   .watch-layout { grid-template-columns: minmax(0,1fr); }
   .watch-layout .watch-controls { grid-row: 1; }
 }
-#tron-pool .pool-bar label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+:is(#tron-pool, .pool-wallet) .pool-bar label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
 #watch-auto { height: 16px; width: 16px; padding: 0; margin: 0; }
 .watch-settings form > small { margin-bottom: 12px; }
 .watch-layout .watch-entry > summary { color: var(--ink); }
@@ -1444,3 +1444,7 @@ table.recovery-counts {
 .test-bills article .row { margin-top: 10px; }
 @media print { .test-buyer button, .test-buyer #bill-note, .test-buyer #destination { display:none; } }
 .pool-networks { margin-bottom: 16px; }
+.ETH { background: #5b6fc7; }
+.BNB { background: #b98509; }
+.TRX { background: #d61e41; }
+.pool-wallet { margin-bottom: 18px; }
