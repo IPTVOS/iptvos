@@ -74,8 +74,6 @@ Befehlszeile. Sie brauchen ein laufendes Panel: Läuft es nicht, sagen sie
 | `iptvos maintenance extend <id> <minuten>` | verschiebt sein Ende |
 | `iptvos maintenance cancel <id>` | sagt ein Fenster ab, bevor es begonnen hat |
 | `iptvos status-page on\|off\|status` | die öffentliche Statusseite; `status` listet die Komponenten mit ihrem öffentlichen Zustand und der letzten Prüfung |
-| `iptvos btcpay status` | die noch offenen BTCPay-Bestellungen aller Stores (bevor BTCPay abgeschaltet wird) |
-| `iptvos btcpay pause\|resume` | hält neue BTCPay-Bestellungen an oder erlaubt sie wieder; offene Bestellungen bleiben unberührt |
 | `iptvos backup now` | ein verschlüsseltes Backup jetzt (braucht die Passphrase aus Wartung › Backups) |
 | `iptvos backup list` | der Zeitplan, ob eine Passphrase gesetzt ist, die Backups mit Datum und Größe |
 | `iptvos restore <backup> [--force]` | Kapitel [Backups & Updates](./backups-und-updates.md) |

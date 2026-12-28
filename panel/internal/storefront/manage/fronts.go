@@ -420,7 +420,7 @@ func (s *Service) remove(w http.ResponseWriter, r *http.Request) {
 }
 
 // payment reports whether the owner of a storefront can be paid there: a
-// connected 11Pay or BTCPay store or manual payment (of the methods the storefront
+// connected 11Pay store or manual payment (of the methods the storefront
 // takes), and – a reseller – selling through storefronts switched on. A
 // storefront that sells through another shop needs neither.
 func (s *Service) payment(ctx context.Context, f *store.Storefront) (bool, string) {
@@ -428,8 +428,8 @@ func (s *Service) payment(ctx context.Context, f *store.Storefront) (bool, strin
 		return true, ""
 	}
 	o := s.bill.OfferIn(ctx, f)
-	if !o.Pay11 && !o.BTCPay && !o.Manual {
-		return false, "no payment method is set up: connect 11Pay, BTCPay or allow manual payment"
+	if !o.Pay11 && !o.Manual {
+		return false, "no payment method is set up: connect 11Pay or allow manual payment"
 	}
 	if f.OwnerID != nil {
 		cfg, err := s.st.SellerBillingConfig(ctx, *f.OwnerID)

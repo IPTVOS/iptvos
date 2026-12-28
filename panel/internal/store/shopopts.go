@@ -63,7 +63,7 @@ func (s *Store) SaveShopOptions(ctx context.Context, o ShopOptions) error {
 // between the two moments, not written to yet.
 func (s *Store) OrdersToRecover(ctx context.Context, newerThan, olderThan time.Time) ([]Order, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+orderCols+orderFrom+`
-		WHERE o.status = 'pending' AND o.recovery_sent_at IS NULL AND o.email <> '' AND o.kind IN ('line', 'renew')
+		WHERE o.status = 'pending' AND o.method <> 'btcpay' AND o.recovery_sent_at IS NULL AND o.email <> '' AND o.kind IN ('line', 'renew')
 		AND o.created_at > $1 AND o.created_at < $2 ORDER BY o.id LIMIT 50`, newerThan, olderThan)
 	if err != nil {
 		return nil, err

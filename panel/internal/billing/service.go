@@ -1,9 +1,9 @@
-// Package billing takes payments through BTCPay Server: resellers buy credit
+// Package billing takes payments through 11Pay or by hand: resellers buy credit
 // packs, customers of the operator's own lines renew them in the customer
 // area, and new customers buy a line in the shop.
 //
-// Every payment is an order with a BTCPay invoice. An order is delivered
-// exactly once, in one database transaction, when BTCPay reports the invoice
+// Every payment is an order; one paid through 11Pay has an invoice there. An
+// order is delivered exactly once, in one database transaction, when 11Pay reports the invoice
 // as settled – through the webhook, or the check that runs every minute and
 // whenever the buyer looks at the order (so payments also arrive without a
 // public webhook URL). Amounts are always taken from the panel's prices,
@@ -14,9 +14,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -52,15 +51,12 @@ var (
 )
 
 // Pay is how the buyer wants to pay: a coupon code (optional) and the
-// method ("btcpay" or "manual"; "" = btcpay when set up, else manual).
+// method ("11pay" or "manual"; "" = 11pay when set up, else manual).
 type Pay struct {
 	UseRewards bool   // pay part of the order from the customer's reward balance
 	Coupon     string `json:"coupon"`
 	Method     string `json:"method"`
 }
-
-// WebhookPath is where BTCPay delivers invoice events.
-const WebhookPath = "/api/billing/btcpay/webhook"
 
 type Service struct {
 	tpl    *mailtpl.Service // the customer e-mails as templates (nil: the plain texts)
@@ -74,9 +70,8 @@ type Service struct {
 	notify *notify.Service
 	hooks  *webhooks.Service
 
-	publicURL string // https://panel.example.com (webhook, links in mails)
-	hc        *http.Client
-	sellerHC  *http.Client // resellers' BTCPay: no private addresses, no redirects
+	publicURL string       // https://panel.example.com (webhook, links in mails)
+	hc        *http.Client // payment servers: no private addresses, no redirects
 
 	checked sync.Map // order id -> last check (unix seconds), throttles checks on page polls
 
@@ -93,8 +88,7 @@ func (s *Service) SetEmailCheck(f func(ctx context.Context, email string) error)
 func New(st *store.Store, c *cache.Cache, box *secure.Box, set *settings.Service, b *i18n.Bundle, log *i18n.Logger,
 	mail *mailer.Mailer, publicURL string) *Service {
 	return &Service{st: st, c: c, box: box, set: set, b: b, log: log, mail: mail,
-		publicURL: strings.TrimRight(publicURL, "/"), hc: newHTTPClient(),
-		sellerHC: webhooks.GuardedClient(20 * time.Second)}
+		publicURL: strings.TrimRight(publicURL, "/"), hc: webhooks.GuardedClient(20 * time.Second)}
 }
 
 // serverName is the panel's name (Settings › General).
@@ -120,20 +114,6 @@ func OrderData(o *store.Order) map[string]any {
 	}
 }
 
-// WebhookURL is the address BTCPay calls ("" without a public https URL).
-func (s *Service) WebhookURL() string { return s.WebhookURLFor(nil) }
-
-// WebhookURLFor is the webhook address of a seller's store (nil = the operator).
-func (s *Service) WebhookURLFor(seller *int64) string {
-	if !strings.HasPrefix(s.publicURL, "https://") {
-		return ""
-	}
-	if seller != nil {
-		return s.publicURL + WebhookPath + "/" + strconv.FormatInt(*seller, 10)
-	}
-	return s.publicURL + WebhookPath
-}
-
 // configFor is the payment setup of a seller: nil = the operator, else a
 // reseller account that sells credits to the accounts below it.
 func (s *Service) configFor(ctx context.Context, seller *int64) (*store.BillingConfig, error) {
@@ -150,52 +130,10 @@ func (s *Service) saveConfig(ctx context.Context, seller *int64, cfg *store.Bill
 	return s.st.SaveSellerBillingConfig(ctx, *seller, cfg)
 }
 
-// clientFor returns the payment server connection of a seller's setup.
-func (s *Service) clientFor(ctx context.Context, seller *int64) (gateway, *store.BillingConfig, error) {
-	cfg, err := s.configFor(ctx, seller)
-	if err != nil {
-		return nil, nil, err
-	}
-	if cfg.ServerURL == "" || cfg.StoreID == "" || cfg.APIKeyEnc == "" {
-		return nil, cfg, ErrNotConfigured
-	}
-	if _, err := serverURL(cfg.ServerURL, seller != nil); err != nil {
-		return nil, cfg, err
-	}
-	key, err := s.box.Open(cfg.APIKeyEnc)
-	if err != nil {
-		return nil, cfg, err
-	}
-	hc := s.hc
-	if seller != nil {
-		hc = s.sellerHC
-	}
-	return &btcpay{base: cfg.ServerURL, store: cfg.StoreID, key: key, hc: hc}, cfg, nil
-}
-
 // webLink reports whether raw is an absolute http(s) URL.
 func webLink(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
-}
-
-// serverURL normalises a BTCPay address: http(s), no user info, query or
-// fragment (the API path is appended to it). A reseller's store must be on
-// a public host; the operator's may run next to the panel.
-func serverURL(raw string, seller bool) (string, error) {
-	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
-	if raw == "" {
-		return "", nil
-	}
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
-		u.User != nil || strings.ContainsAny(raw, "?#") {
-		return "", &InputError{"server_url must be an http(s) URL without query or fragment"}
-	}
-	if seller && !webhooks.ValidURL(raw) {
-		return "", &InputError{"server_url must be a public address"}
-	}
-	return raw, nil
 }
 
 // Offer is what the buyer may pay for right now.
@@ -206,9 +144,8 @@ type Offer struct {
 	ShopEnabled    bool   `json:"shop_enabled"`
 	ShopInfo       string `json:"shop_info"`
 	SignupEnabled  bool   `json:"signup_enabled"`
-	// Payment methods: BTCPay (crypto) and/or manual payment.
+	// Payment methods: 11Pay (crypto) and/or manual payment.
 	Pay11         bool   `json:"pay11"`
-	BTCPay        bool   `json:"btcpay"`
 	Manual        bool   `json:"manual"`
 	ManualInfo    string `json:"manual_info,omitempty"`
 	CouponsActive bool   `json:"coupons_active"`
@@ -230,7 +167,7 @@ type Offer struct {
 }
 
 // Offer reports which payments are open: nothing is on sale while neither
-// BTCPay is set up nor manual payments are allowed.
+// 11Pay is set up nor manual payments are allowed.
 func (s *Service) Offer(ctx context.Context) Offer { return s.OfferFor(ctx, nil) }
 
 // OfferFor is the offer of a seller (nil = the operator). A reseller account
@@ -240,16 +177,16 @@ func (s *Service) OfferFor(ctx context.Context, seller *int64) Offer {
 }
 
 func (s *Service) offerCurrency(ctx context.Context, seller *int64, currency string) Offer {
-	_, cfg, err := s.clientFor(ctx, seller)
-	if cfg == nil {
+	cfg, err := s.configFor(ctx, seller)
+	if err != nil {
 		return Offer{Currency: "EUR"}
 	}
 	if currency == "" {
 		currency = cfg.Currency
 	}
 	if seller != nil {
-		o := Offer{Currency: currency, Pay11: len(currency) == 3 && s.pay11Available(ctx, seller), BTCPay: err == nil && !cfg.BTCPayPaused, Manual: cfg.ManualEnabled}
-		if o.Pay11 || o.BTCPay || o.Manual {
+		o := Offer{Currency: currency, Pay11: len(currency) == 3 && s.pay11Available(ctx, seller), Manual: cfg.ManualEnabled}
+		if o.Pay11 || o.Manual {
 			o.CreditsEnabled = cfg.CreditsEnabled
 			if o.Manual {
 				o.ManualInfo = cfg.ManualInfo
@@ -257,8 +194,8 @@ func (s *Service) offerCurrency(ctx context.Context, seller *int64, currency str
 		}
 		return o
 	}
-	o := Offer{Currency: currency, SignupEnabled: cfg.SignupEnabled, Pay11: len(currency) == 3 && s.pay11Available(ctx, seller), BTCPay: err == nil && !cfg.BTCPayPaused, Manual: cfg.ManualEnabled}
-	if !o.Pay11 && !o.BTCPay && !o.Manual {
+	o := Offer{Currency: currency, SignupEnabled: cfg.SignupEnabled, Pay11: len(currency) == 3 && s.pay11Available(ctx, seller), Manual: cfg.ManualEnabled}
+	if !o.Pay11 && !o.Manual {
 		return o
 	}
 	o.CreditsEnabled, o.RenewEnabled, o.ShopEnabled, o.ShopInfo = cfg.CreditsEnabled, cfg.RenewEnabled, cfg.ShopEnabled, cfg.ShopInfo
@@ -285,8 +222,6 @@ func (s *Service) offerCurrency(ctx context.Context, seller *int64, currency str
 type Setup struct {
 	Pay11 bool `json:"pay11"`
 	store.BillingConfig
-	HasAPIKey  bool   `json:"has_api_key"`
-	WebhookURL string `json:"webhook_url"` // "" = no public https URL: payments are checked every minute
 }
 
 func (s *Service) Setup(ctx context.Context) (*Setup, error) { return s.SetupFor(ctx, nil) }
@@ -297,22 +232,21 @@ func (s *Service) SetupFor(ctx context.Context, seller *int64) (*Setup, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Setup{Pay11: len(cfg.Currency) == 3 && s.pay11Available(ctx, seller), BillingConfig: *cfg, HasAPIKey: cfg.APIKeyEnc != "", WebhookURL: s.WebhookURLFor(seller)}, nil
+	return &Setup{Pay11: len(cfg.Currency) == 3 && s.pay11Available(ctx, seller), BillingConfig: *cfg}, nil
 }
 
 type SetupInput struct {
-	ServerURL      string  `json:"server_url"`
-	StoreID        string  `json:"store_id"`
-	APIKey         *string `json:"api_key"` // nil = keep
-	Currency       string  `json:"currency"`
-	CreditsEnabled bool    `json:"credits_enabled"`
-	RenewEnabled   bool    `json:"renew_enabled"`
-	ShopEnabled    bool    `json:"shop_enabled"`
-	ShopInfo       string  `json:"shop_info"`
-	SignupEnabled  bool    `json:"signup_enabled"`
-	ManualEnabled  bool    `json:"manual_enabled"`
-	ManualInfo     string  `json:"manual_info"`
-	ReminderDays   int     `json:"reminder_days"`
+	// Currency is a reseller's own ("" = keep); the operator's main currency
+	// changes with its exchange table (SetMainCurrency).
+	Currency       string `json:"currency"`
+	CreditsEnabled bool   `json:"credits_enabled"`
+	RenewEnabled   bool   `json:"renew_enabled"`
+	ShopEnabled    bool   `json:"shop_enabled"`
+	ShopInfo       string `json:"shop_info"`
+	SignupEnabled  bool   `json:"signup_enabled"`
+	ManualEnabled  bool   `json:"manual_enabled"`
+	ManualInfo     string `json:"manual_info"`
+	ReminderDays   int    `json:"reminder_days"`
 	// Restream packages (operator only): on sale (the discount per period is each package's).
 	RestreamEnabled bool `json:"restream_enabled"`
 	// Shop page texts (operator only): headline, subline, trust points (one per line), FAQ.
@@ -329,14 +263,6 @@ type SetupInput struct {
 	SellerShop *bool `json:"seller_shop"`
 }
 
-// CheckResult tells whether the panel can talk to BTCPay.
-type CheckResult struct {
-	OK        bool   `json:"ok"`
-	StoreName string `json:"store_name,omitempty"`
-	Error     string `json:"error,omitempty"`
-	Webhook   string `json:"webhook"` // ok | no_public_url | <error>
-}
-
 var currencyRe = regexp.MustCompile(`^[A-Z]{3,4}$`)
 
 // InputError is a validation problem with the setup.
@@ -344,41 +270,34 @@ type InputError struct{ Msg string }
 
 func (e *InputError) Error() string { return e.Msg }
 
-// SaveSetup stores the setup, checks the connection and (re)creates the webhook.
-func (s *Service) SaveSetup(ctx context.Context, in SetupInput) (*Setup, *CheckResult, error) {
+// SaveSetup stores the operator's setup.
+func (s *Service) SaveSetup(ctx context.Context, in SetupInput) (*Setup, error) {
 	return s.SaveSetupFor(ctx, nil, in)
 }
 
 // SaveSetupFor saves the setup of a seller (nil = the operator; a reseller
-// account keeps only its store, currency, credits and manual payment).
-func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput) (*Setup, *CheckResult, error) {
-	srv, err := serverURL(in.ServerURL, seller != nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	in.ServerURL = srv
-	in.StoreID = strings.TrimSpace(in.StoreID)
+// account keeps only its currency, credits and manual payment).
+func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput) (*Setup, error) {
 	in.Currency = strings.ToUpper(strings.TrimSpace(in.Currency))
-	if in.Currency == "" {
-		in.Currency = "EUR"
+	if in.Currency != "" && !currencyRe.MatchString(in.Currency) {
+		return nil, &InputError{"currency must be a code like EUR"}
 	}
-	if !currencyRe.MatchString(in.Currency) {
-		return nil, nil, &InputError{"currency must be a code like EUR"}
-	}
-	if len(in.ShopInfo) > 4000 || len(in.StoreID) > 100 || len(in.ManualInfo) > 4000 {
-		return nil, nil, &InputError{"text too long"}
+	if len(in.ShopInfo) > 4000 || len(in.ManualInfo) > 4000 {
+		return nil, &InputError{"text too long"}
 	}
 	old, err := s.configFor(ctx, seller)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	cfg := *old
-	cfg.ServerURL, cfg.StoreID, cfg.Currency = in.ServerURL, in.StoreID, in.Currency
+	if seller != nil && in.Currency != "" {
+		cfg.Currency = in.Currency
+	}
 	cfg.CreditsEnabled, cfg.RenewEnabled, cfg.ShopEnabled, cfg.ShopInfo = in.CreditsEnabled, in.RenewEnabled, in.ShopEnabled, strings.TrimSpace(in.ShopInfo)
 	cfg.SignupEnabled = in.SignupEnabled
 	cfg.ManualEnabled, cfg.ManualInfo = in.ManualEnabled, strings.TrimSpace(in.ManualInfo)
 	if in.ReminderDays < 0 || in.ReminderDays > 30 {
-		return nil, nil, &InputError{"reminder_days must be 0-30"}
+		return nil, &InputError{"reminder_days must be 0-30"}
 	}
 	cfg.ReminderDays = in.ReminderDays
 	if seller != nil && in.SellerShop != nil {
@@ -396,12 +315,12 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 		if in.ShopColor != nil {
 			c := strings.TrimSpace(*in.ShopColor)
 			if c != "" && !shopColorRe.MatchString(c) {
-				return nil, nil, &InputError{"shop_color must be #rrggbb"}
+				return nil, &InputError{"shop_color must be #rrggbb"}
 			}
 			cfg.ShopColor = c
 		}
 		if len(cfg.ShopHeadline) > 200 || len(cfg.ShopSubline) > 500 || len(cfg.ShopTrust) > 2000 {
-			return nil, nil, &InputError{"shop texts too long"}
+			return nil, &InputError{"shop texts too long"}
 		}
 		if in.ShopFAQ != nil {
 			faq := []store.ShopFAQ{}
@@ -411,12 +330,12 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 					continue
 				}
 				if len(f.Q) > 300 || len(f.A) > 3000 {
-					return nil, nil, &InputError{"FAQ entry too long"}
+					return nil, &InputError{"FAQ entry too long"}
 				}
 				faq = append(faq, f)
 			}
 			if len(faq) > 30 {
-				return nil, nil, &InputError{"at most 30 FAQ entries"}
+				return nil, &InputError{"at most 30 FAQ entries"}
 			}
 			cfg.ShopFAQ = faq
 		}
@@ -424,78 +343,16 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 		if in.ShopTranslations != nil {
 			for lang, t := range in.ShopTranslations {
 				if len(lang) > 8 || len(t.Headline) > 200 || len(t.Subline) > 500 || len(t.Trust) > 2000 || len(t.FAQ) > 30 {
-					return nil, nil, &InputError{"shop_translations: too long"}
+					return nil, &InputError{"shop_translations: too long"}
 				}
 			}
 			cfg.ShopTranslations = in.ShopTranslations
 		}
 	}
-	if in.APIKey != nil {
-		cfg.APIKeyEnc = ""
-		if k := strings.TrimSpace(*in.APIKey); k != "" {
-			cfg.APIKeyEnc = s.box.Seal(k)
-		}
-	}
-	moved := cfg.ServerURL != old.ServerURL || cfg.StoreID != old.StoreID || in.APIKey != nil
-	if moved && old.WebhookID != "" {
-		// Remove the webhook from the old store (best effort).
-		if c, _, err := s.clientFor(ctx, seller); err == nil {
-			_ = c.DeleteWebhook(ctx, old.WebhookID)
-		}
-		cfg.WebhookID, cfg.WebhookSecretEnc = "", ""
-	}
 	if err := s.saveConfig(ctx, seller, &cfg); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	res := s.CheckFor(ctx, seller)
-	setup, err := s.SetupFor(ctx, seller)
-	return setup, res, err
-}
-
-// Check tests the connection and creates the webhook when it is missing.
-func (s *Service) Check(ctx context.Context) *CheckResult { return s.CheckFor(ctx, nil) }
-
-// CheckFor checks the store of a seller (nil = the operator).
-func (s *Service) CheckFor(ctx context.Context, seller *int64) *CheckResult {
-	res := &CheckResult{Webhook: "no_public_url"}
-	if seller != nil {
-		if cfg, err := s.configFor(ctx, seller); err == nil && cfg.ServerURL == "" && cfg.APIKeyEnc == "" {
-			res.Error = "not set up"
-			return res
-		}
-	}
-	c, cfg, err := s.clientFor(ctx, seller)
-	if err != nil {
-		res.Error = err.Error()
-		return res
-	}
-	name, err := c.StoreName(ctx)
-	if err != nil {
-		res.Error = err.Error()
-		return res
-	}
-	res.OK, res.StoreName = true, name
-	hook := s.WebhookURLFor(seller)
-	if hook == "" {
-		return res
-	}
-	if cfg.WebhookID != "" {
-		res.Webhook = "ok"
-		return res
-	}
-	secret := randomToken(24)
-	id, err := c.CreateWebhook(ctx, hook, secret)
-	if err != nil {
-		res.Webhook = err.Error()
-		return res
-	}
-	cfg.WebhookID, cfg.WebhookSecretEnc = id, s.box.Seal(secret)
-	if err := s.saveConfig(ctx, seller, cfg); err != nil {
-		res.Webhook = err.Error()
-		return res
-	}
-	res.Webhook = "ok"
-	return res
+	return s.SetupFor(ctx, seller)
 }
 
 // ---- orders -----------------------------------------------------------------------
@@ -528,7 +385,7 @@ func (s *Service) limit(ctx context.Context, key string, max int64) error {
 	return nil
 }
 
-// open applies the coupon, stores the order and – for BTCPay – creates its
+// open applies the coupon, stores the order and – for 11Pay – creates its
 // invoice. A manual order waits for the team; a free one (100 % coupon) is
 // delivered at once.
 func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pay, redirect func(ref string) string) (*store.Order, error) {
@@ -547,14 +404,12 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 	}
 	method := pay.Method
 	if method == "" {
-		method = "btcpay"
-		if !off.BTCPay && off.Pay11 {
+		method = "manual"
+		if off.Pay11 {
 			method = "11pay"
-		} else if !off.BTCPay {
-			method = "manual"
 		}
 	}
-	if (method == "11pay" && !off.Pay11) || (method == "btcpay" && !off.BTCPay) || (method == "manual" && !off.Manual) || (method != "btcpay" && method != "manual" && method != "11pay") {
+	if (method == "11pay" && !off.Pay11) || (method == "manual" && !off.Manual) || (method != "manual" && method != "11pay") {
 		return nil, ErrMethod
 	}
 	cfg, err := s.configFor(ctx, o.SellerID)
@@ -574,8 +429,7 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 	}
 	// Check the connection first: a payment that cannot start leaves no order.
 	var c gateway
-	switch method {
-	case "11pay":
+	if method == "11pay" {
 		if len(o.Currency) != 3 {
 			return nil, ErrMethod
 		}
@@ -587,18 +441,11 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 			return nil, err
 		}
 		o.Pay11Connection = conn.ID
-	case "btcpay":
-		if c, _, err = s.clientFor(ctx, o.SellerID); err != nil {
-			return nil, err
-		}
 	}
 	o.Ref, o.Method = randomToken(18), method
 	o, err = s.st.CreateOrder(ctx, o)
 	if errors.Is(err, store.ErrCouponUnavailable) {
 		return nil, ErrCoupon
-	}
-	if errors.Is(err, store.ErrBTCPayPaused) {
-		return nil, ErrMethod
 	}
 	if err != nil {
 		return nil, err
@@ -616,16 +463,14 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 		return o, nil
 	}
 	inv, err := c.CreateInvoice(ctx, o.AmountCents, o.Currency, o.Ref, o.Description, o.Email, redirect(o.Ref))
-	if err != nil && method == "11pay" {
-		err = errPay11 // never store or show the server's own words
-	}
 	if err != nil {
+		err = errPay11 // never store or show the server's own words
 		_ = s.closeOrder(ctx, o, "failed", err.Error())
 		s.log.Warn("log.billing_invoice_failed", "order", o.Ref, "error", err.Error())
 		return nil, err
 	}
 	// The buyer's browser is sent to the link: web addresses only.
-	if !webLink(inv.CheckoutLink) || method == "11pay" && !strings.HasPrefix(inv.CheckoutLink, "https://") {
+	if !webLink(inv.CheckoutLink) || !strings.HasPrefix(inv.CheckoutLink, "https://") {
 		err := errors.New("the payment server returned an invalid checkout link")
 		_ = s.closeOrder(ctx, o, "failed", err.Error())
 		s.log.Warn("log.billing_invoice_failed", "order", o.Ref, "error", err.Error())
@@ -686,9 +531,9 @@ var emailRe = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 // ValidEmail reports whether s looks like an e-mail address.
 func ValidEmail(s string) bool { return len(s) <= 200 && emailRe.MatchString(s) }
 
-// CheckOrder asks BTCPay about a pending order (throttled to once per 5 s).
+// CheckOrder asks 11Pay about a pending order (throttled to once per 5 s).
 func (s *Service) CheckOrder(ctx context.Context, o *store.Order) *store.Order {
-	if o.Status == "paid" || o.InvoiceID == "" || o.Status == "failed" {
+	if o.Method != "11pay" || o.Status == "paid" || o.InvoiceID == "" || o.Status == "failed" {
 		return o
 	}
 	now := time.Now().Unix()
@@ -807,7 +652,7 @@ func (s *Service) newLine(ctx context.Context, o *store.Order) (*store.NewUser, 
 }
 
 // partial handles an invoice that expired with only part of the money
-// (BTCPay asks the buyer for the rest while the invoice is open). Nothing is
+// (11Pay asks the buyer for the rest while the invoice is open). Nothing is
 // delivered or booked: the amount is noted on the order and the team gets a
 // notice to settle it with the buyer (grant credits by hand, or pay back).
 func (s *Service) partial(ctx context.Context, c gateway, o *store.Order) error {
@@ -944,7 +789,7 @@ func (s *Service) Run(ctx context.Context) {
 			if cfg := s.Rewards(ctx); cfg.Enabled && cfg.ExpireDays > 0 {
 				_, _ = s.st.ExpireRewards(ctx, cfg.ExpireDays)
 			}
-			// live exchange rates: once a day, only when a currency takes them
+			// exchange rates: when they are due (12 or 24 h), only when a currency takes them
 			if _, err := s.RefreshRates(ctx, false); err != nil && !errors.Is(err, errNoLive) && ctx.Err() == nil {
 				s.log.Warn("log.fx_failed", "error", err.Error())
 			}
@@ -964,52 +809,8 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Webhook receives BTCPay events of the operator's store; SellerWebhook
-// those of a reseller account's store. The signature is checked, and the
-// invoice is read back from BTCPay before anything is delivered.
-func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) { s.webhook(w, r, nil) }
-
-func (s *Service) SellerWebhook(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("seller"), 10, 64)
-	if err != nil {
-		http.Error(w, "not found", http.StatusNotFound)
-		return
-	}
-	s.webhook(w, r, &id)
-}
-
-func (s *Service) webhook(w http.ResponseWriter, r *http.Request, seller *int64) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	cfg, err := s.configFor(r.Context(), seller)
-	if err != nil || cfg.WebhookSecretEnc == "" {
-		http.Error(w, "not configured", http.StatusNotFound)
-		return
-	}
-	secret, err := s.box.Open(cfg.WebhookSecretEnc)
-	if err != nil || !validSignature(secret, body, r.Header.Get("BTCPay-Sig")) {
-		http.Error(w, "invalid signature", http.StatusUnauthorized)
-		return
-	}
-	var ev struct {
-		Type      string `json:"type"`
-		InvoiceID string `json:"invoiceId"`
-	}
-	_ = json.Unmarshal(body, &ev)
-	if ev.InvoiceID != "" {
-		if o, err := s.st.OrderByInvoice(r.Context(), seller, ev.InvoiceID); err == nil {
-			if err := s.check(r.Context(), o); err != nil {
-				s.log.Warn("log.billing_check_failed", "order", o.Ref, "error", err.Error())
-				http.Error(w, "retry", http.StatusServiceUnavailable) // BTCPay redelivers
-				return
-			}
-		}
-	}
-	w.WriteHeader(http.StatusOK)
-}
+// FormatAmount turns cents into "12.34".
+func FormatAmount(cents int) string { return fmt.Sprintf("%d.%02d", cents/100, cents%100) }
 
 var shopColorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 

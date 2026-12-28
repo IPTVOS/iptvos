@@ -6,7 +6,7 @@ import "context"
 // Everything else (orders, delivery, coupons, credits) is the panel's own and
 // does not depend on which server took the money.
 //
-// Invoice status and additionalStatus use BTCPay's names for every gateway:
+// Invoice status and additionalStatus have the same names for every gateway:
 // New | Processing | Settled | Expired | Invalid and None | PaidPartial |
 // PaidOver. A gateway translates its own states into these.
 type gateway interface {
@@ -23,7 +23,14 @@ type gateway interface {
 	DeleteWebhook(ctx context.Context, id string) error
 }
 
-var (
-	_ gateway = (*btcpay)(nil)
-	_ gateway = (*iptvosPay)(nil)
-)
+var _ gateway = (*iptvosPay)(nil)
+
+// invoice is a payment in the panel's terms.
+type invoice struct {
+	ID               string
+	Status           string // New | Processing | Expired | Invalid | Settled
+	CheckoutLink     string
+	Amount           string
+	Currency         string
+	AdditionalStatus string // None | PaidPartial | PaidOver | Review
+}

@@ -33,9 +33,8 @@ let trial = byName(packages, 'Trial · 24 hours', 'Test · 24 Stunden');
 const trialBody = { name: 'Trial · 24 hours', duration_days: 1, max_connections: 1, credits: 0, is_trial: true, enabled: true };
 trial = trial ? (await api('PATCH', `packages/${trial.id}`, trialBody), trial) : await api('POST', 'packages', trialBody);
 
-const setup = await api('GET', 'billing');
 await api('PUT', 'billing', {
-  server_url: setup.server_url ?? '', store_id: setup.store_id ?? '', currency: 'EUR',
+  currency: 'EUR',
   credits_enabled: true, renew_enabled: true, shop_enabled: true, signup_enabled: true, manual_enabled: true,
   shop_info: 'All plans include German, Turkish and English channels, 24/7 cinema and live events. Pay by bank transfer – the line is active as soon as the payment arrives.',
   manual_info: 'Bank transfer to: IPTVOS Demo Ltd\nIBAN: DE00 0000 0000 0000 0000 00 (demo)\nReference: your order number',

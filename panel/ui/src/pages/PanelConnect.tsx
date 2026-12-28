@@ -38,7 +38,7 @@ export function PanelConnect({ sell, canWrite }: { sell: boolean; canWrite: bool
       });
       query.setQueryData(queryKey, result);
       setEditing(false);
-      setNotice(action === 'check' ? t('admin.btcpay_ok', { name: result.connection.name }) : t('admin.saved'));
+      setNotice(action === 'check' ? t('admin.pay11_ok', { name: result.connection.name }) : t('admin.saved'));
       void query.invalidateQueries({ queryKey: ['credit-packs'] });
       void query.invalidateQueries({ queryKey: ['billing-setup', sell] });
     } catch (e) {
@@ -62,17 +62,17 @@ export function PanelConnect({ sell, canWrite }: { sell: boolean; canWrite: bool
           <p className="text-sm text-muted">{c.origin} · {c.store_id}</p>
         </div>
         {canWrite && !editing && <div className="flex flex-wrap gap-2">
-          <Button type="button" icon={<RefreshCw />} loading={busy === 'check'} disabled={!!busy} onClick={() => run('check')}>{t('admin.btcpay_test')}</Button>
+          <Button type="button" icon={<RefreshCw />} loading={busy === 'check'} disabled={!!busy} onClick={() => run('check')}>{t('admin.pay11_test')}</Button>
           {!c.enabled && <Button type="button" disabled={!!busy} onClick={() => { setEditing(true); setNotice(''); }}>{t('admin.pay11_replace')}</Button>}
           <Button type="button" variant={c.enabled ? 'danger' : 'primary'} loading={busy === 'enable' || busy === 'disable'} disabled={!!busy}
             onClick={() => run(c.enabled ? 'disable' : 'enable')}>{t(c.enabled ? 'admin.disable' : 'admin.pay11_enable')}</Button>
         </div>}
       </div>}
-      {c?.enabled && <Alert tone="info">{t(status.data?.webhook ? 'admin.pay11_hook' : 'admin.btcpay_webhook_none')}</Alert>}
+      {c?.enabled && <Alert tone="info">{t(status.data?.webhook ? 'admin.pay11_hook' : 'admin.pay11_no_hook')}</Alert>}
       {c && !c.enabled && canWrite && (!c.id || editing) && <form className="space-y-4" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void run('connect', e.currentTarget); }}>
         <div className="grid gap-4 md:grid-cols-2">
           <Field label={t('admin.pay11_url')} required>{(id) => <Input type="url" id={id} name="origin" required maxLength={255} placeholder="https://api.11pay.co" defaultValue={c.origin} />}</Field>
-          <Field label={t('admin.btcpay_key')} hint={t('admin.pay11_key_hint')} required>{(id) => <Input id={id} name="key" type="password" autoComplete="new-password" required maxLength={80} placeholder="ipk_…" />}</Field>
+          <Field label={t('admin.pay11_key')} hint={t('admin.pay11_key_hint')} required>{(id) => <Input id={id} name="key" type="password" autoComplete="new-password" required maxLength={80} placeholder="ipk_…" />}</Field>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" loading={busy === 'connect'} disabled={!!busy}>{t('admin.pay11_connect')}</Button>

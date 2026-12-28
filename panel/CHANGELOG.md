@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-29
+
+### Removed
+- **BTCPay Server is no longer a payment method.** Take crypto with 11Pay, or use manual payments. The update deletes the stored BTCPay connections and their keys, for the operator and for resellers. A storefront that took BTCPay takes 11Pay instead: **connect 11Pay after the update**, or allow manual payment, or nobody can pay there.
+- Paid BTCPay orders stay in the list. The panel no longer checks open ones: look in BTCPay whether the money arrived, then choose **Payment received** or **Cancel order** under Orders. You can delete the panel's webhook and API key in BTCPay afterwards.
+- The server command `iptvos btcpay`, and the setup fields and endpoints for BTCPay in the admin API.
+
+### Added
+- **Main currency** (Shop › Payments › Currencies): choose the currency your prices are in, EUR by default. Amounts are not converted when you change it, and your own storefronts that sell in the old main currency move along.
+- **Exchange rates update by themselves** every 12 or 24 hours, your choice, from [Frankfurter](https://frankfurter.dev). Each currency is Automatic, Manual or Not offered. If you never set up further currencies, they are Automatic after the update and the panel contacts `api.frankfurter.dev`; set them to Manual or Not offered to stop that. Rates you typed stay as they are.
+- **Settings › Shop & Payment** leads to the shop, payment and currency settings, which are under Shop.
+
+### Changed
+- Exchange rates come from Frankfurter only. The second source is gone; when a fetch fails, the last rates stay in use.
+
 ## [2.0.1] - 2026-12-29
 
 ### Added

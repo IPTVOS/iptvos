@@ -497,17 +497,16 @@ code the admin sign-in does not even answer.
 addresses stop working at once. Forgot the admin code? On the server,
 `sudo grep ADMIN_PATH /opt/iptvos/.env` shows the one set at installation (the code stored in the settings wins once changed there).
 
-### Payments (BTCPay), shop and customer accounts
+### Payments (11Pay), shop and customer accounts
 
-Payments go straight to your own [BTCPay Server](https://btcpayserver.org)
-store – the panel never holds money. *Payments › BTCPay setup*:
+Payments go straight to your own wallets through your
+[11Pay](https://11pay.co) store – the panel never holds money. *Shop ›
+Payments*:
 
-1. In BTCPay create an API key (*Account › API keys*) for your store with the
-   permissions *view invoices*, *create invoice* and *modify webhooks*.
-2. Enter the BTCPay address, the store ID and the key, choose the currency
-   and what can be paid. *Save* checks the connection and, when `PUBLIC_URL`
-   is an https address, creates the webhook in BTCPay. Without a webhook the
-   panel checks open invoices every minute.
+1. In 11Pay open *Developers* and select *Create panel key*.
+2. Enter the API address and the `ipk_` key, *Verify and connect*, then
+   *Enable 11Pay*. When `PUBLIC_URL` is an https address, the panel registers
+   its webhook; it also checks open invoices every minute.
 3. Prices: credit packs (tab *Credit packs*) for resellers, and a price plus
    *Offer in the shop and for renewals* on the packages (*Packages*).
 
@@ -532,7 +531,7 @@ their line, MAG customers with MAC + device code. *Customers* in the panel
 lists the accounts with their lines and payments.
 
 **Manual payments** (*Payments › Setup › Manual payments*): bank transfer,
-PayPal, cash … – works without BTCPay. The buyer chooses it at checkout (when
+PayPal, cash … – works with and without 11Pay. The buyer chooses it at checkout (when
 both are on) and gets your payment details with the order reference; the
 order waits under *Orders* (with a notification) until you mark it *Payment
 received*, which delivers it, or cancel it.
@@ -545,7 +544,7 @@ the new price; a 100 % coupon delivers the order at once without payment.
 **Renewal reminders** (*Payments › Setup*): customers with an account get an
 e-mail N days before a line expires (default 3), with a link to renew it.
 
-Every payment is delivered exactly once, also if BTCPay reports it twice.
+Every payment is delivered exactly once, also if 11Pay reports it twice.
 A paid order that cannot be delivered (e.g. the MAC is meanwhile taken)
 shows as *Failed* and triggers a notification – deliver it by hand.
 

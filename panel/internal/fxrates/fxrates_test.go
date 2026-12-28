@@ -10,117 +10,59 @@ import (
 	"testing"
 )
 
-// fake serves a Frankfurter answer at /ff and exchange-api files at /ea and
-// /eb; a nil body answers 500.
-func fake(t *testing.T, ff, ea, eb *string) (*Client, *atomic.Int32) {
+// fake serves one Frankfurter v2 answer.
+func fake(t *testing.T, code int, body string) (*Client, *atomic.Int32) {
 	t.Helper()
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		var body *string
-		switch {
-		case r.URL.Path == "/ff":
-			if got := r.URL.Query().Get("base"); got != "EUR" {
-				t.Errorf("frankfurter base %q", got)
-			}
-			body = ff
-		case r.URL.Path == "/ea/eur.json":
-			body = ea
-		case r.URL.Path == "/eb/eur.json":
-			body = eb
+		if q := r.URL.Query(); q.Get("base") != "EUR" || q.Get("quotes") == "" {
+			t.Errorf("asked %s", r.URL)
 		}
-		if body == nil {
-			http.Error(w, "down", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(*body))
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(srv.Close)
-	return &Client{HTTP: srv.Client(), FrankfurterURL: srv.URL + "/ff",
-		ExchangeAPIURLs: []string{srv.URL + "/ea/{base}.json", srv.URL + "/eb/{base}.json"}}, &calls
+	return &Client{HTTP: srv.Client(), URL: srv.URL}, &calls
 }
 
-func s(v string) *string { return &v }
-
-func TestFrankfurterFirst(t *testing.T) {
-	c, calls := fake(t, s(`{"amount":1.0,"base":"EUR","date":"2026-12-18","rates":{"USD":1.0812,"GBP":0.8455}}`), nil, nil)
-	got, err := c.Fetch(context.Background(), "EUR", []string{"USD", "gbp", "EUR", "USD"})
+func TestFetch(t *testing.T) {
+	c, calls := fake(t, 200, `[{"date":"2026-12-29","base":"EUR","quote":"USD","rate":1.0686},{"date":"2026-12-28","base":"EUR","quote":"GBP","rate":0.8455}]`)
+	got, err := c.Fetch(context.Background(), "eur", []string{"USD", "gbp", "EUR", "USD"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got["USD"] != (Rate{1.0812, "2026-12-18", Frankfurter}) || got["GBP"].Value != 0.8455 || len(got) != 2 {
+	if got["USD"] != (Rate{1.0686, "2026-12-29", Frankfurter}) || got["GBP"].Value != 0.8455 || len(got) != 2 {
 		t.Fatalf("rates %+v", got)
 	}
 	if calls.Load() != 1 {
-		t.Fatalf("%d calls, want 1 (no fallback needed)", calls.Load())
+		t.Fatalf("%d calls, want one for all currencies", calls.Load())
 	}
 }
 
-func TestFallbackForMissingCurrency(t *testing.T) {
-	// The ECB has no rate for this one: the exchange-api file fills it in.
-	c, _ := fake(t, s(`{"base":"EUR","date":"2026-12-18","rates":{"USD":1.08}}`),
-		s(`{"date":"2026-12-19","eur":{"usd":1.09,"aed":3.97}}`), nil)
-	got, err := c.Fetch(context.Background(), "EUR", []string{"USD", "AED"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got["USD"].Source != Frankfurter || got["USD"].Value != 1.08 {
-		t.Errorf("USD %+v: Frankfurter's rate stays", got["USD"])
-	}
-	if got["AED"] != (Rate{3.97, "2026-12-19", ExchangeAPI}) {
-		t.Errorf("AED %+v", got["AED"])
-	}
-}
-
-func TestFrankfurterDownUsesBackupFile(t *testing.T) {
-	c, _ := fake(t, nil, nil, s(`{"date":"2026-12-19","eur":{"try":36.5}}`))
-	got, err := c.Fetch(context.Background(), "EUR", []string{"TRY"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got["TRY"].Value != 36.5 || got["TRY"].Source != ExchangeAPI {
-		t.Fatalf("TRY %+v", got["TRY"])
-	}
-}
-
-func TestAllDown(t *testing.T) {
-	c, _ := fake(t, nil, nil, nil)
+func TestDown(t *testing.T) {
+	c, _ := fake(t, 503, `{"message":"try later"}`)
 	got, err := c.Fetch(context.Background(), "EUR", []string{"USD"})
-	if err == nil || len(got) != 0 {
-		t.Fatalf("got %v, %v; want an error", got, err)
-	}
 	var m *MissingError
-	if errors.As(err, &m) {
-		t.Fatalf("every source failed: want the sources' errors, got %v", err)
-	}
-	if !strings.Contains(err.Error(), "HTTP 500") {
-		t.Errorf("error %q should say what failed", err)
+	if err == nil || len(got) != 0 || errors.As(err, &m) || !strings.Contains(err.Error(), "try later (HTTP 503)") {
+		t.Fatalf("got %v, %v; want what failed", got, err)
 	}
 }
 
 func TestMissingAndBadValues(t *testing.T) {
-	c, _ := fake(t, s(`{"base":"EUR","date":"2026-12-18","rates":{"USD":0,"CHF":0.94}}`), s(`{"date":"2026-12-19","eur":{"usd":-1}}`), nil)
-	got, err := c.Fetch(context.Background(), "EUR", []string{"USD", "CHF"})
+	c, _ := fake(t, 200, `[{"base":"EUR","quote":"USD","rate":0},{"base":"USD","quote":"GBP","rate":0.78},{"base":"EUR","quote":"CHF","rate":0.94},{"base":"EUR","quote":"JPY","rate":170}]`)
+	got, err := c.Fetch(context.Background(), "EUR", []string{"USD", "CHF", "GBP"})
 	var m *MissingError
-	if !errors.As(err, &m) || len(m.Currencies) != 1 || m.Currencies[0] != "USD" {
-		t.Fatalf("err %v: want USD missing (0 and negative rates are no rates)", err)
+	if !errors.As(err, &m) || strings.Join(m.Currencies, ",") != "GBP,USD" {
+		t.Fatalf("err %v: a zero rate and one for another base are no rates", err)
 	}
-	if got["CHF"].Value != 0.94 {
-		t.Errorf("CHF %+v: the rates found come back too", got["CHF"])
-	}
-}
-
-func TestWrongBaseIsRefused(t *testing.T) {
-	c, _ := fake(t, s(`{"base":"USD","date":"2026-12-18","rates":{"GBP":0.78}}`), s(`{"date":"2026-12-19","eur":{"gbp":0.85}}`), nil)
-	got, err := c.Fetch(context.Background(), "EUR", []string{"GBP"})
-	if err != nil || got["GBP"].Source != ExchangeAPI {
-		t.Fatalf("got %+v, %v: an answer for another base is not taken", got, err)
+	if len(got) != 1 || got["CHF"].Value != 0.94 {
+		t.Errorf("%+v: only the rates asked for, also when some are missing", got)
 	}
 }
 
 func TestNothingWanted(t *testing.T) {
-	c, calls := fake(t, nil, nil, nil)
+	c, calls := fake(t, 200, "[]")
 	if got, err := c.Fetch(context.Background(), "EUR", []string{"EUR", ""}); err != nil || len(got) != 0 || calls.Load() != 0 {
 		t.Fatalf("got %v, %v, %d calls", got, err, calls.Load())
 	}

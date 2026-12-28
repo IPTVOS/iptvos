@@ -407,7 +407,7 @@ export interface CreditPack { id: number; name: string; credits: number; price_c
 
 export interface BillingOffer {
   currency: string; credits_enabled: boolean; renew_enabled: boolean; shop_enabled: boolean; shop_info: string;
-  btcpay: boolean; pay11: boolean; manual: boolean; manual_info?: string; coupons_active: boolean;
+  pay11: boolean; manual: boolean; manual_info?: string; coupons_active: boolean;
 }
 
 export interface Coupon {
@@ -421,6 +421,8 @@ export interface Currencies {
   base: string; fx: Record<string, number>; price_round: string; currencies: string[]; rounds: string[];
   /** live rates: per currency live or manual, its markup and the last rate fetched */
   live: FXLive; max_move_default: number;
+  /** how often automatic rates are read, and the choices (hours) */
+  every_hours: number; hours: number[];
 }
 export interface FXLive { max_move_pct: number; currencies: Record<string, FXLiveCur>; checked_at?: string; error?: string }
 export interface FXLiveCur {
@@ -433,9 +435,6 @@ export interface CouponQuote { valid: boolean; price_cents: number; discount_cen
 
 export interface BillingSetup {
   pay11: boolean;
-  server_url: string;
-  store_id: string;
-  webhook_id: string;
   currency: string;
   credits_enabled: boolean;
   renew_enabled: boolean;
@@ -454,13 +453,9 @@ export interface BillingSetup {
   shop_color?: string; // brand colour of the shop ("" = default)
   seller_shop?: boolean; // a reseller account: its storefronts sell lines through this setup
   updated_at: string;
-  has_api_key: boolean;
-  webhook_url: string;
 }
 
 export interface ShopText { headline?: string; subline?: string; trust?: string; faq?: { q: string; a: string }[] }
-
-export interface BillingCheck { ok: boolean; store_name?: string; error?: string; webhook: string }
 
 export type OrderStatus = 'pending' | 'paid' | 'expired' | 'invalid' | 'failed';
 export interface Order {
@@ -492,7 +487,7 @@ export interface Order {
   account_name: string;
   username: string;
   customer_email: string;
-  method: 'btcpay' | '11pay' | 'manual' | 'free';
+  method: '11pay' | 'manual' | 'free' | 'btcpay'; // btcpay: orders from before 2.0.2
   discount_cents: number;
   coupon_code: string;
 }

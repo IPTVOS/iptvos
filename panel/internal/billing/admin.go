@@ -15,21 +15,19 @@ import (
 
 // Panel endpoints:
 //
-//	GET    /api/admin/billing                  staff: setup (no secrets) and webhook URL
-//	PUT    /api/admin/billing                  staff: save setup, check the connection, create the webhook
-//	POST   /api/admin/billing/check            staff: check the connection again
+//	GET    /api/admin/billing                  staff: setup
+//	PUT    /api/admin/billing                  staff: save setup
 //	GET    /api/admin/billing/packs            staff: the operator's credit packs · reseller accounts: the packs
 //	                                           on sale by the account above them (or the operator) and its offer
 //	POST   /api/admin/billing/packs            staff
 //	PATCH  /api/admin/billing/packs/{id}       staff
 //	DELETE /api/admin/billing/packs/{id}       staff
-//	POST   /api/admin/billing/buy              reseller account: {pack_id, method} -> order (checkout_url for BTCPay)
+//	POST   /api/admin/billing/buy              reseller account: {pack_id, method} -> order (checkout_url for 11Pay)
 //	GET    /api/admin/billing/orders[?all=1]   staff: the operator's orders (all = also the resellers' sales) ·
 //	                                           reseller accounts: their purchases and their lines' orders
-//	GET    /api/admin/billing/orders/{ref}     the order after paying (checks BTCPay): buyer, seller or staff
-//	POST   /api/admin/billing/orders/{id}/check staff: ask BTCPay again
-//	POST   /api/billing/btcpay/webhook          BTCPay of the operator (signed)
-//	POST   /api/billing/btcpay/webhook/{seller} BTCPay of a reseller account (signed)
+//	GET    /api/admin/billing/orders/{ref}     the order after paying (checks 11Pay): buyer, seller or staff
+//	POST   /api/admin/billing/orders/{id}/check staff: ask 11Pay again
+//	POST   /api/billing/11pay/webhook/{connection} 11Pay of the operator or a reseller account (signed)
 //
 // Selling credits to the accounts below (see seller.go): /api/admin/billing/sell…
 
@@ -42,7 +40,6 @@ func (s *Service) Register(mux *http.ServeMux, guard *adminauth.Service) {
 	mux.HandleFunc("POST "+pay11HookPath+"{connection}", s.pay11Webhook)
 	mux.HandleFunc("GET /api/admin/billing", staff(s.getSetup))
 	mux.HandleFunc("PUT /api/admin/billing", staff(s.putSetup))
-	mux.HandleFunc("POST /api/admin/billing/check", staff(s.postCheck))
 	mux.HandleFunc("GET /api/admin/billing/packs", guard.ProtectAny(s.listPacks))
 	mux.HandleFunc("POST /api/admin/billing/packs", staff(s.createPack))
 	mux.HandleFunc("PATCH /api/admin/billing/packs/{id}", staff(s.updatePack))
@@ -51,8 +48,6 @@ func (s *Service) Register(mux *http.ServeMux, guard *adminauth.Service) {
 	mux.HandleFunc("GET /api/admin/billing/orders", guard.ProtectAny(s.listOrders))
 	mux.HandleFunc("GET /api/admin/billing/orders/{ref}", guard.ProtectAny(s.getOrder))
 	mux.HandleFunc("POST /api/admin/billing/orders/{id}/check", staff(s.checkOrder))
-	mux.HandleFunc("POST "+WebhookPath, s.Webhook)
-	mux.HandleFunc("POST "+WebhookPath+"/{seller}", s.SellerWebhook)
 	s.registerExtra(mux, guard)
 	s.registerRewards(mux, guard)
 	s.registerShopOptions(mux, guard)
@@ -74,7 +69,6 @@ func (s *Service) bad(w http.ResponseWriter, r *http.Request, msg string) {
 // Fail answers an error of the billing service.
 func (s *Service) Fail(w http.ResponseWriter, r *http.Request, err error) {
 	var ie *InputError
-	var ae *apiError
 	switch {
 	case errors.As(err, &ie):
 		s.bad(w, r, ie.Msg)
@@ -96,14 +90,13 @@ func (s *Service) Fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, r, s.b, http.StatusTooManyRequests, "error.rate_limited")
 	case errors.Is(err, ErrSellerCredits), errors.Is(err, store.ErrInsufficientCredits):
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.seller_no_credits")
+	case errors.Is(err, store.ErrCurrencyChanged):
+		httpx.Error(w, r, s.b, http.StatusConflict, "error.currency_changed")
 	case errors.Is(err, store.ErrConflict):
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.stb_mac_taken")
 	case errors.Is(err, store.ErrNotFound):
 		httpx.Error(w, r, s.b, http.StatusNotFound, "error.not_found")
 	case errors.Is(err, errPay11):
-		httpx.Error(w, r, s.b, http.StatusBadGateway, "error.billing_provider")
-	case errors.As(err, &ae):
-		s.log.Warn("log.billing_invoice_failed", "order", "-", "error", err.Error())
 		httpx.Error(w, r, s.b, http.StatusBadGateway, "error.billing_provider")
 	default:
 		s.log.Error("log.request_failed", "method", r.Method, "path", r.URL.Path, "error", err.Error())
@@ -129,18 +122,12 @@ func (s *Service) putSetup(w http.ResponseWriter, r *http.Request) {
 		s.bad(w, r, err.Error())
 		return
 	}
-	setup, res, err := s.SaveSetup(r.Context(), in)
+	setup, err := s.SaveSetup(r.Context(), in)
 	if err != nil {
 		s.Fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"setup": setup, "check": res})
-}
-
-func (s *Service) postCheck(w http.ResponseWriter, r *http.Request) {
-	res := s.Check(r.Context())
-	setup, _ := s.Setup(r.Context())
-	httpx.JSON(w, http.StatusOK, map[string]any{"setup": setup, "check": res})
+	httpx.JSON(w, http.StatusOK, map[string]any{"setup": setup})
 }
 
 func (s *Service) listPacks(w http.ResponseWriter, r *http.Request) {

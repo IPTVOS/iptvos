@@ -5,8 +5,7 @@ import "math"
 // Prices in several currencies. A package has a price in the panel's base
 // currency (price_cents) and may have one per further currency (prices). A
 // currency without its own price is converted with the operator's exchange
-// table and rounded to a shop price – no live rates: the operator decides
-// what a plan costs in each currency.
+// table and rounded to a shop price.
 
 // ShopPeriods are the periods (months) a storefront can sell a package
 // for: 1 to 12 months and 2 years.

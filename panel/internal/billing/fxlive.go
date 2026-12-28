@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,19 +17,19 @@ import (
 )
 
 // Live exchange rates (#177). A further currency is Manual (the rate the
-// operator typed) or Live: once a day the panel reads the rate from a
-// public source (fxrates: Frankfurter, else exchange-api) and uses it with
-// the currency's markup. Nothing is fetched while no currency is live. A
+// operator typed) or Live: every 12 or 24 hours the panel reads the rate
+// from Frankfurter (package fxrates) and uses it with the currency's markup. Nothing is fetched while no currency is live. A
 // failed fetch keeps the last rate and warns; a rate that moved more than
 // the set percentage since the last one is held until the operator
 // confirms it. Converted prices are rounded as before.
 //
 //	POST /api/admin/billing/currencies/refresh   admin: fetch now
+//	POST /api/admin/billing/currencies/main      admin: {currency} the main currency
 //	POST /api/admin/billing/currencies/confirm   admin: {currency} take its held rate
 
 const (
-	fxEvery = 24 * time.Hour // a fetch per day
-	fxRetry = 6 * time.Hour  // after a failed one
+	fxRetry = 6 * time.Hour // after a failed fetch
+	fxPause = time.Minute   // between two fetches by hand
 	// a markup and the hold limit are percentages within these
 	fxMarkupMin, fxMarkupMax = -50.0, 100.0
 	fxMoveMin, fxMoveMax     = 0.5, 50.0
@@ -44,12 +45,17 @@ func (s *Service) SetRatesSource(r RatesSource) { s.rates = r }
 
 func (s *Service) registerFXLive(mux *http.ServeMux, protect func(role string, h http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("POST /api/admin/billing/currencies/refresh", protect("admin", func(w http.ResponseWriter, r *http.Request) {
+		if cfg, err := s.st.BillingConfig(r.Context()); err == nil && cfg.FXLive.CheckedAt != nil && time.Since(*cfg.FXLive.CheckedAt) < fxPause {
+			s.getCurrencies(w, r) // just read: Frankfurter is not asked again
+			return
+		}
 		if _, err := s.RefreshRates(r.Context(), true); err != nil && !errors.Is(err, errNoLive) {
 			// the failure is in the setup's state (error), shown on the card
 			s.log.Warn("log.fx_failed", "error", err.Error())
 		}
 		s.getCurrencies(w, r)
 	}))
+	mux.HandleFunc("POST /api/admin/billing/currencies/main", protect("admin", s.setMain))
 	mux.HandleFunc("POST /api/admin/billing/currencies/confirm", protect("admin", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Currency string `json:"currency"`
@@ -58,7 +64,10 @@ func (s *Service) registerFXLive(mux *http.ServeMux, protect func(role string, h
 			s.bad(w, r, err.Error())
 			return
 		}
-		if err := s.ConfirmRate(r.Context(), strings.ToUpper(strings.TrimSpace(in.Currency))); err != nil {
+		if err := s.ConfirmRate(r.Context(), strings.ToUpper(strings.TrimSpace(in.Currency))); errors.Is(err, store.ErrCurrencyChanged) {
+			s.Fail(w, r, err)
+			return
+		} else if err != nil {
 			s.bad(w, r, err.Error())
 			return
 		}
@@ -66,10 +75,92 @@ func (s *Service) registerFXLive(mux *http.ServeMux, protect func(role string, h
 	}))
 }
 
+// setMain answers the change of the main currency.
+func (s *Service) setMain(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Currency string `json:"currency"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		s.bad(w, r, err.Error())
+		return
+	}
+	cur := strings.ToUpper(strings.TrimSpace(in.Currency))
+	if !knownCurrency(cur) {
+		s.bad(w, r, "unknown currency "+cur)
+		return
+	}
+	if err := s.SetMainCurrency(r.Context(), cur); err != nil {
+		s.Fail(w, r, err)
+		return
+	}
+	s.getCurrencies(w, r)
+}
+
+// SetMainCurrency makes cur the currency prices are typed in. Amounts keep
+// their numbers (9.99 EUR becomes 9.99 USD); the exchange table is counted
+// from the new currency, and live rates are read again at once.
+func (s *Service) SetMainCurrency(ctx context.Context, cur string) error {
+	cfg, err := s.st.BillingConfig(ctx)
+	if err != nil {
+		return err
+	}
+	old := cfg.Currencies().Base
+	if cur == old {
+		return nil
+	}
+	live, fx := rebase(cfg.FXLive, cfg.FX, old, cur)
+	if err := s.st.SaveMainCurrency(ctx, old, cur, live, fx); err != nil {
+		return err
+	}
+	if _, err := s.RefreshRates(ctx, true); err != nil && !errors.Is(err, errNoLive) {
+		s.log.Warn("log.fx_failed", "error", err.Error())
+	}
+	if s.fronts != nil {
+		s.fronts.Invalidate()
+	}
+	return nil
+}
+
+// rebase counts the exchange table from another main currency. The old one
+// becomes a live currency when there is one already, else a manual one: no
+// request goes out that the operator had switched off. Live rates are cleared, so the next fetch is
+// taken whatever it says; until then the converted rates are in use.
+// Without a rate between the two, typed rates cannot be carried over.
+func rebase(old store.FXLive, fx map[string]float64, from, to string) (store.FXLive, map[string]float64) {
+	live := old
+	live.Currencies, live.CheckedAt, live.Error = map[string]store.FXLiveCur{}, nil, ""
+	for c, v := range old.Currencies {
+		if c != to {
+			live.Currencies[c] = store.FXLiveCur{Live: v.Live, MarkupPct: v.MarkupPct}
+		}
+	}
+	known := knownCurrency(from) // an older setup could have any code
+	if known {
+		live.Currencies[from] = store.FXLiveCur{Live: old.AnyLive()}
+	}
+	out := map[string]float64{}
+	step := fx[to]
+	if v := old.Currencies[to]; v.Live && v.Rate > 0 {
+		step = v.Rate // the market's, without the markup
+	}
+	if step <= 0 {
+		return live, out
+	}
+	if known {
+		out[from] = fxrates.WithMarkup(1/step, 0)
+	}
+	for c, r := range fx {
+		if c != to && c != from && r > 0 {
+			out[c] = fxrates.WithMarkup(r/step, 0)
+		}
+	}
+	return live, out
+}
+
 var errNoLive = errors.New("no currency takes live rates")
 
-// ratesDue: a live currency exists and the last fetch is a day old (six
-// hours after a failed one).
+// ratesDue: a live currency exists and the last fetch is as old as the
+// setup says (six hours after a failed one).
 func ratesDue(l store.FXLive, now time.Time) bool {
 	if !l.AnyLive() {
 		return false
@@ -77,7 +168,7 @@ func ratesDue(l store.FXLive, now time.Time) bool {
 	if l.CheckedAt == nil {
 		return true
 	}
-	every := fxEvery
+	every := l.Every()
 	if l.Error != "" {
 		every = fxRetry
 	}
@@ -114,7 +205,7 @@ func (s *Service) RefreshRates(ctx context.Context, force bool) (store.FXLive, e
 	got, ferr := src.Fetch(fctx, cfg.Currencies().Base, want)
 	cancel()
 	fx, held := applyRates(&live, cfg.FX, got, ferr, now)
-	if err := s.st.SaveFXLive(ctx, live, fx); err != nil {
+	if err := s.st.SaveFXLive(ctx, cfg.Currencies().Base, live, fx); err != nil {
 		return live, err
 	}
 	if s.fronts != nil {
@@ -196,7 +287,7 @@ func (s *Service) ConfirmRate(ctx context.Context, cur string) error {
 	if v.Live {
 		fx[cur] = fxrates.WithMarkup(v.Rate, v.MarkupPct)
 	}
-	if err := s.st.SaveFXLive(ctx, live, fx); err != nil {
+	if err := s.st.SaveFXLive(ctx, cfg.Currencies().Base, live, fx); err != nil {
 		return err
 	}
 	if s.fronts != nil {
@@ -215,13 +306,19 @@ type fxLiveInput struct {
 // currency with a rate uses that rate with its markup (the typed one is
 // ignored); without one yet it keeps the typed rate until the first fetch.
 // needFetch: a live currency has no rate yet.
-func mergeLive(old store.FXLive, in map[string]fxLiveInput, maxMove *float64, fx map[string]float64, base string) (live store.FXLive, needFetch bool, msg string) {
-	live = store.FXLive{MaxMovePct: old.MaxMovePct, Currencies: map[string]store.FXLiveCur{}, CheckedAt: old.CheckedAt, Error: old.Error}
+func mergeLive(old store.FXLive, in map[string]fxLiveInput, maxMove *float64, every *int, fx map[string]float64, base string) (live store.FXLive, needFetch bool, msg string) {
+	live = store.FXLive{EveryHours: old.EveryHours, MaxMovePct: old.MaxMovePct, Currencies: map[string]store.FXLiveCur{}, CheckedAt: old.CheckedAt, Error: old.Error}
 	if maxMove != nil {
 		if *maxMove != 0 && (*maxMove < fxMoveMin || *maxMove > fxMoveMax) {
 			return live, false, "max_move_pct must be 0.5-50"
 		}
 		live.MaxMovePct = *maxMove
+	}
+	if every != nil {
+		if !slices.Contains(store.FXHours, *every) {
+			return live, false, "every_hours must be 12 or 24"
+		}
+		live.EveryHours = *every
 	}
 	for c, v := range old.Currencies {
 		live.Currencies[c] = v

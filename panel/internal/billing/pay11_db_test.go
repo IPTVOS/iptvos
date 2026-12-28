@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,8 +58,8 @@ func TestPay11Isolation(t *testing.T) {
 	}))
 	defer endpoint.Close()
 	s.publicURL = "https://panel.example.test"
-	s.sellerHC = endpoint.Client()
-	transport := s.sellerHC.Transport.(*http.Transport)
+	s.hc = endpoint.Client()
+	transport := s.hc.Transport.(*http.Transport)
 	dial := (&net.Dialer{}).DialContext
 	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		return dial(ctx, network, endpoint.Listener.Addr().String())
@@ -111,35 +112,30 @@ func TestPay11Isolation(t *testing.T) {
 			t.Fatal("storefront currency")
 		}
 	}
-	// Pausing the legacy gateway must not suspend either 11Pay store.
-	if _, err := pool.Exec(ctx, `UPDATE billing_config SET btcpay_paused=true WHERE id=1`); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if _, err := pool.Exec(ctx, `UPDATE billing_config SET btcpay_paused=false WHERE id=1`); err != nil {
-			t.Error(err)
-		}
-	}()
 	a := create(nil)
 	b := create(&seller)
-	if _, err := pool.Exec(ctx, `UPDATE billing_config SET btcpay_paused=false WHERE id=1`); err != nil {
-		t.Fatal(err)
-	}
 	if a.Pay11Connection != op.ID || b.Pay11Connection != reseller.ID {
 		t.Fatal("wrong routing")
 	}
-	if _, err := s.st.OrderByInvoice(ctx, nil, "shared"); err == nil {
-		t.Fatal("legacy matched 11Pay")
-	}
-	legacy, err := s.st.CreateOrder(ctx, &store.Order{Kind: "credits", Method: "btcpay", Ref: randomToken(18), Currency: "EUR", AmountCents: 300})
+	// An order of BTCPay (before 2.0.2): never asked, settled by hand once.
+	legacy, err := s.st.CreateOrder(ctx, &store.Order{Kind: "credits", AccountID: &account, Credits: 100, Method: "btcpay", Ref: randomToken(18), Currency: "EUR", AmountCents: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.st.SetOrderInvoice(ctx, legacy.ID, "shared", ""); err != nil {
+	if err = s.st.SetOrderInvoice(ctx, legacy.ID, "legacy", ""); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.st.OrderByInvoice(ctx, nil, "shared"); err != nil || got.ID != legacy.ID {
-		t.Fatal("legacy order lost")
+	if list, err := s.st.PendingOrders(ctx, time.Now().Add(-time.Hour)); err != nil || slices.ContainsFunc(list, func(o store.Order) bool { return o.ID == legacy.ID }) {
+		t.Fatal("legacy order polled", err)
+	}
+	if o := s.CheckOrder(ctx, legacy); o.Status != "pending" {
+		t.Fatal("legacy order changed by a look at it")
+	}
+	if o, err := s.ConfirmManual(ctx, legacy.ID); err != nil || o.Status != "paid" {
+		t.Fatal("legacy order not settled by hand", err)
+	}
+	if _, err := s.ConfirmManual(ctx, legacy.ID); err == nil {
+		t.Fatal("legacy order settled twice")
 	}
 	if _, err = s.updatePay11(ctx, op, pay11Input{Action: "disable", ID: op.ID, Revision: op.Revision}); err != nil {
 		t.Fatal(err)

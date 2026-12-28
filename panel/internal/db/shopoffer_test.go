@@ -98,10 +98,10 @@ func TestShopOfferMigrates(t *testing.T) {
 	if len(ids) != 0 {
 		t.Errorf("a reseller's storefront takes no trial of the operator: %v", ids)
 	}
-	var live string
-	q(&live, `SELECT fx_live::text FROM billing_config WHERE id = 1`)
-	if live != "{}" {
-		t.Errorf("fx_live: %s (live rates are off by default)", live)
+	var live int
+	q(&live, `SELECT count(*) FROM billing_config, jsonb_each(fx_live->'currencies') e WHERE (e.value->>'live')::boolean`)
+	if live != 6 {
+		t.Errorf("%d automatic currencies, want the 6 beside EUR (0228: automatic by default)", live)
 	}
 	for _, col := range []string{"restream_discounts", "trial_package_id"} {
 		var n int

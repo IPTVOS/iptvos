@@ -36,7 +36,7 @@ import (
 //
 // For each line the customer sees its status, access data, where it was used
 // from and its payments. Lines of the operator are renewed with a payment
-// (BTCPay); lines of resellers are renewed by their reseller.
+// (11Pay); lines of resellers are renewed by their reseller.
 //
 //	POST   /api/account/login             {email, password} | {username, password} | {mac, code}
 //	POST   /api/account/logout
@@ -50,7 +50,7 @@ import (
 //	GET    /api/account/lines/{id}/packages  renewal offers (operator lines)
 //	POST   /api/account/lines/{id}/renew     {package_id} -> order with checkout_url
 //	GET    /api/account/orders            payments
-//	GET    /api/account/orders/{ref}      one payment (checks BTCPay)
+//	GET    /api/account/orders/{ref}      one payment (checks 11Pay)
 //	GET    /api/account/ipcheck           is the caller's IP blocked? (no sign-in)
 
 const (
@@ -838,9 +838,13 @@ func (h *Handler) accountRenew(w http.ResponseWriter, r *http.Request, _ *sessio
 
 // orderView is an order as its buyer sees it.
 func orderView(o *store.Order) map[string]any {
+	pay := o.CheckoutURL
+	if o.Method == "btcpay" {
+		pay = "" // from before 2.0.2: the panel would not see the payment
+	}
 	return map[string]any{
 		"ref": o.Ref, "kind": o.Kind, "status": o.Status, "invoice_status": o.InvoiceStatus, "description": o.Description,
-		"amount_cents": o.AmountCents, "currency": o.Currency, "checkout_url": o.CheckoutURL, "user_id": o.UserID,
+		"amount_cents": o.AmountCents, "currency": o.Currency, "checkout_url": pay, "user_id": o.UserID,
 		"created_at": o.CreatedAt, "paid_at": o.PaidAt, "days": o.Days, "months": o.Months, "username": o.Username,
 		"method": o.Method, "discount_cents": o.DiscountCents, "coupon_code": o.CouponCode,
 	}

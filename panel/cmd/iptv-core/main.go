@@ -409,7 +409,7 @@ func run() error {
 	workers.Go("origin", orig.Run)
 	adm.SetOrigin(orig)
 	workers.Go("health mail", func(ctx context.Context) { alerts.WatchHealth(ctx, adm.HealthIssues) })
-	// Payments (BTCPay): reseller credits, renewals in the customer area, shop.
+	// Payments (11Pay, manual): reseller credits, renewals in the customer area, shop.
 	bill := billing.New(st, c, box, set, bundle, log, mail, cfg.PublicURL)
 	bill.SetNotifier(alerts)
 	// Storefronts: the shops of the panel, each on its own domains.

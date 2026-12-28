@@ -1,7 +1,7 @@
 import { PanelConnect } from './PanelConnect';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { AlertTriangle, BellRing, LayoutGrid, Infinity as InfinityIcon, Radio, Bitcoin, Gift, CheckCircle2, Coins, ExternalLink, Landmark, MailX, Pencil, Plus, RefreshCw, Store, TicketPercent, Trash2, Wallet, Receipt, XCircle } from 'lucide-react';
+import { AlertTriangle, BellRing, LayoutGrid, Infinity as InfinityIcon, Radio, Gift, CheckCircle2, Coins, ExternalLink, Landmark, MailX, Pencil, Plus, RefreshCw, Store, TicketPercent, Trash2, Wallet, Receipt, XCircle } from 'lucide-react';
 import { PlansTab } from './Plans';
 import { ShopTab } from './ShopAdmin';
 import { StorefrontsPage } from './storefronts/StorefrontsPage';
@@ -14,16 +14,16 @@ import { webLink } from '../lib/weblink';
 import { useI18n } from '../lib/i18n';
 import { AreaScope, useAuth } from '../lib/auth';
 import {
-  useBillingSetup, useBuyCredits, useCheckBilling, useCheckOrder, useCreditPacks, useDeleteCreditPack, useOrderByRef, useOrders,
+  useBillingSetup, useBuyCredits, useCheckOrder, useCreditPacks, useDeleteCreditPack, useOrderByRef, useOrders,
   useSaveBillingSetup, useSaveCreditPack, useCoupons, useSaveCoupon, useDeleteCoupon, useOrderAction,
   useCurrencies,
 } from '../lib/queries';
 import { centsInput, fmtMoney, parseMoney } from '../lib/money';
 import { fmtDate, fmtRelative } from '../lib/format';
-import type { BillingCheck, BillingSetup, Coupon, CouponQuote, CreditPack, Order, OrderStatus } from '../lib/types';
+import type { BillingSetup, Coupon, CouponQuote, CreditPack, Order, OrderStatus } from '../lib/types';
 import {
   Alert, Badge, Button, buttonClass, Card, CardBody, CardGrid, CardHeader, CopyField, DataTable, actionsColumn, FormBar, FormModal, EmptyState, Field, Input, CreditInput, NumberInput, Menu, PageHeader, Segmented,
-  Select, Switch, Tabs, Textarea, Toolbar, useConfirm, useDeleteAction, useToast, type Column, type Tone,
+  Select, Switch, Tabs, Textarea, Toolbar, useConfirm, useDeleteAction, useToast, type Column, type Tone, Wide,
 } from '../components/ui';
 
 const statusTone: Record<OrderStatus, Tone> = { paid: 'success', pending: 'warning', expired: 'neutral', invalid: 'danger', failed: 'danger' };
@@ -67,6 +67,9 @@ function useOrderDescription() {
   };
 }
 
+/** Orders the team settles itself: manual ones, and unpaid ones of BTCPay (before 2.0.2; also expired: a late payment), which the panel no longer asks. */
+const byHand = (o: Order) => (o.method === 'manual' && o.status === 'pending') || (o.method === 'btcpay' && o.status !== 'paid');
+
 function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => void, onManual?: (o: Order, action: 'confirm' | 'cancel' | 'deliver') => void): Column<Order>[] {
   const { t, lang } = useI18n();
   const description = useOrderDescription();
@@ -81,12 +84,10 @@ function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => 
       cell: (o) => (
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2"><Badge tone="info">{t(`admin.order_kind_${o.kind}`)}</Badge><span className="min-w-0 truncate text-text" title={description(o)}>{description(o)}</span></div>
-          {(o.method !== 'btcpay' || o.coupon_code) && (
-            <div className="mt-0.5 flex flex-wrap gap-1.5 text-xs text-muted">
-              {o.method !== 'btcpay' && <Badge tone={o.method === 'manual' ? 'warning' : 'neutral'}>{t(`admin.pay_method_${o.method}`)}</Badge>}
-              {o.coupon_code && <span>{t('admin.coupon_used', { code: o.coupon_code, amount: fmtMoney(o.discount_cents, o.currency, lang) })}</span>}
-            </div>
-          )}
+          <div className="mt-0.5 flex flex-wrap gap-1.5 text-xs text-muted">
+            <Badge tone={o.method === 'manual' ? 'warning' : 'neutral'}>{t(`admin.pay_method_${o.method}`)}</Badge>
+            {o.coupon_code && <span>{t('admin.coupon_used', { code: o.coupon_code, amount: fmtMoney(o.discount_cents, o.currency, lang) })}</span>}
+          </div>
           {o.error && <div className="max-w-72 truncate text-xs text-danger">{o.error}</div>}
         </div>
       ),
@@ -107,14 +108,14 @@ function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => 
     actionsColumn(t('admin.actions'), (o) => (
         <span onClick={(e) => e.stopPropagation()}>
           <Menu label={t('admin.actions')} items={[
-            ...(webLink(o.checkout_url) ? [{ label: t('admin.order_open_invoice'), icon: <ExternalLink />, onSelect: () => window.open(webLink(o.checkout_url), '_blank', 'noopener') }] : []),
-            ...(staff && onCheck && o.status !== 'paid' && o.status !== 'failed' && o.invoice_id && (o.method === 'btcpay' || o.method === '11pay') ? [{ label: t('admin.order_check'), icon: <RefreshCw />, onSelect: () => onCheck(o) }] : []),
-            ...(staff && onManual && o.method === 'manual' && o.status === 'pending' ? [
+            ...(webLink(o.checkout_url) && (staff || o.method !== 'btcpay') ? [{ label: t('admin.order_open_invoice'), icon: <ExternalLink />, onSelect: () => window.open(webLink(o.checkout_url), '_blank', 'noopener') }] : []),
+            ...(staff && onCheck && o.status !== 'paid' && o.status !== 'failed' && o.invoice_id && o.method === '11pay' ? [{ label: t('admin.order_check'), icon: <RefreshCw />, onSelect: () => onCheck(o) }] : []),
+            ...(staff && onManual && byHand(o) ? [
               { label: t('admin.order_confirm'), icon: <CheckCircle2 />, onSelect: () => onManual(o, 'confirm') },
-              { label: t('admin.order_cancel'), icon: <XCircle />, danger: true, onSelect: () => onManual(o, 'cancel') },
+              ...(o.status === 'pending' || o.status === 'failed' ? [{ label: t('admin.order_cancel'), icon: <XCircle />, danger: true, onSelect: () => onManual(o, 'cancel') }] : []),
             ] : []),
             // A seller's paid order that failed (not enough credits): deliver once topped up.
-            ...(staff && onManual && o.by_seller && o.status === 'failed' && (o.invoice_id || o.method === 'manual' || o.method === 'free') ? [
+            ...(staff && onManual && o.by_seller && o.status === 'failed' && (o.method === '11pay' ? !!o.invoice_id : o.method !== 'btcpay') ? [
               { label: t('admin.order_deliver'), icon: <CheckCircle2 />, onSelect: () => onManual(o, 'deliver') },
             ] : []),
           ]} />
@@ -133,7 +134,7 @@ export const settingsTabs: SettingsTab[] = ['storefronts', 'setup', 'categories'
 
 export const useBillingReady = (enabled = true) => {
   const setup = useBillingSetup(enabled);
-  const ready = !!setup.data?.pay11 || (!!setup.data?.has_api_key && !!setup.data?.server_url && !!setup.data?.store_id) || !!setup.data?.manual_enabled;
+  const ready = !!setup.data?.pay11 || !!setup.data?.manual_enabled;
   return { loaded: !!setup.data, ready };
 };
 
@@ -283,12 +284,12 @@ function PackDrawer({ pack, currency, sell, onClose }: { pack?: CreditPack; curr
 }
 
 type SetupForm = {
-  server_url: string; store_id: string; currency: string; credits_enabled: boolean; renew_enabled: boolean; shop_enabled: boolean; signup_enabled: boolean;
+  currency: string; credits_enabled: boolean; renew_enabled: boolean; shop_enabled: boolean; signup_enabled: boolean;
   shop_info: string; manual_enabled: boolean; manual_info: string; reminder_days: number; restream_enabled: boolean;
   seller_shop: boolean;
 };
 const setupForm = (s: BillingSetup): SetupForm => ({
-  server_url: s.server_url, store_id: s.store_id, currency: s.currency, credits_enabled: s.credits_enabled, renew_enabled: s.renew_enabled, shop_enabled: s.shop_enabled,
+  currency: s.currency, credits_enabled: s.credits_enabled, renew_enabled: s.renew_enabled, shop_enabled: s.shop_enabled,
   signup_enabled: s.signup_enabled, shop_info: s.shop_info, manual_enabled: s.manual_enabled, manual_info: s.manual_info, reminder_days: s.reminder_days,
   restream_enabled: !!s.restream_enabled, seller_shop: !!s.seller_shop,
 });
@@ -299,30 +300,25 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
   const { canWrite, hasSubs } = useAuth();
   const setup = useBillingSetup(true, sell);
   const save = useSaveBillingSetup(sell);
-  const recheck = useCheckBilling(sell);
   const toast = useToast();
   const currencies = useCurrencyForm(!sell);
   const s = setup.data;
   const [form, setForm] = useState<SetupForm>(() => setupForm(s ?? ({} as BillingSetup)));
-  const [apiKey, setApiKey] = useState('');
-  const [check, setCheck] = useState<BillingCheck | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Independent 11Pay checks refresh readiness without discarding edits here.
   useEffect(() => { if (s) setForm(setupForm(s)); }, [s?.updated_at, sell]);
   if (!s) return null;
   const saved = setupForm(s);
-  const setupChanges = (Object.keys(saved) as (keyof SetupForm)[]).filter((k) => JSON.stringify(form[k]) !== JSON.stringify(saved[k])).length + Number(apiKey !== '');
+  const setupChanges = (Object.keys(saved) as (keyof SetupForm)[]).filter((k) => JSON.stringify(form[k]) !== JSON.stringify(saved[k])).length;
   const changes = setupChanges + (sell ? 0 : currencies.changes);
   const set = <K extends keyof SetupForm>(k: K) => (v: SetupForm[K]) => setForm((f) => ({ ...f, [k]: v }));
-  const discard = () => { setForm(saved); setApiKey(''); currencies.reset(); setError(null); };
+  const discard = () => { setForm(saved); currencies.reset(); setError(null); };
   const submit = async () => {
     setError(null);
     try {
       if (!sell) await currencies.submit(t);
       if (setupChanges > 0) {
-        const res = await save.mutateAsync({ ...form, ...(sell ? { restream_enabled: undefined } : { seller_shop: undefined }), ...(apiKey ? { api_key: apiKey } : {}) });
-        setApiKey('');
-        setCheck(res.setup.server_url || res.setup.has_api_key || res.setup.store_id ? res.check : null);
+        await save.mutateAsync({ ...form, ...(sell ? { restream_enabled: undefined } : { seller_shop: undefined, currency: undefined }) });
       }
       toast(t('admin.saved'));
     } catch (e) { setError((e as Error).message); }
@@ -334,43 +330,15 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
     <PanelConnect sell={sell} canWrite={canWrite} />
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {error && <Alert tone="danger">{error}</Alert>}
-      {check && (check.ok
-        ? <Alert tone="success" title={t('admin.btcpay_ok', { name: check.store_name ?? '' })}>
-            {check.webhook === 'ok' ? t('admin.btcpay_webhook_ok') : check.webhook === 'no_public_url' ? t('admin.btcpay_webhook_none') : t('admin.btcpay_webhook_failed', { error: check.webhook })}
-          </Alert>
-        : <Alert tone="danger" title={t('admin.btcpay_failed')}>{check.error}</Alert>)}
       <CardGrid>
-      <Card>
-        <CardHeader icon={<Bitcoin />} accent="orange" title="BTCPay Server" description={t('admin.btcpay_sub')}
-          actions={s.has_api_key && <Button size="sm" icon={<RefreshCw />} loading={recheck.isPending}
-            onClick={() => recheck.mutateAsync().then((r) => setCheck(r.check), (e) => setError((e as Error).message))}>{t('admin.btcpay_test')}</Button>} />
-        <CardBody className="space-y-4">
-          <Field label={t('admin.btcpay_url')} hint={t('admin.btcpay_url_hint')}>
-            {(id) => <Input id={id} value={form.server_url} disabled={!canWrite} onChange={(e) => set('server_url')(e.target.value)} placeholder="https://pay.example.com" />}
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t('admin.btcpay_store')} hint={t('admin.btcpay_store_hint')}>
-              {(id) => <Input id={id} value={form.store_id} disabled={!canWrite} onChange={(e) => set('store_id')(e.target.value)} className="font-mono" />}
-            </Field>
-            <Field label={t('admin.currency')} hint={t('admin.currency_hint')}>
-              {(id) => <Input id={id} value={form.currency} disabled={!canWrite} maxLength={4} onChange={(e) => set('currency')(e.target.value.toUpperCase())} className="font-mono w-28!" />}
-            </Field>
-          </div>
-          <Field label={t('admin.btcpay_key')} hint={t('admin.btcpay_key_hint')}>
-            {(id) => <Input id={id} type="password" autoComplete="off" value={apiKey} disabled={!canWrite} onChange={(e) => setApiKey(e.target.value)}
-              placeholder={s.has_api_key ? t('admin.btcpay_key_saved') : ''} className="font-mono" />}
-          </Field>
-          {s.webhook_url
-            ? <CopyField label={t('admin.btcpay_webhook')} value={s.webhook_url} {...copy} />
-            : <Alert tone="info">{t('admin.btcpay_webhook_none')}</Alert>}
-          {s.webhook_id && <p className="text-[13px] text-muted">{t('admin.btcpay_webhook_ok')}</p>}
-        </CardBody>
-      </Card>
       <Card>
         <CardHeader icon={<Store />} title={t('admin.billing_offers')} description={t('admin.billing_offers_sub')} />
         <CardBody className="space-y-4">
           {(!sell || hasSubs) && <Switch checked={form.credits_enabled} onChange={set('credits_enabled')} disabled={!canWrite} label={t('admin.offer_credits')} description={t(sell ? 'admin.sell_offer_credits_desc' : 'admin.offer_credits_desc')} />}
           {sell && <>
+            <Field label={t('admin.currency')} hint={t('admin.currency_hint')}>
+              {(id) => <Input id={id} value={form.currency} disabled={!canWrite} maxLength={4} onChange={(e) => set('currency')(e.target.value.toUpperCase())} className="font-mono w-28!" />}
+            </Field>
             <Switch checked={form.seller_shop} onChange={set('seller_shop')} disabled={!canWrite} label={t('admin.sfb_seller_shop')} description={t('admin.sfb_seller_shop_desc')} />
             {form.seller_shop && <Alert tone="info">{t('admin.sfb_seller_shop_note')}</Alert>}
           </>}
@@ -421,7 +389,7 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
           <p className="text-[13px] text-muted">{t('admin.restream_packages_hint')}</p>
         </CardBody>
       </Card>
-      <CurrenciesCard form={currencies} />
+      <Wide><CurrenciesCard form={currencies} /></Wide>
       </>}
       </CardGrid>
       {canWrite && <FormBar autoHide dirty={changes > 0} onDiscard={discard} saving={save.isPending || currencies.saving} disabled={changes === 0}
@@ -464,9 +432,8 @@ function BuyCredits() {
   const [coupon, setCoupon] = useState('');
   const [quotes, setQuotes] = useState<Record<number, CouponQuote>>({});
   const off = d?.offer;
-  const [method, setMethod] = useState<'btcpay' | '11pay' | 'manual'>('btcpay');
+  const [method, setMethod] = useState<'11pay' | 'manual'>('11pay');
   const options = [
-    ...(off?.btcpay ? [{ value: 'btcpay' as const, label: t('admin.pay_method_btcpay') }] : []),
     ...(off?.pay11 ? [{ value: '11pay' as const, label: '11Pay' }] : []),
     ...(off?.manual ? [{ value: 'manual' as const, label: t('admin.pay_method_manual') }] : []),
   ];
@@ -532,7 +499,7 @@ function BuyCredits() {
                   {' · '}{t('admin.per_credit_value', { v: fmtMoney(Math.round((quotes[p.id]?.valid ? quotes[p.id].total_cents : p.price_cents) / p.credits), d!.offer.currency, lang) })}
                 </div>
                 <Button variant="primary" className="w-full" loading={buy.isPending && buy.variables?.pack_id === p.id} onClick={() => pay(p)}>
-                  {useMethod === 'manual' ? t('admin.pay_manual') : useMethod === '11pay' ? t('admin.pay11_buy') : t('admin.pay_with_btcpay')}
+                  {useMethod === 'manual' ? t('admin.pay_manual') : t('admin.pay11_buy')}
                 </Button>
               </CardBody>
             </Card>

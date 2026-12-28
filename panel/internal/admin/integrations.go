@@ -71,15 +71,6 @@ func (h *Handler) integrations(w http.ResponseWriter, r *http.Request) {
 	}
 	out = append(out, pc)
 
-	if cfg, err := h.st.BillingConfig(ctx); err == nil {
-		on := cfg.APIKeyEnc != "" && cfg.ServerURL != "" && cfg.StoreID != ""
-		it := integration{Key: "btcpay", State: integrationState(on, "")}
-		if on {
-			it.Detail = urlHost(cfg.ServerURL)
-		}
-		out = append(out, it)
-	}
-
 	if c, err := h.st.SelectedPay11(ctx, nil); err == nil || errors.Is(err, store.ErrNotFound) {
 		it := integration{Key: "11pay", State: integrationState(c != nil && c.Enabled, "")}
 		if c != nil {
