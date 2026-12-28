@@ -263,3 +263,28 @@ func TestPay11Isolation(t *testing.T) {
 	}
 	assertCredits(1)
 }
+
+// A crash between storing the order and its payment must not hold a coupon or
+// a reward balance for ever. An order with a payment is left to 11Pay.
+func TestPay11RecoversInterruptedStart(t *testing.T) {
+	s, pool := dbService(t)
+	ctx := t.Context()
+	for _, c := range []struct{ invoice, age, want string }{
+		{"", "31 minutes", "failed"}, {"", "1 minute", "pending"}, {"pay_1", "31 minutes", "pending"},
+	} {
+		var id int64
+		if err := pool.QueryRow(ctx, `INSERT INTO orders (ref, kind, description, amount_cents, currency, method, invoice_id, created_at)
+			VALUES ($1, 'credits', 'test', 300, 'EUR', '11pay', $2, now()-$3::interval) RETURNING id`, randomToken(18), c.invoice, c.age).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.st.RecoverInvoiceStarts(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if o, err := s.st.OrderByID(ctx, id); err != nil || o.Status != c.want {
+			t.Fatalf("%+v: %v %v", c, o, err)
+		}
+		if _, err := pool.Exec(ctx, `DELETE FROM orders WHERE id=$1`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
