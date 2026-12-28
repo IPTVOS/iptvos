@@ -54,8 +54,10 @@ type server struct {
 	readyFor       time.Duration
 	priceHosts     [3]string
 	market         marketPrices
-	funding        [64]sync.RWMutex // acquire before a journal stripe, never after
-	locks          [256]sync.Mutex  // by name; never hold two
+	codesMu        sync.Mutex
+	codes          map[string]string // address: its QR code
+	funding        [64]sync.RWMutex  // acquire before a journal stripe, never after
+	locks          [256]sync.Mutex   // by name; never hold two
 	wake           chan struct{}
 }
 

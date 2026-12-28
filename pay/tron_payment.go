@@ -349,6 +349,7 @@ type tronView struct {
 	Price    string
 	Redirect string      `json:",omitempty"`
 	Offers   []tronOffer `json:",omitempty"`
+	QR       string      `json:",omitempty"` // the address alone, which every wallet can scan
 }
 
 // tronPage serves the buyer's page. asset is empty for a plain refresh.
@@ -393,6 +394,9 @@ func (s *server) tronPage(ctx context.Context, id, network, asset string) (any, 
 			out.Bill = buyerBill(*b, snap)
 		}
 		out.Bill.Order = rec.Order
+		if out.Bill.Address != "" {
+			out.QR = s.addressQR(out.Bill.Address)
+		}
 		return out, nil
 	}
 	out.Bill = testBill{Order: rec.Order, State: "Choose", Opened: rec.Created, Expires: rec.Tron.Until}

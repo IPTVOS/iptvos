@@ -413,7 +413,7 @@ func livePage(body []byte) []byte {
 		{"<html ", `<html data-mainnet="true" `}, {"shasta.js", "pay.js"},
 		{"<title>Test invoice", "<title>Payment"},
 		{`<strong class="pill">Test network</strong>`, ""},
-		{"Use test tokens only. Never send mainnet funds.", "Send only the coin and the network shown here. Other transfers can be lost."},
+		{"Use test tokens only. Never send mainnet funds.", "Other coins and networks can be lost."},
 		{"11Pay test invoice · No real purchase or delivery.", "Payment page by 11Pay"},
 		{"Test delivery", "Delivery"},
 	} {

@@ -216,15 +216,37 @@ function summary() {
   const paused = data.stores.filter((st) => st.paused).length;
   const inactive = data.stores.filter((st) => !st.paused && planBlocked(st)).length;
   const active = data.stores.length - paused - inactive;
-  return `<section class="card pad"><div class="between"><h2>${admin() ? "Store overview" : "Store details"}</h2><a class="link" href="${admin() ? "#stores" : staff() ? "#invoices" : "#wallets"}">Manage →</a></div>${admin() ? line("Active stores", active) + line("Paused stores", paused) + (inactive ? line("Inactive subscriptions", inactive) : "") : line("Store", account().name) + line("Currency", account().currency)}${line(
+  return `<section class="card pad"><div class="between"><h2>${admin() ? "Store overview" : "Store details"}</h2><a class="link" href="${admin() ? "#stores" : staff() ? "#invoices" : "#wallets"}">Manage</a></div>${admin() ? line("Active stores", active) + line("Paused stores", paused) + (inactive ? line("Inactive subscriptions", inactive) : "") : line("Store", account().name) + line("Currency", account().currency)}${line(
     "Connected wallets",
     data.stores.reduce((n, st) => n + st.wallets.length, 0),
   )}${line("Network", network)}</section>`;
 }
+// Whether an address of a payment network is in use now. The history says so to
+// the owner: a removal follows its addition.
+function hasReceiver() {
+  const now = new Set();
+  for (const r of [...(data.receiverHistory || [])].reverse()) {
+    if (!poolChains[r.Coin]) continue;
+    if (r.Old) now.delete(r.Coin + r.Old);
+    if (r.New) now.add(r.Coin + r.New);
+  }
+  return now.size > 0;
+}
+// What a new store still needs. It leaves with the first invoice.
+function firstSteps() {
+  if (admin() || staff() || data.count || account().paused) return "";
+  const step = (done, title, note, action) =>
+    `<li><span class="square ${done ? "green" : "blue"}">${icon(done ? "ok" : "right", 16)}</span><div><strong>${title}</strong><small>${note}</small></div>${done ? '<span class="pill paid">Done</span>' : action}</li>`;
+  return card("Get your first payment", `<ol class="steps">${
+    step(data.security.otp || data.security.passkey, "Protect your account", "Add a passkey or an authenticator app.", '<a class="btn" href="#account">Open Account</a>') +
+    step(account().wallets.length || hasReceiver(), "Add a receiving wallet", "Payments go straight to it.", '<a class="btn" href="#wallets">Open Wallets</a>') +
+    (data.apiEnabled ? step(data.connections?.length || data.integrations?.some((v) => Date.parse(v.expires) > Date.now()) || data.apiActive, "Connect your shop", "Create a key for your IPTV OS panel.", '<a class="btn" href="#developers">Open Developers</a>') : "")
+  }</ol>`);
+}
 const walletLocked = () => data.platform && !data.security.otp && !data.security.passkey;
 const nameFor = (id) => data.stores.find((x) => x.id === id)?.name || "—";
 function invoices(full) {
-  return `<section class="card"><div class="between tablebar"><h2>${full ? "All invoices" : "Recent invoices"}</h2>${full ? `<div class="row"><input id="search" type="search" aria-label="Search invoices" placeholder="Search orders…" value="${esc(query)}"><select id="filter" aria-label="Filter status"><option value="">All statuses</option>${["pending", "confirming", "paid", "expired", "failed", "refunded"].map((s) => `<option ${s === filter ? "selected" : ""} value="${s}">${s[0].toUpperCase() + s.slice(1)}</option>`).join("")}</select></div>` : '<a class="link" href="#invoices">View all →</a>'}</div>${storeFilter ? `<div class="pad">${button("clear", esc(nameFor(storeFilter)) + " ×")}</div>` : ""}<div id="results"></div></section>`;
+  return `<section class="card"><div class="between tablebar"><h2>${full ? "All invoices" : "Recent invoices"}</h2>${full ? `<div class="row"><input id="search" type="search" aria-label="Search invoices" placeholder="Search orders…" value="${esc(query)}"><select id="filter" aria-label="Filter status"><option value="">All statuses</option>${["pending", "confirming", "paid", "expired", "failed", "refunded"].map((s) => `<option ${s === filter ? "selected" : ""} value="${s}">${s[0].toUpperCase() + s.slice(1)}</option>`).join("")}</select></div>` : '<a class="link" href="#invoices">View all</a>'}</div>${storeFilter ? `<div class="pad">${button("clear", esc(nameFor(storeFilter)) + " ×")}</div>` : ""}<div id="results"></div></section>`;
 }
 function results() {
   const full = location.hash === "#invoices",
@@ -287,9 +309,8 @@ function setup() {
   root.innerHTML = `<main class="setup">
     <div class="between">${logo}<div class="row">${badge}${data.platform ? button("view", "Administration", "link", "admin") : ""}${button("first-password", "Account", "link")}${ib("logout", "Sign out", "exit")}</div></div>
     <section class="card pad">
-      <div class="eyebrow">Merchant setup · 1 of 2</div>
       <h1>Create your store</h1>
-      <p>Choose a name for checkout and a currency for your invoices. Next, connect your receiving wallet.</p>
+      <p>Step 1 of 2. Choose a name for checkout and a currency for your invoices. Next, connect your receiving wallet.</p>
       <form id="setup">
        <label>Store name<input name="name" maxlength="100" required autocomplete="organization" placeholder="Business or store name"></label>
        <label>Invoice currency<select name="currency" required>
@@ -334,13 +355,13 @@ function render() {
  <div class="row tools">
  <button type="button" data-do="jump" class="jump" aria-label="Go to page" aria-keyshortcuts="Control+K Meta+K">${icon("find",16)}<span>Go to page</span><kbd>${/Mac/.test(navigator.platform)?"⌘":"Ctrl+"}K</kbd></button>
  ${badge}${ib("sync","Refresh")}<a href="#account" class="profile" title="Account" aria-label="Account settings"><span class="avatar">${esc(data.name[0].toUpperCase())}</span><strong>${esc(data.name)}</strong></a>${ib("logout","Sign out","exit")}</div></header>
- <main class="content">${shown ? `<a class="link back" href="#${shown.page}">← ${pages[key][0]}</a>` : ""}<div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
- ${shown ? "" : pageActions(key)}${admin() || blocked || planBlocked(st) || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
- ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) ? message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
+ <main class="content">${shown ? `<a class="link back" href="#${shown.page}">Back to ${pages[key][0]}</a>` : ""}<div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
+ ${shown ? "" : pageActions(key)}${admin() || blocked || planBlocked(st) || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
+ ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) ? hasReceiver() ? message("Shop payments only", "Your shop can use the addresses you added. To create invoices here, also connect a BTC or LTC wallet.") : message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
  ${!admin() && !blocked && planBlocked(st) && key !== "subscription" && key !== "account" ?
  message("Hosted access inactive", data.plan ? "Open Subscription to activate this store." : "Ask the store owner to check the subscription.", "warn") : ""}
  ${key !== "reports" && data.count > 500 ? message("Latest 500 invoices", "Invoice search here covers the 500 most recent records. Dashboard totals and activity include all matching records.") : ""}
- ${shown ? detailView() : key === "overview" ? metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : key === "wallets" ? wallets() : workspacePage(key)}</main></div></div>`;
+ ${shown ? detailView() : key === "overview" ? firstSteps() + metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : key === "wallets" ? wallets() : workspacePage(key)}</main></div></div>`;
   const toggle=$('[data-do="menu"]');
   toggle.setAttribute("aria-expanded","false");
   toggle.setAttribute("aria-controls","sidebar");

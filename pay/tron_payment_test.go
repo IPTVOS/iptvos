@@ -211,7 +211,11 @@ func TestTronPaymentPaidOnce(t *testing.T) {
 	if string(offers) != `[{"Amount":"14.71","Asset":"USDT","Network":"Shasta"},{"Amount":"50.00","Asset":"TRX","Network":"Shasta"}]` || page["Price"] != "12.50 EUR" {
 		t.Fatal(page)
 	}
-	v := x.choose(id, "USDT", 200)["Bill"].(map[string]any)
+	chosen := x.choose(id, "USDT", 200)
+	if code, err := qrPNG("TReceiver"); err != nil || chosen["QR"] != code || page["QR"] != nil {
+		t.Fatal("the code must hold the shown address, and nothing before a coin is chosen", err)
+	}
+	v := chosen["Bill"].(map[string]any)
 	if v["Address"] != "TReceiver" || v["Expected"] != "14.71" || v["Order"] != "A" || v["Link"] != "" {
 		t.Fatal(v)
 	}
@@ -247,7 +251,7 @@ func TestTronPaymentPaidOnce(t *testing.T) {
 		t.Fatalf("%+v", rec)
 	}
 	page = x.b.call("test-invoice", map[string]string{"Link": id}, 200)
-	if v := page["Bill"].(map[string]any); v["Transfers"] != nil || page["Redirect"] != "https://panel/o" {
+	if v := page["Bill"].(map[string]any); v["Transfers"] != nil || page["QR"] != nil || page["Redirect"] != "https://panel/o" {
 		t.Fatal(page)
 	}
 }

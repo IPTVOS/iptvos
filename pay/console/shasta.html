@@ -12,20 +12,21 @@
 <body class="buyer test-buyer">
 <main class="card pad">
   <header class="between"><img src="logo.svg" width="102" alt="11Pay"><strong class="pill">Test network</strong></header>
-  <p class="attention">Use test tokens only. Never send mainnet funds.</p>
   <div id="invoice" hidden>
-    <p id="merchant"></p>
-    <small id="amount-label">Invoice total</small>
-    <h1 id="amount"></h1>
-    <div class="between"><strong id="state" aria-live="polite"></strong><span id="clock"></span></div>
+    <div class="due">
+      <p id="merchant"></p>
+      <small id="amount-label">Invoice total</small>
+      <h1 id="amount"></h1>
+      <div class="between"><strong id="state" class="pill" aria-live="polite"></strong><span id="clock"></span></div>
+      <progress id="left" max="1" value="1" aria-label="Time left" hidden></progress>
+    </div>
     <p id="help"></p>
     <div id="choices" hidden></div>
     <section id="destination" hidden>
-      <label for="address">Receiving address</label>
-      <code id="address"></code>
-      <div class="row"><button id="copy" class="btn primary">Copy address</button><button id="value" class="btn">Copy amount</button></div>
-      <strong id="network" class="attention" hidden></strong>
-      <small id="contract"></small>
+      <div class="msg warn"><div><strong id="network" hidden></strong><p>Use test tokens only. Never send mainnet funds.</p><small id="contract"></small></div></div>
+      <img id="qr" class="qr" alt="QR code of the receiving address" hidden>
+      <div class="copy-field"><span class="muted">Receiving address</span><code id="address"></code></div>
+      <div class="pair"><button id="copy" class="btn primary">Copy address</button><button id="value" class="btn">Copy amount</button></div>
     </section>
     <dl>
       <dt>Invoice</dt><dd id="reference"></dd>
@@ -38,9 +39,8 @@
       <dt id="delivery-label">Test delivery</dt><dd id="delivery"></dd>
     </dl>
   </div>
-  <p id="bill-note" role="status">Checking invoice…</p>
-  <div class="between"><button class="btn" id="refresh">Refresh</button><button class="btn" id="print" hidden>Print receipt</button></div>
-  <p id="back" hidden><a id="shop" rel="noreferrer">Back to the shop</a></p>
+  <p id="back" hidden><a id="shop" class="link" rel="noreferrer">Back to the shop</a></p>
+  <div class="between foot"><small id="bill-note" role="status">Checking invoice…</small><div class="row"><button class="btn" id="print" hidden>Print receipt</button><button class="btn" id="refresh">Refresh</button></div></div>
   <small id="scope">11Pay test invoice · No real purchase or delivery.</small>
 </main>
 </body>

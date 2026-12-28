@@ -128,7 +128,7 @@ function identityCards(v) {
     .join("");
   const add =
     browserPasskeys() && v.password
-      ? button("passkey-add", "Add passkey", "btn primary")
+      ? button("passkey-add", "Add passkey")
       : message(
           "Passkey enrollment",
           v.password
@@ -376,7 +376,6 @@ function firstSetup() {
   root.innerHTML = `<main class="setup">
     <div class="between">${logo}${badge}</div>
     <section class="card pad">
-      <div class="eyebrow">First setup</div>
       <h1>${title}</h1>
       <p>This account runs the installation and owns your store. Merchants you invite later get their own accounts and stores.</p>
       <form id="first-admin">

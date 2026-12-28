@@ -274,6 +274,13 @@ Revocation and expiry stop subsequent requests. Existing registered webhooks
 keep delivering until removed. Review them separately. Rotating the original
 store payment key does not rotate named credentials.
 
+For an IPTV OS panel, **Developers** has the card **Connect your IPTV OS
+panel**. It shows the API address and **Create panel key** opens the same
+dialog with panel access and 365 days. The key is shown once.
+
+The buyer page shows a QR code of the receiving address. It holds the address
+only, no amount and no network, so the buyer still checks both.
+
 ### Notification filters
 
 Configure account email in Account and choose the notification filter when

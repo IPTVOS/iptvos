@@ -111,7 +111,7 @@ async function showReport(filters, offset = 0, snapshot = "") {
           "Manual refund",
         ],
         rows.map((x) => [
-          button("invoice", esc(x.ID), "link", x.ID),
+          button("invoice", esc(x.ID.length > 16 ? x.ID.slice(0, 8) + "…" + x.ID.slice(-4) : x.ID), "link", x.ID),
           esc(x.Order),
           x.Created
             ? new Date(x.Created * 1000)

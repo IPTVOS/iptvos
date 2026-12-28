@@ -297,6 +297,22 @@ function chainReports(v) {
 }
 
 const stamp = (v) => new Date(v).toLocaleString(displayLocale(), clockOptions());
+// Everything an IPTV OS panel asks for, in one place.
+function panelName() {
+  const taken = (data.integrations || []).map((v) => v.name.toLowerCase());
+  let name = "IPTV OS panel";
+  for (let i = 2; taken.includes(name.toLowerCase()); i++) name = "IPTV OS panel " + i;
+  return name;
+}
+function panelCard(st) {
+  if (!data.apiEnabled) return "";
+  return card("Connect your IPTV OS panel",
+    '<p class="hint">In your panel, open Customers &amp; sales, then Shop, then Payments. Enter this address and a key under 11Pay.</p>' +
+    keyLine("11Pay API address", location.origin) +
+    (st.paused ? '<p class="hint">Resume the store to create a key.</p>'
+      : !data.security.password ? '<p class="hint">Set a password in Account to create a key.</p>'
+        : actionRow(button("integration", "Create panel key", "btn primary", "panel"))));
+}
 function displayCard() {
   const choose = (name, label, items) =>
     `<label>${label}<select name="${name}">${items.map(([value, text]) =>
@@ -385,7 +401,6 @@ function workspacePage(k) {
                 button(
                   "password",
                   data.security.password ? "Change password" : "Set password",
-                  "btn primary",
                 ),
               ),
           ),
@@ -403,7 +418,7 @@ function workspacePage(k) {
                     )
                 : '<p class="hint">Set a password before adding an authenticator.</p>'),
           ),
-        ) + displayCard() + '<div id="sessions" role="status">Checking sessions…</div>'
+        ) + displayCard() + '<div id="sessions" class="stack" role="status">Checking sessions…</div>'
       );
     case "mailboxes":
       return list(
@@ -599,6 +614,7 @@ function workspacePage(k) {
       return templatePage();
     case "developers":
       return (
+        panelCard(st) +
         grid(
           card(
             "Payment API",
@@ -609,7 +625,6 @@ function workspacePage(k) {
                     button(
                       "api-key",
                       data.apiActive ? "Rotate key" : "Create key",
-                      "btn primary",
                     ),
                     data.apiActive ? button("revoke-key", "Revoke") : "",
                   )
@@ -628,7 +643,7 @@ function workspacePage(k) {
                   button("remove-hook", "Remove endpoint", "link", h.id),
               )
               .join("") +
-              actionRow(button("webhook", "Add endpoint", "btn primary")),
+              actionRow(button("webhook", "Add endpoint")),
           ),
         ) +
         card(
@@ -644,7 +659,7 @@ function workspacePage(k) {
             "No integration keys yet.",
           ) +
             (data.apiEnabled && !st.paused && data.security.password
-              ? button("integration", "Issue integration key", "btn primary")
+              ? actionRow(button("integration", "Issue integration key"))
               : "") +
             message(
               "Independent access",
@@ -1097,12 +1112,14 @@ async function workspaceAction(action, id) {
         "Issue integration key",
         submit(
           action,
-          field("Name", "name", "", "required maxlength=60") +
-            '<label>Access<select name="scope"><option value="read">Read store and invoices</option><option value="invoice">Read and create invoices</option><option value="panel">Invoices and all store webhooks</option></select></label>' +
+          field("Name", "name", id === "panel" ? panelName() : "", "required maxlength=60") +
+            (id === "panel"
+              ? hidden("scope", "panel") + line("Access", "Invoices and all store webhooks")
+              : '<label>Access<select name="scope"><option value="read">Read store and invoices</option><option value="invoice">Read and create invoices</option><option value="panel">Invoices and all store webhooks</option></select></label>') +
             field(
               "Days until expiration",
               "days",
-              "90",
+              id === "panel" ? "365" : "90",
               "type=number required min=1 max=365 step=1",
             ) +
             proof(),
@@ -1580,7 +1597,10 @@ async function workspaceSubmit(action, body, f, currentForm) {
         "warn",
       ) +
         `<pre class="secret">${esc(recovery ? result.recovery.join("\n") : result.secret || result.key)}</pre>` +
-        button("dismiss", "Done", "btn primary"),
+        actionRow(
+          `<button type="button" class="btn" data-copy-text="${esc(recovery ? result.recovery.join("\n") : result.secret || result.key)}">Copy</button>`,
+          button("dismiss", "Done", "btn primary"),
+        ),
     );
   } else {
     dialog.close();
