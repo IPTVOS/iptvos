@@ -1375,6 +1375,30 @@ agent_bins_sync() {
   fi
 }
 
+# Keep existing invoice lookups and webhooks running while new orders drain.
+cmd_btcpay() {
+  need_root btcpay
+  local change=''
+  [ "$#" -eq 1 ] || die "usage: iptvos btcpay status|pause|resume"
+  case "$1" in
+    status) ;;
+    pause) change='UPDATE billing_config SET btcpay_paused=true WHERE id=1;' ;;
+    resume) change='UPDATE billing_config SET btcpay_paused=false WHERE id=1;' ;;
+    *) die "usage: iptvos btcpay status|pause|resume" ;;
+  esac
+  # Only fixed statements reach psql. The report takes a fresh snapshot
+  # after any in-flight order holding the configuration lock commits.
+  pg psql -X -q -tA -d iptv -v ON_ERROR_STOP=1 <<SQL
+BEGIN;
+SET LOCAL lock_timeout = '10s';
+$change
+SELECT row_to_json(t) AS report FROM btcpay_transition t
+\\gset
+COMMIT;
+\\echo :report
+SQL
+}
+
 cmd_status() {
   echo "IPTV OS $(cat "$CUR/VERSION" 2>/dev/null || echo '?') – panel server, $(edition_of "$CUR") package"
   local s
@@ -2574,6 +2598,8 @@ ${C_B}maintenance${C_0} – maintenance windows, the status page, backups
   iptvos maintenance extend <id> <minutes>
   iptvos maintenance cancel <id>    cancel a scheduled one
   iptvos status-page on|off|status  the public status page (/status)
+  iptvos btcpay status              report outstanding BTCPay orders across all stores
+  iptvos btcpay pause|resume        stop or resume new BTCPay orders only
   iptvos backup now|list            an encrypted backup now; the backups on this server
   iptvos restore <backup> [--force] restore a backup made in the panel (a panel that moved away: --force-moved)
   iptvos move start <address>       move this panel (Main) to a new server: the move's backup and its
@@ -2601,6 +2627,7 @@ EOF
 # shellcheck disable=SC2046 # restart / stop / start split the unit names on purpose
 case "${1:-}" in
   status) cmd_status ;;
+  btcpay) shift; cmd_btcpay "$@" ;;
   jobs) cmd_jobs ;;
   render) cmd_render ;;
   caddy-sync) cmd_caddy_sync ;;

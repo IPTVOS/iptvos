@@ -1,3 +1,4 @@
+import { PanelConnect } from './PanelConnect';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { AlertTriangle, BellRing, LayoutGrid, Infinity as InfinityIcon, Radio, Bitcoin, Gift, CheckCircle2, Coins, ExternalLink, Landmark, MailX, Pencil, Plus, RefreshCw, Store, TicketPercent, Trash2, Wallet, Receipt, XCircle } from 'lucide-react';
@@ -55,8 +56,20 @@ function OrderStatusBadge({ o }: { o: Order }) {
   );
 }
 
+function useOrderDescription() {
+  const { t, lang } = useI18n();
+  // Translate the generated credit quantity without rewriting a custom description.
+  return (o: Order) => {
+    const suffix = ` – ${o.credits} credits`;
+    if (o.kind !== 'credits' || !o.description.endsWith(suffix)) return o.description;
+    const quantity = t(o.credits === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: o.credits.toLocaleString(lang) });
+    return `${o.description.slice(0, -suffix.length)} – ${quantity}`;
+  };
+}
+
 function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => void, onManual?: (o: Order, action: 'confirm' | 'cancel' | 'deliver') => void): Column<Order>[] {
   const { t, lang } = useI18n();
+  const description = useOrderDescription();
   return [
     {
       key: 'date', header: t('admin.col_date'), sortValue: (o) => o.created_at,
@@ -67,7 +80,7 @@ function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => 
       key: 'what', header: t('admin.order_what'), className: 'w-full max-w-0',
       cell: (o) => (
         <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2"><Badge tone="info">{t(`admin.order_kind_${o.kind}`)}</Badge><span className="min-w-0 truncate text-text" title={o.description}>{o.description}</span></div>
+          <div className="flex min-w-0 items-center gap-2"><Badge tone="info">{t(`admin.order_kind_${o.kind}`)}</Badge><span className="min-w-0 truncate text-text" title={description(o)}>{description(o)}</span></div>
           {(o.method !== 'btcpay' || o.coupon_code) && (
             <div className="mt-0.5 flex flex-wrap gap-1.5 text-xs text-muted">
               {o.method !== 'btcpay' && <Badge tone={o.method === 'manual' ? 'warning' : 'neutral'}>{t(`admin.pay_method_${o.method}`)}</Badge>}
@@ -95,13 +108,13 @@ function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => 
         <span onClick={(e) => e.stopPropagation()}>
           <Menu label={t('admin.actions')} items={[
             ...(webLink(o.checkout_url) ? [{ label: t('admin.order_open_invoice'), icon: <ExternalLink />, onSelect: () => window.open(webLink(o.checkout_url), '_blank', 'noopener') }] : []),
-            ...(staff && onCheck && o.status !== 'paid' && o.method === 'btcpay' ? [{ label: t('admin.order_check'), icon: <RefreshCw />, onSelect: () => onCheck(o) }] : []),
+            ...(staff && onCheck && o.status !== 'paid' && o.status !== 'failed' && o.invoice_id && (o.method === 'btcpay' || o.method === '11pay') ? [{ label: t('admin.order_check'), icon: <RefreshCw />, onSelect: () => onCheck(o) }] : []),
             ...(staff && onManual && o.method === 'manual' && o.status === 'pending' ? [
               { label: t('admin.order_confirm'), icon: <CheckCircle2 />, onSelect: () => onManual(o, 'confirm') },
               { label: t('admin.order_cancel'), icon: <XCircle />, danger: true, onSelect: () => onManual(o, 'cancel') },
             ] : []),
             // A seller's paid order that failed (not enough credits): deliver once topped up.
-            ...(staff && onManual && o.by_seller && o.status === 'failed' ? [
+            ...(staff && onManual && o.by_seller && o.status === 'failed' && (o.invoice_id || o.method === 'manual' || o.method === 'free') ? [
               { label: t('admin.order_deliver'), icon: <CheckCircle2 />, onSelect: () => onManual(o, 'deliver') },
             ] : []),
           ]} />
@@ -120,7 +133,7 @@ export const settingsTabs: SettingsTab[] = ['storefronts', 'setup', 'categories'
 
 export const useBillingReady = (enabled = true) => {
   const setup = useBillingSetup(enabled);
-  const ready = (!!setup.data?.has_api_key && !!setup.data?.server_url && !!setup.data?.store_id) || !!setup.data?.manual_enabled;
+  const ready = !!setup.data?.pay11 || (!!setup.data?.has_api_key && !!setup.data?.server_url && !!setup.data?.store_id) || !!setup.data?.manual_enabled;
   return { loaded: !!setup.data, ready };
 };
 
@@ -187,12 +200,13 @@ export function OrdersTab({ sell = false }: { sell?: boolean }) {
   const check = useCheckOrder(sell);
   const action = useOrderAction(sell);
   const confirm = useConfirm();
+  const description = useOrderDescription();
   const manual = async (o: Order, a: 'confirm' | 'cancel' | 'deliver') => {
     if (a === 'deliver') {
       action.mutateAsync({ id: o.id, action: a }).then(() => toast(t('admin.order_confirmed')), (e) => toast((e as Error).message, 'error'));
       return;
     }
-    if (!(await confirm({ title: t(`admin.order_${a}_title`, { what: o.description }), description: t(`admin.order_${a}_desc`, { amount: fmtMoney(o.amount_cents, o.currency, lang), ref: o.ref.slice(0, 8) }),
+    if (!(await confirm({ title: t(`admin.order_${a}_title`, { what: description(o) }), description: t(`admin.order_${a}_desc`, { amount: fmtMoney(o.amount_cents, o.currency, lang), ref: o.ref.slice(0, 8) }),
       confirmLabel: t(`admin.order_${a}`), cancelLabel: t('admin.cancel'), danger: a === 'cancel' }))) return;
     action.mutateAsync({ id: o.id, action: a }).then(() => toast(t(a === 'confirm' ? 'admin.order_confirmed' : 'admin.order_cancelled')), (e) => toast((e as Error).message, 'error'));
   };
@@ -222,7 +236,7 @@ export function PacksTab({ sell = false }: { sell?: boolean }) {
   const remove = (p: CreditPack) => deleteWith({ title: t('admin.delete_pack_title', { name: p.name }), action: () => del.mutateAsync(p.id) });
   const columns: Column<CreditPack>[] = [
     { key: 'name', header: t('admin.col_name'), cell: (p) => <span className="flex items-center gap-2 font-medium">{p.name}{!p.enabled && <Badge>{t('admin.disabled_flag')}</Badge>}</span> },
-    { key: 'credits', header: t('admin.col_credits'), align: 'right', sortValue: (p) => p.credits, cell: (p) => <span className="tabular">{p.credits}</span> },
+    { key: 'credits', header: t('admin.col_credits'), align: 'right', sortValue: (p) => p.credits, cell: (p) => <span className="tabular">{p.credits.toLocaleString(lang)}</span> },
     { key: 'price', header: t('admin.col_price'), align: 'right', sortValue: (p) => p.price_cents, cell: (p) => <span className="tabular">{fmtMoney(p.price_cents, currency, lang)}</span> },
     { key: 'per', header: t('admin.per_credit'), align: 'right', hideBelow: 'sm', cell: (p) => <span className="tabular text-text-2">{fmtMoney(Math.round(p.price_cents / p.credits), currency, lang)}</span> },
     actionsColumn(t('admin.actions'), (p) => canWrite && <Menu label={t('admin.actions')} items={[
@@ -293,7 +307,8 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
   const [apiKey, setApiKey] = useState('');
   const [check, setCheck] = useState<BillingCheck | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { if (s) setForm(setupForm(s)); }, [s]);
+  // Independent 11Pay checks refresh readiness without discarding edits here.
+  useEffect(() => { if (s) setForm(setupForm(s)); }, [s?.updated_at, sell]);
   if (!s) return null;
   const saved = setupForm(s);
   const setupChanges = (Object.keys(saved) as (keyof SetupForm)[]).filter((k) => JSON.stringify(form[k]) !== JSON.stringify(saved[k])).length + Number(apiKey !== '');
@@ -307,7 +322,7 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
       if (setupChanges > 0) {
         const res = await save.mutateAsync({ ...form, ...(sell ? { restream_enabled: undefined } : { seller_shop: undefined }), ...(apiKey ? { api_key: apiKey } : {}) });
         setApiKey('');
-        setCheck(res.check);
+        setCheck(res.setup.server_url || res.setup.has_api_key || res.setup.store_id ? res.check : null);
       }
       toast(t('admin.saved'));
     } catch (e) { setError((e as Error).message); }
@@ -315,6 +330,8 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
   const origin = location.origin;
   const copy = { copyLabel: t('admin.copy'), copiedLabel: t('admin.copied_short') };
   return (
+    <div className="space-y-5">
+    <PanelConnect sell={sell} canWrite={canWrite} />
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {error && <Alert tone="danger">{error}</Alert>}
       {check && (check.ok
@@ -410,12 +427,14 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
       {canWrite && <FormBar autoHide dirty={changes > 0} onDiscard={discard} saving={save.isPending || currencies.saving} disabled={changes === 0}
         saveLabel={changes > 0 ? t(changes === 1 ? 'admin.save_n_changes_one' : 'admin.save_n_changes', { n: changes }) : t('admin.save')} />}
     </form>
+    </div>
   );
 }
 
 // ---- resellers ---------------------------------------------------------------------------
 
 function OrderReturn({ refId, onDone }: { refId: string; onDone: () => void }) {
+  const description = useOrderDescription();
   const { t, lang } = useI18n();
   const order = useOrderByRef(refId);
   const o = order.data;
@@ -423,7 +442,7 @@ function OrderReturn({ refId, onDone }: { refId: string; onDone: () => void }) {
   const tone = o.status === 'paid' ? 'success' : o.status === 'pending' ? 'info' : 'danger';
   return (
     <Alert tone={tone} className="mb-4" title={t(o.status === 'pending' && o.invoice_status === 'Processing' ? 'admin.order_processing' : `admin.order_${o.status}`)}>
-      <span>{o.description} · {fmtMoney(o.amount_cents, o.currency, lang)}</span>
+      <span>{description(o)} · {fmtMoney(o.amount_cents, o.currency, lang)}</span>
       {o.status === 'pending' && o.method === 'manual' && <ManualInfo ref8={o.ref.slice(0, 8)} />}
       {o.status === 'pending' && o.method !== 'manual' && <span className="block text-text-2">{t('admin.order_waiting')}</span>}
       {o.status !== 'pending' && <button type="button" className="mt-1 block text-[13px] font-medium text-primary underline" onClick={onDone}>{t('admin.close')}</button>}
@@ -445,8 +464,13 @@ function BuyCredits() {
   const [coupon, setCoupon] = useState('');
   const [quotes, setQuotes] = useState<Record<number, CouponQuote>>({});
   const off = d?.offer;
-  const [method, setMethod] = useState<'btcpay' | 'manual'>('btcpay');
-  const useMethod = off && !off.btcpay ? 'manual' : off && !off.manual ? 'btcpay' : method;
+  const [method, setMethod] = useState<'btcpay' | '11pay' | 'manual'>('btcpay');
+  const options = [
+    ...(off?.btcpay ? [{ value: 'btcpay' as const, label: t('admin.pay_method_btcpay') }] : []),
+    ...(off?.pay11 ? [{ value: '11pay' as const, label: '11Pay' }] : []),
+    ...(off?.manual ? [{ value: 'manual' as const, label: t('admin.pay_method_manual') }] : []),
+  ];
+  const useMethod = options.find((x) => x.value === method)?.value ?? options[0]?.value;
   const applyCoupon = useMutation({
     mutationFn: async () => {
       const out: Record<number, CouponQuote> = {};
@@ -469,19 +493,19 @@ function BuyCredits() {
   };
   return (
     <>
-      <PageHeader title={t('admin.buy_credits')} description={d?.seller ? t('admin.buy_credits_from', { name: d.seller.company || d.seller.name }) : t('admin.buy_credits_sub')}
-        actions={admin && <Badge tone="info"><Coins className="size-3.5" />{t(admin.credits === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: admin.credits })}</Badge>} />
+      <PageHeader title={t('admin.buy_credits')} description={!d?.can_buy ? undefined : d.seller ? t('admin.buy_credits_from', { name: d.seller.company || d.seller.name }) : t('admin.buy_credits_sub')}
+        actions={admin && <Badge tone="info"><Coins className="size-3.5" />{t(admin.credits === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: admin.credits.toLocaleString(lang) })}</Badge>} />
       {ref && <OrderReturn refId={ref} onDone={() => setParams({})} />}
       {d && !d.can_buy ? (
-        <Card><EmptyState icon={<Coins />} title={t('admin.buy_closed')} description={t(admin?.parent_id ? 'admin.buy_from_parent' : 'admin.buy_closed_desc')} /></Card>
+        <Card><EmptyState icon={<Coins />} title={t('admin.buy_closed')} description={t(d.seller || admin?.parent_id ? 'admin.buy_from_parent' : 'admin.buy_closed_desc')} /></Card>
       ) : (
         <>
-        {(off?.coupons_active || (off?.btcpay && off?.manual)) && (
+        {(off?.coupons_active || (options.length > 1)) && (
           <Card className="mb-4">
             <CardBody className="flex flex-wrap items-end gap-4">
-              {off?.btcpay && off?.manual && (
+              {options.length > 1 && (
                 <Field label={t('admin.pay_method')}>
-                  {() => <Segmented value={method} onChange={setMethod} options={[{ value: 'btcpay', label: t('admin.pay_method_btcpay') }, { value: 'manual', label: t('admin.pay_method_manual') }]} />}
+                  {() => <Segmented value={useMethod} onChange={setMethod} options={options} />}
                 </Field>
               )}
               {off?.coupons_active && (
@@ -502,13 +526,13 @@ function BuyCredits() {
             <Card key={p.id}>
               <CardBody className="space-y-3">
                 <div className="text-sm font-medium text-text-2">{p.name}</div>
-                <div className="flex items-baseline gap-2"><span className="text-3xl font-semibold tracking-tight text-text">{p.credits}</span><span className="text-text-2">{t('admin.credits_word')}</span></div>
+                <div className="flex items-baseline gap-2"><span className="text-3xl font-semibold tracking-tight text-text">{p.credits.toLocaleString(lang)}</span><span className="text-text-2">{t(p.credits === 1 ? 'admin.credit_word' : 'admin.credits_word')}</span></div>
                 <div className="text-sm text-muted">
                   {quotes[p.id]?.valid ? <><s>{fmtMoney(p.price_cents, d!.offer.currency, lang)}</s> <b className="text-success">{fmtMoney(quotes[p.id].total_cents, d!.offer.currency, lang)}</b></> : fmtMoney(p.price_cents, d!.offer.currency, lang)}
                   {' · '}{t('admin.per_credit_value', { v: fmtMoney(Math.round((quotes[p.id]?.valid ? quotes[p.id].total_cents : p.price_cents) / p.credits), d!.offer.currency, lang) })}
                 </div>
                 <Button variant="primary" className="w-full" loading={buy.isPending && buy.variables?.pack_id === p.id} onClick={() => pay(p)}>
-                  {useMethod === 'manual' ? t('admin.pay_manual') : t('admin.pay_with_btcpay')}
+                  {useMethod === 'manual' ? t('admin.pay_manual') : useMethod === '11pay' ? t('admin.pay11_buy') : t('admin.pay_with_btcpay')}
                 </Button>
               </CardBody>
             </Card>

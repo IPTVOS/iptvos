@@ -68,7 +68,7 @@ For a **Staff** account you set each area to **None**, **Read** or **Edit**:
 | **Live connections** | Who watches what; disconnecting viewers |
 | **Servers** | Load balancers, system status |
 | **Resellers** | Reseller accounts and their credits |
-| **Payments** | Orders, credit packs, BTCPay setup |
+| **Payments** | Orders, credit packs, 11Pay / BTCPay setup |
 | **Storefronts** | Shops with their pages and domains |
 | **Settings** | Panel settings, notifications, logs |
 | **Audit log** | Who changed what |

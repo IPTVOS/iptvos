@@ -125,13 +125,18 @@ func (s *Service) OrderBilledExternally(ctx context.Context, o *store.Order) boo
 // payMethods narrows an offer to the methods the storefront takes (none
 // picked = every method its owner has set up).
 func payMethods(o *Offer, f *store.Storefront) {
+	if len(o.Currency) > 0 && len(o.Currency) != 3 {
+		o.Pay11 = false
+	}
 	if len(f.PayMethods) == 0 {
 		return
 	}
-	btc, manual := false, false
+	pay11, btc, manual := false, false, false
 	for _, m := range f.PayMethods {
+		pay11 = pay11 || m == "11pay"
 		btc, manual = btc || m == "btcpay", manual || m == "manual"
 	}
+	o.Pay11 = o.Pay11 && pay11
 	o.BTCPay, o.Manual = o.BTCPay && btc, o.Manual && manual
 	if !o.Manual {
 		o.ManualInfo = ""
@@ -157,12 +162,17 @@ func (s *Service) offerIn(ctx context.Context, f *store.Storefront) Offer {
 	// every plan ordered in another shop: no payment setup needed here
 	allOut := s.ExternalIn(ctx, f) != nil
 	if f.OwnerID == nil {
-		o := s.Offer(ctx)
-		if cur := s.Currencies(ctx); f.Currency != "" && cur.Has(f.Currency) {
-			o.Currency = f.Currency
+		currency := ""
+		if f.Currency != "" && s.Currencies(ctx).Has(f.Currency) {
+			currency = f.Currency
 		}
+		o := s.offerCurrency(ctx, nil, currency)
 		payMethods(&o, f)
-		if !storefront.Open(f) || (!o.BTCPay && !o.Manual) {
+		paid := o.Pay11 || o.BTCPay || o.Manual
+		if !paid {
+			o.RenewEnabled = false
+		}
+		if !storefront.Open(f) || !paid {
 			o.Restream = false // restream packages are always paid here
 			if !storefront.Open(f) || !allOut {
 				o.ShopEnabled = false
@@ -188,7 +198,8 @@ func (s *Service) offerIn(ctx context.Context, f *store.Storefront) Offer {
 	if o.Currency == "" {
 		o.Currency = cfg.Currency
 	}
-	o.BTCPay, o.Manual = err == nil, cfg.ManualEnabled
+	o.Pay11 = s.pay11Available(ctx, f.OwnerID)
+	o.BTCPay, o.Manual = err == nil && !cfg.BTCPayPaused, cfg.ManualEnabled
 	if o.Manual {
 		o.ManualInfo = cfg.ManualInfo
 	}
@@ -200,7 +211,7 @@ func (s *Service) offerIn(ctx context.Context, f *store.Storefront) Offer {
 	o.ShopTranslations = f.Translations
 	o.ShopHeadline, o.ShopSubline, o.ShopTrust, o.ShopFAQ = main.Headline, main.Subline, main.Trust, main.FAQ
 	o.ShopColor = f.Tokens["primary"]
-	paid := o.BTCPay || o.Manual
+	paid := o.Pay11 || o.BTCPay || o.Manual
 	if !paid && !allOut {
 		return o
 	}

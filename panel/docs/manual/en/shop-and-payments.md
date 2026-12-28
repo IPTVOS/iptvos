@@ -25,7 +25,7 @@ The shop and BTCPay payments are also described on iptv-os.com: [Shop and crypto
 | **Storefront** | A sales website with its own name, theme, texts, languages, currency and domains. You can have as many as you like. |
 | **Main shop** | The shop older panels had before storefronts existed. It answers on the panel's address and cannot be deleted. New panels have none. |
 | **Draft** / **Published** / **Closed** | The three states of a storefront. Only a published one is open to visitors. |
-| **Payment setup** | BTCPay and/or manual payment. It applies to all your storefronts. |
+| **Payment setup** | 11Pay, BTCPay or manual payment. It applies to all your storefronts. |
 | **Order** | A purchase in the shop: a new line, a renewal or a credit pack. |
 | **Customer account** | The account a customer signs in with in the **Customer area**. It holds their lines and orders. |
 
@@ -45,7 +45,7 @@ of its own:
 | Tab | Content |
 |---|---|
 | **Storefronts** | Your storefronts and your resellers' storefronts. |
-| **Payments** | BTCPay, manual payments, what can be paid, currencies. A red dot shows that something is still missing. |
+| **Payments** | 11Pay, BTCPay, manual payments, what can be paid, currencies. A red dot shows that something is still missing. |
 | **Shop categories** | The storefronts' top navigation and the channel logos. |
 | **Credit packs** | Amounts of credits resellers can buy. |
 | **Unlimited plans** | Monthly plans for resellers. |
@@ -63,7 +63,27 @@ Which packages a storefront sells you set in the package itself (chapter
 ### Step 1 – Set up payments
 
 **Shop › Storefronts**, tab **Payments**. If it says "Payments are not set up
-yet" at the top, nobody can pay yet. There are two ways, and you can use both:
+yet" at the top, nobody can pay yet. You can offer more than one method.
+
+**11Pay** starts off. Each reseller connects their own store.
+
+1. Set up a receiving wallet in 11Pay. Then open **Developers** and select **Create panel key**. The card **Connect your IPTV OS panel** also shows the API address.
+2. Under **11Pay API address**, enter the public HTTPS origin of your 11Pay API. Enter the `ipk_` key in **API key**. Never enter a wallet key or recovery phrase.
+3. Select **Verify and connect**. Check the displayed store name and ID. This does not turn on checkout.
+4. Use a three-letter currency and select **Enable 11Pay**. If a storefront limits payment methods, include **11Pay** there too.
+5. **Test connection** checks the store and any registered webhook. With a public HTTPS panel URL, a signed notification prompts an invoice check. The panel also polls for updates.
+
+**Turn off** stops new 11Pay orders. Use **Change connection** while disabled to switch stores. Keep the previous store and its key available until pending orders have settled. BTCPay and manual orders keep their original method.
+
+In **Buy Credits**, each pack shows **Pay with 11Pay** when that method is selected. If sales close, existing orders remain in **My orders**. Check the order status there before starting another payment.
+
+Money that arrives after the deadline, is too little when the invoice closes or cannot be matched never delivers an order. The order closes, you get a notice, and you settle it with the buyer in 11Pay.
+
+**Switching from BTCPay to 11Pay**
+
+On the panel host, `sudo iptvos btcpay status` shows totals across the operator and all resellers. Check that every storefront has a working alternative first. Run `sudo iptvos btcpay pause` to stop new BTCPay orders on this panel. Existing invoices can still settle through their original stores. Keep the credentials and webhooks in place. Use `sudo iptvos btcpay resume` to offer BTCPay again wherever it was configured.
+
+Check `pending` again after pausing. The reseller, missing invoice and older than 72 hours counts overlap. Review failed, expired and invalid invoices separately for late or partial payments. A zero pending count alone does not authorize deleting a connection.
 
 **BTCPay** (card **BTCPay Server**): "Payments go straight to your own BTCPay
 store – the panel never holds money."

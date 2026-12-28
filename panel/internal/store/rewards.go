@@ -155,7 +155,7 @@ func (s *Store) CloseUnpaidOrder(ctx context.Context, id int64, status, msg stri
 func (s *Store) closeUnpaid(ctx context.Context, id int64, status, msg string, missingInvoice bool) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		var customer *int64
-		err := tx.QueryRow(ctx, `UPDATE orders SET status=$2,error=$3,updated_at=now() WHERE id=$1 AND status<>'paid' AND (NOT $4::boolean OR (status='pending' AND method IN ('btcpay','free') AND invoice_id='')) RETURNING customer_id`, id, status, msg, missingInvoice).Scan(&customer)
+		err := tx.QueryRow(ctx, `UPDATE orders SET status=$2,error=$3,updated_at=now() WHERE id=$1 AND status<>'paid' AND (NOT $4::boolean OR (status='pending' AND method IN ('btcpay','11pay','free') AND invoice_id='')) RETURNING customer_id`, id, status, msg, missingInvoice).Scan(&customer)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -225,7 +225,7 @@ func (s *Store) PaidOrders(ctx context.Context, customerID int64) (int, error) {
 // RecoverInvoiceStarts releases reservations left behind by an interrupted
 // invoice setup. Check the invoice again under the same lock as settlement.
 func (s *Store) RecoverInvoiceStarts(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `SELECT id FROM orders WHERE status='pending' AND invoice_id='' AND method IN ('btcpay','free') AND created_at < now()-interval '30 minutes' ORDER BY id LIMIT 100`)
+	rows, err := s.pool.Query(ctx, `SELECT id FROM orders WHERE status='pending' AND invoice_id='' AND method IN ('btcpay','11pay','free') AND created_at < now()-interval '30 minutes' ORDER BY id LIMIT 100`)
 	if err != nil {
 		return err
 	}

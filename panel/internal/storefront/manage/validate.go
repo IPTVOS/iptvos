@@ -742,8 +742,8 @@ func patch(f *store.Storefront, raw map[string]json.RawMessage, cat catalog, exi
 	} else if ok {
 		out := []string{}
 		for _, m := range f.PayMethods {
-			if m != "btcpay" && m != "manual" {
-				return errors.New("pay_methods: btcpay and manual")
+			if m != "11pay" && m != "btcpay" && m != "manual" {
+				return errors.New("pay_methods: 11pay, btcpay and manual")
 			}
 			if !in(out, m) {
 				out = append(out, m)

@@ -166,6 +166,7 @@ führt, wo du ihn einrichtest:
 | **Cloudflare** | **Domains** (Abschnitt 5.2) |
 | **proxycheck.io** | **Sicherheit › Schutz**, Kapitel [Sicherheit](./sicherheit.md) |
 | **BTCPay-Zahlungen** | **Shop**, Kapitel [Shop, Zahlungen & Newsletter](./shop-und-zahlungen.md) |
+| **11Pay-Zahlungen (Beta)** | **Shop**, Kapitel [Shop, Zahlungen & Newsletter](./shop-und-zahlungen.md) |
 | **Benachrichtigungskanäle** | **Benachrichtigungen** (Abschnitt 9) |
 
 **TMDB** liefert Poster und Beschreibungen für Filme und Serien. Den

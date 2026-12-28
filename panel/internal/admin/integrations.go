@@ -1,10 +1,12 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // External services at a glance (Settings › Integrations): whether each is
@@ -74,6 +76,14 @@ func (h *Handler) integrations(w http.ResponseWriter, r *http.Request) {
 		it := integration{Key: "btcpay", State: integrationState(on, "")}
 		if on {
 			it.Detail = urlHost(cfg.ServerURL)
+		}
+		out = append(out, it)
+	}
+
+	if c, err := h.st.SelectedPay11(ctx, nil); err == nil || errors.Is(err, store.ErrNotFound) {
+		it := integration{Key: "11pay", State: integrationState(c != nil && c.Enabled, "")}
+		if c != nil {
+			it.Detail = urlHost(c.Origin)
 		}
 		out = append(out, it)
 	}

@@ -72,6 +72,8 @@ the panel to run: when it does not, they say `sudo iptvos check`.
 | `iptvos maintenance extend <id> <minutes>` | moves its end |
 | `iptvos maintenance cancel <id>` | cancels a window before it began |
 | `iptvos status-page on\|off\|status` | the public status page; `status` lists the components with their public state and last check |
+| `iptvos btcpay status` | the BTCPay orders still open across all stores (before BTCPay is switched off) |
+| `iptvos btcpay pause\|resume` | stops new BTCPay orders or allows them again; open orders are not touched |
 | `iptvos backup now` | an encrypted backup now (needs the passphrase from Maintenance › Backups) |
 | `iptvos backup list` | the schedule, the passphrase set or not, the backups with date and size |
 | `iptvos restore <backup> [--force]` | chapter [Backups & updates](./backups-and-updates.md) |

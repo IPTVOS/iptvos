@@ -87,6 +87,7 @@ func (s *Store) DeleteCreditPack(ctx context.Context, owner *int64, id int) erro
 
 // BillingConfig is the payment setup (one row). Secrets stay sealed here.
 type BillingConfig struct {
+	BTCPayPaused     bool   `json:"-"`
 	ServerURL        string `json:"server_url"`
 	StoreID          string `json:"store_id"`
 	APIKeyEnc        string `json:"-"`
@@ -127,11 +128,11 @@ func (s *Store) BillingConfig(ctx context.Context) (*BillingConfig, error) {
 	var c BillingConfig
 	err := s.pool.QueryRow(ctx, `SELECT server_url, store_id, api_key_enc, webhook_id, webhook_secret_enc, currency,
 		credits_enabled, renew_enabled, shop_enabled, shop_info, signup_enabled, manual_enabled, manual_info, reminder_days, updated_at,
-		restream_enabled, shop_headline, shop_subline, shop_trust, shop_faq, shop_translations, shop_color, fx, price_round, fx_live
+		restream_enabled, shop_headline, shop_subline, shop_trust, shop_faq, shop_translations, shop_color, fx, price_round, fx_live, btcpay_paused
 		FROM billing_config WHERE id = 1`).Scan(
 		&c.ServerURL, &c.StoreID, &c.APIKeyEnc, &c.WebhookID, &c.WebhookSecretEnc, &c.Currency,
 		&c.CreditsEnabled, &c.RenewEnabled, &c.ShopEnabled, &c.ShopInfo, &c.SignupEnabled, &c.ManualEnabled, &c.ManualInfo, &c.ReminderDays, &c.UpdatedAt,
-		&c.RestreamEnabled, &c.ShopHeadline, &c.ShopSubline, &c.ShopTrust, &c.ShopFAQ, &c.ShopTranslations, &c.ShopColor, &c.FX, &c.PriceRound, &c.FXLive)
+		&c.RestreamEnabled, &c.ShopHeadline, &c.ShopSubline, &c.ShopTrust, &c.ShopFAQ, &c.ShopTranslations, &c.ShopColor, &c.FX, &c.PriceRound, &c.FXLive, &c.BTCPayPaused)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -232,9 +233,10 @@ func (s *Store) SaveBillingConfig(ctx context.Context, c *BillingConfig) error {
 func (s *Store) SellerBillingConfig(ctx context.Context, accountID int64) (*BillingConfig, error) {
 	c := BillingConfig{Currency: "EUR"}
 	err := s.pool.QueryRow(ctx, `SELECT server_url, store_id, api_key_enc, webhook_id, webhook_secret_enc, currency,
-		credits_enabled, manual_enabled, manual_info, updated_at, shop_enabled FROM seller_billing WHERE account_id = $1`, accountID).Scan(
+		credits_enabled, manual_enabled, manual_info, updated_at, shop_enabled,
+        (SELECT btcpay_paused FROM billing_config WHERE id=1) FROM seller_billing WHERE account_id = $1`, accountID).Scan(
 		&c.ServerURL, &c.StoreID, &c.APIKeyEnc, &c.WebhookID, &c.WebhookSecretEnc, &c.Currency,
-		&c.CreditsEnabled, &c.ManualEnabled, &c.ManualInfo, &c.UpdatedAt, &c.SellerShop)
+		&c.CreditsEnabled, &c.ManualEnabled, &c.ManualInfo, &c.UpdatedAt, &c.SellerShop, &c.BTCPayPaused)
 	if errors.Is(mapErr(err), ErrNotFound) {
 		return &c, nil
 	}
@@ -259,19 +261,20 @@ func (s *Store) SaveSellerBillingConfig(ctx context.Context, accountID int64, c 
 
 // Order is a payment: credits for a reseller, a renewal or a new line.
 type Order struct {
-	ID          int64         `json:"id"`
-	Ref         string        `json:"ref"`
-	Kind        string        `json:"kind"`   // credits | renew | line
-	Status      string        `json:"status"` // pending | paid | expired | invalid | failed
-	AccountID   *int64        `json:"account_id"`
-	CustomerID  *int64        `json:"customer_id"`
-	UserID      *int64        `json:"user_id"`
-	PackageID   *int          `json:"package_id"`
-	PackID      *int          `json:"pack_id"`
-	Description string        `json:"description"`
-	Credits     credit.Amount `json:"credits"`
-	Days        int           `json:"days"`
-	Months      int           `json:"months"` // restream: paid months (the line runs that many calendar months)
+	Pay11Connection string        `json:"-"`
+	ID              int64         `json:"id"`
+	Ref             string        `json:"ref"`
+	Kind            string        `json:"kind"`   // credits | renew | line
+	Status          string        `json:"status"` // pending | paid | expired | invalid | failed
+	AccountID       *int64        `json:"account_id"`
+	CustomerID      *int64        `json:"customer_id"`
+	UserID          *int64        `json:"user_id"`
+	PackageID       *int          `json:"package_id"`
+	PackID          *int          `json:"pack_id"`
+	Description     string        `json:"description"`
+	Credits         credit.Amount `json:"credits"`
+	Days            int           `json:"days"`
+	Months          int           `json:"months"` // restream: paid months (the line runs that many calendar months)
 	// Restream orders: the restream package (instead of PackageID).
 	RestreamPackageID *int `json:"restream_package_id"`
 	// Checkout options: extra connections (line packages); a VOD restream line
@@ -318,7 +321,7 @@ const orderCols = `o.id, o.ref, o.kind, o.status, o.account_id, o.customer_id, o
 	o.credits, o.days, o.amount_cents, o.currency, o.email, o.line_kind, o.mac, o.ip, o.invoice_id, o.invoice_status, o.checkout_url,
 	o.error, o.created_at, o.paid_at, COALESCE(a.username, ''), COALESCE(u.username, ''), COALESCE(c.email, ''),
 	o.coupon_id, o.discount_cents, o.method, COALESCE(cp.code, ''), o.paid_cents, o.seller_id, o.by_seller, COALESCE(sl.username, ''), o.months, o.restream_package_id, o.extra_connections, o.addon_package_id, o.addon_user_id, o.reward_cents,
-	o.storefront_id, COALESCE(sf.name, ''), o.ab`
+	o.storefront_id, COALESCE(sf.name, ''), o.ab,COALESCE(o.pay11_connection,'')`
 
 const orderFrom = ` FROM orders o LEFT JOIN admins a ON a.id = o.account_id LEFT JOIN users u ON u.id = o.user_id
 	LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN coupons cp ON cp.id = o.coupon_id LEFT JOIN admins sl ON sl.id = o.seller_id
@@ -330,11 +333,13 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.Credits, &o.Days, &o.AmountCents, &o.Currency, &o.Email, &o.LineKind, &o.MAC, &o.IP, &o.InvoiceID, &o.InvoiceStatus, &o.CheckoutURL,
 		&o.Error, &o.CreatedAt, &o.PaidAt, &o.AccountName, &o.Username, &o.CustomerEmail,
 		&o.CouponID, &o.DiscountCents, &o.Method, &o.CouponCode, &o.PaidCents, &o.SellerID, &o.BySeller, &o.SellerName, &o.Months, &o.RestreamPackageID, &o.ExtraConnections, &o.AddonPackageID, &o.AddonUserID, &o.RewardCents,
-		&o.StorefrontID, &o.StorefrontName, &o.AB); err != nil {
+		&o.StorefrontID, &o.StorefrontName, &o.AB, &o.Pay11Connection); err != nil {
 		return nil, mapErr(err)
 	}
 	return &o, nil
 }
+
+var ErrBTCPayPaused = errors.New("BTCPay checkout paused")
 
 // CreateOrder stores a new pending order (the invoice is attached afterwards).
 func (s *Store) CreateOrder(ctx context.Context, o *Order) (*Order, error) {
@@ -347,16 +352,33 @@ func (s *Store) CreateOrder(ctx context.Context, o *Order) (*Order, error) {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	switch o.Method {
+	case "btcpay":
+		// Serialize against a host pause. A pause waits for admitted orders to
+		// commit, including those without an upstream invoice yet.
+		var paused bool
+		if err := tx.QueryRow(ctx, `SELECT btcpay_paused FROM billing_config WHERE id=1 FOR SHARE`).Scan(&paused); err != nil {
+			return nil, mapErr(err)
+		}
+		if paused {
+			return nil, ErrBTCPayPaused
+		}
+	case "11pay":
+		var conn string
+		if err := tx.QueryRow(ctx, `SELECT id FROM pay11_connections WHERE id=$1 AND seller_id IS NOT DISTINCT FROM $2 AND selected AND enabled FOR SHARE`, o.Pay11Connection, o.SellerID).Scan(&conn); err != nil {
+			return nil, mapErr(err)
+		}
+	}
 	if o.CouponID != nil {
 		if err = reserveCoupon(ctx, tx, o); err != nil {
 			return nil, err
 		}
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO orders (ref, kind, account_id, user_id, package_id, pack_id, description,
-		credits, days, amount_cents, currency, email, line_kind, mac, ip, customer_id, coupon_id, discount_cents, method, seller_id, by_seller, months, restream_package_id, extra_connections, addon_package_id, reward_cents, storefront_id, ab)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20::bigint IS NOT NULL, $21, $22, $23, $24, $25, $26, COALESCE($27::jsonb, '{}')) RETURNING id`,
+		credits, days, amount_cents, currency, email, line_kind, mac, ip, customer_id, coupon_id, discount_cents, method, seller_id, by_seller, months, restream_package_id, extra_connections, addon_package_id, reward_cents, storefront_id, ab, pay11_connection)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20::bigint IS NOT NULL, $21, $22, $23, $24, $25, $26, COALESCE($27::jsonb, '{}'), NULLIF($28, '')) RETURNING id`,
 		o.Ref, o.Kind, o.AccountID, o.UserID, o.PackageID, o.PackID, o.Description, o.Credits, o.Days,
-		o.AmountCents, o.Currency, o.Email, o.LineKind, o.MAC, o.IP, o.CustomerID, o.CouponID, o.DiscountCents, o.Method, o.SellerID, o.Months, o.RestreamPackageID, o.ExtraConnections, o.AddonPackageID, o.RewardCents, o.StorefrontID, o.AB).Scan(&id)
+		o.AmountCents, o.Currency, o.Email, o.LineKind, o.MAC, o.IP, o.CustomerID, o.CouponID, o.DiscountCents, o.Method, o.SellerID, o.Months, o.RestreamPackageID, o.ExtraConnections, o.AddonPackageID, o.RewardCents, o.StorefrontID, o.AB, o.Pay11Connection).Scan(&id)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -389,7 +411,7 @@ func (s *Store) OrderByInvoice(ctx context.Context, seller *int64, invoiceID str
 		return nil, ErrNotFound
 	}
 	return scanOrder(s.pool.QueryRow(ctx, `SELECT `+orderCols+orderFrom+`
-		WHERE o.invoice_id = $1 AND o.seller_id IS NOT DISTINCT FROM $2 AND o.by_seller = ($2::bigint IS NOT NULL)`, invoiceID, seller))
+		WHERE o.method='btcpay' AND o.invoice_id = $1 AND o.seller_id IS NOT DISTINCT FROM $2 AND o.by_seller = ($2::bigint IS NOT NULL)`, invoiceID, seller))
 }
 
 // SetInvoiceStatus remembers the last status BTCPay reported.

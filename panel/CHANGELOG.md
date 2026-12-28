@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-29
+
+### Added
+- **Optional 11Pay checkout (Beta)**. Operators and resellers can connect their own 11Pay store and enable it next to BTCPay Server or manual payment. Open orders keep the provider they were started with. Money that arrives late, short or unmatched closes the order with a notice to the seller and never delivers it.
+- The integrations overview and the status page include 11Pay. A paused BTCPay Server no longer marks the shop as partly unavailable.
+- `iptvos btcpay status|pause|resume` on the panel server reports the open BTCPay orders and stops new ones, for a change to another provider.
+
 ## [2.0.0] - 2026-12-23
 
 IPTV OS 2.0.0 is the first public Stable release of the self-hosted panel and streaming engine. Install the core for free on your Ubuntu server and bring your own licensed media.

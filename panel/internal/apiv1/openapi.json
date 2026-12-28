@@ -2547,6 +2547,7 @@
             "type": "string",
             "enum": [
               "btcpay",
+              "11pay",
               "manual",
               "free"
             ]

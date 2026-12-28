@@ -104,11 +104,11 @@ not paid" or "Your lines are paused".
 
 1. **Buy Credits**. You always buy from the account directly above you, here
    from `muster-media`. Top-level resellers buy from the operator.
-2. If your provider offers both, choose under **Payment**: **Crypto (BTCPay)**
-   or **Manual / bank transfer**.
+2. If your provider offers several, choose under **Payment**: **11Pay**,
+   **Crypto (BTCPay)** or **Manual / bank transfer**.
 3. If you have a coupon, enter it under **Code** and click **Apply**.
-4. Pick a credit pack, e.g. `100 credits`, and click **Pay with BTCPay** or
-   **Order (pay by transfer)**.
+4. Pick a credit pack, e.g. `100 credits`, and click **Pay with 11Pay**,
+   **Pay with BTCPay** or **Order (pay by transfer)**.
 5. **My orders** shows the status. For a bank transfer it says "Waiting for your
    payment (reference …)" with the payment details.
 
@@ -256,10 +256,10 @@ buyer, so you can only sell credits you have. At the top the page shows
 |---|---|
 | **Credit packs** | Your offers: name, credits, **Price** in your currency, **Enabled**. Plus the **Margin calculator**: what a credit costs you, what you sell it for, and your profit per month. |
 | **Coupons** | Discount codes for credit packs, renewals and the shop. |
-| **BTCPay setup** | Your own BTCPay store (address, store ID, currency, API key, webhook), what can be paid through it, and **Manual payments** (**Offer manual payment**, **Payment details for the buyer**). |
+| **Payment setup** | Your own 11Pay store (chapter [Shop & payments](./shop-and-payments.md)), your own BTCPay store (address, store ID, currency, API key, webhook), what can be paid through them, and **Manual payments** (**Offer manual payment**, **Payment details for the buyer**). |
 
 If it says "Your accounts cannot buy credits from you yet" at the top, one of
-these is missing: connect your BTCPay store or allow manual payment, enable
+these is missing: connect your 11Pay or BTCPay store or allow manual payment, enable
 credit sales under **What can be paid** (**Resellers buy credits**) and create
 credit packs.
 
@@ -268,7 +268,7 @@ Your buyers' orders are under **Orders** in the menu. For bank transfers:
 
 Accounts without the permission **Create sub-resellers** see **Sales &
 payment** instead: the same payment setup, but only for their storefronts
-(coupons, BTCPay, manual payments), without credit packs.
+(coupons, 11Pay, BTCPay, manual payments), without credit packs.
 
 ---
 

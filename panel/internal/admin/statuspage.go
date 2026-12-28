@@ -220,10 +220,14 @@ func (h *Handler) statusProbes(ctx context.Context) []statusProbe {
 		out = append(out, v)
 	}
 
-	// the shop: on, and its payment server (BTCPay) answers
+	// the shop: on, and the payment servers that take new orders answer
 	if bc, err := h.st.BillingConfig(ctx); err == nil && bc.ShopEnabled {
 		v := statusProbe{key: "shop", pos: 60, result: statuspage.ResultOK, team: h.b.T(h.b.Default(), "status.c_shop"), link: "/shop"}
-		if bc.ServerURL != "" && !paymentServerUp(ctx, bc.ServerURL) {
+		var pay11 string
+		if c, err := h.st.SelectedPay11(ctx, nil); err == nil && c.Enabled {
+			pay11 = c.Origin
+		}
+		if !paymentsUp(ctx, bc, pay11) {
 			v.result, v.why = statuspage.ResultDegraded, "payment"
 		}
 		out = append(out, v)
@@ -240,10 +244,17 @@ func allDown(list []streamlink.StatusServer) bool {
 	return true
 }
 
-// paymentServerUp asks the shop's BTCPay server for its health (its public
-// /api/v1/health).
-func paymentServerUp(ctx context.Context, base string) bool {
-	u, err := url.Parse(strings.TrimRight(base, "/") + "/api/v1/health")
+// paymentsUp asks the public health address of each payment server in use. A
+// paused BTCPay server takes no new orders, so the shop does not need it.
+func paymentsUp(ctx context.Context, bc *store.BillingConfig, pay11 string) bool {
+	if bc.ServerURL != "" && !bc.BTCPayPaused && !paymentServerUp(ctx, bc.ServerURL, "/api/v1/health") {
+		return false
+	}
+	return pay11 == "" || paymentServerUp(ctx, pay11, "/healthz")
+}
+
+func paymentServerUp(ctx context.Context, base, path string) bool {
+	u, err := url.Parse(strings.TrimRight(base, "/") + path)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
 		return false
 	}

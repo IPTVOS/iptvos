@@ -162,6 +162,7 @@ configured**) and a **Configure** button that takes you to where you set it up:
 | **Cloudflare** | **Domains** (section 5.2) |
 | **proxycheck.io** | **Security › Protection**, chapter [Security](./security.md) |
 | **BTCPay payments** | **Shop**, chapter [Shop, payments & newsletter](./shop-and-payments.md) |
+| **11Pay payments (Beta)** | **Shop**, chapter [Shop, payments & newsletter](./shop-and-payments.md) |
 | **Notification channels** | **Notifications** (section 9) |
 
 **TMDB** supplies posters and descriptions for movies and series. Enter the
