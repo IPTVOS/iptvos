@@ -263,8 +263,8 @@ func (s *server) reconcileHosted(ctx context.Context) {
 
 // The operator may clear a resolved exception, never grant time or return
 // funds here. A fresh exact settlement must use the normal activation path.
-func (c *console) closeReview(s *server, a operator, r *http.Request) (any, error) {
-	if a.Role != "admin" || s.collector == "" {
+func (c *console) closeReview(s *server, scope, a operator, r *http.Request) (any, error) {
+	if scope.Role != "admin" || s.collector == "" {
 		return nil, errNotFound
 	}
 	var in struct {

@@ -53,7 +53,8 @@ func (s *server) appAllowed(st *payStore, g integration) bool {
 	m, ok := c.member(s, g.App.Owner)
 	return ok && !m.blocked() && m.Access == "owner" && securityKey(m.User) == g.App.Binding && (m.User.Store == st.ID || st.Parent != "" && m.User.Store == st.Parent)
 }
-func (c *console) manageApplication(s *server, principal operator, store string, r *http.Request) (any, error) {
+func (c *console) manageApplication(s *server, scope, principal operator, r *http.Request) (any, error) {
+	store := scope.Store
 	var in struct {
 		proofFields
 		ID, Name, Site, Scope, Store, Redirect, Request string
@@ -61,7 +62,7 @@ func (c *console) manageApplication(s *server, principal operator, store string,
 	}
 	action := r.PathValue("action")
 	grant := action == "approve-app" || action == "deny-app"
-	if grant && principal.Role != "merchant" || !grant && principal.Role != "admin" || (!c.appsEnabled() && action != "delete-app") {
+	if grant && scope.Role != "merchant" || !grant && scope.Role != "admin" || (!c.appsEnabled() && action != "delete-app") {
 		return nil, errNotFound
 	}
 	if err := decodeConsole(r, &in); err != nil {

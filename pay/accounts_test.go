@@ -12,6 +12,7 @@ import (
 )
 
 type consoleBrowser struct {
+	view   string
 	t      *testing.T
 	h      http.Handler
 	cookie *http.Cookie
@@ -32,6 +33,9 @@ func (b *consoleBrowser) call(action string, body any, want int) map[string]any 
 	}
 	if b.store != "" {
 		r.Header.Set("X-11Pay-Store", b.store)
+	}
+	if b.view != "" {
+		r.Header.Set("X-11Pay-View", b.view)
 	}
 	if b.cookie != nil {
 		r.AddCookie(b.cookie)

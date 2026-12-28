@@ -2,7 +2,6 @@ package main
 
 import (
 	"net/http"
-	"time"
 )
 
 // A new installation has no accounts. The server's console file then holds the
@@ -13,7 +12,7 @@ func (c *console) setupOpen(s *server) bool {
 		return false
 	}
 	for _, m := range c.directory(s) {
-		if m.Access == "admin" {
+		if m.Access == "admin" || m.Platform {
 			return false
 		}
 	}
@@ -39,8 +38,8 @@ func (c *console) ownerStore(s *server) string {
 	return "st" + hash(token(24))[:16]
 }
 
-// firstAdmin creates the administrator and an invitation for the store owner.
-// Both accounts stay apart: the administrator cannot touch wallets or invoices.
+// firstAdmin creates the account that runs the installation. Where stores are
+// opened in the console, the same account owns the first store.
 func (c *console) firstAdmin(s *server, r *http.Request) (any, error) {
 	var in struct{ Name, Password, Code string }
 	if err := decodeConsole(r, &in); err != nil {
@@ -59,18 +58,106 @@ func (c *console) firstAdmin(s *server, r *http.Request) (any, error) {
 	if len(in.Code) > 256 || !same(hash(in.Code), c.Setup) {
 		return nil, bad("setup", "Check the setup code from your server.")
 	}
-	if err := c.createMember(s, in.Name, in.Password, invitation{Access: "admin"}, "", ""); err != nil {
+	inv := invitation{Access: "admin"}
+	if c.AllowSetup && c.Network == "mainnet" {
+		inv = invitation{Access: "owner", Store: c.ownerStore(s), platform: true}
+	}
+	if err := c.createMember(s, in.Name, in.Password, inv, "", ""); err != nil {
 		return nil, err
 	}
 	c.attempts--
-	if !c.AllowSetup || c.Network != "mainnet" {
-		return map[string]string{}, nil
-	}
-	m, _ := c.member(s, in.Name)
-	raw := token(32)
-	inv := invitation{Store: c.ownerStore(s), Access: "owner", Issuer: securityKey(m.User), Binding: identityBinding(m.User), Expires: s.now().Add(24 * time.Hour)}
-	if err := s.j.put("invite/"+hash(raw), inv); err != nil {
+	return nil, nil
+}
+
+// canOwn tells whether an administrator without a store may open one.
+func (c *console) canOwn(s *server, m membership) bool {
+	var own membership
+	return m.Access == "admin" && c.AllowSetup && c.Network == "mainnet" && s.j.get(userKey(m.User.Name), &own) && own.User == m.User
+}
+
+// ownStore turns an administrator into the owner of a store who also runs the
+// installation. The identity gets a new key, so one write switches the account
+// and a stop before it leaves the old one intact.
+func (c *console) ownStore(s *server, principal operator, r *http.Request) (any, error) {
+	var in proofFields
+	if err := decodeConsole(r, &in); err != nil {
 		return nil, err
 	}
-	return map[string]string{"owner": raw}, nil
+	if !c.authMu.TryLock() {
+		return nil, busy
+	}
+	defer c.authMu.Unlock()
+	m, ok := c.member(s, principal.Name)
+	if !ok || m.User != principal || !c.canOwn(s, m) {
+		return nil, errNotFound
+	}
+	for _, other := range c.directory(s) {
+		if other.User.Store != "" && other.User.Store == c.TronWatchStore && c.unused(s, other) {
+			return nil, bad("reserved", "The first store is reserved for "+other.User.Name+", who never opened it. Remove that user first.")
+		}
+	}
+	if err := c.permission(s, principal, r, in); err != nil {
+		return nil, err
+	}
+	next := operator{Name: principal.Name, Role: "merchant", Store: c.ownerStore(s), Digest: hash(token(32))}
+	sec := s.security(principal)
+	if len(sec.Factor) > 0 {
+		from, err := s.box(securityKey(principal))
+		if err != nil {
+			return nil, err
+		}
+		secret, err := from.Open(nil, nil, sec.Factor, nil)
+		if err != nil {
+			return nil, err
+		}
+		to, err := s.box(securityKey(next))
+		if err != nil {
+			return nil, err
+		}
+		sec.Factor = to.Seal(nil, nil, secret, nil)
+	}
+	sec.Binding = identityBinding(next)
+	sec.Keys = nil // passkeys are bound to the former identity
+	if err := s.j.put(securityKey(next), sec); err != nil {
+		return nil, err
+	}
+	if err := c.dropLinks(s, principal); err != nil {
+		return nil, err
+	}
+	if err := s.j.put(userKey(next.Name), membership{User: next, Access: "owner", Platform: true}); err != nil {
+		return nil, err
+	}
+	id := sessionID(r)
+	c.mu.Lock()
+	for k, sess := range c.sessions {
+		if sess.User.Name != next.Name {
+			continue
+		}
+		if k == id {
+			sess.User, sess.Pending = next, ""
+			c.sessions[k] = sess
+		} else {
+			delete(c.sessions, k)
+		}
+	}
+	c.mu.Unlock()
+	return nil, s.j.put(securityKey(principal), nil)
+}
+
+var errFactorFirst = bad("factor_setup", "Set up two-factor sign-in in Account before you connect a wallet.")
+
+// walletProof guards the receiving wallets of an account that also runs the
+// installation: a stolen session or password alone cannot redirect payments.
+func (c *console) walletProof(s *server, m membership, r *http.Request, p proofFields) error {
+	if !m.Platform {
+		return nil
+	}
+	if len(s.security(m.User).Factor) == 0 {
+		return errFactorFirst
+	}
+	if !c.authMu.TryLock() {
+		return busy
+	}
+	defer c.authMu.Unlock()
+	return c.permission(s, m.User, r, p)
 }

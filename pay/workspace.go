@@ -90,6 +90,11 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	view["security"] = map[string]bool{"password": len(sec.Verifier) > 0, "otp": len(sec.Factor) > 0}
 	m, _ := c.member(s, principal.Name)
 	view["access"] = m.Access
+	view["platform"] = m.Platform
+	if m.Platform && a.Role == "admin" {
+		view["access"] = "admin"
+	}
+	view["canOwn"] = c.canOwn(s, m)
 	if a.Role == "merchant" && (m.Access == "owner" || m.Access == "cashier") {
 		var held []heldBasket
 		for _, pending := range s.heldBaskets(a.Store) {

@@ -124,7 +124,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	if !reservation && (in.Asset != "" || in.Expected != "") {
 		valid = false
 	}
-	if in.Action != "link" && (!reservation && in.Order != "" || in.Reason != "" || request.Current != "" || request.OTP != "") {
+	if in.Action != "link" && (!reservation && in.Order != "" || in.Reason != "") || in.Action != "link" && in.Action != "enroll" && (request.Current != "" || request.OTP != "") {
 		valid = false
 	}
 	if in.Action != "enroll" && in.Candidate != "" || in.ProofNonce != "" || (request.Signature != "") != (in.Action == "prove") || !valid || (in.Action == "view") != (r.PathValue("action") == "pool-view") {
@@ -153,6 +153,9 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	defer cancel()
 	if in.Action == "enroll" {
 		if err := c.usedOnAnother(ctx, net, st.ID, principal.Name, in.Candidate); err != nil {
+			return nil, err
+		}
+		if err := c.walletProof(s, m, r, proofFields{request.Current, request.OTP}); err != nil {
 			return nil, err
 		}
 	}

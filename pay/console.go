@@ -274,12 +274,20 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, errNotFound
 	}
 	principal := user
-	user, err = c.selectStore(s, user, r)
+	if r.Header.Get("X-11Pay-View") == "admin" && action != "login" {
+		if !m.Platform {
+			return nil, errNotFound
+		}
+		// Only the scope changes. Proofs and sessions stay with the principal.
+		user = operator{Name: user.Name, Role: "admin"}
+	} else {
+		user, err = c.selectStore(s, user, r)
+	}
 	if err != nil {
 		return nil, err
 	}
 	switch action {
-	case "pool-change", "plan-close", "plan-invoice", "replace-wallet", "recover-wallet", "register-app", "delete-app", "approve-app", "deny-app", "remove-file", "upload", "file-link", "revoke-download", "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
+	case "pool-change", "plan-close", "plan-invoice", "replace-wallet", "recover-wallet", "register-app", "delete-app", "approve-app", "deny-app", "remove-file", "upload", "file-link", "revoke-download", "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "remove-user", "own-store", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -290,20 +298,22 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 	}
 	switch action {
 	case "plan-close":
-		return c.closeReview(s, principal, r)
+		return c.closeReview(s, user, principal, r)
 	case "plan-invoice", "plan-check":
 		if m.Access != "owner" || user.Role != "merchant" {
 			return nil, errNotFound
 		}
 		return s.hostedAction(r, user.Store)
 	case "register-app", "delete-app", "approve-app", "deny-app":
-		return c.manageApplication(s, principal, user.Store, r)
+		return c.manageApplication(s, user, principal, r)
 	case "claim-view", "claim-link", "claim-revoke":
 		if user.Role != "merchant" {
 			return nil, errNotFound
 		}
 		return c.claim(s, r, user.Store)
-	case "invite", "resume-user", "suspend-user", "cancel-invite", "change-role":
+	case "own-store":
+		return c.ownStore(s, principal, r)
+	case "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "remove-user":
 		return c.managePeople(s, user, principal, r)
 	case "verify-email", "payment-alerts":
 		return c.mailRequest(s, r, principal)
@@ -317,6 +327,9 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		}
 		return s.operations(r.Context()), nil
 	case "add-store":
+		if user.Role != "merchant" {
+			return nil, errNotFound
+		}
 		return c.anotherStore(s, principal, r)
 	case "display":
 		return c.saveDisplay(s, principal, r)
@@ -343,6 +356,9 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		// No API keys are issued to the browser.
 		k := "store/" + user.Store
 		defer s.lock(k)()
+		if !c.sessionActive(s, principal, r) {
+			return nil, denied
+		}
 		var st payStore
 		if s.j.get(k, &st) {
 			return nil, &apiErr{409, "exists", "This store already exists. Refresh the page."}
@@ -598,7 +614,10 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		}
 		return invoiceDetail{paymentView: result.(*paymentView), Product: line}, nil
 	case "wallet":
-		var in struct{ Coin, Public string }
+		var in struct {
+			proofFields
+			Coin, Public string
+		}
 		if err := decodeConsole(r, &in); err != nil {
 			return nil, err
 		}
@@ -608,6 +627,9 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		}
 		if st.Paused {
 			return nil, bad("paused", "This store is paused")
+		}
+		if err := c.walletProof(s, m, r, in.proofFields); err != nil {
+			return nil, err
 		}
 		req := forward(map[string]string{"Coin": in.Coin, "Network": network, "Key": in.Public})
 

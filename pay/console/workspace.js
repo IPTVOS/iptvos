@@ -258,6 +258,8 @@ function pageActions(k) {
       "btn primary",
     );
   if (staff()) return "";
+  if (k === "stores" && data.canOwn)
+    return button("own-store", icon("plus") + " Create my store", "btn primary");
   if (k === "discounts" && !account().paused)
     return button("discount", icon("plus") + " New discount", "btn primary");
   if (k === "rates" || k === "wallets")

@@ -75,6 +75,7 @@ const line = (name, value) =>
 const account = () => data.stores[0],
   admin = () => data.role === "admin";
 let activeStore = "",
+  view = sessionStorage.getItem("11pay-view") || "",
   data,
   toastTimer,
   selected,
@@ -90,6 +91,7 @@ async function api(action, body = {}, store = activeStore) {
       "Content-Type": "application/json",
       "X-11Pay": "console",
       "X-11Pay-Store": store,
+      "X-11Pay-View": view,
       "X-11Pay-Actor": data ? encodeURIComponent(data.name) : "",
     },
     body: JSON.stringify(body),
@@ -121,7 +123,41 @@ function toast(text) {
   notice.hidden = false;
   toastTimer = setTimeout(() => (notice.hidden = true), 3700);
 }
+// One account can own a store and run the installation. The server grants the
+// rights of an administrator only to requests from the administration view.
+function setView(next) {
+  view = next;
+  if (next) sessionStorage.setItem("11pay-view", next);
+  else sessionStorage.removeItem("11pay-view");
+}
+async function switchView(next) {
+  const before = [view, activeStore];
+  setView(next);
+  activeStore = "";
+  try {
+    const overview = await api("overview");
+    version++;
+    data = overview;
+  } catch (e) {
+    // The page still shows the former view, so requests must keep it as well.
+    if (data) {
+      setView(before[0]);
+      activeStore = before[1];
+    }
+    throw e;
+  }
+  storeFilter = "";
+  history.replaceState(null, "", "#overview");
+  render();
+}
+const viewSwitch = () =>
+  data.platform
+    ? `<div class="view-switch" role="group" aria-label="View">${[["", "My store"], ["admin", "Administration"]]
+        .map(([id, name]) => `<button type="button" data-do="view" data-id="${id}" ${id === view ? 'aria-current="true"' : ""}>${name}</button>`)
+        .join("")}</div>`
+    : "";
 function login() {
+  setView("");
   if (data) pendingAuthorization = null;
   version++;
   till = null;
@@ -218,6 +254,7 @@ function summary() {
     data.stores.reduce((n, st) => n + st.wallets.length, 0),
   )}${line("Network", network)}</section>`;
 }
+const walletLocked = () => data.platform && !data.security.otp;
 const nameFor = (id) => data.stores.find((x) => x.id === id)?.name || "—";
 function invoices(full) {
   return `<section class="card"><div class="between tablebar"><h2>${full ? "All invoices" : "Recent invoices"}</h2>${full ? `<div class="row"><input id="search" type="search" aria-label="Search invoices" placeholder="Search orders…" value="${esc(query)}"><select id="filter" aria-label="Filter status"><option value="">All statuses</option>${["pending", "confirming", "paid", "expired", "failed", "refunded"].map((s) => `<option ${s === filter ? "selected" : ""} value="${s}">${s[0].toUpperCase() + s.slice(1)}</option>`).join("")}</select></div>` : '<a class="link" href="#invoices">View all →</a>'}</div>${storeFilter ? `<div class="pad">${button("clear", esc(nameFor(storeFilter)) + " ×")}</div>` : ""}<div id="results"></div></section>`;
@@ -268,7 +305,7 @@ function stores() {
   return `<section class="card"><div class="between tablebar"><h2>All stores</h2><small>${data.stores.length} total</small></div><div class="scroll"><table><thead><tr><th>Store</th><th>Status</th><th>Networks</th><th>Webhooks</th><th>Actions</th></tr></thead><tbody>${data.stores.map((st) => `<tr><td><strong class="name">${esc(st.name)}</strong><small>${esc(st.currency)} · ${esc(st.id)}</small></td><td>${pill(st.paused ? "paused" : planBlocked(st) ? "inactive" : "active")}${planStatus(st)}</td><td>${esc(st.wallets.map((w) => w.coin).join(" · ") || "No wallets")}</td><td>${st.hooks}</td><td><div class="row">${button("store", "Invoices", "link", st.id)}${st.reviewInvoice ? button("plan-review", "Review", "btn", st.id) : ""}${button("pause", st.paused ? "Resume" : "Pause", "btn", st.id)}</div></td></tr>`).join("")}</tbody></table></div></section>`;
 }
 function wallets() {
-  return `${data.walletPending ? message("Wallet change unfinished", "New payments are on hold. Verify the receiving wallet before resuming.", "warn") : ""}${account().wallets.length ? '<div id="finance" role="status">Checking balances…</div>' : ""}<div class="networks">${[
+  return `${walletLocked() ? message("Two-factor sign-in required", "This account also runs the installation. Set up 2FA in Account before you connect a wallet.", "warn") + '<p><a class="btn" href="#account">Open Account</a></p>' : ""}${data.walletPending ? message("Wallet change unfinished", "New payments are on hold. Verify the receiving wallet before resuming.", "warn") : ""}${account().wallets.length ? '<div id="finance" role="status">Checking balances…</div>' : ""}<div class="networks">${[
     "BTC",
     "LTC",
   ]
@@ -281,7 +318,7 @@ function wallets() {
 function setup() {
   document.title = "Create store · 11Pay Mainnet";
   root.innerHTML = `<main class="setup">
-    <div class="between">${logo}<div class="row">${badge}${button("first-password", "Account", "link")}${ib("logout", "Sign out", "exit")}</div></div>
+    <div class="between">${logo}<div class="row">${badge}${data.platform ? button("view", "Administration", "link", "admin") : ""}${button("first-password", "Account", "link")}${ib("logout", "Sign out", "exit")}</div></div>
     <section class="card pad">
       <div class="eyebrow">Merchant setup · 1 of 2</div>
       <h1>Create your store</h1>
@@ -320,7 +357,7 @@ function render() {
   root.innerHTML = `<div class="layout">
  <aside id="sidebar"><div class="between brand-line">${logo}<div class="mobile">${ib("close","Close menu")}</div></div>
  <div class="row workspace"><div class="square blue">${icon(admin()?"security":"store")}</div><div><strong>${esc(admin()?"Operations":st.name)}</strong><small>${role}</small></div></div>
- ${storePicker()}${navigation(pages,key)}
+ ${viewSwitch()}${storePicker()}${navigation(pages,key)}
  <div class="side-note">${icon(live?"security":"info",15)}${live?"Mainnet · Real funds":"Testnet · Test coins only"}</div></aside>
  <button class="nav-shade" data-do="close" aria-label="Dismiss navigation" tabindex="-1"></button>
  <div class="work-area"><header class="top between">
@@ -410,6 +447,9 @@ document.addEventListener("click", async (e) => {
     if (basketAction(action, id)) return;
     if (await workspaceAction(action, id)) return;
     switch (action) {
+      case "view":
+        await switchView(id);
+        break;
       case "wallet-pool":
         await openPoolWallet(id);
         break;
@@ -485,12 +525,17 @@ document.addEventListener("click", async (e) => {
         );
         break;
       case "add":
+        if (walletLocked()) {
+          toast("Set up 2FA in Account first.");
+          break;
+        }
         modal(
           "Connect " + esc(id) + " wallet",
           `<form id="wallet"><input type="hidden" name="coin" value="${esc(id)}">
  ${live ? message("Watch-only wallet", "Use a dedicated mainnet account for " + esc(id) + ". Check the coin and account carefully. Never enter a private key or seed phrase.", "warn") : message("Watch-only wallet", "Only enter an extended public key for a testnet wallet you own. Never enter a private key or seed phrase.", "warn")}
  <label>${network} public key<input type="password" name="public" autocomplete="off" spellcheck="false" maxlength="111" placeholder="${live ? (id === "BTC" ? "xpub… / ypub… / zpub…" : "Litecoin extended public key") : "tpub… / upub… / vpub…"}" required></label>
  <label class="row"><input type="checkbox" class="check" required> I control this ${network.toLowerCase()} wallet.</label>
+ ${data.platform ? proof() : ""}
  <button class="btn primary">Connect wallet</button></form>`,
         );
         break;
@@ -620,13 +665,20 @@ setInterval(() => {
     !root.inert &&
     !document.hidden &&
     !dialog.open &&
-    !document.querySelector("main.content form") &&
+    !document.querySelector("main.content form, .pool-wallet") &&
     !document.activeElement.matches("input,select") &&
     !$("aside.open")
   )
     refresh().catch(error);
 }, 60000);
+if (pendingAuthorization) setView(""); // only the store owner can approve it
 refresh()
+  .catch((e) => {
+    // Another account signed in since this tab showed the administration.
+    if (!view || $("#login")) throw e;
+    setView("");
+    return refresh();
+  })
   .catch((e) => {
     if (!$("#login")) {
       login();

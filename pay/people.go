@@ -13,15 +13,20 @@ type membership struct {
 	User                    operator
 	Access                  string
 	Suspended, PlatformStop bool
+	// Platform marks a store owner who also runs this installation. The rights
+	// of an administrator apply only to requests for the administration view.
+	Platform bool
 }
 type invitation struct {
 	Store, Access, Issuer, Binding string
 	Expires                        time.Time
+	platform                       bool // first setup only, never journaled
 }
 type directoryEntry struct {
 	Name, Store, Access                 string
 	Suspended, LocalStop, Password, OTP bool
 	Keys                                int
+	Platform, Unused                    bool
 }
 
 func (m membership) blocked() bool { return m.Suspended || m.PlatformStop }
@@ -103,10 +108,18 @@ func (c *console) peopleView(s *server, actor operator) any {
 			continue
 		}
 		sec := s.security(u.User)
-		rows = append(rows, directoryEntry{u.User.Name, u.User.Store, u.Access, u.blocked(), u.Suspended && actor.Role != "admin" || u.PlatformStop && actor.Role == "admin", len(sec.Verifier) > 0, len(sec.Factor) > 0, len(sec.Keys)})
+		rows = append(rows, directoryEntry{u.User.Name, u.User.Store, u.Access, u.blocked(), u.Suspended && actor.Role != "admin" || u.PlatformStop && actor.Role == "admin", len(sec.Verifier) > 0, len(sec.Factor) > 0, len(sec.Keys), u.Platform, c.unused(s, u)})
 	}
 	return rows
 }
+
+// unused is an owner who signed up and never opened the assigned store.
+func (c *console) unused(s *server, m membership) bool {
+	var st payStore
+	var own membership
+	return m.Access == "owner" && !m.Platform && s.j.get(userKey(m.User.Name), &own) && own.User == m.User && !s.j.get("store/"+m.User.Store, &st)
+}
+
 func (c *console) pendingView(s *server, a operator) any {
 	rows := []map[string]any{}
 	for _, k := range s.j.list("invite/") {
@@ -200,10 +213,24 @@ func (c *console) managePeople(s *server, a, principal operator, r *http.Request
 		return nil, s.j.put("invite/"+in.ID, nil)
 	}
 	m, ok := c.member(s, in.Name)
-	if !ok || m.User.Role == "admin" || m.User.Name == principal.Name || (!admin && (m.User.Store != a.Store || !teamAccess(m.Access))) {
+	if !ok || m.User.Role == "admin" || m.Platform || m.User.Name == principal.Name || (!admin && (m.User.Store != a.Store || !teamAccess(m.Access))) {
 		return nil, errNotFound
 	}
 	switch action {
+	case "remove-user":
+		// The store lock keeps the owner from opening the store meanwhile.
+		defer s.lock("store/" + m.User.Store)()
+		if !admin || !c.unused(s, m) {
+			return nil, errNotFound
+		}
+		c.revokeUser(m.User.Name)
+		if err := c.dropLinks(s, m.User); err != nil {
+			return nil, err
+		}
+		if err := s.j.put(userKey(m.User.Name), nil); err != nil {
+			return nil, err
+		}
+		return nil, s.j.put(securityKey(m.User), nil)
 	case "suspend-user", "resume-user":
 		if admin {
 			m.PlatformStop = action == "suspend-user"
@@ -230,24 +257,30 @@ func (c *console) managePeople(s *server, a, principal operator, r *http.Request
 	}
 	c.revokeUser(m.User.Name)
 	if m.blocked() {
-		for _, k := range s.j.list("challenge/") {
-			var link emailChallenge
-			if s.j.get(k, &link) && link.Principal == securityKey(m.User) {
-				if err := s.j.put(k, nil); err != nil {
-					return nil, err
-				}
-			}
-		}
-		for _, k := range s.j.list("invite/") {
-			var item invitation
-			if s.j.get(k, &item) && item.Issuer == securityKey(m.User) {
-				if err := s.j.put(k, nil); err != nil {
-					return nil, err
-				}
+		return nil, c.dropLinks(s, m.User)
+	}
+	return nil, nil
+}
+
+// dropLinks ends the invitations and email links of one user.
+func (c *console) dropLinks(s *server, a operator) error {
+	for _, k := range s.j.list("challenge/") {
+		var link emailChallenge
+		if s.j.get(k, &link) && link.Principal == securityKey(a) {
+			if err := s.j.put(k, nil); err != nil {
+				return err
 			}
 		}
 	}
-	return nil, nil
+	for _, k := range s.j.list("invite/") {
+		var item invitation
+		if s.j.get(k, &item) && item.Issuer == securityKey(a) {
+			if err := s.j.put(k, nil); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 var memberName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{2,47}$`)
@@ -327,7 +360,7 @@ func (c *console) createMember(s *server, name, password string, inv invitation,
 			return err
 		}
 	}
-	if err := s.j.put(userKey(name), membership{User: a, Access: inv.Access}); err != nil {
+	if err := s.j.put(userKey(name), membership{User: a, Access: inv.Access, Platform: inv.platform}); err != nil {
 		return err
 	}
 	s.logAction(name, inv.Store, "account activated", "Success")

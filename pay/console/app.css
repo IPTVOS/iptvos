@@ -1448,3 +1448,6 @@ table.recovery-counts {
 .BNB { background: #b98509; }
 .TRX { background: #d61e41; }
 .pool-wallet { margin-bottom: 18px; }
+.view-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 10px 0; padding: 4px; border: 1px solid var(--line); border-radius: 10px; }
+.view-switch button { min-height: 34px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: var(--dim); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.view-switch button[aria-current] { background: #2257df; color: white; }

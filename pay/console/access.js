@@ -52,7 +52,7 @@ function people() {
   ]);
   const rows = data.people.map((u) => [
     esc(u.Name),
-    esc(u.Access),
+    esc(u.Platform ? "admin · owner" : u.Access),
     esc(u.Access === "admin" ? "All stores" : nameFor(u.Store)),
     pill(u.Suspended ? "suspended" : "active") +
       (u.Suspended && !u.LocalStop
@@ -61,7 +61,9 @@ function people() {
           : " by platform"
         : ""),
     u.Keys + " passkeys · " + (u.OTP ? "2FA" : "No 2FA"),
-    u.Access === "admin"
+    u.Platform
+      ? "This installation"
+      : u.Access === "admin"
       ? "Server managed"
       : actionRow(
           ["cashier", "viewer"].includes(u.Access)
@@ -73,6 +75,7 @@ function people() {
             "btn",
             u.Name,
           ),
+          admin() && u.Unused ? button("remove-user", "Remove", "btn", u.Name) : "",
         ),
   ]);
   return (
@@ -157,6 +160,8 @@ function accessDialog(action, id) {
     "change-role": "Change role",
     "suspend-user": "Suspend user",
     "resume-user": "Resume user",
+    "remove-user": "Remove user",
+    "own-store": "Create my store",
     "cancel-invite": "Revoke invitation",
     "verify-email": "Verify email",
     "payment-alerts": "Payment alerts",
@@ -177,11 +182,15 @@ function accessDialog(action, id) {
     const who = data.people.find((u) => u.Name === id);
     fields = `<label>Access<select name="access"><option value="viewer">Viewer · Read only</option><option value="cashier" ${who?.Access === "cashier" ? "selected" : ""}>Cashier · Create invoices</option></select></label>`;
   }
-  if (["change-role", "suspend-user", "resume-user"].includes(action))
+  if (["change-role", "suspend-user", "resume-user", "remove-user"].includes(action))
     fields +=
       hidden("name", id) +
       line("Username", id) +
-      message("Sign-in access", "Existing sessions for this user will end.");
+      (action === "remove-user"
+        ? message("Remove this account?", "This user never opened a store. The login is deleted and cannot be restored.", "warn")
+        : message("Sign-in access", "Existing sessions for this user will end."));
+  if (action === "own-store")
+    fields = message("One account for everything", "This account gets its own store and keeps running the installation. Switch between both in the menu. Open invitations are cancelled, and passkeys of this account must be added again.");
   if (["cancel-invite", "passkey-remove"].includes(action))
     fields += hidden("id", id);
   if (action === "passkey-remove")
@@ -204,7 +213,7 @@ function accessDialog(action, id) {
     submit(
       action,
       fields + proof(),
-      action === "invite" ? "Create invitation" : "Confirm",
+      action === "invite" ? "Create invitation" : action === "own-store" ? "Continue" : "Confirm",
     ),
   );
   return true;
@@ -320,26 +329,25 @@ const newLogin = () =>
     "type=password required autocomplete=new-password minlength=12 maxlength=256",
   );
 let setupCode = "";
-function firstSetup(owner) {
-  const title = owner ? "Create your store account" : "Create the admin account";
+function firstSetup() {
+  const title = "Create your account";
   document.title = title + " · 11Pay";
   root.innerHTML = `<main class="setup">
     <div class="between">${logo}${badge}</div>
     <section class="card pad">
-      <div class="eyebrow">First setup · ${owner ? 2 : 1} of 2</div>
+      <div class="eyebrow">First setup</div>
       <h1>${title}</h1>
-      <p>${owner ? "You use this account every day for wallets, invoices and payments. Choose another username than for the admin." : "The admin account manages this installation, its users and its backups. It cannot change wallets or create invoices."}</p>
-      <form id="${owner ? "accept" : "first-admin"}">
-        ${owner ? hidden("token", owner) : field("Setup code", "code", setupCode, "type=password required autocomplete=off maxlength=256")}
+      <p>This account runs the installation and owns your store. Merchants you invite later get their own accounts and stores.</p>
+      <form id="first-admin">
+        ${field("Setup code", "code", setupCode, "type=password required autocomplete=off maxlength=256")}
         ${newLogin()}
         ${message("Use a password manager", "At least 12 characters. There is no password reset by email yet. Set up two-factor sign-in in Account afterwards.")}
         <p role="alert" class="error"></p>
-        <button class="btn primary">${owner ? "Create store account" : "Create admin account"} ${icon("right")}</button>
+        <button class="btn primary">Create account ${icon("right")}</button>
       </form>
     </section>
   </main>`;
-  if (owner) setupCode = "";
-  $(setupCode || owner ? "form [name=name]" : "form [name=code]")?.focus();
+  $(setupCode ? "form [name=name]" : "form [name=code]")?.focus();
 }
 async function showAccess() {
   const dest = $("#access-options");
@@ -363,6 +371,8 @@ async function accessSubmit(action, body, current) {
     "change-role",
     "suspend-user",
     "resume-user",
+    "remove-user",
+    "own-store",
     "cancel-invite",
     "accept",
     "first-admin",
@@ -384,8 +394,11 @@ async function accessSubmit(action, body, current) {
   if (action === "payment-alerts") body.enabled = body.enabled === "on";
   const result = await api(action, body);
   if (!current()) return true;
-  if (action === "first-admin" && result.owner) {
-    firstSetup(result.owner);
+  if (action === "first-admin") {
+    setupCode = "";
+    login();
+    data = await api("login", { name: body.name, password: body.password });
+    render();
     return true;
   }
   if (action === "passkey-add") {
@@ -417,7 +430,6 @@ async function accessSubmit(action, body, current) {
   }
   if (
     action === "accept" ||
-    action === "first-admin" ||
     action.startsWith("finish-") ||
     action === "passkey-remove"
   ) {

@@ -225,6 +225,20 @@ async function loadTronPool(dest, only) {
   const control = (command, label, target = "", style = "") =>
     `<button type="button" class="btn ${style}" data-pool="${command}" data-target="${esc(target)}">${esc(label)}</button>`;
   const empty = (rows, text) => rows.length ? rows.join("") : `<p class="muted">${text}</p>`;
+  // An account that also runs the installation proves every new address.
+  function enrollWith(input) {
+    if (!data.platform) return run(input);
+    if (walletLocked()) return toast("Set up 2FA in Account first.");
+    modal("Add receiving address", `<form>${line("Network", poolChains[network].title)}<p class="watch-address">${esc(input.Candidate)}</p>${proof()}<button class="btn primary">Add address</button></form>`);
+    const form = dialog.querySelector("form");
+    form.onsubmit = e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const v = new FormData(form);
+      dialog.close();
+      run({...input, Current:v.get("current"), OTP:v.get("otp") || ""});
+    };
+  }
   let filter = "All", search = "", auto = false, timer;
   function watch(view, slots, count, action) {
     const rows = view.Tracking || [];
@@ -431,7 +445,7 @@ async function loadTronPool(dest, only) {
             if (!Candidate) return;
             if (slots.some(s=>s.Address.toLowerCase()===Candidate.toLowerCase() && s.State!=="Pending signature"))
               return toast("This address is already listed. Select another account.");
-            if (current() && btn.isConnected) await run({...input,Candidate});
+            if (current() && btn.isConnected) await enrollWith({...input,Candidate});
           } catch {
             if (current()) toast("Could not connect to your wallet. Unlock it and try again.");
           } finally {
@@ -451,7 +465,7 @@ async function loadTronPool(dest, only) {
               return toast("Select an account in TronLink first.");
             if (slots.some(s=>s.Address===Candidate && s.State!=="Pending signature"))
               return toast("This address is already listed. Select another account.");
-            if (current() && btn.isConnected) await run({...input,Candidate});
+            if (current() && btn.isConnected) await enrollWith({...input,Candidate});
           } catch {
             if (current()) toast("Could not connect to TronLink. Unlock your wallet and try again.");
           } finally {
@@ -627,7 +641,7 @@ async function loadTronPool(dest, only) {
       }
     } catch (err) {
       if (!current()) return;
-      if (err.code === "receiver_proof" || err.code === "receiver_used") {
+      if (["receiver_proof","receiver_used","proof","factor_setup","busy"].includes(err.code)) {
         toast(err.message);
         return;
       }
