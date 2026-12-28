@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Bitcoin, Clapperboard, Cloud, Inbox, Mail, Save, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
+import { Bell, Bitcoin, Clapperboard, Cloud, Inbox, Mail, Save, Settings2, ShieldCheck, Trash2, Wallet } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
@@ -10,7 +10,7 @@ import type { SettingsValues } from '../lib/types';
 import { NumberField } from './NumberField';
 import { Badge, Button, Card, CardBody, CardGrid, CardHeader, PasswordInput, Skeleton, buttonClass, useConfirm, useToast, type Accent } from '../components/ui';
 
-type Key = 'mail' | 'ticket_mailbox' | 'tmdb' | 'cloudflare' | 'proxycheck' | 'btcpay' | 'notify';
+type Key = 'mail' | 'ticket_mailbox' | 'tmdb' | 'cloudflare' | 'proxycheck' | 'btcpay' | '11pay' | 'notify';
 interface Integration { key: Key; state: 'ok' | 'off' | 'error'; count?: number; detail?: string; error?: string }
 
 // Where each service is set up: a tab of this page (go) or another page (to).
@@ -21,6 +21,7 @@ const META: Record<Key, { icon: ReactNode; accent: Accent; tab?: string; to?: st
   cloudflare: { icon: <Cloud />, accent: 'orange', tab: 'domains' },
   proxycheck: { icon: <ShieldCheck />, accent: 'green', tab: 'protection' },
   btcpay: { icon: <Bitcoin />, accent: 'orange', to: '/storefronts?tab=setup' },
+  '11pay': { icon: <Wallet />, accent: 'blue', to: '/storefronts?tab=setup' },
   notify: { icon: <Bell />, accent: 'violet', tab: 'notify' },
 };
 

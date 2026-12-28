@@ -69,7 +69,7 @@ unavailable** counts as available.
 | **Live channels** | channels that should run against those that are down | **Outage** when all are down or no server is up, **Partly unavailable** above a tenth |
 | **Movies and series** (only with a library) | a stream server is up to serve them | **Outage** when none is |
 | **TV guide** (only with guide sources) | every source was read in time (twice its refresh time and an hour) | **Partly unavailable** |
-| **Shop** (only when the shop is on) | its payment server (BTCPay) answers | **Partly unavailable** |
+| **Shop** (only when the shop is on) | its payment servers (BTCPay and 11Pay, where active) answer | **Partly unavailable** |
 
 Components appear by themselves: a new load balancer gets its row with the
 next check, a removed one leaves the page (its history stays for the bars).

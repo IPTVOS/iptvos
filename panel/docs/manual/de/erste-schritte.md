@@ -214,7 +214,7 @@ Für **Mitarbeiter** stellst du pro Bereich **Keine**, **Lesen** oder
 | **Live-Verbindungen** | Wer schaut was; Zuschauer trennen |
 | **Server** | Load Balancer, Systemstatus |
 | **Reseller** | Reseller-Konten und ihre Credits |
-| **Zahlungen** | Bestellungen, Credit-Pakete, BTCPay-Einrichtung; öffnet auch die Shops |
+| **Zahlungen** | Bestellungen, Credit-Pakete, 11Pay / BTCPay-Einrichtung; öffnet auch die Shops |
 | **Shops** | Shops mit ihren Seiten und Domains |
 | **Einstellungen** | Panel-Einstellungen, Benachrichtigungen, Logs |
 | **Audit-Log** | Wer hat was geändert |

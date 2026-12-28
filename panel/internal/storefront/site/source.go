@@ -32,6 +32,7 @@ type source interface {
 type offer struct {
 	Open     bool // the shop takes orders
 	Currency string
+	Pay11    bool
 	BTCPay   bool
 	Manual   bool
 	Trial    bool // a free trial can be asked for
@@ -109,7 +110,7 @@ func (s *storeSource) offer(ctx context.Context, f *store.Storefront) offer {
 	}
 	o := s.bill.OfferIn(ctx, f)
 	opt := s.bill.ShopOptionsIn(ctx, f)
-	out := offer{Open: o.ShopEnabled, Currency: o.Currency, BTCPay: o.BTCPay, Manual: o.Manual, Signup: o.SignupEnabled,
+	out := offer{Open: o.ShopEnabled, Currency: o.Currency, Pay11: o.Pay11, BTCPay: o.BTCPay, Manual: o.Manual, Signup: o.SignupEnabled,
 		NoMAG: opt.NoMAG, NoApp: opt.NoApp && !opt.NoMAG, Refund: opt.Legal.Refund}
 	if out.Currency == "" {
 		out.Currency = f.Currency

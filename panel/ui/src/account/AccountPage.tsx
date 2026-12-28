@@ -321,7 +321,7 @@ function Renew({ base, currency, offer, restream, rewards }: { base: string; cur
   const [pick, setPick] = useState<string | null>(null);
   const [months, setMonths] = useState(1);
   const [extra, setExtra] = useState(0);
-  const [pay, setPay] = useState<PayChoice>({ method: offer.btcpay ? 'btcpay' : 'manual', coupon: '' });
+  const [pay, setPay] = useState<PayChoice>({ method: offer.btcpay ? 'btcpay' : offer.pay11 ? '11pay' : 'manual', coupon: '' });
   const [useRw, setUseRw] = useState(false);
   const renew = useMutation({
     mutationFn: ({ p, m }: { p: ShopPackage; m: number }) => api<CustomerOrder>('POST', `${base}/renew`, {
@@ -376,13 +376,13 @@ function Renew({ base, currency, offer, restream, rewards }: { base: string; cur
           </Field>
         )}
         <UseRewards rewards={rewards} currency={currency} value={useRw} onChange={setUseRw} />
-        <PayOptions btcpay={offer.btcpay} manual={offer.manual} coupons={offer.coupons_active && !restream} scope="renew" packageId={cp.id} currency={currency} value={pay} onChange={setPay} />
+        <PayOptions pay11={offer.pay11} btcpay={offer.btcpay} manual={offer.manual} coupons={offer.coupons_active && !restream} scope="renew" packageId={cp.id} currency={currency} value={pay} onChange={setPay} />
         <Button variant="primary" icon={<ShoppingCart />} loading={renew.isPending} onClick={() => renew.mutate({ p: cp, m: rsMonths })}>
           {restream ? t(pay.method === 'manual' ? 'account.order_manual_amount' : 'account.pay_amount', { amount: fmtMoney(periodPrice(cp.price_cents, rsMonths, periods), currency, lang) })
             : extra > 0 && cp ? t(pay.method === 'manual' ? 'account.order_manual_amount' : 'account.pay_amount', { amount: fmtMoney(cp.price_cents + extra * (cp.extra_conn_cents ?? 0), currency, lang) })
-              : t(pay.method === 'manual' ? 'account.pay_manual' : 'account.pay_btcpay')}
+              : t(pay.method === 'manual' ? 'account.pay_manual' : pay.method === '11pay' ? 'account.pay11_buy' : 'account.pay_btcpay')}
         </Button>
-        <p className="text-xs text-muted">{t('account.pay_note')}</p>
+        {pay.method !== 'manual' && <p className="text-xs text-muted">{t(pay.method === '11pay' ? 'account.pay11_desc' : 'account.pay_note')}</p>}
       </CardBody>
     </Card>
   );

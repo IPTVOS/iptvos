@@ -73,7 +73,7 @@ gestört** zählt als verfügbar.
 | **Live-Kanäle** | Kanäle, die laufen sollen, gegen die ausgefallenen | **Ausfall**, wenn alle ausgefallen sind oder kein Server läuft; **Teilweise gestört** ab einem Zehntel |
 | **Filme und Serien** (nur mit Bibliothek) | ein Stream-Server läuft, der sie liefert | **Ausfall**, wenn keiner läuft |
 | **TV-Programm** (nur mit Programmquellen) | jede Quelle wurde rechtzeitig gelesen (doppelte Aktualisierungszeit plus eine Stunde) | **Teilweise gestört** |
-| **Shop** (nur wenn der Shop an ist) | sein Zahlungsserver (BTCPay) antwortet | **Teilweise gestört** |
+| **Shop** (nur wenn der Shop an ist) | seine Zahlungsserver (BTCPay und 11Pay, soweit aktiv) antworten | **Teilweise gestört** |
 
 Komponenten erscheinen von selbst: Ein neuer Load Balancer bekommt mit der
 nächsten Prüfung seine Zeile, ein entfernter verschwindet von der Seite (seine

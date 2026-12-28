@@ -331,7 +331,7 @@ const billingBase = (sell?: boolean) => (sell ? '/api/admin/billing/sell' : '/ap
 
 export const useBillingSetup = (enabled = true, sell = false) =>
   useQuery({ queryKey: ['billing-setup', sell], queryFn: () => api<BillingSetup>('GET', billingBase(sell)), enabled });
-export type BillingSetupInput = Omit<BillingSetup, 'webhook_id' | 'has_api_key' | 'webhook_url' | 'restream_enabled' | 'shop_headline' | 'shop_subline' | 'shop_trust' | 'shop_faq' | 'shop_translations' | 'shop_color' | 'updated_at'> & {
+export type BillingSetupInput = Omit<BillingSetup, 'pay11' | 'webhook_id' | 'has_api_key' | 'webhook_url' | 'restream_enabled' | 'shop_headline' | 'shop_subline' | 'shop_trust' | 'shop_faq' | 'shop_translations' | 'shop_color' | 'updated_at'> & {
   api_key?: string; restream_enabled?: boolean;
   shop_headline?: string; shop_subline?: string; shop_trust?: string; shop_faq?: { q: string; a: string }[];
   shop_translations?: Record<string, ShopText>; shop_color?: string;
