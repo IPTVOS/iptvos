@@ -408,7 +408,7 @@ func (s *server) tronPage(ctx context.Context, id, network, asset string) (any, 
 		if rates, err := s.tronRates(ctx, rec.Currency); err == nil {
 			for _, n := range payNetworks {
 				for _, a := range n.Assets {
-					if amount, ok := tronAmount(rec.Amount, rates.coins[a.Name], a.Places); ok && ready[n.Name] {
+					if amount, ok := tronAmount(rec.Amount, rates.coins[a.Name], a.Places); ok && ready[n.Name] && st.takes(n.Name, a.Name) {
 						out.Offers = append(out.Offers, tronOffer{a.Name, amount, n.Name})
 					}
 				}
@@ -427,7 +427,7 @@ func (s *server) tronPage(ctx context.Context, id, network, asset string) (any, 
 func (s *server) chooseTron(ctx context.Context, id string, rec *payRecord, st payStore, network, asset string) (*poolSnapshot, *testBill, error) {
 	net := s.console.network(network)
 	coin := net.asset(asset)
-	if coin == nil || s.console.poolOf(net.Name) == nil {
+	if coin == nil || s.console.poolOf(net.Name) == nil || !st.takes(net.Name, asset) {
 		return nil, nil, bad("asset", "Choose one of the offered coins.")
 	}
 	if !s.tronPayments(st) {

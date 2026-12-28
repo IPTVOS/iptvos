@@ -97,6 +97,7 @@ type payStore struct {
 	Hooks    []webhook `json:"webhooks"`
 	Paused   bool      `json:"paused,omitempty"`
 	Created  time.Time `json:"created"`
+	CoinsOff []string  `json:"coins_off,omitempty"` // "network/coin" that buyers cannot choose
 }
 
 type pairing struct {

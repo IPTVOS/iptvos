@@ -152,22 +152,48 @@ function tronPaymentLabel(value) {
 // A console has either the test networks or the main ones. The browser cannot
 // supply payment evidence, change a receiving address or settle an invoice.
 const poolChains = {
-  Shasta: { title:"TRON · Shasta", assets:["TRX"] },
-  Sepolia: { title:"Ethereum · Sepolia", chain:"0xaa36a7", assets:["USDT","USDC","ETH"] },
-  "BSC Testnet": { title:"BNB Smart Chain · Testnet", chain:"0x61", assets:["USDT","USDC","BNB"] },
-  TRON: { title:"TRON", live:true, assets:["TRX"] },
-  Ethereum: { title:"Ethereum", live:true, chain:"0x1", assets:["USDT","USDC","ETH"] },
-  BSC: { title:"BNB Smart Chain", live:true, chain:"0x38", assets:["USDT","USDC","BNB"] },
+  Shasta: { title:"TRON · Shasta", assets:["TRX"], tip:"tron" },
+  Sepolia: { title:"Ethereum · Sepolia", chain:"0xaa36a7", assets:["USDT","USDC","ETH"], tip:"eth" },
+  "BSC Testnet": { title:"BNB Smart Chain · Testnet", chain:"0x61", assets:["USDT","USDC","BNB"], tip:"bsc" },
+  TRON: { title:"TRON", live:true, assets:["TRX"], tip:"tron" },
+  Ethereum: { title:"Ethereum", live:true, chain:"0x1", assets:["USDT","USDC","ETH"], tip:"eth" },
+  BSC: { title:"BNB Smart Chain", live:true, chain:"0x38", assets:["USDT","USDC","BNB"], tip:"bsc" },
 };
 // TRON, Ethereum and BNB Smart Chain use a few fixed addresses instead of an
 // extended public key. The owner still finds every wallet on one page.
+const poolTips = {
+  tron: { coins:"Recommended: USDT. It follows the US dollar. The price of TRX moves.", fee:"TRX" },
+  eth: { coins:"Recommended: USDT and USDC. Network fees can be high, so it suits larger amounts.", fee:"ETH" },
+  bsc: { coins:"Recommended: USDT and USDC. They follow the US dollar. The price of BNB moves.", fee:"BNB" },
+};
+const poolCoins = n => poolChains[n].chain ? poolChains[n].assets : ["USDT", ...poolChains[n].assets];
+const coinOn = (n, coin) => !(data.coinsOff || []).includes(n + "/" + coin);
+document.addEventListener("change", async e => {
+  const box = e.target.closest?.("[data-coin-switch]");
+  if (!box) return;
+  const [n, coin] = box.dataset.coinSwitch.split("/"), on = box.checked, scope = data;
+  box.disabled = true;
+  try {
+    await api("coin", { network:n, asset:coin, on }, account().id);
+    if (scope !== data) return;
+    data.coinsOff = (data.coinsOff || []).filter(x => x !== n + "/" + coin).concat(on ? [] : [n + "/" + coin]);
+    toast(on ? `Buyers can now choose ${coin} on ${poolChains[n].title}.` : `${coin} on ${poolChains[n].title} is off for new choices.`);
+  } catch (err) {
+    box.checked = !on;
+    error(err);
+  } finally {
+    box.disabled = false;
+  }
+});
 const poolNetworks = () => data.tronPool && !staff() ? (data.poolNetworks || ["Shasta"]).filter(n => poolChains[n]) : [];
 function poolCards() {
   return poolNetworks().map(n => {
     const { title, chain, assets } = poolChains[n];
     const native = assets.at(-1);
     return `<section class="card pad" data-pool-card="${esc(n)}"><div class="between"><div class="row"><span class="coin ${native}">${chain ? native==="ETH" ? "Ξ" : "B" : icon("tron",18)}</span><h2>${esc(title)}</h2></div><span class="pool-state">${pill("checking")}</span></div>
-      ${line("Coins", (chain ? assets : ["USDT",...assets]).join(" · "))}
+      <fieldset class="coin-switches"><legend class="muted">Coins for buyers</legend>${poolCoins(n).map(coin =>
+        `<label><input type="checkbox" data-coin-switch="${esc(n+"/"+coin)}" ${coinOn(n,coin) ? "checked" : ""}> ${coin}</label>`).join("")}</fieldset>
+      <p class="hint">${poolTips[poolChains[n].tip].coins}</p>
       <div class="between line"><span class="muted">Receiving addresses</span><strong class="pool-ready">—</strong></div>
       <div class="actions">${button("wallet-pool","Checking…","btn",n)}</div></section>`;
   }).join("");
@@ -177,8 +203,8 @@ function paintPoolCard(n, view) {
   if (!card) return;
   const slots = view?.Slots || [], ready = slots.filter(s => s.Verified);
   card.querySelector(".pool-state").innerHTML = pill(!view ? "unavailable" : !ready.length ? "not linked" : view.Current ? "active" : "delayed");
-  card.querySelector(".pool-ready").textContent = !view ? "—" : ready.length ? ready.length + " verified" : "None";
-  card.querySelector("button").textContent = ready.length || !view ? "Manage addresses" : "Connect wallet";
+  card.querySelector(".pool-ready").textContent = !view ? "—" : ready.length ? ready.length + " ready" : "None";
+  card.querySelector("button").textContent = ready.length || !view ? "Manage addresses" : "Add addresses";
 }
 async function loadPoolCards() {
   const store = account()?.id;
@@ -227,9 +253,9 @@ async function loadTronPool(dest, only) {
   const empty = (rows, text) => rows.length ? rows.join("") : `<p class="muted">${text}</p>`;
   // An account that also runs the installation proves every new address.
   function enrollWith(input) {
-    if (!data.platform) return run(input);
+    if (!data.platform && !real() && !input.Addresses) return run(input);
     if (walletLocked()) return toast("Set up an authenticator or a passkey in Account first.");
-    modal("Add receiving address", `<form>${line("Network", poolChains[network].title)}<p class="watch-address">${esc(input.Candidate)}</p>${proof("pool-change")}<p class="error" role="alert"></p><button class="btn primary">Add address</button></form>`);
+    modal(input.Addresses?.length > 1 ? "Add receiving addresses" : "Add receiving address", `<form>${line("Network", poolChains[network].title)}${(input.Addresses || [input.Candidate]).map(a => `<p class="watch-address typed-address">${esc(a)}</p>`).join("")}${input.Addresses ? message("Compare every address", "Payments go straight to these addresses and cannot be recalled. 11Pay cannot check who owns them. A smart contract wallet may exist on one network only.", "warn") + `<label class="row"><input class="check" type="checkbox" required> These addresses are in my own wallet. None is a deposit address of an exchange.</label>` : ""}${proof("pool-change")}<p class="error" role="alert"></p><button class="btn primary">${input.Addresses?.length > 1 ? "Add " + input.Addresses.length + " addresses" : "Add address"}</button></form>`);
     const form = dialog.querySelector("form");
     form.onsubmit = async e => {
       e.preventDefault();
@@ -336,12 +362,18 @@ async function loadTronPool(dest, only) {
     const verification = s => {
       if (!live) return "";
       const address = `<small class="watch-address">${esc(s.Address)}</small>`;
-      if (s.Verified) return address + funds.address(s) + '<small class="ready">Address verified</small>';
+      if (s.Verified) return address + funds.address(s) + (s.Typed ? '<small>Entered by you, not signed</small>' : '<small class="ready">Address verified</small>');
       return address + `<small>Sign a message with this address in ${walletName()}. No payment or transaction is requested.</small>
         ${s.Message ? `<pre class="watch-proof">${esc(s.Message)}</pre>${control("prove",evm() ? "Sign with wallet" : "Sign with TronLink",s.Number)}` : ""}
         ${control("challenge",s.Message ? "New message" : "Verify address",s.Number)}`;
     };
     const enroll = view.Enrollment ? `<div class="watch-receiver">
+      <form data-typed method="post">
+        <label>Receiving addresses, one per line<textarea name="addresses" rows="4" required spellcheck="false" autocomplete="off" placeholder="${evm() ? "0x…" : "T…"}"></textarea></label>
+        <small>Recommended: 5 addresses. Copy them from your wallet, for example Ledger. Each must be a separate account that you use for nothing else${evm() ? ", on this network only" : ""}. To send tokens on later, an address needs some ${poolTips[poolChains[network].tip].fee} for the network fee.</small>
+        <button class="btn primary" type="submit">Review addresses</button>
+      </form>
+      <h3>Or connect a wallet</h3>
       <small>Select a fresh ${real() ? "" : "test "}account in ${walletName()}. Verify the address before using it. ${real() ? "Use it for this network and this store only. 11Pay never asks for its recovery words." : "Never send mainnet funds."}</small>
       ${control("enroll",evm() ? "Connect wallet" : "Connect TronLink")}</div>` : "";
     const inventory = slots.map(s => `<div class="watch-receiver"><div class="between">
@@ -358,7 +390,7 @@ async function loadTronPool(dest, only) {
           <select aria-label="Payment status">${["All","Review","Waiting","Observed","Expired","Dust","Flagged"].map(s => `<option ${filter===s?"selected":""}>${s}</option>`).join("")}</select></div>
         <div class="watch-list"></div>
       </section></div>
-      <div class="watch-controls">${options}<details class="card pad watch-inventory" ${(action==="challenge" || action==="enroll") ? "open" : ""}><summary>Receiving addresses</summary>${enroll}${inventory}</details></div>
+      <div class="watch-controls">${options}<details class="card pad watch-inventory" ${(["challenge","enroll","add"].includes(action)) ? "open" : ""}><summary>Receiving addresses</summary>${enroll}${inventory}</details></div>
       </div>`;
     bindPicker();
     // Update age labels without re-rendering forms or making network calls.
@@ -429,6 +461,16 @@ async function loadTronPool(dest, only) {
         run({Action:command,Revision:view.Revision,...values}, form);
       };
     }
+    const typed = dest.querySelector("form[data-typed]");
+    if (typed) typed.onsubmit = e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const Addresses = typed.elements.addresses.value.split(/[\s,;]+/).filter(Boolean);
+      const wrong = Addresses.find(a => !(evm() ? /^0x[0-9a-fA-F]{40}$/ : /^T[1-9A-HJ-NP-Za-km-z]{33}$/).test(a));
+      if (wrong) return toast(`${wrong.slice(0,12)}… is not a ${poolChains[network].title} address.`);
+      if (!Addresses.length || Addresses.length > 10) return toast("Enter one to ten addresses.");
+      enrollWith({ Action:"add", Revision:view.Revision, Addresses, Owned:true });
+    };
     for (const btn of dest.querySelectorAll("[data-pool]")) {
       if (list.contains(btn)) continue;
       const Action = btn.dataset.pool, Slot = Number(btn.dataset.target);
@@ -652,10 +694,11 @@ async function loadTronPool(dest, only) {
         paint(view, input?.Action);
         if (input?.Action === "prove" && view.Slots?.some(s=>s.Number===input.Slot && s.Verified))
           toast("Receiving address verified.");
+        if (input?.Action === "add") toast(input.Addresses.length > 1 ? input.Addresses.length + " addresses added." : "Address added.");
       }
     } catch (err) {
       if (!current()) return;
-      if (["receiver_proof","receiver_used","proof","factor_setup","busy"].includes(err.code)) {
+      if (["receiver_proof","receiver_used","receiver_address","password","proof","factor_setup","busy"].includes(err.code)) {
         toast(err.message);
         return;
       }
@@ -668,6 +711,12 @@ async function loadTronPool(dest, only) {
         return;
       }
       clearTimeout(timer);
+      if (err.code === "receiver_partial") {
+        toast(err.message);
+        setTimeout(run);
+        return;
+      }
+      if (input?.Action === "add") return toast(err.message); // keeps the typed text
       if (form && err.code === "credentials") {
         form.querySelector("[role=alert]").textContent = err.message;
         return;

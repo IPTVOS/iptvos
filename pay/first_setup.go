@@ -181,6 +181,19 @@ func (c *console) walletProof(s *server, m membership, r *http.Request, p proofF
 	if !m.Platform {
 		return nil
 	}
+	return c.freshProof(s, m, r, p)
+}
+
+// receiverProof guards an address that takes real money. A signature proves
+// who owns it, not that the owner of the store asked for it.
+func (c *console) receiverProof(s *server, m membership, net *payNetwork, r *http.Request, p proofFields) error {
+	if !net.Live {
+		return c.walletProof(s, m, r, p)
+	}
+	return c.freshProof(s, m, r, p)
+}
+
+func (c *console) freshProof(s *server, m membership, r *http.Request, p proofFields) error {
 	if err := c.strongProof(s, m, p); err != nil {
 		return err
 	}

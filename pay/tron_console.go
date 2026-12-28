@@ -50,6 +50,7 @@ type poolReceiver struct {
 	Balance                     *receiverBalance
 	State, Order, Asset, Amount string
 	Uses                        int
+	Typed                       bool `json:",omitempty"` // entered by the owner, not signed
 }
 
 // Display-only Shasta account balances, never evidence of a payment.
@@ -85,6 +86,8 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		Current, OTP, Signature string
 		Network                 string // which pool, empty for the first one
 		Passkey                 passkeyAnswer
+		Addresses               []string // typed by the owner, only with "add"
+		Owned                   bool
 	}
 	if err := decodeConsole(r, &request); err != nil {
 		return nil, err
@@ -100,7 +103,21 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		// Test invoices and orders by hand end in a simulated delivery.
 		return nil, bad("pool_command", "Check the selected action.")
 	}
+	var typed []string
+	if in.Action == "add" {
+		if in != (poolCommand{Action: "add", Revision: in.Revision}) || in.Revision < 1 || request.Signature != "" || !request.Owned || c.TronWatchStore != st.ID || r.PathValue("action") != "pool-change" {
+			return nil, bad("pool_command", "Check the selected action.")
+		}
+		var err error
+		if typed, err = net.typed(request.Addresses); err != nil {
+			return nil, err
+		}
+	} else if len(request.Addresses) > 0 || request.Owned {
+		return nil, bad("pool_command", "Check the selected action.")
+	}
 	switch in.Action {
+	case "add":
+		valid = true
 	case "view":
 		valid = in.Revision == 0 && in.Slot == 0 && in.Case == ""
 	case "pause", "resume":
@@ -125,7 +142,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	if !reservation && (in.Asset != "" || in.Expected != "") {
 		valid = false
 	}
-	if in.Action != "link" && (!reservation && in.Order != "" || in.Reason != "") || in.Action != "link" && in.Action != "enroll" && (request.Current != "" || request.OTP != "") || in.Action != "enroll" && in.Action != "link" && request.Passkey.ID != "" {
+	if in.Action != "link" && (!reservation && in.Order != "" || in.Reason != "") || in.Action != "link" && in.Action != "enroll" && in.Action != "add" && (request.Current != "" || request.OTP != "") || in.Action != "enroll" && in.Action != "link" && in.Action != "add" && request.Passkey.ID != "" {
 		valid = false
 	}
 	if in.Action != "enroll" && in.Candidate != "" || in.ProofNonce != "" || (request.Signature != "") != (in.Action == "prove") || !valid || (in.Action == "view") != (r.PathValue("action") == "pool-view") {
@@ -150,13 +167,21 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 			return nil, denied
 		}
 	}
+	if in.Action == "add" {
+		view, err := c.addTyped(s, r, net, latest, m, typed, proofFields{request.Current, request.OTP, request.Passkey})
+		if err != nil {
+			return nil, err
+		}
+		c.dress(s, net, view)
+		return view, nil
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if in.Action == "enroll" {
 		if err := c.usedOnAnother(ctx, net, st.ID, principal.Name, in.Candidate); err != nil {
 			return nil, err
 		}
-		if err := c.walletProof(s, m, r, proofFields{request.Current, request.OTP, request.Passkey}); err != nil {
+		if err := c.receiverProof(s, m, net, r, proofFields{request.Current, request.OTP, request.Passkey}); err != nil {
 			return nil, err
 		}
 	}
@@ -184,10 +209,16 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	if err != nil || view == nil || view.Store != st.ID || net.Name != shasta && view.Mode != net.Name || view.Revision < 1 || (in.Action != "view" && view.Revision <= in.Revision) {
 		return nil, bad("pool_changed", "Pool unavailable or changed. Refresh and check the latest state.")
 	}
-	for i, slot := range view.Slots {
-		view.Slots[i].Message = c.receiverMessage(view, slot, time.Now().Unix())
-		view.Slots[i].Challenge = ""
+	if in.Action == "prove" {
+		for _, slot := range view.Slots {
+			if slot.Number == in.Slot && slot.Verified {
+				if err := s.j.put(receiverKey(net, slot.Address), nil); err != nil { // signed now
+					return nil, err
+				}
+			}
+		}
 	}
+	c.dress(s, net, view)
 	if in.Action == "link" {
 		for _, link := range view.Links {
 			if link.Case == in.Case && link.Order == in.Order && link.Actor == principal.Name {
@@ -197,4 +228,15 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		return nil, bad("pool_changed", "Link not confirmed. Refresh and check the latest state.")
 	}
 	return view, nil
+}
+
+// dress prepares a view of the monitor for the browser. The secret of an
+// enrolment never leaves the server.
+func (c *console) dress(s *server, net *payNetwork, view *poolSnapshot) {
+	for i, slot := range view.Slots {
+		var typed typedReceiver
+		view.Slots[i].Message = c.receiverMessage(view, slot, time.Now().Unix())
+		view.Slots[i].Challenge = ""
+		view.Slots[i].Typed = slot.Address != "" && s.j.get(receiverKey(net, slot.Address), &typed)
+	}
 }
