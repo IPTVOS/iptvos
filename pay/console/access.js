@@ -495,7 +495,7 @@ function detailPage() {
 }
 // The minute refresh shows the last answer until the new one arrives.
 const detailView = () =>
-  `<div id="detail" aria-live="polite">${detailKey === data.name + location.hash ? detailHTML : "Loading…"}</div>`;
+  `<div id="detail" class="stack" aria-live="polite">${detailKey === data.name + location.hash ? detailHTML : "Loading…"}</div>`;
 async function loadDetail() {
   const page = detailPage(), dest = $("#detail"), key = data.name + location.hash;
   let html;

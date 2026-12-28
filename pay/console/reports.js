@@ -54,7 +54,7 @@ function reportPage() {
         '<div class="report-filters">' + filters + "</div>",
         "Apply filters",
       ),
-    ) + '<div id="report-result" aria-live="polite"></div>'
+    ) + '<div id="report-result" class="stack" aria-live="polite"></div>'
   );
 }
 async function showReport(filters, offset = 0, snapshot = "") {
@@ -88,6 +88,8 @@ async function showReport(filters, offset = 0, snapshot = "") {
           esc(g.Value) +
             (g.Unknown ? " · " + g.Unknown + " amounts missing" : ""),
         ]),
+        undefined,
+        true,
       ) +
       '<div class="between report-bar"><strong>' +
       (offset + 1) +

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"math/big"
@@ -154,6 +155,8 @@ func (s *server) rates(ctx context.Context, st payStore) (any, error) {
 	go func() {
 		quotes <- s.b.do(ctx, http.MethodGet, "/stores/"+st.Bitcart+"/rates?currencies="+url.QueryEscape(strings.Join(pairs, ",")), nil, &result)
 	}()
+	market := make(chan map[string]map[string]string, 1)
+	go func() { market <- s.marketRates(ctx) }()
 	raw, profileErr := s.rateRules(ctx, st.Bitcart)
 	if err := <-quotes; err != nil || len(result.Rates) != len(pairs) {
 		if profileErr != nil {
@@ -171,10 +174,11 @@ func (s *server) rates(ctx context.Context, st payStore) (any, error) {
 			}
 		}
 	}
-	view := map[string]any{"rates": values, "checked": s.now()}
+	view := map[string]any{"rates": values, "checked": s.now(), "market": <-market}
 	if profileErr == nil {
 		if profile := identifyRates(raw); profile != nil {
-			view["sources"] = profile
+			// Bitcart's own default is CoinGecko for every coin.
+			view["sources"] = rateProfile{cmp.Or(strings.TrimPrefix(profile.BTC, "default"), "coingecko"), cmp.Or(strings.TrimPrefix(profile.LTC, "default"), "coingecko")}
 			view["revision"] = hash(st.Bitcart + "\x00" + raw)
 		} else {
 			view["custom"] = true

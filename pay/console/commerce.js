@@ -324,26 +324,16 @@ async function loadFinance(k) {
     const checked = `<p class="hint">Last request · ${esc(stamp(result.checked))}</p>`;
     if (k === "rates") {
       dest.innerHTML =
-        grid(
-          ...["BTC", "LTC"].map((coin) =>
-            card(
-              coin + " exchange rates",
-              ["EUR", "USD"]
-                .map((fiat) =>
-                  line(
-                    "1 " + coin + " in " + fiat,
-                    result.rates[coin + "_" + fiat] || "Unavailable",
-                  ),
-                )
-                .join(""),
-            ),
-          ),
-        ) +
+        ["BTC", "LTC"].map((coin) => rateCard(coin, result)).join("") +
+        (result.custom
+          ? message("Custom rules", "This store has its own Bitcart rules. They are kept and cannot be changed here.")
+          : !result.sources
+            ? message("Sources unavailable", "Bitcart did not report the source in use. Refresh to try again.", "warn")
+            : "") +
         checked +
-        rateSources(result) +
         message(
-          "Indicative rates",
-          "Bitcart resolves these pairs with your store’s rate rules. Each new invoice receives its own quote.",
+          "How invoices are priced",
+          "Each new BTC or LTC invoice takes the price of the source in use at that moment. An open invoice keeps its price. USDT, USDC, TRX, ETH and BNB always compare CoinGecko with Coinbase.",
         );
     } else {
       dest.innerHTML = card(
@@ -356,6 +346,8 @@ async function loadFinance(k) {
               ? [b.Confirmed, b.Unconfirmed, b.Unmatured].map(esc)
               : ["Unavailable", "—", "—"]),
           ]),
+          undefined,
+          true,
         ) +
           checked +
           '<p class="hint">Balances are in the original coin. Bitcart can report zero when a wallet is offline. Verify balances in your own wallet.</p>',
@@ -398,62 +390,43 @@ async function recheckRecent() {
   );
 }
 
-const rateNames = {
-  default: "Bitcart default",
-  kraken: "Kraken",
-  coingecko: "CoinGecko",
+const rateSources = {
+  coingecko: ["CoinGecko", "Average of many exchanges"],
+  kraken: ["Kraken", "Last trade on the exchange"],
+  coinbase: ["Coinbase", "For comparison only"],
 };
-function rateSources(result) {
-  const v = result.sources;
-  if (!v)
-    return result.custom
-      ? message(
-          "Custom rules",
-          "Your existing Bitcart rules are preserved. This editor only changes standard profiles.",
-        )
-      : message("Sources unavailable", "Refresh to check the active sources.");
-  return card(
-    "Quote sources",
-    line("Bitcoin", rateNames[v.BTC]) +
-      line("Litecoin", rateNames[v.LTC]) +
-      (data.security.password
-        ? button(
-            "edit-rates",
-            "Change sources",
-            "btn",
-            [result.revision, v.BTC, v.LTC].join(":"),
-          )
-        : message(
-            "Password required",
-            "Set a password in Account to change sources.",
-          )),
-  );
+const coinNames = { BTC: "Bitcoin", LTC: "Litecoin" };
+const price = (value) =>
+  Number(value).toLocaleString(displayLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// One coin: what the store uses now, then every source with its distance.
+function rateCard(coin, result) {
+  const used = result.sources?.[coin];
+  const cell = (key, fiat) => {
+    const pair = coin + "_" + fiat, value = result.market?.[key]?.[pair], base = result.market?.[used]?.[pair];
+    if (!value) return '<div><strong>—</strong><small>No answer</small></div>';
+    const gap = base && key !== used ? Math.round((value / base - 1) * 1e4) / 100 || 0 : null;
+    return `<div><strong>${esc(price(value))} ${fiat}</strong><small class="${!gap ? "" : gap > 0 ? "up" : "down"}">${gap === null ? key === used ? "Your source" : used ? "Nothing to compare" : "" : (gap > 0 ? "+" : "") + gap.toFixed(2) + " %"}</small></div>`;
+  };
+  return `<section class="card pad"><div class="between"><div class="row">${coinMark(coin)}<h2>${coinNames[coin]}</h2></div>
+    <span class="muted">Your store · ${["EUR", "USD"].map((fiat) => { const v = result.rates[coin + "_" + fiat]; return v ? esc(price(v)) + " " + fiat : fiat + " unavailable"; }).join(" · ")}</span></div>
+    ${Object.entries(rateSources).map(([key, [name, note]]) => `<div class="source"><div><strong>${name}</strong><small>${note}</small></div>${cell(key, "EUR")}${cell(key, "USD")}<div>${
+      key === used ? '<span class="pill active">In use</span>'
+        : used && key !== "coinbase" && data.security.password
+          ? button("edit-rates", "Use", "btn", [result.revision, result.sources.BTC, result.sources.LTC, coin, key].join(":")) : ""}</div></div>`).join("")}
+    ${used && !data.security.password ? '<p class="hint">Set a password in Account to change the source.</p>' : ""}</section>`;
 }
 function editRates(id) {
-  const [version, btc, ltc] = id.split(":");
-  function fieldFor(coin, current) {
-    return `<label>${coin} · EUR and USD<select name="${coin}">${Object.entries(
-      rateNames,
-    )
-      .map(
-        ([key, label]) =>
-          `<option value="${key}" ${current === key ? "selected" : ""}>${label}</option>`,
-      )
-      .join("")}</select></label>`;
-  }
+  const [version, BTC, LTC, coin, source] = id.split(":");
+  const next = { BTC, LTC, [coin]: source }, old = { BTC, LTC }[coin];
   modal(
-    "Change quote sources",
+    "Use " + rateSources[source][0] + " for " + coinNames[coin],
     submit(
       "rate-sources",
-      hidden("revision", version) +
-        fieldFor("BTC", btc) +
-        fieldFor("LTC", ltc) +
-        message(
-          "New invoices",
-          "Changing sources can change the amount due on new invoices. Check all four quotes after saving. A missing quote can prevent checkout.",
-        ) +
+      hidden("revision", version) + hidden("BTC", next.BTC) + hidden("LTC", next.LTC) +
+        line("Now", rateSources[old][0]) + line("New", rateSources[source][0]) +
+        message("New invoices", "The amount due on new invoices can change a little. If the source stops answering, buyers cannot pay with this coin until it returns or you switch back.") +
         proof(),
-      "Save sources",
+      "Change source",
     ),
   );
 }

@@ -52,7 +52,8 @@ type server struct {
 	delivering     sync.Map        // stores with webhooks on the way
 	sharedNets     map[string]bool // networks with an address of another one
 	readyFor       time.Duration
-	priceHosts     [2]string
+	priceHosts     [3]string
+	market         marketPrices
 	funding        [64]sync.RWMutex // acquire before a journal stripe, never after
 	locks          [256]sync.Mutex  // by name; never hold two
 	wake           chan struct{}

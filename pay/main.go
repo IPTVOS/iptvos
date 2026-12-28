@@ -124,7 +124,7 @@ func serve() error {
 	b := newBitcart(env("PAY_BITCART_URL", "http://backend:8000"))
 	b.token.Store(env("PAY_BITCART_TOKEN", sec.Token))
 	s := &server{cfg: cfg, j: j, b: b, hook: sec.Hook, hc: hookClient(cfg.PrivateHooks), now: time.Now, wake: make(chan struct{}, 1),
-		priceHosts: [2]string{"https://api.coingecko.com", "https://api.coinbase.com"}}
+		priceHosts: [3]string{"https://api.coingecko.com", "https://api.coinbase.com", "https://api.kraken.com"}}
 	if err := s.configureHosted(env("PAY_HOSTED_STORE", "")); err != nil {
 		return err
 	}

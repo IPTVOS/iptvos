@@ -1,22 +1,4 @@
 "use strict";
-const workspaceIcons = {
-  percent:
-    "M5 19 19 5 M9 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M19 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
-  arrows: "M3 7h17l-4-4m4 4-4 4M21 17H4l4 4m-4-4 4-4",
-  transfer: "M2 5h20M2 12h20M2 19h20M7 2v6M17 9v6M10 16v6",
-  person: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a8 6 0 0 1 16 0v2",
-  team: "M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M2 21v-2a8 6 0 0 1 16 0v2 M17 4a4 4 0 0 1 0 7 M19 14q4 1 3 7",
-  pulse: "M2 12h5l3-9 4 18 3-9h5",
-  report: "M4 3v18h17M9 16v-3m5 3V6m5 10V9",
-  package: "m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M7 5l9 5",
-  arrow: "M9 4 3 10l6 6M3 10h12a6 6 0 0 1 0 12h-3",
-  code: "M7 6l-5 6 5 6M17 6l5 6-5 6M14 3l-4 18",
-  chain: "M10 8l4-4a5 5 0 0 1 7 7l-4 4M14 16l-4 4a5 5 0 0 1-7-7l4-4m1 7 8-8",
-  mail: "M3 5h18v14H3zM3 6l9 7 9-7",
-  gear: "M3 6h12m4 0h2M3 12h2m4 0h12M3 18h9m4 0h5M15 4v4M9 10v4M12 16v4",
-  bell: "M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20q2 2 4 0",
-  data: "M3 6c0-5 18-5 18 0s-18 5-18 0v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0",
-};
 function availablePages() {
   const accountPage = {
     account: [
@@ -136,7 +118,7 @@ function availablePages() {
           rates: [
             "Exchange rates",
             "arrows",
-            "Check the BTC and LTC rates resolved by your store.",
+            "Compare price sources and choose the one that prices your BTC and LTC invoices.",
           ],
           developers: [
             "Developers",
@@ -314,16 +296,6 @@ function chainReports(v) {
   );
 }
 
-const card = (title, body) =>
-  `<section class="card pad section"><h2>${esc(title)}</h2>${body}</section>`;
-const grid = (...cells) => `<div class="groupgrid">${cells.join("")}</div>`;
-const actionRow = (...actions) =>
-  `<div class="actions row">${actions.join("")}</div>`;
-const empty = (t) => `<div class="empty">${esc(t)}</div>`;
-const list = (heads, rows, zero = "No records yet.") =>
-  rows.length
-    ? `<section class="card"><div class="scroll"><table><thead><tr>${heads.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div></section>`
-    : `<section class="card">${empty(zero)}</section>`;
 const stamp = (v) => new Date(v).toLocaleString(displayLocale(), clockOptions());
 function displayCard() {
   const choose = (name, label, items) =>
@@ -341,12 +313,6 @@ function displayCard() {
     '<p class="hint">Only your console dates and dashboard change. Report periods and exports stay in UTC.</p>',
     "Save display preferences"));
 }
-const field = (label, name, value = "", opts = "") =>
-  `<label>${esc(label)}<input name="${name}" value="${esc(value)}" ${opts}></label>`;
-const hidden = (name, value) =>
-  `<input type="hidden" name="${name}" value="${esc(value)}">`;
-const submit = (id, fields, title) =>
-  `<form id="${id}">${fields}<p class="error" role="alert"></p><button class="btn primary">${esc(title)}</button></form>`;
 const currencyPicker = () =>
   `<label>Currency<select name="currency"><option>EUR</option><option>USD</option></select></label>`;
 const alertText = () =>
@@ -399,7 +365,7 @@ function workspacePage(k) {
       return deliveryTable();
     case "rates":
       return st.wallets.length
-        ? '<div id="finance" role="status">Checking exchange rates…</div>'
+        ? '<div id="finance" class="stack" role="status">Checking exchange rates…</div>'
         : message(
             "Connect a wallet",
             "Your store can resolve rates after you connect a receiving wallet.",
@@ -707,7 +673,7 @@ function workspacePage(k) {
         )
       );
     case "system":
-      return '<div id="system" role="status">Checking Bitcart…</div>';
+      return '<div id="system" class="stack" role="status">Checking Bitcart…</div>';
     case "rules":
       return grid(
         card(

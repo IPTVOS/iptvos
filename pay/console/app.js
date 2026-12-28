@@ -3,39 +3,6 @@ const $ = (s) => document.querySelector(s),
   root = $("#root"),
   dialog = $("#dialog"),
   notice = $("#notice");
-const paths = {
-  ...workspaceIcons,
-  tether: "M4 4h16v3h-6v13h-4V7H4z M10 10C0 10 0 14 12 14s12-4 2-4",
-  find: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
-  tron: "M3 3l14 3 4 4-11 12L3 3l10 8 8-1M13 11l4-5m-4 5-3 11",
-  dashboard: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
-  payments: "M3 7h17l-4-4m5 14H4l4 4M3 7v4m18 6v-4",
-  wallet:
-    "M20 7H5a2 2 0 0 1 0-4h13v4M3 5v14q0 2 2 2h15V7m1 5h-5a2 2 0 1 0 0 4h5z",
-  store:
-    "M4 11v10h16V11M2 10l3-7h14l3 7q-2 4-5 0-2 4-5 0-3 4-5 0-2 4-5 0M9 21v-6h6v6",
-  plus: "M12 4v16M4 12h16",
-  clock: "M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20M12 6v6l4 2",
-  ok: "M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20M7 12l3 3 7-7",
-  sync: "M3 10a9 9 0 0 1 16-4l2 3m-6 0h6V3M21 14a9 9 0 0 1-16 4l-2-3m6 0H3v6",
-  info: "M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20M12 11v5m0-9v.5",
-  exit: "M10 4H4v16h6M9 12h12l-4-4m4 4-4 4",
-  close: "M5 5l14 14M5 19 19 5",
-  menu: "M3 6h18M3 12h18M3 18h18",
-  security: "M12 3 3 7v5q1 6 9 10 9-4 9-10V7z M8 12l3 3 5-6",
-  right: "M8 5l7 7-7 7",
-  copy: "M9 9h12v12H9zM5 15H3V3h12v2",
-};
-const icon = (name, size = 18) =>
-  `<svg width="${size}" height="${size}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
-const esc = (value) =>
-  String(value ?? "").replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ],
-  );
 const logo = '<img src="logo.svg" alt="11Pay" class="logo">';
 const live = document.documentElement.dataset.mainnet === "true";
 const network = live ? "Mainnet" : "Testnet";
@@ -46,12 +13,6 @@ const keyPattern = (coin) =>
     : coin === "LTC"
       ? /^([xyz]pub|[LM]tub)[1-9A-HJ-NP-Za-km-z]{107}$/
       : /^[xyz]pub[1-9A-HJ-NP-Za-km-z]{107}$/;
-const pill = (status) =>
-  `<span class="pill ${esc(status)}">${esc(status)}</span>`;
-const button = (action, text, style = "btn", id = "") =>
-  `<button type="button" class="${style}" data-do="${action}" data-id="${esc(id)}">${text}</button>`;
-const ib = (action, text, symbol = action) =>
-  `<button class="icon" data-do="${action}" aria-label="${text}" title="${text}">${icon(symbol)}</button>`;
 const displayLocale = () => data?.display?.locale || "en-GB";
 const clockOptions = () => ({
   timeZone: data?.display?.zone === "UTC" ? "UTC" : undefined,
@@ -68,15 +29,6 @@ const date = (t) =>
         minute: "2-digit",
       })
     : "—";
-const message = (title, text, type = "") =>
-  `<div class="msg ${type}">${icon("info")}<div><strong>${esc(title)}</strong><p>${esc(text)}</p></div></div>`;
-const line = (name, value) =>
-  `<div class="between line"><span class="muted">${name}</span><strong>${esc(value)}</strong></div>`;
-// A public key in full, so it can be compared with the wallet.
-const keyLine = (name, value) =>
-  `<div class="key-line"><div class="between"><span class="muted">${name}</span>${value ? `<button type="button" class="link" data-copy-text="${esc(value)}">Copy</button>` : ""}</div><code>${esc(value || "—")}</code></div>`;
-const keyInput = (label, placeholder = "") =>
-  `<label>${label}<textarea class="key-input" name="public" rows="3" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="140" placeholder="${placeholder}"></textarea></label>`;
 document.addEventListener("click", async (e) => {
   const copy = e.target.closest?.("[data-copy-text]");
   if (!copy) return;
@@ -320,13 +272,13 @@ function stores() {
   return `<section class="card"><div class="between tablebar"><h2>All stores</h2><small>${data.stores.length} total</small></div><div class="scroll"><table><thead><tr><th>Store</th><th>Status</th><th>Networks</th><th>Webhooks</th><th>Actions</th></tr></thead><tbody>${data.stores.map((st) => `<tr><td><a class="link name" href="#store/${esc(st.id)}">${esc(st.name)}</a><small>${esc(st.currency)} · ${esc(st.id)}</small></td><td>${pill(st.paused ? "paused" : planBlocked(st) ? "inactive" : "active")}${planStatus(st)}</td><td>${esc(st.wallets.map((w) => w.coin).join(" · ") || "No wallets")}</td><td>${st.hooks}</td><td><div class="row">${button("store", "Invoices", "link", st.id)}${st.reviewInvoice ? button("plan-review", "Review", "btn", st.id) : ""}${button("pause", st.paused ? "Resume" : "Pause", "btn", st.id)}</div></td></tr>`).join("")}</tbody></table></div></section>`;
 }
 function wallets() {
-  return `${walletLocked() ? message("Extra protection required", "This account also runs the installation. Set up an authenticator or a passkey in Account before you connect a wallet.", "warn") + '<p><a class="btn" href="#account">Open Account</a></p>' : ""}${data.walletPending ? message("Wallet change unfinished", "New payments are on hold. Verify the receiving wallet before resuming.", "warn") : ""}${account().wallets.length ? '<div id="finance" role="status">Checking balances…</div>' : ""}<div class="networks">${[
+  return `${walletLocked() ? message("Extra protection required", "This account also runs the installation. Set up an authenticator or a passkey in Account before you connect a wallet.", "warn", '<a class="btn" href="#account">Open Account</a>') : ""}${data.walletPending ? message("Wallet change unfinished", "New payments are on hold. Verify the receiving wallet before resuming.", "warn") : ""}${account().wallets.length ? '<div id="finance" class="stack" role="status">Checking balances…</div>' : ""}<div class="networks">${[
     "BTC",
     "LTC",
   ]
     .map((c) => {
       const existing = account().wallets.find((w) => w.coin === c);
-      return `<section class="card pad"><div class="between"><div class="row"><span class="coin ${c}">${c === "BTC" ? "₿" : "Ł"}</span><h2>${c === "BTC" ? "Bitcoin" : "Litecoin"}</h2></div>${pill(existing ? "active" : "not linked")}</div>${line("Network", c + " " + network)}${keyLine("Public key", existing?.key)}<div class="actions">${existing || data.walletPending?.coin === c ? rotationAction(c) : data.walletPending ? "Wallet change pending" : account().paused ? "Store paused" : button("add", "Connect " + c + " wallet", "btn", c)}</div></section>`;
+      return `<section class="card pad"><div class="between"><div class="row">${coinMark(c)}<h2>${c === "BTC" ? "Bitcoin" : "Litecoin"}</h2></div>${pill(existing ? "active" : "not linked")}</div>${line("Network", c + " " + network)}${keyLine("Public key", existing?.key)}<div class="actions">${existing || data.walletPending?.coin === c ? rotationAction(c) : data.walletPending ? "Wallet change pending" : account().paused ? "Store paused" : button("add", "Connect " + c + " wallet", "btn", c)}</div></section>`;
     })
     .join("")}${poolCards()}</div><div id="wallet-pool"></div>${receiverHistory()}${live ? message("Connect a dedicated wallet you control", "Use a fresh account for each network. An extended public key reveals address history. Never enter a recovery phrase or private key. Verify the first checkout address in your receiving wallet before paying.", "warn") : message("Only connect a test wallet you control", "Use an extended public key from a dedicated testnet wallet. It reveals address history. Never use a mainnet wallet, recovery phrase or private key.", "warn")}`;
 }

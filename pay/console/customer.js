@@ -134,8 +134,8 @@ function templatePage() {
                 esc(x.Text) +
                 "</textarea></label>",
               "Save template",
-            ) +
-            button("preview-template", "Preview", "btn", x.Kind),
+              button("preview-template", "Preview", "btn", x.Kind),
+            ),
         ),
       ),
     )

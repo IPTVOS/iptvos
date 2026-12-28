@@ -1,6 +1,60 @@
 package main
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+func TestMarketRates(t *testing.T) {
+	r, b, _ := invitedOwner(t)
+	now, asked, down := time.Now(), 0, false
+	r.s.now = func() time.Time { return now }
+	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		switch q.URL.Path {
+		case "/api/v3/simple/price":
+			asked++
+			_, _ = w.Write([]byte(`{"bitcoin":{"usd":48547,"eur":45494.25},"litecoin":{"usd":-1}}`))
+		case "/0/public/Ticker":
+			if down {
+				w.WriteHeader(500)
+				return
+			}
+			_, _ = w.Write([]byte(`{"error":[],"result":{"XXBTZEUR":{"c":["45512.30000","0.1"]},"XLTCZEUR":{"c":["<b>","1"]}}}`))
+		case "/v2/prices/BTC-EUR/spot":
+			_, _ = w.Write([]byte(`{"data":{"amount":"45549.5","base":"BTC","currency":"EUR"}}`))
+		case "/v2/prices/LTC-EUR/spot": // the answer of another pair
+			_, _ = w.Write([]byte(`{"data":{"amount":"1","base":"BTC","currency":"EUR"}}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer h.Close()
+	r.s.priceHosts = [3]string{h.URL, h.URL, h.URL}
+	v := b.call("rates", nil, 200)
+	m := v["market"].(map[string]any)
+	at := func(source, pair string) any { return m[source].(map[string]any)[pair] }
+	if at("coingecko", "BTC_EUR") != "45494.25" || at("coingecko", "LTC_USD") != nil || at("kraken", "BTC_EUR") != "45512.30000" ||
+		at("kraken", "LTC_EUR") != nil || at("coinbase", "BTC_EUR") != "45549.5" || at("coinbase", "LTC_EUR") != nil {
+		t.Fatal(m)
+	}
+	// A store without rules uses CoinGecko, and is told so.
+	if s := v["sources"].(map[string]any); s["BTC"] != "coingecko" || s["LTC"] != "coingecko" {
+		t.Fatal(s)
+	}
+	b.call("rates", nil, 200)
+	if asked != 1 {
+		t.Fatal("every page load asks the sources", asked)
+	}
+	now, down = now.Add(61*time.Second), true
+	b.call("rates", nil, 200)
+	now = now.Add(50 * time.Second) // a failed source is no reason to ask the others sooner
+	v = b.call("rates", nil, 200)
+	if m = v["market"].(map[string]any); asked != 2 || at("kraken", "BTC_EUR") != nil || at("coingecko", "BTC_EUR") == nil {
+		t.Fatal(asked, m)
+	}
+}
 
 func TestQuoteSources(t *testing.T) {
 	r, b, pw := invitedOwner(t)

@@ -204,9 +204,8 @@ function poolCards() {
   return poolNetworks().map(n => {
     const { title, chain, assets } = poolChains[n];
     const native = assets.at(-1);
-    return `<section class="card pad" data-pool-card="${esc(n)}"><div class="between"><div class="row"><span class="coin ${native}">${chain ? native==="ETH" ? "Ξ" : "B" : icon("tron",18)}</span><h2>${esc(title)}</h2></div><span class="pool-state">${pill("checking")}</span></div>
-      <fieldset class="coin-switches"><legend class="muted">Coins for buyers</legend>${poolCoins(n).map(coin =>
-        `<label><input type="checkbox" data-coin-switch="${esc(n+"/"+coin)}" ${coinOn(n,coin) ? "checked" : ""}> ${coin}</label>`).join("")}</fieldset>
+    return `<section class="card pad" data-pool-card="${esc(n)}"><div class="between"><div class="row">${coinMark(native, chain ? native==="ETH" ? "Ξ" : "B" : icon("tron",18))}<h2>${esc(title)}</h2></div><span class="pool-state">${pill("checking")}</span></div>
+      ${switchGroup("Coins for buyers", poolCoins(n).map(coin => switchBox(coin, `data-coin-switch="${esc(n+"/"+coin)}"`, coinOn(n,coin))))}
       <p class="hint">${poolTips[poolChains[n].tip].coins}</p>
       <div class="between line"><span class="muted">Receiving addresses</span><strong class="pool-ready">—</strong></div>
       <div class="actions">${button("wallet-pool","Checking…","btn",n)}</div></section>`;

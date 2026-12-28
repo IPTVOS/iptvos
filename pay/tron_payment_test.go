@@ -148,7 +148,7 @@ func newTronRig(t *testing.T) *tronRig {
 		}
 	}))
 	t.Cleanup(sources.Close)
-	r.s.priceHosts = [2]string{sources.URL, sources.URL}
+	r.s.priceHosts = [3]string{sources.URL, sources.URL, sources.URL}
 	x.key = "ipk_" + id + "." + token(32)
 	st := payStore{ID: id, Name: "Lab", Currency: "EUR", KeyHash: hash(x.key), Hooks: []webhook{{ID: "wh1", URL: hook.URL, Secret: strings.Repeat("s", 20)}}}
 	if err := r.s.j.put("store/"+id, st); err != nil {

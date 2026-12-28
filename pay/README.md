@@ -299,10 +299,15 @@ with the same controls as the service secrets. An expired link must be reissued.
 
 ### Store exchange rates
 
-**Exchange rates → Change sources** lets a store owner choose Bitcart default,
-CoinGecko or Kraken for BTC and LTC, each against EUR and USD. Other pairs use
-the processor default. Changing both selectors to default clears the managed
-rules. The console checks the active revision and requires password and any
+**Exchange rates** shows the current BTC and LTC prices of CoinGecko, Kraken and
+Coinbase in EUR and USD, with their distance from the source in use. The owner
+can price new invoices with CoinGecko or Kraken, for each coin. Bitcart's own
+default is CoinGecko, so a store without rules is shown with it. Coinbase is for
+comparison only. The gateway fetches these prices itself, at most once a minute,
+from `api.coingecko.com`, `api.kraken.com` and `api.coinbase.com`. They never
+price an invoice: Bitcart does that with the rules of the store.
+
+To change a source, the console checks the active revision and requires password and any
 enabled second factor. It sends a generated rule string to Bitcart's rate
 endpoint, reads it back, then requests quotes again. Existing custom rules
 remain read-only. The active processor must support the selected sources.
