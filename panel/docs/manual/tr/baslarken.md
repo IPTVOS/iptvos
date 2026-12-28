@@ -199,7 +199,7 @@ Bayiler orada kredi bakiyelerini de görür.
 | **Canlı bağlantılar** | Kim ne izliyor; izleyicileri ayırma |
 | **Sunucular** | Yük dengeleyiciler, sistem durumu |
 | **Bayiler** | Bayi hesapları ve kredileri |
-| **Ödemeler** | Siparişler, kredi paketleri, BTCPay ayarları; mağazaları da açar |
+| **Ödemeler** | Siparişler, kredi paketleri, 11Pay ayarları; mağazaları da açar |
 | **Mağazalar** | Mağazalar; sayfaları ve alan adları |
 | **Ayarlar** | Panel ayarları, bildirimler, günlükler |
 | **Denetim günlüğü** | Kim neyi değiştirdi |

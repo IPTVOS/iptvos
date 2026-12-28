@@ -227,7 +227,7 @@ func (h *Handler) statusProbes(ctx context.Context) []statusProbe {
 		if c, err := h.st.SelectedPay11(ctx, nil); err == nil && c.Enabled {
 			pay11 = c.Origin
 		}
-		if !paymentsUp(ctx, bc, pay11) {
+		if !paymentsUp(ctx, pay11) {
 			v.result, v.why = statuspage.ResultDegraded, "payment"
 		}
 		out = append(out, v)
@@ -244,12 +244,9 @@ func allDown(list []streamlink.StatusServer) bool {
 	return true
 }
 
-// paymentsUp asks the public health address of each payment server in use. A
-// paused BTCPay server takes no new orders, so the shop does not need it.
-func paymentsUp(ctx context.Context, bc *store.BillingConfig, pay11 string) bool {
-	if bc.ServerURL != "" && !bc.BTCPayPaused && !paymentServerUp(ctx, bc.ServerURL, "/api/v1/health") {
-		return false
-	}
+// paymentsUp asks the public health address of the payment server in use
+// ("" = none).
+func paymentsUp(ctx context.Context, pay11 string) bool {
 	return pay11 == "" || paymentServerUp(ctx, pay11, "/healthz")
 }
 

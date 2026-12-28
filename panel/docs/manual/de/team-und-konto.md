@@ -71,7 +71,7 @@ Für einen **Mitarbeiter** stellst du jeden Bereich auf **Keine**, **Lesen** ode
 | **Live-Verbindungen** | Wer schaut was; Zuschauer trennen |
 | **Server** | Load Balancer, Systemstatus |
 | **Reseller** | Reseller-Konten und ihre Credits |
-| **Zahlungen** | Bestellungen, Credit-Pakete, 11Pay / BTCPay-Einrichtung |
+| **Zahlungen** | Bestellungen, Credit-Pakete, 11Pay-Einrichtung |
 | **Shops** | Shops mit ihren Seiten und Domains |
 | **Einstellungen** | Panel-Einstellungen, Benachrichtigungen, Logs |
 | **Audit-Log** | Wer hat was geändert |

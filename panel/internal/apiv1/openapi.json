@@ -2550,7 +2550,8 @@
               "11pay",
               "manual",
               "free"
-            ]
+            ],
+            "description": "btcpay: orders from before 2.0.2 only."
           },
           "amount_cents": {
             "type": "integer"

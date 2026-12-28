@@ -6,7 +6,7 @@ import type {
   Health, StreamLive, PlayoutChannel, PlayoutDetail, PlayoutItemInput, AuditEntry, AuditSummary, LogStats,
   TMDBHit, VODEpisode, VODFile, VODItem, VODLibrary, LibraryTitle,
   EPGChannel, EPGMapResult, EPGProgramme, EPGSource, LibraryLogo, LogoAssignResult, LogoStatus,
-  Admin, Bouquet, Category, Connection, CreditEntry, ResellerGroup, Dashboard, ImportAction, ImportGroup, ImportResult, ImportSavedMapping, LineAccess, CatalogEntries, Package, ProbeResult, Provider, ProviderEntries, Role, SettingsResponse, SettingsValues, Stats, Stream, SystemSnapshot, User, LineIP, BillingSetup, BillingCheck, CreditPack, BillingOffer, Order, Coupon, Currencies, UnlimitedPlan, AccountPlan, ShopText, PlayScheme } from './types';
+  Admin, Bouquet, Category, Connection, CreditEntry, ResellerGroup, Dashboard, ImportAction, ImportGroup, ImportResult, ImportSavedMapping, LineAccess, CatalogEntries, Package, ProbeResult, Provider, ProviderEntries, Role, SettingsResponse, SettingsValues, Stats, Stream, SystemSnapshot, User, LineIP, BillingSetup, CreditPack, BillingOffer, Order, Coupon, Currencies, UnlimitedPlan, AccountPlan, ShopText, PlayScheme } from './types';
 
 // Live views poll every 5s; management lists refresh on focus and after mutations.
 const LIVE = 5000;
@@ -325,28 +325,21 @@ export const usePackages = () =>
 
 export type PackageInput = Partial<Omit<Package, 'id' | 'sort_order' | 'line_count'>>;
 
-// ---- billing (BTCPay) ----
+// ---- billing ----
 /** Payments of the operator, or (sell) of a reseller account selling credits to the accounts below it. */
 const billingBase = (sell?: boolean) => (sell ? '/api/admin/billing/sell' : '/api/admin/billing');
 
 export const useBillingSetup = (enabled = true, sell = false) =>
   useQuery({ queryKey: ['billing-setup', sell], queryFn: () => api<BillingSetup>('GET', billingBase(sell)), enabled });
-export type BillingSetupInput = Omit<BillingSetup, 'pay11' | 'webhook_id' | 'has_api_key' | 'webhook_url' | 'restream_enabled' | 'shop_headline' | 'shop_subline' | 'shop_trust' | 'shop_faq' | 'shop_translations' | 'shop_color' | 'updated_at'> & {
-  api_key?: string; restream_enabled?: boolean;
+export type BillingSetupInput = Omit<BillingSetup, 'pay11' | 'currency' | 'restream_enabled' | 'shop_headline' | 'shop_subline' | 'shop_trust' | 'shop_faq' | 'shop_translations' | 'shop_color' | 'updated_at'> & {
+  currency?: string; restream_enabled?: boolean;
   shop_headline?: string; shop_subline?: string; shop_trust?: string; shop_faq?: { q: string; a: string }[];
   shop_translations?: Record<string, ShopText>; shop_color?: string;
 };
 export function useSaveBillingSetup(sell = false) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: BillingSetupInput) => api<{ setup: BillingSetup; check: BillingCheck }>('PUT', billingBase(sell), body),
-    onSuccess: (d) => qc.setQueryData(['billing-setup', sell], d.setup),
-  });
-}
-export function useCheckBilling(sell = false) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<{ setup: BillingSetup; check: BillingCheck }>('POST', `${billingBase(sell)}/check`),
+    mutationFn: (body: BillingSetupInput) => api<{ setup: BillingSetup }>('PUT', billingBase(sell), body),
     onSuccess: (d) => qc.setQueryData(['billing-setup', sell], d.setup),
   });
 }
@@ -406,18 +399,21 @@ export const useCurrencies = (enabled = true) =>
 export function useSaveCurrencies() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { fx: Record<string, number>; price_round: string; live?: Record<string, { live: boolean; markup_pct: number }>; max_move_pct?: number }) =>
+    mutationFn: (body: { fx: Record<string, number>; price_round: string; live?: Record<string, { live: boolean; markup_pct: number }>; max_move_pct?: number; every_hours?: number }) =>
       api<Currencies>('PUT', '/api/admin/billing/currencies', body),
     onSuccess: (d) => qc.setQueryData(['billing-currencies'], d),
   });
 }
-/** Live rates: fetch now, or take a held rate. */
+/** Automatic rates: fetch now, or take a held rate; main: another main currency. */
 export function useCurrencyAction() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (a: { action: 'refresh' } | { action: 'confirm'; currency: string }) =>
-      api<Currencies>('POST', `/api/admin/billing/currencies/${a.action}`, a.action === 'confirm' ? { currency: a.currency } : undefined),
-    onSuccess: (d) => qc.setQueryData(['billing-currencies'], d),
+    mutationFn: (a: { action: 'refresh' } | { action: 'confirm' | 'main'; currency: string }) =>
+      api<Currencies>('POST', `/api/admin/billing/currencies/${a.action}`, a.action === 'refresh' ? undefined : { currency: a.currency }),
+    onSuccess: (d, a) => {
+      qc.setQueryData(['billing-currencies'], d);
+      if (a.action === 'main') void qc.invalidateQueries(); // every price shown is in it
+    },
   });
 }
 export function useOrderAction(sell = false) {
@@ -428,7 +424,7 @@ export function useOrderAction(sell = false) {
   });
 }
 
-/** The order after returning from BTCPay; polls until it is no longer pending. */
+/** The order after returning from 11Pay; polls until it is no longer pending. */
 export const useOrderByRef = (ref: string | null) =>
   useQuery({
     queryKey: ['order', ref], queryFn: () => api<Order>('GET', `/api/admin/billing/orders/${ref}`), enabled: !!ref,

@@ -460,8 +460,8 @@ func TestPatch(t *testing.T) {
 		{"unknown restream package", operator, M{"restream_package_ids": []int{8}}, "does not exist", nil},
 		{"percentage", operator, M{"price_adjust_pct": -20}, "", nil},
 		{"percentage out of range", operator, M{"price_adjust_pct": 101}, "price_adjust_pct", nil},
-		{"pay methods", operator, M{"pay_methods": []string{"manual", "manual", "btcpay"}}, "", func(t *testing.T, f *store.Storefront) {
-			if !reflect.DeepEqual(f.PayMethods, []string{"manual", "btcpay"}) {
+		{"pay methods", operator, M{"pay_methods": []string{"manual", "manual", "11pay"}}, "", func(t *testing.T, f *store.Storefront) {
+			if !reflect.DeepEqual(f.PayMethods, []string{"manual", "11pay"}) {
 				t.Errorf("%v", f.PayMethods)
 			}
 		}},

@@ -1,5 +1,5 @@
 // webLink returns url when it is an http(s) address (payment links come from
-// BTCPay: never navigate to javascript: or data: URLs), else ''.
+// a payment server: never navigate to javascript: or data: URLs), else ''.
 export function webLink(url?: string | null): string {
   if (!url) return '';
   try {

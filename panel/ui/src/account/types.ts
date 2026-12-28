@@ -10,7 +10,7 @@ export const portalKeyOf = (s: string): string => {
 
 export interface Offer {
   currency: string; renew_enabled: boolean; shop_enabled: boolean; signup_enabled: boolean;
-  btcpay: boolean; pay11: boolean; manual: boolean; manual_info?: string; coupons_active: boolean;
+  pay11: boolean; manual: boolean; manual_info?: string; coupons_active: boolean;
   restream?: boolean;
 }
 
@@ -97,7 +97,7 @@ export interface CustomerOrder {
   days: number;
   user_id: number | null;
   username: string;
-  method: 'btcpay' | '11pay' | 'manual' | 'free';
+  method: '11pay' | 'manual' | 'free' | 'btcpay'; // btcpay: orders from before 2.0.2
   discount_cents: number;
   coupon_code: string;
   manual_info?: string;

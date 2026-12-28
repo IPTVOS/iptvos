@@ -3,9 +3,9 @@ import { ChevronRight, Coins, RefreshCw } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { useCurrencies, useCurrencyAction, useSaveCurrencies } from '../lib/queries';
-import { fmtDate } from '../lib/format';
+import { dateTime, fmtDate } from '../lib/format';
 import { centsInput, convertPrice, fmtMoney, parseMoney, roundPrice } from '../lib/money';
-import { Alert, Button, Card, CardBody, CardHeader, Field, Input, Select, useToast } from '../components/ui';
+import { Alert, Button, Card, CardBody, CardHeader, Field, Input, Select, useConfirm, useToast } from '../components/ui';
 import type { Currencies } from '../lib/types';
 
 /** "1.08" or "1,08" as a rate (NaN when it is not a positive number). */
@@ -17,7 +17,9 @@ const parseRate = (s: string): number => {
 /** The currencies card's values as typed (rates and percentages as text). */
 export interface CurrencyForm {
   rates: Record<string, string>; round: string;
-  live: Record<string, { live: boolean; markup: string }>; maxMove: string;
+  live: Record<string, { live: boolean; markup: string }>; maxMove: string; every: number;
+  /** "not offered" picked, or nothing typed yet: the rate field stays away */
+  off: Record<string, boolean>;
 }
 
 const pctText = (v: number | undefined) => (v ? String(v) : '');
@@ -31,6 +33,8 @@ const currencyForm = (d: Currencies): CurrencyForm => {
     round: d.price_round || '99',
     live: Object.fromEntries(others.map((c) => [c, { live: !!lv[c]?.live, markup: pctText(lv[c]?.markup_pct) }])),
     maxMove: pctText(d.live?.max_move_pct),
+    every: d.every_hours,
+    off: Object.fromEntries(others.map((c) => [c, !lv[c]?.live && !d.fx[c]])),
   };
 };
 
@@ -57,8 +61,9 @@ export function useCurrencyForm(enabled = true) {
   const changes = !v || !base ? 0
     : Object.keys(base.rates).filter((c) => {
       const was = base.live[c], now = v.live[c] ?? was;
+      if (v.off[c] !== base.off[c]) return true;
       return now.live !== was.live || (now.live && now.markup.trim() !== was.markup) || (!now.live && (v.rates[c] ?? '').trim() !== base.rates[c]);
-    }).length + Number(v.round !== base.round) + Number(v.maxMove.trim() !== base.maxMove);
+    }).length + Number(v.round !== base.round) + Number(v.maxMove.trim() !== base.maxMove) + Number(v.every !== base.every);
   const submit = async (t: (k: string, a?: Record<string, string | number>) => string) => {
     if (!d || !v || changes === 0) return;
     const fx: Record<string, number> = {};
@@ -68,8 +73,9 @@ export function useCurrencyForm(enabled = true) {
       const markup = parsePct(l.markup);
       if (Number.isNaN(markup) || markup < -50 || markup > 100) throw new Error(t('admin.fx_markup_invalid', { currency: c }));
       live[c] = { live: l.live, markup_pct: markup };
-      const raw = (v.rates[c] ?? '').trim();
-      if (!raw) continue; // empty = not offered (a live currency: until its first rate)
+      const raw = v.off[c] ? '' : (v.rates[c] ?? '').trim();
+      if (!raw && !l.live && !v.off[c]) throw new Error(t('admin.sfb_rate_invalid', { currency: c }));
+      if (!raw) continue; // not offered (an automatic currency: until its first rate)
       const r = parseRate(raw);
       if (Number.isNaN(r)) {
         if (l.live) continue;
@@ -79,18 +85,16 @@ export function useCurrencyForm(enabled = true) {
     }
     const move = parsePct(v.maxMove);
     if (Number.isNaN(move) || (move !== 0 && (move < 0.5 || move > 50))) throw new Error(t('admin.fx_move_invalid'));
-    await save.mutateAsync({ fx, price_round: v.round, live, max_move_pct: move });
+    await save.mutateAsync({ fx, price_round: v.round, live, max_move_pct: move, every_hours: v.every });
   };
   return { data: d, value: v, setValue: setV, changes, reset: () => base && setV(base), submit, saving: save.isPending };
 }
 
-const SOURCE: Record<string, string> = { frankfurter: 'Frankfurter (ECB)', 'exchange-api': 'exchange-api' };
-
 /**
  * Shop & payment › Payment setup: the currencies storefronts can sell in
- * besides the base currency. Per currency a rate typed by hand (Manual) or
- * one the panel reads once a day from a public source (Live), with a
- * markup; and how converted prices are rounded. The card has no save of its
+ * besides the main currency. Per currency a rate the panel reads from
+ * Frankfurter every 12 or 24 hours (Automatic, with a markup), one typed by
+ * hand (Manual), or none (Not offered); and how converted prices are rounded. The card has no save of its
  * own: its changes are the page's (one save bar).
  */
 export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyForm> }) {
@@ -98,6 +102,7 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
   const { canWrite } = useAuth();
   const action = useCurrencyAction();
   const toast = useToast();
+  const confirm = useConfirm();
   const { data: d, value: v, setValue } = form;
   if (!d || !v) return null;
   const others = d.currencies.filter((c) => c !== d.base);
@@ -107,6 +112,11 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
   const setRate = (c: string, raw: string) => setValue({ ...v, rates: { ...v.rates, [c]: raw } });
   const setLive = (c: string, x: Partial<CurrencyForm['live'][string]>) => setValue({ ...v, live: { ...v.live, [c]: { ...(v.live[c] ?? { live: false, markup: '' }), ...x } } });
   const run = (a: Parameters<typeof action.mutateAsync>[0]) => action.mutateAsync(a).catch((e) => toast((e as Error).message, 'error'));
+  const setMode = (c: string, m: string) => setValue({ ...v, off: { ...v.off, [c]: m === 'off' }, live: { ...v.live, [c]: { ...(v.live[c] ?? { markup: '' }), live: m === 'live' } } });
+  const setMain = async (c: string) => {
+    if (await confirm({ title: t('admin.fx_main_title', { currency: c }), description: t('admin.fx_main_confirm', { from: d.base, to: c }), confirmLabel: t('admin.fx_main_do', { currency: c }), cancelLabel: t('admin.cancel'), danger: true })) void run({ action: 'main', currency: c });
+  };
+  const mains = d.currencies.includes(d.base) ? d.currencies : [d.base, ...d.currencies]; // an older setup could have any code
   const sample = 999; // what a typical plan price becomes in each currency
   return (
     <Card>
@@ -116,10 +126,27 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
         )} />
       <CardBody className="space-y-4">
         {d.live?.error && savedLive && <Alert tone="warning" title={t('admin.fx_failed')}>{t('admin.fx_failed_desc', { error: d.live.error })}</Alert>}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('admin.fx_main')} hint={t(form.changes > 0 ? 'admin.fx_main_dirty' : 'admin.fx_main_hint')}>
+            {(id) => (
+              <Select id={id} value={d.base} disabled={!canWrite || action.isPending || form.changes > 0} onChange={(e) => void setMain(e.target.value)}>
+                {mains.map((c) => <option key={c} value={c}>{c}</option>)}
+              </Select>
+            )}
+          </Field>
+          <Field label={t('admin.fx_every')} hint={d.live?.checked_at && savedLive ? t('admin.fx_checked', { time: dateTime(d.live.checked_at) }) : t('admin.fx_every_hint')}>
+            {(id) => (
+              <Select id={id} value={v.every} disabled={!canWrite || !anyLive} onChange={(e) => setValue({ ...v, every: Number(e.target.value) })}>
+                {d.hours.map((h) => <option key={h} value={h}>{t('admin.fx_every_n', { n: h })}</option>)}
+              </Select>
+            )}
+          </Field>
+        </div>
         <div className="divide-y divide-border">
           {others.map((c) => {
             const l = v.live[c] ?? { live: false, markup: '' };
             const st = lv[c];
+            const mode = l.live ? 'live' : v.off[c] ? 'off' : 'manual';
             const raw = v.rates[c] ?? '';
             const markup = parsePct(l.markup);
             // the rate in use: live = the last fetched rate with the markup typed now
@@ -128,12 +155,13 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
               <div key={c} className="space-y-1.5 py-3 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <span className="w-10 text-sm font-semibold text-text">{c}</span>
-                  <Select aria-label={t('admin.fx_mode_for', { currency: c })} value={l.live ? 'live' : 'manual'} disabled={!canWrite} className="w-32!"
-                    onChange={(e) => setLive(c, { live: e.target.value === 'live' })}>
-                    <option value="manual">{t('admin.fx_manual')}</option>
+                  <Select aria-label={t('admin.fx_mode_for', { currency: c })} value={mode} disabled={!canWrite} className="w-40!"
+                    onChange={(e) => setMode(c, e.target.value)}>
                     <option value="live">{t('admin.fx_live')}</option>
+                    <option value="manual">{t('admin.fx_manual')}</option>
+                    <option value="off">{t('admin.fx_off')}</option>
                   </Select>
-                  {l.live ? (
+                  {mode === 'off' ? null : l.live ? (
                     <span className="flex items-center gap-2">
                       <span className="text-sm text-text-2" aria-hidden>{t('admin.fx_markup')}</span>
                       <Input aria-label={t('admin.fx_markup_for', { currency: c })} inputMode="decimal" value={l.markup} disabled={!canWrite} placeholder="0" className="tabular w-28!"
@@ -146,16 +174,16 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
                         onChange={(e) => setRate(c, e.target.value)} />
                     </span>
                   )}
-                  <span className="text-xs text-muted tabular">
-                    {!l.live && raw.trim() === '' ? t('admin.sfb_rate_off')
+                  {mode !== 'off' && <span className="text-xs text-muted tabular">
+                    {!l.live && raw.trim() === '' ? t('admin.fx_type_rate')
                       : l.live && !st?.rate ? t('admin.fx_first_on_save')
                         : Number.isNaN(rate) ? t('admin.sfb_rate_invalid', { currency: c })
                           : `1 ${d.base} = ${rate.toFixed(4)} ${c} · ${fmtMoney(sample, d.base, lang)} → ${fmtMoney(convertPrice(sample, rate, v.round), c, lang)}`}
-                  </span>
+                  </span>}
                 </div>
                 {l.live && st?.rate && (
                   <p className="text-xs text-muted tabular">
-                    {t('admin.fx_rate_line', { rate: st.rate, date: st.date ? fmtDate(st.date, lang) : '–', source: SOURCE[st.source ?? ''] ?? st.source ?? '–' })}
+                    {t('admin.fx_rate_line', { rate: st.rate, date: st.date ? fmtDate(st.date, lang) : '–' })}
                     {st.failed && <span className="text-warning"> · {t('admin.fx_cur_failed')}</span>}
                   </p>
                 )}
@@ -185,8 +213,8 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
             </Field>
           )}
         </div>
-        {anyLive && <Alert tone="info" title={t('admin.fx_privacy_title')}>{t('admin.fx_privacy')}</Alert>}
         <p className="text-[13px] text-muted">{t('admin.sfb_currencies_note')}</p>
+        {anyLive && <p className="text-[13px] text-muted">{t('admin.fx_privacy')} <a href="https://frankfurter.dev" target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline">frankfurter.dev</a></p>}
       </CardBody>
     </Card>
   );

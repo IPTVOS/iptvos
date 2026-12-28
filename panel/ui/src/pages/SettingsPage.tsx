@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
-import { Activity, ArrowLeftRight, Ban, Bell, Bot, Clock, Database, EyeOff, Globe, Image, Link2, Lock, Mail, Megaphone, Network, Plug, Radio, RotateCcw, Send, Settings2, ShieldCheck, ShieldPlus, Tv, UserRound, Users, UsersRound } from 'lucide-react';
+import { Activity, ArrowLeftRight, Ban, Bell, Bot, Clock, Database, EyeOff, Globe, Image, Link2, Lock, Mail, Megaphone, Network, Plug, Radio, RotateCcw, Send, Settings2, ShieldCheck, ShieldPlus, Store, Tv, UserRound, Users, UsersRound } from 'lucide-react';
 import { SecurityListView, useSecurityCounts, type ListView } from './SecurityPage';
 import { useI18n } from '../lib/i18n';
 import { LANGUAGES } from '../lib/languages';
@@ -22,6 +22,7 @@ import { DomainsSettings } from './DomainsSettings';
 import { OriginSettings } from './OriginSettings';
 import { AltchaStats } from './AltchaStats';
 import { VpnSettings } from './VpnSettings';
+import { ShopSettingsLinks } from './ShopSettingsLinks';
 import { StreamingSettings } from './StreamingSettings';
 import { StatusPageSettings } from './StatusPageSettings';
 import { AccountLinkSettings } from './AccountLink';
@@ -35,7 +36,7 @@ import {
 
 const TABS = ['general', 'integrations', 'domains', 'status-page', 'streaming', 'playlist', 'security', 'mail', 'notify', 'stb', 'logos', 'data'] as const;
 // Sections of the page's menu (#general, #protection …): the old tabs, the security sections, and the panel's own pages.
-const EXTRA = ['account', 'reseller-groups', 'system', 'changed', 'transfer'] as const;
+const EXTRA = ['shop', 'account', 'reseller-groups', 'system', 'changed', 'transfer'] as const;
 type Extra = (typeof EXTRA)[number];
 // Sections of the security tab; each has its own address (#protection, #blocked-ips …).
 const SEC_SECTIONS = ['protection', 'origin', 'blocked-ips', 'blocked-networks', 'never-block', 'user-agents', 'bans'] as const;
@@ -65,6 +66,7 @@ export function SettingsPage() {
   const { canWrite, can, isOwner } = useAuth();
   // the logo library is part of the channels (its API too): shown with their right
   const logosOK = can('channels', 'read');
+  const shopOK = can('billing', 'read');
   const settings = useSettings();
   const save = useSaveSettings();
   const sendExpiry = useSendExpiryMails();
@@ -95,7 +97,7 @@ export function SettingsPage() {
   const info = settings.data.info;
   const defs = settings.data.defaults as unknown as Record<string, unknown>;
   const sectionLabels: Record<string, string> = {
-    general: t('admin.settings_general'), 'status-page': t('admin.set_status_page'), account: t('admin.hql_nav'), 'reseller-groups': t('admin.reseller_groups'), domains: t('admin.settings_tab_domains'), integrations: t('admin.settings_tab_integrations'),
+    general: t('admin.settings_general'), 'status-page': t('admin.set_status_page'), account: t('admin.hql_nav'), 'reseller-groups': t('admin.reseller_groups'), shop: t('admin.nav_shop_settings'), domains: t('admin.settings_tab_domains'), integrations: t('admin.settings_tab_integrations'),
     streaming: t('admin.settings_tab_streaming'), playlist: t('admin.settings_tab_playlist'), stb: t('admin.settings_tab_stb'), logos: t('admin.settings_tab_logos'),
     protection: t('admin.sec_group_protection'), origin: t('admin.or_nav'), 'blocked-ips': t('admin.sec_tab_ips'), 'blocked-networks': t('admin.sec_tab_asns'),
     'never-block': t('admin.sec_tab_allow'), 'user-agents': t('admin.sec_tab_uas'), bans: t('admin.sec_tab_bans'),
@@ -120,7 +122,7 @@ export function SettingsPage() {
   return (
     <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <PageHeader title={t('admin.nav_settings')} description={t('admin.settings_sub')}
-        actions={<SettingsSearch sections={Object.keys(sectionLabels).filter((x) => (x !== 'logos' || logosOK) && (x !== 'account' || isOwner))} sectionLabel={sectionLabel} onPick={jump} />} />
+        actions={<SettingsSearch sections={Object.keys(sectionLabels).filter((x) => (x !== 'logos' || logosOK) && (x !== 'shop' || shopOK) && (x !== 'account' || isOwner))} sectionLabel={sectionLabel} onPick={jump} />} />
       {error && <Alert tone="danger" className="mb-4">{error}</Alert>}
 
       <SubNav<Section> heading value={section} onChange={setSection} label={t('admin.nav_settings')} groups={[
@@ -129,6 +131,7 @@ export function SettingsPage() {
           { value: 'domains', label: t('admin.settings_tab_domains'), icon: <Globe /> },
           { value: 'status-page', label: t('admin.set_status_page'), icon: <Activity />, alert: dirtyIn('status-page') },
           { value: 'reseller-groups', label: t('admin.reseller_groups'), icon: <UsersRound />, count: groups.data?.length },
+          ...(shopOK ? [{ value: 'shop' as Section, label: t('admin.nav_shop_settings'), icon: <Store /> }] : []),
           ...(isOwner ? [{ value: 'account' as Section, label: t('admin.hql_nav'), icon: <UserRound /> }] : []),
           { value: 'integrations', label: t('admin.settings_tab_integrations'), icon: <Plug />, alert: dirtyIn('integrations') },
         ] },
@@ -323,6 +326,7 @@ export function SettingsPage() {
       {section === 'domains' && <DomainsSettings />}
       {section === 'status-page' && <StatusPageSettings v={v} set={set} ro={ro} />}
       {section === 'reseller-groups' && <ResellerGroupsSettings />}
+      {section === 'shop' && shopOK && <ShopSettingsLinks />}
       {section === 'logos' && (logosOK ? <LogoLibraryCard /> : <Alert tone="info">{t('admin.settings_logos_no_access')}</Alert>)}
       {section === 'data' && <DataSettings v={v} set={set} ro={ro} />}
       {section === 'integrations' && <IntegrationsSettings go={go} v={v} set={set} ro={ro} />}

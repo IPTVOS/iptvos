@@ -15,7 +15,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/xtream"
 )
 
-// Shop (/shop): customers with an account pick a package, pay with BTCPay
+// Shop (/shop): customers with an account pick a package, pay with 11Pay
 // and get the line at once in their account – app login or a MAG line for
 // their box. An account can buy any number of lines.
 //
@@ -48,7 +48,7 @@ func (h *Handler) shopInfo(w http.ResponseWriter, r *http.Request) {
 		off := h.bill.OfferIn(r.Context(), f)
 		out["enabled"], out["currency"], out["info"], out["signup"] = off.ShopEnabled, off.Currency, off.ShopInfo, off.SignupEnabled
 		out["pay11"] = off.Pay11
-		out["btcpay"], out["manual"], out["coupons_active"] = off.BTCPay, off.Manual, off.CouponsActive
+		out["manual"], out["coupons_active"] = off.Manual, off.CouponsActive
 		if off.Trial {
 			trials := []map[string]any{}
 			for _, p := range h.bill.TrialPackages(r.Context(), f) {

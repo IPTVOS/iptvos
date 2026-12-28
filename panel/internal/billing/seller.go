@@ -12,14 +12,13 @@ import (
 )
 
 // A reseller account with accounts below it sells credits to the accounts
-// directly below it: its own prices (credit packs), its own BTCPay
+// directly below it: its own prices (credit packs), its own 11Pay
 // store and/or manual payment. On payment the credits move from its balance
 // to the buyer, so it can only sell what it has.
 //
-//	GET    /api/admin/billing/sell                      its setup (no secrets) and webhook URL
-//	PUT    /api/admin/billing/sell                      save: BTCPay store, currency, credits on/off, manual payment,
+//	GET    /api/admin/billing/sell                      its setup
+//	PUT    /api/admin/billing/sell                      save: currency, credits on/off, manual payment,
 //	                                                    seller_shop (its storefronts sell lines)
-//	POST   /api/admin/billing/sell/check                check the store again
 //	GET    /api/admin/billing/sell/packs                its credit packs
 //	POST   /api/admin/billing/sell/packs                {name, credits, price_cents}
 //	PATCH  /api/admin/billing/sell/packs/{id}
@@ -28,7 +27,7 @@ import (
 //	POST   /api/admin/billing/sell/orders/{id}/confirm  manual payment received: deliver
 //	POST   /api/admin/billing/sell/orders/{id}/cancel   manual order not paid
 //	POST   /api/admin/billing/sell/orders/{id}/deliver  deliver a paid order again (it failed: not enough credits)
-//	POST   /api/admin/billing/sell/orders/{id}/check    ask its BTCPay again
+//	POST   /api/admin/billing/sell/orders/{id}/check    ask its 11Pay again
 //	GET    /api/admin/billing/sell/margin               figures of the margin calculator (cost per credit, sales)
 func (s *Service) registerSeller(mux *http.ServeMux, guard *adminauth.Service) {
 	sel := func(h func(http.ResponseWriter, *http.Request, int64)) http.HandlerFunc {
@@ -59,7 +58,6 @@ func (s *Service) registerSeller(mux *http.ServeMux, guard *adminauth.Service) {
 	}
 	mux.HandleFunc("GET /api/admin/billing/sell", any(s.sellSetup))
 	mux.HandleFunc("PUT /api/admin/billing/sell", any(s.sellSaveSetup))
-	mux.HandleFunc("POST /api/admin/billing/sell/check", any(s.sellCheck))
 	mux.HandleFunc("GET /api/admin/billing/sell/packs", sel(s.sellPacks))
 	mux.HandleFunc("POST /api/admin/billing/sell/packs", sel(func(w http.ResponseWriter, r *http.Request, me int64) { s.savePackOf(w, r, &me, 0) }))
 	mux.HandleFunc("PATCH /api/admin/billing/sell/packs/{id}", sel(s.sellUpdatePack))
@@ -84,18 +82,12 @@ func (s *Service) sellSaveSetup(w http.ResponseWriter, r *http.Request, me int64
 		s.bad(w, r, err.Error())
 		return
 	}
-	setup, res, err := s.SaveSetupFor(r.Context(), &me, in)
+	setup, err := s.SaveSetupFor(r.Context(), &me, in)
 	if err != nil {
 		s.Fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"setup": setup, "check": res})
-}
-
-func (s *Service) sellCheck(w http.ResponseWriter, r *http.Request, me int64) {
-	res := s.CheckFor(r.Context(), &me)
-	setup, _ := s.SetupFor(r.Context(), &me)
-	httpx.JSON(w, http.StatusOK, map[string]any{"setup": setup, "check": res})
+	httpx.JSON(w, http.StatusOK, map[string]any{"setup": setup})
 }
 
 func (s *Service) sellPacks(w http.ResponseWriter, r *http.Request, me int64) {
@@ -209,7 +201,7 @@ func (s *Service) retryDelivery(ctx context.Context, o *store.Order) error {
 		return ErrNotOffered
 	}
 	switch o.Method {
-	case "11pay", "btcpay":
+	case "11pay":
 		return s.check(ctx, o)
 	case "manual", "free":
 		return s.fulfilPaid(ctx, o, o.PaidCents)

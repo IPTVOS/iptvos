@@ -107,11 +107,11 @@ pausiert“.
 
 1. **Credits kaufen**. Du kaufst immer beim Konto direkt über dir, hier bei
    `muster-media`. Reseller der obersten Ebene kaufen beim Betreiber.
-2. Bietet dein Anbieter mehrere an, wählst du unter **Zahlung**: **11Pay**,
-   **Krypto (BTCPay)** oder **Manuell / Überweisung**.
+2. Bietet dein Anbieter mehrere an, wählst du unter **Zahlung**: **11Pay**
+   oder **Manuell / Überweisung**.
 3. Hast du einen Gutschein, gib ihn unter **Code** ein und klicke **Einlösen**.
 4. Wähle ein Credit-Paket, z. B. `100 Credits`, und klicke **Mit 11Pay
-   bezahlen**, **Mit BTCPay bezahlen** bzw. **Bestellen (per Überweisung zahlen)**.
+   bezahlen** bzw. **Bestellen (per Überweisung zahlen)**.
 5. Unter **Meine Bestellungen** siehst du den Stand. Bei Überweisung steht dort
    „Wartet auf deine Zahlung (Verwendungszweck …)“ mit den Zahlungsdaten.
 
@@ -264,10 +264,10 @@ Oben zeigt die Seite „{n} Credits zum Verkauf“.
 |---|---|
 | **Credit-Pakete** | Deine Angebote: Name, Credits, **Preis** in deiner Währung, **Aktiviert**. Dazu der **Margenrechner**: was dich ein Credit kostet, wofür du ihn verkaufst und dein Gewinn pro Monat. |
 | **Gutscheine** | Rabattcodes für Credit-Pakete, Verlängerungen und den Shop. |
-| **Zahlungseinstellungen** | Dein eigener 11Pay-Shop (Kapitel [Shop & Zahlungen](./shop-und-zahlungen.md)), dein eigener BTCPay-Store (Adresse, Store-ID, Währung, API-Key, Webhook), was darüber bezahlt werden kann, und **Manuelle Zahlungen** (**Manuelle Zahlung anbieten**, **Zahlungsdaten für den Käufer**). |
+| **Zahlungseinstellungen** | Dein eigener 11Pay-Shop (Kapitel [Shop & Zahlungen](./shop-und-zahlungen.md)), deine **Währung**, was bezahlt werden kann, und **Manuelle Zahlungen** (**Manuelle Zahlung anbieten**, **Zahlungsdaten für den Käufer**). |
 
 Steht oben „Deine Konten können noch keine Credits bei dir kaufen“, fehlt noch
-etwas davon: Verbinde deinen 11Pay- oder BTCPay-Store oder erlaube manuelle Zahlung,
+etwas davon: Verbinde deinen 11Pay-Shop oder erlaube manuelle Zahlung,
 aktiviere unter **Was bezahlt werden kann** den Credit-Verkauf (**Reseller kaufen
 Credits**) und lege Credit-Pakete an.
 
@@ -277,7 +277,7 @@ bricht ab.
 
 Konten ohne die Berechtigung **Sub-Reseller anlegen** sehen statt dessen
 **Verkauf & Zahlung**: dieselbe
-Zahlungseinrichtung, aber nur für ihre Shops (Gutscheine, 11Pay, BTCPay, manuelle
+Zahlungseinrichtung, aber nur für ihre Shops (Gutscheine, 11Pay, manuelle
 Zahlungen), ohne Credit-Pakete.
 
 ---

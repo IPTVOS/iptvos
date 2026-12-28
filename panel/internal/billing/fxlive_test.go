@@ -37,6 +37,14 @@ func TestRatesDue(t *testing.T) {
 	if !ratesDue(live, now) {
 		t.Error("a day old: due")
 	}
+	live.EveryHours, live.CheckedAt = 12, ago(13*time.Hour)
+	if !ratesDue(live, now) {
+		t.Error("every 12 h, read 13 h ago: due")
+	}
+	live.EveryHours = 24
+	if ratesDue(live, now) {
+		t.Error("every 24 h, read 13 h ago: not due")
+	}
 }
 
 func TestApplyRates(t *testing.T) {
@@ -51,7 +59,7 @@ func TestApplyRates(t *testing.T) {
 	cur := map[string]float64{"USD": 1.1, "TRY": 30, "CHF": 0.95, "CAD": 1.47}
 	got := map[string]fxrates.Rate{
 		"USD": {Value: 1.09, Date: "2026-12-18", Source: fxrates.Frankfurter},
-		"TRY": {Value: 36, Date: "2026-12-18", Source: fxrates.ExchangeAPI},
+		"TRY": {Value: 36, Date: "2026-12-18", Source: fxrates.Frankfurter},
 		"GBP": {Value: 0.85, Date: "2026-12-18", Source: fxrates.Frankfurter},
 		"CAD": {Value: 9, Date: "2026-12-18", Source: fxrates.Frankfurter},
 	}
@@ -78,7 +86,7 @@ func TestApplyRates(t *testing.T) {
 		t.Errorf("state: %+v", live)
 	}
 	// the next day the move is smaller: taken, the hold is gone
-	fx, held = applyRates(&live, fx, map[string]fxrates.Rate{"TRY": {Value: 31, Date: "2026-12-19", Source: fxrates.ExchangeAPI}}, nil, now)
+	fx, held = applyRates(&live, fx, map[string]fxrates.Rate{"TRY": {Value: 31, Date: "2026-12-19", Source: fxrates.Frankfurter}}, nil, now)
 	if fx["TRY"] != 31 || live.Currencies["TRY"].Held != nil || len(held) != 0 || live.Error != "" {
 		t.Errorf("TRY next day: %v %+v %v %q", fx["TRY"], live.Currencies["TRY"], held, live.Error)
 	}
@@ -97,7 +105,7 @@ func TestMergeLive(t *testing.T) {
 	}}
 	fx := map[string]float64{"USD": 1.2, "TRY": 35, "GBP": 0.86}
 	move := 3.0
-	live, need, msg := mergeLive(old, map[string]fxLiveInput{"USD": {Live: true, MarkupPct: 5}, "TRY": {Live: false}, "GBP": {Live: true}}, &move, fx, "EUR")
+	live, need, msg := mergeLive(old, map[string]fxLiveInput{"USD": {Live: true, MarkupPct: 5}, "TRY": {Live: false}, "GBP": {Live: true}}, &move, nil, fx, "EUR")
 	if msg != "" {
 		t.Fatal(msg)
 	}
@@ -114,18 +122,52 @@ func TestMergeLive(t *testing.T) {
 		t.Errorf("max move %v", live.MaxMovePct)
 	}
 	for _, bad := range []map[string]fxLiveInput{{"XXX": {Live: true}}, {"USD": {MarkupPct: 300}}} {
-		if _, _, msg := mergeLive(old, bad, nil, map[string]float64{}, "EUR"); msg == "" {
+		if _, _, msg := mergeLive(old, bad, nil, nil, map[string]float64{}, "EUR"); msg == "" {
 			t.Errorf("%v accepted", bad)
 		}
 	}
 	tooBig := 80.0
-	if _, _, msg := mergeLive(old, nil, &tooBig, map[string]float64{}, "EUR"); msg == "" {
+	if _, _, msg := mergeLive(old, nil, &tooBig, nil, map[string]float64{}, "EUR"); msg == "" {
 		t.Error("max move 80 % accepted")
+	}
+	for h, ok := range map[int]bool{12: true, 24: true, 0: false, 1: false} {
+		live, _, msg := mergeLive(old, nil, nil, &h, map[string]float64{}, "EUR")
+		if (msg == "") != ok || ok && live.EveryHours != h {
+			t.Errorf("every %d hours: %q %d", h, msg, live.EveryHours)
+		}
 	}
 	// nil = the stored settings stay
 	fx2 := map[string]float64{}
-	live, _, _ = mergeLive(old, nil, nil, fx2, "EUR")
+	live, _, _ = mergeLive(old, nil, nil, nil, fx2, "EUR")
 	if !live.Currencies["USD"].Live || fx2["USD"] != 1.1 {
 		t.Errorf("unchanged: %+v %v", live.Currencies["USD"], fx2)
+	}
+}
+
+func TestRebase(t *testing.T) {
+	old := store.FXLive{EveryHours: 12, MaxMovePct: 3, Error: "x", Currencies: map[string]store.FXLiveCur{
+		"USD": {Live: true, Rate: 1.25, MarkupPct: 10},
+		"TRY": {Live: true, Rate: 50, MarkupPct: 2, Held: &store.FXHeld{Rate: 60}},
+	}}
+	live, fx := rebase(old, map[string]float64{"USD": 1.375, "TRY": 51, "GBP": 0.85}, "EUR", "USD")
+	if fx["EUR"] != 0.8 || fx["TRY"] != 40.8 || fx["GBP"] != 0.68 || len(fx) != 3 {
+		t.Errorf("counted from USD at the market rate: %v", fx)
+	}
+	if !live.Currencies["EUR"].Live || live.Currencies["TRY"] != (store.FXLiveCur{Live: true, MarkupPct: 2}) || len(live.Currencies) != 2 {
+		t.Errorf("the old main currency is live, held and old rates are gone: %+v", live.Currencies)
+	}
+	if live.EveryHours != 12 || live.MaxMovePct != 3 || live.CheckedAt != nil || live.Error != "" {
+		t.Errorf("settings stay, the state is cleared: %+v", live)
+	}
+	if old.Currencies["TRY"].Held == nil {
+		t.Error("the stored setup was changed")
+	}
+	live, fx = rebase(store.FXLive{}, map[string]float64{"GBP": 0.85}, "EUR", "TRY")
+	if len(fx) != 0 || !live.Currencies["EUR"].Live {
+		t.Errorf("no rate between the two: %v %+v", fx, live)
+	}
+	live, fx = rebase(store.FXLive{}, map[string]float64{"EUR": 0.9}, "USDT", "EUR")
+	if len(fx) != 0 || len(live.Currencies) != 0 {
+		t.Errorf("an unknown old currency is not kept: %v %+v", fx, live)
 	}
 }

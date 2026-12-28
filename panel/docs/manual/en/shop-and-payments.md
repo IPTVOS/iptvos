@@ -1,5 +1,5 @@
 ---
-description: "Set up BTCPay or manual payments in IPTV OS, build and publish a storefront, and look after orders, customers and newsletters."
+description: "Set up 11Pay or manual payments in IPTV OS, build and publish a storefront, and look after orders, customers and newsletters."
 ---
 
 # Shop, payments and newsletter
@@ -14,7 +14,7 @@ after orders, customers and newsletters. The running example: the storefront
 In the menu you find everything under **Customers & sales › Shop** and
 **Customers & sales › Customers**.
 
-The shop and BTCPay payments are also described on iptv-os.com: [Shop and crypto payments](https://iptv-os.com/features/shop-payments).
+The shop and crypto payments are also described on iptv-os.com: [Shop and crypto payments](https://iptv-os.com/features/shop-payments).
 
 ---
 
@@ -25,7 +25,7 @@ The shop and BTCPay payments are also described on iptv-os.com: [Shop and crypto
 | **Storefront** | A sales website with its own name, theme, texts, languages, currency and domains. You can have as many as you like. |
 | **Main shop** | The shop older panels had before storefronts existed. It answers on the panel's address and cannot be deleted. New panels have none. |
 | **Draft** / **Published** / **Closed** | The three states of a storefront. Only a published one is open to visitors. |
-| **Payment setup** | 11Pay, BTCPay or manual payment. It applies to all your storefronts. |
+| **Payment setup** | 11Pay or manual payment. It applies to all your storefronts. |
 | **Order** | A purchase in the shop: a new line, a renewal or a credit pack. |
 | **Customer account** | The account a customer signs in with in the **Customer area**. It holds their lines and orders. |
 
@@ -45,7 +45,7 @@ of its own:
 | Tab | Content |
 |---|---|
 | **Storefronts** | Your storefronts and your resellers' storefronts. |
-| **Payments** | 11Pay, BTCPay, manual payments, what can be paid, currencies. A red dot shows that something is still missing. |
+| **Payments** | 11Pay, manual payments, what can be paid, currencies. A red dot shows that something is still missing. |
 | **Shop categories** | The storefronts' top navigation and the channel logos. |
 | **Credit packs** | Amounts of credits resellers can buy. |
 | **Unlimited plans** | Monthly plans for resellers. |
@@ -73,32 +73,17 @@ yet" at the top, nobody can pay yet. You can offer more than one method.
 4. Use a three-letter currency and select **Enable 11Pay**. If a storefront limits payment methods, include **11Pay** there too.
 5. **Test connection** checks the store and any registered webhook. With a public HTTPS panel URL, a signed notification prompts an invoice check. The panel also polls for updates.
 
-**Turn off** stops new 11Pay orders. Use **Change connection** while disabled to switch stores. Keep the previous store and its key available until pending orders have settled. BTCPay and manual orders keep their original method.
+**Turn off** stops new 11Pay orders. Use **Change connection** while disabled to switch stores. Keep the previous store and its key available until pending orders have settled. Manual orders keep their method.
 
 In **Buy Credits**, each pack shows **Pay with 11Pay** when that method is selected. If sales close, existing orders remain in **My orders**. Check the order status there before starting another payment.
 
 Money that arrives after the deadline, is too little when the invoice closes or cannot be matched never delivers an order. The order closes, you get a notice, and you settle it with the buyer in 11Pay.
 
-**Switching from BTCPay to 11Pay**
+**Moving from BTCPay**
 
-On the panel host, `sudo iptvos btcpay status` shows totals across the operator and all resellers. Check that every storefront has a working alternative first. Run `sudo iptvos btcpay pause` to stop new BTCPay orders on this panel. Existing invoices can still settle through their original stores. Keep the credentials and webhooks in place. Use `sudo iptvos btcpay resume` to offer BTCPay again wherever it was configured.
+BTCPay Server is no longer part of the panel since version 2.0.2. The update deletes the stored connections and their keys. A storefront that took BTCPay takes **11Pay** instead; connect it so customers can pay with crypto there again. Paid orders stay in the list.
 
-Check `pending` again after pausing. The reseller, missing invoice and older than 72 hours counts overlap. Review failed, expired and invalid invoices separately for late or partial payments. A zero pending count alone does not authorize deleting a connection.
-
-**BTCPay** (card **BTCPay Server**): "Payments go straight to your own BTCPay
-store – the panel never holds money."
-
-1. **BTCPay Server address**, e.g. `https://pay.example.com`.
-2. **Store ID** (in BTCPay under Store › Settings › General).
-3. **Currency**: the base currency of every price, e.g. `EUR`.
-4. **API key**: in BTCPay under Account › API keys, limited to this store,
-   with the permissions named in the hint.
-5. **Save**. The panel checks the connection and creates the webhook. "The
-   webhook is set up: payments arrive within seconds." Without a public https
-   address the panel checks every minute instead.
-
-**Test connection** checks the details without saving. If the address, store
-or key changes, the panel removes the old webhook.
+The panel no longer checks open BTCPay orders itself. They are marked **BTCPay (removed)**. Look in BTCPay whether the money arrived, then choose **Payment received** or **Cancel order** in the order's menu. Afterwards you can delete the panel's webhook and API key in BTCPay.
 
 **Manual payments** (bank transfer, PayPal, cash):
 
@@ -135,32 +120,33 @@ More cards on the same tab:
   discount per period are under **Packages › Restream packages**; which ones a
   storefront sells, for which periods and at what price, on its **Offer** tab
   (step 4).
-- **Currencies**: further currencies your storefronts can sell in, and the
-  **Rounding of converted prices**, e.g. **To .99** (12.37 → 11.99). Each
-  currency is **Manual** or **Live rate**:
+- **Currencies**: the currency of your prices, the further ones your
+  storefronts can sell in, and the **Rounding of converted prices**, e.g.
+  **To .99** (12.37 → 11.99).
+  - **Main currency**: you type every price in it, `EUR` at first. When you
+    change it, the panel does **not** convert amounts: 9.99 EUR becomes
+    9.99 USD, also for credit packs and reward balances. Check your prices
+    afterwards. Orders already placed keep their currency.
+  - **Automatic**: the panel reads the rate itself from
+    [Frankfurter](https://frankfurter.dev) and uses it with your **Markup**
+    (e.g. `2` %). The card shows the market rate and its date. This is how the
+    currencies are set on a new panel.
   - **Manual**: you type the rate (1 EUR = …). It stays as you typed it.
-    An empty rate = the currency is not offered.
-  - **Live rate**: the panel reads the rate once a day from a public source
-    and uses it with your **Markup** (e.g. `2` %). The card shows the market
-    rate, its date and its source ("Market rate 1.06 of Dec 18, 2026 ·
-    Frankfurter (ECB)"). The first rate is fetched when you save;
-    **Fetch rates now** fetches again at once.
+  - **Not offered**: no storefront can sell in this currency.
+  - **Update automatic rates**: **Every 12 hours** or **Every 24 hours**.
+    **Fetch rates now** reads them at once, at most once a minute.
 
-> **Privacy:** Live rates are off for every currency until you switch one
-> on. Then the panel asks `api.frankfurter.dev` (the European Central Bank's
-> reference rates) once a day, and for currencies the ECB does not publish or
-> when that fails the exchange-api file on `cdn.jsdelivr.net` or
-> `currency-api.pages.dev`. The request carries none of your data, but the
+> **Privacy:** While a currency is set to **Automatic**, the panel asks
+> `api.frankfurter.dev`. The request carries none of your data, but the
 > service sees your server's IP address. Manual rates contact nobody.
 
-Two safeguards keep a live price list from jumping:
+Two safeguards keep a price list with automatic rates from jumping:
 
-- A failed fetch keeps the last rate. The card says "The last fetch of live
-  rates failed", the panel sends a notification and tries again a few hours
-  later.
-- A rate that moved more than **Hold a daily move above** (default 5 %) since
-  the last one is held: "New rate … moved 7.1 % from … and is held: prices
-  stay on the last rate until you take it." **Use new rate** takes it.
+- A failed fetch keeps the last rate. The card says "The last fetch of
+  exchange rates failed", the panel sends a notification and tries again a few
+  hours later.
+- A rate that moved more than **Hold a move above** (default 5 %) since the
+  last one is held. **Use new rate** takes it.
 
 An exact price per currency on a package (**Packages › edit › Other
 currencies**) never moves, whatever the rate.
@@ -479,21 +465,21 @@ takes big providers such as Gmail or Outlook from a list.
 **Customers & sales › Orders** lists your orders with their payment status:
 shop, renewals and credit purchases. The number beside the menu entry counts
 the orders still waiting: manual payments you have to confirm and payments in
-progress (BTCPay). Resellers see the same number for their own sales. The page has two tabs,
+progress (11Pay). Resellers see the same number for their own sales. The page has two tabs,
 **Orders & invoices** and **Credit ledger** (owner only); old links to
 `/billing` lead here. Filters: **All**, **Paid**, **Waiting for payment**,
 **Failed**. Each row shows the kind (**New line**, **Renewal**, **Credits**),
-the buyer, the price, a coupon used, and the payment method if it is not
-BTCPay.
+the buyer, the price, a coupon used, and the payment
+method.
 
 | Status | Meaning |
 |---|---|
 | **Waiting for payment** | Not paid yet. Manual orders stay like this until you confirm or cancel them. |
-| **Paid – waiting for confirmation** | BTCPay has seen the payment, but it is not confirmed yet. |
+| **Paid – waiting for confirmation** | 11Pay has seen the payment, but it is not confirmed yet. |
 | **Paid** | Delivered. |
 | **Only {v} paid – not delivered** | Too little paid. Nothing was delivered. |
 | **Paid {v} – more than ordered** | Delivered as ordered; the panel reports the overpayment. |
-| **Expired** | The BTCPay invoice expired. |
+| **Expired** | The 11Pay invoice expired. |
 | **Failed** | Delivery went wrong; the reason is under the description. |
 | **Invalid** | Cancelled. |
 
@@ -514,10 +500,10 @@ The panel delivers a paid order by itself:
 4. Confirm. "Payment confirmed – order delivered".
 
 If no money came, **Cancel order** closes the order without delivery; it then
-shows **Invalid**. BTCPay orders have **Open invoice** and **Check payment
+shows **Invalid**. 11Pay orders have **Open invoice** and **Check payment
 now**.
 
-The panel has no refund. Return money in BTCPay or by hand, and deactivate or
+The panel has no refund. Return money by hand, and deactivate or
 delete the line yourself.
 
 ### Credit ledger (owner only)
@@ -713,7 +699,7 @@ Manual orders wait until you choose **Payment received** under **Customers &
 sales › Orders**.
 
 **Can I refund a paid order?**
-Not in the panel. Refund the money in BTCPay or by hand and deactivate the line
+Not in the panel. Refund the money by hand and deactivate the line
 yourself.
 
 **Can my customers order through WHMCS instead?**

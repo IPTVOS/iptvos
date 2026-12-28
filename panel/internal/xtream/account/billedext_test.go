@@ -151,7 +151,7 @@ func TestCustomerAreaTakesNoMoney(t *testing.T) {
 // storefront is billed by WHMCS the customer is not shown how to pay it.
 func TestOpenOrderNotPayable(t *testing.T) {
 	h := billedHandler(t)
-	o := &store.Order{Ref: "r1", Status: "pending", CheckoutURL: "https://pay.example.com/i/1", Method: "btcpay"}
+	o := &store.Order{Ref: "r1", Status: "pending", CheckoutURL: "https://pay.example.com/i/1", Method: "11pay"}
 	ctx := storefront.With(context.Background(), whmcsFront(""))
 	out := h.payable(ctx, o, orderView(o))
 	if _, ok := out["checkout_url"]; ok || out["billed_externally"] != true || out["status"] != "pending" {

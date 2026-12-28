@@ -27,7 +27,7 @@ type fakeSource struct {
 func (f *fakeSource) pages(context.Context, *store.Storefront) []store.StorefrontPage { return f.pg }
 
 func (f *fakeSource) offer(_ context.Context, sf *store.Storefront) offer {
-	return offer{Open: !f.empty, Currency: sf.Currency, BTCPay: true, Manual: true, Trial: !f.empty, TrialHours: 24, Signup: true,
+	return offer{Open: !f.empty, Currency: sf.Currency, Pay11: true, Manual: true, Trial: !f.empty, TrialHours: 24, Signup: true,
 		Refund: map[string]string{"en": "Refunds within 3 days on request."}}
 }
 

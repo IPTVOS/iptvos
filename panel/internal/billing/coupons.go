@@ -110,6 +110,12 @@ func (s *Service) QuoteCoupon(ctx context.Context, code, scope string, id int, b
 
 // ---- manual payments --------------------------------------------------------------------
 
+// byHand: orders the seller settles itself – manual ones, and open ones of
+// BTCPay, which the panel no longer asks (removed in 2.0.2).
+func byHand(o *store.Order) bool {
+	return o.Status != "paid" && (o.Method == "manual" || o.Method == "btcpay")
+}
+
 // ConfirmManual delivers a manual order the team received the money for.
 func (s *Service) ConfirmManual(ctx context.Context, id int64) (*store.Order, error) {
 	return s.ConfirmManualBy(ctx, nil, id)
@@ -126,7 +132,7 @@ func (s *Service) ConfirmManualBy(ctx context.Context, seller *int64, id int64) 
 	if !sameID(o.SellerID, seller) || o.BySeller != (seller != nil) {
 		return nil, store.ErrNotFound
 	}
-	if o.Method != "manual" || o.Status == "paid" {
+	if !byHand(o) {
 		return nil, ErrNotOffered
 	}
 	if err := s.fulfil(ctx, o); err != nil {
@@ -149,7 +155,7 @@ func (s *Service) CancelManualBy(ctx context.Context, seller *int64, id int64) e
 	if !sameID(o.SellerID, seller) || o.BySeller != (seller != nil) {
 		return store.ErrNotFound
 	}
-	if o.Method != "manual" || o.Status == "paid" {
+	if !byHand(o) {
 		return ErrNotOffered
 	}
 	return s.closeOrder(ctx, o, "invalid", "cancelled")

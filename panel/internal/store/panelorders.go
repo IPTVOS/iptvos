@@ -14,7 +14,7 @@ type LineOrder struct {
 	ExternalRef string     `json:"external_ref"`
 	Kind        string     `json:"kind"`   // line | renew
 	Status      string     `json:"status"` // pending | paid
-	Method      string     `json:"method"` // btcpay | 11pay | manual | free
+	Method      string     `json:"method"` // 11pay | manual | free
 	AmountCents int        `json:"amount_cents"`
 	Currency    string     `json:"currency"`
 	CreatedAt   time.Time  `json:"created_at"`

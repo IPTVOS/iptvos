@@ -208,7 +208,7 @@ Para el **Personal** elige **Ninguno**, **Lectura** o **Edición** por área:
 | **Conexiones en directo** | Quién ve qué; desconectar espectadores |
 | **Servidores** | Balanceadores de carga, estado del sistema |
 | **Revendedores** | Cuentas de revendedores y sus créditos |
-| **Pagos** | Pedidos, paquetes de créditos, configuración de BTCPay; también abre las tiendas |
+| **Pagos** | Pedidos, paquetes de créditos, configuración de 11Pay; también abre las tiendas |
 | **Tiendas** | Tiendas con sus páginas y dominios |
 | **Ajustes** | Ajustes del panel, notificaciones, registros |
 | **Registro de auditoría** | Quién cambió qué |

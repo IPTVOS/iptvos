@@ -53,7 +53,7 @@ func (s *Service) pay11Client(c *store.Pay11Connection) (*iptvosPay, error) {
 	if err != nil || m == nil || m[1] != c.StoreID {
 		return nil, errPay11
 	}
-	return &iptvosPay{base: origin, key: key, hc: s.sellerHC}, nil
+	return &iptvosPay{base: origin, key: key, hc: s.hc}, nil
 }
 
 func (s *Service) pay11Available(ctx context.Context, seller *int64) bool {
@@ -238,9 +238,6 @@ func (s *Service) orderGateway(ctx context.Context, o *store.Order) (gateway, er
 		return nil, ErrNotConfigured
 	}
 	switch o.Method {
-	case "btcpay":
-		c, _, err := s.clientFor(ctx, o.SellerID)
-		return c, err
 	case "11pay":
 		c, err := s.st.Pay11ByID(ctx, o.Pay11Connection)
 		if err != nil || (c.SellerID == nil) != (o.SellerID == nil) || c.SellerID != nil && *c.SellerID != *o.SellerID {

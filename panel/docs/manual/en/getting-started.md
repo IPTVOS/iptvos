@@ -208,7 +208,7 @@ For **Staff** you set **None**, **Read** or **Edit** per area:
 | **Live connections** | Who watches what; disconnecting viewers |
 | **Servers** | Load balancers, system status |
 | **Resellers** | Reseller accounts and their credits |
-| **Payments** | Orders, credit packs, 11Pay / BTCPay setup; also opens the storefronts |
+| **Payments** | Orders, credit packs, 11Pay setup; also opens the storefronts |
 | **Storefronts** | Shops with their pages and domains |
 | **Settings** | Panel settings, notifications, logs |
 | **Audit log** | Who changed what |

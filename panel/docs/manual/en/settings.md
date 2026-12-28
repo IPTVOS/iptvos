@@ -45,6 +45,7 @@ appear as tabs above the page.
 | **Panel** | **General** | Server, access codes, lines and resellers, catalogue | 3 |
 | | **Domains** | Domains, Cloudflare DNS | 5 |
 | | **Reseller groups** | The groups and their permissions, chapter [Resellers & credits](./resellers-and-credits.md) | – |
+| | **Shop & Payment** | The way to the shop, payment and currency settings, which are under **Shop** in the menu: **Open in Shop**, chapter [Shop, payments & newsletter](./shop-and-payments.md) | – |
 | | **Integrations** | All external services at a glance | 4 |
 | | **IPTV OS account** | Link the panel to an account on iptv-os.com (owner only) | 15 |
 | **Streams and devices** | **Streaming** | Stream servers, output format, play certificate, stream health, title sync, status videos | 6 |
@@ -161,7 +162,6 @@ configured**) and a **Configure** button that takes you to where you set it up:
 | **TMDB** | right on the card (below) |
 | **Cloudflare** | **Domains** (section 5.2) |
 | **proxycheck.io** | **Security › Protection**, chapter [Security](./security.md) |
-| **BTCPay payments** | **Shop**, chapter [Shop, payments & newsletter](./shop-and-payments.md) |
 | **11Pay payments (Beta)** | **Shop**, chapter [Shop, payments & newsletter](./shop-and-payments.md) |
 | **Notification channels** | **Notifications** (section 9) |
 

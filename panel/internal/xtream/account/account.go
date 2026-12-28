@@ -36,7 +36,7 @@ import (
 //
 // For each line the customer sees its status, access data, where it was used
 // from and its payments. Lines of the operator are renewed with a payment
-// (BTCPay); lines of resellers are renewed by their reseller.
+// (11Pay); lines of resellers are renewed by their reseller.
 //
 //	POST   /api/account/login             {email, password} | {username, password} | {mac, code}
 //	POST   /api/account/logout
@@ -50,7 +50,7 @@ import (
 //	GET    /api/account/lines/{id}/packages  renewal offers (operator lines)
 //	POST   /api/account/lines/{id}/renew     {package_id} -> order with checkout_url
 //	GET    /api/account/orders            payments
-//	GET    /api/account/orders/{ref}      one payment (checks BTCPay)
+//	GET    /api/account/orders/{ref}      one payment (checks 11Pay)
 //	GET    /api/account/ipcheck           is the caller's IP blocked? (no sign-in)
 
 const (

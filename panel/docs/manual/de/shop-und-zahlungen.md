@@ -1,5 +1,5 @@
 ---
-description: "Zahlungen per BTCPay oder manuell in IPTV OS einrichten, einen Shop bauen und veröffentlichen, Bestellungen, Kunden und Newsletter betreuen."
+description: "Zahlungen per 11Pay oder manuell in IPTV OS einrichten, einen Shop bauen und veröffentlichen, Bestellungen, Kunden und Newsletter betreuen."
 ---
 
 # Shop, Zahlungen und Newsletter
@@ -14,7 +14,7 @@ der das Paket „Deutschland · 1 Monat“ für 9,99 € verkauft.
 Im Menü findest du alles unter **Kunden & Verkauf › Shop** und
 **Kunden & Verkauf › Kunden**.
 
-Shop und BTCPay-Zahlungen beschreibt auch iptv-os.com: [Shop und Krypto-Zahlungen](https://iptv-os.com/de/features/shop-payments).
+Shop und Krypto-Zahlungen beschreibt auch iptv-os.com: [Shop und Krypto-Zahlungen](https://iptv-os.com/de/features/shop-payments).
 
 ---
 
@@ -25,7 +25,7 @@ Shop und BTCPay-Zahlungen beschreibt auch iptv-os.com: [Shop und Krypto-Zahlunge
 | **Shop** | Eine Verkaufs-Website mit eigenem Namen, Theme, Texten, Sprachen, Währung und eigenen Domains. Du kannst beliebig viele haben. |
 | **Haupt-Shop** | Der Shop, den ältere Panels schon vor den Shops hatten. Er antwortet unter der Adresse des Panels und kann nicht gelöscht werden. Neue Panels haben keinen. |
 | **Entwurf** / **Veröffentlicht** / **Geschlossen** | Die drei Zustände eines Shops. Nur ein veröffentlichter Shop ist für Besucher erreichbar. |
-| **Zahlungseinstellungen** | 11Pay, BTCPay oder manuelle Zahlung. Sie gilt für alle deine Shops. |
+| **Zahlungseinstellungen** | 11Pay oder manuelle Zahlung. Sie gilt für alle deine Shops. |
 | **Bestellung** | Ein Kauf im Shop: neue Line, Verlängerung oder Credit-Paket. |
 | **Kundenkonto** | Das Konto, mit dem sich ein Kunde im **Kundenbereich** anmeldet. Darin liegen seine Lines und Bestellungen. |
 
@@ -45,7 +45,7 @@ eigene Tabs:
 | Tab | Inhalt |
 |---|---|
 | **Shops** | Deine Shops und die Shops deiner Reseller. |
-| **Zahlungen** | 11Pay, BTCPay, manuelle Zahlungen, was bezahlt werden kann, Währungen. Ein roter Punkt zeigt, dass noch etwas fehlt. |
+| **Zahlungen** | 11Pay, manuelle Zahlungen, was bezahlt werden kann, Währungen. Ein roter Punkt zeigt, dass noch etwas fehlt. |
 | **Shop-Kategorien** | Die obere Navigation der Shops und die Senderlogos. |
 | **Credit-Pakete** | Credit-Mengen, die Reseller kaufen können. |
 | **Unlimited-Pläne** | Monatspläne für Reseller. |
@@ -73,32 +73,17 @@ eingerichtet“, kann noch niemand bezahlen. Du kannst mehrere Zahlungsarten anb
 4. Verwende einen dreistelligen Währungscode und wähle **11Pay aktivieren**. Falls du die Zahlungsarten im Shop einschränkst, wähle dort auch **11Pay** aus.
 5. **Verbindung testen** prüft den Shop und den registrierten Webhook. Bei einer öffentlichen HTTPS-Adresse des Panels löst eine signierte Meldung die Rechnungsprüfung aus. Das Panel fragt den Status auch regelmäßig ab.
 
-**Ausschalten** stoppt neue 11Pay-Bestellungen. Danach kannst du mit **Verbindung ändern** den Shop wechseln. Halte den bisherigen Shop und seinen Schlüssel für offene Bestellungen verfügbar. BTCPay und manuelle Bestellungen behalten ihre Zahlungsart.
+**Ausschalten** stoppt neue 11Pay-Bestellungen. Danach kannst du mit **Verbindung ändern** den Shop wechseln. Halte den bisherigen Shop und seinen Schlüssel für offene Bestellungen verfügbar. Manuelle Bestellungen behalten ihre Zahlungsart.
 
 Unter **Credits kaufen** zeigt jedes Paket **Mit 11Pay bezahlen**, wenn diese Zahlungsart ausgewählt ist. Auch bei geschlossenem Verkauf bleiben bisherige Bestellungen unter **Meine Bestellungen** sichtbar. Prüfe dort den Status, bevor du eine weitere Zahlung startest.
 
 Geld, das nach Ablauf der Frist eintrifft, bei Rechnungsschluss nicht reicht oder nicht zugeordnet werden kann, löst nie eine Lieferung aus. Die Bestellung wird geschlossen, du bekommst einen Hinweis und klärst es in 11Pay mit dem Käufer.
 
-**Von BTCPay zu 11Pay wechseln**
+**Umstieg von BTCPay**
 
-Auf dem Panel-Server zeigt `sudo iptvos btcpay status` die Gesamtzahlen für den Betreiber und alle Reseller. Prüfe zuerst, ob jeder Shop eine funktionierende Alternative anbietet. Mit `sudo iptvos btcpay pause` stoppst du neue BTCPay-Bestellungen im gesamten Panel. Bereits ausgestellte Rechnungen können weiterhin über den ursprünglichen Shop bezahlt werden. Behalte Zugangsdaten und Webhooks bei. Mit `sudo iptvos btcpay resume` bietest du BTCPay wieder überall dort an, wo es eingerichtet war.
+BTCPay Server gehört seit Version 2.0.2 nicht mehr zum Panel. Das Update löscht die gespeicherten Verbindungen mit ihren Schlüsseln. Ein Shop, der BTCPay als Zahlungsart hatte, nimmt stattdessen **11Pay**; verbinde es, damit Kunden dort wieder mit Krypto bezahlen können. Bezahlte Bestellungen bleiben in der Liste.
 
-Prüfe nach der Pause erneut `pending`. Die Teilmengen der Reseller-Bestellungen, der fehlenden Rechnungen und der über 72 Stunden alten Bestellungen können sich überschneiden. Prüfe fehlgeschlagene, abgelaufene und ungültige Rechnungen gesondert auf verspätete Zahlungen oder Teilzahlungen. Lösche eine Verbindung erst nach dieser Prüfung.
-
-**BTCPay** (Karte **BTCPay Server**): „Zahlungen gehen direkt an deinen eigenen
-BTCPay-Store – das Panel hält nie Geld.“
-
-1. **BTCPay-Server-Adresse**, z. B. `https://pay.example.com`.
-2. **Store-ID** (in BTCPay unter Store › Settings › General).
-3. **Währung**: die Grundwährung aller Preise, z. B. `EUR`.
-4. **API-Key**: in BTCPay unter Account › API keys, auf diesen Store
-   beschränkt, mit den Berechtigungen aus dem Hinweis.
-5. **Speichern**. Das Panel prüft die Verbindung und legt den Webhook an.
-   „Der Webhook ist eingerichtet: Zahlungen kommen innerhalb von Sekunden an.“
-   Ohne öffentliche https-Adresse prüft das Panel stattdessen jede Minute.
-
-**Verbindung testen** prüft die Daten, ohne zu speichern. Ändern sich Adresse,
-Store oder Key, entfernt das Panel den alten Webhook.
+Offene BTCPay-Bestellungen prüft das Panel nicht mehr selbst. Sie tragen **BTCPay (entfernt)**. Sieh in BTCPay nach, ob das Geld da ist, und wähle dann im Menü der Bestellung **Zahlung erhalten** oder **Bestellung stornieren**. Den Webhook und den API-Key des Panels kannst du danach in BTCPay löschen.
 
 **Manuelle Zahlungen** (Überweisung, PayPal, Bargeld):
 
@@ -135,35 +120,37 @@ Weitere Karten auf demselben Tab:
   Rabatt pro Zeitraum liegen unter **Pakete › Restream-Pakete**; welche ein
   Shop verkauft, für welche Zeiträume und zu welchem Preis, in seinem Tab
   **Angebot** (Schritt 4).
-- **Währungen**: weitere Währungen, in denen deine Shops verkaufen, und die
-  **Rundung umgerechneter Preise**, z. B. **Auf ,99** (12,37 → 11,99). Jede
-  Währung ist **Manuell** oder **Live-Kurs**:
+- **Währungen**: die Währung deiner Preise, die weiteren Währungen, in denen
+  deine Shops verkaufen können, und die **Rundung umgerechneter Preise**, z. B.
+  **Auf ,99** (12,37 → 11,99).
+  - **Hauptwährung**: darin gibst du alle Preise ein, anfangs `EUR`. Beim
+    Wechsel rechnet das Panel Beträge **nicht** um: Aus 9,99 EUR werden
+    9,99 USD, auch bei Credit-Paketen und Prämienguthaben. Prüfe danach deine
+    Preise. Bereits aufgegebene Bestellungen behalten ihre Währung.
+  - **Automatisch**: Das Panel liest den Kurs selbst von
+    [Frankfurter](https://frankfurter.dev) und nutzt ihn mit deinem
+    **Aufschlag** (z. B. `2` %). Die Karte zeigt den Marktkurs und sein Datum.
+    So sind die Währungen auf einem neuen Panel eingestellt.
   - **Manuell**: Du gibst den Kurs ein (1 EUR = …). Er bleibt, wie du ihn
-    eingegeben hast. Ein leerer Kurs = die Währung wird nicht angeboten.
-  - **Live-Kurs**: Das Panel liest den Kurs einmal am Tag aus einer
-    öffentlichen Quelle und nutzt ihn mit deinem **Aufschlag** (z. B. `2` %).
-    Die Karte zeigt den Marktkurs, sein Datum und seine Quelle („Marktkurs
-    1,06 vom 18.12.2026 · Frankfurter (ECB)“). Der erste Kurs wird beim
-    Speichern abgerufen; **Kurse jetzt abrufen** ruft sofort neu ab.
+    eingegeben hast.
+  - **Nicht angeboten**: Kein Shop kann in dieser Währung verkaufen.
+  - **Automatische Kurse aktualisieren**: **Alle 12 Stunden** oder **Alle 24
+    Stunden**. **Kurse jetzt abrufen** liest sie sofort neu, höchstens einmal
+    pro Minute.
 
-> **Datenschutz:** Live-Kurse sind für jede Währung aus, bis du eine
-> einschaltest. Dann fragt das Panel einmal am Tag `api.frankfurter.dev` ab
-> (Referenzkurse der Europäischen Zentralbank) und für Währungen, die die EZB
-> nicht veröffentlicht, oder wenn das fehlschlägt, die exchange-api-Datei auf
-> `cdn.jsdelivr.net` oder `currency-api.pages.dev`. Die Anfrage enthält keine
-> Daten von dir, der Dienst sieht aber die IP-Adresse deines Servers. Manuelle
-> Kurse kontaktieren niemanden.
+> **Datenschutz:** Solange eine Währung auf **Automatisch** steht, fragt das
+> Panel `api.frankfurter.dev` ab. Die Anfrage enthält keine Daten von dir, der
+> Dienst sieht aber die IP-Adresse deines Servers. Manuelle Kurse kontaktieren
+> niemanden.
 
-Zwei Sicherungen verhindern, dass eine Preisliste mit Live-Kursen springt:
+Zwei Sicherungen verhindern, dass eine Preisliste mit automatischen Kursen springt:
 
 - Ein fehlgeschlagener Abruf behält den letzten Kurs. Die Karte meldet „Der
-  letzte Abruf der Live-Kurse ist fehlgeschlagen“, das Panel schickt eine
+  letzte Abruf der Wechselkurse ist fehlgeschlagen“, das Panel schickt eine
   Benachrichtigung und versucht es einige Stunden später erneut.
-- Ein Kurs, der sich seit dem letzten um mehr als **Tagesbewegung
-  zurückhalten ab** (Standard 5 %) bewegt hat, wird zurückgehalten: „Der neue
-  Kurs … weicht um 7,1 % von … ab und wird zurückgehalten: Die Preise bleiben
-  beim letzten Kurs, bis du ihn übernimmst.“ **Neuen Kurs übernehmen**
-  übernimmt ihn.
+- Ein Kurs, der sich seit dem letzten um mehr als **Kursbewegung
+  zurückhalten ab** (Standard 5 %) bewegt hat, wird zurückgehalten. **Neuen
+  Kurs übernehmen** übernimmt ihn.
 
 Ein exakter Preis pro Währung in einem Paket (**Pakete › bearbeiten › Weitere
 Währungen**) ändert sich nie, gleich wie der Kurs steht.
@@ -497,22 +484,22 @@ Outlook übernimmt das Panel nie aus einer Liste.
 **Kunden & Verkauf › Bestellungen** zeigt deine Bestellungen mit
 Zahlungsstatus: Shop, Verlängerungen und Credit-Käufe. Die Zahl neben dem
 Menüpunkt zählt die Bestellungen, die noch warten: manuelle Zahlungen, die du
-bestätigen musst, und Zahlungen, die gerade laufen (BTCPay). Reseller sehen dieselbe
+bestätigen musst, und Zahlungen, die gerade laufen (11Pay). Reseller sehen dieselbe
 Zahl für ihre eigenen Verkäufe. Die
 Seite hat zwei Tabs, **Bestellungen & Rechnungen** und **Credit-Journal** (nur
 Inhaber); alte Links auf `/billing` führen hierher. Filter: **Alle**, **Bezahlt**, **Wartet auf
 Zahlung**, **Fehlgeschlagen**. Pro Zeile siehst du Art (**Neue Line**,
 **Verlängerung**, **Credits**), Käufer, Preis, einen genutzten Gutschein und die
-Zahlungsart, wenn es nicht BTCPay ist.
+Zahlungsart.
 
 | Status | Bedeutung |
 |---|---|
 | **Wartet auf Zahlung** | Noch nicht bezahlt. Manuelle Bestellungen bleiben so, bis du sie bestätigst oder stornierst. |
-| **Bezahlt – wartet auf Bestätigung** | BTCPay hat die Zahlung gesehen, sie ist aber noch nicht bestätigt. |
+| **Bezahlt – wartet auf Bestätigung** | 11Pay hat die Zahlung gesehen, sie ist aber noch nicht bestätigt. |
 | **Bezahlt** | Ausgeliefert. |
 | **Nur {v} bezahlt – nicht geliefert** | Zu wenig bezahlt. Nichts wurde ausgeliefert. |
 | **{v} bezahlt – mehr als bestellt** | Ausgeliefert wie bestellt; das Panel meldet die Überzahlung. |
-| **Abgelaufen** | Die BTCPay-Rechnung ist abgelaufen. |
+| **Abgelaufen** | Die 11Pay-Rechnung ist abgelaufen. |
 | **Fehlgeschlagen** | Die Auslieferung ging schief; der Grund steht unter der Beschreibung. |
 | **Ungültig** | Storniert. |
 
@@ -533,10 +520,10 @@ Das Panel liefert eine bezahlte Bestellung selbst aus:
 4. Bestätigen. „Zahlung bestätigt – Bestellung ausgeliefert“.
 
 Ist kein Geld gekommen, schließt **Bestellung stornieren** die Bestellung ohne
-Auslieferung; sie steht dann auf **Ungültig**. Bei BTCPay-Bestellungen gibt es
+Auslieferung; sie steht dann auf **Ungültig**. Bei 11Pay-Bestellungen gibt es
 **Rechnung öffnen** und **Zahlung jetzt prüfen**.
 
-Eine Erstattung kennt das Panel nicht. Geld gibst du in BTCPay oder von Hand
+Eine Erstattung kennt das Panel nicht. Geld gibst du von Hand
 zurück; die Line deaktivierst oder löschst du selbst.
 
 ### Credit-Journal (nur Inhaber)
@@ -738,7 +725,7 @@ Manuelle Bestellungen warten, bis du unter **Kunden & Verkauf › Bestellungen**
 **Zahlung erhalten** wählst.
 
 **Kann ich eine bezahlte Bestellung erstatten?**
-Nicht im Panel. Erstatte das Geld in BTCPay oder von Hand und deaktiviere die
+Nicht im Panel. Erstatte das Geld von Hand und deaktiviere die
 Line selbst.
 
 **Können meine Kunden stattdessen über WHMCS bestellen?**

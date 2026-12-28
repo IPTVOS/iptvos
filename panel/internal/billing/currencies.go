@@ -15,7 +15,8 @@ import (
 //
 //	GET  /api/admin/billing/currencies          staff: base currency, exchange table, rounding, live rates
 //	PUT  /api/admin/billing/currencies          admin: {fx: {"USD": 1.08}, price_round,
-//	                                            live: {"TRY": {live, markup_pct}}, max_move_pct}
+//	                                            live: {"TRY": {live, markup_pct}}, max_move_pct,
+//	                                            every_hours: 12 | 24}
 //	GET  /api/admin/billing/sell/coupons        reseller account: its coupons (valid in all of its storefronts)
 //	POST /api/admin/billing/sell/coupons
 //	PUT  /api/admin/billing/sell/coupons/{id}
@@ -24,7 +25,7 @@ import (
 // The exchange table is the operator's: a storefront in another currency
 // shows each plan at the price set for that currency, else at the base price
 // times the rate, rounded to a shop price. A rate is typed by hand, or – a
-// currency switched to Live – read once a day from a public source (fxlive.go).
+// currency switched to Live – read by itself from Frankfurter (fxlive.go).
 
 func (s *Service) registerCurrencies(mux *http.ServeMux, guard *adminauth.Service) {
 	mux.HandleFunc("GET /api/admin/billing/currencies", guard.Protect("viewer", s.getCurrencies))
@@ -92,7 +93,7 @@ func (s *Service) currenciesView(r *http.Request) (map[string]any, error) {
 	}
 	return map[string]any{"base": cur.Base, "fx": fx, "price_round": cfg.PriceRound,
 		"currencies": store.StorefrontCurrencies, "rounds": store.PriceRounds,
-		"live": live, "max_move_default": store.DefaultFXMaxMove}, nil
+		"live": live, "every_hours": int(live.Every().Hours()), "hours": store.FXHours, "max_move_default": store.DefaultFXMaxMove}, nil
 }
 
 func (s *Service) getCurrencies(w http.ResponseWriter, r *http.Request) {
@@ -110,6 +111,7 @@ func (s *Service) putCurrencies(w http.ResponseWriter, r *http.Request) {
 		PriceRound string                 `json:"price_round"`
 		Live       map[string]fxLiveInput `json:"live"`         // nil = unchanged
 		MaxMovePct *float64               `json:"max_move_pct"` // nil = unchanged
+		EveryHours *int                   `json:"every_hours"`  // nil = unchanged
 	}
 	if err := decode(w, r, &in); err != nil {
 		s.bad(w, r, err.Error())
@@ -149,7 +151,7 @@ func (s *Service) putCurrencies(w http.ResponseWriter, r *http.Request) {
 		s.bad(w, r, "price_round must be one of "+strings.Join(store.PriceRounds, ", "))
 		return
 	}
-	live, needFetch, msg := mergeLive(cfg.FXLive, in.Live, in.MaxMovePct, fx, base)
+	live, needFetch, msg := mergeLive(cfg.FXLive, in.Live, in.MaxMovePct, in.EveryHours, fx, base)
 	if msg != "" {
 		s.bad(w, r, msg)
 		return

@@ -7,18 +7,18 @@ import (
 )
 
 func TestPayMethods(t *testing.T) {
-	o := Offer{BTCPay: true, Manual: true, ManualInfo: "IBAN"}
+	o := Offer{Currency: "EUR", Pay11: true, Manual: true, ManualInfo: "IBAN"}
 	payMethods(&o, &store.Storefront{})
-	if !o.BTCPay || !o.Manual {
+	if !o.Pay11 || !o.Manual {
 		t.Error("no pick: every method of the owner")
 	}
-	payMethods(&o, &store.Storefront{PayMethods: []string{"btcpay"}})
-	if !o.BTCPay || o.Manual || o.ManualInfo != "" {
-		t.Errorf("btcpay only: %+v", o)
+	payMethods(&o, &store.Storefront{PayMethods: []string{"11pay"}})
+	if !o.Pay11 || o.Manual || o.ManualInfo != "" {
+		t.Errorf("11pay only: %+v", o)
 	}
 	o = Offer{Manual: true}
-	payMethods(&o, &store.Storefront{PayMethods: []string{"btcpay"}})
-	if o.BTCPay || o.Manual {
+	payMethods(&o, &store.Storefront{PayMethods: []string{"11pay"}})
+	if o.Pay11 || o.Manual {
 		t.Error("a method the owner has not set up is not offered")
 	}
 }

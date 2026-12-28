@@ -207,7 +207,7 @@ par domaine :
 | **Connexions en direct** | Qui regarde quoi ; déconnecter des spectateurs |
 | **Serveurs** | Répartiteurs de charge, état du système |
 | **Revendeurs** | Comptes revendeurs et leurs crédits |
-| **Paiements** | Commandes, packs de crédits, configuration BTCPay ; ouvre aussi les boutiques |
+| **Paiements** | Commandes, packs de crédits, configuration 11Pay ; ouvre aussi les boutiques |
 | **Boutiques** | Boutiques avec leurs pages et domaines |
 | **Paramètres** | Paramètres du panel, notifications, journaux |
 | **Journal d'audit** | Qui a modifié quoi |

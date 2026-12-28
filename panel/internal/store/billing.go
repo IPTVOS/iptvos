@@ -83,25 +83,19 @@ func (s *Store) DeleteCreditPack(ctx context.Context, owner *int64, id int) erro
 	return s.exec1(ctx, `DELETE FROM credit_packs WHERE id = $1 AND owner_id IS NOT DISTINCT FROM $2`, id, owner)
 }
 
-// ---- BTCPay connection ------------------------------------------------------------
+// ---- payment setup ------------------------------------------------------------
 
-// BillingConfig is the payment setup (one row). Secrets stay sealed here.
+// BillingConfig is the payment setup (one row).
 type BillingConfig struct {
-	BTCPayPaused     bool   `json:"-"`
-	ServerURL        string `json:"server_url"`
-	StoreID          string `json:"store_id"`
-	APIKeyEnc        string `json:"-"`
-	WebhookID        string `json:"webhook_id"`
-	WebhookSecretEnc string `json:"-"`
-	Currency         string `json:"currency"`
-	CreditsEnabled   bool   `json:"credits_enabled"`
-	RenewEnabled     bool   `json:"renew_enabled"`
-	ShopEnabled      bool   `json:"shop_enabled"`
-	ShopInfo         string `json:"shop_info"`
-	SignupEnabled    bool   `json:"signup_enabled"` // customers may create an account
-	ManualEnabled    bool   `json:"manual_enabled"` // bank transfer etc., confirmed by the team
-	ManualInfo       string `json:"manual_info"`    // payment details shown to the buyer
-	ReminderDays     int    `json:"reminder_days"`  // renewal reminder e-mail N days before expiry (0 = off)
+	Currency       string `json:"currency"`
+	CreditsEnabled bool   `json:"credits_enabled"`
+	RenewEnabled   bool   `json:"renew_enabled"`
+	ShopEnabled    bool   `json:"shop_enabled"`
+	ShopInfo       string `json:"shop_info"`
+	SignupEnabled  bool   `json:"signup_enabled"` // customers may create an account
+	ManualEnabled  bool   `json:"manual_enabled"` // bank transfer etc., confirmed by the team
+	ManualInfo     string `json:"manual_info"`    // payment details shown to the buyer
+	ReminderDays   int    `json:"reminder_days"`  // renewal reminder e-mail N days before expiry (0 = off)
 	// Restream packages on sale (their discount per period: each package).
 	RestreamEnabled bool `json:"restream_enabled"`
 	// Shop page texts in other languages.
@@ -117,8 +111,8 @@ type BillingConfig struct {
 	// converted prices are rounded (none | 00 | 49_99 | 90 | 99).
 	FX         map[string]float64 `json:"fx"`
 	PriceRound string             `json:"price_round"`
-	// Live rates: which currencies take theirs from a public source, and
-	// what the last daily fetch brought.
+	// Live rates: which currencies take theirs from Frankfurter, and what
+	// the last fetch brought.
 	FXLive FXLive `json:"fx_live"`
 	// A reseller account's setup: its storefronts may sell lines.
 	SellerShop bool `json:"seller_shop,omitempty"`
@@ -126,13 +120,13 @@ type BillingConfig struct {
 
 func (s *Store) BillingConfig(ctx context.Context) (*BillingConfig, error) {
 	var c BillingConfig
-	err := s.pool.QueryRow(ctx, `SELECT server_url, store_id, api_key_enc, webhook_id, webhook_secret_enc, currency,
+	err := s.pool.QueryRow(ctx, `SELECT currency,
 		credits_enabled, renew_enabled, shop_enabled, shop_info, signup_enabled, manual_enabled, manual_info, reminder_days, updated_at,
-		restream_enabled, shop_headline, shop_subline, shop_trust, shop_faq, shop_translations, shop_color, fx, price_round, fx_live, btcpay_paused
+		restream_enabled, shop_headline, shop_subline, shop_trust, shop_faq, shop_translations, shop_color, fx, price_round, fx_live
 		FROM billing_config WHERE id = 1`).Scan(
-		&c.ServerURL, &c.StoreID, &c.APIKeyEnc, &c.WebhookID, &c.WebhookSecretEnc, &c.Currency,
+		&c.Currency,
 		&c.CreditsEnabled, &c.RenewEnabled, &c.ShopEnabled, &c.ShopInfo, &c.SignupEnabled, &c.ManualEnabled, &c.ManualInfo, &c.ReminderDays, &c.UpdatedAt,
-		&c.RestreamEnabled, &c.ShopHeadline, &c.ShopSubline, &c.ShopTrust, &c.ShopFAQ, &c.ShopTranslations, &c.ShopColor, &c.FX, &c.PriceRound, &c.FXLive, &c.BTCPayPaused)
+		&c.RestreamEnabled, &c.ShopHeadline, &c.ShopSubline, &c.ShopTrust, &c.ShopFAQ, &c.ShopTranslations, &c.ShopColor, &c.FX, &c.PriceRound, &c.FXLive)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -140,9 +134,11 @@ func (s *Store) BillingConfig(ctx context.Context) (*BillingConfig, error) {
 }
 
 // FXLive is the live-rate setup of the shop's currencies and the state of
-// the daily fetch.
+// the last fetch.
 type FXLive struct {
-	// MaxMovePct: a rate that moved more than this in a day is held until
+	// EveryHours: how often the rates are read, 12 or 24 (0 = 24).
+	EveryHours int `json:"every_hours,omitempty"`
+	// MaxMovePct: a rate that moved more than this since the last fetch is held until
 	// the operator confirms it (0 = the default, DefaultFXMaxMove).
 	MaxMovePct float64              `json:"max_move_pct"`
 	Currencies map[string]FXLiveCur `json:"currencies"`
@@ -153,6 +149,17 @@ type FXLive struct {
 // DefaultFXMaxMove is the daily move (percent) a live rate may make without
 // the operator's confirmation.
 const DefaultFXMaxMove = 5.0
+
+// FXHours are the choices for how often rates are read.
+var FXHours = []int{12, 24}
+
+// Every is the time between two fetches.
+func (l FXLive) Every() time.Duration {
+	if l.EveryHours <= 0 {
+		return 24 * time.Hour
+	}
+	return time.Duration(l.EveryHours) * time.Hour
+}
 
 // MaxMove is the hold limit in use.
 func (l FXLive) MaxMove() float64 {
@@ -205,6 +212,13 @@ func (s *Store) SaveFXLive(ctx context.Context, live FXLive, fx map[string]float
 	return err
 }
 
+// SaveMainCurrency makes cur the currency the operator's prices are in, with
+// the exchange table and live setup counted from it.
+func (s *Store) SaveMainCurrency(ctx context.Context, cur string, live FXLive, fx map[string]float64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE billing_config SET currency = $1, fx_live = $2, fx = $3, updated_at = now() WHERE id = 1`, cur, live, fx)
+	return err
+}
+
 // SaveCurrencies stores the operator's exchange table and price rounding.
 func (s *Store) SaveCurrencies(ctx context.Context, fx map[string]float64, round string) error {
 	if fx == nil {
@@ -214,14 +228,13 @@ func (s *Store) SaveCurrencies(ctx context.Context, fx map[string]float64, round
 	return err
 }
 
+// SaveBillingConfig saves the operator's setup without its currencies (SaveCurrencies,
+// SaveFXLive, SaveMainCurrency).
 func (s *Store) SaveBillingConfig(ctx context.Context, c *BillingConfig) error {
-	_, err := s.pool.Exec(ctx, `UPDATE billing_config SET server_url = $1, store_id = $2, api_key_enc = $3, webhook_id = $4,
-		webhook_secret_enc = $5, currency = $6, credits_enabled = $7, renew_enabled = $8, shop_enabled = $9, shop_info = $10,
-		signup_enabled = $11, manual_enabled = $12, manual_info = $13, reminder_days = $14,
-		restream_enabled = $15,
-		shop_headline = $16, shop_subline = $17, shop_trust = $18, shop_faq = COALESCE($19, shop_faq),
-		shop_translations = COALESCE($20, shop_translations), shop_color = $21, updated_at = now() WHERE id = 1`,
-		c.ServerURL, c.StoreID, c.APIKeyEnc, c.WebhookID, c.WebhookSecretEnc, c.Currency,
+	_, err := s.pool.Exec(ctx, `UPDATE billing_config SET credits_enabled = $1, renew_enabled = $2, shop_enabled = $3, shop_info = $4,
+		signup_enabled = $5, manual_enabled = $6, manual_info = $7, reminder_days = $8, restream_enabled = $9,
+		shop_headline = $10, shop_subline = $11, shop_trust = $12, shop_faq = COALESCE($13, shop_faq),
+		shop_translations = COALESCE($14, shop_translations), shop_color = $15, updated_at = now() WHERE id = 1`,
 		c.CreditsEnabled, c.RenewEnabled, c.ShopEnabled, c.ShopInfo, c.SignupEnabled, c.ManualEnabled, c.ManualInfo, c.ReminderDays,
 		c.RestreamEnabled, c.ShopHeadline, c.ShopSubline, c.ShopTrust, c.ShopFAQ, c.ShopTranslations, c.ShopColor)
 	return err
@@ -232,11 +245,10 @@ func (s *Store) SaveBillingConfig(ctx context.Context, c *BillingConfig) error {
 // Only the fields a seller uses are set.
 func (s *Store) SellerBillingConfig(ctx context.Context, accountID int64) (*BillingConfig, error) {
 	c := BillingConfig{Currency: "EUR"}
-	err := s.pool.QueryRow(ctx, `SELECT server_url, store_id, api_key_enc, webhook_id, webhook_secret_enc, currency,
-		credits_enabled, manual_enabled, manual_info, updated_at, shop_enabled,
-        (SELECT btcpay_paused FROM billing_config WHERE id=1) FROM seller_billing WHERE account_id = $1`, accountID).Scan(
-		&c.ServerURL, &c.StoreID, &c.APIKeyEnc, &c.WebhookID, &c.WebhookSecretEnc, &c.Currency,
-		&c.CreditsEnabled, &c.ManualEnabled, &c.ManualInfo, &c.UpdatedAt, &c.SellerShop, &c.BTCPayPaused)
+	err := s.pool.QueryRow(ctx, `SELECT currency,
+		credits_enabled, manual_enabled, manual_info, updated_at, shop_enabled FROM seller_billing WHERE account_id = $1`, accountID).Scan(
+		&c.Currency,
+		&c.CreditsEnabled, &c.ManualEnabled, &c.ManualInfo, &c.UpdatedAt, &c.SellerShop)
 	if errors.Is(mapErr(err), ErrNotFound) {
 		return &c, nil
 	}
@@ -247,13 +259,10 @@ func (s *Store) SellerBillingConfig(ctx context.Context, accountID int64) (*Bill
 }
 
 func (s *Store) SaveSellerBillingConfig(ctx context.Context, accountID int64, c *BillingConfig) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO seller_billing (account_id, server_url, store_id, api_key_enc, webhook_id,
-		webhook_secret_enc, currency, credits_enabled, manual_enabled, manual_info, shop_enabled)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-		ON CONFLICT (account_id) DO UPDATE SET server_url = $2, store_id = $3, api_key_enc = $4, webhook_id = $5,
-		webhook_secret_enc = $6, currency = $7, credits_enabled = $8, manual_enabled = $9, manual_info = $10, shop_enabled = $11, updated_at = now()`,
-		accountID, c.ServerURL, c.StoreID, c.APIKeyEnc, c.WebhookID, c.WebhookSecretEnc, c.Currency,
-		c.CreditsEnabled, c.ManualEnabled, c.ManualInfo, c.SellerShop)
+	_, err := s.pool.Exec(ctx, `INSERT INTO seller_billing (account_id, currency, credits_enabled, manual_enabled, manual_info, shop_enabled)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (account_id) DO UPDATE SET currency = $2, credits_enabled = $3, manual_enabled = $4, manual_info = $5, shop_enabled = $6, updated_at = now()`,
+		accountID, c.Currency, c.CreditsEnabled, c.ManualEnabled, c.ManualInfo, c.SellerShop)
 	return err
 }
 
@@ -289,19 +298,19 @@ type Order struct {
 	MAC              string     `json:"mac"`
 	IP               string     `json:"ip"`
 	InvoiceID        string     `json:"invoice_id"`
-	InvoiceStatus    string     `json:"invoice_status"` // last BTCPay status
+	InvoiceStatus    string     `json:"invoice_status"` // last status of the invoice
 	CheckoutURL      string     `json:"checkout_url"`
 	Error            string     `json:"error"`
 	CreatedAt        time.Time  `json:"created_at"`
 	PaidAt           *time.Time `json:"paid_at"`
 	CouponID         *int       `json:"coupon_id"`
 	DiscountCents    int        `json:"discount_cents"`
-	Method           string     `json:"method"` // btcpay | manual | free
+	Method           string     `json:"method"` // 11pay | manual | free (btcpay: before 2.0.2)
 	CouponCode       string     `json:"coupon_code"`
 	SellerID         *int64     `json:"seller_id"` // the selling reseller account (nil = the operator)
 	BySeller         bool       `json:"by_seller"` // sold by a reseller account (also after it was deleted)
 	SellerName       string     `json:"seller_name"`
-	PaidCents        *int       `json:"paid_cents"`   // money received (set when paid; BTCPay: over- or partial payment)
+	PaidCents        *int       `json:"paid_cents"`   // money received (set when paid; 11Pay: over- or partial payment)
 	RewardCents      int        `json:"reward_cents"` // paid from the reward balance
 	// The storefront the order was made in (nil = before storefronts, or
 	// credits) and the A/B variants the buyer saw there ({"<test>": "a"}).
@@ -339,31 +348,18 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 	return &o, nil
 }
 
-var ErrBTCPayPaused = errors.New("BTCPay checkout paused")
-
 // CreateOrder stores a new pending order (the invoice is attached afterwards).
 func (s *Store) CreateOrder(ctx context.Context, o *Order) (*Order, error) {
 	var id int64
 	if o.Method == "" {
-		o.Method = "btcpay"
+		o.Method = "manual"
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	switch o.Method {
-	case "btcpay":
-		// Serialize against a host pause. A pause waits for admitted orders to
-		// commit, including those without an upstream invoice yet.
-		var paused bool
-		if err := tx.QueryRow(ctx, `SELECT btcpay_paused FROM billing_config WHERE id=1 FOR SHARE`).Scan(&paused); err != nil {
-			return nil, mapErr(err)
-		}
-		if paused {
-			return nil, ErrBTCPayPaused
-		}
-	case "11pay":
+	if o.Method == "11pay" {
 		var conn string
 		if err := tx.QueryRow(ctx, `SELECT id FROM pay11_connections WHERE id=$1 AND seller_id IS NOT DISTINCT FROM $2 AND selected AND enabled FOR SHARE`, o.Pay11Connection, o.SellerID).Scan(&conn); err != nil {
 			return nil, mapErr(err)
@@ -404,17 +400,7 @@ func (s *Store) OrderByRef(ctx context.Context, ref string) (*Order, error) {
 	return scanOrder(s.pool.QueryRow(ctx, `SELECT `+orderCols+orderFrom+` WHERE o.ref = $1`, ref))
 }
 
-// OrderByInvoice finds the order of an invoice in a seller's store (seller
-// nil = the operator's store).
-func (s *Store) OrderByInvoice(ctx context.Context, seller *int64, invoiceID string) (*Order, error) {
-	if invoiceID == "" {
-		return nil, ErrNotFound
-	}
-	return scanOrder(s.pool.QueryRow(ctx, `SELECT `+orderCols+orderFrom+`
-		WHERE o.method='btcpay' AND o.invoice_id = $1 AND o.seller_id IS NOT DISTINCT FROM $2 AND o.by_seller = ($2::bigint IS NOT NULL)`, invoiceID, seller))
-}
-
-// SetInvoiceStatus remembers the last status BTCPay reported.
+// SetInvoiceStatus remembers the last status 11Pay reported.
 func (s *Store) SetInvoiceStatus(ctx context.Context, id int64, status string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE orders SET invoice_status = $2, updated_at = now() WHERE id = $1 AND invoice_status <> $2`, id, status)
 	return err
@@ -485,7 +471,7 @@ func (s *Store) OpenStorefrontOrders(ctx context.Context, id int64, withOlder bo
 // PendingOrders are unpaid orders with an invoice created after since.
 func (s *Store) PendingOrders(ctx context.Context, since time.Time) ([]Order, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+orderCols+orderFrom+`
-		WHERE o.status IN ('pending', 'expired') AND o.invoice_id <> '' AND o.created_at > $1 ORDER BY o.id`, since)
+		WHERE o.method = '11pay' AND o.status IN ('pending', 'expired') AND o.invoice_id <> '' AND o.created_at > $1 ORDER BY o.id`, since)
 	if err != nil {
 		return nil, err
 	}
@@ -729,7 +715,7 @@ func useCouponTx(ctx context.Context, tx pgx.Tx, couponID int, o *Order) (over b
 }
 
 // WaitingOrders are the orders a seller still waits on (the menu's count beside Orders): manual payments to
-// confirm and payments in progress (BTCPay invoices not settled yet). seller nil: the operator's own sales
+// confirm and payments in progress (11Pay invoices not settled yet). seller nil: the operator's own sales
 // (the team); else that reseller's own sales (by_seller: sold by a reseller account, as the order lists read it).
 func (s *Store) WaitingOrders(ctx context.Context, seller *int64) (int, error) {
 	var n int
