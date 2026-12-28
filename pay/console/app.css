@@ -1451,3 +1451,9 @@ table.recovery-counts {
 .view-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 10px 0; padding: 4px; border: 1px solid var(--line); border-radius: 10px; }
 .view-switch button { min-height: 34px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: var(--dim); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .view-switch button[aria-current] { background: #2257df; color: white; }
+.detail-title { margin: 26px 0 12px; }
+.back { display: inline-block; margin-bottom: 8px; }
+.invite-code { font-size: 22px; letter-spacing: 2px; text-align: center; }
+.detail-grid .groupgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+.detail-grid .card { margin: 0; }
+@media (max-width: 760px) { .detail-grid .groupgrid { grid-template-columns: minmax(0, 1fr); } }

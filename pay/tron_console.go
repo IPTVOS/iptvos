@@ -84,6 +84,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		poolCommand
 		Current, OTP, Signature string
 		Network                 string // which pool, empty for the first one
+		Passkey                 passkeyAnswer
 	}
 	if err := decodeConsole(r, &request); err != nil {
 		return nil, err
@@ -124,7 +125,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	if !reservation && (in.Asset != "" || in.Expected != "") {
 		valid = false
 	}
-	if in.Action != "link" && (!reservation && in.Order != "" || in.Reason != "") || in.Action != "link" && in.Action != "enroll" && (request.Current != "" || request.OTP != "") {
+	if in.Action != "link" && (!reservation && in.Order != "" || in.Reason != "") || in.Action != "link" && in.Action != "enroll" && (request.Current != "" || request.OTP != "") || in.Action != "enroll" && in.Action != "link" && request.Passkey.ID != "" {
 		valid = false
 	}
 	if in.Action != "enroll" && in.Candidate != "" || in.ProofNonce != "" || (request.Signature != "") != (in.Action == "prove") || !valid || (in.Action == "view") != (r.PathValue("action") == "pool-view") {
@@ -142,7 +143,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		return nil, denied
 	}
 	if in.Action == "link" {
-		if err := c.verifyCurrent(s, principal, request.Current, request.OTP); err != nil {
+		if err := c.verifyCurrent(s, principal, r, proofFields{request.Current, request.OTP, request.Passkey}); err != nil {
 			return nil, err
 		}
 		if !c.sessionActive(s, principal, r) {
@@ -155,7 +156,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		if err := c.usedOnAnother(ctx, net, st.ID, principal.Name, in.Candidate); err != nil {
 			return nil, err
 		}
-		if err := c.walletProof(s, m, r, proofFields{request.Current, request.OTP}); err != nil {
+		if err := c.walletProof(s, m, r, proofFields{request.Current, request.OTP, request.Passkey}); err != nil {
 			return nil, err
 		}
 	}

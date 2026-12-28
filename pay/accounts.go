@@ -185,13 +185,6 @@ func (c *console) authenticate(s *server, w http.ResponseWriter, r *http.Request
 		if !sec.verifies(a, supplied) {
 			return zero, denied
 		}
-		c.mu.Lock()
-		_, replacing := c.sessions[id]
-		full := len(c.sessions) >= 512 && !replacing
-		c.mu.Unlock()
-		if full {
-			return zero, busy
-		}
 		if len(sec.Factor) > 0 {
 			if in.OTP == "" {
 				c.attempts--
@@ -204,7 +197,7 @@ func (c *console) authenticate(s *server, w http.ResponseWriter, r *http.Request
 				return zero, err
 			}
 		}
-		if err := c.signIn(w, r, a, now); err != nil {
+		if err := c.signIn(s, w, r, a, now); err != nil {
 			return zero, err
 		}
 		c.attempts--
@@ -231,7 +224,10 @@ func (c *console) accountView(s *server, a operator, r *http.Request) any {
 }
 
 func (c *console) manageSecurity(s *server, a operator, r *http.Request) (any, error) {
-	var in struct{ Current, New, OTP string }
+	var in struct {
+		proofFields
+		New string
+	}
 	if err := decodeConsole(r, &in); err != nil {
 		return nil, err
 	}
@@ -254,6 +250,16 @@ func (c *console) manageSecurity(s *server, a operator, r *http.Request) (any, e
 	action := r.PathValue("action")
 	invalid := bad("credentials", "Check your current credential and verification code.")
 	if action != "confirm-factor" {
+		if err := c.passkeyNeeded(s, a, in.proofFields); err != nil {
+			return nil, err
+		}
+	}
+	if action != "confirm-factor" && in.Passkey.ID != "" {
+		if err := c.passkeyProof(s, a, r, in.Passkey, now); err != nil {
+			return nil, err
+		}
+		sec = s.security(a)
+	} else if action != "confirm-factor" {
 		if !sec.verifies(a, in.Current) || !s.useFactor(a, &sec, strings.TrimSpace(in.OTP), now) {
 			return nil, invalid
 		}
@@ -261,7 +267,7 @@ func (c *console) manageSecurity(s *server, a operator, r *http.Request) (any, e
 	var result any
 	switch action {
 	case "password":
-		if utf8.RuneCountInString(strings.TrimSpace(in.New)) < 12 || len(in.New) > 256 || same(in.New, in.Current) || same(hash(in.New), a.Digest) {
+		if utf8.RuneCountInString(strings.TrimSpace(in.New)) < 12 || len(in.New) > 256 || in.Current != "" && same(in.New, in.Current) || sec.verifies(a, in.New) || same(hash(in.New), a.Digest) {
 			return nil, bad("password", "Choose a different password of at least 12 characters and up to 256 bytes.")
 		}
 		sec.Binding = identityBinding(a)
@@ -350,14 +356,14 @@ func (c *console) manageSecurity(s *server, a operator, r *http.Request) (any, e
 }
 
 func (c *console) reauthenticate(s *server, a operator, r *http.Request) error {
-	var in struct{ Current, OTP string }
+	var in proofFields
 	if err := decodeConsole(r, &in); err != nil {
 		return err
 	}
-	return c.verifyCurrent(s, a, in.Current, in.OTP)
+	return c.verifyCurrent(s, a, r, in)
 }
 
-func (c *console) verifyCurrent(s *server, a operator, current, otp string) error {
+func (c *console) verifyCurrent(s *server, a operator, r *http.Request, p proofFields) error {
 	if !c.authMu.TryLock() {
 		return busy
 	}
@@ -366,8 +372,18 @@ func (c *console) verifyCurrent(s *server, a operator, current, otp string) erro
 	if err := c.budget(now); err != nil {
 		return err
 	}
+	if err := c.passkeyNeeded(s, a, p); err != nil {
+		return err
+	}
+	if p.Passkey.ID != "" {
+		if err := c.passkeyProof(s, a, r, p.Passkey, now); err != nil {
+			return err
+		}
+		c.attempts--
+		return nil
+	}
 	sec := s.security(a)
-	if !sec.verifies(a, current) || !s.useFactor(a, &sec, strings.TrimSpace(otp), now) {
+	if !sec.verifies(a, p.Current) || !s.useFactor(a, &sec, strings.TrimSpace(p.OTP), now) {
 		return bad("credentials", "Check your credential and verification code.")
 	}
 	if len(sec.Factor) > 0 {

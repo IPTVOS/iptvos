@@ -213,6 +213,7 @@ func (s *server) handler() http.Handler {
 	admin("GET /admin/v1/stores", s.listStores)
 	admin("PUT /admin/v1/stores/{id}/paused", s.pause)
 	admin("POST /admin/v1/stores/{id}/wallet-key", s.newWalletKey)
+	admin("POST /admin/v1/users/{name}/reset-passkeys", s.resetPasskeys)
 	open("POST /hooks/bitcart/{secret}", s.bitcartHook)
 	return m
 }

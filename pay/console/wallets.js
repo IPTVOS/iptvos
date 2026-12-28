@@ -74,7 +74,7 @@ function confirmRotation(coin, old, next, request = null) {
           "",
           "required minlength=6 maxlength=6 autocomplete=off spellcheck=false",
         ) +
-        proof(),
+        proof(request ? "replace-wallet" : "recover-wallet"),
       request ? "Change receiving wallet" : "Verify and finish",
     ),
   );
@@ -228,15 +228,22 @@ async function loadTronPool(dest, only) {
   // An account that also runs the installation proves every new address.
   function enrollWith(input) {
     if (!data.platform) return run(input);
-    if (walletLocked()) return toast("Set up 2FA in Account first.");
-    modal("Add receiving address", `<form>${line("Network", poolChains[network].title)}<p class="watch-address">${esc(input.Candidate)}</p>${proof()}<button class="btn primary">Add address</button></form>`);
+    if (walletLocked()) return toast("Set up an authenticator or a passkey in Account first.");
+    modal("Add receiving address", `<form>${line("Network", poolChains[network].title)}<p class="watch-address">${esc(input.Candidate)}</p>${proof("pool-change")}<p class="error" role="alert"></p><button class="btn primary">Add address</button></form>`);
     const form = dialog.querySelector("form");
-    form.onsubmit = e => {
+    form.onsubmit = async e => {
       e.preventDefault();
       e.stopPropagation();
       const v = new FormData(form);
+      let Passkey = form.passkey;
+      delete form.passkey;
+      if (!Passkey && form.querySelector("[data-passkey-only]")) {
+        try { Passkey = await askPasskey("pool-change"); }
+        catch (e) { return error(e); }
+        if (!form.isConnected) return;
+      }
       dialog.close();
-      run({...input, Current:v.get("current"), OTP:v.get("otp") || ""});
+      run(Passkey ? {...input, Passkey} : {...input, Current:v.get("current"), OTP:v.get("otp") || ""});
     };
   }
   let filter = "All", search = "", auto = false, timer;
@@ -560,7 +567,7 @@ async function loadTronPool(dest, only) {
               <strong>Verified late payment · ${esc(r.Amount)} ${esc(r.Asset)}</strong>
               <small>Test evidence matches ${esc(order)}. This records the match only. Delivery stays on hold.</small>
               ${field("Type " + order + " to confirm", "order", "", 'required maxlength="128" autocomplete="off"')}
-              ${proof()}
+              ${proof("pool-change")}
               ${data.security.otp ? "<small>A recovery code is single-use even if the pool changes before the link is saved.</small>" : ""}
               <small role="alert"></small>
               <button type="submit" class="btn primary">Confirm simulated link</button>
@@ -601,19 +608,26 @@ async function loadTronPool(dest, only) {
           form.querySelector("[role=alert]").textContent = "";
         }
       };
-      form.onsubmit = e => {
+      form.onsubmit = async e => {
         e.preventDefault();
         e.stopPropagation();
         if (busy || !current()) return;
         const body = new FormData(form);
         const Order = form.dataset.order;
+        let Passkey = form.passkey;
+        delete form.passkey;
+        if (!Passkey && form.querySelector("[data-passkey-only]") && body.get("order") === Order) {
+          try { Passkey = await askPasskey("pool-change"); }
+          catch (e) { form.querySelector("[role=alert]").textContent = e.message; return; }
+          if (busy || !current() || !form.isConnected) return;
+        }
         form.reset();
         if (body.get("order") !== Order) {
           form.querySelector("[role=alert]").textContent = "Order number did not match. Check the transfer again.";
           return;
         }
         run({ Action:"link", Revision:view.Revision, Case:form.dataset.case, Order,
-          Reason:"verified-late", Current:body.get("current"), OTP:body.get("otp") || "" }, form);
+          Reason:"verified-late", ...(Passkey ? {Passkey} : {Current:body.get("current"), OTP:body.get("otp") || ""}) }, form);
       };
     }
     for (const btn of dest.querySelectorAll("[data-pool]")) {

@@ -57,8 +57,36 @@ func (s *server) recordEvent(e logItem) {
 	// Keep a bounded history. Never persist request payloads, credentials or URLs.
 	keys := s.j.list("activity/")
 	if len(keys) > 2000 {
-		_ = s.j.put(keys[0], nil)
+		_ = s.j.put(s.oldest(keys, e.Store), nil)
 	}
+}
+
+// oldest picks the record to drop. A store with more than its share loses its
+// own, and no store pushes out those of the administrator.
+func (s *server) oldest(keys []string, store string) string {
+	mine, admin, first, other := 0, 0, "", ""
+	for _, k := range keys {
+		var e logItem
+		s.j.get(k, &e)
+		if e.Store == store {
+			mine++
+			if first == "" {
+				first = k
+			}
+		}
+		if e.Store == "" {
+			admin++
+		} else if other == "" {
+			other = k
+		}
+	}
+	if store != "" && mine > 200 {
+		return first
+	}
+	if other != "" && admin <= 1000 {
+		return other
+	}
+	return keys[0]
 }
 func (s *server) activity(a operator) any {
 	rows := []logItem{}
@@ -87,7 +115,7 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	view := s.overview(a).(map[string]any)
 	sec := s.security(principal)
 	view["display"] = sec.Display.display()
-	view["security"] = map[string]bool{"password": len(sec.Verifier) > 0, "otp": len(sec.Factor) > 0}
+	view["security"] = map[string]bool{"password": len(sec.Verifier) > 0, "otp": len(sec.Factor) > 0, "passkey": len(sec.Keys) > 0}
 	m, _ := c.member(s, principal.Name)
 	view["access"] = m.Access
 	view["platform"] = m.Platform
@@ -135,6 +163,7 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	view["pending"] = c.pendingView(s, a)
 	view["canInvite"] = a.Role != "admin" || c.AllowSetup && c.Network == "mainnet"
 	if a.Role == "admin" {
+		view["openSignup"] = c.openSignup(s)
 		backupView(view, dataDir(), s.now())
 		backupJobView(view, env("PAY_BACKUP_STATUS_DIR", "/run/11pay-backup"), s.now())
 		view["privateHooks"] = s.cfg.PrivateHooks

@@ -254,7 +254,7 @@ function summary() {
     data.stores.reduce((n, st) => n + st.wallets.length, 0),
   )}${line("Network", network)}</section>`;
 }
-const walletLocked = () => data.platform && !data.security.otp;
+const walletLocked = () => data.platform && !data.security.otp && !data.security.passkey;
 const nameFor = (id) => data.stores.find((x) => x.id === id)?.name || "—";
 function invoices(full) {
   return `<section class="card"><div class="between tablebar"><h2>${full ? "All invoices" : "Recent invoices"}</h2>${full ? `<div class="row"><input id="search" type="search" aria-label="Search invoices" placeholder="Search orders…" value="${esc(query)}"><select id="filter" aria-label="Filter status"><option value="">All statuses</option>${["pending", "confirming", "paid", "expired", "failed", "refunded"].map((s) => `<option ${s === filter ? "selected" : ""} value="${s}">${s[0].toUpperCase() + s.slice(1)}</option>`).join("")}</select></div>` : '<a class="link" href="#invoices">View all →</a>'}</div>${storeFilter ? `<div class="pad">${button("clear", esc(nameFor(storeFilter)) + " ×")}</div>` : ""}<div id="results"></div></section>`;
@@ -302,10 +302,10 @@ function planStatus(st) {
   return `<small>Plan · ${esc(status)}${p.until ? " · " + esc(stamp(p.until * 1000)) : ""}</small>`;
 }
 function stores() {
-  return `<section class="card"><div class="between tablebar"><h2>All stores</h2><small>${data.stores.length} total</small></div><div class="scroll"><table><thead><tr><th>Store</th><th>Status</th><th>Networks</th><th>Webhooks</th><th>Actions</th></tr></thead><tbody>${data.stores.map((st) => `<tr><td><strong class="name">${esc(st.name)}</strong><small>${esc(st.currency)} · ${esc(st.id)}</small></td><td>${pill(st.paused ? "paused" : planBlocked(st) ? "inactive" : "active")}${planStatus(st)}</td><td>${esc(st.wallets.map((w) => w.coin).join(" · ") || "No wallets")}</td><td>${st.hooks}</td><td><div class="row">${button("store", "Invoices", "link", st.id)}${st.reviewInvoice ? button("plan-review", "Review", "btn", st.id) : ""}${button("pause", st.paused ? "Resume" : "Pause", "btn", st.id)}</div></td></tr>`).join("")}</tbody></table></div></section>`;
+  return `<section class="card"><div class="between tablebar"><h2>All stores</h2><small>${data.stores.length} total</small></div><div class="scroll"><table><thead><tr><th>Store</th><th>Status</th><th>Networks</th><th>Webhooks</th><th>Actions</th></tr></thead><tbody>${data.stores.map((st) => `<tr><td><a class="link name" href="#store/${esc(st.id)}">${esc(st.name)}</a><small>${esc(st.currency)} · ${esc(st.id)}</small></td><td>${pill(st.paused ? "paused" : planBlocked(st) ? "inactive" : "active")}${planStatus(st)}</td><td>${esc(st.wallets.map((w) => w.coin).join(" · ") || "No wallets")}</td><td>${st.hooks}</td><td><div class="row">${button("store", "Invoices", "link", st.id)}${st.reviewInvoice ? button("plan-review", "Review", "btn", st.id) : ""}${button("pause", st.paused ? "Resume" : "Pause", "btn", st.id)}</div></td></tr>`).join("")}</tbody></table></div></section>`;
 }
 function wallets() {
-  return `${walletLocked() ? message("Two-factor sign-in required", "This account also runs the installation. Set up 2FA in Account before you connect a wallet.", "warn") + '<p><a class="btn" href="#account">Open Account</a></p>' : ""}${data.walletPending ? message("Wallet change unfinished", "New payments are on hold. Verify the receiving wallet before resuming.", "warn") : ""}${account().wallets.length ? '<div id="finance" role="status">Checking balances…</div>' : ""}<div class="networks">${[
+  return `${walletLocked() ? message("Extra protection required", "This account also runs the installation. Set up an authenticator or a passkey in Account before you connect a wallet.", "warn") + '<p><a class="btn" href="#account">Open Account</a></p>' : ""}${data.walletPending ? message("Wallet change unfinished", "New payments are on hold. Verify the receiving wallet before resuming.", "warn") : ""}${account().wallets.length ? '<div id="finance" role="status">Checking balances…</div>' : ""}<div class="networks">${[
     "BTC",
     "LTC",
   ]
@@ -338,10 +338,11 @@ function render() {
   if (!data) return;
   if (data.setup && location.hash !== "#account") return setup();
   const pages = visiblePages();
-  const key = Object.hasOwn(pages, location.hash.slice(1))
+  const shown = detailPage();
+  const key = shown ? shown.page : Object.hasOwn(pages, location.hash.slice(1))
     ? location.hash.slice(1)
     : "overview";
-  const [title, , desc] = pages[key],
+  const [title, , desc] = shown ? [esc(shown.title), "", shown.kind] : pages[key],
     st =
       account() ||
       (data.setup ? { name: "Store setup", wallets: [] } : undefined),
@@ -353,7 +354,7 @@ function render() {
   }
   const blocked = !admin() && st.paused,
     noWallet = !admin() && !st.wallets.length;
-  document.title = title + " · 11Pay " + network;
+  document.title = (shown ? shown.title : title) + " · 11Pay " + network;
   root.innerHTML = `<div class="layout">
  <aside id="sidebar"><div class="between brand-line">${logo}<div class="mobile">${ib("close","Close menu")}</div></div>
  <div class="row workspace"><div class="square blue">${icon(admin()?"security":"store")}</div><div><strong>${esc(admin()?"Operations":st.name)}</strong><small>${role}</small></div></div>
@@ -366,17 +367,18 @@ function render() {
  <div class="row tools">
  <button type="button" data-do="jump" class="jump" aria-label="Go to page" aria-keyshortcuts="Control+K Meta+K">${icon("find",16)}<span>Go to page</span><kbd>${/Mac/.test(navigator.platform)?"⌘":"Ctrl+"}K</kbd></button>
  ${badge}${ib("sync","Refresh")}<a href="#account" class="profile" title="Account" aria-label="Account settings"><span class="avatar">${esc(data.name[0].toUpperCase())}</span><strong>${esc(data.name)}</strong></a>${ib("logout","Sign out","exit")}</div></header>
- <main class="content"><div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
- ${pageActions(key)}${admin() || blocked || planBlocked(st) || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
+ <main class="content">${shown ? `<a class="link back" href="#${shown.page}">← ${pages[key][0]}</a>` : ""}<div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
+ ${shown ? "" : pageActions(key)}${admin() || blocked || planBlocked(st) || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet →</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
  ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) ? message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
  ${!admin() && !blocked && planBlocked(st) && key !== "subscription" && key !== "account" ?
  message("Hosted access inactive", data.plan ? "Open Subscription to activate this store." : "Ask the store owner to check the subscription.", "warn") : ""}
  ${key !== "reports" && data.count > 500 ? message("Latest 500 invoices", "Invoice search here covers the 500 most recent records. Dashboard totals and activity include all matching records.") : ""}
- ${key === "overview" ? metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : key === "wallets" ? wallets() : workspacePage(key)}</main></div></div>`;
+ ${shown ? detailView() : key === "overview" ? metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : key === "wallets" ? wallets() : workspacePage(key)}</main></div></div>`;
   const toggle=$('[data-do="menu"]');
   toggle.setAttribute("aria-expanded","false");
   toggle.setAttribute("aria-controls","sidebar");
   if ($("#results")) results();
+  if (shown) return loadDetail().catch(error);
   loadWorkspace(key);
 }
 async function refresh() {
@@ -434,6 +436,18 @@ document.addEventListener("click", async (e) => {
           action === "recover" ? "Recover password" : "Register",
           submit(action, emailField(), "Send verification link"),
         );
+      if (action === "join")
+        modal(
+          "Join with an invitation",
+          submit("accept", field("Invitation code", "token", "", 'required autocomplete=off spellcheck=false maxlength=64 placeholder="XXXX-XXXX-XXXX"') + newLogin(), "Create account"),
+        );
+      if (action === "open-account")
+        modal("Create merchant account", submit("open-account", newLogin(), "Create account"));
+      return;
+    }
+    if (action === "copy-code") {
+      await navigator.clipboard.writeText(dialog.querySelector(".invite-code").textContent);
+      toast("Copied");
       return;
     }
     if (action === "copy-invite") {
@@ -447,6 +461,10 @@ document.addEventListener("click", async (e) => {
     if (basketAction(action, id)) return;
     if (await workspaceAction(action, id)) return;
     switch (action) {
+      case "prove-passkey":
+        el.disabled = false;
+        await provePasskey(el.closest("form"), id || el.closest("form").getAttribute("id"));
+        break;
       case "view":
         await switchView(id);
         break;
@@ -526,7 +544,7 @@ document.addEventListener("click", async (e) => {
         break;
       case "add":
         if (walletLocked()) {
-          toast("Set up 2FA in Account first.");
+          toast("Set up an authenticator or a passkey in Account first.");
           break;
         }
         modal(
@@ -535,7 +553,7 @@ document.addEventListener("click", async (e) => {
  ${live ? message("Watch-only wallet", "Use a dedicated mainnet account for " + esc(id) + ". Check the coin and account carefully. Never enter a private key or seed phrase.", "warn") : message("Watch-only wallet", "Only enter an extended public key for a testnet wallet you own. Never enter a private key or seed phrase.", "warn")}
  <label>${network} public key<input type="password" name="public" autocomplete="off" spellcheck="false" maxlength="111" placeholder="${live ? (id === "BTC" ? "xpub… / ypub… / zpub…" : "Litecoin extended public key") : "tpub… / upub… / vpub…"}" required></label>
  <label class="row"><input type="checkbox" class="check" required> I control this ${network.toLowerCase()} wallet.</label>
- ${data.platform ? proof() : ""}
+ ${data.platform ? proof("wallet") : ""}
  <button class="btn primary">Connect wallet</button></form>`,
         );
         break;
@@ -559,7 +577,7 @@ document.addEventListener("submit", async (e) => {
   const f = e.target,
     action = f.getAttribute("id"),
     body = Object.fromEntries(new FormData(f)),
-    btn = f.querySelector("button");
+    btn = f.querySelector("button:not([type=button])");
   const scope = data,
     inModal = dialog.contains(f);
   const currentForm = () =>
@@ -567,6 +585,14 @@ document.addEventListener("submit", async (e) => {
   if (btn.disabled) return;
   btn.disabled = true;
   try {
+    const only = f.querySelector("[data-passkey-only]");
+    if (only && !f.passkey) f.passkey = await askPasskey(only.dataset.passkeyOnly || action);
+    if (f.passkey) {
+      body.passkey = f.passkey;
+      delete f.passkey;
+      delete body.current;
+      delete body.otp;
+    }
     if (
       ["wallet", "wallet-preview", "replace-wallet"].includes(action) &&
       !keyPattern(body.coin).test(body.public)

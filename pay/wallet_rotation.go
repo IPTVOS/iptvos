@@ -129,8 +129,12 @@ func (c *console) rotateWallet(s *server, owner operator, store string, r *http.
 	preview := action == "wallet-preview"
 	recovering := action == "recover-wallet"
 	if !preview {
-		if m, ok := c.member(s, owner.Name); !ok || m.Platform && len(s.security(owner).Factor) == 0 {
-			return nil, errFactorFirst
+		m, ok := c.member(s, owner.Name)
+		if !ok || m.User != owner {
+			return nil, denied
+		}
+		if err := c.strongProof(s, m, in.proofFields); err != nil {
+			return nil, err
 		}
 		if !c.authMu.TryLock() {
 			return nil, busy

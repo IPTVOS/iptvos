@@ -25,7 +25,7 @@ func TestTeamBoundaries(t *testing.T) {
 	invite := map[string]string{"access": "viewer", "current": pw}
 	link := b.call("invite", invite, 200)["link"].(string)
 	_, raw, ok := strings.Cut(link, "#join=")
-	if !ok || len(raw) != 43 {
+	if !ok || len(raw) != 12 {
 		t.Fatal("bad invitation")
 	}
 	shared, _ := json.Marshal(b.call("overview", nil, 200))

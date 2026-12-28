@@ -46,8 +46,10 @@ func main() {
 		err = adminCommand("/admin/v1/pairing-codes", map[string]string{"ref": strings.Join(a[1:], " ")}, "code")
 	case a[0] == "wallet-key" && len(a) == 2:
 		err = adminCommand("/admin/v1/stores/"+url.PathEscape(a[1])+"/wallet-key", nil, "wallet_key")
+	case a[0] == "reset-passkeys" && len(a) == 2:
+		err = adminCommand("/admin/v1/users/"+url.PathEscape(a[1])+"/reset-passkeys", nil, "status")
 	default:
-		err = errors.New("usage: iptvos-pay [ready | import-syncinfo | verify-backup | compare-backup <archive-time> | import-recovery | pair [note] | wallet-key <store id>]")
+		err = errors.New("usage: iptvos-pay [ready | import-syncinfo | verify-backup | compare-backup <archive-time> | import-recovery | pair [note] | wallet-key <store id> | reset-passkeys <username>]")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "iptvos-pay:", err)

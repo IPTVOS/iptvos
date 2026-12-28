@@ -850,7 +850,37 @@ async function loadWorkspace(k) {
     dest.textContent = e.message;
   }
 }
-function proof() {
+// A passkey confirms an action in place of password and code. Without a name
+// the action is the one of the form.
+function proof(action = "") {
+  const key = data.security.passkey && typeof PublicKeyCredential !== "undefined" && PublicKeyCredential.parseRequestOptionsFromJSON;
+  if (data.platform && data.security.passkey && !data.security.otp)
+    return key
+      ? `<p class="hint" data-passkey-only="${action}">You confirm this with your passkey.</p>`
+      : message("Passkey needed", "Continue in a browser that supports your passkey.", "warn");
+  return (key ? `<button type="button" class="btn" data-do="prove-passkey" data-id="${action}">Confirm with passkey</button><p class="hint">Or use your password:</p>` : "") + passwordProof();
+}
+async function askPasskey(action) {
+  const start = await api("passkey-proof", { for: action });
+  const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(start.options.publicKey);
+  const key = await navigator.credentials.get({ publicKey }).catch(() => {
+    throw Error("The passkey was not confirmed. Try again.");
+  });
+  return { id: start.id, response: key.toJSON() };
+}
+// The other fields must be complete first. Then the form is sent as usual.
+async function provePasskey(form, action) {
+  const secrets = form.querySelectorAll("[name=current],[name=otp]");
+  secrets.forEach((x) => (x.disabled = true));
+  try {
+    if (!form.reportValidity()) return;
+    form.passkey = await askPasskey(action);
+    if (form.isConnected) form.requestSubmit();
+  } finally {
+    secrets.forEach((x) => (x.disabled = false));
+  }
+}
+function passwordProof() {
   return (
     field(
       data.security.password ? "Current password" : "Current access code",

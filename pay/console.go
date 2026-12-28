@@ -48,8 +48,12 @@ type console struct {
 	DigitalFiles   bool
 	mail           *accountMailer
 	mailCount      int
+	openWindow     accountWindow
+	shareWindow    accountWindow
+	probeWindow    accountWindow
 	mailWindow     time.Time
 	ceremonies     map[string]ceremony
+	proofs         map[string]ceremony // one per session, for actions
 	MaxStores      int
 	MerchantAPI    bool
 	BuyerMail      bool
@@ -232,7 +236,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 	case "buyer-quote", "buyer-confirm":
 		return s.buyer(r)
 	case "access-options":
-		return map[string]bool{"signup": c.registration(), "recovery": c.mail != nil, "setup": c.setupOpen(s), "codes": len(c.Users) > 0}, nil
+		return map[string]bool{"signup": c.registration(), "recovery": c.mail != nil, "setup": c.setupOpen(s), "codes": len(c.Users) > 0, "open": c.openSignup(s)}, nil
 	case "link-details":
 		var in struct{ Token string }
 		if err := decodeConsole(r, &in); err != nil {
@@ -253,6 +257,8 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return c.mailFinish(s, r)
 	case "first-admin":
 		return c.firstAdmin(s, r)
+	case "open-account":
+		return c.signupOpen(s, r)
 	case "accept":
 		return c.accept(s, r)
 	case "passkey-options", "passkey-login":
@@ -287,7 +293,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return nil, err
 	}
 	switch action {
-	case "pool-change", "plan-close", "plan-invoice", "replace-wallet", "recover-wallet", "register-app", "delete-app", "approve-app", "deny-app", "remove-file", "upload", "file-link", "revoke-download", "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "remove-user", "own-store", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
+	case "pool-change", "plan-close", "plan-invoice", "replace-wallet", "recover-wallet", "register-app", "delete-app", "approve-app", "deny-app", "remove-file", "upload", "file-link", "revoke-download", "rate-sources", "buyer-preferences", "claim-link", "claim-revoke", "claim-view", "integration", "remove-integration", "offer", "cancel-offer", "verify-email", "payment-alerts", "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "remove-user", "own-store", "registration", "passkey-save", "passkey-remove", "login", "password", "disable-factor", "confirm-factor", "renew-recovery", "revoke-sessions", "setup", "pause", "create", "wallet", "add-store", "product", "refund", "settings", "smtp", "webhook", "remove-hook", "api-key", "revoke-key", "retry-hook", "save-template", "discount", "smtp-check":
 		defer func() {
 			status := "Success"
 			if result != nil {
@@ -311,12 +317,18 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 			return nil, errNotFound
 		}
 		return c.claim(s, r, user.Store)
+	case "registration":
+		return c.setSignup(s, user, principal, r)
+	case "detail":
+		return c.detail(s, user, r)
 	case "own-store":
 		return c.ownStore(s, principal, r)
 	case "invite", "resume-user", "suspend-user", "cancel-invite", "change-role", "remove-user":
 		return c.managePeople(s, user, principal, r)
 	case "verify-email", "payment-alerts":
 		return c.mailRequest(s, r, principal)
+	case "passkey-proof":
+		return c.beginProof(s, principal, r)
 	case "passkey-add", "passkey-save", "passkey-remove":
 		return c.passkeys(s, w, r, principal)
 	case "report":

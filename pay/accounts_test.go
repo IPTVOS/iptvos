@@ -53,6 +53,8 @@ func (b *consoleBrowser) call(action string, body any, want int) map[string]any 
 		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 			b.t.Fatal(err)
 		}
+	} else {
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
 	}
 	return out
 }

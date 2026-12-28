@@ -413,6 +413,9 @@ func (c *console) mailFinish(s *server, r *http.Request) (any, error) {
 			sec.Email = link.Email
 			sec.Alerts = false
 		case "recover":
+			if err := c.passkeyNeeded(s, a, proofFields{}); err != nil {
+				return nil, bad("proof", "This account is protected by a passkey. Sign in with it.")
+			}
 			if !strings.EqualFold(sec.Email, link.Email) || !s.useFactor(a, &sec, in.OTP, s.now()) {
 				return nil, bad("proof", "Enter your authenticator or recovery code.")
 			}

@@ -28,14 +28,16 @@ func (c *console) hasOwner(s *server, store string) bool {
 	return false
 }
 
-// ownerStore names the store of the next owner. The first one gets the store
-// that the network monitors serve.
+func newStore() string { return "st" + hash(token(24))[:16] }
+
+// ownerStore names the store of the account that runs the installation: the one
+// that the network monitors serve, if it is free. Merchants never get that one.
 func (c *console) ownerStore(s *server) string {
 	var st payStore
 	if id := c.TronWatchStore; c.live() && id != "" && !s.j.get("store/"+id, &st) && !c.hasOwner(s, id) {
 		return id
 	}
-	return "st" + hash(token(24))[:16]
+	return newStore()
 }
 
 // firstAdmin creates the account that runs the installation. Where stores are
@@ -124,7 +126,7 @@ func (c *console) ownStore(s *server, principal operator, r *http.Request) (any,
 	if err := c.dropLinks(s, principal); err != nil {
 		return nil, err
 	}
-	if err := s.j.put(userKey(next.Name), membership{User: next, Access: "owner", Platform: true}); err != nil {
+	if err := s.j.put(userKey(next.Name), membership{User: next, Access: "owner", Platform: true, Created: m.Created}); err != nil {
 		return nil, err
 	}
 	id := sessionID(r)
@@ -144,7 +146,34 @@ func (c *console) ownStore(s *server, principal operator, r *http.Request) (any,
 	return nil, s.j.put(securityKey(principal), nil)
 }
 
-var errFactorFirst = bad("factor_setup", "Set up two-factor sign-in in Account before you connect a wallet.")
+var errFactorFirst = bad("factor_setup", "Set up an authenticator or a passkey in Account before you connect a wallet.")
+
+// strongProof refuses a password alone for an account that runs the
+// installation. A passkey counts as both factors, it verifies its user.
+func (c *console) strongProof(s *server, m membership, p proofFields) error {
+	sec := s.security(m.User)
+	if !m.Platform || p.Passkey.ID != "" || len(sec.Factor) > 0 {
+		return nil
+	}
+	if len(sec.Keys) > 0 {
+		return errPasskey
+	}
+	return errFactorFirst
+}
+
+var errPasskey = bad("proof", "Confirm with your passkey.")
+
+// passkeyNeeded closes the way around strongProof: where a passkey is the only
+// second factor of the account that runs the installation, a password alone
+// changes nothing, or it could enrol a factor of its own.
+func (c *console) passkeyNeeded(s *server, a operator, p proofFields) error {
+	m, ok := c.member(s, a.Name)
+	sec := s.security(a)
+	if ok && m.Platform && len(sec.Keys) > 0 && len(sec.Factor) == 0 && p.Passkey.ID == "" {
+		return errPasskey
+	}
+	return nil
+}
 
 // walletProof guards the receiving wallets of an account that also runs the
 // installation: a stolen session or password alone cannot redirect payments.
@@ -152,8 +181,8 @@ func (c *console) walletProof(s *server, m membership, r *http.Request, p proofF
 	if !m.Platform {
 		return nil
 	}
-	if len(s.security(m.User).Factor) == 0 {
-		return errFactorFirst
+	if err := c.strongProof(s, m, p); err != nil {
+		return err
 	}
 	if !c.authMu.TryLock() {
 		return busy
