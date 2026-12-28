@@ -3,8 +3,10 @@ const el=id=>document.getElementById(id);
 const link=location.hash.slice(1);
 // A buyer must see the network. The same 0x address exists on several.
 const live=document.documentElement.dataset.mainnet==="true";
-const nets=live?{TRON:"TRON (TRC20)",Ethereum:"Ethereum (ERC20)",BSC:"BNB Smart Chain (BEP20)"}:
+const nets=live?{TRON:"TRON",Ethereum:"Ethereum",BSC:"BNB Smart Chain"}:
   {Shasta:"TRON · Shasta",Sepolia:"Ethereum · Sepolia","BSC Testnet":"BNB Smart Chain · Testnet"};
+// Wallets and exchanges ask for the token standard. Native coins have none.
+const standard={TRON:"TRC20",Ethereum:"ERC20",BSC:"BEP20"};
 const slow="Transfer found. Ethereum confirms it for good in about 15 minutes. Do not send again.";
 const stamp=t=>new Date(t*1000).toLocaleString();
 let timer, busy=false, bill, offset, checked;
@@ -80,11 +82,15 @@ function render(view){
     Paid:live?"Payment verified. Thank you.":"Payment verified. Your test receipt is ready.",
     Expired:"This invoice has expired. Ask for a new invoice."
   };
-  const net=nets[b.Network], coin=b.Network==="Bitcart";
+  const coin=b.Network==="Bitcart";
+  const net=nets[b.Network]&&nets[b.Network]+(b.Contract&&standard[b.Network]?" ("+standard[b.Network]+")":"");
   if(net && b.Network!=="Shasta")
     messages.Waiting="Send the exact amount once, on "+net+" only. Already sent? Wait. Do not send again.";
+  messages.Waiting+=" The full amount must arrive after all fees.";
+  // A contract that pays out coins leaves no plain transfer behind.
+  if(net && !b.Contract) messages.Waiting+=" Use a normal wallet. Payments from an exchange or a smart contract wallet may need a manual check.";
   if(coin){
-    messages.Waiting="Send the exact amount once. Already sent? Wait. Do not send again.";
+    messages.Waiting="Send the exact amount once. The full amount must arrive after all fees. Already sent? Wait. Do not send again.";
     messages.Monitoring="Payment time is over. We are checking the network. Do not send funds.";
     messages.Received="Payment found. Waiting for network confirmations. Do not send again.";
   }
@@ -140,7 +146,7 @@ async function refresh(offer){
       body:JSON.stringify(offer?{Link:link,Network:offer.Network,Asset:offer.Asset}:{Link:link})});
     if(offer && (r.status===422 || r.status===503)){
       const {error}=await r.json();
-      el("bill-note").textContent=error.code==="no_receiver"?"No address is free for this amount right now. Choose another coin or try again in a few minutes.":error.message;
+      el("bill-note").textContent=error.code==="no_receiver"?"No address is free for this coin right now. Choose another one or try again later.":error.message;
       for(const b of el("choices").querySelectorAll("button")) b.disabled=false;
       return;
     }

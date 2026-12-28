@@ -105,7 +105,7 @@ func (s *server) tronBill(ctx context.Context, id string, rec *payRecord, quote 
 		in.Asset, in.Expected = asset.Wire, quote.Expected
 	}
 	view, err := pool.Apply(ctx, rec.Store, "gateway", in)
-	if err == unknownOrder || err == noReceiver || err == monitorDown {
+	if err == unknownOrder || err == noReceiver || err == amountHeld || err == monitorDown {
 		return nil, nil, err
 	}
 	if err != nil || view == nil || view.Store != rec.Store || view.Mode != net.Name || len(view.Bills) != 1 {
@@ -441,16 +441,30 @@ func (s *server) chooseTron(ctx context.Context, id string, rec *payRecord, st p
 	if !ok {
 		return nil, nil, bad("asset", "This coin has no price right now. Choose the other one.")
 	}
-	quote := &tronQuote{Network: net.Name, Asset: asset, Expected: expected, Rate: rates.coins[asset].FloatString(8), At: s.now().Unix()}
+	if s.sharedNetwork(ctx, st.ID, net.Name) {
+		return nil, nil, monitorDown
+	}
 	before := rec.Tron.Quote
 	terms := *rec.Tron
-	terms.Quote = quote
 	rec.Tron = &terms
-	if err := s.j.put("pay/"+id, *rec); err != nil {
-		return nil, nil, err
+	var snap *poolSnapshot
+	var b *testBill
+	// An unpaid invoice keeps its amount off an address for a day. The next
+	// buyer of the same product then pays a cent more, but at most 2 %.
+	for n := range int64(quoteSteps) {
+		amount, ok := raised(expected, *coin, n)
+		if !ok {
+			break
+		}
+		terms.Quote = &tronQuote{Network: net.Name, Asset: asset, Expected: amount, Rate: rates.coins[asset].FloatString(8), At: s.now().Unix()}
+		if err := s.j.put("pay/"+id, *rec); err != nil {
+			return nil, nil, err
+		}
+		if snap, b, err = s.tronBill(ctx, id, rec, terms.Quote); err != amountHeld {
+			break
+		}
 	}
-	snap, b, err := s.tronBill(ctx, id, rec, quote)
-	if err == noReceiver || err == monitorDown {
+	if err == noReceiver || err == amountHeld || err == monitorDown {
 		// Definite: nothing was reserved.
 		terms.Quote = before
 		if err := s.j.put("pay/"+id, *rec); err != nil {
@@ -458,6 +472,29 @@ func (s *server) chooseTron(ctx context.Context, id string, rec *payRecord, st p
 		}
 	}
 	return snap, b, err
+}
+
+const quoteSteps = 40
+
+// raised adds n steps to a quote. The first step is always allowed.
+func raised(expected string, a payAsset, n int64) (string, bool) {
+	if n == 0 {
+		return expected, true
+	}
+	base, ok := new(big.Rat).SetString(expected)
+	if !ok {
+		return "", false
+	}
+	more := new(big.Rat).Mul(a.step(), big.NewRat(n, 1))
+	if n > 1 && new(big.Rat).Mul(more, big.NewRat(50, 1)).Cmp(base) > 0 {
+		return "", false
+	}
+	places := a.Places
+	if places > 2 {
+		places = 5
+	}
+	out := base.Add(base, more).FloatString(places)
+	return out, watchAmount.MatchString(out)
 }
 
 func (s *server) chooseCoin(ctx context.Context, id string, rec *payRecord, st payStore, coin string) error {

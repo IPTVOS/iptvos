@@ -49,6 +49,9 @@ type server struct {
 	readyMu        sync.Mutex
 	readyAt        time.Time
 	readyNets      map[string]bool // networks that can take a payment now
+	delivering     sync.Map        // stores with webhooks on the way
+	sharedNets     map[string]bool // networks with an address of another one
+	readyFor       time.Duration
 	priceHosts     [2]string
 	funding        [64]sync.RWMutex // acquire before a journal stripe, never after
 	locks          [256]sync.Mutex  // by name; never hold two

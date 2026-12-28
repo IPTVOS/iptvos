@@ -198,7 +198,7 @@ async function loadTronPool(dest) {
       month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"
     });
     const waiting = r => ["Waiting","Monitoring"].includes(r.State);
-    const review = r => !waiting(r) && !["Observed","Expired"].includes(r.State);
+    const review = r => !waiting(r) && !["Observed","Expired","Dust"].includes(r.State);
     const open = count("Available"), pending = count("Pending signature");
     const rightTron = () => (real() ? /^https:\/\/api\.trongrid\.io\/?$/i : /^https:\/\/api\.shasta\.trongrid\.io\/?$/i)
       .test(window.tronWeb?.fullNode?.host || "");
@@ -291,12 +291,12 @@ async function loadTronPool(dest) {
       ${control("enroll",evm() ? "Connect wallet" : "Connect TronLink")}</div>` : "";
     const inventory = slots.map(s => `<div class="watch-receiver"><div class="between">
       <div><strong>Receiver ${s.Number}</strong><small>${esc(s.State)}</small></div>
-      ${s.State === "Available" ? control("pause","Pause",s.Number) : s.State === "Paused" ? control("resume","Resume",s.Number) : ""}
+      ${s.Verified && s.State !== "Paused" ? control("pause","Pause",s.Number) : s.State === "Paused" ? control("resume","Resume",s.Number) : ""}
       </div>${verification(s)}</div>`).join("");
     dest.innerHTML = header + `<div class="pool-columns watch-layout">
       <div>${invoiceList}<section class="card pad"><h2>Payment tracking</h2><small>Latest 200 entries · Each transfer is shown separately.</small>
         <div class="watch-fields"><input type="search" aria-label="Search payments" placeholder="Order or transfer" value="${esc(search)}">
-          <select aria-label="Payment status">${["All","Review","Waiting","Observed","Expired","Flagged"].map(s => `<option ${filter===s?"selected":""}>${s}</option>`).join("")}</select></div>
+          <select aria-label="Payment status">${["All","Review","Waiting","Observed","Expired","Dust","Flagged"].map(s => `<option ${filter===s?"selected":""}>${s}</option>`).join("")}</select></div>
         <div class="watch-list"></div>
       </section></div>
       <div class="watch-controls">${options}<details class="card pad watch-inventory" ${(action==="challenge" || action==="enroll") ? "open" : ""}><summary>Receiving addresses</summary>${enroll}${inventory}</details></div>

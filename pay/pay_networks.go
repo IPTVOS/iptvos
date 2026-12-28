@@ -31,6 +31,14 @@ type payAsset struct {
 	Places   int // decimals of a price, about a cent or less
 }
 
+// step is the smallest change of a quote, when its amount is still held.
+func (a payAsset) step() *big.Rat {
+	if a.Places > 2 {
+		return big.NewRat(1, 100000)
+	}
+	return big.NewRat(1, 100)
+}
+
 const (
 	shasta   = "Shasta"
 	tronMain = "TRON"
@@ -188,11 +196,13 @@ func (c *console) usedOnAnother(ctx context.Context, net *payNetwork, store, act
 func (s *server) readyNetworks(ctx context.Context, store string) map[string]bool {
 	s.readyMu.Lock()
 	defer s.readyMu.Unlock()
-	if now := s.now(); now.Sub(s.readyAt) >= 0 && now.Sub(s.readyAt) < 10*time.Second && s.readyNets != nil {
+	if now := s.now(); now.Sub(s.readyAt) >= 0 && now.Sub(s.readyAt) < s.readyFor && s.readyNets != nil {
 		return s.readyNets
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	// The answer serves the other buyers too, also when this one leaves.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
+	valid := 10 * time.Second
 	out := map[string]bool{}
 	owners := map[string]string{} // address -> EVM network
 	shared := map[string]bool{}
@@ -203,11 +213,12 @@ func (s *server) readyNetworks(ctx context.Context, store string) map[string]boo
 		go func() {
 			defer wg.Done()
 			view, err := s.console.poolOf(name).Apply(ctx, store, "gateway", poolCommand{Action: "view"})
-			if err != nil || view == nil || view.Store != store || view.Mode != name {
-				return
-			}
 			mu.Lock()
 			defer mu.Unlock()
+			if err != nil || view == nil || view.Store != store || view.Mode != name {
+				valid = 2 * time.Second // ask again soon
+				return
+			}
 			for _, slot := range view.Slots {
 				if view.Current && slot.State == "Available" {
 					out[name] = true
@@ -226,8 +237,17 @@ func (s *server) readyNetworks(ctx context.Context, store string) map[string]boo
 		slog.Error("a receiver is used on two networks", "network", name)
 		delete(out, name)
 	}
-	s.readyNets, s.readyAt = out, s.now()
+	s.readyNets, s.sharedNets, s.readyAt, s.readyFor = out, shared, s.now(), valid
 	return out
+}
+
+// sharedNetwork reports whether an address there also receives on another
+// network. Such a network is not offered, and not reserved either.
+func (s *server) sharedNetwork(ctx context.Context, store, name string) bool {
+	s.readyNetworks(ctx, store)
+	s.readyMu.Lock()
+	defer s.readyMu.Unlock()
+	return s.sharedNets[name]
 }
 
 // bitcartCoins are the coins of the store's own Bitcart wallets.

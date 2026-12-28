@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -85,19 +86,41 @@ func sign(secret string, at time.Time, body []byte) string {
 
 // deliver sends what is due. A newer change of the same payment replaces the
 // waiting one: the receiver reads the payment's state itself.
+// deliver sends what is due and waits for it. Each store has its own few
+// connections, so a slow server of one merchant delays nobody else. A store
+// that an earlier pass still serves is left to that pass.
 func (s *server) deliver(ctx context.Context) {
-	sem := make(chan struct{}, 16)
-	var wg sync.WaitGroup
+	type row struct {
+		key string
+		d   delivery
+	}
+	due := map[string][]row{}
 	for _, k := range s.j.list("out/") {
 		var d delivery
-		if !s.j.get(k, &d) || s.now().Before(d.Next) {
+		if s.j.get(k, &d) && !s.now().Before(d.Next) {
+			due[d.Store] = append(due[d.Store], row{k, d})
+		}
+	}
+	var wg sync.WaitGroup
+	for store, rows := range due {
+		if _, busy := s.delivering.LoadOrStore(store, true); busy {
 			continue
 		}
 		wg.Add(1)
-		sem <- struct{}{}
 		go func() {
-			defer func() { <-sem; wg.Done() }()
-			s.send(ctx, k, d)
+			defer wg.Done()
+			defer s.delivering.Delete(store)
+			var mine sync.WaitGroup
+			sem := make(chan struct{}, 8)
+			for _, r := range rows {
+				mine.Add(1)
+				sem <- struct{}{}
+				go func() {
+					defer func() { <-sem; mine.Done() }()
+					s.send(ctx, r.key, r.d)
+				}()
+			}
+			mine.Wait()
 		}()
 	}
 	wg.Wait()
@@ -219,6 +242,10 @@ func public(a netip.Addr) bool {
 func (s *server) run(ctx context.Context) {
 	t := time.NewTicker(10 * time.Second)
 	defer t.Stop()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	// Payments are found while slow webhooks are still being sent.
+	var sweeping atomic.Bool
 	for last := (time.Time{}); ; {
 		select {
 		case <-ctx.Done():
@@ -226,26 +253,40 @@ func (s *server) run(ctx context.Context) {
 		case <-t.C:
 		case <-s.wake:
 		}
-		if s.now().Sub(last) >= time.Minute {
+		if s.now().Sub(last) >= time.Minute && sweeping.CompareAndSwap(false, true) {
 			last = s.now()
-			s.sweep(ctx)
-			s.cleanupClaims()
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				defer sweeping.Store(false)
+				s.sweep(ctx)
+				s.cleanupClaims()
+			}()
 		}
-		s.deliver(ctx)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.deliver(ctx)
+		}()
 	}
 }
 
 func (s *server) sweep(ctx context.Context) {
-	sem := make(chan struct{}, 8)
+	// A slow Bitcart must not delay the payments of the address pools.
+	pool, upstream := make(chan struct{}, 8), make(chan struct{}, 8)
 	var wg sync.WaitGroup
 	for _, k := range s.j.list("pay/") {
 		var rec payRecord
 		if !s.j.get(k, &rec) || rec.Final {
 			continue
 		}
+		sem := upstream
+		if rec.Tron != nil && rec.Tron.Upstream == "" {
+			sem = pool
+		}
 		wg.Add(1)
-		sem <- struct{}{}
 		go func() {
+			sem <- struct{}{}
 			defer func() { <-sem; wg.Done() }()
 			_ = s.refresh(ctx, k[len("pay/"):])
 		}()

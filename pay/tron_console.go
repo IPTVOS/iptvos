@@ -174,7 +174,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		}
 	}
 	view, err := pool.Apply(ctx, st.ID, principal.Name, in)
-	if err == duplicateOrder || err == noReceiver {
+	if err == duplicateOrder || err == noReceiver || err == amountHeld {
 		return nil, err
 	}
 	if err != nil || view == nil || view.Store != st.ID || net.Name != shasta && view.Mode != net.Name || view.Revision < 1 || (in.Action != "view" && view.Revision <= in.Revision) {

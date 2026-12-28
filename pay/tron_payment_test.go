@@ -24,9 +24,13 @@ type paymentPool struct {
 	views   int
 	gone    bool // no process behind the socket
 	address string
+	held    map[string]bool // amounts that no free receiver takes
 }
 
-func (p *paymentPool) Apply(_ context.Context, store, actor string, in poolCommand) (*poolSnapshot, error) {
+func (p *paymentPool) Apply(ctx context.Context, store, actor string, in poolCommand) (*poolSnapshot, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if p.gone {
 		return nil, monitorDown
 	}
@@ -52,6 +56,9 @@ func (p *paymentPool) Apply(_ context.Context, store, actor string, in poolComma
 		}
 		if p.full {
 			return nil, noReceiver
+		}
+		if p.held[in.Expected] {
+			return nil, amountHeld
 		}
 		p.opened++
 		at := p.now().Unix()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -534,5 +535,114 @@ func TestMainNetworksRefuseTestInvoices(t *testing.T) {
 	}
 	if len(pools[tronMain].bills) != 0 {
 		t.Fatal("reserved")
+	}
+}
+
+func TestAbortedRequestHidesNoCoins(t *testing.T) {
+	x, _ := newChoiceRig(t)
+	st := x.s.console.Users[0].Store
+	gone, leave := context.WithCancel(context.Background())
+	leave()
+	if got := x.s.readyNetworks(gone, st); len(got) != 3 {
+		t.Fatal(got)
+	}
+}
+
+func TestReadyAsksAgainSoonAfterAnError(t *testing.T) {
+	x, pools := newChoiceRig(t)
+	st, ctx := x.s.console.Users[0].Store, context.Background()
+	pools["Sepolia"].down = true
+	if got := x.s.readyNetworks(ctx, st); len(got) != 2 {
+		t.Fatal(got)
+	}
+	pools["Sepolia"].down = false
+	x.now = x.now.Add(3 * time.Second)
+	if got := x.s.readyNetworks(ctx, st); len(got) != 3 {
+		t.Fatal(got)
+	}
+}
+
+func TestHeldAmountCostsACentMore(t *testing.T) {
+	x, pools := newChoiceRig(t)
+	x.p.held = map[string]bool{"14.71": true, "14.72": true}
+	id := x.open("A")
+	if b := x.pick(id, shasta, "USDT", 200); b["Expected"] != "14.73" || b["Due"] != "14.73" {
+		t.Fatal(b)
+	}
+	b := x.bill(id)
+	b.State, b.Received, b.Transfers = "Paid", b.Expected, []string{strings.Repeat("a", 64)}
+	x.want(id, "paid", "12.50") // the price itself did not change
+	// At most two per cent, and then the choice is open again.
+	x.p.held = map[string]bool{}
+	for i := range 60 {
+		x.p.held[fmt.Sprintf("%.2f", 14.71+float64(i)/100)] = true
+	}
+	id = x.open("B")
+	x.pick(id, shasta, "USDT", 422)
+	var rec payRecord
+	if x.s.j.get("pay/"+id, &rec); rec.Tron.Quote != nil {
+		t.Fatal(rec.Tron.Quote)
+	}
+	pools["BSC Testnet"].held = map[string]bool{"0.0288": true}
+	if b := x.pick(id, "BSC Testnet", "BNB", 200); b["Expected"] != "0.02881" {
+		t.Fatal(b)
+	}
+	for _, c := range []struct {
+		expected string
+		n        int64
+		want     string
+	}{{"0.02", 1, "0.03"}, {"0.02", 2, ""}, {"5.00", 10, "5.10"}, {"5.00", 11, ""}} {
+		if got, ok := raised(c.expected, payAsset{Places: 2}, c.n); ok != (c.want != "") || ok && got != c.want {
+			t.Fatal(c, got, ok)
+		}
+	}
+}
+
+func TestSharedAddressCannotBeReserved(t *testing.T) {
+	x, pools := newChoiceRig(t)
+	same := "0x" + strings.Repeat("a", 40)
+	pools["Sepolia"].address, pools["BSC Testnet"].address = same, strings.ToUpper(same[:2])+strings.ToUpper(same[2:])
+	id := x.open("A")
+	x.pick(id, "Sepolia", "ETH", 503) // a request that the page would not send
+	if pools["Sepolia"].opened != 0 {
+		t.Fatal("reserved")
+	}
+	x.pick(id, shasta, "TRX", 200)
+}
+
+// The webhook server of one store hangs. Another store must not notice.
+func TestSlowWebhookDelaysOnlyItsStore(t *testing.T) {
+	r := newRig(t)
+	stop := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { <-stop }))
+	defer slow.Close()
+	defer close(stop)
+	told := make(chan bool, 1)
+	quick := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { told <- true }))
+	defer quick.Close()
+	put := func(k string, v any) {
+		if err := r.s.j.put(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("store/a", payStore{ID: "a", Hooks: []webhook{{ID: "h", URL: slow.URL, Secret: "x"}}})
+	put("store/b", payStore{ID: "b", Hooks: []webhook{{ID: "h", URL: quick.URL, Secret: "x"}}})
+	for i := range 100 {
+		put(fmt.Sprint("out/a", i), delivery{Store: "a", Hook: "h", Payment: fmt.Sprint("p", i)})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go r.s.deliver(ctx)
+	time.Sleep(200 * time.Millisecond) // the first store already waits
+	put("out/b", delivery{Store: "b", Hook: "h", Payment: "q"})
+	start := time.Now()
+	r.s.deliver(ctx)
+	select {
+	case <-told:
+	default:
+		t.Fatal("not told")
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatal(d)
 	}
 }
