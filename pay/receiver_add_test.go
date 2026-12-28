@@ -14,6 +14,8 @@ type ledgerPool struct {
 	revision int64
 	slots    []poolReceiver
 	pending  *poolReceiver
+	mute     bool // the next proof counts, but its answer and all later ones are lost
+	silent   bool
 	noise    int // changes by others that are still to come
 	stop     int // refuse once this many receivers are listed
 	seen     []string
@@ -21,6 +23,9 @@ type ledgerPool struct {
 
 func (p *ledgerPool) Apply(_ context.Context, store, _ string, in poolCommand) (*poolSnapshot, error) {
 	p.seen = append(p.seen, in.Action)
+	if p.silent {
+		return nil, io.EOF
+	}
 	defer func() {
 		if p.noise > 0 {
 			p.noise--
@@ -43,6 +48,10 @@ func (p *ledgerPool) Apply(_ context.Context, store, _ string, in poolCommand) (
 			}
 			p.slots = append(p.slots, poolReceiver{Number: in.Slot, Address: p.pending.Address, State: "Available", Verified: true})
 			p.pending = nil
+			if p.mute {
+				p.mute, p.silent = false, true
+				return nil, io.EOF
+			}
 		default:
 			return nil, io.EOF
 		}
@@ -105,16 +114,37 @@ func TestTypedReceivers(t *testing.T) {
 	add("Ethereum", eth.revision, pw, true, 422, typedB) // listed
 	add("BSC", 1, pw, true, 422, typedA)                 // receives on Ethereum
 	add(tronMain, 1, pw, true, 200, typedT)
+	history := x.b.call("overview", nil, 200)["receiverHistory"].([]any)
+	if len(history) != 3 {
+		t.Fatal(history)
+	}
+	for i, want := range []string{typedT, typedB, typedA} {
+		if h := history[i].(map[string]any); h["New"] != want || h["Typed"] != true || h["By"] != "owner" {
+			t.Fatal(i, h)
+		}
+	}
+	// An address that got in while every answer was lost is recorded by the
+	// next view, once.
+	eth.mute = true
+	lost := "0x52908400098527886E0F7030069857D2E4169EE7"
+	add("Ethereum", eth.revision, pw, true, 422, lost)
+	eth.silent = false
+	for range 2 {
+		x.b.call("pool-view", map[string]any{"Action": "view", "Network": "Ethereum"}, 200)
+	}
+	history = x.b.call("overview", nil, 200)["receiverHistory"].([]any)
+	if h := history[0].(map[string]any); len(history) != 4 || h["New"] != lost || h["Found"] != true || h["By"] != "owner" || h["Typed"] != true {
+		t.Fatal(history)
+	}
 	// The browser cannot name the secret or use the other fields.
 	x.b.call("pool-change", map[string]any{"Action": "add", "Network": "BSC", "Revision": 1, "Addresses": []string{typedA}, "Owned": true, "Current": pw, "ProofNonce": "x"}, 422)
 	x.b.call("pool-view", map[string]any{"Action": "view", "Network": "BSC", "Addresses": []string{typedA}}, 422)
 	// A failure half way says so. What was added stays.
-	eth.stop = 3
-	eth.slots = eth.slots[:2]
+	eth.stop = len(eth.slots) + 1
 	// Signing needs the same proof where the money is real.
 	x.b.call("pool-change", map[string]any{"Action": "enroll", "Network": "Ethereum", "Revision": eth.revision, "Candidate": typedB[:41] + "0"}, 422)
 	free := []string{"0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB", "0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb"}
-	if v := add("Ethereum", eth.revision, pw, true, 422, free...); v["error"].(map[string]any)["code"] != "receiver_partial" || len(eth.slots) != 3 {
+	if v := add("Ethereum", eth.revision, pw, true, 422, free...); v["error"].(map[string]any)["code"] != "receiver_partial" || len(eth.slots) != eth.stop {
 		t.Fatal(v, len(eth.slots))
 	}
 }

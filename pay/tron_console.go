@@ -215,7 +215,15 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 				if err := s.j.put(receiverKey(net, slot.Address), nil); err != nil { // signed now
 					return nil, err
 				}
+				if err := s.listedReceivers(st.ID, principal.Name, net, view, slot.Address); err != nil {
+					return nil, err
+				}
 			}
+		}
+	}
+	if c.TronWatchStore == st.ID {
+		if err := s.listedReceivers(st.ID, "", net, view); err != nil {
+			return nil, err
 		}
 	}
 	c.dress(s, net, view)

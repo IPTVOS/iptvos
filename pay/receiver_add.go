@@ -143,6 +143,9 @@ func (c *console) addTyped(s *server, r *http.Request, net *payNetwork, st paySt
 			}
 			return nil, bad("receiver_partial", "Not all addresses were added. Check the list and add the missing ones.")
 		}
+		if err := s.listedReceivers(st.ID, actor, net, next, a); err != nil {
+			return nil, err
+		}
 		view = next
 	}
 	return view, nil

@@ -11,7 +11,7 @@ import (
 )
 
 var errWalletPending = &apiErr{409, "wallet_pending", "Finish the pending wallet change in Wallets before accepting new payments."}
-var errWalletChanged = &apiErr{409, "wallet_changed", "Wallet details changed. Refresh the store and check the fingerprints again."}
+var errWalletChanged = &apiErr{409, "wallet_changed", "Wallet details changed. Refresh the store and check the public keys again."}
 
 func (s *server) paymentGate(id string) *sync.RWMutex {
 	return &s.funding[sha256.Sum256([]byte(id))[0]%64]
@@ -181,7 +181,6 @@ func (c *console) rotateWallet(s *server, owner operator, store string, r *http.
 	if err != nil || !matchesNetwork(in.Coin, key, c.Network == "mainnet") || key == old.Key {
 		return nil, bad("public_only", "Use a different extended public key for this network.")
 	}
-	next := hash(key)[:12]
 	revision := hash(strings.Join([]string{store, old.ID, old.Key, in.Coin, key}, "\x00"))
 	ctx := r.Context()
 	ids, err := s.prepareMove(ctx, st)
@@ -189,9 +188,9 @@ func (c *console) rotateWallet(s *server, owner operator, store string, r *http.
 		return nil, err
 	}
 	if preview {
-		return map[string]string{"old": hash(old.Key)[:12], "next": next, "revision": revision}, nil
+		return map[string]string{"old": old.Key, "next": key, "revision": revision}, nil
 	}
-	if (!recovering && in.Revision != revision) || in.Confirm != next[6:] {
+	if (!recovering && in.Revision != revision) || in.Confirm != key[len(key)-6:] {
 		return nil, errWalletChanged
 	}
 	active := func() bool { return c.sessionActive(s, owner, r) && (st.ID == owner.Store || st.Parent == owner.Store) }
@@ -199,9 +198,9 @@ func (c *console) rotateWallet(s *server, owner operator, store string, r *http.
 		return nil, denied
 	}
 	if recovering {
-		err = s.finishMove(ctx, &st, ids, active)
+		err = s.finishMove(ctx, &st, ids, owner.Name, active)
 	} else {
-		err = s.stageMove(ctx, &st, ids, in.Coin, network, key, active)
+		err = s.stageMove(ctx, &st, ids, in.Coin, network, key, owner.Name, active)
 	}
 	if err != nil {
 		return nil, err
@@ -219,7 +218,7 @@ func (s *server) prepareMove(ctx context.Context, st payStore) ([]string, error)
 	return s.remoteWallets(ctx, st)
 }
 
-func (s *server) stageMove(ctx context.Context, st *payStore, ids []string, coin, network, key string, active func() bool) error {
+func (s *server) stageMove(ctx context.Context, st *payStore, ids []string, coin, network, key, by string, active func() bool) error {
 	if !sameWallets(ids, st.Wallets) {
 		return errWalletChanged
 	}
@@ -233,17 +232,17 @@ func (s *server) stageMove(ctx context.Context, st *payStore, ids []string, coin
 	if !active() {
 		return denied
 	}
-	st.Move = &w
+	st.Move, st.MoveBy = &w, by
 	// Keep the recovery marker durable until the caller commits the verified set.
 	if err := s.j.put("store/"+st.ID, st); err != nil {
 		return err
 	}
-	return s.finishMove(ctx, st, ids, active)
+	return s.finishMove(ctx, st, ids, by, active)
 }
 
 // Roll forward only. A timed-out PATCH may still be in flight. Never clear
 // the marker just because the old wallet set was read back.
-func (s *server) finishMove(ctx context.Context, st *payStore, ids []string, active func() bool) error {
+func (s *server) finishMove(ctx context.Context, st *payStore, ids []string, by string, active func() bool) error {
 	w := *st.Move
 	var check struct {
 		ID, Xpub, Currency string
@@ -252,6 +251,7 @@ func (s *server) finishMove(ctx context.Context, st *payStore, ids []string, act
 	if !upstreamID.MatchString(w.ID) || s.b.do(ctx, http.MethodGet, "/wallets/"+w.ID, nil, &check) != nil || check.Error == nil || *check.Error || check.ID != w.ID || check.Xpub != w.Key || check.Currency != assets[w.Coin+"/"+w.Network].Currency {
 		return errWalletPending
 	}
+	old := st.keyOf(w.Coin, w.Network)
 	ws := append(without(st.Wallets, w.Coin, w.Network), w)
 	if !active() {
 		return denied
@@ -265,6 +265,10 @@ func (s *server) finishMove(ctx context.Context, st *payStore, ids []string, act
 			return errWalletPending
 		}
 	}
-	st.Wallets, st.Move = ws, nil
+	if st.MoveBy != "" {
+		by = st.MoveBy
+	}
+	s.noteReceiver(st, by, w.Coin, old, w.Key)
+	st.Wallets, st.Move, st.MoveBy = ws, nil, ""
 	return nil
 }

@@ -19,7 +19,7 @@ function startRotation(coin) {
     if (data.walletPending.coin === coin)
       confirmRotation(
         coin,
-        current?.fingerprint || "Not linked",
+        current?.key || "",
         data.walletPending.next,
       );
     return;
@@ -31,18 +31,13 @@ function startRotation(coin) {
       "wallet-preview",
       hidden("coin", coin) +
         hidden("store", account().id) +
-        line("Current fingerprint", current.fingerprint) +
+        keyLine("Current public key", current.key) +
         message(
           "Watch-only · " + network,
           "Wait for all open invoices to close. Use a new extended public key you control. Never enter a private key or recovery phrase.",
           "warn",
         ) +
-        field(
-          "New extended public key",
-          "public",
-          "",
-          "required type=password maxlength=111 autocomplete=off spellcheck=false",
-        ),
+        keyInput("New extended public key"),
       "Review change",
     ),
   );
@@ -61,18 +56,18 @@ function confirmRotation(coin, old, next, request = null) {
           : "") +
         line("Store", account().name) +
         line("Network", coin + " · " + network) +
-        line("Current fingerprint", old) +
-        line("New fingerprint", next) +
+        keyLine("Current public key", old) +
+        keyLine("New public key", next) +
         message(
           "Check the receiving account",
-          "New invoices will use the new wallet. Keep the old wallet for earlier payments. Check your first new address before sharing it.",
+          "Compare the new key with the one your wallet shows. New invoices will use the new wallet. Keep the old wallet for earlier payments. Check your first new address before sharing it.",
           "warn",
         ) +
         field(
-          "Last 6 characters of the new fingerprint",
+          "Last 6 characters of the new public key, from your wallet",
           "confirm",
           "",
-          "required minlength=6 maxlength=6 autocomplete=off spellcheck=false",
+          "required minlength=6 maxlength=6 autocomplete=off autocapitalize=off autocorrect=off spellcheck=false",
         ) +
         proof(request ? "replace-wallet" : "recover-wallet"),
       request ? "Change receiving wallet" : "Verify and finish",
@@ -96,7 +91,7 @@ async function rotationSubmit(action, body, currentForm) {
   if (!currentForm()) return;
   if (action === "wallet-preview") {
     const old = account().wallets.find((w) => w.coin === body.coin);
-    if (!old || old.fingerprint !== result.old)
+    if (!old || old.key !== result.old)
       throw Error("Refresh Wallets to see the latest receiving account.");
     confirmRotation(body.coin, result.old, result.next, {
       public: body.public,
@@ -107,6 +102,25 @@ async function rotationSubmit(action, body, currentForm) {
   dialog.close();
   await refresh();
   toast("Wallet updated. Verify the first new checkout address.");
+}
+
+function receiverHistory() {
+  const rows = data.receiverHistory;
+  if (!rows) return "";
+  const title = r => !r.Old ? "Added" : r.New ? "Changed" : "Removed";
+  return `<section class="card pad receiver-history"><h2>Change history</h2><p class="hint">Changes of public keys and receiving addresses, newest first, up to 100. If you do not recognize one, stop taking payments and check your account.</p>${rows.length ? rows.map(r =>
+    `<article><div class="between"><strong>${esc(poolChains[r.Coin]?.title || (r.Coin === "BTC" ? "Bitcoin" : r.Coin === "LTC" ? "Litecoin" : r.Coin))} · ${title(r)}</strong><small>${esc(stamp(r.At))} · ${esc(r.By || (r.Found ? "Person not recorded" : "API"))}${r.Typed ? " · Entered by hand" : ""}${r.Found ? " · Already listed at this time" : ""}</small></div>${r.Old ? keyLine(r.New ? "Before" : "Removed", r.Old) : ""}${r.New ? keyLine(r.Old ? "After" : poolChains[r.Coin] ? "Address" : "Public key", r.New) : ""}</article>`).join("") : "<p>No changes recorded yet.</p>"}</section>`;
+}
+
+async function syncHistory(store) {
+  const scope = data;
+  try {
+    const next = await api("overview", {}, store);
+    if (scope !== data) return;
+    data.receiverHistory = next.receiverHistory;
+    const old = $(".receiver-history");
+    if (old) old.outerHTML = receiverHistory();
+  } catch { /* the next refresh shows it */ }
 }
 
 function watchBalances(slots, when) {
@@ -726,6 +740,7 @@ async function loadTronPool(dest, only) {
       dest.querySelector("[data-pool]").onclick = () => run();
     } finally {
       if (form) form.querySelector("button").disabled = false;
+      if (["add","prove"].includes(input?.Action)) syncHistory(store);
       busy = false;
       dest.removeAttribute("aria-busy");
     }

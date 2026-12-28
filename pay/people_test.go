@@ -40,6 +40,13 @@ func TestTeamBoundaries(t *testing.T) {
 	if view["access"] != "viewer" || view["people"] != nil || view["settings"] != nil || view["templates"] != nil {
 		t.Fatal("viewer scope")
 	}
+	// Only the owner reads public keys and their history.
+	if raw, _ := json.Marshal(view); bytes.Contains(raw, []byte(zpub)) || view["receiverHistory"] != nil {
+		t.Fatal("viewer reads the public key")
+	}
+	if !bytes.Contains(shared, []byte(zpub)) {
+		t.Fatal("owner cannot read the public key")
+	}
 	for _, op := range []string{"wallet", "setup", "suspend-user", "invite", "create", "add-store", "balances", "approve-app", "register-app", "delete-app", "upload", "remove-file", "file-link", "revoke-download", "register", "rate-sources", "smtp", "buyer-preferences", "preview-template", "api-key", "refund", "webhook", "password-reset"} {
 		member.call(op, nil, 404)
 	}
@@ -64,6 +71,9 @@ func TestTeamBoundaries(t *testing.T) {
 	r.s.console.Users = append(r.s.console.Users, operator{"ops", hash(code), "admin", ""})
 	admin.call("login", map[string]string{"name": "ops", "code": code}, 200)
 	admin.call("password", map[string]string{"current": code, "new": adminPassword}, 204)
+	if raw, _ := json.Marshal(admin.call("overview", nil, 200)); bytes.Contains(raw, []byte(zpub)) {
+		t.Fatal("administrator reads the key of a store")
+	}
 	stop := map[string]string{"current": adminPassword, "name": "reader"}
 	admin.call("suspend-user", stop, 204)
 	b.call("resume-user", map[string]string{"name": "reader", "current": pw}, 204)

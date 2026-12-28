@@ -508,10 +508,15 @@ uses the same invoice checks and interruption recovery as replacement.
 
 In **Wallets**, an owner with a password can choose **Change wallet** for
 BTC or LTC. Use a dedicated watch-only extended public key. Review the store,
-network and both fingerprints, then type the last six characters of the new
-fingerprint, the current password and any required second factor. The
-fingerprint here is the first 12 hex characters of SHA-256 of the public key
-text. It is not a BIP32 master fingerprint or proof of ownership.
+network and both public keys. Compare the whole new key with the wallet, then
+type its last six characters, the current password and any required second
+factor. The key does not prove who owns the wallet.
+
+Owners see their public keys in full, and **Change history** lists every
+change with the old and new value. Team members and administrators do not see
+them in the console. The history is part of the store record. A version older
+than this feature drops it on the next change of that store, so keep a copy of
+the journal before going back to one.
 
 11Pay checks the store's local orders and Bitcart's filtered invoice list.
 Retry interrupted requests with their original references. An unresolved

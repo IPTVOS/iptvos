@@ -650,7 +650,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		}
 		req := forward(map[string]string{"Coin": in.Coin, "Network": network, "Key": in.Public})
 
-		_, err := s.saveWallet(req, &st, func() bool { return c.sessionActive(s, principal, r) })
+		_, err := s.saveWallet(req, &st, principal.Name, func() bool { return c.sessionActive(s, principal, r) })
 		return nil, err
 	}
 	return nil, errNotFound

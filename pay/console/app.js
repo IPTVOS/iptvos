@@ -72,6 +72,21 @@ const message = (title, text, type = "") =>
   `<div class="msg ${type}">${icon("info")}<div><strong>${esc(title)}</strong><p>${esc(text)}</p></div></div>`;
 const line = (name, value) =>
   `<div class="between line"><span class="muted">${name}</span><strong>${esc(value)}</strong></div>`;
+// A public key in full, so it can be compared with the wallet.
+const keyLine = (name, value) =>
+  `<div class="key-line"><div class="between"><span class="muted">${name}</span>${value ? `<button type="button" class="link" data-copy-text="${esc(value)}">Copy</button>` : ""}</div><code>${esc(value || "—")}</code></div>`;
+const keyInput = (label, placeholder = "") =>
+  `<label>${label}<textarea class="key-input" name="public" rows="3" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="140" placeholder="${placeholder}"></textarea></label>`;
+document.addEventListener("click", async (e) => {
+  const copy = e.target.closest?.("[data-copy-text]");
+  if (!copy) return;
+  try {
+    await navigator.clipboard.writeText(copy.dataset.copyText);
+    toast("Copied");
+  } catch {
+    toast("Select the text to copy it.");
+  }
+});
 const account = () => data.stores[0],
   admin = () => data.role === "admin";
 let activeStore = "",
@@ -311,9 +326,9 @@ function wallets() {
   ]
     .map((c) => {
       const existing = account().wallets.find((w) => w.coin === c);
-      return `<section class="card pad"><div class="between"><div class="row"><span class="coin ${c}">${c === "BTC" ? "₿" : "Ł"}</span><h2>${c === "BTC" ? "Bitcoin" : "Litecoin"}</h2></div>${pill(existing ? "active" : "not linked")}</div>${line("Network", c + " " + network)}${line("Key fingerprint", existing?.fingerprint || "—")}<div class="actions">${existing || data.walletPending?.coin === c ? rotationAction(c) : data.walletPending ? "Wallet change pending" : account().paused ? "Store paused" : button("add", "Connect " + c + " wallet", "btn", c)}</div></section>`;
+      return `<section class="card pad"><div class="between"><div class="row"><span class="coin ${c}">${c === "BTC" ? "₿" : "Ł"}</span><h2>${c === "BTC" ? "Bitcoin" : "Litecoin"}</h2></div>${pill(existing ? "active" : "not linked")}</div>${line("Network", c + " " + network)}${keyLine("Public key", existing?.key)}<div class="actions">${existing || data.walletPending?.coin === c ? rotationAction(c) : data.walletPending ? "Wallet change pending" : account().paused ? "Store paused" : button("add", "Connect " + c + " wallet", "btn", c)}</div></section>`;
     })
-    .join("")}${poolCards()}</div><div id="wallet-pool"></div>${live ? message("Connect a dedicated wallet you control", "Use a fresh account for each network. An extended public key reveals address history. Never enter a recovery phrase or private key. Verify the first checkout address in your receiving wallet before paying.", "warn") : message("Only connect a test wallet you control", "Use an extended public key from a dedicated testnet wallet. It reveals address history. Never use a mainnet wallet, recovery phrase or private key.", "warn")}`;
+    .join("")}${poolCards()}</div><div id="wallet-pool"></div>${receiverHistory()}${live ? message("Connect a dedicated wallet you control", "Use a fresh account for each network. An extended public key reveals address history. Never enter a recovery phrase or private key. Verify the first checkout address in your receiving wallet before paying.", "warn") : message("Only connect a test wallet you control", "Use an extended public key from a dedicated testnet wallet. It reveals address history. Never use a mainnet wallet, recovery phrase or private key.", "warn")}`;
 }
 function setup() {
   document.title = "Create store · 11Pay Mainnet";
@@ -551,7 +566,7 @@ document.addEventListener("click", async (e) => {
           "Connect " + esc(id) + " wallet",
           `<form id="wallet"><input type="hidden" name="coin" value="${esc(id)}">
  ${live ? message("Watch-only wallet", "Use a dedicated mainnet account for " + esc(id) + ". Check the coin and account carefully. Never enter a private key or seed phrase.", "warn") : message("Watch-only wallet", "Only enter an extended public key for a testnet wallet you own. Never enter a private key or seed phrase.", "warn")}
- <label>${network} public key<input type="password" name="public" autocomplete="off" spellcheck="false" maxlength="111" placeholder="${live ? (id === "BTC" ? "xpub… / ypub… / zpub…" : "Litecoin extended public key") : "tpub… / upub… / vpub…"}" required></label>
+ ${keyInput(network + " public key", live ? (id === "BTC" ? "xpub… / ypub… / zpub…" : "Litecoin extended public key") : "tpub… / upub… / vpub…")}
  <label class="row"><input type="checkbox" class="check" required> I control this ${network.toLowerCase()} wallet.</label>
  ${data.platform ? proof("wallet") : ""}
  <button class="btn primary">Connect wallet</button></form>`,
@@ -593,6 +608,7 @@ document.addEventListener("submit", async (e) => {
       delete body.current;
       delete body.otp;
     }
+    if (typeof body.public === "string") body.public = body.public.replace(/\s+/g, "");
     if (
       ["wallet", "wallet-preview", "replace-wallet"].includes(action) &&
       !keyPattern(body.coin).test(body.public)
@@ -641,7 +657,7 @@ document.addEventListener("submit", async (e) => {
     }
     dialog.close();
     if (action === "create") details(result);
-    else toast(action === "pause" ? "Store updated" : "Wallet connected");
+    else toast(action === "pause" ? "Store updated" : "Wallet connected. Compare the public key with your wallet.");
     await refresh();
   } catch (e) {
     if (currentForm()) error(e);

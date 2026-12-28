@@ -104,10 +104,10 @@ func TestConsoleAccess(t *testing.T) {
 	invoice["amount"] = "3.00"
 	request("create", invoice, 409)
 	request("invoice", f, 200)
-	if v := request("overview", nil, 200); strings.Contains(v, "tpub") || strings.Contains(v, "ipw_") || !strings.Contains(v, "example") {
+	if v := request("overview", nil, 200); !strings.Contains(v, "tpub") || strings.Contains(v, "ipw_") || !strings.Contains(v, "example") {
 		t.Fatal("unsafe overview")
 	}
-	if v := login("other", c); strings.Contains(v, "example") || strings.Contains(v, `"locale":"de-DE"`) {
+	if v := login("other", c); strings.Contains(v, "tpub") || strings.Contains(v, "example") || strings.Contains(v, `"locale":"de-DE"`) {
 		t.Fatal("cross-store row")
 	}
 	request("invoice", f, 404)

@@ -182,8 +182,9 @@ func (c *console) workspace(s *server, a, principal operator) map[string]any {
 	}
 	view["rotationEnabled"] = c.WalletRotation || st.Move != nil
 	if st.Move != nil {
-		view["walletPending"] = map[string]string{"coin": st.Move.Coin, "next": hash(st.Move.Key)[:12]}
+		view["walletPending"] = map[string]string{"coin": st.Move.Coin, "next": st.Move.Key}
 	}
+	receiverView(view, st)
 	owner := principal.Store
 	managed := []map[string]string{}
 	for _, k := range s.j.list("store/") {

@@ -76,6 +76,7 @@ type webhook struct {
 
 type payStore struct {
 	Move         *wallet      `json:"pending_wallet,omitempty"`
+	MoveBy       string       `json:"pending_wallet_by,omitempty"` // who started it
 	Assets       []storeAsset `json:"assets,omitempty"`
 	Buyer        buyerPolicy
 	Claims       map[string]claim `json:"claims,omitempty"`
@@ -86,18 +87,19 @@ type payStore struct {
 	Products     []catalogItem    `json:"products,omitempty"`
 	Refunds      []refundRecord   `json:"refunds,omitempty"`
 
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	Currency string    `json:"currency"`
-	Ref      string    `json:"ref,omitempty"` // the subscription or panel it was made for
-	KeyHash  string    `json:"key_hash"`
-	Owner    string    `json:"wallet_key_hash"`      // hash of the key that may change wallets
-	Bitcart  string    `json:"bitcart_id,omitempty"` // made with the first wallet
-	Wallets  []wallet  `json:"wallets"`
-	Hooks    []webhook `json:"webhooks"`
-	Paused   bool      `json:"paused,omitempty"`
-	Created  time.Time `json:"created"`
-	CoinsOff []string  `json:"coins_off,omitempty"` // "network/coin" that buyers cannot choose
+	ID        string           `json:"id"`
+	Name      string           `json:"name"`
+	Currency  string           `json:"currency"`
+	Ref       string           `json:"ref,omitempty"` // the subscription or panel it was made for
+	KeyHash   string           `json:"key_hash"`
+	Owner     string           `json:"wallet_key_hash"`      // hash of the key that may change wallets
+	Bitcart   string           `json:"bitcart_id,omitempty"` // made with the first wallet
+	Wallets   []wallet         `json:"wallets"`
+	Hooks     []webhook        `json:"webhooks"`
+	Paused    bool             `json:"paused,omitempty"`
+	Created   time.Time        `json:"created"`
+	CoinsOff  []string         `json:"coins_off,omitempty"` // "network/coin" that buyers cannot choose
+	Receivers []receiverChange `json:"receiver_history,omitempty"`
 }
 
 type pairing struct {
@@ -446,10 +448,10 @@ func (s *server) newWalletKey(r *http.Request) (any, error) {
 // ---- wallets
 
 func (s *server) putWallet(r *http.Request, st *payStore) (any, error) {
-	return s.saveWallet(r, st, nil)
+	return s.saveWallet(r, st, "", nil)
 }
 
-func (s *server) saveWallet(r *http.Request, st *payStore, sessionActive func() bool) (any, error) {
+func (s *server) saveWallet(r *http.Request, st *payStore, by string, sessionActive func() bool) (any, error) {
 	addOnly := sessionActive != nil
 	owner := st.Owner
 	var in struct{ Coin, Network, Key string }
@@ -508,7 +510,7 @@ func (s *server) saveWallet(r *http.Request, st *payStore, sessionActive func() 
 			if err != nil {
 				return err
 			}
-			if err := s.stageMove(r.Context(), st, ids, in.Coin, in.Network, key, active); err != nil {
+			if err := s.stageMove(r.Context(), st, ids, in.Coin, in.Network, key, by, active); err != nil {
 				return err
 			}
 			out = s.view(st)
@@ -523,10 +525,12 @@ func (s *server) saveWallet(r *http.Request, st *payStore, sessionActive func() 
 		}
 		// The old wallet leaves the store but stays in Bitcart: payments
 		// opened with it are still watched.
+		old := st.keyOf(in.Coin, in.Network)
 		next := append(without(st.Wallets, in.Coin, in.Network), w)
 		if err := s.setWallets(r.Context(), st, next); err != nil {
 			return err
 		}
+		s.noteReceiver(st, by, in.Coin, old, key)
 		out = s.view(st)
 		return nil
 	})
@@ -619,7 +623,12 @@ func (s *server) dropWallet(r *http.Request, st *payStore) (any, error) {
 		if st.ID == s.collector && len(next) == 0 {
 			return bad("collector_wallet", "Keep at least one receiving wallet on the hosted billing store.")
 		}
-		return s.setWallets(r.Context(), st, next)
+		coin, old := r.PathValue("coin"), st.keyOf(r.PathValue("coin"), r.PathValue("network"))
+		if err := s.setWallets(r.Context(), st, next); err != nil {
+			return err
+		}
+		s.noteReceiver(st, "", coin, old, "")
+		return nil
 	})
 }
 

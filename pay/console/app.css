@@ -1470,3 +1470,9 @@ table.recovery-counts {
   .coin-switches legend { float: none; width: 100%; margin-bottom: 8px; }
   .coin-switches + .hint { min-height: 0; }
 }
+.key-line { padding: 13px 0; border-bottom: 1px solid var(--line); }
+.key-line code { display: block; margin-top: 6px; overflow-wrap: anywhere; font-family: ui-monospace, monospace; font-size: 13px; line-height: 1.5; }
+.key-input { font-family: ui-monospace, monospace; font-size: 14px; overflow-wrap: anywhere; }
+.receiver-history { margin-top: 20px; }
+.receiver-history article { padding: 16px 0 0; }
+.receiver-history article .between { flex-wrap: wrap; gap: 4px 16px; }
