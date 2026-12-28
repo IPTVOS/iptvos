@@ -217,6 +217,13 @@ const emailField = () =>
     "required type=email autocomplete=email maxlength=254",
   );
 async function linkScreen() {
+  const first = location.hash.match(/^#setup=([A-Za-z0-9_-]{20,256})$/);
+  if (first) {
+    history.replaceState(null, "", location.pathname);
+    setupCode = first[1];
+    if (!data) await showAccess();
+    return true;
+  }
   const match = location.hash.match(
     /^#(join|signup|recover|verify-email)=([A-Za-z0-9_-]{43})$/,
   );
@@ -293,6 +300,47 @@ async function linkScreen() {
   modal(title, submit(action, body, title));
   return true;
 }
+const newLogin = () =>
+  field(
+    "Username",
+    "name",
+    "",
+    "required autocomplete=username minlength=3 maxlength=48",
+  ) +
+  field(
+    "Password",
+    "password",
+    "",
+    "type=password required autocomplete=new-password minlength=12 maxlength=256",
+  ) +
+  field(
+    "Repeat password",
+    "repeat",
+    "",
+    "type=password required autocomplete=new-password minlength=12 maxlength=256",
+  );
+let setupCode = "";
+function firstSetup(owner) {
+  const title = owner ? "Create your store account" : "Create the admin account";
+  document.title = title + " · 11Pay";
+  root.innerHTML = `<main class="setup">
+    <div class="between">${logo}${badge}</div>
+    <section class="card pad">
+      <div class="eyebrow">First setup · ${owner ? 2 : 1} of 2</div>
+      <h1>${title}</h1>
+      <p>${owner ? "You use this account every day for wallets, invoices and payments. Choose another username than for the admin." : "The admin account manages this installation, its users and its backups. It cannot change wallets or create invoices."}</p>
+      <form id="${owner ? "accept" : "first-admin"}">
+        ${owner ? hidden("token", owner) : field("Setup code", "code", setupCode, "type=password required autocomplete=off maxlength=256")}
+        ${newLogin()}
+        ${message("Use a password manager", "At least 12 characters. There is no password reset by email yet. Set up two-factor sign-in in Account afterwards.")}
+        <p role="alert" class="error"></p>
+        <button class="btn primary">${owner ? "Create store account" : "Create admin account"} ${icon("right")}</button>
+      </form>
+    </section>
+  </main>`;
+  if (owner) setupCode = "";
+  $(setupCode || owner ? "form [name=name]" : "form [name=code]")?.focus();
+}
 async function showAccess() {
   const dest = $("#access-options");
   if (!dest) return;
@@ -300,6 +348,9 @@ async function showAccess() {
     dest.innerHTML = button("passkey-login", "Use passkey");
   const opts = await api("access-options");
   if (!dest.isConnected) return;
+  if (opts.setup) return firstSetup();
+  const hint = $("#login .hint");
+  if (hint) hint.hidden = !opts.codes;
   dest.insertAdjacentHTML(
     "beforeend",
     (opts.recovery ? button("recover", "Forgot password?", "link") : "") +
@@ -314,6 +365,7 @@ async function accessSubmit(action, body, current) {
     "resume-user",
     "cancel-invite",
     "accept",
+    "first-admin",
     "recover",
     "signup",
     "finish-recover",
@@ -332,6 +384,10 @@ async function accessSubmit(action, body, current) {
   if (action === "payment-alerts") body.enabled = body.enabled === "on";
   const result = await api(action, body);
   if (!current()) return true;
+  if (action === "first-admin" && result.owner) {
+    firstSetup(result.owner);
+    return true;
+  }
   if (action === "passkey-add") {
     const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(
       result.options.publicKey,
@@ -361,6 +417,7 @@ async function accessSubmit(action, body, current) {
   }
   if (
     action === "accept" ||
+    action === "first-admin" ||
     action.startsWith("finish-") ||
     action === "passkey-remove"
   ) {

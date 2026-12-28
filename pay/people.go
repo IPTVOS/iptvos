@@ -167,7 +167,7 @@ func (c *console) managePeople(s *server, a, principal operator, r *http.Request
 			if in.Access != "owner" || !c.AllowSetup || c.Network != "mainnet" {
 				return nil, errNotFound
 			}
-			store = "st" + hash(token(24))[:16]
+			store = c.ownerStore(s)
 		} else {
 			var st payStore
 			if !teamAccess(in.Access) || !s.j.get("store/"+store, &st) || st.Paused {
@@ -291,7 +291,7 @@ func (c *console) accept(s *server, r *http.Request) (any, error) {
 	var st payStore
 	exists := s.j.get("store/"+inv.Store, &st)
 	if inv.Access == "owner" {
-		if exists || !c.AllowSetup || c.Network != "mainnet" {
+		if exists || !c.AllowSetup || c.Network != "mainnet" || c.hasOwner(s, inv.Store) {
 			return nil, errNotFound
 		}
 	} else if !exists || st.Paused || !teamAccess(inv.Access) {
@@ -311,6 +311,9 @@ func (c *console) createMember(s *server, name, password string, inv invitation,
 		return bad("limit", "Account limit reached.")
 	}
 	a := operator{Name: name, Role: "merchant", Store: inv.Store, Digest: hash(token(32))}
+	if inv.Access == "admin" {
+		a.Role = "admin"
+	}
 	sec := accountSecurity{Email: email}
 	if err := setPassword(&sec, a, password); err != nil {
 		return err
@@ -319,8 +322,10 @@ func (c *console) createMember(s *server, name, password string, inv invitation,
 		return err
 	}
 	// Fail closed on a partial write. No invitation can grant two accounts.
-	if err := s.j.put(consume, nil); err != nil {
-		return err
+	if consume != "" {
+		if err := s.j.put(consume, nil); err != nil {
+			return err
+		}
 	}
 	if err := s.j.put(userKey(name), membership{User: a, Access: inv.Access}); err != nil {
 		return err

@@ -60,6 +60,7 @@ type console struct {
 	AllowSetup bool
 	Origin     string
 	Users      []operator
+	Setup      string // digest of the code that creates the first administrator
 	mu         sync.Mutex
 	sessions   map[string]consoleSession
 	window     time.Time
@@ -107,6 +108,8 @@ func configuredConsole(dir string, live bool, cfg config) (*console, error) {
 	return c, nil
 }
 
+var digestRe = regexp.MustCompile("^[0-9a-f]{64}$")
+
 func loadConsole(file string) (*console, error) {
 	b, err := os.ReadFile(file)
 	if errors.Is(err, os.ErrNotExist) {
@@ -117,7 +120,7 @@ func loadConsole(file string) (*console, error) {
 	}
 	var c console
 	invalid := errors.New("invalid console configuration")
-	if json.Unmarshal(b, &c) != nil || len(c.Users) == 0 {
+	if json.Unmarshal(b, &c) != nil || (len(c.Users) == 0) != digestRe.MatchString(c.Setup) || len(c.Users) > 0 && c.Setup != "" {
 		return nil, invalid
 	}
 	u, err := url.Parse(c.Origin)
@@ -126,7 +129,7 @@ func loadConsole(file string) (*console, error) {
 	}
 	names := map[string]bool{}
 	for _, a := range c.Users {
-		if a.Name == "" || names[strings.ToLower(a.Name)] || !regexp.MustCompile("^[0-9a-f]{64}$").MatchString(a.Digest) || names[a.Digest] {
+		if a.Name == "" || names[strings.ToLower(a.Name)] || !digestRe.MatchString(a.Digest) || names[a.Digest] {
 			return nil, invalid
 		}
 		names[strings.ToLower(a.Name)] = true
@@ -229,7 +232,7 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 	case "buyer-quote", "buyer-confirm":
 		return s.buyer(r)
 	case "access-options":
-		return map[string]bool{"signup": c.registration(), "recovery": c.mail != nil}, nil
+		return map[string]bool{"signup": c.registration(), "recovery": c.mail != nil, "setup": c.setupOpen(s), "codes": len(c.Users) > 0}, nil
 	case "link-details":
 		var in struct{ Token string }
 		if err := decodeConsole(r, &in); err != nil {
@@ -248,6 +251,8 @@ func (c *console) request(s *server, w http.ResponseWriter, r *http.Request) (ou
 		return c.mailRequest(s, r, operator{})
 	case "finish-signup", "finish-recover", "finish-verify-email":
 		return c.mailFinish(s, r)
+	case "first-admin":
+		return c.firstAdmin(s, r)
 	case "accept":
 		return c.accept(s, r)
 	case "passkey-options", "passkey-login":

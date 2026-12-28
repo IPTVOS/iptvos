@@ -377,7 +377,7 @@ function details(v) {
 function error(e) {
   const label = dialog.open
     ? $("#dialog .error")
-    : $("#login .error, #setup .error");
+    : $("#login .error, .setup .error");
   if (label) label.textContent = e.message;
   else toast(e.message);
 }
