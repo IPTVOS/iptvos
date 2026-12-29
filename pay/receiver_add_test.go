@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,8 +18,9 @@ type ledgerPool struct {
 	pending  *poolReceiver
 	mute     bool // the next proof counts, but its answer and all later ones are lost
 	silent   bool
-	noise    int // changes by others that are still to come
-	stop     int // refuse once this many receivers are listed
+	noise    int  // changes by others that are still to come
+	busy     bool // a payment window is still open
+	stop     int  // refuse once this many receivers are listed
 	seen     []string
 }
 
@@ -54,11 +56,25 @@ func (p *ledgerPool) Apply(_ context.Context, store, _ string, in poolCommand) (
 				return nil, io.EOF
 			}
 		case "pause", "resume":
-			i := in.Slot - 1
-			if i < 0 || i >= len(p.slots) || (p.slots[i].State == "Paused") == (in.Action == "pause") {
+			i := slices.IndexFunc(p.slots, func(s poolReceiver) bool { return s.Number == in.Slot })
+			if i < 0 || (p.slots[i].State == "Paused") == (in.Action == "pause") {
 				return nil, io.EOF
 			}
 			p.slots[i].State = map[string]string{"pause": "Paused", "resume": "Available"}[in.Action]
+		case "remove":
+			i := slices.IndexFunc(p.slots, func(s poolReceiver) bool { return s.Number == in.Slot && s.State == "Paused" })
+			if i < 0 {
+				return nil, io.EOF
+			}
+			if p.busy {
+				return nil, receiverBusy
+			}
+			p.slots = slices.Delete(p.slots, i, i+1)
+			if p.mute {
+				p.mute, p.silent = false, true
+				p.revision++
+				return nil, io.EOF
+			}
 		default:
 			return nil, io.EOF
 		}
@@ -153,6 +169,40 @@ func TestTypedReceivers(t *testing.T) {
 	free := []string{"0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB", "0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb"}
 	if v := add("Ethereum", eth.revision, pw, true, 422, free...); v["error"].(map[string]any)["code"] != "receiver_partial" || len(eth.slots) != eth.stop {
 		t.Fatal(v, len(eth.slots))
+	}
+	// The monitor deleted two addresses, but the answers were lost and nobody
+	// tried again. Added later, typed or signed, they are not in the archive.
+	eth.stop = 0
+	for _, address := range []string{typedA, typedB} {
+		x.b.call("address", map[string]any{"Action": "archive", "Network": "Ethereum", "Address": address, "Note": "old"}, 200)
+	}
+	eth.slots = eth.slots[2:]
+	add("Ethereum", eth.revision, "wrong password", true, 422, typedA)
+	stored := func(address string) (bool, []string) {
+		var st payStore
+		x.s.j.get("store/"+id, &st)
+		var events []string
+		for _, r := range st.Receivers {
+			if r.New == address {
+				events = append(events, r.Event+r.Note)
+			}
+		}
+		return st.archived(networkNamed("Ethereum"), address), events
+	}
+	if archived, _ := stored(typedA); !archived {
+		t.Fatal("changed without a proof")
+	}
+	eth.slots = append([]poolReceiver{}, eth.slots...)
+	for i := range eth.slots {
+		eth.slots[i].Number = i + 1
+	}
+	add("Ethereum", eth.revision, pw, true, 200, typedA)
+	if archived, events := stored(typedA); archived || strings.Join(events, " ") != " archivedold deletedold " {
+		t.Fatalf("%v %q", archived, events)
+	}
+	x.b.call("pool-change", map[string]any{"Action": "enroll", "Network": "Ethereum", "Revision": eth.revision, "Candidate": typedB, "Current": pw}, 200)
+	if archived, events := stored(typedB); archived || strings.Join(events, " ") != " archivedold deletedold" {
+		t.Fatalf("%v %q", archived, events)
 	}
 }
 

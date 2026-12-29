@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -50,8 +51,15 @@ type poolReceiver struct {
 	Balance                     *receiverBalance
 	State, Order, Asset, Amount string
 	Uses                        int
-	Typed                       bool `json:",omitempty"` // entered by the owner, not signed
+	Received                    []receiverTotal `json:",omitempty"`
+	Typed                       bool            `json:",omitempty"` // entered by the owner, not signed
 	Info                        addressInfo
+}
+
+// What a receiver got since it was added. Display only.
+type receiverTotal struct {
+	Asset, Amount string
+	Last          int64
 }
 
 // Display-only Shasta account balances, never evidence of a payment.
@@ -128,7 +136,7 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	case "enroll":
 		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot == 0 && net.address(in.Candidate)
 	case "challenge", "prove":
-		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot > 0 && in.Slot <= 64
+		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot > 0 && in.Slot <= 4096
 	case "windows":
 		valid = c.TronWatchStore == st.ID && in.Revision > 0 && in.Case == "" && in.Slot == 0 && in.Minutes >= 5 && in.Minutes <= 1440 && in.Grace >= 1 && in.Grace <= 1440
 	case "track", "invoice", "quickInvoice":
@@ -178,19 +186,21 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	if in.Action == "enroll" && latest.archived(net, in.Candidate) {
-		return nil, archivedAddress
-	}
-	if in.Action == "resume" || in.Action == "challenge" || in.Action == "prove" {
+	unfinished := false
+	if in.Action == "resume" || in.Action == "challenge" || in.Action == "prove" || in.Action == "enroll" {
 		// An archived address takes no payments until the owner restores it.
 		fresh, err := pool.Apply(ctx, st.ID, principal.Name, poolCommand{Action: "view"})
 		if err != nil || fresh == nil || fresh.Store != st.ID {
 			return nil, bad("pool_changed", "Pool unavailable or changed. Refresh and check the latest state.")
 		}
 		for _, slot := range fresh.Slots {
-			if slot.Number == in.Slot && latest.archived(net, slot.Address) {
+			asked := slot.Number == in.Slot || in.Action == "enroll" && strings.EqualFold(slot.Address, in.Candidate)
+			if asked && slot.State != "Pending signature" && latest.archived(net, slot.Address) {
 				return nil, archivedAddress
 			}
+		}
+		if in.Action == "enroll" {
+			unfinished = latest.archived(net, in.Candidate)
 		}
 	}
 	if in.Action == "enroll" {
@@ -199,6 +209,11 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 		}
 		if err := c.receiverProof(s, m, net, r, proofFields{request.Current, request.OTP, request.Passkey}); err != nil {
 			return nil, err
+		}
+		if unfinished {
+			if err := s.finishDelete(st.ID, principal.Name, net, in.Candidate); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if in.Action == "prove" {

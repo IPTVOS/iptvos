@@ -15,7 +15,7 @@ type receiverChange struct {
 	Old, New string `json:",omitempty"`
 	Typed    bool   `json:",omitempty"` // entered by the owner, not signed
 	Found    bool   `json:",omitempty"` // seen in the list later, At is not when it was added
-	Event    string `json:",omitempty"` // archived or restored, New is the address
+	Event    string `json:",omitempty"` // archived, restored or deleted, New is the address
 	Note     string `json:",omitempty"` // what the owner wrote when archiving it
 }
 
@@ -45,7 +45,7 @@ func (s *server) listedReceivers(store, by string, net *payNetwork, view *poolSn
 	known := map[string]bool{}
 	for _, r := range st.Receivers {
 		if r.Coin == net.Name {
-			known[strings.ToLower(r.New)] = true
+			known[strings.ToLower(r.New)] = r.Event != addressDeleted
 		}
 	}
 	before := len(st.Receivers)
@@ -89,7 +89,7 @@ func receiverView(view map[string]any, st payStore) {
 			continue
 		}
 		delete(now, r.Coin+"/"+r.Old)
-		if now[r.Coin+"/"+r.New] = true; r.Event == addressArchived {
+		if now[r.Coin+"/"+r.New] = true; r.Event == addressArchived || r.Event == addressDeleted {
 			delete(now, r.Coin+"/"+r.New)
 		}
 	}

@@ -484,10 +484,15 @@ async function accessSubmit(action, body, current) {
 // Detail pages of the administration: #user/NAME and #store/ID.
 let detailHTML = "", detailKey = "";
 function detailPage() {
-  const m = admin() && location.hash.match(/^#(user|store)\/(.{1,200})$/);
+  const m = location.hash.match(admin() ? /^#(user|store)\/(.{1,200})$/ : /^#(wallets)\/(.{1,40})$/);
   if (!m) return null;
   let id;
   try { id = decodeURIComponent(m[2]); } catch { return null; }
+  if (m[1] === "wallets") {
+    if (!Object.hasOwn(visiblePages(), "wallets") || ![...walletIds(), "history"].includes(id)) return null;
+    return id === "history" ? { page: "wallets", kind: "Every change of where this store receives money.", id, title: "Change history" }
+      : { page: "wallets", kind: "Receiving wallet", id, title: walletTitle(id) };
+  }
   return m[1] === "user"
     ? { page: "users", kind: "User", id, title: id }
     : { page: "stores", kind: "Store", id, title: data.stores.find((s) => s.id === id)?.name || id };

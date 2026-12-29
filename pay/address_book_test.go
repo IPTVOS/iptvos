@@ -37,7 +37,7 @@ func TestAddressBook(t *testing.T) {
 		}
 		x.b.call("address", body, 404)
 	}
-	do(422, "delete", typedA)
+	do(422, "delete", typedA, "Confirm", "1BeAed") // not archived
 	do(422, "name", typedA, "Label", strings.Repeat("x", 41))
 	do(422, "name", typedA, "Label", "two\nlines")
 	do(422, "name", typedA, "Label", "right\u202eleft")
@@ -116,7 +116,7 @@ func TestAddressBook(t *testing.T) {
 		receiverView(v, s)
 		return v["receiving"]
 	}
-	if history() != false || history("") != true || history("", addressArchived) != false || history("", addressArchived, addressRestored) != true {
+	if history() != false || history("") != true || history("", addressArchived) != false || history("", addressArchived, addressDeleted) != false || history("", addressArchived, addressRestored) != true {
 		t.Fatal("wrong first steps")
 	}
 	v = do(200, "restore", typedA)
@@ -130,6 +130,42 @@ func TestAddressBook(t *testing.T) {
 	x.s.j.get("store/"+id, &st)
 	if raw, _ := json.Marshal(st); strings.Contains(string(raw), `"addresses"`) || eth.slots[0].State != "Available" {
 		t.Fatal(string(raw))
+	}
+
+	// Only an archived address is deleted, with its last characters typed.
+	do(200, "archive", typedA, "Note", "sold the wallet")
+	do(422, "delete", typedA)
+	do(422, "delete", typedA, "Confirm", "5d359f")
+	eth.busy = true
+	if v := do(422, "delete", typedA, "Confirm", "1BeAed"); v["error"].(map[string]any)["code"] != "address_open" {
+		t.Fatal(v)
+	}
+	eth.busy = false
+	// The answer of the monitor is lost. The second try finishes the rest.
+	eth.mute = true
+	do(422, "delete", typedA, "Confirm", "1beaed")
+	eth.silent = false
+	if len(eth.slots) != 1 {
+		t.Fatal(eth.slots)
+	}
+	v = do(200, "delete", typedA, "Confirm", "1beaed")
+	if s := v["Slots"].([]any); len(s) != 1 || s[0].(map[string]any)["Address"] != typedB {
+		t.Fatal(v)
+	}
+	do(404, "delete", typedA, "Confirm", "1beaed")
+	do(404, "restore", typedA)
+	st = payStore{}
+	x.s.j.get("store/"+id, &st)
+	if last := st.Receivers[len(st.Receivers)-1]; len(st.Addresses) != 0 || last.Event != addressDeleted || last.Note != "sold the wallet" || last.New != typedA {
+		t.Fatal(st.Addresses, last)
+	}
+	// Added again it is a new entry in the history.
+	eth.slots = append(eth.slots, poolReceiver{Number: 1, Address: typedA, State: "Available", Verified: true})
+	x.b.call("pool-view", map[string]any{"Action": "view", "Network": "Ethereum"}, 200)
+	st = payStore{}
+	x.s.j.get("store/"+id, &st)
+	if last := st.Receivers[len(st.Receivers)-1]; last.Event != "" || last.New != typedA {
+		t.Fatal(last)
 	}
 
 	// Nobody but the owner, and nothing while the monitor is silent.

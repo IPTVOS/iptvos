@@ -68,17 +68,50 @@ const keyLine = (name, value) =>
   `<div class="key-line"><div class="between"><span class="muted">${name}</span>${value ? `<button type="button" class="link" data-copy-text="${esc(value)}">Copy</button>` : ""}</div><code>${esc(value || "—")}</code></div>`;
 const keyInput = (label, placeholder = "") =>
   `<label>${label}<textarea class="key-input" name="public" rows="3" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="140" placeholder="${placeholder}"></textarea></label>`;
+// The ends of a long public value. Show it in full where it is checked.
+const shortKey = (v) => (v.length > 20 ? v.slice(0, 8) + "…" + v.slice(-6) : v);
+// Ask for a text before something that cannot be undone. The server checks it
+// too. confirmTyped keeps the button off until the text matches.
+const typeToConfirm = (name, text, what) =>
+  `<label>Type ${esc(text)}, ${what}, to confirm<input name="${name}" data-expect="${esc(text)}" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="${text.length}"></label>`;
+const confirmTyped = (form, send) => {
+  const box = form.querySelector("[data-expect]");
+  form.oninput = () => { send.disabled = box.value.trim().toLowerCase() !== box.dataset.expect.toLowerCase(); };
+  form.oninput();
+};
 const card = (title, body) =>
   `<section class="card pad section"><h2>${esc(title)}</h2>${body}</section>`;
 const grid = (...cells) => `<div class="groupgrid">${cells.join("")}</div>`;
 const actionRow = (...actions) =>
   `<div class="actions row">${actions.join("")}</div>`;
 const empty = (t) => `<div class="empty">${esc(t)}</div>`;
-// labels: a phone shows the column name above each value, for rows of numbers
-const list = (heads, rows, zero = "No records yet.", labels = false) =>
+// Rows are arrays of cells, or { cells, attrs }. labels: a phone shows the
+// column name above each value, for rows of numbers.
+const table = (heads, rows, { empty: zero = "No records yet.", labels = false } = {}) =>
   rows.length
-    ? `<section class="card"><div class="scroll"><table><thead><tr>${heads.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell, i) => `<td${labels ? ` data-label="${esc(heads[i])}"` : ""}>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div></section>`
-    : `<section class="card">${empty(zero)}</section>`;
+    ? `<div class="scroll"><table><thead><tr>${heads.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr ${row.attrs || ""}>${(row.cells || row).map((cell, i) => `<td${labels ? ` data-label="${esc(heads[i])}"` : ""}>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+    : empty(zero);
+const list = (heads, rows, zero = "No records yet.", labels = false) =>
+  `<section class="card">${table(heads, rows, { empty: zero, labels })}</section>`;
+// A card with a heading, an action beside it and a table to its edges.
+const panel = (title, action, body) =>
+  `<section class="card panel"><div class="between tablebar"><h2>${esc(title)}</h2>${action}</div>${body}</section>`;
+// Key figures side by side. items: [label, value, note, tone], value is markup
+const stats = (items) =>
+  `<dl class="card stats">${items.map(([label, value, note = "", tone = ""]) => `<div><dt>${esc(label)}</dt><dd class="${tone}">${value}</dd><dd class="note">${esc(note)}</dd></div>`).join("")}</dl>`;
+// Open tasks. items: [title, text, action], action is markup. None, no card.
+const alerts = (title, items) =>
+  items.length
+    ? `<section class="card pad alerts"><h2>${esc(title)}</h2><ul>${items.map(([name, text, action = ""]) => `<li><span class="square amber">${icon("info", 16)}</span><div><strong>${esc(name)}</strong><small>${esc(text)}</small></div>${action}</li>`).join("")}</ul></section>`
+    : "";
+// New markup for a part of the page. The keyboard focus stays where it was.
+const repaint = (dest, html) => {
+  if (!dest) return;
+  const at = dest.contains(document.activeElement) && document.activeElement;
+  const mark = at && ["href", "data-coin-switch", "data-id"].map((k) => at.hasAttribute(k) && `[${k}="${CSS.escape(at.getAttribute(k))}"]`).find(Boolean);
+  dest.innerHTML = html;
+  if (mark) dest.querySelector(mark)?.focus({ preventScroll: true });
+};
 const field = (label, name, value = "", opts = "") =>
   `<label>${esc(label)}<input name="${name}" value="${esc(value)}" ${opts}></label>`;
 const hidden = (name, value) =>
@@ -94,5 +127,3 @@ const tabs = (label, items, now) =>
 // An on/off setting that applies at once. attrs is markup.
 const switchBox = (label, attrs, on) =>
   `<label class="switch"><input type="checkbox" role="switch" ${attrs} ${on ? "checked" : ""}>${esc(label)}</label>`;
-const switchGroup = (label, switches) =>
-  `<fieldset class="switch-group"><legend>${esc(label)}</legend><div>${switches.join("")}</div></fieldset>`;

@@ -113,7 +113,7 @@ function availablePages() {
             "store",
             "Set your store identity, checkout appearance and support details.",
           ],
-          wallets: ["Wallets", "wallet", "Manage receiving wallets."],
+          wallets: ["Wallets", "wallet", "Where this store receives money."],
           ...(data.tronPool ? { "tron-pool": ["Payment tracking", "tron", "Follow incoming transfers of the wallets that use fixed addresses."] } : {}),
           rates: [
             "Exchange rates",
@@ -784,8 +784,8 @@ async function loadWorkspace(k) {
   if (k === "tron-pool") return loadTronPool($("#tron-pool"));
   if (k === "settings") return previewBranding();
   if (k === "reports") return showReport({});
-  if (k === "wallets") loadPoolCards().catch(error);
-  if (k === "rates" || k === "wallets") return loadFinance(k);
+  if (k === "wallets") return loadWallets();
+  if (k === "rates") return loadFinance();
   const dest = $("#sessions") || $("#system");
   if (!dest) return;
   try {

@@ -25,6 +25,7 @@ var duplicateOrder = bad("duplicate_order", "That order is already tracked. Use 
 var unknownOrder = bad("unknown_order", "That order is not tracked.")
 var monitorDown = &apiErr{http.StatusServiceUnavailable, "network_down", "This network is not ready right now. Choose another one or try again in a few minutes"}
 var amountHeld = bad("no_receiver", "This amount is still held on every free address. Use another amount.")
+var receiverBusy = bad("address_open", "A payment window of this address is not over yet, or one of its payments is flagged for follow-up. Try again later.")
 var noReceiver = bad("no_receiver", "No receiver is ready. Refresh to check availability.")
 
 var watchAmount = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})(\.[0-9]{1,6})?$`)
@@ -75,6 +76,8 @@ func (w watchSocket) Apply(ctx context.Context, store, actor string, in poolComm
 			return nil, duplicateOrder
 		case "unknown_order":
 			return nil, unknownOrder
+		case "receiver_busy":
+			return nil, receiverBusy
 		case "no_receiver":
 			return nil, noReceiver
 		case "amount_held":

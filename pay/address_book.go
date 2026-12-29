@@ -21,6 +21,7 @@ type addressInfo struct {
 const (
 	addressArchived = "archived"
 	addressRestored = "restored"
+	addressDeleted  = "deleted"
 )
 
 var archivedAddress = bad("address_archived", "This address is in the archive. Restore it first.")
@@ -56,12 +57,35 @@ func (v *poolSnapshot) openOn(slot poolReceiver) bool {
 	return false
 }
 
-// addressAction names, archives or restores a receiving address.
+// finishDelete completes a deletion whose answer was lost on the way from the
+// monitor. The address is not listed there, so it starts again without a past.
+func (s *server) finishDelete(store, by string, net *payNetwork, address string) error {
+	var st payStore
+	if !s.j.get("store/"+store, &st) || st.ID != store {
+		return errNotFound
+	}
+	key := addressKey(net, address)
+	note, next := st.Addresses[key].Note, map[string]addressInfo{}
+	for k, v := range st.Addresses {
+		if k != key {
+			next[k] = v
+		}
+	}
+	st.Addresses = next
+	s.noteReceiver(&st, by, net.Name, "", address)
+	last := &st.Receivers[len(st.Receivers)-1]
+	last.Event, last.Note = addressDeleted, note
+	return s.j.put("store/"+store, st)
+}
+
+// addressAction names, archives, restores or deletes a receiving address. Only
+// an archived one can be deleted. The monitor then forgets it, its payments and
+// the change history stay.
 func (c *console) addressAction(s *server, r *http.Request, principal operator, st payStore, access string) (any, error) {
 	if access != "owner" || principal.Role != "merchant" || !c.poolAvailable(s, st) || r.Header.Get("X-11Pay-Store") != st.ID {
 		return nil, errNotFound
 	}
-	var in struct{ Action, Network, Address, Label, Note string }
+	var in struct{ Action, Network, Address, Label, Note, Confirm string }
 	if err := decodeConsole(r, &in); err != nil {
 		return nil, err
 	}
@@ -107,10 +131,19 @@ func (c *console) addressAction(s *server, r *http.Request, principal operator, 
 		return nil, changed
 	}
 	slot := find(view)
-	if in.Address == "" || slot == nil {
+	// An earlier try may have got through to the monitor only.
+	gone := slot == nil && in.Action == "delete" && latest.archived(net, in.Address)
+	if in.Address == "" || slot == nil && !gone {
 		return nil, errNotFound
 	}
-	key := addressKey(net, slot.Address)
+	address := in.Address
+	if slot != nil {
+		address = slot.Address
+	}
+	if in.Action != "delete" && in.Confirm != "" {
+		return nil, bad("pool_command", "Check the selected action.")
+	}
+	key := addressKey(net, address)
 	info, event := latest.Addresses[key], ""
 	switch in.Action {
 	case "name":
@@ -147,6 +180,32 @@ func (c *console) addressAction(s *server, r *http.Request, principal operator, 
 		}
 		note = info.Note
 		info.Note, info.By, info.Archived, event = "", "", time.Time{}, addressRestored
+	case "delete":
+		if info.Archived.IsZero() {
+			return nil, bad("address_active", "Archive this address first. Only an archived address can be deleted.")
+		}
+		if !strings.EqualFold(in.Confirm, address[max(0, len(address)-6):]) {
+			return nil, bad("address_confirm", "The last six characters do not match this address.")
+		}
+		for try := 0; !gone; try++ {
+			command := poolCommand{Action: "remove", Slot: slot.Number, Revision: view.Revision}
+			if slot.State != "Paused" { // after a restored backup
+				command.Action = "pause"
+			}
+			next, err := pool.Apply(ctx, st.ID, principal.Name, command)
+			if err == receiverBusy {
+				return nil, err
+			}
+			if err != nil || next == nil {
+				next = apply(poolCommand{Action: "view"})
+			}
+			if next == nil || next.Store != st.ID || next.Revision < 1 || try == 5 {
+				return nil, changed
+			}
+			view, slot = next, find(next)
+			gone = slot == nil
+		}
+		note, info, event = info.Note, addressInfo{}, addressDeleted
 	default:
 		return nil, bad("pool_command", "Check the selected action.")
 	}
@@ -159,12 +218,17 @@ func (c *console) addressAction(s *server, r *http.Request, principal operator, 
 	}
 	latest.Addresses = next
 	if event != "" {
-		s.noteReceiver(&latest, principal.Name, net.Name, "", slot.Address)
+		s.noteReceiver(&latest, principal.Name, net.Name, "", address)
 		last := &latest.Receivers[len(latest.Receivers)-1]
 		last.Event, last.Note = event, note
 	}
 	if err := s.j.put("store/"+st.ID, latest); err != nil {
 		return nil, err
+	}
+	if event == addressDeleted {
+		if err := s.j.put(receiverKey(net, address), nil); err != nil {
+			return nil, err
+		}
 	}
 	c.dress(s, net, view)
 	return view, nil

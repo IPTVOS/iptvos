@@ -315,44 +315,25 @@ function deliveryTable() {
         ))
   );
 }
-async function loadFinance(k) {
+async function loadFinance() {
   const dest = $("#finance");
   if (!dest) return;
   try {
-    const result = await api(k === "rates" ? "rates" : "balances");
+    const result = await api("rates");
     if (!dest.isConnected) return;
     const checked = `<p class="hint">Last request · ${esc(stamp(result.checked))}</p>`;
-    if (k === "rates") {
-      dest.innerHTML =
-        ["BTC", "LTC"].map((coin) => rateCard(coin, result)).join("") +
-        (result.custom
-          ? message("Custom rules", "This store has its own Bitcart rules. They are kept and cannot be changed here.")
-          : !result.sources
-            ? message("Sources unavailable", "Bitcart did not report the source in use. Refresh to try again.", "warn")
-            : "") +
-        checked +
-        message(
-          "How invoices are priced",
-          "Each new BTC or LTC invoice takes the price of the source in use at that moment. An open invoice keeps its price. USDT, USDC, TRX, ETH and BNB always compare CoinGecko with Coinbase.",
-        );
-    } else {
-      dest.innerHTML = card(
-        "Wallet balances",
-        list(
-          ["Coin", "Confirmed", "Unconfirmed", "Unmatured"],
-          result.balances.map((b) => [
-            esc(b.Coin),
-            ...(b.Available
-              ? [b.Confirmed, b.Unconfirmed, b.Unmatured].map(esc)
-              : ["Unavailable", "—", "—"]),
-          ]),
-          undefined,
-          true,
-        ) +
-          checked +
-          '<p class="hint">Balances are in the original coin. Bitcart can report zero when a wallet is offline. Verify balances in your own wallet.</p>',
+    dest.innerHTML =
+      ["BTC", "LTC"].map((coin) => rateCard(coin, result)).join("") +
+      (result.custom
+        ? message("Custom rules", "This store has its own Bitcart rules. They are kept and cannot be changed here.")
+        : !result.sources
+          ? message("Sources unavailable", "Bitcart did not report the source in use. Refresh to try again.", "warn")
+          : "") +
+      checked +
+      message(
+        "How invoices are priced",
+        "Each new BTC or LTC invoice takes the price of the source in use at that moment. An open invoice keeps its price. USDT, USDC, TRX, ETH and BNB always compare CoinGecko with Coinbase.",
       );
-    }
   } catch (e) {
     if (dest.isConnected) dest.textContent = e.message;
   }

@@ -138,6 +138,13 @@ func (c *console) addTyped(s *server, r *http.Request, net *payNetwork, st paySt
 	if err := c.freshProof(s, m, r, p); err != nil {
 		return nil, err
 	}
+	for _, a := range addresses {
+		if st.archived(net, a) { // not listed, see above
+			if err := s.finishDelete(st.ID, actor, net, a); err != nil {
+				return nil, err
+			}
+		}
+	}
 	for i, a := range addresses {
 		next := c.addOne(ctx, s, net, apply, a, actor)
 		if next == nil {

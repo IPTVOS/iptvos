@@ -104,26 +104,6 @@ async function rotationSubmit(action, body, currentForm) {
   toast("Wallet updated. Verify the first new checkout address.");
 }
 
-function receiverHistory() {
-  const rows = data.receiverHistory;
-  if (!rows) return "";
-  const title = r => r.Event ? r.Event === "archived" ? "Archived" : "Restored" : !r.Old ? "Added" : r.New ? "Changed" : "Removed";
-  return `<section class="card pad receiver-history"><h2>Change history</h2><p class="hint">Changes of public keys and receiving addresses, newest first, up to 100. If you do not recognize one, stop taking payments and check your account.</p>${rows.length ? rows.map(r =>
-    `<article><div class="between"><strong>${esc(poolChains[r.Coin]?.title || (r.Coin === "BTC" ? "Bitcoin" : r.Coin === "LTC" ? "Litecoin" : r.Coin))} · ${title(r)}</strong><small>${esc(stamp(r.At))} · ${esc(r.By || (r.Found ? "Person not recorded" : "API"))}${r.Typed ? " · Entered by hand" : ""}${r.Found ? " · Already listed at this time" : ""}</small></div>${r.Old ? keyLine(r.New ? "Before" : "Removed", r.Old) : ""}${r.New ? keyLine(r.Old ? "After" : poolChains[r.Coin] ? "Address" : "Public key", r.New) : ""}${r.Note ? line("Note", r.Note) : ""}</article>`).join("") : "<p>No changes recorded yet.</p>"}</section>`;
-}
-
-async function syncHistory(store) {
-  const scope = data;
-  try {
-    const next = await api("overview", {}, store);
-    if (scope !== data) return;
-    data.receiverHistory = next.receiverHistory;
-    data.receiving = next.receiving;
-    const old = $(".receiver-history");
-    if (old) old.outerHTML = receiverHistory();
-  } catch { /* the next refresh shows it */ }
-}
-
 function watchBalances(slots, when) {
   const verified=slots.filter(s=>s.Verified);
   if (!verified.length) return {summary:"",address:()=>""};
@@ -164,98 +144,14 @@ function tronPaymentLabel(value) {
   return value;
 }
 
-// A console has either the test networks or the main ones. The browser cannot
-// supply payment evidence, change a receiving address or settle an invoice.
-const poolChains = {
-  Shasta: { title:"TRON · Shasta", assets:["TRX"], tip:"tron" },
-  Sepolia: { title:"Ethereum · Sepolia", chain:"0xaa36a7", assets:["USDT","USDC","ETH"], tip:"eth" },
-  "BSC Testnet": { title:"BNB Smart Chain · Testnet", chain:"0x61", assets:["USDT","USDC","BNB"], tip:"bsc" },
-  TRON: { title:"TRON", live:true, assets:["TRX"], tip:"tron" },
-  Ethereum: { title:"Ethereum", live:true, chain:"0x1", assets:["USDT","USDC","ETH"], tip:"eth" },
-  BSC: { title:"BNB Smart Chain", live:true, chain:"0x38", assets:["USDT","USDC","BNB"], tip:"bsc" },
-};
-// TRON, Ethereum and BNB Smart Chain use a few fixed addresses instead of an
-// extended public key. The owner still finds every wallet on one page.
-const poolTips = {
-  tron: { coins:"Recommended: USDT. It follows the US dollar. The price of TRX moves.", fee:"TRX" },
-  eth: { coins:"Recommended: USDT and USDC. Network fees can be high, so it suits larger amounts.", fee:"ETH" },
-  bsc: { coins:"Recommended: USDT and USDC. They follow the US dollar. The price of BNB moves.", fee:"BNB" },
-};
-// Public pages about an address. Opening one shows the address to that site.
-const explorers = {
-  TRON: "https://tronscan.org/#/address/",
-  Shasta: "https://shasta.tronscan.org/#/address/",
-  Ethereum: "https://etherscan.io/address/",
-  Sepolia: "https://sepolia.etherscan.io/address/",
-  BSC: "https://bscscan.com/address/",
-  "BSC Testnet": "https://testnet.bscscan.com/address/",
-};
-const isArchived = s => !!s.Info?.Archived;
-const addressStates = {
-  Available: ["available", "green"], Reserved: ["in use", "blue"], Monitoring: ["in use", "blue"],
-  Paused: ["paused", "amber"], Review: ["review", "amber"], "Catching up": ["catching up", ""],
-};
-const addressName = s => s.Info?.Label || "Address " + s.Number;
-const poolCoins = n => poolChains[n].chain ? poolChains[n].assets : ["USDT", ...poolChains[n].assets];
-const coinOn = (n, coin) => !(data.coinsOff || []).includes(n + "/" + coin);
-document.addEventListener("change", async e => {
-  const box = e.target.closest?.("[data-coin-switch]");
-  if (!box) return;
-  const [n, coin] = box.dataset.coinSwitch.split("/"), on = box.checked, scope = data;
-  box.disabled = true;
-  try {
-    await api("coin", { network:n, asset:coin, on }, account().id);
-    if (scope !== data) return;
-    data.coinsOff = (data.coinsOff || []).filter(x => x !== n + "/" + coin).concat(on ? [] : [n + "/" + coin]);
-    toast(on ? `Buyers can now choose ${coin} on ${poolChains[n].title}.` : `${coin} on ${poolChains[n].title} is off for new choices.`);
-  } catch (err) {
-    box.checked = !on;
-    error(err);
-  } finally {
-    box.disabled = false;
-  }
-});
-const poolNetworks = () => data.tronPool && !staff() ? (data.poolNetworks || ["Shasta"]).filter(n => poolChains[n]) : [];
-function poolCards() {
-  return poolNetworks().map(n => {
-    const { title, chain, assets } = poolChains[n];
-    const native = assets.at(-1);
-    return `<section class="card pad" data-pool-card="${esc(n)}"><div class="between"><div class="row">${coinMark(native, chain ? native==="ETH" ? "Ξ" : "B" : icon("tron",18))}<h2>${esc(title)}</h2></div><span class="pool-state">${pill("checking")}</span></div>
-      ${switchGroup("Coins for buyers", poolCoins(n).map(coin => switchBox(coin, `data-coin-switch="${esc(n+"/"+coin)}"`, coinOn(n,coin))))}
-      <p class="hint">${poolTips[poolChains[n].tip].coins}</p>
-      <div class="between line"><span class="muted">Receiving addresses</span><strong class="pool-ready">—</strong></div>
-      <div class="actions">${button("wallet-pool","Checking…","btn",n)}</div></section>`;
-  }).join("");
-}
-function paintPoolCard(n, view) {
-  const card = [...document.querySelectorAll("[data-pool-card]")].find(c => c.dataset.poolCard === n);
-  if (!card) return;
-  const all = (view?.Slots || []).filter(s => s.Verified), listed = all.filter(s => !isArchived(s));
-  const paused = listed.filter(s => s.State === "Paused").length, ready = listed.length - paused;
-  card.querySelector(".pool-state").innerHTML = pill(!view ? "unavailable" : !listed.length ? "not linked" : !ready ? "paused" : view.Current ? "active" : "delayed");
-  card.querySelector(".pool-ready").textContent = !view ? "—" : !listed.length ? "None" : ready + " ready" + (paused ? " · " + paused + " paused" : "");
-  card.querySelector("button").textContent = all.length || !view ? "Manage addresses" : "Add addresses";
-}
-async function loadPoolCards() {
-  const store = account()?.id;
-  await Promise.all(poolNetworks().map(async n => {
-    const view = await api("pool-view", {Action:"view",Network:n}, store).catch(() => null);
-    if (account()?.id === store) paintPoolCard(n, view);
-  }));
-}
-function openPoolWallet(n) {
-  const dest = $("#wallet-pool");
-  if (!dest) return;
-  dest.innerHTML = '<div class="pool-wallet" aria-live="polite"></div>';
-  return loadTronPool(dest.firstChild, n).then(() => dest.scrollIntoView({block:"nearest"}));
-}
 async function loadTronPool(dest, only) {
   if (!dest || !data.tronPool || !account()) return;
   const store = account().id;
   const current = () => dest.isConnected && account()?.id === store;
   let busy = false;
   const networks = only ? [only] : (data.poolNetworks || ["Shasta"]).filter(n => poolChains[n]);
-  let network = networks[0] || "Shasta";
+  let network = networks.includes(trackNetwork) ? trackNetwork : networks[0] || "Shasta";
+  const drafts = walletState().drafts; // typed addresses, kept through a refresh
   const evm = () => poolChains[network].chain;
   const real = () => poolChains[network].live;
   const walletName = () => evm() ? "your browser wallet" : "TronLink";
@@ -264,8 +160,8 @@ async function loadTronPool(dest, only) {
   const bindPicker = () => {
     for (const btn of dest.querySelectorAll("[data-network]")) btn.onclick = () => {
       if (busy || btn.dataset.network === network) return;
-      network = btn.dataset.network;
-      filter = "All"; search = ""; shelf = "active"; adding = false; draft = "";
+      network = trackNetwork = btn.dataset.network;
+      filter = "All"; search = ""; shelf = "active"; adding = false;
       run();
     };
   };
@@ -308,16 +204,21 @@ async function loadTronPool(dest, only) {
       name: ["Name this address", "Save name", "Name saved."],
       archive: ["Archive address", "Archive address", "Address archived."],
       restore: ["Restore address", "Restore address", "Address restored. It is paused."],
+      delete: ["Delete address permanently", "Delete permanently", "Address deleted."],
     }[kind];
     const about = kind === "archive"
-      ? message("New invoices no longer use it", "11Pay keeps watching the address, so a late payment still appears under Payment tracking. You can restore it at any time. It still counts toward the 64 addresses of this network.") +
+      ? message("New invoices no longer use it", "11Pay keeps watching the address, so a late payment still appears under Payment tracking. You can restore or delete it later. Until then it counts toward the 64 addresses of this network.") +
         (last ? message("This is the last active address", `Buyers cannot choose ${poolChains[network].title} until you add or resume an address.`, "warn") : "")
-      : kind === "restore" ? message("It comes back paused", "Check that you still control this address. Then select Resume to receive payments again.") : "";
+      : kind === "restore" ? message("It comes back paused", "Check that you still control this address. Then select Resume to receive payments again.")
+      : kind === "delete" ? message("11Pay stops watching this address", "A payment that a buyer still sends there will not be seen. This cannot be undone.", "danger") +
+        '<p class="hint">Coins on the address stay in your wallet. Payment records and the change history are kept.</p>' : "";
     modal(title, `<form>${line("Network", esc(poolChains[network].title))}${keyLine(esc(addressName(slot)), slot.Address)}${about}${
       kind === "name" ? field("Name", "Label", slot.Info?.Label, 'maxlength="40" autocomplete="off" placeholder="For example: Ledger, account 1"') :
-      kind === "archive" ? field("Note (optional)", "Note", "", 'maxlength="200" autocomplete="off" placeholder="For example: replaced by a new wallet"') : ""
-    }<p class="error" role="alert"></p><button class="btn primary">${label}</button></form>`);
-    const form = dialog.querySelector("form"), send = form.querySelector(".btn.primary");
+      kind === "archive" ? field("Note (optional)", "Note", "", 'maxlength="200" autocomplete="off" placeholder="For example: replaced by a new wallet"') :
+      kind === "delete" ? typeToConfirm("Confirm", slot.Address.slice(-6), "the last six characters of the address") : ""
+    }<p class="error" role="alert"></p><button class="btn ${kind === "delete" ? "danger" : "primary"}" data-send>${label}</button></form>`);
+    const form = dialog.querySelector("form"), send = form.querySelector("[data-send]");
+    if (kind === "delete") confirmTyped(form, send);
     form.onsubmit = async e => {
       e.preventDefault();
       e.stopPropagation();
@@ -339,19 +240,17 @@ async function loadTronPool(dest, only) {
         stale = ["address_open", "pool_changed"].includes(err.code); // it may be paused now
       } finally {
         busy = send.disabled = false;
+        if (kind === "delete" && form.isConnected) form.oninput();
         if (stale) run();
       }
     };
   }
-  let shelf = "active", adding = false, draft = "";
+  let shelf = "active", adding = false;
   let filter = "All", search = "", auto = false, timer;
   function watch(view, slots, count, action) {
     const rows = view.Tracking || [];
-    const when = seconds => new Date(seconds * 1000).toLocaleString(undefined, {
-      month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"
-    });
-    const waiting = r => ["Waiting","Monitoring"].includes(r.State);
-    const review = r => !waiting(r) && !["Observed","Expired","Dust"].includes(r.State);
+    const when = date;
+    const waiting = rowWaiting, review = rowReview;
     const open = count("Available"), pending = count("Pending signature");
     const rightTron = () => (real() ? /^https:\/\/api\.trongrid\.io\/?$/i : /^https:\/\/api\.shasta\.trongrid\.io\/?$/i)
       .test(window.tronWeb?.fullNode?.host || "");
@@ -443,12 +342,12 @@ async function loadTronPool(dest, only) {
     const signed = slots.filter(s => s.Verified || isArchived(s)), unsigned = slots.filter(s => !signed.includes(s));
     const listed = signed.filter(s => !isArchived(s)), stored = signed.filter(isArchived);
     const usable = listed.filter(s => s.State !== "Paused");
-    if (["add","prove"].includes(action)) { adding = false; draft = ""; }
+    if (["add","prove"].includes(action)) { adding = false; delete drafts[network]; }
     if (!stored.length) shelf = "active";
-    const showForm = adding || !signed.length || action === "enroll";
+    const showForm = adding || drafts[network] || !signed.length || action === "enroll";
     const enroll = view.Enrollment ? `<div class="watch-receiver address-add" ${showForm ? "" : "hidden"}>
       <form data-typed method="post">
-        <label>Receiving addresses, one per line<textarea name="addresses" rows="4" required spellcheck="false" autocomplete="off" placeholder="${evm() ? "0x…" : "T…"}">${esc(draft)}</textarea></label>
+        <label>Receiving addresses, one per line<textarea name="addresses" rows="4" required spellcheck="false" autocomplete="off" placeholder="${evm() ? "0x…" : "T…"}">${esc(drafts[network] || "")}</textarea></label>
         <small>Recommended: 5 addresses. Copy them from your wallet, for example Ledger. Each must be a separate account that you use for nothing else${evm() ? ", on this network only" : ""}. To send tokens on later, an address needs some ${poolTips[poolChains[network].tip].fee} for the network fee.</small>
         <button class="btn primary" type="submit">Review addresses</button>
       </form>
@@ -459,25 +358,23 @@ async function loadTronPool(dest, only) {
     // The address in full, so it can be compared with the wallet.
     const cell = s => `<div class="address-cell"><strong>${esc(addressName(s))}</strong>${verification(s)}
       <div class="row wrap"><button type="button" class="link" data-copy-text="${esc(s.Address)}">Copy</button><a class="link" target="_blank" rel="noreferrer noopener" href="${esc(explorers[network] + s.Address)}">View on explorer</a></div></div>`;
-    const lastPaid = s => {
-      const row = rows.filter(r => r.Slot === s.Number && r.Transfer && r.State !== "Dust").sort((x, y) => y.Observed - x.Observed)[0];
-      return row ? `${esc(row.Received)} ${esc(row.Asset === "TRC20" ? "USDT" : row.Asset)}<small>${esc(when(row.Observed))}</small>` : "None recently";
-    };
-    const act = (kind, label, s) => `<button type="button" class="link" data-address-act="${kind}" data-target="${s.Number}" aria-label="${esc(label + " " + addressName(s))}">${label}</button>`;
-    const book = !signed.length ? "" : tabs("Addresses", [["active", "Active", listed.length], ["archived", "Archive", stored.length]], shelf) + (shelf === "archived"
-      ? list(["Address", "Note", "Archived", "Actions"], stored.map(s => [cell(s), `<span class="address-note">${esc(s.Info.Note || "—")}</span>`,
+    const income = s => amountCell(receivedBy([s]), s.Received?.length ? "Last " + esc(when(Math.max(...s.Received.map(t => t.Last)))) : "");
+    const act = (kind, label, s, tone = "") => `<button type="button" class="link ${tone}" data-address-act="${kind}" data-target="${s.Number}" aria-label="${esc(label + " " + addressName(s))}">${label}</button>`;
+    const book = !signed.length ? "" : tabs("Addresses", [["active", "Active", listed.length], ["archived", "Archive", stored.length]], shelf) +
+      (shelf === "archived" ? '<p class="hint">Archived addresses get no new invoices, but late payments are still seen. Delete one to stop watching it for good.</p>' : "") + (shelf === "archived"
+      ? list(["Address", "Note", "Received", "Archived", "Actions"], stored.map(s => [cell(s), `<span class="address-note">${esc(s.Info.Note || "—")}</span>`, income(s),
           `${esc(when(Date.parse(s.Info.Archived) / 1000))}<small>${esc(s.Info.By)}</small>`,
-          `<div class="row">${s.Verified && s.State !== "Paused" ? control("pause", "Pause", s.Number, "small") : ""}${act("restore", "Restore", s)}</div>`]), "", true)
-      : list(["Address", "Status", "Last payment", "Actions"], listed.map(s => [cell(s), pill(...(addressStates[s.State] || [s.State, "amber"])), lastPaid(s),
+          `<div class="row">${s.Verified && s.State !== "Paused" ? control("pause", "Pause", s.Number, "small") : ""}${act("restore", "Restore", s)}${act("delete", "Delete", s, "danger")}</div>`]), "", true)
+      : list(["Address", "Status", "Received", "Actions"], listed.map(s => [cell(s), pill(...(addressStates[s.State] || [s.State, "amber"])), income(s),
           `<div class="row">${s.State === "Paused" ? control("resume", "Resume", s.Number, "small") : control("pause", "Pause", s.Number, "small")}${act("name", "Name", s)}${act("archive", "Archive", s)}</div>`]),
           "The list is empty.", true));
     const blocked = signed.length && !usable.length ? message("No active address", `Buyers cannot choose ${poolChains[network].title} until you add or resume an address.`, "warn") : "";
     const addButton = view.Enrollment && signed.length ? `<button type="button" class="btn primary" data-add-toggle aria-expanded="${!!showForm}">${icon("plus", 16)} Add addresses</button>` : "";
-    const addressCard = title => `<section class="card pad watch-inventory"><div class="between"><h2>${title}</h2><div class="actions">${control("view","Refresh")}${addButton}</div></div>
+    const addressCard = title => `<section class="card pad watch-inventory"><div class="between"><h2>${title}</h2><div class="actions">${only ? "" : control("view","Refresh")}${addButton}</div></div>
         <p class="hint">Each open invoice keeps one address for up to ${view.Minutes+view.Grace} minutes. More addresses let more buyers pay at the same time.</p>${enroll}${proofs}${blocked}${book}</section>`;
     if (only) {
-      paintPoolCard(only, view);
-      dest.innerHTML = addressCard(esc(poolChains[only].title) + " addresses");
+      gotPoolView(only, view);
+      dest.innerHTML = addressCard("Receiving addresses");
     } else dest.innerHTML = header + `<div class="pool-columns watch-layout">
       <div>${invoiceList}<section class="card pad"><h2>Payment tracking</h2><small>Latest 200 entries · Each transfer is shown separately.</small>
         <div class="watch-fields"><input type="search" aria-label="Search payments" placeholder="Order or transfer" value="${esc(search)}">
@@ -487,7 +384,7 @@ async function loadTronPool(dest, only) {
       <div class="watch-controls">${options}</div>
       </div>${real() ? `<section class="card pad"><div class="between"><div><h2>Receiving addresses</h2><p class="hint">Add, pause or archive them under Wallets.</p></div><a class="btn" href="#wallets">Open Wallets</a></div></section>` : addressCard("Receiving addresses")}`;
     const box = dest.querySelector("form[data-typed] textarea");
-    if (box) box.oninput = () => { draft = box.value; };
+    if (box) box.oninput = () => { drafts[network] = box.value; };
     const toggle = dest.querySelector("[data-add-toggle]");
     if (toggle) toggle.onclick = () => {
       const form = dest.querySelector(".address-add");
@@ -835,6 +732,7 @@ async function loadTronPool(dest, only) {
         form.querySelector("[role=alert]").textContent = err.message;
         return;
       }
+      if (only) gotPoolView(only, null);
       dest.innerHTML = picker() + message("Refresh required", "The pool could not be verified. Check its latest state before retrying.", "warn") + control("view","Refresh");
       bindPicker();
       dest.querySelector("[data-pool]").onclick = () => run();

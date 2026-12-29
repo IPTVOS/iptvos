@@ -131,17 +131,13 @@ aside > :is(.view-switch, #choose-store, label) { flex: none; }
 .steps small { display: block; }
 .steps .square { width: 28px; height: 28px; border-radius: 50%; }
 
-/* Wallets: actions stay on one line across a row of cards */
-.networks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
-.networks > .card { display: flex; flex-direction: column; }
-.networks > .card > .actions { margin-top: auto; padding-top: 16px; }
-@media (min-width: 1180px) {
-  .networks:has(> [data-pool-card] ~ [data-pool-card] ~ [data-pool-card]) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .networks:has(> [data-pool-card] ~ [data-pool-card] ~ [data-pool-card]) > * { grid-column: span 3; }
-  .networks:has(> [data-pool-card] ~ [data-pool-card] ~ [data-pool-card]) > [data-pool-card] { grid-column: span 2; }
-}
-.receiver-history article { padding-top: 16px; border-top: 1px solid var(--line); }
-.receiver-history .key-line { padding-block: 8px 0; border: 0; }
+/* Wallets */
+.coins > .switches { display: flex; flex-wrap: wrap; gap: 10px 20px; }
+.card.coins > * + * { margin-top: 0; }
+.panel-note { padding: 0 24px 16px; }
+@media (max-width: 680px) { .panel-note { padding-inline: 18px; } }
+.history-key { min-width: 220px; white-space: normal; }
+.history-key + .history-key { margin-top: 8px; }
 
 /* Exchange rates */
 .source { display: grid; grid-template-columns: minmax(150px, 1.4fr) repeat(2, minmax(110px, 1fr)) 96px; align-items: center; gap: 4px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
@@ -432,7 +428,6 @@ table.recovery-counts {
 .address-cell .row { gap: 12px; }
 .address-note { display: block; min-width: 140px; max-width: 280px; white-space: normal; overflow-wrap: anywhere; }
 .watch-inventory .tabs + .card { margin-top: 0; }
-.watch-inventory .scroll td:last-child::before { content: none !important; }
 .watch-receiver + .watch-receiver, .watch-receiver h3 { padding-top: 16px; border-top: 1px solid var(--line); }
 .card.pad > .watch-receiver + .watch-receiver { margin-top: 16px; }
 .watch-receiver > .btn { justify-self: start; }
@@ -508,14 +503,13 @@ table.recovery-counts {
   .profile { padding-left: 0; border: 0; }
   .jump { border: 0; background: none; }
   .nav a, .nav summary, .nav details a { min-height: 42px; }
-  .networks { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
   .detail-grid .groupgrid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 680px) {
   .content { gap: 14px; padding-block: 20px 40px; }
-  .content .networks, .metrics, .panels, #tron-pool, .pool-wallet, .pool-columns, .pool-columns > div { gap: 14px; }
+  .metrics, .panels, #tron-pool, .pool-wallet, .pool-columns, .pool-columns > div { gap: 14px; }
   .heading { gap: 12px; }
   .heading > .btn, .heading > .actions, .heading > .actions .btn { width: 100%; }
   .metrics { grid-template-columns: minmax(0, 1fr); }
