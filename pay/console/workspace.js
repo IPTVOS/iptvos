@@ -9,7 +9,7 @@ function availablePages() {
   };
   if (data.setup) return accountPage;
   return {
-    overview: ["Overview", "dashboard", "Monitor payment activity."],
+    overview: ["Overview", "dashboard", "What came in and what needs you."],
     invoices: [
       "Invoices",
       "payments",
@@ -160,28 +160,31 @@ function availablePages() {
     ...accountPage,
   };
 }
+// The menu has few entries. The pages of one entry are tabs above the page.
+const sections = [
+  ["Home", "dashboard", ["overview", "alerts", "activity"]],
+  ["Payments", "payments", ["invoices", "transactions", "review", "refunds", "tron-pool"]],
+  ["Links and products", "chain", ["links", "products", "register", "discounts", "files"]],
+  ["Wallets", "wallet", ["wallets", "rates"]],
+  ["Stores", "store", ["stores", "users"]],
+  ["Reports", "report", ["reports"]],
+  ["System", "pulse", ["system", "mailboxes", "backups", "rules"]],
+  ["Developers", "code", ["developers", "applications", "deliveries"]],
+  ["Settings", "gear", ["settings", "team", "email", "templates", "subscription"]],
+];
+const sectionPages = (pages, items) => items.filter((k) => Object.hasOwn(pages, k));
 function navigation(pages, key) {
-  const groups = [
-    ["Checkout", "package", ["register","links","products","discounts","files","refunds"]],
-    ["Finance", "wallet", ["wallets","rates","reports","subscription"]],
-    ["Store", "store", ["settings","team","email","templates"]],
-    ["Operations", "gear", ["system","mailboxes","backups","rules"]],
-    ["Integrations", "code", ["developers","applications","deliveries"]],
-    ["Monitoring", "pulse", ["alerts","activity"]],
-  ];
-  const link = k => `<a href="#${k}" ${key===k ? 'aria-current="page" class="current"' : ""}>${icon(pages[k][1],17)}${pages[k][0]}</a>`;
-  const grouped = new Set(groups.flatMap(g=>g[2]));
-  const main = Object.keys(pages).filter(k=>!grouped.has(k) && k!=="account");
-  const folders = groups.map(([label,symbol,items])=>{
-    const entries=items.filter(k=>Object.hasOwn(pages,k));
-    if(!entries.length) return "";
-    return `<details name="navigation" ${entries.includes(key) ? "open" : ""}>
-      <summary>${icon(symbol,17)}${label}${icon("right",14)}</summary>
-      <div>${entries.map(link).join("")}</div></details>`;
-  }).join("");
-  return `<nav class="nav" aria-label="Workspace">${main.map(link).join("")}
-    ${folders ? '<div class="nav-divider"></div>'+folders : ""}
-    ${pages.account ? link("account") : ""}</nav>`;
+  return `<nav class="nav" aria-label="Workspace">${sections.map(([label, symbol, items]) => {
+    const [first] = sectionPages(pages, items);
+    if (!first) return "";
+    const now = items.includes(key) ? `class="current" aria-current="${key === first ? "page" : "true"}"` : "";
+    return `<a href="#${first}" ${now}>${icon(symbol)}${label}</a>`;
+  }).join("")}</nav>`;
+}
+function sectionTabs(pages, key) {
+  const own = sections.find(([, , items]) => items.includes(key));
+  const items = own ? sectionPages(pages, own[2]) : [];
+  return items.length > 1 ? linkTabs(own[0], items.map((k) => ["#" + k, pages[k][0]]), "#" + key) : "";
 }
 
 function menuOpen(open) {

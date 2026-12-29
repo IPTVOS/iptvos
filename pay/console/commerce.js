@@ -376,7 +376,6 @@ const rateSources = {
   kraken: ["Kraken", "Last trade on the exchange"],
   coinbase: ["Coinbase", "For comparison only"],
 };
-const coinNames = { BTC: "Bitcoin", LTC: "Litecoin" };
 const price = (value) =>
   Number(value).toLocaleString(displayLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // One coin: what the store uses now, then every source with its distance.

@@ -195,6 +195,16 @@ func TestMainnetSetup(t *testing.T) {
 	h := r.s.handler()
 	page := httptest.NewRecorder()
 	h.ServeHTTP(page, httptest.NewRequest("GET", origin+"/console/", nil))
+	for _, name := range []string{"geist.woff2", "geist-mono.woff2"} {
+		font := httptest.NewRecorder()
+		h.ServeHTTP(font, httptest.NewRequest("GET", origin+"/console/fonts/"+name, nil))
+		if font.Code != 200 || font.Header().Get("Content-Type") != "font/woff2" || !strings.HasPrefix(font.Body.String(), "wOF2") || !strings.Contains(font.Header().Get("Cache-Control"), "max-age") {
+			t.Fatal("console font", name, font.Code)
+		}
+	}
+	if !strings.Contains(page.Header().Get("Content-Security-Policy"), "font-src 'self'") {
+		t.Fatal("the policy blocks the console fonts")
+	}
 	if !strings.Contains(page.Body.String(), `data-mainnet="true"`) || strings.Contains(page.Body.String(), "Testnet") {
 		t.Fatal("wrong network")
 	}
@@ -253,8 +263,36 @@ func TestActivityBeyondPage(t *testing.T) {
 		rows[i] = consoleRow{Created: now.Unix() - int64(i%10), Status: "paid"}
 	}
 	rows = append(rows, consoleRow{Status: "confirming", Created: now.Add(-time.Hour).Unix()}, consoleRow{Status: "pending", Created: now.Add(-9 * 24 * time.Hour).Unix()}, consoleRow{})
-	a := summarizeInvoices(rows, now)
+	a := summarizeInvoices(rows, now, "")
 	if a.Waiting != 2 || a.Paid != 620 || a.MissingDate != 1 || len(a.Minutes) != 3 || a.Minutes[now.Unix()/60] != 62 {
 		t.Fatal("incomplete activity")
+	}
+}
+
+func TestReceivedSums(t *testing.T) {
+	now := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) int64 { return now.Add(-d).Unix() }
+	rows := []consoleRow{
+		{Created: at(time.Minute), Status: "paid", Amount: "12.50", Currency: "EUR", Coin: "USDT"},
+		{Created: at(time.Minute), Status: "paid", Amount: "0.1", Currency: "EUR", Coin: "USDT"},
+		{Created: at(time.Hour), Status: "paid", Amount: "7", Currency: "EUR"},
+		{Created: at(time.Hour), Status: "pending", Amount: "99.00", Currency: "EUR", Coin: "BTC"},
+		{Created: at(time.Hour), Status: "paid", Amount: "99.00", Currency: "USD", Coin: "BTC"},
+		{Created: at(30*24*time.Hour + time.Hour), Status: "paid", Amount: "5.00", Currency: "EUR", Coin: "BTC"},
+		{Created: at(40 * 24 * time.Hour), Status: "paid", Amount: "5.00", Currency: "EUR", Coin: "BTC"},
+		{Created: at(-time.Hour), Status: "paid", Amount: "5.00", Currency: "EUR", Coin: "BTC"},
+	}
+	a := summarizeInvoices(rows, now, "EUR")
+	month := at(30*24*time.Hour + time.Hour)
+	if len(a.Received) != 3 || a.Received["USDT"][at(time.Minute)/60] != (coinTotal{2, 1260}) || a.Received["Other"][at(time.Hour)/60] != (coinTotal{1, 700}) || len(a.Received["BTC"]) != 1 || a.Received["BTC"][month/60] != (coinTotal{1, 500}) {
+		t.Fatal(a.Received)
+	}
+	if a = summarizeInvoices(rows, now, ""); len(a.Received) != 0 {
+		t.Fatal("sums over several stores")
+	}
+	for in, want := range map[string]int64{"": 0, "x": 0, "-1": 0, "19.99": 1999, "1000000.00": 100000000, "1e99": 0} {
+		if got := cents(in); got != want {
+			t.Fatal(in, got)
+		}
 	}
 }

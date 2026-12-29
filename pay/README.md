@@ -91,6 +91,17 @@ Check both routes from the buyer network. These paths serve static
 artwork only. After an origin change, save the store settings again to
 replace the old logo address in Bitcart.
 
+## Console look
+
+The console follows the light or dark setting of the device. Buyer pages
+are always light. Colours, sizes and spacing are variables at the top of
+`console/ui.css`. Pages use the shared components in `console/ui.js`, so
+change those before adding a new style to one page.
+
+The console serves its own Geist and Geist Mono fonts and loads nothing
+from other hosts. Both fonts are under the SIL Open Font License 1.1 in
+`console/fonts/OFL.txt`. Bitcart's own checkout keeps its own look.
+
 ## Optional testnet console
 
 Testnet installs can serve an operator and merchant console at `/console/` on the HTTPS Pay API host. The console is off unless both `PAY_TESTNET=true` and a local `/data/console.json` are present. The latter is an object with `Origin` (exact HTTPS origin, no trailing slash) and `Users` (array). Each entry has a unique `Name`, a unique `Digest` and a `Role`. Use `admin` without a store or `merchant` with an existing Pay store ID in `Store`.

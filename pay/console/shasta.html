@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -10,25 +10,27 @@
   <script defer src="shasta.js"></script>
 </head>
 <body class="buyer test-buyer">
-<main class="card pad">
-  <header class="between"><img src="logo.svg" width="102" alt="11Pay"><strong class="pill">Test network</strong></header>
+<main class="card">
   <div id="invoice" hidden>
     <div class="due">
-      <p id="merchant"></p>
+      <div class="between"><span class="square" id="initial" aria-hidden="true"></span><p id="merchant"></p><strong class="pill">Test network</strong></div>
       <small id="amount-label">Invoice total</small>
       <h1 id="amount"></h1>
       <div class="between"><strong id="state" class="pill" aria-live="polite"></strong><span id="clock"></span></div>
       <progress id="left" max="1" value="1" aria-label="Time left" hidden></progress>
     </div>
-    <p id="help"></p>
-    <div id="choices" hidden></div>
-    <section id="destination" hidden>
-      <div class="msg warn"><div><strong id="network" hidden></strong><p>Use test tokens only. Never send mainnet funds.</p><small id="contract"></small></div></div>
-      <img id="qr" class="qr" alt="QR code of the receiving address" hidden>
-      <div class="copy-field"><span class="muted">Receiving address</span><code id="address"></code></div>
-      <div class="pair"><button id="copy" class="btn primary">Copy address</button><button id="value" class="btn">Copy amount</button></div>
-    </section>
-    <dl>
+    <div class="way">
+      <p id="help"></p>
+      <div id="choices" hidden></div>
+      <section id="destination" hidden>
+        <img id="qr" class="qr" alt="QR code of the receiving address" hidden>
+        <div class="msg warn"><div><strong id="network" hidden></strong><p>Use test tokens only. Never send mainnet funds.</p><small id="contract"></small></div></div>
+        <div class="copy-field"><div><small id="send-label">Amount to send</small><code id="send"></code></div><button id="value" class="btn">Copy amount</button></div>
+        <div class="copy-field"><div><small>Receiving address</small><code id="address"></code></div><button id="copy" class="btn primary">Copy address</button></div>
+      </section>
+      <p id="back" hidden><a id="shop" class="link" rel="noreferrer">Back to the shop</a></p>
+    </div>
+    <div class="facts"><dl>
       <dt>Invoice</dt><dd id="reference"></dd>
       <dt id="price-label" hidden>Price</dt><dd id="price" hidden></dd>
       <dt id="total-label" hidden>Invoice total</dt><dd id="total" hidden></dd>
@@ -37,11 +39,10 @@
       <dt id="time-label">Payment deadline</dt><dd id="expires"></dd>
       <dt id="monitor-label" hidden>Monitoring ends</dt><dd id="until" hidden></dd>
       <dt id="delivery-label">Test delivery</dt><dd id="delivery"></dd>
-    </dl>
+    </dl></div>
   </div>
-  <p id="back" hidden><a id="shop" class="link" rel="noreferrer">Back to the shop</a></p>
   <div class="between foot"><small id="bill-note" role="status">Checking invoice…</small><div class="row"><button class="btn" id="print" hidden>Print receipt</button><button class="btn" id="refresh">Refresh</button></div></div>
-  <small id="scope">11Pay test invoice · No real purchase or delivery.</small>
 </main>
+<footer class="row"><img src="logo.svg" width="66" alt="11Pay"><small id="scope">11Pay test invoice · No real purchase or delivery.</small></footer>
 </body>
 </html>

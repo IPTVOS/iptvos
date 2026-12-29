@@ -135,107 +135,27 @@ function login() {
   dialog.innerHTML = "";
   filter = query = storeFilter = "";
   current = 1;
-  root.innerHTML = `<div class="login"><main><div class="between">${logo}${badge}</div><h1>Welcome back</h1><p>Sign in to your 11Pay workspace.</p>
+  root.innerHTML = `<div class="login"><main><div class="between">${logo}${badge}</div><h1>Sign in</h1><p>Open your 11Pay workspace.</p>
  <form id="login"><label>Username<input name="name" autocomplete="username" required placeholder="Your username" maxlength="64"></label>
  <label>Password or access code<input type="password" name="code" required autocomplete="current-password" placeholder="Your password or initial code" maxlength="256"></label>
  <div class="second" hidden><label>Verification code<input name="otp" autocomplete="one-time-code" maxlength="16" placeholder="Authenticator or recovery code"></label></div>
  <p class="hint">First sign-in? Use your private access code, then set a password in Account.</p>
- <p role="alert" class="error"></p><button class="btn primary">Sign in ${icon("exit")}</button></form><div id="access-options" class="row actions"></div>
+ <p role="alert" class="error"></p><button class="btn primary">Sign in</button></form><div id="access-options" class="row actions"></div>
  ${live ? message("Real payments", "This workspace takes real payments on the main networks. Never share your recovery phrase or private key.", "warn") : message("Test network only", "Use test BTC or LTC. Never enter a wallet recovery phrase or private key.")}</main>
- <section class="art"><div><svg viewBox="0 0 500 320" aria-hidden="true"><defs>
- <linearGradient id="glass" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".34"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
- <linearGradient id="card" x2="0.3" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#dce9ff"/></linearGradient></defs>
- <g fill="none" stroke="#fff" stroke-opacity=".28"><ellipse cx="250" cy="162" rx="252" ry="104" transform="rotate(-16 250 162)"/><ellipse cx="250" cy="162" rx="229" ry="86" transform="rotate(-16 250 162)"/></g>
- <g transform="rotate(-12 250 155)"><rect x="100" y="52" width="288" height="183" rx="24" fill="url(#glass)" stroke="#ffffff90"/><rect x="130" y="78" width="288" height="183" rx="24" fill="url(#card)"/><rect x="156" y="101" width="42" height="33" rx="8" fill="#2257df"/><path d="M164 118h24l-6-7m6 7-6 7" stroke="white" fill="none" stroke-width="3"/>
- <path d="M160 172h155M160 190h100" stroke="#b6cdf9" stroke-width="9" stroke-linecap="round"/>
- <g fill="#2257df"><circle cx="163" cy="229" r="6"/><circle cx="182" cy="229" r="6"/><circle cx="201" cy="229" r="6"/><circle cx="220" cy="229" r="6"/></g></g>
- <circle cx="105" cy="120" r="46" fill="#f5ad34" stroke="#ffce6c" stroke-width="5"/><text x="105" y="139" font-size="54" font-weight="700" text-anchor="middle" fill="white">₿</text>
- <circle cx="389" cy="232" r="41" fill="#17bc92" stroke="#94f2dc" stroke-width="4"/><path d="M370 232l12 12 26-28" stroke="white" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
- <h2>From invoice to confirmation.</h2><p>Follow every payment across your stores, from the first request to the last update.</p></div></section></div>`;
+ <section class="promise" aria-label="About 11Pay"><h2>Your customers pay you, not us.</h2><ul>${[["BTC", "Bitcoin and Litecoin", "To your own wallet"], ["USDT", "USDT and USDC", "TRON, BNB Smart Chain, Ethereum"], ["ETH", "ETH, BNB and TRX", "On their own networks"]]
+   .map(([coin, name, note]) => `<li>${coinMark(coin)}<strong>${name}</strong><span>${note}</span></li>`).join("")}</ul></section></div>`;
   showAccess().catch(error);
-}
-function metrics() {
-  return (
-    '<div class="metrics">' +
-    [
-      ["Invoices", data.count, "All recorded invoices", "payments", "blue"],
-      [
-        "Awaiting payment",
-        data.activitySummary.waiting,
-        "Pending or confirming",
-        "clock",
-        "amber",
-      ],
-      [
-        "Marked paid",
-        data.activitySummary.paid,
-        "Status reported by Bitcart",
-        "ok",
-        "green",
-      ],
-    ]
-      .map(
-        ([name, n, caption, symbol, tone]) =>
-          `<div class="card pad metric"><div class="between"><span class="label">${name}</span><span class="square ${tone}">${icon(symbol)}</span></div><b>${n}</b><small>${caption}</small></div>`,
-      )
-      .join("") +
-    "</div>"
-  );
-}
-function graph() {
-  // Group once by calendar day in the same zone used by the invoice table.
-  const utc = data.display?.zone === "UTC";
-  const key = (d) => utc ? d.toISOString().slice(0, 10) : d.toDateString();
-  const counts = new Map();
-  for (const [minute, total] of Object.entries(data.activitySummary.minutes)) {
-    const day = key(new Date(Number(minute) * 60000));
-    counts.set(day, (counts.get(day) || 0) + total);
-  }
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(data.now);
-    if (utc) d.setUTCDate(d.getUTCDate() - 6 + i);
-    else d.setDate(d.getDate() - 6 + i);
-    return {
-      name: d.toLocaleDateString(displayLocale(), {
-        weekday: "short", timeZone: clockOptions().timeZone,
-      }),
-      count: counts.get(key(d)) || 0,
-    };
-  });
-  const max = Math.max(1, ...days.map((d) => d.count));
-  return `<section class="card pad"><div class="between"><h2>Invoice activity</h2><small>Last 7 days</small></div><div class="chart">${days
-    .map((d) => {
-      const h = (d.count * 100) / max;
-      return `<div class="day"><strong>${d.count}</strong><svg viewBox="0 0 32 104" preserveAspectRatio="none" aria-hidden="true"><rect fill="#f1f5fc" width="32" height="104" rx="6"/><rect y="${104 - h}" width="32" height="${h}" rx="5" fill="currentColor"/></svg><small>${d.name}</small></div>`;
-    })
-    .join(
-      "",
-    )}</div>${data.activitySummary.missingDate ? "<p><small>Earlier invoices without dates are excluded.</small></p>" : ""}</section>`;
-}
-function summary() {
-  const paused = data.stores.filter((st) => st.paused).length;
-  const inactive = data.stores.filter((st) => !st.paused && planBlocked(st)).length;
-  const active = data.stores.length - paused - inactive;
-  return `<section class="card pad"><div class="between"><h2>${admin() ? "Store overview" : "Store details"}</h2><a class="link" href="${admin() ? "#stores" : staff() ? "#invoices" : "#wallets"}">Manage</a></div>${admin() ? line("Active stores", active) + line("Paused stores", paused) + (inactive ? line("Inactive subscriptions", inactive) : "") : line("Store", account().name) + line("Currency", account().currency)}${line(
-    "Connected wallets",
-    data.stores.reduce((n, st) => n + st.wallets.length, 0),
-  )}${line("Network", network)}</section>`;
-}
-// What a new store still needs. It leaves with the first invoice.
-function firstSteps() {
-  if (admin() || staff() || data.count || account().paused) return "";
-  const step = (done, title, note, action) =>
-    `<li><span class="square ${done ? "green" : "blue"}">${icon(done ? "ok" : "right", 16)}</span><div><strong>${title}</strong><small>${note}</small></div>${done ? '<span class="pill paid">Done</span>' : action}</li>`;
-  return card("Get your first payment", `<ol class="steps">${
-    step(data.security.otp || data.security.passkey, "Protect your account", "Add a passkey or an authenticator app.", '<a class="btn" href="#account">Open Account</a>') +
-    step(account().wallets.length || data.receiving, "Add a receiving wallet", "Payments go straight to it.", '<a class="btn" href="#wallets">Open Wallets</a>') +
-    (data.apiEnabled ? step(data.connections?.length || data.integrations?.some((v) => Date.parse(v.expires) > Date.now()) || data.apiActive, "Connect your shop", "Create a key for your IPTV OS panel.", '<a class="btn" href="#developers">Open Developers</a>') : "")
-  }</ol>`);
 }
 const walletLocked = () => data.platform && !data.security.otp && !data.security.passkey;
 const nameFor = (id) => data.stores.find((x) => x.id === id)?.name || "—";
+const shownStatus = (x) => (x.Refunded ? "refunded" : x.Status);
+function statusTabs() {
+  const count = (s) => data.invoices.filter((x) => (!s || s === shownStatus(x)) && (!storeFilter || storeFilter === x.Store)).length;
+  const states = ["pending", "confirming", "paid", "expired", "failed", "refunded"].filter((s) => s === filter || count(s));
+  return tabs("Status", [["", "All", count("")], ...states.map((s) => [s, s[0].toUpperCase() + s.slice(1), count(s)])], filter);
+}
 function invoices(full) {
-  return `<section class="card"><div class="between tablebar"><h2>${full ? "All invoices" : "Recent invoices"}</h2>${full ? `<div class="row"><input id="search" type="search" aria-label="Search invoices" placeholder="Search orders…" value="${esc(query)}"><select id="filter" aria-label="Filter status"><option value="">All statuses</option>${["pending", "confirming", "paid", "expired", "failed", "refunded"].map((s) => `<option ${s === filter ? "selected" : ""} value="${s}">${s[0].toUpperCase() + s.slice(1)}</option>`).join("")}</select></div>` : '<a class="link" href="#invoices">View all</a>'}</div>${storeFilter ? `<div class="pad">${button("clear", esc(nameFor(storeFilter)) + " ×")}</div>` : ""}<div id="results"></div></section>`;
+  return `<section class="card"${full ? ' id="statuses" aria-label="All invoices"' : ""}><div class="between tablebar">${full ? statusTabs() : "<h2>Latest invoices</h2>"}${full ? `<input id="search" type="search" aria-label="Search invoices" placeholder="Search orders…" value="${esc(query)}">` : '<a class="link" href="#invoices">View all</a>'}</div>${storeFilter ? `<div class="pad">${button("clear", esc(nameFor(storeFilter)) + " ×")}</div>` : ""}<div id="results"></div></section>`;
 }
 function results() {
   const full = location.hash === "#invoices",
@@ -243,7 +163,7 @@ function results() {
   const rows = data.invoices.filter(
     (x) =>
       !full ||
-      ((!filter || filter === (x.Refunded ? "refunded" : x.Status)) &&
+      ((!filter || filter === shownStatus(x)) &&
         (!storeFilter || storeFilter === x.Store) &&
         [
           x.Order,
@@ -265,7 +185,7 @@ function results() {
         .slice((current - 1) * size, current * size)
         .map(
           (x) =>
-            `<tr><td>${button("invoice", esc(x.Order), "link name", x.ID)}</td>${admin() ? `<td><span class="name">${esc(nameFor(x.Store))}</span></td>` : ""}<td>${pill(x.Refunded ? "refunded" : x.Status)}</td><td><strong>${esc(x.Amount || "—")} ${esc(x.Currency)}</strong></td><td class="muted">${date(x.Created)}</td><td>${button("invoice", "Details", "link", x.ID)}</td></tr>`,
+            `<tr><td>${button("invoice", esc(x.Order), "link name", x.ID)}</td>${admin() ? `<td><span class="name">${esc(nameFor(x.Store))}</span></td>` : ""}<td>${pill(x.Refunded ? "refunded" : x.Status)}</td><td class="num">${esc(x.Amount || "—")} ${esc(x.Currency)}</td><td class="muted">${date(x.Created)}</td><td>${button("invoice", "Details", "link", x.ID)}</td></tr>`,
         )
         .join(
           "",
@@ -323,23 +243,21 @@ function render() {
   document.title = (shown ? shown.title : title) + " · 11Pay " + network;
   root.innerHTML = `<div class="layout">
  <aside id="sidebar"><div class="between brand-line">${logo}<div class="mobile">${ib("close","Close menu")}</div></div>
- <div class="row workspace"><div class="square blue">${icon(admin()?"security":"store")}</div><div><strong>${esc(admin()?"Operations":st.name)}</strong><small>${role}</small></div></div>
- ${viewSwitch()}${storePicker()}${navigation(pages,key)}
- <div class="side-note">${icon(live?"security":"info",15)}${live?"Mainnet · Real funds":"Testnet · Test coins only"}</div></aside>
- <button class="nav-shade" data-do="close" aria-label="Dismiss navigation" tabindex="-1"></button>
- <div class="work-area"><header class="top between">
- <div class="row location"><div class="mobile">${ib("menu","Open menu")}</div>${logo}
- <div class="row crumb"><span class="muted">${role}</span>${icon("right",13)}<strong>${title}</strong></div></div>
- <div class="row tools">
+ <div class="row workspace"><div class="square">${admin()?icon("security",16):esc(st.name[0]?.toUpperCase()||"")}</div><div><strong>${esc(admin()?"Operations":st.name)}</strong><small>${role}</small></div></div>
+ ${viewSwitch()}${storePicker()}
  <button type="button" data-do="jump" class="jump" aria-label="Go to page" aria-keyshortcuts="Control+K Meta+K">${icon("find",16)}<span>Go to page</span><kbd>${/Mac/.test(navigator.platform)?"⌘":"Ctrl+"}K</kbd></button>
- ${badge}${ib("sync","Refresh")}<a href="#account" class="profile" title="Account" aria-label="Account settings"><span class="avatar">${esc(data.name[0].toUpperCase())}</span><strong>${esc(data.name)}</strong></a>${ib("logout","Sign out","exit")}</div></header>
+ ${navigation(pages,key)}
+ <div class="side-foot"><div class="side-note">${icon(live?"security":"info",15)}${live?"Mainnet · Real funds":"Testnet · Test coins only"}</div>
+ <div class="row"><a href="#account" class="profile ${key==="account"?"current":""}" title="Account" ${key==="account"?'aria-current="page"':""}><span class="avatar">${esc(data.name[0].toUpperCase())}</span><strong>${esc(data.name)}</strong></a>${ib("sync","Refresh")}${ib("logout","Sign out","exit")}</div></div></aside>
+ <button class="nav-shade" data-do="close" aria-label="Dismiss navigation" tabindex="-1"></button>
+ <div class="work-area"><header class="top between">${ib("menu","Open menu")}${logo}${badge}</header>
  <main class="content">${shown ? `<a class="link back" href="#${shown.page}">Back to ${pages[key][0]}</a>` : ""}<div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
- ${!shown || key === "wallets" ? pageActions(key) : ""}${admin() || blocked || planBlocked(st) || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
+ ${!shown || key === "wallets" ? pageActions(key) : ""}${admin() || blocked || planBlocked(st) || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>${shown ? "" : sectionTabs(pages, key)}
  ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) ? data.receiving ? message("Shop payments only", "Your shop can use the addresses you added. To create invoices here, also connect a BTC or LTC wallet.") : message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
  ${!admin() && !blocked && planBlocked(st) && key !== "subscription" && key !== "account" ?
  message("Hosted access inactive", data.plan ? "Open Subscription to activate this store." : "Ask the store owner to check the subscription.", "warn") : ""}
  ${key !== "reports" && data.count > 500 ? message("Latest 500 invoices", "Invoice search here covers the 500 most recent records. Dashboard totals and activity include all matching records.") : ""}
- ${shown ? shown.page === "wallets" ? networkPage(shown.id) : detailView() : key === "overview" ? firstSteps() + metrics() + '<div class="panels">' + graph() + summary() + "</div>" + invoices(false) : key === "invoices" ? invoices(true) : key === "stores" ? stores() : key === "wallets" ? walletPage() : workspacePage(key)}</main></div></div>`;
+ ${shown ? shown.page === "wallets" ? networkPage(shown.id) : detailView() : key === "overview" ? homePage() : key === "invoices" ? invoices(true) : key === "stores" ? stores() : key === "wallets" ? walletPage() : workspacePage(key)}</main></div></div>`;
   const toggle=$('[data-do="menu"]');
   toggle.setAttribute("aria-expanded","false");
   toggle.setAttribute("aria-controls","sidebar");
@@ -355,7 +273,8 @@ async function refresh() {
     render();
   }
 }
-function modal(title, body) {
+function modal(title, body, kind = "") {
+  dialog.className = kind;
   dialog.innerHTML = `<div class="between"><h2 id="title">${title}</h2>${ib("dismiss", "Close", "close")}</div>${body}<div class="error" role="alert"></div>`;
   if (!dialog.open) dialog.showModal();
 }
@@ -373,8 +292,12 @@ function details(v) {
  ${receiptInfo(v)} ${fileActions(v)}
  ${canOpen ? `<div class="row actions"><a class="btn primary" rel="noopener noreferrer" target="_blank" href="${esc(link)}">Open checkout ↗</a>${button("copy", icon("copy", 15) + " Copy link")}</div>` : ""}
  ${message(network, live ? "Real funds. Check the address against your receiving wallet before sending or sharing. Status is reported by Bitcart." : "Payment status comes from Bitcart. This screen does not independently verify the blockchain.")}
- ${!staff() && !admin() ? button("draft", "Message draft", "btn", v.id) : ""} ${!staff() && !admin() && v.status === "paid" ? button("refund", "Log refund", "btn", v.id) : ""}
- ${button("invoice", icon("sync", 15) + " Check status", "btn", v.id)}`,
+ ${actionRow(
+   !staff() && !admin() ? button("draft", "Message draft", "btn", v.id) : "",
+   !staff() && !admin() && v.status === "paid" ? button("refund", "Log refund", "btn", v.id) : "",
+   button("invoice", icon("sync", 15) + " Check status", "btn", v.id),
+ )}`,
+    "sheet",
   );
 }
 function error(e) {
@@ -386,7 +309,7 @@ function error(e) {
 }
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-do]");
-  if (e.target.closest("nav a") && $("aside.open")) menuOpen(false);
+  if (e.target.closest("aside a") && $("aside.open")) menuOpen(false);
   if (!el) return;
   const { do: action, id } = el.dataset;
   el.disabled = true;
@@ -613,10 +536,17 @@ document.addEventListener("submit", async (e) => {
     btn.disabled = false;
   }
 });
+document.addEventListener("click", (e) => {
+  const tab = e.target.closest?.("#statuses [data-tab]");
+  if (!tab) return;
+  filter = tab.dataset.tab;
+  current = 1;
+  for (const x of tab.parentElement.children) x.setAttribute("aria-pressed", String(x === tab));
+  results();
+});
 document.addEventListener("input", (e) => {
-  if (e.target.id === "search" || e.target.id === "filter") {
-    query = $("#search").value;
-    filter = $("#filter").value;
+  if (e.target.id === "search") {
+    query = e.target.value;
     current = 1;
     results();
   }

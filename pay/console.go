@@ -169,7 +169,7 @@ func (c *console) mount(s *server, m *http.ServeMux) {
 	routes.HandleFunc("GET /console/authorize", s.authorize)
 	m.HandleFunc("POST /v1/oauth/token", s.oauthEndpoint)
 	m.HandleFunc("POST /v1/oauth/revoke", s.oauthEndpoint)
-	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "ui.css": "text/css", "ui.js": "text/javascript", "app.css": "text/css", "app.js": "text/javascript", "access.js": "text/javascript", "recovery.js": "text/javascript", "reports.js": "text/javascript", "applications.js": "text/javascript", "wallets.js": "text/javascript", "networks.js": "text/javascript", "files.js": "text/javascript", "download.html": "text/html; charset=utf-8", "download.js": "text/javascript", "customer.js": "text/javascript", "register.js": "text/javascript", "buyer.js": "text/javascript", "buyer.html": "text/html; charset=utf-8", "refund.html": "text/html; charset=utf-8", "refund.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
+	for file, kind := range map[string]string{"index.html": "text/html; charset=utf-8", "ui.css": "text/css", "ui.js": "text/javascript", "app.css": "text/css", "app.js": "text/javascript", "home.js": "text/javascript", "fonts/geist.woff2": "font/woff2", "fonts/geist-mono.woff2": "font/woff2", "fonts/OFL.txt": "text/plain; charset=utf-8", "access.js": "text/javascript", "recovery.js": "text/javascript", "reports.js": "text/javascript", "applications.js": "text/javascript", "wallets.js": "text/javascript", "networks.js": "text/javascript", "files.js": "text/javascript", "download.html": "text/html; charset=utf-8", "download.js": "text/javascript", "customer.js": "text/javascript", "register.js": "text/javascript", "buyer.js": "text/javascript", "buyer.html": "text/html; charset=utf-8", "refund.html": "text/html; charset=utf-8", "refund.js": "text/javascript", "workspace.js": "text/javascript", "commerce.js": "text/javascript", "logo.svg": "image/svg+xml", "favicon.svg": "image/svg+xml"} {
 		body, err := web.ReadFile("console/" + file)
 		if err != nil {
 			panic(err)
@@ -185,6 +185,9 @@ func (c *console) mount(s *server, m *http.ServeMux) {
 		}
 		routes.HandleFunc("GET /console/"+file, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", kind)
+			if kind == "font/woff2" {
+				w.Header().Set("Cache-Control", "public, max-age=2592000")
+			}
 			_, _ = w.Write(body)
 		})
 	}
@@ -201,7 +204,7 @@ func (c *console) mount(s *server, m *http.ServeMux) {
 	})
 	m.Handle("/console/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -668,6 +671,7 @@ type consoleRow struct {
 	Sale                                             *sale
 	ID, Store, Order, Amount, Currency, Status, Paid string
 	Created                                          int64
+	Coin                                             string // what the buyer paid with, once known
 }
 
 func (s *server) overview(user operator) any {
@@ -704,7 +708,11 @@ func (s *server) overview(user operator) any {
 	}
 	sort.Slice(rows, func(i, j int) bool { return newest(rows[i], rows[j]) })
 	now := s.now()
-	activity := summarizeInvoices(rows, now)
+	currency := "" // sums need one currency, so only one store has them
+	if user.Role != "admin" && len(stores) == 1 {
+		currency, _ = stores[0]["currency"].(string)
+	}
+	activity := summarizeInvoices(rows, now, currency)
 	count := len(rows)
 	if count > 500 {
 		rows = rows[:500]

@@ -120,10 +120,37 @@ const hidden = (name, value) =>
 const submit = (id, fields, title, more = "") =>
   `<form id="${id}">${fields}<p class="error" role="alert"></p>${more ? '<div class="actions">' : ""}<button class="btn primary">${esc(title)}</button>${more ? more + "</div>" : ""}</form>`;
 const stack = (...parts) => `<div class="stack">${parts.join("")}</div>`;
-const coinMark = (coin, mark) => `<span class="coin ${coin}">${mark || { BTC: "₿", LTC: "Ł" }[coin]}</span>`;
+const coinSigns = { BTC: "₿", LTC: "Ł", ETH: "Ξ", USDT: "₮", USDC: "$", BNB: "B", TRX: "T" };
+const coinNames = { BTC: "Bitcoin", LTC: "Litecoin", ETH: "Ethereum", TRX: "TRON" };
+const coinMark = (coin, mark) => `<span class="coin ${esc(coin)}" aria-hidden="true">${mark || esc(coinSigns[coin] || coin[0])}</span>`;
 // Views of one list. items: [id, text, count]
 const tabs = (label, items, now) =>
   `<div class="tabs" role="group" aria-label="${esc(label)}">${items.map(([id, text, count]) => `<button type="button" data-tab="${esc(id)}" aria-pressed="${id === now}">${esc(text)} <span>${esc(count)}</span></button>`).join("")}</div>`;
+// Pages of one section. items: [href, text]
+const linkTabs = (label, items, now) =>
+  `<nav class="tabs section-tabs" aria-label="${esc(label)}">${items.map(([href, text]) => `<a href="${esc(href)}" ${href === now ? 'class="current" aria-current="page"' : ""}>${esc(text)}</a>`).join("")}</nav>`;
+// Bars with the first and last name below. rows: [name, number, text]. The
+// pointer shows one of them in #bar-value and #bar-label. rest: [label, value]
+const bars = (label, rows, rest) => {
+  const top = Math.max(1, ...rows.map((r) => r[1])), step = 100 / rows.length;
+  return `<svg class="bars" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="${esc(label)}" data-label="${esc(rest[0])}" data-value="${esc(rest[1])}">${rows.map(([name, n, text], i) => {
+    const h = n ? Math.max(3, (n / top) * 100) : 1;
+    const x = `x="${(i * step + step * 0.1).toFixed(3)}" width="${(step * 0.8).toFixed(3)}"`;
+    return `<g data-label="${esc(name)}" data-value="${esc(text)}"><rect ${x} height="100" fill="transparent"/><rect ${x} y="${(100 - h).toFixed(2)}" height="${h.toFixed(2)}" fill="currentColor"/></g>`;
+  }).join("")}</svg><ul class="unseen">${rows.map(([name, , text]) => `<li>${esc(name)}: ${esc(text)}</li>`).join("")}</ul><div class="bars-legend" aria-hidden="true"><span>${esc(rows[0][0])}</span><span>${esc(rows.at(-1)[0])}</span></div>`;
+};
+const followBars = (e) => {
+  const chart = document.querySelector(".bars");
+  if (!chart) return;
+  const bar = e.target.closest?.(".bars g");
+  const from = bar || chart, value = document.querySelector("#bar-value");
+  if (value.textContent === from.dataset.value && !bar === !chart.querySelector(".off")) return;
+  value.textContent = from.dataset.value;
+  document.querySelector("#bar-label").textContent = from.dataset.label;
+  for (const g of chart.children) g.classList.toggle("off", Boolean(bar) && g !== bar);
+};
+// A tap on a phone sends no pointermove.
+for (const type of ["pointerdown", "pointermove"]) document.addEventListener(type, followBars);
 // An on/off setting that applies at once. attrs is markup.
 const switchBox = (label, attrs, on) =>
   `<label class="switch"><input type="checkbox" role="switch" ${attrs} ${on ? "checked" : ""}>${esc(label)}</label>`;

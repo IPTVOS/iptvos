@@ -14,7 +14,7 @@ const stamp=t=>new Date(t*1000).toLocaleString();
 let timer, busy=false, bill, offset, checked;
 function hideAddress(){
   el("destination").hidden=true;
-  el("address").textContent="";
+  el("address").textContent=el("send").textContent="";
   el("qr").removeAttribute("src");
   el("qr").hidden=el("left").hidden=true;
 }
@@ -45,6 +45,7 @@ function choose({Bill:b,Merchant,Now,Offers,Price}){
       Offers?"Choose a coin on a network that your wallet supports. The address and the amount are then reserved for you.":"No coin is ready right now. Try again in a few minutes.",
     "bill-note":"Checked "+new Date().toLocaleTimeString()};
   for(const [id,value] of Object.entries(text)) el(id).textContent=value;
+  el("initial").textContent=(Merchant||"")[0]||"";
   for(const id of ["received","received-label","price","price-label"]) el(id).hidden=true;
   mood(open?"Waiting":"Expired");
   el("time-label").textContent="Choose a coin by";
@@ -79,6 +80,7 @@ function render(view){
   if(Price){
     for(const id of ["delivery","delivery-label"]) el(id).hidden=true;
     el("scope").textContent=live?"Payment page by 11Pay":"11Pay on test networks · No real money.";
+    document.querySelector(".way").append(el("back"));
     el("back").hidden=!Redirect;
     if(Redirect && /^https?:/.test(Redirect)) el("shop").href=Redirect;
   }
@@ -138,10 +140,13 @@ function render(view){
     help:!Current&&active?"Scanner delayed. Do not send funds.":messages[b.State],
     "bill-note":"Checked "+new Date().toLocaleTimeString()+(active?" · Updates by itself":"")};
   for(const [id,value] of Object.entries(text)) el(id).textContent=value;
+  el("initial").textContent=(Merchant||"")[0]||"";
   el("network").hidden=!net;
   hideAddress();
   if(Current && (b.State==="Waiting" || topUp) && b.Address){
     el("address").textContent=b.Address;
+    el("send").textContent=text.amount;
+    el("send-label").textContent=topUp?"Balance to send":"Amount to send";
     if(/^[A-Za-z0-9+/]+=*$/.test(view.QR||"")){el("qr").src="data:image/png;base64,"+view.QR; el("qr").hidden=false;}
     el("destination").hidden=false;
   }
@@ -174,6 +179,8 @@ async function refresh(offer){
   }catch{
     bill=null;
     hideAddress();
+    // The way back to the shop stays when the invoice is not shown.
+    el("refresh").before(el("back"));
     el("invoice").hidden=true;
     el("print").hidden=true;
     el("bill-note").textContent="Invoice unavailable. Check the link or retry. Do not send funds.";

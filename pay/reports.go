@@ -30,7 +30,14 @@ type reportTotal struct {
 
 func invoiceRow(k string, rec payRecord) consoleRow {
 	status, paid, _ := strings.Cut(rec.Seen, " ")
-	return consoleRow{rec.Receipt, rec.Exception, rec.Refunded, rec.Sale, strings.TrimPrefix(k, "pay/"), rec.Store, rec.Order, rec.Amount, rec.Currency, status, paid, rec.Created}
+	coin := rec.Coin
+	if rec.Receipt != nil && rec.Receipt.Coin != "" {
+		coin = rec.Receipt.Coin
+	}
+	if rec.Tron != nil && rec.Tron.Quote != nil {
+		coin = rec.Tron.Quote.Asset
+	}
+	return consoleRow{rec.Receipt, rec.Exception, rec.Refunded, rec.Sale, strings.TrimPrefix(k, "pay/"), rec.Store, rec.Order, rec.Amount, rec.Currency, status, paid, rec.Created, strings.ToUpper(coin)}
 }
 func newest(a, b consoleRow) bool {
 	if a.Created == b.Created {
