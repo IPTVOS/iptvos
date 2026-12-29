@@ -107,9 +107,9 @@ async function rotationSubmit(action, body, currentForm) {
 function receiverHistory() {
   const rows = data.receiverHistory;
   if (!rows) return "";
-  const title = r => !r.Old ? "Added" : r.New ? "Changed" : "Removed";
+  const title = r => r.Event ? r.Event === "archived" ? "Archived" : "Restored" : !r.Old ? "Added" : r.New ? "Changed" : "Removed";
   return `<section class="card pad receiver-history"><h2>Change history</h2><p class="hint">Changes of public keys and receiving addresses, newest first, up to 100. If you do not recognize one, stop taking payments and check your account.</p>${rows.length ? rows.map(r =>
-    `<article><div class="between"><strong>${esc(poolChains[r.Coin]?.title || (r.Coin === "BTC" ? "Bitcoin" : r.Coin === "LTC" ? "Litecoin" : r.Coin))} · ${title(r)}</strong><small>${esc(stamp(r.At))} · ${esc(r.By || (r.Found ? "Person not recorded" : "API"))}${r.Typed ? " · Entered by hand" : ""}${r.Found ? " · Already listed at this time" : ""}</small></div>${r.Old ? keyLine(r.New ? "Before" : "Removed", r.Old) : ""}${r.New ? keyLine(r.Old ? "After" : poolChains[r.Coin] ? "Address" : "Public key", r.New) : ""}</article>`).join("") : "<p>No changes recorded yet.</p>"}</section>`;
+    `<article><div class="between"><strong>${esc(poolChains[r.Coin]?.title || (r.Coin === "BTC" ? "Bitcoin" : r.Coin === "LTC" ? "Litecoin" : r.Coin))} · ${title(r)}</strong><small>${esc(stamp(r.At))} · ${esc(r.By || (r.Found ? "Person not recorded" : "API"))}${r.Typed ? " · Entered by hand" : ""}${r.Found ? " · Already listed at this time" : ""}</small></div>${r.Old ? keyLine(r.New ? "Before" : "Removed", r.Old) : ""}${r.New ? keyLine(r.Old ? "After" : poolChains[r.Coin] ? "Address" : "Public key", r.New) : ""}${r.Note ? line("Note", r.Note) : ""}</article>`).join("") : "<p>No changes recorded yet.</p>"}</section>`;
 }
 
 async function syncHistory(store) {
@@ -118,6 +118,7 @@ async function syncHistory(store) {
     const next = await api("overview", {}, store);
     if (scope !== data) return;
     data.receiverHistory = next.receiverHistory;
+    data.receiving = next.receiving;
     const old = $(".receiver-history");
     if (old) old.outerHTML = receiverHistory();
   } catch { /* the next refresh shows it */ }
@@ -180,6 +181,21 @@ const poolTips = {
   eth: { coins:"Recommended: USDT and USDC. Network fees can be high, so it suits larger amounts.", fee:"ETH" },
   bsc: { coins:"Recommended: USDT and USDC. They follow the US dollar. The price of BNB moves.", fee:"BNB" },
 };
+// Public pages about an address. Opening one shows the address to that site.
+const explorers = {
+  TRON: "https://tronscan.org/#/address/",
+  Shasta: "https://shasta.tronscan.org/#/address/",
+  Ethereum: "https://etherscan.io/address/",
+  Sepolia: "https://sepolia.etherscan.io/address/",
+  BSC: "https://bscscan.com/address/",
+  "BSC Testnet": "https://testnet.bscscan.com/address/",
+};
+const isArchived = s => !!s.Info?.Archived;
+const addressStates = {
+  Available: ["available", "green"], Reserved: ["in use", "blue"], Monitoring: ["in use", "blue"],
+  Paused: ["paused", "amber"], Review: ["review", "amber"], "Catching up": ["catching up", ""],
+};
+const addressName = s => s.Info?.Label || "Address " + s.Number;
 const poolCoins = n => poolChains[n].chain ? poolChains[n].assets : ["USDT", ...poolChains[n].assets];
 const coinOn = (n, coin) => !(data.coinsOff || []).includes(n + "/" + coin);
 document.addEventListener("change", async e => {
@@ -214,10 +230,11 @@ function poolCards() {
 function paintPoolCard(n, view) {
   const card = [...document.querySelectorAll("[data-pool-card]")].find(c => c.dataset.poolCard === n);
   if (!card) return;
-  const slots = view?.Slots || [], ready = slots.filter(s => s.Verified);
-  card.querySelector(".pool-state").innerHTML = pill(!view ? "unavailable" : !ready.length ? "not linked" : view.Current ? "active" : "delayed");
-  card.querySelector(".pool-ready").textContent = !view ? "—" : ready.length ? ready.length + " ready" : "None";
-  card.querySelector("button").textContent = ready.length || !view ? "Manage addresses" : "Add addresses";
+  const all = (view?.Slots || []).filter(s => s.Verified), listed = all.filter(s => !isArchived(s));
+  const paused = listed.filter(s => s.State === "Paused").length, ready = listed.length - paused;
+  card.querySelector(".pool-state").innerHTML = pill(!view ? "unavailable" : !listed.length ? "not linked" : !ready ? "paused" : view.Current ? "active" : "delayed");
+  card.querySelector(".pool-ready").textContent = !view ? "—" : !listed.length ? "None" : ready + " ready" + (paused ? " · " + paused + " paused" : "");
+  card.querySelector("button").textContent = all.length || !view ? "Manage addresses" : "Add addresses";
 }
 async function loadPoolCards() {
   const store = account()?.id;
@@ -248,7 +265,7 @@ async function loadTronPool(dest, only) {
     for (const btn of dest.querySelectorAll("[data-network]")) btn.onclick = () => {
       if (busy || btn.dataset.network === network) return;
       network = btn.dataset.network;
-      filter = "All"; search = "";
+      filter = "All"; search = ""; shelf = "active"; adding = false; draft = "";
       run();
     };
   };
@@ -285,6 +302,48 @@ async function loadTronPool(dest, only) {
       run(Passkey ? {...input, Passkey} : {...input, Current:v.get("current"), OTP:v.get("otp") || ""});
     };
   }
+  // Names, archives or restores an address. The dialog stays open on an error.
+  function addressDialog(kind, slot, last) {
+    const [title, label, done] = {
+      name: ["Name this address", "Save name", "Name saved."],
+      archive: ["Archive address", "Archive address", "Address archived."],
+      restore: ["Restore address", "Restore address", "Address restored. It is paused."],
+    }[kind];
+    const about = kind === "archive"
+      ? message("New invoices no longer use it", "11Pay keeps watching the address, so a late payment still appears under Payment tracking. You can restore it at any time. It still counts toward the 64 addresses of this network.") +
+        (last ? message("This is the last active address", `Buyers cannot choose ${poolChains[network].title} until you add or resume an address.`, "warn") : "")
+      : kind === "restore" ? message("It comes back paused", "Check that you still control this address. Then select Resume to receive payments again.") : "";
+    modal(title, `<form>${line("Network", esc(poolChains[network].title))}${keyLine(esc(addressName(slot)), slot.Address)}${about}${
+      kind === "name" ? field("Name", "Label", slot.Info?.Label, 'maxlength="40" autocomplete="off" placeholder="For example: Ledger, account 1"') :
+      kind === "archive" ? field("Note (optional)", "Note", "", 'maxlength="200" autocomplete="off" placeholder="For example: replaced by a new wallet"') : ""
+    }<p class="error" role="alert"></p><button class="btn primary">${label}</button></form>`);
+    const form = dialog.querySelector("form"), send = form.querySelector(".btn.primary");
+    form.onsubmit = async e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (busy) return;
+      let stale = false;
+      busy = send.disabled = true;
+      try {
+        const view = await api("address", { Action:kind, Network:network, Address:slot.Address, ...Object.fromEntries(new FormData(form)) }, store);
+        if (form.isConnected) dialog.close();
+        if (current()) {
+          paint(view);
+          (dest.querySelector("[data-tab][aria-pressed=true]") || dest.querySelector("button"))?.focus({ preventScroll:true });
+        }
+        toast(done);
+        if (kind !== "name") syncHistory(store);
+      } catch (err) {
+        if (form.isConnected) form.querySelector("[role=alert]").textContent = err.message;
+        else error(err);
+        stale = ["address_open", "pool_changed"].includes(err.code); // it may be paused now
+      } finally {
+        busy = send.disabled = false;
+        if (stale) run();
+      }
+    };
+  }
+  let shelf = "active", adding = false, draft = "";
   let filter = "All", search = "", auto = false, timer;
   function watch(view, slots, count, action) {
     const rows = view.Tracking || [];
@@ -309,7 +368,7 @@ async function loadTronPool(dest, only) {
       </div>
       ${funds.summary}
       <div class="card pool-counts">
-        <div><small>Available</small><strong>${open} / ${slots.length-pending}</strong></div>
+        <div><small>Available</small><strong>${open} / ${slots.filter(s => !isArchived(s)).length-pending}</strong></div>
         <div><small>Waiting</small><strong>${rows.filter(waiting).length}</strong></div>
         <div><small>Review</small><strong class="attention">${rows.filter(review).length}</strong></div>
       </div>`;
@@ -348,6 +407,7 @@ async function loadTronPool(dest, only) {
           ${url?`<div class="row"><a class="btn" target="_blank" rel="noreferrer" href="${esc(url)}">Open checkout</a><button class="btn" data-copy-bill>Copy link</button></div>`:""}
         </article>`;
       }).join("")}</section>`:"";
+    const place = real() ? "Wallets" : "Receiving addresses";
     const options = `<section class="card pad watch-settings">
       ${invoiceForm}
       <details><summary>Payment window · ${view.Minutes} min + ${view.Grace} min</summary>
@@ -357,7 +417,7 @@ async function loadTronPool(dest, only) {
           <button class="btn" type="submit">Save windows</button>
         </form>
       </details>
-      ${!view.Current || !open ? `<p class="attention">${!view.Current ? "Tracking paused until the scanner catches up." : pending ? "Sign the message under Receiving addresses to finish connecting." : !slots.length && view.Enrollment ? "Open Receiving addresses to connect an account." : count("Verify address") ? "Verify a receiving address below to start tracking." : "All receivers are busy or paused."}</p>` :
+      ${!view.Current || !open ? `<p class="attention">${!view.Current ? "Tracking paused until the scanner catches up." : pending ? "Sign the message under " + place + " to finish connecting." : !slots.length && view.Enrollment ? "Add an address under " + place + "." : count("Verify address") ? "Verify an address under " + place + " to start tracking." : "All receivers are busy or paused."}</p>` :
         real() ? "" : `<details><summary>Track an order</summary>
           <form data-watch="track" method="post">
           ${field("Order reference","Order","","required maxlength=32 pattern='[A-Za-z0-9][A-Za-z0-9_\\-]{0,31}'")}
@@ -380,31 +440,72 @@ async function loadTronPool(dest, only) {
         ${s.Message ? `<pre class="watch-proof">${esc(s.Message)}</pre>${control("prove",evm() ? "Sign with wallet" : "Sign with TronLink",s.Number)}` : ""}
         ${control("challenge",s.Message ? "New message" : "Verify address",s.Number)}`;
     };
-    const enroll = view.Enrollment ? `<div class="watch-receiver">
+    const signed = slots.filter(s => s.Verified || isArchived(s)), unsigned = slots.filter(s => !signed.includes(s));
+    const listed = signed.filter(s => !isArchived(s)), stored = signed.filter(isArchived);
+    const usable = listed.filter(s => s.State !== "Paused");
+    if (["add","prove"].includes(action)) { adding = false; draft = ""; }
+    if (!stored.length) shelf = "active";
+    const showForm = adding || !signed.length || action === "enroll";
+    const enroll = view.Enrollment ? `<div class="watch-receiver address-add" ${showForm ? "" : "hidden"}>
       <form data-typed method="post">
-        <label>Receiving addresses, one per line<textarea name="addresses" rows="4" required spellcheck="false" autocomplete="off" placeholder="${evm() ? "0x…" : "T…"}"></textarea></label>
+        <label>Receiving addresses, one per line<textarea name="addresses" rows="4" required spellcheck="false" autocomplete="off" placeholder="${evm() ? "0x…" : "T…"}">${esc(draft)}</textarea></label>
         <small>Recommended: 5 addresses. Copy them from your wallet, for example Ledger. Each must be a separate account that you use for nothing else${evm() ? ", on this network only" : ""}. To send tokens on later, an address needs some ${poolTips[poolChains[network].tip].fee} for the network fee.</small>
         <button class="btn primary" type="submit">Review addresses</button>
       </form>
       <h3>Or connect a wallet</h3>
       <small>Select a fresh ${real() ? "" : "test "}account in ${walletName()}. Verify the address before using it. ${real() ? "Use it for this network and this store only. 11Pay never asks for its recovery words." : "Never send mainnet funds."}</small>
       ${control("enroll",evm() ? "Connect wallet" : "Connect TronLink")}</div>` : "";
-    const inventory = slots.map(s => `<div class="watch-receiver"><div class="between">
-      <div><strong>Receiver ${s.Number}</strong><small>${esc(s.State)}</small></div>
-      ${s.Verified && s.State !== "Paused" ? control("pause","Pause",s.Number) : s.State === "Paused" ? control("resume","Resume",s.Number) : ""}
-      </div>${verification(s)}</div>`).join("");
+    const proofs = unsigned.map(s => `<div class="watch-receiver"><div class="between"><h3>${esc(addressName(s))}</h3>${pill(s.State, "amber")}</div>${verification(s)}</div>`).join("");
+    // The address in full, so it can be compared with the wallet.
+    const cell = s => `<div class="address-cell"><strong>${esc(addressName(s))}</strong>${verification(s)}
+      <div class="row wrap"><button type="button" class="link" data-copy-text="${esc(s.Address)}">Copy</button><a class="link" target="_blank" rel="noreferrer noopener" href="${esc(explorers[network] + s.Address)}">View on explorer</a></div></div>`;
+    const lastPaid = s => {
+      const row = rows.filter(r => r.Slot === s.Number && r.Transfer && r.State !== "Dust").sort((x, y) => y.Observed - x.Observed)[0];
+      return row ? `${esc(row.Received)} ${esc(row.Asset === "TRC20" ? "USDT" : row.Asset)}<small>${esc(when(row.Observed))}</small>` : "None recently";
+    };
+    const act = (kind, label, s) => `<button type="button" class="link" data-address-act="${kind}" data-target="${s.Number}" aria-label="${esc(label + " " + addressName(s))}">${label}</button>`;
+    const book = !signed.length ? "" : tabs("Addresses", [["active", "Active", listed.length], ["archived", "Archive", stored.length]], shelf) + (shelf === "archived"
+      ? list(["Address", "Note", "Archived", "Actions"], stored.map(s => [cell(s), `<span class="address-note">${esc(s.Info.Note || "—")}</span>`,
+          `${esc(when(Date.parse(s.Info.Archived) / 1000))}<small>${esc(s.Info.By)}</small>`,
+          `<div class="row">${s.Verified && s.State !== "Paused" ? control("pause", "Pause", s.Number, "small") : ""}${act("restore", "Restore", s)}</div>`]), "", true)
+      : list(["Address", "Status", "Last payment", "Actions"], listed.map(s => [cell(s), pill(...(addressStates[s.State] || [s.State, "amber"])), lastPaid(s),
+          `<div class="row">${s.State === "Paused" ? control("resume", "Resume", s.Number, "small") : control("pause", "Pause", s.Number, "small")}${act("name", "Name", s)}${act("archive", "Archive", s)}</div>`]),
+          "The list is empty.", true));
+    const blocked = signed.length && !usable.length ? message("No active address", `Buyers cannot choose ${poolChains[network].title} until you add or resume an address.`, "warn") : "";
+    const addButton = view.Enrollment && signed.length ? `<button type="button" class="btn primary" data-add-toggle aria-expanded="${!!showForm}">${icon("plus", 16)} Add addresses</button>` : "";
+    const addressCard = title => `<section class="card pad watch-inventory"><div class="between"><h2>${title}</h2><div class="actions">${control("view","Refresh")}${addButton}</div></div>
+        <p class="hint">Each open invoice keeps one address for up to ${view.Minutes+view.Grace} minutes. More addresses let more buyers pay at the same time.</p>${enroll}${proofs}${blocked}${book}</section>`;
     if (only) {
       paintPoolCard(only, view);
-      dest.innerHTML = `<section class="card pad watch-inventory"><div class="between"><h2>${esc(poolChains[only].title)} addresses</h2>${control("view","Refresh")}</div>
-        <small>Each open invoice keeps one address for up to ${view.Minutes+view.Grace} minutes. More addresses let more buyers pay at the same time.</small>${enroll}${inventory}</section>`;
+      dest.innerHTML = addressCard(esc(poolChains[only].title) + " addresses");
     } else dest.innerHTML = header + `<div class="pool-columns watch-layout">
       <div>${invoiceList}<section class="card pad"><h2>Payment tracking</h2><small>Latest 200 entries · Each transfer is shown separately.</small>
         <div class="watch-fields"><input type="search" aria-label="Search payments" placeholder="Order or transfer" value="${esc(search)}">
           <select aria-label="Payment status">${["All","Review","Waiting","Observed","Expired","Dust","Flagged"].map(s => `<option ${filter===s?"selected":""}>${s}</option>`).join("")}</select></div>
         <div class="watch-list"></div>
       </section></div>
-      <div class="watch-controls">${options}<details class="card pad watch-inventory" ${(["challenge","enroll","add"].includes(action)) ? "open" : ""}><summary>Receiving addresses</summary>${enroll}${inventory}</details></div>
-      </div>`;
+      <div class="watch-controls">${options}</div>
+      </div>${real() ? `<section class="card pad"><div class="between"><div><h2>Receiving addresses</h2><p class="hint">Add, pause or archive them under Wallets.</p></div><a class="btn" href="#wallets">Open Wallets</a></div></section>` : addressCard("Receiving addresses")}`;
+    const box = dest.querySelector("form[data-typed] textarea");
+    if (box) box.oninput = () => { draft = box.value; };
+    const toggle = dest.querySelector("[data-add-toggle]");
+    if (toggle) toggle.onclick = () => {
+      const form = dest.querySelector(".address-add");
+      adding = form.hidden;
+      form.hidden = !adding;
+      toggle.setAttribute("aria-expanded", adding);
+      if (adding) form.querySelector("textarea").focus();
+    };
+    for (const tab of dest.querySelectorAll("[data-tab]")) tab.onclick = () => {
+      if (busy) return;
+      shelf = tab.dataset.tab;
+      paint(view);
+      dest.querySelector(`[data-tab="${shelf}"]`)?.focus();
+    };
+    for (const btn of dest.querySelectorAll("[data-address-act]")) btn.onclick = () => {
+      const slot = slots.find(s => s.Number === Number(btn.dataset.target));
+      if (!busy && slot) addressDialog(btn.dataset.addressAct, slot, usable.length === 1 && usable[0] === slot);
+    };
     bindPicker();
     // Update age labels without re-rendering forms or making network calls.
     const grid = dest.querySelector(".chain-grid");
@@ -415,7 +516,7 @@ async function loadTronPool(dest, only) {
         const box = document.createElement("div");
         box.innerHTML = updated.summary;
         grid.innerHTML = box.querySelector(".chain-grid").innerHTML;
-        const verified = slots.filter(s=>s.Verified);
+        const verified = shelf === "archived" ? stored : listed;
         dest.querySelectorAll(".receiver-funds").forEach((label,i)=>{
           label.outerHTML = updated.address(verified[i]);
         });
@@ -430,13 +531,13 @@ async function loadTronPool(dest, only) {
         catch {toast("Use Open checkout to copy the URL.");}
       };
     }
-    const list = only ? document.createElement("div") : dest.querySelector(".watch-list");
+    const entries = only ? document.createElement("div") : dest.querySelector(".watch-list");
     function draw() {
       const filtered = rows.filter(r => (filter==="All" || filter===r.State ||
         (filter==="Review" && review(r)) || (filter==="Waiting" && waiting(r)) ||
         (filter==="Flagged" && r.Flagged)) &&
         [r.Order,r.Transfer,r.Address,r.Asset].join(" ").toLowerCase().includes(search.toLowerCase()));
-      list.innerHTML = empty(filtered.map(r => {
+      entries.innerHTML = empty(filtered.map(r => {
         const status = r.State === "Observed" ? "ready" : review(r) ? "attention" : "";
         return `<details class="watch-entry">
           <summary><span><strong>${esc(r.Order || "Unassigned")}</strong>
@@ -448,7 +549,7 @@ async function loadTronPool(dest, only) {
           ${r.Transfer ? control(r.Flagged ? "unflag" : "flag",r.Flagged ? "Remove flag" : "Flag for follow-up",r.Transfer) : ""}
         </details>`;
       }),"No matching payments.");
-      for (const btn of list.querySelectorAll("button")) {
+      for (const btn of entries.querySelectorAll("button")) {
         btn.onclick = () => run({Action:btn.dataset.pool, Case:btn.dataset.target, Revision:view.Revision});
       }
     }
@@ -485,7 +586,7 @@ async function loadTronPool(dest, only) {
       enrollWith({ Action:"add", Revision:view.Revision, Addresses, Owned:true });
     };
     for (const btn of dest.querySelectorAll("[data-pool]")) {
-      if (list.contains(btn)) continue;
+      if (entries.contains(btn)) continue;
       const Action = btn.dataset.pool, Slot = Number(btn.dataset.target);
       const receiver = slots.find(s=>s.Number===Slot);
       function expired() {
@@ -581,7 +682,7 @@ async function loadTronPool(dest, only) {
       clearTimeout(timer);
       if (auto) timer=setTimeout(() => {
         if (!current()) return;
-        if (document.hidden || busy || dest.querySelector("details[open],input:focus:not(#watch-auto),select:focus")) schedule();
+        if (document.hidden || busy || dest.querySelector("details[open],.address-add:not([hidden]),[data-pool=prove]:enabled,input:focus:not(#watch-auto),select:focus")) schedule();
         else run();
       },30000);
     }
@@ -711,7 +812,7 @@ async function loadTronPool(dest, only) {
       }
     } catch (err) {
       if (!current()) return;
-      if (["receiver_proof","receiver_used","receiver_address","password","proof","factor_setup","busy"].includes(err.code)) {
+      if (["receiver_proof","receiver_used","receiver_address","address_archived","password","proof","factor_setup","busy"].includes(err.code)) {
         toast(err.message);
         return;
       }

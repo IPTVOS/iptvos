@@ -52,8 +52,8 @@ const esc = (value) =>
         c
       ],
   );
-const pill = (status) =>
-  `<span class="pill ${esc(status)}">${esc(status)}</span>`;
+const pill = (status, tone = status) =>
+  `<span class="pill ${esc(tone)}">${esc(status)}</span>`;
 const button = (action, text, style = "btn", id = "") =>
   `<button type="button" class="${style}" data-do="${action}" data-id="${esc(id)}">${text}</button>`;
 const ib = (action, text, symbol = action) =>
@@ -88,6 +88,9 @@ const submit = (id, fields, title, more = "") =>
   `<form id="${id}">${fields}<p class="error" role="alert"></p>${more ? '<div class="actions">' : ""}<button class="btn primary">${esc(title)}</button>${more ? more + "</div>" : ""}</form>`;
 const stack = (...parts) => `<div class="stack">${parts.join("")}</div>`;
 const coinMark = (coin, mark) => `<span class="coin ${coin}">${mark || { BTC: "₿", LTC: "Ł" }[coin]}</span>`;
+// Views of one list. items: [id, text, count]
+const tabs = (label, items, now) =>
+  `<div class="tabs" role="group" aria-label="${esc(label)}">${items.map(([id, text, count]) => `<button type="button" data-tab="${esc(id)}" aria-pressed="${id === now}">${esc(text)} <span>${esc(count)}</span></button>`).join("")}</div>`;
 // An on/off setting that applies at once. attrs is markup.
 const switchBox = (label, attrs, on) =>
   `<label class="switch"><input type="checkbox" role="switch" ${attrs} ${on ? "checked" : ""}>${esc(label)}</label>`;

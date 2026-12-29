@@ -120,6 +120,9 @@ func (c *console) addTyped(s *server, r *http.Request, net *payNetwork, st paySt
 		used++
 		for _, a := range addresses {
 			if strings.EqualFold(slot.Address, a) {
+				if st.archived(net, a) {
+					return nil, badAddress(a, "the address is in the archive. Restore it there.")
+				}
 				return nil, badAddress(a, "the address is already listed.")
 			}
 		}

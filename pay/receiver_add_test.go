@@ -10,6 +10,7 @@ import (
 // ledgerPool enrols like the monitor: one candidate at a time, each with a
 // secret that only the console sees.
 type ledgerPool struct {
+	rows     []watchRow
 	mode     string
 	revision int64
 	slots    []poolReceiver
@@ -52,6 +53,12 @@ func (p *ledgerPool) Apply(_ context.Context, store, _ string, in poolCommand) (
 				p.mute, p.silent = false, true
 				return nil, io.EOF
 			}
+		case "pause", "resume":
+			i := in.Slot - 1
+			if i < 0 || i >= len(p.slots) || (p.slots[i].State == "Paused") == (in.Action == "pause") {
+				return nil, io.EOF
+			}
+			p.slots[i].State = map[string]string{"pause": "Paused", "resume": "Available"}[in.Action]
 		default:
 			return nil, io.EOF
 		}
@@ -61,7 +68,7 @@ func (p *ledgerPool) Apply(_ context.Context, store, _ string, in poolCommand) (
 	if p.pending != nil {
 		out = append(out, *p.pending)
 	}
-	return &poolSnapshot{Store: store, Mode: p.mode, Revision: p.revision, Current: true, Enrollment: true, Slots: out}, nil
+	return &poolSnapshot{Store: store, Mode: p.mode, Revision: p.revision, Current: true, Enrollment: true, Slots: out, Tracking: p.rows, Now: 1000}, nil
 }
 
 const (

@@ -427,6 +427,12 @@ table.recovery-counts {
 .watch-entry > summary::after { margin-left: 4px; }
 .watch-entry > :not(summary) { margin-top: 8px; }
 .watch-receiver { display: grid; gap: 10px; }
+.watch-receiver[hidden] { display: none; }
+.address-cell { display: grid; gap: 2px; justify-items: start; min-width: 200px; white-space: normal; }
+.address-cell .row { gap: 12px; }
+.address-note { display: block; min-width: 140px; max-width: 280px; white-space: normal; overflow-wrap: anywhere; }
+.watch-inventory .tabs + .card { margin-top: 0; }
+.watch-inventory .scroll td:last-child::before { content: none !important; }
 .watch-receiver + .watch-receiver, .watch-receiver h3 { padding-top: 16px; border-top: 1px solid var(--line); }
 .card.pad > .watch-receiver + .watch-receiver { margin-top: 16px; }
 .watch-receiver > .btn { justify-self: start; }

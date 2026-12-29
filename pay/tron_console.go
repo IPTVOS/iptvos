@@ -51,6 +51,7 @@ type poolReceiver struct {
 	State, Order, Asset, Amount string
 	Uses                        int
 	Typed                       bool `json:",omitempty"` // entered by the owner, not signed
+	Info                        addressInfo
 }
 
 // Display-only Shasta account balances, never evidence of a payment.
@@ -177,6 +178,21 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	if in.Action == "enroll" && latest.archived(net, in.Candidate) {
+		return nil, archivedAddress
+	}
+	if in.Action == "resume" || in.Action == "challenge" || in.Action == "prove" {
+		// An archived address takes no payments until the owner restores it.
+		fresh, err := pool.Apply(ctx, st.ID, principal.Name, poolCommand{Action: "view"})
+		if err != nil || fresh == nil || fresh.Store != st.ID {
+			return nil, bad("pool_changed", "Pool unavailable or changed. Refresh and check the latest state.")
+		}
+		for _, slot := range fresh.Slots {
+			if slot.Number == in.Slot && latest.archived(net, slot.Address) {
+				return nil, archivedAddress
+			}
+		}
+	}
 	if in.Action == "enroll" {
 		if err := c.usedOnAnother(ctx, net, st.ID, principal.Name, in.Candidate); err != nil {
 			return nil, err
@@ -241,8 +257,11 @@ func (c *console) poolAction(s *server, r *http.Request, principal operator, st 
 // dress prepares a view of the monitor for the browser. The secret of an
 // enrolment never leaves the server.
 func (c *console) dress(s *server, net *payNetwork, view *poolSnapshot) {
+	var st payStore
+	s.j.get("store/"+view.Store, &st)
 	for i, slot := range view.Slots {
 		var typed typedReceiver
+		view.Slots[i].Info = st.Addresses[addressKey(net, slot.Address)]
 		view.Slots[i].Message = c.receiverMessage(view, slot, time.Now().Unix())
 		view.Slots[i].Challenge = ""
 		view.Slots[i].Typed = slot.Address != "" && s.j.get(receiverKey(net, slot.Address), &typed)

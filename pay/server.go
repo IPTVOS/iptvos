@@ -90,19 +90,20 @@ type payStore struct {
 	Products     []catalogItem    `json:"products,omitempty"`
 	Refunds      []refundRecord   `json:"refunds,omitempty"`
 
-	ID        string           `json:"id"`
-	Name      string           `json:"name"`
-	Currency  string           `json:"currency"`
-	Ref       string           `json:"ref,omitempty"` // the subscription or panel it was made for
-	KeyHash   string           `json:"key_hash"`
-	Owner     string           `json:"wallet_key_hash"`      // hash of the key that may change wallets
-	Bitcart   string           `json:"bitcart_id,omitempty"` // made with the first wallet
-	Wallets   []wallet         `json:"wallets"`
-	Hooks     []webhook        `json:"webhooks"`
-	Paused    bool             `json:"paused,omitempty"`
-	Created   time.Time        `json:"created"`
-	CoinsOff  []string         `json:"coins_off,omitempty"` // "network/coin" that buyers cannot choose
-	Receivers []receiverChange `json:"receiver_history,omitempty"`
+	ID        string                 `json:"id"`
+	Name      string                 `json:"name"`
+	Currency  string                 `json:"currency"`
+	Ref       string                 `json:"ref,omitempty"` // the subscription or panel it was made for
+	KeyHash   string                 `json:"key_hash"`
+	Owner     string                 `json:"wallet_key_hash"`      // hash of the key that may change wallets
+	Bitcart   string                 `json:"bitcart_id,omitempty"` // made with the first wallet
+	Wallets   []wallet               `json:"wallets"`
+	Hooks     []webhook              `json:"webhooks"`
+	Paused    bool                   `json:"paused,omitempty"`
+	Created   time.Time              `json:"created"`
+	CoinsOff  []string               `json:"coins_off,omitempty"` // "network/coin" that buyers cannot choose
+	Receivers []receiverChange       `json:"receiver_history,omitempty"`
+	Addresses map[string]addressInfo `json:"addresses,omitempty"` // network/address, see address_book.go
 }
 
 type pairing struct {

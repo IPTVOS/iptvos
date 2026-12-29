@@ -15,6 +15,8 @@ type receiverChange struct {
 	Old, New string `json:",omitempty"`
 	Typed    bool   `json:",omitempty"` // entered by the owner, not signed
 	Found    bool   `json:",omitempty"` // seen in the list later, At is not when it was added
+	Event    string `json:",omitempty"` // archived or restored, New is the address
+	Note     string `json:",omitempty"` // what the owner wrote when archiving it
 }
 
 func (s *server) noteReceiver(st *payStore, by, coin, old, next string) {
@@ -80,4 +82,16 @@ func receiverView(view map[string]any, st payStore) {
 		rows = append(rows, st.Receivers[i])
 	}
 	view["receiverHistory"] = rows
+	// From the whole history, the list above is cut.
+	now := map[string]bool{}
+	for _, r := range st.Receivers {
+		if networkNamed(r.Coin) == nil {
+			continue
+		}
+		delete(now, r.Coin+"/"+r.Old)
+		if now[r.Coin+"/"+r.New] = true; r.Event == addressArchived {
+			delete(now, r.Coin+"/"+r.New)
+		}
+	}
+	view["receiving"] = len(now) > 0
 }

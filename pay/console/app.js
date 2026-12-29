@@ -221,17 +221,6 @@ function summary() {
     data.stores.reduce((n, st) => n + st.wallets.length, 0),
   )}${line("Network", network)}</section>`;
 }
-// Whether an address of a payment network is in use now. The history says so to
-// the owner: a removal follows its addition.
-function hasReceiver() {
-  const now = new Set();
-  for (const r of [...(data.receiverHistory || [])].reverse()) {
-    if (!poolChains[r.Coin]) continue;
-    if (r.Old) now.delete(r.Coin + r.Old);
-    if (r.New) now.add(r.Coin + r.New);
-  }
-  return now.size > 0;
-}
 // What a new store still needs. It leaves with the first invoice.
 function firstSteps() {
   if (admin() || staff() || data.count || account().paused) return "";
@@ -239,7 +228,7 @@ function firstSteps() {
     `<li><span class="square ${done ? "green" : "blue"}">${icon(done ? "ok" : "right", 16)}</span><div><strong>${title}</strong><small>${note}</small></div>${done ? '<span class="pill paid">Done</span>' : action}</li>`;
   return card("Get your first payment", `<ol class="steps">${
     step(data.security.otp || data.security.passkey, "Protect your account", "Add a passkey or an authenticator app.", '<a class="btn" href="#account">Open Account</a>') +
-    step(account().wallets.length || hasReceiver(), "Add a receiving wallet", "Payments go straight to it.", '<a class="btn" href="#wallets">Open Wallets</a>') +
+    step(account().wallets.length || data.receiving, "Add a receiving wallet", "Payments go straight to it.", '<a class="btn" href="#wallets">Open Wallets</a>') +
     (data.apiEnabled ? step(data.connections?.length || data.integrations?.some((v) => Date.parse(v.expires) > Date.now()) || data.apiActive, "Connect your shop", "Create a key for your IPTV OS panel.", '<a class="btn" href="#developers">Open Developers</a>') : "")
   }</ol>`);
 }
@@ -357,7 +346,7 @@ function render() {
  ${badge}${ib("sync","Refresh")}<a href="#account" class="profile" title="Account" aria-label="Account settings"><span class="avatar">${esc(data.name[0].toUpperCase())}</span><strong>${esc(data.name)}</strong></a>${ib("logout","Sign out","exit")}</div></header>
  <main class="content">${shown ? `<a class="link back" href="#${shown.page}">Back to ${pages[key][0]}</a>` : ""}<div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
  ${shown ? "" : pageActions(key)}${admin() || blocked || planBlocked(st) || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>
- ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) ? hasReceiver() ? message("Shop payments only", "Your shop can use the addresses you added. To create invoices here, also connect a BTC or LTC wallet.") : message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
+ ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) ? data.receiving ? message("Shop payments only", "Your shop can use the addresses you added. To create invoices here, also connect a BTC or LTC wallet.") : message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
  ${!admin() && !blocked && planBlocked(st) && key !== "subscription" && key !== "account" ?
  message("Hosted access inactive", data.plan ? "Open Subscription to activate this store." : "Ask the store owner to check the subscription.", "warn") : ""}
  ${key !== "reports" && data.count > 500 ? message("Latest 500 invoices", "Invoice search here covers the 500 most recent records. Dashboard totals and activity include all matching records.") : ""}
