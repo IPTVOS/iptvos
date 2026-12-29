@@ -41,6 +41,7 @@ function todayPanel() {
     <div><span class="muted" id="day-label">Received from today's orders</span><b id="day-now">${esc(money(today, currency))}</b></div>
     <div class="yesterday"><small>Yesterday</small><b id="day-before">${esc(money(yesterday, currency))}</b></div></div>
     <svg class="day-chart" viewBox="0 0 1000 230" preserveAspectRatio="none" role="img" aria-label="Paid orders during the day, today compared with yesterday">
+    <defs><linearGradient id="day-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0"/><stop offset="1"/></linearGradient></defs>
     <path class="grid-lines" d="M0 77H1000M0 153H1000"/><path class="area" d="${line}V229H0Z"/>
     <path class="before" d="${dayPath(rows, before, start, start, top)}"/><path class="now" d="${line}"/><path class="cross" d="M${right} 0V229" visibility="hidden"/></svg>
     <div class="day-hours" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></section>`;
@@ -127,16 +128,22 @@ function storesPanel() {
     (inactive ? line("Inactive subscriptions", inactive) : "") +
     line("Connected wallets", data.stores.reduce((n, st) => n + st.wallets.length, 0)) + line("Network", network)}</section>`;
 }
-// What a new store still needs. It leaves with the first invoice.
+// What a new store still needs, in place of empty charts. It leaves with the
+// first invoice.
+const starting = () => !admin() && !staff() && !data.count && !account().paused;
 function firstSteps() {
-  if (admin() || staff() || data.count || account().paused) return "";
-  const step = (done, title, note, action) =>
-    `<li><span class="square ${done ? "green" : "blue"}">${icon(done ? "ok" : "right", 16)}</span><div><strong>${title}</strong><small>${note}</small></div>${done ? '<span class="pill paid">Done</span>' : action}</li>`;
-  return card("Get your first payment", `<ol class="steps">${
-    step(data.security.otp || data.security.passkey, "Protect your account", "Add a passkey or an authenticator app.", '<a class="btn" href="#account">Open Account</a>') +
-    step(account().wallets.length || data.receiving, "Add a receiving wallet", "Payments go straight to it.", '<a class="btn" href="#wallets">Open Wallets</a>') +
-    (data.apiEnabled ? step(data.connections?.length || data.integrations?.some((v) => Date.parse(v.expires) > Date.now()) || data.apiActive, "Connect your shop", "Create a key for your IPTV OS panel.", '<a class="btn" href="#developers">Open Developers</a>') : "")
-  }</ol>`);
+  const open = (href, text) => `<a class="btn" href="${href}">${text}</a>`;
+  const steps = [
+    [data.security.otp || data.security.passkey, "Protect your account", "Add a passkey or an authenticator app.", open("#account", "Open Account")],
+    ...(poolNetworks().length ? [[data.receiving, "Accept USDT and USDC", "Add an address of your own wallet on TRON, Ethereum or BNB Smart Chain.", open("#wallets", "Add address")]] : []),
+    [account().wallets.length, "Accept Bitcoin or Litecoin", "Connect the public key of your own wallet. It cannot spend anything.", open("#wallets", "Connect wallet")],
+    ...(data.apiEnabled ? [[data.connections?.length || data.integrations?.some((v) => Date.parse(v.expires) > Date.now()) || data.apiActive, "Connect your shop", "Create a key for your IPTV OS panel.", open("#developers", "Create key")]] : []),
+  ];
+  const done = steps.filter(([ok]) => ok).length;
+  return `<section class="card pad start"><div class="between"><h2>Get your first payment</h2><span class="muted">${done} of ${steps.length} done</span></div>
+    <progress max="${steps.length}" value="${done}" aria-label="Steps done"></progress>
+    <p>One way to be paid is enough to start. Your receipts appear here after the first invoice.</p>
+    <ol class="steps">${steps.map(([ok, title, note, action]) => `<li><span class="square ${ok ? "green" : "blue"}">${icon(ok ? "ok" : "right", 16)}</span><div><strong>${title}</strong><small>${note}</small></div>${ok ? '<span class="pill paid">Done</span>' : action}</li>`).join("")}</ol></section>`;
 }
 function homePage() {
   const sums = data.activitySummary;
@@ -146,5 +153,6 @@ function homePage() {
       ["Awaiting payment", sums.waiting, "Pending or confirming"],
       ["Marked paid", sums.paid, "All time"],
     ]) + `<div class="home-cards two">${countPanel()}${storesPanel()}</div>` + invoices(false);
-  return firstSteps() + todayPanel() + `<div class="home-cards">${coinPanel()}${monthPanel()}${decisionPanel()}</div>` + invoices(false);
+  if (starting()) return firstSteps();
+  return todayPanel() + `<div class="home-cards">${coinPanel()}${monthPanel()}${decisionPanel()}</div>` + invoices(false);
 }

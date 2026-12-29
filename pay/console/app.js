@@ -119,7 +119,7 @@ async function switchView(next) {
 }
 const viewSwitch = () =>
   data.platform
-    ? `<div class="view-switch" role="group" aria-label="View">${[["", "My store"], ["admin", "Administration"]]
+    ? `<div class="segments view-switch" role="group" aria-label="View">${[["", "My store"], ["admin", "Administration"]]
         .map(([id, name]) => `<button type="button" data-do="view" data-id="${id}" ${id === view ? 'aria-current="true"' : ""}>${name}</button>`)
         .join("")}</div>`
     : "";
@@ -141,7 +141,7 @@ function login() {
  <div class="second" hidden><label>Verification code<input name="otp" autocomplete="one-time-code" maxlength="16" placeholder="Authenticator or recovery code"></label></div>
  <p class="hint">First sign-in? Use your private access code, then set a password in Account.</p>
  <p role="alert" class="error"></p><button class="btn primary">Sign in</button></form><div id="access-options" class="row actions"></div>
- ${live ? message("Real payments", "This workspace takes real payments on the main networks. Never share your recovery phrase or private key.", "warn") : message("Test network only", "Use test BTC or LTC. Never enter a wallet recovery phrase or private key.")}</main>
+ ${live ? message("Real payments", "This workspace takes real payments on the main networks. Never share your recovery phrase or private key.", "warn") : message("Test network only", "Use test BTC or LTC. Never enter a wallet recovery phrase or private key.")}${themeSwitch()}</main>
  <section class="promise" aria-label="About 11Pay"><h2>Your customers pay you, not us.</h2><ul>${[["BTC", "Bitcoin and Litecoin", "To your own wallet"], ["USDT", "USDT and USDC", "TRON, BNB Smart Chain, Ethereum"], ["ETH", "ETH, BNB and TRX", "On their own networks"]]
    .map(([coin, name, note]) => `<li>${coinMark(coin)}<strong>${name}</strong><span>${note}</span></li>`).join("")}</ul></section></div>`;
   showAccess().catch(error);
@@ -247,13 +247,13 @@ function render() {
  ${viewSwitch()}${storePicker()}
  <button type="button" data-do="jump" class="jump" aria-label="Go to page" aria-keyshortcuts="Control+K Meta+K">${icon("find",16)}<span>Go to page</span><kbd>${/Mac/.test(navigator.platform)?"⌘":"Ctrl+"}K</kbd></button>
  ${navigation(pages,key)}
- <div class="side-foot"><div class="side-note">${icon(live?"security":"info",15)}${live?"Mainnet · Real funds":"Testnet · Test coins only"}</div>
+ <div class="side-foot"><div class="side-note">${icon(live?"security":"info",15)}${live?"Mainnet · Real funds":"Testnet · Test coins only"}</div>${themeSwitch()}
  <div class="row"><a href="#account" class="profile ${key==="account"?"current":""}" title="Account" ${key==="account"?'aria-current="page"':""}><span class="avatar">${esc(data.name[0].toUpperCase())}</span><strong>${esc(data.name)}</strong></a>${ib("sync","Refresh")}${ib("logout","Sign out","exit")}</div></div></aside>
  <button class="nav-shade" data-do="close" aria-label="Dismiss navigation" tabindex="-1"></button>
  <div class="work-area"><header class="top between">${ib("menu","Open menu")}${logo}${badge}</header>
  <main class="content">${shown ? `<a class="link back" href="#${shown.page}">Back to ${pages[key][0]}</a>` : ""}<div class="heading between"><div><h1>${title}</h1><p>${desc}</p></div>
  ${!shown || key === "wallets" ? pageActions(key) : ""}${admin() || blocked || planBlocked(st) || data.access === "viewer" || (staff() && noWallet) || !["overview", "invoices", "links"].includes(key) ? "" : noWallet ? '<a class="btn primary" href="#wallets">Connect a wallet</a>' : button("new", icon("plus") + " New invoice", "btn primary")}</div>${shown ? "" : sectionTabs(pages, key)}
- ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) ? data.receiving ? message("Shop payments only", "Your shop can use the addresses you added. To create invoices here, also connect a BTC or LTC wallet.") : message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
+ ${data.setup ? '<a class="btn" href="#overview">Return to store setup</a>' : key === "account" ? "" : blocked ? message("Store paused", "You can still review existing invoices.", "warn") : !staff() && noWallet && ["overview", "invoices", "links"].includes(key) && !(key === "overview" && starting()) ? data.receiving ? message("Shop payments only", "Your shop can use the addresses you added. To create invoices here, also connect a BTC or LTC wallet.") : message("Connect your first wallet", "Add your own BTC or LTC wallet before creating an invoice.") : ""}
  ${!admin() && !blocked && planBlocked(st) && key !== "subscription" && key !== "account" ?
  message("Hosted access inactive", data.plan ? "Open Subscription to activate this store." : "Ask the store owner to check the subscription.", "warn") : ""}
  ${key !== "reports" && data.count > 500 ? message("Latest 500 invoices", "Invoice search here covers the 500 most recent records. Dashboard totals and activity include all matching records.") : ""}

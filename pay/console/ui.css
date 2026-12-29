@@ -5,65 +5,77 @@
  */
 @font-face { font-family: Geist; src: url("fonts/geist.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "Geist Mono"; src: url("fonts/geist-mono.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
-/* Every colour is named here once. --blue is a filled control, --link is text. */
+/*
+ * Every colour is named here once. --page is the ground, --bg is a surface on
+ * it: cards, fields, dialogs. --raised is the chosen segment. --blue is a
+ * filled control, --link is text, --chart is a line or a bar.
+ */
 :root {
   color-scheme: light;
   --blue: #2257df;
   --blue-strong: #1a47bd;
   --link: #2257df;
+  --chart: #2e66f5;
+  --page: #f5f6f9;
   --bg: #ffffff;
-  --panel: #fafafa;
-  --soft: #f2f2f2;
-  --pale: #eef3fe;
-  --line: #e6e6e6;
-  --field: #8a8a8a;
-  --ink: #0a0a0a;
-  --dim: #5c5c5c;
+  --panel: #f8f9fb;
+  --soft: #eceef3;
+  --raised: #ffffff;
+  --pale: #e9effe;
+  --line: #e2e5ec;
+  --field: #868d9b;
+  --ink: #0c1120;
+  --dim: #545c6c;
   --green: #0b6b3a;
   --gold: #8a5200;
   --red: #b42318;
   --danger: #b42318;
   --danger-strong: #8f1b12;
-  --green-pale: #edf8f1;
-  --gold-pale: #fdf5e6;
-  --red-pale: #fef1ef;
-  --shade: #0a0a0a80;
-  --radius: 6px;
-  --radius-card: 8px;
+  --green-pale: #e8f6ee;
+  --gold-pale: #fdf4e3;
+  --red-pale: #fef0ee;
+  --shade: #0c112073;
+  --lift: 0 1px 2px #0c11200a, 0 2px 8px #0c112008;
+  --float: 0 12px 48px #0c112033;
+  --radius: 8px;
+  --radius-card: 12px;
   --control: 40px;
   --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
-/* The console follows the device. Pages for buyers stay light. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --blue: #2f66f0;
-    --blue-strong: #2257df;
-    --link: #8cabff;
-    --bg: #0a0a0a;
-    --panel: #121212;
-    --soft: #1c1c1c;
-    --pale: #141d33;
-    --line: #262626;
-    --field: #737373;
-    --ink: #ededed;
-    --dim: #a1a1a1;
-    --green: #4ade80;
-    --gold: #f5b84b;
-    --red: #ff8a75;
-    --green-pale: #10241a;
-    --gold-pale: #2a200d;
-    --red-pale: #2a1512;
-    --shade: #000000a6;
-  }
-  :root:not([data-theme="light"]) .logo { filter: brightness(0) invert(1); }
+/* theme.js sets it in the console. Pages for buyers stay light. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --blue: #2f66f0;
+  --blue-strong: #2257df;
+  --link: #8fb0ff;
+  --chart: #5b8bff;
+  --page: #0b0e15;
+  --bg: #131823;
+  --panel: #181e2b;
+  --soft: #1b2231;
+  --raised: #2d3750;
+  --pale: #1a2645;
+  --line: #262e3f;
+  --field: #6c778c;
+  --ink: #eef1f7;
+  --dim: #a0a9ba;
+  --green: #4ade80;
+  --gold: #f5b84b;
+  --red: #ff8f7c;
+  --green-pale: #12291f;
+  --gold-pale: #2b2414;
+  --red-pale: #301b1c;
+  --shade: #05070cb3;
+  --lift: inset 0 1px 0 #ffffff08;
+  --float: 0 16px 56px #00000099, inset 0 1px 0 #ffffff0a;
 }
+:root[data-theme="dark"] .logo { filter: brightness(0) invert(1); }
 
 /* Base */
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--page);
   color: var(--ink);
   font: 14px/1.5 Geist, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   font-variant-numeric: tabular-nums;
@@ -170,6 +182,7 @@ code { font: 12.5px/1.6 var(--mono); overflow-wrap: anywhere; }
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
+  box-shadow: var(--lift);
 }
 .pad { padding: 24px; }
 .section, .card.pad { overflow-wrap: anywhere; }
@@ -179,7 +192,7 @@ code { font: 12.5px/1.6 var(--mono); overflow-wrap: anywhere; }
 .card.pad > * + :is(.line, .key-line) { margin-top: 6px; }
 .card.pad > .actions { padding-top: 4px; }
 /* A list inside a card is flat: no box in a box. */
-.card .card { border: 0; border-radius: 0; background: none; }
+.card .card { border: 0; border-radius: 0; background: none; box-shadow: none; }
 .card .card :is(th, td):first-child { padding-left: 0; }
 .card .card :is(th, td):last-child { padding-right: 0; }
 .card .card th { background: none; }
@@ -289,10 +302,10 @@ input::file-selector-button { margin-right: 10px; padding: 4px 10px; border: 0; 
 .switch input:disabled { opacity: 0.55; cursor: wait; }
 
 /* Segments */
-.view-switch, .segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border-radius: var(--radius); background: var(--soft); }
-.view-switch button { min-height: 34px; padding: 0 8px; border-radius: 4px; color: var(--dim); font-size: 13px; font-weight: 500; }
-.view-switch button:hover { color: var(--ink); }
-.view-switch button[aria-current] { background: var(--bg); color: var(--ink); }
+.segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 3px; border-radius: var(--radius); background: var(--soft); }
+.segments button { min-height: 34px; padding: 0 8px; border-radius: 6px; color: var(--dim); font-size: 13px; font-weight: 500; }
+.segments button:hover { color: var(--ink); }
+.segments button[aria-current] { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px #0000001f; }
 
 /* Tabs above a list */
 .tabs { display: flex; gap: 24px; overflow-x: auto; scrollbar-width: none; box-shadow: inset 0 -1px 0 var(--line); }
@@ -310,10 +323,16 @@ input::file-selector-button { margin-right: 10px; padding: 4px 10px; border: 0; 
 .coin-rows small { display: block; }
 
 /* Bars of equal width, one value each */
-.bars { display: block; width: 100%; height: 120px; color: var(--link); }
+.bars { display: block; width: 100%; height: 120px; color: var(--chart); }
 .bars .off { opacity: 0.35; }
 .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .bars-legend { display: flex; justify-content: space-between; margin-top: 8px; color: var(--dim); font: 13px var(--mono); }
+
+/* Progress */
+progress { display: block; width: 100%; height: 4px; border: 0; border-radius: 4px; background: var(--soft); appearance: none; overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--soft); }
+progress::-webkit-progress-value { background: var(--blue); }
+progress::-moz-progress-bar { background: var(--blue); }
 
 /* Table */
 .tablebar { padding: 10px 24px; min-height: 61px; border-bottom: 1px solid var(--line); }
@@ -366,6 +385,7 @@ dialog {
   background: var(--bg);
   color: inherit;
   overflow-wrap: anywhere;
+  box-shadow: var(--float);
 }
 dialog::backdrop { background: var(--shade); }
 /* One record beside its list */

@@ -93,8 +93,9 @@ replace the old logo address in Bitcart.
 
 ## Console look
 
-The console follows the light or dark setting of the device. Buyer pages
-are always light. Colours, sizes and spacing are variables at the top of
+People choose **Light**, **Dark** or **Auto** at the bottom of the menu or on
+the sign-in page. Auto follows the device and is the default. The choice
+stays in that browser (`console/theme.js`). Buyer pages are always light. Colours, sizes and spacing are variables at the top of
 `console/ui.css`. Pages use the shared components in `console/ui.js`, so
 change those before adding a new style to one page.
 
