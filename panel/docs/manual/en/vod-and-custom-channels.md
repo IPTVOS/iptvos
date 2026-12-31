@@ -238,6 +238,9 @@ The stream server plays the channel from the files of its VOD library (chapter
   has been back for a minute, it plays again.
 - The TV guide is made from the same list and the exact lengths of these files,
   so the guide and the picture stay together.
+- When a file cannot be played, the channel shows the titles after it instead.
+  Once the broken title's time is over, the programme goes on as in the guide.
+  Viewers stay connected.
 
 ---
 

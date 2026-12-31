@@ -413,8 +413,9 @@ func (c liveChannel) maxBandwidth(i int) int64 {
 	return 0
 }
 
-// channels returns the enabled live channels that are not stopped.
-func (d db) channels(ctx context.Context) ([]liveChannel, error) {
+// channels returns the enabled live channels that are not stopped, and the
+// stopped ones with catch-up: what was recorded of them still plays.
+func (d db) channels(ctx context.Context) (list, stopped []liveChannel, err error) {
 	rows, err := d.pool.Query(ctx, `SELECT s.id, s.source_url, COALESCE(s.source_user_agent, ''), COALESCE(s.source_referer, ''),
 		EXISTS (SELECT 1 FROM stream_categories sc JOIN categories c ON c.id = sc.category_id WHERE sc.stream_id = s.id AND c.is_adult),
 		COALESCE((SELECT array_agg(ss.source_url ORDER BY ss.sort_order, ss.id) FROM stream_sources ss WHERE ss.stream_id = s.id), '{}'),
@@ -423,25 +424,31 @@ func (d db) channels(ctx context.Context) ([]liveChannel, error) {
 		COALESCE(s.source_hls_max_bandwidth, 0),
 		COALESCE((SELECT array_agg(COALESCE(ss.hls_max_bandwidth, 0) ORDER BY ss.sort_order, ss.id) FROM stream_sources ss WHERE ss.stream_id = s.id), '{}'),
 		s.engine_options, COALESCE(s.provider_id, 0),
-		COALESCE((SELECT array_agg(COALESCE(ss.provider_id, 0) ORDER BY ss.sort_order, ss.id) FROM stream_sources ss WHERE ss.stream_id = s.id), '{}')
-		FROM streams s LEFT JOIN engine_channel_delay d ON d.stream_id = s.id WHERE s.enabled AND s.stream_type = 'live' AND s.stopped_at IS NULL ORDER BY s.id`)
+		COALESCE((SELECT array_agg(COALESCE(ss.provider_id, 0) ORDER BY ss.sort_order, ss.id) FROM stream_sources ss WHERE ss.stream_id = s.id), '{}'),
+		s.stopped_at IS NOT NULL
+		FROM streams s LEFT JOIN engine_channel_delay d ON d.stream_id = s.id WHERE s.enabled AND s.stream_type = 'live' AND (s.stopped_at IS NULL OR s.archive_days > 0) ORDER BY s.id`)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	var out []liveChannel
 	for rows.Next() {
 		var c liveChannel
+		var off bool
 		if err := rows.Scan(&c.ID, &c.Source, &c.UA, &c.Referer, &c.Adult, &c.Backups, &c.Timeshift, &c.Headers,
-			&c.Name, &c.Rec.Days, &c.Rec.Delay, &c.Rec.Fallback, &c.MaxBW, &c.BackupBW, &c.Opts, &c.Provider, &c.BackupPrv); err != nil {
-			return nil, err
+			&c.Name, &c.Rec.Days, &c.Rec.Delay, &c.Rec.Fallback, &c.MaxBW, &c.BackupBW, &c.Opts, &c.Provider, &c.BackupPrv, &off); err != nil {
+			return nil, nil, err
 		}
 		if !c.Opts.Recorded() { // Allow Recording off, or a direct source / stream: never recorded
 			c.Timeshift, c.Rec.Days = false, 0
 		}
-		out = append(out, c)
+		switch {
+		case !off:
+			list = append(list, c)
+		case c.Rec.Days > 0:
+			stopped = append(stopped, c)
+		}
 	}
-	return out, rows.Err()
+	return list, stopped, rows.Err()
 }
 
 // sourceProvider is what a provider says about its sources.

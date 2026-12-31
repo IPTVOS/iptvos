@@ -26,6 +26,8 @@ import (
 // the reason (conform it at import). A file that cannot be found, read or
 // played is skipped; only a whole round of files without data ends the
 // session (then the channel's rules apply: retry, backup source, breaker).
+// With a schedule the skipped file's time is filled with the files after it,
+// and at its end the list goes on where the schedule is.
 
 // mediaInfo is what a playout file was probed to be.
 type mediaInfo struct {
@@ -118,14 +120,20 @@ func (r *Runner) mediaOf(ctx context.Context, path string) (mediaInfo, error) {
 	return m, nil
 }
 
-// position is where the loop is now: the file and the offset into it.
-// Without an epoch it is the first file's start.
-func (r *Runner) position(ctx context.Context, pl *source.Playout) (int, time.Duration) {
+// schedule is when each file of a list plays: the loop since the epoch.
+type schedule struct {
+	epoch time.Time
+	durs  []time.Duration
+	cycle time.Duration     // 0: no schedule
+	bad   map[int]time.Time // files that failed → the end of the slot they failed in
+}
+
+// scheduleOf reads the list's schedule; without an epoch it has none.
+func (r *Runner) scheduleOf(ctx context.Context, pl *source.Playout) *schedule {
+	s := &schedule{epoch: pl.Epoch, durs: make([]time.Duration, len(pl.Files)), bad: map[int]time.Time{}}
 	if pl.Epoch.IsZero() {
-		return 0, 0
+		return s
 	}
-	durs := make([]time.Duration, len(pl.Files))
-	var cycle time.Duration
 	for i, f := range pl.Files {
 		d := time.Duration(f.DurationMS) * time.Millisecond
 		if d == 0 {
@@ -135,24 +143,72 @@ func (r *Runner) position(ctx context.Context, pl *source.Playout) (int, time.Du
 				}
 			}
 		}
-		durs[i] = d
-		cycle += d
+		s.durs[i] = d
+		s.cycle += d
 	}
-	el := time.Since(pl.Epoch)
-	if cycle <= 0 || el < 0 {
-		return 0, 0
+	return s
+}
+
+// at is the file whose turn it is at t, the offset into it and the end of
+// its slot; false: the list has no schedule.
+func (s *schedule) at(t time.Time) (i int, off time.Duration, end time.Time, ok bool) {
+	el := t.Sub(s.epoch)
+	if s.cycle <= 0 || el < 0 {
+		return 0, 0, time.Time{}, false
 	}
-	off := el % cycle
-	for i, d := range durs {
+	off = el % s.cycle
+	for i, d := range s.durs {
 		if off < d {
+			end = t.Add(d - off)
 			if off < 2*time.Second { // not worth a seek
 				off = 0
 			}
-			return i, off
+			return i, off, end, true
 		}
 		off -= d
 	}
-	return 0, 0
+	return 0, 0, time.Time{}, false
+}
+
+// slot is at for a list that is playing: the last bit of a slot (a quarter,
+// at most 30 s) is not worth a file of its own, there it is the next one's
+// turn already.
+func (s *schedule) slot(t time.Time) (i int, off time.Duration, end time.Time, ok bool) {
+	i, off, end, ok = s.at(t)
+	if ok && end.Sub(t) <= min(30*time.Second, s.durs[i]/4) {
+		i, _, end, ok = s.at(end)
+		off = 0
+	}
+	return i, off, end, ok
+}
+
+// failed notes that file i did not play (to its end) at t: it is not tried
+// again in this slot.
+func (s *schedule) failed(i int, t time.Time) {
+	if _, _, end, ok := s.slot(t); ok {
+		s.bad[i] = end
+	}
+}
+
+// next is what plays from t on, after file last, once a file failed: the
+// file whose turn it is, or while that one is broken the next one that is
+// not, for at most limit. back: the list is on its schedule again.
+func (s *schedule) next(t time.Time, last int) (i int, off, limit time.Duration, back bool) {
+	n := len(s.durs)
+	i, off, end, ok := s.slot(t)
+	if !ok {
+		return (last + 1) % n, 0, 0, true
+	}
+	broken := func(i int) bool { b, ok := s.bad[i]; return ok && b.Equal(end) }
+	if !broken(i) {
+		return i, off, 0, true
+	}
+	for k := 1; k <= n; k++ {
+		if j := (last + k) % n; !broken(j) {
+			return j, 0, end.Sub(t), false
+		}
+	}
+	return (last + 1) % n, 0, end.Sub(t), false
 }
 
 // runPlayout plays the list until ctx ends or a whole round of files
@@ -181,21 +237,24 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 	if ref == nil {
 		return &source.Error{Kind: source.KindDead, Err: fmt.Errorf("no playable file: %w", firstErr)}
 	}
-	idx, inpoint := r.position(ctx, pl)
+	sched := r.scheduleOf(ctx, pl)
+	idx, inpoint, _, _ := sched.at(time.Now())
+	var limit time.Duration // of a file that fills a broken one's time
+	onTime := true          // false: a file failed, the list left its schedule
 	pace := &pacer{lead: r.Lead, sleep: sleepCtx}
 	played := false // a file of this session sent data: the next one is a joint
 	empty := 0      // files in a row without data
 	var lastErr error
 	for {
 		f := pl.Files[idx]
-		o, err := r.playFile(ctx, f, *ref, inpoint, stall, pace, func() {
+		o, err := r.playFile(ctx, f, *ref, inpoint, limit, stall, pace, func() {
 			if played {
 				pace.next()
 				sink(source.GetBatch(1)[:0]) // the joint marker (package source)
 			}
 			played = true
 		}, sink)
-		inpoint = 0
+		inpoint, limit = 0, 0
 		if o.stopped || ctx.Err() != nil { // the channel or the agent stops: not the file's fault
 			return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
 		}
@@ -203,6 +262,8 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 		if err != nil {
 			r.Log.Warn("playout file not played", "file", idx+1, "err", err)
 			lastErr = fmt.Errorf("file %d: %w", idx+1, err)
+			sched.failed(idx, pace.due())
+			onTime = false
 		}
 		if o.data {
 			empty, refusedAll = 0, true // a new round starts
@@ -218,7 +279,11 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 				return &source.Error{Kind: source.KindTransient, Err: lastErr}
 			}
 		}
-		idx = (idx + 1) % n
+		if onTime {
+			idx = (idx + 1) % n
+		} else {
+			idx, inpoint, limit, onTime = sched.next(pace.due(), idx)
+		}
 	}
 }
 
@@ -226,9 +291,9 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 // other codecs): a configuration problem, not a failure of FFmpeg.
 type errRefused struct{ error }
 
-// playFile plays one file to its end. err says why it did not play (or
+// playFile plays one file to its end, or for limit (0: none). err says why it did not play (or
 // ended badly); a clean end is nil.
-func (r *Runner) playFile(ctx context.Context, f source.PlayoutFile, ref mediaInfo, inpoint time.Duration,
+func (r *Runner) playFile(ctx context.Context, f source.PlayoutFile, ref mediaInfo, inpoint, limit time.Duration,
 	stall func() time.Duration, pace *pacer, first func(), sink func([]byte)) (outcome, error) {
 	path, err := r.resolve(f)
 	if err != nil {
@@ -250,6 +315,9 @@ func (r *Runner) playFile(ctx context.Context, f source.PlayoutFile, ref mediaIn
 		args = append(args, "-ss", strconv.FormatFloat(inpoint.Seconds(), 'f', 3, 64))
 	}
 	args = append(args, ffx.SourceInput(path)...)
+	if limit > 0 {
+		args = append(args, "-t", strconv.FormatFloat(limit.Seconds(), 'f', 3, 64))
+	}
 	args = append(args, "-map", "0:v:0", "-map", "0:a:0?", "-dn", "-sn", "-c", "copy",
 		// one audio frame per PES: the normalizer then knows where the file's
 		// audio ends, and the next file joins after it (no audio overlap)

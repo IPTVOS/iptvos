@@ -61,7 +61,7 @@ keine Antwort, wird die Zeile gelb („seit 23 s keine Aktualisierung“).
 | (Griff) | Eine Zeile ziehen ändert die Reihenfolge (Abschnitt 2.1). |
 | **Server** | Ein Punkt für den Status (zeigst du darauf, siehst du das Wort, siehe unten), der Name und darunter „Load Balancer“ (Main: „Server dieses Panels“) oder, wenn der Server nicht verbunden ist, sein Status („Wartet auf Registrierung“); dann der Host, wenn er nicht die Adresse in **IP-Adresse** ist (der SSH-Host, sonst der Host der Wiedergabe-Adresse). Ein gelbes Warnzeichen nach dem Namen heißt, der Server braucht Aufmerksamkeit; zeigst du darauf, siehst du warum („Braucht Aufmerksamkeit: CPU, Datenträger /srv zu 97 % voll“). Rot ist das Zeichen, wenn einer seiner Fehler kritisch ist (Abschnitt 2.2). |
 | **IP-Adresse** | Die erste öffentliche Adresse des Servers, mit „+{n}“, wenn er mehr hat; darunter Flagge und Ländercode (zeigst du auf den Code, siehst du den Namen des Landes) oder „privat“ für eine Adresse, die nur in seinem Netz erreichbar ist. Zeigst du auf die Zelle, siehst du alle Adressen. Ein Server, der noch keine Adressen gemeldet hat, zeigt seinen SSH-Host, sonst den Host seiner Wiedergabe-Adresse. |
-| **Zuschauer** | Zuschauer auf diesem Server; ein Balken gegen **Max. Zuschauer** und darunter „von {max}“ oder „kein Limit“. |
+| **Zuschauer** | Zuschauer auf diesem Server, von Kanälen, Catch-up, Filmen und Episoden; andere Server, die Kanäle von ihm beziehen, zählen nicht; ein Balken gegen **Max. Zuschauer** und darunter „von {max}“ oder „kein Limit“. |
 | **Netzwerk** | „↑ {gesendet} ↓ {empfangen}“ pro Sekunde (M: Mbit/s, G: Gbit/s); ein Balken gegen die **Geschwindigkeit der Netzwerkkarte** und darunter „{Anteil}% · {Geschwindigkeit}“ oder „Kartengeschwindigkeit nicht gesetzt“. |
 | **CPU**, **RAM** | Ein Ring und der Anteil in Prozent. Zeigst du darauf, siehst du die Kerne oder den Arbeitsspeicher („3.1 GB / 11.7 GB“). |
 | **Ping** | Die Umlaufzeit vom Panel zum Server über seine Steuerverbindung, z. B. „0.5 ms“. |
@@ -457,8 +457,8 @@ Neue Zuschauer folgen ihnen sofort.“):
 | **Name** | Der Name in den Listen. |
 | **Wiedergabe-Adresse** | „Wohin Zuschauer geschickt werden: https:// und der Name des Servers (mit Port, wenn nicht 443), ohne Pfad.“ (Main: Abschnitt 3.) |
 | **Relay-Adresse (optional)** | „host:port, unter dem die anderen Stream-Server Kanäle von diesem Server beziehen. Leer: Host und Port der Wiedergabe-Adresse.“ |
-| **Max. Zuschauer** | „Neue Zuschauer werden nach freier Kapazität verteilt. 0: keine Grenze.“ |
-| **Max. Bandbreite** | Mbit/s. „Solange der Server so viel sendet, nimmt er keine neuen Zuschauer an. 0: keine Grenze.“ |
+| **Max. Zuschauer** | „Neue Zuschauer werden nach freier Kapazität verteilt. 0: keine Grenze.“ Gezählt werden Zuschauer von Kanälen, Catch-up, Filmen und Episoden. |
+| **Max. Bandbreite** | Mbit/s. „Solange der Server so viel sendet, nimmt er keine neuen Zuschauer an. 0: keine Grenze.“ Das gilt für Kanäle, Catch-up, Filme und Episoden; wer dort schon einen Titel oder Catch-up schaut, kann weiter spulen. |
 | **Geschwindigkeit der Netzwerkkarte** | Mbit/s. „Leer lassen, um die Geschwindigkeit zu nutzen, die der Server erkennt. Über 95 % davon warnt das Dashboard; Zuschauer werden dadurch nicht begrenzt.“ Darunter die erkannte Geschwindigkeit; **Ignorieren** verwirft eine erkannte Geschwindigkeit (kein Netzwerk-Balken, keine Warnung), **Erkannte nutzen** leert das Feld. |
 
 **Speichern** ist nur aktiv, wenn sich etwas geändert hat; **Verwerfen** nimmt

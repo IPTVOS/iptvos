@@ -246,6 +246,9 @@ Der Stream-Server spielt den Kanal aus den Dateien seiner VOD-Bibliothek
   wieder seit einer Minute da, spielt er weiter.
 - Der TV-Guide entsteht aus derselben Liste und den genauen Längen dieser
   Dateien, deshalb bleiben Guide und Bild zusammen.
+- Lässt sich eine Datei nicht abspielen, zeigt der Kanal stattdessen die Titel
+  danach. Ist die Zeit des defekten Titels vorbei, geht das Programm weiter wie
+  im Guide. Zuschauer bleiben verbunden.
 
 ---
 

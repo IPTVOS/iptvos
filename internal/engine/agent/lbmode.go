@@ -565,6 +565,7 @@ func (l *LB) report() uplink.Report {
 		if s.Peer.IsValid() {
 			rs.Peer = s.Peer.String()
 		}
+		rs.Archive = l.kinds[s.ID]&kindArchive != 0
 		switch l.kinds[s.ID] {
 		case kindVOD:
 			rs.Idle = l.a.vodConns.idle(s.ID, s.Started, now)

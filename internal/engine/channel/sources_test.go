@@ -358,3 +358,28 @@ func TestReturnWaitsForConnection(t *testing.T) {
 		}
 	})
 }
+
+// A backup that plays longer than MinPlay but ends more often than every
+// PrimaryRetry does not put the primary's next attempt off.
+func TestPrimaryTriedWhileBackupKeepsEnding(t *testing.T) {
+	primary := newLiveSource(t, 9_000_000)
+	primary.up.Store(false)
+	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 350*time.Millisecond)
+		defer cancel()
+		tstest.Serve(&tstest.Gen{Base: 100}, -1, 4*time.Millisecond)(w, r.WithContext(ctx))
+	}))
+	defer backup.Close()
+	tm := fast()
+	tm.PrimaryRetry = 600 * time.Millisecond
+	c := Start(context.Background(), cfgOf(primary.spec(), source.Spec{URL: backup.URL}), tm, source.NewReader(), nil)
+	defer c.Stop()
+	_, release, err := c.Attach(context.Background(), 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	waitFor(t, "the backup", func() bool { return c.Status().ActiveSource == 1 })
+	primary.up.Store(true)
+	waitFor(t, "the primary to come back", func() bool { return c.Status().ActiveSource == 0 })
+}

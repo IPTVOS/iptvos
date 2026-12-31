@@ -135,7 +135,9 @@ func TestProviderAccountPool(t *testing.T) {
 		t.Helper()
 		var code int
 		var loc string
-		waitUntil(t, "a viewer sent to a server", 10*time.Second, func() bool {
+		// each try checks the line's password: over a second with the race
+		// detector on a busy machine
+		waitUntil(t, "a viewer sent to a server", 45*time.Second, func() bool {
 			code, loc, _ = r.panelPlayBody(user(i), "poolpass", ch, "127.0.0.1")
 			return code == http.StatusFound
 		})

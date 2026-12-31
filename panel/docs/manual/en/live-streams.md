@@ -80,7 +80,7 @@ numbers above the list use the same status. **Down** comes with its reason; with
 | Reason | Meaning |
 |---|---|
 | "The source does not work" | The source does not answer or delivers nothing. |
-| "Every source failed; the next try comes shortly" | Every source failed several times and is rested for a while (30 minutes, then 60). While someone watches, the server tries the source that is free again soonest every 30 seconds. |
+| "Every source failed; the next try comes shortly" | Every source failed several times and is rested for a while (30 minutes, then 60). While someone watches, the server tries the source that is free again soonest every 30 seconds; while the channel only records, every 2 minutes. |
 | "Its provider is disabled" | Every source of the channel belongs to a provider you disabled. |
 | "It has catch-up and does not run" | A channel with catch-up runs all the time, but no server runs it right now. |
 | "No server can play it" | None of the channel's servers can take viewers (not connected, draining or agent too old). |
@@ -172,7 +172,8 @@ When viewers are watching, the panel asks before **Stop** and **Restart** and
 tells you how many. A stopped channel stays stopped: it shows **Stopped** and
 does not start again, not for a viewer, a preview or an automatic restart, until
 you press **Start** or **Restart**. It stays in your lines' playlists. Its
-catch-up recording pauses while it is stopped. **Stop** is also offered for a
+catch-up recording pauses while it is stopped; what was recorded before still
+plays, and catch-up viewers are not disconnected. **Stop** is also offered for a
 channel with catch-up that is down.
 
 What the buttons do on the stream servers:
@@ -181,7 +182,7 @@ What the buttons do on the stream servers:
 |---|---|
 | **Start** | The channel starts on its source server (else on the first server that can take viewers). When nobody watches, it stops again after 60 seconds. |
 | **Restart** | Every server the channel runs on reads its sources again, starting with the main source. Viewers stay connected; only when its advanced settings changed since it started do they reconnect. When the channel runs nowhere, it is started. |
-| **Stop** | The channel is stopped on every server, its viewers are disconnected, and it stays **Stopped** as above. |
+| **Stop** | The channel is stopped on every server, its live viewers are disconnected, and it stays **Stopped** as above. |
 
 Only team members see **Start**, **Stop**, **Restart**, **Fingerprint** and
 **Copy source URL**. Accounts with read access only see the list without

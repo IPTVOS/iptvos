@@ -71,6 +71,18 @@ func (p *pacer) next() {
 	}
 }
 
+// due is when the next file's first packet belongs in the output.
+func (p *pacer) due() time.Time {
+	at, now := p.base, time.Now()
+	if p.have {
+		at = at.Add(ticksToDur(ts.Diff(p.lastPCR, p.pcr0)) + guard)
+	}
+	if now.Sub(at) > 5*time.Second { // nothing sent yet, or so far behind that the clock starts again (wait)
+		return now
+	}
+	return at
+}
+
 func sleepCtx(ctx context.Context, d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()

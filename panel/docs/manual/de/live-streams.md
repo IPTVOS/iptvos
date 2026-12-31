@@ -83,7 +83,7 @@ der Mauszeiger darüber fährt:
 | Grund | Bedeutung |
 |---|---|
 | „Die Quelle funktioniert nicht“ | Die Quelle antwortet nicht oder liefert nichts. |
-| „Alle Quellen sind ausgefallen; der nächste Versuch folgt in Kürze“ | Jede Quelle ist mehrmals gescheitert und wird eine Weile geschont (30 Minuten, danach 60). Schaut jemand, versucht der Server alle 30 Sekunden die Quelle, die am ehesten wieder frei ist. |
+| „Alle Quellen sind ausgefallen; der nächste Versuch folgt in Kürze“ | Jede Quelle ist mehrmals gescheitert und wird eine Weile geschont (30 Minuten, danach 60). Schaut jemand, versucht der Server alle 30 Sekunden die Quelle, die am ehesten wieder frei ist; nimmt der Kanal nur auf, alle 2 Minuten. |
 | „Sein Provider ist deaktiviert“ | Jede Quelle des Kanals gehört zu einem Provider, den du deaktiviert hast. |
 | „Er hat Catch-up und läuft nicht“ | Ein Kanal mit Catch-up läuft ständig, gerade führt ihn aber kein Server aus. |
 | „Kein Server kann ihn abspielen“ | Kein Server des Kanals kann Zuschauer annehmen (nicht verbunden, wird geleert oder Agent zu alt). |
@@ -177,7 +177,8 @@ nach und nennt die Zahl. Ein gestoppter Kanal bleibt gestoppt: Er steht auf
 **Gestoppt** und startet nicht wieder, weder für einen Zuschauer noch für eine
 Vorschau oder einen automatischen Neustart, bis du **Starten** oder **Neu
 starten** drückst. In den Playlists deiner Lines bleibt er. Seine
-Catch-up-Aufnahme pausiert, solange er gestoppt ist. **Stoppen** gibt es auch für
+Catch-up-Aufnahme pausiert, solange er gestoppt ist; was vorher aufgenommen
+wurde, läuft weiter, und Catch-up-Zuschauer werden nicht getrennt. **Stoppen** gibt es auch für
 einen Kanal mit Catch-up, der ausgefallen ist.
 
 Was die Knöpfe auf den Stream-Servern tun:
@@ -186,7 +187,7 @@ Was die Knöpfe auf den Stream-Servern tun:
 |---|---|
 | **Starten** | Der Kanal startet auf seinem Quellserver (sonst auf dem ersten Server, der Zuschauer annehmen kann). Schaut niemand, stoppt er nach 60 Sekunden wieder. |
 | **Neu starten** | Jeder Server, auf dem der Kanal läuft, liest die Quellen neu, beginnend mit der Hauptquelle. Die Zuschauer bleiben verbunden; nur wenn sich seine erweiterten Einstellungen seit dem Start geändert haben, verbinden sie sich neu. Läuft der Kanal nirgends, wird er gestartet. |
-| **Stoppen** | Der Kanal wird auf allen Servern angehalten, seine Zuschauer werden getrennt, und er bleibt **Gestoppt** wie oben. |
+| **Stoppen** | Der Kanal wird auf allen Servern angehalten, seine Live-Zuschauer werden getrennt, und er bleibt **Gestoppt** wie oben. |
 
 **Starten**, **Stoppen**, **Neu starten**, **Fingerprint** und **Quell-URL
 kopieren** sehen nur Teammitglieder. Wer nur Leserechte hat, sieht die Liste

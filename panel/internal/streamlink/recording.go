@@ -157,8 +157,9 @@ func (e *Engine) delayTarget(ch string, now time.Time) (only uint32, refuse bool
 // before every archive), to the one that holds most of the span, else to
 // the timeshift server. A server qualifies when it can take a catch-up
 // viewer: connected, active, a play address, a fresh report of protocol 5
-// or later, not draining; it need not carry the channel any more. 0: none.
-func (e *Engine) archiveServer(ch string, from, to int64, now time.Time) uint32 {
+// or later, not draining, room and bandwidth for who; it need not carry the
+// channel any more. 0: none, or every one that holds some of it is full.
+func (e *Engine) archiveServer(ch string, from, to int64, who viewerAt, now time.Time) uint32 {
 	cur := e.recordServer(ch, now)
 	type rank struct {
 		holds, cur bool // holds the start; is the timeshift server
@@ -175,15 +176,21 @@ func (e *Engine) archiveServer(ch string, from, to int64, now time.Time) uint32 
 	}
 	var best uint32
 	var br rank
+	full := false
 	for _, id := range slices.Sorted(maps.Keys(e.live)) {
 		l, s := e.live[id], e.servers[id]
 		if !l.connected || !takesPart(s) || s.PlayURL == "" || l.rep.Draining || s.Drain || l.repAt.IsZero() ||
-			now.Sub(l.repAt) > reportFresh || l.rep.Protocol < recordProtocol || l.rep.Record == nil ||
-			(id != cur && s.Capacity > 0 && l.rep.Viewers >= s.Capacity) { // full: the timeshift server's own check is issue's
+			now.Sub(l.repAt) > reportFresh || l.rep.Protocol < recordProtocol || l.rep.Record == nil {
 			continue
 		}
+		// the timeshift server's own check is issue's
+		noRoom := id != cur && (s.Capacity > 0 && e.viewersBeside(id, who, nil, now) >= s.Capacity || e.busyFor(id, who))
 		for _, x := range l.rep.Record.Archives {
 			if x.Channel != ch || x.Last <= from || x.First >= to {
+				continue
+			}
+			if noRoom {
+				full = true
 				continue
 			}
 			r := rank{holds: x.First <= from, cur: id == cur, over: min(x.Last, to) - max(x.First, from)}
@@ -192,7 +199,7 @@ func (e *Engine) archiveServer(ch string, from, to int64, now time.Time) uint32 
 			}
 		}
 	}
-	if best == 0 {
+	if best == 0 && !full {
 		return cur
 	}
 	return best
@@ -214,13 +221,14 @@ func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	// a channel whose providers are all disabled does not run, but what was
-	// recorded of it plays (the caller checked its catch-up days)
-	if e.chanInfo[chanID(ch)].Rec.Days <= 0 && !e.providerOff(ch) {
+	// recorded of it plays (the caller checked its catch-up days); a stopped
+	// one's too
+	if e.chanInfo[chanID(ch)].Rec.Days <= 0 && !e.providerOff(ch) && !e.stoppedRec[ch] {
 		return "", false, ErrNoServer
 	}
 	from := start.UnixMilli()
-	only := e.archiveServer(chanID(ch), from, from+int64(minutes)*60_000, now)
-	if only == 0 {
+	only := e.archiveServer(chanID(ch), from, from+int64(minutes)*60_000, viewerFor(uint64(lineID), addr, ch), now)
+	if only == 0 || e.stoppedRec[ch] && e.live[only].rep.Protocol < archiveProtocol { // its sessions would not be told from live ones and close
 		return "", false, ErrNoServer
 	}
 	var lb uint32
