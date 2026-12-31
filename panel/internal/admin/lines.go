@@ -1139,7 +1139,7 @@ func (h *Handler) rotatePortalToken(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.log.Info("log.portal_token_rotated", "user", u.Username)
-	httpx.JSON(w, http.StatusOK, map[string]any{"portal": store.PortalURL(base, tok), "token": tok})
+	httpx.JSON(w, http.StatusOK, map[string]any{"portal": store.PortalURL(h.set.Get().MagPortalBase(base), tok), "token": tok})
 }
 
 // lineBase is the panel address the line's customer uses: the owner's DNS
