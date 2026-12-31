@@ -17,15 +17,19 @@ test('what the stream servers say comes first', () => {
   assert.equal(channelStatus(ch({ stopped_at: '2026-01-01' }), on('down')), 'stopped');
 });
 
-test('an idle channel: waiting, a source that failed, or catch-up that does not run', () => {
+test('an idle channel: waiting, or a source that failed', () => {
   assert.equal(channelStatus(ch(), { known: true }), 'ready');
   assert.equal(channelStatus(ch(), { known: true, health: health('ok') }), 'ready');
   for (const h of [health('failing'), health('dead'), health('ok', 10)]) assert.equal(channelStatus(ch(), { known: true, health: h }), 'problem');
-  assert.equal(channelStatus(ch({ archive_days: 3 }), { known: true }), 'down');
-  assert.equal(channelStatus(ch({ archive_days: 3, engine_options: { allow_recording: false } }), { known: true }), 'ready');
+  // the servers' states say it when a channel with catch-up does not run
+  assert.equal(channelStatus(ch({ archive_days: 3 }), on('down', { reason: 'not_running' })), 'down');
+  assert.equal(channelStatus(ch({ archive_days: 3 }), { known: true }), 'ready');
   assert.equal(channelStatus(ch({ archive_days: 3 }), { known: true, starting: true }), 'starting');
   assert.equal(channelStatus(ch(), { ...on('down'), starting: true }), 'starting');
-  // not loaded yet: nothing is called down
+  // not loaded yet, or no server could tell: nothing is called down
+  assert.equal(channelStatus(ch({ archive_days: 3 }), on('unknown')), 'ready');
+  assert.equal(channelStatus(ch({ archive_days: 3 }), { ...on('unknown'), live: { online: true } }), 'online');
+  assert.equal(channelStatus(ch(), { ...on('unknown'), health: health('dead') }), 'ready');
   assert.equal(channelStatus(ch({ archive_days: 3 }), { known: false }), 'ready');
   assert.equal(channelStatus(ch(), { known: false, live: { online: true } }), 'online');
 });

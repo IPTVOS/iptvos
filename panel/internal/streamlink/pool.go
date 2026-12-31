@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -327,12 +328,8 @@ func (e *Engine) poolReady() bool {
 // sourceOf tells whether raw is a source of channel ch of provider prov
 // as the servers got it (e.mu held).
 func (e *Engine) sourceOf(ch string, prov int64, raw string) bool {
-	for _, s := range e.chanSrc[ch] {
-		if s.URL == raw && s.Provider == prov {
-			return true
-		}
-	}
-	return false
+	is := func(s uplink.Source) bool { return s.URL == raw && s.Provider == prov }
+	return slices.ContainsFunc(e.chanSrc[ch], is) || slices.ContainsFunc(e.chanFirst[ch].list, is)
 }
 
 // onSlot answers a server's slot request (the hub, protocol 14).
@@ -372,6 +369,14 @@ func (e *Engine) onSlot(lb uint32, req uplink.SlotRequest) (uplink.SlotGrant, er
 	p := e.pools[req.Provider]
 	if p == nil { // no limit (any more): the URL as it is
 		return uplink.SlotGrant{URL: req.URL}, nil
+	}
+	if back := (slotKey{lb, prefix + "/return"}); req.Holder == prefix && e.slots[k] == nil && e.slots[back] != nil {
+		// a new agent process asks for the connection the channel came back
+		// to its main source with: the previous one held it as the second
+		e.slots[k] = e.slots[back]
+		delete(e.slots, back)
+		delete(e.released, k)
+		e.released[back] = now
 	}
 	if s := e.slots[k]; s != nil { // held already: the same account
 		if s.prov != req.Provider || s.ch != req.Channel {

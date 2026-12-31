@@ -210,7 +210,7 @@ func (e *Engine) assignedProviders(l *lbLive, r uplink.Report) []uplink.Provider
 			continue
 		}
 		distinct := map[int64]bool{}
-		for _, src := range e.chanSrc[key] {
+		for _, src := range e.sourcesFor(key, r.Protocol).list {
 			if src.Provider > 0 && !distinct[src.Provider] {
 				shared[src.Provider]++
 				distinct[src.Provider] = true

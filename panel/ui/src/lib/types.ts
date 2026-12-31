@@ -355,8 +355,9 @@ export interface ImportEntry {
   action: ImportAction; // default
 }
 
-/** Existing channel a playlist entry duplicates (taken: an earlier entry matches it already). */
-export interface ImportMatch { id: number; name: string; by: 'url' | 'stream' | 'tvg' | 'name'; category?: string; taken?: boolean }
+/** Existing channel a playlist entry duplicates (taken: an earlier entry matches it already; other_country: the
+ *  channel is one of another country, the group action "backup" leaves the entry out). */
+export interface ImportMatch { id: number; name: string; by: 'url' | 'stream' | 'tvg' | 'name'; category?: string; taken?: boolean; other_country?: boolean }
 
 export interface ImportResult {
   created: number;

@@ -393,8 +393,9 @@ func (e *Engine) StartChannel(ctx context.Context, id int64, wait bool) store.St
 	now := time.Now()
 	e.mu.Lock()
 	_, target := e.carriers(key, now)
+	off := e.providerOff(id)
 	e.mu.Unlock()
-	if target == 0 { // not in the servers' list yet (a new channel, or just un-stopped): send it now
+	if target == 0 || off { // not in the servers' list yet (a new channel, just un-stopped, its provider enabled): send it now
 		e.mu.Lock()
 		e.dirty = true
 		e.mu.Unlock()
@@ -412,8 +413,10 @@ func (e *Engine) StartChannel(ctx context.Context, id int64, wait bool) store.St
 		}
 	}
 	e.mu.Lock()
+	if off = e.providerOff(id); off {
+		target = 0
+	}
 	name := e.servers[target].Name
-	off := e.providerOff(id)
 	e.mu.Unlock()
 	a := store.StartAttempt{StreamID: id, Server: int(target), ServerName: name, At: now, Since: now}
 	if target == 0 {

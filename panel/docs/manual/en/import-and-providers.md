@@ -57,8 +57,9 @@ The short version:
    - **User agent**: **FFmpeg (default)**, **VLC**, **TiviMate**,
      **IPTV Smarters** or **Custom**. Some providers only accept certain
      players. Used for playlist downloads, checks and when the stream servers
-     read this provider's sources. A channel's own user agent wins. A changed
-     user agent starts the channels playing this provider again.
+     read this provider's sources. A channel's own user agent wins. Running
+     channels are not interrupted by a changed user agent; they send it from
+     their next connection to the provider on.
    - **Outgoing proxy**: playlist downloads, checks and the ingest go through
      this HTTP proxy, so the provider never sees your server's IP.
 8. **Notes** (only visible in the panel), then save.
@@ -178,6 +179,11 @@ Without your own choice, **Per match** applies: same source → skip, any other
 match → update. For a whole group you switch under **Duplicates**: **Skip all**,
 **Update all existing channels**, **Add all as backup sources** or **Add all as
 new channels**. Each existing channel is updated at most once per import.
+
+**Add all as backup sources** gives a channel the entries of one country only:
+when "DE: Newsline" and "UK: Newsline" both match the channel "Newsline", the
+first one is added and the other is left out. The bottom bar says how many were.
+Open an entry and choose **Add as backup source** to add it anyway.
 
 > **Tip:** if your provider changed its host or credentials, import the
 > playlist again and let the duplicates update. Your channels keep their ID,

@@ -85,6 +85,7 @@ der Mauszeiger darüber fährt:
 | „Die Quelle funktioniert nicht“ | Die Quelle antwortet nicht oder liefert nichts. |
 | „Alle Quellen sind ausgefallen; der nächste Versuch folgt in Kürze“ | Jede Quelle ist mehrmals gescheitert und wird eine Weile geschont (30 Minuten, danach 60). Schaut jemand, versucht der Server alle 30 Sekunden die Quelle, die am ehesten wieder frei ist. |
 | „Sein Provider ist deaktiviert“ | Jede Quelle des Kanals gehört zu einem Provider, den du deaktiviert hast. |
+| „Er hat Catch-up und läuft nicht“ | Ein Kanal mit Catch-up läuft ständig, gerade führt ihn aber kein Server aus. |
 | „Kein Server kann ihn abspielen“ | Kein Server des Kanals kann Zuschauer annehmen (nicht verbunden, wird geleert oder Agent zu alt). |
 
 **Zuschauer** zählt dann die Zuschauer aller Stream-Server. Die Spalte
@@ -291,9 +292,13 @@ Backup, kommt zuerst die Hauptquelle dran. **Neu starten** versucht sie sofort.
 
 **Quellen eines laufenden Kanals ändern:** Backups hinzufügen, verschieben oder
 entfernen unterbricht ihn nicht; die neue Liste gilt ab dem nächsten Wechsel.
-Neu startet der Kanal nur, und seine Zuschauer verbinden sich neu, wenn die
-Zeile geändert oder entfernt wurde, die er gerade abspielt. Der Editor fragt vor
-dem Speichern einer solchen Änderung nach.
+Auch ein geänderter User-Agent, Referer oder Header unterbricht ihn nicht; er
+wird ab der nächsten Verbindung zur Quelle gesendet. Entfernst du nur die Zeile,
+die der Kanal gerade abspielt, läuft er mit der ersten der übrigen weiter, die
+Zuschauer sehen einen kurzen Aussetzer. Neu startet der Kanal nur, und seine
+Zuschauer verbinden sich neu, wenn diese Zeile eine andere URL oder eine andere
+**Max. HLS-Bandbreite** bekommt. Der Editor fragt vor dem Speichern einer
+solchen Änderung nach.
 
 **Deaktivierst du einen Provider**, werden seine Zeilen nicht mehr abgespielt:
 Der Kanal läuft mit den Zeilen anderer Provider weiter. Ein Kanal ohne solche

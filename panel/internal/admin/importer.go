@@ -109,6 +109,9 @@ type dupMatch struct {
 	Category string `json:"category,omitempty"`
 	// Taken: an earlier entry already matches this channel (default: skip).
 	Taken bool `json:"taken,omitempty"`
+	// OtherCountry: the channel is one of another country (its name says so, else its
+	// first entry); the group action "backup" leaves this entry out.
+	OtherCountry bool `json:"other_country,omitempty"`
 }
 
 func (h *Handler) importPreview(w http.ResponseWriter, r *http.Request) {
@@ -313,8 +316,19 @@ func matchExisting(entries []store.ImportEntry, existing []store.Stream, provide
 	}
 	out := make([]*dupMatch, len(entries))
 	taken := map[int64]bool{}
-	match := func(s *store.Stream, by string) *dupMatch {
+	country := map[int64]string{} // a matched live channel's, from its name, else from its first entry that names one
+	match := func(e store.ImportEntry, s *store.Stream, by string) *dupMatch {
 		m := &dupMatch{ID: s.ID, Name: s.Name, By: by, Category: s.CategoryName, Taken: taken[s.ID]}
+		if s.StreamType == "live" {
+			if country[s.ID] == "" {
+				country[s.ID], _ = names.Split(s.Name)
+			}
+			c, _ := names.Split(e.Name)
+			m.OtherCountry = m.Taken && c != "" && country[s.ID] != "" && c != country[s.ID]
+			if country[s.ID] == "" {
+				country[s.ID] = c
+			}
+		}
 		taken[s.ID] = true
 		return m
 	}
@@ -339,7 +353,7 @@ func matchExisting(entries []store.ImportEntry, existing []store.Stream, provide
 	}
 	for i, e := range entries {
 		if s := byURL[tk{e.Type, e.URL}]; s != nil {
-			out[i] = match(s, "url")
+			out[i] = match(e, s, "url")
 		}
 	}
 	for i, e := range entries {
@@ -348,7 +362,7 @@ func matchExisting(entries []store.ImportEntry, existing []store.Stream, provide
 		}
 		if k := streamKey(e.URL); k != "" && streamCount[tk{e.Type, k}] == 1 {
 			if cands := byStream[tk{e.Type, k}]; len(cands) > 0 {
-				out[i] = match(pick(e, cands), "stream")
+				out[i] = match(e, pick(e, cands), "stream")
 			}
 		}
 	}
@@ -372,7 +386,7 @@ func matchExisting(entries []store.ImportEntry, existing []store.Stream, provide
 				}
 			}
 			if len(cands) > 0 {
-				out[i] = match(pick(e, cands), "tvg")
+				out[i] = match(e, pick(e, cands), "tvg")
 			}
 		}
 	}
@@ -406,7 +420,7 @@ func matchExisting(entries []store.ImportEntry, existing []store.Stream, provide
 				break
 			}
 		}
-		out[i] = match(pickName, "name")
+		out[i] = match(e, pickName, "name")
 	}
 	return out
 }
@@ -910,6 +924,9 @@ func planImport(entries []store.ImportEntry, matches []*dupMatch, targets map[gk
 		action := ed.action
 		if action == "" && m != nil && t.duplicates != "" {
 			action = t.duplicates
+			if action == actBackup && m.OtherCountry {
+				action = actSkip // another country's channel of the same name: only when chosen on the entry
+			}
 		}
 		if action == "" {
 			action = defaultAction(m, skipExisting)

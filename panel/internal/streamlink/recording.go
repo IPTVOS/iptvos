@@ -445,7 +445,7 @@ func (e *Engine) recordTick(now time.Time) {
 	// recorded channels without a server that can record them (offline,
 	// an agent before protocol 5); for a delayed one the viewers' fallback
 	for ch, info := range e.chanInfo {
-		if info.Rec.Days <= 0 {
+		if info.Rec.Days <= 0 || len(e.chanSrc[ch]) == 0 { // its providers are disabled: it is not to run
 			continue
 		}
 		state := ""

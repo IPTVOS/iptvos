@@ -241,3 +241,42 @@ func TestPoolElsewhere(t *testing.T) {
 		t.Fatalf("a check from before the start: elsewhere %v, total %d", e.elsewhere, provMax[1])
 	}
 }
+
+// TestSlotAfterReturn: a channel that came back to its main source holds its
+// second holder only; the server's next process asks for the first. It gets
+// the connection the channel has, also when every account is full, and a
+// late report of the previous process changes nothing.
+func TestSlotAfterReturn(t *testing.T) {
+	e := poolEngine()
+	ret := slotReq("c1")
+	ret.Holder += "/return"
+	if _, err := e.onSlot(5, slotReq("c1")); err != nil {
+		t.Fatal(err)
+	}
+	was, err := e.onSlot(5, ret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.onSlot(5, uplink.SlotRequest{Holder: "c1/1", Provider: 1, Release: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.onSlot(5, slotReq("c2")); err != nil { // both accounts are in use now
+		t.Fatal(err)
+	}
+	got, err := e.onSlot(5, slotReq("c1"))
+	if err != nil || got != was {
+		t.Fatalf("the new process: %+v %v, the channel had %+v", got, err, was)
+	}
+	if len(e.slots) != 2 || e.slots[slotKey{5, "c1/1"}] == nil {
+		t.Fatalf("%d connections counted, want 2", len(e.slots))
+	}
+	now := time.Now()
+	e.slotReport(5, uplink.Report{Protocol: poolProtocol, Slots: []uplink.SlotHeld{{Holder: "c1/1/return", Provider: 1, Account: was.Account}}}, now)
+	if len(e.live[5].awaitingRelease) != 0 || e.slots[slotKey{5, "c1/1"}] == nil {
+		t.Fatalf("a report of the previous process: %+v", e.live[5].awaitingRelease)
+	}
+	// the channel's second holder is still one of its own
+	if _, err := e.onSlot(5, ret); !errors.Is(err, uplink.ErrSlotFull) {
+		t.Fatalf("a second connection with every account full: %v", err)
+	}
+}

@@ -20,7 +20,7 @@
 //     attempt (ErrNoConnection) the playing source stays too, and the
 //     primary is the next source tried when that one ends
 //   - a new source list is taken over while the channel runs (SetSources),
-//     as long as the source being read is still in it
+//     as long as the source being read is still in it or nothing new is
 //   - the channel stops IdleStop after its last viewer, never with a viewer
 package channel
 
@@ -281,9 +281,20 @@ func (c *Channel) Config() Config {
 // SetSources gives the running channel cfg's source list without a cut:
 // the source being read plays on, the next failover and the return to the
 // primary use the new list. Known sources keep their failures and breakers.
-// False (and nothing changed) when the source being read, or tried next, is
-// not in the new list as it was: only a new start can play that.
-func (c *Channel) SetSources(cfg Config) bool {
+// The source being read is known by what it reads (SameSource): a new user
+// agent, cookie or header of it is used from its next connect on. When the
+// new list only leaves sources out, the one being read among them, the
+// channel goes on with the new list's first like after a failure. False (and
+// nothing changed) when the source being read, or tried next, is not in the
+// new list otherwise: only a new start can play that.
+func (c *Channel) SetSources(cfg Config) bool { return c.setSources(cfg, false) }
+
+// SetSourcesRelayed is SetSources for a channel that reads its stream from
+// another server (internal/engine/agent, relay.go): it reads none of the
+// sources itself, so every list is taken over.
+func (c *Channel) SetSourcesRelayed(cfg Config) bool { return c.setSources(cfg, true) }
+
+func (c *Channel) setSources(cfg Config, relayed bool) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	list := cfg.Sources
@@ -291,12 +302,15 @@ func (c *Channel) SetSources(cfg Config) bool {
 		list = list[:1]
 	}
 	old := c.cfg.Sources
-	if len(old) == 0 {
+	if len(old) == 0 || len(list) == 0 {
 		return false
 	}
-	at := sourceIndex(list, old[c.cur], c.cur)
+	at, moved := sourceIndex(list, old[c.cur], c.cur), false
 	if at < 0 {
-		return false
+		if !relayed && slices.ContainsFunc(list, func(s source.Spec) bool { return sourceIndex(old, s, 0) < 0 }) {
+			return false
+		}
+		at, moved = 0, !relayed
 	}
 	c.orig.Sources, c.orig.Providers, c.orig.Pools = cfg.Sources, cfg.Providers, cfg.Pools
 	c.cfg.Providers, c.cfg.Pools = cfg.Providers, cfg.Pools
@@ -305,7 +319,8 @@ func (c *Channel) SetSources(cfg Config) bool {
 	}
 	src := make([]sourceState, len(list))
 	for i, s := range list {
-		if j := sourceIndex(old, s, i); j >= 0 {
+		// a source read with other headers than it failed with is tried anew
+		if j := sourceIndex(old, s, i); j >= 0 && reflect.DeepEqual(old[j], s) {
 			src[i] = c.src[j]
 		}
 	}
@@ -317,7 +332,10 @@ func (c *Channel) SetSources(cfg Config) bool {
 		}
 	}
 	c.cfg.Sources, c.src, c.cur = list, src, at
-	if c.active.Load() >= 0 {
+	if moved {
+		c.active.Store(-1)
+		c.Restart() // ends the session of the source that was taken out
+	} else if c.active.Load() >= 0 {
 		c.active.Store(int32(at))
 	}
 	select {
@@ -327,13 +345,26 @@ func (c *Channel) SetSources(cfg Config) bool {
 	return true
 }
 
+// SameSource tells whether x and y read the same: the user agent, the cookie
+// and the headers they are read with aside.
+func SameSource(x, y source.Spec) bool {
+	x.UserAgent, x.Cookie, x.Headers = y.UserAgent, y.Cookie, y.Headers
+	return reflect.DeepEqual(x, y)
+}
+
 // sourceIndex finds s in list (hint: where it is looked for first; a list
-// may name a source twice), -1 when it is not there.
+// may name a source twice), first as it is, then by SameSource; -1 when it is
+// not there.
 func sourceIndex(list []source.Spec, s source.Spec, hint int) int {
-	if hint < len(list) && reflect.DeepEqual(list[hint], s) {
-		return hint
+	for _, same := range []func(x, y source.Spec) bool{func(x, y source.Spec) bool { return reflect.DeepEqual(x, y) }, SameSource} {
+		if hint < len(list) && same(list[hint], s) {
+			return hint
+		}
+		if i := slices.IndexFunc(list, func(x source.Spec) bool { return same(x, s) }); i >= 0 {
+			return i
+		}
 	}
-	return slices.IndexFunc(list, func(x source.Spec) bool { return reflect.DeepEqual(x, s) })
+	return -1
 }
 
 // Done is closed when the channel has stopped (by Stop or idle).

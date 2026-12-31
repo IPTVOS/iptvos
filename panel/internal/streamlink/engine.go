@@ -221,7 +221,7 @@ type Engine struct {
 	cursors     map[uint64]*seed.Cursor
 	dist        string
 	bridge      int                  // minutes (settingBridge)
-	provOff     []ChannelRef         // live channels whose sources are all of disabled providers: they do not run (sources.go)
+	provOff     []ChannelRef         // live channels whose sources are all of disabled providers: they do not run (sources.go), but on agents before backupsProtocol
 	noServer    []int64              // live channels with no server in their list: they do not run (#188, plan.go)
 	snapshot    map[int64]lineInfo   // the lines of the last build
 	revoked     map[uint64]time.Time // revocations of the last 60 min: sent again to a server that connects
@@ -260,7 +260,8 @@ type Engine struct {
 	released  map[slotKey]time.Time // slots given back lately (a report built before must not bring them back)
 	slotAcct  map[string]int64
 	chanSrc   map[string][]uplink.Source
-	chanRows  map[string][]int // where chanSrc's sources stand in the channel's list, when some are left out (sources.go)
+	chanRows  map[string][]int       // where chanSrc's sources stand in the channel's list, when some are left out (sources.go)
+	chanFirst map[string]chanSources // the lists of agents before backupsProtocol (sources.go)
 	poolSince time.Time
 
 	// the admin views (#82): kicked sessions, the start history and health
@@ -1024,7 +1025,9 @@ func (e *Engine) Build(ctx context.Context) error {
 	list := make([]uplink.Channel, 0, len(chans))
 	info := make(map[string]liveChannel, len(chans))
 	chanRows := map[string][]int{}
-	var provOff []ChannelRef // every source is a disabled provider's: they do not run
+	chanFirst := map[string]chanSources{}
+	var provOff []ChannelRef // every source is a disabled provider's
+	pooled := func(p int64) bool { return pools[p] != nil }
 	for _, c := range chans {
 		c.Playout = playouts[c.ID]
 		info[chanID(c.ID)] = c
@@ -1033,10 +1036,21 @@ func (e *Engine) Build(ctx context.Context) error {
 		ch := uplink.Channel{ID: "c" + strconv.FormatInt(c.ID, 10), Num: uint64(c.ID)}
 		var off bool
 		var place []int
-		ch.Sources, place, off = channelSources(c, c.Playout.list(0), provs, func(p int64) bool { return pools[p] != nil })
+		ch.Sources, place, off = channelSources(c, c.Playout.list(0), provs, pooled)
 		applyOptions(&ch, c.Opts)
-		if len(ch.Sources) > 0 {
-			c.First = ch.Sources[0].Provider // without a main source: the first backup's (providers.go)
+		first := ch.Sources
+		if !isPlayout(c.Source) {
+			old := firstChannelSources(c, pooled)
+			chanFirst[ch.ID] = old
+			if len(first) == 0 {
+				first = old.list
+			}
+		}
+		if off {
+			provOff = append(provOff, ChannelRef{ID: c.ID, Name: c.Name})
+		}
+		if len(first) > 0 {
+			c.First = first[0].Provider // without a main source: the first backup's (providers.go)
 			c.MaxConn = provs[c.First].MaxConn
 			if place != nil {
 				chanRows[ch.ID] = place
@@ -1045,9 +1059,6 @@ func (e *Engine) Build(ctx context.Context) error {
 			list = append(list, ch)
 		} else {
 			delete(info, ch.ID)
-			if off {
-				provOff = append(provOff, ChannelRef{ID: c.ID, Name: c.Name})
-			}
 		}
 	}
 
@@ -1061,7 +1072,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	for _, ch := range list {
 		chanSrc[ch.ID] = ch.Sources
 	}
-	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc, e.chanRows, e.provOff = list, info, confs, provMax, chanSrc, chanRows, provOff
+	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc, e.chanRows, e.chanFirst, e.provOff = list, info, confs, provMax, chanSrc, chanRows, chanFirst, provOff
 	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})
 	e.mu.Unlock()
 	for id, list := range denied {

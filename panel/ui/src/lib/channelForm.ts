@@ -32,20 +32,14 @@ export function headersFor(url: string, old: { url: string; headers: SourceHeade
   return { ua: known?.ua ?? '', referer: known?.referer ?? '', extra: known?.extra ?? (sameHost(url, old.url) ? old.headers.extra : '') };
 }
 
-/** What a stream server gets of source i: the provider's user agent, the main source's own headers. */
-function spec(rows: SourceRow[], headers: SourceHeaders, i: number, providerUA: (id: number) => string) {
-  const r = rows[i];
-  const main = i === 0;
-  return [r.url.trim(), r.hlsMax, (main && headers.ua.trim()) || providerUA(r.providerId), main ? headers.referer.trim() : '', sameHost(r.url, rows[0].url) ? headers.extra.trim() : ''];
-}
-
 /**
  * Whether a running channel goes on through a save: the source it plays (row `playing` of the saved list) is
- * still in the new one as it was. With `direct` (direct source, direct stream) only the main source counts.
+ * still in the new one, or rows were only taken out (it goes on with the first of the others). The headers a
+ * source is read with do not count. With `direct` (direct source, direct stream) only the main source counts.
  */
-export function playsOn(saved: { rows: SourceRow[]; headers: SourceHeaders }, now: { rows: SourceRow[]; headers: SourceHeaders },
-  playing: number, direct: boolean, providerUA: (id: number) => string): boolean {
-  if (!saved.rows[playing]) return same(saved, now);
-  const was = spec(saved.rows, saved.headers, playing, providerUA);
-  return (direct ? now.rows.slice(0, 1) : now.rows).some((_, i) => same(spec(now.rows, now.headers, i, providerUA), was));
+export function playsOn(saved: SourceRow[], now: SourceRow[], playing: number, direct: boolean): boolean {
+  const source = (r: SourceRow) => `${r.hlsMax} ${r.url.trim()}`;
+  if (direct) return source(saved[0]) === source(now[0]);
+  const [was, is] = [saved.map(source), now.map(source)];
+  return is.includes(was[playing] ?? '') || is.every((s) => was.includes(s));
 }

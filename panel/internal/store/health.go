@@ -69,7 +69,7 @@ func (s *Store) HealthOK(ctx context.Context, ids []int64, status string, checke
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO stream_health (stream_id, status, fails, ok_at, checked_at)
-		SELECT id, $2, 0, now(), CASE WHEN $3 THEN now() END FROM unnest($1::bigint[]) AS id
+		SELECT id, $2, 0, now(), CASE WHEN $3 THEN now() END FROM streams WHERE id = ANY($1) -- one may be deleted meanwhile
 		ON CONFLICT (stream_id) DO UPDATE SET status = $2, fails = 0, ok_at = now(),
 			checked_at = CASE WHEN $3 THEN now() ELSE stream_health.checked_at END,
 			last_error = CASE WHEN $2 = 'ok' THEN '' ELSE stream_health.last_error END`, ids, status, checked)
@@ -79,17 +79,46 @@ func (s *Store) HealthOK(ctx context.Context, ids []int64, status string, checke
 	return back, tx.Commit(ctx)
 }
 
-// OpenOutage opens channel id's outage; false when one is open already (its
-// alarm went out). The channel has a health record.
-func (s *Store) OpenOutage(ctx context.Context, id int64) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE stream_health SET down_since = now() WHERE stream_id = $1 AND down_since IS NULL`, id)
-	return err == nil && tag.RowsAffected() == 1, err
+// streamIdle: channel h.stream_id is not to run: it was stopped or disabled, or
+// every source it has is a disabled provider's.
+const streamIdle = `EXISTS (SELECT 1 FROM streams s WHERE s.id = h.stream_id AND (NOT s.enabled OR s.stopped_at IS NOT NULL
+	OR NOT EXISTS (SELECT 1 FROM (SELECT s.source_url, s.provider_id
+			UNION ALL SELECT ss.source_url, ss.provider_id FROM stream_sources ss WHERE ss.stream_id = s.id) x
+		LEFT JOIN providers p ON p.id = x.provider_id WHERE x.source_url <> '' AND p.enabled IS DISTINCT FROM false)))`
+
+// OpenOutage opens channel id's outage (opened), unless one is open already
+// (its alarm went out). down: it has one; a channel that is not to run gets
+// none. The channel has a health record.
+func (s *Store) OpenOutage(ctx context.Context, id int64) (down, opened bool, err error) {
+	err = s.pool.QueryRow(ctx, `WITH was AS (SELECT stream_id, down_since FROM stream_health WHERE stream_id = $1 FOR UPDATE)
+		UPDATE stream_health h SET down_since = COALESCE(was.down_since, now()) FROM was
+		WHERE h.stream_id = was.stream_id AND NOT `+streamIdle+` RETURNING was.down_since IS NULL`, id).Scan(&opened)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
+	}
+	return err == nil, opened, err
 }
 
-// EndIdleOutages ends the outages of channels that were stopped or disabled:
-// nothing plays them again by itself. It returns them.
+// EndIdleOutages ends the outages of channels that are not to run: nothing
+// plays them again by itself. It returns them.
 func (s *Store) EndIdleOutages(ctx context.Context) ([]int64, error) {
-	return endOutages(ctx, s.pool, `EXISTS (SELECT 1 FROM streams s WHERE s.id = stream_id AND (NOT s.enabled OR s.stopped_at IS NOT NULL))`)
+	return endOutages(ctx, s.pool, streamIdle)
+}
+
+// DeletedOutages returns the open incidents of channels that were deleted
+// during their outage: the channels' ids and names.
+func (s *Store) DeletedOutages(ctx context.Context) (map[int64]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT substr(key, 8)::bigint, COALESCE(args->>'streams', '') FROM ops_incidents i
+		WHERE state <> 'resolved' AND key ~ '^stream:[0-9]{1,18}$' 
+			AND NOT EXISTS (SELECT 1 FROM streams s WHERE s.id = CASE WHEN i.key ~ '^stream:[0-9]{1,18}$' THEN substr(i.key, 8)::bigint END)`)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]string{}
+	var id int64
+	var name string
+	_, err = pgx.ForEachRow(rows, []any{&id, &name}, func() error { out[id] = name; return nil })
+	return out, err
 }
 
 // EndQuietOutages ends the outages without a failure for after.
@@ -100,7 +129,7 @@ func (s *Store) EndQuietOutages(ctx context.Context, after time.Duration) ([]int
 func endOutages(ctx context.Context, q interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }, where string, args ...any) ([]int64, error) {
-	rows, err := q.Query(ctx, `UPDATE stream_health SET down_since = NULL WHERE down_since IS NOT NULL AND `+where+` RETURNING stream_id`, args...)
+	rows, err := q.Query(ctx, `UPDATE stream_health h SET down_since = NULL WHERE down_since IS NOT NULL AND `+where+` RETURNING stream_id`, args...)
 	if err != nil {
 		return nil, err
 	}

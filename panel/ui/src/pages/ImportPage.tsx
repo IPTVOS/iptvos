@@ -341,11 +341,10 @@ export function ImportPage() {
       {groups && (
         <div className="fixed right-0 bottom-[var(--bb-h,0px)] left-[var(--sb-w,0px)] z-20 border-t border-border bg-surface/95 backdrop-blur">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-6 py-3 text-[13px]">
-            <span>{t('admin.import_summary_v3', {
+            <span className="min-w-0 flex-1 basis-80">{t('admin.import_summary_v3', {
               groups: included.length, add: sum.add.toLocaleString(), update: sum.update.toLocaleString(), skip: sum.skip.toLocaleString(), cats: newCats, bouquets: bouquetCount,
-            })}{sum.backup > 0 && <> · {t('admin.import_summary_backups', { n: sum.backup.toLocaleString() })}</>}{sum.episodes > 0 && <> · {t('admin.import_summary_episodes', { n: sum.episodes.toLocaleString() })}</>}</span>
+            })}{sum.backup > 0 && <> · {t('admin.import_summary_backups', { n: sum.backup.toLocaleString() })}</>}{sum.otherCountry > 0 && <> · {t('admin.import_summary_other_country', { n: sum.otherCountry.toLocaleString() })}</>}{sum.episodes > 0 && <> · {t('admin.import_summary_episodes', { n: sum.episodes.toLocaleString() })}</>}</span>
             <Button size="sm" onClick={bouquetPerPrefix}>{t('admin.import_bouquet_per_prefix')}</Button>
-            <div className="flex-1" />
             {run.error && <span className="text-danger">{(run.error as Error).message}</span>}
             <Button variant="primary" icon={<Download />} loading={run.isPending} disabled={included.length === 0 || work === 0} onClick={() => setConfirmRun(true)}>
               {t('admin.import_run_n', { n: work.toLocaleString() })}

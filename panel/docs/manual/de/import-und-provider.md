@@ -60,8 +60,8 @@ Die Kurzform:
      **IPTV Smarters** oder **Benutzerdefiniert**. Manche Provider akzeptieren
      nur bestimmte Player. Gilt für Playlist-Downloads, Prüfungen und wenn die
      Stream-Server die Quellen dieses Providers lesen. Ein eigener User-Agent des
-     Kanals geht vor. Änderst du ihn, starten die Kanäle neu, die gerade diesen
-     Provider abspielen.
+     Kanals geht vor. Ein geänderter User-Agent unterbricht laufende Kanäle
+     nicht; sie senden ihn ab ihrer nächsten Verbindung zum Provider.
    - **Ausgehender Proxy**: Playlist-Downloads, Prüfungen und Ingest laufen über
      diesen HTTP-Proxy, sodass der Provider die IP deines Servers nie sieht.
 8. **Notizen** (nur im Panel sichtbar), dann speichern.
@@ -183,6 +183,12 @@ anderen Treffer → aktualisieren. Für eine ganze Gruppe stellst du unter
 aktualisieren**, **Alle als Backup-Quellen hinzufügen** oder **Alle als neue
 Kanäle hinzufügen**. Jeder vorhandene Kanal
 wird pro Import höchstens einmal aktualisiert.
+
+**Alle als Backup-Quellen hinzufügen** gibt einem Kanal nur die Einträge eines
+Landes: Passen „DE: Newsline“ und „UK: Newsline“ beide zum Kanal „Newsline“,
+kommt der erste dazu und der andere wird ausgelassen. Wie viele das sind, steht
+in der unteren Leiste. Willst du einen trotzdem, öffne ihn und wähle **Als
+Backup-Quelle hinzufügen**.
 
 > **Tipp:** Hat dein Provider den Host oder die Zugangsdaten geändert, importiere
 > die Playlist erneut und lass die Duplikate aktualisieren. Deine Kanäle behalten

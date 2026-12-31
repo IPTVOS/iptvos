@@ -460,6 +460,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 				epg_by_hand    = CASE WHEN x.h THEN x.e <> '' ELSE s.epg_by_hand END,
 				source_user_agent = CASE WHEN x.ua <> '' OR NOT x.sh THEN x.ua ELSE s.source_user_agent END,
 				source_referer    = CASE WHEN x.rf <> '' OR NOT x.sh THEN x.rf ELSE s.source_referer END,
+				source_headers    = CASE WHEN x.sh THEN s.source_headers ELSE '{}'::jsonb END,
 				provider_id    = COALESCE($6, s.provider_id),
 				updated_at     = now()
 			  FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], $7::text[], $8::text[], $9::bool[], $10::bool[], $11::bool[]) AS x(id, n, u, l, e, ua, rf, se, sh, h)

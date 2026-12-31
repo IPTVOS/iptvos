@@ -82,6 +82,7 @@ numbers above the list use the same status. **Down** comes with its reason; with
 | "The source does not work" | The source does not answer or delivers nothing. |
 | "Every source failed; the next try comes shortly" | Every source failed several times and is rested for a while (30 minutes, then 60). While someone watches, the server tries the source that is free again soonest every 30 seconds. |
 | "Its provider is disabled" | Every source of the channel belongs to a provider you disabled. |
+| "It has catch-up and does not run" | A channel with catch-up runs all the time, but no server runs it right now. |
 | "No server can play it" | None of the channel's servers can take viewers (not connected, draining or agent too old). |
 
 **Viewers** then counts the viewers of all stream servers. The column **Source
@@ -284,9 +285,13 @@ the backup goes on, the server tries again 5 minutes later, and the main source
 is the first one tried when the backup ends. **Restart** tries it at once.
 
 **Changing the sources of a running channel:** adding, moving or removing
-backups does not interrupt it; the new list counts from the next switch on. The
-channel only starts again, and its viewers reconnect, when the row it plays
-right now was changed or removed. The editor asks before it saves such a change.
+backups does not interrupt it; the new list counts from the next switch on. A
+changed user agent, referer or header does not interrupt it either; it is sent
+from the next connection to the source on. When you only remove the row the
+channel plays right now, it goes on with the first of the others and viewers see
+a short stall. The channel only starts again, and its viewers reconnect, when
+that row gets another URL or another **Max. HLS bandwidth**. The editor asks
+before it saves such a change.
 
 **A provider you disable** takes its rows out of play: the channel goes on with
 the rows of other providers. A channel without one does not start; the list shows

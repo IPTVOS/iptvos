@@ -152,16 +152,14 @@ func TestSetSourcesWhileOnBackup(t *testing.T) {
 	}
 }
 
-// TestSetSourcesRefused: without the source being read the list is not
-// taken and nothing changes; other headers for it are another source.
+// TestSetSourcesRefused: a list with new sources but without the one being
+// read is not taken and nothing changes.
 func TestSetSourcesRefused(t *testing.T) {
-	main, b := newLiveSource(t, 1000), newLiveSource(t, 5000)
+	main, b, other := newLiveSource(t, 1000), newLiveSource(t, 5000), newLiveSource(t, 9000)
 	c := Start(context.Background(), cfgOf(main.spec(), b.spec()), fast(), source.NewReader(), nil)
 	defer c.Stop()
 	waitFor(t, "the main source", func() bool { return c.Status().ActiveSource == 0 })
-	ua := main.spec()
-	ua.UserAgent = "Player/1"
-	for _, list := range [][]source.Spec{{b.spec()}, {ua, b.spec()}, {}} {
+	for _, list := range [][]source.Spec{{other.spec()}, {other.spec(), b.spec()}, {}} {
 		if c.SetSources(cfgOf(list...)) {
 			t.Fatalf("taken over: %+v", list)
 		}
@@ -177,6 +175,76 @@ func TestSetSourcesRefused(t *testing.T) {
 	}
 	if d.SetSources(cfgOf(b.spec(), main.spec())) {
 		t.Fatal("a direct source's first source changed: taken over")
+	}
+}
+
+// TestSetSourcesOtherHeaders: another user agent, cookie or header of the
+// source being read leaves its connection alone; the next connect uses it.
+func TestSetSourcesOtherHeaders(t *testing.T) {
+	var mu sync.Mutex
+	var agents []string
+	cut := make(chan struct{})
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		agents = append(agents, r.UserAgent()+"|"+r.Header.Get("Cookie")+"|"+r.Header.Get("X-Key"))
+		mu.Unlock()
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		go func() {
+			select {
+			case <-cut:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		tstest.Serve(&tstest.Gen{Base: 1000}, -1, 4*time.Millisecond)(w, r.WithContext(ctx))
+	}))
+	defer src.Close()
+	seen := func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), agents...) }
+	was := source.Spec{URL: src.URL, UserAgent: "Player/1", Headers: map[string]string{"Referer": "http://ref.example/"}}
+	c := Start(context.Background(), cfgOf(was), fast(), source.NewReader(), nil)
+	defer c.Stop()
+	defer c.Hold()()
+	waitFor(t, "the source", func() bool { return c.Status().ActiveSource == 0 })
+	now := source.Spec{URL: src.URL, UserAgent: "Player/2", Cookie: "a=1", Headers: map[string]string{"X-Key": "k"}}
+	if !c.SetSources(cfgOf(now)) || c.Config().Sources[0].UserAgent != "Player/2" {
+		t.Fatal("other headers of the playing source: not taken over")
+	}
+	time.Sleep(300 * time.Millisecond)
+	if got := seen(); len(got) != 1 || c.Status().ActiveSource != 0 {
+		t.Fatalf("the running connection was touched: %q", got)
+	}
+	close(cut)
+	waitFor(t, "the next connect", func() bool { return len(seen()) > 1 })
+	if got := seen()[1]; got != "Player/2|a=1|k" {
+		t.Fatalf("the next connect sent %q", got)
+	}
+}
+
+// TestSetSourcesLeavesPlayingOut: the source being read was taken out of the
+// list and the rest stayed (its provider was disabled, the main source was
+// removed): the channel goes on with the first that is left, its viewers stay.
+func TestSetSourcesLeavesPlayingOut(t *testing.T) {
+	main, b1, b2 := newLiveSource(t, 1000), newLiveSource(t, 5_000_000), newLiveSource(t, 9_000_000)
+	c := Start(context.Background(), cfgOf(main.spec(), b1.spec(), b2.spec()), fast(), source.NewReader(), nil)
+	defer c.Stop()
+	r, release, err := c.Attach(context.Background(), 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	done := make(chan []byte)
+	go func() { done <- readFor(t, r, 1500*time.Millisecond) }()
+	waitFor(t, "the main source", func() bool { return c.Status().ActiveSource == 0 })
+	if !c.SetSources(cfgOf(b1.spec(), b2.spec())) {
+		t.Fatal("not taken over")
+	}
+	waitFor(t, "the first that is left", func() bool { return c.Status().ActiveSource == 0 && b1.hits.Load() == 1 && main.open.Load() == 0 })
+	if st := c.Status(); st.Failures != 0 || st.LastFailure != "" || b2.hits.Load() != 0 {
+		t.Fatalf("a removed source is no failure: %+v", st)
+	}
+	if _, err := tstest.Check(<-done, norm.OutFirstPID, 0x1B); err != nil {
+		t.Fatalf("the viewer's stream: %v", err)
 	}
 }
 
