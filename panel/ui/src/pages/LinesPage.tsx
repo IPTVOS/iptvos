@@ -215,13 +215,13 @@ export function LinesPage() {
     }] : []),
     actionsColumn(t('admin.actions'), (u) => (
         <span className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-          {canWrite && filter === 'due' && <Button size="sm" icon={<CalendarPlus />} onClick={() => setExtending(u)}>{t('admin.extend')}</Button>}
+          {canWrite && filter === 'due' && canExtend(u, isStaff) && <Button size="sm" icon={<CalendarPlus />} onClick={() => setExtending(u)}>{t('admin.extend')}</Button>}
           {canWrite && <Link to={`/lines/${u.id}/edit`} title={t('admin.edit')} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-text-2 hover:bg-surface-2 hover:text-text"><Pencil className="size-3.5" /><span className="sr-only 2xl:not-sr-only">{t('admin.edit')}</span></Link>}
           {/* below 2xl the two buttons are icons (named for screen readers, with a tooltip): the list then fits at 1280–1440 px */}
           <Button size="sm" variant="ghost" icon={<Link2 />} title={t('admin.access_short')} onClick={() => setAccessId(u.id)}><span className="sr-only 2xl:not-sr-only">{t('admin.access_short')}</span></Button>
           {canWrite && (
             <Menu label={t('admin.actions')} items={[
-              { label: t('admin.extend'), icon: <CalendarPlus />, onSelect: () => setExtending(u) },
+              ...(canExtend(u, isStaff) ? [{ label: t('admin.extend'), icon: <CalendarPlus />, onSelect: () => setExtending(u) }] : []),
               ...(canChangePackage(u, isStaff) ? [{ label: `${t('admin.change_package')}…`, icon: <PackageIcon />, onSelect: () => setChanging(u) }] : []),
               { label: t('admin.ip_history'), icon: <Globe />, onSelect: () => setIpsOf(u) },
               { label: t('admin.view_as_customer'), icon: <Eye />, onSelect: () => { openCustomerArea(`/api/admin/lines/${u.id}/view-as`).catch((e) => toast((e as Error).message, 'error')); } },
@@ -396,6 +396,9 @@ function MagAccess({ id, access }: { id: number; access: LineAccess }) {
 
 // ---- extend ---------------------------------------------------------------------------
 
+/** A reseller cannot extend a line the team banned (it would pay for nothing), nor a restream line, which its packages do not fit. */
+const canExtend = (u: User, isStaff: boolean) => isStaff || (u.status !== 'banned' && u.kind !== 'restream');
+
 function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
   const { t, lang } = useI18n();
   const { isStaff, admin } = useAuth();
@@ -411,7 +414,9 @@ function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
     if (!pkgId && choices.length > 0) setPkgId(line.package_id && choices.some((p) => p.id === line.package_id) ? line.package_id : choices[0].id);
   }, [pkgId, choices, line.package_id]);
   const [days, setDays] = useState(30);
-  const [mode, setMode] = useState<'package' | 'days'>('package');
+  // a restream line has no package of these: only days, and only from the team
+  const restream = line.kind === 'restream';
+  const [mode, setMode] = useState<'package' | 'days'>(restream ? 'days' : 'package');
   const [error, setError] = useState<string | null>(null);
   const pkg = choices.find((p) => p.id === pkgId);
   const addDays = mode === 'package' ? pkg?.duration_days ?? 0 : days;
@@ -432,7 +437,7 @@ function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
       footer={<><Button onClick={onClose}>{t('admin.cancel')}</Button><Button type="submit" variant="primary" loading={extend.isPending} disabled={never || addDays <= 0 || (mode === 'package' && !quoteReady(quote, admin?.credits ?? 0))}>{t('admin.extend')}</Button></>}>
       {error && <Alert tone="danger">{error}</Alert>}
       {never ? <Alert tone="info">{t('error.line_never_expires')}</Alert> : <>
-      {(isStaff || unlimited) && <Segmented<'package' | 'days'> value={mode} onChange={setMode} options={[{ value: 'package', label: t('admin.col_package') }, { value: 'days', label: t('admin.custom_days') }]} />}
+      {(isStaff || unlimited) && !restream && <Segmented<'package' | 'days'> value={mode} onChange={setMode} options={[{ value: 'package', label: t('admin.col_package') }, { value: 'days', label: t('admin.custom_days') }]} />}
       {mode === 'package' ? (
         <Field label={t('admin.col_package')} hint={pkg && pkg.id !== line.package_id ? t(isStaff ? 'admin.extend_package_staff' : 'admin.extend_other_package') : undefined}>
           {(id) => choices.length === 0 ? <Alert tone="warning">{t('admin.no_packages')}</Alert> : (

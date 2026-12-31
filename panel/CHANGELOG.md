@@ -11,6 +11,9 @@
 - **Viewer role:** the **Servers** page opens and shows how the servers do, without their addresses. The addresses of webhooks are no longer shown to this role.
 - **Replace URL:** the provider filter also finds a provider's addresses among the backup sources of other channels.
 - **TV guide:** a programme for which the guide gives no end runs until the next one of its channel, at most 6 hours, instead of ending after 30 minutes. Counts from the next import.
+- **Renewing in the customer area keeps the extra connections** of a line, with their price; before, the renewal took them away without a word. When fewer connections would be left, the page says so.
+- **Extending lines:** a reseller no longer pays to extend a line the team has banned, and restream lines are extended by days only. In bulk such lines are left out and counted.
+- **Coupons:** a code that an open order still holds is shown as not valid at once, not only when ordering.
 
 ## [2.0.5] - 2027-01-01
 

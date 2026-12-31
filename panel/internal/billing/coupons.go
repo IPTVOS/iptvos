@@ -32,12 +32,12 @@ func (s *Service) couponFor(ctx context.Context, code, scope string, amount int,
 		(c.MaxUses > 0 && c.Used >= c.MaxUses) {
 		return nil, 0, ErrCoupon
 	}
-	if c.OncePerBuyer {
-		used, err := s.st.CouponUsedBy(ctx, c.ID, o.AccountID, o.CustomerID, o.UserID)
+	if c.MaxUses > 0 || c.OncePerBuyer { // as the order counts them: open orders hold a use
+		pending, used, err := s.st.CouponUsedBy(ctx, c.ID, o.AccountID, o.CustomerID, o.UserID)
 		if err != nil {
 			return nil, 0, err
 		}
-		if used {
+		if (c.MaxUses > 0 && c.Used+pending >= c.MaxUses) || (c.OncePerBuyer && used) {
 			return nil, 0, ErrCoupon
 		}
 	}
