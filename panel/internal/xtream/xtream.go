@@ -839,10 +839,14 @@ func (h *Handler) userInfo(r *http.Request, u *store.User, password string) map[
 func (h *Handler) serverInfo(r *http.Request) map[string]any {
 	host, port := splitHost(r)
 	now := time.Now().In(h.loc())
+	httpsPort := "443"
+	if httpx.IsHTTPS(r) {
+		httpsPort = port // apps build their HTTPS addresses from https_port
+	}
 	return map[string]any{
 		"url":             host,
 		"port":            port,
-		"https_port":      "443",
+		"https_port":      httpsPort,
 		"server_protocol": httpx.Scheme(r), // apps build stream URLs from this: never send them to plain HTTP on a TLS-only panel
 		"rtmp_port":       "1935",
 		"timezone":        h.set.Get().Timezone,

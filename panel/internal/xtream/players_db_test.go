@@ -369,3 +369,31 @@ func TestCatchupRefusedWithClip(t *testing.T) {
 		}
 	}
 }
+
+// An app that signs in over HTTPS on a port of its own builds its stream
+// addresses from https_port: it names that port.
+func TestServerInfoPorts(t *testing.T) {
+	p := newPlayerPanel(t)
+	u := p.line("line", "pw")
+	for base, want := range map[string][3]string{
+		"http://tv.example.com":       {"tv.example.com", "80", "443"},
+		"http://tv.example.com:8080":  {"tv.example.com", "8080", "443"},
+		"https://tv.example.com":      {"tv.example.com", "443", "443"},
+		"https://tv.example.com:8443": {"tv.example.com", "8443", "8443"},
+	} {
+		w := p.do("GET", base+"/player_api.php?username="+u.Username+"&password=pw", nil)
+		var got struct {
+			S struct {
+				URL       string `json:"url"`
+				Port      string `json:"port"`
+				HTTPSPort string `json:"https_port"`
+			} `json:"server_info"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if g := [3]string{got.S.URL, got.S.Port, got.S.HTTPSPort}; g != want {
+			t.Errorf("%s: %v, want %v", base, g, want)
+		}
+	}
+}
