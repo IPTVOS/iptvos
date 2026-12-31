@@ -304,12 +304,16 @@ Section 2.3 explains how these alerts become incidents.
 
 | Page | Owner, admin | Staff | Viewer |
 |---|---|---|---|
-| **Incidents** | everything | area **Servers**: read = list, write = **Acknowledge**, **Resolve**, notes, **Post the update** and the **Maintenance** tab | view only |
+| **Incidents** | everything | area **Servers**: read = list, write = **Acknowledge**, **Resolve**, notes, **Post the update** (only for incidents the panel opened itself) and the **Maintenance** tab | view only |
 | **Restream suspects** | everything | area **Lines & packages**: read = list, write = **Check now**, actions, **Fingerprint** | view only |
 | **Stream health** | everything | area **Settings** | view only |
 
 The **Restream whitelist** card saves into the settings. Staff also need write
 access to **Settings** for it.
+
+Over the API, write access to the area **Requests & reports** allows public
+updates for every incident. The area **Servers** allows them only for incidents
+the panel opened itself, not for those your support team opened.
 
 ---
 

@@ -251,15 +251,15 @@ func SendWith(ctx context.Context, cfg Config, msg Message) (err error) {
 	}
 	w, err := c.Data()
 	if err != nil {
-		return err
+		return replyFailure(err)
 	}
 	if _, err := w.Write(body); err != nil {
-		return err
+		return fail(FailServer, err) // cut off before the end of the text: not taken
 	}
 	if err := w.Close(); err != nil {
 		var refused *textproto.Error
-		if errors.As(err, &refused) {
-			return err
+		if errors.As(err, &refused) || c.Text.W.Flush() != nil { // the end of the text did not go out
+			return replyFailure(err)
 		}
 		return fail(FailUnclear, err)
 	}

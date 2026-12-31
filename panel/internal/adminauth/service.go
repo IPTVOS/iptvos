@@ -426,16 +426,6 @@ func (s *Service) limited(ctx context.Context, key string, max int64, window tim
 
 func (s *Service) resetLimit(ctx context.Context, key string) { _ = s.c.KVDel(ctx, "rl:"+key) }
 
-// failedTooOften: more than max failures were counted for key (counted by the caller).
-func (s *Service) failedTooOften(ctx context.Context, key string, max int64) bool {
-	v, ok, err := s.c.KVGet(ctx, "rl:"+key)
-	if err != nil || !ok {
-		return false
-	}
-	n, _ := strconv.ParseInt(v, 10, 64)
-	return n > max
-}
-
 func validPassword(pw, username, email string) string {
 	switch {
 	case len(pw) < 10:

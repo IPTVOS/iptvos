@@ -227,7 +227,24 @@ func TestPasswordCheckLimit(t *testing.T) {
 			t.Fatalf("the right password, time %d: %d %s", i+1, code, body)
 		}
 	}
-	for range 11 {
+	// many at the same moment: no more than ten are looked at
+	codes := make(chan int, 60)
+	for range cap(codes) {
+		go func() { code, _ := ask("wrong"); codes <- code }()
+	}
+	looked := 0
+	for range cap(codes) {
+		if code := <-codes; code == http.StatusBadRequest {
+			looked++
+		} else if code != http.StatusTooManyRequests {
+			t.Errorf("a wrong password: %d", code)
+		}
+	}
+	if looked != 10 {
+		t.Errorf("%d of 60 wrong passwords at once were looked at", looked)
+	}
+	s.resetLimit(ctx, "pwcheck:"+strconv.FormatInt(a.ID, 10))
+	for range 10 {
 		if code, _ := ask("wrong"); code != http.StatusBadRequest {
 			t.Fatalf("a wrong password: %d", code)
 		}
@@ -235,4 +252,36 @@ func TestPasswordCheckLimit(t *testing.T) {
 	if code, body := ask("right-password"); code != http.StatusTooManyRequests || !strings.Contains(body, b.T("en", "error.too_many_attempts")) {
 		t.Errorf("after too many wrong ones: %d %s", code, body)
 	}
+
+	// signing in: the same for an account, from however many addresses
+	for i := range cap(codes) {
+		go func() {
+			r := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"login":"`+name+`","password":"wrong"}`))
+			r.RemoteAddr = "198.51.100." + strconv.Itoa(i+1) + ":1000"
+			w := httptest.NewRecorder()
+			s.login(w, r)
+			codes <- w.Code
+		}()
+	}
+	looked = 0
+	for range cap(codes) {
+		if code := <-codes; code == http.StatusUnauthorized {
+			looked++
+		} else if code != http.StatusTooManyRequests {
+			t.Errorf("a wrong sign-in: %d", code)
+		}
+	}
+	if looked != 10 {
+		t.Errorf("%d of 60 wrong sign-ins at once were looked at", looked)
+	}
+}
+
+// failedTooOften: more than max failures were counted for key (counted by the caller).
+func (s *Service) failedTooOften(ctx context.Context, key string, max int64) bool {
+	v, ok, err := s.c.KVGet(ctx, "rl:"+key)
+	if err != nil || !ok {
+		return false
+	}
+	n, _ := strconv.ParseInt(v, 10, 64)
+	return n > max
 }

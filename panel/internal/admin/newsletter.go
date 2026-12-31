@@ -475,6 +475,9 @@ const (
 )
 
 func (h *Handler) sendNewsletters(ctx context.Context) {
+	if err := h.st.SettleNewsSends(ctx); err != nil {
+		return // no database: nothing goes out unrecorded
+	}
 	if !h.mailOK() {
 		return
 	}
@@ -487,6 +490,14 @@ func (h *Handler) sendNewsletters(ctx context.Context) {
 		h.sendNewsletter(ctx, &list[i], share)
 	}
 }
+
+func (h *Handler) newsFailed(n *store.Newsletter, err error) {
+	h.log.Warn("log.newsletter_failed", "id", strconv.FormatInt(n.ID, 10), "error", err.Error())
+}
+
+// newsBrake: a newsletter pauses after so many errors in a row, or after so
+// many refused addresses while nobody has got it.
+const newsBrake = 5
 
 // newsRetry: after which time a recipient the newsletter failed for is tried once more.
 const newsRetry = 10 * time.Minute
@@ -506,6 +517,16 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 	}
 	gap := time.Second
 	fails, sent, down := 0, n.Sent, false
+	refused := 0 // while nobody has got it
+	if sent == 0 {
+		st, err := h.st.NewsletterStats(ctx, n.ID)
+		if err != nil {
+			h.newsFailed(n, err)
+			return
+		}
+		refused = st.Refused
+	}
+	allRefused := false
 	var last error
 	for _, rc := range rcs {
 		if ctx.Err() != nil {
@@ -523,7 +544,15 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 		unsub := "t=" + rc.Token + "&n=" + strconv.FormatInt(n.ID, 10)
 		msg := h.newsMessage(n, rc, n.BaseURL, n.BaseURL+"/account/unsubscribe?"+unsub, track)
 		msg.Unsubscribe = n.BaseURL + "/api/account/news/unsubscribe?" + unsub // one click (RFC 8058)
-		id, err := h.mail.SendID(ctx, msg)
+		// recorded before and after, also when the panel stops right now: nobody gets it twice
+		if ok, err := h.st.ClaimNewsSend(ctx, n.ID, rc.ID); err != nil {
+			h.newsFailed(n, err)
+			return
+		} else if !ok {
+			continue
+		}
+		whole := context.WithoutCancel(ctx)
+		id, err := h.mail.SendID(whole, msg)
 		note := store.NewsSend{Newsletter: n.ID, Customer: rc.ID, State: "sent", MessageID: id}
 		var limit *mailer.RateLimitError
 		switch kind := mailer.FailureOf(err); {
@@ -531,10 +560,12 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 			fails, down = 0, false
 			sent++
 		case errors.As(err, &limit): // nobody's fault: on from here later
-			h.st.NewsletterWait(ctx, n.ID, time.Now().Add(limit.RetryAfter))
-			return
+			at := time.Now().Add(limit.RetryAfter)
+			note.State, note.Error, note.TryAt, note.Uncounted = "failed", err.Error(), &at, true
 		case kind == mailer.FailRecipient:
 			note.State, note.Error = "refused", err.Error()
+			refused++
+			last = err
 		case kind == mailer.FailUnclear:
 			note.State, note.Error = "unclear", err.Error()
 			fails++
@@ -546,12 +577,16 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 			fails++
 			last, down = err, down || note.Uncounted
 		}
-		// recorded also when the panel stops right now: nobody gets it twice
-		if err := h.st.NoteNewsSend(context.WithoutCancel(ctx), note); err != nil {
-			_ = h.st.PauseNewsletter(ctx, n.ID, err.Error())
+		if err := h.st.NoteNewsSend(whole, note); err != nil {
+			h.newsFailed(n, err)
 			return
 		}
-		if fails >= 5 {
+		if limit != nil {
+			h.st.NewsletterWait(whole, n.ID, *note.TryAt)
+			return
+		}
+		allRefused = sent == 0 && refused >= max(newsBrake, 2*n.RefusedOK)
+		if fails >= newsBrake || allRefused {
 			break
 		}
 		// spread out: the gap with ±30 % chance, so the e-mails come like a person's, not a machine's
@@ -562,7 +597,7 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 		}
 	}
 	// the mail server, not the few addresses: five in a row, or not one got it
-	if fails >= 5 || (fails > 0 && (sent == 0 || (down && fails == len(rcs)))) {
+	if fails >= newsBrake || allRefused || (fails > 0 && (sent == 0 || (down && fails == len(rcs)))) {
 		_ = h.st.PauseNewsletter(ctx, n.ID, "e-mail errors: "+last.Error())
 	}
 }

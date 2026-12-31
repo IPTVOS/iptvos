@@ -27,6 +27,7 @@ type Workers struct {
 	s      *Service
 	mu     sync.Mutex
 	names  []string
+	wg     sync.WaitGroup
 }
 
 // Workers returns the runner of this panel's background work under ctx.
@@ -48,8 +49,21 @@ func (w *Workers) Go(name string, fn func(ctx context.Context)) bool {
 	w.mu.Lock()
 	w.names = append(w.names, name)
 	w.mu.Unlock()
-	go fn(w.ctx)
+	w.wg.Go(func() { fn(w.ctx) })
 	return true
+}
+
+// Wait returns when every runner has finished, after their context ended:
+// what one is doing (an e-mail under way) is recorded. False: ctx ended first.
+func (w *Workers) Wait(ctx context.Context) bool {
+	done := make(chan struct{})
+	go func() { w.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // Context is the context the runners get: cancelled when the panel moves.

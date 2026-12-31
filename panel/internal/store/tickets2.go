@@ -580,7 +580,7 @@ func (s *Store) KBArticles(ctx context.Context, f KBFilter) ([]KBArticle, error)
 			} else {
 				p = arg("%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(wd) + "%")
 			}
-			*list = append(*list, "(lower(title)"+op+p+" OR lower(body)"+op+p+" OR lower(translations::text)"+op+p+")")
+			*list = append(*list, "(lower(title)"+op+p+" OR lower(body)"+op+p+" OR EXISTS (SELECT 1 FROM jsonb_path_query(translations, '$.*.*') v WHERE lower(v #>> '{}')"+op+p+"))")
 			score = append(score, "(CASE WHEN lower(title)"+op+p+" THEN 3 ELSE 0 END + CASE WHEN lower(body)"+op+p+" THEN 1 ELSE 0 END)")
 		}
 		if len(long) == 0 { // beside longer words the short ones ("is", "my") only sort

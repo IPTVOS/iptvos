@@ -317,12 +317,17 @@ Wie diese Meldungen zu Vorfällen werden, steht in Abschnitt 2.3.
 
 | Seite | Inhaber, Admin | Mitarbeiter | Betrachter |
 |---|---|---|---|
-| **Vorfälle** | alles | Bereich **Server**: lesen = Liste, schreiben = **Übernehmen**, **Lösen**, Notizen, **Update veröffentlichen** und der Tab **Wartung** | nur ansehen |
+| **Vorfälle** | alles | Bereich **Server**: lesen = Liste, schreiben = **Übernehmen**, **Lösen**, Notizen, **Update veröffentlichen** (nur bei Vorfällen, die das Panel selbst geöffnet hat) und der Tab **Wartung** | nur ansehen |
 | **Restream-Verdacht** | alles | Bereich **Lines & Pakete**: lesen = Liste, schreiben = **Jetzt prüfen**, Aktionen, **Fingerprint** | nur ansehen |
 | **Stream-Zustand** | alles | Bereich **Einstellungen** | nur ansehen |
 
 Die Karte **Restream-Whitelist** speichert in die Einstellungen. Ein Mitarbeiter
 braucht dafür auch Schreibrecht für **Einstellungen**.
+
+Über die API erlaubt das Schreibrecht für den Bereich **Anfragen & Meldungen**
+öffentliche Updates bei jedem Vorfall. Der Bereich **Server** erlaubt sie nur
+bei Vorfällen, die das Panel selbst geöffnet hat, nicht bei denen, die dein
+Support-Team geöffnet hat.
 
 ---
 
