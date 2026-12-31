@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type Hls from 'hls.js';
 import { Check, Info, Languages, Loader2, Maximize, Minimize, PictureInPicture2, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { toggleFullscreen } from '../lib/fullscreen';
 import { useI18n } from '../lib/i18n';
 import { trackBitrate } from '../lib/hlsRate';
 import { cn } from '../components/ui';
@@ -68,7 +69,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
     };
 
     useImperativeHandle(ref, () => ({
-      toggleFullscreen: () => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen()),
+      toggleFullscreen: () => toggleFullscreen(box.current, video.current),
       toggleMute: () => setMuted((m) => !m),
       togglePlay: () => { const v = video.current; if (v) (v.paused ? v.play() : v.pause()); },
       seek: (d) => seekTo(now() + d),
@@ -252,7 +253,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
             setState('error');
             setError(t('ui.err_format'));
           }}
-          onDoubleClick={() => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen())} />
+          onDoubleClick={() => toggleFullscreen(box.current, video.current)} />
 
         {!src && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-white/60">
@@ -287,7 +288,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
                 <CtlButton label={t('ui.stats')} onClick={() => setStats((s) => !s)}><Info /></CtlButton>
                 {src.live && <CtlButton label={muted ? t('ui.unmute') : t('ui.mute')} onClick={() => setMuted((m) => !m)}>{muted ? <VolumeX /> : <Volume2 />}</CtlButton>}
                 {'pictureInPictureEnabled' in document && <CtlButton label="PiP" onClick={() => video.current?.requestPictureInPicture?.().catch(() => {})}><PictureInPicture2 /></CtlButton>}
-                <CtlButton label={t('ui.fullscreen')} onClick={() => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen())}>{full ? <Minimize /> : <Maximize />}</CtlButton>
+                <CtlButton label={t('ui.fullscreen')} onClick={() => toggleFullscreen(box.current, video.current)}>{full ? <Minimize /> : <Maximize />}</CtlButton>
               </div>
             </div>
           </div>
