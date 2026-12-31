@@ -74,7 +74,7 @@ func (h *Handler) decodeLink(w http.ResponseWriter, r *http.Request) {
 			info.Valid = secure.PasswordFingerprint(u.PasswordHash) == t.PassFP
 			if !info.Valid {
 				info.Reason = "password_changed"
-			} else if v := h.set.Get(); t.Issued > 0 && (v.BindTokenIP || v.PlaylistLinks == "token") && time.Since(time.Unix(t.Issued, 0)) > v.TokenTTL() {
+			} else if h.set.Get().LinkExpired(t.Issued, time.Now()) {
 				info.Valid, info.Reason = false, "expired"
 			}
 		}

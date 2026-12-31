@@ -844,6 +844,18 @@ func (v *Values) UABlocked(ua string) bool {
 
 func (v *Values) TokenTTL() time.Duration { return time.Duration(v.TokenTTLHours) * time.Hour }
 
+// What the settings ask of a playlist's stream links (xtream/linkguard.go):
+// bound to the address the playlist was handed to, and expiring. Links with
+// the user name in them can be neither.
+func (v *Values) LinksBound() bool  { return v.BindTokenIP && v.PlaylistLinks != "legacy" }
+func (v *Values) LinksExpire() bool { return v.PlaylistLinks == "token" || v.LinksBound() }
+
+// LinkExpired tells whether the lifetime of a link handed out at issued (Unix
+// time; 0 = a link without one) is over.
+func (v *Values) LinkExpired(issued int64, now time.Time) bool {
+	return issued > 0 && v.LinksExpire() && !now.Before(time.Unix(issued, 0).Add(v.TokenTTL()))
+}
+
 // RetainDays returns the retention of a log table (store.LogTables keys); 0 = forever.
 func (v Values) RetainDays(key string) int {
 	switch key {

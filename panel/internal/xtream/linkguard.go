@@ -9,7 +9,6 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
-	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -39,19 +38,15 @@ import (
 // reopenFor is how long a link opened before it expired may be opened again.
 const reopenFor = 12 * time.Hour
 
-// linksExpire, linksBound: what the settings ask of a playlist's links.
-func linksBound(v *settings.Values) bool  { return v.BindTokenIP && v.PlaylistLinks != "legacy" }
-func linksExpire(v *settings.Values) bool { return v.PlaylistLinks == "token" || linksBound(v) }
-
 // playlistToken is what the play tokens of a playlist handed out on r have in
 // common; Kind and ID are the entry's.
 func (h *Handler) playlistToken(r *http.Request, u *store.User) secure.PlayToken {
 	t := secure.PlayToken{LineID: u.ID, PassFP: secure.PasswordFingerprint(u.PasswordHash)}
 	v := h.set.Get()
-	if linksExpire(v) {
+	if v.LinksExpire() {
 		t.Issued = time.Now().Unix()
 	}
-	if linksBound(v) {
+	if v.LinksBound() {
 		t.Addr = secure.AddrKey(httpx.ClientIP(r))
 	}
 	return t
@@ -64,16 +59,16 @@ func (h *Handler) linkOpens(ctx context.Context, t secure.PlayToken, ip string, 
 		return true
 	}
 	v := h.set.Get()
-	if !linksExpire(v) {
+	if !v.LinksExpire() {
 		return true
 	}
 	addr := secure.AddrKey(ip)
-	if t.Addr != "" && linksBound(v) && addr != t.Addr && !h.otherFamily(ctx, t, addr) {
+	if t.Addr != "" && v.LinksBound() && addr != t.Addr && !h.otherFamily(ctx, t, addr) {
 		return false
 	}
 	key := "play:open:" + strconv.FormatInt(t.LineID, 10) + ":" + strconv.Itoa(int(t.Kind)) + ":" + strconv.FormatInt(t.ID, 10) +
 		":" + strconv.FormatInt(t.Issued, 10) + ":" + addr
-	if now.Before(time.Unix(t.Issued, 0).Add(v.TokenTTL())) {
+	if !v.LinkExpired(t.Issued, now) {
 		_, _ = h.c.KVSetNX(ctx, key, "1", v.TokenTTL()+reopenFor)
 		return true
 	}
