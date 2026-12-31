@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/IPTVOS/iptvos/panel/internal/cloudflare"
 	"github.com/IPTVOS/iptvos/panel/internal/domains"
 	"github.com/IPTVOS/iptvos/panel/internal/domains/dns"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -226,6 +227,10 @@ func (h *Handler) putDNS(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Token != nil {
 		if err := h.dns.SetDNSToken(r.Context(), *in.Token); err != nil {
+			if ip := cloudflare.BlockedIP(err); ip != "" {
+				httpx.Error(w, r, h.b, http.StatusBadRequest, "error.cloudflare_ip", "ip", ip)
+				return
+			}
 			h.badRequest(w, r, err.Error())
 			return
 		}

@@ -233,12 +233,16 @@ never through Cloudflare's proxy, streams must not run over it)." Only the owner
 sets this up:
 
 1. At Cloudflare, under My Profile › API Tokens, create a token with the
-   permission Zone › DNS › Edit for your zones.
+   permission Zone › DNS › Edit for your zones. If you fill in **Client IP
+   Address Filtering** there, allow the address of the main server.
 2. Enter it under **API token** and click **Connect**. The card shows
    **Connected** and the zones it found.
 3. Under **Main server IP** enter the public address of the main server. Empty =
    the address from the server configuration. Load balancers use their own
    address.
+
+**Connection problem** on the card means that the token is stored but does not
+work any more; the reason is below it.
 
 After that you can tick **Manage the DNS record with Cloudflare** on any domain.
 **Disconnect** removes the connection.

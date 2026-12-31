@@ -238,12 +238,16 @@ DNS – nie über den Cloudflare-Proxy, Streams dürfen nicht darüber laufen).�
 der Inhaber richtet das ein:
 
 1. Bei Cloudflare unter My Profile › API Tokens einen Token mit der Berechtigung
-   Zone › DNS › Edit für deine Zonen anlegen.
+   Zone › DNS › Edit für deine Zonen anlegen. Wenn du dort **Client IP Address
+   Filtering** ausfüllst, erlaube die Adresse des Hauptservers.
 2. Ihn unter **API-Token** eintragen und **Verbinden** klicken. Die Karte zeigt
    **Verbunden** und die gefundenen Zonen.
 3. Unter **IP des Hauptservers** die öffentliche Adresse des Hauptservers
    eintragen. Leer = die Adresse aus der Serverkonfiguration. Load Balancer nutzen
    ihre eigene Adresse.
+
+**Verbindungsproblem** auf der Karte heißt: Der Token ist gespeichert, geht aber
+nicht mehr. Der Grund steht darunter.
 
 Danach kannst du bei jeder Domain **DNS-Eintrag über Cloudflare verwalten**
 ankreuzen. **Trennen** löst die Verbindung.

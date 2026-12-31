@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -23,8 +24,8 @@ import (
 // viewer came in on), the set-top box portal, the customer area with the
 // reseller's brand, and the streams, which Main sends on to the load
 // balancers as for every viewer. HTTP always (old set-top boxes); HTTPS
-// once Caddy got the name's certificate on its first visit (a panel with a
-// domain: on-demand TLS, branding's /api/tls/allowed). The reseller never
+// once Caddy got the name's certificate on its first visit (on-demand TLS,
+// branding's /api/tls/allowed). The reseller never
 // sees a stream server's address.
 //
 //	GET /api/admin/my-domain  the reseller's domain, where to point it and whether it does
@@ -49,8 +50,8 @@ type MyDomain struct {
 	// addresses (an A record when Main has no name).
 	Targets []string `json:"targets"`
 	IPs     []string `json:"ips"`
-	// HTTPS: Main gets a certificate for the name on its first visit (the
-	// panel has a domain); else the name works over HTTP only.
+	// HTTPS: Main gets a certificate for the name on its first visit (Caddy
+	// runs beside the panel, or the panel has a domain); else HTTP only.
 	HTTPS bool `json:"https"`
 	// Check: where the name points now (nil: no domain, or an IP address).
 	Check *domains.Pointing `json:"check"`
@@ -61,6 +62,7 @@ type myDomain struct {
 	b         *i18n.Bundle
 	main      MainTargetsAPI // nil: the engine is off (the panel's own address only)
 	publicURL string
+	caddy     bool // installed with Caddy (CADDY_CERT_DIR in core.env)
 	resolver  domains.Resolver
 
 	mu    sync.Mutex
@@ -76,7 +78,7 @@ type cachedPointing struct {
 const pointingTTL = time.Minute
 
 func registerMyDomain(mux *http.ServeMux, d Deps) {
-	h := &myDomain{st: d.Store, b: d.Bundle, publicURL: d.PublicURL, resolver: net.DefaultResolver, cache: map[string]cachedPointing{}}
+	h := &myDomain{st: d.Store, b: d.Bundle, publicURL: d.PublicURL, caddy: os.Getenv("CADDY_CERT_DIR") != "", resolver: net.DefaultResolver, cache: map[string]cachedPointing{}}
 	if mt, ok := d.Engine.(MainTargetsAPI); ok && d.Engine != nil {
 		h.main = mt
 	}
@@ -114,7 +116,7 @@ func (h *myDomain) view(ctx context.Context, dns string, inherited bool) MyDomai
 	}
 	if u, err := url.Parse(h.publicURL); err == nil {
 		host := domains.HostOnly(u.Host)
-		v.HTTPS = host != "" && net.ParseIP(strings.Trim(host, "[]")) == nil
+		v.HTTPS = h.caddy || host != "" && net.ParseIP(strings.Trim(host, "[]")) == nil
 	}
 	if dns == "" {
 		return v

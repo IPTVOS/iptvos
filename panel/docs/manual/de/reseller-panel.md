@@ -390,8 +390,7 @@ Streaming-Servers brauchst du nie.
 
 HTTP funktioniert sofort, auch für alte Set-Top-Boxen. HTTPS startet von
 selbst: Der Main-Server holt beim ersten Aufruf ein Zertifikat für deine
-Domain. Hat das Panel des Betreibers keine eigene Domain, läuft deine Domain
-nur über HTTP; die Karte sagt das.
+Domain.
 
 ---
 

@@ -90,4 +90,9 @@ func TestMyDomainView(t *testing.T) {
 	if v := h.view(ctx, "", false); len(v.Targets) != 0 || strings.Join(v.IPs, " ") != "203.0.113.5" || v.HTTPS {
 		t.Fatalf("IP-only panel: %+v", v)
 	}
+	// installed with Caddy: it gets the certificates also without a domain
+	h.publicURL, h.caddy = "", true
+	if v := h.view(ctx, "", false); !v.HTTPS {
+		t.Fatalf("no domain, with Caddy: %+v", v)
+	}
 }
