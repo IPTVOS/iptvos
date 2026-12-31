@@ -214,14 +214,33 @@ func TestStreamLinkProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if now := time.Now().Unix(); rt.Issued%3600 != 0 || rt.Issued < now-1 || rt.Issued > now+3600 {
+		t.Fatalf("the lifetime of a title's link starts with the next full hour: %d at %d", rt.Issued, now)
+	}
 	gone, seek := rt, rt
-	gone.Issued -= 3600
-	seek.Issued -= 3600 - 30
+	gone.Issued = time.Now().Unix() - 3600
+	seek.Issued = time.Now().Unix() - 3600 + 30
 	if opens("/vodrelay/"+h.links.Seal(gone), home) {
 		t.Fatal("an expired link of a title opened")
 	}
 	if !h.linkOpens(ctx, seek, home, time.Now()) || !h.linkOpens(ctx, seek, home, time.Now().Add(2*time.Hour)) {
 		t.Fatal("seeking in a film that runs goes on after the end")
+	}
+	redis.FlushAll()
+
+	// an app that seeks through /movie/… gets a new link each time: one entry
+	// an hour, not one per seek
+	start := time.Now()
+	for i := 0; i < 200; i++ {
+		at := start.Add(time.Duration(i) * 5 * time.Second)
+		q := relayTerm(h.playlistTokenAt(from, line, at))
+		q.Kind, q.ID = rt.Kind, rt.ID
+		if !h.linkOpens(ctx, q, home, at) {
+			t.Fatal("a seek in a film")
+		}
+	}
+	if keys := redis.Keys(); len(keys) > 2 { // two: the test runs over a full hour
+		t.Fatalf("%d entries for 200 seeks", len(keys))
 	}
 	redis.FlushAll()
 

@@ -64,7 +64,7 @@ func (h *Handler) relayLink(r *http.Request, u *store.User, itemID, episodeID in
 	if h.links == nil {
 		return ""
 	}
-	t := h.playlistToken(r, u) // lifetime and address as in a playlist
+	t := relayTerm(h.playlistToken(r, u)) // lifetime and address as in a playlist
 	t.Kind, t.ID = secure.PlayMovie, itemID
 	if episodeID > 0 {
 		t.Kind, t.ID = secure.PlaySeries, episodeID
@@ -74,6 +74,16 @@ func (h *Handler) relayLink(r *http.Request, u *store.User, itemID, episodeID in
 		file += "." + container
 	}
 	return panelBase(r) + "/vodrelay/" + h.links.Seal(t) + "/" + file
+}
+
+// relayTerm: every request of an app for a title, so every seek, gets a new
+// link. Those of one hour are one playlist to linkOpens, and their lifetime
+// starts at its end: it is never shorter than set.
+func relayTerm(t secure.PlayToken) secure.PlayToken {
+	if over := t.Issued % 3600; over > 0 {
+		t.Issued += 3600 - over
+	}
+	return t
 }
 
 func (h *Handler) vodRelay(w http.ResponseWriter, r *http.Request) {

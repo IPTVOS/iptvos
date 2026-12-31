@@ -50,10 +50,14 @@ const (
 // playlistToken is what the play tokens of a playlist handed out on r have in
 // common; Kind and ID are the entry's.
 func (h *Handler) playlistToken(r *http.Request, u *store.User) secure.PlayToken {
+	return h.playlistTokenAt(r, u, time.Now())
+}
+
+func (h *Handler) playlistTokenAt(r *http.Request, u *store.User, now time.Time) secure.PlayToken {
 	t := secure.PlayToken{LineID: u.ID, PassFP: secure.PasswordFingerprint(u.PasswordHash)}
 	v := h.set.Get()
 	if v.LinksExpire() {
-		t.Issued = time.Now().Unix()
+		t.Issued = now.Unix()
 	}
 	if ip := httpx.ClientIP(r); v.LinksBound() && !h.viaProxy(ip) {
 		t.Addr = secure.AddrKey(ip)
