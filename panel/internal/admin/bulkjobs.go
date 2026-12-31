@@ -24,7 +24,7 @@ import (
 //	POST /api/admin/lines/bulk/jobs       (body of /lines/bulk)    → 202 {id, total}
 //	GET  /api/admin/streams/bulk/jobs     the caller's jobs (running first), so a reopened page finds a running one
 //	GET  /api/admin/streams/bulk/jobs/{id}
-//	     → {id, kind, action, state: running | done, total, done, ok, failed_count, failed, failed_ids, error, …}
+//	     → {id, kind, action, state: running | done, total, done, ok, failed_count, failed, failed_ids, unclear_ids, error, …}
 //	(the same two GETs under /lines/)
 //
 // A job runs the regular bulk handler on chunks of maxBulk ids, detached from
@@ -33,8 +33,10 @@ import (
 // so far. A chunk the handler refuses as a whole (an unknown action, a
 // missing value, no permission) ends the job with that error; ids it could
 // not change are in failed (the first maxJobFails) and failed_count; when it
-// is done, failed_ids names all of them and those it did not get to. The job
-// goes on when the browser closes; it is recorded in the audit log when it
+// is done, failed_ids names all ids surely not changed: those and the ones it
+// did not get to. A change (or a whole chunk) that broke off without an answer
+// may have been made: unclear_ids. The job goes on when the browser closes; it
+// is recorded in the audit log when it
 // ends. A finished job is kept bulkJobTTL.
 
 const (
@@ -73,7 +75,8 @@ type bulkJobView struct {
 	OK           int             `json:"ok"`
 	FailedCount  int             `json:"failed_count"`
 	Failed       []bulkFail      `json:"failed"`
-	FailedIDs    []int64         `json:"failed_ids,omitempty"` // once done: all of them, with those a stopped job did not reach
+	FailedIDs    []int64         `json:"failed_ids,omitempty"`  // once done: all of them, with those a stopped job did not reach
+	UnclearIDs   []int64         `json:"unclear_ids,omitempty"` // once done: changes that broke off without an answer, made or not
 	NeverExpires int             `json:"never_expires,omitempty"`
 	Disconnected int             `json:"disconnected,omitempty"`
 	Restarting   int             `json:"restarting,omitempty"`
@@ -96,7 +99,7 @@ func (j *bulkJob) view() bulkJobView {
 	if !j.finished.IsZero() {
 		f := j.finished
 		v.State, v.Finished = "done", &f
-		v.Status, v.Error, v.FailedIDs = j.errCode, j.err, j.undone
+		v.Status, v.Error, v.FailedIDs, v.UnclearIDs = j.errCode, j.err, j.undone, j.res.UnclearIDs
 	}
 	return v
 }
@@ -113,6 +116,7 @@ func (j *bulkJob) add(r bulkResult) {
 	for _, f := range r.Failed {
 		j.undone = append(j.undone, f.ID)
 	}
+	j.res.UnclearIDs = append(j.res.UnclearIDs, r.UnclearIDs...)
 	j.res.NeverExpires += r.NeverExpires
 	j.res.Disconnected += r.Disconnected
 	j.res.Restarting += r.Restarting
@@ -224,6 +228,7 @@ func (h *Handler) bulkJob(kind string, next http.HandlerFunc) http.HandlerFunc {
 
 func (h *Handler) runBulkJob(j *bulkJob, r *http.Request, fields map[string]json.RawMessage, ids []int64, next http.HandlerFunc) {
 	reached := 0 // ids with a result
+	at := 0      // ids handed to the handler
 	defer func() {
 		if p := recover(); p != nil {
 			h.log.Error("log.request_failed", "method", r.Method, "path", r.URL.Path, "error", "bulk job ended without an answer")
@@ -232,18 +237,17 @@ func (h *Handler) runBulkJob(j *bulkJob, r *http.Request, fields map[string]json
 			j.stop(fb.status, fb.body.Bytes())
 		}
 		j.mu.Lock()
-		if reached < len(ids) {
-			j.undone = append(j.undone, ids[reached:]...)
-		}
+		j.res.UnclearIDs = append(j.res.UnclearIDs, ids[reached:at]...)
+		j.undone = append(j.undone, ids[at:]...)
 		j.finished = time.Now()
-		ok, fails, code := j.res.OK, j.fails, j.errCode
+		ok, fails, unclear, code := j.res.OK, j.fails, len(j.res.UnclearIDs), j.errCode
 		j.mu.Unlock()
 		if h.guard != nil {
 			status := http.StatusOK
 			if code != 0 {
 				status = code
 			}
-			details, _ := json.Marshal(map[string]any{"action": j.Action, "ids": j.Total, "ok": ok, "failed": fails})
+			details, _ := json.Marshal(map[string]any{"action": j.Action, "ids": j.Total, "ok": ok, "failed": fails, "unclear": unclear})
 			h.guard.Audit(r, store.AuditEntry{Action: j.Kind + ".bulk_job", TargetType: j.Kind, TargetID: j.ID, TargetName: j.Action, Status: status, Details: details})
 		}
 	}()
@@ -256,11 +260,13 @@ func (h *Handler) runBulkJob(j *bulkJob, r *http.Request, fields map[string]json
 		req.ContentLength = int64(len(payload))
 		req.Header.Set("Content-Type", "application/json")
 		rec := &jobRecorder{header: http.Header{}}
+		at = from + len(chunk)
 		next(rec, req)
 		if rec.status == 0 {
 			rec.status = http.StatusOK
 		}
 		if rec.status >= 400 {
+			at = from // refused as a whole
 			j.stop(rec.status, rec.body.Bytes())
 			return
 		}
@@ -273,7 +279,7 @@ func (h *Handler) runBulkJob(j *bulkJob, r *http.Request, fields map[string]json
 			return
 		}
 		j.add(res)
-		reached = from + len(chunk)
+		reached = at
 		// actions without steps of their own (start/stop, servers) move on per chunk
 		if d := int64(from + len(chunk)); j.done.Load() < d {
 			j.done.Store(d)
@@ -322,7 +328,7 @@ func (h *Handler) bulkJobsOf(kind string) http.HandlerFunc {
 		out := make([]bulkJobView, 0, len(list))
 		for _, j := range list {
 			v := j.view()
-			v.Failed, v.FailedIDs = []bulkFail{}, nil
+			v.Failed, v.FailedIDs, v.UnclearIDs = []bulkFail{}, nil, nil
 			out = append(out, v)
 		}
 		httpx.JSON(w, http.StatusOK, out)

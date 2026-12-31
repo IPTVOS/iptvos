@@ -8654,5 +8654,8 @@
   "account.co_total": "Total",
   "admin.change_package_hint_staff": "Changes by the team cost no credits.",
   "admin.extend_package_staff": "The connections and bouquets of this package are taken over. Extensions by the team cost no credits.",
-  "admin.order_closed": "Closed"
+  "admin.order_closed": "Closed",
+  "admin.bulk_unclear_lines": "Not clear for {n} lines.",
+  "admin.bulk_unclear_streams": "Not clear for {n} entries.",
+  "admin.bulk_unclear_desc": "The change broke off, so it may or may not have been made. These are no longer selected: check them before you do it again."
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -254,5 +255,53 @@ func TestBulkJobFailedIDs(t *testing.T) {
 	}
 	if len(v.FailedIDs) != 800 || v.FailedIDs[699] != 700 || v.FailedIDs[700] != maxBulk+1 || v.FailedIDs[799] != n {
 		t.Fatalf("failed_ids: %d", len(v.FailedIDs))
+	}
+}
+
+// TestBulkJobUnclear: a change that breaks off without an answer may have
+// been made. The job goes on, names that line apart, and offers for a second
+// run only those surely not changed.
+func TestBulkJobUnclear(t *testing.T) {
+	h := testHandler(t)
+	const n = 2*maxBulk + 100
+	extended := map[int64]int{}
+	one := func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		switch id {
+		case 7:
+			httpx.Error(w, r, h.b, http.StatusConflict, "error.insufficient_credits")
+			return
+		case 40:
+			extended[id]++
+			panic("after the change")
+		}
+		extended[id]++
+		httpx.JSON(w, http.StatusOK, nil)
+	}
+	next := func(w http.ResponseWriter, r *http.Request) {
+		var in bulkIn
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if in.IDs[0] > maxBulk {
+			extended[in.IDs[0]]++
+			panic("between the lines")
+		}
+		httpx.JSON(w, http.StatusOK, h.each(r, in.IDs, http.MethodPost, one, nil))
+	}
+	_, id := startBulkJob(t, h, next, `{"action":"extend","ids":`+idsJSON(n)+`}`)
+	v := waitBulkJob(t, h, id)
+	for _, id := range v.FailedIDs {
+		if extended[id] > 0 {
+			t.Fatalf("line %d is offered again though it was changed", id)
+		}
+	}
+	// 7 failed, the third chunk was not reached; 40 and the second chunk are unclear
+	if v.OK != maxBulk-2 || v.FailedCount != 1 || len(v.FailedIDs) != 101 || v.FailedIDs[0] != 7 || v.FailedIDs[1] != 2*maxBulk+1 {
+		t.Errorf("%d ok, %d failed, %d offered again", v.OK, v.FailedCount, len(v.FailedIDs))
+	}
+	if len(v.UnclearIDs) != maxBulk+1 || v.UnclearIDs[0] != 40 || v.UnclearIDs[1] != maxBulk+1 {
+		t.Errorf("%d unclear", len(v.UnclearIDs))
+	}
+	if v.Status != http.StatusInternalServerError {
+		t.Errorf("status %d", v.Status)
 	}
 }

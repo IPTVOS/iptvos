@@ -4,7 +4,7 @@ import { Antenna, ExternalLink, Network, RefreshCcw, CalendarClock, Clock, Circl
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { BULK_SYNC_MAX, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
-import { BulkJobModal } from './BulkJob';
+import { BulkJobModal, UnclearNote } from './BulkJob';
 import { api } from '../lib/api';
 import { startText } from './StartReasons';
 import { ServerTree, useEngineServers, type EngineServer } from './ChannelEngineServers';
@@ -24,19 +24,21 @@ function useResult(kind: Kind, onFailed: (r: BulkResult) => void) {
   const toast = useToast();
   return (r: BulkResult) => {
     const never = r.never_expires ? ' ' + t('admin.bulk_never_expires', { n: r.never_expires }) : '';
-    if (r.failed.length === 0) toast(t('admin.bulk_done', { n: r.ok }) + never);
+    const unclear = r.unclear_ids?.length ? ' ' + t(`admin.bulk_unclear_${kind}`, { n: r.unclear_ids.length }) : '';
+    if (r.failed.length === 0 && !unclear) toast(t('admin.bulk_done', { n: r.ok }) + never);
     else {
-      toast(`${t('admin.bulk_partial', { ok: r.ok, failed: r.failed.length })}.${never} ${t(`admin.bulk_failed_selected_${kind}`)}`, 'error');
+      toast(`${t('admin.bulk_partial', { ok: r.ok, failed: r.failed.length })}.${never}${unclear}${r.failed.length ? ' ' + t(`admin.bulk_failed_selected_${kind}`) : ''}`, 'error');
       onFailed(r);
     }
   };
 }
 
 /** kept: the failed ones are what stays selected. */
-function FailedDrawer({ r, kept, onClose }: { r: BulkResult; kept?: Kind; onClose: () => void }) {
+function FailedDrawer({ r, kind, kept, onClose }: { r: BulkResult; kind: Kind; kept: boolean; onClose: () => void }) {
   const { t } = useI18n();
   return (
-    <Modal open onClose={onClose} title={t('admin.bulk_failed_title', { n: r.failed.length })} description={kept && t(`admin.bulk_failed_selected_${kept}`)} footer={<Button onClick={onClose}>{t('admin.close')}</Button>}>
+    <Modal open onClose={onClose} title={t('admin.bulk_failed_title', { n: r.failed.length })} description={kept && r.failed.length > 0 && t(`admin.bulk_failed_selected_${kind}`)} footer={<Button onClick={onClose}>{t('admin.close')}</Button>}>
+      <UnclearNote kind={kind} ids={r.unclear_ids} />
       <ul className="divide-y divide-border text-[13px]">
         {r.failed.map((f) => <li key={f.id} className="flex gap-3 py-1.5"><span className="w-20 shrink-0 font-mono text-muted">#{f.id}</span><span className="text-danger">{f.message || `HTTP ${f.status}`}</span></li>)}
       </ul>
@@ -326,7 +328,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
         <Act icon={<Trash2 />} danger onClick={remove}>{t('admin.delete')}</Act>
       </BulkBar>
       {dialog && <ParamDrawer d={dialog} count={ids.length} busy={bulk.isPending || starting} blocked={blocked} onClose={() => setDialog(null)} onError={failedRun} />}
-      {failed && <FailedDrawer r={failed} kept={failedKept ? kind : undefined} onClose={() => setFailed(null)} />}
+      {failed && <FailedDrawer r={failed} kind={kind} kept={failedKept} onClose={() => setFailed(null)} />}
       {job && <BulkJobModal kind={kind} id={job} kept={startedHere.current === job} onFinished={jobFinished} onClose={() => {
         // a job that goes on has taken the selection with it: a second click must not do it all again
         if (ownJob.current === job) { ownJob.current = ''; onClear(); }

@@ -1184,6 +1184,8 @@ export type BulkResult = {
   ok: number; failed: { id: number; status: number; message: string }[]; disconnected?: number; restarting?: number;
   /** lines without an end date an extension left as they are */
   never_expires?: number;
+  /** changes that broke off without an answer: made or not */
+  unclear_ids?: number[];
   /** channels started in the background: GET /api/admin/start-passes/{id} */
   starting?: { id: string; total: number; until: string };
 };
@@ -1204,6 +1206,8 @@ export type BulkJob = {
   disconnected?: number; restarting?: number; never_expires?: number; starting?: BulkResult['starting'];
   /** once done: every record it did not change – failed, or not reached when it stopped */
   failed_ids?: number[];
+  /** once done: changes that broke off without an answer, made or not – not in failed_ids */
+  unclear_ids?: number[];
   /** the answer that stopped the job (an unknown action, a missing value, no permission) */
   status?: number; error?: { code: string; message: string };
   started: string; finished?: string;

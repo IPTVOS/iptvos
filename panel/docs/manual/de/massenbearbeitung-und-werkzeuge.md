@@ -71,7 +71,10 @@ Grund in der Liste „{n} konnten nicht geändert werden“. Jeder Eintrag läuf
 durch dieselben Prüfungen wie eine Einzeländerung, auch Berechtigungen und Credits.
 Nur die Einträge, die noch offen sind, bleiben ausgewählt; du kannst die Aktion
 also wiederholen, ohne die anderen doppelt zu ändern. Beim Verlängern bleiben
-Lines, die nie ablaufen, unverändert; das Ergebnis zählt sie.
+Lines, die nie ablaufen, unverändert; das Ergebnis zählt sie. Brach eine Änderung
+ab, sodass das Panel nicht weiß, ob sie gemacht wurde, steht sie getrennt im
+Ergebnis („Bei {n} Lines unklar.“) und bleibt nicht ausgewählt: Prüfe sie, bevor du
+die Aktion wiederholst.
 
 ---
 

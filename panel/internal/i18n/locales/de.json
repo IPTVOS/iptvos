@@ -8654,5 +8654,8 @@
   "account.co_total": "Gesamt",
   "admin.change_package_hint_staff": "Änderungen durch das Team kosten keine Credits.",
   "admin.extend_package_staff": "Die Verbindungen und Bouquets dieses Pakets werden übernommen. Verlängerungen durch das Team kosten keine Credits.",
-  "admin.order_closed": "Geschlossen"
+  "admin.order_closed": "Geschlossen",
+  "admin.bulk_unclear_lines": "Bei {n} Lines unklar.",
+  "admin.bulk_unclear_streams": "Bei {n} Einträgen unklar.",
+  "admin.bulk_unclear_desc": "Die Änderung brach ab: Sie kann gemacht sein oder nicht. Diese sind nicht mehr ausgewählt: Prüfe sie, bevor du die Aktion wiederholst."
 }

@@ -8654,5 +8654,8 @@
   "account.co_total": "Toplam",
   "admin.change_package_hint_staff": "Ekibin yaptığı değişiklikler kredi harcamaz.",
   "admin.extend_package_staff": "Bu paketin bağlantı sayısı ve bouquet'leri alınır. Ekibin yaptığı uzatmalar kredi harcamaz.",
-  "admin.order_closed": "Kapatıldı"
+  "admin.order_closed": "Kapatıldı",
+  "admin.bulk_unclear_lines": "{n} hat için belirsiz.",
+  "admin.bulk_unclear_streams": "{n} kayıt için belirsiz.",
+  "admin.bulk_unclear_desc": "Değişiklik yarıda kesildi; yapılmış da olabilir, yapılmamış da. Bunlar artık seçili değil: tekrarlamadan önce kontrol et."
 }

@@ -8654,5 +8654,8 @@
   "account.co_total": "Total",
   "admin.change_package_hint_staff": "Los cambios hechos por el equipo no cuestan créditos.",
   "admin.extend_package_staff": "Se toman las conexiones y los bouquets de este paquete. Las ampliaciones hechas por el equipo no cuestan créditos.",
-  "admin.order_closed": "Cerrado"
+  "admin.order_closed": "Cerrado",
+  "admin.bulk_unclear_lines": "No está claro en {n} líneas.",
+  "admin.bulk_unclear_streams": "No está claro en {n} entradas.",
+  "admin.bulk_unclear_desc": "El cambio se interrumpió: puede que se haya hecho o no. Estos ya no están seleccionados: compruébalos antes de repetirlo."
 }

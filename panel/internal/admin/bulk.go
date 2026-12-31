@@ -44,6 +44,9 @@ type bulkFail struct {
 type bulkResult struct {
 	OK     int        `json:"ok"`
 	Failed []bulkFail `json:"failed"`
+	// UnclearIDs: changes that broke off without an answer. They may have been
+	// made, so they are neither done nor failed.
+	UnclearIDs []int64 `json:"unclear_ids,omitempty"`
 	// NeverExpires: lines without an end date an extension left as they are
 	// (not failures, nothing charged).
 	NeverExpires int `json:"never_expires,omitempty"`
@@ -94,7 +97,10 @@ func (h *Handler) each(r *http.Request, ids []int64, method string, fn http.Hand
 		req.ContentLength = int64(len(payload))
 		req.Header.Set("Content-Type", "application/json")
 		rec := &recorder{header: http.Header{}, status: http.StatusOK}
-		fn(rec, req)
+		if !h.answered(fn, rec, req) {
+			res.UnclearIDs = append(res.UnclearIDs, id)
+			continue
+		}
 		if rec.status >= 400 {
 			var e struct {
 				Error struct {
@@ -109,6 +115,18 @@ func (h *Handler) each(r *http.Request, ids []int64, method string, fn http.Hand
 		res.OK++
 	}
 	return res
+}
+
+// answered runs a handler; false when it broke off (panic) instead of answering.
+func (h *Handler) answered(fn http.HandlerFunc, w http.ResponseWriter, r *http.Request) (ok bool) {
+	defer func() {
+		if p := recover(); p != nil {
+			h.log.Error("log.request_failed", "method", r.Method, "path", r.URL.Path, "error", "a change of a mass edit ended without an answer")
+			ok = false
+		}
+	}()
+	fn(w, r)
+	return true
 }
 
 type bulkIn struct {

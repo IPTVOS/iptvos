@@ -68,7 +68,10 @@ Entries that could not be changed are listed with their reason under "{n}
 could not be changed". Every entry goes through the same checks as a single
 change, including permissions and credits. Only the entries still to be done stay
 selected, so you can run the action again without changing the others twice. When
-extending, lines that never expire stay unchanged; the result counts them.
+extending, lines that never expire stay unchanged; the result counts them. If a
+change broke off, so that the panel cannot tell whether it was made, the result
+lists it apart ("Not clear for {n} lines.") and does not keep it selected: check
+these before you do it again.
 
 ---
 

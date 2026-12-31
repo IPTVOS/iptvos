@@ -8654,5 +8654,8 @@
   "account.co_total": "Total",
   "admin.change_package_hint_staff": "Les changements faits par l'équipe ne coûtent pas de crédits.",
   "admin.extend_package_staff": "Les connexions et les bouquets de ce forfait sont repris. Les prolongations faites par l'équipe ne coûtent pas de crédits.",
-  "admin.order_closed": "Fermée"
+  "admin.order_closed": "Fermée",
+  "admin.bulk_unclear_lines": "Incertain pour {n} lignes.",
+  "admin.bulk_unclear_streams": "Incertain pour {n} entrées.",
+  "admin.bulk_unclear_desc": "La modification s'est interrompue : elle a peut-être été faite, peut-être pas. Ces éléments ne sont plus sélectionnés : vérifie-les avant de recommencer."
 }
