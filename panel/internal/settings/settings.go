@@ -36,7 +36,7 @@ type Values struct {
 	AdminPath    string `json:"admin_path"`
 	ResellerPath string `json:"reseller_path"`
 	// PanelURL is the panel address for links in e-mails while PUBLIC_URL is not
-	// set, learned from the team's own sign-ins (never from other requests).
+	// set, learned from the owner's own sign-ins (never from other requests).
 	PanelURL string `json:"panel_url"`
 
 	PlaylistEnabled bool `json:"playlist_enabled"` // get.php M3U download

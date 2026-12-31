@@ -466,17 +466,17 @@ func (s *Service) baseURL(r *http.Request, a *store.Admin) string {
 }
 
 // errNoLinkBase: no trusted address for e-mail links yet (no PUBLIC_URL, no
-// known domain, the team has not signed in yet).
+// known domain, the owner has not signed in yet).
 var errNoLinkBase = errors.New("no trusted panel address for e-mail links: set PUBLIC_URL")
 
 // IsNoLinkBase: err is the missing PUBLIC_URL (a configuration error the
 // admin can act on, not an internal one).
 func IsNoLinkBase(err error) bool { return errors.Is(err, errNoLinkBase) }
 
-// learnPanelURL remembers the address the team opens the panel under, for
+// learnPanelURL remembers the address the owner opens the panel under, for
 // e-mail links while PUBLIC_URL is not set.
 func (s *Service) learnPanelURL(r *http.Request, a *store.Admin) {
-	if s.set == nil || !a.IsStaff() {
+	if s.set == nil || a.Role != "owner" {
 		return
 	}
 	if u := linkbase.Learn(r, s.cfg.PublicURL); u != "" && u != s.set.Get().PanelURL {

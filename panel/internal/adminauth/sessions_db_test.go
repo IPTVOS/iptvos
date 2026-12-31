@@ -18,6 +18,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/config"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -113,6 +114,31 @@ func TestOwnAccountUnderMyAccount(t *testing.T) {
 	} {
 		if code := call(c.h, c.p, c.a); code != c.want {
 			t.Errorf("%s: %d, want %d", c.name, code, c.want)
+		}
+	}
+}
+
+// TestPanelAddressFromTheOwner: the address in e-mail links while no
+// PUBLIC_URL is set is the one the owner opens the panel under.
+func TestPanelAddressFromTheOwner(t *testing.T) {
+	s, _, mk := sessionService(t)
+	ctx := context.Background()
+	s.set = settings.New(s.st)
+	before := s.set.Get().PanelURL
+	t.Cleanup(func() { _, _ = s.set.Update(ctx, map[string]any{"panel_url": before}) })
+	signIn := func(a *store.Admin, host string) string {
+		r := httptest.NewRequest("POST", "http://"+host+"/api/auth/login", nil)
+		if _, err := s.newSession(ctx, httptest.NewRecorder(), r, a); err != nil {
+			t.Fatal(err)
+		}
+		return s.set.Get().PanelURL
+	}
+	if got := signIn(mk("own", "owner"), "panel.example.com:8080"); got != "http://panel.example.com:8080" {
+		t.Errorf("the owner's sign-in: %q", got)
+	}
+	for _, role := range []string{"admin", "staff", "viewer"} {
+		if got := signIn(mk("tm-"+role, role), role+".example.com"); got != "http://panel.example.com:8080" {
+			t.Errorf("a sign-in as %s: %q", role, got)
 		}
 	}
 }

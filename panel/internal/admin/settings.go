@@ -84,11 +84,13 @@ func (h *Handler) patchSettings(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "expected a JSON object")
 		return
 	}
-	// The access codes of the panels and the release channel are the owner's (API token included).
+	// The access codes of the panels, the release channel and the address in
+	// e-mail links are the owner's (API token included).
 	_, a := patch["admin_path"]
 	_, b := patch["reseller_path"]
 	_, ch := patch["update_channel"]
-	if p := principal(r); (a || b || ch) && !p.APIKey && p.Role != "owner" {
+	_, u := patch["panel_url"]
+	if p := principal(r); (a || b || ch || u) && !p.APIKey && p.Role != "owner" {
 		httpx.Error(w, r, h.b, http.StatusForbidden, "error.insufficient_role")
 		return
 	}
