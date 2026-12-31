@@ -5593,7 +5593,7 @@
   "admin.nls_unsent_title": "Not sent to",
   "admin.nls_unsent_text": "These recipients did not get the newsletter, or it is not certain that they did.",
   "admin.nls_unsent_failed": "Failed",
-  "admin.nls_unclear_hint": "The e-mail went out but the mail server's answer was lost: it may have arrived, so it is not sent again.",
+  "admin.nls_unclear_hint": "The mail server's answer was lost, or the panel was cut off while sending: the e-mail may have arrived, so it is not sent again.",
   "admin.nls_unsubscribed": "Unsubscribed",
   "admin.nls_note_own": "Opens are approximate: some mail apps load images by themselves. With your own mail server, deliveries and bounces are in your provider's reports.",
   "admin.nls_blank_name": "Blank",

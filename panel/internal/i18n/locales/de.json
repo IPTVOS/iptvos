@@ -5593,7 +5593,7 @@
   "admin.nls_unsent_title": "Nicht gesendet an",
   "admin.nls_unsent_text": "Diese Empfänger haben den Newsletter nicht bekommen, oder es ist nicht sicher.",
   "admin.nls_unsent_failed": "Fehlgeschlagen",
-  "admin.nls_unclear_hint": "Die E-Mail ging hinaus, aber die Antwort des Mailservers ging verloren: Sie kann angekommen sein und wird deshalb nicht noch einmal gesendet.",
+  "admin.nls_unclear_hint": "Die Antwort des Mailservers ging verloren, oder das Panel wurde beim Senden unterbrochen: Die E-Mail kann angekommen sein und wird deshalb nicht noch einmal gesendet.",
   "admin.nls_unsubscribed": "Abgemeldet",
   "admin.nls_note_own": "Öffnungen sind ungefähr: manche Mail-Apps laden Bilder von selbst. Mit eigenem Mailserver stehen Zustellungen und Unzustellbares in den Berichten deines Anbieters.",
   "admin.nls_blank_name": "Leer",
