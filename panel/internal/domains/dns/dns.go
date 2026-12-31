@@ -37,8 +37,9 @@ type Service struct {
 	publicHost string           // host of PUBLIC_URL
 	uses       *lastuse.Tracker // how Cloudflare answered last (Settings › Integrations)
 
-	mu      sync.Mutex
-	allRead time.Time // the token could read the records of every zone (refused)
+	mu     sync.Mutex
+	unread []string  // the zones whose records the token may not read (refused),
+	readAt time.Time // and when that was asked
 }
 
 // SetUses plugs in what remembers the last use.
@@ -119,22 +120,23 @@ func (s *Service) DNSStatus(ctx context.Context) DNSStatus {
 	return st
 }
 
-// refused names the zones whose records the token may not read; that it may
-// read all is asked again after ten minutes.
+// refused names the zones whose records the token may not read. That it may
+// read all is asked again after ten minutes, else after one: the operator
+// may just be adding the permission.
 func (s *Service) refused(ctx context.Context, c *cloudflare.Client, zones []cloudflare.Zone) []string {
 	s.mu.Lock()
-	fresh := time.Since(s.allRead) < 10*time.Minute
+	age, known := time.Since(s.readAt), s.unread
 	s.mu.Unlock()
-	out := []string{}
-	if fresh {
-		return out
+	if age < time.Minute || len(known) == 0 && age < 10*time.Minute {
+		return append([]string{}, known...)
 	}
+	out := []string{}
 	for _, z := range c.Refused(ctx, zones) {
 		out = append(out, z.Name)
 	}
-	if len(out) == 0 && ctx.Err() == nil {
+	if ctx.Err() == nil {
 		s.mu.Lock()
-		s.allRead = time.Now()
+		s.unread, s.readAt = out, time.Now()
 		s.mu.Unlock()
 	}
 	return out
@@ -162,7 +164,7 @@ func (s *Service) SetDNSToken(ctx context.Context, token string) error {
 		return err
 	}
 	s.mu.Lock()
-	s.allRead = time.Time{}
+	s.unread, s.readAt = nil, time.Time{}
 	s.mu.Unlock()
 	s.uses.Forget(ctx, lastuse.Cloudflare)
 	return nil

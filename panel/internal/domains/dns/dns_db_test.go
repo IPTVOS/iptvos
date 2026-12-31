@@ -8,7 +8,9 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/cloudflare"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
@@ -189,7 +191,20 @@ func TestTokenForSomeZones(t *testing.T) {
 	if u := f.uses.Last(f.ctx, lastuse.Cloudflare); u.Error != "" {
 		t.Fatalf("looking at the zones is no failed use: %+v", u)
 	}
+	// the zones are asked again after a minute, not each time the page asks
+	var asked atomic.Int32
+	refuse := a.refuse
+	a.refuse = func(r *http.Request) bool {
+		if r.URL.Path != "/zones" {
+			asked.Add(1)
+		}
+		return refuse(r)
+	}
+	if st := f.DNSStatus(f.ctx); asked.Load() != 0 || len(st.Refused) != 2 {
+		t.Fatalf("asked again at once: %d, %+v", asked.Load(), st)
+	}
 	a.refuse = nil
+	f.readAt = f.readAt.Add(-time.Minute)
 	if st := f.DNSStatus(f.ctx); len(st.Refused) != 0 {
 		t.Fatalf("permission added at Cloudflare: %+v", st)
 	}
