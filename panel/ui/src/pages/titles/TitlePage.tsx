@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, ChevronDown, CircleAlert, Clock, ExternalLink, FileVideo, HardDrive, Languages as LanguagesIcon, Layers, Link2, ListVideo, Pencil, Play, RefreshCw, Server, Star, Trash2, Undo2 } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronDown, CircleAlert, Clock, ExternalLink, FileVideo, HardDrive, Languages as LanguagesIcon, Layers, Link2, ListVideo, Pencil, Play, RefreshCw, Server, Star, Trash2, Undo2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
@@ -111,7 +111,7 @@ function InApps({ item, categoryId, place }: { item: VODItem; categoryId: number
 const isOwn = (f: VODFile) => !!f.engine_id;
 
 /** One link or file of a title: what it is, where it plays from, and what can be done with it. */
-function SourceRow({ f, last, onPlay, onEdit, onPlaylistLink, onRemove }: { f: VODFile; last: boolean; onPlay: () => void; onEdit: () => void; onPlaylistLink: () => void; onRemove: () => void }) {
+function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove }: { f: VODFile; last: boolean; onPlay: () => void; onEdit: () => void; onSame: () => void; onPlaylistLink: () => void; onRemove: () => void }) {
   const { t, lang } = useI18n();
   const { canWrite } = useAuth();
   const names = useTitleServerNames();
@@ -130,11 +130,13 @@ function SourceRow({ f, last, onPlay, onEdit, onPlaylistLink, onRemove }: { f: V
           {f.container && <Badge>{f.container.toUpperCase()}</Badge>}
           {f.provider_off && <Badge tone="danger">{t('admin.tt_provider_off_badge')}</Badge>}
           {f.by_hand && <span title={t('admin.tt_by_hand_hint')}><Badge>{t('admin.tt_by_hand')}</Badge></span>}
-          {f.missing_since && <span title={fmtDate(f.missing_since, lang)}><Badge tone="warning">{t('admin.t_state_missing')}</Badge></span>}
+          {f.reused && <span title={t('admin.tt_reused_movie')}><Badge tone="danger">{t('admin.tt_reused')}</Badge></span>}
+          {f.missing_since && !f.reused && <span title={fmtDate(f.missing_since, lang)}><Badge tone="warning">{t('admin.t_state_missing')}</Badge></span>}
         </div>
-        <Button size="icon-sm" variant="ghost" icon={<Play />} aria-label={t('admin.tp_play')} title={t('admin.tp_play')} onClick={onPlay} />
+        {!f.reused && <Button size="icon-sm" variant="ghost" icon={<Play />} aria-label={t('admin.tp_play')} title={t('admin.tp_play')} onClick={onPlay} />}
         {canWrite && !own && <Menu label={t('admin.actions')} items={[
           { label: t('admin.tt_edit_link'), icon: <Pencil />, onSelect: onEdit },
+          ...(f.reused ? [{ label: t('admin.tt_same_title'), icon: <Check />, onSelect: onSame }] : []),
           ...(f.by_hand ? [{ label: t('admin.tt_playlist_link'), icon: <Undo2 />, onSelect: onPlaylistLink }] : []),
           ...(last ? [] : ['separator' as const, { label: t('admin.tt_remove_link'), icon: <Trash2 />, danger: true, onSelect: onRemove }]),
         ]} />}
@@ -172,7 +174,8 @@ function Episodes({ episodes, sources }: { episodes: VODEpisode[]; sources: (epi
                   <span className="truncate text-sm font-medium">{e.title || t('admin.episode_n', { n: e.episode })}</span>
                   {e.files > 1 && <Badge>{t('admin.n_versions', { n: e.files })}</Badge>}
                   {e.files === 0 && <Badge>{t('admin.t_state_empty')}</Badge>}
-                  {e.missing && <Badge tone="warning">{t('admin.t_state_missing')}</Badge>}
+                  {e.reused && <Badge tone="danger">{t('admin.tt_reused')}</Badge>}
+                  {e.missing && !e.reused && <Badge tone="warning">{t('admin.t_state_missing')}</Badge>}
                 </div>
                 <p className="line-clamp-2 text-xs text-text-2">{e.overview}</p>
                 <div className="text-xs text-muted">{e.air_date && fmtDate(e.air_date, lang)}{e.runtime > 0 && `${e.air_date ? ' · ' : ''}${t('admin.runtime_min', { n: e.runtime })}`}</div>
@@ -240,11 +243,13 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
   const saved = async (work: Promise<unknown>) => { await work; toast(t('admin.saved')); changed(); };
   const links = files.filter((f) => !isOwn(f));
   const offProviders = [...new Set(files.filter((f) => f.provider_off).map((f) => f.provider ?? ''))];
-  const missing = series ? episodes.filter((e) => e.missing).length : files.length > 0 && files.every((f) => f.missing_since) ? 1 : 0;
+  const missing = series ? episodes.filter((e) => e.missing && !e.reused).length : files.length > 0 && files.every((f) => f.missing_since) && !files.every((f) => f.reused) ? 1 : 0;
+  const reused = series ? episodes.filter((e) => e.reused).length : files.length > 0 && files.every((f) => f.reused) ? 1 : 0;
   const sourceRow = (f: VODFile) => (
     <SourceRow key={f.id} f={f} last={files.length < 2}
       onPlay={() => setPlay({ episodeId: f.episode_id ?? undefined, fileId: f.id, label: item.title })}
       onEdit={() => setEdit(f)}
+      onSame={() => void api('PATCH', `/api/admin/vod/files/${f.id}`, { same_title: true }).then(() => { toast(t('admin.saved')); changed(); }, (e) => toast((e as Error).message, 'error'))}
       onPlaylistLink={() => void api('PATCH', `/api/admin/vod/files/${f.id}`, { playlist_link: true }).then(() => { toast(t('admin.saved')); changed(); }, (e) => toast((e as Error).message, 'error'))}
       onRemove={() => void confirm({ title: t('admin.tt_remove_link_title'), description: t('admin.tt_remove_link_desc'), confirmLabel: t('admin.tt_remove'), danger: true, success: t('admin.deleted'),
         action: async () => { await api('DELETE', `/api/admin/vod/files/${f.id}`); changed(); } })} />
@@ -300,7 +305,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
             </dl>
             {item.metadata_error && <Alert tone="warning">{item.metadata_error}</Alert>}
             <div className="flex flex-wrap items-center gap-2">
-              {!series && files.length > 0 && <Button variant="primary" icon={<Play />} onClick={() => setPlay({ label: item.title })}>{t('admin.tp_play')}</Button>}
+              {!series && files.some((f) => !f.reused) && <Button variant="primary" icon={<Play />} onClick={() => setPlay({ label: item.title })}>{t('admin.tp_play')}</Button>}
               {canWrite && <Menu label={t('admin.actions')} align="start" items={menu} trigger={(p) => <Button {...p} icon={<ChevronDown />}>{t('admin.actions')}</Button>} />}
             </div>
           </div>
@@ -309,6 +314,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
 
       <div className="space-y-5">
         {offProviders.map((name) => <Alert key={name} tone="danger">{t('admin.tt_provider_off', { name })} <Link to="/providers" className="font-medium text-primary hover:underline">{t('admin.nav_providers')}</Link></Alert>)}
+        {reused > 0 && <Alert tone="danger">{series ? t('admin.tt_reused_series', { n: reused }) : t('admin.tt_reused_movie')}</Alert>}
         {missing > 0 && <Alert tone="warning">{series ? t('admin.tt_missing_series', { n: missing }) : t('admin.tt_missing_movie')}</Alert>}
         <div className="grid items-start gap-5 lg:grid-cols-3">
           <div className="min-w-0 space-y-5 lg:col-span-2">

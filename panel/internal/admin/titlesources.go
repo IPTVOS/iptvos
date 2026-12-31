@@ -115,9 +115,19 @@ func (h *Handler) editTitleSource(w http.ResponseWriter, r *http.Request) {
 		UserAgent *string `json:"user_agent"`
 		Referer   *string `json:"referer"`
 		Playlist  bool    `json:"playlist_link"`
+		Same      bool    `json:"same_title"` // the link is still this title's: the provider renamed it
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
+		return
+	}
+	if in.Same {
+		if err := h.st.SameTitle(r.Context(), id); err != nil {
+			h.titleFail(w, r, err)
+			return
+		}
+		h.vod.Invalidate()
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if in.Playlist {

@@ -98,6 +98,7 @@ type providerFile struct {
 	title, original   string
 	year, season, num int
 	reused            bool // its URL is another title's by now
+	wasReused         bool // that is recorded (source_reused)
 }
 
 // likeness compares a playlist entry with the file's title and the name its
@@ -126,7 +127,8 @@ func (f *providerFile) likeness(e *ImportEntry, name string) likeness {
 //     a key is followed by its exact name when that is unambiguous.
 //   - a file whose URL the playlist now gives to another film or episode is
 //     missing, too, and keeps the name it had: the new one is imported as a
-//     title of its own (reusedURLs).
+//     title of its own (reusedURLs). The old one no longer plays that link
+//     (source_reused), else it would show the other film.
 //   - a film that such a change had put into the library a second time is
 //     merged into the older title – only the same film, and only when the copy
 //     has no other source.
@@ -195,7 +197,7 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 		return prevName(u)
 	})
 
-	var adopt, adoptHand, back, gone, reused []int64
+	var adopt, adoptHand, back, gone, reused, marked, unmarked []int64
 	var namedIDs []int64
 	var names []string
 	var lost []*providerFile // not listed under their URL
@@ -214,6 +216,12 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 				adoptHand = append(adoptHand, f.id)
 			default:
 				adopt = append(adopt, f.id)
+			}
+			switch {
+			case f.reused && !f.wasReused:
+				marked = append(marked, f.id)
+			case !f.reused && f.wasReused:
+				unmarked = append(unmarked, f.id)
 			}
 			if f.reused {
 				if f.name != "" { // reusedURLs may have learned it just now
@@ -271,6 +279,12 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 	if len(namedIDs) > 0 {
 		b.Queue(`UPDATE vod_files f SET source_name = x.n FROM unnest($1::bigint[], $2::text[]) AS x(id, n) WHERE f.id = x.id`, namedIDs, names)
 	}
+	if len(marked) > 0 {
+		b.Queue(`UPDATE vod_files SET source_reused = true WHERE id = ANY($1)`, marked)
+	}
+	if len(unmarked) > 0 {
+		b.Queue(`UPDATE vod_files SET source_reused = false WHERE id = ANY($1)`, unmarked)
+	}
 	if len(gone) > 0 {
 		b.Queue(`UPDATE vod_files SET source_missing_at = now() WHERE id = ANY($1)`, gone)
 	}
@@ -297,7 +311,7 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 // of all the films.
 func providerFiles(ctx context.Context, tx pgx.Tx, providerID int64) ([]providerFile, error) {
 	const cols = `SELECT f.id, f.item_id, %s, COALESCE(NULLIF(f.playlist_url, ''), f.source_url), f.source_name, f.source_missing_at IS NOT NULL,
-			f.playlist_provider_id IS NULL AND f.provider_id IS NULL, f.playlist_url <> '',
+			f.playlist_provider_id IS NULL AND f.provider_id IS NULL, f.playlist_url <> '', f.source_reused,
 			i.library_id, COALESCE(i.tmdb_id, 0), i.title, i.original_title, COALESCE(i.year, 0), %s
 		FROM vod_files f JOIN vod_items i ON i.id = f.item_id %s
 		WHERE f.root_id IS NULL AND f.source_url NOT LIKE 'engine://%%' AND f.episode_id %s
@@ -313,7 +327,7 @@ func providerFiles(ctx context.Context, tx pgx.Tx, providerID int64) ([]provider
 		}
 		for rows.Next() {
 			var f providerFile
-			if err := rows.Scan(&f.id, &f.item, &f.episode, &f.url, &f.name, &f.missing, &f.adopt, &f.byHand, &f.library, &f.tmdb,
+			if err := rows.Scan(&f.id, &f.item, &f.episode, &f.url, &f.name, &f.missing, &f.adopt, &f.byHand, &f.wasReused, &f.library, &f.tmdb,
 				&f.title, &f.original, &f.year, &f.season, &f.num); err != nil {
 				rows.Close()
 				return nil, err
@@ -682,7 +696,7 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 			return mapErr(err)
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE vod_files f SET source_url = x.u, source_name = x.n, provider_id = NULLIF($1::bigint, 0), source_missing_at = NULL, source_at = now(),
+	if _, err := tx.Exec(ctx, `UPDATE vod_files f SET source_url = x.u, source_name = x.n, provider_id = NULLIF($1::bigint, 0), source_missing_at = NULL, source_reused = false, source_at = now(),
 			container = CASE WHEN x.c <> '' THEN x.c ELSE f.container END,
 			source_user_agent = CASE WHEN x.ua <> '' THEN x.ua ELSE f.source_user_agent END,
 			source_referer = CASE WHEN x.rf <> '' THEN x.rf ELSE f.source_referer END
@@ -691,7 +705,7 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 		return mapErr(err)
 	}
 	if len(handIDs) > 0 {
-		if _, err := tx.Exec(ctx, `UPDATE vod_files f SET playlist_url = x.u, source_name = x.n FROM unnest($1::bigint[], $2::text[], $3::text[]) AS x(id, u, n) WHERE f.id = x.id`,
+		if _, err := tx.Exec(ctx, `UPDATE vod_files f SET playlist_url = x.u, source_name = x.n, source_reused = false FROM unnest($1::bigint[], $2::text[], $3::text[]) AS x(id, u, n) WHERE f.id = x.id`,
 			handIDs, handURL, handName); err != nil {
 			return mapErr(err)
 		}

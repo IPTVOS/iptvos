@@ -407,7 +407,7 @@ func upsertRemoteFile(ctx context.Context, tx pgx.Tx, f remoteFile) error {
 	}
 	// a link edited by hand (its playlist_url is this one): the playlist's does not come back beside it
 	_, err := tx.Exec(ctx, `WITH edited AS (UPDATE vod_files SET server_ids = COALESCE($6::int[], server_ids), playlist_provider_id = COALESCE($10::bigint, playlist_provider_id),
-				source_name = COALESCE(NULLIF($11::text, ''), source_name)
+				source_name = COALESCE(NULLIF($11::text, ''), source_name), source_reused = false
 			WHERE item_id = $1 AND COALESCE(episode_id, 0) = $2 AND root_id IS NULL AND playlist_url = $4 AND $4 <> '' RETURNING 1)
 		INSERT INTO vod_files (root_id, rel_path, size, mtime, item_id, episode_id, container, source_url, duration_ms, server_ids,
 			source_user_agent, source_referer, source_headers, provider_id, source_name)
@@ -420,7 +420,7 @@ func upsertRemoteFile(ctx context.Context, tx pgx.Tx, f remoteFile) error {
 			source_referer = COALESCE(NULLIF(EXCLUDED.source_referer, ''), vod_files.source_referer),
 			source_headers = CASE WHEN EXCLUDED.source_headers = '{}' THEN vod_files.source_headers ELSE EXCLUDED.source_headers END,
 			provider_id = COALESCE(EXCLUDED.provider_id, vod_files.provider_id),
-			source_name = COALESCE(NULLIF(EXCLUDED.source_name, ''), vod_files.source_name)`,
+			source_name = COALESCE(NULLIF(EXCLUDED.source_name, ''), vod_files.source_name), source_reused = false`,
 		f.item, f.episode, strings.ToLower(f.container), f.url, int64(f.runtimeMin)*60_000, ids, f.req.UserAgent, f.req.Referer, headers, f.provider, f.name)
 	return mapErr(err)
 }

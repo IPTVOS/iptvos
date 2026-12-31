@@ -52,7 +52,9 @@ func (s *Store) EditSource(ctx context.Context, fileID int64, in SourceEdit) err
 	}
 	if in.URL != nil && *in.URL != old {
 		if playlist == *in.URL {
-			err = playlistSource(ctx, tx, fileID, playlist)
+			if err = playlistSource(ctx, tx, fileID, playlist); err == nil { // typed in: it is this title, whatever the playlist calls it
+				_, err = tx.Exec(ctx, `UPDATE vod_files SET source_name = '' WHERE id = $1`, fileID)
+			}
 		} else {
 			if playlist == "" {
 				playlist = old
@@ -75,9 +77,20 @@ func (s *Store) EditSource(ctx context.Context, fileID int64, in SourceEdit) err
 	return tx.Commit(ctx)
 }
 
+// SameTitle is the answer to a link taken for another title's
+// (source_reused): it is this one, the provider only renamed it. Without the
+// old name the playlist's next one is taken as it is.
+func (s *Store) SameTitle(ctx context.Context, fileID int64) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE vod_files SET source_reused = false, source_missing_at = NULL, source_name = '' WHERE id = $1 AND root_id IS NULL`, fileID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return mapErr(err)
+}
+
 // playlistKnown: file f's link was edited by hand and the one before is known
-// to be a playlist's.
-const playlistKnown = `(f.playlist_url <> '' AND (f.playlist_provider_id IS NOT NULL OR f.source_name <> ''))`
+// to be a playlist's, and still this title's.
+const playlistKnown = `(f.playlist_url <> '' AND NOT f.source_reused AND (f.playlist_provider_id IS NOT NULL OR f.source_name <> ''))`
 
 // PlaylistSource gives an edited link back the one its playlist has: the
 // playlist's changes are followed again, and it is asked for as the playlist
@@ -129,7 +142,7 @@ func playlistSource(ctx context.Context, tx pgx.Tx, fileID int64, playlist strin
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE vod_files SET source_url = playlist_url, playlist_url = '', provider_id = playlist_provider_id, playlist_provider_id = NULL,
-		container = $2, source_at = now(), source_missing_at = NULL, media = NULL, codec = '', resolution = 0 WHERE id = $1`, fileID, ContainerOf(playlist))
+		container = $2, source_at = now(), source_missing_at = NULL, source_reused = false, media = NULL, codec = '', resolution = 0 WHERE id = $1`, fileID, ContainerOf(playlist))
 	return err
 }
 

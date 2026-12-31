@@ -496,7 +496,7 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 	count := map[int]int{}
 	var seasonOrder []int
 	for _, e := range eps {
-		if e.Files == 0 {
+		if e.Files == 0 || e.Reused {
 			continue
 		}
 		if count[e.Season] == 0 {

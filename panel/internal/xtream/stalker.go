@@ -991,7 +991,7 @@ func (h *Handler) stalkerEpisodes(r *http.Request, it *store.VODItem) []store.VO
 	}
 	out := make([]store.VODEpisode, 0, len(eps))
 	for _, e := range eps {
-		if e.Files > 0 && e.Season < 100 {
+		if e.Files > 0 && !e.Reused && e.Season < 100 {
 			out = append(out, e)
 		}
 	}

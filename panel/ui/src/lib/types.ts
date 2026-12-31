@@ -901,6 +901,7 @@ export interface VODFile {
   provider?: string;
   provider_off?: boolean;
   missing_since?: string; // the provider no longer lists it
+  reused?: boolean; // the playlist gives the link to another title: it does not play
   source_name?: string; // its name in the playlist
   by_hand?: boolean; // the link was edited: it no longer follows the playlist's
   playlist_url?: string; // that one
@@ -908,7 +909,7 @@ export interface VODFile {
   referer?: string;
 }
 
-export interface VODEpisode { id: number; season: number; episode: number; title: string; overview: string; air_date: string | null; still: string; runtime: number; container: string; files: number; missing?: boolean }
+export interface VODEpisode { id: number; season: number; episode: number; title: string; overview: string; air_date: string | null; still: string; runtime: number; container: string; files: number; missing?: boolean; reused?: boolean }
 
 export interface TMDBHit { id: number; title: string; year: number; poster: string; overview: string }
 

@@ -456,10 +456,13 @@ damit:
   oder von Hand hinzugefügte Links bleiben, wie sie sind.
 - **Die Adresse eines Films oder einer Folge gehört jetzt zu etwas anderem**: Das
   Panel erkennt das am Namen in der Playlist. Der alte Titel ist **Nicht mehr
-  gelistet**, und der nächste Import legt den neuen als eigenen Titel an. Die
-  Adresse des alten Titels führt zum neuen Film, bis du seinen Link bearbeitest
-  oder ihn löschst. Andere Qualitäts- oder Sprachkürzel im Namen („4K“, „DE -“)
-  ändern nichts.
+  gelistet**, und sein Link bekommt die Markierung **Link gehört zu anderem
+  Titel**: Er spielt nicht mehr, und Zuschauer sehen den Titel nur, wenn er noch
+  einen anderen Link hat. Der nächste Import legt den neuen Film als eigenen Titel
+  an. Bearbeite den Link des alten Titels oder lösche ihn. Hat der Provider dem
+  Film nur einen anderen Namen gegeben, wähle im Menü des Links **Es ist derselbe
+  Titel**; er spielt dann wieder. Andere Qualitäts- oder Sprachkürzel im Namen
+  („4K“, „DE -“) ändern nichts.
 - **Nicht mehr in der Playlist**: Der Titel trägt **Nicht mehr gelistet** und
   spielt womöglich bald nicht mehr. Gelöscht wird nichts. Die Markierung
   verschwindet, wenn der Provider ihn wieder führt. Der Reiter **Nicht mehr

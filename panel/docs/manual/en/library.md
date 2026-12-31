@@ -433,9 +433,12 @@ with it:
   links you added by hand stay as they are.
 - **The address of a movie or episode now belongs to another one**: the panel
   sees it by the name in the playlist. The old title is **No longer listed**, and
-  the next import adds the new one as a title of its own. The address of the old
-  title leads to the new movie until you edit its link or delete it. Other
-  quality or language tags in the name ("4K", "DE -") change nothing.
+  its link gets the mark **Link belongs to another title**: it no longer plays,
+  and viewers do not see the title unless it has another link. The next import
+  adds the new movie as a title of its own. Edit the old title's link or delete
+  it. If the provider only gave the movie another name, choose **It is the same
+  title** in the menu of the link; it plays again. Other quality or language tags
+  in the name ("4K", "DE -") change nothing.
 - **No longer in the playlist**: the title is marked **No longer listed** and may
   stop playing. Nothing is deleted. The mark goes away when the provider lists
   it again. The tab **No longer listed** shows all of them, e.g. to delete them.

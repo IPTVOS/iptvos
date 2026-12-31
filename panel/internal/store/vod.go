@@ -881,7 +881,7 @@ func (s *Store) ItemSeasons(ctx context.Context, itemID int64) ([]int, error) {
 // have something to play, in order.
 func (s *Store) SeasonsWithFiles(ctx context.Context, itemIDs []int64) (map[int64][]int, error) {
 	rows, err := s.pool.Query(ctx, `SELECT DISTINCT e.item_id, e.season FROM vod_episodes e
-		WHERE e.item_id = ANY($1) AND e.season < 100 AND EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id)
+		WHERE e.item_id = ANY($1) AND e.season < 100 AND EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id AND NOT `+reusedLink+`)
 		ORDER BY 1, 2`, itemIDs)
 	if err != nil {
 		return nil, err
@@ -1051,6 +1051,7 @@ type VODFile struct {
 	Provider     string     `json:"provider,omitempty"`
 	ProviderOff  bool       `json:"provider_off,omitempty"`
 	MissingSince *time.Time `json:"missing_since,omitempty"`
+	Reused       bool       `json:"reused,omitempty"` // the playlist gives the link to another title: it does not play
 	SourceName   string     `json:"source_name,omitempty"`
 	ByHand       bool       `json:"by_hand,omitempty"`      // the link was edited: it no longer follows the playlist's
 	PlaylistURL  string     `json:"playlist_url,omitempty"` // that one
@@ -1060,7 +1061,7 @@ type VODFile struct {
 
 const fileCols = `SELECT f.id, COALESCE(f.root_id, 0), COALESCE(r.root, ''), COALESCE(r.node_id, ev.home_lb, 0), COALESCE(n.name, es.name, ''),
 	COALESCE(ev.name, f.rel_path), f.size, f.resolution, f.quality, f.codec, f.hdr, f.release_group, f.container, f.episode_id, f.added_at, f.source_url,
-	COALESCE(ev.id, 0), f.server_ids, COALESCE(f.provider_id, 0), COALESCE(pr.name, ''), NOT COALESCE(pr.enabled, true), f.source_missing_at, f.source_name,
+	COALESCE(ev.id, 0), f.server_ids, COALESCE(f.provider_id, 0), COALESCE(pr.name, ''), NOT COALESCE(pr.enabled, true), f.source_missing_at, ` + reusedLink + `, f.source_name,
 	f.source_user_agent, f.source_referer, ` + playlistKnown + `, CASE WHEN ` + playlistKnown + ` THEN f.playlist_url ELSE '' END
 	FROM vod_files f LEFT JOIN vod_roots r ON r.id = f.root_id LEFT JOIN nodes n ON n.id = r.node_id
 	LEFT JOIN engine_vod_files ev ON ev.item_id = f.item_id AND f.source_url = 'engine://' || ev.id LEFT JOIN engine_servers es ON es.id = ev.home_lb
@@ -1078,7 +1079,7 @@ func (s *Store) queryFiles(ctx context.Context, where string, args ...any) ([]VO
 		var servers []int32
 		if err := rows.Scan(&f.ID, &f.RootID, &f.Root, &f.NodeID, &f.NodeName, &f.RelPath, &f.Size, &f.Resolution, &f.Quality, &f.Codec, &f.HDR,
 			&f.Group, &f.Container, &f.EpisodeID, &f.AddedAt, &f.SourceURL, &f.EngineID, &servers, &f.ProviderID, &f.Provider, &f.ProviderOff, &f.MissingSince,
-			&f.SourceName, &f.UserAgent, &f.Referer, &f.ByHand, &f.PlaylistURL); err != nil {
+			&f.Reused, &f.SourceName, &f.UserAgent, &f.Referer, &f.ByHand, &f.PlaylistURL); err != nil {
 			return nil, err
 		}
 		f.ServerIDs = make([]int, len(servers))
@@ -1114,14 +1115,15 @@ type VODEpisode struct {
 	Container string     `json:"container"`
 	Files     int        `json:"files"`
 	Missing   bool       `json:"missing,omitempty"` // no provider lists any of its sources any more
+	Reused    bool       `json:"reused,omitempty"`  // its links are other titles' by now: it does not play
 	AddedAt   time.Time  `json:"added_at"`
 }
 
 func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, error) {
 	rows, err := s.pool.Query(ctx, `SELECT e.id, e.season, e.episode, e.title, e.overview, e.air_date, e.still, e.runtime,
 		COALESCE((SELECT f.container FROM vod_files f WHERE f.episode_id = e.id ORDER BY `+bestFirst+` LIMIT 1), ''),
-		n.files, n.files > 0 AND n.missing = n.files, COALESCE(e.added_at, i.added_at)
-		FROM vod_episodes e JOIN vod_items i ON i.id = e.item_id CROSS JOIN LATERAL (SELECT count(*) AS files, count(f.source_missing_at) AS missing FROM vod_files f WHERE f.episode_id = e.id) n
+		n.files, n.files > 0 AND n.missing = n.files, n.files > 0 AND n.reused = n.files, COALESCE(e.added_at, i.added_at)
+		FROM vod_episodes e JOIN vod_items i ON i.id = e.item_id CROSS JOIN LATERAL (SELECT count(*) AS files, count(f.source_missing_at) AS missing, count(*) FILTER (WHERE `+reusedLink+`) AS reused FROM vod_files f WHERE f.episode_id = e.id) n
 		WHERE e.item_id = $1 ORDER BY e.season, e.episode`, itemID)
 	if err != nil {
 		return nil, err
@@ -1130,7 +1132,7 @@ func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, e
 	out := []VODEpisode{}
 	for rows.Next() {
 		var e VODEpisode
-		if err := rows.Scan(&e.ID, &e.Season, &e.Episode, &e.Title, &e.Overview, &e.AirDate, &e.Still, &e.Runtime, &e.Container, &e.Files, &e.Missing, &e.AddedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.Season, &e.Episode, &e.Title, &e.Overview, &e.AirDate, &e.Still, &e.Runtime, &e.Container, &e.Files, &e.Missing, &e.Reused, &e.AddedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -1147,7 +1149,7 @@ const catalogCols = `
 		FROM vod_items i
 		JOIN LATERAL (SELECT count(*) AS files, max(f.resolution) AS res,
 		                     (array_agg(f.container ORDER BY ` + bestFirst + `))[1] AS container
-		              FROM vod_files f WHERE f.item_id = i.id) b ON b.files > 0`
+		              FROM vod_files f WHERE f.item_id = i.id AND NOT ` + reusedLink + `) b ON b.files > 0`
 
 // CatalogItems returns every item of a library that has at least one file,
 // the ones that got something new first.
@@ -1301,7 +1303,10 @@ func (s *Store) RemoteServers(ctx context.Context, ids []int, only int) ([]PlayN
 // the one it replaced. bestFirst puts its own file on the stream servers in
 // front, as players get it.
 const (
-	sourceOrder = `COALESCE(f.provider_id IN (SELECT id FROM providers WHERE NOT enabled), false), f.source_missing_at IS NOT NULL,
+	// reusedLink: file f's link is another title's by now, it does not play.
+	// One edited since plays the new link.
+	reusedLink  = `(f.source_reused AND f.playlist_url = '')`
+	sourceOrder = reusedLink + `, COALESCE(f.provider_id IN (SELECT id FROM providers WHERE NOT enabled), false), f.source_missing_at IS NOT NULL,
 		f.resolution DESC, COALESCE(f.source_at, f.added_at) DESC, f.id DESC`
 	bestFirst = `f.source_url NOT LIKE 'engine://%', ` + sourceOrder
 )
@@ -1335,7 +1340,7 @@ func (s *Store) playFile(ctx context.Context, itemID, episodeID int64, order str
 			f.source_url LIKE 'engine://%' AND EXISTS (SELECT 1 FROM engine_vod_files ev WHERE ev.item_id = f.item_id AND f.source_url = 'engine://' || ev.id AND ev.hls)
 		FROM vod_files f JOIN vod_items i ON i.id = f.item_id JOIN vod_libraries l ON l.id = i.library_id
 		LEFT JOIN providers p ON p.id = f.provider_id
-		WHERE f.root_id IS NULL AND (($1 > 0 AND f.item_id = $1) OR ($2 > 0 AND f.episode_id = $2)) AND ($3::bigint[] IS NULL OR f.id = ANY($3))
+		WHERE f.root_id IS NULL AND (($1 > 0 AND f.item_id = $1) OR ($2 > 0 AND f.episode_id = $2)) AND ($3::bigint[] IS NULL OR f.id = ANY($3)) AND NOT `+reusedLink+`
 		ORDER BY `+order+` LIMIT 1`, itemID, episodeID, only).
 		Scan(&p.FileID, &p.ItemID, &p.EpisodeID, &p.ProviderID, &p.SourceURL, &p.Container, &p.LibraryID, &p.DurationMS, &p.Media, &p.RemoteMode, &servers,
 			&p.UserAgent, &p.Referer, &p.Headers, &p.Missing, &p.HLS)
@@ -1536,7 +1541,7 @@ func (s *Store) PlaylistEpisodes(ctx context.Context, itemIDs []int64) (map[int6
 	}
 	rows, err := s.pool.Query(ctx, `SELECT e.item_id, e.id, e.season, e.episode, e.title, COALESCE(f.container, '')
 		FROM vod_episodes e
-		JOIN LATERAL (SELECT f.container FROM vod_files f WHERE f.episode_id = e.id ORDER BY `+bestFirst+` LIMIT 1) f ON true
+		JOIN LATERAL (SELECT f.container FROM vod_files f WHERE f.episode_id = e.id AND NOT `+reusedLink+` ORDER BY `+bestFirst+` LIMIT 1) f ON true
 		WHERE e.item_id = ANY($1) ORDER BY e.item_id, e.season, e.episode`, itemIDs)
 	if err != nil {
 		return nil, err
