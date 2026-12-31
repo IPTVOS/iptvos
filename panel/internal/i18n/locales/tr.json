@@ -4821,6 +4821,8 @@
   "admin.tk_ev_action": "Eylem: {action}",
   "admin.tk_ev_mail_sent": "{to} adresine e-posta gönderildi",
   "admin.tk_ev_mail_failed": "{to} adresine e-posta başarısız: {error}",
+  "admin.tk_mail_address": "E-posta sunucusu göndericiyi ya da alıcıyı kabul etmedi.",
+  "admin.tk_mail_other": "Nedeni panelin günlüğünde yazar.",
   "admin.tk_ev_mail_rejected": "{from} adresinden e-posta reddedildi (talebe ait değil)",
   "admin.tk_ev_auto_closed": "{days} gün sonra otomatik kapatıldı",
   "admin.tk_sys_escalated": "{name} bu talebi iletti",

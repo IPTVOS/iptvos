@@ -4821,6 +4821,8 @@
   "admin.tk_ev_action": "Acción: {action}",
   "admin.tk_ev_mail_sent": "Correo enviado a {to}",
   "admin.tk_ev_mail_failed": "Falló el correo a {to}: {error}",
+  "admin.tk_mail_address": "El servidor de correo no aceptó el remitente o el destinatario.",
+  "admin.tk_mail_other": "El motivo está en el registro del panel.",
   "admin.tk_ev_mail_rejected": "Correo de {from} rechazado (no forma parte del ticket)",
   "admin.tk_ev_auto_closed": "Cerrado automáticamente tras {days} días",
   "admin.tk_sys_escalated": "{name} escaló este ticket",

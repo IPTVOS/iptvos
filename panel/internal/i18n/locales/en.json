@@ -4821,6 +4821,8 @@
   "admin.tk_ev_action": "Action: {action}",
   "admin.tk_ev_mail_sent": "E-mail sent to {to}",
   "admin.tk_ev_mail_failed": "E-mail to {to} failed: {error}",
+  "admin.tk_mail_address": "The mail server did not accept the sender or the recipient.",
+  "admin.tk_mail_other": "The reason is in the panel's log.",
   "admin.tk_ev_mail_rejected": "E-mail from {from} refused (not part of the ticket)",
   "admin.tk_ev_auto_closed": "Closed automatically after {days} days",
   "admin.tk_sys_escalated": "{name} escalated this ticket",

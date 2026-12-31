@@ -4821,6 +4821,8 @@
   "admin.tk_ev_action": "Action : {action}",
   "admin.tk_ev_mail_sent": "E-mail envoyé à {to}",
   "admin.tk_ev_mail_failed": "Échec de l'e-mail à {to} : {error}",
+  "admin.tk_mail_address": "Le serveur de messagerie n'a pas accepté l'expéditeur ou le destinataire.",
+  "admin.tk_mail_other": "La raison figure dans le journal du panel.",
   "admin.tk_ev_mail_rejected": "E-mail de {from} refusé (ne fait pas partie du ticket)",
   "admin.tk_ev_auto_closed": "Fermé automatiquement après {days} jours",
   "admin.tk_sys_escalated": "{name} a escaladé ce ticket",
