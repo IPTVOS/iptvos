@@ -616,6 +616,7 @@ func run() error {
 	for _, srv := range servers {
 		_ = srv.Shutdown(shutdownCtx)
 	}
+	workers.Wait(shutdownCtx) // the database stays open until they are done
 	return nil
 }
 
