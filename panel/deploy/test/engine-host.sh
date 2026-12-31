@@ -47,6 +47,7 @@ echo "\$*" >> $T/systemctl.log
 case "\$1 \$2" in
   "is-active -q") case "\$3" in iptvos-agent) [ -f $T/agent-active ] ;; *) [ -f $T/core-up ] ;; esac; exit ;;
 esac
+case "\$*" in *ssh.socket*) cat $T/ssh-listen 2>/dev/null; exit 0 ;; esac
 if [ "\$1" = show ]; then cat $T/core-mono 2>/dev/null; exit 0; fi   # ActiveEnterTimestampMonotonic of the panel
 case "\$1" in start | restart) ;; *) exit 0 ;; esac
 case " \$* " in *" iptvos-core "*) ;; *) exit 0 ;; esac
@@ -116,7 +117,7 @@ case "\$*" in
   *"cert_fp <> ''"*) if [ -s $T/on-record ]; then echo 1; else echo 0; fi ;;
 esac
 EOF
-printf '#!/bin/sh\nexit 0\n' > /stub/ufw
+printf '#!/bin/sh\n[ "$1" = show ] || echo "$*" >> %s/ufw.log\n' "$T" > /stub/ufw; : > $T/ufw.log
 # openssl: a certificate passes through as it is (the stand-in agent's are no
 # real ones); everything else is the image's own openssl if it has one, else
 # random hex only – no signature is ever verified by the stand-in
@@ -488,6 +489,26 @@ run bash $T/install-unverified.sh --package "$P.tar.gz" --ip 203.0.113.9
 has "$out" "address for load balancers: 203.0.113.9, port 8444" "install again with another --ip"
 grep -qx 'restart iptvos-core' $T/systemctl.log || bad "install again with another --ip: the panel was not restarted"
 grep -qF 'https://203.0.113.9:' "$DATA/agent/link/bundle.json" || bad "install again with another --ip: Main keeps the old address"
+
+# the firewall comes on last: every port SSH listens on is let in before, as
+# sshd -T tells it (its words in lower or mixed case, by its version) and as
+# ssh.socket has it (Ubuntu 24.04 and later start sshd by it)
+ssh_rules() { # ssh_rules WHAT PORTS: those and no others are let in, before the firewall is on
+  : > $T/ufw.log; run bash $T/install-unverified.sh --package "$P.tar.gz"
+  [ "$rc" = 0 ] || bad "$1: exit $rc: $out"
+  got="$(sed -n '/enable$/q; s#^limit \([0-9]*\)/tcp$#\1#p' $T/ufw.log | tr '\n' ' ')"
+  [ "$got" = "$2 " ] || bad "$1: SSH ports let in: ${got:-none}, wanted $2"
+}
+sshd_says() { { echo '#!/bin/sh'; printf 'echo "%s"\n' "$@"; } > /stub/sshd; chmod 755 /stub/sshd; }
+ssh_rules "no word of sshd" 22
+sshd_says "port 2222" "listenaddress 0.0.0.0:2222" "listenaddress [::]:2222"; ssh_rules "another SSH port" 2222
+sshd_says "Port 2222" "ListenAddress 0.0.0.0:2222" "ListenAddress [::]:2222"; ssh_rules "another SSH port, mixed case" 2222
+sshd_says "port 22" "port 2222" "listenaddress 0.0.0.0:22" "listenaddress [::]:22" "listenaddress 0.0.0.0:2222" "listenaddress [::]:2222"
+ssh_rules "two SSH ports" "22 2222"
+sshd_says "port 22" "listenaddress 203.0.113.5:2200"; ssh_rules "the port of a ListenAddress" 2200
+sshd_says "port 22" "listenaddress 0.0.0.0:22"; printf 'Listen=0.0.0.0:2022 (Stream)\nListen=[::]:2022 (Stream)\n' > $T/ssh-listen
+ssh_rules "the port of ssh.socket" "22 2022"
+rm -f /stub/sshd $T/ssh-listen
 
 # Default discovery, preserving explicit settings on a rerun.
 fresh; run bash $T/install-unverified.sh --package "$P.tar.gz"

@@ -675,14 +675,20 @@ if [ "$NO_FIREWALL" = 1 ]; then
   warn "open these ports yourself: 80, 443, and for load balancers 8444 and 8445"
 else
   stage "Firewall" "sudo ufw status (the panel runs; only the firewall rules are missing), then run the installer again"
-  SSH_PORT="$(sshd -T 2>/dev/null | awk '/^port / && !p { print $2; p = 1 }' || true)"; SSH_PORT="${SSH_PORT:-22}"
-  say "SSH $SSH_PORT, HTTP 80, HTTPS 443, stream servers 8444 and 8445"
+  # every port SSH is reached on: sshd's addresses (its words in lower or mixed
+  # case, by its version) and ssh.socket's, which starts sshd on newer Ubuntu
+  SSH_PORTS="$( { sshd -T 2>/dev/null | awk 'tolower($1) == "listenaddress" { sub(/.*:/, "", $2); print $2; a = 1 } tolower($1) == "port" { p = p $2 "\n" } END { if (!a) printf "%s", p }'
+    systemctl is-active -q ssh.socket && systemctl show -p Listen ssh.socket 2>/dev/null | sed -n 's/^Listen=.*:\([0-9]*\) (Stream)$/\1/p'; } | sort -un | tr '\n' ' ' || true)"
+  SSH_PORTS="${SSH_PORTS% }"; SSH_PORTS="${SSH_PORTS:-22}"
+  say "SSH $SSH_PORTS, HTTP 80, HTTPS 443, stream servers 8444 and 8445"
   # added to what is there, never reset
   if ! grep -q '^Status: active' <<< "$(ufw status)"; then
     ufw default deny incoming >/dev/null
     ufw default allow outgoing >/dev/null
   fi
-  grep -Eq "(port $SSH_PORT( |$)| $SSH_PORT(/tcp)?$)" <<< "$(ufw show added 2>/dev/null)" || ufw limit "$SSH_PORT/tcp" >/dev/null
+  for p in $SSH_PORTS; do
+    grep -Eq "(port $p( |$)| $p(/tcp)?$)" <<< "$(ufw show added 2>/dev/null)" || ufw limit "$p/tcp" >/dev/null
+  done
   ufw allow 80/tcp >/dev/null
   ufw allow 443/tcp >/dev/null
   # the load balancers: the panel's control port (mutual TLS) and the relays
