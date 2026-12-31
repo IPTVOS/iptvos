@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { FingerprintModal } from './Fingerprint';
 import { api } from '../lib/api';
+import { oneAtATime } from '../lib/once';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { useBackToList } from '../lib/backToList';
@@ -365,7 +366,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
 
   const jump = (k: SectionKey) => document.getElementById(`sec-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-  const submit = async () => {
+  const one = useRef(oneAtATime());
+  const submit = () => one.current(async () => {
     const errs: Record<string, string> = {};
     if (!f.name.trim()) errs.name = t('admin.required');
     if (!edit && !/^[a-zA-Z0-9_-]{1,64}$/.test(f.slug)) errs.slug = t('admin.f_slug_hint');
@@ -451,7 +453,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
       if (!edit) leave(() => nav(`/channels/${savedId}`, { replace: true }));
       else { setInitial(f); leave(backToList); } // saved: back to the list
     } catch (e) { setFormError((e as Error).message); }
-  };
+  });
   const submitRef = useRef(submit);
   submitRef.current = submit;
   // Cmd/Ctrl+S saves.
