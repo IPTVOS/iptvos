@@ -196,6 +196,25 @@ func TestUpsertKeepsProxy(t *testing.T) {
 	}
 }
 
+// TestUpsertTwoRecords: of two records of one name the one that is right
+// already is used, also when the panel knows the other one.
+func TestUpsertTwoRecords(t *testing.T) {
+	f := &fake{token: "good"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	ctx, c := context.Background(), New("good", srv.URL)
+	for i := 0; i < 20; i++ { // they are listed in any order
+		f.records, f.writes = map[string]record{"known": {ID: "known", Type: "A", Name: "panel.example.net", Content: "198.51.100.9"},
+			"right": {ID: "right", Type: "A", Name: "panel.example.net", Content: "203.0.113.5"}}, 0
+		if got, err := c.UpsertA(ctx, "z1", "panel.example.net", "203.0.113.5", Known{ID: "known"}); err != nil || got.ID != "right" || f.writes != 0 {
+			t.Fatalf("the right one: %v %+v, %d writes", err, got, f.writes)
+		}
+		if got, err := c.UpsertA(ctx, "z1", "panel.example.net", "203.0.113.6", Known{ID: "known"}); err != nil || got.ID != "known" || f.records["right"].Content != "203.0.113.5" {
+			t.Fatalf("none is right: %v %+v", err, got)
+		}
+	}
+}
+
 // filtered answers like Cloudflare for a token with a client IP filter: the
 // verify endpoint works from everywhere, all else only from allowed.
 func filtered(allowed string, zones http.Handler) http.HandlerFunc {

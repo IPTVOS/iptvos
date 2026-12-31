@@ -278,7 +278,7 @@ type Known struct {
 
 // UpsertA points host to ip (A for IPv4, AAAA for IPv6) and returns the
 // record: the one the panel created is changed, else an existing one of the
-// name and type is used (the one known, or right already, first), else one is
+// name and type is used (one that is right already first, then the one known), else one is
 // created (DNS only). An existing record keeps its proxy setting and comment,
 // and is written only when its address changes.
 func (c *Client) UpsertA(ctx context.Context, zoneID, host, ip string, known Known) (Known, error) {
@@ -299,9 +299,17 @@ func (c *Client) UpsertA(ctx context.Context, zoneID, host, ip string, known Kno
 		if err := c.do(ctx, http.MethodGet, records+"?type="+typ+"&name="+url.QueryEscape(host), nil, &found); err != nil {
 			return Known{}, err
 		}
-		for _, r := range found {
-			if cur.ID == "" || r.ID == known.ID || r.Content == ip && cur.ID != known.ID {
-				cur = r
+		best := 0
+		for _, r := range found { // right already, else the known one, else any
+			rank := 1
+			if r.ID == known.ID {
+				rank++
+			}
+			if r.Content == ip {
+				rank += 2
+			}
+			if rank > best {
+				best, cur = rank, r
 			}
 		}
 	}
