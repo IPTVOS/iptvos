@@ -175,6 +175,12 @@ func (s *Service) createSession(ctx context.Context, w http.ResponseWriter, r *h
 	return err
 }
 
+// indexSession lists a session with its account's others, for RevokeSessions;
+// again whenever it is extended, so the list outlives every session in it.
+func (s *Service) indexSession(ctx context.Context, adminID int64, hash string) {
+	_ = s.c.SetAdd(ctx, sessIndex(adminID), hash, max(30*24*time.Hour, 2*s.cfg.SessionTTL))
+}
+
 // newSession is createSession that also tells the session's hashed id.
 func (s *Service) newSession(ctx context.Context, w http.ResponseWriter, r *http.Request, a *store.Admin) (string, error) {
 	token := secure.RandomToken(32)
@@ -182,7 +188,7 @@ func (s *Service) newSession(ctx context.Context, w http.ResponseWriter, r *http
 	if err := s.c.KVSet(ctx, sessKey(hash), strconv.FormatInt(a.ID, 10), s.idleTTL()); err != nil {
 		return "", err
 	}
-	_ = s.c.SetAdd(ctx, sessIndex(a.ID), hash, 30*24*time.Hour)
+	s.indexSession(ctx, a.ID, hash)
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: token, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r),
@@ -266,6 +272,7 @@ func (s *Service) fromSession(ctx context.Context, r *http.Request) (*Principal,
 	// "Sign in as" sessions keep their fixed lifetime.
 	if by == nil && Activity(r) {
 		_ = s.c.KVExpire(ctx, sessKey(hash), ttl)
+		s.indexSession(ctx, a.ID, hash)
 	}
 	return p, nil
 }

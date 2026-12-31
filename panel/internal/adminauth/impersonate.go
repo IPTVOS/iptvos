@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
@@ -93,7 +92,7 @@ func (s *Service) impersonate(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	_ = s.c.SetAdd(ctx, sessIndex(a.ID), hash, 30*24*time.Hour) // ends with the account's other sessions
+	s.indexSession(ctx, a.ID, hash) // ends with the account's other sessions
 	// No TouchAdminLogin: the account's last sign-in stays the reseller's own.
 	setSessionCookie(w, r, returnCookie, own.Value)
 	setSessionCookie(w, r, cookieName, token)
@@ -174,6 +173,7 @@ func (s *Service) impersonator(ctx context.Context, hash string, target *store.A
 		return nil, false
 	}
 	_ = s.c.KVExpire(ctx, sessKey(ownHash), s.cfg.SessionTTL)
+	s.indexSession(ctx, id, ownHash)
 	return a, true
 }
 
