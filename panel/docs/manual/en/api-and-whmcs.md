@@ -396,7 +396,7 @@ and resellers on an unlimited plan pay no credits.
 | Action | Credits |
 |---|---|
 | **Create** | The package's credits. Too few: nothing is created, WHMCS marks the action as failed with `insufficient_credits`. |
-| **Renew** | The package's credits again. Too few: nothing is extended. |
+| **Renew** | The package's credits again. If the renewal also moves the line to a bigger package, the difference for the time left is added, as with an upgrade. Too few: nothing is extended. |
 | **Suspend** / **Unsuspend** | Free. The expiry is not touched; WHMCS decides when to renew. |
 | **Terminate** | Free. Credits come back only if the line is deleted within the **Credit refund window** after it was created, renewed or moved to another package (default 30 minutes, see [Resellers & credits](./resellers-and-credits.md#_4-credits)). |
 | **Change Package** – upgrade | The difference, pro-rated by the time the line has left, rounded up to the next 0.1 credit. The expiry stays. |
@@ -416,7 +416,8 @@ rounded up to the next 0.1 credit. If the new package costs less per day, it cou
 is free. An expired line also pays nothing for a change. In the credit history
 the booking appears as **Package change of line {line}**.
 
-Changing the package works only through the API. Trial lines and trial
+In the panel you change the package with **Change package…** ([Lines](./lines.md),
+section 6), at the same price. Trial lines and trial
 packages cannot change package; a trial line becomes a paid one when it is
 renewed with a paid package.
 
@@ -804,7 +805,7 @@ Endpoints:
 | `packages`, `credits` | `packages:read`, `credits:read` | The packages and the credit balance. |
 | `lines` | `lines:read` / `lines:write` | Find lines (by `external_ref` or `username`), create a line. |
 | `lines/{id}` | `lines:read` / `lines:write` | Read, delete. |
-| `lines/{id}/suspend`, `/unsuspend`, `/renew`, `/change-package`, `/password` | `lines:write` | As in section 6. |
+| `lines/{id}/suspend`, `/unsuspend`, `/renew`, `/change-package`, `/password` | `lines:write` | As in section 6. `renew` answers with the line and `charged`, the credits taken; a line that never expires is refused with `line_never_expires`. |
 | `lines/{id}/access` | `lines:read` | The access details. |
 | `lines/{id}/external-ref` | `lines:write` | Links a line to another service, without charging. |
 | `lines/panel-orders` | `lines:read` | The panel's pending and paid orders on lines with an `external_ref` (for the reconciliation). |
@@ -833,7 +834,7 @@ Error codes:
 |---|---|
 | Key and access | `unauthorized`, `key_expired`, `forbidden`, `scope_missing`, `ip_not_allowed`, `api_disabled`, `rate_limited` |
 | Request | `bad_request`, `not_found`, `conflict`, `idempotency_key_invalid`, `idempotency_key_reused`, `idempotency_in_progress` |
-| Lines and credits | `insufficient_credits`, `package_disabled`, `package_not_allowed`, `delete_lines_off`, `line_banned`, `username_taken`, `mac_taken`, `external_ref_taken`, `trials_off`, `trial_limit`, `plan_overdue`, `plan_line_limit` |
+| Lines and credits | `insufficient_credits`, `package_disabled`, `package_not_allowed`, `delete_lines_off`, `line_banned`, `line_never_expires`, `username_taken`, `mac_taken`, `external_ref_taken`, `trials_off`, `trial_limit`, `plan_overdue`, `plan_line_limit` |
 | Resellers | `account_exists`, `create_resellers_off`, `group_not_allowed`, `group_not_found`, `email_disabled` (no password and the panel sends no e-mail), `invalid_amount`, `price_too_low`, `lines_paused_by_team` |
 | Panel | `internal_error`, `public_url_missing` (no PUBLIC_URL for the sign-in link of `sso`), `stream_server_unavailable` |
 

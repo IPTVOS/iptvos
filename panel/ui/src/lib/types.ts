@@ -51,7 +51,7 @@ export interface RestartSchedule { mode: '' | 'off' | 'interval' | 'daily' | 'we
 export interface StreamDelivery {
   /** VOD streams: the player is sent to the source file itself (no server in between) */
   direct?: boolean;
-  ts_output?: 'ts' | 'hls'; hls_mode?: 'hls' | 'llhls';
+  ts_output?: 'ts' | 'hls';
 }
 
 export interface Stream {
@@ -125,7 +125,7 @@ export interface Stats {
   streams: { total: number; live: number; vod: number; disabled: number };
   connections: number;
   channels_online: number;
-  /** false: no stream engine, the channel status is unknown. */
+  /** false: no stream server is connected, no channel plays. */
   stream_server_up: boolean;
   channels: ChannelState[];
   server_time: string;
@@ -337,7 +337,7 @@ export interface ImportGroup {
 }
 
 /** What happens with a playlist entry: create, leave out or refresh the existing channel. */
-export type ImportAction = 'add' | 'skip' | 'update';
+export type ImportAction = 'add' | 'skip' | 'update' | 'backup'; // backup: the source goes to the matching live channel
 
 /** One channel of a group in the import review; `i` (position in the group) and `url` identify it. */
 export interface ImportEntry {
@@ -355,13 +355,15 @@ export interface ImportEntry {
   action: ImportAction; // default
 }
 
-/** Existing channel a playlist entry duplicates (taken: an earlier entry matches it already). */
-export interface ImportMatch { id: number; name: string; by: 'url' | 'stream' | 'tvg' | 'name'; category?: string; taken?: boolean }
+/** Existing channel a playlist entry duplicates (taken: an earlier entry matches it already; other_country: the
+ *  channel is one of another country, the group action "backup" leaves the entry out). */
+export interface ImportMatch { id: number; name: string; by: 'url' | 'stream' | 'tvg' | 'name'; category?: string; taken?: boolean; other_country?: boolean }
 
 export interface ImportResult {
   created: number;
   skipped: number;
   updated: number;
+  backups?: number; // backup sources added to existing channels
   rejected: number;
   categories_created: number;
   bouquets: string[];
@@ -490,6 +492,10 @@ export interface Order {
   method: '11pay' | 'manual' | 'free' | 'btcpay'; // btcpay: orders from before 2.0.2
   discount_cents: number;
   coupon_code: string;
+  /** the part of the price for the time the line had left (a bigger package) */
+  upgrade_cents: number;
+  /** what the seller should know about a delivered order: codes, comma separated (notify.order_note_*, lib/orders.ts) */
+  delivery_note: string;
 }
 
 export type CreditReason = 'topup' | 'adjust' | 'transfer_in' | 'transfer_out' | 'line_create' | 'line_extend' | 'line_package' | 'line_refund'
@@ -522,7 +528,7 @@ export interface LedgerRow extends CreditEntry { account_id: number; account_nam
 export interface LedgerCheck { ok: boolean; rows: number; broken_at: number | null; unbalanced: number[]; mismatch: number[]; checked_at: string }
 
 export interface LedgerSummary {
-  totals: { issued: number; consumed: number; refunded: number; opening: number; closed: number; outstanding: number; value_cents: number };
+  totals: { issued: number; consumed: number; refunded: number; opening: number; closed: number; outstanding: number; values: { currency: string; cents: number }[] };
   check: LedgerCheck | null;
   refund_minutes: number;
 }
@@ -641,6 +647,8 @@ export interface CatalogEntry {
   type: 'live' | 'vod';
   logo: string;
   url: string;
+  user_agent?: string; // the request headers its playlist names for it
+  referer?: string;
   used_by: { id: number; name: string }[];
   check: ProbeResult | null;
 }
@@ -693,7 +701,6 @@ export interface SettingsValues {
   requests_enabled: boolean;
   requests_per_day: number;
   auto_update_agents: boolean;
-  auto_update_main: boolean;
   epg_auto_map: boolean;
   default_adult_mode: 'allow' | 'pin' | 'hide';
   default_content_language: string; // '' = the library's language
@@ -723,7 +730,6 @@ export interface SettingsValues {
   health_window_hours: number;
   health_unstable_fails: number;
   stream_ts_output: 'ts' | 'hls';
-  stream_hls_mode: 'hls' | 'llhls';
   retain_audit_days: number;
   credit_refund_minutes: number;
   plan_grace_days: number;
@@ -776,11 +782,14 @@ export interface EPGSource {
   priority: number;
   refresh_hours: number;
   time_offset: number; // minutes
-  last_fetched_at: string | null;
+  last_fetched_at: string | null; // the last try
+  last_ok_at: string | null; // when the guide in use was imported
   last_error: string;
   channel_count: number;
   programme_count: number;
   created_at: string;
+  zone: string; // the time zone the guide names
+  zone_notice: '' | 'offset' | 'channels' | 'unknown'; // what to look at because of it
 }
 
 export interface EPGChannel { source_id: number; channel_id: string; name: string; icon: string; source_name?: string }
@@ -885,10 +894,22 @@ export interface VODFile {
   container: string;
   episode_id: number | null;
   added_at: string;
-  source_url?: string; // a remote title's link (no server then)
+  source_url?: string; // a link, or engine://<id>: a file on a stream server
+  engine_id?: number; // a file on a stream server: its id there (node_name: its home server, rel_path: its name)
+  server_ids: number[]; // a link: the servers it plays through (0 or none: Main)
+  provider_id?: number;
+  provider?: string;
+  provider_off?: boolean;
+  missing_since?: string; // the provider no longer lists it
+  reused?: boolean; // the playlist gives the link to another title: it does not play
+  source_name?: string; // its name in the playlist
+  by_hand?: boolean; // the link was edited: it no longer follows the playlist's
+  playlist_url?: string; // that one
+  user_agent?: string;
+  referer?: string;
 }
 
-export interface VODEpisode { id: number; season: number; episode: number; title: string; overview: string; air_date: string | null; still: string; runtime: number; container: string; files: number }
+export interface VODEpisode { id: number; season: number; episode: number; title: string; overview: string; air_date: string | null; still: string; runtime: number; container: string; files: number; missing?: boolean; reused?: boolean }
 
 export interface TMDBHit { id: number; title: string; year: number; poster: string; overview: string }
 
@@ -1020,7 +1041,7 @@ export interface PlayoutEntry {
   size: number;
   node_name: string;
   media: MediaInfo | null;
-  check: { status: 'ok' | 'warn' | 'skip' | 'pending'; reasons: string[]; audio_index: number };
+  check: { status: 'ok' | 'warn' | 'skip'; reasons: string[] };
 }
 
 export interface MediaInfo {
@@ -1030,7 +1051,7 @@ export interface MediaInfo {
   audio: { codec: string; lang: string; channels?: number; default?: boolean }[];
 }
 
-export interface PlayoutCheck { ok: number; warn: number; skip: number; pending: number; reasons: Record<string, number>; formats: { label: string; count: number }[] }
+export interface PlayoutCheck { ok: number; warn: number; skip: number; reasons: Record<string, number>; formats: { label: string; count: number }[] }
 
 export interface PlayoutSlot { entry: PlayoutEntry; start: string; stop: string }
 
@@ -1040,19 +1061,17 @@ export interface PlayoutChannel {
   stream_slug: string;
   logo_url: string;
   enabled: boolean;
-  mode: 'auto' | 'copy' | 'transcode';
-  height: number;
-  audio_lang: string;
   epoch: string;
   updated_at: string;
   items: number;
   duration_ms: number;
   now: PlayoutSlot | null;
   next: PlayoutSlot | null;
-  encoding: string;
   check: PlayoutCheck;
 }
 
+/** Which titles of a programme that is not saved yet would play: one entry per item. */
+export interface PlayoutPreview { items: { duration_ms: number; check: PlayoutEntry['check'] }[]; check: PlayoutCheck }
 export interface PlayoutDetail { channel: PlayoutChannel; items: PlayoutEntry[]; schedule: PlayoutSlot[] }
 
 // ---- import lists ------------------------------------------------------------------------
@@ -1105,7 +1124,7 @@ export interface ShopCategory {
 // ---- movies and series (the libraries and VOD streams in one list) -------------------------------
 
 export interface Title {
-  key: string; // "<library>:<tmdb>", "item:<id>" or "stream:<id>"
+  key: string; // "item:<id>" or "stream:<id>"
   library_id: number; // 0: a VOD stream
   library_name: string;
   kind: 'movie' | 'series';
@@ -1119,6 +1138,9 @@ export interface Title {
   source: TitleSource;
   provider?: string; // a provider's VOD stream: the provider's name
   servers: number[]; // where it plays from (#523): 0 = the main server
+  missing: number; // the provider no longer lists it (a series: so many episodes)
+  provider_off: boolean; // its provider is switched off: it does not play
+  updated_at: string; // when it last got something to watch
   no_match: boolean;
   files: number;
   bytes: number;
@@ -1140,7 +1162,7 @@ export interface TitlePlace { id: number; name: string; auto?: boolean }
 /** Where a title comes from: files on the servers (VOD OS), a remote library's URL, the XUI importer, or a provider's or a playlist's (M3U) VOD stream. */
 export type TitleSource = 'files' | 'remote' | 'xui' | 'provider' | 'm3u';
 
-export type TitleState = 'all' | 'library' | 'nomatch' | 'empty';
+export type TitleState = 'all' | 'missing' | 'nomatch' | 'empty';
 
 export interface TitleDetail {
   details: {
@@ -1149,8 +1171,6 @@ export interface TitleDetail {
   };
   library: { id: number; name: string; kind: 'movie' | 'series'; language: string };
   item_id: number;
-  folder: string; // the folder name for the title's files in a library folder ("Title (Year) {tmdb-N}")
-  targets: { node_id: number; node_name: string; root: string }[];
   place: { categories?: TitlePlace[]; bouquets?: TitlePlace[]; category_id?: number | null; stream?: TitleStream };
 }
 

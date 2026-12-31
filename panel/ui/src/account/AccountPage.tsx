@@ -7,9 +7,11 @@ import { api, ApiError } from '../lib/api';
 import { webLink } from '../lib/weblink';
 import { withVisitTags } from '../lib/track';
 import { useI18n } from '../lib/i18n';
+import { itemLabel, type CheckoutPrice } from './Checkout';
 import { ManualPayment, PayOptions, type PayChoice } from './PayOptions';
 import { fmtDate, fmtRelative } from '../lib/format';
 import { fmtMoney } from '../lib/money';
+import { closedManual } from '../lib/orders';
 import { countryName, flag } from '../lib/countries';
 import {
   Alert, Badge, Button, Card, CardBody, CardHeader, CopyField, Modal, EmptyState, Field, Input, QRCode, Segmented, Select, Skeleton, StatCard, Switch, buttonClass, cn, useConfirm, useToast, type Tone,
@@ -18,7 +20,7 @@ import { Shell } from './App';
 import { ShopLink, useShop } from './ShopPage';
 import { SelfService } from './SelfService';
 import { InviteCard, UseRewards } from './Rewards';
-import { MonthsPicker, RestreamIPs, periodName, periodPrice } from './Restream';
+import { MonthsPicker, RestreamIPs, periodName } from './Restream';
 import { IPStatus, Login } from './Auth';
 import { portalKeyOf, type Access, type CustomerOrder, type LineDetail, type LineIP, type LineSummary, type Offer, type Rewards, type Session, type ShopPackage } from './types';
 import { LineBouquetOrder } from '../components/LineBouquetOrder';
@@ -243,7 +245,7 @@ function LineView({ s }: { s: Session }) {
         </div>
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-5">
-            {me.can_renew && <div id="renew"><Renew base={base} currency={me.currency} offer={s.offer} restream={me.kind === 'restream'} rewards={s.rewards} /></div>}
+            {me.can_renew && <div id="renew"><Renew base={base} line={me} offer={s.offer} rewards={s.rewards} viewOnly={!!s.viewed_by} /></div>}
             {!me.can_renew && me.billed_externally && (
               <div id="renew"><Card>
                 <CardHeader icon={<CalendarClock />} title={t('account.billed_ext_title')} description={t(me.renew_url ? 'account.billed_ext_sub' : 'account.billed_ext_nolink')} />
@@ -269,7 +271,7 @@ function LineView({ s }: { s: Session }) {
                   <p className="text-sm text-text-2">{t('account.only_countries')} {me.allowed_countries.map((c) => `${flag(c)} ${countryName(c, lang)}`).join(', ')}</p>
                 )}
                 {me.ip_restricted && <p className="text-sm text-text-2">{t('account.only_ips')}</p>}
-                {!me.can_renew && !me.billed_externally && <p className="text-sm text-muted">{t('account.renew_with_provider')}</p>}
+                {!me.can_renew && !me.billed_externally && <p className="text-sm text-muted">{t(!me.exp_date && me.status === 'active' ? 'account.renew_not_needed' : me.status === 'disabled' ? 'error.renew_line_off' : 'account.renew_with_provider')}</p>}
               </CardBody>
             </Card>
             {s.type === 'line' && <Orders />}
@@ -299,23 +301,49 @@ function OrderReturn({ refId, onDone }: { refId: string; onDone: () => void }) {
     },
     refetchInterval: (q) => (q.state.data && q.state.data.status !== 'pending' ? false : 5000),
   });
+  const cancel = useCancelOrder();
   const o = order.data;
   if (!o) return null;
   const processing = o.status === 'pending' && o.invoice_status === 'Processing';
   return (
-    <Alert tone={o.status === 'paid' ? 'success' : o.status === 'pending' ? 'info' : 'danger'}
-      title={t(processing ? 'account.order_processing' : `account.order_${o.status}`)}>
+    <Alert tone={o.status === 'paid' ? 'success' : o.status === 'pending' || closedManual(o) ? 'info' : 'danger'}
+      title={t(processing ? 'account.order_processing' : orderLabel(o))}>
       <span>{o.description} · {fmtMoney(o.amount_cents, o.currency, lang)}</span>
       {o.status === 'pending' && !processing && webLink(o.checkout_url) && <a href={webLink(o.checkout_url)} className="ml-2 font-medium text-primary underline">{t('account.order_pay_now')}</a>}
       {o.status === 'pending' && o.billed_externally && <span className="ml-2 text-muted">{t('account.order_billed_ext')}</span>}
       {o.status === 'pending' && o.method === 'manual' && !o.billed_externally && <div className="mt-2"><ManualPayment info={o.manual_info} ref8={o.ref.slice(0, 8)} amount={fmtMoney(o.amount_cents, o.currency, lang)} /></div>}
+      {canCancel(o) && <div className="mt-2"><Button size="sm" loading={cancel.busy} onClick={() => cancel.run(o)}>{t('account.order_cancel')}</Button></div>}
       {o.status !== 'pending' && <button type="button" className="mt-1 block text-[13px] font-medium text-primary underline" onClick={onDone}>{t('account.close')}</button>}
     </Alert>
   );
 }
 
-function Renew({ base, currency, offer, restream, rewards }: { base: string; currency: string; offer: Offer; restream: boolean; rewards?: Rewards }) {
+export const orderLabel = (o: CustomerOrder) => (closedManual(o) ? 'account.order_closed' : `account.order_${o.status}`);
+
+/** An own manual order nobody paid yet can be cancelled; an 11Pay invoice stays payable until it runs out. */
+const canCancel = (o: CustomerOrder) => o.status === 'pending' && o.method === 'manual';
+
+function useCancelOrder() {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const confirm = useConfirm();
+  const toast = useToast();
+  const m = useMutation({
+    mutationFn: (ref: string) => api('POST', `/api/account/orders/${ref}/cancel`),
+    onSuccess: () => toast(t('account.order_cancelled')),
+    onError: (e) => toast((e as Error).message, 'error'),
+    onSettled: () => { for (const k of ['account-orders', 'account-order', 'account-session', 'account-rewards']) qc.invalidateQueries({ queryKey: [k] }); },
+  });
+  const run = async (o: CustomerOrder) => {
+    if (await confirm({ title: t('account.order_cancel_title'), description: t('account.order_cancel_desc'), confirmLabel: t('account.order_cancel'), cancelLabel: t('account.close'), danger: true })) m.mutate(o.ref);
+  };
+  return { run, busy: m.isPending };
+}
+
+function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: LineDetail; offer: Offer; rewards?: Rewards; viewOnly: boolean }) {
   const { t, lang } = useI18n();
+  const currency = line.currency;
+  const restream = line.kind === 'restream';
   const [, setParams] = useSearchParams();
   const packages = useQuery({ queryKey: ['account-line-packages', base], queryFn: () => api<ShopPackage[]>('GET', `${base}/packages`) });
   const [pick, setPick] = useState<string | null>(null);
@@ -324,22 +352,28 @@ function Renew({ base, currency, offer, restream, rewards }: { base: string; cur
   const [pay, setPay] = useState<PayChoice>({ method: offer.pay11 ? '11pay' : 'manual', coupon: '' });
   const [useRw, setUseRw] = useState(false);
   const renew = useMutation({
-    mutationFn: ({ p, m }: { p: ShopPackage; m: number }) => api<CustomerOrder>('POST', `${base}/renew`, {
-      package_id: p.id, coupon: pay.coupon || undefined, method: pay.method, use_rewards: useRw || undefined,
-      ...(restream ? { months: m } : { ...(p.months ? { months: p.months } : {}), ...(extra > 0 ? { extra_connections: extra } : {}) }),
-    }),
+    mutationFn: () => api<CustomerOrder>('POST', `${base}/renew`, { ...req, coupon: price?.coupon_valid ? pay.coupon : undefined, method: pay.method }),
     onSuccess: (o) => { const url = webLink(o.checkout_url); if (url) window.location.href = url; else setParams({ order: o.ref }); },
   });
   const list = packages.data ?? [];
-  if (packages.isLoading) return <Skeleton className="h-48" />;
-  if (packages.isError) return <Alert tone="danger">{(packages.error as Error).message}</Alert>;
-  if (!list.length) return null;
   // a line package sold for several periods is one entry per period
   const keyOf = (p: ShopPackage) => `${p.id}:${p.months ?? 0}`;
-  const cp = list.find((p) => keyOf(p) === pick) ?? list[0];
-  const chosen = keyOf(cp);
-  const periods = restream ? cp.periods ?? [] : [];
+  const cp: ShopPackage | undefined = list.find((p) => keyOf(p) === pick) ?? list.find((p) => p.name === line.package) ?? list[0];
+  const periods = restream ? cp?.periods ?? [] : [];
   const rsMonths = periods.some((p) => p.months === months) ? months : periods[0]?.months ?? 1;
+  const req = cp && {
+    package_id: cp.id, use_rewards: useRw || undefined,
+    ...(restream ? { months: rsMonths } : { ...(cp.months ? { months: cp.months } : {}), ...(extra > 0 ? { extra_connections: extra } : {}) }),
+  };
+  // The server prices the renewal as it will charge it: the period, the difference of a bigger
+  // package for the time left, extra connections, coupon and reward balance.
+  const quoteOf = (coupon: string) => api<CheckoutPrice>('POST', `${base}/renew?quote=1`, { ...req, coupon: coupon || undefined });
+  const quote = useQuery({ queryKey: ['account-renew-quote', base, req, pay.coupon], queryFn: () => quoteOf(pay.coupon), enabled: !!req && !viewOnly, retry: false, gcTime: 0 });
+  const price = quote.isFetching ? undefined : quote.data;
+  if (packages.isLoading) return <Skeleton className="h-48" />;
+  if (packages.isError) return <Alert tone="danger">{(packages.error as Error).message}</Alert>;
+  if (!cp) return null;
+  const chosen = keyOf(cp);
   const extraMax = !restream && cp?.extra_conn_cents ? cp.extra_conn_max ?? 0 : 0;
   return (
     <Card>
@@ -376,11 +410,24 @@ function Renew({ base, currency, offer, restream, rewards }: { base: string; cur
           </Field>
         )}
         <UseRewards rewards={rewards} currency={currency} value={useRw} onChange={setUseRw} />
-        <PayOptions pay11={offer.pay11} manual={offer.manual} coupons={offer.coupons_active && !restream} scope="renew" packageId={cp.id} currency={currency} value={pay} onChange={setPay} />
-        <Button variant="primary" icon={<ShoppingCart />} loading={renew.isPending} onClick={() => renew.mutate({ p: cp, m: rsMonths })}>
-          {restream ? t(pay.method === 'manual' ? 'account.order_manual_amount' : 'account.pay_amount', { amount: fmtMoney(periodPrice(cp.price_cents, rsMonths, periods), currency, lang) })
-            : extra > 0 && cp ? t(pay.method === 'manual' ? 'account.order_manual_amount' : 'account.pay_amount', { amount: fmtMoney(cp.price_cents + extra * (cp.extra_conn_cents ?? 0), currency, lang) })
-              : t(pay.method === 'manual' ? 'account.pay_manual' : 'account.pay11_buy')}
+        <PayOptions pay11={offer.pay11} manual={offer.manual} coupons={offer.coupons_active && !restream} scope="renew" packageId={cp.id} currency={currency}
+          check={async (code) => { const q = await quoteOf(code); return { valid: q.coupon_valid, total_cents: q.total_cents }; }}
+          value={{ ...pay, total: pay.coupon && price?.coupon_valid ? price.total_cents : undefined }} onChange={setPay} />
+        {pay.coupon && price && !price.coupon_valid && <Alert tone="warning">{t('account.coupon_bad')}</Alert>}
+        {quote.error && <Alert tone="danger">{quote.error.message}</Alert>}
+        {quote.isFetching && !quote.data && <Skeleton className="h-16" />}
+        {price && (
+          <dl className="space-y-2 rounded-md border border-border bg-surface-2 p-4 text-sm">
+            {price.items.length > 1 && price.items.map((it, i) => (
+              <div key={i} className="flex justify-between gap-4"><dt className="text-text-2">{itemLabel(it, t, lang)}</dt><dd className="tabular-nums">{fmtMoney(it.cents, currency, lang)}</dd></div>
+            ))}
+            <div className="flex justify-between gap-4 font-medium text-text"><dt>{t('account.co_total')}</dt><dd className="tabular-nums">{fmtMoney(price.total_cents, currency, lang)}</dd></div>
+          </dl>
+        )}
+        {line.package && line.package !== cp.name && <p className="text-[13px] text-muted">{t('account.renew_other_package')}</p>}
+        <Button variant="primary" icon={<ShoppingCart />} loading={renew.isPending} disabled={!price} onClick={() => renew.mutate()}>
+          {price ? t(pay.method === 'manual' ? 'account.order_manual_amount' : 'account.pay_amount', { amount: fmtMoney(price.total_cents, currency, lang) })
+            : t(pay.method === 'manual' ? 'account.pay_manual' : 'account.pay11_buy')}
         </Button>
         {pay.method !== 'manual' && <p className="text-xs text-muted">{t('account.pay11_desc')}</p>}
       </CardBody>
@@ -472,6 +519,7 @@ function Orders() {
   const { t, lang } = useI18n();
   const orders = useQuery({ queryKey: ['account-orders'], queryFn: () => api<CustomerOrder[]>('GET', '/api/account/orders') });
   const list = orders.data ?? [];
+  const cancel = useCancelOrder();
   if (orders.isLoading) return <Skeleton className="h-24" />;
   if (orders.isError) return <Alert tone="danger">{(orders.error as Error).message}</Alert>;
   if (!list.length) return null;
@@ -480,15 +528,16 @@ function Orders() {
       <CardHeader icon={<Receipt />} title={t('account.orders')} />
       <ul className="divide-y divide-border text-[13px]">
         {list.slice(0, 20).map((o) => (
-          <li key={o.ref} className="flex items-center gap-3 px-4 py-2.5">
+          <li key={o.ref} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
             <div className="min-w-0 flex-1">
               <div className="truncate text-text">{o.description}</div>
               <div className="text-xs text-muted">{fmtDate(o.created_at, lang)}{o.username ? ` · ${o.username}` : ''}</div>
             </div>
             <span className="tabular text-text-2">{fmtMoney(o.amount_cents, o.currency, lang)}</span>
-            <Badge tone={orderTone[o.status]} dot>{t(`account.order_${o.status}`)}</Badge>
+            <Badge tone={closedManual(o) ? 'neutral' : orderTone[o.status]} dot>{t(orderLabel(o))}</Badge>
             {o.status === 'pending' && webLink(o.checkout_url) && <a href={webLink(o.checkout_url)} className="text-xs font-medium text-primary hover:underline">{t('account.order_pay_now')}</a>}
             {o.status === 'pending' && o.billed_externally && <span className="text-xs text-muted">{t('account.order_billed_ext')}</span>}
+            {canCancel(o) && <Button size="sm" variant="ghost" disabled={cancel.busy} onClick={() => cancel.run(o)}>{t('account.order_cancel')}</Button>}
           </li>
         ))}
       </ul>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarClock, CircleAlert, Link2, Pencil, RefreshCw, Trash2, Wand2 } from 'lucide-react';
+import { CalendarClock, CircleAlert, Clock, Link2, Pencil, RefreshCw, Trash2, Wand2 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { fmtRelative } from '../lib/format';
@@ -7,7 +7,7 @@ import { useDeleteEPGSource, useEPGAutoMap, useEPGSources, useRefreshEPGSource, 
 import type { EPGMapResult, EPGSource } from '../lib/types';
 import { OffsetSelect } from './EPGPicker';
 import {
-  Alert, Badge, Button, Card, CardGrid, DataTable, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, StatCard, Switch,
+  Alert, Badge, Button, Card, DataTable, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, StatCard, Switch,
   FormModal, useDeleteAction, useToast, type Column,
 } from '../components/ui';
 import { useNewParam } from '../lib/useNewParam';
@@ -36,6 +36,19 @@ export function EPGPage() {
   };
   const remove = (s: EPGSource) => deleteWith({ title: t('admin.delete_epg_title', { name: s.name }), description: t('admin.delete_epg_desc'), action: () => del.mutateAsync(s.id) });
 
+  const importState = (s: EPGSource) => refreshing === s.id ? <span className="flex items-center gap-1.5 text-text-2"><RefreshCw className="size-3.5 animate-spin" />{t('admin.importing')}</span>
+      : s.last_error ? (
+        <span className="flex max-w-80 items-start gap-1.5 whitespace-normal">
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-danger" />
+          <span className="min-w-0">
+            <span className="block break-words text-danger">{s.last_error}</span>
+            {s.channel_count > 0 && <span className="block text-xs text-muted">{s.last_ok_at ? t('admin.epg_keeps_from', { when: fmtRelative(s.last_ok_at, lang) }) : t('admin.epg_keeps')}</span>}
+          </span>
+        </span>
+      )
+      : s.last_fetched_at ? <span className="text-text-2">{fmtRelative(s.last_fetched_at, lang)}<span className="block text-xs text-muted">{t('admin.every_n_hours', { n: s.refresh_hours })}</span></span>
+      : <span className="text-muted">{t('admin.not_fetched_yet')}</span>;
+
   const columns: Column<EPGSource>[] = [
     {
       key: 'name', header: t('admin.col_name'), sortValue: (s) => s.name,
@@ -59,10 +72,11 @@ export function EPGPage() {
     },
     {
       key: 'status', header: t('admin.col_status'),
-      cell: (s) => refreshing === s.id ? <span className="flex items-center gap-1.5 text-text-2"><RefreshCw className="size-3.5 animate-spin" />{t('admin.importing')}</span>
-        : s.last_error ? <span className="flex items-center gap-1.5 text-danger" title={s.last_error}><CircleAlert className="size-3.5" /><span className="max-w-48 truncate">{s.last_error}</span></span>
-        : s.last_fetched_at ? <span className="text-text-2">{fmtRelative(s.last_fetched_at, lang)}<span className="block text-xs text-muted">{t('admin.every_n_hours', { n: s.refresh_hours })}</span></span>
-        : <span className="text-muted">{t('admin.not_fetched_yet')}</span>,
+      cell: (s) => <>{importState(s)}{s.zone_notice && refreshing !== s.id && (
+        <span className="mt-1 flex max-w-80 items-start gap-1.5 text-xs whitespace-normal text-text-2">
+          <Clock className="mt-0.5 size-3.5 shrink-0 text-warning" /><span>{t(`admin.epg_zone_${s.zone_notice}`, { zone: s.zone })}</span>
+        </span>
+      )}</>,
     },
     actionsColumn(t('admin.actions'), (s) => canWrite && (
         <Menu label={t('admin.actions')} items={[
@@ -83,14 +97,14 @@ export function EPGPage() {
           <Button icon={<Link2 />} onClick={() => setDrawer('new')}>{t('admin.epg_add_own')}</Button>
         </>} />
 
-      <CardGrid cols={3} className="mb-5">
+      <div className="mb-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
         <StatCard label={t('admin.epg_with_guide')} loading={!stats}
           value={stats && <>{stats.with_guide.toLocaleString()} <span className="text-sm font-normal text-muted">/ {stats.live_channels.toLocaleString()}</span></>}>
           {stats && <Meter tone="progress" value={stats.with_guide} max={Math.max(1, stats.live_channels)} className="mt-2" />}
         </StatCard>
         <StatCard label={t('admin.epg_with_id')} loading={!stats} value={stats?.with_epg_id.toLocaleString()} sub={t('admin.epg_with_id_hint')} />
         <StatCard label={t('admin.epg_player_url')} value={<code className="block text-[13px] break-all">/xmltv.php?username=…&password=…</code>} sub={t('admin.epg_player_url_hint')} />
-      </CardGrid>
+      </div>
 
 
       <EPGShowcase sources={sources.data?.sources ?? []} canWrite={canWrite} />
@@ -138,6 +152,7 @@ function SourceDrawer({ source, onClose }: { source?: EPGSource; onClose: () => 
           {(id) => <NumberInput id={id} min={1} max={168} value={hours} onChange={(v) => setHours(v)} className="tabular" />}
         </Field>
       </div>
+      {source?.zone_notice && <Alert tone="warning">{t(`admin.epg_zone_${source.zone_notice}`, { zone: source.zone })}</Alert>}
       <Field label={t('admin.epg_offset')} hint={t('admin.epg_source_offset_hint')}>
         {(id) => <OffsetSelect id={id} value={offset} onChange={setOffset} className="max-w-xs" />}
       </Field>

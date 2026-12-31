@@ -2,6 +2,8 @@ package xtream
 
 import (
 	"context"
+	"errors"
+	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
 	"net/http"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -39,12 +41,15 @@ func (h *Handler) engine2VOD(w http.ResponseWriter, r *http.Request, u *store.Us
 		if !h.statusClip(w, r, statusclip.Limit) {
 			httpx.Text(w, r, h.b, http.StatusForbidden, "error.max_connections")
 		}
+	case errors.As(err, new(interface{ ProviderBusy() })): // a playlist title's provider is full
+		w.Header().Set("Retry-After", "10")
+		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.provider_connections_full")
 	case err != nil:
 		h.log.Warn("log.request_failed", "method", r.Method, "path", httpx.LogPath(r), "error", err.Error())
 		w.Header().Set("Retry-After", "10")
 		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.stream_server_unavailable")
 	default:
-		if q := webPlayQuery(r); !q.Has("kf") && !q.Has("sub") {
+		if r.Method != http.MethodHead {
 			go h.countPlay(u.ID, itemID, episodeID)
 		}
 		http.Redirect(w, r, dest, http.StatusFound)
@@ -87,7 +92,7 @@ func (h *Handler) engine2VODLink(r *http.Request, u *store.User, itemID, episode
 	if u.Kind == "restream" {
 		maxConn = 0
 	}
-	dest, limited, found, err := ve.VODPlayURL(playCtx(r, u), u.ID, maxConn, httpx.ClientIP(r), itemID, episodeID, false)
+	dest, limited, found, err := ve.VODPlayURL(playscheme.NoWait(playCtx(r, u)), u.ID, maxConn, httpx.ClientIP(r), itemID, episodeID, false)
 	if !found || limited || err != nil {
 		return ""
 	}

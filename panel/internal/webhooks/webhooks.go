@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,24 +54,19 @@ type Event struct {
 	owner   *int64    // owner account of the line (scoping)
 }
 
-type job struct {
-	hook  store.Webhook
-	ev    Event
-	tries int
-}
-
 type Service struct {
-	st    *store.Store
-	box   *secure.Box
-	log   *i18n.Logger
-	hc    *http.Client
-	queue chan job
-}
+	st  *store.Store
+	box *secure.Box
+	log *i18n.Logger
+	hc  *http.Client
+	q   *queue
 
-const queueSize = 2000
+	retryAfter [2]time.Duration // before the second and the third attempt
+}
 
 func New(st *store.Store, box *secure.Box, log *i18n.Logger) *Service {
-	return &Service{st: st, box: box, log: log, queue: make(chan job, queueSize), hc: GuardedClient(10 * time.Second)}
+	return &Service{st: st, box: box, log: log, q: newQueue(), hc: GuardedClient(10 * time.Second),
+		retryAfter: [2]time.Duration{30 * time.Second, 5 * time.Minute}}
 }
 
 // GuardedClient is an HTTP client for URLs that users configure: it never
@@ -95,8 +91,8 @@ func GuardedClient(timeout time.Duration) *http.Client {
 					return nil, err
 				}
 				for _, ip := range ips {
-					if !publicIP(ip.IP) {
-						return nil, errPrivate
+					if !PublicIP(ip.IP) {
+						return nil, ErrPrivate
 					}
 				}
 				return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
@@ -106,7 +102,8 @@ func GuardedClient(timeout time.Duration) *http.Client {
 	}
 }
 
-var errPrivate = errors.New("the address is in a private network")
+// ErrPrivate: the address is refused (PublicIP).
+var ErrPrivate = errors.New("the address is in a private network")
 
 // AllowPrivateSources: ALLOW_PRIVATE_SOURCES=1 lets sources (M3U, EPG,
 // providers, logos) live in the server's own network – a panel with a LAN
@@ -114,17 +111,21 @@ var errPrivate = errors.New("the address is in a private network")
 var AllowPrivateSources = os.Getenv("ALLOW_PRIVATE_SOURCES") == "1"
 
 // special-purpose ranges beyond what net.IP knows: CGNAT, "this network",
-// benchmarking, NAT64 (cloud metadata lives behind some of these)
+// benchmarking, protocol assignments, reserved; and the IPv6 ranges that
+// carry an IPv4 address (NAT64, 6to4, IPv4-compatible) or are site-local
 var special = func() []*net.IPNet {
 	var out []*net.IPNet
-	for _, c := range []string{"100.64.0.0/10", "0.0.0.0/8", "198.18.0.0/15", "64:ff9b::/96"} {
+	for _, c := range []string{"100.64.0.0/10", "0.0.0.0/8", "198.18.0.0/15", "192.0.0.0/24", "240.0.0.0/4",
+		"64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "::/96", "fec0::/10"} {
 		_, n, _ := net.ParseCIDR(c)
 		out = append(out, n)
 	}
 	return out
 }()
 
-func publicIP(ip net.IP) bool {
+// PublicIP tells whether ip is an address on the internet, not one of a
+// server's own network.
+func PublicIP(ip net.IP) bool {
 	if v4 := ip.To4(); v4 != nil { // an IPv4 address, also in its IPv4-mapped IPv6 form (::ffff:a.b.c.d)
 		ip = v4
 	}
@@ -179,38 +180,35 @@ func (s *Service) Publish(ctx context.Context, name string, owner *int64, data a
 		return
 	}
 	ev := Event{ID: newID(), Name: name, Created: time.Now().UTC(), Data: data, owner: owner}
-	for _, h := range hooks {
-		select {
-		case s.queue <- job{hook: h, ev: ev}:
-		default:
-			s.log.Warn("log.webhook_dropped", "url", host(h.URL), "event", name)
+	for i := range hooks {
+		if !s.q.add(job{hook: &hooks[i], ev: ev}) {
+			s.log.Warn("log.webhook_dropped", "url", host(hooks[i].URL), "event", name)
 		}
 	}
 }
 
-// Run delivers queued events; failed deliveries are retried after 30 s and
-// 5 min (three attempts).
+// Run delivers queued events until ctx ends; failed deliveries are retried
+// after 30 s and 5 min (three attempts). queue.go: which one is next.
 func (s *Service) Run(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case j := <-s.queue:
-			if err := s.deliver(ctx, j); err != nil && j.tries < 2 {
-				j.tries++
-				wait := 30 * time.Second
-				if j.tries == 2 {
-					wait = 5 * time.Minute
-				}
-				time.AfterFunc(wait, func() {
-					select {
-					case s.queue <- j:
-					default:
-					}
-				})
-			}
-		}
+	s.q.run(ctx, func(j job) { s.attempt(ctx, j) })
+}
+
+// attempt delivers a job once and plans the next attempt when it fails.
+func (s *Service) attempt(ctx context.Context, j job) {
+	// the hook as it is now: gone, switched off or its account disabled since,
+	// or with a new secret or address
+	switch h, err := s.st.WebhookForDelivery(ctx, j.hook.ID); {
+	case errors.Is(err, store.ErrNotFound):
+		return
+	case err == nil:
+		j.hook = h
 	}
+	if s.deliver(ctx, j) == nil || j.tries >= len(s.retryAfter) {
+		return
+	}
+	wait := s.retryAfter[j.tries]
+	j.tries++
+	s.q.later(j, wait)
 }
 
 func host(raw string) string {
@@ -261,7 +259,7 @@ func (s *Service) deliver(ctx context.Context, j job) error {
 		d.Error = strings.ReplaceAll(err.Error(), j.hook.URL, host(j.hook.URL))
 	}
 	if err == errStatus {
-		d.Error = "HTTP " + http.StatusText(d.Status)
+		d.Error = strings.TrimSpace("HTTP " + strconv.Itoa(d.Status) + " " + http.StatusText(d.Status))
 	}
 	_ = s.st.LogDelivery(context.WithoutCancel(ctx), j.hook.ID, d)
 	return err
@@ -270,7 +268,7 @@ func (s *Service) deliver(ctx context.Context, j job) error {
 // Test sends a "ping" event to one hook now and returns the result.
 func (s *Service) Test(ctx context.Context, h store.Webhook) store.WebhookDelivery {
 	ev := Event{ID: newID(), Name: "ping", Created: time.Now().UTC(), Data: map[string]string{"message": "IPTVOS webhook test"}}
-	_ = s.deliver(ctx, job{hook: h, ev: ev})
+	_ = s.deliver(ctx, job{hook: &h, ev: ev})
 	if list, err := s.st.WebhookDeliveries(ctx, h.ID); err == nil && len(list) > 0 {
 		return list[0]
 	}
@@ -297,7 +295,7 @@ func ValidURL(raw string) bool {
 // ---- expired lines ------------------------------------------------------------------------
 
 // RunExpiry emits line.expired for lines whose expiry passed (checked every
-// 5 minutes; the last scan time survives restarts).
+// 5 minutes; how far each hook got survives restarts, expiry.go).
 func (s *Service) RunExpiry(ctx context.Context) {
 	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
@@ -307,22 +305,7 @@ func (s *Service) RunExpiry(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		last := time.Now().Add(-5 * time.Minute)
-		if v, _ := s.st.Setting(ctx, "webhooks_expired_scan", ""); v != "" {
-			if p, err := time.Parse(time.RFC3339, v); err == nil && time.Since(p) < 7*24*time.Hour {
-				last = p
-			}
-		}
-		now := time.Now()
-		list, err := s.st.ExpiredLinesSince(ctx, last, now)
-		if err != nil {
-			continue
-		}
-		for i := range list {
-			u := &list[i]
-			s.Publish(ctx, "line.expired", u.OwnerID, LineData(u))
-		}
-		_ = s.st.SetSetting(ctx, "webhooks_expired_scan", now.UTC().Format(time.RFC3339))
+		s.expiredRound(ctx)
 	}
 }
 

@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/mailtpl"
 
@@ -282,7 +283,7 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 	if in.Currency != "" && !currencyRe.MatchString(in.Currency) {
 		return nil, &InputError{"currency must be a code like EUR"}
 	}
-	if len(in.ShopInfo) > 4000 || len(in.ManualInfo) > 4000 {
+	if utf8.RuneCountInString(in.ShopInfo) > 4000 || utf8.RuneCountInString(in.ManualInfo) > 4000 {
 		return nil, &InputError{"text too long"}
 	}
 	old, err := s.configFor(ctx, seller)
@@ -319,7 +320,7 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 			}
 			cfg.ShopColor = c
 		}
-		if len(cfg.ShopHeadline) > 200 || len(cfg.ShopSubline) > 500 || len(cfg.ShopTrust) > 2000 {
+		if utf8.RuneCountInString(cfg.ShopHeadline) > 200 || utf8.RuneCountInString(cfg.ShopSubline) > 500 || utf8.RuneCountInString(cfg.ShopTrust) > 2000 {
 			return nil, &InputError{"shop texts too long"}
 		}
 		if in.ShopFAQ != nil {
@@ -329,7 +330,7 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 				if f.Q == "" || f.A == "" {
 					continue
 				}
-				if len(f.Q) > 300 || len(f.A) > 3000 {
+				if utf8.RuneCountInString(f.Q) > 300 || utf8.RuneCountInString(f.A) > 3000 {
 					return nil, &InputError{"FAQ entry too long"}
 				}
 				faq = append(faq, f)
@@ -342,7 +343,7 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 		cfg.RestreamEnabled = in.RestreamEnabled
 		if in.ShopTranslations != nil {
 			for lang, t := range in.ShopTranslations {
-				if len(lang) > 8 || len(t.Headline) > 200 || len(t.Subline) > 500 || len(t.Trust) > 2000 || len(t.FAQ) > 30 {
+				if len(lang) > 8 || utf8.RuneCountInString(t.Headline) > 200 || utf8.RuneCountInString(t.Subline) > 500 || utf8.RuneCountInString(t.Trust) > 2000 || len(t.FAQ) > 30 {
 					return nil, &InputError{"shop_translations: too long"}
 				}
 			}
@@ -550,6 +551,9 @@ func (s *Service) CheckOrder(ctx context.Context, o *store.Order) *store.Order {
 	return o
 }
 
+// ErrNotPaid: 11Pay does not report the order as paid.
+var ErrNotPaid = errors.New("not paid at 11Pay")
+
 const reviewNote = "payment needs review at 11Pay"
 
 // check reads the invoice and acts on its status.
@@ -567,7 +571,7 @@ func (s *Service) check(ctx context.Context, o *store.Order) error {
 	}
 	_ = s.st.SetInvoiceStatus(ctx, o.ID, inv.Status)
 	if o.Status == "failed" && inv.Status != "Settled" {
-		return ErrNotOffered
+		return ErrNotPaid
 	}
 	switch inv.Status {
 	case "Settled":
@@ -639,9 +643,13 @@ func (s *Service) newLine(ctx context.Context, o *store.Order) (*store.NewUser, 
 	if o.Email != "" {
 		note += " · " + o.Email
 	}
+	conns := pkg.MaxConnections
+	if conns > 0 { // 0 = unlimited, whatever is added
+		conns += o.ExtraConnections
+	}
 	nu := &store.NewUser{
 		Username: randomString(10, userChars), PasswordHash: hash, PasswordEnc: s.box.Seal(pw), Status: "active",
-		ExpDate: &exp, MaxConnections: pkg.MaxConnections + o.ExtraConnections, ExtraConnections: o.ExtraConnections, LangPreference: s.b.Default(), PackageID: &pkg.ID,
+		ExpDate: &exp, MaxConnections: conns, ExtraConnections: o.ExtraConnections, LangPreference: s.b.Default(), PackageID: &pkg.ID,
 		Notes: note, AdultMode: s.set.Get().DefaultAdultMode, BouquetIDs: pkg.BouquetIDs, Kind: o.LineKind,
 		CustomerID: o.CustomerID,
 	}
@@ -686,6 +694,9 @@ func (s *Service) tell(ctx context.Context, o *store.Order, level, key string, a
 	}
 }
 
+// notDelivered starts the note on an order that was paid but not delivered.
+const notDelivered = "paid, but not delivered: "
+
 // fulfil delivers a settled order (exactly once).
 func (s *Service) fulfil(ctx context.Context, o *store.Order) error { return s.fulfilPaid(ctx, o, nil) }
 
@@ -709,7 +720,7 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 				}
 			}
 		}
-		paid, u, err = s.st.FulfilOrder(ctx, o.ID, nu, paidCents, addon)
+		paid, u, err = s.st.FulfilOrder(ctx, o.ID, nu, paidCents, addon, s.pricingOf(ctx, o))
 		// A taken username (unlikely) gets another try; a taken MAC does not.
 		if !(errors.Is(err, store.ErrConflict) && o.Kind == "line" && o.LineKind != "mag") {
 			break
@@ -726,7 +737,10 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 		if errors.Is(err, store.ErrInsufficientCredits) {
 			msg = "the seller has not enough credits – top up and confirm the order again"
 		}
-		_ = s.st.SetOrderStatus(ctx, o.ID, "failed", "paid, but not delivered: "+msg)
+		if now, e := s.st.OrderByID(ctx, o.ID); e == nil && o.Kind == "renew" && now.UserID == nil {
+			msg = "the line was deleted"
+		}
+		_ = s.st.SetOrderStatus(ctx, o.ID, "failed", notDelivered+msg)
 		s.log.Error("log.billing_fulfil_failed", "order", o.Ref, "error", msg)
 		s.tell(ctx, o, notify.LevelCritical, "notify.order_failed", map[string]string{"order": o.Ref[:8], "what": o.Description, "error": msg})
 		return err
@@ -736,6 +750,13 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 	}
 	if paid.CouponOverLimit {
 		s.log.Warn("log.billing_coupon_over_limit", "order", paid.Ref[:8], "coupon", paid.CouponCode)
+	}
+	for _, note := range strings.Split(paid.DeliveryNote, ",") {
+		if code, cents, _ := strings.Cut(note, ":"); code != "" { // delivered; the seller may want to settle something with the buyer
+			n, _ := strconv.Atoi(cents)
+			s.tell(ctx, paid, notify.LevelWarning, "notify.order_note_"+code, map[string]string{"order": paid.Ref[:8], "what": paid.Description, "line": paid.Username,
+				"amount": FormatAmount(n) + " " + paid.Currency})
+		}
 	}
 	if u != nil && o.Kind == "renew" {
 		_ = s.c.DropUser(ctx, u)
@@ -784,6 +805,9 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		if time.Since(lastReminders) > time.Hour {
 			lastReminders = time.Now()
+			if err := s.closeUnpaidManual(ctx); err != nil && ctx.Err() == nil {
+				s.log.Warn("log.request_failed", "method", "", "path", "unpaid manual orders", "error", err.Error())
+			}
 			s.sendReminders(ctx)
 			s.recoverCheckouts(ctx)
 			if cfg := s.Rewards(ctx); cfg.Enabled && cfg.ExpireDays > 0 {

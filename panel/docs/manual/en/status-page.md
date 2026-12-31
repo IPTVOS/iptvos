@@ -68,7 +68,7 @@ unavailable** counts as available.
 | **Playback** (all servers together) | the servers above | **Outage** when none works, **Partly unavailable** when one has a problem |
 | **Live channels** | channels that should run against those that are down | **Outage** when all are down or no server is up, **Partly unavailable** above a tenth |
 | **Movies and series** (only with a library) | a stream server is up to serve them | **Outage** when none is |
-| **TV guide** (only with guide sources) | every source was read in time (twice its refresh time and an hour) | **Partly unavailable** |
+| **TV guide** (only with guide sources) | the guide of every source still has programmes ahead. A failed import alone does not count, nor does a source of IPTV OS EPG whose trial or subscription has ended | **Partly unavailable** |
 | **Shop** (only when the shop is on) | its payment server (11Pay, when active) answers | **Partly unavailable** |
 
 Components appear by themselves: a new load balancer gets its row with the

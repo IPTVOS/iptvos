@@ -111,7 +111,7 @@ export function SortableList({ items, order, onChange, numberFrom, disabled, hei
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        <div className="w-full sm:w-56"><SearchInput value={q} onChange={setQ} placeholder={t('admin.search')} /></div>
+        <SearchInput value={q} onChange={setQ} placeholder={t('admin.search')} />
         <div className="flex flex-wrap items-center gap-1">
           <Button size="sm" variant="ghost" icon={<ArrowUpToLine />} disabled={disabled || !selected.length} onClick={() => moveTo(selected, 0)} title={t('admin.ord_top')}>{t('admin.ord_top')}</Button>
           <Button size="icon-sm" variant="ghost" icon={<ChevronUp />} disabled={disabled || !selected.length} onClick={() => step(-1)} aria-label={t('admin.move_up')} />

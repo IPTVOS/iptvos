@@ -23,14 +23,21 @@ type StreamEngine interface {
 	Sessions() []streamlink.LiveSession
 	Kick(server uint32, session string) error
 	LiveChannels() map[int64]streamlink.ChannelLive
+	ServersUp() bool // a stream server is connected and reports
 	StartChannel(ctx context.Context, id int64, wait bool) store.StartAttempt
 	RestartChannel(ctx context.Context, id int64) (bool, []streamlink.ControlFailure)
 	StopChannels(ctx context.Context, ids []int64) int
+	Refresh(ctx context.Context) // sends the channels as they are stored now
 	StartsOf(ctx context.Context, id int64) ([]store.StartAttempt, error)
 	FailedStarts(ctx context.Context, since time.Time) ([]store.StartAttempt, error)
 	// PreviewURL: the channel's HLS address on a stream server for the
 	// staff preview (no line, no limit).
 	PreviewURL(ctx context.Context, ip string, ch int64) (string, error)
+	// VODPlayURL: a library title on its stream server (found false: the
+	// panel passes it on).
+	VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip string, itemID, episodeID int64, hls bool) (dest string, limited, found bool, err error)
+	// VODServers: which servers keep files, and their disks.
+	VODServers() []streamlink.VODServerView
 }
 
 // SetStreamEngine plugs in the stream engine.

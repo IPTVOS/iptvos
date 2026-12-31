@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
@@ -50,12 +51,15 @@ func (h *Handler) registerLines(mux *http.ServeMux) {
 	for _, base := range []string{"/api/admin/lines", "/api/admin/users"} {
 		mux.HandleFunc("GET "+base, h.guard.ProtectAny(h.listLines))
 		mux.HandleFunc("POST "+base, h.guard.ProtectAny(h.createLine))
+		mux.HandleFunc("GET "+base+"/{id}", h.guard.ProtectAny(h.getLine))
 		mux.HandleFunc("PATCH "+base+"/{id}", h.guard.ProtectAny(h.updateLine))
 		mux.HandleFunc("DELETE "+base+"/{id}", h.guard.ProtectAny(h.deleteLine))
 		mux.HandleFunc("GET "+base+"/{id}/refund", h.guard.ProtectAny(h.lineRefund))
 	}
 	mux.HandleFunc("GET /api/admin/lines/username", h.guard.ProtectAny(h.lineUsername))
 	mux.HandleFunc("POST /api/admin/lines/{id}/extend", h.guard.ProtectAny(h.extendLine))
+	mux.HandleFunc("POST /api/admin/lines/{id}/package", h.guard.ProtectAny(h.changeLinePackage))
+	mux.HandleFunc("POST /api/admin/lines/quote", h.guard.ProtectAny(h.quoteLines))
 	mux.HandleFunc("POST /api/admin/lines/bulk", h.guard.ProtectAny(h.bulkLines))
 	mux.HandleFunc("POST /api/admin/lines/bulk/jobs", h.guard.ProtectAny(h.bulkJob("lines", h.bulkLines)))
 	mux.HandleFunc("GET /api/admin/lines/bulk/jobs", h.guard.ProtectAny(h.bulkJobsOf("lines")))
@@ -120,14 +124,14 @@ type lineView struct {
 	Paused bool `json:"paused,omitempty"`
 }
 
-func (h *Handler) view(r *http.Request, u *store.User, bouquets map[int64][]int) lineView {
-	ids := bouquets[u.ID]
+// view shows a line with its bouquets and open connections.
+func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 	if ids == nil {
 		ids = []int{}
 	}
 	return lineView{
 		ID: u.ID, Username: u.Username, Status: u.Status, ExpDate: u.ExpDate,
-		MaxConnections: u.MaxConnections, ActiveConnections: h.auth.ActiveConnections(r.Context(), u.ID),
+		MaxConnections: u.MaxConnections, ActiveConnections: active,
 		LangPreference: u.LangPreference, IsTrial: u.IsTrial, CreatedAt: u.CreatedAt, BouquetIDs: ids,
 		OwnerID: u.OwnerID, PackageID: u.PackageID, RestreamPackageID: u.RestreamPackageID, Notes: u.Notes, HasPassword: u.PasswordEnc != nil,
 		AdultMode: u.AdultMode, AdultPinSet: u.AdultPinHash != "",
@@ -140,8 +144,8 @@ func (h *Handler) view(r *http.Request, u *store.User, bouquets map[int64][]int)
 }
 
 func (h *Handler) viewOne(r *http.Request, u *store.User) lineView {
-	m, _ := h.st.UserBouquets(r.Context())
-	v := h.view(r, u, m)
+	ids, _ := h.st.LineBouquetIDs(r.Context(), u.ID)
+	v := h.view(u, ids, h.auth.ActiveConnections(r.Context(), u.ID))
 	if principal(r).IsStaff() {
 		an, _ := h.st.LineAdminNotes(r.Context(), []int64{u.ID})
 		n := an[u.ID]
@@ -228,6 +232,7 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	active := h.activeCounts(r.Context())
 	out := make([]lineView, 0, len(users))
 	spreads := h.sharingSpreads(r.Context())
 	var adminNotes, vodModes map[int64]string // the team's notes, the VOD modes: staff only
@@ -242,7 +247,7 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for i := range users {
-		v := h.view(r, &users[i], bouquets)
+		v := h.view(&users[i], bouquets[users[i].ID], active[users[i].ID])
 		if adminNotes != nil {
 			n := adminNotes[users[i].ID]
 			v.AdminNotes = &n
@@ -263,6 +268,25 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 		out = append(out, v)
 	}
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+// getLine is one line as in the list (GET /api/admin/lines/{id}).
+func (h *Handler) getLine(w http.ResponseWriter, r *http.Request) {
+	u, _, ok := h.scopedLine(w, r)
+	if !ok {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, h.viewOne(r, u))
+}
+
+// activeCounts are the open connections of every line that has any, read
+// together (a list asks once, not once per line).
+func (h *Handler) activeCounts(ctx context.Context) map[int64]int {
+	m, err := h.auth.AllActiveConnections(ctx)
+	if err != nil {
+		h.log.Warn("log.request_failed", "method", "", "path", "connections", "error", err.Error())
+	}
+	return m
 }
 
 // sharingSpreads returns the lines over the account sharing limits.
@@ -371,11 +395,7 @@ func packageBouquetChoice(pkg, chosen []int) ([]int, int, string) {
 	return out, 0, ""
 }
 
-func validLinePassword(pw string) bool {
-	return len(pw) >= 4 && len(pw) <= 72 && !strings.ContainsAny(pw, "/?#& ")
-}
-
-const linePasswordRule = "password must be 4-72 characters and must not contain / ? # & or spaces"
+const linePasswordRule = "password must be 4-72 characters (letters such as ü count as two) and must not contain / ? # & or spaces"
 
 // chargeFor is what the acting reseller account pays for a line of pkg: its
 // price (set by the account above it, else the package's credits; K-245).
@@ -425,6 +445,10 @@ func (h *Handler) loadPackage(w http.ResponseWriter, r *http.Request, id *int, p
 func (h *Handler) failCredits(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, store.ErrInsufficientCredits) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.insufficient_credits")
+		return
+	}
+	if errors.Is(err, store.ErrNeverExpires) {
+		httpx.Error(w, r, h.b, http.StatusConflict, errNeverExpires)
 		return
 	}
 	h.fail(w, r, err)
@@ -506,7 +530,7 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "username must match "+lineNameRe.String())
 		return
 	}
-	if !validLinePassword(in.Password) {
+	if !auth.ValidLinePassword(in.Password) {
 		h.badRequest(w, r, linePasswordRule)
 		return
 	}
@@ -802,7 +826,7 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 		patch.ExternalRef = &ref
 	}
 	if in.Password != nil {
-		if !validLinePassword(*in.Password) {
+		if !auth.ValidLinePassword(*in.Password) {
 			h.badRequest(w, r, linePasswordRule)
 			return
 		}
@@ -968,6 +992,18 @@ func (h *Handler) deleteLine(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]credit.Amount{"refunded": refunded})
 }
 
+// errNeverExpires: a line without an end date is not extended.
+const errNeverExpires = "error.line_never_expires"
+
+// extendedLine is the line after a renewal and the credits it cost.
+type extendedLine struct {
+	lineView
+	Charged credit.Amount `json:"charged"`
+}
+
+// extendLine adds the days of a package (staff and unlimited plans: any
+// number of days). A bigger package applies at once: besides its price it
+// costs the difference for the time the line still has (store.Renewal).
 func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	u0, _, ok := h.scopedLine(w, r)
 	if !ok {
@@ -1029,7 +1065,11 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	ld := webhooks.LineData(u)
 	ld["days"] = days
 	h.hooks.Publish(r.Context(), "line.extended", u.OwnerID, ld)
-	httpx.JSON(w, http.StatusOK, h.viewOne(r, u))
+	out := extendedLine{lineView: h.viewOne(r, u)}
+	if charge != nil {
+		out.Charged = charge.Credits
+	}
+	httpx.JSON(w, http.StatusOK, out)
 }
 
 // lineAccess returns the data a customer needs: M3U links and Xtream login,
@@ -1118,7 +1158,7 @@ func (h *Handler) rotatePortalToken(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.log.Info("log.portal_token_rotated", "user", u.Username)
-	httpx.JSON(w, http.StatusOK, map[string]any{"portal": store.PortalURL(base, tok), "token": tok})
+	httpx.JSON(w, http.StatusOK, map[string]any{"portal": store.PortalURL(h.set.Get().MagPortalBase(base), tok), "token": tok})
 }
 
 // lineBase is the panel address the line's customer uses: the owner's DNS
@@ -1244,7 +1284,7 @@ func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
 		h.badRequest(w, r, "translations: too long")
 		return
 	}
-	if (in.Badge != nil && len(*in.Badge) > 40) || (in.Tagline != nil && len(*in.Tagline) > 160) || (in.CompareCents != nil && (*in.CompareCents < 0 || *in.CompareCents > 1_000_000)) {
+	if (in.Badge != nil && utf8.RuneCountInString(*in.Badge) > 40) || (in.Tagline != nil && utf8.RuneCountInString(*in.Tagline) > 160) || (in.CompareCents != nil && (*in.CompareCents < 0 || *in.CompareCents > 1_000_000)) {
 		h.badRequest(w, r, "badge: at most 40 characters, tagline 160, compare price 0-10000")
 		return
 	}
@@ -1252,7 +1292,7 @@ func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
 		h.badRequest(w, r, "a package is for first orders or for renewals, not both")
 		return
 	}
-	if in.Features != nil && len(*in.Features) > 2000 {
+	if in.Features != nil && utf8.RuneCountInString(*in.Features) > 2000 {
 		h.badRequest(w, r, "features: max 2000 characters")
 		return
 	}
@@ -1392,6 +1432,7 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	if p.Admin != nil {
 		d.Credits = p.Admin.Credits
 	}
+	open := h.activeCounts(r.Context())
 	soon := time.Now().Add(7 * 24 * time.Hour)
 	for i := range users {
 		u := &users[i]
@@ -1402,9 +1443,7 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		switch err := auth.CheckAccount(u); {
 		case err == nil:
 			d.Active++
-			if n := h.auth.ActiveConnections(r.Context(), u.ID); n > 0 {
-				d.Online += n
-			}
+			d.Online += open[u.ID]
 			if u.ExpDate != nil && u.ExpDate.Before(soon) {
 				d.Expiring = append(d.Expiring, expiringLine{u.ID, u.Username, *u.ExpDate})
 			}

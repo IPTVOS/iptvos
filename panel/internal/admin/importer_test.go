@@ -284,12 +284,12 @@ func TestPlanImport(t *testing.T) {
 	h := importTarget{ref: store.CategoryRef{Name: "H", Type: "live"}}
 	targets := map[gkey]importTarget{{"G", "live"}: g, {"H", "live"}: h}
 	edits := map[int]resolvedEdit{
-		0: {name: ptr("A renamed"), category: &store.CategoryRef{Name: "News", Type: "live"}},
+		0: {name: ptr("A renamed"), tvg: ptr("typed.de"), category: &store.CategoryRef{Name: "News", Type: "live"}},
 		2: {logo: ptr("http://l/c")},
 		6: {action: actUpdate}, // second update of channel 11: skipped
 	}
 	p := planImport(entries, matches, targets, edits, map[string]bool{}, true)
-	if len(p.create) != 2 || p.create[0].Name != "A renamed" || p.create[0].Group != "News" || p.create[1].Name != "D" || p.create[1].Group != "Target" {
+	if len(p.create) != 2 || p.create[0].Name != "A renamed" || p.create[0].Group != "News" || !p.create[0].TvgIDTyped || p.create[1].TvgIDTyped || p.create[1].Name != "D" || p.create[1].Group != "Target" {
 		t.Fatalf("create: %+v", p.create)
 	}
 	if d := p.create[1].Delivery; d == nil || d.ServerIDs[0] != 4 || d.ArchiveDays != 2 {
@@ -309,6 +309,34 @@ func TestPlanImport(t *testing.T) {
 	}
 	if refs := p.refs[gkey{"G", "live"}]; len(refs) != 2 {
 		t.Errorf("refs: %+v", refs)
+	}
+
+	// nothing else is set on the existing channel unless the import says so; an
+	// EPG id typed in the review replaces its own, the playlist's empty one never
+	g.set = updateSets{servers: true, archive: true, epg: true}
+	targets[gkey{"G", "live"}] = g
+	u = planImport(entries, matches, targets, edits, map[string]bool{}, true).updates[0]
+	if !u.SetServers || !u.SetArchive || !u.SetTvgID {
+		t.Errorf("an update that sets all: %+v", u)
+	}
+	g.set = updateSets{epg: true}
+	targets[gkey{"G", "live"}] = g
+	u = planImport(entries, matches, targets, map[int]resolvedEdit{2: {action: actSkip}, 6: {action: actUpdate}}, map[string]bool{}, true).updates[0]
+	if u.SetServers || u.SetArchive || u.SetTvgID {
+		t.Errorf("an entry without an EPG id: %+v", u)
+	}
+	g.set = updateSets{}
+	targets[gkey{"G", "live"}] = g
+	u = planImport(entries, matches, targets, map[int]resolvedEdit{2: {tvg: ptr("typed.de")}}, map[string]bool{}, true).updates[0]
+	if !u.SetTvgID || u.TvgID != "typed.de" {
+		t.Errorf("a typed EPG id: %+v", u)
+	}
+	// as backups: every match of the channel, not the source it plays already
+	g.duplicates = actBackup
+	targets[gkey{"G", "live"}] = g
+	p = planImport(entries, matches, targets, nil, map[string]bool{}, true)
+	if len(p.backups) != 2 || p.backups[0] != (store.ImportBackup{ID: 11, URL: "http://c"}) || p.backups[1].URL != "http://f" || len(p.updates) != 0 || len(p.create) != 2 || p.skipped != 2 {
+		t.Errorf("as backups: %+v updates %d create %d skipped %d", p.backups, len(p.updates), len(p.create), p.skipped)
 	}
 
 	// bulk action for the group's duplicates, an explicit skip and an exclude
@@ -483,5 +511,38 @@ func TestPlanStreamSeries(t *testing.T) {
 	}
 	if only := planStreamSeries(streams, map[int64]bool{2: true}, nil, nil); only.episodes != 1 || len(only.series) != 1 {
 		t.Errorf("ids: %+v", only)
+	}
+}
+
+// TestImportBackupsOfOtherCountries: "Newsline" of three countries matches a
+// channel named without one: the group's "Add all as backup sources" takes
+// the first country's entries only; the others wait for a choice of their own.
+func TestImportBackupsOfOtherCountries(t *testing.T) {
+	var entries []store.ImportEntry
+	for i, n := range []string{"DE: Newsline", "UK: Newsline", "FR: Newsline HD", "DE: Newsline HD", "Newsline", "UK: Owned", "DE: Owned"} {
+		entries = append(entries, store.ImportEntry{Name: n, Group: "G", Type: "live", URL: fmt.Sprintf("http://p.example/%d", i)})
+	}
+	entries[5].TvgID, entries[6].TvgID = "owned", "owned"
+	existing := []store.Stream{{ID: 1, Name: "Newsline", StreamType: "live", SourceURL: "http://old.example/1"},
+		{ID: 2, Name: "DE: Owned", StreamType: "live", SourceURL: "http://old.example/2", EPGChannelID: "owned"}}
+	matches := matchExisting(entries, existing, 0)
+	for i, want := range []bool{false, true, true, false, false, true, false} {
+		if matches[i] == nil || matches[i].OtherCountry != want {
+			t.Errorf("%s: %+v, other country %v", entries[i].Name, matches[i], want)
+		}
+	}
+	targets := map[gkey]importTarget{{"G", "live"}: {ref: store.CategoryRef{Name: "G", Type: "live"}, duplicates: actBackup}}
+	urls := func(p importPlan) (out string) {
+		for _, b := range p.backups {
+			out += b.URL[len(b.URL)-1:]
+		}
+		return out
+	}
+	p := planImport(entries, matches, targets, nil, nil, true)
+	if urls(p) != "0346" || p.skipped != 3 || len(p.create) != 0 {
+		t.Errorf("backups %s, skipped %d, created %d", urls(p), p.skipped, len(p.create))
+	}
+	if p = planImport(entries, matches, targets, map[int]resolvedEdit{1: {action: actBackup}}, nil, true); urls(p) != "01346" || p.skipped != 2 {
+		t.Errorf("one chosen: backups %s, skipped %d", urls(p), p.skipped)
 	}
 }

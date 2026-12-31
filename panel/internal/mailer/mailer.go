@@ -8,12 +8,14 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"mime"
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -40,7 +42,12 @@ type Config struct {
 type Mailer struct {
 	cfg   atomic.Pointer[Config]
 	hooks atomic.Pointer[Hooks]
+	watch atomic.Pointer[func(msg Message, err error)]
 }
+
+// Watch learns how each message went (err nil: the mail server took it). A
+// message the Before hook refused was not tried and is not told.
+func (m *Mailer) Watch(f func(msg Message, err error)) { m.watch.Store(&f) }
 
 // Hooks: Before may refuse a message (an address on the suppression list);
 // After learns each message sent and the provider's id for it (a log the
@@ -147,7 +154,7 @@ func (msg Message) clean() Message {
 func (m *Mailer) SendID(ctx context.Context, msg Message) (string, error) {
 	msg = msg.clean()
 	if err := m.before(ctx, msg); err != nil {
-		return "", err
+		return "", fail(FailRecipient, err)
 	}
 	cfg := m.Config()
 	var id string
@@ -163,12 +170,15 @@ func (m *Mailer) SendID(ctx context.Context, msg Message) (string, error) {
 	if err == nil {
 		m.after(ctx, msg, id)
 	}
+	if w := m.watch.Load(); w != nil {
+		(*w)(msg, err)
+	}
 	return id, err
 }
 
 // SendWith sends one message with the given configuration (also used to test
 // settings before they are saved).
-func SendWith(ctx context.Context, cfg Config, msg Message) error {
+func SendWith(ctx context.Context, cfg Config, msg Message) (err error) {
 	msg = msg.clean()
 	if cfg.Provider == "resend" {
 		return sendResend(ctx, cfg, msg)
@@ -177,6 +187,13 @@ func SendWith(ctx context.Context, cfg Config, msg Message) error {
 		_, err := sendPlunkID(ctx, cfg, msg, "")
 		return err
 	}
+	greeted := false // the server takes mail from the panel: what fails before is not about the message
+	defer func() {
+		var known *failure
+		if err != nil && !greeted && !errors.As(err, &known) {
+			err = fail(FailServer, err)
+		}
+	}()
 	if cfg.Port == 0 {
 		cfg.Port = 587
 	}
@@ -186,7 +203,7 @@ func SendWith(ctx context.Context, cfg Config, msg Message) error {
 	}
 	to, err := mail.ParseAddress(msg.To)
 	if err != nil {
-		return err
+		return fail(FailRecipient, err)
 	}
 	if msg.FromName != "" {
 		from = &mail.Address{Name: msg.FromName, Address: from.Address}
@@ -214,7 +231,7 @@ func SendWith(ctx context.Context, cfg Config, msg Message) error {
 
 	if cfg.TLS == "" || cfg.TLS == "starttls" {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return fmt.Errorf("SMTP server %s does not offer STARTTLS (encryption \"none\" is only for local test servers)", cfg.Host)
+			return noTLS(cfg.Host)
 		}
 		if err := c.StartTLS(&tls.Config{ServerName: cfg.Host}); err != nil {
 			return err
@@ -228,20 +245,26 @@ func SendWith(ctx context.Context, cfg Config, msg Message) error {
 	if err := c.Mail(from.Address); err != nil {
 		return err
 	}
+	greeted = true
 	if err := c.Rcpt(to.Address); err != nil {
-		return err
+		return rcptFailure(err)
 	}
 	w, err := c.Data()
 	if err != nil {
-		return err
+		return replyFailure(err)
 	}
 	if _, err := w.Write(body); err != nil {
-		return err
+		return fail(FailServer, err) // cut off before the end of the text: not taken
 	}
 	if err := w.Close(); err != nil {
-		return err
+		var refused *textproto.Error
+		if errors.As(err, &refused) || c.Text.W.Flush() != nil { // the end of the text did not go out
+			return replyFailure(err)
+		}
+		return fail(FailUnclear, err)
 	}
-	return c.Quit()
+	_ = c.Quit() // the server has taken the message
+	return nil
 }
 
 func build(from, to *mail.Address, msg Message) []byte {

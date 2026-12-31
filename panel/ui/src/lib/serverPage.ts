@@ -209,8 +209,14 @@ export const issueFixKey = (i: Pick<ServerIssue, 'kind'>, role: string): string 
 /** The errors a row's attention mark names: all but "away" (the state's dot and word say it). */
 export const markIssues = (s: Pick<ListServer, 'issues'>) => serverIssues(s).filter((i) => i.kind !== 'away');
 
-/** Whether a server needs a look: a load or version reason (attentionOf) or an error of its own. */
-export const needsLook = (s: ListServer) => attentionOf(s).length > 0 || markIssues(s).length > 0;
+/**
+ * Whether a server needs a look, as the dashboard's problem list sees it: a load or version reason (attentionOf), an
+ * error of its own, not connected, or the panel's own server without its agent (a server just added only waits).
+ */
+export const needsLook = (s: ListServer) => {
+  const st = serverState(s);
+  return attentionOf(s).length > 0 || markIssues(s).length > 0 || st === 'away' || (st === 'waiting' && s.role === 'main');
+};
 
 /** Days until a certificate ends (null: none). */
 export function certDaysLeft(c: Pick<CertView, 'not_after'> | null | undefined, now = Date.now()): number | null {
@@ -245,7 +251,7 @@ export function attentionOf(s: ListServer): Attention[] {
   return out;
 }
 
-/** The list's filter: all, online (connected), attention (needs a look: a load, its version or an error), offline (away, waiting, cancelled). */
+/** The list's filter: all, online (connected), attention (needsLook), offline (away, waiting, cancelled). */
 export type ServerFilter = 'all' | 'online' | 'attention' | 'offline';
 
 export function serverFilter(s: ListServer, f: ServerFilter): boolean {
@@ -295,8 +301,8 @@ export function serverTotals(list: ListServer[]) {
       viewers += s.viewers;
       sending += sendingBps(s);
       capacity += nicSpeed(s).mbps * 1e6;
-      if (needsLook(s)) attention++;
-    } else if (markIssues(s).length) attention++;
+    }
+    if (needsLook(s)) attention++;
   }
   return { total: list.length, online, viewers, sending, capacity, attention };
 }

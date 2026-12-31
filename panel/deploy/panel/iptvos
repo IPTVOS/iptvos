@@ -28,6 +28,10 @@ DUMPS="$DATA/backups"          # pre-update database dumps (root only)
 PUBKEY="$APP/release-signing.pub"
 KEEP_RELEASES=3
 KEEP_DUMPS=2
+# MB a dump leaves free on the data disk: the size of the database (it shares
+# the disk and stops without room), within these limits (as internal/backup)
+RESERVE_MIN=256
+RESERVE_MAX=1024
 DEFAULT_BASE=https://github.com/IPTVOS/iptvos/releases
 # With the release token (a private repository, rel_get below) the panel
 # cannot read the channel itself: the host reads it for the panel into
@@ -461,8 +465,9 @@ installs_hold() {
   mkfifo "$d/in" "$d/out" || { rm -rf "$d"; return 1; }
   # root opens both pipes (a directory only root reads); the holder gets them
   # as its input and output and never sees a path
-  # 8>&-: the agent lock (agent_lock) stays with root, not with the service user
-  as_svc flock -n -x "$INSTALLS_LOCK" sh -c 'echo held; read -r _ || true' < "$d/in" > "$d/out" 2>/dev/null 8>&- &
+  # 8>&- 9>&-: the locks of the agent (agent_lock) and of an update (update_begin)
+  # stay with root, not with the service user
+  as_svc flock -n -x "$INSTALLS_LOCK" sh -c 'echo held; read -r _ || true' < "$d/in" > "$d/out" 2>/dev/null 8>&- 9>&- &
   INSTALLS_HOLDER=$!
   exec {INSTALLS_TO}> "$d/in"
   exec {INSTALLS_FROM}< "$d/out"
@@ -939,7 +944,7 @@ if [ "${IPTVOS_LIB_ONLY:-}" = 1 ]; then return 0 2>/dev/null || exit 0; fi
 unit_of() {
   case "$1" in
     db) echo iptvos-db ;; cache) echo iptvos-cache ;; core|panel) echo iptvos-core ;;
-    agent) echo iptvos-agent ;; caddy|web) echo iptvos-web ;;
+    agent|stream) echo iptvos-agent ;; caddy|web) echo iptvos-web ;;
     *) die "unknown service: $1 (db, cache, core, agent, caddy)" ;;
   esac
 }
@@ -952,7 +957,38 @@ health() {
   if ! systemctl is-active -q "$u"; then systemctl is-enabled -q "$u" 2>/dev/null && echo stopped || echo off; return; fi
   if [ "$1" = core ]; then core_healthy && echo healthy || echo starting; else echo running; fi
 }
-wait_healthy() { for _ in $(seq 1 "$HEALTH_TRIES"); do core_healthy && return 0; sleep 2; done; return 1; }
+# wait_healthy: until the panel answers, at most HEALTH_TRIES times. A new
+# release first changes the database (migrations) and answers after that: while
+# a statement of the panel runs there, and does not merely wait for a lock, no
+# try is used, for at most two hours. A panel that ends in the middle and
+# starts anew uses a third.
+MIGRATE_MAX="${IPTVOS_MIGRATE_MAX:-7200}"
+wait_healthy() {
+  local left="$HEALTH_TRIES" pid last="" told=0 start=$SECONDS
+  while [ "$left" -gt 0 ]; do
+    core_healthy && return 0
+    if db_works; then
+      [ $((SECONDS - start)) -lt "$MIGRATE_MAX" ] || { warn "the panel changes its database for longer than $((MIGRATE_MAX / 60)) minutes: not waiting any more"; return 1; }
+      [ "$told" = 1 ] || say "The panel changes its database: waiting for it" >&2
+      told=1
+      pid="$(systemctl show -p MainPID --value iptvos-core 2>/dev/null || true)"
+      if [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then
+        [ -z "$last" ] || [ "$last" = "$pid" ] || left=$((left - (HEALTH_TRIES + 2) / 3))
+        last="$pid"
+      fi
+    else
+      left=$((left - 1))
+    fi
+    sleep 2
+  done
+  return 1
+}
+# (the panel names its sessions iptv-core, before 2.0.4 not at all; psql and pg_dump name theirs)
+db_works() {
+  local n
+  n="$(pg psql -d iptv -qtAc "SELECT count(*) FROM pg_stat_activity WHERE datname = 'iptv' AND usename IN ('iptvos_app', 'iptv') AND application_name IN ('iptv-core', '') AND pid <> pg_backend_pid() AND state = 'active' AND wait_event_type IS DISTINCT FROM 'Lock'" 2>/dev/null || true)"
+  [[ "$n" =~ ^[1-9][0-9]*$ ]]
+}
 
 cmd_up() {
   need_root up
@@ -962,7 +998,19 @@ cmd_up() {
   for s in $(services); do systemctl enable -q "$(unit_of "$s")"; done
   # shellcheck disable=SC2046
   systemctl start $(units_of $(services))
+  # one that ran already may still run the program of before (an update that
+  # was interrupted before its restart, then the installer)
+  if runs_other iptvos-core "$CUR/bin/iptv-core"; then systemctl restart iptvos-core; fi
+  if runs_other iptvos-web "$CUR/bin/caddy"; then systemctl restart iptvos-web; fi
 }
+# exe_of UNIT: the program its main process runs (also one that was replaced or deleted since)
+exe_of() {
+  local pid; pid="$(systemctl show -p MainPID --value "$1" 2>/dev/null || true)"
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] && [ -e "/proc/$pid/exe" ] && echo "/proc/$pid/exe"
+}
+# runs UNIT FILE: it runs FILE; runs_other: it runs something else (neither: not known)
+runs() { local e; e="$(exe_of "$1")" && cmp -s "$e" "$2"; }
+runs_other() { local e; e="$(exe_of "$1")" && ! cmp -s "$e" "$2"; }
 
 # ---- generated files ------------------------------------------------------------------
 # render: configs and systemd units from .env and the current release.
@@ -1116,6 +1164,8 @@ KillSignal=SIGINT
 TimeoutStartSec=infinity
 TimeoutStopSec=120
 LimitNOFILE=65536
+Restart=always
+RestartSec=3
 OOMScoreAdjust=-900
 
 [Install]
@@ -1352,18 +1402,25 @@ address_changed() {
   agent_unlock
 }
 
+# WORKERS_NEW: from before the new workers are put in place until the agent drained
+WORKERS_NEW="$APP/agent-workers.new"
 agent_bins_sync() {
   local rel="$CUR" changed_agent=0 changed_worker=0
-  same_file "$rel/bin/iptv-agent" "$BIN/iptv-agent" || changed_agent=1
-  if [ -x "$rel/bin/iptv-worker" ]; then same_file "$rel/bin/iptv-worker" "$BIN/iptv-worker" || changed_worker=1; fi
+  # (a run that was cut off in the middle: the program is there, the agent of before still runs)
+  same_file "$rel/bin/iptv-agent" "$BIN/iptv-agent" && ! runs_other iptvos-agent "$BIN/iptv-agent" || changed_agent=1
+  if [ -x "$rel/bin/iptv-worker" ]; then
+    same_file "$rel/bin/iptv-worker" "$BIN/iptv-worker" && [ ! -f "$WORKERS_NEW" ] || changed_worker=1
+  fi
   if [ "$changed_agent" = 0 ] && [ "$changed_worker" = 0 ]; then return 0; fi
   if ! systemctl is-active -q iptvos-agent; then
     install_agent_bins
+    rm -f "$WORKERS_NEW"
     return 0
   fi
   if [ "$changed_agent" = 1 ]; then
     say "Stream agent: handing over to the new program (viewers stay connected)"
-    cp -p "$BIN/iptv-agent" "$BIN/iptv-agent.old"
+    # (what a run that was cut off kept is the program that still runs)
+    same_file "$rel/bin/iptv-agent" "$BIN/iptv-agent" && [ -f "$BIN/iptv-agent.old" ] || cp -p "$BIN/iptv-agent" "$BIN/iptv-agent.old"
     put_bin "$rel/bin/iptv-agent" iptv-agent
     if ! runuser -u iptvos -- "$BIN/iptv-agent" upgrade -config "$AGENT_CONF"; then
       mv -f "$BIN/iptv-agent.old" "$BIN/iptv-agent"
@@ -1375,9 +1432,10 @@ agent_bins_sync() {
   fi
   if [ "$changed_worker" = 1 ]; then
     say "Stream agent: new source workers (draining, at most about 2 minutes)"
+    : > "$WORKERS_NEW"
     put_bin "$rel/bin/iptv-worker" iptv-worker
-    runuser -u iptvos -- "$BIN/iptv-agent" drain -config "$AGENT_CONF" -then restart \
-      || warn "the drain did not finish – the new workers start with the next agent restart"
+    if runuser -u iptvos -- "$BIN/iptv-agent" drain -config "$AGENT_CONF" -then restart; then rm -f "$WORKERS_NEW"
+    else warn "the drain did not finish – the new workers start with the next agent restart, or with: sudo iptvos agent-sync"; fi
   fi
 }
 
@@ -1504,6 +1562,15 @@ fetch_release() { # VERSION DIR
   verify_pkg "$d" "$(pkg_name "$v")"
 }
 # ---- the release token (a private repository) ----------------------------------------------
+# apt_jq: installs jq. Ubuntu's own updates may hold apt's locks: waited for, at
+# most 5 minutes (DPkg::Lock::Timeout waits for dpkg's own locks only).
+apt_jq() {
+  local out start=$SECONDS
+  while ! out="$(LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends jq 2>&1)"; do
+    { grep -q 'Could not get lock' <<< "$out" && [ $((SECONDS - start)) -lt 300 ]; } || return 1
+    sleep 10
+  done
+}
 # release-token set <file> | clear | status. The token (a fine-grained GitHub
 # token, Contents: read on the repository) is kept in $RELEASE_TOKEN, root
 # only; it is read from a file, never from the command line, and never
@@ -1518,9 +1585,7 @@ cmd_release_token() {
       [ -n "$f" ] || die "usage: iptvos release-token set <file> (a file holding the token only; delete it afterwards)"
       { [ -f "$f" ] && [ -r "$f" ]; } || die "cannot read $f"
       rel_token_ok "$f" || die "$f does not hold one GitHub token (github_pat_… or ghp_…)"
-      if ! command -v jq >/dev/null; then
-        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends jq >/dev/null 2>&1 || die "jq is needed: apt-get install jq"
-      fi
+      command -v jq >/dev/null || apt_jq || die "jq is needed: apt-get install jq"
       rel_token_put "$f"
       say "The release token is kept in $RELEASE_TOKEN (root only). You can delete $f now."
       release_token_test || true
@@ -1678,7 +1743,6 @@ release_prune() {
   done
 }
 
-# pre_update_dump OLD: the database as it is before the new panel migrates it
 # module_helper ARGS…: iptv-core module-package as the panel's user with the
 # panel's settings (its account link and entitlement are the panel's files,
 # the secrets stay in the environment files and out of the command line)
@@ -1721,14 +1785,134 @@ fetch_modules_release() {
   as_svc rm -rf -- "$sd"
   verify_pkg "$d" "$name"
 }
+# pre_update_dump OLD NEED: the database as it is before the new panel migrates
+# it. NEED: MB the update itself still writes to $APP. Never the last of the
+# disk: without room, old dumps and old automatic backups go first (when that
+# is enough), never the newest of each and never a backup made by hand.
+free_mb() { df -Pm "$DUMPS" | awk 'NR == 2 { print $4 }'; }
+spare_files() { # the dumps, then the automatic backups, each oldest first, without the newest: "bytes path"
+  # shellcheck disable=SC2012 # plain names we wrote ourselves
+  ls -1tr "$DUMPS"/pre-update-*.dump 2>/dev/null | head -n -1 | while read -r f; do stat -c '%s %n' "$f"; done
+  # (their names begin with the time; on another disk they make no room here)
+  [ "$(stat -Lc %d "$DATA/core/backups" 2>/dev/null)" = "$(stat -Lc %d "$DUMPS")" ] || return 0
+  as_svc find "$DATA/core/backups/" -maxdepth 1 -type f -name 'iptvos-*-auto.iptvos-backup' -printf '%s %p\n' 2>/dev/null | sort -k2 | head -n -1 || true
+}
 pre_update_dump() {
-  local f
+  local f free db last reserve spare size kept="nothing was changed"
   install -d -m 700 "$DUMPS"
+  db="$(pg psql -d iptv -qtAc "SELECT pg_database_size('iptv') / 1048576" 2>/dev/null || true)"
+  [[ "$db" =~ ^[0-9]+$ ]] || db="$RESERVE_MAX"
+  reserve="$db"
+  [ "$reserve" -le "$RESERVE_MAX" ] || reserve="$RESERVE_MAX"
+  # (dumps on a disk of their own: the database does not need its room)
+  if [ "$reserve" -lt "$RESERVE_MIN" ] || [ "$(stat -Lc %d "$DUMPS")" != "$(stat -Lc %d "$DATA/db")" ]; then reserve="$RESERVE_MIN"; fi
+  [ "$(stat -Lc %d "$DUMPS")" != "$(stat -Lc %d "$APP")" ] || reserve=$((reserve + $2))
+  # about what the dump takes: as much as the last one, without one a quarter of the database
+  # shellcheck disable=SC2012
+  last="$(ls -1t "$DUMPS"/pre-update-*.dump 2>/dev/null | head -1 || true)"
+  if [ -n "$last" ]; then last=$(($(stat -c %s "$last") / 1048576)); else last=$((db / 4)); fi
+  free="$(free_mb)"
+  spare="$(spare_files)"
+  if [ "$free" -le $((reserve + last)) ] && [ $((free + $(awk '{ n += $1 } END { print int(n / 1048576) }' <<< "$spare"))) -gt $((reserve + last)) ]; then
+    while read -r size f && [ "$free" -le $((reserve + last)) ]; do
+      say "Making room for the dump: deleting $f ($((size / 1048576)) MB)"
+      case "$f" in "$DUMPS"/*) rm -f -- "$f" ;; *) as_svc rm -f -- "$f" ;; esac
+      kept="old backups were deleted for room (above), the panel was not changed"
+      free="$(free_mb)"
+    done <<< "$spare"
+  fi
+  [ "$free" -gt "$reserve" ] || die "only $free MB are free on the disk of $DUMPS: an update needs more than $reserve MB – delete old backups (panel: Maintenance › Backups) or enlarge the disk; $kept"
   f="$DUMPS/pre-update-$1-$(date -u +%Y%m%dT%H%M%SZ).dump"
   say "Database dump before the update: $f"
-  ( umask 077; pg pg_dump -Fc -d iptv -f "$f" ) || { rm -f "$f"; die "the database dump before the update failed – nothing was changed"; }
+  ( umask 077; ulimit -f $(((free - reserve) * 1024)); pg pg_dump -Fc -d iptv -f "$f" ) ||
+    { rm -f "$f"; die "the database dump before the update failed ($free MB were free on the disk of $DUMPS, $reserve MB of them stay free) – $kept"; }
   # shellcheck disable=SC2012 # plain names we wrote ourselves
   ls -1t "$DUMPS"/pre-update-*.dump 2>/dev/null | tail -n +$((KEEP_DUMPS + 1)) | while read -r old; do rm -f "$old"; done
+}
+
+# one_at_a_time: an update, a restore or the installer (the panel's job against
+# the command). The lock is held until this command ends; a command that one of
+# them runs (the hand-over, the installer's) comes with it as fd 9.
+one_at_a_time() {
+  [ "$(readlink /proc/self/fd/9 2>/dev/null)" = "$(readlink -f "$APP")/update.lock" ] || exec 9> "$APP/update.lock"
+  flock -n 9 || die "another update, restore or installation runs on this server – wait for it to end, then try again"
+}
+# update_begin: the lock, and the folders of updates that were killed go
+update_begin() {
+  one_at_a_time
+  install -d -m 755 "$DIST"
+  find "$APP" "$DIST" -mindepth 1 -maxdepth 1 -type d \( -name '.update.*' -o -name '.keep.*' -o -name '.old.*' \) -mmin +60 -exec rm -rf -- {} +
+  rm -rf "$APP"/releases/*.new   # copies that were not finished
+}
+
+# From just before the switch until the last step of an update, PENDING (root
+# only) names the folder of the release that ran before: what an interrupted
+# update goes back to when the new release does not come up.
+PENDING="$APP/update.pending"
+release_before() {
+  local d; d="$(cat "$PENDING" 2>/dev/null || true)"
+  [ -n "$d" ] && [ -x "$d/bin/iptv-core" ] && echo "$d"
+}
+go_back_to() { ( umask 077; echo "$1" > "$PENDING.new" ) && mv -f "$PENDING.new" "$PENDING"; }
+# settled: an update was cut off, but the release that was switched to came up
+# since then (the server started again): it is the one to go back to now
+settled() {
+  [ -f "$PENDING" ] || return 0
+  if core_healthy && runs iptvos-core "$CUR/bin/iptv-core"; then go_back_to "$(readlink -f "$CUR")"; fi
+}
+# point_to DIR: the running release is DIR (current names a whole one at every moment)
+point_to() { ln -sfn "$1" "$APP/current.new" && mv -T "$APP/current.new" "$CUR"; }
+put_host_command() { install -m 0755 "$1/iptvos" /usr/local/bin/iptvos.new && mv -f /usr/local/bin/iptvos.new /usr/local/bin/iptvos; }
+
+# update_unfinished: the running release was switched to, but the update ended
+# before its last step: the session or the server went away
+update_unfinished() {
+  [ ! -f "$PENDING" ] || return 0
+  as_svc test -f "$DATA/core/agent.json" || return 1
+  ! as_svc grep -qF "\"version\":\"$(cat "$CUR/VERSION")\",\"edition\":\"$(edition_of "$CUR")\"" "$DATA/core/agent.json"
+}
+
+# update_start: the panel of the release that was switched to; the release
+# before it again when it does not come up (then this command ends here)
+update_start() {
+  local prev old
+  cmd_render
+  # with a release token: the channel files for the new panel's checker
+  # (it reads them through the host from its first start)
+  if [ -s "$RELEASE_TOKEN" ]; then release_channels || true; fi
+  # the panel and HTTPS restart; the database, cache and the agent keep running
+  say "Restarting the panel and waiting for it to answer"
+  systemctl restart iptvos-core iptvos-web
+  # it came up: what is left is finished, never taken back
+  if wait_healthy; then go_back_to "$(readlink -f "$CUR")"; return 0; fi
+  prev="$(release_before)" || prev=""
+  { [ -n "$prev" ] && [ "$prev" != "$(readlink -f "$CUR")" ]; } || die "the panel is not healthy – iptvos logs core"
+  old="$(cat "$prev/VERSION")"
+  warn "IPTV OS $(cat "$CUR/VERSION") is not healthy – switching back to $old"
+  point_to "$prev"
+  cmd_render
+  systemctl restart iptvos-core iptvos-web
+  wait_healthy || warn "the old version does not come up either: the new one may have changed the database – restore the dump in $DUMPS (pg_restore) and see iptvos logs core"
+  # last: until here the next run needs this command (an older one knows no interrupted update)
+  put_host_command "$prev"
+  rm -f "$PENDING"
+  die "update failed – iptvos logs core"
+}
+
+# update_finish: what is left once the panel of the new release answers
+update_finish() {
+  local d
+  put_host_command "$CUR"
+  cmd_agent_sync
+  write_host_info
+  rm -f "$PENDING"
+  # keep the newest releases (the running one always stays)
+  # shellcheck disable=SC2012
+  ls -1dt "$APP"/releases/*/ 2>/dev/null | tail -n +$((KEEP_RELEASES + 1)) | while read -r d; do
+    [ "$(readlink -f "$d")" = "$(readlink -f "$CUR")" ] || rm -rf "$d"
+  done
+  release_prune
+  say "IPTV OS $(cat "$CUR/VERSION") is running ($(edition_of "$CUR") package)."
 }
 
 # update [--check] [--channel stable|beta|dev] [--version V] [--modules|--open] [<release.tar.gz>]
@@ -1779,10 +1963,12 @@ cmd_update() {
       want_ed=open
     fi
   fi
+  if [ "$check" != 1 ]; then update_begin; settled; fi
   # on the data disk: /tmp may be small (RAM) or mounted noexec
   tmp="$(mktemp -d "$APP/.update.XXXXXX")"
   # a hand-over from the older host command (below) leaves its folder to this one
-  local handed="${IPTVOS_HANDOFF_TMP:-}"
+  # (no local: the trap runs when this function is left)
+  handed="${IPTVOS_HANDOFF_TMP:-}"
   [[ "$handed" =~ ^/opt/iptvos/\.update\.[A-Za-z0-9]+$ ]] || handed=""
   trap 'rm -rf "${tmp:-}" ${handed:+"$handed"}' EXIT
   if [ -z "$pkg" ]; then
@@ -1797,7 +1983,19 @@ cmd_update() {
       [ "$needs" != modules ] || [ "$cur_ed" = modules ] || echo "a module of this panel needs the package with modules: iptvos update --modules"
       return 0
     fi
-    newer "$new" "$old" || [ -n "$version" ] || [ "$want_ed" != "$cur_ed" ] || { say "already up to date ($old)"; return 0; }
+    # (the panel asks for the version that runs to have it finished; without an
+    # interrupted update --version with it installs it again, a repair)
+    if ! newer "$new" "$old" && { [ -z "$version" ] || [ "$version" = "$old" ]; } && [ "$want_ed" = "$cur_ed" ]; then
+      if update_unfinished; then
+        say "The update to $old was interrupted: finishing it"
+        # (not on the copy that runs while a release is installed again: that goes on below)
+        if [ "$(readlink -f "$CUR")" = "$(readlink -f "$(release_dir "$old" "$cur_ed")")" ]; then
+          update_start
+          update_finish
+          return 0
+        fi
+      elif [ -z "$version" ]; then say "already up to date ($old)"; return 0; fi
+    fi
     if [ "$want_ed" = modules ]; then
       local frc=0
       fetch_modules_release "$new" "$tmp" || frc=$?
@@ -1841,47 +2039,34 @@ cmd_update() {
     trap - EXIT
     IPTVOS_HANDOFF=1 IPTVOS_HANDOFF_TMP="$tmp" exec bash "$dir/iptvos" update "$pkg"
   fi
-  pre_update_dump "$old"
+  # still to come under $APP: the release's folder and the load balancers' packages (two architectures)
+  pre_update_dump "$old" $(($(du -sm "$dir" | cut -f1) + 2 * $(stat -c %s "$pkg") / 1048576))
   if [ "$new" = "$old" ] && [ "$want_ed" != "$cur_ed" ]; then say "Switching IPTV OS $new to the $want_ed package"; else say "Updating $old -> $new"; fi
-  local rel prev
-  rel="$(release_dir "$new" "$want_ed")"
-  prev="$(readlink -f "$CUR")"
-  rm -rf "$rel.new" && mkdir -p "$APP/releases" && cp -a "$dir" "$rel.new"
-  [ "$(readlink -f "$rel")" = "$prev" ] && prev="$prev.previous" && rm -rf "$prev" && mv "$rel" "$prev"
-  rm -rf "$rel" && mv "$rel.new" "$rel"
-  ln -sfn "$rel" "$APP/current.new" && mv -T "$APP/current.new" "$CUR"
-  cmd_render
   # the load balancers follow this version, from Main: its files stay here
   # (the open package's; a package with modules has other files). Kept
-  # before the restart: the new panel asks its load balancers to update
-  # soon after it starts, and they download the release from Main.
+  # before the switch: a download can take minutes, and the new panel asks
+  # its load balancers to update soon after it starts.
   if [ "$want_ed" = open ]; then release_keep "$new" "$(dirname "$pkg")"; else release_keep "$new"; fi
-  # with a release token: the channel files for the new panel's checker
-  # (it reads them through the host from its first start)
-  if [ -s "$RELEASE_TOKEN" ]; then release_channels || true; fi
-  # the panel and HTTPS restart; the database, cache and the agent keep running
-  say "Restarting the panel and waiting for it to answer"
-  # shellcheck disable=SC2046
-  systemctl restart iptvos-core iptvos-web
-  if ! wait_healthy; then
-    warn "IPTV OS $new is not healthy – switching back to $old"
-    ln -sfn "$prev" "$APP/current.new" && mv -T "$APP/current.new" "$CUR"
-    cmd_render
-    # shellcheck disable=SC2046
-    systemctl restart iptvos-core iptvos-web
-    wait_healthy || warn "the old version does not come up either: the new one may have changed the database – restore the dump in $DUMPS (pg_restore) and see iptvos logs core"
-    die "update failed – iptvos logs core"
+  local rel cur prev
+  rel="$(release_dir "$new" "$want_ed")"
+  cur="$(readlink -f "$CUR")"
+  prev="$(release_before)" || prev="$cur"   # after an interrupted update: the one that last came up
+  rm -rf "$rel.new" && mkdir -p "$APP/releases" && cp -a "$dir" "$rel.new"
+  sync -f "$rel.new" || true   # on the disk before anything points to it (a power cut)
+  if [ "$(readlink -f "$rel")" = "$cur" ] && [ "$prev" != "$rel.previous" ]; then
+    rm -rf "$rel.previous" && cp -al "$rel" "$rel.previous"
+    [ "$prev" != "$cur" ] || prev="$rel.previous"
   fi
-  install -m 0755 "$rel/iptvos" /usr/local/bin/iptvos.new && mv -f /usr/local/bin/iptvos.new /usr/local/bin/iptvos
-  cmd_agent_sync
-  write_host_info
-  # keep the newest releases (the running one always stays)
-  # shellcheck disable=SC2012
-  ls -1dt "$APP"/releases/*/ 2>/dev/null | tail -n +$((KEEP_RELEASES + 1)) | while read -r d; do
-    [ "$(readlink -f "$d")" = "$(readlink -f "$CUR")" ] || rm -rf "$d"
-  done
-  release_prune
-  say "IPTV OS $new is running ($want_ed package)."
+  [ "$prev" != "$rel" ] || prev="$cur"      # it is replaced now
+  go_back_to "$prev"
+  # from here on this command finishes the update, also when it is interrupted
+  put_host_command "$dir"
+  # the folder in use is never taken away: its copy runs meanwhile
+  if [ "$(readlink -f "$rel")" = "$cur" ]; then point_to "$rel.previous"; fi
+  rm -rf "$rel" && mv "$rel.new" "$rel"
+  point_to "$rel"
+  update_start
+  update_finish
 }
 
 # ---- restore a backup of the panel ---------------------------------------------------------
@@ -1897,6 +2082,93 @@ cmd_update() {
 # new Main. A restore never makes this server the source of a move again:
 # the marker of a move it prepared ($DATA/core/move) goes, so a restored
 # "prepared" move takes no claim here.
+# What it replaces is kept until the restored panel answers: the database as
+# iptv_before, the settings in RESTORE_OLD (root only), the files in
+# RESTORE_FILES (the service user's). "stage" there says how far it came:
+# swapping (a part may be of either panel) or placed (all of it is the
+# backup's); "running" that the panel ran before.
+RESTORE_OLD="$APP/restore.before"
+RESTORE_FILES="$DATA/restore.before"
+RS_STEP="" RS_OUT=""
+restore_keep() {
+  rm -rf "$RESTORE_FILES"
+  install -d -m 700 -o iptvos -g iptvos "$RESTORE_FILES"
+  cp -p "$APP/.env" "$RESTORE_OLD/env"
+  # (links where it can: they take no room, and the restore writes new files)
+  # shellcheck disable=SC2016 # expanded by the service user's shell
+  as_svc bash -c 'set -e; cd "$1"; keep() { mkdir -p "$3/old/$(dirname "$1")"; cp -al "$2/$1" "$3/old/$1" 2>/dev/null || { rm -rf "$3/old/$1"; cp -a "$2/$1" "$3/old/$1"; }; }
+    [ ! -e "$2/move" ] || keep ./move "$2" "$3"
+    find . ! -type d -print0 > "$3/list"
+    while IFS= read -r -d "" f; do
+      if [ -e "$2/$f" ] || [ -L "$2/$f" ]; then keep "$f" "$2" "$3"; else printf "%s\0" "$f" >> "$3/new"; fi
+    done < "$3/list"' bash "$RS_OUT/data" "$DATA/core" "$RESTORE_FILES"
+  restore_stage swapping
+}
+restore_stage() { echo "$1" > "$RESTORE_OLD/stage.new" && mv -f "$RESTORE_OLD/stage.new" "$RESTORE_OLD/stage"; }
+db_exists() { [ "$(pg psql -d postgres -qtAc "SELECT count(*) FROM pg_database WHERE datname = '$1'" 2>/dev/null)" = 1 ]; }
+db_drop() { pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" >/dev/null 2>&1; }
+# sessions, codes and cached answers of a panel belong to its accounts
+empty_cache() {
+  systemctl stop iptvos-cache || return 1
+  if [ -d "$DATA/redis" ]; then runuser -u redis -- find "$DATA/redis/" -mindepth 1 -delete || warn "the cache of the panel before could not be emptied"; fi
+  systemctl start iptvos-cache
+}
+# restore_put_back: the panel of before, whole again (not started). What
+# cannot be put back stays kept for the next try.
+restore_put_back() {
+  local rc=0
+  systemctl stop iptvos-core 2>/dev/null || true
+  if db_exists iptv_before; then
+    { db_drop iptv && pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "ALTER DATABASE iptv_before RENAME TO iptv" >/dev/null; } || rc=1
+  fi
+  # shellcheck disable=SC2016
+  as_svc bash -c 'cd "$1" || exit 1
+    if [ -f new ]; then while IFS= read -r -d "" f; do rm -f -- "$2/$f" || exit 1; done < new; fi
+    [ ! -d old ] || cp -a --remove-destination old/. "$2/"' bash "$RESTORE_FILES" "$DATA/core" || rc=1
+  { cp -p "$RESTORE_OLD/env" "$APP/.env.before" && mv -f "$APP/.env.before" "$APP/.env"; } || rc=1
+  empty_cache || rc=1
+  ( write_host_info; cmd_render ) || rc=1
+  [ "$rc" = 0 ] || return 1
+  rm -f "$RESTORE_OLD/stage"
+}
+# restore_forget: what was kept is not needed any more
+restore_forget() {
+  rm -f "$RESTORE_OLD/stage"
+  rm -rf "$RESTORE_OLD" "$RESTORE_FILES"
+  if db_exists iptv_before && ! db_drop iptv_before; then warn "the database of the panel before could not be deleted (iptv_before): the next restore does it"; fi
+}
+# restore_ended (EXIT trap): a restore that stopped in the middle leaves the
+# panel of before, running if it ran, and says where and what to do
+# shellcheck disable=SC2317,SC2329 # run by the EXIT trap
+restore_ended() {
+  local rc=$? back="nothing was changed" ran=0
+  trap - EXIT; trap '' INT TERM HUP
+  set +e
+  [ -z "$RS_OUT" ] || rm -rf "$RS_OUT"
+  if [ "$rc" != 0 ]; then
+    [ ! -f "$RESTORE_OLD/running" ] || ran=1
+    [ -z "$RS_STEP" ] || warn "the restore stopped at: $RS_STEP"
+    if [ -f "$RESTORE_OLD/stage" ]; then
+      say "Putting the panel of before back"
+      if ! restore_put_back; then
+        warn "the panel of before could not be put back completely; it is kept (the database iptv_before, $RESTORE_OLD, $RESTORE_FILES)"
+        warn "Next step: sudo iptvos logs db, make room if the disk is full, then start the restore again: it puts the panel of before back first"
+        exit "$rc"
+      fi
+      back="the panel of before is back"
+    fi
+    db_drop iptv_restore
+    if [ "$ran" = 1 ]; then
+      systemctl restart iptvos-web
+      systemctl start iptvos-core
+      wait_healthy || back="$back, but it does not answer (sudo iptvos logs core)"
+    fi
+    rm -rf "$RESTORE_OLD" "$RESTORE_FILES"
+    [ -z "$RS_STEP" ] || warn "$back. Next step: see the message above (sudo iptvos logs core, sudo iptvos logs db), then start the restore again"
+  fi
+  exit "$rc"
+}
+
 cmd_restore() {
   need_root restore
   local file="" force=0 force_moved=0
@@ -1910,6 +2182,22 @@ cmd_restore() {
   [ -x "$CUR/bin/iptv-core" ] || die "no panel installed (run the installer)"
   systemctl start iptvos-db
   db_wait || die "the database does not start – iptvos logs db"
+  one_at_a_time
+  trap restore_ended EXIT
+  rm -rf "$APP"/.restore.*
+  if [ -f "$RESTORE_OLD/stage" ]; then
+    # an earlier restore was killed. Its panel stays when all of it was in
+    # place and it runs, or was started so long ago that it was used since then
+    # (more than wait_healthy waits); else nobody can tell whose the parts are
+    if [ "$(cat "$RESTORE_OLD/stage")" = placed ] && { core_healthy || [ -n "$(find "$RESTORE_OLD/stage" -mmin +180)" ]; }; then
+      restore_forget
+    else
+      say "An earlier restore was cut off: putting the panel of before it back first"
+      restore_put_back || die "the panel of before could not be put back"
+    fi
+  fi
+  db_drop iptv_restore || true
+  db_drop iptv_before || true
   local tables
   tables="$(pg psql -d iptv -tAc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'" 2>/dev/null || echo 0)"
   if [ "${tables:-0}" != 0 ] && [ "$force" = 0 ]; then
@@ -1927,39 +2215,54 @@ cmd_restore() {
     [ -n "$IPTVOS_BACKUP_PASSPHRASE" ] || die "no passphrase given"
   fi
   say "Restoring $file"
+  RS_STEP="reading the backup"
+  # (before it is stopped: also a restore that is killed leaves the word)
+  install -d -m 700 "$RESTORE_OLD"
+  if systemctl is-active -q iptvos-core; then : > "$RESTORE_OLD/running"; fi
   systemctl stop iptvos-core 2>/dev/null || true
   # into a database of its own first: a wrong passphrase or a damaged file
   # leaves the panel's database as it was (with --force too)
-  pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS iptv_restore WITH (FORCE)" -c "CREATE DATABASE iptv_restore" >/dev/null
+  pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE iptv_restore" >/dev/null
   local out; out="$(mktemp -d "$APP/.restore.XXXXXX")"
+  RS_OUT="$out"
   chmod 700 "$out"
   if ! IPTVOS_BACKUP_PASSPHRASE="$IPTVOS_BACKUP_PASSPHRASE" DATABASE_URL="$(superuser_url | sed 's#/iptv?#/iptv_restore?#')" PG_BIN_DIR="$PGBIN" \
       "$CUR/bin/iptv-core" backup-restore -in "$file" -env-out "$out/env" -data-dir "$out/data"; then
-    rm -rf "$out"
-    pg psql -d postgres -q -c "DROP DATABASE IF EXISTS iptv_restore WITH (FORCE)" >/dev/null 2>&1 || true
-    systemctl start iptvos-core 2>/dev/null || true
     die "the restore failed (a wrong passphrase, or a damaged file) – nothing was changed"
   fi
-  pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS iptv WITH (FORCE)" -c "ALTER DATABASE iptv_restore RENAME TO iptv" >/dev/null
+  RS_STEP="keeping the panel of before"
+  mkdir -p "$out/data"
+  chown -R iptvos:iptvos "$out/data" && chmod 711 "$out"
+  restore_keep
+  RS_STEP="emptying the cache"
+  empty_cache
+  RS_STEP="exchanging the database"
+  # (a rename takes no room; both at once or none)
+  pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'iptv'" >/dev/null
+  pg psql -d postgres -q -v ON_ERROR_STOP=1 -1 -c "ALTER DATABASE iptv RENAME TO iptv_before" -c "ALTER DATABASE iptv_restore RENAME TO iptv" >/dev/null
+  RS_STEP="putting the backup's files in place"
   forget_move_source
   # the panel's files: those of the backup over what is there
   # copied as the service user: root never writes into its folder (a link
   # planted there would lead root elsewhere)
-  if [ -d "$out/data" ]; then
-    chown -R iptvos:iptvos "$out/data" && chmod 711 "$out"
-    as_svc cp -a "$out/data/." "$DATA/core/"
-  fi
+  as_svc cp -a --remove-destination "$out/data/." "$DATA/core/"
+  RS_STEP="taking over the backup's settings"
   local key val line
   while IFS= read -r line; do
     key="${line%%=*}"; val="${line#*=}"
     case " $RESTORE_KEYS " in *" $key "*) env_set "$key" "$val" ;; *) [ -z "$line" ] || warn "ignored from the backup: $key" ;; esac
   done < "$out/env"
-  rm -rf "$out"
+  RS_STEP="setting up the services"
   chown -R iptvos:iptvos "$DATA/core"
+  write_host_info   # the backup's names the release of the server it was made on
   cmd_render
+  RS_STEP="starting the restored panel"
+  restore_stage placed
   systemctl restart iptvos-web
   systemctl start iptvos-core
   wait_healthy || die "the restored panel is not healthy – iptvos logs core"
+  RS_STEP=""
+  restore_forget
   say "The backup is restored. Sign in with the accounts of the restored panel."
 }
 
@@ -1983,7 +2286,7 @@ cmd_setup_token() {
 JOBS="$DATA/core/jobs"
 cmd_jobs() {
   need_root jobs
-  local f id job kind ch ver ed st
+  local f id job kind ch ver ed st beat
   while IFS= read -r f; do
     id="${f%.job}"
     case "$id" in ""|*[!A-Za-z0-9-]*) as_svc rm -f -- "$JOBS/queue/$f"; continue ;; esac
@@ -1994,6 +2297,10 @@ cmd_jobs() {
     ver="$(printf '%s\n' "$job" | sed -n 's/^version=//p' | head -1)"
     ed="$(printf '%s\n' "$job" | sed -n 's/^edition=//p' | head -1)"
     echo running | svc_put "$JOBS/$id.status"
+    # a sign of life while the job runs: the panel takes one without any for an
+    # hour (hostops, interruptedAfter) for interrupted, and a step may be silent
+    ( while sleep "${IPTVOS_JOB_BEAT:-300}" && kill -0 $$ 2>/dev/null; do as_svc touch -c -- "$JOBS/$id.status"; done ) </dev/null >/dev/null 2>&1 &
+    beat=$!
     st=0
     # shellcheck disable=SC2016 # expanded by the service user's shell
     (
@@ -2010,10 +2317,13 @@ cmd_jobs() {
           fi
           if [ -n "$ver" ]; then valid_version "$ver" || die "invalid version: $ver"; args+=(--version "$ver"); fi
           case "$ed" in "") ;; open|modules) args+=("--$ed") ;; *) die "invalid edition: $ed" ;; esac
-          FROM_PANEL=1 cmd_update "${args[@]}" ;;
+          # a process of its own: within this pipeline's || bash goes on after a
+          # failed command (set -e does not count here)
+          FROM_PANEL=1 bash "$0" update "${args[@]}" ;;
         *) die "unknown job: $kind" ;;
       esac
     ) </dev/null 2>&1 | as_svc sh -c 'umask 022; cat > "$1"' sh "$JOBS/$id.log" || st=$?
+    kill "$beat" 2>/dev/null || true
     if [ "$st" = 0 ]; then st="done"; else st="failed"; fi
     echo "$st" | svc_put "$JOBS/$id.status"
   done < <(as_svc find "$JOBS/queue/" -maxdepth 1 -type f -name '*.job' -printf '%f\n' 2>/dev/null | sort)
@@ -2234,7 +2544,7 @@ cmd_ports() {
     else
       printf '  %-6s %-28s %-24s %s\n' "$proto" "$addr" "$who" "$open"
     fi
-  done < <(ss -Hlntup 2>/dev/null | awk '{print $1, $5, $7}' | sort -u -k2,2)
+  done < <(ss -Hlntup 2>/dev/null | awk '{print $1, $5, $7}' | sort -u -k2,2 -k1,1)
   [ "$json" = 1 ] && printf ']\n'
   return 0
 }
@@ -2263,7 +2573,7 @@ cmd_cert() {
       if engine_wanted; then panel_ctl cert status; else echo "  Stream servers: the stream engine is off (no play certificates)"; fi ;;
     renew)
       say "The panel's HTTPS certificate is Caddy's: it renews by itself 30 days ahead (reloading Caddy now)"
-      systemctl reload iptvos-caddy 2>/dev/null || systemctl restart iptvos-caddy
+      systemctl reload iptvos-web 2>/dev/null || systemctl restart iptvos-web
       if engine_wanted; then panel_ctl cert renew; fi ;;
     *) die "usage: iptvos cert status|renew" ;;
   esac
@@ -2604,7 +2914,7 @@ EOF
   fi
 }
 
-# shellcheck disable=SC2046 # restart / stop / start split the unit names on purpose
+# shellcheck disable=SC2046,SC2086 # restart / stop / start split the unit names on purpose; an unknown name ends the command first
 case "${1:-}" in
   status) cmd_status ;;
   jobs) cmd_jobs ;;
@@ -2618,12 +2928,13 @@ case "${1:-}" in
   host-info) need_root host-info; write_host_info ;;
   wait-healthy) wait_healthy || die "the panel is not healthy – iptvos logs core" ;;
   logs) shift; svc="${1:-}"; [ $# -gt 0 ] && shift
-        if [ -n "$svc" ] && [ "$svc" != -f ]; then journalctl -u "$(unit_of "$svc")" -n 200 --no-pager "$@"
+        if [ -n "$svc" ] && [ "$svc" != -f ]; then u="$(unit_of "$svc")"; journalctl -u "$u" -n 200 --no-pager "$@"
         else journalctl $(printf -- '-u %s ' $(units_of $(services))) -n 200 --no-pager ${svc:+"$svc"} "$@"; fi ;;
   restart) shift; need_root restart
-           if [ $# -gt 0 ]; then systemctl restart $(units_of "$@"); else systemctl restart $(units_of $(services)); fi ;;
-  stop) shift; need_root stop; [ $# -gt 0 ] || die "usage: iptvos stop <service…>"; systemctl stop $(units_of "$@") ;;
-  start) shift; need_root start; [ $# -gt 0 ] || die "usage: iptvos start <service…>"; systemctl start $(units_of "$@") ;;
+           [ $# -gt 0 ] || set -- $(services)
+           u="$(units_of "$@")"; systemctl restart $u ;;
+  stop) shift; need_root stop; [ $# -gt 0 ] || die "usage: iptvos stop <service…>"; u="$(units_of "$@")"; systemctl stop $u ;;
+  start) shift; need_root start; [ $# -gt 0 ] || die "usage: iptvos start <service…>"; u="$(units_of "$@")"; systemctl start $u ;;
   update) shift; cmd_update "$@" ;;
   release-token) shift; cmd_release_token "$@" ;;
   release-channels) release_channels ;;

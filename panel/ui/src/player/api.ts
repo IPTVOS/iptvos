@@ -13,9 +13,9 @@ export interface UserInfo {
 export interface Category { category_id: string; category_name: string }
 export interface LiveStream { stream_id: number; num: number; name: string; stream_icon: string; category_id: string; epg_channel_id: string | null; is_adult?: string; tv_archive?: number; tv_archive_duration?: number }
 export interface VodStream {
-  stream_id: number; name: string; title?: string; year?: string; stream_icon: string; category_id: string; category_ids?: number[]; container_extension: string; rating: string; added: string;
+  stream_id: number; name: string; title?: string; year?: string; stream_icon: string; category_id: string; category_ids?: number[]; container_extension: string; rating: string; added: string; is_adult?: string;
 }
-export interface Series { series_id: number; name: string; cover: string; plot: string; genre: string; rating: string; releaseDate?: string; category_id: string; category_ids?: number[]; backdrop_path?: string[]; last_modified?: string }
+export interface Series { series_id: number; name: string; cover: string; plot: string; genre: string; rating: string; releaseDate?: string; category_id: string; category_ids?: number[]; backdrop_path?: string[]; last_modified?: string; is_adult?: string }
 export interface VodInfo {
   info: { name?: string; description?: string; plot?: string; genre?: string; releasedate?: string; duration?: string; rating?: string; cast?: string; director?: string; backdrop_path?: string[]; cover_big?: string; youtube_trailer?: string };
   movie_data: { stream_id: number; name: string; container_extension: string };
@@ -28,11 +28,16 @@ export interface SeriesInfo {
 }
 /** Audio / subtitle track of the file a library title plays (index = among its kind). */
 export interface PlayTrack { index: number; lang: string; codec: string; channels?: number; default?: boolean; forced?: boolean; text?: boolean }
-export interface PlayTracks { duration: number; audio: PlayTrack[]; subs: PlayTrack[]; container?: string; video?: string }
+export interface PlayTracks { duration: number; audio: PlayTrack[]; subs: PlayTrack[]; container?: string; video?: string; /** its stream server has it as HLS too, with the subtitles */ hls?: boolean }
 export interface GuideProg { start: number; stop: number; title: string; desc?: string; archive?: boolean }
 export interface EPGEntry { title: string; description: string; start_timestamp: string; stop_timestamp: string; has_archive?: number }
 
 const enc = encodeURIComponent;
+
+/** An answer of the panel that is no success; text is its own words. */
+export class PanelError extends Error {
+  constructor(readonly status: number, readonly text = '') { super(`HTTP ${status}`); }
+}
 
 export class XC {
   constructor(readonly acc: Account) {}
@@ -43,11 +48,11 @@ export class XC {
 
   async call<T>(action = '', extra = ''): Promise<T> {
     const r = await fetch(`${this.acc.server}/player_api.php?${this.q()}${action ? `&action=${action}` : ''}${extra}`);
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    if (!r.ok) throw new PanelError(r.status, r.headers.get('Content-Type')?.startsWith('text/plain') ? (await r.text()).trim() : '');
     return r.json();
   }
 
-  login = () => this.call<{ user_info: UserInfo; server_info?: { playlist_url_style?: UserInfo['playlist_url_style'] } }>();
+  login = (lang = '') => this.call<{ user_info: UserInfo; server_info?: { playlist_url_style?: UserInfo['playlist_url_style'] } }>('', lang ? `&lang=${lang}` : '');
   liveCategories = () => this.call<Category[]>('get_live_categories');
   live = () => this.call<LiveStream[]>('get_live_streams');
   vodCategories = () => this.call<Category[]>('get_vod_categories');
@@ -63,9 +68,9 @@ export class XC {
     const r = await this.call<{ epg_listings: EPGEntry[] }>('get_simple_data_table', `&stream_id=${id}`);
     return (r.epg_listings ?? []).map((e) => ({ ...e, title: b64(e.title), description: b64(e.description) }));
   }
-  /** Catch-up URL for a past programme (start/stop in unix seconds). */
+  /** Catch-up of a past programme (start/stop in unix seconds) as HLS: browsers do not play MPEG-TS files. */
   timeshiftURL = (id: number, start: number, stop: number) =>
-    `${this.acc.server}/streaming/timeshift.php?${this.q()}&stream=${id}&start=${start}&duration=${Math.max(1, Math.ceil((stop - start) / 60))}`;
+    `${this.acc.server}/timeshift/${enc(this.acc.username)}/${enc(this.acc.password)}/${Math.max(1, Math.ceil((stop - start) / 60))}/${start}/${id}.m3u8`;
   async shortEPG(id: number, limit = 4): Promise<EPGEntry[]> {
     const r = await this.call<{ epg_listings: EPGEntry[] }>('get_short_epg', `&stream_id=${id}&limit=${limit}`);
     return (r.epg_listings ?? []).map((e) => ({ ...e, title: b64(e.title), description: b64(e.description) }));

@@ -26,8 +26,8 @@ panel behind Cloudflare.
 | **Account sharing** | A line is used from more IPs or countries within 24 hours than you allow. |
 | **VPN block** | Refuses lines that come through a VPN, a proxy or a data centre. |
 | **ASN** | The number of a network, e.g. a hoster's. With it you block a whole provider at once. |
-| **Origin protection** | Hiding the main server's address and binding stream links to the viewer. |
-| **Stream token** | The part of a stream link that makes it valid only for a short time (and, if you want, only for one IP). |
+| **Origin protection** | Hiding the main server's address and binding playlist links to the viewer. |
+| **Playlist link** | A stream link in an M3U playlist. If you want, it opens only at the viewer's connection and only for a set time. |
 | **Access code** | The secret first part of a panel's address, e.g. `/k7m2q/login`. |
 
 The short version:
@@ -46,7 +46,7 @@ address that you can bookmark:
 | Section | Address | Contents |
 |---|---|---|
 | **Protection** | `/settings#protection` | ALTCHA, brute-force protection, sign-out after inactivity, account sharing, VPN block |
-| **Origin protection** | `/settings#origin` | Cloudflare, stream tokens, leak check |
+| **Origin protection** | `/settings#origin` | Cloudflare, playlist links, leak check |
 | **Blocked IPs** | `/settings#blocked-ips` | IPs and CIDR networks that are refused |
 | **Blocked networks** | `/settings#blocked-networks` | whole networks by their AS number |
 | **Never block** | `/settings#never-block` | exceptions that are never blocked |
@@ -229,23 +229,49 @@ The panel does not set up the main server's firewall for you. Letting only
 Cloudflare and your load balancers through is something you configure at your
 hoster or on the server itself.
 
-### 4.2 Stream links bound to the viewer
+### 4.2 Playlist links bound to the viewer
 
-"A stream link only works from the address that requested it, and only for a
-short time."
+"The stream links of an M3U playlist open only from the address that loaded it,
+and only for the lifetime below."
 
 | Field | Default | Meaning |
 |---|---|---|
-| **Bind stream tokens to the IP** | on | A stream link only plays from the IP that fetched it. Shared links don't work anywhere else. |
-| **Stream token lifetime** | 12 hours | "Hours a stream link stays valid." 1 to 720. |
+| **Bind playlist links to the viewer's address** | off | The stream links of a playlist open only at the connection that loaded it. A playlist that was passed on does not play elsewhere. |
+| **Playlist link lifetime** | 24 hours | How many hours the links can be opened, 1 to 720. A stream that is playing goes on. |
 
-The panel's recommendation: "On, with a short lifetime (e.g. 6 hours). Customers
-whose address changes very often (some mobile networks) simply get a new link
-from their app."
+The update from 2.0.3 or older switches both off once, also when a value was
+stored: these options had no effect before. **Encrypted, expiring** under
+**Playlist & API** goes back to the encrypted links as well. Switch on again what
+you want.
 
-Binding requires that the panel and the streaming servers see the same viewer
-address. If different proxies or NAT sit in front of them, switch it off. MAG
-boxes are always bound to their IP.
+Good to know before you switch it on:
+
+- It applies to M3U playlists loaded **from now on**. Playlists your customers
+  already have keep working until their app loads them again.
+- With IPv6, the whole home network (/64) counts as one address. A device with
+  IPv4 and IPv6 plays over both.
+- Behind Cloudflare it needs **Cloudflare mode** (4.1). Without it the panel sees
+  Cloudflare's address instead of the viewer's: links are then not bound, only
+  the lifetime counts. When you open the page through Cloudflare, it says so.
+- Behind another proxy or CDN that is not Cloudflare, leave it off: the panel sees
+  the proxy's address there, and when that changes, customers are refused.
+- When a customer changes the connection, for example from home to mobile, the
+  app has to load the playlist again. Until then the links are refused with the
+  message to load the playlist again.
+- Choose a lifetime longer than the time your customers' apps take to reload the
+  playlist, often 24 hours.
+- Apps that fetch the playlist through a server of their own cannot play it.
+- Films and episodes from a remote source that the panel passes on itself get a
+  link of the same kind, also in apps that sign in. A film that is playing can go
+  on being watched and seeked for twelve hours after the lifetime.
+- When you shorten the lifetime, playlists older than the new one have to be loaded
+  again at once. What a customer opened in the last twelve hours goes on.
+- Otherwise not covered are apps that sign in with the user name (Xtream Codes API) and
+  Enigma2 bouquets: they do not use playlist links.
+- With **Legacy (username/password in the link)** under **Playlist & API** the
+  option has no effect; the page then says so.
+
+Switching it off again frees the links that are already out at once.
 
 ### 4.3 Leak check
 
@@ -260,10 +286,16 @@ Possible results and what to do:
 |---|---|
 | The main server's public address is unknown | Enter the main server IP under **Settings › Domains**, Cloudflare DNS. |
 | {host} points straight to the main server | Switch the record to "Proxied" in Cloudflare. |
+| {host} has no DNS record | Create the record or remove the domain. |
+| {host} points to another address | Check whether the address is right. If it is an address of the main server the panel does not know, enter it under **Main server IP**. |
+| Live channels have the main server in their server list | Give these channels only load balancers (channel, section **Servers**). |
 | Domains run through Cloudflare but the Cloudflare mode is off | Turn on the **Cloudflare mode**. |
-| Stream links are not bound to the viewer's address | Turn on **Bind stream tokens to the IP**. |
+| Playlist links should be bound, but playlists loaded through Cloudflare are not | Turn on the **Cloudflare mode**; without it the panel does not see the viewers' addresses. |
+| Playlist links are not bound to the viewer's address | If playlists are passed on: turn on **Bind playlist links to the viewer's address**. |
 
-"Nothing found." means the check found no gap.
+The check looks at your domains, the resellers' DNS, the public URL and the
+channels' servers. It does not see everything: mails you send yourself or old DNS
+entries, for example, are not checked.
 
 ---
 
@@ -319,19 +351,20 @@ this section.
 In the lists 5.1 to 5.4:
 
 1. **Add** opens "Add to: {name}".
-2. Under **Entries**, one value per line (commas work too). Lines starting with
-   `#` are ignored.
+2. Under **Entries**, one value per line (commas work too, except for user
+   agents). Lines starting with `#` are ignored.
 3. Optionally a note, e.g. "scraper, abuse report".
 4. **Expires**: never, or after one hour up to 90 days. "After that the entry
    stops working (it stays listed as expired)."
 
 The table shows the entry, the note, who added it and when, and when it expires.
-From the row menu: **Edit** (note and expiry only; "The expiry counts from
-now.") or **Delete**. Select several rows to remove them at once; **Flush list**
+From the row menu: **Edit** (note and expiry only; **Unchanged** keeps
+the expiry, any other choice counts from now) or **Delete**. Select several rows to remove them at once; **Flush list**
 removes everything.
 
 New entries take effect on all servers within about 30 seconds. Expired ones stay
-in the list marked **Expired** until you delete them.
+in the list marked **Expired** until you delete them; adding such an entry again
+puts it back into force.
 
 ### Example: stopping the scraper and the shared line
 
@@ -384,8 +417,8 @@ This list is based on the recommendations the panel gives itself:
       keep it secret.
 - [ ] Route panel, login and shop domains through Cloudflare (the free plan is
       enough), then turn on the **Cloudflare mode**.
-- [ ] Keep **Bind stream tokens to the IP** on and the **Stream token lifetime**
-      short (the panel gives 6 hours as an example).
+- [ ] If playlists are passed on, turn on **Bind playlist links to the viewer's
+      address** (section 4.2).
 - [ ] Run the **Leak check** after every change to domains, Cloudflare or load
       balancers.
 - [ ] With **Disable the line** for **Account sharing**, keep the IP limit
@@ -427,9 +460,10 @@ for everyone. Turn it on and run the **Leak check**.
 **A customer uses a VPN on purpose. How do I let them through?**
 Turn on **Allow VPN** on their line (chapter [Lines](./lines.md)).
 
-**Shared stream links still work.**
-Check that **Bind stream tokens to the IP** is on. A link then only works from
-the IP that fetched it, and only as long as the **Stream token lifetime** allows.
+**A playlist that was passed on still works.**
+Check that **Bind playlist links to the viewer's address** is on. It applies to
+playlists loaded after that. Apps that sign in with the user name are limited by
+the line's connections and by **Account sharing**.
 
 **Why can I see the access codes but not change them?**
 Only the owner can change them.

@@ -16,7 +16,7 @@ import (
 //	PUT /api/admin/streams/{id}/sources   replace them: [{source_url, provider_id, hls_max_bandwidth}]
 //	GET /api/admin/streams/{id}/checks    last probe per source URL (main + backups): {url: probe.Result}
 
-const maxBackupSources = 10
+const maxBackupSources = store.MaxBackupSources
 
 // errHLSMaxBandwidth: hls_max_bandwidth is bits/s, 0 (or null) = the
 // highest variant; at most 1 Tbit/s.
@@ -108,10 +108,6 @@ func (h *Handler) setStreamSources(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, err.Error())
 		return
 	}
-	if len(in) > maxBackupSources {
-		h.badRequest(w, r, "at most 10 backup sources")
-		return
-	}
 	s, err := h.st.StreamByID(r.Context(), id)
 	if err != nil {
 		h.fail(w, r, err)
@@ -121,13 +117,31 @@ func (h *Handler) setStreamSources(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "24/7 channels have no backup sources")
 		return
 	}
-	seen := map[string]bool{strings.TrimSpace(s.SourceURL): true}
-	out := make([]store.StreamSource, 0, len(in))
+	out, msg := cleanBackups(s.SourceURL, in)
+	if msg != "" {
+		h.badRequest(w, r, msg)
+		return
+	}
+	list, err := h.st.SetStreamSources(r.Context(), id, out)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, list)
+}
+
+// cleanBackups checks a channel's backup sources next to its main one and
+// leaves out URLs named twice; msg says what is wrong ("" = nothing).
+func cleanBackups(main string, in []store.StreamSource) (out []store.StreamSource, msg string) {
+	if len(in) > maxBackupSources {
+		return nil, "at most 10 backup sources"
+	}
+	seen := map[string]bool{strings.TrimSpace(main): true}
+	out = make([]store.StreamSource, 0, len(in))
 	for _, src := range in {
 		src.URL = strings.TrimSpace(src.URL)
 		if err := store.SourceURLError(src.URL); err != nil {
-			h.badRequest(w, r, err.Error())
-			return
+			return nil, err.Error()
 		}
 		if seen[src.URL] {
 			continue // the same URL twice adds nothing
@@ -137,18 +151,12 @@ func (h *Handler) setStreamSources(w http.ResponseWriter, r *http.Request) {
 			src.ProviderID = nil
 		}
 		if src.HLSMaxBandwidth != nil && !validHLSMaxBandwidth(*src.HLSMaxBandwidth) {
-			h.badRequest(w, r, errHLSMaxBandwidth)
-			return
+			return nil, errHLSMaxBandwidth
 		}
 		if src.HLSMaxBandwidth != nil && *src.HLSMaxBandwidth == 0 {
 			src.HLSMaxBandwidth = nil
 		}
 		out = append(out, src)
 	}
-	list, err := h.st.SetStreamSources(r.Context(), id, out)
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	httpx.JSON(w, http.StatusOK, list)
+	return out, ""
 }

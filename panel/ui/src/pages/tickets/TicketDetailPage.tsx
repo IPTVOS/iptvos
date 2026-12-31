@@ -339,7 +339,7 @@ function EventLog({ v }: { v: TicketView }) {
           {events.map((e) => (
             <li key={e.id} className="flex flex-wrap items-baseline gap-x-2 px-5 py-2 text-[13px]">
               <span className="w-32 shrink-0 text-xs text-muted tabular">{new Date(e.at).toLocaleString(lang)}</span>
-              <span className="text-text">{t(`admin.tk_ev_${e.type}`, eventArgs(e.data, t))}</span>
+              <span className="text-text">{t(`admin.tk_ev_${e.type}`, e.type === 'mail_failed' ? { to: String(e.data.to ?? ''), error: mailReason(e.data, t) } : eventArgs(e.data, t))}</span>
               {e.actor_name && <span className="text-muted">· {e.actor_name}</span>}
             </li>
           ))}
@@ -347,6 +347,12 @@ function EventLog({ v }: { v: TicketView }) {
       )}
     </Card>
   );
+}
+
+// why an e-mail was not sent; events up to 2.0.3 have the mail server's answer, which only the owner gets
+const MAIL_REASON: Record<string, string> = { connect: 'admin.int_mail_connect', tls: 'admin.int_mail_tls', login: 'admin.int_mail_login', address: 'admin.tk_mail_address' };
+function mailReason(d: Record<string, unknown>, t: (k: string) => string): string {
+  return typeof d.error === 'string' && d.error ? d.error : t(MAIL_REASON[String(d.reason)] ?? 'admin.tk_mail_other');
 }
 
 function eventArgs(d: Record<string, unknown>, t: (k: string) => string): Record<string, string> {

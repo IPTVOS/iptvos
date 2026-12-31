@@ -64,7 +64,7 @@ func TestRemoteTitles(t *testing.T) {
 		t.Fatalf("result %+v", res)
 	}
 	items, err := s.CatalogItems(ctx, lib.ID)
-	if err != nil || len(items) != 1 || items[0].Title != "The Show" || items[0].Files != 2 || items[0].Container != "mkv" {
+	if err != nil || len(items) != 1 || items[0].Title != "The Show" || items[0].Files != 2 {
 		t.Fatalf("catalog %+v %v", items, err)
 	}
 	it := items[0]

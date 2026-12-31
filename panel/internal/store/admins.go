@@ -253,7 +253,18 @@ func (s *Store) UpdateAdmin(ctx context.Context, id int64, p AdminPatch) (*Admin
 }
 
 func (s *Store) SetAdminPassword(ctx context.Context, id int64, hash string) error {
-	return s.exec1(ctx, `UPDATE admins SET password = $2, updated_at = now() WHERE id = $1`, id, hash)
+	return s.exec1(ctx, `UPDATE admins SET password = $2, password_set_at = now(), updated_at = now() WHERE id = $1`, id, hash)
+}
+
+// ReplaceAdminPassword sets the password only while it is still old; ErrNotFound otherwise.
+func (s *Store) ReplaceAdminPassword(ctx context.Context, id int64, old, hash string) error {
+	return s.exec1(ctx, `UPDATE admins SET password = $3, password_set_at = now(), updated_at = now() WHERE id = $1 AND password = $2`, id, old, hash)
+}
+
+// AdminPasswordSet: the password was set since 2.0.4.
+func (s *Store) AdminPasswordSet(ctx context.Context, id int64) (set bool, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT password_set_at IS NOT NULL FROM admins WHERE id = $1`, id).Scan(&set)
+	return set, err
 }
 
 // SetAdminTOTP stores (or clears, when secret is nil) the 2FA configuration.

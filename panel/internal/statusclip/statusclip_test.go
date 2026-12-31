@@ -1,7 +1,9 @@
 package statusclip
 
 import (
+	"context"
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -57,5 +59,27 @@ func TestPlaylist(t *testing.T) {
 func TestIsTS(t *testing.T) {
 	if IsTS([]byte("not a video")) || IsTS(make([]byte, 188*4)) {
 		t.Error("garbage accepted")
+	}
+}
+
+// A HEAD request gets the clip's headers at once: the loop of a clip that
+// plays for minutes would block the player's next request on the connection.
+func TestServeHead(t *testing.T) {
+	s := New(t.TempDir(), nil)
+	done := make(chan *httptest.ResponseRecorder, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		w := httptest.NewRecorder()
+		s.Serve(w, httptest.NewRequestWithContext(ctx, "HEAD", "/live/u/p/1.ts", nil), Expired, false)
+		done <- w
+	}()
+	select {
+	case w := <-done:
+		if w.Header().Get("Content-Type") != "video/mp2t" || w.Body.Len() != 0 {
+			t.Errorf("%q, %d bytes", w.Header().Get("Content-Type"), w.Body.Len())
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("a HEAD request plays the whole clip")
 	}
 }

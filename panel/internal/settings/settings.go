@@ -48,8 +48,8 @@ type Values struct {
 	// PlaylistURLStyle is the form of the playlist links the panel hands out
 	// (PlaylistURL): xui /playlist/u/p/type (default) | legacy get.php?….
 	PlaylistURLStyle string `json:"playlist_url_style"`
-	TokenTTLHours    int    `json:"token_ttl_hours"` // stream token lifetime
-	BindTokenIP      bool   `json:"bind_token_ip"`   // token only valid from the IP it was issued to
+	TokenTTLHours    int    `json:"token_ttl_hours"` // how long a playlist's stream links open (playlist_links token, or bind_token_ip)
+	BindTokenIP      bool   `json:"bind_token_ip"`   // a playlist's stream links open only from the address that loaded it (xtream/linkguard.go)
 
 	// Origin protection: Cloudflare in front (the visitor's address from
 	// CF-Connecting-IP, believed only from Cloudflare's networks).
@@ -69,7 +69,7 @@ type Values struct {
 	RequestsPerDay  int  `json:"requests_per_day"` // per requester (0 = unlimited); requests always wait for the owner or an admin
 
 	AutoUpdateAgents bool `json:"auto_update_agents"` // managed load balancers follow the panel version (on unless the owner switched it off: then they are updated on Servers)
-	AutoUpdateMain   bool `json:"auto_update_main"`   // the Main server(s) follow the panel version, one after another (on unless the owner switched it off)
+	AutoUpdateMain   bool `json:"auto_update_main"`   // kept for API clients, without effect: Main is updated with the panel
 	EPGAutoMap       bool `json:"epg_auto_map"`       // link channels without EPG id after every guide and channel import
 
 	DefaultAdultMode string `json:"default_adult_mode"` // allow | pin | hide for new lines
@@ -172,7 +172,7 @@ type Values struct {
 	// passthrough, the frozen-picture restart) are gone with it (#61); their
 	// rows stay in the table, unread.
 	StreamTSOutput string `json:"stream_ts_output"`
-	StreamHLSMode  string `json:"stream_hls_mode"`
+	StreamHLSMode  string `json:"stream_hls_mode"` // "llhls" is still accepted from API clients and plays as "hls"
 
 	// MagPortalHost: host of MAG portal URLs instead of the line base (e.g. mag.example.com).
 	MagPortalHost string `json:"mag_portal_host"`
@@ -210,7 +210,7 @@ func SetLanguages(codes []string) { languages = codes }
 func defaults() Values {
 	return Values{
 		ServerName: "IPTVOS", DefaultLang: "en", Timezone: "UTC", UpdateChannel: "stable",
-		RegistrationEnabled: true, PlaylistEnabled: true, PlaylistLibrary: true, TokenTTLHours: 12, BindTokenIP: true, AdminPath: defaultAdminPath, ResellerPath: "reseller", PlaylistLinks: "play", PlaylistURLStyle: "xui",
+		RegistrationEnabled: true, PlaylistEnabled: true, PlaylistLibrary: true, TokenTTLHours: 24, AdminPath: defaultAdminPath, ResellerPath: "reseller", PlaylistLinks: "play", PlaylistURLStyle: "xui",
 		BruteforceMax: 10, BruteforceBanMinutes: 60, APIPerMinute: 300, PlaylistPerHour: 30,
 		RequestsEnabled: true, RequestsPerDay: 10,
 		AutoUpdateAgents: true, AutoUpdateMain: true, EPGAutoMap: true, DefaultAdultMode: "allow",
@@ -844,6 +844,18 @@ func (v *Values) UABlocked(ua string) bool {
 
 func (v *Values) TokenTTL() time.Duration { return time.Duration(v.TokenTTLHours) * time.Hour }
 
+// What the settings ask of a playlist's stream links (xtream/linkguard.go):
+// bound to the address the playlist was handed to, and expiring. Links with
+// the user name in them can be neither.
+func (v *Values) LinksBound() bool  { return v.BindTokenIP && v.PlaylistLinks != "legacy" }
+func (v *Values) LinksExpire() bool { return v.PlaylistLinks == "token" || v.LinksBound() }
+
+// LinkExpired tells whether the lifetime of a link handed out at issued (Unix
+// time; 0 = a link without one) is over.
+func (v *Values) LinkExpired(issued int64, now time.Time) bool {
+	return issued > 0 && v.LinksExpire() && !now.Before(time.Unix(issued, 0).Add(v.TokenTTL()))
+}
+
 // RetainDays returns the retention of a log table (store.LogTables keys); 0 = forever.
 func (v Values) RetainDays(key string) int {
 	switch key {
@@ -855,7 +867,7 @@ func (v Values) RetainDays(key string) int {
 		return v.RetainReportsDays
 	case "ip_history":
 		return v.RetainIPHistoryDays
-	case "stats", "stats_channels":
+	case "stats", "stats_channels", "stats_vod":
 		return v.RetainStatsDays
 	}
 	return 0

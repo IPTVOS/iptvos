@@ -109,3 +109,21 @@ func Classify(r *http.Request, secure, box bool) Client {
 	}
 	return Unknown
 }
+
+type probeKey struct{}
+
+// Probe marks a request that only asks about an address (HEAD): nothing of
+// the viewer's ends for it.
+func Probe(ctx context.Context) context.Context { return context.WithValue(ctx, probeKey{}, true) }
+
+// IsProbe tells whether ctx is of such a request.
+func IsProbe(ctx context.Context) bool { v, _ := ctx.Value(probeKey{}).(bool); return v }
+
+type noWaitKey struct{}
+
+// NoWait marks a request with another way to play behind it: a line that is
+// full is refused at once.
+func NoWait(ctx context.Context) context.Context { return context.WithValue(ctx, noWaitKey{}, true) }
+
+// WaitsNot tells whether ctx is of such a request.
+func WaitsNot(ctx context.Context) bool { v, _ := ctx.Value(noWaitKey{}).(bool); return v }

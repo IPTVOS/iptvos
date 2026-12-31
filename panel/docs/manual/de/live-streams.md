@@ -56,8 +56,8 @@ und **Deaktiviert**. Ein Klick filtert die Liste, ein zweiter Klick hebt den
 Filter wieder auf. **Zuschauer** und **Eingang** (die Bitrate aller laufenden
 Kanäle) sortieren nach Zuschauern bzw. Bitrate.
 
-Antwortet der Streaming-Server nicht, zeigt die Seite einen Hinweis: Dann ist
-unbekannt, ob Kanäle laufen, und „Online“ zeigt 0.
+Ist kein Stream-Server verbunden, steht das oben auf der Seite: Dann läuft kein
+Kanal, und die Liste zeigt sie als **Ausgefallen**.
 
 ### Der Status eines Kanals
 
@@ -65,28 +65,32 @@ unbekannt, ob Kanäle laufen, und „Online“ zeigt 0.
 |---|---|
 | **Online** | Läuft. Dahinter die Laufzeit, gegebenenfalls **Backup-Quelle** (läuft gerade über ein Backup) und z. B. „3× abgebrochen / 24 h“. |
 | **Startet…** | Der Server fährt den Kanal gerade hoch. |
-| **Ausgefallen** | Ein Kanal mit Catch-up, der nicht läuft – meist antwortet die Quelle nicht. Teammitglieder sehen daneben direkt **Neu starten**. |
+| **Ausgefallen** | Der Kanal sollte laufen und läuft nicht: Seine Quellen scheitern, während jemand schaut, ein Kanal mit Catch-up läuft nicht, kein Server kann ihn abspielen oder sein Provider ist deaktiviert. Teammitglieder sehen daneben direkt **Neu starten**, wenn das helfen kann. |
 | **Wartet** | Jeder andere Kanal, der nicht läuft: Er wartet auf den ersten Zuschauer („lief zuletzt …“ oder „noch nicht geschaut“). |
 | **Quelle instabil** / **Quelle ausgefallen** | Ein wartender Kanal, dessen Quelle bei den Prüfungen zuletzt Probleme hatte. |
 | **Gestoppt** | Im Panel gestoppt; dahinter, seit wann. Er startet nicht, auch nicht für einen Zuschauer, bis du **Starten** oder **Neu starten** drückst. |
-| **Deaktiviert** | Für alle Nutzer ausgeblendet. Mit „automatisch abgeschaltet – Quelle ausgefallen“, wenn das Panel ihn selbst abgeschaltet hat. |
+| **Deaktiviert** | Für alle Nutzer ausgeblendet. |
 
 Fährt der Mauszeiger über den Status, siehst du den Grund, warum ein Start
 fehlschlug, pro Server.
 
-Der Status kommt aus den Meldungen der Stream-Server
-(alle 5 Sekunden): **Läuft**, **Startet** oder **Ausgefallen**. Läuft ein
-Kanal auf irgendeinem Server, gilt er als laufend. Ein ruhender Kanal steht auf
-**Wartet**. Beim Mauszeiger über **Ausgefallen** steht der Grund:
+Der Status kommt aus den Meldungen der Stream-Server (alle 5 Sekunden). Läuft ein
+Kanal auf irgendeinem Server, gilt er als online. Editor, Filter und die Zahlen
+über der Liste nutzen denselben Status. Bei **Ausgefallen** steht der Grund
+dabei; bei **Kompakte Zeilen** auf einem kleinen Bildschirm siehst du ihn, wenn
+der Mauszeiger darüber fährt:
 
 | Grund | Bedeutung |
 |---|---|
 | „Die Quelle funktioniert nicht“ | Die Quelle antwortet nicht oder liefert nichts. |
 | „Alle Quellen sind ausgefallen; der nächste Versuch folgt in Kürze“ | Jede Quelle ist mehrmals gescheitert und wird eine Weile geschont (30 Minuten, danach 60). Schaut jemand, versucht der Server alle 30 Sekunden die Quelle, die am ehesten wieder frei ist. |
+| „Sein Provider ist deaktiviert“ | Jede Quelle des Kanals gehört zu einem Provider, den du deaktiviert hast. |
+| „Er hat Catch-up und läuft nicht“ | Ein Kanal mit Catch-up läuft ständig, gerade führt ihn aber kein Server aus. |
 | „Kein Server kann ihn abspielen“ | Kein Server des Kanals kann Zuschauer annehmen (nicht verbunden, wird geleert oder Agent zu alt). |
 
 **Zuschauer** zählt dann die Zuschauer aller Stream-Server. Die Spalte
-**Quellserver** zeigt, welcher Server die Quelle des Kanals gerade holt.
+**Quellserver** zeigt, welcher Server die Quelle des Kanals gerade holt. Sie
+erscheint auf breiten Bildschirmen (ab 1536 Pixel).
 
 ### Qualitätsprobleme
 
@@ -95,9 +99,9 @@ Die Spalte **Qualität** zeigt Symbole, sobald ein laufender Kanal auffällt:
 | Problem | Bedeutung |
 |---|---|
 | **Standbild** | Das Bild hat sich länger nicht verändert. |
-| **Kein Ton** | Die Quelle liefert keine Tonspur. |
+| **Kein Ton** | Die Quelle liefert keinen Ton oder nur Stille. |
 | **Schleife** | Derselbe Inhalt wiederholt sich, statt des Live-Programms. |
-| **Niedrige Bitrate** | Die Quelle sendet deutlich weniger Daten, als ihre Auflösung braucht. Nur ein Hinweis. |
+| **Niedrige Bitrate** | Die Quelle sendet weniger als 200 kbit/s, zu wenig für ein Bild. Nur ein Hinweis. |
 
 Standbild, Kein Ton und Schleife zählen zu **Probleme**, zusammen mit
 ausgefallenen Kanälen und Quellen mit Problemen. In allen Fällen gilt: Prüfe
@@ -107,11 +111,13 @@ die Quelle oder nimm eine andere (Abschnitt 5.1).
 
 In der Werkzeugleiste:
 
-- **Alle / Online / Bereit / Ausgefallen / Probleme / Gestoppt / Deaktiviert**,
+- **Alle / Online / Wartet / Ausgefallen / Probleme / Gestoppt / Deaktiviert**,
 - **Alle Kategorien** oder eine Kategorie,
 - **Alle Provider**, **Eigene Quellen (kein Provider)** oder ein Provider,
 - der Problemfilter: **Irgendein Problem**, **Standbild**, **Kein Ton**,
-  **Schleife**, **Niedrige Bitrate**, **Quelle fällt aus** oder **Kein EPG**.
+  **Schleife**, **Niedrige Bitrate**, **Quelle fällt aus**, **Kein EPG** oder
+  **Kein Server**. **Irgendein Problem** findet ausfallende Quellen, Standbilder,
+  fehlenden Ton, Schleifen und Kanäle ohne Server.
 
 Das Suchfeld findet Name, Slug, Quell-URL und EPG-ID; `#123` sucht nach der ID.
 Die Taste `/` springt ins Suchfeld.
@@ -146,7 +152,7 @@ Jede Zeile hat rechts ihre Aktionen:
 |---|---|
 | **Starten** / **Stoppen** | Kanäle mit Catch-up: startet den Kanal bzw. beendet ihn. |
 | **Testen** | Kanäle ohne Catch-up: spielt den Kanal kurz, um die Quelle zu prüfen; danach wartet er wieder auf Zuschauer. |
-| **Neu starten** | Der Kanal startet neu. Zuschauer werden kurz getrennt. |
+| **Neu starten** | Der Kanal liest seine Quellen neu, beginnend mit der Hauptquelle. Zuschauer sehen einen kurzen Aussetzer. |
 | **Vorschau** | Spielt den Kanal im Browser ab. |
 | **Bearbeiten** | Öffnet den Kanal-Editor (Abschnitt 5). Ein Klick auf die Zeile tut dasselbe. |
 
@@ -179,7 +185,7 @@ Was die Knöpfe auf den Stream-Servern tun:
 | Aktion | Was passiert |
 |---|---|
 | **Starten** | Der Kanal startet auf seinem Quellserver (sonst auf dem ersten Server, der Zuschauer annehmen kann). Schaut niemand, stoppt er nach 60 Sekunden wieder. |
-| **Neu starten** | Jeder Server, auf dem der Kanal läuft, liest die Quellen neu, beginnend mit der Hauptquelle. Die Zuschauer bleiben verbunden. Läuft der Kanal nirgends, wird er gestartet. |
+| **Neu starten** | Jeder Server, auf dem der Kanal läuft, liest die Quellen neu, beginnend mit der Hauptquelle. Die Zuschauer bleiben verbunden; nur wenn sich seine erweiterten Einstellungen seit dem Start geändert haben, verbinden sie sich neu. Läuft der Kanal nirgends, wird er gestartet. |
 | **Stoppen** | Der Kanal wird auf allen Servern angehalten, seine Zuschauer werden getrennt, und er bleibt **Gestoppt** wie oben. |
 
 **Starten**, **Stoppen**, **Neu starten**, **Fingerprint** und **Quell-URL
@@ -196,7 +202,8 @@ Auswahl etwas ändert:
 - **Kategorien**, **Bouquets**,
 - **Server** (nur solange die Stream-Engine 2.0 läuft, Abschnitt 5.7),
 - unter **Mehr**: **Provider**, **Titel-Abgleich**, **Zeitversatz**,
-  **Automatischer Neustart**,
+  **Automatischer Neustart**, **Catch-up (TV-Archiv)**,
+  **User-Agent der Hauptquelle**, **Referer der Hauptquelle**,
 - **Löschen**.
 
 Weitere Massenänderungen, z. B. eine Quell-URL in vielen Kanälen ersetzen, gibt
@@ -267,8 +274,8 @@ festlegen** (die Zeile wird Hauptquelle, die alte Hauptquelle erstes Backup),
 
 **So funktioniert der Failover:** Liefert eine Quelle nichts mehr, wechselt der
 Kanal zur nächsten Zeile. Läuft er gerade über ein Backup, zeigt der Editor das
-an, die laufende Zeile ist als **Aktiv** markiert. Beim nächsten Start kehrt
-der Kanal zur Hauptquelle zurück.
+an, die laufende Zeile ist als **Aktiv** markiert. Zur Hauptquelle kehrt der
+Kanal von selbst zurück.
 
 Im Einzelnen: Antwortet eine Quelle mit
 „nicht gefunden“ (404 oder 410), geht der Kanal sofort zur nächsten Zeile; bei
@@ -278,12 +285,36 @@ schaut, gilt als hängend. Läuft der Kanal über ein Backup, prüft der Server 
 Hauptquelle und wechselt zurück, sobald sie ein Bild liefert, ohne dass das
 laufende Bild abreißt. Die Zuschauer bleiben bei jedem Wechsel verbunden.
 
+Für diese Prüfung braucht der Server eine eigene Verbindung beim Provider der
+Hauptquelle, neben der des laufenden Backups. Ist dort keine frei, läuft das
+Backup weiter, der Server versucht es 5 Minuten später wieder, und endet das
+Backup, kommt zuerst die Hauptquelle dran. **Neu starten** versucht sie sofort.
+
+**Quellen eines laufenden Kanals ändern:** Backups hinzufügen, verschieben oder
+entfernen unterbricht ihn nicht; die neue Liste gilt ab dem nächsten Wechsel.
+Auch ein geänderter User-Agent, Referer oder Header unterbricht ihn nicht; er
+wird ab der nächsten Verbindung zur Quelle gesendet. Entfernst du nur die Zeile,
+die der Kanal gerade abspielt, läuft er mit der ersten der übrigen weiter, die
+Zuschauer sehen einen kurzen Aussetzer. Neu startet der Kanal nur, und seine
+Zuschauer verbinden sich neu, wenn diese Zeile eine andere URL oder eine andere
+**Max. HLS-Bandbreite** bekommt. Der Editor fragt vor dem Speichern einer
+solchen Änderung nach.
+
+**Deaktivierst du einen Provider**, werden seine Zeilen nicht mehr abgespielt:
+Der Kanal läuft mit den Zeilen anderer Provider weiter. Ein Kanal ohne solche
+Zeile startet nicht; die Liste zeigt ihn als **Ausgefallen** mit dem Grund „Sein
+Provider ist deaktiviert“.
+
 Unter der Tabelle:
 
 | Feld | Wirkung |
 |---|---|
-| **User-Agent der Hauptquelle** | Wird statt des User-Agents des Providers gesendet. Der Import trägt ihn ein, wenn die Playlist einen nennt. Leer = der des Providers. |
+| **User-Agent der Hauptquelle** | Wird statt des User-Agents des Providers gesendet. Der Import trägt ihn ein, wenn die Playlist einen nennt. Leer = der des Providers. Backups werden mit dem User-Agent ihres eigenen Providers gelesen. |
 | **Referer der Hauptquelle** | Für Quellen, die nur mit diesem Referer antworten. Wird für Backups nicht gesendet. |
+
+Beide gehören zur Hauptquelle. Wird eine andere Zeile zur Hauptquelle, wechseln
+sie mit: Eine aus einem Provider gewählte Quelle bringt mit, was ihre Playlist
+nennt.
 
 Oben rechts steht der Schalter **Namen mit dem Provider abgleichen**: Benennt
 der Provider den Sender um, zieht der Kanalname nach. Dafür braucht der Kanal

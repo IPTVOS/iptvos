@@ -196,17 +196,27 @@ func (s *Service) List(limit int) []Job {
 			if j.Status == "" {
 				j.Status = "running"
 			}
-			if j.Status == "done" || j.Status == "failed" {
+			logPath := filepath.Join(s.jobs(), id+".log")
+			cut := false // its host went away in the middle: nobody writes its last status
+			if j.Status == "running" {
+				if last := newest(f, stPath, logPath); time.Since(last) > interruptedAfter {
+					last = last.UTC()
+					j.Status, j.Ended, cut = "failed", &last, true
+				}
+			} else if j.Status == "done" || j.Status == "failed" {
 				if fi, err := os.Stat(stPath); err == nil {
 					t := fi.ModTime().UTC()
 					j.Ended = &t
 				}
 			}
-			if b, err := os.ReadFile(filepath.Join(s.jobs(), id+".log")); err == nil {
+			if b, err := os.ReadFile(logPath); err == nil {
 				if len(b) > 16<<10 {
 					b = b[len(b)-16<<10:]
 				}
 				j.Log = stripANSI(string(b))
+			}
+			if cut {
+				j.Log += "xx The job was interrupted (did the server restart?). Start it again.\n"
 			}
 			out = append(out, j)
 		}
@@ -216,6 +226,21 @@ func (s *Service) List(limit int) []Job {
 		out = out[:limit]
 	}
 	return out
+}
+
+// interruptedAfter: a running job without a sign of life (its status or its
+// log) for this long was cut off. The host runs one job after the other, so a
+// job wrongly taken for one only means that the next one waits for it there.
+const interruptedAfter = time.Hour
+
+// newest is the latest change of the files that exist.
+func newest(paths ...string) (t time.Time) {
+	for _, p := range paths {
+		if fi, err := os.Stat(p); err == nil && fi.ModTime().After(t) {
+			t = fi.ModTime()
+		}
+	}
+	return t
 }
 
 var ansi = regexp.MustCompile(`\x1b\[[0-9;]*m`)

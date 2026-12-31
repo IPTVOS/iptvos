@@ -129,6 +129,11 @@ func Compare(prev, cur []store.SnapshotEntry) *Diff {
 	return d
 }
 
+// shortList is what the last playlist did not have when it had less than half
+// of the known channels or library titles (store.ShortList; nil: it had more).
+// What the next one does not have either is gone.
+type shortList struct{ channels, library map[int64]bool }
+
 // afterFetch records what a reload changed: the diff against the previous
 // snapshot, the new snapshot, and the channels whose entry disappeared.
 // It runs once per download and never opens a stream connection.
@@ -158,20 +163,50 @@ func (s *Service) afterFetch(ctx context.Context, p *store.Provider, entries []s
 	for i, e := range entries {
 		urls[i] = e.URL
 	}
-	gone, err := s.st.MarkMissingSources(ctx, p.ID, urls)
-	if err != nil || len(gone) == 0 {
-		return
+	s.mu.Lock()
+	before := s.short[p.ID] // what the download before this one did not have, if it was a short one
+	s.mu.Unlock()
+	gone, live, err := s.st.MarkMissingSources(ctx, p.ID, urls, before.channels)
+	if err != nil {
+		s.log.Warn("log.provider_diff_failed", "provider", p.Name, "error", err.Error())
 	}
-	names := make([]string, 0, min(len(gone), 5))
+	names := make([]string, 0, 5)
 	for _, g := range gone[:min(len(gone), 5)] {
 		names = append(names, g.Name)
 	}
+	// the library's films and episodes from this playlist: new addresses, missing ones
+	old := make(map[string]string, len(prev))
+	for _, e := range prev {
+		old[e.Key] = e.Name
+	}
+	n := len(gone)
+	if lib, err := s.st.SyncProviderFiles(ctx, p.ID, entries, func(u string) string { return old[EntryKey(u)] }, before.library); err != nil {
+		s.log.Warn("log.provider_diff_failed", "provider", p.Name, "error", err.Error())
+	} else {
+		short := shortList{channels: live.Missing, library: lib.List.Missing}
+		s.mu.Lock()
+		s.short[p.ID] = short
+		s.mu.Unlock()
+		if (short.channels != nil && before.channels == nil) || (short.library != nil && before.library == nil) {
+			s.log.Warn("log.provider_list_short", "provider", p.Name, "listed", strconv.Itoa(live.Listed+lib.List.Listed), "known", strconv.Itoa(live.Known+lib.List.Known))
+		}
+		if lib.Relinked > 0 {
+			s.log.Info("log.provider_titles_relinked", "provider", p.Name, "count", strconv.Itoa(lib.Relinked), "merged", strconv.Itoa(lib.Merged))
+		}
+		n += lib.Missing
+		for _, t := range lib.Titles[:min(len(lib.Titles), 5-len(names))] {
+			names = append(names, t.Title)
+		}
+	}
+	if n == 0 {
+		return
+	}
 	list := strings.Join(names, ", ")
-	if len(gone) > 5 {
+	if n > len(names) {
 		list += " …"
 	}
-	s.log.Warn("log.provider_sources_missing", "provider", p.Name, "count", strconv.Itoa(len(gone)), "channels", list)
+	s.log.Warn("log.provider_sources_missing", "provider", p.Name, "count", strconv.Itoa(n), "channels", list)
 	s.notify.Notify(notify.Event{Type: notify.TypeHealth, Level: notify.LevelWarning, Key: "notify.provider_sources_missing",
-		Args: map[string]string{"provider": p.Name, "n": strconv.Itoa(len(gone)), "list": list},
+		Args: map[string]string{"provider": p.Name, "n": strconv.Itoa(n), "list": list},
 		Link: "/providers/" + strconv.FormatInt(p.ID, 10), Dedupe: "provider_sources_missing:" + strconv.FormatInt(p.ID, 10), Window: 24 * time.Hour, ResolveAfter: 25 * time.Hour})
 }

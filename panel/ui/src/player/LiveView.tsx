@@ -7,13 +7,8 @@ import { prefs, type EPGEntry, type LiveStream, type XC } from './api';
 import { Video, type Source, type VideoHandle } from './Video';
 import { useShortcuts } from './shortcuts';
 import { PinDialog } from './Dialogs';
+import { adultCategories, isAdult, type AdultLock } from './adult';
 import type { GuideIntent } from './GuideView';
-
-// The unlock lasts for the browser tab (sessionStorage), per account.
-const unlockKey = (xc: XC) => `iptvos.adult.${xc.acc.server}|${xc.acc.username}`;
-const readUnlock = (xc: XC) => { try { return sessionStorage.getItem(unlockKey(xc)) === '1'; } catch { return false; } };
-const writeUnlock = (xc: XC, on: boolean) => { try { if (on) sessionStorage.setItem(unlockKey(xc), '1'); else sessionStorage.removeItem(unlockKey(xc)); } catch { /* private mode */ } };
-const isAdult = (s: LiveStream) => s.is_adult === '1';
 
 const ROW = 52;
 
@@ -109,7 +104,7 @@ function EPGPanel({ xc, stream }: { xc: XC; stream: LiveStream }) {
       {next.length > 0 && (
         <ul className="space-y-1 border-t border-border pt-2">
           {next.map((e) => (
-            <li key={e.start_timestamp} className="flex gap-3 text-[13px]"><span className="w-12 shrink-0 text-muted tabular">{time(e.start_timestamp)}</span><span className="truncate text-text-2">{e.title}</span></li>
+            <li key={e.start_timestamp} className="flex gap-3 text-[13px]"><span className="w-16 shrink-0 text-muted tabular">{time(e.start_timestamp)}</span><span className="truncate text-text-2">{e.title}</span></li>
           ))}
         </ul>
       )}
@@ -119,21 +114,15 @@ function EPGPanel({ xc, stream }: { xc: XC; stream: LiveStream }) {
 
 type Special = 'all' | 'fav' | 'recent';
 
-export function LiveView({ xc, onReport, adultLock = false, pinSet = false, intent }: { xc: XC; onReport: (target: { kind: 'channel'; id: number; name: string }) => void; adultLock?: boolean; pinSet?: boolean; intent?: (GuideIntent & { at: number }) | null }) {
+export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; onReport: (target: { kind: 'channel'; id: number; name: string }) => void; adult: AdultLock; /** the guide's choice to play, once: onIntent takes it back */ intent: GuideIntent | null; onIntent: () => void }) {
   const { t } = useI18n();
   const store = useMemo(() => prefs(xc.acc), [xc]);
   const cats = useQuery({ queryKey: ['live-cats', xc.acc.username], queryFn: xc.liveCategories, staleTime: 300_000 });
   const all = useQuery({ queryKey: ['live', xc.acc.username], queryFn: xc.live, staleTime: 300_000 });
-  const [unlocked, setUnlocked] = useState(() => readUnlock(xc));
   const [askPin, setAskPin] = useState<string | null>(null); // category to open after the PIN
-  const locked = adultLock && !unlocked;
+  const { locked } = adult;
   // Locked: adult channels disappear from every list; their categories show a lock.
-  const lockedCats = useMemo(() => {
-    if (!adultLock) return new Set<string>();
-    const adult = new Map<string, boolean>();
-    for (const s of all.data ?? []) adult.set(s.category_id, (adult.get(s.category_id) ?? true) && isAdult(s));
-    return new Set([...adult].filter(([, a]) => a).map(([id]) => id));
-  }, [all.data, adultLock]);
+  const lockedCats = useMemo(() => (adult.on ? adultCategories(all.data ?? [], (x) => [x.category_id]) : new Set<string>()), [all.data, adult.on]);
   const streams = useMemo(() => ({ isLoading: all.isLoading, data: locked ? all.data?.filter((s) => !isAdult(s)) : all.data }), [all.isLoading, all.data, locked]);
   const [cat, setCat] = useState<string>(() => store.get('live.cat', 'all'));
   const [q, setQ] = useState('');
@@ -148,7 +137,7 @@ export function LiveView({ xc, onReport, adultLock = false, pinSet = false, inte
   // A remembered adult category stays closed until the PIN is entered.
   useEffect(() => { if (locked && lockedCats.has(cat)) setCat('all'); }, [locked, lockedCats, cat]);
   const pickCat = (id: string) => { if (locked && lockedCats.has(id)) setAskPin(id); else setCat(id); };
-  const relock = () => { writeUnlock(xc, false); setUnlocked(false); if (current && isAdult(current)) setCurrent(null); };
+  const relock = () => { adult.relock(); if (current && isAdult(current)) { setCurrent(null); setCatchup(null); } };
   const byId = useMemo(() => new Map((streams.data ?? []).map((s) => [s.stream_id, s])), [streams.data]);
   const counts = useMemo(() => {
     const m = new Map<string, number>();
@@ -177,12 +166,13 @@ export function LiveView({ xc, onReport, adultLock = false, pinSet = false, inte
   // Opened from the TV guide: play the channel or the archived programme.
   useEffect(() => {
     if (!intent) return;
+    onIntent();
     play(intent.stream);
     if (intent.catchup) {
       const c = intent.catchup;
       setCatchup({ key: String(c.start), live: false, title: c.title, subtitle: clean(intent.stream.name), url: xc.timeshiftURL(intent.stream.stream_id, c.start, c.stop) });
     }
-  }, [intent?.at]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [intent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleFav = (id: number) => {
     const f = favs.includes(id) ? favs.filter((x) => x !== id) : [...favs, id];
@@ -220,7 +210,7 @@ export function LiveView({ xc, onReport, adultLock = false, pinSet = false, inte
               icon={locked && lockedCats.has(c.category_id) ? <Lock /> : undefined} count={locked && lockedCats.has(c.category_id) ? undefined : counts.get(c.category_id) ?? 0} />
           ))}
         </div>
-        {adultLock && !locked && (
+        {adult.on && !locked && (
           <button type="button" onClick={relock} className="flex items-center gap-2 border-t border-border px-4 py-2.5 text-[13px] text-muted hover:text-text">
             <LockOpen className="size-4" />{t('ui.adult_relock')}
           </button>
@@ -229,7 +219,7 @@ export function LiveView({ xc, onReport, adultLock = false, pinSet = false, inte
 
       {/* player + EPG (top on mobile) */}
       <section className="order-first flex min-w-0 flex-col gap-3 p-3 lg:order-last lg:flex-1 lg:overflow-y-auto lg:p-4">
-        <Video ref={player} className="rounded-lg"
+        <Video ref={player} className="shrink-0 rounded-lg" tracks={null}
           src={catchup ?? (current ? { url: xc.liveURL(current.stream_id), live: true, title: clean(current.name), subtitle: cats.data?.find((c) => c.category_id === current.category_id)?.category_name } : null)} />
         {current && (
           <div className="rounded-lg border border-border bg-surface p-4">
@@ -276,7 +266,7 @@ export function LiveView({ xc, onReport, adultLock = false, pinSet = false, inte
           </button>
         )} />
       </div>
-      {askPin !== null && <PinDialog xc={xc} pinSet={pinSet} onClose={() => setAskPin(null)} onUnlock={() => { writeUnlock(xc, true); setUnlocked(true); setCat(askPin); }} />}
+      {askPin !== null && <PinDialog xc={xc} pinSet={adult.pinSet} onClose={() => setAskPin(null)} onUnlock={() => { adult.unlock(); setCat(askPin); }} />}
     </div>
   );
 }

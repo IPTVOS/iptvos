@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -175,6 +176,7 @@ func (s *Service) registerRewards(mux *http.ServeMux, guard *adminauth.Service) 
 	mux.HandleFunc("PUT /api/admin/billing/rewards", admin(func(w http.ResponseWriter, r *http.Request) {
 		var in store.RewardConfig
 		if err := decode(w, r, &in); err != nil {
+			s.bad(w, r, err.Error())
 			return
 		}
 		switch {
@@ -219,13 +221,14 @@ func (s *Service) registerRewards(mux *http.ServeMux, guard *adminauth.Service) 
 			Note  string `json:"note"`
 		}
 		if err := decode(w, r, &in); err != nil {
+			s.bad(w, r, err.Error())
 			return
 		}
 		if in.Delta == 0 || in.Delta > 100_000_00 || in.Delta < -100_000_00 {
 			s.bad(w, r, "delta: a non-zero amount in cents")
 			return
 		}
-		if len(in.Note) > 200 {
+		if utf8.RuneCountInString(in.Note) > 200 {
 			s.bad(w, r, "note: at most 200 characters")
 			return
 		}

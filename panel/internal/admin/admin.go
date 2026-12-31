@@ -30,6 +30,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/analytics"
 	"github.com/IPTVOS/iptvos/panel/internal/mailtpl"
 
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/altcha"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
@@ -46,6 +47,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/hqlink"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/lastuse"
 	"github.com/IPTVOS/iptvos/panel/internal/ledger"
 	"github.com/IPTVOS/iptvos/panel/internal/logos"
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
@@ -98,12 +100,14 @@ type Handler struct {
 	updates        *updates.Checker   // release channel (update available)
 	hqLink         *hqlink.Service    // the IPTV OS account link (hqlink.go)
 	packageNeeds   func() []string    // tests: the modules that need the package with modules (else hqLink's)
+	uses           *lastuse.Tracker   // the external services' last use (integrations.go)
 	backups        *backup.Service    // the panel's own backups (maintenance.go)
 	move           *mainmove.Service  // the move of Main to another server (mainmove.go, #147)
 	mover          MainMover          // its link part (the stream engine); nil: off
 	hostops        *hostops.Service   // this server's host jobs: its updates (updates.go)
 	links          *secure.PlayBox    // encrypted /play/ links
 	previews       *secure.Previews   // signed admin preview tokens
+	relay          *vodremote.Relay   // titles the panel passes on to the team's browser (vodplay.go)
 	passes         startPasses        // bulk starts the panel follows (startpass.go)
 	ng             *netguard.Service  // VPN / proxy detection
 	streamHealth   *streamhealth.Service
@@ -116,6 +120,7 @@ type Handler struct {
 	inviteCustomer CustomerInviter    // mails customers created in the panel
 	newsWake       chan struct{}      // starts the newsletter round at once (newsletter.go)
 	vodWake        chan struct{}      // VOD streams came in: RunVODLibrary moves them now (vodlibrary.go)
+	autoTitles     autoTitles         // the bouquets' counts with automatic categories (titleplace.go)
 	vodMoveMu      sync.Mutex         // one move of VOD streams into the library at a time
 	tpl            *mailtpl.Service   // the customer e-mails as templates (mailtemplates.go)
 	openAs         CustomerAreaOpener // "view as customer"
@@ -149,6 +154,7 @@ func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, 
 	pk, _ := secure.PreviewKey(cfg.SecretKey)
 	previews, _ := secure.NewPreviews(pk)
 	return &Handler{cfg: cfg, b: b, log: log, auth: a, st: st, c: c, sys: sys, guard: g, prov: prov, set: set, logos: lib, epg: guide, vod: library, secretBox: box, req: req, play: play, retention: ret, links: links, previews: previews,
+		relay:    vodremote.New(secure.VODLinkKey(cfg.SecretKey)),
 		newsWake: make(chan struct{}, 1), vodWake: make(chan struct{}, 1), status: statusRun{kick: make(chan struct{}, 1)}}
 }
 
@@ -288,7 +294,7 @@ func (h *Handler) listStreams(w http.ResponseWriter, r *http.Request) {
 	}
 	if !canSeeSources(r) { // provider logins live in the URLs
 		for i := range streams {
-			streams[i].SourceURL, streams[i].SourceReferer = "", ""
+			streams[i].SourceURL, streams[i].SourceReferer, streams[i].SourceHeaders = "", "", nil
 		}
 	}
 	httpx.JSON(w, http.StatusOK, streams)
@@ -376,7 +382,7 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 	}
 	s, err := h.st.CreateStream(r.Context(), store.NewStream{
 		Name: in.Name, Slug: in.Slug, SourceURL: in.SourceURL, StreamType: in.StreamType,
-		Category: in.Category, CategoryID: categoryID, CategoryIDs: in.CategoryIDs, LogoURL: in.LogoURL, EPGChannelID: in.EPGChannelID, SortOrder: in.SortOrder,
+		Category: in.Category, CategoryID: categoryID, CategoryIDs: in.CategoryIDs, LogoURL: in.LogoURL, EPGChannelID: in.EPGChannelID, EPGByHand: in.EPGChannelID != "", SortOrder: in.SortOrder,
 		ProviderID: providerID, Notes: strings.TrimSpace(in.Notes), RestartSchedule: in.RestartSchedule,
 	})
 	if err != nil {

@@ -11,10 +11,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // TIMEZONE works in minimal images without zoneinfo
 
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/analytics"
 	"github.com/IPTVOS/iptvos/panel/internal/emailblock"
 	"github.com/IPTVOS/iptvos/panel/internal/mailtpl"
@@ -39,6 +41,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/hqlink"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/lastuse"
 	"github.com/IPTVOS/iptvos/panel/internal/ledger"
 	"github.com/IPTVOS/iptvos/panel/internal/linewatch"
 	"github.com/IPTVOS/iptvos/panel/internal/logos"
@@ -188,7 +191,7 @@ func run() error {
 
 	c, err := cache.New(ctx, cache.Options{
 		Addr: cfg.RedisAddr, Password: cfg.RedisPassword, DB: cfg.RedisDB,
-		TokenTTL: cfg.TokenTTL, UserTTL: cfg.UserCacheTTL, ConnWindow: cfg.ConnWindow,
+		UserTTL: cfg.UserCacheTTL, ConnWindow: cfg.ConnWindow,
 	})
 	if err != nil {
 		return fmt.Errorf("connect to redis: %w", err)
@@ -229,19 +232,20 @@ func run() error {
 	if err := admin.LoadMailSettings(ctx, st, box, mail, mail.Config()); err != nil { // Settings › E-mail (SMTP_* taken over once)
 		log.Warn("log.mail_settings_failed", "error", err.Error())
 	}
+	uses := lastuse.New(st) // how the external services answered last (Settings › Integrations)
+	admin.WatchMail(mail, st, uses)
 	adminAuth, err := adminauth.New(cfg, st, c, bundle, log, mail)
 	if err != nil {
 		return err
 	}
 
-	// Runtime settings (Settings page); the token lifetime and the default
-	// language follow them.
+	// Runtime settings (Settings page); the default language
+	// follows them.
 	set := settings.New(st)
 	settings.SetDefaultAdminPath(cfg.AdminPath)
 	settings.SetLanguages(bundle.Supported())
 	set.SetBanCheck(c.IPBanned)
 	set.OnChange(func(v *settings.Values) {
-		c.SetTokenTTL(v.TokenTTL())
 		bundle.SetDefault(v.DefaultLang)
 	})
 	if err := set.Load(ctx); err != nil {
@@ -262,6 +266,7 @@ func run() error {
 	guide := epg.New(st, log)
 	guide.SetAutoMap(func() bool { return set.Get().EPGAutoMap })
 	library := vod.New(st, box, log)
+	library.SetUses(uses)
 	library.SetLimits(func() (int, int) { v := set.Get(); return v.TMDBRate, v.MetadataRefreshDays }) // TMDB rate, periodic refresh
 	workers.Go("auto categories", library.RunAutoCategories)                                          // the libraries' automatic categories
 	workers.Go("metadata", library.RunMetadata)                                                       // TMDB metadata for new titles
@@ -276,6 +281,7 @@ func run() error {
 	authSvc.SetCountries(geo)
 	// Providers of client IPs: ISP lock and VPN / proxy / data centre block.
 	nets := netguard.New(geo, set, st, c, box)
+	nets.SetUses(uses)
 	authSvc.SetNetworkGuard(nets)
 
 	// Notifications (Telegram / e-mail / webhook) for problems and events.
@@ -301,6 +307,7 @@ func run() error {
 	acc := account.New(xc, cfg, bundle, log, authSvc, st, c, set) // customer area and shop
 	acc.SetRequests(reqs)
 	xc.SetNotifier(alerts)
+	xc.SetTitleSources(providers)
 	adm := admin.New(cfg, bundle, log, authSvc, st, c, sysMon, adminAuth, providers, set, logoLib, guide, library, box, reqs, play, cleanup)
 	adm.SetModuleContent(xc) // a paid module's app shows a line's content (modules.LineContent)
 	adm.SetNotifier(alerts)
@@ -348,10 +355,9 @@ func run() error {
 	workers.Go("epg", guide.Run)
 	adm.SetHostOps(hostops.New(cfg.DataDir)) // the update itself: a job for the host (deploy/panel/iptvos)
 	// The panel's own backups (Maintenance › Backups): kept on this server, encrypted with the owner's passphrase.
-	loc, _ := time.LoadLocation(cfg.Timezone)
 	backups := backup.New(st, box, filepath.Join(cfg.DataDir, "backups"), backup.Source{
 		DatabaseURL: cfg.DatabaseURL, PgBinDir: os.Getenv("PG_BIN_DIR"), Settings: backupSettings(), DataDir: cfg.DataDir, Version: version,
-	}, loc, log)
+	}, tz, log)
 	adm.SetBackups(backups)
 	workers.Go("backups", backups.Run)
 	workers.Go("restart scheduler", adm.RunRestartScheduler) // scheduled automatic restarts of channels
@@ -458,8 +464,11 @@ func run() error {
 	// Domains of the installation (panel, customer area, shop, login DNS, delivery).
 	doms := domains.New(st, cfg.PublicURL)
 	doms.SetNotifier(alerts)
+	doms.SetNetwork(orig.IsCloudflare, orig.MainIPs)
 	records := dns.New(st, doms, box, cfg.CloudflareAPI, cfg.PublicURL) // Cloudflare
+	records.SetUses(uses)
 	adm.SetDNS(records)
+	adm.SetUses(uses)
 	workers.Go("domains", doms.Run)
 	brands.SetExtraDomains(doms.Known)
 	brands.SetOperator(func() (string, string) { v := set.Get(); return v.ServerName, v.ServerLogo })
@@ -538,6 +547,7 @@ func run() error {
 		}
 	} else if engine2 != nil {
 		xc.SetStreamEngine(engine2)
+		acc.SetStreamEngine(engine2)
 		// the admin views (#82): connections and kick, live states and
 		// tracks, start / stop / restart, start history, stream health,
 		// statistics and the lines' connection counts from the servers' reports
@@ -545,8 +555,27 @@ func run() error {
 		health.SetEngine(engine2)
 		engine2.SetHealth(health)
 		usage.SetEngine(engine2)
+		engine2.SetPanelConnections(func(ctx context.Context, line int64, ip string) int { // titles the panel passes on
+			n, _ := c.ConnectionsElsewhere(ctx, line, ip)
+			return n
+		})
+		engine2.SetRemoteTitles(func(ctx context.Context, itemID, episodeID int64) (streamlink.RemoteTitle, error) {
+			f, err := st.BestFile(ctx, itemID, episodeID)
+			if errors.Is(err, store.ErrNotFound) || (err == nil && (f.SourceURL == "" || strings.HasPrefix(f.SourceURL, "engine://"))) {
+				return streamlink.RemoteTitle{}, streamlink.ErrNoRemote
+			}
+			if err != nil {
+				return streamlink.RemoteTitle{}, err
+			}
+			return streamlink.RemoteTitle{ItemID: f.ItemID, Servers: f.ServerIDs, Provider: f.ProviderID, Container: f.Container,
+				Source: func(ctx context.Context) (vodremote.Source, error) {
+					return providers.TitleSource(ctx, f.SourceURL, f.SourceRequest, f.ProviderID)
+				}}, nil
+		})
+		orig.SetMainStreams(engine2.MainStreams)             // the leak check
 		authSvc.SetExtraConnections(engine2.LineConnections) // the lines' connections on the stream servers
-		providers.SetRunning(engine2.RunningChannels)        // the provider connections the channels hold (a backup: its provider)
+		providers.SetTitles(engine2.ProviderTitles)
+		providers.SetRunning(engine2.RunningChannels) // the provider connections the channels hold (a backup: its provider)
 	}
 	if engine2 != nil {
 		adm.SetMainMove(moveSvc, engine2)
@@ -616,6 +645,7 @@ func run() error {
 	for _, srv := range servers {
 		_ = srv.Shutdown(shutdownCtx)
 	}
+	workers.Wait(shutdownCtx) // the database stays open until they are done
 	return nil
 }
 

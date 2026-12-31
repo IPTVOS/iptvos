@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -137,6 +138,9 @@ func (s *Service) Notify(ev Event) {
 		return
 	}
 	s.trackIncident(ev) // also the repeats the dedupe window keeps from the channels
+	if ev.Repeat {
+		return
+	}
 	if ev.Dedupe != "" {
 		w := ev.Window
 		if w == 0 {
@@ -377,9 +381,13 @@ func (s *Service) sendEmail(ctx context.Context, cfg Config, m message, ev Event
 // sendWebhook posts JSON; with a secret the body is signed in the header
 // X-IPTVOS-Signature: sha256=<hex HMAC of the body>.
 func (s *Service) sendWebhook(ctx context.Context, cfg Config, m message, ev Event) error {
+	args := maps.Clone(ev.Args)
+	if msg, ok := args["error"]; ok {
+		args["error"] = s.b.ErrorText(s.b.Default(), msg)
+	}
 	body, _ := json.Marshal(map[string]any{
 		"server": s.serverName(), "type": ev.Type, "level": ev.Level, "event": strings.TrimPrefix(ev.Key, "notify."),
-		"message": m.Title, "args": ev.Args, "link": m.Link, "held_back": m.Held, "time": time.Now().UTC().Format(time.RFC3339),
+		"message": m.Title, "args": args, "link": m.Link, "held_back": m.Held, "time": time.Now().UTC().Format(time.RFC3339),
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.URL, bytes.NewReader(body))
 	if err != nil {

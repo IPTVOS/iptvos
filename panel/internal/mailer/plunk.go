@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/mail"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -32,14 +33,14 @@ func plunkBody(cfg Config, msg Message) (map[string]any, error) {
 	}
 	from, err := mail.ParseAddress(sender)
 	if err != nil {
-		return nil, fmt.Errorf("sender address: %w", err)
+		return nil, fail(FailServer, fmt.Errorf("sender address: %w", err))
 	}
 	if msg.FromName != "" {
 		from.Name = msg.FromName
 	}
 	to, err := mail.ParseAddress(msg.To)
 	if err != nil {
-		return nil, err
+		return nil, fail(FailRecipient, err)
 	}
 	// Plunk sends one body (HTML); without one the text goes as preformatted HTML.
 	body := msg.HTML
@@ -88,7 +89,7 @@ func sendPlunkID(ctx context.Context, cfg Config, msg Message, idem string) (str
 	if idem != "" {
 		req.Header.Set("Idempotency-Key", idem)
 	}
-	resp, err := resendClient.Do(req)
+	resp, err := post(req)
 	if err != nil {
 		return "", err
 	}
@@ -118,13 +119,17 @@ func sendPlunkID(ctx context.Context, cfg Config, msg Message, idem string) (str
 			} `json:"errors"`
 		} `json:"error"`
 	}
-	_ = json.Unmarshal(b, &out)
+	if err := json.Unmarshal(b, &out); err != nil && resp.StatusCode/100 == 2 {
+		return "", fail(FailUnclear, fmt.Errorf("Plunk: %w", err))
+	}
 	if resp.StatusCode/100 != 2 || !out.Success {
 		msg := out.Error.Message
 		if msg == "" {
 			msg = string(b)
 		}
+		recipient := false
 		for i, e := range out.Error.Errors {
+			recipient = recipient || e.Field == "to" || strings.HasPrefix(e.Field, "to.")
 			if i == 0 {
 				msg += ":"
 			} else {
@@ -132,7 +137,7 @@ func sendPlunkID(ctx context.Context, cfg Config, msg Message, idem string) (str
 			}
 			msg += " " + e.Field + " " + e.Message
 		}
-		return "", fmt.Errorf("Plunk: %s (%d)", msg, resp.StatusCode)
+		return "", statusFailure(resp.StatusCode, recipient, fmt.Errorf("Plunk: %s (%d)", msg, resp.StatusCode))
 	}
 	if len(out.Data.Emails) > 0 && out.Data.Emails[0].Email != nil {
 		return *out.Data.Emails[0].Email, nil

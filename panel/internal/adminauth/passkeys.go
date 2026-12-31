@@ -95,8 +95,11 @@ func (s *Service) registerPasskeys(mux *http.ServeMux) {
 		var in struct {
 			Password string `json:"password"`
 		}
-		if !decode(w, r, &in) || !s.checkPassword(r, p.Admin, in.Password) {
-			s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+		if !decode(w, r, &in) {
+			s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
+			return
+		}
+		if !s.checkPassword(w, r, p.Admin, in.Password) {
 			return
 		}
 		u, err := s.passkeyUser(r, p.Admin)
@@ -187,8 +190,11 @@ func (s *Service) registerPasskeys(mux *http.ServeMux) {
 		var in struct {
 			Password string `json:"password"`
 		}
-		if !decode(w, r, &in) || !s.checkPassword(r, p.Admin, in.Password) {
-			s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+		if !decode(w, r, &in) {
+			s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
+			return
+		}
+		if !s.checkPassword(w, r, p.Admin, in.Password) {
 			return
 		}
 		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -316,6 +322,6 @@ func (s *Service) registerPasskeys(mux *http.ServeMux) {
 		s.log.Info("log.admin_login", "user", a.Username, "ip", httpx.ClientIP(r))
 		s.AuditEvent(r, a, a.Username, "login", http.StatusOK)
 		a, _ = s.st.AdminByID(ctx, a.ID)
-		httpx.JSON(w, http.StatusOK, map[string]any{"admin": view(a)})
+		httpx.JSON(w, http.StatusOK, map[string]any{"admin": ownView(a)})
 	})
 }

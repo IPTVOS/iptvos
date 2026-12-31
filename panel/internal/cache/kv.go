@@ -88,6 +88,15 @@ func (c *Cache) Hit(ctx context.Context, key string, window time.Duration) (int6
 	return incr.Val(), nil
 }
 
+// Unhit takes one attempt of Hit back.
+func (c *Cache) Unhit(ctx context.Context, key string, window time.Duration) error {
+	pipe := c.rdb.TxPipeline()
+	pipe.Decr(ctx, key)
+	pipe.ExpireNX(ctx, key, window) // the window ended in between: this one ends too
+	_, err := pipe.Exec(ctx)
+	return err
+}
+
 // FlushAccessCache drops cached stream entitlements (after bouquet changes).
 func (c *Cache) FlushAccessCache(ctx context.Context) {
 	iter := c.rdb.Scan(ctx, 0, "acl:*", 1000).Iterator()
@@ -142,6 +151,27 @@ func (c *Cache) HashIncr(ctx context.Context, key, field string, n int64, ttl ti
 	pipe.HIncrBy(ctx, key, field, n)
 	pipe.Expire(ctx, key, ttl)
 	_, _ = pipe.Exec(ctx)
+}
+
+// HashSetNX sets a field that is not there yet (false: it is) and lets the
+// hash live for ttl from now.
+func (c *Cache) HashSetNX(ctx context.Context, key, field, val string, ttl time.Duration) (bool, error) {
+	pipe := c.rdb.TxPipeline()
+	set := pipe.HSetNX(ctx, key, field, val)
+	pipe.Expire(ctx, key, ttl)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return false, err
+	}
+	return set.Val(), nil
+}
+
+// HashGet returns ("", false, nil) when the field does not exist.
+func (c *Cache) HashGet(ctx context.Context, key, field string) (string, bool, error) {
+	v, err := c.rdb.HGet(ctx, key, field).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", false, nil
+	}
+	return v, err == nil, err
 }
 
 // HashGetAll returns the fields of a hash (empty when missing).

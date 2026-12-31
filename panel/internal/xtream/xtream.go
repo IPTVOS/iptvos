@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/clientip"
 	"net"
 	"net/http"
@@ -35,6 +36,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/edge"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/statusclip"
@@ -43,16 +45,17 @@ import (
 )
 
 type Handler struct {
-	cfg  *config.Config
-	b    *i18n.Bundle
-	log  *i18n.Logger
-	auth *auth.Service
-	st   *store.Store // reads; the writes go to sink
-	sink edge.Sink
-	c    *cache.Cache
-	set  *settings.Service
-	vod  *catalog.Catalog // VOD libraries
-	play Guide            // EPG incl. generated 24/7 schedules
+	cfg    *config.Config
+	b      *i18n.Bundle
+	log    *i18n.Logger
+	auth   *auth.Service
+	st     *store.Store // reads; the writes go to sink
+	sink   edge.Sink
+	c      *cache.Cache
+	set    *settings.Service
+	vod    *catalog.Catalog // VOD libraries
+	play   Guide            // EPG incl. generated 24/7 schedules
+	guides *guideCache      // finished xmltv.php answers
 
 	notify alert.Notifier
 	links  *secure.PlayBox  // encrypted /play/ links
@@ -61,6 +64,10 @@ type Handler struct {
 	clips  *statusclip.Service // videos instead of playback errors
 	// engine2 is the stream engine (engine2.go); nil: nothing plays
 	engine2 StreamEngine
+	// relay passes titles of playlists on (vodrelay.go); titles says how
+	// their providers want to be asked (nil: the address alone)
+	relay  *vodremote.Relay
+	titles TitleSources
 }
 
 // SetStatusClips plays a video instead of an error when a line may not watch.
@@ -82,7 +89,8 @@ func (h *Handler) statusClip(w http.ResponseWriter, r *http.Request, k statuscli
 	if h.clips == nil || !h.clips.Enabled(r.Context(), k) {
 		return false
 	}
-	return h.clips.Serve(w, r, k, streamExt(r) == "m3u8")
+	ext := streamExt(r)
+	return h.clips.Serve(w, r, k, ext == "m3u8" || (ext == "" && timeshiftHLS(r))) // timeshift.php names the format in its query
 }
 
 // SetBranding shows resellers' brands under their domains (portal).
@@ -95,8 +103,11 @@ func (h *Handler) SetDomains(d *domains.Service) { h.doms = d }
 func (h *Handler) SetNotifier(n alert.Notifier) { h.notify = n }
 
 func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, st *store.Store, c *cache.Cache, set *settings.Service, v *catalog.Catalog, play Guide) *Handler {
-	pb, _ := secure.NewPlayBox(cfg.SecretKey) // nil without SECRET_KEY: playlists use stream tokens
-	return &Handler{sink: edge.Local{Store: st}, cfg: cfg, b: b, log: log, auth: a, st: st, c: c, set: set, vod: v, play: play, links: pb}
+	pb, _ := secure.NewPlayBox(cfg.SecretKey) // nil without SECRET_KEY: playlists carry the user name and password
+	guides := newGuideCache(cfg.DataDir)
+	guides.noFiles = func(err error) { log.Warn("log.guide_cache_failed", "error", err.Error()) }
+	return &Handler{sink: edge.Local{Store: st}, cfg: cfg, b: b, log: log, auth: a, st: st, c: c, set: set, vod: v, play: play, links: pb,
+		relay: vodremote.New(secure.VODLinkKey(cfg.SecretKey)), guides: guides}
 }
 
 // serverName and loc are the panel's name and timezone (Settings › General).
@@ -135,6 +146,16 @@ func (h *Handler) Register(mux *http.ServeMux) {
 // the user's preference (unless ?lang= overrides it). A set-top box passes
 // its session token as the password; MAG lines accept nothing else.
 func (h *Handler) authenticate(r *http.Request, username, password string) (*store.User, *http.Request, error) {
+	return h.authenticateFor(r, username, password, h.auth.CheckClient, true)
+}
+
+// accessCheck applies a line's access rules to a request.
+type accessCheck func(ctx context.Context, u *store.User, ip, ua string) error
+
+// authenticateFor is authenticate with the access rules check for a use of
+// the line (use), or for a playlist or guide fetch, which stores nothing on
+// the line: neither its provider (ISP lock) nor an address it was used from.
+func (h *Handler) authenticateFor(r *http.Request, username, password string, check accessCheck, use bool) (*store.User, *http.Request, error) {
 	var u *store.User
 	var err error
 	stb, app := strings.HasPrefix(password, stbTokenPrefix), false
@@ -158,11 +179,13 @@ func (h *Handler) authenticate(r *http.Request, username, password string) (*sto
 		r = r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference)))
 	}
 	if err == nil && !(stb && app) { // a portal app's calls come from its vendor's servers: the stream server checks and records the TV
-		if cerr := h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent()); cerr != nil {
+		if cerr := check(r.Context(), u, httpx.ClientIP(r), r.UserAgent()); cerr != nil {
 			h.log.Info("log.line_restricted", "user", u.Username, "ip", httpx.ClientIP(r), "reason", h.log.T(auth.MessageKey(cerr)))
 			return u, r, cerr
 		}
-		h.auth.Observe(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
+		if use {
+			h.auth.Observe(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
+		}
 	}
 	return u, r, err
 }
@@ -252,15 +275,6 @@ func (h *Handler) lineLocked(r *http.Request, username string) bool {
 	return locked
 }
 
-// issueToken returns the stream token, bound to the client IP when enabled.
-func (h *Handler) issueToken(r *http.Request, uid int64) (string, error) {
-	bind := ""
-	if h.set.Get().BindTokenIP || (isSTB(r) && !isSTBApp(r)) {
-		bind = httpx.ClientIP(r) // a box plays from where it signed in; an app's TV may fetch from another address than the app's servers
-	}
-	return h.c.IssueToken(r.Context(), uid, bind)
-}
-
 // ---- URL helpers ---------------------------------------------------------
 
 // panelBase is the scheme + host the client used (reseller DNS included).
@@ -304,7 +318,7 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	u, r, err := h.authenticate(r, q.Get("username"), q.Get("password"))
+	u, r, err := h.authenticateFor(r, q.Get("username"), q.Get("password"), h.auth.CheckFetch, false)
 	if err == nil && isSTB(r) {
 		err = auth.ErrMagOnly // boxes use the portal, not playlists
 	}
@@ -351,11 +365,7 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(bouquet))
 		return
 	}
-	token, err := h.issueToken(r, u.ID)
-	if err != nil {
-		h.authError(w, r, err)
-		return
-	}
+	token := h.playlistToken(r, u)
 
 	plus := q.Get("type") != "m3u" // m3u_plus is the default, like XC
 	base := panelBase(r)
@@ -397,7 +407,7 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 		} else {
 			fmt.Fprintf(sb, "#EXTINF:-1,%s\n", m3uName(e.name))
 		}
-		sb.WriteString(h.libraryLink(base, u, q.Get("username"), q.Get("password"), e))
+		sb.WriteString(h.libraryLink(base, q.Get("username"), q.Get("password"), e, token))
 		sb.WriteByte('\n')
 	}
 }
@@ -493,7 +503,22 @@ func (h *Handler) sendStream(w http.ResponseWriter, r *http.Request, u *store.Us
 					return
 				}
 			}
-			proxyRemote(w, r, s.SourceURL, func(n int64) bool { return h.relayTouch(tag, n) })
+			req, err := h.st.SourceRequestOf(r.Context(), s)
+			if err != nil {
+				h.playError(w, r, err)
+				return
+			}
+			var prov int64
+			if s.ProviderID != nil {
+				prov = *s.ProviderID
+			}
+			sid := strconv.FormatInt(s.ID, 10)
+			h.relayTitle(w, r, "s"+sid, s.SourceURL, req, prov, titleViewer{u.ID, tag, uint64(s.ID)}, r.URL.Query().Get("u"), func(sealed, ext string) string {
+				if name, _, _ := strings.Cut(path.Base(r.URL.Path), "."); name == sid { // …/<id>.m3u8
+					return sid + ext + "?u=" + sealed
+				}
+				return "?u=" + sealed // /play/<token>/m3u8: the same address
+			})
 			return
 		}
 		h.engine2Live(w, r, u, s) // the stream servers (engine2.go)
@@ -609,7 +634,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 			out = append(out, h.streamEntry(base, p.num, *p.s, catID))
 		}
 		if action == "get_vod_streams" {
-			out = append(out, h.libraryVODStreams(ctx, u, catFilter, len(out))...)
+			out = append(out, h.libraryVODStreams(ctx, panelBase(r), u, catFilter, len(out))...)
 		}
 		httpx.JSON(w, http.StatusOK, out)
 	case "get_vod_info":
@@ -634,13 +659,14 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 			},
 			"movie_data": map[string]any{
 				"stream_id": s.ID, "name": s.Name, "added": strconv.FormatInt(s.CreatedAt.Unix(), 10),
-				"category_id": categoryID(*s), "container_extension": "m3u8", "custom_sid": "", "direct_source": "",
+				"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": "",
+				"is_adult": adultFlag(s.IsAdult),
 			},
 		})
 	case "get_series_categories":
 		httpx.JSON(w, http.StatusOK, h.seriesCategories(ctx, u))
 	case "get_series":
-		httpx.JSON(w, http.StatusOK, h.seriesList(ctx, u, r.Form.Get("category_id")))
+		httpx.JSON(w, http.StatusOK, h.seriesList(ctx, panelBase(r), u, r.Form.Get("category_id")))
 	case "get_series_info":
 		id, _ := strconv.ParseInt(r.Form.Get("series_id"), 10, 64)
 		h.seriesInfo(w, r, u, id)
@@ -782,7 +808,7 @@ func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string
 		e["stream_type"] = "movie"
 		e["rating"] = ""
 		e["rating_5based"] = 0
-		e["container_extension"] = "m3u8"
+		e["container_extension"] = streamContainer(&s)
 	} else {
 		e["stream_type"] = "live"
 		e["custom_sid"] = s.EngineOptions.CustomSID // the channel's Custom Channel SID (#102): Enigma2 links the guide by it
@@ -838,10 +864,14 @@ func (h *Handler) userInfo(r *http.Request, u *store.User, password string) map[
 func (h *Handler) serverInfo(r *http.Request) map[string]any {
 	host, port := splitHost(r)
 	now := time.Now().In(h.loc())
+	httpsPort := "443"
+	if httpx.IsHTTPS(r) {
+		httpsPort = port // apps build their HTTPS addresses from https_port
+	}
 	return map[string]any{
 		"url":             host,
 		"port":            port,
-		"https_port":      "443",
+		"https_port":      httpsPort,
 		"server_protocol": httpx.Scheme(r), // apps build stream URLs from this: never send them to plain HTTP on a TLS-only panel
 		"rtmp_port":       "1935",
 		"timezone":        h.set.Get().Timezone,
@@ -864,6 +894,8 @@ func adultFlag(b bool) string {
 // Guide returns EPG listings (imported guides and generated 24/7 schedules).
 type Guide interface {
 	Programmes(ctx context.Context, channelIDs []string, from, to time.Time, perChannel int) ([]store.EPGProgramme, error)
+	Listings(ctx context.Context, want []playout.Listing, channel func(i int) error, programme func(i int, p *store.EPGProgramme) error) error
+	Revision(ctx context.Context, keys []string) (string, error)
 }
 
 // expiresSoon reports whether the line expires within the notice period.

@@ -30,12 +30,15 @@ func (h *Handler) engine2Timeshift(w http.ResponseWriter, r *http.Request, u *st
 		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.archive_unavailable")
 		return
 	}
+	if headAnswer(w, r, timeshiftHLS(r)) {
+		return
+	}
 	maxConn := u.MaxConnections
 	if u.Kind == "restream" {
 		maxConn = 0
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	dest, limited, err := te.TimeshiftURL(r.Context(), u.ID, maxConn, httpx.ClientIP(r), s.ID, start, minutes, timeshiftHLS(r))
+	dest, limited, err := te.TimeshiftURL(playCtx(r, u), u.ID, maxConn, httpx.ClientIP(r), s.ID, start, minutes, timeshiftHLS(r))
 	switch {
 	case limited:
 		if !h.statusClip(w, r, statusclip.Limit) {

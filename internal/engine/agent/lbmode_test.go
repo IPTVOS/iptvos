@@ -585,10 +585,14 @@ func TestLBRevokeTimingAndOneFormatPerSession(t *testing.T) {
 		t.Fatalf("HLS on a TS session: %d", c)
 	}
 
-	// a revocation delivered late still closes a session opened after its
-	// time (the token may be older); Main repeating an old entry later does
-	// not close a session opened from a newer token
-	at := time.Now().Add(-time.Second)
+	// a revocation from before the session's token does not close it, also
+	// when it is repeated; one from after it does, however late it comes
+	m.hub.Send(11, uplink.Message{Type: uplink.MsgRevoke, Revoke: map[uint64]time.Time{4: time.Now().Add(-10 * time.Second)}})
+	time.Sleep(300 * time.Millisecond)
+	if r.lb.sess.SessionNonce(v.sid) == 0 {
+		t.Fatal("a viewer who came back is cut off")
+	}
+	at := time.Now()
 	m.hub.Send(11, uplink.Message{Type: uplink.MsgRevoke, Revoke: map[uint64]time.Time{4: at}})
 	v.waitEnded(t, 3*time.Second)
 	old := map[uint64]time.Time{3: time.Now().Add(-time.Hour)}

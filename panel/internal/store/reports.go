@@ -22,7 +22,8 @@ type ResellerReport struct {
 	LinesExtended int           `json:"lines_extended"` // in the period (charged extensions)
 	LinesActive   int           `json:"lines_active"`   // now
 	LinesTotal    int           `json:"lines_total"`    // now
-	PaidCents     int           `json:"paid_cents"`     // credit packs paid in the period
+	PaidCents     int           `json:"paid_cents"`     // credit packs paid in the period, whatever their currency (for sorting)
+	Paid          []MoneySum    `json:"paid"`           // the same per currency
 }
 
 // ResellerReports returns the report of every reseller account in
@@ -38,7 +39,8 @@ func (s *Store) ResellerReports(ctx context.Context, scope []int64, from, to tim
 		  (SELECT count(*) FROM users u WHERE u.owner_id = a.id AND u.status = 'active' AND (u.exp_date IS NULL OR u.exp_date > now())),
 		  (SELECT count(*) FROM users u WHERE u.owner_id = a.id),
 		  COALESCE((SELECT sum(o.amount_cents) FROM orders o WHERE o.account_id = a.id AND o.status = 'paid'
-		    AND o.paid_at >= $2 AND o.paid_at < $3), 0)
+		    AND o.paid_at >= $2 AND o.paid_at < $3), 0),
+		  `+paidSums+`WHERE o.account_id = a.id AND o.status = 'paid' AND o.paid_at >= $2 AND o.paid_at < $3 GROUP BY o.currency) m)
 		FROM admins a
 		LEFT JOIN credit_log l ON l.account_id = a.id AND l.created_at >= $2 AND l.created_at < $3
 		WHERE a.role = 'reseller' AND ($1::bigint[] IS NULL OR a.id = ANY($1))
@@ -51,7 +53,7 @@ func (s *Store) ResellerReports(ctx context.Context, scope []int64, from, to tim
 	for rows.Next() {
 		var r ResellerReport
 		if err := rows.Scan(&r.AccountID, &r.Username, &r.Role, &r.Group, &r.ParentID, &r.Balance, &r.CreditsIn, &r.CreditsUsed, &r.CreditsOut,
-			&r.LinesCreated, &r.LinesExtended, &r.LinesActive, &r.LinesTotal, &r.PaidCents); err != nil {
+			&r.LinesCreated, &r.LinesExtended, &r.LinesActive, &r.LinesTotal, &r.PaidCents, &r.Paid); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -67,18 +69,18 @@ type MonthlyCredits struct {
 	Lines int           `json:"lines"` // lines created
 }
 
-// CreditMonths returns the last n months of credit movement in scope.
-func (s *Store) CreditMonths(ctx context.Context, scope []int64, n int) ([]MonthlyCredits, error) {
+// CreditMonths returns the last n months (by the calendar of tz) of credit movement in scope.
+func (s *Store) CreditMonths(ctx context.Context, scope []int64, n int, tz string) ([]MonthlyCredits, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT to_char(m, 'YYYY-MM'),
 		  COALESCE(SUM(l.delta) FILTER (WHERE l.delta > 0 AND l.reason IN ('topup', 'purchase', 'transfer_in')), 0),
-		  COALESCE(-SUM(l.delta) FILTER (WHERE l.reason IN ('line_create', 'line_extend', 'line_package', 'line_refund')), 0),
+		  COALESCE(-SUM(l.delta) FILTER (WHERE l.reason IN ('line_create', 'line_extend', 'line_package', 'line_refund', 'plan_fee')), 0),
 		  COUNT(l.id) FILTER (WHERE l.reason = 'line_create')
-		FROM generate_series(date_trunc('month', now()) - make_interval(months => $2 - 1), date_trunc('month', now()), interval '1 month') AS m
-		LEFT JOIN credit_log l ON l.created_at >= m AND l.created_at < m + interval '1 month'
+		FROM generate_series(date_trunc('month', now() AT TIME ZONE $3) - make_interval(months => $2 - 1), date_trunc('month', now() AT TIME ZONE $3), interval '1 month') AS m
+		LEFT JOIN credit_log l ON l.created_at >= m AT TIME ZONE $3 AND l.created_at < (m + interval '1 month') AT TIME ZONE $3
 		  AND ($1::bigint[] IS NULL OR l.account_id = ANY($1))
 		  AND l.account_id IN (SELECT id FROM admins WHERE role = 'reseller')
-		GROUP BY m ORDER BY m`, scope, n)
+		GROUP BY m ORDER BY m`, scope, n, tz)
 	if err != nil {
 		return nil, err
 	}

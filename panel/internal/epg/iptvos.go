@@ -33,6 +33,11 @@ import (
 // own are never touched.
 const Scheme = "iptvos-epg:"
 
+// IPTVOSPriority is the priority an IPTV OS EPG source gets when none is
+// given: after the operator's own sources (100), so it fills the channels
+// they do not know and changes no guide that works.
+const IPTVOSPriority = 200
+
 var (
 	// ErrNotEntitled: the panel has no EPG subscription or trial now.
 	ErrNotEntitled = errors.New("IPTV OS EPG is off: this panel has no EPG subscription or trial")
@@ -175,6 +180,9 @@ func (s *Service) iptvosAccess(ctx context.Context) (*Access, error) {
 		st.mu.Lock()
 		st.access, st.refused, st.askedAt, st.countries = nil, true, time.Now(), nil
 		st.mu.Unlock()
+		return nil, err
+	}
+	if errors.Is(err, ErrNotLinked) { // the panel's own answer, nothing to wait for: linked again it works at once
 		return nil, err
 	}
 	if err != nil {

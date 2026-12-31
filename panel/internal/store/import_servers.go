@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -50,6 +51,46 @@ func newChannelList(d ImportDelivery, enrolled map[int]bool) channelList {
 		l.timeshift = d.ArchiveServerID
 	}
 	return l
+}
+
+// enrolledIDs keeps the enrolled servers of ids, in order and once each.
+func enrolledIDs(ids []int, enrolled map[int]bool) []int32 {
+	out := []int32{}
+	for _, id := range newChannelList(ImportDelivery{ServerIDs: ids}, enrolled).servers {
+		out = append(out, int32(id))
+	}
+	return out
+}
+
+// importedServers are the enrolled stream servers an import gives a film or
+// episode to play through (empty: none chosen).
+func importedServers(e ImportEntry, opt ImportOptions, enrolled map[int]bool) []int {
+	if e.Delivery != nil {
+		return newChannelList(*e.Delivery, enrolled).servers
+	}
+	return newChannelList(ImportDelivery{ServerIDs: opt.ServerIDs}, enrolled).servers
+}
+
+// setURLServers gives the library's films and episodes with these URLs their servers: a
+// playlist imported again with other servers chosen.
+func setURLServers(ctx context.Context, tx pgx.Tx, servers map[string][]int) error {
+	lists := map[string][]string{} // the same list for many films: one statement
+	of := map[string][]int32{}
+	for u, ids := range servers {
+		k := fmt.Sprint(ids)
+		lists[k] = append(lists[k], u)
+		if of[k] == nil {
+			for _, id := range ids {
+				of[k] = append(of[k], int32(id))
+			}
+		}
+	}
+	for k, urls := range lists {
+		if _, err := tx.Exec(ctx, `UPDATE vod_files SET server_ids = $1 WHERE root_id IS NULL AND (source_url = ANY($2) OR (playlist_url <> '' AND playlist_url = ANY($2)))`, of[k], urls); err != nil {
+			return mapErr(err)
+		}
+	}
+	return nil
 }
 
 // setChannelList replaces the channel's stream server list (the Servers

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/lastuse"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/tmdb"
@@ -23,6 +24,9 @@ import (
 
 const (
 	tmdbKeyField = "tmdb_api_key_enc"
+	// metadataShown: how often a running fetch renews what the players see
+	// (every renewal reads the libraries again).
+	metadataShown = 30 * time.Second
 )
 
 type Service struct {
@@ -39,7 +43,8 @@ type Service struct {
 	// (Settings; nil: 10 per second, no refresh)
 	limits atomic.Pointer[func() (rate, refreshDays int)]
 	wake   chan struct{}
-	meta   atomic.Int64 // items processed by the current metadata run
+	uses   *lastuse.Tracker // nil: not kept
+	meta   atomic.Int64     // items processed by the current metadata run
 
 	*catalog.Catalog // what the player API reads: catalogs and play links
 }
@@ -73,6 +78,7 @@ func (s *Service) client(ctx context.Context) *tmdb.Client {
 		s.tmKey, s.tmRate = key, rate
 		if key != "" {
 			s.tm = tmdb.New(key, rate)
+			s.tm.Watch(s.noteTMDB)
 		}
 	}
 	return s.tm
@@ -108,8 +114,20 @@ func (s *Service) SetTMDBKey(ctx context.Context, key string) error {
 	if err := s.st.SetSetting(ctx, tmdbKeyField, key); err != nil {
 		return err
 	}
+	s.uses.Forget(ctx, lastuse.TMDB)
 	s.Wake()
 	return nil
+}
+
+// SetUses keeps how TMDB answered last, for Settings › Integrations.
+func (s *Service) SetUses(t *lastuse.Tracker) { s.uses = t }
+
+func (s *Service) noteTMDB(err error) {
+	problem := ""
+	if errors.Is(err, tmdb.ErrUnauthorized) {
+		problem = "key"
+	}
+	s.uses.Note(lastuse.TMDB, err, problem)
 }
 
 func (s *Service) TMDBConfigured(ctx context.Context) bool { return s.client(ctx) != nil }
@@ -150,6 +168,7 @@ func (s *Service) RunMetadata(ctx context.Context) {
 				s.log.Warn("log.metadata_refresh_failed", "error", err.Error())
 			}
 		}
+		shown, before := time.Now(), s.meta.Load()
 		for ctx.Err() == nil {
 			items, err := s.st.PendingMetadata(ctx, 64)
 			if err != nil || len(items) == 0 {
@@ -188,7 +207,10 @@ func (s *Service) RunMetadata(ctx context.Context) {
 			}
 			close(work)
 			wg.Wait()
-			s.Invalidate()
+			if time.Since(shown) >= metadataShown { // a long run: the players see it now and then, not after every 64 titles
+				shown = time.Now()
+				s.Invalidate()
+			}
 			if stop.Load() {
 				s.log.Warn("log.tmdb_key_invalid")
 				break
@@ -196,6 +218,9 @@ func (s *Service) RunMetadata(ctx context.Context) {
 			if settled.Load() == 0 {
 				break // TMDB is not answering: wait for the next tick instead of hammering it
 			}
+		}
+		if s.meta.Load() != before {
+			s.Invalidate()
 		}
 	}
 }

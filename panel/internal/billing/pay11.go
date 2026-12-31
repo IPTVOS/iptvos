@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -145,7 +146,7 @@ func (s *Service) updatePay11(ctx context.Context, cur *store.Pay11Connection, i
 			ID, Name string
 			Ready    bool
 		}
-		if client.do(ctx, "GET", "/panel/store", "", nil, &info) != nil || info.ID != next.StoreID || !info.Ready || strings.TrimSpace(info.Name) == "" || len(info.Name) > 200 {
+		if client.do(ctx, "GET", "/panel/store", "", nil, &info) != nil || info.ID != next.StoreID || !info.Ready || strings.TrimSpace(info.Name) == "" || utf8.RuneCountInString(info.Name) > 200 {
 			return nil, errPay11
 		}
 		next.Name = info.Name

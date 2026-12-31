@@ -15,6 +15,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/agent"
 	"github.com/IPTVOS/iptvos/internal/engine/record"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/alert"
 )
 
@@ -376,6 +377,32 @@ func TestCatchupFollowsTheArchive(t *testing.T) {
 		t.Fatalf("new range: %d %s", code, loc)
 	}
 	r.play(loc, false).playing(t)
+
+	// its provider disabled: the channel stops, what was recorded still plays
+	// (an agent before backupsProtocol goes on with the list it has, sources.go)
+	if uplink.ProtocolVersion < backupsProtocol {
+		return
+	}
+	var prov int64
+	if err := r.st.Pool().QueryRow(r.ctx, `INSERT INTO providers (name, url_enc, enabled) VALUES ($1, '', false) RETURNING id`, slug).Scan(&prov); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = r.st.Pool().Exec(context.Background(), `DELETE FROM providers WHERE id = $1`, prov) })
+	setProvider := func(id any) {
+		if _, err := r.st.Pool().Exec(r.ctx, `UPDATE streams SET provider_id = $2 WHERE id = $1`, ch, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setProvider(prov)
+	waitUntil(t, "no longer recorded", 15*time.Second, func() bool { return recordedOn(l1, ch) == nil })
+	code, loc = r.panelGet(fmt.Sprintf("/timeshift/moveviewer/movepass/1/%d/%d.ts", oldFrom.Unix(), ch), "127.0.0.1")
+	if code != http.StatusFound || !strings.HasPrefix(loc, "http://"+l2.v4) {
+		t.Fatalf("catch-up with the provider disabled: %d %s", code, loc)
+	}
+	r.play(loc, false).waitEnded(t, 5*time.Second)
+	setProvider(nil)
+	waitUntil(t, "recorded again", 15*time.Second, func() bool { return recordedOn(l1, ch) != nil })
+
 	// l2 gone: its range has no server; the panel falls back to the timeshift server
 	l2.kill()
 	waitUntil(t, "old range to l1", 15*time.Second, func() bool {

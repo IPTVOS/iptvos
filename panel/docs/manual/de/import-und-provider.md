@@ -48,19 +48,27 @@ Die Kurzform:
    die die Line anderswo offen hat.
 5. **Verbindungslimit durchsetzen**: an (empfohlen). Ein Kanal startet dann nur,
    wenn eine Verbindung frei ist. Sonst bekommen Zuschauer einen Fehler, statt
-   dass der Provider deine Line wegen zu vieler Verbindungen sperrt.
-6. **Aktiviert**: an. Ist ein Provider deaktiviert, startet keiner seiner Kanäle
-   und es laufen keine Prüfungen.
+   dass der Provider deine Line wegen zu vieler Verbindungen sperrt. Filme und
+   Folgen des Providers zählen mit, egal welcher Server sie abspielt: Jeder
+   Zuschauer belegt eine Verbindung, solange der Titel läuft.
+6. **Aktiviert**: an. Ist ein Provider deaktiviert, werden seine Quellen weder
+   abgespielt noch geprüft; auch seine Filme und Folgen spielen nicht. Kanäle
+   laufen mit ihren Backups bei anderen Providern weiter; ein Kanal ohne solches
+   Backup startet nicht.
 7. Optional unter **Verbindung**:
    - **User-Agent**: **FFmpeg (Standard)**, **VLC**, **TiviMate**,
      **IPTV Smarters** oder **Benutzerdefiniert**. Manche Provider akzeptieren
-     nur bestimmte Player. Gilt für Playlist-Downloads, Prüfungen und den Ingest.
+     nur bestimmte Player. Gilt für Playlist-Downloads, Prüfungen und wenn die
+     Stream-Server die Quellen dieses Providers lesen. Ein eigener User-Agent des
+     Kanals geht vor. Ein geänderter User-Agent unterbricht laufende Kanäle
+     nicht; sie senden ihn ab ihrer nächsten Verbindung zum Provider.
    - **Ausgehender Proxy**: Playlist-Downloads, Prüfungen und Ingest laufen über
      diesen HTTP-Proxy, sodass der Provider die IP deines Servers nie sieht.
 8. **Notizen** (nur im Panel sichtbar), dann speichern.
 
 Beim Bearbeiten bleibt das Feld **M3U-URL** leer: Leer lassen behält die
-aktuelle URL. Ein gesetzter Proxy lässt sich mit **Proxy entfernen** löschen.
+aktuelle URL. Ein gesetzter Proxy lässt sich mit **Proxy entfernen** löschen. Laufende Kanäle nutzen
+einen geänderten Proxy ab ihrer nächsten Verbindung zur Quelle.
 
 ---
 
@@ -166,29 +174,49 @@ Pro Duplikat wählst du:
 | Aktion | Was passiert |
 |---|---|
 | **Überspringen** | Nichts. Der vorhandene Kanal bleibt, wie er ist. |
-| **Vorhandenen aktualisieren** | Der vorhandene Kanal bekommt die Quell-URL, das Logo und die EPG-ID aus der Playlist. Kategorie, Bouquets und Einstellungen bleiben; der Name nur, wenn du ihn bearbeitest. |
+| **Vorhandenen aktualisieren** | Der vorhandene Kanal bekommt die Quelle aus der Playlist und das Logo, wenn sie eines nennt. Eine leere EPG-ID wird gefüllt. Alles andere bleibt: Name, Kategorie, Bouquets, Stream-Server, Catch-up, eine vorhandene EPG-ID und seine Backups. Eine EPG-ID, die du selbst gewählt hast, bleibt auch dann, wenn der Import EPG-IDs ersetzt. Name oder EPG-ID änderst du, indem du den Eintrag hier bearbeitest. |
+| **Als Backup-Quelle hinzufügen** | Nur für Live-Kanäle. Der vorhandene Kanal behält alles und bekommt den Eintrag als nächstes Backup, höchstens 10. Eine Quelle, die er schon hat, wird ausgelassen. |
 | **Neu anlegen** | Ein zweiter Kanal entsteht. |
 
 Ohne eigene Wahl gilt **Je Treffer**: gleiche Quelle → überspringen, alle
 anderen Treffer → aktualisieren. Für eine ganze Gruppe stellst du unter
 **Duplikate** um: **Alle überspringen**, **Alle vorhandenen Kanäle
-aktualisieren** oder **Alle als neue Kanäle hinzufügen**. Jeder vorhandene Kanal
+aktualisieren**, **Alle als Backup-Quellen hinzufügen** oder **Alle als neue
+Kanäle hinzufügen**. Jeder vorhandene Kanal
 wird pro Import höchstens einmal aktualisiert.
+
+**Alle als Backup-Quellen hinzufügen** gibt einem Kanal nur die Einträge eines
+Landes: Passen „DE: Newsline“ und „UK: Newsline“ beide zum Kanal „Newsline“,
+kommt der erste dazu und der andere wird ausgelassen. Wie viele das sind, steht
+in der unteren Leiste. Willst du einen trotzdem, öffne ihn und wähle **Als
+Backup-Quelle hinzufügen**.
 
 > **Tipp:** Hat dein Provider den Host oder die Zugangsdaten geändert, importiere
 > die Playlist erneut und lass die Duplikate aktualisieren. Deine Kanäle behalten
-> ID, Kategorien und Bouquets, nur die Quelle wechselt.
+> ID, Kategorien, Bouquets, Server und Catch-up, nur die Quelle wechselt.
 
 ### Schritt 3 – Vorgaben und Start
 
 Die untere Leiste zählt mit: Gruppen, neue Kanäle, Aktualisierungen,
 übersprungene Duplikate, neue Kategorien und Bouquets. Klicke
-**… Kanäle importieren**. Im Dialog legst du die Auslieferung der neuen Kanäle fest:
+**… Kanäle importieren**.
+
+Aktualisiert der Import vorhandene Live-Kanäle, fragt der Dialog zuerst, was sie
+außer der Quelle übernehmen. Alle drei Schalter sind aus, die Kanäle behalten
+also, was sie haben:
+
+- **Ihnen die unten gewählten Server geben**
+- **Ihnen das Catch-up geben, das für ihre Gruppe gewählt ist**: auch wenn es
+  **Aus** ist
+- **Ihre EPG-IDs durch die der Playlist ersetzen**: auch IDs, die du selbst
+  gewählt hast
+
+Dann legst du die Auslieferung der neuen Kanäle fest:
 
 | Feld | Wirkung |
 |---|---|
-| **Direktmodus für VOD beibehalten** | Das Panel überträgt externe Dateien in beiden Modi und zählt die Verbindungen. Der Player erhält einen Wiedergabelink, der die Anbieteradresse verbirgt. |
-| **Catch-up (TV-Archiv)** | **Aus**, 1–30 Tage oder **Wie in der Playlist** (wenn die Playlist Catch-up angibt). Jede Aufnahme belegt dauerhaft eine Provider-Verbindung. Bestehende Kanäle, die der Import aktualisiert, bekommen das gewählte Catch-up ebenfalls. Jeder Kanal startet mit seinem ersten Zuschauer, ein Kanal mit Catch-up läuft ständig (Kapitel [Live-Streams](./live-streams.md), Abschnitt 2). |
+| **Stream-Server** | Die Server, auf denen die neuen Kanäle laufen, mindestens einer, wenn der Import Live-Kanäle anlegt. Erscheint, sobald mehr als ein Server zur Wahl steht. Auch Filme und Folgen spielen von den angehakten Servern; enthält die Playlist nur solche, darfst du keinen anhaken: Dann spielen sie von Main. Kann keiner der angehakten Server einen Zuschauer aufnehmen, reicht Main den Titel weiter. Der gewählte Server baut die Verbindung zum Provider auf: Lässt der Provider nur bestimmte IP-Adressen zu, muss die Adresse dieses Servers dazugehören. Titel, die es schon gibt, behalten ihre Server, wenn du keinen anhakst. |
+| **Catch-up (TV-Archiv)** | **Aus**, 1–30 Tage oder **Wie in der Playlist** (wenn die Playlist Catch-up angibt). Jede Aufnahme belegt dauerhaft eine Provider-Verbindung. Jeder Kanal startet mit seinem ersten Zuschauer, ein Kanal mit Catch-up läuft ständig (Kapitel [Live-Streams](./live-streams.md), Abschnitt 2). |
 | **Serienbibliothek** | Wenn Gruppen als Serien importiert werden. Gibt es noch keine, legt der Import eine an. |
 | **Inhaltssprache neuer Film- und Serienkategorien** | Nur wenn Filme oder Serien importiert werden. Die Sprache, in der Poster und Beschreibungen von TMDB kommen. **Automatisch (aus dem Namen)**: das Sprachkürzel jeder Gruppe (`DE Movies` → Deutsch, `TR Filmler` → Türkçe), sonst **Einstellungen › Standard-Inhaltssprache**. Bestehende Kategorien behalten ihre. |
 
@@ -218,7 +246,9 @@ stehen **Titel jetzt abgleichen** und **Playlist neu laden**.
   oder „alle Verbindungen belegt“ stehen darunter.
 - **… Quellen beim Provider verschwunden**: Kanäle, deren Eintrag nicht mehr in
   der Playlist steht. Gelöscht wird nichts – ersetze die Quelle (siehe unten)
-  oder prüfe den Kanal.
+  oder prüfe den Kanal. Eine Playlist ohne Einträge gilt als fehlgeschlagener
+  Download; enthält sie weniger als die Hälfte der bekannten Links, zählen nur
+  die, die auch im nächsten Download fehlen.
 - **Letztes Neuladen**: was sich seit der vorherigen Playlist geändert hat –
   **neu**, **weg**, **umbenannt**, **URL geändert**. Ein Klick zeigt die Namen.
   **Ungenutzte Einträge zeigen** filtert die Liste auf neue Einträge.
@@ -242,7 +272,7 @@ Pro Eintrag:
 **Mehrere auf einmal:** Hake die Einträge an (auch über Seiten und Gruppen
 hinweg) und klicke unten in der Leiste auf **N als Kanäle hinzufügen**. Wähle die
 **Kategorie** (wie ihre Anbieter-Gruppe, bei Bedarf angelegt; eine bestehende;
-oder eine neue), die **Bouquets**, die sie bekommen, optional den
+oder eine neue), die **Bouquets**, die sie bekommen, die **Stream-Server**, optional den
 **Titel-Sync**. Einträge, deren
 Quelle schon ein Kanal ist, werden übersprungen; Filme kommen wie beim Import in
 die Bibliothek.
@@ -260,13 +290,16 @@ Adresse:
    aber wahrscheinlich nicht abspielen.
 4. **Kanal**: Bei gleichem Namen ist der Kanal schon gewählt, sonst suche ihn.
 5. Optional **Logo des Providers übernehmen**.
-6. **Laufenden Kanal jetzt umschalten**: an = läuft der Kanal gerade, startet
-   der Ingest sofort mit der neuen Quelle neu (kurzer Aussetzer). Aus = die neue
-   Quelle gilt ab dem nächsten Start.
+6. **Laufenden Kanal jetzt umschalten**: an = ein laufender Kanal liest die neue
+   Quelle sofort, auch wenn er gerade über ein Backup läuft (kurzer Aussetzer).
+   Aus = ein Kanal auf einem Backup bleibt dort, bis seine Hauptquelle wieder
+   versucht wird, höchstens 5 Minuten. Lief der Kanal über die alte Quelle,
+   startet er in beiden Fällen mit der neuen neu.
 7. **Quelle ersetzen**.
 
-Der Kanal behält Name, Kategorien, Bouquets und ID. Die Apps deiner Zuschauer
-merken nichts.
+Der Kanal behält Name, Kategorien, Bouquets und ID. User-Agent und Referer der
+alten Quelle fallen weg; die neue bringt mit, was ihre Playlist nennt. Die
+Adresse des Kanals in den Apps deiner Zuschauer bleibt gleich.
 
 Dasselbe geht aus der Kanalliste mit **Quelle aus Providern ersetzen…** und im
 Kanal-Editor mit **Aus Providern wählen** – dort kannst du den Eintrag auch als

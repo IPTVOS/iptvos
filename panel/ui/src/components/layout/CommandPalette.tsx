@@ -20,10 +20,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const { resolved, setPref } = useTheme();
   const nav = useNavigate();
   const { isStaff, canSee, admin, can } = useAuth();
-  const users = useUsers();
-  const streams = useStreams(isStaff);
   const visible = useVisible();
   const [q, setQ] = useState('');
+  // lines and channels load once something is searched, not with every page
+  const searching = open && q.trim() !== '';
+  const users = useUsers({ enabled: searching && canSee('/lines'), live: false });
+  const streams = useStreams(isStaff && searching && canSee('/channels'));
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"sort"
@@ -27,7 +28,9 @@ type ImportEntry struct {
 	Kind  string // the playlist's tvg-type: movie | series ("" = not given)
 	Logo  string
 	TvgID string
-	URL   string
+	// TvgIDTyped: a person typed the EPG id in the import (streams.epg_by_hand).
+	TvgIDTyped bool
+	URL        string
 	// Request headers the source needs (#EXTVLCOPT, "|User-Agent=…"; "" = none).
 	UserAgent string
 	Referer   string
@@ -46,7 +49,8 @@ type ImportDelivery struct {
 	// ServerIDs: live channels: the 2.0 stream servers of its list
 	// (engine_channel_servers), in order; ids that name no enrolled stream
 	// server are dropped (empty: the channel keeps its list, a new one has
-	// none: every server carries it).
+	// none: every server carries it). Films and episodes: the servers they
+	// play through (empty: a title keeps its own, a new one has the main server).
 	ServerIDs   []int
 	ArchiveDays int // catch-up days (0 = off)
 	// ArchiveServerID: the stream server that records the catch-up (the
@@ -65,10 +69,28 @@ type ImportUpdate struct {
 	TvgID     string
 	UserAgent string
 	Referer   string
-	// Delivery: the import's stream servers and catch-up (live) or direct
-	// playback (VOD) for the existing channel too (#523; nil = keep).
-	Delivery *ImportDelivery
+	// SetTvgID: TvgID replaces the channel's EPG id; without it, it only
+	// fills an empty one. An id a person chose for the channel stays, unless
+	// one was typed in the import (TvgIDTyped).
+	SetTvgID   bool
+	TvgIDTyped bool
+	// Delivery: the import's direct playback for an existing VOD stream; a
+	// live channel takes its stream servers only with SetServers and its
+	// catch-up only with SetArchive (#523; nil = keep all).
+	Delivery   *ImportDelivery
+	SetServers bool
+	SetArchive bool
 }
+
+// ImportBackup adds a playlist entry to an existing live channel as its next
+// backup source.
+type ImportBackup struct {
+	ID  int64
+	URL string
+}
+
+// MaxBackupSources is how many backup sources a channel has at most.
+const MaxBackupSources = 10
 
 // SourceSchemes are the stream source protocols (same rule as hand-edited
 // channels in admin).
@@ -108,6 +130,8 @@ type ImportOptions struct {
 	ServerIDs []int
 	// Updates: existing channels to refresh (duplicates of playlist entries).
 	Updates []ImportUpdate
+	// Backups: sources for existing channels, of the provider ProviderID.
+	Backups []ImportBackup
 	// NameSync: new channels follow the provider's names (title sync); only
 	// with ProviderID.
 	NameSync bool
@@ -140,8 +164,9 @@ type CategoryRef struct {
 type ImportResult struct {
 	Created           int      `json:"created"`
 	Skipped           int      `json:"skipped"`
-	Updated           int      `json:"updated"`  // existing channels refreshed
-	Rejected          int      `json:"rejected"` // source URL with a protocol that is not allowed
+	Updated           int      `json:"updated"`           // existing channels refreshed
+	Backups           int      `json:"backups,omitempty"` // backup sources added to existing channels
+	Rejected          int      `json:"rejected"`          // source URL with a protocol that is not allowed
 	CategoriesCreated int      `json:"categories_created"`
 	Bouquets          []string `json:"bouquets"`
 	Series            int      `json:"series"`                  // series added to or refreshed in a series library (reviewed import)
@@ -232,23 +257,13 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		urls[u] = true
 	}
 	rows.Close()
-	// films already in the library as titles (moved VOD streams, #516): a
+	// films and episodes already in the library (moved VOD streams, #516): a
 	// playlist imported again must not add them a second time
-	inLibrary := map[string]bool{}
-	rows, err = tx.Query(ctx, `SELECT DISTINCT f.source_url FROM vod_files f JOIN vod_items i ON i.id = f.item_id
-		WHERE f.source_url IS NOT NULL AND f.source_url <> '' AND i.kind = 'movie'`)
+	library, err := libraryLinks(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var u string
-		if err := rows.Scan(&u); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		inLibrary[u] = true
-	}
-	rows.Close()
+	titleServers := map[string][]int{} // their URL → the servers the import gives it
 
 	ensureCategory := func(ref CategoryRef) (int, error) {
 		if id, ok := catID[ref]; ok {
@@ -272,6 +287,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		names, slugCol, srcs, types, logos, epgs []string
 		uas, referers                            []string
 		sorts, cats, archDays, shifts            []int32
+		typed                                    []bool
 		delivs                                   []string                   // delivery JSON per channel
 		lists                                    = map[string]channelList{} // slug → stream servers of a live channel
 	)
@@ -284,8 +300,14 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 			res.Rejected++
 			continue
 		}
-		if opt.SkipExisting && urls[e.URL] || e.Type == "vod" && inLibrary[e.URL] {
+		inLibrary := e.Type == "vod" && library.Has(&e)
+		if opt.SkipExisting && urls[e.URL] || inLibrary {
 			res.Skipped++
+			if inLibrary {
+				if ids := importedServers(e, opt, enrolled); len(ids) > 0 {
+					titleServers[e.URL] = ids
+				}
+			}
 			continue
 		}
 		urls[e.URL] = true
@@ -305,18 +327,22 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 			d = *e.Delivery
 		}
 		if e.Type != "live" {
-			d.ArchiveDays = 0 // a VOD stream plays from its source: no servers, no catch-up
+			d.ArchiveDays = 0 // no catch-up
 		} else {
 			d.Direct = false
 			if l := newChannelList(d, enrolled); len(l.servers) > 0 {
 				lists[slug] = l
 			}
 		}
-		if d.Direct {
-			delivs = append(delivs, `{"direct":true}`)
-		} else {
-			delivs = append(delivs, `{}`)
+		sd := StreamDelivery{Direct: d.Direct}
+		if e.Type != "live" { // its title in the library plays through them
+			sd.ServerIDs = importedServers(e, opt, enrolled)
 		}
+		dl, err := json.Marshal(sd)
+		if err != nil {
+			return nil, err
+		}
+		delivs = append(delivs, string(dl))
 		archDays = append(archDays, int32(max(d.ArchiveDays, 0)))
 		shifts = append(shifts, int32(e.EPGShift))
 		names = append(names, e.Name)
@@ -325,6 +351,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		types = append(types, e.Type)
 		logos = append(logos, e.Logo)
 		epgs = append(epgs, e.TvgID)
+		typed = append(typed, e.TvgIDTyped && e.TvgID != "")
 		uas = append(uas, e.UserAgent)
 		referers = append(referers, e.Referer)
 		sorts = append(sorts, posInCat[cid])
@@ -340,12 +367,12 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		var idCats []int32
 		listOf := map[int64]channelList{}
 		rows, err := tx.Query(ctx, `
-			INSERT INTO streams (name, stream_slug, source_url, stream_type, logo_url, epg_channel_id, sort_order, category_id, provider_id, archive_days, delivery, source_user_agent, source_referer, epg_offset, name_sync)
-			SELECT n, sl, u, t, l, e, so, c, $9, ad, dl::jsonb, ua, rf, sh, $15::bool AND $9::bigint IS NOT NULL
-			  FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[], $8::int[], $10::int[], $11::text[], $12::text[], $13::text[], $14::int[])
-			       AS x(n, sl, u, t, l, e, so, c, ad, dl, ua, rf, sh)
+			INSERT INTO streams (name, stream_slug, source_url, stream_type, logo_url, epg_channel_id, sort_order, category_id, provider_id, archive_days, delivery, source_user_agent, source_referer, epg_offset, epg_by_hand, name_sync)
+			SELECT n, sl, u, t, l, e, so, c, $9, ad, dl::jsonb, ua, rf, sh, h, $15::bool AND $9::bigint IS NOT NULL
+			  FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[], $8::int[], $10::int[], $11::text[], $12::text[], $13::text[], $14::int[], $16::bool[])
+			       AS x(n, sl, u, t, l, e, so, c, ad, dl, ua, rf, sh, h)
 			RETURNING id, stream_slug`,
-			names, slugCol, srcs, types, logos, epgs, sorts, cats, opt.ProviderID, archDays, delivs, uas, referers, shifts, opt.NameSync)
+			names, slugCol, srcs, types, logos, epgs, sorts, cats, opt.ProviderID, archDays, delivs, uas, referers, shifts, opt.NameSync, typed)
 		if err != nil {
 			return nil, mapErr(err)
 		}
@@ -383,9 +410,19 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		res.CreatedIDs = ids
 	}
 
+	if err := setURLServers(ctx, tx, titleServers); err != nil {
+		return nil, err
+	}
+
 	// Duplicates to refresh: new source (and name, logo, EPG id when given).
 	var upIDs []int64
+	var upTyped []bool
 	var upNames, upURLs, upLogos, upEPGs, upUAs, upRefs []string
+	var upSetEPG, upSameHost []bool
+	old, err := sourceURLs(ctx, tx, opt.Updates)
+	if err != nil {
+		return nil, err
+	}
 	for _, u := range opt.Updates {
 		if !ValidSourceURL(u.URL) {
 			res.Rejected++
@@ -396,8 +433,11 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		upURLs = append(upURLs, u.URL)
 		upLogos = append(upLogos, u.Logo)
 		upEPGs = append(upEPGs, u.TvgID)
+		upTyped = append(upTyped, u.TvgIDTyped)
 		upUAs = append(upUAs, u.UserAgent)
 		upRefs = append(upRefs, u.Referer)
+		upSetEPG = append(upSetEPG, u.SetTvgID)
+		upSameHost = append(upSameHost, SameHost(old[u.ID], u.URL)) // the old host's request headers do not go to another
 	}
 	if len(upIDs) > 0 {
 		tag, err := tx.Exec(ctx, `
@@ -405,28 +445,43 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 				source_url     = x.u,
 				name           = CASE WHEN x.n <> '' THEN x.n ELSE s.name END,
 				logo_url       = CASE WHEN x.l <> '' THEN x.l ELSE s.logo_url END,
-				epg_channel_id = CASE WHEN x.e <> '' THEN x.e ELSE s.epg_channel_id END,
-				source_user_agent = CASE WHEN x.ua <> '' THEN x.ua ELSE s.source_user_agent END,
-				source_referer    = CASE WHEN x.rf <> '' THEN x.rf ELSE s.source_referer END,
+				epg_channel_id = CASE WHEN x.h THEN x.e WHEN s.epg_by_hand THEN s.epg_channel_id
+					WHEN x.se OR s.epg_channel_id = '' THEN x.e ELSE s.epg_channel_id END,
+				epg_by_hand    = CASE WHEN x.h THEN x.e <> '' ELSE s.epg_by_hand END,
+				source_user_agent = CASE WHEN x.ua <> '' OR NOT x.sh THEN x.ua ELSE s.source_user_agent END,
+				source_referer    = CASE WHEN x.rf <> '' OR NOT x.sh THEN x.rf ELSE s.source_referer END,
+				source_headers    = CASE WHEN x.sh THEN s.source_headers ELSE '{}'::jsonb END,
 				provider_id    = COALESCE($6, s.provider_id),
 				updated_at     = now()
-			  FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], $7::text[], $8::text[]) AS x(id, n, u, l, e, ua, rf)
+			  FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], $7::text[], $8::text[], $9::bool[], $10::bool[], $11::bool[]) AS x(id, n, u, l, e, ua, rf, se, sh, h)
 			 WHERE s.id = x.id AND s.source_url NOT LIKE 'playout:%'`,
-			upIDs, upNames, upURLs, upLogos, upEPGs, opt.ProviderID, upUAs, upRefs)
+			upIDs, upNames, upURLs, upLogos, upEPGs, opt.ProviderID, upUAs, upRefs, upSetEPG, upSameHost, upTyped)
 		if err != nil {
 			return nil, mapErr(err)
 		}
 		res.Updated = int(tag.RowsAffected())
-		// the import's delivery for the refreshed channels too (#523)
+		if err := dropMainBackups(ctx, tx, upIDs); err != nil {
+			return nil, err
+		}
+		// the import's delivery for the refreshed channels too (#523), as far as it says so
 		for _, u := range opt.Updates {
 			if u.Delivery == nil || !ValidSourceURL(u.URL) {
 				continue
 			}
-			if err := applyImportDelivery(ctx, tx, u.ID, *u.Delivery, enrolled); err != nil {
+			if err := applyImportDelivery(ctx, tx, u, enrolled); err != nil {
 				return nil, err
 			}
 			res.UpdatedIDs = append(res.UpdatedIDs, u.ID)
 		}
+	}
+
+	if len(opt.Backups) > 0 {
+		n, err := addBackups(ctx, tx, opt.Backups, opt.ProviderID)
+		if err != nil {
+			return nil, err
+		}
+		res.Backups = n
+		res.Skipped += len(opt.Backups) - n // one it has already, or its list is full
 	}
 
 	bouquetNames := make([]string, 0, len(opt.Bouquets))
@@ -477,11 +532,58 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 	return res, nil
 }
 
+// sourceURLs are the present main sources of the channels to refresh.
+func sourceURLs(ctx context.Context, tx pgx.Tx, ups []ImportUpdate) (map[int64]string, error) {
+	out := make(map[int64]string, len(ups))
+	if len(ups) == 0 {
+		return out, nil
+	}
+	ids := make([]int64, len(ups))
+	for i, u := range ups {
+		ids[i] = u.ID
+	}
+	rows, err := tx.Query(ctx, `SELECT id, source_url FROM streams WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	var id int64
+	var src string
+	_, err = pgx.ForEachRow(rows, []any{&id, &src}, func() error { out[id] = src; return nil })
+	return out, err
+}
+
+// addBackups appends sources to the backups of live channels, in the order
+// given: not one the channel has already, and MaxBackupSources at most. It
+// returns how many were added.
+func addBackups(ctx context.Context, tx pgx.Tx, list []ImportBackup, providerID *int64) (int, error) {
+	ids, urls := make([]int64, len(list)), make([]string, len(list))
+	for i, b := range list {
+		if ValidSourceURL(b.URL) {
+			ids[i], urls[i] = b.ID, b.URL
+		}
+	}
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO stream_sources (stream_id, sort_order, source_url, provider_id)
+		SELECT id, last + n, u, $3::bigint FROM (
+			SELECT x.id, x.u, b.last, b.have, row_number() OVER (PARTITION BY x.id ORDER BY x.o) AS n
+			  FROM (SELECT id, u, min(o) AS o FROM unnest($1::bigint[], $2::text[]) WITH ORDINALITY AS l(id, u, o) GROUP BY id, u) x
+			  JOIN streams s ON s.id = x.id AND s.stream_type = 'live' AND s.source_url <> x.u AND s.source_url NOT LIKE 'playout:%'
+			 CROSS JOIN LATERAL (SELECT COALESCE(max(sort_order), -1) AS last, count(*) AS have FROM stream_sources WHERE stream_id = x.id) b
+			 WHERE NOT EXISTS (SELECT 1 FROM stream_sources e WHERE e.stream_id = x.id AND e.source_url = x.u)) y
+		 WHERE have + n <= $4`, ids, urls, providerID, MaxBackupSources)
+	if err != nil {
+		return 0, mapErr(err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 // applyImportDelivery gives an existing channel an import's delivery (#523):
-// a live channel its catch-up (none when its settings do not allow
-// recording) and its stream server list (when the import names enrolled
-// stream servers), a VOD stream direct playback. A 24/7 source keeps its own.
-func applyImportDelivery(ctx context.Context, tx pgx.Tx, id int64, d ImportDelivery, enrolled map[int]bool) error {
+// a live channel its catch-up with SetArchive (none when its settings do not
+// allow recording) and its stream server list with SetServers (when the
+// import names enrolled stream servers), a VOD stream direct playback. A
+// 24/7 source keeps its own.
+func applyImportDelivery(ctx context.Context, tx pgx.Tx, u ImportUpdate, enrolled map[int]bool) error {
+	id, d := u.ID, *u.Delivery
 	var typ, src string
 	var opts ChannelOptions
 	if err := tx.QueryRow(ctx, `SELECT stream_type, source_url, engine_options FROM streams WHERE id = $1`, id).Scan(&typ, &src, &opts); err != nil {
@@ -491,18 +593,22 @@ func applyImportDelivery(ctx context.Context, tx pgx.Tx, id int64, d ImportDeliv
 		return nil
 	}
 	if typ != "live" {
-		_, err := tx.Exec(ctx, `UPDATE streams SET delivery = CASE WHEN $2 THEN COALESCE(delivery, '{}'::jsonb) || '{"direct":true}' ELSE COALESCE(delivery, '{}'::jsonb) - 'direct' END,
-			updated_at = now() WHERE id = $1`, id, d.Direct)
+		_, err := tx.Exec(ctx, `UPDATE streams SET delivery = CASE WHEN $2 THEN COALESCE(delivery, '{}'::jsonb) || '{"direct":true}' ELSE COALESCE(delivery, '{}'::jsonb) - 'direct' END
+				|| CASE WHEN cardinality($3::int[]) > 0 THEN jsonb_build_object('server_ids', $3::int[]) ELSE '{}' END,
+			updated_at = now() WHERE id = $1`, id, d.Direct, enrolledIDs(d.ServerIDs, enrolled))
 		return mapErr(err)
 	}
-	days := max(d.ArchiveDays, 0)
-	if !opts.Recorded() { // Allow Recording off, or a direct source / stream: no catch-up (#114)
-		days = 0
+	if !u.SetArchive || !opts.Recorded() { // Allow Recording off, or a direct source / stream: no catch-up (#114)
+		d.ArchiveDays = 0 // its timeshift server only with catch-up it gets here and may have
 	}
-	if _, err := tx.Exec(ctx, `UPDATE streams SET archive_days = $2, updated_at = now() WHERE id = $1`, id, days); err != nil {
-		return mapErr(err)
+	if u.SetArchive {
+		if _, err := tx.Exec(ctx, `UPDATE streams SET archive_days = $2, updated_at = now() WHERE id = $1`, id, max(d.ArchiveDays, 0)); err != nil {
+			return mapErr(err)
+		}
 	}
-	d.ArchiveDays = days // its timeshift server only with catch-up it may have
+	if !u.SetServers {
+		return nil
+	}
 	if l := newChannelList(d, enrolled); len(l.servers) > 0 {
 		return setChannelList(ctx, tx, id, l)
 	}

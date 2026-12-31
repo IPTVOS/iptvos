@@ -7,12 +7,15 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/cloudflare"
 	"github.com/IPTVOS/iptvos/panel/internal/domains"
+	"github.com/IPTVOS/iptvos/panel/internal/lastuse"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -32,6 +35,23 @@ type Service struct {
 	box        *secure.Box      // seals the Cloudflare token
 	cfBase     string           // "" = the real API
 	publicHost string           // host of PUBLIC_URL
+	uses       *lastuse.Tracker // how Cloudflare answered last (Settings › Integrations)
+
+	mu     sync.Mutex
+	unread []string  // the zones whose records the token may not read (refused),
+	readAt time.Time // and when that was asked
+}
+
+// SetUses plugs in what remembers the last use.
+func (s *Service) SetUses(t *lastuse.Tracker) { s.uses = t }
+
+// note keeps how a call went. A read that works does not hide that the last
+// change was refused.
+func (s *Service) note(method string, err error) {
+	if err == nil && method == http.MethodGet && s.uses.Last(context.Background(), lastuse.Cloudflare).Problem == cloudflare.ProblemDNS {
+		return
+	}
+	s.uses.Note(lastuse.Cloudflare, err, cloudflare.Problem(err))
 }
 
 func New(st *store.Store, doms *domains.Service, box *secure.Box, base, publicURL string) *Service {
@@ -54,7 +74,9 @@ func (s *Service) client(ctx context.Context) (*cloudflare.Client, error) {
 	if err != nil || tok == "" {
 		return nil, ErrNoDNS
 	}
-	return cloudflare.New(tok, s.cfBase), nil
+	c := cloudflare.New(tok, s.cfBase)
+	c.Done = s.note
+	return c, nil
 }
 
 // DNSConnected tells whether a Cloudflare token is stored (no API call).
@@ -67,14 +89,16 @@ func (s *Service) DNSConnected(ctx context.Context) bool {
 type DNSStatus struct {
 	Connected bool              `json:"connected"`
 	Zones     []cloudflare.Zone `json:"zones"`
-	MainIP    string            `json:"main_ip"`    // set by hand
-	MainGuess string            `json:"main_guess"` // from the PUBLIC_URL host
+	Refused   []string          `json:"refused_zones"` // zones whose DNS records the token may not read
+	MainIP    string            `json:"main_ip"`       // set by hand
+	MainGuess string            `json:"main_guess"`    // from the PUBLIC_URL host
 	Error     string            `json:"error,omitempty"`
+	Problem   string            `json:"problem,omitempty"`    // what the token lacks (cloudflare.Problem)
 	BlockedIP string            `json:"blocked_ip,omitempty"` // the token's IP filter refuses this address of the server
 }
 
 func (s *Service) DNSStatus(ctx context.Context) DNSStatus {
-	st := DNSStatus{Zones: []cloudflare.Zone{}}
+	st := DNSStatus{Zones: []cloudflare.Zone{}, Refused: []string{}}
 	st.MainIP, _ = s.st.Setting(ctx, mainIPKey, "")
 	st.MainGuess = s.guessMainIP(ctx)
 	c, err := s.client(ctx)
@@ -85,18 +109,48 @@ func (s *Service) DNSStatus(ctx context.Context) DNSStatus {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if zones, err := c.Zones(ctx); err != nil {
-		st.Error, st.BlockedIP = err.Error(), cloudflare.BlockedIP(err)
+		st.Error, st.Problem, st.BlockedIP = err.Error(), cloudflare.Problem(err), cloudflare.BlockedIP(err)
 	} else {
 		st.Zones = zones
+		st.Refused = s.refused(ctx, c, zones)
+		if u := s.uses.Last(ctx, lastuse.Cloudflare); u.Problem == cloudflare.ProblemDNS { // the last change of a record
+			st.Error, st.Problem = u.Error, u.Problem
+		}
 	}
 	return st
+}
+
+// refused names the zones whose records the token may not read. That it may
+// read all is asked again after ten minutes, else after one: the operator
+// may just be adding the permission.
+func (s *Service) refused(ctx context.Context, c *cloudflare.Client, zones []cloudflare.Zone) []string {
+	s.mu.Lock()
+	age, known := time.Since(s.readAt), s.unread
+	s.mu.Unlock()
+	if age < time.Minute || len(known) == 0 && age < 10*time.Minute {
+		return append([]string{}, known...)
+	}
+	out := []string{}
+	for _, z := range c.Refused(ctx, zones) {
+		out = append(out, z.Name)
+	}
+	if ctx.Err() == nil {
+		s.mu.Lock()
+		s.unread, s.readAt = out, time.Now()
+		s.mu.Unlock()
+	}
+	return out
 }
 
 // SetDNSToken checks and stores the API token ("" disconnects).
 func (s *Service) SetDNSToken(ctx context.Context, token string) error {
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return s.st.SetSetting(ctx, cfTokenKey, "")
+		if err := s.st.SetSetting(ctx, cfTokenKey, ""); err != nil {
+			return err
+		}
+		s.uses.Forget(ctx, lastuse.Cloudflare)
+		return nil
 	}
 	if s.box == nil {
 		return ErrNoDNS
@@ -106,7 +160,14 @@ func (s *Service) SetDNSToken(ctx context.Context, token string) error {
 	if err := cloudflare.New(token, s.cfBase).Verify(vctx); err != nil {
 		return err
 	}
-	return s.st.SetSetting(ctx, cfTokenKey, s.box.Seal(token))
+	if err := s.st.SetSetting(ctx, cfTokenKey, s.box.Seal(token)); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.unread, s.readAt = nil, time.Time{}
+	s.mu.Unlock()
+	s.uses.Forget(ctx, lastuse.Cloudflare)
+	return nil
 }
 
 // SetMainIP sets the main server's public address for its records ("" = from PUBLIC_URL).
@@ -164,7 +225,7 @@ func (s *Service) SyncDNS(ctx context.Context, d *store.Domain) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	fail := func(err error) error {
-		_ = s.st.SetDomainDNS(ctx, d.ID, d.CFZoneID, d.CFRecordID, d.DNSTarget, err.Error())
+		_ = s.st.SetDomainDNS(ctx, d.ID, d.CFZoneID, d.CFRecordID, d.DNSCreated, d.DNSTarget, err.Error())
 		return err
 	}
 	c, err := s.client(ctx)
@@ -183,22 +244,27 @@ func (s *Service) SyncDNS(ctx context.Context, d *store.Domain) error {
 	if err != nil {
 		return fail(err)
 	}
-	rec := d.CFRecordID
+	rec := cloudflare.Known{ID: d.CFRecordID, Created: d.DNSCreated}
 	if z.ID != d.CFZoneID {
-		rec = ""
+		rec = cloudflare.Known{}
 	}
-	id, err := c.UpsertA(ctx, z.ID, d.Host, ip, rec)
+	rec, err = c.UpsertA(ctx, z.ID, d.Host, ip, rec)
 	if err != nil {
 		return fail(err)
 	}
 	s.doms.Invalidate()
-	return s.st.SetDomainDNS(ctx, d.ID, z.ID, id, ip, "")
+	s.uses.Note(lastuse.Cloudflare, nil, "") // the record is in order, also when only reading it was needed
+	return s.st.SetDomainDNS(ctx, d.ID, z.ID, rec.ID, rec.Created, ip, "")
 }
 
-// RemoveDNS deletes the record the panel created for the domain.
+// RemoveDNS deletes the record the panel created for the domain. A record
+// that was there before stays at Cloudflare; the panel only forgets it.
 func (s *Service) RemoveDNS(ctx context.Context, d *store.Domain) error {
 	if d.CFRecordID == "" || d.CFZoneID == "" {
 		return nil
+	}
+	if !d.DNSCreated {
+		return s.st.SetDomainDNS(ctx, d.ID, "", "", false, "", "")
 	}
 	c, err := s.client(ctx)
 	if err != nil {
@@ -207,10 +273,10 @@ func (s *Service) RemoveDNS(ctx context.Context, d *store.Domain) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if err := c.Delete(ctx, d.CFZoneID, d.CFRecordID); err != nil {
-		_ = s.st.SetDomainDNS(ctx, d.ID, d.CFZoneID, d.CFRecordID, d.DNSTarget, err.Error())
+		_ = s.st.SetDomainDNS(ctx, d.ID, d.CFZoneID, d.CFRecordID, d.DNSCreated, d.DNSTarget, err.Error())
 		return err
 	}
-	return s.st.SetDomainDNS(ctx, d.ID, "", "", "", "")
+	return s.st.SetDomainDNS(ctx, d.ID, "", "", false, "", "")
 }
 
 // Cloudflare returns the API client when a token is set.

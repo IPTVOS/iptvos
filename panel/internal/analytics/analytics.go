@@ -530,10 +530,11 @@ func lang(al string) string {
 	return strings.ToLower(short(first, 8))
 }
 
+// short keeps at most n bytes of whole characters the database can store.
 func short(s string, n int) string {
-	s = strings.TrimSpace(s)
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\x00", ""))
 	if len(s) > n {
-		return s[:n]
+		return strings.ToValidUTF8(s[:n], "")
 	}
 	return s
 }

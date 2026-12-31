@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/analytics"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -132,7 +133,7 @@ func (h *Handler) saveShopCategory(w http.ResponseWriter, r *http.Request, id in
 		in.Icon = "tv"
 	}
 	switch {
-	case in.Name == "" || len(in.Name) > 60:
+	case in.Name == "" || utf8.RuneCountInString(in.Name) > 60:
 		h.badRequest(w, r, "name is required (max 60 characters)")
 		return
 	case shopReservedSlugs[in.Slug]:
@@ -144,7 +145,7 @@ func (h *Handler) saveShopCategory(w http.ResponseWriter, r *http.Request, id in
 	case !ShopIcons[in.Icon]:
 		h.badRequest(w, r, "unknown icon")
 		return
-	case len(in.Headline) > 200 || len(in.Description) > 1000 || !validTranslations(in.Translations):
+	case utf8.RuneCountInString(in.Headline) > 200 || utf8.RuneCountInString(in.Description) > 1000 || !validTranslations(in.Translations):
 		h.badRequest(w, r, "headline or description too long")
 		return
 	}
@@ -198,7 +199,7 @@ func validTranslations(t store.Translations) bool {
 			return false
 		}
 		for _, v := range fields {
-			if len(v) > 2000 {
+			if utf8.RuneCountInString(v) > 2000 {
 				return false
 			}
 		}

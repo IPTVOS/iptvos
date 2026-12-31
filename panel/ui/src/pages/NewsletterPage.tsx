@@ -23,6 +23,9 @@ export function useNewsletters() {
   return useQuery({ queryKey: ['newsletters'], queryFn: () => api<ListState>('GET', '/api/admin/newsletters'), refetchInterval: 30_000 });
 }
 
+/** Going out, but with nothing to do before next_try_at. */
+export const waits = (n: Newsletter) => n.state === 'sending' && !!n.next_try_at && new Date(n.next_try_at) > new Date();
+
 /** How the newsletter goes out: through the panel's own mail server, with no limit but its own. */
 export function SendingCard({ state, audience }: { state: ListState; audience?: number }) {
   const { t, lang } = useI18n();
@@ -67,7 +70,7 @@ export function NewsletterPage() {
                     <p className="text-xs text-text-2">{t(`admin.nl_aud_${n.audience}`)} · {n.created_by} · {fmtRelative(n.created_at, lang)}
                       {n.state === 'scheduled' && n.scheduled_at && <> · {t('admin.nl_at', { when: new Date(n.scheduled_at).toLocaleString(lang) })}</>}
                       {n.state !== 'draft' && n.state !== 'scheduled' && <> · {t('admin.nl_progress', { sent: n.sent_count, failed: n.failed_count })}</>}</p>
-                    {n.state === 'sending' && n.next_try_at && <p className="text-xs text-text-2">{t('admin.nl_waiting')}</p>}
+                    {waits(n) && <p className="text-xs text-text-2">{t('admin.nl_waiting', { when: new Date(n.next_try_at!).toLocaleString(lang) })}</p>}
                     {n.state === 'paused' && n.pause_reason && <p className="text-xs text-warning">{n.pause_reason}</p>}
                   </div>
                   <Badge tone={nlTone[n.state]} dot={n.state === 'sending'}>{t(`admin.nl_state_${n.state}`)}</Badge>

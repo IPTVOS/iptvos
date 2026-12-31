@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useBouquets, useLibraries, useUsers } from '../../lib/queries';
 import { Alert, Badge, Card, CardBody, EmptyState, Field, MultiSelect, PageHeader, Segmented, Select, Skeleton } from '../../components/ui';
-import { Poster } from '../vod/VODPage';
+import { Poster } from '../vod/Poster';
 
 type PreviewCategory = {
   id: number; name: string; auto: boolean; adult: boolean; titles: number; library_id: number;
@@ -21,7 +21,7 @@ export function PlayerPreview() {
   const userId = Number(sp.get('user') || 0);
   const bouquetIds = (sp.get('bouquets') ?? '').split(',').map(Number).filter((n) => n > 0);
   const set = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); };
-  const users = useUsers();
+  const users = useUsers({ enabled: as === 'line', live: false });
   const bouquets = useBouquets();
   const libs = useLibraries();
   const ready = as === 'all' || (as === 'line' ? userId > 0 : bouquetIds.length > 0);

@@ -49,7 +49,8 @@ type streamSeries struct {
 // StreamMoveBlocks).
 func planStreamSeries(streams []store.Stream, want, inBouquet, backups map[int64]bool) streamSeries {
 	p := streamSeries{moved: map[string][]int64{}, adult: map[store.CategoryRef]bool{}, bouquets: map[store.CategoryRef][]int{}, from: map[int64]*store.Stream{}}
-	at := map[string]int{} // series key → index in p.series
+	at := map[string]int{}  // language and series key → index in p.series
+	mixed := map[int]bool{} // series whose episodes are of several providers
 	for i := range streams {
 		s := &streams[i]
 		if len(want) > 0 && !want[s.ID] {
@@ -66,18 +67,27 @@ func planStreamSeries(streams []store.Stream, want, inBouquet, backups map[int64
 		p.from[s.ID] = s
 		p.episodes++
 		key := store.RemoteKey(ep.Show, ep.Year)
-		n, seen := at[key]
+		lang := vodparse.GroupLanguage(s.CategoryName)
+		n, seen := at[lang+key]
 		if !seen {
 			cat := s.CategoryName
 			if cat == "" {
 				cat = "Series"
 			}
 			n = len(p.series)
-			at[key] = n
-			// its episodes play through the stream's servers (#523)
-			p.series = append(p.series, seriesTitle{title: store.RemoteTitle{Key: key, Title: ep.Show, Year: ep.Year, ServerIDs: store.TitleServers(nil)}, category: store.CategoryRef{Name: cat, Type: "series"}})
+			at[lang+key] = n
+			// provider and servers: each episode's own (RecordStreamMoves); the
+			// provider they share finds a series in another library (FindSeries)
+			p.series = append(p.series, seriesTitle{title: store.RemoteTitle{Key: key, Title: ep.Show, Year: ep.Year, Language: lang}, category: store.CategoryRef{Name: cat, Type: "series"}})
 		}
 		st := &p.series[n]
+		switch id := s.ProviderID; {
+		case !seen:
+			st.title.ProviderID = id
+		case mixed[n]:
+		case id == nil || st.title.ProviderID == nil || *id != *st.title.ProviderID:
+			st.title.ProviderID, mixed[n] = nil, true
+		}
 		if st.title.Poster == "" && s.LogoURL != "" && validLogo(s.LogoURL) {
 			st.title.Poster = s.LogoURL
 		}
@@ -126,7 +136,7 @@ func (h *Handler) moveToSeries(ctx context.Context, want map[int64]bool, dryRun 
 	if dryRun || len(p.series) == 0 {
 		return out, nil
 	}
-	lib, msg, err := h.seriesLibrary(ctx, "", false)
+	lib, msg, err := h.seriesLibrary(ctx, "")
 	if msg != "" {
 		return nil, errors.New(msg)
 	}
@@ -177,7 +187,7 @@ func (h *Handler) moveToSeries(ctx context.Context, want map[int64]bool, dryRun 
 		for _, id := range ids {
 			sm := store.StreamMove{StreamID: id, ItemID: at[0], EpisodeID: at[1]}
 			if st := p.from[id]; st != nil {
-				sm.ProviderID, sm.ServerIDs = st.ProviderID, store.TitleServers(nil)
+				sm.ProviderID, sm.ServerIDs = st.ProviderID, store.TitleServers(st.Delivery.ServerIDs)
 			}
 			done = append(done, sm)
 		}

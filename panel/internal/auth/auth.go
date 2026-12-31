@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -144,6 +145,13 @@ func ValidAdultPin(pin string) bool {
 
 // ValidAdultMode reports whether m is a known adult mode.
 func ValidAdultMode(m string) bool { return m == "allow" || m == "pin" || m == "hide" }
+
+// ValidLinePassword reports whether a line can have this password: what
+// HashPassword takes (72 bytes: a letter like ü is two) and an address like
+// /live/<user>/<password>/<id>.ts carries as it is.
+func ValidLinePassword(pw string) bool {
+	return len(pw) >= 4 && len(pw) <= 72 && !strings.ContainsAny(pw, "/?#& ")
+}
 
 func HashPassword(password string) (string, error) {
 	h, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)

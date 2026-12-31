@@ -216,6 +216,11 @@ func (h *Handler) listBouquets(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	bqs := make([]*store.Bouquet, len(list))
+	for i := range list {
+		bqs[i] = &list[i]
+	}
+	h.countAutoTitles(r.Context(), bqs...)
 	httpx.JSON(w, http.StatusOK, list)
 }
 
@@ -230,6 +235,7 @@ func (h *Handler) getBouquet(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	h.countAutoTitles(r.Context(), b)
 	httpx.JSON(w, http.StatusOK, b)
 }
 

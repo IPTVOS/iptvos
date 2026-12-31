@@ -4,10 +4,10 @@ description: "Your own movies and series in IPTV OS (BETA): libraries on your se
 
 # Library: movies and series (BETA)
 
-The **Library** is your own collection of movies and series. The files sit on
-your stream servers. The panel matches them to titles, fetches posters and
-descriptions and shows them in the apps under Movies and Series. You bring the
-files yourself: the panel does not search for or download titles.
+The **Library** holds every movie and series of the panel: files of your own on
+your stream servers, and links from the playlists of your providers. The panel
+matches them to titles, fetches posters and descriptions and shows them in the
+apps under Movies and Series. The panel does not search for or download titles.
 
 This chapter covers setup and day-to-day work. The running example is a movie
 library "Movies EN" with the movie "The Sample Case" and a series library with
@@ -16,8 +16,8 @@ the series "The Sample Detectives".
 > **BETA:** Every menu item under **Library** carries the **Beta** badge
 > ("works, not fully proven yet"). Try new settings on a few titles first.
 
-Movies and episodes from provider playlists are **not** part of the library.
-They are VOD streams and are covered in the chapter
+Movies and episodes of a playlist become titles of the library by themselves;
+the few that do not are in the chapter
 [VOD & custom channels](./vod-and-custom-channels.md).
 
 ---
@@ -27,12 +27,13 @@ They are VOD streams and are covered in the chapter
 | Term | What it is |
 |---|---|
 | **Library** | Movies **or** series in one language, e.g. "Movies EN". Its titles are links (URLs), also to files on your stream servers. |
+| **Link** | The address a title is played from, usually at your provider. A title can have several links and files. |
 | **Request** | A title wish from a line or a reseller that you approve or decline. |
 | **TMDB** | The Movie Database: supplies titles, posters, descriptions and episode lists. |
 
 In short:
 
-> **Your file → import on a stream server → library → apps.**
+> **Your file or a playlist → library → stream server → apps.**
 
 ---
 
@@ -44,7 +45,7 @@ them for you (section 3). Set them up in this order:
 | Step | Where | What for |
 |---|---|---|
 | 1. TMDB key | **Settings › Integrations** (chapter [Settings](./settings.md)) | Posters and descriptions |
-| 2. Stream servers | **Monitor › Servers** (chapter [Servers](./servers.md)) and the card **Files on the stream servers** on the **Libraries** page (section 4.6) | Disk space and delivery of the files |
+| 2. Stream servers | **Monitor › Servers** (chapter [Servers](./servers.md)) and the card **Files on the stream servers** on the **Libraries** page (section 4.6) | Delivery of the titles, disk space for files of your own |
 | 3. Library | **Library › Libraries** (section 4) | Which titles belong to which library, categories in the apps |
 
 ---
@@ -64,8 +65,13 @@ right page.
 | Tile | Red when … | Yellow when … |
 |---|---|---|
 | **Metadata (TMDB)** | no TMDB key is saved | – |
-| **Libraries** | there is no library yet | an enabled library has no folder on a server |
-| **Disk space** | a disk is 95% full | a disk is 85% full |
+| **Libraries** | there is no library yet | – |
+| **Servers for your own files** | – | a server cannot take files now (it is named) |
+| **Disk space** | a disk has no room for new files | a disk has little room left |
+
+Links from playlists need no server that keeps files: without one the tile says
+"No connected stream server keeps files. Titles of a playlist play without one."
+and **Disk space** is missing.
 
 ### 3.2 Numbers and suggestions
 
@@ -75,9 +81,11 @@ open **Requests**. A click opens the matching page. There is also a chart
 
 The **Suggestions** card says what could be better, for example:
 
-- movies have more than one file,
-- files are not matched to a title,
-- a library is scanned too often.
+- titles are not matched with TMDB,
+- the provider no longer lists a movie or episodes of a series (section 5.4),
+- titles do not play because their provider is switched off,
+- movies have more than one file on your servers,
+- a disk is nearly full.
 
 Each suggestion has **Open**.
 
@@ -110,17 +118,33 @@ The example: the movie library "Movies EN".
 
 Every new library is a library of links (URLs).
 
-### 4.2 Libraries with URLs
+### 4.2 Where the titles come from and where they play from
 
-Every movie and episode of a library is a link. The links come from a
-playlist import, a move from another panel, the API or the files imported on
-the stream servers (section 4.6). There is no form to enter links by hand.
+The titles of a library come from a playlist import, a move from another panel,
+the API or the files imported on the stream servers (section 4.6).
 
-Under **Playback** you choose:
+**Where a link plays from** is set per title, not per library:
 
-- **Direct (legacy)** — The panel relays remote files and counts connections in both modes. The player receives a playback link that hides the provider URL.
-- **Through the panel**: the panel fetches the link and passes it on to the
-  player. This is needed for sources that only accept the panel's address.
+- A movie or episode plays from the stream servers chosen for it. You choose
+  them in the import (chapter [M3U import & providers](./import-and-providers.md)),
+  on the title's page or for many titles at once (sections 5.2 and 5.3).
+- With no server chosen it plays from Main.
+- When none of the chosen servers can take a viewer, Main passes the title on.
+
+The chosen server opens the connection to the provider. If the provider allows
+only certain IP addresses, that server's address must be one of them. User
+agent, referer and the proxy of the provider apply there too. The player only
+sees an address of your panel or your server, never the provider's.
+
+**The provider's connection limit** covers movies and episodes together with the
+channels, when the provider has a limit and **Enforce the connection limit** is
+on. Each viewer of a title takes one connection. When none is free, the viewer
+gets an error. Seeking keeps the connection. About 10 seconds after the player
+stops reading it is free again, so a paused movie gives its place back and needs
+a free connection to go on.
+
+**Files of your own** play from the server that has them, or from one with a VOD
+cache (section 4.6).
 
 ### 4.3 Which lines see a library
 
@@ -180,8 +204,7 @@ the 2.0 stream engine runs on your panel (chapter [Servers](./servers.md)).
   stay as they are; everything else is converted once (video to H.264, sound to
   AAC). The resolution stays.
 - When it is ready it goes to a **mirror**, a second server, and becomes a
-  title in a library with the source "URLs" (section 4.2).
-  Its details come from TMDB.
+  title of its library. Its details come from TMDB.
 - Viewers play the movie from a stream server; other servers fetch it from the
   home server or mirror the first time it is asked for and keep a copy.
 
@@ -303,8 +326,8 @@ sources: a badge on each title shows where it comes from. There are two:
 
 | Badge | Where the title comes from |
 |---|---|
-| **On server** (green, with a disk) | Files on your servers' disks (a VOD OS library with folders). Players stream them from your servers. |
-| **M3U** | Everything else: players are sent to a URL elsewhere. Hovering the badge names the exact source: **Remote** (a library with URLs, e.g. series from a playlist import, section 4.2, or titles added by hand), **XUI import** (chapter [XUI migration](./xui-migration.md)), the provider's name (a VOD stream of a provider line, **Streams › Providers**) or **M3U** (a VOD stream of a playlist imported without a provider line, or added by hand). |
+| **On server** (green, with a disk) | Files on your stream servers (section 4.6). |
+| **M3U** | A link: from a playlist import, the XUI importer (chapter [XUI migration](./xui-migration.md)) or a provider line (**Streams › Providers**). Hovering the badge names the exact source. |
 
 The **Any source** filter has the same two choices: **On server** and **M3U**.
 
@@ -329,28 +352,110 @@ Integrations**.
 ### 5.1 The list
 
 - Switch the view between **Posters** and **Table**.
-- The tabs filter by state: **All**, **In the library** and **Not matched**.
-  For series also **No files**.
+- The tabs filter by state: **All**, **No longer listed** (section 5.4) and
+  **Not matched**. For series also **No files**.
 - There is also the search, filters for source (with the number of titles
-  of each), library and quality, and the sort order.
-- VOD streams have no library: they appear under **All** libraries only. Their
-  quality is not known, so the quality filter leaves them out. They cannot be
-  selected for the bulk actions of section 5.3.
+  of each), library and quality, and the sort order. **Unknown quality** finds
+  links whose name does not say it.
+- VOD streams have no library: they appear under **All** libraries only. They
+  cannot be selected for the bulk actions of section 5.3.
 
 A poster shows how many people are watching and whether there are open
-requests. The table also shows the categories and bouquets. **No bouquet**
+requests. The table also shows the categories, the bouquets and the servers a title
+plays from. **No bouquet**
 means only lines without bouquets see the title.
 
-If there is no library of this kind yet, the page shows **No movie library
-yet** with a link to **Libraries** (for movies only when there are no VOD
-streams either).
+Without any titles the page offers **Import M3U** and **Libraries**: the import
+makes the library if there is none.
 
 ### 5.2 A title's page
 
-At the top are the poster, description, rating and the buttons:
+A click on a title opens its page. It also opens for titles TMDB does not know.
+At the top are the poster, description and rating; for a movie also **Play**,
+which plays it in the browser. If the browser cannot play the format, the
+players still can.
+
+The **Actions** menu:
+
+| Action | Effect |
+|---|---|
+| **Fix match…** | Pick the right title from TMDB. |
+| **Reload metadata** | Fetches poster and texts from TMDB again. |
+| **Move to another library…** | "The title keeps its links, servers and category. Its automatic categories and bouquets become those of the new library." Appears when there is another library of the same kind. |
+| **Split by language…** | See below. Appears when the title has more than one link. |
+| **Delete title…** | "The title and its links go away, in the apps too, and custom channels lose it. Files on your stream servers stay there. Importing the playlist again adds the title again." |
+
+**Links and files** (for a series below each episode) shows every link and file
+with its quality, its provider, its name in the playlist and where it **plays
+from**. Each has a play button. For a link the menu has:
+
+- **Edit link…**: the address, **User agent** and **Referer**. A link with a
+  changed address shows **Edited by hand**: downloads and imports of the playlist
+  no longer update it. On another host it also no longer belongs to the provider.
+- **Use the playlist's link**: for a link edited by hand. It gets the address it
+  has in the playlist and follows the playlist again. **User agent** and
+  **Referer** become the playlist's, too.
+- **Remove link…**: when the title has another link or file.
+
+**Plays from** names the servers. **Servers…** changes them for all links of the
+title: tick the servers, or none for Main (section 4.2).
+
+**In the apps** shows the categories and bouquets. Under **Category in the apps**
+you place the title in a category by hand; **Automatic (genre)** follows the
+library's setting. A later import leaves a category you set as it is.
+
+**Titles in two languages.** The same movie or series from a German and an
+English group are two titles, each with its own category and links. An import of
+an earlier version may have put both into one. **Split by language…** then shows
+the languages found in the playlist groups and names, with the number of links
+and episodes; **Split** gives each language a title of its own. Links whose
+language is not known stay in the title. The panel never splits by itself.
+
+### 5.3 Many titles at once
+
+When you select titles in the list, a bar appears:
 
 | Button | Effect |
 |---|---|
+| **Refresh metadata** | Fetches the information from TMDB again. |
+| **Category…** | Sets the category in the apps, or back to **Automatic (genre)**. |
+| **Servers…** | Sets the servers the links play from; none = Main. Titles with only files of your own are left out, and the panel says how many. |
+| **Library…** | Moves the titles to another library of the same kind. |
+| **Delete…** | Deletes the titles and their links. Files on your stream servers stay there. |
+
+### 5.4 When the provider changes something
+
+After every download of a playlist the panel compares the links of its provider
+with it:
+
+- **New host or new credentials**: the links get the new address by themselves.
+  The titles keep their metadata, category and servers. Links you edited and
+  links you added by hand stay as they are.
+- **The address of a movie or episode now belongs to another one**: the panel
+  sees it by the name in the playlist. The old title is **No longer listed**, and
+  its link gets the mark **Link belongs to another title**: it no longer plays,
+  and viewers do not see the title unless it has another link. The next import
+  adds the new movie as a title of its own. Edit the old title's link or delete
+  it. If the provider only gave the movie another name, choose **It is the same
+  title** in the menu of the link; it plays again. Other quality or language tags
+  in the name ("4K", "DE -") change nothing. If many names change at once and
+  nothing else speaks for other movies, the panel takes it for a renamed playlist:
+  the titles are only **No longer listed** and go on playing.
+- **No longer in the playlist**: the title is marked **No longer listed** and may
+  stop playing. Nothing is deleted. The mark goes away when the provider lists
+  it again. The tab **No longer listed** shows all of them, e.g. to delete them.
+- **An empty or much shorter playlist**: a playlist without entries counts as a
+  failed download, and nothing changes. If less than half of the known links are
+  in it, the others are marked only when they are missing from the next download
+  as well.
+- **Provider switched off**: its links do not play. The title shows **Provider
+  off** and its page names the provider.
+- **New movies and episodes** come with the next import of the playlist, not by
+  themselves.
+
+A series with a new episode moves up under "Recently added" in the apps.
+
+---|---|
 | **Play** | Plays the file in the browser. If the browser cannot play the format, the players still can. |
 | **Library details** | Files and technical details of the library entry |
 
@@ -379,8 +484,9 @@ title, the row shows the count.
 
 - **Approve**: marks the request as approved. All open requests for the same
   title in the same language count as approved. The panel does not fetch the
-  title: you add the file to a library yourself (section 4.6). Once the title
-  is in the library, the requests change to **Available**.
+  title: you add it yourself, as a file (section 4.6) or with a playlist. Once a
+  title in the requested language is in the library, the requests change to
+  **Available**.
 - **Decline**: optionally with a **Reply**. The other open requests for the
   same title are declined too.
 
@@ -428,6 +534,13 @@ preview** for that line. Usually the library is in none of the line's bouquets
 (section 4.3).
 
 **Can the panel download a missing title for me?**
-No. The panel only plays files you bring yourself. Import them on the stream
-servers (section 4.6); a request for the title changes to **Available** once
+No. The panel only plays what you bring yourself. Import files on the stream
+servers (section 4.6) or a playlist; a request for the title changes to **Available** once
 it is in the library.
+
+**A movie does not play.**
+Open its page. **Provider off** means the provider is switched off under
+**Streams › Providers**; **No longer listed** means the provider took it out of
+its playlist. Otherwise look at **Plays from**: if the provider allows only
+certain IP addresses, the address of the chosen server must be one of them, and
+if all connections of the provider are in use, the movie starts only once one is free.

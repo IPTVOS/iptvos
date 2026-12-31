@@ -14,7 +14,7 @@ hinweist:
 - **Stream-Zustand** legt fest, wann ein Kanal als instabil gilt.
 
 Das durchgehende Beispiel: Der Load Balancer „LB Frankfurt“ fällt nachts aus,
-und die Line `muster-kunde` taucht mit 80 Punkten unter **Restream-Verdacht**
+und die Line `muster-kunde` taucht mit 70 Punkten unter **Restream-Verdacht**
 auf.
 
 Im Menü findest du **Vorfälle** (BETA) unter **Überwachung**;
@@ -76,6 +76,10 @@ Dienste** oder **Kanäle**. Tritt ein Problem mehrfach auf, steht die Zahl dabei
 (z. B. „3×“). Die Seite lädt alle 30 Sekunden neu. Die Zahl im Menü zählt
 offene und übernommene Vorfälle.
 
+Ist kein Vorfall offen, das Dashboard zeigt aber ein Problem, listet der Tab
+**Offen** es ebenfalls auf, darunter steht **Kein offener Vorfall**. „Nichts
+offen – alles läuft.“ steht nur da, wenn auch das Dashboard kein Problem zeigt.
+
 Den Status zeigt ein Kennzeichen: **Warnung**, **Kritisch** (blinkt, solange
 niemand den Vorfall übernommen hat), **Übernommen** oder **Gelöst**.
 
@@ -104,6 +108,15 @@ Benachrichtigungen**:
   findet.
 - Ist der Kanalbericht aus, bekommt jeder Kanal mit einem Problem einen eigenen
   Vorfall.
+
+Ein Kanal gilt als ausgefallen, wenn alle seine Quellen nach Fehlern pausieren
+oder nach drei Fehlern in Folge ohne Bild dazwischen. Ist der Bericht aus,
+bekommst du dafür eine Meldung und eine Entwarnung, wenn er wieder läuft, wenn
+eine Prüfung seiner Quelle klappt oder wenn er nicht mehr laufen soll: Du
+stoppst, deaktivierst oder löschst ihn oder deaktivierst den Provider aller
+seiner Quellen. Ein Kanal, der über ein Backup oder auf einem anderen Server läuft, ist nicht
+ausgefallen. Schaut niemand mehr zu, endet der Ausfall nach 24 Stunden ohne
+Meldung.
 
 Mit **Probleme, bis ein Kanal aufgeführt wird** legst du fest, ab wie vielen
 Problemen ein Kanal im Bericht steht (Vorgabe 5).
@@ -226,12 +239,12 @@ Unten auf der Seite steht die Karte **Einstellungen** mit **Restream-Whitelist**
 und Panel).“ Das betrifft nur Lines der Art Restream, nicht die Liste darüber.
 Erlaubt sind 1 bis 1000 Einträge, Vorgabe 100.
 
-### Beispiel: `muster-kunde` mit 80 Punkten
+### Beispiel: `muster-kunde` mit 70 Punkten
 
-Die Liste zeigt `muster-kunde` rot mit 80 Punkten:
+Die Liste zeigt `muster-kunde` rot mit 70 Punkten:
 
 - **Serveradresse** +40 (ein Rechenzentrum),
-- **Schaut rund um die Uhr** +30,
+- **Spielt rund um die Uhr ab** +20,
 - **FFmpeg-basierter Player** +10 (`Lavf/…`).
 
 1. **Fingerprint** auf dem Kanal, den die Line gerade schaut. Willst du alle
@@ -267,7 +280,7 @@ Kanal, den niemand schaut, prüfst du einzeln mit **Quelle prüfen**
 
 | Anzeige | Bedeutung | Benachrichtigung |
 |---|---|---|
-| **Läuft nicht** | 3 Fehlstarts in Folge, oder alle Quellen sind ausgefallen | ja, kritisch |
+| **Läuft nicht** | 3 Fehlstarts in Folge, oder alle Quellen sind ausgefallen | ja, kritisch, einmal pro Ausfall |
 | **Instabil** | So viele Ausfälle im Zeitfenster wie bei **Instabil ab … Ausfällen** eingestellt | ja, höchstens einmal pro Zeitfenster |
 | **Standbild** | Das Bild hat sich seit 10 Sekunden nicht verändert, oder seit 8 Sekunden kommt kein neues Bild, während der Ton weiterläuft | ja, höchstens einmal pro Stunde |
 | **Schleife ({n}×)** | Die Zeitstempel springen, oder dieselben Bilder kommen in derselben Reihenfolge wieder | ab 3 Schleifen in 10 Minuten |
@@ -305,12 +318,17 @@ Wie diese Meldungen zu Vorfällen werden, steht in Abschnitt 2.3.
 
 | Seite | Inhaber, Admin | Mitarbeiter | Betrachter |
 |---|---|---|---|
-| **Vorfälle** | alles | Bereich **Server**: lesen = Liste, schreiben = **Übernehmen**, **Lösen**, Notizen | nur ansehen |
+| **Vorfälle** | alles | Bereich **Server**: lesen = Liste, schreiben = **Übernehmen**, **Lösen**, Notizen, **Update veröffentlichen** (nur bei Vorfällen, die das Panel selbst geöffnet hat) und der Tab **Wartung** | nur ansehen |
 | **Restream-Verdacht** | alles | Bereich **Lines & Pakete**: lesen = Liste, schreiben = **Jetzt prüfen**, Aktionen, **Fingerprint** | nur ansehen |
 | **Stream-Zustand** | alles | Bereich **Einstellungen** | nur ansehen |
 
 Die Karte **Restream-Whitelist** speichert in die Einstellungen. Ein Mitarbeiter
 braucht dafür auch Schreibrecht für **Einstellungen**.
+
+Über die API erlaubt das Schreibrecht für den Bereich **Anfragen & Meldungen**
+öffentliche Updates bei jedem Vorfall. Der Bereich **Server** erlaubt sie nur
+bei Vorfällen, die das Panel selbst geöffnet hat, nicht bei denen, die dein
+Support-Team geöffnet hat.
 
 ---
 

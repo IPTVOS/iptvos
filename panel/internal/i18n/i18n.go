@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -153,12 +154,26 @@ func (b *Bundle) T(lang, key string, args ...string) string {
 	return strings.NewReplacer(pairs...).Replace(msg)
 }
 
+// ErrorText is an event's error: its text when it is given as a text's key.
+func (b *Bundle) ErrorText(lang, msg string) string {
+	if b.has(lang, msg) {
+		return b.T(lang, msg)
+	}
+	return msg
+}
+
 // Event renders the title of a notification event or an incident (notify.*),
 // with the fallbacks health events need: a health check's "notify.health_X"
 // without its own text uses the check's own "admin.issue_X", and its
 // "notify.resolved_X" without one says "Resolved: <that title>". Without a
 // text at all the key is returned, as T does.
 func (b *Bundle) Event(lang, key string, args ...string) string {
+	for i := 0; i+1 < len(args); i += 2 {
+		if args[i] == "error" {
+			args = slices.Clone(args)
+			args[i+1] = b.ErrorText(lang, args[i+1])
+		}
+	}
 	if b.has(lang, key) {
 		return b.T(lang, key, args...)
 	}

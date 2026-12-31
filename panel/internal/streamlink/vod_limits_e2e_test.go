@@ -21,15 +21,15 @@ import (
 )
 
 // vodServers is the admin list's servers.
-func (r *rig) vodList() (servers map[string]vodServerView, maxBytes int64) {
+func (r *rig) vodList() (servers map[string]VODServerView, maxBytes int64) {
 	var out struct {
-		Servers  []vodServerView `json:"servers"`
+		Servers  []VODServerView `json:"servers"`
 		MaxBytes int64           `json:"max_bytes"`
 	}
 	if c := r.call("GET", "/api/admin/engine/vod", nil, &out); c != http.StatusOK {
 		r.t.Fatalf("vod list: %d", c)
 	}
-	servers = map[string]vodServerView{}
+	servers = map[string]VODServerView{}
 	for _, s := range out.Servers {
 		servers[s.Name] = s
 	}

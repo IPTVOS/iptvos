@@ -26,6 +26,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/seed"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // routesProtocol is the first agent protocol that takes routes. An older
@@ -143,7 +144,7 @@ func (e *Engine) route(ctx context.Context) {
 		e.mu.Unlock()
 		return
 	}
-	chans, list, confs := e.chanInfo, e.chans, e.confs
+	chans, list, confs, chanFirst := e.chanInfo, e.chans, e.confs, e.chanFirst
 	var active []uint32
 	up, legacy := map[uint32]bool{}, map[uint32]bool{}
 	records := map[uint32]bool{} // usable, routes and recording (protocol 5)
@@ -181,6 +182,16 @@ func (e *Engine) route(ctx context.Context) {
 			legacy[id] = true
 		case l != nil && l.connected && l.rep.Protocol >= routesProtocol && len(l.carry) > 0:
 			held[id] = true
+		}
+		if s.Drain || l != nil && l.rep.Draining { // meant to stop: nobody waits for it
+			delete(e.seen, id)
+		} else if st, ok := e.seen[id]; !ok || st.up != (up[id] || legacy[id]) {
+			e.seen[id] = serverSeen{up: up[id] || legacy[id], since: now}
+		}
+	}
+	for id := range e.seen {
+		if !takesPart(e.servers[id]) {
+			delete(e.seen, id)
 		}
 	}
 	broken := map[string]map[seed.Hop]bool{}
@@ -238,13 +249,15 @@ func (e *Engine) route(ctx context.Context) {
 	sources := map[string]uint32{}
 	plans := map[string]*seed.Plan{}
 	fellBack := map[string][]uint32{} // per channel: detached servers that read the provider (#188)
+	wants := make([]wantPlan, 0, len(list))
 	for _, lc := range list {
 		ch := lc.ID
 		info := chans[ch]
 		conf := confs[info.ID]
 		in := seed.Input{Channel: ch, Mode: conf.Mode, MaxConn: info.MaxConn, Broken: broken[ch],
 			Timeshift: info.Timeshift || conf.Timeshift != 0, Thumbnail: conf.Thumbnail != 0, ParentPins: map[string][]string{}}
-		need := needProtocol(lc) // only servers of this protocol can carry it (sources.go)
+		// only servers of these protocols can carry it (sources.go)
+		need, needFirst := needProtocol(lc), needProtocol(asFirst(lc, chanFirst))
 		var order []uint32
 		if len(conf.Servers) > 0 {
 			for _, s := range conf.Servers {
@@ -258,12 +271,27 @@ func (e *Engine) route(ctx context.Context) {
 			}
 		} else {
 			order = noList
-			if !e.o.ListlessEverywhere {
+			if !e.o.ListlessEverywhere && len(lc.Sources) > 0 {
 				noServer = append(noServer, info.ID)
 			}
 		}
-		if in.Source == "" && info.Home != 0 && slices.Contains(order, info.Home) {
-			in.Source = lbID(info.Home) // a 24/7 channel plays its files where they are
+		waitsFor := uint32(0)
+		if isPlayout(info.Source) { // a custom channel plays its files where they are
+			chosen := uint32(0)
+			if in.Source != "" {
+				chosen = uint32(lbNum(in.Source))
+			}
+			cur := uint32(0)
+			if cp := e.plans[ch]; cp != nil && cp.plan != nil && cp.plan.Seed != "" {
+				cur = uint32(lbNum(cp.plan.Seed))
+			}
+			src, waits := info.Playout.source(cur, chosen, order, func(id uint32) bool { return up[id] && protos[id] >= need }, e.seen, now)
+			if src != 0 {
+				in.Source = lbID(src)
+			}
+			if waits {
+				waitsFor = src
+			}
 		}
 		if conf.Timeshift != 0 {
 			in.TimeshiftPins = []string{lbID(conf.Timeshift)}
@@ -277,7 +305,10 @@ func (e *Engine) route(ctx context.Context) {
 			// its route before a viewer comes: a channel starts on demand,
 			// so a route opens nothing by itself
 			ok := protos[id] >= need
-			in.Nodes = append(in.Nodes, seed.Node{ID: lbID(id), Up: up[id] && ok, Viewers: 1})
+			if protos[id] < backupsProtocol {
+				ok = protos[id] >= needFirst
+			}
+			in.Nodes = append(in.Nodes, seed.Node{ID: lbID(id), Up: up[id] && ok || id == waitsFor, Viewers: 1})
 			if legacy[id] && ok {
 				carry[id][ch] = true
 			}
@@ -299,7 +330,11 @@ func (e *Engine) route(ctx context.Context) {
 			}
 		}
 
-		plan := e.lead(ctx, ch, seed.Compute(in, seed.Params{}), now)
+		wants = append(wants, wantPlan{ch, info, seed.Compute(in, seed.Params{})})
+	}
+	e.takeLeases(ctx, wants, now)
+	for _, w := range wants {
+		ch, info, plan := w.ch, w.info, e.lead(w)
 		if plan == nil {
 			// no plan in force (the lease is someone else's, or Redis is
 			// away): the servers keep the channel and their routes as they are
@@ -316,6 +351,9 @@ func (e *Engine) route(ctx context.Context) {
 		plans[ch] = plan
 		if plan.Seed != "" {
 			sources[ch] = uint32(lbNum(plan.Seed))
+			if isPlayout(info.Source) {
+				e.notePlaying(ctx, info.ID, sources[ch])
+			}
 		}
 		tok := e.plans[ch].grant.Token
 		// a relay whose parent cannot be reached may read the provider itself
@@ -379,14 +417,16 @@ func (e *Engine) route(ctx context.Context) {
 			}
 		}
 	}
+	var gone []seed.Grant
 	for ch, cp := range e.plans { // channels that are gone
 		if _, ok := chans[ch]; !ok {
 			if cp.held {
-				_ = e.lease.Release(ctx, cp.grant)
+				gone = append(gone, cp.grant)
 			}
 			delete(e.plans, ch)
 		}
 	}
+	batchOf(e.lease).ReleaseMany(ctx, gone)
 
 	// send: routes first, then the channel list, so a server never has a
 	// channel without its route (it would read the provider itself). A
@@ -425,9 +465,15 @@ func (e *Engine) route(ctx context.Context) {
 		var cl []uplink.Channel
 		for _, lc := range list {
 			if c[lc.ID] {
+				if l.rep.Protocol < backupsProtocol {
+					lc = asFirst(lc, chanFirst)
+				}
 				var ok bool
 				if lc, ok = forProtocol(lc, l.rep.Protocol); !ok {
 					continue // no source this agent reads (sources.go)
+				}
+				if pl := chans[lc.ID].Playout.list(id); pl != nil { // a custom channel: the titles this server has
+					lc.Sources = []uplink.Source{{URL: playoutPrefix, Playout: pl}}
 				}
 				if timeshiftOf(plans, e.planView, lc.ID) == id { // only the timeshift server records (recording.go)
 					lc = withRecording(lc, chans[lc.ID].Rec)
@@ -489,6 +535,22 @@ func (e *Engine) route(ctx context.Context) {
 	}
 }
 
+// notePlaying stores the server that plays a custom channel's files, for its
+// guide (store.PlayoutPlans).
+func (e *Engine) notePlaying(ctx context.Context, id int64, server uint32) {
+	if e.playing[id] == server {
+		return
+	}
+	if err := store.SetPlayingOn(ctx, e.d.pool, id, server); err != nil {
+		e.log.Warn("the source server of a custom channel not noted: its guide follows later", "channel", id, "err", err)
+		return
+	}
+	if e.playing == nil {
+		e.playing = map[int64]uint32{}
+	}
+	e.playing[id] = server
+}
+
 // Replan reads the channels' settings again and plans at once (a
 // channel's servers changed).
 func (e *Engine) Replan(ctx context.Context) {
@@ -506,59 +568,115 @@ type hopAt struct {
 	hop seed.Hop
 }
 
-// lead holds the channel's source lease for the plan's source node and
-// returns the plan in force: the new one when the lease is held for its
-// source node (or it has none), else the previous one. The source moves
-// at once (K-220): the grant of the previous source node is released
-// first; only a grant this panel does not know (another Main, or this one
-// before a restart) is waited out (its TTL).
-func (e *Engine) lead(ctx context.Context, ch string, plan *seed.Plan, now time.Time) *seed.Plan {
-	cp := e.plans[ch]
-	if cp == nil {
-		cp = &chanPlan{}
-		e.plans[ch] = cp
-	}
-	if w := strings.Join(plan.Warnings, "; "); w != cp.warned {
-		cp.warned = w
-		if w != "" {
-			e.log.Info("channel plan", "channel", ch, "source", plan.Seed, "by", plan.SeedBy, "notes", w)
+// wantPlan is a channel's newly computed plan before its lease is settled.
+type wantPlan struct {
+	ch   string
+	info liveChannel
+	plan *seed.Plan
+}
+
+// takeLeases settles the source leases of the plans, in batches: it releases
+// those whose source node changed, renews those that are due and takes the
+// missing ones. The source moves at once (K-220): the grant of the previous
+// source node is released first; only a grant this panel does not know
+// (another Main, or this one before a restart) is waited out (its TTL).
+func (e *Engine) takeLeases(ctx context.Context, wants []wantPlan, now time.Time) {
+	b := batchOf(e.lease)
+	var gs []seed.Grant
+	var cps []*chanPlan
+	add := func(cp *chanPlan, g seed.Grant) { cps, gs = append(cps, cp), append(gs, g) }
+	next := func() { cps, gs = nil, nil }
+
+	for _, w := range wants {
+		cp := e.plans[w.ch]
+		if cp == nil {
+			cp = &chanPlan{}
+			e.plans[w.ch] = cp
 		}
-	}
-	holder := plan.Seed
-	if cp.held && cp.grant.Holder != holder {
-		if err := e.lease.Release(ctx, cp.grant); err != nil {
-			e.log.Warn("source lease not released", "channel", ch, "err", err)
-			return cp.plan // tried again on the next tick
-		}
-		cp.held = false
-	}
-	if holder == "" {
-		cp.plan = plan
-		return plan
-	}
-	if cp.held && now.Sub(cp.renewed) >= e.leaseTTL/3 {
-		g, err := e.lease.Renew(ctx, cp.grant)
-		switch {
-		case err == nil:
-			cp.grant, cp.renewed = g, now
-		case errors.Is(err, seed.ErrLost):
-			cp.held = false
-		default:
-			e.log.Warn("source lease not renewed", "channel", ch, "err", err)
-		}
-	}
-	if !cp.held {
-		g, err := e.lease.Acquire(ctx, ch, holder)
-		if err != nil {
-			if !errors.Is(err, seed.ErrHeld) {
-				e.log.Warn("source lease not taken", "channel", ch, "err", err)
+		if n := strings.Join(w.plan.Warnings, "; "); n != cp.warned {
+			cp.warned = n
+			if n != "" {
+				e.log.Info("channel plan", "channel", w.ch, "source", w.plan.Seed, "by", w.plan.SeedBy, "notes", n)
 			}
-			return cp.plan
 		}
-		cp.grant, cp.held, cp.renewed = g, true, now
+		if cp.held && cp.grant.Holder != w.plan.Seed {
+			add(cp, cp.grant)
+		}
 	}
-	cp.plan = plan
-	return plan
+	errs := b.ReleaseMany(ctx, gs)
+	for i, cp := range cps {
+		cp.held = errs[i] != nil // tried again on the next tick
+	}
+	e.leaseFailed("released", gs, errs)
+
+	next()
+	for _, w := range wants {
+		if cp := e.plans[w.ch]; cp.held && cp.grant.Holder == w.plan.Seed && now.Sub(cp.renewed) >= e.leaseTTL/3 {
+			add(cp, cp.grant)
+		}
+	}
+	// leases taken together are due together: a fifth of them each time
+	// spreads them over the next seconds, the ones due for long always go
+	if most := max(leaseChunk, (len(wants)+4)/5); len(gs) > most {
+		sort.SliceStable(cps, func(i, j int) bool { return cps[i].renewed.Before(cps[j].renewed) })
+		n := most
+		for n < len(cps) && now.Sub(cps[n].renewed) >= e.leaseTTL/2 {
+			n++
+		}
+		cps, gs = cps[:n], gs[:n]
+		for i, cp := range cps {
+			gs[i] = cp.grant
+		}
+	}
+	renewed, errs := b.RenewMany(ctx, gs)
+	for i, cp := range cps {
+		switch {
+		case errs[i] == nil:
+			cp.grant, cp.renewed = renewed[i], now
+		case errors.Is(errs[i], seed.ErrLost):
+			cp.held = false
+		}
+	}
+	e.leaseFailed("renewed", gs, errs)
+
+	next()
+	for _, w := range wants {
+		if cp := e.plans[w.ch]; !cp.held && w.plan.Seed != "" {
+			add(cp, seed.Grant{Channel: w.ch, Holder: w.plan.Seed})
+		}
+	}
+	taken, errs := b.AcquireMany(ctx, gs)
+	for i, cp := range cps {
+		if errs[i] == nil {
+			cp.grant, cp.held, cp.renewed = taken[i], true, now
+		}
+	}
+	e.leaseFailed("taken", gs, errs)
+}
+
+// leaseFailed logs the failures of a batch in one line.
+func (e *Engine) leaseFailed(what string, gs []seed.Grant, errs []error) {
+	n, first := 0, -1
+	for i, err := range errs {
+		if err != nil && !errors.Is(err, seed.ErrHeld) && !errors.Is(err, seed.ErrLost) {
+			if n++; first < 0 {
+				first = i
+			}
+		}
+	}
+	if n > 0 {
+		e.log.Warn("source leases not "+what, "channels", n, "first", gs[first].Channel, "err", errs[first])
+	}
+}
+
+// lead returns the plan in force after takeLeases: the new one when the
+// lease is held for its source node (or it has none), else the previous one.
+func (e *Engine) lead(w wantPlan) *seed.Plan {
+	cp := e.plans[w.ch]
+	if held := cp.held && cp.grant.Holder == w.plan.Seed; held || (!cp.held && w.plan.Seed == "") {
+		cp.plan = w.plan
+	}
+	return cp.plan
 }
 
 // ChannelPlan is a channel's servers as the panel planned them.

@@ -9,6 +9,12 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
+// LineEngine is the stream engine's count of a line's connections from other
+// addresses than ip.
+type LineEngine interface {
+	LineConnectionsElsewhere(line int64, ip string) int
+}
+
 // vodSession registers (or finds again) the viewer session of a line playing
 // a library movie or episode and counts it as one connection of the line, by
 // the same rules as a channel (max_connections; the same device's older
@@ -31,7 +37,13 @@ func (h *Handler) vodSession(r *http.Request, u *store.User, itemID, episodeID i
 	if err != nil {
 		return "", nil // no tracking without Redis; the title still plays
 	}
-	ok, _, err := h.c.AddConnection(ctx, u.ID, cache.VODMemberPrefix+s.Tag, ip, u.MaxConnections, u.Kind != "restream", u.Kind == "mag")
+	limit := u.MaxConnections
+	if le, ok := h.engine2.(LineEngine); ok && limit > 0 && u.Kind != "restream" { // the line's other devices on the stream servers
+		if limit -= le.LineConnectionsElsewhere(u.ID, ip); limit <= 0 {
+			return "", auth.ErrMaxConnections
+		}
+	}
+	ok, _, err := h.c.AddConnection(ctx, u.ID, cache.VODMemberPrefix+s.Tag, ip, limit, u.Kind != "restream", u.Kind == "mag")
 	if err != nil {
 		return "", nil
 	}

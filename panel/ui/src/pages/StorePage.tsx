@@ -1,10 +1,11 @@
 import { Link } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowRightLeft, Check, ExternalLink, Layers, Link2, PackageCheck, RefreshCw, ShoppingBag, Sparkles } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { fmtDate, fmtRelative, money } from '../lib/format';
+import { storeError, useStartTrial, useStore } from '../lib/queries';
 import { actionState, buyURL, liveSub, modulePage, moduleState, moduleText, quotaPairs, reachNotice, runningHere, unlistedPauses, stateBadge, storeSummary, type ModuleState, type StoreModule, type StorePageData, type StoreSub } from '../lib/store';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, PageHeader, PageSkeleton, StatCard, StatusDot, buttonClass, errorMessage, useConfirm, useToast } from '../components/ui';
 
@@ -15,9 +16,6 @@ import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, PageHeade
 // no feature of its own.
 
 const KEY = ['store'];
-/** HQ's refusals the page explains in its own words (internal/vendor/modules.go); anything else is "failed". */
-const CODES = ['trial_used', 'trial_used_panel', 'unverified', 'already', 'no_trial', 'not_found', 'other_panel', 'moved_recently', 'taken',
-  'not_active', 'trial', 'trial_email', 'paused', 'rate_limited', 'hq_unreachable', 'not_linked', 'bad_panel'];
 
 export function StorePage() {
   const { t, lang } = useI18n();
@@ -25,10 +23,9 @@ export function StorePage() {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
-  // one request to IPTV OS per visit (linked panels only); no refetch on focus: the page has its own Refresh
-  const q = useQuery({ queryKey: KEY, enabled: isOwner, queryFn: () => api<StorePageData>('GET', '/api/admin/store'), staleTime: 60_000, refetchOnWindowFocus: false });
+  const q = useStore(isOwner);
   const set = (d: StorePageData) => qc.setQueryData(KEY, d);
-  const failed = (e: unknown) => toast(e instanceof ApiError && CODES.includes(e.code) ? t(`admin.store_err_${e.code}`) : errorMessage(e), 'error');
+  const failed = (e: unknown) => toast(storeError(t, e), 'error');
   const refresh = useMutation({
     // the report and a new entitlement (hq-link/report), then the store again
     mutationFn: async () => { await api('POST', '/api/admin/hq-link/report'); return api<StorePageData>('GET', '/api/admin/store'); },
@@ -36,11 +33,7 @@ export function StorePage() {
     // a 409: the panel was unlinked meanwhile (on the site) – the page then says so itself
     onError: (e) => { if (!(e instanceof ApiError && e.status === 409)) failed(e); void qc.invalidateQueries({ queryKey: KEY }); },
   });
-  const trial = useMutation({
-    mutationFn: (m: StoreModule) => api<StorePageData>('POST', `/api/admin/store/modules/${m.id}/trial`),
-    onSuccess: (d) => { set(d); toast(t('admin.store_trial_started')); },
-    onError: failed,
-  });
+  const trial = useStartTrial();
   const move = useMutation({
     mutationFn: (x: StoreSub) => api<StorePageData>('POST', `/api/admin/store/subscriptions/${x.id}/move`),
     onSuccess: (d) => { set(d); toast(t('admin.store_moved')); },
@@ -53,7 +46,7 @@ export function StorePage() {
   const storeURL = d?.catalogue?.store_url ?? (d ? `${d.link.hq}/marketplace` : '');
   const askTrial = async (m: StoreModule) => {
     const name = moduleText(m, lang).name;
-    if (await confirm({ title: t('admin.store_trial_title', { name, n: m.trial_days }), description: t('admin.store_trial_desc', { n: m.trial_days }), confirmLabel: t('admin.store_trial_start'), cancelLabel: t('admin.cancel') })) trial.mutate(m);
+    if (await confirm({ title: t('admin.store_trial_title', { name, n: m.trial_days }), description: t('admin.store_trial_desc', { n: m.trial_days }), confirmLabel: t('admin.store_trial_start'), cancelLabel: t('admin.cancel') })) trial.mutate(m, { onSuccess: () => toast(t('admin.store_trial_started')), onError: failed });
   };
   const askMove = async (x: StoreSub, name: string) => {
     if (await confirm({ title: t('admin.store_move_title', { name }), description: t('admin.store_move_desc'), confirmLabel: t('admin.store_move'), cancelLabel: t('admin.cancel') })) move.mutate(x);
@@ -151,7 +144,8 @@ function NotLinked({ d, storeURL }: { d: StorePageData; storeURL: string }) {
 }
 
 /** The state's line under a module's name. */
-function stateLine(t: (k: string, a?: Record<string, string | number>) => string, lang: string, s: ModuleState): string {
+/** What a module's state means, in one line ('' = nothing to add). */
+export function stateLine(t: (k: string, a?: Record<string, string | number>) => string, lang: string, s: ModuleState): string {
   switch (s.kind) {
     case 'paused': return '';
     case 'active': return t(s.renews ? 'admin.store_line_active_renews' : 'admin.store_line_active', { date: fmtDate(s.until, lang) });
@@ -173,7 +167,7 @@ function OnThisPanel({ d, storeURL }: { d: StorePageData; storeURL: string }) {
   // bought or ordered for this panel and not in the document yet
   const coming = (d.catalogue?.modules ?? []).map((m) => ({ m, s: moduleState(m, d) })).filter(({ m, s }) => !keys.has(m.key) && (s.kind === 'paused' || s.kind === 'switching_on' || s.kind === 'no_key' || s.kind === 'waiting_payment'));
   const rows = [
-    ...running.map((r) => ({ key: r.key, name: r.name, product: r.module, cached: true, s: (r.paused ? { kind: 'paused' } : r.module ? moduleState(r.module, d) : r.m.trial ? { kind: 'trial', until: r.m.until } : { kind: 'active', until: r.m.until, renews: false }) as ModuleState, quota: r.m.quota })),
+    ...running.map((r) => ({ key: r.key, name: r.name, product: r.module, cached: true, s: (r.paused ? { kind: 'paused' } : r.module ? moduleState(r.module, d) : r.m.trial ? { kind: 'trial', until: r.m.ends ?? r.m.until } : { kind: 'active', until: r.m.until, renews: false }) as ModuleState, quota: r.m.quota })),
     ...coming.map(({ m, s }) => ({ key: m.key, name: moduleText(m, lang).name, product: m, cached: false, s, quota: m.quota })),
     ...unlistedPauses(d).map((x) => ({ key: x.module, name: x.name, product: undefined, cached: false, s: { kind: 'paused' } as const, quota: x.quota })),
   ];

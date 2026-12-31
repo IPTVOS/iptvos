@@ -2,14 +2,17 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/vod/catalog"
 	"github.com/IPTVOS/iptvos/panel/internal/xtream"
 )
 
@@ -24,6 +27,7 @@ import (
 func (h *Handler) registerTitlePlaces(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/vod/preview", h.protect(h.vodPreview))
 	mux.HandleFunc("GET /api/admin/vod/items/{id}/play", h.protect(h.playItem))
+	mux.HandleFunc("GET /api/admin/vod/items/{id}/preview", h.protect(h.previewItem))
 }
 
 // placer works out titles' categories and bouquets (one per request).
@@ -34,16 +38,26 @@ type placer struct {
 	byLib   map[int][]int
 	byCat   map[int][]int
 	bqNames map[int]string
+	libs    []store.Library
 	libName map[int]string
 	now     time.Time
 }
 
 func (h *Handler) newPlacer(ctx context.Context) (*placer, error) {
-	p := &placer{cats: map[int]store.Category{}, libName: map[int]string{}, now: time.Now()}
-	var err error
+	p, err := h.newPlaces(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if p.assign, err = h.st.ItemCategoryAssignments(ctx); err != nil {
 		return nil, err
 	}
+	return p, nil
+}
+
+// newPlaces is a placer without the titles' manual categories (assign).
+func (h *Handler) newPlaces(ctx context.Context) (*placer, error) {
+	p := &placer{cats: map[int]store.Category{}, libName: map[int]string{}, now: time.Now()}
+	var err error
 	if p.ordered, err = h.st.CachedCategories(ctx); err != nil {
 		return nil, err
 	}
@@ -53,10 +67,11 @@ func (h *Handler) newPlacer(ctx context.Context) (*placer, error) {
 	if p.byLib, p.byCat, p.bqNames, err = h.st.BouquetPlaces(ctx); err != nil {
 		return nil, err
 	}
-	if libs, err := h.st.ListLibraries(ctx); err == nil {
-		for _, l := range libs {
-			p.libName[l.ID] = l.Name
-		}
+	if p.libs, err = h.st.LibraryHeads(ctx); err != nil {
+		return nil, err
+	}
+	for _, l := range p.libs {
+		p.libName[l.ID] = l.Name
 	}
 	return p, nil
 }
@@ -92,6 +107,113 @@ func (p *placer) place(it *store.VODItem, kind string) (cats, bouquets []store.T
 		bouquets = append(bouquets, store.TitlePlace{ID: b, Name: p.bqNames[b]})
 	}
 	return cats, bouquets
+}
+
+// autoTitles are the movies and series of the bouquets that hold an automatic
+// category, as last counted: every title is held against the rules, so they
+// are counted once per state of the catalogs, categories and bouquets.
+type autoTitles struct {
+	mu    sync.Mutex
+	state string
+	libs  []*catalog.Lib
+	count map[int][2]int // bouquet → movies, series
+	runs  int            // how often they were counted
+}
+
+// countAutoTitles counts the movies and series of the bouquets that hold an
+// automatic category: its rule decides, which the store's count does not
+// know (movie_count, series_count).
+func (h *Handler) countAutoTitles(ctx context.Context, bqs ...*store.Bouquet) {
+	if h.vod == nil {
+		return
+	}
+	p, err := h.newPlaces(ctx)
+	if err != nil {
+		return
+	}
+	type rule struct {
+		ID   int
+		Type string
+		Auto *store.AutoRule
+	}
+	var rules []rule
+	auto := map[int]bool{}
+	for _, c := range p.ordered {
+		if c.Auto == nil {
+			continue
+		}
+		rules = append(rules, rule{c.ID, c.Type, c.Auto})
+		for _, b := range p.byCat[c.ID] {
+			auto[b] = true
+		}
+	}
+	if !slices.ContainsFunc(bqs, func(b *store.Bouquet) bool { return auto[b.ID] }) {
+		return
+	}
+	libs := make([]*catalog.Lib, len(p.libs))
+	for i, l := range p.libs {
+		if libs[i], err = h.vod.Library(ctx, l.ID); err != nil {
+			return
+		}
+	}
+	mark, err := h.st.ItemCategoryMark(ctx)
+	if err != nil {
+		return
+	}
+	state, _ := json.Marshal([]any{rules, p.byLib, p.byCat, mark})
+
+	t := &h.autoTitles
+	t.mu.Lock() // several pages asking at once count once
+	defer t.mu.Unlock()
+	if t.count == nil || t.state != string(state) || !slices.Equal(t.libs, libs) {
+		if p.assign, err = h.st.ItemCategoryAssignments(ctx); err != nil {
+			return
+		}
+		count := map[int][2]int{}
+		for i, l := range p.libs {
+			typ, k := "vod", 0
+			if l.Kind == "series" {
+				typ, k = "series", 1
+			}
+			var of []rule // the ones this library's titles can match
+			for _, r := range rules {
+				if r.Type == typ && r.Auto.Library == l.ID {
+					of = append(of, r)
+				}
+			}
+			n := map[int]int{}
+			var in []int
+			items := libs[i].Items()
+			for x := range items {
+				it := &items[x]
+				in = append(in[:0], p.byLib[l.ID]...)
+				if cid, ok := p.assign[it.ID]; ok && p.cats[cid].Type == typ {
+					in = append(in, p.byCat[cid]...)
+				}
+				for _, r := range of {
+					if r.Auto.Match(it, p.now) {
+						in = append(in, p.byCat[r.ID]...)
+					}
+				}
+				slices.Sort(in)
+				for _, b := range slices.Compact(in) {
+					n[b]++
+				}
+			}
+			for b, titles := range n {
+				c := count[b]
+				c[k] += titles
+				count[b] = c
+			}
+		}
+		t.state, t.libs, t.count = string(state), libs, count
+		t.runs++
+	}
+	for _, b := range bqs {
+		if auto[b.ID] {
+			b.MovieCount, b.SeriesCount = t.count[b.ID][0], t.count[b.ID][1]
+		}
+	}
 }
 
 // placeTitles fills the list rows' stream, categories and bouquets.

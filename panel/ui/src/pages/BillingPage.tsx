@@ -1,5 +1,5 @@
 import { PanelConnect } from './PanelConnect';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { AlertTriangle, BellRing, LayoutGrid, Infinity as InfinityIcon, Radio, Gift, CheckCircle2, Coins, ExternalLink, Landmark, MailX, Pencil, Plus, RefreshCw, Store, TicketPercent, Trash2, Wallet, Receipt, XCircle } from 'lucide-react';
 import { PlansTab } from './Plans';
@@ -14,12 +14,13 @@ import { webLink } from '../lib/weblink';
 import { useI18n } from '../lib/i18n';
 import { AreaScope, useAuth } from '../lib/auth';
 import {
-  useBillingSetup, useBuyCredits, useCheckOrder, useCreditPacks, useDeleteCreditPack, useOrderByRef, useOrders,
+  useBillingSetup, useBuyCredits, useCheckOrder, useCreditPacks, useDeleteCreditPack, useOrderByRef, useOrderPages, useOrders,
   useSaveBillingSetup, useSaveCreditPack, useCoupons, useSaveCoupon, useDeleteCoupon, useOrderAction,
   useCurrencies,
 } from '../lib/queries';
 import { centsInput, fmtMoney, parseMoney } from '../lib/money';
 import { fmtDate, fmtRelative } from '../lib/format';
+import { closedManual, deliveryNotes, sellerActions } from '../lib/orders';
 import type { BillingSetup, Coupon, CouponQuote, CreditPack, Order, OrderStatus } from '../lib/types';
 import {
   Alert, Badge, Button, buttonClass, Card, CardBody, CardGrid, CardHeader, CopyField, DataTable, actionsColumn, FormBar, FormModal, EmptyState, Field, Input, CreditInput, NumberInput, Menu, PageHeader, Segmented,
@@ -49,9 +50,10 @@ function PayNotice({ o, paid }: { o: Order; paid: number }) {
 function OrderStatusBadge({ o }: { o: Order }) {
   const { t } = useI18n();
   const processing = o.status === 'pending' && o.invoice_status === 'Processing';
+  const closed = closedManual(o);
   return (
     <span title={o.error || undefined}>
-      <Badge tone={processing ? 'info' : statusTone[o.status]} dot>{t(processing ? 'admin.order_processing' : `admin.order_${o.status}`)}</Badge>
+      <Badge tone={processing ? 'info' : closed ? 'neutral' : statusTone[o.status]} dot>{t(processing ? 'admin.order_processing' : closed ? 'admin.order_closed' : `admin.order_${o.status}`)}</Badge>
     </span>
   );
 }
@@ -66,9 +68,6 @@ function useOrderDescription() {
     return `${o.description.slice(0, -suffix.length)} – ${quantity}`;
   };
 }
-
-/** Orders the team settles itself: manual ones, and unpaid ones of BTCPay (before 2.0.2; also expired: a late payment), which the panel no longer asks. */
-const byHand = (o: Order) => (o.method === 'manual' && o.status === 'pending') || (o.method === 'btcpay' && o.status !== 'paid');
 
 function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => void, onManual?: (o: Order, action: 'confirm' | 'cancel' | 'deliver') => void): Column<Order>[] {
   const { t, lang } = useI18n();
@@ -88,7 +87,8 @@ function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => 
             <Badge tone={o.method === 'manual' ? 'warning' : 'neutral'}>{t(`admin.pay_method_${o.method}`)}</Badge>
             {o.coupon_code && <span>{t('admin.coupon_used', { code: o.coupon_code, amount: fmtMoney(o.discount_cents, o.currency, lang) })}</span>}
           </div>
-          {o.error && <div className="max-w-72 truncate text-xs text-danger">{o.error}</div>}
+          {deliveryNotes(o.delivery_note).map((n) => <div key={n.code} className="text-xs whitespace-normal text-warning">{t(`admin.order_note_${n.code}`, { amount: fmtMoney(n.cents, o.currency, lang) })}</div>)}
+          {o.error && <div className={`max-w-72 truncate text-xs ${closedManual(o) ? 'text-muted' : 'text-danger'}`}>{o.error}</div>}
         </div>
       ),
     },
@@ -110,14 +110,9 @@ function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => 
           <Menu label={t('admin.actions')} items={[
             ...(webLink(o.checkout_url) && (staff || o.method !== 'btcpay') ? [{ label: t('admin.order_open_invoice'), icon: <ExternalLink />, onSelect: () => window.open(webLink(o.checkout_url), '_blank', 'noopener') }] : []),
             ...(staff && onCheck && o.status !== 'paid' && o.status !== 'failed' && o.invoice_id && o.method === '11pay' ? [{ label: t('admin.order_check'), icon: <RefreshCw />, onSelect: () => onCheck(o) }] : []),
-            ...(staff && onManual && byHand(o) ? [
-              { label: t('admin.order_confirm'), icon: <CheckCircle2 />, onSelect: () => onManual(o, 'confirm') },
-              ...(o.status === 'pending' || o.status === 'failed' ? [{ label: t('admin.order_cancel'), icon: <XCircle />, danger: true, onSelect: () => onManual(o, 'cancel') }] : []),
-            ] : []),
-            // A seller's paid order that failed (not enough credits): deliver once topped up.
-            ...(staff && onManual && o.by_seller && o.status === 'failed' && (o.method === '11pay' ? !!o.invoice_id : o.method !== 'btcpay') ? [
-              { label: t('admin.order_deliver'), icon: <CheckCircle2 />, onSelect: () => onManual(o, 'deliver') },
-            ] : []),
+            ...(staff && onManual ? sellerActions(o) : []).map((a) => ({
+              label: t(`admin.order_${a}`), icon: a === 'cancel' ? <XCircle /> : <CheckCircle2 />, danger: a === 'cancel', onSelect: () => onManual?.(o, a),
+            })),
           ]} />
         </span>
       ),
@@ -197,7 +192,8 @@ export function OrdersTab({ sell = false }: { sell?: boolean }) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const [status, setStatus] = useState('');
-  const orders = useOrders(status, sell);
+  const orders = useOrderPages(status, sell);
+  const rows = useMemo(() => orders.data?.pages.flat(), [orders.data]);
   const check = useCheckOrder(sell);
   const action = useOrderAction(sell);
   const confirm = useConfirm();
@@ -220,8 +216,13 @@ export function OrdersTab({ sell = false }: { sell?: boolean }) {
           { value: 'pending', label: t('admin.order_pending') }, { value: 'failed', label: t('admin.order_failed') },
         ]} />
       </Toolbar>
-      <DataTable rows={orders.data} columns={columns} rowKey={(o) => o.id} loading={orders.isLoading} defaultSort={{ key: 'date', dir: 'desc' }}
+      <DataTable rows={rows} columns={columns} rowKey={(o) => o.id} loading={orders.isLoading} defaultSort={{ key: 'date', dir: 'desc' }}
         empty={<EmptyState icon={<Wallet />} title={t('admin.no_orders')} description={t('admin.no_orders_desc')} />} />
+      {orders.hasNextPage && (
+        <div className="flex justify-center border-t border-border p-3">
+          <Button loading={orders.isFetchingNextPage} onClick={() => { void orders.fetchNextPage(); }}>{t('admin.orders_older')}</Button>
+        </div>
+      )}
     </Card>
   );
 }

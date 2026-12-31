@@ -25,7 +25,7 @@ the panel can open it.
 | Providers | Providers | Without a connection limit (the backup does not hold it): set it after the import. |
 | EPG sources | EPG sources | A file on the XUI server is not a URL and does not move. |
 | Live channels and radio | Live channels | Sources, logo, EPG id, catch-up (at most 30 days), user agent and referer. |
-| Movies | Library "XUI Movies" | A remote library that plays the XUI source URLs. |
+| Movies | Library "XUI Movies" | Its titles keep the links from XUI. |
 | Series | Library "XUI Series" | With their episodes. |
 | Bouquets | Bouquets | Single movies and series in a bouquet are added by their category. |
 | Packages | Packages | Trial packages as trial packages. |
@@ -97,7 +97,10 @@ The card **Import the catalog** holds the choices.
   id where it is free** keeps it unless a channel here has it; **Keep every XUI
   id** imports nothing if a single channel cannot keep its id; **New ids** gives
   all channels new ids (lists saved on devices must be loaded again).
-- **Movies and series play** — **Direct (legacy)** or **Through this panel (relay)**. The panel relays remote files and counts connections in both modes. The player receives a playback link that hides the provider URL.
+
+Movies and episodes play from Main after the import. You choose stream servers for
+them under **Library › Movies** and **Library › Series** (chapter
+[Library](./library.md), section 5.3).
 
 Movies, episodes and channels keep playing under their XUI ids on devices, except
 a channel whose XUI id belongs to another channel here.
@@ -123,6 +126,12 @@ metadata of the new movies and series.
 their package when it is imported too. No credits are charged. A line of an XUI
 reseller belongs to that reseller when it is imported too, else to you. XUI's
 admin notes go to the line's team notes. A MAG box binds at its first sign-in.
+
+A MAG line has one box here. If a line has several in XUI, the first one moves;
+the analysis names the others (**Show names**), and they are in the report and in
+the line's admin notes. Create a MAG line for each box that is still in use. The
+same way the panel names the lines whose forced country, forced server, output
+restriction or user-agent bypass it does not take over.
 
 A line does not move when its username or its MAC address is taken here, when
 none of its bouquets is here (a line without a bouquet would see every channel),

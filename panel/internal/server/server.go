@@ -174,7 +174,7 @@ func Public(d Deps) http.Handler {
 	if d.Move != nil {
 		public = movedGuard(d.Bundle, d.Move, public)
 	}
-	return httpx.Middleware(d.Bundle, d.Log, public)
+	return httpx.Middleware(d.Bundle, d.Log, d.Domains.Middleware(public)) // Domains: the domain check knows this panel by its answer
 }
 
 // movedGuard keeps a panel that moved to another server (#147) read only:

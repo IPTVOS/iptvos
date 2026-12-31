@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './api';
 import { useAuth } from './auth';
+import type { StoreModule, StorePageData } from './store';
 import type {
   HealthData, ProviderAccountInfo, ShopCategory, StartAttempt, StreamHealthInfo, StreamQuality, LookupHit, MediaRequest, ProblemReport,
   Health, StreamLive, PlayoutChannel, PlayoutDetail, PlayoutItemInput, AuditEntry, AuditSummary, LogStats,
@@ -24,8 +25,13 @@ export const useSystem = (enabled = true) =>
 export const useConnections = (live = true) =>
   useQuery({ queryKey: ['connections'], queryFn: () => api<Connection[]>('GET', '/api/admin/connections'), refetchInterval: live ? LIVE : false });
 
-export const useUsers = () =>
-  useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('GET', '/api/admin/lines'), refetchInterval: POLL.slow });
+/** Every line of the caller. live = false: read once, for a page that only picks a line. */
+export const useUsers = ({ enabled = true, live = true } = {}) =>
+  useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('GET', '/api/admin/lines'), refetchInterval: live ? POLL.slow : false, enabled });
+
+/** One line, read anew each time a page opens it (its form starts from what the line is now). */
+export const useLine = (id: string | undefined) =>
+  useQuery({ queryKey: ['line', id], queryFn: () => api<User>('GET', `/api/admin/lines/${id}`), enabled: !!id, gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false, retry: false });
 
 export const useStreams = (enabled = true) =>
   useQuery({ queryKey: ['streams'], queryFn: () => api<Stream[]>('GET', '/api/admin/streams'), enabled });
@@ -106,10 +112,11 @@ export type StreamInput = Partial<{
   source_headers: Record<string, string>;
   source_hls_max_bandwidth: number; // bits/s, 0 = the highest variant
   engine_options: import('./types').ChannelOptions;
+  backup_sources: Omit<StreamSource, 'id' | 'check'>[]; // replaces the backups, in one step with the main source
 }>;
 
 export function useSaveStream() {
-  const invalidate = useInvalidate('streams', 'stats', 'categories');
+  const invalidate = useInvalidate('streams', 'stats', 'categories', 'stream-sources');
   return useMutation({
     mutationFn: ({ id, body }: { id?: number; body: StreamInput }) =>
       id ? api<Stream>('PATCH', `/api/admin/streams/${id}`, body) : api<Stream>('POST', '/api/admin/streams', body),
@@ -216,7 +223,7 @@ export function useSetCategoryTitles() {
 }
 
 export function useSetItemCategory() {
-  const invalidate = useInvalidate('categories', 'category-titles', 'library-titles', 'vod-item');
+  const invalidate = useInvalidate('categories', 'category-titles', 'library-titles', 'vod-item', 'title-detail', 'titles');
   return useMutation({
     mutationFn: ({ id, category_id }: { id: number; category_id: number | null }) =>
       api<{ category_id: number | null }>('PUT', `/api/admin/vod/items/${id}/category`, { category_id }),
@@ -367,6 +374,17 @@ export const useOrders = (status = '', sell = false) =>
     queryKey: ['orders', status, sell],
     queryFn: () => api<Order[]>('GET', `${billingBase(sell)}/orders${status ? `?status=${status}` : ''}`), refetchInterval: 30_000,
   });
+/** The order list of the Orders page: newest first, older pages on demand (before = the last order's id). */
+const ORDERS_PAGE = 100;
+export const useOrderPages = (status = '', sell = false) =>
+  useInfiniteQuery({
+    queryKey: ['orders', 'pages', status, sell], refetchInterval: 30_000, initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const q = new URLSearchParams({ limit: String(ORDERS_PAGE), ...(status ? { status } : {}), ...(pageParam ? { before: String(pageParam) } : {}) });
+      return api<Order[]>('GET', `${billingBase(sell)}/orders?${q}`);
+    },
+    getNextPageParam: (last) => (last.length === ORDERS_PAGE ? last[last.length - 1].id : undefined),
+  });
 export function useBuyCredits() {
   const invalidate = useInvalidate('orders');
   return useMutation({
@@ -454,10 +472,27 @@ export const useLineAccess = (id: number | null) =>
 export function useExtendLine() {
   const invalidate = useInvalidate('users', 'dashboard', 'me');
   return useMutation({
-    mutationFn: ({ id, body }: { id: number; body: { package_id?: number; days?: number } }) => api<User>('POST', `/api/admin/lines/${id}/extend`, body),
+    mutationFn: ({ id, body }: { id: number; body: { package_id?: number; days?: number } }) => api<User & { charged?: number }>('POST', `/api/admin/lines/${id}/extend`, body),
     onSuccess: invalidate,
   });
 }
+
+/** Moves a line to another package; its expiry stays. */
+export function useChangePackage() {
+  const invalidate = useInvalidate('users', 'dashboard', 'me', 'credit-log');
+  return useMutation({
+    mutationFn: ({ id, package_id }: { id: number; package_id: number }) => api<{ line: User; charged: number }>('POST', `/api/admin/lines/${id}/package`, { package_id }),
+    onSuccess: invalidate,
+  });
+}
+
+/** What extending lines with a package, or changing their package, costs now: the numbers the action itself charges. */
+export type LineQuote = { lines: number; never_expires: number; credits: number; upgrade: number; upgraded: number; free: boolean };
+export const useLineQuote = (ids: number[], action: 'extend' | 'package', packageId: number, enabled = true) =>
+  useQuery({
+    queryKey: ['line-quote', action, packageId, ids], enabled: enabled && packageId > 0 && ids.length > 0, gcTime: 0, retry: false,
+    queryFn: () => api<LineQuote>('POST', '/api/admin/lines/quote', { ids, action, package_id: packageId }),
+  });
 
 export function useAccount() {
   const invalidate = useInvalidate('me');
@@ -501,7 +536,7 @@ async function importJob<T>(kind: 'preview' | 'run' | 'xui-analyze' | 'xui-impor
 // ---- XUI importer (beta) --------------------------------------------------------------
 
 /** A finding of the XUI analysis: a code (admin.xui_note_*), how many records, a sum where the code says so. */
-export type XuiNote = { code: string; count: number; amount?: number; level: 'info' | 'partial' | 'skipped' };
+export type XuiNote = { code: string; count: number; amount?: number; level: 'info' | 'partial' | 'skipped'; names?: string[] };
 export type XuiSection = { key: string; total: number; ready: number; partial: number; skipped: number; notes: XuiNote[] };
 /** What an uploaded XUI.one backup holds and how much of it moves; nothing is written. */
 /** An XUI server and its live channels: the operator maps it to an IPTV OS server. */
@@ -518,7 +553,7 @@ export type XuiStartMode = '' | 'on_demand' | 'always_on';
 export type XuiPart = 'live' | 'movies' | 'series' | 'packages' | 'resellers' | 'lines';
 export type XuiImportInput = {
   id: string; name: string; dry_run: boolean; engine_servers: Record<string, number>; only: XuiStartMode;
-  ids: 'keep_free' | 'keep_all' | 'new'; parts: XuiPart[]; vod_mode: 'direct' | 'relay';
+  ids: 'keep_free' | 'keep_all' | 'new'; parts: XuiPart[];
 };
 
 export const useXuiAnalyze = (onPhase?: (p: ImportPhase) => void) =>
@@ -575,7 +610,8 @@ export interface ImportMapping extends ImportDelivery {
   entries?: ImportEntryEdit[];
 }
 
-export type ImportRequest = ImportSource & ImportDelivery & { mapping: ImportMapping[]; series_library_id?: number; series_library_name?: string; name_sync?: boolean; content_language?: string; server_ids?: number[] };
+export type ImportRequest = ImportSource & ImportDelivery & { mapping: ImportMapping[]; series_library_id?: number; series_library_name?: string; name_sync?: boolean; content_language?: string; server_ids?: number[];
+  update_servers?: boolean; update_archive?: boolean; update_epg?: boolean }; // what updated live channels take over (else they keep their own)
 
 export function useImportRun(onPhase?: (p: ImportPhase) => void) {
   const invalidate = useInvalidate('streams', 'categories', 'bouquets', 'stats', 'vod-libraries');
@@ -855,7 +891,7 @@ export const useAllLibraries = () =>
   useQuery({ queryKey: ['vod-libraries'], queryFn: () => api<VODLibrary[]>('GET', '/api/admin/vod/libraries'), refetchInterval: POLL.steady });
 
 
-export type LibraryInput = Partial<{ name: string; kind: 'movie' | 'series'; source: 'files' | 'remote'; remote_mode: 'direct' | 'relay' | 'servers'; language: string; prefix: string; enabled: boolean; sort_order: number; bouquet_ids: number[]; convert: 'off' | 'keep' | 'replace'; retry_convert: boolean; scan_every: number; scan_hour: number;
+export type LibraryInput = Partial<{ name: string; kind: 'movie' | 'series'; source: 'files' | 'remote'; language: string; prefix: string; enabled: boolean; sort_order: number; bouquet_ids: number[]; convert: 'off' | 'keep' | 'replace'; retry_convert: boolean; scan_every: number; scan_hour: number;
   cat_mode: 'genre' | 'years' | 'genre_years' | 'off'; cat_smart: string[]; cat_years: { from: number; to: number; label: string }[]; cat_prefix: boolean; cat_genres: number; cat_min: number }>;
 
 export function useSaveLibrary() {
@@ -889,19 +925,19 @@ export const useVODItems = (f: ItemQuery) =>
     placeholderData: (prev) => prev,
   });
 
-/** `poll` false (no TMDB key): metadata will not arrive, so the item is not re-fetched every 2 s. */
+/** `poll` false (no TMDB key): metadata will not arrive, so the item is not re-fetched every 5 s. */
 export const useVODItem = (id: number, poll = true) =>
   useQuery({
     queryKey: ['vod-item', id],
     queryFn: () => api<{ item: VODItem; files: VODFile[]; episodes: VODEpisode[]; category_id: number | null }>('GET', `/api/admin/vod/items/${id}`),
-    refetchInterval: (q) => (poll && q.state.data && !q.state.data.item.metadata_at ? 2000 : false),
+    refetchInterval: (q) => (poll && q.state.data && !q.state.data.item.metadata_at ? 5000 : false),
   });
 
 export function useRefreshItem() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, tmdb_id }: { id: number; tmdb_id?: number }) => api('POST', `/api/admin/vod/items/${id}/refresh`, { tmdb_id: tmdb_id ?? 0 }),
-    onSuccess: (_, v) => { qc.invalidateQueries({ queryKey: ['vod-item', v.id] }); qc.invalidateQueries({ queryKey: ['vod-items'] }); },
+    onSuccess: (_, v) => { qc.invalidateQueries({ queryKey: ['vod-item', v.id] }); qc.invalidateQueries({ queryKey: ['title-detail', v.id] }); qc.invalidateQueries({ queryKey: ['titles'] }); qc.invalidateQueries({ queryKey: ['vod-items'] }); },
   });
 }
 
@@ -920,8 +956,8 @@ export const useTMDBSearch = (q: string, kind: string, language: string) =>
     enabled: q.trim().length > 1,
   });
 
-export const useHealth = () =>
-  useQuery({ queryKey: ['health'], queryFn: () => api<Health>('GET', '/api/admin/health'), refetchInterval: POLL.steady });
+export const useHealth = (enabled = true) =>
+  useQuery({ queryKey: ['health'], queryFn: () => api<Health>('GET', '/api/admin/health'), refetchInterval: POLL.steady, enabled });
 
 export const useRecentVOD = () =>
   useQuery({ queryKey: ['vod-recent'], queryFn: () => api<VODItem[]>('GET', '/api/admin/vod/recent'), refetchInterval: POLL.idle });
@@ -994,17 +1030,39 @@ export const usePlayoutList = () =>
 export const usePlayout = (id: number | null) =>
   useQuery({ queryKey: ['playout', id], queryFn: () => api<PlayoutDetail>('GET', `/api/admin/playout/${id}`), enabled: !!id, refetchInterval: POLL.slow });
 
-export type PlayoutCreate = { name: string; logo_url: string; category_ids: number[]; bouquet_ids: number[]; mode: string; height: number; audio_lang: string; items: PlayoutItemInput[]; server_ids?: number[] };
+export type PlayoutCreate = { name: string; logo_url: string; category_ids: number[]; bouquet_ids: number[]; items: PlayoutItemInput[]; server_ids?: number[] };
 
 export function useSavePlayout() {
   const invalidate = useInvalidate('playout', 'streams', 'stats');
   return useMutation({
-    mutationFn: (a: { id?: number; create?: PlayoutCreate; update?: { mode: string; height: number; audio_lang: string; items?: PlayoutItemInput[]; restart: boolean } }) =>
+    mutationFn: (a: { id?: number; create?: PlayoutCreate; update?: { items: PlayoutItemInput[]; restart: boolean } }) =>
       a.id ? api<{ restarted?: boolean; stream_id?: number }>('PUT', `/api/admin/playout/${a.id}`, a.update) : api<{ restarted?: boolean; stream_id?: number }>('POST', '/api/admin/playout', a.create),
     onSettled: invalidate,
   });
 }
 
+
+// ---- IPTV OS store (internal/admin/store.go) ----------------------------------------------
+
+/** HQ's refusals the panel explains in its own words (internal/vendor/modules.go); anything else is "failed". */
+const STORE_CODES = ['trial_used', 'trial_used_panel', 'unverified', 'already', 'no_trial', 'not_found', 'other_panel', 'moved_recently', 'taken',
+  'not_active', 'trial', 'trial_email', 'paused', 'rate_limited', 'hq_unreachable', 'not_linked', 'bad_panel'];
+export const storeError = (t: (k: string) => string, e: unknown) =>
+  e instanceof ApiError && STORE_CODES.includes(e.code) ? t(`admin.store_err_${e.code}`) : e instanceof Error ? e.message : String(e);
+
+/** One request to IPTV OS per visit (linked panels only); no refetch on focus: the pages have their own refresh. The owner only. */
+export const useStore = (enabled: boolean) =>
+  useQuery({ queryKey: ['store'], enabled, queryFn: () => api<StorePageData>('GET', '/api/admin/store'), staleTime: 60_000, refetchOnWindowFocus: false });
+
+/** Starts a module's free trial on this panel; everything that depends on the module is read again. */
+export function useStartTrial() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidate('epg-iptvos', 'epg-sources', 'hq-link');
+  return useMutation({
+    mutationFn: (m: StoreModule) => api<StorePageData>('POST', `/api/admin/store/modules/${m.id}/trial`),
+    onSuccess: (d) => { qc.setQueryData(['store'], d); return invalidate(); },
+  });
+}
 
 // ---- server setup over SSH ---------------------------------------------------------------
 
@@ -1149,6 +1207,10 @@ export function useTestNotify() {
 /** restarting: running channels moving to their new servers in the background (server change). */
 export type BulkResult = {
   ok: number; failed: { id: number; status: number; message: string }[]; disconnected?: number; restarting?: number;
+  /** lines without an end date an extension left as they are */
+  never_expires?: number;
+  /** changes that broke off without an answer: made or not */
+  unclear_ids?: number[];
   /** channels started in the background: GET /api/admin/start-passes/{id} */
   starting?: { id: string; total: number; until: string };
 };
@@ -1164,9 +1226,13 @@ export function useBulk(kind: 'lines' | 'streams') {
 
 /** A mass edit running in the background (POST /api/admin/{kind}/bulk/jobs, any number of ids). */
 export type BulkJob = {
-  id: string; kind: 'lines' | 'streams'; action: string; state: 'running' | 'done';
+  id: string; kind: 'lines' | 'streams'; action: string; key?: string; state: 'running' | 'done';
   total: number; done: number; ok: number; failed_count: number; failed: BulkResult['failed'];
-  disconnected?: number; restarting?: number; starting?: BulkResult['starting'];
+  disconnected?: number; restarting?: number; never_expires?: number; starting?: BulkResult['starting'];
+  /** once done: every record it did not change – failed, or not reached when it stopped */
+  failed_ids?: number[];
+  /** once done: changes that broke off without an answer, made or not – not in failed_ids */
+  unclear_ids?: number[];
   /** the answer that stopped the job (an unknown action, a missing value, no permission) */
   status?: number; error?: { code: string; message: string };
   started: string; finished?: string;

@@ -45,7 +45,7 @@ runs on it." At the top four tiles of one height:
 | **Servers online** | Connected servers of all, e.g. "3 / 5"; below it how many are not connected ("2 not connected"). |
 | **Viewers** | Viewers on every server now. |
 | **Sending** | What all servers send per second; below it the share of their network cards' total speed ("16% of 2.1 Gbit/s card capacity"), or "card speeds not set". |
-| **Need attention** | Online servers with a load from 80 %, a slow ping (150 ms or more), an agent older than the panel or a drain, and every server with an error (section 2.2). |
+| **Need attention** | Online servers with a load from 80 %, a slow ping (150 ms or more), an agent older than the panel or a drain, every server that is not connected, Main while its agent is not enrolled, and every server with an error (section 2.2). A load balancer you just added only waits for its installation and does not count. "all servers fine" appears only while the dashboard names no server problem either; otherwise "problems on the dashboard: {n}" leads there. |
 
 Below them the table. Above it: the search (**Search name, address or country**:
 name, host, any address or a country code such as "DE"), the status filter

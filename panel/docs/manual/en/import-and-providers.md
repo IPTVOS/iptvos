@@ -47,19 +47,26 @@ The short version:
    the line has open elsewhere.
 5. **Enforce the connection limit**: on (recommended). A channel then only
    starts when a connection is free. Otherwise viewers get an error, instead of
-   the provider banning your line for too many connections.
-6. **Enabled**: on. While a provider is disabled, none of its channels start and
-   no checks run.
+   the provider banning your line for too many connections. Movies and episodes
+   of the provider count too, whichever server plays them: each viewer takes one
+   connection while the title plays.
+6. **Enabled**: on. While a provider is disabled, its sources are neither played
+   nor checked; its movies and episodes do not play either. Channels go on with
+   their backups at other providers; a channel without one does not start.
 7. Optional, under **Connection**:
    - **User agent**: **FFmpeg (default)**, **VLC**, **TiviMate**,
      **IPTV Smarters** or **Custom**. Some providers only accept certain
-     players. Used for playlist downloads, checks and the ingest.
+     players. Used for playlist downloads, checks and when the stream servers
+     read this provider's sources. A channel's own user agent wins. Running
+     channels are not interrupted by a changed user agent; they send it from
+     their next connection to the provider on.
    - **Outgoing proxy**: playlist downloads, checks and the ingest go through
      this HTTP proxy, so the provider never sees your server's IP.
 8. **Notes** (only visible in the panel), then save.
 
 When you edit a provider the **M3U URL** field stays empty: leave it empty to
-keep the current URL. A proxy that is set can be removed with **Remove proxy**.
+keep the current URL. A proxy that is set can be removed with **Remove proxy**. Channels
+that are running use a changed proxy from their next connection to the source on.
 
 ---
 
@@ -140,7 +147,7 @@ In the example, "DE | Sport":
 | **New bouquet** | Creates a bouquet during the import. For groups with a prefix ("DE \| …") a suggestion is shown next to it. |
 | **Import as series** | Only for VOD groups with episodes: episodes go to the series library, grouped into series and seasons. Entries without an episode marker stay VOD streams. |
 | **Adult content (18+)** | The category gets the adult flag. |
-| **Own delivery settings** | Off: the defaults from step 3 apply. On: own settings for this group. |
+| **Own delivery settings** | Only for TV channels. Off: the defaults from step 3 apply. On: own settings for this group. |
 
 At the bottom of the group are its **Channels**, with the filters **All**,
 **New**, **Duplicates** and **Changed**:
@@ -165,28 +172,43 @@ For each duplicate you choose:
 | Action | What happens |
 |---|---|
 | **Skip** | Nothing. The existing channel stays as it is. |
-| **Update existing** | The existing channel gets the source URL, logo and EPG id from the playlist. Category, bouquets and settings stay; the name only if you edit it. |
+| **Update existing** | The existing channel gets the source from the playlist, and its logo when the playlist names one. An empty EPG id is filled. Everything else stays: name, category, bouquets, stream servers, catch-up, an EPG id it has, and its backups. An EPG id you chose yourself stays even when the import replaces EPG ids. You change the name or the EPG id by editing the entry here. |
+| **Add as backup source** | Only for live channels. The existing channel keeps everything and gets the entry as its next backup, up to 10. A source it already has is left out. |
 | **Add as new** | A second channel is created. |
 
 Without your own choice, **Per match** applies: same source → skip, any other
 match → update. For a whole group you switch under **Duplicates**: **Skip all**,
-**Update all existing channels** or **Add all as new channels**. Each existing
-channel is updated at most once per import.
+**Update all existing channels**, **Add all as backup sources** or **Add all as
+new channels**. Each existing channel is updated at most once per import.
+
+**Add all as backup sources** gives a channel the entries of one country only:
+when "DE: Newsline" and "UK: Newsline" both match the channel "Newsline", the
+first one is added and the other is left out. The bottom bar says how many were.
+Open an entry and choose **Add as backup source** to add it anyway.
 
 > **Tip:** if your provider changed its host or credentials, import the
 > playlist again and let the duplicates update. Your channels keep their ID,
-> categories and bouquets; only the source changes.
+> categories, bouquets, servers and catch-up; only the source changes.
 
 ### Step 3 – defaults and start
 
 The bottom bar keeps count: groups, new channels, updates, skipped duplicates,
-new categories and bouquets. Click **Import … channels**. In the dialog you set
-the delivery of the new channels:
+new categories and bouquets. Click **Import … channels**.
+
+When the import updates existing live channels, the dialog first asks what they
+take over besides their source. All three switches are off, so the channels
+keep what they have:
+
+- **Give them the servers chosen below**
+- **Give them the catch-up chosen for their group**: also when it is **Off**
+- **Replace their EPG ids with the playlist's**: also ids you picked yourself
+
+Then you set the delivery of the new channels:
 
 | Field | Effect |
 |---|---|
-| **Keep Direct mode for VOD** | The panel relays remote files and counts connections in both modes. The player receives a playback link that hides the provider URL. |
-| **Catch-up (TV archive)** | **Off**, 1–30 days or **As in the playlist** (when the playlist gives catch-up). Every recording keeps a provider connection busy. Channels that already exist and are updated by the import get the chosen catch-up too. Every channel starts with its first viewer, a channel with catch-up runs all the time (chapter [Live Streams](./live-streams.md), section 2). |
+| **Stream servers** | The servers the new channels run on, at least one when the import creates live channels. Appears once there is more than one server to choose from. Movies and episodes play from the servers you tick, too; if the playlist has only those, you may tick none: they then play from Main. If none of the ticked servers can take a viewer, Main passes the title on. The chosen server opens the connection to the provider: if the provider allows only certain IP addresses, that server's address must be one of them. Titles that already exist keep their servers when you tick none. |
+| **Catch-up (TV archive)** | **Off**, 1–30 days or **As in the playlist** (when the playlist gives catch-up). Every recording keeps a provider connection busy. Every channel starts with its first viewer, a channel with catch-up runs all the time (chapter [Live Streams](./live-streams.md), section 2). |
 | **Series library** | When groups are imported as series. If there is none yet, the import creates one. |
 | **Content language of new movie and series categories** | Only when movies or series are imported. The language in which posters and descriptions come from TMDB. **Automatic (from the name)**: each group's language tag (`DE Movies` → Deutsch, `TR Filmler` → Türkçe), else **Settings › Default content language**. Existing categories keep theirs. |
 
@@ -216,7 +238,9 @@ A click on a provider (or **Browse**) opens its page. At the top are
   days" or "all connections in use" are listed below.
 - **… sources gone from the provider**: channels whose entry no longer appears
   in the playlist. Nothing is deleted; replace the source (see below) or check
-  the channel.
+  the channel. A playlist without entries counts as a failed download; if less
+  than half of the known links are in it, only those that are missing from the
+  next download as well count.
 - **Last reload**: what changed since the previous playlist: **new**, **gone**,
   **renamed**, **URL changed**. A click shows the names. **Show unused entries**
   filters the list to new entries.
@@ -239,7 +263,7 @@ For each entry:
 **Several at once:** tick the entries (also across pages and groups), then
 **Add N as channels** in the bar at the bottom. Choose the **Category** (the
 same as their provider group, created when missing; an existing one; or a new
-one), the **Bouquets** that get it, optionally
+one), the **Bouquets** that get it, the **Stream servers**, optionally
 **Title sync**. Entries whose source is a channel
 already are skipped; films go into the library, as with the import.
 
@@ -255,13 +279,16 @@ address:
 4. **Channel**: with the same name the channel is already chosen, otherwise
    search for it.
 5. Optional: **Take the provider's logo**.
-6. **Switch running channel now**: on = if the channel is playing, the ingest
-   restarts with the new source at once (a short stall). Off = the new source is
-   used from the next start.
+6. **Switch running channel now**: on = a running channel reads the new source
+   at once, also when it plays a backup right now (a short stall). Off = a
+   channel on a backup stays there until its main source is tried again, at most
+   5 minutes later. A channel that was playing the old source starts again with
+   the new one in both cases.
 7. **Replace source**.
 
-The channel keeps its name, categories, bouquets and ID. Your viewers' apps
-notice nothing.
+The channel keeps its name, categories, bouquets and ID. The user agent and the
+referer of the old source go; the new one brings what its playlist names. The
+channel's address in your viewers' apps stays the same.
 
 You can do the same from the channel list with **Replace source from
 providers…** and in the channel editor with **Pick from providers**; there you

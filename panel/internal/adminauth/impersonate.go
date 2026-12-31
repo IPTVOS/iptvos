@@ -98,7 +98,7 @@ func (s *Service) impersonate(w http.ResponseWriter, r *http.Request) {
 	setSessionCookie(w, r, returnCookie, own.Value)
 	setSessionCookie(w, r, cookieName, token)
 	s.log.Info("log.admin_impersonate", "user", p.Admin.Username, "as", a.Username, "ip", httpx.ClientIP(r))
-	httpx.JSON(w, http.StatusOK, map[string]any{"admin": view(a), "panel": s.panelPath(a.Role)})
+	httpx.JSON(w, http.StatusOK, map[string]any{"admin": ownView(a), "panel": s.panelPath(a.Role)})
 }
 
 // endImpersonation closes the session as the other account and brings the own

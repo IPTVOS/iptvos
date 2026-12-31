@@ -27,6 +27,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -105,6 +106,7 @@ type File struct {
 	NeedsVariant bool
 	Pinned       bool
 	HLS          bool
+	WantMedia    bool           // Main asks what is in it (WantedMedia)
 	Origins      []cache.Origin // home node first, then mirrors (the node itself left out)
 }
 
@@ -686,6 +688,44 @@ func (n *Node) Unlisted(max int) []Ready {
 		out = append(out, Ready{ID: j.ID, Kind: j.Kind, Name: filepath.Base(j.Source), Size: j.Output.Size, ETag: j.Output.ETag,
 			Duration: j.Output.Duration, NeedsVariant: j.Output.NeedsVariant, HLS: j.Output.HLS})
 		if len(out) >= max {
+			break
+		}
+	}
+	return out
+}
+
+// Media is what is in a file: its video and audio, and the subtitles beside it.
+type Media struct {
+	ID    string
+	Probe *ffx.Probe
+}
+
+// WantedMedia describes up to max of this home node's files Main asks about.
+func (n *Node) WantedMedia(max int) []Media {
+	if n.pipe == nil {
+		return nil
+	}
+	n.mu.Lock()
+	var ids []string
+	for id, f := range n.byID {
+		if f.WantMedia {
+			ids = append(ids, id)
+		}
+	}
+	n.mu.Unlock()
+	sort.Strings(ids)
+	var out []Media
+	for _, id := range ids {
+		j, ok := n.pipe.Job(id)
+		if !ok || j.Output == nil || j.Output.Probe == nil {
+			continue
+		}
+		p := *j.Output.Probe // subtitles are files of their own beside vod.mp4
+		p.Streams = slices.DeleteFunc(slices.Clone(p.Streams), func(s ffx.Stream) bool { return s.Type == "subtitle" })
+		for i, s := range j.Output.Subtitles {
+			p.Streams = append(p.Streams, ffx.Stream{Index: i, Type: "subtitle", Codec: s.Codec, Language: s.Language})
+		}
+		if out = append(out, Media{ID: id, Probe: &p}); len(out) >= max {
 			break
 		}
 	}

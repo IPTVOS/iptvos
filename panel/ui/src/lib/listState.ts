@@ -12,9 +12,10 @@ import { listApiQuery, readListParams, withListParam, withListSort, type ListDef
 export function useSelection() {
   const [selected, setSelected] = useState<Set<string | number>>(new Set());
   const clear = useCallback(() => setSelected(new Set()), []);
+  const select = useCallback((ids: number[]) => setSelected(new Set(ids)), []);
   const selection = useMemo<Selection>(() => ({ selected, onChange: setSelected }), [selected]);
   const ids = useMemo(() => [...selected].map(Number), [selected]);
-  return { selected, setSelected, selection, ids, clear, count: selected.size };
+  return { selected, setSelected, select, selection, ids, clear, count: selected.size };
 }
 
 /** Case-insensitive "hay contains q"; an empty search matches everything – the test behind every search box. */

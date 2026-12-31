@@ -53,6 +53,9 @@ func Middleware(b *i18n.Bundle, log *i18n.Logger, next http.Handler) http.Handle
 		rec := &statusRecorder{ResponseWriter: w, status: 200}
 		defer func() {
 			if p := recover(); p != nil {
+				if p == http.ErrAbortHandler { // the handler breaks its answer off on purpose
+					panic(p)
+				}
 				log.Error("log.panic", "error", toString(p), "stack", string(debug.Stack()))
 				Error(rec, r, b, http.StatusInternalServerError, "error.internal")
 			}

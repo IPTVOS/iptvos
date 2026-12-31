@@ -49,7 +49,7 @@ func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, e
 		out := categoriesOf(placed, cats)
 		if typ == "vod" {
 			out = h.libraryVODCategories(ctx, u, out)
-			list = append(list, h.libraryVODStreams(ctx, u, "", len(list))...)
+			list = append(list, h.libraryVODStreams(ctx, base, u, "", len(list))...)
 		}
 		return map[string]any{"categories": out, "streams": list}, nil
 	}
@@ -61,7 +61,7 @@ func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
-	series := map[string]any{"categories": h.seriesCategories(ctx, u), "items": h.seriesList(ctx, u, "")}
+	series := map[string]any{"categories": h.seriesCategories(ctx, u), "items": h.seriesList(ctx, base, u, "")}
 	tz := ""
 	if h.set != nil {
 		tz = h.set.Get().Timezone
@@ -89,7 +89,7 @@ func (h *Handler) LineVODInfo(w http.ResponseWriter, r *http.Request, u *store.U
 		"info": map[string]any{"name": s.Name, "movie_image": logo(base, s.LogoURL), "cover_big": logo(base, s.LogoURL),
 			"plot": "", "genre": s.CategoryName, "releasedate": "", "duration_secs": 0, "rating": ""},
 		"movie_data": map[string]any{"stream_id": s.ID, "name": s.Name, "added": strconv.FormatInt(s.CreatedAt.Unix(), 10),
-			"category_id": categoryID(*s), "container_extension": "m3u8", "custom_sid": "", "direct_source": ""},
+			"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": ""},
 	})
 }
 

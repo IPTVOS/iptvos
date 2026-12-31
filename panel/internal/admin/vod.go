@@ -36,6 +36,7 @@ func (h *Handler) registerVOD(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/vod/tmdb", h.protect(h.tmdbStatus))
 	mux.HandleFunc("PUT /api/admin/vod/tmdb", h.guard.Protect("admin", h.setTMDB))
 	mux.HandleFunc("GET /api/admin/vod/tmdb/search", h.protect(h.tmdbSearch))
+	h.registerTitleSources(mux)
 	h.registerLibraryCategories(mux)
 }
 
@@ -229,6 +230,15 @@ func (h *Handler) getItem(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.fail(w, r, err)
 		return
+	}
+	if !canSeeSources(r) { // the links carry provider logins; by_hand still says that one was edited
+		for i := range files {
+			f := &files[i]
+			if !strings.HasPrefix(f.SourceURL, "engine://") {
+				f.SourceURL = ""
+			}
+			f.PlaylistURL, f.Referer = "", ""
+		}
 	}
 	eps, err := h.st.ItemEpisodes(r.Context(), id)
 	if err != nil {

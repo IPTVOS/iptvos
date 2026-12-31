@@ -42,7 +42,7 @@ func TestValidURL(t *testing.T) {
 func TestGuardedClientRefusesPrivate(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer srv.Close()
-	if _, err := GuardedClient(2 * time.Second).Get(srv.URL); err == nil || !strings.Contains(err.Error(), errPrivate.Error()) {
+	if _, err := GuardedClient(2 * time.Second).Get(srv.URL); err == nil || !strings.Contains(err.Error(), ErrPrivate.Error()) {
 		t.Fatalf("loopback reached: %v", err)
 	}
 }
@@ -52,9 +52,11 @@ func TestPublicIP(t *testing.T) {
 		"104.21.37.31": true, "1.1.1.1": true, "::ffff:104.21.37.31": true, "2606:4700::1": true,
 		"127.0.0.1": false, "10.0.0.5": false, "172.17.0.2": false, "192.168.1.1": false, "169.254.169.254": false,
 		"100.64.1.1": false, "0.0.0.0": false, "::1": false, "fd00::1": false, "::ffff:10.0.0.5": false, "64:ff9b::a00:1": false,
+		"64:ff9b:1::a00:1": false, "2002:a00:1::1": false, "::a00:1": false, "fec0::1": false, "192.0.0.8": false, "240.0.0.1": false, "255.255.255.255": false,
+		"192.0.1.1": true, "2001:4860:4860::8888": true, "239.255.255.250": false,
 	} {
-		if got := publicIP(net.ParseIP(ip)); got != want {
-			t.Errorf("publicIP(%s) = %v, want %v", ip, got, want)
+		if got := PublicIP(net.ParseIP(ip)); got != want {
+			t.Errorf("PublicIP(%s) = %v, want %v", ip, got, want)
 		}
 	}
 }

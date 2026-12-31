@@ -3,6 +3,7 @@ package streamlink
 import (
 	"github.com/IPTVOS/iptvos/internal/engine/access"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"slices"
 	"sort"
 	"time"
 )
@@ -40,7 +41,9 @@ func (e *Engine) grantedSessions(l *lbLive, rep uplink.Report, now time.Time) []
 			continue
 		}
 		k := key{s.Line, s.Channel, s.Nonce, s.IP}
-		if prev, ok := prior[s.Session]; !ok || prev != k {
+		if p, ok := l.parked[s.Session]; ok && k == (key{p.s.Line, p.s.Channel, p.s.Nonce, p.s.IP}) && now.Sub(p.at) <= parkedFor {
+			e.reconcileSoon(now) // a paused film goes on: the line's connections are counted again
+		} else if prev, ok := prior[s.Session]; !ok || prev != k {
 			if len(open[k]) == 0 {
 				continue
 			}
@@ -67,6 +70,11 @@ func (e *Engine) reconnections(now time.Time, limits map[uint64]int) map[uint32]
 		sid string
 		at  time.Time
 	}
+	type at struct {
+		line uint64
+		ip   string
+	}
+	viewers := map[at][]*screenUse{}
 	groups := map[key][]endpoint{}
 	count := map[uint64]int{}
 	for id, l := range e.live {
@@ -74,12 +82,25 @@ func (e *Engine) reconnections(now time.Time, limits map[uint64]int) map[uint32]
 			continue
 		}
 		for _, s := range l.rep.Sessions {
-			if now.Before(e.closing[s.Session]) || limits[s.Line] <= 0 {
+			if now.Before(e.closing[s.Session]) || e.ended(s.Session, now) || limits[s.Line] <= 0 {
+				continue
+			}
+			w := at{s.Line, s.IP}
+			sc := screenOf(s)
+			i := slices.IndexFunc(viewers[w], func(p *screenUse) bool { return p.screen == sc })
+			if i < 0 {
+				i = len(viewers[w])
+				viewers[w] = append(viewers[w], &screenUse{screen: sc})
+			}
+			p := viewers[w][i]
+			count[s.Line] -= p.connections() * min(1, len(p.refs))
+			p.add(id, s)
+			count[s.Line] += p.connections()
+			if isTitle(s.Channel) { // its sessions are one connection: none is in the other's way
 				continue
 			}
 			k := key{s.Line, s.Channel, s.IP}
 			groups[k] = append(groups[k], endpoint{id, s.Session, s.Started})
-			count[s.Line]++
 		}
 	}
 	drop := map[uint32]map[string]bool{}
@@ -102,6 +123,33 @@ func (e *Engine) reconnections(now time.Time, limits map[uint64]int) map[uint32]
 			}
 			drop[old.lb][old.sid] = true
 			count[k.line]--
+		}
+	}
+	// A viewer who went from one title to the next, or between titles and
+	// channels, before a report showed the first: what was started last stays
+	// (makeRoom).
+	for w, list := range viewers {
+		if count[w.line] <= limits[w.line] {
+			continue
+		}
+		list = slices.DeleteFunc(list, func(p *screenUse) bool { return len(p.refs) == 1 && drop[p.refs[0].lb][p.refs[0].sid] })
+		if len(list) < 2 {
+			continue
+		}
+		last := slices.MaxFunc(list, func(a, b *screenUse) int { return a.since.Compare(b.since) })
+		title := isTitle(last.ch)
+		list = slices.DeleteFunc(list, func(p *screenUse) bool { return p == last || !title && !isTitle(p.ch) })
+		for _, p := range makeRoom(list, limits[w.line] == 1) {
+			if count[w.line] <= limits[w.line] {
+				break
+			}
+			for _, r := range p.refs {
+				if drop[r.lb] == nil {
+					drop[r.lb] = map[string]bool{}
+				}
+				drop[r.lb][r.sid] = true
+			}
+			count[w.line] -= p.connections()
 		}
 	}
 	return drop
@@ -162,7 +210,7 @@ func (e *Engine) assignedProviders(l *lbLive, r uplink.Report) []uplink.Provider
 			continue
 		}
 		distinct := map[int64]bool{}
-		for _, src := range e.chanSrc[key] {
+		for _, src := range e.sourcesFor(key, r.Protocol).list {
 			if src.Provider > 0 && !distinct[src.Provider] {
 				shared[src.Provider]++
 				distinct[src.Provider] = true

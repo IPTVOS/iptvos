@@ -14,12 +14,25 @@ const ACTION_LABELS: Record<string, string> = {
 };
 const actionKey = (a: string) => ACTION_LABELS[a] ?? (a.startsWith('categories_') ? 'admin.f_categories' : a.startsWith('bouquets_') ? 'admin.nav_bouquets' : a.startsWith('servers_') ? 'admin.servers_title' : '');
 
+/** Records whose change broke off without an answer: it may have been made, so they are not selected again. */
+export function UnclearNote({ kind, ids }: { kind: 'lines' | 'streams'; ids?: number[] }) {
+  const { t, lang } = useI18n();
+  if (!ids?.length) return null;
+  const shown = ids.slice(0, 100).map((id) => `#${id}`).join(', ');
+  return (
+    <Alert tone="warning" title={t(`admin.bulk_unclear_${kind}`, { n: ids.length.toLocaleString(lang) })}>
+      <p>{t('admin.bulk_unclear_desc')}</p>
+      <p className="mt-1 max-h-32 overflow-y-auto font-mono text-xs break-words">{shown}{ids.length > 100 ? ' …' : ''}</p>
+    </Alert>
+  );
+}
+
 /**
  * Progress of a mass edit running in the background: how many of the selection
  * are done, what failed, and why a refused job stopped. Closing the window does
- * not stop the job; onFinished runs once when it ends (while the window is open).
+ * not stop the job; kept: the records not changed stay selected; onFinished runs once when it ends (while the window is open).
  */
-export function BulkJobModal({ kind, id, onClose, onFinished }: { kind: 'lines' | 'streams'; id: string; onClose: () => void; onFinished: (j: BulkJob) => void }) {
+export function BulkJobModal({ kind, id, kept, onClose, onFinished }: { kind: 'lines' | 'streams'; id: string; kept: boolean; onClose: () => void; onFinished: (j: BulkJob) => void }) {
   const { t, lang } = useI18n();
   const q = useQuery({
     queryKey: ['bulk-job', kind, id], queryFn: () => bulkJobStatus(kind, id),
@@ -50,9 +63,12 @@ export function BulkJobModal({ kind, id, onClose, onFinished }: { kind: 'lines' 
         </div>
         {running && <p className="text-[13px] text-muted">{t('admin.bulkjob_running')}</p>}
         {j?.error && <Alert tone="danger">{t('admin.bulkjob_stopped', { message: j.error.message || `HTTP ${j.status}` })}</Alert>}
+        {j && !running && <UnclearNote kind={kind} ids={j.unclear_ids} />}
         {j && !running && !j.error && (j.failed_count === 0
           ? <Alert tone="success">{t('admin.bulkjob_done', { n: n(j.ok) })}</Alert>
           : <Alert tone="warning">{t('admin.bulkjob_partial', { ok: n(j.ok), failed: n(j.failed_count) })}</Alert>)}
+        {j && !running && !!j.never_expires && <p className="text-[13px] text-muted">{t('admin.bulk_never_expires', { n: n(j.never_expires) })}</p>}
+        {kept && j && !running && (j.failed_ids?.length ?? 0) > 0 && <p className="text-[13px] text-muted">{t(`admin.bulk_failed_selected_${kind}`)}</p>}
         {j && j.failed.length > 0 && (
           <div>
             <div className="mb-1 text-[13px] font-medium text-text">{t('admin.bulk_failed_title', { n: n(j.failed_count) })}</div>

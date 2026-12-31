@@ -50,6 +50,7 @@ var SettingKeys = []string{
 // (an XUI backup holds the lines' passwords and goes after a day).
 var skipDirs = map[string]bool{"backups": true, "jobs": true, "updates": true, "imports": true, "xui-imports": true,
 	"hq-link": true, // hq-link: the IPTV OS account link stays with its server – a restore elsewhere links again (internal/hqlink)
+	"xmltv":   true, // finished guides for players: made again when asked for (internal/xtream)
 	"move":    true} // move: which move of Main this server prepared – the restored copy must never take that move's claim (internal/mainmove)
 
 // Manifest describes a backup.

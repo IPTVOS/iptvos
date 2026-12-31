@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -122,7 +123,9 @@ func (s *Service) sellDeletePack(w http.ResponseWriter, r *http.Request, me int6
 }
 
 func (s *Service) sellOrders(w http.ResponseWriter, r *http.Request, me int64) {
-	list, err := s.st.ListOrders(r.Context(), store.OrderFilter{SellerID: &me, Status: r.URL.Query().Get("status")})
+	f := orderPage(r)
+	f.SellerID = &me
+	list, err := s.st.ListOrders(r.Context(), f)
 	if err != nil {
 		s.Fail(w, r, err)
 		return
@@ -151,7 +154,9 @@ func (s *Service) sellOrderAction(w http.ResponseWriter, r *http.Request, me int
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	case "deliver", "check":
+	case "deliver":
+		s.deliverAgain(w, r, &me, id)
+	case "check":
 		o, err := s.st.OrderByID(ctx, id)
 		if err == nil && (o.SellerID == nil || *o.SellerID != me) {
 			err = store.ErrNotFound
@@ -160,21 +165,8 @@ func (s *Service) sellOrderAction(w http.ResponseWriter, r *http.Request, me int
 			s.Fail(w, r, err)
 			return
 		}
-		if r.PathValue("action") == "check" {
-			s.checked.Delete(o.ID)
-			httpx.JSON(w, http.StatusOK, s.CheckOrder(ctx, o))
-			return
-		}
-		// A paid order that failed (the seller lacked credits) is delivered again.
-		if err := s.retryDelivery(ctx, o); err != nil {
-			if errors.Is(err, store.ErrInsufficientCredits) {
-				err = ErrSellerCredits
-			}
-			s.Fail(w, r, err)
-			return
-		}
-		fresh, _ := s.st.OrderByID(ctx, id)
-		httpx.JSON(w, http.StatusOK, fresh)
+		s.checked.Delete(o.ID)
+		httpx.JSON(w, http.StatusOK, s.CheckOrder(ctx, o))
 	default:
 		httpx.Error(w, r, s.b, http.StatusNotFound, "error.not_found")
 	}
@@ -192,6 +184,37 @@ func (s *Service) sellMargin(w http.ResponseWriter, r *http.Request, me int64) {
 		}
 	}
 	httpx.JSON(w, http.StatusOK, m)
+}
+
+// deliverAgain delivers a paid order of a seller (nil = the operator) that
+// failed again: a reseller lacked credits, a MAG box was taken, a package was
+// gone. FulfilOrder delivers an order once, however often this is asked.
+func (s *Service) deliverAgain(w http.ResponseWriter, r *http.Request, seller *int64, id int64) {
+	ctx := r.Context()
+	o, err := s.st.OrderByID(ctx, id)
+	if err == nil && (!sameID(o.SellerID, seller) || o.BySeller != (seller != nil)) {
+		err = store.ErrNotFound
+	}
+	if err != nil {
+		s.Fail(w, r, err)
+		return
+	}
+	err = s.retryDelivery(ctx, o)
+	fresh, readErr := s.st.OrderByID(ctx, id)
+	switch {
+	case err == nil && readErr == nil && fresh.Status == "paid":
+		httpx.JSON(w, http.StatusOK, fresh)
+	case errors.Is(err, store.ErrInsufficientCredits):
+		s.Fail(w, r, ErrSellerCredits)
+	case err == nil:
+		s.Fail(w, r, errors.Join(readErr, ErrNotPaid))
+	case errors.Is(err, ErrNotOffered), errors.Is(err, ErrNotPaid), errors.Is(err, ErrNotConfigured), errors.Is(err, store.ErrConflict), errors.Is(err, errPay11), readErr != nil:
+		s.Fail(w, r, err)
+	case errors.Is(err, store.ErrRewardBalance):
+		s.Fail(w, r, err)
+	default: // what is in the way (a deleted package …) is on the order
+		httpx.Error(w, r, s.b, http.StatusConflict, "error.order_not_delivered", "reason", strings.TrimPrefix(fresh.Error, notDelivered))
+	}
 }
 
 // Failed includes both a failed invoice creation and a paid delivery failure.

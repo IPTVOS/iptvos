@@ -18,7 +18,7 @@ import (
 // the page that fixes them, and per server what runs there.
 //
 //	GET /api/admin/engine/dashboard            Dashboard
-//	GET /api/admin/engine/states               the channels that are not idle, by stream id
+//	GET /api/admin/engine/states               the channels that are not idle, by stream id ("unknown": nobody could tell yet)
 //	GET /api/admin/engine/servers/{id}/processes ProcessView
 
 // detailProtocol is the first protocol whose reports carry the channel
@@ -36,8 +36,11 @@ const (
 
 // Channel states and reasons beyond the agents' (uplink.Channel*, Reason*).
 const (
-	ChannelIdle                = "idle"      // no server runs it: it starts when a viewer opens it
-	ReasonNoServer             = "no_server" // no server can take its viewers (away, draining, an old agent)
+	ChannelIdle                = "idle"              // no server runs it: it starts when a viewer opens it
+	ChannelUnknown             = "unknown"           // no server that carries it could tell: the panel just started, or only old agents
+	ReasonNoServer             = "no_server"         // no server can take its viewers (away, draining, an old agent)
+	ReasonProviderDisabled     = "provider_disabled" // every source is a disabled provider's
+	ReasonNotRunning           = "not_running"       // it has catch-up, so it runs all the time, and does not
 	diskOK, diskWarn, diskFull = "ok", "warn", "full"
 )
 
@@ -97,7 +100,7 @@ type Dashboard struct {
 type ChannelView struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
-	State   string `json:"state"` // running | starting | down | idle | "" (unknown)
+	State   string `json:"state"` // running | starting | down | idle | unknown
 	Reason  string `json:"reason,omitempty"`
 	Viewers int    `json:"viewers"`
 }
@@ -133,6 +136,8 @@ type dashChannel struct {
 	id       int64
 	name     string
 	servable bool
+	off      bool // its sources are all of disabled providers: it does not run
+	always   bool // it has catch-up: it runs without a viewer too
 	old      bool // a server with an agent before protocol 6 carries it: its state is unknown when no other reports it
 }
 
@@ -142,6 +147,7 @@ type dashInput struct {
 	channels     []dashChannel
 	cert         CertStatus
 	panelVersion string
+	starting     bool // the panel just started: the servers' reports are on their way
 }
 
 // fresh tells whether the server's report counts now.
@@ -234,8 +240,9 @@ func versionLess(a, b string) bool {
 
 // channelStates puts each channel's state together from the servers that
 // report it: running on any server wins, then starting, then down; a
-// channel no server reports is idle, or down when no server can take its
-// viewers. Unknown ("") while only old agents could tell.
+// channel no server reports is idle, or down when it has catch-up (it runs all
+// the time) or no server can take its viewers. Unknown while only old agents
+// could tell, and just after the panel's start.
 func channelStates(in dashInput) []ChannelView {
 	type agg struct {
 		running, starting, down, breaker bool
@@ -273,6 +280,8 @@ func channelStates(in dashInput) []ChannelView {
 		switch {
 		case a != nil && a.running:
 			v.State = uplink.ChannelRunning
+		case c.off:
+			v.State, v.Reason = uplink.ChannelDown, ReasonProviderDisabled
 		case a != nil && a.starting:
 			v.State = uplink.ChannelStarting
 		case a != nil && a.down:
@@ -280,11 +289,15 @@ func channelStates(in dashInput) []ChannelView {
 			if a.breaker {
 				v.Reason = uplink.ReasonBreakerOpen
 			}
-		case c.old:
-			// unknown: an old agent may run it
+		case c.old, in.starting && !c.servable:
+			v.State = ChannelUnknown // an old agent may run it, or its servers have not reported yet
 		case !c.servable:
 			v.State, v.Reason = uplink.ChannelDown, ReasonNoServer
-		case detail:
+		case !detail:
+			v.State = ChannelUnknown
+		case c.always:
+			v.State, v.Reason = uplink.ChannelDown, ReasonNotRunning
+		default:
 			v.State = ChannelIdle
 		}
 		if a != nil {
@@ -356,7 +369,7 @@ func buildDashboard(in dashInput) Dashboard {
 			d.Channels.Unknown++
 		}
 	}
-	for _, r := range []string{uplink.ReasonSourceFailed, uplink.ReasonBreakerOpen, ReasonNoServer} {
+	for _, r := range []string{uplink.ReasonSourceFailed, uplink.ReasonBreakerOpen, ReasonNotRunning, ReasonNoServer, ReasonProviderDisabled} {
 		names := down[r]
 		if len(names) == 0 {
 			continue
@@ -366,7 +379,11 @@ func buildDashboard(in dashInput) Dashboard {
 		if len(names) > 3 {
 			shown += ", …"
 		}
-		d.Problems = append(d.Problems, Problem{Level: "critical", Key: "admin.dash_p_down_" + r, Link: "/channels?state=down",
+		level := "critical"
+		if r == ReasonProviderDisabled { // the operator's own choice
+			level = "warning"
+		}
+		d.Problems = append(d.Problems, Problem{Level: level, Key: "admin.dash_p_down_" + r, Link: "/channels?state=down",
 			Args: map[string]string{"n": strconv.Itoa(len(names)), "names": shown}})
 	}
 	d.Problems = append(d.Problems, disk...)
@@ -429,6 +446,7 @@ func (e *Engine) dashSnapshot(ctx context.Context) (dashInput, error) {
 	in := dashInput{now: time.Now(), cert: cert, panelVersion: e.o.Version}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	in.starting = in.now.Sub(e.poolSince) < reportFresh
 	for _, s := range list {
 		l := dashLive{s: s}
 		if lv := e.live[s.ID]; lv != nil {
@@ -437,7 +455,10 @@ func (e *Engine) dashSnapshot(ctx context.Context) (dashInput, error) {
 		in.servers = append(in.servers, l)
 	}
 	for key, c := range e.chanInfo {
-		dc := dashChannel{key: key, id: c.ID, name: c.Name}
+		if len(e.chanSrc[key]) == 0 { // in provOff below
+			continue
+		}
+		dc := dashChannel{key: key, id: c.ID, name: c.Name, always: c.Rec.Days > 0}
 		for _, id := range e.orders[key] {
 			if e.servable(id, key, in.now) {
 				dc.servable = true
@@ -445,6 +466,9 @@ func (e *Engine) dashSnapshot(ctx context.Context) (dashInput, error) {
 			}
 		}
 		in.channels = append(in.channels, dc)
+	}
+	for _, c := range e.provOff {
+		in.channels = append(in.channels, dashChannel{key: chanID(c.ID), id: c.ID, name: c.Name, off: true})
 	}
 	sort.Slice(in.channels, func(i, j int) bool { return in.channels[i].id < in.channels[j].id })
 	return in, nil
@@ -488,7 +512,7 @@ func (a api) states(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]ChannelView{}
 	for _, c := range channelStates(in) {
-		if c.State != ChannelIdle && c.State != "" {
+		if c.State != ChannelIdle {
 			out[strconv.FormatInt(c.ID, 10)] = c
 		}
 	}

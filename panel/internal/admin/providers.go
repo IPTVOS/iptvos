@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/names"
@@ -201,7 +202,7 @@ func (h *Handler) providerToStore(in providerInput, create bool) (store.Provider
 	out := store.ProviderInput{MaxConnections: in.MaxConnections, EnforceLimit: in.EnforceLimit, Enabled: in.Enabled}
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
-		if n == "" || len(n) > 100 {
+		if n == "" || utf8.RuneCountInString(n) > 100 {
 			return out, "name is required (max 100 characters)"
 		}
 		out.Name = &n
@@ -498,6 +499,8 @@ type catalogEntry struct {
 	Type         string        `json:"type"`
 	Logo         string        `json:"logo"`
 	URL          string        `json:"url"`
+	UserAgent    string        `json:"user_agent,omitempty"` // the request headers its playlist names for it
+	Referer      string        `json:"referer,omitempty"`
 	UsedBy       []streamLink  `json:"used_by"` // channels with exactly this source
 	Check        *probe.Result `json:"check"`   // the provider's last check of this URL
 	rank         int           // 0 same name key, 1 name prefix, 2 name substring, 3 group substring
@@ -605,7 +608,7 @@ func (h *Handler) catalogEntries(w http.ResponseWriter, r *http.Request) {
 			if used == nil {
 				used = []streamLink{}
 			}
-			hits = append(hits, catalogEntry{ProviderID: p.ID, ProviderName: p.Name, Name: e.Name, Group: e.Group, Type: e.Type, Logo: e.Logo, URL: e.URL, UsedBy: used, rank: rank})
+			hits = append(hits, catalogEntry{ProviderID: p.ID, ProviderName: p.Name, Name: e.Name, Group: e.Group, Type: e.Type, Logo: e.Logo, URL: e.URL, UserAgent: e.UserAgent, Referer: e.Referer, UsedBy: used, rank: rank})
 		}
 	}
 	if needle != "" {
@@ -681,6 +684,8 @@ func (h *Handler) checkFailed(w http.ResponseWriter, r *http.Request, err error)
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.provider_busy", "channels", strings.Join(h.channelNames(r, slugs), ", "))
 	case errors.Is(err, provider.ErrCheckRunning):
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.check_running")
+	case errors.Is(err, provider.ErrDisabled):
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.provider_disabled")
 	default:
 		h.fail(w, r, err)
 	}
@@ -741,7 +746,7 @@ func (h *Handler) checkStream(w http.ResponseWriter, r *http.Request) {
 	target := strings.TrimSpace(in.URL)
 	var ua, referer string
 	main := target == "" || target == strings.TrimSpace(s.SourceURL)
-	providerID := s.ProviderID
+	providerID, row := s.ProviderID, 0 // row: its place in the channel's sources (0 the main one)
 	if !main {
 		if !canSeeSources(r) { // backup URLs are hidden from the viewer role
 			httpx.Error(w, r, h.b, http.StatusForbidden, "error.forbidden")
@@ -753,9 +758,9 @@ func (h *Handler) checkStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		found := false
-		for _, b := range backups {
+		for i, b := range backups {
 			if strings.TrimSpace(b.URL) == target {
-				found, providerID = true, b.ProviderID
+				found, providerID, row = true, b.ProviderID, i+1
 				break
 			}
 		}
@@ -776,8 +781,11 @@ func (h *Handler) checkStream(w http.ResponseWriter, r *http.Request) {
 	}
 	// A channel that is running on this source already has its upstream open:
 	// the check would be a second connection – it works, that is the answer.
-	if main && h.engine2 != nil && h.engine2.LiveChannels()[s.ID].Online {
-		h.recordCheck(r, s.ID, true, "")
+	// (Running on another source says nothing about this one.)
+	if h.playsRow(s.ID, row) {
+		if main {
+			h.recordCheck(r, s.ID, true, "")
+		}
 		httpx.JSON(w, http.StatusOK, map[string]any{"ok": true, "running": true})
 		return
 	}
@@ -790,6 +798,15 @@ func (h *Handler) checkStream(w http.ResponseWriter, r *http.Request) {
 		h.recordCheck(r, s.ID, res.OK, res.Error)
 	}
 	httpx.JSON(w, http.StatusOK, res)
+}
+
+// playsRow: the channel plays its source row now (0 the main one, n backup n).
+func (h *Handler) playsRow(id int64, row int) bool {
+	if h.engine2 == nil {
+		return false
+	}
+	l := h.engine2.LiveChannels()[id]
+	return l.Online && l.Source == row
 }
 
 // ---- replace / add ---------------------------------------------------------------
@@ -806,7 +823,7 @@ func (h *Handler) applyProviderEntry(w http.ResponseWriter, r *http.Request) {
 			Name        string `json:"name"`
 			CategoryIDs []int  `json:"category_ids"`
 			NameSync    bool   `json:"name_sync"`  // keep the name in sync with the provider
-			ServerIDs   []int  `json:"server_ids"` // a live channel's stream servers (enrolled ones; others are dropped)
+			ServerIDs   []int  `json:"server_ids"` // a live channel's stream servers, or those a film plays from (enrolled ones; others are dropped)
 		} `json:"create"` // or add a new channel
 		TakeLogo bool `json:"take_logo"`
 		Restart  bool `json:"restart"` // restart a running channel right away
@@ -849,7 +866,7 @@ func (h *Handler) applyProviderEntry(w http.ResponseWriter, r *http.Request) {
 		s, err := h.st.CreateStream(ctx, store.NewStream{
 			Name: name, Slug: slug, SourceURL: e.URL, StreamType: e.Type,
 			CategoryIDs: in.Create.CategoryIDs, LogoURL: e.Logo, EPGChannelID: e.TvgID, ProviderID: &pid,
-			NameSync: in.Create.NameSync,
+			NameSync: in.Create.NameSync, SourceUserAgent: e.UserAgent, SourceReferer: e.Referer,
 		})
 		if err != nil {
 			h.fail(w, r, err)
@@ -858,6 +875,19 @@ func (h *Handler) applyProviderEntry(w http.ResponseWriter, r *http.Request) {
 		if len(in.Create.ServerIDs) > 0 && e.Type == "live" {
 			if _, err := h.st.SetChannelStreamServers(ctx, s.ID, in.Create.ServerIDs); err != nil {
 				_ = h.st.DeleteStream(context.WithoutCancel(ctx), s.ID)
+				h.fail(w, r, err)
+				return
+			}
+		}
+		if e.Type == "vod" && len(in.Create.ServerIDs) > 0 { // its title in the library keeps them
+			known, err := h.st.EnrolledStreamServers(ctx)
+			if err != nil {
+				h.fail(w, r, err)
+				return
+			}
+			d := s.Delivery
+			d.ServerIDs = slices.DeleteFunc(slices.Clone(in.Create.ServerIDs), func(id int) bool { return !known[id] })
+			if s, err = h.st.UpdateStream(ctx, s.ID, store.StreamPatch{Delivery: &d}); err != nil {
 				h.fail(w, r, err)
 				return
 			}
@@ -871,7 +901,16 @@ func (h *Handler) applyProviderEntry(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "stream_id or create is required")
 		return
 	}
-	patch := store.StreamPatch{SourceURL: &e.URL, ProviderID: &pid}
+	old, err := h.st.StreamByID(ctx, in.StreamID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	// the request headers go with the source: the new one's, not the old one's
+	patch := store.StreamPatch{SourceURL: &e.URL, ProviderID: &pid, SourceUserAgent: &e.UserAgent, SourceReferer: &e.Referer}
+	if !store.SameHost(old.SourceURL, e.URL) {
+		patch.SourceHeaders = &map[string]string{}
+	}
 	if in.TakeLogo && e.Logo != "" {
 		patch.LogoURL = &e.Logo
 	}
@@ -883,6 +922,7 @@ func (h *Handler) applyProviderEntry(w http.ResponseWriter, r *http.Request) {
 	_ = h.st.ClearSourceMissing(ctx, s.ID) // it has a source from the playlist again
 	restarted := false
 	if in.Restart {
+		h.refreshChannels(ctx) // the servers read the new source, not the old list again
 		restarted, _ = h.restartPath(ctx, "live/"+s.Slug)
 	}
 	h.log.Info("log.stream_source_replaced", "stream", s.Name, "provider", p.Name, "by", h.guard.PrincipalName(r))

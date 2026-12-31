@@ -79,3 +79,33 @@ func TestWorkersStopWhenMoved(t *testing.T) {
 		t.Fatalf("a moved panel ran a tick (started %v)", w2.Started())
 	}
 }
+
+// TestWorkersFinish: the panel's end waits for a runner that finishes what it
+// is doing, but not longer than it is given.
+func TestWorkersFinish(t *testing.T) {
+	s := New(&memStore{m: map[string]string{}}, t.TempDir())
+	ctx, stop := context.WithCancel(context.Background())
+	w := s.Workers(ctx)
+	var done atomic.Bool
+	w.Go("sender", func(ctx context.Context) {
+		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond) // the e-mail under way
+		done.Store(true)
+	})
+	stop()
+	if !w.Wait(context.Background()) || !done.Load() {
+		t.Fatal("did not wait for the runner")
+	}
+
+	ctx, stop = context.WithCancel(context.Background())
+	w = s.Workers(ctx)
+	hang := make(chan struct{})
+	defer close(hang)
+	w.Go("stuck", func(context.Context) { <-hang })
+	stop()
+	limit, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if w.Wait(limit) {
+		t.Fatal("a runner that hangs counts as finished")
+	}
+}

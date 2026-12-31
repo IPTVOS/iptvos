@@ -303,3 +303,41 @@ func (c *Client) Slot(ctx context.Context, req SlotRequest) (SlotGrant, error) {
 	}
 	return g, nil
 }
+
+// VODSource asks Main for a remote title's source (protocol 26). ErrNoTitle:
+// Main names none for this viewer; ErrSlotFull: every connection of the
+// title's provider is in use. The source carries credentials: never
+// logged, never in a report.
+func (c *Client) VODSource(ctx context.Context, req VODSourceRequest) (VODSource, error) {
+	c.init()
+	var src VODSource
+	body, err := json.Marshal(req)
+	if err != nil {
+		return src, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // Main waits a moment for a connection to come back
+	defer cancel()
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.MainURL()+"/lb/v1/vod-source", bytes.NewReader(body))
+	if err != nil {
+		return src, err
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(hr)
+	if err != nil {
+		return src, errors.New("title source: main not reachable")
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return src, ErrNoTitle
+	case SlotFull:
+		return src, ErrSlotFull
+	default:
+		return src, fmt.Errorf("title source: HTTP %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&src); err != nil || src.URL == "" {
+		return src, errors.New("title source: bad answer")
+	}
+	return src, nil
+}

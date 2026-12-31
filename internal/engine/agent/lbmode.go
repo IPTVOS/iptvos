@@ -410,16 +410,16 @@ func (l *LB) noteAgent(sid string, r *http.Request) {
 	}
 }
 
-// closeRevoked ends the sessions of revoked lines that may come from a
-// token issued before the revocation: those opened before at plus a
-// token's life. Later sessions came from newer tokens, so Main repeating
-// its list closes nothing new.
+// closeRevoked ends the sessions of revoked lines that come from a token
+// issued before the revocation. Main repeats its list on every new control
+// stream: a viewer who came back since stays, and a paused film that went on
+// while Main was away ends.
 func (l *LB) closeRevoked(lines map[uint64]time.Time) {
 	if len(lines) == 0 {
 		return
 	}
-	for _, s := range l.sess.Snapshot() {
-		if at, ok := lines[s.Line]; ok && s.Started.Before(at.Add(access.TokenTTL+access.ClockSkew)) {
+	for _, s := range append(l.sess.Snapshot(), l.sess.Parked()...) {
+		if at, ok := lines[s.Line]; ok && s.RevokedBy(at) {
 			l.endSession(s.ID)
 		}
 	}
@@ -464,11 +464,12 @@ func (l *LB) endSession(sid string) {
 	}
 	l.a.hls.drop(sid)
 	l.a.vodDrop(sid)
+	l.a.remoteDrop(sid)
 }
 
 // stopAll ends every session and viewer and stops every channel.
 func (l *LB) stopAll() {
-	for _, s := range l.sess.Snapshot() {
+	for _, s := range append(l.sess.Snapshot(), l.sess.Parked()...) {
 		l.sess.Close(s.ID)
 	}
 	l.mu.Lock()
@@ -556,10 +557,23 @@ func (l *LB) reusable(sid string, kind byte) bool {
 func (l *LB) report() uplink.Report {
 	rep := uplink.Report{AgentVersion: l.version, Proxied: l.proxied}
 	live := map[string]bool{}
+	now := time.Now()
 	l.mu.Lock()
 	for _, s := range l.sess.Snapshot() {
 		live[s.ID] = true
 		rs := uplink.ReportSession{Nonce: s.Nonce, Session: s.ID, Line: s.Line, Channel: s.Channel, Started: s.Started, IP: s.IP.String()}
+		if s.Peer.IsValid() {
+			rs.Peer = s.Peer.String()
+		}
+		switch l.kinds[s.ID] {
+		case kindVOD:
+			rs.Idle = l.a.vodConns.idle(s.ID, s.Started, now)
+		case kindTS:
+			_, began := l.sent.Load(s.ID)
+			rs.Idle = l.conns[s.ID] == nil && (began || now.Sub(s.Started) > 5*time.Second)
+		default:
+			rs.Idle = now.Sub(s.LastSeen) > segmentGap
+		}
 		if n, ok := l.sent.Load(s.ID); ok {
 			rs.Bytes = n.(*atomic.Int64).Load()
 		}
@@ -591,6 +605,8 @@ func (l *LB) report() uplink.Report {
 		})
 	}
 	l.gone = gone
+	l.a.vodConns.forget(live)
+	l.sess.Parked() // forgets those that waited too long
 	rep.ChannelsRunning, rep.Viewers = l.a.load()
 	l.a.vodReport(&rep)
 	l.a.drainReport(&rep)

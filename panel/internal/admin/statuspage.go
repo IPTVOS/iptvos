@@ -6,11 +6,13 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/epg"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/notify"
 	"github.com/IPTVOS/iptvos/panel/internal/statuspage"
@@ -204,17 +206,12 @@ func (h *Handler) statusProbes(ctx context.Context) []statusProbe {
 		out = append(out, v)
 	}
 
-	// the TV guide: its sources were read in time
-	if srcs, err := h.st.EPGFreshness(ctx); err == nil && len(srcs) > 0 {
+	// the TV guide: what players get still has programmes ahead. A failed import
+	// alone is no outage, and a source without its subscription is the panel's
+	// own affair, not its customers' news
+	if srcs, err := h.st.EPGGuides(ctx); err == nil && len(srcs) > 0 {
 		v := statusProbe{key: "epg", pos: 50, result: statuspage.ResultOK, team: h.b.T(h.b.Default(), "status.c_epg"), link: "/epg"}
-		stale := 0
-		for _, s := range srcs {
-			limit := time.Duration(2*s.RefreshHours+1) * time.Hour
-			if s.LastFetched == nil || time.Since(*s.LastFetched) > limit {
-				stale++
-			}
-		}
-		if stale > 0 {
+		if slices.ContainsFunc(srcs, guideRunOut) {
 			v.result, v.why = statuspage.ResultDegraded, "stale"
 		}
 		out = append(out, v)
@@ -233,6 +230,10 @@ func (h *Handler) statusProbes(ctx context.Context) []statusProbe {
 		out = append(out, v)
 	}
 	return out
+}
+
+func guideRunOut(s store.EPGSourceGuide) bool {
+	return s.Until != nil && s.Until.Before(time.Now()) && s.LastError != epg.ErrNotEntitled.Error()
 }
 
 func allDown(list []streamlink.StatusServer) bool {
@@ -522,12 +523,21 @@ func (h *Handler) maintBroadcast(ctx context.Context, m store.Maintenance, now t
 			_ = h.st.SetMaintenanceBroadcast(ctx, m.ID, &text, m.BroadcastWas)
 		}
 	case !want && m.BroadcastSet != nil:
+		// as it is now: a window that ended a moment ago may have passed its
+		// message on to this one
+		if x, err := h.st.MaintenanceByID(ctx, m.ID); err != nil {
+			return // the next tick
+		} else if m.BroadcastWas = x.BroadcastWas; x.BroadcastSet == nil {
+			return
+		}
+		was := ""
+		if m.BroadcastWas != nil {
+			was = *m.BroadcastWas
+		}
 		if cur == *m.BroadcastSet {
-			was := ""
-			if m.BroadcastWas != nil {
-				was = *m.BroadcastWas
-			}
 			_, _ = h.set.Update(ctx, map[string]any{"broadcast_message": was})
+		} else if h.st.PassMaintenanceBroadcast(ctx, *m.BroadcastSet, was) != nil {
+			return
 		}
 		_ = h.st.SetMaintenanceBroadcast(ctx, m.ID, nil, nil)
 	}
@@ -678,8 +688,14 @@ func (h *Handler) incidentUpdateAdd(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "a text of up to 2000 characters")
 		return
 	}
-	if _, err := h.st.IncidentByID(r.Context(), id); err != nil {
+	inc, err := h.st.IncidentByID(r.Context(), id)
+	if err != nil {
 		h.fail(w, r, err)
+		return
+	}
+	// the right "servers" is enough for what the status watch opened; the rest is the support team's
+	if !strings.HasPrefix(inc.Source, "auto:") && !principal(r).Writes("support") {
+		httpx.Error(w, r, h.b, http.StatusForbidden, "error.forbidden")
 		return
 	}
 	u, err := h.st.AddIncidentUpdate(r.Context(), id, in.Text, principalName(r))

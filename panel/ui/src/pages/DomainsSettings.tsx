@@ -12,18 +12,18 @@ type Role = 'panel' | 'customer' | 'shop' | 'login';
 interface Domain {
   id: number; host: string; node_id: number | null; roles: Role[]; enabled: boolean; note: string; group_id: number | null; fails: number;
   dns_managed: boolean; dns_target: string; dns_error: string;
-  status: '' | 'ok' | 'dns_missing' | 'dns_mismatch' | 'tls' | 'unreachable'; status_detail: string; checked_at: string | null; cert_expires: string | null;
+  status: '' | 'ok' | 'dns_missing' | 'dns_mismatch' | 'tls' | 'unreachable' | 'other_service'; status_detail: string; checked_at: string | null; cert_expires: string | null;
 }
 interface DomainsData { domains: Domain[]; your_host: string; public_host: string }
 
 const ROLES: Role[] = ['panel', 'customer', 'shop', 'login'];
 const roleTone: Record<Role, 'info' | 'success' | 'warning' | 'neutral' | 'danger'> = { panel: 'warning', customer: 'info', shop: 'success', login: 'neutral' };
 
-const statusTone = { ok: 'success', dns_missing: 'danger', dns_mismatch: 'warning', tls: 'danger', unreachable: 'danger', '': 'neutral' } as const;
+const statusTone = { ok: 'success', dns_missing: 'danger', dns_mismatch: 'warning', tls: 'danger', unreachable: 'danger', other_service: 'danger', '': 'neutral' } as const;
 
 const useDomains = () => useQuery({ queryKey: ['domains'], queryFn: () => api<DomainsData>('GET', '/api/admin/domains') });
 
-interface DNSStatus { connected: boolean; zones: { id: string; name: string }[]; main_ip: string; main_guess: string; error?: string; blocked_ip?: string }
+interface DNSStatus { connected: boolean; zones: { id: string; name: string }[]; refused_zones: string[]; main_ip: string; main_guess: string; error?: string; problem?: '' | 'ip' | 'token' | 'zones' | 'dns'; blocked_ip?: string }
 const useDNS = () => useQuery({ queryKey: ['domains-dns'], queryFn: () => api<DNSStatus>('GET', '/api/admin/domains/dns') });
 const zoneFor = (zones: DNSStatus['zones'], host: string) =>
   zones.filter((z) => host === z.name || host.endsWith('.' + z.name)).sort((a, b) => b.name.length - a.name.length)[0];
@@ -37,6 +37,7 @@ export function DomainsSettings() {
   const toast = useToast();
   const deleteWith = useDeleteAction();
   const [editing, setEditing] = useState<Domain | 'new' | null>(null);
+  const [left, setLeft] = useState<{ host: string; error: string } | null>(null); // a deleted domain's record that is still at Cloudflare
   const d = q.data;
   const check = useMutation({
     mutationFn: (id: number) => api<{ status: Domain['status'] }>('POST', `/api/admin/domains/${id}/check`),
@@ -48,8 +49,8 @@ export function DomainsSettings() {
     onError: (e) => { qc.invalidateQueries({ queryKey: ['domains'] }); toast((e as Error).message, 'error'); },
   });
   const del = useMutation({
-    mutationFn: (id: number) => api('DELETE', `/api/admin/domains/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['domains'] }),
+    mutationFn: (x: Domain) => api<{ dns_error: string } | undefined>('DELETE', `/api/admin/domains/${x.id}`),
+    onSuccess: (r, x) => { qc.invalidateQueries({ queryKey: ['domains'] }); setLeft(r?.dns_error ? { host: x.host, error: r.dns_error } : null); },
   });
   const hasPanel = d?.domains.some((x) => x.enabled && x.roles.includes('panel'));
 
@@ -105,7 +106,7 @@ export function DomainsSettings() {
           'separator' as const,
           {
             label: t('admin.delete'), icon: <Trash2 />, danger: true,
-            onSelect: () => deleteWith({ title: t('admin.dom_delete', { host: x.host }), action: () => del.mutateAsync(x.id) }),
+            onSelect: () => deleteWith({ title: t('admin.dom_delete', { host: x.host }), action: () => del.mutateAsync(x) }),
           },
         ] : []),
       ]} />,
@@ -114,6 +115,11 @@ export function DomainsSettings() {
 
   return (
     <div className="space-y-4">
+      {left && (
+        <Alert tone="warning" title={t('admin.dns_left', { host: left.host })} action={<Button size="sm" onClick={() => setLeft(null)}>{t('admin.close')}</Button>}>
+          {t('admin.dns_left_text')} <span className="break-words">{left.error}</span>
+        </Alert>
+      )}
       <Card>
         <CardHeader icon={<Globe2 />} title={t('admin.dom_title')} description={t('admin.dom_sub')}
           actions={isOwner && <Button variant="primary" size="sm" icon={<Plus />} onClick={() => setEditing('new')}>{t('admin.dom_add')}</Button>} />
@@ -205,13 +211,14 @@ function CloudflareCard() {
         title={<span className="flex items-center gap-2">{t('admin.dns_title')}
           {d && <Badge tone={!d.connected ? 'neutral' : d.error ? 'danger' : 'success'} dot>{t(!d.connected ? 'admin.dns_not_connected' : d.error ? 'admin.dns_problem' : 'admin.dns_connected')}</Badge>}</span>} />
       <div className="space-y-4 p-4">
-        {d?.error && <Alert tone="danger">{d.blocked_ip ? t('error.cloudflare_ip', { ip: d.blocked_ip }) : d.error}</Alert>}
-        {d?.connected && !d.error && (
+        {d?.error && <Alert tone="danger">{d.blocked_ip ? t('error.cloudflare_ip', { ip: d.blocked_ip }) : d.problem ? t(`error.cloudflare_${d.problem}`) : d.error}</Alert>}
+        {d?.connected && (!d.error || d.zones.length > 0) && (
           <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-text-2">
             <span>{t('admin.dns_zones', { n: d.zones.length })}</span>
             {d.zones.slice(0, 20).map((z) => <Badge key={z.id}>{z.name}</Badge>)}
           </div>
         )}
+        {!!d?.refused_zones.length && <Alert tone="warning">{t('admin.dns_refused', { zones: d.refused_zones.join(', ') })}</Alert>}
         {isOwner && (
           <div className="grid gap-4 md:grid-cols-2">
             <Field label={t('admin.dns_token')} hint={t('admin.dns_token_hint')}>

@@ -34,7 +34,7 @@ type CheckoutRequest struct {
 
 // PriceItem is a row of the checkout summary; the page words it by type.
 type PriceItem struct {
-	Type  string `json:"type"` // plan | extra | period_discount | addon | addon_discount | coupon | rewards
+	Type  string `json:"type"` // plan | extra | upgrade (a bigger package for the time left) | period_discount | addon | addon_discount | coupon | rewards
 	Name  string `json:"name,omitempty"`
 	N     int    `json:"n,omitempty"` // months, connections or percent
 	Cents int    `json:"cents"`       // negative for discounts
@@ -69,6 +69,11 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 	// package, no restream, no renewal, package change or extra connections.
 	if s.ExternalIn(ctx, f) != nil {
 		return nil, nil, ErrBilledExternally
+	}
+	if u != nil {
+		if err := renewable(u); err != nil {
+			return nil, nil, err
+		}
 	}
 	off, cur := s.OfferIn(ctx, f), s.Currencies(ctx)
 	p := &CheckoutPrice{Items: []PriceItem{}, Currency: off.Currency}
@@ -165,10 +170,14 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 				desc += " + " + vod.Name
 			}
 		}
-		o.Description, o.AmountCents = desc, p.Total
+		o.Description = desc
 		if u != nil {
+			if err := s.addUpgrade(ctx, o, p, u, f, cur); err != nil {
+				return nil, nil, err
+			}
 			o.Description += " – " + u.Username
 		}
+		o.AmountCents = p.Total
 		return o, p, nil
 	}
 
@@ -233,6 +242,9 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 		}
 	}
 	extra := store.Scale(pkg.ExtraConnCents, own, per.Months) // each extra connection for the period
+	if pkg.MaxConnections == 0 {
+		pkg.ExtraConnMax = 0 // unlimited already
+	}
 	if req.Extra < 0 || req.Extra > pkg.ExtraConnMax || (req.Extra > 0 && extra == 0) {
 		return nil, nil, &InputError{"extra_connections: 0-" + strconv.Itoa(pkg.ExtraConnMax)}
 	}
@@ -253,10 +265,75 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 		o.Description += " + " + strconv.Itoa(req.Extra) + " extra connections"
 	}
 	if u != nil {
+		if err := s.addUpgrade(ctx, o, p, u, f, cur); err != nil {
+			return nil, nil, err
+		}
+		if o.UpgradeCredits > 0 {
+			if a, err := s.st.AdminByID(ctx, *o.SellerID); err != nil || a.Credits < o.Credits {
+				return nil, nil, ErrNotOffered
+			}
+		}
 		o.Description += " – " + u.Username
 	}
 	o.AmountCents = p.Total
 	return o, p, nil
+}
+
+// ErrLineOff: the line is switched off or banned; a renewal would sell time
+// it cannot play.
+var ErrLineOff = errors.New("the line is switched off")
+
+// renewable: a line can be sold a renewal (nil), or why not.
+func renewable(u *store.User) error {
+	switch {
+	case u.Status != "active":
+		return ErrLineOff
+	case u.ExpDate == nil:
+		return store.ErrNeverExpires
+	}
+	return nil
+}
+
+// daysLeft is the time a line still has, in days (rounded up).
+func daysLeft(u *store.User) int {
+	return int((time.Until(*u.ExpDate) + 24*time.Hour - 1) / (24 * time.Hour))
+}
+
+// addUpgrade adds the difference a renewal of u pays for the time the line
+// still has (store.RenewalDue) to the order and its price.
+func (s *Service) addUpgrade(ctx context.Context, o *store.Order, p *CheckoutPrice, u *store.User, f *store.Storefront, cur store.Currencies) error {
+	at := time.Now().Truncate(time.Microsecond) // as the database keeps it
+	due, err := s.st.RenewalDue(ctx, u.ID, store.RenewalWith{PackageID: o.PackageID, RestreamPackageID: o.RestreamPackageID, Extra: o.ExtraConnections},
+		store.RenewalPricing{Front: f, Cur: cur, Seller: o.SellerID}, at)
+	if err != nil {
+		return err
+	}
+	if due.Cents > 0 {
+		p.Items = append(p.Items, PriceItem{Type: "upgrade", N: daysLeft(u), Cents: due.Cents})
+		p.Total += due.Cents
+		o.Description += " + difference for the time left"
+	}
+	o.UpgradeCents, o.UpgradeCredits, o.PricedAt, o.PricedLine, o.PricedTerms = due.Cents, due.Credits, &at, due.State, due.Terms
+	o.Credits += due.Credits
+	return nil
+}
+
+// pricingOf is where an order was sold, for what its renewal owes when it is
+// delivered: its storefront, in the order's currency.
+func (s *Service) pricingOf(ctx context.Context, o *store.Order) store.RenewalPricing {
+	in := store.RenewalPricing{Cur: s.Currencies(ctx), Seller: o.SellerID}
+	if o.StorefrontID != nil && s.fronts != nil {
+		in.Front = s.fronts.ByID(ctx, *o.StorefrontID)
+	}
+	if in.Front == nil {
+		// the storefront is gone; the operator's shop has the base currency
+		in.CreditsOnly = o.StorefrontID != nil || o.SellerID != nil || o.Currency != in.Cur.Base
+	} else if in.Cur.Of(in.Front) != o.Currency {
+		f := *in.Front
+		f.Currency = o.Currency
+		in.Front = &f
+	}
+	return in
 }
 
 // periodName is a period in the order's description (English, like the rest of it).
@@ -318,6 +395,9 @@ func (s *Service) ShopOrder(ctx context.Context, c *store.Customer, req Checkout
 func (s *Service) Renew(ctx context.Context, u *store.User, req CheckoutRequest, pay Pay, base, ip string) (*store.Order, error) {
 	if s.LineBilledExternally(ctx, u) {
 		return nil, ErrBilledExternally
+	}
+	if err := renewable(u); err != nil {
+		return nil, err
 	}
 	if !s.CanRenewLine(ctx, u) {
 		return nil, ErrNotOffered

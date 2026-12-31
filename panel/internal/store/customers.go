@@ -25,21 +25,34 @@ type Customer struct {
 	SignupIP      string     `json:"-"`
 	News          bool       `json:"news"` // agreed to the newsletter
 	// For lists:
-	LineCount  int `json:"line_count"`
-	PaidCents  int `json:"paid_cents"` // sum of paid orders
-	OrderCount int `json:"order_count"`
+	LineCount  int        `json:"line_count"`
+	PaidCents  int        `json:"paid_cents"` // sum of paid orders, whatever their currency (for sorting)
+	Paid       []MoneySum `json:"paid"`       // the same per currency
+	OrderCount int        `json:"order_count"`
 }
 
 const customerCols = `c.id, c.email, c.name, c.password_hash, c.lang, c.status, c.email_verified, c.notes, c.created_at, c.last_login_at, c.trial_at,
 	COALESCE(c.ref_code, ''), c.referred_by, c.reward_cents, c.signup_ip, c.news_ok,
 	(SELECT count(*) FROM users u WHERE u.customer_id = c.id),
 	(SELECT COALESCE(sum(amount_cents), 0) FROM orders o WHERE o.customer_id = c.id AND o.status = 'paid'),
+	` + paidSums + `WHERE o.customer_id = c.id AND o.status = 'paid' GROUP BY o.currency) m),
 	(SELECT count(*) FROM orders o WHERE o.customer_id = c.id AND o.status = 'paid')`
+
+// MoneySum is an amount in one currency: orders keep the currency they were
+// paid in, and sums of different ones cannot be added up.
+type MoneySum struct {
+	Currency string `json:"currency"`
+	Cents    int64  `json:"cents"`
+}
+
+// paidSums starts a subquery of the orders o's money per currency.
+const paidSums = `(SELECT COALESCE(jsonb_agg(jsonb_build_object('currency', m.currency, 'cents', m.cents) ORDER BY m.cents DESC, m.currency), '[]')
+	FROM (SELECT o.currency, sum(o.amount_cents) AS cents FROM orders o `
 
 func scanCustomer(row interface{ Scan(...any) error }) (*Customer, error) {
 	var c Customer
 	if err := row.Scan(&c.ID, &c.Email, &c.Name, &c.PasswordHash, &c.Lang, &c.Status, &c.EmailVerified, &c.Notes,
-		&c.CreatedAt, &c.LastLoginAt, &c.TrialAt, &c.RefCode, &c.ReferredBy, &c.RewardCents, &c.SignupIP, &c.News, &c.LineCount, &c.PaidCents, &c.OrderCount); err != nil {
+		&c.CreatedAt, &c.LastLoginAt, &c.TrialAt, &c.RefCode, &c.ReferredBy, &c.RewardCents, &c.SignupIP, &c.News, &c.LineCount, &c.PaidCents, &c.Paid, &c.OrderCount); err != nil {
 		return nil, mapErr(err)
 	}
 	return &c, nil
@@ -94,11 +107,23 @@ type CustomerPatch struct {
 func (s *Store) UpdateCustomer(ctx context.Context, id int64, p CustomerPatch) (*Customer, error) {
 	if err := s.exec1(ctx, `UPDATE customers SET name = COALESCE($2, name), lang = COALESCE($3, lang),
 		status = COALESCE($4, status), notes = COALESCE($5, notes), email_verified = COALESCE($6, email_verified),
-		password_hash = COALESCE($7, password_hash) WHERE id = $1`,
+		password_hash = COALESCE($7, password_hash), password_set_at = CASE WHEN $7::text IS NULL THEN password_set_at ELSE now() END WHERE id = $1`,
 		id, p.Name, p.Lang, p.Status, p.Notes, p.EmailVerified, p.PasswordHash); err != nil {
 		return nil, err
 	}
 	return s.CustomerByID(ctx, id)
+}
+
+// ResetCustomerPassword sets the password only while it is still old
+// (ErrNotFound otherwise). The link came by e-mail: the address works.
+func (s *Store) ResetCustomerPassword(ctx context.Context, id int64, old, hash string) error {
+	return s.exec1(ctx, `UPDATE customers SET password_hash = $3, password_set_at = now(), email_verified = true WHERE id = $1 AND password_hash = $2`, id, old, hash)
+}
+
+// CustomerPasswordSet: the password was set since 2.0.4.
+func (s *Store) CustomerPasswordSet(ctx context.Context, id int64) (set bool, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT password_set_at IS NOT NULL FROM customers WHERE id = $1`, id).Scan(&set)
+	return set, err
 }
 
 func (s *Store) TouchCustomerLogin(ctx context.Context, id int64) {

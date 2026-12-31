@@ -12,6 +12,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -22,6 +23,7 @@ import (
 //	POST /api/admin/lines/bulk    {ids, action, …}   enable | disable | delete | extend | max_connections | expiry |
 //	                                                 bouquets_add | bouquets_remove | bouquets_set | owner
 //	POST /api/admin/streams/bulk  {ids, action, …}   enable | disable | delete | name_sync_on | name_sync_off | provider | restart_schedule |
+//	                                                 archive_days | user_agent | referer (live channels with a source) |
 //	                                                 vod_direct | vod_proxy (VOD titles only) |
 //	                                                 categories_add | categories_remove | categories_set |
 //	                                                 bouquets_add | bouquets_remove | restart |
@@ -38,11 +40,18 @@ type bulkFail struct {
 	ID      int64  `json:"id"`
 	Status  int    `json:"status"`
 	Message string `json:"message"`
+	code    string // the error's code
 }
 
 type bulkResult struct {
 	OK     int        `json:"ok"`
 	Failed []bulkFail `json:"failed"`
+	// UnclearIDs: changes that broke off without an answer. They may have been
+	// made, so they are neither done nor failed.
+	UnclearIDs []int64 `json:"unclear_ids,omitempty"`
+	// NeverExpires: lines without an end date an extension left as they are
+	// (not failures, nothing charged).
+	NeverExpires int `json:"never_expires,omitempty"`
 	// Disconnected: viewers closed by a bulk stop.
 	Disconnected int `json:"disconnected,omitempty"`
 	// Restarting: running channels that move to their new servers in the
@@ -90,20 +99,36 @@ func (h *Handler) each(r *http.Request, ids []int64, method string, fn http.Hand
 		req.ContentLength = int64(len(payload))
 		req.Header.Set("Content-Type", "application/json")
 		rec := &recorder{header: http.Header{}, status: http.StatusOK}
-		fn(rec, req)
+		if !h.answered(fn, rec, req) {
+			res.UnclearIDs = append(res.UnclearIDs, id)
+			continue
+		}
 		if rec.status >= 400 {
 			var e struct {
 				Error struct {
+					Code    string `json:"code"`
 					Message string `json:"message"`
 				} `json:"error"`
 			}
 			_ = json.Unmarshal(rec.body.Bytes(), &e)
-			res.Failed = append(res.Failed, bulkFail{ID: id, Status: rec.status, Message: e.Error.Message})
+			res.Failed = append(res.Failed, bulkFail{ID: id, Status: rec.status, Message: e.Error.Message, code: e.Error.Code})
 			continue
 		}
 		res.OK++
 	}
 	return res
+}
+
+// answered runs a handler; false when it broke off (panic) instead of answering.
+func (h *Handler) answered(fn http.HandlerFunc, w http.ResponseWriter, r *http.Request) (ok bool) {
+	defer func() {
+		if p := recover(); p != nil {
+			h.log.Error("log.request_failed", "method", r.Method, "path", r.URL.Path, "error", "a change of a mass edit ended without an answer")
+			ok = false
+		}
+	}()
+	fn(w, r)
+	return true
 }
 
 type bulkIn struct {
@@ -118,7 +143,11 @@ type bulkIn struct {
 	IDsParam       []int   `json:"values"` // bouquet / category ids
 	OwnerID        *int64  `json:"owner_id"`
 	ProviderID     *int64  `json:"provider_id"`
-	EPGOffset      *int    `json:"epg_offset"` // streams: minutes
+	EPGOffset      *int    `json:"epg_offset"`   // streams: minutes
+	ArchiveDays    *int    `json:"archive_days"` // streams: catch-up days, 0 = off
+	// streams: the main source's request headers ("" = the provider's / none)
+	SourceUserAgent *string `json:"source_user_agent"`
+	SourceReferer   *string `json:"source_referer"`
 	// streams: automatic restarts (action restart_schedule)
 	RestartSchedule *store.RestartSchedule `json:"restart_schedule"`
 }
@@ -189,6 +218,15 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 		res = h.each(r, in.IDs, http.MethodPost, h.extendLine, func(int64) (any, error) {
 			return map[string]any{"package_id": in.PackageID, "days": in.Days}, nil
 		})
+		failed := res.Failed[:0]
+		for _, f := range res.Failed {
+			if f.code == errNeverExpires {
+				res.NeverExpires++
+			} else {
+				failed = append(failed, f)
+			}
+		}
+		res.Failed = failed
 	case "max_connections":
 		if in.MaxConnections == nil {
 			h.badRequest(w, r, "max_connections is required")
@@ -214,14 +252,13 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 		}
 		res = patch(map[string]any{"adult_mode": in.AdultMode})
 	case "bouquets_add", "bouquets_remove", "bouquets_set":
-		current, err := h.st.UserBouquets(r.Context())
-		if err != nil {
-			h.fail(w, r, err)
-			return
-		}
 		mode := in.Action[len("bouquets_"):]
 		res = h.each(r, in.IDs, http.MethodPatch, h.updateLine, func(id int64) (any, error) {
-			return map[string]any{"bouquet_ids": merge(current[id], in.IDsParam, mode)}, nil
+			current, err := h.st.LineBouquetIDs(r.Context(), id)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"bouquet_ids": merge(current, in.IDsParam, mode)}, nil
 		})
 	default:
 		h.badRequest(w, r, errUnknownAction.Error())
@@ -281,6 +318,24 @@ func (h *Handler) bulkStreams(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res = patch(map[string]any{"restart_schedule": *in.RestartSchedule})
+	case "archive_days":
+		if in.ArchiveDays == nil || *in.ArchiveDays < 0 || *in.ArchiveDays > 30 {
+			h.badRequest(w, r, "archive_days is required (0-30)")
+			return
+		}
+		res = h.patchSourced(r, in.IDs, map[string]any{"archive_days": *in.ArchiveDays}, *in.ArchiveDays > 0)
+	case "user_agent":
+		if in.SourceUserAgent == nil {
+			h.badRequest(w, r, "source_user_agent is required (\"\" = the provider's)")
+			return
+		}
+		res = h.patchSourced(r, in.IDs, map[string]any{"source_user_agent": *in.SourceUserAgent}, false)
+	case "referer":
+		if in.SourceReferer == nil {
+			h.badRequest(w, r, "source_referer is required (\"\" = none)")
+			return
+		}
+		res = h.patchSourced(r, in.IDs, map[string]any{"source_referer": *in.SourceReferer}, false)
 	case "provider":
 		if in.ProviderID == nil {
 			h.badRequest(w, r, "provider_id is required (0 = none)")
@@ -394,6 +449,26 @@ func (h *Handler) bulkStreams(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, res)
+}
+
+// patchSourced changes live channels that read a source: VOD titles and the
+// panel's own 24/7 channels are refused; recorded: also those whose settings
+// do not allow recording.
+func (h *Handler) patchSourced(r *http.Request, ids []int64, body map[string]any, recorded bool) bulkResult {
+	return h.each(r, ids, http.MethodPatch, h.updateStream, func(id int64) (any, error) {
+		s, err := h.st.StreamByID(r.Context(), id)
+		if err != nil {
+			return nil, err
+		}
+		lang := i18n.LangFrom(r.Context())
+		if s.StreamType != "live" || strings.HasPrefix(s.SourceURL, playout.SourcePrefix) {
+			return nil, errors.New(h.b.T(lang, "error.bulk_sourced_only"))
+		}
+		if recorded && !s.EngineOptions.Recorded() {
+			return nil, errors.New(h.b.T(lang, "admin.adv_catchup_off"))
+		}
+		return body, nil
+	})
 }
 
 // deleteStreams deletes channels like DELETE /streams/{id} for each id (the

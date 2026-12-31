@@ -18,13 +18,13 @@ type PlayoutChannel struct {
 	Slug       string    `json:"stream_slug"`
 	LogoURL    string    `json:"logo_url"`
 	Enabled    bool      `json:"enabled"`
-	Mode       string    `json:"mode"` // auto | copy | transcode
-	Height     int       `json:"height"`
-	AudioLang  string    `json:"audio_lang"` // '' = first track
+	Mode       string    `json:"mode"`       // before 2.0.4: auto | copy | transcode; nothing reads it
+	Height     int       `json:"height"`     // the same
+	AudioLang  string    `json:"audio_lang"` // the same
 	Epoch      time.Time `json:"epoch"`
 	UpdatedAt  time.Time `json:"updated_at"`
 	Items      int       `json:"items"`
-	DurationMS int64     `json:"duration_ms"` // one loop (unprobed files use their runtime)
+	DurationMS int64     `json:"duration_ms"` // one loop: the titles that play
 }
 
 // PlayoutEntry is one programme of the loop with the file that plays it.
@@ -42,22 +42,20 @@ type PlayoutEntry struct {
 	Genres       []string `json:"genres"`
 	Poster       string   `json:"poster"`
 	RuntimeMin   int      `json:"runtime_min"`
-	// Best file (nil fields when no file is available on an enabled server).
+	// The file that plays it (nil fields: no copy on a stream server), as PlayoutPlans chooses it.
 	FileID     *int64          `json:"file_id"`
-	DurationMS int64           `json:"duration_ms"` // 0 = not probed yet, -1 = unreadable
+	DurationMS int64           `json:"duration_ms"` // 0 = not known
 	Resolution int             `json:"resolution"`
 	Codec      string          `json:"codec"`
 	Container  string          `json:"container"`
 	Size       int64           `json:"size"`
 	NodeName   string          `json:"node_name"`
-	Media      *mediainfo.Info `json:"media"` // nil = not analysed yet
+	Media      *mediainfo.Info `json:"media"` // nil = its server has not reported it
 	Check      FileCheck       `json:"check"` // filled in by the playout service
 	// Folder: the entry is a file of this folder (the editor keeps the folder as one programme).
-	Folder    *PlayoutFolder `json:"folder,omitempty"`
-	RelPath   string         `json:"-"`
-	Root      string         `json:"-"`
-	APIURL    string         `json:"-"`
-	SecretEnc string         `json:"-"`
+	Folder  *PlayoutFolder `json:"folder,omitempty"`
+	RelPath string         `json:"-"`
+	Skip    string         `json:"-"` // why it does not play (PlayoutFile.Reason)
 }
 
 // PlayoutItem is what the editor saves: a movie, one episode of a series, a
@@ -76,7 +74,7 @@ type PlayoutFolder struct {
 	Recursive bool   `json:"recursive"`
 }
 
-// Items and DurationMS are filled in from the expanded loop (folders count with their files).
+// Items and DurationMS are filled in by the playout service.
 const playoutCols = `SELECT s.id, s.name, s.stream_slug, s.logo_url, s.enabled, p.mode, p.height, p.audio_lang, p.epoch, p.updated_at
 	FROM playout_channels p JOIN streams s ON s.id = p.stream_id`
 
@@ -84,19 +82,6 @@ func scanPlayout(row interface{ Scan(...any) error }) (*PlayoutChannel, error) {
 	var c PlayoutChannel
 	err := row.Scan(&c.StreamID, &c.Name, &c.Slug, &c.LogoURL, &c.Enabled, &c.Mode, &c.Height, &c.AudioLang, &c.Epoch, &c.UpdatedAt)
 	return &c, err
-}
-
-// withLoop fills in the number of programmes and the length of one loop.
-func (s *Store) withLoop(ctx context.Context, c *PlayoutChannel) error {
-	entries, err := s.PlayoutEntries(ctx, c.StreamID)
-	if err != nil {
-		return err
-	}
-	c.Items, c.DurationMS = len(entries), 0
-	for _, e := range entries {
-		c.DurationMS += e.LoopMS()
-	}
-	return nil
 }
 
 func (s *Store) ListPlayout(ctx context.Context) ([]PlayoutChannel, error) {
@@ -113,16 +98,7 @@ func (s *Store) ListPlayout(ctx context.Context) ([]PlayoutChannel, error) {
 		}
 		out = append(out, *c)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
-	for i := range out {
-		if err := s.withLoop(ctx, &out[i]); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func (s *Store) PlayoutByStream(ctx context.Context, streamID int64) (*PlayoutChannel, error) {
@@ -130,7 +106,7 @@ func (s *Store) PlayoutByStream(ctx context.Context, streamID int64) (*PlayoutCh
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	return c, s.withLoop(ctx, c)
+	return c, nil
 }
 
 func (s *Store) PlayoutBySlug(ctx context.Context, slug string) (*PlayoutChannel, error) {
@@ -138,37 +114,23 @@ func (s *Store) PlayoutBySlug(ctx context.Context, slug string) (*PlayoutChannel
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	return c, s.withLoop(ctx, c)
+	return c, nil
 }
 
-// LoopMS is how long the programme takes in the schedule (unprobed files use
-// the runtime from TMDB, else 45 minutes).
-func (e PlayoutEntry) LoopMS() int64 {
-	switch {
-	case e.DurationMS > 0:
-		return e.DurationMS
-	case e.RuntimeMin > 0:
-		return int64(e.RuntimeMin) * 60000
+// PlayoutEntries returns the loop in order, each title with the file of the
+// plan that plays it; a folder becomes its files (natural order), positions
+// count through.
+func (s *Store) PlayoutEntries(ctx context.Context, streamID int64, plan *PlayoutPlan) ([]PlayoutEntry, error) {
+	files, err := s.playoutFileInfo(ctx, plan.rows())
+	if err != nil {
+		return nil, err
 	}
-	return 2700000
-}
-
-// PlayoutEntries returns the loop in order, each with its best playable file;
-// a folder becomes its files (natural order), positions count through.
-func (s *Store) PlayoutEntries(ctx context.Context, streamID int64) ([]PlayoutEntry, error) {
 	rows, err := s.pool.Query(ctx, `SELECT i.position, COALESCE(i.item_id, 0), i.episode_id, COALESCE(v.kind, 'file'), COALESCE(v.title, ''), v.year,
 			COALESCE(e.season, 0), COALESCE(e.episode, 0), COALESCE(e.title, ''), COALESCE(NULLIF(e.overview, ''), v.overview, ''),
 			COALESCE(v.genres, '{}'), COALESCE(v.poster, ''), COALESCE(NULLIF(e.runtime, 0), v.runtime, 0),
-			f.id, COALESCE(f.duration_ms, 0), COALESCE(f.resolution, 0), COALESCE(f.codec, ''), COALESCE(f.container, ''), COALESCE(f.size, 0),
-			COALESCE(f.node_name, ''), COALESCE(f.rel_path, ''), COALESCE(f.root, ''), COALESCE(f.api_url, ''), COALESCE(f.secret_enc, ''), f.media,
-			i.folder_root_id, COALESCE(i.folder_prefix, ''), i.folder_recursive
+			i.file_id, COALESCE(f.rel_path, ''), i.folder_root_id, COALESCE(i.folder_prefix, ''), i.folder_recursive
 		FROM playout_items i LEFT JOIN vod_items v ON v.id = i.item_id LEFT JOIN vod_episodes e ON e.id = i.episode_id
-		LEFT JOIN LATERAL (SELECT f.id, f.duration_ms, f.resolution, f.codec, f.container, f.size, f.rel_path, f.media, r.root, n.name AS node_name, n.api_url, n.secret_enc
-			FROM vod_files f JOIN vod_roots r ON r.id = f.root_id JOIN nodes n ON n.id = r.node_id AND n.enabled
-			LEFT JOIN node_status ns ON ns.node_id = n.id
-			WHERE (i.file_id IS NOT NULL AND f.id = i.file_id)
-			   OR (i.item_id IS NOT NULL AND ((i.episode_id IS NULL AND f.item_id = i.item_id) OR f.episode_id = i.episode_id))
-			ORDER BY (COALESCE(ns.last_error, '') = '') DESC, f.resolution DESC, f.size DESC LIMIT 1) f ON true
+		LEFT JOIN vod_files f ON f.id = i.file_id
 		WHERE i.stream_id = $1 ORDER BY i.position`, streamID)
 	if err != nil {
 		return nil, err
@@ -183,13 +145,11 @@ func (s *Store) PlayoutEntries(ctx context.Context, streamID int64) ([]PlayoutEn
 	var folders []folder
 	for rows.Next() {
 		var e PlayoutEntry
-		var media []byte
 		var froot *int
 		var fprefix string
 		var frec bool
 		if err := rows.Scan(&e.Position, &e.ItemID, &e.EpisodeID, &e.Kind, &e.Title, &e.Year, &e.Season, &e.Episode, &e.EpisodeTitle, &e.Overview,
-			&e.Genres, &e.Poster, &e.RuntimeMin, &e.FileID, &e.DurationMS, &e.Resolution, &e.Codec, &e.Container, &e.Size,
-			&e.NodeName, &e.RelPath, &e.Root, &e.APIURL, &e.SecretEnc, &media, &froot, &fprefix, &frec); err != nil {
+			&e.Genres, &e.Poster, &e.RuntimeMin, &e.FileID, &e.RelPath, &froot, &fprefix, &frec); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -197,15 +157,14 @@ func (s *Store) PlayoutEntries(ctx context.Context, streamID int64) ([]PlayoutEn
 			folders = append(folders, folder{len(out), *froot, fprefix, frec})
 			continue
 		}
-		if len(media) > 0 {
-			var m mediainfo.Info
-			if json.Unmarshal(media, &m) == nil {
-				e.Media = &m
-			}
-		}
 		if e.Title == "" {
 			e.Title = fileTitle(e.RelPath)
 		}
+		f, ok := plan.Files[e.Position]
+		if !ok { // saved a moment ago: the next look has it
+			f.Reason = "no_file"
+		}
+		e.setFile(f, files)
 		out = append(out, e)
 	}
 	rows.Close()
@@ -230,12 +189,12 @@ func (s *Store) PlayoutEntries(ctx context.Context, streamID int64) ([]PlayoutEn
 	return out, nil
 }
 
-// folderEntries lists the files of a folder of a library root (only files on enabled servers), naturally ordered.
+// folderEntries lists the files of a folder of a 1.x library, naturally
+// ordered. The stream servers play none of them: the list keeps its folder
+// and says so.
 func (s *Store) folderEntries(ctx context.Context, rootID int, prefix string, recursive bool) ([]PlayoutEntry, error) {
-	rows, err := s.pool.Query(ctx, `SELECT f.id, f.duration_ms, f.resolution, f.codec, f.container, f.size, f.rel_path, f.media,
-			r.root, n.name, n.api_url, n.secret_enc, COALESCE(v.title, ''), COALESCE(v.kind, 'file'), COALESCE(v.id, 0), COALESCE(v.poster, '')
-		FROM vod_files f JOIN vod_roots r ON r.id = f.root_id JOIN nodes n ON n.id = r.node_id AND n.enabled
-		LEFT JOIN vod_items v ON v.id = f.item_id
+	rows, err := s.pool.Query(ctx, `SELECT f.id, f.container, f.size, f.rel_path, COALESCE(v.kind, 'file'), COALESCE(v.id, 0), COALESCE(v.poster, '')
+		FROM vod_files f LEFT JOIN vod_items v ON v.id = f.item_id
 		WHERE f.root_id = $1 AND left(f.rel_path, length($2)) = $2
 		  AND ($3 OR strpos(substr(f.rel_path, length($2) + 1), '/') = 0)`, rootID, prefix, recursive)
 	if err != nil {
@@ -244,22 +203,12 @@ func (s *Store) folderEntries(ctx context.Context, rootID int, prefix string, re
 	defer rows.Close()
 	out := []PlayoutEntry{}
 	for rows.Next() {
-		var e PlayoutEntry
 		var id int64
-		var media []byte
-		var title string
-		if err := rows.Scan(&id, &e.DurationMS, &e.Resolution, &e.Codec, &e.Container, &e.Size, &e.RelPath, &media,
-			&e.Root, &e.NodeName, &e.APIURL, &e.SecretEnc, &title, &e.Kind, &e.ItemID, &e.Poster); err != nil {
+		e := PlayoutEntry{Genres: []string{}, Skip: "no_file"}
+		if err := rows.Scan(&id, &e.Container, &e.Size, &e.RelPath, &e.Kind, &e.ItemID, &e.Poster); err != nil {
 			return nil, err
 		}
-		e.FileID, e.Genres = &id, []string{}
-		e.Title = fileTitle(e.RelPath) // the file plays, not the whole title
-		if len(media) > 0 {
-			var m mediainfo.Info
-			if json.Unmarshal(media, &m) == nil {
-				e.Media = &m
-			}
-		}
+		e.FileID, e.Title = &id, fileTitle(e.RelPath) // the file, not the whole title
 		out = append(out, e)
 	}
 	sort.SliceStable(out, func(a, b int) bool { return naturalLess(out[a].RelPath, out[b].RelPath) })
@@ -371,15 +320,15 @@ func (s *Store) BrowseFolder(ctx context.Context, rootID int, prefix string) (*F
 
 // SavePlayout creates or updates the channel settings and replaces its items.
 // resetEpoch restarts the loop at the first item now.
-func (s *Store) SavePlayout(ctx context.Context, streamID int64, mode string, height int, audioLang string, items []PlayoutItem, resetEpoch bool) error {
+func (s *Store) SavePlayout(ctx context.Context, streamID int64, items []PlayoutItem, resetEpoch bool) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `INSERT INTO playout_channels (stream_id, mode, height, audio_lang) VALUES ($1, $2, $3, $5)
-		ON CONFLICT (stream_id) DO UPDATE SET mode = $2, height = $3, audio_lang = $5, updated_at = now(),
-			epoch = CASE WHEN $4 THEN now() ELSE playout_channels.epoch END`, streamID, mode, height, resetEpoch, audioLang); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO playout_channels (stream_id) VALUES ($1)
+		ON CONFLICT (stream_id) DO UPDATE SET updated_at = now(),
+			epoch = CASE WHEN $2 THEN now() ELSE playout_channels.epoch END`, streamID, resetEpoch); err != nil {
 		return mapErr(err)
 	}
 	if items != nil {
@@ -455,9 +404,9 @@ func (s *Store) ItemKind(ctx context.Context, itemID int64) (string, error) {
 
 // FileCheck is the pre-check result of one programme for its channel.
 type FileCheck struct {
-	Status     string   `json:"status"`      // ok | warn | skip | pending
-	Reasons    []string `json:"reasons"`     // resolution, codec, profile, no_video, no_audio, lang_missing, unreadable, no_file
-	AudioIndex int      `json:"audio_index"` // audio track to play (-1 = none: silence)
+	Status     string   `json:"status"`      // ok | warn | skip
+	Reasons    []string `json:"reasons"`     // no_file, other_server, codec, no_video (skip); resolution, profile, no_audio (warn)
+	AudioIndex int      `json:"audio_index"` // the audio track that plays (-1 = none)
 }
 
 // RootExists tells whether a library root exists.

@@ -5,16 +5,17 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html"
 	"math/rand/v2"
 	"net/http"
-	"net/mail"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/emailhtml"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -143,7 +144,7 @@ func (h *Handler) registerNewsletters(mux *http.ServeMux) {
 			return
 		}
 		in.Name = strings.TrimSpace(in.Name)
-		if in.Name == "" || len(in.Name) > 80 || strings.TrimSpace(in.Body) == "" || len(in.Body) > 300_000 || len(in.Subject) > 200 || len(in.Preheader) > 200 {
+		if in.Name == "" || utf8.RuneCountInString(in.Name) > 80 || strings.TrimSpace(in.Body) == "" || len(in.Body) > 300_000 || utf8.RuneCountInString(in.Subject) > 200 || utf8.RuneCountInString(in.Preheader) > 200 {
 			h.badRequest(w, r, "a name (at most 80 characters) and a text are needed")
 			return
 		}
@@ -214,8 +215,13 @@ func (h *Handler) getNewsletter(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	unsent, err := h.st.NewsletterUnsent(ctx, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	audience, _ := h.st.NewsAudience(ctx, n.Lang, n.Audience)
-	httpx.JSON(w, http.StatusOK, map[string]any{"newsletter": n, "stats": stats, "audience": audience})
+	httpx.JSON(w, http.StatusOK, map[string]any{"newsletter": n, "stats": stats, "unsent": unsent, "audience": audience})
 }
 
 type newsInput struct {
@@ -243,11 +249,11 @@ func (h *Handler) readNewsletter(w http.ResponseWriter, r *http.Request) (store.
 		out.Audience = "all"
 	}
 	switch {
-	case out.Subject == "" || len(out.Subject) > 200 || strings.ContainsAny(out.Subject, "\r\n"):
+	case out.Subject == "" || utf8.RuneCountInString(out.Subject) > 200 || strings.ContainsAny(out.Subject, "\r\n"):
 		h.badRequest(w, r, "a subject of at most 200 characters is needed")
 	case out.Body == "" || len(out.Body) > 300_000:
 		h.badRequest(w, r, "a text is needed (at most 300 KB)")
-	case len(out.Preheader) > 200:
+	case utf8.RuneCountInString(out.Preheader) > 200:
 		h.badRequest(w, r, "the preheader: at most 200 characters")
 	case out.Lang != "" && h.b.Match(out.Lang) != out.Lang:
 		h.badRequest(w, r, "unsupported language")
@@ -333,7 +339,17 @@ func (h *Handler) newsMessage(n *store.Newsletter, rc store.NewsRecipient, base,
 			if para = strings.TrimSpace(para); para == "" {
 				continue
 			}
-			esc := newsLinkRe.ReplaceAllStringFunc(html.EscapeString(para), func(u string) string { return `<a href="` + u + `" style="color:#2563eb">` + u + `</a>` })
+			esc := newsLinkRe.ReplaceAllStringFunc(html.EscapeString(para), func(u string) string {
+				link := u
+				for _, end := range []string{"&#34;", "&#39;", "&gt;"} { // the text is escaped already
+					link, _, _ = strings.Cut(link, end)
+				}
+				link = strings.TrimRight(link, ".,:!?)") // the sentence's, not the address's
+				if strings.Contains(link, "(") && strings.HasPrefix(u[len(link):], ")") {
+					link += ")"
+				}
+				return `<a href="` + link + `" style="color:#2563eb">` + link + `</a>` + u[len(link):]
+			})
 			fmt.Fprintf(&b, `<p style="margin:0 0 14px;font-size:15px;line-height:1.6">%s</p>`, strings.ReplaceAll(esc, "\n", "<br>"))
 		}
 		bodyHTML, text = b.String(), n.Body
@@ -459,6 +475,9 @@ const (
 )
 
 func (h *Handler) sendNewsletters(ctx context.Context) {
+	if err := h.st.SettleNewsSends(ctx); err != nil {
+		return // no database: nothing goes out unrecorded
+	}
 	if !h.mailOK() {
 		return
 	}
@@ -472,17 +491,43 @@ func (h *Handler) sendNewsletters(ctx context.Context) {
 	}
 }
 
+func (h *Handler) newsFailed(n *store.Newsletter, err error) {
+	h.log.Warn("log.newsletter_failed", "id", strconv.FormatInt(n.ID, 10), "error", err.Error())
+}
+
+// newsBrake: a newsletter pauses after so many errors in a row, or after so
+// many refused addresses while nobody has got it.
+const newsBrake = 5
+
+// newsRetry: after which time a recipient the newsletter failed for is tried once more.
+const newsRetry = 10 * time.Minute
+
 func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch int) {
 	rcs, err := h.st.NewsRecipients(ctx, n.ID, n.Lang, n.Audience, batch)
 	if err != nil {
 		return
 	}
 	if len(rcs) == 0 {
-		h.st.FinishNewsletter(ctx, n.ID)
+		if at, err := h.st.NewsNextTry(ctx, n.ID, n.Lang, n.Audience); err == nil && at != nil {
+			h.st.NewsletterWait(ctx, n.ID, *at)
+		} else if err == nil {
+			h.st.FinishNewsletter(ctx, n.ID)
+		}
 		return
 	}
 	gap := time.Second
-	fails := 0
+	fails, sent, down := 0, n.Sent, false
+	refused := 0 // while nobody has got it
+	if sent == 0 {
+		st, err := h.st.NewsletterStats(ctx, n.ID)
+		if err != nil {
+			h.newsFailed(n, err)
+			return
+		}
+		refused = st.Refused
+	}
+	allRefused := false
+	var last error
 	for _, rc := range rcs {
 		if ctx.Err() != nil {
 			return
@@ -499,20 +544,50 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 		unsub := "t=" + rc.Token + "&n=" + strconv.FormatInt(n.ID, 10)
 		msg := h.newsMessage(n, rc, n.BaseURL, n.BaseURL+"/account/unsubscribe?"+unsub, track)
 		msg.Unsubscribe = n.BaseURL + "/api/account/news/unsubscribe?" + unsub // one click (RFC 8058)
-		id, err := h.mail.SendID(ctx, msg)
-		switch {
+		// recorded before and after, also when the panel stops right now: nobody gets it twice
+		if ok, err := h.st.ClaimNewsSend(ctx, n.ID, rc.ID); err != nil {
+			h.newsFailed(n, err)
+			return
+		} else if !ok {
+			continue
+		}
+		whole := context.WithoutCancel(ctx)
+		id, err := h.mail.SendID(whole, msg)
+		note := store.NewsSend{Newsletter: n.ID, Customer: rc.ID, State: "sent", MessageID: id}
+		var limit *mailer.RateLimitError
+		switch kind := mailer.FailureOf(err); {
 		case err == nil:
-			h.st.NoteNewsSend(ctx, n.ID, rc.ID, "sent", "", id)
-			fails = 0
+			fails, down = 0, false
+			sent++
+		case errors.As(err, &limit): // nobody's fault: on from here later
+			at := time.Now().Add(limit.RetryAfter)
+			note.State, note.Error, note.TryAt, note.Uncounted = "failed", err.Error(), &at, true
+		case kind == mailer.FailRecipient:
+			note.State, note.Error = "refused", err.Error()
+			refused++
+			last = err
+		case kind == mailer.FailUnclear:
+			note.State, note.Error = "unclear", err.Error()
+			fails++
+			last = err
 		default:
-			h.st.NoteNewsSend(ctx, n.ID, rc.ID, "failed", err.Error(), "")
-			if _, bad := mail.ParseAddress(rc.Email); bad != nil {
-				continue
-			}
-			if fails++; fails >= 5 {
-				_ = h.st.PauseNewsletter(ctx, n.ID, "e-mail errors: "+err.Error())
-				return
-			}
+			at := time.Now().Add(newsRetry)
+			note.State, note.Error, note.TryAt = "failed", err.Error(), &at
+			note.Uncounted = kind == mailer.FailServer
+			fails++
+			last, down = err, down || note.Uncounted
+		}
+		if err := h.st.NoteNewsSend(whole, note); err != nil {
+			h.newsFailed(n, err)
+			return
+		}
+		if limit != nil {
+			h.st.NewsletterWait(whole, n.ID, *note.TryAt)
+			return
+		}
+		allRefused = sent == 0 && refused >= max(newsBrake, 2*n.RefusedOK)
+		if fails >= newsBrake || allRefused {
+			break
 		}
 		// spread out: the gap with ±30 % chance, so the e-mails come like a person's, not a machine's
 		select {
@@ -520,5 +595,9 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 			return
 		case <-time.After(gap*7/10 + time.Duration(rand.Int64N(int64(gap)*6/10+1))):
 		}
+	}
+	// the mail server, not the few addresses: five in a row, or not one got it
+	if fails >= newsBrake || allRefused || (fails > 0 && (sent == 0 || (down && fails == len(rcs)))) {
+		_ = h.st.PauseNewsletter(ctx, n.ID, "e-mail errors: "+last.Error())
 	}
 }

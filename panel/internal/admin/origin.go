@@ -27,7 +27,7 @@ func (h *Handler) getOrigin(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
 		"cf_ranges": len(ranges), "cf_updated": upd,
-		"via_cloudflare": httpx.ViaEdge(r), "your_ip": httpx.ClientIP(r),
+		"via_cloudflare": httpx.ViaEdge(r), "cf_unused": !h.set.Get().CFMode && h.origin.IsCloudflare(httpx.ClientIP(r)), "your_ip": httpx.ClientIP(r),
 	})
 }
 

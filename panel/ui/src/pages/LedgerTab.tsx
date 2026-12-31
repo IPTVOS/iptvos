@@ -62,7 +62,7 @@ export function LedgerTab() {
     <div className="space-y-4">
       <CardGrid>
         <StatCard label={t('admin.ledger_issued')} value={tot ? tot.issued.toLocaleString() : '–'} loading={summary.isLoading} icon={<ArrowDownLeft />} accent="green"
-          sub={tot && tot.value_cents > 0 ? t('admin.ledger_value', { v: fmtMoney(tot.value_cents, currency, lang) }) : undefined} />
+          sub={tot && tot.values.length > 0 ? t('admin.ledger_value', { v: tot.values.map((m) => fmtMoney(m.cents, m.currency || currency, lang)).join(' + ') }) : undefined} />
         <StatCard label={t('admin.ledger_consumed')} value={tot ? tot.consumed.toLocaleString() : '–'} loading={summary.isLoading} icon={<ArrowUpRight />} accent="orange" />
         <StatCard label={t('admin.ledger_refunded')} value={tot ? tot.refunded.toLocaleString() : '–'} loading={summary.isLoading} icon={<Undo2 />} accent="violet"
           sub={summary.data ? t('admin.ledger_refund_window', { n: summary.data.refund_minutes }) : undefined} />

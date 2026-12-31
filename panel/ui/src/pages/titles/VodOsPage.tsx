@@ -17,7 +17,7 @@ type Overview = {
 
 /** Where a missing piece is set up. */
 const CHECK_LINK: Record<string, string> = {
-  tmdb: '/settings#integrations', libraries: '/libraries', disk: '/servers',
+  tmdb: '/settings#integrations', libraries: '/libraries', servers: '/libraries', disk: '/libraries',
 };
 
 export const useVodOverview = () => useQuery({ queryKey: ['vod-overview'], queryFn: () => api<Overview>('GET', '/api/admin/vod/overview'), refetchInterval: 30_000 });
@@ -91,7 +91,7 @@ export function VodOsPage() {
                 {c.level === 'ok' ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" /> : <CircleAlert className={cn('mt-0.5 size-4 shrink-0', c.level === 'critical' ? 'text-danger' : 'text-warning')} />}
                 <div className="min-w-0 flex-1">
                   <div className="font-medium text-text">{t(`admin.vo_check_${c.key}`)}</div>
-                  <div className="text-xs text-text-2">{t(`admin.vo_check_${c.key}_${c.level}`, { n: c.count, detail: c.detail ?? '' })}</div>
+                  <div className="text-xs text-text-2">{t(c.key === 'servers' && c.level === 'ok' && c.count === 0 ? 'admin.vo_check_servers_none' : `admin.vo_check_${c.key}_${c.level}`, { n: c.count, detail: c.detail ?? '' })}</div>
                   {c.level !== 'ok' && (
                     <div className="mt-1 flex flex-wrap gap-x-3 text-xs">
                       <Link to={CHECK_LINK[c.key]} className="font-medium text-primary hover:underline">{t('admin.vo_set_up')}</Link>

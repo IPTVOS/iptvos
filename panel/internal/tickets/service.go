@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
@@ -116,8 +117,8 @@ func (s *Service) validate(in *CreateInput) error {
 		return ErrInvalid
 	}
 	in.Device = strings.TrimSpace(in.Device)
-	if len(in.Device) > 100 {
-		in.Device = in.Device[:100]
+	if r := []rune(in.Device); len(r) > 100 {
+		in.Device = string(r[:100])
 	}
 	return s.checkFiles(in.Files)
 }
@@ -157,12 +158,12 @@ func cleanName(n string) string {
 			return '_'
 		}
 		return r
-	}, strings.TrimSpace(n))
+	}, strings.TrimSpace(strings.ToValidUTF8(n, "_")))
 	if n == "" {
 		n = "file"
 	}
-	if len(n) > 120 {
-		n = n[len(n)-120:]
+	if r := []rune(n); len(r) > 120 { // the end: it has the extension
+		n = string(r[len(r)-120:])
 	}
 	return n
 }
@@ -518,7 +519,7 @@ func (s *Service) Update(ctx context.Context, a Actor, t *store.Ticket, p Patch)
 		seen := map[string]bool{}
 		for _, tg := range *p.Tags {
 			tg = strings.ToLower(strings.TrimSpace(tg))
-			if tg != "" && len(tg) <= 30 && !seen[tg] && len(clean) < 10 {
+			if tg != "" && utf8.RuneCountInString(tg) <= 30 && !seen[tg] && len(clean) < 10 {
 				seen[tg] = true
 				clean = append(clean, tg)
 			}
@@ -599,6 +600,19 @@ func levelName(l Level) string {
 	return "observe"
 }
 
+// withoutErrors drops what a mail server or the database answered word for
+// word: failed e-mails up to 2.0.3, and e-mails that could not be added.
+func withoutErrors(events []store.TicketEvent) {
+	for i, e := range events {
+		var d map[string]json.RawMessage
+		if json.Unmarshal(e.Data, &d) != nil || d["error"] == nil {
+			continue
+		}
+		delete(d, "error")
+		events[i].Data, _ = json.Marshal(d)
+	}
+}
+
 // Get returns the ticket for the actor and marks it read on its side.
 func (s *Service) Get(ctx context.Context, a Actor, id int64) (*View, error) {
 	t, err := s.st.TicketByID(ctx, id)
@@ -629,6 +643,9 @@ func (s *Service) Get(ctx context.Context, a Actor, id int64) (*View, error) {
 	}
 	if lvl == Handler {
 		v.Events, _ = s.st.TicketEvents(ctx, id)
+		if a.Role != "owner" {
+			withoutErrors(v.Events)
+		}
 		v.Escalations, _ = s.st.EscalationsOf(ctx, id)
 		if !a.Team {
 			if up, err := s.handlerFor(ctx, a); err == nil {

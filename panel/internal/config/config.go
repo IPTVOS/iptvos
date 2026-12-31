@@ -46,7 +46,6 @@ type Config struct {
 	// Version of this build (set by main, shown in the panel).
 	Version string
 
-	TokenTTL         time.Duration
 	UserCacheTTL     time.Duration
 	ConnWindow       time.Duration
 	ConnSyncInterval time.Duration
@@ -113,7 +112,6 @@ func Load() (*Config, error) {
 		AdminToken:       env("ADMIN_TOKEN", ""),
 		AdminTokenFrom:   env("ADMIN_TOKEN_FROM", "127.0.0.1,::1"),
 		TrustedProxies:   env("TRUSTED_PROXIES", ""),
-		TokenTTL:         envDuration("TOKEN_TTL", 24*time.Hour),
 		UserCacheTTL:     envDuration("USER_CACHE_TTL", 60*time.Second),
 		ConnWindow:       envDuration("CONN_WINDOW", 30*time.Second),
 		ConnSyncInterval: envDuration("CONN_SYNC_INTERVAL", 10*time.Second),

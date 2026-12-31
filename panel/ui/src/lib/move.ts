@@ -37,7 +37,13 @@ export interface MoveAnswer {
   backup_file?: { name: string; size: number; created_at: string } | null;
   backup_error?: string;
   servers?: MoveServer[];
+  /** the address set for Main in Settings › Domains ("": taken from the panel's address) */
+  dns_main_ip?: string;
+  /** the DNS records the panel manages at Cloudflare */
+  dns_records?: MoveRecordDNS[];
 }
+
+export interface MoveRecordDNS { host: string; target: string; error?: string }
 
 /** The new server's one line: the installer with its address, the backup and, while the repository is private, the token's file. */
 export function installCommand(addr: string, backup: string, releaseToken: boolean): string {

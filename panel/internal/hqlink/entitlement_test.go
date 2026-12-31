@@ -88,8 +88,8 @@ func TestEntitlementOfflineGrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, ok := s.Module("epg")
-	if !ok || m.Sub != 3 || !m.Until.Equal(t0.Add(14*day)) {
-		t.Fatalf("epg: %v %+v (its end is the document's)", ok, m)
+	if !ok || m.Sub != 3 || !m.Until.Equal(t0.Add(14*day)) || !m.Ends.Equal(t0.Add(30*day)) {
+		t.Fatalf("epg: %v %+v (it runs as long as the document, and says its own end)", ok, m)
 	}
 	if a, ok := s.Module("apps"); !ok || a.Quota["apps"] != 5 || !a.Until.Equal(t0.Add(2*day)) {
 		t.Fatalf("apps: %v %+v", ok, a)

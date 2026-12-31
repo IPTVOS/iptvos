@@ -159,8 +159,12 @@ Anbieters (Abschnitt 9). Alles Weitere zu Lines steht im Kapitel
 
 ### Schritt 3 – Verlängern, Testlines, Löschen
 
-- **Verlängern**: wähle ein Paket. Es kostet wieder deinen Preis.
+- **Verlängern**: wähle ein Paket. Es kostet wieder deinen Preis; ein größeres
+  Paket als das der Line kostet zusätzlich die Differenz für die Restzeit. Die
+  Summe siehst du, bevor du bestätigst.
   Testpakete gehen zum Verlängern nicht.
+- **Paket wechseln…**: ein anderes Paket, ohne zu verlängern. Ein größeres kostet
+  die Differenz für die Restzeit, ein kleineres ist kostenlos, ohne Erstattung.
 - **Testline**: eine Line aus einem Testpaket. Die Karte zeigt **Testlines
   heute** und **Laufende Testlines** mit deinen Grenzen. Wie viele du darfst,
   kommt aus deinen Berechtigungen (**Testlines pro Tag**, **Höchstens laufende
@@ -186,7 +190,8 @@ Nur mit der Berechtigung **Sub-Reseller anlegen**:
    (Berechtigung **Gruppen der Sub-Reseller**), hier **Subreseller**. Gibt es
    nur eine, ist sie vorgewählt. Gibt es keine: „Es gibt keine Gruppe, in der
    Sie Konten anlegen dürfen.“
-3. **Benutzername**: `kanalwerk-ost`. Lässt sich später nicht ändern.
+3. **Benutzername**: `kanalwerk-ost`. Das Konto kann ihn später unter
+   **Mein Konto** ändern.
 4. **Zugriff**: **Einladung senden** (E-Mail mit Link, 72 h gültig) oder
    **Passwort jetzt festlegen** (mindestens 10 Zeichen).
 5. **E-Mail**, optional **Firma** und **Notizen**.

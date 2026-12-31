@@ -55,12 +55,14 @@ func (s *Store) ActiveNetRules(ctx context.Context) ([]NetRule, error) {
 	return scanNetRules(rows)
 }
 
-// AddNetRules adds values of one kind; existing ones are kept (returns how many are new).
+// AddNetRules adds values of one kind; existing ones are kept, but one that has
+// expired starts again (returns how many are new or started again).
 func (s *Store) AddNetRules(ctx context.Context, kind string, values []string, note, by string, expires *time.Time) (int, error) {
 	n := 0
 	for _, v := range values {
 		tag, err := s.pool.Exec(ctx, `INSERT INTO net_rules (kind, value, note, created_by, expires_at) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (kind, value) DO NOTHING`, kind, v, note, by, expires)
+			ON CONFLICT (kind, value) DO UPDATE SET note = EXCLUDED.note, created_by = EXCLUDED.created_by, created_at = now(), expires_at = EXCLUDED.expires_at
+			WHERE net_rules.expires_at <= now()`, kind, v, note, by, expires)
 		if err != nil {
 			return n, mapErr(err)
 		}
@@ -69,9 +71,9 @@ func (s *Store) AddNetRules(ctx context.Context, kind string, values []string, n
 	return n, nil
 }
 
-// UpdateNetRule changes the note and the expiry of a rule.
-func (s *Store) UpdateNetRule(ctx context.Context, id int64, note string, expires *time.Time) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE net_rules SET note = $2, expires_at = $3 WHERE id = $1`, id, note, expires)
+// UpdateNetRule changes the note of a rule and, unless keepExpiry, its expiry.
+func (s *Store) UpdateNetRule(ctx context.Context, id int64, note string, expires *time.Time, keepExpiry bool) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE net_rules SET note = $2, expires_at = CASE WHEN $4 THEN expires_at ELSE $3 END WHERE id = $1`, id, note, expires, keepExpiry)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}

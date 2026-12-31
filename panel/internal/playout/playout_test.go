@@ -1,6 +1,7 @@
 package playout
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -48,9 +49,9 @@ func TestFallbackAndEmpty(t *testing.T) {
 	if Duration(&e) != 42*time.Minute {
 		t.Fatal("runtime fallback")
 	}
-	e = store.PlayoutEntry{DurationMS: -1}
+	e = store.PlayoutEntry{}
 	if Duration(&e) != fallbackDur {
-		t.Fatal("unreadable file fallback")
+		t.Fatal("nothing known: the fallback")
 	}
 	if Schedule(time.Now(), []store.PlayoutEntry{{ItemID: 1}}, time.Now(), time.Now().Add(time.Hour), 0) != nil {
 		t.Fatal("no playable items must give no schedule")
@@ -65,36 +66,31 @@ func media(codec string, w, h, depth int, langs ...string) *mediainfo.Info {
 	return m
 }
 
+// TestEvaluate: the check says why a title does not play, and what to know
+// about one that does. The servers copy the files and take their first audio
+// track, so neither a codec nor a language asks for a transcode.
 func TestEvaluate(t *testing.T) {
-	mk := func() []store.PlayoutEntry {
-		a, b, c, d, e := entry(1, 60_000), entry(2, 60_000), entry(3, 60_000), entry(4, 60_000), entry(5, 60_000)
-		a.Media = media("h264", 1920, 1080, 8, "eng", "ger")
-		b.Media = media("h264", 1920, 1080, 8, "ger")
-		c.Media = media("h264", 1280, 720, 8, "eng")   // other resolution, no German
-		d.Media = media("hevc", 1920, 1080, 10, "ger") // cannot be copied
-		e.DurationMS = -1                              // unreadable
-		return []store.PlayoutEntry{a, b, c, d, e}
-	}
-	ch := &store.PlayoutChannel{Mode: "copy", Height: 720, AudioLang: "ger"}
-	es := mk()
-	if enc := Evaluate(ch, es); enc != "copy" {
-		t.Fatalf("copy mode gave %s", enc)
-	}
-	want := []string{"ok", "ok", "warn", "skip", "skip"}
+	a, b, c, d, e, f := entry(1, 60_000), entry(2, 60_000), entry(3, 60_000), entry(4, 60_000), entry(5, 60_000), entry(6, 60_000)
+	a.Media = media("hevc", 1920, 1080, 8, "eng", "ger")
+	b.Media = media("hevc", 1920, 1080, 10, "ger")
+	c.Media = media("hevc", 1280, 720, 8)
+	d.Media, d.Skip = media("h264", 1920, 1080, 8, "ger"), "codec"
+	e.Skip = "other_server"
+	es := []store.PlayoutEntry{a, b, c, d, e, f} // f: its server has not said what is in it
+	Evaluate(es)
+	want := []string{"ok []", "warn [profile]", "warn [resolution no_audio]", "skip [codec]", "skip [other_server]", "ok []"}
 	for i, e := range es {
-		if e.Check.Status != want[i] {
-			t.Errorf("entry %d: %s %v, want %s", i+1, e.Check.Status, e.Check.Reasons, want[i])
+		if got := fmt.Sprint(e.Check.Status, " ", e.Check.Reasons); got != want[i] {
+			t.Errorf("entry %d: %s, want %s", i+1, got, want[i])
 		}
 	}
-	if es[0].Check.AudioIndex != 1 || es[2].Check.AudioIndex != 0 {
+	if es[0].Check.AudioIndex != 0 || es[2].Check.AudioIndex != -1 {
 		t.Errorf("audio tracks %d %d", es[0].Check.AudioIndex, es[2].Check.AudioIndex)
 	}
-	if n := len(Schedule(time.Unix(0, 0), es, time.Unix(0, 0), time.Unix(180, 0), 0)); n != 3 {
-		t.Errorf("schedule should contain the 3 playable files, got %d", n)
+	if n := len(Schedule(time.Unix(0, 0), es, time.Unix(0, 0), time.Unix(240, 0), 0)); n != 4 {
+		t.Errorf("the schedule has the 4 titles that play, got %d", n)
 	}
-	ch.Mode = "auto"
-	es = mk()
-	if enc := Evaluate(ch, es); enc != "transcode:720" || es[3].Check.Status != "warn" {
-		t.Fatalf("auto with an HEVC file: %s, hevc status %s", enc, es[3].Check.Status)
+	if s := Summarize(es); s.OK != 2 || s.Warn != 2 || s.Skip != 2 || s.Reasons["codec"] != 1 {
+		t.Errorf("summary %+v", s)
 	}
 }

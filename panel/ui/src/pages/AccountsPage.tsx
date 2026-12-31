@@ -293,10 +293,10 @@ function AccountDrawer({ account, accounts, onClose }: { account: Admin; account
           {() => (
             <div className="divide-y divide-border rounded-md border border-border">
               {AREAS.map((a) => (
-                <div key={a} className="flex items-center gap-3 px-3 py-2">
-                  <div className="min-w-0 flex-1">
+                <div key={a} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+                  <div className="min-w-44 flex-1">
                     <div className="text-[13px] font-medium text-text">{t(`admin.perm_area_${a}`)}</div>
-                    <div className="truncate text-xs text-muted">{t(`admin.perm_area_${a}_desc`)}</div>
+                    <div className="text-xs text-muted sm:truncate">{t(`admin.perm_area_${a}_desc`)}</div>
                   </div>
                   <Segmented size="sm" value={(perms[a] ?? 'none') as Permission} onChange={(v) => setPerms((p) => ({ ...p, [a]: v }))}
                     options={(['none', 'read', 'write'] as const).map((v) => ({ value: v, label: t(`admin.perm_${v}`) }))} />

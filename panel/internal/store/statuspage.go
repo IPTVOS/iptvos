@@ -289,6 +289,14 @@ func (s *Store) SetMaintenanceBroadcast(ctx context.Context, id int64, set, was 
 	return err
 }
 
+// PassMaintenanceBroadcast: a window ended while another one's message is
+// shown. The one shown puts back what was there before both (was), not the
+// ended window's message (set).
+func (s *Store) PassMaintenanceBroadcast(ctx context.Context, set, was string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE status_maintenance SET broadcast_was = $2 WHERE broadcast_set IS NOT NULL AND broadcast_was = $1`, set, was)
+	return err
+}
+
 // IncidentUpdate is a public update of an incident (status page, feeds).
 type IncidentUpdate struct {
 	ID         int64     `json:"id"`
@@ -339,26 +347,17 @@ func (s *Store) HasLibrary(ctx context.Context) (bool, error) {
 	return ok, err
 }
 
-// EPGSourceAge is an enabled guide source's last read.
-type EPGSourceAge struct {
-	RefreshHours int
-	LastFetched  *time.Time
+// EPGSourceGuide is what an enabled source's guide in use still has.
+type EPGSourceGuide struct {
+	Until     *time.Time // the end of its last programme; nil = not known, or no guide yet
+	LastError string     // of the last import
 }
 
-// EPGFreshness lists the enabled guide sources with their last read.
-func (s *Store) EPGFreshness(ctx context.Context) ([]EPGSourceAge, error) {
-	rows, err := s.pool.Query(ctx, `SELECT refresh_hours, last_fetched_at FROM epg_sources WHERE enabled`)
+// EPGGuides lists the enabled guide sources.
+func (s *Store) EPGGuides(ctx context.Context) ([]EPGSourceGuide, error) {
+	rows, err := s.pool.Query(ctx, `SELECT guide_until + make_interval(mins => time_offset), last_error FROM epg_sources WHERE enabled`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []EPGSourceAge
-	for rows.Next() {
-		var a EPGSourceAge
-		if err := rows.Scan(&a.RefreshHours, &a.LastFetched); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[EPGSourceGuide])
 }

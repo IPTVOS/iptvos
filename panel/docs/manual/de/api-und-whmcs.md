@@ -418,7 +418,7 @@ Betreibers) und Reseller mit Unlimited-Plan zahlen keine Credits.
 | Aktion | Credits |
 |---|---|
 | **Create** | Die Credits des Pakets. Zu wenig: Es wird nichts angelegt, WHMCS meldet die Aktion mit `insufficient_credits` als fehlgeschlagen. |
-| **Renew** | Noch einmal die Credits des Pakets. Zu wenig: Es wird nichts verlängert. |
+| **Renew** | Noch einmal die Credits des Pakets. Bringt die Verlängerung die Line auch auf ein größeres Paket, kommt wie beim Upgrade die Differenz für die Restzeit dazu. Zu wenig: Es wird nichts verlängert. |
 | **Suspend** / **Unsuspend** | Kostenlos. Das Ablaufdatum wird nicht angefasst; wann verlängert wird, entscheidet WHMCS. |
 | **Terminate** | Kostenlos. Credits kommen nur zurück, wenn die Line innerhalb der **Erstattungsfrist für Credits** nach dem Anlegen, Verlängern oder Paketwechsel gelöscht wird (Standard 30 Minuten, siehe [Reseller & Credits](./reseller-und-credits.md#_4-credits)). |
 | **Change Package** – Upgrade | Der Unterschied, anteilig für die Restlaufzeit, aufgerundet auf die nächste 0,1 Credit. Das Ablaufdatum bleibt. |
@@ -438,7 +438,8 @@ aufgerundet auf die nächste 0,1 Credit. Kostet das neue Paket pro Tag weniger, 
 ist kostenlos. Auch eine abgelaufene Line zahlt für einen Wechsel nichts. Im
 Credit-Verlauf heißt die Buchung **Paketwechsel der Line {line}**.
 
-Den Paketwechsel gibt es nur über die API. Testlines und Testpakete können das
+Im Panel wechselst du das Paket mit **Paket wechseln…** ([Lines](./lines.md),
+Abschnitt 6), zum selben Preis. Testlines und Testpakete können das
 Paket nicht wechseln; eine Testline wird zur bezahlten, wenn man sie mit einem
 bezahlten Paket verlängert.
 
@@ -848,7 +849,7 @@ Endpunkte:
 | `packages`, `credits` | `packages:read`, `credits:read` | Die Pakete und der Credit-Stand. |
 | `lines` | `lines:read` / `lines:write` | Lines suchen (über `external_ref` oder `username`), eine Line anlegen. |
 | `lines/{id}` | `lines:read` / `lines:write` | Lesen, löschen. |
-| `lines/{id}/suspend`, `/unsuspend`, `/renew`, `/change-package`, `/password` | `lines:write` | Wie in Abschnitt 6. |
+| `lines/{id}/suspend`, `/unsuspend`, `/renew`, `/change-package`, `/password` | `lines:write` | Wie in Abschnitt 6. `renew` antwortet mit der Line und `charged`, den abgebuchten Credits; eine Line, die nie abläuft, wird mit `line_never_expires` abgelehnt. |
 | `lines/{id}/access` | `lines:read` | Die Zugangsdaten. |
 | `lines/{id}/external-ref` | `lines:write` | Verknüpft eine Line mit einem anderen Service, ohne zu buchen. |
 | `lines/panel-orders` | `lines:read` | Die offenen und bezahlten Bestellungen des Panels auf Lines mit `external_ref` (für den Abgleich). |
@@ -878,7 +879,7 @@ Fehlercodes:
 |---|---|
 | Key und Zugang | `unauthorized`, `key_expired`, `forbidden`, `scope_missing`, `ip_not_allowed`, `api_disabled`, `rate_limited` |
 | Anfrage | `bad_request`, `not_found`, `conflict`, `idempotency_key_invalid`, `idempotency_key_reused`, `idempotency_in_progress` |
-| Lines und Credits | `insufficient_credits`, `package_disabled`, `package_not_allowed`, `delete_lines_off`, `line_banned`, `username_taken`, `mac_taken`, `external_ref_taken`, `trials_off`, `trial_limit`, `plan_overdue`, `plan_line_limit` |
+| Lines und Credits | `insufficient_credits`, `package_disabled`, `package_not_allowed`, `delete_lines_off`, `line_banned`, `line_never_expires`, `username_taken`, `mac_taken`, `external_ref_taken`, `trials_off`, `trial_limit`, `plan_overdue`, `plan_line_limit` |
 | Reseller | `account_exists`, `create_resellers_off`, `group_not_allowed`, `group_not_found`, `email_disabled` (kein Passwort und das Panel verschickt keine E-Mails), `invalid_amount`, `price_too_low`, `lines_paused_by_team` |
 | Panel | `internal_error`, `public_url_missing` (keine PUBLIC_URL für den Anmeldelink von `sso`), `stream_server_unavailable` |
 

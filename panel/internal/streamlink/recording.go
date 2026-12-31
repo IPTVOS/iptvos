@@ -32,6 +32,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/alert"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
 )
 
 // recordProtocol is the first agent protocol that records on Main's word
@@ -212,7 +213,9 @@ func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 	minutes = max(1, min(minutes, 24*60))
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.chanInfo[chanID(ch)].Rec.Days <= 0 {
+	// a channel whose providers are all disabled does not run, but what was
+	// recorded of it plays (the caller checked its catch-up days)
+	if e.chanInfo[chanID(ch)].Rec.Days <= 0 && !e.providerOff(ch) {
 		return "", false, ErrNoServer
 	}
 	from := start.UnixMilli()
@@ -222,15 +225,17 @@ func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 	}
 	var lb uint32
 	var tok string
+	var old []sessionRef
 	if only == e.recordServer(chanID(ch), now) {
 		var limited bool
-		if lb, tok, limited, err = e.issue(lineID, maxConn, ip, ch, only, now, true); limited || err != nil {
+		if lb, tok, old, limited, err = e.issue(lineID, maxConn, ip, ch, only, now, true); limited || err != nil {
 			return "", limited, err
 		}
 	} else { // a server that no longer records (or carries) the channel: its archive only
 		addr = addr.Unmap()
 		e.pruneTokens(now)
-		if e.overLimit(uint64(lineID), addr, ch, maxConn, now) {
+		var limited bool
+		if limited, old = e.overLimit(uint64(lineID), addr, ch, maxConn, now); limited {
 			return "", true, nil
 		}
 		lb, tok = only, e.sign(uint64(lineID), ch, only, addr, now, true)
@@ -242,6 +247,9 @@ func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 	base, ok := e.playBase(ctx, lb, e.viewerOf(lineID, addr.Unmap(), hls), now)
 	if !ok {
 		return "", false, ErrNoServer
+	}
+	if !playscheme.IsProbe(ctx) {
+		e.replaceSessions(old, now)
 	}
 	// the user and password in the path are not used with a token
 	return base + "/timeshift/-/-/" + strconv.Itoa(minutes) + "/" +
@@ -437,7 +445,7 @@ func (e *Engine) recordTick(now time.Time) {
 	// recorded channels without a server that can record them (offline,
 	// an agent before protocol 5); for a delayed one the viewers' fallback
 	for ch, info := range e.chanInfo {
-		if info.Rec.Days <= 0 {
+		if info.Rec.Days <= 0 || len(e.chanSrc[ch]) == 0 { // its providers are disabled: it is not to run
 			continue
 		}
 		state := ""

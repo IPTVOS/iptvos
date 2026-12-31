@@ -3,6 +3,7 @@ package streamlink
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,7 +40,9 @@ type LiveSession struct {
 	UserAgent  string
 	Preview    bool // a staff preview (PreviewLine), not a line's viewer
 
-	vod uint64 // the VOD title number (0: live)
+	vod  uint64 // the VOD title number (0: live)
+	peer string
+	idle bool
 }
 
 // kickHold is how long a kicked session stays out of the list while its
@@ -60,6 +63,11 @@ func (e *Engine) Sessions() []LiveSession {
 		}
 	}
 	e.vod.mu.Unlock()
+	for i := range out {
+		if out[i].ItemID == 0 && out[i].EpisodeID != 0 {
+			out[i].ItemID = e.seriesOf(out[i].vod)
+		}
+	}
 	return out
 }
 
@@ -77,7 +85,7 @@ func (e *Engine) sessions(now time.Time) []LiveSession {
 				continue
 			}
 			ls := LiveSession{Server: id, ServerName: name, Session: s.Session, Line: int64(s.Line), IP: s.IP, Started: s.Started,
-				Bytes: s.Bytes, UserAgent: s.UserAgent, Preview: s.Line == PreviewLine}
+				Bytes: s.Bytes, UserAgent: s.UserAgent, Preview: s.Line == PreviewLine, peer: s.Peer, idle: s.Idle}
 			if s.Channel&uplink.VODChannel(0) != 0 {
 				ls.vod = s.Channel &^ uplink.VODChannel(0)
 				switch n := int64(ls.vod); {
@@ -137,15 +145,35 @@ func (e *Engine) Kick(server uint32, session string) error {
 	return nil
 }
 
+// EndLine ends a line's sessions on every server now; it may play again with
+// a new token.
+func (e *Engine) EndLine(line int64) {
+	e.revoke(map[uint64]time.Time{uint64(line): time.Now()})
+}
+
 // LineConnections counts each line's sessions on the servers (live and
 // VOD): what the line uses of its connections.
 func (e *Engine) LineConnections() map[int64]int {
 	out := map[int64]int{}
-	for _, s := range e.Sessions() {
+	titles := map[screen]*screenUse{}
+	for _, s := range e.sessions(time.Now()) {
 		if s.Preview {
 			continue
 		}
-		out[s.Line]++
+		if s.vod == 0 {
+			out[s.Line]++
+			continue
+		}
+		k := screen{line: uint64(s.Line), ch: s.vod, ip: s.IP, peer: s.peer} // one connection however often its player opened it
+		if titles[k] == nil {
+			titles[k] = &screenUse{screen: k}
+		}
+		if !s.idle {
+			titles[k].active++
+		}
+	}
+	for k, u := range titles {
+		out[int64(k.line)] += u.connections()
 	}
 	return out
 }
@@ -170,6 +198,19 @@ type ChannelLive struct {
 	// Quality: what the servers' meters see in its output (protocol 16,
 	// #131), merged: a problem one server sees counts.
 	Quality uplink.ChannelQuality
+}
+
+// ServersUp tells whether a stream server is connected and reports.
+func (e *Engine) ServersUp() bool {
+	now := time.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, l := range e.live {
+		if l.connected && !l.repAt.IsZero() && now.Sub(l.repAt) <= reportFresh {
+			return true
+		}
+	}
+	return false
 }
 
 // LiveChannels is every channel some fresh report shows started, by its
@@ -352,8 +393,9 @@ func (e *Engine) StartChannel(ctx context.Context, id int64, wait bool) store.St
 	now := time.Now()
 	e.mu.Lock()
 	_, target := e.carriers(key, now)
+	off := e.providerOff(id)
 	e.mu.Unlock()
-	if target == 0 { // not in the servers' list yet (a new channel, or just un-stopped): send it now
+	if target == 0 || off { // not in the servers' list yet (a new channel, just un-stopped, its provider enabled): send it now
 		e.mu.Lock()
 		e.dirty = true
 		e.mu.Unlock()
@@ -362,17 +404,27 @@ func (e *Engine) StartChannel(ctx context.Context, id int64, wait bool) store.St
 		for target == 0 && time.Now().Before(deadline) && ctx.Err() == nil {
 			time.Sleep(100 * time.Millisecond)
 			e.mu.Lock()
+			if e.providerOff(id) { // no server will ever carry it
+				e.mu.Unlock()
+				break
+			}
 			_, target = e.carriers(key, time.Now())
 			e.mu.Unlock()
 		}
 	}
 	e.mu.Lock()
+	if off = e.providerOff(id); off {
+		target = 0
+	}
 	name := e.servers[target].Name
 	e.mu.Unlock()
 	a := store.StartAttempt{StreamID: id, Server: int(target), ServerName: name, At: now, Since: now}
 	if target == 0 {
 		a.Reason = store.StartNoServer
-		e.noteStart(startEvent{stream: id, reason: store.StartNoServer, at: now})
+		if off {
+			a.Reason = store.StartProviderOff
+		}
+		e.noteStart(startEvent{stream: id, reason: a.Reason, at: now})
 		return a
 	}
 	if err := e.control(target, key, uplink.ControlStart); err != nil {
@@ -384,6 +436,12 @@ func (e *Engine) StartChannel(ctx context.Context, id int64, wait bool) store.St
 		return a
 	}
 	return e.waitStart(ctx, id, target, now, a)
+}
+
+// providerOff: every source of channel id is a disabled provider's
+// (e.mu held).
+func (e *Engine) providerOff(id int64) bool {
+	return slices.ContainsFunc(e.provOff, func(c ChannelRef) bool { return c.ID == id })
 }
 
 // waitStart waits for the outcome of a start the report tracker sees on
@@ -493,6 +551,10 @@ func (e *Engine) StopChannels(ctx context.Context, ids []int64) int {
 	}
 	return n
 }
+
+// Refresh sends the servers the channels as the database has them now, not
+// on the next tick.
+func (e *Engine) Refresh(ctx context.Context) { e.rebuild(ctx) }
 
 // rebuild builds the channel list and sends the routes now
 // (a stop or a start after one: not on the next tick).

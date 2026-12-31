@@ -9,6 +9,17 @@ export function fmtMoney(cents: number, currency: string, lang: string): string 
   }
 }
 
+/** Sums of several currencies: "€30.00 · $12.00" ("" for none); they cannot be added up. */
+export interface MoneySum { currency: string; cents: number }
+export const fmtMoneySums = (sums: MoneySum[], lang: string): string => sums.map((s) => fmtMoney(s.cents, s.currency, lang)).join(' · ');
+
+/** Adds lists of sums per currency, the largest first. */
+export function addMoneySums(lists: MoneySum[][]): MoneySum[] {
+  const by = new Map<string, number>();
+  for (const s of lists.flat()) by.set(s.currency, (by.get(s.currency) ?? 0) + s.cents);
+  return [...by].map(([currency, cents]) => ({ currency, cents })).sort((a, b) => b.cents - a.cents);
+}
+
 /** Parses "12,50" or "12.50" into cents (NaN when invalid). */
 export function parseMoney(s: string): number {
   const t = s.trim().replace(/\s/g, '').replace(',', '.');

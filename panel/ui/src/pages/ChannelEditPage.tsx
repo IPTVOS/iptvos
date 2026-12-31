@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, Antenna, CalendarClock, Pencil, ArrowDown, ArrowLeft, ArrowUp, ArrowUpToLine, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Copy, ExternalLink, Film, Fingerprint,
-  Gauge, History, Image, ImageOff, Images, Info, LoaderCircle, Monitor, Play, Plus, Radar, Radio, RotateCw, Server, Square, Trash2, Video, Volume2, X, Zap,
+  Activity, Antenna, CalendarClock, Pencil, ArrowDown, ArrowLeft, ArrowUp, ArrowUpToLine, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
+  CircleCheck, Copy, Film, Fingerprint, Gauge, History, Image, ImageOff, Images, Info, Monitor, Play, Plus, Radar, Radio, RotateCw, Server, Square,
+  Trash2, Video, Volume2, X,
 } from 'lucide-react';
 import { FingerprintModal } from './Fingerprint';
 import { api } from '../lib/api';
@@ -18,25 +19,29 @@ import {
 } from '../lib/queries';
 import type { ChannelOptions, ProbeResult, RestartSchedule, Stream, StreamDelivery, StreamLive } from '../lib/types';
 import { DEFAULT_CHANNEL_OPTIONS } from '../lib/types';
-import { ChannelAdvanced, recordable } from './ChannelAdvanced';
+import { ARCHIVE_DAYS, ChannelAdvanced, recordable } from './ChannelAdvanced';
 import {
   Alert, Badge, Button, buttonClass, InfoTip, Card, CardBody, CardHeader, EmptyState, Field, Input, NumberInput, MultiSelect, Segmented, Select, Skeleton, Switch, Textarea, cn,
   useConfirm, useDeleteAction, useToast, type MultiOption, FormBar, PageTopBar,
 } from '../components/ui';
-import { Logo, isCreated, qualityOf } from './ChannelsPage';
+import { Logo, isCreated } from './ChannelsPage';
 import { LogoPicker } from './LogoPicker';
 import { ProviderStreamPicker, type PickerSlot } from './ProviderStreamPicker';
 import { EPGPanel } from './EPGPicker';
 import { NowPlaying, fmtDur } from './playout/PlayoutPage';
 import { useStreamHealth } from '../lib/queries';
 import { LiveRows, PreviewDrawer, codecLabel, codecName } from './StreamPreview';
-import { healthOf } from './StreamHealth';
+import { ChannelStatusBadge } from './ChannelStatusBadge';
+import { useEngineStates } from './EngineDashboard';
+import { channelStatus, qualityOf, runsAlways, viewersOf, type ChannelFacts } from '../lib/channelStatus';
+import { reasonKey } from '../lib/engineStatus';
 import { StartHistory, failedStarts, startReason, startServer, useStartOutcome, type ControlResult } from './StartReasons';
 import { NameHistory } from './TitleSync';
 import { normalizeRestart } from './StreamRestart';
 import { ChannelStreams, newestTracks } from './ChannelStreams';
 import { ChannelEngineServers, type ServersHandle } from './ChannelEngineServers';
 import { ServerPicker, usePickableServers } from './ServerPicker';
+import { foldIn, headersFor, playsOn, type SourceHeaders, type SourceRow } from '../lib/channelForm';
 import { MinuteDelayFields, RecordServer2, maxDelay, saveChannelDelay, useChannelDelay, type ChannelDelay } from './ChannelMinuteDelay';
 
 export const slugify = (s: string) =>
@@ -91,10 +96,6 @@ const parseHeaderLines = (text: string) => {
   return out;
 };
 
-/** One row of the sources table: row 0 is the main source, the rest are backups. hlsMax: the highest HLS
- *  variant the 2.0 stream servers take from a master playlist, in kbit/s (0 = the highest). */
-interface SourceRow { url: string; providerId: number; hlsMax: number }
-
 /** An HLS playlist by its URL (the field for the variant's bandwidth shows on such rows). */
 const isHLSURL = (u: string) => /^https?:\/\/[^?#]*\.m3u8([?#]|$)/i.test(u.trim());
 /** bits/s from the API ↔ kbit/s in the form. */
@@ -116,7 +117,6 @@ const STARTING_MS = 60_000;
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 type SectionKey = 'sources' | 'details' | 'servers' | 'encoding' | 'advanced' | 'epg' | 'catchup' | 'logo';
-type Status = 'online' | 'starting' | 'down' | 'problem' | 'ready' | 'stopped' | 'disabled';
 
 /** Channel editor on its own page: /channels/new and /channels/:id. */
 export function ChannelEditPage() {
@@ -171,49 +171,59 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
   const [more, setMore] = useState<boolean | null>(null); // Details › More: slug, type, sort order, notes (open on a new channel)
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((s) => ({ ...s, [k]: v }));
 
-  // Direct bouquet memberships arrive separately; fold them into both snapshots.
-  useEffect(() => {
-    if (!bouquets.data) return;
-    const direct = bouquets.data.filter((b) => b.direct).map((b) => b.id);
-    setInitial((s) => ({ ...s, bouquetIds: direct }));
-    setF((s) => ({ ...s, bouquetIds: direct }));
-  }, [bouquets.data]);
+  // What arrives separately, first or again (a refetch): into the snapshot, and into the fields nobody edited.
+  const loaded = useRef(initial);
+  loaded.current = initial;
+  const arrive = useCallback((part: Partial<Form>) => {
+    const was = loaded.current;
+    setF((s) => foldIn(s, was, part));
+    setInitial((s) => ({ ...s, ...part }));
+  }, []);
+
+  useEffect(() => { // direct bouquet memberships
+    if (bouquets.data) arrive({ bouquetIds: bouquets.data.filter((b) => b.direct).map((b) => b.id) });
+  }, [bouquets.data, arrive]);
 
   // The Minute Delay (2.0 engine) arrives separately too.
   const delay = useChannelDelay(stream?.id ?? null);
   useEffect(() => {
     if (!delay) return;
-    const d: ChannelDelay = { minute_delay: delay.minute_delay, delay_fallback: delay.delay_fallback };
-    setInitial((s) => ({ ...s, delay: d }));
-    setF((s) => ({ ...s, delay: d }));
-  }, [delay]);
+    arrive({ delay: { minute_delay: delay.minute_delay, delay_fallback: delay.delay_fallback } });
+  }, [delay, arrive]);
 
   useEffect(() => {
-    if (!sources.data) return;
-    const list = sources.data.map((s) => ({ url: s.source_url, providerId: s.provider_id ?? 0, hlsMax: toKbps(s.hls_max_bandwidth) }));
-    setInitial((s) => ({ ...s, backups: list }));
-    setF((s) => ({ ...s, backups: list }));
-  }, [sources.data]);
+    if (sources.data) arrive({ backups: sources.data.map((s) => ({ url: s.source_url, providerId: s.provider_id ?? 0, hlsMax: toKbps(s.hls_max_bandwidth) })) });
+  }, [sources.data, arrive]);
 
   // ---- the sources table: row 0 = main source, rows 1…n = backups ----
   const isPlayout = f.source.startsWith('playout:');
   const playoutCh = usePlayout(isPlayout && stream ? stream.id : null).data?.channel;
   const rows = useMemo<SourceRow[]>(() => [{ url: f.source, providerId: f.providerId, hlsMax: f.hlsMax }, ...f.backups], [f.source, f.providerId, f.hlsMax, f.backups]);
   const setRows = (list: SourceRow[]) => setF((s) => ({ ...s, source: list[0]?.url ?? '', providerId: list[0]?.providerId ?? 0, hlsMax: list[0]?.hlsMax ?? 0, backups: list.slice(1) }));
+  // The user agent, referer and extra headers are the main source's: another row that takes its place brings its
+  // own (from its playlist entry, or from when it was the main source), never the old one's.
+  const headersOf = useRef(new Map<string, SourceHeaders>());
+  const newMain = (url: string, known?: Partial<SourceHeaders>) => {
+    const u = url.trim(), old = f.source.trim();
+    if (u === old) return;
+    if (old) headersOf.current.set(old, f.headers);
+    set('headers', headersFor(u, { url: old, headers: f.headers }, known ?? headersOf.current.get(u)));
+  };
+  const orderRows = (list: SourceRow[]) => { newMain(list[0].url); setRows(list); };
   const setRow = (i: number, patch: Partial<SourceRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const moveRow = (i: number, d: number) => {
     const l = [...rows];
     [l[i], l[i + d]] = [l[i + d], l[i]];
-    setRows(l);
+    orderRows(l);
   };
   // Make primary: the row moves to the top, the old main source becomes the first backup.
-  const makePrimary = (i: number) => setRows([rows[i], ...rows.filter((_, j) => j !== i)]);
-  const removeRow = (i: number) => setRows(rows.length === 1 ? [{ url: '', providerId: 0, hlsMax: 0 }] : rows.filter((_, j) => j !== i));
+  const makePrimary = (i: number) => orderRows([rows[i], ...rows.filter((_, j) => j !== i)]);
+  const removeRow = (i: number) => orderRows(rows.length === 1 ? [{ url: '', providerId: 0, hlsMax: 0 }] : rows.filter((_, j) => j !== i));
   const addRow = () => rows.length < 11 && setRows([...rows, { url: '', providerId: f.providerId, hlsMax: 0 }]);
   // Picks from the provider catalogs only change the form; Save persists them.
-  const pickSource = (url: string, providerId: number) => {
+  const pickSource = (url: string, providerId: number, headers: Partial<SourceHeaders>) => {
     if (typeof picker === 'number') setF((s) => ({ ...s, backups: s.backups.map((b, j) => (j === picker ? { ...b, url, providerId } : b)) }));
-    else setF((s) => ({ ...s, source: url, providerId }));
+    else { newMain(url, headers); setF((s) => ({ ...s, source: url, providerId })); }
   };
   const pickBackup = (url: string, providerId: number) => setF((s) => (
     s.backups.length >= 10 || s.backups.some((b) => b.url.trim() === url) || s.source.trim() === url ? s : { ...s, backups: [...s.backups, { url, providerId, hlsMax: 0 }] }
@@ -250,13 +260,11 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     return () => clearInterval(id);
   }, [startingAt]);
   const healthRec = stream ? health.data?.records.get(stream.id) : undefined;
-  const status: Status = !stream ? 'ready'
-    : !stream.enabled ? 'disabled'
-    : stream.stopped_at ? 'stopped'
-    : live?.online ? 'online'
-    : startingAt && Date.now() - startingAt < STARTING_MS ? 'starting'
-    : stream.archive_days > 0 ? 'down' // recorded (catch-up): runs all the time
-    : ['failing', 'dead', 'unstable'].includes(healthOf(health.data, stream.id)) ? 'problem' : 'ready';
+  const engine = useEngineStates(stream?.stream_type === 'live').data?.channels;
+  const facts: ChannelFacts = { engine: stream && engine?.[stream.id], known: !!engine, live, health: health.data, starting: !!startingAt && Date.now() - startingAt < STARTING_MS };
+  const status = stream ? channelStatus(stream, facts) : 'ready';
+  const viewers = viewersOf(facts);
+  const downReason = status === 'down' ? reasonKey(facts.engine?.reason) : '';
   const quality = qualityOf(live, health.data, stream?.id);
 
   const serverNames = useMemo(() => new Map<number, string>(), []); // the stream servers' starts and tracks carry their names
@@ -288,13 +296,13 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     onError: (e) => toast((e as Error).message, 'error'),
   });
   const stopStream = async () => {
-    const n = live?.viewers ?? 0;
+    const n = viewers;
     if (n > 0 && !(await confirm({ title: t('admin.ctl_stop_title', { name: stream!.name }), description: t(stream!.archive_days > 0 ? 'admin.ctl_stop_desc_always' : 'admin.ctl_stop_desc', { n }),
       confirmLabel: t('admin.ctl_stop'), cancelLabel: t('admin.cancel'), danger: true }))) return;
     control.mutate('stop');
   };
   const restartStream = async () => {
-    const n = live?.viewers ?? 0;
+    const n = viewers;
     if (n > 0 && !(await confirm({ title: t('admin.ctl_restart_title', { name: stream!.name }), description: t('admin.ctl_restart_desc', { n }),
       confirmLabel: t('admin.ctl_restart'), cancelLabel: t('admin.cancel'), danger: true }))) return;
     control.mutate('restart');
@@ -333,7 +341,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
   // Working first, then by resolution and bitrate; the best row becomes the main source.
   const sortByQuality = () => {
     const score = (r: SourceRow) => { const p = resultOf(r.url); return !p ? -2 : !p.ok ? -1 : (p.height ?? 0) * 1e6 + (p.bitrate_kbps ?? 0); };
-    setRows(rows.map((r, i) => ({ r, i, s: score(r) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.r));
+    orderRows(rows.map((r, i) => ({ r, i, s: score(r) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.r));
   };
 
   const provider = providers.data?.find((p) => p.id === f.providerId);
@@ -383,11 +391,13 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     setServersMissing(needServers);
     if (needServers) { jump('servers'); return; }
 
-    // what restarts the running channel on the 2.0 servers: a change of its sources always, one of its
+    // what restarts the running channel on the 2.0 servers: a change of the source it plays, one of its
     // stream settings with Restart on edit (not the SID, recording, the restart time); ask when viewers watch
     const streamOpts = (o: ChannelOptions) => ({ ...o, custom_sid: '', allow_recording: true, auto_restart: false, auto_restart_time: '', restart_on_edit: false });
-    const restarts = f.source.trim() !== initial.source.trim() || !same(f.backups, initial.backups) || !same(f.headers, initial.headers) ||
-      f.hlsMax !== initial.hlsMax || (f.opts.restart_on_edit && !same(streamOpts(f.opts), streamOpts(initial.opts)));
+    const sourcesOf = (x: Form) => [{ url: x.source, providerId: x.providerId, hlsMax: x.hlsMax }, ...x.backups];
+    const direct = f.opts.direct_source || f.opts.direct_stream;
+    const restarts = !playsOn(sourcesOf(initial), sourcesOf(f), live?.source ?? 0, direct) ||
+      (f.opts.restart_on_edit && !same(streamOpts(f.opts), streamOpts(initial.opts)));
     const watching = live?.online ? live.viewers : 0;
     if (edit && restarts && watching > 0 && !(await confirm({
       title: t('admin.adv_restart_confirm_title', { name: stream!.name }), description: t('admin.adv_restart_confirm_desc', { n: watching }),
@@ -406,7 +416,13 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     if (f.hlsMax !== initial.hlsMax) encBody.source_hls_max_bandwidth = f.hlsMax * 1000;
     if (f.type === 'live' && !same(f.opts, initial.opts)) encBody.engine_options = { ...f.opts, custom_sid: f.opts.custom_sid.trim() };
     const afterChanged = encChanged || !same(f.headers, initial.headers) || f.hlsMax !== initial.hlsMax || encBody.engine_options !== undefined;
-    if (edit) { body.enabled = f.enabled; if (afterChanged) Object.assign(body, encBody); }
+    const backups = f.backups.map((b) => ({ source_url: b.url.trim(), provider_id: b.providerId || null, hls_max_bandwidth: b.hlsMax ? b.hlsMax * 1000 : null }));
+    const backupsChanged = !same(f.backups, initial.backups);
+    if (edit) {
+      body.enabled = f.enabled;
+      if (afterChanged) Object.assign(body, encBody);
+      if (backupsChanged) body.backup_sources = backups; // in one step with the main source: a row that moved is never missing
+    }
     else {
       body.stream_slug = f.slug;
       if (f.type === 'live' && newServers.length > 0) body.server_ids = newServers;
@@ -418,9 +434,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
         savedId = saved.id;
         if (!edit && afterChanged) await save.mutateAsync({ id: saved.id, body: encBody }); // creation takes no encoding fields / headers
         if (!same(f.bouquetIds, initial.bouquetIds)) await saveBouquets.mutateAsync({ id: saved.id, bouquetIds: f.bouquetIds });
-        if (!same(f.backups, initial.backups)) {
-          await saveSources.mutateAsync({ id: saved.id, sources: f.backups.map((b) => ({ source_url: b.url.trim(), provider_id: b.providerId || null, hls_max_bandwidth: b.hlsMax ? b.hlsMax * 1000 : null })) });
-        }
+        if (!edit && backupsChanged) await saveSources.mutateAsync({ id: saved.id, sources: backups });
         // last, after the catch-up days (the delay must be shorter): also when fewer days cut it
         if (f.delay && f.archiveDays > 0 && (!same(f.delay, initial.delay) || f.delay.minute_delay > maxDelay(f.archiveDays))) {
           try {
@@ -501,14 +515,14 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
           <div className="min-w-0 flex-1 basis-40">
             <div className="flex min-w-0 items-center gap-2">
               <h1 className="truncate text-base leading-6 font-semibold text-text">{edit ? stream!.name : t('admin.new_stream')}</h1>
-              {edit && <StatusBadge status={status} t={t} />}
+              {edit && <ChannelStatusBadge status={status} dead={healthRec?.status === 'dead'} />}
               {edit && live?.online && live.source > 0 && <Badge tone="warning">{t('admin.backup_badge', { n: live.source })}</Badge>}
             </div>
             {edit && (
               <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
                 <code>{stream!.stream_slug}</code>
                 <span>{t('admin.col_id')} {stream!.id}</span>
-                {live?.online && <span className="tabular">{live.viewers} {t('admin.col_viewers').toLowerCase()}</span>}
+                {live?.online && <span className="tabular">{viewers} {t('admin.col_viewers').toLowerCase()}</span>}
                 {stream!.is_adult && <Badge tone="danger">18+</Badge>}
               </div>
             )}
@@ -524,7 +538,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
               ? <Button size="sm" icon={<Square />} loading={control.isPending && control.variables === 'stop'} onClick={stopStream}>{t('admin.ctl_stop')}</Button>
               : <Button size="sm" icon={<Play />} loading={control.isPending && control.variables === 'start'} disabled={status === 'starting'} onClick={() => control.mutate('start')}
                   title={stream!.archive_days > 0 ? undefined : t('admin.ctl_test_hint')}>{t(stream!.archive_days > 0 ? 'admin.ctl_start' : 'admin.ctl_test')}</Button>)}
-            {canControl && (status === 'online' || stream!.archive_days > 0) && (
+            {canControl && (status === 'online' || status === 'down' || runsAlways(stream!)) && (
               <Button size="icon-sm" icon={<RotateCw />} loading={control.isPending && control.variables === 'restart'} onClick={restartStream} aria-label={t('admin.ctl_restart')} title={t('admin.ctl_restart')} />
             )}
             {edit && stream!.stream_type === 'live' && <Button size="sm" icon={<Play />} onClick={() => setPreviewOpen(true)}>{t('admin.preview')}</Button>}
@@ -596,17 +610,6 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
               {edit && <Switch checked={f.enabled} onChange={(v) => set('enabled', v)} disabled={!canWrite} label={t('admin.f_enabled')} description={t('admin.enabled_desc')} />}
               {edit && <span className="flex items-center gap-1.5 text-xs text-muted">{f.type === 'vod' ? <Film className="size-3.5" /> : <Radio className="size-3.5" />}{t(f.type === 'vod' ? 'admin.type_vod' : 'admin.type_channel')}</span>}
               {edit && stream!.is_adult && <span className="flex items-center gap-1.5 text-xs text-muted"><Badge tone="danger">18+</Badge>{t('admin.ed_adult')}</span>}
-              {f.type === 'vod' && (
-                // a VOD stream: direct (the player gets the source itself) or through the server on demand
-                <span className="flex flex-wrap items-center gap-2" role="group" aria-label={t('admin.vod_mode')}>
-                  <span className="text-[13px] font-medium text-text-2">{t('admin.vod_mode')}</span>
-                  <Segmented<'direct' | 'proxy'> size="sm" value={f.delivery.direct ? 'direct' : 'proxy'} onChange={(v) => canWrite && set('delivery', { ...f.delivery, direct: v === 'direct' })} options={[
-                    { value: 'direct', label: <><ExternalLink className="size-3.5" />{t('admin.vod_direct')}</> },
-                    { value: 'proxy', label: <><Zap className="size-3.5" />{t('admin.vod_proxy')}</> },
-                  ]} />
-                  <span className="basis-full text-xs text-muted">{t(f.delivery.direct ? 'admin.vod_direct_help' : 'admin.vod_proxy_help')}</span>
-                </span>
-              )}
               <button type="button" className="ml-auto inline-flex items-center gap-1.5 text-[13px] font-medium text-text-2 hover:text-text" aria-expanded={moreOpen}
                 aria-controls={moreOpen ? 'ed-more' : undefined} onClick={() => setMore(!moreOpen)}>
                 {moreOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}{t('admin.ed_more')}
@@ -718,8 +721,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
               <CardHeader icon={<Activity />} title={t('admin.col_status')} actions={stream!.enabled ? <Button size="sm" variant="ghost" icon={<Fingerprint />} onClick={() => setFpOpen(true)}>{t('admin.fp_short')}</Button> : undefined} />
               <CardBody className="space-y-4">
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-                  <Row label={t('admin.col_status')}><StatusBadge status={status} t={t} /></Row>
-                  <Row label={t('admin.col_viewers')}>{live?.viewers ?? 0}</Row>
+                  <Row label={t('admin.col_status')}><ChannelStatusBadge status={status} dead={healthRec?.status === 'dead'} /></Row>
+                  <Row label={t('admin.col_viewers')}>{viewers}</Row>
                   {live?.online && live.since && <Row label={t('admin.since')}>{fmtRelative(live.since, lang)}</Row>}
                   <LiveRows live={liveData.data} />
                   {live?.online && <Row label={t('admin.traffic')}>↓ {fmtBytes(live.bytes_in)} · ↑ {fmtBytes(live.bytes_out)}</Row>}
@@ -736,7 +739,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                   {health.data && (health.data.recent.get(stream!.id) ?? 0) > 0 && (
                     <Row label={t('admin.ed_dropouts')}><Badge tone={(health.data.recent.get(stream!.id) ?? 0) >= health.data.threshold ? 'warning' : 'neutral'}>{t('admin.st_dropouts', { n: health.data.recent.get(stream!.id) ?? 0, h: health.data.hours })}</Badge></Row>
                   )}
-                  {status === 'down' && !healthRec?.last_error && fails.length === 0 && <p className="col-span-2 text-xs text-text-2">{t('admin.ed_down_no_report')}</p>}
+                  {downReason && <Row label={t('admin.ed_down_reason')}><span className="text-danger">{t(downReason)}</span></Row>}
+                  {status === 'down' && !downReason && !healthRec?.last_error && fails.length === 0 && <p className="col-span-2 text-xs text-text-2">{t('admin.ed_down_no_report')}</p>}
                   {fails.map((a) => (
                     <Row key={a.server} label={t('admin.ed_last_start', { server: startServer(a.server, t, serverNames, a.server_name) })}>
                       <span className="break-words text-danger">{startReason(a, t)}</span><span className="text-muted"> · {fmtRelative(a.at, lang)}</span>
@@ -815,7 +819,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                     <Select value={f.archiveDays} disabled={!canWrite || !recordable(f.opts)} title={recordable(f.opts) ? undefined : t('admin.adv_catchup_off')}
                       onChange={(e) => set('archiveDays', Number(e.target.value))} className="w-36!" aria-label={t('admin.archive_days')}>
                       <option value={0}>{t('admin.archive_off')}</option>
-                      {[1, 2, 3, 5, 7, 14, 30].map((d) => <option key={d} value={d}>{t('admin.archive_n_days', { n: d })}</option>)}
+                      {ARCHIVE_DAYS.map((d) => <option key={d} value={d}>{t('admin.archive_n_days', { n: d })}</option>)}
                     </Select>
                   } />
                 {!recordable(f.opts) && <CardBody><p className="text-[13px] text-muted">{t('admin.adv_catchup_off')}</p></CardBody>}
@@ -990,18 +994,6 @@ function StreamInfo({ res, live, scanning, active }: { res?: ProbeResult; live?:
 }
 
 // ---- small pieces -----------------------------------------------------------------------------
-
-function StatusBadge({ status, t }: { status: Status; t: (k: string) => string }) {
-  switch (status) {
-    case 'online': return <Badge tone="success" dot pulse>{t('admin.online')}</Badge>;
-    case 'starting': return <Badge tone="neutral"><LoaderCircle className="size-3 animate-spin" />{t('admin.ctl_starting')}</Badge>;
-    case 'down': return <Badge tone="danger" dot>{t('admin.st_down')}</Badge>;
-    case 'problem': return <Badge tone="warning" dot>{t('admin.st_source_problem')}</Badge>;
-    case 'stopped': return <span title={t('admin.st_stopped_hint')}><Badge tone="warning">{t('admin.st_stopped')}</Badge></span>;
-    case 'disabled': return <Badge tone="neutral">{t('admin.disabled_flag')}</Badge>;
-    default: return <Badge tone="info" dot>{t('admin.st_ready')}</Badge>;
-  }
-}
 
 /** A section with an anchor id and scroll margin for the sticky bars. */
 function Section({ id, children }: { id: SectionKey; children: ReactNode }) {

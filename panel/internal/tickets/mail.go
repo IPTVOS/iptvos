@@ -1,6 +1,7 @@
 package tickets
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/mail"
@@ -162,7 +163,7 @@ func (s *Service) send(ctx context.Context, t *store.Ticket, m store.TicketMessa
 	msg.InReplyTo = s.st.LastTicketEmail(ctx, t.ID)
 	if err := s.mail.Send(ctx, msg); err != nil {
 		s.log.Warn("log.ticket_mail_failed", "ticket", strconv.FormatInt(t.ID, 10), "error", err.Error())
-		_ = s.st.AddTicketEvent(ctx, t.ID, nil, "", "mail_failed", map[string]any{"to": to, "error": err.Error()})
+		_ = s.st.AddTicketEvent(ctx, t.ID, nil, "", "mail_failed", map[string]any{"to": to, "reason": cmp.Or(mailer.Problem(err), "other")})
 		return
 	}
 	if m.ID != 0 {

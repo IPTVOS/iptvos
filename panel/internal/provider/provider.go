@@ -50,6 +50,7 @@ type Service struct {
 	mu       sync.Mutex
 	lists    map[int64]*Playlist
 	fetching map[int64]*sync.Mutex
+	short    map[int64]shortList // guarded by mu
 
 	notify *notify.Service
 }
@@ -61,7 +62,7 @@ func (s *Service) SetNotifier(n *notify.Service) {
 
 func New(st *store.Store, box *secure.Box, c *cache.Cache, log *i18n.Logger) *Service {
 	return &Service{Gate: newGate(st, box, c), st: st, box: box, c: c, log: log,
-		lists: map[int64]*Playlist{}, fetching: map[int64]*sync.Mutex{}}
+		lists: map[int64]*Playlist{}, fetching: map[int64]*sync.Mutex{}, short: map[int64]shortList{}}
 }
 
 func (s *Service) Seal(plain string) string {
@@ -136,6 +137,9 @@ func (s *Service) Playlist(ctx context.Context, p *store.Provider, force bool) (
 	}
 	parsed, err := m3u.Fetch(ctx, conn.URL, m3u.FetchOptions{UserAgent: conn.UserAgent, Proxy: conn.Proxy})
 	entries := parsed.Entries
+	if err == nil && len(entries) == 0 {
+		err = errors.New("the playlist has no entries") // a provider in trouble answers so: nothing is known to be gone
+	}
 	if err != nil {
 		msg := scrubURL(err.Error(), conn.URL)
 		_ = s.st.ProviderFetched(ctx, p.ID, store.EntryCounts{}, msg)
@@ -178,7 +182,8 @@ func (s *Service) Forget(id int64) {
 
 // Check probes one URL using the provider's access data, only when a
 // connection is free, one check at a time and with a short pause between
-// checks. p may be nil for streams without a provider. ua / referer are the
+// checks; never for a disabled provider (ErrDisabled). p may be nil for
+// streams without a provider. ua / referer are the
 // source's own request headers ("" = the provider's user agent / none).
 // timeout is the longest the check may take (0 = the probe default).
 func (s *Service) Check(ctx context.Context, p *store.Provider, rawURL, ua, referer string, timeout time.Duration) (probe.Result, error) {
@@ -190,6 +195,9 @@ func (s *Service) Check(ctx context.Context, p *store.Provider, rawURL, ua, refe
 		defer cancel()
 	}
 	if p != nil {
+		if !p.Enabled {
+			return probe.Result{}, ErrDisabled
+		}
 		conn, err := s.Open(p)
 		if err != nil {
 			return probe.Result{}, err

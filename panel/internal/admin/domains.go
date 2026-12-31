@@ -3,6 +3,7 @@ package admin
 import (
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/cloudflare"
 	"github.com/IPTVOS/iptvos/panel/internal/domains"
@@ -16,7 +17,7 @@ import (
 //	GET    /api/admin/domains              domains + the host you use
 //	POST   /api/admin/domains              {host, roles[], enabled, note}
 //	PUT    /api/admin/domains/{id}
-//	DELETE /api/admin/domains/{id}
+//	DELETE /api/admin/domains/{id}         204, or 200 {dns_error} when its record at Cloudflare is left over
 //	POST   /api/admin/domains/{id}/check   check DNS and certificate now
 //
 // They decide where the panels answer, so changing them is the owner's.
@@ -81,7 +82,7 @@ func (h *Handler) saveDomain(w http.ResponseWriter, r *http.Request, id int64) {
 	case !domains.ValidHost(in.Host):
 		h.badRequest(w, r, "host must be a domain name like tv.example.com")
 		return
-	case len(in.Note) > 300:
+	case utf8.RuneCountInString(in.Note) > 300:
 		h.badRequest(w, r, "note: max 300 characters")
 		return
 	case seen["shop"] && seen["panel"]:
@@ -154,9 +155,11 @@ func (h *Handler) deleteDomain(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.domain_lockout", "host", domains.HostOnly(r.Host))
 		return
 	}
+	dnsErr := ""
 	if d := h.domainByID(r, id); d != nil && d.CFRecordID != "" {
 		if err := h.dns.RemoveDNS(r.Context(), d); err != nil {
 			h.log.Warn("log.dns_remove_failed", "host", d.Host, "error", err.Error())
+			dnsErr = err.Error()
 		}
 	}
 	if err := h.st.DeleteDomain(r.Context(), id); err != nil {
@@ -164,6 +167,10 @@ func (h *Handler) deleteDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.doms.Invalidate()
+	if dnsErr != "" { // the operator has to delete the record
+		httpx.JSON(w, http.StatusOK, map[string]any{"dns_error": dnsErr})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -229,6 +236,10 @@ func (h *Handler) putDNS(w http.ResponseWriter, r *http.Request) {
 		if err := h.dns.SetDNSToken(r.Context(), *in.Token); err != nil {
 			if ip := cloudflare.BlockedIP(err); ip != "" {
 				httpx.Error(w, r, h.b, http.StatusBadRequest, "error.cloudflare_ip", "ip", ip)
+				return
+			}
+			if p := cloudflare.Problem(err); p != "" {
+				httpx.Error(w, r, h.b, http.StatusBadRequest, "error.cloudflare_"+p, "error", err.Error())
 				return
 			}
 			h.badRequest(w, r, err.Error())

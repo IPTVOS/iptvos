@@ -41,6 +41,10 @@ type Claims struct {
 	IP      netip.Addr
 	Expires time.Time // whole milliseconds
 	Nonce   uint64
+	// Peer is not in the token: the address it was used from when that is of
+	// the other family than IP (a viewer who reaches Main over IPv6 and this
+	// server over IPv4). Sessions are reported with IP, the one Main knows.
+	Peer netip.Addr
 }
 
 // TokenTTL is the lifetime of a viewer token; ClockSkew the tolerance for
@@ -142,7 +146,7 @@ func (v *Verifier) Verify(tok string, ip netip.Addr) (Claims, error) {
 	if err != nil {
 		return c, err
 	}
-	now := v.now()
+	now, ip := v.now(), ip.Unmap()
 	switch {
 	case now.After(c.Expires.Add(ClockSkew)):
 		return c, ErrExpired
@@ -150,8 +154,10 @@ func (v *Verifier) Verify(tok string, ip netip.Addr) (Claims, error) {
 		return c, ErrExpired
 	case c.LB != v.lb:
 		return c, ErrWrongLB
-	case c.IP != ip.Unmap():
+	case c.IP != ip && c.IP.Is4() == ip.Is4():
 		return c, ErrWrongIP
+	case c.IP != ip: // the viewer's other family; the token stays short-lived and good for one use here
+		c.Peer = ip
 	}
 	issued := c.Expires.Add(-TokenTTL)
 	v.mu.Lock()

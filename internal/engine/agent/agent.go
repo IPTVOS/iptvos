@@ -89,8 +89,8 @@ func LoadConfig(path string) (Config, error) {
 			return c, fmt.Errorf("%s: channel %q twice", path, ch.ID)
 		}
 		seen[ch.ID] = true
-		if len(ch.Sources) == 0 || len(ch.Sources) > 10 {
-			return c, fmt.Errorf("%s: channel %q needs 1 to 10 sources", path, ch.ID)
+		if len(ch.Sources) == 0 || len(ch.Sources) > maxSources {
+			return c, fmt.Errorf("%s: channel %q needs 1 to %d sources", path, ch.ID, maxSources)
 		}
 		for i, s := range ch.Sources {
 			if err := s.Validate(); err != nil {
@@ -164,6 +164,8 @@ type Agent struct {
 	relay        relayState                // seed tree: route per channel, LB-to-LB relay (relay.go)
 	lb           *LB                       // nil: standalone (no Main)
 	vod          *vodState                 // nil: no VOD (vod.go)
+	vodConns     vodConns                  // the open VOD responses
+	remote       remoteTitles              // titles of playlists passed on (vodremote.go)
 	vodErr       string                    // why the configured VOD did not start (reported, #71)
 	ho           handover                  // agent upgrade: viewers and state handed to the new process (handover.go)
 	drain        drainState                // no new viewers before a restart (drain.go)
@@ -303,6 +305,7 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("GET /relay/v1/{file}", a.serveRelay) // refused without an LB's link certificate
 	mux.HandleFunc("GET /live/{user}/{pass}/{file}", a.serveLineLogin)
 	mux.HandleFunc("GET /vod/{file}", a.serveVODFile)
+	mux.HandleFunc("GET /vod/remote/{file}", a.serveVODRemote)
 	mux.HandleFunc("GET /vod/{id}/{name...}", a.serveVODPart)
 	mux.HandleFunc("GET /movie/{user}/{pass}/{file}", a.serveVODLineLogin)
 	mux.HandleFunc("GET /series/{user}/{pass}/{file}", a.serveVODLineLogin)
@@ -328,6 +331,7 @@ func (a *Agent) PlayHandler() http.Handler {
 	mux.HandleFunc("GET /relay/v1/{file}", a.serveRelay) // refused without an LB's link certificate
 	mux.HandleFunc("GET /live/{user}/{pass}/{file}", a.serveLineLogin)
 	mux.HandleFunc("GET /vod/{file}", a.serveVODFile)
+	mux.HandleFunc("GET /vod/remote/{file}", a.serveVODRemote)
 	mux.HandleFunc("GET /vod/{id}/{name...}", a.serveVODPart)
 	mux.HandleFunc("GET /movie/{user}/{pass}/{file}", a.serveVODLineLogin)
 	mux.HandleFunc("GET /series/{user}/{pass}/{file}", a.serveVODLineLogin)

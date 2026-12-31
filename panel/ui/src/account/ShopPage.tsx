@@ -15,7 +15,8 @@ import { fmtMoney } from '../lib/money';
 import { BrandMark } from '../components/BrandMark';
 import { LanguageMenu } from '../components/LanguageMenu';
 import { Alert, Button, Card, CardBody, CardHeader, Skeleton, buttonClass, cn } from '../components/ui';
-import { AccessView, useSession } from './AccountPage';
+import { closedManual } from '../lib/orders';
+import { AccessView, orderLabel, useSession } from './AccountPage';
 import { ManualPayment } from './PayOptions';
 import type { Access, CustomerOrder } from './types';
 import { TrialCard, type TrialInfo } from './SelfService';
@@ -861,9 +862,9 @@ export function ShopOrderPage() {
             <CardBody className="space-y-4">
               <div className="flex items-start gap-3">
                 {o.status === 'paid' ? <CheckCircle2 className="size-8 shrink-0 text-success" />
-                  : o.status === 'pending' ? <Clock className="size-8 shrink-0 text-primary" /> : <XCircle className="size-8 shrink-0 text-danger" />}
+                  : o.status === 'pending' ? <Clock className="size-8 shrink-0 text-primary" /> : <XCircle className={cn('size-8 shrink-0', closedManual(o) ? 'text-muted' : 'text-danger')} />}
                 <div>
-                  <h1 className="text-xl font-semibold tracking-tight text-text">{t(processing ? 'account.order_processing' : `account.order_${o.status}`)}</h1>
+                  <h1 className="text-xl font-semibold tracking-tight text-text">{t(processing ? 'account.order_processing' : orderLabel(o))}</h1>
                   <p className="text-sm text-text-2">{o.description} · {fmtMoney(o.amount_cents, o.currency, lang)}</p>
                 </div>
               </div>

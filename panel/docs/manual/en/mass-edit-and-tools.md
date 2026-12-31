@@ -66,7 +66,13 @@ The **Streams**, **Lines** and **Resellers** tabs work the same way:
 The panel reports the result as "{n} done" or "{ok} done, {failed} failed".
 Entries that could not be changed are listed with their reason under "{n}
 could not be changed". Every entry goes through the same checks as a single
-change, including permissions and credits.
+change, including permissions and credits. Only the entries that were certainly not
+changed stay selected for another try. When extending, lines that never expire stay
+unchanged; the result counts them. If a change broke off, so that the panel cannot
+tell whether it was made, the result lists it apart ("Not clear for {n} lines.") and
+does not keep it selected: check these before you do it again. If no answer arrives
+at all because the connection dropped, **No answer from the panel** opens: the whole
+selection is unclear and is cleared.
 
 ---
 
@@ -92,7 +98,7 @@ change, including permissions and credits.
 | **Categories** | **Add**, **Remove** or **Replace**. The first category is the main one. |
 | **Bouquets** | **Add** or **Remove**. This only touches bouquets the channel is in on its own, not the bouquets of its category. |
 | **Servers** | "Choose the stream servers of the selected live channels". Only while the 2.0 stream engine runs. See below. |
-| **More** | **Provider**, **Title sync**, **Time offset**, **Auto restart**. |
+| **More** | **Provider**, **Title sync**, **Time offset**, **Auto restart**, **Catch-up (TV archive)** (the days to keep; a channel whose recording is off under **Advanced** is left as it is and named), **User agent of the main source**, **Referer of the main source** (empty = the provider's user agent, no referer). The last three are only for live channels with a source of their own. |
 | **Delete** | Removes the channels for good from every bouquet and category. |
 
 ### Servers
@@ -121,7 +127,7 @@ or no server would be left."
 
 > **For VOD streams use the VOD Streams page (button at the top of Library › Movies).** The **Streams** tab
 > always shows the actions for live channels: **Categories** only offers live
-> categories there, and **Direct** / **Through the server** are missing. The
+> categories there. The
 > action bar on the **VOD Streams** page has the right actions (chapter
 > [VOD & custom channels](./vod-and-custom-channels.md)).
 
@@ -205,9 +211,10 @@ moves to a new domain. The example:
 5. Switches:
    - **Also backup sources** (default: on): replaces in the backups too.
    - **Ignore upper/lower case**.
-   - **Restart running streams**: running streams whose main source changes
-     restart at once with the new address. Streams where only a backup changes
-     do not restart. All others pick up the new address at their next start.
+   - **Restart running streams**: running streams whose main source changes read
+     the new address at once, also when they play a backup right now. Without it
+     only a stream that plays a changed address starts again; one on a backup
+     that did not change goes on until its main source is tried again.
 6. **Preview**. The card "Preview – nothing changed yet" shows "{streams}
    streams, {backups} backup sources" and up to 10 examples with the old and
    the new address.
@@ -249,7 +256,9 @@ itself. If the link belongs to a deleted line, the panel reports "Not found."
 
 Up to 1,000 entries the panel handles at once. From 1,001 a **job** starts
 with the **Mass edit** window and "{done} of {total}". You can close it with
-**Close (keeps running)**; when you come back, the page shows the job again.
+**Close (keeps running)**; when you come back, the page shows the job again. If
+the window is open when the job ends, only the entries still to be done stay
+selected; if you close it earlier, the selection is cleared.
 
 - A job holds up to 200,000 entries.
 - At most 4 jobs run at the same time in the whole panel.

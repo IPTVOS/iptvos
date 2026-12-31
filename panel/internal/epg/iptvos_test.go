@@ -3,6 +3,7 @@ package epg
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -167,7 +169,7 @@ func TestIPTVOSNoRedirect(t *testing.T) {
 	c := f.conf()
 	c.AllowHTTP = true
 	s.SetIPTVOS(c)
-	if err := s.fetch(context.Background(), Scheme+"de", func([]store.EPGChannel, []store.EPGProgramme) error { return nil }); err == nil {
+	if _, err := s.fetch(context.Background(), Scheme+"de", func([]store.EPGChannel, []store.EPGProgramme) error { return nil }); err == nil {
 		t.Fatal("a redirected guide was taken")
 	}
 	if _, err := s.IPTVOSCountries(context.Background()); err == nil {
@@ -222,7 +224,7 @@ func TestIPTVOSCountries(t *testing.T) {
 	f.answer = func() (*Access, error) {
 		return &Access{Base: "http://127.0.0.1:1/p/l-abc", Exp: 1, Sig: "secretsig", ExpiresAt: time.Now().Add(6 * time.Hour)}, nil
 	}
-	err = s.fetch(context.Background(), Scheme+"de", func([]store.EPGChannel, []store.EPGProgramme) error { return nil })
+	_, err = s.fetch(context.Background(), Scheme+"de", func([]store.EPGChannel, []store.EPGProgramme) error { return nil })
 	if err == nil || strings.Contains(err.Error(), "secretsig") || strings.Contains(err.Error(), "exp=") {
 		t.Fatalf("the error names the address: %v", err)
 	}
@@ -272,12 +274,12 @@ func TestIPTVOSAllCountries(t *testing.T) {
 		chans, progs = append(chans, cs...), append(progs, ps...)
 		return nil
 	}
-	skipped, err := s.eachPackCountry(context.Background(), AllCountries, collect, noGroup)
+	pack, err := s.eachPackCountry(context.Background(), AllCountries, collect, noGroup, anyWorth)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(skipped) != 1 || skipped[0] != "uk" {
-		t.Fatalf("skipped %v, want uk", skipped)
+	if len(pack.skipped) != 1 || pack.skipped[0] != "uk" {
+		t.Fatalf("skipped %v, want uk", pack.skipped)
 	}
 	if parts != 2 {
 		t.Fatalf("%d parts, want one per country that answered", parts)
@@ -298,8 +300,50 @@ func TestIPTVOSAllCountries(t *testing.T) {
 	}
 	// the module ends half way: the pack fails, nothing more is fetched
 	f.active.Store(false)
-	if _, err := s.eachPackCountry(context.Background(), AllCountries, collect, noGroup); !errors.Is(err, ErrNotEntitled) {
+	if _, err := s.eachPackCountry(context.Background(), AllCountries, collect, noGroup, anyWorth); !errors.Is(err, ErrNotEntitled) {
 		t.Fatalf("pack without the module: %v", err)
+	}
+}
+
+// TestPackDamagedCountry: a country whose file is damaged is tried once more;
+// if it still is, what could be read is taken, not left out of the pack.
+func TestPackDamagedCountry(t *testing.T) {
+	packRetryAfter = time.Millisecond
+	asked := 0
+	at := time.Now().UTC().Add(time.Hour).Format("20060102150405 +0000")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/p/acme/index.json" {
+			_, _ = w.Write([]byte(`{"countries":{"de":{"channels":2}}}`))
+			return
+		}
+		asked++
+		_, _ = w.Write([]byte(`<tv><channel id="one.de"><display-name>One</display-name></channel><programme channel="one.de" start="` + at + `"><title>A</title></programme><prog`))
+	}))
+	defer srv.Close()
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{client: srv.Client(), log: i18n.NewLogger(b, "en", slog.Default())}
+	f := &fakeIPTVOS{answer: func() (*Access, error) {
+		return &Access{Base: srv.URL + "/p/acme", Exp: 1, Sig: "s", ExpiresAt: time.Now().Add(6 * time.Hour)}, nil
+	}}
+	f.active.Store(true)
+	c := f.conf()
+	c.AllowHTTP = true
+	s.SetIPTVOS(c)
+	kept := 0
+	group := func(f func() error) error { // as the store's: nothing of a failed one stays
+		before := kept
+		err := f()
+		if err != nil {
+			kept = before
+		}
+		return err
+	}
+	pack, err := s.eachPackCountry(context.Background(), AllCountries, func(_ []store.EPGChannel, ps []store.EPGProgramme) error { kept += len(ps); return nil }, group, anyWorth)
+	if err != nil || len(pack.skipped) != 0 || kept != 1 || asked != 2 {
+		t.Fatalf("%d programmes after %d tries, skipped %v, %v", kept, asked, pack.skipped, err)
 	}
 }
 
@@ -357,13 +401,35 @@ func TestPacks(t *testing.T) {
 	c.AllowHTTP = true
 	s.SetIPTVOS(c)
 	n := 0
-	if skipped, err := s.eachPackCountry(context.Background(), "europe", func(cs []store.EPGChannel, _ []store.EPGProgramme) error { n += len(cs); return nil }, noGroup); err != nil || n != 1 || len(skipped) != 0 {
+	if pack, err := s.eachPackCountry(context.Background(), "europe", func(cs []store.EPGChannel, _ []store.EPGProgramme) error { n += len(cs); return nil }, noGroup, anyWorth); err != nil || n != 1 || len(pack.skipped) != 0 {
 		t.Fatalf("europe: %d channels, %v", n, err)
 	}
-	if _, err := s.eachPackCountry(context.Background(), "asia-pacific", func([]store.EPGChannel, []store.EPGProgramme) error { return nil }, noGroup); err == nil {
+	if _, err := s.eachPackCountry(context.Background(), "asia-pacific", func([]store.EPGChannel, []store.EPGProgramme) error { return nil }, noGroup, anyWorth); err == nil {
 		t.Fatal("a pack with no country now must fail, not empty the guide")
 	}
 }
 
 // noGroup: a group without a database behind it (nothing is taken back).
 func noGroup(f func() error) error { return f() }
+
+// anyWorth takes whatever was read.
+func anyWorth(map[string]bool, error, time.Time) error { return nil }
+
+// TestIPTVOSLinkedAgain: a panel unlinked while its last document still runs
+// the module has its guides back as soon as it is linked again.
+func TestIPTVOSLinkedAgain(t *testing.T) {
+	s, linked := New(nil, nil), false
+	s.SetIPTVOS(IPTVOS{Active: func() bool { return true }, Resolve: func(context.Context) (*Access, error) {
+		if !linked {
+			return nil, ErrNotLinked
+		}
+		return &Access{Base: "https://epg.example/p/x", Sig: "00", ExpiresAt: time.Now().Add(6 * time.Hour)}, nil
+	}})
+	if _, err := s.iptvosAccess(context.Background()); !errors.Is(err, ErrNotLinked) {
+		t.Fatal(err)
+	}
+	linked = true
+	if _, err := s.iptvosAccess(context.Background()); err != nil {
+		t.Fatalf("linked again: %v", err)
+	}
+}

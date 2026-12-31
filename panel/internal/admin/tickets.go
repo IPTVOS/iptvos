@@ -1,14 +1,17 @@
 package admin
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/tickets"
 )
@@ -402,7 +405,7 @@ func (h *Handler) ticketAction(w http.ResponseWriter, r *http.Request) {
 		Action string `json:"action"`
 		Detail string `json:"detail"`
 	}
-	if err := decode(w, r, &in); err != nil || in.Action == "" || len(in.Action) > 40 || len(in.Detail) > 300 {
+	if err := decode(w, r, &in); err != nil || in.Action == "" || len(in.Action) > 40 || utf8.RuneCountInString(in.Detail) > 300 {
 		h.badRequest(w, r, "action is required")
 		return
 	}
@@ -453,7 +456,7 @@ func (h *Handler) saveTicketCategory(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	in.ID, in.Name = id, strings.TrimSpace(in.Name)
-	if in.Name == "" || len(in.Name) > 80 || len(in.Description) > 300 {
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 80 || utf8.RuneCountInString(in.Description) > 300 {
 		h.badRequest(w, r, "name (max. 80) is required")
 		return
 	}
@@ -512,7 +515,7 @@ func (h *Handler) saveTicketReply(w http.ResponseWriter, r *http.Request, id int
 		return
 	}
 	in.Title, in.Body = strings.TrimSpace(in.Title), strings.TrimSpace(in.Body)
-	if in.Title == "" || len(in.Title) > 100 || in.Body == "" || len(in.Body) > tickets.MaxBody {
+	if in.Title == "" || utf8.RuneCountInString(in.Title) > 100 || in.Body == "" || utf8.RuneCountInString(in.Body) > tickets.MaxBody {
 		h.badRequest(w, r, "title (max. 100) and text are required")
 		return
 	}
@@ -551,8 +554,19 @@ func (h *Handler) deleteTicketReply(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// mailboxReason says in plain words why the mailbox cannot be read, for
+// everybody but the owner.
+func (h *Handler) mailboxReason(r *http.Request, problem string) string {
+	key := map[string]string{"connect": "admin.int_mail_connect", "tls": "admin.int_mail_tls", "login": "admin.int_mail_login",
+		"folder": "admin.tk_mailbox_no_folder"}[problem]
+	return h.b.T(i18n.LangFrom(r.Context()), cmp.Or(key, "admin.tk_mail_other"))
+}
+
 func (h *Handler) getTicketMailbox(w http.ResponseWriter, r *http.Request) {
 	b, st := h.tickets.Mailbox(r.Context())
+	if st.LastError != "" && !ownerReads(r) {
+		st.LastError = h.mailboxReason(r, st.Problem)
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"mailbox": b, "status": st})
 }
 
@@ -576,7 +590,12 @@ func (h *Handler) putTicketMailbox(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) testTicketMailbox(w http.ResponseWriter, r *http.Request) {
 	n, err := h.tickets.TestMailbox(r.Context())
 	if err != nil {
-		httpx.Error(w, r, h.b, http.StatusBadGateway, "error.ticket_mailbox", "detail", err.Error())
+		h.log.Warn("log.ticket_inbox_failed", "error", err.Error())
+		detail := err.Error()
+		if !ownerReads(r) {
+			detail = h.mailboxReason(r, tickets.MailboxProblem(err))
+		}
+		httpx.Error(w, r, h.b, http.StatusBadGateway, "error.ticket_mailbox", "detail", detail)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]int{"unread": n})

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
@@ -56,6 +57,8 @@ import (
 const (
 	accountCookie = "iptvos_account"
 	accountTTL    = 12 * time.Hour
+	// accountCookieAge: the session (idleTTL) ends the sign-in, not the cookie
+	accountCookieAge = 30 * 24 * time.Hour
 )
 
 // SetBilling enables payments (customer area renewals and the shop).
@@ -84,6 +87,7 @@ func (h *Handler) registerAccount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/account/orders", h.account(h.accountOrders))
 	mux.HandleFunc("POST /api/account/quote", h.account(h.accountQuote))
 	mux.HandleFunc("GET /api/account/orders/{ref}", h.account(h.accountOrder))
+	mux.HandleFunc("POST /api/account/orders/{ref}/cancel", h.account(h.accountCancelOrder))
 	h.registerCustomers(mux)
 	h.registerTickets(mux)
 }
@@ -311,7 +315,7 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, value str
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{Name: accountCookie, Value: tok, Path: "/", HttpOnly: true,
-		Secure: httpx.Scheme(r) == "https", SameSite: http.SameSiteLaxMode, MaxAge: int(accountTTL.Seconds())})
+		Secure: httpx.Scheme(r) == "https", SameSite: http.SameSiteLaxMode, MaxAge: int(accountCookieAge.Seconds())})
 	return nil
 }
 
@@ -418,7 +422,8 @@ func (h *Handler) accountByDevice(r *http.Request, mac, key string) *store.User 
 	if err != nil {
 		return nil
 	}
-	if n, err := h.c.Hit(ctx, "stb:key:"+strconv.FormatInt(dev.ID, 10), 30*time.Minute); err != nil || n > portalKeyTries {
+	tries := "stb:key:" + strconv.FormatInt(dev.ID, 10)
+	if n, err := h.c.Hit(ctx, tries, 30*time.Minute); err != nil || n > portalKeyTries {
 		return nil
 	}
 	u, err := h.st.UserByID(ctx, dev.UserID)
@@ -428,6 +433,7 @@ func (h *Handler) accountByDevice(r *http.Request, mac, key string) *store.User 
 	if subtle.ConstantTimeCompare([]byte(key), []byte(u.PortalToken)) != 1 {
 		return nil
 	}
+	_ = h.c.KVDel(ctx, tries) // only wrong keys count
 	return u
 }
 
@@ -894,6 +900,25 @@ func (h *Handler) accountOrder(w http.ResponseWriter, r *http.Request, s *sessio
 	httpx.JSON(w, http.StatusOK, h.payable(r.Context(), o, out))
 }
 
+// accountCancelOrder: the customer closes its own unpaid manual order.
+func (h *Handler) accountCancelOrder(w http.ResponseWriter, r *http.Request, s *session) {
+	o, err := h.st.OrderByRef(r.Context(), r.PathValue("ref"))
+	if err != nil || !s.ownsOrder(o) || h.bill == nil {
+		httpx.Error(w, r, h.b, http.StatusNotFound, "error.not_found")
+		return
+	}
+	if err := h.bill.CancelOwn(r.Context(), o); err != nil {
+		if errors.Is(err, billing.ErrNotOffered) {
+			httpx.Error(w, r, h.b, http.StatusConflict, "error.order_not_cancellable")
+			return
+		}
+		h.bill.Fail(w, r, err)
+		return
+	}
+	h.log.Info("log.order_cancelled", "order", o.Ref[:8])
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // accountQuote prices a renewal or a shop package with a coupon:
 // {code, scope: renew | shop, package_id}.
 func (h *Handler) accountQuote(w http.ResponseWriter, r *http.Request, s *session) {
@@ -952,5 +977,6 @@ func maskMail(m string) string {
 	if at < 1 {
 		return ""
 	}
-	return m[:1] + "***" + m[at:]
+	_, n := utf8.DecodeRuneInString(m)
+	return m[:n] + "***" + m[at:]
 }

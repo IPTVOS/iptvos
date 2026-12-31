@@ -2,7 +2,7 @@
 // The 2.0 dashboard and process view helpers (src/lib/engineStatus.ts, #73).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { channelProblems, countProcStates, dashTableServers, filterProcChannels, fmtBps, listStatus, reasonKey, serversTile, sourceText } from '../src/lib/engineStatus.ts';
+import { channelProblems, countProcStates, dashTableServers, filterProcChannels, fmtBps, reasonKey, serversTile, sourceText } from '../src/lib/engineStatus.ts';
 
 const ch = (id, name, state, extra = {}) => ({ id: `c${id}`, stream_id: id, name, state, viewers: 0, source: 0, sources: 1,
   uptime_s: 0, restarts_24h: 0, in_bps: 0, out_bps: 0, ...extra });
@@ -29,20 +29,23 @@ test('source, reason and rate texts', () => {
   assert.equal(fmtBps(1_300_000_000), '1.3 Gbit/s');
 });
 
-test('the channel list status from the 2.0 state', () => {
-  assert.equal(listStatus({ id: 1, name: 'x', state: 'running', viewers: 1 }), 'online');
-  assert.equal(listStatus({ id: 1, name: 'x', state: 'down', reason: 'no_server', viewers: 0 }), 'down');
-  assert.equal(listStatus({ id: 1, name: 'x', state: 'idle', viewers: 0 }), undefined);
-  assert.equal(listStatus(undefined), undefined);
-});
-
-test('only the 1.x checks that still apply stay on the 2.0 dashboard', async () => {
-  const { keptIssues } = await import('../src/lib/engineStatus.ts');
-  const issues = [
-    { level: 'critical', key: 'admin.issue_stream_server' }, { level: 'warning', key: 'admin.issue_stream_http' },
-    { level: 'warning', key: 'admin.issue_epg' }, { level: 'info', key: 'admin.issue_provider_full' }, { level: 'warning', key: 'admin.issue_disk' },
-  ];
-  assert.deepEqual(keptIssues(issues).map((i) => i.key), ['admin.issue_epg', 'admin.issue_disk']);
+test('one rule for what is wrong now: the dashboard, Servers and Incidents ask the same list', async () => {
+  const { currentProblems } = await import('../src/lib/engineStatus.ts');
+  const dash = { problems: [{ level: 'warning', key: 'admin.dash_p_main_waiting', args: { server: 'Main' }, link: '/servers/1' }] };
+  const health = { servers: [{ issues: [{ level: 'warning', key: 'admin.issue_disk', args: {}, link: '/servers', server: 'Main' }] }],
+    issues: [
+      { level: 'warning', key: 'admin.issue_epg', args: {}, link: '/epg', server: '' },
+      { level: 'info', key: 'admin.issue_provider_full', args: {}, link: '/providers/1', server: '' },
+      { level: 'warning', key: 'admin.issue_new_check', args: {}, link: '/x', server: '' }, // a check added later is shown too
+      { level: 'critical', key: 'admin.issue_srv_away', args: {}, link: '/servers/2', server: 'LB' }, // the dashboard names it itself
+      { level: 'critical', key: 'admin.issue_no_server', args: {}, link: '/channels', server: '' },
+    ] };
+  assert.deepEqual(currentProblems(dash, health, [{ online: true, frozen: true }]).map((p) => p.key),
+    ['admin.dash_p_main_waiting', 'admin.issue_disk', 'admin.issue_epg', 'admin.issue_new_check', 'admin.issue_channel_quality']);
+  // without the stream servers' dashboard the health report's own server errors count
+  assert.deepEqual(currentProblems(undefined, health).map((p) => p.key),
+    ['admin.issue_disk', 'admin.issue_epg', 'admin.issue_new_check', 'admin.issue_srv_away', 'admin.issue_no_server']);
+  assert.deepEqual(currentProblems({ problems: [] }, { servers: [], issues: [] }), []);
 });
 
 test('servers tile and table count the servers waiting for enrollment (#78)', () => {

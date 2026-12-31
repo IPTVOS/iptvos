@@ -1,6 +1,7 @@
 package adminauth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/IPTVOS/iptvos/panel/internal/clientip"
@@ -172,7 +173,7 @@ func (s *Service) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("log.admin_created", "user", a.Username, "role", a.Role)
-	httpx.JSON(w, http.StatusCreated, map[string]any{"admin": view(a)})
+	httpx.JSON(w, http.StatusCreated, map[string]any{"admin": ownView(a)})
 }
 
 type accountInput struct {
@@ -253,7 +254,7 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := httpx.ClientIP(r)
 	acct := "login:acct:" + strings.ToLower(strings.TrimSpace(in.Login))
-	if s.limited(ctx, "login:ip:"+clientip.RateKey(ip), 30, 15*time.Minute) || s.failedTooOften(ctx, acct, 10) {
+	if s.limited(ctx, "login:ip:"+clientip.RateKey(ip), 30, 15*time.Minute) || s.limited(ctx, acct, 10, 15*time.Minute) {
 		s.log.Warn("log.admin_login_limited", "login", in.Login, "ip", ip)
 		s.fail(w, r, http.StatusTooManyRequests, "error.too_many_attempts")
 		return
@@ -261,6 +262,7 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 
 	a, err := s.st.AdminByLogin(ctx, in.Login)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		_ = s.c.Unhit(ctx, "rl:"+acct, 15*time.Minute) // only failures count against the account
 		s.internal(w, r, err)
 		return
 	}
@@ -272,7 +274,6 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 	if a == nil || bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(in.Password)) != nil || a.Disabled ||
 		!s.panelAllows(s.panelKind(in.Access), a.Role) {
 		s.log.Info("log.admin_login_failed", "login", in.Login, "ip", ip)
-		_, _ = s.c.Hit(ctx, "rl:"+acct, 15*time.Minute) // only failures count against the account
 		s.AuditEvent(r, nil, in.Login, "login_failed", http.StatusUnauthorized)
 		s.fail(w, r, http.StatusUnauthorized, "error.invalid_credentials")
 		return
@@ -298,7 +299,7 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("log.admin_login", "user", a.Username, "ip", ip)
 	s.AuditEvent(r, a, a.Username, "login", http.StatusOK)
-	httpx.JSON(w, http.StatusOK, map[string]any{"admin": view(a)})
+	httpx.JSON(w, http.StatusOK, map[string]any{"admin": ownView(a)})
 }
 
 // verifySecondFactor accepts a TOTP code or a recovery code.
@@ -368,7 +369,7 @@ func (s *Service) login2FA(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("log.admin_login", "user", a.Username, "ip", httpx.ClientIP(r))
 	s.AuditEvent(r, a, a.Username, "login", http.StatusOK)
 	a, _ = s.st.AdminByID(ctx, id) // fresh recovery code count
-	httpx.JSON(w, http.StatusOK, map[string]any{"admin": view(a)})
+	httpx.JSON(w, http.StatusOK, map[string]any{"admin": ownView(a)})
 }
 
 func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
@@ -401,6 +402,38 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 
 func resetKey(token string) string { return "pwreset:" + secure.HashToken(token) }
 
+// resetValue is what a link stands for: the account, and the password and
+// address it was made for. Once either changes, the older links are used up.
+func resetValue(a *store.Admin, invite bool) string {
+	v := strconv.FormatInt(a.ID, 10) + ":" + resetStamp(a)
+	if invite {
+		v += ":invite"
+	}
+	return v
+}
+
+func resetStamp(a *store.Admin) string {
+	return secure.HashToken(a.PasswordHash + "\x00" + strings.ToLower(a.Email))[:16]
+}
+
+// resetAccount finds the account a link belongs to; nil when the link does
+// not count any more.
+func (s *Service) resetAccount(ctx context.Context, v string) (a *store.Admin, invite bool) {
+	v, invite = strings.CutSuffix(v, ":invite")
+	idStr, stamp, _ := strings.Cut(v, ":")
+	id, _ := strconv.ParseInt(idStr, 10, 64)
+	a, err := s.st.AdminByID(ctx, id)
+	if err != nil || a.Disabled || (stamp != "" && stamp != resetStamp(a)) {
+		return nil, false
+	}
+	if stamp == "" { // sent before 2.0.4: good until a password is set
+		if set, err := s.st.AdminPasswordSet(ctx, id); err != nil || set {
+			return nil, false
+		}
+	}
+	return a, invite
+}
+
 // sendReset e-mails a one-time link; invite=true uses the invitation text.
 func (s *Service) sendReset(r *http.Request, a *store.Admin, invite bool, inviter string) error {
 	token := secure.RandomToken(32)
@@ -408,15 +441,11 @@ func (s *Service) sendReset(r *http.Request, a *store.Admin, invite bool, invite
 	if invite {
 		ttl = inviteTTL
 	}
-	val := strconv.FormatInt(a.ID, 10)
-	if invite {
-		val += ":invite"
-	}
 	base := s.baseURL(r, a)
 	if base == "" {
 		return errNoLinkBase
 	}
-	if err := s.c.KVSet(r.Context(), resetKey(token), val, ttl); err != nil {
+	if err := s.c.KVSet(r.Context(), resetKey(token), resetValue(a, invite), ttl); err != nil {
 		return err
 	}
 	link := base + s.panelPath(a.Role) + "/reset?token=" + token
@@ -460,10 +489,8 @@ func (s *Service) resetCheck(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "error.reset_invalid")
 		return
 	}
-	idStr, invite := strings.CutSuffix(v, ":invite")
-	id, _ := strconv.ParseInt(idStr, 10, 64)
-	a, err := s.st.AdminByID(r.Context(), id)
-	if err != nil || a.Disabled {
+	a, invite := s.resetAccount(r.Context(), v)
+	if a == nil {
 		s.fail(w, r, http.StatusBadRequest, "error.reset_invalid")
 		return
 	}
@@ -486,10 +513,8 @@ func (s *Service) reset(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "error.reset_invalid")
 		return
 	}
-	idStr, _ := strings.CutSuffix(v, ":invite")
-	id, _ := strconv.ParseInt(idStr, 10, 64)
-	a, err := s.st.AdminByID(ctx, id)
-	if err != nil || a.Disabled {
+	a, _ := s.resetAccount(ctx, v)
+	if a == nil {
 		s.fail(w, r, http.StatusBadRequest, "error.reset_invalid")
 		return
 	}
@@ -504,7 +529,11 @@ func (s *Service) reset(w http.ResponseWriter, r *http.Request) {
 	}
 	h, err := hash(in.Password)
 	if err == nil {
-		err = s.st.SetAdminPassword(ctx, a.ID, h)
+		err = s.st.ReplaceAdminPassword(ctx, a.ID, a.PasswordHash, h)
+	}
+	if errors.Is(err, store.ErrNotFound) { // another link was quicker
+		s.fail(w, r, http.StatusBadRequest, "error.reset_invalid")
+		return
 	}
 	if err != nil {
 		s.internal(w, r, err)
@@ -524,7 +553,7 @@ func (s *Service) me(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]any{"api_key": true, "role": p.Role})
 		return
 	}
-	v := view(p.Admin)
+	v := ownView(p.Admin)
 	v.Passkeys = s.st.PasskeyCount(r.Context(), p.Admin.ID)
 	body := map[string]any{"admin": v, "idle": s.idleState(r, p)}
 	if ok, err := s.APIAllowed(r.Context(), p.Admin); err == nil {
@@ -605,8 +634,7 @@ func (s *Service) updateMe(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if (in.Email != nil && !strings.EqualFold(strings.TrimSpace(*in.Email), p.Admin.Email)) || in.Username != nil {
-		if !s.checkPassword(r, p.Admin, in.Current) {
-			s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+		if !s.checkPassword(w, r, p.Admin, in.Current) {
 			return
 		}
 	}
@@ -677,14 +705,24 @@ func (s *Service) updateMe(w http.ResponseWriter, r *http.Request) {
 	if in.Username != nil {
 		s.log.Info("log.admin_renamed", "from", p.Admin.Username, "to", a.Username)
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"admin": view(a)})
+	httpx.JSON(w, http.StatusOK, map[string]any{"admin": ownView(a)})
 }
 
-func (s *Service) checkPassword(r *http.Request, a *store.Admin, pw string) bool {
-	if s.limited(r.Context(), "pwcheck:"+strconv.FormatInt(a.ID, 10), 10, 15*time.Minute) {
+// checkPassword asks for the account's password again before a change and
+// answers the request when it is not right. Ten wrong ones in 15 minutes stop
+// it, whatever comes next; a right one is taken back from the count.
+func (s *Service) checkPassword(w http.ResponseWriter, r *http.Request, a *store.Admin, pw string) bool {
+	key := "pwcheck:" + strconv.FormatInt(a.ID, 10)
+	if s.limited(r.Context(), key, 10, 15*time.Minute) {
+		s.fail(w, r, http.StatusTooManyRequests, "error.too_many_attempts")
 		return false
 	}
-	return bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(pw)) == nil
+	if bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(pw)) != nil {
+		s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+		return false
+	}
+	_ = s.c.Unhit(r.Context(), "rl:"+key, 15*time.Minute)
+	return true
 }
 
 func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
@@ -697,8 +735,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
 		return
 	}
-	if !s.checkPassword(r, p.Admin, in.Current) {
-		s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+	if !s.checkPassword(w, r, p.Admin, in.Current) {
 		return
 	}
 	if k := validPassword(in.New, p.Admin.Username, p.Admin.Email); k != "" {
@@ -781,8 +818,11 @@ func (s *Service) totpDisable(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Password string `json:"password"`
 	}
-	if !decode(w, r, &in) || !s.checkPassword(r, p.Admin, in.Password) {
-		s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+	if !decode(w, r, &in) {
+		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
+		return
+	}
+	if !s.checkPassword(w, r, p.Admin, in.Password) {
 		return
 	}
 	var keep []string // the recovery codes stay while a passkey is there
@@ -802,8 +842,11 @@ func (s *Service) recoveryCodes(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Password string `json:"password"`
 	}
-	if !decode(w, r, &in) || !s.checkPassword(r, p.Admin, in.Password) {
-		s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+	if !decode(w, r, &in) {
+		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
+		return
+	}
+	if !s.checkPassword(w, r, p.Admin, in.Password) {
 		return
 	}
 	if !s.secondFactor(r, p.Admin) {

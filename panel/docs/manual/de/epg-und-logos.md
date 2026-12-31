@@ -51,8 +51,8 @@ zu der es kein Programm gibt. Dann hilft **Kanäle automatisch zuordnen**
 
 Darunter stehen deine Quellen mit **Priorität**, **Daten** (wie viele Kanäle
 und Sendungen die Quelle geliefert hat) und **Status**: wann sie zuletzt
-abgerufen wurde und wie oft („alle 12 h“), **Noch nicht abgerufen** oder die
-Fehlermeldung in Rot. Während ein von dir gestartetes **Jetzt importieren**
+abgerufen wurde und wie oft („alle 12 h“), **Noch nicht abgerufen** oder der
+letzte Fehler in Rot mit dem Alter des Guides, den die Quelle weiter nutzt. Während ein von dir gestartetes **Jetzt importieren**
 läuft, zeigt die Zeile **Importiere…**.
 
 Im Menü einer Quelle (drei Punkte) stehen **Jetzt importieren**, **Bearbeiten**
@@ -81,7 +81,7 @@ Die Felder im Überblick:
 |---|---|
 | **Name** | Nur für dich, bis 100 Zeichen. |
 | **XMLTV-URL** | Adresse der Datei, `http://` oder `https://`, unkomprimiert oder gzip. |
-| **Priorität** | 0 bis 1000, Vorgabe 100. Niedriger gewinnt (Abschnitt 3.1). |
+| **Priorität** | 0 bis 1000, Vorgabe 100 (IPTV OS EPG: 200). Niedriger gewinnt (Abschnitt 3.1). |
 | **Aktualisieren alle** | 1 bis 168 Stunden, Vorgabe 12. |
 | **Zeitversatz** | Verschiebt alle Sendungen dieser Quelle, z. B. wenn der Guide in der falschen Zeitzone ist. Gilt sofort, ohne neuen Import. |
 | **Aktiviert** | Aus = die Quelle wird nicht mehr importiert und nicht mehr für das Programm genutzt. |
@@ -89,12 +89,33 @@ Die Felder im Überblick:
 Gut zu wissen:
 
 - Das Panel behält das Programm von 7 Tagen zurück bis 8 Tage voraus. Die
-  Apps bekommen davon 12 Stunden zurück bis 7 Tage voraus.
+  Apps bekommen 7 Tage voraus und bei einem Kanal mit Catch-up so viele Tage
+  zurück, wie sein Catch-up reicht, höchstens 7. Bei anderen Kanälen bekommen sie
+  die letzten 12 Stunden.
+- Solange der benutzte Guide noch Sendungen vor sich hat, ersetzt ihn keine Datei,
+  die leer ist, mittendrin abbricht oder keine Sendungen ab jetzt enthält: Der
+  alte bleibt, und der Status zeigt den Fehler. Eine nur leicht beschädigte Datei,
+  z. B. ohne ihre letzte Zeile, wird benutzt, wenn sie so weit reicht wie der alte
+  Guide. Ist der alte abgelaufen, nimmt das Panel, was es lesen kann.
+- Was ein Kanal vor der ersten Sendung der neuen Datei hatte, bleibt 7 Tage. So
+  behält Catch-up seinen Guide, auch wenn die Datei erst heute beginnt.
+- UTF-8 und die gängigen älteren Zeichensätze (z. B. ISO-8859-1, Windows-1254)
+  werden gelesen.
+- Zeiten gelten in der Zeitzone, die die Datei nennt: als `+0200`, mit dem
+  üblichen Kürzel, z. B. `CET`, oder als Ort, z. B. `Europe/Berlin`. Eine Zeit ohne
+  Zone gilt als UTC. Kennt das Panel die Zone nicht, liest es die Zeiten als UTC
+  und sagt das bei der Quelle; du korrigierst sie mit **Zeitversatz**.
+- Vor Version 2.0.4 las das Panel nur die Form `+0200` und hielt jede andere Zone
+  für UTC. Hast du dagegen einen **Zeitversatz** eingestellt, zählen die Stunden
+  jetzt doppelt. Nach dem nächsten Import zeigt die Quelle einen Hinweis: Stell
+  **Zeitversatz** auf **Keiner** und prüfe eine Sendung. Hast du den Zeitversatz
+  bei einzelnen Kanälen eingestellt, nennt der Hinweis das, und du änderst ihn
+  dort. Er verschwindet, wenn du die Quelle speicherst.
 - Änderst du die **XMLTV-URL** einer vorhandenen Quelle, holt das Panel die
   neue Datei erst beim nächsten planmäßigen Abruf. Willst du sie sofort,
   wähle **Jetzt importieren**.
-- Schlägt ein Import fehl, versucht das Panel es erst nach dem eingestellten
-  Abstand wieder. Das Dashboard meldet dann „EPG-Quelle … konnte nicht
+- Schlägt ein Import fehl, versucht das Panel es nach einer Stunde wieder. Das
+  Dashboard meldet dann „EPG-Quelle … konnte nicht
   importiert werden“.
 - Alle Quellen auf einmal aktualisierst du unter **Wartung › Werkzeuge** mit
   **EPG jetzt aktualisieren**.
@@ -108,6 +129,12 @@ Du kannst beliebig viele Quellen anlegen, z. B. einen kostenpflichtigen Guide
 mit Priorität 1 und einen kostenlosen mit 100. Kennen mehrere Quellen dieselbe
 EPG-Kanal-ID, kommt das ganze Programm dieses Senders aus der Quelle mit der
 niedrigsten Zahl. Die Programme zweier Quellen werden nicht gemischt.
+Bei gleicher Zahl gewinnt die Quelle, die zuerst angelegt wurde.
+
+IPTV OS EPG wird mit Priorität 200 angelegt, also nach deinen eigenen Quellen: Es
+füllt die Kanäle, die deine Quellen nicht kennen, und ändert sonst nichts. Soll es
+vorgehen, gib seiner Quelle eine niedrigere Zahl als deinen eigenen, z. B. 50.
+Vor 2.0.4 angelegte IPTV-OS-EPG-Quellen behalten ihre Zahl (100).
 
 ### 3.2 Guide aus der Playlist übernehmen
 
@@ -119,23 +146,28 @@ Nennt die Playlist eines Providers selbst einen TV-Guide, bietet der
 
 ### 3.3 IPTV OS EPG
 
-IPTV OS EPG bietet verknüpften Panels täglich aktualisierte Guides nach Land. Der Marketplace zeigt eine Vorschau. Käufe und Testphasen sind noch nicht verfügbar. Eigene XMLTV-Quellen kannst du ohne Konto hinzufügen.
+IPTV OS EPG bietet Panels, die mit einem IPTV-OS-Konto verbunden sind, täglich
+aktualisierte Guides nach Land. Eigene XMLTV-Quellen kannst du ohne Konto
+hinzufügen.
 
 Der Bereich **IPTV OS EPG** unter **Streams › EPG** zeigt, was gilt:
 
 | Der Bereich zeigt | Bedeutung |
 |---|---|
 | **Mit deinem IPTV-OS-Konto verbinden** | Das Panel ist nicht verbunden. Der Knopf öffnet **Einstellungen › IPTV-OS-Konto**. |
-| **Marketplace öffnen** | Das Panel ist verknüpft, aber IPTV OS EPG ist inaktiv. Der Knopf öffnet die Vorschau des Marketplace. Ändert sich dein Zugriff, klicke auf **Erneut prüfen**. |
-| **Kostenloser Test bis …** oder **Aktiv** | Das Modul läuft. Unter **Pakete** und **Länder** fügst du Guides hinzu. |
+| **N Tage kostenlos testen** | Das Panel ist verbunden, und der kostenlose Test ist für es offen. Der Knopf startet den Test nach einer Bestätigung auf diesem Panel; er endet von selbst, es wird nichts berechnet. Kann er nicht starten, nennt der Bereich den Grund. |
+| **IPTV-OS-Store öffnen** | Das Panel ist verbunden, aber IPTV OS EPG läuft nicht. Der Text darunter sagt, warum, z. B. dass es zurzeit keinen kostenlosen Test gibt. Der Knopf öffnet **Einstellungen › IPTV-OS-Store**. |
+| **Kostenloser Test: noch N Tage, bis …** oder **Aktiv** | Das Modul läuft. Unter **Pakete** und **Länder** fügst du Guides hinzu. |
 
 Einen Guide hinzufügen: Klicke unter **Länder** auf ein Land; die Quelle „IPTV
-OS EPG · Deutschland“ wird mit Priorität 100 und Aktualisierung alle 12 Stunden
+OS EPG · Deutschland“ wird mit Priorität 200 und Aktualisierung alle 12 Stunden
 angelegt. Unter **Pakete** legt **Hinzufügen** neben einem Paket die Guides
 mehrerer Länder in eine Quelle: **Ganze Welt** ist jedes Land, eine Region wie
 **Europa** nur ihre eigenen. Ein Land, das IPTV OS EPG später bekommt, gehört
 von selbst zu seinem Paket. Ein Paket ist groß: Nimm eine Region statt der
-ganzen Welt, wenn deine Kanäle aus einer stammen. Der Schalter neben der Suche
+ganzen Welt, wenn deine Kanäle aus einer stammen. Kann ein Land nicht gelesen
+werden oder ist seine Datei beschädigt, bleibt sein bisheriger Guide, während die
+anderen aktualisiert werden. Der Schalter neben der Suche
 sortiert die Länder: **Meiste Sender**, **A–Z** oder **Nach Region**.
 
 Das Panel holt die Dateien mit einer Adresse, die IPTV OS nur für dieses Panel
@@ -145,10 +177,11 @@ Panel verschoben, zeigt der Bereich **IPTV OS EPG wird nicht mehr
 aktualisiert**, und der **Status** der Quellen nennt den Grund: Die
 IPTV-OS-EPG-Quellen werden nicht mehr aktualisiert, die schon importierten
 Guides bleiben, bis ihre Sendungen abgelaufen sind, und nichts wird gelöscht.
-Kaufe EPG (oder verschiebe es zurück) und klicke auf **Erneut prüfen**: Die
-Quellen werden in der nächsten Runde wieder importiert.
+Läuft das Modul wieder, klicke auf **Erneut prüfen**: Die Quellen werden in der
+nächsten Runde importiert.
 
-**Erneut prüfen** sieht der Inhaber des Panels; es tut dasselbe wie **Jetzt
+**N Tage kostenlos testen**, **IPTV-OS-Store öffnen** und **Erneut prüfen** sieht der
+Inhaber des Panels. **Erneut prüfen** tut dasselbe wie **Jetzt
 melden** unter **Einstellungen › IPTV-OS-Konto**.
 
 ---
@@ -162,8 +195,10 @@ einer aktivierten Quelle passt. Die ID kommt auf drei Wegen in den Kanal.
 
 Unter **Einstellungen › Allgemein** steht **Neue Kanäle automatisch mit dem
 Guide verknüpfen** (Vorgabe: an). Nach jedem EPG- und jedem Kanal-Import bekommen
-Kanäle **ohne** ID eine passende anhand von Name und Land. Vorhandene IDs
-ändert diese Einstellung nie.
+Kanäle **ohne** ID und Kanäle, deren ID keine deiner Quellen kennt (z. B. aus einer
+Provider-Playlist), eine passende anhand von Name und Land. Eine ID, die du selbst
+gewählt hast, und eine ID, die eine Quelle kennt, werden nie geändert. Auch eine
+abgeschaltete Quelle kennt ihre IDs noch.
 
 ### 4.2 Viele Kanäle auf einmal: Kanäle automatisch zuordnen
 
@@ -192,12 +227,19 @@ So ordnet das Panel zu:
 - Es vergleicht die Namen ohne Groß-/Kleinschreibung, Akzente, Sonderzeichen und
   Qualitätsangaben wie HD, FHD, SD oder RAW. „DE: Muster Sport 1 HD“ passt also
   zu „Muster Sport 1“ im deutschen Guide.
+- Nennt der Kanalname kein Land, zählt das der eigenen ID des Kanals
+  (`sport1.fr` → fr). Nach einem Import bekommt so ein Kanal nie den Guide eines
+  anderen Landes.
 - UHD- und 4K-Kanäle bleiben getrennt von der HD-Fassung.
 - Kennen mehrere Quellen den Sender, gewinnt die mit der niedrigsten Priorität.
 
-> **Achtung:** Findet das Panel einen Namenstreffer, ersetzt es auch eine ID,
-> die du selbst eingetragen hast. Sieh dir deshalb die Beispiele in der
-> Vorschau an, bevor du übernimmst. Kanäle ohne Namenstreffer behalten ihre ID.
+> **Hinweis:** Eine ID, die du selbst im Kanal-Editor gewählt hast, bleibt. Bei IDs
+> von vor 2.0.4 weiß das Panel nicht, wer sie gesetzt hat: Sieh dir die Beispiele
+> in der Vorschau an, bevor du übernimmst. Kanäle ohne Namenstreffer behalten ihre
+> ID.
+
+Fehlt eine ID einmal in ihrer Quelle, behält der Kanal sie. Von selbst sucht das
+Panel erst einen anderen Guide, wenn die ID 3 Tage lang und in 3 Importen fehlt.
 
 Den Zeitversatz der Kanäle ändert die Zuordnung nicht.
 
@@ -249,6 +291,7 @@ zuordnen** und **Logos zuweisen** lassen sie aus.
 - Jede Line bekommt nur das Programm ihrer eigenen Live-Kanäle, also der Kanäle
   in ihren Bouquets, und nur für Kanäle, zu denen es Sendungen gibt.
 - Name und Logo im Guide kommen von deinem Kanal, nicht aus der EPG-Quelle.
+- Wie weit der Guide zurück und voraus reicht, steht in Abschnitt 3.
 
 ---
 
@@ -333,10 +376,12 @@ am Tag; bis die Änderung dort ankommt, kann es dauern.
 
 **Das Programm ist um eine Stunde verschoben.**
 Liegt es an der ganzen Quelle, stell in der Quelle einen **Zeitversatz** ein.
-Betrifft es nur einen Kanal (z. B. einen +1-Kanal), stell ihn im Kanal ein.
+Betrifft es nur einen Kanal (z. B. einen +1-Kanal), stell ihn im Kanal ein. Hat
+die Quelle schon einen Zeitversatz von vor Version 2.0.4, entferne ihn
+(Abschnitt 3).
 
 **Eine Quelle zeigt eine Fehlermeldung.**
-Prüfe die **XMLTV-URL**, z. B. ob dein Zugang beim Guide-Anbieter noch gilt, und
+Der zuvor importierte Guide bleibt in Gebrauch, solange er noch Sendungen hat. Prüfe die **XMLTV-URL**, z. B. ob dein Zugang beim Guide-Anbieter noch gilt, und
 klicke dann auf **Jetzt importieren**.
 
 **„Kanäle automatisch zuordnen“ findet einen Kanal nicht.**
@@ -345,8 +390,9 @@ Länderpräfix („DE: …“). Benenne den Kanal um oder wähle den Guide-Kanal
 Kanal-Editor von Hand.
 
 **Ich habe eine ID von Hand eingetragen. Ändert die Auto-Zuordnung sie?**
-Die Einstellung für neue Kanäle nicht. **Kanäle automatisch zuordnen** ersetzt
-sie, wenn es einen Namenstreffer gibt. Prüfe die Vorschau, bevor du übernimmst.
+Nein. Eine ID, die du im Kanal-Editor gewählt hast, bleibt, bei der Einstellung für
+neue Kanäle und bei **Kanäle automatisch zuordnen**. Nur IDs von vor 2.0.4 lassen
+sich nicht von importierten unterscheiden; prüfe die Vorschau, bevor du übernimmst.
 
 **Muss ich „Alle herunterladen“ drücken?**
 Nein. Jedes Logo wird beim ersten Abruf gespeichert. Das Vorab-Laden spart nur

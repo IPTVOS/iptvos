@@ -323,6 +323,14 @@ func (r *relayState) snapshot(id string) (seed bool, up *Upstream, changed <-cha
 	return rt.seed, up, rt.changed
 }
 
+// pulls tells whether the channel reads its parent, not its own sources.
+func (r *relayState) pulls(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rt := r.routes[id]
+	return rt != nil && rt.relay && !rt.fellBack
+}
+
 // fallBack tells whether the channel reads its provider now instead of the
 // parent that cannot be reached (#188): Main's route allows it, the last
 // fallbackAfter attempts did not reach the parent, and Main is connected

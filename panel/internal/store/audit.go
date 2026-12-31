@@ -34,23 +34,25 @@ func (s *Store) InsertAudit(ctx context.Context, e AuditEntry) error {
 	if len(e.Details) == 0 {
 		e.Details = json.RawMessage("{}")
 	}
-	e.UserAgent, e.Path = cutUTF8(e.UserAgent, 300), cutUTF8(e.Path, 300)
+	e.UserAgent, e.Path = CutUTF8(e.UserAgent, 300), CutUTF8(e.Path, 300)
 	_, err := s.pool.Exec(ctx, `INSERT INTO audit_log (actor_id, actor, role, ip, action, target_type, target_id, target_name, status, details, method, path, user_agent)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 		e.ActorID, e.Actor, e.Role, e.IP, e.Action, e.TargetType, e.TargetID, e.TargetName, e.Status, e.Details, e.Method, e.Path, e.UserAgent)
 	return err
 }
 
-// cutUTF8 shortens s to at most n bytes without splitting a character (a
-// broken one would make Postgres refuse the whole entry).
-func cutUTF8(s string, n int) string {
+// CutUTF8 shortens s to at most n bytes without splitting a character and
+// leaves out what is not text (Postgres refuses the whole entry for one
+// broken character or zero byte).
+func CutUTF8(s string, n int) string {
+	s = strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\x00", "")
 	if len(s) <= n {
 		return s
 	}
 	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}
-	return strings.ToValidUTF8(s[:n], "")
+	return s[:n]
 }
 
 // AuditFilter narrows the audit list; empty fields match everything.
@@ -162,6 +164,7 @@ var LogTables = []LogTable{
 	{"ip_history", "line_ips", "last_seen < $1"},
 	{"stats", "stat_samples", "t < $1"},
 	{"stats_channels", "stat_channels", "day < $1::date"},
+	{"stats_vod", "stat_vod", "day < $1::date"},
 }
 
 // PruneLog deletes rows older than cutoff in batches (short locks, no long
@@ -182,7 +185,11 @@ func (s *Store) PruneLog(ctx context.Context, t LogTable, cutoff time.Time) (int
 
 // ClearLog deletes every row of a log table.
 func (s *Store) ClearLog(ctx context.Context, t LogTable) error {
-	_, err := s.pool.Exec(ctx, `TRUNCATE `+t.Table)
+	table := t.Table
+	if table == "stat_channels" {
+		table += ", stat_channel_hours" // the same minutes by the hour
+	}
+	_, err := s.pool.Exec(ctx, `TRUNCATE `+table)
 	return err
 }
 
@@ -205,7 +212,7 @@ func (s *Store) LogStats(ctx context.Context) ([]LogStat, error) {
 			col = "first_seen"
 		case "stats":
 			col = "t"
-		case "stats_channels":
+		case "stats_channels", "stats_vod":
 			col = "day"
 		}
 		var st LogStat

@@ -26,7 +26,7 @@ import (
 // fakeEngine2 is a 2.0 engine with made-up reports.
 type fakeEngine2 struct {
 	mu        sync.Mutex
-	active    bool
+	away      bool // no stream server is connected
 	sessions  []streamlink.LiveSession
 	live      map[int64]streamlink.ChannelLive
 	running   bool // RestartChannel finds the channel running
@@ -34,6 +34,8 @@ type fakeEngine2 struct {
 	starts    []store.StartAttempt
 	stopCount int
 }
+
+func (f *fakeEngine2) ServersUp() bool { return !f.away }
 
 func (f *fakeEngine2) note(s string) {
 	f.mu.Lock()
@@ -55,6 +57,7 @@ func (f *fakeEngine2) RestartChannel(_ context.Context, id int64) (bool, []strea
 	f.note("restart " + strconv.FormatInt(id, 10))
 	return f.running, nil
 }
+func (f *fakeEngine2) Refresh(context.Context) { f.note("refresh") }
 func (f *fakeEngine2) StopChannels(_ context.Context, ids []int64) int {
 	f.note("stop " + strconv.FormatInt(ids[0], 10))
 	return f.stopCount
@@ -62,6 +65,12 @@ func (f *fakeEngine2) StopChannels(_ context.Context, ids []int64) int {
 func (f *fakeEngine2) StartsOf(context.Context, int64) ([]store.StartAttempt, error) {
 	return f.starts, nil
 }
+func (e *fakeEngine2) VODServers() []streamlink.VODServerView { return nil }
+
+func (e *fakeEngine2) VODPlayURL(context.Context, int64, int, string, int64, int64, bool) (string, bool, bool, error) {
+	return "", false, false, nil
+}
+
 func (f *fakeEngine2) PreviewURL(_ context.Context, _ string, ch int64) (string, error) {
 	return "https://play.example.com/live/" + strconv.FormatInt(ch, 10) + ".m3u8?t=preview", nil
 }
@@ -183,6 +192,12 @@ func TestEngineViews(t *testing.T) {
 		cs.InKbps != 4200 || cs.Video != "H264" || cs.Width != 1280 || strings.Join(cs.Tracks, ",") != "H264,MPEG-4 Audio" || cs.Since == nil {
 		t.Fatalf("stats %+v channel %+v", stats, cs)
 	}
+
+	eng.away = true
+	if rr := call("GET", "/api/admin/stats", 0, "", h.stats); !strings.Contains(rr.Body.String(), `"stream_server_up":false`) {
+		t.Fatalf("no server connected: %s", rr.Body)
+	}
+	eng.away = false
 
 	// the channel editor's live data and streams
 	rr = call("GET", "/live", ch, "", h.streamLive)

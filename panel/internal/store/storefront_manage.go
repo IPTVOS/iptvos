@@ -15,7 +15,7 @@ type StorefrontDomain struct {
 	ID           int64      `json:"id"`
 	Host         string     `json:"host"`
 	Primary      bool       `json:"primary"`
-	Status       string     `json:"status"` // "" = not checked yet | ok | dns_missing | dns_mismatch | tls | unreachable
+	Status       string     `json:"status"` // "" = not checked yet | ok | dns_missing | dns_mismatch | tls | unreachable | other_service
 	TLS          string     `json:"tls"`    // ok | pending | error
 	Enabled      bool       `json:"enabled"`
 	Detail       string     `json:"detail,omitempty"`

@@ -56,6 +56,13 @@ func (s *Store) WebhookByID(ctx context.Context, id int64) (*Webhook, error) {
 	return scanWebhook(s.pool.QueryRow(ctx, `SELECT `+webhookCols+` FROM webhooks WHERE id = $1`, id))
 }
 
+// WebhookForDelivery is the hook as it is now; ErrNotFound when it gets
+// nothing: deleted, switched off, or its account is disabled.
+func (s *Store) WebhookForDelivery(ctx context.Context, id int64) (*Webhook, error) {
+	return scanWebhook(s.pool.QueryRow(ctx, `SELECT `+webhookCols+` FROM webhooks w WHERE id = $1 AND enabled
+		AND NOT EXISTS (SELECT 1 FROM admins off WHERE off.id = w.account_id AND off.disabled)`, id))
+}
+
 // SaveWebhook creates (id 0) or updates a webhook; an empty secret keeps the old one.
 func (s *Store) SaveWebhook(ctx context.Context, id int64, w Webhook) (*Webhook, error) {
 	if w.Events == nil {
@@ -73,12 +80,12 @@ func (s *Store) DeleteWebhook(ctx context.Context, id int64) error {
 	return s.exec1(ctx, `DELETE FROM webhooks WHERE id = $1`, id)
 }
 
-// WebhooksFor returns the enabled webhooks that receive an event of a line
+// WebhooksFor returns the enabled webhooks (of accounts that are not disabled) that receive an event of a line
 // owned by owner (nil = operator line): the team's hooks, and the hooks of
 // the owner and of every account above it.
 func (s *Store) WebhooksFor(ctx context.Context, event string, owner *int64) ([]Webhook, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+webhookCols+` FROM webhooks w
-		WHERE w.enabled AND (cardinality(w.events) = 0 OR $1 = ANY(w.events))
+		WHERE w.enabled AND NOT EXISTS (SELECT 1 FROM admins off WHERE off.id = w.account_id AND off.disabled) AND (cardinality(w.events) = 0 OR $1 = ANY(w.events))
 		  AND (w.account_id IS NULL
 		       OR w.account_id IN (SELECT id FROM admins WHERE role IN ('owner', 'admin', 'staff', 'viewer'))
 		       OR ($2::bigint IS NOT NULL AND (w.account_id = $2 OR w.account_id IN (
@@ -146,9 +153,14 @@ func (s *Store) WebhookDeliveries(ctx context.Context, hookID int64) ([]WebhookD
 	return out, rows.Err()
 }
 
-// ExpiredLinesSince returns lines that expired in (since, until].
-func (s *Store) ExpiredLinesSince(ctx context.Context, since, until time.Time) ([]User, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users WHERE exp_date > $1 AND exp_date <= $2 ORDER BY exp_date LIMIT 5000`, since, until)
+// ExpiredBatch is how many lines ExpiredLinesSince returns at a time.
+const ExpiredBatch = 1000
+
+// ExpiredLinesSince returns the next lines (at most ExpiredBatch) that
+// expired after line afterID of the moment since, up to until: by expiry, then id.
+func (s *Store) ExpiredLinesSince(ctx context.Context, since time.Time, afterID int64, until time.Time) ([]User, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users WHERE exp_date >= $1 AND (exp_date > $1 OR id > $2) AND exp_date <= $3
+		ORDER BY exp_date, id LIMIT $4`, since, afterID, until, ExpiredBatch)
 	if err != nil {
 		return nil, err
 	}

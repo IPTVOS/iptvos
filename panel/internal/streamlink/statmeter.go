@@ -76,7 +76,19 @@ type statMeter struct {
 	servers map[uint32]*statSrv
 	chans   map[int64]*statChan
 	watch   map[StatVOD]bool
-	seen    map[string]bool // the sessions at the last sample: new ones are starts
+	// seen: each server's sessions at its last sample; new ones are starts
+	seen map[uint32]map[string]bool
+}
+
+// began: a session not at the last sample began since. The first sample of
+// a server (the panel just started) knows only by its start time.
+func (m *statMeter) began(server uint32, x uplink.ReportSession, now time.Time) bool {
+	for _, s := range m.seen {
+		if s[x.Session] {
+			return false
+		}
+	}
+	return m.seen[server] != nil || now.Sub(x.Started) < time.Minute
 }
 
 // statSample adds a sample of the fresh reports when one is due (e.mu
@@ -97,12 +109,13 @@ func (e *Engine) statSample(now time.Time) {
 	m.samples++
 	viewers, vod, lines := 0, 0, map[uint64]bool{}
 	perChan := map[int64]int{}
-	seen := map[string]bool{}
+	seen := map[uint32]map[string]bool{}
 	for id, l := range e.live {
 		if !l.connected || l.repAt.IsZero() || now.Sub(l.repAt) > reportFresh {
 			continue
 		}
 		s := e.servers[id]
+		seen[id] = make(map[string]bool, len(l.rep.Sessions))
 		ss := m.servers[id]
 		if ss == nil {
 			ss = &statSrv{}
@@ -122,7 +135,7 @@ func (e *Engine) statSample(now time.Time) {
 			}
 			viewers++
 			lines[x.Line] = true
-			seen[x.Session] = true
+			seen[id][x.Session] = true
 			if x.Channel&uplink.VODChannel(0) != 0 {
 				vod++
 				n := int64(x.Channel &^ uplink.VODChannel(0))
@@ -144,7 +157,7 @@ func (e *Engine) statSample(now time.Time) {
 				m.chans[ch] = c
 			}
 			c.lines[int64(x.Line)] = true
-			if !m.seen[x.Session] {
+			if m.began(id, x, now) {
 				c.starts++
 			}
 		}
@@ -155,6 +168,11 @@ func (e *Engine) statSample(now time.Time) {
 		c.peak = max(c.peak, n)
 	}
 	m.viewers, m.vod, m.lines = max(m.viewers, viewers), max(m.vod, vod), max(m.lines, len(lines))
+	for id, s := range m.seen { // a server away for a moment keeps its last sample
+		if _, ok := e.servers[id]; ok && seen[id] == nil {
+			seen[id] = s
+		}
+	}
 	m.seen = seen
 }
 
@@ -189,12 +207,17 @@ func (e *Engine) StatMinute() StatMinute {
 	m.servers, m.chans, m.watch = nil, nil, nil
 	e.mu.Unlock()
 	sort.Slice(out.Servers, func(i, j int) bool { return out.Servers[i].ID < out.Servers[j].ID })
-	e.vod.mu.Lock() // not under e.mu
-	defer e.vod.mu.Unlock()
+	// not under e.mu
 	for i, w := range out.Watching { // an episode's series
 		if w.EpisodeID != 0 {
-			if f, ok := e.vod.byNum[uint64(vodEpisodeOffset+w.EpisodeID)]; ok && f.ItemID != nil {
+			num := uint64(vodEpisodeOffset + w.EpisodeID)
+			e.vod.mu.Lock()
+			f, ok := e.vod.byNum[num]
+			e.vod.mu.Unlock()
+			if ok && f.ItemID != nil {
 				out.Watching[i].ItemID = *f.ItemID
+			} else {
+				out.Watching[i].ItemID = e.seriesOf(num)
 			}
 		}
 	}

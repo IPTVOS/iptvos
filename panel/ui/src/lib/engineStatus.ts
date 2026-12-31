@@ -1,8 +1,8 @@
 // The 2.0 engine's dashboard, channel states and process view (#73): the API's
 // shapes and the pure helpers the pages share (tested in scripts/engine.test.mjs).
 
-export type EngineChannelState = 'running' | 'starting' | 'down' | 'idle' | '';
-export type EngineReason = 'source_failed' | 'breaker_open' | 'no_server' | '';
+export type EngineChannelState = 'running' | 'starting' | 'down' | 'idle' | 'unknown';
+export type EngineReason = 'source_failed' | 'breaker_open' | 'no_server' | 'provider_disabled' | 'not_running' | '';
 
 export interface EngineProblem { level: 'critical' | 'warning'; key: string; args?: Record<string, string>; link: string }
 
@@ -38,7 +38,7 @@ export interface EngineChannelView { id: number; name: string; state: EngineChan
 export interface EngineStates { channels: Record<string, EngineChannelView> }
 
 export interface ProcChannel {
-  id: string; stream_id: number; name: string; state: Exclude<EngineChannelState, 'idle' | ''>; reason?: EngineReason;
+  id: string; stream_id: number; name: string; state: Exclude<EngineChannelState, 'idle' | 'unknown'>; reason?: EngineReason;
   viewers: number; source: number; sources: number; uptime_s: number; restarts_24h: number; in_bps: number; out_bps: number;
   worker_pid?: number; last_failure?: string;
 }
@@ -82,23 +82,6 @@ export function fmtBps(bps: number | null | undefined): string {
   return `${Math.max(1, Math.round(k))} kbit/s`;
 }
 
-/** The channel list's status of a channel from its 2.0 state (undefined: the list's own rules). */
-export function listStatus(st?: EngineChannelView): 'online' | 'starting' | 'down' | undefined {
-  switch (st?.state) {
-    case 'running': return 'online';
-    case 'starting': return 'starting';
-    case 'down': return 'down';
-    default: return undefined;
-  }
-}
-
-/** The panel's own checks next to the stream servers' dashboard: the panel host's load and disks, EPG and providers. */
-const KEEP = new Set(['admin.issue_cpu', 'admin.issue_mem', 'admin.issue_disk', 'admin.issue_epg', 'admin.issue_provider', 'admin.issue_provider_full']);
-
-export function keptIssues<T extends { key: string; level: string }>(issues: T[]): T[] {
-  return issues.filter((i) => i.level !== 'info' && KEEP.has(i.key));
-}
-
 /** Running channels with a quality problem (frozen picture, looping, no audio or silence), as the stream servers report them (#131). */
 export function channelProblems(channels?: { online: boolean; frozen?: boolean; loops?: number; no_audio?: boolean }[]) {
   const c = { frozen: 0, looping: 0, silent: 0, total: 0 };
@@ -110,4 +93,27 @@ export function channelProblems(channels?: { online: boolean; frozen?: boolean; 
     if (ch.frozen || (ch.loops ?? 0) > 0 || ch.no_audio) c.total++;
   }
   return c;
+}
+
+interface Issue { level: string; key: string; args?: Record<string, string>; link: string }
+
+/** The health report's lines the stream servers' dashboard names itself. */
+const onDashboard = (key: string) => key.startsWith('admin.issue_srv_') || key === 'admin.issue_no_server';
+
+/**
+ * What is wrong now, the one rule of the dashboard, Servers and Incidents: the stream servers' problems, then the
+ * panel's own checks (its host, backups, EPG, providers), then the running channels' quality (#131). A page that
+ * says all is fine asks this list first (useProblems).
+ */
+export function currentProblems(dash: Pick<EngineDashboard, 'problems'> | undefined, health: { servers: { issues: Issue[] }[]; issues: Issue[] } | undefined,
+  channels?: Parameters<typeof channelProblems>[0]): EngineProblem[] {
+  const own = health ? [...health.servers.flatMap((x) => x.issues), ...health.issues] : [];
+  const out: EngineProblem[] = [...(dash?.problems ?? []), ...own.filter((i) => i.level !== 'info' && !(dash && onDashboard(i.key)))
+    .map((i) => ({ level: i.level === 'critical' ? 'critical' as const : 'warning' as const, key: i.key, args: i.args, link: i.link }))];
+  const q = channelProblems(channels);
+  if (q.total > 0) {
+    out.push({ level: 'warning', key: 'admin.issue_channel_quality', link: '/channels?state=problems',
+      args: { n: String(q.total), frozen: String(q.frozen), looping: String(q.looping), silent: String(q.silent) } });
+  }
+  return out;
 }

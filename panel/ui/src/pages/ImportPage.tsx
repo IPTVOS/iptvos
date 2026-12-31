@@ -61,7 +61,9 @@ export function ImportPage() {
   const [show, setShow] = useState<'' | 'bq_known' | 'bq_unknown' | 'cat_known' | 'cat_unknown'>(''); // groups by what was recognized
   const [fallback, setFallback] = useState(() => t('admin.import_bouquet_fallback_default')); // bouquet for groups whose name gives none ('' none)
   const [defaults, setDefaults] = useState<Delivery>(DEFAULT_DELIVERY);
-  // the live channels' stream servers (#188: no channel without one)
+  // what the existing channels take over besides their source (off: they keep their own)
+  const [sets, setSets] = useState({ servers: false, archive: false, epg: false });
+  // the stream servers of the live channels (#188: no channel without one) and of the movies and episodes (none: Main)
   const [serverIds, setServerIds] = useState<number[]>([]);
   const pickable = usePickableServers();
   const [confirmRun, setConfirmRun] = useState(false);
@@ -146,7 +148,7 @@ export function ImportPage() {
   const changeFallback = (v: string) => { setFallback(v); setPlans((ps) => applyFallback(ps, v, bouquets.data)); };
   const bouquetNames = (p: Plan) => [...p.bouquetIds.map((id) => bouquets.data?.find((b) => b.id === id)?.name ?? ''), p.newBouquet.trim()].filter(Boolean).join(', ');
   const included = useMemo(() => (groups ?? []).filter((g) => plans[keyOf(g)]?.include), [groups, plans]);
-  const sum = useMemo(() => totals(groups ?? [], plans), [groups, plans]);
+  const sum = useMemo(() => totals(groups ?? [], plans, cats.data), [groups, plans, cats.data]);
   // channels per group that will be created or updated (group list)
   const counts = useMemo(() => Object.fromEntries((groups ?? []).map((g) => {
     const p = plans[keyOf(g)];
@@ -173,12 +175,12 @@ export function ImportPage() {
   const bouquetCount = new Set(included.flatMap((g) => { const p = plans[keyOf(g)]; return [...p.bouquetIds.map(String), ...(p.newBouquet.trim() ? ['n:' + p.newBouquet.trim()] : [])]; })).size;
   const ownDelivery = included.filter((g) => plans[keyOf(g)].delivery).length;
   const anyLive = included.some((g) => targetType(plans[keyOf(g)], cats.data) === 'live' && !plans[keyOf(g)].delivery);
-  const liveIncluded = included.some((g) => targetType(plans[keyOf(g)], cats.data) === 'live');
-  const serversMissing = liveIncluded && !!pickable && pickable.length > 0 && serverIds.length === 0;
-  // every live channel's start mode is chosen by hand (#523): the import waits for it (catch-up is always on)
-  const anyVod = included.some((g) => targetType(plans[keyOf(g)], cats.data) === 'vod' && !plans[keyOf(g)].delivery);
+  const setServers = sets.servers && sum.liveUpdate > 0;
+  const needServers = sum.liveAdd > 0 || setServers;
+  const needArchive = sum.liveAdd > 0 || (sets.archive && sum.liveUpdate > 0);
+  const serversMissing = needServers && !!pickable && pickable.length > 0 && serverIds.length === 0;
   const anyCatchup = included.some((g) => (g.catchup ?? 0) > 0 && !plans[keyOf(g)].delivery);
-  const work = sum.add + sum.update + sum.episodes;
+  const work = sum.add + sum.update + sum.backup + sum.episodes;
   const anyTitles = included.some((g) => targetType(plans[keyOf(g)], cats.data) === 'vod'); // movies or series: their categories get a content language
   const anySeries = included.some((g) => plans[keyOf(g)].asSeries && targetType(plans[keyOf(g)], cats.data) === 'vod');
   const seriesLibId = seriesLib || seriesLibs[0]?.id || 0;
@@ -196,6 +198,7 @@ export function ImportPage() {
   // no series library yet: the import creates one under this name
   const newSeriesLib = t('admin.import_series_library_new_name');
   const start = () => run.mutate({ ...src, ...buildRequest(groups ?? [], plans, defaults, cats.data, categoryOptions), server_ids: serverIds,
+    ...(sum.liveUpdate > 0 ? { update_servers: sets.servers, update_archive: sets.archive, update_epg: sets.epg } : {}),
     ...(anySeries ? (seriesLibId ? { series_library_id: seriesLibId } : { series_library_name: newSeriesLib }) : {}),
     ...(useProvider && nameSync ? { name_sync: true } : {}),
     ...(anyTitles && contentLang ? { content_language: contentLang } : {}) }, {
@@ -209,6 +212,7 @@ export function ImportPage() {
         <Card><CardBody className="space-y-4">
           <Alert tone="success" title={t('admin.import_done_title')}>
             {t('admin.import_done', { created: result.created.toLocaleString(), skipped: result.skipped.toLocaleString(), cats: result.categories_created })}
+            {(result.backups ?? 0) > 0 && <div className="mt-1">{t('admin.import_done_backups', { n: result.backups!.toLocaleString() })}</div>}
             {result.updated > 0 && <div className="mt-1">{t('admin.import_done_updated', { n: result.updated.toLocaleString() })}</div>}
             {(result.series ?? 0) > 0 && <div className="mt-1">{t('admin.import_done_series', { series: result.series!.toLocaleString(), episodes: (result.episodes ?? 0).toLocaleString() })}</div>}
             {(result.moved ?? 0) > 0 && <div className="mt-1">{t('admin.import_done_moved', { n: result.moved!.toLocaleString() })}</div>}
@@ -335,15 +339,14 @@ export function ImportPage() {
       )}
 
       {groups && (
-        <div className="fixed right-0 bottom-0 left-[var(--sb-w,0px)] z-20 border-t border-border bg-surface/95 backdrop-blur">
+        <div className="fixed right-0 bottom-[var(--bb-h,0px)] left-[var(--sb-w,0px)] z-20 border-t border-border bg-surface/95 backdrop-blur">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-6 py-3 text-[13px]">
-            <span>{t('admin.import_summary_v3', {
+            <span className="min-w-0 flex-1 basis-80">{t('admin.import_summary_v3', {
               groups: included.length, add: sum.add.toLocaleString(), update: sum.update.toLocaleString(), skip: sum.skip.toLocaleString(), cats: newCats, bouquets: bouquetCount,
-            })}{sum.episodes > 0 && <> · {t('admin.import_summary_episodes', { n: sum.episodes.toLocaleString() })}</>}</span>
+            })}{sum.backup > 0 && <> · {t('admin.import_summary_backups', { n: sum.backup.toLocaleString() })}</>}{sum.otherCountry > 0 && <> · {t('admin.import_summary_other_country', { n: sum.otherCountry.toLocaleString() })}</>}{sum.episodes > 0 && <> · {t('admin.import_summary_episodes', { n: sum.episodes.toLocaleString() })}</>}</span>
             <Button size="sm" onClick={bouquetPerPrefix}>{t('admin.import_bouquet_per_prefix')}</Button>
-            <div className="flex-1" />
             {run.error && <span className="text-danger">{(run.error as Error).message}</span>}
-            <Button variant="primary" icon={<Download />} loading={run.isPending} disabled={included.length === 0 || work === 0 || serversMissing} onClick={() => setConfirmRun(true)}>
+            <Button variant="primary" icon={<Download />} loading={run.isPending} disabled={included.length === 0 || work === 0} onClick={() => setConfirmRun(true)}>
               {t('admin.import_run_n', { n: work.toLocaleString() })}
             </Button>
           </div>
@@ -351,10 +354,17 @@ export function ImportPage() {
       )}
       {confirmRun && (
         <Modal open onClose={() => setConfirmRun(false)} width={620} title={t('admin.import_run_n', { n: work.toLocaleString() })} description={t('admin.import_confirm_sub')}
-          footer={<><Button onClick={() => setConfirmRun(false)}>{t('admin.cancel')}</Button><Button variant="primary" icon={<Download />} loading={run.isPending} onClick={start}>{t('admin.import_start')}</Button></>}>
+          footer={<><Button onClick={() => setConfirmRun(false)}>{t('admin.cancel')}</Button><Button variant="primary" icon={<Download />} loading={run.isPending} disabled={serversMissing} onClick={start}>{t('admin.import_start')}</Button></>}>
           <div className="space-y-4">
             {ownDelivery > 0 && <Alert tone="info">{t('admin.import_defaults_hint', { n: ownDelivery })}</Alert>}
-            {sum.update > 0 && <p className="text-[13px] text-text-2">{t('admin.import_confirm_updates', { n: sum.update.toLocaleString() })}</p>}
+            {sum.liveUpdate > 0 && (
+              <div className="space-y-4 rounded-lg border border-border p-4">
+                <p className="text-[13px] text-text-2">{t('admin.import_confirm_updates', { n: sum.liveUpdate.toLocaleString() })}</p>
+                <Switch checked={sets.servers} onChange={(servers) => setSets({ ...sets, servers })} label={t('admin.import_set_servers')} />
+                <Switch checked={sets.archive} onChange={(archive) => setSets({ ...sets, archive })} label={t('admin.import_set_archive')} />
+                <Switch checked={sets.epg} onChange={(epg) => setSets({ ...sets, epg })} label={t('admin.import_set_epg')} />
+              </div>
+            )}
             {anySeries && (seriesLibs.length > 0 ? (
               <Field label={t('admin.import_series_library')} hint={t('admin.import_series_library_hint')}>
                 {(id) => <Select id={id} value={seriesLibId} onChange={(e) => setSeriesLib(Number(e.target.value))}>
@@ -362,8 +372,8 @@ export function ImportPage() {
                 </Select>}
               </Field>
             ) : <Alert tone="info">{t('admin.import_series_library_auto', { name: newSeriesLib })}</Alert>)}
-            {liveIncluded && <Field label={t('admin.sp_label')}>{() => <ServerPicker value={serverIds} onChange={setServerIds} error={serversMissing} />}</Field>}
-            <DeliveryFields value={defaults} onChange={setDefaults} live={anyLive} vod={anyVod} catchup={anyCatchup} />
+            {(needServers || anyTitles) && <Field label={t('admin.sp_label')}>{() => <ServerPicker value={serverIds} onChange={setServerIds} error={serversMissing} titles={!anyTitles ? undefined : needServers ? 'also' : 'only'} />}</Field>}
+            <DeliveryFields value={defaults} onChange={setDefaults} live={anyLive && needArchive} catchup={anyCatchup} />
             {anyTitles && (
               <Field label={t('admin.import_content_language')} hint={t('admin.import_content_language_hint')}>
                 {(id) => <Select id={id} value={contentLang} onChange={(e) => setContentLang(e.target.value)}>

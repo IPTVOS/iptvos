@@ -348,6 +348,11 @@ func TestPlaylists(t *testing.T) {
 	if strings.Count(s, "#EXTINF") != 1 {
 		t.Fatalf("event: one complete segment expected:\n%s", s)
 	}
+	// a programme that began a moment ago: no segment is complete yet, so
+	// there is no playlist to hand out (an empty one cannot be played)
+	if pl, _, ok, err := a.CatchupPlaylist(ms(t0.Add(37*time.Second)), ms(r.clk.Now().Add(time.Hour)), uri); ok || err != nil {
+		t.Fatalf("a playlist without a segment (%v):\n%s", err, pl)
+	}
 	// a span that has ended while its last segment is still being written:
 	// not VOD yet (the open segment would 404), EVENT without it
 	pl, kind, _, _ = a.CatchupPlaylist(ms(t0.Add(32*time.Second)), ms(r.clk.Now().Add(-time.Second)), uri)

@@ -15,6 +15,12 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The panel did not answer: the connection dropped, or a proxy in front of it gave up (a 5xx without
+ * the panel's error). What was asked for may have been done or not.
+ */
+export const noAnswer = (e: unknown) => !(e instanceof ApiError) || (e.status >= 500 && e.code === 'error');
+
 let currentLang = 'en';
 let onUnauthorized: () => void = () => {};
 

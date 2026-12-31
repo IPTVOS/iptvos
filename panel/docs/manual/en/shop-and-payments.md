@@ -91,7 +91,8 @@ The panel no longer checks open BTCPay orders itself. They are marked **BTCPay (
 2. **Payment details for the buyer**: e.g. IBAN and recipient. The buyer sees
    them next to the order reference.
 3. The panel reports new manual orders through the notifications. You confirm
-   them once the money has arrived (section 8).
+   them once the money has arrived (section 8). An order nobody pays closes
+   after 7 days.
 
 Under **What can be paid** you switch on what people pay for:
 
@@ -234,6 +235,15 @@ period bought sets the line's expiry: 12 months = twelve calendar months from
 the payment (a renewal: from the current expiry). The price of extra
 connections and, in a reseller's storefront, the credits are scaled to the
 period the same way.
+
+**Renewal with a bigger package:** the customer pays the period plus the
+difference between the two packages for the time the line still has. The renewal
+shows both amounts and the total before the customer pays. A smaller package
+applies as soon as the payment arrives, and nothing is refunded. Restream
+packages work the same way. A package without a price in the shop counts by its
+connections: only a package with more connections costs a difference. In a reseller's
+storefront the reseller still pays the full difference in credits. Lines that are
+switched off and lines that never expire are not offered a renewal.
 
 For "Kanalstern": open **Periods** for "Germany · 1 month", tick 3 and 12
 months and give 12 months the price `89.00`.
@@ -478,20 +488,21 @@ method.
 
 | Status | Meaning |
 |---|---|
-| **Waiting for payment** | Not paid yet. Manual orders stay like this until you confirm or cancel them. |
+| **Waiting for payment** | Not paid yet. Manual orders stay like this until you confirm or cancel them, the customer cancels, or 7 days have passed. |
 | **Paid – waiting for confirmation** | 11Pay has seen the payment, but it is not confirmed yet. |
 | **Paid** | Delivered. |
 | **Only {v} paid – not delivered** | Too little paid. Nothing was delivered. |
 | **Paid {v} – more than ordered** | Delivered as ordered; the panel reports the overpayment. |
 | **Expired** | The 11Pay invoice expired. |
 | **Failed** | Delivery went wrong; the reason is under the description. |
-| **Invalid** | Cancelled. |
+| **Closed** | A manual order that was cancelled or not paid within 7 days. |
+| **Invalid** | An online payment that ended without a valid payment. |
 
 The panel delivers a paid order by itself:
 
 - **New line**: the panel creates the line with a random username and
   password, attaches it to the customer account and e-mails the access.
-- **Renewal**: the time is added to the line.
+- **Renewal**: the time is added to the line, with the chosen package.
 - **Credits**: the credits go to the reseller's account.
 
 ### Example: confirm a bank transfer
@@ -504,8 +515,31 @@ The panel delivers a paid order by itself:
 4. Confirm. "Payment confirmed – order delivered".
 
 If no money came, **Cancel order** closes the order without delivery; it then
-shows **Invalid**. 11Pay orders have **Open invoice** and **Check payment
+shows **Closed**. The customer can cancel an own unpaid manual order in the
+customer area too, and after 7 days the panel closes it. A coupon and reward
+balance used for it are free again. If the money comes later all the same, choose
+**Payment received** on the closed order: it is delivered as usual. 11Pay orders have **Open invoice** and **Check payment
 now**.
+
+### A paid order that failed
+
+If a paid order could not be delivered (for example because its package was
+deleted), it shows **Failed** with the reason. Solve the reason and choose
+**Deliver now** in the row's menu. An order is delivered once, however often you
+click. For 11Pay orders the panel checks the payment again first. If the line of a
+renewal was deleted, there is nothing to deliver: return the money by hand and
+close a manual order with **Cancel order**.
+
+A yellow line under a delivered order tells you what to look at, for example that
+the line is switched off or that the customer had already used a first-order
+package, or that the customer paid too much: if two renewals with a bigger package
+were open and both are paid, the second one names the difference that was paid
+twice. A reseller is charged its credits for the difference only once; if the line
+got more time while the order waited, the difference for that time is charged too. The panel
+delivers such orders, because the customer has paid, and
+reports them through the notifications.
+
+**Older orders** at the end of the list loads the next 100.
 
 The panel has no refund. Return money by hand, and deactivate or
 delete the line yourself.
@@ -513,7 +547,8 @@ delete the line yourself.
 ### Credit ledger (owner only)
 
 The **Credit ledger** tab shows every credit booking of the panel with
-**Credits issued**, **Spent on lines**, **Refunded** and **On accounts now**.
+**Credits issued**, **Spent on lines**, **Refunded** and **On accounts now**. The
+money received for credits is added up per currency.
 "Every booking is chained by hash and cannot be changed or deleted." The panel
 checks the ledger daily; **Check now** runs the check at once. You fix a
 mistake with a correction on the reseller (chapter
@@ -657,10 +692,22 @@ customers get it first.
 The panel sends through your own mail server, with no monthly limit, about 30
 e-mails a minute.
 
-A newsletter pauses by itself after five e-mail errors in a row. While it is
-sending you can **Pause** and **Resume** it. The report shows **Sent**,
-**Not sent**, **Opened**,
-**Clicked** and **Unsubscribed**. **Use as a new one** copies it into a new
+A newsletter pauses by itself after five e-mail errors in a row, or when not one
+of its first e-mails goes out. While it is sending you can **Pause** and
+**Resume** it. A recipient whose e-mail failed is tried once more, after all
+others: ten minutes later, or at once with **Resume**. Attempts made while the
+mail server was down do not count. Two kinds are not tried again:
+
+- **Address refused**: the mail server says that the address takes no mail.
+  This does not pause the newsletter. Only when the first five are all refused
+  and nobody has got it does it pause, because then it may be the setup of the
+  mail server; **Resume** tries them again.
+- **Unclear**: the e-mail went out, but the mail server's answer was lost,
+  or the panel was cut off while sending. It may have arrived.
+
+The report shows **Sent**, **Not sent**, **Opened**, **Clicked** and
+**Unsubscribed**. **Not sent to** lists the newest 200 recipients who did not
+(or not surely) get it, with the reason. **Use as a new one** copies it into a new
 draft.
 
 ---

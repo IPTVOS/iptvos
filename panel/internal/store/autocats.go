@@ -56,7 +56,7 @@ func (r *AutoRule) Match(it *VODItem, now time.Time) bool {
 	case "smart":
 		switch r.Smart {
 		case "recent":
-			return now.Sub(it.AddedAt) <= recentDays*24*time.Hour
+			return now.Sub(it.ContentAt) <= recentDays*24*time.Hour
 		case "this_year":
 			return year >= now.Year()
 		case "top_rated":

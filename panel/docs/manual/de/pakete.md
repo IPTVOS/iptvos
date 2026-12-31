@@ -161,7 +161,8 @@ Konto auf seiner Seite **Berechtigungen & Preise** kann eigene Grenzen setzen
 | **Neue Line durch einen Reseller** | Das Paket ist Pflicht. Laufzeit, Verbindungen und Bouquets kommen aus dem Paket, die Credits werden abgebucht. |
 | **Neue Line durch das Team** | Das Paket füllt das Formular vor; alles bleibt änderbar. Oder **Individuell (ohne Paket)**. Credits fallen nicht an. |
 | **Kauf im Shop** | Die Line bekommt Verbindungen (plus gekaufte Zusatzverbindungen) und Bouquets des Pakets. |
-| **Verlängern mit dem Paket** | Laufzeit kommt dazu; Verbindungen und Bouquets des Pakets werden erneut übernommen (Bouquets nur, wenn das Paket welche hat). |
+| **Verlängern mit dem Paket** | Laufzeit kommt dazu; Verbindungen und Bouquets des Pakets werden erneut übernommen (Bouquets nur, wenn das Paket welche hat). Ein größeres Paket kostet zusätzlich die Differenz für die Restzeit. |
+| **Paket einer Line wechseln** | Verbindungen und Bouquets des neuen Pakets, der Ablauf bleibt (Kapitel [Lines](./lines.md), Abschnitt 6). |
 
 ### Ein Paket ändern
 
@@ -212,7 +213,9 @@ werden.
 
 Dazu Shop-Kategorie, **Am beliebtesten**, Leistungspunkte, Übersetzungen und
 Bouquets wie bei Line-Paketen. Credits gibt es bei Restream-Paketen nicht:
-Restream-Lines entstehen nur über den Shop oder durch das Team.
+Restream-Lines entstehen nur über den Shop oder durch das Team. Verlängert ein
+Kunde mit einem größeren Restream-Paket, zahlt er auch die Differenz für die
+Restzeit.
 
 Ist der Restream-Verkauf ausgeschaltet, weist die Seite darauf hin. Du schaltest
 ihn unter **Shop › Shops**, Tab **Zahlungen**, Karte **Restream-Pakete** ein

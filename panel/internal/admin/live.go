@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -56,6 +57,10 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		SourceHLSMaxBandwidth *int64 `json:"source_hls_max_bandwidth"`
 		// The channel's settings of plan §8 (#102), the whole object (a missing field: its default).
 		EngineOptions *store.ChannelOptions `json:"engine_options"`
+		// The backup sources, as PUT …/sources takes them, stored in one step
+		// with the main one: a source that moves between them is never missing
+		// for a channel that plays it.
+		Backups *[]store.StreamSource `json:"backup_sources"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
@@ -130,13 +135,34 @@ func (h *Handler) updateStream(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "archive_days must be 0-30")
 		return
 	}
+	if in.Backups != nil {
+		cur, err := h.st.StreamByID(r.Context(), id)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		if strings.HasPrefix(cur.SourceURL, playout.SourcePrefix) {
+			h.badRequest(w, r, "24/7 channels have no backup sources")
+			return
+		}
+		main := cur.SourceURL
+		if in.SourceURL != nil {
+			main = *in.SourceURL
+		}
+		list, msg := cleanBackups(main, *in.Backups)
+		if msg != "" {
+			h.badRequest(w, r, msg)
+			return
+		}
+		in.Backups = &list
+	}
 	s, err := h.st.UpdateStream(r.Context(), id, store.StreamPatch{
 		Name: in.Name, SourceURL: in.SourceURL, StreamType: in.StreamType,
 		Enabled: in.Enabled, Category: in.Category, CategoryID: in.CategoryID, CategoryIDs: in.CategoryIDs, LogoURL: in.LogoURL, EPGChannelID: in.EPGChannelID,
 		SortOrder: in.SortOrder, ProviderID: in.ProviderID, Notes: in.Notes, ArchiveDays: in.ArchiveDays,
 		EPGOffset: in.EPGOffset, Delivery: in.Delivery, NameSync: in.NameSync, RestartSchedule: in.RestartSchedule,
 		SourceUserAgent: in.SourceUserAgent, SourceReferer: in.SourceReferer, SourceHeaders: in.SourceHeaders,
-		SourceHLSMaxBandwidth: in.SourceHLSMaxBandwidth, EngineOptions: in.EngineOptions,
+		SourceHLSMaxBandwidth: in.SourceHLSMaxBandwidth, EngineOptions: in.EngineOptions, Backups: in.Backups,
 	})
 	if err != nil {
 		h.fail(w, r, err)
@@ -155,6 +181,8 @@ func validDelivery(d *store.StreamDelivery) string {
 		return "delivery.ts_output must be ts or hls"
 	case d.HLSMode != "" && d.HLSMode != "hls" && d.HLSMode != "llhls":
 		return "delivery.hls_mode must be hls or llhls"
+	case len(d.ServerIDs) > 1000 || slices.ContainsFunc(d.ServerIDs, func(id int) bool { return id < 0 }):
+		return "delivery.server_ids must be stream server ids"
 	}
 	return ""
 }
@@ -306,7 +334,7 @@ func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
 		} `json:"streams"`
 		Connections    int            `json:"connections"`
 		ChannelsOnline int            `json:"channels_online"`
-		StreamServerUp bool           `json:"stream_server_up"` // false: no stream engine, the channel status is unknown
+		StreamServerUp bool           `json:"stream_server_up"` // false: no stream server is connected, no channel plays
 		Channels       []channelState `json:"channels"`
 		ServerTime     time.Time      `json:"server_time"`
 	}
@@ -330,7 +358,7 @@ func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
 
 	var engineLive map[int64]streamlink.ChannelLive
 	if h.engine2 != nil { // the channels' states from the stream servers' reports (#82)
-		engineLive, st.StreamServerUp = h.engine2.LiveChannels(), true
+		engineLive, st.StreamServerUp = h.engine2.LiveChannels(), h.engine2.ServersUp()
 	}
 	viewers := map[string]int{}
 	if conns, err := h.connections(ctx); err == nil {

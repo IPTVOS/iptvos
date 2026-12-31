@@ -2,6 +2,7 @@ package xtream
 
 import (
 	"context"
+	"fmt"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/vod/catalog"
 	"github.com/IPTVOS/iptvos/panel/internal/words"
@@ -80,11 +82,35 @@ func TestMovedStreamPlays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{st: st, b: b, vod: catalog.New(st), links: box}
+	set := settings.New(st) // whether links expire
+	if err := set.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{st: st, b: b, vod: catalog.New(st), links: box, set: set}
 	rec := httptest.NewRecorder()
 	h.sendStream(rec, httptest.NewRequest("GET", "/movie/x/y/1.mkv?kf=1", nil), u, "vod", old)
 	if rec.Code != http.StatusFound || !relayTarget(t, h, rec.Header().Get("Location"), u.ID, src) {
 		t.Fatalf("old id: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	// the id of a copy that was merged into the title (Store.SyncProviderFiles)
+	copyID := movieOffset + item + 5_000_000
+	if err := st.RecordStreamMoves(ctx, []store.StreamMove{{StreamID: copyID, ItemID: item}}); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	h.sendStream(rec, httptest.NewRequest("GET", "/movie/x/y/1.mkv?kf=1", nil), u, "vod", copyID)
+	if rec.Code != http.StatusFound || !relayTarget(t, h, rec.Header().Get("Location"), u.ID, src) {
+		t.Fatalf("a merged copy's id: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	rec = httptest.NewRecorder()
+	h.libraryVODInfo(rec, httptest.NewRequest("GET", "/player_api.php", nil), u, copyID)
+	if !strings.Contains(rec.Body.String(), "Moved film "+tag) {
+		t.Fatalf("a merged copy's info: %s", rec.Body.String())
+	}
+	for id, want := range map[int64]string{copyID: fmt.Sprint("movie ", item), movieOffset + item: fmt.Sprint("movie ", item), old: fmt.Sprint("movie ", item), old + 1: fmt.Sprint("channel ", old+1)} {
+		if kind, target := h.ReportedFilm(ctx, u, id); fmt.Sprint(kind, " ", target) != want {
+			t.Errorf("a report of %d is about %s %d, want %s", id, kind, target, want)
+		}
 	}
 	// what keeps a stream from moving: a bouquet holding it, backup sources
 	var sid, bq int64

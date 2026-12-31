@@ -19,7 +19,8 @@ export function VpnSettings({ v, set, ro }: { v: SettingsValues; set: <K extends
   const [key, setKey] = useState('');
   const saveKey = useMutation({
     mutationFn: (k: string) => api('PUT', '/api/admin/netguard/key', { key: k }),
-    onSuccess: () => { setKey(''); qc.invalidateQueries({ queryKey: ['netguard'] }); toast(t('admin.saved')); },
+    onSuccess: () => { setKey(''); qc.invalidateQueries({ queryKey: ['netguard'] }); qc.invalidateQueries({ queryKey: ['integrations'] }); toast(t('admin.saved')); },
+    onError: (e) => toast((e as Error).message, 'error'),
   });
   const [ip, setIp] = useState('');
   const check = useMutation({ mutationFn: () => api<NetInfo>('GET', `/api/admin/netguard/check?ip=${encodeURIComponent(ip.trim())}`) });

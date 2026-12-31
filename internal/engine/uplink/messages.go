@@ -1,5 +1,9 @@
 package uplink
 
+import (
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
+)
 import "time"
 
 // Message types on the control stream (Main → LB).
@@ -309,10 +313,13 @@ type Channel struct {
 
 // Source is one of a channel's sources, in order (the first is the primary).
 type Source struct {
-	URL       string            `json:"url"`
-	UserAgent string            `json:"user_agent,omitempty"`
-	Cookie    string            `json:"cookie,omitempty"`
-	Headers   map[string]string `json:"headers,omitempty"`
+	URL       string `json:"url"`
+	UserAgent string `json:"user_agent,omitempty"`
+	// Proxy (protocol 26): the HTTP proxy its provider is read through,
+	// http://[user:pass@]host:port. For HTTP(S) sources only.
+	Proxy   string            `json:"proxy,omitempty"`
+	Cookie  string            `json:"cookie,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
 	// Playout (protocol 8) is the file list of a "playout:" source: a 24/7
 	// channel made of files of the server's VOD library.
 	Playout *Playout `json:"playout,omitempty"`
@@ -327,6 +334,25 @@ type Source struct {
 	// for a slot (Client.Slot) and opens the URL of the account Main
 	// gives; with no slot the source is not opened.
 	Pool bool `json:"pool,omitempty"`
+}
+
+// VODSourceRequest asks Main where a remote title comes from (protocol 26,
+// POST /lb/v1/vod-source), for a viewer whose session this LB holds.
+type VODSourceRequest struct {
+	Channel uint64 `json:"channel"` // VODChannel(num) of the viewer's token
+	Nonce   uint64 `json:"nonce"`   // of the token the session was opened with
+	Session string `json:"session"`
+}
+
+// VODSource is Main's answer: where the title comes from. When the title's
+// provider has a connection limit the answer is a slot of its account pool
+// too (Holder; Source.URL carries the account's login): the LB lists it in
+// Report.Slots while it reads the title, and gives it back like a channel's.
+type VODSource struct {
+	vodremote.Source
+	Holder   string `json:"holder,omitempty"`
+	Provider int64  `json:"provider,omitempty"`
+	Account  int64  `json:"account,omitempty"`
 }
 
 // SlotRequest asks Main for a provider connection (protocol 14, POST
@@ -363,6 +389,11 @@ type SlotHeld struct {
 	Holder   string `json:"holder"`
 	Provider int64  `json:"provider"`
 	Account  int64  `json:"account"`
+	// Idle: a title's connection nobody reads now, kept for its player's
+	// next request (protocol 26): Main may give it to the viewer's next film.
+	// The server asks Main before it uses the connection again. Never set for
+	// an HLS title: its player pauses between two segments.
+	Idle bool `json:"idle,omitempty"`
 }
 
 // Playout is a 24/7 channel's file list (source.Playout).
@@ -401,14 +432,17 @@ func VODChannel(num uint64) uint64 { return num | 1<<63 }
 
 // VODFile is one ready file.
 type VODFile struct {
-	ID           string      `json:"id"`
-	Num          uint64      `json:"num"`
-	Size         int64       `json:"size"`
-	ETag         string      `json:"etag"`
-	NeedsVariant bool        `json:"needs_variant,omitempty"`
-	Pinned       bool        `json:"pinned,omitempty"`
-	HLS          bool        `json:"hls,omitempty"`
-	Origins      []VODOrigin `json:"origins"` // home node first, then mirrors
+	ID           string `json:"id"`
+	Num          uint64 `json:"num"`
+	Size         int64  `json:"size"`
+	ETag         string `json:"etag"`
+	NeedsVariant bool   `json:"needs_variant,omitempty"`
+	Pinned       bool   `json:"pinned,omitempty"`
+	HLS          bool   `json:"hls,omitempty"`
+	// WantMedia (protocol 26): Main does not know the file's video, audio and
+	// subtitles yet; its home node reports them (Report.VODMedia).
+	WantMedia bool        `json:"want_media,omitempty"`
+	Origins   []VODOrigin `json:"origins"` // home node first, then mirrors
 }
 
 // VODOrigin is a node that holds a file, reached over the LBs' mutual TLS.
@@ -435,6 +469,13 @@ type VODReady struct {
 	Duration     float64 `json:"duration"`
 	NeedsVariant bool    `json:"needs_variant,omitempty"`
 	HLS          bool    `json:"hls,omitempty"`
+}
+
+// VODMedia is what a home node found in one of its files (protocol 26): of
+// the file as it is delivered, with the subtitles that were made for it.
+type VODMedia struct {
+	ID    string     `json:"id"`
+	Probe *ffx.Probe `json:"probe"`
 }
 
 // VODImport is one request of Main to a VOD home node (MsgVODImport).
@@ -540,6 +581,11 @@ type ReportSession struct {
 	// Protocol 7 (#82): the panel's connection list.
 	Bytes     int64  `json:"bytes,omitempty"`      // sent to the viewer so far
 	UserAgent string `json:"user_agent,omitempty"` // of the request that opened or last continued it
+	// Protocol 26. Idle: its player reads nothing now (more than the pause
+	// between two segments). Peer: the address it plays from when that is
+	// not IP (a viewer with both address families).
+	Idle bool   `json:"idle,omitempty"`
+	Peer string `json:"peer,omitempty"`
 }
 
 // Overshare is a viewer admitted over the share while Main was away. Only
@@ -563,9 +609,10 @@ type Report struct {
 	Overshares      []Overshare     `json:"overshares,omitempty"`
 	VODAlarms       []VODAlarm      `json:"vod_alarms,omitempty"`
 	VODReady        []VODReady      `json:"vod_ready,omitempty"`
-	Relays          []RelayHop      `json:"relays,omitempty"` // protocol 4: this LB's hops to its parents
-	VOD             *VODStatus      `json:"vod,omitempty"`    // nil: VOD is off on this server
-	Record          *RecordReport   `json:"record,omitempty"` // protocol 5: the recording disk and recorders (nil: nothing recorded here)
+	VODMedia        []VODMedia      `json:"vod_media,omitempty"` // protocol 26
+	Relays          []RelayHop      `json:"relays,omitempty"`    // protocol 4: this LB's hops to its parents
+	VOD             *VODStatus      `json:"vod,omitempty"`       // nil: VOD is off on this server
+	Record          *RecordReport   `json:"record,omitempty"`    // protocol 5: the recording disk and recorders (nil: nothing recorded here)
 	// Proxied: the agent serves viewers behind a reverse proxy on its
 	// server (main.proxy_listen: Caddy on the panel's own server, #69), so
 	// Main sends it viewers at the panel's address. Additive.

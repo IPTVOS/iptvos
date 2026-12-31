@@ -2,19 +2,14 @@
 //
 // A 24/7 channel is a regular stream whose source is "playout:". Its items
 // (movies, episodes) loop forever from an epoch; the position at any time is
-// computed from the file durations, so
-//   - the EPG is exact and needs no import,
-//   - the stream servers play the list from the same epoch (a playout
-//     list of the 2.0 VOD library's files, streamlink/sources.go).
-//
-// The pre-check decides per file, from its media info, whether it can be
-// played without transcoding; incompatible files are skipped (also in the
-// EPG).
+// computed from the file durations. The stream servers play the list from the
+// same epoch, and list and guide come from the same plan (store.PlayoutPlans):
+// the EPG is exact and needs no import. The servers copy the files, they never
+// encode them; what they cannot play is left out of both.
 package playout
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -23,7 +18,6 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
-	"github.com/IPTVOS/iptvos/panel/internal/mediainfo"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -35,8 +29,6 @@ const (
 	fallbackDur = 45 * time.Minute
 	cacheTTL    = 30 * time.Second
 )
-
-var ErrEmpty = errors.New("no playable items")
 
 func IsSource(src string) bool { return strings.HasPrefix(src, SourcePrefix) }
 
@@ -52,7 +44,6 @@ type Service struct {
 type cached struct {
 	ch      *store.PlayoutChannel
 	entries []store.PlayoutEntry
-	enc     string
 	at      time.Time
 }
 
@@ -67,37 +58,60 @@ func (s *Service) Invalidate() {
 	s.mu.Unlock()
 }
 
-// Load returns a channel with its checked entries and the encoding in effect.
-func (s *Service) Load(ctx context.Context, slug string) (*store.PlayoutChannel, []store.PlayoutEntry, string, error) {
+// Load returns a channel with its checked entries.
+func (s *Service) Load(ctx context.Context, slug string) (*store.PlayoutChannel, []store.PlayoutEntry, error) {
 	s.mu.Lock()
 	c, ok := s.cache[slug]
 	s.mu.Unlock()
 	if ok && time.Since(c.at) < cacheTTL {
-		return c.ch, c.entries, c.enc, nil
+		return c.ch, c.entries, nil
 	}
 	ch, err := s.st.PlayoutBySlug(ctx, slug)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, err
 	}
-	entries, err := s.st.PlayoutEntries(ctx, ch.StreamID)
+	plans, err := store.PlayoutPlans(ctx, s.st.Pool(), ch.StreamID)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, err
 	}
-	enc := Evaluate(ch, entries)
+	entries, err := Entries(ctx, s.st, ch, plans[ch.StreamID])
+	if err != nil {
+		return nil, nil, err
+	}
 	s.mu.Lock()
-	s.cache[slug] = cached{ch, entries, enc, time.Now()}
+	s.cache[slug] = cached{ch, entries, time.Now()}
 	s.mu.Unlock()
-	return ch, entries, enc, nil
+	return ch, entries, nil
 }
 
-// ---- pre-check -------------------------------------------------------------------------
+// Entries returns a channel's checked entries and fills in the channel's
+// number of titles and the length of its loop.
+func Entries(ctx context.Context, st *store.Store, ch *store.PlayoutChannel, plan *store.PlayoutPlan) ([]store.PlayoutEntry, error) {
+	if plan == nil { // deleted a moment ago
+		plan = &store.PlayoutPlan{}
+	}
+	entries, err := st.PlayoutEntries(ctx, ch.StreamID, plan)
+	if err != nil {
+		return nil, err
+	}
+	Evaluate(entries)
+	ch.Items, ch.DurationMS = len(entries), 0
+	for i := range entries {
+		if playable(&entries[i]) {
+			ch.DurationMS += Duration(&entries[i]).Milliseconds()
+		}
+	}
+	return entries, nil
+}
 
-// reference is the H.264 resolution most files share; files differing from it
-// still play when copying, the picture size switches at the change.
+// ---- check -----------------------------------------------------------------------------
+
+// reference is the picture size most files share; files differing from it
+// still play, the size switches at the change.
 func reference(entries []store.PlayoutEntry) (w, h int) {
 	count := map[[2]int]int{}
 	for i := range entries {
-		if m := entries[i].Media; m != nil && m.Video != nil && m.Video.Codec == "h264" {
+		if m := entries[i].Media; entries[i].Skip == "" && m != nil && m.Video != nil {
 			count[[2]int{m.Video.Width, m.Video.Height}]++
 		}
 	}
@@ -110,100 +124,39 @@ func reference(entries []store.PlayoutEntry) (w, h int) {
 	return w, h
 }
 
-// copyable reports whether browsers and set-top boxes decode the video as is.
-func copyable(v *mediainfo.Video) (bool, string) {
-	if v.Codec != "h264" {
-		return false, "codec"
-	}
-	if (v.BitDepth != 0 && v.BitDepth != 8) || (v.Chroma != "" && v.Chroma != "4:2:0") {
-		return false, "profile"
-	}
-	return true, ""
-}
-
-// audioTrack picks the track in the preferred language (first track otherwise).
-func audioTrack(m *mediainfo.Info, lang string) (idx int, missing bool) {
-	if len(m.Audio) == 0 {
-		return -1, false
-	}
-	if lang == "" {
-		return 0, false
-	}
-	for i, a := range m.Audio {
-		if a.Lang == lang {
-			return i, false
-		}
-	}
-	return 0, true
-}
-
-var rank = map[string]int{"ok": 0, "warn": 1, "pending": 2, "skip": 3}
-
-// Evaluate fills every entry's check and returns the encoding in effect:
-// "copy" or "transcode:<height>". Auto copies unless a file could only be
-// played by transcoding; in copy mode such files are skipped.
-func Evaluate(ch *store.PlayoutChannel, entries []store.PlayoutEntry) string {
+// Evaluate fills every entry's check: why a title does not play (the plan
+// says so) and what to know about one that does.
+func Evaluate(entries []store.PlayoutEntry) {
 	rw, rh := reference(entries)
-	needsTranscode := make([]bool, len(entries))
-	any := false
 	for i := range entries {
 		e := &entries[i]
 		c := store.FileCheck{Status: "ok", Reasons: []string{}}
-		add := func(status, reason string) {
-			c.Reasons = append(c.Reasons, reason)
-			if rank[status] > rank[c.Status] {
-				c.Status = status
+		if e.Skip != "" {
+			c.Status, c.Reasons = "skip", append(c.Reasons, e.Skip)
+		} else if m := e.Media; m != nil && m.Video != nil {
+			v := m.Video
+			if (v.BitDepth != 0 && v.BitDepth != 8) || (v.Chroma != "" && v.Chroma != "4:2:0") {
+				c.Reasons = append(c.Reasons, "profile")
 			}
-		}
-		switch {
-		case e.FileID == nil:
-			add("skip", "no_file")
-		case e.Media == nil && e.DurationMS != -1:
-			add("pending", "pending")
-		case e.Media == nil:
-			add("skip", "unreadable")
-		case e.Media.Video == nil:
-			add("skip", "no_video")
-		default:
-			if ok, why := copyable(e.Media.Video); !ok {
-				c.Reasons = append(c.Reasons, why) // status decided below
-				needsTranscode[i], any = true, true
-			} else if rh > 0 && (e.Media.Video.Width != rw || e.Media.Video.Height != rh) {
-				add("warn", "resolution")
+			if v.Width != rw || v.Height != rh {
+				c.Reasons = append(c.Reasons, "resolution")
 			}
-			idx, missing := audioTrack(e.Media, ch.AudioLang)
-			c.AudioIndex = idx
-			if idx < 0 {
-				add("warn", "no_audio")
-			} else if missing {
-				add("warn", "lang_missing")
+			if len(m.Audio) == 0 {
+				c.AudioIndex = -1
+				c.Reasons = append(c.Reasons, "no_audio")
+			}
+			if len(c.Reasons) > 0 {
+				c.Status = "warn"
 			}
 		}
 		e.Check = c
 	}
-	enc := "copy"
-	if ch.Mode == "transcode" || (ch.Mode == "auto" && any) {
-		enc = fmt.Sprintf("transcode:%d", ch.Height)
-	}
-	for i := range entries {
-		if !needsTranscode[i] {
-			continue
-		}
-		c := &entries[i].Check
-		status := "warn" // transcoding plays it
-		if enc == "copy" {
-			status = "skip"
-		}
-		if rank[status] > rank[c.Status] {
-			c.Status = status
-		}
-	}
-	return enc
 }
 
 // ---- schedule ------------------------------------------------------------------------
 
-// Duration is the length used for scheduling an entry.
+// Duration is the length used for scheduling an entry. The length of the
+// file is exact; without it the runtime of the title is the best guess.
 func Duration(e *store.PlayoutEntry) time.Duration {
 	switch {
 	case e.DurationMS > 0:
@@ -221,10 +174,10 @@ type Slot struct {
 	Stop  time.Time           `json:"stop"`
 }
 
-func playable(e *store.PlayoutEntry) bool { return e.FileID != nil && e.Check.Status != "skip" }
+func playable(e *store.PlayoutEntry) bool { return e.FileID != nil && e.Skip == "" }
 
-// Schedule returns the airings overlapping [from, to), at most max (0 = 5000).
-// Entries must have been evaluated; skipped ones are left out.
+// Schedule returns the airings overlapping [from, to), at most max (0 = 20160).
+// Titles that do not play are left out.
 func Schedule(epoch time.Time, entries []store.PlayoutEntry, from, to time.Time, max int) []Slot {
 	var list []*store.PlayoutEntry
 	var cycle time.Duration
@@ -238,7 +191,7 @@ func Schedule(epoch time.Time, entries []store.PlayoutEntry, from, to time.Time,
 		return nil
 	}
 	if max <= 0 {
-		max = 5000
+		max = 20160 // a week back and a week ahead of one-minute files
 	}
 	if from.Before(epoch) {
 		from = epoch
@@ -254,8 +207,6 @@ func Schedule(epoch time.Time, entries []store.PlayoutEntry, from, to time.Time,
 	}
 	return out
 }
-
-// ---- ingest --------------------------------------------------------------------------
 
 // ---- EPG -----------------------------------------------------------------------------
 
@@ -321,7 +272,7 @@ func (s *Service) programmes(ctx context.Context, ids []string, from, to time.Ti
 		out = p
 	}
 	for _, id := range generated {
-		ch, entries, _, err := s.Load(ctx, strings.TrimPrefix(id, EPGPrefix))
+		ch, entries, err := s.Load(ctx, strings.TrimPrefix(id, EPGPrefix))
 		if err != nil {
 			continue
 		}
@@ -350,8 +301,6 @@ func Programme(channelID string, sl Slot) store.EPGProgramme {
 	return p
 }
 
-// ---- analysis ------------------------------------------------------------------------
-
 // ---- summary -------------------------------------------------------------------------
 
 // Summary counts the check results of evaluated entries.
@@ -359,7 +308,7 @@ type Summary struct {
 	OK      int            `json:"ok"`
 	Warn    int            `json:"warn"`
 	Skip    int            `json:"skip"`
-	Pending int            `json:"pending"`
+	Pending int            `json:"pending"` // always 0 (kept for clients of the API before 2.0.4)
 	Reasons map[string]int `json:"reasons"`
 	Formats []Format       `json:"formats"` // video formats in the loop, most common first
 }
@@ -381,8 +330,6 @@ func Summarize(entries []store.PlayoutEntry) Summary {
 			sum.Warn++
 		case "skip":
 			sum.Skip++
-		case "pending":
-			sum.Pending++
 		}
 		for _, r := range c.Reasons {
 			sum.Reasons[r]++

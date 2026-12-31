@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,6 +76,7 @@ type poolSlot struct {
 	ch         string
 	prov, acct int64
 	at         time.Time
+	title      *titleUse // a movie or an episode (pooltitles.go); nil: a channel
 }
 
 type slotKey struct {
@@ -239,6 +241,11 @@ func (e *Engine) pickAccount(prov int64, ch, raw string) (int64, string, bool) {
 
 func stickyKey(ch string, prov int64) string { return ch + "/" + strconv.FormatInt(prov, 10) }
 
+// returnHolder: holder is the second one of a channel (prefix: its first,
+// "<channel>/<provider>"): the primary source tried beside a playing backup
+// takes a connection of its own (the agent's slots.go).
+func returnHolder(holder, prefix string) bool { return holder == prefix+"/return" }
+
 // accountURL is raw opened with account a: the line's own URL as it is,
 // another account's login in place of the line's (false: raw does not
 // hold the line's login, so no other account can open it).
@@ -321,12 +328,8 @@ func (e *Engine) poolReady() bool {
 // sourceOf tells whether raw is a source of channel ch of provider prov
 // as the servers got it (e.mu held).
 func (e *Engine) sourceOf(ch string, prov int64, raw string) bool {
-	for _, s := range e.chanSrc[ch] {
-		if s.URL == raw && s.Provider == prov {
-			return true
-		}
-	}
-	return false
+	is := func(s uplink.Source) bool { return s.URL == raw && s.Provider == prov }
+	return slices.ContainsFunc(e.chanSrc[ch], is) || slices.ContainsFunc(e.chanFirst[ch].list, is)
 }
 
 // onSlot answers a server's slot request (the hub, protocol 14).
@@ -360,12 +363,20 @@ func (e *Engine) onSlot(lb uint32, req uplink.SlotRequest) (uplink.SlotGrant, er
 		if sid == "" || sid == req.Holder || strings.Contains(sid, "/") || !e.directGrant(lb, l, req, sid, now) {
 			return uplink.SlotGrant{}, errors.New("streamlink: no viewer grant")
 		}
-	} else if req.Holder != prefix {
+	} else if req.Holder != prefix && !returnHolder(req.Holder, prefix) {
 		return uplink.SlotGrant{}, errors.New("streamlink: unexpected viewer")
 	}
 	p := e.pools[req.Provider]
 	if p == nil { // no limit (any more): the URL as it is
 		return uplink.SlotGrant{URL: req.URL}, nil
+	}
+	if back := (slotKey{lb, prefix + "/return"}); req.Holder == prefix && e.slots[k] == nil && e.slots[back] != nil {
+		// a new agent process asks for the connection the channel came back
+		// to its main source with: the previous one held it as the second
+		e.slots[k] = e.slots[back]
+		delete(e.slots, back)
+		delete(e.released, k)
+		e.released[back] = now
 	}
 	if s := e.slots[k]; s != nil { // held already: the same account
 		if s.prov != req.Provider || s.ch != req.Channel {
@@ -385,6 +396,9 @@ func (e *Engine) onSlot(lb uint32, req uplink.SlotRequest) (uplink.SlotGrant, er
 		return uplink.SlotGrant{}, errPoolNotReady
 	}
 	acct, u, ok := e.pickAccount(req.Provider, req.Channel, req.URL)
+	if !ok && returnHolder(req.Holder, prefix) { // the channel plays on its backup and asks again
+		return uplink.SlotGrant{}, uplink.ErrSlotFull
+	}
 	if !ok {
 		e.log.Warn("provider connection refused: every account of the provider is full", "provider", req.Provider,
 			"channel", req.Channel, "lb", lb)
@@ -395,6 +409,10 @@ func (e *Engine) onSlot(lb uint32, req uplink.SlotRequest) (uplink.SlotGrant, er
 	e.slotAcct[stickyKey(req.Channel, req.Provider)] = acct
 	return uplink.SlotGrant{Account: acct, URL: u}, nil
 }
+
+// reportLag: a report may have been written before Main's last answer for a
+// title.
+const reportLag = 2 * time.Second
 
 // slotReport takes a server's slots from its report (e.mu held): a slot
 // Main counts that the report leaves out is free once its grace is over;
@@ -412,13 +430,20 @@ func (e *Engine) slotReport(lb uint32, rep uplink.Report, now time.Time) {
 	seen := make(map[string]bool, len(rep.Slots))
 	for _, s := range rep.Slots {
 		k := slotKey{lb, s.Holder}
-		if held := e.slots[k]; held != nil && held.prov == s.Provider && held.acct == s.Account && e.live[lb] != nil && e.live[lb].carry[held.ch] {
+		if held := e.slots[k]; held != nil && held.prov == s.Provider && held.acct == s.Account && (held.title != nil || e.live[lb].carry[held.ch]) {
 			seen[s.Holder] = true
+			if held.title != nil {
+				held.title.idle = s.Idle && now.Sub(held.at) > reportLag
+			}
+		} else if held == nil && strings.HasPrefix(s.Holder, titleChannel+"/") {
+			if e.adoptTitle(l, k, s, now) {
+				seen[s.Holder] = true
+			}
 		} else if held == nil && e.hub != nil {
 			// On the first upgrade no checkpoint exists. Ask assigned shared
 			// channels to reopen through Main instead of adopting an unknown slot.
 			ch, _, _ := strings.Cut(s.Holder, "/")
-			if e.live[lb].carry[ch] && !e.chanInfo[ch].Opts.DirectStream && s.Holder == stickyKey(ch, s.Provider) && now.Sub(e.released[k]) > releasedFor {
+			if e.live[lb].carry[ch] && !e.chanInfo[ch].Opts.DirectStream && (s.Holder == stickyKey(ch, s.Provider) || returnHolder(s.Holder, stickyKey(ch, s.Provider))) && now.Sub(e.released[k]) > releasedFor {
 				unverified[ch] = true
 				if l.awaitingRelease == nil {
 					l.awaitingRelease = map[string]time.Time{}
@@ -464,7 +489,13 @@ func (e *Engine) slotTick(now time.Time) {
 			delete(e.released, k)
 		}
 	}
-	for k := range e.slots {
+	for k, s := range e.slots {
+		if k.lb == 0 { // a title the panel passes on
+			if s.title.n == 0 && now.Sub(s.at) > titleLinger {
+				delete(e.slots, k)
+			}
+			continue
+		}
 		l := e.live[k.lb]
 		if l == nil || (l.repAt.IsZero() && now.Sub(e.poolSince) > slotGone) || (!l.repAt.IsZero() && now.Sub(l.repAt) > slotGone) {
 			delete(e.slots, k)

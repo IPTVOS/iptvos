@@ -2,12 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import {
-  Antenna, Check, CirclePlay, Copy, Download, ExternalLink, Eye, Film, Gauge, Images, Link2, LoaderCircle, Pencil, Plus, Radar, RefreshCcw, Repeat, Rows3, Rows4,
-  SlidersHorizontal, Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX, Zap,
+  Antenna, Check, CirclePlay, Copy, Download, Eye, Film, Gauge, Images, Link2, Pencil, Plus, Radar, RefreshCcw, Repeat, Rows3, Rows4,
+  SlidersHorizontal, Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX,
 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { fmtDate, fmtKbps, fmtRelative } from '../lib/format';
-import { healthOf } from './StreamHealth';
 import { failedStarts, startText, useStartOutcome, type ControlResult } from './StartReasons';
 import { useStreamHealth } from '../lib/queries';
 import type { HealthData } from '../lib/types';
@@ -21,8 +20,9 @@ import { useMutation } from '@tanstack/react-query';
 import { PreviewDrawer, codecName, resLabel } from './StreamPreview';
 import { useEngineSources } from './ChannelEngineServers';
 import { useEngineStates } from './EngineDashboard';
-import { ChannelStateBadge } from './EngineServerPage';
-import { listStatus } from '../lib/engineStatus';
+import { ChannelStatusBadge } from './ChannelStatusBadge';
+import { ISSUES, canRestartDown, channelStatus, hasQualityProblem, matchesIssue, qualityOf, runsAlways, sourceFailing, viewersOf, type ChannelFacts, type ChannelStatus, type QualityFlags } from '../lib/channelStatus';
+import { reasonKey } from '../lib/engineStatus';
 import { restartLabel } from './StreamRestart';
 import { useCategories, useCheckStream, useDeleteStream, useProviders, useStats, useStreams } from '../lib/queries';
 import type { ChannelState, Stream } from '../lib/types';
@@ -36,34 +36,12 @@ import { ProviderStreamPicker } from './ProviderStreamPicker';
 
 /** Status chips; "starting" only via the summary strip (not in the segmented control). */
 type StateFilter = 'all' | 'online' | 'starting' | 'ready' | 'down' | 'problems' | 'stopped' | 'disabled';
-type IssueFilter = '' | 'any' | 'failing' | 'no_epg' | 'no_server';
 const STATES: StateFilter[] = ['all', 'online', 'starting', 'ready', 'down', 'problems', 'stopped', 'disabled'];
-const ISSUES: IssueFilter[] = ['', 'any', 'failing', 'no_epg', 'no_server'];
 /** VOD streams: films, or series episodes (by their name: the server's `episode`). */
 type VODFilter = 'all' | 'movies' | 'series';
 const VOD_KINDS: VODFilter[] = ['all', 'movies', 'series'];
 const oneOf = <T extends string>(list: readonly T[], v: string | null, def: T): T => (list.includes(v as T) ? (v as T) : def);
 
-// One status per channel instead of "state" plus "health": a running channel works
-// (nothing else to show); one not running is ready, or has a problem with its source;
-// stopped: stopped from the panel, it does not start until Start / Restart.
-type Status = 'online' | 'starting' | 'down' | 'problem' | 'ready' | 'stopped' | 'disabled';
-
-/** Quality problems of a running channel as the server's delivery hubs see them (no client-side guessing):
- * the live state (polled every few seconds) first, the health records (once a minute) as a fallback. */
-export interface QualityFlags { frozen: boolean; noAudio: boolean; loops: number; lowBitrate: boolean }
-export function qualityOf(live?: ChannelState, health?: HealthData, id?: number): QualityFlags {
-  const q = id !== undefined ? health?.quality.get(id) : undefined;
-  if (!live?.online) return { frozen: false, noAudio: false, loops: 0, lowBitrate: false };
-  return {
-    frozen: !!(live.frozen ?? q?.frozen),
-    noAudio: !!(live.no_audio ?? q?.no_audio),
-    loops: live.loops ?? q?.loops ?? 0,
-    lowBitrate: !!(live.low_bitrate ?? q?.low_bitrate),
-  };
-}
-/** Frozen, looping or silent: listed under "Problems" (low bitrate is only a hint). */
-export const hasQualityProblem = (f: QualityFlags) => f.frozen || f.noAudio || f.loops > 0;
 /** How long a channel shows "Starting…" (instead of "Down") after it was told to start. */
 const STARTING_MS = 60_000;
 
@@ -132,7 +110,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
   const { canWrite, isStaff } = useAuth();
   const [fpOf, setFpOf] = useState<Stream | null>(null);
   const [replaceOf, setReplaceOf] = useState<Stream | null>(null);
-  const [viewersOf, setViewersOf] = useState<Stream | null>(null);
+  const [watching, setWatching] = useState<Stream | null>(null);
   const confirm = useConfirm();
   const deleteWith = useDeleteAction();
   const toast = useToast();
@@ -170,12 +148,6 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
     },
     onError: (e) => toast((e as Error).message, 'error'),
     onSettled: (_r, _e, a) => setCtlBusy((x) => { const { [a.s.id]: _, ...rest } = x; return rest; }),
-  });
-  // VOD streams: direct <-> through the server (PATCH delivery.direct)
-  const setDirect = useMutation({
-    mutationFn: (a: { s: Stream; direct: boolean }) => api<Stream>('PATCH', `/api/admin/streams/${a.s.id}`, { delivery: { ...a.s.delivery, direct: a.direct } }),
-    onSuccess: () => { toast(t('admin.saved')); qc.invalidateQueries({ queryKey: ['streams'] }); },
-    onError: (e) => toast((e as Error).message, 'error'),
   });
   const del = useDeleteStream();
   const checkStream = useCheckStream();
@@ -257,21 +229,10 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
   const all = useMemo(() => (streams.data ?? []).filter((s) => s.stream_type === kind && !isCreated(s)), [streams.data, kind]);
   // Re-evaluate every 5 s while something is starting (the window runs out), and poll faster.
   const [tick, setTick] = useState(0);
-  const statusOf = useCallback((s: Stream): Status => {
-    if (!s.enabled) return 'disabled';
-    if (s.stopped_at) return 'stopped';
-    if (v2 && s.stream_type === 'live') return listStatus(v2[s.id]) ?? 'ready'; // idle (or unknown) is ready
-    if (live[s.id]?.online) return 'online';
-    // a VOD stream is a file: direct ones never touch the server, the others start per viewer –
-    // nothing to be "starting" or "down" about; it plays, or it is ready
-    if (s.stream_type === 'vod') return 'ready';
-    if (starting[s.id] && Date.now() - starting[s.id] < STARTING_MS) return 'starting';
-    if (s.archive_days > 0) return 'down'; // recorded (catch-up): runs all the time, but not running
-    const h = healthOf(health.data, s.id);
-    return h === 'failing' || h === 'dead' || h === 'unstable' ? 'problem' : 'ready';
-  }, [live, starting, health.data, tick, v2]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** Source failing: the health checks fail (or a channel with catch-up is down). */
-  const sourceFailing = (s: Stream) => { const st = statusOf(s); return st === 'down' || st === 'problem'; };
+  const facts = useCallback((s: Stream): ChannelFacts => ({
+    engine: v2?.[s.id], known: !!v2, live: live[s.id], health: health.data, starting: !!starting[s.id] && Date.now() - starting[s.id] < STARTING_MS,
+  }), [v2, live, health.data, starting, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const statusOf = useCallback((s: Stream) => channelStatus(s, facts(s)), [facts]);
   const matchesState = (s: Stream, f: StateFilter) => {
     if (f === 'all') return true;
     const st = statusOf(s);
@@ -280,18 +241,9 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       case 'starting': return st === 'starting';
       case 'ready': return st === 'ready';
       case 'down': return st === 'down';
-      case 'problems': return st === 'down' || st === 'problem' || hasQualityProblem(qualityOf(live[s.id], health.data, s.id));
+      case 'problems': return sourceFailing(st) || hasQualityProblem(qualityOf(live[s.id], health.data, s.id));
       case 'stopped': return st === 'stopped';
       case 'disabled': return st === 'disabled';
-    }
-  };
-  const matchesIssue = (s: Stream, f: IssueFilter) => {
-    if (!f) return true;
-    switch (f) {
-      case 'failing': return sourceFailing(s);
-      case 'no_epg': return !s.epg_channel_id;
-      case 'no_server': return noServer.has(s.id);
-      case 'any': return sourceFailing(s) || noServer.has(s.id);
     }
   };
   // A channel with catch-up the server is bringing up by itself (page load, a restart
@@ -318,18 +270,17 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
     const id = setInterval(() => setTick((n) => n + 1), 5000);
     return () => clearInterval(id);
   }, [anyStarting]);
-  const { selected, selection: rowSelection, ids: selectedIds, clear: clearSelection } = useSelection();
+  const { selected, selection: rowSelection, ids: selectedIds, clear: clearSelection, select } = useSelection();
   // state of the selected channels: the bulk bar offers only what changes something
   const selection = useMemo<StreamSelection>(() => {
-    const c = { enabled: 0, disabled: 0, running: 0, stopped: 0, direct: 0, proxy: 0 };
+    const c = { enabled: 0, disabled: 0, running: 0, stopped: 0 };
     for (const s of all) {
       if (!selected.has(s.id) && !selected.has(String(s.id))) continue;
       if (s.enabled) c.enabled++; else c.disabled++;
-      if (live[s.id]?.online) c.running++; else if (s.enabled) c.stopped++;
-      if (s.delivery.direct) c.direct++; else c.proxy++;
+      if (statusOf(s) === 'online') c.running++; else if (s.enabled) c.stopped++;
     }
     return c;
-  }, [all, selected, live]);
+  }, [all, selected, statusOf]);
   // Search: name, slug, source URL, EPG id, "#123" = id.
   const haystack = useMemo(() => new Map(all.map((s) => [s.id, `${s.name} ${s.stream_slug} ${s.source_url} ${s.epg_channel_id}`.toLowerCase()])), [all]);
   const rows = useMemo(() => {
@@ -340,7 +291,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       (vodKind === 'all' || (vodKind === 'series') === !!s.episode) &&
       (!provFilter || (provFilter === -1 ? !s.provider_id : s.provider_id === provFilter)) &&
       (!catFilter || s.category_ids.includes(catFilter)) &&
-      matchesIssue(s, issue) &&
+      matchesIssue(issue, { status: statusOf(s), quality: qualityOf(live[s.id], health.data, s.id), noServer: noServer.has(s.id), noEPG: !s.epg_channel_id }) &&
       (!needle || (idOnly ? s.id === idOnly : haystack.get(s.id)!.includes(needle))));
   }, [all, q, state, vodKind, provFilter, catFilter, issue, live, health.data, starting, tick, haystack, v2, noServer]); // eslint-disable-line react-hooks/exhaustive-deps
   const episodes = useMemo(() => all.filter((s) => s.episode).length, [all]);
@@ -351,29 +302,29 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
     for (const s of all) {
       const st = statusOf(s);
       const l = live[s.id];
-      const viewers = v2 && s.stream_type === 'live' ? v2[s.id]?.viewers ?? 0 : l?.viewers ?? 0; // 2.0: the servers' count
+      const viewers = viewersOf(facts(s));
       if (st === 'online') { c.online++; if (viewers > 0) c.watched++; c.kbps += l?.in_kbps ?? 0; }
       if (st === 'starting') c.starting++;
       if (st === 'down') c.down++;
       if (st === 'stopped') c.stopped++;
       if (st === 'disabled') c.disabled++;
-      if (st === 'down' || st === 'problem' || hasQualityProblem(qualityOf(l, health.data, s.id))) c.problems++;
+      if (sourceFailing(st) || hasQualityProblem(qualityOf(l, health.data, s.id))) c.problems++;
       c.viewers += viewers;
     }
     return c;
-  }, [all, live, health.data, statusOf, v2]);
+  }, [all, live, health.data, statusOf, facts]);
 
   const remove = async (s: Stream) => {
     await deleteWith({ title: t('admin.delete_stream_title', { name: s.name }), description: t('admin.confirm_delete_stream', { name: s.name }), action: () => del.mutateAsync(s.id) });
   };
   const stopStream = async (st: Stream) => {
-    const n = live[st.id]?.viewers ?? 0;
+    const n = viewersOf(facts(st));
     if (n > 0 && !(await confirm({ title: t('admin.ctl_stop_title', { name: st.name }), description: t(st.archive_days > 0 ? 'admin.ctl_stop_desc_always' : 'admin.ctl_stop_desc', { n }),
       confirmLabel: t('admin.ctl_stop'), cancelLabel: t('admin.cancel'), danger: true }))) return;
     control.mutate({ s: st, action: 'stop' });
   };
   const restartStream = async (st: Stream) => {
-    const n = live[st.id]?.viewers ?? 0;
+    const n = viewersOf(facts(st));
     if (n > 0 && !(await confirm({ title: t('admin.ctl_restart_title', { name: st.name }), description: t('admin.ctl_restart_desc', { n }),
       confirmLabel: t('admin.ctl_restart'), cancelLabel: t('admin.cancel'), danger: true }))) return;
     control.mutate({ s: st, action: 'restart' });
@@ -396,7 +347,8 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
   // The memoised columns call the latest handlers through a ref (they close over live data).
   // Replace the main source from the provider catalogues (list shortcut; saved right away).
   const replaceSource = useMutation({
-    mutationFn: (a: { s: Stream; url: string; providerId: number }) => api<Stream>('PATCH', `/api/admin/streams/${a.s.id}`, { source_url: a.url, provider_id: a.providerId || null }),
+    // the provider's entry brings the request headers it needs
+    mutationFn: (a: { s: Stream; url: string; providerId: number }) => api('POST', `/api/admin/providers/${a.providerId}/apply`, { url: a.url, stream_id: a.s.id }),
     onSuccess: (_r, a) => {
       toast(t('admin.replace_source_done', { name: a.s.name }));
       qc.invalidateQueries({ queryKey: ['streams'] });
@@ -404,8 +356,8 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
     },
     onError: (e) => toast((e as Error).message, 'error'),
   });
-  const act = useRef({ remove, stopStream, restartStream, checkSource, copyText, setPreview, setFpOf, setViewersOf, setReplaceOf, start: (s: Stream) => control.mutate({ s, action: 'start' }), direct: (s: Stream, direct: boolean) => setDirect.mutate({ s, direct }) });
-  act.current = { remove, stopStream, restartStream, checkSource, copyText, setPreview, setFpOf, setViewersOf, setReplaceOf, start: (s: Stream) => control.mutate({ s, action: 'start' }), direct: (s: Stream, direct: boolean) => setDirect.mutate({ s, direct }) };
+  const act = useRef({ remove, stopStream, restartStream, checkSource, copyText, setPreview, setFpOf, setWatching, setReplaceOf, start: (s: Stream) => control.mutate({ s, action: 'start' }) });
+  act.current = { remove, stopStream, restartStream, checkSource, copyText, setPreview, setFpOf, setWatching, setReplaceOf, start: (s: Stream) => control.mutate({ s, action: 'start' }) };
   const openEditor = useCallback((s: Stream) => nav(`/channels/${s.id}`), [nav]);
 
   const columns = useMemo<Column<Stream>[]>(() => {
@@ -443,24 +395,15 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
           : <span className="text-muted">{t('admin.own_short')}</span>),
       },
       !vod && !!engineSources && {
-        key: 'source', header: t('admin.col_source_server'), title: t('admin.col_source_server'), hideBelow: 'lg',
+        key: 'source', header: t('admin.col_source_server'), title: t('admin.col_source_server'), hideBelow: '2xl',
         sortValue: (s) => engineSources.get(s.id) ?? '',
         cell: (s) => (engineSources.get(s.id) ? <span className="block max-w-28 truncate text-text-2">{engineSources.get(s.id)}</span> : muted),
-      },
-      vod && {
-        // VOD streams: direct (the player fetches the source itself) or through the server
-        key: 'vodmode', header: t('admin.vod_mode'), title: t('admin.vod_mode'), sortValue: (s) => (s.delivery.direct ? 0 : 1),
-        cell: (s) => (s.delivery.direct
-          ? <span title={t('admin.vod_direct_help')}><Badge tone="info"><ExternalLink className="size-3" />{t('admin.vod_direct')}</Badge></span>
-          : <span title={t('admin.vod_proxy_help')}><Badge><Zap className="size-3" />{t('admin.vod_proxy')}</Badge></span>),
       },
       {
         key: 'state', header: t('admin.col_status'), title: t('admin.col_status'),
         sortValue: (s) => ['down', 'problem', 'starting', 'online', 'ready', 'stopped', 'disabled'].indexOf(statusOf(s)),
-        cell: (s) => v2?.[s.id] && s.stream_type === 'live' && statusOf(s) !== 'stopped' && statusOf(s) !== 'disabled'
-          ? <ChannelStateBadge state={v2[s.id].state as 'running' | 'starting' | 'down'} reason={v2[s.id].reason} />
-          : <StatusCell s={s} status={statusOf(s)} live={live[s.id]} health={health.data} names={serverName} compact={dense && !narrow}
-          onRestart={isStaff ? () => act.current.restartStream(s) : undefined} restarting={ctlBusy[s.id] === 'restart'} />,
+        cell: (s) => <StatusCell s={s} status={statusOf(s)} reason={reasonKey(v2?.[s.id]?.reason)} live={live[s.id]} health={health.data} names={serverName} compact={dense && !narrow}
+          onRestart={isStaff && canRestartDown(v2?.[s.id]) ? () => act.current.restartStream(s) : undefined} restarting={ctlBusy[s.id] === 'restart'} />,
       },
       !vod && {
         key: 'quality', header: t('admin.col_quality'), title: t('admin.col_quality'), hideBelow: 'sm', width: 'w-14',
@@ -478,11 +421,10 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
         cell: (s) => { const l = live[s.id]; return l?.online && l.in_kbps ? <span className="text-text-2 tabular">{fmtKbps(l.in_kbps)}</span> : muted; },
       },
       {
-        key: 'viewers', header: t('admin.col_viewers'), title: t('admin.col_viewers'), align: 'right', sortValue: (s) => v2?.[s.id]?.viewers ?? live[s.id]?.viewers ?? 0,
-        cell: (s) => v2?.[s.id] ? <span className="px-1.5 tabular">{v2[s.id].viewers}</span> // 2.0: the servers' count (#73)
-          : (live[s.id]?.viewers ?? 0) > 0
+        key: 'viewers', header: t('admin.col_viewers'), title: t('admin.col_viewers'), align: 'right', sortValue: (s) => viewersOf(facts(s)),
+        cell: (s) => viewersOf(facts(s)) > 0
           ? <button type="button" className="rounded px-1.5 py-0.5 font-medium text-primary tabular underline-offset-2 hover:bg-primary-soft hover:underline" title={t('admin.viewers_show')}
-              onClick={(e) => { e.stopPropagation(); act.current.setViewersOf(s); }}>{live[s.id]!.viewers}</button>
+              onClick={(e) => { e.stopPropagation(); act.current.setWatching(s); }}>{viewersOf(facts(s))}</button>
           : <span className="px-1.5 text-muted tabular">0</span>,
       },
       !vod && {
@@ -504,10 +446,9 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       {
         key: 'actions', header: <span className="sr-only">{t('admin.actions')}</span>, title: t('admin.actions'), align: 'right', sticky: 'right', className: cn('w-px', !dense && 'px-3!'),
         cell: (s) => {
-          const l = live[s.id];
-          const running = !!l?.online;
+          const running = statusOf(s) === 'online';
           // Stop while it runs or should (catch-up: recorded all the time); a stopped channel offers Start
-          const canStop = !s.stopped_at && (running || (s.archive_days > 0 && !vod));
+          const canStop = !s.stopped_at && (running || (runsAlways(s) && !vod));
           return (
             <div className={cn('flex items-center justify-end gap-0.5', dense && '[&_button]:h-7 [&_button]:w-7')}>
               {/* one click each: start / stop, restart (running or recorded), preview, edit */}
@@ -527,11 +468,6 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
                 { label: t('admin.check_source'), icon: <Radar />, onSelect: () => act.current.checkSource(s) },
                 ...(!vod ? [{ label: t('admin.replace_source_menu'), icon: <Antenna />, onSelect: () => act.current.setReplaceOf(s) }] : []),
                 ...(isStaff && s.enabled ? [{ label: t('admin.fp_short'), icon: <Fingerprint />, onSelect: () => act.current.setFpOf(s) }] : []),
-                ...(vod
-                  ? [s.delivery.direct
-                    ? { label: t('admin.vod_set_proxy'), icon: <Zap />, onSelect: () => act.current.direct(s, false) }
-                    : { label: t('admin.vod_set_direct'), icon: <ExternalLink />, onSelect: () => act.current.direct(s, true) }]
-                  : []),
                 'separator' as const,
                 { label: t('admin.copy_slug'), icon: <Copy />, onSelect: () => act.current.copyText(s.stream_slug) },
                 ...(isStaff ? [{ label: t('admin.copy_source_url'), icon: <Link2 />, onSelect: () => act.current.copyText(s.source_url) }] : []),
@@ -544,7 +480,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       },
     ];
     return cols.filter((c): c is Column<Stream> => !!c).map((c) => (dense || c.key === 'actions' ? c : { ...c, className: cn(c.className, 'px-3!') }));
-  }, [t, lang, kind, dense, narrow, live, health.data, statusOf, catNames, providerName, serverName, canWrite, isStaff, ctlBusy, openEditor, engineSources, v2]);
+  }, [t, lang, kind, dense, narrow, live, health.data, statusOf, facts, catNames, providerName, serverName, canWrite, isStaff, ctlBusy, openEditor, engineSources, v2]);
 
   const visibleCats = (cats.data ?? []).filter((c) => c.category_type === kind);
   const count = (f: StateFilter) => (f === 'all' ? summary.total : f === 'online' ? summary.online + summary.starting : f === 'ready' ? all.filter((s) => statusOf(s) === 'ready').length : f === 'down' ? summary.down : f === 'problems' ? summary.problems : f === 'stopped' ? summary.stopped : summary.disabled);
@@ -565,6 +501,10 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
           </>}
         </>}
       />
+      {kind === 'live' && stats.data?.stream_server_up === false && all.length > 0 && (
+        <Alert tone="danger" className="mb-5" title={t('admin.no_stream_server')}
+          action={isStaff && <Button size="sm" onClick={() => nav('/servers')}>{t('admin.nav_servers')}</Button>}>{t('admin.no_stream_server_desc')}</Alert>
+      )}
       {kind === 'live' && noServer.size > 0 && issue !== 'no_server' && (
         <Alert tone="danger" className="mb-5" title={t('admin.ns_title', { n: noServer.size })}
           action={<Button size="sm" onClick={() => setParam({ issue: 'no_server' })}>{t('admin.ns_show')}</Button>}>{t('admin.ns_desc')}</Alert>
@@ -618,6 +558,10 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
             <Select value={issue} onChange={(e) => setParam({ issue: e.target.value })} aria-label={t('admin.issue_filter')} className="w-full sm:w-40">
               <option value="">{t('admin.issue_filter')}</option>
               <option value="any">{t('admin.issue_any')}</option>
+              <option value="frozen">{t('admin.st_frozen')}</option>
+              <option value="no_audio">{t('admin.st_no_audio')}</option>
+              <option value="looping">{t('admin.issue_looping')}</option>
+              <option value="low_bitrate">{t('admin.st_low_bitrate')}</option>
               <option value="failing">{t('admin.issue_failing')}</option>
               <option value="no_epg">{t('admin.issue_no_epg')}</option>
               <option value="no_server">{t('admin.issue_no_server_f', { n: noServer.size })}</option>
@@ -663,8 +607,8 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       </Card>
       {assigningLogos && <AutoAssignLogosDrawer onClose={() => setAssigningLogos(false)} />}
       {preview && <PreviewDrawer stream={preview} onClose={() => setPreview(null)} />}
-      {canWrite && <BulkActions kind="streams" vod={kind === 'vod'} ids={selectedIds} onClear={clearSelection} selection={selection} />}
-      {viewersOf && <StreamViewers stream={viewersOf} onClose={() => setViewersOf(null)} />}
+      {canWrite && <BulkActions kind="streams" vod={kind === 'vod'} ids={selectedIds} onClear={clearSelection} onSelect={select} selection={selection} />}
+      {watching && <StreamViewers stream={watching} onClose={() => setWatching(null)} />}
       {fpOf && <FingerprintModal stream={{ id: fpOf.id, name: fpOf.name }} onClose={() => setFpOf(null)} />}
       {replaceOf && <ProviderStreamPicker channelName={replaceOf.name} providerId={replaceOf.provider_id ?? 0} slot="main" inUse={[replaceOf.source_url]} backupsFull
         onUseSource={(url, providerId) => replaceSource.mutate({ s: replaceOf, url, providerId })} onAddBackup={() => {}} onClose={() => setReplaceOf(null)} />}
@@ -742,8 +686,8 @@ function QualityIcons({ f }: { f: QualityFlags }) {
  * a channel with catch-up that does not run is down. `compact`: one line, the reason as
  * short muted text and the tooltip; otherwise the reason on a second line.
  */
-function StatusCell({ s, status, live, health, names, compact, onRestart, restarting }: {
-  s: Stream; status: Status; live?: ChannelState; health?: HealthData; names?: Map<number, string>; compact?: boolean;
+function StatusCell({ s, status, reason, live, health, names, compact, onRestart, restarting }: {
+  s: Stream; status: ChannelStatus; reason: string; live?: ChannelState; health?: HealthData; names?: Map<number, string>; compact?: boolean;
   /** Team only: "Down" offers a restart inline. */
   onRestart?: () => void; restarting?: boolean;
 }) {
@@ -755,7 +699,12 @@ function StatusCell({ s, status, live, health, names, compact, onRestart, restar
   const whyAll = startFails.map((a) => startText(a, t, names)).join('\n');
   const lastError = status !== 'online' && h?.last_error && !whyAll.includes(h.last_error) ? h.last_error : '';
   const fails = health?.recent.get(s.id) ?? 0;
-  const dropouts = fails > 0 && health ? <Badge tone={fails >= health.threshold ? 'warning' : 'neutral'}>{t('admin.st_dropouts', { n: fails, h: health.hours })}</Badge> : null;
+  const drops = fails > 0 && health ? t('admin.st_dropouts', { n: fails, h: health.hours }) : '';
+  const dropouts = drops && health && (
+    <span title={drops}><Badge tone={fails >= health.threshold ? 'warning' : 'neutral'}>
+      {compact ? <><span className="2xl:hidden">{fails}×</span><span className="hidden 2xl:inline">{drops}</span></> : drops}
+    </Badge></span>
+  );
   // compact: the reason only on wide screens (it is in the tooltip anyway)
   const sub = (text: ReactNode) => <span className={cn('text-[11px] text-muted', compact && 'hidden max-w-40 truncate 2xl:inline')}>{text}</span>;
   const wrap = (badge: ReactNode, line?: ReactNode, tip?: string) => (
@@ -766,16 +715,16 @@ function StatusCell({ s, status, live, health, names, compact, onRestart, restar
   );
   switch (status) {
     case 'online':
-      return wrap(<><Badge tone="success" dot pulse>{t('admin.online')}</Badge>
+      return wrap(<><ChannelStatusBadge status={status} />
         {live?.since && <span className="text-[11px] text-muted tabular" title={new Date(live.since).toLocaleString()}>{uptimeSince(live.since, t)}</span>}
         {live && live.source > 0 && <Badge tone="warning">{t('admin.st_backup')}</Badge>}
         {dropouts}</>);
     case 'starting':
-      return wrap(<Badge tone="neutral"><LoaderCircle className="size-3 animate-spin" />{t('admin.ctl_starting')}</Badge>,
+      return wrap(<ChannelStatusBadge status={status} />,
         s.archive_days > 0 && !compact ? sub(t('admin.st_starting_hint')) : undefined, t('admin.st_starting_hint'));
     case 'down':
       return wrap(<>
-          <span title={why || t('admin.ctl_idle_always')}><Badge tone="danger" dot>{t('admin.st_down')}</Badge></span>
+          <ChannelStatusBadge status={status} />
           {onRestart && (
             <button type="button" disabled={restarting} onClick={(e) => { e.stopPropagation(); onRestart(); }}
               className="inline-flex items-center gap-1 rounded px-1 text-xs font-medium text-primary underline-offset-2 hover:bg-primary-soft hover:underline disabled:opacity-50">
@@ -783,17 +732,19 @@ function StatusCell({ s, status, live, health, names, compact, onRestart, restar
             </button>
           )}
         </>,
-        sub(why ? <span className="text-danger">{why}</span> : h?.fail_at ? t('admin.st_failed_ago', { when: fmtRelative(h.fail_at, lang) }) : t('admin.st_down_hint')), why ? undefined : t('admin.st_down_hint'));
+        // the servers' reason now, else the last start's; a catch-up channel no server runs has neither
+        sub(reason ? <span className="text-danger">{t(reason)}</span> : why ? <span className="text-danger">{why}</span> : h?.fail_at ? t('admin.st_failed_ago', { when: fmtRelative(h.fail_at, lang) }) : t('admin.st_down_hint')),
+        reason ? t(reason) : why ? undefined : t('admin.ctl_idle_always'));
     case 'problem':
-      return wrap(<><Badge tone={h?.status === 'dead' ? 'danger' : 'warning'} dot>{t(h?.status === 'dead' ? 'admin.st_source_down' : 'admin.st_source_problem')}</Badge>{dropouts}</>,
+      return wrap(<><ChannelStatusBadge status={status} dead={h?.status === 'dead'} />{dropouts}</>,
         why ? sub(<span className="text-danger">{why}</span>) : h?.fail_at && sub(t('admin.st_failed_ago', { when: fmtRelative(h.fail_at, lang) })));
     case 'stopped':
-      return wrap(<Badge tone="warning">{t('admin.st_stopped')}</Badge>,
+      return wrap(<ChannelStatusBadge status={status} />,
         s.stopped_at && sub(t('admin.st_stopped_ago', { when: fmtRelative(s.stopped_at, lang) })), t('admin.st_stopped_hint'));
     case 'disabled':
-      return wrap(<Badge tone="neutral">{t('admin.disabled_flag')}</Badge>, h?.auto_disabled && sub(t('admin.st_auto_off')));
+      return wrap(<ChannelStatusBadge status={status} />, h?.auto_disabled && sub(t('admin.st_auto_off')));
     default: // ready: starts with the first viewer
-      return wrap(<span title={t('admin.ctl_idle_on_demand')}><Badge tone="neutral" dot>{t('admin.st_ready')}</Badge></span>,
+      return wrap(<ChannelStatusBadge status={status} />,
         sub(why ? <span className="text-danger">{why}</span> : h?.ok_at ? t('admin.st_worked_ago', { when: fmtRelative(h.ok_at, lang) }) : t('admin.st_not_watched')), t('admin.ctl_idle_on_demand'));
   }
 }

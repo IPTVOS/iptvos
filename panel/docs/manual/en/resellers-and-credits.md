@@ -167,8 +167,8 @@ Below the table a link leads to **Reseller groups**.
    its credits from. None: it deals with you directly."
 3. **Group**: **Master Reseller**. "The group gives the account its
    permissions. They never go beyond those of the account above."
-4. **Username**: `muster-media`. The account signs in with it; it cannot be
-   changed later.
+4. **Username**: `muster-media`. The account signs in with it and can
+   change it later under **My Account**.
 5. **Access**: choose how the account gets its password:
    - **Send invitation**: the person receives an e-mail with a link (valid
      72 h) and chooses the password. Only works if e-mail sending is set up
@@ -310,7 +310,8 @@ this dialog.
 | Action | Credits |
 |---|---|
 | Reseller creates a line | Its **price** of the package (step 3), charged to the account that creates the line. |
-| Reseller extends a line | Its price again. |
+| Reseller extends a line | Its price again. With a bigger package also the difference for the time left ([Lines](./lines.md), section 6). |
+| Reseller changes a line's package | A bigger package: the difference for the time left. A smaller one: free, nothing back. |
 | Line is deleted shortly afterwards | Back, within the **Credit refund window** (see below). |
 | Trial package | Only if its price is more than 0 credits. |
 | Team creates or extends | Free. |
@@ -342,6 +343,7 @@ balance afterwards ("= …"). The reasons:
 | **Received from {name}** / **Given to {name}** | Transfer between an account and the one directly below. |
 | **Taken back from {name}** / **Taken back by {name}** | The account above took credits back from the one directly below. |
 | **New line {line}** / **Extended line {line}** | Spent on a line. |
+| **Package change of line {line}** | The difference for a bigger package. An extension with a bigger package books two rows: the extension and this one. |
 | **Refund for line {line}** | Back after a delete within the refund window. The original booking then shows **Refunded**. |
 | **Credits bought** / **Bought from {name}** / **Sold to {name}** | Purchase of a credit pack in the shop. |
 | **Unlimited plan** | Monthly fee of an unlimited plan. |
@@ -385,7 +387,7 @@ The view refreshes every minute.
 
 **Customers & sales › Resellers › Reseller Reports** shows credits and lines per
 reseller in a period. Choose **From** and **To** (default: the current month up
-to today, the end date counts).
+to today, the end date counts). Days and months follow the panel's timezone.
 
 - Tiles: **Credits received**, **Credits used**, **Lines created** (with
   "{n} extended") and **Paid (packs)**.
@@ -394,7 +396,8 @@ to today, the end date counts).
   sub-resellers**, **Lines created**, **Extended**, **Active lines**
   (active / total) and the current balance (**Credits**). It is sorted by
   **Credits used**; a click on a column header sorts differently.
-- **CSV** downloads the table.
+- **CSV** downloads the table. If an account paid in several currencies, it has
+  one line per currency; its other figures are in the first of them.
 
 This is how the figures are counted:
 
@@ -403,7 +406,7 @@ This is how the figures are counted:
 | **Credits received** | Booked by you, bought, and transferred from the account above. |
 | **Credits used** | Spent on lines and unlimited plans, minus refunds. |
 | **To sub-resellers** | Transferred or sold to accounts below. |
-| **Paid (packs)** | Paid shop orders in the period. Amounts of money you enter by hand when booking do not count here. |
+| **Paid (packs)** | Paid shop orders in the period. Amounts of money you enter by hand when booking do not count here. Different currencies stand side by side; they are not added up. |
 
 > **Note:** Because credits are passed down the tree, the same credit appears
 > under **Credits received** at several levels. The total in the tile is

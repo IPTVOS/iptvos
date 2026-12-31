@@ -64,7 +64,12 @@ func (h *Handler) statistics(w http.ResponseWriter, r *http.Request) {
 	if days < 1 {
 		days = 1
 	}
-	top, err := h.st.TopChannels(ctx, dayStart.AddDate(0, 0, -days+1), 15)
+	var top []store.TopChannel
+	if key == "24h" {
+		top, err = h.st.TopChannelsDay(ctx, now, dayStart, 15)
+	} else {
+		top, err = h.st.TopChannels(ctx, dayStart.AddDate(0, 0, -days+1), 15)
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return

@@ -202,12 +202,14 @@ func first(v []string, n int) []string {
 
 func trim(s string, n int) string {
 	if len(s) > n {
-		return s[:n] + "…"
+		return store.CutUTF8(s, n) + "…"
 	}
 	return s
 }
 
-// Evaluate scores every line used within the last day.
+// Evaluate scores every line used within the last day. When what the lines
+// played cannot be read, the list stays as it is: scored without it, suspects
+// would leave the list and be reported again by the next run.
 func (s *Service) Evaluate(ctx context.Context) error {
 	ips, err := s.st.LineIPsSince(ctx, time.Now().Add(-24*time.Hour))
 	if err != nil {
@@ -224,12 +226,12 @@ func (s *Service) Evaluate(ctx context.Context) error {
 		day := now.AddDate(0, 0, -i).Format("20060102")
 		m, err := s.watch.WatchMinutes(ctx, day)
 		if err != nil {
-			m = map[int64]int{}
+			return err
 		}
 		days = append(days, m)
 		top, err := s.watch.TopStreams(ctx, day, uids)
 		if err != nil {
-			top = map[int64]cache.StreamMinutes{}
+			return err
 		}
 		tops = append(tops, top)
 	}
