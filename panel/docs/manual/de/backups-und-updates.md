@@ -92,9 +92,11 @@ Lief das Panel dann nicht, macht es das Backup, sobald es wieder läuft. Fällt 
 Stunde durch die Zeitumstellung aus, läuft das Backup gleich danach.
 
 Schlägt ein automatisches Backup fehl, versucht das Panel es in der ersten Stunde
-alle 15 Minuten und danach einmal pro Stunde erneut. Solange das letzte Backup ein fehlgeschlagenes ist, zeigt das **Dashboard**
-es mit dem Grund, und die Kanäle unter **Einstellungen › Benachrichtigungen**, die
-Serverprobleme bekommen, werden informiert, auch wenn es wieder klappt.
+alle 15 Minuten und danach einmal pro Stunde erneut. Solange das letzte Backup ein
+fehlgeschlagenes ist, zeigt das **Dashboard** es mit einem kurzen Grund; der Inhaber
+liest dort die ganze Meldung. Die Kanäle unter **Einstellungen ›
+Benachrichtigungen**, die Serverprobleme bekommen, werden mit dem kurzen Grund
+informiert, auch wenn es wieder klappt.
 
 ### 2.4 Jetzt sichern, herunterladen, löschen
 

@@ -112,7 +112,7 @@ func WatchMail(m *mailer.Mailer, st *store.Store, uses *lastuse.Tracker) {
 		if err != nil && !m.Enabled() {
 			return // no mail server: nothing was tried (the page says so)
 		}
-		uses.Note(lastuse.Mail, err, "")
+		uses.Note(lastuse.Mail, err, mailer.Problem(err))
 		if err == nil || msg.Category == "newsletter" {
 			return
 		}

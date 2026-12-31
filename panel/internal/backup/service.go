@@ -86,6 +86,8 @@ var ErrNoPassphrase = errors.New("set a passphrase first")
 // ErrBusy: a backup is being made.
 var ErrBusy = errors.New("a backup is being made")
 
+var errPassphrase = errors.New("the stored passphrase cannot be read (SECRET_KEY changed?): set it again")
+
 // Service makes, lists and prunes the panel's backups.
 type Service struct {
 	st      Store
@@ -202,6 +204,22 @@ func (s *Service) Problem(ctx context.Context) string {
 		return ""
 	}
 	return r.Error
+}
+
+// Reason is Problem in short, as the key of a text: for those who are not the
+// owner and for notifications, without what pg_dump or the system said.
+func (s *Service) Reason(ctx context.Context) string {
+	switch e := s.Problem(ctx); {
+	case e == "":
+		return ""
+	case strings.Contains(strings.ToLower(e), "no space left"):
+		return "admin.bks_reason_space"
+	case strings.HasPrefix(e, "pg_dump"):
+		return "admin.bks_reason_database"
+	case e == errPassphrase.Error():
+		return "admin.bks_reason_passphrase"
+	}
+	return "admin.bks_reason_other"
 }
 
 // Running tells whether a backup is being made.
@@ -324,7 +342,7 @@ func (s *Service) passphrase(v Settings) ([]byte, error) {
 	}
 	p, err := s.box.Open(v.Passphrase)
 	if err != nil {
-		return nil, fmt.Errorf("the stored passphrase cannot be read (SECRET_KEY changed?): set it again")
+		return nil, errPassphrase
 	}
 	return []byte(p), nil
 }

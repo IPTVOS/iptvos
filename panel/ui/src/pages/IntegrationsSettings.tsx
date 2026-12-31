@@ -38,18 +38,19 @@ function StateBadge({ s }: { s: Integration['state'] }) {
 // what a service lacks, in plain words (the panel's keys, integrations.go)
 const PROBLEM: Record<string, string> = {
   'cloudflare.ip': 'admin.int_cloudflare_ip', 'cloudflare.token': 'error.cloudflare_token', 'cloudflare.zones': 'error.cloudflare_zones',
-  'cloudflare.dns': 'error.cloudflare_dns', 'tmdb.key': 'error.tmdb_key_invalid', 'proxycheck.refused': 'admin.int_proxycheck_refused',
+  'cloudflare.dns': 'error.cloudflare_dns', 'mail.connect': 'admin.int_mail_connect', 'mail.tls': 'admin.int_mail_tls',
+  'mail.login': 'admin.int_mail_login', 'mail.address': 'admin.int_mail_address', 'tmdb.key': 'error.tmdb_key_invalid', 'proxycheck.refused': 'admin.int_proxycheck_refused',
 };
 
 /** How the service was used last: when it worked, or when and why not. */
 function LastUse({ it }: { it: Integration }) {
   const { t, lang } = useI18n();
-  if (!it.error) return it.ok_at && it.state === 'ok' ? <p className="text-xs text-muted">{t('admin.int_ok_at', { when: fmtRelative(it.ok_at, lang) })}</p> : null;
-  const plain = PROBLEM[`${it.key}.${it.problem ?? ''}`];
+  if (it.state !== 'error') return it.ok_at && it.state === 'ok' ? <p className="text-xs text-muted">{t('admin.int_ok_at', { when: fmtRelative(it.ok_at, lang) })}</p> : null;
+  const plain = PROBLEM[`${it.key}.${it.problem ?? ''}`] ?? (it.error ? undefined : 'admin.int_failed'); // error: only the owner gets it
   return (
     <div className="space-y-1 text-xs">
       {plain && <p className="text-danger">{t(plain)}</p>}
-      <p className={plain ? 'line-clamp-3 break-words font-mono text-muted' : 'line-clamp-3 break-words text-danger'} title={it.error}>{it.error}</p>
+      {it.error && <p className={plain ? 'line-clamp-3 break-words font-mono text-muted' : 'line-clamp-3 break-words text-danger'} title={it.error}>{it.error}</p>}
       {it.error_at && <p className="text-muted">{t('admin.int_error_at', { when: fmtRelative(it.error_at, lang) })}{it.ok_at ? ` · ${t('admin.int_ok_at', { when: fmtRelative(it.ok_at, lang) })}` : ''}</p>}
     </div>
   );

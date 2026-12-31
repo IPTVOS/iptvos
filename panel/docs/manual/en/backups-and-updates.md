@@ -89,10 +89,10 @@ was not running then, it makes the backup as soon as it runs again. If the clock
 change skips the hour, the backup runs right after it.
 
 When an automatic backup fails, the panel tries again every 15 minutes in the
-first hour and then once an hour. While
-the last backup is a failed one, the **Dashboard** shows it with the reason, and
-the channels under **Settings › Notifications** that get server problems are
-told, also when it works again.
+first hour and then once an hour. While the last backup is a failed one, the
+**Dashboard** shows it with a short reason; the owner reads the full message
+there. The channels under **Settings › Notifications** that get server problems
+are told with the short reason, also when it works again.
 
 ### 2.4 Back up now, download, delete
 

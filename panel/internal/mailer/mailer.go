@@ -222,7 +222,7 @@ func SendWith(ctx context.Context, cfg Config, msg Message) error {
 
 	if cfg.TLS == "" || cfg.TLS == "starttls" {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return fmt.Errorf("SMTP server %s does not offer STARTTLS (encryption \"none\" is only for local test servers)", cfg.Host)
+			return noTLS(cfg.Host)
 		}
 		if err := c.StartTLS(&tls.Config{ServerName: cfg.Host}); err != nil {
 			return err

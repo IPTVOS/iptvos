@@ -172,7 +172,8 @@ configured**) and a **Configure** button that takes you to where you set it up:
 For e-mail, TMDB, Cloudflare and proxycheck.io the card also says when the
 service worked last or, when the last use failed, the error and since when. For
 Cloudflare it names what the token lacks, for example the permission Zone › DNS ›
-Edit.
+Edit; for e-mail whether the server cannot be reached, does not encrypt, refuses
+the login or an address. Only the owner sees the error word for word.
 
 **TMDB** supplies posters and descriptions for movies and series. Enter the
 **TMDB API key (v3)** right on the card and click **Save**; the panel checks it

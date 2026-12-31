@@ -240,7 +240,7 @@ func TestAutomaticBackup(t *testing.T) {
 	now = now.Add(24 * time.Hour)
 	// a passphrase that cannot be read any more: no backup starts at all
 	st[settingsKey] = strings.ReplaceAll(st[settingsKey], "sealed:", "other:")
-	if tick() == nil || s.Problem(ctx) == "" {
+	if tick() == nil || s.Reason(ctx) != "admin.bks_reason_passphrase" {
 		t.Fatal("an automatic backup that cannot start is not reported")
 	}
 }

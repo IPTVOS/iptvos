@@ -176,7 +176,9 @@ führt, wo du ihn einrichtest:
 Bei E-Mail, TMDB, Cloudflare und proxycheck.io steht auf der Karte auch, wann der
 Dienst zuletzt funktioniert hat oder, wenn der letzte Aufruf fehlschlug, der Fehler
 und seit wann. Bei Cloudflare nennt sie, was dem Token fehlt, zum Beispiel die
-Berechtigung Zone › DNS › Edit.
+Berechtigung Zone › DNS › Edit; bei E-Mail, ob der Server nicht erreichbar ist,
+nicht verschlüsselt, die Anmeldung oder eine Adresse ablehnt. Den Fehler im
+Wortlaut sieht nur der Inhaber.
 
 **TMDB** liefert Poster und Beschreibungen für Filme und Serien. Den
 **TMDB-API-Key (v3)** trägst du direkt auf der Karte ein und klickst

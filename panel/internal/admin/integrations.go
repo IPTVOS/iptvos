@@ -25,7 +25,7 @@ type integration struct {
 	State  string `json:"state"`            // ok | off | error
 	Count  int    `json:"count,omitempty"`  // entries (channels …)
 	Detail string `json:"detail,omitempty"` // server or address, never a secret
-	Error  string `json:"error,omitempty"`  // last known error
+	Error  string `json:"error,omitempty"`  // last known error, word for word: only for the owner
 	// how the last use went (mail, tmdb, cloudflare, proxycheck)
 	Problem string     `json:"problem,omitempty"`  // what is missing, a key the page has a text for
 	ErrorAt *time.Time `json:"error_at,omitempty"` // when Error happened
@@ -47,6 +47,13 @@ func (h *Handler) usedService(ctx context.Context, key string, configured bool) 
 		it.Error, it.Problem, it.ErrorAt = u.Error, u.Problem, u.ErrorAt
 	}
 	return it
+}
+
+// ownerReads: the request is the owner's (or the API token's), who may read
+// what other servers and programs answered word for word.
+func ownerReads(r *http.Request) bool {
+	p := principal(r)
+	return p != nil && (p.APIKey || p.Role == "owner")
 }
 
 // integrationState: off when not set up, error when the last use failed.
@@ -116,6 +123,11 @@ func (h *Handler) integrations(w http.ResponseWriter, r *http.Request) {
 		}
 		it.State = integrationState(it.Count > 0, it.Error)
 		out = append(out, it)
+	}
+	if !ownerReads(r) {
+		for i := range out {
+			out[i].Error = "" // State and Problem say what others need
+		}
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": out})
 }

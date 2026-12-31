@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/lastuse"
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
@@ -38,10 +39,11 @@ func TestMailFailures(t *testing.T) {
 	uses := lastuse.New(h.st)
 	h.SetUses(uses)
 	WatchMail(h.mail, h.st, uses)
+	role := "owner"
 	mailState := func() (it integration) {
 		t.Helper()
 		rr := httptest.NewRecorder()
-		h.integrations(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+		h.integrations(rr, httptest.NewRequest(http.MethodGet, "/", nil).WithContext(adminauth.WithPrincipal(ctx, &adminauth.Principal{Admin: &store.Admin{ID: 1}, Role: role})))
 		var out struct{ Items []integration }
 		if json.Unmarshal(rr.Body.Bytes(), &out) != nil {
 			t.Fatal(rr.Body)
@@ -68,6 +70,15 @@ func TestMailFailures(t *testing.T) {
 	if it := mailState(); it.State != "error" || it.Error == "" || it.ErrorAt == nil {
 		t.Fatalf("a failed e-mail: %+v", it)
 	}
+	if it := mailState(); it.Problem != "connect" {
+		t.Fatalf("nobody listens there: %+v", it)
+	}
+	// what the mail server said is the owner's to read
+	role = "admin"
+	if it := mailState(); it.State != "error" || it.Error != "" || it.Problem != "connect" || it.ErrorAt == nil {
+		t.Fatalf("for an admin: %+v", it)
+	}
+	role = "owner"
 	if l := failures(); !strings.Contains(l, "viewer@example.com") || strings.Contains(l, "reader@example.com") {
 		t.Fatalf("the list: %s", l)
 	}

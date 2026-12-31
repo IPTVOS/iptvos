@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
@@ -102,11 +103,40 @@ func TestSetupAndBackupHealth(t *testing.T) {
 	if problem() != nil {
 		t.Fatal("no backup yet is no failed one")
 	}
-	if err := h.st.SetSetting(ctx, "backup_last", `{"ok":false,"auto":true,"error":"no space left"}`); err != nil {
+	if err := h.st.SetSetting(ctx, "backup_last", `{"ok":false,"auto":true,"error":"pg_dump: exit status 1: could not connect to server at 10.0.0.9"}`); err != nil {
 		t.Fatal(err)
 	}
-	if p := problem(); p == nil || p.Level != "warning" || p.Args["error"] != "no space left" {
+	p := problem()
+	if p == nil || p.Level != "warning" || strings.Contains(p.Args["error"], "10.0.0.9") {
 		t.Fatalf("a failed backup: %+v", p)
+	}
+	if got := b.Event("de", "notify.health_backup", "error", p.Args["error"]); got != "Das letzte Backup des Panels ist fehlgeschlagen: Die Datenbank ließ sich nicht sichern." {
+		t.Fatalf("the notification: %s", got)
+	}
+	// the dashboard: the owner reads the message, others the short reason
+	shown := func(role string) string {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		h.health(rr, httptest.NewRequest(http.MethodGet, "/", nil).WithContext(adminauth.WithPrincipal(ctx, &adminauth.Principal{Admin: me, Role: role})))
+		var out struct{ Issues []healthIssue }
+		if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, i := range out.Issues {
+			if i.Key == "admin.issue_backup" {
+				return i.Args["error"]
+			}
+		}
+		t.Fatalf("no issue: %s", rr.Body)
+		return ""
+	}
+	if got := shown("owner"); !strings.Contains(got, "10.0.0.9") {
+		t.Fatalf("the owner: %s", got)
+	}
+	for _, role := range []string{"admin", "viewer"} {
+		if got := shown(role); got != b.T("en", "admin.bks_reason_database") || strings.HasPrefix(got, "admin.") {
+			t.Fatalf("%s: %s", role, got)
+		}
 	}
 	if err := h.st.SetSetting(ctx, "backup_last", `{"ok":true,"auto":true}`); err != nil {
 		t.Fatal(err)
