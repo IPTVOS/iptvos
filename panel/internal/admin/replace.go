@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -45,6 +46,10 @@ func (h *Handler) replaceSourceURLs(w http.ResponseWriter, r *http.Request) {
 		ProviderID: in.ProviderID, StreamType: in.StreamType, CategoryID: in.CategoryID,
 		WithBackups: in.Backups, CaseInsensit: in.IgnoreCase,
 	}, in.Apply)
+	if errors.Is(err, store.ErrInvalid) { // names the first stream it would leave without an address
+		h.badRequest(w, r, err.Error())
+		return
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return

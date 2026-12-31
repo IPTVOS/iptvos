@@ -163,6 +163,19 @@ func (s *Store) SetAutoRule(ctx context.Context, id int, rule AutoRule) error {
 	return err
 }
 
+// RenewAutoCategory gives an automatic category another key and rule. Its name
+// follows from oldName to name (with the library's name behind it, if it has
+// that), unless it was renamed or the new name is taken.
+func (s *Store) RenewAutoCategory(ctx context.Context, id int, key string, rule AutoRule, oldName, name string) error {
+	rj, _ := json.Marshal(rule)
+	_, err := s.pool.Exec(ctx, `UPDATE categories c SET auto_key = $2, auto_rule = $3, name = CASE WHEN n.name IS NULL
+			OR EXISTS (SELECT 1 FROM categories o WHERE o.name = n.name AND o.category_type = c.category_type) THEN c.name ELSE n.name END
+		FROM (SELECT id, CASE WHEN name = $4 OR starts_with(name, $4 || ' (') THEN $5 || substr(name, length($4) + 1) END AS name FROM categories) n
+		WHERE c.id = $1 AND n.id = c.id`, id, key, rj, oldName, name)
+	s.lists.invalidate()
+	return err
+}
+
 // DeleteCategories removes categories (automatic ones the sync no longer wants).
 func (s *Store) DeleteCategories(ctx context.Context, ids []int) error {
 	if len(ids) == 0 {

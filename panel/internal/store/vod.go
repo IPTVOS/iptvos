@@ -316,17 +316,21 @@ func (s *Store) SaveLibrary(ctx context.Context, id int, in LibraryInput) (*Libr
 			prefix = COALESCE($4, prefix), enabled = COALESCE($5, enabled), sort_order = COALESCE($6, sort_order),
 			convert = COALESCE($7, convert),
 			scan_every = COALESCE($8, scan_every), scan_hour = COALESCE($9, scan_hour),
-			cat_mode = COALESCE($10, cat_mode), cat_smart = COALESCE($11, cat_smart), cat_years = COALESCE($12, cat_years), cat_prefix = COALESCE($13, cat_prefix),
-			cat_genres = COALESCE($14, cat_genres), cat_min = COALESCE($15, cat_min), remote_mode = COALESCE($16, remote_mode)
+			remote_mode = COALESCE($10, remote_mode)
 			WHERE id = $1`,
-			id, in.Name, in.Language, in.Prefix, in.Enabled, in.SortOrder, in.Convert, in.ScanEvery, in.ScanHour,
-			in.CatMode, in.CatSmart, yearsJSON(in.CatYears), in.CatPrefix, in.CatGenres, in.CatMin, in.RemoteMode)
+			id, in.Name, in.Language, in.Prefix, in.Enabled, in.SortOrder, in.Convert, in.ScanEvery, in.ScanHour, in.RemoteMode)
 		if err != nil {
 			return nil, mapErr(err)
 		}
 		if tag.RowsAffected() == 0 {
 			return nil, ErrNotFound
 		}
+	}
+	// the categories in the apps: chosen with a new library too
+	if _, err := tx.Exec(ctx, `UPDATE vod_libraries SET cat_mode = COALESCE($2, cat_mode), cat_smart = COALESCE($3, cat_smart), cat_years = COALESCE($4, cat_years),
+		cat_prefix = COALESCE($5, cat_prefix), cat_genres = COALESCE($6, cat_genres), cat_min = COALESCE($7, cat_min) WHERE id = $1`,
+		id, in.CatMode, in.CatSmart, yearsJSON(in.CatYears), in.CatPrefix, in.CatGenres, in.CatMin); err != nil {
+		return nil, mapErr(err)
 	}
 	if in.Adult != nil {
 		if _, err := tx.Exec(ctx, `UPDATE vod_libraries SET adult = $2 WHERE id = $1`, id, *in.Adult); err != nil {

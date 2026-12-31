@@ -97,7 +97,7 @@ func newView(p store.Provider) providerView {
 }
 
 // newUnimported counts the entries the last reload found new whose URL no
-// channel uses yet (from the up to 50 names the diff keeps; beyond that the
+// channel or library title uses yet (from the up to 50 names the diff keeps; beyond that the
 // count stays as recorded).
 func newUnimported(p *store.Provider, usedKeys map[string]bool) int {
 	if len(p.LastDiff) == 0 {
@@ -158,6 +158,15 @@ func (h *Handler) listProviders(w http.ResponseWriter, r *http.Request) {
 	var names map[string]string
 	var usedKeys map[string]bool
 	refs, _ := h.st.StreamRefs(r.Context())
+	var since time.Time // the oldest list a provider's last reload was compared with
+	for i := range list {
+		var d struct {
+			Previous time.Time `json:"previous"`
+		}
+		if json.Unmarshal(list[i].LastDiff, &d) == nil && !d.Previous.IsZero() && (since.IsZero() || d.Previous.Before(since)) {
+			since = d.Previous
+		}
+	}
 	out := make([]providerView, len(list))
 	for i, p := range list {
 		out[i] = newView(p)
@@ -169,6 +178,10 @@ func (h *Handler) listProviders(w http.ResponseWriter, r *http.Request) {
 				usedKeys = make(map[string]bool, len(refs))
 				for _, s := range refs {
 					usedKeys[provider.EntryKey(s.SourceURL)] = true
+				}
+				titles, _ := h.st.TitleURLsSince(r.Context(), since) // films and episodes are library titles
+				for u := range titles {
+					usedKeys[provider.EntryKey(u)] = true
 				}
 			}
 			out[i].NewUnimported = newUnimported(&list[i], usedKeys)
@@ -390,7 +403,7 @@ type entryView struct {
 	Logo   string        `json:"logo"`
 	TvgID  string        `json:"tvg_id"`
 	URL    string        `json:"url"`
-	UsedBy []streamLink  `json:"used_by"` // channels with exactly this source
+	UsedBy []streamLink  `json:"used_by"` // channels with exactly this source; a library title with its player id (store.MovieIDBase)
 	Match  *streamLink   `json:"match"`   // channel with the same name but another source
 	Check  *probe.Result `json:"check"`   // last check result (kept 7 days)
 }
@@ -431,6 +444,23 @@ func (h *Handler) providerEntries(w http.ResponseWriter, r *http.Request) {
 		byURL[s.SourceURL] = append(byURL[s.SourceURL], streamLink{s.ID, s.Name})
 		if k := matchKey(s.Name); k != "" {
 			byKey[k] = append(byKey[k], s)
+		}
+	}
+
+	var vodURLs []string
+	for _, e := range pl.Entries {
+		if e.Type == "vod" {
+			vodURLs = append(vodURLs, e.URL)
+		}
+	}
+	if len(vodURLs) > 0 {
+		titles, err := h.st.TitleOfURLs(r.Context(), vodURLs)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		for u, t := range titles {
+			byURL[u] = append(byURL[u], streamLink{store.MovieIDBase + t.ID, t.Title})
 		}
 	}
 

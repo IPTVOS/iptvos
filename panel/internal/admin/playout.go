@@ -103,6 +103,9 @@ func slugFrom(name string) string {
 		s = s[:56]
 	}
 	s = strings.TrimPrefix(strings.TrimPrefix(s, "24-7-"), "247-")
+	if s == "" { // nothing Latin in it
+		s = "channel"
+	}
 	return "247-" + s
 }
 
@@ -250,7 +253,12 @@ func (h *Handler) createPlayout(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Slug == "" {
-		in.Slug = slugFrom(in.Name)
+		slug, err := h.st.UniqueSlug(r.Context(), slugFrom(in.Name))
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		in.Slug = slug
 	}
 	if in.Name == "" || !slugRe.MatchString(in.Slug) {
 		h.badRequest(w, r, "name and a valid stream_slug are required")
@@ -279,12 +287,13 @@ func (h *Handler) createPlayout(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(in.BouquetIDs) > 0 {
 		if err := h.st.SetStreamBouquets(r.Context(), s.ID, in.BouquetIDs); err != nil {
+			_ = h.st.DeleteStream(context.WithoutCancel(r.Context()), s.ID)
 			h.fail(w, r, err)
 			return
 		}
 	}
 	if err := h.st.SavePlayout(r.Context(), s.ID, items, true); err != nil {
-		_ = h.st.DeleteStream(r.Context(), s.ID)
+		_ = h.st.DeleteStream(context.WithoutCancel(r.Context()), s.ID)
 		h.fail(w, r, err)
 		return
 	}

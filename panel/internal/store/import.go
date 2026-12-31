@@ -185,6 +185,19 @@ var deaccent = transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), nor
 
 // Slugify turns a channel name into a URL-safe stream_slug base.
 func Slugify(name string) string {
+	out := FullSlug(name)
+	if len(out) > 56 {
+		out = strings.Trim(out[:56], "-")
+	}
+	if out == "" {
+		out = "channel"
+	}
+	return out
+}
+
+// FullSlug is a name as a slug in its whole length, "" when nothing of it is
+// left: what names are compared by.
+func FullSlug(name string) string {
 	s, _, _ := transform.String(deaccent, name)
 	s = strings.NewReplacer("ß", "ss", "ı", "i", "İ", "i", "ø", "o", "æ", "ae", "&", " and ", "+", " plus ").Replace(s)
 	var b strings.Builder
@@ -199,14 +212,28 @@ func Slugify(name string) string {
 			dash = true
 		}
 	}
-	out := strings.Trim(b.String(), "-")
-	if len(out) > 56 {
-		out = strings.Trim(out[:56], "-")
+	return strings.Trim(b.String(), "-")
+}
+
+// slugSet gives new channels slugs that are free. It remembers the last
+// number of each name: thousands of channels may share one (every name
+// without Latin letters does).
+type slugSet struct {
+	taken map[string]bool
+	last  map[string]int
+}
+
+func newSlugSet() *slugSet { return &slugSet{taken: map[string]bool{}, last: map[string]int{}} }
+
+func (s *slugSet) take(name string) string {
+	base := Slugify(name)
+	slug, n := base, max(s.last[base], 1)
+	for s.taken[slug] {
+		n++
+		slug = base + "-" + strconv.Itoa(n)
 	}
-	if out == "" {
-		out = "channel"
-	}
-	return out
+	s.taken[slug], s.last[base] = true, n
+	return slug
 }
 
 // Import creates categories, streams, stream_categories, the channels'
@@ -243,7 +270,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 	}
 	rows.Close()
 
-	slugs := map[string]bool{}
+	slugs := newSlugSet()
 	urls := map[string]bool{}
 	rows, err = tx.Query(ctx, `SELECT stream_slug, source_url FROM streams`)
 	if err != nil {
@@ -255,7 +282,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 			rows.Close()
 			return nil, err
 		}
-		slugs[slug] = true
+		slugs.taken[slug] = true
 		urls[u] = true
 	}
 	rows.Close()
@@ -317,12 +344,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		if err != nil {
 			return nil, err
 		}
-		base := Slugify(e.Name)
-		slug := base
-		for n := 2; slugs[slug]; n++ {
-			slug = base + "-" + strconv.Itoa(n)
-		}
-		slugs[slug] = true
+		slug := slugs.take(e.Name)
 		posInCat[cid]++
 		d := ImportDelivery{Direct: opt.Direct, ServerIDs: opt.ServerIDs}
 		if e.Delivery != nil {
@@ -454,7 +476,8 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 				source_user_agent = CASE WHEN x.ua <> '' OR NOT x.sh THEN x.ua ELSE s.source_user_agent END,
 				source_referer    = CASE WHEN x.rf <> '' OR NOT x.sh THEN x.rf ELSE s.source_referer END,
 				source_headers    = CASE WHEN x.sh THEN s.source_headers ELSE '{}'::jsonb END,
-				provider_id    = COALESCE($6, s.provider_id),
+				provider_id    = COALESCE($6, CASE WHEN x.sh THEN s.provider_id END),
+				name_sync      = s.name_sync AND ($6::bigint IS NOT NULL OR x.sh),
 				updated_at     = now()
 			  FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], $7::text[], $8::text[], $9::bool[], $10::bool[], $11::bool[]) AS x(id, n, u, l, e, ua, rf, se, sh, h)
 			 WHERE s.id = x.id AND s.source_url NOT LIKE 'playout:%'`,

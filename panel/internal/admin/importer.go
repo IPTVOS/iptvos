@@ -251,10 +251,7 @@ func dupKey(typ, name string) string {
 		if strings.ContainsFunc(name, names.OtherScript) {
 			return store.TitleKey(name)
 		}
-		if k := store.Slugify(name); k != "channel" {
-			return k
-		}
-		return ""
+		return store.FullSlug(name)
 	}
 	if _, k := names.Split(name); k == "" {
 		return ""

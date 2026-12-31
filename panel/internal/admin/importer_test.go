@@ -373,6 +373,24 @@ func TestPlanImportVODTitles(t *testing.T) {
 	}
 }
 
+// TestLongFilmNames: two films whose long names differ only at the end are two films.
+func TestLongFilmNames(t *testing.T) {
+	const start = "The Extraordinarily Long Adventures of the Harbour Lighthouse Keepers "
+	entries := []store.ImportEntry{
+		{Name: start + "Part One (2019)", Group: "Movies", Type: "vod", URL: "http://v/1.mkv"},
+		{Name: start + "Part Two (2021)", Group: "Movies", Type: "vod", URL: "http://v/2.mkv"},
+		{Name: start + "PART ONE [2019]", Group: "Movies", Type: "vod", URL: "http://v/3.mkv"},
+	}
+	targets := map[gkey]importTarget{{"Movies", "vod"}: {ref: store.CategoryRef{Name: "Movies", Type: "vod"}}}
+	if p := planImport(entries, make([]*dupMatch, 3), targets, nil, nil, true); len(p.create) != 2 || p.create[1].URL != "http://v/2.mkv" || p.skipped != 1 {
+		t.Errorf("create %+v skipped %d", p.create, p.skipped)
+	}
+	got := matchExisting(entries, []store.Stream{{ID: 1, Name: start + "Part One (2019)", SourceURL: "http://old/1", StreamType: "vod"}}, 0)
+	if got[0] == nil || got[0].ID != 1 || got[1] != nil {
+		t.Errorf("matches %+v %+v", got[0], got[1])
+	}
+}
+
 // TestPlanSeries: a group imported as series gives its episodes to series
 // (one per show, in the group's series category); entries without a marker,
 // films and skipped entries stay out of them.
