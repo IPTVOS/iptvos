@@ -185,6 +185,19 @@ var deaccent = transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), nor
 
 // Slugify turns a channel name into a URL-safe stream_slug base.
 func Slugify(name string) string {
+	out := FullSlug(name)
+	if len(out) > 56 {
+		out = strings.Trim(out[:56], "-")
+	}
+	if out == "" {
+		out = "channel"
+	}
+	return out
+}
+
+// FullSlug is a name as a slug in its whole length, "" when nothing of it is
+// left: what names are compared by.
+func FullSlug(name string) string {
 	s, _, _ := transform.String(deaccent, name)
 	s = strings.NewReplacer("ß", "ss", "ı", "i", "İ", "i", "ø", "o", "æ", "ae", "&", " and ", "+", " plus ").Replace(s)
 	var b strings.Builder
@@ -199,14 +212,7 @@ func Slugify(name string) string {
 			dash = true
 		}
 	}
-	out := strings.Trim(b.String(), "-")
-	if len(out) > 56 {
-		out = strings.Trim(out[:56], "-")
-	}
-	if out == "" {
-		out = "channel"
-	}
-	return out
+	return strings.Trim(b.String(), "-")
 }
 
 // Import creates categories, streams, stream_categories, the channels'
