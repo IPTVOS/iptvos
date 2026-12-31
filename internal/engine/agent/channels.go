@@ -132,7 +132,11 @@ func (a *Agent) ApplyChannels(list []channel.Config) int {
 		// replaced (SetSources). Its other settings restart it only with
 		// Restart on Edit, else they apply when it next starts (stale)
 		nc, still := t.configs[id]
-		if !still || nc.Num != c.Config().Num || !c.SetSources(nc) || (nc.RestartOnEdit && !sameStream(nc, c.Config())) {
+		take := c.SetSources
+		if a.relay.pulls(id) { // the source node's stream plays here, whatever its source
+			take = c.SetSourcesRelayed
+		}
+		if !still || nc.Num != c.Config().Num || !take(nc) || (nc.RestartOnEdit && !sameStream(nc, c.Config())) {
 			stop = append(stop, c)
 			delete(a.running, id)
 		}

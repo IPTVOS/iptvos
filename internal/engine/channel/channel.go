@@ -287,7 +287,14 @@ func (c *Channel) Config() Config {
 // channel goes on with the new list's first like after a failure. False (and
 // nothing changed) when the source being read, or tried next, is not in the
 // new list otherwise: only a new start can play that.
-func (c *Channel) SetSources(cfg Config) bool {
+func (c *Channel) SetSources(cfg Config) bool { return c.setSources(cfg, false) }
+
+// SetSourcesRelayed is SetSources for a channel that reads its stream from
+// another server (internal/engine/agent, relay.go): it reads none of the
+// sources itself, so every list is taken over.
+func (c *Channel) SetSourcesRelayed(cfg Config) bool { return c.setSources(cfg, true) }
+
+func (c *Channel) setSources(cfg Config, relayed bool) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	list := cfg.Sources
@@ -300,10 +307,10 @@ func (c *Channel) SetSources(cfg Config) bool {
 	}
 	at, moved := sourceIndex(list, old[c.cur], c.cur), false
 	if at < 0 {
-		if slices.ContainsFunc(list, func(s source.Spec) bool { return sourceIndex(old, s, 0) < 0 }) {
+		if !relayed && slices.ContainsFunc(list, func(s source.Spec) bool { return sourceIndex(old, s, 0) < 0 }) {
 			return false
 		}
-		at, moved = 0, true
+		at, moved = 0, !relayed
 	}
 	c.orig.Sources, c.orig.Providers, c.orig.Pools = cfg.Sources, cfg.Providers, cfg.Pools
 	c.cfg.Providers, c.cfg.Pools = cfg.Providers, cfg.Pools

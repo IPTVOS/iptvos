@@ -270,3 +270,49 @@ func TestDirectHeadersChange(t *testing.T) {
 		t.Fatalf("another user agent ended the Direct Stream viewer (%d requests)", hits.Load())
 	}
 }
+
+// TestRelayTakesEveryList: a relay reads the source node, none of the
+// sources of its list, so a new main source leaves its viewers alone while
+// the source node plays a backup.
+func TestRelayTakesEveryList(t *testing.T) {
+	dead := httptest.NewServer(http.NotFoundHandler())
+	defer dead.Close()
+	backup, hits := countedSource(t)
+	ca, err := uplink.NewCA("test link CA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedLB, relayLB := startLB(t, ca, 1, dead.URL), startLB(t, ca, 2, dead.URL)
+	list := func(urls ...string) {
+		c := channel.Config{ID: "ch"}
+		for _, u := range urls {
+			c.Sources = append(c.Sources, source.Spec{URL: u})
+		}
+		seedLB.a.ApplyChannels([]channel.Config{c})
+		relayLB.a.ApplyChannels([]channel.Config{c})
+	}
+	list(dead.URL+"/old", backup.URL)
+	seedLB.a.AssignSeed("ch")
+	relayLB.a.AssignParent("ch", seedLB.up())
+	v := watchTS(t, relayLB.view.URL)
+	defer v.stop()
+	eventually(t, "frames at the relay", 10*time.Second, func() bool { return v.videoFrames() >= 50 })
+	onSeed, onRelay := seedLB.a.runningChannel("ch"), relayLB.a.runningChannel("ch")
+	list(dead.URL+"/new", backup.URL)
+	list(dead.URL + "/newest")
+	if relayLB.a.runningChannel("ch") != onRelay || onRelay == nil {
+		t.Fatal("a new main source stopped the relay")
+	}
+	if got := onRelay.Config().Sources; len(got) != 1 || got[0].URL != dead.URL+"/newest" {
+		t.Fatalf("the relay's list: %+v", got)
+	}
+	if seedLB.a.runningChannel("ch") == onSeed {
+		t.Fatal("the source node's playing source is gone from the list: its channel stops")
+	}
+	list(dead.URL+"/newest", backup.URL)
+	frames := v.videoFrames()
+	eventually(t, "the relay's viewer goes on", 10*time.Second, func() bool { return v.videoFrames() > frames+50 })
+	if hits.Load() != 2 {
+		t.Fatalf("%d connections to the backup, want the source node's two", hits.Load())
+	}
+}
