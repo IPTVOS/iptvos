@@ -2789,7 +2789,7 @@
   "admin.import_group_counts": "{n} Kanäle werden importiert oder aktualisiert · Duplikate: {existing} gleiche Quelle, {matched} gleicher Name",
   "admin.import_summary_v3": "{groups} Gruppen · {add} neu · {update} Aktualisierungen · {skip} Duplikate übersprungen · {cats} neue Kategorien · {bouquets} Bouquets",
   "admin.import_summary_backups": "{n} Backup-Quellen",
-  "admin.import_summary_other_country": "{n} aus einem anderen Land nicht als Backup hinzugefügt",
+  "admin.import_summary_other_country": "{n} aus einem anderen Land ausgelassen",
   "admin.import_own_delivery": "Eigene Auslieferung",
   "admin.import_own_delivery_desc": "Aus: Es gilt, was du beim Start des Imports wählst.",
   "admin.import_own_delivery_on": "Die Kanäle dieser Gruppe nutzen die Einstellungen unten statt der Vorgaben des Imports.",

@@ -2789,7 +2789,7 @@
   "admin.import_group_counts": "{n} channels imported or updated · duplicates: {existing} same source, {matched} same name",
   "admin.import_summary_v3": "{groups} groups · {add} new · {update} updates · {skip} duplicates skipped · {cats} new categories · {bouquets} bouquets",
   "admin.import_summary_backups": "{n} backup sources",
-  "admin.import_summary_other_country": "{n} of another country not added as backups",
+  "admin.import_summary_other_country": "{n} of another country left out",
   "admin.import_own_delivery": "Own delivery settings",
   "admin.import_own_delivery_desc": "Off: what you choose when starting the import applies.",
   "admin.import_own_delivery_on": "This group's channels use the settings below instead of the import's defaults.",

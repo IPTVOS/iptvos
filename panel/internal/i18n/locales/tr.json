@@ -2789,7 +2789,7 @@
   "admin.import_group_counts": "{n} kanal içe aktarılır veya güncellenir · kopyalar: {existing} aynı kaynak, {matched} aynı ad",
   "admin.import_summary_v3": "{groups} grup · {add} yeni · {update} güncelleme · {skip} kopya atlandı · {cats} yeni kategori · {bouquets} buket",
   "admin.import_summary_backups": "{n} yedek kaynak",
-  "admin.import_summary_other_country": "başka ülkeden {n} kaynak yedek olarak eklenmiyor",
+  "admin.import_summary_other_country": "başka ülkeden {n} kayıt atlanıyor",
   "admin.import_own_delivery": "Kendi yayın ayarları",
   "admin.import_own_delivery_desc": "Kapalı: içe aktarmayı başlatırken seçtikleriniz geçerlidir.",
   "admin.import_own_delivery_on": "Bu grubun kanalları içe aktarmanın varsayılanları yerine aşağıdaki ayarları kullanır.",

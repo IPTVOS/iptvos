@@ -2789,7 +2789,7 @@
   "admin.import_group_counts": "{n} chaînes importées ou mises à jour · doublons : {existing} même source, {matched} même nom",
   "admin.import_summary_v3": "{groups} groupes · {add} nouvelles · {update} mises à jour · {skip} doublons ignorés · {cats} nouvelles catégories · {bouquets} bouquets",
   "admin.import_summary_backups": "{n} sources de secours",
-  "admin.import_summary_other_country": "{n} d'un autre pays non ajoutées comme sources de secours",
+  "admin.import_summary_other_country": "{n} d'un autre pays laissées de côté",
   "admin.import_own_delivery": "Paramètres de diffusion propres",
   "admin.import_own_delivery_desc": "Désactivé : ce que vous choisissez au lancement de l'import s'applique.",
   "admin.import_own_delivery_on": "Les chaînes de ce groupe utilisent les paramètres ci-dessous au lieu des valeurs par défaut de l’import.",
