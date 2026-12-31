@@ -1,0 +1,371 @@
+package xtream
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/IPTVOS/iptvos/panel/internal/auth"
+	"github.com/IPTVOS/iptvos/panel/internal/cache"
+	"github.com/IPTVOS/iptvos/panel/internal/config"
+	"github.com/IPTVOS/iptvos/panel/internal/db"
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/settings"
+	"github.com/IPTVOS/iptvos/panel/internal/statusclip"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/vod/catalog"
+	"github.com/IPTVOS/iptvos/panel/internal/words"
+)
+
+// playerPanel is a panel as a player app sees it, on a throwaway database
+// (IPTVOS_TEST_DATABASE_URL): the player routes, a guide the test fills and
+// an engine that names the channel and the catch-up start it was asked for.
+type playerPanel struct {
+	*testing.T
+	h     *Handler
+	mux   *http.ServeMux
+	st    *store.Store
+	pool  *pgxpool.Pool
+	set   *settings.Service
+	guide *fixedGuide
+	tag   string
+}
+
+type fixedGuide struct{ progs []store.EPGProgramme }
+
+func (g *fixedGuide) Programmes(_ context.Context, ids []string, from, to time.Time, per int) ([]store.EPGProgramme, error) {
+	n := map[string]int{}
+	var out []store.EPGProgramme
+	for _, p := range g.progs {
+		for _, id := range ids {
+			if p.ChannelID == id && p.Stop.After(from) && p.Start.Before(to) && (per == 0 || n[id] < per) {
+				n[id]++
+				out = append(out, p)
+			}
+		}
+	}
+	return out, nil
+}
+
+type catchupEngine struct{ formatEngine }
+
+func (catchupEngine) TimeshiftURL(_ context.Context, _ int64, _ int, _ string, ch int64, start time.Time, minutes int, hls bool) (string, bool, error) {
+	return fmt.Sprintf("https://play.example/timeshift/%d/%d/%d?hls=%v", minutes, start.Unix(), ch, hls), false, nil
+}
+
+func newPlayerPanel(t *testing.T) *playerPanel {
+	t.Helper()
+	dbURL := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: dbURL, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(pool)
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := i18n.NewLogger(b, "en", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c, err := cache.New(ctx, cache.Options{Addr: miniredis.RunT(t).Addr(), UserTTL: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := settings.New(st)
+	if err := set.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p := &playerPanel{T: t, st: st, pool: pool, set: set, guide: &fixedGuide{}, mux: http.NewServeMux(), tag: words.Digits(8)}
+	p.h = New(&config.Config{SecretKey: "0123456789abcdef0123456789abcdef"}, b, log, auth.NewService(st, c), st, c, set, catalog.New(st), p.guide)
+	p.h.SetStreamEngine(catchupEngine{})
+	p.h.SetStatusClips(statusclip.New(t.TempDir(), st))
+	p.h.Register(p.mux)
+	return p
+}
+
+func (p *playerPanel) insert(sql string, args ...any) int64 {
+	p.Helper()
+	var id int64
+	if err := p.pool.QueryRow(context.Background(), sql+" RETURNING id", args...).Scan(&id); err != nil {
+		p.Fatal(err)
+	}
+	return id
+}
+
+// channel makes a live channel with the guide key "<name>-<tag>".
+func (p *playerPanel) channel(name string, days int, record bool) int64 {
+	p.Helper()
+	id := p.insert(`INSERT INTO streams (name, stream_slug, source_url, stream_type, archive_days, engine_options, epg_channel_id)
+		VALUES ($1, $1, 'https://src.example.com/x.ts', 'live', $2, $3, $1)`, name+"-"+p.tag, days, fmt.Sprintf(`{"allow_recording": %v}`, record))
+	p.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM streams WHERE id = $1`, id) })
+	return id
+}
+
+// line makes a line of these channels; kind "mag" gets a box.
+func (p *playerPanel) line(kind, password string, channels ...int64) *store.User {
+	p.Helper()
+	ctx := context.Background()
+	bq := p.insert(`INSERT INTO bouquets (name) VALUES ($1)`, "Players "+p.tag+words.Digits(6))
+	p.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM bouquets WHERE id = $1`, bq) })
+	for _, id := range channels {
+		if _, err := p.pool.Exec(ctx, `INSERT INTO bouquet_streams (bouquet_id, stream_id) VALUES ($1, $2)`, bq, id); err != nil {
+			p.Fatal(err)
+		}
+	}
+	nu := store.NewUser{Username: "pl" + words.Digits(9), Status: "active", MaxConnections: 1, BouquetIDs: []int{int(bq)}, Kind: kind}
+	if kind == "mag" {
+		d := words.Digits(6)
+		nu.MACs = []string{"00:1A:79:" + d[:2] + ":" + d[2:4] + ":" + d[4:]}
+	} else {
+		hash, err := auth.HashPassword(password)
+		if err != nil {
+			p.Fatal(err)
+		}
+		nu.PasswordHash = hash
+	}
+	u, err := p.st.CreateUser(ctx, nu, nil)
+	if err != nil {
+		p.Fatal(err)
+	}
+	p.Cleanup(func() { _, _ = p.st.DeleteUser(context.Background(), u.ID) })
+	return u
+}
+
+func (p *playerPanel) do(method, target string, body url.Values) *httptest.ResponseRecorder {
+	var rd io.Reader
+	if body != nil {
+		rd = strings.NewReader(body.Encode())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // a clip as MPEG-TS plays until the player leaves
+	defer cancel()
+	r := httptest.NewRequestWithContext(ctx, method, target, rd)
+	if body != nil {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	w := httptest.NewRecorder()
+	p.mux.ServeHTTP(w, r)
+	return w
+}
+
+// api calls player_api.php and decodes the answer into out.
+func (p *playerPanel) api(u *store.User, password, query string, out any) {
+	p.Helper()
+	w := p.do("GET", "/player_api.php?username="+u.Username+"&password="+url.QueryEscape(password)+query, nil)
+	if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+		p.Fatalf("%s: %d %q: %v", query, w.Code, w.Body, err)
+	}
+}
+
+// portal signs a protocol app in and returns its calls ({"js": …} unwrapped).
+func (p *playerPanel) portal(u *store.User) func(query string, js any) {
+	p.Helper()
+	ctx := context.Background()
+	tok, err := p.st.EnsurePortalToken(ctx, u)
+	if err != nil {
+		p.Fatal(err)
+	}
+	devs, err := p.st.LineDevices(ctx, u.ID)
+	if err != nil || len(devs) != 1 {
+		p.Fatalf("devices: %v %v", devs, err)
+	}
+	bearer := ""
+	call := func(query string, js any) {
+		p.Helper()
+		r := httptest.NewRequest("GET", "http://panel.example.com/s/"+tok+"/portal.php?"+query, nil)
+		r.Header.Set("Cookie", "mac="+url.QueryEscape(devs[0].MAC))
+		r.Header.Set("Authorization", "Bearer "+bearer)
+		w := httptest.NewRecorder()
+		p.mux.ServeHTTP(w, r)
+		if err := json.Unmarshal(w.Body.Bytes(), &struct {
+			JS any `json:"js"`
+		}{js}); err != nil {
+			p.Fatalf("%s: %d %q: %v", query, w.Code, w.Body, err)
+		}
+	}
+	var hs struct {
+		Token string `json:"token"`
+	}
+	call("type=stb&action=handshake", &hs)
+	bearer = hs.Token
+	var prof struct {
+		Status int    `json:"status"`
+		Msg    string `json:"block_msg"`
+	}
+	call("type=stb&action=get_profile", &prof)
+	if prof.Status != 0 {
+		p.Fatalf("sign-in: %+v", prof)
+	}
+	return call
+}
+
+// hours fills a channel's guide with one programme an hour, from hour a to
+// hour b around now.
+func (p *playerPanel) hours(key string, now time.Time, a, b int) {
+	for i := a; i < b; i++ {
+		at := now.Truncate(time.Hour).Add(time.Duration(i) * time.Hour)
+		p.guide.progs = append(p.guide.progs, store.EPGProgramme{ChannelID: key, Start: at, Stop: at.Add(time.Hour), Title: "Show " + strconv.Itoa(i)})
+	}
+}
+
+// A channel that may not be recorded has no catch-up: none of its programmes
+// is offered as watchable, as its archive flags in the channel list say.
+func TestNoArchiveMarksWithoutRecording(t *testing.T) {
+	p := newPlayerPanel(t)
+	now := time.Now()
+	for _, record := range []bool{true, false} {
+		name := fmt.Sprintf("rec%v", record)
+		id := p.channel(name, 3, record)
+		p.hours(name+"-"+p.tag, now, -3, 3)
+		u, box := p.line("line", "pw", id), p.line("mag", "", id)
+		want := 0
+		if record {
+			want = 4 // three past ones and the running one
+		}
+		var table struct {
+			L []struct {
+				Has int `json:"has_archive"`
+			} `json:"epg_listings"`
+		}
+		p.api(u, "pw", fmt.Sprintf("&action=get_simple_data_table&stream_id=%d", id), &table)
+		n := 0
+		for _, e := range table.L {
+			n += e.Has
+		}
+		if len(table.L) == 0 || n != want {
+			t.Errorf("recorded %v: the app's guide marks %d programmes, want %d", record, n, want)
+		}
+		var grid map[string][]guideProg
+		w := p.do("GET", fmt.Sprintf("/api/line/guide?username=%s&password=pw&ids=%d&from=%d&to=%d", u.Username, id, now.Add(-4*time.Hour).Unix(), now.Add(4*time.Hour).Unix()), nil)
+		if err := json.Unmarshal(w.Body.Bytes(), &grid); err != nil {
+			t.Fatal(err)
+		}
+		n = 0
+		for _, e := range grid[strconv.FormatInt(id, 10)] {
+			if e.Archive {
+				n++
+			}
+		}
+		if n != want {
+			t.Errorf("recorded %v: the web player's guide marks %d programmes, want %d", record, n, want)
+		}
+		call := p.portal(box)
+		var progs []struct {
+			ID   string `json:"id"`
+			Mark int    `json:"mark_archive"`
+		}
+		call(fmt.Sprintf("type=epg&action=get_short_epg&ch_id=%d", id), &progs)
+		if len(progs) == 0 || progs[0].Mark != boolInt(record) {
+			t.Fatalf("recorded %v: the portal's guide: %+v", record, progs)
+		}
+		var link struct {
+			Cmd string `json:"cmd"`
+		}
+		call("type=tv_archive&action=create_link&cmd="+url.QueryEscape("auto /media/"+progs[0].ID+".mpg"), &link)
+		if strings.Contains(link.Cmd, "/timeshift/") != record {
+			t.Errorf("recorded %v: the portal's catch-up link %q", record, link.Cmd)
+		}
+	}
+}
+
+// The oldest programme the guide marks as watchable began before the archive
+// window: it plays, from where the archive begins.
+func TestCatchupProgrammeAcrossTheWindow(t *testing.T) {
+	p := newPlayerPanel(t)
+	id := p.channel("edge", 1, true)
+	u := p.line("line", "pw", id)
+	now := time.Now()
+	ask := func(start time.Time, min int) *httptest.ResponseRecorder {
+		return p.do("GET", fmt.Sprintf("/streaming/timeshift.php?username=%s&password=pw&stream=%d&start=%d&duration=%d", u.Username, id, start.Unix(), min), nil)
+	}
+	if w := ask(now.Add(-24*time.Hour-30*time.Minute), 60); w.Code != http.StatusFound {
+		t.Errorf("half of it lies in the window: %d %s", w.Code, w.Body)
+	}
+	if w := ask(now.Add(-26*time.Hour), 60); w.Code != http.StatusNotFound {
+		t.Errorf("all of it lies before the window: %d", w.Code)
+	}
+}
+
+// A channel an XUI import had to give another id answers under its old id
+// for the guide and catch-up as it does for playing.
+func TestImportedChannelIDInGuideAndCatchup(t *testing.T) {
+	p := newPlayerPanel(t)
+	id := p.channel("moved", 2, true)
+	p.hours("moved-"+p.tag, time.Now(), -2, 3)
+	u := p.line("line", "pw", id)
+	old := int64(900_000_000) + id
+	src := "xui.one:test-id-" + p.tag
+	if _, err := p.pool.Exec(context.Background(), `INSERT INTO xui_import_map (source, kind, xui_id, local_id) VALUES ($1, $2, $3, $4)`, src, store.XUIKindStream, old, id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM xui_import_map WHERE source = $1`, src) })
+	if w := p.do("GET", fmt.Sprintf("/live/%s/pw/%d.ts", u.Username, old), nil); w.Code != http.StatusFound {
+		t.Fatalf("live: %d", w.Code)
+	}
+	if w := p.do("GET", fmt.Sprintf("/timeshift/%s/pw/60/%d/%d.ts", u.Username, time.Now().Add(-time.Hour).Unix(), old), nil); w.Code != http.StatusFound {
+		t.Errorf("catch-up: %d %s", w.Code, w.Body)
+	}
+	var short struct {
+		L []any `json:"epg_listings"`
+	}
+	p.api(u, "pw", fmt.Sprintf("&action=get_short_epg&stream_id=%d", old), &short)
+	if len(short.L) == 0 {
+		t.Error("no guide under the old id")
+	}
+}
+
+// get_short_epg answers as many programmes as asked, at most 100.
+func TestShortEPGLimit(t *testing.T) {
+	p := newPlayerPanel(t)
+	id := p.channel("limit", 0, false)
+	p.hours("limit-"+p.tag, time.Now(), 0, 120)
+	u := p.line("line", "pw", id)
+	for ask, want := range map[string]int{"": 4, "&limit=0": 4, "&limit=12": 12, "&limit=100": 100, "&limit=500": 100} {
+		var got struct {
+			L []any `json:"epg_listings"`
+		}
+		p.api(u, "pw", fmt.Sprintf("&action=get_short_epg&stream_id=%d%s", id, ask), &got)
+		if len(got.L) != want {
+			t.Errorf("%q: %d programmes, want %d", ask, len(got.L), want)
+		}
+	}
+}
+
+// A line that may not watch gets the same clip for catch-up as for live.
+func TestCatchupRefusedWithClip(t *testing.T) {
+	p := newPlayerPanel(t)
+	id := p.channel("clip", 2, true)
+	u := p.line("line", "pw", id)
+	if _, err := p.pool.Exec(context.Background(), `UPDATE users SET exp_date = now() - interval '1 hour' WHERE id = $1`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		fmt.Sprintf("/live/%s/pw/%d.m3u8", u.Username, id),
+		fmt.Sprintf("/timeshift/%s/pw/60/%d/%d.m3u8", u.Username, time.Now().Add(-time.Hour).Unix(), id),
+		fmt.Sprintf("/streaming/timeshift.php?username=%s&password=pw&stream=%d&start=%d&duration=60&output=m3u8", u.Username, id, time.Now().Add(-time.Hour).Unix()),
+	} {
+		w := p.do("GET", path, nil)
+		if w.Code != http.StatusOK || w.Header().Get("X-Status-Clip") != "expired" || !strings.HasPrefix(w.Body.String(), "#EXTM3U") {
+			t.Errorf("%s: %d clip %q", path, w.Code, w.Header().Get("X-Status-Clip"))
+		}
+	}
+}

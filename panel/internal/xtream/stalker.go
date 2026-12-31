@@ -735,7 +735,7 @@ func stalkerProgID(s *store.Stream, p store.EPGProgramme) string {
 func (h *Handler) stalkerProg(s *store.Stream, p store.EPGProgramme, now time.Time) map[string]any {
 	loc := h.loc()
 	archive := 0
-	if s.ArchiveDays > 0 && p.Start.Before(now) && p.Stop.After(h.archiveSince(s, now)) {
+	if h.watchable(s, p.Start, p.Stop, now) {
 		archive = 1
 	}
 	id := stalkerProgID(s, p)
@@ -826,7 +826,7 @@ func (h *Handler) stalkerArchive(w http.ResponseWriter, r *http.Request, s *stal
 	start, _ := strconv.ParseInt(parts[1], 10, 64)
 	stop, _ := strconv.ParseInt(parts[2], 10, 64)
 	st, err := h.st.StreamForUser(r.Context(), s.u.ID, id)
-	if err != nil || st.ArchiveDays <= 0 || start <= 0 || stop <= start {
+	if err != nil || start <= 0 || stop <= start || !h.watchable(st, time.Unix(start, 0), time.Unix(stop, 0), time.Now()) {
 		stalkerJSON(w, stalkerLink(id, cmd))
 		return
 	}

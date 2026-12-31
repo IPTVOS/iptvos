@@ -82,7 +82,8 @@ func (h *Handler) statusClip(w http.ResponseWriter, r *http.Request, k statuscli
 	if h.clips == nil || !h.clips.Enabled(r.Context(), k) {
 		return false
 	}
-	return h.clips.Serve(w, r, k, streamExt(r) == "m3u8")
+	ext := streamExt(r)
+	return h.clips.Serve(w, r, k, ext == "m3u8" || (ext == "" && timeshiftHLS(r))) // timeshift.php names the format in its query
 }
 
 // SetBranding shows resellers' brands under their domains (portal).

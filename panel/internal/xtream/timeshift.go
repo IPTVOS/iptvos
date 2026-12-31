@@ -75,7 +75,7 @@ func (h *Handler) timeshift(w http.ResponseWriter, r *http.Request, user, pass, 
 	}
 	u, r, err := h.authenticate(r, user, pass)
 	if err != nil {
-		h.authError(w, r, err)
+		h.playError(w, r, err)
 		return
 	}
 	if isSTB(r) && boxAgent(r) {
@@ -91,22 +91,25 @@ func (h *Handler) timeshift(w http.ResponseWriter, r *http.Request, user, pass, 
 	h.serveTimeshift(w, r, u, id, start, minutes, format)
 }
 
-// archiveRange tells whether a range of a channel's archive can be asked for:
-// the channel records, and start lies within the archive window (what was
-// actually recorded is checked when it plays). false also for an unknown
-// channel; the error is the store's (ErrNotFound) or nil.
-func (h *Handler) archiveRange(ctx context.Context, u *store.User, id int64, start, now time.Time) (*store.Stream, bool, error) {
+// liveChannel is the channel id of the line: its own id here or, as for
+// playing (sendStream), the id an XUI import could not keep.
+func (h *Handler) liveChannel(ctx context.Context, u *store.User, id int64) (*store.Stream, error) {
 	s, err := h.st.StreamForUser(ctx, u.ID, id)
-	if err != nil {
-		return nil, false, err
+	if errors.Is(err, store.ErrNotFound) || (err == nil && s.StreamType != "live") {
+		if ls := h.xuiChannel(ctx, u, id); ls != nil {
+			return ls, nil
+		}
 	}
-	if s.StreamType != "live" || s.ArchiveDays <= 0 || !s.EngineOptions.Recorded() { // a channel that may not be recorded has no archive (#102)
-		return s, false, nil
-	}
-	if start.After(now) || start.Before(now.Add(-time.Duration(s.ArchiveDays)*24*time.Hour)) {
-		return s, false, nil
-	}
-	return s, true, nil
+	return s, err
+}
+
+// watchable tells whether [start, stop) can be asked for from a channel's
+// archive: the channel is recorded, and a part of the range that has begun
+// lies in the archive window (it plays from there; what was actually
+// recorded is checked when it plays). The guides mark programmes by it.
+func (h *Handler) watchable(s *store.Stream, start, stop, now time.Time) bool {
+	on, _ := archiveFlags(*s)
+	return s.StreamType == "live" && on == 1 && start.Before(now) && stop.After(h.archiveSince(s, now))
 }
 
 // serveTimeshift plays a range of a channel's archive to an authenticated
@@ -119,8 +122,8 @@ func (h *Handler) serveTimeshift(w http.ResponseWriter, r *http.Request, u *stor
 	}
 	minutes = min(minutes, maxShiftMinutes)
 	now := time.Now()
-	s, ok, err := h.archiveRange(r.Context(), u, id, start, now)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && !ok) {
+	s, err := h.liveChannel(r.Context(), u, id)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !h.watchable(s, start, start.Add(time.Duration(minutes)*time.Minute), now)) {
 		httpx.Text(w, r, h.b, http.StatusNotFound, "error.no_archive")
 		return
 	}
