@@ -402,12 +402,12 @@ func (s *Store) SplitTitle(ctx context.Context, itemID int64, key func(string) s
 			args []any
 		}{
 			// an episode whose sources all go moves as it is (its id with it), unless the other title has it already
-			{`UPDATE vod_episodes e SET item_id = $2 WHERE e.item_id = $1 AND EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id AND f.id = ANY($3))
+			{`UPDATE vod_episodes e SET item_id = $2, added_at = COALESCE(e.added_at, (SELECT i.added_at FROM vod_items i WHERE i.id = $1)) WHERE e.item_id = $1 AND EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id AND f.id = ANY($3))
 				AND NOT EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id AND f.id <> ALL($3))
 				AND NOT EXISTS (SELECT 1 FROM vod_episodes o WHERE o.item_id = $2 AND o.season = e.season AND o.episode = e.episode)`, []any{itemID, to, ids}},
 			// the others get their number in the other title
 			{`INSERT INTO vod_episodes (item_id, season, episode, air_date, still, runtime, added_at)
-				SELECT $2, e.season, e.episode, e.air_date, e.still, e.runtime, e.added_at FROM vod_episodes e
+				SELECT $2, e.season, e.episode, e.air_date, e.still, e.runtime, COALESCE(e.added_at, i.added_at) FROM vod_episodes e JOIN vod_items i ON i.id = e.item_id
 				WHERE e.item_id = $1 AND EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id AND f.id = ANY($3)) ON CONFLICT DO NOTHING`, []any{itemID, to, ids}},
 			// a source the other title has already is not doubled; a Created channel shows that one
 			{`UPDATE playout_items p SET file_id = o.id FROM vod_files f JOIN vod_files o ON o.item_id = $1 AND o.source_url = f.source_url LEFT JOIN vod_episodes oe ON oe.id = o.episode_id

@@ -922,9 +922,13 @@ type VODItem struct {
 	Container     string     `json:"container"` // of the best file
 }
 
+// contentAt: when a title last got something to watch – a series its newest
+// episode; content_at is stored only where that is later than the title itself.
+const contentAt = `GREATEST(i.added_at, i.content_at)`
+
 const itemCols = `SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
 	i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer,
-	i.metadata_at, i.metadata_error, i.added_at, i.content_at,
+	i.metadata_at, i.metadata_error, i.added_at, ` + contentAt + `,
 	(SELECT count(*) FROM vod_files f WHERE f.item_id = i.id),
 	(SELECT count(*) FROM vod_episodes e WHERE e.item_id = i.id),
 	(SELECT count(DISTINCT e.season) FROM vod_episodes e WHERE e.item_id = i.id AND e.season > 0),
@@ -1084,8 +1088,8 @@ type VODEpisode struct {
 func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, error) {
 	rows, err := s.pool.Query(ctx, `SELECT e.id, e.season, e.episode, e.title, e.overview, e.air_date, e.still, e.runtime,
 		COALESCE((SELECT f.container FROM vod_files f WHERE f.episode_id = e.id ORDER BY `+bestFirst+` LIMIT 1), ''),
-		n.files, n.files > 0 AND n.missing = n.files, e.added_at
-		FROM vod_episodes e CROSS JOIN LATERAL (SELECT count(*) AS files, count(f.source_missing_at) AS missing FROM vod_files f WHERE f.episode_id = e.id) n
+		n.files, n.files > 0 AND n.missing = n.files, COALESCE(e.added_at, i.added_at)
+		FROM vod_episodes e JOIN vod_items i ON i.id = e.item_id CROSS JOIN LATERAL (SELECT count(*) AS files, count(f.source_missing_at) AS missing FROM vod_files f WHERE f.episode_id = e.id) n
 		WHERE e.item_id = $1 ORDER BY e.season, e.episode`, itemID)
 	if err != nil {
 		return nil, err
@@ -1107,7 +1111,7 @@ func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, e
 const catalogCols = `
 		SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
 		       i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer,
-		       i.metadata_at, i.metadata_error, i.added_at, i.content_at, b.files, 0, 0, b.res, b.container
+		       i.metadata_at, i.metadata_error, i.added_at, ` + contentAt + `, b.files, 0, 0, b.res, b.container
 		FROM vod_items i
 		JOIN LATERAL (SELECT count(*) AS files, max(f.resolution) AS res,
 		                     (array_agg(f.container ORDER BY ` + bestFirst + `))[1] AS container
@@ -1116,7 +1120,7 @@ const catalogCols = `
 // CatalogItems returns every item of a library that has at least one file,
 // the ones that got something new first.
 func (s *Store) CatalogItems(ctx context.Context, libraryID int) ([]VODItem, error) {
-	rows, err := s.pool.Query(ctx, catalogCols+` WHERE i.library_id = $1 ORDER BY i.content_at DESC, i.id DESC`, libraryID)
+	rows, err := s.pool.Query(ctx, catalogCols+` WHERE i.library_id = $1 ORDER BY `+contentAt+` DESC, i.id DESC`, libraryID)
 	if err != nil {
 		return nil, err
 	}
@@ -1330,7 +1334,7 @@ func (s *Store) SourceRequestOf(ctx context.Context, st *Stream) (SourceRequest,
 func (s *Store) RecentItems(ctx context.Context, limit int) ([]VODItem, error) {
 	rows, err := s.pool.Query(ctx, itemCols+` WHERE EXISTS (SELECT 1 FROM vod_files f WHERE f.item_id = i.id)
 		AND NOT EXISTS (SELECT 1 FROM vod_libraries al WHERE al.id = i.library_id AND al.adult)
-		ORDER BY i.content_at DESC, i.id DESC LIMIT $1`, limit)
+		ORDER BY `+contentAt+` DESC, i.id DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}
