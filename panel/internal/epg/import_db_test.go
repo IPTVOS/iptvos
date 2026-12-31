@@ -482,3 +482,76 @@ func TestImperfectGuidesAreUsed(t *testing.T) {
 		t.Errorf("the source after a guide that has run out: %+v", got)
 	}
 }
+
+// TestImportKeepsThePast: most guides start now or today. What a channel had
+// before the first programme of the new file stays for 7 days, without holes
+// filled or programmes listed twice. Runs against IPTVOS_TEST_DATABASE_URL.
+func TestImportKeepsThePast(t *testing.T) {
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: url, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(pool)
+	clean := func() { _, _ = pool.Exec(ctx, `DELETE FROM epg_sources WHERE name = 'Past test'`) }
+	clean()
+	defer clean()
+	answer := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(answer)) }))
+	defer srv.Close()
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(st, i18n.NewLogger(b, "en", slog.Default()))
+	s.client = srv.Client()
+	name := "Past test"
+	src, err := st.CreateEPGSource(ctx, store.EPGSourceInput{Name: &name, URL: &srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Hour)
+	progs := func(ch, title string, from, to int) string { // hours from now, one each
+		var x strings.Builder
+		fmt.Fprintf(&x, `<channel id="%s"><display-name>%s</display-name></channel>`, ch, ch)
+		for h := from; h < to; h++ {
+			fmt.Fprintf(&x, `<programme channel="%s" start="%s" stop="%s"><title>%s</title></programme>`, ch,
+				now.Add(time.Duration(h)*time.Hour).Format("20060102150405"), now.Add(time.Duration(h+1)*time.Hour).Format("20060102150405"), title)
+		}
+		return x.String()
+	}
+	read := func(parts ...string) {
+		t.Helper()
+		answer = "<tv>" + strings.Join(parts, "") + "</tv>"
+		if _, _, err := s.Import(ctx, src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read(progs("past.now", "old", -30, 30), progs("past.gone", "old", -30, 30), progs("past.whole", "old", -30, 30), progs("past.empty", "old", -30, 30))
+	if _, err := pool.Exec(ctx, `UPDATE epg_programmes SET start = start - interval '8 days', stop = stop - interval '8 days'
+		WHERE source_id = $1 AND channel_id = 'past.now' AND start < $2`, src.ID, now.Add(-20*time.Hour)); err != nil { // 10 that are too old
+		t.Fatal(err)
+	}
+	read(progs("past.now", "new", 0, 40), progs("past.whole", "new", -30, 40), progs("past.empty", "", 0, 0))
+	for ch, want := range map[string]string{"past.now": "old 20, new 40", "past.whole": "new 70", "past.empty": "old 31", "past.gone": ""} {
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT COALESCE(string_agg(title || ' ' || n, ', ' ORDER BY title DESC), '') FROM
+			(SELECT title, count(*) AS n FROM epg_programmes WHERE source_id = $1 AND channel_id = $2 GROUP BY title) x`, src.ID, ch).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", ch, got, want)
+		}
+	}
+	if got, _ := st.EPGSourceByID(ctx, src.ID); got.ProgrammeCount != 161 {
+		t.Errorf("%d programmes on the source, want 161", got.ProgrammeCount)
+	}
+}

@@ -394,8 +394,9 @@ func scanReach(rows pgx.Rows, err error) (map[string]time.Time, error) {
 // of IPTV OS EPG: country after country), in one transaction: the guide
 // before stays readable until every part is in, and stays for good when fill
 // fails. Each part goes to the database as it comes, so the memory an import
-// needs does not follow the size of the guide. It returns the channels and
-// programmes stored.
+// needs does not follow the size of the guide. Of the guide before, the
+// programmes of a channel that ended before its first new one stay, as far
+// back as EPGKeepPast. It returns the channels and programmes of the new one.
 func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EPGParts) error) (int, int, error) {
 	var tx pgx.Tx // the whole replacement
 	var in pgx.Tx // where parts go now: tx, or the savepoint of a group
@@ -413,6 +414,11 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 				return err
 			}
 			tx, in = t, t
+			// what is over now and may not be in the new guide, which often starts today (catch-up reaches back)
+			if _, err := tx.Exec(ctx, `CREATE TEMP TABLE epg_programmes_past ON COMMIT DROP AS
+				SELECT * FROM epg_programmes WHERE source_id = $1 AND stop > now() - $2::interval AND start < now()`, sourceID, EPGKeepPast); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `DELETE FROM epg_programmes WHERE source_id = $1`, sourceID); err != nil {
 				return err
 			}
@@ -526,8 +532,17 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 	if tx == nil || nc == 0 { // nothing came: the guide before stays
 		return 0, 0, nil
 	}
+	// each channel's programmes from before the new guide's first one
+	past, err := tx.Exec(ctx, `INSERT INTO epg_programmes
+		SELECT p.* FROM epg_programmes_past p JOIN epg_channels c USING (source_id, channel_id)
+		LEFT JOIN (SELECT channel_id, min(start) AS start FROM epg_programmes WHERE source_id = $1 GROUP BY channel_id) n USING (channel_id)
+		WHERE n.start IS NULL OR p.stop <= n.start
+		ON CONFLICT DO NOTHING`, sourceID)
+	if err != nil {
+		return 0, 0, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE epg_sources SET last_fetched_at = now(), last_ok_at = now(), last_error = '',
-		channel_count = $2, programme_count = $3 WHERE id = $1`, sourceID, nc, np); err != nil {
+		channel_count = $2, programme_count = $3 WHERE id = $1`, sourceID, nc, np+int(past.RowsAffected())); err != nil {
 		return 0, 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
