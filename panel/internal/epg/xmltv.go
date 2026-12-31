@@ -270,7 +270,7 @@ func (c *capReader) Read(p []byte) (int, error) {
 // ParseEach streams an XMLTV document (plain or gzip) and hands it to emit in
 // parts of at most parseBatch programmes, with the channels read up to there.
 // Programmes outside [from, to) are skipped so huge multi-week guides stay
-// small. Nothing of the document is kept: emit must not keep the slices (they
+// small, and none ends after to. Nothing of the document is kept: emit must not keep the slices (they
 // are used again), and it is emit's business that a programme may come twice
 // (the same channel and start – the first one counts).
 //
@@ -370,6 +370,9 @@ func ParseEach(r io.Reader, from, to time.Time, emit func([]store.EPGChannel, []
 			}
 			if !stop.After(from) || !start.Before(to) {
 				continue
+			}
+			if stop.After(to) { // "no information" until 2099: how long the guide lasts is counted by its last stop
+				stop = to
 			}
 			id := clip(p.Channel, 200)
 			if _, ok := known[id]; !ok { // a channel only programmes name still needs a row

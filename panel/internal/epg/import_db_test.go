@@ -558,6 +558,11 @@ func TestImportKeepsThePast(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT guide_until FROM epg_sources WHERE id = $1`, src.ID).Scan(&until); err != nil || !until.Equal(now.Add(40*time.Hour)) {
 		t.Errorf("the guide lasts until %v, want 40 hours from now (%v)", until, err)
 	}
+	// a filler without a real end does not keep the guide alive for good
+	read(progs("past.now", "new", 0, 40), `<programme channel="past.now" start="`+now.Add(40*time.Hour).Format("20060102150405")+`" stop="20991231000000"><title>filler</title></programme>`)
+	if err := pool.QueryRow(ctx, `SELECT guide_until FROM epg_sources WHERE id = $1`, src.ID).Scan(&until); err != nil || until.After(time.Now().Add(keepFuture)) || until.Before(now.Add(keepFuture)) {
+		t.Errorf("with a filler until 2099 the guide lasts until %v, want 8 days from now (%v)", until, err)
+	}
 }
 
 // TestZoneNotice: a source with a time offset from before the panel read zone
