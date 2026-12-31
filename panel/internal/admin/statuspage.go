@@ -522,12 +522,21 @@ func (h *Handler) maintBroadcast(ctx context.Context, m store.Maintenance, now t
 			_ = h.st.SetMaintenanceBroadcast(ctx, m.ID, &text, m.BroadcastWas)
 		}
 	case !want && m.BroadcastSet != nil:
+		// as it is now: a window that ended a moment ago may have passed its
+		// message on to this one
+		if x, err := h.st.MaintenanceByID(ctx, m.ID); err != nil {
+			return // the next tick
+		} else if m.BroadcastWas = x.BroadcastWas; x.BroadcastSet == nil {
+			return
+		}
+		was := ""
+		if m.BroadcastWas != nil {
+			was = *m.BroadcastWas
+		}
 		if cur == *m.BroadcastSet {
-			was := ""
-			if m.BroadcastWas != nil {
-				was = *m.BroadcastWas
-			}
 			_, _ = h.set.Update(ctx, map[string]any{"broadcast_message": was})
+		} else if h.st.PassMaintenanceBroadcast(ctx, *m.BroadcastSet, was) != nil {
+			return
 		}
 		_ = h.st.SetMaintenanceBroadcast(ctx, m.ID, nil, nil)
 	}
