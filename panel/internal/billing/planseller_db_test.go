@@ -28,7 +28,7 @@ func TestPlanSellerSellsFree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.st.StartPlan(e.ctx, seller, p.ID, false, time.Now().AddDate(0, 1, 0), nil); err != nil {
+	if err := e.s.st.StartPlan(e.ctx, seller, p.ID, false, time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
 	f, err := e.s.st.CreateStorefront(e.ctx, &store.Storefront{Slug: "plan" + randomString(8, userChars), Name: "Plan shop", OwnerID: &seller, ThemeID: "clean",
@@ -96,7 +96,7 @@ func TestPlanSellerSellsFree(t *testing.T) {
 	if o, err = renew(e.user(old.ID), small); err != nil || o.Credits != 20 {
 		t.Fatalf("without a plan: %+v, %v", o, err)
 	}
-	if err := e.s.st.StartPlan(e.ctx, seller, p.ID, false, time.Now().AddDate(0, 1, 0), nil); err != nil {
+	if err := e.s.st.StartPlan(e.ctx, seller, p.ID, false, time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if e.confirm(o); left() != 980 {

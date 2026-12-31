@@ -216,10 +216,18 @@ func (s *Store) AccountPlans(ctx context.Context) ([]AccountPlan, error) {
 	return out, nil
 }
 
+// addMonth is the time a month after t, on the given day of the month or the
+// last one of a shorter month (31 January, 28 February, 31 March).
+func addMonth(t time.Time, day int) time.Time {
+	first := time.Date(t.Year(), t.Month()+1, 1, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+	return first.AddDate(0, 0, min(day, first.AddDate(0, 1, -1).Day())-1)
+}
+
 // StartPlan puts an account (top of its tree) on a plan. With charge the
-// first month is booked from its balance at once (ErrInsufficientCredits
-// when it is short), else it starts paid until the given time.
-func (s *Store) StartPlan(ctx context.Context, accountID int64, planID int, charge bool, paidUntil time.Time, actorID *int64) error {
+// first month (from the given time on) is booked from its balance at once
+// (ErrInsufficientCredits when it is short), else it is free.
+func (s *Store) StartPlan(ctx context.Context, accountID int64, planID int, charge bool, from time.Time, actorID *int64) error {
+	paidUntil := addMonth(from, from.Day())
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM account_plans WHERE account_id = $1)`, accountID).Scan(&exists); err != nil {
@@ -239,11 +247,11 @@ func (s *Store) StartPlan(ctx context.Context, accountID int64, planID int, char
 				return err
 			}
 			if _, err := book(ctx, tx, Booking{Account: accountID, Delta: -PlanFee(p, subs), Reason: "plan_fee",
-				Note: p.Name + " · " + time.Now().Format("2006-01-02") + " – " + paidUntil.Format("2006-01-02"), System: SysConsumption, ActorID: actorID}); err != nil {
+				Note: p.Name + " · " + from.Format("2006-01-02") + " – " + paidUntil.Format("2006-01-02"), System: SysConsumption, ActorID: actorID}); err != nil {
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO account_plans (account_id, plan_id, paid_until) VALUES ($1, $2, $3)`, accountID, planID, paidUntil)
+		_, err := tx.Exec(ctx, `INSERT INTO account_plans (account_id, plan_id, paid_until, anchor_day) VALUES ($1, $2, $3, $4)`, accountID, planID, paidUntil, from.Day())
 		return mapErr(err)
 	})
 }
@@ -262,22 +270,28 @@ func (s *Store) EndPlan(ctx context.Context, accountID int64) error {
 // RenewPlan books one month of the plan from the account's balance and moves
 // paid_until from base by a month; the plan is active again.
 func (s *Store) RenewPlan(ctx context.Context, ap *AccountPlan, base time.Time, actorID *int64) (time.Time, error) {
-	until := base.AddDate(0, 1, 0)
+	var until time.Time
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var current time.Time
-		if err := tx.QueryRow(ctx, `SELECT paid_until FROM account_plans WHERE account_id=$1 AND plan_id=$2 FOR UPDATE`, ap.AccountID, ap.Plan.ID).Scan(&current); err != nil {
+		var anchor *int
+		if err := tx.QueryRow(ctx, `SELECT paid_until, anchor_day FROM account_plans WHERE account_id=$1 AND plan_id=$2 FOR UPDATE`, ap.AccountID, ap.Plan.ID).Scan(&current, &anchor); err != nil {
 			return mapErr(err)
 		}
 		if !current.Equal(ap.PaidUntil) {
 			until = current
 			return nil
 		}
+		day := base.Day() // a new start (after a suspension), or a plan of before
+		if anchor != nil && base.Equal(current) {
+			day = *anchor
+		}
+		until = addMonth(base, day)
 		if _, err := book(ctx, tx, Booking{Account: ap.AccountID, Delta: -ap.Fee, Reason: "plan_fee",
 			Note: ap.Plan.Name + " · " + base.Format("2006-01-02") + " – " + until.Format("2006-01-02"), System: SysConsumption, ActorID: actorID}); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE account_plans SET paid_until = $2, status = 'active', overdue_since = NULL, updated_at = now()
-			WHERE account_id = $1`, ap.AccountID, until)
+		_, err := tx.Exec(ctx, `UPDATE account_plans SET paid_until = $2, anchor_day = $3, status = 'active', overdue_since = NULL, updated_at = now()
+			WHERE account_id = $1`, ap.AccountID, until, day)
 		return err
 	})
 	return until, err

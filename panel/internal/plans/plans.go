@@ -158,7 +158,7 @@ func (s *Service) PayNow(ctx context.Context, accountID int64, actorID *int64) (
 
 // Start puts a top-level account on a plan; charge books the first month at once.
 func (s *Service) Start(ctx context.Context, accountID int64, planID int, charge bool, actorID *int64) (*store.AccountPlan, error) {
-	if err := s.st.StartPlan(ctx, accountID, planID, charge, time.Now().AddDate(0, 1, 0), actorID); err != nil {
+	if err := s.st.StartPlan(ctx, accountID, planID, charge, time.Now(), actorID); err != nil {
 		return nil, err
 	}
 	return s.st.PlanFor(ctx, accountID)

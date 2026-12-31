@@ -71,7 +71,7 @@ func TestReportDays(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.st.EndPlan(ctx, a.ID); _ = h.st.DeleteUnlimitedPlan(ctx, plan.ID) })
-	if err := h.st.StartPlan(ctx, a.ID, plan.ID, true, time.Now().AddDate(0, 1, 0), nil); err != nil {
+	if err := h.st.StartPlan(ctx, a.ID, plan.ID, true, time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
 	months, err := h.st.CreditMonths(ctx, []int64{a.ID}, 2, h.tz().String())
