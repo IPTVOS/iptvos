@@ -56,6 +56,8 @@ type ImportDelivery struct {
 	// ArchiveServerID: the stream server that records the catch-up (the
 	// channel's timeshift server); one of ServerIDs, else dropped.
 	ArchiveServerID int
+	// NameSync: this live channel follows the provider's names, whatever ImportOptions.NameSync says.
+	NameSync bool
 }
 
 // ImportUpdate refreshes an existing channel from the playlist: the source
@@ -287,7 +289,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		names, slugCol, srcs, types, logos, epgs []string
 		uas, referers                            []string
 		sorts, cats, archDays, shifts            []int32
-		typed                                    []bool
+		typed, syncs                             []bool
 		delivs                                   []string                   // delivery JSON per channel
 		lists                                    = map[string]channelList{} // slug → stream servers of a live channel
 	)
@@ -352,6 +354,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		logos = append(logos, e.Logo)
 		epgs = append(epgs, e.TvgID)
 		typed = append(typed, e.TvgIDTyped && e.TvgID != "")
+		syncs = append(syncs, opt.NameSync || d.NameSync)
 		uas = append(uas, e.UserAgent)
 		referers = append(referers, e.Referer)
 		sorts = append(sorts, posInCat[cid])
@@ -368,11 +371,11 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		listOf := map[int64]channelList{}
 		rows, err := tx.Query(ctx, `
 			INSERT INTO streams (name, stream_slug, source_url, stream_type, logo_url, epg_channel_id, sort_order, category_id, provider_id, archive_days, delivery, source_user_agent, source_referer, epg_offset, epg_by_hand, name_sync)
-			SELECT n, sl, u, t, l, e, so, c, $9, ad, dl::jsonb, ua, rf, sh, h, $15::bool AND $9::bigint IS NOT NULL
-			  FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[], $8::int[], $10::int[], $11::text[], $12::text[], $13::text[], $14::int[], $16::bool[])
-			       AS x(n, sl, u, t, l, e, so, c, ad, dl, ua, rf, sh, h)
+			SELECT n, sl, u, t, l, e, so, c, $9, ad, dl::jsonb, ua, rf, sh, h, ns AND $9::bigint IS NOT NULL
+			  FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[], $8::int[], $10::int[], $11::text[], $12::text[], $13::text[], $14::int[], $16::bool[], $15::bool[])
+			       AS x(n, sl, u, t, l, e, so, c, ad, dl, ua, rf, sh, h, ns)
 			RETURNING id, stream_slug`,
-			names, slugCol, srcs, types, logos, epgs, sorts, cats, opt.ProviderID, archDays, delivs, uas, referers, shifts, opt.NameSync, typed)
+			names, slugCol, srcs, types, logos, epgs, sorts, cats, opt.ProviderID, archDays, delivs, uas, referers, shifts, syncs, typed)
 		if err != nil {
 			return nil, mapErr(err)
 		}

@@ -593,12 +593,20 @@ func (h *Handler) importRun(w http.ResponseWriter, r *http.Request) {
 // The new films become library titles right afterwards (moveToMovies), the
 // episodes among them a moment later (RunVODLibrary).
 func (h *Handler) runImport(w http.ResponseWriter, r *http.Request, selected []store.ImportEntry, opt store.ImportOptions) *store.ImportResult {
-	res, err := h.st.Import(r.Context(), selected, opt)
+	res, err := h.storeImport(r.Context(), selected, opt)
 	if err != nil {
 		h.fail(w, r, err)
 		return nil
 	}
-	h.c.FlushAccessCache(r.Context())
+	return res
+}
+
+func (h *Handler) storeImport(ctx context.Context, selected []store.ImportEntry, opt store.ImportOptions) (*store.ImportResult, error) {
+	res, err := h.st.Import(ctx, selected, opt)
+	if err != nil {
+		return nil, err
+	}
+	h.c.FlushAccessCache(ctx)
 	if res.Created > 0 && h.epg != nil {
 		// new channels without a tvg-id get one from the guide (setting epg_auto_map)
 		go h.epg.MapNew(context.Background())
@@ -613,14 +621,14 @@ func (h *Handler) runImport(w http.ResponseWriter, r *http.Request, selected []s
 			want[id] = true
 		}
 		// the streams are committed: a failure leaves them as streams (RunVODLibrary tries again)
-		if mv, err := h.moveMovies(context.WithoutCancel(r.Context()), want, false); err != nil {
-			h.log.Error("log.request_failed", "method", r.Method, "path", r.URL.Path, "error", err.Error())
+		if mv, err := h.moveMovies(context.WithoutCancel(ctx), want, false); err != nil {
+			h.log.Error("log.vod_library_failed", "kind", "movie", "error", err.Error())
 			res.MoviesFailed = true
 		} else {
 			res.Movies = mv.Moved
 		}
 	}
-	return res
+	return res, nil
 }
 
 // groupMapping is the review decision for one playlist group.
@@ -668,6 +676,11 @@ type importTarget struct {
 	asSeries   bool
 	language   string // the content language of the group's films and series ("" = not known)
 	set        updateSets
+	// automatic additions (learnTargets): the category, library and servers of
+	// the group's episodes, which need not be those of its films
+	seriesRef     store.CategoryRef
+	library       int
+	seriesServers []int
 }
 
 // updateSets is what an update sets on an existing live channel besides its
@@ -835,6 +848,7 @@ type importPlan struct {
 type seriesTitle struct {
 	title    store.RemoteTitle
 	category store.CategoryRef // type series
+	library  int               // automatic additions: its library
 }
 
 // seriesEpisode reads an entry (by name, possibly edited) as a series episode:
@@ -897,7 +911,10 @@ func planImport(entries []store.ImportEntry, matches []*dupMatch, targets map[gk
 				name = *ed.name
 			}
 			if ep, ok := seriesEpisode(e, name); ok {
-				ref := store.CategoryRef{Name: t.ref.Name, Type: "series"}
+				ref, servers := store.CategoryRef{Name: t.ref.Name, Type: "series"}, t.delivery.ServerIDs
+				if t.seriesRef.Name != "" {
+					ref, servers = t.seriesRef, t.seriesServers
+				}
 				touch(k, ref)
 				key := store.RemoteKey(ep.Show, ep.Year)
 				i, seen := seriesAt[t.language+key]
@@ -907,7 +924,7 @@ func planImport(entries []store.ImportEntry, matches []*dupMatch, targets map[gk
 					// its episodes play through the group's servers (#523; none: a series
 					// in the library keeps its own); the same series of a group in another
 					// language is a series of its own
-					p.series = append(p.series, seriesTitle{title: store.RemoteTitle{Key: key, Title: ep.Show, Year: ep.Year, Language: t.language, ServerIDs: t.delivery.ServerIDs}, category: ref})
+					p.series = append(p.series, seriesTitle{title: store.RemoteTitle{Key: key, Title: ep.Show, Year: ep.Year, Language: t.language, ServerIDs: servers}, category: ref, library: t.library})
 				}
 				st := &p.series[i]
 				if st.title.Poster == "" && validLogo(e.Logo) {
@@ -1329,6 +1346,13 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 	}
 	if prov != nil {
 		h.rememberMapping(r, prov.ID, in.Mapping)
+		offered := entries[:0:0] // what was left out in the review stays out
+		for _, e := range entries {
+			if _, ok := targets[gkey{e.Group, e.Type}]; ok {
+				offered = append(offered, e)
+			}
+		}
+		h.markKnown(context.WithoutCancel(ctx), prov, offered)
 	}
 	res.Skipped += plan.skipped
 	h.log.Info("log.import_done", "created", fmt.Sprint(res.Created), "skipped", fmt.Sprint(res.Skipped), "updated", fmt.Sprint(res.Updated))

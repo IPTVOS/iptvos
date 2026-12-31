@@ -388,6 +388,7 @@ func run() error {
 	health.SetNotifier(alerts)
 	workers.Go("stream health", health.Run)
 	adm.SetStreamHealth(health)
+	workers.Go("provider additions", adm.RunProviderAutoAdd) // new playlist entries, once a day where it is on
 	// Title sync: channel names follow their provider (opt-in per channel).
 	titles := titlesync.New(st, providers, set, log)
 	titles.SetNotifier(alerts)

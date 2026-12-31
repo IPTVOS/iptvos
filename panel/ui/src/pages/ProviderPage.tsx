@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, GitCompareArrows, Link2, ListPlus, Radar, RefreshCw, Replace, Server, Unlink } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, GitCompareArrows, Link2, ListPlus, Radar, RefreshCw, Replace, Server, Trash2, Unlink } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../lib/i18n';
 import { ServerPicker } from './ServerPicker';
 import { AccountCard, Expiry, storedAccount } from './ProviderAccount';
@@ -8,16 +9,17 @@ import { ProviderLoginsCard, useProviderLogins, type PoolUse } from './ProviderL
 import { useAuth } from '../lib/auth';
 import { fmtRelative } from '../lib/format';
 import {
-  useAddEntries, useApplyEntry, useBouquets, useCategories, useCheckEntry, useProviderEntries, useProviders, useRefreshProvider, useStreams, type EntryQuery,
+  useAddEntries, useApplyEntry, useBouquets, useBulk, useCategories, useCheckEntry, useProviderEntries, useProviders, useRefreshProvider, useStreams, type EntryQuery,
 } from '../lib/queries';
 import type { MissingSource, ProbeResult, Provider, ProviderDiff, ProviderEntry } from '../lib/types';
 import {
   Alert, Badge, BulkBar, Button, MultiSelect, Card, CardBody, CardHeader, CheckList, DataTable, Modal, EmptyState, Field, Input, PageHeader, SearchInput, Segmented, Select, Switch, Toolbar,
-  cn, useToast, type Column,
+  cn, useConfirm, useToast, type Column,
 } from '../components/ui';
 import { Logo } from './ChannelsPage';
 import { CheckResult, ConnectionUsage, limitFromLine } from './ProvidersPage';
 import { TitleSyncButton } from './TitleSync';
+import { AutoAddCard } from './ProviderAuto';
 import { useSelection } from '../lib/listState';
 
 type Filter = 'all' | 'unused' | 'used' | 'match';
@@ -123,6 +125,7 @@ export function ProviderPage() {
       {provider && <ProviderSummary p={provider} fetchedAt={data?.fetched_at} lang={lang} pool={logins.data?.pool} />}
       {provider && <AccountCard providerId={provider.id} ourLimit={provider.max_connections} stored={provider.account} />}
       {provider && isAdmin && <ProviderLoginsCard provider={provider} />}
+      {provider && <AutoAddCard provider={provider} />}
       {provider && provider.missing_sources.length > 0 && <MissingSourcesCard list={provider.missing_sources} />}
       {provider && <DiffCard diff={provider.last_diff} at={provider.last_diff_at} onShowNew={() => { setFilter('unused'); setGroup(''); }} />}
       <Alert tone="info" className="mb-4">{t('admin.check_one_by_one')}</Alert>
@@ -261,9 +264,25 @@ function MissingSourcesCard({ list }: { list: MissingSource[] }) {
   const { t, lang } = useI18n();
   const [all, setAll] = useState(false);
   const shown = all ? list : list.slice(0, 8);
+  const { canWrite } = useAuth();
+  const bulk = useBulk('streams');
+  const qc = useQueryClient();
+  const confirm = useConfirm();
+  const toast = useToast();
+  const remove = async () => {
+    const ids = list.map((m) => m.id); // the ones on the screen, not what a reload finds meanwhile
+    if (!await confirm({ title: t('admin.psrc_remove_title', { n: ids.length }), description: t('admin.psrc_remove_desc'), confirmLabel: t('admin.psrc_remove'), cancelLabel: t('admin.cancel'), danger: true })) return;
+    let ok = 0;
+    try {
+      for (let i = 0; i < ids.length; i += 500) ok += (await bulk.mutateAsync({ ids: ids.slice(i, i + 500), action: 'delete' })).ok;
+      toast(t('admin.psrc_removed', { n: ok }), ok === ids.length ? 'success' : 'error');
+    } catch (e) { toast((e as Error).message, 'error'); }
+    void qc.invalidateQueries({ queryKey: ['providers'] });
+  };
   return (
     <Card className="mb-4 border-danger/40">
-      <CardHeader icon={<Unlink />} accent="red" title={t('admin.psrc_missing_title', { n: list.length })} description={t('admin.psrc_missing_sub')} />
+      <CardHeader icon={<Unlink />} accent="red" title={t('admin.psrc_missing_title', { n: list.length })} description={t('admin.psrc_missing_sub')}
+        actions={canWrite && <Button size="sm" variant="danger-ghost" icon={<Trash2 />} loading={bulk.isPending} onClick={remove}>{t('admin.psrc_remove')}</Button>} />
       <CardBody>
         <ul className="divide-y divide-border text-[13px]">
           {shown.map((m) => (

@@ -3,7 +3,7 @@ import { api, ApiError } from './api';
 import { useAuth } from './auth';
 import type { StoreModule, StorePageData } from './store';
 import type {
-  HealthData, ProviderAccountInfo, ShopCategory, StartAttempt, StreamHealthInfo, StreamQuality, LookupHit, MediaRequest, ProblemReport,
+  HealthData, ProviderAccountInfo, ShopCategory, StartAttempt, StreamHealthInfo, StreamQuality, LookupHit, MediaRequest, ProblemReport, ProviderAutoResult,
   Health, StreamLive, PlayoutChannel, PlayoutDetail, PlayoutItemInput, AuditEntry, AuditSummary, LogStats,
   TMDBHit, VODEpisode, VODFile, VODItem, VODLibrary, LibraryTitle,
   EPGChannel, EPGMapResult, EPGProgramme, EPGSource, LibraryLogo, LogoAssignResult, LogoStatus,
@@ -510,8 +510,10 @@ export type ImportSource = { url: string } | { provider_id: number };
 export type ImportPhase = 'download' | 'review' | 'store' | 'series' | 'read' | '';
 
 /** Runs an import step as a background job and polls it: a large playlist takes longer than a request may stay open. */
-async function importJob<T>(kind: 'preview' | 'run' | 'xui-analyze' | 'xui-import', body: unknown, onPhase?: (p: ImportPhase) => void): Promise<T> {
-  const { id } = await api<{ id: string }>('POST', `/api/admin/import/jobs/${kind}`, body);
+const importJob = <T,>(kind: 'preview' | 'run' | 'xui-analyze' | 'xui-import', body: unknown, onPhase?: (p: ImportPhase) => void) =>
+  followImportJob<T>(`/api/admin/import/jobs/${kind}`, body, onPhase);
+async function followImportJob<T>(path: string, body: unknown, onPhase?: (p: ImportPhase) => void): Promise<T> {
+  const { id } = await api<{ id: string }>('POST', path, body);
   let failures = 0;
   try {
     for (;;) {
@@ -634,6 +636,8 @@ export type ProviderInput = Partial<{
   proxy: string;
   enabled: boolean;
   notes: string;
+  auto_add: boolean;
+  auto_add_limit: number;
 }>;
 
 export function useSaveProvider() {
@@ -677,6 +681,16 @@ export const useCatalogEntries = (f: CatalogQuery, enabled = true) =>
 export function useRefreshProvider() {
   const invalidate = useInvalidate('providers', 'provider-entries', 'streams', 'provider-accounts', 'provider-account');
   return useMutation({ mutationFn: (id: number) => api('POST', `/api/admin/providers/${id}/refresh`), onSuccess: invalidate });
+}
+
+/** Looks for new playlist entries now and adds them; approve: also more than the limit. */
+export function useProviderAutoAdd(id: number) {
+  const invalidate = useInvalidate('providers', 'provider-entries', 'streams', 'categories');
+  return useMutation({ mutationFn: (approve: boolean) => followImportJob<ProviderAutoResult>(`/api/admin/providers/${id}/auto-add/run`, { approve }), onSettled: invalidate });
+}
+export function useSkipAutoAdd(id: number) {
+  const invalidate = useInvalidate('providers');
+  return useMutation({ mutationFn: () => api('POST', `/api/admin/providers/${id}/auto-add/skip`), onSettled: invalidate });
 }
 
 export function useCheckEntry() {

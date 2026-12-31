@@ -40,6 +40,11 @@ type Provider struct {
 	// ImportMapping: the groups' category / bouquet choices of the last
 	// import from this provider; the review preselects them next time.
 	ImportMapping json.RawMessage `json:"import_mapping"`
+	// AutoAdd: new entries of the imported groups are added every day, up to
+	// AutoAddLimit at once (more wait for a person); AutoAddResult is the last run.
+	AutoAdd       bool                `json:"auto_add"`
+	AutoAddLimit  int                 `json:"auto_add_limit"`
+	AutoAddResult *ProviderAutoResult `json:"auto_add_result"`
 }
 
 // ProviderAccount is the provider line's account as its panel reports it.
@@ -61,22 +66,26 @@ const providerCols = `p.id, p.name, p.url_enc, p.host, p.max_connections, p.enfo
 	(SELECT count(*) FROM streams s WHERE s.provider_id = p.id),
 	(SELECT count(*) FROM streams s WHERE s.provider_id = p.id AND s.source_missing_at IS NOT NULL),
 	p.acct_supported, p.acct_auth, p.acct_status, p.acct_max_connections, p.acct_active_cons, p.acct_exp_date,
-	p.acct_unlimited, p.acct_is_trial, p.acct_checked_at, p.acct_error, p.last_diff, p.last_diff_at, p.import_mapping`
+	p.acct_unlimited, p.acct_is_trial, p.acct_checked_at, p.acct_error, p.last_diff, p.last_diff_at, p.import_mapping,
+	p.auto_add, p.auto_add_limit, p.auto_add_result`
 
 func scanProvider(row interface{ Scan(...any) error }) (*Provider, error) {
 	var p Provider
-	var diff, mapping []byte
+	var diff, mapping, auto []byte
 	a := &p.Account
 	err := row.Scan(&p.ID, &p.Name, &p.URLEnc, &p.Host, &p.MaxConnections, &p.EnforceLimit, &p.UserAgent, &p.ProxyEnc,
 		&p.Enabled, &p.Notes, &p.EntryCount, &p.EntryLive, &p.EntryMovies, &p.EntrySeries, &p.LastFetchedAt, &p.LastError, &p.CreatedAt, &p.StreamCount, &p.MissingCount,
 		&a.Supported, &a.Auth, &a.Status, &a.MaxConnections, &a.ActiveCons, &a.ExpDate, &a.Unlimited, &a.IsTrial, &a.CheckedAt, &a.Error,
-		&diff, &p.LastDiffAt, &mapping)
+		&diff, &p.LastDiffAt, &mapping, &p.AutoAdd, &p.AutoAddLimit, &auto)
 	if err != nil {
 		return nil, mapErr(err)
 	}
 	p.HasProxy = p.ProxyEnc != ""
 	if len(diff) > 0 {
 		p.LastDiff = json.RawMessage(diff)
+	}
+	if len(auto) > 0 {
+		_ = json.Unmarshal(auto, &p.AutoAddResult)
 	}
 	if len(mapping) > 0 {
 		p.ImportMapping = json.RawMessage(mapping)
@@ -116,6 +125,8 @@ type ProviderInput struct {
 	ProxyEnc       *string
 	Enabled        *bool
 	Notes          *string
+	AutoAdd        *bool // update only
+	AutoAddLimit   *int  // update only
 }
 
 func deref[T any](p *T) T {
@@ -161,9 +172,11 @@ func (s *Store) UpdateProvider(ctx context.Context, id int64, in ProviderInput) 
 			proxy_enc       = COALESCE($8, proxy_enc),
 			enabled         = COALESCE($9, enabled),
 			notes           = COALESCE($10, notes),
+			auto_add        = COALESCE($11, auto_add),
+			auto_add_limit  = COALESCE($12, auto_add_limit),
 			updated_at      = now()
 		WHERE id = $1`,
-		id, in.Name, in.URLEnc, in.Host, in.MaxConnections, in.EnforceLimit, in.UserAgent, in.ProxyEnc, in.Enabled, in.Notes)
+		id, in.Name, in.URLEnc, in.Host, in.MaxConnections, in.EnforceLimit, in.UserAgent, in.ProxyEnc, in.Enabled, in.Notes, in.AutoAdd, in.AutoAddLimit)
 	if err != nil {
 		return nil, mapErr(err)
 	}

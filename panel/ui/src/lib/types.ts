@@ -586,6 +586,13 @@ export interface Provider {
   in_use: string[];
   missing_sources: MissingSource[];
   new_unimported: number; // entries new at the last reload, not imported yet
+  auto_add: boolean; // new entries of the imported groups are added once a day
+  auto_add_limit: number; // more than this at once wait for an answer
+  auto_add_result: ProviderAutoResult | null; // the last run
+}
+export interface ProviderAutoResult {
+  at: string; channels: number; movies: number; episodes: number; waiting: number; names: string[];
+  new_groups: { name: string; type: 'live' | 'vod'; count: number }[]; error: string;
 }
 
 /** Account of a provider line as stored at the last check (Xtream Codes user_info). */
