@@ -3,8 +3,9 @@ import { Check, Inbox, Plus, Settings2, Trash2, X } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
 import { fmtRelative } from '../../lib/format';
+import { saveChanges, withEdits } from '../../lib/edits';
 import { useLibraries, useLookup, useRequestAction, useRequests, useSaveSettings, useSettings } from '../../lib/queries';
-import type { LookupHit, MediaRequest } from '../../lib/types';
+import type { LookupHit, MediaRequest, SettingsValues } from '../../lib/types';
 import { Alert, Badge, Button, Card, Modal, EmptyState, Field, NumberInput, PageHeader, SearchInput, Segmented, Skeleton, Switch, Textarea, useDeleteAction, useToast, type Tone } from '../../components/ui';
 import { Poster } from '../vod/VODPage';
 
@@ -116,20 +117,18 @@ function RequestSettings({ onClose }: { onClose: () => void }) {
   const save = useSaveSettings();
   const toast = useToast();
   const values = settings.data?.values;
-  const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [perDay, setPerDay] = useState<number | null>(null);
-  const on = enabled ?? !!values?.requests_enabled;
-  const n = perDay ?? values?.requests_per_day ?? 10;
-  const submit = () => save.mutateAsync({ ...(enabled === null ? {} : { requests_enabled: enabled }), ...(perDay === null ? {} : { requests_per_day: perDay }) })
+  const [edits, setEdits] = useState<Partial<SettingsValues>>({}); // only what was changed here (lib/edits.ts)
+  const v = values && withEdits(values, edits);
+  const submit = () => values && saveChanges(values, edits, save.mutateAsync)
     .then(() => { toast(t('admin.saved')); onClose(); }, (e) => toast((e as Error).message, 'error'));
   return (
     <Modal open onClose={onClose} onSubmit={(e) => { e.preventDefault(); void submit(); }} title={t('admin.nav_settings')} description={t('admin.requests_settings_sub')}
       footer={<><Button onClick={onClose}>{t('admin.cancel')}</Button><Button type="submit" variant="primary" loading={save.isPending} disabled={!values}>{t('admin.save')}</Button></>}>
       {settings.isError && <Alert tone="danger">{(settings.error as Error).message}</Alert>}
       {!values && !settings.isError ? <Skeleton className="h-28" /> : <>
-        <Switch checked={on} onChange={setEnabled} label={t('admin.requests_enabled')} description={t('admin.requests_enabled_desc')} />
+        <Switch checked={!!v?.requests_enabled} onChange={(x) => setEdits((e) => ({ ...e, requests_enabled: x }))} label={t('admin.requests_enabled')} description={t('admin.requests_enabled_desc')} />
         <Field label={t('admin.requests_per_day')} hint={t('admin.zero_unlimited')}>
-          {(id) => <NumberInput id={id} min={0} max={100} value={n} onChange={setPerDay} />}
+          {(id) => <NumberInput id={id} min={0} max={100} value={v?.requests_per_day ?? 10} onChange={(x) => setEdits((e) => ({ ...e, requests_per_day: x }))} />}
         </Field>
       </>}
     </Modal>

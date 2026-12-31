@@ -18,3 +18,9 @@ export function changes<T extends object>(saved: T, edits: Partial<T>): Partial<
 export function afterSave<T extends object>(edits: Partial<T>, sent: Partial<T>): Partial<T> {
   return Object.fromEntries(Object.entries(edits as Vals).filter(([k, v]) => !(k in sent) || !same(v, (sent as Vals)[k]))) as Partial<T>;
 }
+
+/** Sends the changes; without one there is nothing to send (the panel refuses an empty change). */
+export async function saveChanges<T extends object>(saved: T, edits: Partial<T>, send: (patch: Partial<T>) => Promise<unknown>): Promise<void> {
+  const patch = changes(saved, edits);
+  if (Object.keys(patch).length > 0) await send(patch);
+}
