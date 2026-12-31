@@ -116,7 +116,11 @@ func (d db) playoutLists(ctx context.Context) (map[int64]playoutLists, error) {
 		return nil, err
 	}
 	out := map[int64]playoutLists{}
+	var known []int64
 	for id, plan := range plans {
+		if plan.Undecided() && plan.Reported() {
+			known = append(known, id)
+		}
 		l := playoutLists{home: uint32(plan.Home), on: map[uint32]*uplink.Playout{}, titles: map[uint32]int{}}
 		for server, n := range plan.Titles {
 			on := plan.On(server)
@@ -132,6 +136,11 @@ func (d db) playoutLists(ctx context.Context) (map[int64]playoutLists, error) {
 		}
 		if len(l.on) > 0 {
 			out[id] = l
+		}
+	}
+	if len(known) > 0 {
+		if err := store.PlayoutCodecsKnown(ctx, d.pool, known); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil

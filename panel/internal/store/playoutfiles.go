@@ -31,7 +31,8 @@ type PlayoutPlan struct {
 	Home   int                 // the server that should play them while it is there
 	Titles map[int]int         // how many titles each server has (of the channel's servers, when it has a list)
 
-	copies map[int][]playoutCopy
+	copies  map[int][]playoutCopy
+	compare bool // codecs are compared though not every file is known
 }
 
 // playoutCandidates finds every ready copy of the titles of i (stream_id,
@@ -62,20 +63,26 @@ type playoutCopy struct {
 // other has (playout_channels.playing_on; On gives any server's). A title
 // whose only copies are elsewhere is left out, and so is one with other
 // codecs than the first title: the servers copy the files into one stream.
-// Which codecs a file has is reported after it is ready, file by file; the
-// plan changes for it once, when all the server's files of the list are known
-// (until then the server passes over such a file by itself).
+// Which codecs a file has is reported after it is ready, file by file. A new
+// list waits for that and changes once, when all the server's files of it are
+// known or playout_channels.codecs_from has come (until then the server passes
+// over such a file by itself); from then on the known files are compared,
+// whatever is added.
 func PlayoutPlans(ctx context.Context, pool *pgxpool.Pool, streamID int64) (map[int64]*PlayoutPlan, error) {
 	out := map[int64]*PlayoutPlan{}
-	epochs, playing := map[int64]time.Time{}, map[int64]int{}
-	rows, err := pool.Query(ctx, `SELECT stream_id, epoch, COALESCE(playing_on, 0) FROM playout_channels WHERE $1 = 0 OR stream_id = $1`, streamID)
+	epochs, playing, compare := map[int64]time.Time{}, map[int64]int{}, map[int64]bool{}
+	rows, err := pool.Query(ctx, `SELECT stream_id, epoch, COALESCE(playing_on, 0), codecs_from <= now() FROM playout_channels WHERE $1 = 0 OR stream_id = $1`, streamID)
 	if err != nil {
 		return nil, err
 	}
 	var id int64
 	var epoch time.Time
 	var on int
-	if _, err := pgx.ForEachRow(rows, []any{&id, &epoch, &on}, func() error { epochs[id], playing[id] = epoch, on; return nil }); err != nil {
+	var decided bool
+	if _, err := pgx.ForEachRow(rows, []any{&id, &epoch, &on, &decided}, func() error {
+		epochs[id], playing[id], compare[id] = epoch, on, decided
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	if len(epochs) == 0 {
@@ -104,7 +111,7 @@ func PlayoutPlans(ctx context.Context, pool *pgxpool.Pool, streamID int64) (map[
 		return nil, err
 	}
 	for id, e := range epochs {
-		p := planPlayout(copies[id], order[id], servers[id], chosen[id])
+		p := planPlayout(copies[id], order[id], servers[id], chosen[id], compare[id])
 		if p.Titles[playing[id]] > 0 {
 			p = p.On(playing[id])
 		}
@@ -130,8 +137,7 @@ func (s *Store) CheckPlayout(ctx context.Context, items []PlayoutItem, servers [
 	if err != nil {
 		return nil, err
 	}
-	plan := planPlayout(copies[0], order[0], servers, source)
-	plan.Files = playoutFiles(plan.copies, plan.Order, plan.Source, true) // what is known by now
+	plan := planPlayout(copies[0], order[0], servers, source, true) // what is known by now
 	files, err := s.playoutFileInfo(ctx, plan.rows())
 	if err != nil {
 		return nil, err
@@ -223,8 +229,8 @@ func playoutCopies(ctx context.Context, pool *pgxpool.Pool, sql string, args ...
 	return copies, order, err
 }
 
-func planPlayout(copies map[int][]playoutCopy, order, servers []int, chosen int) *PlayoutPlan {
-	p := &PlayoutPlan{Home: chosen, Order: order, Titles: map[int]int{}, copies: copies}
+func planPlayout(copies map[int][]playoutCopy, order, servers []int, chosen int, compare bool) *PlayoutPlan {
+	p := &PlayoutPlan{Home: chosen, Order: order, Titles: map[int]int{}, copies: copies, compare: compare}
 	for _, list := range copies {
 		has := map[int]bool{}
 		for _, c := range list {
@@ -250,13 +256,30 @@ func planPlayout(copies map[int][]playoutCopy, order, servers []int, chosen int)
 // On is the plan while server plays the files.
 func (p *PlayoutPlan) On(server int) *PlayoutPlan {
 	q := *p
-	q.Source, q.Files = server, playoutFiles(p.copies, p.Order, server, false)
+	q.Source, q.Files = server, playoutFiles(p.copies, p.Order, server, p.compare)
 	return &q
 }
 
-// playoutFiles finds the file of every title on a server. partly: codecs are
+// Undecided: the list still waits for what is in its files.
+func (p *PlayoutPlan) Undecided() bool { return !p.compare }
+
+// Reported tells that the source server's files are all known, and there are some.
+func (p *PlayoutPlan) Reported() bool {
+	some := false
+	for _, list := range p.copies {
+		if i := slices.IndexFunc(list, func(c playoutCopy) bool { return c.Server == p.Source }); i >= 0 {
+			if !list[i].known {
+				return false
+			}
+			some = true
+		}
+	}
+	return some
+}
+
+// playoutFiles finds the file of every title on a server. compare: codecs are
 // compared though not all of its files are known.
-func playoutFiles(copies map[int][]playoutCopy, order []int, server int, partly bool) map[int]PlayoutFile {
+func playoutFiles(copies map[int][]playoutCopy, order []int, server int, compare bool) map[int]PlayoutFile {
 	out := make(map[int]PlayoutFile, len(order))
 	on := make(map[int]*playoutCopy, len(order))
 	known := true
@@ -267,7 +290,7 @@ func playoutFiles(copies map[int][]playoutCopy, order []int, server int, partly 
 			known = known && c.known
 		}
 	}
-	var first *playoutCopy // the servers compare every file with the first one
+	var first *playoutCopy // the first one that is known: the servers compare every file with the first
 	for _, pos := range order {
 		c := on[pos]
 		switch {
@@ -279,12 +302,12 @@ func playoutFiles(copies map[int][]playoutCopy, order []int, server int, partly 
 			f.Reason = "other_server"
 			out[pos] = f
 			continue
-		case !known && !partly:
-		case c.known && c.video == "":
+		case !c.known || !known && !compare:
+		case c.video == "":
 			c.Reason = "no_video"
 		case first == nil:
 			first = c
-		case first.known && c.known && (c.video != first.video || c.audio != first.audio):
+		case c.video != first.video || c.audio != first.audio:
 			c.Reason = "codec"
 		}
 		out[pos] = c.PlayoutFile
@@ -324,5 +347,12 @@ func (s *Store) playoutFileInfo(ctx context.Context, ids []int64) (map[int64]pla
 // SetPlayingOn notes the server that plays custom channels' files now.
 func SetPlayingOn(ctx context.Context, pool *pgxpool.Pool, streamID int64, server uint32) error {
 	_, err := pool.Exec(ctx, `UPDATE playout_channels SET playing_on = $2 WHERE stream_id = $1 AND playing_on IS DISTINCT FROM $2`, streamID, int64(server))
+	return err
+}
+
+// PlayoutCodecsKnown notes that all files of these custom channels' lists were
+// known: from now on they are compared (PlayoutPlans).
+func PlayoutCodecsKnown(ctx context.Context, pool *pgxpool.Pool, streamIDs []int64) error {
+	_, err := pool.Exec(ctx, `UPDATE playout_channels SET codecs_from = now() WHERE stream_id = ANY($1) AND codecs_from > now()`, streamIDs)
 	return err
 }

@@ -192,6 +192,37 @@ func TestPlayoutCodecsApplyOnce(t *testing.T) {
 	if got, want := pc.sent(srv), fmt.Sprint(pc.vods("a", "c")); got != want {
 		t.Fatalf("all known: %s, want %s", got, want)
 	}
+	// decided: a file nothing is known about yet changes nothing for the others
+	pc.file("e", srv, "")
+	pc.save("a", "b", "c", "d", "e")
+	if got, want := pc.sent(srv), fmt.Sprint(pc.vods("a", "c", "e")); got != want {
+		t.Fatalf("one more, not reported: %s, want %s", got, want)
+	}
+	pc.media("e", "hevc")
+	if got, want := pc.sent(srv), fmt.Sprint(pc.vods("a", "c")); got != want {
+		t.Fatalf("it is reported: %s, want %s", got, want)
+	}
+}
+
+// TestPlayoutCodecNeverReported: a file that is never reported, the first one
+// here, holds the codec check up for half an hour, not for good.
+func TestPlayoutCodecNeverReported(t *testing.T) {
+	r := newRig(t)
+	pc := newPlayoutRig(r, "pn", 1)
+	srv := pc.servers[0]
+	pc.file("a", srv, "")
+	pc.file("b", srv, "h264")
+	pc.file("c", srv, "hevc")
+	pc.save("a", "b", "c")
+	if got, want := pc.sent(srv), fmt.Sprint(pc.vods("a", "b", "c")); got != want {
+		t.Fatalf("at first: %s, want %s", got, want)
+	}
+	if _, err := r.st.Pool().Exec(r.ctx, `UPDATE playout_channels SET codecs_from = codecs_from - interval '31 minutes' WHERE stream_id = $1`, pc.ch); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := pc.sent(srv), fmt.Sprint(pc.vods("a", "b")); got != want {
+		t.Fatalf("half an hour later: %s, want %s", got, want)
+	}
 }
 
 // TestPlayoutFailsOver: each server of a custom channel is sent the titles it
