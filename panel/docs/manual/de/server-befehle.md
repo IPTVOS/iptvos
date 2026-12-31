@@ -68,7 +68,7 @@ Befehlszeile. Sie brauchen ein laufendes Panel: Läuft es nicht, sagen sie
 |---|---|
 | `iptvos maintenance list` | die Fenster: ID, Zustand, Beginn, Ende, angekündigt ab, Komponenten, Titel |
 | `iptvos maintenance announce --title T --start "JJJJ-MM-TT HH:MM" --minutes N` | plant ein Fenster (Zeiten in der Zeitzone des Servers; `--end` statt `--minutes`). `--announce now\|1d\|3d\|7d\|"JJJJ-MM-TT HH:MM"` (Standard 3 Tage vorher), `--text T`, `--components panel,server:4` (Standard alles), `--broadcast` (die Nachricht der Apps) |
-| `iptvos maintenance start <id>` | beginnt ein geplantes Fenster jetzt |
+| `iptvos maintenance start <id>` | beginnt ein geplantes Fenster jetzt, mit seiner geplanten Dauer |
 | `iptvos maintenance start --title T [--minutes N]` | ein neues Fenster sofort (Standard 60 Minuten) |
 | `iptvos maintenance end [id]` | beendet das laufende Fenster (das einzige oder das genannte) |
 | `iptvos maintenance extend <id> <minuten>` | verschiebt sein Ende |

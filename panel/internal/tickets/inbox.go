@@ -20,6 +20,7 @@ import (
 	"github.com/emersion/go-imap/client"
 	_ "github.com/emersion/go-message/charset" // mails in other charsets
 	gomail "github.com/emersion/go-message/mail"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
 	"github.com/IPTVOS/iptvos/panel/internal/mailquote"
@@ -231,19 +232,28 @@ func (s *Service) readInbox(ctx context.Context, b Mailbox) error {
 	msgs := make(chan *imap.Message, 10)
 	done := make(chan error, 1)
 	go func() { done <- c.UidFetch(set, []imap.FetchItem{section.FetchItem(), imap.FetchUid}, msgs) }()
-	var raws [][]byte
+	var raws []mailRaw
 	for m := range msgs {
+		var raw []byte // none: no mail, rejected below
 		if r := m.GetBody(section); r != nil {
-			if raw, err := io.ReadAll(io.LimitReader(r, 40<<20)); err == nil {
-				raws = append(raws, raw)
-			}
+			raw, _ = io.ReadAll(io.LimitReader(r, 40<<20))
 		}
+		raws = append(raws, mailRaw{m.Uid, raw})
 	}
 	if err := <-done; err != nil {
 		return err
 	}
-	for _, raw := range raws {
-		ok := s.Ingest(ctx, raw)
+	handled, failed := new(imap.SeqSet), error(nil)
+	for _, m := range raws {
+		if ctx.Err() != nil {
+			break // the panel stops: the rest is read after its start
+		}
+		ok, err := s.Ingest(ctx, m.data)
+		if err != nil { // stays unread, the next round tries again
+			failed = err
+			continue
+		}
+		handled.AddNum(m.uid)
 		s.mu.Lock()
 		if ok {
 			s.inbox.Imported++
@@ -255,7 +265,38 @@ func (s *Service) readInbox(ctx context.Context, b Mailbox) error {
 		s.mu.Unlock()
 	}
 	// Seen: handled (imported or not for us) – never read twice.
-	return c.UidStore(set, imap.FormatFlagsOp(imap.AddFlags, true), []interface{}{imap.SeenFlag}, nil)
+	if !handled.Empty() {
+		if err := c.UidStore(handled, imap.FormatFlagsOp(imap.AddFlags, true), []interface{}{imap.SeenFlag}, nil); err != nil {
+			return err
+		}
+	}
+	if failed != nil && ctx.Err() == nil {
+		return fmt.Errorf("mails are waiting for the panel's database: %v", failed) // not the mail server's fault: not wrapped (MailboxProblem)
+	}
+	return nil
+}
+
+// mailRaw is an unread mail of the mailbox.
+type mailRaw struct {
+	uid  uint32
+	data []byte
+}
+
+// notNow: the mail could not be judged or kept because the database did not
+// answer (or the panel stops), so it has to be tried again. An answer of the
+// tickets, or a mail the database refuses for what is in it, is final.
+func notNow(err error) bool {
+	for _, final := range []error{nil, ErrNotAllowed, ErrInvalid, ErrTooOld, ErrLimit, ErrFileTooBig, ErrBadFile, ErrTooManyFile,
+		store.ErrNotFound, store.ErrInvalid, store.ErrInvalidRef, store.ErrConflict} {
+		if errors.Is(err, final) {
+			return false
+		}
+	}
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && (strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "23") || strings.HasPrefix(pg.Code, "54")) {
+		return false // data exception, constraint, limit exceeded
+	}
+	return true
 }
 
 var (
@@ -369,28 +410,31 @@ func htmlText(h string) string {
 func StripQuote(text string) string { return mailquote.Strip(text) }
 
 // Ingest turns a mail into a ticket reply; false when it belongs to no ticket
-// or comes from someone who is not part of it.
-func (s *Service) Ingest(ctx context.Context, raw []byte) bool {
+// or comes from someone who is not part of it. An error: it could not be
+// handled now (notNow), the mail is to be tried again.
+func (s *Service) Ingest(ctx context.Context, raw []byte) (bool, error) {
 	limit := 5 << 20
 	if v := s.set.Get().TicketsFileMB; v > 0 {
 		limit = v << 20
 	}
 	p, err := ParseMail(raw, limit)
 	if err != nil || p.From == "" {
-		return false
+		return false, nil
 	}
 	return s.IngestParsed(ctx, p)
 }
 
 // IngestParsed turns a parsed mail into a ticket reply (Ingest; the replies
 // IPTVOS mail received for the panel come parsed already).
-func (s *Service) IngestParsed(ctx context.Context, p *Parsed) bool {
+func (s *Service) IngestParsed(ctx context.Context, p *Parsed) (bool, error) {
 	if p.From == "" || p.Auto { // an out-of-office note must not reopen a ticket
-		return false
+		return false, nil
 	}
 	if p.MessageID != "" {
-		if seen, err := s.st.TicketEmailSeen(ctx, p.MessageID); err != nil || seen {
-			return false
+		if seen, err := s.st.TicketEmailSeen(ctx, p.MessageID); notNow(err) {
+			return false, err
+		} else if err != nil || seen {
+			return false, nil
 		}
 	}
 	var id int64
@@ -408,20 +452,26 @@ func (s *Service) IngestParsed(ctx context.Context, p *Parsed) bool {
 		}
 	}
 	if id == 0 {
-		return false
+		return false, nil
 	}
 	t, err := s.st.TicketByID(ctx, id)
-	if err != nil || t.ReplyToken != tok {
-		return false
+	if notNow(err) {
+		return false, err
 	}
-	a, ok := s.senderActor(ctx, t, p.From)
+	if err != nil || t.ReplyToken != tok {
+		return false, nil
+	}
+	a, ok, err := s.senderActor(ctx, t, p.From)
+	if err != nil {
+		return false, err
+	}
 	if !ok {
 		_ = s.st.AddTicketEvent(ctx, t.ID, nil, "", "mail_rejected", map[string]any{"from": p.From})
-		return false
+		return false, nil
 	}
 	body := StripQuote(p.Text)
 	if body == "" && len(p.Files) == 0 {
-		return false
+		return false, nil
 	}
 	if body == "" {
 		body = "(attachment)"
@@ -437,21 +487,27 @@ func (s *Service) IngestParsed(ctx context.Context, p *Parsed) bool {
 	}
 	_ = s.checkFiles(files) // fills in the types
 	if _, err := s.Reply(ctx, a, t, ReplyInput{Body: body, Files: files, Via: "email", EmailID: p.MessageID}); err != nil {
+		if notNow(err) {
+			return false, err
+		}
 		_ = s.st.AddTicketEvent(ctx, t.ID, nil, "", "mail_rejected", map[string]any{"from": p.From, "error": err.Error()})
-		return false
+		return false, nil
 	}
-	return true
+	return true, nil
 }
 
-// senderActor: who of the ticket wrote the mail (requester or handler side).
-func (s *Service) senderActor(ctx context.Context, t *store.Ticket, from string) (Actor, bool) {
+// senderActor: who of the ticket wrote the mail (requester or handler
+// side); an error when the database did not say.
+func (s *Service) senderActor(ctx context.Context, t *store.Ticket, from string) (Actor, bool, error) {
 	eq := func(a, b string) bool { return a != "" && strings.EqualFold(strings.TrimSpace(a), b) }
 	if t.Kind == "customer" {
 		email := t.RequesterEmail
 		if t.CustomerID != nil {
-			if c, err := s.st.CustomerByID(ctx, *t.CustomerID); err == nil {
+			if c, err := s.st.CustomerByID(ctx, *t.CustomerID); notNow(err) {
+				return Actor{}, false, err
+			} else if err == nil {
 				if eq(c.Email, from) {
-					return Actor{CustomerID: c.ID, LineIDs: lineIDs(t), Name: firstNonEmpty(c.Name, t.RequesterName), Email: c.Email}, true
+					return Actor{CustomerID: c.ID, LineIDs: lineIDs(t), Name: firstNonEmpty(c.Name, t.RequesterName), Email: c.Email}, true, nil
 				}
 			}
 		}
@@ -460,24 +516,30 @@ func (s *Service) senderActor(ctx context.Context, t *store.Ticket, from string)
 			if t.CustomerID != nil {
 				a.CustomerID = *t.CustomerID
 			}
-			return a, true
+			return a, true, nil
 		}
 	} else if t.AccountID != nil {
-		if acc, err := s.st.AdminByID(ctx, *t.AccountID); err == nil && eq(acc.Email, from) && !acc.Disabled {
-			return Actor{AdminID: acc.ID, Role: acc.Role, Name: acc.Username, Email: acc.Email}, true
+		if acc, err := s.st.AdminByID(ctx, *t.AccountID); notNow(err) {
+			return Actor{}, false, err
+		} else if err == nil && eq(acc.Email, from) && !acc.Disabled {
+			return Actor{AdminID: acc.ID, Role: acc.Role, Name: acc.Username, Email: acc.Email}, true, nil
 		}
 	}
 	if t.HandlerID != nil {
-		if acc, err := s.st.AdminByID(ctx, *t.HandlerID); err == nil && eq(acc.Email, from) && !acc.Disabled {
-			return Actor{AdminID: acc.ID, Role: acc.Role, Name: acc.Username, Email: acc.Email}, true
+		if acc, err := s.st.AdminByID(ctx, *t.HandlerID); notNow(err) {
+			return Actor{}, false, err
+		} else if err == nil && eq(acc.Email, from) && !acc.Disabled {
+			return Actor{AdminID: acc.ID, Role: acc.Role, Name: acc.Username, Email: acc.Email}, true, nil
 		}
-		return Actor{}, false
+		return Actor{}, false, nil
 	}
 	// The team: any active team member with this address.
-	if acc, err := s.st.AdminByEmail(ctx, from); err == nil && acc.IsStaff() && !acc.Disabled {
-		return Actor{Team: true, AdminID: acc.ID, Role: acc.Role, Name: acc.Username, Email: acc.Email}, true
+	if acc, err := s.st.AdminByEmail(ctx, from); notNow(err) {
+		return Actor{}, false, err
+	} else if err == nil && acc.IsStaff() && !acc.Disabled {
+		return Actor{Team: true, AdminID: acc.ID, Role: acc.Role, Name: acc.Username, Email: acc.Email}, true, nil
 	}
-	return Actor{}, false
+	return Actor{}, false, nil
 }
 
 func lineIDs(t *store.Ticket) []int64 {

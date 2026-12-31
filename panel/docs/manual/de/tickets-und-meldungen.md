@@ -389,7 +389,9 @@ einfach auf diese E-Mail antworten kann, hängt vom E-Mail-Versand ab
 
 Das Panel liest das Postfach jede Minute, höchstens 50 neue E-Mails pro Runde,
 und markiert jede gelesene E-Mail als gelesen. Nimm deshalb eine eigene Adresse
-wie `support@deine-domain` und nicht deine persönliche.
+wie `support@deine-domain` und nicht deine persönliche. Stoppt das Panel beim
+Lesen oder antwortet seine Datenbank nicht, bleibt die E-Mail ungelesen und
+kommt in der nächsten Runde.
 
 Welche E-Mail zu welchem Ticket gehört, erkennt das Panel an einem Kennzeichen
 im Betreff (z. B. `[#42-…]`) oder mit **Plus-Adressen** an der Adresse

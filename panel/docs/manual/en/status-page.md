@@ -89,6 +89,10 @@ minutes):
 
 A problem shorter than that stays with your team: the page never shows it.
 
+If a component goes away while it fails – you delete the server, switch the
+shop off –, the next check ends its incidents. A component the panel cannot
+look up at the moment stays as it is.
+
 If something noticed the problem before the check – the server's agent went
 away, its play port, a certificate, a full disk (chapter [Servers](./servers.md)) –
 the incident is already open. The check then adds the note **Status page
@@ -105,8 +109,10 @@ shows when it is fixed."
 Your explanation goes on the incident under **Monitor › Incidents** (the
 team's view): the card **Status page** shows the component, whether it is
 public yet, and the public text. **Post the update** publishes a new line on the
-status page and replaces the incident's text in the customer area. Your notes
-on the left stay with your team.
+status page and replaces the incident's text in the customer area, in every
+language. Your notes on the left stay with your team. What you write, here or
+with **Edit** under **Tickets › Status page**, stays until the incident ends:
+the panel then only changes the severity, its own title and the channels.
 
 ---
 
@@ -137,8 +143,10 @@ progress** with the time left, its components show **Maintenance**, and their
 checks pause – nothing is reported to the team or the public for them. At its
 end it is done by itself.
 
-The row's menu: **Edit…**, **Start now** (ahead of time), **Extend…** (by
-minutes), **End now** (early), **Cancel maintenance** (only before it began).
+The row's menu: **Edit…**, **Start now** (ahead of time; it keeps its planned
+length, so its end moves with it), **Extend…** (by minutes), **End now**
+(early), **Cancel maintenance** (only before it began). While it runs you can
+still edit everything but its start and the announcement.
 
 **Start maintenance now…** is for urgent work: title, text, length in minutes,
 components; it starts at once without an announcement ahead.

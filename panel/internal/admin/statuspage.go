@@ -130,6 +130,8 @@ type statusProbe struct {
 	why    string // for the team only
 	team   string // the team's name for it (notifications)
 	link   string // the panel page that shows it
+
+	unknown bool // not checked: the panel could not read whether it exists (key may be "server:", all of them)
 }
 
 // statusProbes checks every component that exists now.
@@ -154,6 +156,11 @@ func (h *Handler) statusProbes(ctx context.Context) []statusProbe {
 	if e, ok := h.engine2.(statusServers); ok {
 		if list, err := e.StatusServers(ctx); err == nil {
 			servers, engineOn = list, true
+		}
+	}
+	if !engineOn {
+		for _, k := range []string{"server:", "servers", "live", "vod"} {
+			out = append(out, statusProbe{key: k, unknown: true})
 		}
 	}
 	if engineOn && len(servers) > 0 {
@@ -194,11 +201,15 @@ func (h *Handler) statusProbes(ctx context.Context) []statusProbe {
 				live.result, live.why = statuspage.ResultDegraded, "channels"
 			}
 			out = append(out, live)
+		} else {
+			out = append(out, statusProbe{key: "live", unknown: true})
 		}
 	}
 
 	// movies and series: a server that holds them answers
-	if has, err := h.st.HasLibrary(ctx); err == nil && has && engineOn {
+	if has, err := h.st.HasLibrary(ctx); err != nil {
+		out = append(out, statusProbe{key: "vod", unknown: true})
+	} else if has && engineOn {
 		v := statusProbe{key: "vod", pos: 40, result: statuspage.ResultOK, team: h.b.T(h.b.Default(), "status.c_vod"), link: "/vod"}
 		if len(servers) > 0 && allDown(servers) {
 			v.result, v.why = statuspage.ResultDown, "no_server"
@@ -209,7 +220,9 @@ func (h *Handler) statusProbes(ctx context.Context) []statusProbe {
 	// the TV guide: what players get still has programmes ahead. A failed import
 	// alone is no outage, and a source without its subscription is the panel's
 	// own affair, not its customers' news
-	if srcs, err := h.st.EPGGuides(ctx); err == nil && len(srcs) > 0 {
+	if srcs, err := h.st.EPGGuides(ctx); err != nil {
+		out = append(out, statusProbe{key: "epg", unknown: true})
+	} else if len(srcs) > 0 {
 		v := statusProbe{key: "epg", pos: 50, result: statuspage.ResultOK, team: h.b.T(h.b.Default(), "status.c_epg"), link: "/epg"}
 		if slices.ContainsFunc(srcs, guideRunOut) {
 			v.result, v.why = statuspage.ResultDegraded, "stale"
@@ -218,7 +231,9 @@ func (h *Handler) statusProbes(ctx context.Context) []statusProbe {
 	}
 
 	// the shop: on, and the payment servers that take new orders answer
-	if bc, err := h.st.BillingConfig(ctx); err == nil && bc.ShopEnabled {
+	if bc, err := h.st.BillingConfig(ctx); err != nil {
+		out = append(out, statusProbe{key: "shop", unknown: true})
+	} else if bc.ShopEnabled {
 		v := statusProbe{key: "shop", pos: 60, result: statuspage.ResultOK, team: h.b.T(h.b.Default(), "status.c_shop"), link: "/shop"}
 		var pay11 string
 		if c, err := h.st.SelectedPay11(ctx, nil); err == nil && c.Enabled {
@@ -278,22 +293,30 @@ func (h *Handler) statusChecks(ctx context.Context, now time.Time) {
 	} else {
 		probes = h.statusProbes(ctx)
 	}
-	keys := make([]string, len(probes))
-	pos := make([]int, len(probes))
-	for i, p := range probes {
-		keys[i], pos[i] = p.key, p.pos
+	var keys, unknown []string
+	var pos []int
+	for _, p := range probes {
+		if p.unknown {
+			unknown = append(unknown, p.key)
+			continue
+		}
+		keys, pos = append(keys, p.key), append(pos, p.pos)
 	}
-	if err := h.st.SyncStatusComponents(ctx, keys, pos); err != nil {
+	if err := h.st.SyncStatusComponents(ctx, keys, pos, unknown); err != nil {
 		h.log.Warn("log.status_checks_failed", "err", err.Error())
 		return
 	}
-	comps, err := h.st.StatusComponents(ctx, false)
+	comps, err := h.st.StatusComponents(ctx, true)
 	if err != nil {
 		h.log.Warn("log.status_checks_failed", "err", err.Error())
 		return
 	}
 	byKey := map[string]store.StatusComponent{}
 	for _, c := range comps {
+		if c.Retired {
+			h.statusRetired(ctx, c, now)
+			continue
+		}
 		byKey[c.Key] = c
 	}
 	maint, _ := h.st.OpenMaintenances(ctx)
@@ -302,7 +325,7 @@ func (h *Handler) statusChecks(ctx context.Context, now time.Time) {
 	why := map[string]string{}
 	for _, p := range probes {
 		c, ok := byKey[p.key]
-		if !ok {
+		if !ok || p.unknown {
 			continue
 		}
 		why[p.key] = p.why
@@ -367,6 +390,43 @@ func (h *Handler) statusChecks(ctx context.Context, now time.Time) {
 	h.status.why = why
 	h.status.mu.Unlock()
 	h.st.PruneStatusHistory(ctx, now.AddDate(0, 0, -(statusHistoryDays+5)))
+}
+
+// statusRetired ends what a component that is gone (a deleted server, the
+// shop switched off) left open: nothing checks it any more, so nothing else
+// would. The team's incident of its own, the public one, the period.
+func (h *Handler) statusRetired(ctx context.Context, c store.StatusComponent, now time.Time) {
+	if c.State == string(statuspage.StateOK) && c.OpsKey == "" && c.IncidentID == nil && c.Fails == 0 {
+		return
+	}
+	if c.OpsKey != "" {
+		if !c.OpsOwn {
+			h.opsNote(ctx, c.OpsKey, "status_gone", "")
+		} else if h.notify != nil {
+			open, err := h.st.OpsIncidents(ctx, false, 500)
+			if err != nil {
+				return // the next round
+			}
+			for _, i := range open {
+				if i.Key == c.OpsKey {
+					h.notify.Notify(notify.Event{Type: notify.TypeHealth, Level: notify.LevelResolved, Key: "notify.status_gone", Link: "/incidents/" + strconv.FormatInt(i.ID, 10), Incident: i.Key,
+						Args: map[string]string{"component": i.Args["component"], "public": i.Args["public"]}})
+				}
+			}
+		}
+	}
+	if err := h.st.SetStatusPeriod(ctx, c.Key, string(statuspage.StateOK), now); err != nil {
+		h.log.Warn("log.status_checks_failed", "err", err.Error())
+		return
+	}
+	if c.IncidentID != nil {
+		h.closeStatusIncident(ctx, *c.IncidentID)
+	}
+	c.State, c.LastResult, c.Fails, c.Goods, c.FailSince = string(statuspage.StateOK), string(statuspage.ResultOK), 0, 0, nil
+	c.OpsKey, c.OpsOwn, c.IncidentID = "", false, nil
+	if err := h.st.SaveStatusCheck(ctx, c); err != nil {
+		h.log.Warn("log.status_checks_failed", "err", err.Error())
+	}
 }
 
 // statusAlert tells the team at a component's first failed check: a note on
@@ -442,24 +502,28 @@ func (h *Handler) statusIncident(ctx context.Context, c store.StatusComponent, s
 		if cur.Severity == sev {
 			return &cur.ID
 		}
-		// keep what the team wrote; only the level and the title follow
+		// only the level and the title follow, and a title the team wrote stays
 		var old map[string]map[string]string
 		_ = json.Unmarshal(cur.Translations, &old)
+		titles, title := map[string]string{}, ""
 		for l, m := range tr {
-			if o := old[l]; o != nil && o["message"] != "" {
-				m["message"] = o["message"]
+			if slices.Contains(h.autoTexts(ctx, cur.Source, l)["title"], old[l]["title"]) {
+				titles[l] = m["title"]
 			}
 		}
-		raw, _ = json.Marshal(tr)
-		inc.ID, inc.Message, inc.Translations, inc.AutoResolve = cur.ID, cur.Message, raw, cur.AutoResolve
+		if slices.Contains(h.autoTexts(ctx, cur.Source, def)["title"], cur.Title) {
+			title = inc.Title
+		}
+		if err := h.st.SetIncidentLevel(ctx, cur.ID, sev, title, titles); err != nil {
+			h.log.Warn("log.status_checks_failed", "err", err.Error())
+		}
+		return &cur.ID
 	}
 	id, err := h.st.SaveIncident(ctx, inc)
 	if err != nil {
 		return c.IncidentID
 	}
-	if cur == nil {
-		h.log.Warn("log.status_incident_opened", "title", inc.Title)
-	}
+	h.log.Warn("log.status_incident_opened", "title", inc.Title)
 	return &id
 }
 
@@ -817,9 +881,9 @@ func (h *Handler) maintEdit(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, err.Error())
 		return
 	}
-	if cur.State == "running" { // a running window keeps its start
+	if cur.State == "running" { // a running window keeps its start, and it is announced
 		s := cur.StartsAt
-		in.StartsAt = &s
+		in.StartsAt, in.AnnounceFrom = &s, nil
 	}
 	m, bad := h.maintCheck(r, in, time.Now(), false)
 	if bad != "" {
@@ -843,13 +907,7 @@ func (h *Handler) maintAction(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch act := r.PathValue("action"); act {
 	case "start": // ahead of its time
-		err = h.st.SetMaintenanceState(ctx, id, "running", now, "scheduled")
-		if err == nil {
-			if m, e := h.st.MaintenanceByID(ctx, id); e == nil && m.StartsAt.After(now) {
-				_, _ = h.st.SaveMaintenance(ctx, store.Maintenance{ID: id, Title: m.Title, Body: m.Body, Components: m.Components, StartsAt: now,
-					EndsAt: m.EndsAt, AnnounceFrom: m.AnnounceFrom, Broadcast: m.Broadcast})
-			}
-		}
+		err = h.st.StartMaintenance(ctx, id, now)
 	case "end": // early
 		err = h.st.SetMaintenanceState(ctx, id, "done", now, "running")
 		if err == nil {

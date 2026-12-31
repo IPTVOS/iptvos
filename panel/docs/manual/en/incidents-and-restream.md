@@ -92,6 +92,8 @@ The panel opens incidents itself. You cannot create one by hand.
 
 Problems with servers and services must last a while first: a warning 5
 minutes, a critical problem 2 minutes. Short spikes do not become incidents.
+When a reported warning gets critical and stays so for 2 minutes, the panel
+reports it once more, as critical.
 
 **Channels** depend on the **Channel report** under **Settings ›
 Notifications**:

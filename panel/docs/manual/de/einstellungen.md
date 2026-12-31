@@ -398,7 +398,7 @@ Web-Player.“
 |---|---|---|
 | **Nachricht an alle Lines** | leer | Z. B. Wartung oder neue Kanäle, bis zu 500 Zeichen. Leer = keine Nachricht. |
 | **Ablaufhinweis** | 7 Tage | So viele Tage vor dem Ablauf sehen Lines einen Hinweis. 0 = aus. |
-| **Reseller per E-Mail über ablaufende Lines informieren** | an | „Täglich um 09:00 bekommt jeder Reseller die Liste seiner Lines im Hinweiszeitraum (benötigt SMTP).“ |
+| **Reseller per E-Mail über ablaufende Lines informieren** | an | „Täglich um 09:00 bekommt jeder Reseller die Liste seiner Lines im Hinweiszeitraum (benötigt SMTP).“ War das Panel da aus, später am selben Tag, bis 20:00 |
 
 **Reseller-Erinnerungen jetzt senden** schickt diese E-Mails sofort, auch wenn der
 Schalter aus ist.
@@ -524,7 +524,7 @@ Dazu ein **Name** und die **Ereignisse**, die der Kanal bekommt:
 | **Neue Anfragen** | Ein Reseller oder Kunde hat einen Film oder eine Serie angefragt. |
 | **Problemmeldungen** | Jemand hat ein Problem mit einem Kanal oder Titel gemeldet. |
 | **Sicherheit** | Eine IP wurde nach fehlgeschlagenen Logins gesperrt. Auch Account-Sharing und verdächtige MAG-Boxen kommen hierüber. |
-| **Ablaufende Lines** | Täglich um 09:00: Lines, die innerhalb von 3 Tagen ablaufen |
+| **Ablaufende Lines** | Täglich um 09:00: Lines, die innerhalb von 3 Tagen ablaufen; war das Panel da aus, später am selben Tag, bis 20:00 |
 
 Jede Zeile zeigt, wie viele Ereignisse der Kanal bekommt und wann er die letzte
 Nachricht geschickt hat. **Test senden** schickt eine Probe. Beim Bearbeiten

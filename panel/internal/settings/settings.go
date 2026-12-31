@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/linkbase"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -543,7 +544,7 @@ func normalize(key string, raw any) (string, error) {
 		return strconv.Itoa(int(n)), nil
 	default:
 		t, ok := raw.(string)
-		if !ok || len(t) > 20000 {
+		if !ok || utf8.RuneCountInString(t) > 20000 { // letters, as the form and the manual count, not bytes
 			return "", ErrInvalid{key}
 		}
 		if (key == "admin_path" || key == "reseller_path") && !ValidAccessCode(strings.ToLower(strings.TrimSpace(t))) {
@@ -559,7 +560,7 @@ func normalize(key string, raw any) (string, error) {
 			return "", ErrInvalid{key}
 		}
 		if key == "server_name" {
-			if t = strings.TrimSpace(t); t == "" || len([]rune(t)) > 60 || strings.ContainsAny(t, "\r\n") {
+			if t = strings.TrimSpace(t); t == "" || utf8.RuneCountInString(t) > 60 || strings.ContainsAny(t, "\r\n") {
 				return "", ErrInvalid{key}
 			}
 		}
@@ -598,13 +599,13 @@ func normalize(key string, raw any) (string, error) {
 		if key == "share_action" && t != "notify" && t != "disable" {
 			return "", ErrInvalid{key}
 		}
-		if key == "broadcast_message" && len([]rune(t)) > 500 {
+		if key == "broadcast_message" && utf8.RuneCountInString(t) > 500 {
 			return "", ErrInvalid{key}
 		}
 		if key == "portal_color" && t != "" && !colorRe.MatchString(t) {
 			return "", ErrInvalid{key}
 		}
-		if (key == "portal_name" && len(t) > 60) || (key == "portal_logo" && len(t) > 500) {
+		if (key == "portal_name" && utf8.RuneCountInString(t) > 60) || (key == "portal_logo" && utf8.RuneCountInString(t) > 500) {
 			return "", ErrInvalid{key}
 		}
 		if key == "portal_logo" && t != "" && !strings.HasPrefix(t, "https://") && !strings.HasPrefix(t, "http://") && !strings.HasPrefix(t, "/") {

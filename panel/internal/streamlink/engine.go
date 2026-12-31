@@ -246,6 +246,7 @@ type Engine struct {
 	fellBack      map[string][]uint32   // per channel: servers cut off from the tree that read the provider (#188)
 	vod           vodMain               // VOD on the stream servers (vod.go); its own lock
 	recAl         recAlarms             // recording alarms (recording.go)
+	alarmsRead    bool                  // those open from before the restart are known (Start, then the main loop)
 	remoteTitles  RemoteTitles          // the library's titles of playlists (vodremote.go); set before Start
 	panelConns    func(ctx context.Context, line int64, ip string) int
 	remoteItems   map[uint64]int64 // per title number of a playlist: its movie or series
@@ -428,6 +429,8 @@ func (e *Engine) Start(ctx context.Context) error {
 	}
 	if err := e.refresh(ctx); err != nil {
 		e.log.Warn("stream servers not loaded", "err", err)
+	} else {
+		e.readAlarms(ctx)
 	}
 	e.restoreGrants()
 	e.loadRevoked(ctx)
@@ -639,7 +642,9 @@ func (e *Engine) loop(ctx context.Context) {
 }
 
 func (e *Engine) tick(ctx context.Context) {
-	if err := e.refresh(ctx); err != nil && ctx.Err() == nil {
+	if err := e.refresh(ctx); err == nil {
+		e.readAlarms(ctx)
+	} else if ctx.Err() == nil {
 		e.log.Warn("stream servers not loaded", "err", err)
 	}
 	now := time.Now()
@@ -692,7 +697,9 @@ func (e *Engine) tick(ctx context.Context) {
 	e.providerTick(now)
 	e.fingerprintTick(ctx, now)
 	e.vodTick(ctx, now)
-	e.recordTick(now)
+	if e.alarmsRead {
+		e.recordTick(now)
+	}
 	if reconcile {
 		e.reconcile(now)
 	}

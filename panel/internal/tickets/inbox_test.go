@@ -77,7 +77,7 @@ func TestAutomaticMail(t *testing.T) {
 		}
 	}
 	p, _ := ParseMail([]byte("Auto-Submitted: auto-replied\r\n"+sample), 1<<20)
-	if (&Service{}).IngestParsed(t.Context(), p) {
+	if ok, err := (&Service{}).IngestParsed(t.Context(), p); ok || err != nil {
 		t.Error("an out-of-office note became an answer")
 	}
 }

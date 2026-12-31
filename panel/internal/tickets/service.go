@@ -327,8 +327,8 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*store.T
 		created = nt
 	}
 	msgs, _ := s.st.TicketMessages(ctx, created.ID, false)
-	if len(msgs) > 0 {
-		s.announce(ctx, created, msgs[len(msgs)-1], true)
+	if len(msgs) > 0 { // the opening message; a rule's answer after it was announced on its own
+		s.announce(ctx, created, msgs[0], true)
 	}
 	return created, nil
 }

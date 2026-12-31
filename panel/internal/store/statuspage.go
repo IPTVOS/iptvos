@@ -65,8 +65,15 @@ func (s *Store) StatusComponent(ctx context.Context, key string) (StatusComponen
 
 // SyncStatusComponents makes sure the checked components exist (new ones at
 // position, in the order given) and retires the others; a retired one that
-// is checked again comes back.
-func (s *Store) SyncStatusComponents(ctx context.Context, keys []string, positions []int) error {
+// is checked again comes back. unknown are components (or, ending in ":",
+// kinds of them) that could not be asked for: they stay as they are.
+func (s *Store) SyncStatusComponents(ctx context.Context, keys []string, positions []int, unknown []string) error {
+	if len(keys) == 0 { // nothing was checked: that says nothing about any of them
+		return nil
+	}
+	if unknown == nil {
+		unknown = []string{}
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -78,7 +85,8 @@ func (s *Store) SyncStatusComponents(ctx context.Context, keys []string, positio
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE status_components SET retired = true WHERE NOT (key = ANY($1)) AND NOT retired`, keys); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE status_components SET retired = true WHERE NOT (key = ANY($1)) AND NOT retired
+		AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) u WHERE key = u OR (right(u, 1) = ':' AND starts_with(key, u)))`, keys, unknown); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -276,6 +284,16 @@ func (s *Store) SetMaintenanceState(ctx context.Context, id int64, state string,
 	return s.exec1(ctx, q, id, state, at, from)
 }
 
+// StartMaintenance starts a scheduled window at at. Ahead of its time it
+// keeps its length (the end moves with the start), and the time it was to be
+// announced from goes: customers see it from now on.
+func (s *Store) StartMaintenance(ctx context.Context, id int64, at time.Time) error {
+	return s.exec1(ctx, `UPDATE status_maintenance SET state = 'running', started_at = $2,
+		ends_at = CASE WHEN starts_at > $2 THEN $2 + (ends_at - starts_at) ELSE ends_at END,
+		announce_from = CASE WHEN starts_at > $2 THEN NULL ELSE announce_from END,
+		starts_at = LEAST(starts_at, $2) WHERE id = $1 AND state = 'scheduled'`, id, at)
+}
+
 // SetMaintenanceEnd moves a running or scheduled window's end (extend, or
 // "end now" with the actual end).
 func (s *Store) SetMaintenanceEnd(ctx context.Context, id int64, end time.Time) error {
@@ -307,16 +325,41 @@ type IncidentUpdate struct {
 }
 
 // AddIncidentUpdate posts a public update and makes it the incident's
-// message (what the customer area shows).
+// message (what the customer area shows), in every language: the message in
+// other languages goes, the update is newer than it.
 func (s *Store) AddIncidentUpdate(ctx context.Context, incident int64, body, by string) (IncidentUpdate, error) {
 	u := IncidentUpdate{IncidentID: incident, Body: body, CreatedBy: by}
-	err := s.pool.QueryRow(ctx, `INSERT INTO ticket_incident_updates (incident_id, body, created_by) VALUES ($1, $2, $3) RETURNING id, created_at`,
-		incident, body, by).Scan(&u.ID, &u.CreatedAt)
-	if err != nil {
-		return u, mapErr(err)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `INSERT INTO ticket_incident_updates (incident_id, body, created_by) VALUES ($1, $2, $3) RETURNING id, created_at`,
+			incident, body, by).Scan(&u.ID, &u.CreatedAt)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE ticket_incidents SET message = $2, translations = CASE WHEN jsonb_typeof(translations) = 'object' THEN
+				(SELECT COALESCE(jsonb_object_agg(t.key, CASE WHEN jsonb_typeof(t.value) = 'object' THEN t.value - 'message' ELSE t.value END), '{}') FROM jsonb_each(translations) t)
+			ELSE translations END WHERE id = $1`, incident, body)
+		return err
+	})
+	return u, mapErr(err)
+}
+
+// SetIncidentStreams changes only the channels of an incident.
+func (s *Store) SetIncidentStreams(ctx context.Context, id int64, streamIDs []int64) error {
+	if streamIDs == nil {
+		streamIDs = []int64{}
 	}
-	_, err = s.pool.Exec(ctx, `UPDATE ticket_incidents SET message = $2 WHERE id = $1`, incident, body)
-	return u, err
+	return s.exec1(ctx, `UPDATE ticket_incidents SET stream_ids = $2 WHERE id = $1`, id, streamIDs)
+}
+
+// SetIncidentLevel changes the severity of an incident and its title: in
+// the languages given, and the one without a language ("": kept).
+func (s *Store) SetIncidentLevel(ctx context.Context, id int64, severity, title string, titles map[string]string) error {
+	if titles == nil {
+		titles = map[string]string{}
+	}
+	return s.exec1(ctx, `UPDATE ticket_incidents SET severity = $2, title = COALESCE(NULLIF($3, ''), title), translations = translations ||
+			(SELECT COALESCE(jsonb_object_agg(t.key, COALESCE(translations -> t.key, '{}') || jsonb_build_object('title', t.value)), '{}') FROM jsonb_each_text($4::jsonb) t)
+		WHERE id = $1`, id, severity, title, titles)
 }
 
 // IncidentUpdates lists the public updates of the incidents, oldest first.
