@@ -70,8 +70,10 @@ var NewsAudiences = map[string]string{
 	"all":     ``,
 	"active":  ` AND ` + activeLine,
 	"expired": ` AND EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id AND NOT u.is_trial) AND NOT ` + activeLine,
-	"trial":   ` AND EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id AND u.is_trial) AND NOT ` + activeLine,
-	"none":    ` AND NOT EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id)`,
+	"trial": ` AND EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id AND u.is_trial)
+		AND NOT EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id AND NOT u.is_trial)
+		AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.status = 'paid')`,
+	"none": ` AND NOT EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id)`,
 }
 
 // NewsAudience counts the customers of an audience in lang ("" = all) a newsletter would reach.
