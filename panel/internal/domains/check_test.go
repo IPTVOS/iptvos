@@ -55,6 +55,7 @@ func TestCheck(t *testing.T) {
 		"another site at Cloudflare":          {[]string{cdn}, func(*Service) http.Handler { return page(404, "") }, StatusOther},
 		"nobody answers":                      {[]string{main}, nil, StatusDown},
 		"nobody answers, and it is elsewhere": {[]string{other}, nil, StatusMismatch},
+		"nobody answers on this server":       {[]string{"127.0.1.1"}, nil, StatusDown},
 	} {
 		s := New(nil, "https://panel.example.com")
 		s.resolver = names{"tv.example.com": c.ips, "panel.example.com": {cdn}}
@@ -95,8 +96,9 @@ func TestCheckAnswerOnlyToChecks(t *testing.T) {
 	}
 }
 
-// The check connects to public addresses and to this server's own, to nothing
-// else in its network.
+// The check connects to public addresses and to this server's own – loopback
+// too, where /etc/hosts may put the server's name, but only its HTTPS port –
+// and to nothing else in its network.
 func TestCheckConnectsOnlyOutside(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
@@ -110,9 +112,14 @@ func TestCheckConnectsOnlyOutside(t *testing.T) {
 		}
 		return err
 	}
-	for _, addr := range []string{srv.Listener.Addr().String(), "10.255.255.1:443", "169.254.169.254:443", "[::1]:443", "[fe80::1]:443", "100.64.0.1:443"} {
+	for _, addr := range []string{srv.Listener.Addr().String(), "10.255.255.1:443", "169.254.169.254:443", "[::1]:80", "[fe80::1]:443", "100.64.0.1:443"} {
 		if err := dial(addr); !errors.Is(err, webhooks.ErrPrivate) {
 			t.Errorf("%s: %v", addr, err)
+		}
+	}
+	for _, addr := range []string{"127.0.1.1:443", "127.0.0.1:443", "[::1]:443"} {
+		if err := dial(addr); errors.Is(err, webhooks.ErrPrivate) {
+			t.Errorf("%s: this server's own HTTPS port: %v", addr, err)
 		}
 	}
 	s.local = func() []string { return []string{"127.0.0.1"} }
