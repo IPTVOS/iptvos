@@ -127,7 +127,7 @@ func (h *Handler) moveToSeries(ctx context.Context, want map[int64]bool, dryRun 
 	if dryRun || len(p.series) == 0 {
 		return out, nil
 	}
-	lib, msg, err := h.seriesLibrary(ctx, "", false)
+	lib, msg, err := h.seriesLibrary(ctx, "")
 	if msg != "" {
 		return nil, errors.New(msg)
 	}

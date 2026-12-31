@@ -60,10 +60,10 @@ func keepWhy(s *store.Stream, inBouquet, backups map[int64]bool, oneCategory boo
 	return ""
 }
 
-// planStreamMovies sorts the VOD streams: the movable films by delivery
-// ("direct" | "servers"), and those that stay streams by reason.
-func planStreamMovies(streams []store.Stream, want, inBouquet, backups map[int64]bool) (moves map[string][]movieMove, films int, kept map[string]int) {
-	moves, kept = map[string][]movieMove{}, map[string]int{}
+// planStreamMovies sorts the VOD streams: the movable films, and those that
+// stay streams by reason.
+func planStreamMovies(streams []store.Stream, want, inBouquet, backups map[int64]bool) (moves []movieMove, films int, kept map[string]int) {
+	kept = map[string]int{}
 	for i := range streams {
 		s := streams[i]
 		if s.StreamType != "vod" || (len(want) > 0 && !want[s.ID]) || playout.IsSource(s.SourceURL) {
@@ -85,11 +85,7 @@ func planStreamMovies(streams []store.Stream, want, inBouquet, backups map[int64
 		if s.LogoURL != "" && validLogo(s.LogoURL) {
 			t.Poster = s.LogoURL // until TMDB's
 		}
-		mode := "servers"
-		if s.Delivery.Direct {
-			mode = "direct"
-		}
-		moves[mode] = append(moves[mode], movieMove{stream: s, title: t})
+		moves = append(moves, movieMove{stream: s, title: t})
 	}
 	return moves, films, kept
 }
@@ -152,23 +148,18 @@ func (h *Handler) moveMovies(ctx context.Context, want map[int64]bool, dryRun bo
 	}
 	var done []store.StreamMove
 	var drop []int64
-	for _, mode := range []string{"servers", "direct"} {
-		list := moves[mode]
-		// a film already in the library (the same link): its old id joins that title
-		rest := list[:0:0]
-		for _, m := range list {
-			if item, ok := have[m.stream.SourceURL]; ok {
-				done = append(done, store.StreamMove{StreamID: m.stream.ID, ItemID: item, ProviderID: m.stream.ProviderID, ServerIDs: m.stream.Delivery.ServerIDs})
-				drop = append(drop, m.stream.ID)
-				continue
-			}
-			rest = append(rest, m)
-		}
-		list = rest
-		if len(list) == 0 {
+	// a film already in the library (the same link): its old id joins that title
+	rest := moves[:0:0]
+	for _, m := range moves {
+		if item, ok := have[m.stream.SourceURL]; ok {
+			done = append(done, store.StreamMove{StreamID: m.stream.ID, ItemID: item, ProviderID: m.stream.ProviderID, ServerIDs: m.stream.Delivery.ServerIDs})
+			drop = append(drop, m.stream.ID)
 			continue
 		}
-		lib, err := h.movieLibrary(ctx, mode)
+		rest = append(rest, m)
+	}
+	if list := rest; len(list) > 0 {
+		lib, err := h.movieLibrary(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -219,25 +210,33 @@ func (h *Handler) moveMovies(ctx context.Context, want map[int64]bool, dryRun bo
 	return out, nil
 }
 
-// movieLibrary is the remote movie library of a delivery the moved streams
-// go to: the first enabled one (not Adult Content) played that way and in no
-// bouquet – a bouquet's library would show every moved film to its lines,
-// while a title is meant to be seen through its category –, or a new one:
-// "Movies" through the load balancers, "Movies (direct)" directly.
-func (h *Handler) movieLibrary(ctx context.Context, mode string) (*store.Library, error) {
+// movieLibrary is the movie library the moved streams go to: the first
+// enabled one (not Adult Content) in no bouquet – a bouquet's library would
+// show every moved film to its lines, while a title is meant to be seen
+// through its category –, or a new one, "Movies". Earlier versions kept a
+// second one for a "direct" delivery: it is used only when there is no other.
+func (h *Handler) movieLibrary(ctx context.Context) (*store.Library, error) {
 	libs, err := h.st.ListLibraries(ctx)
 	if err != nil {
 		return nil, err
 	}
+	var direct *store.Library
 	for i := range libs {
-		if l := &libs[i]; l.Kind == "movie" && l.Source == "remote" && l.Enabled && !l.Adult && l.RemoteMode == mode && len(l.BouquetIDs) == 0 {
+		l := &libs[i]
+		if l.Kind != "movie" || l.Source != "remote" || !l.Enabled || l.Adult || len(l.BouquetIDs) > 0 {
+			continue
+		}
+		if l.RemoteMode != "direct" {
 			return l, nil
 		}
+		if direct == nil {
+			direct = l
+		}
 	}
-	base, kind, source := "Movies", "movie", "remote"
-	if mode == "direct" {
-		base = "Movies (direct)"
+	if direct != nil {
+		return direct, nil
 	}
+	base, kind, source, mode := "Movies", "movie", "remote", "servers"
 	taken := map[string]bool{}
 	for _, l := range libs {
 		taken[strings.ToLower(l.Name)] = true

@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useBouquets, useLibraries, useUsers } from '../../lib/queries';
 import { Alert, Badge, Card, CardBody, EmptyState, Field, MultiSelect, PageHeader, Segmented, Select, Skeleton } from '../../components/ui';
-import { Poster } from '../vod/VODPage';
+import { Poster } from '../vod/Poster';
 
 type PreviewCategory = {
   id: number; name: string; auto: boolean; adult: boolean; titles: number; library_id: number;

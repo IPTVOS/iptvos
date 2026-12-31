@@ -885,10 +885,19 @@ export interface VODFile {
   container: string;
   episode_id: number | null;
   added_at: string;
-  source_url?: string; // a remote title's link (no server then)
+  source_url?: string; // a link, or engine://<id>: a file on a stream server
+  engine_id?: number; // a file on a stream server: its id there (node_name: its home server, rel_path: its name)
+  server_ids: number[]; // a link: the servers it plays through (0 or none: Main)
+  provider_id?: number;
+  provider?: string;
+  provider_off?: boolean;
+  missing_since?: string; // the provider no longer lists it
+  source_name?: string; // its name in the playlist
+  user_agent?: string;
+  referer?: string;
 }
 
-export interface VODEpisode { id: number; season: number; episode: number; title: string; overview: string; air_date: string | null; still: string; runtime: number; container: string; files: number }
+export interface VODEpisode { id: number; season: number; episode: number; title: string; overview: string; air_date: string | null; still: string; runtime: number; container: string; files: number; missing?: boolean }
 
 export interface TMDBHit { id: number; title: string; year: number; poster: string; overview: string }
 
@@ -1105,7 +1114,7 @@ export interface ShopCategory {
 // ---- movies and series (the libraries and VOD streams in one list) -------------------------------
 
 export interface Title {
-  key: string; // "<library>:<tmdb>", "item:<id>" or "stream:<id>"
+  key: string; // "item:<id>" or "stream:<id>"
   library_id: number; // 0: a VOD stream
   library_name: string;
   kind: 'movie' | 'series';
@@ -1119,6 +1128,9 @@ export interface Title {
   source: TitleSource;
   provider?: string; // a provider's VOD stream: the provider's name
   servers: number[]; // where it plays from (#523): 0 = the main server
+  missing: number; // the provider no longer lists it (a series: so many episodes)
+  provider_off: boolean; // its provider is switched off: it does not play
+  updated_at: string; // when it last got something to watch
   no_match: boolean;
   files: number;
   bytes: number;
@@ -1140,7 +1152,7 @@ export interface TitlePlace { id: number; name: string; auto?: boolean }
 /** Where a title comes from: files on the servers (VOD OS), a remote library's URL, the XUI importer, or a provider's or a playlist's (M3U) VOD stream. */
 export type TitleSource = 'files' | 'remote' | 'xui' | 'provider' | 'm3u';
 
-export type TitleState = 'all' | 'library' | 'nomatch' | 'empty';
+export type TitleState = 'all' | 'missing' | 'nomatch' | 'empty';
 
 export interface TitleDetail {
   details: {
@@ -1149,8 +1161,6 @@ export interface TitleDetail {
   };
   library: { id: number; name: string; kind: 'movie' | 'series'; language: string };
   item_id: number;
-  folder: string; // the folder name for the title's files in a library folder ("Title (Year) {tmdb-N}")
-  targets: { node_id: number; node_name: string; root: string }[];
   place: { categories?: TitlePlace[]; bouquets?: TitlePlace[]; category_id?: number | null; stream?: TitleStream };
 }
 

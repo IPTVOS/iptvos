@@ -28,7 +28,7 @@ func TestPlanStreamMovies(t *testing.T) {
 	}
 	moves, films, kept := planStreamMovies(streams, nil, map[int64]bool{11: true}, map[int64]bool{12: true})
 	want := map[string]int{"adult": 1, "headers": 1, "link": 1, "disabled": 1, "categories": 2, "bouquet": 1, "backups": 1}
-	if films != 10 || len(moves["servers"]) != 1 || len(moves["direct"]) != 1 || len(kept) != len(want) {
+	if films != 10 || len(moves) != 2 || len(kept) != len(want) {
 		t.Fatalf("films %d kept %v moves %v", films, kept, moves)
 	}
 	for k, n := range want {
@@ -36,14 +36,14 @@ func TestPlanStreamMovies(t *testing.T) {
 			t.Fatalf("kept %v", kept)
 		}
 	}
-	m := moves["servers"][0]
+	m := moves[0]
 	if m.title.Key != "stream:1" || m.title.Title != "Quiet Valley" || m.title.Year != 2018 || m.title.Container != "mkv" || m.title.Poster != "https://img.example/1.jpg" || m.title.URL != streams[0].SourceURL {
 		t.Fatalf("title: %+v", m.title)
 	}
-	if d := moves["direct"][0]; d.title.Title != "Harbour Lights" || d.title.Container != "mp4" {
+	if d := moves[1]; d.title.Title != "Harbour Lights" || d.title.Container != "mp4" {
 		t.Fatalf("direct: %+v", d.title)
 	}
-	if moves, films, _ := planStreamMovies(streams, map[int64]bool{2: true}, nil, nil); films != 1 || len(moves["direct"]) != 1 || len(moves["servers"]) != 0 {
+	if moves, films, _ := planStreamMovies(streams, map[int64]bool{2: true}, nil, nil); films != 1 || len(moves) != 1 {
 		t.Fatalf("only the given ids: %d %v", films, moves)
 	}
 	if urlContainer("http://x.example/a/b.MKV?token=1") != "mkv" || urlContainer("http://x.example/play/123") != "" {

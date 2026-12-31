@@ -8,7 +8,7 @@ import { useConnections, useDashboard, useMyPlan, useEPGSources, useInbox, usePl
 import { HealthBanner } from './HealthWidgets';
 import { EngineHealth, useEngineDashboard } from './EngineDashboard';
 import { MostWatched } from './Ranking';
-import { Poster, resLabel } from './vod/VODPage';
+import { Poster, resLabel } from './vod/Poster';
 import { useAuth } from '../lib/auth';
 import { fmtDate } from '../lib/format';
 import { fmtRelative } from '../lib/format';

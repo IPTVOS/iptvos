@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Clapperboard, Eye, Library, Link2, MonitorPlay, Pencil, Plus, Sparkles, Trash2, Tv } from 'lucide-react';
+import { Clapperboard, Eye, Library, MonitorPlay, Pencil, Plus, Sparkles, Trash2, Tv } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
 import { fmtBytes } from '../../lib/format';
@@ -9,7 +9,7 @@ import {
 import type { VODLibrary, YearRange } from '../../lib/types';
 import {
   Alert, Badge, Button, Card, CardBody, CardHeader, FormModal, EmptyState, Field, Input, Menu, MultiSelect, PageHeader, Segmented, Select, Switch,
-  useConfirm, useToast,
+  cn, useConfirm, useToast,
 } from '../../components/ui';
 
 import { LANGUAGES } from '../../lib/languages';
@@ -51,7 +51,7 @@ function LibraryCard({ l, onEdit }: { l: VODLibrary; onEdit: () => void }) {
   return (
     <Card>
       <CardHeader
-        title={<span className="flex items-center gap-2">{l.kind === 'movie' ? <Clapperboard className="size-4 text-muted" /> : <Tv className="size-4 text-muted" />}{l.name}{remote && <Badge tone="info"><Link2 className="size-3" />{l.remote_mode === 'direct' ? t('admin.lib_remote_badge') : t('admin.lib_remote_mode_relay')}</Badge>}{!l.enabled && <Badge>{t('admin.disabled_flag')}</Badge>}</span>}
+        title={<span className="flex items-center gap-2">{l.kind === 'movie' ? <Clapperboard className="size-4 text-muted" /> : <Tv className="size-4 text-muted" />}{l.name}{!l.enabled && <Badge>{t('admin.disabled_flag')}</Badge>}</span>}
         description={`${l.kind === 'movie' ? t('admin.kind_movie') : t('admin.kind_series')} · ${LANGUAGES.find((x) => x[0] === l.language)?.[1] ?? l.language}${l.prefix ? ` · ${t('admin.prefix')} „${l.prefix}“` : ''}`}
         actions={canWrite && (
           <Menu label={t('admin.actions')} items={[
@@ -61,12 +61,12 @@ function LibraryCard({ l, onEdit }: { l: VODLibrary; onEdit: () => void }) {
           ]} />
         )} />
       <CardBody className="space-y-4">
-        <div className="grid grid-cols-3 gap-3 text-center">
-          <Link to={`/${l.kind === 'movie' ? 'movies' : 'series'}?library=${l.id}&state=library`} className="rounded-md bg-surface-2 p-2 hover:bg-surface-3">
+        <div className={cn('grid gap-3 text-center', l.bytes > 0 ? 'grid-cols-3' : 'grid-cols-2')}>
+          <Link to={`/${l.kind === 'movie' ? 'movies' : 'series'}?library=${l.id}`} className="rounded-md bg-surface-2 p-2 hover:bg-surface-3">
             <div className="text-lg font-semibold tabular">{l.items.toLocaleString()}</div><div className="text-xs text-muted">{l.kind === 'movie' ? t('admin.movies') : t('admin.series')}</div>
           </Link>
           <div className="rounded-md bg-surface-2 p-2"><div className="text-lg font-semibold tabular">{l.files.toLocaleString()}</div><div className="text-xs text-muted">{remote ? t('admin.lib_links') : t('admin.files')}</div></div>
-          {!remote && <div className="rounded-md bg-surface-2 p-2"><div className="text-lg font-semibold tabular">{fmtBytes(l.bytes)}</div><div className="text-xs text-muted">{t('admin.size')}</div></div>}
+          {l.bytes > 0 && <div className="rounded-md bg-surface-2 p-2"><div className="text-lg font-semibold tabular">{fmtBytes(l.bytes)}</div><div className="text-xs text-muted">{t('admin.size')}</div></div>}
         </div>
         {l.enabled && l.bouquet_ids.length === 0 && (
           <Alert tone="warning">
@@ -215,8 +215,6 @@ function LibraryDrawer({ library, onClose }: { library?: VODLibrary; onClose: ()
   const prefixOf = (lang: string) => lang.slice(0, 2).toUpperCase();
   const [name, setName] = useState(library?.name ?? '');
   const [kind, setKind] = useState<'movie' | 'series'>(library?.kind ?? 'movie');
-  const remote = !library || library.source === 'remote'; // a new library is remote: the stream servers' imports land there
-  const [remoteMode, setRemoteMode] = useState<'direct' | 'relay'>(library?.remote_mode === 'direct' ? 'direct' : library ? 'relay' : 'direct');
   const [language, setLanguage] = useState(library?.language ?? 'de-DE');
   const [prefix, setPrefix] = useState(library?.prefix ?? prefixOf(library?.language ?? 'de-DE'));
   // the prefix follows the language until it is edited by hand
@@ -230,7 +228,6 @@ function LibraryDrawer({ library, onClose }: { library?: VODLibrary; onClose: ()
     const body: LibraryInput = { name: name.trim(), language, prefix: prefix.trim(), enabled, bouquet_ids: bouquetIds,
       cat_mode: cat.mode, cat_smart: cat.smart, cat_years: cat.years.filter((y) => y.label.trim()), cat_prefix: cat.prefix, cat_genres: cat.genres, cat_min: cat.min };
     if (!library) { body.kind = kind; body.source = 'remote'; }
-    if (remote) body.remote_mode = remoteMode;
     await save.mutateAsync({ id: library?.id, body });
   };
   return (
@@ -241,14 +238,6 @@ function LibraryDrawer({ library, onClose }: { library?: VODLibrary; onClose: ()
           { value: 'movie', label: <><Clapperboard className="size-3.5" />{t('admin.kind_movie')}</> }, { value: 'series', label: <><Tv className="size-3.5" />{t('admin.kind_series')}</> },
         ]} /></fieldset>}
       </Field>
-      {remote && (
-        <Field label={t('admin.lib_remote_mode')} hint={t(`admin.lib_remote_mode_${remoteMode}_hint`)}>
-          {(id) => <Select id={id} value={remoteMode} onChange={(e) => setRemoteMode(e.target.value as 'direct' | 'relay')}>
-            <option value="direct">{t('admin.lib_remote_mode_direct')}</option>
-            <option value="relay">{t('admin.lib_remote_mode_relay')}</option>
-          </Select>}
-        </Field>
-      )}
       <div className="grid grid-cols-2 gap-4">
         <Field label={t('admin.metadata_language')}>
           {(id) => <Select id={id} value={language} onChange={(e) => changeLanguage(e.target.value)}>{LANGUAGES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</Select>}

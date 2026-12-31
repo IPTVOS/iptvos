@@ -89,11 +89,9 @@ function CatalogImport({ backup, analysis, onImported }: { backup: Uploaded; ana
   const [only, setOnly] = useState<XuiStartMode>('');
   const [ids, setIds] = useState<XuiImportInput['ids']>('keep_free');
   const [chosen, setChosen] = useState<XuiPart[]>(parts);
-  const [vodMode, setVodMode] = useState<XuiImportInput['vod_mode']>('direct');
   const moving = (key: string) => { const s = analysis.sections.find((x) => x.key === key); return s ? s.ready + s.partial : 0; };
   const withLive = chosen.includes('live');
   const withCatalog = withLive || chosen.includes('movies') || chosen.includes('series');
-  const withTitles = chosen.includes('movies') || chosen.includes('series');
   const [phase, setPhase] = useState<ImportPhase>('');
   const run = useXuiImport(setPhase);
   const [result, setResult] = useState<XuiImportResult | null>(null);
@@ -112,7 +110,7 @@ function CatalogImport({ backup, analysis, onImported }: { backup: Uploaded; ana
   const go = async (dry: boolean) => {
     if (!dry && !(await confirm({ title: t('admin.xui_import_confirm_title'), description: t('admin.xui_import_confirm'), confirmLabel: t('admin.xui_import_run'), cancelLabel: t('admin.cancel') }))) return;
     setResult(null);
-    run.mutate({ id: backup.id, name: backup.name, dry_run: dry, engine_servers: engineServers.length ? engineMap : {}, only, ids, parts: chosen, vod_mode: vodMode }, { onSuccess: (r) => { setResult(r); if (!r.dry_run) onImported(); } });
+    run.mutate({ id: backup.id, name: backup.name, dry_run: dry, engine_servers: engineServers.length ? engineMap : {}, only, ids, parts: chosen }, { onSuccess: (r) => { setResult(r); if (!r.dry_run) onImported(); } });
   };
 
   return (
@@ -176,18 +174,6 @@ function CatalogImport({ backup, analysis, onImported }: { backup: Uploaded; ana
             )}
           </Field>
         </div>}
-        {withTitles && (
-          <div className="grid gap-4 md:grid-cols-3">
-            <Field label={t('admin.xui_opt_vod_mode')} hint={t(`admin.xui_opt_vod_mode_${vodMode}_hint`)}>
-              {(fid) => (
-                <Select id={fid} value={vodMode} disabled={run.isPending} onChange={(e) => { setVodMode(e.target.value as XuiImportInput['vod_mode']); setResult(null); }}>
-                  <option value="direct">{t('admin.xui_opt_vod_mode_direct')}</option>
-                  <option value="relay">{t('admin.xui_opt_vod_mode_relay')}</option>
-                </Select>
-              )}
-            </Field>
-          </div>
-        )}
         <div className="flex flex-wrap items-center gap-3">
           <Button icon={<FlaskConical />} onClick={() => void go(true)} disabled={run.isPending}>{t('admin.xui_dry_run')}</Button>
           <Button variant="primary" icon={<Import />} onClick={() => void go(false)} disabled={run.isPending}>{t('admin.xui_import_run')}</Button>

@@ -6,7 +6,7 @@ import { useI18n } from '../lib/i18n';
 import { CatalogTerms } from './CatalogTerms';
 import { useCategories, useCategoryTitles, useDeleteCategories, useDeleteCategory, useReorderCategories, useSaveCategory, useSearchTitles, useSetCategoryTitles } from '../lib/queries';
 import type { Category, LibraryTitle } from '../lib/types';
-import { Poster } from './vod/VODPage';
+import { Poster } from './vod/Poster';
 import { BulkDeleteBar } from './BulkDeleteBar';
 import { LANGUAGES } from '../lib/languages';
 import {
