@@ -3402,6 +3402,8 @@
   "admin.pauto_check": "Check now",
   "admin.pauto_never": "Not checked yet.",
   "admin.pauto_last_none": "Checked {time}: nothing new.",
+  "admin.pauto_last_checked": "Checked {time}: nothing added.",
+  "admin.pauto_similar": "New but not added, because a title with the same name or guide ID is already there: {n}. Import them yourself if you want them.",
   "admin.pauto_last_added": "Added {time}: {channels} channels, {movies} movies, {episodes} episodes.",
   "admin.pauto_failed": "The last check failed {time}: {error}. It is tried again every hour.",
   "admin.pauto_waiting": "{n} new entries are waiting for you",

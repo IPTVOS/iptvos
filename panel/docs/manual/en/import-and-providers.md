@@ -259,9 +259,13 @@ and episodes that are new in the playlist and adds them.
   catch-up and title sync. If you moved or renamed the category, that counts.
 - Only entries that appear after you turned it on are added. What you leave out
   of an import or delete later does not come back.
+- A new entry whose name or guide ID a channel or film already has, such as
+  another quality of the same channel, is not added. The card says how many there
+  were; import them yourself if you want them.
 - **Ask me above** (default 200): if more entries are new at once, none is
   added. The card shows how many are waiting: **Add all …** adds them, **Leave
-  them out** drops them for good. You also get a notification.
+  them out** drops them for good. Entries that came after the question are looked at
+  in the next check. You also get a notification.
 - **New groups in the playlist** lists groups you have not imported yet. Import
   a group once and its new entries are added from then on.
 - Nothing is ever removed automatically. Channels whose entry is gone are listed

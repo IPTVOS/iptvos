@@ -74,8 +74,11 @@ export function AutoAddCard({ provider: p }: { provider: Provider }) {
         {p.auto_add && r?.error && <Alert tone="danger">{t('admin.pauto_failed', { time: fmtRelative(r.at, lang), error: r.error })}</Alert>}
         {p.auto_add && !(r && (r.waiting > 0 || r.error)) && (
           <p className="text-[13px] text-text-2 [overflow-wrap:anywhere]">
-            {!r ? t('admin.pauto_never') : added === 0 ? t('admin.pauto_last_none', { time: fmtRelative(r.at, lang) }) : <>{lastAdded(r)} {names}</>}
+            {!r ? t('admin.pauto_never') : added === 0 ? t(r.similar ? 'admin.pauto_last_checked' : 'admin.pauto_last_none', { time: fmtRelative(r.at, lang) }) : <>{lastAdded(r)} {names}</>}
           </p>
+        )}
+        {p.auto_add && r && !!r.similar && (
+          <p className="text-[13px] text-text-2">{t('admin.pauto_similar', { n: n(r.similar) })}</p>
         )}
         {p.auto_add && r && r.new_groups.length > 0 && (
           <div>

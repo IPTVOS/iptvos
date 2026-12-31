@@ -17,6 +17,8 @@ type ProviderAutoResult struct {
 	Waiting int `json:"waiting"`
 	// Names of the entries added, or of those waiting (the first ones).
 	Names []string `json:"names"`
+	// Similar: new entries not added, a channel or film of that name or guide id is there.
+	Similar int `json:"similar"`
 	// NewGroups: groups of the playlist nothing was imported from yet, new since
 	// the additions are on. They are only named.
 	NewGroups []ProviderAutoGroup `json:"new_groups"`
@@ -44,31 +46,39 @@ func (s *Store) SaveProviderAutoResult(ctx context.Context, id int64, res *Provi
 	return mapErr(err)
 }
 
-// ProviderKnownEntries are the hashes of the entries that are not new; ok
-// false: never recorded.
-func (s *Store) ProviderKnownEntries(ctx context.Context, id int64) (known map[uint64]bool, ok bool, err error) {
-	var raw []byte
-	if err := s.pool.QueryRow(ctx, `SELECT hashes FROM provider_known_entries WHERE provider_id = $1`, id).Scan(&raw); err != nil {
+// ProviderKnownEntries are the hashes of the entries that are not new, and of
+// the new ones waiting for a person's answer; ok false: never recorded.
+func (s *Store) ProviderKnownEntries(ctx context.Context, id int64) (known, waiting map[uint64]bool, ok bool, err error) {
+	var k, w []byte
+	if err := s.pool.QueryRow(ctx, `SELECT hashes, waiting FROM provider_known_entries WHERE provider_id = $1`, id).Scan(&k, &w); err != nil {
 		if mapErr(err) == ErrNotFound {
-			return nil, false, nil
+			return nil, nil, false, nil
 		}
-		return nil, false, err
+		return nil, nil, false, err
 	}
-	known = make(map[uint64]bool, len(raw)/8)
+	return readHashes(k), readHashes(w), true, nil
+}
+
+func readHashes(raw []byte) map[uint64]bool {
+	out := make(map[uint64]bool, len(raw)/8)
 	for ; len(raw) >= 8; raw = raw[8:] {
-		known[binary.BigEndian.Uint64(raw)] = true
+		out[binary.BigEndian.Uint64(raw)] = true
 	}
-	return known, true, nil
+	return out
+}
+
+func writeHashes(m map[uint64]bool) []byte {
+	raw := make([]byte, 0, 8*len(m))
+	for h := range m {
+		raw = binary.BigEndian.AppendUint64(raw, h)
+	}
+	return raw
 }
 
 // SaveProviderKnownEntries replaces them.
-func (s *Store) SaveProviderKnownEntries(ctx context.Context, id int64, known map[uint64]bool) error {
-	raw := make([]byte, 0, 8*len(known))
-	for h := range known {
-		raw = binary.BigEndian.AppendUint64(raw, h)
-	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO provider_known_entries (provider_id, hashes) VALUES ($1, $2)
-		ON CONFLICT (provider_id) DO UPDATE SET hashes = EXCLUDED.hashes, updated_at = now()`, id, raw)
+func (s *Store) SaveProviderKnownEntries(ctx context.Context, id int64, known, waiting map[uint64]bool) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO provider_known_entries (provider_id, hashes, waiting) VALUES ($1, $2, $3)
+		ON CONFLICT (provider_id) DO UPDATE SET hashes = EXCLUDED.hashes, waiting = EXCLUDED.waiting, updated_at = now()`, id, writeHashes(known), writeHashes(waiting))
 	return mapErr(err)
 }
 

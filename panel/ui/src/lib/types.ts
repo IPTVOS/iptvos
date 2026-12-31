@@ -592,7 +592,7 @@ export interface Provider {
   auto_add_result: ProviderAutoResult | null; // the last run
 }
 export interface ProviderAutoResult {
-  at: string; channels: number; movies: number; episodes: number; waiting: number; names: string[];
+  at: string; channels: number; movies: number; episodes: number; waiting: number; similar?: number; names: string[];
   new_groups: { name: string; type: 'live' | 'vod'; count: number }[]; error: string;
 }
 

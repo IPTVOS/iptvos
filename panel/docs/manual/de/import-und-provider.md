@@ -268,9 +268,13 @@ Kanälen, Filmen und Folgen in der Playlist und fügt sie hinzu.
   Titelabgleich. Hast du die Kategorie geändert oder umbenannt, gilt das.
 - Hinzugefügt wird nur, was nach dem Einschalten dazukommt. Was du beim Import
   weglässt oder später löschst, kommt nicht zurück.
+- Ein neuer Eintrag, dessen Namen oder EPG-ID schon ein Kanal oder Film hat, etwa
+  eine andere Qualität desselben Kanals, wird nicht hinzugefügt. Die Karte nennt
+  die Anzahl; importiere sie selbst, wenn du sie willst.
 - **Nachfragen ab mehr als** (Standard 200): Sind auf einmal mehr Einträge neu,
   wird keiner hinzugefügt. Die Karte zeigt, wie viele warten: **Alle …
-  hinzufügen** übernimmt sie, **Weglassen** verwirft sie dauerhaft. Du bekommst
+  hinzufügen** übernimmt sie, **Weglassen** verwirft sie dauerhaft. Was nach der
+  Frage dazukam, kommt bei der nächsten Prüfung dran. Du bekommst
   auch eine Benachrichtigung.
 - **Neue Gruppen in der Playlist** nennt Gruppen, aus denen du noch nichts
   importiert hast. Importiere eine Gruppe einmal, danach werden auch ihre neuen

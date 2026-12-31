@@ -1237,6 +1237,7 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 	entries := src.Entries
 	var pid *int64
 	if prov != nil {
+		defer h.lockProvider(prov.ID)()
 		pid = &prov.ID
 	}
 	importPhase(ctx, phaseReview)

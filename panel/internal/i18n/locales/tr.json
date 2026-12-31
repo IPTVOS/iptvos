@@ -3402,6 +3402,8 @@
   "admin.pauto_check": "Şimdi denetle",
   "admin.pauto_never": "Henüz denetlenmedi.",
   "admin.pauto_last_none": "{time} denetlendi: yeni kayıt yok.",
+  "admin.pauto_last_checked": "{time} denetlendi: kayıt eklenmedi.",
+  "admin.pauto_similar": "Yeni olduğu hâlde eklenmeyen, çünkü aynı adla ya da aynı EPG kimliğiyle bir başlık zaten var: {n}. İstersen kendin içe aktarabilirsin.",
   "admin.pauto_last_added": "{time} eklendi: {channels} kanal, {movies} film, {episodes} bölüm.",
   "admin.pauto_failed": "Son denetim {time} başarısız oldu: {error}. Her saat yeniden denenir.",
   "admin.pauto_waiting": "{n} yeni kayıt kararını bekliyor",

@@ -3402,6 +3402,8 @@
   "admin.pauto_check": "Jetzt prüfen",
   "admin.pauto_never": "Noch nicht geprüft.",
   "admin.pauto_last_none": "Geprüft {time}: nichts Neues.",
+  "admin.pauto_last_checked": "Geprüft {time}: nichts hinzugefügt.",
+  "admin.pauto_similar": "Neu, aber nicht hinzugefügt, weil es schon einen Titel mit demselben Namen oder derselben EPG-ID gibt: {n}. Importiere sie selbst, wenn du sie willst.",
   "admin.pauto_last_added": "Hinzugefügt {time}: {channels} Kanäle, {movies} Filme, {episodes} Folgen.",
   "admin.pauto_failed": "Die letzte Prüfung ist {time} fehlgeschlagen: {error}. Sie wird stündlich wiederholt.",
   "admin.pauto_waiting": "{n} neue Einträge warten auf dich",

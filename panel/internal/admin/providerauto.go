@@ -7,10 +7,12 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -58,8 +60,9 @@ func (h *Handler) RunProviderAutoAdd(ctx context.Context) {
 			continue
 		}
 		for i := range list {
-			if autoAddDue(&list[i], time.Now()) {
-				_, _ = h.autoAdd(ctx, &list[i], false) // the error is in its result
+			p, err := h.st.ProviderByID(ctx, list[i].ID) // the one before may have taken long
+			if err == nil && autoAddDue(p, time.Now()) {
+				_, _ = h.autoAdd(ctx, p, false) // the error is in its result
 			}
 		}
 	}
@@ -115,24 +118,31 @@ func (h *Handler) startAutoAdd(ctx context.Context, id int64) error {
 			k := entryHashes(e.Key, e.Name, e.Group)
 			known[k[0]], known[k[1]] = true, true
 		}
-		if err := h.st.SaveProviderKnownEntries(ctx, id, known); err != nil {
+		if err := h.st.SaveProviderKnownEntries(ctx, id, known, nil); err != nil {
 			return err
 		}
 	}
 	return h.st.SaveProviderAutoResult(ctx, id, nil)
 }
 
-// markKnown: these entries were offered to a person, who chose.
+// lockProvider keeps the additions of a provider and a manual import from it
+// apart: a run in the middle of an import would add what it leaves out.
+func (h *Handler) lockProvider(id int64) (unlock func()) {
+	l, _ := h.providerLocks.LoadOrStore(id, &sync.Mutex{})
+	mu := l.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+// markKnown: these entries were offered to a person, who chose. The provider is locked.
 func (h *Handler) markKnown(ctx context.Context, p *store.Provider, entries []store.ImportEntry) {
 	if !p.AutoAdd {
 		return
 	}
-	h.autoAddMu.Lock()
-	defer h.autoAddMu.Unlock()
-	known, ok, err := h.st.ProviderKnownEntries(ctx, p.ID)
+	known, waiting, ok, err := h.st.ProviderKnownEntries(ctx, p.ID)
 	if err == nil && ok {
 		addKnown(known, entries)
-		err = h.st.SaveProviderKnownEntries(ctx, p.ID, known)
+		err = h.st.SaveProviderKnownEntries(ctx, p.ID, known, waiting)
 	}
 	if err != nil {
 		h.log.Warn("log.provider_auto_failed", "provider", p.Name, "error", err.Error())
@@ -233,12 +243,17 @@ func (t *importTarget) takes(e *store.ImportEntry) bool {
 func (h *Handler) autoAdd(ctx context.Context, p *store.Provider, approved bool) (*store.ProviderAutoResult, error) {
 	h.autoAddMu.Lock()
 	defer h.autoAddMu.Unlock()
+	defer h.lockProvider(p.ID)()
+	p, err := h.st.ProviderByID(ctx, p.ID) // as it is now: an import may have kept us waiting
+	if err != nil {
+		return nil, err
+	}
 	last := p.AutoAddResult
 	if last == nil {
 		last = &store.ProviderAutoResult{}
 	}
 	res := &store.ProviderAutoResult{Names: []string{}, NewGroups: []store.ProviderAutoGroup{}}
-	err := h.autoAddRun(ctx, p, approved, last, res)
+	err = h.autoAddRun(ctx, p, approved, last, res)
 	if ctx.Err() != nil {
 		return nil, ctx.Err() // the panel stops: the next start looks again
 	}
@@ -264,16 +279,18 @@ func (h *Handler) autoAddRun(ctx context.Context, p *store.Provider, approved bo
 		return err
 	}
 	entries := pl.Entries
-	known, ok, err := h.st.ProviderKnownEntries(ctx, p.ID)
+	known, waiting, ok, err := h.st.ProviderKnownEntries(ctx, p.ID)
 	if err != nil {
 		return err
 	}
+	// Entries that are gone stay known: a short list, sent for a day by mistake,
+	// must not make everything left out new again.
 	remember := func() error {
-		if known == nil || len(known) > 4*len(entries)+20000 { // years of gone entries
+		if known == nil {
 			known = make(map[uint64]bool, 2*len(entries))
 		}
 		addKnown(known, entries)
-		return h.st.SaveProviderKnownEntries(ctx, p.ID, known)
+		return h.st.SaveProviderKnownEntries(ctx, p.ID, known, nil)
 	}
 	if !ok {
 		return remember() // the first look
@@ -315,8 +332,13 @@ func (h *Handler) autoAddRun(ctx context.Context, p *store.Provider, approved bo
 			old[k] = old[k] || seen
 			continue
 		}
-		if !seen && matches[i] == nil && !have[e.URL] && t.takes(e) && store.ValidSourceURL(e.URL) {
+		if seen || have[e.URL] || !t.takes(e) || !store.ValidSourceURL(e.URL) {
+			continue
+		}
+		if m := matches[i]; m == nil {
 			fresh = append(fresh, *e)
+		} else if m.By == "tvg" || m.By == "name" {
+			res.Similar++
 		}
 	}
 	for k, n := range count {
@@ -328,10 +350,28 @@ func (h *Handler) autoAddRun(ctx context.Context, p *store.Provider, approved bo
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Type, b.Type))
 	})
 	res.NewGroups = res.NewGroups[:min(len(res.NewGroups), autoAddGroup)]
-	if len(fresh) > p.AutoAddLimit && !approved {
+	if approved && len(waiting) > 0 { // the answer is about those shown; what came since stays new
+		var since []store.ImportEntry
+		fresh = slices.DeleteFunc(fresh, func(e store.ImportEntry) bool {
+			if isKnown(waiting, &e) {
+				return false
+			}
+			since = append(since, e)
+			return true
+		})
+		if len(since) > 0 {
+			later := map[string]bool{}
+			for i := range since {
+				later[since[i].URL] = true
+			}
+			entries = slices.DeleteFunc(slices.Clone(entries), func(e store.ImportEntry) bool { return later[e.URL] })
+		}
+	} else if len(fresh) > p.AutoAddLimit {
 		res.Waiting = len(fresh)
 		res.Names = entryNames(fresh)
-		return nil // not remembered: they are still new for the answer
+		waiting = make(map[uint64]bool, 2*len(fresh))
+		addKnown(waiting, fresh)
+		return h.st.SaveProviderKnownEntries(ctx, p.ID, known, waiting) // still new, for the answer
 	}
 	if len(fresh) == 0 {
 		return remember()
@@ -448,11 +488,19 @@ func (h *Handler) skipAutoAdd(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	pl, ok := h.playlistOrFail(w, r, p, false)
-	if !ok {
+	defer h.lockProvider(p.ID)()
+	known, waiting, ok, err := h.st.ProviderKnownEntries(r.Context(), p.ID)
+	if err == nil && ok { // those shown, not what came since
+		maps.Copy(known, waiting)
+		err = h.st.SaveProviderKnownEntries(r.Context(), p.ID, known, nil)
+	}
+	if err == nil {
+		p, err = h.st.ProviderByID(r.Context(), p.ID)
+	}
+	if err != nil {
+		h.fail(w, r, err)
 		return
 	}
-	h.markKnown(r.Context(), p, pl.Entries)
 	res := p.AutoAddResult
 	if res == nil {
 		res = &store.ProviderAutoResult{NewGroups: []store.ProviderAutoGroup{}}
