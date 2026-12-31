@@ -1,0 +1,131 @@
+package account
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+
+	"github.com/IPTVOS/iptvos/panel/internal/auth"
+	"github.com/IPTVOS/iptvos/panel/internal/cache"
+	"github.com/IPTVOS/iptvos/panel/internal/config"
+	"github.com/IPTVOS/iptvos/panel/internal/db"
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/settings"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/words"
+	"github.com/IPTVOS/iptvos/panel/internal/xtream"
+)
+
+type endedLines []int64
+
+func (e *endedLines) EndLine(line int64) { *e = append(*e, line) }
+
+// selfPanel is a customer area with one line signed in by its login
+// (IPTVOS_TEST_DATABASE_URL).
+type selfPanel struct {
+	*testing.T
+	h      *Handler
+	mux    *http.ServeMux
+	c      *cache.Cache
+	u      *store.User
+	ended  endedLines
+	cookie *http.Cookie
+}
+
+func newSelfPanel(t *testing.T) *selfPanel {
+	t.Helper()
+	dbURL := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: dbURL, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(pool)
+	log := i18n.NewLogger(b, "en", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c, err := cache.New(ctx, cache.Options{Addr: miniredis.RunT(t).Addr(), UserTTL: time.Minute, ConnWindow: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := settings.New(st)
+	if err := set.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cfg, as := &config.Config{SecretKey: "0123456789abcdef0123456789abcdef"}, auth.NewService(st, c)
+	p := &selfPanel{T: t, c: c, mux: http.NewServeMux()}
+	p.h = New(xtream.New(cfg, b, log, as, st, c, set, nil, nil), cfg, b, log, as, st, c, set)
+	p.h.SetStreamEngine(&p.ended)
+	p.h.Register(p.mux)
+	hash, err := auth.HashPassword("first-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.u, err = st.CreateUser(ctx, store.NewUser{Username: "self" + words.Digits(9), PasswordHash: hash, Status: "active", MaxConnections: 2}, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = st.DeleteUser(context.Background(), p.u.ID) })
+	if w := p.do("POST", "/api/account/login", `{"username":"`+p.u.Username+`","password":"first-password"}`); w.Code != http.StatusOK {
+		t.Fatalf("sign-in: %d %s", w.Code, w.Body)
+	}
+	return p
+}
+
+// do sends a request as the page does and keeps the cookie it is given.
+func (p *selfPanel) do(method, path, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Header.Set("X-Requested-With", "iptvos")
+	if p.cookie != nil {
+		r.AddCookie(p.cookie)
+	}
+	w := httptest.NewRecorder()
+	p.mux.ServeHTTP(w, r)
+	for _, c := range w.Result().Cookies() {
+		p.cookie = c
+	}
+	return w
+}
+
+func (p *selfPanel) line(action string) string {
+	return "/api/account/lines/" + strconv.FormatInt(p.u.ID, 10) + action
+}
+
+// Disconnect all devices ends the line's sessions on the stream servers and
+// the titles the panel passes on, and nobody else's.
+func TestSelfDisconnectEndsSessions(t *testing.T) {
+	p := newSelfPanel(t)
+	ctx := context.Background()
+	mine, other := cache.VODSession{Tag: "mine", UserID: p.u.ID, IP: "198.51.100.4", ItemID: 1}, cache.VODSession{Tag: "other", UserID: p.u.ID + 1, IP: "198.51.100.5", ItemID: 1}
+	for _, s := range []cache.VODSession{mine, other} {
+		if err := p.c.StartVODSession(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w := p.do("POST", p.line("/disconnect"), ``); w.Code != http.StatusNoContent {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if len(p.ended) != 1 || p.ended[0] != p.u.ID {
+		t.Errorf("ended on the stream servers: %v, want line %d", p.ended, p.u.ID)
+	}
+	if ended, err := p.c.VODEnded(ctx, []string{"mine", "other"}); err != nil || !ended["mine"] || ended["other"] {
+		t.Errorf("ended titles: %v %v", ended, err)
+	}
+}
