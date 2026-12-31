@@ -221,7 +221,8 @@ func (s *Store) DeletePackage(ctx context.Context, id int) error {
 // setPackageShop stores the shop presentation of a package (nil = unchanged;
 // category 0 = none).
 func setPackageShop(ctx context.Context, tx pgx.Tx, id int, in PackageInput) error {
-	if in.ShopCategoryID == nil && in.Featured == nil && in.Features == nil && in.ExtraConnCents == nil && in.ExtraConnMax == nil && in.Translations == nil {
+	if in.ShopCategoryID == nil && in.Featured == nil && in.Features == nil && in.ExtraConnCents == nil && in.ExtraConnMax == nil && in.Translations == nil &&
+		in.Badge == nil && in.Tagline == nil && in.CompareCents == nil && in.FirstOnly == nil && in.RenewOnly == nil {
 		return nil
 	}
 	_, err := tx.Exec(ctx, `UPDATE packages SET
