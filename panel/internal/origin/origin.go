@@ -270,6 +270,9 @@ func (s *Service) Leaks(ctx context.Context) []Finding {
 	}
 	if anyCF && !v.CFMode {
 		out = append(out, Finding{Key: "cf_mode_off", Level: "warn"})
+		if v.LinksBound() { // links handed out through Cloudflare are not bound (xtream/linkguard.go)
+			out = append(out, Finding{Key: "bind_without_cf_mode", Level: "warn"})
+		}
 	}
 	if v.CFMode && !anyCF {
 		out = append(out, Finding{Key: "cf_mode_unused", Level: "info"})

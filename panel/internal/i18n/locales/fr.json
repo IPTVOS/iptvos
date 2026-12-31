@@ -4617,6 +4617,7 @@
   "admin.or_leak_delivery_on_main": "Le domaine de diffusion {host} est sur le serveur principal : les spectateurs voient son adresse. Déplacez les domaines de diffusion vers les répartiteurs de charge.",
   "admin.or_leak_streams_on_main": "{count} chaînes en direct ont le serveur principal dans leur liste de serveurs : des spectateurs peuvent y être envoyés et voient alors son adresse. Ne leur donnez que des répartiteurs de charge.",
   "admin.or_leak_cf_mode_off": "Des domaines passent par Cloudflare mais le mode Cloudflare est désactivé : tous les visiteurs ressemblent à Cloudflare (bannissements et limites touchent les mauvaises adresses).",
+  "admin.or_leak_bind_without_cf_mode": "Les liens des playlists doivent être liés à l'adresse du spectateur, mais ceux des playlists chargées via Cloudflare ne le sont pas : sans le mode Cloudflare, le panel ne voit pas cette adresse. Activez le mode Cloudflare.",
   "admin.or_leak_cf_mode_unused": "Le mode Cloudflare est activé, mais aucun domaine ne passe encore par Cloudflare.",
   "admin.or_leak_token_not_bound": "Les liens des playlists ne sont pas liés à l'adresse du spectateur : une playlist transmise se lit aussi sur une autre connexion.",
   "admin.or_what_panel": "panel",

@@ -4617,6 +4617,7 @@
   "admin.or_leak_delivery_on_main": "El dominio de entrega {host} está en el servidor principal: los espectadores ven su dirección. Mueva los dominios de entrega a los balanceadores de carga.",
   "admin.or_leak_streams_on_main": "{count} canales en directo tienen el servidor principal en su lista de servidores: se puede enviar espectadores a él y entonces ven su dirección. Asígneles solo balanceadores de carga.",
   "admin.or_leak_cf_mode_off": "Hay dominios que pasan por Cloudflare, pero el modo Cloudflare está desactivado: todos los visitantes parecen Cloudflare (los bloqueos y límites afectan a direcciones equivocadas).",
+  "admin.or_leak_bind_without_cf_mode": "Los enlaces de la lista deben estar vinculados a la dirección del espectador, pero los de las listas cargadas a través de Cloudflare no lo están: sin el modo Cloudflare, el panel no ve esa dirección. Active el modo Cloudflare.",
   "admin.or_leak_cf_mode_unused": "El modo Cloudflare está activado, pero aún ningún dominio pasa por Cloudflare.",
   "admin.or_leak_token_not_bound": "Los enlaces de las listas no están vinculados a la dirección del espectador: una lista compartida también se reproduce en otra conexión.",
   "admin.or_what_panel": "panel",

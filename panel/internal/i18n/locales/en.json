@@ -4617,6 +4617,7 @@
   "admin.or_leak_delivery_on_main": "Delivery domain {host} is on the main server: viewers see its address. Move delivery domains to load balancers.",
   "admin.or_leak_streams_on_main": "{count} live channels have the main server in their server list: viewers can be sent to it and then see its address. Give them only load balancers.",
   "admin.or_leak_cf_mode_off": "Domains run through Cloudflare but the Cloudflare mode is off: all visitors look like Cloudflare (bans and limits hit the wrong addresses).",
+  "admin.or_leak_bind_without_cf_mode": "Playlist links should be bound to the viewer's address, but playlists loaded through Cloudflare are not: without Cloudflare mode the panel does not see that address. Switch on Cloudflare mode.",
   "admin.or_leak_cf_mode_unused": "The Cloudflare mode is on, but no domain runs through Cloudflare yet.",
   "admin.or_leak_token_not_bound": "Playlist links are not bound to the viewer's address: a playlist that was passed on plays at another connection.",
   "admin.or_what_panel": "panel",

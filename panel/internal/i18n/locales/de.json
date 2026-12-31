@@ -4617,6 +4617,7 @@
   "admin.or_leak_delivery_on_main": "Auslieferungs-Domain {host} liegt auf dem Hauptserver: Zuschauer sehen seine Adresse. Verschiebe Auslieferungs-Domains auf Load Balancer.",
   "admin.or_leak_streams_on_main": "{count} Live-Kanäle haben den Hauptserver in ihrer Serverliste: Zuschauer können zu ihm geschickt werden und sehen dann seine Adresse. Gib ihnen nur Load Balancer.",
   "admin.or_leak_cf_mode_off": "Domains laufen über Cloudflare, aber der Cloudflare-Modus ist aus: Alle Besucher sehen wie Cloudflare aus (Sperren und Limits treffen die falschen Adressen).",
+  "admin.or_leak_bind_without_cf_mode": "Playlist-Links sollen an die Adresse des Zuschauers gebunden sein, über Cloudflare geladene Playlists sind es aber nicht: Ohne Cloudflare-Modus sieht das Panel diese Adresse nicht. Schalte den Cloudflare-Modus ein.",
   "admin.or_leak_cf_mode_unused": "Der Cloudflare-Modus ist an, aber noch keine Domain läuft über Cloudflare.",
   "admin.or_leak_token_not_bound": "Playlist-Links sind nicht an die Adresse des Zuschauers gebunden: Eine weitergegebene Playlist spielt auch an einem anderen Anschluss.",
   "admin.or_what_panel": "Panel",

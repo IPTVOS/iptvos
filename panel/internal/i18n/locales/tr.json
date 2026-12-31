@@ -4617,6 +4617,7 @@
   "admin.or_leak_delivery_on_main": "Dağıtım alan adı {host} ana sunucuda: izleyiciler adresini görür. Dağıtım alan adlarını yük dengeleyicilere taşıyın.",
   "admin.or_leak_streams_on_main": "{count} canlı kanalın sunucu listesinde ana sunucu var: izleyiciler ona yönlendirilebilir ve adresini görür. Bu kanallara yalnızca yük dengeleyici verin.",
   "admin.or_leak_cf_mode_off": "Alan adları Cloudflare üzerinden çalışıyor ama Cloudflare modu kapalı: tüm ziyaretçiler Cloudflare gibi görünür (yasaklar ve sınırlar yanlış adreslere uygulanır).",
+  "admin.or_leak_bind_without_cf_mode": "Liste bağlantılarının izleyicinin adresine bağlanması açık, ancak Cloudflare üzerinden yüklenen listelerde etkisi yok: Cloudflare modu kapalıyken panel bu adresi görmez. Cloudflare modunu açın.",
   "admin.or_leak_cf_mode_unused": "Cloudflare modu açık, ancak henüz hiçbir alan adı Cloudflare üzerinden çalışmıyor.",
   "admin.or_leak_token_not_bound": "Liste bağlantıları izleyicinin adresine bağlı değil: başkasına verilen bir liste başka bir bağlantıda da oynar.",
   "admin.or_what_panel": "panel",
