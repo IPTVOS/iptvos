@@ -757,8 +757,11 @@ it (`vod_files.server_ids`):
   playlists replaced by a sealed link that is good for that title only.
 - Refused: addresses in private networks (unless `ALLOW_PRIVATE_SOURCES`), redirects with a login, and answers that are
   pages or JSON.
-- The line's limit counts the sessions of all servers and the titles Main passes on from other addresses. Titles do not
-  take a slot of the provider's account pool.
+- The line's limit counts the sessions of all servers and the titles Main passes on from other addresses. A title of
+  a provider with an enforced limit takes a slot of its account pool while it is read (`streamlink/pooltitles.go`):
+  the slot comes with the answer to `vod-source` (holder `vod/<provider>/<session>`), is in the server's report, and goes
+  back 10 seconds after the last request. A viewer's new session of the same title takes the place of the old one. No
+  free connection: 503, as for a channel.
 
 A session of a file that had no request for a minute (the film is paused) is no connection of the line any more, but the
 server takes it up again for 4 hours (`access.ParkFor`) when the player goes on; Main then counts the line again.
