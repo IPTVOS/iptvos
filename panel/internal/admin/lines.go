@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
@@ -1283,7 +1284,7 @@ func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
 		h.badRequest(w, r, "translations: too long")
 		return
 	}
-	if (in.Badge != nil && len(*in.Badge) > 40) || (in.Tagline != nil && len(*in.Tagline) > 160) || (in.CompareCents != nil && (*in.CompareCents < 0 || *in.CompareCents > 1_000_000)) {
+	if (in.Badge != nil && utf8.RuneCountInString(*in.Badge) > 40) || (in.Tagline != nil && utf8.RuneCountInString(*in.Tagline) > 160) || (in.CompareCents != nil && (*in.CompareCents < 0 || *in.CompareCents > 1_000_000)) {
 		h.badRequest(w, r, "badge: at most 40 characters, tagline 160, compare price 0-10000")
 		return
 	}
@@ -1291,7 +1292,7 @@ func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
 		h.badRequest(w, r, "a package is for first orders or for renewals, not both")
 		return
 	}
-	if in.Features != nil && len(*in.Features) > 2000 {
+	if in.Features != nil && utf8.RuneCountInString(*in.Features) > 2000 {
 		h.badRequest(w, r, "features: max 2000 characters")
 		return
 	}

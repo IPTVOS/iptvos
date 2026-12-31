@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
@@ -190,7 +191,7 @@ func (s *Service) savePackOf(w http.ResponseWriter, r *http.Request, owner *int6
 	}
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
-		if n == "" || len(n) > 100 {
+		if n == "" || utf8.RuneCountInString(n) > 100 {
 			s.bad(w, r, "name is required (max 100 characters)")
 			return
 		}

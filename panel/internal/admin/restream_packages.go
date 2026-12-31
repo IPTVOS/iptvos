@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/billing"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -52,7 +53,7 @@ func (h *Handler) saveRestreamPackage(w http.ResponseWriter, r *http.Request, id
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	switch {
-	case in.Name == "" || len(in.Name) > 100:
+	case in.Name == "" || utf8.RuneCountInString(in.Name) > 100:
 		h.badRequest(w, r, "name is required (max 100 characters)")
 		return
 	case in.MaxConnections < 1 || in.MaxConnections > 100000:
@@ -70,7 +71,7 @@ func (h *Handler) saveRestreamPackage(w http.ResponseWriter, r *http.Request, id
 	case in.TrialDays < 0 || in.TrialDays > 30:
 		h.badRequest(w, r, "trial_days must be 0-30 (0 = sold per month)")
 		return
-	case !validTranslations(in.Translations) || len(in.Features) > 2000:
+	case !validTranslations(in.Translations) || utf8.RuneCountInString(in.Features) > 2000:
 		h.badRequest(w, r, "features or translations too long")
 		return
 	}

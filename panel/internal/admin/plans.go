@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -115,7 +116,7 @@ func (h *Handler) savePlan(w http.ResponseWriter, r *http.Request, id int) {
 	}
 	in.Name, in.Description = strings.TrimSpace(in.Name), strings.TrimSpace(in.Description)
 	switch {
-	case in.Name == "" || len(in.Name) > 100:
+	case in.Name == "" || utf8.RuneCountInString(in.Name) > 100:
 		h.badRequest(w, r, "name is required (max 100 characters)")
 		return
 	case in.MaxLines < 1 || in.MaxLines > 1_000_000:
@@ -127,7 +128,7 @@ func (h *Handler) savePlan(w http.ResponseWriter, r *http.Request, id int) {
 	case in.IncludedSubs < 0 || in.IncludedSubs > 10000 || in.ExtraSubCredits < 0 || in.ExtraSubCredits > credit.Whole(1_000_000):
 		h.badRequest(w, r, "included_subs / extra_sub_credits out of range")
 		return
-	case len(in.Description) > 2000:
+	case utf8.RuneCountInString(in.Description) > 2000:
 		h.badRequest(w, r, "description too long")
 		return
 	}

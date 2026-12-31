@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/mailtpl"
 
@@ -282,7 +283,7 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 	if in.Currency != "" && !currencyRe.MatchString(in.Currency) {
 		return nil, &InputError{"currency must be a code like EUR"}
 	}
-	if len(in.ShopInfo) > 4000 || len(in.ManualInfo) > 4000 {
+	if utf8.RuneCountInString(in.ShopInfo) > 4000 || utf8.RuneCountInString(in.ManualInfo) > 4000 {
 		return nil, &InputError{"text too long"}
 	}
 	old, err := s.configFor(ctx, seller)
@@ -319,7 +320,7 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 			}
 			cfg.ShopColor = c
 		}
-		if len(cfg.ShopHeadline) > 200 || len(cfg.ShopSubline) > 500 || len(cfg.ShopTrust) > 2000 {
+		if utf8.RuneCountInString(cfg.ShopHeadline) > 200 || utf8.RuneCountInString(cfg.ShopSubline) > 500 || utf8.RuneCountInString(cfg.ShopTrust) > 2000 {
 			return nil, &InputError{"shop texts too long"}
 		}
 		if in.ShopFAQ != nil {
@@ -329,7 +330,7 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 				if f.Q == "" || f.A == "" {
 					continue
 				}
-				if len(f.Q) > 300 || len(f.A) > 3000 {
+				if utf8.RuneCountInString(f.Q) > 300 || utf8.RuneCountInString(f.A) > 3000 {
 					return nil, &InputError{"FAQ entry too long"}
 				}
 				faq = append(faq, f)
@@ -342,7 +343,7 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 		cfg.RestreamEnabled = in.RestreamEnabled
 		if in.ShopTranslations != nil {
 			for lang, t := range in.ShopTranslations {
-				if len(lang) > 8 || len(t.Headline) > 200 || len(t.Subline) > 500 || len(t.Trust) > 2000 || len(t.FAQ) > 30 {
+				if len(lang) > 8 || utf8.RuneCountInString(t.Headline) > 200 || utf8.RuneCountInString(t.Subline) > 500 || utf8.RuneCountInString(t.Trust) > 2000 || len(t.FAQ) > 30 {
 					return nil, &InputError{"shop_translations: too long"}
 				}
 			}

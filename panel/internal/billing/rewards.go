@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -225,7 +226,7 @@ func (s *Service) registerRewards(mux *http.ServeMux, guard *adminauth.Service) 
 			s.bad(w, r, "delta: a non-zero amount in cents")
 			return
 		}
-		if len(in.Note) > 200 {
+		if utf8.RuneCountInString(in.Note) > 200 {
 			s.bad(w, r, "note: at most 200 characters")
 			return
 		}

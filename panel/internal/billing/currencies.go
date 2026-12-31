@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -225,7 +226,7 @@ func validCoupon(in *store.Coupon, owner *int64) string {
 		return "value out of range"
 	case in.Scope != "all" && in.Scope != "credits" && in.Scope != "renew" && in.Scope != "shop":
 		return "scope must be all, credits, renew or shop"
-	case in.MaxUses < 0 || len(in.Note) > 200:
+	case in.MaxUses < 0 || utf8.RuneCountInString(in.Note) > 200:
 		return "invalid value"
 	case in.Currency != "" && !currencyRe.MatchString(in.Currency):
 		return "currency must be a code like EUR"
