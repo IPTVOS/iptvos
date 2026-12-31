@@ -32,11 +32,17 @@ import (
 //   - a device with IPv4 and IPv6 may load the playlist over one and open a
 //     link over the other: the first address of the other kind that opens a
 //     link of the playlist belongs to it from then on;
-//   - what was opened in time may be opened again for reopenFor (seeking in
-//     a film, a reconnect of a running channel).
+//   - what was opened in the last noteWithin before the end may be opened
+//     again for reopenFor (seeking in a film, a reconnect of a running
+//     channel).
 
-// reopenFor is how long a link opened before it expired may be opened again.
-const reopenFor = 12 * time.Hour
+const (
+	// reopenFor is how long a link opened before it expired may be opened again.
+	reopenFor = 12 * time.Hour
+	// noteWithin: what was opened is remembered from this long before the
+	// links expire; earlier it can be opened again anyway.
+	noteWithin = 24 * time.Hour
+)
 
 // playlistToken is what the play tokens of a playlist handed out on r have in
 // common; Kind and ID are the entry's.
@@ -63,30 +69,40 @@ func (h *Handler) linkOpens(ctx context.Context, t secure.PlayToken, ip string, 
 		return true
 	}
 	addr := secure.AddrKey(ip)
-	if t.Addr != "" && v.LinksBound() && addr != t.Addr && !h.otherFamily(ctx, t, addr) {
+	if t.Addr != "" && v.LinksBound() && addr != t.Addr && !h.otherFamily(ctx, t, addr, now) {
 		return false
 	}
-	key := "play:open:" + strconv.FormatInt(t.LineID, 10) + ":" + strconv.Itoa(int(t.Kind)) + ":" + strconv.FormatInt(t.ID, 10) +
-		":" + strconv.FormatInt(t.Issued, 10) + ":" + addr
-	if !v.LinkExpired(t.Issued, now) {
-		_, _ = h.c.KVSetNX(ctx, key, "1", v.TokenTTL()+reopenFor)
-		return true
+	field := strconv.Itoa(int(t.Kind)) + ":" + strconv.FormatInt(t.ID, 10) + ":" + addr
+	if v.LinkExpired(t.Issued, now) {
+		_, opened, _ := h.c.HashGet(ctx, loadKey(t), field)
+		return opened
 	}
-	_, opened, _ := h.c.KVGet(ctx, key)
-	return opened
+	if left := time.Unix(t.Issued, 0).Add(v.TokenTTL()).Sub(now); left <= noteWithin {
+		_, _ = h.c.HashSetNX(ctx, loadKey(t), field, "1", left+reopenFor)
+	}
+	return true
+}
+
+// loadKey is the one cache entry of a playlist that was handed out: which
+// address of the other kind belongs to it, and what was opened. It ends
+// reopenFor after the links' lifetime.
+func loadKey(t secure.PlayToken) string {
+	return "play:load:" + strconv.FormatInt(t.LineID, 10) + ":" + strconv.FormatInt(t.Issued, 10) + ":" + t.Addr
 }
 
 // otherFamily: addr is of the other kind (IPv4, IPv6) than the address the
 // playlist was handed to, and the first of that kind to open one of its links.
-func (h *Handler) otherFamily(ctx context.Context, t secure.PlayToken, addr string) bool {
+func (h *Handler) otherFamily(ctx context.Context, t secure.PlayToken, addr string, now time.Time) bool {
 	if addr == "" || strings.Contains(addr, ":") == strings.Contains(t.Addr, ":") {
 		return false
 	}
-	key := "play:pair:" + strconv.FormatInt(t.LineID, 10) + ":" + strconv.FormatInt(t.Issued, 10) + ":" + t.Addr
-	ttl := h.set.Get().TokenTTL() + reopenFor
-	if first, err := h.c.KVSetNX(ctx, key, addr, ttl); err != nil || first {
+	end := time.Unix(t.Issued, 0).Add(h.set.Get().TokenTTL() + reopenFor)
+	if !now.Before(end) {
+		return false
+	}
+	if first, err := h.c.HashSetNX(ctx, loadKey(t), "pair", addr, end.Sub(now)); err != nil || first {
 		return true // without the cache nobody is locked out
 	}
-	got, _, err := h.c.KVGet(ctx, key)
+	got, _, err := h.c.HashGet(ctx, loadKey(t), "pair")
 	return err != nil || got == addr
 }

@@ -161,6 +161,31 @@ func TestStreamLinkProtection(t *testing.T) {
 	}
 	redis.FlushAll()
 
+	// however many titles a device opens: one entry per playlist, not kept
+	// much longer than it can be asked for
+	if _, err := set.Update(ctx, map[string]any{"token_ttl_hours": float64(720)}); err != nil {
+		t.Fatal(err)
+	}
+	for id := int64(1); id <= 50; id++ {
+		q := p
+		q.ID = id
+		if !h.linkOpens(ctx, q, home, time.Now()) || !h.linkOpens(ctx, q, home6, time.Now()) {
+			t.Fatal("a link in its lifetime")
+		}
+	}
+	if keys := redis.Keys(); len(keys) > 1 {
+		t.Fatalf("%d entries for one playlist: %v", len(keys), keys)
+	}
+	lastDay := time.Unix(p.Issued, 0).Add(719 * time.Hour)
+	if !h.linkOpens(ctx, p, home, lastDay) || !h.linkOpens(ctx, p, home, lastDay.Add(3*time.Hour)) {
+		t.Fatal("opened on the last day: again after the end")
+	}
+	redis.FastForward(14 * time.Hour)
+	if keys := redis.Keys(); len(keys) > 0 || h.linkOpens(ctx, p, home, lastDay.Add(14*time.Hour)) {
+		t.Fatalf("twelve hours after the end it is over: %v", keys)
+	}
+	redis.FlushAll()
+
 	// expiring links without the binding, and no user name in the guide's address
 	configure(false, "token")
 	expiring, guide := playlist(home)
