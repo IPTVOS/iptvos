@@ -586,6 +586,10 @@ type ReportSession struct {
 	// not IP (a viewer with both address families).
 	Idle bool   `json:"idle,omitempty"`
 	Peer string `json:"peer,omitempty"`
+	// Archive: it plays the channel's recording (catch-up), which goes on
+	// when the channel is stopped. Additive; Main also knows it from the token
+	// it issued, so an agent that does not say it (2.0.4) works as well.
+	Archive bool `json:"archive,omitempty"`
 }
 
 // Overshare is a viewer admitted over the share while Main was away. Only

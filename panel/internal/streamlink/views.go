@@ -43,6 +43,7 @@ type LiveSession struct {
 	vod  uint64 // the VOD title number (0: live)
 	peer string
 	idle bool
+	arch bool // it plays the channel's recording
 }
 
 // kickHold is how long a kicked session stays out of the list while its
@@ -85,7 +86,7 @@ func (e *Engine) sessions(now time.Time) []LiveSession {
 				continue
 			}
 			ls := LiveSession{Server: id, ServerName: name, Session: s.Session, Line: int64(s.Line), IP: s.IP, Started: s.Started,
-				Bytes: s.Bytes, UserAgent: s.UserAgent, Preview: s.Line == PreviewLine, peer: s.Peer, idle: s.Idle}
+				Bytes: s.Bytes, UserAgent: s.UserAgent, Preview: s.Line == PreviewLine, peer: s.Peer, idle: s.Idle, arch: s.Archive}
 			if s.Channel&uplink.VODChannel(0) != 0 {
 				ls.vod = s.Channel &^ uplink.VODChannel(0)
 				switch n := int64(ls.vod); {
@@ -522,18 +523,14 @@ func (e *Engine) RestartChannel(ctx context.Context, id int64) (restarted bool, 
 
 // StopChannels ends channels ids now (call it after marking them stopped):
 // the channel list without them goes out at once, their servers stop them,
-// and their sessions close. It returns the sessions that were open on them.
+// and their sessions close, but those that play what was recorded. It
+// returns the sessions that were open on them.
 func (e *Engine) StopChannels(ctx context.Context, ids []int64) int {
 	want := map[int64]bool{}
 	for _, id := range ids {
 		want[id] = true
 	}
-	n := 0
-	for _, s := range e.Sessions() {
-		if want[s.Channel] {
-			n++
-		}
-	}
+	open := e.Sessions()
 	running := map[int64][]uint32{}
 	e.mu.Lock()
 	for _, id := range ids {
@@ -542,6 +539,14 @@ func (e *Engine) StopChannels(ctx context.Context, ids []int64) int {
 	e.dirty = true
 	e.mu.Unlock()
 	e.rebuild(ctx) // the channels leave the list; their sessions close (deniedSessions)
+	n := 0
+	e.mu.Lock()
+	for _, s := range open {
+		if want[s.Channel] && !(s.arch && e.stoppedRec[s.Channel]) {
+			n++
+		}
+	}
+	e.mu.Unlock()
 	for id, servers := range running {
 		for _, s := range servers {
 			if err := e.control(s, chanID(id), uplink.ControlStop); err != nil && !errors.Is(err, errOldAgent) {

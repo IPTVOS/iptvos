@@ -453,7 +453,7 @@ func firstSegment(t *testing.T, playlist string, body []byte) string {
 }
 
 // Viewers of the recording (catch-up and Minute Delay, MPEG-TS and HLS)
-// report what was sent to them, like live viewers.
+// report what was sent to them, like live viewers; only catch-up is marked.
 func TestRecordingViewersReportBytes(t *testing.T) {
 	r, began := newRecordingRig(t, 10)
 	path := r.srv.URL + "/timeshift/u/p/5/" + xtreamStart(began) + "/101"
@@ -487,6 +487,9 @@ func TestRecordingViewersReportBytes(t *testing.T) {
 		for _, s := range rep.Sessions {
 			if s.Bytes > 0 {
 				n++
+			}
+			if catchup := s.Line <= 2; s.Archive != catchup {
+				t.Fatalf("line %d: marked as catch-up %v", s.Line, s.Archive)
 			}
 		}
 		return n == 4

@@ -221,13 +221,14 @@ func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	// a channel whose providers are all disabled does not run, but what was
-	// recorded of it plays (the caller checked its catch-up days)
-	if e.chanInfo[chanID(ch)].Rec.Days <= 0 && !e.providerOff(ch) {
+	// recorded of it plays (the caller checked its catch-up days); a stopped
+	// one's too
+	if e.chanInfo[chanID(ch)].Rec.Days <= 0 && !e.providerOff(ch) && !e.stoppedRec[ch] {
 		return "", false, ErrNoServer
 	}
 	from := start.UnixMilli()
 	only := e.archiveServer(chanID(ch), from, from+int64(minutes)*60_000, viewerFor(uint64(lineID), addr, ch), now)
-	if only == 0 {
+	if only == 0 || e.stoppedRec[ch] && e.live[only].rep.Protocol < archiveProtocol { // its sessions would not be told from live ones and close
 		return "", false, ErrNoServer
 	}
 	var lb uint32

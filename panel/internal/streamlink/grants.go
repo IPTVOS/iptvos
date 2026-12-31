@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// archiveProtocol is the first agent protocol whose tokens tell catch-up
+// from live, each used by the one session that names its nonce.
+const archiveProtocol = 25
+
 const grantWindow = access.TokenTTL + access.ClockSkew + 15*time.Second
 
 // A new session needs a matching unspent grant. An established session keeps
@@ -18,7 +22,11 @@ func (e *Engine) grantedSessions(l *lbLive, rep uplink.Report, now time.Time) []
 		ip              string
 	}
 	prior := map[string]key{}
+	archive := map[string]bool{} // the sessions known to play a recording
 	for _, s := range l.rep.Sessions {
+		if s.Archive {
+			archive[s.Session] = true
+		}
 		prior[s.Session] = key{s.Line, s.Channel, s.Nonce, s.IP}
 	}
 	open := map[key][]*issued{}
@@ -51,9 +59,11 @@ func (e *Engine) grantedSessions(l *lbLive, rep uplink.Report, now time.Time) []
 				continue
 			}
 			open[k][0].spent = true
+			s.Archive = s.Archive || open[k][0].archive
 			open[k] = open[k][1:]
 			e.reconcileSoon(now)
 		}
+		s.Archive = s.Archive || archive[s.Session]
 		seen[s.Session] = true
 		out = append(out, s)
 	}

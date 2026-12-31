@@ -235,6 +235,7 @@ type Engine struct {
 	lastBuild     time.Time
 	chans         []uplink.Channel       // the live channels as the servers get them
 	chanInfo      map[string]liveChannel // by channel id ("c<id>"); nil before the first build
+	stoppedRec    map[int64]bool         // the stopped channels with catch-up: what was recorded of them plays
 	confs         map[int64]chanConf     // the channels' server settings
 	hops          map[string]*seed.HopHealth
 	hopSeen       map[hopKey]int // unreachable attempts last reported per hop
@@ -337,6 +338,8 @@ type issued struct {
 	ip     netip.Addr
 	at     time.Time
 	probe  bool // for a request that only asked (HEAD): its play may never come
+	// archive: for the channel's recording (catch-up)
+	archive bool
 }
 
 // probePending is how long such a token counts as a connection on its way.
@@ -932,7 +935,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	chans, err := e.d.channels(ctx)
+	chans, stopped, err := e.d.channels(ctx)
 	if err != nil {
 		return err
 	}
@@ -1024,6 +1027,10 @@ func (e *Engine) Build(ctx context.Context) error {
 	// the channel list (route sends each server the channels it carries)
 	live, adult := map[int64]bool{}, map[int64]bool{}
 	list := make([]uplink.Channel, 0, len(chans))
+	stoppedRec := make(map[int64]bool, len(stopped)) // their catch-up goes on
+	for _, c := range stopped {
+		stoppedRec[c.ID], adult[c.ID] = true, c.Adult
+	}
 	info := make(map[string]liveChannel, len(chans))
 	chanRows := map[string][]int{}
 	chanFirst := map[string]chanSources{}
@@ -1074,7 +1081,8 @@ func (e *Engine) Build(ctx context.Context) error {
 		chanSrc[ch.ID] = ch.Sources
 	}
 	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc, e.chanRows, e.chanFirst, e.provOff = list, info, confs, provMax, chanSrc, chanRows, chanFirst, provOff
-	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})
+	e.stoppedRec = stoppedRec
+	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, stopped: stoppedRec, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})
 	e.mu.Unlock()
 	for id, list := range denied {
 		if !e.hub.Send(id, uplink.Message{Type: uplink.MsgClose, Close: list}) {
@@ -1580,9 +1588,10 @@ func (e *Engine) pending(t issued) bool {
 func (e *Engine) sign(ln uint64, ch int64, lb uint32, addr netip.Addr, now time.Time, archive ...bool) string {
 	var nb [8]byte
 	_, _ = rand.Read(nb[:])
-	tok := access.Sign(e.keys.Token, access.Claims{Archive: len(archive) > 0 && archive[0] && e.live[lb] != nil && e.live[lb].rep.Protocol >= 25, Line: ln, Channel: uint64(ch), LB: lb, IP: addr,
+	arch := len(archive) > 0 && archive[0] && e.live[lb] != nil && e.live[lb].rep.Protocol >= archiveProtocol
+	tok := access.Sign(e.keys.Token, access.Claims{Archive: arch, Line: ln, Channel: uint64(ch), LB: lb, IP: addr,
 		Expires: now.Add(access.TokenTTL).Truncate(time.Millisecond), Nonce: binary.BigEndian.Uint64(nb[:])})
-	e.tokens = append(e.tokens, issued{nonce: binary.BigEndian.Uint64(nb[:]), line: ln, ch: uint64(ch), lb: lb, ip: addr, at: now})
+	e.tokens = append(e.tokens, issued{nonce: binary.BigEndian.Uint64(nb[:]), line: ln, ch: uint64(ch), lb: lb, ip: addr, at: now, archive: arch})
 	return tok
 }
 

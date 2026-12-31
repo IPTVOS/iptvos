@@ -14,6 +14,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/record"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // tempChannel adds a live channel that plays src, with days of catch-up.
@@ -189,4 +190,124 @@ func TestViewersCountedOnce(t *testing.T) {
 		t.Fatalf("an older agent: %d", n)
 	}
 	beside("an older agent", 2, 1, "192.0.2.1", 7)
+}
+
+// Stop ends a channel's live viewers; what was recorded of it goes on
+// playing, also for new viewers. A disabled channel is gone: 404, and its
+// catch-up viewers end.
+func TestCatchupOfStoppedChannel(t *testing.T) {
+	r := newRig(t)
+	r.recorder()
+	src := httptest.NewServer(tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond))
+	t.Cleanup(src.Close)
+	ch := r.tempChannel("halted", src.URL, 1)
+	r.line("haltedlive", "haltedpass", 0)
+	r.line("haltedshift", "haltedpass", 0)
+	l1 := r.addServer("halted-one")
+	from := recorded(t, l1, ch)
+	catchup := func() (int, string) {
+		return r.panelGet(fmt.Sprintf("/timeshift/haltedshift/haltedpass/1/%d/%d.m3u8", from.Unix(), ch), "127.0.0.1")
+	}
+	open := func() string { // a catch-up player over HLS; its playlist's address, with its session
+		t.Helper()
+		var to string
+		waitUntil(t, "catch-up sent", 10*time.Second, func() bool {
+			var c int
+			c, to = catchup()
+			return c == http.StatusFound
+		})
+		resp, err := http.Get(to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("catch-up playlist: %d", resp.StatusCode)
+		}
+		return resp.Request.URL.String()
+	}
+	plays := func(u string) bool {
+		resp, err := http.Get(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	}
+	var to string
+	waitUntil(t, "a live viewer sent", 10*time.Second, func() bool {
+		var c int
+		c, to = r.panelPlay("haltedlive", "haltedpass", ch, "127.0.0.1")
+		return c == http.StatusFound
+	})
+	live, before := r.play(to, false), open()
+	waitUntil(t, "both reported", 10*time.Second, func() bool { return r.servers()[l1.id].Viewers == 2 })
+
+	if _, err := r.st.SetStreamStopped(r.ctx, []int64{ch}, 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.e.StopChannels(r.ctx, []int64{ch}); n != 1 {
+		t.Fatalf("%d viewers disconnected, want the live one", n)
+	}
+	live.waitEnded(t, 5*time.Second)
+	after := open()
+	for range 3 { // several builds and reports
+		r.e.Replan(r.ctx)
+		time.Sleep(500 * time.Millisecond)
+		if !plays(before) || !plays(after) {
+			t.Fatal("a catch-up viewer of the stopped channel was cut off")
+		}
+	}
+	if c, _ := r.panelPlay("haltedlive", "haltedpass", ch, "127.0.0.1"); c == http.StatusFound {
+		t.Fatal("the stopped channel plays live")
+	}
+
+	off := false
+	if _, err := r.st.UpdateStream(r.ctx, ch, store.StreamPatch{Enabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := catchup(); c != http.StatusNotFound {
+		t.Fatalf("catch-up of a disabled channel: %d", c)
+	}
+	waitUntil(t, "its catch-up viewers ended", 10*time.Second, func() bool {
+		r.e.Replan(r.ctx)
+		return !plays(before) && !plays(after)
+	})
+}
+
+// The panel knows a catch-up session by the token it issued, so an agent
+// that does not mark it works too; the mark stays over reports. A live
+// session is never taken for one.
+func TestCatchupSessionsKnownByToken(t *testing.T) {
+	e, now := poolEngine(), time.Now()
+	l := e.live[5]
+	ip := netip.MustParseAddr("192.0.2.1")
+	e.tokens = []issued{{nonce: 1, line: 1, ch: 7, lb: 5, ip: ip, at: now, archive: true}, {nonce: 2, line: 1, ch: 7, lb: 5, ip: ip, at: now}}
+	rep := uplink.Report{LB: 5, Protocol: archiveProtocol, Sessions: []uplink.ReportSession{
+		{Session: "shift", Nonce: 1, Line: 1, Channel: 7, IP: "192.0.2.1", Started: now.Add(-time.Minute)},
+		{Session: "live", Nonce: 2, Line: 1, Channel: 7, IP: "192.0.2.1", Started: now.Add(-time.Minute)}}}
+	for range 2 {
+		l.rep.Sessions = e.grantedSessions(l, rep, now)
+		if s := l.rep.Sessions; len(s) != 2 || !s[0].Archive || s[1].Archive {
+			t.Fatalf("sessions %+v", s)
+		}
+	}
+	deny := func(a *chanAccess) (out []string) {
+		clear(e.closing)
+		for _, c := range e.deniedSessions(now, map[int64]line{1: {HideAdult: true}}, a)[5] {
+			out = append(out, c.Session)
+		}
+		return out
+	}
+	e.closing = map[string]time.Time{}
+	stopped := map[int64]bool{7: true}
+	if got := deny(&chanAccess{stopped: stopped}); fmt.Sprint(got) != "[live]" {
+		t.Fatalf("stopped: closed %v", got)
+	}
+	if got := deny(&chanAccess{stopped: stopped, adult: stopped}); len(got) != 2 {
+		t.Fatalf("stopped, and adult for a line that hides it: closed %v", got)
+	}
+	if got := deny(&chanAccess{}); len(got) != 2 {
+		t.Fatalf("disabled: closed %v", got)
+	}
 }
