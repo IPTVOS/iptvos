@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -37,6 +38,33 @@ func HashToken(t string) string {
 	sum := sha256.Sum256([]byte(t))
 	return hex.EncodeToString(sum[:])
 }
+
+// MaskURLs shortens every URL in a text to its scheme and host:
+// sources carry provider logins in the user info ("http://user:pass@host")
+// or the path ("/live/USER/PASS/1.ts"). A URL with user info keeps only its
+// scheme.
+func MaskURLs(v string) string {
+	return urlPart.ReplaceAllStringFunc(v, func(u string) string {
+		tail := ""
+		if t := strings.TrimRight(u, `:,;.)]'"`); t != u {
+			u, tail = t, u[len(t):]
+		}
+		i := strings.Index(u, "://") + 3
+		if strings.Contains(u[i:], "@") {
+			return u[:i] + "…" + tail
+		}
+		host, rest := u[i:], ""
+		if j := strings.IndexAny(host, "/?#"); j >= 0 {
+			host, rest = host[:j], host[j:]
+		}
+		if rest != "" {
+			rest = "/…"
+		}
+		return u[:i] + host + rest + tail
+	})
+}
+
+var urlPart = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s'"<>]+`)
 
 // Equal compares secrets in constant time.
 func Equal(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }

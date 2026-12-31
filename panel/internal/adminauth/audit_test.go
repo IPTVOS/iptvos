@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -56,4 +57,30 @@ func repeat(s string, n int) string {
 		out += s
 	}
 	return out
+}
+
+// TestSanitizeAddresses: "Passwords and keys are never stored" – also those
+// that are part of an address or a header.
+func TestSanitizeAddresses(t *testing.T) {
+	var in any
+	_ = json.Unmarshal([]byte(`{"name":"Main","url":"http://src.example.com:8080/get.php?username=u1&password=HIDE",
+		"source_url":"http://src.example.com/live/u1/HIDE/1.ts","proxy":"socks5://u1:HIDE@px.example.com:1080",
+		"source_headers":{"X-Pass":"HIDE","Referer":"HIDE"},"none_headers":{},"adult_pin":"HIDE","key":"HIDE",
+		"sources":["http://src.example.com/live/u1/HIDE/2.ts"],"text":"see http://src.example.com/a/HIDE now","panel_url":"https://panel.example.com"}`), &in)
+	out, _ := json.Marshal(sanitize(in))
+	if s := string(out); strings.Contains(s, "HIDE") {
+		t.Fatalf("kept: %s", s)
+	}
+	var m map[string]any
+	_ = json.Unmarshal(out, &m)
+	if m["url"] != "http://src.example.com:8080/…" || m["panel_url"] != "https://panel.example.com" || m["name"] != "Main" {
+		t.Fatalf("the host stays readable: %s", out)
+	}
+	if h := m["source_headers"].(map[string]any); len(h) != 2 || h["Referer"] != "***" {
+		t.Fatalf("the headers' names stay: %s", out)
+	}
+	// what older versions stored reads the same
+	if s := string(ReadableDetails(json.RawMessage(`{"key":"HIDE","url":"http://src.example.com/HIDE"}`))); strings.Contains(s, "HIDE") {
+		t.Fatalf("stored entry: %s", s)
+	}
 }

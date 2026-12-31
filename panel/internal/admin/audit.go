@@ -6,7 +6,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -51,6 +53,9 @@ func (h *Handler) listAudit(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.fail(w, r, err)
 		return
+	}
+	for i := range list {
+		list[i].TargetName, list[i].Details = secure.MaskURLs(list[i].TargetName), adminauth.ReadableDetails(list[i].Details)
 	}
 	h.st.FillAuditNames(r.Context(), list) // "#12" → the channel's or line's name
 	httpx.JSON(w, http.StatusOK, list)

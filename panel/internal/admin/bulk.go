@@ -13,6 +13,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/playout"
+	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -538,7 +539,7 @@ func serverErrors(list []serverError) string {
 		if name == "" {
 			name = "#" + strconv.Itoa(f.Server)
 		}
-		parts = append(parts, name+": "+maskURLs(f.Error))
+		parts = append(parts, name+": "+secure.MaskURLs(f.Error))
 	}
 	return strings.Join(parts, "; ")
 }

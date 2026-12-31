@@ -1,8 +1,6 @@
 package admin
 
 import (
-	"regexp"
-	"strings"
 	"time"
 )
 
@@ -50,33 +48,6 @@ type trackReport struct {
 	Subtitles []trackSubtitle `json:"subtitles"`
 	At        time.Time       `json:"at"`
 }
-
-// maskURLs shortens every URL in an error text to its scheme and host:
-// sources carry provider logins in the user info ("http://user:pass@host")
-// or the path ("/live/USER/PASS/1.ts"). A URL with user info keeps only its
-// scheme.
-func maskURLs(v string) string {
-	return urlPart.ReplaceAllStringFunc(v, func(u string) string {
-		tail := ""
-		if t := strings.TrimRight(u, `:,;.)]'"`); t != u {
-			u, tail = t, u[len(t):]
-		}
-		i := strings.Index(u, "://") + 3
-		if strings.Contains(u[i:], "@") {
-			return u[:i] + "…" + tail
-		}
-		host, rest := u[i:], ""
-		if j := strings.IndexAny(host, "/?#"); j >= 0 {
-			host, rest = host[:j], host[j:]
-		}
-		if rest != "" {
-			rest = "/…"
-		}
-		return u[:i] + host + rest + tail
-	})
-}
-
-var urlPart = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s'"<>]+`)
 
 // liveInfo is a channel's live state in the channel editor.
 type liveInfo struct {
