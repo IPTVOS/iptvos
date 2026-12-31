@@ -6,17 +6,14 @@ import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
 import { api } from '../../lib/api';
 import { useBouquets, useCategories, useLibraries, usePlayout, useSavePlayout, useVODItems } from '../../lib/queries';
-import type { MediaInfo, PlayoutEntry, PlayoutFolder, PlayoutItemInput, VODEpisode, VODItem } from '../../lib/types';
+import type { MediaInfo, PlayoutCheck, PlayoutEntry, PlayoutFolder, PlayoutItemInput, PlayoutPreview, VODEpisode, VODItem } from '../../lib/types';
 import {
-  Alert, Button, Card, CardBody, CardHeader, Modal, EmptyState, Field, Input, MultiSelect, PageHeader, SearchInput, Segmented, Select, Skeleton, Switch, cn, useToast, FormBar } from '../../components/ui';
+  Alert, Button, Card, CardBody, CardHeader, Modal, EmptyState, Field, Input, MultiSelect, PageHeader, SearchInput, Select, Skeleton, Switch, cn, errorMessage, useToast, FormBar } from '../../components/ui';
 import { Logo } from '../ChannelsPage';
 import { LogoPicker } from '../LogoPicker';
 import { PreviewDrawer } from '../StreamPreview';
 import { Poster } from '../vod/VODPage';
-import { EncodingBadge, fmtDur, slotTitle } from './PlayoutPage';
-
-// the audio track a channel prefers: the stored ISO 639-2 code and the code its name is looked up by
-const AUDIO_LANGS = [['ger', 'de'], ['eng', 'en'], ['tur', 'tr']] as const;
+import { fmtDur, slotTitle } from './PlayoutPage';
 
 /** One programme of the loop as edited in the browser. */
 interface Row {
@@ -35,10 +32,9 @@ interface Row {
   poster: string;
   ms: number;      // duration used for the schedule
   probed: boolean;
-  status: Status;  // pre-check (new rows: pending until saved)
+  status: Status;  // whether it plays (pending: being checked)
   reasons: string[];
   media: MediaInfo | null;
-  audio: number;
 }
 
 type Status = 'ok' | 'warn' | 'skip' | 'pending';
@@ -48,15 +44,20 @@ const FALLBACK = 45 * 60_000;
 let seq = 0;
 const key = () => `r${++seq}`;
 
-const fromEntry = (e: PlayoutEntry): Row => ({
-  key: key(), item_id: e.item_id, episode_id: e.episode_id, kind: e.kind, title: e.title,
+// the key stays the same from one answer of the panel to the next: an open series stays open
+const fromEntry = (e: PlayoutEntry, i: number): Row => ({
+  key: `s${i}-${e.item_id}-${e.episode_id ?? 0}`, item_id: e.item_id, episode_id: e.episode_id, kind: e.kind, title: e.title,
   file_id: e.kind === 'file' || e.folder ? e.file_id : null, folder: e.folder ?? null, year: e.year, season: e.season ?? 0, episode: e.episode ?? 0,
   episode_title: e.episode_title ?? '', poster: e.poster, ms: e.duration_ms > 0 ? e.duration_ms : e.runtime_min > 0 ? e.runtime_min * 60_000 : FALLBACK, probed: e.duration_ms > 0,
-  status: e.check.status, reasons: e.check.reasons, media: e.media, audio: e.check.audio_index,
+  status: e.check.status, reasons: e.check.reasons, media: e.media,
 });
-const fresh = { status: 'pending' as Status, reasons: [] as string[], media: null, audio: 0, file_id: null as number | null, folder: null as PlayoutFolder | null };
+const fresh = { status: 'pending' as Status, reasons: [] as string[], media: null, file_id: null as number | null, folder: null as PlayoutFolder | null };
 
-/** Pre-check status icon with the reasons as tooltip. */
+/** The titles to check, one item per row so that the answers match the rows. */
+const toCheck = (rows: Row[]): PlayoutItemInput[] => rows.map((r) => (
+  r.folder ? { folder: r.folder } : r.kind === 'file' && r.file_id ? { file_id: r.file_id } : { item_id: r.item_id, episode_id: r.episode_id }));
+
+/** Status icon with the reasons as tooltip. */
 function StatusIcon({ status, reasons, className }: { status: Status; reasons: string[]; className?: string }) {
   const { t } = useI18n();
   const title = reasons.length ? reasons.map((r) => t(`admin.check_${r}`)).join(' · ') : t(`admin.check_status_${status}`);
@@ -67,10 +68,10 @@ function StatusIcon({ status, reasons, className }: { status: Status; reasons: s
   return <span title={title}><Loader2 className={cn(cls, 'animate-spin text-muted')} /></span>;
 }
 
-function mediaLine(m: MediaInfo | null, audio: number, t: (k: string) => string) {
+function mediaLine(m: MediaInfo | null, t: (k: string) => string) {
   if (!m?.video) return '';
   const v = m.video;
-  const a = m.audio[audio];
+  const a = m.audio[0]; // the servers play the first track
   const codec = ({ h264: 'H.264', hevc: 'HEVC' } as Record<string, string>)[v.codec] ?? v.codec.toUpperCase();
   return [`${codec}${v.profile ? ` ${v.profile}` : ''} ${v.width}×${v.height}`, a ? `${t('admin.live_audio')}: ${a.lang || '?'} ${a.codec.toUpperCase()}` : ''].filter(Boolean).join(' · ');
 }
@@ -187,11 +188,6 @@ export function PlayoutEditPage() {
   const { t, lang } = useI18n();
   const { canWrite } = useAuth();
   const nav = useNavigate();
-  // in the panel's language, like the other options of the form
-  const audioName = (code: string) => {
-    const n = new Intl.DisplayNames([lang], { type: 'language' }).of(code) ?? code;
-    return n.charAt(0).toLocaleUpperCase(lang) + n.slice(1);
-  };
   const toast = useToast();
   const params = useParams();
   const isNew = params.id === 'new';
@@ -207,9 +203,8 @@ export function PlayoutEditPage() {
   const [logo, setLogo] = useState('');
   const [catIds, setCatIds] = useState<number[]>([]);
   const [bqIds, setBqIds] = useState<number[]>([]);
-  const [mode, setMode] = useState('auto');
-  const [height, setHeight] = useState(720);
-  const [audioLang, setAudioLang] = useState('ger');
+  const [checked, setChecked] = useState<PlayoutCheck | null>(null); // of the programme as edited
+  const [checkError, setCheckError] = useState('');
   const [serverIds, setServerIds] = useState<number[]>([]); // #188: a new channel names its stream servers
   const [restart, setRestart] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -218,22 +213,49 @@ export function PlayoutEditPage() {
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState('');
 
+  // the saved programme, until it is edited
   useEffect(() => {
-    if (!detail.data || rows !== null) return;
+    if (!detail.data || dirtyItems) return;
     setRows(detail.data.items.map(fromEntry));
-    setMode(detail.data.channel.mode);
-    setHeight(detail.data.channel.height);
-    setAudioLang(detail.data.channel.audio_lang);
-  }, [detail.data, rows]);
+    setChecked(null);
+    setCheckError('');
+  }, [detail.data, dirtyItems]);
 
+  // An edited programme is checked before it is saved: the first title sets the codecs, the servers the files.
+  const edited = isNew || dirtyItems;
+  const listKey = JSON.stringify([toCheck(rows ?? []), serverIds]);
   useEffect(() => {
-    if (detail.data && !dirtyItems && rows && rows.some((r) => r.status === 'pending')) setRows(detail.data.items.map(fromEntry));
-  }, [detail.data, dirtyItems, rows]);
+    const [items, servers] = JSON.parse(listKey) as [PlayoutItemInput[], number[]];
+    if (!edited || !items.length) { setChecked(null); setCheckError(''); return; }
+    let current = true;
+    const h = setTimeout(async () => {
+      try {
+        const r = await api<PlayoutPreview>('POST', '/api/admin/playout/check', { items, ...(id ? { stream_id: id } : { server_ids: servers }) });
+        if (!current) return;
+        setChecked(r.check);
+        setCheckError('');
+        setRows((all) => all && all.map((row, i) => {
+          const c = r.items[i];
+          return c ? { ...row, status: c.check.status, reasons: c.check.reasons, ms: c.duration_ms || row.ms, probed: c.duration_ms > 0 || row.probed } : row;
+        }));
+      } catch (e) {
+        if (!current) return;
+        setChecked(null);
+        setCheckError(errorMessage(e));
+        setRows((all) => all && all.map((row) => (row.status === 'pending' ? { ...row, status: 'warn', reasons: ['not_checked'] } : row)));
+      }
+    }, 300);
+    return () => { current = false; clearTimeout(h); };
+  }, [listKey, edited, id]);
+
   const groups = useMemo(() => groupRows(rows ?? []), [rows]);
-  const total = (rows ?? []).reduce((a, r) => a + r.ms, 0);
-  const unprobed = (rows ?? []).filter((r) => !r.probed).length;
+  const playing = (rows ?? []).filter((r) => r.status !== 'skip');
+  const total = playing.reduce((a, r) => a + r.ms, 0);
+  const unprobed = playing.filter((r) => !r.probed).length;
+  const skipped = (rows ?? []).length - playing.length;
   const ch = detail.data?.channel;
-  const optsDirty = !!ch && (ch.mode !== mode || ch.height !== height || ch.audio_lang !== audioLang);
+  const check = edited ? checked : ch?.check;
+  const why = (list: Row[]) => [...new Set(list.filter((r) => r.status === 'skip').flatMap((r) => r.reasons))].map((r) => t(`admin.check_${r}`)).join(' · ');
 
   const change = (next: Row[]) => { setRows(next); setDirtyItems(true); };
   const moveGroup = (i: number, d: number) => {
@@ -258,13 +280,12 @@ export function PlayoutEditPage() {
       if (isNew) {
         if (!name.trim()) { setError(t('admin.playout_name_required')); return; }
         if (!items.length) { setError(t('admin.playout_items_required')); return; }
-        const r = await save.mutateAsync({ create: { name: name.trim(), logo_url: logo, category_ids: catIds, bouquet_ids: bqIds, mode, height, audio_lang: audioLang, items, server_ids: serverIds } });
+        const r = await save.mutateAsync({ create: { name: name.trim(), logo_url: logo, category_ids: catIds, bouquet_ids: bqIds, items, server_ids: serverIds } });
         toast(t('admin.playout_created'));
         nav(`/playout/${r.stream_id}`, { replace: true });
       } else {
-        const r = await save.mutateAsync({ id: id!, update: { mode, height, audio_lang: audioLang, items: dirtyItems ? items : undefined, restart: dirtyItems && restart } });
-        setDirtyItems(false);
-        setRows(null); // reload from the server (durations, positions)
+        const r = await save.mutateAsync({ id: id!, update: { items, restart } });
+        setDirtyItems(false); // the saved programme comes back from the panel (durations, positions)
         toast(r.restarted ? t('admin.playout_saved_restarted') : t('admin.saved'));
       }
     } catch (e) { setError((e as Error).message); }
@@ -278,7 +299,7 @@ export function PlayoutEditPage() {
       <Link to="/playout" className="mb-3 inline-flex items-center gap-1 text-sm text-muted hover:text-text"><ArrowLeft className="size-3.5" />{t('admin.nav_playout')}</Link>
       <PageHeader
         title={<span className="flex items-center gap-3">{ch && <Logo url={ch.logo_url} size={36} />}<span className="truncate">{isNew ? t('admin.playout_new') : ch!.name}</span></span>}
-        description={ch && <span className="flex flex-wrap items-center gap-2"><code className="text-xs">{ch.stream_slug}</code><EncodingBadge c={ch} /></span>}
+        description={ch && <code className="text-xs">{ch.stream_slug}</code>}
         actions={<div className="flex items-center gap-2">
           {ch && <Button icon={<Settings2 />} onClick={() => nav(`/channels/${ch.stream_id}`)}>{t('admin.playout_channel_settings')}</Button>}
           {ch?.now && <Button icon={<Play />} onClick={() => setPreview(true)}>{t('admin.preview')}</Button>}
@@ -296,6 +317,17 @@ export function PlayoutEditPage() {
               </>} />
             {rows?.length === 0 && <EmptyState icon={<Film />} title={t('admin.playout_empty')} description={t('admin.playout_empty_desc')}
               action={canWrite && <Button variant="primary" icon={<Plus />} onClick={() => setAdding(true)}>{t('admin.playout_add_titles')}</Button>} />}
+            {(skipped > 0 || checkError) && (
+              <CardBody className="space-y-4 border-b border-border">
+                {checkError && <Alert tone="warning" title={t('admin.check_not_checked')}>{checkError}</Alert>}
+                {skipped > 0 && (
+                  <Alert tone={playing.length ? 'warning' : 'danger'}
+                    title={playing.length ? t('admin.playout_skip_title', { n: skipped, total: rows!.length }) : t('admin.playout_skip_all_title')}>
+                    {t(playing.length ? 'admin.playout_skip_info' : 'admin.playout_skip_all')}
+                  </Alert>
+                )}
+              </CardBody>
+            )}
             <ol className="divide-y divide-border">
               {groups.map((g, i) => {
                 const r0 = g.rows[0];
@@ -304,6 +336,7 @@ export function PlayoutEditPage() {
                 const isFile = r0.kind === 'file' && !folder;
                 const expandable = series || (!!folder && r0.kind !== 'folder');
                 const ms = g.rows.reduce((a, r) => a + r.ms, 0);
+                const out = g.rows.filter((r) => r.status === 'skip').length;
                 const seasonsInGroup = [...new Set(g.rows.map((r) => r.season))];
                 const title = folder ? folderName(folder, t('admin.playout_root_folder')) : r0.title;
                 const meta = folder
@@ -329,11 +362,9 @@ export function PlayoutEditPage() {
                         <div className="text-xs text-muted">
                           {meta}
                           {g.rows.some((r) => !r.probed) && '≈ '}{fmtDur(ms)}
-                          {!series && r0.media && <span className="ml-1 hidden sm:inline">· {mediaLine(r0.media, r0.audio, t)}</span>}
+                          {!series && r0.media && <span className="ml-1 hidden sm:inline">· {mediaLine(r0.media, t)}</span>}
                         </div>
-                        {g.rows.some((r) => r.status === 'skip') && (
-                          <div className="text-xs text-danger">{series ? t('admin.playout_group_skipped', { n: g.rows.filter((r) => r.status === 'skip').length }) : t('admin.playout_title_skipped')}</div>
-                        )}
+                        {out > 0 && <div className="text-xs text-danger">{g.rows.length > 1 ? t('admin.playout_group_skipped', { n: out, why: why(g.rows) }) : t('admin.playout_title_skipped', { why: why(g.rows) })}</div>}
                       </button>
                       {canWrite && <div className="flex shrink-0 gap-0.5">
                         <Button size="icon-sm" variant="ghost" icon={<ArrowUp />} aria-label={t('admin.move_up')} disabled={i === 0} onClick={() => moveGroup(i, -1)} />
@@ -389,55 +420,31 @@ export function PlayoutEditPage() {
             </Card>
           )}
 
-          <Card>
-            <CardHeader icon={<Settings2 />} title={t('admin.playout_encoding')} description={t('admin.playout_encoding_sub')} />
-            <CardBody className="space-y-4">
-              <Segmented value={mode} onChange={setMode} options={[
-                { value: 'auto', label: t('admin.playout_mode_auto_label') }, { value: 'copy', label: t('admin.playout_copy') }, { value: 'transcode', label: t('admin.playout_transcode') },
-              ]} />
-              <p className="text-xs text-muted">{t(`admin.playout_mode_${mode}`)}</p>
-              {mode !== 'copy' && (
-                <Field label={t('admin.playout_height')}>
-                  {(fid) => <Select id={fid} value={height} onChange={(e) => setHeight(Number(e.target.value))}>
-                    {[576, 720, 1080].map((h) => <option key={h} value={h}>{t(`admin.playout_height_${h}`)}</option>)}
-                  </Select>}
-                </Field>
-              )}
-              <Field label={t('admin.playout_audio_lang')} hint={t('admin.playout_audio_lang_hint')}>
-                {(fid) => <Select id={fid} value={audioLang} onChange={(e) => setAudioLang(e.target.value)}>
-                  {AUDIO_LANGS.map(([v, code]) => <option key={v} value={v}>{audioName(code)}</option>)}<option value="">{t('admin.playout_audio_first')}</option>
-                </Select>}
-              </Field>
-            </CardBody>
-          </Card>
-
-          {ch && (
+          {check && !!rows?.length && (
             <Card>
-              <CardHeader icon={<ScanSearch />} title={t('admin.playout_check')} description={t('admin.playout_check_sub')}
-/>
+              <CardHeader icon={<ScanSearch />} title={t('admin.playout_check')} description={t('admin.playout_check_sub')} />
               <CardBody className="space-y-3 text-[13px]">
-                <div className="grid grid-cols-4 gap-2 text-center">
-                  {([['ok', 'text-success'], ['warn', 'text-warning'], ['skip', 'text-danger'], ['pending', 'text-muted']] as const).map(([k, cls]) => (
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  {([['ok', 'text-success'], ['warn', 'text-warning'], ['skip', 'text-danger']] as const).map(([k, cls]) => (
                     <div key={k} className="rounded-md bg-surface-2 py-2">
-                      <div className={cn('text-lg font-semibold tabular', cls)}>{ch.check[k]}</div>
+                      <div className={cn('text-lg font-semibold tabular', cls)}>{check[k]}</div>
                       <div className="text-[11px] text-muted">{t(`admin.check_status_${k}`)}</div>
                     </div>
                   ))}
                 </div>
-                {Object.keys(ch.check.reasons).filter((r) => r !== 'pending').length > 0 && (
+                {Object.keys(check.reasons).length > 0 && (
                   <ul className="space-y-1">
-                    {Object.entries(ch.check.reasons).filter(([r]) => r !== 'pending').map(([r, n]) => (
+                    {Object.entries(check.reasons).map(([r, n]) => (
                       <li key={r} className="flex justify-between gap-2"><span className="text-text-2">{t(`admin.check_${r}`)}</span><span className="text-muted tabular">{n}×</span></li>
                     ))}
                   </ul>
                 )}
-                {ch.check.formats.length > 0 && (
+                {check.formats.length > 0 && (
                   <div>
                     <div className="mb-1 text-xs font-medium text-muted">{t('admin.playout_formats')}</div>
-                    {ch.check.formats.map((f) => <div key={f.label} className="flex justify-between gap-2 text-xs"><span className="text-text-2">{f.label}</span><span className="text-muted tabular">{f.count}×</span></div>)}
+                    {check.formats.map((f) => <div key={f.label} className="flex justify-between gap-2 text-xs"><span className="text-text-2">{f.label}</span><span className="text-muted tabular">{f.count}×</span></div>)}
                   </div>
                 )}
-                {ch.check.skip > 0 && <Alert tone="warning">{t(ch.encoding === 'copy' ? 'admin.playout_skip_info_copy' : 'admin.playout_skip_info')}</Alert>}
               </CardBody>
             </Card>
           )}
@@ -461,8 +468,8 @@ export function PlayoutEditPage() {
       {adding && <AddDrawer onClose={() => setAdding(false)} onAdd={(r) => change([...(rows ?? []), ...r])} />}
       {logoPick && <LogoPicker channelName={name} current={logo} onPick={(u) => { setLogo(u); setLogoPick(false); }} onClose={() => setLogoPick(false)} />}
       {preview && ch && <PreviewDrawer stream={{ id: ch.stream_id, name: ch.name, stream_slug: ch.stream_slug }} onClose={() => setPreview(false)} />}
-      {canWrite && <FormBar dirty={!isNew && (dirtyItems || optsDirty)} onCancel={() => nav('/playout')} saving={save.isPending}
-        disabled={!isNew && !dirtyItems && !optsDirty} saveLabel={isNew ? t('admin.create') : t('admin.save')} />}
+      {canWrite && <FormBar dirty={!isNew && dirtyItems} onCancel={() => nav('/playout')} saving={save.isPending}
+        disabled={!isNew && !dirtyItems} saveLabel={isNew ? t('admin.create') : t('admin.save')} />}
     </form>
   );
 }

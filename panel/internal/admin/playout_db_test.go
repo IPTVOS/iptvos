@@ -1,0 +1,123 @@
+package admin
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/db"
+	"github.com/IPTVOS/iptvos/panel/internal/playout"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+)
+
+func epgTestStore(t *testing.T) (context.Context, *store.Store) {
+	t.Helper()
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: url, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	return ctx, store.New(pool)
+}
+
+// TestPlayoutCheckBeforeSaving: the editor hears which titles would not play,
+// and why, before anything is saved, with one answer per item in their
+// order; a saved channel is checked on its own servers. The encoding fields
+// of clients before 2.0.4 are accepted in any form and change nothing.
+func TestPlayoutCheckBeforeSaving(t *testing.T) {
+	ctx, st := epgTestStore(t)
+	pool := st.Pool()
+	tag := fmt.Sprint(time.Now().UnixNano() % 1e9)
+	one := func(dst any, sql string, args ...any) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, sql, args...).Scan(dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var lib int
+	one(&lib, `INSERT INTO vod_libraries (name, kind, source) VALUES ($1, 'movie', 'remote') RETURNING id`, "pc-"+tag)
+	servers := make([]int, 2)
+	for i := range servers {
+		one(&servers[i], `INSERT INTO engine_servers (name, play_url, relay_addr, capacity, status) VALUES ($1, 'https://play.example', '', 0, 'active') RETURNING id`, fmt.Sprintf("pc-%s-%d", tag, i))
+	}
+	defer func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM engine_vod_files WHERE source_ref LIKE $1`, "pc-"+tag+"%")
+		_, _ = pool.Exec(ctx, `DELETE FROM vod_libraries WHERE id = $1`, lib)
+		_, _ = pool.Exec(ctx, `DELETE FROM engine_servers WHERE id = ANY($1)`, servers)
+		_, _ = pool.Exec(ctx, `DELETE FROM streams WHERE stream_slug LIKE $1`, "247-pc-"+tag+"%")
+	}()
+	title := func(name string, home int) (id int64) { // home < 0: no copy anywhere
+		one(&id, `INSERT INTO vod_items (library_id, kind, folder, title) VALUES ($1, 'movie', $2, $2) RETURNING id`, lib, name)
+		if home >= 0 {
+			if _, err := pool.Exec(ctx, `INSERT INTO engine_vod_files (kind, source, source_ref, file_id, state, duration, item_id, ready_at, home_lb)
+				VALUES ('movie', 'path', $1, $1, 'ready', 61.5, $2, now(), $3)`, "pc-"+tag+name, id, servers[home]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id
+	}
+	here, there, none := title("Here", 0), title("There", 1), title("None", -1)
+	h := testHandler(t)
+	h.st, h.play = st, playout.New(st, nil, nil)
+	call := func(do http.HandlerFunc, id int64, body string) map[string]any {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/api/admin/playout", strings.NewReader(body))
+		r.SetPathValue("id", fmt.Sprint(id))
+		w := httptest.NewRecorder()
+		do(w, r)
+		out := map[string]any{}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code/100 != 2 {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+		return out
+	}
+	list := fmt.Sprintf(`"items":[{"item_id":%d},{"item_id":%d},{"item_id":%d}]`, none, here, there)
+	says := func(body string) string {
+		var got []string
+		for _, it := range call(h.checkPlayout, 0, body)["items"].([]any) {
+			c := it.(map[string]any)["check"].(map[string]any)
+			got = append(got, fmt.Sprint(c["status"], c["reasons"], it.(map[string]any)["duration_ms"]))
+		}
+		return strings.Join(got, " ")
+	}
+	want := "skip[no_file] 0 ok[] 61500 skip[other_server] 61500"
+	if got := says(fmt.Sprintf(`{%s,"server_ids":[%d]}`, list, servers[0])); got != want {
+		t.Fatalf("new channel: %s, want %s", got, want)
+	}
+	if got := says(fmt.Sprintf(`{%s,"server_ids":[%d]}`, list, servers[1])); got != "skip[no_file] 0 skip[other_server] 61500 ok[] 61500" {
+		t.Fatalf("on the other server: %s", got)
+	}
+	var n int
+	one(&n, `SELECT count(*) FROM streams WHERE stream_slug LIKE $1`, "247-pc-"+tag+"%")
+	if n != 0 {
+		t.Fatal("the check saved a channel")
+	}
+
+	id := int64(call(h.createPlayout, 0, fmt.Sprintf(`{"name":"pc %s","server_ids":[%d],"mode":"transcode","height":"720","audio_lang":7,%s}`, tag, servers[0], list))["stream_id"].(float64))
+	if got := says(fmt.Sprintf(`{%s,"stream_id":%d}`, list, id)); got != want {
+		t.Fatalf("saved channel: %s, want %s", got, want)
+	}
+	call(h.updatePlayout, id, `{"mode":null,"height":1080,"audio_lang":"eng"}`)
+	view := call(h.getPlayout, id, "")
+	ch := view["channel"].(map[string]any)
+	if ch["encoding"] != "copy" || ch["duration_ms"] != float64(61500) || len(view["items"].([]any)) != 3 {
+		t.Fatalf("the saved channel: %v", ch)
+	}
+	if it := view["items"].([]any)[2].(map[string]any)["check"]; fmt.Sprint(it.(map[string]any)["reasons"]) != "[other_server]" {
+		t.Fatalf("an existing channel does not say why a title is left out: %v", it)
+	}
+}

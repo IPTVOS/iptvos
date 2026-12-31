@@ -29,12 +29,6 @@ export function useNow(ms = 1000) {
   return now;
 }
 
-export function EncodingBadge({ c }: { c: Pick<PlayoutChannel, 'encoding' | 'mode'> }) {
-  const { t } = useI18n();
-  const tc = c.encoding.startsWith('transcode');
-  return <Badge tone={tc ? 'warning' : 'neutral'}>{tc ? `${t('admin.playout_transcode')} ${c.encoding.split(':')[1]}p` : t('admin.playout_copy')}{c.mode === 'auto' ? ' · auto' : ''}</Badge>;
-}
-
 export function CheckBadge({ c }: { c: PlayoutChannel }) {
   const { t } = useI18n();
   if (c.check.skip) return <Badge tone="danger">{t('admin.playout_skipped_n', { n: c.check.skip })}</Badge>;
@@ -111,7 +105,6 @@ export function PlayoutPage() {
     { key: 'status', header: t('admin.status'), sortValue: (c) => ['online', 'idle', 'disabled'].indexOf(stateOf(c)),
       cell: (c) => { const st = stateOf(c); return <Badge tone={st === 'online' ? 'success' : 'neutral'} dot>{t(`admin.pl_state_${st}`)}</Badge>; } },
     { key: 'now', header: t('ui.now'), cell: (c) => <NowLine c={c} /> },
-    { key: 'encoding', header: t('admin.pl_encoding'), hideBelow: 'lg', sortValue: (c) => c.encoding, cell: (c) => <EncodingBadge c={c} /> },
     { key: 'check', header: t('admin.pl_files'), hideBelow: 'md', sortValue: (c) => c.check.skip * 1000 + c.check.warn, cell: (c) => <CheckBadge c={c} /> },
     { key: 'actions', header: '', align: 'right', cell: (c) => (
       <span className="flex justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
@@ -158,7 +151,7 @@ export function PlayoutPage() {
                   <span>{t('admin.playout_titles_n', { n: c.items })}</span><span>·</span><span>{t('admin.playout_loop')} {fmtDur(c.duration_ms)}</span>
                 </div>
               </div>
-              <div className="flex flex-col items-end gap-1"><EncodingBadge c={c} /><CheckBadge c={c} /></div>
+              <CheckBadge c={c} />
             </div>
             <div className="flex-1 px-4 py-3"><NowPlaying c={c} /></div>
             <div className="flex gap-1 border-t border-border px-3 py-2">

@@ -994,12 +994,12 @@ export const usePlayoutList = () =>
 export const usePlayout = (id: number | null) =>
   useQuery({ queryKey: ['playout', id], queryFn: () => api<PlayoutDetail>('GET', `/api/admin/playout/${id}`), enabled: !!id, refetchInterval: POLL.slow });
 
-export type PlayoutCreate = { name: string; logo_url: string; category_ids: number[]; bouquet_ids: number[]; mode: string; height: number; audio_lang: string; items: PlayoutItemInput[]; server_ids?: number[] };
+export type PlayoutCreate = { name: string; logo_url: string; category_ids: number[]; bouquet_ids: number[]; items: PlayoutItemInput[]; server_ids?: number[] };
 
 export function useSavePlayout() {
   const invalidate = useInvalidate('playout', 'streams', 'stats');
   return useMutation({
-    mutationFn: (a: { id?: number; create?: PlayoutCreate; update?: { mode: string; height: number; audio_lang: string; items?: PlayoutItemInput[]; restart: boolean } }) =>
+    mutationFn: (a: { id?: number; create?: PlayoutCreate; update?: { items: PlayoutItemInput[]; restart: boolean } }) =>
       a.id ? api<{ restarted?: boolean; stream_id?: number }>('PUT', `/api/admin/playout/${a.id}`, a.update) : api<{ restarted?: boolean; stream_id?: number }>('POST', '/api/admin/playout', a.create),
     onSettled: invalidate,
   });

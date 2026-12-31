@@ -1021,7 +1021,7 @@ export interface PlayoutEntry {
   size: number;
   node_name: string;
   media: MediaInfo | null;
-  check: { status: 'ok' | 'warn' | 'skip' | 'pending'; reasons: string[]; audio_index: number };
+  check: { status: 'ok' | 'warn' | 'skip'; reasons: string[] };
 }
 
 export interface MediaInfo {
@@ -1031,7 +1031,7 @@ export interface MediaInfo {
   audio: { codec: string; lang: string; channels?: number; default?: boolean }[];
 }
 
-export interface PlayoutCheck { ok: number; warn: number; skip: number; pending: number; reasons: Record<string, number>; formats: { label: string; count: number }[] }
+export interface PlayoutCheck { ok: number; warn: number; skip: number; reasons: Record<string, number>; formats: { label: string; count: number }[] }
 
 export interface PlayoutSlot { entry: PlayoutEntry; start: string; stop: string }
 
@@ -1041,19 +1041,17 @@ export interface PlayoutChannel {
   stream_slug: string;
   logo_url: string;
   enabled: boolean;
-  mode: 'auto' | 'copy' | 'transcode';
-  height: number;
-  audio_lang: string;
   epoch: string;
   updated_at: string;
   items: number;
   duration_ms: number;
   now: PlayoutSlot | null;
   next: PlayoutSlot | null;
-  encoding: string;
   check: PlayoutCheck;
 }
 
+/** Which titles of a programme that is not saved yet would play: one entry per item. */
+export interface PlayoutPreview { items: { duration_ms: number; check: PlayoutEntry['check'] }[]; check: PlayoutCheck }
 export interface PlayoutDetail { channel: PlayoutChannel; items: PlayoutEntry[]; schedule: PlayoutSlot[] }
 
 // ---- import lists ------------------------------------------------------------------------
