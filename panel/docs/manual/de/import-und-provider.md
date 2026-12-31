@@ -57,8 +57,8 @@ Die Kurzform:
      **IPTV Smarters** oder **Benutzerdefiniert**. Manche Provider akzeptieren
      nur bestimmte Player. Gilt für Playlist-Downloads, Prüfungen und wenn die
      Stream-Server die Quellen dieses Providers lesen. Ein eigener User-Agent des
-     Kanals geht vor. Änderst du ihn, starten die Kanäle neu, die gerade diesen
-     Provider abspielen.
+     Kanals geht vor. Ein geänderter User-Agent unterbricht laufende Kanäle
+     nicht; sie senden ihn ab ihrer nächsten Verbindung zum Provider.
    - **Ausgehender Proxy**: Playlist-Downloads, Prüfungen und Ingest laufen über
      diesen HTTP-Proxy, sodass der Provider die IP deines Servers nie sieht.
 8. **Notizen** (nur im Panel sichtbar), dann speichern.

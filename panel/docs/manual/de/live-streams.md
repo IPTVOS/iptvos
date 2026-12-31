@@ -291,9 +291,13 @@ Backup, kommt zuerst die Hauptquelle dran. **Neu starten** versucht sie sofort.
 
 **Quellen eines laufenden Kanals ändern:** Backups hinzufügen, verschieben oder
 entfernen unterbricht ihn nicht; die neue Liste gilt ab dem nächsten Wechsel.
-Neu startet der Kanal nur, und seine Zuschauer verbinden sich neu, wenn die
-Zeile geändert oder entfernt wurde, die er gerade abspielt. Der Editor fragt vor
-dem Speichern einer solchen Änderung nach.
+Auch ein geänderter User-Agent, Referer oder Header unterbricht ihn nicht; er
+wird ab der nächsten Verbindung zur Quelle gesendet. Entfernst du nur die Zeile,
+die der Kanal gerade abspielt, läuft er mit der ersten der übrigen weiter, die
+Zuschauer sehen einen kurzen Aussetzer. Neu startet der Kanal nur, und seine
+Zuschauer verbinden sich neu, wenn diese Zeile eine andere URL oder eine andere
+**Max. HLS-Bandbreite** bekommt. Der Editor fragt vor dem Speichern einer
+solchen Änderung nach.
 
 **Deaktivierst du einen Provider**, werden seine Zeilen nicht mehr abgespielt:
 Der Kanal läuft mit den Zeilen anderer Provider weiter. Ein Kanal ohne solche

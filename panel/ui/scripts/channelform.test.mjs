@@ -27,18 +27,17 @@ test('request headers belong to their source', () => {
 
 test('saving cuts a running channel only when the source it plays changed', () => {
   const a = row('http://a.example/1.ts', 1), b = row('http://b.example/1.ts', 2), c = row('http://c.example/1.ts');
-  const ua = (id) => (id === 2 ? 'prov/2' : '');
-  const saved = { rows: [a, b], headers: none };
-  const on = (rows, headers = none, playing = 0, direct = false) => playsOn(saved, { rows, headers }, playing, direct, ua);
+  const on = (rows, playing = 0, direct = false) => playsOn([a, b], rows, playing, direct);
   assert.equal(on([a, c, b]), true); // a backup more
   assert.equal(on([a]), true); // the other one gone
   assert.equal(on([b, a]), true); // moved down
-  assert.equal(on([b, a], none, 0, true), false); // a direct channel plays the main source only
+  assert.equal(on([b, a], 0, true), false); // a direct channel plays the main source only
   assert.equal(on([c, b]), false); // replaced
   assert.equal(on([{ ...a, hlsMax: 2000 }, b]), false);
-  assert.equal(on([a, b], { ...none, ua: 'own/1' }), false); // another user agent
-  assert.equal(on([c, b], none, 1), true); // plays the backup: a new main source does not cut it
-  assert.equal(on([a, { ...b, providerId: 0 }], none, 1), false); // read with another provider's user agent
-  assert.equal(on([a], none, 1), false);
-  assert.equal(on([a, b], none, -1), true); // plays nothing known
+  assert.equal(on([c, b], 1), true); // plays the backup: a new main source does not cut it
+  assert.equal(on([a, { ...b, providerId: 0 }], 1), true); // another provider's user agent: sent at the next connect
+  assert.equal(on([b]), true); // removed: it goes on with the other one
+  assert.equal(on([a], 1), true);
+  assert.equal(on([a, c], 1), false); // replaced
+  assert.equal(on([a, b], -1), true); // plays nothing known
 });

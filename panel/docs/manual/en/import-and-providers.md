@@ -55,8 +55,9 @@ The short version:
    - **User agent**: **FFmpeg (default)**, **VLC**, **TiviMate**,
      **IPTV Smarters** or **Custom**. Some providers only accept certain
      players. Used for playlist downloads, checks and when the stream servers
-     read this provider's sources. A channel's own user agent wins. A changed
-     user agent starts the channels playing this provider again.
+     read this provider's sources. A channel's own user agent wins. Running
+     channels are not interrupted by a changed user agent; they send it from
+     their next connection to the provider on.
    - **Outgoing proxy**: playlist downloads, checks and the ingest go through
      this HTTP proxy, so the provider never sees your server's IP.
 8. **Notes** (only visible in the panel), then save.

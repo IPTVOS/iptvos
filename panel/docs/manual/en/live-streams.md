@@ -284,9 +284,13 @@ the backup goes on, the server tries again 5 minutes later, and the main source
 is the first one tried when the backup ends. **Restart** tries it at once.
 
 **Changing the sources of a running channel:** adding, moving or removing
-backups does not interrupt it; the new list counts from the next switch on. The
-channel only starts again, and its viewers reconnect, when the row it plays
-right now was changed or removed. The editor asks before it saves such a change.
+backups does not interrupt it; the new list counts from the next switch on. A
+changed user agent, referer or header does not interrupt it either; it is sent
+from the next connection to the source on. When you only remove the row the
+channel plays right now, it goes on with the first of the others and viewers see
+a short stall. The channel only starts again, and its viewers reconnect, when
+that row gets another URL or another **Max. HLS bandwidth**. The editor asks
+before it saves such a change.
 
 **A provider you disable** takes its rows out of play: the channel goes on with
 the rows of other providers. A channel without one does not start; the list shows

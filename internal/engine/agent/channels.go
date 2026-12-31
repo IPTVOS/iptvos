@@ -128,8 +128,8 @@ func (a *Agent) ApplyChannels(list []channel.Config) int {
 	for id, c := range a.running {
 		// the recording settings are the recorder's (syncRecording): a
 		// change of them does not restart the channel. A new source list
-		// is taken over while it plays, unless the source it reads changed
-		// or is gone (SetSources). Its other settings restart it only with
+		// is taken over while it plays, unless the source it reads was
+		// replaced (SetSources). Its other settings restart it only with
 		// Restart on Edit, else they apply when it next starts (stale)
 		nc, still := t.configs[id]
 		if !still || nc.Num != c.Config().Num || !c.SetSources(nc) || (nc.RestartOnEdit && !sameStream(nc, c.Config())) {
@@ -171,16 +171,17 @@ func sameStream(x, y channel.Config) bool {
 	x.Providers, y.Providers = nil, nil // whose connection it is: counted, not played (providers.go)
 	x.Pools, y.Pools = nil, nil         // where the connection comes from (slots.go)
 	x.Fingerprint, y.Fingerprint = false, false
-	if x.Direct() && y.Direct() && len(x.Sources) > 0 && len(y.Sources) > 0 { // they read the first source only
-		x.Sources, y.Sources = x.Sources[:1], y.Sources[:1]
+	if x.Direct() && y.Direct() && sameDirect(x, y) { // they read the first source only
+		x.Sources, y.Sources = nil, nil
 	}
 	return reflect.DeepEqual(x, y)
 }
 
 // sameDirect tells whether two configs of a Direct Stream channel read the
-// same source: its first (the channel's other settings aside).
+// same source: its first (the channel's other settings and the headers it is
+// read with aside).
 func sameDirect(x, y channel.Config) bool {
-	return x.ID == y.ID && x.Num == y.Num && len(x.Sources) > 0 && len(y.Sources) > 0 && reflect.DeepEqual(x.Sources[0], y.Sources[0])
+	return x.ID == y.ID && x.Num == y.Num && len(x.Sources) > 0 && len(y.Sources) > 0 && channel.SameSource(x.Sources[0], y.Sources[0])
 }
 
 // stale tells whether running channel c plays with settings other than

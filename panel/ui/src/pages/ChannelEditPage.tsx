@@ -393,9 +393,9 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     // what restarts the running channel on the 2.0 servers: a change of the source it plays, one of its
     // stream settings with Restart on edit (not the SID, recording, the restart time); ask when viewers watch
     const streamOpts = (o: ChannelOptions) => ({ ...o, custom_sid: '', allow_recording: true, auto_restart: false, auto_restart_time: '', restart_on_edit: false });
-    const sourcesOf = (x: Form) => ({ rows: [{ url: x.source, providerId: x.providerId, hlsMax: x.hlsMax }, ...x.backups], headers: x.headers });
+    const sourcesOf = (x: Form) => [{ url: x.source, providerId: x.providerId, hlsMax: x.hlsMax }, ...x.backups];
     const direct = f.opts.direct_source || f.opts.direct_stream;
-    const restarts = !playsOn(sourcesOf(initial), sourcesOf(f), live?.source ?? 0, direct, (id) => providers.data?.find((p) => p.id === id)?.user_agent ?? '') ||
+    const restarts = !playsOn(sourcesOf(initial), sourcesOf(f), live?.source ?? 0, direct) ||
       (f.opts.restart_on_edit && !same(streamOpts(f.opts), streamOpts(initial.opts)));
     const watching = live?.online ? live.viewers : 0;
     if (edit && restarts && watching > 0 && !(await confirm({
