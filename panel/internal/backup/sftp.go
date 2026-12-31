@@ -71,9 +71,11 @@ func dialSFTP(ctx context.Context, r Remote) (remoteTarget, error) {
 	return t, nil
 }
 
+func isKey(secret string) bool { return strings.Contains(secret, "PRIVATE KEY-----") }
+
 // sftpAuth: a private key in PEM, else a password (also asked for by keyboard-interactive).
 func sftpAuth(secret string) ([]ssh.AuthMethod, error) {
-	if strings.Contains(secret, "PRIVATE KEY-----") {
+	if isKey(secret) {
 		k, err := ssh.ParsePrivateKey([]byte(strings.TrimSpace(secret) + "\n"))
 		var locked *ssh.PassphraseMissingError
 		if errors.As(err, &locked) {
@@ -114,6 +116,7 @@ func (t *sftpTarget) put(ctx context.Context, name string, f io.ReaderAt, size i
 	if err != nil {
 		return fmt.Errorf("%s: %w", part, err)
 	}
+	_ = w.Chmod(0o600) // not every server lets us
 	_, err = w.ReadFromWithConcurrency(&stalling{r: io.NewSectionReader(f, 0, size), c: t.conn}, 16)
 	if e := w.Close(); err == nil {
 		err = e

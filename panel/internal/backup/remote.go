@@ -29,6 +29,7 @@ type Remote struct {
 	Port    int    `json:"port,omitempty"`
 	User    string `json:"user,omitempty"`
 	HostKey string `json:"host_key,omitempty"` // "ssh-ed25519 AAAA…", accepted by the owner
+	WithKey bool   `json:"with_key,omitempty"` // Secret is a private key (told from it)
 
 	// S3
 	Endpoint  string `json:"endpoint,omitempty"` // https://s3.example.com
@@ -129,6 +130,7 @@ func (s *Service) SetRemote(ctx context.Context, in Remote) (Remote, error) {
 			return old, ErrSecretNeeded
 		}
 	}
+	in.WithKey = in.Kind == "sftp" && isKey(in.Secret)
 	cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	t, err := s.dial(cctx, in)

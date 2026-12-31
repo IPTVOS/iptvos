@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DatabaseBackup, Download, KeyRound, Save, Server, Trash2 } from 'lucide-react';
-import { api } from '../lib/api';
+import { CloudUpload, DatabaseBackup, Download, KeyRound, Save, Server, Trash2 } from 'lucide-react';
+import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { dateTime, fmtBytes, fmtRelative } from '../lib/format';
 import {
-  Alert, Badge, Button, Card, CardBody, CardHeader, CopyField, DataTable, EmptyState, Field, Menu, NumberInput, PageHeader, PasswordInput, Select,
-  Skeleton, actionsColumn, errorMessage, useDeleteAction, useToast, type Column,
+  Alert, Badge, Button, Card, CardBody, CardHeader, CopyField, DataTable, EmptyState, Field, Input, Menu, NumberInput, PageHeader, PasswordInput, Select,
+  Skeleton, Textarea, actionsColumn, errorMessage, useConfirm, useDeleteAction, useToast, type Column,
 } from '../components/ui';
 
 // The panel's Backups page (owner): its own encrypted backups, kept on this
 // server (internal/backup, admin/maintenance.go) – the passphrase, automatic
-// backups with their retention, the list to download or delete, and how a
-// backup is restored on a new server (the installer's --restore).
+// backups with their retention, the second place they are copied to, the list to
+// download or delete, and how a backup is restored on a new server (the
+// installer's --restore).
 
 const BASE = '/api/admin/backups';
 const KEY = ['backups'];
@@ -23,6 +24,13 @@ interface BackupSettings { schedule: 'off' | 'daily' | 'weekly'; hour: number; k
 interface BackupsAnswer {
   settings: BackupSettings; backups: BackupFile[]; running: boolean; dir: string;
   last?: { at: string; ok: boolean; auto: boolean; name?: string; error?: string } | null;
+  remote: Remote; remote_running: boolean;
+  remote_state: { files: BackupFile[] | null; at?: string; name?: string; error?: string };
+}
+interface Remote {
+  kind: 'off' | 'sftp' | 's3'; keep: number; has_secret: boolean; path?: string;
+  host?: string; port?: number; user?: string; host_key?: string; with_key?: boolean;
+  endpoint?: string; region?: string; bucket?: string; access_key?: string;
 }
 
 /** Backups (owner): settings, the copies on this server, the restore on a new one. */
@@ -40,7 +48,7 @@ export function BackupsPage() {
 function useBackups() {
   return useQuery({
     queryKey: KEY, queryFn: () => api<BackupsAnswer>('GET', BASE),
-    refetchInterval: (q) => (q.state.data?.running ? 3000 : 60_000),
+    refetchInterval: (q) => (q.state.data?.running || q.state.data?.remote_running ? 3000 : 60_000),
   });
 }
 
@@ -79,6 +87,7 @@ function BackupsBody() {
       {!d.running && d.last && !d.last.ok && <Alert tone="danger">{t('admin.bks_last_failed', { when: fmtRelative(d.last.at, lang), error: d.last.error ?? '' })}</Alert>}
       {!d.settings.has_passphrase && <Alert tone="warning">{t('admin.bks_need_pass')}</Alert>}
       <SettingsCard s={d.settings} />
+      <RemoteCard d={d} />
       <Copies d={d} />
       <RestoreCard />
     </div>
@@ -148,14 +157,137 @@ function SettingsCard({ s }: { s: BackupSettings }) {
   );
 }
 
+/** The second place: every new backup is copied there. Saving tries it first. */
+function RemoteCard({ d }: { d: BackupsAnswer }) {
+  const { t, lang } = useI18n();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const r = d.remote;
+  const [f, setF] = useState(r);
+  const [secret, setSecret] = useState('');
+  const stored = JSON.stringify(r);
+  useEffect(() => { setF(JSON.parse(stored) as Remote); }, [stored]);
+  const withKey = !!f.with_key; // a key has lines, a password field would drop them
+  const set = (p: Partial<Remote>) => setF((v) => ({ ...v, ...p }));
+  const reload = () => qc.invalidateQueries({ queryKey: KEY });
+  const save = useMutation({
+    mutationFn: async () => {
+      const put = (hostKey?: string) => api('PUT', `${BASE}/remote`, { ...f, has_secret: undefined, host_key: hostKey, secret });
+      try {
+        await put(f.host === r.host && f.port === r.port ? r.host_key : undefined);
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.code !== 'error.backup_host_key') throw e;
+        const { host_key, fingerprint, changed } = e.detail as { host_key: string; fingerprint: string; changed: boolean };
+        const ok = await confirm({
+          title: t('admin.bkr_key_title'), description: <span className="[overflow-wrap:anywhere]">{t(changed ? 'admin.bkr_key_changed' : 'admin.bkr_key_desc', { fingerprint })}</span>,
+          confirmLabel: t('admin.bkr_key_accept'), cancelLabel: t('admin.cancel'), danger: changed,
+        });
+        if (!ok) return false;
+        await put(host_key);
+      }
+      return true;
+    },
+    onSuccess: (done) => { if (done) { setSecret(''); toast(t(f.kind === 'off' ? 'admin.bkr_off_saved' : 'admin.bkr_saved')); reload(); } },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  const retry = useMutation({
+    mutationFn: () => api('POST', `${BASE}/remote/retry`),
+    onSuccess: () => { toast(t('admin.bkr_retrying')); window.setTimeout(reload, 1500); },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  const st = d.remote_state;
+  const last = st.files?.at(-1);
+  const sameAccount = f.kind === 's3' ? f.endpoint === r.endpoint && f.access_key === r.access_key : f.host === r.host && f.port === r.port && f.user === r.user && withKey === !!r.with_key;
+  const kept = r.has_secret && sameAccount;
+  const complete = f.kind === 'off' || ((f.kind === 's3' ? f.endpoint && f.bucket && f.access_key : f.host && f.user) && (secret || kept));
+  const dirty = secret !== '' || JSON.stringify(f) !== stored;
+  const text = (key: 'host' | 'user' | 'path' | 'endpoint' | 'region' | 'bucket' | 'access_key', label: string, hint?: string) => (
+    <Field label={t(label)} hint={hint && t(hint)}>
+      {(id) => <Input id={id} value={f[key] ?? ''} autoComplete="off" spellCheck={false} onChange={(e) => set({ [key]: e.target.value })} />}
+    </Field>
+  );
+  return (
+    <Card>
+      <CardHeader icon={<CloudUpload />} accent="blue" title={t('admin.bkr_title')} description={t('admin.bkr_desc')} />
+      <CardBody>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (dirty && complete) save.mutate(); }}>
+          {r.kind !== 'off' && (d.remote_running ? <Alert tone="info">{t('admin.bkr_running')}</Alert>
+            : st.error ? (
+              <Alert tone="danger" action={<Button size="sm" loading={retry.isPending} onClick={() => retry.mutate()}>{t('admin.bkr_retry')}</Button>}>
+                {t('admin.bkr_failed', { when: st.at ? fmtRelative(st.at, lang) : '', error: st.error })}
+              </Alert>
+            ) : <p className="break-words text-sm text-muted">{last ? t('admin.bkr_last', { when: fmtRelative(last.created_at, lang), name: last.name }) : t('admin.bkr_none')}</p>)}
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label={t('admin.bkr_kind')}>
+              {(id) => (
+                <Select id={id} value={f.kind} onChange={(e) => { setSecret(''); set({ kind: e.target.value as Remote['kind'] }); }}>
+                  <option value="off">{t('admin.bkr_kind_off')}</option>
+                  <option value="sftp">{t('admin.bkr_kind_sftp')}</option>
+                  <option value="s3">{t('admin.bkr_kind_s3')}</option>
+                </Select>
+              )}
+            </Field>
+            {f.kind === 'sftp' && <>
+              {text('host', 'admin.bkr_host')}
+              <Field label={t('admin.bkr_port')}>
+                {(id) => <NumberInput id={id} min={1} max={65535} value={f.port || 22} onChange={(port) => set({ port })} fallback={22} integer />}
+              </Field>
+              {text('user', 'admin.bkr_user')}
+              <Field label={t('admin.bkr_auth')}>
+                {(id) => (
+                  <Select id={id} value={withKey ? 'key' : 'password'} onChange={(e) => { setSecret(''); set({ with_key: e.target.value === 'key' }); }}>
+                    <option value="password">{t('admin.bkr_auth_password')}</option>
+                    <option value="key">{t('admin.bkr_auth_key')}</option>
+                  </Select>
+                )}
+              </Field>
+              {!withKey && (
+                <Field label={t('admin.bkr_auth_password')} hint={kept ? t('admin.bkr_secret_kept') : undefined}>
+                  {(id) => <PasswordInput id={id} value={secret} onChange={setSecret} autoComplete="new-password" showLabel={t('admin.show')} hideLabel={t('admin.hide')} />}
+                </Field>
+              )}
+            </>}
+            {f.kind === 's3' && <>
+              {text('endpoint', 'admin.bkr_endpoint', 'admin.bkr_endpoint_hint')}
+              {text('bucket', 'admin.bkr_bucket')}
+              {text('region', 'admin.bkr_region', 'admin.bkr_region_hint')}
+              {text('access_key', 'admin.bkr_access_key')}
+              <Field label={t('admin.bkr_secret_s3')} hint={kept ? t('admin.bkr_secret_kept') : undefined}>
+                {(id) => <PasswordInput id={id} value={secret} onChange={setSecret} autoComplete="new-password" showLabel={t('admin.show')} hideLabel={t('admin.hide')} />}
+              </Field>
+            </>}
+            {f.kind !== 'off' && <>
+              {text('path', 'admin.bkr_folder', 'admin.bkr_folder_hint')}
+              <Field label={t('admin.bkr_keep')} hint={t('admin.bkr_keep_hint')}>
+                {(id) => <NumberInput id={id} min={1} max={365} value={f.keep} onChange={(keep) => set({ keep })} fallback={14} integer />}
+              </Field>
+            </>}
+          </div>
+          {f.kind === 'sftp' && withKey && (
+            <Field label={t('admin.bkr_auth_key')} hint={t(kept ? 'admin.bkr_secret_kept' : 'admin.bkr_auth_key_hint')}>
+              {(id) => <Textarea id={id} rows={6} className="font-mono text-xs" value={secret} autoComplete="off" spellCheck={false} onChange={(e) => setSecret(e.target.value)} />}
+            </Field>
+          )}
+          <div className="flex justify-end">
+            <Button type="submit" variant="primary" icon={<Save />} loading={save.isPending} disabled={!dirty || !complete}>{t(f.kind === 'off' ? 'admin.save' : 'admin.bkr_save')}</Button>
+          </div>
+        </form>
+      </CardBody>
+    </Card>
+  );
+}
+
 /** The backups on this server: download or delete. */
 function Copies({ d }: { d: BackupsAnswer }) {
   const { t, lang } = useI18n();
   const qc = useQueryClient();
   const del = useDeleteAction();
+  const copied = new Set((d.remote_state.files ?? []).map((b) => b.name));
   const cols: Column<BackupFile>[] = [
     { key: 'name', header: t('admin.bks_col_name'), cell: (b) => <span className="break-all font-mono text-xs">{b.name}</span> },
     { key: 'type', header: t('admin.bks_col_type'), cell: (b) => <Badge tone={b.auto ? 'info' : 'neutral'}>{t(b.auto ? 'admin.bks_auto' : 'admin.bks_manual')}</Badge> },
+    ...(d.remote.kind === 'off' ? [] : [{ key: 'remote', header: t('admin.bkr_col'), cell: (b: BackupFile) => (copied.has(b.name) ? <Badge tone="success">{t('admin.bkr_copied')}</Badge> : '–') }]),
     { key: 'created', header: t('admin.bks_col_created'), sortValue: (b) => b.created_at, cell: (b) => <span title={dateTime(b.created_at)}>{fmtRelative(b.created_at, lang)}</span> },
     { key: 'size', header: t('admin.bks_col_size'), align: 'right', sortValue: (b) => b.size, cell: (b) => <span className="tabular">{fmtBytes(b.size)}</span> },
     actionsColumn(t('admin.actions'), (b) => (

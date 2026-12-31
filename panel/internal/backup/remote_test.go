@@ -201,8 +201,8 @@ func TestRemoteSFTPKey(t *testing.T) {
 	port, hostKey := sftpServer(t, dir, "none", sp)
 	// a pasted key often lost its last line break
 	in := Remote{Kind: "sftp", Keep: 1, Host: "127.0.0.1", Port: port, User: "backup", HostKey: hostKey, Secret: strings.TrimSpace(string(pem.EncodeToMemory(block)))}
-	if _, err := s.SetRemote(context.Background(), in); err != nil {
-		t.Fatal(err)
+	if v, err := s.SetRemote(context.Background(), in); err != nil || !v.WithKey {
+		t.Fatalf("%v, with key %v", err, v.WithKey)
 	}
 }
 
