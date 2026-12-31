@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -170,14 +171,9 @@ func TestResellerRenewUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := e.line("resup", small, 1, inDays(15))
-	pkg, err := e.s.st.PackageByID(e.ctx, big)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := &store.Storefront{OwnerID: &seller, Currency: "EUR"}
-	cents, credits, err := e.s.renewUpgrade(e.ctx, f, u, pkg, 0, e.s.Currencies(e.ctx), &seller)
-	if err != nil || cents != 750 || credits != 20 { // (6 − 2) × 15/30 credits
-		t.Fatalf("%d cents, %s credits, %v; want 750, 2", cents, credits, err)
+	cents, credits := e.upgradeOf(&store.Storefront{OwnerID: &seller, Currency: "EUR"}, u, big, &seller)
+	if cents != 750 || credits != 20 { // (6 − 2) × 15/30 credits, in tenths
+		t.Fatalf("%d cents, %d tenths of a credit; want 750, 20", cents, credits)
 	}
 }
 
@@ -401,5 +397,311 @@ func TestManualOrdersClose(t *testing.T) {
 	}
 	if err := e.s.CancelOwn(e.ctx, &stale); !errors.Is(err, ErrNotOffered) || status(fresh) != "paid" {
 		t.Errorf("cancel a paid order: %v, %s", err, status(fresh))
+	}
+}
+
+func (e *sales) exec(q string, args ...any) {
+	e.t.Helper()
+	if _, err := e.pool.Exec(e.ctx, q, args...); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *sales) num(q string, args ...any) (n int) {
+	e.t.Helper()
+	if err := e.pool.QueryRow(e.ctx, q, args...).Scan(&n); err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
+func (e *sales) reseller() int64 {
+	return int64(e.num(`INSERT INTO admins (username, email, password, role, group_id) VALUES ($1, $1 || '@example.test', 'x', 'reseller', (SELECT min(id) FROM reseller_groups)) RETURNING id`,
+		"rs"+strings.ToLower(randomToken(6))))
+}
+
+func (e *sales) confirm(o *store.Order) *store.Order {
+	e.t.Helper()
+	err := e.s.fulfil(e.ctx, o)
+	done, _ := e.s.st.OrderByID(e.ctx, o.ID)
+	if err != nil || done.Status != "paid" {
+		e.t.Fatalf("not delivered: %+v %v", done, err)
+	}
+	return done
+}
+
+// upgradeOf is the difference (cents, tenths of a credit) of renewing u with pkg.
+func (e *sales) upgradeOf(f *store.Storefront, u *store.User, pkg int, seller *int64) (int, int) {
+	e.t.Helper()
+	due, err := e.s.st.RenewalDue(e.ctx, u.ID, store.RenewalWith{PackageID: &pkg}, store.RenewalPricing{Front: f, Cur: e.s.Currencies(e.ctx), Seller: seller}, time.Now())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return due.Cents, int(due.Credits)
+}
+
+// resellerRenewal is a renewal with pkg sold in the reseller's storefront f
+// (6 credits for the period).
+func (e *sales) resellerRenewal(f *store.Storefront, u *store.User, pkg int) *store.Order {
+	e.t.Helper()
+	at := time.Now().Truncate(time.Microsecond)
+	due, err := e.s.st.RenewalDue(e.ctx, u.ID, store.RenewalWith{PackageID: &pkg}, store.RenewalPricing{Front: f, Cur: e.s.Currencies(e.ctx), Seller: f.OwnerID}, at)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	o, err := e.s.st.CreateOrder(e.ctx, &store.Order{Ref: randomToken(18), Kind: "renew", UserID: &u.ID, PackageID: &pkg, Days: 30, AmountCents: 2500 + due.Cents,
+		Currency: "EUR", Method: "manual", SellerID: f.OwnerID, Credits: 60 + due.Credits, UpgradeCents: due.Cents, UpgradeCredits: due.Credits, PricedAt: &at, PricedLine: due.State})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return o
+}
+
+// TestTwoUpgradesPaid: two open renewals to the bigger package, both paid:
+// both extend the line, and the seller is told how much of the second was
+// the difference the first one had paid already.
+func TestTwoUpgradesPaid(t *testing.T) {
+	e := newSales(t)
+	small, big := e.pkg("Small", 30, 1, 1000, 0), e.pkg("Big", 30, 3, 2500, 0)
+	u := e.line("twice", small, 1, inDays(300))
+	a, b := e.renew(u, CheckoutRequest{PackageID: big}), e.renew(u, CheckoutRequest{PackageID: big})
+	if done := e.confirm(a); done.UpgradeCents != 15000 || done.DeliveryNote != "" {
+		t.Errorf("the first: difference %d, note %q", done.UpgradeCents, done.DeliveryNote)
+	}
+	if done := e.confirm(b); done.DeliveryNote != "too_much:15000" {
+		t.Errorf("the second: note %q, want too_much:15000", done.DeliveryNote)
+	}
+	if left := time.Until(*e.user(u.ID).ExpDate).Hours() / 24; left < 355 || left > 365 {
+		t.Errorf("%.0f days left after both", left)
+	}
+	// with a percent coupon the buyer paid that much less of it
+	coupon := e.num(`INSERT INTO coupons (code, kind, value) VALUES ($1, 'percent', 10) RETURNING id`, "TEN"+strings.ToUpper(randomString(6, userChars)))
+	u = e.line("twicecoupon", small, 1, inDays(300))
+	a, b = e.renew(u, CheckoutRequest{PackageID: big}), e.renew(u, CheckoutRequest{PackageID: big})
+	e.exec(`UPDATE orders SET coupon_id = $2, discount_cents = 1750, amount_cents = 15750 WHERE id = $1`, b.ID, coupon)
+	e.confirm(a)
+	if done := e.confirm(b); done.DeliveryNote != "too_much:13500" {
+		t.Errorf("with a coupon: note %q, want too_much:13500", done.DeliveryNote)
+	}
+}
+
+// TestUpgradeCreditsOnce: the reseller pays the difference in credits for the
+// first of two such renewals only.
+func TestUpgradeCreditsOnce(t *testing.T) {
+	e := newSales(t)
+	small, big := e.pkg("Small", 30, 1, 1000, 0), e.pkg("Big", 30, 3, 2500, 0)
+	e.exec(`UPDATE packages SET credits = CASE id WHEN $1 THEN 20 ELSE 60 END`, small)
+	seller := e.reseller()
+	e.exec(`UPDATE admins SET credits = 10000 WHERE id = $1`, seller)
+	u := e.line("oncecr", small, 1, inDays(15))
+	e.exec(`UPDATE users SET owner_id = $2 WHERE id = $1`, u.ID, seller)
+	f := &store.Storefront{OwnerID: &seller, Currency: "EUR"}
+	var orders []*store.Order
+	for range 2 {
+		orders = append(orders, e.resellerRenewal(f, u, big))
+	}
+	balance := func() int { return e.num(`SELECT credits FROM admins WHERE id = $1`, seller) }
+	in := store.RenewalPricing{Front: f, Cur: e.s.Currencies(e.ctx), Seller: &seller}
+	if _, _, err := e.s.st.FulfilOrder(e.ctx, orders[0].ID, nil, nil, nil, in); err != nil || balance() != 10000-60-20 {
+		t.Fatalf("after the first: %d, %v", balance(), err)
+	}
+	done, _, err := e.s.st.FulfilOrder(e.ctx, orders[1].ID, nil, nil, nil, in)
+	if err != nil || balance() != 10000-60-20-60 || done.Credits != 60 || done.DeliveryNote != "too_much:750" {
+		t.Errorf("after the second: %d, %+v, %v", balance(), done, err)
+	}
+	// also when the storefront is gone: its prices are not known, the credits are
+	u = e.line("oncegone", small, 1, inDays(15))
+	a, b := e.resellerRenewal(f, u, big), e.resellerRenewal(f, u, big)
+	e.confirm(a)
+	if done := e.confirm(b); balance() != 10000-3*60-20-60-20 || done.DeliveryNote != "" {
+		t.Errorf("without the storefront: %d, note %q", balance(), done.DeliveryNote)
+	}
+}
+
+// TestMoreTimeNote: the note says that the difference would be higher now,
+// whatever makes the package bigger; time that just passes until the money
+// comes, or a changed price, leaves none.
+func TestMoreTimeNote(t *testing.T) {
+	e := newSales(t)
+	small, big := e.pkg("Small", 30, 1, 1000, 0), e.pkg("Big", 30, 1, 2500, 0)
+	one, two := e.num(`INSERT INTO bouquets (name) VALUES ('one' || random()) RETURNING id`), e.num(`INSERT INTO bouquets (name) VALUES ('two' || random()) RETURNING id`)
+	e.exec(`INSERT INTO package_bouquets (package_id, bouquet_id) VALUES ($1, $3), ($2, $3), ($2, $4)`, small, big, one, two)
+	line := func(name string, days int) *store.User {
+		u := e.line(name, small, 1, inDays(days))
+		e.exec(`INSERT INTO user_bouquets (user_id, bouquet_id) VALUES ($1, $2)`, u.ID, one)
+		return u
+	}
+	u := line("morebq", 1)
+	o := e.renew(u, CheckoutRequest{PackageID: big})
+	e.exec(`UPDATE users SET exp_date = now() + interval '1 year' WHERE id = $1`, u.ID)
+	if done := e.confirm(o); done.DeliveryNote != "more_time" {
+		t.Errorf("more channels for a year, paid %d for them: note %q", done.UpgradeCents, done.DeliveryNote)
+	}
+	// six days pass until the money comes
+	for i, days := range []int{3, 20} {
+		u = line("waits"+strconv.Itoa(i), days)
+		o = e.renew(u, CheckoutRequest{PackageID: big})
+		e.pass(o, 6)
+		if done := e.confirm(o); done.DeliveryNote != "" {
+			t.Errorf("%d days left, paid 6 days later: note %q", days, done.DeliveryNote)
+		}
+	}
+	// the operator changes the price meanwhile: the buyer paid what was shown
+	u = line("newprice", 20)
+	o = e.renew(u, CheckoutRequest{PackageID: big})
+	e.exec(`UPDATE packages SET price_cents = 9900 WHERE id = $1`, big)
+	if done := e.confirm(o); done.DeliveryNote != "" {
+		t.Errorf("a new price: note %q", done.DeliveryNote)
+	}
+}
+
+// TestUnpricedOldPackage: a line whose package has no price in the shop
+// counts as having the part of the new price its connections are, for the
+// customer's money and the reseller's credits alike.
+func TestUnpricedOldPackage(t *testing.T) {
+	e := newSales(t)
+	small, big, wide := e.pkg("Small", 30, 1, 0, 0), e.pkg("Big", 30, 1, 2500, 0), e.pkg("Wide", 30, 2, 2500, 0)
+	e.exec(`UPDATE packages SET credits = CASE id WHEN $1 THEN 20 ELSE 60 END`, small)
+	seller := e.reseller()
+	u := e.line("unpriced", small, 1, inDays(300))
+	for pkg, want := range map[int][2]int{big: {0, 0}, wide: {12500, 300}} {
+		cents, credits := e.upgradeOf(&store.Storefront{OwnerID: &seller, Currency: "EUR"}, u, pkg, &seller)
+		if cents != want[0] || credits != want[1] {
+			t.Errorf("package %d: %d cents, %d tenths of a credit; want %v", pkg, cents, credits, want)
+		}
+	}
+}
+
+// TestNeverExpiresUntouched: a paid renewal of a line that never expires
+// (any more) changes nothing of the line.
+func TestNeverExpiresUntouched(t *testing.T) {
+	e := newSales(t)
+	small := e.pkg("Small", 30, 1, 1000, 300)
+	u := e.line("keepextra", small, 3, inDays(30))
+	e.exec(`UPDATE users SET extra_connections = 2 WHERE id = $1`, u.ID)
+	o := e.renew(e.user(u.ID), CheckoutRequest{PackageID: small})
+	e.exec(`UPDATE users SET exp_date = NULL WHERE id = $1`, u.ID)
+	done := e.confirm(o)
+	if now := e.user(u.ID); done.DeliveryNote != "never_expires" || now.ExtraConnections != 2 || now.MaxConnections != 3 || now.ExpDate != nil {
+		t.Errorf("note %q, extra %d, connections %d", done.DeliveryNote, now.ExtraConnections, now.MaxConnections)
+	}
+	s, b := e.restream(10, 1000), e.restream(500, 30000)
+	u = e.restreamLineOf("keeprs", s, 10, 30)
+	o = e.renew(u, CheckoutRequest{PackageID: b, Months: 1})
+	e.exec(`UPDATE users SET exp_date = NULL WHERE id = $1`, u.ID)
+	done = e.confirm(o)
+	if now := e.user(u.ID); done.DeliveryNote != "never_expires" || now.MaxConnections != 10 || *now.RestreamPackageID != s {
+		t.Errorf("restream: note %q, connections %d, package %d", done.DeliveryNote, now.MaxConnections, *now.RestreamPackageID)
+	}
+}
+
+// pass lets days go by before an order is paid.
+func (e *sales) pass(o *store.Order, days int) {
+	e.exec(`UPDATE users SET exp_date = exp_date - make_interval(days => $2) WHERE id = $1`, *o.UserID, days)
+	e.exec(`UPDATE orders SET created_at = created_at - make_interval(days => $2), priced_at = priced_at - make_interval(days => $2) WHERE id = $1`, o.ID, days)
+}
+
+func (e *sales) restream(conns, cents int) int {
+	e.exec(`UPDATE billing_config SET restream_enabled = true WHERE id = 1`)
+	id := e.num(`INSERT INTO restream_packages (name, max_connections, price_cents, enabled, in_shop) VALUES ('Restream ' || $1::int, $1, $2, true, true) RETURNING id`, conns, cents)
+	e.t.Cleanup(func() { _, _ = e.pool.Exec(e.ctx, `UPDATE restream_packages SET enabled = false WHERE id = $1`, id) })
+	return id
+}
+
+func (e *sales) restreamLineOf(name string, pkg, conns, days int) *store.User {
+	u := e.line(name, e.pkg("Line "+name, 30, 1, 1000, 0), conns, inDays(days))
+	e.exec(`UPDATE users SET kind = 'restream', package_id = NULL, restream_package_id = $2 WHERE id = $1`, u.ID, pkg)
+	return e.user(u.ID)
+}
+
+// TestRestreamUpgrade: a restream line renewed with a bigger package pays the
+// difference for the time left too, shown before the order; a smaller or the
+// same one costs its price.
+func TestRestreamUpgrade(t *testing.T) {
+	e := newSales(t)
+	s, b := e.restream(10, 1000), e.restream(500, 30000)
+	one := e.num(`INSERT INTO bouquets (name) VALUES ('rs' || random()) RETURNING id`)
+	some := e.restream(10, 2500)
+	e.exec(`INSERT INTO restream_package_bouquets (package_id, bouquet_id) VALUES ($1, $2)`, some, one)
+	every := e.restream(10, 4000)
+	for i, c := range []struct {
+		name          string
+		old, conns    int
+		new, months   int
+		upgrade, sums int
+	}{
+		{"bigger", s, 10, b, 1, 29000 * 6, 30000 + 29000*6},
+		{"the same", s, 10, s, 1, 0, 1000},
+		{"smaller", b, 500, s, 1, 0, 1000},
+		{"every channel instead of some", some, 10, every, 1, 1500 * 6, 4000 + 1500*6},
+	} {
+		u := e.restreamLineOf("rsup"+strconv.Itoa(i), c.old, c.conns, 180)
+		if c.old == some {
+			e.exec(`INSERT INTO user_bouquets (user_id, bouquet_id) VALUES ($1, $2)`, u.ID, one)
+		}
+		req := CheckoutRequest{PackageID: c.new, Months: c.months}
+		q, err := e.s.Quote(e.ctx, nil, u, req)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		shown := 0
+		for _, it := range q.Items {
+			if it.Type == "upgrade" {
+				shown = it.Cents
+			}
+		}
+		o := e.renew(u, req)
+		if shown != c.upgrade || q.Total != c.sums || o.AmountCents != q.Total || o.UpgradeCents != c.upgrade {
+			t.Errorf("%s: shown %d of %d, ordered %d of %d; want %d of %d", c.name, shown, q.Total, o.UpgradeCents, o.AmountCents, c.upgrade, c.sums)
+		}
+		if done := e.confirm(o); done.DeliveryNote != "" || *e.user(u.ID).RestreamPackageID != c.new {
+			t.Errorf("%s: note %q", c.name, done.DeliveryNote)
+		}
+	}
+	// a trial that is renewed is a paid line from then on
+	u := e.restreamLineOf("rstrial", s, 10, 5)
+	e.exec(`UPDATE users SET is_trial = true WHERE id = $1`, u.ID)
+	e.confirm(e.renew(e.user(u.ID), CheckoutRequest{PackageID: s, Months: 6}))
+	if u = e.user(u.ID); u.IsTrial {
+		t.Error("still a trial after a paid renewal")
+	}
+	if q, err := e.s.Quote(e.ctx, nil, u, CheckoutRequest{PackageID: b, Months: 1}); err != nil || q.Total < 150000 {
+		t.Errorf("a renewed trial moves to the bigger package for %+v, %v", q, err)
+	}
+}
+
+// TestFirstOnlyRace: two first orders confirmed at the same moment: one of
+// them always carries the note.
+func TestFirstOnlyRace(t *testing.T) {
+	e := newSales(t)
+	welcome := e.pkg("Welcome", 30, 1, 100, 0)
+	e.exec(`UPDATE packages SET first_only = true WHERE id = $1`, welcome)
+	missed := 0
+	for i := range 20 {
+		c, err := e.s.st.CreateCustomer(e.ctx, "race"+strconv.Itoa(i)+"@example.test", "", "x", "en", true, "198.51.100.9")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var orders [2]*store.Order
+		for j := range orders {
+			if orders[j], err = e.s.ShopOrder(e.ctx, c, CheckoutRequest{Kind: "line", PackageID: welcome}, Pay{Method: "manual"}, "", ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var wg sync.WaitGroup
+		for _, o := range orders {
+			wg.Go(func() {
+				if _, err := e.s.ConfirmManual(e.ctx, o.ID); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		if n := e.num(`SELECT count(*) FROM orders WHERE customer_id = $1 AND delivery_note = 'first_only'`, c.ID); n != 1 {
+			missed++
+		}
+	}
+	if missed > 0 {
+		t.Errorf("%d of 20 pairs without exactly one note", missed)
 	}
 }

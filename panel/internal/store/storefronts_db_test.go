@@ -171,7 +171,7 @@ func TestStorefrontsUnlimitedAndSales(t *testing.T) {
 	}
 	exp := time.Now().Add(30 * 24 * time.Hour)
 	nu := &store.NewUser{Username: "sfline1", PasswordHash: "x", Status: "active", ExpDate: &exp, MaxConnections: 1, PackageID: &pkgID, Kind: "line"}
-	paid, u, err := st.FulfilOrder(ctx, o.ID, nu, nil, nil)
+	paid, u, err := st.FulfilOrder(ctx, o.ID, nu, nil, nil, store.RenewalPricing{})
 	if err != nil || paid.Status != "paid" || u == nil || u.OwnerID == nil || *u.OwnerID != super {
 		t.Fatalf("fulfil: %+v %+v %v", paid, u, err)
 	}
@@ -189,7 +189,7 @@ func TestStorefrontsUnlimitedAndSales(t *testing.T) {
 		t.Fatal(err)
 	}
 	nu.Username = "sfline2"
-	if _, _, err := st.FulfilOrder(ctx, o2.ID, nu, nil, nil); !errors.Is(err, store.ErrInsufficientCredits) {
+	if _, _, err := st.FulfilOrder(ctx, o2.ID, nu, nil, nil, store.RenewalPricing{}); !errors.Is(err, store.ErrInsufficientCredits) {
 		t.Fatalf("no credits: %v", err)
 	}
 	if again, _ := st.OrderByID(ctx, o2.ID); again.Status != "pending" {

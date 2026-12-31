@@ -719,7 +719,7 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 				}
 			}
 		}
-		paid, u, err = s.st.FulfilOrder(ctx, o.ID, nu, paidCents, addon)
+		paid, u, err = s.st.FulfilOrder(ctx, o.ID, nu, paidCents, addon, s.pricingOf(ctx, o))
 		// A taken username (unlikely) gets another try; a taken MAC does not.
 		if !(errors.Is(err, store.ErrConflict) && o.Kind == "line" && o.LineKind != "mag") {
 			break
@@ -747,9 +747,11 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 	if paid.CouponOverLimit {
 		s.log.Warn("log.billing_coupon_over_limit", "order", paid.Ref[:8], "coupon", paid.CouponCode)
 	}
-	for _, code := range strings.Split(paid.DeliveryNote, ",") {
-		if code != "" { // delivered; the seller may want to settle something with the buyer
-			s.tell(ctx, paid, notify.LevelWarning, "notify.order_note_"+code, map[string]string{"order": paid.Ref[:8], "what": paid.Description, "line": paid.Username})
+	for _, note := range strings.Split(paid.DeliveryNote, ",") {
+		if code, cents, _ := strings.Cut(note, ":"); code != "" { // delivered; the seller may want to settle something with the buyer
+			n, _ := strconv.Atoi(cents)
+			s.tell(ctx, paid, notify.LevelWarning, "notify.order_note_"+code, map[string]string{"order": paid.Ref[:8], "what": paid.Description, "line": paid.Username,
+				"amount": FormatAmount(n) + " " + paid.Currency})
 		}
 	}
 	if u != nil && o.Kind == "renew" {

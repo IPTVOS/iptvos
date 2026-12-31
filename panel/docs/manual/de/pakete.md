@@ -213,7 +213,9 @@ werden.
 
 Dazu Shop-Kategorie, **Am beliebtesten**, Leistungspunkte, Übersetzungen und
 Bouquets wie bei Line-Paketen. Credits gibt es bei Restream-Paketen nicht:
-Restream-Lines entstehen nur über den Shop oder durch das Team.
+Restream-Lines entstehen nur über den Shop oder durch das Team. Verlängert ein
+Kunde mit einem größeren Restream-Paket, zahlt er auch die Differenz für die
+Restzeit.
 
 Ist der Restream-Verkauf ausgeschaltet, weist die Seite darauf hin. Du schaltest
 ihn unter **Shop › Shops**, Tab **Zahlungen**, Karte **Restream-Pakete** ein

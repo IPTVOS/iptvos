@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
-	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/storefront"
 )
@@ -171,10 +170,14 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 				desc += " + " + vod.Name
 			}
 		}
-		o.Description, o.AmountCents = desc, p.Total
+		o.Description = desc
 		if u != nil {
+			if err := s.addUpgrade(ctx, o, p, u, f, cur); err != nil {
+				return nil, nil, err
+			}
 			o.Description += " – " + u.Username
 		}
+		o.AmountCents = p.Total
 		return o, p, nil
 	}
 
@@ -262,26 +265,14 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 		o.Description += " + " + strconv.Itoa(req.Extra) + " extra connections"
 	}
 	if u != nil {
-		cents, credits, err := s.renewUpgrade(ctx, f, u, pkg, req.Extra, cur, o.SellerID)
-		if err != nil {
+		if err := s.addUpgrade(ctx, o, p, u, f, cur); err != nil {
 			return nil, nil, err
 		}
-		if cents > 0 {
-			p.Items = append(p.Items, PriceItem{Type: "upgrade", N: daysLeft(u), Cents: cents})
-			p.Total += cents
-			o.Description += " + difference for the time left"
-		}
-		if o.SellerID != nil && credits > 0 {
-			o.Credits += credits
+		if o.UpgradeCredits > 0 {
 			if a, err := s.st.AdminByID(ctx, *o.SellerID); err != nil || a.Credits < o.Credits {
 				return nil, nil, ErrNotOffered
 			}
 		}
-		until := time.Now()
-		if u.ExpDate.After(until) {
-			until = *u.ExpDate
-		}
-		o.UpgradeCents, o.PricedUntil = cents, &until
 		o.Description += " – " + u.Username
 	}
 	o.AmountCents = p.Total
@@ -308,62 +299,41 @@ func daysLeft(u *store.User) int {
 	return int((time.Until(*u.ExpDate) + 24*time.Hour - 1) / (24 * time.Hour))
 }
 
-// renewUpgrade is what renewing u with pkg (priced for its own term in the
-// storefront, see priceIn) and extra connections costs besides the period:
-// the difference for the time the line still has (store.Renewal, the formula
-// of the panel's package change) in the storefront's prices, and in the
-// credits a reseller's storefront is charged.
-func (s *Service) renewUpgrade(ctx context.Context, f *store.Storefront, u *store.User, pkg *store.Package, extra int, cur store.Currencies, seller *int64) (int, credit.Amount, error) {
-	r := store.Renewal{Connections: u.MaxConnections, NewConnections: pkg.MaxConnections, Left: time.Until(*u.ExpDate), Trial: u.IsTrial}
-	if pkg.MaxConnections > 0 {
-		r.NewConnections += extra
-	}
-	var err error
-	if r.MoreChannels, err = s.st.LacksBouquets(ctx, u.ID, pkg); err != nil {
-		return 0, 0, err
-	}
-	var old *store.Package
-	if u.PackageID != nil {
-		if old, err = s.st.PackageByID(ctx, *u.PackageID); err != nil && !errors.Is(err, store.ErrNotFound) {
-			return 0, 0, err
-		}
-	}
-	money := r
-	money.New = store.TermPrice{Amount: int64(pkg.PriceCents + extra*pkg.ExtraConnCents), Days: pkg.DurationDays}
-	if old != nil {
-		if cents, extraCents := termPrice(f, old, cur); cents > 0 {
-			money.Old = store.TermPrice{Amount: int64(cents + u.ExtraConnections*extraCents), Days: old.DurationDays}
-		}
-	}
-	if seller == nil {
-		return money.UpgradeCents(), 0, nil
-	}
-	price, err := s.st.PriceFor(ctx, *seller, pkg)
+// addUpgrade adds the difference a renewal of u pays for the time the line
+// still has (store.RenewalDue) to the order and its price.
+func (s *Service) addUpgrade(ctx context.Context, o *store.Order, p *CheckoutPrice, u *store.User, f *store.Storefront, cur store.Currencies) error {
+	at := time.Now().Truncate(time.Microsecond) // as the database keeps it
+	due, err := s.st.RenewalDue(ctx, u.ID, store.RenewalWith{PackageID: o.PackageID, RestreamPackageID: o.RestreamPackageID, Extra: o.ExtraConnections},
+		store.RenewalPricing{Front: f, Cur: cur, Seller: o.SellerID}, at)
 	if err != nil {
-		return 0, 0, err
+		return err
 	}
-	credits := r
-	credits.New = store.TermPrice{Amount: int64(price), Days: pkg.DurationDays}
-	if old != nil {
-		if price, err = s.st.PriceFor(ctx, *seller, old); err != nil {
-			return 0, 0, err
-		}
-		credits.Old = store.TermPrice{Amount: int64(price), Days: old.DurationDays}
+	if due.Cents > 0 {
+		p.Items = append(p.Items, PriceItem{Type: "upgrade", N: daysLeft(u), Cents: due.Cents})
+		p.Total += due.Cents
+		o.Description += " + difference for the time left"
 	}
-	return money.UpgradeCents(), credit.Amount(credits.Upgrade()), nil
+	o.UpgradeCents, o.UpgradeCredits, o.PricedAt, o.PricedLine = due.Cents, due.Credits, &at, due.State
+	o.Credits += due.Credits
+	return nil
 }
 
-// termPrice is a package's price for its own term in a storefront, and that
-// of an extra connection (0 = none), sold there or not.
-func termPrice(f *store.Storefront, p *store.Package, cur store.Currencies) (cents, extra int) {
-	if f == nil {
-		return p.PriceCents, p.ExtraConnCents
+// pricingOf is where an order was sold, for what its renewal owes when it is
+// delivered: its storefront, in the order's currency.
+func (s *Service) pricingOf(ctx context.Context, o *store.Order) store.RenewalPricing {
+	in := store.RenewalPricing{Cur: s.Currencies(ctx), Seller: o.SellerID}
+	if o.StorefrontID != nil && s.fronts != nil {
+		in.Front = s.fronts.ByID(ctx, *o.StorefrontID)
 	}
-	cents, _, _ = store.PeriodPrice(f, p, store.PackageMonths(p.DurationDays), cur)
-	if f.OwnerID != nil {
-		return cents, 0
+	if in.Front == nil {
+		// the storefront is gone; the operator's shop has the base currency
+		in.CreditsOnly = o.StorefrontID != nil || o.SellerID != nil || o.Currency != in.Cur.Base
+	} else if in.Cur.Of(in.Front) != o.Currency {
+		f := *in.Front
+		f.Currency = o.Currency
+		in.Front = &f
 	}
-	return cents, store.StorefrontAmount(f, p.ExtraConnCents, cur)
+	return in
 }
 
 // periodName is a period in the order's description (English, like the rest of it).

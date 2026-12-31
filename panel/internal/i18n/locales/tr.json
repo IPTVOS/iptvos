@@ -8606,7 +8606,7 @@
   "error.order_not_cancellable": "Bu sipariş artık iptal edilemez.",
   "log.order_cancelled": "Müşteri ödenmemiş {order} siparişini iptal etti",
   "notify.order_note_first_only": "{order} siparişi ({what}), {line} hattı olarak teslim edildi. Paket yalnızca ilk sipariş için, ama müşteri daha önce başka bir sipariş ödemişti.",
-  "notify.order_note_more_time": "{order} siparişi ({what}) teslim edildi. {line} hattına siparişten sonra süre eklendi; büyük paketin fiyatı bu yüzden hattın şimdiki süresinden daha azı için hesaplandı.",
+  "notify.order_note_more_time": "{order} siparişi ({what}) teslim edildi. {line} hattı siparişten sonra değişti, örneğin süre eklendi: büyük paketin farkı şimdi daha yüksek olurdu.",
   "notify.order_note_never_expires": "{order} siparişi ({what}) ödendi, ama {line} hattının bitiş tarihi yok: süre eklenmedi. Lütfen müşteriyle görüş.",
   "notify.order_note_line_off": "{order} siparişi ({what}) teslim edildi, ama {line} hattı kapalı ve oynatmıyor. Hattı aç ya da müşteriyle görüş.",
   "admin.xui_note_devices_extra_box": "Hattın ek MAG kutusu: burada bir hatta tek kutu olur, bu kutu taşınmaz. Hâlâ kullanılıyorsa onun için ayrı bir MAG hattı oluştur",
@@ -8648,7 +8648,7 @@
   "account.order_manual_days": "7 gün içinde ödenmeyen sipariş kendiliğinden kapanır. Ödemeniz daha geç ulaşırsa lütfen sağlayıcınızla iletişime geçin.",
   "admin.orders_older": "Daha eski siparişler",
   "admin.order_note_first_only": "Teslim edildi, ancak paket yalnızca ilk sipariş içindir ve müşteri daha önce başka bir sipariş ödemişti.",
-  "admin.order_note_more_time": "Hat, siparişten sonra ek süre aldı: fark, hattın sahip olduğundan daha kısa bir süre için hesaplandı.",
+  "admin.order_note_more_time": "Hat siparişten sonra değişti, örneğin süre eklendi: büyük paketin farkı şimdi daha yüksek olurdu.",
   "admin.order_note_never_expires": "Ödendi, ancak hat süresiz: süre eklenmedi. Müşteriyle görüş.",
   "admin.order_note_line_off": "Teslim edildi, ancak hat kapalı ve oynatmıyor.",
   "account.co_total": "Toplam",
@@ -8657,5 +8657,7 @@
   "admin.order_closed": "Kapatıldı",
   "admin.bulk_unclear_lines": "{n} hat için belirsiz.",
   "admin.bulk_unclear_streams": "{n} kayıt için belirsiz.",
-  "admin.bulk_unclear_desc": "Değişiklik yarıda kesildi; yapılmış da olabilir, yapılmamış da. Bunlar artık seçili değil: tekrarlamadan önce kontrol et."
+  "admin.bulk_unclear_desc": "Değişiklik yarıda kesildi; yapılmış da olabilir, yapılmamış da. Bunlar artık seçili değil: tekrarlamadan önce kontrol et.",
+  "admin.order_note_too_much": "Teslim edildi, ama müşteri {amount} fazla ödedi: hat siparişten sonra değişti, farkın bu kısmı artık gerekmiyordu.",
+  "notify.order_note_too_much": "{order} siparişi ({what}) teslim edildi, ama müşteri {amount} fazla ödedi: {line} hattı siparişten sonra değişti, büyük paket farkının bu kısmı artık gerekmiyordu. Lütfen müşteriyle çöz."
 }

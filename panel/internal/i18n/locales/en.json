@@ -8606,7 +8606,7 @@
   "error.order_not_cancellable": "This order can no longer be cancelled.",
   "log.order_cancelled": "Customer cancelled the unpaid order {order}",
   "notify.order_note_first_only": "Order {order} ({what}) was delivered as line {line}. The package is for a first order only, but the customer had already paid another one.",
-  "notify.order_note_more_time": "Order {order} ({what}) was delivered. Line {line} got more time after the order was made, so the price of the bigger package was worked out for less time than the line has.",
+  "notify.order_note_more_time": "Order {order} ({what}) was delivered. Line {line} changed after the order was made, for example got more time: the difference for the bigger package would be higher now.",
   "notify.order_note_never_expires": "Order {order} ({what}) is paid, but line {line} never expires: no time was added. Please settle it with the customer.",
   "notify.order_note_line_off": "Order {order} ({what}) was delivered, but line {line} is switched off and does not play. Switch it on or settle it with the customer.",
   "admin.xui_note_devices_extra_box": "Further MAG box of a line: a line keeps one box here, so this one is not taken over. Create a MAG line for it if it is still in use",
@@ -8648,7 +8648,7 @@
   "account.order_manual_days": "An order that is not paid within 7 days closes by itself. If your payment arrives later, please contact your provider.",
   "admin.orders_older": "Older orders",
   "admin.order_note_first_only": "Delivered, but the package is for a first order only and the customer had already paid another one.",
-  "admin.order_note_more_time": "The line got more time after the order was made: the difference was worked out for less time than it has.",
+  "admin.order_note_more_time": "The line changed after the order, for example got more time: the difference for the bigger package would be higher now.",
   "admin.order_note_never_expires": "Paid, but the line never expires: no time was added. Settle it with the customer.",
   "admin.order_note_line_off": "Delivered, but the line is switched off and does not play.",
   "account.co_total": "Total",
@@ -8657,5 +8657,7 @@
   "admin.order_closed": "Closed",
   "admin.bulk_unclear_lines": "Not clear for {n} lines.",
   "admin.bulk_unclear_streams": "Not clear for {n} entries.",
-  "admin.bulk_unclear_desc": "The change broke off, so it may or may not have been made. These are no longer selected: check them before you do it again."
+  "admin.bulk_unclear_desc": "The change broke off, so it may or may not have been made. These are no longer selected: check them before you do it again.",
+  "admin.order_note_too_much": "Delivered, but the customer paid {amount} too much: the line changed after the order, so that part of the difference was no longer due.",
+  "notify.order_note_too_much": "Order {order} ({what}) was delivered, but the customer paid {amount} too much: line {line} changed after the order was made, so that part of the difference for the bigger package was no longer due. Please settle it with the customer."
 }

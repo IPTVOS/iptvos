@@ -128,6 +128,7 @@ type lineTerm struct {
 
 type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
 // lineTerms reads lines (of owners; nil = of anyone) for the price of moving
@@ -162,11 +163,173 @@ func lineTerms(ctx context.Context, q querier, owners, ids []int64, pkg *Package
 	return out, rows.Err()
 }
 
-// LacksBouquets tells whether pkg would give a line bouquets it does not have
-// (a line without bouquets has every channel).
-func (s *Store) LacksBouquets(ctx context.Context, line int64, pkg *Package) (bool, error) {
-	list, err := lineTerms(ctx, s.pool, nil, []int64{line}, pkg, 0)
-	return len(list) == 1 && list[0].moreChannels, err
+// RenewalPricing is where a renewal is sold: in a storefront (nil = the
+// operator's shop) at its prices, by the operator or a reseller, who is
+// charged credits.
+type RenewalPricing struct {
+	Front  *Storefront
+	Cur    Currencies
+	Seller *int64
+	// CreditsOnly: the storefront's prices are not known (any more).
+	CreditsOnly bool
+}
+
+// RenewalWith is what a line is renewed with: a line package with extra
+// connections, or a restream package.
+type RenewalWith struct {
+	PackageID, RestreamPackageID *int
+	Extra                        int
+}
+
+// RenewalDue is the difference a renewal pays for the time the line still has.
+type RenewalDue struct {
+	Cents int
+	// Known: Cents was worked out (false: the package has no price there now).
+	Known   bool
+	Credits credit.Amount // what the selling reseller is charged of it
+	State   string        // the line it was worked out for (lineState)
+}
+
+// RenewalDue works out what renewing a line costs besides the period, for the
+// time it had left at at (Renewal.Upgrade, the formula of the panel's package
+// change).
+func (s *Store) RenewalDue(ctx context.Context, line int64, with RenewalWith, in RenewalPricing, at time.Time) (RenewalDue, error) {
+	return renewalDue(ctx, s.pool, line, with, in, at)
+}
+
+// restreamMonth is the term of a restream package's monthly price, in days.
+const restreamMonth = 30
+
+func renewalDue(ctx context.Context, q querier, line int64, with RenewalWith, in RenewalPricing, at time.Time) (due RenewalDue, err error) {
+	if due.State, err = lineState(ctx, q, line); err != nil {
+		return due, err
+	}
+	if with.PackageID == nil && with.RestreamPackageID == nil {
+		due.Known = true // the package was deleted: only time is added
+		return due, nil
+	}
+	var seller int64
+	if in.Seller != nil {
+		seller = *in.Seller
+	}
+	var oldLine, oldRestream *int
+	if err := q.QueryRow(ctx, `SELECT package_id, restream_package_id FROM users WHERE id = $1`, line).Scan(&oldLine, &oldRestream); err != nil {
+		return due, mapErr(err)
+	}
+	var pkg Package // the new one, as far as lineTerms needs it
+	var money, credits Renewal
+	if with.RestreamPackageID != nil {
+		term := func(id int) (TermPrice, *RestreamPackage, error) {
+			p, err := scanRestreamPackage(q.QueryRow(ctx, restreamPackageSelect+` WHERE p.id = $1`, id))
+			if err != nil {
+				return TermPrice{}, nil, err
+			}
+			if p.TrialDays > 0 {
+				cents, _ := StorefrontRestreamPrice(in.Front, p, in.Cur)
+				return TermPrice{int64(cents), p.TrialDays}, p, nil
+			}
+			cents, _, _ := RestreamPeriodPrice(in.Front, p, 1, in.Cur)
+			return TermPrice{int64(cents), restreamMonth}, p, nil
+		}
+		price, p, err := term(*with.RestreamPackageID)
+		if err != nil {
+			return due, err
+		}
+		pkg = Package{MaxConnections: p.MaxConnections, BouquetIDs: p.BouquetIDs}
+		money.New = price
+		if oldRestream != nil {
+			if price, _, err = term(*oldRestream); err != nil && !errors.Is(err, ErrNotFound) {
+				return due, err
+			}
+			money.Old = price
+		}
+	} else {
+		p, err := scanPackage(q.QueryRow(ctx, packageSelect+` WHERE p.id = $1`, *with.PackageID))
+		if err != nil {
+			return due, err
+		}
+		pkg = *p
+		cents, extraCents := termPrice(in.Front, p, in.Cur)
+		money.New = TermPrice{int64(cents + with.Extra*extraCents), p.DurationDays}
+		if err := q.QueryRow(ctx, `SELECT COALESCE((SELECT credits FROM reseller_prices WHERE account_id = $1 AND package_id = $2), $3)`,
+			seller, p.ID, p.Credits).Scan(&credits.New.Amount); err != nil {
+			return due, err
+		}
+		credits.New.Days = p.DurationDays
+		if oldLine != nil {
+			old, err := scanPackage(q.QueryRow(ctx, packageSelect+` WHERE p.id = $1`, *oldLine))
+			if err != nil {
+				return due, err
+			}
+			cents, extraCents := termPrice(in.Front, old, in.Cur)
+			var extra int
+			if err := q.QueryRow(ctx, `SELECT extra_connections FROM users WHERE id = $1`, line).Scan(&extra); err != nil {
+				return due, err
+			}
+			money.Old = TermPrice{int64(cents + extra*extraCents), old.DurationDays}
+			if cents <= 0 {
+				money.Old = TermPrice{}
+			}
+		}
+	}
+	terms, err := lineTerms(ctx, q, nil, []int64{line}, &pkg, seller)
+	if err != nil {
+		return due, err
+	}
+	if len(terms) == 0 {
+		return due, ErrNotFound
+	}
+	t := terms[0]
+	if t.exp == nil {
+		due.Known = true // it has no time left to pay for, and is not renewed
+		return due, nil
+	}
+	if with.RestreamPackageID != nil && len(pkg.BouquetIDs) == 0 { // every channel (a line package leaves the line's bouquets)
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_bouquets WHERE user_id = $1)`, line).Scan(&t.moreChannels); err != nil {
+			return due, err
+		}
+	}
+	for _, r := range []*Renewal{&money, &credits} {
+		r.Connections, r.NewConnections, r.MoreChannels = t.conns, withExtra(pkg.MaxConnections, with.Extra), t.moreChannels
+		r.Left, r.Trial = t.exp.Sub(at), t.trial
+	}
+	if !in.CreditsOnly && money.New.Amount > 0 {
+		due.Known, due.Cents = true, money.UpgradeCents()
+	}
+	if in.Seller != nil && with.PackageID != nil {
+		// Whether the old package counts as priced is one decision for the
+		// customer's money and the reseller's credits.
+		priced := money.Old.Days > 0
+		if in.CreditsOnly {
+			priced = t.old.Amount > 0
+		}
+		if priced {
+			credits.Old = t.old
+		}
+		due.Credits = credit.Amount(credits.Upgrade())
+	}
+	return due, nil
+}
+
+// termPrice is a package's price for its own term in a storefront, and that
+// of an extra connection (0 = none), sold there or not.
+func termPrice(f *Storefront, p *Package, cur Currencies) (cents, extra int) {
+	if f == nil {
+		return p.PriceCents, p.ExtraConnCents
+	}
+	cents, _, _ = PeriodPrice(f, p, PackageMonths(p.DurationDays), cur)
+	if f.OwnerID != nil {
+		return cents, 0
+	}
+	return cents, StorefrontAmount(f, p.ExtraConnCents, cur)
+}
+
+// lineState names what the price of a renewal depends on in a line: as long
+// as it is the same, the difference that was worked out for it still holds.
+func lineState(ctx context.Context, q querier, line int64) (state string, err error) {
+	err = q.QueryRow(ctx, `SELECT md5(jsonb_build_array(extract(epoch FROM exp_date), is_trial, max_connections, extra_connections, package_id, restream_package_id,
+		(SELECT jsonb_agg(bouquet_id ORDER BY bouquet_id) FROM user_bouquets b WHERE b.user_id = u.id))::text) FROM users u WHERE id = $1`, line).Scan(&state)
+	return state, mapErr(err)
 }
 
 // withExtra is a package's connections with the extra ones of a line

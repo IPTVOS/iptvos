@@ -204,7 +204,8 @@ each storefront sells (**Storefronts › Offer**). Restream packages never appea
 
 Plus shop category, **Most popular**, feature points, translations and bouquets
 as for line packages. Restream packages have no credits: restream lines are only
-created through the shop or by the team.
+created through the shop or by the team. A customer who renews with a bigger
+restream package also pays the difference for the time left.
 
 If restream sales are off, the page tells you. You switch them on under
 **Shop › Storefronts**, tab **Payments**, card **Restream packages**

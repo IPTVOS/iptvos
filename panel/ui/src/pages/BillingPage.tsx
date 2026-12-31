@@ -20,6 +20,7 @@ import {
 } from '../lib/queries';
 import { centsInput, fmtMoney, parseMoney } from '../lib/money';
 import { fmtDate, fmtRelative } from '../lib/format';
+import { closedManual, deliveryNotes } from '../lib/orders';
 import type { BillingSetup, Coupon, CouponQuote, CreditPack, Order, OrderStatus } from '../lib/types';
 import {
   Alert, Badge, Button, buttonClass, Card, CardBody, CardGrid, CardHeader, CopyField, DataTable, actionsColumn, FormBar, FormModal, EmptyState, Field, Input, CreditInput, NumberInput, Menu, PageHeader, Segmented,
@@ -45,9 +46,6 @@ function PayNotice({ o, paid }: { o: Order; paid: number }) {
     </span>
   );
 }
-
-/** A manual order that was cancelled or that nobody paid: closed, not an error. */
-const closedManual = (o: Order) => o.method === 'manual' && o.status === 'invalid';
 
 function OrderStatusBadge({ o }: { o: Order }) {
   const { t } = useI18n();
@@ -92,7 +90,7 @@ function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => 
             <Badge tone={o.method === 'manual' ? 'warning' : 'neutral'}>{t(`admin.pay_method_${o.method}`)}</Badge>
             {o.coupon_code && <span>{t('admin.coupon_used', { code: o.coupon_code, amount: fmtMoney(o.discount_cents, o.currency, lang) })}</span>}
           </div>
-          {o.delivery_note && o.delivery_note.split(',').map((n) => <div key={n} className="text-xs whitespace-normal text-warning">{t(`admin.order_note_${n}`)}</div>)}
+          {deliveryNotes(o.delivery_note).map((n) => <div key={n.code} className="text-xs whitespace-normal text-warning">{t(`admin.order_note_${n.code}`, { amount: fmtMoney(n.cents, o.currency, lang) })}</div>)}
           {o.error && <div className={`max-w-72 truncate text-xs ${closedManual(o) ? 'text-muted' : 'text-danger'}`}>{o.error}</div>}
         </div>
       ),

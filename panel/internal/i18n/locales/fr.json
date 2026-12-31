@@ -8606,7 +8606,7 @@
   "error.order_not_cancellable": "Cette commande ne peut plus être annulée.",
   "log.order_cancelled": "Le client a annulé la commande impayée {order}",
   "notify.order_note_first_only": "La commande {order} ({what}) a été livrée : ligne {line}. Ce forfait est réservé à la première commande, mais le client en avait déjà payé une autre.",
-  "notify.order_note_more_time": "La commande {order} ({what}) a été livrée. La ligne {line} a reçu du temps après la commande : le prix du forfait supérieur a donc été calculé pour moins de temps que la ligne n'en a.",
+  "notify.order_note_more_time": "La commande {order} ({what}) a été livrée. La ligne {line} a changé après la commande, par exemple prolongée : la différence du forfait plus grand serait maintenant plus élevée.",
   "notify.order_note_never_expires": "La commande {order} ({what}) est payée, mais la ligne {line} n'expire jamais : aucune durée n'a été ajoutée. Vois cela avec le client.",
   "notify.order_note_line_off": "La commande {order} ({what}) a été livrée, mais la ligne {line} est désactivée et ne fonctionne pas. Active-la ou vois cela avec le client.",
   "admin.xui_note_devices_extra_box": "Boîtier MAG supplémentaire d'une ligne : une ligne n'a ici qu'un boîtier, celui-ci n'est donc pas repris. Crée une ligne MAG pour lui s'il sert encore",
@@ -8648,7 +8648,7 @@
   "account.order_manual_days": "Une commande non payée sous 7 jours se ferme d'elle-même. Si votre paiement arrive plus tard, contactez votre fournisseur.",
   "admin.orders_older": "Commandes plus anciennes",
   "admin.order_note_first_only": "Livrée, mais le forfait est réservé à une première commande et le client en avait déjà payé une autre.",
-  "admin.order_note_more_time": "La ligne a reçu du temps après la commande : la différence a été calculée pour moins de temps qu'elle n'en a.",
+  "admin.order_note_more_time": "La ligne a changé après la commande, par exemple prolongée : la différence du forfait plus grand serait maintenant plus élevée.",
   "admin.order_note_never_expires": "Payée, mais la ligne n'expire jamais : aucun temps ajouté. Règle-le avec le client.",
   "admin.order_note_line_off": "Livrée, mais la ligne est désactivée et ne lit rien.",
   "account.co_total": "Total",
@@ -8657,5 +8657,7 @@
   "admin.order_closed": "Fermée",
   "admin.bulk_unclear_lines": "Incertain pour {n} lignes.",
   "admin.bulk_unclear_streams": "Incertain pour {n} entrées.",
-  "admin.bulk_unclear_desc": "La modification s'est interrompue : elle a peut-être été faite, peut-être pas. Ces éléments ne sont plus sélectionnés : vérifie-les avant de recommencer."
+  "admin.bulk_unclear_desc": "La modification s'est interrompue : elle a peut-être été faite, peut-être pas. Ces éléments ne sont plus sélectionnés : vérifie-les avant de recommencer.",
+  "admin.order_note_too_much": "Livrée, mais le client a payé {amount} de trop : la ligne a changé après la commande, cette part de la différence n'était plus due.",
+  "notify.order_note_too_much": "La commande {order} ({what}) a été livrée, mais le client a payé {amount} de trop : la ligne {line} a changé après la commande, cette part de la différence du forfait plus grand n'était plus due. Règle cela avec le client."
 }

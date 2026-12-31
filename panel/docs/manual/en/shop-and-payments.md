@@ -239,7 +239,9 @@ period the same way.
 **Renewal with a bigger package:** the customer pays the period plus the
 difference between the two packages for the time the line still has. The renewal
 shows both amounts and the total before the customer pays. A smaller package
-applies as soon as the payment arrives, and nothing is refunded. Lines that are
+applies as soon as the payment arrives, and nothing is refunded. Restream
+packages work the same way. A package without a price in the shop counts by its
+connections: only a package with more connections costs a difference. Lines that are
 switched off and lines that never expire are not offered a renewal.
 
 For "Kanalstern": open **Periods** for "Germany · 1 month", tick 3 and 12
@@ -527,7 +529,10 @@ click. For 11Pay orders the panel checks the payment again first.
 
 A yellow line under a delivered order tells you what to look at, for example that
 the line is switched off or that the customer had already used a first-order
-package. The panel delivers such orders, because the customer has paid, and
+package, or that the customer paid too much: if two renewals with a bigger package
+were open and both are paid, the second one names the difference that was paid
+twice. A reseller is charged its credits for the difference only once. The panel
+delivers such orders, because the customer has paid, and
 reports them through the notifications.
 
 **Older orders** at the end of the list loads the next 100.

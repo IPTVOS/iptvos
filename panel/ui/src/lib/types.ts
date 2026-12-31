@@ -492,7 +492,7 @@ export interface Order {
   coupon_code: string;
   /** the part of the price for the time the line had left (a bigger package) */
   upgrade_cents: number;
-  /** what the seller should know about a delivered order: codes, comma separated (notify.order_note_*) */
+  /** what the seller should know about a delivered order: codes, comma separated (notify.order_note_*, lib/orders.ts) */
   delivery_note: string;
 }
 

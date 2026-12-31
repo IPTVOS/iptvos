@@ -244,6 +244,14 @@ zwölf Kalendermonate ab der Zahlung (eine Verlängerung: ab dem bisherigen
 Ablauf). Der Preis zusätzlicher Verbindungen und im Shop eines Resellers die
 Credits werden genauso auf den Zeitraum umgerechnet.
 
+**Verlängern mit einem größeren Paket:** Der Kunde zahlt den Zeitraum und dazu die
+Differenz der beiden Pakete für die Zeit, die die Line noch hat. Die Verlängerung
+zeigt beide Beträge und die Summe, bevor er zahlt. Ein kleineres Paket gilt, sobald
+die Zahlung da ist, und es wird nichts erstattet. Bei Restream-Paketen ist es
+genauso. Ein Paket ohne Preis im Shop zählt nach seinen Verbindungen: Nur ein Paket
+mit mehr Verbindungen kostet dann eine Differenz. Ausgeschaltete Lines und Lines,
+die nie ablaufen, bekommen keine Verlängerung angeboten.
+
 Für „Kanalstern“: Öffne **Zeiträume** bei „Deutschland · 1 Monat“, hake 3 und
 12 Monate an und gib 12 Monaten den Preis `89.00`.
 
@@ -544,7 +552,10 @@ vorher noch einmal die Zahlung.
 
 Eine gelbe Zeile unter einer ausgelieferten Bestellung sagt dir, was du dir ansehen
 solltest, etwa dass die Line ausgeschaltet ist oder der Kunde ein Paket für die
-erste Bestellung schon genutzt hatte. Das Panel liefert solche Bestellungen aus,
+erste Bestellung schon genutzt hatte, oder dass er zu viel bezahlt hat: Waren zwei
+Verlängerungen mit einem größeren Paket offen und werden beide bezahlt, nennt die
+zweite die doppelt bezahlte Differenz. Einem Reseller werden die Credits für die
+Differenz nur einmal abgebucht. Das Panel liefert solche Bestellungen aus,
 weil der Kunde bezahlt hat, und meldet sie über die Benachrichtigungen.
 
 **Ältere Bestellungen** am Ende der Liste lädt die nächsten 100.

@@ -8606,7 +8606,7 @@
   "error.order_not_cancellable": "Este pedido ya no se puede cancelar.",
   "log.order_cancelled": "El cliente ha cancelado el pedido sin pagar {order}",
   "notify.order_note_first_only": "El pedido {order} ({what}) se entregó como línea {line}. El paquete es solo para el primer pedido, pero el cliente ya había pagado otro.",
-  "notify.order_note_more_time": "El pedido {order} ({what}) se entregó. La línea {line} recibió más tiempo después del pedido, así que el precio del paquete mayor se calculó para menos tiempo del que tiene la línea.",
+  "notify.order_note_more_time": "El pedido {order} ({what}) se ha entregado. La línea {line} cambió después del pedido, por ejemplo se alargó: la diferencia del paquete mayor sería ahora más alta.",
   "notify.order_note_never_expires": "El pedido {order} ({what}) está pagado, pero la línea {line} no caduca nunca: no se añadió tiempo. Acláralo con el cliente.",
   "notify.order_note_line_off": "El pedido {order} ({what}) se entregó, pero la línea {line} está desactivada y no funciona. Actívala o acláralo con el cliente.",
   "admin.xui_note_devices_extra_box": "Otro equipo MAG de una línea: aquí una línea tiene un solo equipo, así que este no se traslada. Crea una línea MAG para él si aún se usa",
@@ -8648,7 +8648,7 @@
   "account.order_manual_days": "Un pedido que no se paga en 7 días se cierra solo. Si su pago llega más tarde, contacte con su proveedor.",
   "admin.orders_older": "Pedidos anteriores",
   "admin.order_note_first_only": "Entregado, pero el paquete es solo para el primer pedido y el cliente ya había pagado otro.",
-  "admin.order_note_more_time": "La línea recibió más tiempo después del pedido: la diferencia se calculó para menos tiempo del que tiene.",
+  "admin.order_note_more_time": "La línea cambió después del pedido, por ejemplo se alargó: la diferencia del paquete mayor sería ahora más alta.",
   "admin.order_note_never_expires": "Pagado, pero la línea no caduca nunca: no se añadió tiempo. Acláralo con el cliente.",
   "admin.order_note_line_off": "Entregado, pero la línea está desactivada y no reproduce.",
   "account.co_total": "Total",
@@ -8657,5 +8657,7 @@
   "admin.order_closed": "Cerrado",
   "admin.bulk_unclear_lines": "No está claro en {n} líneas.",
   "admin.bulk_unclear_streams": "No está claro en {n} entradas.",
-  "admin.bulk_unclear_desc": "El cambio se interrumpió: puede que se haya hecho o no. Estos ya no están seleccionados: compruébalos antes de repetirlo."
+  "admin.bulk_unclear_desc": "El cambio se interrumpió: puede que se haya hecho o no. Estos ya no están seleccionados: compruébalos antes de repetirlo.",
+  "admin.order_note_too_much": "Entregado, pero el cliente pagó {amount} de más: la línea cambió después del pedido y esa parte de la diferencia ya no correspondía.",
+  "notify.order_note_too_much": "El pedido {order} ({what}) se ha entregado, pero el cliente pagó {amount} de más: la línea {line} cambió después del pedido y esa parte de la diferencia del paquete mayor ya no correspondía. Acláralo con el cliente."
 }

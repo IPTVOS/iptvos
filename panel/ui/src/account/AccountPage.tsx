@@ -11,6 +11,7 @@ import { itemLabel, type CheckoutPrice } from './Checkout';
 import { ManualPayment, PayOptions, type PayChoice } from './PayOptions';
 import { fmtDate, fmtRelative } from '../lib/format';
 import { fmtMoney } from '../lib/money';
+import { closedManual } from '../lib/orders';
 import { countryName, flag } from '../lib/countries';
 import {
   Alert, Badge, Button, Card, CardBody, CardHeader, CopyField, Modal, EmptyState, Field, Input, QRCode, Segmented, Select, Skeleton, StatCard, Switch, buttonClass, cn, useConfirm, useToast, type Tone,
@@ -317,8 +318,6 @@ function OrderReturn({ refId, onDone }: { refId: string; onDone: () => void }) {
   );
 }
 
-/** A manual order that was closed: cancelled, or nobody paid – never a wrong payment. */
-export const closedManual = (o: CustomerOrder) => o.method === 'manual' && o.status === 'invalid';
 export const orderLabel = (o: CustomerOrder) => (closedManual(o) ? 'account.order_closed' : `account.order_${o.status}`);
 
 /** An own manual order nobody paid yet can be cancelled; an 11Pay invoice stays payable until it runs out. */
@@ -425,7 +424,7 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
             <div className="flex justify-between gap-4 font-medium text-text"><dt>{t('account.co_total')}</dt><dd className="tabular-nums">{fmtMoney(price.total_cents, currency, lang)}</dd></div>
           </dl>
         )}
-        {line.package && line.package !== cp.name && !restream && <p className="text-[13px] text-muted">{t('account.renew_other_package')}</p>}
+        {line.package && line.package !== cp.name && <p className="text-[13px] text-muted">{t('account.renew_other_package')}</p>}
         <Button variant="primary" icon={<ShoppingCart />} loading={renew.isPending} disabled={!price} onClick={() => renew.mutate()}>
           {price ? t(pay.method === 'manual' ? 'account.order_manual_amount' : 'account.pay_amount', { amount: fmtMoney(price.total_cents, currency, lang) })
             : t(pay.method === 'manual' ? 'account.pay_manual' : 'account.pay11_buy')}

@@ -8606,7 +8606,7 @@
   "error.order_not_cancellable": "Diese Bestellung kann nicht mehr storniert werden.",
   "log.order_cancelled": "Kunde hat die unbezahlte Bestellung {order} storniert",
   "notify.order_note_first_only": "Bestellung {order} ({what}) wurde als Line {line} ausgeliefert. Das Paket gilt nur für die erste Bestellung, der Kunde hatte aber schon eine andere bezahlt.",
-  "notify.order_note_more_time": "Bestellung {order} ({what}) wurde ausgeliefert. Line {line} hat nach der Bestellung mehr Laufzeit bekommen; der Preis des größeren Pakets wurde also für weniger Zeit berechnet, als die Line jetzt hat.",
+  "notify.order_note_more_time": "Bestellung {order} ({what}) wurde ausgeliefert. Line {line} wurde nach der Bestellung geändert, zum Beispiel verlängert: Die Differenz für das größere Paket wäre jetzt höher.",
   "notify.order_note_never_expires": "Bestellung {order} ({what}) ist bezahlt, aber Line {line} läuft nie ab: Es wurde keine Laufzeit hinzugefügt. Bitte kläre das mit dem Kunden.",
   "notify.order_note_line_off": "Bestellung {order} ({what}) wurde ausgeliefert, aber Line {line} ist abgeschaltet und spielt nicht. Schalte sie ein oder kläre es mit dem Kunden.",
   "admin.xui_note_devices_extra_box": "Weitere MAG-Box einer Line: Eine Line hat hier eine Box, diese wird deshalb nicht übernommen. Lege eine eigene MAG-Line dafür an, wenn sie noch benutzt wird",
@@ -8648,7 +8648,7 @@
   "account.order_manual_days": "Eine Bestellung, die nicht innerhalb von 7 Tagen bezahlt wird, schließt sich von selbst. Kommt Ihre Zahlung später an, wenden Sie sich bitte an Ihren Anbieter.",
   "admin.orders_older": "Ältere Bestellungen",
   "admin.order_note_first_only": "Geliefert, aber das Paket gilt nur für die erste Bestellung, und der Kunde hatte schon eine andere bezahlt.",
-  "admin.order_note_more_time": "Die Line bekam nach der Bestellung mehr Zeit: Die Differenz wurde für weniger Zeit berechnet, als sie hat.",
+  "admin.order_note_more_time": "Die Line wurde nach der Bestellung geändert, zum Beispiel verlängert: Die Differenz für das größere Paket wäre jetzt höher.",
   "admin.order_note_never_expires": "Bezahlt, aber die Line läuft nie ab: Es wurde keine Zeit gutgeschrieben. Kläre es mit dem Kunden.",
   "admin.order_note_line_off": "Geliefert, aber die Line ist ausgeschaltet und spielt nicht.",
   "account.co_total": "Gesamt",
@@ -8657,5 +8657,7 @@
   "admin.order_closed": "Geschlossen",
   "admin.bulk_unclear_lines": "Bei {n} Lines unklar.",
   "admin.bulk_unclear_streams": "Bei {n} Einträgen unklar.",
-  "admin.bulk_unclear_desc": "Die Änderung brach ab: Sie kann gemacht sein oder nicht. Diese sind nicht mehr ausgewählt: Prüfe sie, bevor du die Aktion wiederholst."
+  "admin.bulk_unclear_desc": "Die Änderung brach ab: Sie kann gemacht sein oder nicht. Diese sind nicht mehr ausgewählt: Prüfe sie, bevor du die Aktion wiederholst.",
+  "admin.order_note_too_much": "Geliefert, aber der Kunde hat {amount} zu viel bezahlt: Die Line wurde nach der Bestellung geändert, dieser Teil der Differenz war nicht mehr fällig.",
+  "notify.order_note_too_much": "Bestellung {order} ({what}) wurde ausgeliefert, aber der Kunde hat {amount} zu viel bezahlt: Line {line} wurde nach der Bestellung geändert, dieser Teil der Differenz für das größere Paket war nicht mehr fällig. Bitte kläre das mit dem Kunden."
 }
