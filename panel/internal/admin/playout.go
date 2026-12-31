@@ -14,12 +14,16 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
-// 24/7 channels (playout from VOD files).
+// Custom channels (playout from the files of the stream servers).
 //
 //	GET    /api/admin/playout                 channels with now playing
-//	POST   /api/admin/playout                 create {name, stream_slug?, logo_url, category_ids, bouquet_ids, mode, height, items}
+//	POST   /api/admin/playout                 create {name, stream_slug?, logo_url, category_ids, bouquet_ids, items, server_ids}
 //	GET    /api/admin/playout/{id}            channel, items, upcoming schedule
-//	PUT    /api/admin/playout/{id}            {mode, height, audio_lang, items?, restart}
+//	PUT    /api/admin/playout/{id}            {items?, restart}
+//	POST   /api/admin/playout/check           {items, server_ids | stream_id}: which titles would play, before saving
+//
+// mode, height and audio_lang (before 2.0.4) are accepted and do nothing: the
+// servers copy the files as they are.
 //
 // items: [{item_id, episode_id?, season?}] – a series without episode_id
 // expands to all its episodes with files (or one season).
@@ -27,6 +31,7 @@ import (
 func (h *Handler) registerPlayout(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/playout", h.protect(h.listPlayout))
 	mux.HandleFunc("POST /api/admin/playout", h.protect(h.createPlayout))
+	mux.HandleFunc("POST /api/admin/playout/check", h.protect(h.checkPlayout))
 	mux.HandleFunc("GET /api/admin/playout/{id}", h.protect(h.getPlayout))
 	mux.HandleFunc("PUT /api/admin/playout/{id}", h.protect(h.updatePlayout))
 }
@@ -90,10 +95,6 @@ func (h *Handler) expandItems(r *http.Request, in []playoutItemIn) ([]store.Play
 	return out, nil
 }
 
-func validPlayoutOpts(mode string, height int, lang string) bool {
-	return (mode == "auto" || mode == "copy" || mode == "transcode") && (height == 576 || height == 720 || height == 1080) && len(lang) <= 3
-}
-
 var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
 func slugFrom(name string) string {
@@ -109,18 +110,16 @@ type playoutView struct {
 	store.PlayoutChannel
 	Now      *playout.Slot   `json:"now"`
 	Next     *playout.Slot   `json:"next"`
-	Encoding string          `json:"encoding"`
+	Encoding string          `json:"encoding"` // always "copy"
 	Check    playout.Summary `json:"check"`
 }
 
-func (h *Handler) playoutView(r *http.Request, c store.PlayoutChannel, upcoming int) (playoutView, []playout.Slot, []store.PlayoutEntry) {
-	v := playoutView{PlayoutChannel: c}
-	entries, err := h.st.PlayoutEntries(r.Context(), c.StreamID)
+func (h *Handler) playoutView(r *http.Request, c store.PlayoutChannel, plan *store.PlayoutPlan, upcoming int) (playoutView, []playout.Slot, []store.PlayoutEntry, error) {
+	entries, err := playout.Entries(r.Context(), h.st, &c, plan)
 	if err != nil {
-		return v, nil, nil
+		return playoutView{}, nil, nil, err
 	}
-	v.Encoding = playout.Evaluate(&c, entries)
-	v.Check = playout.Summarize(entries)
+	v := playoutView{PlayoutChannel: c, Encoding: "copy", Check: playout.Summarize(entries)}
 	now := time.Now()
 	slots := playout.Schedule(c.Epoch, entries, now, now.Add(30*24*time.Hour), upcoming)
 	if len(slots) > 0 {
@@ -129,7 +128,7 @@ func (h *Handler) playoutView(r *http.Request, c store.PlayoutChannel, upcoming 
 	if len(slots) > 1 {
 		v.Next = &slots[1]
 	}
-	return v, slots, entries
+	return v, slots, entries, nil
 }
 
 func (h *Handler) listPlayout(w http.ResponseWriter, r *http.Request) {
@@ -138,9 +137,18 @@ func (h *Handler) listPlayout(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	plans, err := store.PlayoutPlans(r.Context(), h.st.Pool(), 0)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	out := make([]playoutView, 0, len(list))
 	for _, c := range list {
-		v, _, _ := h.playoutView(r, c, 2)
+		v, _, _, err := h.playoutView(r, c, plans[c.StreamID], 2)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
 		out = append(out, v)
 	}
 	httpx.JSON(w, http.StatusOK, out)
@@ -157,11 +165,63 @@ func (h *Handler) getPlayout(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	v, slots, entries := h.playoutView(r, *c, 25)
-	if entries == nil {
-		entries = []store.PlayoutEntry{}
+	plans, err := store.PlayoutPlans(r.Context(), h.st.Pool(), id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	v, slots, entries, err := h.playoutView(r, *c, plans[id], 25)
+	if err != nil {
+		h.fail(w, r, err)
+		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"channel": v, "items": entries, "schedule": slots})
+}
+
+// checkPlayout tells which titles of a list would play, before it is saved:
+// a new channel names its servers, a saved one (stream_id) has them.
+func (h *Handler) checkPlayout(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Items     []playoutItemIn `json:"items"`
+		ServerIDs []int           `json:"server_ids"`
+		StreamID  int64           `json:"stream_id"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.badRequest(w, r, err.Error())
+		return
+	}
+	if len(in.Items) > maxPlayoutItems {
+		in.Items = in.Items[:maxPlayoutItems]
+	}
+	source := 0
+	if in.StreamID != 0 {
+		var err error
+		if in.ServerIDs, source, err = h.st.PlayoutServers(r.Context(), in.StreamID); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
+	items := make([]store.PlayoutItem, len(in.Items))
+	for i, it := range in.Items {
+		if it.Folder == nil && it.FileID == nil { // nothing plays a folder or a file of a 1.x library
+			items[i] = store.PlayoutItem{ItemID: it.ItemID, EpisodeID: it.EpisodeID}
+		}
+	}
+	entries, err := h.st.CheckPlayout(r.Context(), items, in.ServerIDs, source)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	playout.Evaluate(entries)
+	type result struct {
+		DurationMS int64           `json:"duration_ms"`
+		Check      store.FileCheck `json:"check"`
+	}
+	out := make([]result, len(entries))
+	for i, e := range entries {
+		out[i] = result{e.DurationMS, e.Check}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": out, "check": playout.Summarize(entries)})
 }
 
 func (h *Handler) createPlayout(w http.ResponseWriter, r *http.Request) {
@@ -171,9 +231,9 @@ func (h *Handler) createPlayout(w http.ResponseWriter, r *http.Request) {
 		LogoURL     string          `json:"logo_url"`
 		CategoryIDs []int           `json:"category_ids"`
 		BouquetIDs  []int           `json:"bouquet_ids"`
-		Mode        string          `json:"mode"`
-		Height      int             `json:"height"`
-		AudioLang   string          `json:"audio_lang"`
+		Mode        any             `json:"mode"`       // before 2.0.4: accepted, does nothing
+		Height      any             `json:"height"`     // the same
+		AudioLang   any             `json:"audio_lang"` // the same
 		Items       []playoutItemIn `json:"items"`
 		ServerIDs   []int           `json:"server_ids"` // its stream servers (#188: at least one while the panel has any)
 	}
@@ -192,14 +252,8 @@ func (h *Handler) createPlayout(w http.ResponseWriter, r *http.Request) {
 	if in.Slug == "" {
 		in.Slug = slugFrom(in.Name)
 	}
-	if in.Mode == "" {
-		in.Mode = "auto"
-	}
-	if in.Height == 0 {
-		in.Height = 720
-	}
-	if in.Name == "" || !slugRe.MatchString(in.Slug) || !validPlayoutOpts(in.Mode, in.Height, in.AudioLang) {
-		h.badRequest(w, r, "name, stream_slug, mode (auto|copy|transcode) and height (576|720|1080) are required")
+	if in.Name == "" || !slugRe.MatchString(in.Slug) {
+		h.badRequest(w, r, "name and a valid stream_slug are required")
 		return
 	}
 	items, err := h.expandItems(r, in.Items)
@@ -229,7 +283,7 @@ func (h *Handler) createPlayout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := h.st.SavePlayout(r.Context(), s.ID, in.Mode, in.Height, in.AudioLang, items, true); err != nil {
+	if err := h.st.SavePlayout(r.Context(), s.ID, items, true); err != nil {
 		_ = h.st.DeleteStream(r.Context(), s.ID)
 		h.fail(w, r, err)
 		return
@@ -251,28 +305,14 @@ func (h *Handler) updatePlayout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Mode      *string         `json:"mode"`
-		Height    *int            `json:"height"`
-		AudioLang *string         `json:"audio_lang"`
-		Items     []playoutItemIn `json:"items"`   // nil = unchanged
-		Restart   bool            `json:"restart"` // start the loop over at the first item
+		Mode      any             `json:"mode"`       // before 2.0.4: accepted, does nothing
+		Height    any             `json:"height"`     // the same
+		AudioLang any             `json:"audio_lang"` // the same
+		Items     []playoutItemIn `json:"items"`      // nil = unchanged
+		Restart   bool            `json:"restart"`    // start the loop over at the first item
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
-		return
-	}
-	mode, height, lang := c.Mode, c.Height, c.AudioLang
-	if in.Mode != nil {
-		mode = *in.Mode
-	}
-	if in.AudioLang != nil {
-		lang = *in.AudioLang
-	}
-	if in.Height != nil {
-		height = *in.Height
-	}
-	if !validPlayoutOpts(mode, height, lang) {
-		h.badRequest(w, r, "mode must be auto|copy|transcode, height 576|720|1080, audio_lang an ISO 639-2 code")
 		return
 	}
 	var items []store.PlayoutItem
@@ -282,7 +322,7 @@ func (h *Handler) updatePlayout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := h.st.SavePlayout(r.Context(), id, mode, height, lang, items, in.Restart); err != nil {
+	if err := h.st.SavePlayout(r.Context(), id, items, in.Restart); err != nil {
 		h.fail(w, r, err)
 		return
 	}

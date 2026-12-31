@@ -67,60 +67,28 @@ func forProtocol(c uplink.Channel, proto int) (uplink.Channel, bool) {
 	return c, true
 }
 
-// playoutLists returns the 24/7 channels' playout lists: the loop's
-// programmes in order, each with a ready file of the 2.0 VOD library (the
-// newest one of its movie or episode). Programmes without one (not
-// imported into the 2.0 library yet, a single 1.x file, a folder) are left
-// out; a channel without any has no list. The files play on the server
-// that holds them, so the list's home (the server most of its files are on)
-// is returned too: the channel's seed goes there unless the operator chose
-// a source server.
+// playoutLists returns the custom channels' playout lists as
+// store.PlayoutPlans makes them (the guide is made of the same), and the
+// server each plays on: the channel's seed goes there. A channel without a
+// title that plays has no list.
 func (d db) playoutLists(ctx context.Context) (map[int64]*uplink.Playout, map[int64]uint32, error) {
-	rows, err := d.pool.Query(ctx, `SELECT p.stream_id, p.epoch, f.file_id, f.duration, COALESCE(f.home_lb, 0)
-		FROM playout_channels p JOIN playout_items i ON i.stream_id = p.stream_id
-		JOIN LATERAL (SELECT ef.file_id, ef.duration, ef.home_lb FROM engine_vod_files ef
-			WHERE ef.state = 'ready' AND ef.file_id IS NOT NULL AND i.item_id IS NOT NULL
-			  AND ((i.episode_id IS NOT NULL AND ef.episode_id = i.episode_id)
-			    OR (i.episode_id IS NULL AND ef.kind = 'movie' AND ef.item_id = i.item_id))
-			ORDER BY ef.ready_at DESC NULLS LAST, ef.id DESC LIMIT 1) f ON true
-		ORDER BY p.stream_id, i.position`)
+	plans, err := store.PlayoutPlans(ctx, d.pool, 0)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
-	out := map[int64]*uplink.Playout{}
-	count := map[int64]map[uint32]int{}
-	for rows.Next() {
-		var id int64
-		var pf uplink.PlayoutFile
-		var dur float64
-		var home int32
-		p := &uplink.Playout{}
-		if err := rows.Scan(&id, &p.Epoch, &pf.VOD, &dur, &home); err != nil {
-			return nil, nil, err
-		}
-		if out[id] == nil {
-			out[id], count[id] = p, map[uint32]int{}
-		}
-		if len(out[id].Files) >= source.MaxPlayoutFiles {
-			continue
-		}
-		pf.DurationMS = int64(dur * 1000)
-		out[id].Files = append(out[id].Files, pf)
-		if home > 0 {
-			count[id][uint32(home)]++
-		}
-	}
-	homes := map[int64]uint32{}
-	for id, c := range count {
-		best := 0
-		for h, n := range c {
-			if n > best || (n == best && h < homes[id]) {
-				best, homes[id] = n, h
+	out, homes := map[int64]*uplink.Playout{}, map[int64]uint32{}
+	for id, plan := range plans {
+		p := &uplink.Playout{Epoch: plan.Epoch}
+		for _, pos := range plan.Order {
+			if f := plan.Files[pos]; f.Reason == "" && len(p.Files) < source.MaxPlayoutFiles {
+				p.Files = append(p.Files, uplink.PlayoutFile{VOD: f.FileID, DurationMS: f.DurationMS})
 			}
 		}
+		if len(p.Files) > 0 {
+			out[id], homes[id] = p, uint32(plan.Source)
+		}
 	}
-	return out, homes, rows.Err()
+	return out, homes, nil
 }
 
 func isPlayout(src string) bool { return strings.HasPrefix(src, playoutPrefix) }
