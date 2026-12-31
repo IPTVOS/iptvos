@@ -215,8 +215,8 @@ How the panel matches:
   such as HD, FHD, SD or RAW. So "DE: Muster Sport 1 HD" matches "Muster Sport 1"
   in the German guide.
 - If the channel name has no country, the one of the channel's own id counts
-  (`sport1.fr` → fr). After an import the panel only gives such a channel a guide
-  of the same country, and none if there is none.
+  (`sport1.fr` → fr). After an import the panel never gives such a channel the
+  guide of another country.
 - UHD and 4K channels stay separate from the HD version.
 - If several sources know the channel, the one with the lowest priority wins.
 

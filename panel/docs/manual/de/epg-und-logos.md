@@ -226,8 +226,8 @@ So ordnet das Panel zu:
   Qualitätsangaben wie HD, FHD, SD oder RAW. „DE: Muster Sport 1 HD“ passt also
   zu „Muster Sport 1“ im deutschen Guide.
 - Nennt der Kanalname kein Land, zählt das der eigenen ID des Kanals
-  (`sport1.fr` → fr). Nach einem Import bekommt so ein Kanal nur einen Guide aus
-  demselben Land, sonst keinen.
+  (`sport1.fr` → fr). Nach einem Import bekommt so ein Kanal nie den Guide eines
+  anderen Landes.
 - UHD- und 4K-Kanäle bleiben getrennt von der HD-Fassung.
 - Kennen mehrere Quellen den Sender, gewinnt die mit der niedrigsten Priorität.
 
