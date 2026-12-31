@@ -142,13 +142,16 @@ func (h *Handler) Register(mux *http.ServeMux) {
 // the user's preference (unless ?lang= overrides it). A set-top box passes
 // its session token as the password; MAG lines accept nothing else.
 func (h *Handler) authenticate(r *http.Request, username, password string) (*store.User, *http.Request, error) {
-	return h.authenticateFor(r, username, password, true)
+	return h.authenticateFor(r, username, password, h.auth.CheckClient, true)
 }
 
-// authenticateFor is authenticate for a use of the line (use), or for a
-// playlist or guide fetch, which stores nothing on the line: neither its
-// provider (ISP lock) nor an address it was used from.
-func (h *Handler) authenticateFor(r *http.Request, username, password string, use bool) (*store.User, *http.Request, error) {
+// accessCheck applies a line's access rules to a request.
+type accessCheck func(ctx context.Context, u *store.User, ip, ua string) error
+
+// authenticateFor is authenticate with the access rules check for a use of
+// the line (use), or for a playlist or guide fetch, which stores nothing on
+// the line: neither its provider (ISP lock) nor an address it was used from.
+func (h *Handler) authenticateFor(r *http.Request, username, password string, check accessCheck, use bool) (*store.User, *http.Request, error) {
 	var u *store.User
 	var err error
 	stb, app := strings.HasPrefix(password, stbTokenPrefix), false
@@ -172,10 +175,6 @@ func (h *Handler) authenticateFor(r *http.Request, username, password string, us
 		r = r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference)))
 	}
 	if err == nil && !(stb && app) { // a portal app's calls come from its vendor's servers: the stream server checks and records the TV
-		check := h.auth.CheckClient
-		if !use {
-			check = h.auth.CheckFetch
-		}
 		if cerr := check(r.Context(), u, httpx.ClientIP(r), r.UserAgent()); cerr != nil {
 			h.log.Info("log.line_restricted", "user", u.Username, "ip", httpx.ClientIP(r), "reason", h.log.T(auth.MessageKey(cerr)))
 			return u, r, cerr
@@ -324,7 +323,7 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	u, r, err := h.authenticateFor(r, q.Get("username"), q.Get("password"), false)
+	u, r, err := h.authenticateFor(r, q.Get("username"), q.Get("password"), h.auth.CheckFetch, false)
 	if err == nil && isSTB(r) {
 		err = auth.ErrMagOnly // boxes use the portal, not playlists
 	}

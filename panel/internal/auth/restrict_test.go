@@ -103,7 +103,7 @@ func TestCheckGuide(t *testing.T) {
 		{"other country", store.User{AllowedCountries: []string{"DE"}}, "9.9.9.9", ErrCountryNotAllowed},
 	} {
 		u := c.u
-		if got := s.CheckGuide(&u, c.ip); !errors.Is(got, c.want) {
+		if got := s.CheckGuide(context.Background(), &u, c.ip, "curl"); !errors.Is(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}

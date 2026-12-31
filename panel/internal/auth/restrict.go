@@ -60,7 +60,7 @@ func (s *Service) CheckClient(ctx context.Context, u *store.User, ip, ua string)
 	return err
 }
 
-// CheckFetch is CheckClient for a playlist or guide that is only fetched
+// CheckFetch is CheckClient for a playlist that is only fetched
 // (often by a service of the app, not from where the line is watched): the
 // same rules, but a line whose provider is not known yet stays open.
 func (s *Service) CheckFetch(ctx context.Context, u *store.User, ip, ua string) error {
@@ -70,9 +70,9 @@ func (s *Service) CheckFetch(ctx context.Context, u *store.User, ip, ua string) 
 }
 
 // CheckGuide applies the line's allowed addresses and countries to a guide
-// link and stores nothing. A list that names only addresses of the other IP
+// fetch (its app does not count) and stores nothing. A list that names only addresses of the other IP
 // version says nothing about this one.
-func (s *Service) CheckGuide(u *store.User, ip string) error {
+func (s *Service) CheckGuide(_ context.Context, u *store.User, ip, _ string) error {
 	if len(u.AllowedIPs) > 0 && !IPAllowed(u.AllowedIPs, ip) && sameFamily(u.AllowedIPs, ip) {
 		return ErrIPNotAllowed
 	}

@@ -546,7 +546,7 @@ func (p *playerPanel) lockedTo(u *store.User) (asn int64) {
 	return asn
 }
 
-// The guide address of a playlist follows the line's allowed addresses, and
+// Both guide addresses (sealed and xmltv.php) follow the line's allowed addresses, and
 // no rule that would refuse a service that fetches the guide for the viewer.
 func TestGuideLinkFollowsTheAccessRules(t *testing.T) {
 	p := newPlayerPanel(t)
@@ -562,6 +562,7 @@ func TestGuideLinkFollowsTheAccessRules(t *testing.T) {
 	p.h.auth.SetNetworkGuard(oneNetwork{asn: 64500, vpn: true})
 	seen := &seenLines{}
 	p.h.auth.SetObserver(seen)
+	classic := "/xmltv.php?username=" + u.Username + "&password=pw-guide"
 	for _, c := range []struct {
 		set  string
 		want int
@@ -573,8 +574,10 @@ func TestGuideLinkFollowsTheAccessRules(t *testing.T) {
 		{`allowed_ips = '{}', allowed_uas = '{SomeApp}', isp_lock = true, allow_vpn = false`, http.StatusOK},
 	} {
 		p.setLine(u, c.set)
-		if w := p.do("GET", link, nil); w.Code != c.want {
-			t.Errorf("%s: %d, want %d", c.set, w.Code, c.want)
+		for _, addr := range []string{link, classic} {
+			if w := p.do("GET", addr, nil); w.Code != c.want {
+				t.Errorf("%s: %s: %d, want %d", c.set, strings.SplitN(addr, "?", 2)[0], w.Code, c.want)
+			}
 		}
 	}
 	if asn := p.lockedTo(u); asn != 0 || seen.n != 0 {

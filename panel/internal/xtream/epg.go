@@ -32,7 +32,7 @@ func (h *Handler) xmltv(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	u, r, err := h.authenticateFor(r, q.Get("username"), q.Get("password"), false)
+	u, r, err := h.authenticateFor(r, q.Get("username"), q.Get("password"), h.auth.CheckGuide, false)
 	if err != nil {
 		h.authError(w, r, err)
 		return
@@ -66,7 +66,7 @@ func (h *Handler) xmltvToken(w http.ResponseWriter, r *http.Request) {
 		err = auth.CheckAccount(u)
 	}
 	if err == nil {
-		err = h.auth.CheckGuide(u, httpx.ClientIP(r))
+		err = h.auth.CheckGuide(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
 	}
 	if err != nil {
 		h.authError(w, r, err)

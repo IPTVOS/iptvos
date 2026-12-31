@@ -223,7 +223,9 @@ Unlimited plan pay nothing. Resellers cannot use trial packages to extend.
 
 The line's form (**Edit**) has the card **Restrict access**. All fields are
 optional; empty fields allow everything. They are checked at login, playlist,
-API and stream start.
+API and stream start. The guide file for apps (`xmltv.php` or the guide link in the
+playlist) is an exception: only **Allowed IPs / networks** and **Allowed countries**
+apply to it, because some apps have it fetched by their own servers.
 
 Under **IP, country and app limits**:
 
