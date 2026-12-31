@@ -375,7 +375,17 @@ func dummyHash() string {
 	return dummy.hash
 }
 
+// customerName is the name a customer's failed sign-ins count under.
+func customerName(email string) string {
+	return "customer:" + strings.ToLower(strings.TrimSpace(email))
+}
+
 func (h *Handler) customerLogin(w http.ResponseWriter, r *http.Request, in credentials) {
+	who := customerName(in.Email)
+	if h.xc.LineLocked(r, who) { // as for a line: not looked at, not counted
+		h.slowRefusal(w, r)
+		return
+	}
 	c, err := h.st.CustomerByEmail(r.Context(), strings.TrimSpace(in.Email))
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		h.authError(w, r, err)
@@ -387,7 +397,7 @@ func (h *Handler) customerLogin(w http.ResponseWriter, r *http.Request, in crede
 	}
 	okPw := bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) == nil
 	if c == nil || !okPw || c.Status != "active" {
-		h.denied(w, r, "customer:"+in.Email)
+		h.denied(w, r, who)
 		return
 	}
 	if err := h.startSession(w, r, customerValue(c)); err != nil {
@@ -439,7 +449,7 @@ func (h *Handler) customerProfile(w http.ResponseWriter, r *http.Request, s *ses
 	}
 	if in.NewPassword != "" {
 		if bcrypt.CompareHashAndPassword([]byte(s.Customer.PasswordHash), []byte(in.CurrentPassword)) != nil {
-			h.failedLogin(r, "customer:"+s.Customer.Email)
+			h.failedLogin(r, customerName(s.Customer.Email))
 			httpx.Error(w, r, h.b, http.StatusForbidden, "error.current_password")
 			return
 		}

@@ -360,7 +360,7 @@ func (s *Store) SellerPrices(ctx context.Context, id int64) (map[int]credit.Amou
 
 // PackagesFor lists the enabled packages account a may sell (its right
 // "packages"), each with what a line costs it in Credits (its price, else the
-// package's own). A team account (nil too): every enabled package as it is.
+// package's own), and its own tree's lines counted. A team account (nil too): every enabled package as it is.
 func (s *Store) PackagesFor(ctx context.Context, a *Admin, d TrialDefaults) ([]Package, error) {
 	list, err := s.ListPackages(ctx, true)
 	if err != nil || a == nil || !IsResellerRole(a.Role) {
@@ -374,15 +374,42 @@ func (s *Store) PackagesFor(ctx context.Context, a *Admin, d TrialDefaults) ([]P
 	if err != nil {
 		return nil, err
 	}
+	lines, err := s.linesPerPackage(ctx, a.ID)
+	if err != nil {
+		return nil, err
+	}
 	out := []Package{}
 	for _, p := range list {
 		if !eff.MayPackage(p.ID) {
 			continue
 		}
+		p.LineCount = lines[p.ID]
 		if c, ok := prices[p.ID]; ok {
 			p.Credits = c
 		}
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// linesPerPackage counts the lines of an account and the accounts below it.
+func (s *Store) linesPerPackage(ctx context.Context, account int64) (map[int]int, error) {
+	sub, err := s.SubtreeIDs(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT package_id, count(*) FROM users WHERE owner_id = ANY($1) AND package_id IS NOT NULL GROUP BY 1`, append(sub, account))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]int{}
+	for rows.Next() {
+		var id, n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
 }

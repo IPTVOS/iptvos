@@ -7,6 +7,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -99,7 +100,7 @@ func (h *Handler) controlStream(w http.ResponseWriter, r *http.Request) {
 			out["kicked"] = kicked // where the ingest was ended (IPT-296)
 		}
 		for i := range failed {
-			failed[i].Error = maskURLs(failed[i].Error)
+			failed[i].Error = secure.MaskURLs(failed[i].Error)
 		}
 		if len(failed) > 0 {
 			out["failed"] = failed

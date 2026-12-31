@@ -220,6 +220,16 @@ func isSelf(r *http.Request, a *store.Admin) bool {
 	return PrincipalFrom(r.Context()).ID() == a.ID
 }
 
+// refuseSelf: one's own password and second factor are changed under My
+// Account, which asks for them.
+func (s *Service) refuseSelf(w http.ResponseWriter, r *http.Request, a *store.Admin) bool {
+	if isSelf(r, a) {
+		s.fail(w, r, http.StatusConflict, "error.cannot_change_self")
+		return true
+	}
+	return false
+}
+
 func (s *Service) patchAccount(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.target(w, r, false)
 	if !ok {
@@ -358,8 +368,7 @@ func (s *Service) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if isSelf(r, a) {
-		s.fail(w, r, http.StatusConflict, "error.cannot_change_self")
+	if s.refuseSelf(w, r, a) {
 		return
 	}
 	if !s.keepsAnOwner(w, r, a) {
@@ -393,7 +402,7 @@ func (s *Service) deleteAccount(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) resetAccount2FA(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.target(w, r, false)
-	if !ok {
+	if !ok || s.refuseSelf(w, r, a) {
 		return
 	}
 	if err := s.st.SetAdminTOTP(r.Context(), a.ID, nil, false, nil); err != nil {

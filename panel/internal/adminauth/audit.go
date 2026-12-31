@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -25,7 +26,7 @@ var auditSkip = map[string]bool{
 	"auth.touch": true, // activity ping of the panel
 }
 
-var secretKey = regexp.MustCompile(`(?i)pass|secret|token|api_?key|private|totp|otp|code|recovery`)
+var secretKey = regexp.MustCompile(`(?i)pass|secret|token|(^|_|api)key$|private|totp|otp|code|recovery|(^|_)pin$|cookie|authorization`)
 
 type statusRecorder struct {
 	http.ResponseWriter
@@ -103,6 +104,11 @@ func sanitize(v any) any {
 				}
 				continue
 			}
+			if h, ok := val.(map[string]any); ok && strings.HasSuffix(k, "headers") {
+				for name := range h { // request headers sign in to a source
+					h[name] = "***"
+				}
+			}
 			out[k] = sanitize(val)
 		}
 		return out
@@ -115,17 +121,33 @@ func sanitize(v any) any {
 		}
 		return t
 	case string:
+		t = secure.MaskURLs(t) // addresses carry logins
 		if len(t) > 500 {
-			return t[:500] + "…"
+			t = t[:500] + "…"
 		}
+		return t
 	}
 	return v
+}
+
+// ReadableDetails is a stored entry's details for the log: entries of before
+// 2.0.5 still hold whole addresses.
+func ReadableDetails(raw json.RawMessage) json.RawMessage {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return raw
+	}
+	out, err := json.Marshal(sanitize(v))
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 func nameOf(m map[string]any) string {
 	for _, k := range []string{"name", "username", "title", "stream_slug", "login", "host", "url"} {
 		if v, ok := m[k].(string); ok && v != "" {
-			return v
+			return secure.MaskURLs(v)
 		}
 	}
 	return ""

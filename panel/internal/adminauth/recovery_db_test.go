@@ -94,9 +94,13 @@ func TestHostRecovery(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		_, _ = c.Hit(ctx, "rl:login:acct:"+strings.ToLower(sam.Email), 15*time.Minute)
 		_, _ = c.Hit(ctx, "rl:login:ip:203.0.113.7", 15*time.Minute)
+		_, _ = c.Hit(ctx, "rl:mfa:"+id, 15*time.Minute) // wrong codes after the right password
 	}
 	if w := call(key, s.unlockAccount, "/x", id, ""); w.Code != http.StatusNoContent || s.failedTooOften(ctx, "login:acct:"+strings.ToLower(sam.Email), 0) {
 		t.Fatalf("unlock the account: %d", w.Code)
+	}
+	if s.failedTooOften(ctx, "mfa:"+id, 0) {
+		t.Fatal("the account's wrong codes still count")
 	}
 	if w := call(key, s.unlockAddress, "/x", "", `{"ip":"203.0.113.7"}`); w.Code != http.StatusNoContent || s.failedTooOften(ctx, "login:ip:203.0.113.7", 0) {
 		t.Fatalf("unlock the address: %d", w.Code)

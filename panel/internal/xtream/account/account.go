@@ -376,6 +376,15 @@ func lockedLogin(in credentials, locked func(username string) bool) bool {
 	return in.MAC == "" && name != "" && locked(name)
 }
 
+// lineLogin is the name a failed line login counts under: the one lockedLogin
+// asks for, or the box (as its portal counts it).
+func lineLogin(in credentials) string {
+	if in.MAC != "" {
+		return "mac:" + xtream.NormalizeMAC(in.MAC)
+	}
+	return strings.TrimSpace(in.Username)
+}
+
 func (h *Handler) accountLogin(w http.ResponseWriter, r *http.Request) {
 	if !h.gate(w, r) {
 		return
@@ -403,11 +412,7 @@ func (h *Handler) accountLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u == nil {
-		who := in.Username
-		if in.MAC != "" {
-			who = "mac:" + in.MAC
-		}
-		h.denied(w, r, who)
+		h.denied(w, r, lineLogin(in))
 		return
 	}
 	if url, closed := h.loginClosed(r.Context(), u); closed { // the line's storefront closed it
@@ -590,7 +595,7 @@ func (h *Handler) accountAddLine(w http.ResponseWriter, r *http.Request, s *sess
 		return
 	}
 	if u == nil {
-		h.denied(w, r, "add:"+in.Username+in.MAC)
+		h.denied(w, r, lineLogin(in))
 		return
 	}
 	if err := h.st.SetLineCustomer(r.Context(), u.ID, &s.Customer.ID); err != nil {

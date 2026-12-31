@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,5 +73,48 @@ func TestLockedLineSignIn(t *testing.T) {
 	}
 	if !h.c.IPBanned(ctx, "192.0.2.11") {
 		t.Error("wrong passwords no longer ban the address")
+	}
+
+	// Wrong passwords lock the name they were for, from any address and
+	// however it was typed: in the sign-in, when a customer adds a line, and
+	// for a customer's e-mail address.
+	name := "guessed" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	customer := &session{Customer: &store.Customer{ID: 1, Email: "x@example.com"}}
+	try := func(ip, body string, next func(http.ResponseWriter, *http.Request)) {
+		t.Helper()
+		r := billedRequest(nil, http.MethodPost, "/api/account/login", body)
+		r.RemoteAddr = ip + ":1000"
+		w := httptest.NewRecorder()
+		next(w, r)
+		if w.Code != http.StatusUnauthorized || errorCode(t, w) != "error.account_login" {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	add := func(w http.ResponseWriter, r *http.Request) { h.accountAddLine(w, r, customer) }
+	try("192.0.2.21", `{"username":" `+name+`","password":"x"}`, h.accountLogin)
+	try("192.0.2.22", `{"username":"`+name+`  ","password":"x"}`, h.accountLogin)
+	try("192.0.2.23", `{"username":"`+name+`b","password":"x"}`, add)
+	try("192.0.2.24", `{"username":"`+name+`b ","password":"x"}`, add)
+	try("192.0.2.25", `{"email":"`+name+`@example.com","password":"x"}`, h.accountLogin)
+	try("192.0.2.26", `{"email":" `+strings.ToUpper(name)+`@example.com","password":"x"}`, h.accountLogin)
+	for _, n := range []string{name, name + "b", customerName(name + "@example.com")} {
+		if !h.xc.LineLocked(httptest.NewRequest("GET", "/", nil), n) {
+			t.Errorf("%s is not locked", n)
+		}
+	}
+	hash, err := auth.HashPassword("right-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := h.st.CreateCustomer(ctx, name+"@example.com", "", hash, "en", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM customers WHERE id = $1`, c.ID) })
+	for range limit + 1 {
+		try("192.0.2.27", `{"email":"`+name+`@example.com","password":"right-password"}`, h.accountLogin)
+	}
+	if h.c.IPBanned(ctx, "192.0.2.27") {
+		t.Error("the customer of a locked account was banned")
 	}
 }

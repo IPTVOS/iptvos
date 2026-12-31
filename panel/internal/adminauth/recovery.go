@@ -4,10 +4,12 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/clientip"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // Recovery on the panel's server (#186: `iptvos admin password|unlock`):
@@ -41,7 +43,7 @@ func (s *Service) newPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, ok := s.target(w, r, false)
-	if !ok {
+	if !ok || s.refuseSelf(w, r, a) {
 		return
 	}
 	pw := secure.RandomToken(newPasswordLen)
@@ -55,7 +57,7 @@ func (s *Service) newPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	s.RevokeSessions(r.Context(), a.ID, "")
 	_ = s.st.DeleteAPIKeysOf(r.Context(), a.ID)
-	s.clearAccountLimit(r, a.Username, a.Email)
+	s.clearAccountLimit(r, a)
 	s.log.Info("log.admin_password_set", "user", a.Username, "by", s.PrincipalName(r))
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.JSON(w, http.StatusOK, map[string]string{"username": a.Username, "password": pw})
@@ -70,15 +72,16 @@ func (s *Service) unlockAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.clearAccountLimit(r, a.Username, a.Email)
+	s.clearAccountLimit(r, a)
 	s.log.Info("log.admin_unlocked", "user", a.Username, "by", s.PrincipalName(r))
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // clearAccountLimit: the failed sign-ins counted against the account (by
-// what was typed: its name or its e-mail address).
-func (s *Service) clearAccountLimit(r *http.Request, names ...string) {
-	for _, n := range names {
+// what was typed: its name or its e-mail address) and its wrong codes.
+func (s *Service) clearAccountLimit(r *http.Request, a *store.Admin) {
+	s.resetLimit(r.Context(), "mfa:"+strconv.FormatInt(a.ID, 10))
+	for _, n := range []string{a.Username, a.Email} {
 		if n = strings.ToLower(strings.TrimSpace(n)); n != "" {
 			s.resetLimit(r.Context(), "login:acct:"+n)
 		}

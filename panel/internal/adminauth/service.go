@@ -175,6 +175,12 @@ func (s *Service) createSession(ctx context.Context, w http.ResponseWriter, r *h
 	return err
 }
 
+// indexSession lists a session with its account's others, for RevokeSessions;
+// again whenever it is extended, so the list outlives every session in it.
+func (s *Service) indexSession(ctx context.Context, adminID int64, hash string) {
+	_ = s.c.SetAdd(ctx, sessIndex(adminID), hash, max(30*24*time.Hour, 2*s.cfg.SessionTTL))
+}
+
 // newSession is createSession that also tells the session's hashed id.
 func (s *Service) newSession(ctx context.Context, w http.ResponseWriter, r *http.Request, a *store.Admin) (string, error) {
 	token := secure.RandomToken(32)
@@ -182,7 +188,7 @@ func (s *Service) newSession(ctx context.Context, w http.ResponseWriter, r *http
 	if err := s.c.KVSet(ctx, sessKey(hash), strconv.FormatInt(a.ID, 10), s.idleTTL()); err != nil {
 		return "", err
 	}
-	_ = s.c.SetAdd(ctx, sessIndex(a.ID), hash, 30*24*time.Hour)
+	s.indexSession(ctx, a.ID, hash)
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: token, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r),
@@ -266,6 +272,7 @@ func (s *Service) fromSession(ctx context.Context, r *http.Request) (*Principal,
 	// "Sign in as" sessions keep their fixed lifetime.
 	if by == nil && Activity(r) {
 		_ = s.c.KVExpire(ctx, sessKey(hash), ttl)
+		s.indexSession(ctx, a.ID, hash)
 	}
 	return p, nil
 }
@@ -459,17 +466,17 @@ func (s *Service) baseURL(r *http.Request, a *store.Admin) string {
 }
 
 // errNoLinkBase: no trusted address for e-mail links yet (no PUBLIC_URL, no
-// known domain, the team has not signed in yet).
+// known domain, the owner has not signed in yet).
 var errNoLinkBase = errors.New("no trusted panel address for e-mail links: set PUBLIC_URL")
 
 // IsNoLinkBase: err is the missing PUBLIC_URL (a configuration error the
 // admin can act on, not an internal one).
 func IsNoLinkBase(err error) bool { return errors.Is(err, errNoLinkBase) }
 
-// learnPanelURL remembers the address the team opens the panel under, for
+// learnPanelURL remembers the address the owner opens the panel under, for
 // e-mail links while PUBLIC_URL is not set.
 func (s *Service) learnPanelURL(r *http.Request, a *store.Admin) {
-	if s.set == nil || !a.IsStaff() {
+	if s.set == nil || a.Role != "owner" {
 		return
 	}
 	if u := linkbase.Learn(r, s.cfg.PublicURL); u != "" && u != s.set.Get().PanelURL {

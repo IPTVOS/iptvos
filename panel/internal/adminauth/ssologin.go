@@ -139,7 +139,7 @@ func (s *Service) ssoSession(ctx context.Context, w http.ResponseWriter, r *http
 	if err := s.c.KVSet(ctx, sessKey(hash), ssoSessValue(a.ID, keyID, time.Now()), min(s.idleTTL(), ssoSessionTTL)); err != nil {
 		return err
 	}
-	_ = s.c.SetAdd(ctx, sessIndex(a.ID), hash, 30*24*time.Hour) // ends with the account's other sessions
+	s.indexSession(ctx, a.ID, hash) // ends with the account's other sessions
 	setSessionCookie(w, r, cookieName, token)
 	return nil
 }

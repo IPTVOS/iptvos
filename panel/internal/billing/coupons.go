@@ -90,7 +90,7 @@ func (s *Service) QuoteCoupon(ctx context.Context, code, scope string, id int, b
 	price := 0
 	switch scope {
 	case "credits":
-		if p, err := s.st.CreditPackByID(ctx, id); err == nil {
+		if p, err := s.st.CreditPackByID(ctx, id); err == nil && p.Enabled && sameID(p.OwnerID, buyer.SellerID) {
 			price = p.PriceCents
 		}
 	default:
@@ -99,7 +99,7 @@ func (s *Service) QuoteCoupon(ctx context.Context, code, scope string, id int, b
 		}
 	}
 	q := Quote{Price: price, Total: price}
-	if price == 0 {
+	if price == 0 || (scope == "credits" && buyer.SellerID != nil) { // no coupons on a reseller's credit packs (open)
 		return q
 	}
 	if buyer.Currency == "" { // these prices are in the base currency
@@ -313,7 +313,7 @@ func (s *Service) quoteCredits(w http.ResponseWriter, r *http.Request) {
 	}
 	p := adminauth.PrincipalFrom(r.Context())
 	id := p.ID()
-	httpx.JSON(w, http.StatusOK, s.QuoteCoupon(r.Context(), in.Code, "credits", in.PackID, store.Order{AccountID: &id}))
+	httpx.JSON(w, http.StatusOK, s.QuoteCoupon(r.Context(), in.Code, "credits", in.PackID, store.Order{AccountID: &id, SellerID: sellerOf(p)}))
 }
 
 func (s *Service) orderAction(w http.ResponseWriter, r *http.Request, confirm bool) {
