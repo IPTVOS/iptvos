@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 )
 
 // Client is the LB's side of the link: it keeps the control stream open,
@@ -302,4 +304,39 @@ func (c *Client) Slot(ctx context.Context, req SlotRequest) (SlotGrant, error) {
 		return SlotGrant{}, errors.New("slot: bad answer")
 	}
 	return g, nil
+}
+
+// VODSource asks Main for a remote title's source (protocol 26). ErrNoTitle:
+// Main names none for this viewer. The source carries credentials: never
+// logged, never in a report.
+func (c *Client) VODSource(ctx context.Context, req VODSourceRequest) (vodremote.Source, error) {
+	c.init()
+	var src vodremote.Source
+	body, err := json.Marshal(req)
+	if err != nil {
+		return src, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.MainURL()+"/lb/v1/vod-source", bytes.NewReader(body))
+	if err != nil {
+		return src, err
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(hr)
+	if err != nil {
+		return src, errors.New("title source: main not reachable")
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return src, ErrNoTitle
+	default:
+		return src, fmt.Errorf("title source: HTTP %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&src); err != nil || src.URL == "" {
+		return src, errors.New("title source: bad answer")
+	}
+	return src, nil
 }

@@ -599,7 +599,7 @@ func (h *hlsServer) importSession(key string, ch *channel.Channel, seen time.Tim
 // export is the LB state an upgrade hands over.
 func (l *LB) export() *lbHandover {
 	b := l.Bridge()
-	st := &lbHandover{Sessions: l.sess.Snapshot(), Kinds: map[string]byte{}, LastContact: l.client.LastContact(),
+	st := &lbHandover{Sessions: append(l.sess.Snapshot(), l.sess.Parked()...), Kinds: map[string]byte{}, LastContact: l.client.LastContact(),
 		Verifier: l.verify.Export(), Bridge: &b}
 	l.mu.Lock()
 	for k, v := range l.kinds {

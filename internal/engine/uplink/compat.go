@@ -79,7 +79,12 @@ import "time"
 // against its link CA, keeps it and connects there. An older agent ignores
 // it and is re-pointed by hand (iptvos main-address).
 // Version 25 adds peer enrollment pins, grant nonces and scoped archives.
-const ProtocolVersion = 25
+// Version 26 adds Source.Proxy (a provider that is read through its HTTP
+// proxy; an older agent reads it directly) and remote titles: a stream server
+// passes a movie or an episode of a playlist on under /vod/remote/ and asks
+// Main for its source (POST /lb/v1/vod-source, VODSourceRequest). Main sends
+// viewers of remote titles only to agents of 26.
+const ProtocolVersion = 26
 
 // SetLastContact carries the last contact with Main over an agent upgrade,
 // so the new process applies the same rule for Main being away (and is not

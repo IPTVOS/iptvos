@@ -93,11 +93,9 @@ func (a *Agent) OnUpgrade(f func(stopWorkers bool) (upgrade.Result, error)) {
 // proxy server's forwards in flight.
 func (a *Agent) Viewers() int {
 	_, n := a.load()
-	if v := a.vod; v != nil {
-		v.mu.Lock()
-		n += len(v.conns)
-		v.mu.Unlock()
-	}
+	a.vodConns.mu.Lock()
+	n += len(a.vodConns.conns)
+	a.vodConns.mu.Unlock()
 	if l := a.lb; l != nil { // a proxy server's forwards in flight (proxyserver.go)
 		n += int(l.fwd.active.Load())
 	}

@@ -30,10 +30,13 @@ import (
 
 // Spec is one source of a channel.
 type Spec struct {
-	URL       string            `json:"url"`
-	UserAgent string            `json:"user_agent,omitempty"`
-	Cookie    string            `json:"cookie,omitempty"`
-	Headers   map[string]string `json:"headers,omitempty"`
+	URL       string `json:"url"`
+	UserAgent string `json:"user_agent,omitempty"`
+	Cookie    string `json:"cookie,omitempty"`
+	// Proxy is the HTTP proxy an HTTP(S) source is read through,
+	// http://[user:pass@]host:port ("": none). Other sources ignore it.
+	Proxy   string            `json:"proxy,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
 	// Playout is the file list of a "playout:" source (a 24/7 channel made
 	// of files; ffsrc plays it).
 	Playout *Playout `json:"playout,omitempty"`
@@ -157,6 +160,9 @@ func (s Spec) Validate() error {
 			return fmt.Errorf("header %q not allowed", k)
 		}
 	}
+	if _, err := ProxyURL(s.Proxy); err != nil {
+		return err
+	}
 	u, err := url.Parse(s.URL)
 	if err != nil {
 		return errBadURL
@@ -236,6 +242,9 @@ type Reader struct {
 	hlsMu   sync.Mutex
 	hlsLast map[string]hlsResume // where a retry of a media playlist continues
 	hlsTLS  map[string]time.Time // HLS sources over HTTP that need a worker (NeedsWorker)
+
+	proxyMu sync.Mutex
+	proxied map[string]*http.Client // per proxy (Spec.Proxy)
 }
 
 // NewReader returns a reader with its own transport and resolver.
@@ -252,6 +261,50 @@ func NewReader() *Reader {
 	}
 	r.Client = &http.Client{Transport: tr}
 	return r
+}
+
+// ProxyURL reads Spec.Proxy ("": nil).
+func ProxyURL(raw string) (*url.URL, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "http") || u.Host == "" {
+		return nil, errors.New("proxy must be http://host:port") // never the value: it may carry a login
+	}
+	return u, nil
+}
+
+// client is the reader's client, through the source's proxy when it has one.
+func (r *Reader) client(spec Spec) (*http.Client, error) {
+	if spec.Proxy == "" {
+		return r.Client, nil
+	}
+	proxy, err := ProxyURL(spec.Proxy)
+	if err != nil {
+		return nil, err
+	}
+	base := http.DefaultTransport
+	if r.Client != nil && r.Client.Transport != nil {
+		base = r.Client.Transport
+	}
+	t, ok := base.(*http.Transport)
+	if !ok {
+		return nil, errors.New("this reader cannot use a proxy")
+	}
+	r.proxyMu.Lock()
+	defer r.proxyMu.Unlock()
+	if c := r.proxied[spec.Proxy]; c != nil {
+		return c, nil
+	}
+	t = t.Clone()
+	t.Proxy = http.ProxyURL(proxy)
+	c := &http.Client{Transport: t}
+	if r.proxied == nil || len(r.proxied) >= 256 { // proxies changed long ago
+		r.proxied = map[string]*http.Client{}
+	}
+	r.proxied[spec.Proxy] = c
+	return c, nil
 }
 
 var batchPool sync.Pool
@@ -299,7 +352,11 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 		return &Error{Kind: KindDead, Err: err}
 	}
 	setHeaders(req, spec)
-	resp, err := r.Client.Do(req)
+	client, err := r.client(spec)
+	if err != nil {
+		return &Error{Kind: KindDead, Err: err}
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return &Error{Kind: KindStopped, Err: ctx.Err()}

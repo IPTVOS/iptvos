@@ -309,10 +309,13 @@ type Channel struct {
 
 // Source is one of a channel's sources, in order (the first is the primary).
 type Source struct {
-	URL       string            `json:"url"`
-	UserAgent string            `json:"user_agent,omitempty"`
-	Cookie    string            `json:"cookie,omitempty"`
-	Headers   map[string]string `json:"headers,omitempty"`
+	URL       string `json:"url"`
+	UserAgent string `json:"user_agent,omitempty"`
+	// Proxy (protocol 26): the HTTP proxy its provider is read through,
+	// http://[user:pass@]host:port. For HTTP(S) sources only.
+	Proxy   string            `json:"proxy,omitempty"`
+	Cookie  string            `json:"cookie,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
 	// Playout (protocol 8) is the file list of a "playout:" source: a 24/7
 	// channel made of files of the server's VOD library.
 	Playout *Playout `json:"playout,omitempty"`
@@ -327,6 +330,14 @@ type Source struct {
 	// for a slot (Client.Slot) and opens the URL of the account Main
 	// gives; with no slot the source is not opened.
 	Pool bool `json:"pool,omitempty"`
+}
+
+// VODSourceRequest asks Main where a remote title comes from (protocol 26,
+// POST /lb/v1/vod-source), for a viewer whose session this LB holds.
+type VODSourceRequest struct {
+	Channel uint64 `json:"channel"` // VODChannel(num) of the viewer's token
+	Nonce   uint64 `json:"nonce"`   // of the token the session was opened with
+	Session string `json:"session"`
 }
 
 // SlotRequest asks Main for a provider connection (protocol 14, POST

@@ -55,7 +55,14 @@ func pullArgs(spec source.Spec, timeout time.Duration) []string {
 		if ua == "" {
 			ua = "Mozilla/5.0"
 		}
-		args = append(args, "-protocol_whitelist", "http,https,tls,tcp", "-user_agent", ua)
+		protocols := "http,https,tls,tcp"
+		if spec.Proxy != "" {
+			protocols += ",httpproxy" // FFmpeg's CONNECT, for https
+		}
+		args = append(args, "-protocol_whitelist", protocols, "-user_agent", ua)
+		if spec.Proxy != "" {
+			args = append(args, "-http_proxy", spec.Proxy)
+		}
 		var h strings.Builder
 		if spec.Cookie != "" {
 			h.WriteString("Cookie: " + spec.Cookie + "\r\n")

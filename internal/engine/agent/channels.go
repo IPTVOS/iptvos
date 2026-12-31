@@ -199,7 +199,7 @@ func fromUplink(list []uplink.Channel) []channel.Config {
 				DirectSource: c.DirectSource, DirectStream: c.DirectStream, FPSRestart: c.FPSRestart, FPSThreshold: c.FPSThreshold,
 				AutoRestart: c.AutoRestart, RestartOnEdit: c.RestartOnEdit}}
 		for _, s := range c.Sources {
-			spec := source.Spec{URL: s.URL, UserAgent: s.UserAgent, Cookie: s.Cookie, Headers: s.Headers, HLSMaxBandwidth: s.HLSMaxBandwidth}
+			spec := source.Spec{URL: s.URL, Proxy: s.Proxy, UserAgent: s.UserAgent, Cookie: s.Cookie, Headers: s.Headers, HLSMaxBandwidth: s.HLSMaxBandwidth}
 			if p := s.Playout; p != nil {
 				spec.Playout = &source.Playout{Epoch: p.Epoch}
 				for _, f := range p.Files {
