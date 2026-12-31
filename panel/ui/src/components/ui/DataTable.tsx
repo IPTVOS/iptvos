@@ -148,7 +148,8 @@ export function DataTable<T>({ rows, columns: allColumns, rowKey, loading, empty
   // A plain text becomes the same empty state every list shows (#180).
   const qc = useQueryClient();
   // No rows because they could not be read is no empty list.
-  const failed = !rows && !loading ? qc.getQueryCache().getAll().find((q) => q.isActive() && q.state.status === 'error' && q.state.data === undefined) : undefined;
+  const failed = !rows && !loading ? qc.getQueryCache().getAll().find((q) => q.isActive() && q.state.status === 'error' && q.state.data === undefined
+    && (q.state.error as { status?: number } | null)?.status !== 404) : undefined; // 404: a part of the panel that is off, the page says so itself
   const emptyNode = failed
     ? <EmptyState title={t('ui.list_error')} description={failed.state.error?.message}
         action={<Button onClick={() => void qc.refetchQueries({ type: 'active', predicate: (q) => q.state.status === 'error' })}>{t('ui.retry')}</Button>} />

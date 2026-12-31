@@ -403,8 +403,8 @@ new address.
 - If the admin panel still uses the address `/admin`, the panel warns: "Choose
   your own code so bots cannot find the sign-in."
 - Signing in on the wrong panel gives the same message as a wrong password.
-- Forgot the code? According to the panel, the IPTV OS support resets it; write a
-  ticket in your IPTV OS customer area.
+- Forgot the address? Run `iptvos access-path rotate` on the server: it makes a new
+  address for the admin panel and shows it once. The old one stops working.
 
 ---
 

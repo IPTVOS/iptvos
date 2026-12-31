@@ -416,8 +416,9 @@ springt dein Browser auf die neue Adresse.
   eigenen Code, damit Bots die Anmeldung nicht finden.“
 - Wer sich im falschen Panel anmeldet, bekommt dieselbe Meldung wie bei einem
   falschen Passwort.
-- Code vergessen? Laut Panel setzt der IPTV-OS-Support ihn zurück; dafür schreibst
-  du ein Ticket in deinem IPTV-OS-Kundenbereich.
+- Adresse vergessen? Führe auf dem Server `iptvos access-path rotate` aus: Der
+  Befehl legt eine neue Adresse des Admin-Panels an und zeigt sie einmal. Die alte
+  gilt dann nicht mehr.
 
 ---
 
