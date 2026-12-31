@@ -67,7 +67,8 @@ Die Kurzform:
 8. **Notizen** (nur im Panel sichtbar), dann speichern.
 
 Beim Bearbeiten bleibt das Feld **M3U-URL** leer: Leer lassen behält die
-aktuelle URL. Ein gesetzter Proxy lässt sich mit **Proxy entfernen** löschen.
+aktuelle URL. Ein gesetzter Proxy lässt sich mit **Proxy entfernen** löschen. Laufende Kanäle nutzen
+einen geänderten Proxy ab ihrer nächsten Verbindung zur Quelle.
 
 ---
 

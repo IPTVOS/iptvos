@@ -65,7 +65,8 @@ The short version:
 8. **Notes** (only visible in the panel), then save.
 
 When you edit a provider the **M3U URL** field stays empty: leave it empty to
-keep the current URL. A proxy that is set can be removed with **Remove proxy**.
+keep the current URL. A proxy that is set can be removed with **Remove proxy**. Channels
+that are running use a changed proxy from their next connection to the source on.
 
 ---
 

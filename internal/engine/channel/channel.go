@@ -345,10 +345,10 @@ func (c *Channel) setSources(cfg Config, relayed bool) bool {
 	return true
 }
 
-// SameSource tells whether x and y read the same: the user agent, the cookie
-// and the headers they are read with aside.
+// SameSource tells whether x and y read the same: the user agent, the cookie,
+// the headers and the proxy they are read with aside.
 func SameSource(x, y source.Spec) bool {
-	x.UserAgent, x.Cookie, x.Headers = y.UserAgent, y.Cookie, y.Headers
+	x.UserAgent, x.Cookie, x.Headers, x.Proxy = y.UserAgent, y.Cookie, y.Headers, y.Proxy
 	return reflect.DeepEqual(x, y)
 }
 
