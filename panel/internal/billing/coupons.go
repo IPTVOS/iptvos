@@ -72,7 +72,7 @@ func (s *Service) applyCoupon(ctx context.Context, o *store.Order, scope, code s
 	if err != nil {
 		return err
 	}
-	o.CouponID, o.DiscountCents = &c.ID, d
+	o.CouponID, o.DiscountCents, o.CouponPercent = &c.ID, d, c.Kind == "percent"
 	o.AmountCents -= d
 	return nil
 }

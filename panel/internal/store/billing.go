@@ -410,6 +410,8 @@ type Order struct {
 	UpgradeCredits credit.Amount `json:"-"`
 	PricedAt       *time.Time    `json:"-"`
 	PricedLine     string        `json:"-"`
+	PricedTerms    PricedTerms   `json:"-"` // the prices it was worked out with
+	CouponPercent  bool          `json:"-"` // the coupon was a percentage
 	// DeliveryNote: what the seller should know about a delivered order, the
 	// Note… codes, comma separated ("" = nothing); too_much:<cents> with an amount.
 	DeliveryNote string `json:"delivery_note"`
@@ -423,7 +425,7 @@ const orderCols = `o.id, o.ref, o.kind, o.status, o.account_id, o.customer_id, o
 	o.credits, o.days, o.amount_cents, o.currency, o.email, o.line_kind, o.mac, o.ip, o.invoice_id, o.invoice_status, o.checkout_url,
 	o.error, o.created_at, o.paid_at, COALESCE(a.username, ''), COALESCE(u.username, ''), COALESCE(c.email, ''),
 	o.coupon_id, o.discount_cents, o.method, COALESCE(cp.code, ''), o.paid_cents, o.seller_id, o.by_seller, COALESCE(sl.username, ''), o.months, o.restream_package_id, o.extra_connections, o.addon_package_id, o.addon_user_id, o.reward_cents,
-	o.storefront_id, COALESCE(sf.name, ''), o.ab,COALESCE(o.pay11_connection,''), o.upgrade_cents, o.upgrade_credits, o.priced_at, o.priced_line, o.delivery_note`
+	o.storefront_id, COALESCE(sf.name, ''), o.ab,COALESCE(o.pay11_connection,''), o.upgrade_cents, o.upgrade_credits, o.priced_at, o.priced_line, o.priced_terms, o.coupon_percent, o.delivery_note`
 
 const orderFrom = ` FROM orders o LEFT JOIN admins a ON a.id = o.account_id LEFT JOIN users u ON u.id = o.user_id
 	LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN coupons cp ON cp.id = o.coupon_id LEFT JOIN admins sl ON sl.id = o.seller_id
@@ -435,7 +437,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.Credits, &o.Days, &o.AmountCents, &o.Currency, &o.Email, &o.LineKind, &o.MAC, &o.IP, &o.InvoiceID, &o.InvoiceStatus, &o.CheckoutURL,
 		&o.Error, &o.CreatedAt, &o.PaidAt, &o.AccountName, &o.Username, &o.CustomerEmail,
 		&o.CouponID, &o.DiscountCents, &o.Method, &o.CouponCode, &o.PaidCents, &o.SellerID, &o.BySeller, &o.SellerName, &o.Months, &o.RestreamPackageID, &o.ExtraConnections, &o.AddonPackageID, &o.AddonUserID, &o.RewardCents,
-		&o.StorefrontID, &o.StorefrontName, &o.AB, &o.Pay11Connection, &o.UpgradeCents, &o.UpgradeCredits, &o.PricedAt, &o.PricedLine, &o.DeliveryNote); err != nil {
+		&o.StorefrontID, &o.StorefrontName, &o.AB, &o.Pay11Connection, &o.UpgradeCents, &o.UpgradeCredits, &o.PricedAt, &o.PricedLine, &o.PricedTerms, &o.CouponPercent, &o.DeliveryNote); err != nil {
 		return nil, mapErr(err)
 	}
 	return &o, nil
@@ -464,10 +466,10 @@ func (s *Store) CreateOrder(ctx context.Context, o *Order) (*Order, error) {
 		}
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO orders (ref, kind, account_id, user_id, package_id, pack_id, description,
-		credits, days, amount_cents, currency, email, line_kind, mac, ip, customer_id, coupon_id, discount_cents, method, seller_id, by_seller, months, restream_package_id, extra_connections, addon_package_id, reward_cents, storefront_id, ab, pay11_connection, upgrade_cents, upgrade_credits, priced_at, priced_line)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20::bigint IS NOT NULL, $21, $22, $23, $24, $25, $26, COALESCE($27::jsonb, '{}'), NULLIF($28, ''), $29, $30, $31, $32) RETURNING id`,
+		credits, days, amount_cents, currency, email, line_kind, mac, ip, customer_id, coupon_id, discount_cents, method, seller_id, by_seller, months, restream_package_id, extra_connections, addon_package_id, reward_cents, storefront_id, ab, pay11_connection, upgrade_cents, upgrade_credits, priced_at, priced_line, priced_terms, coupon_percent)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20::bigint IS NOT NULL, $21, $22, $23, $24, $25, $26, COALESCE($27::jsonb, '{}'), NULLIF($28, ''), $29, $30, $31, $32, $33, $34) RETURNING id`,
 		o.Ref, o.Kind, o.AccountID, o.UserID, o.PackageID, o.PackID, o.Description, o.Credits, o.Days,
-		o.AmountCents, o.Currency, o.Email, o.LineKind, o.MAC, o.IP, o.CustomerID, o.CouponID, o.DiscountCents, o.Method, o.SellerID, o.Months, o.RestreamPackageID, o.ExtraConnections, o.AddonPackageID, o.RewardCents, o.StorefrontID, o.AB, o.Pay11Connection, o.UpgradeCents, o.UpgradeCredits, o.PricedAt, o.PricedLine).Scan(&id)
+		o.AmountCents, o.Currency, o.Email, o.LineKind, o.MAC, o.IP, o.CustomerID, o.CouponID, o.DiscountCents, o.Method, o.SellerID, o.Months, o.RestreamPackageID, o.ExtraConnections, o.AddonPackageID, o.RewardCents, o.StorefrontID, o.AB, o.Pay11Connection, o.UpgradeCents, o.UpgradeCredits, o.PricedAt, o.PricedLine, o.PricedTerms, o.CouponPercent).Scan(&id)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -697,7 +699,11 @@ func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 			notes = append(notes, NoteLineOff)
 		}
 		if exp == nil {
-			// Nothing to extend: the line stays as it is, the seller is told.
+			// Nothing to extend: the line stays as it is, the seller is told and
+			// (a reseller) pays no credits.
+			if _, err := tx.Exec(ctx, `UPDATE orders SET credits = 0, upgrade_credits = 0 WHERE id = $1`, id); err != nil {
+				return nil, nil, err
+			}
 			notes = append([]string{NoteNeverExpires}, notes...)
 			if u, err = scanUser(tx.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE id = $1`, *o.UserID)); err != nil {
 				return nil, nil, err
@@ -734,8 +740,11 @@ func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 			if o.SellerID == nil {
 				return nil, nil, ErrNotFound // the selling account was deleted
 			}
-			if credits := o.Credits - o.UpgradeCredits + upgrade.credits; credits > 0 {
+			credits := o.Credits - o.UpgradeCredits + upgrade.credits
+			if credits > 0 {
 				charge = &LineCharge{AccountID: *o.SellerID, Credits: credits, Upgrade: upgrade.credits, Reason: "line_extend"}
+			}
+			if credits != o.Credits {
 				if _, err := tx.Exec(ctx, `UPDATE orders SET credits = $2, upgrade_credits = $3 WHERE id = $1`, id, credits, upgrade.credits); err != nil {
 					return nil, nil, err
 				}
@@ -849,29 +858,27 @@ type settledUpgrade struct {
 // time until the money came makes no difference. Another order or the team may
 // have moved the line to the bigger package or added time meanwhile. What the
 // buyer paid stays as it is – the seller is told –, a reseller is never
-// charged credits for a difference that is not there any more.
+// charged credits for a difference that is not there any more. Both are worked
+// out with the prices of the order (PricedTerms).
 func settleUpgrade(ctx context.Context, tx pgx.Tx, o *Order, in RenewalPricing) (settledUpgrade, error) {
 	as := settledUpgrade{credits: o.UpgradeCredits}
 	if o.PricedAt == nil {
 		return as, nil // an order of before 2.0.4
 	}
-	due, err := renewalDue(ctx, tx, *o.UserID, RenewalWith{o.PackageID, o.RestreamPackageID, o.ExtraConnections}, in, *o.PricedAt)
+	due, err := renewalDue(ctx, tx, *o.UserID, RenewalWith{o.PackageID, o.RestreamPackageID, o.ExtraConnections}, in, *o.PricedAt, o.PricedTerms)
 	if err != nil || due.State == o.PricedLine && (o.PackageID != nil || o.RestreamPackageID != nil) {
 		return as, err
 	}
 	as.credits = min(as.credits, due.Credits)
 	switch {
 	case !due.Known:
+	case max(due.Cents-o.UpgradeCents, o.UpgradeCents-due.Cents) <= due.Day: // the line ends a few hours sooner or later
 	case due.Cents > o.UpgradeCents:
 		as.note = NoteMoreTime
 	case due.Cents < o.UpgradeCents:
 		over := o.UpgradeCents - due.Cents
-		if o.CouponID != nil && o.DiscountCents > 0 { // a percent coupon lowered that part too
-			var percent int
-			if err := tx.QueryRow(ctx, `SELECT value FROM coupons WHERE id = $1 AND kind = 'percent'`, *o.CouponID).Scan(&percent); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return as, err
-			}
-			over -= (over*percent + 50) / 100
+		if full := o.AmountCents + o.RewardCents + o.DiscountCents; o.CouponPercent && full > 0 { // it lowered that part too
+			over -= (over*o.DiscountCents + full/2) / full
 		}
 		if over = min(over, o.AmountCents+o.RewardCents); over > 0 {
 			as.note = NoteTooMuch + ":" + strconv.Itoa(over)

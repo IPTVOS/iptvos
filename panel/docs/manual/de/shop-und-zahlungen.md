@@ -249,7 +249,8 @@ Differenz der beiden Pakete für die Zeit, die die Line noch hat. Die Verlänger
 zeigt beide Beträge und die Summe, bevor er zahlt. Ein kleineres Paket gilt, sobald
 die Zahlung da ist, und es wird nichts erstattet. Bei Restream-Paketen ist es
 genauso. Ein Paket ohne Preis im Shop zählt nach seinen Verbindungen: Nur ein Paket
-mit mehr Verbindungen kostet dann eine Differenz. Ausgeschaltete Lines und Lines,
+mit mehr Verbindungen kostet dann eine Differenz. Im Shop eines Resellers zahlt der
+Reseller die Differenz in Credits trotzdem ganz. Ausgeschaltete Lines und Lines,
 die nie ablaufen, bekommen keine Verlängerung angeboten.
 
 Für „Kanalstern“: Öffne **Zeiträume** bei „Deutschland · 1 Monat“, hake 3 und

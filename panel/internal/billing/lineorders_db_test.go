@@ -450,7 +450,7 @@ func (e *sales) resellerRenewal(f *store.Storefront, u *store.User, pkg int) *st
 		e.t.Fatal(err)
 	}
 	o, err := e.s.st.CreateOrder(e.ctx, &store.Order{Ref: randomToken(18), Kind: "renew", UserID: &u.ID, PackageID: &pkg, Days: 30, AmountCents: 2500 + due.Cents,
-		Currency: "EUR", Method: "manual", SellerID: f.OwnerID, Credits: 60 + due.Credits, UpgradeCents: due.Cents, UpgradeCredits: due.Credits, PricedAt: &at, PricedLine: due.State})
+		Currency: "EUR", Method: "manual", SellerID: f.OwnerID, Credits: 60 + due.Credits, UpgradeCents: due.Cents, UpgradeCredits: due.Credits, PricedAt: &at, PricedLine: due.State, PricedTerms: due.Terms})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -478,7 +478,7 @@ func TestTwoUpgradesPaid(t *testing.T) {
 	coupon := e.num(`INSERT INTO coupons (code, kind, value) VALUES ($1, 'percent', 10) RETURNING id`, "TEN"+strings.ToUpper(randomString(6, userChars)))
 	u = e.line("twicecoupon", small, 1, inDays(300))
 	a, b = e.renew(u, CheckoutRequest{PackageID: big}), e.renew(u, CheckoutRequest{PackageID: big})
-	e.exec(`UPDATE orders SET coupon_id = $2, discount_cents = 1750, amount_cents = 15750 WHERE id = $1`, b.ID, coupon)
+	e.exec(`UPDATE orders SET coupon_id = $2, coupon_percent = true, discount_cents = 1750, amount_cents = 15750 WHERE id = $1`, b.ID, coupon)
 	e.confirm(a)
 	if done := e.confirm(b); done.DeliveryNote != "too_much:13500" {
 		t.Errorf("with a coupon: note %q, want too_much:13500", done.DeliveryNote)
@@ -509,11 +509,11 @@ func TestUpgradeCreditsOnce(t *testing.T) {
 	if err != nil || balance() != 10000-60-20-60 || done.Credits != 60 || done.DeliveryNote != "too_much:750" {
 		t.Errorf("after the second: %d, %+v, %v", balance(), done, err)
 	}
-	// also when the storefront is gone: its prices are not known, the credits are
+	// also when the storefront is gone: the order kept its prices
 	u = e.line("oncegone", small, 1, inDays(15))
 	a, b := e.resellerRenewal(f, u, big), e.resellerRenewal(f, u, big)
 	e.confirm(a)
-	if done := e.confirm(b); balance() != 10000-3*60-20-60-20 || done.DeliveryNote != "" {
+	if done := e.confirm(b); balance() != 10000-3*60-20-60-20 || done.DeliveryNote != "too_much:750" {
 		t.Errorf("without the storefront: %d, note %q", balance(), done.DeliveryNote)
 	}
 }
@@ -556,15 +556,15 @@ func TestMoreTimeNote(t *testing.T) {
 }
 
 // TestUnpricedOldPackage: a line whose package has no price in the shop
-// counts as having the part of the new price its connections are, for the
-// customer's money and the reseller's credits alike.
+// counts as having the part of the new price its connections are for the
+// customer's money; the reseller pays by the package's own credits.
 func TestUnpricedOldPackage(t *testing.T) {
 	e := newSales(t)
 	small, big, wide := e.pkg("Small", 30, 1, 0, 0), e.pkg("Big", 30, 1, 2500, 0), e.pkg("Wide", 30, 2, 2500, 0)
 	e.exec(`UPDATE packages SET credits = CASE id WHEN $1 THEN 20 ELSE 60 END`, small)
 	seller := e.reseller()
 	u := e.line("unpriced", small, 1, inDays(300))
-	for pkg, want := range map[int][2]int{big: {0, 0}, wide: {12500, 300}} {
+	for pkg, want := range map[int][2]int{big: {0, 400}, wide: {12500, 400}} {
 		cents, credits := e.upgradeOf(&store.Storefront{OwnerID: &seller, Currency: "EUR"}, u, pkg, &seller)
 		if cents != want[0] || credits != want[1] {
 			t.Errorf("package %d: %d cents, %d tenths of a credit; want %v", pkg, cents, credits, want)

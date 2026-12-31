@@ -241,7 +241,8 @@ difference between the two packages for the time the line still has. The renewal
 shows both amounts and the total before the customer pays. A smaller package
 applies as soon as the payment arrives, and nothing is refunded. Restream
 packages work the same way. A package without a price in the shop counts by its
-connections: only a package with more connections costs a difference. Lines that are
+connections: only a package with more connections costs a difference. In a reseller's
+storefront the reseller still pays the full difference in credits. Lines that are
 switched off and lines that never expire are not offered a renewal.
 
 For "Kanalstern": open **Periods** for "Germany · 1 month", tick 3 and 12

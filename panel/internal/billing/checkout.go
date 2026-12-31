@@ -313,7 +313,7 @@ func (s *Service) addUpgrade(ctx context.Context, o *store.Order, p *CheckoutPri
 		p.Total += due.Cents
 		o.Description += " + difference for the time left"
 	}
-	o.UpgradeCents, o.UpgradeCredits, o.PricedAt, o.PricedLine = due.Cents, due.Credits, &at, due.State
+	o.UpgradeCents, o.UpgradeCredits, o.PricedAt, o.PricedLine, o.PricedTerms = due.Cents, due.Credits, &at, due.State, due.Terms
 	o.Credits += due.Credits
 	return nil
 }

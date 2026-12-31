@@ -181,26 +181,58 @@ type RenewalWith struct {
 	Extra                        int
 }
 
+// PackagePrice is what a package cost when a renewal was priced: for its own
+// term of days in the shop (Cents, ExtraCents per extra connection) and for
+// the selling reseller (Credits, in tenths).
+type PackagePrice struct {
+	ID         int   `json:"id"`
+	Days       int   `json:"days"`
+	Cents      int   `json:"cents"`
+	ExtraCents int   `json:"extra_cents,omitempty"`
+	Credits    int64 `json:"credits,omitempty"`
+}
+
+// PricedTerms are the prices an order's difference was worked out with (the
+// package the line had and the one ordered), kept with the order: it is
+// settled with them, whatever becomes of the packages until the money comes.
+type PricedTerms struct {
+	Old *PackagePrice `json:"old,omitempty"` // nil: the line had no package
+	New *PackagePrice `json:"new,omitempty"`
+}
+
+// of is the kept price of a package (nil: not one of the two).
+func (t PricedTerms) of(id int) *PackagePrice {
+	for _, p := range []*PackagePrice{t.New, t.Old} {
+		if p != nil && p.ID == id {
+			return p
+		}
+	}
+	return nil
+}
+
 // RenewalDue is the difference a renewal pays for the time the line still has.
 type RenewalDue struct {
 	Cents int
+	Day   int // of Cents, one day
 	// Known: Cents was worked out (false: the package has no price there now).
 	Known   bool
 	Credits credit.Amount // what the selling reseller is charged of it
 	State   string        // the line it was worked out for (lineState)
+	Terms   PricedTerms   // the prices it was worked out with
 }
 
 // RenewalDue works out what renewing a line costs besides the period, for the
 // time it had left at at (Renewal.Upgrade, the formula of the panel's package
 // change).
 func (s *Store) RenewalDue(ctx context.Context, line int64, with RenewalWith, in RenewalPricing, at time.Time) (RenewalDue, error) {
-	return renewalDue(ctx, s.pool, line, with, in, at)
+	return renewalDue(ctx, s.pool, line, with, in, at, PricedTerms{})
 }
 
 // restreamMonth is the term of a restream package's monthly price, in days.
 const restreamMonth = 30
 
-func renewalDue(ctx context.Context, q querier, line int64, with RenewalWith, in RenewalPricing, at time.Time) (due RenewalDue, err error) {
+// renewalDue: kept are the prices of an order made before (empty: as they are now).
+func renewalDue(ctx context.Context, q querier, line int64, with RenewalWith, in RenewalPricing, at time.Time, kept PricedTerms) (due RenewalDue, err error) {
 	if due.State, err = lineState(ctx, q, line); err != nil {
 		return due, err
 	}
@@ -212,64 +244,44 @@ func renewalDue(ctx context.Context, q querier, line int64, with RenewalWith, in
 	if in.Seller != nil {
 		seller = *in.Seller
 	}
-	var oldLine, oldRestream *int
-	if err := q.QueryRow(ctx, `SELECT package_id, restream_package_id FROM users WHERE id = $1`, line).Scan(&oldLine, &oldRestream); err != nil {
+	restream := with.RestreamPackageID != nil
+	var had *int // the package the line has, of the kind it is renewed with
+	var extra int
+	if err := q.QueryRow(ctx, `SELECT CASE WHEN $2 THEN restream_package_id ELSE package_id END, extra_connections FROM users WHERE id = $1`, line, restream).Scan(&had, &extra); err != nil {
 		return due, mapErr(err)
 	}
 	var pkg Package // the new one, as far as lineTerms needs it
-	var money, credits Renewal
-	if with.RestreamPackageID != nil {
-		term := func(id int) (TermPrice, *RestreamPackage, error) {
-			p, err := scanRestreamPackage(q.QueryRow(ctx, restreamPackageSelect+` WHERE p.id = $1`, id))
-			if err != nil {
-				return TermPrice{}, nil, err
-			}
-			if p.TrialDays > 0 {
-				cents, _ := StorefrontRestreamPrice(in.Front, p, in.Cur)
-				return TermPrice{int64(cents), p.TrialDays}, p, nil
-			}
-			cents, _, _ := RestreamPeriodPrice(in.Front, p, 1, in.Cur)
-			return TermPrice{int64(cents), restreamMonth}, p, nil
+	known := true   // the shop's prices of both are known
+	price := func(id int) (*PackagePrice, *Package, error) {
+		p, at, err := packagePrice(ctx, q, id, restream, in, seller)
+		if k := kept.of(id); k != nil {
+			at = k
+		} else if in.CreditsOnly {
+			known = false
 		}
-		price, p, err := term(*with.RestreamPackageID)
-		if err != nil {
+		return at, p, err
+	}
+	id := with.PackageID
+	if restream {
+		id = with.RestreamPackageID
+	}
+	p, now, err := price(*id)
+	if err != nil {
+		return due, err
+	}
+	pkg, due.Terms.New = *now, p
+	switch {
+	case had != nil:
+		if due.Terms.Old, _, err = price(*had); err != nil {
 			return due, err
 		}
-		pkg = Package{MaxConnections: p.MaxConnections, BouquetIDs: p.BouquetIDs}
-		money.New = price
-		if oldRestream != nil {
-			if price, _, err = term(*oldRestream); err != nil && !errors.Is(err, ErrNotFound) {
-				return due, err
-			}
-			money.Old = price
-		}
-	} else {
-		p, err := scanPackage(q.QueryRow(ctx, packageSelect+` WHERE p.id = $1`, *with.PackageID))
-		if err != nil {
+	case kept.Old != nil:
+		// The line's package is gone: deleted while the order waited (the line
+		// is otherwise as it was), or the line was taken off it.
+		if _, _, err := packagePrice(ctx, q, kept.Old.ID, restream, in, seller); errors.Is(err, ErrNotFound) {
+			due.Terms.Old = kept.Old
+		} else if err != nil {
 			return due, err
-		}
-		pkg = *p
-		cents, extraCents := termPrice(in.Front, p, in.Cur)
-		money.New = TermPrice{int64(cents + with.Extra*extraCents), p.DurationDays}
-		if err := q.QueryRow(ctx, `SELECT COALESCE((SELECT credits FROM reseller_prices WHERE account_id = $1 AND package_id = $2), $3)`,
-			seller, p.ID, p.Credits).Scan(&credits.New.Amount); err != nil {
-			return due, err
-		}
-		credits.New.Days = p.DurationDays
-		if oldLine != nil {
-			old, err := scanPackage(q.QueryRow(ctx, packageSelect+` WHERE p.id = $1`, *oldLine))
-			if err != nil {
-				return due, err
-			}
-			cents, extraCents := termPrice(in.Front, old, in.Cur)
-			var extra int
-			if err := q.QueryRow(ctx, `SELECT extra_connections FROM users WHERE id = $1`, line).Scan(&extra); err != nil {
-				return due, err
-			}
-			money.Old = TermPrice{int64(cents + extra*extraCents), old.DurationDays}
-			if cents <= 0 {
-				money.Old = TermPrice{}
-			}
 		}
 	}
 	terms, err := lineTerms(ctx, q, nil, []int64{line}, &pkg, seller)
@@ -284,31 +296,65 @@ func renewalDue(ctx context.Context, q querier, line int64, with RenewalWith, in
 		due.Known = true // it has no time left to pay for, and is not renewed
 		return due, nil
 	}
-	if with.RestreamPackageID != nil && len(pkg.BouquetIDs) == 0 { // every channel (a line package leaves the line's bouquets)
+	if restream && len(pkg.BouquetIDs) == 0 { // every channel (a line package leaves the line's bouquets)
 		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_bouquets WHERE user_id = $1)`, line).Scan(&t.moreChannels); err != nil {
 			return due, err
+		}
+	}
+	money := Renewal{New: TermPrice{int64(p.Cents + with.Extra*p.ExtraCents), p.Days}}
+	credits := Renewal{New: TermPrice{p.Credits, p.Days}}
+	if old := due.Terms.Old; old != nil {
+		if old.Cents > 0 || restream {
+			money.Old = TermPrice{int64(old.Cents + extra*old.ExtraCents), old.Days}
+		}
+		// In credits a package counts as priced when it costs credits, sold in
+		// the shop or not (as in the panel's package change), or money.
+		if old.Credits > 0 || money.Old.Days > 0 {
+			credits.Old = TermPrice{old.Credits, old.Days}
 		}
 	}
 	for _, r := range []*Renewal{&money, &credits} {
 		r.Connections, r.NewConnections, r.MoreChannels = t.conns, withExtra(pkg.MaxConnections, with.Extra), t.moreChannels
 		r.Left, r.Trial = t.exp.Sub(at), t.trial
 	}
-	if !in.CreditsOnly && money.New.Amount > 0 {
+	if known && money.New.Amount > 0 {
 		due.Known, due.Cents = true, money.UpgradeCents()
+		money.Left = min(money.Left, 24*time.Hour)
+		due.Day = money.UpgradeCents()
 	}
-	if in.Seller != nil && with.PackageID != nil {
-		// Whether the old package counts as priced is one decision for the
-		// customer's money and the reseller's credits.
-		priced := money.Old.Days > 0
-		if in.CreditsOnly {
-			priced = t.old.Amount > 0
-		}
-		if priced {
-			credits.Old = t.old
-		}
+	if in.Seller != nil && !restream {
 		due.Credits = credit.Amount(credits.Upgrade())
 	}
 	return due, nil
+}
+
+// packagePrice is the price of a (restream) package as it is now where in
+// sells, and the package as far as lineTerms needs it.
+func packagePrice(ctx context.Context, q querier, id int, restream bool, in RenewalPricing, seller int64) (*Package, *PackagePrice, error) {
+	at := &PackagePrice{ID: id}
+	if restream {
+		p, err := scanRestreamPackage(q.QueryRow(ctx, restreamPackageSelect+` WHERE p.id = $1`, id))
+		if err != nil {
+			return nil, nil, err
+		}
+		if p.TrialDays > 0 {
+			at.Cents, _ = StorefrontRestreamPrice(in.Front, p, in.Cur)
+			at.Days = p.TrialDays
+		} else {
+			at.Cents, _, _ = RestreamPeriodPrice(in.Front, p, 1, in.Cur)
+			at.Days = restreamMonth
+		}
+		return &Package{MaxConnections: p.MaxConnections, BouquetIDs: p.BouquetIDs}, at, nil
+	}
+	p, err := scanPackage(q.QueryRow(ctx, packageSelect+` WHERE p.id = $1`, id))
+	if err != nil {
+		return nil, nil, err
+	}
+	at.Days = p.DurationDays
+	at.Cents, at.ExtraCents = termPrice(in.Front, p, in.Cur)
+	err = q.QueryRow(ctx, `SELECT COALESCE((SELECT credits FROM reseller_prices WHERE account_id = $1 AND package_id = $2), $3)`,
+		seller, p.ID, p.Credits).Scan(&at.Credits)
+	return p, at, err
 }
 
 // termPrice is a package's price for its own term in a storefront, and that
