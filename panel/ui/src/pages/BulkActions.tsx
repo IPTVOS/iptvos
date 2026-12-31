@@ -155,14 +155,17 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
     void invalidateBulk();
     return null;
   };
-  /** A job whose start got no answer but which runs: the newest unknown one with this action and size. */
-  const startJob = (action: string, extra: Record<string, unknown>) => startBulkJob(kind, { ids, action, ...extra }).catch(async (e) => {
-    const known = new Set((jobs.data ?? []).map((j) => j.id));
-    const now = noAnswer(e) ? (await jobs.refetch()).data : undefined;
-    const j = now?.find((x) => x.action === action && x.total === ids.length && !known.has(x.id) && !closedHere.current.has(x.id));
-    if (!j) throw e;
-    return j;
-  });
+  /** Starts a job; one whose start got no answer but which runs all the same is found by the key sent with it. */
+  const startJob = async (action: string, extra: Record<string, unknown>) => {
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+    try {
+      return await startBulkJob(kind, { ids, action, ...extra, key });
+    } catch (e) {
+      const j = noAnswer(e) ? (await jobs.refetch()).data?.find((x) => x.key === key) : undefined;
+      if (!j) throw e;
+      return j;
+    }
+  };
   const run = async (action: string, extra: Record<string, unknown> = {}) => {
     if (ids.length > BULK_SYNC_MAX && action !== 'start') {
       setStarting(true);
