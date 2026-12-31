@@ -7,14 +7,18 @@ import { PanelError, XC, accountKey, forgetAccount, savedAccounts, type Account,
 import { LanguageMenu } from '../components/LanguageMenu';
 
 /** The panel answered and does not let the line in (an outage is no answer). */
-export class Refused extends Error {}
+export class Refused extends Error {
+  /** The line signed in right but may not be used (expired, banned, not from this address or app). */
+  readonly known: boolean;
+  constructor(message = '', status = '') { super(message); this.known = ['Active', 'Expired', 'Banned'].includes(status); }
+}
 
 /** Why a sign-in failed, when the panel says so itself (address blocked, too many requests …): '' = it was not reached. */
 export const panelSays = (e: unknown) => (e instanceof PanelError && (e.status === 403 || e.status === 429) ? e.text : '');
 
 export async function signIn(acc: Account, lang: string): Promise<UserInfo> {
   const r = await new XC(acc).login(lang);
-  if (!r.user_info || r.user_info.auth !== 1) throw new Refused(r.user_info?.message);
+  if (!r.user_info || r.user_info.auth !== 1) throw new Refused(r.user_info?.message, r.user_info?.status);
   return { ...r.user_info, playlist_url_style: r.server_info?.playlist_url_style };
 }
 

@@ -32,7 +32,7 @@ export function PlayerApp() {
     signIn(s, lang).then((i) => { setAcc(s); setInfo(i); }, (e: unknown) => {
       // only the panel's own no ends the remembered session, not an outage
       if (e instanceof Refused) setSession(null, false);
-      setBootError(e instanceof Refused ? { key: 'ui.session_expired' } : { text: panelSays(e), key: 'error.panel_unreachable' }); // the texts may not be here yet
+      setBootError(e instanceof Refused ? { text: e.known ? e.message : '', key: 'ui.session_expired' } : { text: panelSays(e), key: 'error.panel_unreachable' }); // the texts may not be here yet
     }).finally(() => setBooting(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -85,14 +85,14 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
         <BrandMark className="mr-2 hidden sm:inline-flex" />
         <nav className="flex gap-1">
           {tabs.map((tb) => (
-            <button key={tb.id} type="button" onClick={() => setView(tb.id)}
+            <button key={tb.id} type="button" onClick={() => setView(tb.id)} aria-label={tb.label}
               className={cn('flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm whitespace-nowrap [&_svg]:size-4', view === tb.id ? 'bg-primary-soft font-medium text-primary' : 'text-text-2 hover:bg-surface-2')}>
               {tb.icon}<span className="hidden sm:inline">{tb.label}</span>
             </button>
           ))}
         </nav>
         <span className="flex-1" />
-        <button type="button" onClick={() => setRequests(true)} className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-text-2 hover:bg-surface-2 [&_svg]:size-4">
+        <button type="button" onClick={() => setRequests(true)} aria-label={t('ui.request_title')} className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-text-2 hover:bg-surface-2 [&_svg]:size-4">
           <Inbox /><span className="hidden whitespace-nowrap lg:inline">{t('ui.request_title')}</span>
         </button>
         <LanguageMenu compact="lg" />
