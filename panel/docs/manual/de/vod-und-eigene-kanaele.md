@@ -174,27 +174,36 @@ Oben steht, wie viele Titel es sind und wie lang eine Schleife dauert.
 Gespeichert wird mit **Speichern**. Läuft der Kanal gerade, startet er mit dem
 neuen Programm neu.
 
-### 3.3 Encoding
+### 3.3 Welche Titel laufen
 
-| Einstellung | Wirkung |
-|---|---|
-| **Auto** (Vorgabe, empfohlen) | Die Dateien laufen ohne Umwandlung, wenn das bei allen geht, sonst wird alles transkodiert. |
-| **Kopieren** | Die Dateien laufen ohne Umwandlung, das kostet kaum CPU. Dateien, die Geräte nicht abspielen können (z. B. HEVC, 10-Bit), werden übersprungen, auch im TV-Guide. |
-| **Transkodieren** | Jede Datei wird in H.264 mit fester Größe (16:9, 25 fps) umgewandelt. Spielt jede Datei ab, braucht aber CPU, solange jemand zuschaut. |
-| **Ausgabeauflösung** | Bei **Auto** und **Transkodieren**: 576p, 720p (Vorgabe) oder 1080p. |
-| **Audiosprache** | Welche Tonspur jede Datei spielt, z. B. Deutsch. Dateien ohne diese Sprache spielen ihre erste Spur. **Erste Spur jeder Datei** nimmt immer die erste. |
+Die Stream-Server spielen die Dateien unverändert ab; nichts wird umgewandelt.
+Ein Titel läuft, wenn
 
-Ohne Umwandlung laufen nur Dateien in H.264 mit 8 Bit. Die Stream-Server nutzen
-**Encoding** und **Audiosprache** noch nicht (Abschnitt 3.8).
+- eine fertige Kopie seiner Datei auf dem Stream-Server liegt, der den Kanal
+  abspielt, und
+- die Datei denselben Video-Codec und denselben ersten Ton-Codec hat wie der
+  erste Titel, der läuft.
+
+Es läuft die erste Tonspur jeder Datei. Titel, die nicht laufen, fehlen im Kanal
+und im TV-Guide. Der erste Titel entscheidet also: Ist er in HEVC, laufen danach
+nur Titel in HEVC.
 
 ### 3.4 Dateiprüfung
 
-Bei einem vorhandenen Kanal prüft das Panel jede Datei automatisch: Codec,
-Profil, Auflösung und Tonspuren. Die Karte **Dateiprüfung** zählt, welche
-Dateien OK sind, welche einen Hinweis haben (z. B. andere Auflösung, Sprache
-fehlt) und welche übersprungen werden (z. B. keine Datei, nicht lesbar, im
-Modus **Kopieren** nicht abspielbar). **Erneut prüfen** startet die Prüfung
-noch einmal.
+Das Panel prüft die Liste, während du sie bearbeitest, also vor dem Speichern.
+Ein Titel, der nicht läuft, nennt den Grund direkt in der Liste:
+
+| Grund | Was du tun kannst |
+|---|---|
+| **Keine fertige Kopie auf einem Stream-Server** | Warte, bis die Datei fertig ist, oder füge eine hinzu (Kapitel [Bibliothek](./bibliothek.md), Abschnitt 4.6). |
+| **Die einzige Kopie liegt auf einem anderen Server als dem, der den Kanal abspielt** | Wähle den Server mit den Dateien als Quellserver des Kanals, oder kopiere die Datei auf diesen Server. |
+| **Andere Codecs als der erste Titel** | Entferne den Titel, oder nimm nur Titel mit einem Codec in den Kanal. |
+| **Keine Videospur** | Die Datei hat kein Bild. Entferne den Titel. |
+
+Über der Liste steht, wie viele Titel nicht laufen. Die Karte **Dateiprüfung**
+zählt die Titel mit **OK**, die mit **Hinweis** (z. B. andere Auflösung: Die
+Bildgröße wechselt bei diesem Titel) und die mit **Übersprungen**. Du kannst eine
+Liste mit übersprungenen Titeln speichern; sie laufen, sobald der Grund weg ist.
 
 ### 3.5 Das Programm im TV-Guide
 
@@ -205,7 +214,7 @@ was Lines als Nächstes im Guide sehen. Zuordnen musst du nichts.
 ### 3.6 Die Liste
 
 Unter **Streams › Eigene Kanäle** siehst du pro Kanal den **Status**, was
-**Jetzt** läuft und **Als Nächstes** kommt, das **Encoding** und die
+**Jetzt** läuft, **Als Nächstes** kommt und die
 **Dateien** (**Alle Dateien OK**, Hinweise oder übersprungene Dateien). Die
 Reiter filtern nach Status, die Suche findet Kanäle oder Laufendes.
 
@@ -228,19 +237,12 @@ dasselbe wie im TV-Guide. In der Liste steht ein Kanal ohne Zuschauer grau auf
 Der Stream-Server spielt den Kanal aus den Dateien seiner VOD-Bibliothek
 (Kapitel [Server](./server.md)), in der Reihenfolge des Programms und endlos:
 
-- Ein Programmpunkt braucht eine fertige Datei auf den Stream-Servern
-  (Kapitel [Bibliothek](./bibliothek.md), Abschnitt 4.6). Punkte ohne eine solche Datei
-  lässt der Server aus; ein Kanal ganz ohne solche Dateien läuft dort nicht.
-- Der Kanal läuft auf dem Server, auf dem die meisten seiner Dateien liegen.
-  Dateien, die nur auf einem anderen
-  Server liegen, überspringt er.
-- Nichts wird beim Abspielen neu codiert. Jede Datei muss denselben Video-Codec
-  und denselben ersten Ton-Codec haben wie die erste spielbare Datei der Liste;
-  eine andere überspringt der Server und nennt den Grund. **Encoding** und
-  **Audiosprache** gelten nicht; es läuft die erste Tonspur.
-- Das Programm im TV-Guide rechnet noch mit den Längen der Bibliotheksdateien.
-  Sind die Dateien auf den Stream-Servern kürzer oder länger, weicht der Kanal
-  bis zum nächsten Start vom Guide ab.
+- Der Kanal läuft auf einem Server: auf dem Quellserver, den du für ihn gewählt
+  hast, sonst auf dem seiner Server, auf dem die meisten seiner Titel liegen.
+  Titel, deren einzige Datei auf einem anderen Server liegt, fehlen (Abschnitt
+  3.3); ein Kanal ganz ohne spielbaren Titel läuft nicht.
+- Der TV-Guide entsteht aus derselben Liste und den genauen Längen dieser
+  Dateien, deshalb bleiben Guide und Bild zusammen.
 
 ---
 
@@ -269,9 +271,7 @@ Das Panel überträgt externe Dateien in beiden Modi und zählt die Verbindungen
 Nein. Eigene Kanäle nutzen nur Titel aus der **Bibliothek**.
 
 **Im eigenen Kanal fehlen Folgen.**
-Sieh in die **Dateiprüfung**: Übersprungene Dateien laufen nicht. Eine Datei
-braucht außerdem eine fertige Kopie auf den Stream-Servern und dieselben Codecs
-wie die erste Datei (Abschnitt 3.8).
+Öffne das Programm: Jeder Titel, der nicht läuft, nennt den Grund (Abschnitt 3.4).
 
 **Wie viel CPU braucht ein eigener Kanal?**
 Kaum welche. Die Stream-Server spielen die Dateien ohne Neucodierung ab

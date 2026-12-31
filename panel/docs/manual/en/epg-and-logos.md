@@ -49,7 +49,8 @@ id there is no programme for. **Auto-map channels** helps then (section 4).
 
 Below are your sources with **Priority**, **Data** (how many channels and
 programmes the source delivered) and **Status**: when it was last fetched and
-how often ("every 12 h"), **Not fetched yet**, or the error message in red.
+how often ("every 12 h"), **Not fetched yet**, or the last error in red with the
+age of the guide the source still uses ("Still uses the guide from 3 days ago.").
 While an **Import now** you started runs, the row shows **Importing…**.
 
 A source's menu (three dots) has **Import now**, **Edit** and **Delete**.
@@ -75,7 +76,7 @@ The fields at a glance:
 |---|---|
 | **Name** | Just for you, up to 100 characters. |
 | **XMLTV URL** | Address of the file, `http://` or `https://`, plain or gzip. |
-| **Priority** | 0 to 1000, default 100. Lower wins (section 3.1). |
+| **Priority** | 0 to 1000, default 100 (IPTV OS EPG: 200). Lower wins (section 3.1). |
 | **Refresh every** | 1 to 168 hours, default 12. |
 | **Time offset** | Shifts every listing of this source, e.g. when the guide is in the wrong time zone. Applies immediately, without a new import. |
 | **Enabled** | Off = the source is no longer imported and no longer used for programmes. |
@@ -83,7 +84,16 @@ The fields at a glance:
 Good to know:
 
 - The panel keeps programmes from 7 days back to 8 days ahead. The apps get
-  12 hours back to 7 days ahead of that.
+  7 days ahead and, for a channel with catch-up, as many days back as its catch-up
+  has, at most 7. For other channels they get the last 12 hours.
+- A file that is empty, breaks off, contains no programmes from now on or cannot
+  be read never replaces a guide that works: the old one stays, and the status
+  shows the error.
+- UTF-8 and the common older encodings (e.g. ISO-8859-1, Windows-1254) are read.
+- Times count in the time zone the file gives, as `+0200` or by its usual
+  abbreviation, e.g. `CET`. Programmes with a time zone the panel does not know
+  are left out rather than shown at a wrong time; a time without a zone counts as
+  UTC. If the whole guide is off, use **Time offset**.
 - If you change the **XMLTV URL** of an existing source, the panel only fetches
   the new file at the next scheduled refresh. To get it now, choose **Import
   now**.
@@ -100,7 +110,13 @@ ID and use another source if one knows it.
 You can add as many sources as you like, e.g. a paid guide with priority 1 and
 a free one with 100. When several sources know the same EPG channel ID, the
 whole programme of that channel comes from the source with the lowest number.
-The programmes of two sources are not mixed.
+The programmes of two sources are not mixed. With the same
+number, the source added first wins.
+
+IPTV OS EPG is added with priority 200, after your own sources: it fills the
+channels your sources do not know and changes nothing else. If it should come
+first, give its source a lower number than your own, e.g. 50. IPTV OS EPG sources
+added before 2.0.4 keep their number (100).
 
 ### 3.2 Taking the guide from the playlist
 
@@ -112,18 +128,20 @@ offers **Add as EPG source** (chapter
 
 ### 3.3 IPTV OS EPG
 
-IPTV OS EPG provides daily guides by country for linked panels. The Marketplace is in preview. Sales and trials are closed. You can add your own XMLTV sources without linking an account.
+IPTV OS EPG provides daily guides by country for panels linked to an IPTV OS
+account. You can add your own XMLTV sources without an account.
 
 The **IPTV OS EPG** box on **Streams › EPG** shows what applies:
 
 | The box shows | What it means |
 |---|---|
 | **Link to your IPTV OS account** | The panel is not linked. The button opens **Settings › IPTV OS account**. |
-| **Open Marketplace** | The panel is linked but IPTV OS EPG is inactive. The button opens the Marketplace preview. If your access changes, select **Check again**. |
-| **Free trial until …** or **Active** | The module runs. Under **Packs** and **Countries** you add guides. |
+| **Try free for N days** | The panel is linked and the free trial is open for it. The button starts the trial on this panel after a confirmation; it ends by itself and nothing is charged. If it cannot start, the box says why. |
+| **Open IPTV OS store** | The panel is linked but IPTV OS EPG does not run. The text below says why, e.g. that there is no free trial right now. The button opens **Settings › IPTV OS store**. |
+| **Free trial: N days left, until …** or **Active** | The module runs. Under **Packs** and **Countries** you add guides. |
 
 Adding a guide: under **Countries** click a country; the source "IPTV OS EPG ·
-Germany" is added with priority 100 and a refresh every 12 hours. Under
+Germany" is added with priority 200 and a refresh every 12 hours. Under
 **Packs**, **Add** next to a pack puts several countries' guides into one
 source: **Whole world** is every country, a region such as **Europe** only its
 own. A country IPTV OS EPG gets later comes into its pack by itself. A pack is
@@ -137,10 +155,11 @@ subscription. When the trial or the subscription ends, or the module is moved
 to another panel, the box says **IPTV OS EPG stopped updating** and the
 sources' **Status** says why: the IPTV OS EPG sources are no longer updated,
 the guides already imported stay until their listings run out, and nothing is
-deleted. Buy EPG (or move it back) and click **Check again**: the sources are
-imported again at the next round.
+deleted. When the module runs again, click **Check again**: the sources are
+imported at the next round.
 
-**Check again** is shown to the panel's owner; it does the same as **Report
+**Try free for N days**, **Open IPTV OS store** and **Check again** are shown to the
+panel's owner. **Check again** does the same as **Report
 now** in **Settings › IPTV OS account**.
 
 ---
@@ -154,8 +173,10 @@ of an enabled source. The id gets into the channel in three ways.
 
 Under **Settings › General** there is **Link new channels to the guide
 automatically** (default: on). After every EPG import and every channel import,
-channels **without** an id get a matching one by name and country. This setting
-never changes existing ids.
+channels **without** an id, and channels whose id none of your sources knows (e.g.
+from a provider playlist), get a matching one by name and country. An id you chose
+yourself, and an id a source knows, are never changed. A source that is switched
+off still counts as knowing its ids.
 
 ### 4.2 Many channels at once: Auto-map channels
 
@@ -187,9 +208,9 @@ How the panel matches:
 - UHD and 4K channels stay separate from the HD version.
 - If several sources know the channel, the one with the lowest priority wins.
 
-> **Caution:** When the panel finds a name match, it also replaces an id you
-> entered yourself. So check the examples in the preview before you apply.
-> Channels without a name match keep their id.
+> **Note:** An id you chose yourself in the channel editor stays as it is. For ids
+> set before 2.0.4 the panel cannot tell who set them: check the examples in the
+> preview before you apply. Channels without a name match keep their id.
 
 Mapping does not change the channels' time offset.
 
@@ -240,6 +261,7 @@ and **Assign logos** leave them alone.
 - Each line only gets the programme of its own live channels, i.e. the channels
   in its bouquets, and only for channels that have programmes.
 - Name and logo in the guide come from your channel, not from the EPG source.
+- How far back and ahead the guide goes is in section 3.
 
 ---
 
@@ -326,7 +348,7 @@ If the whole source is off, set a **Time offset** on the source. If only one
 channel is affected (e.g. a +1 channel), set it on the channel.
 
 **A source shows an error message.**
-Check the **XMLTV URL**, e.g. whether your access at the guide provider is
+The guide imported before stays in use. Check the **XMLTV URL**, e.g. whether your access at the guide provider is
 still valid, and then click **Import now**.
 
 **"Auto-map channels" doesn't find a channel.**
@@ -335,8 +357,9 @@ prefix ("DE: …"). Rename the channel or pick the guide channel by hand in the
 channel editor.
 
 **I entered an id by hand. Will auto-mapping change it?**
-The setting for new channels won't. **Auto-map channels** replaces it when there
-is a name match. Check the preview before you apply.
+No. An id you chose in the channel editor stays, with the setting for new channels
+and with **Auto-map channels**. Only ids set before 2.0.4 cannot be told apart from
+imported ones; check the preview before you apply.
 
 **Do I have to press "Download all"?**
 No. Each logo is stored the first time it is requested. Downloading in advance

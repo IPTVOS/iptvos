@@ -169,26 +169,35 @@ you see how many titles there are and how long one loop takes.
 You save with **Save**. If the channel is running, it restarts with the new
 programme.
 
-### 3.3 Encoding
+### 3.3 Which titles play
 
-| Setting | Effect |
-|---|---|
-| **Auto** (default, recommended) | The files play without conversion if all of them can, otherwise everything is transcoded. |
-| **Copy** | The files play without conversion, which costs almost no CPU. Files that devices can't play (e.g. HEVC, 10-bit) are skipped, also in the TV guide. |
-| **Transcode** | Every file is converted to H.264 in one fixed size (16:9, 25 fps). Plays any file, but needs CPU while someone watches. |
-| **Output resolution** | With **Auto** and **Transcode**: 576p, 720p (default) or 1080p. |
-| **Audio language** | Which audio track each file plays, e.g. German. Files without that language play their first track. **First track of each file** always takes the first one. |
+The stream servers play the files as they are; nothing is converted. A title
+plays when
 
-Only 8-bit H.264 files play without conversion. The stream servers do not use
-**Encoding** and **Audio language** yet (section 3.8).
+- a ready copy of its file is on the stream server that plays the channel, and
+- the file has the same video codec and the same first audio codec as the first
+  title that plays.
+
+The first audio track of each file plays. Titles that do not play are left out
+of the channel and of the TV guide. The first title therefore decides: if it is
+HEVC, only HEVC titles play after it.
 
 ### 3.4 File check
 
-For an existing channel the panel checks every file automatically: codec,
-profile, resolution and audio tracks. The **File check** card counts which
-files are OK, which have a note (e.g. different resolution, language missing)
-and which are skipped (e.g. no file, unreadable, not playable in **Copy**
-mode). **Check again** runs the check once more.
+The panel checks the list while you edit it, before you save. A title that does
+not play says why right in the list:
+
+| Reason | What to do |
+|---|---|
+| **No ready copy on a stream server** | Wait until the file is ready, or add one (chapter [Library](./library.md), section 4.6). |
+| **The only copy is on another server than the one that plays the channel** | Choose the server that has the files as the channel's source server, or copy the file to this server. |
+| **Other codecs than the first title** | Remove the title, or put titles of one codec into the channel. |
+| **No video track** | The file has no picture. Remove the title. |
+
+Above the list you see how many titles do not play. The **File check** card
+counts the titles that are **OK**, those with a **Note** (e.g. a different
+resolution: the picture size switches at this title) and those **Skipped**. You
+can save a list with skipped titles; they play as soon as their reason is gone.
 
 ### 3.5 The programme in the TV guide
 
@@ -199,7 +208,7 @@ what lines see next in the guide. There is nothing to map.
 ### 3.6 The list
 
 Under **Streams › Custom Channels** you see per channel the **Status**, what is
-on **Now** and **Next**, the **Encoding** and the **Files** (**All files OK**,
+on **Now** and **Next** and the **Files** (**All files OK**,
 notes or skipped files). The tabs filter by status, the search finds channels
 or what is on.
 
@@ -221,17 +230,12 @@ In the list, a channel without viewers shows **Idle** in grey; that is normal.
 The stream server plays the channel from the files of its VOD library (chapter
 [Servers](./servers.md)), in the order of the programme and endlessly:
 
-- A programme entry needs a ready file on the stream servers (chapter
-  [Library](./library.md), section 4.6). The server leaves out entries without
-  such a file; a channel without any such file does not run there.
-- The channel runs on the server that holds most of its files. Files that are only on another server are skipped.
-- Nothing is re-encoded while playing. Every file must have the same video codec
-  and the same first audio codec as the list's first playable file; the server
-  skips another one and gives the reason. **Encoding** and **Audio language** do
-  not apply; the first audio track plays.
-- The programme in the TV guide still counts with the lengths of the library
-  files. When the files on the stream servers are shorter or longer, the channel
-  drifts from the guide until its next start.
+- The channel plays on one server: the source server you chose for it, otherwise
+  the one of its servers that holds most of its titles. Titles whose only file is
+  on another server are left out (section 3.3); a channel without any playable
+  title does not run.
+- The TV guide is made from the same list and the exact lengths of these files,
+  so the guide and the picture stay together.
 
 ---
 
@@ -259,8 +263,7 @@ The panel relays remote files and counts connections in both modes. The player r
 No. Custom channels only use titles from the **Library**.
 
 **Episodes are missing in my custom channel.**
-Look at the **File check**: skipped files don't play. A file also needs a ready
-copy on the stream servers and the same codecs as the first file (section 3.8).
+Open the programme: each title that does not play says why (section 3.4).
 
 **How much CPU does a custom channel need?**
 Hardly any. The stream servers play the files without re-encoding (section
