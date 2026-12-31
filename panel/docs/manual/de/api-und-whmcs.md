@@ -472,7 +472,9 @@ Modul bei jedem schreibenden Aufruf einen Namen mit, den **Idempotency-Key**
 48 Stunden lang. Ein zweiter Aufruf mit demselben Namen bekommt die erste
 erfolgreiche Antwort und wird weder ausgeführt noch berechnet. Ein
 fehlgeschlagener Aufruf wird nicht gemerkt: Es hat sich nichts geändert, also
-läuft derselbe Aufruf noch einmal, etwa nachdem du Credits aufgeladen hast.
+läuft derselbe Aufruf noch einmal, etwa nachdem du Credits aufgeladen hast. Hat
+das Panel den Aufruf gebucht und ging nur die Antwort verloren, gilt er als
+erledigt.
 
 - **Renew** hängt an der neuesten bezahlten Rechnung des Dienstes. Eine zweite
   Verlängerung derselben Rechnung, ob Wiederholung oder zweiter Klick, bucht

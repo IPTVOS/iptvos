@@ -234,6 +234,7 @@ func (a *API) createReseller(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	booked(w)
 	var made struct {
 		Admin struct {
 			ID int64 `json:"id"`
@@ -314,6 +315,7 @@ func (a *API) resellerCredits(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.panel(w, r, a.guard.Accounts().Credits, http.MethodPost, x.ID, map[string]any{"amount": in.Amount, "note": in.Note}); !ok {
 		return
 	}
+	booked(w)
 	extra := map[string]any{"your_credits": nil}
 	if !p.IsStaff() {
 		me, err := a.st.AdminByID(r.Context(), p.ID())

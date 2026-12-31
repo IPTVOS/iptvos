@@ -447,7 +447,8 @@ call, the **Idempotency-Key** (`whmcs:<service id>:<action>:<invoice or time>`).
 The panel remembers it for 48 hours. A second call with the same name gets the
 first successful answer again and is neither run nor charged a second time. A
 call that failed is not remembered: nothing changed, so the same call runs
-again, for example after you topped up your credits.
+again, for example after you topped up your credits. If the panel booked the
+call and only its answer was lost, the call counts as done.
 
 - **Renew** is tied to the service's newest paid invoice. A second renewal of
   the same invoice, whether a retry or a second click, neither charges nor
