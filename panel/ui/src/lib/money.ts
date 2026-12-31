@@ -27,6 +27,9 @@ export function parseMoney(s: string): number {
   return Math.round(parseFloat(t) * 100);
 }
 
+/** A price field: 0 when it is empty, NaN when it is no amount (never 0: that would save a price nobody typed). */
+export const priceOf = (s: string): number => (s.trim() ? parseMoney(s) : 0);
+
 /** Cents as an input value ("12.50", "" for 0). */
 export const centsInput = (cents: number) => (cents ? (cents / 100).toFixed(2) : '');
 
