@@ -6,7 +6,7 @@ import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { addMoneySums, fmtMoney, fmtMoneySums, type MoneySum } from '../lib/money';
 import { useBillingSetup } from '../lib/queries';
-import { Alert, buttonClass, Card, CardHeader, DataTable, EmptyState, Input, PageHeader, Skeleton, StatCard, toDateInput, type Column } from '../components/ui';
+import { Alert, buttonClass, Card, CardHeader, DataTable, EmptyState, Input, PageHeader, Skeleton, StatCard, type Column } from '../components/ui';
 
 interface Row {
   account_id: number; username: string; role: string; parent_id: number | null; balance: number;
@@ -19,14 +19,15 @@ interface Month { month: string; in: number; used: number; lines: number }
 export function ResellerReportsPage() {
   const { t, lang } = useI18n();
   const { isStaff } = useAuth();
-  const now = new Date();
-  const [from, setFrom] = useState(toDateInput(new Date(now.getFullYear(), now.getMonth(), 1)));
-  const [to, setTo] = useState(toDateInput(now));
-  const q = `from=${from}&to=${to}`;
-  const report = useQuery({ queryKey: ['reseller-reports', q], queryFn: () => api<{ resellers: Row[] }>('GET', `/api/admin/reseller-reports?${q}`) });
+  // empty: this month, in the panel's time (the answer says which days)
+  const [period, setPeriod] = useState({ from: '', to: '' });
+  const q = new URLSearchParams(Object.entries(period).filter(([, day]) => day)).toString();
+  const report = useQuery({ queryKey: ['reseller-reports', q], queryFn: () => api<{ from: string; to: string; resellers: Row[] }>('GET', `/api/admin/reseller-reports?${q}`) });
   const months = useQuery({ queryKey: ['reseller-months'], queryFn: () => api<Month[]>('GET', '/api/admin/reseller-reports/credits?months=12') });
   const currency = useBillingSetup(isStaff).data?.currency ?? 'EUR';
   const rows = report.data?.resellers;
+  const from = period.from || report.data?.from || '';
+  const to = period.to || report.data?.to || '';
   const money = (sums: MoneySum[]) => fmtMoneySums(sums, lang) || fmtMoney(0, currency, lang);
   const sum = useMemo(() => (rows ?? []).reduce((a, r) => ({
     in: a.in + r.credits_in, used: a.used + r.credits_used, created: a.created + r.lines_created, extended: a.extended + r.lines_extended,
@@ -47,8 +48,8 @@ export function ResellerReportsPage() {
     <>
       <PageHeader title={t('admin.nav_reseller_reports')} description={t('admin.rep_sub')}
         actions={<>
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40!" aria-label={t('admin.rep_from')} />
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40!" aria-label={t('admin.rep_to')} />
+          <Input type="date" value={from} onChange={(e) => setPeriod({ from: e.target.value, to })} className="w-40!" aria-label={t('admin.rep_from')} />
+          <Input type="date" value={to} onChange={(e) => setPeriod({ from, to: e.target.value })} className="w-40!" aria-label={t('admin.rep_to')} />
           <a href={`/api/admin/reseller-reports?${q}&format=csv`} className={buttonClass()}><Download />CSV</a>
         </>} />
       <div className="mb-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
