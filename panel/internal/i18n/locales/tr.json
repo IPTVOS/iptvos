@@ -20,7 +20,7 @@
   "admin.bks_last_failed": "Son yedekleme ({when}) başarısız oldu: {error}",
   "admin.bks_reason_space": "Disk dolu.",
   "admin.bks_reason_database": "Veritabanı yedeklenemedi.",
-  "admin.bks_reason_passphrase": "Kayıtlı parola okunamıyor. Panel sahibinin yeniden belirlemesi gerekiyor.",
+  "admin.bks_reason_passphrase": "Kayıtlı parola cümlesi okunamıyor. Panel sahibinin yeniden belirlemesi gerekiyor.",
   "admin.bks_reason_other": "Dosya sunucuya kaydedilemedi.",
   "admin.bks_need_pass": "Önce bir parola cümlesi belirleyin: her yedek onunla şifrelenir.",
   "admin.bks_settings": "Yedekleme ayarları",
