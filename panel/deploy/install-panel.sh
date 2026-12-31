@@ -26,8 +26,8 @@
 # Options: see usage below. deploy/README.md describes what is installed where.
 set -euo pipefail
 
-BASE_URL="https://github.com/IPTVOS/iptvos/releases"
-CHANNEL="" VERSION="" PACKAGE="" TOKEN_FILE="" DOMAIN="" EMAIL="" IP="" RESTORE="" NO_FIREWALL=0 DRY=0
+DEFAULT_BASE="https://github.com/IPTVOS/iptvos/releases"
+BASE_URL="" CHANNEL="" VERSION="" PACKAGE="" TOKEN_FILE="" DOMAIN="" EMAIL="" IP="" RESTORE="" NO_FIREWALL=0 DRY=0
 APP=/opt/iptvos
 DATA=/var/lib/iptvos
 # The release signing key (Ed25519). Must equal deploy/release-signing.pub
@@ -207,6 +207,17 @@ rel_get() (
 # ---- end of the release source ----
 
 # ---- options -----------------------------------------------------------------------------
+# an installed panel: a release and its database. A first install that ended
+# before the database is still a first install.
+EXISTING=""
+[ -f "$APP/current/VERSION" ] && [ -x "$APP/current/bin/iptv-core" ] && [ -f "$DATA/db/PG_VERSION" ] && EXISTING="$(cat "$APP/current/VERSION")"
+# it keeps its release channel and its mirror unless told otherwise
+kept() { { grep "^$1=" "$APP/.env" 2>/dev/null || true; } | head -1 | cut -d= -f2-; }
+if [ -n "$EXISTING" ]; then
+  [ -n "$CHANNEL" ] || CHANNEL="$(kept UPDATE_CHANNEL)"
+  [ -n "$BASE_URL" ] || BASE_URL="$(kept UPDATE_URL)"
+fi
+[ -n "$BASE_URL" ] || BASE_URL="$DEFAULT_BASE"
 # dev (K-247, #195): our development channel, for our own test servers
 [ -z "$CHANNEL" ] || [[ "$CHANNEL" =~ ^(stable|beta|dev)$ ]] || die "--channel: stable, beta or dev"
 [ -z "$VERSION" ] || valid_version "$VERSION" || die "--version: a version like 2.0.0 or 2.0.0-beta.1"
@@ -301,7 +312,9 @@ preflight() {
   else say "Memory: $mem MB"; fi
   local d=/var/lib free
   free="$(df -Pm "$d" | awk 'NR == 2 { print $4 }')"
-  if [ "$free" -lt 20480 ]; then fail disk "at least 20 GB must be free under $d (found $((free / 1024)) GB)"
+  if [ -n "$EXISTING" ] && [ "$free" -ge 3072 ]; then say "Disk: $((free / 1024)) GB free under $d"   # its data is there already
+  elif [ -n "$EXISTING" ]; then fail disk "at least 3 GB must be free under $d (found $free MB): delete old backups or enlarge the disk"
+  elif [ "$free" -lt 20480 ]; then fail disk "at least 20 GB must be free under $d (found $((free / 1024)) GB)"
   elif [ "$free" -lt 40960 ]; then warn "$((free / 1024)) GB free under $d: 40 GB or more are recommended"
   else say "Disk: $((free / 1024)) GB free under $d"; fi
   local p
@@ -326,12 +339,9 @@ preflight() {
 }
 preflight
 
-EXISTING=""
-[ -f "$APP/current/VERSION" ] && [ -x "$APP/current/bin/iptv-core" ] && EXISTING="$(cat "$APP/current/VERSION")"
-
 ADDR="$(detect_address || true)"
 AUTO_HOST=""
-if [ -z "$EXISTING$RESTORE$IP$DOMAIN" ] && [ ! -s "$APP/.env" ]; then
+if [ -z "$EXISTING$RESTORE$IP$DOMAIN" ] && { [ ! -s "$APP/.env" ] || [ ! -f "$DATA/db/PG_VERSION" ]; }; then
   [ -n "$ADDR" ] || die "No usable server address found. Check networking or supply --ip with this server's reachable address."
   AUTO_HOST="$ADDR"
   say "Streaming address: $AUTO_HOST (detected locally). Behind NAT, check reachability before adding load balancers."
@@ -456,6 +466,10 @@ NEW="$(cat "$SRC/VERSION")"
 valid_version "$NEW" || die "invalid version in $PKG"
 [ "$(cat "$SRC/ARCH" 2>/dev/null)" = "$ARCH" ] || die "$PKG is not built for this server ($ARCH)"
 
+# the package with modules stays unless a package is given
+KEEP_MODULES=0
+if [ -n "$EXISTING" ] && [ -z "$PACKAGE" ] && [ "$(cat "$APP/current/EDITION" 2>/dev/null || true)" = modules ]; then KEEP_MODULES=1; fi
+
 # A newer release on an installed panel is an update (database dump first,
 # switch back when it does not come up, the agent by handover).
 if [ -n "$EXISTING" ] && [ "$NEW" != "$EXISTING" ]; then
@@ -467,7 +481,9 @@ if [ -n "$EXISTING" ] && [ "$NEW" != "$EXISTING" ]; then
   [ -z "$IP" ] || warn "an update keeps the panel as it is: --ip is not applied (sudo iptvos engine on $IP)"
   STEPS=4
   stage "Updating IPTV OS $EXISTING to $NEW" "sudo iptvos logs core, then sudo iptvos check (an update that does not come up switches back by itself)"
-  "$SRC/iptvos" update "$TMP/$PKG"
+  # a panel with the package with modules gets that package (its own command
+  # fetches it), not the open one downloaded here
+  if [ "$KEEP_MODULES" = 1 ]; then iptvos update --version "$NEW"; else "$SRC/iptvos" update "$TMP/$PKG"; fi
   # the update enrolled Main's agent if the engine is on; both checks, as after an install
   rc=0; iptvos check --wait || rc=$?
   [ "$rc" = 0 ] || [ "$rc" = 3 ] || rc=1   # the panel not ready: a failed step, as on an install
@@ -475,9 +491,14 @@ if [ -n "$EXISTING" ] && [ "$NEW" != "$EXISTING" ]; then
 fi
 
 stage "Installing IPTV OS $NEW (settings, database)" "run the installer again (secrets, data and the database are kept); if it fails the same way: sudo iptvos logs db"
-REL="$APP/releases/$NEW"
-rm -rf "$REL.new" && cp -a "$SRC" "$REL.new" && rm -rf "$REL" && mv "$REL.new" "$REL"
-ln -sfn "$REL" "$APP/current.new" && mv -T "$APP/current.new" "$APP/current"
+if [ "$KEEP_MODULES" = 1 ]; then
+  REL="$(readlink -f "$APP/current")"
+  say "The package with modules of $NEW stays as it is (sudo iptvos update --open installs the open one)"
+else
+  REL="$APP/releases/$NEW"
+  rm -rf "$REL.new" && cp -a "$SRC" "$REL.new" && rm -rf "$REL" && mv "$REL.new" "$REL"
+  ln -sfn "$REL" "$APP/current.new" && mv -T "$APP/current.new" "$APP/current"
+fi
 install -m 0755 "$REL/iptvos" /usr/local/bin/iptvos.new && mv -f /usr/local/bin/iptvos.new /usr/local/bin/iptvos
 
 # ---- secrets and settings ------------------------------------------------------------------
@@ -485,13 +506,14 @@ ENV="$APP/.env"
 touch "$ENV"; chmod 600 "$ENV"
 rand() { openssl rand -hex "$1"; }
 has() { grep -q "^$1=" "$ENV"; }
+SHOW_TOKEN=0
 set_env() { # KEY VALUE [keep]
   if has "$1"; then [ "${3:-0}" = 1 ] && return 0; fi
   K="$1" V="$2" awk 'BEGIN { k = ENVIRON["K"]; v = ENVIRON["V"] }
     index($0, k "=") == 1 { if (!done) print k "=" v; done = 1; next } { print }
     END { if (!done) print k "=" v }' "$ENV" > "$ENV.new" && chmod 600 "$ENV.new" && mv -f "$ENV.new" "$ENV"
 }
-FRESH=0; has ADMIN_TOKEN || FRESH=1
+FRESH=0; { has ADMIN_TOKEN && [ -f "$DATA/db/PG_VERSION" ]; } || FRESH=1
 set_env POSTGRES_PASSWORD "$(rand 24)" 1
 set_env REDIS_PASSWORD "$(rand 24)" 1
 set_env ADMIN_TOKEN "$(rand 32)" 1
@@ -544,11 +566,16 @@ if [ ! -f "$DATA/db/PG_VERSION" ]; then
   rm -f "$PWF"
   systemctl enable -q --now iptvos-db
   for _ in $(seq 1 30); do runuser -u postgres -- "$PGBIN/pg_isready" -q -h /run/iptvos-db && break; sleep 1; done
-  runuser -u postgres -- "$PGBIN/psql" -h /run/iptvos-db -U iptv -d postgres -qc "CREATE DATABASE iptv" >/dev/null
 else
   systemctl enable -q --now iptvos-db
 fi
 for _ in $(seq 1 30); do "$PGBIN/pg_isready" -q -h 127.0.0.1 && break; sleep 1; done
+# db_sql DATABASE QUERY: as the database's superuser, over the socket
+db_sql() { runuser -u postgres -- "$PGBIN/psql" -h /run/iptvos-db -U iptv -d "$1" -qtAc "$2"; }
+# the panel's database: also when an install ended right after initdb
+if [ "$(db_sql postgres "SELECT count(*) FROM pg_database WHERE datname = 'iptv'")" = 0 ]; then
+  db_sql postgres "CREATE DATABASE iptv" >/dev/null
+fi
 iptvos render   # again, with the database: the panel's own role (iptvos_app)
 
 # ---- restore -------------------------------------------------------------------------------
@@ -564,6 +591,8 @@ stage "Starting IPTV OS and waiting for the panel" "sudo iptvos logs core (its l
 iptvos up
 iptvos wait-healthy >/dev/null 2>&1 || die "the panel did not become healthy"
 say "Panel: ready"
+# nobody has set the panel up yet (an install that ended before its last lines): the setup token is shown
+if [ "$FRESH" = 0 ] && [ "$(db_sql iptv "SELECT count(*) FROM admins WHERE role IN ('owner', 'admin', 'viewer', 'staff')" 2>/dev/null || true)" = 0 ]; then SHOW_TOKEN=1; fi
 stage "Stream engine: the agent of this server (Main)" "sudo iptvos check (it names what is missing)"
 iptvos agent-sync
 iptvos host-info
@@ -618,7 +647,7 @@ if [ -z "$D" ]; then
 fi
 # the two checks of `iptvos check` (its first line is the version)
 printf '%s\n' "$CHECK" | tail -n +2
-if [ "$FRESH" = 1 ]; then
+if [ "$FRESH" = 1 ] || [ "$SHOW_TOKEN" = 1 ]; then
   echo "  Setup token (shown this once): $(grep '^ADMIN_TOKEN=' "$ENV" | cut -d= -f2-)"
   echo "                 Open the panel, enter it on the page \"Set up your panel\" and create the owner account."
   echo "  Security:      then turn on two-factor sign-in: My account › Two-factor authentication."

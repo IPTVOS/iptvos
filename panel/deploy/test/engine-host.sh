@@ -110,6 +110,9 @@ case "\$*" in
   # heard from Main since the panel's start: the report marker is not older than the start
   *last_report_at*make_interval*) if [ -f $T/reports ] && [ ! $T/reports -ot $T/core-started ]; then echo 1; else echo 0; fi ;;
   *"SELECT 'fp=' || cert_fp"*) [ ! -f $T/on-record ] || echo "fp=\$(cat $T/on-record)" ;;
+  *"FROM admins"*) cat $T/admins 2>/dev/null ;;
+  *"FROM pg_database"*) if [ -f $T/no-database ]; then echo 0; else echo 1; fi ;;
+  *"CREATE DATABASE iptv"*) rm -f $T/no-database; echo created >> $T/database.log ;;
   *"cert_fp <> ''"*) if [ -s $T/on-record ]; then echo 1; else echo 0; fi ;;
 esac
 EOF
@@ -372,7 +375,10 @@ tar -C $T/pkg -czf "$P.tar.gz" "$(basename "$P")"
 (cd $T/pkg && sha256sum "$(basename "$P").tar.gz" > SHA256SUMS && : > SHA256SUMS.sig)
 for u in postgres redis; do id $u >/dev/null 2>&1 || useradd --system $u; done
 printf '#!/bin/sh\n[ ! -f %s/apt-fails ] || exit 100\nexit 0\n' $T > /stub/apt-get
-for b in postgres initdb pg_isready pg_dump; do printf '#!/bin/sh\nexit 0\n' > /usr/lib/postgresql/16/bin/$b; done
+printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -f ] && echo dump > "$2"; shift; done\nexit 0\n' > /usr/lib/postgresql/16/bin/pg_dump
+for b in postgres pg_isready; do printf '#!/bin/sh\nexit 0\n' > /usr/lib/postgresql/16/bin/$b; done
+# a cluster as initdb makes it: the version file in its folder
+printf '#!/bin/sh\n[ ! -f %s/initdb-fails ] || exit 1\nwhile [ $# -gt 0 ]; do [ "$1" = -D ] && echo 16 > "$2/PG_VERSION"; shift; done\nexit 0\n' $T > /usr/lib/postgresql/16/bin/initdb
 printf '#!/bin/sh\nexit 0\n' > /stub/sysctl
 chmod 755 /stub/* /usr/lib/postgresql/16/bin/*
 # both copies: the pre-flight's size checks may be waived without --dry-run (a container is small)
@@ -382,7 +388,7 @@ grep -q '^allowed() { case' $T/install-real.sh && grep -qx 'verify() { true; }' 
 export IPTVOS_TEST_ALLOW=ram,disk
 fresh() {
   pkill -f control-port-stub 2>/dev/null
-  rm -rf "$APP" "$DATA" /etc/iptvos /usr/local/bin/iptvos /root/iptvos-install $T/reports $T/on-record $T/core-started $T/enroll-fails $T/apt-fails
+  rm -rf "$APP" "$DATA" /etc/iptvos /usr/local/bin/iptvos /root/iptvos-install $T/reports $T/on-record $T/core-started $T/enroll-fails $T/apt-fails $T/admins $T/no-database
   touch $T/core-up $T/agent-active; : > $T/systemctl.log; : > $T/agent.log
 }
 token() { sed -n 's/^ADMIN_TOKEN=//p' "$APP/.env" 2>/dev/null; }
@@ -458,6 +464,75 @@ run iptvos engine on 203.0.113.5
 [ "$rc" = 0 ] || bad "address override failed"
 run bash $T/install-unverified.sh --package "$P.tar.gz"
 has "$out" "address for load balancers: 203.0.113.5" "rerun keeps override"
+
+# a first install that ended before its database: the next run is still the
+# first one (the address of the stream engine, the setup token)
+fresh; touch $T/initdb-fails; run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" != 0 ] && [ -x "$APP/current/bin/iptv-core" ] && [ -n "$(token)" ] || bad "the broken install was not played: exit $rc"
+rm -f $T/initdb-fails; sed -i '/^ENGINE_LINK_HOST=/d' "$APP/.env"   # as it is while the release files are fetched
+tok="$(token)"; run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 0 ] || bad "after a broken install: exit $rc: $out"
+has "$out" "Setup token (shown this once): $tok" "after a broken install"
+has "$out" "address for load balancers: 192.0.2.24" "after a broken install"
+all="${all//$tok/}"
+# ended between the cluster and its database, or before anybody set the panel up
+touch $T/no-database; : > $T/database.log; chmod 666 $T/database.log; echo 0 > $T/admins
+run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 0 ] && grep -qx created $T/database.log || bad "a cluster without the panel's database: exit $rc, not created"
+has "$out" "Setup token (shown this once): $tok" "a panel nobody has set up"
+all="${all//$tok/}"
+echo 1 > $T/admins; run bash $T/install-unverified.sh --package "$P.tar.gz"
+hasnt "$out" "Setup token" "a panel that is set up"
+rm -f $T/admins
+
+# again without options: the release channel and the mirror stay, and the room a fresh server needs is not asked for
+sed -i 's#^UPDATE_CHANNEL=.*#UPDATE_CHANNEL=beta#; s#^UPDATE_URL=.*#UPDATE_URL=https://mirror.example.com/releases#' "$APP/.env"
+printf '#!/bin/sh\nprintf "Filesystem MB Used Available Capacity Mounted\\n/dev/x 9 1 5000 1%%%% /\\n"\n' > /stub/df; chmod 755 /stub/df
+run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 0 ] && grep -qx UPDATE_CHANNEL=beta "$APP/.env" && grep -qx UPDATE_URL=https://mirror.example.com/releases "$APP/.env" ||
+  bad "again without options: exit $rc, $(grep ^UPDATE_ "$APP/.env" | tr '\n' ' ')"
+hasnt "$out" "20 GB" "again on a server with 5 GB free"
+rm -f /stub/df
+run bash $T/install-unverified.sh --package "$P.tar.gz" --channel stable
+grep -qx UPDATE_CHANNEL=stable "$APP/.env" || bad "again with --channel: $(grep ^UPDATE_CHANNEL "$APP/.env")"
+
+# a panel with the package with modules keeps it: at the same version, and at a newer one
+# (curl and systemd-run hand out the made-up packages of $T/pkg and $T/pkg-mod)
+modpkg() { # modpkg VERSION: both packages of VERSION
+  local n="iptvos-panel-$1-linux-$arch" m="iptvos-panel-modules-$1-linux-$arch"
+  rm -rf $T/pkg-mod $T/mk; mkdir -p $T/pkg-mod $T/mk
+  cp -a "$P" "$T/mk/$n"; echo "$1" > "$T/mk/$n/VERSION"; cp -a "$T/mk/$n" "$T/mk/$m"; echo modules > "$T/mk/$m/EDITION"
+  tar -C $T/mk -czf "$T/pkg-mod/$n.tar.gz" "$n"; tar -C $T/mk -czf "$T/pkg-mod/$m.tar.gz" "$m"
+  (cd $T/pkg-mod && sha256sum -- *.tar.gz > SHA256SUMS && : > SHA256SUMS.sig)
+}
+cat > /stub/curl <<EOF
+#!/bin/bash
+while [ \$# -gt 0 ]; do case "\$1" in -o) out="\$2"; shift ;; http*) url="\$1" ;; esac; shift; done
+if [ -f "$T/pkg-mod/\${url##*/}" ]; then cp "$T/pkg-mod/\${url##*/}" "\$out"; printf 200; else printf 404; fi
+EOF
+cat > /stub/systemd-run <<EOF
+#!/bin/bash
+case "\$*" in
+  *"module-package status"*) echo modules ;;
+  *"module-package fetch"*)
+    while [ \$# -gt 0 ]; do [ "\$1" = -out ] && d="\$2"; shift; done
+    cp $T/pkg-mod/* "\$d/"; chown iptvos "\$d"/*; basename $T/pkg-mod/iptvos-panel-modules-*.tar.gz ;;
+esac
+EOF
+sed -i 's/^verify_sig() .*/verify_sig() { return 0; }\nverify_sig_real() {/' "$P/iptvos"   # nobody signed these either
+grep -q '^verify_sig() { return 0; }' "$P/iptvos" || bad "the package's test copy was not made"
+chmod 755 /stub/curl /stub/systemd-run
+modpkg 2.0.0
+fresh; run bash $T/install-unverified.sh --package "$T/pkg-mod/iptvos-panel-modules-2.0.0-linux-$arch.tar.gz"
+[ "$rc" = 0 ] && [ "$(cat "$APP/current/EDITION" 2>/dev/null)" = modules ] || bad "the package with modules: exit $rc: $out"
+all="${all//$(token)/}"
+run bash $T/install-unverified.sh --version 2.0.0
+[ "$rc" = 0 ] && [ "$(cat "$APP/current/EDITION" 2>/dev/null)" = modules ] || bad "again over the package with modules: exit $rc, $(cat "$APP/current/EDITION" 2>&1)"
+modpkg 2.0.1
+run bash $T/install-unverified.sh --version 2.0.1
+[ "$rc" = 0 ] && [ "$(cat "$APP/current/VERSION")" = 2.0.1 ] && [ "$(cat "$APP/current/EDITION" 2>/dev/null)" = modules ] ||
+  bad "a newer release over the package with modules: exit $rc, $(cat "$APP/current/VERSION" "$APP/current/EDITION" 2>&1): $out"
+rm -f /stub/curl /stub/systemd-run
 
 # --domain: as before, and Main enrolls
 fresh; run bash $T/install-unverified.sh --package "$P.tar.gz" --domain panel.example.com
