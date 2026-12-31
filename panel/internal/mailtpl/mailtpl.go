@@ -121,10 +121,12 @@ func (s *Service) Current(ctx context.Context, d *Def, lang string) (c Content, 
 	mt, ok := s.cache[k]
 	s.mu.RUnlock()
 	if !ok {
-		mt, _ = s.st.MailTemplate(ctx, d.Key, lang)
-		s.mu.Lock()
-		s.cache[k] = mt
-		s.mu.Unlock()
+		var err error
+		if mt, err = s.st.MailTemplate(ctx, d.Key, lang); err == nil { // a failed read is tried again the next time
+			s.mu.Lock()
+			s.cache[k] = mt
+			s.mu.Unlock()
+		}
 	}
 	if mt == nil {
 		return s.Default(d, lang), false
