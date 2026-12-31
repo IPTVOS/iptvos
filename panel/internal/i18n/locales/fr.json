@@ -985,6 +985,7 @@
   "log.provider_limit": "Ingest de {stream} refusé : {reason}",
   "log.provider_linked": "{count} chaînes liées au fournisseur {provider}",
   "log.provider_titles_relinked": "{count} sources de la bibliothèque du fournisseur {provider} ont une nouvelle adresse ({merged} doublons fusionnés)",
+  "log.provider_list_short": "Fournisseur {provider} : la playlist ne contient que {listed} des {known} liens connus. Les autres ne sont marqués comme retirés que si le prochain téléchargement le confirme.",
   "log.provider_saved": "Fournisseur {provider} enregistré par {by}",
   "log.settings_changed": "Paramètres modifiés par {by} : {keys}",
   "log.settings_import_failed": "Les paramètres serveur du .env n'ont pas pu être repris : {error}",

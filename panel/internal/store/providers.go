@@ -379,40 +379,79 @@ func (s *Store) SaveProviderSnapshot(ctx context.Context, id int64, entries []Sn
 	return tx.Commit(ctx)
 }
 
+// ShortList is how many of the links a provider listed before are still in
+// its playlist (by URL, or by stream under another address).
+type ShortList struct{ Known, Listed int }
+
+// Short: the playlist lists less than half of them. One such download does
+// not say that the others are gone: the provider may have sent a part.
+func (l ShortList) Short() bool { return l.Listed*2 < l.Known }
+
 // MarkMissingSources flags the provider's channels whose source URL is not
 // among the playlist's URLs (source_missing_at, kept from the first time)
 // and clears the flag of those that are back. It returns the channels newly
-// flagged by this call.
-func (s *Store) MarkMissingSources(ctx context.Context, providerID int64, urls []string) ([]StreamRef, error) {
+// flagged by this call: none for a playlist that is Short, unless the one
+// before was, too (again).
+func (s *Store) MarkMissingSources(ctx context.Context, providerID int64, urls []string, again bool) ([]StreamRef, ShortList, error) {
+	var list ShortList
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, list, err
 	}
 	defer tx.Rollback(ctx)
+	have := make(map[string]bool, len(urls))
+	for _, u := range urls {
+		have[u] = true
+		if k := sourceKey(u); k != "" {
+			have[k] = true
+		}
+	}
+	known, err := tx.Query(ctx, `SELECT source_url FROM streams WHERE provider_id = $1 AND source_missing_at IS NULL`, providerID)
+	if err != nil {
+		return nil, list, err
+	}
+	for known.Next() {
+		var u string
+		if err := known.Scan(&u); err != nil {
+			known.Close()
+			return nil, list, err
+		}
+		list.Known++
+		if have[u] || have[sourceKey(u)] {
+			list.Listed++
+		}
+	}
+	known.Close()
+	if err := known.Err(); err != nil {
+		return nil, list, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE streams SET source_missing_at = NULL
 		WHERE provider_id = $1 AND source_missing_at IS NOT NULL AND source_url = ANY($2)`, providerID, urls); err != nil {
-		return nil, err
+		return nil, list, err
+	}
+	if list.Short() && !again {
+		return nil, list, tx.Commit(ctx)
 	}
 	rows, err := tx.Query(ctx, `UPDATE streams SET source_missing_at = now()
 		WHERE provider_id = $1 AND source_missing_at IS NULL AND NOT (source_url = ANY($2))
 		RETURNING id, name, stream_slug`, providerID, urls)
 	if err != nil {
-		return nil, err
+		return nil, list, err
 	}
 	out := []StreamRef{}
 	for rows.Next() {
 		r := StreamRef{ProviderID: &providerID}
 		if err := rows.Scan(&r.ID, &r.Name, &r.Slug); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, list, err
 		}
 		out = append(out, r)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, list, err
 	}
-	return out, tx.Commit(ctx)
+	return out, list, tx.Commit(ctx)
 }
 
 // MissingSource is a channel whose provider entry left the playlist.

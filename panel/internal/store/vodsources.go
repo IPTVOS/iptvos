@@ -114,6 +114,7 @@ type SourceSync struct {
 	Back     int       // missing files listed again
 	Missing  int       // files newly missing
 	Titles   []ItemRef // titles of the newly missing files (at most 5, none of an adult library)
+	List     ShortList // how much of the library the playlist still has
 }
 
 // ItemRef names a library title.
@@ -149,7 +150,8 @@ type providerFile struct {
 //     merged into the older title – only the same film, and only when the copy
 //     has no other source.
 //   - a file still not listed is missing (source_missing_at), one listed again
-//     no longer.
+//     no longer. A playlist that is Short marks none, unless the one before
+//     was, too (again).
 //
 // Files without a provider (imported before it was recorded) are taken over
 // when the playlist lists their URL. One whose stream is listed under another
@@ -162,7 +164,7 @@ type providerFile struct {
 //
 // A link edited by hand is not touched: only the playlist's link it can go
 // back to (playlist_url) follows the playlist.
-func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries []ImportEntry, prevName func(url string) string) (*SourceSync, error) {
+func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries []ImportEntry, prevName func(url string) string, again bool) (*SourceSync, error) {
 	out := &SourceSync{}
 	cur := map[string]*ImportEntry{}
 	byKey, byName := map[string][]*ImportEntry{}, map[string][]*ImportEntry{}
@@ -205,6 +207,12 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 	var lost []*providerFile // not listed under their URL
 	for i := range files {
 		f := &files[i]
+		if !f.adopt && !f.byHand && !f.missing {
+			out.List.Known++
+			if cur[f.url] != nil || len(byKey[sourceKey(f.url)]) > 0 {
+				out.List.Listed++
+			}
+		}
 		if e := cur[f.url]; e != nil {
 			if f.adopt && providerID > 0 && !f.byHand {
 				adopt = append(adopt, f.id)
@@ -233,9 +241,12 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 	for _, f := range lost {
 		if target[f.id].ImportEntry == nil && !f.adopt && !f.missing && !f.byHand {
 			gone = append(gone, f.id)
-			out.Missing++
 		}
 	}
+	if out.List.Short() && !again {
+		gone = nil
+	}
+	out.Missing = len(gone)
 	if len(target) > 0 {
 		if err := relinkFiles(ctx, tx, providerID, lost, target, out); err != nil {
 			return nil, err

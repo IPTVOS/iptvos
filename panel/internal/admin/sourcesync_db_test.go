@@ -2,8 +2,10 @@ package admin
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -243,4 +245,63 @@ func TestLinkByHand(t *testing.T) {
 	set("u3/p3")
 	r.reload()
 	r.want("and it follows", r.q(rigFiles), strings.ReplaceAll(back, "/u2/p2/", "/u3/p3/"))
+}
+
+// TestEmptyAndShortPlaylist: a download without entries is a failed one, and
+// a much shorter list than before marks nothing until a second download says
+// the same. Channels and library titles alike.
+func TestEmptyAndShortPlaylist(t *testing.T) {
+	r := newVODRig(t)
+	films := "DE | Films $T"
+	var all []string
+	for n := 1; n <= 5; n++ {
+		all = append(all, fmt.Sprintf("%s ; Film %d ; http://one.example/movie/u/p/$T%d.mkv", films, n, n))
+	}
+	r.list(all...)
+	r.importAll(nil, films)
+	for n := 1; n <= 5; n++ {
+		r.exec(`INSERT INTO streams (name, stream_slug, source_url, stream_type, provider_id) VALUES ('Ch ' || $1, 'ch-' || $1, 'http://one.example/live/u/p/' || $1 || '.ts', 'live', $2)`, r.tag+strconv.Itoa(n), r.provider.ID)
+		all = append(all, fmt.Sprintf("DE | TV $T ; Ch %d ; http://one.example/live/u/p/$T%d.ts", n, n))
+	}
+	r.list(all...)
+	r.reload()
+	missing := func(what, want string) {
+		t.Helper()
+		r.want(what, r.q(`SELECT (SELECT count(*) FROM streams WHERE provider_id = $2 AND source_missing_at IS NOT NULL) || ' channels, ' ||
+			(SELECT count(*) FROM vod_files WHERE provider_id = $2 AND source_missing_at IS NOT NULL) || ' films' WHERE $1 <> ''`, r.provider.ID), want)
+	}
+	missing("all there", "0 channels, 0 films")
+
+	r.list()
+	if _, err := r.prov.Playlist(r.ctx, r.provider, true); err == nil {
+		t.Fatal("a playlist without entries is a success")
+	}
+	if pl := r.prov.Cached(r.provider.ID); pl == nil || len(pl.Entries) != 10 {
+		t.Fatal("the last good playlist is gone")
+	}
+	missing("empty", "0 channels, 0 films")
+	r.want("the provider shows the error", r.q(`SELECT (last_error <> '')::text || entry_count FROM providers WHERE id = $2 AND $1 <> ''`, r.provider.ID), "true10")
+
+	short := append(append([]string{}, all[:2]...), all[5:7]...)
+	r.list(short...)
+	r.reload()
+	missing("2 of 5", "0 channels, 0 films")
+	r.list(all...)
+	r.reload()
+	r.list(short...)
+	r.reload()
+	missing("short again after a full one", "0 channels, 0 films")
+	r.reload()
+	missing("confirmed", "3 channels, 3 films")
+	r.list(all...)
+	r.reload()
+	missing("back", "0 channels, 0 films")
+	r.list(all[:9]...)
+	r.reload()
+	missing("one channel left", "1 channels, 0 films")
+	r.list(all[:5]...)
+	r.reload()
+	missing("only the channels are gone", "1 channels, 0 films")
+	r.reload()
+	missing("really", "5 channels, 0 films")
 }

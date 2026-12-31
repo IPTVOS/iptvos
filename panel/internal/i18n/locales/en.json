@@ -985,6 +985,7 @@
   "log.provider_limit": "Ingest of {stream} refused: {reason}",
   "log.provider_linked": "{count} channels linked to provider {provider}",
   "log.provider_titles_relinked": "{count} library sources of provider {provider} have a new address ({merged} second copies merged)",
+  "log.provider_list_short": "Provider {provider}: the playlist has only {listed} of {known} known links. The others are marked as no longer listed only if the next download says the same.",
   "log.provider_saved": "Provider {provider} saved by {by}",
   "log.settings_changed": "Settings changed by {by}: {keys}",
   "log.settings_import_failed": "Server settings from .env could not be taken over: {error}",

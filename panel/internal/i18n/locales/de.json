@@ -985,6 +985,7 @@
   "log.provider_limit": "Ingest von {stream} abgelehnt: {reason}",
   "log.provider_linked": "{count} Kanäle mit Provider {provider} verknüpft",
   "log.provider_titles_relinked": "{count} Bibliotheksquellen des Providers {provider} haben eine neue Adresse ({merged} doppelte Titel zusammengeführt)",
+  "log.provider_list_short": "Provider {provider}: Die Playlist enthält nur {listed} von {known} bekannten Links. Die anderen gelten erst als nicht mehr gelistet, wenn der nächste Download dasselbe zeigt.",
   "log.provider_saved": "Provider {provider} gespeichert von {by}",
   "log.settings_changed": "Einstellungen geändert von {by}: {keys}",
   "log.settings_import_failed": "Servereinstellungen aus der .env konnten nicht übernommen werden: {error}",

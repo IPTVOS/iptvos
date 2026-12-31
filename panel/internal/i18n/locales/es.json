@@ -985,6 +985,7 @@
   "log.provider_limit": "Ingesta de {stream} rechazada: {reason}",
   "log.provider_linked": "{count} canales vinculados al proveedor {provider}",
   "log.provider_titles_relinked": "{count} fuentes de la biblioteca del proveedor {provider} tienen una dirección nueva ({merged} copias duplicadas combinadas)",
+  "log.provider_list_short": "Proveedor {provider}: la lista solo tiene {listed} de los {known} enlaces conocidos. Los demás se marcan como no incluidos solo si la próxima descarga indica lo mismo.",
   "log.provider_saved": "Proveedor {provider} guardado por {by}",
   "log.settings_changed": "Ajustes modificados por {by}: {keys}",
   "log.settings_import_failed": "No se pudieron adoptar los ajustes del servidor desde .env: {error}",
