@@ -32,6 +32,8 @@ import (
 //   - a device with IPv4 and IPv6 may load the playlist over one and open a
 //     link over the other: the first address of the other kind that opens a
 //     link of the playlist belongs to it from then on;
+//   - behind Cloudflare without Cloudflare mode the panel sees Cloudflare's
+//     address, which changes: such a playlist is not bound (viaProxy);
 //   - what was opened in the last noteWithin before the end may be opened
 //     again for reopenFor (seeking in a film, a reconnect of a running
 //     channel).
@@ -52,10 +54,16 @@ func (h *Handler) playlistToken(r *http.Request, u *store.User) secure.PlayToken
 	if v.LinksExpire() {
 		t.Issued = time.Now().Unix()
 	}
-	if v.LinksBound() {
-		t.Addr = secure.AddrKey(httpx.ClientIP(r))
+	if ip := httpx.ClientIP(r); v.LinksBound() && !h.viaProxy(ip) {
+		t.Addr = secure.AddrKey(ip)
 	}
 	return t
+}
+
+// viaProxy: ip is one of Cloudflare's servers, not the viewer, because
+// Cloudflare mode is off. The next request may come from another one.
+func (h *Handler) viaProxy(ip string) bool {
+	return !h.set.Get().CFMode && h.doms != nil && h.doms.Proxied(ip)
 }
 
 // linkOpens tells whether a playlist's link may be opened from ip now. What
@@ -69,7 +77,9 @@ func (h *Handler) linkOpens(ctx context.Context, t secure.PlayToken, ip string, 
 		return true
 	}
 	addr := secure.AddrKey(ip)
-	if t.Addr != "" && v.LinksBound() && addr != t.Addr && !h.otherFamily(ctx, t, addr, now) {
+	if h.viaProxy(ip) {
+		addr = "proxy"
+	} else if t.Addr != "" && v.LinksBound() && addr != t.Addr && !h.otherFamily(ctx, t, addr, now) {
 		return false
 	}
 	field := strconv.Itoa(int(t.Kind)) + ":" + strconv.FormatInt(t.ID, 10) + ":" + addr

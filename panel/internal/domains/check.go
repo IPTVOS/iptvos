@@ -69,6 +69,9 @@ func (s *Service) SetNetwork(proxied func(ip string) bool, ownIPs func(ctx conte
 	s.proxied, s.ownIPs = proxied, ownIPs
 }
 
+// Proxied tells whether an address is one of Cloudflare's.
+func (s *Service) Proxied(ip string) bool { return s.proxied != nil && s.proxied(ip) }
+
 func (s *Service) answer(ask string) string {
 	m := hmac.New(sha256.New, s.key)
 	m.Write([]byte("domain check:" + ask))

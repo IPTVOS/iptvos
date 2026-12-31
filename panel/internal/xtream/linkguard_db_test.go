@@ -18,6 +18,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
 	"github.com/IPTVOS/iptvos/panel/internal/config"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
+	"github.com/IPTVOS/iptvos/panel/internal/domains"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -142,6 +143,35 @@ func TestStreamLinkProtection(t *testing.T) {
 	link6, _ := playlist(home6)
 	if !opens(link6, home) || opens(link6, other) || opens(link6, other6) {
 		t.Fatal("a playlist loaded over IPv6")
+	}
+
+	// behind Cloudflare without Cloudflare mode the address is one of its
+	// servers and changes: links are not bound, and a bound link that arrives
+	// that way opens; everywhere else the binding holds
+	const edgeA, edgeB = "192.0.2.10", "192.0.2.200"
+	doms := domains.New(st, "")
+	doms.SetNetwork(func(ip string) bool { return strings.HasPrefix(ip, "192.0.2.") }, nil)
+	h.SetDomains(doms)
+	viaEdge, _ := playlist(edgeA)
+	if !opens(viaEdge, edgeB) || !opens(viaEdge, home) || !opens(link, edgeB) || opens(link, other) {
+		t.Fatal("behind Cloudflare without Cloudflare mode")
+	}
+	et, _, _ := strings.Cut(strings.TrimPrefix(viaEdge, "/play/"), "/")
+	ep, err := h.links.Open(et)
+	if err != nil || ep.Issued == 0 || ep.Addr != "" {
+		t.Fatalf("token of a playlist handed out behind Cloudflare: %+v %v", ep, err)
+	}
+	if !h.linkOpens(ctx, ep, edgeA, time.Now()) || !h.linkOpens(ctx, ep, edgeB, time.Now().Add(61*time.Minute)) {
+		t.Fatal("what was opened in time may be opened again through another of its servers")
+	}
+	if _, err := set.Update(ctx, map[string]any{"cf_mode": true}); err != nil {
+		t.Fatal(err)
+	}
+	if opens(link, edgeB) {
+		t.Fatal("with Cloudflare mode the address is the viewer's own")
+	}
+	if _, err := set.Update(ctx, map[string]any{"cf_mode": false}); err != nil {
+		t.Fatal(err)
 	}
 
 	// the lifetime: 1 h; a link opened in time may be opened again (seeking, reconnects)

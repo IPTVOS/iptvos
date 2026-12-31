@@ -258,6 +258,12 @@ Gut zu wissen, bevor du es einschaltest:
   Kunden schon haben, funktionieren, bis ihre App sie neu lädt.
 - Bei IPv6 zählt das ganze Heimnetz (/64) als eine Adresse. Ein Gerät mit IPv4 und
   IPv6 spielt über beide.
+- Hinter Cloudflare braucht es den **Cloudflare-Modus** (4.1). Ohne ihn sieht das
+  Panel statt der Adresse des Zuschauers eine von Cloudflare: Links werden dann
+  nicht gebunden, nur die Gültigkeit zählt. Öffnest du die Seite über Cloudflare,
+  steht es dort.
+- Hinter einem anderen Proxy oder CDN als Cloudflare lass es aus: Dort sieht das
+  Panel die Adresse des Proxys, und wenn sie wechselt, werden Kunden abgewiesen.
 - Wechselt ein Kunde den Anschluss, etwa von zu Hause ins Mobilfunknetz, muss die
   App die Playlist neu laden. Bis dahin werden die Links abgewiesen, mit dem
   Hinweis, die Playlist neu zu laden.

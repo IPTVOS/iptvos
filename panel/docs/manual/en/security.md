@@ -250,6 +250,11 @@ Good to know before you switch it on:
   already have keep working until their app loads them again.
 - With IPv6, the whole home network (/64) counts as one address. A device with
   IPv4 and IPv6 plays over both.
+- Behind Cloudflare it needs **Cloudflare mode** (4.1). Without it the panel sees
+  Cloudflare's address instead of the viewer's: links are then not bound, only
+  the lifetime counts. When you open the page through Cloudflare, it says so.
+- Behind another proxy or CDN that is not Cloudflare, leave it off: the panel sees
+  the proxy's address there, and when that changes, customers are refused.
 - When a customer changes the connection, for example from home to mobile, the
   app has to load the playlist again. Until then the links are refused with the
   message to load the playlist again.
