@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strconv"
 	"strings"
@@ -35,7 +36,8 @@ func TestHelpSearchWords(t *testing.T) {
 	defer clean()
 	names := map[int]string{}
 	for i, a := range []KBArticle{
-		{Title: "Watch on a smart TV", Body: "Open the app."},
+		{Title: "Watch on a smart TV", Body: "Open the app.",
+			Translations: json.RawMessage(`{"de": {"title": "Fernsehen", "body": "App starten.\nzu Hause ansehen"}, "tr": {"title": "", "body": ""}}`)},
 		{Title: "Pictures in 4K", Body: "Your line needs 25 Mbit/s."},
 		{Title: "Forgotten password", Body: "Use the link in the outvoted form, 100% free."},
 		{Title: "Restart the app", Body: "Close it on the device and open it."},
@@ -57,6 +59,12 @@ func TestHelpSearchWords(t *testing.T) {
 		"xq":                  "",
 		"":                    "1 2 3 4",
 		"?":                   "1 2 3 4",
+		"fernsehen":           "1",
+		"zu":                  "1", // where a line begins
+		"tr":                  "",  // the languages and the fields' names are not text
+		"ti":                  "",
+		"title":               "",
+		"body":                "",
 	} {
 		list, err := s.KBArticles(ctx, KBFilter{Query: q})
 		if err != nil {
