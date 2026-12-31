@@ -135,6 +135,59 @@ func TestRecipientAnswers(t *testing.T) {
 	}
 }
 
+// TestServerGivesUp: the server ends the session or has a limit: nobody's try.
+func TestServerGivesUp(t *testing.T) {
+	for name, replies := range map[string]map[string]string{
+		"421 to RCPT":            {"RCPT": "421 4.7.0 try again later"},
+		"421 to DATA":            {"DATA": "421 closing"},
+		"421 to the text":        {".": "421 4.7.0 too many"},
+		"gone at DATA":           {"DATA": ""},
+		"quota after the text":   {".": "550 5.4.5 Daily user sending limit exceeded"},
+		"quota, plain":           {".": "550 sending quota exceeded"},
+		"rate, for now":          {".": "451 4.7.1 rate limit exceeded"},
+		"listed, after the text": {".": "554 5.7.1 client host [192.0.2.7] blocked using bl.example.test"},
+		"RCPT without an answer": {"RCPT": ""},
+	} {
+		err := SendWith(context.Background(), smtpServer(t, replies), Message{To: "a@example.test", Subject: "x", Text: "x"})
+		if err == nil || FailureOf(err) != FailServer {
+			t.Errorf("%s: %v (%d)", name, err, FailureOf(err))
+		}
+	}
+	// the connection is cut in the middle of a long text
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		in := bufio.NewReader(c)
+		_, _ = io.WriteString(c, "220 mail.example.test\r\n")
+		for {
+			line, err := in.ReadString('\n')
+			if err != nil {
+				return
+			}
+			if strings.HasPrefix(line, "DATA") {
+				_, _ = io.WriteString(c, "354 go on\r\n")
+				_, _ = io.CopyN(io.Discard, in, 1000)
+				_ = c.(*net.TCPConn).SetLinger(0)
+				c.Close()
+				return
+			}
+			_, _ = io.WriteString(c, "250 ok\r\n")
+		}
+	}()
+	err = SendWith(context.Background(), Config{Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, TLS: "none", From: "shop@example.test"},
+		Message{To: "a@example.test", Subject: "x", Text: strings.Repeat("A long text. ", 2_000_000)})
+	if err == nil || FailureOf(err) != FailServer {
+		t.Errorf("cut in the middle of the text: %v (%d)", err, FailureOf(err))
+	}
+}
+
 func TestAPIFailures(t *testing.T) {
 	for name, tc := range map[string]struct {
 		provider string
