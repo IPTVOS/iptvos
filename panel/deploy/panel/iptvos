@@ -28,6 +28,7 @@ DUMPS="$DATA/backups"          # pre-update database dumps (root only)
 PUBKEY="$APP/release-signing.pub"
 KEEP_RELEASES=3
 KEEP_DUMPS=2
+DISK_RESERVE=1024              # MB a dump leaves free on the data disk
 DEFAULT_BASE=https://github.com/IPTVOS/iptvos/releases
 # With the release token (a private repository, rel_get below) the panel
 # cannot read the channel itself: the host reads it for the panel into
@@ -1736,8 +1737,12 @@ pre_update_dump() {
   local f
   install -d -m 700 "$DUMPS"
   f="$DUMPS/pre-update-$1-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  # never the last of the disk: the database shares it and stops without room
+  local free; free="$(df -Pm "$DUMPS" | awk 'NR == 2 { print $4 }')"
+  [ "$free" -gt "$DISK_RESERVE" ] || die "only $free MB are free under $DATA: an update needs more than $DISK_RESERVE MB – delete old backups or enlarge the disk; nothing was changed"
   say "Database dump before the update: $f"
-  ( umask 077; pg pg_dump -Fc -d iptv -f "$f" ) || { rm -f "$f"; die "the database dump before the update failed – nothing was changed"; }
+  ( umask 077; ulimit -f $(((free - DISK_RESERVE) * 1024)); pg pg_dump -Fc -d iptv -f "$f" ) ||
+    { rm -f "$f"; die "the database dump before the update failed ($free MB were free, $DISK_RESERVE MB of them stay free for the database) – nothing was changed"; }
   # shellcheck disable=SC2012 # plain names we wrote ourselves
   ls -1t "$DUMPS"/pre-update-*.dump 2>/dev/null | tail -n +$((KEEP_DUMPS + 1)) | while read -r old; do rm -f "$old"; done
 }
