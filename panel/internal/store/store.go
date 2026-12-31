@@ -401,6 +401,11 @@ func createUserTx(ctx context.Context, tx pgx.Tx, in NewUser, charge *LineCharge
 	if err != nil {
 		return nil, err
 	}
+	if in.IsTrial && in.OwnerID != nil {
+		if err := countTrial(ctx, tx, *in.OwnerID); err != nil {
+			return nil, err
+		}
+	}
 	if err := insertDevices(ctx, tx, u.ID, in.MACs); err != nil {
 		return nil, err
 	}
@@ -860,13 +865,33 @@ type UserPatch struct {
 	AdminNotes       *string // the team's notes (staff only)
 	VODMode          *string // auto | direct | variant (staff only; LineVODMode)
 	PlayScheme       *string // auto | https | http (#192)
+	BouquetIDs       *[]int  // the line's bouquets, saved together with the rest
 }
 
 func (s *Store) UpdateUser(ctx context.Context, id int64, p UserPatch) (*User, error) {
-	if p.AdultMode != nil {
-		defer s.lists.invalidate() // hide mode changes the visible channels
+	if p.AdultMode != nil || p.BouquetIDs != nil {
+		defer s.lists.invalidate() // hide mode and the bouquets change the visible channels
 	}
-	return scanUser(s.pool.QueryRow(ctx, `
+	if p.BouquetIDs == nil {
+		return updateUser(ctx, s.pool, id, p)
+	}
+	var u *User
+	err := s.inTx(ctx, func(tx pgx.Tx) (err error) {
+		if u, err = updateUser(ctx, tx, id, p); err != nil {
+			return err
+		}
+		return setUserBouquets(ctx, tx, id, *p.BouquetIDs)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return u, nil
+}
+
+func updateUser(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, id int64, p UserPatch) (*User, error) {
+	return scanUser(q.QueryRow(ctx, `
 		UPDATE users SET
 			username        = COALESCE($23, username),
 			password        = COALESCE($2, password),

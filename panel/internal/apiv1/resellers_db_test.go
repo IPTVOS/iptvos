@@ -57,7 +57,7 @@ func TestResellerEndpoints(t *testing.T) {
 	made := e.ok(call{method: "POST", path: "/api/v1/resellers", key: mk, body: fmt.Sprintf(`{"username":"sub1","email":"sub1@example.com","password":"%s","notes":"first","group_id":%d}`, pw, sub)}, 201)
 	s1 := made["reseller"].(map[string]any)
 	sid := int64(num(s1, "id"))
-	if num(s1, "parent_id") != float64(m.ID) || num(s1, "group_id") != float64(sub) || s1["direct"] != true || s1["notes"] != "first" || made["invited"] != false {
+	if num(s1, "parent_id") != float64(m.ID) || num(s1, "group_id") != float64(sub) || s1["direct"] != true || s1["parent_notes"] != "first" || s1["notes"] != "" || made["invited"] != false {
 		t.Fatalf("created %v", made)
 	}
 	e.fails(call{method: "POST", path: "/api/v1/resellers", key: mk, body: fmt.Sprintf(`{"username":"sub1","email":"other@example.com","password":"%s","group_id":%d}`, pw, sub)}, 409, httpx.CodeAccountExists)
@@ -110,8 +110,8 @@ func TestResellerEndpoints(t *testing.T) {
 	}
 
 	// change: sign-in off, notes, pause; a pause of the team stays the team's
-	ch := e.ok(call{method: "PATCH", path: fmt.Sprintf("/api/v1/resellers/%d", sid), key: mk, body: `{"disabled":true,"notes":"late payer"}`}, 200)
-	if ch["disabled"] != true || ch["notes"] != "late payer" {
+	ch := e.ok(call{method: "PATCH", path: fmt.Sprintf("/api/v1/resellers/%d", sid), key: mk, body: `{"disabled":true,"parent_notes":"late payer"}`}, 200)
+	if ch["disabled"] != true || ch["parent_notes"] != "late payer" {
 		t.Fatalf("patch %v", ch)
 	}
 	e.ok(call{method: "PATCH", path: fmt.Sprintf("/api/v1/resellers/%d", sid), key: team, body: `{"lines_paused":true}`}, 200)

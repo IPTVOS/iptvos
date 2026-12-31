@@ -482,6 +482,9 @@ Guthaben für ihre nächsten Bestellungen:
   nach (Tagen)** und **Guthaben zahlt bis zu** (Anteil einer Bestellung).
 
 Prämien gibt es erst nach Zahlung, nie für kostenlose oder Testbestellungen.
+Guthaben wird in der Hauptwährung geführt: Eine Bestellung in einer anderen
+Währung wird mit dem Kurs unter **Zahlungen** umgerechnet; ohne Kurs bringt sie
+keine Prämie.
 Das Guthaben einzelner Kunden passt du in **Kunden** an (Abschnitt 10).
 
 **E-Mail-Schutz** gilt für den kostenlosen Test im Shop. Mit **Wegwerf-Adressen

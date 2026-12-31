@@ -163,6 +163,7 @@ func (h *Handler) readBulk(w http.ResponseWriter, r *http.Request) (*bulkIn, boo
 		h.badRequest(w, r, "1–5000 ids are required (more: POST …/bulk/jobs)")
 		return nil, false
 	}
+	in.IDs = dedupe(in.IDs) // a line named twice is extended and charged once
 	return &in, true
 }
 

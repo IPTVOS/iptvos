@@ -340,6 +340,15 @@ func (s *Store) SellerBillingConfig(ctx context.Context, accountID int64) (*Bill
 	return &c, nil
 }
 
+// MoneyCurrency is the currency a seller takes money in: its payment setup's;
+// the operator's for the operator (nil) and for one that has set up nothing.
+func (s *Store) MoneyCurrency(ctx context.Context, seller *int64) (string, error) {
+	var cur string
+	err := s.pool.QueryRow(ctx, `SELECT COALESCE((SELECT NULLIF(currency, '') FROM seller_billing WHERE account_id = $1), currency)
+		FROM billing_config WHERE id = 1`, seller).Scan(&cur)
+	return cur, mapErr(err)
+}
+
 func (s *Store) SaveSellerBillingConfig(ctx context.Context, accountID int64, c *BillingConfig) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO seller_billing (account_id, currency, credits_enabled, manual_enabled, manual_info, shop_enabled)
 		VALUES ($1, $2, $3, $4, $5, $6)
@@ -869,7 +878,9 @@ func settleUpgrade(ctx context.Context, tx pgx.Tx, o *Order, in RenewalPricing) 
 	if err != nil || due.State == o.PricedLine && (o.PackageID != nil || o.RestreamPackageID != nil) {
 		return as, err
 	}
-	as.credits = due.Credits
+	if as.credits = due.Credits; o.BySeller && o.Credits == 0 {
+		as.credits = 0 // sold on an unlimited plan: the order keeps costing nothing
+	}
 	switch {
 	case !due.Known:
 	case max(due.Cents-o.UpgradeCents, o.UpgradeCents-due.Cents) <= due.Day: // the line ends a few hours sooner or later

@@ -436,9 +436,9 @@ zahlt. Standard ist „Credits pro Line (kein Unlimited-Plan).“
 Ein **Unlimited-Plan** ist eine Monatsgebühr in Credits statt Credits pro
 Line: Das Konto erstellt Lines beliebiger Laufzeit kostenlos, bis zur Zahl
 **Aktive Lines** des Plans. Diese Zahl gilt für den ganzen Baum, also eigene
-Lines und die aller Unterkonten. Die Gebühr wird jeden Monat vom Guthaben des
-Kontos gebucht; sie zahlt das Konto mit dem Plan, die Konten darunter zahlen
-nichts.
+Lines und die aller Unterkonten. Die Gebühr wird jeden Monat am Starttag des
+Plans vom Guthaben des Kontos gebucht (in kürzeren Monaten am letzten Tag); sie
+zahlt das Konto mit dem Plan, die Konten darunter zahlen nichts.
 
 So kommt ein Konto zu einem Plan:
 

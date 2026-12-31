@@ -31,7 +31,7 @@ type Admin struct {
 	Credits       credit.Amount     `json:"credits"`
 	DNS           string            `json:"dns"`
 	Company       string            `json:"company"`
-	Notes         string            `json:"notes"`
+	Notes         string            `json:"-"` // the team's (NotesFor)
 	EmailVerified bool              `json:"email_verified"`
 	Permissions   map[string]string `json:"permissions"` // role "staff": area -> none | read | write
 	// Branding under the reseller's own domain (DNS).
@@ -53,6 +53,21 @@ type Admin struct {
 	BrandRight     bool                       `json:"-"` // has the right "brand", it and every account above (MayBrand)
 	GroupName      string                     `json:"group_name"`
 	RightsOverride map[string]json.RawMessage `json:"permissions_override"`
+	// The note of the reseller above about this account and who wrote it.
+	ParentNotes   string `json:"-"`
+	ParentNotesBy *int64 `json:"-"`
+}
+
+// NotesFor are the notes about the account that a viewer reads: the team its
+// own, a reseller (viewer, its id) the one it wrote.
+func (a *Admin) NotesFor(team bool, viewer int64) (notes, parentNotes string) {
+	if team {
+		return a.Notes, ""
+	}
+	if a.ParentNotesBy != nil && *a.ParentNotesBy == viewer {
+		return "", a.ParentNotes
+	}
+	return "", ""
 }
 
 // IsStaff reports whether the account belongs to the panel operator.
@@ -65,7 +80,7 @@ const adminColsNoBrand = `id, username, email, password, role, disabled, totp_se
 	totp_last_step, recovery_codes, lang_preference, last_login_at, created_at,
 	parent_id, credits, dns, company, notes, email_verified, permissions,
 	brand_name, brand_logo, brand_color, brand_support, credits_low_at, lines_paused, lines_paused_by_staff,
-	group_id, COALESCE((SELECT g.name FROM reseller_groups g WHERE g.id = admins.group_id), ''), rights_override`
+	group_id, COALESCE((SELECT g.name FROM reseller_groups g WHERE g.id = admins.group_id), ''), rights_override, parent_notes, parent_notes_by`
 
 const adminCols = adminColsNoBrand + `, reseller_right(id, 'brand')`
 
@@ -83,7 +98,7 @@ func scanAdmin(row interface{ Scan(...any) error }) (*Admin, error) {
 		&a.TOTPEnabled, &a.TOTPLastStep, &a.RecoveryCodes, &a.Lang, &a.LastLoginAt, &a.CreatedAt,
 		&a.ParentID, &a.Credits, &a.DNS, &a.Company, &a.Notes, &a.EmailVerified, &a.Permissions,
 		&a.BrandName, &a.BrandLogo, &a.BrandColor, &a.BrandSupport, &a.CreditsLowAt, &a.LinesPaused, &a.LinesPausedByStaff,
-		&a.GroupID, &a.GroupName, &a.RightsOverride, &a.BrandRight)
+		&a.GroupID, &a.GroupName, &a.RightsOverride, &a.ParentNotes, &a.ParentNotesBy, &a.BrandRight)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -226,6 +241,25 @@ type AdminPatch struct {
 	LinesPaused   *bool
 	// LinesPausedByStaff is set together with LinesPaused (who set it).
 	LinesPausedByStaff *bool
+	// ParentNotes is set together with ParentNotesBy (the reseller above).
+	ParentNotes   *string
+	ParentNotesBy *int64
+}
+
+// SetNotes sets the note of the writer: the team's from notes, a reseller's
+// own (by, its id) from parentNotes. The team has no parentNotes; notes sent
+// by a reseller, which kept them there before 2.0.5, are its own as well.
+func (p *AdminPatch) SetNotes(team bool, by int64, notes, parentNotes *string) {
+	if team {
+		p.Notes = notes
+		return
+	}
+	if parentNotes == nil || (*parentNotes == "" && notes != nil) {
+		parentNotes = notes
+	}
+	if parentNotes != nil {
+		p.ParentNotes, p.ParentNotesBy = parentNotes, &by
+	}
 }
 
 func (s *Store) UpdateAdmin(ctx context.Context, id int64, p AdminPatch) (*Admin, error) {
@@ -247,9 +281,11 @@ func (s *Store) UpdateAdmin(ctx context.Context, id int64, p AdminPatch) (*Admin
 			credits_low_at = COALESCE($15, credits_low_at),
 			lines_paused = COALESCE($16, lines_paused),
 			lines_paused_by_staff = COALESCE($17, lines_paused_by_staff),
+			parent_notes = COALESCE($18, parent_notes),
+			parent_notes_by = COALESCE($19, parent_notes_by),
 			updated_at = now()
 		WHERE id = $1 RETURNING `+adminCols, id, p.Email, p.Role, p.Disabled, p.Lang, p.DNS, p.Company, p.Notes, p.EmailVerified,
-		p.BrandName, p.BrandLogo, p.BrandColor, p.BrandSupport, p.Username, p.CreditsLowAt, p.LinesPaused, p.LinesPausedByStaff))
+		p.BrandName, p.BrandLogo, p.BrandColor, p.BrandSupport, p.Username, p.CreditsLowAt, p.LinesPaused, p.LinesPausedByStaff, p.ParentNotes, p.ParentNotesBy))
 }
 
 func (s *Store) SetAdminPassword(ctx context.Context, id int64, hash string) error {

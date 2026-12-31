@@ -25,7 +25,7 @@ var ErrTrialEmail = errors.New("no trial for this e-mail address")
 func (s *Service) Trial(ctx context.Context, c *store.Customer, kind, mac, ip string, packageID int) (*store.User, error) {
 	// The storefront's trials: the one asked for, else its first. In a
 	// reseller's storefront the line is the reseller's and costs it the
-	// trial package's credits.
+	// trial package's credits (nothing on an unlimited plan).
 	f := storefront.From(ctx)
 	var pkg *store.Package
 	for _, p := range s.TrialPackages(ctx, f) {
@@ -40,7 +40,7 @@ func (s *Service) Trial(ctx context.Context, c *store.Customer, kind, mac, ip st
 	var charge *store.LineCharge
 	var owner *int64
 	if f != nil && f.OwnerID != nil {
-		credits, ok := s.sellerPrice(ctx, *f.OwnerID, pkg)
+		credits, ok := s.sellerPrice(ctx, *f.OwnerID, pkg, true)
 		if !ok {
 			return nil, ErrNotOffered
 		}

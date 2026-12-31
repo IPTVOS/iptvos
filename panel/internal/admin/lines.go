@@ -935,16 +935,13 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	patch.BouquetIDs = in.BouquetIDs // saved together: all or nothing
 	u, err := h.st.UpdateUser(r.Context(), u0.ID, patch)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
 	if in.BouquetIDs != nil {
-		if err := h.st.SetUserBouquets(r.Context(), u.ID, *in.BouquetIDs); err != nil {
-			h.fail(w, r, err)
-			return
-		}
 		h.c.FlushAccessCache(r.Context())
 	}
 	if patch.AdultMode != nil {
@@ -1021,7 +1018,9 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	var plan *store.AccountPlan
 	if !p.IsStaff() {
 		var ok bool
-		if plan, ok = h.planAccess(w, r, p.ID(), false); !ok {
+		// an expired line that runs again takes a place in the plan like a new one
+		back := u0.Status == "active" && u0.ExpDate != nil && !u0.ExpDate.After(time.Now())
+		if plan, ok = h.planAccess(w, r, p.ID(), back); !ok {
 			return
 		}
 	}

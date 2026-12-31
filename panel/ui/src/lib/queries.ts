@@ -289,7 +289,8 @@ export interface AccountInput {
   group_id?: number; // reseller accounts: its group (a reseller: one of the groups it may create)
   company?: string;
   dns?: string;
-  notes?: string;
+  notes?: string; // the team's
+  parent_notes?: string; // a reseller's own
   permissions?: Record<string, string>;
 }
 
@@ -321,7 +322,7 @@ export function useAccountAction() {
 export const useCreditLog = (id: number | 'me' | null) =>
   useQuery({
     queryKey: ['credit-log', id],
-    queryFn: () => api<{ credits: number; log: CreditEntry[] }>('GET', id === 'me' ? '/api/auth/credits' : `/api/admin/accounts/${id}/credits`),
+    queryFn: () => api<{ credits: number; log: CreditEntry[]; currency?: string }>('GET', id === 'me' ? '/api/auth/credits' : `/api/admin/accounts/${id}/credits`),
     enabled: id !== null,
   });
 

@@ -375,6 +375,11 @@ abgeschaltet oder gelöscht oder sein Konto deaktiviert, folgt kein weiterer
 Versuch. Ein Server, der langsam antwortet, hält die anderen Webhooks nicht
 auf; je Webhook warten bis zu 5.000 Ereignisse.
 
+Wartende Ereignisse und Versuche überstehen einen Neustart des Panels; was älter
+als 24 Stunden ist, verfällt. Einen Aufruf, den der Neustart unterbrochen hat,
+macht das Panel noch einmal, dasselbe Ereignis kann also doppelt ankommen:
+Vergleiche `X-IPTVOS-Delivery`.
+
 Pro Webhook gibt es:
 
 - **Testen**: schickt ein Ereignis `ping` und meldet „Zugestellt (HTTP

@@ -3,12 +3,25 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
-// TrialUsage counts an account's test lines created since a time and those still running.
+// countTrial notes a test line an account creates, for its limit per day
+// (TrialUsage): deleting or converting the line gives nothing back.
+func countTrial(ctx context.Context, tx pgx.Tx, accountID int64) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM trial_creations WHERE account_id = $1 AND created_at < now() - interval '3 days'`, accountID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO trial_creations (account_id) VALUES ($1)`, accountID)
+	return err
+}
+
+// TrialUsage counts the test lines an account created since a time (at most
+// three days ago; also those deleted or converted since) and those still running.
 func (s *Store) TrialUsage(ctx context.Context, adminID int64, since time.Time) (created, active int, err error) {
 	err = s.pool.QueryRow(ctx, `SELECT
-			count(*) FILTER (WHERE created_at >= $2),
+			(SELECT count(*) FROM trial_creations WHERE account_id = $1 AND created_at >= $2),
 			count(*) FILTER (WHERE status = 'active' AND (exp_date IS NULL OR exp_date > now()))
 		FROM users WHERE owner_id = $1 AND is_trial`, adminID, since).Scan(&created, &active)
 	return created, active, err

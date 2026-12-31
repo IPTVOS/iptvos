@@ -70,7 +70,7 @@ export function AccountNewPage({ scope }: { scope: AccountScope }) {
   const submit = async () => {
     setError('');
     try {
-      const body: AccountInput = { username: username.trim(), email: email.trim(), role, company: company.trim(), notes: notes.trim() };
+      const body: AccountInput = { username: username.trim(), email: email.trim(), role, company: company.trim(), ...(isStaff ? { notes: notes.trim() } : { parent_notes: notes.trim() }) };
       if (!invite) body.password = password;
       if (canSetDNS && dns.trim()) body.dns = dns.trim();
       if (resellerRole && isStaff && parent) body.parent_id = parent;
@@ -179,7 +179,7 @@ export function AccountNewPage({ scope }: { scope: AccountScope }) {
             </CardBody></Card>
           )}
           <Card><CardHeader title={t('admin.notes')} /><CardBody>
-            <Field label={t('admin.notes')} hint={t('admin.acct_notes_hint')}>{(id) => <Input id={id} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
+            <Field label={t('admin.notes')} hint={t(isStaff ? 'admin.acct_notes_hint' : 'admin.acct_own_notes_hint')}>{(id) => <Input id={id} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
           </CardBody></Card>
         </div>
       </div>
