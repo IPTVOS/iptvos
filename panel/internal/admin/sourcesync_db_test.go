@@ -529,3 +529,46 @@ func TestLinkByHandUnknownOrigin(t *testing.T) {
 	r.call(r.editTitleSource, "PATCH", "", int64(file(film)["id"].(float64)), map[string]any{"playlist_link": true}, 204)
 	r.want("the provider's", r.q(`SELECT (provider_id = $2)::text FROM vod_files WHERE source_url LIKE '%' || $1 || '1.mkv' AND item_id = $3`, r.provider.ID, film), "true")
 }
+
+// TestMovedSeriesOneLanguage: a series from before the languages were stored,
+// moved to another library, gets one language's episodes – the ones it has
+// addresses of; the other language is a series of its own.
+func TestMovedSeriesOneLanguage(t *testing.T) {
+	r := newVODRig(t)
+	en, de := "EN | Series $T", "DE | Series $T"
+	line := func(group string, ep, n int) string {
+		return fmt.Sprintf("%s ; North Pier $T S01 E0%d ; http://one.example/series/u/p/$T%d.mkv", group, ep, n)
+	}
+	r.list(line(de, 1, 1), line(de, 2, 2))
+	r.reload()
+	r.importAll(map[string]any{"as_series": true}, de)
+	item := r.id(`SELECT DISTINCT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '%'`, r.tag)
+	name, kind, source := "Zz moved "+r.tag, "series", "remote"
+	lib, err := r.st.SaveLibrary(r.ctx, 0, store.LibraryInput{Name: &name, Kind: &kind, Source: &source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.st.DeleteLibrary(r.ctx, lib.ID) })
+	if err := r.st.MoveTitle(r.ctx, item, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	const where = `SELECT i.language || ' ' || (i.id = $2) || ' ' || string_agg(right(split_part(f.source_url, '.mkv', 1), 1), ',' ORDER BY f.source_url)
+		FROM vod_items i JOIN vod_files f ON f.item_id = i.id WHERE f.source_url LIKE '%' || $1 || '%' GROUP BY i.id, i.language ORDER BY 1`
+	for _, tc := range []struct{ what, sql string }{{"by its addresses", ""}, {"by its provider", `UPDATE vod_files SET source_url = replace(source_url, '/u/p/', '/old/old/') WHERE source_url LIKE '%' || $1 || '%'`}} {
+		r.exec(`DELETE FROM vod_items i USING vod_files f WHERE f.item_id = i.id AND i.id <> $2 AND f.source_url LIKE '%' || $1 || '%'`, r.tag, item)
+		r.exec(`UPDATE vod_items SET language = '' WHERE id = $1`, item)
+		if tc.sql != "" {
+			r.exec(tc.sql, r.tag)
+			r.exec(`DELETE FROM vod_files WHERE source_url LIKE '%' || $1 || '3.mkv'`, r.tag)
+		}
+		r.list(line(en, 1, 4), line(en, 2, 5), line(en, 3, 6), line(de, 1, 1), line(de, 2, 2), line(de, 3, 3))
+		if tc.sql == "" {
+			r.reload()
+		}
+		r.importAll(map[string]any{"as_series": true}, en, de)
+		r.want(tc.what+": titles", r.q(`SELECT count(DISTINCT item_id)::text FROM vod_files WHERE source_url LIKE '%' || $1 || '%'`), "2")
+		if tc.sql == "" {
+			r.want(tc.what, r.q(where, item), "de-DE true 1,2,3\nen-US false 4,5,6")
+		}
+	}
+}

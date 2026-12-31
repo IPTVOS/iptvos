@@ -1,9 +1,11 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -237,6 +239,8 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 // whichever it is: an operator may have moved them. A series is the same one
 // by its title (key or name) in the same language, and by an episode's URL or
 // – when libraryID, where it would go, has none of that key – its provider.
+// A series stored without a language goes to one language only: the one with
+// the most of its URLs.
 func (s *Store) FindSeries(ctx context.Context, libraryID int, titles []RemoteTitle) error {
 	var urls, keys []string
 	byURL, byKey := map[string][]int{}, map[string][]int{}
@@ -264,11 +268,13 @@ func (s *Store) FindSeries(ctx context.Context, libraryID int, titles []RemoteTi
 		return err
 	}
 	defer rows.Close()
-	type found struct {
-		item int64
-		hits int
+	type found struct { // a title and a series it may be
+		title, hits int
+		item        int64
+		exact       bool // the series says its language
 	}
-	addressed, provided, here := make([]found, len(titles)), make([]int64, len(titles)), make([]bool, len(titles))
+	var addressed, provided []found
+	here := make([]bool, len(titles))
 	for rows.Next() {
 		var id int64
 		var lib int
@@ -296,27 +302,56 @@ func (s *Store) FindSeries(ctx context.Context, libraryID int, titles []RemoteTi
 			}
 		}
 		for i, n := range hits {
-			if n > addressed[i].hits && same(&titles[i]) {
-				addressed[i] = found{id, n}
+			if same(&titles[i]) {
+				addressed = append(addressed, found{i, n, id, lang != ""})
 			}
 		}
 		for _, i := range byKey[base] {
 			if t := &titles[i]; same(t) {
 				here[i] = here[i] || lib == libraryID
 				for _, p := range providers {
-					if p != nil && t.ProviderID != nil && *p == *t.ProviderID && provided[i] == 0 {
-						provided[i] = id
+					if p != nil && t.ProviderID != nil && *p == *t.ProviderID {
+						provided = append(provided, found{title: i, item: id, exact: lang != ""})
 					}
 				}
 			}
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	for i := range titles {
-		if titles[i].Item = addressed[i].item; titles[i].Item == 0 && !here[i] {
-			titles[i].Item = provided[i]
+		titles[i].Item = 0
+	}
+	claimed := map[int64]string{} // series without a language: the one it gets
+	claim := func(list []found) {
+		slices.SortStableFunc(list, func(a, b found) int {
+			if a.hits != b.hits {
+				return b.hits - a.hits
+			}
+			if a.exact != b.exact {
+				return map[bool]int{true: -1, false: 1}[a.exact]
+			}
+			return cmp.Compare(a.item, b.item)
+		})
+		for _, f := range list {
+			t := &titles[f.title]
+			if t.Item != 0 {
+				continue
+			}
+			if !f.exact && t.Language != "" {
+				if l := claimed[f.item]; l != "" && l != short(t.Language) {
+					continue
+				}
+				claimed[f.item] = short(t.Language)
+			}
+			t.Item = f.item
 		}
 	}
-	return rows.Err()
+	claim(addressed)
+	provided = slices.DeleteFunc(provided, func(f found) bool { return here[f.title] })
+	claim(provided)
+	return nil
 }
 
 // languageKey is the item key of a title in a language: its plain key while
