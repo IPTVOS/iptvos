@@ -8,10 +8,10 @@ import { useBouquets, useCategories } from '../lib/queries';
 import { SortableList, type SortItem } from '../components/SortableList';
 import { Alert, Badge, Button, Card, CardBody, Checkbox, Field, Input, PageHeader, Segmented, Select, Skeleton, Tabs, useToast } from '../components/ui';
 import { bouquetHint } from '../lib/bouquets';
+import { sameOrder as same, useOrderDraft } from '../lib/orderDraft';
 
 type Tab = 'bouquets' | 'categories' | 'channels';
 type CatType = 'live' | 'vod' | 'series';
-const same = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** Bar at the bottom while there are unsaved changes. */
 function SaveBar({ dirty, busy, onUndo, onSave, extra }: { dirty: boolean; busy: boolean; onUndo: () => void; onSave: () => void; extra?: React.ReactNode }) {
@@ -57,9 +57,8 @@ function BouquetOrder() {
   const toast = useToast();
   const bq = useBouquets();
   const saved = useMemo(() => [...(bq.data ?? [])].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)).map((b) => b.id), [bq.data]);
-  const [order, setOrder] = useState<number[]>([]);
+  const [order, setOrder] = useOrderDraft(saved);
   const [reset, setReset] = useState(false);
-  useEffect(() => setOrder(saved), [saved]);
   const save = useMutation({
     mutationFn: () => api('POST', '/api/admin/bouquets/reorder', { ids: order, reset_lines: reset }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['bouquets'] }); setReset(false); toast(t('admin.saved')); },
@@ -87,8 +86,7 @@ function CategoryOrder() {
   const [type, setType] = useState<CatType>('live');
   const list = useMemo(() => (cats.data ?? []).filter((c) => c.category_type === type), [cats.data, type]);
   const saved = useMemo(() => [...list].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)).map((c) => c.id), [list]);
-  const [order, setOrder] = useState<number[]>([]);
-  useEffect(() => setOrder(saved), [saved]);
+  const [order, setOrder] = useOrderDraft(saved, type);
   const save = useMutation({
     mutationFn: () => api('POST', '/api/admin/categories/reorder', { ids: order }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['categories'] }); toast(t('admin.saved')); },
@@ -127,10 +125,10 @@ function ChannelOrder() {
     queryFn: () => api<{ channels: CatChannel[]; number_start: number | null }>('GET', `/api/admin/categories/${catId}/channels`),
   });
   const saved = useMemo(() => (q.data?.channels ?? []).map((c) => c.id), [q.data]);
-  const [order, setOrder] = useState<number[]>([]);
-  const [start, setStart] = useState('');
-  useEffect(() => { setOrder(saved); setStart(q.data?.number_start ? String(q.data.number_start) : ''); }, [saved, q.data]);
+  const [order, setOrder] = useOrderDraft(saved, catId);
   const savedStart = q.data?.number_start ? String(q.data.number_start) : '';
+  const [start, setStart] = useState(savedStart);
+  useEffect(() => setStart(savedStart), [savedStart, catId]);
   const save = useMutation({
     mutationFn: () => api('PUT', `/api/admin/categories/${catId}/channels`, { ids: order, number_start: start ? Number(start) : null }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['category-channels', catId] }); qc.invalidateQueries({ queryKey: ['categories'] }); toast(t('admin.saved')); },
