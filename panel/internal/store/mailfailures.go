@@ -24,6 +24,12 @@ func (s *Store) NoteMailFailure(ctx context.Context, recipient, category, errTex
 	if _, err := s.pool.Exec(ctx, `INSERT INTO mail_failures (recipient, category, error) VALUES ($1, $2, left($3, 500))`, recipient, category, errText); err != nil {
 		return err
 	}
+	return s.PruneMailFailures(ctx)
+}
+
+// PruneMailFailures drops the old ones (also package retention, so the last
+// ones go when no new one comes).
+func (s *Store) PruneMailFailures(ctx context.Context) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM mail_failures WHERE at < now() - interval '30 days'
 		OR id <= (SELECT id FROM mail_failures ORDER BY id DESC OFFSET $1 LIMIT 1)`, keepMailFailures)
 	return err

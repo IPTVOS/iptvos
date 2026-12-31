@@ -13,6 +13,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/lastuse"
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
+	"github.com/IPTVOS/iptvos/panel/internal/retention"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -93,6 +94,19 @@ func TestMailFailures(t *testing.T) {
 	var n, old int
 	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE recipient = 'x@example.com') FROM mail_failures`).Scan(&n, &old); err != nil || n != 500 || old != 0 {
 		t.Fatalf("%d kept, %d old ones, %v", n, old, err)
+	}
+	// and an old one goes without a new failure: the daily clean-up
+	if _, err := pool.Exec(ctx, `INSERT INTO mail_failures (recipient, error, at) VALUES ('x@example.com', 'e', now() - interval '31 days')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.set.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := retention.New(h.st, h.set, h.log).Prune(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE recipient = 'x@example.com') FROM mail_failures`).Scan(&n, &old); err != nil || n != 499 || old != 0 { // the old one was the 500th
+		t.Fatalf("after the clean-up: %d kept, %d old ones, %v", n, old, err)
 	}
 	rr := httptest.NewRecorder()
 	h.clearMailFailures(rr, httptest.NewRequest(http.MethodDelete, "/", nil))
