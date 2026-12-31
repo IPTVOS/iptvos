@@ -170,7 +170,7 @@ func (m *Mailer) SendID(ctx context.Context, msg Message) (string, error) {
 
 // SendWith sends one message with the given configuration (also used to test
 // settings before they are saved).
-func SendWith(ctx context.Context, cfg Config, msg Message) error {
+func SendWith(ctx context.Context, cfg Config, msg Message) (err error) {
 	msg = msg.clean()
 	if cfg.Provider == "resend" {
 		return sendResend(ctx, cfg, msg)
@@ -179,12 +179,19 @@ func SendWith(ctx context.Context, cfg Config, msg Message) error {
 		_, err := sendPlunkID(ctx, cfg, msg, "")
 		return err
 	}
+	greeted := false // the server takes mail from the panel: what fails before is not about the message
+	defer func() {
+		var known *failure
+		if err != nil && !greeted && !errors.As(err, &known) {
+			err = fail(FailServer, err)
+		}
+	}()
 	if cfg.Port == 0 {
 		cfg.Port = 587
 	}
 	from, err := mail.ParseAddress(cfg.From)
 	if err != nil {
-		return fail(FailServer, fmt.Errorf("sender address: %w", err))
+		return fmt.Errorf("sender address: %w", err)
 	}
 	to, err := mail.ParseAddress(msg.To)
 	if err != nil {
@@ -204,32 +211,33 @@ func SendWith(ctx context.Context, cfg Config, msg Message) error {
 		conn, err = dialer.DialContext(ctx, "tcp", addr)
 	}
 	if err != nil {
-		return fail(FailServer, err)
+		return err
 	}
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
 	c, err := smtp.NewClient(conn, cfg.Host)
 	if err != nil {
 		conn.Close()
-		return fail(FailServer, err)
+		return err
 	}
 	defer c.Close()
 
 	if cfg.TLS == "" || cfg.TLS == "starttls" {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return fail(FailServer, fmt.Errorf("SMTP server %s does not offer STARTTLS (encryption \"none\" is only for local test servers)", cfg.Host))
+			return fmt.Errorf("SMTP server %s does not offer STARTTLS (encryption \"none\" is only for local test servers)", cfg.Host)
 		}
 		if err := c.StartTLS(&tls.Config{ServerName: cfg.Host}); err != nil {
-			return fail(FailServer, err)
+			return err
 		}
 	}
 	if cfg.User != "" {
 		if err := c.Auth(smtp.PlainAuth("", cfg.User, cfg.Pass, cfg.Host)); err != nil {
-			return fail(FailServer, err)
+			return err
 		}
 	}
 	if err := c.Mail(from.Address); err != nil {
-		return fail(FailServer, err)
+		return err
 	}
+	greeted = true
 	if err := c.Rcpt(to.Address); err != nil {
 		return rcptFailure(err)
 	}
