@@ -26,7 +26,7 @@ test('a failed reload keeps the data and is no loading error', async () => {
 test('no page gives way to an error message while it has data', () => {
   const src = new URL('../src/', import.meta.url);
   // not a page's own data: the session check, the price of an action (asked again for every choice)
-  const fine = ['account/AccountPage.tsx:s.error', 'pages/LinePrice.tsx:q.error',
+  const fine = ['account/AccountPage.tsx:s.error', 'pages/LinePrice.tsx:q.error'];
   const bad = [];
   for (const f of readdirSync(src, { recursive: true })) {
     if (!f.endsWith('.tsx')) continue;
