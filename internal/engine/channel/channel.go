@@ -185,6 +185,10 @@ type Channel struct {
 	failures atomic.Uint64
 	stalls   atomic.Uint64
 	active   atomic.Int32
+	// primaryAt is when the primary is tried again beside a lower source. It
+	// belongs to run's goroutine and lasts across sessions: a backup that ends
+	// more often than every PrimaryRetry must not put the attempt off forever.
+	primaryAt time.Time
 
 	mu         sync.Mutex
 	cur        int // the source being read, or tried next; mu also guards cfg.Sources and orig, which SetSources replaces
@@ -566,6 +570,9 @@ func (c *Channel) run(ctx context.Context) {
 			quick = 0
 		}
 		next := idx
+		if idx == 0 { // read just now
+			c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
+		}
 		switch {
 		case kind == source.KindDead:
 			c.openBreaker(idx)
@@ -785,6 +792,9 @@ func (c *Channel) drain(s *sess) {
 // and takes over at its first keyframe (given up after PrimaryKeyWait).
 func (c *Channel) session(ctx context.Context) result {
 	act := c.open(ctx, false)
+	if c.primaryAt.IsZero() {
+		c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
+	}
 	c.shape.NewSession()
 	c.q.restart()
 	if c.fps != nil {
@@ -811,7 +821,7 @@ func (c *Channel) session(ctx context.Context) result {
 	}
 	defer dropCand()
 
-	retry := time.NewTicker(c.t.PrimaryRetry)
+	retry := time.NewTimer(time.Until(c.primaryAt))
 	defer retry.Stop()
 	idleTick := time.NewTicker(time.Second)
 	defer idleTick.Stop()
@@ -915,6 +925,8 @@ func (c *Channel) session(ctx context.Context) result {
 				}
 			}
 		case <-retry.C:
+			c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
+			retry.Reset(c.t.PrimaryRetry)
 			if cand != nil || !c.primaryDue() {
 				continue
 			}
