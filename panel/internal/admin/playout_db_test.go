@@ -123,6 +123,31 @@ func TestPlayoutCheckBeforeSaving(t *testing.T) {
 	}
 }
 
+// TestPlayoutChannelNames: a custom channel has only a name to give, so any
+// name makes a channel: one used before, and one without Latin letters.
+func TestPlayoutChannelNames(t *testing.T) {
+	ctx, st := epgTestStore(t)
+	h := testHandler(t)
+	h.st, h.play = st, playout.New(st, nil, nil)
+	var ids []int64
+	t.Cleanup(func() { _, _ = st.Pool().Exec(ctx, `DELETE FROM streams WHERE id = ANY($1)`, ids) })
+	for _, c := range [][2]string{{"Names Test", "247-names-test"}, {"Names Test", "247-names-test-2"}, {"Кино", "247-channel"}, {"Новости", "247-channel-2"}} {
+		w := httptest.NewRecorder()
+		h.createPlayout(w, httptest.NewRequest("POST", "/api/admin/playout", strings.NewReader(fmt.Sprintf(`{"name":%q,"items":[]}`, c[0]))))
+		var out struct {
+			ID   int64  `json:"stream_id"`
+			Slug string `json:"stream_slug"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 201 {
+			t.Fatalf("%s: %d %s", c[0], w.Code, w.Body)
+		}
+		ids = append(ids, out.ID)
+		if out.Slug != c[1] {
+			t.Errorf("%s: %s, want %s", c[0], out.Slug, c[1])
+		}
+	}
+}
+
 // TestEPGSourcePriority: IPTV OS EPG comes after the operator's own sources
 // unless a priority is given.
 func TestEPGSourcePriority(t *testing.T) {
