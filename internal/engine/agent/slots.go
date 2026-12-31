@@ -14,7 +14,11 @@ package agent
 // keeps going while Main is away. When the channel stops the slot goes
 // back at once; when it only stopped reading the provider (a backup of
 // another provider plays, its route made it a relay) it goes back after
-// slotLinger. Each Direct Stream viewer holds a slot of its own
+// slotLinger. While a backup plays, the channel tries its primary source
+// beside it: that is a second connection, so it takes a slot of its own (a
+// channel has two holders, "<channel>/<provider>" and the same with
+// "/return"); refused, the primary is not tried. Of two, the one no longer
+// used goes back at once. Each Direct Stream viewer holds a slot of its own
 // ("<channel>/<provider>/<session>"). Relays read the source node, never
 // the provider: they hold none. The report lists the slots held, so Main
 // frees what an LB no longer holds and learns what it holds after a
@@ -31,6 +35,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
@@ -70,6 +75,10 @@ type slotState struct {
 	ask func(ctx context.Context, req uplink.SlotRequest) (uplink.SlotGrant, error)
 }
 
+// slotReturn is the sid of a channel's second holder: the primary source
+// tried beside the playing one. Main knows it (streamlink's pool.go).
+const slotReturn = "return"
+
 func slotHolder(ch string, prov int64, sid string) string {
 	h := ch + "/" + strconv.FormatInt(prov, 10)
 	if sid != "" {
@@ -92,8 +101,10 @@ func (a *Agent) slotAsk() func(ctx context.Context, req uplink.SlotRequest) (upl
 // openSlot gives the spec channel ch opens with: when its source is pooled,
 // the URL of the account Main granted (asked for only when this holder
 // has no grant for the URL yet). sid names a Direct Stream viewer ("": the
-// channel itself). release ends the use; stopped: the channel (or the
-// viewer) ended, the slot goes back at once.
+// channel itself; channel.Returning(ctx): its primary beside the playing
+// source, with a free slot only, else channel.ErrNoConnection). release
+// ends the use; stopped: the channel (or the viewer) ended, the slot goes
+// back at once.
 func (a *Agent) openSlot(ctx context.Context, ch string, spec source.Spec, sid string) (source.Spec, func(stopped bool), error) {
 	cfg := a.tab().configs[ch]
 	prov, pooled := cfg.Pooled(spec)
@@ -103,8 +114,13 @@ func (a *Agent) openSlot(ctx context.Context, ch string, spec source.Spec, sid s
 	}
 	s := &a.slots
 	holder := slotHolder(ch, prov, sid)
+	names := []string{holder}
+	if sid == "" {
+		names = append(names, slotHolder(ch, prov, slotReturn))
+	}
+	returning := sid == "" && channel.Returning(ctx)
 	s.mu.Lock()
-	if wait := s.releasing[holder]; wait != nil {
+	for wait := s.releasingAny(names); wait != nil; wait = s.releasingAny(names) {
 		s.mu.Unlock()
 		select {
 		case <-wait:
@@ -112,6 +128,12 @@ func (a *Agent) openSlot(ctx context.Context, ch string, spec source.Spec, sid s
 			return spec, nil, errSlotUnavailable
 		}
 		s.mu.Lock()
+	}
+	if sid == "" {
+		if holder = s.pickHolder(names, returning); holder == "" {
+			s.mu.Unlock()
+			return spec, nil, channel.ErrNoConnection
+		}
 	}
 	h := s.held[holder]
 	if h != nil {
@@ -128,6 +150,9 @@ func (a *Agent) openSlot(ctx context.Context, ch string, spec source.Spec, sid s
 		nonce = a.lb.sess.SessionNonce(sid)
 	}
 	g, err := askSlot(ctx, ask, uplink.SlotRequest{Nonce: nonce, Holder: holder, Channel: ch, Provider: prov, URL: spec.URL})
+	if err != nil && returning {
+		return spec, nil, channel.ErrNoConnection // the playing source stays; no viewer is refused
+	}
 	if err != nil {
 		if errors.Is(err, uplink.ErrSlotFull) {
 			s.mu.Lock()
@@ -156,6 +181,37 @@ func (a *Agent) openSlot(ctx context.Context, ch string, spec source.Spec, sid s
 	s.mu.Unlock()
 	spec.URL = g.URL
 	return spec, a.slotRelease(holder, h, sid != ""), nil
+}
+
+// releasingAny is the release on its way of one of names (s.mu held).
+func (s *slotState) releasingAny(names []string) chan struct{} {
+	for _, name := range names {
+		if wait := s.releasing[name]; wait != nil {
+			return wait
+		}
+	}
+	return nil
+}
+
+// pickHolder is which of a channel's two holders a new session uses: one
+// held and free; else, for an ordinary session, one in use (by a session
+// that is just ending) or the first; for a returning one, one not held yet
+// ("": both are in use) (s.mu held).
+func (s *slotState) pickHolder(names []string, returning bool) string {
+	for _, name := range names {
+		if h := s.held[name]; h != nil && h.n == 0 {
+			return name
+		}
+	}
+	for _, name := range names {
+		if (s.held[name] == nil) == returning {
+			return name
+		}
+	}
+	if returning {
+		return ""
+	}
+	return names[0]
 }
 
 // slotAskFor is how long a slot request is tried again while Main does
@@ -191,7 +247,8 @@ func (h *heldSlot) use() {
 }
 
 // slotRelease ends one use of holder's slot; the last one gives it back
-// (now when stopped or a viewer's, else after the linger).
+// (now when stopped, a viewer's, or the channel reads the provider with its
+// other holder, else after the linger).
 func (a *Agent) slotRelease(holder string, h *heldSlot, viewer bool) func(stopped bool) {
 	var once sync.Once
 	return func(stopped bool) {
@@ -205,7 +262,7 @@ func (a *Agent) slotRelease(holder string, h *heldSlot, viewer bool) func(stoppe
 			if h.n--; h.n > 0 {
 				return
 			}
-			if stopped || viewer || h.ended {
+			if stopped || viewer || h.ended || s.otherInUse(holder) {
 				a.dropSlot(holder, h)
 				return
 			}
@@ -222,6 +279,17 @@ func (a *Agent) slotRelease(holder string, h *heldSlot, viewer bool) func(stoppe
 			})
 		})
 	}
+}
+
+// otherInUse tells whether the channel uses its other holder of the
+// provider (s.mu held).
+func (s *slotState) otherInUse(holder string) bool {
+	other, ok := strings.CutSuffix(holder, "/"+slotReturn)
+	if !ok {
+		other = holder + "/" + slotReturn
+	}
+	h := s.held[other]
+	return h != nil && h.n > 0
 }
 
 // dropSlot forgets holder's slot and gives it back to Main (s.mu held).
@@ -265,7 +333,8 @@ func (a *Agent) slotsChannelEnded(ch string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for holder, h := range s.held {
-		if c, rest, _ := strings.Cut(holder, "/"); c != ch || strings.Contains(rest, "/") {
+		c, rest, _ := strings.Cut(holder, "/")
+		if _, sid, viewer := strings.Cut(rest, "/"); c != ch || (viewer && sid != slotReturn) {
 			continue
 		}
 		if h.n == 0 {
