@@ -473,6 +473,31 @@ func TestBouquetCountsAutoCategories(t *testing.T) {
 	if out := r.call(r.getBouquet, "GET", "", int64(b.ID), nil, 200); out["movie_count"].(float64) != 1 || out["series_count"].(float64) != 0 {
 		t.Fatalf("counts %v", out)
 	}
+	// counted once while nothing changes, and again when something does
+	count := func(what string, want, runs int) {
+		t.Helper()
+		if out := r.call(r.getBouquet, "GET", "", int64(b.ID), nil, 200); int(out["movie_count"].(float64)) != want || r.autoTitles.runs != runs {
+			t.Fatalf("%s: %v movies, counted %d times, want %d and %d", what, out["movie_count"], r.autoTitles.runs, want, runs)
+		}
+	}
+	count("again", 1, 1)
+	hand, err := r.st.CreateCategory(r.ctx, "Hand "+r.tag, "vod", nil, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.SaveBouquet(r.ctx, b.ID, nil, nil, []int{cat, hand.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	count("another category in the bouquet", 1, 2)
+	second := r.id(`SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '2.mkv'`, r.tag)
+	if _, err := r.st.SetItemsCategory(r.ctx, []int64{second}, hand.ID); err != nil {
+		t.Fatal(err)
+	}
+	count("a title placed by hand", 2, 3)
+	r.exec(`UPDATE vod_items SET year = 1862 WHERE id = $1`, second)
+	r.vod.Invalidate()
+	count("a title in both counts once", 2, 4)
+	count("and stays", 2, 4)
 }
 
 // TestFilmFromProviderPage: a film added on its own from a provider's page

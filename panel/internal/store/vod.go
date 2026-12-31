@@ -203,7 +203,16 @@ func scanLibrary(row pgx.Row) (*Library, error) {
 }
 
 func (s *Store) ListLibraries(ctx context.Context) ([]Library, error) {
-	rows, err := s.pool.Query(ctx, libraryCols+` ORDER BY l.sort_order, l.name`)
+	return s.listLibraries(ctx, libraryCols)
+}
+
+// LibraryHeads are the libraries without their counters, which read every title and file.
+func (s *Store) LibraryHeads(ctx context.Context) ([]Library, error) {
+	return s.listLibraries(ctx, libraryHead)
+}
+
+func (s *Store) listLibraries(ctx context.Context, cols string) ([]Library, error) {
+	rows, err := s.pool.Query(ctx, cols+` ORDER BY l.sort_order, l.name`)
 	if err != nil {
 		return nil, err
 	}

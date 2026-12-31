@@ -31,6 +31,13 @@ func (s *Store) ItemCategoryAssignments(ctx context.Context) (map[int64]int, err
 	return out, rows.Err()
 }
 
+// ItemCategoryMark changes whenever an assignment does (ItemCategoryAssignments).
+func (s *Store) ItemCategoryMark(ctx context.Context) (string, error) {
+	var mark string
+	err := s.pool.QueryRow(ctx, `SELECT count(*) || ':' || COALESCE(sum(hashint8(item_id * 1000003 + category_id)), 0) FROM vod_item_categories`).Scan(&mark)
+	return mark, err
+}
+
 // LibraryCategoryGrants: movie / series categories included in the line's
 // bouquets. Their titles are visible to the line even when their library is
 // not in its bouquets (as whole channel categories are for channels).
