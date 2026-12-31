@@ -102,12 +102,12 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.pruneTokens(now)
-	country := e.viewerOf(lineID, addr, false).country
+	country, who := e.viewerOf(lineID, addr, false).country, viewerFor(ln, addr, int64(ch))
 	var targets []seed.Target
 	for _, sid := range t.Servers {
 		id := uint32(sid)
 		l, s := e.live[id], e.servers[id]
-		if sid <= 0 || !e.usable(id, now) || s.PlayURL == "" || l.rep.Protocol < remoteProtocol || overBandwidth(s, l.rep) || !e.reachable(id, country, now) {
+		if sid <= 0 || !e.usable(id, now) || s.PlayURL == "" || l.rep.Protocol < remoteProtocol || e.busyFor(id, who) || !e.reachable(id, country, now) {
 			continue
 		}
 		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: e.capacity(s), Viewers: e.viewersOn(id)})

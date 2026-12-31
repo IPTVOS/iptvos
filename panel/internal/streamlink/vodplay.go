@@ -69,7 +69,7 @@ func (e *Engine) vodPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 	if maxConn > 0 && (others >= maxConn || limited) {
 		return "", true, true, nil
 	}
-	country := e.viewerOf(lineID, addr, false).country
+	country, who := e.viewerOf(lineID, addr, false).country, viewerFor(ln, addr, int64(ch))
 	// the home node, the mirrors, then the other servers with a cache
 	order := append(homeOf(f), f.Mirrors...)
 	var rest []uint32
@@ -86,6 +86,9 @@ func (e *Engine) vodPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 			continue
 		}
 		if !e.reachable(id, country, now) { // only through proxies, and none can take the viewer (#191)
+			continue
+		}
+		if e.busyFor(id, who) { // its bandwidth limit is reached (#145)
 			continue
 		}
 		if !(l.rep.VOD.Cache || (f.Home != nil && id == *f.Home && l.rep.VOD.Library)) {

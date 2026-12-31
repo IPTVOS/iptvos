@@ -430,7 +430,7 @@ viewers follow them at once."):
 | **Play address** | "Where viewers are sent: https:// and the server's name (and port when it is not 443), without a path." (Main: section 3.) |
 | **Relay address (optional)** | "host:port where the other stream servers pull channels from this one. Empty: the play address's host and port." |
 | **Max viewers** | "New viewers are spread by free capacity. 0: no limit." |
-| **Max bandwidth** | Mbit/s. "While the server sends this much, it takes no new viewers. 0: no limit." |
+| **Max bandwidth** | Mbit/s. "While the server sends this much, it takes no new viewers. 0: no limit." This holds for channels, catch-up, movies and episodes; who already watches a title or catch-up there can still seek. |
 | **Network card speed** | Mbit/s. "Leave empty to use the speed the server detects. Above 95 % of it the dashboard warns; viewers are not limited by it." Below it the detected speed; **Ignore** drops a detected speed (no network bar, no warning), **Use detected** empties the field. |
 
 **Save** is active only when something changed; **Discard** takes the changes

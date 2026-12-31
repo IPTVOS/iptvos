@@ -1503,14 +1503,20 @@ func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint
 	// only the servers that carry the channel (its list, its plan), in the
 	// channel's order
 	chID := chanID(ch)
-	country := e.viewerOf(lineID, addr, false).country
+	country, who := e.viewerOf(lineID, addr, false).country, viewerFor(ln, addr, ch)
 	var targets []seed.Target
 	for _, id := range e.orders[chID] {
 		if (only != 0 && id != only) || !e.servable(id, chID, now) || !e.reachable(id, country, now) {
 			continue
 		}
 		l, s := e.live[id], e.servers[id]
-		if overBandwidth(s, l.rep) { // its bandwidth limit is reached (#145)
+		// its bandwidth limit is reached (#145); a catch-up viewer who seeks
+		// asks anew for each position
+		if len(archive) > 0 && archive[0] {
+			if e.busyFor(id, who) {
+				continue
+			}
+		} else if overBandwidth(s, l.rep) {
 			continue
 		}
 		viewers := l.rep.Viewers
