@@ -238,6 +238,18 @@ func TestSplitTitle(t *testing.T) {
 	r.call(r.splitTitle, "POST", "", de, nil, 409) // one language now
 }
 
+// TestSplitTitleCategory: a group that was imported into a category of
+// another name gives none by its name: the new title is in the original's.
+func TestSplitTitleCategory(t *testing.T) {
+	r := newVODRig(t)
+	r.list("DE | Films $T ; Quiet Valley (2018) ; http://one.example/movie/u/p/$T1.mkv", "EN | Films $T ; Quiet Valley (2018) ; http://one.example/movie/u/p/$T2.mkv")
+	r.importAll(map[string]any{"target_name": "Abroad " + r.tag, "target_type": "vod"}, "DE | Films $T")
+	item := r.id(`SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '1.mkv'`, r.tag)
+	r.exec(`INSERT INTO vod_files (rel_path, size, mtime, item_id, source_url, provider_id) VALUES ('', 0, 0, $1, 'http://one.example/movie/u/p/' || $2 || '2.mkv', $3)`, item, r.tag, r.provider.ID)
+	made := r.call(r.splitTitle, "POST", "", item, nil, 200)["item_ids"].([]any)
+	r.want("its category", r.q(`SELECT c.name FROM vod_item_categories ic JOIN categories c ON c.id = ic.category_id WHERE ic.item_id = $2 AND $1 <> ''`, int64(made[0].(float64))), "Abroad $T")
+}
+
 // TestTitlePageWithoutTMDB: a title is found by its own id and shown from the
 // library: a duplicate, one without a match, one without a TMDB key.
 func TestTitlePageWithoutTMDB(t *testing.T) {

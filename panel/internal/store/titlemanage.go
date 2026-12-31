@@ -430,6 +430,8 @@ func (s *Store) SplitTitle(ctx context.Context, itemID int64, key func(string) s
 			{`UPDATE playout_items p SET item_id = e.item_id FROM vod_episodes e WHERE e.id = p.episode_id AND p.item_id = $1 AND e.item_id = $2`, []any{itemID, to}},
 			{`INSERT INTO vod_item_categories (item_id, category_id) SELECT $1, id FROM categories WHERE name = $2 AND category_type = $3 AND auto_rule IS NULL
 				ON CONFLICT (item_id) DO NOTHING`, []any{to, group, catType}},
+			// its group went to a category of another name: the original's
+			{`INSERT INTO vod_item_categories (item_id, category_id) SELECT $1, category_id FROM vod_item_categories WHERE item_id = $2 ON CONFLICT (item_id) DO NOTHING`, []any{to, itemID}},
 		} {
 			if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
 				return nil, mapErr(err)
