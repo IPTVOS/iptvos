@@ -81,14 +81,17 @@ function Editor({ n, state }: { n: Newsletter | null; state: ListState }) {
   const save = async () => {
     const r = await api<Newsletter>(id ? 'PUT' : 'POST', id ? `/api/admin/newsletters/${id}` : '/api/admin/newsletters', f);
     setSaved(true); qc.invalidateQueries({ queryKey: ['newsletters'] });
-    if (!id) { setId(r.id); nav(`/newsletter/${r.id}`, { replace: true }); }
+    setId(r.id);
     return r.id;
   };
+  // A new one gets its own address when the action is through, not before: that opens another editor, and
+  // an error of the action would be shown in the one that is gone.
+  const settle = (nid: number) => { if (!n) nav(`/newsletter/${nid}`, { replace: true }); };
   const test = () => run(async () => {
     const nid = await save();
     const r = await api<{ ok: boolean; error?: string; to?: string }>('POST', `/api/admin/newsletters/${nid}/test`);
     if (!r.ok) throw new Error(r.error);
-    toast(t('admin.nl_test_sent', { to: r.to ?? '' }));
+    toast(t('admin.nl_test_sent', { to: r.to ?? '' })); settle(nid);
   });
   const send = () => run(async () => {
     const msg = t('admin.nl_send_confirm_own', { n: audience });
@@ -96,7 +99,7 @@ function Editor({ n, state }: { n: Newsletter | null; state: ListState }) {
     const nid = await save();
     await api('POST', `/api/admin/newsletters/${nid}/send`);
     qc.invalidateQueries({ queryKey: ['newsletters'] }); qc.invalidateQueries({ queryKey: ['newsletter', nid] });
-    toast(t('admin.nlx_sending'));
+    toast(t('admin.nlx_sending')); settle(nid);
   });
   const schedule = () => run(async () => {
     const nid = await save();
@@ -168,7 +171,7 @@ function Editor({ n, state }: { n: Newsletter | null; state: ListState }) {
                 <Button icon={<CalendarClock />} disabled={!ready || audience === 0 || !at} loading={busy} onClick={schedule}>{t('admin.nl_schedule')}</Button>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <Button icon={<Save />} loading={busy} disabled={!ready} onClick={() => run(async () => { await save(); toast(t('admin.saved')); })}>{t('admin.nl_save')}</Button>
+                <Button icon={<Save />} loading={busy} disabled={!ready} onClick={() => run(async () => { const nid = await save(); toast(t('admin.saved')); settle(nid); })}>{t('admin.nl_save')}</Button>
                 <Button icon={<Send />} loading={busy} disabled={!ready} onClick={test}>{t('admin.nlx_test_short')}</Button>
               </div>
               {id > 0 && <Button variant="ghost" className="w-full justify-center text-danger" icon={<Trash2 />} onClick={del}>{t('admin.nl_delete')}</Button>}
