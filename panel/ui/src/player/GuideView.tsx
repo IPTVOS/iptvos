@@ -5,6 +5,7 @@ import { useI18n } from '../lib/i18n';
 import { cn } from '../components/ui';
 import type { GuideProg, LiveStream, XC } from './api';
 import { ChannelLogo } from './LiveView';
+import { RelockButton } from './Dialogs';
 import { isAdult, type AdultLock } from './adult';
 
 const ROW = 56;          // px per channel row
@@ -89,11 +90,14 @@ export function GuideView({ xc, adult, onOpen }: { xc: XC; adult: AdultLock; onO
           <option value="all">{t('ui.all_channels')}</option>
           {(cats.data ?? []).map((c) => <option key={c.category_id} value={c.category_id}>{c.category_name}</option>)}
         </select>
+        <RelockButton adult={adult} className="order-last sm:order-none" onLock={() => { adult.relock(); setCat('all'); setDetail(null); }} />
         <span className="flex-1" />
         <span className="hidden text-sm font-medium text-text sm:inline">{day}</span>
-        <button type="button" onClick={() => setFrom((f) => f - 3 * 3600)} className="rounded-md p-1.5 text-text-2 hover:bg-surface-2" aria-label={t('ui.earlier')}><ChevronLeft className="size-4" /></button>
-        <button type="button" onClick={() => setFrom(halfHour(Date.now() / 1000) - 3600)} className="rounded-md px-2.5 py-1.5 text-sm font-medium text-primary hover:bg-primary-soft">{t('ui.now')}</button>
-        <button type="button" onClick={() => setFrom((f) => f + 3 * 3600)} className="rounded-md p-1.5 text-text-2 hover:bg-surface-2" aria-label={t('ui.later')}><ChevronRight className="size-4" /></button>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setFrom((f) => f - 3 * 3600)} className="rounded-md p-1.5 text-text-2 hover:bg-surface-2" aria-label={t('ui.earlier')}><ChevronLeft className="size-4" /></button>
+          <button type="button" onClick={() => setFrom(halfHour(Date.now() / 1000) - 3600)} className="rounded-md px-2.5 py-1.5 text-sm font-medium text-primary hover:bg-primary-soft">{t('ui.now')}</button>
+          <button type="button" onClick={() => setFrom((f) => f + 3 * 3600)} className="rounded-md p-1.5 text-text-2 hover:bg-surface-2" aria-label={t('ui.later')}><ChevronRight className="size-4" /></button>
+        </div>
       </div>
 
       <div ref={box} className="relative min-h-0 flex-1 overflow-auto" onScroll={(e) => setTop(e.currentTarget.scrollTop)}>

@@ -6,7 +6,7 @@ import { SearchInput, cn } from '../components/ui';
 import { prefs, type EPGEntry, type LiveStream, type XC } from './api';
 import { Video, type Source, type VideoHandle } from './Video';
 import { useShortcuts } from './shortcuts';
-import { PinDialog } from './Dialogs';
+import { PinDialog, RelockButton } from './Dialogs';
 import { adultCategories, isAdult, type AdultLock } from './adult';
 import type { GuideIntent } from './GuideView';
 
@@ -248,10 +248,13 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
       {/* channel list */}
       <div className="flex min-h-[50vh] w-full flex-col border-border bg-surface lg:min-h-0 lg:w-80 lg:shrink-0 lg:border-r">
         <div className="space-y-2 border-b border-border p-2">
-          <select value={cat} onChange={(e) => pickCat(e.target.value)} className="h-9 w-full rounded-md border border-border-strong bg-surface-2 px-2 text-sm text-text lg:hidden" aria-label={t('ui.category')}>
-            {specials.map((s) => <option key={s.id} value={s.id}>{s.label} ({s.count})</option>)}
-            {(cats.data ?? []).map((c) => <option key={c.category_id} value={c.category_id}>{locked && lockedCats.has(c.category_id) ? `🔒 ${c.category_name}` : `${c.category_name} (${counts.get(c.category_id) ?? 0})`}</option>)}
-          </select>
+          <div className="flex flex-wrap items-center gap-2 lg:hidden">
+            <select value={cat} onChange={(e) => pickCat(e.target.value)} className="h-9 min-w-40 flex-1 rounded-md border border-border-strong bg-surface-2 px-2 text-sm text-text" aria-label={t('ui.category')}>
+              {specials.map((s) => <option key={s.id} value={s.id}>{s.label} ({s.count})</option>)}
+              {(cats.data ?? []).map((c) => <option key={c.category_id} value={c.category_id}>{locked && lockedCats.has(c.category_id) ? `🔒 ${c.category_name}` : `${c.category_name} (${counts.get(c.category_id) ?? 0})`}</option>)}
+            </select>
+            <RelockButton adult={adult} onLock={relock} />
+          </div>
           <SearchInput value={q} onChange={setQ} placeholder={t('ui.search_channels')} className="w-full" />
         </div>
         {streams.isLoading && <p className="p-4 text-sm text-muted">{t('ui.loading')}</p>}
