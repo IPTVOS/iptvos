@@ -32,7 +32,7 @@ func (s *Store) AccountHealthOf(ctx context.Context, ids []int64) (map[int64]*Ac
 		  COALESCE((SELECT -sum(l.delta) FROM credit_log l WHERE l.account_id = a.id
 		     AND l.reason IN ('line_create', 'line_extend', 'line_package', 'line_refund', 'plan_fee') AND l.created_at > now() - interval '30 days'), 0),
 		  COALESCE((SELECT -sum(l.delta) FROM credit_log l WHERE l.account_id = a.id
-		     AND l.reason IN ('sale', 'transfer_out') AND l.created_at > now() - interval '30 days'), 0),
+		     AND l.reason IN ('sale', 'transfer_out') AND NOT `+takenBack+` AND l.created_at > now() - interval '30 days'), 0),
 		  (SELECT count(*) FROM users u WHERE u.owner_id = a.id AND u.status = 'active' AND (u.exp_date IS NULL OR u.exp_date > now())),
 		  (SELECT count(*) FROM users u WHERE u.owner_id = a.id),
 		  (SELECT count(*) FROM users u WHERE u.owner_id = a.id AND u.status = 'active' AND u.exp_date > now() AND u.exp_date < now() + interval '7 days'),
@@ -133,9 +133,9 @@ func (s *Store) SellerMarginOf(ctx context.Context, accountID int64) (*SellerMar
 		m.CostPerCredit = &c
 	}
 	err := s.pool.QueryRow(ctx, `
-		SELECT COALESCE(-sum(delta) FILTER (WHERE reason IN ('sale', 'transfer_out')), 0),
+		SELECT COALESCE(-sum(delta) FILTER (WHERE reason IN ('sale', 'transfer_out') AND NOT `+takenBack+`), 0),
 		       COALESCE(sum(value_cents) FILTER (WHERE reason IN ('sale', 'transfer_out')), 0),
 		       COALESCE(-sum(delta) FILTER (WHERE reason IN ('line_create', 'line_extend', 'line_package', 'line_refund')), 0)
-		  FROM credit_log WHERE account_id = $1 AND created_at > now() - interval '30 days'`, accountID).Scan(&m.Sold30, &m.Revenue30, &m.Used30)
+		  FROM credit_log l WHERE account_id = $1 AND created_at > now() - interval '30 days'`, accountID).Scan(&m.Sold30, &m.Revenue30, &m.Used30)
 	return m, err
 }

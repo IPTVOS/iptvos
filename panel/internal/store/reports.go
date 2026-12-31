@@ -33,7 +33,7 @@ func (s *Store) ResellerReports(ctx context.Context, scope []int64, from, to tim
 		SELECT a.id, a.username, a.role, COALESCE((SELECT g.name FROM reseller_groups g WHERE g.id = a.group_id), ''), a.parent_id, a.credits,
 		  COALESCE(SUM(l.delta) FILTER (WHERE l.delta > 0 AND l.reason IN ('topup', 'purchase', 'transfer_in')), 0),
 		  COALESCE(-SUM(l.delta) FILTER (WHERE l.reason IN ('line_create', 'line_extend', 'line_package', 'line_refund', 'plan_fee')), 0),
-		  COALESCE(-SUM(l.delta) FILTER (WHERE l.reason IN ('transfer_out', 'sale')), 0),
+		  COALESCE(-SUM(l.delta) FILTER (WHERE l.reason IN ('transfer_out', 'sale') AND NOT `+takenBack+`), 0),
 		  COUNT(l.id) FILTER (WHERE l.reason = 'line_create'),
 		  COUNT(l.id) FILTER (WHERE l.reason = 'line_extend'),
 		  (SELECT count(*) FROM users u WHERE u.owner_id = a.id AND u.status = 'active' AND (u.exp_date IS NULL OR u.exp_date > now())),
