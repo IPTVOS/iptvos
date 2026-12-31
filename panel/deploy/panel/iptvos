@@ -2143,7 +2143,7 @@ cmd_setup_token() {
 JOBS="$DATA/core/jobs"
 cmd_jobs() {
   need_root jobs
-  local f id job kind ch ver ed st
+  local f id job kind ch ver ed st beat
   while IFS= read -r f; do
     id="${f%.job}"
     case "$id" in ""|*[!A-Za-z0-9-]*) as_svc rm -f -- "$JOBS/queue/$f"; continue ;; esac
@@ -2154,6 +2154,10 @@ cmd_jobs() {
     ver="$(printf '%s\n' "$job" | sed -n 's/^version=//p' | head -1)"
     ed="$(printf '%s\n' "$job" | sed -n 's/^edition=//p' | head -1)"
     echo running | svc_put "$JOBS/$id.status"
+    # a sign of life while the job runs: the panel takes one without any for an
+    # hour (hostops, interruptedAfter) for interrupted, and a step may be silent
+    ( while sleep "${IPTVOS_JOB_BEAT:-300}" && kill -0 $$ 2>/dev/null; do as_svc touch -c -- "$JOBS/$id.status"; done ) </dev/null >/dev/null 2>&1 &
+    beat=$!
     st=0
     # shellcheck disable=SC2016 # expanded by the service user's shell
     (
@@ -2176,6 +2180,7 @@ cmd_jobs() {
         *) die "unknown job: $kind" ;;
       esac
     ) </dev/null 2>&1 | as_svc sh -c 'umask 022; cat > "$1"' sh "$JOBS/$id.log" || st=$?
+    kill "$beat" 2>/dev/null || true
     if [ "$st" = 0 ]; then st="done"; else st="failed"; fi
     echo "$st" | svc_put "$JOBS/$id.status"
   done < <(as_svc find "$JOBS/queue/" -maxdepth 1 -type f -name '*.job' -printf '%f\n' 2>/dev/null | sort)

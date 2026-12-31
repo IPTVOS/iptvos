@@ -269,6 +269,15 @@ job job-1
 rm -f $T/cp-fails
 job job-2
 [ "$st" = "done" ] && [ "$(version)" = 2.1.1 ] || bad "a job: $st: $(cat "$DATA/core/jobs/job-2.log")"
+
+# a job that is silent for long (a large dump, a long migration) shows that it lives
+installed; touch $T/bad-2.1.1; echo 5 > $T/migrating
+(export IPTVOS_JOB_BEAT=1; job job-3) & pid=$!
+for _ in $(seq 1 100); do [ "$(cat "$DATA/core/jobs/job-3.status" 2>/dev/null)" = running ] && grep -q "changes its database" "$DATA/core/jobs/job-3.log" 2>/dev/null && break; sleep 0.1; done
+touch -d '2 hours ago' "$DATA/core/jobs/job-3.status"; sleep 2.5
+[ "$(cat "$DATA/core/jobs/job-3.status")" = running ] && [ -n "$(find "$DATA/core/jobs/job-3.status" -mmin -1)" ] || bad "a silent job shows no sign of life: $(cat "$DATA/core/jobs/job-3.status"), $(date -r "$DATA/core/jobs/job-3.status")"
+wait $pid
+[ "$(cat "$DATA/core/jobs/job-3.status")" = "done" ] || bad "a silent job: $(cat "$DATA/core/jobs/job-3.status")"
 export SAME_HOST=0
 
 # ---- one update at a time; what killed runs left goes --------------------------------------
