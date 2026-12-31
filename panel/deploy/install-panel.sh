@@ -211,12 +211,18 @@ rel_get() (
 # before the database is still a first install.
 EXISTING=""
 [ -f "$APP/current/VERSION" ] && [ -x "$APP/current/bin/iptv-core" ] && [ -f "$DATA/db/PG_VERSION" ] && EXISTING="$(cat "$APP/current/VERSION")"
-# it keeps its release channel and its mirror unless told otherwise
+# what an earlier run was told stays unless told otherwise (its release
+# channel, its mirror), also one that did not reach its end
 kept() { { grep "^$1=" "$APP/.env" 2>/dev/null || true; } | head -1 | cut -d= -f2-; }
-if [ -n "$EXISTING" ]; then
-  [ -n "$CHANNEL" ] || CHANNEL="$(kept UPDATE_CHANNEL)"
-  [ -n "$BASE_URL" ] || BASE_URL="$(kept UPDATE_URL)"
+# a panel whose release is gone (an installer killed while it put it in place
+# once more): its settings and database are there, current names the version
+MISSING=""
+if [ -L "$APP/current" ] && [ ! -x "$APP/current/bin/iptv-core" ] && [ -n "$(kept ADMIN_TOKEN)" ] && [ -f "$DATA/db/PG_VERSION" ]; then
+  MISSING="$(basename "$(readlink "$APP/current")")"; MISSING="${MISSING%.previous}"
+  if valid_version "${MISSING%+modules}"; then EXISTING="${MISSING%+modules}"; else MISSING=""; fi
 fi
+[ -n "$CHANNEL" ] || CHANNEL="$(kept UPDATE_CHANNEL)"
+[ -n "$BASE_URL" ] || BASE_URL="$(kept UPDATE_URL)"
 [ -n "$BASE_URL" ] || BASE_URL="$DEFAULT_BASE"
 # dev (K-247, #195): our development channel, for our own test servers
 [ -z "$CHANNEL" ] || [[ "$CHANNEL" =~ ^(stable|beta|dev)$ ]] || die "--channel: stable, beta or dev"
@@ -321,7 +327,7 @@ preflight() {
   for p in 80 443; do
     if port_used "$p" && ! ours iptvos-web; then fail ports "port $p is in use by another program (the panel needs 80 and 443)"; fi
   done
-  if [ ! -x "$APP/current/bin/iptv-core" ]; then
+  if [ -z "$EXISTING" ] && [ ! -x "$APP/current/bin/iptv-core" ]; then
     for p in 8444 8445; do
       if port_used "$p"; then fail ports "port $p is in use by another program (streaming needs 8444 and 8445)"; fi
     done
@@ -332,8 +338,13 @@ preflight() {
   if [ -f "$APP/docker-compose.yml" ] && [ ! -L "$APP/current" ]; then
     fail existing "this server runs a Docker-based IPTV OS – install on a fresh server"
   fi
-  if [ -L "$APP/current" ] && [ ! -x "$APP/current/bin/iptv-core" ]; then
+  if [ -n "$MISSING" ]; then warn "the program files of IPTV OS $EXISTING are missing ($APP/current): they are installed again, the panel's data stays"
+  elif [ -L "$APP/current" ] && [ ! -x "$APP/current/bin/iptv-core" ]; then
     fail existing "$APP holds a streaming server (edge), not a panel – install on a fresh server"
+  fi
+  # (DB_APP: the host command set up the panel's role in its database)
+  if [ "$(kept DB_APP)" = 1 ] && [ ! -f "$DATA/db/PG_VERSION" ]; then
+    fail existing "a panel is installed here, but its database is not in $DATA/db – is its disk mounted? Mount it, then run the installer again. Only if the database is lost for good: move $APP/.env away, and the installer sets up a new panel (--restore brings a backup back)"
   fi
   [ "$FAILED" = 0 ] || die "the server does not meet the requirements above"
 }
@@ -341,7 +352,7 @@ preflight
 
 ADDR="$(detect_address || true)"
 AUTO_HOST=""
-if [ -z "$EXISTING$RESTORE$IP$DOMAIN" ] && { [ ! -s "$APP/.env" ] || [ ! -f "$DATA/db/PG_VERSION" ]; }; then
+if [ -z "$EXISTING$RESTORE$IP$DOMAIN$(kept ENGINE_LINK_HOST)$(kept DOMAIN)" ] && { [ ! -s "$APP/.env" ] || [ ! -f "$DATA/db/PG_VERSION" ]; }; then
   [ -n "$ADDR" ] || die "No usable server address found. Check networking or supply --ip with this server's reachable address."
   AUTO_HOST="$ADDR"
   say "Streaming address: $AUTO_HOST (detected locally). Behind NAT, check reachability before adding load balancers."
@@ -453,6 +464,7 @@ if [ -n "$PACKAGE" ]; then
   cp "$PACKAGE" "$TMP/"
   cp "$PKGDIR/SHA256SUMS" "$PKGDIR/SHA256SUMS.sig" "$TMP/" 2>/dev/null || die "SHA256SUMS and SHA256SUMS.sig must lie next to $PACKAGE"
 else
+  if [ -n "$MISSING" ] && [ -z "$VERSION" ]; then VERSION="$EXISTING"; fi
   if [ -z "$VERSION" ]; then
     rc=0; VERSION="$(channel_version "${CHANNEL:-stable}")" || rc=$?
     if [ "$rc" = 4 ] && [ -z "$CHANNEL" ]; then
@@ -481,6 +493,10 @@ SRC="$(find "$TMP/x" -maxdepth 2 -name VERSION -printf '%h\n' | head -1)"
 NEW="$(cat "$SRC/VERSION")"
 valid_version "$NEW" || die "invalid version in $PKG"
 [ "$(cat "$SRC/ARCH" 2>/dev/null)" = "$ARCH" ] || die "$PKG is not built for this server ($ARCH)"
+
+if [ -n "$MISSING" ] && [ "$NEW" != "$EXISTING" ]; then
+  die "the program files of IPTV OS $EXISTING are missing: install IPTV OS $EXISTING first (without --package and --version), then update"
+fi
 
 # the package with modules stays unless a package is given
 KEEP_MODULES=0
@@ -512,8 +528,18 @@ if [ "$KEEP_MODULES" = 1 ]; then
   say "The package with modules of $NEW stays as it is (sudo iptvos update --open installs the open one)"
 else
   REL="$APP/releases/$NEW"
-  rm -rf "$REL.new" && cp -a "$SRC" "$REL.new" && rm -rf "$REL" && mv "$REL.new" "$REL"
-  ln -sfn "$REL" "$APP/current.new" && mv -T "$APP/current.new" "$APP/current"
+  # (which package ran: what the host command told the panel)
+  [ -z "$MISSING" ] || [ "$(cat "$SRC/EDITION" 2>/dev/null || true)" = modules ] || ! runuser -u iptvos -- grep -qsF '"edition":"modules"' "$DATA/core/agent.json" ||
+    warn "the open package is installed; the one with modules comes back with: sudo iptvos update --modules"
+  point_to() { ln -sfn "$1" "$APP/current.new" && mv -T "$APP/current.new" "$APP/current"; }
+  rm -rf "$REL.new" && cp -a "$SRC" "$REL.new"
+  # current names a whole release at every moment: a copy of the running one while its folder is replaced
+  if [ -d "$REL" ] && [ "$(readlink -f "$APP/current")" = "$(readlink -f "$REL")" ]; then
+    rm -rf "$REL.previous" && cp -al "$REL" "$REL.previous"
+    point_to "$REL.previous"
+  fi
+  rm -rf "$REL" && mv "$REL.new" "$REL"
+  point_to "$REL"
 fi
 install -m 0755 "$REL/iptvos" /usr/local/bin/iptvos.new && mv -f /usr/local/bin/iptvos.new /usr/local/bin/iptvos
 
@@ -546,6 +572,14 @@ set_env DEFAULT_LANG en 1
 set_env TIMEZONE "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)" 1
 set_env UPDATE_URL "$BASE_URL"
 set_env UPDATE_CHANNEL "$CHANNEL"
+# the stream engine's address without a domain (with one it is the domain's, unless --ip says otherwise)
+# (on an installed panel `iptvos engine on` sets it below: the panel restarts for it)
+[ -z "$IP$AUTO_HOST" ] || [ "$FRESH" = 0 ] || set_env ENGINE_LINK_HOST "${IP:-$AUTO_HOST}"
+if [ -n "$DOMAIN" ]; then
+  set_env DOMAIN "$DOMAIN"; set_env PUBLIC_URL "https://$DOMAIN"
+  [ -z "$EMAIL" ] || set_env ACME_EMAIL "$EMAIL"
+fi
+set_env DOMAIN "" 1; set_env PUBLIC_URL "" 1
 # the load balancers get the release from this server: its files stay here
 iptvos release-keep "$NEW" "$TMP"
 # with a release token the host reads the channel for the panel (it cannot
@@ -559,14 +593,6 @@ RED=$(( MEM_MB / 20 )); [ "$RED" -gt 2048 ] && RED=2048; [ "$RED" -lt 256 ] && R
 set_env PG_SHARED_BUFFERS "${SB}MB"
 set_env PG_CACHE_SIZE "${CACHE}MB"
 set_env REDIS_MAXMEMORY "${RED}mb"
-if [ -n "$DOMAIN" ]; then
-  set_env DOMAIN "$DOMAIN"; set_env PUBLIC_URL "https://$DOMAIN"
-  [ -z "$EMAIL" ] || set_env ACME_EMAIL "$EMAIL"
-fi
-set_env DOMAIN "" 1; set_env PUBLIC_URL "" 1
-# the stream engine's address without a domain (with one it is the domain's, unless --ip says otherwise)
-# (on an installed panel `iptvos engine on` sets it below: the panel restarts for it)
-[ -z "$IP$AUTO_HOST" ] || [ "$FRESH" = 0 ] || set_env ENGINE_LINK_HOST "${IP:-$AUTO_HOST}"
 
 # ---- database ------------------------------------------------------------------------------
 iptvos render
@@ -575,11 +601,20 @@ if [ ! -f "$DATA/db/PG_VERSION" ]; then
   PWF="$(mktemp)"; chmod 600 "$PWF"
   grep '^POSTGRES_PASSWORD=' "$ENV" | cut -d= -f2- > "$PWF"
   chown postgres "$PWF"
+  # in a folder of its own, renamed when it is whole: one that was cut off is
+  # never taken for a database (not possible when db is a disk of its own)
+  NEWDB="$DATA/db.new"
+  if [ -L "$DATA/db" ] || mountpoint -q "$DATA/db"; then NEWDB="$DATA/db"
+  else
+    [ -z "$(ls -A "$DATA/db")" ] || die "$DATA/db is not empty and holds no database: move its files away, then run the installer again"
+    rm -rf "$NEWDB" && install -d -m 700 -o postgres -g postgres "$NEWDB"
+  fi
   # superuser "iptv": socket logins trusted (the socket is for root and
   # postgres only, iptvos-db.service), TCP needs the password
-  runuser -u postgres -- "$PGBIN/initdb" -D "$DATA/db" -U iptv --pwfile="$PWF" --auth-host=scram-sha-256 --auth-local=trust \
+  runuser -u postgres -- "$PGBIN/initdb" -D "$NEWDB" -U iptv --pwfile="$PWF" --auth-host=scram-sha-256 --auth-local=trust \
     -E UTF8 --locale=C.UTF-8 >/dev/null
   rm -f "$PWF"
+  [ "$NEWDB" = "$DATA/db" ] || mv -T "$NEWDB" "$DATA/db"
   systemctl enable -q --now iptvos-db
   for _ in $(seq 1 30); do runuser -u postgres -- "$PGBIN/pg_isready" -q -h /run/iptvos-db && break; sleep 1; done
 else

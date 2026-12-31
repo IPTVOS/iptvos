@@ -169,7 +169,9 @@ Datenbank und die Geheimnisse, richtet die Dienste neu ein und installiert die
 neueste Version des Kanals (oder dieselbe Version noch einmal). Der
 Update-Kanal, ein mit `--base-url` gesetzter Spiegelserver und ein Paket mit Modulen
 bleiben, wie sie sind. Eine Installation, die mittendrin abgebrochen ist, wird
-so zu Ende geführt. Das Setup-Token zeigt er nur dann noch einmal an, wenn noch
+so zu Ende geführt; was du beim ersten Mal angegeben hast, zum Beispiel `--ip`
+oder `--channel`, gilt weiter. Fehlt die Datenbank eines installierten Panels, etwa
+weil ihre Festplatte nicht eingehängt ist, ändert der Installer nichts und sagt es. Das Setup-Token zeigt er nur dann noch einmal an, wenn noch
 niemand das Inhaber-Konto angelegt hat.
 
 ---

@@ -162,7 +162,10 @@ You can run the same command again at any time. It keeps the data, the database
 and the secrets, sets up the services again and installs the channel's newest
 version (or the same version again). The update channel, a mirror set with
 `--base-url` and a package with modules stay as they are. An installation that
-stopped halfway is finished this way. The setup token is shown again only while
+stopped halfway is finished this way; what you gave the first time, for example
+`--ip` or `--channel`, still counts. If the database of an installed panel is
+missing, for example because its disk is not mounted, the installer changes nothing
+and says so. The setup token is shown again only while
 nobody has created the owner account.
 
 ---
