@@ -281,6 +281,7 @@ export function PlayoutEditPage() {
         if (!name.trim()) { setError(t('admin.playout_name_required')); return; }
         if (!items.length) { setError(t('admin.playout_items_required')); return; }
         const r = await save.mutateAsync({ create: { name: name.trim(), logo_url: logo, category_ids: catIds, bouquet_ids: bqIds, items, server_ids: serverIds } });
+        setDirtyItems(false); // the page stays, with the channel as saved
         toast(t('admin.playout_created'));
         nav(`/playout/${r.stream_id}`, { replace: true });
       } else {
@@ -306,7 +307,7 @@ export function PlayoutEditPage() {
         </div>} />
       {error && <Alert tone="danger" className="mb-4">{error}</Alert>}
 
-      <div className="grid gap-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
           <Card>
             <CardHeader icon={<ListVideo />} title={t('admin.playout_programme')}
@@ -455,7 +456,7 @@ export function PlayoutEditPage() {
               <ul className="divide-y divide-border">
                 {detail.data.schedule.slice(0, 15).map((s, i) => (
                   <li key={s.start} className={cn('flex gap-3 px-4 py-1.5 text-[13px]', i === 0 && 'bg-primary-soft')}>
-                    <span className={cn('w-11 shrink-0 tabular', i === 0 ? 'font-semibold text-primary' : 'text-muted')}>{time(s.start)}</span>
+                    <span className={cn('min-w-11 shrink-0 whitespace-nowrap tabular', i === 0 ? 'font-semibold text-primary' : 'text-muted')}>{time(s.start)}</span>
                     <span className="min-w-0 flex-1 truncate text-text-2">{slotTitle(s)}</span>
                   </li>
                 ))}
