@@ -6,7 +6,7 @@ import { BrandMark } from '../components/BrandMark';
 import { useBrand, useBrandTitle } from '../lib/brand';
 import { Menu, cn, useToast } from '../components/ui';
 import { XC, currentSession, pullResume, saveAccount, setSession, type Account, type UserInfo } from './api';
-import { Login, Refused, signIn } from './Login';
+import { Login, Refused, panelSays, signIn } from './Login';
 import { useAdultLock } from './adult';
 import { LiveView } from './LiveView';
 import { GuideView, type GuideIntent } from './GuideView';
@@ -18,21 +18,21 @@ type View = 'live' | 'guide' | 'movie' | 'series';
 
 export function PlayerApp() {
   useBrandTitle('Player', useBrand());
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [acc, setAcc] = useState<Account | null>(null);
   const [info, setInfo] = useState<UserInfo | null>(null);
   const [booting, setBooting] = useState(true);
-  const [bootError, setBootError] = useState('');
+  const [bootError, setBootError] = useState<{ key: string; text?: string } | null>(null);
   const qc = useQueryClient();
 
   // Restore the remembered session.
   useEffect(() => {
     const s = currentSession();
     if (!s) { setBooting(false); return; }
-    signIn(s).then((i) => { setAcc(s); setInfo(i); }, (e: unknown) => {
+    signIn(s, lang).then((i) => { setAcc(s); setInfo(i); }, (e: unknown) => {
       // only the panel's own no ends the remembered session, not an outage
       if (e instanceof Refused) setSession(null, false);
-      setBootError(e instanceof Refused ? 'ui.session_expired' : 'error.panel_unreachable'); // the texts may not be here yet
+      setBootError(e instanceof Refused ? { key: 'ui.session_expired' } : { text: panelSays(e), key: 'error.panel_unreachable' }); // the texts may not be here yet
     }).finally(() => setBooting(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -47,7 +47,7 @@ export function PlayerApp() {
   const logout = () => { setSession(null, false); qc.clear(); setAcc(null); setInfo(null); };
 
   if (booting) return <div className="flex h-full items-center justify-center bg-bg"><span className="size-8 animate-spin rounded-full border-2 border-border border-t-primary" /></div>;
-  if (!acc || !info) return <Login onLogin={login} error={bootError && t(bootError)} />;
+  if (!acc || !info) return <Login onLogin={login} error={bootError ? bootError.text || t(bootError.key) : ''} />;
   return <Shell acc={acc} info={info} onLogout={logout} />;
 }
 

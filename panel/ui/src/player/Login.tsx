@@ -3,20 +3,23 @@ import { ChevronDown, LogIn, X } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { BrandMark } from '../components/BrandMark';
 import { Alert, Button, Field, Input, cn } from '../components/ui';
-import { XC, accountKey, forgetAccount, savedAccounts, type Account, type UserInfo } from './api';
+import { PanelError, XC, accountKey, forgetAccount, savedAccounts, type Account, type UserInfo } from './api';
 import { LanguageMenu } from '../components/LanguageMenu';
 
 /** The panel answered and does not let the line in (an outage is no answer). */
 export class Refused extends Error {}
 
-export async function signIn(acc: Account): Promise<UserInfo> {
-  const r = await new XC(acc).login();
+/** Why a sign-in failed, when the panel says so itself (address blocked, too many requests …): '' = it was not reached. */
+export const panelSays = (e: unknown) => (e instanceof PanelError && (e.status === 403 || e.status === 429) ? e.text : '');
+
+export async function signIn(acc: Account, lang: string): Promise<UserInfo> {
+  const r = await new XC(acc).login(lang);
   if (!r.user_info || r.user_info.auth !== 1) throw new Refused(r.user_info?.message);
   return { ...r.user_info, playlist_url_style: r.server_info?.playlist_url_style };
 }
 
 export function Login({ onLogin, error: initialError }: { onLogin: (a: Account, info: UserInfo, remember: boolean) => void; error?: string }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [saved, setSaved] = useState(savedAccounts);
   const [server, setServer] = useState(location.origin);
   const [username, setUsername] = useState('');
@@ -31,10 +34,10 @@ export function Login({ onLogin, error: initialError }: { onLogin: (a: Account, 
     setBusy(accountKey(acc));
     setError('');
     try {
-      const info = await signIn(acc);
+      const info = await signIn(acc, lang);
       onLogin(acc, info, rem);
     } catch (e) {
-      setError(e instanceof Refused ? e.message || t('ui.login_failed') : t('error.panel_unreachable'));
+      setError(e instanceof Refused ? e.message || t('ui.login_failed') : panelSays(e) || t('error.panel_unreachable'));
     } finally {
       setBusy(null);
     }

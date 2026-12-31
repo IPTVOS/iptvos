@@ -34,6 +34,11 @@ export interface EPGEntry { title: string; description: string; start_timestamp:
 
 const enc = encodeURIComponent;
 
+/** An answer of the panel that is no success; text is its own words. */
+export class PanelError extends Error {
+  constructor(readonly status: number, readonly text = '') { super(`HTTP ${status}`); }
+}
+
 export class XC {
   constructor(readonly acc: Account) {}
 
@@ -43,11 +48,11 @@ export class XC {
 
   async call<T>(action = '', extra = ''): Promise<T> {
     const r = await fetch(`${this.acc.server}/player_api.php?${this.q()}${action ? `&action=${action}` : ''}${extra}`);
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    if (!r.ok) throw new PanelError(r.status, r.headers.get('Content-Type')?.startsWith('text/plain') ? (await r.text()).trim() : '');
     return r.json();
   }
 
-  login = () => this.call<{ user_info: UserInfo; server_info?: { playlist_url_style?: UserInfo['playlist_url_style'] } }>();
+  login = (lang = '') => this.call<{ user_info: UserInfo; server_info?: { playlist_url_style?: UserInfo['playlist_url_style'] } }>('', lang ? `&lang=${lang}` : '');
   liveCategories = () => this.call<Category[]>('get_live_categories');
   live = () => this.call<LiveStream[]>('get_live_streams');
   vodCategories = () => this.call<Category[]>('get_vod_categories');
