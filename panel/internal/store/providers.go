@@ -381,18 +381,45 @@ func (s *Store) SaveProviderSnapshot(ctx context.Context, id int64, entries []Sn
 
 // ShortList is how many of the links a provider listed before are still in
 // its playlist (by URL, or by stream under another address).
-type ShortList struct{ Known, Listed int }
+type ShortList struct {
+	Known, Listed int
+	Missing       map[int64]bool // the links (their rows) a Short playlist did not have
+}
 
 // Short: the playlist lists less than half of them. One such download does
 // not say that the others are gone: the provider may have sent a part.
 func (l ShortList) Short() bool { return l.Listed*2 < l.Known }
 
+// confirm says which of the missing links count as gone: all of them; when
+// this playlist or the one before (before: its Missing) is Short, only those
+// neither has – two half lists may each be another half. The ones of a Short
+// playlist are kept in Missing for the next download.
+func (l *ShortList) confirm(missing []int64, before map[int64]bool) []int64 {
+	short := l.Short()
+	if !short && before == nil {
+		return missing
+	}
+	if short {
+		l.Missing = make(map[int64]bool, len(missing))
+	}
+	var out []int64
+	for _, id := range missing {
+		if short {
+			l.Missing[id] = true
+		}
+		if before[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // MarkMissingSources flags the provider's channels whose source URL is not
 // among the playlist's URLs (source_missing_at, kept from the first time)
 // and clears the flag of those that are back. It returns the channels newly
-// flagged by this call: none for a playlist that is Short, unless the one
-// before was, too (again).
-func (s *Store) MarkMissingSources(ctx context.Context, providerID int64, urls []string, again bool) ([]StreamRef, ShortList, error) {
+// flagged by this call: around a playlist that is Short only those two
+// downloads in a row did not have (before: the ShortList.Missing of the last one).
+func (s *Store) MarkMissingSources(ctx context.Context, providerID int64, urls []string, before map[int64]bool) ([]StreamRef, ShortList, error) {
 	var list ShortList
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -406,19 +433,28 @@ func (s *Store) MarkMissingSources(ctx context.Context, providerID int64, urls [
 			have[k] = true
 		}
 	}
-	known, err := tx.Query(ctx, `SELECT source_url FROM streams WHERE provider_id = $1 AND source_missing_at IS NULL`, providerID)
+	known, err := tx.Query(ctx, `SELECT id, source_url FROM streams WHERE provider_id = $1 AND source_missing_at IS NULL`, providerID)
 	if err != nil {
 		return nil, list, err
 	}
+	exact := make(map[string]bool, len(urls))
+	for _, u := range urls {
+		exact[u] = true
+	}
+	var ids []int64 // not listed under their URL
 	for known.Next() {
+		var id int64
 		var u string
-		if err := known.Scan(&u); err != nil {
+		if err := known.Scan(&id, &u); err != nil {
 			known.Close()
 			return nil, list, err
 		}
 		list.Known++
 		if have[u] || have[sourceKey(u)] {
 			list.Listed++
+		}
+		if !exact[u] {
+			ids = append(ids, id)
 		}
 	}
 	known.Close()
@@ -429,12 +465,10 @@ func (s *Store) MarkMissingSources(ctx context.Context, providerID int64, urls [
 		WHERE provider_id = $1 AND source_missing_at IS NOT NULL AND source_url = ANY($2)`, providerID, urls); err != nil {
 		return nil, list, err
 	}
-	if list.Short() && !again {
-		return nil, list, tx.Commit(ctx)
-	}
+	ids = list.confirm(ids, before)
 	rows, err := tx.Query(ctx, `UPDATE streams SET source_missing_at = now()
-		WHERE provider_id = $1 AND source_missing_at IS NULL AND NOT (source_url = ANY($2))
-		RETURNING id, name, stream_slug`, providerID, urls)
+		WHERE provider_id = $1 AND source_missing_at IS NULL AND id = ANY($2)
+		RETURNING id, name, stream_slug`, providerID, ids)
 	if err != nil {
 		return nil, list, err
 	}

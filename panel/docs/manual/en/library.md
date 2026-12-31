@@ -393,7 +393,8 @@ from**. Each has a play button. For a link the menu has:
   changed address shows **Edited by hand**: downloads and imports of the playlist
   no longer update it. On another host it also no longer belongs to the provider.
 - **Use the playlist's link**: for a link edited by hand. It gets the address it
-  has in the playlist and follows the playlist again.
+  has in the playlist and follows the playlist again. **User agent** and
+  **Referer** become the playlist's, too.
 - **Remove link…**: when the title has another link or file.
 
 **Plays from** names the servers. **Servers…** changes them for all links of the
@@ -428,15 +429,20 @@ After every download of a playlist the panel compares the links of its provider
 with it:
 
 - **New host or new credentials**: the links get the new address by themselves.
-  The titles keep their metadata, category and servers. If the provider has given
-  the number of a movie to another one, the old title is **No longer listed**.
-  Links you edited and links you added by hand stay as they are.
+  The titles keep their metadata, category and servers. Links you edited and
+  links you added by hand stay as they are.
+- **The address of a movie or episode now belongs to another one**: the panel
+  sees it by the name in the playlist. The old title is **No longer listed**, and
+  the next import adds the new one as a title of its own. The address of the old
+  title leads to the new movie until you edit its link or delete it. Other
+  quality or language tags in the name ("4K", "DE -") change nothing.
 - **No longer in the playlist**: the title is marked **No longer listed** and may
   stop playing. Nothing is deleted. The mark goes away when the provider lists
   it again. The tab **No longer listed** shows all of them, e.g. to delete them.
 - **An empty or much shorter playlist**: a playlist without entries counts as a
   failed download, and nothing changes. If less than half of the known links are
-  in it, the others are marked only when the next download shows the same.
+  in it, the others are marked only when they are missing from the next download
+  as well.
 - **Provider switched off**: its links do not play. The title shows **Provider
   off** and its page names the provider.
 - **New movies and episodes** come with the next import of the playlist, not by

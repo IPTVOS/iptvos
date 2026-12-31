@@ -405,6 +405,22 @@ func (h *Handler) mergedFilm(ctx context.Context, u *store.User, itemID int64) i
 	return itemID
 }
 
+// ReportedFilm is what a line means with the id of a film (requests kinds):
+// the library title, also by the id of a copy merged into it or of the VOD
+// stream it was, or a VOD stream of the channel list.
+func (h *Handler) ReportedFilm(ctx context.Context, u *store.User, id int64) (kind string, target int64) {
+	if id > movieOffset {
+		return "movie", h.mergedFilm(ctx, u, id-movieOffset)
+	}
+	if item, episode, ok := h.movedStream(ctx, u, id); ok {
+		if episode > 0 {
+			return "episode", episode
+		}
+		return "movie", item
+	}
+	return "channel", id
+}
+
 func (h *Handler) libraryVODInfo(w http.ResponseWriter, r *http.Request, u *store.User, id int64) {
 	it, v, ok := h.findLibraryItem(r.Context(), u, "movie", h.mergedFilm(r.Context(), u, id-movieOffset))
 	if !ok {

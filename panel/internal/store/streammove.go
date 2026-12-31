@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -111,24 +112,76 @@ func (s *Store) StreamMoveBlocks(ctx context.Context) (inBouquet, backups map[in
 	return inBouquet, backups, rows.Err()
 }
 
-// LibraryMovieURLs maps the URLs of remote movie files to their title: a VOD
-// stream whose film is in the library already joins that title instead of
-// becoming a second one.
-func (s *Store) LibraryMovieURLs(ctx context.Context) (map[string]int64, error) {
-	rows, err := s.pool.Query(ctx, `SELECT u, min(f.item_id) FROM vod_files f JOIN vod_items i ON i.id = f.item_id, unnest(ARRAY[f.source_url, f.playlist_url]) u
-		WHERE u <> '' AND i.kind = 'movie' GROUP BY u`)
+// LibraryLinks are the URLs of the library's films and episodes.
+type LibraryLinks map[string][]libraryLink
+
+type libraryLink struct {
+	item    int64
+	episode bool
+	// set for a link the title may no longer have: the playlist gave its URL to
+	// another film (SyncProviderFiles), or it was edited by hand
+	was *providerFile
+}
+
+// has: the title still has the entry's URL as this film or episode, it is not
+// another one's by now.
+func (f libraryLink) has(e *ImportEntry) bool {
+	return f.was == nil || f.was.name == e.Name || f.was.likeness(e, f.was.name) == sameTitle
+}
+
+// Film is the title that has a playlist entry's URL as this film (the oldest one).
+func (l LibraryLinks) Film(e *ImportEntry) (int64, bool) {
+	var item int64
+	for _, f := range l[e.URL] {
+		if f.episode || !f.has(e) {
+			continue
+		}
+		if item == 0 || f.item < item {
+			item = f.item
+		}
+	}
+	return item, item > 0
+}
+
+// Has says whether the library has a playlist entry as a film or an episode.
+func (l LibraryLinks) Has(e *ImportEntry) bool {
+	return slices.ContainsFunc(l[e.URL], func(f libraryLink) bool { return f.has(e) })
+}
+
+// LibraryLinks are the URLs of remote files with their titles: a VOD stream
+// whose film is in the library already joins that title instead of becoming
+// a second one, and an import adds neither films nor episodes again.
+func (s *Store) LibraryLinks(ctx context.Context) (LibraryLinks, error) {
+	return libraryLinks(ctx, s.pool)
+}
+
+func libraryLinks(ctx context.Context, db interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}) (LibraryLinks, error) {
+	rows, err := db.Query(ctx, `SELECT u, item_id, episode_id IS NOT NULL, CASE WHEN was THEN source_name ELSE '' END, CASE WHEN was THEN title ELSE '' END,
+			CASE WHEN was THEN original_title ELSE '' END, CASE WHEN was THEN COALESCE(year, 0) ELSE 0 END,
+			CASE WHEN was THEN COALESCE(episode_id, 0) ELSE 0 END, CASE WHEN was THEN COALESCE((SELECT season FROM vod_episodes e WHERE e.id = episode_id), 0) ELSE 0 END,
+			CASE WHEN was THEN COALESCE((SELECT episode FROM vod_episodes e WHERE e.id = episode_id), 0) ELSE 0 END
+		FROM (SELECT u, f.item_id, f.episode_id, f.source_name, i.title, i.original_title, i.year, f.source_name <> '' AND (f.source_missing_at IS NOT NULL OR u <> f.source_url) AS was
+			FROM vod_files f JOIN vod_items i ON i.id = f.item_id, unnest(ARRAY[f.source_url, f.playlist_url]) u
+			WHERE f.root_id IS NULL AND u <> '') x`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]int64{}
+	out := LibraryLinks{}
+	var was providerFile
 	for rows.Next() {
 		var u string
-		var id int64
-		if err := rows.Scan(&u, &id); err != nil {
+		var l libraryLink
+		if err := rows.Scan(&u, &l.item, &l.episode, &was.name, &was.title, &was.original, &was.year, &was.episode, &was.season, &was.num); err != nil {
 			return nil, err
 		}
-		out[u] = id
+		if was.name != "" {
+			w := was
+			l.was = &w
+		}
+		out[u] = append(out[u], l)
 	}
 	return out, rows.Err()
 }

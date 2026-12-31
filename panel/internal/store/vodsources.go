@@ -1,17 +1,15 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/text/unicode/norm"
-
-	"github.com/IPTVOS/iptvos/panel/internal/vodparse"
 )
 
 // A provider that changes its host or the line's credentials changes every
@@ -73,40 +71,6 @@ func urlHost(raw string) string {
 	return strings.ToLower(u.Host)
 }
 
-// entryIdentity is the film or episode a playlist name stands for, compared
-// without language tag, case and accents: title, year and episode.
-type entryIdentity struct {
-	title           string
-	year            int
-	season, episode int
-}
-
-func identityOf(name string, episode bool) entryIdentity {
-	if episode {
-		if ep, ok := vodparse.EpisodeName(name); ok {
-			return entryIdentity{matchTitle(ep.Show), ep.Year, ep.Season, ep.Episode}
-		}
-	}
-	t, y := vodparse.MovieName(name)
-	return entryIdentity{title: matchTitle(t), year: y}
-}
-
-func (a entryIdentity) same(b entryIdentity) bool {
-	return a.title == b.title && a.title != "" && (a.year == b.year || a.year == 0 || b.year == 0) && a.season == b.season && a.episode == b.episode
-}
-
-// matchTitle is a title in every script without case, accents and punctuation.
-func matchTitle(t string) string {
-	t = strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Mn, r) {
-			return -1
-		}
-		return r
-	}, norm.NFD.String(t))
-	t = strings.NewReplacer("ß", "ss", "ı", "i", "ø", "o", "æ", "ae", "&", " and ").Replace(strings.ToLower(t))
-	return strings.Join(strings.FieldsFunc(t, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }), " ")
-}
-
 // SourceSync is what SyncProviderFiles did.
 type SourceSync struct {
 	Relinked int       // files that got their new URL
@@ -131,9 +95,23 @@ type providerFile struct {
 	byHand            bool // edited: url is the link the playlist has, the file plays another one
 	adopt             bool // no provider recorded yet
 	library, tmdb     int
-	only              bool          // its title has no other source
-	identity          entryIdentity // by the title
-	original          string        // the original title
+	title, original   string
+	year, season, num int
+	reused            bool // its URL is another title's by now
+}
+
+// likeness compares a playlist entry with the file's title and the name its
+// own entry had ("" = not known).
+func (f *providerFile) likeness(e *ImportEntry, name string) likeness {
+	id := identityOf(e.Name, f.episode > 0)
+	best := compareTitles(libraryIdentity(f.title, f.year, f.season, f.num), id)
+	if best < sameTitle && f.original != "" { // the title is TMDB's by now
+		best = max(best, compareTitles(libraryIdentity(f.original, f.year, f.season, f.num), id))
+	}
+	if best < sameTitle && name != "" {
+		best = max(best, compareTitles(identityOf(name, f.episode > 0), id))
+	}
+	return best
 }
 
 // SyncProviderFiles compares a provider's films and episodes in the library
@@ -146,12 +124,15 @@ type providerFile struct {
 //     Without a recorded name the number counts on the same host, on another
 //     host only with the other titles' names (relinkable). A URL without such
 //     a key is followed by its exact name when that is unambiguous.
+//   - a file whose URL the playlist now gives to another film or episode is
+//     missing, too, and keeps the name it had: the new one is imported as a
+//     title of its own (reusedURLs).
 //   - a film that such a change had put into the library a second time is
 //     merged into the older title – only the same film, and only when the copy
 //     has no other source.
 //   - a file still not listed is missing (source_missing_at), one listed again
-//     no longer. A playlist that is Short marks none, unless the one before
-//     was, too (again).
+//     no longer. Around a playlist that is Short only those that two
+//     downloads in a row did not have (before: ShortList.Missing of the last one).
 //
 // Files without a provider (imported before it was recorded) are taken over
 // when the playlist lists their URL. One whose stream is listed under another
@@ -164,7 +145,7 @@ type providerFile struct {
 //
 // A link edited by hand is not touched: only the playlist's link it can go
 // back to (playlist_url) follows the playlist.
-func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries []ImportEntry, prevName func(url string) string, again bool) (*SourceSync, error) {
+func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries []ImportEntry, prevName func(url string) string, before map[int64]bool) (*SourceSync, error) {
 	out := &SourceSync{}
 	cur := map[string]*ImportEntry{}
 	byKey, byName := map[string][]*ImportEntry{}, map[string][]*ImportEntry{}
@@ -201,7 +182,20 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 		return nil, err
 	}
 
-	var adopt, back, gone []int64
+	held := map[string][]*providerFile{} // the playlist's files by their URL
+	for i := range files {
+		if f := &files[i]; !f.byHand {
+			held[f.url] = append(held[f.url], f)
+		}
+	}
+	reusedURLs(files, cur, byName, held, func(u string) string {
+		if providerID == 0 {
+			return ""
+		}
+		return prevName(u)
+	})
+
+	var adopt, adoptHand, back, gone, reused []int64
 	var namedIDs []int64
 	var names []string
 	var lost []*providerFile // not listed under their URL
@@ -214,8 +208,21 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 			}
 		}
 		if e := cur[f.url]; e != nil {
-			if f.adopt && providerID > 0 && !f.byHand {
+			switch {
+			case !f.adopt || providerID == 0:
+			case f.byHand:
+				adoptHand = append(adoptHand, f.id)
+			default:
 				adopt = append(adopt, f.id)
+			}
+			if f.reused {
+				if f.name != "" { // reusedURLs may have learned it just now
+					namedIDs, names = append(namedIDs, f.id), append(names, f.name)
+				}
+				if !f.missing && !f.byHand {
+					reused = append(reused, f.id)
+				}
+				continue
 			}
 			if f.missing {
 				back = append(back, f.id)
@@ -237,15 +244,13 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 		lost = append(lost, f)
 	}
 
-	target := relinkable(lost, byKey, byName, files)
+	target := relinkable(lost, byKey, byName, held)
 	for _, f := range lost {
 		if target[f.id].ImportEntry == nil && !f.adopt && !f.missing && !f.byHand {
 			gone = append(gone, f.id)
 		}
 	}
-	if out.List.Short() && !again {
-		gone = nil
-	}
+	gone = append(out.List.confirm(gone, before), reused...) // the entry is there: no matter of a short playlist
 	out.Missing = len(gone)
 	if len(target) > 0 {
 		if err := relinkFiles(ctx, tx, providerID, lost, target, out); err != nil {
@@ -256,6 +261,9 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 	b := &pgx.Batch{}
 	if len(adopt) > 0 {
 		b.Queue(`UPDATE vod_files SET provider_id = $1 WHERE id = ANY($2)`, providerID, adopt)
+	}
+	if len(adoptHand) > 0 {
+		b.Queue(`UPDATE vod_files SET playlist_provider_id = $1 WHERE id = ANY($2)`, providerID, adoptHand)
 	}
 	if len(back) > 0 {
 		b.Queue(`UPDATE vod_files SET source_missing_at = NULL, source_at = now() WHERE id = ANY($1)`, back)
@@ -282,31 +290,57 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 	return out, mapErr(tx.Commit(ctx))
 }
 
-// providerFiles are the library's URL files of a provider and those without one.
+// providerFiles are the library's URL files of a provider and those without
+// one. Films and episodes are read separately and without functions around
+// the columns: PostgreSQL then plans for the number of rows there are, also
+// on tables it has no statistics of yet, and no join sees the empty episodes
+// of all the films.
 func providerFiles(ctx context.Context, tx pgx.Tx, providerID int64) ([]providerFile, error) {
-	rows, err := tx.Query(ctx, `SELECT f.id, f.item_id, COALESCE(f.episode_id, 0), COALESCE(NULLIF(f.playlist_url, ''), f.source_url), f.source_name, f.source_missing_at IS NOT NULL,
-			COALESCE(f.playlist_provider_id, f.provider_id) IS NULL, f.playlist_url <> '',
-			i.library_id, COALESCE(i.tmdb_id, 0), i.title, i.original_title, COALESCE(i.year, 0), COALESCE(e.season, 0), COALESCE(e.episode, 0),
-			NOT EXISTS (SELECT 1 FROM vod_files o WHERE o.item_id = f.item_id AND o.id <> f.id)
-		FROM vod_files f JOIN vod_items i ON i.id = f.item_id LEFT JOIN vod_episodes e ON e.id = f.episode_id
-		WHERE f.root_id IS NULL AND COALESCE(f.playlist_provider_id, f.provider_id, $1) = $1 AND f.source_url NOT LIKE 'engine://%' ORDER BY f.id`, providerID)
+	const cols = `SELECT f.id, f.item_id, %s, COALESCE(NULLIF(f.playlist_url, ''), f.source_url), f.source_name, f.source_missing_at IS NOT NULL,
+			f.playlist_provider_id IS NULL AND f.provider_id IS NULL, f.playlist_url <> '',
+			i.library_id, COALESCE(i.tmdb_id, 0), i.title, i.original_title, COALESCE(i.year, 0), %s
+		FROM vod_files f JOIN vod_items i ON i.id = f.item_id %s
+		WHERE f.root_id IS NULL AND f.source_url NOT LIKE 'engine://%%' AND f.episode_id %s
+			AND (f.playlist_provider_id = $1 OR (f.playlist_provider_id IS NULL AND (f.provider_id = $1 OR f.provider_id IS NULL)))`
+	var out []providerFile
+	for _, q := range []string{
+		fmt.Sprintf(cols, "0::bigint", "0, 0", "", "IS NULL"),
+		fmt.Sprintf(cols, "e.id", "e.season, e.episode", "JOIN vod_episodes e ON e.id = f.episode_id", "IS NOT NULL"),
+	} {
+		rows, err := tx.Query(ctx, q, providerID)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var f providerFile
+			if err := rows.Scan(&f.id, &f.item, &f.episode, &f.url, &f.name, &f.missing, &f.adopt, &f.byHand, &f.library, &f.tmdb,
+				&f.title, &f.original, &f.year, &f.season, &f.num); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, f)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	slices.SortFunc(out, func(a, b providerFile) int { return cmp.Compare(a.id, b.id) })
+	return out, nil
+}
+
+// singleSource says which of the titles have one source only.
+func singleSource(ctx context.Context, tx pgx.Tx, items []int64) (map[int64]bool, error) {
+	rows, err := tx.Query(ctx, `SELECT item_id FROM vod_files WHERE item_id = ANY($1) GROUP BY item_id HAVING count(*) = 1`, items)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []providerFile
-	for rows.Next() {
-		var f providerFile
-		var title, original string
-		if err := rows.Scan(&f.id, &f.item, &f.episode, &f.url, &f.name, &f.missing, &f.adopt, &f.byHand, &f.library, &f.tmdb,
-			&title, &original, &f.identity.year, &f.identity.season, &f.identity.episode, &f.only); err != nil {
-			return nil, err
-		}
-		f.identity.title = title // normalized when it is compared (relinkable)
-		f.original = original
-		out = append(out, f)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	out := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
 	}
-	return out, rows.Err()
+	return out, err
 }
 
 // sharedHosts are the hosts other providers' library files play from.
@@ -379,6 +413,66 @@ func knownLogins(ctx context.Context, tx pgx.Tx, providerID int64, cur map[strin
 	return out, rows.Err()
 }
 
+// reusedURLs finds the files whose URL the playlist gives to another film or
+// episode by now: by the names of both entries, unless the new one is the
+// title's own name or TMDB says it is the same film. A name that only got
+// longer is the same title when the others' names mostly stayed, and a
+// playlist that renamed (nearly) everything has not changed its films.
+func reusedURLs(files []providerFile, cur map[string]*ImportEntry, byName map[string][]*ImportEntry, held map[string][]*providerFile, prevName func(string) string) {
+	const all = 10 // fewer renamed ones say nothing about the playlist
+	var unsure, other []*providerFile
+	agree, differ := 0, 0
+	for i := range files {
+		f := &files[i]
+		e := cur[f.url]
+		if e == nil {
+			continue
+		}
+		name := f.name
+		if name == "" {
+			name = prevName(f.url)
+		}
+		if name == e.Name {
+			agree++
+			continue
+		}
+		if name == "" {
+			continue // seen for the first time
+		}
+		like := f.likeness(e, name)
+		for _, h := range held[f.url] {
+			if f.episode == 0 && h.item != f.item && h.tmdb > 0 && h.tmdb == f.tmdb && h.name == e.Name {
+				like = sameTitle
+			}
+		}
+		switch like {
+		case sameTitle:
+			agree++
+		case unsureTitle:
+			unsure = append(unsure, f)
+		default:
+			if other = append(other, f); !f.missing && len(byName[name]) == 0 {
+				differ++
+			}
+		}
+		if like != sameTitle {
+			f.name, f.reused = name, true
+		}
+	}
+	if agree > differ {
+		for _, f := range unsure {
+			f.reused = false
+		}
+	}
+	if differ >= all && differ > 4*agree {
+		for _, f := range other {
+			if !f.missing && len(byName[f.name]) == 0 { // its old name listed elsewhere: the film is there, not here
+				f.reused = false
+			}
+		}
+	}
+}
+
 // relink is the new entry of a file.
 type relink struct {
 	*ImportEntry
@@ -386,63 +480,58 @@ type relink struct {
 }
 
 // relinkable finds the new entry of files whose URL left the playlist.
-func relinkable(lost []*providerFile, byKey, byName map[string][]*ImportEntry, files []providerFile) map[int64]relink {
+func relinkable(lost []*providerFile, byKey, byName map[string][]*ImportEntry, held map[string][]*providerFile) map[int64]relink {
 	target := map[int64]relink{}
-	held := map[string][]*providerFile{}
-	for i := range files {
-		if f := &files[i]; !f.byHand {
-			held[f.url] = append(held[f.url], f)
-		}
-	}
 	type pair struct {
 		f *providerFile
 		e *ImportEntry
 	}
-	var moved []pair // the same number on another host, by its name neither the same nor another one
-	agree, differ := 0, 0
+	type votes struct {
+		agree, differ int
+		open          []pair // by their names neither the same nor another one
+	}
+	var there, moved votes // on the same host, on another one
 	for _, f := range lost {
 		es := byKey[sourceKey(f.url)]
 		if len(es) != 1 {
 			continue
 		}
 		e := es[0]
-		id := identityOf(e.Name, f.episode > 0)
-		have := f.identity
-		have.title = matchTitle(f.identity.title)
-		same := id.same(have)
-		if !same && f.original != "" { // the title is TMDB's by now
-			have.title = matchTitle(f.original)
-			same = id.same(have)
-		}
-		known := f.name != ""
-		if known && !same {
-			same = identityOf(f.name, f.episode > 0).same(id)
-		}
+		like := f.likeness(e, f.name)
 		// who has the new URL already: the title itself, the same film – or this entry is another title
+		others := 0
 		for _, h := range held[e.URL] {
-			same = same || (h.item == f.item && h.episode == f.episode) || (f.episode == 0 && h.episode == 0 && h.tmdb > 0 && h.tmdb == f.tmdb)
+			if h.reused {
+				continue
+			}
+			others++
+			if (h.item == f.item && h.episode == f.episode) || (f.episode == 0 && h.episode == 0 && h.tmdb > 0 && h.tmdb == f.tmdb) {
+				like = sameTitle
+			}
+		}
+		v := &there
+		if urlHost(f.url) != urlHost(e.URL) {
+			v = &moved
 		}
 		switch {
-		case same:
+		case like == sameTitle:
 			target[f.id] = relink{e, true}
-			if urlHost(f.url) != urlHost(e.URL) {
-				agree++
-			}
-		case known, len(held[e.URL]) > 0, have.year != 0 && id.year != 0 && (have.year-id.year > 1 || id.year-have.year > 1):
-			if urlHost(f.url) != urlHost(e.URL) {
-				differ++
-			}
-		case urlHost(f.url) == urlHost(e.URL):
+			v.agree++
+		case others > 0, like == otherTitle && (f.name != "" || !yearsMeet(libraryIdentity(f.title, f.year, f.season, f.num), identityOf(e.Name, f.episode > 0))):
+			v.differ++
+		case f.name == "" && v == &there:
 			target[f.id] = relink{e, false} // new credentials
 		default:
-			moved = append(moved, pair{f, e})
+			v.open = append(v.open, pair{f, e})
 		}
 	}
-	// TMDB renamed the title and its playlist name was never recorded: the
-	// other films say whether the service kept its numbers
-	if agree > differ && agree*4 >= len(moved) {
-		for _, p := range moved {
-			target[p.f.id] = relink{p.e, false}
+	// a longer name, or one that was never recorded while TMDB renamed the
+	// title: the other titles say whether the service kept its numbers
+	for _, v := range []votes{there, moved} {
+		if v.agree > v.differ && v.agree*4 >= len(v.open) {
+			for _, p := range v.open {
+				target[p.f.id] = relink{p.e, false}
+			}
 		}
 	}
 	// no number: the exact name, when it left one URL and came under one other
@@ -463,6 +552,18 @@ func relinkable(lost []*providerFile, byKey, byName map[string][]*ImportEntry, f
 	return target
 }
 
+// yearsMeet: the names may be the same title's as far as their years go.
+func yearsMeet(a, b []entryIdentity) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if d := x.year - y.year; x.year == 0 || y.year == 0 || d >= -1 && d <= 1 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // relinkFiles gives files their new entries: one file per title (episode)
 // and entry stays, second copies of a film are merged into one title.
 func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*providerFile, target map[int64]relink, out *SourceSync) error {
@@ -474,12 +575,11 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 	type holder struct {
 		item, episode int64
 		library, tmdb int
-		movie, only   bool // only: its title has no other source
+		movie         bool // a film whose link nobody edited: it may be a copy
 		names         []string
 	}
 	holders := map[string][]holder{}
-	rows, err := tx.Query(ctx, `SELECT f.source_url, f.item_id, COALESCE(f.episode_id, 0), i.library_id, COALESCE(i.tmdb_id, 0), i.kind = 'movie', ARRAY[i.title, i.original_title, f.source_name],
-			NOT EXISTS (SELECT 1 FROM vod_files o WHERE o.item_id = f.item_id AND o.id <> f.id)
+	rows, err := tx.Query(ctx, `SELECT f.source_url, f.item_id, COALESCE(f.episode_id, 0), i.library_id, COALESCE(i.tmdb_id, 0), i.kind = 'movie' AND f.playlist_url = '', ARRAY[i.title, i.original_title, f.source_name]
 		FROM vod_files f JOIN vod_items i ON i.id = f.item_id WHERE f.source_url = ANY($1) ORDER BY f.item_id`, urls)
 	if err != nil {
 		return err
@@ -487,7 +587,7 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 	for rows.Next() {
 		var u string
 		var h holder
-		if err := rows.Scan(&u, &h.item, &h.episode, &h.library, &h.tmdb, &h.movie, &h.names, &h.only); err != nil {
+		if err := rows.Scan(&u, &h.item, &h.episode, &h.library, &h.tmdb, &h.movie, &h.names); err != nil {
 			rows.Close()
 			return err
 		}
@@ -495,6 +595,22 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	var items []int64 // the films that may be copies
+	for _, hs := range holders {
+		for _, h := range hs {
+			items = append(items, h.item)
+		}
+	}
+	for _, f := range lost {
+		if f.episode == 0 && target[f.id].ImportEntry != nil {
+			items = append(items, f.item)
+		}
+	}
+	only, err := singleSource(ctx, tx, items)
+	if err != nil {
 		return err
 	}
 
@@ -539,7 +655,7 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 		if f.episode == 0 && e.same {
 			if o := first[e.URL]; o == nil {
 				first[e.URL] = f
-			} else if f.only && f.library == o.library && sameTMDB(f.tmdb, o.tmdb) {
+			} else if only[f.item] && f.library == o.library && sameTMDB(f.tmdb, o.tmdb) {
 				add(o, mergeFilm{f.item, f.tmdb}) // an earlier change had left this copy
 				continue
 			}
@@ -553,7 +669,7 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 			if !h.movie || h.library != f.library || !sameTMDB(h.tmdb, f.tmdb) || h.item == f.item {
 				continue
 			}
-			if h.only && sameFilm(target[f.id].Name, h.names) { // the copy a later import made
+			if only[h.item] && sameFilm(target[f.id].Name, h.names) { // the copy a later import made
 				add(f, mergeFilm{h.item, h.tmdb})
 			}
 		}
@@ -586,7 +702,7 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 		keep := all[0]
 		for _, c := range all[1:] {
 			// the title with TMDB's details, else the older one; a title with other sources stays
-			if a, b := c.tmdb > 0, keep.tmdb > 0; f.only && (a && !b || a == b && c.item < keep.item) {
+			if a, b := c.tmdb > 0, keep.tmdb > 0; only[f.item] && (a && !b || a == b && c.item < keep.item) {
 				keep = c
 			}
 		}
@@ -612,7 +728,7 @@ type titleMerge struct{ from, to, file int64 }
 func sameFilm(entry string, names []string) bool {
 	id := identityOf(entry, false)
 	for _, n := range names {
-		if n != "" && identityOf(n, false).same(id) {
+		if n != "" && compareTitles(identityOf(n, false), id) == sameTitle {
 			return true
 		}
 	}
@@ -635,8 +751,9 @@ func keepProgrammes(ctx context.Context, tx pgx.Tx, files []int64) error {
 
 // mergeItems folds copies of films into the title that stays: old player ids
 // of moved streams and the copy's own (MovieIDBase), an XUI import's
-// record, programmes of Created channels, statistics and – when the title has none – the category go along,
-// and the copy leaves the library.
+// record, programmes of Created channels, statistics and the lines' watch
+// positions go along, and the copy leaves the library. The category is the
+// oldest title's that has one: the operator's, not a later import's.
 func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceSync) error {
 	if len(merge) == 0 {
 		return nil
@@ -656,8 +773,14 @@ func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceS
 				peak = GREATEST(stat_vod.peak, EXCLUDED.peak)`,
 		`UPDATE xui_import_map m SET local_id = x.t` + pairs + ` WHERE m.kind = 'movie' AND m.local_id = x.f`,
 		`UPDATE playout_items p SET item_id = x.t` + pairs + ` WHERE p.item_id = x.f`,
-		`INSERT INTO vod_item_categories (item_id, category_id) SELECT x.t, c.category_id` + pairs + `
-			JOIN vod_item_categories c ON c.item_id = x.f ON CONFLICT (item_id) DO NOTHING`,
+		`INSERT INTO vod_item_categories (item_id, category_id) SELECT DISTINCT ON (t) t, c.category_id
+			FROM (SELECT x.f, x.t` + pairs + ` UNION SELECT x.t, x.t` + pairs + `) m JOIN vod_item_categories c ON c.item_id = m.f ORDER BY t, m.f
+			ON CONFLICT (item_id) DO UPDATE SET category_id = EXCLUDED.category_id`,
+		// the apps' key is the player id (xtream: "movie:<id>"); the newest position counts
+		fmt.Sprintf(`INSERT INTO line_progress (user_id, key, pos, dur, at) SELECT DISTINCT ON (p.user_id, x.t) p.user_id, 'movie:' || (%d + x.t), p.pos, p.dur, p.at`, MovieIDBase) + pairs + fmt.Sprintf(`
+			JOIN line_progress p ON p.key = 'movie:' || (%d + x.f) ORDER BY p.user_id, x.t, p.at DESC
+			ON CONFLICT (user_id, key) DO UPDATE SET pos = EXCLUDED.pos, dur = EXCLUDED.dur, at = EXCLUDED.at WHERE line_progress.at < EXCLUDED.at`, MovieIDBase),
+		fmt.Sprintf(`DELETE FROM line_progress p USING (SELECT 'movie:' || (%d + x.f) AS key`, MovieIDBase) + pairs + ` WHERE x.t > 0) m WHERE p.key = m.key`,
 	} {
 		if _, err := tx.Exec(ctx, q, from, to); err != nil {
 			return mapErr(err)

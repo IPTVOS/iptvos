@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -341,4 +342,47 @@ func TestImportTitleServers(t *testing.T) {
 		}
 	}
 	r.want("deleted servers", servers(), "North Pier 0\nQuiet Valley 0")
+}
+
+// TestReimportEpisodesAsVOD: a group of episodes imported as VOD (without
+// as_series) is moved into the series library; imported again nothing is
+// created, not even for a moment, and the servers chosen by then are taken.
+// An episode's address that another one has by now is new.
+func TestReimportEpisodesAsVOD(t *testing.T) {
+	r := newVODRig(t)
+	const group = "DE | Series $T"
+	line := func(show string, ep int) string {
+		return fmt.Sprintf("%s ; %s S01 E0%d ; http://one.example/series/u/p/$T%d.mkv", group, show, ep, ep)
+	}
+	streams := func(what, want string) {
+		t.Helper()
+		r.want(what, r.q(`SELECT count(*)::text FROM streams WHERE source_url LIKE '%' || $1 || '%'`), want)
+	}
+	move := func() {
+		t.Helper()
+		if _, err := r.moveToSeries(r.ctx, nil, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.list(line("North Pier $T", 1), line("North Pier $T", 2))
+	r.reload()
+	if res := r.importAll(nil, group); res.Created != 2 {
+		t.Fatalf("first: %+v", res)
+	}
+	move()
+	streams("moved", "0")
+	for _, extra := range []map[string]any{nil, {"duplicates": "update"}} {
+		if res := r.importAll(extra, group); res.Created != 0 || res.Skipped != 2 {
+			t.Fatalf("again (%v): created %d, skipped %d", extra, res.Created, res.Skipped)
+		}
+		streams("no stream", "0")
+	}
+	r.want("the episodes", r.q(`SELECT count(*)::text FROM vod_files WHERE source_url LIKE '%' || $1 || '%'`), "2")
+	r.list(line("North Pier $T", 1), line("Glass Orchard $T", 2))
+	r.reload()
+	if res := r.importAll(nil, group); res.Created != 1 || res.Skipped != 1 {
+		t.Fatalf("another show's: created %d, skipped %d", res.Created, res.Skipped)
+	}
+	move()
+	r.want("a series of its own", r.q(`SELECT i.title || ' ' || (f.source_missing_at IS NOT NULL) FROM vod_files f JOIN vod_items i ON i.id = f.item_id WHERE f.source_url LIKE '%' || $1 || '2.mkv' ORDER BY 1`), "Glass Orchard $T false\nNorth Pier $T true")
 }

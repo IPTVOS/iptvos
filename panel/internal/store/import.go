@@ -257,24 +257,13 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		urls[u] = true
 	}
 	rows.Close()
-	// films already in the library as titles (moved VOD streams, #516): a
+	// films and episodes already in the library (moved VOD streams, #516): a
 	// playlist imported again must not add them a second time
-	inLibrary := map[string]bool{}
-	titleServers := map[string][]int{} // such a film's URL → the servers the import gives it
-	rows, err = tx.Query(ctx, `SELECT DISTINCT u FROM vod_files f JOIN vod_items i ON i.id = f.item_id, unnest(ARRAY[f.source_url, f.playlist_url]) u
-		WHERE u <> '' AND i.kind = 'movie'`)
+	library, err := libraryLinks(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var u string
-		if err := rows.Scan(&u); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		inLibrary[u] = true
-	}
-	rows.Close()
+	titleServers := map[string][]int{} // their URL → the servers the import gives it
 
 	ensureCategory := func(ref CategoryRef) (int, error) {
 		if id, ok := catID[ref]; ok {
@@ -311,9 +300,10 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 			res.Rejected++
 			continue
 		}
-		if opt.SkipExisting && urls[e.URL] || e.Type == "vod" && inLibrary[e.URL] {
+		inLibrary := e.Type == "vod" && library.Has(&e)
+		if opt.SkipExisting && urls[e.URL] || inLibrary {
 			res.Skipped++
-			if e.Type == "vod" && inLibrary[e.URL] {
+			if inLibrary {
 				if ids := importedServers(e, opt, enrolled); len(ids) > 0 {
 					titleServers[e.URL] = ids
 				}

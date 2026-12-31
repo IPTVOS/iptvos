@@ -143,7 +143,7 @@ func (h *Handler) moveMovies(ctx context.Context, want map[int64]bool, dryRun bo
 	if dryRun || out.Movies == 0 {
 		return out, nil
 	}
-	have, err := h.st.LibraryMovieURLs(ctx)
+	have, err := h.st.LibraryLinks(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +152,7 @@ func (h *Handler) moveMovies(ctx context.Context, want map[int64]bool, dryRun bo
 	// a film already in the library (the same link): its old id joins that title
 	rest := moves[:0:0]
 	for _, m := range moves {
-		if item, ok := have[m.stream.SourceURL]; ok {
+		if item, ok := have.Film(&store.ImportEntry{URL: m.stream.SourceURL, Name: m.stream.Name}); ok {
 			done = append(done, store.StreamMove{StreamID: m.stream.ID, ItemID: item, ProviderID: m.stream.ProviderID, ServerIDs: m.stream.Delivery.ServerIDs})
 			drop = append(drop, m.stream.ID)
 			continue

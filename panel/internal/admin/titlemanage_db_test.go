@@ -518,3 +518,45 @@ func TestFilmFromProviderPage(t *testing.T) {
 	r.want("the servers of the films", r.q(`SELECT (server_ids = ARRAY[$2::int]) || ' ' || (server_ids <@ '{0}'::int[]) FROM vod_files WHERE source_url LIKE '%' || $1 || '%' ORDER BY source_url`, srv),
 		"true false\nfalse true")
 }
+
+// TestTitleSourcesRoles: a title's links are for the roles that see sources;
+// the others get what it is, where it plays from and that a link was edited.
+func TestTitleSourcesRoles(t *testing.T) {
+	r := newVODRig(t)
+	films := "DE | Films $T"
+	r.list(films + " ; Quiet Valley $T ; http://one.example/movie/u/p/$T1.mkv")
+	r.reload()
+	r.importAll(nil, films)
+	file := r.id(fileOf, r.tag, "1.mkv")
+	item := r.id(`SELECT item_id FROM vod_files WHERE id = $1`, file)
+	r.call(r.editTitleSource, "PATCH", "", file, map[string]any{"source_url": "http://mine.example/" + r.tag + ".mkv", "user_agent": "Player", "referer": "http://ref.example/page"}, 204)
+	r.exec(`INSERT INTO vod_files (rel_path, size, mtime, item_id, source_url) VALUES ('', 0, 0, $1, 'engine://9' || $2)`, item, r.tag)
+	ask := func(role string, f http.HandlerFunc, query string) string {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/x?"+query, nil)
+		req.SetPathValue("id", strconv.FormatInt(item, 10))
+		rr := httptest.NewRecorder()
+		f(rr, req.WithContext(adminauth.WithPrincipal(req.Context(), &adminauth.Principal{Role: role})))
+		if rr.Code != 200 {
+			t.Fatalf("%s: %d %s", role, rr.Code, rr.Body)
+		}
+		return rr.Body.String()
+	}
+	if b := ask("admin", r.getItem, ""); !strings.Contains(b, "http://mine.example/") || !strings.Contains(b, `"playlist_url":"http://one.example/`) || !strings.Contains(b, "ref.example") {
+		t.Fatalf("an admin: %s", b)
+	}
+	b := ask("viewer", r.getItem, "")
+	for _, want := range []string{`"by_hand":true`, `"source_url":"engine://9`, "Quiet Valley"} {
+		if !strings.Contains(b, want) {
+			t.Errorf("without %s: %s", want, b)
+		}
+	}
+	for what, b := range map[string]string{"title": b, "detail": ask("viewer", r.titleDetail, fmt.Sprintf("item_id=%d", item)), "list": ask("viewer", r.listTitles, "kind=movie&q="+r.tag),
+		"items": ask("viewer", r.listItems, "q="+r.tag), "stats": ask("viewer", r.titleStats, "kind=movie"), "recent": ask("viewer", r.recentItems, ""), "languages": ask("viewer", r.titleLanguages, "")} {
+		for _, no := range []string{"one.example", "mine.example", "ref.example"} {
+			if strings.Contains(b, no) {
+				t.Errorf("%s has %s: %s", what, no, b)
+			}
+		}
+	}
+}

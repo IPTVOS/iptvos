@@ -71,7 +71,7 @@ func importedServers(e ImportEntry, opt ImportOptions, enrolled map[int]bool) []
 	return newChannelList(ImportDelivery{ServerIDs: opt.ServerIDs}, enrolled).servers
 }
 
-// setURLServers gives the library's films with these URLs their servers: a
+// setURLServers gives the library's films and episodes with these URLs their servers: a
 // playlist imported again with other servers chosen.
 func setURLServers(ctx context.Context, tx pgx.Tx, servers map[string][]int) error {
 	lists := map[string][]string{} // the same list for many films: one statement
@@ -86,7 +86,7 @@ func setURLServers(ctx context.Context, tx pgx.Tx, servers map[string][]int) err
 		}
 	}
 	for k, urls := range lists {
-		if _, err := tx.Exec(ctx, `UPDATE vod_files SET server_ids = $1 WHERE root_id IS NULL AND episode_id IS NULL AND (source_url = ANY($2) OR (playlist_url <> '' AND playlist_url = ANY($2)))`, of[k], urls); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE vod_files SET server_ids = $1 WHERE root_id IS NULL AND (source_url = ANY($2) OR (playlist_url <> '' AND playlist_url = ANY($2)))`, of[k], urls); err != nil {
 			return mapErr(err)
 		}
 	}

@@ -1302,7 +1302,7 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 	if prov == nil {
 		// titles of the same playlist imported before under other credentials (a
 		// provider's are followed whenever its playlist is downloaded)
-		if _, err := h.st.SyncProviderFiles(ctx, 0, entries, func(string) string { return "" }, false); err != nil {
+		if _, err := h.st.SyncProviderFiles(ctx, 0, entries, func(string) string { return "" }, nil); err != nil {
 			h.fail(w, r, err)
 			return
 		}

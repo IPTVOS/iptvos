@@ -239,7 +239,8 @@ A click on a provider (or **Browse**) opens its page. At the top are
 - **… sources gone from the provider**: channels whose entry no longer appears
   in the playlist. Nothing is deleted; replace the source (see below) or check
   the channel. A playlist without entries counts as a failed download; if less
-  than half of the known links are in it, the next download has to show the same.
+  than half of the known links are in it, only those that are missing from the
+  next download as well count.
 - **Last reload**: what changed since the previous playlist: **new**, **gone**,
   **renamed**, **URL changed**. A click shows the names. **Show unused entries**
   filters the list to new entries.
