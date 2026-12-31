@@ -1058,10 +1058,11 @@ func (c *Ctl) doctor(ctx context.Context) error {
 			Critical int `json:"critical"`
 		} `json:"stats"`
 	}
-	_ = c.call(ctx, "GET", "/api/admin/ops-incidents", nil, &inc)
+	incErr := c.call(ctx, "GET", "/api/admin/ops-incidents", nil, &inc)
 	if c.JSON {
 		return c.emit(map[string]any{"health": h, "incidents": inc.Stats})
 	}
+	failed := 0
 	mark := func(ok bool, warn bool) string {
 		switch {
 		case ok:
@@ -1069,6 +1070,7 @@ func (c *Ctl) doctor(ctx context.Context) error {
 		case warn:
 			return c.paint(cYellow, "warn")
 		}
+		failed++
 		return c.paint(cRed, "FAIL")
 	}
 	c.printf("  %s the panel answers its API\n", mark(true, false))
@@ -1092,10 +1094,15 @@ func (c *Ctl) doctor(ctx context.Context) error {
 		}
 		c.printf("  %s %s – see the panel: %s\n", mark(false, i.Level != "critical"), strings.ReplaceAll(what, "_", " "), i.Link)
 	}
-	if inc.Stats.Open > 0 {
+	if incErr != nil {
+		c.printf("  %s the open incidents cannot be read: %v\n", mark(false, false), incErr)
+	} else if inc.Stats.Open > 0 {
 		c.printf("  %s %d open incident(s), %d critical – Monitor › Incidents\n", mark(false, inc.Stats.Critical == 0), inc.Stats.Open, inc.Stats.Critical)
 	} else {
 		c.printf("  %s no open incidents\n", mark(true, false))
+	}
+	if failed > 0 {
+		return errors.New("the panel reports problems (marked FAIL above)")
 	}
 	return nil
 }

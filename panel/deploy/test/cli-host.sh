@@ -128,6 +128,44 @@ has "$out" "unknown service: nope" "restart of an unknown service"
 out="$(iptvos ports 2>&1)"
 has "$out" "  udp    0.0.0.0:443" "ports: UDP"; has "$out" "  tcp    0.0.0.0:443" "ports: TCP on the same port"
 
+# the firewall as ufw tells it: rules for a list or a range of ports, for an
+# application by its name and with a protocol count like those for one port
+cat > /stub/ufw <<'EOF'
+#!/bin/sh
+case "$*" in
+  status) printf 'Status: active\n\nTo                         Action      From\n'; cut -d'|' -f1 /tmp/t/ufw | sed 's/ IN / /' ;;
+  "status verbose") printf 'Status: active\nLogging: on (low)\nDefault: %s (incoming), allow (outgoing), disabled (routed)\nNew profiles: skip\n\nTo                         Action      From\n--                         ------      ----\n' "$(cat /tmp/t/ufw-default)"
+    cut -d'|' -f1 /tmp/t/ufw ;;
+  "show added") echo "Added user rules (see 'ufw status' for running firewall):"; cut -d'|' -f2 /tmp/t/ufw ;;
+esac
+EOF
+chmod 755 /stub/ufw; echo deny > $T/ufw-default
+allowed() { # allowed WHAT PORTS: the ports `iptvos firewall status` calls allowed
+  got="$(iptvos firewall status 2>&1 | awk '$2 == "yes" { printf "%s ", $1 }')"
+  [ "$got" = "$2" ] || bad "firewall status, $1: allowed ${got:-none}, wanted ${2:-none}"
+}
+printf '%s\n' '80/tcp                     ALLOW IN    Anywhere|ufw allow 80/tcp' '443                        LIMIT IN    Anywhere                   # panel|ufw limit 443 comment '"'panel'" > $T/ufw
+allowed "one port each" "80/tcp 443/tcp "
+echo '80,443/tcp                 ALLOW IN    Anywhere|ufw allow 80,443/tcp' > $T/ufw; allowed "a list" "80/tcp 443/tcp "
+echo '80,443/tcp (Nginx Full)    ALLOW IN    Anywhere|ufw allow '"'Nginx Full'" > $T/ufw; allowed "an application" "80/tcp 443/tcp "
+echo '8000:9000/tcp              ALLOW IN    Anywhere|ufw allow 8000:9000/tcp' > $T/ufw; allowed "a range" "8444/tcp 8445/tcp "
+echo '443/tcp on eth0            ALLOW IN    Anywhere|ufw allow in on eth0 to any port 443 proto tcp' > $T/ufw; allowed "an interface" "443/tcp "
+echo '443/tcp (v6)               ALLOW IN    Anywhere (v6)|ufw allow 443/tcp' > $T/ufw; allowed "IPv6" "443/tcp "
+printf '%s\n' '443/tcp                    ALLOW IN    198.51.100.7|ufw allow from 198.51.100.7 to any port 443 proto tcp' '80/udp                     ALLOW IN    Anywhere|ufw allow 80/udp' \
+  '8444/tcp                   DENY IN     Anywhere|ufw deny 8444/tcp' '8444/tcp                   ALLOW IN    Anywhere|ufw allow 8444/tcp' '8445/tcp                   ALLOW OUT   Anywhere|ufw allow out 8445/tcp' > $T/ufw
+allowed "one address, another protocol, a refusal before, outgoing" ""
+: > $T/ufw; allowed "no rule" ""; echo allow > $T/ufw-default; allowed "everything is let in" "80/tcp 443/tcp 8444/tcp 8445/tcp "
+rm -f /stub/ufw
+
+# domain: what cannot be an e-mail address is refused, and nothing is changed
+cp /opt/iptvos/.env $T/env
+for a in --email you@example "you@example.com,"; do
+  out="$(iptvos domain panel.example.com "$a" 2>&1)"; rc=$?
+  [ "$rc" = 1 ] || bad "domain with the e-mail $a exits $rc"; has "$out" "invalid e-mail: $a" "domain with the e-mail $a"
+  cmp -s /opt/iptvos/.env $T/env || bad "domain with the e-mail $a changed .env: $(diff $T/env /opt/iptvos/.env)"
+  cp $T/env /opt/iptvos/.env
+done
+
 # cert renew: Caddy's unit, then the stream servers' certificates
 printf 'ENGINE_LINK_HOST=203.0.113.5\n' >> /opt/iptvos/.env
 : > $T/ctl.log; : > $T/systemctl.log
@@ -280,6 +318,18 @@ has "$(cat /var/lib/iptvos/core/jobs/job-dev-1.log 2>&1)" "the panel may not set
 grep -qx 'UPDATE_CHANNEL=beta' /opt/iptvos/.env || bad "a job from the panel set the channel: $(grep UPDATE_CHANNEL /opt/iptvos/.env)"
 
 # the support bundle's redaction
+source_lines='{"msg":"source ended","err":"Get \"http://tv.example.com:8080/carol/wonder1/123\": dial tcp"}
+{"msg":"source ended","err":"Get \"http://tv.example.com/carol/wonder1/77.m3u8?x=1\": EOF"}
+{"err":"Get \"http://dave:open5esame@tv.example.com/feed\": EOF"} srt://tv.example.com:9000?mode=caller&passphrase=longphrase7
+{"err":"Get \"http://tv.example.com/xmltv.php?username=erin&password=guide99\": EOF"} https://api.example.com/v1/panel/status'
+source_kept() { # source_kept TEXT WHAT: the logins are gone, the rest of the line stays
+  local s
+  for s in carol wonder1 dave open5esame longphrase7 erin guide99; do hasnt "$1" "$s" "$2: a source's login"; done
+  for s in "http://tv.example.com:8080/[user]/[pass]/123" "/77.m3u8?x=1" "@tv.example.com/feed" "mode=caller" "https://api.example.com/v1/panel/status" "source ended"; do has "$1" "$s" "$2 keeps"; done
+}
+source_kept "$(bash -c 'eval "$(sed -n "/^redact() {/,/^}/p" /usr/local/bin/iptvos)"; redact' <<< "$source_lines")" redact
+source_kept "$(bash -c 'eval "$(sed -n "/^lb_redact() {/,/^}/p" /l/lbinstall.sh)"; lb_redact' <<< "$source_lines")" "redact on a load balancer"
+has "$(bash -c 'eval "$(sed -n "/^redact() {/,/^}/p" /usr/local/bin/iptvos)"; redact' <<< '{"msg":"log.sources_replaced","find":"/carol/wonder1/","replace":"/x/y/","streams":"3"}')" '"find":"[removed]","replace":"[removed]","streams":"3"' "redact: a replaced address"
 red="$(IPTVOS_LIB_ONLY=1 bash -c '. /usr/local/bin/iptvos 2>/dev/null; sed -n "/^redact() {/,/^}/p" /usr/local/bin/iptvos > /tmp/t/redact.sh; . /tmp/t/redact.sh; redact' <<'EOF'
 ADMIN_TOKEN=abc123 SECRET_KEY=s3cr3t POSTGRES_PASSWORD=pw DOMAIN=tv.example.com
 Authorization: Bearer eyJhbGciOi.payload.sig

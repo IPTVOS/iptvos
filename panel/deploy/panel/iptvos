@@ -1504,6 +1504,7 @@ cmd_domain() {
   need_root domain
   local d="${1:-}" email="${2:-}" was
   was="$(link_host)"
+  [ -z "$email" ] || [[ "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[A-Za-z0-9-]+$ ]] || die "invalid e-mail: $email (usage: iptvos domain <name> [email])"
   [ -n "$d" ] || { echo "Domain: $(env_get DOMAIN)"; echo "usage: iptvos domain <name> [email] | iptvos domain --none"; return 0; }
   if [ "$d" = --none ]; then
     env_set DOMAIN ""; env_set PUBLIC_URL ""
@@ -2489,7 +2490,19 @@ ufw_state() {
 # ufw_allows PORT/PROTO: the firewall lets it in (or there is no active firewall)
 ufw_allows() {
   [ "$(ufw_state)" = active ] || return 0
-  grep -Eq "(allow|limit) ($1|${1%/*})( |$)" <<< "$(ufw show added 2>/dev/null)"
+  # ufw's own list, where an application's name stands with its ports: the
+  # first rule for the port that holds for every address decides, else the default
+  awk -v want="${1%/*}" -v proto="${1#*/}" '
+    /^Default: allow \(incoming\)/ { open = 1 }
+    !/^Default:/ && match($0, / (ALLOW|LIMIT|DENY|REJECT)( IN)? +Anywhere/) {
+      to = substr($0, 1, RSTART - 1); in_rule = substr($0, RSTART + 1, RLENGTH - 1)
+      gsub(/ \([^)]*\)| on [^ ]+/, "", to); n = split(to, w, " "); to = w[n]
+      if (split(to, pp, "/") == 2 && pp[2] != proto) next
+      n = split(pp[1], ports, ","); hit = pp[1] == "Anywhere"
+      for (i = 1; i <= n; i++) if (ports[i] == want || split(ports[i], r, ":") == 2 && r[1] + 0 <= want + 0 && want + 0 <= r[2] + 0) hit = 1
+      if (hit) { open = in_rule ~ /^(ALLOW|LIMIT)/; exit }
+    }
+    END { exit !open }' <<< "$(ufw status verbose 2>/dev/null)"
 }
 
 cmd_firewall() {
@@ -2644,7 +2657,10 @@ redact() {
     -e 's/(Bearer )[A-Za-z0-9._~+\/=-]+/\1[removed]/g' \
     -e 's/(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/\1[removed]/g' \
     -e 's#/(live|movie|series|timeshift)/[^/[:space:]]+/[^/[:space:]]+/#/\1/[user]/[pass]/#g' \
-    -e 's/([?&](t|s|token|password|pass|key)=)[^&[:space:]"]*/\1[removed]/g'
+    -e 's/([?&](t|s|token|username|password|pass|passphrase|key)=)[^&[:space:]"]*/\1[removed]/g' \
+    -e 's/("(find|replace)" *: *")[^"]*"/\1[removed]"/g' \
+    -e 's#(://)[^/@[:space:]"]*@#\1[removed]@#g' \
+    -e 's#(://[^/[:space:]"]+)/[^/[:space:]"]+/[^/[:space:]"]+/([0-9]+(\.[A-Za-z0-9]+)?([^A-Za-z0-9/]|$))#\1/[user]/[pass]/\2#g'
 }
 
 # support-bundle: logs and settings without secrets in one file to send.

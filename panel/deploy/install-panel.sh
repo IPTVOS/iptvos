@@ -228,7 +228,7 @@ fi
 [ -z "$CHANNEL" ] || [[ "$CHANNEL" =~ ^(stable|beta|dev)$ ]] || die "--channel: stable, beta or dev"
 [ -z "$VERSION" ] || valid_version "$VERSION" || die "--version: a version like 2.0.0 or 2.0.0-beta.1"
 [ -z "$DOMAIN" ] || [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "invalid domain: $DOMAIN"
-[ -z "$EMAIL" ] || [[ "$EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "invalid e-mail: $EMAIL"
+[ -z "$EMAIL" ] || [[ "$EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[A-Za-z0-9-]+$ ]] || die "invalid e-mail: $EMAIL"
 if [ -n "$IP" ]; then
   valid_address "$IP" || die "--ip: an IP address or a DNS name, without port or http:// (got: $IP)"
   case "$IP" in 127.*.*.* | 0.*.*.* | ::1 | :: | 0:0:0:0:0:0:0:1 | 0:0:0:0:0:0:0:0)
@@ -586,7 +586,8 @@ set_env UPDATE_CHANNEL "$CHANNEL"
 # the stream engine's address without a domain (with one it is the domain's, unless --ip says otherwise)
 # (on an installed panel `iptvos engine on` sets it below: the panel restarts for it)
 [ -z "$IP$AUTO_HOST" ] || [ "$FRESH" = 0 ] || set_env ENGINE_LINK_HOST "${IP:-$AUTO_HOST}"
-if [ -n "$DOMAIN" ]; then
+# (the same for the domain: `iptvos domain` below)
+if [ -n "$DOMAIN" ] && [ "$FRESH" = 1 ]; then
   set_env DOMAIN "$DOMAIN"; set_env PUBLIC_URL "https://$DOMAIN"
   [ -z "$EMAIL" ] || set_env ACME_EMAIL "$EMAIL"
 fi
@@ -659,6 +660,11 @@ stage "Stream engine: the agent of this server (Main)" "sudo iptvos check (it na
 iptvos agent-sync
 iptvos host-info
 rm -f "$APP/update.pending"   # an update that was interrupted before (panel/iptvos) is finished with that
+# run again on an installed panel with another --domain or --email: a restart of the panel and Caddy for it
+if [ "$FRESH" = 0 ] && [ -n "$DOMAIN" ] &&
+  { ! grep -qxF "DOMAIN=$DOMAIN" "$ENV" || { [ -n "$EMAIL" ] && ! grep -qxF "ACME_EMAIL=$EMAIL" "$ENV"; }; }; then
+  iptvos domain "$DOMAIN" ${EMAIL:+"$EMAIL"} >/dev/null || die "the panel did not become healthy with the domain $DOMAIN"
+fi
 # run again on an installed panel with --ip: the address, a restart, Main for it
 if [ "$FRESH" = 0 ] && [ -n "$IP" ]; then iptvos engine on "$IP" >/dev/null || true; fi
 # the two checks, apart: the panel is ready here; is the engine?
@@ -675,14 +681,20 @@ if [ "$NO_FIREWALL" = 1 ]; then
   warn "open these ports yourself: 80, 443, and for load balancers 8444 and 8445"
 else
   stage "Firewall" "sudo ufw status (the panel runs; only the firewall rules are missing), then run the installer again"
-  SSH_PORT="$(sshd -T 2>/dev/null | awk '/^port / && !p { print $2; p = 1 }' || true)"; SSH_PORT="${SSH_PORT:-22}"
-  say "SSH $SSH_PORT, HTTP 80, HTTPS 443, stream servers 8444 and 8445"
+  # every port SSH is reached on: sshd's addresses (its words in lower or mixed
+  # case, by its version) and ssh.socket's, which starts sshd on newer Ubuntu
+  SSH_PORTS="$( { sshd -T 2>/dev/null | awk 'tolower($1) == "listenaddress" { sub(/.*:/, "", $2); print $2; a = 1 } tolower($1) == "port" { p = p $2 "\n" } END { if (!a) printf "%s", p }'
+    systemctl is-active -q ssh.socket && systemctl show -p Listen ssh.socket 2>/dev/null | sed -n 's/^Listen=.*:\([0-9]*\) (Stream)$/\1/p'; } | sort -un | tr '\n' ' ' || true)"
+  SSH_PORTS="${SSH_PORTS% }"; SSH_PORTS="${SSH_PORTS:-22}"
+  say "SSH $SSH_PORTS, HTTP 80, HTTPS 443, stream servers 8444 and 8445"
   # added to what is there, never reset
   if ! grep -q '^Status: active' <<< "$(ufw status)"; then
     ufw default deny incoming >/dev/null
     ufw default allow outgoing >/dev/null
   fi
-  grep -Eq "(port $SSH_PORT( |$)| $SSH_PORT(/tcp)?$)" <<< "$(ufw show added 2>/dev/null)" || ufw limit "$SSH_PORT/tcp" >/dev/null
+  for p in $SSH_PORTS; do
+    grep -Eq "(port $p( |$)| $p(/tcp)?$)" <<< "$(ufw show added 2>/dev/null)" || ufw limit "$p/tcp" >/dev/null
+  done
   ufw allow 80/tcp >/dev/null
   ufw allow 443/tcp >/dev/null
   # the load balancers: the panel's control port (mutual TLS) and the relays
