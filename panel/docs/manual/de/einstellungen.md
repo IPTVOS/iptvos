@@ -187,8 +187,7 @@ holt sie von Hand neu.
 
 ### 5.1 Domains
 
-„Deine eigenen Domains und die dieser Installation – auf dem Hauptserver oder
-einem Load Balancer, jeweils mit ihrem Zweck.“
+„Deine eigenen Domains und die dieser Installation, jeweils mit ihrem Zweck.“
 
 Die Tabelle zeigt **Domain**, **Verwendet für** und **Status**. Das
 Panel prüft jede Domain von selbst: gesunde alle 15 Minuten, fehlerhafte alle 2
@@ -196,11 +195,12 @@ Minuten.
 
 | Status | Bedeutung |
 |---|---|
-| **OK** | DNS zeigt auf den richtigen Server, das Zertifikat ist gültig. |
+| **OK** | Dieses Panel antwortet unter der Domain über HTTPS, direkt oder über Cloudflare. |
 | **Kein DNS-Eintrag** | Für die Domain gibt es keinen DNS-Eintrag. |
-| **Zeigt woandershin** | Der Eintrag zeigt nicht auf den Server des Panels. |
+| **Zeigt woandershin** | Der Eintrag zeigt auf einen anderen Server, und dort antwortet nicht dieses Panel. |
 | **Zertifikatsproblem** | HTTPS funktioniert nicht oder das Zertifikat läuft ab. |
-| **Nicht erreichbar** | Der Server antwortet unter dieser Domain nicht. |
+| **Nicht erreichbar** | Unter dieser Domain antwortet niemand, oder Cloudflare erreicht diesen Server nicht. |
+| **Ein anderer Dienst antwortet** | Es antwortet etwas, aber nicht dieses Panel, zum Beispiel ein anderer Webserver oder nach einem Umzug der alte Server. |
 | **Noch nicht geprüft** | Die erste Prüfung steht noch aus. |
 
 Über **Aktionen** pro Zeile: **Jetzt prüfen**, **DNS-Eintrag aktualisieren** (nur
@@ -233,9 +233,9 @@ Die Zwecke:
 
 ### 5.2 Cloudflare DNS
 
-„Lass das Panel die DNS-Einträge deiner Domains anlegen und aktualisieren (nur
-DNS – nie über den Cloudflare-Proxy, Streams dürfen nicht darüber laufen).“ Nur
-der Inhaber richtet das ein:
+„Lass das Panel die DNS-Einträge deiner Domains anlegen und aktualisieren. Ein
+neuer Eintrag ist „DNS only“; stellst du ihn in Cloudflare auf „Proxied“, bleibt es
+dabei.“ Nur der Inhaber richtet das ein:
 
 1. Bei Cloudflare unter My Profile › API Tokens einen Token mit der Berechtigung
    Zone › DNS › Edit für deine Zonen anlegen. Wenn du dort **Client IP Address
@@ -243,8 +243,7 @@ der Inhaber richtet das ein:
 2. Ihn unter **API-Token** eintragen und **Verbinden** klicken. Die Karte zeigt
    **Verbunden** und die gefundenen Zonen.
 3. Unter **IP des Hauptservers** die öffentliche Adresse des Hauptservers
-   eintragen. Leer = die Adresse aus der Serverkonfiguration. Load Balancer nutzen
-   ihre eigene Adresse.
+   eintragen. Leer = die Adresse aus der Serverkonfiguration.
 
 **Verbindungsproblem** auf der Karte heißt: Der Token ist gespeichert, geht aber
 nicht mehr. Der Grund steht darunter.

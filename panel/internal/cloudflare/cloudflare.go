@@ -1,7 +1,7 @@
 // Package cloudflare manages DNS records of the installation's domains
 // through the Cloudflare API (v4) with an API token (permission Zone › DNS ›
-// Edit). Records are plain DNS ("grey cloud"): stream traffic must not run
-// through Cloudflare's proxy.
+// Edit). A new record is plain DNS ("grey cloud"); whether an existing one
+// runs through Cloudflare's proxy is the operator's choice and stays.
 package cloudflare
 
 import (
@@ -181,40 +181,65 @@ type record struct {
 
 // UpsertA points host to ip (A for IPv4, AAAA for IPv6) and returns the
 // record id: the given record is changed, else an existing one of the name
-// and type is reused, else one is created. Never proxied.
+// and type is reused, else one is created (DNS only). An existing record
+// keeps its proxy setting and comment, and is written only when its address
+// changes.
 func (c *Client) UpsertA(ctx context.Context, zoneID, host, ip, recordID string) (string, error) {
 	typ := "A"
 	if strings.Contains(ip, ":") {
 		typ = "AAAA"
 	}
-	rec := record{Type: typ, Name: host, Content: ip, TTL: 120, Proxied: false, Comment: "IPTVOS"}
-	if recordID == "" {
+	records := "/zones/" + url.PathEscape(zoneID) + "/dns_records"
+	var cur record
+	if recordID != "" {
+		if err := c.do(ctx, http.MethodGet, records+"/"+url.PathEscape(recordID), nil, &cur); err != nil && !notFound(err) {
+			return "", err
+		}
+	}
+	if cur.ID == "" { // none yet, or it was deleted at Cloudflare
 		var found []record
-		if err := c.do(ctx, http.MethodGet, "/zones/"+url.PathEscape(zoneID)+"/dns_records?type="+typ+"&name="+url.QueryEscape(host), nil, &found); err != nil {
+		if err := c.do(ctx, http.MethodGet, records+"?type="+typ+"&name="+url.QueryEscape(host), nil, &found); err != nil {
 			return "", err
 		}
 		if len(found) > 0 {
-			recordID = found[0].ID
+			cur = found[0]
 		}
+	}
+	if cur.ID != "" && cur.Type == typ && cur.Name == host && cur.Content == ip {
+		return cur.ID, nil
+	}
+	rec := record{Type: typ, Name: host, Content: ip, TTL: 120, Proxied: cur.Proxied, Comment: cur.Comment}
+	if rec.Proxied {
+		rec.TTL = 1 // automatic, the only one a proxied record has
+	}
+	if rec.Comment == "" {
+		rec.Comment = "IPTVOS"
 	}
 	var out record
-	if recordID != "" {
-		err := c.do(ctx, http.MethodPut, "/zones/"+url.PathEscape(zoneID)+"/dns_records/"+url.PathEscape(recordID), rec, &out)
-		if err == nil {
-			return out.ID, nil
-		}
-		// The record may have been deleted in Cloudflare: create it again.
+	method, path := http.MethodPost, records
+	if cur.ID != "" {
+		method, path = http.MethodPut, records+"/"+url.PathEscape(cur.ID)
 	}
-	if err := c.do(ctx, http.MethodPost, "/zones/"+url.PathEscape(zoneID)+"/dns_records", rec, &out); err != nil {
+	err := c.do(ctx, method, path, rec, &out)
+	if err != nil && cur.ID != "" && cur.Type != typ { // it cannot become the other kind
+		err = c.do(ctx, http.MethodPost, records, rec, &out)
+	}
+	if err != nil {
 		return "", err
 	}
 	return out.ID, nil
 }
 
+// notFound: the record does not exist (any more).
+func notFound(err error) bool {
+	var e *apiError
+	return errors.As(err, &e) && e.Code == 81044
+}
+
 // Delete removes a record (a missing record is not an error).
 func (c *Client) Delete(ctx context.Context, zoneID, recordID string) error {
 	err := c.do(ctx, http.MethodDelete, "/zones/"+url.PathEscape(zoneID)+"/dns_records/"+url.PathEscape(recordID), nil, nil)
-	if err != nil && strings.Contains(err.Error(), "(81044)") { // record not found
+	if notFound(err) {
 		return nil
 	}
 	return err

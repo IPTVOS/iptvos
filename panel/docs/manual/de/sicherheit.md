@@ -280,10 +280,15 @@ Mögliche Ergebnisse und was du tust:
 |---|---|
 | Die öffentliche Adresse des Hauptservers ist unbekannt | Unter **Einstellungen › Domains** bei Cloudflare DNS die IP des Hauptservers eintragen. |
 | {host} zeigt direkt auf den Hauptserver | Den Eintrag in Cloudflare auf "Proxied" stellen. |
+| {host} hat keinen DNS-Eintrag | Den Eintrag anlegen oder die Domain entfernen. |
+| {host} zeigt auf eine andere Adresse | Prüfen, ob die Adresse stimmt. Ist es eine Adresse des Hauptservers, die das Panel nicht kennt, sie unter **IP des Hauptservers** eintragen. |
+| Live-Kanäle haben den Hauptserver in ihrer Serverliste | Diesen Kanälen nur Load Balancer geben (Kanal, Abschnitt **Server**). |
 | Domains laufen über Cloudflare, aber der Cloudflare-Modus ist aus | Den **Cloudflare-Modus** einschalten. |
 | Playlist-Links sind nicht an die Adresse des Zuschauers gebunden | Wenn Playlists weitergegeben werden: **Playlist-Links an die Adresse des Zuschauers binden** einschalten. |
 
-„Nichts gefunden.“ heißt: Der Check hat keine Lücke entdeckt.
+Der Check sieht sich deine Domains, das Reseller-DNS, die öffentliche URL und die
+Server der Kanäle an. Alles sieht er nicht: Selbst verschickte E-Mails oder alte
+DNS-Einträge zum Beispiel prüft er nicht.
 
 ---
 

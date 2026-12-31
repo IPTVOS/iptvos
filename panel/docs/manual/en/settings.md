@@ -182,8 +182,7 @@ button on **Library › Movies** and **Series** fetches it again by hand.
 
 ### 5.1 Domains
 
-"Your own domains and the ones of this installation – on the main server or a
-load balancer, each with its purpose."
+"Your own domains and the ones of this installation, each with its purpose."
 
 The table shows **Domain**, **Used for** and **Status**. The panel
 checks every domain by itself: healthy ones every 15 minutes, failing ones every 2
@@ -191,11 +190,12 @@ minutes.
 
 | Status | Meaning |
 |---|---|
-| **OK** | DNS points to the right server and the certificate is valid. |
+| **OK** | This panel answers on the domain over HTTPS, directly or through Cloudflare. |
 | **No DNS record** | There is no DNS record for the domain. |
-| **Points elsewhere** | The record does not point to the panel's server. |
+| **Points elsewhere** | The record points to another server, and this panel does not answer there. |
 | **Certificate problem** | HTTPS does not work or the certificate is expiring. |
-| **Not reachable** | The server does not answer on this domain. |
+| **Not reachable** | Nobody answers on this domain, or Cloudflare does not reach this server. |
+| **Another service answers** | Something answers, but not this panel, for example another web server or the old server after a move. |
 | **Not checked yet** | The first check is still to come. |
 
 Per row under **Actions**: **Check now**, **Update DNS record** (only with
@@ -228,9 +228,9 @@ The purposes:
 
 ### 5.2 Cloudflare DNS
 
-"Let the panel create and update the DNS records of your domains (only DNS –
-never through Cloudflare's proxy, streams must not run over it)." Only the owner
-sets this up:
+"Let the panel create and update the DNS records of your domains. A new record is
+"DNS only"; if you switch one to "Proxied" in Cloudflare, it stays that way." Only
+the owner sets this up:
 
 1. At Cloudflare, under My Profile › API Tokens, create a token with the
    permission Zone › DNS › Edit for your zones. If you fill in **Client IP
@@ -238,8 +238,7 @@ sets this up:
 2. Enter it under **API token** and click **Connect**. The card shows
    **Connected** and the zones it found.
 3. Under **Main server IP** enter the public address of the main server. Empty =
-   the address from the server configuration. Load balancers use their own
-   address.
+   the address from the server configuration.
 
 **Connection problem** on the card means that the token is stored but does not
 work any more; the reason is below it.

@@ -271,10 +271,15 @@ Possible results and what to do:
 |---|---|
 | The main server's public address is unknown | Enter the main server IP under **Settings › Domains**, Cloudflare DNS. |
 | {host} points straight to the main server | Switch the record to "Proxied" in Cloudflare. |
+| {host} has no DNS record | Create the record or remove the domain. |
+| {host} points to another address | Check whether the address is right. If it is an address of the main server the panel does not know, enter it under **Main server IP**. |
+| Live channels have the main server in their server list | Give these channels only load balancers (channel, section **Servers**). |
 | Domains run through Cloudflare but the Cloudflare mode is off | Turn on the **Cloudflare mode**. |
 | Playlist links are not bound to the viewer's address | If playlists are passed on: turn on **Bind playlist links to the viewer's address**. |
 
-"Nothing found." means the check found no gap.
+The check looks at your domains, the resellers' DNS, the public URL and the
+channels' servers. It does not see everything: mails you send yourself or old DNS
+entries, for example, are not checked.
 
 ---
 

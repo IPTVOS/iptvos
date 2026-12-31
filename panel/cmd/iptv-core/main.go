@@ -544,6 +544,7 @@ func run() error {
 		health.SetEngine(engine2)
 		engine2.SetHealth(health)
 		usage.SetEngine(engine2)
+		orig.SetMainStreams(engine2.MainStreams)             // the leak check
 		authSvc.SetExtraConnections(engine2.LineConnections) // the lines' connections on the stream servers
 		providers.SetRunning(engine2.RunningChannels)        // the provider connections the channels hold (a backup: its provider)
 	}

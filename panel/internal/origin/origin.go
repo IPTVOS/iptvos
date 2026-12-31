@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -42,10 +43,16 @@ type Service struct {
 	mu      sync.Mutex
 	ranges  []netip.Prefix
 	updated time.Time // last download ("" = built-in list)
+
+	mainStreams func() int // live channels Main serves viewers for (nil: no stream engine)
+	resolve     func(ctx context.Context, host string) []string
 }
 
+// SetMainStreams plugs in the stream engine's count for the leak check.
+func (s *Service) SetMainStreams(f func() int) { s.mainStreams = f }
+
 func New(set *settings.Service, st *store.Store, log *i18n.Logger, publicURL string) *Service {
-	s := &Service{set: set, st: st, log: log, publicURL: publicURL, client: &http.Client{Timeout: 15 * time.Second}}
+	s := &Service{set: set, st: st, log: log, publicURL: publicURL, client: &http.Client{Timeout: 15 * time.Second}, resolve: resolve}
 	s.ranges = parse(builtin)
 	set.OnChange(func(v *settings.Values) { s.apply(v) })
 	s.apply(set.Get())
@@ -175,7 +182,8 @@ func (s *Service) MainIPs(ctx context.Context) []string {
 	return out
 }
 
-func (s *Service) isCF(ip string) bool {
+// IsCloudflare tells whether ip is one of Cloudflare's.
+func (s *Service) IsCloudflare(ip string) bool {
 	a, err := netip.ParseAddr(ip)
 	if err != nil {
 		return false
@@ -208,14 +216,15 @@ func (s *Service) Leaks(ctx context.Context) []Finding {
 	anyCF := false
 	// Domains on the main server.
 	check := func(host, what string) {
-		ips := resolve(ctx, host)
+		ips := s.resolve(ctx, host)
 		if len(ips) == 0 {
+			out = append(out, Finding{Key: "domain_unresolved", Level: "info", Args: map[string]string{"host": host, "what": what}})
 			return
 		}
 		cf := true
 		direct := false
 		for _, ip := range ips {
-			if !s.isCF(ip) {
+			if !s.IsCloudflare(ip) {
 				cf = false
 			}
 			if isMain(ip) {
@@ -230,6 +239,8 @@ func (s *Service) Leaks(ctx context.Context) []Finding {
 			out = append(out, Finding{Key: "delivery_on_main", Level: "warn", Args: map[string]string{"host": host}})
 		case direct:
 			out = append(out, Finding{Key: "domain_direct", Level: "warn", Args: map[string]string{"host": host, "what": what}})
+		default: // another address: a proxy of the operator's, or this server's own unknown one
+			out = append(out, Finding{Key: "domain_elsewhere", Level: "info", Args: map[string]string{"host": host, "what": what, "ip": strings.Join(ips, ", ")}})
 		}
 	}
 	if doms, err := s.st.ListDomains(ctx); err == nil {
@@ -250,6 +261,11 @@ func (s *Service) Leaks(ctx context.Context) []Finding {
 	if hosts, err := s.st.ResellerDNSHosts(ctx); err == nil {
 		for _, h := range hosts {
 			check(h, "reseller")
+		}
+	}
+	if s.mainStreams != nil {
+		if n := s.mainStreams(); n > 0 {
+			out = append(out, Finding{Key: "streams_on_main", Level: "warn", Args: map[string]string{"count": strconv.Itoa(n)}})
 		}
 	}
 	if anyCF && !v.CFMode {

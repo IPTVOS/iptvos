@@ -18,6 +18,7 @@ type fake struct {
 	records map[string]record
 	next    int
 	token   string
+	writes  int // PUT and DELETE
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +63,11 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(false, nil, "Record does not exist.", 81044)
 			return
 		}
+		if r.Method == http.MethodGet {
+			reply(true, f.records[id], "", 0)
+			return
+		}
+		f.writes++
 		if r.Method == http.MethodDelete {
 			delete(f.records, id)
 			reply(true, map[string]string{"id": id}, "", 0)
@@ -120,6 +126,30 @@ func TestClient(t *testing.T) {
 	}
 	if err := c.Delete(ctx, "z1", id3); err != nil {
 		t.Fatalf("delete twice: %v", err)
+	}
+}
+
+// TestUpsertKeepsProxy: what the operator set at Cloudflare stays – the
+// proxy (orange cloud), its comment – and a right record is not written.
+func TestUpsertKeepsProxy(t *testing.T) {
+	f := &fake{records: map[string]record{}, token: "good"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	ctx, c := context.Background(), New("good", srv.URL)
+	for _, given := range []bool{true, false} { // by its id, and found by its name
+		f.records, f.writes = map[string]record{"r9": {ID: "r9", Type: "A", Name: "panel.example.net", Content: "203.0.113.5", TTL: 1, Proxied: true, Comment: "mine"}}, 0
+		rec := ""
+		if given {
+			rec = "r9"
+		}
+		if id, err := c.UpsertA(ctx, "z1", "panel.example.net", "203.0.113.5", rec); err != nil || id != "r9" || f.writes != 0 {
+			t.Fatalf("nothing to change: %v %s, %d writes", err, id, f.writes)
+		}
+		id, err := c.UpsertA(ctx, "z1", "panel.example.net", "203.0.113.6", rec)
+		got := f.records["r9"]
+		if err != nil || id != "r9" || got.Content != "203.0.113.6" || !got.Proxied || got.TTL != 1 || got.Comment != "mine" {
+			t.Fatalf("moved: %v %+v", err, got)
+		}
 	}
 }
 
