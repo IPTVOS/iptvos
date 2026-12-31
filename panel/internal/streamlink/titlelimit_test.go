@@ -95,16 +95,16 @@ func TestWaitingForTheLine(t *testing.T) {
 	next := int64(uplink.VODChannel(100_000_009))
 	mine := titleSession("mine", 1, 100_000_001, "192.0.2.1", now)
 	l.rep.Sessions = []uplink.ReportSession{mine, titleSession("x", 1, 100_000_002, "192.0.2.2", now)}
-	if !e.mayFree(1, home, next, 2, now) {
+	if !e.mayFree(1, home, next, 2, now, now) {
 		t.Fatal("the last title may end")
 	}
 	l.rep.Sessions = append(l.rep.Sessions, titleSession("y", 1, 100_000_002, "192.0.2.3", now))
-	if e.mayFree(1, home, next, 2, now) {
+	if e.mayFree(1, home, next, 2, now, now) {
 		t.Fatal("others fill the line")
 	}
 	l.rep.Sessions = l.rep.Sessions[:2]
 	l.rep.Protocol = idleProtocol - 1
-	if e.mayFree(1, home, next, 2, now) {
+	if e.mayFree(1, home, next, 2, now, now) {
 		t.Fatal("this server never says that a title was left")
 	}
 	l.rep.Protocol = idleProtocol

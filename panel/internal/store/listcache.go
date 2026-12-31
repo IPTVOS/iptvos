@@ -1,57 +1,85 @@
 package store
 
 import (
-	"strconv"
+	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
-// listCache keeps each user's visible stream list in process memory for a
-// short TTL. Players fetch full channel lists constantly (every app start,
-// every category switch), and without this every request is a DB query.
-// Any stream mutation bumps the generation, which invalidates all entries at
-// once. Bouquet changes are picked up within the TTL.
+// listCache keeps the visible stream lists in process memory for a short
+// TTL. Players fetch full channel lists constantly (every app start, every
+// category switch), and without this every request is a DB query. Lines with
+// the same rights share one list. Any stream mutation bumps the generation,
+// which invalidates all entries at once. Bouquet changes are picked up
+// within the TTL.
 type listCache struct {
-	ttl time.Duration
-	gen atomic.Uint64
-	mu  sync.RWMutex
-	m   map[string]listEntry
+	ttl    time.Duration
+	gen    atomic.Uint64
+	rights cached[int64, lineRights]
+	lists  cached[string, []Stream] // by listKey
 }
 
-type listEntry struct {
-	gen     uint64
-	expires time.Time
-	streams []Stream
+// lineRights is what decides which streams a line sees.
+type lineRights struct {
+	bouquets  []int32 // sorted; none: every channel
+	hideAdult bool
 }
 
-const maxListEntries = 50000
+func newListCache(ttl time.Duration) *listCache { return &listCache{ttl: ttl} }
 
-func newListCache(ttl time.Duration) *listCache {
-	return &listCache{ttl: ttl, m: map[string]listEntry{}}
-}
-
-func listKey(userID int64, streamType string) string {
-	return strconv.FormatInt(userID, 10) + ":" + streamType
-}
-
-func (c *listCache) get(userID int64, streamType string) ([]Stream, bool) {
-	c.mu.RLock()
-	e, ok := c.m[listKey(userID, streamType)]
-	c.mu.RUnlock()
-	if !ok || e.gen != c.gen.Load() || time.Now().After(e.expires) {
-		return nil, false
-	}
-	return e.streams, true
-}
-
-func (c *listCache) put(userID int64, streamType string, gen uint64, streams []Stream) {
-	c.mu.Lock()
-	if len(c.m) >= maxListEntries {
-		c.m = map[string]listEntry{} // crude bound; entries are cheap to rebuild
-	}
-	c.m[listKey(userID, streamType)] = listEntry{gen: gen, expires: time.Now().Add(c.ttl), streams: streams}
-	c.mu.Unlock()
+func listKey(r lineRights, streamType string) string {
+	return fmt.Sprint(r.bouquets, r.hideAdult, streamType)
 }
 
 func (c *listCache) invalidate() { c.gen.Add(1) }
+
+// cached are values of a generation, each good for a while.
+type cached[K comparable, V any] struct {
+	mu    sync.RWMutex
+	m     map[K]cachedValue[V]
+	sweep time.Time // when the old ones are taken out next
+}
+
+type cachedValue[V any] struct {
+	gen     uint64
+	expires time.Time
+	v       V
+}
+
+func (c *cached[K, V]) get(k K, gen uint64) (v V, ok bool) {
+	c.mu.RLock()
+	e, ok := c.m[k]
+	c.mu.RUnlock()
+	if !ok || e.gen != gen || time.Now().After(e.expires) {
+		return v, false
+	}
+	return e.v, true
+}
+
+// put keeps v, read in generation gen, and takes out what is no longer good.
+func (c *cached[K, V]) put(k K, gen uint64, ttl time.Duration, v V) {
+	now := time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil {
+		c.m = map[K]cachedValue[V]{}
+	}
+	if now.After(c.sweep) {
+		for k, e := range c.m {
+			if e.gen != gen || now.After(e.expires) {
+				delete(c.m, k)
+			}
+		}
+		c.sweep = now.Add(ttl / 4)
+	}
+	c.m[k] = cachedValue[V]{gen: gen, expires: now.Add(ttl), v: v}
+}
+
+// lineRights reads what decides which streams line userID sees.
+func (s *Store) lineRights(ctx context.Context, userID int64) (r lineRights, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND adult_mode = 'hide'),
+		ARRAY(SELECT bouquet_id FROM user_bouquets WHERE user_id = $1 ORDER BY bouquet_id)`, userID).Scan(&r.hideAdult, &r.bouquets)
+	return r, err
+}

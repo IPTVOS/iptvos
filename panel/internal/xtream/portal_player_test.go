@@ -44,7 +44,7 @@ const answer = (url, body) => {
   switch (q.get('action')) {
     case null: return [200, { user_info: { auth: 1, max_connections: '1', active_cons: '0', adult_mode: sc.pin ? 'pin' : 'allow', lang: sc.lang || 'en' } }];
     case 'get_live_categories': case 'get_vod_categories': return [200, [{ category_id: '1', category_name: 'One' }]];
-    case 'get_live_streams': return [200, [{ stream_id: 7, num: 1, name: 'Seven', category_id: '1', tv_archive: 1 }, { stream_id: 8, num: 2, name: 'Eight', category_id: '1', is_adult: '1' }]];
+    case 'get_live_streams': if (clock >= sc.changedAt) return [200, [{ stream_id: 9, num: 1, name: 'Nine', category_id: '1' }]]; return [200, [{ stream_id: 7, num: 1, name: 'Seven', category_id: '1', tv_archive: 1 }, { stream_id: 8, num: 2, name: 'Eight', category_id: '1', is_adult: '1' }]];
     case 'get_vod_streams': return [200, [{ stream_id: 70, name: 'Plain film', category_id: '1' }, { stream_id: 80, name: 'Late film', category_id: '1', is_adult: '1' }]];
     case 'get_series_categories': return [200, [{ category_id: '2', category_name: 'Two' }]];
     case 'get_series': return [200, [{ series_id: 71, name: 'Plain show', category_id: '2', is_adult: '0' }, { series_id: 81, name: 'Late show', category_id: '2', is_adult: '1' }]];
@@ -61,8 +61,11 @@ XHR.prototype.send = function (b) { const [st, d] = answer(this.url, b); this.re
 const win = { PORTAL: {}, innerWidth: 1280, innerHeight: 720, addEventListener() {}, localStorage: { getItem: () => null, setItem() {} }, atob: (s) => Buffer.from(s, 'base64').toString('binary') };
 if (sc.box) win.gSTB = { Play(u) { log.played.push(u); }, Stop() {}, Pause() {}, Continue() {}, InitPlayer() {}, SetPosTime() {}, GetPosTime: () => 0, GetMediaLen: () => 0, SetPIG() {}, SetViewport() {}, GetDeviceMacAddress: () => '00:1A:79:00:00:01' };
 Object.assign(doc, { getElementById: el, addEventListener(n, f) { if (n === 'keydown') key = f; }, cookie: '', documentElement: el('html'), body: el('body') });
+const RealDate = Date, start = Date.now(); // the page's clock goes with the script's
+const PageDate = function (...a) { return a.length ? new RealDate(...a) : new RealDate(start + clock); };
+PageDate.now = () => start + clock;
 const ctx = { window: win, document: doc, navigator: { language: 'en' }, location: { search: '?mac=00:1A:79:00:00:01', pathname: '/c/', protocol: 'http:', host: 'tv.example' },
-  XMLHttpRequest: XHR, setInterval() {}, clearInterval() {}, setTimeout, clearTimeout, escape, Date, JSON, Math, String, Number, Array, Object, RegExp, isFinite, parseInt, encodeURIComponent, decodeURIComponent };
+  XMLHttpRequest: XHR, setInterval() {}, clearInterval() {}, setTimeout, clearTimeout, escape, Date: PageDate, JSON, Math, String, Number, Array, Object, RegExp, isFinite, parseInt, encodeURIComponent, decodeURIComponent };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
 const K = { left: 37, up: 38, right: 39, down: 40, ok: 13, back: 8, green: 113, yellow: 114, play: 82 };
@@ -109,6 +112,18 @@ func TestPortalLiveComesBack(t *testing.T) {
 	r = runPlayer(t, map[string]any{"box": true, "steps": []any{"ok", "ok", "event 1", "back", 60000}})
 	if len(r.Played) != 1 {
 		t.Errorf("after leaving: played %q", r.Played)
+	}
+}
+
+// A box that is never switched off shows the channels as they are now: the
+// list is asked for anew when Live TV is opened a while later.
+func TestPortalChannelsAreCurrent(t *testing.T) {
+	r := runPlayer(t, map[string]any{"box": true, "changedAt": 1000, "steps": []any{"ok", "look", "back", 60000, "ok", "look", "back", 600000, "ok", "look"}})
+	if len(r.Looks) != 3 || !strings.Contains(r.Looks[0], "Seven") || !strings.Contains(r.Looks[1], "Seven") {
+		t.Fatalf("the first minutes: %q", r.Looks)
+	}
+	if !strings.Contains(r.Looks[2], "Nine") || strings.Contains(r.Looks[2], "Seven") {
+		t.Errorf("eleven minutes later: %q", r.Looks[2])
 	}
 }
 

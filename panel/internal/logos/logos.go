@@ -258,7 +258,7 @@ func (l *Library) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dst := l.localPath(p)
-	if _, err := os.Stat(dst); err != nil {
+	if fi, err := os.Stat(dst); err != nil || fi.IsDir() {
 		ok, err := l.st.LogoExists(r.Context(), p)
 		if err != nil || !ok {
 			http.NotFound(w, r)

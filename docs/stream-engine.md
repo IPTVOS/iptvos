@@ -768,7 +768,9 @@ it (`vod_files.server_ids`):
   30 s, as its player pauses between two segments; of a server before protocol 26 only the newest session of a title
   counts as read); the play address waits up to 9 s for that report while it can still help, four requests of an address
   at once. On a line with a single connection the session before ends
-  at once. A HEAD request ends nothing. The sessions of one title from one address count as one connection of the line, up
+  at once. Between two channels only a session that is read no more makes room, on a line with one connection too; the
+  play address waits for the next report of the server (about 6 s at most), and in the same way when the server's Max
+  viewers is reached with the channel the viewer had before (`untilPlace`). A HEAD request ends nothing. The sessions of one title from one address count as one connection of the line, up
   to three that are read at once. When a line is over its limit all the same, the title an address started last stays and
   the ones before go (`reconcile`).
 - A slot nobody reads is reported as idle (never an HLS title's): Main gives it to the viewer's next title, and the server

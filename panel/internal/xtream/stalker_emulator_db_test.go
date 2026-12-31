@@ -139,6 +139,21 @@ func TestStalkerEmulatorURLForms(t *testing.T) {
 		}
 	}
 
+	// the guide of a channel that is no longer in the line's bouquets
+	_, js := do("/s/"+tok+"/portal.php?type=stb&action=handshake", "")
+	bearer, _ := js["token"].(string)
+	_, _ = do("/s/"+tok+"/portal.php?type=stb&action=get_profile&sn=EMU0001&stb_type=MAG250&device_id=emu-dev-1", bearer)
+	for q, want := range map[string]string{"type=itv&action=get_short_epg&ch_id=999999999": `"js":[]`, "type=epg&action=get_simple_data_table&ch_id=999999999": `"data":[]`} {
+		r := httptest.NewRequest("GET", "/s/"+tok+"/portal.php?"+q, nil)
+		r.Header.Set("Cookie", "mac="+url.QueryEscape(mac))
+		r.Header.Set("Authorization", "Bearer "+bearer)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s: %s, want %s", q, w.Body.String(), want)
+		}
+	}
+
 	// the shared portal URL (per-line portal off)
 	if _, err := set.Update(ctx, map[string]any{"stb_portal_per_line": false}); err != nil {
 		t.Fatal(err)

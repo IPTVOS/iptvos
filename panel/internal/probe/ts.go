@@ -349,7 +349,7 @@ func h264SPS(b []byte) (int, int) {
 		r.u(1)
 		r.se()
 		r.se()
-		for range r.ue() {
+		for range min(r.ue(), 255) { // the most the standard allows
 			r.se()
 		}
 	}
