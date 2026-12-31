@@ -1317,14 +1317,20 @@ func (e *Engine) PlayURL(ctx context.Context, lineID int64, maxConn int, ip stri
 // Its sessions are no viewers of a line (connections, statistics, limits).
 const PreviewLine = 0
 
+// PreviewContext asks for an address a browser can play: HTTPS where the
+// server has it (#192).
+func PreviewContext(ctx context.Context) context.Context {
+	if _, ok := playscheme.From(ctx); ok {
+		return ctx
+	}
+	return playscheme.With(ctx, playscheme.Auto, playscheme.TLS)
+}
+
 // PreviewURL is a channel's HLS address on one of its stream servers for
 // the panel's own preview (staff): a token of PreviewLine for the browser's
 // address, no limit.
 func (e *Engine) PreviewURL(ctx context.Context, ip string, ch int64) (string, error) {
-	if _, ok := playscheme.From(ctx); !ok {
-		ctx = playscheme.With(ctx, playscheme.Auto, playscheme.TLS) // a browser: HTTPS where the server has it (#192)
-	}
-	dest, _, err := e.PlayURL(ctx, PreviewLine, 0, ip, ch, true)
+	dest, _, err := e.PlayURL(PreviewContext(ctx), PreviewLine, 0, ip, ch, true)
 	return dest, err
 }
 

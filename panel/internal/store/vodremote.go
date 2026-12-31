@@ -15,7 +15,7 @@ import (
 // panel calls movie and series streams. They are vod_items / vod_episodes
 // like scanned ones, so categories, bouquets, metadata and every player API
 // treat them alike; only the file row has a source_url instead of a root,
-// and playing sends the viewer straight to that URL (catalog.PlayTarget).
+// and it plays through the stream servers it is assigned to, or the panel.
 
 // RemoteTitle is a movie (URL) or a series (Episodes) to add to a remote library.
 type RemoteTitle struct {

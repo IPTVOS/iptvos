@@ -1237,6 +1237,7 @@ type PlayFile struct {
 	ServerIDs     []int  // the stream servers a remote title plays through (none or 0: the main server)
 	SourceRequest        // how SourceURL is asked for
 	Missing       bool   // its provider's playlist no longer lists it (and there is no other source)
+	HLS           bool   // its stream server has it as HLS too, with the subtitles
 }
 
 // PlayNode is a load balancer that can pass a remote title on (remote_mode servers).
@@ -1297,7 +1298,12 @@ func (s *Store) PlayingFile(ctx context.Context, itemID, episodeID int64) (*Play
 	return s.playFile(ctx, itemID, episodeID, bestFirst)
 }
 
-func (s *Store) playFile(ctx context.Context, itemID, episodeID int64, order string) (*PlayFile, error) {
+// TitleFile is one source of a title.
+func (s *Store) TitleFile(ctx context.Context, itemID, fileID int64) (*PlayFile, error) {
+	return s.playFile(ctx, itemID, 0, sourceOrder, fileID)
+}
+
+func (s *Store) playFile(ctx context.Context, itemID, episodeID int64, order string, only ...int64) (*PlayFile, error) {
 	// a remote title (migration 0124), a file on the stream servers (engine://):
 	// its URL. Files in folders of the 1.x servers (root_id) have no server
 	// any more (#61) and are left out.
@@ -1305,13 +1311,14 @@ func (s *Store) playFile(ctx context.Context, itemID, episodeID int64, order str
 	var servers []int32
 	err := s.pool.QueryRow(ctx, `SELECT f.id, f.item_id, COALESCE(f.episode_id, 0), COALESCE(f.provider_id, 0),
 			f.source_url, f.container, i.library_id, f.duration_ms, f.media, l.remote_mode, f.server_ids,
-			COALESCE(NULLIF(f.source_user_agent, ''), p.user_agent, ''), f.source_referer, f.source_headers, f.source_missing_at IS NOT NULL
+			COALESCE(NULLIF(f.source_user_agent, ''), p.user_agent, ''), f.source_referer, f.source_headers, f.source_missing_at IS NOT NULL,
+			f.source_url LIKE 'engine://%' AND EXISTS (SELECT 1 FROM engine_vod_files ev WHERE ev.item_id = f.item_id AND f.source_url = 'engine://' || ev.id AND ev.hls)
 		FROM vod_files f JOIN vod_items i ON i.id = f.item_id JOIN vod_libraries l ON l.id = i.library_id
 		LEFT JOIN providers p ON p.id = f.provider_id
-		WHERE f.root_id IS NULL AND (($1 > 0 AND f.item_id = $1) OR ($2 > 0 AND f.episode_id = $2))
-		ORDER BY `+order+` LIMIT 1`, itemID, episodeID).
+		WHERE f.root_id IS NULL AND (($1 > 0 AND f.item_id = $1) OR ($2 > 0 AND f.episode_id = $2)) AND ($3::bigint[] IS NULL OR f.id = ANY($3))
+		ORDER BY `+order+` LIMIT 1`, itemID, episodeID, only).
 		Scan(&p.FileID, &p.ItemID, &p.EpisodeID, &p.ProviderID, &p.SourceURL, &p.Container, &p.LibraryID, &p.DurationMS, &p.Media, &p.RemoteMode, &servers,
-			&p.UserAgent, &p.Referer, &p.Headers, &p.Missing)
+			&p.UserAgent, &p.Referer, &p.Headers, &p.Missing, &p.HLS)
 	if err != nil {
 		return nil, mapErr(err)
 	}

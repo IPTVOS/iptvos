@@ -24,6 +24,7 @@ import (
 func (h *Handler) registerTitlePlaces(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/vod/preview", h.protect(h.vodPreview))
 	mux.HandleFunc("GET /api/admin/vod/items/{id}/play", h.protect(h.playItem))
+	mux.HandleFunc("GET /api/admin/vod/items/{id}/preview", h.protect(h.previewItem))
 }
 
 // placer works out titles' categories and bouquets (one per request).

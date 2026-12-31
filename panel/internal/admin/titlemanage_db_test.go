@@ -1,12 +1,16 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -238,4 +242,104 @@ func TestTitlePageWithoutTMDB(t *testing.T) {
 		}
 	}
 	r.call(r.titleDetail, "GET", "", 0, nil, 400)
+}
+
+// vodEngine answers for the stream servers.
+type vodEngine struct {
+	StreamEngine
+	dest string // "": the panel passes the title on
+	err  error
+}
+
+func (e vodEngine) VODPlayURL(_ context.Context, line int64, _ int, _ string, item, episode int64, hls bool) (string, bool, bool, error) {
+	if line != 0 || (item > 0) == (episode > 0) {
+		return "", false, false, errors.New("not a preview of one title")
+	}
+	if hls {
+		return e.dest + "/hls/master.m3u8", false, true, e.err
+	}
+	return e.dest, false, e.dest != "" || e.err != nil, e.err
+}
+
+// TestAdminPlay: the panel's own player gets a title as a viewer does: from
+// its stream server, else through the panel with the provider's user agent;
+// a switched-off provider's title says so.
+func TestAdminPlay(t *testing.T) {
+	r := newVODRig(t)
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if q.UserAgent() != "Box/2" {
+			http.Error(w, "no", http.StatusForbidden)
+			return
+		}
+		if strings.HasSuffix(q.URL.Path, ".m3u8") {
+			_, _ = w.Write([]byte("#EXTM3U\n#EXTINF:4,\npart1.ts\n"))
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		http.ServeContent(w, q, "", time.Unix(1, 0), strings.NewReader("film "+path.Base(q.URL.Path)))
+	}))
+	t.Cleanup(src.Close)
+	r.list("DE | Films $T ; Quiet Valley (2018) ; "+src.URL+"/movie/u/p/$T1.mp4", "DE | Films $T ; Harbour Lights (2020) ; "+src.URL+"/movie/u/p/$T2.m3u8",
+		"DE | Series $T ; North Pier S01 E01 ; "+src.URL+"/series/u/p/$T3.mp4")
+	r.importAll(nil, "DE | Films $T")
+	r.importAll(map[string]any{"as_series": true}, "DE | Series $T")
+	r.exec(`UPDATE providers SET user_agent = 'Box/2' WHERE id = $1`, r.provider.ID)
+	get := func(link string, item int64) string {
+		t.Helper()
+		_, q, _ := strings.Cut(link, "?")
+		req := httptest.NewRequest("GET", "/x?"+q, nil)
+		req.SetPathValue("id", strconv.FormatInt(item, 10))
+		rr := httptest.NewRecorder()
+		r.playItem(rr, req)
+		return strconv.Itoa(rr.Code) + " " + rr.Body.String()
+	}
+	itemOf := func(n string) int64 {
+		return r.id(`SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || $2`, r.tag, n)
+	}
+
+	film := itemOf("1.mp4")
+	out := r.call(r.previewItem, "GET", "", film, nil, 200)
+	if got := get(out["url"].(string), film); out["server"] != false || out["hls"] != "" || got != "200 film "+r.tag+"1.mp4" {
+		t.Fatalf("%v: %s", out, got)
+	}
+	series := itemOf("3.mp4")
+	ep := r.id(`SELECT id FROM vod_episodes WHERE item_id = $1`, series)
+	out = r.call(r.previewItem, "GET", "episode_id="+strconv.FormatInt(ep, 10), series, nil, 200)
+	if got := get(out["url"].(string), series); got != "200 film "+r.tag+"3.mp4" {
+		t.Fatalf("%v: %s", out, got)
+	}
+	r.call(r.previewItem, "GET", "episode_id="+strconv.FormatInt(ep, 10), film, nil, 404) // not this title's
+	hls := itemOf("2.m3u8")
+	out = r.call(r.previewItem, "GET", "", hls, nil, 200)
+	if out["hls"] != out["url"] {
+		t.Fatalf("hls: %v", out)
+	}
+	list := get(out["hls"].(string), hls)
+	if i := strings.Index(list, "play?"); i < 0 || strings.Contains(list, src.URL) || !strings.HasPrefix(get(strings.TrimSpace(list[i:]), hls), "200 film part1.ts") {
+		t.Fatalf("hls through the panel: %s", list)
+	}
+
+	r.engine2 = vodEngine{dest: "https://lb.example/vod/1.mp4"}
+	if out = r.call(r.previewItem, "GET", "", film, nil, 200); out["url"] != "https://lb.example/vod/1.mp4" || out["server"] != true || out["hls"] != "" {
+		t.Fatalf("from its server: %v", out)
+	}
+	// a file on a stream server, with its HLS; its URL can still be picked
+	own := r.id(`INSERT INTO engine_vod_files (kind, library_id, source, source_ref, name, state, item_id, hls, size) SELECT 'movie', library_id, 'url', 'x', 'Quiet.Valley.mkv', 'ready', id, true, 5 FROM vod_items WHERE id = $1 RETURNING id`, film)
+	r.exec(`INSERT INTO vod_files (rel_path, size, mtime, item_id, source_url) VALUES ('', 5, 0, $1, $2)`, film, "engine://"+strconv.FormatInt(own, 10))
+	if out = r.call(r.previewItem, "GET", "", film, nil, 200); out["hls"] != "https://lb.example/vod/1.mp4/hls/master.m3u8" {
+		t.Fatalf("own file: %v", out)
+	}
+	file := r.id(fileOf, r.tag, "1.mp4")
+	if out = r.call(r.previewItem, "GET", "file_id="+strconv.FormatInt(file, 10), film, nil, 200); out["server"] != false || get(out["url"].(string), film) != "200 film "+r.tag+"1.mp4" {
+		t.Fatalf("its URL: %v", out)
+	}
+	r.engine2 = vodEngine{err: errors.New("no server")}
+	r.call(r.previewItem, "GET", "", film, nil, 503)
+
+	r.engine2 = nil
+	r.exec(`UPDATE providers SET enabled = false WHERE id = $1`, r.provider.ID)
+	r.call(r.previewItem, "GET", "", hls, nil, 409)
+	if got := get("?", hls); !strings.HasPrefix(got, "409") {
+		t.Fatalf("switched off: %s", got)
+	}
 }

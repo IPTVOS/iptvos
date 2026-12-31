@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -543,24 +542,6 @@ func (h *Handler) libraryAccess(ctx context.Context, u *store.User, itemID, epis
 	return ok
 }
 
-// webPlayQuery reads the web player's extras: kf, audio, t (numbers), sub
-// (a keyframe or subtitle ask is no new play).
-func webPlayQuery(r *http.Request) url.Values {
-	out := url.Values{}
-	q := r.URL.Query()
-	for _, k := range []string{"kf", "audio", "t", "sub"} {
-		v := q.Get(k)
-		if v == "" {
-			continue
-		}
-		if f, err := strconv.ParseFloat(v, 64); err != nil || f < 0 || f > 1e6 {
-			continue
-		}
-		out.Set(k, v)
-	}
-	return out
-}
-
 // Track is an audio or subtitle track of the file a title plays (web player).
 type Track struct {
 	Index    int    `json:"index"` // among the file's tracks of its kind
@@ -607,6 +588,7 @@ func (h *Handler) playTracks(ctx context.Context, u *store.User, id int64) map[s
 	out["audio"], out["subs"] = audio, subs
 	out["duration"] = float64(mi.DurationMS) / 1000
 	out["container"] = mi.Container
+	out["hls"] = f.HLS // …/<id>.m3u8 plays it with its subtitles
 	if mi.Video != nil {
 		out["video"] = mi.Video.Codec
 	}

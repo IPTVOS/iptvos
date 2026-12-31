@@ -15,6 +15,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/provider"
@@ -65,6 +66,7 @@ func newVODRig(t *testing.T) *vodRig {
 	r.st, r.c = store.New(pool), c
 	r.prov = provider.New(r.st, box, c, r.log)
 	r.vod = vod.New(r.st, box, r.log)
+	r.relay = vodremote.New([]byte("rig"))
 	r.playlist.Store("#EXTM3U\n")
 	private := webhooks.AllowPrivateSources
 	webhooks.AllowPrivateSources = true // the playlist comes from loopback

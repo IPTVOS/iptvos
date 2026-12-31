@@ -98,18 +98,3 @@ func sortByCount(list []string, count map[string]int) {
 		}
 	}
 }
-
-// PlayTarget is a remote title's (a URL's) source, and its library, for
-// the caller to send the player to or to relay. A title without a URL (a
-// file of the 1.x servers) has none: store.ErrNotFound. Files on the 2.0
-// stream servers are played there (xtream/engine2_vod.go).
-func (s *Catalog) PlayTarget(ctx context.Context, itemID, episodeID int64) (string, int, error) {
-	f, err := s.st.BestFile(ctx, itemID, episodeID)
-	if err != nil {
-		return "", 0, err
-	}
-	if f.SourceURL == "" {
-		return "", 0, store.ErrNotFound
-	}
-	return f.SourceURL, f.LibraryID, nil
-}

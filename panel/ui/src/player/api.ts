@@ -28,7 +28,7 @@ export interface SeriesInfo {
 }
 /** Audio / subtitle track of the file a library title plays (index = among its kind). */
 export interface PlayTrack { index: number; lang: string; codec: string; channels?: number; default?: boolean; forced?: boolean; text?: boolean }
-export interface PlayTracks { duration: number; audio: PlayTrack[]; subs: PlayTrack[]; container?: string; video?: string }
+export interface PlayTracks { duration: number; audio: PlayTrack[]; subs: PlayTrack[]; container?: string; video?: string; /** its stream server has it as HLS too, with the subtitles */ hls?: boolean }
 export interface GuideProg { start: number; stop: number; title: string; desc?: string; archive?: boolean }
 export interface EPGEntry { title: string; description: string; start_timestamp: string; stop_timestamp: string; has_archive?: number }
 
