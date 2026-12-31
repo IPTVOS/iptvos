@@ -182,7 +182,11 @@ func (s *Store) PruneLog(ctx context.Context, t LogTable, cutoff time.Time) (int
 
 // ClearLog deletes every row of a log table.
 func (s *Store) ClearLog(ctx context.Context, t LogTable) error {
-	_, err := s.pool.Exec(ctx, `TRUNCATE `+t.Table)
+	table := t.Table
+	if table == "stat_channels" {
+		table += ", stat_channel_hours" // the same minutes by the hour
+	}
+	_, err := s.pool.Exec(ctx, `TRUNCATE `+table)
 	return err
 }
 

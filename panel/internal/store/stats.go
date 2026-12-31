@@ -45,6 +45,25 @@ func (s *Store) AddChannelMinutes(ctx context.Context, day time.Time, minutes, p
 	return nil
 }
 
+// AddChannelHour adds viewer minutes per stream slug to the hour of at and
+// keeps the peak; hours older than two days go.
+func (s *Store) AddChannelHour(ctx context.Context, at time.Time, minutes, peaks map[string]int) error {
+	hour := at.UTC().Truncate(time.Hour)
+	var slugs []string
+	var mins, tops []int
+	for slug, m := range minutes {
+		slugs, mins, tops = append(slugs, slug), append(mins, m), append(tops, peaks[slug])
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO stat_channel_hours (hour, stream_id, viewer_minutes, peak)
+		SELECT $1, st.id, x.minutes, x.peak FROM unnest($2::text[], $3::int[], $4::int[]) x(slug, minutes, peak) JOIN streams st ON st.stream_slug = x.slug
+		ON CONFLICT (hour, stream_id) DO UPDATE SET viewer_minutes = stat_channel_hours.viewer_minutes + EXCLUDED.viewer_minutes,
+			peak = GREATEST(stat_channel_hours.peak, EXCLUDED.peak)`, hour, slugs, mins, tops); err != nil {
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `DELETE FROM stat_channel_hours WHERE hour < $1`, hour.Add(-48*time.Hour))
+	return err
+}
+
 // StatPoint is one bucket of a server's series.
 type StatPoint struct {
 	T       time.Time `json:"t"`
@@ -116,9 +135,25 @@ type TopChannel struct {
 }
 
 func (s *Store) TopChannels(ctx context.Context, sinceDay time.Time, limit int) ([]TopChannel, error) {
+	return s.topChannels(ctx, `stat_channels c JOIN streams st ON st.id = c.stream_id WHERE c.day >= $1::date`, sinceDay, limit)
+}
+
+// TopChannelsDay ranks the 24 hours before now (whole hours). While the hours
+// are counted only since today (dayStart, the day of the update), it is today.
+func (s *Store) TopChannelsDay(ctx context.Context, now, dayStart time.Time, limit int) ([]TopChannel, error) {
+	var first *time.Time
+	if err := s.pool.QueryRow(ctx, `SELECT min(hour) FROM stat_channel_hours`).Scan(&first); err != nil {
+		return nil, err
+	}
+	if first == nil || !first.Before(dayStart) {
+		return s.TopChannels(ctx, dayStart, limit)
+	}
+	return s.topChannels(ctx, `stat_channel_hours c JOIN streams st ON st.id = c.stream_id WHERE c.hour >= $1`, now.UTC().Truncate(time.Hour).Add(-24*time.Hour), limit)
+}
+
+func (s *Store) topChannels(ctx context.Context, from string, since time.Time, limit int) ([]TopChannel, error) {
 	rows, err := s.pool.Query(ctx, `SELECT st.id, st.name, st.logo_url, sum(c.viewer_minutes)::int, max(c.peak)
-		FROM stat_channels c JOIN streams st ON st.id = c.stream_id
-		WHERE c.day >= $1::date GROUP BY st.id ORDER BY 4 DESC LIMIT $2`, sinceDay, limit)
+		FROM `+from+` GROUP BY st.id ORDER BY 4 DESC LIMIT $2`, since, limit)
 	if err != nil {
 		return nil, err
 	}

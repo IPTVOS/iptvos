@@ -106,6 +106,9 @@ func (s *Service) flush(ctx context.Context, servers map[string]*acc, minutes, p
 	if err := s.st.AddChannelMinutes(ctx, day, minutes, peaks, starts); err != nil {
 		s.log.Warn("log.stats_failed", "error", err.Error())
 	}
+	if err := s.st.AddChannelHour(ctx, time.Now(), minutes, peaks); err != nil {
+		s.log.Warn("log.stats_failed", "error", err.Error())
+	}
 }
 
 // vodThing names a movie ("v:<item>") or an episode ("e:<series>:<episode>")
