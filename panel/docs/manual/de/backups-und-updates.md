@@ -199,9 +199,12 @@ Was auf dem Server passiert:
 - Zuerst wird die Datenbank kopiert (Abschnitt 2.6).
 - Das Panel startet mit der neuen Version neu, das dauert einen Moment. Startet
   das neue Panel nicht, schaltet der Server auf die vorige Version zurück.
-- Wird das Update unterbrochen, zum Beispiel weil der Server neu startet, starte
-  es noch einmal: Es holt den Rest nach. Nach einer Stunde ohne Fortschritt zeigt
-  die Seite das unterbrochene Update als fehlgeschlagen.
+- Wird das Update unterbrochen, zum Beispiel weil der Server neu startet, zeigt
+  die Seite „Das Update auf {v} wurde unterbrochen“: Klicke auf **Update
+  abschließen**. Bietet die Seite stattdessen das Update noch einmal an, starte es
+  erneut: Es holt den Rest nach. Startet das neue Panel dann nicht, schaltet der
+  Server wie bei jedem Update auf die vorige Version zurück. Nach einer Stunde ohne
+  Lebenszeichen zeigt die Seite das unterbrochene Update als fehlgeschlagen.
 - Der **Stream-Agent** übernimmt, ohne Zuschauer zu verlieren: Der laufende
   Agent übergibt seine Verbindungen an das neue Programm.
 - Danach folgen die **Load Balancer**, einer nach dem anderen: Der Agent jedes

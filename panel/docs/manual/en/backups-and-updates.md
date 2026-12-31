@@ -192,9 +192,12 @@ What happens on the server:
 - The database is copied first (section 2.6).
 - The panel restarts with the new version, which takes a moment. If the new
   panel does not start, the server switches back to the previous version.
-- If the update is cut off, for example because the server restarts, start it
-  again: it finishes what was left. After an hour without progress the page
-  shows the interrupted update as failed.
+- If the update is cut off, for example because the server restarts, the page
+  says "The update to {v} was interrupted": click **Finish the update**. When the
+  page offers the update again instead, start it again: it finishes what was left.
+  If the new panel does not start then, the server switches back to the previous
+  version as in any update. After an hour without a sign of life the page shows
+  the interrupted update as failed.
 - The **stream agent** takes over without dropping viewers: the running agent
   hands its connections to the new program.
 - Then the **load balancers** follow, one after the other: each one's agent

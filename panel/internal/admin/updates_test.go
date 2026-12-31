@@ -88,6 +88,35 @@ func TestInstallUpdate(t *testing.T) {
 		t.Fatalf("no host: %d %s", w.Code, w.Body)
 	}
 	_ = os.WriteFile(filepath.Join(data, "agent.json"), []byte(`{"version":"2.0.0-beta.3"}`), 0o644)
+	// the version that runs only while its update is not finished: the host
+	// names another one (it writes agent.json last)
+	unfinished := func() bool {
+		w := httptest.NewRecorder()
+		h.updateStatus(w, httptest.NewRequest(http.MethodGet, "/api/admin/updates", nil))
+		var st struct {
+			Unfinished bool `json:"unfinished"`
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &st) != nil {
+			t.Fatalf("status: %d %s", w.Code, w.Body)
+		}
+		return st.Unfinished
+	}
+	if w := post(`{"version":"2.0.0-beta.3"}`); w.Code != http.StatusConflict || unfinished() {
+		t.Fatalf("the version that runs, finished: %d %s", w.Code, w.Body)
+	}
+	_ = os.WriteFile(filepath.Join(data, "agent.json"), []byte(`{"version":"2.0.0-beta.2"}`), 0o644)
+	if !unfinished() {
+		t.Fatal("the interrupted update is not reported")
+	}
+	if w := post(`{"version":"2.0.0-beta.3"}`); w.Code != http.StatusAccepted || unfinished() {
+		t.Fatalf("finishing the update: %d %s", w.Code, w.Body)
+	}
+	jobs, _ := filepath.Glob(filepath.Join(data, "jobs", "queue", "*.job"))
+	if raw, _ := os.ReadFile(jobs[0]); !strings.Contains(string(raw), "version=2.0.0-beta.3\n") {
+		t.Fatalf("the job that finishes it:\n%s", raw)
+	}
+	_ = os.Remove(jobs[0])
+	_ = os.WriteFile(filepath.Join(data, "agent.json"), []byte(`{"version":"2.0.0-beta.3"}`), 0o644)
 	// only the version on offer
 	for _, v := range []string{`{"version":"2.0.2"}`, `{"version":"1.9.0"}`} {
 		if w := post(v); w.Code != http.StatusConflict {
