@@ -363,7 +363,13 @@ type EPGProgramme struct {
 	SubTitle    string    `json:"sub_title,omitempty"`
 	Description string    `json:"description,omitempty"`
 	Category    string    `json:"category,omitempty"`
+	// Open: the guide does not say when it ends. It is stored until the
+	// channel's next programme (openUntil at most), without one until Stop.
+	Open bool `json:"-"`
 }
+
+// openUntil: the longest a programme without an end lasts until the next one.
+const openUntil = 6 * time.Hour
 
 // EPGParts takes a guide part by part (ReplaceEPGParts).
 type EPGParts struct {
@@ -455,6 +461,9 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 			if _, err := tx.Exec(ctx, `CREATE TEMP TABLE epg_programmes_part (LIKE epg_programmes) ON COMMIT DROP`); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(ctx, `CREATE TEMP TABLE epg_programmes_open (channel_id text, start timestamptz) ON COMMIT DROP`); err != nil {
+				return err
+			}
 		}
 		if grouped && in == tx { // a group's first part: its savepoint, as late as the transaction itself
 			sp, err := tx.Begin(ctx)
@@ -518,6 +527,18 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 			if _, err := in.Exec(ctx, `TRUNCATE epg_programmes_part`); err != nil {
 				return err
 			}
+			var ids []string
+			var starts []time.Time
+			for _, p := range progs {
+				if p.Open {
+					ids, starts = append(ids, p.ChannelID), append(starts, p.Start)
+				}
+			}
+			if len(ids) > 0 {
+				if _, err := in.Exec(ctx, `INSERT INTO epg_programmes_open SELECT * FROM unnest($1::text[], $2::timestamptz[])`, ids, starts); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	}
@@ -556,6 +577,14 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 	}
 	if tx == nil || nc == 0 { // nothing came: the guide before stays
 		return 0, 0, nil
+	}
+	// a programme without an end runs until the next one, now that every part is in
+	if _, err := tx.Exec(ctx, `UPDATE epg_programmes p SET stop = n.next
+		FROM (SELECT channel_id, start, lead(start) OVER (PARTITION BY channel_id ORDER BY start) AS next FROM epg_programmes
+			WHERE source_id = $1 AND channel_id IN (SELECT channel_id FROM epg_programmes_open)) n
+		WHERE p.source_id = $1 AND p.channel_id = n.channel_id AND p.start = n.start AND n.next <= p.start + $2::interval
+			AND EXISTS (SELECT 1 FROM epg_programmes_open o WHERE o.channel_id = p.channel_id AND o.start = p.start)`, sourceID, openUntil); err != nil {
+		return 0, 0, err
 	}
 	if parts.Keep != nil {
 		c, p, err := s.keepEPG(ctx, tx, sourceID, parts.Keep)

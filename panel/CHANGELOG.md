@@ -10,6 +10,7 @@
 - **Changing channels when the provider has no connection left:** the next channel gets the connection of one nobody watches any more; on a line with one connection also that of the channel just left. Before, there was an error for up to a minute.
 - **Viewer role:** the **Servers** page opens and shows how the servers do, without their addresses. The addresses of webhooks are no longer shown to this role.
 - **Replace URL:** the provider filter also finds a provider's addresses among the backup sources of other channels.
+- **TV guide:** a programme for which the guide gives no end runs until the next one of its channel, at most 6 hours, instead of ending after 30 minutes. Counts from the next import.
 
 ## [2.0.5] - 2027-01-01
 

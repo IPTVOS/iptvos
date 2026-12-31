@@ -398,7 +398,7 @@ func TestTimeZones(t *testing.T) {
 	}
 	// a stop in an unknown zone that makes no sense with the start's
 	for stop, want := range map[string]time.Duration{"20261231190000 XYZT": 30 * time.Minute, "20270104210000 XYZT": 30 * time.Minute, "20270101010000 XYZT": 5 * time.Hour} {
-		if a, b, err := newZones().span("20261231200000 +0100", stop); err != nil || b.Sub(a) != want {
+		if a, b, _, err := newZones().span("20261231200000 +0100", stop); err != nil || b.Sub(a) != want {
 			t.Errorf("until %s: %v, want %v (%v)", stop, b.Sub(a), want, err)
 		}
 	}
