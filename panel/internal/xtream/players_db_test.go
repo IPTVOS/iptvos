@@ -397,3 +397,27 @@ func TestServerInfoPorts(t *testing.T) {
 		}
 	}
 }
+
+// A position that is no number is refused: one stored would end every later
+// answer of the line's progress.
+func TestProgressRefusesNoNumber(t *testing.T) {
+	p := newPlayerPanel(t)
+	u := p.line("line", "pw")
+	save := func(key, pos, dur string) int {
+		return p.do("POST", "/api/line/progress", url.Values{"username": {u.Username}, "password": {"pw"}, "key": {key}, "pos": {pos}, "dur": {dur}}).Code
+	}
+	if c := save("movie:1", "120", "3600"); c != http.StatusNoContent {
+		t.Fatalf("a position: %d", c)
+	}
+	if c := save("movie:2", "NaN", "3600"); c != http.StatusBadRequest {
+		t.Errorf("no position: %d", c)
+	}
+	if c := save("movie:3", "90", "NaN"); c != http.StatusNoContent { // the player does not know the length
+		t.Errorf("no length: %d", c)
+	}
+	var got map[string]store.Progress
+	w := p.do("GET", "/api/line/progress?username="+u.Username+"&password=pw", nil)
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got["movie:1"].Pos != 120 || got["movie:3"].Pos != 90 || got["movie:3"].Dur != 0 {
+		t.Errorf("progress: %v %v (%q)", got, err, w.Body)
+	}
+}

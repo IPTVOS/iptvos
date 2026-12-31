@@ -1,6 +1,7 @@
 package xtream
 
 import (
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -28,7 +29,10 @@ func (h *Handler) lineSaveProgress(w http.ResponseWriter, r *http.Request, u *st
 	key := r.Form.Get("key")
 	pos, err1 := strconv.ParseFloat(r.Form.Get("pos"), 64)
 	dur, _ := strconv.ParseFloat(r.Form.Get("dur"), 64)
-	if !progressKeyRe.MatchString(key) || err1 != nil || pos > 1e6 || dur > 1e6 {
+	if math.IsNaN(dur) {
+		dur = 0
+	}
+	if !progressKeyRe.MatchString(key) || err1 != nil || math.IsNaN(pos) || pos > 1e6 || dur > 1e6 {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.bad_request")
 		return
 	}
