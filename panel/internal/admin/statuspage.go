@@ -6,11 +6,13 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/epg"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/notify"
 	"github.com/IPTVOS/iptvos/panel/internal/statuspage"
@@ -204,17 +206,12 @@ func (h *Handler) statusProbes(ctx context.Context) []statusProbe {
 		out = append(out, v)
 	}
 
-	// the TV guide: its sources were read in time
-	if srcs, err := h.st.EPGFreshness(ctx); err == nil && len(srcs) > 0 {
+	// the TV guide: what players get still has programmes ahead. A failed import
+	// alone is no outage, and a source without its subscription is the panel's
+	// own affair, not its customers' news
+	if srcs, err := h.st.EPGGuides(ctx); err == nil && len(srcs) > 0 {
 		v := statusProbe{key: "epg", pos: 50, result: statuspage.ResultOK, team: h.b.T(h.b.Default(), "status.c_epg"), link: "/epg"}
-		stale := 0
-		for _, s := range srcs {
-			limit := time.Duration(2*s.RefreshHours+1) * time.Hour
-			if s.LastFetched == nil || time.Since(*s.LastFetched) > limit {
-				stale++
-			}
-		}
-		if stale > 0 {
+		if slices.ContainsFunc(srcs, guideRunOut) {
 			v.result, v.why = statuspage.ResultDegraded, "stale"
 		}
 		out = append(out, v)
@@ -233,6 +230,10 @@ func (h *Handler) statusProbes(ctx context.Context) []statusProbe {
 		out = append(out, v)
 	}
 	return out
+}
+
+func guideRunOut(s store.EPGSourceGuide) bool {
+	return s.Until != nil && s.Until.Before(time.Now()) && s.LastError != epg.ErrNotEntitled.Error()
 }
 
 func allDown(list []streamlink.StatusServer) bool {

@@ -554,4 +554,8 @@ func TestImportKeepsThePast(t *testing.T) {
 	if got, _ := st.EPGSourceByID(ctx, src.ID); got.ProgrammeCount != 161 {
 		t.Errorf("%d programmes on the source, want 161", got.ProgrammeCount)
 	}
+	var until time.Time // for the status page
+	if err := pool.QueryRow(ctx, `SELECT guide_until FROM epg_sources WHERE id = $1`, src.ID).Scan(&until); err != nil || !until.Equal(now.Add(40*time.Hour)) {
+		t.Errorf("the guide lasts until %v, want 40 hours from now (%v)", until, err)
+	}
 }

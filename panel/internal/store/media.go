@@ -548,7 +548,8 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 		return 0, 0, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE epg_sources SET last_fetched_at = now(), last_ok_at = now(), last_error = '',
-		channel_count = $2, programme_count = $3 WHERE id = $1`, sourceID, nc, np+int(past.RowsAffected())); err != nil {
+		channel_count = $2, programme_count = $3,
+		guide_until = (SELECT max(stop) FROM epg_programmes WHERE source_id = $1) WHERE id = $1`, sourceID, nc, np+int(past.RowsAffected())); err != nil {
 		return 0, 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
