@@ -2082,6 +2082,93 @@ cmd_update() {
 # new Main. A restore never makes this server the source of a move again:
 # the marker of a move it prepared ($DATA/core/move) goes, so a restored
 # "prepared" move takes no claim here.
+# What it replaces is kept until the restored panel answers: the database as
+# iptv_before, the settings in RESTORE_OLD (root only), the files in
+# RESTORE_FILES (the service user's). "stage" there says how far it came:
+# swapping (a part may be of either panel) or placed (all of it is the
+# backup's); "running" that the panel ran before.
+RESTORE_OLD="$APP/restore.before"
+RESTORE_FILES="$DATA/restore.before"
+RS_STEP="" RS_OUT=""
+restore_keep() {
+  rm -rf "$RESTORE_FILES"
+  install -d -m 700 -o iptvos -g iptvos "$RESTORE_FILES"
+  cp -p "$APP/.env" "$RESTORE_OLD/env"
+  # (links where it can: they take no room, and the restore writes new files)
+  # shellcheck disable=SC2016 # expanded by the service user's shell
+  as_svc bash -c 'set -e; cd "$1"; keep() { mkdir -p "$3/old/$(dirname "$1")"; cp -al "$2/$1" "$3/old/$1" 2>/dev/null || { rm -rf "$3/old/$1"; cp -a "$2/$1" "$3/old/$1"; }; }
+    [ ! -e "$2/move" ] || keep ./move "$2" "$3"
+    find . ! -type d -print0 > "$3/list"
+    while IFS= read -r -d "" f; do
+      if [ -e "$2/$f" ] || [ -L "$2/$f" ]; then keep "$f" "$2" "$3"; else printf "%s\0" "$f" >> "$3/new"; fi
+    done < "$3/list"' bash "$RS_OUT/data" "$DATA/core" "$RESTORE_FILES"
+  restore_stage swapping
+}
+restore_stage() { echo "$1" > "$RESTORE_OLD/stage.new" && mv -f "$RESTORE_OLD/stage.new" "$RESTORE_OLD/stage"; }
+db_exists() { [ "$(pg psql -d postgres -qtAc "SELECT count(*) FROM pg_database WHERE datname = '$1'" 2>/dev/null)" = 1 ]; }
+db_drop() { pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" >/dev/null 2>&1; }
+# sessions, codes and cached answers of a panel belong to its accounts
+empty_cache() {
+  systemctl stop iptvos-cache || return 1
+  if [ -d "$DATA/redis" ]; then runuser -u redis -- find "$DATA/redis/" -mindepth 1 -delete || warn "the cache of the panel before could not be emptied"; fi
+  systemctl start iptvos-cache
+}
+# restore_put_back: the panel of before, whole again (not started). What
+# cannot be put back stays kept for the next try.
+restore_put_back() {
+  local rc=0
+  systemctl stop iptvos-core 2>/dev/null || true
+  if db_exists iptv_before; then
+    { db_drop iptv && pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "ALTER DATABASE iptv_before RENAME TO iptv" >/dev/null; } || rc=1
+  fi
+  # shellcheck disable=SC2016
+  as_svc bash -c 'cd "$1" || exit 1
+    if [ -f new ]; then while IFS= read -r -d "" f; do rm -f -- "$2/$f" || exit 1; done < new; fi
+    [ ! -d old ] || cp -a --remove-destination old/. "$2/"' bash "$RESTORE_FILES" "$DATA/core" || rc=1
+  { cp -p "$RESTORE_OLD/env" "$APP/.env.before" && mv -f "$APP/.env.before" "$APP/.env"; } || rc=1
+  empty_cache || rc=1
+  ( write_host_info; cmd_render ) || rc=1
+  [ "$rc" = 0 ] || return 1
+  rm -f "$RESTORE_OLD/stage"
+}
+# restore_forget: what was kept is not needed any more
+restore_forget() {
+  rm -f "$RESTORE_OLD/stage"
+  rm -rf "$RESTORE_OLD" "$RESTORE_FILES"
+  if db_exists iptv_before && ! db_drop iptv_before; then warn "the database of the panel before could not be deleted (iptv_before): the next restore does it"; fi
+}
+# restore_ended (EXIT trap): a restore that stopped in the middle leaves the
+# panel of before, running if it ran, and says where and what to do
+# shellcheck disable=SC2317,SC2329 # run by the EXIT trap
+restore_ended() {
+  local rc=$? back="nothing was changed" ran=0
+  trap - EXIT; trap '' INT TERM HUP
+  set +e
+  [ -z "$RS_OUT" ] || rm -rf "$RS_OUT"
+  if [ "$rc" != 0 ]; then
+    [ ! -f "$RESTORE_OLD/running" ] || ran=1
+    [ -z "$RS_STEP" ] || warn "the restore stopped at: $RS_STEP"
+    if [ -f "$RESTORE_OLD/stage" ]; then
+      say "Putting the panel of before back"
+      if ! restore_put_back; then
+        warn "the panel of before could not be put back completely; it is kept (the database iptv_before, $RESTORE_OLD, $RESTORE_FILES)"
+        warn "Next step: sudo iptvos logs db, make room if the disk is full, then start the restore again: it puts the panel of before back first"
+        exit "$rc"
+      fi
+      back="the panel of before is back"
+    fi
+    db_drop iptv_restore
+    if [ "$ran" = 1 ]; then
+      systemctl restart iptvos-web
+      systemctl start iptvos-core
+      wait_healthy || back="$back, but it does not answer (sudo iptvos logs core)"
+    fi
+    rm -rf "$RESTORE_OLD" "$RESTORE_FILES"
+    [ -z "$RS_STEP" ] || warn "$back. Next step: see the message above (sudo iptvos logs core, sudo iptvos logs db), then start the restore again"
+  fi
+  exit "$rc"
+}
+
 cmd_restore() {
   need_root restore
   local file="" force=0 force_moved=0
@@ -2095,6 +2182,22 @@ cmd_restore() {
   [ -x "$CUR/bin/iptv-core" ] || die "no panel installed (run the installer)"
   systemctl start iptvos-db
   db_wait || die "the database does not start – iptvos logs db"
+  one_at_a_time
+  trap restore_ended EXIT
+  rm -rf "$APP"/.restore.*
+  if [ -f "$RESTORE_OLD/stage" ]; then
+    # an earlier restore was killed. Its panel stays when all of it was in
+    # place and it runs, or was started so long ago that it was used since then
+    # (more than wait_healthy waits); else nobody can tell whose the parts are
+    if [ "$(cat "$RESTORE_OLD/stage")" = placed ] && { core_healthy || [ -n "$(find "$RESTORE_OLD/stage" -mmin +180)" ]; }; then
+      restore_forget
+    else
+      say "An earlier restore was cut off: putting the panel of before it back first"
+      restore_put_back || die "the panel of before could not be put back"
+    fi
+  fi
+  db_drop iptv_restore || true
+  db_drop iptv_before || true
   local tables
   tables="$(pg psql -d iptv -tAc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'" 2>/dev/null || echo 0)"
   if [ "${tables:-0}" != 0 ] && [ "$force" = 0 ]; then
@@ -2111,46 +2214,55 @@ cmd_restore() {
     printf '\n' > /dev/tty
     [ -n "$IPTVOS_BACKUP_PASSPHRASE" ] || die "no passphrase given"
   fi
-  one_at_a_time
   say "Restoring $file"
+  RS_STEP="reading the backup"
+  # (before it is stopped: also a restore that is killed leaves the word)
+  install -d -m 700 "$RESTORE_OLD"
+  if systemctl is-active -q iptvos-core; then : > "$RESTORE_OLD/running"; fi
   systemctl stop iptvos-core 2>/dev/null || true
   # into a database of its own first: a wrong passphrase or a damaged file
   # leaves the panel's database as it was (with --force too)
-  pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS iptv_restore WITH (FORCE)" -c "CREATE DATABASE iptv_restore" >/dev/null
+  pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE iptv_restore" >/dev/null
   local out; out="$(mktemp -d "$APP/.restore.XXXXXX")"
+  RS_OUT="$out"
   chmod 700 "$out"
   if ! IPTVOS_BACKUP_PASSPHRASE="$IPTVOS_BACKUP_PASSPHRASE" DATABASE_URL="$(superuser_url | sed 's#/iptv?#/iptv_restore?#')" PG_BIN_DIR="$PGBIN" \
       "$CUR/bin/iptv-core" backup-restore -in "$file" -env-out "$out/env" -data-dir "$out/data"; then
-    rm -rf "$out"
-    pg psql -d postgres -q -c "DROP DATABASE IF EXISTS iptv_restore WITH (FORCE)" >/dev/null 2>&1 || true
-    systemctl start iptvos-core 2>/dev/null || true
     die "the restore failed (a wrong passphrase, or a damaged file) – nothing was changed"
   fi
-  # sessions, codes and cached answers of the panel before belong to its accounts
-  systemctl stop iptvos-cache
-  if [ -d "$DATA/redis" ]; then runuser -u redis -- find "$DATA/redis/" -mindepth 1 -delete || warn "the cache of the panel before could not be emptied"; fi
-  systemctl start iptvos-cache
-  pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS iptv WITH (FORCE)" -c "ALTER DATABASE iptv_restore RENAME TO iptv" >/dev/null
+  RS_STEP="keeping the panel of before"
+  mkdir -p "$out/data"
+  chown -R iptvos:iptvos "$out/data" && chmod 711 "$out"
+  restore_keep
+  RS_STEP="emptying the cache"
+  empty_cache
+  RS_STEP="exchanging the database"
+  # (a rename takes no room; both at once or none)
+  pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'iptv'" >/dev/null
+  pg psql -d postgres -q -v ON_ERROR_STOP=1 -1 -c "ALTER DATABASE iptv RENAME TO iptv_before" -c "ALTER DATABASE iptv_restore RENAME TO iptv" >/dev/null
+  RS_STEP="putting the backup's files in place"
   forget_move_source
   # the panel's files: those of the backup over what is there
   # copied as the service user: root never writes into its folder (a link
   # planted there would lead root elsewhere)
-  if [ -d "$out/data" ]; then
-    chown -R iptvos:iptvos "$out/data" && chmod 711 "$out"
-    as_svc cp -a "$out/data/." "$DATA/core/"
-  fi
+  as_svc cp -a --remove-destination "$out/data/." "$DATA/core/"
+  RS_STEP="taking over the backup's settings"
   local key val line
   while IFS= read -r line; do
     key="${line%%=*}"; val="${line#*=}"
     case " $RESTORE_KEYS " in *" $key "*) env_set "$key" "$val" ;; *) [ -z "$line" ] || warn "ignored from the backup: $key" ;; esac
   done < "$out/env"
-  rm -rf "$out"
+  RS_STEP="setting up the services"
   chown -R iptvos:iptvos "$DATA/core"
   write_host_info   # the backup's names the release of the server it was made on
   cmd_render
+  RS_STEP="starting the restored panel"
+  restore_stage placed
   systemctl restart iptvos-web
   systemctl start iptvos-core
   wait_healthy || die "the restored panel is not healthy – iptvos logs core"
+  RS_STEP=""
+  restore_forget
   say "The backup is restored. Sign in with the accounts of the restored panel."
 }
 
