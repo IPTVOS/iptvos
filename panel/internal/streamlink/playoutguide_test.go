@@ -192,14 +192,49 @@ func TestPlayoutCodecsApplyOnce(t *testing.T) {
 	if got, want := pc.sent(srv), fmt.Sprint(pc.vods("a", "c")); got != want {
 		t.Fatalf("all known: %s, want %s", got, want)
 	}
+	// decided: a file nothing is known about yet changes nothing for the others
+	pc.file("e", srv, "")
+	pc.save("a", "b", "c", "d", "e")
+	if got, want := pc.sent(srv), fmt.Sprint(pc.vods("a", "c", "e")); got != want {
+		t.Fatalf("one more, not reported: %s, want %s", got, want)
+	}
+	pc.media("e", "hevc")
+	if got, want := pc.sent(srv), fmt.Sprint(pc.vods("a", "c")); got != want {
+		t.Fatalf("it is reported: %s, want %s", got, want)
+	}
+}
+
+// TestPlayoutCodecNeverReported: a file that is never reported, the first one
+// here, holds the codec check up for half an hour, not for good.
+func TestPlayoutCodecNeverReported(t *testing.T) {
+	r := newRig(t)
+	pc := newPlayoutRig(r, "pn", 1)
+	srv := pc.servers[0]
+	pc.file("a", srv, "")
+	pc.file("b", srv, "h264")
+	pc.file("c", srv, "hevc")
+	pc.save("a", "b", "c")
+	if got, want := pc.sent(srv), fmt.Sprint(pc.vods("a", "b", "c")); got != want {
+		t.Fatalf("at first: %s, want %s", got, want)
+	}
+	if _, err := r.st.Pool().Exec(r.ctx, `UPDATE playout_channels SET codecs_from = codecs_from - interval '31 minutes' WHERE stream_id = $1`, pc.ch); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := pc.sent(srv), fmt.Sprint(pc.vods("a", "b")); got != want {
+		t.Fatalf("half an hour later: %s, want %s", got, want)
+	}
 }
 
 // TestPlayoutFailsOver: each server of a custom channel is sent the titles it
 // has. When the one with the most of them goes away, the next one with files
 // plays its own (not a server before it in the list that has none), the guide
 // says what it plays, and the list of a server that runs the channel does not
-// change; when the first is back, it plays again.
+// change; when the first is back, it plays again. Both only after a while: a
+// control stream that drops for a moment changes nothing.
 func TestPlayoutFailsOver(t *testing.T) {
+	grace, settled := playoutGrace, playoutSettled
+	playoutGrace, playoutSettled = 4*time.Second, 6*time.Second
+	t.Cleanup(func() { playoutGrace, playoutSettled = grace, settled })
 	r := newRig(t)
 	pc := newPlayoutRig(r, "pf", 0)
 	l1, l2, l3 := r.addServer("one"), r.addServer("two"), r.addServer("three")
@@ -229,9 +264,26 @@ func TestPlayoutFailsOver(t *testing.T) {
 		waitUntil(t, when+": the guide", 5*time.Second, func() bool { return pc.guide(3) == titles })
 	}
 	state("one plays", l1, "a b d", map[*testLB]string{l1: first, l2: first, l3: third})
+	source := func() uint32 { return r.e.Plans()[pc.ch].Source }
+	stays := func(when string, want *testLB, d time.Duration) {
+		t.Helper()
+		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if got := source(); got != want.id {
+				t.Fatalf("%s: server %d plays, want %d", when, got, want.id)
+			}
+		}
+	}
+	for range 2 { // away for a moment
+		l1.kill()
+		stays("a short drop", l1, time.Second)
+		l1.restart()
+		stays("back at once", l1, time.Second)
+	}
 	l1.kill()
+	stays("not away for long yet", l1, 2*time.Second)
 	state("one is away", l3, "c e c", map[*testLB]string{l2: first, l3: third})
 	l1.restart()
+	stays("one is only just back", l3, 3*time.Second)
 	state("one is back", l1, "a b d", map[*testLB]string{l1: first, l2: first, l3: third})
 }
 

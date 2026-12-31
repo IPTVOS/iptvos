@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 	"io"
+	"maps"
 	"net/http"
 	"sort"
 	"strings"
@@ -160,7 +161,7 @@ func Reason(msg string) (string, []string) {
 		return "error.epg_not_linked", nil
 	case msg == ErrIPTVOSOff.Error():
 		return "error.epg_iptvos_off", nil
-	case msg == ErrNoChannels.Error():
+	case has(ErrNoChannels.Error()):
 		return "error.epg_no_channels", nil
 	case has(ErrNoProgrammes.Error()):
 		return "error.epg_no_programmes", nil
@@ -226,11 +227,11 @@ func (s *Service) Import(ctx context.Context, src *store.EPGSource) (int, int, e
 	// store.ReplaceEPGParts), a pack country after country: neither a guide nor
 	// a country of one is ever in memory as a whole. The guide before stays
 	// until the last part is in.
-	pack := ""
+	packCode := ""
 	if code, ok := IPTVOSCountry(src.URL); ok && IsPack(code) {
-		pack = code
+		packCode = code
 	}
-	var skipped []string
+	var pack packRead
 	var fetchErr, storeErr error // the guide's (recorded as a failed import) and the database's (returned, never recorded)
 	var read Parsed
 	anything := false
@@ -247,14 +248,20 @@ func (s *Service) Import(ctx context.Context, src *store.EPGSource) (int, int, e
 			return storeErr
 		}
 		var err error
-		if pack != "" {
-			skipped, err = s.eachPackCountry(ctx, pack, put, parts.Group)
+		if packCode != "" {
+			pack, err = s.eachPackCountry(ctx, packCode, put, parts.Group, func(ids map[string]bool, damage error, until time.Time) error {
+				return s.worthIt(ctx, src, damage, until, parts, ids)
+			})
+			if parts.Partial = len(pack.skipped)+len(pack.damaged) > 0; parts.Partial {
+				parts.Keep = pack.keep
+			}
 		} else {
 			read, err = s.fetch(ctx, src.URL, put)
-			parts.Zone, parts.ZoneKnown = read.Zone, read.ZoneKnown
+			parts.Zone, parts.UnknownZone = read.Zone, read.Unknown
 		}
-		if err == nil && anything {
-			err = s.worthIt(ctx, src, read.Damage, until, parts)
+		if err == nil && anything && packCode == "" {
+			parts.Partial = read.Damage != nil
+			err = s.worthIt(ctx, src, read.Damage, until, parts, nil)
 		}
 		if storeErr == nil {
 			fetchErr = err
@@ -270,23 +277,22 @@ func (s *Service) Import(ctx context.Context, src *store.EPGSource) (int, int, e
 		return 0, 0, err
 	}
 	s.mu.Lock()
-	if len(skipped) > 0 { // imported without these countries: the log says so
-		s.partial[src.ID] = skipped
+	if len(pack.skipped) > 0 { // imported without these countries: the log says so
+		s.partial[src.ID] = pack.skipped
 	} else {
 		delete(s.partial, src.ID) // complete, no longer a pack, or never one
 	}
 	s.mu.Unlock()
-	if len(skipped) > 0 {
-		s.log.Warn("log.epg_pack_partial", "source", src.Name, "countries", strings.Join(skipped, ", "))
-	}
-	if read.Refused > 0 {
-		s.log.Warn("log.epg_times_refused", "source", src.Name, "count", fmt.Sprint(read.Refused))
+	if len(pack.skipped) > 0 {
+		s.log.Warn("log.epg_pack_partial", "source", src.Name, "countries", strings.Join(pack.skipped, ", "))
 	}
 	if read.Damage != nil {
 		s.log.Warn("log.epg_damaged_used", "source", src.Name, "error", read.Damage.Error())
 	}
-	if !until.Add(offsetOf(src)).After(time.Now()) { // used, for want of a better one: the source says that it has run out
-		_ = s.st.EPGFetchFailed(context.WithoutCancel(ctx), src.ID, ErrNoProgrammes.Error())
+	if now := time.Now().Add(-offsetOf(src)); !until.After(now) { // used, for want of a better one: the source says that it has run out
+		if ahead, err := s.st.EPGReach(ctx, src.ID, now); err == nil && len(ahead) == 0 { // of a pack another country may have stayed
+			_ = s.st.EPGFetchFailed(context.WithoutCancel(ctx), src.ID, ErrNoProgrammes.Error())
+		}
 	}
 	s.log.Info("log.epg_imported", "source", src.Name, "channels", fmt.Sprint(nc), "programmes", fmt.Sprint(np))
 	s.MapNew(ctx)
@@ -296,22 +302,28 @@ func (s *Service) Import(ctx context.Context, src *store.EPGSource) (int, int, e
 func offsetOf(src *store.EPGSource) time.Duration { return time.Duration(src.TimeOffset) * time.Minute }
 
 // worthIt decides whether the guide just read (damage: why it could not be
-// read to its end, until: its last programme's end) replaces the one before;
+// read to its end, until: its last programme's end, ids: the channels of the
+// country of a pack, nil = every one) replaces the one before;
 // nil = yes. A whole one with programmes from now on always does. While the
 // one before still has some, a guide that has run out never does, and a
 // damaged one only when it reaches as far: 9 of 10 channels that have
 // listings ahead keep them as long. When the one before has run out, whatever
 // could be read is more than nothing.
-func (s *Service) worthIt(ctx context.Context, src *store.EPGSource, damage error, until time.Time, parts *store.EPGParts) error {
+func (s *Service) worthIt(ctx context.Context, src *store.EPGSource, damage error, until time.Time, parts *store.EPGParts, ids map[string]bool) error {
 	now := time.Now().Add(-offsetOf(src)) // as the source counts it
 	ahead := until.After(now)
 	if ahead && damage == nil {
 		return nil
 	}
-	parts.Partial = damage != nil
 	before, err := s.st.EPGReach(ctx, src.ID, now)
-	if err != nil || len(before) == 0 {
+	if err != nil {
 		return err
+	}
+	if ids != nil {
+		maps.DeleteFunc(before, func(id string, _ time.Time) bool { return !ids[id] })
+	}
+	if len(before) == 0 {
+		return nil
 	}
 	if !ahead {
 		return ErrNoProgrammes
@@ -489,14 +501,15 @@ func streamKeys(name string) []string {
 	return out
 }
 
-// tvgCountry is the country a channel's own EPG id names ("sport1.fr" -> fr).
+// tvgCountry is the country an EPG id names ("sport1.fr" -> fr), "" for an
+// ending that is none ("sport1.4k") or usually means something else (hd is no
+// country, sd and tv are).
 func tvgCountry(id string) string {
-	switch c := countryOf(id); c {
-	case "hd", "sd", "tv": // "sport1.hd"
+	c := countryOf(id)
+	if packOf[c] == "" || c == "sd" || c == "tv" {
 		return ""
-	default:
-		return c
 	}
+	return c
 }
 
 type MapResult struct {
@@ -524,8 +537,8 @@ type MapSample struct {
 // wrong tvg-ids (a Sky channel pointing at Das.Erste.de). Channels without a
 // name match keep a known id, and an id chosen by hand always stays. The
 // country of the id counts where the name has none; without the admin
-// (AutoMapNew) a match must be of that country, whatever the name says. With
-// apply false it only reports.
+// (AutoMapNew) a guide whose id names another country is no match, whatever the
+// name says. With apply false it only reports.
 func (s *Service) AutoMap(ctx context.Context, apply bool) (*MapResult, error) {
 	return s.autoMap(ctx, apply, false)
 }
@@ -603,8 +616,10 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult,
 				break
 			}
 		}
-		if ok && onlyNew && country != "" && countryOf(c.ChannelID) != country { // nobody looks at it: rather no guide than another country's
-			ok = false
+		if ok && onlyNew && country != "" { // nobody looks at it: rather no guide than another country's
+			if other := tvgCountry(c.ChannelID); other != "" && other != country {
+				ok = false
+			}
 		}
 		if !ok {
 			match = streamKeys(st.Name)[0]

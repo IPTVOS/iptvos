@@ -356,9 +356,9 @@ func TestBadGuideKeepsTheGood(t *testing.T) {
 	}
 	// what is still ahead is counted with the source's offset
 	src.TimeOffset = 180
-	answer = guide(now.Add(-102*time.Hour), "Moved")
+	answer = guide(now.Add(-101*time.Hour), "Moved")
 	if _, n, err := s.Import(ctx, src); err != nil || n != 100 {
-		t.Errorf("a guide that ended 2 hours ago, 3 hours later by its offset: %d programmes, %v", n, err)
+		t.Errorf("a guide that ended an hour and a half ago, 3 hours later by its offset: %d programmes, %v", n, err)
 	}
 }
 
@@ -558,6 +558,11 @@ func TestImportKeepsThePast(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT guide_until FROM epg_sources WHERE id = $1`, src.ID).Scan(&until); err != nil || !until.Equal(now.Add(40*time.Hour)) {
 		t.Errorf("the guide lasts until %v, want 40 hours from now (%v)", until, err)
 	}
+	// a filler without a real end does not keep the guide alive for good
+	read(progs("past.now", "new", 0, 40), `<programme channel="past.now" start="`+now.Add(40*time.Hour).Format("20060102150405")+`" stop="20991231000000"><title>filler</title></programme>`)
+	if err := pool.QueryRow(ctx, `SELECT guide_until FROM epg_sources WHERE id = $1`, src.ID).Scan(&until); err != nil || until.After(time.Now().Add(keepFuture)) || until.Before(now.Add(keepFuture)) {
+		t.Errorf("with a filler until 2099 the guide lasts until %v, want 8 days from now (%v)", until, err)
+	}
 }
 
 // TestZoneNotice: a source with a time offset from before the panel read zone
@@ -624,10 +629,38 @@ func TestZoneNotice(t *testing.T) {
 	after("a short name", " CET", "offset")
 	save(store.EPGSourceInput{Priority: &prio})
 	after("another setting changed", " CET", "offset")
+	// a correction made on a channel, not on the source
+	str, err := st.CreateStream(ctx, store.NewStream{Name: "Zone test", Slug: "zone-test", SourceURL: "http://src.example/z", StreamType: "live", EPGChannelID: "z.one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = pool.Exec(ctx, `DELETE FROM streams WHERE id = $1`, str.ID) }()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE streams SET epg_offset = -60 WHERE id = $1`, str.ID)
+	after("a channel's offset set now", " CET", "offset")
+	sql, err := os.ReadFile("../db/migrations/0258_epg_zones_and_window.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, mark, _ := strings.Cut(string(sql), "UPDATE epg_sources s SET channels_check")
+	mark, _, _ = strings.Cut(mark, ";")
+	exec("UPDATE epg_sources s SET channels_check" + mark) // the update
+	after("a channel's offset from before", " CET", "channels")
+	after("a channel's offset, numbers", " +0100", "")
+	exec(`UPDATE streams SET epg_offset = 0 WHERE id = $1`, str.ID)
+	after("the channel's offset is gone", " CET", "offset")
+	exec(`UPDATE streams SET epg_offset = -60 WHERE id = $1`, str.ID)
 	save(store.EPGSourceInput{TimeOffset: &offset})
 	after("the offset was looked at", " CET", "")
 	after("an unknown zone with an offset", " XYZT", "")
 	save(store.EPGSourceInput{TimeOffset: &zero})
 	after("an unknown zone", " XYZT", "unknown")
 	after("numbers again", " +0100", "")
+	more := `<programme channel="z.one" start="20991231200000 CET"/>`
+	after("an unknown zone beside a known one", ` XYZT"><title>A</title></programme>`+strings.TrimSuffix(more, `"/>`), "unknown")
 }

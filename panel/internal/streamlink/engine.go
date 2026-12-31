@@ -209,9 +209,10 @@ type Engine struct {
 	lease     seed.Lease
 	leaseTTL  time.Duration
 
-	routeMu sync.Mutex           // one plan at a time; holds plans
-	plans   map[string]*chanPlan // per channel ("c<id>")
-	playing map[int64]uint32     // per custom channel: the server noted as the one that plays its files
+	routeMu sync.Mutex            // one plan at a time; holds plans
+	plans   map[string]*chanPlan  // per channel ("c<id>")
+	playing map[int64]uint32      // per custom channel: the server noted as the one that plays its files
+	seen    map[uint32]serverSeen // since when each server is usable, or not (sources.go)
 
 	mu          sync.Mutex
 	servers     map[uint32]Server
@@ -375,7 +376,7 @@ func New(o Options) (*Engine, error) {
 		brokenAt: map[hopAt]time.Time{}, kicked: map[string]time.Time{}, remoteItems: map[uint64]int64{}, outcomes: map[trackKey]startEvent{},
 		cs: certState{chals: map[string]string{}, peers: map[uint32]string{}}, certKick: make(chan struct{}, 1),
 		elsewhere: map[int64]int{}, slots: map[slotKey]*poolSlot{}, released: map[slotKey]time.Time{}, slotAcct: map[string]int64{}, poolSince: time.Now(),
-		addrRR: map[string]uint64{}, lineOwner: map[int64]int64{}, parents: map[int64]int64{}}
+		addrRR: map[string]uint64{}, lineOwner: map[int64]int64{}, parents: map[int64]int64{}, seen: map[uint32]serverSeen{}}
 	if e.leaseTTL <= 0 {
 		e.leaseTTL = 30 * time.Second
 	}

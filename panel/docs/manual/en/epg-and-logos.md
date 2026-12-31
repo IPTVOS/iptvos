@@ -101,7 +101,8 @@ Good to know:
 - Before version 2.0.4 the panel read only the form `+0200` and took every other
   zone for UTC. If you set a **Time offset** against that, the hours now count
   twice. After the next import the source shows a notice: set **Time offset** to
-  **None** and check a programme. The notice goes when you save the source.
+  **None** and check a programme. If you set the offset on single channels, the
+  notice says so, and you change it there. The notice goes when you save the source.
 - If you change the **XMLTV URL** of an existing source, the panel only fetches
   the new file at the next scheduled refresh. To get it now, choose **Import
   now**.
@@ -154,7 +155,8 @@ Germany" is added with priority 200 and a refresh every 12 hours. Under
 source: **Whole world** is every country, a region such as **Europe** only its
 own. A country IPTV OS EPG gets later comes into its pack by itself. A pack is
 large: take a region rather than the whole world when your channels are from
-one. The switch next to the search sorts the countries: **Most channels**,
+one. If a country cannot be read, or its file is damaged, its guide from before
+stays while the others are updated. The switch next to the search sorts the countries: **Most channels**,
 **A–Z** or **By region**.
 
 The panel fetches the files with an address IPTV OS signs for this panel only;
@@ -214,8 +216,8 @@ How the panel matches:
   such as HD, FHD, SD or RAW. So "DE: Muster Sport 1 HD" matches "Muster Sport 1"
   in the German guide.
 - If the channel name has no country, the one of the channel's own id counts
-  (`sport1.fr` → fr). After an import the panel only gives such a channel a guide
-  of the same country, and none if there is none.
+  (`sport1.fr` → fr). After an import the panel never gives such a channel the
+  guide of another country.
 - UHD and 4K channels stay separate from the HD version.
 - If several sources know the channel, the one with the lowest priority wins.
 

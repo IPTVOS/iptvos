@@ -108,8 +108,9 @@ Gut zu wissen:
 - Vor Version 2.0.4 las das Panel nur die Form `+0200` und hielt jede andere Zone
   für UTC. Hast du dagegen einen **Zeitversatz** eingestellt, zählen die Stunden
   jetzt doppelt. Nach dem nächsten Import zeigt die Quelle einen Hinweis: Stell
-  **Zeitversatz** auf **Keiner** und prüfe eine Sendung. Der Hinweis verschwindet,
-  wenn du die Quelle speicherst.
+  **Zeitversatz** auf **Keiner** und prüfe eine Sendung. Hast du den Zeitversatz
+  bei einzelnen Kanälen eingestellt, nennt der Hinweis das, und du änderst ihn
+  dort. Er verschwindet, wenn du die Quelle speicherst.
 - Änderst du die **XMLTV-URL** einer vorhandenen Quelle, holt das Panel die
   neue Datei erst beim nächsten planmäßigen Abruf. Willst du sie sofort,
   wähle **Jetzt importieren**.
@@ -164,7 +165,9 @@ angelegt. Unter **Pakete** legt **Hinzufügen** neben einem Paket die Guides
 mehrerer Länder in eine Quelle: **Ganze Welt** ist jedes Land, eine Region wie
 **Europa** nur ihre eigenen. Ein Land, das IPTV OS EPG später bekommt, gehört
 von selbst zu seinem Paket. Ein Paket ist groß: Nimm eine Region statt der
-ganzen Welt, wenn deine Kanäle aus einer stammen. Der Schalter neben der Suche
+ganzen Welt, wenn deine Kanäle aus einer stammen. Kann ein Land nicht gelesen
+werden oder ist seine Datei beschädigt, bleibt sein bisheriger Guide, während die
+anderen aktualisiert werden. Der Schalter neben der Suche
 sortiert die Länder: **Meiste Sender**, **A–Z** oder **Nach Region**.
 
 Das Panel holt die Dateien mit einer Adresse, die IPTV OS nur für dieses Panel
@@ -225,8 +228,8 @@ So ordnet das Panel zu:
   Qualitätsangaben wie HD, FHD, SD oder RAW. „DE: Muster Sport 1 HD“ passt also
   zu „Muster Sport 1“ im deutschen Guide.
 - Nennt der Kanalname kein Land, zählt das der eigenen ID des Kanals
-  (`sport1.fr` → fr). Nach einem Import bekommt so ein Kanal nur einen Guide aus
-  demselben Land, sonst keinen.
+  (`sport1.fr` → fr). Nach einem Import bekommt so ein Kanal nie den Guide eines
+  anderen Landes.
 - UHD- und 4K-Kanäle bleiben getrennt von der HD-Fassung.
 - Kennen mehrere Quellen den Sender, gewinnt die mit der niedrigsten Priorität.
 

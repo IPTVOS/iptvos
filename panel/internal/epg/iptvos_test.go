@@ -274,12 +274,12 @@ func TestIPTVOSAllCountries(t *testing.T) {
 		chans, progs = append(chans, cs...), append(progs, ps...)
 		return nil
 	}
-	skipped, err := s.eachPackCountry(context.Background(), AllCountries, collect, noGroup)
+	pack, err := s.eachPackCountry(context.Background(), AllCountries, collect, noGroup, anyWorth)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(skipped) != 1 || skipped[0] != "uk" {
-		t.Fatalf("skipped %v, want uk", skipped)
+	if len(pack.skipped) != 1 || pack.skipped[0] != "uk" {
+		t.Fatalf("skipped %v, want uk", pack.skipped)
 	}
 	if parts != 2 {
 		t.Fatalf("%d parts, want one per country that answered", parts)
@@ -300,7 +300,7 @@ func TestIPTVOSAllCountries(t *testing.T) {
 	}
 	// the module ends half way: the pack fails, nothing more is fetched
 	f.active.Store(false)
-	if _, err := s.eachPackCountry(context.Background(), AllCountries, collect, noGroup); !errors.Is(err, ErrNotEntitled) {
+	if _, err := s.eachPackCountry(context.Background(), AllCountries, collect, noGroup, anyWorth); !errors.Is(err, ErrNotEntitled) {
 		t.Fatalf("pack without the module: %v", err)
 	}
 }
@@ -341,9 +341,9 @@ func TestPackDamagedCountry(t *testing.T) {
 		}
 		return err
 	}
-	skipped, err := s.eachPackCountry(context.Background(), AllCountries, func(_ []store.EPGChannel, ps []store.EPGProgramme) error { kept += len(ps); return nil }, group)
-	if err != nil || len(skipped) != 0 || kept != 1 || asked != 2 {
-		t.Fatalf("%d programmes after %d tries, skipped %v, %v", kept, asked, skipped, err)
+	pack, err := s.eachPackCountry(context.Background(), AllCountries, func(_ []store.EPGChannel, ps []store.EPGProgramme) error { kept += len(ps); return nil }, group, anyWorth)
+	if err != nil || len(pack.skipped) != 0 || kept != 1 || asked != 2 {
+		t.Fatalf("%d programmes after %d tries, skipped %v, %v", kept, asked, pack.skipped, err)
 	}
 }
 
@@ -401,16 +401,19 @@ func TestPacks(t *testing.T) {
 	c.AllowHTTP = true
 	s.SetIPTVOS(c)
 	n := 0
-	if skipped, err := s.eachPackCountry(context.Background(), "europe", func(cs []store.EPGChannel, _ []store.EPGProgramme) error { n += len(cs); return nil }, noGroup); err != nil || n != 1 || len(skipped) != 0 {
+	if pack, err := s.eachPackCountry(context.Background(), "europe", func(cs []store.EPGChannel, _ []store.EPGProgramme) error { n += len(cs); return nil }, noGroup, anyWorth); err != nil || n != 1 || len(pack.skipped) != 0 {
 		t.Fatalf("europe: %d channels, %v", n, err)
 	}
-	if _, err := s.eachPackCountry(context.Background(), "asia-pacific", func([]store.EPGChannel, []store.EPGProgramme) error { return nil }, noGroup); err == nil {
+	if _, err := s.eachPackCountry(context.Background(), "asia-pacific", func([]store.EPGChannel, []store.EPGProgramme) error { return nil }, noGroup, anyWorth); err == nil {
 		t.Fatal("a pack with no country now must fail, not empty the guide")
 	}
 }
 
 // noGroup: a group without a database behind it (nothing is taken back).
 func noGroup(f func() error) error { return f() }
+
+// anyWorth takes whatever was read.
+func anyWorth(map[string]bool, error, time.Time) error { return nil }
 
 // TestIPTVOSLinkedAgain: a panel unlinked while its last document still runs
 // the module has its guides back as soon as it is linked again.

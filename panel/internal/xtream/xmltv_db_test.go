@@ -20,12 +20,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/cache"
 	"github.com/IPTVOS/iptvos/panel/internal/config"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/alicebob/miniredis/v2"
 )
 
 type xmltvRig struct {
@@ -552,6 +554,74 @@ func TestGuideMemoryBounded(t *testing.T) {
 	r.h.xmltvFor(w, httptest.NewRequest("GET", "http://panel.example.com/xmltv.php", nil), r.line("a", one))
 	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" {
 		t.Fatalf("no place free: %d %v", w.Code, w.Header())
+	}
+	// coming back as asked does not use up the guides of the hour
+	kv, err := cache.New(r.ctx, cache.Options{Addr: miniredis.RunT(t).Addr(), UserTTL: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kv.Close()
+	r.h.c = kv
+	r.h.set.Get().PlaylistPerHour = 2
+	defer func() { r.h.set.Get().PlaylistPerHour = 0 }()
+	u := r.line("b", one)
+	ask := func(want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		if r.h.xmltvFor(w, httptest.NewRequest("GET", "http://panel.example.com/xmltv.php", nil), u); w.Code != want {
+			t.Fatalf("answer %d, want %d", w.Code, want)
+		}
+	}
+	for range 5 {
+		ask(http.StatusServiceUnavailable)
+	}
+	for range guideRenders {
+		<-r.h.guides.slots
+	}
+	ask(http.StatusOK)
+	ask(http.StatusOK)
+	ask(http.StatusTooManyRequests)
+}
+
+// TestGuideMemoryShared: many players that ask for different guides at once
+// each get theirs: a finished guide stays until those who wait for it have it,
+// and one nobody reads goes only when its space is needed.
+func TestGuideMemoryShared(t *testing.T) {
+	c := newGuideCache("")
+	var made atomic.Int64
+	ask := func(k int) (string, error) {
+		d, err := c.open(context.Background(), strings.Repeat(strconv.Itoa(k), 64), func(_ context.Context, w io.Writer) error {
+			made.Add(1)
+			_, err := fmt.Fprint(w, "guide ", k)
+			return err
+		})
+		if err != nil {
+			return "", err
+		}
+		defer d.Close()
+		gz, err := gzip.NewReader(d)
+		if err != nil {
+			return "", err
+		}
+		b, err := io.ReadAll(gz)
+		return string(b), err
+	}
+	const guides = 8
+	var wg sync.WaitGroup
+	var wrong atomic.Int64
+	for i := range 1200 {
+		wg.Go(func() {
+			if got, err := ask(i % guides); err != nil || got != fmt.Sprint("guide ", i%guides) {
+				wrong.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if n := wrong.Load(); n != 0 {
+		t.Errorf("%d of 1200 players got no guide", n)
+	}
+	if n := made.Load(); n != guides {
+		t.Errorf("%d guides made, want %d", n, guides)
 	}
 }
 

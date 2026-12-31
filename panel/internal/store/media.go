@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -205,16 +207,24 @@ type EPGSource struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	// What to look at about the guide's time zone (Zone): "offset" – the
 	// source has an offset from when the panel did not read such a zone;
+	// "channels" – channels that use the source have one of their own;
 	// "unknown" – the panel does not know it, takes its times for UTC, and the
-	// source has no offset.
+	// source has no offset (others in the guide may be known).
 	Zone       string `json:"zone"`
 	ZoneNotice string `json:"zone_notice"`
 }
 
 const epgSourceCols = `SELECT id, name, url, enabled, priority, refresh_hours, last_fetched_at, last_error,
-	channel_count, programme_count, time_offset, created_at, last_ok_at, zone_name,
-	CASE WHEN zone_name = '' THEN '' WHEN NOT zone_known AND time_offset = 0 THEN 'unknown' WHEN zone_known AND offset_check AND time_offset <> 0 THEN 'offset' ELSE '' END
+	channel_count, programme_count, time_offset, created_at, last_ok_at,
+	CASE WHEN zone_unknown <> '' AND time_offset = 0 THEN zone_unknown WHEN zone_name <> '' THEN zone_name ELSE zone_unknown END,
+	CASE WHEN zone_unknown <> '' AND time_offset = 0 THEN 'unknown'
+		WHEN zone_name <> '' AND channels_check AND EXISTS (SELECT 1 FROM streams t WHERE t.epg_offset <> 0 AND epg_sources.id = (` + bestSource + `)) THEN 'channels'
+		WHEN zone_name <> '' AND offset_check AND time_offset <> 0 THEN 'offset' ELSE '' END
 	FROM epg_sources`
+
+// bestSource is the source the channel t takes its guide from (Programmes).
+const bestSource = `SELECT c.source_id FROM epg_channels c JOIN epg_sources b ON b.id = c.source_id AND b.enabled
+			WHERE c.channel_id = t.epg_channel_id ORDER BY b.priority, b.id LIMIT 1`
 
 func scanEPGSource(row pgx.Row) (*EPGSource, error) {
 	var e EPGSource
@@ -280,7 +290,8 @@ func (s *Store) UpdateEPGSource(ctx context.Context, id int, in EPGSourceInput) 
 		name = COALESCE($2, name), url = COALESCE($3, url), enabled = COALESCE($4, enabled),
 		priority = COALESCE($5, priority), refresh_hours = COALESCE($6, refresh_hours),
 		time_offset = COALESCE($7, time_offset), 
-		offset_check = offset_check AND ($7::int IS NULL OR zone_name = '' AND $7 = time_offset)
+		offset_check = offset_check AND ($7::int IS NULL OR zone_name = '' AND $7 = time_offset),
+		channels_check = channels_check AND ($7::int IS NULL OR zone_name = '')
 		WHERE id = $1`, id, in.Name, in.URL, in.Enabled, in.Priority, in.RefreshHours, in.TimeOffset)
 	if err != nil {
 		return nil, mapErr(err)
@@ -368,11 +379,13 @@ type EPGParts struct {
 	// so far that has one after since.
 	Reach func(since time.Time) (map[string]time.Time, error)
 
-	// What fill found out about the guide, stored with it: the time zone it
+	// What fill found out about the guide, stored with it: the time zones it
 	// names (EPGSource.Zone), and that it is not all of it.
-	Zone      string
-	ZoneKnown bool
-	Partial   bool
+	Zone, UnknownZone string
+	Partial           bool
+	// Keep tells which channels of the guide before stay, with their
+	// programmes, when nothing of them was handed over (nil: none).
+	Keep func(channelID string) bool
 }
 
 // EPGKeepPast: how far back listings are kept (catch-up reaches 7 days back).
@@ -544,6 +557,13 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 	if tx == nil || nc == 0 { // nothing came: the guide before stays
 		return 0, 0, nil
 	}
+	if parts.Keep != nil {
+		c, p, err := s.keepEPG(ctx, tx, sourceID, parts.Keep)
+		if err != nil {
+			return 0, 0, err
+		}
+		nc, np = nc+c, np+p
+	}
 	if err := missingEPGIDs(ctx, tx, sourceID, !parts.Partial); err != nil {
 		return 0, 0, err
 	}
@@ -559,7 +579,7 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 	if _, err := tx.Exec(ctx, `UPDATE epg_sources SET last_fetched_at = now(), last_ok_at = now(), last_error = '',
 		channel_count = $2, programme_count = $3,
 		guide_until = (SELECT max(stop) FROM epg_programmes WHERE source_id = $1),
-		zone_name = $4, zone_known = $5 WHERE id = $1`, sourceID, nc, np+int(past.RowsAffected()), parts.Zone, parts.ZoneKnown); err != nil {
+		zone_name = $4, zone_unknown = $5 WHERE id = $1`, sourceID, nc, np+int(past.RowsAffected()), parts.Zone, parts.UnknownZone); err != nil {
 		return 0, 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -567,6 +587,45 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 	}
 	tx = nil
 	return nc, np, nil
+}
+
+// keepEPG copies the channels of the guide before that keep names and the new
+// one (tx) does not have. Outside of tx the guide before is still there.
+func (s *Store) keepEPG(ctx context.Context, tx pgx.Tx, sourceID int, keep func(string) bool) (int, int, error) {
+	rows, err := tx.Query(ctx, `SELECT channel_id FROM epg_channels_before b
+		WHERE NOT EXISTS (SELECT 1 FROM epg_channels c WHERE c.source_id = $1 AND c.channel_id = b.channel_id)`, sourceID)
+	if err != nil {
+		return 0, 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, 0, err
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return !keep(id) })
+	if len(ids) == 0 {
+		return 0, 0, nil
+	}
+	n := [2]int{}
+	for i, t := range []struct{ table, cols, where string }{
+		{"epg_channels", "source_id, channel_id, name, icon", ""},
+		{"epg_programmes", "source_id, channel_id, start, stop, title, sub_title, description, category", " AND stop > now() - make_interval(secs => $3)"},
+	} {
+		args := []any{sourceID, ids}
+		if t.where != "" {
+			args = append(args, EPGKeepPast.Seconds())
+		}
+		old, err := s.pool.Query(ctx, `SELECT `+t.cols+` FROM `+t.table+` WHERE source_id = $1 AND channel_id = ANY($2)`+t.where, args...)
+		if err != nil {
+			return 0, 0, err
+		}
+		c, err := tx.CopyFrom(ctx, pgx.Identifier{t.table}, strings.Split(t.cols, ", "), old)
+		old.Close()
+		if err != nil {
+			return 0, 0, err
+		}
+		n[i] = int(c)
+	}
+	return n[0], n[1], nil
 }
 
 // missingEPGIDs keeps the ids a source had and has no more, until they are
