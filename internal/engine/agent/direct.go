@@ -299,7 +299,7 @@ func (a *Agent) pumpDirect(ctx context.Context, cfg channel.Config, sid string, 
 	defer leave()
 	// Main's list may have changed the channel since cfg was read (before
 	// this viewer was counted, so endChannel did not reach it)
-	if now, ok := a.tab().configs[cfg.ID]; !ok || !now.DirectStream || !sameSources(now, cfg) {
+	if now, ok := a.tab().configs[cfg.ID]; !ok || !now.DirectStream || !sameDirect(now, cfg) {
 		return errDirectChanged
 	}
 	out := a.tab().bytesOut[cfg.ID]

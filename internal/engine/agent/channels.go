@@ -3,9 +3,10 @@ package agent
 // The agent's channel list. Standalone it comes from the config file; in LB
 // mode Main sends it over the control stream (`channels`, uplink protocol
 // 3) and the agent applies it: new channels are known at once (they start on
-// demand, as always), removed ones stop, a channel whose config changed
-// stops and starts again with the new one on its next viewer (a player
-// reconnects with its LB session). The table is replaced as a whole, so
+// demand, as always), removed ones stop, a running channel takes a new source
+// list over without a cut, and one whose source being read changed stops and
+// starts again with the new config on its next viewer (a player reconnects
+// with its LB session). The table is replaced as a whole, so
 // readers never need a lock: they take a.tab() once.
 
 import (
@@ -118,31 +119,32 @@ func (a *Agent) ApplyChannels(list []channel.Config) int {
 	a.mu.Lock()
 	old := a.tab()
 	t := newChanTable(ok, old)
+	a.chans.Store(t) // before the channels get their sources: a session looks its source's provider up in it
 	var stop []*channel.Channel
 	for id, c := range a.running {
 		// the recording settings are the recorder's (syncRecording): a
-		// change of them does not restart the channel. Another change of
-		// its sources does at once; one of its other settings only with
+		// change of them does not restart the channel. A new source list
+		// is taken over while it plays, unless the source it reads changed
+		// or is gone (SetSources). Its other settings restart it only with
 		// Restart on Edit, else they apply when it next starts (stale)
 		nc, still := t.configs[id]
-		if !still || !sameSources(nc, c.Config()) || (nc.RestartOnEdit && !sameStream(nc, c.Config())) {
+		if !still || nc.Num != c.Config().Num || !c.SetSources(nc) || (nc.RestartOnEdit && !sameStream(nc, c.Config())) {
 			stop = append(stop, c)
 			delete(a.running, id)
 		}
 	}
-	a.chans.Store(t)
 	a.mainChans = append([]channel.Config{}, ok...)
 	a.mu.Unlock()
 	for _, c := range stop {
 		c.Stop()
 	}
-	// Direct Stream viewers read the source themselves: a change of it (or
+	// Direct Stream viewers read the first source themselves: a change of it (or
 	// of the delivery, a setting with Restart on Edit, the channel's removal)
 	// ends them too, they
 	// reconnect to what the channel is now
 	for _, v := range a.direct.snapshot() {
 		oc := old.configs[v.id]
-		if nc, still := t.configs[v.id]; !still || !nc.DirectStream || !sameSources(nc, oc) || (nc.RestartOnEdit && !sameStream(nc, oc)) {
+		if nc, still := t.configs[v.id]; !still || !nc.DirectStream || !sameDirect(nc, oc) || (nc.RestartOnEdit && !sameStream(nc, oc)) {
 			if a.direct.endChannel(v.id) {
 				a.log.Info("direct stream viewers ended by Main's list (source changed)", "channel", v.id)
 			}
@@ -165,13 +167,16 @@ func sameStream(x, y channel.Config) bool {
 	x.Providers, y.Providers = nil, nil // whose connection it is: counted, not played (providers.go)
 	x.Pools, y.Pools = nil, nil         // where the connection comes from (slots.go)
 	x.Fingerprint, y.Fingerprint = false, false
+	if x.Direct() && y.Direct() && len(x.Sources) > 0 && len(y.Sources) > 0 { // they read the first source only
+		x.Sources, y.Sources = x.Sources[:1], y.Sources[:1]
+	}
 	return reflect.DeepEqual(x, y)
 }
 
-// sameSources tells whether two configs of a channel read the same sources
-// in the same order (the channel's other settings aside).
-func sameSources(x, y channel.Config) bool {
-	return x.ID == y.ID && x.Num == y.Num && reflect.DeepEqual(x.Sources, y.Sources)
+// sameDirect tells whether two configs of a Direct Stream channel read the
+// same source: its first (the channel's other settings aside).
+func sameDirect(x, y channel.Config) bool {
+	return x.ID == y.ID && x.Num == y.Num && len(x.Sources) > 0 && len(y.Sources) > 0 && reflect.DeepEqual(x.Sources[0], y.Sources[0])
 }
 
 // stale tells whether running channel c plays with settings other than

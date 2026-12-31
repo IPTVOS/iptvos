@@ -16,7 +16,11 @@
 //     keyframe. Meanwhile the playing source keeps playing; without a
 //     keyframe in PrimaryKeyWait the attempt is given up (the plan's "force
 //     the switch after 2 s" applies to a source that failed: then the next
-//     one starts at once)
+//     one starts at once). Without a free provider connection for the
+//     attempt (ErrNoConnection) the playing source stays too, and the
+//     primary is the next source tried when that one ends
+//   - a new source list is taken over while the channel runs (SetSources),
+//     as long as the source being read is still in it
 //   - the channel stops IdleStop after its last viewer, never with a viewer
 package channel
 
@@ -24,6 +28,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -109,6 +115,21 @@ var (
 	ErrStopped  = errors.New("channel: stopped")
 )
 
+// ErrNoConnection is a Runner's refusal of an attempt to return to the
+// primary source (Returning): the provider has no free connection beside
+// the one the playing source uses.
+var ErrNoConnection = errors.New("no free provider connection beside the playing source")
+
+type returningKey struct{}
+
+// Returning tells a Runner that the session tries the primary source while
+// another source plays: it needs a connection of its own, and nothing is
+// lost when there is none.
+func Returning(ctx context.Context) bool {
+	v, _ := ctx.Value(returningKey{}).(bool)
+	return v
+}
+
 type sourceState struct {
 	fails        int
 	streakStart  time.Time // first failure of the current streak
@@ -166,6 +187,7 @@ type Channel struct {
 	active   atomic.Int32
 
 	mu         sync.Mutex
+	cur        int // the source being read, or tried next; mu also guards cfg.Sources and orig, which SetSources replaces
 	src        []sourceState
 	nstats     norm.Stats
 	started    time.Time
@@ -174,6 +196,7 @@ type Channel struct {
 	lastFailIx int
 
 	restart chan struct{} // Restart: the sources are read again
+	changed chan struct{} // SetSources: the source list changed
 
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -202,7 +225,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 	}
 	c := &Channel{cfg: cfg, orig: orig, t: t, rd: rd, log: log.With("channel", cfg.ID),
 		buf: buffer.New(t.Window, t.MaxBufferBytes), src: make([]sourceState, len(cfg.Sources)),
-		done: make(chan struct{}), started: time.Now(), restart: make(chan struct{}, 1)}
+		done: make(chan struct{}), started: time.Now(), restart: make(chan struct{}, 1), changed: make(chan struct{}, 1)}
 	c.q = newQualityMeter(cfg.DirectSource)
 	tap := c.q.packet
 	if cfg.FPSRestart {
@@ -247,9 +270,71 @@ func (c *Channel) Stop() {
 	<-c.done
 }
 
-// Config is the channel's config as it was started (the agent compares it
-// with a newer one).
-func (c *Channel) Config() Config { return c.orig }
+// Config is the channel's config as it was started, with the sources of the
+// last SetSources (the agent compares it with a newer one).
+func (c *Channel) Config() Config {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.orig
+}
+
+// SetSources gives the running channel cfg's source list without a cut:
+// the source being read plays on, the next failover and the return to the
+// primary use the new list. Known sources keep their failures and breakers.
+// False (and nothing changed) when the source being read, or tried next, is
+// not in the new list as it was: only a new start can play that.
+func (c *Channel) SetSources(cfg Config) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	list := cfg.Sources
+	if c.cfg.DirectSource && len(list) > 1 { // the first source only, no backups
+		list = list[:1]
+	}
+	old := c.cfg.Sources
+	if len(old) == 0 {
+		return false
+	}
+	at := sourceIndex(list, old[c.cur], c.cur)
+	if at < 0 {
+		return false
+	}
+	c.orig.Sources, c.orig.Providers, c.orig.Pools = cfg.Sources, cfg.Providers, cfg.Pools
+	c.cfg.Providers, c.cfg.Pools = cfg.Providers, cfg.Pools
+	if reflect.DeepEqual(list, old) {
+		return true
+	}
+	src := make([]sourceState, len(list))
+	for i, s := range list {
+		if j := sourceIndex(old, s, i); j >= 0 {
+			src[i] = c.src[j]
+		}
+	}
+	if c.lastFail != "" {
+		if j := sourceIndex(list, old[c.lastFailIx], c.lastFailIx); j >= 0 {
+			c.lastFailIx = j
+		} else { // the source that failed is gone
+			c.lastFail, c.lastFailAt, c.lastFailIx = "", time.Time{}, 0
+		}
+	}
+	c.cfg.Sources, c.src, c.cur = list, src, at
+	if c.active.Load() >= 0 {
+		c.active.Store(int32(at))
+	}
+	select {
+	case c.changed <- struct{}{}:
+	default: // one is pending
+	}
+	return true
+}
+
+// sourceIndex finds s in list (hint: where it is looked for first; a list
+// may name a source twice), -1 when it is not there.
+func sourceIndex(list []source.Spec, s source.Spec, hint int) int {
+	if hint < len(list) && reflect.DeepEqual(list[hint], s) {
+		return hint
+	}
+	return slices.IndexFunc(list, func(x source.Spec) bool { return reflect.DeepEqual(x, s) })
+}
 
 // Done is closed when the channel has stopped (by Stop or idle).
 func (c *Channel) Done() <-chan struct{} { return c.done }
@@ -325,24 +410,53 @@ func (c *Channel) idle() bool {
 	return c.viewers.Load() == 0 && c.holds.Load() == 0 && time.Since(time.Unix(0, c.lastLeft.Load())) >= c.t.IdleStop
 }
 
-// pick returns the first source from i on (wrapping) whose breaker is
-// closed, or -1, the time the first breaker closes and that source.
-func (c *Channel) pick(i int) (int, time.Time, int) {
+// pick makes the first source from the current one on (wrapping) whose
+// breaker is closed the current one; false: every breaker is open, the
+// first closes at soonest.
+func (c *Channel) pick() (ok bool, soonest time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
-	var soonest time.Time
-	first := -1
-	for k := 0; k < len(c.src); k++ {
-		j := (i + k) % len(c.src)
+	for k := range c.src {
+		j := (c.cur + k) % len(c.src)
 		if !now.Before(c.src[j].breakerUntil) {
-			return j, time.Time{}, j
+			c.cur = j
+			return true, time.Time{}
 		}
 		if soonest.IsZero() || c.src[j].breakerUntil.Before(soonest) {
-			soonest, first = c.src[j].breakerUntil, j
+			soonest = c.src[j].breakerUntil
 		}
 	}
-	return -1, soonest, first
+	return false, soonest
+}
+
+// halfOpen gives the source whose breaker closes first one more try.
+func (c *Channel) halfOpen() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	first := 0
+	for j := range c.src {
+		if c.src[j].breakerUntil.Before(c.src[first].breakerUntil) {
+			first = j
+		}
+	}
+	c.src[first].breakerUntil = time.Time{}
+	c.cur = first
+}
+
+// primaryDue: a lower source plays and the primary's breaker is closed.
+func (c *Channel) primaryDue() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cur != 0 && !time.Now().Before(c.src[0].breakerUntil)
+}
+
+// setActive marks the current source as playing.
+func (c *Channel) setActive() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.active.Store(int32(c.cur))
+	return c.cur
 }
 
 func (c *Channel) openBreaker(i int) {
@@ -367,12 +481,10 @@ func (c *Channel) run(ctx context.Context) {
 	if len(c.cfg.Sources) == 0 {
 		return
 	}
-	idx := 0
 	quick := 0 // failed sessions in a row without data
 	backoff := []time.Duration{c.t.Backoff, 2 * c.t.Backoff, 5 * c.t.Backoff, 10 * c.t.Backoff}
 	for ctx.Err() == nil {
-		j, until, first := c.pick(idx)
-		if j < 0 {
+		if ok, until := c.pick(); !ok {
 			// every breaker is open. Without viewers the channel waits (and
 			// stops when idle); with viewers waiting, the soonest source is
 			// tried again every ViewerRetry: a short outage must not cost
@@ -388,28 +500,23 @@ func (c *Channel) run(ctx context.Context) {
 				return
 			}
 			if again {
-				idx, quick = 0, 0
+				quick = 0
 				continue
 			}
 			if probe && c.viewers.Load() > 0 {
-				c.mu.Lock()
-				c.src[first].breakerUntil = time.Time{} // half-open: one more try
-				c.mu.Unlock()
-				idx = first
+				c.halfOpen()
 			}
 			continue
 		}
-		idx = j
-		res := c.session(ctx, idx)
+		res := c.session(ctx)
 		if res.stop {
 			return
 		}
 		if res.restart {
 			c.reopen()
-			idx, quick = 0, 0
+			quick = 0
 			continue
 		}
-		idx = res.idx
 		kind := source.KindOf(res.err)
 		if kind == source.KindStopped {
 			return
@@ -419,6 +526,7 @@ func (c *Channel) run(ctx context.Context) {
 			c.stalls.Add(1)
 		}
 		c.mu.Lock()
+		idx, n := c.cur, len(c.src)
 		st := &c.src[idx]
 		st.lastErr = res.err.Error()
 		c.lastFail, c.lastFailAt, c.lastFailIx = st.lastErr, time.Now(), idx
@@ -447,22 +555,27 @@ func (c *Channel) run(ctx context.Context) {
 				next = idx + 1
 			}
 		}
-		c.mu.Unlock()
-		c.log.Info("source ended", "source", idx, "err", res.err, "played", res.played.Round(time.Millisecond))
-		next %= len(c.cfg.Sources)
+		if res.primary && idx != 0 && !time.Now().Before(c.src[0].breakerUntil) {
+			// the primary waited for this source's provider connection
+			st.retried = false
+			next = 0
+		}
+		next %= n
 		if next != idx {
 			c.switches.Add(1)
 		}
-		idx = next
+		c.cur = next
+		c.mu.Unlock()
+		c.log.Info("source ended", "source", idx, "err", res.err, "played", res.played.Round(time.Millisecond))
 		if res.played < time.Second {
 			quick++
-			if quick >= len(c.cfg.Sources)+1 { // a whole round without data: slow down
-				ok, again := c.sleep(ctx, backoff[min(quick-len(c.cfg.Sources)-1, len(backoff)-1)])
+			if quick >= n+1 { // a whole round without data: slow down
+				ok, again := c.sleep(ctx, backoff[min(quick-n-1, len(backoff)-1)])
 				if !ok {
 					return
 				}
 				if again {
-					idx, quick = 0, 0
+					quick = 0
 				}
 			}
 		}
@@ -470,7 +583,8 @@ func (c *Channel) run(ctx context.Context) {
 }
 
 // sleep waits d, ending early (false) when the channel stops or goes idle;
-// again: Restart ended the wait (the breakers are closed again).
+// again: Restart (the primary first, the breakers closed again) or a new
+// source list ended the wait.
 func (c *Channel) sleep(ctx context.Context, d time.Duration) (ok, again bool) {
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -484,6 +598,8 @@ func (c *Channel) sleep(ctx context.Context, d time.Duration) (ok, again bool) {
 			return true, false
 		case <-c.restart:
 			c.reopen()
+			return true, true
+		case <-c.changed:
 			return true, true
 		case <-tick.C:
 			if c.idle() {
@@ -504,9 +620,11 @@ func (c *Channel) Restart() {
 	}
 }
 
-// reopen closes every breaker and forgets the failure streaks.
+// reopen closes every breaker, forgets the failure streaks and goes back to
+// the primary.
 func (c *Channel) reopen() {
 	c.mu.Lock()
+	c.cur = 0
 	for i := range c.src {
 		st := &c.src[i]
 		st.breakerUntil, st.fails, st.retried = time.Time{}, 0, false
@@ -516,7 +634,7 @@ func (c *Channel) reopen() {
 }
 
 type sess struct {
-	idx    int
+	src    source.Spec // the source as the list has it
 	ev     chan []byte
 	done   chan error
 	cancel context.CancelFunc
@@ -530,11 +648,20 @@ func (s *sess) finish() {
 	s.cancel()
 }
 
-func (c *Channel) open(ctx context.Context, idx int) *sess {
+// open reads the current source, or the primary beside it (returning).
+func (c *Channel) open(ctx context.Context, returning bool) *sess {
+	c.mu.Lock()
+	idx := c.cur
+	if returning {
+		idx = 0
+		ctx = context.WithValue(ctx, returningKey{}, true)
+	}
+	src, spec := c.cfg.Sources[idx], c.cfg.SourceSpec(idx)
+	c.mu.Unlock()
 	sctx, cancel := context.WithCancel(ctx)
-	s := &sess{idx: idx, ev: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel, start: time.Now()}
+	s := &sess{src: src, ev: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel, start: time.Now()}
 	go func() {
-		err := c.rd.Run(sctx, c.cfg.SourceSpec(idx), c.stallTime, func(b []byte) {
+		err := c.rd.Run(sctx, spec, c.stallTime, func(b []byte) {
 			select {
 			case s.ev <- b:
 			case <-sctx.Done():
@@ -578,11 +705,11 @@ func (s *sess) abandon() {
 }
 
 type result struct {
-	idx     int // the source that played last
 	err     error
 	played  time.Duration
 	stop    bool
 	restart bool // Restart ended it
+	primary bool // the primary is due and only waited for a provider connection (ErrNoConnection)
 	fpsDrop bool // the FPS detector ended it: no success, however long it played
 }
 
@@ -622,11 +749,11 @@ func (c *Channel) drain(s *sess) {
 	}
 }
 
-// session plays source idx until it fails or the channel stops or goes
-// idle. While a lower source plays, the primary is tried in the background
+// session plays the current source until it fails or the channel stops or
+// goes idle. While a lower source plays, the primary is tried in the background
 // and takes over at its first keyframe (given up after PrimaryKeyWait).
-func (c *Channel) session(ctx context.Context, idx int) result {
-	act := c.open(ctx, idx)
+func (c *Channel) session(ctx context.Context) result {
+	act := c.open(ctx, false)
 	c.shape.NewSession()
 	c.q.restart()
 	if c.fps != nil {
@@ -641,6 +768,7 @@ func (c *Channel) session(ctx context.Context, idx int) result {
 	var candKey bool
 	var candScan *norm.Normalizer
 	var switchAt <-chan time.Time
+	waits := false // the primary's last attempt found no provider connection
 	dropCand := func() {
 		if cand != nil {
 			cand.abandon()
@@ -657,7 +785,22 @@ func (c *Channel) session(ctx context.Context, idx int) result {
 	idleTick := time.NewTicker(time.Second)
 	defer idleTick.Stop()
 
-	takeOver := func() {
+	// takeOver switches to cand; false when the source list changed and it
+	// is no longer the primary beside a lower source (it is dropped)
+	takeOver := func() bool {
+		c.mu.Lock()
+		from := c.cur
+		ok := from != 0 && reflect.DeepEqual(c.cfg.Sources[0], cand.src)
+		if ok {
+			c.cur = 0
+			c.src[0].fails, c.src[0].retried = 0, false
+			c.active.Store(-1)
+		}
+		c.mu.Unlock()
+		if !ok {
+			dropCand()
+			return false
+		}
 		act.abandon()
 		c.shape.NewSession()
 		c.q.restart()
@@ -669,19 +812,15 @@ func (c *Channel) session(ctx context.Context, idx int) result {
 		}
 		c.flush()
 		c.switches.Add(1)
-		c.log.Info("primary source back", "from", idx)
-		act, idx = cand, cand.idx
+		c.log.Info("primary source back", "from", from)
+		act = cand
 		firstData = time.Time{}
 		if len(candQ) > 0 { // it sent data; without, it plays from its first (the act.ev case)
 			firstData = cand.start
-			c.active.Store(int32(idx))
-		} else {
-			c.active.Store(-1)
+			c.setActive()
 		}
-		c.mu.Lock()
-		c.src[idx].fails, c.src[idx].retried = 0, false
-		c.mu.Unlock()
-		cand, candQ, candBytes, candKey, switchAt = nil, nil, 0, false, nil
+		cand, candQ, candBytes, candKey, switchAt, waits = nil, nil, 0, false, nil, false
+		return true
 	}
 
 	for {
@@ -693,15 +832,23 @@ func (c *Channel) session(ctx context.Context, idx int) result {
 		select {
 		case <-ctx.Done():
 			act.abandon()
-			return result{idx: idx, stop: true}
+			return result{stop: true}
 		case <-c.restart:
 			act.abandon()
 			c.flush()
-			return result{idx: idx, restart: true}
+			return result{restart: true}
+		case <-c.changed: // another primary, or the playing source is the primary now
+			c.mu.Lock()
+			keep := cand != nil && c.cur != 0 && reflect.DeepEqual(c.cfg.Sources[0], cand.src)
+			c.mu.Unlock()
+			if !keep {
+				dropCand()
+			}
+			waits = false
 		case b := <-act.ev:
 			if firstData.IsZero() {
 				firstData = time.Now()
-				c.active.Store(int32(idx))
+				c.setActive()
 			}
 			c.write(b)
 			c.drain(act)
@@ -711,38 +858,36 @@ func (c *Channel) session(ctx context.Context, idx int) result {
 			c.drain(act)
 			c.flush()
 			if cand != nil { // the primary is already connecting: let it take over now
-				c.log.Info("source ended while the primary was coming back", "source", idx, "err", err)
-				takeOver()
-				continue
+				c.log.Info("source ended while the primary was coming back", "err", err)
+				if takeOver() {
+					continue
+				}
 			}
 			var played time.Duration
 			if !firstData.IsZero() {
 				played = time.Since(firstData)
 			}
-			return result{idx: idx, err: err, played: played}
+			return result{err: err, played: played, primary: waits}
 		case now := <-idleTick.C:
 			if c.idle() {
 				act.abandon()
 				c.log.Info("idle stop")
-				return result{idx: idx, stop: true}
+				return result{stop: true}
 			}
 			if c.fps != nil && !firstData.IsZero() {
 				if err := c.fps.check(now, c.t.FPSWindow, c.cfg.threshold()); err != nil {
 					// the second stall detector (plan 3.2): the source is
 					// reconnected, the next one after a second drop
 					act.abandon()
-					c.log.Warn("source frame rate dropped", "source", idx, "err", err)
-					return result{idx: idx, err: &source.Error{Kind: source.KindTransient, Err: err}, played: time.Since(firstData), fpsDrop: true}
+					c.log.Warn("source frame rate dropped", "err", err)
+					return result{err: &source.Error{Kind: source.KindTransient, Err: err}, played: time.Since(firstData), fpsDrop: true, primary: waits}
 				}
 			}
 		case <-retry.C:
-			if idx == 0 || cand != nil {
+			if cand != nil || !c.primaryDue() {
 				continue
 			}
-			if j, _, _ := c.pick(0); j != 0 {
-				continue // the primary's breaker is open
-			}
-			cand = c.open(ctx, 0)
+			cand = c.open(ctx, true)
 			candScan = norm.New(norm.Options{}, func(_ []byte, start bool) {
 				if start {
 					candKey = true
@@ -768,19 +913,29 @@ func (c *Channel) session(ctx context.Context, idx int) result {
 			}
 		case err := <-candDone:
 			cand.finish()
-			c.mu.Lock()
-			c.src[0].lastErr = err.Error()
-			c.mu.Unlock()
-			c.log.Info("primary source still failing", "err", err)
+			if waits = errors.Is(err, ErrNoConnection); waits {
+				c.log.Info("primary source not tried: the provider has no free connection beside the playing source")
+			} else {
+				c.primaryFailed(cand.src, err.Error())
+				c.log.Info("primary source still failing", "err", err)
+			}
 			dropCand()
 		case <-switchAt:
 			// no keyframe from the primary in PrimaryKeyWait: the playing
 			// source is healthy, so it stays; the primary is tried again later
-			c.mu.Lock()
-			c.src[0].lastErr = "no keyframe within the switch wait"
-			c.mu.Unlock()
-			c.log.Info("primary source sent no keyframe in time, staying", "source", idx)
+			c.primaryFailed(cand.src, "no keyframe within the switch wait")
+			c.log.Info("primary source sent no keyframe in time, staying")
+			waits = false
 			dropCand()
 		}
+	}
+}
+
+// primaryFailed notes why the primary src did not come back.
+func (c *Channel) primaryFailed(src source.Spec, why string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if reflect.DeepEqual(c.cfg.Sources[0], src) {
+		c.src[0].lastErr = why
 	}
 }

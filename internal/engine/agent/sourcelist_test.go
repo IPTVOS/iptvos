@@ -1,0 +1,174 @@
+package agent
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/norm"
+	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/tstest"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+)
+
+// countedSource serves the test pattern and counts its requests.
+func countedSource(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
+	h := tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1); h(w, r) }))
+	t.Cleanup(s.Close)
+	return s, &hits
+}
+
+// TestBackupChangeKeepsChannel: Main's list with other backups is taken over
+// by a running channel (its viewer, its recording and its Minute Delay go
+// on, also with Restart on Edit); its playing source changed stops it.
+func TestBackupChangeKeepsChannel(t *testing.T) {
+	src, hits := countedSource(t)
+	b1, b1Hits := countedSource(t)
+	b2, _ := countedSource(t)
+	a := New(Config{BufferBudgetMB: 256, HLS: HLSConfig{Dir: t.TempDir()}}, channel.Timing{}, nil)
+	a.RecordTuning = recTuning()
+	if err := a.StartRecording(RecordConfig{Dir: t.TempDir(), Node: "n1"}); err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	srv := httptest.NewServer(a.Handler())
+	defer srv.Close()
+	apply := func(edit bool, urls ...string) {
+		ch := uplink.Channel{ID: "c1", Num: 1, Record: true, TimeshiftDays: 1, MinuteDelay: 3, RestartOnEdit: edit}
+		for _, u := range urls {
+			ch.Sources = append(ch.Sources, uplink.Source{URL: u})
+		}
+		if n := a.ApplyChannels(fromUplink([]uplink.Channel{ch})); n != 1 {
+			t.Fatalf("%d channels", n)
+		}
+	}
+	apply(false, src.URL)
+	waitUntil(t, "recording", 10*time.Second, func() bool {
+		rep := a.recordReport()
+		return len(rep.Channels) == 1 && rep.Channels[0].State == "recording" && a.recr().delayed("c1") != nil
+	})
+	v := watchURL(t, srv.URL+"/live/c1.ts")
+	eventually(t, "viewer data", 10*time.Second, func() bool { return v.videoFrames() > 20 })
+	running := a.runningChannel("c1")
+	for _, list := range [][]string{{src.URL, b1.URL}, {src.URL, b2.URL, b1.URL}, {src.URL, b2.URL}} {
+		apply(false, list...)
+		apply(true, list...) // Restart on Edit restarts for a setting, not for a backup
+	}
+	frames := v.videoFrames()
+	eventually(t, "the viewer goes on", 10*time.Second, func() bool { return v.videoFrames() > frames+50 })
+	if c := a.runningChannel("c1"); c == nil || c != running || a.stale(c) || hits.Load() != 1 || b1Hits.Load() != 0 {
+		t.Fatalf("a backup change restarted the channel (%d source requests)", hits.Load())
+	}
+	if n := len(running.Status().BreakerOpen); n != 2 {
+		t.Fatalf("the channel knows %d sources, want the 2 of the last list", n)
+	}
+	if rep := a.recordReport(); rep.Channels[0].State != "recording" {
+		t.Fatalf("the recording: %+v", rep.Channels)
+	}
+	if err := v.ended(); err != nil {
+		t.Fatalf("the viewer's connection ended: %v", err)
+	}
+	if _, err := tstest.Check(v.bytes(), norm.OutFirstPID, 0x1B); err != nil {
+		t.Fatalf("the viewer's stream: %v", err)
+	}
+	apply(false, b1.URL, src.URL) // the playing source is the backup now: still in the list
+	if a.runningChannel("c1") != running {
+		t.Fatal("the playing source moved down in the list: the channel must stay")
+	}
+	apply(false, b1.URL, b2.URL)
+	if a.runningChannel("c1") == running {
+		t.Fatal("the playing source is gone: the channel must stop at once")
+	}
+}
+
+// TestBackupChangeThenHandover: the list taken over while a channel plays is
+// the one an agent upgrade hands on, and the viewer stays through it.
+func TestBackupChangeThenHandover(t *testing.T) {
+	src, _ := countedSource(t)
+	backup, _ := countedSource(t)
+	m := newTestMain(t)
+	r := newLBRig(t, m, 21, uplink.Policy{})
+	waitUntil(t, "connected", 5*time.Second, connected(r))
+	send := func(urls ...string) {
+		ch := uplink.Channel{ID: "c501", Num: 501}
+		for _, u := range urls {
+			ch.Sources = append(ch.Sources, uplink.Source{URL: u})
+		}
+		if !m.hub.Send(21, uplink.Message{Type: uplink.MsgChannels, Channels: []uplink.Channel{ch}}) {
+			t.Fatal("not sent")
+		}
+		waitUntil(t, "list applied", 5*time.Second, func() bool { return len(r.a.tab().configs["c501"].Sources) == len(urls) })
+	}
+	send(src.URL)
+	v := watchURL(t, r.srv.URL+"/live/501.ts?t="+m.token(21, 5, 501, "127.0.0.1"))
+	eventually(t, "viewer data", 10*time.Second, func() bool { return v.videoFrames() > 20 })
+	send(src.URL, backup.URL)
+
+	r.srv.Listener.Close()
+	res, err := r.a.Freeze(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Conns) != 1 {
+		t.Fatalf("handed %d connections", len(res.Conns))
+	}
+	a2 := New(Config{BufferBudgetMB: 256}, channel.Timing{}, nil)
+	defer a2.Close()
+	var st handoverState
+	if err := json.Unmarshal(res.State, &st); err != nil || len(st.Channels) != 1 || len(st.Channels[0].Sources) != 2 {
+		t.Fatalf("handed list %+v %v", st.Channels, err)
+	}
+	a2.ApplyChannels(st.Channels) // as ResumeFrom does in LB mode
+	frames := v.videoFrames()
+	if err := a2.ResumeFrom(res.State, res.Conns); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "viewer data from the new agent", 10*time.Second, func() bool { return v.videoFrames() > frames+50 })
+	if _, err := tstest.Check(v.bytes(), norm.OutFirstPID, 0x1B); err != nil {
+		t.Fatalf("the viewer's stream across the upgrade: %v", err)
+	}
+	c := a2.runningChannel("c501")
+	if c == nil || len(c.Status().BreakerOpen) != 2 {
+		t.Fatal("the new agent's channel does not have the new list")
+	}
+	a2.ApplyChannels(st.Channels[:1]) // Main sends the same list again
+	if a2.runningChannel("c501") != c {
+		t.Fatal("the same list restarted the channel")
+	}
+}
+
+// TestDirectBackupChange: a Direct Stream viewer reads the first source; a
+// change of the backups leaves it alone.
+func TestDirectBackupChange(t *testing.T) {
+	src, hits := countedSource(t)
+	a := New(Config{BufferBudgetMB: 64}, channel.Timing{}, nil)
+	defer a.Close()
+	srv := httptest.NewServer(a.Handler())
+	defer srv.Close()
+	cfg := func(edit bool, urls ...string) channel.Config {
+		c := channel.Config{ID: "d", Num: 9, Options: channel.Options{DirectStream: true, RestartOnEdit: edit}}
+		for _, u := range urls {
+			c.Sources = append(c.Sources, source.Spec{URL: u})
+		}
+		return c
+	}
+	a.ApplyChannels([]channel.Config{cfg(false, src.URL)})
+	v := watchURL(t, srv.URL+"/live/d.ts")
+	eventually(t, "viewer data", 10*time.Second, func() bool { return len(v.bytes()) > 0 })
+	a.ApplyChannels([]channel.Config{cfg(false, src.URL, "http://backup.example/1.ts")})
+	a.ApplyChannels([]channel.Config{cfg(true, src.URL, "http://backup.example/2.ts")})
+	n := len(v.bytes())
+	eventually(t, "the viewer goes on", 10*time.Second, func() bool { return len(v.bytes()) > n+100*188 })
+	if hits.Load() != 1 || v.ended() != nil {
+		t.Fatalf("a backup change ended the Direct Stream viewer (%d requests)", hits.Load())
+	}
+	a.ApplyChannels([]channel.Config{cfg(false, "http://other.example/1.ts", src.URL)})
+	eventually(t, "the viewer ends with its source", 5*time.Second, func() bool { return v.ended() != nil })
+}
