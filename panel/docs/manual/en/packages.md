@@ -155,7 +155,8 @@ set its own limits (**Test lines per day**, **Running test lines at most**).
 | **New line by a reseller** | The package is required. Duration, connections and bouquets come from the package; the credits are charged. |
 | **New line by the team** | The package fills in the form; everything stays editable. Or **Custom (no package)**. No credits are charged. |
 | **Purchase in the shop** | The line gets the package's connections (plus bought extra connections) and bouquets. |
-| **Extending with the package** | The duration is added; the package's connections and bouquets are applied again (bouquets only if the package has any). |
+| **Extending with the package** | The duration is added; the package's connections and bouquets are applied again (bouquets only if the package has any). A bigger package also costs the difference for the time left. |
+| **Changing the package of a line** | Connections and bouquets of the new package, the expiry stays (chapter [Lines](./lines.md), section 6). |
 
 ### Changing a package
 

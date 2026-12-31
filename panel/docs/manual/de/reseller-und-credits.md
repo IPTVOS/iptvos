@@ -322,7 +322,8 @@ in diesem Dialog.
 | Vorgang | Credits |
 |---|---|
 | Reseller erstellt eine Line | Sein **Preis** für das Paket (Schritt 3), abgebucht beim Konto, das die Line erstellt. |
-| Reseller verlängert eine Line | Wieder sein Preis. |
+| Reseller verlängert eine Line | Wieder sein Preis. Bei einem größeren Paket auch die Differenz für die Restzeit ([Lines](./lines.md), Abschnitt 6). |
+| Reseller wechselt das Paket einer Line | Größeres Paket: die Differenz für die Restzeit. Kleineres: kostenlos, keine Erstattung. |
 | Line wird kurz danach gelöscht | Zurück, innerhalb der **Erstattungsfrist für Credits** (siehe unten). |
 | Testpaket | Nur wenn sein Preis mehr als 0 Credits ist. |
 | Team erstellt oder verlängert | Kostenlos. |
@@ -355,6 +356,7 @@ den Stand danach („= …“). Die Gründe:
 | **Von {name} erhalten** / **An {name} übertragen** | Übertrag zwischen einem Konto und dem direkt darunter. |
 | **Bei {name} zurückgenommen** / **Von {name} zurückgenommen** | Das Konto darüber hat Credits vom Konto direkt darunter zurückgenommen. |
 | **Neue Line {line}** / **Line {line} verlängert** | Für eine Line ausgegeben. |
+| **Paketwechsel der Line {line}** | Die Differenz für ein größeres Paket. Eine Verlängerung mit einem größeren Paket bucht zwei Zeilen: die Verlängerung und diese. |
 | **Erstattung für Line {line}** | Zurück nach Löschen in der Erstattungsfrist. Die ursprüngliche Buchung trägt dann **Erstattet**. |
 | **Credits gekauft** / **Von {name} gekauft** / **An {name} verkauft** | Kauf über ein Credit-Paket im Shop. |
 | **Unlimited-Plan** | Monatsbetrag eines Unlimited-Plans. |

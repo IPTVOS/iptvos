@@ -124,6 +124,12 @@ their package when it is imported too. No credits are charged. A line of an XUI
 reseller belongs to that reseller when it is imported too, else to you. XUI's
 admin notes go to the line's team notes. A MAG box binds at its first sign-in.
 
+A MAG line has one box here. If a line has several in XUI, the first one moves;
+the analysis names the others (**Show names**), and they are in the report and in
+the line's admin notes. Create a MAG line for each box that is still in use. The
+same way the panel names the lines whose forced country, forced server, output
+restriction or user-agent bypass it does not take over.
+
 A line does not move when its username or its MAC address is taken here, when
 none of its bouquets is here (a line without a bouquet would see every channel),
 or when the panel takes none of its allowed IPs or user agents.

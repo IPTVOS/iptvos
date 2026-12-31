@@ -131,6 +131,13 @@ Eine Line eines XUI-Resellers gehört diesem Reseller, wenn er mit importiert
 wird, sonst dir. Die Admin-Notizen aus XUI kommen in die Team-Notizen der Line.
 Eine MAG-Box wird bei ihrer ersten Anmeldung gebunden.
 
+Eine MAG-Line hat hier eine Box. Hat eine Line in XUI mehrere, zieht die erste um;
+die anderen nennt die Analyse (**Namen anzeigen**), außerdem stehen sie im Bericht
+und in den Admin-Notizen der Line. Lege für jede Box, die noch benutzt wird, eine
+eigene MAG-Line an. Ebenso nennt das Panel die Lines, deren erzwungenes Land,
+erzwungenen Server, Ausgabe-Beschränkung oder User-Agent-Umgehung es nicht
+übernimmt.
+
 Eine Line zieht nicht um, wenn ihr Benutzername oder ihre MAC-Adresse hier schon
 vergeben ist, wenn keines ihrer Bouquets hier ist (eine Line ohne Bouquet sähe
 jeden Kanal) oder wenn das Panel keine ihrer erlaubten IPs oder User-Agents nimmt.

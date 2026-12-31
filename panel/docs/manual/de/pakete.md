@@ -161,7 +161,8 @@ Konto auf seiner Seite **Berechtigungen & Preise** kann eigene Grenzen setzen
 | **Neue Line durch einen Reseller** | Das Paket ist Pflicht. Laufzeit, Verbindungen und Bouquets kommen aus dem Paket, die Credits werden abgebucht. |
 | **Neue Line durch das Team** | Das Paket füllt das Formular vor; alles bleibt änderbar. Oder **Individuell (ohne Paket)**. Credits fallen nicht an. |
 | **Kauf im Shop** | Die Line bekommt Verbindungen (plus gekaufte Zusatzverbindungen) und Bouquets des Pakets. |
-| **Verlängern mit dem Paket** | Laufzeit kommt dazu; Verbindungen und Bouquets des Pakets werden erneut übernommen (Bouquets nur, wenn das Paket welche hat). |
+| **Verlängern mit dem Paket** | Laufzeit kommt dazu; Verbindungen und Bouquets des Pakets werden erneut übernommen (Bouquets nur, wenn das Paket welche hat). Ein größeres Paket kostet zusätzlich die Differenz für die Restzeit. |
+| **Paket einer Line wechseln** | Verbindungen und Bouquets des neuen Pakets, der Ablauf bleibt (Kapitel [Lines](./lines.md), Abschnitt 6). |
 
 ### Ein Paket ändern
 

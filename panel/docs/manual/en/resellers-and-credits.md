@@ -310,7 +310,8 @@ this dialog.
 | Action | Credits |
 |---|---|
 | Reseller creates a line | Its **price** of the package (step 3), charged to the account that creates the line. |
-| Reseller extends a line | Its price again. |
+| Reseller extends a line | Its price again. With a bigger package also the difference for the time left ([Lines](./lines.md), section 6). |
+| Reseller changes a line's package | A bigger package: the difference for the time left. A smaller one: free, nothing back. |
 | Line is deleted shortly afterwards | Back, within the **Credit refund window** (see below). |
 | Trial package | Only if its price is more than 0 credits. |
 | Team creates or extends | Free. |
@@ -342,6 +343,7 @@ balance afterwards ("= …"). The reasons:
 | **Received from {name}** / **Given to {name}** | Transfer between an account and the one directly below. |
 | **Taken back from {name}** / **Taken back by {name}** | The account above took credits back from the one directly below. |
 | **New line {line}** / **Extended line {line}** | Spent on a line. |
+| **Package change of line {line}** | The difference for a bigger package. An extension with a bigger package books two rows: the extension and this one. |
 | **Refund for line {line}** | Back after a delete within the refund window. The original booking then shows **Refunded**. |
 | **Credits bought** / **Bought from {name}** / **Sold to {name}** | Purchase of a credit pack in the shop. |
 | **Unlimited plan** | Monthly fee of an unlimited plan. |
