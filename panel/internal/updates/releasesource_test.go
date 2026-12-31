@@ -305,7 +305,12 @@ func TestUpdateKeepsReleaseBeforeRestart(t *testing.T) {
 	}
 	body := s[i : i+1+j]
 	keep := strings.Index(body, "release_keep \"$new\"")
-	restart := strings.Index(body, "systemctl restart iptvos-core")
+	// update_start restarts the panel; the last call is the install's (the
+	// other one finishes an interrupted update, whose files were kept before)
+	restart := strings.LastIndex(body, "\n  update_start\n")
+	if !strings.Contains(s, "\nupdate_start() {") || strings.Contains(body, "systemctl restart iptvos-core") {
+		t.Fatal("the panel's restart is not in update_start")
+	}
 	if keep < 0 || restart < 0 || keep > restart {
 		t.Fatalf("release_keep at %d, the panel's restart at %d: the files must be kept first", keep, restart)
 	}
