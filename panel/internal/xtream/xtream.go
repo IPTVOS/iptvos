@@ -142,6 +142,13 @@ func (h *Handler) Register(mux *http.ServeMux) {
 // the user's preference (unless ?lang= overrides it). A set-top box passes
 // its session token as the password; MAG lines accept nothing else.
 func (h *Handler) authenticate(r *http.Request, username, password string) (*store.User, *http.Request, error) {
+	return h.authenticateFor(r, username, password, true)
+}
+
+// authenticateFor is authenticate for a use of the line (use), or for a
+// playlist or guide fetch, which stores nothing on the line: neither its
+// provider (ISP lock) nor an address it was used from.
+func (h *Handler) authenticateFor(r *http.Request, username, password string, use bool) (*store.User, *http.Request, error) {
 	var u *store.User
 	var err error
 	stb, app := strings.HasPrefix(password, stbTokenPrefix), false
@@ -165,11 +172,17 @@ func (h *Handler) authenticate(r *http.Request, username, password string) (*sto
 		r = r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference)))
 	}
 	if err == nil && !(stb && app) { // a portal app's calls come from its vendor's servers: the stream server checks and records the TV
-		if cerr := h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent()); cerr != nil {
+		check := h.auth.CheckClient
+		if !use {
+			check = h.auth.CheckFetch
+		}
+		if cerr := check(r.Context(), u, httpx.ClientIP(r), r.UserAgent()); cerr != nil {
 			h.log.Info("log.line_restricted", "user", u.Username, "ip", httpx.ClientIP(r), "reason", h.log.T(auth.MessageKey(cerr)))
 			return u, r, cerr
 		}
-		h.auth.Observe(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
+		if use {
+			h.auth.Observe(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
+		}
 	}
 	return u, r, err
 }
@@ -311,7 +324,7 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	u, r, err := h.authenticate(r, q.Get("username"), q.Get("password"))
+	u, r, err := h.authenticateFor(r, q.Get("username"), q.Get("password"), false)
 	if err == nil && isSTB(r) {
 		err = auth.ErrMagOnly // boxes use the portal, not playlists
 	}

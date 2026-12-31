@@ -515,28 +515,97 @@ func TestPortalSeasonCommand(t *testing.T) {
 	}
 }
 
-// The guide address of a playlist follows the line's access rules, as the
-// playlist and its channels do.
+type oneNetwork struct {
+	asn int64
+	vpn bool
+}
+
+func (n oneNetwork) Network(context.Context, string) (int64, string) { return n.asn, "Example ISP" }
+func (n oneNetwork) BlockedVPN(context.Context, string) bool         { return n.vpn }
+
+type seenLines struct{ n int }
+
+func (s *seenLines) Seen(context.Context, *store.User, string, string) { s.n++ }
+
+// setLine changes the line's row and drops its cached copy.
+func (p *playerPanel) setLine(u *store.User, set string) {
+	p.Helper()
+	if _, err := p.pool.Exec(context.Background(), `UPDATE users SET `+set+` WHERE id = $1`, u.ID); err != nil {
+		p.Fatal(err)
+	}
+	if err := p.h.c.DropUser(context.Background(), u); err != nil {
+		p.Fatal(err)
+	}
+}
+
+func (p *playerPanel) lockedTo(u *store.User) (asn int64) {
+	p.Helper()
+	if err := p.pool.QueryRow(context.Background(), `SELECT COALESCE(isp_asn, 0) FROM users WHERE id = $1`, u.ID).Scan(&asn); err != nil {
+		p.Fatal(err)
+	}
+	return asn
+}
+
+// The guide address of a playlist follows the line's allowed addresses, and
+// no rule that would refuse a service that fetches the guide for the viewer.
 func TestGuideLinkFollowsTheAccessRules(t *testing.T) {
 	p := newPlayerPanel(t)
 	u := p.line("line", "pw-guide", p.channel("guide", 0, false))
-	link := func() string {
-		full, err := p.st.UserByID(context.Background(), u.ID)
-		if err != nil {
-			t.Fatal(err)
+	full, err := p.st.UserByID(context.Background(), u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := p.h.guideLink(httptest.NewRequest("GET", "http://tv.example/get.php", nil), full, u.Username, "pw-guide")
+	if !strings.Contains(link, "/xmltv/") {
+		t.Fatal(link)
+	}
+	p.h.auth.SetNetworkGuard(oneNetwork{asn: 64500, vpn: true})
+	seen := &seenLines{}
+	p.h.auth.SetObserver(seen)
+	for _, c := range []struct {
+		set  string
+		want int
+	}{
+		{`allowed_ips = '{}'`, http.StatusOK},
+		{`allowed_ips = '{203.0.113.9}'`, http.StatusForbidden}, // the test asks from 192.0.2.1
+		{`allowed_ips = '{203.0.113.9, 2001:db8::/32}'`, http.StatusForbidden},
+		{`allowed_ips = '{2001:db8::/32}'`, http.StatusOK}, // says nothing about IPv4
+		{`allowed_ips = '{}', allowed_uas = '{SomeApp}', isp_lock = true, allow_vpn = false`, http.StatusOK},
+	} {
+		p.setLine(u, c.set)
+		if w := p.do("GET", link, nil); w.Code != c.want {
+			t.Errorf("%s: %d, want %d", c.set, w.Code, c.want)
 		}
-		return p.h.guideLink(httptest.NewRequest("GET", "http://tv.example/get.php", nil), full, u.Username, "pw-guide")
-	}()
-	if w := p.do("GET", link, nil); !strings.Contains(link, "/xmltv/") || w.Code != http.StatusOK {
-		t.Fatalf("%s: %d %s", link, w.Code, w.Body)
 	}
-	if _, err := p.pool.Exec(context.Background(), `UPDATE users SET allowed_ips = '{203.0.113.9}' WHERE id = $1`, u.ID); err != nil {
-		t.Fatal(err)
+	if asn := p.lockedTo(u); asn != 0 || seen.n != 0 {
+		t.Errorf("the guide fetch was stored on the line: provider %d, seen %d times", asn, seen.n)
 	}
-	if err := p.h.c.DropUser(context.Background(), u); err != nil {
-		t.Fatal(err)
+}
+
+// A playlist or guide fetch does not decide a line's internet provider and
+// is no use of the line; playing and the player API do and are.
+func TestPlaylistFetchStoresNothingOnTheLine(t *testing.T) {
+	p := newPlayerPanel(t)
+	u := p.line("line", "pw", p.channel("one", 0, false))
+	p.setLine(u, `isp_lock = true, allow_vpn = true`)
+	p.h.auth.SetNetworkGuard(oneNetwork{asn: 64500})
+	seen := &seenLines{}
+	p.h.auth.SetObserver(seen)
+	q := "?username=" + u.Username + "&password=pw"
+	for _, path := range []string{"/get.php" + q + "&type=m3u_plus", "/playlist/" + u.Username + "/pw/m3u_plus", "/xmltv.php" + q} {
+		if w := p.do("GET", path, nil); w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		if asn := p.lockedTo(u); asn != 0 || seen.n != 0 {
+			t.Fatalf("%s: provider %d, seen %d times", path, asn, seen.n)
+		}
 	}
-	if w := p.do("GET", link, nil); w.Code != http.StatusForbidden {
-		t.Errorf("from another address: %d, want 403", w.Code)
+	p.do("GET", "/player_api.php"+q, nil)
+	if asn := p.lockedTo(u); asn != 64500 || seen.n != 1 {
+		t.Errorf("player API: provider %d, seen %d times", asn, seen.n)
+	}
+	p.h.auth.SetNetworkGuard(oneNetwork{asn: 64501}) // the locked line from another provider
+	if w := p.do("GET", "/get.php"+q, nil); w.Code != http.StatusForbidden {
+		t.Errorf("playlist from another provider: %d", w.Code)
 	}
 }

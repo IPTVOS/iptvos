@@ -83,3 +83,28 @@ func TestCheckNetwork(t *testing.T) {
 		t.Fatalf("exempt line refused: %v", err)
 	}
 }
+
+// A guide link knows the allowed addresses (of the same IP version) and
+// countries only.
+func TestCheckGuide(t *testing.T) {
+	s := &Service{geo: fakeGeo{"1.2.3.4": "DE", "9.9.9.9": "US"}}
+	s.SetNetworkGuard(fakeNet{asn: 6805, vpn: true})
+	for _, c := range []struct {
+		name string
+		u    store.User
+		ip   string
+		want error
+	}{
+		{"provider, VPN and app rules do not count", store.User{ISPLock: true, ISPASN: 3320, AllowedUAs: []string{"SomeApp"}}, "1.2.3.4", nil},
+		{"allowed address", store.User{AllowedIPs: []string{"1.2.3.4"}}, "1.2.3.4", nil},
+		{"other address", store.User{AllowedIPs: []string{"1.2.3.0/24"}}, "9.9.9.9", ErrIPNotAllowed},
+		{"IPv6, only IPv4 listed", store.User{AllowedIPs: []string{"1.2.3.4", "10.0.0.0/8"}}, "2001:db8::1", nil},
+		{"IPv6, both listed", store.User{AllowedIPs: []string{"1.2.3.4", "2001:db8:1::/48"}}, "2001:db8:2::1", ErrIPNotAllowed},
+		{"other country", store.User{AllowedCountries: []string{"DE"}}, "9.9.9.9", ErrCountryNotAllowed},
+	} {
+		u := c.u
+		if got := s.CheckGuide(&u, c.ip); !errors.Is(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
