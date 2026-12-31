@@ -71,8 +71,8 @@ export interface ShopInfo {
   showcase?: { posters: string[]; logos: string[]; restream_logos?: string[] }; // real artwork of the catalogue for the landing page
   color?: string; // brand colour of the shop
   options?: ShopOptions;
-  /** Reseller page (credits on sale): the operator's credit packs and the packages' prices in credits. */
-  reseller?: { packs: { id: number; name: string; credits: number; price_cents: number }[]; credits: { name: string; credits: number; duration_days: number }[] };
+  /** Reseller page (credits on sale): the operator's credit packs (priced in currency) and the packages' prices in credits. */
+  reseller?: { currency: string; packs: { id: number; name: string; credits: number; price_cents: number }[]; credits: { name: string; credits: number; duration_days: number }[] };
 }
 
 export const useShop = () => useQuery({ queryKey: ['shop'], queryFn: () => api<ShopInfo>('GET', '/api/shop') });
@@ -918,7 +918,7 @@ export function ResellerPage() {
   const nav = useNavigate();
   const s = shop.data;
   const r = s?.storefront?.reseller ? undefined : s?.reseller; // a reseller's storefront does not sell reseller credits
-  const cur = s?.currency ?? 'EUR';
+  const cur = r?.currency ?? 'EUR';
   const support = storefrontSupport(s);
   const benefits: [ReactNode, string, string][] = [
     [<MonitorPlay />, t('account.rs_b_panel'), t('account.rs_b_panel_desc')],

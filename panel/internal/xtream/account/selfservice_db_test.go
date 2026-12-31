@@ -294,3 +294,18 @@ func TestRenewalPaymentMethods(t *testing.T) {
 		t.Errorf("a reseller's line: %s", w.Body)
 	}
 }
+
+// TestResellerPacksCurrency: the reseller page of a storefront that sells in
+// another currency names the currency the credit packs are charged in.
+func TestResellerPacksCurrency(t *testing.T) {
+	p := newSelfPanel(t)
+	p.h.bill = billing.New(p.h.st, p.c, nil, p.h.set, p.h.b, p.h.log, nil, "")
+	if _, err := p.h.st.Pool().Exec(context.Background(), `UPDATE billing_config SET currency = 'EUR' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/api/shop", nil)
+	r = r.WithContext(storefront.With(r.Context(), &store.Storefront{ID: 1, Currency: "USD", Status: "published"}))
+	if got := p.h.resellerOffer(r)["currency"]; got != "EUR" {
+		t.Errorf("credit packs in %v, want EUR", got)
+	}
+}

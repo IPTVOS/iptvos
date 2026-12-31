@@ -387,7 +387,8 @@ func (h *Handler) resellerOffer(r *http.Request) map[string]any {
 			}
 		}
 	}
-	return map[string]any{"packs": packs, "credits": credits}
+	// charged in the operator's base currency, whatever the storefront sells in
+	return map[string]any{"packs": packs, "credits": credits, "currency": h.bill.Currencies(ctx).Base}
 }
 
 // shopRef tells a visitor with an invitation link what the invite brings.
