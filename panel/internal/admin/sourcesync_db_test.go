@@ -186,3 +186,61 @@ func TestMergeKeepsRecords(t *testing.T) {
 	r.want("the title is gone, its file still shown", r.q(programmes), `http://mine.example/$T.mkv
 		http://one.example/series/u2/p2/$T3.mkv`)
 }
+
+// TestLinkByHand: a link edited by hand stays as it is through downloads and
+// imports, on the provider's host and on another one; "Use the playlist's
+// link" brings back the playlist's, with the address it has by then.
+func TestLinkByHand(t *testing.T) {
+	r := newVODRig(t)
+	films, series := "DE | Films $T", "DE | Series $T"
+	set := func(cred string) {
+		r.list(films+" ; Quiet Valley (2018) ; http://one.example/movie/"+cred+"/$T1.mkv", films+" ; Harbour Lights (2020) ; http://one.example/movie/"+cred+"/$T2.mkv",
+			series+" ; North Pier S01 E01 ; http://one.example/series/"+cred+"/$T3.mkv")
+	}
+	load := func() {
+		r.importAll(nil, films)
+		r.importAll(map[string]any{"as_series": true}, series)
+		r.reload()
+	}
+	set("u/p")
+	load()
+	film, other, ep := r.id(fileOf, r.tag, "1.mkv"), r.id(fileOf, r.tag, "2.mkv"), r.id(fileOf, r.tag, "3.mkv")
+	item := r.id(`SELECT item_id FROM vod_files WHERE id = $1`, film)
+	edit := func(id int64, url string) {
+		t.Helper()
+		r.call(r.editTitleSource, "PATCH", "", id, map[string]any{"source_url": strings.ReplaceAll(url, "$T", r.tag)}, 204)
+	}
+	edit(film, "http://one.example/movie/u/p/$T9.mkv")
+	edit(other, "http://mine.example/$T.mkv")
+	edit(ep, "http://one.example/series/u/p/$T8.mkv")
+	const byHand = `Harbour Lights http://mine.example/$T.mkv
+		North Pier 1x1 http://one.example/series/u/p/$T8.mkv
+		Quiet Valley http://one.example/movie/u/p/$T9.mkv`
+	load()
+	r.want("the same playlist again", r.q(rigFiles), byHand)
+	set("u2/p2")
+	r.reload()
+	load()
+	r.want("new credentials", r.q(rigFiles), byHand)
+	links := 0
+	for _, f := range r.call(r.getItem, "GET", "", item, nil, 200)["files"].([]any) {
+		if f.(map[string]any)["playlist_url"] == "http://one.example/movie/u2/p2/"+r.tag+"1.mkv" {
+			links++
+		}
+	}
+	if links != 1 {
+		t.Fatal("the title does not say that its link is not the playlist's")
+	}
+	for _, id := range []int64{film, other, ep} {
+		r.call(r.editTitleSource, "PATCH", "", id, map[string]any{"playlist_link": true}, 204)
+	}
+	r.call(r.editTitleSource, "PATCH", "", film, map[string]any{"playlist_link": true}, 409) // it has it
+	const back = `Harbour Lights http://one.example/movie/u2/p2/$T2.mkv
+		North Pier 1x1 http://one.example/series/u2/p2/$T3.mkv
+		Quiet Valley http://one.example/movie/u2/p2/$T1.mkv`
+	r.want("back", r.q(rigFiles), back)
+	r.want("the provider's again", r.q(`SELECT count(*)::text FROM vod_files WHERE source_url LIKE '%' || $1 || '%' AND provider_id = $2`, r.provider.ID), "3")
+	set("u3/p3")
+	r.reload()
+	r.want("and it follows", r.q(rigFiles), strings.ReplaceAll(back, "/u2/p2/", "/u3/p3/"))
+}

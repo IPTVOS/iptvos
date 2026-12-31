@@ -409,9 +409,12 @@ Das Menü **Aktionen**:
 jede Datei mit Qualität, Provider, dem Namen in der Playlist und **Spielt von**.
 Jeder Eintrag lässt sich abspielen. Bei einem Link enthält das Menü:
 
-- **Link bearbeiten…**: die Adresse, **User-Agent** und **Referer**. Führt die
-  Adresse zu einem anderen Host, gehört der Link nicht mehr zum Provider:
-  Änderungen in dessen Playlist lassen ihn unberührt.
+- **Link bearbeiten…**: die Adresse, **User-Agent** und **Referer**. Ein Link mit
+  geänderter Adresse trägt **Von Hand bearbeitet**: Downloads und Importe der
+  Playlist aktualisieren ihn nicht mehr. Mit einem anderen Host gehört er auch
+  nicht mehr zum Provider.
+- **Link der Playlist verwenden**: bei einem von Hand bearbeiteten Link. Er
+  bekommt die Adresse, die er in der Playlist hat, und folgt ihr wieder.
 - **Link entfernen…**: wenn der Titel einen weiteren Link oder eine Datei hat.
 
 **Spielt von** nennt die Server. **Server…** ändert sie für alle Links des

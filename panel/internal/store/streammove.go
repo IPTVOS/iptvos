@@ -66,8 +66,8 @@ func (s *Store) RemoteEpisodeFiles(ctx context.Context, libraryID int, urls []st
 	if len(urls) == 0 {
 		return out, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ON (f.source_url) f.source_url, f.item_id, f.episode_id FROM vod_files f JOIN vod_items i ON i.id = f.item_id
-		WHERE f.source_url = ANY($1) AND f.episode_id IS NOT NULL AND i.kind = 'series' AND i.library_id = $2 ORDER BY f.source_url, f.id`, urls, libraryID)
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ON (u) u, f.item_id, f.episode_id FROM vod_files f JOIN vod_items i ON i.id = f.item_id, unnest(ARRAY[f.source_url, f.playlist_url]) u
+		WHERE u = ANY($1) AND u <> '' AND f.episode_id IS NOT NULL AND i.kind = 'series' AND i.library_id = $2 ORDER BY u, f.id`, urls, libraryID)
 	if err != nil {
 		return nil, err
 	}
@@ -114,8 +114,8 @@ func (s *Store) StreamMoveBlocks(ctx context.Context) (inBouquet, backups map[in
 // stream whose film is in the library already joins that title instead of
 // becoming a second one.
 func (s *Store) LibraryMovieURLs(ctx context.Context) (map[string]int64, error) {
-	rows, err := s.pool.Query(ctx, `SELECT f.source_url, min(f.item_id) FROM vod_files f JOIN vod_items i ON i.id = f.item_id
-		WHERE f.source_url IS NOT NULL AND f.source_url <> '' AND i.kind = 'movie' GROUP BY f.source_url`)
+	rows, err := s.pool.Query(ctx, `SELECT u, min(f.item_id) FROM vod_files f JOIN vod_items i ON i.id = f.item_id, unnest(ARRAY[f.source_url, f.playlist_url]) u
+		WHERE u <> '' AND i.kind = 'movie' GROUP BY u`)
 	if err != nil {
 		return nil, err
 	}

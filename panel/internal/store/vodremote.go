@@ -277,9 +277,14 @@ func upsertRemoteFile(ctx context.Context, tx pgx.Tx, f remoteFile) error {
 	if headers == nil {
 		headers = map[string]string{}
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO vod_files (root_id, rel_path, size, mtime, item_id, episode_id, container, source_url, duration_ms, server_ids,
+	// a link edited by hand (its playlist_url is this one): the playlist's does not come back beside it
+	_, err := tx.Exec(ctx, `WITH edited AS (UPDATE vod_files SET server_ids = COALESCE($6::int[], server_ids), playlist_provider_id = COALESCE($10::bigint, playlist_provider_id),
+				source_name = COALESCE(NULLIF($11::text, ''), source_name)
+			WHERE item_id = $1 AND COALESCE(episode_id, 0) = $2 AND root_id IS NULL AND playlist_url = $4 AND $4 <> '' RETURNING 1)
+		INSERT INTO vod_files (root_id, rel_path, size, mtime, item_id, episode_id, container, source_url, duration_ms, server_ids,
 			source_user_agent, source_referer, source_headers, provider_id, source_name)
-		VALUES (NULL, '', 0, 0, $1, NULLIF($2, 0), $3, $4, $5, COALESCE($6::int[], '{}'), $7, $8, $9, $10, $11)
+		SELECT NULL, '', 0, 0, $1::bigint, NULLIF($2::bigint, 0), $3::text, $4::text, $5::bigint, COALESCE($6::int[], '{}'), $7::text, $8::text, $9::jsonb, $10::bigint, $11::text
+		WHERE NOT EXISTS (SELECT 1 FROM edited)
 		ON CONFLICT (item_id, COALESCE(episode_id, 0), source_url) WHERE root_id IS NULL
 		DO UPDATE SET container = EXCLUDED.container, duration_ms = CASE WHEN vod_files.duration_ms > 0 THEN vod_files.duration_ms ELSE EXCLUDED.duration_ms END,
 			server_ids = COALESCE($6::int[], vod_files.server_ids),

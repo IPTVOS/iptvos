@@ -389,9 +389,11 @@ The **Actions** menu:
 with its quality, its provider, its name in the playlist and where it **plays
 from**. Each has a play button. For a link the menu has:
 
-- **Edit link…**: the address, **User agent** and **Referer**. With an address on
-  another host the link no longer belongs to the provider: changes in the
-  provider's playlist leave it alone.
+- **Edit link…**: the address, **User agent** and **Referer**. A link with a
+  changed address shows **Edited by hand**: downloads and imports of the playlist
+  no longer update it. On another host it also no longer belongs to the provider.
+- **Use the playlist's link**: for a link edited by hand. It gets the address it
+  has in the playlist and follows the playlist again.
 - **Remove link…**: when the title has another link or file.
 
 **Plays from** names the servers. **Servers…** changes them for all links of the

@@ -1017,6 +1017,7 @@ type VODFile struct {
 	ProviderOff  bool       `json:"provider_off,omitempty"`
 	MissingSince *time.Time `json:"missing_since,omitempty"`
 	SourceName   string     `json:"source_name,omitempty"`
+	PlaylistURL  string     `json:"playlist_url,omitempty"` // edited by hand: the playlist's link, which it no longer follows
 	UserAgent    string     `json:"user_agent,omitempty"`
 	Referer      string     `json:"referer,omitempty"`
 }
@@ -1024,7 +1025,7 @@ type VODFile struct {
 const fileCols = `SELECT f.id, COALESCE(f.root_id, 0), COALESCE(r.root, ''), COALESCE(r.node_id, ev.home_lb, 0), COALESCE(n.name, es.name, ''),
 	COALESCE(ev.name, f.rel_path), f.size, f.resolution, f.quality, f.codec, f.hdr, f.release_group, f.container, f.episode_id, f.added_at, f.source_url,
 	COALESCE(ev.id, 0), f.server_ids, COALESCE(f.provider_id, 0), COALESCE(pr.name, ''), NOT COALESCE(pr.enabled, true), f.source_missing_at, f.source_name,
-	f.source_user_agent, f.source_referer
+	f.source_user_agent, f.source_referer, f.playlist_url
 	FROM vod_files f LEFT JOIN vod_roots r ON r.id = f.root_id LEFT JOIN nodes n ON n.id = r.node_id
 	LEFT JOIN engine_vod_files ev ON ev.item_id = f.item_id AND f.source_url = 'engine://' || ev.id LEFT JOIN engine_servers es ON es.id = ev.home_lb
 	LEFT JOIN providers pr ON pr.id = f.provider_id`
@@ -1041,7 +1042,7 @@ func (s *Store) queryFiles(ctx context.Context, where string, args ...any) ([]VO
 		var servers []int32
 		if err := rows.Scan(&f.ID, &f.RootID, &f.Root, &f.NodeID, &f.NodeName, &f.RelPath, &f.Size, &f.Resolution, &f.Quality, &f.Codec, &f.HDR,
 			&f.Group, &f.Container, &f.EpisodeID, &f.AddedAt, &f.SourceURL, &f.EngineID, &servers, &f.ProviderID, &f.Provider, &f.ProviderOff, &f.MissingSince,
-			&f.SourceName, &f.UserAgent, &f.Referer); err != nil {
+			&f.SourceName, &f.UserAgent, &f.Referer, &f.PlaylistURL); err != nil {
 			return nil, err
 		}
 		f.ServerIDs = make([]int, len(servers))

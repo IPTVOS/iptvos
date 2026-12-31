@@ -127,6 +127,7 @@ type providerFile struct {
 	id, item, episode int64
 	url, name         string // name: the entry's when last seen ("" = not recorded)
 	missing           bool
+	byHand            bool // edited: url is the link the playlist has, the file plays another one
 	adopt             bool // no provider recorded yet
 	library, tmdb     int
 	only              bool          // its title has no other source
@@ -158,6 +159,9 @@ type providerFile struct {
 // name an URL had in the playlist before ("" = not known). providerID 0: a
 // playlist imported without a provider – its earlier titles on the same host
 // are followed, none is missing.
+//
+// A link edited by hand is not touched: only the playlist's link it can go
+// back to (playlist_url) follows the playlist.
 func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries []ImportEntry, prevName func(url string) string) (*SourceSync, error) {
 	out := &SourceSync{}
 	cur := map[string]*ImportEntry{}
@@ -202,7 +206,7 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 	for i := range files {
 		f := &files[i]
 		if e := cur[f.url]; e != nil {
-			if f.adopt && providerID > 0 {
+			if f.adopt && providerID > 0 && !f.byHand {
 				adopt = append(adopt, f.id)
 			}
 			if f.missing {
@@ -227,7 +231,7 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 
 	target := relinkable(lost, byKey, byName, files)
 	for _, f := range lost {
-		if target[f.id].ImportEntry == nil && !f.adopt && !f.missing {
+		if target[f.id].ImportEntry == nil && !f.adopt && !f.missing && !f.byHand {
 			gone = append(gone, f.id)
 			out.Missing++
 		}
@@ -269,11 +273,12 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 
 // providerFiles are the library's URL files of a provider and those without one.
 func providerFiles(ctx context.Context, tx pgx.Tx, providerID int64) ([]providerFile, error) {
-	rows, err := tx.Query(ctx, `SELECT f.id, f.item_id, COALESCE(f.episode_id, 0), f.source_url, f.source_name, f.source_missing_at IS NOT NULL, f.provider_id IS NULL,
+	rows, err := tx.Query(ctx, `SELECT f.id, f.item_id, COALESCE(f.episode_id, 0), COALESCE(NULLIF(f.playlist_url, ''), f.source_url), f.source_name, f.source_missing_at IS NOT NULL,
+			COALESCE(f.playlist_provider_id, f.provider_id) IS NULL, f.playlist_url <> '',
 			i.library_id, COALESCE(i.tmdb_id, 0), i.title, i.original_title, COALESCE(i.year, 0), COALESCE(e.season, 0), COALESCE(e.episode, 0),
 			NOT EXISTS (SELECT 1 FROM vod_files o WHERE o.item_id = f.item_id AND o.id <> f.id)
 		FROM vod_files f JOIN vod_items i ON i.id = f.item_id LEFT JOIN vod_episodes e ON e.id = f.episode_id
-		WHERE f.root_id IS NULL AND (f.provider_id = $1 OR f.provider_id IS NULL) AND f.source_url NOT LIKE 'engine://%' ORDER BY f.id`, providerID)
+		WHERE f.root_id IS NULL AND COALESCE(f.playlist_provider_id, f.provider_id, $1) = $1 AND f.source_url NOT LIKE 'engine://%' ORDER BY f.id`, providerID)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +287,7 @@ func providerFiles(ctx context.Context, tx pgx.Tx, providerID int64) ([]provider
 	for rows.Next() {
 		var f providerFile
 		var title, original string
-		if err := rows.Scan(&f.id, &f.item, &f.episode, &f.url, &f.name, &f.missing, &f.adopt, &f.library, &f.tmdb,
+		if err := rows.Scan(&f.id, &f.item, &f.episode, &f.url, &f.name, &f.missing, &f.adopt, &f.byHand, &f.library, &f.tmdb,
 			&title, &original, &f.identity.year, &f.identity.season, &f.identity.episode, &f.only); err != nil {
 			return nil, err
 		}
@@ -374,7 +379,9 @@ func relinkable(lost []*providerFile, byKey, byName map[string][]*ImportEntry, f
 	target := map[int64]relink{}
 	held := map[string][]*providerFile{}
 	for i := range files {
-		held[files[i].url] = append(held[files[i].url], &files[i])
+		if f := &files[i]; !f.byHand {
+			held[f.url] = append(held[f.url], f)
+		}
 	}
 	type pair struct {
 		f *providerFile
@@ -491,7 +498,8 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 		}
 	}
 	first := map[string]*providerFile{} // the film an entry goes to
-	var ids, drop []int64
+	var ids, drop, handIDs []int64
+	var handURL, handName []string
 	var newURL, newName, newUA, newRef, newCont []string
 	var films []*providerFile         // the titles that have copies
 	copies := map[int64][]mergeFilm{} // by the title's file
@@ -504,6 +512,10 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 	for _, f := range lost {
 		e := target[f.id]
 		if e.ImportEntry == nil {
+			continue
+		}
+		if f.byHand {
+			handIDs, handURL, handName = append(handIDs, f.id), append(handURL, e.URL), append(handName, e.Name)
 			continue
 		}
 		out.Relinked++
@@ -550,6 +562,12 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 		FROM unnest($2::bigint[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) AS x(id, u, n, ua, rf, c) WHERE f.id = x.id`,
 		providerID, ids, newURL, newName, newUA, newRef, newCont); err != nil {
 		return mapErr(err)
+	}
+	if len(handIDs) > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE vod_files f SET playlist_url = x.u, source_name = x.n FROM unnest($1::bigint[], $2::text[], $3::text[]) AS x(id, u, n) WHERE f.id = x.id`,
+			handIDs, handURL, handName); err != nil {
+			return mapErr(err)
+		}
 	}
 	var merge []titleMerge
 	for _, f := range films {

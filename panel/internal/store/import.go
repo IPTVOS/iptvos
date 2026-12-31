@@ -238,8 +238,8 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 	// playlist imported again must not add them a second time
 	inLibrary := map[string]bool{}
 	titleServers := map[string][]int{} // such a film's URL → the servers the import gives it
-	rows, err = tx.Query(ctx, `SELECT DISTINCT f.source_url FROM vod_files f JOIN vod_items i ON i.id = f.item_id
-		WHERE f.source_url IS NOT NULL AND f.source_url <> '' AND i.kind = 'movie'`)
+	rows, err = tx.Query(ctx, `SELECT DISTINCT u FROM vod_files f JOIN vod_items i ON i.id = f.item_id, unnest(ARRAY[f.source_url, f.playlist_url]) u
+		WHERE u <> '' AND i.kind = 'movie'`)
 	if err != nil {
 		return nil, err
 	}

@@ -21,6 +21,8 @@ var (
 	// ErrLibraryKind: titles go into a library of their kind (and an adult
 	// one's titles only into another adult one).
 	ErrLibraryKind = errors.New("the library is of another kind")
+	// ErrPlaylistLink: the link was not edited, it is the playlist's.
+	ErrPlaylistLink = errors.New("the link is the playlist's")
 )
 
 // SourceEdit changes a title's URL (nil = keep).
@@ -31,26 +33,37 @@ type SourceEdit struct {
 }
 
 // EditSource changes one URL of a title. A new URL counts as confirmed: the
-// source is no longer missing. On another host it no longer belongs to the
-// provider's playlist, so the provider's changes do not touch it any more.
+// source is no longer missing, and the provider's playlist no longer changes
+// it (playlist_url keeps the playlist's, see PlaylistSource). On another host
+// it no longer belongs to the provider.
 func (s *Store) EditSource(ctx context.Context, fileID int64, in SourceEdit) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var old string
-	if err := tx.QueryRow(ctx, `SELECT source_url FROM vod_files WHERE id = $1 AND root_id IS NULL FOR UPDATE`, fileID).Scan(&old); err != nil {
+	var old, playlist string
+	if err := tx.QueryRow(ctx, `SELECT source_url, playlist_url FROM vod_files WHERE id = $1 AND root_id IS NULL FOR UPDATE`, fileID).Scan(&old, &playlist); err != nil {
 		return mapErr(err)
 	}
 	if strings.HasPrefix(old, "engine://") {
 		return ErrOwnFile
 	}
 	if in.URL != nil && *in.URL != old {
-		if _, err := tx.Exec(ctx, `UPDATE vod_files SET source_url = $2, container = $3, source_at = now(), source_missing_at = NULL,
-				provider_id = CASE WHEN $4 THEN provider_id END, source_name = CASE WHEN $4 THEN source_name ELSE '' END,
+		if playlist == *in.URL {
+			err = playlistSource(ctx, tx, fileID, playlist)
+		} else {
+			if playlist == "" {
+				playlist = old
+			}
+			_, err = tx.Exec(ctx, `UPDATE vod_files SET source_url = $2, container = $3, source_at = now(), source_missing_at = NULL,
+				playlist_url = CASE WHEN playlist_url <> '' OR provider_id IS NOT NULL OR source_name <> '' THEN $4 ELSE '' END,
+				playlist_provider_id = COALESCE(playlist_provider_id, provider_id),
+				provider_id = CASE WHEN $5 THEN COALESCE(playlist_provider_id, provider_id) END,
 				media = NULL, codec = '', resolution = 0 WHERE id = $1`,
-			fileID, *in.URL, ContainerOf(*in.URL), urlHost(*in.URL) == urlHost(old)); err != nil {
+				fileID, *in.URL, ContainerOf(*in.URL), playlist, urlHost(*in.URL) == urlHost(playlist))
+		}
+		if err != nil {
 			return mapErr(err)
 		}
 	}
@@ -59,6 +72,46 @@ func (s *Store) EditSource(ctx context.Context, fileID int64, in SourceEdit) err
 		return mapErr(err)
 	}
 	return tx.Commit(ctx)
+}
+
+// PlaylistSource gives an edited link back the one its playlist has: the
+// playlist's changes are followed again. ErrPlaylistLink: it was not edited.
+func (s *Store) PlaylistSource(ctx context.Context, fileID int64) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var playlist string
+	if err := tx.QueryRow(ctx, `SELECT playlist_url FROM vod_files WHERE id = $1 AND root_id IS NULL FOR UPDATE`, fileID).Scan(&playlist); err != nil {
+		return mapErr(err)
+	}
+	if playlist == "" {
+		return ErrPlaylistLink
+	}
+	if err := playlistSource(ctx, tx, fileID, playlist); err != nil {
+		return mapErr(err)
+	}
+	return tx.Commit(ctx)
+}
+
+func playlistSource(ctx context.Context, tx pgx.Tx, fileID int64, playlist string) error {
+	// the title has the playlist's link beside the edited one: that one stays
+	var double bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM vod_files f JOIN vod_files o ON o.item_id = f.item_id AND COALESCE(o.episode_id, 0) = COALESCE(f.episode_id, 0)
+		AND o.root_id IS NULL AND o.source_url = $2 WHERE f.id = $1 AND o.id <> f.id)`, fileID, playlist).Scan(&double); err != nil {
+		return err
+	}
+	if double {
+		if err := keepProgrammes(ctx, tx, []int64{fileID}); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM vod_files WHERE id = $1`, fileID)
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE vod_files SET source_url = playlist_url, playlist_url = '', provider_id = playlist_provider_id, playlist_provider_id = NULL,
+		container = $2, source_at = now(), source_missing_at = NULL, media = NULL, codec = '', resolution = 0 WHERE id = $1`, fileID, ContainerOf(playlist))
+	return err
 }
 
 // DeleteSource removes one URL of a title, with the episode it was the only
@@ -157,7 +210,7 @@ func short(lang string) string { return strings.ToLower(lang[:2]) }
 
 // titleSources reads a title's URLs with the language of their playlist group.
 func titleSources(ctx context.Context, tx pgx.Tx, itemID int64, key func(string) string) ([]splitSource, error) {
-	rows, err := tx.Query(ctx, `SELECT id, episode_id, source_url, COALESCE(provider_id, 0), source_name FROM vod_files
+	rows, err := tx.Query(ctx, `SELECT id, episode_id, COALESCE(NULLIF(playlist_url, ''), source_url), COALESCE(playlist_provider_id, provider_id, 0), source_name FROM vod_files
 		WHERE item_id = $1 AND root_id IS NULL AND source_url NOT LIKE 'engine://%' ORDER BY id`, itemID)
 	if err != nil {
 		return nil, err
@@ -186,7 +239,7 @@ func titleSources(ctx context.Context, tx pgx.Tx, itemID int64, key func(string)
 	groups := map[ref]string{}
 	if err := func() error {
 		rows, err := tx.Query(ctx, `SELECT s.provider_id, e->>'k', e->>'g' FROM provider_snapshots s, jsonb_array_elements(s.entries) e
-			WHERE s.provider_id IN (SELECT provider_id FROM vod_files WHERE item_id = $1) AND e->>'k' = ANY($2)`, itemID, keys)
+			WHERE s.provider_id IN (SELECT COALESCE(playlist_provider_id, provider_id) FROM vod_files WHERE item_id = $1) AND e->>'k' = ANY($2)`, itemID, keys)
 		if err != nil {
 			return err
 		}
