@@ -19,7 +19,7 @@
   "admin.bks_running": "Bir yedek oluşturuluyor…",
   "admin.bks_last_failed": "Son yedekleme ({when}) başarısız oldu: {error}",
   "admin.bks_missing": "Son yedek alındı, ama panelin okuyamadığı {n} dosya eksik, örneğin {file}. Sunucuda panele bu dosyalar için okuma izni verin ve yeni bir yedek alın.",
-  "admin.issue_backup_files": "Son yedek alındı, ama panelin {n} dosyası okunamadı",
+  "admin.issue_backup_files": "Son yedek alındı, ama panelin {value} dosyası okunamadı",
   "log.backup_files": "Yedek, okunamayan {n} dosya olmadan alındı, örneğin {file}",
   "admin.bks_reason_space": "Disk dolu.",
   "admin.bks_reason_database": "Veritabanı yedeklenemedi.",

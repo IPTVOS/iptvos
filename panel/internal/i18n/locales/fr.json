@@ -19,7 +19,7 @@
   "admin.bks_running": "Une sauvegarde est en cours…",
   "admin.bks_last_failed": "La dernière sauvegarde ({when}) a échoué : {error}",
   "admin.bks_missing": "La dernière sauvegarde est faite, mais sans {n} fichiers que le panel ne peut pas lire, par exemple {file}. Donnez au panel le droit de les lire sur le serveur et refaites une sauvegarde.",
-  "admin.issue_backup_files": "La dernière sauvegarde est faite, mais {n} fichiers du panel n’ont pas pu être lus",
+  "admin.issue_backup_files": "La dernière sauvegarde est faite, mais {value} fichiers du panel n’ont pas pu être lus",
   "log.backup_files": "La sauvegarde est faite sans {n} fichiers illisibles, par exemple {file}",
   "admin.bks_reason_space": "Le disque est plein.",
   "admin.bks_reason_database": "La base de données n'a pas pu être copiée.",

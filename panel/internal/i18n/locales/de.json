@@ -19,7 +19,7 @@
   "admin.bks_running": "Ein Backup wird erstellt …",
   "admin.bks_last_failed": "Das letzte Backup ({when}) ist fehlgeschlagen: {error}",
   "admin.bks_missing": "Das letzte Backup ist erstellt, aber ohne {n} Dateien, die das Panel nicht lesen kann, zum Beispiel {file}. Gib dem Panel auf dem Server Leserechte dafür und mach ein neues Backup.",
-  "admin.issue_backup_files": "Das letzte Backup ist erstellt, aber {n} Dateien des Panels waren nicht lesbar",
+  "admin.issue_backup_files": "Das letzte Backup ist erstellt, aber {value} Dateien des Panels waren nicht lesbar",
   "log.backup_files": "Das Backup ist ohne {n} nicht lesbare Dateien erstellt, zum Beispiel {file}",
   "admin.bks_reason_space": "Der Datenträger ist voll.",
   "admin.bks_reason_database": "Die Datenbank ließ sich nicht sichern.",

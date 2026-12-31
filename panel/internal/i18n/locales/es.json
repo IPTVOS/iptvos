@@ -19,7 +19,7 @@
   "admin.bks_running": "Se está haciendo una copia…",
   "admin.bks_last_failed": "La última copia ({when}) falló: {error}",
   "admin.bks_missing": "La última copia está hecha, pero sin {n} archivos que el panel no puede leer, por ejemplo {file}. Dele permiso de lectura en el servidor y haga una copia nueva.",
-  "admin.issue_backup_files": "La última copia está hecha, pero {n} archivos del panel no se pudieron leer",
+  "admin.issue_backup_files": "La última copia está hecha, pero {value} archivos del panel no se pudieron leer",
   "log.backup_files": "La copia está hecha sin {n} archivos ilegibles, por ejemplo {file}",
   "admin.bks_reason_space": "El disco está lleno.",
   "admin.bks_reason_database": "No se pudo copiar la base de datos.",

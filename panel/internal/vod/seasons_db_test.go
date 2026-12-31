@@ -74,9 +74,6 @@ func TestSeriesWithAMissedSeason(t *testing.T) {
 	if err == nil {
 		t.Fatal("the season that did not come is forgotten")
 	}
-	if err := st.ItemMetadataRetry(ctx, item, err.Error()); err != nil {
-		t.Fatal(err)
-	}
 	var pending bool
 	var first string
 	if err := pool.QueryRow(ctx, `SELECT i.metadata_at IS NULL, e.title FROM vod_items i JOIN vod_episodes e ON e.item_id = i.id AND e.season = 1 WHERE i.id = $1`, item).Scan(&pending, &first); err != nil {

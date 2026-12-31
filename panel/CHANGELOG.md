@@ -8,7 +8,7 @@
 - On a line with one connection, a second device in the same home now takes over instead of being refused, as with movies. Devices at other addresses are refused as before.
 - **Reward balance:** the first credit can be given on the customer's page, before the customer has any.
 - **Credit ledger:** older bookings can be loaded.
-- **Playlists keep their addresses:** a channel has the same encrypted link each time an app loads the list, so apps that tell channels apart by the link keep favourites and history. The links change once with this update.
+- **Playlists keep their addresses:** a channel has the same encrypted link each time an app loads the list, so apps that tell channels apart by the link keep favourites and history. The links change once with this update. Links that expire or are tied to an address are still made anew each time.
 - **Catch-up in playlists:** channels with catch-up say so in the M3U list, for apps that can ask for past programmes from it.
 - **Playlists load faster:** the M3U list is sent packed to apps that ask for it, and the plain HTTP address of a panel with a domain packs its answers too.
 - **Catch-up on a full line** waits for the place of the channel just left, as live channels and films do.
@@ -26,7 +26,7 @@
 - **HLS:** a channel that does not start is answered after 8 seconds instead of 16.
 - **Viewer role:** the **Servers** page opens and shows how the servers do, without their addresses. Webhooks are shown to those who manage them.
 - **Replace URL:** the provider filter also finds a provider's addresses among the backup sources of other channels.
-- **TV guide:** a programme for which the guide gives no end runs until the next one of its channel, at most 6 hours, instead of ending after 30 minutes. Counts from the next import.
+- **TV guide:** a programme for which the guide gives no end runs until the next one of its channel when that starts within 6 hours; before, it always ended after 30 minutes. Counts from the next import.
 - **Renewing in the customer area keeps the extra connections** of a line, with their price; before, the renewal took them away without a word. When fewer connections would be left, the page says so.
 - **Extending lines:** a reseller no longer pays to extend a line the team has banned, and restream lines are extended by days only. In bulk such lines are left out and counted.
 - **Coupons:** a code that an open order still holds is shown as not valid at once, not only when ordering.

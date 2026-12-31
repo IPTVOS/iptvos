@@ -19,7 +19,7 @@
   "admin.bks_running": "A backup is being made…",
   "admin.bks_last_failed": "The last backup ({when}) failed: {error}",
   "admin.bks_missing": "The last backup is made, but without {n} files the panel cannot read, such as {file}. Give the panel read access to them on the server and make a new backup.",
-  "admin.issue_backup_files": "The last backup is made, but {n} files of the panel could not be read",
+  "admin.issue_backup_files": "The last backup is made, but {value} files of the panel could not be read",
   "log.backup_files": "The backup is made without {n} files that cannot be read, such as {file}",
   "admin.bks_reason_space": "The disk is full.",
   "admin.bks_reason_database": "The database could not be copied.",

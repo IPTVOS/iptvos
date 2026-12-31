@@ -172,7 +172,7 @@ func (h *Handler) healthReport(ctx context.Context) (_ []serverHealth, _ []healt
 	}
 	if h.backups != nil {
 		if n := h.backups.Missing(ctx); n > 0 {
-			global = append(global, healthIssue{Level: "warning", Key: "admin.issue_backup_files", Link: "/backups", Args: map[string]string{"n": strconv.Itoa(n)}})
+			global = append(global, healthIssue{Level: "warning", Key: "admin.issue_backup_files", Link: "/backups", Args: map[string]string{"value": strconv.Itoa(n)}})
 		}
 	}
 	if h.backups != nil && h.backups.RemoteProblem(ctx) != "" { // the page says why

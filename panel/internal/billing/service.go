@@ -813,6 +813,9 @@ func (s *Service) publishLines(ctx context.Context, o *store.Order, u *store.Use
 		return
 	}
 	event := map[string]string{"line": "line.created", "renew": "line.extended"}[o.Kind]
+	if strings.Contains(o.DeliveryNote, store.NoteNeverExpires) { // paid, but there was nothing to extend
+		event = ""
+	}
 	if u != nil && event != "" {
 		data := webhooks.LineData(u)
 		data["order"] = o.Ref
