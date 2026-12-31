@@ -996,14 +996,17 @@ cmd_up() {
   systemctl start $(units_of $(services))
   # one that ran already may still run the program of before (an update that
   # was interrupted before its restart, then the installer)
-  if runs_other iptvos-core iptv-core; then systemctl restart iptvos-core; fi
-  if runs_other iptvos-web caddy; then systemctl restart iptvos-web; fi
+  if runs_other iptvos-core "$CUR/bin/iptv-core"; then systemctl restart iptvos-core; fi
+  if runs_other iptvos-web "$CUR/bin/caddy"; then systemctl restart iptvos-web; fi
 }
-# runs_other UNIT PROGRAM: the unit runs a program that is not the release's
-runs_other() {
+# exe_of UNIT: the program its main process runs (also one that was replaced or deleted since)
+exe_of() {
   local pid; pid="$(systemctl show -p MainPID --value "$1" 2>/dev/null || true)"
-  [[ "$pid" =~ ^[1-9][0-9]*$ ]] && [ -e "/proc/$pid/exe" ] && ! cmp -s "/proc/$pid/exe" "$CUR/bin/$2"
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] && [ -e "/proc/$pid/exe" ] && echo "/proc/$pid/exe"
 }
+# runs UNIT FILE: it runs FILE; runs_other: it runs something else (neither: not known)
+runs() { local e; e="$(exe_of "$1")" && cmp -s "$e" "$2"; }
+runs_other() { local e; e="$(exe_of "$1")" && ! cmp -s "$e" "$2"; }
 
 # ---- generated files ------------------------------------------------------------------
 # render: configs and systemd units from .env and the current release.
@@ -1837,6 +1840,12 @@ release_before() {
   [ -n "$d" ] && [ -x "$d/bin/iptv-core" ] && echo "$d"
 }
 go_back_to() { ( umask 077; echo "$1" > "$PENDING.new" ) && mv -f "$PENDING.new" "$PENDING"; }
+# settled: an update was cut off, but the release that was switched to came up
+# since then (the server started again): it is the one to go back to now
+settled() {
+  [ -f "$PENDING" ] || return 0
+  if core_healthy && runs iptvos-core "$CUR/bin/iptv-core"; then go_back_to "$(readlink -f "$CUR")"; fi
+}
 # point_to DIR: the running release is DIR (current names a whole one at every moment)
 point_to() { ln -sfn "$1" "$APP/current.new" && mv -T "$APP/current.new" "$CUR"; }
 put_host_command() { install -m 0755 "$1/iptvos" /usr/local/bin/iptvos.new && mv -f /usr/local/bin/iptvos.new /usr/local/bin/iptvos; }
@@ -1940,7 +1949,7 @@ cmd_update() {
       want_ed=open
     fi
   fi
-  [ "$check" = 1 ] || update_begin
+  if [ "$check" != 1 ]; then update_begin; settled; fi
   # on the data disk: /tmp may be small (RAM) or mounted noexec
   tmp="$(mktemp -d "$APP/.update.XXXXXX")"
   # a hand-over from the older host command (below) leaves its folder to this one
