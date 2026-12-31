@@ -132,6 +132,9 @@ func TestRemoteTitlesPlayFromTheirServers(t *testing.T) {
 	if _, limited, _, _ := play(two, 1, "127.0.0.1", 7, 0); !limited {
 		t.Fatal("the panel's own connection is not counted")
 	}
+	if _, limited, _ := r.e.TimeshiftURL(r.ctx, two, 1, "127.0.0.1", 1, time.Now().Add(-time.Hour), 30, false); !limited {
+		t.Fatal("the panel's own connection is not counted for catch-up")
+	}
 	onPanel.Store(0)
 
 	// an episode: its series on the list

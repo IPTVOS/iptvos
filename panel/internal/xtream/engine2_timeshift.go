@@ -57,7 +57,7 @@ func (h *Handler) engine2Timeshift(w http.ResponseWriter, r *http.Request, u *st
 // timeshiftHLS: the client asked for an HLS playlist (a .m3u8 name, or
 // format/output m3u8 or hls on timeshift.php).
 func timeshiftHLS(r *http.Request) bool {
-	if strings.EqualFold(path.Ext(r.URL.Path), ".m3u8") {
+	if name := path.Base(r.URL.Path); strings.EqualFold(path.Ext(name), ".m3u8") || strings.EqualFold(name, "m3u8") { // …/m3u8: a /play/ link
 		return true
 	}
 	q := r.URL.Query()

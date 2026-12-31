@@ -565,9 +565,13 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult,
 	}
 	byKey := map[string]store.EPGChannel{}
 	known := map[string]bool{}
-	keyOf := map[string]string{} // channel id -> name key (best source)
+	keyOf := map[string]string{}            // channel id -> name key (best source)
+	folded := map[string]store.EPGChannel{} // by the id in lower case
 	for _, c := range chans {
 		known[c.ChannelID] = true
+		if low := strings.ToLower(c.ChannelID); folded[low].ChannelID == "" {
+			folded[low] = c
+		}
 		if _, ok := keyOf[c.ChannelID]; !ok {
 			keyOf[c.ChannelID] = channelKey(c)
 		}
@@ -622,6 +626,9 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult,
 				match = channelKey(c)
 				break
 			}
+		}
+		if same := folded[strings.ToLower(st.EPGID)]; st.EPGID != "" && !known[st.EPGID] && same.ChannelID != "" {
+			c, ok, match = same, true, keyOf[same.ChannelID] // the channel's own id, written with other capitals
 		}
 		if ok && onlyNew && country != "" { // nobody looks at it: rather no guide than another country's
 			if other := tvgCountry(c.ChannelID); other != "" && other != country {

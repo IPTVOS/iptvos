@@ -888,6 +888,50 @@ func TestPortalSortsByRating(t *testing.T) {
 	}
 }
 
+// A box keeps its favourite films, and lists only them when asked.
+func TestPortalFavouriteFilms(t *testing.T) {
+	p := newPlayerPanel(t)
+	box := p.line("mag", "")
+	p.library("movie", false, []store.RemoteTitle{
+		{Key: "a", Title: "One", Rating: 9, URL: "https://files.example.com/1.mkv"},
+		{Key: "b", Title: "Two", Rating: 8, URL: "https://files.example.com/2.mkv"},
+		{Key: "c", Title: "Three", Rating: 7, URL: "https://files.example.com/3.mkv"},
+	}, box)
+	var page struct {
+		Total int `json:"total_items"`
+		Data  []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+			Fav  int    `json:"fav"`
+		} `json:"data"`
+	}
+	call, ok := p.portal(box), false
+	list := func(ask string) string {
+		call("type=vod&action=get_ordered_list&sortby=rating"+ask, &page)
+		out := ""
+		for _, d := range page.Data {
+			out += fmt.Sprintf("%s%d ", d.Name, d.Fav)
+		}
+		return out
+	}
+	if got := list(""); got != "One0 Two0 Three0 " {
+		t.Fatal(got)
+	}
+	one, three := page.Data[0].ID, page.Data[2].ID
+	call("type=vod&action=set_fav&video_id="+one, &ok)
+	call("type=vod&action=set_fav&video_id="+three, &ok)
+	if got := list(""); got != "One1 Two0 Three1 " {
+		t.Errorf("after two favourites: %s", got)
+	}
+	if got := list("&fav=1"); got != "One1 Three1 " || page.Total != 2 {
+		t.Errorf("only favourites: %s of %d", got, page.Total)
+	}
+	call("type=vod&action=del_fav&video_id="+one, &ok)
+	if got := list("&fav=1"); got != "Three1 " {
+		t.Errorf("one taken out: %s", got)
+	}
+}
+
 // A title of several categories is in each of them on a box, as it is in the
 // Xtream API, and once in "All".
 func TestPortalTitleInEveryCategory(t *testing.T) {

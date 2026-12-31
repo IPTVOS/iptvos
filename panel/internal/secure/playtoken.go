@@ -3,7 +3,7 @@ package secure
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/rand"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -74,7 +74,8 @@ func VODLinkKey(secret string) []byte {
 
 // PlayBox seals and opens play tokens.
 type PlayBox struct {
-	aead cipher.AEAD
+	aead     cipher.AEAD
+	nonceKey []byte
 }
 
 // NewPlayBox derives its own key from SECRET_KEY (separate from Box).
@@ -110,7 +111,9 @@ func NewPlayBoxKey(key []byte) (*PlayBox, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &PlayBox{aead: aead}, nil
+	sub := hmac.New(sha256.New, key)
+	sub.Write([]byte("iptvos-play-nonce-v1"))
+	return &PlayBox{aead: aead, nonceKey: sub.Sum(nil)}, nil
 }
 
 // PasswordFingerprint is a short value that changes with the password hash.
@@ -119,7 +122,10 @@ func PasswordFingerprint(passwordHash string) uint32 {
 	return binary.BigEndian.Uint32(sum[:4])
 }
 
-// Seal returns the URL-safe token.
+// Seal returns the URL-safe token. The nonce is a keyed hash of the content:
+// the same content gives the same token, so a channel keeps its address when
+// a player loads the list again (some tell channels apart by it), and two
+// contents never share a nonce but by a collision of the hash.
 func (b *PlayBox) Seal(t PlayToken) string {
 	plain := make([]byte, 0, 2+4*binary.MaxVarintLen64+4)
 	version := byte(playVersion)
@@ -140,10 +146,9 @@ func (b *PlayBox) Seal(t PlayToken) string {
 			plain = append(plain, a.AsSlice()...)
 		}
 	}
-	nonce := make([]byte, b.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		panic(err)
-	}
+	mac := hmac.New(sha256.New, b.nonceKey)
+	mac.Write(plain)
+	nonce := mac.Sum(nil)[:b.aead.NonceSize()]
 	return base64.RawURLEncoding.EncodeToString(b.aead.Seal(nonce, nonce, plain, nil))
 }
 

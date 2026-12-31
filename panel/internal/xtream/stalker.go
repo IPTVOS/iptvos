@@ -1,6 +1,7 @@
 package xtream
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -69,6 +70,7 @@ const (
 
 func stalkerPendingKey(hash string) string { return "stb:k:" + hash }
 func stalkerFavKey(devID int64) string     { return "stb:fav:" + strconv.FormatInt(devID, 10) }
+func stalkerVODFavKey(devID int64) string  { return "stb:favvod:" + strconv.FormatInt(devID, 10) }
 
 var stalkerPaths = []string{
 	"/portal.php", "/c/portal.php", "/stalker_portal/portal.php", "/stalker_portal/c/portal.php",
@@ -527,8 +529,13 @@ func stalkerLink(id int64, cmd string) map[string]any {
 
 // stalkerFavs reads the device's favourite channel ids (best effort).
 func (h *Handler) stalkerFavs(r *http.Request, s *stalkerSession) map[string]bool {
+	return h.stalkerIDs(r, stalkerFavKey(s.devID))
+}
+
+// stalkerIDs reads a device's set of ids (best effort).
+func (h *Handler) stalkerIDs(r *http.Request, key string) map[string]bool {
 	out := map[string]bool{}
-	val, ok, _ := h.c.KVGet(r.Context(), stalkerFavKey(s.devID))
+	val, ok, _ := h.c.KVGet(r.Context(), key)
 	if !ok {
 		return out
 	}
@@ -573,10 +580,11 @@ func stalkerChannel(r *http.Request, s *stalkerSession, p placement, adultCat ma
 
 // stalkerPage is a page of a list in Ministra's shape; size 0 = all at once.
 func stalkerPage(items []map[string]any, page, size int) map[string]any {
-	if items == nil { // a box expects a list, never null
-		items = []map[string]any{}
-	}
-	total := len(items)
+	return stalkerPageOf(len(items), page, size, func(i int) map[string]any { return items[i] })
+}
+
+// stalkerPageOf is stalkerPage of total entries of which only the page's are made.
+func stalkerPageOf(total, page, size int, entry func(i int) map[string]any) map[string]any {
 	if size <= 0 || size > total {
 		size = max(total, 1)
 	}
@@ -585,7 +593,11 @@ func stalkerPage(items []map[string]any, page, size int) map[string]any {
 	}
 	from := min((page-1)*size, total)
 	to := min(from+size, total)
-	return map[string]any{"total_items": total, "max_page_items": size, "selected_item": 0, "cur_page": page, "data": items[from:to]}
+	data := make([]map[string]any, 0, to-from) // a box expects a list, never null
+	for i := from; i < to; i++ {
+		data = append(data, entry(i))
+	}
+	return map[string]any{"total_items": total, "max_page_items": size, "selected_item": 0, "cur_page": page, "data": data}
 }
 
 // stalkerLive loads the line's channels, their categories and which of those are adult.
@@ -652,7 +664,7 @@ func (h *Handler) stalkerITV(w http.ResponseWriter, r *http.Request, s *stalkerS
 		fav := h.stalkerFavs(r, s)
 		genre, search := r.Form.Get("genre"), strings.ToLower(strings.TrimSpace(r.Form.Get("search")))
 		favOnly := action == "get_all_fav_channels" || r.Form.Get("fav") == "1"
-		out := make([]map[string]any, 0, len(placed))
+		out := make([]placement, 0, len(placed))
 		for _, p := range placed {
 			if action != "get_all_channels" && genre != "" && genre != "*" && genre != strconv.Itoa(p.catID) {
 				continue
@@ -663,17 +675,18 @@ func (h *Handler) stalkerITV(w http.ResponseWriter, r *http.Request, s *stalkerS
 			if search != "" && !strings.Contains(strings.ToLower(p.s.Name), search) {
 				continue
 			}
-			out = append(out, stalkerChannel(r, s, p, adult, fav))
+			out = append(out, p)
 		}
 		if r.Form.Get("sortby") == "name" {
-			sort.SliceStable(out, func(i, j int) bool { return out[i]["name"].(string) < out[j]["name"].(string) })
+			sort.SliceStable(out, func(i, j int) bool { return out[i].s.Name < out[j].s.Name })
 		}
+		entry := func(i int) map[string]any { return stalkerChannel(r, s, out[i], adult, fav) }
 		if action == "get_ordered_list" {
 			page, _ := strconv.Atoi(r.Form.Get("p"))
-			stalkerJSON(w, stalkerPage(out, page, stalkerPageSize))
+			stalkerJSON(w, stalkerPageOf(len(out), page, stalkerPageSize, entry))
 			return
 		}
-		stalkerJSON(w, stalkerPage(out, 1, 0))
+		stalkerJSON(w, stalkerPageOf(len(out), 1, 0, entry))
 	case "create_link":
 		cmd := r.Form.Get("cmd")
 		id := stalkerCmdID(cmd)
@@ -1134,9 +1147,33 @@ func (h *Handler) stalkerEpisodeLinkFor(r *http.Request, s *stalkerSession, id i
 	return stalkerEpisodeLink(r, s, id, ext)
 }
 
+// stalkerVODFav adds or removes the title a box marks as favourite.
+func (h *Handler) stalkerVODFav(r *http.Request, s *stalkerSession, on bool) {
+	id, err := strconv.ParseInt(strings.TrimSpace(cmp.Or(r.Form.Get("video_id"), r.Form.Get("movie_id"))), 10, 64)
+	if err != nil || id <= 0 {
+		return
+	}
+	key, name := stalkerVODFavKey(s.devID), strconv.FormatInt(id, 10)
+	fav := h.stalkerIDs(r, key)
+	if fav[name] == on || on && len(fav) >= 500 {
+		return
+	}
+	if on {
+		fav[name] = true
+	} else {
+		delete(fav, name)
+	}
+	_ = h.c.KVSet(r.Context(), key, strings.Join(slices.Sorted(maps.Keys(fav)), ","), stalkerFavTTL)
+}
+
 func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerSession, typ, action string) {
 	switch action {
-	case "set_fav", "set_last_id", "set_not_ended", "set_played":
+	case "set_fav", "del_fav":
+		// one title at a time: a box names it as video_id
+		h.stalkerVODFav(r, s, action == "set_fav")
+		stalkerJSON(w, true)
+		return
+	case "set_last_id", "set_not_ended", "set_played":
 		stalkerJSON(w, true)
 		return
 	case "get_categories", "get_ordered_list", "create_link", "get_abc":
@@ -1216,8 +1253,12 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 		if g := r.Form.Get("genre"); cat == "" && g != "" {
 			cat = g
 		}
+		fav, favOnly := h.stalkerIDs(r, stalkerVODFavKey(s.devID)), r.Form.Get("fav") == "1"
 		list := make([]stalkerMovie, 0, len(movies))
 		for _, m := range movies {
+			if favOnly && !fav[strconv.FormatInt(m.id, 10)] {
+				continue
+			}
 			if cat != "" && cat != "*" && !m.in(cat) {
 				continue
 			}
@@ -1237,11 +1278,11 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 		default: // added: newest first
 			sort.SliceStable(list, func(i, j int) bool { return list[i].added.After(list[j].added) })
 		}
-		out := make([]map[string]any, 0, len(list))
-		for _, m := range list {
-			out = append(out, h.stalkerMovieEntry(r, s, m, adult))
-		}
-		answer := stalkerPage(out, page, stalkerPageSize)
+		answer := stalkerPageOf(len(list), page, stalkerPageSize, func(i int) map[string]any { // only the page: a library has tens of thousands of titles
+			e := h.stalkerMovieEntry(r, s, list[i], adult)
+			e["fav"] = boolInt(fav[strconv.FormatInt(list[i].id, 10)])
+			return e
+		})
 		h.stalkerSeasonNumbers(r.Context(), answer["data"].([]map[string]any))
 		stalkerJSON(w, answer)
 	case "create_link":

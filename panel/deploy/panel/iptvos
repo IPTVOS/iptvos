@@ -323,6 +323,7 @@ $ondemand
 http://$domain, :80 {
 	import agent
 	import acme
+	encode zstd gzip
 	reverse_proxy 127.0.0.1:8080
 }
 EOF

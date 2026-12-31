@@ -15,8 +15,13 @@ func TestPlayToken(t *testing.T) {
 	if strings.ContainsAny(tok, "+/=") || len(tok) > 70 {
 		t.Fatalf("not short and URL-safe: %q (%d)", tok, len(tok))
 	}
-	if b.Seal(in) == tok {
-		t.Fatal("tokens must differ (random nonce)")
+	if b.Seal(in) != tok {
+		t.Fatal("the same content must give the same token: players tell channels apart by the address")
+	}
+	next := in
+	next.ID++
+	if other := b.Seal(next); other[:16] == tok[:16] { // the nonce
+		t.Fatal("another content must have another nonce")
 	}
 	out, err := b.Open(tok)
 	if err != nil || out != in {

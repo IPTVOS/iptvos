@@ -310,15 +310,18 @@ func TestAutoMapOtherScripts(t *testing.T) {
 	if err := pool.QueryRow(ctx, `INSERT INTO epg_sources (name, url) VALUES ('Automap RU test', 'http://epg.example/ru.xml') RETURNING id`).Scan(&src); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO epg_channels (source_id, channel_id, name) VALUES ($1, 'gorod.ru', 'Город Новости'), ($1, 'sport1.ru', 'Спорт 1'), ($1, 'sign.ru', '★')`, src); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO epg_channels (source_id, channel_id, name) VALUES ($1, 'gorod.ru', 'Город Новости'), ($1, 'sport1.ru', 'Спорт 1'), ($1, 'sign.ru', '★'), ($1, 'Seven.RU', 'Another name')`, src); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"RU: Кино Мир": "", "RU: ГОРОД Новости HD": "gorod.ru", "RU: Кино 1": "", "RU: Спорт 1": "sport1.ru", "RU: ★★": ""}
+	want := map[string]string{"RU: Кино Мир": "", "RU: ГОРОД Новости HD": "gorod.ru", "RU: Кино 1": "", "RU: Спорт 1": "sport1.ru", "RU: ★★": "", "RU: Седьмой": "Seven.RU"}
 	ids := map[int64]string{}
 	i := 0
 	for name := range want {
 		i++
 		s, err := st.CreateStream(ctx, store.NewStream{Name: name, Slug: "automap-ru-" + string(rune('a'+i)), SourceURL: "http://src.example/ru.ts", StreamType: "live", Category: "Automap RU test"})
+		if name == "RU: Седьмой" { // the source writes the id in small letters
+			_, err = pool.Exec(ctx, `UPDATE streams SET epg_channel_id = 'seven.ru' WHERE id = $1`, s.ID)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

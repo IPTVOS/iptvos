@@ -36,11 +36,14 @@ const enc = encodeURIComponent;
 
 /** An answer of the panel that is no success; text is its own words. */
 export class PanelError extends Error {
-  constructor(readonly status: number, readonly text = '') { super(`HTTP ${status}`); }
+  readonly status: number;
+  readonly text: string;
+  constructor(status: number, text = '') { super(`HTTP ${status}`); this.status = status; this.text = text; }
 }
 
 export class XC {
-  constructor(readonly acc: Account) {}
+  readonly acc: Account;
+  constructor(acc: Account) { this.acc = acc; }
 
   private q() {
     return `username=${enc(this.acc.username)}&password=${enc(this.acc.password)}`;
@@ -155,18 +158,37 @@ export function syncResume(xc: XC, key: string, entry: ResumeEntry | null) {
   const now = Date.now();
   if (entry && now - (sentAt.get(key) ?? 0) < 15_000) return;
   sentAt.set(key, now);
-  xc.saveProgress(key, entry ? entry.pos : -1, entry ? entry.dur : 0).catch(() => { /* offline: local copy stays */ });
+  xc.saveProgress(key, entry ? entry.pos : -1, entry ? entry.dur : 0).then(() => {
+    const store = prefs(xc.acc);
+    const known = store.get<Record<string, number>>('resume.known', {});
+    if (entry) known[key] = entry.at; else delete known[key];
+    store.set('resume.known', known);
+  }).catch(() => { /* offline: local copy stays */ });
 }
 
-/** Merges the panel's progress into the local copy (newer entry wins). */
+/**
+ * Merges the panel's progress into the local copy: the newer entry wins. What
+ * the panel once had and has no longer was finished on another device and goes
+ * here too, unless it was watched here since (positions are sent every 15 s at
+ * most, so the last one of a sitting may be a little newer than what was sent).
+ */
 export async function pullResume(xc: XC) {
   const store = prefs(xc.acc);
   const remote = await xc.progress().catch(() => null);
   if (!remote) return;
   const local = store.get<Record<string, ResumeEntry>>('resume', {});
-  const merged: Record<string, ResumeEntry> = { ...local };
+  const known = store.get<Record<string, number>>('resume.known', {});
+  const merged = Object.fromEntries(Object.entries(local).filter(([k, e]) => remote[k] || !(k in known) || e.at - known[k] > 30_000));
   for (const [k, r] of Object.entries(remote)) if (!merged[k] || r.at > merged[k].at) merged[k] = r;
-  store.set('resume', Object.fromEntries(Object.entries(merged).sort((a, b) => b[1].at - a[1].at).slice(0, 200)));
+  const kept = Object.entries(merged).sort((a, b) => b[1].at - a[1].at).slice(0, 200);
+  store.set('resume', Object.fromEntries(kept));
+  store.set('resume.known', Object.fromEntries(kept.filter(([k]) => remote[k]).map(([k, e]) => [k, e.at])));
+}
+
+/** Each channel once: the panel lists a channel of several categories in each. */
+export function oncePerChannel<T extends { stream_id: number }>(list: T[]): T[] {
+  const seen = new Set<number>();
+  return list.filter((s) => !seen.has(s.stream_id) && seen.add(s.stream_id));
 }
 
 /** Per-account preferences: favorites, recents, resume positions. */

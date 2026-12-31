@@ -1,6 +1,7 @@
 package xtream
 
 import (
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -134,6 +135,17 @@ func TestPlaylistLibraryDB(t *testing.T) {
 		return w.Body.String()
 	}
 	body := get()
+	packed := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "http://tv.example/get.php?username=pl450&password=pl-secret&type=m3u_plus", nil)
+	req.Header.Set("Accept-Encoding", "gzip, deflate")
+	mux.ServeHTTP(packed, req)
+	gz, err := gzip.NewReader(packed.Body)
+	if err != nil || packed.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("not packed: %v %v", err, packed.Header())
+	}
+	if plain, err := io.ReadAll(gz); err != nil || string(plain) != body {
+		t.Fatalf("the packed playlist is another one (%d and %d bytes): %v", len(plain), len(body), err)
+	}
 	for _, want := range []string{
 		fmt.Sprintf(`tvg-chno="%d" tvg-id="" tvg-name="PL Example Movie (2020)"`, liveNum+1),
 		fmt.Sprintf("/movie/pl450/pl-secret/%d.mkv", movieOffset+movie),

@@ -3,7 +3,7 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, History, Play } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { cn } from '../components/ui';
-import type { GuideProg, LiveStream, XC } from './api';
+import { oncePerChannel, type GuideProg, type LiveStream, type XC } from './api';
 import { ChannelLogo } from './LiveView';
 import { RelockButton } from './Dialogs';
 import { isAdult, type AdultLock } from './adult';
@@ -32,7 +32,7 @@ export function GuideView({ xc, adult, onOpen }: { xc: XC; adult: AdultLock; onO
   useEffect(() => { const id = setInterval(() => setNow(Date.now() / 1000), 30_000); return () => clearInterval(id); }, []);
 
   // Locked adult channels are not part of the guide.
-  const streams = useMemo(() => (all.data ?? []).filter((s) => s.epg_channel_id && !(adult.locked && isAdult(s)) && (cat === 'all' || s.category_id === cat)), [all.data, cat, adult.locked]);
+  const streams = useMemo(() => oncePerChannel((all.data ?? []).filter((s) => s.epg_channel_id && !(adult.locked && isAdult(s)) && (cat === 'all' || s.category_id === cat))), [all.data, cat, adult.locked]);
   const to = from + SPAN * 60;
 
   const box = useRef<HTMLDivElement>(null);
