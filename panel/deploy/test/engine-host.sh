@@ -374,7 +374,17 @@ echo 2.0.0 > "$P/VERSION"; echo "$arch" > "$P/ARCH"
 tar -C $T/pkg -czf "$P.tar.gz" "$(basename "$P")"
 (cd $T/pkg && sha256sum "$(basename "$P").tar.gz" > SHA256SUMS && : > SHA256SUMS.sig)
 for u in postgres redis; do id $u >/dev/null 2>&1 || useradd --system $u; done
-printf '#!/bin/sh\n[ ! -f %s/apt-fails ] || exit 100\nexit 0\n' $T > /stub/apt-get
+# apt-locked: Ubuntu's own updates hold the lock of the packages' folder once,
+# the one DPkg::Lock::Timeout does not wait for
+cat > /stub/apt-get <<EOF
+#!/bin/sh
+[ ! -f $T/apt-fails ] || exit 100
+case "\$*" in *install*)
+  if [ -f $T/apt-locked ]; then rm -f $T/apt-locked; echo "E: Could not get lock /var/cache/apt/archives/lock. It is held by process 1 (apt-get)" >&2; exit 100; fi ;;
+esac
+exit 0
+EOF
+printf '#!/bin/sh\n[ "$1" != 10 ] || exit 0\nexec /usr/bin/sleep "$@"\n' > /stub/sleep   # the wait between two tries of apt-get
 printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -f ] && echo dump > "$2"; shift; done\nexit 0\n' > /usr/lib/postgresql/16/bin/pg_dump
 for b in postgres pg_isready; do printf '#!/bin/sh\nexit 0\n' > /usr/lib/postgresql/16/bin/$b; done
 # a cluster as initdb makes it: the version file in its folder
@@ -415,6 +425,12 @@ fresh; touch $T/apt-fails; run bash $T/install-unverified.sh --package "$P.tar.g
 [ "$rc" = 100 ] || bad "apt fails: exit $rc"
 has "$out" "a command of this step failed (exit 100)" "apt fails"; has "$out" "Failed in step 2/7: Installing packages" "apt fails"
 has "$out" "Next step: check that this server reaches Ubuntu's package servers" "apt fails"
+
+# Ubuntu installs its own updates: waited for, at the install too
+fresh; touch $T/apt-locked; run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 0 ] && [ ! -f $T/apt-locked ] || bad "apt's lock is held for a moment: exit $rc: $out"
+has "$out" "Ubuntu installs its own updates on this server: waiting" "apt's lock is held for a moment"
+all="${all//$(token)/}"
 
 # --ip: every step, the engine on, Main enrolled by the install, both checks
 mv /stub/ip /stub/ip.saved

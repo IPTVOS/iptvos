@@ -1547,6 +1547,15 @@ fetch_release() { # VERSION DIR
   verify_pkg "$d" "$(pkg_name "$v")"
 }
 # ---- the release token (a private repository) ----------------------------------------------
+# apt_jq: installs jq. Ubuntu's own updates may hold apt's locks: waited for, at
+# most 5 minutes (DPkg::Lock::Timeout waits for dpkg's own locks only).
+apt_jq() {
+  local out start=$SECONDS
+  while ! out="$(LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends jq 2>&1)"; do
+    { grep -q 'Could not get lock' <<< "$out" && [ $((SECONDS - start)) -lt 300 ]; } || return 1
+    sleep 10
+  done
+}
 # release-token set <file> | clear | status. The token (a fine-grained GitHub
 # token, Contents: read on the repository) is kept in $RELEASE_TOKEN, root
 # only; it is read from a file, never from the command line, and never
@@ -1561,9 +1570,7 @@ cmd_release_token() {
       [ -n "$f" ] || die "usage: iptvos release-token set <file> (a file holding the token only; delete it afterwards)"
       { [ -f "$f" ] && [ -r "$f" ]; } || die "cannot read $f"
       rel_token_ok "$f" || die "$f does not hold one GitHub token (github_pat_… or ghp_…)"
-      if ! command -v jq >/dev/null; then
-        DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends jq >/dev/null 2>&1 || die "jq is needed: apt-get install jq"
-      fi
+      command -v jq >/dev/null || apt_jq || die "jq is needed: apt-get install jq"
       rel_token_put "$f"
       say "The release token is kept in $RELEASE_TOKEN (root only). You can delete $f now."
       release_token_test || true

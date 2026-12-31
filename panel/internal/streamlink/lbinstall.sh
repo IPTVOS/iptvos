@@ -119,14 +119,14 @@ verify() { openssl pkeyutl -verify -pubin -inkey "$WORK/release-signing.pub" -ra
 
 # apt_get PACKAGE…: installs Ubuntu packages. A fresh server installs Ubuntu's
 # own updates right after its first start and holds apt's locks meanwhile:
-# wait for it, at most 5 minutes each.
+# wait for it, at most 5 minutes (DPkg::Lock::Timeout waits for dpkg's own
+# locks only).
 apt_get() {
-	local out _
+	local out _ start=$SECONDS
 	for _ in $(seq 1 "${IPTVOS_APT_TRIES:-30}"); do
-		if out="$(LC_ALL=C apt-get update -qq 2>&1)"; then
-			apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends "$@" >/dev/null 2>&1
-			return
-		fi
+		if out="$({ LC_ALL=C apt-get update -qq &&
+			LC_ALL=C apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends "$@"; } 2>&1)"; then return 0; fi
+		[ $((SECONDS - start)) -lt 300 ] || return 1
 		case "$out" in *"Could not get lock"*) sleep 10 ;; *) return 1 ;; esac
 	done
 	return 1

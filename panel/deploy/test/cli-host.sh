@@ -317,6 +317,13 @@ esac
 EOF
 chmod 755 /opt/iptvos/bin/iptv-agent; chmod 666 $T/agent.log 2>/dev/null || { : > $T/agent.log; chmod 666 $T/agent.log; }
 lb() { bash /opt/iptvos/lib/lbinstall.sh cli "$@"; }
+# its packages: apt's lock of the packages' folder, held by Ubuntu's own updates, is waited for
+(
+  eval "$(sed -n '/^apt_get() {/,/^}/p' /l/lbinstall.sh)"
+  sleep() { :; }
+  apt-get() { case "$*" in *install*) echo x >> "$T/apt"; [ "$(wc -l < "$T/apt")" -ge 3 ] || { echo "E: Could not get lock /var/cache/apt/archives/lock. It is held by process 1 (apt-get)" >&2; return 100; } ;; esac; }
+  rm -f $T/apt; apt_get curl && [ "$(wc -l < $T/apt)" = 3 ]
+) || bad "the load balancer's packages while apt's lock is held"
 out="$(lb help 2>&1)"
 for c in "iptvos status" "iptvos check" "iptvos update" "iptvos drain on|off" "iptvos enroll <code>" "iptvos test <channel>" "iptvos uninstall"; do has "$out" "$c" "lb help"; done
 hasnt "$out" $'\033[' "lb help off a terminal is plain text"

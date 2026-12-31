@@ -326,6 +326,19 @@ installed
   installs_release ) > $T/holder 2>&1
 grep -qx 0 $T/holder && ! grep -qx '[89]' $T/holder || bad "the installs' holder keeps root's locks: $(cat $T/holder)"
 
+# ---- jq for the release token: apt's lock of the packages' folder is waited for ------------
+installed; touch $T/apt-locked
+cat > /stub/apt-get <<EOF
+#!/bin/sh
+if [ -f $T/apt-locked ]; then rm -f $T/apt-locked; echo "E: Could not get lock /var/cache/apt/archives/lock. It is held by process 1 (apt-get)" >&2; exit 100; fi
+printf '#!/bin/sh\nexit 0\n' > /stub/jq; chmod 755 /stub/jq
+EOF
+printf '#!/bin/sh\n[ "$1" != 10 ] || exit 0\nexec /usr/bin/sleep "$@"\n' > /stub/sleep; chmod 755 /stub/apt-get /stub/sleep
+printf 'github_pat_%s\n' 0123456789abcdefghij0123456789abcdefghij > $T/release-token
+run iptvos release-token set $T/release-token
+[ -x /stub/jq ] && [ -s /etc/iptvos/release-token ] || bad "jq while apt's lock is held: exit $rc: $out"
+rm -f /stub/jq /stub/apt-get /etc/iptvos/release-token
+
 # ---- the dump before an update never fills the disk ----------------------------------------
 installed; echo 900 > $T/df-free
 run iptvos update

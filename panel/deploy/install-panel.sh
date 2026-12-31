@@ -383,19 +383,21 @@ stage "Installing packages from Ubuntu (PostgreSQL, Redis, FFmpeg)" "check that 
 export DEBIAN_FRONTEND=noninteractive
 # a fresh server installs Ubuntu's own updates right after its first start and
 # holds apt's locks meanwhile: wait for it, at most 5 minutes each
-apt_update() {
-  local out i
+# (DPkg::Lock::Timeout waits for dpkg's own locks only, not for those of the
+# package lists and of the packages' folder)
+apt_wait() { # apt_wait ARGUMENTS…: apt-get
+  local out i start=$SECONDS
   for i in $(seq 1 "${IPTVOS_APT_TRIES:-30}"); do
-    if out="$(LC_ALL=C apt-get update -qq 2>&1)"; then return 0; fi
-    grep -q 'Could not get lock' <<< "$out" || break
+    if out="$(LC_ALL=C apt-get "$@" 2>&1)"; then return 0; fi
+    { grep -q 'Could not get lock' <<< "$out" && [ $((SECONDS - start)) -lt 300 ]; } || break
     [ "$i" != 1 ] || say "Ubuntu installs its own updates on this server: waiting for them (at most 5 minutes)"
     sleep 10
   done
   printf '%s\n' "$out" >&2
   return 100
 }
-apt_install() { apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends "$@" >/dev/null; }
-apt_update
+apt_install() { apt_wait -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends "$@"; }
+apt_wait update -qq
 apt_install ca-certificates curl jq openssl postgresql-common
 # no default cluster: IPTV OS runs its own database service on $DATA/db
 mkdir -p /etc/postgresql-common
