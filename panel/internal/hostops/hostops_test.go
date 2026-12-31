@@ -89,3 +89,34 @@ func TestSubmitEditionSwitch(t *testing.T) {
 		t.Fatalf("job file:\n%s", raw)
 	}
 }
+
+// TestInterruptedJob: a job whose host went away (a reboot in the middle of
+// an update) never gets its last status. It must not hold up the next one.
+func TestInterruptedJob(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir)
+	_ = os.WriteFile(filepath.Join(dir, "agent.json"), []byte(`{"version":"2.0.0"}`), 0o644)
+	upd := map[string]string{"channel": "stable"}
+	j, err := s.Submit(KindUpdate, upd, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := func(ext string) string { return filepath.Join(dir, "jobs", j.ID+ext) }
+	_ = os.Rename(filepath.Join(dir, "jobs", "queue", j.ID+".job"), f(".job"))
+	_ = os.WriteFile(f(".status"), []byte("running\n"), 0o644)
+	_ = os.WriteFile(f(".log"), []byte("==> Downloading\n"), 0o644)
+	old := time.Now().Add(-3 * time.Hour)
+	for _, e := range []string{".job", ".status"} { // a long job: started long ago, its log still grows
+		_ = os.Chtimes(f(e), old, old)
+	}
+	if a := s.Active(); a == nil || a.Status != "running" {
+		t.Fatalf("a job that still writes its log is active: %+v", a)
+	}
+	_ = os.Chtimes(f(".log"), old, old)
+	if got := s.List(1)[0]; got.Status != "failed" || got.Ended == nil || !strings.Contains(got.Log, "Downloading") || !strings.Contains(got.Log, "interrupted") {
+		t.Fatalf("an interrupted job: %+v", got)
+	}
+	if _, err := s.Submit(KindUpdate, upd, "owner"); err != nil {
+		t.Fatalf("the next job after an interrupted one: %v", err)
+	}
+}
