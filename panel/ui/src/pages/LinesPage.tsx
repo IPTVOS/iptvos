@@ -113,6 +113,13 @@ export function LinesPage() {
     setParams((p) => { p.delete('extend'); return p; }, { replace: true });
   }, [extendParam, lines.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const dueParam = params.get('filter') === 'due'; // the notification's link, also while this page is open
+  useEffect(() => {
+    if (!dueParam) return;
+    setFilter('due');
+    setParams((p) => { p.delete('filter'); return p; }, { replace: true });
+  }, [dueParam]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const counts = useMemo(() => {
     const c = { all: 0, due: 0, active: 0, expired: 0, disabled: 0, line: 0, mag: 0 };
     for (const u of lines.data ?? []) { c.all++; c[lineState(u).key]++; if (isDue(u)) c.due++; c[u.kind === 'mag' ? 'mag' : 'line']++; }
