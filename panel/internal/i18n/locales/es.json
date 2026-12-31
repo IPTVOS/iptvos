@@ -1678,7 +1678,7 @@
   "admin.bulk_expiry": "Fecha de caducidad",
   "admin.bulk_expiry_hint": "Cada línea seleccionada caduca al final de este día.",
   "admin.bulk_extend_days": "Días (sin paquete)",
-  "admin.bulk_extend_hint": "Cada línea toma este paquete. Los revendedores pagan su precio por línea y, si la línea tenía un paquete menor, también la diferencia por el tiempo restante. Con un paquete menor no se devuelve nada.",
+  "admin.bulk_extend_hint": "Cada línea toma este paquete y cuesta su precio; si la línea tenía un paquete menor, también la diferencia por el tiempo restante. Con un paquete menor no se devuelve nada.",
   "admin.bulk_owner_hint": "Las líneas pasan a este revendedor.",
   "admin.bulk_delete_title": "¿Eliminar {n} entradas?",
   "admin.bulk_delete_lines_desc": "Las líneas y sus conexiones se eliminan definitivamente. Los créditos cobrados dentro del plazo de reembolso vuelven a la cuenta.",
@@ -8633,9 +8633,9 @@
   "admin.package_changed_charged": "Paquete cambiado a {name}, {credits} cobrados",
   "admin.extend_other_package": "La línea toma las conexiones y los bouquets de este paquete. Un paquete mayor cuesta además la diferencia por el tiempo restante; con uno menor no se devuelve nada.",
   "admin.bulk_extend_days_hint": "Solo cambia la caducidad: el paquete, las conexiones y los bouquets se quedan.",
-  "admin.bulk_never_expires": "{n} no caducan nunca y quedaron sin cambios.",
-  "admin.bulk_failed_selected_lines": "Solo quedan seleccionadas las líneas que no se cambiaron.",
-  "admin.bulk_failed_selected_streams": "Solo quedan seleccionados los elementos que no se cambiaron.",
+  "admin.bulk_never_expires": "Sin cambios porque no caducan nunca: {n}.",
+  "admin.bulk_failed_selected_lines": "Solo quedan seleccionadas las líneas pendientes.",
+  "admin.bulk_failed_selected_streams": "Solo quedan seleccionados los elementos pendientes.",
   "account.co_item_upgrade": "Diferencia por los {n} días restantes",
   "account.co_item_upgrade_one": "Diferencia por el día restante",
   "account.renew_other_package": "Este paquete sustituye al actual en cuanto llega el pago. Uno mayor cuesta además la diferencia por el tiempo restante; con uno menor no se devuelve nada.",
@@ -8651,5 +8651,8 @@
   "admin.order_note_more_time": "La línea recibió más tiempo después del pedido: la diferencia se calculó para menos tiempo del que tiene.",
   "admin.order_note_never_expires": "Pagado, pero la línea no caduca nunca: no se añadió tiempo. Acláralo con el cliente.",
   "admin.order_note_line_off": "Entregado, pero la línea está desactivada y no reproduce.",
-  "account.co_total": "Total"
+  "account.co_total": "Total",
+  "admin.change_package_hint_staff": "Los cambios hechos por el equipo no cuestan créditos.",
+  "admin.extend_package_staff": "Se toman las conexiones y los bouquets de este paquete. Las ampliaciones hechas por el equipo no cuestan créditos.",
+  "admin.order_closed": "Cerrado"
 }

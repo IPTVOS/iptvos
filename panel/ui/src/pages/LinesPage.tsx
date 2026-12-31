@@ -415,7 +415,7 @@ function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
       {never ? <Alert tone="info">{t('error.line_never_expires')}</Alert> : <>
       {(isStaff || unlimited) && <Segmented<'package' | 'days'> value={mode} onChange={setMode} options={[{ value: 'package', label: t('admin.col_package') }, { value: 'days', label: t('admin.custom_days') }]} />}
       {mode === 'package' ? (
-        <Field label={t('admin.col_package')} hint={pkg && pkg.id !== line.package_id ? t('admin.extend_other_package') : undefined}>
+        <Field label={t('admin.col_package')} hint={pkg && pkg.id !== line.package_id ? t(isStaff ? 'admin.extend_package_staff' : 'admin.extend_other_package') : undefined}>
           {(id) => choices.length === 0 ? <Alert tone="warning">{t('admin.no_packages')}</Alert> : (
             <Select id={id} value={pkgId} onChange={(e) => setPkgId(Number(e.target.value))}>
               {choices.map((p) => <option key={p.id} value={p.id}>{packageLabel(p, t)}</option>)}
@@ -688,7 +688,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
             <span className="min-w-0 truncate font-medium">{(packages.data ?? []).find((p) => p.id === line.package_id)?.name ?? t('admin.change_package_no_package')}</span>
             <Button icon={<PackageIcon />} disabled={dirty} onClick={onPackage}>{t('admin.change_package')}…</Button>
           </div>
-          <p className="text-[13px] text-muted">{t(dirty ? 'admin.change_package_save_first' : 'admin.change_package_hint')}</p>
+          <p className="text-[13px] text-muted">{t(dirty ? 'admin.change_package_save_first' : isStaff ? 'admin.change_package_hint_staff' : 'admin.change_package_hint')}</p>
         </CardBody></Card>
       )}
 

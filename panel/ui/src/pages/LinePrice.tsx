@@ -54,7 +54,7 @@ export const quoteReady = (q: { data?: LineQuote; isFetching: boolean; error: Er
 /** Moves a line to another package: its expiry stays, a bigger package costs the difference for the time left. */
 export function ChangePackageModal({ line, onClose, onChanged }: { line: User; onClose: () => void; onChanged?: () => void }) {
   const { t } = useI18n();
-  const { admin } = useAuth();
+  const { admin, isStaff } = useAuth();
   const packages = usePackages();
   const change = useChangePackage();
   const toast = useToast();
@@ -79,7 +79,7 @@ export function ChangePackageModal({ line, onClose, onChanged }: { line: User; o
       footer={<><Button onClick={onClose}>{t('admin.cancel')}</Button><Button type="submit" variant="primary" loading={change.isPending} disabled={!pkg || !quoteReady(quote, admin?.credits ?? 0)}>{t('admin.change_package')}</Button></>}>
       {error && <Alert tone="danger">{error}</Alert>}
       {packages.data && choices.length === 0 ? <Alert tone="warning">{t('admin.change_package_none')}</Alert> : <>
-        <Field label={t('admin.change_package_to')} hint={t('admin.change_package_hint')}>
+        <Field label={t('admin.change_package_to')} hint={t(isStaff ? 'admin.change_package_hint_staff' : 'admin.change_package_hint')}>
           {(id) => (
             <Select id={id} value={pkgId} onChange={(e) => setPicked(Number(e.target.value))}>
               {choices.map((p) => <option key={p.id} value={p.id}>{packageLabel(p, t)}</option>)}

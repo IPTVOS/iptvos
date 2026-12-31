@@ -1678,7 +1678,7 @@
   "admin.bulk_expiry": "Expiry date",
   "admin.bulk_expiry_hint": "Every selected line expires at the end of this day.",
   "admin.bulk_extend_days": "Days (no package)",
-  "admin.bulk_extend_hint": "Each line takes over this package. Resellers pay its price per line; for a line that had a smaller package also the difference for the time left. A smaller package gives nothing back.",
+  "admin.bulk_extend_hint": "Each line takes over this package and costs its price; for a line that had a smaller package also the difference for the time left. A smaller package gives nothing back.",
   "admin.bulk_owner_hint": "The lines move to this reseller.",
   "admin.bulk_delete_title": "Delete {n} entries?",
   "admin.bulk_delete_lines_desc": "The lines and their connections are removed for good. Credits charged within the refund window go back to the account.",
@@ -8633,9 +8633,9 @@
   "admin.package_changed_charged": "Package changed to {name}, {credits} charged",
   "admin.extend_other_package": "The line takes over the connections and bouquets of this package. A bigger package also costs the difference for the time left; a smaller one gives nothing back.",
   "admin.bulk_extend_days_hint": "Only the expiry moves: package, connections and bouquets stay.",
-  "admin.bulk_never_expires": "{n} never expire and stayed unchanged.",
-  "admin.bulk_failed_selected_lines": "Only the lines that were not changed stay selected.",
-  "admin.bulk_failed_selected_streams": "Only the entries that were not changed stay selected.",
+  "admin.bulk_never_expires": "Unchanged because they never expire: {n}.",
+  "admin.bulk_failed_selected_lines": "Only the lines still to be done stay selected.",
+  "admin.bulk_failed_selected_streams": "Only the entries still to be done stay selected.",
   "account.co_item_upgrade": "Difference for the {n} days left",
   "account.co_item_upgrade_one": "Difference for the 1 day left",
   "account.renew_other_package": "This package replaces your current one as soon as the payment arrives. A bigger package also costs the difference for the time left; with a smaller one nothing is refunded.",
@@ -8651,5 +8651,8 @@
   "admin.order_note_more_time": "The line got more time after the order was made: the difference was worked out for less time than it has.",
   "admin.order_note_never_expires": "Paid, but the line never expires: no time was added. Settle it with the customer.",
   "admin.order_note_line_off": "Delivered, but the line is switched off and does not play.",
-  "account.co_total": "Total"
+  "account.co_total": "Total",
+  "admin.change_package_hint_staff": "Changes by the team cost no credits.",
+  "admin.extend_package_staff": "The connections and bouquets of this package are taken over. Extensions by the team cost no credits.",
+  "admin.order_closed": "Closed"
 }

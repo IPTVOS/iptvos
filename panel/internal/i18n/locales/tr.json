@@ -1678,7 +1678,7 @@
   "admin.bulk_expiry": "Bitiş tarihi",
   "admin.bulk_expiry_hint": "Seçili tüm hatlar bu günün sonunda sona erer.",
   "admin.bulk_extend_days": "Gün (paketsiz)",
-  "admin.bulk_extend_hint": "Her hat bu pakete geçer. Bayiler hat başına paket fiyatını öder; önceki paketi daha küçük olan hatlarda kalan süre için fark da alınır. Daha küçük pakette geri ödeme yapılmaz.",
+  "admin.bulk_extend_hint": "Her hat bu pakete geçer ve paket fiyatı kadar tutar; önceki paketi daha küçük olan hatlarda kalan süre için fark da alınır. Daha küçük pakette geri ödeme yapılmaz.",
   "admin.bulk_owner_hint": "Hatlar bu bayiye taşınır.",
   "admin.bulk_delete_title": "{n} kayıt silinsin mi?",
   "admin.bulk_delete_lines_desc": "Hatlar ve bağlantıları kalıcı olarak silinir. İade süresi içinde düşülen krediler hesaba geri döner.",
@@ -8633,9 +8633,9 @@
   "admin.package_changed_charged": "Paket {name} olarak değiştirildi, {credits} düşüldü",
   "admin.extend_other_package": "Hat bu paketin bağlantı sayısını ve bouquet'lerini alır. Daha büyük pakette kalan süre için fark da alınır; daha küçük pakette geri ödeme yapılmaz.",
   "admin.bulk_extend_days_hint": "Yalnızca bitiş tarihi değişir: paket, bağlantılar ve bouquet'ler kalır.",
-  "admin.bulk_never_expires": "{n} hat süresiz, değişmedi.",
-  "admin.bulk_failed_selected_lines": "Yalnızca değişmeyen hatlar seçili kaldı.",
-  "admin.bulk_failed_selected_streams": "Yalnızca değişmeyen kayıtlar seçili kaldı.",
+  "admin.bulk_never_expires": "Süresiz oldukları için değişmeyen: {n}.",
+  "admin.bulk_failed_selected_lines": "Yalnızca yapılmayan hatlar seçili kaldı.",
+  "admin.bulk_failed_selected_streams": "Yalnızca yapılmayan kayıtlar seçili kaldı.",
   "account.co_item_upgrade": "Kalan {n} gün için fark",
   "account.co_item_upgrade_one": "Kalan 1 gün için fark",
   "account.renew_other_package": "Bu paket, ödeme ulaşır ulaşmaz mevcut paketinizin yerine geçer. Daha büyük pakette kalan süre için fark da ödenir; daha küçük pakette geri ödeme yapılmaz.",
@@ -8651,5 +8651,8 @@
   "admin.order_note_more_time": "Hat, siparişten sonra ek süre aldı: fark, hattın sahip olduğundan daha kısa bir süre için hesaplandı.",
   "admin.order_note_never_expires": "Ödendi, ancak hat süresiz: süre eklenmedi. Müşteriyle görüş.",
   "admin.order_note_line_off": "Teslim edildi, ancak hat kapalı ve oynatmıyor.",
-  "account.co_total": "Toplam"
+  "account.co_total": "Toplam",
+  "admin.change_package_hint_staff": "Ekibin yaptığı değişiklikler kredi harcamaz.",
+  "admin.extend_package_staff": "Bu paketin bağlantı sayısı ve bouquet'leri alınır. Ekibin yaptığı uzatmalar kredi harcamaz.",
+  "admin.order_closed": "Kapatıldı"
 }

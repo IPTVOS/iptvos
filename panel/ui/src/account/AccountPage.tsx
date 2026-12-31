@@ -305,7 +305,7 @@ function OrderReturn({ refId, onDone }: { refId: string; onDone: () => void }) {
   if (!o) return null;
   const processing = o.status === 'pending' && o.invoice_status === 'Processing';
   return (
-    <Alert tone={o.status === 'paid' ? 'success' : o.status === 'pending' ? 'info' : 'danger'}
+    <Alert tone={o.status === 'paid' ? 'success' : o.status === 'pending' || closedManual(o) ? 'info' : 'danger'}
       title={t(processing ? 'account.order_processing' : orderLabel(o))}>
       <span>{o.description} · {fmtMoney(o.amount_cents, o.currency, lang)}</span>
       {o.status === 'pending' && !processing && webLink(o.checkout_url) && <a href={webLink(o.checkout_url)} className="ml-2 font-medium text-primary underline">{t('account.order_pay_now')}</a>}
@@ -317,8 +317,9 @@ function OrderReturn({ refId, onDone }: { refId: string; onDone: () => void }) {
   );
 }
 
-/** An order as its buyer reads it: a manual one that was closed was never a wrong payment. */
-const orderLabel = (o: CustomerOrder) => (o.method === 'manual' && o.status === 'invalid' ? 'account.order_closed' : `account.order_${o.status}`);
+/** A manual order that was closed: cancelled, or nobody paid – never a wrong payment. */
+export const closedManual = (o: CustomerOrder) => o.method === 'manual' && o.status === 'invalid';
+export const orderLabel = (o: CustomerOrder) => (closedManual(o) ? 'account.order_closed' : `account.order_${o.status}`);
 
 /** An own manual order nobody paid yet can be cancelled; an 11Pay invoice stays payable until it runs out. */
 const canCancel = (o: CustomerOrder) => o.status === 'pending' && o.method === 'manual';
@@ -358,7 +359,7 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
   const list = packages.data ?? [];
   // a line package sold for several periods is one entry per period
   const keyOf = (p: ShopPackage) => `${p.id}:${p.months ?? 0}`;
-  const cp: ShopPackage | undefined = list.find((p) => keyOf(p) === pick) ?? list[0];
+  const cp: ShopPackage | undefined = list.find((p) => keyOf(p) === pick) ?? list.find((p) => p.name === line.package) ?? list[0];
   const periods = restream ? cp?.periods ?? [] : [];
   const rsMonths = periods.some((p) => p.months === months) ? months : periods[0]?.months ?? 1;
   const req = cp && {
@@ -534,7 +535,7 @@ function Orders() {
               <div className="text-xs text-muted">{fmtDate(o.created_at, lang)}{o.username ? ` · ${o.username}` : ''}</div>
             </div>
             <span className="tabular text-text-2">{fmtMoney(o.amount_cents, o.currency, lang)}</span>
-            <Badge tone={o.method === 'manual' && o.status === 'invalid' ? 'neutral' : orderTone[o.status]} dot>{t(orderLabel(o))}</Badge>
+            <Badge tone={closedManual(o) ? 'neutral' : orderTone[o.status]} dot>{t(orderLabel(o))}</Badge>
             {o.status === 'pending' && webLink(o.checkout_url) && <a href={webLink(o.checkout_url)} className="text-xs font-medium text-primary hover:underline">{t('account.order_pay_now')}</a>}
             {o.status === 'pending' && o.billed_externally && <span className="text-xs text-muted">{t('account.order_billed_ext')}</span>}
             {canCancel(o) && <Button size="sm" variant="ghost" disabled={cancel.busy} onClick={() => cancel.run(o)}>{t('account.order_cancel')}</Button>}

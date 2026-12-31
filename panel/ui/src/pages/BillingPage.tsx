@@ -46,12 +46,16 @@ function PayNotice({ o, paid }: { o: Order; paid: number }) {
   );
 }
 
+/** A manual order that was cancelled or that nobody paid: closed, not an error. */
+const closedManual = (o: Order) => o.method === 'manual' && o.status === 'invalid';
+
 function OrderStatusBadge({ o }: { o: Order }) {
   const { t } = useI18n();
   const processing = o.status === 'pending' && o.invoice_status === 'Processing';
+  const closed = closedManual(o);
   return (
     <span title={o.error || undefined}>
-      <Badge tone={processing ? 'info' : statusTone[o.status]} dot>{t(processing ? 'admin.order_processing' : `admin.order_${o.status}`)}</Badge>
+      <Badge tone={processing ? 'info' : closed ? 'neutral' : statusTone[o.status]} dot>{t(processing ? 'admin.order_processing' : closed ? 'admin.order_closed' : `admin.order_${o.status}`)}</Badge>
     </span>
   );
 }
@@ -89,7 +93,7 @@ function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => 
             {o.coupon_code && <span>{t('admin.coupon_used', { code: o.coupon_code, amount: fmtMoney(o.discount_cents, o.currency, lang) })}</span>}
           </div>
           {o.delivery_note && o.delivery_note.split(',').map((n) => <div key={n} className="text-xs whitespace-normal text-warning">{t(`admin.order_note_${n}`)}</div>)}
-          {o.error && <div className="max-w-72 truncate text-xs text-danger">{o.error}</div>}
+          {o.error && <div className={`max-w-72 truncate text-xs ${closedManual(o) ? 'text-muted' : 'text-danger'}`}>{o.error}</div>}
         </div>
       ),
     },

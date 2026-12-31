@@ -1678,7 +1678,7 @@
   "admin.bulk_expiry": "Ablaufdatum",
   "admin.bulk_expiry_hint": "Jede ausgewählte Line läuft am Ende dieses Tages ab.",
   "admin.bulk_extend_days": "Tage (ohne Paket)",
-  "admin.bulk_extend_hint": "Jede Line übernimmt dieses Paket. Reseller zahlen den Paketpreis je Line, bei Lines mit bisher kleinerem Paket auch die Differenz für die Restzeit. Bei einem kleineren Paket wird nichts erstattet.",
+  "admin.bulk_extend_hint": "Jede Line übernimmt dieses Paket und kostet dessen Preis, bei bisher kleinerem Paket auch die Differenz für die Restzeit. Bei einem kleineren Paket wird nichts erstattet.",
   "admin.bulk_owner_hint": "Die Lines werden zu diesem Reseller verschoben.",
   "admin.bulk_delete_title": "{n} Einträge löschen?",
   "admin.bulk_delete_lines_desc": "Die Lines und ihre Verbindungen werden endgültig entfernt. Credits, die innerhalb der Erstattungsfrist berechnet wurden, gehen zurück auf das Konto.",
@@ -8633,9 +8633,9 @@
   "admin.package_changed_charged": "Paket auf {name} gewechselt, {credits} abgebucht",
   "admin.extend_other_package": "Die Line übernimmt die Verbindungen und Bouquets dieses Pakets. Ein größeres Paket kostet zusätzlich die Differenz für die Restzeit, bei einem kleineren wird nichts erstattet.",
   "admin.bulk_extend_days_hint": "Nur der Ablauf verschiebt sich: Paket, Verbindungen und Bouquets bleiben.",
-  "admin.bulk_never_expires": "{n} laufen nie ab und blieben unverändert.",
-  "admin.bulk_failed_selected_lines": "Nur die Lines, die nicht geändert wurden, bleiben ausgewählt.",
-  "admin.bulk_failed_selected_streams": "Nur die Einträge, die nicht geändert wurden, bleiben ausgewählt.",
+  "admin.bulk_never_expires": "Unverändert, weil sie nie ablaufen: {n}.",
+  "admin.bulk_failed_selected_lines": "Nur die Lines, die noch offen sind, bleiben ausgewählt.",
+  "admin.bulk_failed_selected_streams": "Nur die Einträge, die noch offen sind, bleiben ausgewählt.",
   "account.co_item_upgrade": "Differenz für die restlichen {n} Tage",
   "account.co_item_upgrade_one": "Differenz für den restlichen Tag",
   "account.renew_other_package": "Dieses Paket ersetzt Ihr aktuelles, sobald die Zahlung eingeht. Ein größeres Paket kostet zusätzlich die Differenz für die Restzeit, bei einem kleineren wird nichts erstattet.",
@@ -8651,5 +8651,8 @@
   "admin.order_note_more_time": "Die Line bekam nach der Bestellung mehr Zeit: Die Differenz wurde für weniger Zeit berechnet, als sie hat.",
   "admin.order_note_never_expires": "Bezahlt, aber die Line läuft nie ab: Es wurde keine Zeit gutgeschrieben. Kläre es mit dem Kunden.",
   "admin.order_note_line_off": "Geliefert, aber die Line ist ausgeschaltet und spielt nicht.",
-  "account.co_total": "Gesamt"
+  "account.co_total": "Gesamt",
+  "admin.change_package_hint_staff": "Änderungen durch das Team kosten keine Credits.",
+  "admin.extend_package_staff": "Die Verbindungen und Bouquets dieses Pakets werden übernommen. Verlängerungen durch das Team kosten keine Credits.",
+  "admin.order_closed": "Geschlossen"
 }

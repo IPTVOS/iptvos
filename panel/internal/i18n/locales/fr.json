@@ -1678,7 +1678,7 @@
   "admin.bulk_expiry": "Date d’expiration",
   "admin.bulk_expiry_hint": "Chaque ligne sélectionnée expire à la fin de ce jour.",
   "admin.bulk_extend_days": "Jours (sans forfait)",
-  "admin.bulk_extend_hint": "Chaque ligne prend ce forfait. Les revendeurs paient son prix par ligne et, pour une ligne qui avait un forfait plus petit, la différence pour le temps restant. Un forfait plus petit n'est pas remboursé.",
+  "admin.bulk_extend_hint": "Chaque ligne prend ce forfait et coûte son prix ; pour une ligne qui avait un forfait plus petit, aussi la différence pour le temps restant. Un forfait plus petit n'est pas remboursé.",
   "admin.bulk_owner_hint": "Les lignes sont transférées à ce revendeur.",
   "admin.bulk_delete_title": "Supprimer {n} entrées ?",
   "admin.bulk_delete_lines_desc": "Les lignes et leurs connexions sont supprimées définitivement. Les crédits débités pendant le délai de remboursement reviennent sur le compte.",
@@ -8633,9 +8633,9 @@
   "admin.package_changed_charged": "Forfait changé pour {name}, {credits} débités",
   "admin.extend_other_package": "La ligne prend les connexions et les bouquets de ce forfait. Un forfait plus grand coûte aussi la différence pour le temps restant ; un plus petit n'est pas remboursé.",
   "admin.bulk_extend_days_hint": "Seule l'expiration change : forfait, connexions et bouquets restent.",
-  "admin.bulk_never_expires": "{n} n'expirent jamais et sont restées inchangées.",
-  "admin.bulk_failed_selected_lines": "Seules les lignes non modifiées restent sélectionnées.",
-  "admin.bulk_failed_selected_streams": "Seuls les éléments non modifiés restent sélectionnés.",
+  "admin.bulk_never_expires": "Inchangées car elles n'expirent jamais : {n}.",
+  "admin.bulk_failed_selected_lines": "Seules les lignes encore à traiter restent sélectionnées.",
+  "admin.bulk_failed_selected_streams": "Seuls les éléments encore à traiter restent sélectionnés.",
   "account.co_item_upgrade": "Différence pour les {n} jours restants",
   "account.co_item_upgrade_one": "Différence pour le jour restant",
   "account.renew_other_package": "Ce forfait remplace l'actuel dès que le paiement arrive. Un forfait plus grand coûte aussi la différence pour le temps restant ; avec un plus petit, rien n'est remboursé.",
@@ -8651,5 +8651,8 @@
   "admin.order_note_more_time": "La ligne a reçu du temps après la commande : la différence a été calculée pour moins de temps qu'elle n'en a.",
   "admin.order_note_never_expires": "Payée, mais la ligne n'expire jamais : aucun temps ajouté. Règle-le avec le client.",
   "admin.order_note_line_off": "Livrée, mais la ligne est désactivée et ne lit rien.",
-  "account.co_total": "Total"
+  "account.co_total": "Total",
+  "admin.change_package_hint_staff": "Les changements faits par l'équipe ne coûtent pas de crédits.",
+  "admin.extend_package_staff": "Les connexions et les bouquets de ce forfait sont repris. Les prolongations faites par l'équipe ne coûtent pas de crédits.",
+  "admin.order_closed": "Fermée"
 }

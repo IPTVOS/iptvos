@@ -406,7 +406,7 @@ function ExtendBody({ set, ids, onBlocked, packages }: { set: (v: Record<string,
   if (packages.length === 0 && !staff) return <Alert tone="warning">{t('admin.no_packages')}</Alert>;
   return (
     <>
-      <Field label={t('admin.package')} hint={t(pkg === 0 ? 'admin.bulk_extend_days_hint' : 'admin.bulk_extend_hint')}>
+      <Field label={t('admin.package')} hint={t(pkg === 0 ? 'admin.bulk_extend_days_hint' : staff ? 'admin.extend_package_staff' : 'admin.bulk_extend_hint')}>
         {(id) => <Select id={id} value={pkg} onChange={(e) => { setPkg(Number(e.target.value)); apply(Number(e.target.value), days); }}>
           {staff && <option value={0}>{t('admin.bulk_extend_days')}</option>}
           {packages.map((p) => <option key={p.id} value={p.id}>{packageLabel(p, t)}</option>)}
