@@ -65,6 +65,9 @@ func (h *Handler) xmltvToken(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = auth.CheckAccount(u)
 	}
+	if err == nil {
+		err = h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
+	}
 	if err != nil {
 		h.authError(w, r, err)
 		return

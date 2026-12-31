@@ -514,3 +514,29 @@ func TestPortalSeasonCommand(t *testing.T) {
 		t.Errorf("an episode the season does not have: %q", link.Cmd)
 	}
 }
+
+// The guide address of a playlist follows the line's access rules, as the
+// playlist and its channels do.
+func TestGuideLinkFollowsTheAccessRules(t *testing.T) {
+	p := newPlayerPanel(t)
+	u := p.line("line", "pw-guide", p.channel("guide", 0, false))
+	link := func() string {
+		full, err := p.st.UserByID(context.Background(), u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.h.guideLink(httptest.NewRequest("GET", "http://tv.example/get.php", nil), full, u.Username, "pw-guide")
+	}()
+	if w := p.do("GET", link, nil); !strings.Contains(link, "/xmltv/") || w.Code != http.StatusOK {
+		t.Fatalf("%s: %d %s", link, w.Code, w.Body)
+	}
+	if _, err := p.pool.Exec(context.Background(), `UPDATE users SET allowed_ips = '{203.0.113.9}' WHERE id = $1`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.h.c.DropUser(context.Background(), u); err != nil {
+		t.Fatal(err)
+	}
+	if w := p.do("GET", link, nil); w.Code != http.StatusForbidden {
+		t.Errorf("from another address: %d, want 403", w.Code)
+	}
+}
