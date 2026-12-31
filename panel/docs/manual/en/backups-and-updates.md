@@ -119,10 +119,12 @@ work are the settings saved, and the newest backup is copied right away.
 With an SFTP server the panel first shows the key of the server and asks **Is this
 your server?** Compare the fingerprint with the one from your provider or the
 server's console. The password is sent only after you accept the key. If the server
-shows another key later, nothing is copied until you accept the new one.
+shows another key later, nothing is copied until you accept the new one:
+click **Test and save** again.
 
 The copies are encrypted with the passphrase like the backups on this server. In
-the table, **Second place** shows which backups were copied.
+the table, **Second place** shows which backups were copied. The panel adds its own
+code to the file names there, so several panels can use the same folder.
 
 - When a copy fails, the panel tries again every 15 minutes in the first hour and
   then once an hour. The card says what went wrong, **Dashboard** and notifications

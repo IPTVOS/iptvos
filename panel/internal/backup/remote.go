@@ -2,20 +2,22 @@ package backup
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
 
 // A second place for the backups: every backup is copied, encrypted as it is,
 // to an SFTP server or an S3 storage of the owner's. The panel deletes there
-// only files it copied itself, so several panels (or anything else) can use
-// the same place. What it copied is kept in a file beside the backups, not in
+// only files it copied itself, and its own code is in their names, so several
+// panels (or anything else) can use the same place. What it copied is kept in a file beside the backups, not in
 // the database: a panel restored from a backup, for a test say, never deletes
 // the copies of the one it came from.
 
@@ -51,10 +53,18 @@ func (r Remote) account() string {
 }
 
 // place is where the files are.
-func (r Remote) place() string { return strings.Join([]string{r.account(), r.Bucket, r.Path}, "\n") }
+func (r Remote) place() string {
+	account := r.account()
+	if r.Kind == "s3" { // a renewed access key opens the same bucket
+		account = r.Kind + "\n" + r.Endpoint
+	}
+	return strings.Join([]string{account, r.Bucket, r.Path}, "\n")
+}
 
 // RemoteState is what the panel copied, and how the last copy went.
 type RemoteState struct {
+	// ID is the panel's code in the names of its copies
+	ID    string    `json:"id"`
 	Place string    `json:"place"`
 	Files []File    `json:"files"`
 	At    time.Time `json:"at,omitzero"`
@@ -220,11 +230,18 @@ func (s *Service) RemoteState(ctx context.Context) RemoteState {
 func (s *Service) readState(v Remote) RemoteState { // s.remoteMu held
 	st := RemoteState{}
 	b, err := os.ReadFile(filepath.Join(s.dir, remoteFile))
-	if err != nil || json.Unmarshal(b, &st) != nil || st.Place != v.place() {
-		st = RemoteState{Place: v.place()}
+	if err != nil || json.Unmarshal(b, &st) != nil {
+		st = RemoteState{}
+	}
+	if st.Place != v.place() {
+		st = RemoteState{ID: st.ID, Place: v.place()}
 	}
 	return st
 }
+
+// remoteName is a backup's name at the second place: two panels that make a
+// backup in the same second do not overwrite each other's copy there.
+func remoteName(id, name string) string { return strings.TrimSuffix(name, ext) + "-" + id + ext }
 
 func (s *Service) writeState(st RemoteState) error { // s.remoteMu held
 	b, _ := json.Marshal(st)
@@ -257,24 +274,28 @@ func (s *Service) kickRemote() {
 }
 
 // missing are the backups to copy, oldest first: those newer than the newest
-// copied one; at the start only the newest there is.
-func missing(local, copied []File) []File {
-	if len(local) == 0 {
-		return nil
-	}
-	if len(copied) == 0 {
-		return local[:1]
-	}
-	last := ""
+// copied one; at the start only the newest there is. A name of the future (the
+// clock was wrong once) does not count, or nothing would be copied until then.
+func missing(local, copied []File, now time.Time) []File {
+	until := "iptvos-" + now.UTC().Format("20060102-150405") + "~" // after every name of that second
+	last, have := "", map[string]bool{}
 	for _, f := range copied {
-		last = max(last, f.Name)
-	}
-	var out []File
-	for i := len(local) - 1; i >= 0; i-- {
-		if local[i].Name > last {
-			out = append(out, local[i])
+		have[f.Name] = true
+		if f.Name < until {
+			last = max(last, f.Name)
 		}
 	}
+	var out []File
+	for _, f := range local { // newest first
+		if f.Name >= until || have[f.Name] || f.Name <= last {
+			continue
+		}
+		out = append(out, f)
+		if last == "" {
+			break
+		}
+	}
+	slices.Reverse(out)
 	return out
 }
 
@@ -320,7 +341,7 @@ func (s *Service) copyNew(ctx context.Context) {
 		return
 	}
 	st := s.RemoteState(ctx)
-	todo := missing(local, st.Files)
+	todo := missing(local, st.Files, s.now())
 	surplus := surplusOf(st.Files, v.Keep)
 	if len(todo) == 0 && len(surplus) == 0 {
 		if st.Error != "" { // the file that failed is gone, and nothing is missing
@@ -364,9 +385,16 @@ func (s *Service) copyAll(ctx context.Context, v Remote, todo []File) (name stri
 		return name, err
 	}
 	defer t.close()
+	id := s.stateOf(v).ID
+	if id == "" {
+		id = rand.Text()[:8]
+		if err := s.keepState(v, func(st *RemoteState) { st.ID = id }); err != nil {
+			return name, err
+		}
+	}
 	for _, f := range todo {
 		name = f.Name
-		if err := s.copyOne(ctx, t, f); err != nil {
+		if err := s.copyOne(ctx, t, f, remoteName(id, f.Name)); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				continue // deleted here meanwhile
 			}
@@ -379,7 +407,7 @@ func (s *Service) copyAll(ctx context.Context, v Remote, todo []File) (name stri
 		s.log.Info("log.backup_remote_copied", "name", f.Name)
 	}
 	for _, f := range surplusOf(s.stateOf(v).Files, v.Keep) {
-		if err := t.remove(ctx, f.Name); err != nil {
+		if err := t.remove(ctx, remoteName(id, f.Name)); err != nil {
 			return f.Name, fmt.Errorf("an old copy could not be deleted: %w", err)
 		}
 		if err := s.keepState(v, func(st *RemoteState) {
@@ -397,13 +425,13 @@ func (s *Service) copyAll(ctx context.Context, v Remote, todo []File) (name stri
 	return name, nil
 }
 
-func (s *Service) copyOne(ctx context.Context, t remoteTarget, f File) error {
+func (s *Service) copyOne(ctx context.Context, t remoteTarget, f File, as string) error {
 	h, err := s.Open(f.Name)
 	if err != nil {
 		return err
 	}
 	defer h.Close()
-	return t.put(ctx, f.Name, h, f.Size)
+	return t.put(ctx, as, h, f.Size)
 }
 
 func (s *Service) stateOf(v Remote) RemoteState {

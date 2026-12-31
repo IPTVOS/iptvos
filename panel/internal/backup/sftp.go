@@ -26,6 +26,18 @@ type sftpTarget struct {
 }
 
 func dialSFTP(ctx context.Context, r Remote) (remoteTarget, error) {
+	t, err := dialSFTPKey(ctx, r, true)
+	var none *ssh.AlgorithmNegotiationError
+	if err != nil && r.HostKey != "" && errors.As(err, &none) {
+		// it has no key of the accepted kind any more: see which one it shows
+		return dialSFTPKey(ctx, r, false)
+	}
+	return t, err
+}
+
+// dialSFTPKey connects; accepted: it asks the server for the key of the
+// accepted kind. Either way only the accepted key gets the password.
+func dialSFTPKey(ctx context.Context, r Remote, accepted bool) (remoteTarget, error) {
 	auth, err := sftpAuth(r.Secret)
 	if err != nil {
 		return nil, err
@@ -40,7 +52,7 @@ func dialSFTP(ctx context.Context, r Remote) (remoteTarget, error) {
 		}
 		return nil
 	}
-	if kind, _, ok := strings.Cut(r.HostKey, " "); ok { // the server may have several keys: ask for the accepted kind
+	if kind, _, ok := strings.Cut(r.HostKey, " "); ok && accepted { // the server may have several keys: ask for the accepted kind
 		cfg.HostKeyAlgorithms = []string{kind}
 		if kind == ssh.KeyAlgoRSA {
 			cfg.HostKeyAlgorithms = []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}

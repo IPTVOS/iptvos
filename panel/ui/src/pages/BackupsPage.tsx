@@ -201,7 +201,8 @@ function RemoteCard({ d }: { d: BackupsAnswer }) {
   const sameAccount = f.kind === 's3' ? f.endpoint === r.endpoint && f.access_key === r.access_key : f.host === r.host && f.port === r.port && f.user === r.user && withKey === !!r.with_key;
   const kept = r.has_secret && sameAccount;
   const complete = f.kind === 'off' || ((f.kind === 's3' ? f.endpoint && f.bucket && f.access_key : f.host && f.user) && (secret || kept));
-  const dirty = secret !== '' || JSON.stringify(f) !== stored;
+  // after a failure the same settings can be tried again: a changed server key is accepted that way
+  const dirty = secret !== '' || JSON.stringify(f) !== stored || (r.kind !== 'off' && !!st.error);
   const text = (key: 'host' | 'user' | 'path' | 'endpoint' | 'region' | 'bucket' | 'access_key', label: string, hint?: string) => (
     <Field label={t(label)} hint={hint && t(hint)}>
       {(id) => <Input id={id} value={f[key] ?? ''} autoComplete="off" spellCheck={false} onChange={(e) => set({ [key]: e.target.value })} />}

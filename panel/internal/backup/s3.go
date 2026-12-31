@@ -145,6 +145,9 @@ func (t *s3Target) check(ctx context.Context, key string, size int64) error {
 
 func (t *s3Target) remove(ctx context.Context, name string) error {
 	_, _, err := t.do(ctx, "DELETE", t.key(name), nil, nil)
+	if a := (*s3Answer)(nil); errors.As(err, &a) && a.status == 404 && (a.code == "" || a.code == "NoSuchKey") {
+		return nil // gone already
+	}
 	return err
 }
 
@@ -201,12 +204,24 @@ func (t *s3Target) do(ctx context.Context, method, key string, q url.Values, bod
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	if res.StatusCode/100 != 2 {
-		if e := s3Error(b); e != "" {
-			return nil, nil, fmt.Errorf("the storage answered %d: %s", res.StatusCode, e)
-		}
-		return nil, nil, fmt.Errorf("the storage answered %d", res.StatusCode)
+		text := s3Error(b)
+		code, _, _ := strings.Cut(text, ":")
+		return nil, nil, &s3Answer{status: res.StatusCode, code: code, text: text}
 	}
 	return res.Header, b, nil
+}
+
+// s3Answer is a refusal of the storage.
+type s3Answer struct {
+	status     int
+	code, text string
+}
+
+func (e *s3Answer) Error() string {
+	if e.text == "" {
+		return fmt.Sprintf("the storage answered %d", e.status)
+	}
+	return fmt.Sprintf("the storage answered %d: %s", e.status, e.text)
 }
 
 // s3Error reads the storage's error answer ("" = it is none).

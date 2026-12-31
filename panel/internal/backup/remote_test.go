@@ -3,7 +3,9 @@ package backup
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
@@ -94,6 +96,11 @@ func addBackup(t *testing.T, s *Service, name string, b []byte) {
 	}
 }
 
+// there is a backup's name at the second place.
+func there(s *Service, name string) string {
+	return remoteName(s.RemoteState(context.Background()).ID, name)
+}
+
 func names(t *testing.T, dir string) string {
 	t.Helper()
 	ents, err := os.ReadDir(dir)
@@ -155,7 +162,7 @@ func TestRemoteSFTP(t *testing.T) {
 	addBackup(t, s, "iptvos-20251231-030000-auto"+ext, []byte("old")) // from before: only the newest is copied
 	addBackup(t, s, day1, big)
 	s.copyNew(ctx)
-	if got, err := os.ReadFile(filepath.Join(copies, day1)); err != nil || !bytes.Equal(got, big) {
+	if got, err := os.ReadFile(filepath.Join(copies, there(s, day1))); err != nil || !bytes.Equal(got, big) {
 		t.Fatalf("copied: %v, problem %q", err, s.RemoteProblem(ctx))
 	}
 	manual := "iptvos-20260102-120000-manual" + ext
@@ -163,7 +170,7 @@ func TestRemoteSFTP(t *testing.T) {
 	addBackup(t, s, manual, []byte("by hand"))
 	addBackup(t, s, day3, []byte("three"))
 	s.copyNew(ctx)
-	if got, want := names(t, copies), strings.Join([]string{other, day2, manual, day3}, " "); got != want {
+	if got, want := names(t, copies), strings.Join([]string{other, there(s, day2), there(s, manual), there(s, day3)}, " "); got != want {
 		t.Fatalf("there: %s\nwant   %s", got, want)
 	}
 
@@ -358,8 +365,8 @@ func TestRemoteS3(t *testing.T) {
 	b.fail = 2
 	addBackup(t, s, day1, data)
 	s.copyNew(ctx)
-	if !bytes.Equal(b.files["my panel/"+day1], data) {
-		t.Fatalf("copied: %d bytes, problem %q", len(b.files["my panel/"+day1]), s.RemoteProblem(ctx))
+	if !bytes.Equal(b.files["my panel/"+there(s, day1)], data) {
+		t.Fatalf("copied: %d bytes, problem %q", len(b.files["my panel/"+there(s, day1)]), s.RemoteProblem(ctx))
 	}
 	b.fail = 100
 	addBackup(t, s, day2, data)
@@ -399,5 +406,78 @@ func TestRemoteS3Live(t *testing.T) {
 	}
 	if _, _, err := x.do(ctx, "HEAD", x.key(day1), nil, nil); err == nil {
 		t.Fatal("still there after deleting")
+	}
+}
+
+// A backup dated in the future (the clock was wrong once) does not keep the later ones from being copied.
+func TestRemoteFutureName(t *testing.T) {
+	s, _ := newTestService(t)
+	ctx := context.Background()
+	f := &failing{files: map[string]int64{}}
+	s.dial = func(context.Context, Remote) (remoteTarget, error) { return f, nil }
+	if _, err := s.SetRemote(ctx, Remote{Kind: "sftp", Keep: 5, Host: "backup.example", User: "u", Secret: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	future := "iptvos-20900101-030000-auto" + ext
+	addBackup(t, s, future, []byte("f"))
+	s.now = func() time.Time { return time.Date(2090, 1, 1, 3, 0, 1, 0, time.UTC) }
+	s.copyNew(ctx)
+	s.now = time.Now
+	for _, day := range []string{day1, day2} {
+		addBackup(t, s, day, []byte("1"))
+		s.copyNew(ctx)
+	}
+	for _, name := range []string{future, day1, day2} {
+		if _, ok := f.files[there(s, name)]; !ok {
+			t.Errorf("%s is not copied: %v", name, f.files)
+		}
+	}
+}
+
+func TestRemoteTwoPanels(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	port, key := sftpServer(t, dir, "p", nil)
+	for _, panel := range []string{"panel A", "panel B"} {
+		s, _ := newTestService(t)
+		if _, err := s.SetRemote(ctx, Remote{Kind: "sftp", Keep: 5, Host: "127.0.0.1", Port: port, User: "backup", HostKey: key, Secret: "p"}); err != nil {
+			t.Fatal(err)
+		}
+		addBackup(t, s, day1, []byte(panel))
+		s.copyNew(ctx)
+		defer func() {
+			if b, _ := os.ReadFile(filepath.Join(dir, there(s, day1))); string(b) != panel {
+				t.Errorf("%s: its copy holds %q", panel, b)
+			}
+		}()
+	}
+}
+
+// The server has no key of the accepted kind any more: the owner is asked about the new one.
+func TestRemoteOtherKindOfHostKey(t *testing.T) {
+	s, _ := newTestService(t)
+	port, key := sftpServer(t, t.TempDir(), "p", nil)
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := ssh.NewPublicKey(&k.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))
+	_, err = s.SetRemote(context.Background(), Remote{Kind: "sftp", Keep: 5, Host: "127.0.0.1", Port: port, User: "backup", HostKey: old, Secret: "p"})
+	var h *HostKeyError
+	if !errors.As(err, &h) || h.Key != key || h.Was != old {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestRemotePlace(t *testing.T) {
+	a := Remote{Kind: "s3", Endpoint: "https://s3.example.com", Bucket: "b", AccessKey: "1"}
+	b := a
+	b.AccessKey = "2"
+	if a.place() != b.place() || a.account() == b.account() {
+		t.Error("a renewed access key: the same place, but another secret")
 	}
 }

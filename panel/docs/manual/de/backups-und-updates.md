@@ -125,10 +125,12 @@ Bei einem SFTP-Server zeigt das Panel zuerst den Schlüssel des Servers und frag
 **Ist das dein Server?** Vergleiche den Fingerabdruck mit dem deines Anbieters oder
 der Server-Konsole. Das Passwort wird erst gesendet, wenn du den Schlüssel bestätigt
 hast. Zeigt der Server später einen anderen Schlüssel, wird nichts kopiert, bis du
-den neuen bestätigst.
+den neuen bestätigst: Klicke dafür erneut auf **Testen und speichern**.
 
 Die Kopien sind wie die Backups auf diesem Server mit der Passphrase verschlüsselt.
 In der Tabelle zeigt **Zweiter Ort**, welche Backups kopiert sind.
+Das Panel hängt dort seinen eigenen Code an die Dateinamen, deshalb können mehrere
+Panels denselben Ordner benutzen.
 
 - Schlägt eine Kopie fehl, versucht es das Panel in der ersten Stunde alle
   15 Minuten erneut, danach einmal pro Stunde. Die Karte sagt, was schiefging,
