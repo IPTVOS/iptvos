@@ -22,6 +22,7 @@ import (
 //
 //	POST /api/admin/streams/bulk/jobs     (body of /streams/bulk)  → 202 {id, total}
 //	POST /api/admin/lines/bulk/jobs       (body of /lines/bulk)    → 202 {id, total}
+//	     key (optional, up to 64 characters): comes back with the job, so a caller whose start got no answer finds it
 //	GET  /api/admin/streams/bulk/jobs     the caller's jobs (running first), so a reopened page finds a running one
 //	GET  /api/admin/streams/bulk/jobs/{id}
 //	     → {id, kind, action, state: running | done, total, done, ok, failed_count, failed, failed_ids, unclear_ids, error, …}
@@ -51,6 +52,7 @@ type bulkJob struct {
 	Kind   string `json:"kind"` // streams | lines
 	Action string `json:"action"`
 	Total  int    `json:"total"`
+	Key    string `json:"key,omitempty"` // the caller's own
 	admin  int64
 	start  time.Time
 	done   atomic.Int64 // ids handled (progress)
@@ -69,6 +71,7 @@ type bulkJobView struct {
 	ID           string          `json:"id"`
 	Kind         string          `json:"kind"`
 	Action       string          `json:"action"`
+	Key          string          `json:"key,omitempty"`
 	State        string          `json:"state"` // running | done
 	Total        int             `json:"total"`
 	Done         int             `json:"done"`
@@ -90,7 +93,7 @@ type bulkJobView struct {
 func (j *bulkJob) view() bulkJobView {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	v := bulkJobView{ID: j.ID, Kind: j.Kind, Action: j.Action, State: "running", Total: j.Total, Done: int(j.done.Load()),
+	v := bulkJobView{ID: j.ID, Kind: j.Kind, Action: j.Action, Key: j.Key, State: "running", Total: j.Total, Done: int(j.done.Load()),
 		OK: j.res.OK, FailedCount: j.fails, Failed: j.res.Failed, Disconnected: j.res.Disconnected, Restarting: j.res.Restarting,
 		NeverExpires: j.res.NeverExpires, Starting: j.res.Starting, Started: j.start}
 	if v.Failed == nil {
@@ -199,6 +202,7 @@ func (h *Handler) bulkJob(kind string, next http.HandlerFunc) http.HandlerFunc {
 		var in struct {
 			IDs    []int64 `json:"ids"`
 			Action string  `json:"action"`
+			Key    string  `json:"key"`
 		}
 		if json.Unmarshal(body, &fields) != nil || json.Unmarshal(body, &in) != nil {
 			h.badRequest(w, r, "invalid JSON")
@@ -212,8 +216,13 @@ func (h *Handler) bulkJob(kind string, next http.HandlerFunc) http.HandlerFunc {
 			h.badRequest(w, r, errUnknownAction.Error())
 			return
 		}
+		if len(in.Key) > 64 {
+			h.badRequest(w, r, "key: at most 64 characters")
+			return
+		}
+		delete(fields, "key")
 		ids := dedupe(in.IDs)
-		j := &bulkJob{Kind: kind, Action: in.Action, Total: len(ids), admin: adminID(r), start: time.Now()}
+		j := &bulkJob{Kind: kind, Action: in.Action, Key: in.Key, Total: len(ids), admin: adminID(r), start: time.Now()}
 		if !bulkJobList.start(j) {
 			httpx.Error(w, r, h.b, http.StatusTooManyRequests, "error.bad_request", "detail", "other mass edits are running – try again when one is done")
 			return

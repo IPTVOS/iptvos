@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
@@ -976,5 +977,6 @@ func maskMail(m string) string {
 	if at < 1 {
 		return ""
 	}
-	return m[:1] + "***" + m[at:]
+	_, n := utf8.DecodeRuneInString(m)
+	return m[:n] + "***" + m[at:]
 }

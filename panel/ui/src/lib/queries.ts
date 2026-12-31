@@ -1201,7 +1201,7 @@ export function useBulk(kind: 'lines' | 'streams') {
 
 /** A mass edit running in the background (POST /api/admin/{kind}/bulk/jobs, any number of ids). */
 export type BulkJob = {
-  id: string; kind: 'lines' | 'streams'; action: string; state: 'running' | 'done';
+  id: string; kind: 'lines' | 'streams'; action: string; key?: string; state: 'running' | 'done';
   total: number; done: number; ok: number; failed_count: number; failed: BulkResult['failed'];
   disconnected?: number; restarting?: number; never_expires?: number; starting?: BulkResult['starting'];
   /** once done: every record it did not change – failed, or not reached when it stopped */

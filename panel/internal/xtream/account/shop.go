@@ -401,7 +401,7 @@ func (h *Handler) shopRef(w http.ResponseWriter, r *http.Request) {
 		if c, err := h.st.CustomerByRefCode(r.Context(), code); err == nil {
 			name := c.Name
 			if name == "" {
-				name = c.Email[:1] + "***"
+				name, _, _ = strings.Cut(maskMail(c.Email), "@")
 			}
 			out = map[string]any{"valid": true, "name": name, "referred_cents": cfg.ReferredCents, "currency": h.bill.Currencies(r.Context()).Base}
 		}

@@ -307,11 +307,8 @@ func renewalDue(ctx context.Context, q querier, line int64, with RenewalWith, in
 		if old.Cents > 0 || restream {
 			money.Old = TermPrice{int64(old.Cents + extra*old.ExtraCents), old.Days}
 		}
-		// In credits a package counts as priced when it costs credits, sold in
-		// the shop or not (as in the panel's package change), or money.
-		if old.Credits > 0 || money.Old.Days > 0 {
-			credits.Old = TermPrice{old.Credits, old.Days}
-		}
+		// in credits as in the panel (renewUpgrade): sold in the shop or not
+		credits.Old = TermPrice{old.Credits, old.Days}
 	}
 	for _, r := range []*Renewal{&money, &credits} {
 		r.Connections, r.NewConnections, r.MoreChannels = t.conns, withExtra(pkg.MaxConnections, with.Extra), t.moreChannels
