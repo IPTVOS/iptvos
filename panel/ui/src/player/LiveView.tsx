@@ -137,7 +137,7 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
   // A remembered adult category stays closed until the PIN is entered.
   useEffect(() => { if (locked && lockedCats.has(cat)) setCat('all'); }, [locked, lockedCats, cat]);
   const pickCat = (id: string) => { if (locked && lockedCats.has(id)) setAskPin(id); else setCat(id); };
-  const relock = () => { adult.relock(); if (current && isAdult(current)) setCurrent(null); };
+  const relock = () => { adult.relock(); if (current && isAdult(current)) { setCurrent(null); setCatchup(null); } };
   const byId = useMemo(() => new Map((streams.data ?? []).map((s) => [s.stream_id, s])), [streams.data]);
   const counts = useMemo(() => {
     const m = new Map<string, number>();
