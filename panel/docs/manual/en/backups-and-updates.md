@@ -205,7 +205,8 @@ What happens on the server:
   signing key. A package that is not signed or was changed is refused.
 - The database is copied first (section 2.6).
 - The panel restarts with the new version, which takes a moment. If the new
-  panel does not start, the server switches back to the previous version.
+  panel does not start, the server switches back to the previous version. While the
+  new panel still changes its database, the server waits, for at most two hours.
 - If the update is cut off, for example because the server restarts, the page
   says "The update to {v} was interrupted": click **Finish the update**. When the
   page offers the update again instead, start it again: it finishes what was left.

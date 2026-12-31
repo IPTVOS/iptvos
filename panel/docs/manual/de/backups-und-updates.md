@@ -214,7 +214,8 @@ Was auf dem Server passiert:
   ein verändertes Paket wird abgelehnt.
 - Zuerst wird die Datenbank kopiert (Abschnitt 2.6).
 - Das Panel startet mit der neuen Version neu, das dauert einen Moment. Startet
-  das neue Panel nicht, schaltet der Server auf die vorige Version zurück.
+  das neue Panel nicht, schaltet der Server auf die vorige Version zurück. Solange
+  das neue Panel seine Datenbank noch ändert, wartet der Server, höchstens zwei Stunden.
 - Wird das Update unterbrochen, zum Beispiel weil der Server neu startet, zeigt
   die Seite „Das Update auf {v} wurde unterbrochen“: Klicke auf **Update
   abschließen**. Bietet die Seite stattdessen das Update noch einmal an, starte es
