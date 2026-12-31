@@ -35,7 +35,7 @@ func (r *roundTrips) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.P
 
 // planEngine is an engine with n channels on two usable servers.
 func planEngine(lease seed.Lease, n int) *Engine {
-	e := &Engine{live: map[uint32]*lbLive{}, servers: map[uint32]Server{}, plans: map[string]*chanPlan{}, chanInfo: map[string]liveChannel{},
+	e := &Engine{live: map[uint32]*lbLive{}, servers: map[uint32]Server{}, plans: map[string]*chanPlan{}, seen: map[uint32]serverSeen{}, chanInfo: map[string]liveChannel{},
 		confs: map[int64]chanConf{}, hops: map[string]*seed.HopHealth{}, hopSeen: map[hopKey]int{}, brokenAt: map[hopAt]time.Time{},
 		lease: lease, leaseTTL: 30 * time.Second, log: slog.New(slog.DiscardHandler)}
 	e.o.ListlessEverywhere = true
