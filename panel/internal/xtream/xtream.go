@@ -669,6 +669,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 			"movie_data": map[string]any{
 				"stream_id": s.ID, "name": s.Name, "added": strconv.FormatInt(s.CreatedAt.Unix(), 10),
 				"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": "",
+				"is_adult": adultFlag(s.IsAdult),
 			},
 		})
 	case "get_series_categories":

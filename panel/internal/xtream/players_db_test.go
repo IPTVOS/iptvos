@@ -728,3 +728,32 @@ func TestPortalSeasonGaps(t *testing.T) {
 		t.Errorf("seasons: %+v, want 2 and 5", page.Data)
 	}
 }
+
+// The film info of a VOD stream says that it is adult, as the list does: a
+// box hides it from "Continue watching" while locked.
+func TestStreamInfoSaysAdult(t *testing.T) {
+	p := newPlayerPanel(t)
+	cat := p.insert(`INSERT INTO categories (name, category_type, is_adult) VALUES ($1, 'vod', true)`, "Late "+p.tag)
+	t.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM categories WHERE id = $1`, cat) })
+	plain, late := p.channel("plain", 0, false), p.channel("late", 0, false)
+	for sql, args := range map[string][]any{
+		`UPDATE streams SET stream_type = 'vod' WHERE id = ANY($1)`:              {[]int64{plain, late}},
+		`INSERT INTO stream_categories (stream_id, category_id) VALUES ($1, $2)`: {late, cat},
+	} {
+		if _, err := p.pool.Exec(context.Background(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u := p.line("line", "pw", plain, late)
+	for id, want := range map[int64]string{plain: "0", late: "1"} {
+		var got struct {
+			Movie struct {
+				Adult string `json:"is_adult"`
+			} `json:"movie_data"`
+		}
+		p.api(u, "pw", fmt.Sprintf("&action=get_vod_info&vod_id=%d", id), &got)
+		if got.Movie.Adult != want {
+			t.Errorf("stream %d: is_adult %q, want %q", id, got.Movie.Adult, want)
+		}
+	}
+}
