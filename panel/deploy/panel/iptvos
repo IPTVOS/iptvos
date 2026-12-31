@@ -2644,7 +2644,10 @@ redact() {
     -e 's/(Bearer )[A-Za-z0-9._~+\/=-]+/\1[removed]/g' \
     -e 's/(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/\1[removed]/g' \
     -e 's#/(live|movie|series|timeshift)/[^/[:space:]]+/[^/[:space:]]+/#/\1/[user]/[pass]/#g' \
-    -e 's/([?&](t|s|token|password|pass|key)=)[^&[:space:]"]*/\1[removed]/g'
+    -e 's/([?&](t|s|token|username|password|pass|passphrase|key)=)[^&[:space:]"]*/\1[removed]/g' \
+    -e 's/("(find|replace)" *: *")[^"]*"/\1[removed]"/g' \
+    -e 's#(://)[^/@[:space:]"]*@#\1[removed]@#g' \
+    -e 's#(://[^/[:space:]"]+)/[^/[:space:]"]+/[^/[:space:]"]+/([0-9]+(\.[A-Za-z0-9]+)?([^A-Za-z0-9/]|$))#\1/[user]/[pass]/\2#g'
 }
 
 # support-bundle: logs and settings without secrets in one file to send.

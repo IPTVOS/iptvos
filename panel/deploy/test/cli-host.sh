@@ -280,6 +280,18 @@ has "$(cat /var/lib/iptvos/core/jobs/job-dev-1.log 2>&1)" "the panel may not set
 grep -qx 'UPDATE_CHANNEL=beta' /opt/iptvos/.env || bad "a job from the panel set the channel: $(grep UPDATE_CHANNEL /opt/iptvos/.env)"
 
 # the support bundle's redaction
+source_lines='{"msg":"source ended","err":"Get \"http://tv.example.com:8080/carol/wonder1/123\": dial tcp"}
+{"msg":"source ended","err":"Get \"http://tv.example.com/carol/wonder1/77.m3u8?x=1\": EOF"}
+{"err":"Get \"http://dave:open5esame@tv.example.com/feed\": EOF"} srt://tv.example.com:9000?mode=caller&passphrase=longphrase7
+{"err":"Get \"http://tv.example.com/xmltv.php?username=erin&password=guide99\": EOF"} https://api.example.com/v1/panel/status'
+source_kept() { # source_kept TEXT WHAT: the logins are gone, the rest of the line stays
+  local s
+  for s in carol wonder1 dave open5esame longphrase7 erin guide99; do hasnt "$1" "$s" "$2: a source's login"; done
+  for s in "http://tv.example.com:8080/[user]/[pass]/123" "/77.m3u8?x=1" "@tv.example.com/feed" "mode=caller" "https://api.example.com/v1/panel/status" "source ended"; do has "$1" "$s" "$2 keeps"; done
+}
+source_kept "$(bash -c 'eval "$(sed -n "/^redact() {/,/^}/p" /usr/local/bin/iptvos)"; redact' <<< "$source_lines")" redact
+source_kept "$(bash -c 'eval "$(sed -n "/^lb_redact() {/,/^}/p" /l/lbinstall.sh)"; lb_redact' <<< "$source_lines")" "redact on a load balancer"
+has "$(bash -c 'eval "$(sed -n "/^redact() {/,/^}/p" /usr/local/bin/iptvos)"; redact' <<< '{"msg":"log.sources_replaced","find":"/carol/wonder1/","replace":"/x/y/","streams":"3"}')" '"find":"[removed]","replace":"[removed]","streams":"3"' "redact: a replaced address"
 red="$(IPTVOS_LIB_ONLY=1 bash -c '. /usr/local/bin/iptvos 2>/dev/null; sed -n "/^redact() {/,/^}/p" /usr/local/bin/iptvos > /tmp/t/redact.sh; . /tmp/t/redact.sh; redact' <<'EOF'
 ADMIN_TOKEN=abc123 SECRET_KEY=s3cr3t POSTGRES_PASSWORD=pw DOMAIN=tv.example.com
 Authorization: Bearer eyJhbGciOi.payload.sig

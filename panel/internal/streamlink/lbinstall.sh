@@ -803,7 +803,9 @@ lb_bundle() {
 lb_redact() {
 	sed -E \
 		-e 's/("[A-Za-z_]*(secret|token|password|pass|key)[A-Za-z_]*" *: *")[^"]*"/\1[removed]"/gI' \
-		-e 's/([?&](t|s|token|password|pass|key)=)[^&[:space:]"]*/\1[removed]/g' \
+		-e 's/([?&](t|s|token|username|password|pass|passphrase|key)=)[^&[:space:]"]*/\1[removed]/g' \
+		-e 's#(://)[^/@[:space:]"]*@#\1[removed]@#g' \
+		-e 's#(://[^/[:space:]"]+)/[^/[:space:]"]+/[^/[:space:]"]+/([0-9]+(\.[A-Za-z0-9]+)?([^A-Za-z0-9/]|$))#\1/[user]/[pass]/\2#g' \
 		-e 's#/(live|movie|series|timeshift)/[^/[:space:]]+/[^/[:space:]]+/#/\1/[user]/[pass]/#g'
 }
 
