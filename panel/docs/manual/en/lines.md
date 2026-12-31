@@ -32,7 +32,10 @@ In the menu you find everything under **Customers & sales › Lines**.
 
 You can filter by:
 
-- status: **All**, **Active**, **Expired**, **Disabled** (with counts),
+- status: **All**, **Due for renewal**, **Active**, **Expired**, **Disabled**
+  (with counts). **Due for renewal** shows lines that end within 7 days or ended
+  in the last 7, the next one first, each with an **Extend** button; test lines
+  and disabled lines are left out,
 - type: **All types**, **Line**, **MAG**,
 - owner: **All owners**, **Owner (panel)** or a specific reseller,
 - **Search…**: username, notes, customer e-mail, MAC address.
@@ -304,7 +307,9 @@ Select lines in the list. The bar shows **Activate**, **Deactivate**, **Extend**
 **18+** and **Delete**; for the team also **Connections**, **Expiry date**,
 **Bouquets** and **Owner** (move lines to a reseller). Each action asks first and
 ends with **Apply to {n}**. With **Delete**, credits go back within the refund
-window, as with a single delete. Extending costs resellers the package credits for
+window, as with a single delete. **Extend** starts with **Each line's own
+package**: every line is renewed with the package it has now. You can also choose
+one package for all. Extending costs resellers the package credits for
 each line, plus the difference for lines that had a smaller package; the dialog
 shows the total first. If some lines could not be changed, only those stay
 selected: solve the reason and run the action again, the others are not changed

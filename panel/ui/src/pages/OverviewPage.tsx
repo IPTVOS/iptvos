@@ -125,7 +125,7 @@ function StaffOverview() {
 /** Dashboard for resellers and sub-resellers: their own lines and credits. */
 function ResellerOverview() {
   const { t, lang } = useI18n();
-  const { admin, hasSubs } = useAuth();
+  const { admin, hasSubs, canWrite } = useAuth();
   const d = useDashboard();
   const conns = useConnections();
   const plan = useMyPlan().data?.plan;
@@ -148,15 +148,17 @@ function ResellerOverview() {
           sub={s && `${s.total} ${t('admin.total')} · ${s.expired} ${t('admin.stat_expired')} · ${s.trial} ${t('admin.trial')}`} />
         <StatCard label={t('admin.stat_connections')} icon={<Activity />} accent="blue" loading={!s} to="/connections" value={s?.online ?? 0} />
         <StatCard label={hasSubs ? t('admin.nav_subresellers') : t('admin.expiring_7d')} icon={hasSubs ? <Network /> : <CalendarClock />}
-          loading={!s} to={hasSubs ? '/accounts' : '/lines'} value={hasSubs ? s?.sub_accounts ?? 0 : s?.expiring.length ?? 0} />
+          loading={!s} to={hasSubs ? '/accounts' : '/lines?filter=due'} value={hasSubs ? s?.sub_accounts ?? 0 : s?.expiring.length ?? 0} />
       </div>
       <div className="mt-5 grid gap-5 xl:grid-cols-2">
         <Card>
-          <CardHeader icon={<CalendarClock />} title={t('admin.expiring_7d')} description={t('admin.expiring_hint')} />
+          <CardHeader icon={<CalendarClock />} title={t('admin.expiring_7d')} description={t('admin.expiring_hint')}
+            actions={<Link to="/lines?filter=due" className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">{t('admin.view_all')}<ArrowRight className="size-3.5" /></Link>} />
           <DataTable rows={s?.expiring} rowKey={(e) => e.id} loading={d.isLoading}
             columns={[
               { key: 'user', header: t('admin.col_username'), cell: (e) => <span className="font-medium">{e.username}</span> },
               { key: 'exp', header: t('admin.col_expires'), align: 'right', cell: (e) => <span className="text-warning">{fmtDate(e.exp_date, lang)} · {fmtRelative(e.exp_date, lang)}</span> },
+              { key: 'extend', header: <span className="sr-only">{t('admin.actions')}</span>, align: 'right', cell: (e) => canWrite && <Link to={`/lines?filter=due&extend=${e.id}`} className="text-[13px] font-medium text-primary hover:underline">{t('admin.extend')}</Link> },
             ]}
             empty={<EmptyState icon={<CalendarClock />} title={t('admin.nothing_expiring')} />} />
         </Card>

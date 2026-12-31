@@ -136,6 +136,7 @@ type bulkIn struct {
 	Action string  `json:"action"`
 	// Parameters, depending on the action.
 	PackageID      *int    `json:"package_id"`
+	OwnPackage     bool    `json:"own_package"` // extend: each line with the package it has
 	Days           int     `json:"days"`
 	MaxConnections *int    `json:"max_connections"`
 	AdultMode      string  `json:"adult_mode"`
@@ -215,9 +216,23 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 	case "delete":
 		res = h.each(r, in.IDs, http.MethodDelete, h.deleteLine, nil)
 	case "extend":
-		res = h.each(r, in.IDs, http.MethodPost, h.extendLine, func(int64) (any, error) {
+		body := func(int64) (any, error) {
 			return map[string]any{"package_id": in.PackageID, "days": in.Days}, nil
-		})
+		}
+		if in.OwnPackage { // each line with the package it has
+			own, err := h.st.LinePackages(r.Context(), nil, in.IDs) // extendLine checks whose line it is
+			if err != nil {
+				h.fail(w, r, err)
+				return
+			}
+			body = func(id int64) (any, error) {
+				if own[id] == 0 {
+					return nil, errors.New(h.b.T(i18n.LangFrom(r.Context()), "error.line_no_package"))
+				}
+				return map[string]any{"package_id": own[id]}, nil
+			}
+		}
+		res = h.each(r, in.IDs, http.MethodPost, h.extendLine, body)
 		failed := res.Failed[:0]
 		for _, f := range res.Failed {
 			if f.code == errNeverExpires {

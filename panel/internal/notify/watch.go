@@ -181,7 +181,7 @@ func (s *Service) WatchExpiring(ctx context.Context, tz func() *time.Location, c
 				}
 				names = append(names, u.Username+" ("+u.ExpDate.In(loc).Format("02.01. 15:04")+")")
 			}
-			s.Notify(Event{Type: TypeLines, Level: LevelInfo, Key: "notify.lines_expiring", Link: "/lines",
+			s.Notify(Event{Type: TypeLines, Level: LevelInfo, Key: "notify.lines_expiring", Link: "/lines?filter=due",
 				Args:   map[string]string{"n": strconv.Itoa(len(lines)), "names": strings.Join(names, ", ")},
 				Dedupe: "lines_expiring:" + now.Format("2006-01-02"), Window: 23 * time.Hour})
 		}
@@ -216,7 +216,7 @@ func (s *Service) mailResellers(ctx context.Context, tz *time.Location, within t
 		n := strconv.Itoa(len(list))
 		body := s.b.T(lang, "mail.expiry_body", "name", a.Username, "n", n) + "\n\n" + strings.Join(list, "\n")
 		if s.publicURL != "" {
-			body += "\n\n" + s.publicURL + s.accountPath(a.Role) + "/lines"
+			body += "\n\n" + s.publicURL + s.accountPath(a.Role) + "/lines?filter=due"
 		}
 		if err := s.mail.Send(ctx, mailer.Message{Category: "expiry", To: a.Email, Subject: "[" + s.serverName() + "] " + s.b.T(lang, "mail.expiry_subject", "n", n), Text: body}); err != nil {
 			s.log.Warn("log.notify_failed", "channel", a.Email, "error", err.Error())

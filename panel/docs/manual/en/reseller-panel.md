@@ -89,7 +89,10 @@ Below are four tiles:
 | **Sub-Resellers** or **Expiring within 7 days** | If you may create sub-resellers: the number of accounts below you, a click opens the list. Otherwise: lines that expire in the next 7 days. |
 
 Below that the card **Expiring within 7 days** ("Extend these lines before your
-customers lose access.") and **Recent connections**.
+customers lose access.") and **Recent connections**. **Extend** in a row opens
+the extension of that line, **View all** the list **Due for renewal** under
+**Lines**, where you can also renew many lines at once. The daily reminder by
+e-mail links to the same list.
 
 If you have an unlimited plan (section 10) and the fee is not paid, the
 dashboard shows a note: "Your plan is not paid" or "Your lines are stopped". If

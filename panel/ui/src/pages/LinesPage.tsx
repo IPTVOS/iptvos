@@ -28,7 +28,7 @@ import {
 } from '../components/ui';
 import { bouquetHint } from '../lib/bouquets';
 
-type Filter = 'all' | 'active' | 'expired' | 'disabled';
+type Filter = 'all' | 'due' | 'active' | 'expired' | 'disabled';
 type KindFilter = 'all' | 'line' | 'mag';
 
 function lineState(u: User): { key: Filter; tone: Tone; label: string } {
@@ -40,6 +40,8 @@ function lineState(u: User): { key: Filter; tone: Tone; label: string } {
 }
 
 /** The time of day matters: ended or ends within two days. */
+/** To be renewed: not a trial, not disabled, ends within 7 days or ended in the last 7. */
+const isDue = (u: User) => !u.is_trial && !!u.exp_date && lineState(u).key !== 'disabled' && Math.abs(new Date(u.exp_date).getTime() - Date.now()) < 7 * 86_400_000;
 const endsSoon = (iso: string) => Math.abs(new Date(iso).getTime() - Date.now()) < 2 * 86_400_000;
 
 /** The server's rules: a trial changes its package on renewal, a restream line has restream packages, a ban is the team's. */
@@ -78,7 +80,7 @@ export function LinesPage() {
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = useState<Filter>(params.get('filter') === 'due' ? 'due' : 'all');
   const [kind, setKind] = useState<KindFilter>('all');
   const [owner, setOwner] = useState('all');
   const [accessId, setAccessId] = useState<number | null>(null);
@@ -97,21 +99,29 @@ export function LinesPage() {
   const editId = params.get('edit');
   const creating = params.get('new') === '1';
   const accessParam = Number(params.get('access')) || null;
+  const extendParam = Number(params.get('extend')) || null; // ?extend=5 opens the extension of a line
   useEffect(() => {
     if (editId) nav(`/lines/${editId}/edit`, { replace: true });
     else if (creating) nav(`/lines/new${params.get('kind') === 'mag' ? '?kind=mag' : ''}`, { replace: true });
     else if (accessParam) { setAccessId(accessParam); setParams({}, { replace: true }); }
   }, [editId, creating, accessParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    const u = extendParam && lines.data?.find((l) => l.id === extendParam);
+    if (!extendParam || !lines.data) return;
+    if (u && canWrite) setExtending(u);
+    setParams((p) => { p.delete('extend'); return p; }, { replace: true });
+  }, [extendParam, lines.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const counts = useMemo(() => {
-    const c = { all: 0, active: 0, expired: 0, disabled: 0, line: 0, mag: 0 };
-    for (const u of lines.data ?? []) { c.all++; c[lineState(u).key]++; c[u.kind === 'mag' ? 'mag' : 'line']++; }
+    const c = { all: 0, due: 0, active: 0, expired: 0, disabled: 0, line: 0, mag: 0 };
+    for (const u of lines.data ?? []) { c.all++; c[lineState(u).key]++; if (isDue(u)) c.due++; c[u.kind === 'mag' ? 'mag' : 'line']++; }
     return c;
   }, [lines.data]);
 
   const { selection, ids: selectedIds, clear: clearSelection, select } = useSelection();
   const rows = useMemo(() => (lines.data ?? []).filter((u) =>
-    (filter === 'all' || lineState(u).key === filter) &&
+    (filter === 'all' || (filter === 'due' ? isDue(u) : lineState(u).key === filter)) &&
     (kind === 'all' || (u.kind === 'mag' ? 'mag' : 'line') === kind) &&
     (owner === 'all' || (owner === 'none' ? u.owner_id === null : String(u.owner_id) === owner)) &&
     (contains(`${u.username} ${u.notes} ${u.admin_notes ?? ''} ${u.customer_email ?? ''} ${(u.macs ?? []).join(' ')}`, q))), [lines.data, q, filter, kind, owner]);
@@ -198,6 +208,7 @@ export function LinesPage() {
     }] : []),
     actionsColumn(t('admin.actions'), (u) => (
         <span className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          {canWrite && filter === 'due' && <Button size="sm" icon={<CalendarPlus />} onClick={() => setExtending(u)}>{t('admin.extend')}</Button>}
           {canWrite && <Link to={`/lines/${u.id}/edit`} title={t('admin.edit')} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-text-2 hover:bg-surface-2 hover:text-text"><Pencil className="size-3.5" /><span className="sr-only 2xl:not-sr-only">{t('admin.edit')}</span></Link>}
           {/* below 2xl the two buttons are icons (named for screen readers, with a tooltip): the list then fits at 1280–1440 px */}
           <Button size="sm" variant="ghost" icon={<Link2 />} title={t('admin.access_short')} onClick={() => setAccessId(u.id)}><span className="sr-only 2xl:not-sr-only">{t('admin.access_short')}</span></Button>
@@ -217,7 +228,7 @@ export function LinesPage() {
           )}
         </span>
       ),
-    'w-44'),
+    filter === 'due' ? 'w-64' : 'w-44'),
   ];
 
   const resellerOptions = (accounts.data ?? []).filter((a) => isResellerRole(a.role));
@@ -238,6 +249,7 @@ export function LinesPage() {
         <Toolbar>
           <Segmented<Filter> value={filter} onChange={setFilter} size="sm" options={[
             { value: 'all', label: t('admin.filter_all'), count: counts.all },
+            { value: 'due', label: t('admin.filter_due'), count: counts.due },
             { value: 'active', label: t('admin.status_active'), count: counts.active },
             { value: 'expired', label: t('admin.status_expired'), count: counts.expired },
             { value: 'disabled', label: t('admin.filter_disabled'), count: counts.disabled },
@@ -259,13 +271,13 @@ export function LinesPage() {
           <div className="flex-1" />
           <SearchInput value={q} onChange={setQ} placeholder={t('admin.search')} />
         </Toolbar>
-        <DataTable
+        <DataTable key={filter === 'due' ? 'due' : 'all'}
           selection={canWrite ? selection : undefined}
           rows={lines.data ? rows : undefined}
           columns={columns}
           rowKey={(u) => u.id}
           loading={lines.isLoading}
-          defaultSort={{ key: 'username', dir: 'asc' }}
+          defaultSort={{ key: filter === 'due' ? 'expires' : 'username', dir: 'asc' }}
           onRowClick={(u) => setAccessId(u.id)}
           empty={
             q || filter !== 'all' || kind !== 'all' || owner !== 'all'

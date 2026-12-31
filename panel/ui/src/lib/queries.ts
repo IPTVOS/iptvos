@@ -487,11 +487,13 @@ export function useChangePackage() {
 }
 
 /** What extending lines with a package, or changing their package, costs now: the numbers the action itself charges. */
-export type LineQuote = { lines: number; never_expires: number; credits: number; upgrade: number; upgraded: number; free: boolean };
+/** packageId for extending each line with the package it has. */
+export const OWN_PACKAGE = -1;
+export type LineQuote = { lines: number; no_package: number; never_expires: number; credits: number; upgrade: number; upgraded: number; free: boolean };
 export const useLineQuote = (ids: number[], action: 'extend' | 'package', packageId: number, enabled = true) =>
   useQuery({
-    queryKey: ['line-quote', action, packageId, ids], enabled: enabled && packageId > 0 && ids.length > 0, gcTime: 0, retry: false,
-    queryFn: () => api<LineQuote>('POST', '/api/admin/lines/quote', { ids, action, package_id: packageId }),
+    queryKey: ['line-quote', action, packageId, ids], enabled: enabled && packageId !== 0 && ids.length > 0, gcTime: 0, retry: false,
+    queryFn: () => api<LineQuote>('POST', '/api/admin/lines/quote', { ids, action, ...(packageId === OWN_PACKAGE ? { own_package: true } : { package_id: packageId }) }),
   });
 
 export function useAccount() {

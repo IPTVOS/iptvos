@@ -32,7 +32,11 @@ Im Menü findest du alles unter **Kunden & Verkauf › Lines**.
 
 Filtern kannst du nach:
 
-- Status: **Alle**, **Aktiv**, **Abgelaufen**, **Deaktiviert** (mit Anzahl),
+- Status: **Alle**, **Zur Verlängerung**, **Aktiv**, **Abgelaufen**,
+  **Deaktiviert** (mit Anzahl). **Zur Verlängerung** zeigt Lines, die in den
+  nächsten 7 Tagen ablaufen oder in den letzten 7 abgelaufen sind, die nächste
+  zuerst und jede mit der Schaltfläche **Verlängern**; Testlines und
+  deaktivierte Lines fehlen dort,
 - Typ: **Alle Typen**, **Line**, **MAG**,
 - Besitzer: **Alle Besitzer**, **Inhaber (Panel)** oder ein bestimmter Reseller,
 - **Suchen…**: Benutzername, Notizen, E-Mail des Kunden, MAC-Adresse.
@@ -313,7 +317,9 @@ Markiere Lines in der Liste. In der Leiste erscheinen **Aktivieren**,
 **Verbindungen**, **Ablaufdatum**, **Bouquets** und **Besitzer** (Lines zu einem
 Reseller verschieben). Jede Aktion fragt nach und endet mit **Auf {n} anwenden**.
 Beim **Löschen** gehen Credits wie beim einzelnen Löschen innerhalb der
-Erstattungsfrist zurück.
+Erstattungsfrist zurück. **Verlängern** beginnt mit **Eigenes Paket jeder
+Line**: Jede Line wird mit ihrem jetzigen Paket verlängert. Du kannst auch ein
+Paket für alle wählen.
 Verlängern kostet Reseller dabei die Credits des Pakets für jede Line, dazu die
 Differenz für Lines, die ein kleineres Paket hatten; der Dialog zeigt vorher die
 Summe. Konnten einige Lines nicht geändert werden, bleiben nur diese ausgewählt:

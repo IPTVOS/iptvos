@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MonitorSmartphone } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { BULK_SYNC_MAX, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
+import { BULK_SYNC_MAX, OWN_PACKAGE, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
 import { BulkJobModal, UnclearNote } from './BulkJob';
 import { api, noAnswer } from '../lib/api';
 import { startText } from './StartReasons';
@@ -462,18 +462,19 @@ function ProviderBody({ set, providers }: { set: (v: Record<string, unknown>) =>
 function ExtendBody({ set, ids, onBlocked, packages }: { set: (v: Record<string, unknown>) => void; ids: number[]; onBlocked: (v: boolean) => void; packages: Package[] }) {
   const { t } = useI18n();
   const { isStaff: staff, admin } = useAuth();
-  const [pkg, setPkg] = useState(packages[0]?.id ?? 0);
+  const [pkg, setPkg] = useState(OWN_PACKAGE);
   const [days, setDays] = useState(30);
-  const apply = (p: number, d: number) => set(p ? { package_id: p } : { days: d });
+  const apply = (p: number, d: number) => set(p === OWN_PACKAGE ? { own_package: true } : p ? { package_id: p } : { days: d });
   apply(pkg, days);
   const quote = useLineQuote(ids, 'extend', pkg);
-  const ready = pkg === 0 ? staff : quoteReady(quote, admin?.credits ?? 0);
+  const ready = pkg === 0 ? staff : quoteReady(quote, admin?.credits ?? 0) && (quote.data?.lines ?? 0) > 0;
   useEffect(() => { onBlocked(!ready); }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   if (packages.length === 0 && !staff) return <Alert tone="warning">{t('admin.no_packages')}</Alert>;
   return (
     <>
-      <Field label={t('admin.package')} hint={t(pkg === 0 ? 'admin.bulk_extend_days_hint' : staff ? 'admin.extend_package_staff' : 'admin.bulk_extend_hint')}>
+      <Field label={t('admin.package')} hint={t(pkg === OWN_PACKAGE ? 'admin.bulk_extend_own_hint' : pkg === 0 ? 'admin.bulk_extend_days_hint' : staff ? 'admin.extend_package_staff' : 'admin.bulk_extend_hint')}>
         {(id) => <Select id={id} value={pkg} onChange={(e) => { setPkg(Number(e.target.value)); apply(Number(e.target.value), days); }}>
+          <option value={OWN_PACKAGE}>{t('admin.bulk_extend_own')}</option>
           {staff && <option value={0}>{t('admin.bulk_extend_days')}</option>}
           {packages.map((p) => <option key={p.id} value={p.id}>{packageLabel(p, t)}</option>)}
         </Select>}

@@ -91,7 +91,10 @@ Darunter vier Kacheln:
 | **Sub-Reseller** bzw. **Läuft in 7 Tagen ab** | Darfst du Sub-Reseller anlegen: die Zahl der Konten unter dir, ein Klick öffnet die Liste. Sonst: Lines, die in den nächsten 7 Tagen ablaufen. |
 
 Darunter die Karte **Läuft in 7 Tagen ab** („Verlängere diese Lines, bevor
-deine Kunden den Zugang verlieren.“) und **Letzte Verbindungen**.
+deine Kunden den Zugang verlieren.“) und **Letzte Verbindungen**. **Verlängern**
+in einer Zeile öffnet die Verlängerung dieser Line, **Alle anzeigen** die Liste
+**Zur Verlängerung** unter **Lines**. Dort kannst du auch viele Lines auf einmal
+verlängern. Die tägliche Erinnerung per E-Mail führt zur selben Liste.
 
 Hast du einen Unlimited-Plan (Abschnitt 10) und die Gebühr ist nicht bezahlt,
 zeigt das Dashboard einen Hinweis: „Dein Plan ist nicht bezahlt“ oder „Deine
