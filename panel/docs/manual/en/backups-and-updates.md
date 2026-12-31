@@ -83,8 +83,13 @@ In the same card:
 Click **Save**. Backups you made with **Back up now** are not counted and stay
 until you delete them.
 
-The time zone is the one under **Settings › General**. When an automatic backup
-fails, the panel tries again after 15 minutes as long as the hour lasts. While
+The time zone is the one under **Settings › General**. After you change the
+schedule or the time, the first backup runs at the next chosen time. If the panel
+was not running then, it makes the backup as soon as it runs again. If the clock
+change skips the hour, the backup runs right after it.
+
+When an automatic backup fails, the panel tries again every 15 minutes in the
+first hour and then once an hour. While
 the last backup is a failed one, the **Dashboard** shows it with the reason, and
 the channels under **Settings › Notifications** that get server problems are
 told, also when it works again.

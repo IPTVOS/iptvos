@@ -86,9 +86,13 @@ In derselben Karte:
 Klicke auf **Speichern**. Backups, die du mit **Jetzt sichern** angelegt hast,
 zählen nicht mit und bleiben, bis du sie löschst.
 
-Es gilt die Zeitzone unter **Einstellungen › Allgemein**. Schlägt ein automatisches
-Backup fehl, versucht das Panel es nach 15 Minuten erneut, solange die Stunde
-dauert. Solange das letzte Backup ein fehlgeschlagenes ist, zeigt das **Dashboard**
+Es gilt die Zeitzone unter **Einstellungen › Allgemein**. Nachdem du den Zeitplan
+oder die Uhrzeit geändert hast, läuft das erste Backup zur nächsten gewählten Zeit.
+Lief das Panel dann nicht, macht es das Backup, sobald es wieder läuft. Fällt die
+Stunde durch die Zeitumstellung aus, läuft das Backup gleich danach.
+
+Schlägt ein automatisches Backup fehl, versucht das Panel es in der ersten Stunde
+alle 15 Minuten und danach einmal pro Stunde erneut. Solange das letzte Backup ein fehlgeschlagenes ist, zeigt das **Dashboard**
 es mit dem Grund, und die Kanäle unter **Einstellungen › Benachrichtigungen**, die
 Serverprobleme bekommen, werden informiert, auch wenn es wieder klappt.
 
