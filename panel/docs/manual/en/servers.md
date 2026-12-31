@@ -314,7 +314,13 @@ SSH? Use the install command" in the window:
 1. Enter **IP address or host name** and **Name (optional)**.
 2. **Make the command**.
 3. Copy the **Enrollment command** with **Copy** and run it as root on the
-   server. The IPTV OS agent must already be installed there.
+   server. It installs the stream agent in the panel's version, connects the
+   server to the panel and starts it. The server must reach the panel's port
+   **8444**.
+
+If the command begins with `iptv-agent enroll`, the panel has no release files
+for load balancers. This command only connects a server on which the agent is
+already installed.
 
 The code in it works only once and expires after 24 hours. It is not shown
 again; a new one is **Install command…** on the server's row. The panel does

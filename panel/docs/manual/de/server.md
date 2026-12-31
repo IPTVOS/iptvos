@@ -329,7 +329,13 @@ nicht erreichbar? Den Installationsbefehl verwenden“:
 1. **IP-Adresse oder Hostname** und **Name (optional)** eintragen.
 2. **Befehl erzeugen**.
 3. Den **Registrierungsbefehl** mit **Kopieren** kopieren und als root auf dem
-   Server ausführen. Der IPTV-OS-Agent muss dort schon installiert sein.
+   Server ausführen. Er installiert den Stream-Agenten in der Version des
+   Panels, verbindet den Server mit dem Panel und startet ihn. Der Server muss
+   den Port **8444** des Panels erreichen.
+
+Beginnt der Befehl mit `iptv-agent enroll`, hat das Panel keine Release-Dateien
+für Load Balancer. Dieser Befehl verbindet nur einen Server, auf dem der Agent
+schon installiert ist.
 
 Der Code darin gilt nur einmal und läuft nach 24 Stunden ab. Er wird nicht noch
 einmal angezeigt; einen neuen holst du mit **Installationsbefehl…** in der
