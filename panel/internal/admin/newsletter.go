@@ -244,11 +244,11 @@ func (h *Handler) readNewsletter(w http.ResponseWriter, r *http.Request) (store.
 		out.Audience = "all"
 	}
 	switch {
-	case out.Subject == "" || len(out.Subject) > 200 || strings.ContainsAny(out.Subject, "\r\n"):
+	case out.Subject == "" || utf8.RuneCountInString(out.Subject) > 200 || strings.ContainsAny(out.Subject, "\r\n"):
 		h.badRequest(w, r, "a subject of at most 200 characters is needed")
 	case out.Body == "" || len(out.Body) > 300_000:
 		h.badRequest(w, r, "a text is needed (at most 300 KB)")
-	case len(out.Preheader) > 200:
+	case utf8.RuneCountInString(out.Preheader) > 200:
 		h.badRequest(w, r, "the preheader: at most 200 characters")
 	case out.Lang != "" && h.b.Match(out.Lang) != out.Lang:
 		h.badRequest(w, r, "unsupported language")
@@ -334,7 +334,17 @@ func (h *Handler) newsMessage(n *store.Newsletter, rc store.NewsRecipient, base,
 			if para = strings.TrimSpace(para); para == "" {
 				continue
 			}
-			esc := newsLinkRe.ReplaceAllStringFunc(html.EscapeString(para), func(u string) string { return `<a href="` + u + `" style="color:#2563eb">` + u + `</a>` })
+			esc := newsLinkRe.ReplaceAllStringFunc(html.EscapeString(para), func(u string) string {
+				link := u
+				for _, end := range []string{"&#34;", "&#39;", "&gt;"} { // the text is escaped already
+					link, _, _ = strings.Cut(link, end)
+				}
+				link = strings.TrimRight(link, ".,:!?)") // the sentence's, not the address's
+				if strings.Contains(link, "(") && strings.HasPrefix(u[len(link):], ")") {
+					link += ")"
+				}
+				return `<a href="` + link + `" style="color:#2563eb">` + link + `</a>` + u[len(link):]
+			})
 			fmt.Fprintf(&b, `<p style="margin:0 0 14px;font-size:15px;line-height:1.6">%s</p>`, strings.ReplaceAll(esc, "\n", "<br>"))
 		}
 		bodyHTML, text = b.String(), n.Body
@@ -484,6 +494,7 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 	}
 	gap := time.Second
 	fails := 0
+	var last error
 	for _, rc := range rcs {
 		if ctx.Err() != nil {
 			return
@@ -510,6 +521,7 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 			if _, bad := mail.ParseAddress(rc.Email); bad != nil {
 				continue
 			}
+			last = err
 			if fails++; fails >= 5 {
 				_ = h.st.PauseNewsletter(ctx, n.ID, "e-mail errors: "+err.Error())
 				return
@@ -521,5 +533,8 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 			return
 		case <-time.After(gap*7/10 + time.Duration(rand.Int64N(int64(gap)*6/10+1))):
 		}
+	}
+	if n.Sent == 0 && fails == len(rcs) { // not one got it: the mail server, not the few addresses
+		_ = h.st.PauseNewsletter(ctx, n.ID, "e-mail errors: "+last.Error())
 	}
 }

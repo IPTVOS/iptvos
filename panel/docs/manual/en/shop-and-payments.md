@@ -657,8 +657,9 @@ customers get it first.
 The panel sends through your own mail server, with no monthly limit, about 30
 e-mails a minute.
 
-A newsletter pauses by itself after five e-mail errors in a row. While it is
-sending you can **Pause** and **Resume** it. The report shows **Sent**,
+A newsletter pauses by itself after five e-mail errors in a row, or when not one
+of its first e-mails goes out. While it is sending you can **Pause** and
+**Resume** it; **Resume** also tries those again that failed. The report shows **Sent**,
 **Not sent**, **Opened**,
 **Clicked** and **Unsubscribed**. **Use as a new one** copies it into a new
 draft.

@@ -684,8 +684,10 @@ lange nicht angemeldet haben. Die aktivsten Kunden bekommen ihn zuerst.
 Das Panel verschickt über deinen eigenen Mailserver, ohne Monatslimit, etwa 30
 E-Mails pro Minute.
 
-Ein Newsletter hält nach fünf E-Mail-Fehlern in Folge von selbst an. Während
-des Versands kannst du ihn **Anhalten** und **Fortsetzen**. Der Bericht zeigt
+Ein Newsletter hält nach fünf E-Mail-Fehlern in Folge von selbst an, ebenso wenn
+keine einzige der ersten E-Mails hinausgeht. Während des Versands kannst du ihn
+**Anhalten** und **Fortsetzen**; **Fortsetzen** versucht auch die
+fehlgeschlagenen noch einmal. Der Bericht zeigt
 **Gesendet**, **Nicht gesendet**, **Geöffnet**, **Geklickt** und **Abgemeldet**.
 **Als neuen verwenden** kopiert ihn in einen neuen Entwurf.
 

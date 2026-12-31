@@ -198,9 +198,12 @@ func (s *Store) DeleteNewsletter(ctx context.Context, id int64) error {
 	return s.exec1(ctx, `DELETE FROM newsletters WHERE id = $1 AND state IN ('draft', 'scheduled')`, id)
 }
 
-// StartNewsletter: a draft (or a paused one) goes out, its links to base.
+// StartNewsletter: a draft (or a paused one) goes out, its links to base. A
+// paused one tries those it could not reach again: the mail server was down.
 func (s *Store) StartNewsletter(ctx context.Context, id int64, base string) error {
-	return s.exec1(ctx, `UPDATE newsletters SET state = 'sending', pause_reason = '', next_try_at = NULL,
+	return s.exec1(ctx, `WITH again AS (DELETE FROM newsletter_sends WHERE newsletter_id = $1 AND state = 'failed'
+			AND EXISTS (SELECT 1 FROM newsletters WHERE id = $1 AND state = 'paused'))
+		UPDATE newsletters SET state = 'sending', pause_reason = '', next_try_at = NULL, failed_count = 0,
 		base_url = CASE WHEN $2 = '' THEN base_url ELSE $2 END, started_at = COALESCE(started_at, now())
 		WHERE id = $1 AND state IN ('draft', 'paused', 'scheduled')`, id, base)
 }
