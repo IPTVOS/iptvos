@@ -518,7 +518,7 @@ Der API-Key wurde widerrufen, oder das Passwort des Kontos wurde über einen Lin
 aus einer E-Mail neu gesetzt. Leg unter **Mein Konto › API-Keys** einen neuen Key
 an.
 
-**Ein Betrachter bekommt beim Audit-Log „Deine Rolle erlaubt diese Aktion
+**Ein Betrachter bekommt beim Audit-Log „Ihre Rolle erlaubt diese Aktion
 nicht.“**
 Das Audit-Log ist für Betrachter gesperrt, auch wenn der Menüpunkt erscheint. Gib
 dem Konto die Rolle **Mitarbeiter** mit der Berechtigung **Audit-Log**.

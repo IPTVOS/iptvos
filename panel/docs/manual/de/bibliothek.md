@@ -228,7 +228,7 @@ freien Platz jedes Heimservers. Hinweise erscheinen, wenn etwas fehlt, z. B.:
   Server mit mehr Platz.“
 - „Auf {server} fehlt FFmpeg, daher warten seine Importe. Ein Agent-Update
   installiert es.“
-- „Noch keine Bibliothek mit der Quelle „URLs“. Legen Sie unter Bibliotheken
+- „Noch keine Bibliothek mit der Quelle „URLs“. Leg unter Bibliotheken
   eine an: Die Titel kommen dorthin.“
 
 #### Eine Datei importieren
@@ -296,7 +296,7 @@ Das Menü **Dateiaktionen**:
 
 #### Auf einen anderen Server verschieben
 
-„Nutzen Sie das, wenn der Server der Datei endgültig weg ist oder sie nicht mehr
+„Nutze das, wenn der Server der Datei endgültig weg ist oder sie nicht mehr
 behalten soll.“
 
 1. **Dateiaktionen › Auf einen anderen Server verschieben…**

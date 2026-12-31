@@ -49,6 +49,7 @@ More than fifty repairs, and three new things: a second place for your backups, 
 - **Settings:** the name of the portal may have 60 letters in every script.
 - **Forms stay open** when a background reload fails, an order you have not saved stays when the list reloads, and pressing Ctrl+S twice no longer creates a channel twice.
 - **Newsletter:** an error of the test e-mail is shown.
+- **German texts** address the team as "du" and customers as "Sie" throughout.
 - **Keyboard:** Escape closes an open list, not the dialog around it.
 
 ## [2.0.4] - 2026-12-31

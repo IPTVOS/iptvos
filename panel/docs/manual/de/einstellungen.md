@@ -740,7 +740,7 @@ speichert die Datei als `iptvos-settings-<datum>.json`.
 
 ### 14.2 Einstellungen importieren
 
-„Eine exportierte Datei wählen: Sie sehen, was sich ändern würde, und wählen,
+„Eine exportierte Datei wählen: Du siehst, was sich ändern würde, und wählst,
 was übernommen wird.“
 
 1. **Datei wählen** klicken und eine exportierte Datei wählen.

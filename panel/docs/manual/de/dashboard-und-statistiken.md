@@ -110,7 +110,7 @@ den Meldungen der Stream-Server:
 | **Provider** | Zahl der Provider | „{used} / {max} Verbindungen belegt“; ∞, wenn ein aktiver Provider kein Limit hat |
 
 Unter den ersten Kacheln steht die Tabelle **Server**: „Live-Werte aus der
-letzten Meldung jedes Servers. Öffnen Sie einen, um zu sehen, was darauf
+letzten Meldung jedes Servers. Öffne einen, um zu sehen, was darauf
 läuft.“ Spalten: **Name**, **Status** (mit **Älterer Agent**, wenn er
 aktualisiert werden sollte), **Zuschauer**, **Eingang**, **Ausgang**,
 **Festplatte** und **Agent**. Ein Klick öffnet die Seite des Servers. Server,

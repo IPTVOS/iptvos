@@ -116,7 +116,7 @@ Abschnitt 5.7). Derselbe Knopf steht in der Aktionsleiste von **Live-Streams**.
    einen Server unter einen anderen oder nimmst sein Menü **…**. Bei
    **Hinzufügen** stehen die angehakten Server oben in ihrer Reihenfolge
    (ziehen oder Menü **…**); bei **Entfernen** hakst du nur an.
-3. **Auf {n} anwenden**. Ist kein Server angehakt, steht dort „Haken Sie
+3. **Auf {n} anwenden**. Ist kein Server angehakt, steht dort „Hake
    mindestens einen Server an.“
 
 | Ändern | Wirkung |

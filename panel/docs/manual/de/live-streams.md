@@ -467,7 +467,7 @@ jeder Server darunter holt von dem Server, unter dem er hängt.“ Eigene
 Oben in der Karte wählst du **Ein Quellserver** (Vorgabe: „Eine Verbindung zum
 Anbieter; die anderen Server holen vom Quellserver.“) oder **Mehrere
 Quellserver** („Jeder Server mit Zuschauern verbindet sich selbst mit dem
-Anbieter: Prüfen Sie das Verbindungslimit des Anbieters.“).
+Anbieter: Prüfe das Verbindungslimit des Anbieters.“).
 
 Darunter stehen die angehakten Server als Baum:
 

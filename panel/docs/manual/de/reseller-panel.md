@@ -194,7 +194,7 @@ Nur mit der Berechtigung **Sub-Reseller anlegen**:
 2. **Gruppe**: eine der Gruppen, in denen du Sub-Reseller anlegen darfst
    (Berechtigung **Gruppen der Sub-Reseller**), hier **Subreseller**. Gibt es
    nur eine, ist sie vorgewählt. Gibt es keine: „Es gibt keine Gruppe, in der
-   Sie Konten anlegen dürfen.“
+   du Konten anlegen darfst.“
 3. **Benutzername**: `kanalwerk-ost`. Das Konto kann ihn später unter
    **Mein Konto** ändern.
 4. **Zugriff**: **Einladung senden** (E-Mail mit Link, 72 h gültig) oder

@@ -170,7 +170,7 @@ Unter der Tabelle führt ein Link zu den **Reseller-Gruppen**.
 1. **Neuer Reseller**.
 2. **Übergeordnetes Konto**: **Keines (oberste Ebene)**. „Der Reseller, zu dem
    es gehört und von dem es seine Credits bekommt. Keines: Es arbeitet direkt
-   mit Ihnen.“
+   mit dir.“
 3. **Gruppe**: **Master Reseller**. „Die Gruppe gibt dem Konto seine
    Berechtigungen. Sie gehen nie über die des übergeordneten Kontos hinaus.“
 4. **Benutzername**: `muster-media`. Damit meldet sich das Konto an; es

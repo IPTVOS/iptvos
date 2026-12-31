@@ -129,10 +129,10 @@ Key selbst bleibt gleich. Mehr zu den Vorlagen in
 
 ### Herunterladen und entpacken
 
-Auf der Karte **API-Keys** steht im Abschnitt **WHMCS-Modul**: „Sie rechnen
-schon mit WHMCS ab? Entpacken Sie dieses Zip in den WHMCS-Ordner und legen Sie
+Auf der Karte **API-Keys** steht im Abschnitt **WHMCS-Modul**: „Rechnest du
+schon mit WHMCS ab? Entpacke dieses Zip in den WHMCS-Ordner und leg
 das Panel als Server an, mit einem Schlüssel der Vorlage „WHMCS /
-Provisioning“. WHMCS legt Ihre Lines dann selbst an, sperrt, verlängert und
+Provisioning“. WHMCS legt deine Lines dann selbst an, sperrt, verlängert und
 löscht sie. Diese Version passt zu diesem Panel.“ Klick **Herunterladen**.
 Neben dem Button stehen Dateiname, Version, Größe und die SHA-256-Prüfsumme
 (ein Klick kopiert sie). Ohne Modul steht dort: „Dieser Build des Panels
@@ -447,10 +447,10 @@ bezahlten Paket verlängert.
 
 Damit WHMCS-Bestellungen nicht plötzlich fehlschlagen, stell eine Warnung ein.
 Reseller finden sie unter **Mein Konto › API-Keys** bei **Warnung bei wenig
-Credits**: „Wenn eine Line, die Sie anlegen, verlängern oder in ein anderes
-Paket verschieben – im Panel oder über die API –, Ihr Guthaben unter diese Zahl
-bringt, bekommen Sie eine E-Mail und den Webhook credits.low, damit
-Bestellungen Ihres Abrechnungssystems nicht plötzlich fehlschlagen. 0 = aus.“
+Credits**: „Wenn eine Line, die du anlegst, verlängerst oder in ein anderes
+Paket verschiebst – im Panel oder über die API –, dein Guthaben unter diese Zahl
+bringt, bekommst du eine E-Mail und den Webhook credits.low, damit
+Bestellungen deines Abrechnungssystems nicht plötzlich fehlschlagen. 0 = aus.“
 
 Im Beispiel setzt du **Warnen unter** auf `50` Credits und klickst
 **Speichern**. Bestellungen in deinen Shops lösen die Warnung nicht aus.
