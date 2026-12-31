@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.0.3] - 2026-12-31
+
 ### Fixed
 - **HTTPS for domains added in the panel, also when it was installed without a domain.** Settings › Domains promised a certificate on the first visit, but the web server only asked for one when the panel had a domain of its own (`iptvos domain`). Domains of resellers and storefronts get theirs too.
 - **Cloudflare token with an IP filter.** The panel stored a token that Cloudflare refuses from this server and showed "Connected" with 0 zones. It now tries again over IPv4 when IPv6 is refused, stores only a token that can read zones, and names the address to allow.
