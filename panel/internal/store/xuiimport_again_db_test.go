@@ -109,3 +109,51 @@ func TestImportXUISeriesMoved(t *testing.T) {
 		t.Fatalf("%d series, %d episodes in the one that was moved; want 1 and 2", titles, episodes)
 	}
 }
+
+// TestImportXUIBouquetEdited: a channel and a category the operator took out of
+// an imported bouquet stay out at a later run, what is new in XUI comes in.
+func TestImportXUIBouquetEdited(t *testing.T) {
+	const source = "xui.one:bouquet"
+	s, ctx := xuiTestStore(t, source)
+	ch := func(id int64, n string) XUIChannel {
+		return XUIChannel{XUIID: id, Name: "Bouquet " + n, Sources: []string{"https://up.example.com/bouquet/" + n + ".ts"}}
+	}
+	movie := func(id int64, n string, cat int) XUITitle {
+		return XUITitle{XUIID: id, Categories: []int{cat}, Title: RemoteTitle{Title: "Bouquet Film " + n, URL: "https://up.example.com/bouquet/" + n + ".mp4"}}
+	}
+	c := XUICatalog{Source: source, Sections: []string{"live", "movies"},
+		Categories: []XUICategory{{XUIID: 1, Name: "XUI Edited A", Type: "vod"}, {XUIID: 2, Name: "XUI Edited B", Type: "vod"}},
+		Channels:   []XUIChannel{ch(922001, "a"), ch(922002, "b"), ch(922003, "c")},
+		Movies:     []XUITitle{movie(922011, "a", 1), movie(922012, "b", 2)},
+		Bouquets:   []XUIBouquet{{XUIID: 1, Name: "XUI Edited", Channels: []int64{922001, 922002}, Movies: []int64{922011}}}}
+	if _, err := s.ImportXUICatalog(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.XUIMapped(ctx, XUIKindBouquet, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveBouquet(ctx, int(id), nil, []int64{922001}, []int{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// a run of the lines alone in between changes nothing
+	if _, err := s.ImportXUICatalog(ctx, XUICatalog{Source: source, Sections: []string{"lines"}, Bouquets: []XUIBouquet{{XUIID: 1, Name: "XUI Edited"}}}); err != nil {
+		t.Fatal(err)
+	}
+	c.Bouquets[0].Channels = append(c.Bouquets[0].Channels, 922003)
+	c.Bouquets[0].Movies = append(c.Bouquets[0].Movies, 922012)
+	if _, err := s.ImportXUICatalog(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.GetBouquet(ctx, int(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(b.StreamIDs, []int64{922001, 922003}) || len(b.CategoryIDs) != 1 {
+		t.Fatalf("channels %v, categories %v", b.StreamIDs, b.CategoryIDs)
+	}
+	var cat string
+	if err := s.pool.QueryRow(ctx, `SELECT name FROM categories WHERE id = $1`, b.CategoryIDs[0]).Scan(&cat); err != nil || cat != "XUI Edited B" {
+		t.Fatalf("category %q %v", cat, err)
+	}
+}

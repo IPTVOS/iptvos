@@ -226,7 +226,7 @@ func (s *Store) ImportXUICatalog(ctx context.Context, c XUICatalog) (*XUICatalog
 	}
 	defer tx.Rollback(ctx)
 	res := &XUICatalogResult{DryRun: c.DryRun, Counts: map[string]map[string]int{}, Items: []XUIReportItem{}}
-	w := &xuiWriter{tx: tx, c: &c, res: res, mapped: map[string]map[int64]int64{}, titleCat: map[string]map[int64]int64{}, state: map[string]map[int64][]byte{}}
+	w := &xuiWriter{tx: tx, c: &c, res: res, mapped: map[string]map[int64]int64{}, titleCat: map[string]map[int64]int64{}, state: map[string]map[int64][]byte{}, fresh: map[int64]bool{}}
 	if err := w.run(ctx); err != nil {
 		return nil, err
 	}
@@ -246,11 +246,12 @@ type xuiWriter struct {
 	res    *XUICatalogResult
 	id     int                        // xui_imports row (0 in a dry run)
 	mapped map[string]map[int64]int64 // kind → XUI id → local id, of rows that still exist
+	fresh  map[int64]bool             // XUI ids of the channels this run mapped
 	// titleCat: kind (movie, series) → XUI id → the local category of the title
 	titleCat map[string]map[int64]int64
 	grants   []Booking        // resellers' credits, booked last
 	toggles  []resellerToggle // resellers XUI enabled or disabled, written last
-	// state: kind (line, reseller) → XUI id → the XUI values the last run saw
+	// state: kind (line, reseller, bouquet) → XUI id → the XUI values the last run saw
 	// (xui_import_map.state): a later run changes only what XUI changed since.
 	state map[string]map[int64][]byte
 }
@@ -299,7 +300,7 @@ func (w *xuiWriter) run(ctx context.Context) error {
 // loadMap reads what earlier runs imported from this source and still exists.
 func (w *xuiWriter) loadMap(ctx context.Context) error {
 	rows, err := w.tx.Query(ctx, `
-		SELECT m.kind, m.xui_id, m.local_id, CASE WHEN m.kind IN ('line', 'reseller') THEN m.state END FROM xui_import_map m
+		SELECT m.kind, m.xui_id, m.local_id, CASE WHEN m.kind IN ('line', 'reseller', 'bouquet') THEN m.state END FROM xui_import_map m
 		 WHERE m.source = $1 AND CASE m.kind
 			WHEN 'category' THEN EXISTS (SELECT 1 FROM categories WHERE id = m.local_id)
 			WHEN 'provider' THEN EXISTS (SELECT 1 FROM providers WHERE id = m.local_id)
@@ -354,6 +355,9 @@ func (w *xuiWriter) local(kind string, xid int64) (int64, bool) {
 func (w *xuiWriter) keep(ctx context.Context, kind string, xids, lids []int64) error {
 	for i := range xids {
 		w.remember(kind, xids[i], lids[i])
+		if kind == XUIKindStream {
+			w.fresh[xids[i]] = true
+		}
 	}
 	if len(xids) == 0 {
 		return nil
@@ -790,7 +794,8 @@ func (w *xuiWriter) bouquets(ctx context.Context) error {
 	rows.Close()
 	bqs := append([]XUIBouquet(nil), w.c.Bouquets...)
 	sort.SliceStable(bqs, func(i, j int) bool { return bqs[i].Order < bqs[j].Order })
-	var xids, lids []int64
+	var xids, lids, seen []int64
+	var states []string
 	for _, b := range bqs {
 		id, already := w.local(XUIKindBouquet, int64(b.XUIID))
 		switch {
@@ -811,11 +816,23 @@ func (w *xuiWriter) bouquets(ctx context.Context) error {
 		if !already {
 			xids, lids = append(xids, int64(b.XUIID)), append(lids, id)
 		}
+		// what an earlier run put into it and the operator took out stays out
+		st := xuiBouquetState{Channels: []int64{}, Categories: []int64{}}
+		if raw := w.state[XUIKindBouquet][int64(b.XUIID)]; raw != nil {
+			_ = json.Unmarshal(raw, &st)
+		}
+		had, hadCat := int64Set(st.Channels), int64Set(st.Categories)
 		// channels of this import (and of earlier runs) that are not in it yet
 		var streams []int64
 		for _, x := range b.Channels {
-			if lid, ok := w.local(XUIKindStream, x); ok {
-				streams = append(streams, lid)
+			lid, ok := w.local(XUIKindStream, x)
+			if !ok || had[x] && !w.fresh[x] {
+				continue
+			}
+			streams = append(streams, lid)
+			if !had[x] {
+				had[x] = true
+				st.Channels = append(st.Channels, x)
 			}
 		}
 		if len(streams) > 0 {
@@ -837,11 +854,14 @@ func (w *xuiWriter) bouquets(ctx context.Context) error {
 				if _, ok := w.local(set.kind, x); !ok {
 					continue
 				}
-				if c, ok := w.titleCat[set.kind][x]; ok {
-					cats = append(cats, c)
+				if c, ok := w.titleCat[set.kind][x]; ok && !hadCat[c] {
+					hadCat[c] = true
+					cats, st.Categories = append(cats, c), append(st.Categories, c)
 				}
 			}
 		}
+		state, _ := json.Marshal(st)
+		seen, states = append(seen, int64(b.XUIID)), append(states, string(state))
 		if len(cats) > 0 {
 			tag, err := w.tx.Exec(ctx, `
 				INSERT INTO bouquet_categories (bouquet_id, category_id)
@@ -852,7 +872,25 @@ func (w *xuiWriter) bouquets(ctx context.Context) error {
 			w.res.add(sec, "title_categories", int(tag.RowsAffected()))
 		}
 	}
-	return w.keep(ctx, XUIKindBouquet, xids, lids)
+	if err := w.keep(ctx, XUIKindBouquet, xids, lids); err != nil {
+		return err
+	}
+	return w.keepState(ctx, XUIKindBouquet, seen, states)
+}
+
+// xuiBouquetState: what the imports have put into a bouquet so far. A later
+// run adds what is new; without a state (kept since 2.0.5) it adds everything.
+type xuiBouquetState struct {
+	Channels   []int64 `json:"channels"`   // XUI ids
+	Categories []int64 `json:"categories"` // ids here, of the titles
+}
+
+func int64Set(ids []int64) map[int64]bool {
+	out := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out
 }
 
 // String is the tree as one line: "B <- source; C <- B" in priority order.
