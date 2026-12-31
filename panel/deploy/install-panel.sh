@@ -586,7 +586,8 @@ set_env UPDATE_CHANNEL "$CHANNEL"
 # the stream engine's address without a domain (with one it is the domain's, unless --ip says otherwise)
 # (on an installed panel `iptvos engine on` sets it below: the panel restarts for it)
 [ -z "$IP$AUTO_HOST" ] || [ "$FRESH" = 0 ] || set_env ENGINE_LINK_HOST "${IP:-$AUTO_HOST}"
-if [ -n "$DOMAIN" ]; then
+# (the same for the domain: `iptvos domain` below)
+if [ -n "$DOMAIN" ] && [ "$FRESH" = 1 ]; then
   set_env DOMAIN "$DOMAIN"; set_env PUBLIC_URL "https://$DOMAIN"
   [ -z "$EMAIL" ] || set_env ACME_EMAIL "$EMAIL"
 fi
@@ -659,6 +660,11 @@ stage "Stream engine: the agent of this server (Main)" "sudo iptvos check (it na
 iptvos agent-sync
 iptvos host-info
 rm -f "$APP/update.pending"   # an update that was interrupted before (panel/iptvos) is finished with that
+# run again on an installed panel with another --domain or --email: a restart of the panel and Caddy for it
+if [ "$FRESH" = 0 ] && [ -n "$DOMAIN" ] &&
+  { ! grep -qxF "DOMAIN=$DOMAIN" "$ENV" || { [ -n "$EMAIL" ] && ! grep -qxF "ACME_EMAIL=$EMAIL" "$ENV"; }; }; then
+  iptvos domain "$DOMAIN" ${EMAIL:+"$EMAIL"} >/dev/null || die "the panel did not become healthy with the domain $DOMAIN"
+fi
 # run again on an installed panel with --ip: the address, a restart, Main for it
 if [ "$FRESH" = 0 ] && [ -n "$IP" ]; then iptvos engine on "$IP" >/dev/null || true; fi
 # the two checks, apart: the panel is ready here; is the engine?

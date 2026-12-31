@@ -490,6 +490,17 @@ has "$out" "address for load balancers: 203.0.113.9, port 8444" "install again w
 grep -qx 'restart iptvos-core' $T/systemctl.log || bad "install again with another --ip: the panel was not restarted"
 grep -qF 'https://203.0.113.9:' "$DATA/agent/link/bundle.json" || bad "install again with another --ip: Main keeps the old address"
 
+# again with a domain: the running panel gets it too (its links, its address for the load balancers)
+fresh; run bash $T/install-unverified.sh --package "$P.tar.gz"
+: > $T/systemctl.log; run bash $T/install-unverified.sh --package "$P.tar.gz" --domain panel.example.com --email you@example.com
+[ "$rc" = 0 ] || bad "install again with --domain: exit $rc: $out"
+has "$out" "Address:       https://panel.example.com/" "install again with --domain"
+grep -qx 'PUBLIC_URL=https://panel.example.com' "$APP/.env" || bad "install again with --domain: .env"
+grep -q '^restart .*iptvos-core' $T/systemctl.log || bad "install again with --domain: the running panel keeps the address of before"
+grep -qE '^(restart|reload) .*iptvos-web' $T/systemctl.log || bad "install again with --domain: Caddy keeps the address of before"
+: > $T/systemctl.log; run bash $T/install-unverified.sh --package "$P.tar.gz" --domain panel.example.com
+! grep -q '^restart .*iptvos-core' $T/systemctl.log || bad "install again with the same --domain restarted the panel"
+
 # the firewall comes on last: every port SSH listens on is let in before, as
 # sshd -T tells it (its words in lower or mixed case, by its version) and as
 # ssh.socket has it (Ubuntu 24.04 and later start sshd by it)
