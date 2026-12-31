@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, ArrowLeft, BookOpen, CheckCircle2, ChevronRight, LifeBuoy, Plus, Search, Send } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { fmtRelative } from '../lib/format';
 import { apiForm, type Category, type Ticket, type TicketMessage } from '../lib/tickets';
@@ -102,7 +102,7 @@ function NewTicketForm() {
     }, files),
     onSuccess: (r) => nav(`/account/tickets/${r.id}`, { replace: true }),
   });
-  if (metaQ.isError) return <Alert tone="danger">{(metaQ.error as Error).message}</Alert>;
+  if (metaQ.isLoadingError) return <Alert tone="danger">{(metaQ.error as Error).message}</Alert>;
   if (!meta) return <Skeleton className="h-96" />;
   const noLine = meta.lines.length === 0;
   const ready = !!line && !!cat && subject.trim() && body.trim() && (!cat.needs_channel || channel) && (!cat.needs_device || device) && (meta.email || email.includes('@') || !email);
@@ -212,7 +212,7 @@ function TicketView() {
     onSuccess: () => { setBody(''); setFiles([]); refresh(); },
   });
   const close = useMutation({ mutationFn: () => api('PATCH', `/api/account/tickets/${id}`, { status: 'closed' }), onSuccess: refresh });
-  if (q.isError) return <Alert tone="danger">{t('account.tk_not_found')}</Alert>;
+  if (q.isLoadingError) return <Alert tone="danger">{q.error instanceof ApiError && q.error.status === 404 ? t('account.tk_not_found') : q.error.message}</Alert>;
   if (!q.data) return <Skeleton className="h-96" />;
   const tk = q.data.ticket;
   const done = tk.status === 'closed';

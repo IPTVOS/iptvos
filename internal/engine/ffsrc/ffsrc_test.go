@@ -263,17 +263,90 @@ func TestPosition(t *testing.T) {
 	r := New(Config{}, nil)
 	pl := &source.Playout{Epoch: time.Now().Add(-(2*time.Hour + 25*time.Minute)),
 		Files: []source.PlayoutFile{{VOD: "a", DurationMS: 3600_000}, {VOD: "b", DurationMS: 1800_000}}}
-	i, off := r.position(context.Background(), pl) // loop of 90 min: 145 min = one loop + 55 min
+	position := func() (int, time.Duration) {
+		i, off, _, _ := r.scheduleOf(context.Background(), pl).at(time.Now())
+		return i, off
+	}
+	i, off := position() // loop of 90 min: 145 min = one loop + 55 min
 	if i != 0 || off < 54*time.Minute || off > 56*time.Minute {
 		t.Fatalf("position %d %v", i, off)
 	}
 	pl.Epoch = pl.Epoch.Add(-10 * time.Minute) // 65 min into the loop: 5 min into b
-	if i, off = r.position(context.Background(), pl); i != 1 || off < 4*time.Minute || off > 6*time.Minute {
+	if i, off = position(); i != 1 || off < 4*time.Minute || off > 6*time.Minute {
 		t.Fatalf("position %d %v", i, off)
 	}
 	pl.Epoch = time.Time{}
-	if i, off = r.position(context.Background(), pl); i != 0 || off != 0 {
+	if i, off = position(); i != 0 || off != 0 {
 		t.Fatalf("no epoch: %d %v", i, off)
+	}
+}
+
+// A list that lost a file to an error goes back to its schedule: the broken
+// file's time is filled with what follows, for as long as it lasts.
+func TestScheduleAfterBrokenFile(t *testing.T) {
+	const m = time.Minute
+	t0 := time.Now()
+	s := &schedule{epoch: t0, durs: []time.Duration{60 * m, 120 * m, 30 * m, 90 * m}, cycle: 300 * m, bad: map[int]time.Time{}}
+	step := func(at time.Duration, last int, wantFile int, wantOff, wantLimit time.Duration, wantBack bool) {
+		t.Helper()
+		i, off, limit, back := s.next(t0.Add(at), last)
+		if i != wantFile || off != wantOff || limit != wantLimit || back != wantBack {
+			t.Fatalf("at %v after file %d: file %d off %v limit %v back %v", at, last, i, off, limit, back)
+		}
+	}
+	s.failed(1, t0.Add(60*m))
+	step(60*m, 1, 2, 0, 120*m, false)
+	step(90*m, 2, 3, 0, 90*m, false)
+	step(180*m-time.Second, 3, 2, 0, 0, true) // its slot is over: the schedule again
+	step(180*m+10*time.Second, 3, 2, 10*time.Second, 0, true)
+	s.failed(1, t0.Add(360*m+40*m)) // the next round, 40 minutes into it
+	step(400*m, 1, 2, 0, 80*m, false)
+	s.failed(2, t0.Add(400*m)) // what fills in is broken too
+	step(400*m, 2, 3, 0, 80*m, false)
+	step(480*m, 3, 2, 0, 0, true) // its own turn: tried again
+	s.failed(0, t0.Add(400*m))
+	s.failed(3, t0.Add(400*m))
+	step(400*m, 3, 0, 0, 80*m, false) // everything broken: in turn, as without a schedule
+	s = &schedule{durs: make([]time.Duration, 3), bad: map[int]time.Time{}}
+	s.failed(1, t0)
+	step(0, 1, 2, 0, 0, true)
+}
+
+// Three titles of 3 s, the second missing: the joints go on (one session),
+// and every title starts in its own time.
+func TestPlayoutBackOnScheduleAfterBrokenFile(t *testing.T) {
+	r := testRunner(t)
+	r.Root = t.TempDir()
+	// stands in for FFmpeg: prints the input file
+	log := filepath.Join(t.TempDir(), "played")
+	r.FFmpeg = fakeFFmpeg(t, `while [ $# -gt 0 ]; do [ "$1" = -i ] && { echo "${2##*/}" >> "`+log+`"; exec cat "${2#file:}"; }; shift; done`)
+	for _, n := range []string{"a", "c"} { // probed already
+		if err := os.WriteFile(filepath.Join(r.Root, n), (&tstest.Gen{}).Frames(75), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		real, err := r.resolve(source.PlayoutFile{Path: n})
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, _ := os.Stat(real)
+		r.media[real] = mediaInfo{size: st.Size(), mod: st.ModTime(), video: "h264", audio: "aac", duration: 3 * time.Second}
+	}
+	pl := &source.Playout{Epoch: time.Now(), Files: []source.PlayoutFile{{Path: "a", DurationMS: 3000}, {Path: "b", DurationMS: 3000}, {Path: "c", DurationMS: 3000}}}
+	ctx, cancel := context.WithTimeout(context.Background(), 16*time.Second)
+	defer cancel()
+	joints := 0
+	err := r.runPlayout(ctx, pl, func() time.Duration { return 5 * time.Second }, func(b []byte) {
+		if len(b) == 0 {
+			joints++
+		}
+	})
+	if source.KindOf(err) != source.KindStopped || joints < 4 {
+		t.Fatalf("the session ended: %v, %d joints", err, joints)
+	}
+	played, _ := os.ReadFile(log)
+	// a | b's time: c | c | a | b's time: c
+	if got := strings.Join(strings.Fields(string(played)), ""); !strings.HasPrefix(got, "accac") {
+		t.Fatalf("played in turn: %s", got)
 	}
 }
 

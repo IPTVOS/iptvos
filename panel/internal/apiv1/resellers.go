@@ -59,16 +59,18 @@ type resellerView struct {
 	LinesPausedByTeam bool       `json:"lines_paused_by_team"` // only the team resumes them
 	LineCount         int        `json:"line_count"`           // its own lines
 	Company           string     `json:"company"`
-	Notes             string     `json:"notes"`
-	Direct            bool       `json:"direct"` // directly below the caller: the caller may change it (the team: always)
+	Notes             string     `json:"notes"`        // the team's: "" for a reseller
+	ParentNotes       string     `json:"parent_notes"` // the reseller's own: "" for the team
+	Direct            bool       `json:"direct"`       // directly below the caller: the caller may change it (the team: always)
 	CreatedAt         time.Time  `json:"created_at"`
 	LastLoginAt       *time.Time `json:"last_login_at"`
 }
 
 func (a *API) resellerView(p *adminauth.Principal, r *store.Admin, lines map[int64]int) resellerView {
+	notes, parentNotes := r.NotesFor(p.IsStaff(), p.ID())
 	return resellerView{ID: r.ID, Username: r.Username, Email: r.Email, ParentID: r.ParentID, GroupID: r.GroupID, GroupName: r.GroupName,
 		Credits: r.Credits, Disabled: r.Disabled, LinesPaused: r.LinesPaused, LinesPausedByTeam: r.LinesPaused && r.LinesPausedByStaff,
-		LineCount: lines[r.ID], Company: r.Company, Notes: r.Notes, CreatedAt: r.CreatedAt, LastLoginAt: r.LastLoginAt,
+		LineCount: lines[r.ID], Company: r.Company, Notes: notes, ParentNotes: parentNotes, CreatedAt: r.CreatedAt, LastLoginAt: r.LastLoginAt,
 		Direct: p.IsStaff() || (r.ParentID != nil && *r.ParentID == p.ID())}
 }
 
@@ -217,6 +219,8 @@ func (a *API) createReseller(w http.ResponseWriter, r *http.Request) {
 		ParentID *int64 `json:"parent_id"`
 		Company  string `json:"company"`
 		Notes    string `json:"notes"`
+		// ParentNotes: a reseller's own note (its notes, too, are stored there)
+		ParentNotes string `json:"parent_notes"`
 	}
 	if !a.Decode(w, r, &in) {
 		return
@@ -226,7 +230,7 @@ func (a *API) createReseller(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := map[string]any{"username": in.Username, "email": in.Email, "password": in.Password, "role": store.RoleReseller,
-		"group_id": in.GroupID, "company": in.Company, "notes": in.Notes}
+		"group_id": in.GroupID, "company": in.Company, "notes": in.Notes, "parent_notes": in.ParentNotes}
 	if p.IsStaff() {
 		body["parent_id"] = in.ParentID
 	}
@@ -234,6 +238,7 @@ func (a *API) createReseller(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	booked(w)
 	var made struct {
 		Admin struct {
 			ID int64 `json:"id"`
@@ -258,6 +263,7 @@ func (a *API) updateReseller(w http.ResponseWriter, r *http.Request) {
 		GroupID     *int    `json:"group_id"`
 		Company     *string `json:"company"`
 		Notes       *string `json:"notes"`
+		ParentNotes *string `json:"parent_notes"`
 	}
 	if !a.Decode(w, r, &in) {
 		return
@@ -288,6 +294,9 @@ func (a *API) updateReseller(w http.ResponseWriter, r *http.Request) {
 	if in.Notes != nil {
 		patch["notes"] = *in.Notes
 	}
+	if in.ParentNotes != nil {
+		patch["parent_notes"] = *in.ParentNotes
+	}
 	if len(patch) > 0 {
 		if _, ok := a.panel(w, r, a.guard.Accounts().Update, http.MethodPatch, x.ID, patch); !ok {
 			return
@@ -314,6 +323,7 @@ func (a *API) resellerCredits(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.panel(w, r, a.guard.Accounts().Credits, http.MethodPost, x.ID, map[string]any{"amount": in.Amount, "note": in.Note}); !ok {
 		return
 	}
+	booked(w)
 	extra := map[string]any{"your_credits": nil}
 	if !p.IsStaff() {
 		me, err := a.st.AdminByID(r.Context(), p.ID())

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Infinity as InfinityIcon, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { fmtDate, fmtRelative } from '../lib/format';
+import { fmtDate, fmtRelative, formatLocale } from '../lib/format';
 import { useAccountPlan, useAccountPlans, useDeletePlan, useMyPlan, usePlanAction, usePlans, useSavePlan } from '../lib/queries';
 import type { AccountPlan, UnlimitedPlan } from '../lib/types';
 import {
@@ -53,7 +53,7 @@ export function PlansTab() {
   const [drawer, setDrawer] = useState<UnlimitedPlan | 'new' | null>(null);
   const columns: Column<UnlimitedPlan>[] = [
     { key: 'name', header: t('admin.col_name'), cell: (p) => <span className="flex items-center gap-2 font-medium">{p.name}{!p.enabled && <Badge>{t('admin.disabled_flag')}</Badge>}</span> },
-    { key: 'lines', header: t('admin.plan_max_lines'), align: 'right', sortValue: (p) => p.max_lines, cell: (p) => <span className="tabular">{p.max_lines.toLocaleString()}</span> },
+    { key: 'lines', header: t('admin.plan_max_lines'), align: 'right', sortValue: (p) => p.max_lines, cell: (p) => <span className="tabular">{p.max_lines.toLocaleString(formatLocale())}</span> },
     { key: 'subs', header: t('admin.plan_included_subs'), align: 'right', hideBelow: 'md', cell: (p) => <span className="tabular">{p.included_subs}{p.extra_sub_credits > 0 && <span className="text-muted"> · +{p.extra_sub_credits}</span>}</span> },
     { key: 'fee', header: t('admin.plan_monthly'), align: 'right', sortValue: (p) => p.monthly_credits, cell: (p) => <span className="tabular">{t(p.monthly_credits === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: p.monthly_credits })}</span> },
     { key: 'use', header: t('admin.plan_in_use'), align: 'right', hideBelow: 'sm', cell: (p) => <span className="tabular">{p.in_use}</span> },
@@ -220,7 +220,7 @@ export function MyPlanCard() {
                   <div className="font-medium text-text">{p.name}</div>
                   <div className="text-2xl font-semibold tracking-tight">{t(p.monthly_credits === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: p.monthly_credits })}<span className="text-sm font-normal text-muted"> / {t('admin.plan_month')}</span></div>
                   <ul className="space-y-0.5 text-[13px] text-text-2">
-                    <li>{t('admin.plan_feature_lines', { n: p.max_lines.toLocaleString() })}</li>
+                    <li>{t('admin.plan_feature_lines', { n: p.max_lines.toLocaleString(formatLocale()) })}</li>
                     <li>{t('admin.plan_feature_subs', { n: p.included_subs })}{p.extra_sub_credits > 0 && ` · ${t('admin.plan_feature_extra', { c: p.extra_sub_credits })}`}</li>
                     <li>{t('admin.plan_feature_free')}</li>
                   </ul>

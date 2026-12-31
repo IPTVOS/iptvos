@@ -105,6 +105,9 @@ Wähle oben:
 - **Datei**: eine `.m3u`- / `.m3u8`-Datei von deinem Computer, bis 256 MB. Sie
   bleibt eine Stunde auf dem Server, lange genug für Prüfung und Import.
 
+Zeichen, die nicht in UTF-8 vorliegen, liest das Panel als Windows-1252, die
+Kodierung älterer westeuropäischer Playlists.
+
 Klicke **Vorschau laden**. Eine große Playlist kann einige Minuten dauern. Danach
 zeigt das Panel Hinweise, wenn nötig:
 
@@ -248,10 +251,39 @@ stehen **Titel jetzt abgleichen** und **Playlist neu laden**.
   der Playlist steht. Gelöscht wird nichts – ersetze die Quelle (siehe unten)
   oder prüfe den Kanal. Eine Playlist ohne Einträge gilt als fehlgeschlagener
   Download; enthält sie weniger als die Hälfte der bekannten Links, zählen nur
-  die, die auch im nächsten Download fehlen.
+  die, die auch im nächsten Download fehlen. **Diese Kanäle entfernen** löscht
+  die aufgelisteten Kanäle nach einer Rückfrage.
 - **Letztes Neuladen**: was sich seit der vorherigen Playlist geändert hat –
   **neu**, **weg**, **umbenannt**, **URL geändert**. Ein Klick zeigt die Namen.
   **Ungenutzte Einträge zeigen** filtert die Liste auf neue Einträge.
+
+### Automatisch ergänzen
+
+Ist **Neue Einträge hinzufügen** an, sucht das Panel einmal am Tag nach neuen
+Kanälen, Filmen und Folgen in der Playlist und fügt sie hinzu.
+
+- Beachtet werden nur Gruppen, aus denen du schon etwas importiert hast. Ein
+  neuer Eintrag kommt in die Kategorie, in der die meisten Einträge seiner Gruppe
+  **jetzt** liegen, mit denselben Servern, demselben Catch-up und demselben
+  Titelabgleich. Hast du die Kategorie geändert oder umbenannt, gilt das.
+- Hinzugefügt wird nur, was nach dem Einschalten dazukommt. Was du beim Import
+  weglässt oder später löschst, kommt nicht zurück.
+- Ein neuer Eintrag, dessen Namen oder EPG-ID schon ein Kanal oder Film hat, etwa
+  eine andere Qualität desselben Kanals, wird nicht hinzugefügt. Die Karte nennt
+  die Anzahl; importiere sie selbst, wenn du sie willst.
+- **Nachfragen ab mehr als** (Standard 200): Sind auf einmal mehr Einträge neu,
+  wird keiner hinzugefügt. Die Karte zeigt, wie viele warten: **Alle …
+  hinzufügen** übernimmt sie, **Weglassen** verwirft sie dauerhaft. Was nach der
+  Frage dazukam, kommt bei der nächsten Prüfung dran. Du bekommst
+  auch eine Benachrichtigung.
+- **Neue Gruppen in der Playlist** nennt Gruppen, aus denen du noch nichts
+  importiert hast. Importiere eine Gruppe einmal, danach werden auch ihre neuen
+  Einträge ergänzt.
+- Entfernt wird nie etwas automatisch. Kanäle ohne Eintrag stehen unter
+  „… Quellen beim Provider verschwunden“.
+
+**Jetzt prüfen** sucht sofort. Schlägt eine Prüfung fehl, wird sie stündlich
+wiederholt.
 
 ### Die Einträge
 

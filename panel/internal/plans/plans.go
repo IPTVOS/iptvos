@@ -20,9 +20,9 @@ import (
 
 var (
 	// ErrOverdue: the plan is not paid: no new lines or extensions.
-	ErrOverdue = errors.New("plan not paid")
+	ErrOverdue = store.ErrPlanOverdue
 	// ErrLineLimit: the tree has as many active lines as the plan allows.
-	ErrLineLimit = errors.New("plan line limit reached")
+	ErrLineLimit = store.ErrPlanLineLimit
 )
 
 type Service struct {
@@ -158,7 +158,7 @@ func (s *Service) PayNow(ctx context.Context, accountID int64, actorID *int64) (
 
 // Start puts a top-level account on a plan; charge books the first month at once.
 func (s *Service) Start(ctx context.Context, accountID int64, planID int, charge bool, actorID *int64) (*store.AccountPlan, error) {
-	if err := s.st.StartPlan(ctx, accountID, planID, charge, time.Now().AddDate(0, 1, 0), actorID); err != nil {
+	if err := s.st.StartPlan(ctx, accountID, planID, charge, time.Now(), actorID); err != nil {
 		return nil, err
 	}
 	return s.st.PlanFor(ctx, accountID)
@@ -175,19 +175,10 @@ func (s *Service) End(ctx context.Context, accountID int64) error {
 
 // LineAccess decides how an account creates and extends lines: plan nil =
 // per line in credits; with a plan for free and of any length, while it is
-// paid and below its line limit (adding says whether a new line is added).
+// paid and below its line limit (adding says whether a line starts to count:
+// a new one, one switched on again, an expired one that is extended).
 func (s *Service) LineAccess(ctx context.Context, accountID int64, adding bool) (*store.AccountPlan, error) {
-	ap, err := s.st.PlanFor(ctx, accountID)
-	if err != nil || ap == nil {
-		return nil, err
-	}
-	if ap.Status != "active" {
-		return ap, ErrOverdue
-	}
-	if adding && ap.LinesActive >= ap.Plan.MaxLines {
-		return ap, ErrLineLimit
-	}
-	return ap, nil
+	return s.st.PlanAccess(ctx, accountID, adding)
 }
 
 // mail tells the plan's account (e-mail) and the team.

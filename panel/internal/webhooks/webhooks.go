@@ -31,6 +31,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
@@ -51,7 +52,6 @@ type Event struct {
 	Name    string    `json:"event"`
 	Created time.Time `json:"created"`
 	Data    any       `json:"data"`
-	owner   *int64    // owner account of the line (scoping)
 }
 
 type Service struct {
@@ -60,6 +60,8 @@ type Service struct {
 	log *i18n.Logger
 	hc  *http.Client
 	q   *queue
+	// loading: the events of the last run are being read (outbox.go).
+	loading sync.RWMutex
 
 	retryAfter [2]time.Duration // before the second and the third attempt
 }
@@ -170,44 +172,81 @@ func newID() string {
 }
 
 // Publish queues event name for the hooks that receive it; owner is the
-// owner account of the line concerned (nil = operator line). Never blocks.
+// owner account of the line concerned (nil = operator line). It waits for
+// no delivery; the event is stored until it was made (outbox.go).
 func (s *Service) Publish(ctx context.Context, name string, owner *int64, data any) {
 	if s == nil {
 		return
 	}
 	hooks, err := s.st.WebhooksFor(context.WithoutCancel(ctx), name, owner)
-	if err != nil || len(hooks) == 0 {
+	if err != nil {
+		s.log.Error("log.webhook_lookup_failed", "event", name, "error", err.Error())
 		return
 	}
-	ev := Event{ID: newID(), Name: name, Created: time.Now().UTC(), Data: data, owner: owner}
+	if len(hooks) == 0 {
+		return
+	}
+	took := s.enqueue(ctx, hooks, Event{ID: newID(), Name: name, Created: time.Now().UTC(), Data: data})
 	for i := range hooks {
-		if !s.q.add(job{hook: &hooks[i], ev: ev}) {
+		if !took[i] {
 			s.log.Warn("log.webhook_dropped", "url", host(hooks[i].URL), "event", name)
 		}
 	}
 }
 
 // Run delivers queued events until ctx ends; failed deliveries are retried
-// after 30 s and 5 min (three attempts). queue.go: which one is next.
+// after 30 s and 5 min (three attempts). It starts with what the last run
+// left. queue.go: which one is next.
 func (s *Service) Run(ctx context.Context) {
+	for {
+		err := s.restore(ctx)
+		if err == nil {
+			break
+		}
+		if ctx.Err() == nil {
+			s.noted(err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(outboxAgain):
+		}
+	}
 	s.q.run(ctx, func(j job) { s.attempt(ctx, j) })
 }
 
 // attempt delivers a job once and plans the next attempt when it fails.
 func (s *Service) attempt(ctx context.Context, j job) {
+	if time.Since(j.ev.Created) > outboxKeep {
+		s.tooOld(1)
+		s.done(ctx, j)
+		return
+	}
 	// the hook as it is now: gone, switched off or its account disabled since,
 	// or with a new secret or address
 	switch h, err := s.st.WebhookForDelivery(ctx, j.hook.ID); {
 	case errors.Is(err, store.ErrNotFound):
+		s.done(ctx, j)
 		return
 	case err == nil:
 		j.hook = h
 	}
-	if s.deliver(ctx, j) == nil || j.tries >= len(s.retryAfter) {
+	d, err := s.deliver(ctx, j)
+	if err != nil && ctx.Err() != nil { // the panel stops: not an attempt, the next run sends it
+		return
+	}
+	if d != nil {
+		_ = s.st.LogDelivery(context.WithoutCancel(ctx), j.hook.ID, *d)
+	}
+	if err == nil || j.tries >= len(s.retryAfter) {
+		s.done(ctx, j)
 		return
 	}
 	wait := s.retryAfter[j.tries]
 	j.tries++
+	if j.id != 0 {
+		s.noted(s.st.RetryOutbox(context.WithoutCancel(ctx), j.id, j.tries, time.Now().Add(wait)))
+	}
 	s.q.later(j, wait)
 }
 
@@ -227,24 +266,21 @@ func Sign(secret string, body []byte) string {
 
 var errStatus = errors.New("not accepted")
 
-func (s *Service) deliver(ctx context.Context, j job) error {
+// deliver sends a job once; the attempt is nil when it could not be made.
+func (s *Service) deliver(ctx context.Context, j job) (*store.WebhookDelivery, error) {
 	secret, err := s.box.Open(j.hook.SecretEnc)
 	if err != nil {
-		return err
-	}
-	body, err := json.Marshal(j.ev)
-	if err != nil {
-		return err
+		return nil, err
 	}
 	start := time.Now()
 	d := store.WebhookDelivery{Event: j.ev.Name, EventID: j.ev.ID, Attempt: j.tries + 1}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, j.hook.URL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, j.hook.URL, bytes.NewReader(j.body))
 	if err == nil {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("User-Agent", "IPTVOS-Webhooks/1")
 		req.Header.Set("X-IPTVOS-Event", j.ev.Name)
 		req.Header.Set("X-IPTVOS-Delivery", j.ev.ID)
-		req.Header.Set("X-IPTVOS-Signature", Sign(secret, body))
+		req.Header.Set("X-IPTVOS-Signature", Sign(secret, j.body))
 		var resp *http.Response
 		if resp, err = s.hc.Do(req); err == nil {
 			resp.Body.Close()
@@ -261,14 +297,16 @@ func (s *Service) deliver(ctx context.Context, j job) error {
 	if err == errStatus {
 		d.Error = strings.TrimSpace("HTTP " + strconv.Itoa(d.Status) + " " + http.StatusText(d.Status))
 	}
-	_ = s.st.LogDelivery(context.WithoutCancel(ctx), j.hook.ID, d)
-	return err
+	return &d, err
 }
 
 // Test sends a "ping" event to one hook now and returns the result.
 func (s *Service) Test(ctx context.Context, h store.Webhook) store.WebhookDelivery {
 	ev := Event{ID: newID(), Name: "ping", Created: time.Now().UTC(), Data: map[string]string{"message": "IPTVOS webhook test"}}
-	_ = s.deliver(ctx, job{hook: &h, ev: ev})
+	body, _ := json.Marshal(ev)
+	if d, _ := s.deliver(ctx, job{hook: &h, ev: ev, body: body}); d != nil {
+		_ = s.st.LogDelivery(context.WithoutCancel(ctx), h.ID, *d)
+	}
 	if list, err := s.st.WebhookDeliveries(ctx, h.ID); err == nil && len(list) > 0 {
 		return list[0]
 	}

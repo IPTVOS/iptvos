@@ -261,7 +261,9 @@ func channelStates(in dashInput) []ChannelView {
 				a = &agg{breaker: true}
 				byID[cs.ID] = a
 			}
-			a.viewers += cs.Viewers
+			if l.rep.Protocol < idleProtocol {
+				a.viewers += cs.Viewers
+			}
 			switch cs.State {
 			case uplink.ChannelRunning:
 				a.running = true
@@ -270,6 +272,18 @@ func channelStates(in dashInput) []ChannelView {
 			case uplink.ChannelDown:
 				a.down = true
 				a.breaker = a.breaker && cs.Reason == uplink.ReasonBreakerOpen
+			}
+		}
+	}
+	// the viewers are the sessions that are read: a channel's own count also
+	// holds the relays that pull it from there
+	for _, l := range in.servers {
+		if !l.detail(in.now) || l.rep.Protocol < idleProtocol {
+			continue
+		}
+		for _, s := range l.rep.Sessions {
+			if a := byID[chanID(int64(s.Channel))]; a != nil && !isTitle(s.Channel) && s.Line != PreviewLine && !s.Idle {
+				a.viewers++
 			}
 		}
 	}

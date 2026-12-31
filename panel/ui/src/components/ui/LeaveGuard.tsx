@@ -1,13 +1,18 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useBlocker } from 'react-router';
 import { useI18n } from '../../lib/i18n';
 import { useConfirm } from './Confirm';
 
-/** Asks before a page with unsaved changes is left: a link, Back, closing the tab. One per page. */
+/**
+ * Asks before a page with unsaved changes is left: a link, Back, Cancel, closing the tab. One per page.
+ * Gives back `leave`: it runs a move without the question (after Save or Delete, while the form still
+ * counts as changed).
+ */
 export function useLeaveGuard(dirty: boolean) {
   const { t } = useI18n();
   const confirm = useConfirm();
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  const free = useRef(false);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !free.current && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
     if (blocker.state !== 'blocked') return;
     let gone = false;
@@ -21,4 +26,8 @@ export function useLeaveGuard(dirty: boolean) {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
+  return useCallback((go: () => void) => {
+    free.current = true;
+    try { go(); } finally { free.current = false; }
+  }, []);
 }

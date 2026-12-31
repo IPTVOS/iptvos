@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { configureApi } from './api';
 import { fillMessage, type MessageVars } from './fill';
+import { setFormatLocale } from './format';
 
 // Translations come from the server (internal/i18n/locales/*.json) so the
 // API, logs, player and admin UI share one source of truth.
@@ -70,7 +71,7 @@ export function I18nProvider({ children, initial, globals: own, fixed }: { child
   }, [loadRest]);
 
   useEffect(() => {
-    if (given.current && given.current === lang) { configureApi({ lang }); return; } // came with the page
+    if (given.current && given.current === lang) { configureApi({ lang }); setFormatLocale(lang); return; } // came with the page
     given.current = undefined;
     partial.current = false;
     let cancelled = false;
@@ -78,6 +79,7 @@ export function I18nProvider({ children, initial, globals: own, fixed }: { child
       .then((r) => r.json())
       .then((data) => {
         if (cancelled) return;
+        setFormatLocale(data.lang || lang || 'en');
         setMessages(data.messages ?? {});
         setSupported(data.supported ?? ['en']);
         configureApi({ lang: data.lang });

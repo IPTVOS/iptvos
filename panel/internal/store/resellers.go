@@ -331,8 +331,8 @@ func (s *Store) MissingPackages(ctx context.Context, ids []int) ([]int, error) {
 
 // SellerPrices maps the enabled packages reseller account id may sell (its
 // permission "packages") to what a line of each costs it (its price, else
-// the package's credits). A missing account: none. For a reseller's
-// storefront (what it lists and at which base).
+// the package's credits; nothing on an unlimited plan). A missing account:
+// none. For a reseller's storefront (what it lists and at which base).
 func (s *Store) SellerPrices(ctx context.Context, id int64) (map[int]credit.Amount, error) {
 	a, err := s.AdminByID(ctx, id)
 	if errors.Is(err, ErrNotFound) {
@@ -345,9 +345,15 @@ func (s *Store) SellerPrices(ctx context.Context, id int64) (map[int]credit.Amou
 	if err != nil {
 		return nil, err
 	}
+	plan, err := s.PlanFor(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[int]credit.Amount, len(list))
 	for _, p := range list {
-		out[p.ID] = p.Credits
+		if out[p.ID] = p.Credits; plan != nil {
+			out[p.ID] = 0
+		}
 	}
 	return out, nil
 }

@@ -38,7 +38,7 @@ Die Kurzform:
 
 ## 2. Die Seite
 
-„Der Server dieses Panels (Main) und Ihre Load Balancer. Öffnen Sie einen
+„Der Server dieses Panels (Main) und deine Load Balancer. Öffne einen
 Server, um zu sehen, was auf ihm läuft.“ Oben stehen vier gleich hohe Kacheln:
 
 | Kachel | Inhalt |
@@ -61,7 +61,7 @@ keine Antwort, wird die Zeile gelb („seit 23 s keine Aktualisierung“).
 | (Griff) | Eine Zeile ziehen ändert die Reihenfolge (Abschnitt 2.1). |
 | **Server** | Ein Punkt für den Status (zeigst du darauf, siehst du das Wort, siehe unten), der Name und darunter „Load Balancer“ (Main: „Server dieses Panels“) oder, wenn der Server nicht verbunden ist, sein Status („Wartet auf Registrierung“); dann der Host, wenn er nicht die Adresse in **IP-Adresse** ist (der SSH-Host, sonst der Host der Wiedergabe-Adresse). Ein gelbes Warnzeichen nach dem Namen heißt, der Server braucht Aufmerksamkeit; zeigst du darauf, siehst du warum („Braucht Aufmerksamkeit: CPU, Datenträger /srv zu 97 % voll“). Rot ist das Zeichen, wenn einer seiner Fehler kritisch ist (Abschnitt 2.2). |
 | **IP-Adresse** | Die erste öffentliche Adresse des Servers, mit „+{n}“, wenn er mehr hat; darunter Flagge und Ländercode (zeigst du auf den Code, siehst du den Namen des Landes) oder „privat“ für eine Adresse, die nur in seinem Netz erreichbar ist. Zeigst du auf die Zelle, siehst du alle Adressen. Ein Server, der noch keine Adressen gemeldet hat, zeigt seinen SSH-Host, sonst den Host seiner Wiedergabe-Adresse. |
-| **Zuschauer** | Zuschauer auf diesem Server; ein Balken gegen **Max. Zuschauer** und darunter „von {max}“ oder „kein Limit“. |
+| **Zuschauer** | Zuschauer auf diesem Server, von Kanälen, Catch-up, Filmen und Episoden; andere Server, die Kanäle von ihm beziehen, zählen nicht; ein Balken gegen **Max. Zuschauer** und darunter „von {max}“ oder „kein Limit“. |
 | **Netzwerk** | „↑ {gesendet} ↓ {empfangen}“ pro Sekunde (M: Mbit/s, G: Gbit/s); ein Balken gegen die **Geschwindigkeit der Netzwerkkarte** und darunter „{Anteil}% · {Geschwindigkeit}“ oder „Kartengeschwindigkeit nicht gesetzt“. |
 | **CPU**, **RAM** | Ein Ring und der Anteil in Prozent. Zeigst du darauf, siehst du die Kerne oder den Arbeitsspeicher („3.1 GB / 11.7 GB“). |
 | **Ping** | Die Umlaufzeit vom Panel zum Server über seine Steuerverbindung, z. B. „0.5 ms“. |
@@ -175,7 +175,7 @@ Panel-Servers selbst, und der Server tut es auch immer dann, wenn die
 Stream-Engine später eingeschaltet wird (`sudo iptvos engine on`,
 `sudo iptvos domain`). Bis dahin steht Main auf **Wartet auf seinen Agenten**,
 und das Dashboard meldet: „Der Stream-Agent auf dem Server des Panels ({server})
-ist nicht verbunden: Führen Sie auf dem Panel-Server sudo iptvos check aus, der
+ist nicht verbunden: Führe auf dem Panel-Server sudo iptvos check aus, der
 Befehl nennt den nächsten Schritt“. `sudo iptvos check` beantwortet zwei Fragen
 getrennt, ist das Panel bereit und ist die Stream-Engine bereit, und nennt den
 einen nächsten Schritt, wenn eines davon nicht bereit ist.
@@ -261,10 +261,10 @@ Passwort, keinen Befehl.
 
 Im Fenster zeigt **Wo finde ich den Fingerabdruck?** die Schritte:
 
-1. „Öffnen Sie die Konsole des Servers auf der Website Ihres Hosting-Anbieters (oft Konsole, VNC oder KVM genannt) und melden Sie sich dort an. Verwenden Sie dafür kein SSH-Programm.“
-2. „Führen Sie diesen Befehl aus:“
+1. „Öffne die Konsole des Servers auf der Website deines Hosting-Anbieters (oft Konsole, VNC oder KVM genannt) und melde dich dort an. Verwende dafür kein SSH-Programm.“
+2. „Führe diesen Befehl aus:“
    `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
-3. „Kopieren Sie den Teil, der mit ‚SHA256:‘ beginnt, bis zum nächsten Leerzeichen und fügen Sie ihn in das Feld oben ein.“
+3. „Kopiere den Teil, der mit ‚SHA256:‘ beginnt, bis zum nächsten Leerzeichen und füge ihn in das Feld oben ein.“
 
 > **In der Konsole ablesen, nicht über SSH.** „Warum die Konsole: Sie ist ein zweiter Weg zum Server, der nicht über SSH führt. Ein über SSH abgelesener Fingerabdruck stammt von dem, der unter dieser Adresse antwortet, und genau das prüft das Panel gleich.“
 
@@ -308,7 +308,7 @@ nicht registriert, verschwindet der Server wieder aus der Liste. **Erneut versuc
 |---|---|
 | „Das root-Passwort für {host} ist falsch, oder der Server erlaubt root keine Anmeldung mit Passwort.“ | Passwort prüfen; beim Anbieter die root-Anmeldung per Passwort erlauben. |
 | „{host} ist auf Port {port} nicht erreichbar: …“ | Adresse, SSH-Port und Firewall prüfen. |
-| „Der Server unter {host} zeigt einen anderen SSH-Schlüssel als den eingegebenen Fingerabdruck. Es wurde nichts an ihn gesendet: kein Passwort, kein Befehl. …“ | Den Fingerabdruck noch einmal mit der Konsole des Servers vergleichen. Unter der Meldung nennt das Panel die Art des Schlüssels, den der Server angeboten hat, und den Befehl dazu („Der Server hat seinen {kind}-Schlüssel angeboten. Lesen Sie den Fingerabdruck dieses Schlüssels in der Konsole ab: ssh-keygen -lf /etc/ssh/{file}“). Stimmt der Fingerabdruck in der Konsole, nicht weitermachen: Unter dieser Adresse könnte jemand anderes antworten. |
+| „Der Server unter {host} zeigt einen anderen SSH-Schlüssel als den eingegebenen Fingerabdruck. Es wurde nichts an ihn gesendet: kein Passwort, kein Befehl. …“ | Den Fingerabdruck noch einmal mit der Konsole des Servers vergleichen. Unter der Meldung nennt das Panel die Art des Schlüssels, den der Server angeboten hat, und den Befehl dazu („Der Server hat seinen {kind}-Schlüssel angeboten. Lies den Fingerabdruck dieses Schlüssels in der Konsole ab: ssh-keygen -lf /etc/ssh/{file}“). Stimmt der Fingerabdruck in der Konsole, nicht weitermachen: Unter dieser Adresse könnte jemand anderes antworten. |
 | „Das ist ein MD5-Fingerabdruck. …“ / „Der Fingerabdruck ist nicht vollständig: …“ / „Das ist kein SHA256-Fingerabdruck. …“ / „Das enthält mehr als einen Fingerabdruck. …“ (unter dem Feld) | Den SHA256-Fingerabdruck eines Schlüssels einfügen: `SHA256:` und 43 Zeichen. |
 | „Der Server zeigt einen anderen SSH-Schlüssel als den für ihn gespeicherten. Es wurde nichts an ihn gesendet: kein Passwort, kein Befehl. …“ | Hast du den Server neu installiert, entferne ihn und füge ihn mit seinem neuen Fingerabdruck neu hinzu. Sonst nicht weitermachen: Jemand anderes könnte antworten. |
 | „Der Eintrag dieses Servers hat sich während der Installation geändert: …“ | Jemand hat den Server entfernt, oder für ihn wurde ein Schlüssel gespeichert, während die Installation lief. Öffne **Überwachung › Server** erneut und wiederhole die Installation, falls sie noch nötig ist. |
@@ -329,7 +329,13 @@ nicht erreichbar? Den Installationsbefehl verwenden“:
 1. **IP-Adresse oder Hostname** und **Name (optional)** eintragen.
 2. **Befehl erzeugen**.
 3. Den **Registrierungsbefehl** mit **Kopieren** kopieren und als root auf dem
-   Server ausführen. Der IPTV-OS-Agent muss dort schon installiert sein.
+   Server ausführen. Er installiert den Stream-Agenten in der Version des
+   Panels, verbindet den Server mit dem Panel und startet ihn. Der Server muss
+   den Port **8444** des Panels erreichen.
+
+Beginnt der Befehl mit `iptv-agent enroll`, hat das Panel keine Release-Dateien
+für Load Balancer. Dieser Befehl verbindet nur einen Server, auf dem der Agent
+schon installiert ist.
 
 Der Code darin gilt nur einmal und läuft nach 24 Stunden ab. Er wird nicht noch
 einmal angezeigt; einen neuen holst du mit **Installationsbefehl…** in der
@@ -346,10 +352,10 @@ stehen oben auf der Seite eines Servers unter **Mehr**:
 | Aktion | Was sie tut |
 |---|---|
 | **Einstellungen öffnen…** | Nur in der Zeile: öffnet die Seite des Servers im Reiter **Einstellungen** (Abschnitt 6.2). |
-| **Agent aktualisieren…** | Nur bei per SSH installierten Load Balancern. Das Panel meldet sich mit dem root-Passwort, das du eingibst, erneut an, prüft den gespeicherten Server-Schlüssel, bevor es das Passwort sendet, und bringt den Agenten auf das Release deines Panels. Zuschauer bleiben verbunden. Ein gespeicherter Schlüssel wird hier nie ersetzt; nur ein Server, für den noch kein Schlüssel gespeichert ist, fragt einmal nach seinem Fingerabdruck: Ein Server, der hinzugefügt wurde, bevor das Panel nach Fingerabdrücken fragte, hat seinen ungeprüften Schlüssel mit dem Update verloren („Für diesen Server ist noch kein SSH-Schlüssel gespeichert, deshalb fragt das Panel einmal nach seinem Fingerabdruck. Lesen Sie ihn in der Konsole des Servers bei Ihrem Hosting-Anbieter ab.“). |
+| **Agent aktualisieren…** | Nur bei per SSH installierten Load Balancern. Das Panel meldet sich mit dem root-Passwort, das du eingibst, erneut an, prüft den gespeicherten Server-Schlüssel, bevor es das Passwort sendet, und bringt den Agenten auf das Release deines Panels. Zuschauer bleiben verbunden. Ein gespeicherter Schlüssel wird hier nie ersetzt; ist für einen Server noch keiner gespeichert, übernimmt das Panel den, den der Server jetzt zeigt. Trägst du vorher den Fingerabdruck ein, prüft es den Schlüssel, bevor es das Passwort sendet. |
 | **Installationsbefehl…** | Nur bei Servern, die mit dem Befehl hinzugefügt wurden: ein neuer Registrierungsbefehl mit neuem Einmal-Code. |
 | **Agent neu starten…** | Nur bei einem verbundenen Server, dessen Agent Protokoll 17 oder neuer hat, auch bei Main. Fragt „Agent auf {name} neu starten?“: „Ein neuer Agent-Prozess übernimmt, wie bei einem Update. Zuschauer schauen weiter; Zuschauer über HTTPS verbinden sich einmal neu.“ Danach steht dort „Der Agent auf {name} startet neu.“ |
-| **Entfernen…** | Nur bei Load Balancern. „Seine Zuschauer und Kanäle stoppen sofort, und das Panel nimmt ihn nicht mehr an. Um ihn wieder zu nutzen, fügen Sie ihn erneut hinzu.“ Auf dem Server selbst deinstalliert das Panel nichts. |
+| **Entfernen…** | Nur bei Load Balancern. „Seine Zuschauer und Kanäle stoppen sofort, und das Panel nimmt ihn nicht mehr an. Um ihn wieder zu nutzen, füge ihn erneut hinzu.“ Auf dem Server selbst deinstalliert das Panel nichts. |
 
 ### Beispiel: „LB Frankfurt“ unter einem Namen
 
@@ -397,7 +403,7 @@ erreichbar. Seine letzte Meldung kam {when}.“ Ein Load Balancer, der sich noch
 nicht angemeldet hat, zeigt „Der Agent dieses Servers hat sich noch nicht
 angemeldet. Seine Zahlen erscheinen, sobald er verbunden ist.“; Main zeigt „Der
 Agent auf dem Server des Panels hat sich noch nicht angemeldet. Er tut das
-innerhalb einer Minute von selbst; bleibt es dabei, führen Sie auf dem Server
+innerhalb einer Minute von selbst; bleibt es dabei, führe auf dem Server
 des Panels sudo iptvos check aus.“ Die Seite lädt alle 5 Sekunden neu und hat
 drei Reiter.
 
@@ -409,12 +415,12 @@ und **Empfangen**), jedes oben rechts mit seinem Wert jetzt. Zeigst du auf ein
 Diagramm, siehst du die Werte dieser Minute. Das Panel hebt die Last eines
 Servers pro Minute einen Tag lang auf. Ein Server ohne Daten zeigt „Noch keine
 Nutzung aufgezeichnet“; ein Agent älter als Protokoll 17 „Sein Agent (Protokoll
-{n}) meldet die Last des Servers nicht. Aktualisieren Sie ihn, um die Diagramme
+{n}) meldet die Last des Servers nicht. Aktualisiere ihn, um die Diagramme
 hier zu sehen.“
 
 Ist eine **Geschwindigkeit der Netzwerkkarte** gesetzt (Abschnitt 6.2) und
 nutzt der Server mehr als 90 % davon (gesendet oder empfangen), steht unter den Diagrammen eine blasse
-Zeile: „Nutzt {pct} % seiner Netzwerkkarte mit {n} Mbit/s. Erwägen Sie, die
+Zeile: „Nutzt {pct} % seiner Netzwerkkarte mit {n} Mbit/s. Erwäge, die
 Quelle einiger Kanäle auf einen anderen Server zu legen.“ Ab 95 % ist das auch
 ein Fehler (Abschnitt 2.2). Zuschauer werden dadurch nicht begrenzt.
 
@@ -451,8 +457,8 @@ Neue Zuschauer folgen ihnen sofort.“):
 | **Name** | Der Name in den Listen. |
 | **Wiedergabe-Adresse** | „Wohin Zuschauer geschickt werden: https:// und der Name des Servers (mit Port, wenn nicht 443), ohne Pfad.“ (Main: Abschnitt 3.) |
 | **Relay-Adresse (optional)** | „host:port, unter dem die anderen Stream-Server Kanäle von diesem Server beziehen. Leer: Host und Port der Wiedergabe-Adresse.“ |
-| **Max. Zuschauer** | „Neue Zuschauer werden nach freier Kapazität verteilt. 0: keine Grenze.“ |
-| **Max. Bandbreite** | Mbit/s. „Solange der Server so viel sendet, nimmt er keine neuen Zuschauer an. 0: keine Grenze.“ |
+| **Max. Zuschauer** | „Neue Zuschauer werden nach freier Kapazität verteilt. 0: keine Grenze.“ Gezählt werden Zuschauer von Kanälen, Catch-up, Filmen und Episoden. |
+| **Max. Bandbreite** | Mbit/s. „Solange der Server so viel sendet, nimmt er keine neuen Zuschauer an. 0: keine Grenze.“ Das gilt für Kanäle, Catch-up, Filme und Episoden; wer dort schon einen Titel oder Catch-up schaut, kann weiter spulen. |
 | **Geschwindigkeit der Netzwerkkarte** | Mbit/s. „Leer lassen, um die Geschwindigkeit zu nutzen, die der Server erkennt. Über 95 % davon warnt das Dashboard; Zuschauer werden dadurch nicht begrenzt.“ Darunter die erkannte Geschwindigkeit; **Ignorieren** verwirft eine erkannte Geschwindigkeit (kein Netzwerk-Balken, keine Warnung), **Erkannte nutzen** leert das Feld. |
 
 **Speichern** ist nur aktiv, wenn sich etwas geändert hat; **Verwerfen** nimmt
@@ -460,7 +466,7 @@ die Änderungen zurück. Danach steht dort „Server-Einstellungen gespeichert.�
 
 Die Karte **Neue Zuschauer** hat den Schalter **Leeren: keine neuen Zuschauer**:
 „Neue Zuschauer gehen zu den anderen Servern des Kanals; wer hier schon schaut,
-schaut weiter. Für eine Wartung: warten Sie, bis Zuschauer 0 ist.“ Er wirkt
+schaut weiter. Für eine Wartung: warte, bis Zuschauer 0 ist.“ Er wirkt
 sofort („{name} nimmt keine neuen Zuschauer an.“ / „{name} nimmt wieder neue
 Zuschauer an.“), und der Status zeigt **Wird geleert**. Ein geleerter Server
 nimmt auch keine neuen Catch-up-Zuschauer an (Catch-up, das nur auf ihm liegt,
@@ -496,7 +502,7 @@ VOD-Festplatte, mit der Agent-Version). Die Festplatte ist ab 85 % gelb und ab
 **Neustarts (24 h)** zählt, wie oft die Quelle in den letzten 24 Stunden
 abbrach und der Kanal sich neu verband oder auf ein Backup wechselte. Ruhende
 Kanäle stehen nicht in der Liste; sie starten, sobald ein Zuschauer sie öffnet.
-Ein älterer Agent zeigt hier nichts: „Aktualisieren Sie ihn, um hier seine
+Ein älterer Agent zeigt hier nichts: „Aktualisiere ihn, um hier seine
 Kanäle und Prozesse zu sehen.“
 
 ---

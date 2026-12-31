@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownLeft, ArrowUpRight, BadgeCheck, Coins, RotateCcw, ShieldAlert, ShieldCheck, Undo2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
-import { fmtDate, fmtRelative } from '../lib/format';
+import { fmtDate, fmtRelative, formatLocale } from '../lib/format';
 import { fmtMoney } from '../lib/money';
 import type { CreditReason, LedgerCheck, LedgerRow, LedgerSummary } from '../lib/types';
 import { creditReason } from './AccountsPage';
@@ -52,21 +52,21 @@ export function LedgerTab() {
     { key: 'by', header: t('admin.ledger_by'), hideBelow: 'md', cell: (r) => <span className="text-text-2">{r.actor_name || <span className="text-muted">{t('admin.ledger_system')}</span>}</span> },
     {
       key: 'delta', header: t('admin.ledger_delta'), align: 'right',
-      cell: (r) => <span className={`tabular font-semibold ${r.delta > 0 ? 'text-success' : 'text-danger'}`}>{r.delta > 0 ? '+' : ''}{r.delta.toLocaleString()}</span>,
+      cell: (r) => <span className={`tabular font-semibold ${r.delta > 0 ? 'text-success' : 'text-danger'}`}>{r.delta > 0 ? '+' : ''}{r.delta.toLocaleString(formatLocale())}</span>,
     },
-    { key: 'balance', header: t('admin.ledger_balance'), align: 'right', hideBelow: 'sm', cell: (r) => <span className="tabular text-text-2">{r.balance.toLocaleString()}</span> },
+    { key: 'balance', header: t('admin.ledger_balance'), align: 'right', hideBelow: 'sm', cell: (r) => <span className="tabular text-text-2">{r.balance.toLocaleString(formatLocale())}</span> },
     { key: 'id', header: '#', align: 'right', hideBelow: 'lg', cell: (r) => <span className="tabular text-xs text-muted" title={`tx ${r.tx_id}`}>{r.id}</span> },
   ], [t, lang, currency]);
 
   return (
     <div className="space-y-4">
       <CardGrid>
-        <StatCard label={t('admin.ledger_issued')} value={tot ? tot.issued.toLocaleString() : '–'} loading={summary.isLoading} icon={<ArrowDownLeft />} accent="green"
+        <StatCard label={t('admin.ledger_issued')} value={tot ? tot.issued.toLocaleString(formatLocale()) : '–'} loading={summary.isLoading} icon={<ArrowDownLeft />} accent="green"
           sub={tot && tot.values.length > 0 ? t('admin.ledger_value', { v: tot.values.map((m) => fmtMoney(m.cents, m.currency || currency, lang)).join(' + ') }) : undefined} />
-        <StatCard label={t('admin.ledger_consumed')} value={tot ? tot.consumed.toLocaleString() : '–'} loading={summary.isLoading} icon={<ArrowUpRight />} accent="orange" />
-        <StatCard label={t('admin.ledger_refunded')} value={tot ? tot.refunded.toLocaleString() : '–'} loading={summary.isLoading} icon={<Undo2 />} accent="violet"
+        <StatCard label={t('admin.ledger_consumed')} value={tot ? tot.consumed.toLocaleString(formatLocale()) : '–'} loading={summary.isLoading} icon={<ArrowUpRight />} accent="orange" />
+        <StatCard label={t('admin.ledger_refunded')} value={tot ? tot.refunded.toLocaleString(formatLocale()) : '–'} loading={summary.isLoading} icon={<Undo2 />} accent="violet"
           sub={summary.data ? t('admin.ledger_refund_window', { n: summary.data.refund_minutes }) : undefined} />
-        <StatCard label={t('admin.ledger_outstanding')} value={tot ? tot.outstanding.toLocaleString() : '–'} loading={summary.isLoading} icon={<Coins />} accent="blue"
+        <StatCard label={t('admin.ledger_outstanding')} value={tot ? tot.outstanding.toLocaleString(formatLocale()) : '–'} loading={summary.isLoading} icon={<Coins />} accent="blue"
           sub={tot && tot.closed > 0 ? t('admin.ledger_outstanding_closed', { n: tot.closed }) : t('admin.ledger_outstanding_sub')} />
       </CardGrid>
 

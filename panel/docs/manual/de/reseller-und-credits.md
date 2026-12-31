@@ -170,7 +170,7 @@ Unter der Tabelle führt ein Link zu den **Reseller-Gruppen**.
 1. **Neuer Reseller**.
 2. **Übergeordnetes Konto**: **Keines (oberste Ebene)**. „Der Reseller, zu dem
    es gehört und von dem es seine Credits bekommt. Keines: Es arbeitet direkt
-   mit Ihnen.“
+   mit dir.“
 3. **Gruppe**: **Master Reseller**. „Die Gruppe gibt dem Konto seine
    Berechtigungen. Sie gehen nie über die des übergeordneten Kontos hinaus.“
 4. **Benutzername**: `muster-media`. Damit meldet sich das Konto an; es
@@ -436,9 +436,9 @@ zahlt. Standard ist „Credits pro Line (kein Unlimited-Plan).“
 Ein **Unlimited-Plan** ist eine Monatsgebühr in Credits statt Credits pro
 Line: Das Konto erstellt Lines beliebiger Laufzeit kostenlos, bis zur Zahl
 **Aktive Lines** des Plans. Diese Zahl gilt für den ganzen Baum, also eigene
-Lines und die aller Unterkonten. Die Gebühr wird jeden Monat vom Guthaben des
-Kontos gebucht; sie zahlt das Konto mit dem Plan, die Konten darunter zahlen
-nichts.
+Lines und die aller Unterkonten. Die Gebühr wird jeden Monat am Starttag des
+Plans vom Guthaben des Kontos gebucht (in kürzeren Monaten am letzten Tag); sie
+zahlt das Konto mit dem Plan, die Konten darunter zahlen nichts.
 
 So kommt ein Konto zu einem Plan:
 

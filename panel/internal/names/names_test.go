@@ -41,3 +41,32 @@ func TestVariants(t *testing.T) {
 		}
 	}
 }
+
+// Names of other scripts keep their letters; Latin names have the keys they had.
+func TestKeyOfEveryScript(t *testing.T) {
+	for in, want := range map[string]string{
+		"Straße ᴴᴰ 𝐇𝐃 Ünal ½²": "straeunal", // as before
+		"Łódź TV":              "odztv",
+		"Кино 1 HD":            "кино1",
+		"Ёлка":                 "елка",
+		"Σπορ 2":               "σπορ2",
+		"قَناة":                "قناة",
+		"テレビ":                  "テレビ",
+		"Sample TV +1":         "sampletvplus1",
+		"Sample TV+1 FHD":      "sampletvplus1",
+		"Sample+ Sport 1":      "samplesport1",
+		"★ | ★":                "",
+	} {
+		if got := Key(in); got != want {
+			t.Errorf("Key(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, p := range [][2]string{{"RU: Кино Мир", "RU: Город"}, {"Спорт 1", "Кино 1"}, {"कि", "कु"}, {"パ", "ハ"}, {"Sample TV +1", "Sample TV 1"}} {
+		if Match(p[0]) == Match(p[1]) {
+			t.Errorf("%q and %q are the same channel (%q)", p[0], p[1], Match(p[0]))
+		}
+	}
+	if got := Match("DE: HD"); got != "" {
+		t.Errorf("a name without a name: %q", got)
+	}
+}

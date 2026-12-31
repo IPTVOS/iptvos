@@ -375,6 +375,11 @@ abgeschaltet oder gelöscht oder sein Konto deaktiviert, folgt kein weiterer
 Versuch. Ein Server, der langsam antwortet, hält die anderen Webhooks nicht
 auf; je Webhook warten bis zu 5.000 Ereignisse.
 
+Wartende Ereignisse und Versuche überstehen einen Neustart des Panels; was älter
+als 24 Stunden ist, verfällt. Einen Aufruf, den der Neustart unterbrochen hat,
+macht das Panel noch einmal, dasselbe Ereignis kann also doppelt ankommen:
+Vergleiche `X-IPTVOS-Delivery`.
+
 Pro Webhook gibt es:
 
 - **Testen**: schickt ein Ereignis `ping` und meldet „Zugestellt (HTTP
@@ -513,7 +518,7 @@ Der API-Key wurde widerrufen, oder das Passwort des Kontos wurde über einen Lin
 aus einer E-Mail neu gesetzt. Leg unter **Mein Konto › API-Keys** einen neuen Key
 an.
 
-**Ein Betrachter bekommt beim Audit-Log „Deine Rolle erlaubt diese Aktion
+**Ein Betrachter bekommt beim Audit-Log „Ihre Rolle erlaubt diese Aktion
 nicht.“**
 Das Audit-Log ist für Betrachter gesperrt, auch wenn der Menüpunkt erscheint. Gib
 dem Konto die Rolle **Mitarbeiter** mit der Berechtigung **Audit-Log**.

@@ -111,19 +111,35 @@ func TestArchiveServer(t *testing.T) {
 		{3500, 6000, 2}, // 1 holds more, 2 holds the start
 		{100, 200, 1},   // before every archive: the timeshift server
 	} {
-		if got := e.archiveServer("c7", c.from, c.to, now); got != c.want {
+		if got := e.archiveServer("c7", c.from, c.to, viewerAt{}, now); got != c.want {
 			t.Errorf("[%d, %d): server %d, want %d", c.from, c.to, got, c.want)
 		}
 	}
 	s2 := e.servers[2]
 	s2.Capacity, e.live[2].rep.Viewers = 10, 10 // a full server takes no viewer
 	e.servers[2] = s2
-	if got := e.archiveServer("c7", 2000, 3000, now); got != 3 {
+	if got := e.archiveServer("c7", 2000, 3000, viewerAt{}, now); got != 3 {
 		t.Errorf("server 2 full: %d, want 3", got)
 	}
 	e.live[2].rep.Viewers = 0
 	e.live[2].rep.Draining = true // a draining server takes no viewer
-	if got := e.archiveServer("c7", 2000, 3000, now); got != 3 {
+	if got := e.archiveServer("c7", 2000, 3000, viewerAt{}, now); got != 3 {
 		t.Errorf("server 2 draining: %d, want 3", got)
+	}
+
+	// a server at its Max bandwidth takes no new viewer, but one who seeks
+	who := viewerAt{line: 5, ch: 7, ip: "192.0.2.1"}
+	e.live[2].rep.Draining, e.live[2].rep.OutBps = false, 20_000_000
+	s2.Capacity, s2.MaxMbps = 0, 10
+	e.servers[2] = s2
+	if got := e.archiveServer("c7", 2000, 3000, who, now); got != 3 {
+		t.Errorf("server 2 busy: %d, want 3", got)
+	}
+	if got := e.archiveServer("c7", 2600, 3000, who, now); got != 0 {
+		t.Errorf("the only server that holds it is busy: %d, want none", got)
+	}
+	e.live[2].rep.Sessions = []uplink.ReportSession{{Session: "a", Line: 5, Channel: 7, IP: "192.0.2.1"}}
+	if got := e.archiveServer("c7", 2000, 3000, who, now); got != 2 {
+		t.Errorf("a seek on the busy server 2: %d, want 2", got)
 	}
 }

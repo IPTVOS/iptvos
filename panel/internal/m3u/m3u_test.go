@@ -398,3 +398,19 @@ http://s.example/4.ts
 		}
 	}
 }
+
+// A playlist in Windows-1252 (or ISO-8859-1) keeps its accents; what is UTF-8
+// in it stays, and a URL keeps the byte its server knows.
+func TestParseWindows1252(t *testing.T) {
+	res, err := Parse(strings.NewReader("#EXTM3U\r\n#EXTINF:-1 tvg-logo=\"http://a.example/\xe9.png\" group-title=\"Fran\xe7ais\",Caf\xe9 T\xe9l\xe9 \x80\r\nhttp://a.example/caf\xe9/1.ts\r\n" +
+		"#EXTINF:-1 group-title=\"Русские\",Кино \xe9\nhttp://a.example/2.ts\n"))
+	if err != nil || len(res.Entries) != 2 {
+		t.Fatal(res, err)
+	}
+	if e := res.Entries[0]; e.Name != "Café Télé €" || e.Group != "Français" || e.URL != "http://a.example/caf%E9/1.ts" {
+		t.Errorf("%+v", e)
+	}
+	if e := res.Entries[1]; e.Name != "Кино é" || e.Group != "Русские" {
+		t.Errorf("%+v", e)
+	}
+}

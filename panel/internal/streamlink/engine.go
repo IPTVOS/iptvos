@@ -235,6 +235,7 @@ type Engine struct {
 	lastBuild     time.Time
 	chans         []uplink.Channel       // the live channels as the servers get them
 	chanInfo      map[string]liveChannel // by channel id ("c<id>"); nil before the first build
+	stoppedRec    map[int64]bool         // the stopped channels with catch-up: what was recorded of them plays
 	confs         map[int64]chanConf     // the channels' server settings
 	hops          map[string]*seed.HopHealth
 	hopSeen       map[hopKey]int // unreachable attempts last reported per hop
@@ -246,6 +247,7 @@ type Engine struct {
 	fellBack      map[string][]uint32   // per channel: servers cut off from the tree that read the provider (#188)
 	vod           vodMain               // VOD on the stream servers (vod.go); its own lock
 	recAl         recAlarms             // recording alarms (recording.go)
+	alarmsRead    bool                  // those open from before the restart are known (Start, then the main loop)
 	remoteTitles  RemoteTitles          // the library's titles of playlists (vodremote.go); set before Start
 	panelConns    func(ctx context.Context, line int64, ip string) int
 	remoteItems   map[uint64]int64 // per title number of a playlist: its movie or series
@@ -337,6 +339,8 @@ type issued struct {
 	ip     netip.Addr
 	at     time.Time
 	probe  bool // for a request that only asked (HEAD): its play may never come
+	// archive: for the channel's recording (catch-up)
+	archive bool
 }
 
 // probePending is how long such a token counts as a connection on its way.
@@ -428,6 +432,8 @@ func (e *Engine) Start(ctx context.Context) error {
 	}
 	if err := e.refresh(ctx); err != nil {
 		e.log.Warn("stream servers not loaded", "err", err)
+	} else {
+		e.readAlarms(ctx)
 	}
 	e.restoreGrants()
 	e.loadRevoked(ctx)
@@ -639,7 +645,9 @@ func (e *Engine) loop(ctx context.Context) {
 }
 
 func (e *Engine) tick(ctx context.Context) {
-	if err := e.refresh(ctx); err != nil && ctx.Err() == nil {
+	if err := e.refresh(ctx); err == nil {
+		e.readAlarms(ctx)
+	} else if ctx.Err() == nil {
 		e.log.Warn("stream servers not loaded", "err", err)
 	}
 	now := time.Now()
@@ -692,7 +700,9 @@ func (e *Engine) tick(ctx context.Context) {
 	e.providerTick(now)
 	e.fingerprintTick(ctx, now)
 	e.vodTick(ctx, now)
-	e.recordTick(now)
+	if e.alarmsRead {
+		e.recordTick(now)
+	}
 	if reconcile {
 		e.reconcile(now)
 	}
@@ -866,11 +876,11 @@ func (e *Engine) onReport(rep uplink.Report) {
 		}
 	}
 	rep.Providers = e.assignedProviders(l, rep)
-	rep.Viewers = min(max(0, rep.Viewers), len(rep.Sessions))
 	e.sourceRows(&rep)
 	if rep.Protocol < idleProtocol {
 		idleByAge(rep.Sessions)
 	}
+	rep.Viewers = reportViewers(rep)
 	l.rep, l.repAt = rep, now
 	e.reachSeen(rep.LB, rep.Sessions, now) // sessions that started lately (reach.go, #193)
 	e.slotReport(rep.LB, rep, now)
@@ -932,7 +942,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	chans, err := e.d.channels(ctx)
+	chans, stopped, err := e.d.channels(ctx)
 	if err != nil {
 		return err
 	}
@@ -1024,6 +1034,10 @@ func (e *Engine) Build(ctx context.Context) error {
 	// the channel list (route sends each server the channels it carries)
 	live, adult := map[int64]bool{}, map[int64]bool{}
 	list := make([]uplink.Channel, 0, len(chans))
+	stoppedRec := make(map[int64]bool, len(stopped)) // their catch-up goes on
+	for _, c := range stopped {
+		stoppedRec[c.ID], adult[c.ID] = true, c.Adult
+	}
 	info := make(map[string]liveChannel, len(chans))
 	chanRows := map[string][]int{}
 	chanFirst := map[string]chanSources{}
@@ -1074,7 +1088,8 @@ func (e *Engine) Build(ctx context.Context) error {
 		chanSrc[ch.ID] = ch.Sources
 	}
 	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc, e.chanRows, e.chanFirst, e.provOff = list, info, confs, provMax, chanSrc, chanRows, chanFirst, provOff
-	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})
+	e.stoppedRec = stoppedRec
+	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, stopped: stoppedRec, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})
 	e.mu.Unlock()
 	for id, list := range denied {
 		if !e.hub.Send(id, uplink.Message{Type: uplink.MsgClose, Close: list}) {
@@ -1503,27 +1518,27 @@ func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint
 	// only the servers that carry the channel (its list, its plan), in the
 	// channel's order
 	chID := chanID(ch)
-	country := e.viewerOf(lineID, addr, false).country
+	country, who := e.viewerOf(lineID, addr, false).country, viewerFor(ln, addr, ch)
 	var targets []seed.Target
 	for _, id := range e.orders[chID] {
 		if (only != 0 && id != only) || !e.servable(id, chID, now) || !e.reachable(id, country, now) {
 			continue
 		}
 		l, s := e.live[id], e.servers[id]
-		if overBandwidth(s, l.rep) { // its bandwidth limit is reached (#145)
-			continue
-		}
-		viewers := l.rep.Viewers
-		for _, t := range e.tokens {
-			if t.lb == id && e.pending(t) {
-				viewers++
+		// its bandwidth limit is reached (#145); a catch-up viewer who seeks
+		// asks anew for each position
+		if len(archive) > 0 && archive[0] {
+			if e.busyFor(id, who) {
+				continue
 			}
+		} else if overBandwidth(s, l.rep) {
+			continue
 		}
 		capacity := s.Capacity
 		if capacity <= 0 {
 			capacity = 1 << 30
 		}
-		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: capacity, Viewers: viewers})
+		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: capacity, Viewers: e.viewersBeside(id, who, old, now)})
 	}
 	dist := e.dists[chID]
 	if dist == "" {
@@ -1580,9 +1595,10 @@ func (e *Engine) pending(t issued) bool {
 func (e *Engine) sign(ln uint64, ch int64, lb uint32, addr netip.Addr, now time.Time, archive ...bool) string {
 	var nb [8]byte
 	_, _ = rand.Read(nb[:])
-	tok := access.Sign(e.keys.Token, access.Claims{Archive: len(archive) > 0 && archive[0] && e.live[lb] != nil && e.live[lb].rep.Protocol >= 25, Line: ln, Channel: uint64(ch), LB: lb, IP: addr,
+	arch := len(archive) > 0 && archive[0] && e.live[lb] != nil && e.live[lb].rep.Protocol >= archiveProtocol
+	tok := access.Sign(e.keys.Token, access.Claims{Archive: arch, Line: ln, Channel: uint64(ch), LB: lb, IP: addr,
 		Expires: now.Add(access.TokenTTL).Truncate(time.Millisecond), Nonce: binary.BigEndian.Uint64(nb[:])})
-	e.tokens = append(e.tokens, issued{nonce: binary.BigEndian.Uint64(nb[:]), line: ln, ch: uint64(ch), lb: lb, ip: addr, at: now})
+	e.tokens = append(e.tokens, issued{nonce: binary.BigEndian.Uint64(nb[:]), line: ln, ch: uint64(ch), lb: lb, ip: addr, at: now, archive: arch})
 	return tok
 }
 

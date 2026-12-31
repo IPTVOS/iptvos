@@ -3,7 +3,7 @@ import { api, ApiError } from './api';
 import { useAuth } from './auth';
 import type { StoreModule, StorePageData } from './store';
 import type {
-  HealthData, ProviderAccountInfo, ShopCategory, StartAttempt, StreamHealthInfo, StreamQuality, LookupHit, MediaRequest, ProblemReport,
+  HealthData, ProviderAccountInfo, ShopCategory, StartAttempt, StreamHealthInfo, StreamQuality, LookupHit, MediaRequest, ProblemReport, ProviderAutoResult,
   Health, StreamLive, PlayoutChannel, PlayoutDetail, PlayoutItemInput, AuditEntry, AuditSummary, LogStats,
   TMDBHit, VODEpisode, VODFile, VODItem, VODLibrary, LibraryTitle,
   EPGChannel, EPGMapResult, EPGProgramme, EPGSource, LibraryLogo, LogoAssignResult, LogoStatus,
@@ -289,7 +289,8 @@ export interface AccountInput {
   group_id?: number; // reseller accounts: its group (a reseller: one of the groups it may create)
   company?: string;
   dns?: string;
-  notes?: string;
+  notes?: string; // the team's
+  parent_notes?: string; // a reseller's own
   permissions?: Record<string, string>;
 }
 
@@ -321,7 +322,7 @@ export function useAccountAction() {
 export const useCreditLog = (id: number | 'me' | null) =>
   useQuery({
     queryKey: ['credit-log', id],
-    queryFn: () => api<{ credits: number; log: CreditEntry[] }>('GET', id === 'me' ? '/api/auth/credits' : `/api/admin/accounts/${id}/credits`),
+    queryFn: () => api<{ credits: number; log: CreditEntry[]; currency?: string }>('GET', id === 'me' ? '/api/auth/credits' : `/api/admin/accounts/${id}/credits`),
     enabled: id !== null,
   });
 
@@ -487,11 +488,13 @@ export function useChangePackage() {
 }
 
 /** What extending lines with a package, or changing their package, costs now: the numbers the action itself charges. */
-export type LineQuote = { lines: number; never_expires: number; credits: number; upgrade: number; upgraded: number; free: boolean };
+/** packageId for extending each line with the package it has. */
+export const OWN_PACKAGE = -1;
+export type LineQuote = { lines: number; no_package: number; never_expires: number; credits: number; upgrade: number; upgraded: number; free: boolean };
 export const useLineQuote = (ids: number[], action: 'extend' | 'package', packageId: number, enabled = true) =>
   useQuery({
-    queryKey: ['line-quote', action, packageId, ids], enabled: enabled && packageId > 0 && ids.length > 0, gcTime: 0, retry: false,
-    queryFn: () => api<LineQuote>('POST', '/api/admin/lines/quote', { ids, action, package_id: packageId }),
+    queryKey: ['line-quote', action, packageId, ids], enabled: enabled && packageId !== 0 && ids.length > 0, gcTime: 0, retry: false,
+    queryFn: () => api<LineQuote>('POST', '/api/admin/lines/quote', { ids, action, ...(packageId === OWN_PACKAGE ? { own_package: true } : { package_id: packageId }) }),
   });
 
 export function useAccount() {
@@ -510,8 +513,10 @@ export type ImportSource = { url: string } | { provider_id: number };
 export type ImportPhase = 'download' | 'review' | 'store' | 'series' | 'read' | '';
 
 /** Runs an import step as a background job and polls it: a large playlist takes longer than a request may stay open. */
-async function importJob<T>(kind: 'preview' | 'run' | 'xui-analyze' | 'xui-import', body: unknown, onPhase?: (p: ImportPhase) => void): Promise<T> {
-  const { id } = await api<{ id: string }>('POST', `/api/admin/import/jobs/${kind}`, body);
+const importJob = <T,>(kind: 'preview' | 'run' | 'xui-analyze' | 'xui-import', body: unknown, onPhase?: (p: ImportPhase) => void) =>
+  followImportJob<T>(`/api/admin/import/jobs/${kind}`, body, onPhase);
+async function followImportJob<T>(path: string, body: unknown, onPhase?: (p: ImportPhase) => void): Promise<T> {
+  const { id } = await api<{ id: string }>('POST', path, body);
   let failures = 0;
   try {
     for (;;) {
@@ -634,6 +639,8 @@ export type ProviderInput = Partial<{
   proxy: string;
   enabled: boolean;
   notes: string;
+  auto_add: boolean;
+  auto_add_limit: number;
 }>;
 
 export function useSaveProvider() {
@@ -677,6 +684,16 @@ export const useCatalogEntries = (f: CatalogQuery, enabled = true) =>
 export function useRefreshProvider() {
   const invalidate = useInvalidate('providers', 'provider-entries', 'streams', 'provider-accounts', 'provider-account');
   return useMutation({ mutationFn: (id: number) => api('POST', `/api/admin/providers/${id}/refresh`), onSuccess: invalidate });
+}
+
+/** Looks for new playlist entries now and adds them; approve: also more than the limit. */
+export function useProviderAutoAdd(id: number) {
+  const invalidate = useInvalidate('providers', 'provider-entries', 'streams', 'categories');
+  return useMutation({ mutationFn: (approve: boolean) => followImportJob<ProviderAutoResult>(`/api/admin/providers/${id}/auto-add/run`, { approve }), onSettled: invalidate });
+}
+export function useSkipAutoAdd(id: number) {
+  const invalidate = useInvalidate('providers');
+  return useMutation({ mutationFn: () => api('POST', `/api/admin/providers/${id}/auto-add/skip`), onSettled: invalidate });
 }
 
 export function useCheckEntry() {

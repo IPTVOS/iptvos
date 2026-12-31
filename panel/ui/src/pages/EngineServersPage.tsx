@@ -7,7 +7,7 @@ import { Link, useNavigate } from 'react-router';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { fmtRelative } from '../lib/format';
+import { fmtRelative, formatLocale } from '../lib/format';
 import { fmtBps } from '../lib/engineStatus';
 import { useListParams } from '../lib/listState';
 import { USAGE, linkSpeed } from '../lib/viz';
@@ -148,7 +148,7 @@ function Summary({ list }: { list: EngineServer[] | undefined }) {
     <div className="grid grid-cols-2 items-stretch gap-4 lg:grid-cols-4">
       <StatCard wrap loading={loading} label={t('admin.srv2_sum_online')} value={<>{x.online}<span className="text-muted"> / {x.total}</span></>}
         sub={x.total > x.online ? t('admin.srv2_sum_offline', { n: x.total - x.online }) : t('admin.srv2_sum_all_online')} />
-      <StatCard wrap loading={loading} label={t('admin.es_viewers')} value={x.viewers.toLocaleString()} sub={t('admin.srv2_sum_viewers_sub')} />
+      <StatCard wrap loading={loading} label={t('admin.es_viewers')} value={x.viewers.toLocaleString(formatLocale())} sub={t('admin.srv2_sum_viewers_sub')} />
       <StatCard wrap loading={loading} label={t('admin.srv2_sum_sending')} value={fmtBps(x.sending)}
         sub={x.capacity > 0 ? t('admin.srv2_sum_capacity', { pct: Math.round((100 * x.sending) / x.capacity), cap: linkSpeed(x.capacity / 1e6) }) : t('admin.srv2_sum_no_capacity')} />
       <StatCard wrap loading={loading} label={t('admin.srv2_sum_attention')} value={x.attention}

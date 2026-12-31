@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -260,7 +261,7 @@ func (s *Store) FindSeries(ctx context.Context, libraryID int, titles []RemoteTi
 			SELECT f.item_id, u FROM vod_files f, unnest(ARRAY[f.source_url, f.playlist_url]) u
 			WHERE f.root_id IS NULL AND f.episode_id IS NOT NULL AND u <> '' AND u = ANY($1)),
 		of AS (SELECT item_id, array_agg(u) AS urls FROM hits GROUP BY item_id)
-		SELECT i.id, i.library_id, i.folder, i.title, i.original_title, i.language, COALESCE(of.urls, '{}'),
+		SELECT i.id, i.library_id, i.folder, i.title, i.original_title, COALESCE(i.year, 0), i.language, COALESCE(of.urls, '{}'),
 			COALESCE((SELECT array_agg(DISTINCT COALESCE(f.playlist_provider_id, f.provider_id)) FROM vod_files f WHERE f.item_id = i.id), '{}')
 		FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id AND l.source = 'remote' LEFT JOIN of ON of.item_id = i.id
 		WHERE i.kind = 'series' AND (i.folder = ANY($2) OR of.item_id IS NOT NULL) ORDER BY i.id`, urls, keys)
@@ -277,11 +278,11 @@ func (s *Store) FindSeries(ctx context.Context, libraryID int, titles []RemoteTi
 	here := make([]bool, len(titles))
 	for rows.Next() {
 		var id int64
-		var lib int
+		var lib, year int
 		var folder, title, original, lang string
 		var links []string
 		var providers []*int64
-		if err := rows.Scan(&id, &lib, &folder, &title, &original, &lang, &links, &providers); err != nil {
+		if err := rows.Scan(&id, &lib, &folder, &title, &original, &year, &lang, &links, &providers); err != nil {
 			return err
 		}
 		base := folder
@@ -293,6 +294,9 @@ func (s *Store) FindSeries(ctx context.Context, libraryID int, titles []RemoteTi
 				return false
 			}
 			m := matchTitle(t.Title)
+			if t.Year == 0 && year > 0 && m == matchTitle(title+" "+strconv.Itoa(year)) {
+				return true // "Harbour 2049", once read as a title of that year
+			}
 			return base == t.Key || m != "" && (matchTitle(title) == m || matchTitle(original) == m)
 		}
 		hits := map[int]int{}

@@ -423,7 +423,8 @@ An **unlimited plan** is a monthly fee in credits instead of credits per line:
 the account creates lines of any duration for free, up to the plan's number of
 **Active lines**. This number counts for the whole tree, i.e. its own lines and
 those of all accounts below. The fee is booked from the account's balance every
-month; the account with the plan pays it, the accounts below pay nothing.
+month on the day the plan started (on the last day of a shorter month); the
+account with the plan pays it, the accounts below pay nothing.
 
 This is how an account gets a plan:
 

@@ -69,6 +69,18 @@ func (e *hookEnv) hook(t *testing.T, account *int64, url string) *store.Webhook 
 	return h
 }
 
+// lineOf is the data of a waiting line event.
+func lineOf(t *testing.T, j job) (line struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+}) {
+	t.Helper()
+	if err := json.Unmarshal(j.body, &struct{ Data any }{&line}); err != nil {
+		t.Fatal(err)
+	}
+	return line
+}
+
 // take empties the queue of a service that does not run.
 func (e *hookEnv) take() (out []job) {
 	for _, h := range e.s.q.hooks {
@@ -228,7 +240,7 @@ func TestExpiredOnce(t *testing.T) {
 	for range 4 {
 		e.s.expiredRound(e.ctx)
 		for _, j := range e.take() {
-			seen[j.ev.Data.(map[string]any)["username"].(string)]++
+			seen[lineOf(t, j).Username]++
 		}
 	}
 	if len(seen) != store.ExpiredBatch+6 {
@@ -267,7 +279,7 @@ func TestExpiredWaitsForRoom(t *testing.T) {
 		e.s.expiredRound(e.ctx)
 		for _, j := range e.take() {
 			if j.ev.Name == "line.expired" {
-				seen[j.hook.ID][j.ev.Data.(map[string]any)["id"].(int64)]++
+				seen[j.hook.ID][lineOf(t, j).ID]++
 			}
 		}
 		if round == 0 && (len(seen[free.ID]) != lines || len(seen[full.ID]) != 100) {

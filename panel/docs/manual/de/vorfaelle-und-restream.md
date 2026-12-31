@@ -97,6 +97,8 @@ Vorfälle eröffnet das Panel selbst. Von Hand anlegen kannst du keine.
 Probleme der Server und Dienste müssen erst eine Weile bestehen: eine Warnung 5
 Minuten, ein kritisches Problem 2 Minuten. Kurze Spitzen werden so kein
 Vorfall.
+Wird eine gemeldete Warnung kritisch und bleibt es 2 Minuten lang, meldet das
+Panel sie noch einmal, als kritisch.
 
 **Kanäle** hängen am **Kanalbericht** unter **Einstellungen ›
 Benachrichtigungen**:

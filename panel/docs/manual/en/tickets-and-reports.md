@@ -375,7 +375,9 @@ E-mail**):
 
 The panel reads the mailbox every minute, at most 50 new e-mails per round, and
 marks every e-mail it reads as read. So use an address of its own such as
-`support@your-domain`, not your personal one.
+`support@your-domain`, not your personal one. If the panel stops or its
+database does not answer while it reads, the e-mail stays unread and comes in
+the next round.
 
 The panel recognises which e-mail belongs to which ticket by a tag in the
 subject (e.g. `[#42-…]`) or, with **Plus addresses**, by the address

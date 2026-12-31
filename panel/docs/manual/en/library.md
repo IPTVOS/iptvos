@@ -340,7 +340,8 @@ with the **VOD Streams** button at the top of **Library › Movies**.
 **Metadata (TMDB).** Every new title gets its poster, description and rating
 from TMDB once by itself, whether it came from the stream servers, a playlist,
 a provider or the XUI importer. It comes in the category's content language,
-else the library's. Later fetches are up to you. The **TMDB** button at the top
+else the library's. What TMDB does not have, e.g. a poster, stays as the playlist
+gave it. Later fetches are up to you. The **TMDB** button at the top
 offers **Fetch missing metadata** (titles without a match, poster or
 description) and **Fetch all metadata again**. While titles wait, a line shows
 how many are left and how fast they are fetched; **Stop** ends the scan (new
@@ -440,7 +441,10 @@ with it:
   title** in the menu of the link; it plays again. Other quality or language tags
   in the name ("4K", "DE -") change nothing. If many names change at once and
   nothing else speaks for other movies, the panel takes it for a renamed playlist:
-  the titles are only **No longer listed** and go on playing.
+  the titles are only **No longer listed** and go on playing. Of titles imported
+  before version 2.0.4 the panel may not know the playlist's name. It then
+  switches a link off only when the other movie is beyond doubt: another name,
+  and a year that does not fit or the old movie at a new address.
 - **No longer in the playlist**: the title is marked **No longer listed** and may
   stop playing. Nothing is deleted. The mark goes away when the provider lists
   it again. The tab **No longer listed** shows all of them, e.g. to delete them.

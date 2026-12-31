@@ -228,7 +228,7 @@ freien Platz jedes Heimservers. Hinweise erscheinen, wenn etwas fehlt, z. B.:
   Server mit mehr Platz.“
 - „Auf {server} fehlt FFmpeg, daher warten seine Importe. Ein Agent-Update
   installiert es.“
-- „Noch keine Bibliothek mit der Quelle „URLs“. Legen Sie unter Bibliotheken
+- „Noch keine Bibliothek mit der Quelle „URLs“. Leg unter Bibliotheken
   eine an: Die Titel kommen dorthin.“
 
 #### Eine Datei importieren
@@ -296,7 +296,7 @@ Das Menü **Dateiaktionen**:
 
 #### Auf einen anderen Server verschieben
 
-„Nutzen Sie das, wenn der Server der Datei endgültig weg ist oder sie nicht mehr
+„Nutze das, wenn der Server der Datei endgültig weg ist oder sie nicht mehr
 behalten soll.“
 
 1. **Dateiaktionen › Auf einen anderen Server verschieben…**
@@ -359,7 +359,8 @@ die Schaltfläche **VOD-Streams** oben auf **Bibliothek › Filme**.
 **Metadaten (TMDB).** Jeder neue Titel bekommt Poster, Beschreibung und
 Bewertung einmal von selbst von TMDB, egal ob er von den Stream-Servern, aus einer
 Playlist, von einem Anbieter oder aus dem XUI-Importer kommt. Er kommt in der
-Inhaltssprache der Kategorie, sonst in der der Bibliothek. Spätere Abrufe
+Inhaltssprache der Kategorie, sonst in der der Bibliothek. Was TMDB nicht hat,
+z. B. ein Poster, bleibt, wie die Playlist es geliefert hat. Spätere Abrufe
 startest du selbst. Die Schaltfläche **TMDB** oben bietet **Fehlende Metadaten
 holen** (Titel ohne Treffer, Poster oder Beschreibung) und **Alle Metadaten neu
 holen**. Solange Titel warten, zeigt eine Zeile, wie viele übrig sind und wie
@@ -464,7 +465,11 @@ damit:
   Titel**; er spielt dann wieder. Andere Qualitäts- oder Sprachkürzel im Namen
   („4K“, „DE -“) ändern nichts. Ändern sich viele Namen auf einmal und spricht
   sonst nichts für andere Filme, hält das Panel die Playlist für umbenannt: Die
-  Titel sind dann nur **Nicht mehr gelistet** und spielen weiter.
+  Titel sind dann nur **Nicht mehr gelistet** und spielen weiter. Bei Titeln, die
+  vor Version 2.0.4 importiert wurden, kennt das Panel den Namen aus der Playlist
+  womöglich nicht. Dann schaltet es einen Link nur ab, wenn es zweifellos ein
+  anderer Film ist: ein anderer Name und dazu ein Jahr, das nicht passt, oder der
+  alte Film unter einer neuen Adresse.
 - **Nicht mehr in der Playlist**: Der Titel trägt **Nicht mehr gelistet** und
   spielt womöglich bald nicht mehr. Gelöscht wird nichts. Die Markierung
   verschwindet, wenn der Provider ihn wieder führt. Der Reiter **Nicht mehr

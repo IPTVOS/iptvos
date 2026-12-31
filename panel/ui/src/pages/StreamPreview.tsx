@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { Maximize, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import type Hls from 'hls.js';
 import { Video } from '../player/Video';
+import { toggleFullscreen } from '../lib/fullscreen';
 import { useI18n } from '../lib/i18n';
 import { fmtKbps, fmtRelative } from '../lib/format';
 import { usePreviewURL, useStreamLive } from '../lib/queries';
@@ -264,7 +265,7 @@ function PreviewPlayer({ streamId, mode, online, lastError, onStats }: {
       )}
       <div className="absolute top-2 right-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
         <Button size="icon-sm" variant="secondary" icon={muted ? <VolumeX /> : <Volume2 />} aria-label={t('admin.mute')} onClick={() => setMuted((m) => !m)} />
-        <Button size="icon-sm" variant="secondary" icon={<Maximize />} aria-label={t('admin.fullscreen')} onClick={() => video.current?.requestFullscreen?.()} />
+        <Button size="icon-sm" variant="secondary" icon={<Maximize />} aria-label={t('admin.fullscreen')} onClick={() => toggleFullscreen(video.current, video.current)} />
       </div>
     </div>
   );

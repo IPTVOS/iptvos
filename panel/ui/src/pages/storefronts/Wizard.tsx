@@ -65,7 +65,7 @@ export function StorefrontWizard() {
     setLangs([l]);
   }, [d, theme, lang]);
 
-  if (q.isError) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
+  if (q.isLoadingError) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
   if (!d || !theme) return <Skeleton className="h-96" />;
 
   const th = d.themes.find((x) => x.id === theme) ?? d.themes[0];

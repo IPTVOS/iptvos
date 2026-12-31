@@ -401,6 +401,7 @@ func (a *API) createLine(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	booked(w)
 	var made struct {
 		ID int64 `json:"id"`
 	}
@@ -473,6 +474,7 @@ func (a *API) renewLine(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	booked(w)
 	var cost struct {
 		Charged credit.Amount `json:"charged"`
 	}
@@ -516,6 +518,7 @@ func (a *API) changePackage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	booked(w)
 	var out struct {
 		Charged credit.Amount `json:"charged"`
 	}

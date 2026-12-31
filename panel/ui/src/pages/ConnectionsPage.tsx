@@ -7,7 +7,7 @@ import { useAuth } from '../lib/auth';
 import { StreamViewers } from './StreamViewers';
 import { LiveControl } from './ServerVitals';
 import { useConnections, useKick, useStreams } from '../lib/queries';
-import { fmtBytes, fmtRelative, shortUA } from '../lib/format';
+import { fmtBytes, fmtRelative, shortUA, dateTime } from '../lib/format';
 import { countryName, flag } from '../lib/countries';
 import type { Connection } from '../lib/types';
 import { Badge, Button, Card, CardBody, CardHeader, DataTable, EmptyState, PageHeader, SearchInput, Segmented, ShareBar, StatCard, Toolbar, useConfirm, useToast, type Column } from '../components/ui';
@@ -176,7 +176,7 @@ export function ConnectionsPage() {
       </div>
     ) },
     { key: 'client', header: t('admin.col_client'), width: 'w-[11%]', hideBelow: 'lg', cell: (c) => <span className="block truncate text-text-2" title={c.user_agent}>{shortUA(c.user_agent)}</span> },
-    { key: 'since', header: t('admin.col_since'), width: 'w-[10%]', hideBelow: 'sm', sortValue: (c) => c.created, cell: (c) => <span className="block truncate text-text-2" title={new Date(c.created).toLocaleString()}>{fmtRelative(c.created, lang)}</span> },
+    { key: 'since', header: t('admin.col_since'), width: 'w-[10%]', hideBelow: 'sm', sortValue: (c) => c.created, cell: (c) => <span className="block truncate text-text-2" title={dateTime(c.created)}>{fmtRelative(c.created, lang)}</span> },
     { key: 'bytes', header: t('admin.col_data'), width: 'w-[9%]', align: 'right', sortValue: (c) => c.bytes, cell: (c) => <span className="tabular">{fmtBytes(c.bytes)}</span> },
     {
       key: 'actions', header: <span className="sr-only">{t('admin.actions')}</span>, align: 'right', width: 'w-14',

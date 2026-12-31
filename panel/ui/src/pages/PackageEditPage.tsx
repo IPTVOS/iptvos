@@ -6,7 +6,7 @@ import { CurrencyPrices, pricesInput, pricesValue } from './Currencies';
 import { useI18n } from '../lib/i18n';
 import { useBackToList } from '../lib/backToList';
 import { useBillingSetup, useBouquets, useDeletePackage, usePackages, useSavePackage } from '../lib/queries';
-import { centsInput, fmtMoney, parseMoney } from '../lib/money';
+import { centsInput, fmtMoney, priceOf } from '../lib/money';
 import type { Package } from '../lib/types';
 import {
   Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, EmptyState, Field, FormBar, Input, CreditInput, NumberInput, PageHeader, Segmented, Skeleton, Switch, useDeleteAction,
@@ -22,7 +22,7 @@ export function PackageEditPage() {
   const currency = useBillingSetup().data?.currency ?? 'EUR';
   const pkg = id ? packages.data?.find((p) => String(p.id) === id) : undefined;
   if (id && packages.isLoading) return <Skeleton className="h-96" />;
-  if (id && packages.isError) return <EmptyState title={packages.error.message} action={<Link to="/packages" className={buttonClass()}>{t('admin.nav_packages')}</Link>} />;
+  if (id && packages.isLoadingError) return <EmptyState title={packages.error.message} action={<Link to="/packages" className={buttonClass()}>{t('admin.nav_packages')}</Link>} />;
   if (id && !pkg) return <EmptyState icon={<Boxes />} title={t('admin.pkg_not_found')} action={<Link to="/packages" className={buttonClass()}>{t('admin.nav_packages')}</Link>} />;
   return <PackageForm key={pkg?.id ?? 'new'} pkg={pkg} currency={currency} onClose={backToList} />;
 }
@@ -35,7 +35,6 @@ const DAY_PRESETS = [1, 7, 30, 90, 180, 365];
 const HOUR_PRESETS = [3, 6, 12, 24, 48, 72];
 const TRIAL_DAY_PRESETS = [1, 2, 3, 7];
 const CREDIT_PRESETS = [0, 1, 2, 3, 5, 10];
-const cents = (v: string) => { const c = v.trim() ? parseMoney(v) : 0; return Number.isNaN(c) ? 0 : c; };
 
 function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: string; onClose: () => void }) {
   const { t, lang } = useI18n();
@@ -75,7 +74,7 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
 
   const trial = kind === 'trial';
   const trialHours = trial && unit === 'hours';
-  const priceCents = cents(price);
+  const priceCents = priceOf(price);
   const bouquetOptions = useMemo(() => (bouquets.data ?? []).map((b) => ({ id: b.id, label: b.name, hint: bouquetHint(t, b) })), [bouquets.data, t]);
 
   const runtime = trialHours ? t('admin.trial_n_hours', { n: hours }) : t('admin.n_days', { n: days });
@@ -93,11 +92,11 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
       if (!name.trim()) throw new Error(t('admin.required'));
       if (trialHours && hours < 1) throw new Error(t('admin.required'));
       const priceList = pricesValue(prices), minList = pricesValue(minPrices);
-      if (Number.isNaN(cents(price)) || !priceList || !minList) throw new Error(t('admin.price_invalid'));
+      if ((!trial && Number.isNaN(priceCents)) || !priceList || !minList) throw new Error(t('admin.price_invalid'));
       if (!trial && inShop && priceCents <= 0) throw new Error(t('admin.price_needed_for_shop'));
-      const extraCents = extraPrice.trim() ? parseMoney(extraPrice) : 0;
+      const extraCents = priceOf(extraPrice);
       if (Number.isNaN(extraCents) || extraCents < 0) throw new Error(t('admin.price_invalid'));
-      const compareCents = compare.trim() ? parseMoney(compare) : 0;
+      const compareCents = priceOf(compare);
       if (Number.isNaN(compareCents) || compareCents < 0) throw new Error(t('admin.price_invalid'));
       const base = {
         name: name.trim(), enabled, is_trial: trial, max_connections: conn, credits, bouquet_ids: bouquetIds,
@@ -198,7 +197,7 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
                 <Field label={t('admin.price_money', { currency })} hint={t('admin.price_money_hint')}>
                   {(id) => <Input id={id} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="9.99" className="tabular w-32!" />}
                 </Field>
-                <CurrencyPrices base={currency} baseCents={priceCents} prices={prices} onPrices={setPrices} minPrices={minPrices} onMinPrices={setMinPrices} />
+                <CurrencyPrices base={currency} baseCents={priceCents || 0} prices={prices} onPrices={setPrices} minPrices={minPrices} onMinPrices={setMinPrices} />
                 {priceCents > 0 && (
                   <div className="grid grid-cols-2 gap-4">
                     <Field label={t('admin.extra_conn_price', { currency })} hint={t('admin.extra_conn_price_hint')}>

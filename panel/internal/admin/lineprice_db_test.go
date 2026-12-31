@@ -257,3 +257,42 @@ func TestRotatedPortalAddress(t *testing.T) {
 		t.Fatalf("after the change %q, on the line %q", rotated.Portal, shown.Portal)
 	}
 }
+
+// TestExtendOwnPackages: lines renewed together each keep their own package;
+// the price shown is the one taken, and a line without a package it can be
+// extended with is counted, left out and reported.
+func TestExtendOwnPackages(t *testing.T) {
+	e := newLineEnv(t)
+	res, other := e.account("ores", store.RoleReseller, 100), e.account("oother", store.RoleReseller, 100)
+	small, big, off := e.pkg("o-small", 1, 2), e.pkg("o-big", 3, 6), e.pkg("o-off", 1, 1)
+	a, b, c := e.line("oa", res, small, 1, 5), e.line("ob", res, big, 3, 5), e.line("oc", res, off, 1, 5)
+	foreign := e.line("oforeign", other, small, 1, 5)
+	if _, err := e.pool.Exec(e.ctx, `UPDATE packages SET enabled = false WHERE id = $1`, off); err != nil {
+		t.Fatal(err)
+	}
+	ids := fmt.Sprintf(`"ids":[%d,%d,%d,%d],"own_package":true}`, a, b, c, foreign)
+	var q lineQuote
+	if code := e.call(e.h.quoteLines, res, "POST", 0, `{"action":"extend",`+ids, &q); code != 200 || q.Lines != 2 || q.NoPackage != 1 || q.Credits != credit.Whole(8) || q.Upgraded != 0 {
+		t.Fatalf("quote: %d %+v", code, q)
+	}
+	var er errReply
+	if code := e.call(e.h.quoteLines, res, "POST", 0, `{"action":"package",`+ids, &er); code != 400 {
+		t.Fatalf("own_package for a package change: %d", code)
+	}
+	var r bulkResult
+	if code := e.call(e.h.bulkLines, res, "POST", 0, `{"action":"extend",`+ids, &r); code != 200 || r.OK != 2 || len(r.Failed) != 2 {
+		t.Fatalf("bulk: %d %+v", code, r)
+	}
+	if got := e.credits(res); got != credit.Whole(100-8) {
+		t.Fatalf("%s left, the quote said 8", got)
+	}
+	for id, want := range map[int64]int{a: small, b: big, c: off, foreign: small} {
+		u, err := e.st.UserByID(e.ctx, id)
+		if err != nil || u.PackageID == nil || *u.PackageID != want {
+			t.Fatalf("line %d: %+v %v", id, u, err)
+		}
+		if longer := time.Until(*u.ExpDate) > 30*24*time.Hour; longer != (id == a || id == b) {
+			t.Fatalf("line %d ends %s", id, u.ExpDate)
+		}
+	}
+}

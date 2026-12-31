@@ -352,7 +352,7 @@ dort kein Geld an. Wie WHMCS das macht, steht im Kapitel
 [API & WHMCS](./api-und-whmcs.md#wer-kassiert-panel-oder-whmcs).
 
 Im Editor, Tab **Rechtliches & Support**, Karte **Über einen anderen Shop
-verkaufen**: „Schickt Käufer statt in den Checkout in den Warenkorb Ihres
+verkaufen**: „Schickt Käufer statt in den Checkout in den Warenkorb deines
 Abrechnungssystems (z. B. WHMCS).“
 
 1. **Externer Shop (z. B. WHMCS)** einschalten: „Die Tarife verlinken auf den
@@ -380,28 +380,28 @@ Abrechnungssystems (z. B. WHMCS).“
 6. **Kostenlose Tests im Panel lassen** (anfangs an): „Der kostenlose Test
    funktioniert wie bisher: Er wird hier angefordert, und die Line wird sofort
    angelegt.“ Aus: „Der Test-Button verlinkt auf die Adresse des Testpakets in
-   Ihrem Shop. Ohne Adresse wird kein Test angeboten.“ Die Testpakete bekommen
+   deinem Shop. Ohne Adresse wird kein Test angeboten.“ Die Testpakete bekommen
    dann je ein Adressfeld. Ist die Anmeldung aus (Schritt 5), geht dieses
    Häkchen aus und lässt sich nicht setzen: Ein Test im Panel braucht hier ein
    Kundenkonto.
 
 Regeln:
 
-- Es gehen nur vollständige Adressen, die mit `https://` beginnen: „Geben Sie
+- Es gehen nur vollständige Adressen, die mit `https://` beginnen: „Gib
   eine vollständige Adresse ein, die mit https:// beginnt“. Unter jedem Feld
   zeigt der Editor, wohin der Link führt („Öffnet {host}“).
 - „Die Kampagnen- und Empfehlungs-Parameter des Besuchs (utm_source,
   utm_medium, utm_campaign, utm_term, utm_content, ref, aff) werden an diese
   Links angehängt.“ So weiß deine Statistik im anderen Shop noch, woher der
   Käufer kam.
-- Ohne eine der Adressen lässt sich der Shop nicht speichern: „Geben Sie die
+- Ohne eine der Adressen lässt sich der Shop nicht speichern: „Gib die
   Adresse für alle Tarife oder mindestens eine je Tarif ein. Sonst lässt sich
   die Storefront nicht speichern.“
 - Ohne **Adresse zum Verlängern** lässt er sich auch nicht speichern: „Gib die
   Adresse des Kundenbereichs deines Shops ein. Sonst lässt sich die Storefront
   nicht speichern.“
 - Ist der externe Shop an, ist **Bestellen per Nachricht** aus: „Die Tarife
-  werden in Ihrem externen Shop bestellt (siehe unten), daher ist die
+  werden in deinem externen Shop bestellt (siehe unten), daher ist die
   Bestellung per Nachricht aus.“
 - Einen gemischten Betrieb gibt es nicht: Der Checkout dieses Shops verkauft
   nichts, und das Panel nimmt für seine Lines keine Verlängerungen,
@@ -415,7 +415,7 @@ Regeln:
   bezahlt“.
 - Schaltest du **Reseller dürfen über einen anderen Shop verkaufen** aus, sehen
   Reseller-Shops: „Der Betreiber hat das für Reseller-Storefronts
-  abgeschaltet. Ihre Tarife laufen wieder über den Checkout, bis es wieder
+  abgeschaltet. Deine Tarife laufen wieder über den Checkout, bis es wieder
   eingeschaltet ist.“
 
 ---
@@ -482,6 +482,9 @@ Guthaben für ihre nächsten Bestellungen:
   nach (Tagen)** und **Guthaben zahlt bis zu** (Anteil einer Bestellung).
 
 Prämien gibt es erst nach Zahlung, nie für kostenlose oder Testbestellungen.
+Guthaben wird in der Hauptwährung geführt: Eine Bestellung in einer anderen
+Währung wird mit dem Kurs unter **Zahlungen** umgerechnet; ohne Kurs bringt sie
+keine Prämie.
 Das Guthaben einzelner Kunden passt du in **Kunden** an (Abschnitt 10).
 
 **E-Mail-Schutz** gilt für den kostenlosen Test im Shop. Mit **Wegwerf-Adressen

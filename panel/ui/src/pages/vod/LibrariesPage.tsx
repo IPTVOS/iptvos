@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { Clapperboard, Eye, Library, MonitorPlay, Pencil, Plus, Sparkles, Trash2, Tv } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
-import { fmtBytes } from '../../lib/format';
+import { fmtBytes, formatLocale } from '../../lib/format';
 import {
   useBouquets, useLibraries, useLibraryAction, useSaveBouquet, useSaveLibrary, useTMDBStatus, type LibraryInput } from '../../lib/queries';
 import type { VODLibrary, YearRange } from '../../lib/types';
@@ -63,9 +63,9 @@ function LibraryCard({ l, onEdit }: { l: VODLibrary; onEdit: () => void }) {
       <CardBody className="space-y-4">
         <div className={cn('grid gap-3 text-center', l.bytes > 0 ? 'grid-cols-3' : 'grid-cols-2')}>
           <Link to={`/${l.kind === 'movie' ? 'movies' : 'series'}?library=${l.id}`} className="rounded-md bg-surface-2 p-2 hover:bg-surface-3">
-            <div className="text-lg font-semibold tabular">{l.items.toLocaleString()}</div><div className="text-xs text-muted">{l.kind === 'movie' ? t('admin.movies') : t('admin.series')}</div>
+            <div className="text-lg font-semibold tabular">{l.items.toLocaleString(formatLocale())}</div><div className="text-xs text-muted">{l.kind === 'movie' ? t('admin.movies') : t('admin.series')}</div>
           </Link>
-          <div className="rounded-md bg-surface-2 p-2"><div className="text-lg font-semibold tabular">{l.files.toLocaleString()}</div><div className="text-xs text-muted">{remote ? t('admin.lib_links') : t('admin.files')}</div></div>
+          <div className="rounded-md bg-surface-2 p-2"><div className="text-lg font-semibold tabular">{l.files.toLocaleString(formatLocale())}</div><div className="text-xs text-muted">{remote ? t('admin.lib_links') : t('admin.files')}</div></div>
           {l.bytes > 0 && <div className="rounded-md bg-surface-2 p-2"><div className="text-lg font-semibold tabular">{fmtBytes(l.bytes)}</div><div className="text-xs text-muted">{t('admin.size')}</div></div>}
         </div>
         {l.enabled && l.bouquet_ids.length === 0 && (

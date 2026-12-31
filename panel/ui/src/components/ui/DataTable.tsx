@@ -5,6 +5,7 @@ import { cn } from './cn';
 import { Skeleton } from './Skeleton';
 import { cursorRow, useRowCursor } from './ListKeys';
 import { EmptyState } from './Misc';
+import { formatLocale } from '../../lib/format';
 
 /** A body row's line: drawn by each cell (separate borders), none under the last row. */
 const rowLine = 'border-b border-border group-last:border-b-0';
@@ -280,7 +281,7 @@ export function DataTable<T>({ rows, columns: allColumns, rowKey, loading, empty
         </label>
       )}
       <span className="tabular">
-        {(server.range?.from ?? (server.page - 1) * server.perPage + 1).toLocaleString()}–{(server.range?.to ?? Math.min(server.total, server.page * server.perPage)).toLocaleString()} / {server.total.toLocaleString()}
+        {(server.range?.from ?? (server.page - 1) * server.perPage + 1).toLocaleString(formatLocale())}–{(server.range?.to ?? Math.min(server.total, server.page * server.perPage)).toLocaleString(formatLocale())} / {server.total.toLocaleString(formatLocale())}
       </span>
       <div className="flex gap-1">
         <button type="button" aria-label={t('ui.prev_page')} disabled={server.page <= 1} onClick={() => server.onPage(server.page - 1)} className={btn}><ChevronLeft className="size-4" /></button>
@@ -299,7 +300,7 @@ export function DataTable<T>({ rows, columns: allColumns, rowKey, loading, empty
         </label>
       )}
       <span className="tabular">
-        {(current * pageSize + 1).toLocaleString()}–{Math.min(sorted.length, (current + 1) * pageSize).toLocaleString()} / {sorted.length.toLocaleString()}
+        {(current * pageSize + 1).toLocaleString(formatLocale())}–{Math.min(sorted.length, (current + 1) * pageSize).toLocaleString(formatLocale())} / {sorted.length.toLocaleString(formatLocale())}
       </span>
       <div className="flex gap-1">
         <button type="button" aria-label={t('ui.prev_page')} disabled={current === 0} onClick={() => setPage(current - 1)}

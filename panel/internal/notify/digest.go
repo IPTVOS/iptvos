@@ -107,6 +107,37 @@ func eventKind(key string) string {
 	return strings.TrimPrefix(k, "stream_")
 }
 
+// countedInWindow: a check that looks back further than the report does (an
+// unstable channel: its failures of the last hours) repeats its event as long
+// as they are in its window. Those are no new problems, they count once per
+// window. What has a window of up to an hour (frozen, looping) goes on right
+// now and counts per episode; down and playing again always pass.
+func (s *Service) countedInWindow(ev Event) bool {
+	if ev.Repeat || ev.Dedupe == "" || ev.Window <= digestWindow || ev.Level == LevelResolved {
+		return false
+	}
+	if k := eventKind(ev.Key); k == "down" || k == "dead" {
+		return false
+	}
+	key := "count:" + ev.Dedupe // of its own: with reports off the event is still to be sent
+	s.mu.Lock()
+	t, ok := s.sent[key]
+	if ok && time.Since(t) < ev.Window {
+		s.mu.Unlock()
+		return true
+	}
+	s.sent[key] = time.Now()
+	s.mu.Unlock()
+	if s.st != nil { // it outlives a restart, as the windows in Notify
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = s.st.NotifySentMark(ctx, key)
+		}()
+	}
+	return false
+}
+
 // count takes a channel event into the report; false when reports are off.
 func (s *Service) count(ev Event) bool {
 	g := s.dg

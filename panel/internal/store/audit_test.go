@@ -67,6 +67,10 @@ func TestAuditSummaryPrune(t *testing.T) {
 	if err != nil || n != 2 {
 		t.Fatalf("prune 90 days: %d %v", n, err)
 	}
+	// the database's clock may be a little ahead of this machine's
+	if _, err := pool.Exec(ctx, `UPDATE audit_log SET at = at - interval '1 minute'`); err != nil {
+		t.Fatal(err)
+	}
 	if n, err := s.PruneAudit(ctx, 0); err != nil || n != 3 {
 		t.Fatalf("prune all: %d %v", n, err)
 	}

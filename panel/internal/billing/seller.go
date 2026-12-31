@@ -178,11 +178,6 @@ func (s *Service) sellMargin(w http.ResponseWriter, r *http.Request, me int64) {
 		s.Fail(w, r, err)
 		return
 	}
-	if m.Currency == "" {
-		if cfg, err := s.configFor(r.Context(), &me); err == nil {
-			m.Currency = cfg.Currency
-		}
-	}
 	httpx.JSON(w, http.StatusOK, m)
 }
 

@@ -168,6 +168,9 @@ func (h *Handler) healthReport(ctx context.Context) ([]serverHealth, []healthIss
 			global = append(global, healthIssue{Level: "warning", Key: "admin.issue_backup", Link: "/backups", Args: map[string]string{"error": e}})
 		}
 	}
+	if h.backups != nil && h.backups.RemoteProblem(ctx) != "" { // the page says why
+		global = append(global, healthIssue{Level: "warning", Key: "admin.issue_backup_remote", Link: "/backups"})
+	}
 	if srcs, err := h.st.ListEPGSources(ctx); err == nil {
 		for _, src := range srcs {
 			if src.Enabled && src.LastError != "" {

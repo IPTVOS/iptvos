@@ -49,8 +49,8 @@ export function AccountRightsPage() {
   const parent = account?.parent_id ? accounts.data?.find((a) => a.id === account.parent_id) ?? (me?.id === account.parent_id ? me : undefined) : undefined;
   const d = perms.data;
 
-  if (perms.isError || (accounts.data && !account)) {
-    return <><BackLink to={listPath} className="mb-3" /><Alert tone="danger">{perms.isError ? (perms.error as Error).message : t('error.not_found')}</Alert></>;
+  if (perms.isLoadingError || (accounts.data && !account)) {
+    return <><BackLink to={listPath} className="mb-3" /><Alert tone="danger">{perms.isLoadingError ? (perms.error as Error).message : t('error.not_found')}</Alert></>;
   }
   if (!d || !account || !prices.data) return <><BackLink to={listPath} className="mb-3" /><Skeleton className="h-96" /></>;
 

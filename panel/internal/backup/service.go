@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -100,6 +101,12 @@ type Service struct {
 	mu      sync.Mutex
 	running bool
 	tried   time.Time // the last automatic backup's start (Run only)
+
+	// the second place (remote.go)
+	dial     func(ctx context.Context, r Remote) (remoteTarget, error)
+	remoteMu sync.Mutex // the state file
+	copying  atomic.Bool
+	kick     chan struct{}
 }
 
 // New: dir is where the backups are kept (DATA_DIR/backups); src what they hold.
@@ -107,7 +114,7 @@ func New(st Store, box Sealer, dir string, src Source, loc func() *time.Location
 	if loc == nil {
 		loc = func() *time.Location { return time.UTC }
 	}
-	return &Service{st: st, box: box, dir: dir, src: src, loc: loc, log: log, now: time.Now}
+	return &Service{st: st, box: box, dir: dir, src: src, loc: loc, log: log, now: time.Now, dial: dialRemote, kick: make(chan struct{}, 1)}
 }
 
 // Dir is the backups' folder.
@@ -355,6 +362,7 @@ func (s *Service) make(ctx context.Context, name string, pass []byte, auto bool,
 		if auto {
 			s.prune(keep)
 		}
+		defer s.kickRemote()
 	}
 	s.note(ctx, name, auto, err)
 }
@@ -469,6 +477,7 @@ func (s *Service) Run(ctx context.Context) {
 			}
 		}
 	}
+	go s.runRemote(ctx)
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {

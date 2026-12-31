@@ -84,6 +84,12 @@ func EpisodeLabel(series string, season, episode int, title string) string {
 	return out
 }
 
+// EpisodeSeason is the series an episode belongs to and its season number.
+func (s *Store) EpisodeSeason(ctx context.Context, episodeID int64) (item int64, season int, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT item_id, season FROM vod_episodes WHERE id = $1`, episodeID).Scan(&item, &season)
+	return item, season, mapErr(err)
+}
+
 // EpisodeItemID returns the series of an episode.
 func (s *Store) EpisodeItemID(ctx context.Context, episodeID int64) (int64, error) {
 	var id int64

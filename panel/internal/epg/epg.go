@@ -460,12 +460,16 @@ func countryOf(id string) string {
 
 // channelKeys: "ZDF" with id "ZDF.de" -> ["de:zdf"]; the first key is the
 // exact one, further keys drop filler words ("Fox News Channel" -> foxnews).
-// Ids without a country suffix give bare name keys.
+// Ids without a country suffix give bare name keys, a name without a letter
+// or digit an empty one.
 func channelKeys(c store.EPGChannel) []string {
 	uhd := names.IsUHD(c.Name) || names.IsUHD(strings.ReplaceAll(c.ChannelID, ".", " "))
 	code := countryOf(c.ChannelID)
 	var out []string
 	for _, k := range names.Variants(c.Name) {
+		if k == "" {
+			return []string{""}
+		}
 		if uhd {
 			k += "uhd"
 		}
@@ -479,7 +483,7 @@ func channelKeys(c store.EPGChannel) []string {
 
 func channelKey(c store.EPGChannel) string { return channelKeys(c)[0] }
 
-// streamKeys are the lookup keys of a channel name, exact first.
+// streamKeys are the lookup keys of a channel name, exact first ("" = none).
 func streamKeys(name string) []string {
 	prefix, _ := names.Split(name)
 	bare := name
@@ -490,6 +494,9 @@ func streamKeys(name string) []string {
 	}
 	var out []string
 	for _, k := range names.Variants(bare) {
+		if k == "" {
+			return []string{""}
+		}
 		if names.IsUHD(name) {
 			k += "uhd"
 		}
@@ -603,7 +610,7 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult,
 		ok := false
 		match := ""
 		lookup, country := streamKeys(st.Name), tvgCountry(st.EPGID)
-		if prefix, _ := names.Split(st.Name); prefix == "" && country != "" { // the name has no country, but the id does
+		if prefix, _ := names.Split(st.Name); prefix == "" && country != "" && lookup[0] != "" { // the name has no country, but the id does
 			var with []string
 			for _, k := range lookup {
 				with = append(with, country+":"+k)

@@ -282,6 +282,10 @@ func (s *Store) TakeBackCredits(ctx context.Context, parentID, subID int64, g Gr
 	return bal, err
 }
 
+// takenBack: ledger row l is what the account above took back (TakeBackCredits),
+// not credits the account passed on – a transfer_out made by its receiver.
+const takenBack = `(l.reason = 'transfer_out' AND l.actor_id IS NOT NULL AND l.actor_id IS NOT DISTINCT FROM l.counterparty_id)`
+
 const creditEntryCols = `l.id, l.tx_id, l.delta, l.balance, l.reason, l.note, l.actor_id, l.actor_name, l.line_id, l.line_name,
 	l.counterparty_id, COALESCE(c.username, ''), l.order_id, l.value_cents, l.currency, l.refund_of,
 	EXISTS (SELECT 1 FROM credit_log r WHERE r.refund_of = l.id AND r.account_id IS NOT NULL), l.created_at`

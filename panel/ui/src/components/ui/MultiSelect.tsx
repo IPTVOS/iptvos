@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, Lock, Star, X } from 'lucide-react';
+import { escapeList } from '../../lib/keys';
 import { cn } from './cn';
 
 export interface MultiOption {
@@ -73,7 +74,7 @@ export function MultiSelect({ options, value, onChange, placeholder, emptyLabel,
     if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive((a) => Math.min(filtered.length - 1, a + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
     else if (e.key === 'Enter') { e.preventDefault(); if (open && filtered[active]) toggle(filtered[active].id); }
-    else if (e.key === 'Escape') { setOpen(false); }
+    else if (e.key === 'Escape') escapeList(e, open, () => setOpen(false));
     else if (e.key === 'Backspace' && !q && value.length) { onChange(value.slice(0, -1)); }
   };
 

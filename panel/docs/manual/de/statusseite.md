@@ -94,6 +94,11 @@ Das Beispiel mit den Standardeinstellungen (alle 5 Minuten, öffentlich nach
 
 Ein kürzeres Problem bleibt bei deinem Team: Die Seite zeigt es nie.
 
+Fällt eine Komponente weg, während sie gestört ist – du löschst den Server,
+schaltest den Shop aus –, beendet die nächste Prüfung ihre Vorfälle und ihre
+Störung. Kann das Panel eine Komponente gerade nicht abfragen, bleibt sie, wie
+sie ist.
+
 Hat schon vor der Prüfung etwas das Problem bemerkt – der Agent des Servers ist
 weg, sein Wiedergabe-Port, ein Zertifikat, eine volle Platte (Kapitel
 [Server](./server.md)) –, ist der Vorfall schon offen. Die Prüfung schreibt dann
@@ -112,7 +117,10 @@ Deine Erklärung schreibst du im Vorfall unter **Überwachung › Vorfälle** (d
 Sicht deines Teams): Die Karte **Statusseite** zeigt die Komponente, ob sie
 schon öffentlich ist, und den öffentlichen Text. **Update veröffentlichen**
 stellt eine neue Zeile auf die Statusseite und ersetzt den Text der Störung im
-Kundenbereich. Deine Notizen links bleiben bei deinem Team.
+Kundenbereich, in jeder Sprache. Deine Notizen links bleiben bei deinem Team.
+Was du hier oder mit **Bearbeiten** unter **Tickets › Statusseite** schreibst,
+bleibt bis zum Ende der Störung: Das Panel ändert dann nur noch den
+Schweregrad, seinen eigenen Titel und die Kanäle.
 
 ---
 
@@ -143,9 +151,10 @@ der verbleibenden Zeit, ihre Komponenten zeigen **Wartung**, und ihre Prüfungen
 pausieren – für sie wird weder dem Team noch öffentlich etwas gemeldet. Zum Ende
 ist sie von selbst abgeschlossen.
 
-Das Menü der Zeile: **Bearbeiten…**, **Jetzt beginnen** (vor der Zeit),
-**Verlängern…** (um Minuten), **Jetzt beenden** (früher), **Wartung absagen**
-(nur bevor sie begonnen hat).
+Das Menü der Zeile: **Bearbeiten…**, **Jetzt beginnen** (vor der Zeit; die
+geplante Dauer bleibt, das Ende rückt also mit), **Verlängern…** (um Minuten),
+**Jetzt beenden** (früher), **Wartung absagen** (nur bevor sie begonnen hat).
+Läuft sie, kannst du noch alles ändern außer dem Beginn und der Ankündigung.
 
 **Wartung jetzt beginnen…** ist für dringende Arbeit: Titel, Text, Dauer in
 Minuten, Komponenten; sie beginnt sofort ohne Ankündigung.

@@ -53,8 +53,9 @@ Open **Maintenance › Backups**.
 - the panel's **stored files**, e.g. uploaded files.
 
 The backups lie on the server under `/var/lib/iptvos/core/backups`. A backup on
-the same server does not help when the server is lost: **download** a backup
-regularly and keep it somewhere else.
+the same server does not help when the server is lost: let the panel copy every
+backup to a [second place](#second-place), or **download** one regularly and keep
+it somewhere else.
 
 ### 2.2 Set the passphrase
 
@@ -100,7 +101,43 @@ automatic backups are deleted first, but only if that is enough; the newest one 
 those you made with **Back up now** stay. Otherwise the backup stops with an error
 that names the folder.
 
-### 2.4 Back up now, download, delete
+### 2.4 Second place {#second-place}
+
+In the card **Second place** you choose where the panel copies every new backup:
+
+| **Copy backups to** | What you enter |
+|---|---|
+| **SFTP server** | **Server**, **Port**, **User name** and a **Password** or a **Private key** (without a passphrase) |
+| **S3 storage** | **Address** (without the bucket, e.g. `https://s3.example.com`), **Bucket**, **Region**, **Access key** and **Secret key** |
+
+**Folder** is the folder there; the panel creates it. **Keep there** is how many
+automatic backups stay there (1–365), apart from **Keep** on this server.
+
+**Test and save** writes a small file there and deletes it again. Only when both
+work are the settings saved, and the newest backup is copied right away.
+
+With an SFTP server the panel first shows the key of the server and asks **Is this
+your server?** Compare the fingerprint with the one from your provider or the
+server's console. The password is sent only after you accept the key. If the server
+shows another key later, nothing is copied until you accept the new one:
+click **Test and save** again.
+
+The copies are encrypted with the passphrase like the backups on this server. In
+the table, **Second place** shows which backups were copied. The panel adds its own
+code to the file names there, so several panels can use the same folder.
+
+- When a copy fails, the panel tries again every 15 minutes in the first hour and
+  then once an hour. The card says what went wrong, **Dashboard** and notifications
+  report it, and **Try again now** starts at once. Backups made meanwhile are copied
+  too, as long as they are still on this server.
+- The panel deletes only files there that it copied itself. Backups made with **Back
+  up now**, and all copies when you change the place, stay until you delete them there.
+- A panel restored from a backup copies its new backups to the same place, but never
+  deletes the older copies. If you restore one only as a test, choose **Nowhere** in it.
+
+To restore, copy the file from the second place to the new server (section 2.6).
+
+### 2.5 Back up now, download, delete
 
 **Back up now** (top right) makes a backup at once.
 
@@ -122,7 +159,7 @@ Per row:
 In the example you click **Back up now** before the big change and then
 **Download**.
 
-### 2.5 Restore on a new server
+### 2.6 Restore on a new server
 
 The box **Restore on a new server** on the page says how: copy the backup file
 to the new server and install with `--restore`:
@@ -151,7 +188,7 @@ step. While both databases exist, the disk needs room for both.
 > mistake), first check in the [audit log](./team-and-account.md) what exactly
 > was changed. A restore always brings back the whole panel.
 
-### 2.6 The dump before every update
+### 2.7 The dump before every update
 
 Before every update the server also keeps a plain copy of the database
 (`/var/lib/iptvos/backups`, the last two). It is not encrypted and only `root`
@@ -188,7 +225,7 @@ other page shows a strip with the step.
 
 When a new version is available:
 
-1. If you like, make a backup first (section 2.4).
+1. If you like, make a backup first (section 2.5).
 2. Click **Update now** and confirm.
 3. The page shows "Updating…". At the end it says **Update finished** or
    **Update failed**.
@@ -203,7 +240,7 @@ What happens on the server:
 
 - The new version is downloaded and its signature checked against IPTV OS's
   signing key. A package that is not signed or was changed is refused.
-- The database is copied first (section 2.6).
+- The database is copied first (section 2.7).
 - The panel restarts with the new version, which takes a moment. If the new
   panel does not start, the server switches back to the previous version. While the
   new panel still changes its database, the server waits, for at most two hours.
@@ -293,7 +330,7 @@ No. Backups stay on your server and wherever you download them to.
 **Can I undo an update?**
 There is no button for that. If a new version does not start, the server goes
 back to the previous one by itself. For other problems the database copy made
-before the update stays on the server (section 2.6).
+before the update stays on the server (section 2.7).
 
 **Do viewers notice an update?**
 The stream agent hands its connections to the new program, so viewers keep

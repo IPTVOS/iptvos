@@ -383,14 +383,15 @@ func TestResellerTree(t *testing.T) {
 	}
 }
 
-// TestOwnViewWithoutNotes: the notes about a reseller stay with the team and
-// the account above ("Only your team sees them").
+// TestOwnViewWithoutNotes: an account does not read what the team and the
+// account above note about it.
 func TestOwnViewWithoutNotes(t *testing.T) {
-	a := &store.Admin{ID: 7, Role: store.RoleReseller, Notes: "pays late"}
-	if v := ownView(a); v.Notes != "" {
-		t.Errorf("the reseller reads its notes: %q", v.Notes)
+	above := int64(5)
+	a := &store.Admin{ID: 7, Role: store.RoleReseller, ParentID: &above, Notes: "pays late", ParentNotes: "call first", ParentNotesBy: &above}
+	if v := ownView(a); v.Notes != "" || v.ParentNotes != "" {
+		t.Errorf("the reseller reads its notes: %q, %q", v.Notes, v.ParentNotes)
 	}
-	if view(a).Notes == "" {
-		t.Error("the team lost the notes")
+	if v := view(&Principal{Admin: &store.Admin{ID: 1}, Role: "owner"}, a); v.Notes != "pays late" || v.ParentNotes != "" {
+		t.Errorf("the team reads %q, %q", v.Notes, v.ParentNotes)
 	}
 }

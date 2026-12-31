@@ -8,18 +8,22 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/backup"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 )
 
 // The panel's own backups (owner only; Maintenance › Backups): encrypted
 // with the owner's passphrase, kept on this server (DATA_DIR/backups), made
 // on request or on a schedule, downloaded from here and restored on a new
-// server by the installer (--restore). Nothing is sent anywhere.
+// server by the installer (--restore). They leave the server only for the
+// second place the owner sets (backup/remote.go), encrypted as they are.
 //
-//	GET    /api/admin/backups                 {settings, backups, running, last}
+//	GET    /api/admin/backups                 {settings, backups, running, last, remote, remote_state}
 //	PUT    /api/admin/backups/settings        {schedule?, hour?, keep?, passphrase?}
 //	POST   /api/admin/backups                 back up now (202; runs in the background)
 //	GET    /api/admin/backups/{name}/download the file
 //	DELETE /api/admin/backups/{name}
+//	PUT    /api/admin/backups/remote          backup.Remote: tried, then stored (409 + host_key: accept the server's key first)
+//	POST   /api/admin/backups/remote/retry    copy what is missing now
 func (h *Handler) registerMaintenance(mux *http.ServeMux) {
 	owner := func(f http.HandlerFunc) http.HandlerFunc { return h.guard.Protect("owner", f) }
 	mux.HandleFunc("GET /api/admin/backups", owner(h.listBackups))
@@ -27,6 +31,8 @@ func (h *Handler) registerMaintenance(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/admin/backups", owner(h.backupNow))
 	mux.HandleFunc("GET /api/admin/backups/{name}/download", owner(h.downloadBackup))
 	mux.HandleFunc("DELETE /api/admin/backups/{name}", owner(h.deleteBackup))
+	mux.HandleFunc("PUT /api/admin/backups/remote", owner(h.setBackupRemote))
+	mux.HandleFunc("POST /api/admin/backups/remote/retry", owner(h.retryBackupRemote))
 }
 
 // SetBackups gives the handler the panel's backup service.
@@ -66,9 +72,15 @@ func (h *Handler) listBackups(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	rem, err := h.backups.Remote(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
 		"settings": viewBackupSettings(v), "backups": files, "running": h.backups.Running(),
 		"last": h.backups.Last(r.Context()), "dir": h.backups.Dir(),
+		"remote": viewBackupRemote(rem), "remote_state": h.backups.RemoteState(r.Context()), "remote_running": h.backups.RemoteRunning(),
 	})
 }
 
@@ -145,4 +157,52 @@ func (h *Handler) deleteBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	h.log.Info("log.backup_deleted", "name", name, "by", h.guard.PrincipalName(r))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// backupRemoteView: the second place as the page sees it (never the secret).
+type backupRemoteView struct {
+	backup.Remote
+	HasSecret bool `json:"has_secret"`
+}
+
+func viewBackupRemote(v backup.Remote) backupRemoteView {
+	has := v.Secret != ""
+	v.Secret = ""
+	return backupRemoteView{Remote: v, HasSecret: has}
+}
+
+func (h *Handler) setBackupRemote(w http.ResponseWriter, r *http.Request) {
+	if !h.backupsReady(w, r) {
+		return
+	}
+	var in backup.Remote
+	if err := decode(w, r, &in); err != nil {
+		h.badRequest(w, r, err.Error())
+		return
+	}
+	v, err := h.backups.SetRemote(r.Context(), in)
+	var hk *backup.HostKeyError
+	switch {
+	case errors.As(err, &hk): // the page shows the fingerprint and sends the key back when the owner accepts it
+		httpx.JSON(w, http.StatusConflict, map[string]any{"error": map[string]any{"code": "error.backup_host_key",
+			"message":  h.b.T(i18n.LangFrom(r.Context()), "error.backup_host_key"),
+			"host_key": hk.Key, "fingerprint": hk.Fingerprint, "changed": hk.Was != ""}})
+		return
+	case errors.Is(err, backup.ErrSecretNeeded):
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.backup_secret_needed")
+		return
+	case err != nil:
+		h.badRequest(w, r, err.Error())
+		return
+	}
+	h.log.Info("log.backup_remote_set", "kind", v.Kind, "by", h.guard.PrincipalName(r))
+	httpx.JSON(w, http.StatusOK, map[string]any{"remote": viewBackupRemote(v)})
+}
+
+func (h *Handler) retryBackupRemote(w http.ResponseWriter, r *http.Request) {
+	if !h.backupsReady(w, r) {
+		return
+	}
+	h.backups.RetryRemote()
+	w.WriteHeader(http.StatusAccepted)
 }

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Coins, Pencil } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
-import { fmtRelative } from '../lib/format';
+import { fmtRelative, formatLocale } from '../lib/format';
 import { isResellerRole, type Admin } from '../lib/types';
 import { Badge, Button, EmptyState, Segmented } from '../components/ui';
 
@@ -84,7 +84,7 @@ export function AccountTree({ accounts, rootIds, canManage, onEdit, onCredits }:
             </div>
           </div>
           <div className="hidden w-28 text-right sm:block">
-            <div className="tabular font-medium text-text">{a.credits.toLocaleString()}</div>
+            <div className="tabular font-medium text-text">{a.credits.toLocaleString(formatLocale())}</div>
             <div className="text-xs text-muted">{x?.days_left != null ? t('admin.tree_days_left', { n: Math.floor(x.days_left) }) : t('admin.col_credits')}</div>
           </div>
           <div className="hidden w-24 text-right md:block">
@@ -92,7 +92,7 @@ export function AccountTree({ accounts, rootIds, canManage, onEdit, onCredits }:
             <div className="text-xs text-muted">{t('admin.tree_lines')}</div>
           </div>
           <div className="hidden w-24 text-right lg:block">
-            <div className="tabular text-text">{x ? (x.used_30d + x.passed_30d).toLocaleString() : '–'}</div>
+            <div className="tabular text-text">{x ? (x.used_30d + x.passed_30d).toLocaleString(formatLocale()) : '–'}</div>
             <div className="text-xs text-muted">{t('admin.tree_used_30d')}</div>
           </div>
           <div className="flex w-16 justify-end gap-1">

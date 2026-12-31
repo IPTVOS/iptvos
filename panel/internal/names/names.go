@@ -16,13 +16,44 @@ import (
 var (
 	qualityRe = regexp.MustCompile(`\b(uhd|fhd|hd|sd|4k|8k|hevc|h265|h264|raw|50fps|60fps|backup|multi|\(\d+\))\b`)
 	prefixRe  = regexp.MustCompile(`^([a-z0-9]{2,4})\s*[:|]\s*`)
-	nonWordRe = regexp.MustCompile(`[^a-z0-9]+`)
+	shiftRe   = regexp.MustCompile(`\+(\d{1,2})\b`) // "Sample TV +1": the channel an hour later
 )
 
 func fold(s string) string {
-	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+	t := transform.Chain(norm.NFD, runes.Remove(runes.Predicate(accent)), norm.NFC)
 	out, _, _ := transform.String(t, strings.ToLower(strings.TrimSpace(s)))
 	return out
+}
+
+// accent is a mark a name may be written without: accents and the vowel
+// points of Arabic and Hebrew. The vowel signs of Indian and Thai script and
+// the marks of Japanese (NFD splits them off) make another word.
+func accent(r rune) bool {
+	return unicode.Is(unicode.Mn, r) && r != 0x3099 && r != 0x309A &&
+		(unicode.In(r, unicode.Inherited, unicode.Common, unicode.Arabic, unicode.Hebrew, unicode.Latin, unicode.Greek, unicode.Cyrillic))
+}
+
+// OtherScript reports a letter, digit or vowel sign of a script other than
+// Latin. Letter-like symbols ("ᴴᴰ", "𝐇𝐃") belong to none.
+func OtherScript(r rune) bool {
+	if r < 0x80 || unicode.In(r, unicode.Latin, unicode.Inherited) && r != 0x3099 && r != 0x309A {
+		return false
+	}
+	if unicode.Is(unicode.Common, r) {
+		return r == 'ー' // the long vowel of Japanese
+	}
+	return unicode.IsLetter(r) || unicode.IsMark(r) || unicode.Is(unicode.Nd, r)
+}
+
+// squash keeps what a folded name is compared by: a-z, 0-9 and the letters of
+// other scripts.
+func squash(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || OtherScript(r) {
+			return r
+		}
+		return -1
+	}, shiftRe.ReplaceAllString(s, "plus$1"))
 }
 
 // Split returns the country prefix ("de") and the name key ("skysport1") of
@@ -39,13 +70,14 @@ func Split(name string) (prefix, key string) {
 // Key normalizes a bare name (no country prefix).
 func Key(s string) string {
 	s = qualityRe.ReplaceAllString(fold(s), " ")
-	return nonWordRe.ReplaceAllString(s, "")
+	return squash(s)
 }
 
-// Match is "prefix:key" (or just "key"); equal values mean the same channel.
+// Match is "prefix:key" (or just "key"); equal values mean the same channel
+// ("" = nothing to compare).
 func Match(name string) string {
 	p, k := Split(name)
-	if p != "" {
+	if p != "" && k != "" {
 		return p + ":" + k
 	}
 	return k
@@ -82,7 +114,7 @@ var fillerRe = regexp.MustCompile(`\b(the|tv|television|channel|network|ch)\b`)
 func Variants(s string) []string {
 	exact := Key(s)
 	out := []string{exact}
-	loose := nonWordRe.ReplaceAllString(fillerRe.ReplaceAllString(qualityRe.ReplaceAllString(fold(s), " "), " "), "")
+	loose := squash(fillerRe.ReplaceAllString(qualityRe.ReplaceAllString(fold(s), " "), " "))
 	if loose != "" && loose != exact {
 		out = append(out, loose)
 	}

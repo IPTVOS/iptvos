@@ -55,7 +55,8 @@ Die Kurzform:
 - die **gespeicherten Dateien** des Panels, z. B. hochgeladene Dateien.
 
 Die Backups liegen auf dem Server unter `/var/lib/iptvos/core/backups`. Ein
-Backup auf demselben Server hilft nicht, wenn der Server verloren geht: Lade
+Backup auf demselben Server hilft nicht, wenn der Server verloren geht: Lass das
+Panel jedes Backup an einen [zweiten Ort](#zweiter-ort) kopieren, oder **lade**
 regelmäßig ein Backup **herunter** und bewahre es woanders auf.
 
 ### 2.2 Passphrase setzen
@@ -104,7 +105,49 @@ weniger Platz, werden zuerst die ältesten automatischen Backups gelöscht, aber
 wenn das reicht; das neueste und die mit **Jetzt sichern** angelegten bleiben. Sonst
 bricht das Backup mit einer Fehlermeldung ab, die den Ordner nennt.
 
-### 2.4 Jetzt sichern, herunterladen, löschen
+### 2.4 Zweiter Ort {#zweiter-ort}
+
+In der Karte **Zweiter Ort** wählst du, wohin das Panel jedes neue Backup kopiert:
+
+| **Backups kopieren nach** | Was du einträgst |
+|---|---|
+| **SFTP-Server** | **Server**, **Port**, **Benutzername** und ein **Passwort** oder einen **Privaten Schlüssel** (ohne Passphrase) |
+| **S3-Speicher** | **Adresse** (ohne den Bucket, z. B. `https://s3.example.com`), **Bucket**, **Region**, **Zugriffsschlüssel** und **Geheimer Schlüssel** |
+
+**Ordner** ist der Ordner dort; das Panel legt ihn an. **Dort behalten** ist die Zahl
+der automatischen Backups, die dort bleiben (1–365), unabhängig von **Aufbewahren** auf
+diesem Server.
+
+**Testen und speichern** schreibt dort eine kleine Datei und löscht sie wieder. Nur
+wenn beides klappt, wird gespeichert und das neueste Backup gleich kopiert.
+
+Bei einem SFTP-Server zeigt das Panel zuerst den Schlüssel des Servers und fragt
+**Ist das dein Server?** Vergleiche den Fingerabdruck mit dem deines Anbieters oder
+der Server-Konsole. Das Passwort wird erst gesendet, wenn du den Schlüssel bestätigt
+hast. Zeigt der Server später einen anderen Schlüssel, wird nichts kopiert, bis du
+den neuen bestätigst: Klicke dafür erneut auf **Testen und speichern**.
+
+Die Kopien sind wie die Backups auf diesem Server mit der Passphrase verschlüsselt.
+In der Tabelle zeigt **Zweiter Ort**, welche Backups kopiert sind.
+Das Panel hängt dort seinen eigenen Code an die Dateinamen, deshalb können mehrere
+Panels denselben Ordner benutzen.
+
+- Schlägt eine Kopie fehl, versucht es das Panel in der ersten Stunde alle
+  15 Minuten erneut, danach einmal pro Stunde. Die Karte sagt, was schiefging,
+  Dashboard und Benachrichtigungen melden es, und **Jetzt erneut versuchen**
+  beginnt sofort. Backups aus der Zwischenzeit werden mitkopiert, solange sie noch
+  auf diesem Server liegen.
+- Das Panel löscht dort nur Dateien, die es selbst kopiert hat. Backups, die du von
+  Hand gemacht hast, und alle Kopien nach einem Wechsel des Ortes bleiben, bis du
+  sie dort löschst.
+- Ein aus einem Backup wiederhergestelltes Panel kopiert seine neuen Backups an
+  denselben Ort, löscht aber nie die älteren Kopien. Stellst du nur zur Probe eines
+  wieder her, wähle darin **Nirgendwohin**.
+
+Zum Wiederherstellen kopierst du die Datei vom zweiten Ort auf den neuen Server
+(Abschnitt 2.6).
+
+### 2.5 Jetzt sichern, herunterladen, löschen
 
 **Jetzt sichern** (oben rechts) legt sofort ein Backup an.
 
@@ -126,7 +169,7 @@ Pro Zeile:
 Im Beispiel klickst du vor der großen Änderung auf **Jetzt sichern** und dann
 auf **Herunterladen**.
 
-### 2.5 Auf einem neuen Server wiederherstellen
+### 2.6 Auf einem neuen Server wiederherstellen
 
 Der Kasten **Auf einem neuen Server wiederherstellen** auf der Seite sagt, wie:
 Kopiere die Backup-Datei auf den neuen Server und installiere mit `--restore`:
@@ -157,7 +200,7 @@ die Festplatte Platz für beide.
 > Lines), prüfe zuerst im [Audit-Log](./team-und-konto.md), was genau geändert
 > wurde. Eine Wiederherstellung holt immer das ganze Panel zurück.
 
-### 2.6 Die Kopie vor jedem Update
+### 2.7 Die Kopie vor jedem Update
 
 Vor jedem Update legt der Server außerdem eine einfache Kopie der Datenbank ab
 (`/var/lib/iptvos/backups`, die letzten zwei). Sie ist nicht verschlüsselt und
@@ -195,7 +238,7 @@ wie in einem Terminal; jede andere Seite zeigt einen Streifen mit dem Schritt.
 
 Wenn eine neue Version verfügbar ist:
 
-1. Lege, wenn du magst, zuerst ein Backup an (Abschnitt 2.4).
+1. Lege, wenn du magst, zuerst ein Backup an (Abschnitt 2.5).
 2. Klicke auf **Jetzt aktualisieren** und bestätige.
 3. Die Seite zeigt „Wird aktualisiert …“. Am Ende steht **Update
    abgeschlossen** oder **Update fehlgeschlagen**.
@@ -212,7 +255,7 @@ Was auf dem Server passiert:
 - Die neue Version wird heruntergeladen und ihre Signatur mit dem
   Signaturschlüssel von IPTV OS geprüft. Ein Paket ohne gültige Signatur oder
   ein verändertes Paket wird abgelehnt.
-- Zuerst wird die Datenbank kopiert (Abschnitt 2.6).
+- Zuerst wird die Datenbank kopiert (Abschnitt 2.7).
 - Das Panel startet mit der neuen Version neu, das dauert einen Moment. Startet
   das neue Panel nicht, schaltet der Server auf die vorige Version zurück. Solange
   das neue Panel seine Datenbank noch ändert, wartet der Server, höchstens zwei Stunden.
@@ -305,7 +348,7 @@ Nein. Die Backups bleiben auf deinem Server und dort, wohin du sie herunterläds
 **Kann ich ein Update rückgängig machen?**
 Dafür gibt es keinen Knopf. Startet eine neue Version nicht, kehrt der Server von
 selbst zur vorigen zurück. Für andere Probleme bleibt die Kopie der Datenbank vor
-dem Update auf dem Server (Abschnitt 2.6).
+dem Update auf dem Server (Abschnitt 2.7).
 
 **Merken Zuschauer ein Update?**
 Der Stream-Agent übergibt seine Verbindungen an das neue Programm, die Zuschauer

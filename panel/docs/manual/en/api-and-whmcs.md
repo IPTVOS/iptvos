@@ -447,7 +447,8 @@ call, the **Idempotency-Key** (`whmcs:<service id>:<action>:<invoice or time>`).
 The panel remembers it for 48 hours. A second call with the same name gets the
 first successful answer again and is neither run nor charged a second time. A
 call that failed is not remembered: nothing changed, so the same call runs
-again, for example after you topped up your credits.
+again, for example after you topped up your credits. If the panel booked the
+call and only its answer was lost, the call counts as done.
 
 - **Renew** is tied to the service's newest paid invoice. A second renewal of
   the same invoice, whether a retry or a second click, neither charges nor
@@ -816,7 +817,7 @@ Endpoints:
 | `connections` | `account:read` | Who watches now: line, channel or title, IP, country, server. `?line_id=` for one line. |
 | `connections/{id}` | `account:admin` | `DELETE` ends a connection; the player may connect again. |
 | `resellers` | `account:read` / `account:admin` | List the reseller accounts below you (`parent_id`, `username`, pages with `after`), open one. |
-| `resellers/{id}` | `account:read` / `account:admin` | Read; `PATCH` changes `disabled` (no sign-in), `lines_paused`, `group_id`, `company`, `notes`. |
+| `resellers/{id}` | `account:read` / `account:admin` | Read; `PATCH` changes `disabled` (no sign-in), `lines_paused`, `group_id`, `company`, `notes` (the team's), `parent_notes` (a reseller's own; each reads only its own). |
 | `resellers/{id}/credits` | `account:admin` | `amount` above 0 hands down your credits, below 0 takes them back (at most the balance), with a `note`. |
 | `resellers/{id}/prices` | `account:read` / `account:admin` | The account's price per package; `PUT` replaces them all (at least 0.1 credit each). |
 

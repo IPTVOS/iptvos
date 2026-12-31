@@ -6,8 +6,6 @@ require (
 	github.com/IPTVOS/iptvos v0.0.0
 	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/altcha-org/altcha-lib-go v1.0.0
-	github.com/bluenviron/gortsplib/v5 v5.7.1
-	github.com/bluenviron/mediacommon/v2 v2.10.1
 	github.com/emersion/go-imap v1.2.1
 	github.com/emersion/go-message v0.18.2
 	github.com/fxamacker/cbor/v2 v2.9.1
@@ -15,7 +13,7 @@ require (
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/letsencrypt/pebble/v2 v2.10.3
 	github.com/oschwald/maxminddb-golang v1.13.1
-	github.com/pion/rtp v1.10.6
+	github.com/pkg/sftp v1.13.13
 	github.com/redis/go-redis/v9 v9.11.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/image v0.49.0
@@ -25,9 +23,10 @@ require (
 )
 
 require (
-	github.com/abema/go-mp4 v1.7.4 // indirect
 	github.com/asticode/go-astikit v0.30.0 // indirect
 	github.com/asticode/go-astits v1.17.0 // indirect
+	github.com/bluenviron/gortsplib/v5 v5.7.1 // indirect
+	github.com/bluenviron/mediacommon/v2 v2.10.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f // indirect
 	github.com/emersion/go-sasl v0.0.0-20200509203442-7bfe0ed36a21 // indirect
@@ -41,12 +40,14 @@ require (
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.2 // indirect
+	github.com/kr/fs v0.1.0 // indirect
 	github.com/letsencrypt/challtestsrv v1.4.2 // indirect
 	github.com/miekg/dns v1.1.62 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/pion/logging v0.2.4 // indirect
 	github.com/pion/randutil v0.1.0 // indirect
 	github.com/pion/rtcp v1.2.20 // indirect
+	github.com/pion/rtp v1.10.6 // indirect
 	github.com/pion/sdp/v3 v3.0.20 // indirect
 	github.com/pion/srtp/v3 v3.1.3 // indirect
 	github.com/pion/transport/v5 v5.1.1 // indirect

@@ -14,12 +14,18 @@ func dashFixture(now time.Time) dashInput {
 	rep := func(viewers int, in, out int64, states ...uplink.ChannelState) uplink.Report {
 		return uplink.Report{AgentVersion: "2.0.0", Protocol: uplink.ProtocolVersion, Viewers: viewers, ChannelStates: states, InBps: in, OutBps: out}
 	}
+	on := func(ch uint64, n int) (list []uplink.ReportSession) { // n viewers of channel ch
+		for i := range n {
+			list = append(list, uplink.ReportSession{Session: string(rune('a' + i)), Line: 1, Channel: ch})
+		}
+		return append(list, uplink.ReportSession{Session: "left", Line: 1, Channel: ch, Idle: true}, uplink.ReportSession{Session: "staff", Line: PreviewLine, Channel: ch})
+	}
 	na := now.Add(25 * 24 * time.Hour)
-	return dashInput{now: now, panelVersion: "2.0.0",
+	in := dashInput{now: now, panelVersion: "2.0.0",
 		cert: CertStatus{Domains: []string{"play.example.com"}, State: "ok", NotAfter: &na},
 		servers: []dashLive{
 			{s: srv(1, "lb1"), connected: true, repAt: now.Add(-2 * time.Second), rep: rep(5, 8_000_000, 40_000_000,
-				uplink.ChannelState{ID: "c1", State: uplink.ChannelRunning, Viewers: 3},
+				uplink.ChannelState{ID: "c1", State: uplink.ChannelRunning, Viewers: 4},
 				uplink.ChannelState{ID: "c2", State: uplink.ChannelDown, Reason: uplink.ReasonSourceFailed},
 				uplink.ChannelState{ID: "c3", State: uplink.ChannelDown, Reason: uplink.ReasonBreakerOpen})},
 			{s: srv(2, "lb2"), connected: true, repAt: now.Add(-time.Second), rep: rep(2, 4_000_000, 10_000_000,
@@ -44,6 +50,8 @@ func dashFixture(now time.Time) dashInput {
 			{key: "c7", id: 7, name: "Seven", servable: true, always: true},
 		},
 	}
+	in.servers[0].rep.Sessions, in.servers[1].rep.Sessions = on(1, 3), on(1, 2) // server 2 pulls c1 from server 1 (its fourth)
+	return in
 }
 
 func TestChannelStates(t *testing.T) {

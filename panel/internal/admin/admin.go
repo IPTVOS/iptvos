@@ -121,6 +121,8 @@ type Handler struct {
 	newsWake       chan struct{}      // starts the newsletter round at once (newsletter.go)
 	vodWake        chan struct{}      // VOD streams came in: RunVODLibrary moves them now (vodlibrary.go)
 	autoTitles     autoTitles         // the bouquets' counts with automatic categories (titleplace.go)
+	autoAddMu      sync.Mutex         // one run of the automatic additions at a time (providerauto.go)
+	providerLocks  sync.Map           // provider id → *sync.Mutex: its additions and a manual import never overlap
 	vodMoveMu      sync.Mutex         // one move of VOD streams into the library at a time
 	tpl            *mailtpl.Service   // the customer e-mails as templates (mailtemplates.go)
 	openAs         CustomerAreaOpener // "view as customer"

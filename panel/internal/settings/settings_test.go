@@ -2,6 +2,7 @@ package settings
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -100,5 +101,25 @@ func TestKeysDefaults(t *testing.T) {
 func TestLinkProtectionDefault(t *testing.T) {
 	if v := Defaults(); v.BindTokenIP || v.PlaylistLinks != "play" || v.TokenTTLHours != 24 {
 		t.Fatalf("bound %v, links %s, %d h", v.BindTokenIP, v.PlaylistLinks, v.TokenTTLHours)
+	}
+}
+
+// TestTextLimits: the limits count letters, not the bytes of an umlaut or a
+// Turkish or Cyrillic letter.
+func TestTextLimits(t *testing.T) {
+	for key, max := range map[string]int{"server_name": 60, "portal_name": 60, "broadcast_message": 500, "portal_css": 20000} {
+		if _, err := normalize(key, strings.Repeat("ü", max)); err != nil {
+			t.Errorf("%s: %d letters refused: %v", key, max, err)
+		}
+		if _, err := normalize(key, strings.Repeat("ü", max+1)); err == nil {
+			t.Errorf("%s: %d letters taken", key, max+1)
+		}
+	}
+	logo := "https://example.com/"
+	if _, err := normalize("portal_logo", logo+strings.Repeat("ü", 500-len(logo))); err != nil {
+		t.Errorf("portal_logo: 500 letters refused: %v", err)
+	}
+	if _, err := normalize("portal_logo", logo+strings.Repeat("ü", 501-len(logo))); err == nil {
+		t.Error("portal_logo: 501 letters taken")
 	}
 }

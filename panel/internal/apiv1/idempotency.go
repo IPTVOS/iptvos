@@ -26,6 +26,10 @@ import (
 //   - a 2xx response larger than 1 MB keeps its status and a short marker
 //     body instead (truncatedBody): the write happened, so the key is never
 //     released and a retry never runs it again;
+//   - a call whose write was booked but whose answer could not be made
+//     (booked) counts as done too: the caller gets the error, the retry a
+//     marker body (unreadBody);
+//   - with a key the call runs to its end even when the caller hangs up;
 //   - a call that never finished (the panel stopped, the handler panicked)
 //     keeps answering 409 until the key expires: it may have charged, so it
 //     is never run a second time – the module finds the line by external_ref.
@@ -42,6 +46,18 @@ const (
 // truncatedBody is kept instead of a 2xx response larger than maxKeptBody:
 // the retry learns the write succeeded and reads the resource again.
 const truncatedBody = `{"idempotent_replay":"truncated","message":"The first response to this Idempotency-Key was larger than 1 MB and is not kept. The request succeeded; read the resource again."}`
+
+// unreadBody is kept when the write is done but its answer failed (the line
+// could not be read back, say): running it again would charge again.
+const unreadBody = `{"idempotent_replay":"unread","message":"The first request with this Idempotency-Key succeeded, but its answer could not be made. Read the resource again."}`
+
+// booked marks the write of a call as done: from here on its key is never
+// released, whatever becomes of the answer.
+func booked(w http.ResponseWriter) {
+	if k, ok := w.(*keeper); ok {
+		k.booked = true
+	}
+}
 
 // validIdemKey: printable ASCII without spaces, 1–200 characters.
 func validIdemKey(k string) bool {
@@ -70,6 +86,7 @@ type keeper struct {
 	status int
 	buf    bytes.Buffer
 	over   bool
+	booked bool // the write is done (booked)
 }
 
 func (k *keeper) WriteHeader(code int) {
@@ -137,11 +154,19 @@ func (a *API) idempotent(next http.HandlerFunc) http.HandlerFunc {
 		}
 		release := func(ctx context.Context) error { return a.st.ReleaseIdempotency(ctx, account, key) }
 		k := &keeper{ResponseWriter: w}
-		next(k, r)
+		// A caller that hangs up (a timeout) must not break the call off
+		// halfway: what was booked would come back as an error.
+		next(k, r.WithContext(context.WithoutCancel(r.Context())))
 		if k.status == 0 {
 			k.status = http.StatusOK
 		}
 		if k.status < 200 || k.status > 299 {
+			if k.booked {
+				save(func(ctx context.Context) error {
+					return a.st.FinishIdempotency(ctx, account, key, http.StatusOK, "application/json", []byte(unreadBody))
+				})
+				return
+			}
 			save(release)
 			return
 		}

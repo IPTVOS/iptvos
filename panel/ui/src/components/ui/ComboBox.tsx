@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { LoaderCircle, Search, X } from 'lucide-react';
+import { escapeList } from '../../lib/keys';
 import { cn } from './cn';
 
 export interface ComboBoxProps<T> {
@@ -102,7 +103,7 @@ export function ComboBox<T>({ value, onChange, search, getKey, getLabel, renderO
     if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive((a) => Math.min(items.length - 1, a + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
     else if (e.key === 'Enter') { if (showList && ready && items[active]) { e.preventDefault(); pick(items[active]); } }
-    else if (e.key === 'Escape') { if (showList) { e.preventDefault(); e.stopPropagation(); } setOpen(false); }
+    else if (e.key === 'Escape') escapeList(e, showList, () => setOpen(false));
   };
 
   if (value != null) {

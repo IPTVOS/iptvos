@@ -1273,7 +1273,12 @@
                     "type": "string"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "The team's note. Sent by a reseller, it is stored as its parent_notes."
+                  },
+                  "parent_notes": {
+                    "type": "string",
+                    "description": "A reseller's own note; the team's is notes (parent_notes is ignored then)."
                   }
                 }
               }
@@ -1384,7 +1389,12 @@
                     "type": "string"
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "The team's note. Sent by a reseller, it is stored as its parent_notes."
+                  },
+                  "parent_notes": {
+                    "type": "string",
+                    "description": "A reseller's own note; the team's is notes (parent_notes is ignored then)."
                   }
                 }
               }
@@ -2610,6 +2620,7 @@
           "line_count",
           "company",
           "notes",
+          "parent_notes",
           "direct",
           "created_at",
           "last_login_at"
@@ -2664,7 +2675,12 @@
             "type": "string"
           },
           "notes": {
-            "type": "string"
+            "type": "string",
+            "description": "The team's note; empty in every answer to a reseller."
+          },
+          "parent_notes": {
+            "type": "string",
+            "description": "The note of the reseller that asks, about an account directly below it, kept apart from the team's. Empty for the team."
           },
           "direct": {
             "type": "boolean",

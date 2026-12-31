@@ -9,9 +9,12 @@ import (
 )
 
 type job struct {
+	id    int64 // in the table webhook_outbox (0: not there)
 	hook  *store.Webhook
 	ev    Event
+	body  []byte // ev as it is sent
 	tries int
+	due   time.Time // restore: not before
 }
 
 // The bounds of the queue. Its lists grow with use; nothing is reserved.
@@ -50,24 +53,82 @@ func newQueue() *queue { return &queue{hooks: map[int64]*waiting{}, slow: map[in
 func (q *queue) add(j job) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	h := q.hooks[j.hook.ID]
-	if h != nil {
-		if n := len(h.jobs) + h.retries; n >= hookMax || (n >= hookShare && q.total >= queueMax) {
-			return false
-		}
+	if !q.fits(j.hook.ID) {
+		return false
 	}
 	q.total++
 	q.put(j)
 	return true
 }
 
+// room tells whether add would take a job of the hook.
+func (q *queue) room(hook int64) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.fits(hook)
+}
+
+func (q *queue) fits(hook int64) bool {
+	h := q.hooks[hook]
+	if h == nil {
+		return true
+	}
+	n := len(h.jobs) + h.retries
+	return n < hookMax && (n < hookShare || q.total < queueMax)
+}
+
+// restore adds the jobs of the last run before run, ahead of what was added
+// since; those among them that were added since are left out. It returns the
+// jobs without room.
+func (q *queue) restore(jobs []job) (refused []job) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	since, here := q.hooks, map[int64]bool{}
+	q.hooks, q.ready, q.total = map[int64]*waiting{}, [2][]int64{}, 0
+	for _, h := range since {
+		for _, j := range h.jobs {
+			here[j.id] = true
+		}
+	}
+	for _, j := range jobs {
+		if here[j.id] {
+			continue
+		}
+		if !q.fits(j.hook.ID) {
+			refused = append(refused, j)
+			continue
+		}
+		q.total++
+		if wait := time.Until(j.due); wait > 0 {
+			if q.hooks[j.hook.ID] == nil {
+				q.hooks[j.hook.ID] = &waiting{}
+			}
+			q.wait(j, wait)
+		} else {
+			q.put(j)
+		}
+	}
+	for _, h := range since { // taken already
+		for _, j := range h.jobs {
+			q.total++
+			q.put(j)
+		}
+	}
+	return refused
+}
+
 // later queues a job of a delivery under way again after d (it keeps its room).
 func (q *queue) later(j job, d time.Duration) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	h := q.hooks[j.hook.ID] // there while its delivery is under way
-	h.retries++
 	q.total++
+	q.wait(j, d)
+}
+
+// wait puts a job that is counted already after d; its hook is there.
+func (q *queue) wait(j job, d time.Duration) {
+	h := q.hooks[j.hook.ID]
+	h.retries++
 	time.AfterFunc(d, func() {
 		q.mu.Lock()
 		defer q.mu.Unlock()

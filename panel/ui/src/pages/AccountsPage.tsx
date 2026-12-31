@@ -12,9 +12,9 @@ import { Link, useNavigate } from 'react-router';
 import { newAccountPath } from './AccountNewPage';
 import { accountRightsPath } from './resellers/AccountRightsPage';
 import { useResellerGroups } from '../lib/resellers';
-import { useAccountAction, useAccounts, useCreditLog, useCreditPacks } from '../lib/queries';
+import { useAccountAction, useAccounts, useCreditLog } from '../lib/queries';
 import { fmtMoney, parseMoney } from '../lib/money';
-import { fmtRelative } from '../lib/format';
+import { fmtRelative, formatLocale } from '../lib/format';
 import { STAFF_ROLES, isResellerRole, type Admin, type Role } from '../lib/types';
 import { AREAS, type Permission } from '../lib/permissions';
 import {
@@ -144,7 +144,7 @@ export function AccountsPage({ scope = 'resellers' }: { scope?: AccountScope }) 
       },
     },
     { key: 'role', header: team ? t('admin.col_role') : t('admin.reseller_group'), sortable: true, cell: (a) => <Badge tone={roleTone(a.role)}>{roleLabel(a, t)}</Badge> },
-    { key: 'credits', header: t('admin.col_credits'), align: 'right', sortable: true, cell: (a) => STAFF_ROLES.includes(a.role) ? <span className="text-muted">–</span> : a.credits.toLocaleString() },
+    { key: 'credits', header: t('admin.col_credits'), align: 'right', sortable: true, cell: (a) => STAFF_ROLES.includes(a.role) ? <span className="text-muted">–</span> : a.credits.toLocaleString(formatLocale()) },
     { key: 'lines', header: t('admin.nav_lines'), align: 'right', hideBelow: 'sm', sortable: true, cell: (a) => (STAFF_ROLES.includes(a.role) ? <span className="text-muted">–</span> : a.line_count ?? 0) },
     { key: 'dns', header: 'DNS', hideBelow: 'lg', cell: (a) => { const dns = a.dns || (a.parent_id ? byId.get(a.parent_id)?.dns || '–' : '–'); return <span className="block max-w-40 truncate font-mono text-xs text-text-2" title={dns}>{dns}</span>; } },
     {
@@ -243,7 +243,7 @@ function AccountDrawer({ account, accounts, onClose }: { account: Admin; account
   const role = account.role;
   const [company, setCompany] = useState(account.company ?? '');
   const [dns, setDns] = useState(account.dns ?? '');
-  const [notes, setNotes] = useState(account.notes ?? '');
+  const [notes, setNotes] = useState((isStaff ? account.notes : account.parent_notes) ?? '');
   const [disabled, setDisabled] = useState(account.disabled ?? false);
   const [linesPaused, setLinesPaused] = useState(account.lines_paused ?? false);
   // The permission "brand" (Permissions & Prices) decides whether the account brands itself.
@@ -256,7 +256,7 @@ function AccountDrawer({ account, accounts, onClose }: { account: Admin; account
   const submit = async () => {
     setError(null);
     try {
-      const body: Record<string, unknown> = { company, notes, disabled };
+      const body: Record<string, unknown> = { company, disabled, ...(isStaff ? { notes } : { parent_notes: notes }) };
       if (canSetDNS) body.dns = dns;
       if (resellerRole && linesPaused !== (account.lines_paused ?? false)) body.lines_paused = linesPaused;
       if (isOwner && role === 'staff') body.permissions = perms;
@@ -306,7 +306,7 @@ function AccountDrawer({ account, accounts, onClose }: { account: Admin; account
           )}
         </Field>
       )}
-      <Field label={t('admin.notes')}>{(id) => <Input id={id} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
+      <Field label={t('admin.notes')} hint={t(isStaff ? 'admin.acct_notes_hint' : 'admin.acct_own_notes_hint')}>{(id) => <Input id={id} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
       {resellerRole && <Switch checked={linesPaused} onChange={setLinesPaused} label={t('admin.pause_lines')}
         disabled={!!account.lines_paused_by_team && !isStaff}
         description={account.lines_paused_by_team && !isStaff ? t('admin.lines_paused_team') : t('admin.pause_lines_desc', { name: account.username })} />}
@@ -330,7 +330,7 @@ function CreditsDrawer({ account, onClose }: { account: Admin; onClose: () => vo
   const [note, setNote] = useState('');
   const [money, setMoney] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const currency = useCreditPacks().data?.offer.currency ?? '';
+  const currency = log.data?.currency ?? '';
   const valueCents = money.trim() ? parseMoney(money) : null;
 
   const submit = async () => {
@@ -350,8 +350,8 @@ function CreditsDrawer({ account, onClose }: { account: Admin; onClose: () => vo
       footer={<><Button onClick={onClose}>{t('admin.done')}</Button><Button type="submit" variant="primary" loading={act.isPending} disabled={!amount || (take && amount > balance)}>{isStaff ? t('admin.book') : take ? t('admin.credits_take_back') : t('admin.transfer')}</Button></>}>
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-md border border-border bg-surface-2 p-3"><div className="text-xs text-muted">{t('admin.balance_of', { name: account.username })}</div><div className="tabular text-2xl font-semibold">{balance.toLocaleString()}</div></div>
-        {!isStaff && <div className="rounded-md border border-border bg-surface-2 p-3"><div className="text-xs text-muted">{t('admin.your_balance')}</div><div className="tabular text-2xl font-semibold">{(me?.credits ?? 0).toLocaleString()}</div></div>}
+        <div className="rounded-md border border-border bg-surface-2 p-3"><div className="text-xs text-muted">{t('admin.balance_of', { name: account.username })}</div><div className="tabular text-2xl font-semibold">{balance.toLocaleString(formatLocale())}</div></div>
+        {!isStaff && <div className="rounded-md border border-border bg-surface-2 p-3"><div className="text-xs text-muted">{t('admin.your_balance')}</div><div className="tabular text-2xl font-semibold">{(me?.credits ?? 0).toLocaleString(formatLocale())}</div></div>}
       </div>
       {!isStaff && (
         <Segmented<'give' | 'take'> value={dir} onChange={setDir}

@@ -496,7 +496,8 @@ type AdminView struct {
 	Credits           credit.Amount     `json:"credits"`
 	DNS               string            `json:"dns"`
 	Company           string            `json:"company"`
-	Notes             string            `json:"notes"`
+	Notes             string            `json:"notes"`        // the team's, only in its answers
+	ParentNotes       string            `json:"parent_notes"` // the reseller's own about an account below it, only in its answers
 	EmailVerified     bool              `json:"email_verified"`
 	LineCount         int               `json:"line_count"`
 	Permissions       map[string]string `json:"permissions,omitempty"` // role "staff"
@@ -512,28 +513,23 @@ type AdminView struct {
 	GroupName         string            `json:"group_name"`           //
 }
 
-func view(a *store.Admin) AdminView {
+// view is a as p sees it: the notes about it are p's own (NotesFor).
+func view(p *Principal, a *store.Admin) AdminView {
 	v := AdminView{ID: a.ID, Username: a.Username, Email: a.Email, Role: a.Role, Disabled: a.Disabled,
 		TOTPEnabled: a.TOTPEnabled, RecoveryCodes: len(a.RecoveryCodes), Lang: a.Lang,
 		LastLoginAt: a.LastLoginAt, CreatedAt: a.CreatedAt, ParentID: a.ParentID, Credits: a.Credits,
-		DNS: a.DNS, Company: a.Company, Notes: a.Notes, EmailVerified: a.EmailVerified,
+		DNS: a.DNS, Company: a.Company, EmailVerified: a.EmailVerified,
 		BrandName: a.BrandName, BrandLogo: a.BrandLogo, BrandColor: a.BrandColor, BrandSupport: a.BrandSupport, BrandAllowed: a.MayBrand(), CreditsLowAt: a.CreditsLowAt, LinesPaused: a.LinesPaused, LinesPausedByTeam: a.LinesPaused && a.LinesPausedByStaff,
 		GroupID: a.GroupID, GroupName: a.GroupName}
 	if a.Role == "staff" {
 		v.Permissions = a.Permissions
 	}
+	v.Notes, v.ParentNotes = a.NotesFor(p.IsStaff(), p.ID())
 	return v
 }
 
-// ownView is what a signed-in account sees of itself: a reseller without the
-// notes, which are kept about it by the team or the account above.
-func ownView(a *store.Admin) AdminView {
-	v := view(a)
-	if store.IsResellerRole(a.Role) {
-		v.Notes = ""
-	}
-	return v
-}
+// ownView is what a signed-in account sees of itself.
+func ownView(a *store.Admin) AdminView { return view(&Principal{Admin: a, Role: a.Role}, a) }
 
 // IsStaff: operator accounts (and the API token) see everything.
 func (p *Principal) IsStaff() bool { return p.APIKey || roleLevel[p.Role] > 0 }

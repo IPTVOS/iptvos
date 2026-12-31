@@ -10,7 +10,7 @@ import { EngineHealth, useEngineDashboard } from './EngineDashboard';
 import { MostWatched } from './Ranking';
 import { Poster, resLabel } from './vod/Poster';
 import { useAuth } from '../lib/auth';
-import { fmtDate } from '../lib/format';
+import { fmtDate, formatLocale } from '../lib/format';
 import { fmtRelative } from '../lib/format';
 import { Alert, Card, CardHeader, DataTable, EmptyState, PageHeader, Skeleton, StatCard } from '../components/ui';
 
@@ -71,13 +71,13 @@ function StaffOverview() {
         />
         <StatCard
           label={t('admin.nav_movies')} icon={<Clapperboard />} accent="orange" loading={!movieTotals} to="/movies"
-          value={movies.toLocaleString()}
-          sub={movieTotals && t('admin.t_stat_files', { n: movieTotals.files.toLocaleString() })}
+          value={movies.toLocaleString(formatLocale())}
+          sub={movieTotals && t('admin.t_stat_files', { n: movieTotals.files.toLocaleString(formatLocale()) })}
         />
         <StatCard
           label={t('admin.nav_series')} icon={<Tv />} accent="orange" loading={!seriesTotals} to="/series"
-          value={series.toLocaleString()}
-          sub={seriesTotals && t('admin.t_stat_files', { n: seriesTotals.files.toLocaleString() })}
+          value={series.toLocaleString(formatLocale())}
+          sub={seriesTotals && t('admin.t_stat_files', { n: seriesTotals.files.toLocaleString(formatLocale()) })}
         />
         <StatCard
           label={t('admin.nav_requests')} icon={<Inbox />} accent={(inbox.data?.requests ?? 0) > 0 ? 'orange' : 'green'} loading={!inbox.data} to="/requests"
@@ -86,7 +86,7 @@ function StaffOverview() {
         <StatCard
           label={t('admin.nav_epg')} icon={<CalendarClock />} accent="teal" loading={!epgStats} to="/epg"
           value={epgStats ? `${Math.round((100 * epgStats.with_guide) / Math.max(1, epgStats.live_channels))} %` : '–'}
-          sub={epgStats && t('admin.epg_coverage', { n: epgStats.with_guide.toLocaleString(), total: epgStats.live_channels.toLocaleString() })}
+          sub={epgStats && t('admin.epg_coverage', { n: epgStats.with_guide.toLocaleString(formatLocale()), total: epgStats.live_channels.toLocaleString(formatLocale()) })}
         />
         <StatCard
           label={t('admin.nav_providers')} icon={<Server />} accent="teal" loading={!providers.data} to="/providers"
@@ -125,7 +125,7 @@ function StaffOverview() {
 /** Dashboard for resellers and sub-resellers: their own lines and credits. */
 function ResellerOverview() {
   const { t, lang } = useI18n();
-  const { admin, hasSubs } = useAuth();
+  const { admin, hasSubs, canWrite } = useAuth();
   const d = useDashboard();
   const conns = useConnections();
   const plan = useMyPlan().data?.plan;
@@ -143,20 +143,22 @@ function ResellerOverview() {
       <PageHeader title={t('admin.welcome_back', { name: admin?.username ?? '' })} description={admin?.company || t('admin.reseller_overview_sub')}
         actions={<Link to="/lines/new" className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3.5 text-sm font-medium text-primary-fg hover:bg-primary-hover"><Users className="size-4" />{t('admin.new_line')}</Link>} />
       <div className="grid grid-cols-2 gap-5 lg:grid-cols-4">
-        <StatCard label={t('admin.col_credits')} icon={<Coins />} accent="amber" loading={!s} value={(s?.credits ?? 0).toLocaleString()} sub={t('admin.credits_sub')} />
+        <StatCard label={t('admin.col_credits')} icon={<Coins />} accent="amber" loading={!s} value={(s?.credits ?? 0).toLocaleString(formatLocale())} sub={t('admin.credits_sub')} />
         <StatCard label={t('admin.active_lines')} icon={<Users />} accent="violet" loading={!s} to="/lines" value={s?.active ?? 0}
           sub={s && `${s.total} ${t('admin.total')} · ${s.expired} ${t('admin.stat_expired')} · ${s.trial} ${t('admin.trial')}`} />
         <StatCard label={t('admin.stat_connections')} icon={<Activity />} accent="blue" loading={!s} to="/connections" value={s?.online ?? 0} />
         <StatCard label={hasSubs ? t('admin.nav_subresellers') : t('admin.expiring_7d')} icon={hasSubs ? <Network /> : <CalendarClock />}
-          loading={!s} to={hasSubs ? '/accounts' : '/lines'} value={hasSubs ? s?.sub_accounts ?? 0 : s?.expiring.length ?? 0} />
+          loading={!s} to={hasSubs ? '/accounts' : '/lines?filter=due'} value={hasSubs ? s?.sub_accounts ?? 0 : s?.expiring.length ?? 0} />
       </div>
       <div className="mt-5 grid gap-5 xl:grid-cols-2">
         <Card>
-          <CardHeader icon={<CalendarClock />} title={t('admin.expiring_7d')} description={t('admin.expiring_hint')} />
+          <CardHeader icon={<CalendarClock />} title={t('admin.expiring_7d')} description={t('admin.expiring_hint')}
+            actions={<Link to="/lines?filter=due" className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">{t('admin.view_all')}<ArrowRight className="size-3.5" /></Link>} />
           <DataTable rows={s?.expiring} rowKey={(e) => e.id} loading={d.isLoading}
             columns={[
               { key: 'user', header: t('admin.col_username'), cell: (e) => <span className="font-medium">{e.username}</span> },
               { key: 'exp', header: t('admin.col_expires'), align: 'right', cell: (e) => <span className="text-warning">{fmtDate(e.exp_date, lang)} · {fmtRelative(e.exp_date, lang)}</span> },
+              { key: 'extend', header: <span className="sr-only">{t('admin.actions')}</span>, align: 'right', cell: (e) => canWrite && <Link to={`/lines?filter=due&extend=${e.id}`} className="text-[13px] font-medium text-primary hover:underline">{t('admin.extend')}</Link> },
             ]}
             empty={<EmptyState icon={<CalendarClock />} title={t('admin.nothing_expiring')} />} />
         </Card>

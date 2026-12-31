@@ -53,7 +53,7 @@ func (s *Store) EditSource(ctx context.Context, fileID int64, in SourceEdit) err
 	if in.URL != nil && *in.URL != old {
 		if playlist == *in.URL {
 			if err = playlistSource(ctx, tx, fileID, playlist); err == nil { // typed in: it is this title, whatever the playlist calls it
-				_, err = tx.Exec(ctx, `UPDATE vod_files SET source_name = '' WHERE id = $1`, fileID)
+				_, err = tx.Exec(ctx, `UPDATE vod_files SET source_name = '', source_same = true WHERE id = $1`, fileID)
 			}
 		} else {
 			if playlist == "" {
@@ -79,9 +79,10 @@ func (s *Store) EditSource(ctx context.Context, fileID int64, in SourceEdit) err
 
 // SameTitle is the answer to a link taken for another title's
 // (source_reused): it is this one, the provider only renamed it. Without the
-// old name the playlist's next one is taken as it is.
+// old name the playlist's next one is taken as it is (source_same: not
+// weighed against the title, see unnamedReused).
 func (s *Store) SameTitle(ctx context.Context, fileID int64) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE vod_files SET source_reused = false, source_missing_at = NULL, source_name = '' WHERE id = $1 AND root_id IS NULL`, fileID)
+	tag, err := s.pool.Exec(ctx, `UPDATE vod_files SET source_reused = false, source_missing_at = NULL, source_name = '', source_same = true WHERE id = $1 AND root_id IS NULL`, fileID)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}

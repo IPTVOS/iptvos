@@ -91,7 +91,10 @@ Darunter vier Kacheln:
 | **Sub-Reseller** bzw. **Läuft in 7 Tagen ab** | Darfst du Sub-Reseller anlegen: die Zahl der Konten unter dir, ein Klick öffnet die Liste. Sonst: Lines, die in den nächsten 7 Tagen ablaufen. |
 
 Darunter die Karte **Läuft in 7 Tagen ab** („Verlängere diese Lines, bevor
-deine Kunden den Zugang verlieren.“) und **Letzte Verbindungen**.
+deine Kunden den Zugang verlieren.“) und **Letzte Verbindungen**. **Verlängern**
+in einer Zeile öffnet die Verlängerung dieser Line, **Alle anzeigen** die Liste
+**Zur Verlängerung** unter **Lines**. Dort kannst du auch viele Lines auf einmal
+verlängern. Die tägliche Erinnerung per E-Mail führt zur selben Liste.
 
 Hast du einen Unlimited-Plan (Abschnitt 10) und die Gebühr ist nicht bezahlt,
 zeigt das Dashboard einen Hinweis: „Dein Plan ist nicht bezahlt“ oder „Deine
@@ -168,7 +171,9 @@ Anbieters (Abschnitt 9). Alles Weitere zu Lines steht im Kapitel
 - **Testline**: eine Line aus einem Testpaket. Die Karte zeigt **Testlines
   heute** und **Laufende Testlines** mit deinen Grenzen. Wie viele du darfst,
   kommt aus deinen Berechtigungen (**Testlines pro Tag**, **Höchstens laufende
-  Testlines**), die das Konto über dir oder der Betreiber festlegt.
+  Testlines**), die das Konto über dir oder der Betreiber festlegt. Eine
+  Testline, die du löschst oder mit einem normalen Paket verlängerst, zählt für
+  den Tag, an dem du sie erstellt hast, weiter mit.
 - **Neue MAG-Line**: für MAG-Set-Top-Boxen, ebenfalls aus einem Paket.
 - **Löschen**: Löschst du eine Line kurz nach dem Erstellen oder Verlängern,
   bekommst du die Credits zurück. Der Dialog sagt, wie viele, z. B. „1 Credits
@@ -189,12 +194,12 @@ Nur mit der Berechtigung **Sub-Reseller anlegen**:
 2. **Gruppe**: eine der Gruppen, in denen du Sub-Reseller anlegen darfst
    (Berechtigung **Gruppen der Sub-Reseller**), hier **Subreseller**. Gibt es
    nur eine, ist sie vorgewählt. Gibt es keine: „Es gibt keine Gruppe, in der
-   Sie Konten anlegen dürfen.“
+   du Konten anlegen darfst.“
 3. **Benutzername**: `kanalwerk-ost`. Das Konto kann ihn später unter
    **Mein Konto** ändern.
 4. **Zugriff**: **Einladung senden** (E-Mail mit Link, 72 h gültig) oder
    **Passwort jetzt festlegen** (mindestens 10 Zeichen).
-5. **E-Mail**, optional **Firma** und **Notizen**.
+5. **E-Mail**, optional **Firma** und **Notizen** (das Konto sieht sie nicht).
 6. **Einladung senden** bzw. **Erstellen**.
 
 Das neue Konto steht immer direkt unter dir. Öffne dann in seiner Zeile
@@ -220,7 +225,7 @@ Dann in der Zeile **Aktionen › Credits übertragen**:
 2. **Geben** ist gewählt.
 3. **Betrag**: `20` (mindestens 1). Die Credits gehen von deinem Guthaben ab.
 4. Optional **Notiz** und **Erhaltener Betrag (optional)**, wenn er dich bar
-   oder per Überweisung bezahlt hat.
+   oder per Überweisung bezahlt hat, in deiner eigenen **Währung** (Abschnitt 6).
 5. **Übertragen**.
 
 Um Credits zurückzuholen, etwa weil das Konto sie nicht bezahlt hat, wählst du
@@ -245,9 +250,10 @@ Konto** kommst du zurück), **Einladung senden**, **2FA zurücksetzen**, **Alle
 Lines pausieren**, **Konto deaktivieren** und **Löschen**. **Alle Lines
 pausieren** stoppt jede Line des Kontos und der Konten darunter, etwa solange es
 nicht bezahlt hat; **Alle Lines fortsetzen** schaltet sie auf einmal wieder ein.
-Unter **Bearbeiten** änderst du **Firma** und **Notizen**; ob es eigene Marke
-und DNS setzen, API-Schlüssel nutzen oder Testlines erstellen darf, sind seine
-Berechtigungen (**Berechtigungen & Preise**).
+Unter **Bearbeiten** änderst du **Firma** und **Notizen**. Das Konto
+sieht deine Notizen nicht. Sie sind getrennt von denen des Betreiber-Teams, die
+du nicht siehst. Ob es eigene Marke und DNS setzen, API-Schlüssel nutzen oder
+Testlines erstellen darf, sind seine Berechtigungen (**Berechtigungen & Preise**).
 
 Du verwaltest nur die Konten **direkt** unter dir. Du siehst den ganzen Baum
 unter dir (Ansicht **Baum**), mit Lines, Verbindungen, Berichten und Tickets
@@ -299,7 +305,8 @@ verkaufen darfst, für die Zeiträume, die du in seinem Tab **Angebot** wählst
 (1–12 Monate, 2 Jahre), jeweils zu deinem eigenen oder dem automatischen
 Preis, nie unter dem Mindestpreis des Betreibers; ein längerer Zeitraum kostet
 dich die Credits des Pakets auf ihn umgerechnet (3 Monate eines 1-Monats-Pakets:
-dreimal seine Credits).
+dreimal seine Credits). Mit einem Unlimited-Plan (Abschnitt 10) kosten dich
+Verkäufe, Verlängerungen und kostenlose Tests keine Credits.
 
 Wie ein Shop aufgebaut ist, erklärt das Kapitel
 [Shop, Zahlungen & Newsletter](./shop-und-zahlungen.md).
@@ -413,6 +420,12 @@ Wichtig:
   rechtzeitig Credits.
 - Reicht das Guthaben nicht, ist der Plan überfällig. Nach der Kulanzfrist
   stoppen alle Lines – deine und die der Konten unter dir –, bis er bezahlt ist.
+- Solange der Plan nicht bezahlt ist, verkauft und verlängert dein Shop nichts.
+  Sind die aktiven Lines ausgeschöpft, verkauft er keine neuen Lines. Käufer lesen
+  „Das ist derzeit nicht verfügbar.“ Eine schon aufgegebene Bestellung wird
+  geliefert wie bestellt.
+- Eine abgelaufene Line, die du verlängerst, und eine deaktivierte, die du wieder
+  einschaltest, zählen wie eine neue zu den aktiven Lines.
 - Zurück zu Credits kannst du nicht selbst wechseln; das kann nur der
   Betreiber.
 

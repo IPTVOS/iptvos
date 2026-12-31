@@ -849,3 +849,210 @@ func TestHeadOfARelayedTitleIsNoPlay(t *testing.T) {
 		t.Errorf("after a HEAD of another title: %d, %d connections, %d plays", w.Code, conns(), plays())
 	}
 }
+
+// library adds a library of URLs with these titles and gives it to the lines.
+func (p *playerPanel) library(kind string, adult bool, titles []store.RemoteTitle, lines ...*store.User) (int, map[string]int64) {
+	p.Helper()
+	ctx := context.Background()
+	lib := int(p.insert(`INSERT INTO vod_libraries (name, kind, source, adult) VALUES ($1, $2, 'remote', $3)`, "Library "+kind+" "+p.tag, kind, adult))
+	p.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM vod_libraries WHERE id = $1`, lib) })
+	res, err := p.st.UpsertRemoteTitles(ctx, lib, titles)
+	if err != nil {
+		p.Fatal(err)
+	}
+	for _, u := range lines {
+		if _, err := p.pool.Exec(ctx, `INSERT INTO bouquet_libraries (bouquet_id, library_id) SELECT bouquet_id, $2 FROM user_bouquets WHERE user_id = $1`, u.ID, lib); err != nil {
+			p.Fatal(err)
+		}
+	}
+	return lib, res.ItemIDs
+}
+
+// Movies by rating: 10.0 is better than 9.5.
+func TestPortalSortsByRating(t *testing.T) {
+	p := newPlayerPanel(t)
+	box := p.line("mag", "")
+	p.library("movie", false, []store.RemoteTitle{
+		{Key: "a", Title: "Second", Rating: 9.5, URL: "https://files.example.com/1.mkv"},
+		{Key: "b", Title: "First", Rating: 10, URL: "https://files.example.com/2.mkv"},
+		{Key: "c", Title: "Third", Rating: 3, URL: "https://files.example.com/3.mkv"},
+	}, box)
+	var page struct {
+		Data []struct {
+			Name string `json:"name"`
+		} `json:"data"`
+	}
+	p.portal(box)("type=vod&action=get_ordered_list&sortby=rating", &page)
+	if got := fmt.Sprint(page.Data); got != "[{First} {Second} {Third}]" {
+		t.Errorf("by rating: %s", got)
+	}
+}
+
+// A title of several categories is in each of them on a box, as it is in the
+// Xtream API, and once in "All".
+func TestPortalTitleInEveryCategory(t *testing.T) {
+	p := newPlayerPanel(t)
+	ctx := context.Background()
+	line, box := p.line("line", "pw"), p.line("mag", "")
+	want := map[string]int{"Drama": 2, "Comedy": 1, "Recently added": 2}
+	for _, kind := range []string{"movie", "series"} {
+		film := func(key, title string) store.RemoteTitle {
+			url := "https://files.example.com/" + kind + key + ".mkv"
+			if kind == "series" {
+				return store.RemoteTitle{Key: key, Title: title, Episodes: []store.RemoteEpisode{{Season: 1, Episode: 1, URL: url}}}
+			}
+			return store.RemoteTitle{Key: key, Title: title, URL: url}
+		}
+		typ := catTypeOf(kind)
+		lib, ids := p.library(kind, false, []store.RemoteTitle{film("a", "Quiet Valley"), film("b", "Harbour Lights")}, line, box)
+		for key, genres := range map[string]string{"a": "{18,35}", "b": "{18}"} {
+			if _, err := p.pool.Exec(ctx, `UPDATE vod_items SET genre_ids = $2, content_at = now() WHERE id = $1`, ids[key], genres); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, rule := range map[string]store.AutoRule{"Drama": {Type: "genre", Genre: 18}, "Comedy": {Type: "genre", Genre: 35}, "Recently added": {Type: "smart", Smart: "recent"}} {
+			rule.Library = lib
+			id, err := p.st.CreateAutoCategory(ctx, name+" "+kind+p.tag, typ, "k"+name+kind+p.tag, rule, "lib")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM categories WHERE id = $1`, id) })
+		}
+	}
+	p.h.vod.Invalidate()
+	call := p.portal(box)
+	for _, typ := range []string{"vod", "series"} {
+		var cats []struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		}
+		call("type="+typ+"&action=get_categories", &cats)
+		seen := 0
+		for _, c := range cats {
+			for name, n := range want {
+				if !strings.HasPrefix(c.Title, name) {
+					continue
+				}
+				seen++
+				var page struct {
+					Total int `json:"total_items"`
+				}
+				call("type="+typ+"&action=get_ordered_list&category="+c.ID, &page)
+				if page.Total != n {
+					t.Errorf("%s %s: %d titles, want %d", typ, c.Title, page.Total, n)
+				}
+			}
+		}
+		if seen < len(want) {
+			t.Errorf("%s: %d of the categories listed: %+v", typ, seen, cats)
+		}
+	}
+	var all struct {
+		Total int `json:"total_items"`
+	}
+	if call("type=series&action=get_ordered_list&category=*", &all); all.Total != 2 {
+		t.Errorf("all series: %d", all.Total)
+	}
+}
+
+// A box asks for the PIN before it opens a category with "censored": adult
+// categories of series have it, too, and those of an adult library.
+func TestPortalAdultCategoriesAskForThePIN(t *testing.T) {
+	p := newPlayerPanel(t)
+	ctx := context.Background()
+	box := p.line("mag", "")
+	show := func(key, title, url string) store.RemoteTitle {
+		return store.RemoteTitle{Key: key, Title: title, Episodes: []store.RemoteEpisode{{Season: 1, Episode: 1, URL: "https://files.example.com/" + url}}}
+	}
+	_, ids := p.library("series", false, []store.RemoteTitle{show("late", "Late Show", "1.mkv"), show("day", "Day Show", "2.mkv")}, box)
+	cat := map[string]int64{}
+	for name, adult := range map[string]bool{"late": true, "day": false} {
+		cat[name] = p.insert(`INSERT INTO categories (name, category_type, is_adult) VALUES ($1, 'series', $2)`, name+" "+p.tag, adult)
+		t.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM categories WHERE id = $1`, cat[name]) })
+		if _, err := p.pool.Exec(ctx, `INSERT INTO vod_item_categories (item_id, category_id) VALUES ($1, $2)`, ids[name], cat[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lib, _ := p.library("movie", true, []store.RemoteTitle{{Key: "a", Title: "Late Film", URL: "https://files.example.com/3.mkv"}}, box)
+	p.h.vod.Invalidate()
+	want := map[string]int{strconv.FormatInt(cat["late"], 10): 1, strconv.FormatInt(cat["day"], 10): 0, strconv.Itoa(libCatID(lib, 0)): 1}
+	call := p.portal(box)
+	seen := map[string]bool{}
+	for _, typ := range []string{"vod", "series"} {
+		var cats []struct {
+			ID       string `json:"id"`
+			Title    string `json:"title"`
+			Censored int    `json:"censored"`
+		}
+		call("type="+typ+"&action=get_categories", &cats)
+		for _, c := range cats {
+			if n, ok := want[c.ID]; ok {
+				seen[typ+c.ID] = true
+				if c.Censored != n {
+					t.Errorf("type=%s %q: censored %d, want %d", typ, c.Title, c.Censored, n)
+				}
+			}
+		}
+	}
+	if len(seen) != 5 { // the movies' list has the series' categories, too
+		t.Errorf("categories seen: %v", seen)
+	}
+}
+
+// Seasons numbered by year: a box lists them, their episodes, and plays them.
+func TestPortalSeasonByYear(t *testing.T) {
+	p := newPlayerPanel(t)
+	box := p.line("mag", "")
+	rt := store.RemoteTitle{Key: "daily", Title: "Harbour Daily"}
+	for _, e := range [][2]int{{1, 1}, {2024, 1}, {2024, 2}, {2025, 7}} {
+		rt.Episodes = append(rt.Episodes, store.RemoteEpisode{Season: e[0], Episode: e[1], URL: fmt.Sprintf("https://files.example.com/s%de%d.mkv", e[0], e[1]), Container: "mkv"})
+	}
+	_, ids := p.library("series", false, []store.RemoteTitle{rt}, box)
+	series := stalkerSeriesOffset + ids["daily"]
+	call := p.portal(box)
+	type entry struct {
+		ID      string `json:"id"`
+		Cmd     string `json:"cmd"`
+		Season  int    `json:"season_number"`
+		Episode int    `json:"episode_number"`
+		Parent  string `json:"season_id"`
+		Series  []int  `json:"series"`
+	}
+	var page struct {
+		Data []entry `json:"data"`
+	}
+	call("type=series&action=get_ordered_list", &page)
+	if len(page.Data) != 1 || fmt.Sprint(page.Data[0].Series) != "[1 2024 2025]" {
+		t.Fatalf("the series: %+v", page.Data)
+	}
+	call(fmt.Sprintf("type=series&action=get_ordered_list&movie_id=%d", series), &page)
+	seasons := append([]entry(nil), page.Data...)
+	if len(seasons) != 3 || seasons[1].Season != 2024 || fmt.Sprint(seasons[1].Series) != "[1 2]" {
+		t.Fatalf("seasons: %+v", seasons)
+	}
+	if want := strconv.FormatInt(stalkerSeasonBase+ids["daily"]*100+1, 10); seasons[0].ID != want {
+		t.Errorf("season 1 has the id %s, boxes know %s", seasons[0].ID, want)
+	}
+	for i, n := range []int{1, 2, 1} {
+		call(fmt.Sprintf("type=series&action=get_ordered_list&movie_id=%d&season_id=%s", series, seasons[i].ID), &page)
+		if len(page.Data) != n || page.Data[0].Season != seasons[i].Season || page.Data[0].Parent != seasons[i].ID {
+			t.Errorf("season %d: %+v", seasons[i].Season, page.Data)
+		}
+	}
+	eps, err := p.st.ItemEpisodes(context.Background(), ids["daily"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range eps {
+		if e.Season != 2024 || e.Episode != 2 {
+			continue
+		}
+		var link struct {
+			Cmd string `json:"cmd"`
+		}
+		call("type=vod&action=create_link&series=2&cmd="+url.QueryEscape(seasons[1].Cmd), &link)
+		if !strings.HasSuffix(link.Cmd, fmt.Sprintf("/%d.mkv", episodeOffset+e.ID)) {
+			t.Errorf("episode 2 of 2024: %q", link.Cmd)
+		}
+	}
+}

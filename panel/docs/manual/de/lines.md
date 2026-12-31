@@ -32,7 +32,11 @@ Im Menü findest du alles unter **Kunden & Verkauf › Lines**.
 
 Filtern kannst du nach:
 
-- Status: **Alle**, **Aktiv**, **Abgelaufen**, **Deaktiviert** (mit Anzahl),
+- Status: **Alle**, **Zur Verlängerung**, **Aktiv**, **Abgelaufen**,
+  **Deaktiviert** (mit Anzahl). **Zur Verlängerung** zeigt Lines, die in den
+  nächsten 7 Tagen ablaufen oder in den letzten 7 abgelaufen sind, die nächste
+  zuerst und jede mit der Schaltfläche **Verlängern**; Testlines und
+  deaktivierte Lines fehlen dort,
 - Typ: **Alle Typen**, **Line**, **MAG**,
 - Besitzer: **Alle Besitzer**, **Inhaber (Panel)** oder ein bestimmter Reseller,
 - **Suchen…**: Benutzername, Notizen, E-Mail des Kunden, MAC-Adresse.
@@ -111,7 +115,7 @@ Im Bereich **Abonnement**:
 |---|---|
 | **Panel-Standard** | Verwendet den Standard aus **Einstellungen › Allgemein**. |
 | **Anzeigen** | Erwachsenenkategorien sind wie alle anderen sichtbar. |
-| **Mit PIN sperren** | Der Web-Player und das Portal einer Box blenden Kanäle, Filme und Serien für Erwachsene aus, bis die PIN eingegeben wird. Apps nutzen ihre eigene Kindersicherung. |
+| **Mit PIN sperren** | Der Web-Player und das Portal einer Box blenden Kanäle, Filme und Serien für Erwachsene aus, bis die PIN eingegeben wird. **Erwachsenenkategorien sperren** im Web-Player blendet sie wieder aus. Apps nutzen ihre eigene Kindersicherung. |
 | **Komplett ausblenden** | Erwachsenenkanäle werden aus Playlist, Apps und EPG entfernt und können nicht abgespielt werden. |
 
   Bei **Mit PIN sperren** kannst du eine **PIN** mit 4–8 Ziffern vorgeben.
@@ -121,6 +125,9 @@ Im Bereich **Abonnement**:
 
 Klicke **Erstellen**. Das Panel öffnet direkt den Dialog **Zugriff** mit allen
 Zugangsdaten für den Kunden.
+
+Verlässt du das Formular einer neuen oder bestehenden Line mit ungespeicherten
+Änderungen, auch mit **Abbrechen**, fragt das Panel „Ohne Speichern verlassen?“.
 
 ---
 
@@ -313,7 +320,9 @@ Markiere Lines in der Liste. In der Leiste erscheinen **Aktivieren**,
 **Verbindungen**, **Ablaufdatum**, **Bouquets** und **Besitzer** (Lines zu einem
 Reseller verschieben). Jede Aktion fragt nach und endet mit **Auf {n} anwenden**.
 Beim **Löschen** gehen Credits wie beim einzelnen Löschen innerhalb der
-Erstattungsfrist zurück.
+Erstattungsfrist zurück. **Verlängern** beginnt mit **Eigenes Paket jeder
+Line**: Jede Line wird mit ihrem jetzigen Paket verlängert. Du kannst auch ein
+Paket für alle wählen.
 Verlängern kostet Reseller dabei die Credits des Pakets für jede Line, dazu die
 Differenz für Lines, die ein kleineres Paket hatten; der Dialog zeigt vorher die
 Summe. Konnten einige Lines nicht geändert werden, bleiben nur diese ausgewählt:

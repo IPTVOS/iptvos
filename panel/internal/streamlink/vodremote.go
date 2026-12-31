@@ -102,20 +102,20 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.pruneTokens(now)
-	country := e.viewerOf(lineID, addr, false).country
+	country, who := e.viewerOf(lineID, addr, false).country, viewerFor(ln, addr, int64(ch))
+	limited, old := e.overLimit(ln, addr, int64(ch), maxConn-others, now)
 	var targets []seed.Target
 	for _, sid := range t.Servers {
 		id := uint32(sid)
 		l, s := e.live[id], e.servers[id]
-		if sid <= 0 || !e.usable(id, now) || s.PlayURL == "" || l.rep.Protocol < remoteProtocol || overBandwidth(s, l.rep) || !e.reachable(id, country, now) {
+		if sid <= 0 || !e.usable(id, now) || s.PlayURL == "" || l.rep.Protocol < remoteProtocol || e.busyFor(id, who) || !e.reachable(id, country, now) {
 			continue
 		}
-		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: e.capacity(s), Viewers: e.viewersOn(id)})
+		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: e.capacity(s), Viewers: e.viewersBeside(id, who, old, now)})
 	}
 	if len(targets) == 0 {
 		return "", false, false, nil // none can take it now: better from the panel than not at all
 	}
-	limited, old := e.overLimit(ln, addr, int64(ch), maxConn-others, now)
 	if maxConn > 0 && (others >= maxConn || limited) {
 		return "", true, true, nil
 	}
@@ -148,17 +148,6 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 		ext = "mp4"
 	}
 	return base + "/vod/remote/" + strconv.FormatUint(num, 10) + "." + ext + "?t=" + url.QueryEscape(tok), false, true, nil
-}
-
-// viewersOn: a server's viewers and the tokens on their way to it (e.mu held).
-func (e *Engine) viewersOn(id uint32) int {
-	n := e.live[id].rep.Viewers
-	for _, t := range e.tokens {
-		if t.lb == id && e.pending(t) {
-			n++
-		}
-	}
-	return n
 }
 
 func (e *Engine) capacity(s Server) int {

@@ -42,6 +42,7 @@ func (h *Handler) registerProviders(mux *http.ServeMux) {
 	// Entries contain the provider's credentials in their URLs: admins only.
 	mux.HandleFunc("GET /api/admin/providers/{id}/entries", h.guard.Protect("admin", h.providerEntries))
 	mux.HandleFunc("GET /api/admin/providers/entries", h.guard.Protect("admin", h.catalogEntries))
+	h.registerProviderAuto(mux)
 	mux.HandleFunc("POST /api/admin/providers/{id}/refresh", h.protect(h.refreshProvider))
 	mux.HandleFunc("POST /api/admin/providers/{id}/check", h.protect(h.checkProviderEntry))
 	mux.HandleFunc("POST /api/admin/providers/{id}/apply", h.protect(h.applyProviderEntry))
@@ -195,11 +196,16 @@ type providerInput struct {
 	Proxy          *string `json:"proxy"`
 	Enabled        *bool   `json:"enabled"`
 	Notes          *string `json:"notes"`
+	AutoAdd        *bool   `json:"auto_add"`       // changing a provider only (providerauto.go)
+	AutoAddLimit   *int    `json:"auto_add_limit"` // 1-10000
 }
 
 // toStore validates the input and seals URL / proxy.
 func (h *Handler) providerToStore(in providerInput, create bool) (store.ProviderInput, string) {
-	out := store.ProviderInput{MaxConnections: in.MaxConnections, EnforceLimit: in.EnforceLimit, Enabled: in.Enabled}
+	out := store.ProviderInput{MaxConnections: in.MaxConnections, EnforceLimit: in.EnforceLimit, Enabled: in.Enabled, AutoAdd: in.AutoAdd, AutoAddLimit: in.AutoAddLimit}
+	if in.AutoAddLimit != nil && (*in.AutoAddLimit < 1 || *in.AutoAddLimit > 10000) {
+		return out, "auto_add_limit must be between 1 and 10000"
+	}
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
 		if n == "" || utf8.RuneCountInString(n) > 100 {
@@ -292,6 +298,16 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request) {
 	if msg != "" {
 		h.badRequest(w, r, msg)
 		return
+	}
+	if in.AutoAdd != nil && *in.AutoAdd {
+		before, err := h.st.ProviderByID(r.Context(), id)
+		if err == nil && !before.AutoAdd {
+			err = h.startAutoAdd(r.Context(), id)
+		}
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	}
 	p, err := h.st.UpdateProvider(r.Context(), id, si)
 	if err != nil {

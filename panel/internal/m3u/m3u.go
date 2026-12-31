@@ -22,6 +22,8 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
+
+	"golang.org/x/text/encoding/charmap"
 )
 
 // MaxPlaylistBytes is the largest playlist that is read (download or upload).
@@ -164,7 +166,7 @@ func Parse(r io.Reader) (Result, error) {
 			cur, hdr = nil, headers{}
 			continue
 		}
-		line := cleanLine(raw)
+		line := cleanLine(decodeLine(raw))
 		switch {
 		case strings.HasPrefix(line, "#EXTM3U"):
 			res.EPGURLs = appendGuides(res.EPGURLs, line)
@@ -381,6 +383,30 @@ func PrefixOf(group string) string {
 		return strings.TrimSpace(group[:i])
 	}
 	return ""
+}
+
+// decodeLine reads what is no UTF-8 in a line as Windows-1252, the encoding of
+// older playlists (ISO-8859-1 is a part of it). In a URL such a byte is
+// escaped: the server knows it as that byte.
+func decodeLine(raw string) string {
+	if utf8.ValidString(raw) {
+		return raw
+	}
+	isURL := !strings.HasPrefix(strings.TrimSpace(raw), "#")
+	var b strings.Builder
+	for i := 0; i < len(raw); {
+		r, n := utf8.DecodeRuneInString(raw[i:])
+		switch {
+		case r != utf8.RuneError || n > 1:
+			b.WriteString(raw[i : i+n])
+		case isURL:
+			fmt.Fprintf(&b, "%%%02X", raw[i])
+		default:
+			b.WriteRune(charmap.Windows1252.DecodeByte(raw[i]))
+		}
+		i += n
+	}
+	return b.String()
 }
 
 // cleanLine trims a playlist line and drops control characters inside it (a

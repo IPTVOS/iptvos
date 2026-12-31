@@ -103,6 +103,9 @@ Choose at the top:
 - **File**: an `.m3u` / `.m3u8` file from your computer, up to 256 MB. It stays
   on the server for an hour, long enough for the review and the import.
 
+Letters that are not in UTF-8 are read as Windows-1252, the encoding of older
+Western European playlists.
+
 Click **Load preview**. A large playlist can take several minutes. Afterwards
 the panel shows notes where needed:
 
@@ -240,10 +243,35 @@ A click on a provider (or **Browse**) opens its page. At the top are
   in the playlist. Nothing is deleted; replace the source (see below) or check
   the channel. A playlist without entries counts as a failed download; if less
   than half of the known links are in it, only those that are missing from the
-  next download as well count.
+  next download as well count. **Remove these channels** deletes the listed
+  channels after a confirmation.
 - **Last reload**: what changed since the previous playlist: **new**, **gone**,
   **renamed**, **URL changed**. A click shows the names. **Show unused entries**
   filters the list to new entries.
+
+### Automatic additions
+
+With **Add new entries** on, the panel looks once a day for channels, movies
+and episodes that are new in the playlist and adds them.
+
+- Only groups you have imported something from are followed. A new entry goes
+  into the category most of its group is in **now**, with the same servers,
+  catch-up and title sync. If you moved or renamed the category, that counts.
+- Only entries that appear after you turned it on are added. What you leave out
+  of an import or delete later does not come back.
+- A new entry whose name or guide ID a channel or film already has, such as
+  another quality of the same channel, is not added. The card says how many there
+  were; import them yourself if you want them.
+- **Ask me above** (default 200): if more entries are new at once, none is
+  added. The card shows how many are waiting: **Add all …** adds them, **Leave
+  them out** drops them for good. Entries that came after the question are looked at
+  in the next check. You also get a notification.
+- **New groups in the playlist** lists groups you have not imported yet. Import
+  a group once and its new entries are added from then on.
+- Nothing is ever removed automatically. Channels whose entry is gone are listed
+  under "… sources gone from the provider".
+
+**Check now** looks at once. If a check fails, it is tried again every hour.
 
 ### The entries
 

@@ -36,6 +36,7 @@ type savedGrant struct {
 	Line, Channel, Nonce uint64
 	IP                   string
 	At                   time.Time
+	Archive              bool `json:",omitempty"`
 }
 
 func (e *Engine) saveGrants() {
@@ -77,7 +78,7 @@ func (e *Engine) sealGrants() string {
 	}
 	for _, t := range e.tokens {
 		if b := c.Servers[t.lb]; b != nil && !t.spent && time.Since(t.at) < grantWindow {
-			b.Pending = append(b.Pending, savedGrant{t.line, t.ch, t.nonce, t.ip.String(), t.at})
+			b.Pending = append(b.Pending, savedGrant{t.line, t.ch, t.nonce, t.ip.String(), t.at, t.archive})
 		}
 	}
 	e.mu.Unlock()
@@ -141,7 +142,7 @@ func (e *Engine) openGrants(sealed string) {
 		}
 		for _, t := range b.Pending {
 			if ip, err := netip.ParseAddr(t.IP); err == nil && time.Since(t.At) < grantWindow {
-				e.tokens = append(e.tokens, issued{line: t.Line, ch: t.Channel, nonce: t.Nonce, ip: ip, at: t.At, lb: id})
+				e.tokens = append(e.tokens, issued{line: t.Line, ch: t.Channel, nonce: t.Nonce, ip: ip, at: t.At, lb: id, archive: t.Archive})
 			}
 		}
 	}

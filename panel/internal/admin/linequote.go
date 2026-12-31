@@ -1,17 +1,21 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
+	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // lineQuote is what extending lines with a package, or changing a line's
 // package, costs the caller now.
 type lineQuote struct {
 	Lines        int           `json:"lines"`         // lines the action changes
+	NoPackage    int           `json:"no_package"`    // own_package: lines without a package they can be extended with
 	NeverExpires int           `json:"never_expires"` // lines an extension leaves as they are
 	Credits      credit.Amount `json:"credits"`       // the whole price
 	Upgrade      credit.Amount `json:"upgrade"`       // the part of it for the time left (a bigger package)
@@ -22,12 +26,14 @@ type lineQuote struct {
 // quoteLines prices an action before it is done, with the numbers the action
 // itself charges (store.QuoteLines).
 //
-//	POST /api/admin/lines/quote {ids, action: extend | package, package_id} → lineQuote
+//	POST /api/admin/lines/quote {ids, action: extend | package, package_id | own_package} → lineQuote
 func (h *Handler) quoteLines(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		IDs       []int64 `json:"ids"`
 		Action    string  `json:"action"`
 		PackageID *int    `json:"package_id"`
+		// OwnPackage (extend): each line with the package it has
+		OwnPackage bool `json:"own_package"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
@@ -40,15 +46,14 @@ func (h *Handler) quoteLines(w http.ResponseWriter, r *http.Request) {
 	case in.Action != "extend" && in.Action != "package":
 		h.badRequest(w, r, "action must be extend or package")
 		return
-	case in.PackageID == nil:
+	case in.OwnPackage && in.Action != "extend":
+		h.badRequest(w, r, "own_package is for extend")
+		return
+	case in.PackageID == nil && !in.OwnPackage:
 		h.badRequest(w, r, "package_id is required")
 		return
 	}
 	p := principal(r)
-	pkg, ok := h.loadPackage(w, r, in.PackageID, p)
-	if !ok {
-		return
-	}
 	scope, err := h.guard.Scope(r.Context(), p)
 	if err != nil {
 		h.fail(w, r, err)
@@ -62,29 +67,77 @@ func (h *Handler) quoteLines(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Free = plan != nil
 	}
-	var price credit.Amount // 0: nothing is charged, for the difference neither
-	if !out.Free {
-		if price, err = h.st.PriceFor(r.Context(), p.ID(), pkg); err != nil {
+	ids := dedupe(in.IDs)
+	groups := map[int][]int64{}
+	if in.OwnPackage {
+		own, err := h.st.LinePackages(r.Context(), scope, ids)
+		if err != nil {
 			h.fail(w, r, err)
 			return
 		}
+		for _, id := range ids {
+			if pkg, ok := own[id]; ok { // else not the caller's
+				groups[pkg] = append(groups[pkg], id)
+			}
+		}
+	} else {
+		groups[*in.PackageID] = ids
 	}
-	list, err := h.st.QuoteLines(r.Context(), scope, dedupe(in.IDs), in.Action, pkg, p.ID(), price)
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	for _, q := range list {
-		if q.NeverExpires && in.Action == "extend" {
-			out.NeverExpires++
+	for id, ids := range groups {
+		pkg, ok := h.quotePackage(w, r, id, p, in.OwnPackage)
+		if !ok {
+			return
+		}
+		if pkg == nil {
+			out.NoPackage += len(ids)
 			continue
 		}
-		out.Lines++
-		out.Credits += q.Total()
-		if q.Upgrade > 0 {
-			out.Upgrade += q.Upgrade
-			out.Upgraded++
+		var price credit.Amount // 0: nothing is charged, for the difference neither
+		if !out.Free {
+			if price, err = h.st.PriceFor(r.Context(), p.ID(), pkg); err != nil {
+				h.fail(w, r, err)
+				return
+			}
+		}
+		list, err := h.st.QuoteLines(r.Context(), scope, ids, in.Action, pkg, p.ID(), price)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		for _, q := range list {
+			if q.NeverExpires && in.Action == "extend" {
+				out.NeverExpires++
+				continue
+			}
+			out.Lines++
+			out.Credits += q.Total()
+			if q.Upgrade > 0 {
+				out.Upgrade += q.Upgrade
+				out.Upgraded++
+			}
 		}
 	}
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+// quotePackage loads a package to price; own (each line's own package): nil
+// when a line cannot be extended with it – none, a trial, disabled or not the
+// caller's to sell – instead of an answer.
+func (h *Handler) quotePackage(w http.ResponseWriter, r *http.Request, id int, p *adminauth.Principal, own bool) (*store.Package, bool) {
+	if !own {
+		return h.loadPackage(w, r, &id, p)
+	}
+	if id == 0 {
+		return nil, true
+	}
+	rec := &jobRecorder{header: http.Header{}}
+	pkg, ok := h.loadPackage(rec, r, &id, p)
+	switch {
+	case !ok && rec.status >= http.StatusInternalServerError:
+		h.fail(w, r, errors.New("reading a package failed"))
+		return nil, false
+	case !ok, pkg.IsTrial && !p.IsStaff():
+		return nil, true
+	}
+	return pkg, true
 }

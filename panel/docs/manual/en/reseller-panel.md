@@ -89,7 +89,10 @@ Below are four tiles:
 | **Sub-Resellers** or **Expiring within 7 days** | If you may create sub-resellers: the number of accounts below you, a click opens the list. Otherwise: lines that expire in the next 7 days. |
 
 Below that the card **Expiring within 7 days** ("Extend these lines before your
-customers lose access.") and **Recent connections**.
+customers lose access.") and **Recent connections**. **Extend** in a row opens
+the extension of that line, **View all** the list **Due for renewal** under
+**Lines**, where you can also renew many lines at once. The daily reminder by
+e-mail links to the same list.
 
 If you have an unlimited plan (section 10) and the fee is not paid, the
 dashboard shows a note: "Your plan is not paid" or "Your lines are stopped". If
@@ -163,7 +166,8 @@ login, QR code). The links start with your DNS or the one of your provider
 - **Test line**: a line from a trial package. The card shows **Test lines
   today** and **Running test lines** with your limits. How many you may create
   comes from your permissions (**Test lines per day**, **Running test lines at
-  most**), set by the account above you or the operator.
+  most**), set by the account above you or the operator. A test line you delete
+  or extend with a normal package still counts for the day it was created.
 - **New MAG line**: for MAG set-top boxes, also from a package.
 - **Delete**: if you delete a line shortly after creating or extending it, you
   get the credits back. The dialog says how many, e.g. "1 credits go back to the
@@ -188,7 +192,7 @@ Only with the permission **Create sub-resellers**:
    Account**.
 4. **Access**: **Send invitation** (e-mail with a link, valid 72 h) or **Set
    password now** (at least 10 characters).
-5. **E-mail**, optionally **Company** and **Notes**.
+5. **E-mail**, optionally **Company** and **Notes** (the account does not see them).
 6. **Send invitation** or **Create**.
 
 The new account is always directly below you. Then open **Actions ›
@@ -213,7 +217,7 @@ Then in the row **Actions › Transfer credits**:
 2. **Give** is selected.
 3. **Amount**: `20` (at least 1). The credits come off your balance.
 4. Optionally **Note** and **Money received (optional)** if it paid you in cash
-   or by bank transfer.
+   or by bank transfer, in your own **Currency** (section 6).
 5. **Transfer**.
 
 To take credits back, e.g. because the account has not paid for them, choose
@@ -237,8 +241,10 @@ kanalwerk-ost** (you see its panel; **Back to my account** takes you back),
 **Delete**. **Pause all lines** stops every line of the account and of the
 accounts below it, for example while it has not paid; **Resume all lines**
 switches them back on at once. Under **Edit** you change **Company** and
-**Notes**; whether it may set its own brand and DNS, use API keys or create
-test lines are its permissions (**Permissions & Prices**).
+**Notes**. The account does not see your notes. They are kept apart from those
+of the operator's team, which you do not see. Whether it may set its own brand
+and DNS, use API keys or create test lines are its permissions
+(**Permissions & Prices**).
 
 You manage only the accounts **directly** below you. You see the whole tree
 below you (**Tree** view), with the lines, connections, reports and tickets of
@@ -287,7 +293,8 @@ so keep enough credits. A storefront only sells the packages you may sell, for
 the periods you pick on its **Offer** tab (1–12 months, 2 years), each at your
 own price or the automatic one, never below the operator's minimum; a longer
 period costs you the package's credits scaled to it (3 months of a 1-month
-package: three times its credits).
+package: three times its credits). With an unlimited plan (section 10) sales,
+renewals and free trials cost you no credits.
 
 How a storefront is built is explained in the chapter
 [Shop, payments & newsletter](./shop-and-payments.md).
@@ -394,6 +401,11 @@ Important:
 - The fee is booked from your balance on the due date. Buy credits in time.
 - If the balance is not enough, the plan is overdue. After the grace period all
   lines stop, yours and those of the accounts below you, until it is paid.
+- While the plan is not paid, your storefront sells and renews nothing. When the
+  active lines are used up, it sells no new lines. Buyers read "This is not
+  available right now." An order already placed is delivered as ordered.
+- An expired line you extend and a disabled line you switch on count towards the
+  active lines like a new one.
 - You cannot switch back to credits yourself; only the operator can.
 
 With a plan the line form shows the cost as "free (unlimited plan)", and you

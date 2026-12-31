@@ -32,7 +32,10 @@ In the menu you find everything under **Customers & sales › Lines**.
 
 You can filter by:
 
-- status: **All**, **Active**, **Expired**, **Disabled** (with counts),
+- status: **All**, **Due for renewal**, **Active**, **Expired**, **Disabled**
+  (with counts). **Due for renewal** shows lines that end within 7 days or ended
+  in the last 7, the next one first, each with an **Extend** button; test lines
+  and disabled lines are left out,
 - type: **All types**, **Line**, **MAG**,
 - owner: **All owners**, **Owner (panel)** or a specific reseller,
 - **Search…**: username, notes, customer e-mail, MAC address.
@@ -109,7 +112,7 @@ In the **Subscription** card:
 |---|---|
 | **Panel default** | Uses the default from **Settings › General**. |
 | **Show** | Adult categories are visible like all others. |
-| **Lock with PIN** | The web player and the portal of a box hide adult channels, movies and series until the PIN is entered. Apps use their own parental control. |
+| **Lock with PIN** | The web player and the portal of a box hide adult channels, movies and series until the PIN is entered. **Lock adult categories** in the web player hides them again. Apps use their own parental control. |
 | **Hide completely** | Adult channels are removed from playlist, apps and EPG and cannot be played. |
 
   With **Lock with PIN** you can set a **PIN** of 4–8 digits.
@@ -119,6 +122,9 @@ In the **Subscription** card:
 
 Click **Create**. The panel opens the **Access** dialog straight away, with all
 access data for the customer.
+
+If you leave the form of a new or existing line with unsaved changes, also with
+**Cancel**, the panel asks "Leave without saving?".
 
 ---
 
@@ -304,7 +310,9 @@ Select lines in the list. The bar shows **Activate**, **Deactivate**, **Extend**
 **18+** and **Delete**; for the team also **Connections**, **Expiry date**,
 **Bouquets** and **Owner** (move lines to a reseller). Each action asks first and
 ends with **Apply to {n}**. With **Delete**, credits go back within the refund
-window, as with a single delete. Extending costs resellers the package credits for
+window, as with a single delete. **Extend** starts with **Each line's own
+package**: every line is renewed with the package it has now. You can also choose
+one package for all. Extending costs resellers the package credits for
 each line, plus the difference for lines that had a smaller package; the dialog
 shows the total first. If some lines could not be changed, only those stay
 selected: solve the reason and run the action again, the others are not changed

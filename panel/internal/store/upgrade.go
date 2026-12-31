@@ -444,3 +444,23 @@ func lockLine(ctx context.Context, tx pgx.Tx, id int64) error {
 	var one int
 	return mapErr(tx.QueryRow(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, id).Scan(&one))
 }
+
+// LinePackages maps lines to their package (0: none); owners nil = any owner's.
+func (s *Store) LinePackages(ctx context.Context, owners, ids []int64) (map[int64]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, COALESCE(package_id, 0) FROM users
+		WHERE id = ANY($1) AND ($2::bigint[] IS NULL OR owner_id = ANY($2))`, ids, owners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var id int64
+		var pkg int
+		if err := rows.Scan(&id, &pkg); err != nil {
+			return nil, err
+		}
+		out[id] = pkg
+	}
+	return out, rows.Err()
+}

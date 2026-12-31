@@ -157,8 +157,9 @@ func (e *Engine) delayTarget(ch string, now time.Time) (only uint32, refuse bool
 // before every archive), to the one that holds most of the span, else to
 // the timeshift server. A server qualifies when it can take a catch-up
 // viewer: connected, active, a play address, a fresh report of protocol 5
-// or later, not draining; it need not carry the channel any more. 0: none.
-func (e *Engine) archiveServer(ch string, from, to int64, now time.Time) uint32 {
+// or later, not draining, room and bandwidth for who; it need not carry the
+// channel any more. 0: none, or every one that holds some of it is full.
+func (e *Engine) archiveServer(ch string, from, to int64, who viewerAt, now time.Time) uint32 {
 	cur := e.recordServer(ch, now)
 	type rank struct {
 		holds, cur bool // holds the start; is the timeshift server
@@ -175,15 +176,21 @@ func (e *Engine) archiveServer(ch string, from, to int64, now time.Time) uint32 
 	}
 	var best uint32
 	var br rank
+	full := false
 	for _, id := range slices.Sorted(maps.Keys(e.live)) {
 		l, s := e.live[id], e.servers[id]
 		if !l.connected || !takesPart(s) || s.PlayURL == "" || l.rep.Draining || s.Drain || l.repAt.IsZero() ||
-			now.Sub(l.repAt) > reportFresh || l.rep.Protocol < recordProtocol || l.rep.Record == nil ||
-			(id != cur && s.Capacity > 0 && l.rep.Viewers >= s.Capacity) { // full: the timeshift server's own check is issue's
+			now.Sub(l.repAt) > reportFresh || l.rep.Protocol < recordProtocol || l.rep.Record == nil {
 			continue
 		}
+		// the timeshift server's own check is issue's
+		noRoom := id != cur && (s.Capacity > 0 && e.viewersBeside(id, who, nil, now) >= s.Capacity || e.busyFor(id, who))
 		for _, x := range l.rep.Record.Archives {
 			if x.Channel != ch || x.Last <= from || x.First >= to {
+				continue
+			}
+			if noRoom {
+				full = true
 				continue
 			}
 			r := rank{holds: x.First <= from, cur: id == cur, over: min(x.Last, to) - max(x.First, from)}
@@ -192,7 +199,7 @@ func (e *Engine) archiveServer(ch string, from, to int64, now time.Time) uint32 
 			}
 		}
 	}
-	if best == 0 {
+	if best == 0 && !full {
 		return cur
 	}
 	return best
@@ -214,13 +221,14 @@ func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	// a channel whose providers are all disabled does not run, but what was
-	// recorded of it plays (the caller checked its catch-up days)
-	if e.chanInfo[chanID(ch)].Rec.Days <= 0 && !e.providerOff(ch) {
+	// recorded of it plays (the caller checked its catch-up days); a stopped
+	// one's too
+	if e.chanInfo[chanID(ch)].Rec.Days <= 0 && !e.providerOff(ch) && !e.stoppedRec[ch] {
 		return "", false, ErrNoServer
 	}
 	from := start.UnixMilli()
-	only := e.archiveServer(chanID(ch), from, from+int64(minutes)*60_000, now)
-	if only == 0 {
+	only := e.archiveServer(chanID(ch), from, from+int64(minutes)*60_000, viewerFor(uint64(lineID), addr, ch), now)
+	if only == 0 || e.stoppedRec[ch] && e.live[only].rep.Protocol < archiveProtocol { // its sessions would not be told from live ones and close
 		return "", false, ErrNoServer
 	}
 	var lb uint32
@@ -324,6 +332,84 @@ func resolvedKey(key string) string {
 	return "notify.record_server_back"
 }
 
+// readAlarms takes over the alarms open from before a restart, once.
+func (e *Engine) readAlarms(ctx context.Context) {
+	if e.alarmsRead {
+		return
+	}
+	if err := e.loadAlarms(ctx); err != nil {
+		if ctx.Err() == nil {
+			e.log.Warn("open alarms not read", "err", err)
+		}
+		return
+	}
+	e.alarmsRead = true
+}
+
+// loadAlarms reads the open alarms: they end with an all-clear only
+// (ResolveAfter -1), which the engine sends for those it knows of.
+func (e *Engine) loadAlarms(ctx context.Context) error {
+	rows, err := e.o.Pool.Query(ctx, `SELECT key, type, level, title_key, args, link FROM ops_incidents
+		WHERE state <> 'resolved' AND (key = $1 OR key ~ '^(disk|rec|delay|norec|vodpin)/')`, certIncident)
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ev alert.Event, err error) {
+		err = row.Scan(&ev.Incident, &ev.Type, &ev.Level, &ev.Key, &ev.Args, &ev.Link)
+		ev.ResolveAfter = -1
+		return ev, err
+	})
+	if err != nil {
+		return err
+	}
+	st, cert := map[string]*recAlarm{}, false
+	for _, ev := range list {
+		if ev.Incident == certIncident {
+			cert = true
+			continue
+		}
+		state := alarmState(ev)
+		st[ev.Incident] = &recAlarm{shown: state, cand: state, raised: ev}
+	}
+	e.mu.Lock()
+	e.recAl.st = st
+	e.mu.Unlock()
+	if cert {
+		e.certMu.Lock()
+		e.cs.alarmed = true
+		e.certMu.Unlock()
+	}
+	return nil
+}
+
+// alarmState is the state recordTick raised ev for.
+func alarmState(ev alert.Event) string {
+	switch kind, _, _ := strings.Cut(ev.Incident, "/"); kind {
+	case "disk":
+		return strings.TrimPrefix(ev.Key, "notify.record_disk_")
+	case "rec":
+		if s := recFailure(ev.Args["state"]); s != "" {
+			return s
+		}
+	case "vodpin":
+		return "too_big"
+	}
+	return "unavailable"
+}
+
+// recFailure is what is wrong with a recorder in state ("": nothing).
+func recFailure(state string) string {
+	switch kind, _, _ := strings.Cut(state, ":"); kind {
+	case "recording", "starting", "elsewhere", "stopped":
+		if strings.HasPrefix(state, "stopped:") { // disk full, Main away: a failure
+			return "stopped"
+		}
+		return ""
+	default:
+		return kind
+	}
+}
+
 // recordTick raises and clears the recording alarms from the servers'
 // newest reports and the recorded channels' plans (the main loop). With
 // the 2.0 engine not in use nothing is raised (and what was is cleared).
@@ -334,6 +420,10 @@ func (e *Engine) recordTick(now time.Time) {
 	}
 	var evs []alert.Event
 	e.mu.Lock()
+	if e.lastBuild.IsZero() { // the channels are not read yet: that is no all-clear
+		e.mu.Unlock()
+		return
+	}
 	a := &e.recAl
 	// set feeds a state; a new problem's event comes from build, the
 	// all-clear from the event that raised it
@@ -366,11 +456,12 @@ func (e *Engine) recordTick(now time.Time) {
 	}
 	chLink := func(ch string) string { return "/channels/" + strings.TrimPrefix(ch, "c") }
 	seen := map[string]bool{}
-	for id, l := range e.live {
-		if s, ok := e.servers[id]; !ok || s.Status != StatusActive {
+	for id, s := range e.servers {
+		if s.Status != StatusActive {
 			continue // its alarms are cleared below
 		}
-		if l.repAt.IsZero() || now.Sub(l.repAt) > reportFresh {
+		l := e.live[id]
+		if l == nil || l.repAt.IsZero() || now.Sub(l.repAt) > reportFresh {
 			// no fresh word from it: its alarms stay as they are
 			for k := range a.st {
 				if k == "disk/"+lbID(id) || k == "vodpin/"+lbID(id) || strings.HasPrefix(k, "rec/"+lbID(id)+"/") {
@@ -415,15 +506,7 @@ func (e *Engine) recordTick(now time.Time) {
 			continue
 		}
 		for _, c := range rec.Channels {
-			state := ""
-			switch kind, _, _ := strings.Cut(c.State, ":"); kind {
-			case "recording", "starting", "elsewhere", "stopped":
-				if strings.HasPrefix(c.State, "stopped:") { // disk full, Main away: a failure
-					state = "stopped"
-				}
-			default:
-				state = kind
-			}
+			state := recFailure(c.State)
 			key := "rec/" + lbID(id) + "/" + c.Channel
 			seen[key] = true
 			set(key, state, after, func() alert.Event {

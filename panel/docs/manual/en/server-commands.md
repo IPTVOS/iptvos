@@ -66,7 +66,7 @@ the panel to run: when it does not, they say `sudo iptvos check`.
 |---|---|
 | `iptvos maintenance list` | the windows: ID, state, start, end, announced from, components, title |
 | `iptvos maintenance announce --title T --start "YYYY-MM-DD HH:MM" --minutes N` | schedules a window (times in the server's time zone; `--end` instead of `--minutes`). `--announce now\|1d\|3d\|7d\|"YYYY-MM-DD HH:MM"` (default 3 days ahead), `--text T`, `--components panel,server:4` (default everything), `--broadcast` (the apps' message) |
-| `iptvos maintenance start <id>` | starts a scheduled window now |
+| `iptvos maintenance start <id>` | starts a scheduled window now, with its planned length |
 | `iptvos maintenance start --title T [--minutes N]` | a new window at once (default 60 minutes) |
 | `iptvos maintenance end [id]` | ends the running window (the only one, or the one named) |
 | `iptvos maintenance extend <id> <minutes>` | moves its end |
