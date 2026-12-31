@@ -86,8 +86,11 @@ In derselben Karte:
 Klicke auf **Speichern**. Backups, die du mit **Jetzt sichern** angelegt hast,
 zählen nicht mit und bleiben, bis du sie löschst.
 
-Ein Backup lässt 1 GB der Festplatte frei. Ist weniger Platz, bricht es mit einer
-Fehlermeldung ab, statt die Festplatte zu füllen, auf der auch die Datenbank liegt.
+Ein Backup füllt nie die Festplatte, auf der auch die Datenbank liegt: Es bleibt so
+viel frei, wie die Datenbank belegt, mindestens 256 MB und höchstens 1 GB. Ist
+weniger Platz, werden zuerst die ältesten automatischen Backups gelöscht, aber nur,
+wenn das reicht; das neueste und die mit **Jetzt sichern** angelegten bleiben. Sonst
+bricht das Backup mit einer Fehlermeldung ab, die den Ordner nennt.
 
 ### 2.4 Jetzt sichern, herunterladen, löschen
 
@@ -143,7 +146,8 @@ seit dem Backup geändert wurde, ist danach weg.
 Vor jedem Update legt der Server außerdem eine einfache Kopie der Datenbank ab
 (`/var/lib/iptvos/backups`, die letzten zwei). Sie ist nicht verschlüsselt und
 nur für `root` lesbar. Sie ist für den Fall gedacht, dass ein Update
-schiefgeht.
+schiefgeht. Sie lässt so viel frei wie ein Backup und schafft ebenso Platz
+(Abschnitt 2.3): Zuerst geht die ältere Kopie, dann alte automatische Backups.
 
 ---
 

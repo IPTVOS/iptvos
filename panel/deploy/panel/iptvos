@@ -28,7 +28,10 @@ DUMPS="$DATA/backups"          # pre-update database dumps (root only)
 PUBKEY="$APP/release-signing.pub"
 KEEP_RELEASES=3
 KEEP_DUMPS=2
-DISK_RESERVE=1024              # MB a dump leaves free on the data disk
+# MB a dump leaves free on the data disk: the size of the database (it shares
+# the disk and stops without room), within these limits (as internal/backup)
+RESERVE_MIN=256
+RESERVE_MAX=1024
 DEFAULT_BASE=https://github.com/IPTVOS/iptvos/releases
 # With the release token (a private repository, rel_get below) the panel
 # cannot read the channel itself: the host reads it for the panel into
@@ -1691,7 +1694,6 @@ release_prune() {
   done
 }
 
-# pre_update_dump OLD: the database as it is before the new panel migrates it
 # module_helper ARGS…: iptv-core module-package as the panel's user with the
 # panel's settings (its account link and entitlement are the panel's files,
 # the secrets stay in the environment files and out of the command line)
@@ -1734,16 +1736,45 @@ fetch_modules_release() {
   as_svc rm -rf -- "$sd"
   verify_pkg "$d" "$name"
 }
+# pre_update_dump OLD NEED: the database as it is before the new panel migrates
+# it. NEED: MB the update itself still writes to $APP. Never the last of the
+# disk: without room, old dumps and old automatic backups go first (when that
+# is enough), never the newest of each and never a backup made by hand.
+free_mb() { df -Pm "$DUMPS" | awk 'NR == 2 { print $4 }'; }
+spare_files() { # the dumps, then the automatic backups, each oldest first, without the newest: "bytes path"
+  # shellcheck disable=SC2012 # plain names we wrote ourselves
+  ls -1tr "$DUMPS"/pre-update-*.dump 2>/dev/null | head -n -1 | while read -r f; do stat -c '%s %n' "$f"; done
+  # (their names begin with the time)
+  as_svc find "$DATA/core/backups/" -maxdepth 1 -type f -name 'iptvos-*-auto.iptvos-backup' -printf '%s %p\n' 2>/dev/null | sort -k2 | head -n -1 || true
+}
 pre_update_dump() {
-  local f
+  local f free db last reserve spare size
   install -d -m 700 "$DUMPS"
+  db="$(pg psql -d iptv -qtAc "SELECT pg_database_size('iptv') / 1048576" 2>/dev/null || true)"
+  [[ "$db" =~ ^[0-9]+$ ]] || db="$RESERVE_MAX"
+  reserve="$db"
+  [ "$reserve" -le "$RESERVE_MAX" ] || reserve="$RESERVE_MAX"
+  # (dumps on a disk of their own: the database does not need its room)
+  if [ "$reserve" -lt "$RESERVE_MIN" ] || [ "$(stat -c %d "$DUMPS")" != "$(stat -c %d "$DATA/db")" ]; then reserve="$RESERVE_MIN"; fi
+  [ "$(stat -c %d "$DUMPS")" != "$(stat -c %d "$APP")" ] || reserve=$((reserve + $2))
+  # about what the dump takes: as much as the last one, without one a quarter of the database
+  # shellcheck disable=SC2012
+  last="$(ls -1t "$DUMPS"/pre-update-*.dump 2>/dev/null | head -1 || true)"
+  if [ -n "$last" ]; then last=$(($(stat -c %s "$last") / 1048576)); else last=$((db / 4)); fi
+  free="$(free_mb)"
+  spare="$(spare_files)"
+  if [ "$free" -le $((reserve + last)) ] && [ $((free + $(awk '{ n += $1 } END { print int(n / 1048576) }' <<< "$spare"))) -gt $((reserve + last)) ]; then
+    while read -r size f && [ "$free" -le $((reserve + last)) ]; do
+      say "Making room for the dump: deleting $f ($((size / 1048576)) MB)"
+      case "$f" in "$DUMPS"/*) rm -f -- "$f" ;; *) as_svc rm -f -- "$f" ;; esac
+      free="$(free_mb)"
+    done <<< "$spare"
+  fi
+  [ "$free" -gt "$reserve" ] || die "only $free MB are free on the disk of $DUMPS: an update needs more than $reserve MB – delete old backups (panel: Maintenance › Backups) or enlarge the disk; nothing was changed"
   f="$DUMPS/pre-update-$1-$(date -u +%Y%m%dT%H%M%SZ).dump"
-  # never the last of the disk: the database shares it and stops without room
-  local free; free="$(df -Pm "$DUMPS" | awk 'NR == 2 { print $4 }')"
-  [ "$free" -gt "$DISK_RESERVE" ] || die "only $free MB are free under $DATA: an update needs more than $DISK_RESERVE MB – delete old backups or enlarge the disk; nothing was changed"
   say "Database dump before the update: $f"
-  ( umask 077; ulimit -f $(((free - DISK_RESERVE) * 1024)); pg pg_dump -Fc -d iptv -f "$f" ) ||
-    { rm -f "$f"; die "the database dump before the update failed ($free MB were free, $DISK_RESERVE MB of them stay free for the database) – nothing was changed"; }
+  ( umask 077; ulimit -f $(((free - reserve) * 1024)); pg pg_dump -Fc -d iptv -f "$f" ) ||
+    { rm -f "$f"; die "the database dump before the update failed ($free MB were free on the disk of $DUMPS, $reserve MB of them stay free) – nothing was changed"; }
   # shellcheck disable=SC2012 # plain names we wrote ourselves
   ls -1t "$DUMPS"/pre-update-*.dump 2>/dev/null | tail -n +$((KEEP_DUMPS + 1)) | while read -r old; do rm -f "$old"; done
 }
@@ -1947,7 +1978,8 @@ cmd_update() {
     trap - EXIT
     IPTVOS_HANDOFF=1 IPTVOS_HANDOFF_TMP="$tmp" exec bash "$dir/iptvos" update "$pkg"
   fi
-  pre_update_dump "$old"
+  # still to come under $APP: the release's folder and the load balancers' packages (two architectures)
+  pre_update_dump "$old" $(($(du -sm "$dir" | cut -f1) + 2 * $(stat -c %s "$pkg") / 1048576))
   if [ "$new" = "$old" ] && [ "$want_ed" != "$cur_ed" ]; then say "Switching IPTV OS $new to the $want_ed package"; else say "Updating $old -> $new"; fi
   # the load balancers follow this version, from Main: its files stay here
   # (the open package's; a package with modules has other files). Kept

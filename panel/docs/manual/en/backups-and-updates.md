@@ -83,8 +83,11 @@ In the same card:
 Click **Save**. Backups you made with **Back up now** are not counted and stay
 until you delete them.
 
-A backup leaves 1 GB of the disk free. When there is less room, it stops with an
-error instead of filling the disk the database is on.
+A backup never fills the disk the database is on: as much stays free as the database
+holds, at least 256 MB and at most 1 GB. When there is less room, the oldest
+automatic backups are deleted first, but only if that is enough; the newest one and
+those you made with **Back up now** stay. Otherwise the backup stops with an error
+that names the folder.
 
 ### 2.4 Back up now, download, delete
 
@@ -138,7 +141,9 @@ since the backup is gone afterwards.
 
 Before every update the server also keeps a plain copy of the database
 (`/var/lib/iptvos/backups`, the last two). It is not encrypted and only `root`
-can read it. It is meant for the case that an update goes wrong.
+can read it. It is meant for the case that an update goes wrong. It leaves the
+same room free as a backup and makes room the same way (section 2.3): the older
+copy goes first, then old automatic backups.
 
 ---
 

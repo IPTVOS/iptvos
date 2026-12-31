@@ -75,13 +75,17 @@ if [ -f $T/kill-at-mv ]; then
 fi
 exec /usr/bin/mv "\$@"
 EOF
-# the free space of the data disk in MB, when a case sets it
+# the free space of the data disk in MB, when a case sets it (df-free), and the
+# same less what the dumps and backups hold (df-room)
 cat > /stub/df <<EOF
 #!/bin/sh
-[ -f $T/df-free ] || exec /usr/bin/df "\$@"
+[ -f $T/df-free ] || [ -f $T/df-room ] || exec /usr/bin/df "\$@"
+[ ! -f $T/df-room ] || echo \$((\$(cat $T/df-room) - \$(cat $DATA/backups/* $DATA/core/backups/* 2>/dev/null | wc -c) / 1048576)) > $T/df-free
 printf 'Filesystem 1048576-blocks Used Available Capacity Mounted on\n/dev/x 100000 1 %s 1%% /\n' "\$(cat $T/df-free)"
 EOF
-for p in psql pg_isready; do printf '#!/bin/sh\nexit 0\n' > /usr/lib/postgresql/16/bin/$p; done
+printf '#!/bin/sh\nexit 0\n' > /usr/lib/postgresql/16/bin/pg_isready
+# psql: the database's size in MB, when a case sets it
+printf '#!/bin/sh\ncase "$*" in *pg_database_size*) cat %s/db-mb 2>/dev/null ;; esac\nexit 0\n' $T > /usr/lib/postgresql/16/bin/psql
 cat > /usr/lib/postgresql/16/bin/pg_dump <<EOF
 #!/bin/sh
 while [ \$# -gt 0 ]; do [ "\$1" = -f ] && f="\$2"; shift; done
@@ -109,7 +113,7 @@ publish() { # publish VERSION
   echo "$1" > "$T/pub/channels/stable"; : > "$T/pub/channels/stable.sig"
 }
 installed() { # a panel of 2.1.0
-  rm -rf "$APP" "$DATA" $T/core.pid $T/cp-fails $T/df-free $T/dump-kb $T/bad-* $T/kill-at-*
+  rm -rf "$APP" "$DATA" $T/core.pid $T/cp-fails $T/df-free $T/df-room $T/db-mb $T/dump-kb $T/bad-* $T/kill-at-*
   mkdir -p "$APP/releases" "$APP/bin" "$DATA/core/jobs/queue" "$DATA/db"
   echo 16 > "$DATA/db/PG_VERSION"
   chown -R iptvos:iptvos "$DATA/core"
@@ -285,6 +289,7 @@ installed; echo 900 > $T/df-free
 run iptvos update
 [ "$rc" = 1 ] && [ "$(version)" = 2.1.0 ] || bad "a full disk: exit $rc, $(version)"
 has "$out" "only 900 MB are free" "a full disk"
+has "$out" "$DATA/backups" "a full disk: the folder"
 echo 1026 > $T/df-free; echo 4096 > $T/dump-kb   # room for 2 MB, the dump needs 4
 run iptvos update
 [ "$rc" = 1 ] && [ "$(version)" = 2.1.0 ] || bad "a dump larger than the room: exit $rc, $(version)"
@@ -292,5 +297,37 @@ has "$out" "nothing was changed" "a dump larger than the room"
 [ -z "$(ls "$DATA/backups" 2>/dev/null)" ] || bad "a dump larger than the room is left: $(ls -l "$DATA/backups")"
 echo 1024 > $T/dump-kb; run iptvos update
 [ "$rc" = 0 ] && [ "$(version)" = 2.1.1 ] || bad "a dump that fits: exit $rc: $out"
+
+# a small server: what stays free goes by the size of the database, at least 256 MB
+installed; echo 700 > $T/df-free; echo 40 > $T/db-mb
+run iptvos update
+[ "$rc" = 0 ] && [ "$(version)" = 2.1.1 ] || bad "700 MB free with a small database: exit $rc: $out"
+installed; echo 250 > $T/df-free; echo 40 > $T/db-mb
+run iptvos update
+[ "$rc" = 1 ] && [ "$(version)" = 2.1.0 ] || bad "250 MB free with a small database: exit $rc"
+
+# no room: the oldest dumps and automatic backups go first, never the newest of each, never one made by hand
+old_files() { # MB of room: two dumps and three automatic backups of 20 MB, one by hand
+  installed; echo "$1" > $T/df-room; echo 40 > $T/db-mb
+  install -d -m 700 "$DATA/backups"; install -d -o iptvos "$DATA/core/backups"
+  for f in "$DATA/backups/pre-update-2.0.8-20260101T000000Z.dump" "$DATA/backups/pre-update-2.0.9-20260201T000000Z.dump" \
+    "$DATA"/core/backups/iptvos-2026010{1,2,3}-030000-auto.iptvos-backup "$DATA/core/backups/iptvos-20260101-120000-manual.iptvos-backup"; do
+    head -c 20971520 /dev/zero > "$f"; chown --reference="$(dirname "$f")" "$f"
+  done
+  touch -d '9 days ago' "$DATA"/backups/*2.0.8*; touch -d '8 days ago' "$DATA"/backups/*2.0.9*
+}
+left() { find "$DATA/backups" "$DATA/core/backups" -type f -name "*$1*" | wc -l; }
+old_files 390   # 270 free, 256 + the dump's 20 are needed: one file is enough
+run iptvos update
+[ "$rc" = 0 ] && [ "$(version)" = 2.1.1 ] || bad "room by an old dump: exit $rc: $out"
+[ "$(left 2.0.8)$(left 2.0.9)$(left auto)$(left manual)" = 0131 ] || bad "room by an old dump: $(ls "$DATA/backups" "$DATA/core/backups")"
+old_files 345   # 225 free: the old dump and two automatic backups
+run iptvos update
+[ "$rc" = 0 ] && [ "$(left 2.0.9)$(left auto)$(left manual)" = 111 ] && [ -f "$DATA/core/backups/iptvos-20260103-030000-auto.iptvos-backup" ] ||
+  bad "room by old backups: exit $rc, $(ls "$DATA/backups" "$DATA/core/backups"): $out"
+has "$out" "iptvos-20260101-030000-auto.iptvos-backup" "a deleted backup is named"
+old_files 320   # not enough whatever goes: nothing goes
+run iptvos update
+[ "$rc" = 1 ] && [ "$(left 2.0.)$(left auto)" = 23 ] || bad "no room whatever goes: exit $rc, $(ls "$DATA/backups" "$DATA/core/backups")"
 
 if [ "$fails" = 0 ]; then echo "done"; fi
