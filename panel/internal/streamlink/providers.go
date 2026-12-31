@@ -92,7 +92,7 @@ func (e *Engine) providerShares(now time.Time) map[uint32][]uplink.ProviderShare
 	}
 	sort.Slice(pids, func(i, j int) bool { return pids[i] < pids[j] })
 	for _, p := range pids {
-		total := 0
+		total := e.titlesOn(p) // the servers do not report titles as provider connections
 		var takers []uint32
 		for _, id := range servers {
 			total += used[id][p].Conns
@@ -160,7 +160,7 @@ func (e *Engine) providerFull(ln uint64, addr netip.Addr, ch int64, now time.Tim
 	if !ok || !c.Opts.DirectStream || c.First == 0 || e.provMax[c.First] <= 0 {
 		return false
 	}
-	used := 0
+	used := e.titlesOn(c.First)
 	for _, l := range e.live {
 		if !l.connected || now.Sub(l.repAt) > reportFresh {
 			continue

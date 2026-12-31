@@ -29,6 +29,8 @@ type savedParked struct {
 type savedSlot struct {
 	Holder, Channel   string
 	Provider, Account int64
+	Line              uint64 `json:",omitempty"` // a title's viewer
+	IP                string `json:",omitempty"`
 }
 type savedGrant struct {
 	Line, Channel, Nonce uint64
@@ -70,7 +72,7 @@ func (e *Engine) sealGrants() string {
 	}
 	for k, s := range e.slots {
 		if b := c.Servers[k.lb]; b != nil {
-			b.Slots = append(b.Slots, savedSlot{k.holder, s.ch, s.prov, s.acct})
+			b.Slots = append(b.Slots, s.saved(k.holder))
 		}
 	}
 	for _, t := range e.tokens {
@@ -138,7 +140,7 @@ func (e *Engine) openGrants(sealed string) {
 			l.parked[p.Session.Session] = parkedSession{p.Session, p.At}
 		}
 		for _, v := range b.Slots {
-			e.slots[slotKey{id, v.Holder}] = &poolSlot{ch: v.Channel, prov: v.Provider, acct: v.Account, at: time.Now()}
+			e.slots[slotKey{id, v.Holder}] = v.restored()
 		}
 		for _, t := range b.Pending {
 			if ip, err := netip.ParseAddr(t.IP); err == nil && time.Since(t.At) < grantWindow {

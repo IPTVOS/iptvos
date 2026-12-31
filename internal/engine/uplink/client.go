@@ -14,8 +14,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 )
 
 // Client is the LB's side of the link: it keeps the control stream open,
@@ -307,16 +305,17 @@ func (c *Client) Slot(ctx context.Context, req SlotRequest) (SlotGrant, error) {
 }
 
 // VODSource asks Main for a remote title's source (protocol 26). ErrNoTitle:
-// Main names none for this viewer. The source carries credentials: never
+// Main names none for this viewer; ErrSlotFull: every connection of the
+// title's provider is in use. The source carries credentials: never
 // logged, never in a report.
-func (c *Client) VODSource(ctx context.Context, req VODSourceRequest) (vodremote.Source, error) {
+func (c *Client) VODSource(ctx context.Context, req VODSourceRequest) (VODSource, error) {
 	c.init()
-	var src vodremote.Source
+	var src VODSource
 	body, err := json.Marshal(req)
 	if err != nil {
 		return src, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // Main waits a moment for a connection to come back
 	defer cancel()
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.MainURL()+"/lb/v1/vod-source", bytes.NewReader(body))
 	if err != nil {
@@ -332,6 +331,8 @@ func (c *Client) VODSource(ctx context.Context, req VODSourceRequest) (vodremote
 	case http.StatusOK:
 	case http.StatusNotFound:
 		return src, ErrNoTitle
+	case SlotFull:
+		return src, ErrSlotFull
 	default:
 		return src, fmt.Errorf("title source: HTTP %d", resp.StatusCode)
 	}

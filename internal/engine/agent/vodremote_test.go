@@ -33,12 +33,12 @@ func TestRemoteTitle(t *testing.T) {
 	m := newTestMain(t)
 	var asked atomic.Int32
 	ch := uplink.VODChannel(100_000_007)
-	m.hub.OnVODSource = func(_ context.Context, lb uint32, req uplink.VODSourceRequest) (vodremote.Source, error) {
+	m.hub.OnVODSource = func(_ context.Context, lb uint32, req uplink.VODSourceRequest) (uplink.VODSource, error) {
 		if lb != 3 || req.Channel != ch || req.Nonce == 0 || req.Session == "" {
-			return vodremote.Source{}, uplink.ErrNoTitle
+			return uplink.VODSource{}, uplink.ErrNoTitle
 		}
 		asked.Add(1)
-		return vodremote.Source{URL: provider.URL + from.Load().(string), Private: true}, nil
+		return uplink.VODSource{Source: vodremote.Source{URL: provider.URL + from.Load().(string), Private: true}}, nil
 	}
 	r := newLBRig(t, m, 3, uplink.Policy{})
 	waitUntil(t, "connected", 5*time.Second, connected(r))
@@ -131,4 +131,58 @@ func do(t *testing.T, req *http.Request) (*http.Response, []byte) {
 	var b bytes.Buffer
 	_, _ = b.ReadFrom(resp.Body)
 	return resp, b.Bytes()
+}
+
+// A title of a limited provider holds a connection while it is read: it is in
+// the report, stays for a seek, and goes back when the session ends.
+func TestRemoteTitleSlot(t *testing.T) {
+	data := movie()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		http.ServeContent(w, r, "", time.Unix(1, 0), bytes.NewReader(data))
+	}))
+	t.Cleanup(provider.Close)
+	m := newTestMain(t)
+	var asked, full atomic.Int32
+	var back atomic.Value
+	m.hub.OnVODSource = func(_ context.Context, _ uint32, req uplink.VODSourceRequest) (uplink.VODSource, error) {
+		if full.Load() == 1 {
+			return uplink.VODSource{}, uplink.ErrSlotFull
+		}
+		asked.Add(1)
+		return uplink.VODSource{Source: vodremote.Source{URL: provider.URL, Private: true}, Holder: "vod/3/" + req.Session, Provider: 3, Account: 7}, nil
+	}
+	m.hub.OnSlot = func(_ uint32, req uplink.SlotRequest) (uplink.SlotGrant, error) {
+		if req.Release {
+			back.Store(req.Holder)
+		}
+		return uplink.SlotGrant{}, nil
+	}
+	r := newLBRig(t, m, 3, uplink.Policy{})
+	waitUntil(t, "connected", 5*time.Second, connected(r))
+	ch := uplink.VODChannel(100_000_007)
+	base := r.srv.URL + "/vod/remote/100000007.mp4"
+	resp, _ := get(t, noRedirect, base+"?t="+m.token(3, 7, ch, "127.0.0.1"))
+	loc := resp.Header.Get("Location")
+	u := base + loc[strings.Index(loc, "?"):]
+	sid := u[strings.Index(u, "?s=")+3:]
+	full.Store(1)
+	if c := status(t, u); c != http.StatusServiceUnavailable {
+		t.Fatalf("a full provider: %d", c)
+	}
+	full.Store(0)
+	for range 3 { // seeks
+		if c := status(t, u); c != http.StatusOK {
+			t.Fatalf("%d", c)
+		}
+	}
+	if asked.Load() != 1 {
+		t.Fatalf("Main asked %d times", asked.Load())
+	}
+	waitUntil(t, "the connection in the report", 5*time.Second, func() bool {
+		rep, ok := m.lastReport(3)
+		return ok && len(rep.Slots) == 1 && rep.Slots[0] == uplink.SlotHeld{Holder: "vod/3/" + sid, Provider: 3, Account: 7}
+	})
+	r.lb.endSession(sid)
+	waitUntil(t, "the connection back", 5*time.Second, func() bool { return back.Load() == "vod/3/"+sid && len(r.a.slotReport()) == 0 })
 }

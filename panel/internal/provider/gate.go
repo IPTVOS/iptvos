@@ -32,6 +32,7 @@ type Gate struct {
 	lastEnd  map[int64]time.Time // provider -> when its last check ended
 
 	running RunningFunc
+	titles  func(provider int64) int
 }
 
 // RunningFunc lists the live channels that run on the stream servers now,
@@ -45,6 +46,16 @@ func newGate(st *store.Store, box *secure.Box, c *cache.Cache) *Gate {
 
 // SetRunning plugs in the stream engine's running channels.
 func (s *Gate) SetRunning(f RunningFunc) { s.running = f }
+
+// SetTitles plugs in the movies and episodes read from a provider now.
+func (s *Gate) SetTitles(f func(provider int64) int) { s.titles = f }
+
+func (s *Gate) titlesOf(id int64) int {
+	if s.titles == nil {
+		return 0
+	}
+	return s.titles(id)
+}
 
 // ErrCheckRunning: one check at a time per provider.
 var ErrCheckRunning = errors.New("a check is already running on this provider")
@@ -115,7 +126,7 @@ func (s *Gate) ReserveCheck(ctx context.Context, p *store.Provider) (release fun
 			release()
 			return nil, 0, err
 		}
-		if used := running[p.ID]; len(used) >= limit {
+		if used := running[p.ID]; len(used)+s.titlesOf(p.ID) >= limit {
 			release()
 			return nil, 0, &BusyError{Running: used}
 		}

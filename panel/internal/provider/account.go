@@ -86,7 +86,7 @@ func (s *Service) Account(ctx context.Context, p *store.Provider, force bool) *A
 	}
 	a := s.readAccount(ctx, p)
 	if running, err := s.Running(ctx); err == nil {
-		a.Running = len(running[p.ID])
+		a.Running = len(running[p.ID]) + s.titlesOf(p.ID)
 	}
 	// The provider's own limit replaces the one stored in the panel.
 	if a.Supported && a.Auth && a.Max > 0 && p.MaxConnections != a.Max {

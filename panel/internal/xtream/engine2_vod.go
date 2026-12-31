@@ -2,6 +2,7 @@ package xtream
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -39,6 +40,9 @@ func (h *Handler) engine2VOD(w http.ResponseWriter, r *http.Request, u *store.Us
 		if !h.statusClip(w, r, statusclip.Limit) {
 			httpx.Text(w, r, h.b, http.StatusForbidden, "error.max_connections")
 		}
+	case errors.As(err, new(interface{ ProviderBusy() })): // a playlist title's provider is full
+		w.Header().Set("Retry-After", "10")
+		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.provider_connections_full")
 	case err != nil:
 		h.log.Warn("log.request_failed", "method", r.Method, "path", httpx.LogPath(r), "error", err.Error())
 		w.Header().Set("Retry-After", "10")

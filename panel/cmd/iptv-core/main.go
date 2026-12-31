@@ -560,13 +560,14 @@ func run() error {
 			if err != nil {
 				return streamlink.RemoteTitle{}, err
 			}
-			return streamlink.RemoteTitle{ItemID: f.ItemID, Servers: f.ServerIDs, Container: f.Container,
+			return streamlink.RemoteTitle{ItemID: f.ItemID, Servers: f.ServerIDs, Provider: f.ProviderID, Container: f.Container,
 				Source: func(ctx context.Context) (vodremote.Source, error) {
 					return providers.TitleSource(ctx, f.SourceURL, f.SourceRequest, f.ProviderID)
 				}}, nil
 		})
 		authSvc.SetExtraConnections(engine2.LineConnections) // the lines' connections on the stream servers
-		providers.SetRunning(engine2.RunningChannels)        // the provider connections the channels hold (a backup: its provider)
+		providers.SetTitles(engine2.ProviderTitles)
+		providers.SetRunning(engine2.RunningChannels) // the provider connections the channels hold (a backup: its provider)
 	}
 	if engine2 != nil {
 		adm.SetMainMove(moveSvc, engine2)
