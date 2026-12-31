@@ -167,7 +167,7 @@ Zieht die Domain mit um, lass ihren DNS-Eintrag auf den neuen Server zeigen.
 Du kannst denselben Befehl jederzeit erneut ausführen. Er behält die Daten, die
 Datenbank und die Geheimnisse, richtet die Dienste neu ein und installiert die
 neueste Version des Kanals (oder dieselbe Version noch einmal). Der
-Update-Kanal, ein mit `--url` gesetzter Spiegelserver und ein Paket mit Modulen
+Update-Kanal, ein mit `--base-url` gesetzter Spiegelserver und ein Paket mit Modulen
 bleiben, wie sie sind. Eine Installation, die mittendrin abgebrochen ist, wird
 so zu Ende geführt. Das Setup-Token zeigt er nur dann noch einmal an, wenn noch
 niemand das Inhaber-Konto angelegt hat.
