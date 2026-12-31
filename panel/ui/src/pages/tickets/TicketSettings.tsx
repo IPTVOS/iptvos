@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { ListChecks, Mail, Pencil, Plus, Settings2, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
+import { afterSave, changes, withEdits } from '../../lib/edits';
 import { useSaveSettings, useSettings } from '../../lib/queries';
+import type { SettingsValues } from '../../lib/types';
 import { useTicketCategories, type Category, type Priority } from '../../lib/tickets';
 import { HoursCard, SLACard } from './SLASettings';
 import {
@@ -111,19 +113,22 @@ function Categories() {
   );
 }
 
+type TicketRules = Pick<SettingsValues, 'tickets_autoclose_days' | 'tickets_reopen_days' | 'tickets_per_day' | 'tickets_file_mb'>;
+
 function Rules() {
   const { t } = useI18n();
   const { isOwner } = useAuth();
   const s = useSettings().data?.values;
   const save = useSaveSettings();
   const toast = useToast();
-  const [v, setV] = useState<{ a: number; r: number; d: number; f: number } | null>(null);
-  useEffect(() => { if (s && !v) setV({ a: s.tickets_autoclose_days, r: s.tickets_reopen_days, d: s.tickets_per_day, f: s.tickets_file_mb }); }, [s, v]);
-  if (!v || !s) return null;
-  const num = (label: string, hint: string, key: 'a' | 'r' | 'd' | 'f', min: number, max: number) => (
+  const [edits, setEdits] = useState<Partial<TicketRules>>({}); // only what was changed here (lib/edits.ts)
+  if (!s) return null;
+  const v = withEdits<TicketRules>(s, edits);
+  const patch = changes<TicketRules>(s, edits);
+  const num = (label: string, hint: string, key: keyof TicketRules, min: number, max: number) => (
     <Field label={label} hint={hint}>
       {(id) => <NumberInput id={id} min={min} max={max} value={v[key]} disabled={!isOwner} className="tabular w-28!"
-        onChange={(n) => setV({ ...v, [key]: n })} />}
+        onChange={(n) => setEdits((x) => changes<TicketRules>(s, { ...x, [key]: n }))} />}
     </Field>
   );
   return (
@@ -135,16 +140,16 @@ function Rules() {
         </InfoTip></span>} />
       <CardBody className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
-          {num(t('admin.tk_autoclose'), t('admin.tk_autoclose_hint'), 'a', 0, 60)}
-          {num(t('admin.tk_reopen_days'), t('admin.tk_reopen_hint'), 'r', 0, 365)}
-          {num(t('admin.tk_per_day'), t('admin.tk_per_day_hint'), 'd', 1, 100)}
-          {num(t('admin.tk_file_mb'), t('admin.tk_file_mb_hint'), 'f', 1, 20)}
+          {num(t('admin.tk_autoclose'), t('admin.tk_autoclose_hint'), 'tickets_autoclose_days', 0, 60)}
+          {num(t('admin.tk_reopen_days'), t('admin.tk_reopen_hint'), 'tickets_reopen_days', 0, 365)}
+          {num(t('admin.tk_per_day'), t('admin.tk_per_day_hint'), 'tickets_per_day', 1, 100)}
+          {num(t('admin.tk_file_mb'), t('admin.tk_file_mb_hint'), 'tickets_file_mb', 1, 20)}
         </div>
       </CardBody>
       {isOwner && (
         <CardActions>
-          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate({ tickets_autoclose_days: v.a, tickets_reopen_days: v.r, tickets_per_day: v.d, tickets_file_mb: v.f },
-            { onSuccess: () => toast(t('admin.saved')), onError: (e) => toast((e as Error).message, 'error') })}>{t('admin.save')}</Button>
+          <Button variant="primary" loading={save.isPending} disabled={Object.keys(patch).length === 0} onClick={() => save.mutate(patch,
+            { onSuccess: () => { setEdits((x) => afterSave(x, patch)); toast(t('admin.saved')); }, onError: (e) => toast((e as Error).message, 'error') })}>{t('admin.save')}</Button>
         </CardActions>
       )}
     </Card>

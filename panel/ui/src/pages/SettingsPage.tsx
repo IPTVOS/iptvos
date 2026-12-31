@@ -6,6 +6,7 @@ import { useI18n } from '../lib/i18n';
 import { LANGUAGES } from '../lib/languages';
 import { useAuth } from '../lib/auth';
 import { useSaveSettings, useSendExpiryMails, useSettings } from '../lib/queries';
+import { afterSave, changes, withEdits } from '../lib/edits';
 import type { SettingsValues } from '../lib/types';
 import { LogoLibraryCard } from './LogoLibraryCard';
 import { NumberField } from './NumberField';
@@ -31,7 +32,7 @@ import { useResellerGroups } from '../lib/resellers';
 import { ChangedSettings, SettingsSearch, SettingsTransfer, SystemStatus, flashLabel, pageKeys } from './SettingsTools';
 import {
   Alert, Button, Card, CardBody, CardGrid, CardHeader, Field, PageHeader, Skeleton, Switch, Textarea, useToast,
-  Select, SubNav, InfoTip, TipPart, FormBar,
+  Select, SubNav, InfoTip, TipPart, FormBar, useLeaveGuard,
 } from '../components/ui';
 
 const TABS = ['general', 'integrations', 'domains', 'status-page', 'streaming', 'playlist', 'security', 'mail', 'notify', 'stb', 'logos', 'data'] as const;
@@ -71,10 +72,10 @@ export function SettingsPage() {
   const save = useSaveSettings();
   const sendExpiry = useSendExpiryMails();
   const toast = useToast();
-  const [v, setV] = useState<SettingsValues | null>(null);
+  const [edits, setEdits] = useState<Partial<SettingsValues>>({}); // only what was changed here (lib/edits.ts)
   const [error, setError] = useState<string | null>(null);
   const [section, setSectionState] = useState<Section>(() => toSection(location.hash.slice(1)));
-  const setSection = (x: Section) => { setSectionState(x); history.replaceState(null, '', `#${x}`); };
+  const setSection = (x: Section) => { setSectionState(x); history.replaceState(history.state, '', `#${x}`); };
   const secCounts = useSecurityCounts();
   const groups = useResellerGroups();
   // Links into the page (/settings#mail, the old #security …) also work while it is open.
@@ -84,16 +85,18 @@ export function SettingsPage() {
   const go = (to: string) => { setSection(toSection(to)); window.scrollTo({ top: 0 }); };
   const jump = (to: string, label: string) => { go(to); if (label) setTimeout(() => flashLabel(label), 250); };
 
-  useEffect(() => { if (settings.data && !v) setV(settings.data.values); }, [settings.data, v]);
+  const patch = settings.data ? changes(settings.data.values, edits) : {};
+  const dirtyKeys = Object.keys(patch) as (keyof SettingsValues)[];
+  useLeaveGuard(dirtyKeys.length > 0);
   if (settings.isError) return <><PageHeader title={t('admin.nav_settings')} /><Alert tone="danger">{(settings.error as Error).message}</Alert></>;
-  if (!settings.data || !v) return <><PageHeader title={t('admin.nav_settings')} /><Skeleton className="h-96" /></>;
+  if (!settings.data) return <><PageHeader title={t('admin.nav_settings')} /><Skeleton className="h-96" /></>;
 
   const saved = settings.data.values;
-  const dirtyKeys = (Object.keys(v) as (keyof SettingsValues)[]).filter((k) => v[k] !== saved[k]);
+  const v = withEdits(saved, edits);
   const dirtyTabs = new Set(dirtyKeys.flatMap(tabsOf));
   const dirtyIn = (x: Section) => x !== section && dirtyTabs.has(x);
-  const setValues = (patch: Record<string, unknown>) => setV((s) => s && ({ ...s, ...patch } as SettingsValues));
-  const set = <K extends keyof SettingsValues>(k: K) => (val: SettingsValues[K]) => setV((s) => s && { ...s, [k]: val });
+  const setValues = (p: Record<string, unknown>) => setEdits((s) => changes(saved, { ...s, ...p } as Partial<SettingsValues>));
+  const set = <K extends keyof SettingsValues>(k: K) => (val: SettingsValues[K]) => setEdits((s) => changes(saved, { ...s, [k]: val } as Partial<SettingsValues>));
   const info = settings.data.info;
   const defs = settings.data.defaults as unknown as Record<string, unknown>;
   const sectionLabels: Record<string, string> = {
@@ -111,11 +114,9 @@ export function SettingsPage() {
   const submit = async () => {
     setError(null);
     if (dirtyKeys.length === 0) return; // Enter in a card with its own save (e-mail, mailbox)
-    const patch: Partial<SettingsValues> = {};
-    for (const k of dirtyKeys) (patch as Record<string, unknown>)[k] = v[k];
     try {
-      const r = await save.mutateAsync(patch);
-      setV(r.values);
+      await save.mutateAsync(patch); // the answer becomes the saved values
+      setEdits((s) => afterSave(s, patch));
       toast(t('admin.saved'));
     } catch (e) { setError((e as Error).message); }
   };
@@ -358,7 +359,7 @@ export function SettingsPage() {
       {section === 'transfer' && <SettingsTransfer v={v} keys={settings.data.keys} version={info.version} setValues={setValues} ro={ro} />}
       </div>
       </SubNav>
-      {canWrite && <FormBar autoHide dirty={dirtyKeys.length > 0} onDiscard={() => setV(saved)} saving={save.isPending} disabled={dirtyKeys.length === 0}
+      {canWrite && <FormBar autoHide dirty={dirtyKeys.length > 0} onDiscard={() => setEdits({})} saving={save.isPending} disabled={dirtyKeys.length === 0}
         saveLabel={dirtyKeys.length > 0 ? t(dirtyKeys.length === 1 ? 'admin.save_n_changes_one' : 'admin.save_n_changes', { n: dirtyKeys.length }) : t('admin.save')} />}
     </form>
   );

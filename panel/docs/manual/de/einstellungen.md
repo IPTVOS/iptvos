@@ -86,6 +86,10 @@ alles auf den gespeicherten Stand zurück. Hast du in einem anderen Bereich etwa
 geändert und noch nicht gespeichert, hat dieser Bereich im Menü einen Punkt. Die
 Leiste speichert alle Bereiche auf einmal.
 
+Gespeichert werden nur die Felder, die du geändert hast. Was ein anderer Admin
+inzwischen gespeichert hat, bleibt. Verlässt du die Seite mit ungespeicherten
+Änderungen in der Leiste, fragt das Panel „Ohne Speichern verlassen?“.
+
 Einige Karten haben einen eigenen Button und speichern sofort, ohne die Leiste:
 **Zugangscodes**, der TMDB-Key, alles im Bereich **Domains**, der E-Mail-Versand,
 die E-Mail-Vorlagen, die Benachrichtigungskanäle, der Kanalbericht, die

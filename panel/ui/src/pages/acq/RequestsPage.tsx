@@ -120,7 +120,7 @@ function RequestSettings({ onClose }: { onClose: () => void }) {
   const [perDay, setPerDay] = useState<number | null>(null);
   const on = enabled ?? !!values?.requests_enabled;
   const n = perDay ?? values?.requests_per_day ?? 10;
-  const submit = () => save.mutateAsync({ requests_enabled: on, requests_per_day: n })
+  const submit = () => save.mutateAsync({ ...(enabled === null ? {} : { requests_enabled: enabled }), ...(perDay === null ? {} : { requests_per_day: perDay }) })
     .then(() => { toast(t('admin.saved')); onClose(); }, (e) => toast((e as Error).message, 'error'));
   return (
     <Modal open onClose={onClose} onSubmit={(e) => { e.preventDefault(); void submit(); }} title={t('admin.nav_settings')} description={t('admin.requests_settings_sub')}

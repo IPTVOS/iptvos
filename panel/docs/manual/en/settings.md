@@ -84,6 +84,10 @@ A bar sits at the bottom of the page. As soon as you change something it shows
 the saved state. If you changed something in another section and have not saved
 it yet, that section shows a dot in the menu. The bar saves all sections at once.
 
+Only the fields you changed are saved. What another admin saved meanwhile stays.
+When you leave the page with unsaved changes in the bar, the panel asks "Leave
+without saving?".
+
 Some cards have their own button and save at once, without the bar: **Access
 codes**, the TMDB key, everything in the **Domains** section, e-mail sending, the
 e-mail templates, the notification channels, the channel report, the stream
