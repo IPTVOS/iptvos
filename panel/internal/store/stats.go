@@ -141,16 +141,20 @@ type DayCount struct {
 	Spent credit.Amount `json:"credits"`
 }
 
-// BusinessDays counts new lines and credits spent on lines per day (owners
-// limits to resellers' accounts; nil = all).
+// BusinessDays counts new lines and the resellers' credits spent on lines per
+// calendar day in tz. Each table is read once: the page covers 90 days, and a
+// big panel has a credit log of hundreds of thousands of rows.
 func (s *Store) BusinessDays(ctx context.Context, sinceDay time.Time, tz string) ([]DayCount, error) {
 	rows, err := s.pool.Query(ctx, `WITH days AS (
 			SELECT generate_series(($1::timestamptz AT TIME ZONE $2)::date, (now() AT TIME ZONE $2)::date, '1 day')::date AS d
+		), made AS (
+			SELECT (created_at AT TIME ZONE $2)::date AS d, count(*) AS n FROM users WHERE created_at >= $1 GROUP BY 1
+		), spent AS (
+			SELECT (created_at AT TIME ZONE $2)::date AS d, -sum(delta) AS n FROM credit_log
+			WHERE created_at >= $1 AND account_id IS NOT NULL AND reason IN ('line_create', 'line_extend', 'line_package', 'line_refund') GROUP BY 1
 		)
-		SELECT to_char(d, 'YYYY-MM-DD'),
-			(SELECT count(*) FROM users u WHERE (u.created_at AT TIME ZONE $2)::date = d)::int,
-			(SELECT COALESCE(-sum(delta), 0) FROM credit_log c WHERE c.account_id IS NOT NULL AND c.reason IN ('line_create', 'line_extend', 'line_package', 'line_refund') AND (c.created_at AT TIME ZONE $2)::date = d)::bigint
-		FROM days ORDER BY d`, sinceDay, tz)
+		SELECT to_char(d, 'YYYY-MM-DD'), COALESCE(made.n, 0)::int, COALESCE(spent.n, 0)::bigint
+		FROM days LEFT JOIN made USING (d) LEFT JOIN spent USING (d) ORDER BY d`, sinceDay, tz)
 	if err != nil {
 		return nil, err
 	}
