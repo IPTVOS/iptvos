@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -155,6 +156,8 @@ func validDelivery(d *store.StreamDelivery) string {
 		return "delivery.ts_output must be ts or hls"
 	case d.HLSMode != "" && d.HLSMode != "hls" && d.HLSMode != "llhls":
 		return "delivery.hls_mode must be hls or llhls"
+	case len(d.ServerIDs) > 1000 || slices.ContainsFunc(d.ServerIDs, func(id int) bool { return id < 0 }):
+		return "delivery.server_ids must be stream server ids"
 	}
 	return ""
 }

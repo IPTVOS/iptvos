@@ -159,19 +159,39 @@ func (s *Service) afterFetch(ctx context.Context, p *store.Provider, entries []s
 		urls[i] = e.URL
 	}
 	gone, err := s.st.MarkMissingSources(ctx, p.ID, urls)
-	if err != nil || len(gone) == 0 {
-		return
+	if err != nil {
+		s.log.Warn("log.provider_diff_failed", "provider", p.Name, "error", err.Error())
 	}
-	names := make([]string, 0, min(len(gone), 5))
+	names := make([]string, 0, 5)
 	for _, g := range gone[:min(len(gone), 5)] {
 		names = append(names, g.Name)
 	}
+	// the library's films and episodes from this playlist: new addresses, missing ones
+	old := make(map[string]string, len(prev))
+	for _, e := range prev {
+		old[e.Key] = e.Name
+	}
+	n := len(gone)
+	if lib, err := s.st.SyncProviderFiles(ctx, p.ID, entries, func(u string) string { return old[EntryKey(u)] }); err != nil {
+		s.log.Warn("log.provider_diff_failed", "provider", p.Name, "error", err.Error())
+	} else {
+		if lib.Relinked > 0 {
+			s.log.Info("log.provider_titles_relinked", "provider", p.Name, "count", strconv.Itoa(lib.Relinked), "merged", strconv.Itoa(lib.Merged))
+		}
+		n += lib.Missing
+		for _, t := range lib.Titles[:min(len(lib.Titles), 5-len(names))] {
+			names = append(names, t.Title)
+		}
+	}
+	if n == 0 {
+		return
+	}
 	list := strings.Join(names, ", ")
-	if len(gone) > 5 {
+	if n > len(names) {
 		list += " …"
 	}
-	s.log.Warn("log.provider_sources_missing", "provider", p.Name, "count", strconv.Itoa(len(gone)), "channels", list)
+	s.log.Warn("log.provider_sources_missing", "provider", p.Name, "count", strconv.Itoa(n), "channels", list)
 	s.notify.Notify(notify.Event{Type: notify.TypeHealth, Level: notify.LevelWarning, Key: "notify.provider_sources_missing",
-		Args: map[string]string{"provider": p.Name, "n": strconv.Itoa(len(gone)), "list": list},
+		Args: map[string]string{"provider": p.Name, "n": strconv.Itoa(n), "list": list},
 		Link: "/providers/" + strconv.FormatInt(p.ID, 10), Dedupe: "provider_sources_missing:" + strconv.FormatInt(p.ID, 10), Window: 24 * time.Hour, ResolveAfter: 25 * time.Hour})
 }

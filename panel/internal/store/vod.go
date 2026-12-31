@@ -728,9 +728,9 @@ type PendingItem struct {
 
 func (s *Store) PendingMetadata(ctx context.Context, limit int) ([]PendingItem, error) {
 	// the language: the title's category's (#516; "DE Movies" → de-DE), else
-	// the library's; an adult library always fetches in its own (en-US)
+	// the one it was imported in, else the library's; an adult library always fetches in its own (en-US)
 	rows, err := s.pool.Query(ctx, `SELECT i.id, i.kind, i.title, COALESCE(i.year, 0), COALESCE(i.tmdb_id, 0), i.imdb_id, COALESCE(i.tvdb_id, 0),
-			CASE WHEN l.adult THEN l.language ELSE COALESCE(NULLIF(c.content_language, ''), l.language) END
+			CASE WHEN l.adult THEN l.language ELSE COALESCE(NULLIF(c.content_language, ''), NULLIF(i.language, ''), l.language) END
 		FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
 		LEFT JOIN vod_item_categories ic ON ic.item_id = i.id LEFT JOIN categories c ON c.id = ic.category_id
 		WHERE i.metadata_at IS NULL AND (NOT l.adult OR i.tmdb_id > 0) AND (i.metadata_error = '' OR i.updated_at < now() - interval '15 minutes')

@@ -97,6 +97,19 @@ func (s *Store) ItemCategory(ctx context.Context, itemID int64) (*int, error) {
 // the automatic one). Only titles whose kind fits the category type move
 // (series → 'series', movies → 'vod'); returns how many were changed.
 func (s *Store) SetItemsCategory(ctx context.Context, itemIDs []int64, categoryID int) (int64, error) {
+	return s.setItemsCategory(ctx, itemIDs, categoryID, true)
+}
+
+// GiveItemsCategory is SetItemsCategory for an import: a title that is in a
+// category already – by hand or by an earlier import – stays there.
+func (s *Store) GiveItemsCategory(ctx context.Context, itemIDs []int64, categoryID int) (int64, error) {
+	if categoryID == 0 {
+		return 0, nil
+	}
+	return s.setItemsCategory(ctx, itemIDs, categoryID, false)
+}
+
+func (s *Store) setItemsCategory(ctx context.Context, itemIDs []int64, categoryID int, move bool) (int64, error) {
 	if len(itemIDs) == 0 {
 		return 0, nil
 	}
@@ -121,7 +134,7 @@ func (s *Store) SetItemsCategory(ctx context.Context, itemIDs []int64, categoryI
 	}
 	tag, err := s.pool.Exec(ctx, `INSERT INTO vod_item_categories (item_id, category_id)
 		SELECT i.id, $2 FROM vod_items i WHERE i.id = ANY($1) AND i.kind = $3
-		ON CONFLICT (item_id) DO UPDATE SET category_id = EXCLUDED.category_id`, itemIDs, categoryID, kind)
+		ON CONFLICT (item_id) DO UPDATE SET category_id = EXCLUDED.category_id WHERE $4`, itemIDs, categoryID, kind, move)
 	if err != nil {
 		return 0, mapErr(err)
 	}
