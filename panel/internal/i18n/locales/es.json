@@ -8596,5 +8596,6 @@
   "admin.md_missing": "Aún no se encontró ningún registro DNS. Los registros nuevos pueden tardar unos minutos.",
   "admin.md_port": "El servidor principal solo responde en los puertos 80 y 443. Quite :{port} de su DNS arriba o sus enlaces no funcionarán.",
   "admin.md_https": "HTTP funciona al momento (también para decodificadores antiguos). HTTPS empieza solo: el servidor principal obtiene un certificado para su dominio en la primera visita.",
-  "admin.md_http_only": "Su dominio funciona por HTTP. HTTPS necesita un dominio para el propio panel; pregunte a su proveedor."
+  "admin.md_http_only": "Su dominio funciona por HTTP. HTTPS necesita un dominio para el propio panel; pregunte a su proveedor.",
+  "error.line_never_expires": "Esta línea no caduca nunca, por eso no se puede ampliar. Si debe terminar, fija antes una fecha de caducidad."
 }

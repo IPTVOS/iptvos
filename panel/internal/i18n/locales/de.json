@@ -8596,5 +8596,6 @@
   "admin.md_missing": "Noch kein DNS-Eintrag gefunden. Neue Einträge können einige Minuten brauchen.",
   "admin.md_port": "Der Main-Server antwortet nur auf den Ports 80 und 443. Entferne :{port} oben aus deiner DNS, sonst funktionieren deine Links nicht.",
   "admin.md_https": "HTTP funktioniert sofort (auch für alte Set-Top-Boxen). HTTPS startet von selbst: Der Main-Server holt beim ersten Aufruf ein Zertifikat für deine Domain.",
-  "admin.md_http_only": "Deine Domain funktioniert über HTTP. HTTPS braucht eine Domain für das Panel selbst; frag deinen Anbieter."
+  "admin.md_http_only": "Deine Domain funktioniert über HTTP. HTTPS braucht eine Domain für das Panel selbst; frag deinen Anbieter.",
+  "error.line_never_expires": "Diese Line läuft nie ab und kann deshalb nicht verlängert werden. Soll sie enden, lege zuerst ein Ablaufdatum fest."
 }

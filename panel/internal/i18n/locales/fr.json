@@ -8596,5 +8596,6 @@
   "admin.md_missing": "Aucun enregistrement DNS trouvé. Les nouveaux enregistrements peuvent mettre quelques minutes à apparaître.",
   "admin.md_port": "Le serveur principal ne répond que sur les ports 80 et 443. Retirez :{port} de votre DNS ci-dessus, sinon vos liens ne fonctionneront pas.",
   "admin.md_https": "HTTP fonctionne tout de suite (aussi pour les anciens boîtiers). HTTPS démarre seul : le serveur principal obtient un certificat pour votre domaine lors de la première visite.",
-  "admin.md_http_only": "Votre domaine fonctionne en HTTP. HTTPS nécessite un domaine pour le panneau lui-même ; demandez à votre fournisseur."
+  "admin.md_http_only": "Votre domaine fonctionne en HTTP. HTTPS nécessite un domaine pour le panneau lui-même ; demandez à votre fournisseur.",
+  "error.line_never_expires": "Cette ligne n'expire jamais et ne peut donc pas être prolongée. Si elle doit prendre fin, fixe d'abord une date d'expiration."
 }

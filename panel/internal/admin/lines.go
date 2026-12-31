@@ -57,6 +57,8 @@ func (h *Handler) registerLines(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /api/admin/lines/username", h.guard.ProtectAny(h.lineUsername))
 	mux.HandleFunc("POST /api/admin/lines/{id}/extend", h.guard.ProtectAny(h.extendLine))
+	mux.HandleFunc("POST /api/admin/lines/{id}/package", h.guard.ProtectAny(h.changeLinePackage))
+	mux.HandleFunc("POST /api/admin/lines/quote", h.guard.ProtectAny(h.quoteLines))
 	mux.HandleFunc("POST /api/admin/lines/bulk", h.guard.ProtectAny(h.bulkLines))
 	mux.HandleFunc("POST /api/admin/lines/bulk/jobs", h.guard.ProtectAny(h.bulkJob("lines", h.bulkLines)))
 	mux.HandleFunc("GET /api/admin/lines/bulk/jobs", h.guard.ProtectAny(h.bulkJobsOf("lines")))
@@ -229,9 +231,9 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	active := h.activeCounts(r.Context())
 	out := make([]lineView, 0, len(users))
 	spreads := h.sharingSpreads(r.Context())
-	active := h.activeCounts(r.Context())
 	var adminNotes, vodModes map[int64]string // the team's notes, the VOD modes: staff only
 	if principal(r).IsStaff() {
 		if adminNotes, err = h.st.LineAdminNotes(r.Context(), nil); err != nil {
@@ -267,8 +269,6 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, out)
 }
 
-// sharingSpreads returns the lines over the account sharing limits.
-func (h *Handler) sharingSpreads(ctx context.Context) map[int64][2]int {
 // getLine is one line as in the list (GET /api/admin/lines/{id}).
 func (h *Handler) getLine(w http.ResponseWriter, r *http.Request) {
 	u, _, ok := h.scopedLine(w, r)
@@ -288,6 +288,8 @@ func (h *Handler) activeCounts(ctx context.Context) map[int64]int {
 	return m
 }
 
+// sharingSpreads returns the lines over the account sharing limits.
+func (h *Handler) sharingSpreads(ctx context.Context) map[int64][2]int {
 	v := h.set.Get()
 	if v.ShareMaxIPs <= 0 && v.ShareMaxCountries <= 0 {
 		return nil
@@ -446,6 +448,10 @@ func (h *Handler) loadPackage(w http.ResponseWriter, r *http.Request, id *int, p
 func (h *Handler) failCredits(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, store.ErrInsufficientCredits) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.insufficient_credits")
+		return
+	}
+	if errors.Is(err, store.ErrNeverExpires) {
+		httpx.Error(w, r, h.b, http.StatusConflict, errNeverExpires)
 		return
 	}
 	h.fail(w, r, err)
@@ -989,6 +995,18 @@ func (h *Handler) deleteLine(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]credit.Amount{"refunded": refunded})
 }
 
+// errNeverExpires: a line without an end date is not extended.
+const errNeverExpires = "error.line_never_expires"
+
+// extendedLine is the line after a renewal and the credits it cost.
+type extendedLine struct {
+	lineView
+	Charged credit.Amount `json:"charged"`
+}
+
+// extendLine adds the days of a package (staff and unlimited plans: any
+// number of days). A bigger package applies at once: besides its price it
+// costs the difference for the time the line still has (store.Renewal).
 func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	u0, _, ok := h.scopedLine(w, r)
 	if !ok {
@@ -1050,7 +1068,11 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	ld := webhooks.LineData(u)
 	ld["days"] = days
 	h.hooks.Publish(r.Context(), "line.extended", u.OwnerID, ld)
-	httpx.JSON(w, http.StatusOK, h.viewOne(r, u))
+	out := extendedLine{lineView: h.viewOne(r, u)}
+	if charge != nil {
+		out.Charged = charge.Credits
+	}
+	httpx.JSON(w, http.StatusOK, out)
 }
 
 // lineAccess returns the data a customer needs: M3U links and Xtream login,
@@ -1413,6 +1435,7 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	if p.Admin != nil {
 		d.Credits = p.Admin.Credits
 	}
+	open := h.activeCounts(r.Context())
 	soon := time.Now().Add(7 * 24 * time.Hour)
 	for i := range users {
 		u := &users[i]
@@ -1433,7 +1456,6 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 			d.Disabled++
 		}
 	}
-	open := h.activeCounts(r.Context())
 	if store.IsResellerRole(p.Role) {
 		kids, _ := h.st.SubtreeIDs(r.Context(), p.ID())
 		d.SubAccounts = len(kids)

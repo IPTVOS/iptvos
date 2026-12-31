@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/big"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
@@ -355,6 +354,9 @@ type LineCharge struct {
 	Credits   credit.Amount
 	Reason    string // line_create | line_extend | line_package
 	ActorID   *int64
+	// Upgrade is the part of Credits that pays a bigger package for the time
+	// the line still has (set by ExtendUser); the ledger shows it on its own.
+	Upgrade credit.Amount
 	// Balance is set by the store: the account's balance after the charge
 	// (only when Credits > 0 were booked).
 	Balance credit.Amount
@@ -410,13 +412,24 @@ func createUserTx(ctx context.Context, tx pgx.Tx, in NewUser, charge *LineCharge
 }
 
 // ExtendUser adds days to a line (from its expiry, or from now if already
-// expired), optionally applies a package and charges credits.
+// expired), optionally applies a package and charges credits: charge.Credits
+// is the package's price; what a bigger package costs for the time the line
+// still has (Renewal.Upgrade) is added to it here, in the same transaction.
+// A line that never expires is refused (ErrNeverExpires).
 func (s *Store) ExtendUser(ctx context.Context, id int64, days int, pkg *Package, charge *LineCharge) (*User, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if charge != nil && pkg != nil {
+		t, err := oneTerm(ctx, tx, id, pkg, charge.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		charge.Upgrade = t.renewUpgrade(pkg, charge.Credits)
+		charge.Credits += charge.Upgrade
+	}
 	u, err := extendUserTx(ctx, tx, id, days, pkg, charge)
 	if err != nil {
 		return nil, err
@@ -429,6 +442,9 @@ func (s *Store) ExtendUser(ctx context.Context, id int64, days int, pkg *Package
 }
 
 func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Package, charge *LineCharge) (*User, error) {
+	if err := lockLine(ctx, tx, id); err != nil {
+		return nil, err
+	}
 	var pkgID *int
 	var maxConn *int
 	if pkg != nil {
@@ -453,13 +469,16 @@ func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Packa
 	}
 	u, err := scanUser(tx.QueryRow(ctx, `
 		UPDATE users SET
-			exp_date = GREATEST(COALESCE(exp_date, now()), now()) + make_interval(days => $2),
+			exp_date = GREATEST(exp_date, now()) + make_interval(days => $2),
 			package_id = COALESCE($3, package_id),
-			max_connections = CASE WHEN $4::int IS NULL THEN max_connections ELSE $4 + extra_connections END,
+			max_connections = CASE WHEN $4::int IS NULL THEN max_connections WHEN $4 = 0 THEN 0 ELSE $4 + extra_connections END,
 			trial_converted_at = CASE WHEN is_trial AND $3::int IS NOT NULL THEN now() ELSE trial_converted_at END,
 			is_trial = CASE WHEN $3::int IS NULL THEN is_trial ELSE false END,
 			updated_at = now()
-		WHERE id = $1 RETURNING `+userCols, id, days, pkgID, maxConn))
+		WHERE id = $1 AND exp_date IS NOT NULL RETURNING `+userCols, id, days, pkgID, maxConn))
+	if errors.Is(err, ErrNotFound) { // the line is there (locked above)
+		return nil, ErrNeverExpires
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -480,43 +499,12 @@ func (c *LineCharge) book(ctx context.Context, tx pgx.Tx, lineID int64) error {
 	if c == nil || c.Credits <= 0 {
 		return nil
 	}
-	bal, err := changeCredits(ctx, tx, c.AccountID, -c.Credits, c.Reason, "", c.ActorID, &lineID)
+	bal, err := changeCredits(ctx, tx, c.AccountID, -(c.Credits - c.Upgrade), c.Reason, "", c.ActorID, &lineID)
+	if err == nil && c.Upgrade > 0 {
+		bal, err = changeCredits(ctx, tx, c.AccountID, -c.Upgrade, "line_package", "", c.ActorID, &lineID)
+	}
 	c.Balance = bal
 	return err
-}
-
-// UpgradeCredits is what moving a line to another package costs (owner
-// decision, IPT-359 §6.2): the difference of the packages' credits per day
-// over the time the line has left, rounded up to the next 0.1 credit (all
-// amounts in tenths, internal/credit). For two
-// packages of the same length that is (new − old credits) × remaining days
-// / package days. A package that costs less per day (a downgrade) costs
-// nothing and gives nothing back; a line with no time left pays nothing.
-// oldDays 0: the line had no package (its old credits count as 0).
-func UpgradeCredits(oldCredits credit.Amount, oldDays int, newCredits credit.Amount, newDays int, left time.Duration) credit.Amount {
-	if left <= 0 || newDays <= 0 || newCredits <= 0 {
-		return 0
-	}
-	// new/newDays − old/oldDays = num/den credits per day
-	num, den := big.NewInt(int64(newCredits)), big.NewInt(int64(newDays))
-	if oldDays > 0 {
-		num.Sub(num.Mul(num, big.NewInt(int64(oldDays))), new(big.Int).Mul(big.NewInt(int64(oldCredits)), den))
-		den.Mul(den, big.NewInt(int64(oldDays)))
-	}
-	if num.Sign() <= 0 {
-		return 0
-	}
-	// × left / one day, rounded up
-	num.Mul(num, big.NewInt(int64(left)))
-	den.Mul(den, big.NewInt(int64(24*time.Hour)))
-	q, m := new(big.Int).QuoRem(num, den, new(big.Int))
-	if m.Sign() > 0 {
-		q.Add(q, big.NewInt(1))
-	}
-	if !q.IsInt64() || q.Int64() > int64(credit.Max) {
-		return credit.Max
-	}
-	return credit.Amount(q.Int64())
 }
 
 // ChangeUserPackage moves a line to pkg and keeps its expiry: the line gets
@@ -530,33 +518,21 @@ func UpgradeCredits(oldCredits credit.Amount, oldDays int, newCredits credit.Amo
 func (s *Store) ChangeUserPackage(ctx context.Context, id int64, pkg *Package, bill *LineCharge) (*User, error) {
 	var u *User
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		cur, err := scanUser(tx.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE id = $1 FOR UPDATE`, id))
-		if err != nil {
-			return err
-		}
 		if bill != nil {
-			const price = `SELECT COALESCE((SELECT r.credits FROM reseller_prices r WHERE r.account_id = $2 AND r.package_id = p.id), p.credits),
-				p.duration_days FROM packages p WHERE p.id = $1`
-			var oldCredits credit.Amount
-			var oldDays int
-			if cur.PackageID != nil {
-				err := tx.QueryRow(ctx, price, *cur.PackageID, bill.AccountID).Scan(&oldCredits, &oldDays)
-				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-					return err
-				}
-			}
-			newCredits, newDays := pkg.Credits, pkg.DurationDays
-			if err := tx.QueryRow(ctx, price, pkg.ID, bill.AccountID).Scan(&newCredits, &newDays); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			t, err := oneTerm(ctx, tx, id, pkg, bill.AccountID)
+			if err != nil {
 				return err
 			}
-			left := time.Duration(newDays) * 24 * time.Hour
-			if cur.ExpDate != nil {
-				left = time.Until(*cur.ExpDate)
+			price := pkg.Credits
+			if err := tx.QueryRow(ctx, `SELECT credits FROM reseller_prices WHERE account_id = $1 AND package_id = $2`, bill.AccountID, pkg.ID).
+				Scan(&price); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
 			}
-			bill.Credits = UpgradeCredits(oldCredits, oldDays, newCredits, newDays, left)
+			bill.Credits = t.change(pkg, price)
 		}
+		var err error
 		if u, err = scanUser(tx.QueryRow(ctx, `
-			UPDATE users SET package_id = $2, max_connections = $3 + extra_connections, updated_at = now()
+			UPDATE users SET package_id = $2, max_connections = CASE WHEN $3 = 0 THEN 0 ELSE $3 + extra_connections END, updated_at = now()
 			WHERE id = $1 RETURNING `+userCols, id, pkg.ID, pkg.MaxConnections)); err != nil {
 			return err
 		}

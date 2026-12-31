@@ -8596,5 +8596,6 @@
   "admin.md_missing": "No DNS record found yet. New records can take a few minutes to appear.",
   "admin.md_port": "The main server answers on ports 80 and 443 only. Remove :{port} from your DNS above, or your links will not work.",
   "admin.md_https": "HTTP works at once (also for old set-top boxes). HTTPS starts on its own: the main server gets a certificate for your domain on its first visit.",
-  "admin.md_http_only": "Your domain works over HTTP. HTTPS needs a domain for the panel itself; ask your provider."
+  "admin.md_http_only": "Your domain works over HTTP. HTTPS needs a domain for the panel itself; ask your provider.",
+  "error.line_never_expires": "This line never expires, so it cannot be extended. Set an expiry date first if it should end."
 }

@@ -8596,5 +8596,6 @@
   "admin.md_missing": "Henüz DNS kaydı bulunamadı. Yeni kayıtların görünmesi birkaç dakika sürebilir.",
   "admin.md_port": "Ana sunucu yalnız 80 ve 443 portlarında yanıt verir. Yukarıdaki DNS'ten :{port} kısmını kaldırın, yoksa bağlantılarınız çalışmaz.",
   "admin.md_https": "HTTP hemen çalışır (eski set üstü kutular için de). HTTPS kendiliğinden başlar: ana sunucu ilk ziyarette alan adınız için sertifika alır.",
-  "admin.md_http_only": "Alan adınız HTTP üzerinden çalışır. HTTPS için panelin kendi alan adı gerekir; sağlayıcınıza sorun."
+  "admin.md_http_only": "Alan adınız HTTP üzerinden çalışır. HTTPS için panelin kendi alan adı gerekir; sağlayıcınıza sorun.",
+  "error.line_never_expires": "Bu hattın bitiş tarihi yok, bu yüzden uzatılamaz. Bitmesi gerekiyorsa önce bir bitiş tarihi belirle."
 }

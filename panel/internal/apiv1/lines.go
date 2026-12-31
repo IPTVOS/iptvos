@@ -444,8 +444,9 @@ func (a *API) setStatus(status string) http.HandlerFunc {
 }
 
 // renewLine: the package's days on top of the expiry (from now when it
-// passed), charged like a renewal in the panel. {package_id?}: the line's
-// own package when left out.
+// passed), charged like a renewal in the panel: with a bigger package also
+// its difference for the time left. {package_id?}: the line's own package
+// when left out. Answers the line and the credits charged.
 func (a *API) renewLine(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		PackageID *int `json:"package_id"`
@@ -468,9 +469,26 @@ func (a *API) renewLine(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "the line has no package: package_id is required")
 		return
 	}
-	if _, ok := a.panel(w, r, a.lines.Extend, http.MethodPost, u.ID, map[string]any{"package_id": *in.PackageID}); ok {
-		a.reply(w, r, http.StatusOK, u.ID)
+	answer, ok := a.panel(w, r, a.lines.Extend, http.MethodPost, u.ID, map[string]any{"package_id": *in.PackageID})
+	if !ok {
+		return
 	}
+	var cost struct {
+		Charged credit.Amount `json:"charged"`
+	}
+	if err := json.Unmarshal(answer, &cost); err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	now, err := a.st.UserByID(r.Context(), u.ID)
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, struct {
+		lineView
+		Charged credit.Amount `json:"charged"`
+	}{a.view(r.Context(), now), cost.Charged})
 }
 
 // changePackage: {package_id}; the expiry stays. Answers the line and the

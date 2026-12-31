@@ -378,3 +378,36 @@ func TestDecimalCredits(t *testing.T) {
 		t.Fatalf("delete = %v, credits %v; want refunded 4", del, e.credits(shop.ID))
 	}
 }
+
+// TestRenewWithBiggerPackage: the answer tells what the renewal cost – the
+// package and its difference for the time left; a line without an end date is
+// not renewed.
+func TestRenewWithBiggerPackage(t *testing.T) {
+	e, _ := setupLines(t)
+	small, big := e.pkg("Renew small", 30, 2, 1, false, true), e.pkg("Renew big", 30, 6, 3, false, true)
+	shop := e.account("renewbig", store.RoleReseller, nil, 40)
+	k := e.key(shop, []string{adminauth.ScopeLinesRead, adminauth.ScopeLinesWrite})
+	line := e.ok(call{method: "POST", path: "/api/v1/lines", key: k, body: fmt.Sprintf(`{"package_id":%d}`, small)}, 201) // 40 → 38
+	path := fmt.Sprintf("/api/v1/lines/%d", lineID(line))
+	got := e.ok(call{method: "POST", path: path + "/renew", key: k, body: `{}`}, 200) // the same package: 38 → 36
+	if got["charged"] != float64(2) || e.credits(shop.ID) != 36 {
+		t.Fatalf("renewed with its own package: %v, credits %v", got, e.credits(shop.ID))
+	}
+	// 60 days left: 6 for the period, (6 − 2) × 60/30 = 8 for the time left
+	got = e.ok(call{method: "POST", path: path + "/renew", key: k, body: fmt.Sprintf(`{"package_id":%d}`, big)}, 200)
+	if got["charged"] != float64(14) || got["max_connections"] != float64(3) || got["package_name"] != "Renew big" || e.credits(shop.ID) != 22 {
+		t.Fatalf("renewed with the bigger package: %v, credits %v", got, e.credits(shop.ID))
+	}
+	// a smaller one: its price, nothing back
+	got = e.ok(call{method: "POST", path: path + "/renew", key: k, body: fmt.Sprintf(`{"package_id":%d}`, small)}, 200)
+	if got["charged"] != float64(2) || got["max_connections"] != float64(1) || e.credits(shop.ID) != 20 {
+		t.Fatalf("renewed with the smaller package: %v, credits %v", got, e.credits(shop.ID))
+	}
+	if _, err := e.pool.Exec(e.ctx, `UPDATE users SET exp_date = NULL WHERE id = $1`, lineID(line)); err != nil {
+		t.Fatal(err)
+	}
+	e.fails(call{method: "POST", path: path + "/renew", key: k, body: `{}`}, 409, httpx.CodeLineNeverExpires)
+	if got := e.ok(call{method: "GET", path: path, key: k}, 200); got["exp_date"] != nil || e.credits(shop.ID) != 20 {
+		t.Fatalf("after a refused renewal: %v, credits %v", got, e.credits(shop.ID))
+	}
+}

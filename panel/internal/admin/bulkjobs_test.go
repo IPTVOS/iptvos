@@ -225,3 +225,34 @@ func TestDeleteStreamsBatch(t *testing.T) {
 		t.Errorf("again: %+v", again)
 	}
 }
+
+// TestBulkJobFailedIDs: when a job is done it names every line it did not
+// change – more than the listed failures, and those a stopped job never
+// reached – and counts the ones it left alone on purpose.
+func TestBulkJobFailedIDs(t *testing.T) {
+	h := testHandler(t)
+	const n = maxBulk + 100
+	chunk := 0
+	next := func(w http.ResponseWriter, r *http.Request) {
+		chunk++
+		if chunk == 2 {
+			httpx.Error(w, r, h.b, http.StatusForbidden, "error.forbidden")
+			return
+		}
+		var in bulkIn
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		res := bulkResult{Failed: []bulkFail{}, OK: len(in.IDs) - 703, NeverExpires: 3}
+		for _, id := range in.IDs[:700] {
+			res.Failed = append(res.Failed, bulkFail{ID: id, Status: http.StatusConflict})
+		}
+		httpx.JSON(w, http.StatusOK, res)
+	}
+	_, id := startBulkJob(t, h, next, `{"action":"extend","ids":`+idsJSON(n)+`}`)
+	v := waitBulkJob(t, h, id)
+	if v.FailedCount != 700 || len(v.Failed) != maxJobFails || v.NeverExpires != 3 || v.Status != http.StatusForbidden {
+		t.Fatalf("counts: %d failed, %d listed, %d never expire, status %d", v.FailedCount, len(v.Failed), v.NeverExpires, v.Status)
+	}
+	if len(v.FailedIDs) != 800 || v.FailedIDs[699] != 700 || v.FailedIDs[700] != maxBulk+1 || v.FailedIDs[799] != n {
+		t.Fatalf("failed_ids: %d", len(v.FailedIDs))
+	}
+}

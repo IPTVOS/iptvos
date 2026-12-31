@@ -38,11 +38,15 @@ type bulkFail struct {
 	ID      int64  `json:"id"`
 	Status  int    `json:"status"`
 	Message string `json:"message"`
+	code    string // the error's code
 }
 
 type bulkResult struct {
 	OK     int        `json:"ok"`
 	Failed []bulkFail `json:"failed"`
+	// NeverExpires: lines without an end date an extension left as they are
+	// (not failures, nothing charged).
+	NeverExpires int `json:"never_expires,omitempty"`
 	// Disconnected: viewers closed by a bulk stop.
 	Disconnected int `json:"disconnected,omitempty"`
 	// Restarting: running channels that move to their new servers in the
@@ -94,11 +98,12 @@ func (h *Handler) each(r *http.Request, ids []int64, method string, fn http.Hand
 		if rec.status >= 400 {
 			var e struct {
 				Error struct {
+					Code    string `json:"code"`
 					Message string `json:"message"`
 				} `json:"error"`
 			}
 			_ = json.Unmarshal(rec.body.Bytes(), &e)
-			res.Failed = append(res.Failed, bulkFail{ID: id, Status: rec.status, Message: e.Error.Message})
+			res.Failed = append(res.Failed, bulkFail{ID: id, Status: rec.status, Message: e.Error.Message, code: e.Error.Code})
 			continue
 		}
 		res.OK++
@@ -189,6 +194,15 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 		res = h.each(r, in.IDs, http.MethodPost, h.extendLine, func(int64) (any, error) {
 			return map[string]any{"package_id": in.PackageID, "days": in.Days}, nil
 		})
+		failed := res.Failed[:0]
+		for _, f := range res.Failed {
+			if f.code == errNeverExpires {
+				res.NeverExpires++
+			} else {
+				failed = append(failed, f)
+			}
+		}
+		res.Failed = failed
 	case "max_connections":
 		if in.MaxConnections == nil {
 			h.badRequest(w, r, "max_connections is required")
