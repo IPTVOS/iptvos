@@ -5,6 +5,7 @@ import { useI18n } from '../lib/i18n';
 import { SearchInput, cn } from '../components/ui';
 import { prefs, type EPGEntry, type LiveStream, type XC } from './api';
 import { Video, type Source, type VideoHandle } from './Video';
+import { nowAndNext } from './epg';
 import { useShortcuts } from './shortcuts';
 import { PinDialog, RelockButton } from './Dialogs';
 import { adultCategories, isAdult, type AdultLock } from './adult';
@@ -88,18 +89,19 @@ function EPGPanel({ xc, stream }: { xc: XC; stream: LiveStream }) {
   const epg = useQuery({ queryKey: ['epg', stream.stream_id], queryFn: () => xc.shortEPG(stream.stream_id, 5), staleTime: 60_000, refetchInterval: 60_000 });
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => { const id = setInterval(() => setNow(Date.now() / 1000), 15_000); return () => clearInterval(id); }, []);
-  const list = (epg.data ?? []).filter((e) => Number(e.stop_timestamp) > now);
+  const { cur, next } = nowAndNext(epg.data ?? [], now);
   const time = (s: string) => new Date(Number(s) * 1000).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
-  if (!list.length) return <p className="text-[13px] text-muted">{epg.isLoading ? t('ui.loading') : t('ui.no_epg')}</p>;
-  const [cur, ...next] = list;
-  const p = Math.min(100, Math.max(0, ((now - Number(cur.start_timestamp)) / (Number(cur.stop_timestamp) - Number(cur.start_timestamp))) * 100));
+  if (!cur && !next.length) return <p className="text-[13px] text-muted">{epg.isLoading ? t('ui.loading') : t('ui.no_epg')}</p>;
+  const p = cur && Math.min(100, Math.max(0, ((now - Number(cur.start_timestamp)) / (Number(cur.stop_timestamp) - Number(cur.start_timestamp))) * 100));
   return (
     <div className="space-y-3">
       <div>
-        <div className="flex items-baseline gap-2"><span className="text-xs font-semibold text-primary uppercase">{t('ui.now')}</span><span className="text-xs text-muted tabular">{time(cur.start_timestamp)} – {time(cur.stop_timestamp)}</span></div>
-        <div className="font-semibold text-text">{cur.title}</div>
-        <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface-3"><div className="h-full bg-primary" style={{ width: `${p}%` }} /></div>
-        {cur.description && <p className="mt-2 line-clamp-3 text-[13px] text-text-2">{cur.description}</p>}
+        <div className="flex items-baseline gap-2"><span className="text-xs font-semibold text-primary uppercase">{t('ui.now')}</span>{cur && <span className="text-xs text-muted tabular">{time(cur.start_timestamp)} – {time(cur.stop_timestamp)}</span>}</div>
+        {cur ? <>
+          <div className="font-semibold text-text">{cur.title}</div>
+          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface-3"><div className="h-full bg-primary" style={{ width: `${p}%` }} /></div>
+          {cur.description && <p className="mt-2 line-clamp-3 text-[13px] text-text-2">{cur.description}</p>}
+        </> : <p className="text-[13px] text-muted">{t('ui.no_epg')}</p>}
       </div>
       {next.length > 0 && (
         <ul className="space-y-1 border-t border-border pt-2">
