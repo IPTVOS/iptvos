@@ -5565,6 +5565,8 @@
   "vendor.fp_title": "Todo lo que hace IPTVOS",
   "admin.mt_title": "Título",
   "admin.mt_sub": "Anuncie el mantenimiento con antelación: aparece en la página de estado con una cuenta atrás, como franja en el área de clientes y el panel de revendedores y, si lo desea, en el mensaje de difusión de las aplicaciones. Las comprobaciones de sus componentes se pausan mientras dura. También con sudo iptvos maintenance en el servidor.",
+  "admin.mtpl_title": "Plantillas de correo",
+  "admin.mtpl_sub": "Los textos de los correos a los clientes, en cada idioma.",
   "admin.mt_changed": "Cambiado: {langs}",
   "admin.mt_default": "Predeterminado",
   "admin.mt_marketing": "Marketing: solo a quien no se dio de baja, con el enlace para darse de baja.",

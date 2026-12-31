@@ -339,8 +339,8 @@ export function SettingsPage() {
             <MailSettings />
           </section>
           <section>
-            <h2 className="mb-1 text-sm font-semibold text-text">{t('admin.mt_title')}</h2>
-            <p className="mb-3 text-[13px] text-muted">{t('admin.mt_sub')}</p>
+            <h2 className="mb-1 text-sm font-semibold text-text">{t('admin.mtpl_title')}</h2>
+            <p className="mb-3 text-[13px] text-muted">{t('admin.mtpl_sub')}</p>
             <MailTemplates />
           </section>
           <section>

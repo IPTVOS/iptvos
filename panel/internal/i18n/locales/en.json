@@ -5565,6 +5565,8 @@
   "vendor.fp_title": "Everything IPTVOS does",
   "admin.mt_title": "Title",
   "admin.mt_sub": "Announce maintenance ahead: it shows on the status page with a countdown, as a strip in the customer area and the reseller panel, and – if you choose – in the apps' broadcast message. The checks of its components pause while it runs. Also with sudo iptvos maintenance on the server.",
+  "admin.mtpl_title": "E-mail templates",
+  "admin.mtpl_sub": "The texts of the e-mails to customers, in every language.",
   "admin.mt_changed": "Changed: {langs}",
   "admin.mt_default": "Default",
   "admin.mt_marketing": "Marketing: only to who did not unsubscribe, with the unsubscribe link.",

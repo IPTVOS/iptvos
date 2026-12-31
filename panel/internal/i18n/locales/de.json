@@ -5565,6 +5565,8 @@
   "vendor.fp_title": "Alles, was IPTVOS kann",
   "admin.mt_title": "Titel",
   "admin.mt_sub": "Wartungen vorab ankündigen: Sie erscheinen auf der Statusseite mit Countdown, als Leiste im Kundenbereich und im Reseller-Panel und – wenn gewünscht – in der Rundmeldung der Apps. Während sie läuft, pausieren die Prüfungen ihrer Komponenten. Auch mit sudo iptvos maintenance auf dem Server.",
+  "admin.mtpl_title": "E-Mail-Vorlagen",
+  "admin.mtpl_sub": "Die Texte der E-Mails an Kunden, in jeder Sprache.",
   "admin.mt_changed": "Geändert: {langs}",
   "admin.mt_default": "Standard",
   "admin.mt_marketing": "Marketing: nur an alle, die sich nicht abgemeldet haben, mit Abmeldelink.",

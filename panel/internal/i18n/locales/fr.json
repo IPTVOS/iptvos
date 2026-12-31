@@ -5565,6 +5565,8 @@
   "vendor.fp_title": "Tout ce que fait IPTVOS",
   "admin.mt_title": "Titre",
   "admin.mt_sub": "Annoncez une maintenance à l'avance : elle apparaît sur la page d'état avec un compte à rebours, en bandeau dans l'espace client et le panel revendeur et, si vous le souhaitez, dans le message diffusé aux applications. Les vérifications de ses composants sont suspendues pendant qu'elle dure. Aussi avec sudo iptvos maintenance sur le serveur.",
+  "admin.mtpl_title": "Modèles d'e-mails",
+  "admin.mtpl_sub": "Les textes des e-mails aux clients, dans chaque langue.",
   "admin.mt_changed": "Modifié : {langs}",
   "admin.mt_default": "Par défaut",
   "admin.mt_marketing": "Marketing : seulement à qui ne s'est pas désabonné, avec le lien de désabonnement.",

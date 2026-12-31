@@ -5,7 +5,7 @@ import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { api } from '../lib/api';
 import { fmtRelative } from '../lib/format';
-import { Alert, Badge, Button, Card, CardActions, CardBody, CardGrid, CardHeader, DataTable, Field, Input, NumberInput, PasswordInput, Select, Skeleton, errorMessage, useConfirm, useToast, type Column } from '../components/ui';
+import { Alert, Badge, Button, Card, CardActions, CardBody, CardGrid, Wide, CardHeader, DataTable, Field, Input, NumberInput, PasswordInput, Select, Skeleton, errorMessage, useConfirm, useToast, type Column } from '../components/ui';
 
 type TLS = 'starttls' | 'tls' | 'none';
 interface MailForm { host: string; port: number; user: string; pass: string; from: string; tls: TLS }
@@ -156,7 +156,7 @@ export function MailSettings() {
           </div>
         </CardBody>
       </Card>
-      <MailFailures />
+      <Wide><MailFailures /></Wide>
     </CardGrid>
   );
 }
@@ -188,7 +188,7 @@ function MailFailures() {
     { key: 'why', header: t('admin.mailfail_why'), cell: (x) => <span className="line-clamp-3 break-words text-text-2" title={x.error}>{x.error}</span> },
   ];
   return (
-    <Card className="col-span-full">
+    <Card>
       <CardHeader icon={<MailWarning />} accent="orange" title={t('admin.mailfail_title')} description={t('admin.mailfail_sub')}
         actions={items.length > 0 && <Button size="sm" icon={<Trash2 />} loading={clear.isPending} onClick={() => clear.mutate()}>{t('admin.mailfail_clear')}</Button>} />
       {q.isError ? <CardBody><Alert tone="danger">{errorMessage(q.error)}</Alert></CardBody>

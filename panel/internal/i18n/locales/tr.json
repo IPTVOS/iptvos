@@ -5565,6 +5565,8 @@
   "vendor.fp_title": "IPTVOS'un yaptığı her şey",
   "admin.mt_title": "Başlık",
   "admin.mt_sub": "Bakımı önceden duyurun: durum sayfasında geri sayımla, müşteri alanında ve bayi panelinde şerit olarak ve isterseniz uygulamaların yayın mesajında görünür. Sürerken bileşenlerinin kontrolleri durur. Sunucuda sudo iptvos maintenance ile de yapılır.",
+  "admin.mtpl_title": "E-posta şablonları",
+  "admin.mtpl_sub": "Müşterilere giden e-postaların metinleri, her dilde.",
   "admin.mt_changed": "Değiştirildi: {langs}",
   "admin.mt_default": "Varsayılan",
   "admin.mt_marketing": "Pazarlama: yalnızca abonelikten çıkmayanlara, abonelikten çıkma linkiyle.",
