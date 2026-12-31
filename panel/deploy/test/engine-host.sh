@@ -550,6 +550,13 @@ for d in "$DATA/db" "$DATA"; do
 done
 run bash $T/install-unverified.sh --package "$P.tar.gz"; [ "$rc" = 0 ] || bad "with its disk again: exit $rc: $out"
 
+# not while an update runs
+exec 7> "$APP/update.lock"; flock 7; before="$(ls -l --time-style=full-iso "$APP/.env" "$APP/current" "$APP/releases")"
+run bash $T/install-unverified.sh --package "$P.tar.gz"
+exec 7>&-
+[ "$rc" = 1 ] && [ "$before" = "$(ls -l --time-style=full-iso "$APP/.env" "$APP/current" "$APP/releases")" ] || bad "the installer during an update: exit $rc"
+has "$out" "wait for it to end, then run the installer again" "the installer during an update"
+
 # killed while the release is put in place once more: a whole one stays, the next run repairs
 tok="$(token)"; cut=1 n=0
 while [ $cut = 1 ] && [ $n -lt 20 ]; do

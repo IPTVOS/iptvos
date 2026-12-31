@@ -389,6 +389,13 @@ if [ "$DRY" = 1 ]; then
   exit 0
 fi
 
+# one at a time with an update and a restore (the host command's
+# one_at_a_time; what this script runs from there comes with the lock, fd 9)
+install -d -m 755 "$APP"
+NEXT=""
+exec 9> "$APP/update.lock"
+flock -n 9 || die "an update, a restore or another installation runs on this server – wait for it to end, then run the installer again (nothing was changed)"
+
 # ---- packages ------------------------------------------------------------------------------
 stage "Installing packages from Ubuntu (PostgreSQL, Redis, FFmpeg)" "check that this server reaches Ubuntu's package servers (apt-get update), then run the installer again"
 export DEBIAN_FRONTEND=noninteractive
