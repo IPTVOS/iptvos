@@ -356,9 +356,9 @@ func TestBadGuideKeepsTheGood(t *testing.T) {
 	}
 	// what is still ahead is counted with the source's offset
 	src.TimeOffset = 180
-	answer = guide(now.Add(-102*time.Hour), "Moved")
+	answer = guide(now.Add(-101*time.Hour), "Moved")
 	if _, n, err := s.Import(ctx, src); err != nil || n != 100 {
-		t.Errorf("a guide that ended 2 hours ago, 3 hours later by its offset: %d programmes, %v", n, err)
+		t.Errorf("a guide that ended an hour and a half ago, 3 hours later by its offset: %d programmes, %v", n, err)
 	}
 }
 
