@@ -251,6 +251,56 @@ func TestXMLTVCache(t *testing.T) {
 	want(a, "", "")
 }
 
+// TestXMLTVCustomChannel: a custom channel's own programmes are in the guide,
+// and an edit of its programme makes a new document.
+func TestXMLTVCustomChannel(t *testing.T) {
+	r := newXMLTVRig(t)
+	one := func(dst any, sql string, args ...any) {
+		t.Helper()
+		if err := r.st.Pool().QueryRow(r.ctx, sql, args...).Scan(dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var lib, srv int
+	one(&lib, `INSERT INTO vod_libraries (name, kind, source) VALUES ($1, 'movie', 'remote') RETURNING id`, "xc-"+r.tag)
+	one(&srv, `INSERT INTO engine_servers (name, play_url, relay_addr, capacity, status) VALUES ($1, 'https://play.example', '', 0, 'active') RETURNING id`, "xc-"+r.tag)
+	t.Cleanup(func() {
+		r.exec(`DELETE FROM engine_vod_files WHERE source_ref LIKE $1`, "xc-"+r.tag+"%")
+		r.exec(`DELETE FROM vod_libraries WHERE id = $1`, lib)
+		r.exec(`DELETE FROM engine_servers WHERE id = $1`, srv)
+	})
+	var items []store.PlayoutItem
+	for _, name := range []string{"Alpha", "Beta"} {
+		var id int64
+		one(&id, `INSERT INTO vod_items (library_id, kind, folder, title, overview) VALUES ($1, 'movie', $2, $2, 'a < b') RETURNING id`, lib, name)
+		r.exec(`INSERT INTO engine_vod_files (kind, source, source_ref, file_id, state, duration, item_id, ready_at, home_lb)
+			VALUES ('movie', 'path', $1, $1, 'ready', 90000, $2, now(), $3)`, "xc-"+r.tag+name, id, srv)
+		items = append(items, store.PlayoutItem{ItemID: id})
+	}
+	slug := "247-xc-" + r.tag
+	s, err := r.st.CreateStream(r.ctx, store.NewStream{Name: "loop", Slug: slug, SourceURL: playout.SourcePrefix, StreamType: "live", EPGChannelID: playout.EPGPrefix + slug})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.st.DeleteStream(context.Background(), s.ID) })
+	if _, err := r.st.SetChannelStreamServers(r.ctx, s.ID, []int{srv}); err != nil {
+		t.Fatal(err)
+	}
+	u := r.line("a", s)
+	for _, c := range []struct {
+		items []store.PlayoutItem
+		first string
+	}{{items, "Alpha"}, {items[1:], "Beta"}} {
+		if err := r.st.SavePlayout(r.ctx, s.ID, c.items, true); err != nil {
+			t.Fatal(err)
+		}
+		r.h.play.(*playout.Service).Invalidate()
+		if _, names, titles := r.get(u); names != "loop" || !strings.HasPrefix(titles, c.first) || strings.Contains(titles, "Alpha") != (len(c.items) == 2) {
+			t.Fatalf("%q: %q, want %s first", names, titles, c.first)
+		}
+	}
+}
+
 // TestXMLTVCacheOff: without a place for the file the guide goes straight to
 // the player.
 func TestXMLTVCacheOff(t *testing.T) {
