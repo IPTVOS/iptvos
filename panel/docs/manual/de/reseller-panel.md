@@ -413,6 +413,8 @@ Wichtig:
   rechtzeitig Credits.
 - Reicht das Guthaben nicht, ist der Plan überfällig. Nach der Kulanzfrist
   stoppen alle Lines – deine und die der Konten unter dir –, bis er bezahlt ist.
+- Eine abgelaufene Line, die du verlängerst, und eine deaktivierte, die du wieder
+  einschaltest, zählen wie eine neue zu den aktiven Lines.
 - Zurück zu Credits kannst du nicht selbst wechseln; das kann nur der
   Betreiber.
 

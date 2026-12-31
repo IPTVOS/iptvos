@@ -394,6 +394,8 @@ Important:
 - The fee is booked from your balance on the due date. Buy credits in time.
 - If the balance is not enough, the plan is overdue. After the grace period all
   lines stop, yours and those of the accounts below you, until it is paid.
+- An expired line you extend and a disabled line you switch on count towards the
+  active lines like a new one.
 - You cannot switch back to credits yourself; only the operator can.
 
 With a plan the line form shows the cost as "free (unlimited plan)", and you

@@ -1021,7 +1021,9 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 	var plan *store.AccountPlan
 	if !p.IsStaff() {
 		var ok bool
-		if plan, ok = h.planAccess(w, r, p.ID(), false); !ok {
+		// an expired line that runs again takes a place in the plan like a new one
+		back := u0.Status == "active" && u0.ExpDate != nil && !u0.ExpDate.After(time.Now())
+		if plan, ok = h.planAccess(w, r, p.ID(), back); !ok {
 			return
 		}
 	}

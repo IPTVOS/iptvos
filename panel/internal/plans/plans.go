@@ -175,7 +175,8 @@ func (s *Service) End(ctx context.Context, accountID int64) error {
 
 // LineAccess decides how an account creates and extends lines: plan nil =
 // per line in credits; with a plan for free and of any length, while it is
-// paid and below its line limit (adding says whether a new line is added).
+// paid and below its line limit (adding says whether a line starts to count:
+// a new one, one switched on again, an expired one that is extended).
 func (s *Service) LineAccess(ctx context.Context, accountID int64, adding bool) (*store.AccountPlan, error) {
 	ap, err := s.st.PlanFor(ctx, accountID)
 	if err != nil || ap == nil {
