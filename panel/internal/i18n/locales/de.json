@@ -1152,7 +1152,6 @@
   "log.epg_automapped": "{count} Kanäle EPG-IDs zugeordnet",
   "log.epg_import_failed": "EPG-Import von {source} fehlgeschlagen: {error}",
   "log.epg_imported": "EPG {source} importiert: {channels} Kanäle, {programmes} Sendungen",
-  "log.epg_times_refused": "EPG {source}: {count} Sendungen weggelassen, ihre Zeitzone ist unbekannt",
   "log.epg_damaged_used": "EPG {source}: Die Datei ist beschädigt ({error}), der lesbare Teil wird genutzt",
   "log.guide_cache_failed": "Der Guide für Player kann gerade nicht als Datei abgelegt werden und kommt aus dem Speicher: {error}",
   "log.guide_failed": "Der Guide für einen Player konnte nicht erstellt werden: {error}",

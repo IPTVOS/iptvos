@@ -1152,7 +1152,6 @@
   "log.epg_automapped": "{count} channels mapped to EPG ids",
   "log.epg_import_failed": "EPG import of {source} failed: {error}",
   "log.epg_imported": "EPG {source} imported: {channels} channels, {programmes} programmes",
-  "log.epg_times_refused": "EPG {source}: {count} programmes left out, their time zone is not known",
   "log.epg_damaged_used": "EPG {source}: the file is damaged ({error}), what could be read is used",
   "log.guide_cache_failed": "The guide for players cannot be kept as a file now and comes from memory: {error}",
   "log.guide_failed": "The guide for a player could not be made: {error}",

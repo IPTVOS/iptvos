@@ -1152,7 +1152,6 @@
   "log.epg_automapped": "{count} kanal EPG kimliklerine eşlendi",
   "log.epg_import_failed": "{source} EPG içe aktarımı başarısız: {error}",
   "log.epg_imported": "EPG {source} içe aktarıldı: {channels} kanal, {programmes} program",
-  "log.epg_times_refused": "EPG {source}: saat dilimi bilinmeyen {count} program alınmadı",
   "log.epg_damaged_used": "EPG {source}: dosya bozuk ({error}), okunabilen kısmı kullanılıyor",
   "log.guide_cache_failed": "Oynatıcılar için yayın akışı şu anda dosya olarak saklanamıyor, bellekten veriliyor: {error}",
   "log.guide_failed": "Bir oynatıcı için yayın akışı hazırlanamadı: {error}",

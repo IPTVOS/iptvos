@@ -206,14 +206,15 @@ type EPGSource struct {
 	// What to look at about the guide's time zone (Zone): "offset" – the
 	// source has an offset from when the panel did not read such a zone;
 	// "unknown" – the panel does not know it, takes its times for UTC, and the
-	// source has no offset.
+	// source has no offset (others in the guide may be known).
 	Zone       string `json:"zone"`
 	ZoneNotice string `json:"zone_notice"`
 }
 
 const epgSourceCols = `SELECT id, name, url, enabled, priority, refresh_hours, last_fetched_at, last_error,
-	channel_count, programme_count, time_offset, created_at, last_ok_at, zone_name,
-	CASE WHEN zone_name = '' THEN '' WHEN NOT zone_known AND time_offset = 0 THEN 'unknown' WHEN zone_known AND offset_check AND time_offset <> 0 THEN 'offset' ELSE '' END
+	channel_count, programme_count, time_offset, created_at, last_ok_at,
+	CASE WHEN zone_unknown <> '' AND time_offset = 0 THEN zone_unknown WHEN zone_name <> '' THEN zone_name ELSE zone_unknown END,
+	CASE WHEN zone_unknown <> '' AND time_offset = 0 THEN 'unknown' WHEN zone_name <> '' AND offset_check AND time_offset <> 0 THEN 'offset' ELSE '' END
 	FROM epg_sources`
 
 func scanEPGSource(row pgx.Row) (*EPGSource, error) {
@@ -368,11 +369,10 @@ type EPGParts struct {
 	// so far that has one after since.
 	Reach func(since time.Time) (map[string]time.Time, error)
 
-	// What fill found out about the guide, stored with it: the time zone it
+	// What fill found out about the guide, stored with it: the time zones it
 	// names (EPGSource.Zone), and that it is not all of it.
-	Zone      string
-	ZoneKnown bool
-	Partial   bool
+	Zone, UnknownZone string
+	Partial           bool
 }
 
 // EPGKeepPast: how far back listings are kept (catch-up reaches 7 days back).
@@ -559,7 +559,7 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 	if _, err := tx.Exec(ctx, `UPDATE epg_sources SET last_fetched_at = now(), last_ok_at = now(), last_error = '',
 		channel_count = $2, programme_count = $3,
 		guide_until = (SELECT max(stop) FROM epg_programmes WHERE source_id = $1),
-		zone_name = $4, zone_known = $5 WHERE id = $1`, sourceID, nc, np+int(past.RowsAffected()), parts.Zone, parts.ZoneKnown); err != nil {
+		zone_name = $4, zone_unknown = $5 WHERE id = $1`, sourceID, nc, np+int(past.RowsAffected()), parts.Zone, parts.UnknownZone); err != nil {
 		return 0, 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {

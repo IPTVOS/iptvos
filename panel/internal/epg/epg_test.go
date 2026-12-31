@@ -320,7 +320,7 @@ func TestEncodings(t *testing.T) {
 // nobody knows is known=false and counts as UTC.
 func TestTimeZones(t *testing.T) {
 	utc := func(h, m int) string { return time.Date(2026, 12, 31, h, m, 0, 0, time.UTC).Format("15:04") }
-	for in, want := range map[string]string{
+	for text, want := range map[string]string{
 		"20261231200000":                  utc(20, 0), // no zone is UTC, says the standard
 		"202612312000":                    utc(20, 0),
 		"20261231200000 +0200":            utc(18, 0),
@@ -348,19 +348,24 @@ func TestTimeZones(t *testing.T) {
 		"20261231200000 Local":            utc(20, 0) + "?",
 		"20261231200000 ../../etc/passwd": utc(20, 0) + "?",
 		"20261231200000 +9900":            utc(20, 0) + "?",
+		"20261231200000 +1400":            utc(6, 0),
+		"20261231090000 -1200":            utc(21, 0),
+		"20261231200000 +1500":            utc(20, 0) + "?", // no such offset
+		"20261231200000 +1430":            utc(20, 0) + "?",
+		"20261231200000 -1300":            utc(20, 0) + "?",
 		"20261231200000 +02x0":            utc(20, 0) + "?",
 		"2026-12-31":                      "",
 		"":                                "",
 	} {
 		got := ""
-		if at, known, err := newZones().time(in); err == nil {
-			got = at.Format("15:04")
-			if !known {
+		if clock, loc, err := newZones().time(text); err == nil {
+			got = in(clock, loc).Format("15:04")
+			if loc == nil {
 				got += "?"
 			}
 		}
 		if got != want {
-			t.Errorf("%q: %q, want %q", in, got, want)
+			t.Errorf("%q: %q, want %q", text, got, want)
 		}
 	}
 	from := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
@@ -369,24 +374,32 @@ func TestTimeZones(t *testing.T) {
 	}
 	for name, c := range map[string]struct {
 		guide         string
-		n, refused, h int
-		zone          string
-		known         bool
+		n, h          int
+		zone, unknown string
 	}{
-		"numbers":              {prog("+0100"), 1, 0, 19, "", true},
-		"only an unknown zone": {prog("XYZT"), 1, 0, 20, "XYZT", false}, // UTC, as before zones were read, and the source says so
-		"one unknown zone":     {prog("CET") + prog("XYZT"), 1, 1, 19, "CET", true},
-		"a name":               {prog("Europe/Berlin"), 1, 0, 19, "Europe/Berlin", true},
-		"a name that is UTC":   {prog("GMT"), 1, 0, 20, "", true},
-		"one bad time":         {prog("+0100") + strings.Replace(prog("+0100"), `start="2026`, `start="x026`, 1), 1, 0, 19, "", true},
+		"numbers":              {prog("+0100"), 1, 19, "", ""},
+		"only an unknown zone": {prog("XYZT"), 1, 20, "", "XYZT"}, // UTC, as before zones were read, and the source says so
+		"an unknown one last":  {prog("CET") + prog("XYZT"), 2, 19, "CET", "XYZT"},
+		"an unknown one first": {prog("XYZT") + prog("+0100"), 2, 20, "", "XYZT"},
+		"a name":               {prog("Europe/Berlin"), 1, 19, "Europe/Berlin", ""},
+		"a name that is UTC":   {prog("GMT"), 1, 20, "", ""},
+		"one bad time":         {prog("+0100") + strings.Replace(prog("+0100"), `start="2026`, `start="x026`, 1), 1, 19, "", ""},
+		"an unknown stop":      {strings.Replace(prog("+0100"), "210000 +0100", "210000 XYZT", 1), 1, 19, "", "XYZT"},
+		"an unknown start":     {strings.Replace(prog("+0100"), "200000 +0100", "200000 XYZT", 1), 1, 20, "", "XYZT"},
 	} {
 		var ps []store.EPGProgramme
 		read, err := ParseEach(strings.NewReader("<tv>"+c.guide+"</tv>"), from, from.Add(48*time.Hour),
 			func(_ []store.EPGChannel, p []store.EPGProgramme) error { ps = append(ps, p...); return nil })
-		if err != nil || read.Damage != nil || len(ps) != c.n || read.Refused != c.refused || read.Zone != c.zone || read.ZoneKnown != c.known {
+		if err != nil || read.Damage != nil || len(ps) != c.n || read.Zone != c.zone || read.Unknown != c.unknown {
 			t.Errorf("%s: %d programmes, %+v, %v", name, len(ps), read, err)
 		} else if ps[0].Start.Hour() != c.h || ps[0].Stop.Sub(ps[0].Start) != time.Hour {
 			t.Errorf("%s: %v to %v", name, ps[0].Start, ps[0].Stop)
+		}
+	}
+	// a stop in an unknown zone that makes no sense with the start's
+	for stop, want := range map[string]time.Duration{"20261231190000 XYZT": 30 * time.Minute, "20270104210000 XYZT": 30 * time.Minute, "20270101010000 XYZT": 5 * time.Hour} {
+		if a, b, err := newZones().span("20261231200000 +0100", stop); err != nil || b.Sub(a) != want {
+			t.Errorf("until %s: %v, want %v (%v)", stop, b.Sub(a), want, err)
 		}
 	}
 }

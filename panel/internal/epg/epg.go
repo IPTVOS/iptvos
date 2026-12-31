@@ -251,7 +251,7 @@ func (s *Service) Import(ctx context.Context, src *store.EPGSource) (int, int, e
 			skipped, err = s.eachPackCountry(ctx, pack, put, parts.Group)
 		} else {
 			read, err = s.fetch(ctx, src.URL, put)
-			parts.Zone, parts.ZoneKnown = read.Zone, read.ZoneKnown
+			parts.Zone, parts.UnknownZone = read.Zone, read.Unknown
 		}
 		if err == nil && anything {
 			err = s.worthIt(ctx, src, read.Damage, until, parts)
@@ -278,9 +278,6 @@ func (s *Service) Import(ctx context.Context, src *store.EPGSource) (int, int, e
 	s.mu.Unlock()
 	if len(skipped) > 0 {
 		s.log.Warn("log.epg_pack_partial", "source", src.Name, "countries", strings.Join(skipped, ", "))
-	}
-	if read.Refused > 0 {
-		s.log.Warn("log.epg_times_refused", "source", src.Name, "count", fmt.Sprint(read.Refused))
 	}
 	if read.Damage != nil {
 		s.log.Warn("log.epg_damaged_used", "source", src.Name, "error", read.Damage.Error())

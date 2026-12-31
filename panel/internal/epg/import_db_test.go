@@ -630,4 +630,6 @@ func TestZoneNotice(t *testing.T) {
 	save(store.EPGSourceInput{TimeOffset: &zero})
 	after("an unknown zone", " XYZT", "unknown")
 	after("numbers again", " +0100", "")
+	more := `<programme channel="z.one" start="20991231200000 CET"/>`
+	after("an unknown zone beside a known one", ` XYZT"><title>A</title></programme>`+strings.TrimSuffix(more, `"/>`), "unknown")
 }

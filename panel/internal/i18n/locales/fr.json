@@ -1152,7 +1152,6 @@
   "log.epg_automapped": "{count} chaînes associées à des ids EPG",
   "log.epg_import_failed": "Échec de l'import EPG de {source} : {error}",
   "log.epg_imported": "EPG {source} importé : {channels} chaînes, {programmes} programmes",
-  "log.epg_times_refused": "EPG {source} : {count} programmes écartés, leur fuseau horaire est inconnu",
   "log.epg_damaged_used": "EPG {source} : le fichier est endommagé ({error}), la partie lisible est utilisée",
   "log.guide_cache_failed": "Le guide pour les lecteurs ne peut pas être gardé dans un fichier pour l’instant et vient de la mémoire : {error}",
   "log.guide_failed": "Le guide pour un lecteur n’a pas pu être créé : {error}",

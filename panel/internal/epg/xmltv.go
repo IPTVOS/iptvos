@@ -56,7 +56,7 @@ func xmltvZone(z string) (int, bool) {
 	if z[0] == '-' {
 		off = -off
 	}
-	return off, true
+	return off, off >= -12*60 && off <= 14*60 // no place on earth is further from UTC
 }
 
 var errTime = errors.New("not a time")
@@ -67,6 +67,8 @@ type zones struct {
 	// named is the first zone that shifts times and is not written "+0200":
 	// panels before 2.0.4 read such times as UTC (Parsed.Zone).
 	named string
+	// unknown is the first one the panel does not know (Parsed.Unknown).
+	unknown string
 }
 
 func newZones() *zones { return &zones{seen: map[string]*time.Location{}} }
@@ -102,10 +104,10 @@ func (z *zones) zone(name string) *time.Location {
 }
 
 // time parses "20261005203000 +0200" (seconds optional, with or without the
-// space, with a fraction of a second or not). A time without a zone is UTC, as
-// the XMLTV standard says; one whose zone is not known is read as UTC too,
-// and known is false.
-func (z *zones) time(s string) (t time.Time, known bool, err error) {
+// space, with a fraction of a second or not) into the clock time it names and
+// its zone. A time without a zone is UTC, as the XMLTV standard says; loc nil:
+// its zone is not known.
+func (z *zones) time(s string) (clock time.Time, loc *time.Location, err error) {
 	s = strings.TrimSpace(s)
 	digits := func(s string) int {
 		n := 0
@@ -123,31 +125,66 @@ func (z *zones) time(s string) (t time.Time, known bool, err error) {
 	case n == 12:
 		layout = "200601021504"
 	case n != 14:
-		return time.Time{}, false, errTime
+		return time.Time{}, nil, errTime
 	}
 	if rest != "" && (rest[0] == '.' || rest[0] == ',') {
 		rest = rest[1+digits(rest[1:]):]
 	}
-	t, err = time.Parse(layout, stamp)
+	clock, err = time.Parse(layout, stamp)
 	if err != nil {
-		return time.Time{}, false, errTime
+		return time.Time{}, nil, errTime
 	}
 	name := strings.TrimSpace(rest)
 	if name == "" {
-		return t, true, nil
+		return clock, time.UTC, nil
 	}
-	loc := z.zone(name)
-	if loc == nil {
-		return t, false, nil
+	if loc = z.zone(name); loc == nil {
+		if z.unknown == "" {
+			z.unknown = clip(name, 64)
+		}
+		return clock, nil, nil
 	}
-	at := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, loc).UTC()
-	if z.named == "" && !at.Equal(t) {
+	if z.named == "" && !in(clock, loc).Equal(clock) {
 		_, before, _ := strings.Cut(s, " ")
 		if _, err := time.Parse("-0700", strings.TrimSpace(before)); err != nil {
 			z.named = clip(name, 64)
 		}
 	}
-	return at, true, nil
+	return clock, loc, nil
+}
+
+// in is a clock time in a zone (nil: not known, UTC).
+func in(t time.Time, loc *time.Location) time.Time {
+	if loc == nil {
+		return t
+	}
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, loc).UTC()
+}
+
+// maxLength: a stop further from its start than this was not meant so.
+const maxLength = 24 * time.Hour
+
+// span reads a programme's start and stop. A stop that is missing, not a time
+// or not after the start gives 30 minutes. When the zone of only one of the
+// two is known, the stop counts in the zone of the start.
+func (z *zones) span(from, to string) (start, stop time.Time, err error) {
+	clock, loc, err := z.time(from)
+	if err != nil {
+		return start, stop, err
+	}
+	start = in(clock, loc)
+	end, endLoc, err := z.time(to)
+	if err == nil {
+		if stop = in(end, endLoc); (loc == nil) != (endLoc == nil) {
+			if stop = in(end, loc); stop.Sub(start) > maxLength {
+				stop = start
+			}
+		}
+	}
+	if err != nil || !stop.After(start) {
+		stop = start.Add(30 * time.Minute)
+	}
+	return start, stop, nil
 }
 
 type xChannel struct {
@@ -203,15 +240,10 @@ type Parsed struct {
 	// Damage is why the guide could not be read to its end, or its characters
 	// not as what it says they are (ErrCharset); nil = it is whole.
 	Damage error
-	// Refused counts the programmes left out because their time zone is not
-	// known. When no time of the guide has a zone that is, nothing is left
-	// out: the times are read as UTC and ZoneKnown is false.
-	Refused int
-	// Zone is the first zone that is not known, or the first that shifts
-	// times and is not written as "+0200" ("CET", "Europe/Berlin", "+02:00");
-	// "" = there is none.
-	Zone      string
-	ZoneKnown bool
+	// Zone is the first zone that shifts times and is not written as "+0200"
+	// ("CET", "Europe/Berlin", "+02:00"), Unknown the first the panel does not
+	// know: those times are read as UTC. "" = there is none.
+	Zone, Unknown string
 }
 
 // parseBatch: the programmes ParseEach hands over at a time. The memory an
@@ -272,9 +304,9 @@ func ParseEach(r io.Reader, from, to time.Time, emit func([]store.EPGChannel, []
 	var progs []store.EPGProgramme
 	known := map[string]bool{}  // channel ids handed over or waiting: true from a <channel> element, false named by programmes only
 	waiting := map[string]int{} // the latter still in chans: where
-	good, closed := 0, false    // programmes with a known zone; the guide's end was read: what follows it (padding) does not matter
+	closed := false             // the guide's end was read: what follows it (padding) does not matter
 	some := false               // something was read
-	at, unknown := newZones(), ""
+	at := newZones()
 	flush := func() error {
 		if len(chans) == 0 && len(progs) == 0 {
 			return nil
@@ -332,21 +364,9 @@ func ParseEach(r io.Reader, from, to time.Time, emit func([]store.EPGChannel, []
 			if err := dec.DecodeElement(&p, &se); err != nil || p.Channel == "" {
 				continue
 			}
-			start, sure, err := at.time(p.Start)
+			start, stop, err := at.span(p.Start, p.Stop)
 			if err != nil {
 				continue
-			}
-			if sure {
-				good++
-			} else if good > 0 { // a stray one: rather not in the guide than at a wrong time
-				read.Refused++
-				continue
-			} else if unknown == "" {
-				unknown = clip(strings.TrimLeft(p.Start, "0123456789., "), 64)
-			}
-			stop, same, err := at.time(p.Stop)
-			if err != nil || same != sure || !stop.After(start) {
-				stop = start.Add(30 * time.Minute)
 			}
 			if !stop.After(from) || !start.Before(to) {
 				continue
@@ -373,9 +393,6 @@ func ParseEach(r io.Reader, from, to time.Time, emit func([]store.EPGChannel, []
 	if read.Damage == nil && text.garbled() {
 		read.Damage = ErrCharset
 	}
-	read.Zone, read.ZoneKnown = at.named, true
-	if unknown != "" && good == 0 {
-		read.Zone, read.ZoneKnown = unknown, false
-	}
+	read.Zone, read.Unknown = at.named, at.unknown
 	return read, flush()
 }

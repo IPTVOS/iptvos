@@ -1152,7 +1152,6 @@
   "log.epg_automapped": "{count} canales asignados a ids EPG",
   "log.epg_import_failed": "La importación EPG de {source} falló: {error}",
   "log.epg_imported": "EPG {source} importada: {channels} canales, {programmes} programas",
-  "log.epg_times_refused": "EPG {source}: {count} programas omitidos, su zona horaria no se conoce",
   "log.epg_damaged_used": "EPG {source}: el archivo está dañado ({error}), se usa la parte legible",
   "log.guide_cache_failed": "La guía para los reproductores no se puede guardar ahora como archivo y se sirve desde la memoria: {error}",
   "log.guide_failed": "No se pudo crear la guía para un reproductor: {error}",
