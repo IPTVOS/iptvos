@@ -72,9 +72,19 @@ func TestImportUpdatesExisting(t *testing.T) {
 	expect("one with a backup", one, state{"http://old.example/live/u/p/1.ts", "my.one", 7, []int32{a, b}, 1})
 	// the backup that becomes the main source leaves the backups, another one stays
 	exec(`INSERT INTO stream_sources (stream_id, sort_order, source_url) VALUES ($1, 1, 'http://spare.example/1.ts')`, one)
+	headers := func(what, set string, want int) {
+		t.Helper()
+		var n int
+		if err := db.QueryRow(r.ctx, `SELECT count(*) FROM streams, jsonb_object_keys(source_headers) WHERE id = $1`, one).Scan(&n); err != nil || n != want {
+			t.Errorf("%s: %d request headers, want %d (%v)", what, n, want, err)
+		}
+		exec(`UPDATE streams SET source_headers = $2 WHERE id = $1`, one, set)
+	}
+	headers("before the import", `{"Cookie":"a=1"}`, 1)
 	if code, body := run(map[string]any{}, "update"); code != 200 {
 		t.Fatalf("a plain update: %d %s", code, body)
 	}
+	headers("a source on another host does not get the old one's", `{"Cookie":"b=2"}`, 0)
 	expect("one keeps its settings", one, state{"http://new.example/live/u/p/1.ts", "my.one", 7, []int32{a, b}, 1})
 	expect("two's empty EPG id is filled", two, state{"http://new.example/live/u/p/2.ts", "list.two", 0, nil, 0})
 
@@ -87,5 +97,6 @@ func TestImportUpdatesExisting(t *testing.T) {
 	if code, body := run(map[string]any{"update_servers": true, "update_archive": true, "update_epg": true, "server_ids": servers[1:], "archive_days": 2}, "update"); code != 200 {
 		t.Fatalf("set on purpose: %d %s", code, body)
 	}
+	headers("a source on the same host keeps them", `{}`, 1)
 	expect("one takes what is set", one, state{"http://new.example/live/u/p/1.ts", "list.one", 2, []int32{b}, 1})
 }
