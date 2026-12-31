@@ -1,6 +1,9 @@
 package uplink
 
-import "github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
+import (
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
+)
 import "time"
 
 // Message types on the control stream (Main → LB).
@@ -339,6 +342,17 @@ type VODSourceRequest struct {
 	Channel uint64 `json:"channel"` // VODChannel(num) of the viewer's token
 	Nonce   uint64 `json:"nonce"`   // of the token the session was opened with
 	Session string `json:"session"`
+}
+
+// VODSource is Main's answer: where the title comes from. When the title's
+// provider has a connection limit the answer is a slot of its account pool
+// too (Holder; Source.URL carries the account's login): the LB lists it in
+// Report.Slots while it reads the title, and gives it back like a channel's.
+type VODSource struct {
+	vodremote.Source
+	Holder   string `json:"holder,omitempty"`
+	Provider int64  `json:"provider,omitempty"`
+	Account  int64  `json:"account,omitempty"`
 }
 
 // SlotRequest asks Main for a provider connection (protocol 14, POST

@@ -15,21 +15,33 @@ export function usePickableServers(): EngineServer[] | null {
 }
 
 /** Main ticked when it is the only server (a one-server install), once. */
-export function useServerPreselect(value: number[], onChange: (ids: number[]) => void) {
+export function useServerPreselect(value: number[], onChange: (ids: number[]) => void, on = true) {
   const servers = usePickableServers();
   const done = useRef(false);
   useEffect(() => {
-    if (done.current || !servers || value.length > 0) return;
+    if (!on || done.current || !servers || value.length > 0) return;
     const active = servers.filter((s) => s.status === 'active');
     if (active.length === 1) { done.current = true; onChange([active[0].id]); }
-  }, [servers, value.length, onChange]);
+  }, [servers, value.length, onChange, on]);
 }
 
-/** Tick boxes of the stream servers, in the order ticked (the first holds the source). */
-export function ServerPicker({ value, onChange, error, disabled }: { value: number[]; onChange: (ids: number[]) => void; error?: boolean; disabled?: boolean }) {
+/** The names of the stream servers a title plays through; none of its own: Main. */
+export function useTitleServerNames() {
+  const servers = useEngineServers();
+  const { t } = useI18n();
+  const main = servers?.find((s) => s.role === 'main')?.name ?? t('admin.srv_role_main');
+  return (ids: number[] | undefined) => {
+    const own = (ids ?? []).filter((id) => id > 0);
+    return own.length === 0 ? [main] : own.map((id) => servers?.find((s) => s.id === id)?.name ?? `#${id}`);
+  };
+}
+
+/** Tick boxes of the stream servers, in the order ticked (the first holds a channel's source).
+ *  titles: 'only' – for movies and episodes, where none ticked means Main; 'also' – channels and titles together. */
+export function ServerPicker({ value, onChange, error, disabled, titles }: { value: number[]; onChange: (ids: number[]) => void; error?: boolean; disabled?: boolean; titles?: 'only' | 'also' }) {
   const { t } = useI18n();
   const servers = usePickableServers();
-  useServerPreselect(value, onChange);
+  useServerPreselect(value, onChange, titles !== 'only');
   if (servers === null) return null; // no stream engine: nothing to name
   if (servers.length === 0) return <p className="text-xs text-muted">{t('admin.sp_none')}</p>;
   return (
@@ -42,7 +54,8 @@ export function ServerPicker({ value, onChange, error, disabled }: { value: numb
             onChange={(on) => onChange(on ? [...value, s.id] : value.filter((x) => x !== s.id))} />
         ))}
       </div>
-      <p className={cn('text-xs', error ? 'text-danger' : 'text-muted')}>{t(error ? 'admin.sp_required' : 'admin.sp_hint')}</p>
+      {titles !== 'only' && <p className={cn('text-xs', error ? 'text-danger' : 'text-muted')}>{t(error ? 'admin.sp_required' : 'admin.sp_hint')}</p>}
+      {titles && <p className="text-xs text-muted">{t('admin.sp_titles_hint')}</p>}
     </div>
   );
 }

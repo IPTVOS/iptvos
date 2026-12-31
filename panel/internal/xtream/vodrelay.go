@@ -36,6 +36,20 @@ type TitleSources interface {
 	TitleSource(ctx context.Context, rawURL string, req store.SourceRequest, providerID int64) (vodremote.Source, error)
 }
 
+// TitleSlots is the providers' connection limit for titles the panel passes
+// on (streamlink.Engine).
+type TitleSlots interface {
+	PanelTitle(ctx context.Context, line int64, ip, session string, title uint64, provider int64, src *vodremote.Source) (release func(), err error)
+}
+
+// titleViewer is who a title is passed on to: the line, its session (""
+// without one) and a number for the title.
+type titleViewer struct {
+	line  int64
+	tag   string
+	title uint64
+}
+
 // SetTitleSources plugs in the providers.
 func (h *Handler) SetTitleSources(t TitleSources) { h.titles = t }
 
@@ -123,12 +137,14 @@ func (h *Handler) vodRelay(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.relayTitle(w, r, strconv.Itoa(int(t.Kind))+"/"+strconv.FormatInt(t.ID, 10), f.SourceURL, f.SourceRequest, f.ProviderID,
-		r.URL.Query().Get("u"), func(sealed, ext string) string { return "video" + ext + "?u=" + sealed }, tag)
+		titleViewer{u.ID, tag, uint64(t.Kind)<<60 | uint64(t.ID)},
+		r.URL.Query().Get("u"), func(sealed, ext string) string { return "video" + ext + "?u=" + sealed })
 }
 
 // relayTitle passes a title on for session tag.
-func (h *Handler) relayTitle(w http.ResponseWriter, r *http.Request, id, rawURL string, req store.SourceRequest, provider int64,
-	sealed string, link func(sealed, ext string) string, tag string) {
+func (h *Handler) relayTitle(w http.ResponseWriter, r *http.Request, id, rawURL string, req store.SourceRequest, provider int64, v titleViewer,
+	sealed string, link func(sealed, ext string) string) {
+	tag := v.tag
 	src := vodremote.Source{URL: rawURL, UserAgent: req.UserAgent}
 	if h.titles != nil {
 		var err error
@@ -138,6 +154,25 @@ func (h *Handler) relayTitle(w http.ResponseWriter, r *http.Request, id, rawURL 
 			httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.stream_server_unavailable")
 			return
 		}
+	}
+	if ts, ok := h.engine2.(TitleSlots); ok && provider != 0 { // a connection of the provider while the title is read
+		session := v.tag
+		if session == "" {
+			session = strconv.FormatInt(v.line, 10) + "-" + httpx.ClientIP(r) + "-" + id
+		}
+		release, err := ts.PanelTitle(r.Context(), v.line, httpx.ClientIP(r), session, v.title, provider, &src)
+		if err != nil {
+			h.log.Warn("log.request_failed", "method", r.Method, "path", "/vodrelay", "error", err.Error())
+			w.Header().Set("Retry-After", "10")
+			key := "error.stream_server_unavailable"
+			var busy interface{ ProviderBusy() }
+			if errors.As(err, &busy) {
+				key = "error.provider_connections_full"
+			}
+			httpx.Text(w, r, h.b, http.StatusServiceUnavailable, key)
+			return
+		}
+		defer release()
 	}
 	var total int64
 	last := time.Now()

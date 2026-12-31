@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
@@ -83,6 +85,13 @@ func TestMissingTitles(t *testing.T) {
 	r.reload()
 	check("movie", "Quiet Valley", 1)
 	check("series", "North Pier", 1)
+	gone := ""
+	for _, e := range r.call(r.getItem, "GET", "", r.id(`SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '4.mkv'`, r.tag), nil, 200)["episodes"].([]any) {
+		if m := e.(map[string]any); m["missing"] == true {
+			gone += fmt.Sprint(m["episode"], " ")
+		}
+	}
+	r.want("the episode itself says so", gone, "2 ")
 	// a second source that is there: not missing
 	item := r.id(`SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '1.mkv'`, r.tag)
 	r.exec(`INSERT INTO vod_files (rel_path, size, mtime, item_id, source_url) VALUES ('', 0, 0, $1, 'http://mine.example/' || $2 || '.mkv')`, item, r.tag)
@@ -248,8 +257,22 @@ func TestTitlePageWithoutTMDB(t *testing.T) {
 // vodEngine answers for the stream servers.
 type vodEngine struct {
 	StreamEngine
-	dest string // "": the panel passes the title on
-	err  error
+	dest    string // "": the panel passes the title on
+	err     error
+	account string // the address with the login of the account taken
+	held    *int   // the provider's connections the panel holds
+}
+
+func (e vodEngine) PanelTitle(_ context.Context, _ int64, _, _ string, _ uint64, prov int64, src *vodremote.Source) (func(), error) {
+	if e.err != nil || prov == 0 {
+		return nil, e.err
+	}
+	if e.held == nil {
+		return func() {}, nil
+	}
+	src.URL = e.account
+	*e.held++
+	return func() { *e.held-- }, nil
 }
 
 func (e vodEngine) VODPlayURL(_ context.Context, line int64, _ int, _ string, item, episode int64, hls bool) (string, bool, bool, error) {
@@ -336,6 +359,19 @@ func TestAdminPlay(t *testing.T) {
 	}
 	r.engine2 = vodEngine{err: errors.New("no server")}
 	r.call(r.previewItem, "GET", "", film, nil, 503)
+
+	// every connection of the provider is in use: said so, nothing is asked of it
+	r.engine2 = vodEngine{err: streamlink.ErrProviderFull}
+	r.call(r.previewItem, "GET", "", hls, nil, 503)
+	if got := get("?", hls); !strings.HasPrefix(got, "503") {
+		t.Fatalf("provider full: %s", got)
+	}
+	slots := vodEngine{account: src.URL + "/movie/a/b/account.mp4", held: new(int)}
+	r.engine2 = slots
+	r.exec(`DELETE FROM vod_files WHERE source_url LIKE 'engine://%' AND item_id = $1`, film)
+	if got := get("?", film); got != "200 film account.mp4" || *slots.held != 0 {
+		t.Fatalf("with a connection of its own: %s, %d held", got, *slots.held)
+	}
 
 	r.engine2 = nil
 	r.exec(`UPDATE providers SET enabled = false WHERE id = $1`, r.provider.ID)
@@ -425,4 +461,23 @@ func TestBouquetCountsAutoCategories(t *testing.T) {
 	if out := r.call(r.getBouquet, "GET", "", int64(b.ID), nil, 200); out["movie_count"].(float64) != 1 || out["series_count"].(float64) != 0 {
 		t.Fatalf("counts %v", out)
 	}
+}
+
+// TestFilmFromProviderPage: a film added on its own from a provider's page
+// plays from the servers chosen there, as an imported one does.
+func TestFilmFromProviderPage(t *testing.T) {
+	r := newVODRig(t)
+	r.list("DE | Films $T ; Quiet Valley (2018) ; http://one.example/movie/u/p/$T1.mkv", "DE | Films $T ; Harbour Lights (2020) ; http://one.example/movie/u/p/$T2.mkv")
+	srv := r.id(`INSERT INTO engine_servers (name, status) VALUES ('LB ' || $1, 'active') RETURNING id`, r.tag)
+	t.Cleanup(func() { _, _ = r.pool.Exec(r.ctx, `DELETE FROM engine_servers WHERE id = $1`, srv) })
+	cat := r.id(`INSERT INTO categories (name, category_type) VALUES ('Films ' || $1, 'vod') RETURNING id`, r.tag)
+	for n, servers := range map[string][]int64{"1.mkv": {srv, 999999}, "2.mkv": {}} {
+		r.call(r.applyProviderEntry, "POST", "", int64(r.provider.ID), map[string]any{"url": "http://one.example/movie/u/p/" + r.tag + n,
+			"create": map[string]any{"category_ids": []int64{cat}, "server_ids": servers}}, 201)
+	}
+	if _, err := r.moveToMovies(r.ctx, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	r.want("the servers of the films", r.q(`SELECT (server_ids = ARRAY[$2::int]) || ' ' || (server_ids <@ '{0}'::int[]) FROM vod_files WHERE source_url LIKE '%' || $1 || '%' ORDER BY source_url`, srv),
+		"true false\nfalse true")
 }

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -87,6 +88,10 @@ func (h *Handler) previewItem(w http.ResponseWriter, r *http.Request) {
 			httpx.JSON(w, http.StatusOK, out)
 			return
 		}
+		if !own && errors.Is(err, streamlink.ErrProviderFull) {
+			h.sourceFail(w, r, err)
+			return
+		}
 	}
 	if own { // its server cannot play it now
 		w.Header().Set("Retry-After", "10")
@@ -120,6 +125,12 @@ func (h *Handler) playItem(w http.ResponseWriter, r *http.Request) {
 	h.relaySource(w, r, "f"+id, f.SourceURL, f.SourceRequest, f.ProviderID, "play?file_id="+id+"&episode_id="+strconv.FormatInt(f.EpisodeID, 10)+"&")
 }
 
+// titleSlots is the providers' connection limit for titles the panel passes
+// on (streamlink.Engine).
+type titleSlots interface {
+	PanelTitle(ctx context.Context, line int64, ip, session string, title uint64, provider int64, src *vodremote.Source) (release func(), err error)
+}
+
 // relaySource passes a source on to the team's browser (vodremote.Relay, as
 // for the viewers). link is the address the parts of an HLS title are asked
 // at, up to their u=.
@@ -128,6 +139,14 @@ func (h *Handler) relaySource(w http.ResponseWriter, r *http.Request, id, rawURL
 	if err != nil {
 		h.sourceFail(w, r, err)
 		return
+	}
+	if ts, ok := h.engine2.(titleSlots); ok && prov != 0 { // a connection of the provider, as a viewer takes one
+		release, err := ts.PanelTitle(r.Context(), streamlink.PreviewLine, httpx.ClientIP(r), "panel-"+httpx.ClientIP(r)+"-"+id, 0, prov, &src)
+		if err != nil {
+			h.sourceFail(w, r, err)
+			return
+		}
+		defer release()
 	}
 	err = h.relay.Serve(w, r, vodremote.Request{Source: src, ID: id, Sealed: r.URL.Query().Get("u"),
 		Link: func(sealed, _ string) string { return link + "u=" + url.QueryEscape(sealed) }})
@@ -141,6 +160,11 @@ func (h *Handler) relaySource(w http.ResponseWriter, r *http.Request, id, rawURL
 func (h *Handler) sourceFail(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, provider.ErrDisabled) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.title_provider_off")
+		return
+	}
+	if errors.Is(err, streamlink.ErrProviderFull) {
+		w.Header().Set("Retry-After", "10")
+		httpx.Error(w, r, h.b, http.StatusServiceUnavailable, "error.provider_connections_full")
 		return
 	}
 	h.fail(w, r, err)

@@ -12,8 +12,6 @@ import (
 	"net/http"
 	"sync"
 	"time"
-
-	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 )
 
 // Registry tells the hub which certificates are still allowed (the panel's
@@ -45,9 +43,9 @@ type Hub struct {
 	// use; another error is a 503 (the LB tries again). Nil: 404.
 	OnSlot func(lb uint32, req SlotRequest) (SlotGrant, error)
 	// OnVODSource answers an LB's question for a remote title's source
-	// (protocol 26). ErrNoTitle: the viewer may not have it or it is gone;
+	// (protocol 26). ErrSlotFull as for OnSlot; ErrNoTitle: the viewer may not have it or it is gone;
 	// another error is a 503. Nil: 404.
-	OnVODSource func(ctx context.Context, lb uint32, req VODSourceRequest) (vodremote.Source, error)
+	OnVODSource func(ctx context.Context, lb uint32, req VODSourceRequest) (VODSource, error)
 
 	mu    sync.Mutex
 	conns map[uint32]*stream
@@ -154,6 +152,8 @@ func (h *Hub) vodSource(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, ErrNoTitle):
 		http.Error(w, ErrNoTitle.Error(), http.StatusNotFound)
+	case errors.Is(err, ErrSlotFull):
+		http.Error(w, ErrSlotFull.Error(), SlotFull)
 	case err != nil:
 		http.Error(w, "not available now", http.StatusServiceUnavailable)
 	default:

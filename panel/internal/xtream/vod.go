@@ -332,7 +332,7 @@ func (h *Handler) libraryVODCategories(ctx context.Context, u *store.User, have 
 	return append(have, libraryCategories(h.libraries(ctx, u, "movie"), have)...)
 }
 
-func (h *Handler) libraryVODStreams(ctx context.Context, u *store.User, catFilter string, start int) []map[string]any {
+func (h *Handler) libraryVODStreams(ctx context.Context, base string, u *store.User, catFilter string, start int) []map[string]any {
 	var out []map[string]any
 	for _, v := range h.libraries(ctx, u, "movie") {
 		items := v.items()
@@ -342,7 +342,7 @@ func (h *Handler) libraryVODStreams(ctx context.Context, u *store.User, catFilte
 			for _, cat := range inCats(cats, v.itemCat(it), catFilter) {
 				out = append(out, map[string]any{
 					"num": start + len(out) + 1, "name": displayName(it), "title": it.Title, "year": yearStr(it),
-					"stream_type": "movie", "stream_id": movieOffset + it.ID, "stream_icon": it.Poster,
+					"stream_type": "movie", "stream_id": movieOffset + it.ID, "stream_icon": logo(base, it.Poster),
 					"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10,
 					"added": strconv.FormatInt(it.AddedAt.Unix(), 10), "is_adult": adultFlag(v.adult(it)),
 					"category_id": strconv.Itoa(cat), "category_ids": cats,
@@ -400,9 +400,10 @@ func (h *Handler) libraryVODInfo(w http.ResponseWriter, r *http.Request, u *stor
 		httpx.JSON(w, http.StatusOK, map[string]any{"info": []any{}, "movie_data": map[string]any{}})
 		return
 	}
+	poster := logo(panelBase(r), it.Poster)
 	httpx.JSON(w, http.StatusOK, map[string]any{
 		"info": map[string]any{
-			"tmdb_id": tmdbStr(it), "name": it.Title, "o_name": it.OriginalTitle, "cover_big": it.Poster, "movie_image": it.Poster,
+			"tmdb_id": tmdbStr(it), "name": it.Title, "o_name": it.OriginalTitle, "cover_big": poster, "movie_image": poster,
 			"releasedate": dateStr(it), "youtube_trailer": it.Trailer, "director": it.Director, "actors": it.Actors, "cast": it.Actors,
 			"description": it.Overview, "plot": it.Overview, "age": "", "country": "", "genre": strings.Join(it.Genres, ", "),
 			"backdrop_path": backdrops(it), "duration_secs": it.Runtime * 60, "duration": durationStr(it.Runtime),
@@ -411,6 +412,7 @@ func (h *Handler) libraryVODInfo(w http.ResponseWriter, r *http.Request, u *stor
 		"movie_data": map[string]any{
 			"stream_id": id, "name": displayName(it), "added": strconv.FormatInt(it.AddedAt.Unix(), 10),
 			"category_id": strconv.Itoa(v.itemCat(it)), "container_extension": containerExt(it.Container), "custom_sid": "", "direct_source": "",
+			"is_adult": adultFlag(v.adult(it)),
 		},
 	})
 }
@@ -421,25 +423,26 @@ func (h *Handler) seriesCategories(ctx context.Context, u *store.User) []categor
 	return append([]category{}, libraryCategories(h.libraries(ctx, u, "series"), nil)...)
 }
 
-func (h *Handler) seriesEntry(num int, v libraryView, it *store.VODItem, cat int) map[string]any {
+func (h *Handler) seriesEntry(base string, num int, v libraryView, it *store.VODItem, cat int) map[string]any {
 	return map[string]any{
-		"num": num, "name": displayName(it), "title": it.Title, "year": yearStr(it), "series_id": it.ID, "cover": it.Poster,
+		"num": num, "name": displayName(it), "title": it.Title, "year": yearStr(it), "series_id": it.ID, "cover": logo(base, it.Poster),
 		"plot": it.Overview, "cast": it.Actors, "director": it.Director, "genre": strings.Join(it.Genres, ", "),
 		"releaseDate": dateStr(it), "release_date": dateStr(it), "last_modified": strconv.FormatInt(it.ContentAt.Unix(), 10),
 		"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10, "backdrop_path": backdrops(it),
 		"youtube_trailer": it.Trailer, "episode_run_time": strconv.Itoa(it.Runtime),
 		"category_id": strconv.Itoa(cat), "category_ids": v.itemCats(it), "tmdb": tmdbStr(it),
+		"is_adult": adultFlag(v.adult(it)),
 	}
 }
 
-func (h *Handler) seriesList(ctx context.Context, u *store.User, catFilter string) []map[string]any {
+func (h *Handler) seriesList(ctx context.Context, base string, u *store.User, catFilter string) []map[string]any {
 	out := []map[string]any{}
 	for _, v := range h.libraries(ctx, u, "series") {
 		items := v.items()
 		for i := range items {
 			it := &items[i]
 			for _, cat := range inCats(v.itemCats(it), v.itemCat(it), catFilter) {
-				out = append(out, h.seriesEntry(len(out)+1, v, it, cat))
+				out = append(out, h.seriesEntry(base, len(out)+1, v, it, cat))
 			}
 		}
 	}
@@ -494,6 +497,7 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 			"custom_sid": "", "added": strconv.FormatInt(e.AddedAt.Unix(), 10), "season": e.Season, "direct_source": "",
 		})
 	}
+	poster := logo(panelBase(r), it.Poster)
 	seasons := make([]map[string]any, 0, len(seasonOrder))
 	for _, n := range seasonOrder {
 		name := fmt.Sprintf("%s %d", seasonWord, n)
@@ -504,9 +508,9 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 			name = "Specials"
 		}
 		seasons = append(seasons, map[string]any{"id": n, "season_number": n, "name": name, "episode_count": count[n],
-			"overview": "", "air_date": "", "cover": it.Poster, "cover_big": it.Poster})
+			"overview": "", "air_date": "", "cover": poster, "cover_big": poster})
 	}
-	info := h.seriesEntry(1, v, it, v.itemCat(it))
+	info := h.seriesEntry(panelBase(r), 1, v, it, v.itemCat(it))
 	delete(info, "num")
 	httpx.JSON(w, http.StatusOK, map[string]any{"seasons": seasons, "info": info, "episodes": episodes})
 }

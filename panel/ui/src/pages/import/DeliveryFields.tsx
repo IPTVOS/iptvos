@@ -1,17 +1,15 @@
 import { History } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
-import { Select, Switch } from '../../components/ui';
+import { Select } from '../../components/ui';
 import { ARCHIVE_FROM_PLAYLIST, type Delivery } from './plan';
 
-/** Catch-up of imported channels (live only);
- * for VOD streams whether the player goes to the source itself. catchup: the playlist gives
+/** Catch-up of imported channels (live only). catchup: the playlist gives
  * catch-up days, so "as in the playlist" is offered. */
-export function DeliveryFields({ value, onChange, live, vod = !live, catchup = false }: { value: Delivery; onChange: (d: Delivery) => void; live: boolean; vod?: boolean; catchup?: boolean }) {
+export function DeliveryFields({ value, onChange, live, catchup = false }: { value: Delivery; onChange: (d: Delivery) => void; live: boolean; catchup?: boolean }) {
   const { t } = useI18n();
   const set = (patch: Partial<Delivery>) => onChange({ ...value, ...patch });
   return (
     <div className="space-y-4">
-      {vod && <Switch checked={value.direct} onChange={(direct) => set({ direct })} label={t('admin.import_vod_direct')} description={t('admin.import_vod_direct_desc')} />}
       {live && (
         <>
           <div className="space-y-2">

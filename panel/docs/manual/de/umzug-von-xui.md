@@ -26,7 +26,7 @@ Inhaber des Panels können ihn öffnen.
 | Provider | Anbieter | Ohne Verbindungslimit (die Sicherung enthält es nicht): nach dem Import setzen. |
 | EPG-Quellen | EPG-Quellen | Eine Datei auf dem XUI-Server ist keine URL und zieht nicht um. |
 | Live-Kanäle und Radio | Live-Kanäle | Quellen, Logo, EPG-ID, Catch-up (höchstens 30 Tage), User-Agent und Referer. |
-| Filme | Bibliothek „XUI Movies“ | Eine Remote-Bibliothek, die die Quell-URLs aus XUI abspielt. |
+| Filme | Bibliothek „XUI Movies“ | Ihre Titel behalten die Links aus XUI. |
 | Serien | Bibliothek „XUI Series“ | Mit ihren Episoden. |
 | Bouquets | Bouquets | Einzelne Filme und Serien in einem Bouquet kommen über ihre Kategorie hinein. |
 | Pakete | Pakete | Testpakete als Testpakete. |
@@ -100,7 +100,10 @@ Die Karte **Katalog importieren** enthält die Auswahl.
   **Jede XUI-ID behalten** importiert nichts, wenn auch nur ein Kanal seine ID
   nicht behalten kann; **Neue IDs** gibt allen Kanälen neue IDs (auf Geräten
   gespeicherte Listen müssen neu geladen werden).
-- **Filme und Serien spielen** — **Direkt (bisherige Einstellung)** oder **Über dieses Panel (Relay)**. Das Panel überträgt externe Dateien in beiden Modi und zählt die Verbindungen. Der Player erhält einen Wiedergabelink, der die Anbieteradresse verbirgt.
+
+Filme und Folgen spielen nach dem Import von Main. Stream-Server wählst du für sie
+unter **Bibliothek › Filme** und **Bibliothek › Serien** (Kapitel
+[Bibliothek](./bibliothek.md), Abschnitt 5.3).
 
 Filme, Episoden und Kanäle spielen auf Geräten unter ihren XUI-IDs weiter, außer
 einem Kanal, dessen XUI-ID hier einem anderen Kanal gehört.

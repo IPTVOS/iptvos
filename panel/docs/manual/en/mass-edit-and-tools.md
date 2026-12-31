@@ -121,7 +121,7 @@ or no server would be left."
 
 > **For VOD streams use the VOD Streams page (button at the top of Library › Movies).** The **Streams** tab
 > always shows the actions for live channels: **Categories** only offers live
-> categories there, and **Direct** / **Through the server** are missing. The
+> categories there. The
 > action bar on the **VOD Streams** page has the right actions (chapter
 > [VOD & custom channels](./vod-and-custom-channels.md)).
 

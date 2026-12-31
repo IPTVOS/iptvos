@@ -49,7 +49,7 @@ func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, e
 		out := categoriesOf(placed, cats)
 		if typ == "vod" {
 			out = h.libraryVODCategories(ctx, u, out)
-			list = append(list, h.libraryVODStreams(ctx, u, "", len(list))...)
+			list = append(list, h.libraryVODStreams(ctx, base, u, "", len(list))...)
 		}
 		return map[string]any{"categories": out, "streams": list}, nil
 	}
@@ -61,7 +61,7 @@ func (h *Handler) LineCatalog(r *http.Request, u *store.User) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
-	series := map[string]any{"categories": h.seriesCategories(ctx, u), "items": h.seriesList(ctx, u, "")}
+	series := map[string]any{"categories": h.seriesCategories(ctx, u), "items": h.seriesList(ctx, base, u, "")}
 	tz := ""
 	if h.set != nil {
 		tz = h.set.Get().Timezone

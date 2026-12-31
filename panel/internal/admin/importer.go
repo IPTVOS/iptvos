@@ -1196,7 +1196,7 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 		return
 	}
 	if len(plan.series) > 0 && seriesLib == nil {
-		lib, msg, err := h.seriesLibrary(ctx, in.SeriesLibraryName, def.Direct)
+		lib, msg, err := h.seriesLibrary(ctx, in.SeriesLibraryName)
 		if msg != "" {
 			h.badRequest(w, r, msg)
 			return
@@ -1494,9 +1494,8 @@ func (h *Handler) dropMoved(ctx context.Context, moved map[string][]int64, store
 }
 
 // seriesLibrary is the remote series library imported episodes go to: the
-// first enabled one (not Adult Content), or a new one (name "" = "Series"); its titles play through the
-// panel unless the import's VOD goes to the source directly. msg: a bad name.
-func (h *Handler) seriesLibrary(ctx context.Context, name string, direct bool) (*store.Library, string, error) {
+// first enabled one (not Adult Content), or a new one (name "" = "Series"). msg: a bad name.
+func (h *Handler) seriesLibrary(ctx context.Context, name string) (*store.Library, string, error) {
 	libs, err := h.st.ListLibraries(ctx)
 	if err != nil {
 		return nil, "", err
@@ -1513,10 +1512,7 @@ func (h *Handler) seriesLibrary(ctx context.Context, name string, direct bool) (
 	if len(name) > 80 || hasControl(name) {
 		return nil, "series_library_name must be at most 80 characters", nil
 	}
-	kind, source, mode := "series", "remote", "relay"
-	if direct {
-		mode = "direct"
-	}
+	kind, source, mode := "series", "remote", "servers"
 	in := store.LibraryInput{Name: &name, Kind: &kind, Source: &source, RemoteMode: &mode}
 	if lang := h.metadataLanguage(ctx, "series", h.metadataLanguage(ctx, "movie", "")); lang != "" {
 		in.Language = &lang

@@ -47,11 +47,11 @@ export interface Plan {
 }
 
 /** Catch-up and VOD playback of imported channels; archiveDays ARCHIVE_FROM_PLAYLIST: each channel's catch-up days from the playlist. */
-export interface Delivery { direct: boolean; archiveDays: number }
+export interface Delivery { archiveDays: number }
 
 export const ARCHIVE_FROM_PLAYLIST = -1;
 
-export const DEFAULT_DELIVERY: Delivery = { direct: false, archiveDays: 0 };
+export const DEFAULT_DELIVERY: Delivery = { archiveDays: 0 };
 
 export const keyOf = (g: { type: string; name: string }) => `${g.type}|${g.name}`;
 
@@ -130,7 +130,7 @@ export function totals(groups: Group[], plans: Record<string, Plan>): Totals {
   return out;
 }
 
-const delivery = (d: Delivery): ImportDelivery => ({ direct: d.direct, archive_days: d.archiveDays });
+const delivery = (d: Delivery): ImportDelivery => ({ archive_days: d.archiveDays });
 
 /** Request body: defaults plus one mapping per included group with its own changes only. */
 export function buildRequest(groups: Group[], plans: Record<string, Plan>, defaults: Delivery, cats: Category[] | undefined,

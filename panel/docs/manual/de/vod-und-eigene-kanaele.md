@@ -11,7 +11,7 @@ Dieses Kapitel zeigt beides – mit den Beispielen „Muster-Film“ und dem Kan
 „Musterdetektive 24/7“.
 
 VOD-Streams stehen mit allen anderen Filmen unter **Bibliothek › Filme**
-(Abzeichen **Anbieter** oder **M3U**). Ihre eigene Liste mit den
+(Abzeichen **M3U**). Ihre eigene Liste mit den
 Sammelaktionen öffnet die Schaltfläche **VOD-Streams** oben auf **Bibliothek ›
 Filme**. Eigene Kanäle stehen unter **Streams › Eigene Kanäle**.
 
@@ -22,8 +22,6 @@ Filme**. Eigene Kanäle stehen unter **Streams › Eigene Kanäle**.
 | Begriff | Was es ist |
 |---|---|
 | **VOD-Stream** | Ein einzelner Film oder eine Folge aus einer Provider-Playlist, ohne weitere Infos wie Handlung oder Bewertung. |
-| **Direkt** | Das Panel überträgt externe Dateien in beiden Modi und zählt die Verbindungen. Der Player erhält einen Wiedergabelink, der die Anbieteradresse verbirgt. |
-| **Über den Server** | Dein Server holt die Datei und gibt sie an den Player weiter. |
 | **Serienbibliothek** | Serien mit Staffeln und Folgen im Bereich **Bibliothek** (BETA). Dort erscheinen sie in den Apps unter Serien. |
 | **Eigener Kanal** (24/7-Kanal) | Ein Kanal, der eine Liste von Filmen und Folgen in einer Endlosschleife spielt, mit automatisch erzeugtem Programm. |
 
@@ -49,8 +47,6 @@ diesen Unterschieden:
 
 - **Typ** steht auf **Film (VOD)**. Der Typ lässt sich nach dem Anlegen nicht
   mehr ändern.
-- Es gibt **Wiedergabe** mit **Direkt** und **Über den Server** (Abschnitt
-  2.3).
 - Es fehlen Catch-up und die Karte **Server**.
 
 ### 2.2 Die Liste
@@ -59,18 +55,19 @@ Die Liste **VOD-Streams** funktioniert wie die der
 Live-Streams. Für VOD gibt es zusätzlich:
 
 - die Reiter **Alle / Filme / Serien**: **Serien** zeigt die Einträge, deren
-  Name nach einer Folge aussieht (z. B. „S01E02“),
-- die Spalte **Wiedergabe** mit **Direkt** oder **Über den Server**,
-- im Zeilenmenü **Über den Server abspielen** bzw. **Direktmodus verwenden**.
+  Name nach einer Folge aussieht (z. B. „S01E02“).
 
 Filter nach Server und Problemen gibt es hier nicht. Ein VOD-Stream ist
 **Online**, solange ihn jemand abspielt, sonst **Bereit** oder **Deaktiviert**.
 
-### 2.3 Wiedergabe externer Dateien
+### 2.3 Von wo sie spielen
 
-Das Panel überträgt externe Dateien in beiden Modi und zählt die Verbindungen. Der Player erhält einen Wiedergabelink, der die Anbieteradresse verbirgt.
-
-Der Schalter **Direktmodus für VOD beibehalten** erhält die Importeinstellung. Plane pro Zuschauer Bandbreite auf dem Panel ein. Spulen setzt Bereichsanfragen beim Anbieter voraus. Verwende eine öffentlich erreichbare HTTP- oder HTTPS-Mediendatei.
+Ein VOD-Stream spielt über Main: Das Panel holt die Datei mit User-Agent und Proxy
+des Providers und reicht sie weiter. Plane pro Zuschauer Bandbreite auf Main ein.
+Die Titel der Bibliothek spielen von den Stream-Servern, die für sie gewählt sind
+(Kapitel [Bibliothek](./bibliothek.md), Abschnitt 4.2). Der Player sieht die
+Adresse des Providers nie. Spulen geht, wenn der Provider Bereichsanfragen
+beantwortet.
 
 ### 2.4 VOD-Streams werden von selbst Bibliothekstitel
 
@@ -90,9 +87,10 @@ Was dabei passiert:
   Gibt es noch keine Serienbibliothek, legt das Panel eine an („Series“). Die
   Serien landen in Serien-Kategorien mit dem Namen ihrer bisherigen
   VOD-Kategorie und in denselben Bouquets.
-- Die übrigen Filme kommen je nach Importeinstellung in „Movies (direct)“ oder „Movies“. Das Panel nimmt eine solche Bibliothek nur, wenn sie in keinem Bouquet ist, und
-  legt sonst eine an. Die Titel bleiben in ihren Kategorien, also in denselben
-  Bouquets.
+- Die übrigen Filme kommen in die Bibliothek „Movies“. Das Panel nimmt eine
+  Filmbibliothek nur, wenn sie in keinem Bouquet ist, und legt sonst eine an. Die
+  Titel bleiben in ihren Kategorien, also in denselben Bouquets, und spielen von
+  den Stream-Servern, die im Import gewählt wurden; keiner gewählt = Main.
 - Das Logo ist das Poster, bis das von TMDB kommt.
 - Alte Links funktionieren weiter: Ein Player, der die alte Stream-Nummer
   anfragt, bekommt den Film. Favoriten und „Weiterschauen“ dieser Filme beginnen
@@ -261,9 +259,6 @@ Serienbibliothek (Abschnitt 2.4). Bleiben sie unter Filme, werden ihre Namen nic
 als Folgen erkannt („S01E02“, „Staffel 1 Folge 2“), oder sie haben einen eigenen
 User-Agent oder Referer. Importiere eine solche Gruppe künftig mit **Als Serien
 importieren**.
-
-**Was bedeutet Direkt für VOD?**
-Das Panel überträgt externe Dateien in beiden Modi und zählt die Verbindungen. Der Player erhält einen Wiedergabelink, der die Anbieteradresse verbirgt.
 
 **Kann ich einen eigenen Kanal aus VOD-Streams bauen?**
 Nein. Eigene Kanäle nutzen nur Titel aus der **Bibliothek**.

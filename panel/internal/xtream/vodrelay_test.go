@@ -7,6 +7,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,7 +20,7 @@ import (
 // through; a refused range and a dead source answer as such; HEAD sends no body.
 func TestProxyRemote(t *testing.T) {
 	proxyRemote := func(w http.ResponseWriter, r *http.Request, src string, _ func(int64) bool) {
-		relayTest(t, vodremote.Source{Private: true}).relayTitle(w, r, "1", src, store.SourceRequest{}, 0, "", nil, "")
+		relayTest(t, vodremote.Source{Private: true}).relayTitle(w, r, "1", src, store.SourceRequest{}, 0, titleViewer{}, "", nil)
 	}
 	html := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
@@ -102,10 +103,52 @@ func TestProxyRemote(t *testing.T) {
 
 func TestRelayRequiresPublicMedia(t *testing.T) {
 	r := httptest.NewRecorder()
-	relayTest(t, vodremote.Source{}).relayTitle(r, httptest.NewRequest("GET", "/", nil), "1", "http://127.0.0.1:1/media", store.SourceRequest{}, 0, "", nil, "")
+	relayTest(t, vodremote.Source{}).relayTitle(r, httptest.NewRequest("GET", "/", nil), "1", "http://127.0.0.1:1/media", store.SourceRequest{}, 0, titleViewer{}, "", nil)
 	if r.Code != http.StatusBadGateway || r.Header().Get("Location") != "" || strings.Contains(r.Body.String(), "127.0.0.1") {
 		t.Fatal("unexpected relay response")
 	}
+}
+
+// A provider without a free connection: said before anything is fetched; the
+// connection is held as long as the title is read, with the account's login.
+func TestRelayTakesAProviderConnection(t *testing.T) {
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		_, _ = io.WriteString(w, r.URL.Path)
+	}))
+	defer src.Close()
+	h := relayTest(t, vodremote.Source{Private: true})
+	slots := &fakeTitleSlots{url: src.URL + "/acc7.mp4"}
+	h.engine2 = slots
+	play := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.relayTitle(w, httptest.NewRequest("GET", "/", nil), "1/5", src.URL+"/line.mp4", store.SourceRequest{}, 3, titleViewer{line: 4, title: 5}, "", nil)
+		return w
+	}
+	if w := play(); w.Code != 200 || w.Body.String() != "/acc7.mp4" || slots.taken != 1 || slots.held != 0 {
+		t.Fatalf("%d %q %+v", w.Code, w.Body, slots)
+	}
+	slots.err = streamlink.ErrProviderFull
+	if w := play(); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), h.b.T("en", "error.provider_connections_full")) {
+		t.Fatalf("%d %q", w.Code, w.Body)
+	}
+}
+
+type fakeTitleSlots struct {
+	StreamEngine
+	url         string
+	err         error
+	taken, held int
+}
+
+func (f *fakeTitleSlots) PanelTitle(_ context.Context, _ int64, _, _ string, _ uint64, _ int64, src *vodremote.Source) (func(), error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	src.URL = f.url
+	f.taken++
+	f.held++
+	return func() { f.held-- }, nil
 }
 
 // relayTest is a handler that can pass titles on; every source gets src's

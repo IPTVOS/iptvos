@@ -11,7 +11,7 @@ channel. This chapter covers both, with the examples "Muster-Film" and the
 channel "Musterdetektive 24/7".
 
 VOD streams are listed with every other movie under **Library › Movies**
-(badge **Provider** or **M3U**). Their own list, with the bulk actions, opens
+(badge **M3U**). Their own list, with the bulk actions, opens
 with the **VOD Streams** button at the top of **Library › Movies**. Custom
 channels are under **Streams › Custom Channels**.
 
@@ -22,8 +22,6 @@ channels are under **Streams › Custom Channels**.
 | Term | What it is |
 |---|---|
 | **VOD stream** | A single movie or episode from a provider playlist, without further info such as plot or rating. |
-| **Direct** | The panel relays remote files and counts connections in both modes. The player receives a playback link that hides the provider URL. |
-| **Through the server** | Your server fetches the file and passes it on to the player. |
 | **Series library** | Series with seasons and episodes in the **Library** area (BETA). That is where they appear under Series in the apps. |
 | **Custom channel** (24/7 channel) | A channel that plays a list of movies and episodes in an endless loop, with a programme created automatically. |
 
@@ -48,28 +46,26 @@ for live streams (chapter [Live Streams](./live-streams.md)), with these
 differences:
 
 - **Type** is **Movie (VOD)**. The type cannot be changed after creation.
-- There is **Playback** with **Direct** and **Through the server** (section
-  2.3).
 - Catch-up and the **Servers** card are missing.
 
 ### 2.2 The list
 
 The **VOD Streams** list works like the live stream list. For
-VOD there is also:
+VOD there are also:
 
 - the tabs **All / Movies / Series**: **Series** shows the entries whose name
-  looks like an episode (e.g. "S01E02"),
-- the column **Playback** with **Direct** or **Through the server**,
-- in the row menu **Play through the server** or **Use Direct mode**.
+  looks like an episode (e.g. "S01E02").
 
 There are no filters by server or problem here. A VOD stream is
 **Online** while someone plays it, otherwise **Ready** or **Disabled**.
 
-### 2.3 How remote playback works
+### 2.3 Where they play from
 
-The panel relays remote files and counts connections in both modes. The player receives a playback link that hides the provider URL.
-
-The **Keep Direct mode for VOD** switch preserves the import setting. Allow panel bandwidth for each viewer. Seeking depends on range support at the provider. Use a public HTTP or HTTPS media file.
+A VOD stream plays through Main: the panel fetches the file with the provider's
+user agent and proxy and passes it on. Allow bandwidth on Main for each viewer.
+The titles of the library play from the stream servers chosen for them (chapter
+[Library](./library.md), section 4.2). The player never sees the provider's
+address. Seeking works when the provider answers range requests.
 
 ### 2.4 VOD streams become library titles by themselves
 
@@ -88,9 +84,10 @@ What happens:
   If there is no series library yet, the panel creates one ("Series"). The
   series land in series categories named like their previous VOD category and
   in the same bouquets.
-- The other films go into “Movies (direct)” or “Movies” according to the import setting. The panel
-  uses such a library only when it is in no bouquet, and creates one when there
-  is none. The titles stay in their categories, so in the same bouquets.
+- The other films go into the library "Movies". The panel uses a movie library
+  only when it is in no bouquet, and creates one when there is none. The titles
+  stay in their categories, so in the same bouquets, and play from the stream
+  servers chosen in the import; none chosen = Main.
 - The logo is the poster until TMDB's arrives.
 - Old links keep working: a player that asks for the old stream number gets the
   film. Favourites and "continue watching" of these films start over in the
@@ -251,9 +248,6 @@ The panel moves them to the series library by itself about a minute after
 they arrive (section 2.4). If they stay under Movies, their names are not
 recognised as episodes ("S01E02", "Season 1 Episode 2"), or they have their own
 User-Agent or Referer. Import such a group with **Import as series** next time.
-
-**What does Direct mean for VOD?**
-The panel relays remote files and counts connections in both modes. The player receives a playback link that hides the provider URL.
 
 **Can I build a custom channel from VOD streams?**
 No. Custom channels only use titles from the **Library**.

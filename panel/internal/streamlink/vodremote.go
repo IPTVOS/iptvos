@@ -30,6 +30,7 @@ const remoteProtocol = 26
 type RemoteTitle struct {
 	ItemID    int64  // the movie, or the episode's series
 	Servers   []int  // its stream servers (0: the panel itself)
+	Provider  int64  // whose connections it uses (0: nobody's)
 	Container string // mkv, mp4, m3u8, … ("": not known)
 	Source    func(context.Context) (vodremote.Source, error)
 }
@@ -110,6 +111,9 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 	if maxConn > 0 && (others >= maxConn || e.overLimit(ln, addr, int64(ch), maxConn-others, now)) {
 		return "", true, true, nil
 	}
+	if e.titlesFull(t.Provider, ln, addr.String(), now) {
+		return "", false, true, ErrProviderFull
+	}
 	cur := e.cursors[ch]
 	if cur == nil {
 		cur = &seed.Cursor{}
@@ -153,10 +157,11 @@ func (e *Engine) capacity(s Server) int {
 
 // onVODSource answers a server's question for a remote title's source: only
 // for a title this server has a viewer for, by a token issued to it.
-func (e *Engine) onVODSource(ctx context.Context, lb uint32, req uplink.VODSourceRequest) (vodremote.Source, error) {
+func (e *Engine) onVODSource(ctx context.Context, lb uint32, req uplink.VODSourceRequest) (uplink.VODSource, error) {
+	var none uplink.VODSource
 	num := req.Channel &^ uplink.VODChannel(0)
 	if req.Channel&uplink.VODChannel(0) == 0 || e.remoteTitles == nil || !e.remoteGrant(lb, req, time.Now()) {
-		return vodremote.Source{}, uplink.ErrNoTitle
+		return none, uplink.ErrNoTitle
 	}
 	var itemID, episodeID int64
 	switch n := int64(num); {
@@ -165,21 +170,30 @@ func (e *Engine) onVODSource(ctx context.Context, lb uint32, req uplink.VODSourc
 	case n >= vodMovieOffset:
 		itemID = n - vodMovieOffset
 	default:
-		return vodremote.Source{}, uplink.ErrNoTitle
+		return none, uplink.ErrNoTitle
 	}
 	t, err := e.remoteTitles(ctx, itemID, episodeID)
 	if errors.Is(err, ErrNoRemote) {
-		return vodremote.Source{}, uplink.ErrNoTitle
+		return none, uplink.ErrNoTitle
 	}
 	if err != nil {
-		return vodremote.Source{}, err
+		return none, err
 	}
 	src, err := t.Source(ctx)
 	if err != nil {
 		e.log.Warn("remote title without a source", "title", num, "err", err)
-		return vodremote.Source{}, uplink.ErrNoTitle
+		return none, uplink.ErrNoTitle
 	}
-	return src, nil
+	line, ip := e.viewerOfSession(lb, req)
+	holder := titleHolder(t.Provider, req.Session)
+	acct, pooled, err := e.takeTitle(ctx, slotKey{lb, holder}, t.Provider, titleUse{line: line, ip: ip, num: num}, &src)
+	if err != nil {
+		return none, err
+	}
+	if !pooled {
+		return uplink.VODSource{Source: src}, nil
+	}
+	return uplink.VODSource{Source: src, Holder: holder, Provider: t.Provider, Account: acct}, nil
 }
 
 func (e *Engine) remoteGrant(lb uint32, req uplink.VODSourceRequest, now time.Time) bool {

@@ -806,7 +806,7 @@ func (h *Handler) applyProviderEntry(w http.ResponseWriter, r *http.Request) {
 			Name        string `json:"name"`
 			CategoryIDs []int  `json:"category_ids"`
 			NameSync    bool   `json:"name_sync"`  // keep the name in sync with the provider
-			ServerIDs   []int  `json:"server_ids"` // a live channel's stream servers (enrolled ones; others are dropped)
+			ServerIDs   []int  `json:"server_ids"` // a live channel's stream servers, or those a film plays from (enrolled ones; others are dropped)
 		} `json:"create"` // or add a new channel
 		TakeLogo bool `json:"take_logo"`
 		Restart  bool `json:"restart"` // restart a running channel right away
@@ -858,6 +858,19 @@ func (h *Handler) applyProviderEntry(w http.ResponseWriter, r *http.Request) {
 		if len(in.Create.ServerIDs) > 0 && e.Type == "live" {
 			if _, err := h.st.SetChannelStreamServers(ctx, s.ID, in.Create.ServerIDs); err != nil {
 				_ = h.st.DeleteStream(context.WithoutCancel(ctx), s.ID)
+				h.fail(w, r, err)
+				return
+			}
+		}
+		if e.Type == "vod" && len(in.Create.ServerIDs) > 0 { // its title in the library keeps them
+			known, err := h.st.EnrolledStreamServers(ctx)
+			if err != nil {
+				h.fail(w, r, err)
+				return
+			}
+			d := s.Delivery
+			d.ServerIDs = slices.DeleteFunc(slices.Clone(in.Create.ServerIDs), func(id int) bool { return !known[id] })
+			if s, err = h.st.UpdateStream(ctx, s.ID, store.StreamPatch{Delivery: &d}); err != nil {
 				h.fail(w, r, err)
 				return
 			}

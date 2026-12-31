@@ -12,7 +12,7 @@ import {
 import { Logo } from '../ChannelsPage';
 import { LogoPicker } from '../LogoPicker';
 import { PreviewDrawer } from '../StreamPreview';
-import { Poster } from '../vod/VODPage';
+import { Poster } from '../vod/Poster';
 import { EncodingBadge, fmtDur, slotTitle } from './PlayoutPage';
 
 // the audio track a channel prefers: the stored ISO 639-2 code and the code its name is looked up by

@@ -510,12 +510,12 @@ func (h *Handler) sendStream(w http.ResponseWriter, r *http.Request, u *store.Us
 				prov = *s.ProviderID
 			}
 			sid := strconv.FormatInt(s.ID, 10)
-			h.relayTitle(w, r, "s"+sid, s.SourceURL, req, prov, r.URL.Query().Get("u"), func(sealed, ext string) string {
+			h.relayTitle(w, r, "s"+sid, s.SourceURL, req, prov, titleViewer{u.ID, tag, uint64(s.ID)}, r.URL.Query().Get("u"), func(sealed, ext string) string {
 				if name, _, _ := strings.Cut(path.Base(r.URL.Path), "."); name == sid { // …/<id>.m3u8
 					return sid + ext + "?u=" + sealed
 				}
 				return "?u=" + sealed // /play/<token>/m3u8: the same address
-			}, tag)
+			})
 			return
 		}
 		h.engine2Live(w, r, u, s) // the stream servers (engine2.go)
@@ -631,7 +631,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 			out = append(out, h.streamEntry(base, p.num, *p.s, catID))
 		}
 		if action == "get_vod_streams" {
-			out = append(out, h.libraryVODStreams(ctx, u, catFilter, len(out))...)
+			out = append(out, h.libraryVODStreams(ctx, panelBase(r), u, catFilter, len(out))...)
 		}
 		httpx.JSON(w, http.StatusOK, out)
 	case "get_vod_info":
@@ -662,7 +662,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 	case "get_series_categories":
 		httpx.JSON(w, http.StatusOK, h.seriesCategories(ctx, u))
 	case "get_series":
-		httpx.JSON(w, http.StatusOK, h.seriesList(ctx, u, r.Form.Get("category_id")))
+		httpx.JSON(w, http.StatusOK, h.seriesList(ctx, panelBase(r), u, r.Form.Get("category_id")))
 	case "get_series_info":
 		id, _ := strconv.ParseInt(r.Form.Get("series_id"), 10, 64)
 		h.seriesInfo(w, r, u, id)

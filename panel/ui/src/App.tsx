@@ -49,8 +49,7 @@ import { EPGPage } from './pages/EPGPage';
 import { TitlesPage } from './pages/titles/TitlesPage';
 import { VodOsPage } from './pages/titles/VodOsPage';
 import { PlayerPreview } from './pages/titles/PlayerPreview';
-import { TitlePage } from './pages/titles/TitlePage';
-import { VODItemPage } from './pages/vod/VODItemPage';
+import { TitleByTMDB, TitlePage } from './pages/titles/TitlePage';
 import { LibrariesPage } from './pages/vod/LibrariesPage';
 import { EngineServersPage } from './pages/EngineServersPage';
 import { EngineServerPage } from './pages/EngineServerPage';
@@ -174,9 +173,11 @@ export function App() {
           <Route path="vod/preview" element={<StaffOnly><PlayerPreview /></StaffOnly>} />
           <Route path="movies" element={<StaffOnly><TitlesPage key="movie" kind="movie" /></StaffOnly>} />
           <Route path="series" element={<StaffOnly><TitlesPage key="series" kind="series" /></StaffOnly>} />
-          <Route path="movies/:lib/:tmdb" element={<StaffOnly><TitlePage key="movie" kind="movie" /></StaffOnly>} />
-          <Route path="series/:lib/:tmdb" element={<StaffOnly><TitlePage key="series" kind="series" /></StaffOnly>} />
-          <Route path="vod/:id" element={<StaffOnly><VODItemPage /></StaffOnly>} />
+          <Route path="movies/:id" element={<StaffOnly><TitlePage key="movie" kind="movie" /></StaffOnly>} />
+          <Route path="series/:id" element={<StaffOnly><TitlePage key="series" kind="series" /></StaffOnly>} />
+          <Route path="movies/:lib/:tmdb" element={<StaffOnly><TitleByTMDB key="movie" kind="movie" /></StaffOnly>} />
+          <Route path="series/:lib/:tmdb" element={<StaffOnly><TitleByTMDB key="series" kind="series" /></StaffOnly>} />
+          <Route path="vod/:id" element={<StaffOnly><TitlePage /></StaffOnly>} />
           <Route path="libraries" element={<StaffOnly><LibrariesPage /></StaffOnly>} />
           <Route path="playout" element={<StaffOnly><PlayoutPage /></StaffOnly>} />
           <Route path="playout/:id" element={<StaffOnly><PlayoutEditPage /></StaffOnly>} />

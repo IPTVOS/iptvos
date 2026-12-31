@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import {
-  Antenna, Check, CirclePlay, Copy, Download, ExternalLink, Eye, Film, Gauge, Images, Link2, LoaderCircle, Pencil, Plus, Radar, RefreshCcw, Repeat, Rows3, Rows4,
-  SlidersHorizontal, Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX, Zap,
+  Antenna, Check, CirclePlay, Copy, Download, Eye, Film, Gauge, Images, Link2, LoaderCircle, Pencil, Plus, Radar, RefreshCcw, Repeat, Rows3, Rows4,
+  SlidersHorizontal, Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX,
 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { fmtDate, fmtKbps, fmtRelative } from '../lib/format';
@@ -171,12 +171,6 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
     onError: (e) => toast((e as Error).message, 'error'),
     onSettled: (_r, _e, a) => setCtlBusy((x) => { const { [a.s.id]: _, ...rest } = x; return rest; }),
   });
-  // VOD streams: direct <-> through the server (PATCH delivery.direct)
-  const setDirect = useMutation({
-    mutationFn: (a: { s: Stream; direct: boolean }) => api<Stream>('PATCH', `/api/admin/streams/${a.s.id}`, { delivery: { ...a.s.delivery, direct: a.direct } }),
-    onSuccess: () => { toast(t('admin.saved')); qc.invalidateQueries({ queryKey: ['streams'] }); },
-    onError: (e) => toast((e as Error).message, 'error'),
-  });
   const del = useDeleteStream();
   const checkStream = useCheckStream();
   const providers = useProviders();
@@ -321,12 +315,11 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
   const { selected, selection: rowSelection, ids: selectedIds, clear: clearSelection } = useSelection();
   // state of the selected channels: the bulk bar offers only what changes something
   const selection = useMemo<StreamSelection>(() => {
-    const c = { enabled: 0, disabled: 0, running: 0, stopped: 0, direct: 0, proxy: 0 };
+    const c = { enabled: 0, disabled: 0, running: 0, stopped: 0 };
     for (const s of all) {
       if (!selected.has(s.id) && !selected.has(String(s.id))) continue;
       if (s.enabled) c.enabled++; else c.disabled++;
       if (live[s.id]?.online) c.running++; else if (s.enabled) c.stopped++;
-      if (s.delivery.direct) c.direct++; else c.proxy++;
     }
     return c;
   }, [all, selected, live]);
@@ -404,8 +397,8 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
     },
     onError: (e) => toast((e as Error).message, 'error'),
   });
-  const act = useRef({ remove, stopStream, restartStream, checkSource, copyText, setPreview, setFpOf, setViewersOf, setReplaceOf, start: (s: Stream) => control.mutate({ s, action: 'start' }), direct: (s: Stream, direct: boolean) => setDirect.mutate({ s, direct }) });
-  act.current = { remove, stopStream, restartStream, checkSource, copyText, setPreview, setFpOf, setViewersOf, setReplaceOf, start: (s: Stream) => control.mutate({ s, action: 'start' }), direct: (s: Stream, direct: boolean) => setDirect.mutate({ s, direct }) };
+  const act = useRef({ remove, stopStream, restartStream, checkSource, copyText, setPreview, setFpOf, setViewersOf, setReplaceOf, start: (s: Stream) => control.mutate({ s, action: 'start' }) });
+  act.current = { remove, stopStream, restartStream, checkSource, copyText, setPreview, setFpOf, setViewersOf, setReplaceOf, start: (s: Stream) => control.mutate({ s, action: 'start' }) };
   const openEditor = useCallback((s: Stream) => nav(`/channels/${s.id}`), [nav]);
 
   const columns = useMemo<Column<Stream>[]>(() => {
@@ -446,13 +439,6 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
         key: 'source', header: t('admin.col_source_server'), title: t('admin.col_source_server'), hideBelow: 'lg',
         sortValue: (s) => engineSources.get(s.id) ?? '',
         cell: (s) => (engineSources.get(s.id) ? <span className="block max-w-28 truncate text-text-2">{engineSources.get(s.id)}</span> : muted),
-      },
-      vod && {
-        // VOD streams: direct (the player fetches the source itself) or through the server
-        key: 'vodmode', header: t('admin.vod_mode'), title: t('admin.vod_mode'), sortValue: (s) => (s.delivery.direct ? 0 : 1),
-        cell: (s) => (s.delivery.direct
-          ? <span title={t('admin.vod_direct_help')}><Badge tone="info"><ExternalLink className="size-3" />{t('admin.vod_direct')}</Badge></span>
-          : <span title={t('admin.vod_proxy_help')}><Badge><Zap className="size-3" />{t('admin.vod_proxy')}</Badge></span>),
       },
       {
         key: 'state', header: t('admin.col_status'), title: t('admin.col_status'),
@@ -527,11 +513,6 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
                 { label: t('admin.check_source'), icon: <Radar />, onSelect: () => act.current.checkSource(s) },
                 ...(!vod ? [{ label: t('admin.replace_source_menu'), icon: <Antenna />, onSelect: () => act.current.setReplaceOf(s) }] : []),
                 ...(isStaff && s.enabled ? [{ label: t('admin.fp_short'), icon: <Fingerprint />, onSelect: () => act.current.setFpOf(s) }] : []),
-                ...(vod
-                  ? [s.delivery.direct
-                    ? { label: t('admin.vod_set_proxy'), icon: <Zap />, onSelect: () => act.current.direct(s, false) }
-                    : { label: t('admin.vod_set_direct'), icon: <ExternalLink />, onSelect: () => act.current.direct(s, true) }]
-                  : []),
                 'separator' as const,
                 { label: t('admin.copy_slug'), icon: <Copy />, onSelect: () => act.current.copyText(s.stream_slug) },
                 ...(isStaff ? [{ label: t('admin.copy_source_url'), icon: <Link2 />, onSelect: () => act.current.copyText(s.source_url) }] : []),
