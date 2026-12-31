@@ -948,7 +948,7 @@ func planImport(entries []store.ImportEntry, matches []*dupMatch, targets map[gk
 				u.Logo = *ed.logo
 			}
 			if ed.tvg != nil {
-				u.TvgID = *ed.tvg
+				u.TvgID, u.TvgIDTyped = *ed.tvg, true
 			}
 			p.updates = append(p.updates, u)
 			continue
@@ -981,7 +981,7 @@ func planImport(entries []store.ImportEntry, matches []*dupMatch, targets map[gk
 			e.Logo = *ed.logo
 		}
 		if ed.tvg != nil {
-			e.TvgID = *ed.tvg
+			e.TvgID, e.TvgIDTyped = *ed.tvg, true
 		}
 		d := t.delivery
 		if d.ArchiveDays == archiveFromPlaylist {

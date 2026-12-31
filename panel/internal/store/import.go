@@ -27,7 +27,9 @@ type ImportEntry struct {
 	Kind  string // the playlist's tvg-type: movie | series ("" = not given)
 	Logo  string
 	TvgID string
-	URL   string
+	// TvgIDTyped: a person typed the EPG id in the import (streams.epg_by_hand).
+	TvgIDTyped bool
+	URL        string
 	// Request headers the source needs (#EXTVLCOPT, "|User-Agent=…"; "" = none).
 	UserAgent string
 	Referer   string
@@ -58,13 +60,15 @@ type ImportDelivery struct {
 // URL always, name, logo, EPG id and request headers when not empty.
 // Category, bouquets and delivery settings stay.
 type ImportUpdate struct {
-	ID        int64
-	Name      string
-	URL       string
-	Logo      string
-	TvgID     string
-	UserAgent string
-	Referer   string
+	ID    int64
+	Name  string
+	URL   string
+	Logo  string
+	TvgID string // an id a person chose for the channel stays,
+	// TvgIDTyped: unless a person typed this one in the import.
+	TvgIDTyped bool
+	UserAgent  string
+	Referer    string
 	// Delivery: the import's stream servers and catch-up (live) or direct
 	// playback (VOD) for the existing channel too (#523; nil = keep).
 	Delivery *ImportDelivery
@@ -272,6 +276,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		names, slugCol, srcs, types, logos, epgs []string
 		uas, referers                            []string
 		sorts, cats, archDays, shifts            []int32
+		typed                                    []bool
 		delivs                                   []string                   // delivery JSON per channel
 		lists                                    = map[string]channelList{} // slug → stream servers of a live channel
 	)
@@ -325,6 +330,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		types = append(types, e.Type)
 		logos = append(logos, e.Logo)
 		epgs = append(epgs, e.TvgID)
+		typed = append(typed, e.TvgIDTyped && e.TvgID != "")
 		uas = append(uas, e.UserAgent)
 		referers = append(referers, e.Referer)
 		sorts = append(sorts, posInCat[cid])
@@ -340,12 +346,12 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		var idCats []int32
 		listOf := map[int64]channelList{}
 		rows, err := tx.Query(ctx, `
-			INSERT INTO streams (name, stream_slug, source_url, stream_type, logo_url, epg_channel_id, sort_order, category_id, provider_id, archive_days, delivery, source_user_agent, source_referer, epg_offset, name_sync)
-			SELECT n, sl, u, t, l, e, so, c, $9, ad, dl::jsonb, ua, rf, sh, $15::bool AND $9::bigint IS NOT NULL
-			  FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[], $8::int[], $10::int[], $11::text[], $12::text[], $13::text[], $14::int[])
-			       AS x(n, sl, u, t, l, e, so, c, ad, dl, ua, rf, sh)
+			INSERT INTO streams (name, stream_slug, source_url, stream_type, logo_url, epg_channel_id, sort_order, category_id, provider_id, archive_days, delivery, source_user_agent, source_referer, epg_offset, epg_by_hand, name_sync)
+			SELECT n, sl, u, t, l, e, so, c, $9, ad, dl::jsonb, ua, rf, sh, h, $15::bool AND $9::bigint IS NOT NULL
+			  FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[], $8::int[], $10::int[], $11::text[], $12::text[], $13::text[], $14::int[], $16::bool[])
+			       AS x(n, sl, u, t, l, e, so, c, ad, dl, ua, rf, sh, h)
 			RETURNING id, stream_slug`,
-			names, slugCol, srcs, types, logos, epgs, sorts, cats, opt.ProviderID, archDays, delivs, uas, referers, shifts, opt.NameSync)
+			names, slugCol, srcs, types, logos, epgs, sorts, cats, opt.ProviderID, archDays, delivs, uas, referers, shifts, opt.NameSync, typed)
 		if err != nil {
 			return nil, mapErr(err)
 		}
@@ -385,6 +391,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 
 	// Duplicates to refresh: new source (and name, logo, EPG id when given).
 	var upIDs []int64
+	var upTyped []bool
 	var upNames, upURLs, upLogos, upEPGs, upUAs, upRefs []string
 	for _, u := range opt.Updates {
 		if !ValidSourceURL(u.URL) {
@@ -396,6 +403,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		upURLs = append(upURLs, u.URL)
 		upLogos = append(upLogos, u.Logo)
 		upEPGs = append(upEPGs, u.TvgID)
+		upTyped = append(upTyped, u.TvgIDTyped && u.TvgID != "")
 		upUAs = append(upUAs, u.UserAgent)
 		upRefs = append(upRefs, u.Referer)
 	}
@@ -405,14 +413,15 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 				source_url     = x.u,
 				name           = CASE WHEN x.n <> '' THEN x.n ELSE s.name END,
 				logo_url       = CASE WHEN x.l <> '' THEN x.l ELSE s.logo_url END,
-				epg_channel_id = CASE WHEN x.e <> '' THEN x.e ELSE s.epg_channel_id END,
+				epg_channel_id = CASE WHEN x.e <> '' AND (x.h OR NOT s.epg_by_hand) THEN x.e ELSE s.epg_channel_id END,
+				epg_by_hand    = s.epg_by_hand OR x.h,
 				source_user_agent = CASE WHEN x.ua <> '' THEN x.ua ELSE s.source_user_agent END,
 				source_referer    = CASE WHEN x.rf <> '' THEN x.rf ELSE s.source_referer END,
 				provider_id    = COALESCE($6, s.provider_id),
 				updated_at     = now()
-			  FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], $7::text[], $8::text[]) AS x(id, n, u, l, e, ua, rf)
+			  FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], $7::text[], $8::text[], $9::bool[]) AS x(id, n, u, l, e, ua, rf, h)
 			 WHERE s.id = x.id AND s.source_url NOT LIKE 'playout:%'`,
-			upIDs, upNames, upURLs, upLogos, upEPGs, opt.ProviderID, upUAs, upRefs)
+			upIDs, upNames, upURLs, upLogos, upEPGs, opt.ProviderID, upUAs, upRefs, upTyped)
 		if err != nil {
 			return nil, mapErr(err)
 		}

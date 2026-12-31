@@ -284,12 +284,12 @@ func TestPlanImport(t *testing.T) {
 	h := importTarget{ref: store.CategoryRef{Name: "H", Type: "live"}}
 	targets := map[gkey]importTarget{{"G", "live"}: g, {"H", "live"}: h}
 	edits := map[int]resolvedEdit{
-		0: {name: ptr("A renamed"), category: &store.CategoryRef{Name: "News", Type: "live"}},
+		0: {name: ptr("A renamed"), tvg: ptr("typed.de"), category: &store.CategoryRef{Name: "News", Type: "live"}},
 		2: {logo: ptr("http://l/c")},
 		6: {action: actUpdate}, // second update of channel 11: skipped
 	}
 	p := planImport(entries, matches, targets, edits, map[string]bool{}, true)
-	if len(p.create) != 2 || p.create[0].Name != "A renamed" || p.create[0].Group != "News" || p.create[1].Name != "D" || p.create[1].Group != "Target" {
+	if len(p.create) != 2 || p.create[0].Name != "A renamed" || p.create[0].Group != "News" || !p.create[0].TvgIDTyped || p.create[1].TvgIDTyped || p.create[1].Name != "D" || p.create[1].Group != "Target" {
 		t.Fatalf("create: %+v", p.create)
 	}
 	if d := p.create[1].Delivery; d == nil || d.ServerIDs[0] != 4 || d.ArchiveDays != 2 {
