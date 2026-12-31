@@ -8659,5 +8659,6 @@
   "admin.bulk_unclear_streams": "Incertain pour {n} entrées.",
   "admin.bulk_unclear_desc": "La modification s'est interrompue : elle a peut-être été faite, peut-être pas. Ces éléments ne sont plus sélectionnés : vérifie-les avant de recommencer.",
   "admin.order_note_too_much": "Livrée, mais le client a payé {amount} de trop : la ligne a changé après la commande, cette part de la différence n'était plus due.",
-  "notify.order_note_too_much": "La commande {order} ({what}) a été livrée, mais le client a payé {amount} de trop : la ligne {line} a changé après la commande, cette part de la différence du forfait plus grand n'était plus due. Règle cela avec le client."
+  "notify.order_note_too_much": "La commande {order} ({what}) a été livrée, mais le client a payé {amount} de trop : la ligne {line} a changé après la commande, cette part de la différence du forfait plus grand n'était plus due. Règle cela avec le client.",
+  "admin.bulk_no_answer_title": "Pas de réponse du panel"
 }

@@ -8659,5 +8659,6 @@
   "admin.bulk_unclear_streams": "No está claro en {n} entradas.",
   "admin.bulk_unclear_desc": "El cambio se interrumpió: puede que se haya hecho o no. Estos ya no están seleccionados: compruébalos antes de repetirlo.",
   "admin.order_note_too_much": "Entregado, pero el cliente pagó {amount} de más: la línea cambió después del pedido y esa parte de la diferencia ya no correspondía.",
-  "notify.order_note_too_much": "El pedido {order} ({what}) se ha entregado, pero el cliente pagó {amount} de más: la línea {line} cambió después del pedido y esa parte de la diferencia del paquete mayor ya no correspondía. Acláralo con el cliente."
+  "notify.order_note_too_much": "El pedido {order} ({what}) se ha entregado, pero el cliente pagó {amount} de más: la línea {line} cambió después del pedido y esa parte de la diferencia del paquete mayor ya no correspondía. Acláralo con el cliente.",
+  "admin.bulk_no_answer_title": "Sin respuesta del panel"
 }

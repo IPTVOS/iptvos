@@ -8659,5 +8659,6 @@
   "admin.bulk_unclear_streams": "Bei {n} Einträgen unklar.",
   "admin.bulk_unclear_desc": "Die Änderung brach ab: Sie kann gemacht sein oder nicht. Diese sind nicht mehr ausgewählt: Prüfe sie, bevor du die Aktion wiederholst.",
   "admin.order_note_too_much": "Geliefert, aber der Kunde hat {amount} zu viel bezahlt: Die Line wurde nach der Bestellung geändert, dieser Teil der Differenz war nicht mehr fällig.",
-  "notify.order_note_too_much": "Bestellung {order} ({what}) wurde ausgeliefert, aber der Kunde hat {amount} zu viel bezahlt: Line {line} wurde nach der Bestellung geändert, dieser Teil der Differenz für das größere Paket war nicht mehr fällig. Bitte kläre das mit dem Kunden."
+  "notify.order_note_too_much": "Bestellung {order} ({what}) wurde ausgeliefert, aber der Kunde hat {amount} zu viel bezahlt: Line {line} wurde nach der Bestellung geändert, dieser Teil der Differenz für das größere Paket war nicht mehr fällig. Bitte kläre das mit dem Kunden.",
+  "admin.bulk_no_answer_title": "Keine Antwort vom Panel"
 }

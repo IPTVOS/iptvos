@@ -8659,5 +8659,6 @@
   "admin.bulk_unclear_streams": "{n} kayıt için belirsiz.",
   "admin.bulk_unclear_desc": "Değişiklik yarıda kesildi; yapılmış da olabilir, yapılmamış da. Bunlar artık seçili değil: tekrarlamadan önce kontrol et.",
   "admin.order_note_too_much": "Teslim edildi, ama müşteri {amount} fazla ödedi: hat siparişten sonra değişti, farkın bu kısmı artık gerekmiyordu.",
-  "notify.order_note_too_much": "{order} siparişi ({what}) teslim edildi, ama müşteri {amount} fazla ödedi: {line} hattı siparişten sonra değişti, büyük paket farkının bu kısmı artık gerekmiyordu. Lütfen müşteriyle çöz."
+  "notify.order_note_too_much": "{order} siparişi ({what}) teslim edildi, ama müşteri {amount} fazla ödedi: {line} hattı siparişten sonra değişti, büyük paket farkının bu kısmı artık gerekmiyordu. Lütfen müşteriyle çöz.",
+  "admin.bulk_no_answer_title": "Panelden yanıt gelmedi"
 }

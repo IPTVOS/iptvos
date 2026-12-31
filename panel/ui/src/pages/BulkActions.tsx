@@ -5,7 +5,7 @@ import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { BULK_SYNC_MAX, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
 import { BulkJobModal, UnclearNote } from './BulkJob';
-import { api } from '../lib/api';
+import { api, noAnswer } from '../lib/api';
 import { startText } from './StartReasons';
 import { ServerTree, useEngineServers, type EngineServer } from './ChannelEngineServers';
 import { normaliseTree, type SourceMode, type TreeRow } from '../lib/serverTree';
@@ -94,6 +94,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
   const [job, setJob] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unclear, setUnclear] = useState<number[] | null>(null); // sent, but no answer came
   const jobs = useBulkJobs(kind);
   const closedHere = useRef(new Set<string>());
   useEffect(() => {
@@ -142,18 +143,40 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
     if (j.starting) void follow(j.starting);
     if (ownJob.current === j.id) { ownJob.current = ''; onSelect(j.failed_ids ?? []); }
   };
+  /** The panel's answer; null when none came: the change may be made or not, so the selection ends and is not offered again. */
+  const answerOf = async <T,>(send: () => Promise<T>): Promise<T | null> => {
+    try {
+      const r = await send();
+      if (r) return r;
+    } catch (e) { if (!noAnswer(e)) throw e; }
+    setDialog(null);
+    setUnclear(ids);
+    onClear();
+    void invalidateBulk();
+    return null;
+  };
+  /** A job whose start got no answer but which runs: the newest unknown one with this action and size. */
+  const startJob = (action: string, extra: Record<string, unknown>) => startBulkJob(kind, { ids, action, ...extra }).catch(async (e) => {
+    const known = new Set((jobs.data ?? []).map((j) => j.id));
+    const now = noAnswer(e) ? (await jobs.refetch()).data : undefined;
+    const j = now?.find((x) => x.action === action && x.total === ids.length && !known.has(x.id) && !closedHere.current.has(x.id));
+    if (!j) throw e;
+    return j;
+  });
   const run = async (action: string, extra: Record<string, unknown> = {}) => {
     if (ids.length > BULK_SYNC_MAX && action !== 'start') {
       setStarting(true);
       try {
-        const j = await startBulkJob(kind, { ids, action, ...extra });
+        const j = await answerOf(() => startJob(action, extra));
+        if (!j) return;
         setDialog(null);
         ownJob.current = startedHere.current = j.id;
         setJob(j.id);
       } finally { setStarting(false); }
       return;
     }
-    const r = await bulk.mutateAsync({ ids, action, ...extra });
+    const r = await answerOf(() => bulk.mutateAsync({ ids, action, ...extra }));
+    if (!r) return;
     report(r);
     if (r.restarting) toast(t('admin.bulk_servers_restarting', { n: r.restarting }));
     setDialog(null);
@@ -243,9 +266,10 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
       );
     };
     const sendServers = async () => {
-      const r = await api<{ changed: number; unchanged: number; skipped: number[] }>('POST', '/api/admin/engine/channels/servers', mode === 'set'
+      const r = await answerOf(() => api<{ changed: number; unchanged: number; skipped: number[] }>('POST', '/api/admin/engine/channels/servers', mode === 'set'
         ? { ids, mode, servers: rows.map((x) => x.id), source_mode: source, parents: source === 'multi' ? {} : Object.fromEntries(rows.filter((x) => x.parent).map((x) => [x.id, x.parent])) }
-        : { ids, mode, servers: rows.map((x) => x.id) });
+        : { ids, mode, servers: rows.map((x) => x.id) }));
+      if (!r) return;
       toast(t('admin.bulk_servers_done', { changed: r.changed, unchanged: r.unchanged })
         + (r.skipped.length ? ' ' + t('admin.bulk_servers_skipped', { n: r.skipped.length }) : ''));
       setDialog(null);
@@ -334,6 +358,13 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
         if (ownJob.current === job) { ownJob.current = ''; onClear(); }
         closedHere.current.add(job); setJob(null);
       }} />}
+      {unclear && (
+        // closing it reads the list again: the panel may have gone on after the connection dropped
+        <Modal open onClose={() => { setUnclear(null); void invalidateBulk(); }} title={t('admin.bulk_no_answer_title')}
+          footer={<Button onClick={() => { setUnclear(null); void invalidateBulk(); }}>{t('admin.close')}</Button>}>
+          <UnclearNote kind={kind} ids={unclear} />
+        </Modal>
+      )}
       {error && (
         <Modal open onClose={() => setError(null)} title={t('admin.bulk_error_title')} footer={<Button onClick={() => setError(null)}>{t('admin.close')}</Button>}>
           <Alert tone="danger">{error}</Alert>

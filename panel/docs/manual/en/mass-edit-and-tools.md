@@ -66,12 +66,13 @@ The **Streams**, **Lines** and **Resellers** tabs work the same way:
 The panel reports the result as "{n} done" or "{ok} done, {failed} failed".
 Entries that could not be changed are listed with their reason under "{n}
 could not be changed". Every entry goes through the same checks as a single
-change, including permissions and credits. Only the entries still to be done stay
-selected, so you can run the action again without changing the others twice. When
-extending, lines that never expire stay unchanged; the result counts them. If a
-change broke off, so that the panel cannot tell whether it was made, the result
-lists it apart ("Not clear for {n} lines.") and does not keep it selected: check
-these before you do it again.
+change, including permissions and credits. Only the entries that were certainly not
+changed stay selected for another try. When extending, lines that never expire stay
+unchanged; the result counts them. If a change broke off, so that the panel cannot
+tell whether it was made, the result lists it apart ("Not clear for {n} lines.") and
+does not keep it selected: check these before you do it again. If no answer arrives
+at all because the connection dropped, **No answer from the panel** opens: the whole
+selection is unclear and is cleared.
 
 ---
 

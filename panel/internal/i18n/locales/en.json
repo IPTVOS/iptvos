@@ -8659,5 +8659,6 @@
   "admin.bulk_unclear_streams": "Not clear for {n} entries.",
   "admin.bulk_unclear_desc": "The change broke off, so it may or may not have been made. These are no longer selected: check them before you do it again.",
   "admin.order_note_too_much": "Delivered, but the customer paid {amount} too much: the line changed after the order, so that part of the difference was no longer due.",
-  "notify.order_note_too_much": "Order {order} ({what}) was delivered, but the customer paid {amount} too much: line {line} changed after the order was made, so that part of the difference for the bigger package was no longer due. Please settle it with the customer."
+  "notify.order_note_too_much": "Order {order} ({what}) was delivered, but the customer paid {amount} too much: line {line} changed after the order was made, so that part of the difference for the bigger package was no longer due. Please settle it with the customer.",
+  "admin.bulk_no_answer_title": "No answer from the panel"
 }

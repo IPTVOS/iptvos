@@ -69,12 +69,13 @@ Das Ergebnis meldet das Panel als „{n} erledigt“ oder „{ok} erledigt, {fai
 fehlgeschlagen“. Einträge, die nicht geändert werden konnten, stehen mit
 Grund in der Liste „{n} konnten nicht geändert werden“. Jeder Eintrag läuft
 durch dieselben Prüfungen wie eine Einzeländerung, auch Berechtigungen und Credits.
-Nur die Einträge, die noch offen sind, bleiben ausgewählt; du kannst die Aktion
-also wiederholen, ohne die anderen doppelt zu ändern. Beim Verlängern bleiben
+Nur die Einträge, die sicher nicht geändert wurden, bleiben für einen neuen Versuch
+ausgewählt. Beim Verlängern bleiben
 Lines, die nie ablaufen, unverändert; das Ergebnis zählt sie. Brach eine Änderung
 ab, sodass das Panel nicht weiß, ob sie gemacht wurde, steht sie getrennt im
 Ergebnis („Bei {n} Lines unklar.“) und bleibt nicht ausgewählt: Prüfe sie, bevor du
-die Aktion wiederholst.
+die Aktion wiederholst. Kommt gar keine Antwort, weil die Verbindung abbrach, öffnet
+sich **Keine Antwort vom Panel**: Die ganze Auswahl ist unklar und wird aufgehoben.
 
 ---
 
