@@ -635,7 +635,8 @@ Is a restart waiting? `ls /var/run/reboot-required` (Ubuntu / Debian) or
 
 | | Owner | Admin | Staff | Viewer |
 |---|---|---|---|---|
-| View the **Servers** page and the servers' pages | yes | yes | with the **Servers** right (read) | yes |
+| View the **Servers** page | yes | yes | with the **Servers** right (read) | yes, without the addresses |
+| Open a server's page | yes | yes | with the **Servers** right (read) | no |
 | **Add load balancer**, **Server actions**, a server's **Settings** tab | yes | yes | with the **Servers** right (write) | no |
 
 ---

@@ -41,9 +41,11 @@ import (
 //	PUT    /api/admin/engine/channels/{id}       {servers: [{id, is_source, parent}], source_mode, distribution,
 //	                                              timeshift_server, thumbnail_server}; no servers: every server
 //	POST   /api/admin/engine/channels/servers    {ids, mode: set|add|remove, servers, parents?, source_mode?}: many channels' servers (bulk.go)
-func (e *Engine) Register(mux *http.ServeMux, protect func(http.HandlerFunc) http.HandlerFunc, b *i18n.Bundle) {
+//
+// view admits the Viewer role as well, whose requests carry WithoutAddresses.
+func (e *Engine) Register(mux *http.ServeMux, protect, view func(http.HandlerFunc) http.HandlerFunc, b *i18n.Bundle) {
 	a := api{e: e, b: b}
-	mux.HandleFunc("GET /api/admin/engine", protect(a.overview))
+	mux.HandleFunc("GET /api/admin/engine", view(a.overview))
 	mux.HandleFunc("PUT /api/admin/engine/settings", protect(a.settings))
 	mux.HandleFunc("PUT /api/admin/engine/certificate", protect(a.certificate))
 	a.registerSelfUpdate(mux, protect)
@@ -57,7 +59,7 @@ func (e *Engine) Register(mux *http.ServeMux, protect func(http.HandlerFunc) htt
 	mux.HandleFunc("GET /api/admin/engine/servers/{id}", protect(a.server))
 	mux.HandleFunc("PUT /api/admin/engine/servers/{id}/drain", protect(a.drain))
 	mux.HandleFunc("GET /api/admin/engine/servers/{id}/load", protect(a.load))
-	mux.HandleFunc("GET /api/admin/engine/load", protect(a.loadAll))
+	mux.HandleFunc("GET /api/admin/engine/load", view(a.loadAll))
 	mux.HandleFunc("PUT /api/admin/engine/servers/order", protect(a.order))
 	mux.HandleFunc("DELETE /api/admin/engine/servers/{id}", protect(a.unlessMoving(a.remove)))
 	mux.HandleFunc("GET /api/admin/engine/channels", protect(a.plans))
@@ -112,6 +114,15 @@ func (a api) overview(w http.ResponseWriter, r *http.Request) {
 	list, err := a.e.Servers(r.Context())
 	if err != nil {
 		a.fail(w, r, err)
+		return
+	}
+	if hidesAddresses(r.Context()) {
+		for i := range list {
+			list[i] = list[i].withoutAddresses()
+		}
+		set := a.e.GetSettings()
+		set.LinkURL = ""
+		httpx.JSON(w, http.StatusOK, map[string]any{"settings": set, "servers": list, "protocol": uplink.ProtocolVersion})
 		return
 	}
 	cert, err := a.e.CertStatus(r.Context())

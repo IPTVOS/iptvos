@@ -187,7 +187,8 @@ func newRigOn(t *testing.T, dbURL string, clean bool, opts ...func(*Options)) *r
 	xc := http.NewServeMux()
 	h.Register(xc)
 	api := http.NewServeMux()
-	e.Register(api, func(f http.HandlerFunc) http.HandlerFunc { return f }, b)
+	pass := func(f http.HandlerFunc) http.HandlerFunc { return f }
+	e.Register(api, pass, pass, b)
 	return &rig{t: t, ctx: ctx, e: e, st: st, box: box, b: b, xc: xc, api: api, down: down, lbs: map[uint32]*testLB{}, byHost: map[string]*testLB{}}
 }
 

@@ -40,9 +40,10 @@ func (h *Handler) registerWebhooks(mux *http.ServeMux) {
 func (h *Handler) SetWebhooks(s *webhooks.Service) { h.hooks = s }
 
 // webhookScope: nil for the team (all hooks), else the caller's own account.
+// A viewer sees none of the others': their addresses may hold a key.
 func webhookScope(r *http.Request) []int64 {
 	p := principal(r)
-	if p.IsStaff() {
+	if p.IsStaff() && p.Role != "viewer" {
 		return nil
 	}
 	return []int64{p.ID()}

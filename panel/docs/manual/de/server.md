@@ -671,7 +671,8 @@ Steht ein Neustart an? `ls /var/run/reboot-required` (Ubuntu / Debian) oder
 
 | | Inhaber | Admin | Mitarbeiter | Betrachter |
 |---|---|---|---|---|
-| Seite **Server** und Seiten der Server ansehen | ja | ja | mit Berechtigung **Server** (lesen) | ja |
+| Seite **Server** ansehen | ja | ja | mit Berechtigung **Server** (lesen) | ja, ohne die Adressen |
+| Seite eines Servers öffnen | ja | ja | mit Berechtigung **Server** (lesen) | nein |
 | **Load Balancer hinzufügen**, **Server-Aktionen**, der Reiter **Einstellungen** eines Servers | ja | ja | mit Berechtigung **Server** (schreiben) | nein |
 
 ---

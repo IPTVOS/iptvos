@@ -159,13 +159,14 @@ function Summary({ list }: { list: EngineServer[] | undefined }) {
 }
 
 /** A server as a card on a phone: name and state, then six labelled figures and the last hour; a server that is not connected says its state under its name. */
-function ServerCard({ s, points, now, kind, menu, onOpen }: { s: EngineServer; points?: LoadPoint[]; now: number; kind: SparkKind; menu: ReactNode; onOpen: () => void }) {
+function ServerCard({ s, points, now, kind, menu, onOpen }: { s: EngineServer; points?: LoadPoint[]; now: number; kind: SparkKind; menu: ReactNode; onOpen?: () => void }) {
   const { t } = useI18n();
   const cell = (label: string, body: ReactNode) => <div className="min-w-0"><p className="mb-1 text-xs text-muted">{label}</p>{body}</div>;
   return (
     <li className="px-5 py-4" data-row="">
       <div className="flex items-start gap-3">
-        <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left"><ServerName s={s} /></button>
+        {onOpen ? <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left"><ServerName s={s} /></button>
+          : <div className="min-w-0 flex-1"><ServerName s={s} /></div>}
         <div className="shrink-0" onClick={(e) => e.stopPropagation()}>{menu}</div>
       </div>
       {s.connected && <>
@@ -186,7 +187,9 @@ function ServerCard({ s, points, now, kind, menu, onOpen }: { s: EngineServer; p
 
 export function EngineServersPage() {
   const { t } = useI18n();
-  const { canWrite } = useAuth();
+  const { canWrite, admin } = useAuth();
+  // the Viewer role sees how the servers do, without their addresses and pages
+  const opens = admin?.role !== 'viewer';
   const nav = useNavigate();
   const narrow = useNarrow();
   const [live, setLive] = useState(true);
@@ -229,7 +232,7 @@ export function EngineServersPage() {
 
   const cols = useMemo<Column<EngineServer>[]>(() => [
     { key: 'name', header: t('admin.srv2_col_server'), width: 'w-48', sortValue: (s) => s.name.toLowerCase(), cell: (s) => <ServerName s={s} attention /> },
-    { key: 'address', header: t('admin.srv_col_ip'), width: 'w-40', hideBelow: 'md', sortValue: (s) => s.ips?.[0]?.ip ?? '', cell: (s) => <IPCell s={s} /> },
+    ...(!opens ? [] : [{ key: 'address', header: t('admin.srv_col_ip'), width: 'w-40', hideBelow: 'md', sortValue: (s) => s.ips?.[0]?.ip ?? '', cell: (s) => <IPCell s={s} /> } satisfies Column<EngineServer>]),
     { key: 'viewers', header: t('admin.es_viewers'), width: 'w-24', sortValue: (s) => (s.connected ? s.viewers : -1), cell: (s) => <ViewersCell s={s} compact={compact} /> },
     { key: 'network', header: t('admin.srv2_col_network'), width: 'w-40', hideBelow: 'sm', sortValue: (s) => (liveLoad(s)?.net_out_bps ?? s.out_bps ?? -1), cell: (s) => <NetworkCell s={s} compact={compact} /> },
     { key: 'cpu', header: t('admin.srv_col_cpu'), width: 'w-24', hideBelow: 'md', sortValue: (s) => resourceBars(s)?.cpu ?? -1, cell: (s) => <CpuRing s={s} /> },
@@ -244,13 +247,13 @@ export function EngineServersPage() {
         className="-ml-1 rounded bg-transparent py-0.5 pr-1 text-xs font-medium text-muted hover:text-text">
         <option value="viewers">{t('admin.srv2_hour_viewers')}</option><option value="sending">{t('admin.srv2_hour_sending')}</option></select>,
       cell: (s) => (s.connected ? <HourSpark points={points(s)} kind={spark} now={now} /> : <span className="text-muted">–</span>) },
-    actionsColumn<EngineServer>(t('admin.es_actions'), (s) => (
+    ...(!opens ? [] : [actionsColumn<EngineServer>(t('admin.es_actions'), (s) => (
       <div className="flex items-center justify-end gap-1">
         <Button size="icon-sm" variant="ghost" icon={<Settings2 />} aria-label={t('admin.srv_open_dots')} title={t('admin.srv_open_dots')}
           className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-lg:hidden" onClick={() => nav(`/servers/${s.id}?tab=settings`)} />
         {rowMenu(s)}
-      </div>), 'w-20'),
-  ], [t, compact, spark, now, hour.data, canWrite, reorderable, order.join(',')]);
+      </div>), 'w-20')]),
+  ], [opens, t, compact, spark, now, hour.data, canWrite, reorderable, order.join(',')]);
 
   const add = canWrite ? <Button variant="primary" icon={<Plus />} onClick={actions.add}>{t('admin.srv_add_lb')}</Button> : undefined;
   const empty = all && all.length > 0
@@ -281,7 +284,7 @@ export function EngineServersPage() {
           <>
             {rows && rows.length > 0 ? (
               <ul className="divide-y divide-border">
-                {rows.slice(0, shown).map((s) => <ServerCard key={s.id} s={s} points={points(s)} now={now} kind={spark} menu={rowMenu(s)} onOpen={() => nav(`/servers/${s.id}`)} />)}
+                {rows.slice(0, shown).map((s) => <ServerCard key={s.id} s={s} points={points(s)} now={now} kind={spark} menu={rowMenu(s)} onOpen={opens ? () => nav(`/servers/${s.id}`) : undefined} />)}
               </ul>
             ) : !q.isLoading && empty}
             {rows && rows.length > shown && (
@@ -292,7 +295,7 @@ export function EngineServersPage() {
           </>
         ) : (
           <DataTable rows={rows} loading={q.isLoading} columns={cols} rowKey={(s) => s.id} dense={compact} stickyHeader
-            onRowClick={(s) => nav(`/servers/${s.id}`)} rowHref={(s) => `/servers/${s.id}`}
+            onRowClick={opens ? (s) => nav(`/servers/${s.id}`) : undefined} rowHref={opens ? (s) => `/servers/${s.id}` : undefined}
             sort={l.sort} onSortChange={l.setSort}
             reorder={canWrite ? (keys) => void saveOrder(keys.map(Number)) : undefined}
             reorderPaused={canWrite && (l.q || f !== 'all') ? t('admin.srv2_order_paused') : undefined} fixed

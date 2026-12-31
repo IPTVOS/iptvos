@@ -22,6 +22,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/storefront"
+	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
 	"github.com/IPTVOS/iptvos/panel/internal/web"
 	"github.com/IPTVOS/iptvos/panel/internal/xtream"
 )
@@ -73,7 +74,7 @@ type MainHostAPI interface {
 
 // EngineAPI registers the stream servers' admin routes.
 type EngineAPI interface {
-	Register(mux *http.ServeMux, protect func(http.HandlerFunc) http.HandlerFunc, b *i18n.Bundle)
+	Register(mux *http.ServeMux, protect, view func(http.HandlerFunc) http.HandlerFunc, b *i18n.Bundle)
 }
 
 // SiteService renders the pages of storefronts on their own hosts.
@@ -114,7 +115,15 @@ func Public(d Deps) http.Handler {
 		d.Altcha.Register(mux) // challenges for the public forms
 	}
 	if d.Engine != nil {
-		d.Engine.Register(mux, func(f http.HandlerFunc) http.HandlerFunc { return d.Auth.Protect("admin", f) }, d.Bundle)
+		d.Engine.Register(mux, func(f http.HandlerFunc) http.HandlerFunc { return d.Auth.Protect("admin", f) },
+			func(f http.HandlerFunc) http.HandlerFunc {
+				return d.Auth.Protect("viewer", func(w http.ResponseWriter, r *http.Request) {
+					if p := adminauth.PrincipalFrom(r.Context()); p == nil || p.Role == "viewer" {
+						r = r.WithContext(streamlink.WithoutAddresses(r.Context()))
+					}
+					f(w, r)
+				})
+			}, d.Bundle)
 	} else if d.EngineOff != "" {
 		off := d.Auth.Protect("admin", engineOff(d.Bundle, d.EngineOff))
 		// the overview (Servers) and the two ways to add a server

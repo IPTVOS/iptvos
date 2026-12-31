@@ -112,7 +112,7 @@ func TestInstallAPIProtected(t *testing.T) {
 	deny := func(http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }
 	}
-	(&Engine{}).Register(mux, deny, nil)
+	(&Engine{}).Register(mux, deny, deny, nil)
 	for _, r := range [][2]string{{"POST", "/api/admin/engine/install"}, {"POST", "/api/admin/engine/servers/3/install"},
 		{"GET", "/api/admin/engine/install/abc"}, {"DELETE", "/api/admin/engine/install/abc"}, {"PUT", "/api/admin/engine/servers/3/name"},
 		{"DELETE", "/api/admin/engine/servers/3/ssh-key"}} {
