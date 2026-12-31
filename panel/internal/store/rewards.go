@@ -150,15 +150,49 @@ func rewardSpent(ctx context.Context, tx pgx.Tx, id, customer int64) (int, error
 
 // CloseUnpaidOrder serializes refunds with settlement and other callbacks.
 func (s *Store) CloseUnpaidOrder(ctx context.Context, id int64, status, msg string) error {
-	return s.closeUnpaid(ctx, id, status, msg, false)
+	_, err := s.closeUnpaid(ctx, id, status, msg, "")
+	return err
 }
-func (s *Store) closeUnpaid(ctx context.Context, id int64, status, msg string, missingInvoice bool) error {
-	return s.inTx(ctx, func(tx pgx.Tx) error {
+
+// Conditions of closeUnpaid, checked under the order's lock.
+const (
+	noInvoice     = ` AND status='pending' AND method IN ('btcpay','11pay','free') AND invoice_id=''`
+	pendingManual = ` AND status='pending' AND method='manual'`
+)
+
+// CloseManualOrder closes an open manual order; closed is false when it is
+// not one (any more): paid, closed, or paid through 11Pay.
+func (s *Store) CloseManualOrder(ctx context.Context, id int64, status, msg string) (closed bool, err error) {
+	return s.closeUnpaid(ctx, id, status, msg, pendingManual)
+}
+
+// CloseOldManualOrders closes the manual orders nobody paid within age; the
+// coupon and the reward balance they held are free again.
+func (s *Store) CloseOldManualOrders(ctx context.Context, age time.Duration, msg string) error {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM orders WHERE status='pending' AND method='manual' AND created_at < $1 ORDER BY created_at LIMIT 1000`, time.Now().Add(-age))
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := s.CloseManualOrder(ctx, id, "expired", msg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) closeUnpaid(ctx context.Context, id int64, status, msg, only string) (closed bool, err error) {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		var customer *int64
-		err := tx.QueryRow(ctx, `UPDATE orders SET status=$2,error=$3,updated_at=now() WHERE id=$1 AND status<>'paid' AND (NOT $4::boolean OR (status='pending' AND method IN ('btcpay','11pay','free') AND invoice_id='')) RETURNING customer_id`, id, status, msg, missingInvoice).Scan(&customer)
+		err := tx.QueryRow(ctx, `UPDATE orders SET status=$2,error=$3,updated_at=now() WHERE id=$1 AND status<>'paid'`+only+` RETURNING customer_id`, id, status, msg).Scan(&customer)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
+		closed = err == nil
 		if err != nil || customer == nil {
 			return err
 		}
@@ -169,6 +203,7 @@ func (s *Store) closeUnpaid(ctx context.Context, id int64, status, msg string, m
 		_, err = rewardTx(ctx, tx, *customer, spent, "released", &id, nil, "")
 		return err
 	})
+	return closed && err == nil, err
 }
 
 // RewardLog: the last entries of a customer.
@@ -234,7 +269,7 @@ func (s *Store) RecoverInvoiceStarts(ctx context.Context) error {
 		return err
 	}
 	for _, id := range ids {
-		if err := s.closeUnpaid(ctx, id, "failed", "checkout setup timed out", true); err != nil {
+		if _, err := s.closeUnpaid(ctx, id, "failed", "checkout setup timed out", noInvoice); err != nil {
 			return err
 		}
 	}

@@ -84,6 +84,7 @@ func (h *Handler) registerAccount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/account/orders", h.account(h.accountOrders))
 	mux.HandleFunc("POST /api/account/quote", h.account(h.accountQuote))
 	mux.HandleFunc("GET /api/account/orders/{ref}", h.account(h.accountOrder))
+	mux.HandleFunc("POST /api/account/orders/{ref}/cancel", h.account(h.accountCancelOrder))
 	h.registerCustomers(mux)
 	h.registerTickets(mux)
 }
@@ -892,6 +893,25 @@ func (h *Handler) accountOrder(w http.ResponseWriter, r *http.Request, s *sessio
 		out["manual_info"] = h.bill.ManualInfoOf(r.Context(), o)
 	}
 	httpx.JSON(w, http.StatusOK, h.payable(r.Context(), o, out))
+}
+
+// accountCancelOrder: the customer closes its own unpaid manual order.
+func (h *Handler) accountCancelOrder(w http.ResponseWriter, r *http.Request, s *session) {
+	o, err := h.st.OrderByRef(r.Context(), r.PathValue("ref"))
+	if err != nil || !s.ownsOrder(o) || h.bill == nil {
+		httpx.Error(w, r, h.b, http.StatusNotFound, "error.not_found")
+		return
+	}
+	if err := h.bill.CancelOwn(r.Context(), o); err != nil {
+		if errors.Is(err, billing.ErrNotOffered) {
+			httpx.Error(w, r, h.b, http.StatusConflict, "error.order_not_cancellable")
+			return
+		}
+		h.bill.Fail(w, r, err)
+		return
+	}
+	h.log.Info("log.order_cancelled", "order", o.Ref[:8])
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // accountQuote prices a renewal or a shop package with a coupon:

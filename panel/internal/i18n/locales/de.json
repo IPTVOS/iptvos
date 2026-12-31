@@ -8597,5 +8597,16 @@
   "admin.md_port": "Der Main-Server antwortet nur auf den Ports 80 und 443. Entferne :{port} oben aus deiner DNS, sonst funktionieren deine Links nicht.",
   "admin.md_https": "HTTP funktioniert sofort (auch für alte Set-Top-Boxen). HTTPS startet von selbst: Der Main-Server holt beim ersten Aufruf ein Zertifikat für deine Domain.",
   "admin.md_http_only": "Deine Domain funktioniert über HTTP. HTTPS braucht eine Domain für das Panel selbst; frag deinen Anbieter.",
-  "error.line_never_expires": "Diese Line läuft nie ab und kann deshalb nicht verlängert werden. Soll sie enden, lege zuerst ein Ablaufdatum fest."
+  "error.line_never_expires": "Diese Line läuft nie ab und kann deshalb nicht verlängert werden. Soll sie enden, lege zuerst ein Ablaufdatum fest.",
+  "error.order_not_delivered": "Die Bestellung ist bezahlt, konnte aber nicht ausgeliefert werden: {reason}",
+  "error.order_not_paid": "11Pay meldet diese Bestellung nicht als bezahlt, deshalb gibt es nichts auszuliefern.",
+  "error.renew_line_off": "Diese Line ist abgeschaltet und kann deshalb nicht verlängert werden. Bitte wende dich an deinen Anbieter.",
+  "error.renew_never_expires": "Diese Line läuft nie ab, es gibt also nichts zu verlängern.",
+  "error.reward_balance": "Der Kunde hat das Prämienguthaben dieser Bestellung inzwischen anders verwendet. Schreib ihm das Guthaben wieder gut und liefere die Bestellung dann aus.",
+  "error.order_not_cancellable": "Diese Bestellung kann nicht mehr storniert werden.",
+  "log.order_cancelled": "Kunde hat die unbezahlte Bestellung {order} storniert",
+  "notify.order_note_first_only": "Bestellung {order} ({what}) wurde als Line {line} ausgeliefert. Das Paket gilt nur für die erste Bestellung, der Kunde hatte aber schon eine andere bezahlt.",
+  "notify.order_note_more_time": "Bestellung {order} ({what}) wurde ausgeliefert. Line {line} hat nach der Bestellung mehr Laufzeit bekommen; der Preis des größeren Pakets wurde also für weniger Zeit berechnet, als die Line jetzt hat.",
+  "notify.order_note_never_expires": "Bestellung {order} ({what}) ist bezahlt, aber Line {line} läuft nie ab: Es wurde keine Laufzeit hinzugefügt. Bitte kläre das mit dem Kunden.",
+  "notify.order_note_line_off": "Bestellung {order} ({what}) wurde ausgeliefert, aber Line {line} ist abgeschaltet und spielt nicht. Schalte sie ein oder kläre es mit dem Kunden."
 }

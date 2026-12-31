@@ -8597,5 +8597,16 @@
   "admin.md_port": "The main server answers on ports 80 and 443 only. Remove :{port} from your DNS above, or your links will not work.",
   "admin.md_https": "HTTP works at once (also for old set-top boxes). HTTPS starts on its own: the main server gets a certificate for your domain on its first visit.",
   "admin.md_http_only": "Your domain works over HTTP. HTTPS needs a domain for the panel itself; ask your provider.",
-  "error.line_never_expires": "This line never expires, so it cannot be extended. Set an expiry date first if it should end."
+  "error.line_never_expires": "This line never expires, so it cannot be extended. Set an expiry date first if it should end.",
+  "error.order_not_delivered": "The order is paid but could not be delivered: {reason}",
+  "error.order_not_paid": "11Pay does not report this order as paid, so there is nothing to deliver.",
+  "error.renew_line_off": "This line is switched off, so it cannot be renewed. Please contact your provider.",
+  "error.renew_never_expires": "This line never expires, so there is nothing to renew.",
+  "error.reward_balance": "The customer has used the reward balance of this order for something else meanwhile. Give the customer that balance again, then deliver the order.",
+  "error.order_not_cancellable": "This order can no longer be cancelled.",
+  "log.order_cancelled": "Customer cancelled the unpaid order {order}",
+  "notify.order_note_first_only": "Order {order} ({what}) was delivered as line {line}. The package is for a first order only, but the customer had already paid another one.",
+  "notify.order_note_more_time": "Order {order} ({what}) was delivered. Line {line} got more time after the order was made, so the price of the bigger package was worked out for less time than the line has.",
+  "notify.order_note_never_expires": "Order {order} ({what}) is paid, but line {line} never expires: no time was added. Please settle it with the customer.",
+  "notify.order_note_line_off": "Order {order} ({what}) was delivered, but line {line} is switched off and does not play. Switch it on or settle it with the customer."
 }

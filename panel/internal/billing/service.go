@@ -550,6 +550,9 @@ func (s *Service) CheckOrder(ctx context.Context, o *store.Order) *store.Order {
 	return o
 }
 
+// ErrNotPaid: 11Pay does not report the order as paid.
+var ErrNotPaid = errors.New("not paid at 11Pay")
+
 const reviewNote = "payment needs review at 11Pay"
 
 // check reads the invoice and acts on its status.
@@ -567,7 +570,7 @@ func (s *Service) check(ctx context.Context, o *store.Order) error {
 	}
 	_ = s.st.SetInvoiceStatus(ctx, o.ID, inv.Status)
 	if o.Status == "failed" && inv.Status != "Settled" {
-		return ErrNotOffered
+		return ErrNotPaid
 	}
 	switch inv.Status {
 	case "Settled":
@@ -639,9 +642,13 @@ func (s *Service) newLine(ctx context.Context, o *store.Order) (*store.NewUser, 
 	if o.Email != "" {
 		note += " · " + o.Email
 	}
+	conns := pkg.MaxConnections
+	if conns > 0 { // 0 = unlimited, whatever is added
+		conns += o.ExtraConnections
+	}
 	nu := &store.NewUser{
 		Username: randomString(10, userChars), PasswordHash: hash, PasswordEnc: s.box.Seal(pw), Status: "active",
-		ExpDate: &exp, MaxConnections: pkg.MaxConnections + o.ExtraConnections, ExtraConnections: o.ExtraConnections, LangPreference: s.b.Default(), PackageID: &pkg.ID,
+		ExpDate: &exp, MaxConnections: conns, ExtraConnections: o.ExtraConnections, LangPreference: s.b.Default(), PackageID: &pkg.ID,
 		Notes: note, AdultMode: s.set.Get().DefaultAdultMode, BouquetIDs: pkg.BouquetIDs, Kind: o.LineKind,
 		CustomerID: o.CustomerID,
 	}
@@ -686,6 +693,9 @@ func (s *Service) tell(ctx context.Context, o *store.Order, level, key string, a
 	}
 }
 
+// notDelivered starts the note on an order that was paid but not delivered.
+const notDelivered = "paid, but not delivered: "
+
 // fulfil delivers a settled order (exactly once).
 func (s *Service) fulfil(ctx context.Context, o *store.Order) error { return s.fulfilPaid(ctx, o, nil) }
 
@@ -726,7 +736,7 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 		if errors.Is(err, store.ErrInsufficientCredits) {
 			msg = "the seller has not enough credits – top up and confirm the order again"
 		}
-		_ = s.st.SetOrderStatus(ctx, o.ID, "failed", "paid, but not delivered: "+msg)
+		_ = s.st.SetOrderStatus(ctx, o.ID, "failed", notDelivered+msg)
 		s.log.Error("log.billing_fulfil_failed", "order", o.Ref, "error", msg)
 		s.tell(ctx, o, notify.LevelCritical, "notify.order_failed", map[string]string{"order": o.Ref[:8], "what": o.Description, "error": msg})
 		return err
@@ -736,6 +746,11 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 	}
 	if paid.CouponOverLimit {
 		s.log.Warn("log.billing_coupon_over_limit", "order", paid.Ref[:8], "coupon", paid.CouponCode)
+	}
+	for _, code := range strings.Split(paid.DeliveryNote, ",") {
+		if code != "" { // delivered; the seller may want to settle something with the buyer
+			s.tell(ctx, paid, notify.LevelWarning, "notify.order_note_"+code, map[string]string{"order": paid.Ref[:8], "what": paid.Description, "line": paid.Username})
+		}
 	}
 	if u != nil && o.Kind == "renew" {
 		_ = s.c.DropUser(ctx, u)
@@ -784,6 +799,9 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		if time.Since(lastReminders) > time.Hour {
 			lastReminders = time.Now()
+			if err := s.closeUnpaidManual(ctx); err != nil && ctx.Err() == nil {
+				s.log.Warn("log.request_failed", "method", "", "path", "unpaid manual orders", "error", err.Error())
+			}
 			s.sendReminders(ctx)
 			s.recoverCheckouts(ctx)
 			if cfg := s.Rewards(ctx); cfg.Enabled && cfg.ExpireDays > 0 {

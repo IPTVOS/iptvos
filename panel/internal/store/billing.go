@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
@@ -400,6 +401,14 @@ type Order struct {
 	// CouponOverLimit: set by FulfilOrder when the coupon was already used up
 	// (parallel orders); the paid order is delivered, the use not counted.
 	CouponOverLimit bool `json:"-"`
+	// UpgradeCents: the part of the price that pays a bigger package for the
+	// time the line still had; PricedUntil: the expiry that was worked out for
+	// (renewals; nil on orders of before 2.0.4).
+	UpgradeCents int        `json:"upgrade_cents"`
+	PricedUntil  *time.Time `json:"-"`
+	// DeliveryNote: what the seller should know about a delivered order, the
+	// Note… codes, comma separated ("" = nothing).
+	DeliveryNote string `json:"delivery_note"`
 	// For lists:
 	AccountName   string `json:"account_name"`
 	Username      string `json:"username"`
@@ -410,7 +419,7 @@ const orderCols = `o.id, o.ref, o.kind, o.status, o.account_id, o.customer_id, o
 	o.credits, o.days, o.amount_cents, o.currency, o.email, o.line_kind, o.mac, o.ip, o.invoice_id, o.invoice_status, o.checkout_url,
 	o.error, o.created_at, o.paid_at, COALESCE(a.username, ''), COALESCE(u.username, ''), COALESCE(c.email, ''),
 	o.coupon_id, o.discount_cents, o.method, COALESCE(cp.code, ''), o.paid_cents, o.seller_id, o.by_seller, COALESCE(sl.username, ''), o.months, o.restream_package_id, o.extra_connections, o.addon_package_id, o.addon_user_id, o.reward_cents,
-	o.storefront_id, COALESCE(sf.name, ''), o.ab,COALESCE(o.pay11_connection,'')`
+	o.storefront_id, COALESCE(sf.name, ''), o.ab,COALESCE(o.pay11_connection,''), o.upgrade_cents, o.priced_until, o.delivery_note`
 
 const orderFrom = ` FROM orders o LEFT JOIN admins a ON a.id = o.account_id LEFT JOIN users u ON u.id = o.user_id
 	LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN coupons cp ON cp.id = o.coupon_id LEFT JOIN admins sl ON sl.id = o.seller_id
@@ -422,7 +431,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.Credits, &o.Days, &o.AmountCents, &o.Currency, &o.Email, &o.LineKind, &o.MAC, &o.IP, &o.InvoiceID, &o.InvoiceStatus, &o.CheckoutURL,
 		&o.Error, &o.CreatedAt, &o.PaidAt, &o.AccountName, &o.Username, &o.CustomerEmail,
 		&o.CouponID, &o.DiscountCents, &o.Method, &o.CouponCode, &o.PaidCents, &o.SellerID, &o.BySeller, &o.SellerName, &o.Months, &o.RestreamPackageID, &o.ExtraConnections, &o.AddonPackageID, &o.AddonUserID, &o.RewardCents,
-		&o.StorefrontID, &o.StorefrontName, &o.AB, &o.Pay11Connection); err != nil {
+		&o.StorefrontID, &o.StorefrontName, &o.AB, &o.Pay11Connection, &o.UpgradeCents, &o.PricedUntil, &o.DeliveryNote); err != nil {
 		return nil, mapErr(err)
 	}
 	return &o, nil
@@ -451,10 +460,10 @@ func (s *Store) CreateOrder(ctx context.Context, o *Order) (*Order, error) {
 		}
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO orders (ref, kind, account_id, user_id, package_id, pack_id, description,
-		credits, days, amount_cents, currency, email, line_kind, mac, ip, customer_id, coupon_id, discount_cents, method, seller_id, by_seller, months, restream_package_id, extra_connections, addon_package_id, reward_cents, storefront_id, ab, pay11_connection)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20::bigint IS NOT NULL, $21, $22, $23, $24, $25, $26, COALESCE($27::jsonb, '{}'), NULLIF($28, '')) RETURNING id`,
+		credits, days, amount_cents, currency, email, line_kind, mac, ip, customer_id, coupon_id, discount_cents, method, seller_id, by_seller, months, restream_package_id, extra_connections, addon_package_id, reward_cents, storefront_id, ab, pay11_connection, upgrade_cents, priced_until)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20::bigint IS NOT NULL, $21, $22, $23, $24, $25, $26, COALESCE($27::jsonb, '{}'), NULLIF($28, ''), $29, $30) RETURNING id`,
 		o.Ref, o.Kind, o.AccountID, o.UserID, o.PackageID, o.PackID, o.Description, o.Credits, o.Days,
-		o.AmountCents, o.Currency, o.Email, o.LineKind, o.MAC, o.IP, o.CustomerID, o.CouponID, o.DiscountCents, o.Method, o.SellerID, o.Months, o.RestreamPackageID, o.ExtraConnections, o.AddonPackageID, o.RewardCents, o.StorefrontID, o.AB, o.Pay11Connection).Scan(&id)
+		o.AmountCents, o.Currency, o.Email, o.LineKind, o.MAC, o.IP, o.CustomerID, o.CouponID, o.DiscountCents, o.Method, o.SellerID, o.Months, o.RestreamPackageID, o.ExtraConnections, o.AddonPackageID, o.RewardCents, o.StorefrontID, o.AB, o.Pay11Connection, o.UpgradeCents, o.PricedUntil).Scan(&id)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -523,6 +532,7 @@ func (s *Store) ListOrders(ctx context.Context, f OrderFilter) ([]Order, error) 
 		  AND ($3::bigint IS NULL OR o.user_id = $3)
 		  AND ($4 = '' OR o.status = $4)
 		  AND ($6::bigint IS NULL OR o.customer_id = $6)
+		  AND ($9::bigint = 0 OR o.id < $9)
 		  AND ($8 OR (o.seller_id IS NOT DISTINCT FROM $7 AND o.by_seller = ($7::bigint IS NOT NULL)))
 		ORDER BY o.id DESC LIMIT $5`, f.AccountIDs, f.AccountID, f.UserID, f.Status, f.Limit, f.CustomerID, f.SellerID, f.AllSellers, f.BeforeID)
 	if err != nil {
@@ -532,7 +542,6 @@ func (s *Store) ListOrders(ctx context.Context, f OrderFilter) ([]Order, error) 
 	out := []Order{}
 	for rows.Next() {
 		o, err := scanOrder(rows)
-		  AND ($9::bigint = 0 OR o.id < $9)
 		if err != nil {
 			return nil, err
 		}
@@ -631,6 +640,7 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 		}
 	}
 	var u *User
+	var notes []string // for the seller: the buyer has paid, so the order is delivered in any case
 	switch o.Kind {
 	case "credits":
 		if o.AccountID == nil {
@@ -666,6 +676,12 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 				return nil, nil, err
 			}
 		}
+		var cur renewedLine
+		if err := tx.QueryRow(ctx, `SELECT exp_date, status, max_connections FROM users WHERE id = $1 FOR UPDATE`, *o.UserID).
+			Scan(&cur.exp, &cur.status, &cur.conns); err != nil {
+			return nil, nil, mapErr(err)
+		}
+		notes = cur.notes(o, pkg)
 		// Extra connections chosen with the renewal (line packages).
 		if pkg != nil {
 			if _, err := tx.Exec(ctx, `UPDATE users SET extra_connections = $2 WHERE id = $1`, *o.UserID, o.ExtraConnections); err != nil {
@@ -674,12 +690,7 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 		}
 		days := o.Days
 		if o.Months > 0 {
-			// Calendar months from the current expiry (or now).
-			var exp *time.Time
-			if err := tx.QueryRow(ctx, `SELECT exp_date FROM users WHERE id = $1 FOR UPDATE`, *o.UserID).Scan(&exp); err != nil {
-				return nil, nil, mapErr(err)
-			}
-			days = MonthsAsDays(exp, o.Months)
+			days = MonthsAsDays(cur.exp, o.Months) // calendar months from the current expiry (or now)
 		}
 		// A reseller's line renewed in its storefront costs the reseller the
 		// package's credits (it must have them, like in the panel).
@@ -692,7 +703,11 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 				charge = &LineCharge{AccountID: *o.SellerID, Credits: o.Credits, Reason: "line_extend"}
 			}
 		}
-		if u, err = extendUserTx(ctx, tx, *o.UserID, days, pkg, charge); err != nil {
+		u, err = extendUserTx(ctx, tx, *o.UserID, days, pkg, charge)
+		if errors.Is(err, ErrNeverExpires) { // noted: the line stays as it is, the seller is told
+			u, err = scanUser(tx.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE id = $1`, *o.UserID))
+		}
+		if err != nil {
 			return nil, nil, err
 		}
 		// A restream line takes the (perhaps other) restream package it was renewed with.
@@ -712,6 +727,19 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 	case "line":
 		if nu == nil {
 			return nil, nil, errors.New("no line for the order")
+		}
+		if o.PackageID != nil && o.CustomerID != nil {
+			// "First order only" was checked when the order was made; two orders
+			// at once pass that check together.
+			var again bool
+			if err := tx.QueryRow(ctx, `WITH c AS (SELECT id FROM customers WHERE id = $1 FOR NO KEY UPDATE)
+				SELECT EXISTS (SELECT 1 FROM packages WHERE id = $2 AND first_only) AND EXISTS (SELECT 1 FROM orders o JOIN c ON c.id = o.customer_id
+					WHERE o.status = 'paid' AND o.method <> 'free' AND o.id <> $3)`, *o.CustomerID, *o.PackageID, id).Scan(&again); err != nil {
+				return nil, nil, err
+			}
+			if again {
+				notes = append(notes, NoteFirstOnly)
+			}
 		}
 		// Sold in a reseller's storefront: the line is the reseller's and
 		// costs it the package's credits.
@@ -748,7 +776,7 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 		paid = *paidCents
 	}
 	if _, err := tx.Exec(ctx, `UPDATE orders SET status = 'paid', paid_at = now(), error = '', updated_at = now(),
-		user_id = COALESCE($2, user_id), paid_cents = $3 WHERE id = $1`, id, uid, paid); err != nil {
+		user_id = COALESCE($2, user_id), paid_cents = $3, delivery_note = $4 WHERE id = $1`, id, uid, paid, strings.Join(notes, ",")); err != nil {
 		return nil, nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -762,6 +790,35 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 		o.CouponOverLimit = over
 	}
 	return o, u, err
+}
+
+// What a delivered order can leave the seller to look at (Order.DeliveryNote).
+const (
+	NoteFirstOnly    = "first_only"    // a first-order package, but the customer had paid another order meanwhile
+	NoteMoreTime     = "more_time"     // a bigger package priced for less time than the line has now
+	NoteNeverExpires = "never_expires" // the line has no end date (any more): it was not extended
+	NoteLineOff      = "line_off"      // the line is switched off or banned: extended, but it does not play
+)
+
+// renewedLine is a line as a paid renewal finds it.
+type renewedLine struct {
+	exp    *time.Time
+	status string
+	conns  int
+}
+
+func (l renewedLine) notes(o *Order, pkg *Package) (out []string) {
+	if l.exp == nil {
+		out = append(out, NoteNeverExpires)
+	} else if o.PricedUntil != nil && pkg != nil && l.exp.After(o.PricedUntil.Add(24*time.Hour)) {
+		if n := withExtra(pkg.MaxConnections, o.ExtraConnections); l.conns != 0 && (n == 0 || n > l.conns) {
+			out = append(out, NoteMoreTime)
+		}
+	}
+	if l.status != "active" {
+		out = append(out, NoteLineOff)
+	}
+	return out
 }
 
 // useCouponTx counts a paid order's coupon use. The limits were checked when

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
+	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/storefront"
 )
@@ -34,7 +35,7 @@ type CheckoutRequest struct {
 
 // PriceItem is a row of the checkout summary; the page words it by type.
 type PriceItem struct {
-	Type  string `json:"type"` // plan | extra | period_discount | addon | addon_discount | coupon | rewards
+	Type  string `json:"type"` // plan | extra | upgrade (a bigger package for the time left) | period_discount | addon | addon_discount | coupon | rewards
 	Name  string `json:"name,omitempty"`
 	N     int    `json:"n,omitempty"` // months, connections or percent
 	Cents int    `json:"cents"`       // negative for discounts
@@ -69,6 +70,11 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 	// package, no restream, no renewal, package change or extra connections.
 	if s.ExternalIn(ctx, f) != nil {
 		return nil, nil, ErrBilledExternally
+	}
+	if u != nil {
+		if err := renewable(u); err != nil {
+			return nil, nil, err
+		}
 	}
 	off, cur := s.OfferIn(ctx, f), s.Currencies(ctx)
 	p := &CheckoutPrice{Items: []PriceItem{}, Currency: off.Currency}
@@ -233,6 +239,9 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 		}
 	}
 	extra := store.Scale(pkg.ExtraConnCents, own, per.Months) // each extra connection for the period
+	if pkg.MaxConnections == 0 {
+		pkg.ExtraConnMax = 0 // unlimited already
+	}
 	if req.Extra < 0 || req.Extra > pkg.ExtraConnMax || (req.Extra > 0 && extra == 0) {
 		return nil, nil, &InputError{"extra_connections: 0-" + strconv.Itoa(pkg.ExtraConnMax)}
 	}
@@ -253,10 +262,108 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 		o.Description += " + " + strconv.Itoa(req.Extra) + " extra connections"
 	}
 	if u != nil {
+		cents, credits, err := s.renewUpgrade(ctx, f, u, pkg, req.Extra, cur, o.SellerID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if cents > 0 {
+			p.Items = append(p.Items, PriceItem{Type: "upgrade", N: daysLeft(u), Cents: cents})
+			p.Total += cents
+			o.Description += " + difference for the time left"
+		}
+		if o.SellerID != nil && credits > 0 {
+			o.Credits += credits
+			if a, err := s.st.AdminByID(ctx, *o.SellerID); err != nil || a.Credits < o.Credits {
+				return nil, nil, ErrNotOffered
+			}
+		}
+		until := time.Now()
+		if u.ExpDate.After(until) {
+			until = *u.ExpDate
+		}
+		o.UpgradeCents, o.PricedUntil = cents, &until
 		o.Description += " – " + u.Username
 	}
 	o.AmountCents = p.Total
 	return o, p, nil
+}
+
+// ErrLineOff: the line is switched off or banned; a renewal would sell time
+// it cannot play.
+var ErrLineOff = errors.New("the line is switched off")
+
+// renewable: a line can be sold a renewal (nil), or why not.
+func renewable(u *store.User) error {
+	switch {
+	case u.Status != "active":
+		return ErrLineOff
+	case u.ExpDate == nil:
+		return store.ErrNeverExpires
+	}
+	return nil
+}
+
+// daysLeft is the time a line still has, in days (rounded up).
+func daysLeft(u *store.User) int {
+	return int((time.Until(*u.ExpDate) + 24*time.Hour - 1) / (24 * time.Hour))
+}
+
+// renewUpgrade is what renewing u with pkg (priced for its own term in the
+// storefront, see priceIn) and extra connections costs besides the period:
+// the difference for the time the line still has (store.Renewal, the formula
+// of the panel's package change) in the storefront's prices, and in the
+// credits a reseller's storefront is charged.
+func (s *Service) renewUpgrade(ctx context.Context, f *store.Storefront, u *store.User, pkg *store.Package, extra int, cur store.Currencies, seller *int64) (int, credit.Amount, error) {
+	r := store.Renewal{Connections: u.MaxConnections, NewConnections: pkg.MaxConnections, Left: time.Until(*u.ExpDate), Trial: u.IsTrial}
+	if pkg.MaxConnections > 0 {
+		r.NewConnections += extra
+	}
+	var err error
+	if r.MoreChannels, err = s.st.LacksBouquets(ctx, u.ID, pkg); err != nil {
+		return 0, 0, err
+	}
+	var old *store.Package
+	if u.PackageID != nil {
+		if old, err = s.st.PackageByID(ctx, *u.PackageID); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return 0, 0, err
+		}
+	}
+	money := r
+	money.New = store.TermPrice{Amount: int64(pkg.PriceCents + extra*pkg.ExtraConnCents), Days: pkg.DurationDays}
+	if old != nil {
+		if cents, extraCents := termPrice(f, old, cur); cents > 0 {
+			money.Old = store.TermPrice{Amount: int64(cents + u.ExtraConnections*extraCents), Days: old.DurationDays}
+		}
+	}
+	if seller == nil {
+		return money.UpgradeCents(), 0, nil
+	}
+	price, err := s.st.PriceFor(ctx, *seller, pkg)
+	if err != nil {
+		return 0, 0, err
+	}
+	credits := r
+	credits.New = store.TermPrice{Amount: int64(price), Days: pkg.DurationDays}
+	if old != nil {
+		if price, err = s.st.PriceFor(ctx, *seller, old); err != nil {
+			return 0, 0, err
+		}
+		credits.Old = store.TermPrice{Amount: int64(price), Days: old.DurationDays}
+	}
+	return money.UpgradeCents(), credit.Amount(credits.Upgrade()), nil
+}
+
+// termPrice is a package's price for its own term in a storefront, and that
+// of an extra connection (0 = none), sold there or not.
+func termPrice(f *store.Storefront, p *store.Package, cur store.Currencies) (cents, extra int) {
+	if f == nil {
+		return p.PriceCents, p.ExtraConnCents
+	}
+	cents, _, _ = store.PeriodPrice(f, p, store.PackageMonths(p.DurationDays), cur)
+	if f.OwnerID != nil {
+		return cents, 0
+	}
+	return cents, store.StorefrontAmount(f, p.ExtraConnCents, cur)
 }
 
 // periodName is a period in the order's description (English, like the rest of it).
@@ -318,6 +425,9 @@ func (s *Service) ShopOrder(ctx context.Context, c *store.Customer, req Checkout
 func (s *Service) Renew(ctx context.Context, u *store.User, req CheckoutRequest, pay Pay, base, ip string) (*store.Order, error) {
 	if s.LineBilledExternally(ctx, u) {
 		return nil, ErrBilledExternally
+	}
+	if err := renewable(u); err != nil {
+		return nil, err
 	}
 	if !s.CanRenewLine(ctx, u) {
 		return nil, ErrNotOffered

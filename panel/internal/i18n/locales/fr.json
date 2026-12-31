@@ -8597,5 +8597,16 @@
   "admin.md_port": "Le serveur principal ne répond que sur les ports 80 et 443. Retirez :{port} de votre DNS ci-dessus, sinon vos liens ne fonctionneront pas.",
   "admin.md_https": "HTTP fonctionne tout de suite (aussi pour les anciens boîtiers). HTTPS démarre seul : le serveur principal obtient un certificat pour votre domaine lors de la première visite.",
   "admin.md_http_only": "Votre domaine fonctionne en HTTP. HTTPS nécessite un domaine pour le panneau lui-même ; demandez à votre fournisseur.",
-  "error.line_never_expires": "Cette ligne n'expire jamais et ne peut donc pas être prolongée. Si elle doit prendre fin, fixe d'abord une date d'expiration."
+  "error.line_never_expires": "Cette ligne n'expire jamais et ne peut donc pas être prolongée. Si elle doit prendre fin, fixe d'abord une date d'expiration.",
+  "error.order_not_delivered": "La commande est payée mais n'a pas pu être livrée : {reason}",
+  "error.order_not_paid": "11Pay n'indique pas cette commande comme payée, il n'y a donc rien à livrer.",
+  "error.renew_line_off": "Cette ligne est désactivée et ne peut donc pas être renouvelée. Contacte ton fournisseur.",
+  "error.renew_never_expires": "Cette ligne n'expire jamais, il n'y a donc rien à renouveler.",
+  "error.reward_balance": "Le client a entre-temps utilisé le solde de récompenses de cette commande pour autre chose. Recrédite ce solde au client, puis livre la commande.",
+  "error.order_not_cancellable": "Cette commande ne peut plus être annulée.",
+  "log.order_cancelled": "Le client a annulé la commande impayée {order}",
+  "notify.order_note_first_only": "La commande {order} ({what}) a été livrée : ligne {line}. Ce forfait est réservé à la première commande, mais le client en avait déjà payé une autre.",
+  "notify.order_note_more_time": "La commande {order} ({what}) a été livrée. La ligne {line} a reçu du temps après la commande : le prix du forfait supérieur a donc été calculé pour moins de temps que la ligne n'en a.",
+  "notify.order_note_never_expires": "La commande {order} ({what}) est payée, mais la ligne {line} n'expire jamais : aucune durée n'a été ajoutée. Vois cela avec le client.",
+  "notify.order_note_line_off": "La commande {order} ({what}) a été livrée, mais la ligne {line} est désactivée et ne fonctionne pas. Active-la ou vois cela avec le client."
 }

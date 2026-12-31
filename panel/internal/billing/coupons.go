@@ -161,6 +161,24 @@ func (s *Service) CancelManualBy(ctx context.Context, seller *int64, id int64) e
 	return s.closeOrder(ctx, o, "invalid", "cancelled")
 }
 
+// manualOrderDays: an open manual order nobody paid closes after a week
+// (owner, 31 Dec 2026). The seller can still confirm it when the money comes.
+const manualOrderDays = 7
+
+func (s *Service) closeUnpaidManual(ctx context.Context) error {
+	return s.st.CloseOldManualOrders(ctx, manualOrderDays*24*time.Hour, "not paid within "+strconv.Itoa(manualOrderDays)+" days")
+}
+
+// CancelOwn cancels an open manual order for its buyer. An order open at
+// 11Pay is not cancelled: it can still be paid there.
+func (s *Service) CancelOwn(ctx context.Context, o *store.Order) error {
+	closed, err := s.st.CloseManualOrder(ctx, o.ID, "invalid", "cancelled by the customer")
+	if err == nil && !closed {
+		return ErrNotOffered
+	}
+	return err
+}
+
 // ---- renewal reminders --------------------------------------------------------------------
 
 // sendReminders mails customers whose lines expire within the configured
@@ -216,6 +234,7 @@ func (s *Service) sendReminders(ctx context.Context) {
 // POST   /api/admin/billing/quote                  {code, pack_id}: price of a credit pack with a coupon (resellers)
 // POST   /api/admin/billing/orders/{id}/confirm    staff: a manual payment arrived
 // POST   /api/admin/billing/orders/{id}/cancel     staff: close an unpaid manual order
+// POST   /api/admin/billing/orders/{id}/deliver    staff: deliver a paid order again that failed
 func (s *Service) registerExtra(mux *http.ServeMux, guard *adminauth.Service) {
 	staff := func(h http.HandlerFunc) http.HandlerFunc { return guard.Protect("viewer", h) }
 	mux.HandleFunc("GET /api/admin/billing/coupons", staff(s.listCoupons))
@@ -232,6 +251,7 @@ func (s *Service) registerExtra(mux *http.ServeMux, guard *adminauth.Service) {
 	mux.HandleFunc("POST /api/admin/billing/quote", guard.ProtectAny(s.quoteCredits))
 	mux.HandleFunc("POST /api/admin/billing/orders/{id}/confirm", staff(s.confirmOrder))
 	mux.HandleFunc("POST /api/admin/billing/orders/{id}/cancel", staff(s.cancelOrder))
+	mux.HandleFunc("POST /api/admin/billing/orders/{id}/deliver", staff(s.deliverOrder))
 }
 
 func (s *Service) listCoupons(w http.ResponseWriter, r *http.Request) {
@@ -298,3 +318,13 @@ func (s *Service) orderAction(w http.ResponseWriter, r *http.Request, confirm bo
 
 func (s *Service) confirmOrder(w http.ResponseWriter, r *http.Request) { s.orderAction(w, r, true) }
 func (s *Service) cancelOrder(w http.ResponseWriter, r *http.Request)  { s.orderAction(w, r, false) }
+
+// deliverOrder delivers one of the operator's paid orders again that failed.
+func (s *Service) deliverOrder(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.bad(w, r, "invalid id")
+		return
+	}
+	s.deliverAgain(w, r, nil, id)
+}

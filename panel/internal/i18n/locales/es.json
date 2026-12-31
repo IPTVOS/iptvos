@@ -8597,5 +8597,16 @@
   "admin.md_port": "El servidor principal solo responde en los puertos 80 y 443. Quite :{port} de su DNS arriba o sus enlaces no funcionarán.",
   "admin.md_https": "HTTP funciona al momento (también para decodificadores antiguos). HTTPS empieza solo: el servidor principal obtiene un certificado para su dominio en la primera visita.",
   "admin.md_http_only": "Su dominio funciona por HTTP. HTTPS necesita un dominio para el propio panel; pregunte a su proveedor.",
-  "error.line_never_expires": "Esta línea no caduca nunca, por eso no se puede ampliar. Si debe terminar, fija antes una fecha de caducidad."
+  "error.line_never_expires": "Esta línea no caduca nunca, por eso no se puede ampliar. Si debe terminar, fija antes una fecha de caducidad.",
+  "error.order_not_delivered": "El pedido está pagado, pero no se pudo entregar: {reason}",
+  "error.order_not_paid": "11Pay no indica que este pedido esté pagado, así que no hay nada que entregar.",
+  "error.renew_line_off": "Esta línea está desactivada, por eso no se puede renovar. Ponte en contacto con tu proveedor.",
+  "error.renew_never_expires": "Esta línea no caduca nunca, así que no hay nada que renovar.",
+  "error.reward_balance": "Entretanto el cliente ha usado el saldo de recompensas de este pedido para otra cosa. Vuelve a abonarle ese saldo y entrega después el pedido.",
+  "error.order_not_cancellable": "Este pedido ya no se puede cancelar.",
+  "log.order_cancelled": "El cliente ha cancelado el pedido sin pagar {order}",
+  "notify.order_note_first_only": "El pedido {order} ({what}) se entregó como línea {line}. El paquete es solo para el primer pedido, pero el cliente ya había pagado otro.",
+  "notify.order_note_more_time": "El pedido {order} ({what}) se entregó. La línea {line} recibió más tiempo después del pedido, así que el precio del paquete mayor se calculó para menos tiempo del que tiene la línea.",
+  "notify.order_note_never_expires": "El pedido {order} ({what}) está pagado, pero la línea {line} no caduca nunca: no se añadió tiempo. Acláralo con el cliente.",
+  "notify.order_note_line_off": "El pedido {order} ({what}) se entregó, pero la línea {line} está desactivada y no funciona. Actívala o acláralo con el cliente."
 }

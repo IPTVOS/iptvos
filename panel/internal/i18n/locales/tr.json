@@ -8597,5 +8597,16 @@
   "admin.md_port": "Ana sunucu yalnız 80 ve 443 portlarında yanıt verir. Yukarıdaki DNS'ten :{port} kısmını kaldırın, yoksa bağlantılarınız çalışmaz.",
   "admin.md_https": "HTTP hemen çalışır (eski set üstü kutular için de). HTTPS kendiliğinden başlar: ana sunucu ilk ziyarette alan adınız için sertifika alır.",
   "admin.md_http_only": "Alan adınız HTTP üzerinden çalışır. HTTPS için panelin kendi alan adı gerekir; sağlayıcınıza sorun.",
-  "error.line_never_expires": "Bu hattın bitiş tarihi yok, bu yüzden uzatılamaz. Bitmesi gerekiyorsa önce bir bitiş tarihi belirle."
+  "error.line_never_expires": "Bu hattın bitiş tarihi yok, bu yüzden uzatılamaz. Bitmesi gerekiyorsa önce bir bitiş tarihi belirle.",
+  "error.order_not_delivered": "Sipariş ödendi ama teslim edilemedi: {reason}",
+  "error.order_not_paid": "11Pay bu siparişi ödenmiş göstermiyor, bu yüzden teslim edilecek bir şey yok.",
+  "error.renew_line_off": "Bu hat kapalı olduğu için yenilenemez. Lütfen sağlayıcınla iletişime geç.",
+  "error.renew_never_expires": "Bu hattın bitiş tarihi yok, yenilemeye gerek yok.",
+  "error.reward_balance": "Müşteri bu siparişin ödül bakiyesini bu arada başka bir şeye kullandı. Müşteriye o bakiyeyi yeniden ver, sonra siparişi teslim et.",
+  "error.order_not_cancellable": "Bu sipariş artık iptal edilemez.",
+  "log.order_cancelled": "Müşteri ödenmemiş {order} siparişini iptal etti",
+  "notify.order_note_first_only": "{order} siparişi ({what}), {line} hattı olarak teslim edildi. Paket yalnızca ilk sipariş için, ama müşteri daha önce başka bir sipariş ödemişti.",
+  "notify.order_note_more_time": "{order} siparişi ({what}) teslim edildi. {line} hattına siparişten sonra süre eklendi; büyük paketin fiyatı bu yüzden hattın şimdiki süresinden daha azı için hesaplandı.",
+  "notify.order_note_never_expires": "{order} siparişi ({what}) ödendi, ama {line} hattının bitiş tarihi yok: süre eklenmedi. Lütfen müşteriyle görüş.",
+  "notify.order_note_line_off": "{order} siparişi ({what}) teslim edildi, ama {line} hattı kapalı ve oynatmıyor. Hattı aç ya da müşteriyle görüş."
 }

@@ -76,6 +76,14 @@ func (s *Service) Fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.billed_externally")
 	case errors.Is(err, ErrNotConfigured), errors.Is(err, ErrNotOffered):
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.billing_not_offered")
+	case errors.Is(err, ErrNotPaid):
+		httpx.Error(w, r, s.b, http.StatusConflict, "error.order_not_paid")
+	case errors.Is(err, ErrLineOff):
+		httpx.Error(w, r, s.b, http.StatusConflict, "error.renew_line_off")
+	case errors.Is(err, store.ErrNeverExpires):
+		httpx.Error(w, r, s.b, http.StatusConflict, "error.renew_never_expires")
+	case errors.Is(err, store.ErrRewardBalance):
+		httpx.Error(w, r, s.b, http.StatusConflict, "error.reward_balance")
 	case errors.Is(err, ErrTrialUsed):
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.trial_used")
 	case errors.Is(err, ErrTrialEmail):
@@ -261,15 +269,6 @@ func (s *Service) buy(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusCreated, o)
 }
 
-// listOrders: staff see the operator's orders (all=1: also the resellers'
-// sales), reseller accounts their purchases and their lines' orders.
-func (s *Service) listOrders(w http.ResponseWriter, r *http.Request) {
-	p := adminauth.PrincipalFrom(r.Context())
-	f := orderPage(r)
-	f.AllSellers = r.URL.Query().Get("all") == "1"
-	if !p.IsStaff() {
-		f.AccountIDs, f.AllSellers = []int64{p.ID()}, true
-	}
 // orderPage reads the filters of an order list: status, and limit and before
 // (an order id) for the older ones. Newest first; without limit the last 200.
 func orderPage(r *http.Request) store.OrderFilter {
@@ -280,6 +279,15 @@ func orderPage(r *http.Request) store.OrderFilter {
 	return f
 }
 
+// listOrders: staff see the operator's orders (all=1: also the resellers'
+// sales), reseller accounts their purchases and their lines' orders.
+func (s *Service) listOrders(w http.ResponseWriter, r *http.Request) {
+	p := adminauth.PrincipalFrom(r.Context())
+	f := orderPage(r)
+	f.AllSellers = r.URL.Query().Get("all") == "1"
+	if !p.IsStaff() {
+		f.AccountIDs, f.AllSellers = []int64{p.ID()}, true
+	}
 	list, err := s.st.ListOrders(r.Context(), f)
 	if err != nil {
 		s.Fail(w, r, err)

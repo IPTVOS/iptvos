@@ -37,6 +37,9 @@ type TermPrice struct {
 	Days   int
 }
 
+// UpgradeCents is Renewal.Upgrade for a price in cents.
+func (r Renewal) UpgradeCents() int { return int(r.Upgrade()) }
+
 // proRated is the difference of two prices per day over left, rounded up;
 // never negative, at most limit.
 func proRated(old, new TermPrice, left time.Duration, limit int64) int64 {
@@ -157,6 +160,13 @@ func lineTerms(ctx context.Context, q querier, owners, ids []int64, pkg *Package
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// LacksBouquets tells whether pkg would give a line bouquets it does not have
+// (a line without bouquets has every channel).
+func (s *Store) LacksBouquets(ctx context.Context, line int64, pkg *Package) (bool, error) {
+	list, err := lineTerms(ctx, s.pool, nil, []int64{line}, pkg, 0)
+	return len(list) == 1 && list[0].moreChannels, err
 }
 
 // withExtra is a package's connections with the extra ones of a line
