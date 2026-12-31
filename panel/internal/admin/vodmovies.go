@@ -143,7 +143,7 @@ func (h *Handler) moveMovies(ctx context.Context, want map[int64]bool, dryRun bo
 	if dryRun || out.Movies == 0 {
 		return out, nil
 	}
-	have, err := h.st.LibraryFilms(ctx)
+	have, err := h.st.LibraryLinks(ctx)
 	if err != nil {
 		return nil, err
 	}

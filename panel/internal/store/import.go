@@ -234,13 +234,13 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		urls[u] = true
 	}
 	rows.Close()
-	// films already in the library as titles (moved VOD streams, #516): a
+	// films and episodes already in the library (moved VOD streams, #516): a
 	// playlist imported again must not add them a second time
-	films, err := libraryFilms(ctx, tx)
+	library, err := libraryLinks(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	titleServers := map[string][]int{} // such a film's URL → the servers the import gives it
+	titleServers := map[string][]int{} // their URL → the servers the import gives it
 
 	ensureCategory := func(ref CategoryRef) (int, error) {
 		if id, ok := catID[ref]; ok {
@@ -276,10 +276,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 			res.Rejected++
 			continue
 		}
-		inLibrary := false
-		if e.Type == "vod" {
-			_, inLibrary = films.Film(&e)
-		}
+		inLibrary := e.Type == "vod" && library.Has(&e)
 		if opt.SkipExisting && urls[e.URL] || inLibrary {
 			res.Skipped++
 			if inLibrary {

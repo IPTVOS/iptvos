@@ -49,7 +49,8 @@ type streamSeries struct {
 // StreamMoveBlocks).
 func planStreamSeries(streams []store.Stream, want, inBouquet, backups map[int64]bool) streamSeries {
 	p := streamSeries{moved: map[string][]int64{}, adult: map[store.CategoryRef]bool{}, bouquets: map[store.CategoryRef][]int{}, from: map[int64]*store.Stream{}}
-	at := map[string]int{} // language and series key → index in p.series
+	at := map[string]int{}  // language and series key → index in p.series
+	mixed := map[int]bool{} // series whose episodes are of several providers
 	for i := range streams {
 		s := &streams[i]
 		if len(want) > 0 && !want[s.ID] {
@@ -75,10 +76,18 @@ func planStreamSeries(streams []store.Stream, want, inBouquet, backups map[int64
 			}
 			n = len(p.series)
 			at[lang+key] = n
-			// provider and servers: each episode's own (RecordStreamMoves)
+			// provider and servers: each episode's own (RecordStreamMoves); the
+			// provider they share finds a series in another library (FindSeries)
 			p.series = append(p.series, seriesTitle{title: store.RemoteTitle{Key: key, Title: ep.Show, Year: ep.Year, Language: lang}, category: store.CategoryRef{Name: cat, Type: "series"}})
 		}
 		st := &p.series[n]
+		switch id := s.ProviderID; {
+		case !seen:
+			st.title.ProviderID = id
+		case mixed[n]:
+		case id == nil || st.title.ProviderID == nil || *id != *st.title.ProviderID:
+			st.title.ProviderID, mixed[n] = nil, true
+		}
 		if st.title.Poster == "" && s.LogoURL != "" && validLogo(s.LogoURL) {
 			st.title.Poster = s.LogoURL
 		}
