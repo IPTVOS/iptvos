@@ -675,7 +675,11 @@ func (a *Agent) serveTimeshift(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	if _, err := q.arch.Stream(r.Context(), a.flusher(w, q.id), q.from, q.to, a.GapClose); err != nil && r.Context().Err() == nil {
+	var out io.Writer = a.flusher(w, q.id)
+	if v := a.viewerMark(q.id, a.sessionLine(sid)); v != nil { // the fingerprint
+		out = &markWriter{w: out, v: v}
+	}
+	if _, err := q.arch.Stream(r.Context(), out, q.from, q.to, a.GapClose); err != nil && r.Context().Err() == nil {
 		a.log.Info("timeshift viewer ended", "channel", q.id, "err", err)
 	}
 }
