@@ -292,20 +292,17 @@ func upsertRemoteFile(ctx context.Context, tx pgx.Tx, f remoteFile) error {
 	return mapErr(err)
 }
 
-// SetTitleServers sets the servers of titles' remote files (#523; 0 = the
-// main server): the films and episodes play through them. How many titles.
+// SetTitleServers sets the servers of titles' URLs (#523; none or 0 = the
+// main server): the films and episodes play through them. Their own files
+// stay where they are. How many titles.
 func (s *Store) SetTitleServers(ctx context.Context, itemIDs []int64, servers []int) (int64, error) {
 	ids := make([]int32, 0, len(servers))
 	for _, n := range TitleServers(servers) {
 		ids = append(ids, int32(n))
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE vod_files SET server_ids = $2 WHERE item_id = ANY($1) AND root_id IS NULL`, itemIDs, ids)
-	if err != nil {
-		return 0, err
-	}
 	var n int64
-	err = s.pool.QueryRow(ctx, `SELECT count(DISTINCT item_id) FROM vod_files WHERE item_id = ANY($1) AND root_id IS NULL`, itemIDs).Scan(&n)
-	_ = tag
+	err := s.pool.QueryRow(ctx, `WITH u AS (UPDATE vod_files SET server_ids = $2 WHERE item_id = ANY($1) AND root_id IS NULL AND source_url NOT LIKE 'engine://%' RETURNING item_id)
+		SELECT count(DISTINCT item_id) FROM u`, itemIDs, ids).Scan(&n)
 	return n, err
 }
 

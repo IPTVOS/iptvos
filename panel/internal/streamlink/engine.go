@@ -784,7 +784,7 @@ func (e *Engine) reconcileSoon(now time.Time) {
 
 // onReport takes a server's report (the hub's handler goroutine).
 func (e *Engine) onReport(rep uplink.Report) {
-	if len(rep.Sessions) > 50000 || len(rep.Relays) > 32768 || len(rep.Slots) > 32768 || len(rep.VODReady) > 32768 || len(rep.Overshares) > 256 || len(rep.Providers) > 32768 || len(rep.AgentVersion) > 128 {
+	if len(rep.Sessions) > 50000 || len(rep.Relays) > 32768 || len(rep.Slots) > 32768 || len(rep.VODReady) > 32768 || len(rep.VODMedia) > 32768 || len(rep.Overshares) > 256 || len(rep.Providers) > 32768 || len(rep.AgentVersion) > 128 {
 		return
 	}
 	for _, r := range rep.Relays {
@@ -794,6 +794,11 @@ func (e *Engine) onReport(rep uplink.Report) {
 	}
 	for _, r := range rep.Slots {
 		if len(r.Holder) > 256 {
+			return
+		}
+	}
+	for _, r := range rep.VODMedia {
+		if len(r.ID) > 128 || (r.Probe != nil && len(r.Probe.Streams) > 4096) {
 			return
 		}
 	}

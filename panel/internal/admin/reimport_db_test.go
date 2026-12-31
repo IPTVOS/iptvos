@@ -20,6 +20,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/provider"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/vod"
 	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 	"github.com/IPTVOS/iptvos/panel/internal/words"
 )
@@ -63,6 +64,7 @@ func newVODRig(t *testing.T) *vodRig {
 	r := &vodRig{Handler: testHandler(t), t: t, ctx: ctx, pool: pool, tag: words.Digits(8)}
 	r.st, r.c = store.New(pool), c
 	r.prov = provider.New(r.st, box, c, r.log)
+	r.vod = vod.New(r.st, box, r.log)
 	r.playlist.Store("#EXTM3U\n")
 	private := webhooks.AllowPrivateSources
 	webhooks.AllowPrivateSources = true // the playlist comes from loopback
@@ -248,8 +250,12 @@ func TestRepairSecondCopies(t *testing.T) {
 	x(`INSERT INTO vod_files (rel_path, size, mtime, item_id, episode_id, source_url) SELECT '', 0, 0, item_id, episode_id, 'http://one.example/series/u/p/' || $1 || '3.mkv'
 		FROM vod_files WHERE source_url LIKE '%/series/%' || $1 || '%'`, r.tag)
 	x(`UPDATE vod_files SET provider_id = NULL WHERE source_url LIKE '%/series/%' || $1 || '%'`, r.tag)
+	// a Created channel shows the copy
+	x(`WITH s AS (INSERT INTO streams (name, stream_slug, source_url, stream_type) VALUES ('Own ' || $1, 'own-' || $1, 'playout:' || $1, 'live') RETURNING id),
+		c AS (INSERT INTO playout_channels (stream_id) SELECT id FROM s RETURNING stream_id) INSERT INTO playout_items (stream_id, position, item_id) SELECT stream_id, 0, $2 FROM c`, r.tag, quiet)
 
 	r.reload()
+	r.want("the Created channel shows the title", r.q(`SELECT i.title FROM playout_items p JOIN streams s ON s.id = p.stream_id JOIN vod_items i ON i.id = p.item_id WHERE s.name = 'Own ' || $1`), "Quiet Valley")
 	r.want("repaired", r.q(rigFiles), `Harbour Lights http://mine.example/$T.mkv
 		Harbour Lights http://one.example/movie/u2/p2/$T2.mkv
 		Harbour Lights http://one.example/movie/u2/p2/$T2.mkv

@@ -1025,12 +1025,28 @@ type VODFile struct {
 	Container  string    `json:"container"`
 	EpisodeID  *int64    `json:"episode_id"`
 	AddedAt    time.Time `json:"added_at"`
-	SourceURL  string    `json:"source_url,omitempty"` // a remote title's URL (no root then)
+	SourceURL  string    `json:"source_url,omitempty"` // a remote title's URL (no root then); engine://<id>: a file on a stream server
+	// a file on a stream server: NodeID and NodeName are its home, RelPath its name, EngineID its id there
+	EngineID int64 `json:"engine_id,omitempty"`
+	// a URL: the servers it plays through (0: the main server), its provider, since when the provider does
+	// not list it (nil: it does), its name in the playlist and how it is asked for
+	ServerIDs    []int      `json:"server_ids"`
+	ProviderID   int64      `json:"provider_id,omitempty"`
+	Provider     string     `json:"provider,omitempty"`
+	ProviderOff  bool       `json:"provider_off,omitempty"`
+	MissingSince *time.Time `json:"missing_since,omitempty"`
+	SourceName   string     `json:"source_name,omitempty"`
+	UserAgent    string     `json:"user_agent,omitempty"`
+	Referer      string     `json:"referer,omitempty"`
 }
 
-const fileCols = `SELECT f.id, COALESCE(f.root_id, 0), COALESCE(r.root, ''), COALESCE(r.node_id, 0), COALESCE(n.name, ''), f.rel_path, f.size, f.resolution, f.quality, f.codec, f.hdr,
-	f.release_group, f.container, f.episode_id, f.added_at, f.source_url
-	FROM vod_files f LEFT JOIN vod_roots r ON r.id = f.root_id LEFT JOIN nodes n ON n.id = r.node_id`
+const fileCols = `SELECT f.id, COALESCE(f.root_id, 0), COALESCE(r.root, ''), COALESCE(r.node_id, ev.home_lb, 0), COALESCE(n.name, es.name, ''),
+	COALESCE(ev.name, f.rel_path), f.size, f.resolution, f.quality, f.codec, f.hdr, f.release_group, f.container, f.episode_id, f.added_at, f.source_url,
+	COALESCE(ev.id, 0), f.server_ids, COALESCE(f.provider_id, 0), COALESCE(pr.name, ''), NOT COALESCE(pr.enabled, true), f.source_missing_at, f.source_name,
+	f.source_user_agent, f.source_referer
+	FROM vod_files f LEFT JOIN vod_roots r ON r.id = f.root_id LEFT JOIN nodes n ON n.id = r.node_id
+	LEFT JOIN engine_vod_files ev ON ev.item_id = f.item_id AND f.source_url = 'engine://' || ev.id LEFT JOIN engine_servers es ON es.id = ev.home_lb
+	LEFT JOIN providers pr ON pr.id = f.provider_id`
 
 func (s *Store) queryFiles(ctx context.Context, where string, args ...any) ([]VODFile, error) {
 	rows, err := s.pool.Query(ctx, fileCols+where, args...)
@@ -1041,17 +1057,24 @@ func (s *Store) queryFiles(ctx context.Context, where string, args ...any) ([]VO
 	out := []VODFile{}
 	for rows.Next() {
 		var f VODFile
+		var servers []int32
 		if err := rows.Scan(&f.ID, &f.RootID, &f.Root, &f.NodeID, &f.NodeName, &f.RelPath, &f.Size, &f.Resolution, &f.Quality, &f.Codec, &f.HDR,
-			&f.Group, &f.Container, &f.EpisodeID, &f.AddedAt, &f.SourceURL); err != nil {
+			&f.Group, &f.Container, &f.EpisodeID, &f.AddedAt, &f.SourceURL, &f.EngineID, &servers, &f.ProviderID, &f.Provider, &f.ProviderOff, &f.MissingSince,
+			&f.SourceName, &f.UserAgent, &f.Referer); err != nil {
 			return nil, err
+		}
+		f.ServerIDs = make([]int, len(servers))
+		for i, n := range servers {
+			f.ServerIDs[i] = int(n)
 		}
 		out = append(out, f)
 	}
 	return out, rows.Err()
 }
 
+// ItemFiles lists a title's files, the one that plays first.
 func (s *Store) ItemFiles(ctx context.Context, itemID int64) ([]VODFile, error) {
-	return s.queryFiles(ctx, ` WHERE f.item_id = $1 ORDER BY f.resolution DESC, f.size DESC`, itemID)
+	return s.queryFiles(ctx, ` WHERE f.item_id = $1 ORDER BY `+bestFirst, itemID)
 }
 
 // UnmatchedFiles lists files of a library that could not be grouped.

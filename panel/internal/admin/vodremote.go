@@ -96,5 +96,6 @@ func (h *Handler) deleteRemoteTitle(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	h.vod.Invalidate()
 	w.WriteHeader(http.StatusNoContent)
 }

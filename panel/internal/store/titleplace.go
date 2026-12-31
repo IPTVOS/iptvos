@@ -24,7 +24,7 @@ type TitleStream struct {
 	Audio      []string `json:"audio"`       // "EAC3 5.1 ger"
 	Languages  []string `json:"languages"`   // audio languages, once each ("ger", "eng")
 	Subs       []string `json:"subs"`        // subtitle languages ("ger", "eng forced")
-	Servers    []string `json:"servers"`     // servers holding files of the title
+	Servers    []string `json:"servers"`     // the stream servers holding its own files
 }
 
 // TitlePlace: a category or bouquet a title is in.
@@ -34,16 +34,16 @@ type TitlePlace struct {
 	Auto bool   `json:"auto,omitempty"` // category: by the library's rule (else placed by hand)
 }
 
-// TitleStreams: the best file of each item (highest resolution, then largest).
+// TitleStreams: the file of each item that plays (bestFirst).
 func (s *Store) TitleStreams(ctx context.Context, itemIDs []int64) (map[int64]TitleStream, error) {
 	out := map[int64]TitleStream{}
 	if len(itemIDs) == 0 {
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx, `SELECT b.item_id, b.resolution, b.codec, b.hdr, b.container, b.size, COALESCE(b.duration_ms, 0), b.media,
-		(SELECT array_agg(DISTINCT n.name) FROM vod_files f JOIN vod_roots r ON r.id = f.root_id JOIN nodes n ON n.id = r.node_id WHERE f.item_id = b.item_id)
+		(SELECT array_agg(DISTINCT e.name) FROM engine_vod_files ev JOIN engine_servers e ON e.id = ev.home_lb WHERE ev.item_id = b.item_id AND ev.state = 'ready')
 		FROM (SELECT DISTINCT ON (f.item_id) f.* FROM vod_files f WHERE f.item_id = ANY($1)
-			ORDER BY f.item_id, f.resolution DESC, f.size DESC) b`, itemIDs)
+			ORDER BY f.item_id, `+bestFirst+`) b`, itemIDs)
 	if err != nil {
 		return nil, err
 	}

@@ -455,8 +455,8 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 func sameTMDB(a, b int) bool { return a == 0 || b == 0 || a == b }
 
 // mergeItems folds copies (key) into the titles they were made of (value):
-// old player ids of moved streams, statistics and – when the title has none
-// – the category go along, and the copy leaves the library.
+// old player ids of moved streams, programmes of Created channels, statistics
+// and – when the title has none – the category go along, and the copy leaves the library.
 func mergeItems(ctx context.Context, tx pgx.Tx, merge map[int64]int64, out *SourceSync) error {
 	if len(merge) == 0 {
 		return nil
@@ -471,7 +471,7 @@ func mergeItems(ctx context.Context, tx pgx.Tx, merge map[int64]int64, out *Sour
 			FROM unnest($1::bigint[], $2::bigint[]) AS x(f, t) JOIN stat_vod m ON m.item_id = x.f GROUP BY m.day, x.t
 			ON CONFLICT (day, item_id) DO UPDATE SET plays = stat_vod.plays + EXCLUDED.plays, minutes = stat_vod.minutes + EXCLUDED.minutes,
 				peak = GREATEST(stat_vod.peak, EXCLUDED.peak)`,
-		`UPDATE playout_items p SET item_id = x.t, file_id = (SELECT min(v.id) FROM vod_files v WHERE v.item_id = x.t)
+		`UPDATE playout_items p SET item_id = x.t
 			FROM unnest($1::bigint[], $2::bigint[]) AS x(f, t) WHERE p.item_id = x.f`,
 		`INSERT INTO vod_item_categories (item_id, category_id) SELECT x.t, c.category_id
 			FROM unnest($1::bigint[], $2::bigint[]) AS x(f, t) JOIN vod_item_categories c ON c.item_id = x.f ON CONFLICT (item_id) DO NOTHING`,

@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/place"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/vodparse"
@@ -111,8 +112,9 @@ type vodSrv struct {
 	usable    bool // takes viewers: connected, a fresh report, not draining, a play address
 	st        *uplink.VODStatus
 	ready     []uplink.VODReady
-	repAt     time.Time // when the panel got the report
-	addr      string    // relay listener (origin requests)
+	media     []uplink.VODMedia // what is in the files the catalog asked about (vodmedia.go)
+	repAt     time.Time         // when the panel got the report
+	addr      string            // relay listener (origin requests)
 }
 
 // vodServers snapshots the servers.
@@ -129,7 +131,7 @@ func (e *Engine) vodServers(now time.Time) map[uint32]vodSrv {
 			vs.connected = true
 			fresh := !l.repAt.IsZero() && now.Sub(l.repAt) <= reportFresh
 			if fresh {
-				vs.st, vs.ready, vs.repAt = l.rep.VOD, l.rep.VODReady, l.repAt
+				vs.st, vs.ready, vs.media, vs.repAt = l.rep.VOD, l.rep.VODReady, l.rep.VODMedia, l.repAt
 			}
 			vs.usable = e.usable(id, now) && s.PlayURL != "" && l.rep.VOD != nil // as the planner
 		}
@@ -287,6 +289,14 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 			e.log.Info("VOD file of a Watch Folder added", "lb", id, "file", r.ID, "name", r.Name)
 		}
 	}
+	media := map[int64]*ffx.Probe{}
+	for id, s := range srv {
+		for _, m := range s.media {
+			if row, ok := known[id][m.ID]; ok {
+				media[row] = m.Probe
+			}
+		}
+	}
 	mirrored := map[uint32]int{}
 	for _, f := range files {
 		for _, m := range f.Mirrors {
@@ -308,6 +318,9 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 			}
 			e.vodMoveTick(f, srv, rows, known, days, now)
 			e.vodReadyFile(ctx, f, srv, mirrored, now)
+			if p := media[f.ID]; p != nil && f.Media == nil {
+				f.Media = mediaOf(p)
+			}
 		}
 		if f.State != vodQueued && f.State != vodImporting {
 			e.vod.mu.Lock()
@@ -803,7 +816,8 @@ func (e *Engine) vodPublish(ctx context.Context, files []VODFile, srv map[uint32
 		msg := &uplink.VOD{Full: true, Files: []uplink.VODFile{}, Lines: modes, LinesFull: true, Popular: popIDs}
 		for _, f := range ready {
 			vf := uplink.VODFile{ID: *f.FileID, Size: f.Size, ETag: f.ETag, NeedsVariant: f.NeedsVariant, HLS: f.HLS,
-				Pinned: s.st.Cache && (containsLB(f.Mirrors, id) || pinned[f.ID])}
+				WantMedia: f.Media == nil && f.Home != nil && *f.Home == id,
+				Pinned:    s.st.Cache && (containsLB(f.Mirrors, id) || pinned[f.ID])}
 			if current[f.ID] {
 				vf.Num = f.Num()
 			}
