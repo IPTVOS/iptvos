@@ -632,6 +632,13 @@ func (s *Service) recoverCheckouts(ctx context.Context) {
 				lang = s.b.Resolve(c.Lang, "", "")
 			}
 		}
+		to, scope := ord.Email, "shop"
+		if to == "" {
+			to = ord.CustomerEmail
+		}
+		if ord.Kind == "renew" {
+			scope = "renew"
+		}
 		t := func(k string, args ...string) string { return s.b.T(lang, k, args...) }
 		name, site := s.frontBrand(ctx, ord.StorefrontID)
 		if site == "" {
@@ -644,13 +651,13 @@ func (s *Service) recoverCheckouts(ctx context.Context) {
 		amount := FormatAmount(ord.AmountCents) + " " + ord.Currency
 		vals := s.withBrand(ctx, ord.StorefrontID, map[string]string{"order.what": ord.Description, "order.amount": amount, "link": link})
 		coupon := ""
-		if o.Recovery.Coupon != "" {
-			if c, _, err := s.couponFor(ctx, o.Recovery.Coupon, "shop", ord.AmountCents+ord.DiscountCents, &ord); err == nil && c != nil {
+		if o.Recovery.Coupon != "" && ord.RestreamPackageID == nil { // coupons are for line packages
+			if c, _, err := s.couponFor(ctx, o.Recovery.Coupon, scope, ord.AmountCents+ord.DiscountCents, &ord); err == nil && c != nil {
 				coupon = o.Recovery.Coupon
 				vals["coupon"] = coupon
 			}
 		}
-		if done, err := s.sendTemplate(ctx, "recover", lang, ord.Email, vals); done {
+		if done, err := s.sendTemplate(ctx, "recover", lang, to, vals); done {
 			if err != nil {
 				s.log.Warn("log.billing_mail_failed", "order", ord.Ref[:8], "error", err.Error())
 				continue
@@ -663,7 +670,7 @@ func (s *Service) recoverCheckouts(ctx context.Context) {
 		if coupon != "" {
 			b.WriteString("\n" + t("mail.recover_coupon", "code", coupon) + "\n")
 		}
-		if err := s.mail.Send(ctx, mailer.Message{Category: "recovery", To: ord.Email, Subject: t("mail.recover_subject", "name", name), Text: b.String(), FromName: name}); err != nil {
+		if err := s.mail.Send(ctx, mailer.Message{Category: "recovery", To: to, Subject: t("mail.recover_subject", "name", name), Text: b.String(), FromName: name}); err != nil {
 			s.log.Warn("log.billing_mail_failed", "order", ord.Ref[:8], "error", err.Error())
 			continue
 		}

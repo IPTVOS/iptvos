@@ -13,6 +13,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
 	"github.com/IPTVOS/iptvos/panel/internal/mailtpl"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // outbox keeps the e-mails sent, by address (subject and text).
@@ -84,5 +85,45 @@ func TestMailAddresses(t *testing.T) {
 	e.s.SetLoginURL(func() string { return "https://login.example.test" })
 	if m := buy(); !strings.Contains(m, "Server: <a href=\"https://login.example.test") || !strings.Contains(m, "http://203.0.113.7:8080/account") {
 		t.Errorf("access data with a login domain: %q", m)
+	}
+}
+
+// TestRecoverRenewal: a renewal left unpaid gets the one e-mail of an
+// abandoned checkout, like the order of a new line, with a coupon only where
+// the coupon applies.
+func TestRecoverRenewal(t *testing.T) {
+	e := newSales(t)
+	box := e.mails()
+	e.s.publicURL = "https://panel.example.test"
+	pkg := e.pkg("Month", 30, 1, 1000, 0)
+	e.exec(`DELETE FROM coupons`)
+	if _, err := e.s.st.SaveCoupon(e.ctx, 0, store.Coupon{Code: "BACK10", Kind: "percent", Value: 10, Scope: "shop", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	var opts store.ShopOptions
+	opts.Recovery.Enabled, opts.Recovery.Hours, opts.Recovery.Coupon = true, 6, "BACK10"
+	if err := e.s.st.SaveShopOptions(e.ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.s.st.SaveShopOptions(e.ctx, store.ShopOptions{}) })
+	o := e.renew(e.line("comeback", pkg, 1, inDays(3)), CheckoutRequest{PackageID: pkg})
+	e.exec(`UPDATE orders SET created_at = now() - interval '12 hours' WHERE id = $1`, o.ID)
+	e.s.recoverCheckouts(e.ctx)
+	e.s.recoverCheckouts(e.ctx)
+	got := box.to(e.c.Email)
+	if len(got) != 1 || !strings.Contains(got[0], "https://panel.example.test/account?order="+o.Ref) {
+		t.Fatalf("e-mails: %q", got)
+	}
+	if strings.Contains(got[0], "BACK10") {
+		t.Errorf("a coupon for new lines offered for a renewal: %q", got[0])
+	}
+	// paid with another order meanwhile: nothing is left to finish
+	u := e.line("paidsince", pkg, 1, inDays(3))
+	left := e.renew(u, CheckoutRequest{PackageID: pkg})
+	e.exec(`UPDATE orders SET created_at = now() - interval '12 hours' WHERE id = $1`, left.ID)
+	e.confirm(e.renew(u, CheckoutRequest{PackageID: pkg}))
+	e.s.recoverCheckouts(e.ctx)
+	if got := box.to(e.c.Email); len(got) != 1 {
+		t.Errorf("the line was renewed with another order: %q", got[1:])
 	}
 }
