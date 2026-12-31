@@ -643,11 +643,13 @@ func TestZoneNotice(t *testing.T) {
 	}
 	exec(`UPDATE streams SET epg_offset = -60 WHERE id = $1`, str.ID)
 	after("a channel's offset set now", " CET", "offset")
-	sql, err := os.ReadFile("../db/migrations/0259_epg_channel_offsets.sql")
+	sql, err := os.ReadFile("../db/migrations/0258_epg_zones_and_window.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(string(sql)) // the update
+	_, mark, _ := strings.Cut(string(sql), "UPDATE epg_sources s SET channels_check")
+	mark, _, _ = strings.Cut(mark, ";")
+	exec("UPDATE epg_sources s SET channels_check" + mark) // the update
 	after("a channel's offset from before", " CET", "channels")
 	after("a channel's offset, numbers", " +0100", "")
 	exec(`UPDATE streams SET epg_offset = 0 WHERE id = $1`, str.ID)
