@@ -3523,7 +3523,7 @@
   "admin.pacc_limit_auto": "Panel bu limiti otomatik kullanır ({n}).",
   "notify.stream_unstable": "“{stream}” kanalı kararsız: son {hours} saatte {n} kesinti.",
   "log.provider_limit_synced": "Sağlayıcı {provider}: bağlantı limiti sağlayıcıdan alındı ({max})",
-  "error.password_length": "Şifre 8 ile 64 karakter arasında olmalıdır.",
+  "error.password_length": "Şifre 8 ile 64 karakter arasında olmalı; boşluk ve / ? # & içeremez. ü veya ş gibi harfler iki karakter sayılabilir.",
   "error.mag_no_password": "MAG cihazları şifreyle değil MAC adresiyle bağlanır.",
   "error.first_order_only": "Bu paket yalnızca ilk siparişin için geçerli.",
   "error.trial_used": "Ücretsiz deneme zaten kullanıldı.",

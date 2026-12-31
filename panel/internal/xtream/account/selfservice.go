@@ -64,7 +64,7 @@ func (h *Handler) selfPassword(w http.ResponseWriter, r *http.Request, _ *sessio
 	if pw == "" {
 		pw = randomPassword()
 	}
-	if n := utf8.RuneCountInString(pw); n < 8 || n > 64 {
+	if n := utf8.RuneCountInString(pw); n < 8 || n > 64 || !auth.ValidLinePassword(pw) {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.password_length")
 		return
 	}

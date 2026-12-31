@@ -3523,7 +3523,7 @@
   "admin.pacc_limit_auto": "El panel usa este límite automáticamente ({n}).",
   "notify.stream_unstable": "El canal “{stream}” es inestable: {n} fallos en las últimas {hours} h.",
   "log.provider_limit_synced": "Proveedor {provider}: límite de conexiones tomado del proveedor ({max})",
-  "error.password_length": "La contraseña debe tener entre 8 y 64 caracteres.",
+  "error.password_length": "La contraseña debe tener entre 8 y 64 caracteres, sin espacios ni / ? # &. Las letras como ñ o é pueden contar como dos.",
   "error.mag_no_password": "Los equipos MAG inician sesión con su dirección MAC, no con contraseña.",
   "error.first_order_only": "Este paquete es solo para tu primer pedido.",
   "error.trial_used": "La prueba gratuita ya se ha usado.",

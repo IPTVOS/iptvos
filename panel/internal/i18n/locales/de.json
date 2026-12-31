@@ -3523,7 +3523,7 @@
   "admin.pacc_limit_auto": "Das Panel nutzt dieses Limit automatisch ({n}).",
   "notify.stream_unstable": "Kanal „{stream}“ ist instabil: {n} Ausfälle in den letzten {hours} h.",
   "log.provider_limit_synced": "Provider {provider}: Verbindungslimit vom Provider übernommen ({max})",
-  "error.password_length": "Das Passwort muss 8 bis 64 Zeichen lang sein.",
+  "error.password_length": "Das Passwort braucht 8 bis 64 Zeichen, ohne Leerzeichen und ohne / ? # &. Buchstaben wie ü oder ş können doppelt zählen.",
   "error.mag_no_password": "MAG-Boxen melden sich mit ihrer MAC-Adresse an, nicht mit einem Passwort.",
   "error.first_order_only": "Dieses Paket gibt es nur für Ihre erste Bestellung.",
   "error.trial_used": "Der kostenlose Test wurde bereits genutzt.",

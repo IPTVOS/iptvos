@@ -71,7 +71,8 @@ Paket „Deutschland · 1 Monat“ mit 2 Verbindungen.
    **Generieren** einen neuen holen. Erlaubt sind Buchstaben, Ziffern und
    `_ . @ -`, höchstens 64 Zeichen.
 3. **Passwort**: Das Panel erzeugt ein zufälliges Passwort mit 10 Zeichen.
-   Erlaubt sind 4–72 Zeichen, aber keine Leerzeichen und keines von `/ ? # &`.
+   Erlaubt sind 4–72 Zeichen (Buchstaben wie `ü` zählen doppelt), aber keine
+   Leerzeichen und keines von `/ ? # &`.
 4. **Notizen**: z. B. `Muster-Kunde, Telefon 0123 456789`. Nur im Panel sichtbar.
 
 ### Schritt 2 – Paket wählen

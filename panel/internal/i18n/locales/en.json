@@ -3523,7 +3523,7 @@
   "admin.pacc_limit_auto": "The panel uses this limit automatically ({n}).",
   "notify.stream_unstable": "Channel “{stream}” is unstable: {n} failures in the last {hours} h.",
   "log.provider_limit_synced": "Provider {provider}: connection limit taken from the provider ({max})",
-  "error.password_length": "The password must be 8 to 64 characters long.",
+  "error.password_length": "The password needs 8 to 64 characters, without spaces and without / ? # &. Letters such as ü or ş may count as two.",
   "error.mag_no_password": "MAG boxes sign in with their MAC address, not a password.",
   "error.first_order_only": "This package is for your first order only.",
   "error.trial_used": "The free trial was used already.",

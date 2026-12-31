@@ -69,7 +69,8 @@ A new customer wants to watch on two devices for one month. You have a package
    `harbor42`). You can overwrite it or get a new one with **Generate**. Letters,
    digits and `_ . @ -` are allowed, at most 64 characters.
 3. **Password**: the panel creates a random password with 10 characters.
-   4–72 characters are allowed, but no spaces and none of `/ ? # &`.
+   4–72 characters are allowed (letters such as `ü` count as two), but no spaces
+   and none of `/ ? # &`.
 4. **Notes**: e.g. `Sample customer, phone 0123 456789`. Only visible in the panel.
 
 ### Step 2 – Choose a package

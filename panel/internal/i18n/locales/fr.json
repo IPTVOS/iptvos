@@ -3523,7 +3523,7 @@
   "admin.pacc_limit_auto": "Le panel utilise automatiquement cette limite ({n}).",
   "notify.stream_unstable": "La chaîne « {stream} » est instable : {n} pannes au cours des dernières {hours} h.",
   "log.provider_limit_synced": "Fournisseur {provider} : limite de connexions reprise du fournisseur ({max})",
-  "error.password_length": "Le mot de passe doit comporter de 8 à 64 caractères.",
+  "error.password_length": "Le mot de passe doit comporter de 8 à 64 caractères, sans espace ni / ? # &. Les lettres comme é ou ç peuvent compter double.",
   "error.mag_no_password": "Les boîtiers MAG se connectent avec leur adresse MAC, pas avec un mot de passe.",
   "error.first_order_only": "Ce forfait est réservé à votre première commande.",
   "error.trial_used": "L’essai gratuit a déjà été utilisé.",

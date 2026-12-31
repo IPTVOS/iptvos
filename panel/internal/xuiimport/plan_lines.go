@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -18,7 +19,7 @@ var lineNameRe = regexp.MustCompile(`^[a-zA-Z0-9_.@-]{1,64}$`)
 
 // validLogin: the panel takes this user name and password for a line.
 func validLogin(user, pass string) bool {
-	return lineNameRe.MatchString(user) && len(pass) >= 4 && len(pass) <= 72 && !strings.ContainsAny(pass, "/?#& ")
+	return lineNameRe.MatchString(user) && auth.ValidLinePassword(pass)
 }
 
 // days is an XUI duration in days (owner's decision: a month is 30 days, a year 365).

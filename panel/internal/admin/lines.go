@@ -394,11 +394,7 @@ func packageBouquetChoice(pkg, chosen []int) ([]int, int, string) {
 	return out, 0, ""
 }
 
-func validLinePassword(pw string) bool {
-	return len(pw) >= 4 && len(pw) <= 72 && !strings.ContainsAny(pw, "/?#& ")
-}
-
-const linePasswordRule = "password must be 4-72 characters and must not contain / ? # & or spaces"
+const linePasswordRule = "password must be 4-72 characters (letters such as ü count as two) and must not contain / ? # & or spaces"
 
 // chargeFor is what the acting reseller account pays for a line of pkg: its
 // price (set by the account above it, else the package's credits; K-245).
@@ -533,7 +529,7 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "username must match "+lineNameRe.String())
 		return
 	}
-	if !validLinePassword(in.Password) {
+	if !auth.ValidLinePassword(in.Password) {
 		h.badRequest(w, r, linePasswordRule)
 		return
 	}
@@ -829,7 +825,7 @@ func (h *Handler) updateLine(w http.ResponseWriter, r *http.Request) {
 		patch.ExternalRef = &ref
 	}
 	if in.Password != nil {
-		if !validLinePassword(*in.Password) {
+		if !auth.ValidLinePassword(*in.Password) {
 			h.badRequest(w, r, linePasswordRule)
 			return
 		}
