@@ -107,11 +107,23 @@ type CustomerPatch struct {
 func (s *Store) UpdateCustomer(ctx context.Context, id int64, p CustomerPatch) (*Customer, error) {
 	if err := s.exec1(ctx, `UPDATE customers SET name = COALESCE($2, name), lang = COALESCE($3, lang),
 		status = COALESCE($4, status), notes = COALESCE($5, notes), email_verified = COALESCE($6, email_verified),
-		password_hash = COALESCE($7, password_hash) WHERE id = $1`,
+		password_hash = COALESCE($7, password_hash), password_set_at = CASE WHEN $7::text IS NULL THEN password_set_at ELSE now() END WHERE id = $1`,
 		id, p.Name, p.Lang, p.Status, p.Notes, p.EmailVerified, p.PasswordHash); err != nil {
 		return nil, err
 	}
 	return s.CustomerByID(ctx, id)
+}
+
+// ResetCustomerPassword sets the password only while it is still old
+// (ErrNotFound otherwise). The link came by e-mail: the address works.
+func (s *Store) ResetCustomerPassword(ctx context.Context, id int64, old, hash string) error {
+	return s.exec1(ctx, `UPDATE customers SET password_hash = $3, password_set_at = now(), email_verified = true WHERE id = $1 AND password_hash = $2`, id, old, hash)
+}
+
+// CustomerPasswordSet: the password was set since 2.0.4.
+func (s *Store) CustomerPasswordSet(ctx context.Context, id int64) (set bool, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT password_set_at IS NOT NULL FROM customers WHERE id = $1`, id).Scan(&set)
+	return set, err
 }
 
 func (s *Store) TouchCustomerLogin(ctx context.Context, id int64) {

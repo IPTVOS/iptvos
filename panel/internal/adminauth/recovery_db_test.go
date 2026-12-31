@@ -107,7 +107,8 @@ func TestHostRecovery(t *testing.T) {
 }
 
 // TestResetLinks: a password or e-mail address that changed ends the links
-// sent before it; a link from before the update keeps working.
+// sent before it, and of two used at once one counts. An invitation from
+// before the update works until a password is set.
 func TestResetLinks(t *testing.T) {
 	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
 	if url == "" {
@@ -134,7 +135,7 @@ func TestResetLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for tok, v := range map[string]string{"invite": resetValue(a, true), "reset": resetValue(a, false), "other": resetValue(a, false), "old": strconv.FormatInt(a.ID, 10)} {
+	for tok, v := range map[string]string{"invite": resetValue(a, true), "reset": resetValue(a, false), "other": resetValue(a, false), "old": strconv.FormatInt(a.ID, 10), "old-invite": strconv.FormatInt(a.ID, 10) + ":invite", "old-2": strconv.FormatInt(a.ID, 10)} {
 		if err := c.KVSet(ctx, resetKey(tok), v, time.Hour); err != nil {
 			t.Fatal(err)
 		}
@@ -152,19 +153,32 @@ func TestResetLinks(t *testing.T) {
 	if code, body := check("invite"); code != 200 || !strings.Contains(body, `"invite":true`) {
 		t.Fatalf("invitation: %d %s", code, body)
 	}
-	if code := use("reset"); code != http.StatusNoContent {
-		t.Fatalf("the link does not set the password: %d", code)
+	if code, body := check("old-invite"); code != 200 || !strings.Contains(body, `"invite":true`) {
+		t.Fatalf("an invitation sent before the update: %d %s", code, body)
 	}
-	for _, tok := range []string{"invite", "other"} {
+	if code := use("old-invite"); code != http.StatusNoContent {
+		t.Fatalf("an invitation sent before the update does not set the password: %d", code)
+	}
+	a, _ = st.AdminByID(ctx, a.ID)
+	for _, tok := range []string{"reset", "other", "twin"} {
+		if err := c.KVSet(ctx, resetKey(tok), resetValue(a, false), time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	codes := make(chan int, 2) // two links used at the same moment
+	for _, tok := range []string{"reset", "twin"} {
+		go func() { codes <- use(tok) }()
+	}
+	if one, two := <-codes, <-codes; one+two != http.StatusNoContent+http.StatusBadRequest {
+		t.Fatalf("two links at once: %d and %d", one, two)
+	}
+	for _, tok := range []string{"invite", "other", "old", "old-2"} {
 		if code, _ := check(tok); code != http.StatusBadRequest {
 			t.Errorf("%s: shown as valid after the password was set: %d", tok, code)
 		}
 		if code := use(tok); code != http.StatusBadRequest {
 			t.Errorf("%s: works after the password was set: %d", tok, code)
 		}
-	}
-	if code := use("old"); code != http.StatusNoContent {
-		t.Errorf("a link sent before the update: %d", code)
 	}
 	a, _ = st.AdminByID(ctx, a.ID)
 	moved := *a

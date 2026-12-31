@@ -55,7 +55,7 @@ func TestCustomerResetLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for tok, v := range map[string]string{"first": resetValue(cu), "second": resetValue(cu), "before-update": strconv.FormatInt(cu.ID, 10)} {
+	for tok, v := range map[string]string{"first": resetValue(cu), "second": resetValue(cu), "before-update": strconv.FormatInt(cu.ID, 10), "before-update 2": strconv.FormatInt(cu.ID, 10)} {
 		if err := c.KVSet(ctx, "cust:reset:"+stbHash(tok), v, time.Hour); err != nil {
 			t.Fatal(err)
 		}
@@ -65,13 +65,26 @@ func TestCustomerResetLinks(t *testing.T) {
 		h.customerReset(w, billedRequest(nil, http.MethodPost, "/api/account/reset", `{"token":"`+tok+`","password":"new-password-1"}`))
 		return w.Code
 	}
-	if code := use("second"); code != http.StatusNoContent {
-		t.Fatalf("the link does not set the password: %d", code)
+	if code := use("before-update"); code != http.StatusNoContent {
+		t.Fatalf("a link sent before the update: %d", code)
+	}
+	cu, _ = h.st.CustomerByID(ctx, cu.ID)
+	for _, tok := range []string{"second", "twin"} {
+		if err := c.KVSet(ctx, "cust:reset:"+stbHash(tok), resetValue(cu), time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	codes := make(chan int, 2) // two links used at the same moment
+	for _, tok := range []string{"second", "twin"} {
+		go func() { codes <- use(tok) }()
+	}
+	if one, two := <-codes, <-codes; one+two != http.StatusNoContent+http.StatusBadRequest {
+		t.Fatalf("two links at once: %d and %d", one, two)
 	}
 	if code := use("first"); code != http.StatusBadRequest {
 		t.Errorf("an older link still works after the password was set: %d", code)
 	}
-	if code := use("before-update"); code != http.StatusNoContent {
-		t.Errorf("a link sent before the update: %d", code)
+	if code := use("before-update 2"); code != http.StatusBadRequest {
+		t.Errorf("a link sent before the update works after the password was set: %d", code)
 	}
 }

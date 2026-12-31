@@ -423,8 +423,13 @@ func (s *Service) resetAccount(ctx context.Context, v string) (a *store.Admin, i
 	idStr, stamp, _ := strings.Cut(v, ":")
 	id, _ := strconv.ParseInt(idStr, 10, 64)
 	a, err := s.st.AdminByID(ctx, id)
-	if err != nil || a.Disabled || (stamp != "" && stamp != resetStamp(a)) { // no stamp: a link sent before 2.0.4
+	if err != nil || a.Disabled || (stamp != "" && stamp != resetStamp(a)) {
 		return nil, false
+	}
+	if stamp == "" { // sent before 2.0.4: good until a password is set
+		if set, err := s.st.AdminPasswordSet(ctx, id); err != nil || set {
+			return nil, false
+		}
 	}
 	return a, invite
 }
@@ -524,7 +529,11 @@ func (s *Service) reset(w http.ResponseWriter, r *http.Request) {
 	}
 	h, err := hash(in.Password)
 	if err == nil {
-		err = s.st.SetAdminPassword(ctx, a.ID, h)
+		err = s.st.ReplaceAdminPassword(ctx, a.ID, a.PasswordHash, h)
+	}
+	if errors.Is(err, store.ErrNotFound) { // another link was quicker
+		s.fail(w, r, http.StatusBadRequest, "error.reset_invalid")
+		return
 	}
 	if err != nil {
 		s.internal(w, r, err)

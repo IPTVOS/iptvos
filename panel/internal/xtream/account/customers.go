@@ -328,11 +328,20 @@ func (h *Handler) customerReset(w http.ResponseWriter, r *http.Request) {
 	val, ok, err := h.c.KVTake(r.Context(), "cust:reset:"+stbHash(in.Token))
 	idStr, stamp, _ := strings.Cut(val, ":")
 	id, _ := strconv.ParseInt(idStr, 10, 64)
-	if err == nil && ok && stamp != "" { // no stamp: a link sent before 2.0.4
-		c, err := h.st.CustomerByID(r.Context(), id)
-		ok = err == nil && resetValue(c) == val
+	var c *store.Customer
+	if err == nil && ok {
+		c, err = h.st.CustomerByID(r.Context(), id)
 	}
-	if err != nil || !ok || id == 0 {
+	if err == nil && ok {
+		if stamp != "" {
+			ok = resetValue(c) == val
+		} else { // sent before 2.0.4: good until a password is set
+			var set bool
+			set, err = h.st.CustomerPasswordSet(r.Context(), id)
+			ok = !set
+		}
+	}
+	if err != nil || !ok {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.token_invalid")
 		return
 	}
@@ -341,8 +350,12 @@ func (h *Handler) customerReset(w http.ResponseWriter, r *http.Request) {
 		h.authError(w, r, err)
 		return
 	}
-	t := true // the link came by e-mail: the address works
-	if _, err := h.st.UpdateCustomer(r.Context(), id, store.CustomerPatch{PasswordHash: &hash, EmailVerified: &t}); err != nil {
+	err = h.st.ResetCustomerPassword(r.Context(), id, c.PasswordHash, hash)
+	if errors.Is(err, store.ErrNotFound) { // another link was quicker
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.token_invalid")
+		return
+	}
+	if err != nil {
 		h.authError(w, r, err)
 		return
 	}
