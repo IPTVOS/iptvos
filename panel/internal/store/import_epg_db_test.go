@@ -36,8 +36,8 @@ func TestImportKeepsChosenGuide(t *testing.T) {
 	entry := func(name string, typed bool) ImportEntry {
 		return ImportEntry{Name: name, Group: "Guide " + tag, Type: "live", TvgID: "list." + name, TvgIDTyped: typed, URL: src + name}
 	}
-	res, err := s.Import(ctx, []ImportEntry{entry("plain", false), entry("chosen", false), entry("typed", true), entry("retyped", false)}, ImportOptions{})
-	if err != nil || len(res.CreatedIDs) != 4 {
+	res, err := s.Import(ctx, []ImportEntry{entry("plain", false), entry("chosen", false), entry("typed", true), entry("retyped", false), entry("replaced", false)}, ImportOptions{})
+	if err != nil || len(res.CreatedIDs) != 5 {
 		t.Fatal(res, err)
 	}
 	ids := map[string]int64{}
@@ -60,8 +60,8 @@ func TestImportKeepsChosenGuide(t *testing.T) {
 		}
 	}
 	var ups []ImportUpdate
-	for _, n := range []string{"plain", "chosen", "typed", "retyped"} {
-		ups = append(ups, ImportUpdate{ID: ids[n], URL: src + n, TvgID: "again." + n, TvgIDTyped: n == "retyped"})
+	for _, n := range []string{"plain", "chosen", "typed", "retyped", "replaced"} {
+		ups = append(ups, ImportUpdate{ID: ids[n], URL: src + n, TvgID: "again." + n, TvgIDTyped: n == "retyped", SetTvgID: n != "plain"})
 	}
 	if _, err := s.Import(ctx, nil, ImportOptions{Updates: ups}); err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestImportKeepsChosenGuide(t *testing.T) {
 	for n, want := range map[string]struct {
 		id   string
 		hand bool
-	}{"plain": {"again.plain", false}, "chosen": {mine, true}, "typed": {"list.typed", true}, "retyped": {"again.retyped", true}} {
+	}{"plain": {"list.plain", false}, "replaced": {"again.replaced", false}, "chosen": {mine, true}, "typed": {"list.typed", true}, "retyped": {"again.retyped", true}} {
 		var id string
 		var hand bool
 		if err := pool.QueryRow(ctx, `SELECT epg_channel_id, epg_by_hand FROM streams WHERE id = $1`, ids[n]).Scan(&id, &hand); err != nil {

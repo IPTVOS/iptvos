@@ -154,7 +154,7 @@ func (r *vodRig) q(sql string, args ...any) string {
 	return strings.Join(out, "\n")
 }
 
-const rigFiles = `SELECT i.title || CASE WHEN e.id IS NULL THEN '' ELSE ' ' || e.season || 'x' || e.episode END || ' ' || f.source_url || CASE WHEN f.source_missing_at IS NULL THEN '' ELSE ' missing' END
+const rigFiles = `SELECT (i.title || CASE WHEN e.id IS NULL THEN '' ELSE ' ' || e.season || 'x' || e.episode END || ' ' || f.source_url || CASE WHEN f.source_missing_at IS NULL THEN '' ELSE ' missing' END) COLLATE "C"
 	FROM vod_files f JOIN vod_items i ON i.id = f.item_id LEFT JOIN vod_episodes e ON e.id = f.episode_id WHERE f.source_url LIKE '%' || $1 || '%' ORDER BY 1`
 
 func (r *vodRig) want(what, got, want string) {
