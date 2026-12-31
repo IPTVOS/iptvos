@@ -867,7 +867,7 @@ func (v Values) RetainDays(key string) int {
 		return v.RetainReportsDays
 	case "ip_history":
 		return v.RetainIPHistoryDays
-	case "stats", "stats_channels":
+	case "stats", "stats_channels", "stats_vod":
 		return v.RetainStatsDays
 	}
 	return 0

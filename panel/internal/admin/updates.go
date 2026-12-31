@@ -22,7 +22,8 @@ import (
 // when the new panel does not come up.
 //
 //	GET  /api/admin/updates?check=1   installed and newest version (check=1 reads the channel now), the last update job
-//	POST /api/admin/updates/install   {version} queues the update to that version (the newest of the channel)
+//	POST /api/admin/updates/install   {version} queues the update to that version (the newest of the channel, or the one
+//	                                  that runs while GET says "unfinished": its update was interrupted before its last steps)
 //	PUT  /api/admin/updates/channel   {channel} stable | beta | dev (the update_channel setting), checked at once
 //	POST /api/admin/updates/switch    {edition} open | modules: the same version as the other package (what "package" offers)
 func (h *Handler) registerUpdates(mux *http.ServeMux) {
@@ -83,6 +84,17 @@ func (h *Handler) updateJob() *hostops.Job {
 	return nil
 }
 
+// unfinished tells that this version was switched to, but the host never came
+// to the last step of its update (it writes its version for the panel there):
+// the session or the server went away. While a job runs it is just not done yet.
+func (h *Handler) unfinished(job *hostops.Job) bool {
+	if h.hostops == nil || updates.IsDev(h.cfg.Version) || job != nil && (job.Status == "queued" || job.Status == "running") {
+		return false
+	}
+	a := h.hostops.AgentInfo()
+	return a.Installed && a.Version != "" && a.Version != h.cfg.Version
+}
+
 func (h *Handler) updateStatus(w http.ResponseWriter, r *http.Request) {
 	st := updates.Status{Current: h.cfg.Version, Dev: updates.IsDev(h.cfg.Version)}
 	if h.updates != nil {
@@ -93,7 +105,7 @@ func (h *Handler) updateStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	host := h.hostops != nil && h.hostops.AgentInfo().Installed // installed by the installer: it can update itself
 	job := h.updateJob()
-	out := map[string]any{"status": st, "host": host, "job": job, "package": h.packageState()}
+	out := map[string]any{"status": st, "host": host, "job": job, "package": h.packageState(), "unfinished": h.unfinished(job)}
 	// the servers' versions and the load balancers' own updates after the
 	// panel's (#181): their steps continue the update's log
 	if e, ok := h.engine2.(agentRollout); ok {
@@ -170,12 +182,17 @@ func (h *Handler) installUpdate(w http.ResponseWriter, r *http.Request) {
 	if in.Version == "" {
 		in.Version = st.Latest
 	}
+	finish := in.Version == h.cfg.Version && h.unfinished(h.updateJob())
 	// only what the signed channel offers, and never older than what runs
-	if in.Version == "" || in.Version != st.Latest || !updates.Newer(in.Version, h.cfg.Version) {
+	if !finish && (in.Version == "" || in.Version != st.Latest || !updates.Newer(in.Version, h.cfg.Version)) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.update_not_offered")
 		return
 	}
-	j, err := h.hostops.Submit(hostops.KindUpdate, map[string]string{"version": in.Version, "channel": st.Channel}, h.guard.PrincipalName(r))
+	params := map[string]string{"version": in.Version, "channel": st.Channel}
+	if finish {
+		delete(params, "channel") // nothing is read from it
+	}
+	j, err := h.hostops.Submit(hostops.KindUpdate, params, h.guard.PrincipalName(r))
 	switch {
 	case errors.Is(err, hostops.ErrNoAgent):
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.update_no_host")

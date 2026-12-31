@@ -391,7 +391,7 @@ func (s *Service) write(ctx context.Context, name string, pass []byte) error {
 		tmp.Close()
 		return err
 	}
-	if err := Write(ctx, tmp, pass, s.src); err != nil {
+	if err := Write(ctx, s.room(ctx, tmp), pass, s.src); err != nil {
 		tmp.Close()
 		return err
 	}

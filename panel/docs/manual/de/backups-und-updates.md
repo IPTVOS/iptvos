@@ -98,6 +98,12 @@ liest dort die ganze Meldung. Die Kanäle unter **Einstellungen ›
 Benachrichtigungen**, die Serverprobleme bekommen, werden mit dem kurzen Grund
 informiert, auch wenn es wieder klappt.
 
+Ein Backup füllt nie die Festplatte, auf der auch die Datenbank liegt: Es bleibt so
+viel frei, wie die Datenbank belegt, mindestens 256 MB und höchstens 1 GB. Ist
+weniger Platz, werden zuerst die ältesten automatischen Backups gelöscht, aber nur,
+wenn das reicht; das neueste und die mit **Jetzt sichern** angelegten bleiben. Sonst
+bricht das Backup mit einer Fehlermeldung ab, die den Ordner nennt.
+
 ### 2.4 Jetzt sichern, herunterladen, löschen
 
 **Jetzt sichern** (oben rechts) legt sofort ein Backup an.
@@ -141,7 +147,7 @@ für dich und übergibt die Load Balancer ([Main umziehen](./main-umziehen.md)).
 Auf einem Server, auf dem das Panel schon läuft, holt `sudo iptvos restore
 DATEI` ein Backup zurück. Weil es die aktuelle Datenbank ersetzt, lehnt es eine
 Datenbank mit Panel-Daten ab, wenn du nicht `--force` hinzufügst: Alles, was
-seit dem Backup geändert wurde, ist danach weg.
+seit dem Backup geändert wurde, ist danach weg, und alle melden sich neu an.
 
 > **Achtung:** Willst du nur Einzelnes zurück (z. B. versehentlich gelöschte
 > Lines), prüfe zuerst im [Audit-Log](./team-und-konto.md), was genau geändert
@@ -152,7 +158,8 @@ seit dem Backup geändert wurde, ist danach weg.
 Vor jedem Update legt der Server außerdem eine einfache Kopie der Datenbank ab
 (`/var/lib/iptvos/backups`, die letzten zwei). Sie ist nicht verschlüsselt und
 nur für `root` lesbar. Sie ist für den Fall gedacht, dass ein Update
-schiefgeht.
+schiefgeht. Sie lässt so viel frei wie ein Backup und schafft ebenso Platz
+(Abschnitt 2.3): Zuerst geht die ältere Kopie, dann alte automatische Backups.
 
 ---
 
@@ -204,6 +211,12 @@ Was auf dem Server passiert:
 - Zuerst wird die Datenbank kopiert (Abschnitt 2.6).
 - Das Panel startet mit der neuen Version neu, das dauert einen Moment. Startet
   das neue Panel nicht, schaltet der Server auf die vorige Version zurück.
+- Wird das Update unterbrochen, zum Beispiel weil der Server neu startet, zeigt
+  die Seite „Das Update auf {v} wurde unterbrochen“: Klicke auf **Update
+  abschließen**. Bietet die Seite stattdessen das Update noch einmal an, starte es
+  erneut: Es holt den Rest nach. Startet das neue Panel dann nicht, schaltet der
+  Server wie bei jedem Update auf die vorige Version zurück. Nach einer Stunde ohne
+  Lebenszeichen zeigt die Seite das unterbrochene Update als fehlgeschlagen.
 - Der **Stream-Agent** übernimmt, ohne Zuschauer zu verlieren: Der laufende
   Agent übergibt seine Verbindungen an das neue Programm.
 - Danach folgen die **Load Balancer**, einer nach dem anderen: Der Agent jedes

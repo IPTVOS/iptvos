@@ -17,6 +17,8 @@
 #     `iptvos main-enroll` (the path unit's command) and the installer end to
 #     end with stand-in services and a made-up package nobody signed (the real
 #     installer refuses it; a copy without the signature check runs the steps)
+#   - updates, update-host.sh in a container without a network: interrupted
+#     ones, two at once, jobs from the panel, the room a dump leaves
 #   - the agent's storage (#71, #104, #105): the host command's
 #     agent_vod_setup/agent_vod_reload and lbinstall.sh's install phase with a
 #     stub agent and systemctl, then with the real iptv-agent storage-setup
@@ -42,9 +44,9 @@ bad() { printf 'FAIL %s\n' "$*"; fails=$((fails + 1)); }
 
 echo "== shellcheck"
 if command -v shellcheck >/dev/null; then
-	if shellcheck "$D/install-panel.sh" "$D/panel/iptvos" "$D/test/engine-host.sh" "$D/test/cli-host.sh" "$0"; then ok shellcheck; else bad shellcheck; fi
+	if shellcheck "$D/install-panel.sh" "$D/panel/iptvos" "$D/test/engine-host.sh" "$D/test/cli-host.sh" "$D/test/update-host.sh" "$0"; then ok shellcheck; else bad shellcheck; fi
 else
-	if docker run --rm -v "$D:/d:ro" koalaman/shellcheck-alpine:v0.10.0 shellcheck /d/install-panel.sh /d/panel/iptvos /d/test/engine-host.sh /d/test/cli-host.sh /d/test/installer-test.sh; then
+	if docker run --rm -v "$D:/d:ro" koalaman/shellcheck-alpine:v0.10.0 shellcheck /d/install-panel.sh /d/panel/iptvos /d/test/engine-host.sh /d/test/cli-host.sh /d/test/update-host.sh /d/test/installer-test.sh; then
 		ok "shellcheck (docker)"
 	else bad shellcheck; fi
 fi
@@ -138,6 +140,16 @@ set +e
 out="$(docker run --rm --network none -v "$D:/d:ro" "$IMG" bash /d/test/engine-host.sh 2>&1)"
 set -e
 if [ "$(printf '%s\n' "$out" | tail -n 1)" = "done" ]; then ok "engine on, check, main-enroll, the installer end to end"; else bad "engine-host.sh"; printf '%s\n' "$out" | sed 's/^/     /'; fi
+
+echo "== updates on the panel's server: interrupted, two at once, jobs from the panel, a full disk"
+# the host command of 2.0.3, whose updates hand over to the new release's (needs the tag)
+v203="$(mktemp -d)"
+git -C "$D" show v2.0.3:panel/deploy/panel/iptvos > "$v203/iptvos" 2>/dev/null || { rm -f "$v203/iptvos"; echo "     (no tag v2.0.3 here: the update from its own command is not tested)"; }
+set +e
+out="$(docker run --rm --network none -v "$D:/d:ro" -v "$v203:/v203:ro" "$IMG" bash /d/test/update-host.sh 2>&1)"
+set -e
+rm -rf "$v203"
+if [ "$(printf '%s\n' "$out" | tail -n 1)" = "done" ]; then ok "updates"; else bad "update-host.sh"; printf '%s\n' "$out" | sed 's/^/     /'; fi
 
 echo "== the agent's storage (iptv-agent storage-setup) in the host command and the LB install"
 # stubs: systemctl logs its calls (the agent runs while /tmp/active exists),

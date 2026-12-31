@@ -289,6 +289,14 @@ func (s *Store) SetMaintenanceBroadcast(ctx context.Context, id int64, set, was 
 	return err
 }
 
+// PassMaintenanceBroadcast: a window ended while another one's message is
+// shown. The one shown puts back what was there before both (was), not the
+// ended window's message (set).
+func (s *Store) PassMaintenanceBroadcast(ctx context.Context, set, was string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE status_maintenance SET broadcast_was = $2 WHERE broadcast_set IS NOT NULL AND broadcast_was = $1`, set, was)
+	return err
+}
+
 // IncidentUpdate is a public update of an incident (status page, feeds).
 type IncidentUpdate struct {
 	ID         int64     `json:"id"`

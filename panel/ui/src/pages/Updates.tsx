@@ -27,7 +27,8 @@ interface UpdateJob { id: string; status: 'queued' | 'running' | 'done' | 'faile
 /** Which package runs (open, or with modules) and which one the module entitlement asks for (docs/modules.md). */
 interface PackageState { edition: 'open' | 'modules'; built: string[]; needs: string[]; offer?: 'open' | 'modules' }
 /** servers: every server's version and the load balancers' own updates after the panel's (#181). */
-interface UpdatesState { status: UpdateStatus; host?: boolean; job?: UpdateJob | null; package?: PackageState; servers?: Rollout }
+/** unfinished: this version was switched to, but its update was interrupted before its last steps. */
+interface UpdatesState { status: UpdateStatus; host?: boolean; unfinished?: boolean; job?: UpdateJob | null; package?: PackageState; servers?: Rollout }
 
 /** Release channel: installed / newest version and the last update job (owner only). */
 export function useUpdates() {
@@ -367,6 +368,10 @@ export function UpdatePanel() {
     const ok = await confirm({ title: t('admin.updp_confirm_title', { v: st.latest }), description: t('admin.updp_confirm_desc'), confirmLabel: t('admin.updp_update_now'), cancelLabel: t('admin.cancel') });
     if (ok) install.mutate(st.latest);
   };
+  const finish = async () => {
+    const ok = await confirm({ title: t('admin.updp_unfinished_title', { v: st.current }), description: t('admin.updp_unfinished_desc'), confirmLabel: t('admin.updp_finish'), cancelLabel: t('admin.cancel') });
+    if (ok) install.mutate(st.current);
+  };
   const checks = st.configured && !st.dev;
   const channelName = t(channelKey(st.channel));
   const checkButton = checks && (
@@ -381,6 +386,12 @@ export function UpdatePanel() {
     <div className="space-y-4">
       {/* the state in one line: up to date, an update, the check that failed */}
       {st.dev ? <Alert tone="info">{t('admin.upd_dev', { v: st.current })}</Alert>
+        : u?.unfinished && !st.available && !running ? (
+          <Alert tone="warning" title={t('admin.updp_unfinished_title', { v: st.current })}
+            action={<Button variant="primary" size="sm" loading={install.isPending} onClick={finish}>{t('admin.updp_finish')}</Button>}>
+            {t('admin.updp_unfinished_desc')}
+          </Alert>
+        )
         : !st.configured ? <Alert tone="info">{t('admin.upd_no_server')}</Alert>
         : running ? <p className="text-sm text-text-2">{t('admin.updp_updating_desc')}</p>
         : st.available ? (

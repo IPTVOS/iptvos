@@ -678,10 +678,11 @@ Stunden automatisch gelöscht.“
 | **IP-Verlauf der Lines** | 30 Tage |
 | **Statistiken (Server)** | 400 Tage |
 | **Statistiken (Kanäle)** | 400 Tage |
+| **Statistiken (Filme und Serien)** | 400 Tage |
 
 Pro Zeile stehen Anzahl, Größe und der älteste Eintrag. Unter **Aufbewahren**
-stellst du 0 bis 3650 Tage ein; „0 Tage = für immer behalten.“ Die beiden
-Statistik-Zeilen teilen sich einen Wert: Änderst du eine, ändert sich die andere
+stellst du 0 bis 3650 Tage ein; „0 Tage = für immer behalten.“ Die drei
+Statistik-Zeilen teilen sich einen Wert: Änderst du eine, ändern sich die anderen
 mit.
 
 - **Jetzt bereinigen** löscht sofort alles, was älter als eingestellt ist.

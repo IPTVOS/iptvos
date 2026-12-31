@@ -94,6 +94,12 @@ first hour and then once an hour. While the last backup is a failed one, the
 there. The channels under **Settings › Notifications** that get server problems
 are told with the short reason, also when it works again.
 
+A backup never fills the disk the database is on: as much stays free as the database
+holds, at least 256 MB and at most 1 GB. When there is less room, the oldest
+automatic backups are deleted first, but only if that is enough; the newest one and
+those you made with **Back up now** stay. Otherwise the backup stops with an error
+that names the folder.
+
 ### 2.4 Back up now, download, delete
 
 **Back up now** (top right) makes a backup at once.
@@ -136,7 +142,7 @@ the load balancers over ([Moving Main to another server](./moving-main.md)).
 On a server that already runs the panel, `sudo iptvos restore FILE` puts a
 backup back. Because it replaces the current database, it refuses a database
 that already holds panel data unless you add `--force`: everything changed
-since the backup is gone afterwards.
+since the backup is gone afterwards, and everyone has to sign in again.
 
 > **Caution:** If you only want single things back (e.g. lines deleted by
 > mistake), first check in the [audit log](./team-and-account.md) what exactly
@@ -146,7 +152,9 @@ since the backup is gone afterwards.
 
 Before every update the server also keeps a plain copy of the database
 (`/var/lib/iptvos/backups`, the last two). It is not encrypted and only `root`
-can read it. It is meant for the case that an update goes wrong.
+can read it. It is meant for the case that an update goes wrong. It leaves the
+same room free as a backup and makes room the same way (section 2.3): the older
+copy goes first, then old automatic backups.
 
 ---
 
@@ -195,6 +203,12 @@ What happens on the server:
 - The database is copied first (section 2.6).
 - The panel restarts with the new version, which takes a moment. If the new
   panel does not start, the server switches back to the previous version.
+- If the update is cut off, for example because the server restarts, the page
+  says "The update to {v} was interrupted": click **Finish the update**. When the
+  page offers the update again instead, start it again: it finishes what was left.
+  If the new panel does not start then, the server switches back to the previous
+  version as in any update. After an hour without a sign of life the page shows
+  the interrupted update as failed.
 - The **stream agent** takes over without dropping viewers: the running agent
   hands its connections to the new program.
 - Then the **load balancers** follow, one after the other: each one's agent

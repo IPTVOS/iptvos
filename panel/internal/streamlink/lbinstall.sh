@@ -117,13 +117,28 @@ get() {
 }
 verify() { openssl pkeyutl -verify -pubin -inkey "$WORK/release-signing.pub" -rawin -in "$1" -sigfile "$2" >/dev/null 2>&1; }
 
+# apt_get PACKAGE…: installs Ubuntu packages. A fresh server installs Ubuntu's
+# own updates right after its first start and holds apt's locks meanwhile:
+# wait for it, at most 5 minutes (DPkg::Lock::Timeout waits for dpkg's own
+# locks only).
+apt_get() {
+	local out _ start=$SECONDS
+	for _ in $(seq 1 "${IPTVOS_APT_TRIES:-30}"); do
+		if out="$({ LC_ALL=C apt-get update -qq &&
+			LC_ALL=C apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends "$@"; } 2>&1)"; then return 0; fi
+		[ $((SECONDS - start)) -lt 300 ] || return 1
+		case "$out" in *"Could not get lock"*) sleep 10 ;; *) return 1 ;; esac
+	done
+	return 1
+}
+
 # download MAIN VERSION: the release of VERSION from Main (MAIN: its control
 # URL, https://host:8444), checked with the release key.
 download() {
 	local main="${1%/}" version="$2" a pkg line src notice
 	a="$(arch)"
 	if ! command -v curl >/dev/null || ! command -v openssl >/dev/null; then
-		{ apt-get update -qq && apt-get install -y -qq curl openssl ca-certificates; } >/dev/null 2>&1 || fail 20 "apt-get cannot install curl and openssl"
+		apt_get curl openssl ca-certificates || fail 20 "apt-get cannot install curl and openssl"
 	fi
 	[[ "$main" =~ ^https://[][A-Za-z0-9.:-]+$ ]] || fail 20 "not the panel's control address: $main"
 	[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || fail 22 "invalid version: $version"
@@ -253,7 +268,7 @@ EOF
 	fi
 	# FFmpeg imports the VOD files (Ubuntu's package)
 	if ! command -v ffmpeg >/dev/null; then
-		{ apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg; } >/dev/null 2>&1 ||
+		apt_get ffmpeg ||
 			printf 'FFmpeg was not installed: VOD imports wait for it\n' >&2
 	fi
 	# the updater (auto-update) only hands over: it stops before anything

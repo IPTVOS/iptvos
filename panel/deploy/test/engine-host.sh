@@ -71,7 +71,7 @@ port="\$(sed -n 's/^ENGINE_LINK_ADDR=.*://p' $APP/.env | head -1)"; port="\${por
 pub="\$port"; case "\$full" in *:*) pub="\${full##*:}" ;; esac
 echo "\$host:\$pub" > $T/link-now   # main_url's address, for the agent stand-in (it cannot read .env)
 if [ -n "\$host" ] && ! grep -qx 'ENGINE_LINK_ADDR=off' $APP/.env; then
-  perl -MIO::Socket::INET -e 'my \$n = q(control-port-stub); my \$s = IO::Socket::INET->new(LocalAddr => qq(127.0.0.1:\$ARGV[0]), Listen => 5, Proto => q(tcp), ReuseAddr => 1) or die; sleep 600' "\$port" >/dev/null 2>&1 &
+  perl -MIO::Socket::INET -e 'my \$n = q(control-port-stub); my \$s = IO::Socket::INET->new(LocalAddr => qq(127.0.0.1:\$ARGV[0]), Listen => 5, Proto => q(tcp), ReuseAddr => 1) or die; sleep 600' "\$port" >/dev/null 2>&1 9>&- &
   sleep 0.5
   if [ ! -f $T/on-record ] && [ ! -f $T/no-enroll-file ]; then
     printf 'https://127.0.0.1:%s/lb/v1/enroll\n%s\n' "\$port" '$CODE' > $DATA/core/engine-main.enroll
@@ -110,6 +110,9 @@ case "\$*" in
   # heard from Main since the panel's start: the report marker is not older than the start
   *last_report_at*make_interval*) if [ -f $T/reports ] && [ ! $T/reports -ot $T/core-started ]; then echo 1; else echo 0; fi ;;
   *"SELECT 'fp=' || cert_fp"*) [ ! -f $T/on-record ] || echo "fp=\$(cat $T/on-record)" ;;
+  *"FROM admins"*) cat $T/admins 2>/dev/null ;;
+  *"FROM pg_database"*) if [ -f $T/no-database ]; then echo 0; else echo 1; fi ;;
+  *"CREATE DATABASE iptv"*) rm -f $T/no-database; echo created >> $T/database.log ;;
   *"cert_fp <> ''"*) if [ -s $T/on-record ]; then echo 1; else echo 0; fi ;;
 esac
 EOF
@@ -371,8 +374,41 @@ echo 2.0.0 > "$P/VERSION"; echo "$arch" > "$P/ARCH"
 tar -C $T/pkg -czf "$P.tar.gz" "$(basename "$P")"
 (cd $T/pkg && sha256sum "$(basename "$P").tar.gz" > SHA256SUMS && : > SHA256SUMS.sig)
 for u in postgres redis; do id $u >/dev/null 2>&1 || useradd --system $u; done
-printf '#!/bin/sh\n[ ! -f %s/apt-fails ] || exit 100\nexit 0\n' $T > /stub/apt-get
-for b in postgres initdb pg_isready pg_dump; do printf '#!/bin/sh\nexit 0\n' > /usr/lib/postgresql/16/bin/$b; done
+# apt-locked: Ubuntu's own updates hold the lock of the packages' folder once,
+# the one DPkg::Lock::Timeout does not wait for
+cat > /stub/apt-get <<EOF
+#!/bin/sh
+[ ! -f $T/apt-fails ] || exit 100
+case "\$*" in *install*)
+  if [ -f $T/apt-locked ]; then rm -f $T/apt-locked; echo "E: Could not get lock /var/cache/apt/archives/lock. It is held by process 1 (apt-get)" >&2; exit 100; fi ;;
+esac
+exit 0
+EOF
+printf '#!/bin/sh\n[ "$1" != 10 ] || exit 0\nexec /usr/bin/sleep "$@"\n' > /stub/sleep   # the wait between two tries of apt-get
+printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -f ] && echo dump > "$2"; shift; done\nexit 0\n' > /usr/lib/postgresql/16/bin/pg_dump
+printf '#!/bin/sh\nexit 0\n' > /usr/lib/postgresql/16/bin/postgres
+printf '#!/bin/sh\n[ -f %s/db/PG_VERSION ]\n' "$DATA" > /usr/lib/postgresql/16/bin/pg_isready   # no cluster, no answer
+# a cluster as initdb makes it: the version file in its folder first, the rest
+# after it (initdb-cut: the server went away in between)
+cat > /usr/lib/postgresql/16/bin/initdb <<EOF
+#!/bin/sh
+[ ! -f $T/initdb-fails ] || exit 1
+while [ \$# -gt 0 ]; do [ "\$1" = -D ] && d="\$2"; shift; done
+echo 16 > "\$d/PG_VERSION"
+[ ! -f $T/initdb-cut ] || exit 1
+echo x > "\$d/whole"
+EOF
+# kill-at-mv N: the installer goes away at the Nth mv of a release or of current
+cat > /stub/mv <<EOF
+#!/bin/bash
+case "\$*" in *$APP/releases/*|*$APP/current*)
+  if [ -f $T/kill-at-mv ]; then
+    n=\$(cat $T/kill-at-mv)
+    if [ "\$n" -gt 1 ]; then echo \$((n - 1)) > $T/kill-at-mv; else rm -f $T/kill-at-mv; kill -9 \$PPID; exit 1; fi
+  fi ;;
+esac
+exec /usr/bin/mv "\$@"
+EOF
 printf '#!/bin/sh\nexit 0\n' > /stub/sysctl
 chmod 755 /stub/* /usr/lib/postgresql/16/bin/*
 # both copies: the pre-flight's size checks may be waived without --dry-run (a container is small)
@@ -382,7 +418,7 @@ grep -q '^allowed() { case' $T/install-real.sh && grep -qx 'verify() { true; }' 
 export IPTVOS_TEST_ALLOW=ram,disk
 fresh() {
   pkill -f control-port-stub 2>/dev/null
-  rm -rf "$APP" "$DATA" /etc/iptvos /usr/local/bin/iptvos /root/iptvos-install $T/reports $T/on-record $T/core-started $T/enroll-fails $T/apt-fails
+  rm -rf "$APP" "$DATA" /etc/iptvos /usr/local/bin/iptvos /root/iptvos-install $T/reports $T/on-record $T/core-started $T/enroll-fails $T/apt-fails $T/admins $T/no-database $T/initdb-cut $T/kill-at-mv
   touch $T/core-up $T/agent-active; : > $T/systemctl.log; : > $T/agent.log
 }
 token() { sed -n 's/^ADMIN_TOKEN=//p' "$APP/.env" 2>/dev/null; }
@@ -409,6 +445,12 @@ fresh; touch $T/apt-fails; run bash $T/install-unverified.sh --package "$P.tar.g
 [ "$rc" = 100 ] || bad "apt fails: exit $rc"
 has "$out" "a command of this step failed (exit 100)" "apt fails"; has "$out" "Failed in step 2/7: Installing packages" "apt fails"
 has "$out" "Next step: check that this server reaches Ubuntu's package servers" "apt fails"
+
+# Ubuntu installs its own updates: waited for, at the install too
+fresh; touch $T/apt-locked; run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 0 ] && [ ! -f $T/apt-locked ] || bad "apt's lock is held for a moment: exit $rc: $out"
+has "$out" "Ubuntu installs its own updates on this server: waiting" "apt's lock is held for a moment"
+all="${all//$(token)/}"
 
 # --ip: every step, the engine on, Main enrolled by the install, both checks
 mv /stub/ip /stub/ip.saved
@@ -458,6 +500,146 @@ run iptvos engine on 203.0.113.5
 [ "$rc" = 0 ] || bad "address override failed"
 run bash $T/install-unverified.sh --package "$P.tar.gz"
 has "$out" "address for load balancers: 203.0.113.5" "rerun keeps override"
+
+# a first install that ended before its database: the next run is still the
+# first one (the address of the stream engine, the setup token)
+fresh; touch $T/initdb-fails; run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" != 0 ] && [ -x "$APP/current/bin/iptv-core" ] && [ -n "$(token)" ] || bad "the broken install was not played: exit $rc"
+rm -f $T/initdb-fails; sed -i '/^ENGINE_LINK_HOST=/d' "$APP/.env"   # as it is while the release files are fetched
+tok="$(token)"; run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 0 ] || bad "after a broken install: exit $rc: $out"
+has "$out" "Setup token (shown this once): $tok" "after a broken install"
+has "$out" "address for load balancers: 192.0.2.24" "after a broken install"
+all="${all//$tok/}"
+# ended between the cluster and its database, or before anybody set the panel up
+touch $T/no-database; : > $T/database.log; chmod 666 $T/database.log; echo 0 > $T/admins
+run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 0 ] && grep -qx created $T/database.log || bad "a cluster without the panel's database: exit $rc, not created"
+has "$out" "Setup token (shown this once): $tok" "a panel nobody has set up"
+all="${all//$tok/}"
+echo 1 > $T/admins; run bash $T/install-unverified.sh --package "$P.tar.gz"
+hasnt "$out" "Setup token" "a panel that is set up"
+rm -f $T/admins
+
+# cut off while initdb runs: the next run makes a whole cluster, and what the
+# first one was told (--ip, --channel, --base-url) stays
+fresh; touch $T/initdb-cut
+run bash $T/install-unverified.sh --package "$P.tar.gz" --ip 203.0.113.5 --channel beta --base-url https://mirror.example.com/releases
+[ "$rc" != 0 ] && [ ! -f "$DATA/db/whole" ] || bad "the cut-off initdb was not played: exit $rc"
+rm -f $T/initdb-cut; run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 0 ] && [ -f "$DATA/db/whole" ] || bad "after a cut-off initdb: exit $rc, $(ls "$DATA/db" 2>&1): $out"
+for l in ENGINE_LINK_HOST=203.0.113.5 UPDATE_CHANNEL=beta UPDATE_URL=https://mirror.example.com/releases; do
+  grep -qx "$l" "$APP/.env" || bad "after a cut-off first install: no $l: $(grep -E '^(ENGINE_LINK_HOST|UPDATE_)' "$APP/.env" | tr '\n' ' ')"
+done
+[ -z "$(ls -d "$DATA"/db.* 2>/dev/null)" ] || bad "after a cut-off initdb: an unfinished cluster stays"
+all="${all//$(token)/}"
+# the same with a domain: the detected address does not take its place
+fresh; touch $T/initdb-fails; run bash $T/install-unverified.sh --package "$P.tar.gz" --domain panel.example.com
+rm -f $T/initdb-fails; run bash $T/install-unverified.sh --package "$P.tar.gz"
+has "$out" "address for load balancers: panel.example.com, port 8444" "after a cut-off first install with --domain"
+all="${all//$(token)/}"
+
+# an installed panel whose database is not there (its disk is not mounted): nothing is changed
+for d in "$DATA/db" "$DATA"; do
+  mv "$d" /disk; mkdir "$d"; before="$(cat "$APP/.env"; ls -lR --time-style=full-iso "$d")"; : > $T/systemctl.log
+  run bash $T/install-unverified.sh --package "$P.tar.gz"
+  [ "$rc" = 1 ] && [ "$before" = "$(cat "$APP/.env"; ls -lR --time-style=full-iso "$d")" ] || bad "$d is not mounted: exit $rc, something was changed: $(ls -A "$d")"
+  has "$out" "is its disk mounted" "$d is not mounted"
+  ! grep -qE '^(re)?start|^stop' $T/systemctl.log || bad "$d is not mounted: services: $(tr '\n' ';' < $T/systemctl.log)"
+  rm -rf "$d"; mv /disk "$d"
+done
+run bash $T/install-unverified.sh --package "$P.tar.gz"; [ "$rc" = 0 ] || bad "with its disk again: exit $rc: $out"
+
+# not while an update runs
+exec 7> "$APP/update.lock"; flock 7; before="$(ls -l --time-style=full-iso "$APP/.env" "$APP/current" "$APP/releases")"
+run bash $T/install-unverified.sh --package "$P.tar.gz"
+exec 7>&-
+[ "$rc" = 1 ] && [ "$before" = "$(ls -l --time-style=full-iso "$APP/.env" "$APP/current" "$APP/releases")" ] || bad "the installer during an update: exit $rc"
+has "$out" "wait for it to end, then run the installer again" "the installer during an update"
+
+# killed while the release is put in place once more: a whole one stays, the next run repairs
+tok="$(token)"; cut=1 n=0
+while [ $cut = 1 ] && [ $n -lt 20 ]; do
+  n=$((n + 1)); echo $n > $T/kill-at-mv; run bash $T/install-unverified.sh --package "$P.tar.gz"
+  [ ! -f $T/kill-at-mv ] || { cut=0; rm -f $T/kill-at-mv; continue; }
+  [ -x "$APP/current/bin/iptv-core" ] || bad "killed at mv $n: no release left ($(readlink "$APP/current"))"
+  run bash $T/install-unverified.sh --package "$P.tar.gz"
+  [ "$rc" = 0 ] && [ "$(token)" = "$tok" ] && [ "$(readlink "$APP/current")" = "$APP/releases/2.0.0" ] || bad "after a kill at mv $n: exit $rc: $out"
+done
+[ $n -gt 2 ] && [ $n -lt 20 ] || bad "kills of the installer played: $n"
+
+# the release is gone (an older installer was killed there), the panel's data is not: it is put back
+rm -rf "$APP/releases/2.0.0"
+run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 0 ] && [ -x "$APP/current/bin/iptv-core" ] && [ "$(token)" = "$tok" ] && [ -f "$DATA/db/whole" ] || bad "a panel without its release: exit $rc: $out"
+has "$out" "program files of IPTV OS 2.0.0 are missing" "a panel without its release"
+hasnt "$out" "Setup token" "a panel without its release (it has admins)"
+# ... but a server that never was a panel is left alone
+mv "$APP/.env" $T/env; rm -rf "$APP/releases/2.0.0"; run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 1 ] || bad "a streaming server: exit $rc"; has "$out" "holds a streaming server (edge)" "a streaming server"
+mv $T/env "$APP/.env"; run bash $T/install-unverified.sh --package "$P.tar.gz"
+
+# over an interrupted update: the installer finished it, nothing goes back to the release before
+echo "$APP/releases/1.9.0" > "$APP/update.pending"
+run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 0 ] && [ ! -e "$APP/update.pending" ] || bad "the installer over an interrupted update: exit $rc, still marked as unfinished"
+
+# again without options: the release channel and the mirror stay, and the room a fresh server needs is not asked for
+sed -i 's#^UPDATE_CHANNEL=.*#UPDATE_CHANNEL=beta#; s#^UPDATE_URL=.*#UPDATE_URL=https://mirror.example.com/releases#' "$APP/.env"
+printf '#!/bin/sh\nprintf "Filesystem MB Used Available Capacity Mounted\\n/dev/x 9 1 5000 1%%%% /\\n"\n' > /stub/df; chmod 755 /stub/df
+run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 0 ] && grep -qx UPDATE_CHANNEL=beta "$APP/.env" && grep -qx UPDATE_URL=https://mirror.example.com/releases "$APP/.env" ||
+  bad "again without options: exit $rc, $(grep ^UPDATE_ "$APP/.env" | tr '\n' ' ')"
+hasnt "$out" "20 GB" "again on a server with 5 GB free"
+rm -f /stub/df
+run bash $T/install-unverified.sh --package "$P.tar.gz" --channel stable
+grep -qx UPDATE_CHANNEL=stable "$APP/.env" || bad "again with --channel: $(grep ^UPDATE_CHANNEL "$APP/.env")"
+
+# a panel with the package with modules keeps it: at the same version, and at a newer one
+# (curl and systemd-run hand out the made-up packages of $T/pkg and $T/pkg-mod)
+modpkg() { # modpkg VERSION: both packages of VERSION
+  local n="iptvos-panel-$1-linux-$arch" m="iptvos-panel-modules-$1-linux-$arch"
+  rm -rf $T/pkg-mod $T/mk; mkdir -p $T/pkg-mod $T/mk
+  cp -a "$P" "$T/mk/$n"; echo "$1" > "$T/mk/$n/VERSION"; cp -a "$T/mk/$n" "$T/mk/$m"; echo modules > "$T/mk/$m/EDITION"
+  tar -C $T/mk -czf "$T/pkg-mod/$n.tar.gz" "$n"; tar -C $T/mk -czf "$T/pkg-mod/$m.tar.gz" "$m"
+  (cd $T/pkg-mod && sha256sum -- *.tar.gz > SHA256SUMS && : > SHA256SUMS.sig)
+}
+cat > /stub/curl <<EOF
+#!/bin/bash
+while [ \$# -gt 0 ]; do case "\$1" in -o) out="\$2"; shift ;; http*) url="\$1" ;; esac; shift; done
+if [ -f "$T/pkg-mod/\${url##*/}" ]; then cp "$T/pkg-mod/\${url##*/}" "\$out"; printf 200; else printf 404; fi
+EOF
+cat > /stub/systemd-run <<EOF
+#!/bin/bash
+case "\$*" in
+  *"module-package status"*) echo modules ;;
+  *"module-package fetch"*)
+    while [ \$# -gt 0 ]; do [ "\$1" = -out ] && d="\$2"; shift; done
+    cp $T/pkg-mod/* "\$d/"; chown iptvos "\$d"/*; basename $T/pkg-mod/iptvos-panel-modules-*.tar.gz ;;
+esac
+EOF
+sed -i 's/^verify_sig() .*/verify_sig() { return 0; }\nverify_sig_real() {/' "$P/iptvos"   # nobody signed these either
+grep -q '^verify_sig() { return 0; }' "$P/iptvos" || bad "the package's test copy was not made"
+chmod 755 /stub/curl /stub/systemd-run
+modpkg 2.0.0
+fresh; run bash $T/install-unverified.sh --package "$T/pkg-mod/iptvos-panel-modules-2.0.0-linux-$arch.tar.gz"
+[ "$rc" = 0 ] && [ "$(cat "$APP/current/EDITION" 2>/dev/null)" = modules ] || bad "the package with modules: exit $rc: $out"
+all="${all//$(token)/}"
+run bash $T/install-unverified.sh --version 2.0.0
+[ "$rc" = 0 ] && [ "$(cat "$APP/current/EDITION" 2>/dev/null)" = modules ] || bad "again over the package with modules: exit $rc, $(cat "$APP/current/EDITION" 2>&1)"
+# without its release: the installed version again first, never another one over the database
+rm -rf "$(readlink -f "$APP/current")"; modpkg 2.0.1; run bash $T/install-unverified.sh --version 2.0.1
+[ "$rc" = 1 ] && has "$out" "IPTV OS 2.0.0 first" "another version over a panel without its release" || bad "another version over a panel without its release: exit $rc"
+modpkg 2.0.0; run bash $T/install-unverified.sh
+[ "$rc" = 0 ] && [ "$(cat "$APP/current/VERSION")" = 2.0.0 ] || bad "a panel without its release, no options: exit $rc: $out"
+has "$out" "iptvos update --modules" "a panel without its release, with modules"
+rm -rf "$APP/releases"/*; run bash $T/install-unverified.sh --package "$T/pkg-mod/iptvos-panel-modules-2.0.0-linux-$arch.tar.gz"
+[ "$(cat "$APP/current/EDITION" 2>/dev/null)" = modules ] || bad "the package with modules again: exit $rc: $out"
+modpkg 2.0.1
+run bash $T/install-unverified.sh --version 2.0.1
+[ "$rc" = 0 ] && [ "$(cat "$APP/current/VERSION")" = 2.0.1 ] && [ "$(cat "$APP/current/EDITION" 2>/dev/null)" = modules ] ||
+  bad "a newer release over the package with modules: exit $rc, $(cat "$APP/current/VERSION" "$APP/current/EDITION" 2>&1): $out"
+rm -f /stub/curl /stub/systemd-run
 
 # --domain: as before, and Main enrolls
 fresh; run bash $T/install-unverified.sh --package "$P.tar.gz" --domain panel.example.com
