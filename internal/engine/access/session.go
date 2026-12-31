@@ -27,6 +27,7 @@ type Session struct {
 	Channel  uint64
 	IP       netip.Addr
 	Started  time.Time
+	Issued   time.Time // of the token it was opened with (zero: from an agent before 2.0.4)
 	LastSeen time.Time
 }
 
@@ -44,12 +45,29 @@ func NewSessions() *Sessions {
 	return &Sessions{byID: map[string]*Session{}, parked: map[string]*Session{}, now: time.Now}
 }
 
+func (c Claims) issued() time.Time {
+	if c.Expires.IsZero() {
+		return time.Time{}
+	}
+	return c.Expires.Add(-TokenTTL)
+}
+
+// RevokedBy tells whether a revocation of the session's line at that time
+// ends it: it was opened with a token issued before (as Verifier.Verify
+// refuses one). A repeated revocation ends nothing that came after it.
+func (s *Session) RevokedBy(at time.Time) bool {
+	if s.Issued.IsZero() {
+		return s.Started.Before(at.Add(TokenTTL + ClockSkew))
+	}
+	return !s.Issued.After(at)
+}
+
 // Open starts a session for verified claims.
 func (s *Sessions) Open(c Claims) *Session {
 	var b [18]byte
 	_, _ = rand.Read(b[:])
 	now := s.now()
-	ss := &Session{Nonce: c.Nonce, ID: base64.RawURLEncoding.EncodeToString(b[:]), Line: c.Line, Channel: c.Channel, IP: c.IP, Started: now, LastSeen: now}
+	ss := &Session{Nonce: c.Nonce, ID: base64.RawURLEncoding.EncodeToString(b[:]), Line: c.Line, Channel: c.Channel, IP: c.IP, Started: now, Issued: c.issued(), LastSeen: now}
 	s.mu.Lock()
 	s.byID[ss.ID] = ss
 	s.mu.Unlock()
@@ -78,7 +96,7 @@ func (s *Sessions) OpenIf(c Claims, admit func(current int) bool) (*Session, boo
 	}
 	var b [18]byte
 	_, _ = rand.Read(b[:])
-	ss := &Session{Nonce: c.Nonce, ID: base64.RawURLEncoding.EncodeToString(b[:]), Line: c.Line, Channel: c.Channel, IP: c.IP, Started: now, LastSeen: now}
+	ss := &Session{Nonce: c.Nonce, ID: base64.RawURLEncoding.EncodeToString(b[:]), Line: c.Line, Channel: c.Channel, IP: c.IP, Started: now, Issued: c.issued(), LastSeen: now}
 	s.byID[ss.ID] = ss
 	return ss, true
 }

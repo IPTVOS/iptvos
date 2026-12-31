@@ -410,16 +410,16 @@ func (l *LB) noteAgent(sid string, r *http.Request) {
 	}
 }
 
-// closeRevoked ends the sessions of revoked lines that may come from a
-// token issued before the revocation: those opened before at plus a
-// token's life. Later sessions came from newer tokens, so Main repeating
-// its list closes nothing new.
+// closeRevoked ends the sessions of revoked lines that come from a token
+// issued before the revocation. Main repeats its list on every new control
+// stream: a viewer who came back since stays, and a paused film that went on
+// while Main was away ends.
 func (l *LB) closeRevoked(lines map[uint64]time.Time) {
 	if len(lines) == 0 {
 		return
 	}
 	for _, s := range append(l.sess.Snapshot(), l.sess.Parked()...) {
-		if at, ok := lines[s.Line]; ok && s.Started.Before(at.Add(access.TokenTTL+access.ClockSkew)) {
+		if at, ok := lines[s.Line]; ok && s.RevokedBy(at) {
 			l.endSession(s.ID)
 		}
 	}
