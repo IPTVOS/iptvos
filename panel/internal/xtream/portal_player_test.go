@@ -155,3 +155,14 @@ func TestPortalAdultFilms(t *testing.T) {
 		t.Errorf("films before and after the PIN: %q", r.Looks)
 	}
 }
+
+// The portal speaks the panel's five languages, each with every text.
+func TestPortalLanguages(t *testing.T) {
+	want := map[string]string{"en": "Movies", "de": "Filme", "tr": "Filmler", "fr": "Films", "es": "Películas"}
+	for lang, movies := range want {
+		r := runPlayer(t, map[string]any{"box": true, "lang": lang, "steps": []any{"look"}})
+		if !strings.Contains(r.Looks[0], ">"+movies+"<") {
+			t.Errorf("%s: the home screen has no %q", lang, movies)
+		}
+	}
+}

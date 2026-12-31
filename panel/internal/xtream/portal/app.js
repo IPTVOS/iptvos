@@ -94,6 +94,28 @@
       added: 'Favorilere eklendi', removed: 'Favorilerden çıkarıldı', archive_title: 'Tekrar izle', noarchive: 'Bu kanal için arşiv yok',
       zap: 'Kanal', next: 'Sonra', live_badge: 'CANLI', paused: 'Duraklatıldı', expiry: 'Aboneliğiniz şu tarihte bitiyor',
       portal_invalid: 'Bu portal adresi kutunuz için geçerli değil. Sağlayıcınızdan aldığınız portal adresini girin.'
+    },
+    fr: {
+      live: 'TV en direct', movies: 'Films', series: 'Séries', favorites: 'Favoris', all: 'Toutes les chaînes', cont: 'Continuer à regarder',
+      categories: 'Catégories', channels: 'Chaînes', loading: 'Chargement…', empty: 'Rien ici.', noepg: 'Aucune information sur le programme',
+      ok: 'OK', back: 'Retour', play: 'Lire', resume: 'Reprendre à', fromstart: 'Depuis le début', fav: 'Favori', archive: 'Archives',
+      unlock: 'Déverrouiller 18+', expires: 'Valable jusqu’au', never: 'illimité', conns: 'Connexions', season: 'Saison', episodes: 'Épisodes',
+      unknown_title: 'Appareil non activé', unknown_text: 'Demandez à votre fournisseur d’activer cet appareil. MAC de l’appareil :',
+      error: 'Erreur', retry: 'OK : réessayer', pin_title: 'Saisir le code PIN', pin_text: 'Le contenu pour adultes est verrouillé.', wrongpin: 'Code PIN incorrect',
+      added: 'Ajouté aux favoris', removed: 'Retiré des favoris', archive_title: 'Revoir', noarchive: 'Pas d’archives pour cette chaîne',
+      zap: 'Chaîne', next: 'Ensuite', live_badge: 'DIRECT', paused: 'En pause', expiry: 'Votre abonnement expire le',
+      portal_invalid: 'Cette adresse de portail n’est pas valable pour votre appareil. Saisissez l’URL du portail reçue de votre fournisseur.'
+    },
+    es: {
+      live: 'TV en directo', movies: 'Películas', series: 'Series', favorites: 'Favoritos', all: 'Todos los canales', cont: 'Seguir viendo',
+      categories: 'Categorías', channels: 'Canales', loading: 'Cargando…', empty: 'No hay nada aquí.', noepg: 'Sin información del programa',
+      ok: 'OK', back: 'Atrás', play: 'Reproducir', resume: 'Continuar en', fromstart: 'Desde el principio', fav: 'Favorito', archive: 'Archivo',
+      unlock: 'Desbloquear 18+', expires: 'Válido hasta', never: 'ilimitado', conns: 'Conexiones', season: 'Temporada', episodes: 'Episodios',
+      unknown_title: 'Dispositivo no activado', unknown_text: 'Pida a su proveedor que active este dispositivo. MAC del dispositivo:',
+      error: 'Error', retry: 'OK: reintentar', pin_title: 'Introduzca el PIN', pin_text: 'El contenido para adultos está bloqueado.', wrongpin: 'PIN incorrecto',
+      added: 'Añadido a favoritos', removed: 'Quitado de favoritos', archive_title: 'Volver a ver', noarchive: 'Este canal no tiene archivo',
+      zap: 'Canal', next: 'Después', live_badge: 'EN DIRECTO', paused: 'En pausa', expiry: 'Su suscripción caduca el',
+      portal_invalid: 'Esta dirección del portal no es válida para su dispositivo. Introduzca la URL del portal que le dio su proveedor.'
     }
   };
   var LANG = 'en';
