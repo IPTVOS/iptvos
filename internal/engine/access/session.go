@@ -224,6 +224,18 @@ func (s *Sessions) Snapshot() []Session {
 	return out
 }
 
+// ByNonce is the session opened with the token of this nonce ("": none).
+func (s *Sessions) ByNonce(nonce uint64) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, v := range s.byID {
+		if nonce != 0 && v.Nonce == nonce {
+			return id
+		}
+	}
+	return ""
+}
+
 // SessionNonce links a direct provider request to a viewer grant.
 func (s *Sessions) SessionNonce(id string) uint64 {
 	s.mu.Lock()

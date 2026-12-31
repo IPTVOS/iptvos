@@ -60,6 +60,8 @@ type rig struct {
 	setup func(l *testLB, a *agent.Agent)
 	// timing is the agents' channel timing (zero: the defaults)
 	timing channel.Timing
+	// report is how often the agents report (zero: 100 ms)
+	report time.Duration
 	// the next server's agent version ("": "test-agent") and whether it
 	// has an updater's directory (#181, agentupdate_e2e_test.go)
 	lbVersion string
@@ -276,7 +278,7 @@ func (l *testLB) start(ln4, ln6, lnR net.Listener) {
 		}
 	}
 	a.SetRelayIdentity(id.LB, id.TLS, id.CAs)
-	lb, err := a.EnableLB(agent.LBOptions{RequirePeerPins: true, Identity: id, CertDir: l.state + "/play", ReportEvery: 100 * time.Millisecond,
+	lb, err := a.EnableLB(agent.LBOptions{RequirePeerPins: true, Identity: id, CertDir: l.state + "/play", ReportEvery: cmp.Or(l.r.report, 100*time.Millisecond),
 		Silence: linkSilence, Tick: 20 * time.Millisecond, Version: cmp.Or(l.version, "test-agent"), UpdateDir: l.updDir, StateDir: l.state,
 		Policy: uplink.Policy{Unreachable: time.Second}})
 	if err != nil {

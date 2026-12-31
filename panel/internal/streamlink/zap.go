@@ -38,7 +38,13 @@ const (
 	zapOver   = 2
 	zapBar    = 2 * time.Minute
 	// zapQuiet: a live HLS player asks for its playlist more often than this.
-	zapQuiet = 15 * time.Second
+	zapQuiet = 20 * time.Second
+	// zapProtocol is the first agent protocol that ends a session by its
+	// token's nonce and knows ControlYield.
+	zapProtocol = 27
+	// yieldEvery is how often channels nobody watches are asked for their
+	// connection while a viewer waits for it.
+	yieldEvery = 400 * time.Millisecond
 
 	zapBounces = 4
 	zapWindow  = time.Minute
@@ -47,9 +53,15 @@ const (
 // zapState is a line at an address whose viewers change channels.
 type zapState struct {
 	since, until time.Time // over the limit; zero: not
+	extra        int       // how many sessions of the address are too many meanwhile
 	barred       time.Time // no place over the limit until then
 	ended        map[uint64][]time.Time
 	refused      map[uint64]time.Time // channels that wait, until then
+}
+
+// leftChannel: a channel's session whose player went on.
+func leftChannel(s uplink.ReportSession) bool {
+	return !isTitle(s.Channel) && (s.Idle || !s.Archive && s.QuietMS > zapQuiet.Milliseconds())
 }
 
 func (z *zapState) over(now time.Time) bool { return z != nil && now.Before(z.until) }
@@ -80,7 +92,8 @@ type room struct {
 	old     []sessionRef // what the new one takes the place of
 	ended   []uint64     // the watched channels among them (a line with one connection)
 	over    bool         // the line is over its limit until a report shows what was left
-	first   bool         // it was not before
+	first   bool         // it was not before, and the channel is a new one
+	total   int          // the line's connections beside the new one
 }
 
 // overLimit: line ln has maxConn connections other than this one (channel
@@ -101,6 +114,7 @@ func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, now 
 		return room{}
 	}
 	n, before, coming := e.lineUse(ln, addr, ch, now)
+	n -= e.zapsElsewhere(ln, addr, now)
 	if n >= maxConn {
 		return room{limited: true}
 	}
@@ -147,15 +161,16 @@ func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, now 
 		if total < maxConn {
 			return r
 		}
-		if !isTitle(p.ch) && !p.seen.IsZero() && now.Sub(p.seen) > zapQuiet {
+		if !isTitle(p.ch) && p.quiet {
 			take(p)
 		}
 	}
 	if total < maxConn {
 		return r
 	}
-	r.over, r.first = true, total == maxConn
-	if !r.first && !z.over(now) || r.first && z != nil && now.Before(z.barred) {
+	again := slices.ContainsFunc(e.sessionsOf(ln, addr, now), func(s uplink.ReportSession) bool { return s.Channel == uint64(ch) && !leftChannel(s) })
+	r.over, r.first = true, total == maxConn && !again
+	if total > maxConn && !z.over(now) || z != nil && now.Before(z.barred) {
 		return room{limited: true}
 	}
 	for _, p := range list { // such a server does not say what was left
@@ -178,6 +193,7 @@ func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, now 
 	if total >= maxConn+zapOver {
 		return room{limited: true}
 	}
+	r.total = total
 	return r
 }
 
@@ -206,6 +222,7 @@ func withTokens(before []*screenUse, coming []issued) []*played {
 		if p.asked || !p.seen.IsZero() && t.at.After(p.seen) {
 			p.seen = t.at
 		}
+		p.quiet = false
 		p.refs = append(p.refs, sessionRef{lb: t.lb, nonce: t.nonce})
 	}
 	return out
@@ -234,12 +251,53 @@ func (e *Engine) takePlace(line int64, maxConn int, addr netip.Addr, ch int64, n
 	if !r.over {
 		return
 	}
-	if r.first {
+	if r.first || !z.over(now) {
 		z.since = now
 	}
+	z.extra = r.total + 1 - maxConn
 	if until := now.Add(zapGrace); until.Before(z.since.Add(zapStreak)) {
 		z.until = until
 	}
+}
+
+// zapsElsewhere is how many of the line's connections at other addresses are
+// there only until a report shows which one was left: they are in nobody's
+// way (e.mu held).
+func (e *Engine) zapsElsewhere(ln uint64, addr netip.Addr, now time.Time) int {
+	n := 0
+	for w, z := range e.zaps {
+		if w.line != ln || w.ip == addr || !z.over(now) {
+			continue
+		}
+		seen := map[uint64]bool{} // the channels it plays or asked for
+		for _, s := range e.sessionsOf(ln, w.ip, now) {
+			seen[s.Channel] = true
+		}
+		for _, t := range e.tokens {
+			if t.line == ln && t.ip == w.ip && e.pending(t) {
+				seen[t.ch] = true
+			}
+		}
+		n += max(0, min(z.extra, len(seen)-1))
+	}
+	return n
+}
+
+// sessionsOf is what the reports show of a line at an address (e.mu held).
+func (e *Engine) sessionsOf(ln uint64, addr netip.Addr, now time.Time) []uplink.ReportSession {
+	var out []uplink.ReportSession
+	ip := addr.String()
+	for _, l := range e.live {
+		if !l.connected || l.repAt.IsZero() || now.Sub(l.repAt) > reportFresh {
+			continue
+		}
+		for _, s := range l.rep.Sessions {
+			if s.Line == ln && s.IP == ip && !e.ended(s.Session, now) {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }
 
 // zapRefused: a player that opens its ended channel again and again by
@@ -316,10 +374,12 @@ func (e *Engine) untilProvider(ctx context.Context, line int64, maxConn int, ip 
 	}
 	w := lineAt{uint64(line), addr.Unmap()}
 	e.mu.Lock()
-	if e.waiting[w] >= limitWaiters || !e.freeConnection(w, free, ch, time.Now()) {
+	list, ok := e.freeable(w, free, ch, time.Now())
+	if !ok || e.waiting[w] >= limitWaiters {
 		e.mu.Unlock()
 		return
 	}
+	e.takePlace(line, free, w.ip, ch, time.Now())
 	if e.waiting == nil {
 		e.waiting = map[lineAt]int{}
 	}
@@ -332,7 +392,13 @@ func (e *Engine) untilProvider(ctx context.Context, line int64, maxConn int, ip 
 		}
 		e.mu.Unlock()
 	}()
-	for deadline := time.Now().Add(limitWait); time.Now().Before(deadline); {
+	var asked time.Time
+	for n, deadline := 0, time.Now().Add(limitWait); time.Now().Before(deadline); {
+		if len(list) > 0 && time.Since(asked) >= yieldEvery { // again: its last viewer may just be leaving
+			c := list[n%len(list)]
+			n, asked = n+1, time.Now()
+			e.hub.Send(c.lb, uplink.Message{Type: uplink.MsgControl, Controls: []uplink.ChannelControl{{Channel: c.ch, Action: uplink.ControlYield}}})
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -350,61 +416,87 @@ func (e *Engine) untilProvider(ctx context.Context, line int64, maxConn int, ip 
 	}
 }
 
-// freeConnection ends what the viewer's address played before, when channel
-// ch takes its place, and asks for the connection of a channel nobody watches
-// (e.mu held). False: none will free.
-func (e *Engine) freeConnection(w lineAt, maxConn int, ch int64, now time.Time) bool {
+// idleChannel is a channel that holds a provider's connection on a server.
+type idleChannel struct {
+	lb  uint32
+	ch  string
+	own bool // the viewer leaves it
+	at  time.Time
+}
+
+// freeable is the channels whose provider connection channel ch can have,
+// as nobody else watches, records or relays them: the viewer's own last one
+// first, then the one that began first. False: no connection will free (e.mu
+// held).
+func (e *Engine) freeable(w lineAt, maxConn int, ch int64, now time.Time) ([]idleChannel, bool) {
 	r := e.roomFor(w.line, w.ip, ch, maxConn, now)
-	if r.limited {
-		return false
+	if r.limited || e.hub == nil {
+		return nil, false
 	}
-	own := map[string]bool{} // the channels the viewer leaves
+	type at struct {
+		lb uint32
+		ch string
+	}
+	leaves, coming := map[at]int{}, map[at]bool{}
+	direct := false // the viewer's own Direct Stream connection frees with its session
+	prov := e.chanInfo[chanID(ch)].First
+	leave := func(lb uint32, c uint64) {
+		id := chanID(int64(c))
+		leaves[at{lb, id}]++
+		direct = direct || e.chanInfo[id].Opts.DirectStream && e.chanInfo[id].First == prov
+	}
 	for _, ref := range r.old {
-		if l := e.live[ref.lb]; l != nil {
+		if l := e.live[ref.lb]; l != nil && ref.sid != "" {
 			for _, s := range l.rep.Sessions {
-				if s.Session == ref.sid {
-					own[chanID(int64(s.Channel))] = true
+				if s.Session == ref.sid && !isTitle(s.Channel) {
+					leave(ref.lb, s.Channel)
 				}
-			}
-		}
-		for _, t := range e.tokens {
-			if ref.sid == "" && t.nonce == ref.nonce {
-				own[chanID(int64(t.ch))] = true
-			}
-		}
-	}
-	e.takePlace(int64(w.line), maxConn, w.ip, ch, now)
-	watched := map[string]bool{} // "<server>/<channel>"
-	for id, l := range e.live {
-		for _, s := range l.rep.Sessions {
-			if !s.Idle && !e.ended(s.Session, now) {
-				watched[lbID(id)+"/"+chanID(int64(s.Channel))] = true
 			}
 		}
 	}
 	for _, t := range e.tokens {
-		if e.pending(t) {
-			watched[lbID(t.lb)+"/"+chanID(int64(t.ch))] = true
+		if isTitle(t.ch) || !e.pending(t) {
+			continue
+		}
+		if slices.Contains(r.old, sessionRef{lb: t.lb, nonce: t.nonce}) {
+			leave(t.lb, t.ch)
+		} else {
+			coming[at{t.lb, chanID(int64(t.ch))}] = true
 		}
 	}
 	needs := map[int64]bool{}
 	for _, s := range e.chanSrc[chanID(ch)] {
-		needs[s.Provider] = s.Pool
+		needs[s.Provider] = needs[s.Provider] || s.Pool
 	}
-	var best slotKey
-	var held *poolSlot
+	var out []idleChannel
 	for k, s := range e.slots {
-		if !needs[s.prov] || s.title != nil || s.ch == chanID(ch) || e.chanInfo[s.ch].Opts.DirectStream || returnHolder(k.holder, stickyKey(s.ch, s.prov)) ||
-			watched[lbID(k.lb)+"/"+s.ch] || e.live[k.lb] == nil || !e.live[k.lb].connected {
+		l, c := e.live[k.lb], at{k.lb, s.ch}
+		if !needs[s.prov] || s.title != nil || s.ch == chanID(ch) || k.holder != stickyKey(s.ch, s.prov) || e.chanInfo[s.ch].Opts.DirectStream ||
+			l == nil || !l.connected || l.rep.Protocol < zapProtocol || coming[c] || timeshiftOf(nil, e.planView, s.ch) == k.lb {
 			continue
 		}
-		if held == nil || own[s.ch] && !own[held.ch] || own[s.ch] == own[held.ch] && s.at.Before(held.at) {
-			best, held = k, s
+		watched := 0 // relays to other servers are in it too
+		for _, st := range l.rep.ChannelStates {
+			if st.ID == s.ch {
+				watched = st.Viewers
+			}
 		}
+		sessions := 0 // of a channel that just starts: the states may not have it yet
+		for _, ss := range l.rep.Sessions {
+			if !isTitle(ss.Channel) && !ss.Archive && chanID(int64(ss.Channel)) == s.ch {
+				sessions++
+			}
+		}
+		if max(watched, sessions) > leaves[c] {
+			continue
+		}
+		out = append(out, idleChannel{lb: k.lb, ch: s.ch, own: leaves[c] > 0, at: s.at})
 	}
-	if held != nil && e.hub != nil && e.hub.Send(best.lb, uplink.Message{Type: uplink.MsgControl,
-		Controls: []uplink.ChannelControl{{Channel: held.ch, Action: uplink.ControlYield}}}) {
-		return true
-	}
-	return len(own) > 0 && e.chanInfo[chanID(ch)].Opts.DirectStream
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].own != out[j].own {
+			return out[i].own
+		}
+		return out[i].at.Before(out[j].at)
+	})
+	return out, len(out) > 0 || direct && e.chanInfo[chanID(ch)].Opts.DirectStream
 }

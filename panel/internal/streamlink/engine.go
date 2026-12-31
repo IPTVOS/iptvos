@@ -1264,7 +1264,8 @@ func (e *Engine) reconcile(now time.Time) {
 		line uint64
 		ip   string
 	}
-	chanAt := map[string]place{} // the channels' sessions
+	chanAt := map[string]place{}      // the channels' sessions
+	left := map[uint64][]sessionRef{} // the channels nobody plays any more
 	for id, l := range e.live {
 		if !l.connected || now.Sub(l.repAt) > reportFresh {
 			continue
@@ -1287,6 +1288,10 @@ func (e *Engine) reconcile(now time.Time) {
 			maxConn[s.Line] = info.maxConn + spare[s.Line]
 			if isTitle(s.Channel) {
 				titles[screenOf(s)] = append(titles[screenOf(s)], titleOpen{sessionRef{lb: id, sid: s.Session}, s.Started, s.Idle})
+				continue
+			}
+			if leftChannel(s) {
+				left[s.Line] = append(left[s.Line], sessionRef{lb: id, sid: s.Session})
 				continue
 			}
 			open = append(open, access.OpenSession{Session: s.Session, LB: id, Line: s.Line, Started: s.Started})
@@ -1379,11 +1384,17 @@ func (e *Engine) reconcile(now time.Time) {
 			filtered = append(filtered, u.open)
 		}
 	}
-	closes := access.Reconcile(filtered, maxConn, now)
-	lineOf := map[string]uint64{}
+	lineOf, conns := map[string]uint64{}, map[uint64]int{}
 	for _, s := range filtered {
 		lineOf[s.Session] = s.Line
+		conns[s.Line]++
 	}
+	for ln, list := range left { // what was left goes before what somebody watches
+		if over := conns[ln] + len(list) - maxConn[ln]; over > 0 {
+			e.replaceSessions(list[:min(over, len(list))], now)
+		}
+	}
+	closes := access.Reconcile(filtered, maxConn, now)
 	byLB := map[uint32][]uplink.SessionClose{}
 	for id, old := range replacements {
 		for sid := range old {
@@ -1679,7 +1690,8 @@ const titleSessions = 3
 type screenUse struct {
 	screen
 	since  time.Time // of its newest session
-	seen   time.Time // its last request, where the server tells (HLS)
+	seen   time.Time // its last request, where the server tells (live HLS)
+	quiet  bool      // and that was long ago when the server reported
 	active int       // sessions that are read
 	refs   []sessionRef
 }
@@ -1727,8 +1739,8 @@ func (e *Engine) screens(ln uint64, now time.Time) map[screen]*screenUse {
 				out[k] = &screenUse{screen: k}
 			}
 			out[k].add(id, s)
-			if q := l.repAt.Add(-time.Duration(s.QuietMS) * time.Millisecond); s.QuietMS > 0 && q.After(out[k].seen) {
-				out[k].seen = q
+			if s.QuietMS > 0 {
+				out[k].seen, out[k].quiet = l.repAt.Add(-time.Duration(s.QuietMS)*time.Millisecond), leftChannel(s)
 			}
 		}
 	}
@@ -1943,6 +1955,9 @@ func (e *Engine) replaceSessions(old []sessionRef, now time.Time) {
 		if r.sid == "" { // its server's next report shows a session without a grant, which ends
 			e.tokens = slices.DeleteFunc(e.tokens, func(t issued) bool { return t.nonce == r.nonce && t.lb == r.lb })
 			e.reach.forget(r.lb, r.nonce) // it did not fail to start: its viewer went on
+			if l := e.live[r.lb]; l != nil && l.rep.Protocol >= zapProtocol {
+				byLB[r.lb] = append(byLB[r.lb], uplink.SessionClose{Nonce: r.nonce, At: now})
+			}
 			continue
 		}
 		e.kicked[r.sid] = now.Add(kickHold)

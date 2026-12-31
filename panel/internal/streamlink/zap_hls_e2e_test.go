@@ -165,6 +165,7 @@ func TestZapBesideAnotherSet(t *testing.T) {
 // both would keep it for a minute. A channel somebody watches keeps it.
 func TestZapTakesTheProvidersConnection(t *testing.T) {
 	r := newRig(t)
+	r.report = 5 * time.Second // as in use: channels are left before a report shows them
 	src := newLoginSource(t, map[string]string{"u": "p"})
 	var prov int64
 	if err := r.st.Pool().QueryRow(r.ctx, `INSERT INTO providers (name, url_enc, max_connections, enforce_limit) VALUES ($1, $2, 1, true) RETURNING id`,

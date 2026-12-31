@@ -124,7 +124,7 @@ func TestZapWithSeveralConnections(t *testing.T) {
 	}
 	// the reports show that nobody plays channel 1 any more
 	z.now = z.now.Add(10 * time.Second)
-	z.plays(map[uint64]time.Duration{1: 16 * time.Second, 2: 5 * time.Second, 6: time.Second})
+	z.plays(map[uint64]time.Duration{1: 21 * time.Second, 2: 5 * time.Second, 6: time.Second})
 	if !z.ask(7) || !z.ended("1") || z.ended("2") || z.ended("6") {
 		t.Fatal("the quiet one stays")
 	}
@@ -187,5 +187,97 @@ func TestZapOnAnOldServer(t *testing.T) {
 	z.e.live[5].rep.Protocol = idleProtocol - 1
 	if z.ask(3) {
 		t.Fatal("over the limit without an end")
+	}
+}
+
+// What was left stays in the reports for longer than the grace: it goes, and
+// not the channel that is watched.
+func TestZapGraceEndsWhatWasLeft(t *testing.T) {
+	z := newZapper(t, 2)
+	z.plays(map[uint64]time.Duration{1: time.Second, 2: time.Second})
+	if !z.ask(3) {
+		t.Fatal("refused")
+	}
+	z.now = z.now.Add(zapGrace + time.Second)
+	z.plays(map[uint64]time.Duration{1: zapGrace, 2: time.Second, 3: time.Second})
+	z.e.live[5].rep.Sessions = sessionsNewest(z.e.live[5].rep.Sessions, 3, z.now)
+	z.e.reconcile(z.now) // no server is connected: the close is not sent, and tried again
+	if len(z.e.closing) != 0 || z.now.Before(z.e.zaps[lineAt{1, zapHome}].barred) {
+		t.Fatal("a watched channel ends", z.e.closing)
+	}
+}
+
+// A household that changes channels takes no connection from another address.
+func TestZapLeavesOtherAddressesTheirs(t *testing.T) {
+	z := newZapper(t, 2)
+	z.plays(map[uint64]time.Duration{1: time.Second, 2: time.Second})
+	away := netip.MustParseAddr("192.0.2.2")
+	for i := range z.e.live[5].rep.Sessions {
+		if s := &z.e.live[5].rep.Sessions[i]; s.Channel == 2 {
+			s.IP = away.String()
+		}
+	}
+	if !z.ask(3) {
+		t.Fatal("refused")
+	}
+	for _, ch := range []int64{2, 4} {
+		if limited, _ := z.e.overLimit(1, away, ch, 2, z.now); limited {
+			t.Fatal("the other address is refused", ch)
+		}
+	}
+	if limited, _ := z.e.overLimit(1, netip.MustParseAddr("192.0.2.3"), 5, 2, z.now); !limited {
+		t.Fatal("a third address")
+	}
+}
+
+// Opening the same channel again and again is no way around the limit.
+func TestZapGraceIsNotRenewed(t *testing.T) {
+	z := newZapper(t, 2)
+	z.plays(map[uint64]time.Duration{1: time.Second, 2: time.Second})
+	begin := z.now
+	for z.ask(3) {
+		if z.now.Sub(begin) > zapStreak+zapGrace {
+			t.Fatal("it goes on")
+		}
+		z.now = z.now.Add(40 * time.Second)
+		z.plays(map[uint64]time.Duration{1: time.Second, 2: time.Second, 3: time.Second})
+		z.e.live[5].rep.Sessions = sessionsNewest(z.e.live[5].rep.Sessions, 3, z.now)
+		if z.e.zapsEnded(z.now) {
+			z.e.hub = &uplink.Hub{}
+			z.e.reconcile(z.now)
+			z.e.hub = nil
+			if z.e.closing["s3"].IsZero() {
+				t.Fatal("it plays on")
+			}
+		}
+	}
+}
+
+// Nothing ends for a channel that cannot start: every connection of its
+// provider is watched. One that nobody else watches is found.
+func TestFreeableConnection(t *testing.T) {
+	z := newZapper(t, 1)
+	e, l := z.e, z.e.live[5]
+	e.hub, l.rep.Protocol = &uplink.Hub{}, zapProtocol
+	e.pools[1].accounts = e.pools[1].accounts[:1]
+	e.slots[slotKey{5, "c1/1"}] = &poolSlot{ch: "c1", prov: 1, at: z.now}
+	z.plays(map[uint64]time.Duration{2: time.Second})
+	l.rep.ChannelStates = []uplink.ChannelState{{ID: "c1", Viewers: 1}, {ID: "c2", Viewers: 1}}
+	w := lineAt{1, zapHome}
+	if list, ok := e.freeable(w, 1, 3, z.now); ok || z.ended("2") {
+		t.Fatal("a watched channel", list)
+	}
+	l.rep.ChannelStates[0].Viewers = 0
+	if list, ok := e.freeable(w, 1, 3, z.now); !ok || len(list) != 1 || list[0].ch != "c1" || list[0].own {
+		t.Fatal(list, ok)
+	}
+	z.plays(map[uint64]time.Duration{1: time.Second})
+	l.rep.ChannelStates[0].Viewers = 1 // the viewer's own
+	if list, ok := e.freeable(w, 1, 3, z.now); !ok || !list[0].own {
+		t.Fatal(list, ok)
+	}
+	l.rep.ChannelStates[0].Viewers = 2 // and another server's relay
+	if _, ok := e.freeable(w, 1, 3, z.now); ok {
+		t.Fatal("a relayed channel")
 	}
 }

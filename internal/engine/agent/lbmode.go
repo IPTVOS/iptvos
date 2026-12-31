@@ -313,6 +313,11 @@ func (l *LB) onMessage(m uplink.Message) {
 		}
 	case uplink.MsgClose:
 		for _, c := range m.Close {
+			if c.Session == "" {
+				if c.Session = l.sess.ByNonce(c.Nonce); c.Session == "" {
+					continue // not opened (yet): Main ends it when a report shows it
+				}
+			}
 			l.closeAt(c.Session, c.At)
 		}
 	case uplink.MsgCancel:
@@ -574,7 +579,9 @@ func (l *LB) report() uplink.Report {
 			rs.Idle = l.conns[s.ID] == nil && (began || now.Sub(s.Started) > 5*time.Second)
 		default:
 			rs.Idle = now.Sub(s.LastSeen) > segmentGap
-			rs.QuietMS = now.Sub(s.LastSeen).Milliseconds()
+			if !rs.Archive { // a recording's player fills its buffer and pauses
+				rs.QuietMS = now.Sub(s.LastSeen).Milliseconds()
+			}
 		}
 		if n, ok := l.sent.Load(s.ID); ok {
 			rs.Bytes = n.(*atomic.Int64).Load()

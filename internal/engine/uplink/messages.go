@@ -227,7 +227,7 @@ const (
 	ControlRestart = "restart"
 	// ControlYield stops the channel when nobody watches or records it, before
 	// its idle time is over: another channel needs its provider connection. An
-	// agent that does not know it does nothing.
+	// agent before protocol 27 does nothing.
 	ControlYield = "yield"
 )
 
@@ -572,6 +572,9 @@ type VODImportState struct {
 type SessionClose struct {
 	Session string    `json:"session"`
 	At      time.Time `json:"at"`
+	// Nonce (protocol 27, Session is empty): the session opened with this
+	// token; Main has not seen it in a report yet.
+	Nonce uint64 `json:"nonce,omitempty"`
 }
 
 // ReportSession is an open session as an LB reports it.
@@ -594,8 +597,8 @@ type ReportSession struct {
 	// when the channel is stopped. Additive; Main also knows it from the token
 	// it issued, so an agent that does not say it (2.0.4) works as well.
 	Archive bool `json:"archive,omitempty"`
-	// QuietMS: how long ago its player asked last (HLS). Additive: Main tells
-	// by it which channel of an address was left, before Idle does.
+	// QuietMS (protocol 27): how long ago its player asked last (live HLS).
+	// Main tells by it which channel of an address was left, before Idle does.
 	QuietMS int64 `json:"quiet_ms,omitempty"`
 }
 

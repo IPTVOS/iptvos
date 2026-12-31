@@ -775,11 +775,10 @@ it (`vod_files.server_ids`):
   two players behind one address that open their channels again by themselves would end each other for ever; the one that
   came last stays. On a line with more connections, any device at the address may be the one that went on: the new
   channel plays beside the others, up to two sessions over the limit for 45 s, until the reports show what was left (the
-  report's `quiet_ms`, additive, is the time since an HLS player's last request: 15 s is gone when the next channel needs
-  the place). When nobody left a channel the newest ends after that, and the address gets no such place for 2 minutes. A
+  report's `quiet_ms`, protocol 27, is the time since a live HLS player's last request: after 20 s it was left). When nobody left a channel the newest ends after that, and the address gets no such place for 2 minutes. A
   server before protocol 26 does not say what was left: there the limit holds as it is.
 - When the provider has no connection left for the next channel (`untilProvider`), Main ends the viewer's last channel
-  and asks its server to stop it, or another channel that nobody watches (`yield`, an additive channel control: the
+  and asks its server to stop it, or another channel that nobody watches (`yield`, a channel control of protocol 27: the
   server stops the channel only when nobody watches, records or relays it), instead of refusing until its idle time of
   60 s is over. The play address waits until the slot is back.
 - When the server's Max viewers is reached with the channel the viewer had before, the play address waits for the next
