@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -38,7 +39,7 @@ type remoteTitles struct {
 
 type remoteSrc struct {
 	mu  sync.Mutex // one question to Main at a time
-	src vodremote.Source
+	src uplink.VODSource
 	at  time.Time // when Main was asked last
 }
 
@@ -53,7 +54,9 @@ func (a *Agent) remoteRelay() *vodremote.Relay {
 }
 
 // remoteSource is the source of the session's title; again asks Main anew.
-func (a *Agent) remoteSource(ctx context.Context, sid string, ch uint64, again bool) (vodremote.Source, error) {
+// release ends its use: a title of a limited provider holds a connection of
+// the provider while it is read (slots.go).
+func (a *Agent) remoteSource(ctx context.Context, sid string, ch uint64, ip netip.Addr, again bool) (src vodremote.Source, release func(stopped bool), err error) {
 	t := &a.remote
 	t.mu.Lock()
 	if t.srcs == nil {
@@ -72,24 +75,44 @@ func (a *Agent) remoteSource(ctx context.Context, sid string, ch uint64, again b
 	t.mu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	free := func(bool) {}
 	if s.src.URL != "" && (!again || time.Since(s.at) < remoteAskAgain) {
-		return s.src, nil
-	}
-	src, err := a.lb.client.VODSource(ctx, uplink.VODSourceRequest{Channel: ch, Nonce: a.lb.sess.SessionNonce(sid), Session: sid})
-	if err != nil {
-		if s.src.URL != "" && !errors.Is(err, uplink.ErrNoTitle) {
-			return s.src, nil // Main is away: a running title goes on
+		if s.src.Holder == "" {
+			return s.src.Source, free, nil
 		}
-		return src, err
+		if release, ok := a.titleSlot(ctx, s.src.Holder); ok {
+			return s.src.Source, release, nil
+		}
 	}
-	s.src, s.at = src, time.Now()
-	return src, nil
+	a.titleSlotsIdle(ip)
+	got, err := a.lb.client.VODSource(ctx, uplink.VODSourceRequest{Channel: ch, Nonce: a.lb.sess.SessionNonce(sid), Session: sid})
+	if err != nil {
+		if s.src.URL != "" && !errors.Is(err, uplink.ErrNoTitle) && !errors.Is(err, uplink.ErrSlotFull) {
+			return s.src.Source, free, nil // Main is away: a running title goes on
+		}
+		return got.Source, free, err
+	}
+	s.src, s.at = got, time.Now()
+	if got.Holder != "" {
+		free = a.titleGranted(got, ip)
+	}
+	return got.Source, free, nil
 }
 
 func (a *Agent) remoteDrop(sid string) {
 	a.remote.mu.Lock()
+	s := a.remote.srcs[sid]
 	delete(a.remote.srcs, sid)
 	a.remote.mu.Unlock()
+	if s != nil {
+		go func() { // a question to Main may be under way
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.src.Holder != "" {
+				a.titleSlotEnded(s.src.Holder)
+			}
+		}()
+	}
 }
 
 // serveVODRemote: GET /vod/remote/<n>.<ext>.
@@ -118,10 +141,12 @@ func (a *Agent) serveVODRemote(w http.ResponseWriter, r *http.Request) {
 		return idStr + ext + "?s=" + p.sid + "&u=" + sealed
 	}}
 	for try := 0; ; try++ {
-		q.Source, err = a.remoteSource(ctx, p.sid, ch, try > 0)
+		var release func(bool)
+		q.Source, release, err = a.remoteSource(ctx, p.sid, ch, p.ip, try > 0)
 		if err == nil {
 			err = rl.Serve(a.vodWriter(ctx, w, p.sid), r, q)
 		}
+		release(false)
 		if err == nil || ctx.Err() != nil {
 			return
 		}
@@ -137,5 +162,9 @@ func (a *Agent) serveVODRemote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Retry-After", "10")
+	if errors.Is(err, uplink.ErrSlotFull) {
+		http.Error(w, errProviderFull, http.StatusServiceUnavailable)
+		return
+	}
 	http.Error(w, "the title's source does not answer", http.StatusBadGateway)
 }

@@ -740,6 +740,32 @@ trickplay, poster and WebVTT subtitles, an HEVC file gets an H.264 variant, and 
 served by a standalone agent. Main's side is in "Phase 3: the panel as Main" (VOD, #34). Not built or not verified: real players and old MAG boxes, real disks (SSD/HDD across file systems), the cache's LRU order across a
 restart.
 
+### Titles of playlists (protocol 26, `internal/engine/vodremote`, `agent/vodremote.go`, `streamlink/vodremote.go`)
+
+A movie or an episode imported from a playlist has an address, not a file. It plays from the stream servers chosen for
+it (`vod_files.server_ids`):
+
+- Main redirects the viewer to `/vod/remote/<num>.<ext>` on one of them with a VOD token, picked by the distribution
+  among the servers that take viewers. No server chosen, `0`, or none that can take a viewer now: Main passes the title
+  on itself (`/vodrelay/`). Both use the same code, so a title plays the same way from either.
+- The server asks Main for the source once per session (`POST /lb/v1/vod-source`). Main answers only for a session or a
+  token of that server and that title. The answer has the address, the provider's user agent, referer, headers and
+  proxy. It is kept in memory, never logged, and never reaches the viewer. When the source refuses (401, 403, 404, 410)
+  the server asks Main once more, as a new import may have changed the address.
+- Range requests pass through. A source that breaks off is asked for the rest (at most four tries in a row without a
+  byte); the rest must be of the same size and ETag, else the answer ends. HLS titles have every address in their
+  playlists replaced by a sealed link that is good for that title only.
+- Refused: addresses in private networks (unless `ALLOW_PRIVATE_SOURCES`), redirects with a login, and answers that are
+  pages or JSON.
+- The line's limit counts the sessions of all servers and the titles Main passes on from other addresses. Titles do not
+  take a slot of the provider's account pool.
+
+A session of a file that had no request for a minute (the film is paused) is no connection of the line any more, but the
+server takes it up again for 4 hours (`access.ParkFor`) when the player goes on; Main then counts the line again.
+
+A provider's proxy (`Source.Proxy`) is used for channels too: HTTP(S) sources are read through it, natively and by
+FFmpeg. RTSP, RTMP, SRT and UDP sources are not.
+
 ### Automatic downloads (removed, K-262)
 
 The automatic downloads of #109, #113 and #122 (indexers, a download client on a stream server, `download_folders`,

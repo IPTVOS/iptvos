@@ -509,12 +509,12 @@ func (h *Handler) sendStream(w http.ResponseWriter, r *http.Request, u *store.Us
 				prov = *s.ProviderID
 			}
 			sid := strconv.FormatInt(s.ID, 10)
-			h.relayTitle(w, r, "s"+sid, s.SourceURL, req, prov, r.URL.Query().Get("u"), func(sealed, ext string) string {
+			h.relayTitle(w, r, "s"+sid, s.SourceURL, req, prov, titleViewer{u.ID, tag, uint64(s.ID)}, r.URL.Query().Get("u"), func(sealed, ext string) string {
 				if name, _, _ := strings.Cut(path.Base(r.URL.Path), "."); name == sid { // …/<id>.m3u8
 					return sid + ext + "?u=" + sealed
 				}
 				return "?u=" + sealed // /play/<token>/m3u8: the same address
-			}, tag)
+			})
 			return
 		}
 		h.engine2Live(w, r, u, s) // the stream servers (engine2.go)

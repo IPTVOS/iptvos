@@ -24,6 +24,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"net/url"
 	"sort"
 	"strconv"
@@ -55,6 +56,8 @@ type heldSlot struct {
 	n          int               // sessions using it now
 	ended      bool              // the channel stopped: back with the last release
 	linger     *time.Timer
+	keep       time.Duration // how long it stays after its last use (0: slotLinger)
+	ip         netip.Addr    // a title's viewer
 }
 
 type slotState struct {
@@ -211,6 +214,9 @@ func (a *Agent) slotRelease(holder string, h *heldSlot, viewer bool) func(stoppe
 			}
 			d := s.linger
 			if d <= 0 {
+				d = h.keep
+			}
+			if d <= 0 {
 				d = slotLinger
 			}
 			h.linger = time.AfterFunc(d, func() {
@@ -315,6 +321,74 @@ func (a *Agent) slotCheck(ctx context.Context, ch string) error {
 		}
 	}
 	return last
+}
+
+// titleLinger is how long a title's slot stays between two requests of its
+// player (a seek, the next segment).
+const titleLinger = 10 * time.Second
+
+// titleSlot counts a use of the slot of a title Main granted before; false:
+// it went back meanwhile, Main is asked again.
+func (a *Agent) titleSlot(ctx context.Context, holder string) (func(stopped bool), bool) {
+	s := &a.slots
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if h := s.held[holder]; h != nil {
+		h.use()
+		return a.slotRelease(holder, h, false), true
+	}
+	if wait := s.releasing[holder]; wait != nil { // never crossed with the new request
+		s.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+		}
+		s.mu.Lock()
+	}
+	return nil, false
+}
+
+// titleGranted notes a title's slot from Main and counts its first use.
+func (a *Agent) titleGranted(src uplink.VODSource, ip netip.Addr) func(stopped bool) {
+	s := &a.slots
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held == nil {
+		s.held = map[string]*heldSlot{}
+	}
+	h := s.held[src.Holder]
+	if h == nil {
+		h = &heldSlot{prov: src.Provider, keep: titleLinger, ip: ip}
+		s.held[src.Holder] = h
+	}
+	h.acct = src.Account
+	h.use()
+	return a.slotRelease(src.Holder, h, false)
+}
+
+// titleSlotsIdle gives back the slots a viewer's address holds for titles it
+// does not read now: it starts another one.
+func (a *Agent) titleSlotsIdle(ip netip.Addr) {
+	s := &a.slots
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for holder, h := range s.held {
+		if h.n == 0 && h.ip.IsValid() && h.ip == ip {
+			a.dropSlot(holder, h)
+		}
+	}
+}
+
+// titleSlotEnded: the viewer's session is over.
+func (a *Agent) titleSlotEnded(holder string) {
+	s := &a.slots
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if h := s.held[holder]; h != nil {
+		if h.ended = true; h.n == 0 {
+			a.dropSlot(holder, h)
+		}
+	}
 }
 
 // slotReport is the report's slots.

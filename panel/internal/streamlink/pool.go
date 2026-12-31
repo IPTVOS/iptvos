@@ -75,6 +75,7 @@ type poolSlot struct {
 	ch         string
 	prov, acct int64
 	at         time.Time
+	title      *titleUse // a movie or an episode (pooltitles.go); nil: a channel
 }
 
 type slotKey struct {
@@ -412,7 +413,7 @@ func (e *Engine) slotReport(lb uint32, rep uplink.Report, now time.Time) {
 	seen := make(map[string]bool, len(rep.Slots))
 	for _, s := range rep.Slots {
 		k := slotKey{lb, s.Holder}
-		if held := e.slots[k]; held != nil && held.prov == s.Provider && held.acct == s.Account && e.live[lb] != nil && e.live[lb].carry[held.ch] {
+		if held := e.slots[k]; held != nil && held.prov == s.Provider && held.acct == s.Account && (held.title != nil || e.live[lb].carry[held.ch]) {
 			seen[s.Holder] = true
 		} else if held == nil && e.hub != nil {
 			// On the first upgrade no checkpoint exists. Ask assigned shared
@@ -464,7 +465,13 @@ func (e *Engine) slotTick(now time.Time) {
 			delete(e.released, k)
 		}
 	}
-	for k := range e.slots {
+	for k, s := range e.slots {
+		if k.lb == 0 { // a title the panel passes on
+			if s.title.n == 0 && now.Sub(s.at) > titleLinger {
+				delete(e.slots, k)
+			}
+			continue
+		}
 		l := e.live[k.lb]
 		if l == nil || (l.repAt.IsZero() && now.Sub(e.poolSince) > slotGone) || (!l.repAt.IsZero() && now.Sub(l.repAt) > slotGone) {
 			delete(e.slots, k)
