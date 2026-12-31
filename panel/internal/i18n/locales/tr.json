@@ -7073,6 +7073,7 @@
   "admin.acct_email_invite_hint": "Davet bu adrese gönderilir.",
   "admin.acct_email_hint": "Şifre sıfırlama ve bildirimler için.",
   "admin.acct_notes_hint": "Yalnızca ekibin görür.",
+  "admin.acct_own_notes_hint": "Kendi notların; hesap bunları görmez.",
   "admin.acct_summary_invite": "{name}, {email} adresine bir davet alır.",
   "admin.acct_summary_password": "{name} şifreyle hemen giriş yapabilir.",
   "admin.acct_summary_empty": "Kullanıcı adı ve e-posta zorunludur.",

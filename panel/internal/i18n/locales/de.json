@@ -7073,6 +7073,7 @@
   "admin.acct_email_invite_hint": "An diese Adresse geht die Einladung.",
   "admin.acct_email_hint": "Für Passwort-Zurücksetzen und Benachrichtigungen.",
   "admin.acct_notes_hint": "Sieht nur dein Team.",
+  "admin.acct_own_notes_hint": "Deine eigenen Notizen; das Konto sieht sie nicht.",
   "admin.acct_summary_invite": "{name} erhält eine Einladung an {email}.",
   "admin.acct_summary_password": "{name} kann sich sofort mit dem Passwort anmelden.",
   "admin.acct_summary_empty": "Benutzername und E-Mail sind Pflicht.",

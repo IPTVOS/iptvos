@@ -7073,6 +7073,7 @@
   "admin.acct_email_invite_hint": "The invitation goes to this address.",
   "admin.acct_email_hint": "For password resets and notifications.",
   "admin.acct_notes_hint": "Only your team sees them.",
+  "admin.acct_own_notes_hint": "Your own notes; the account does not see them.",
   "admin.acct_summary_invite": "{name} receives an invitation at {email}.",
   "admin.acct_summary_password": "{name} can log in right away with the password.",
   "admin.acct_summary_empty": "Username and e-mail are required.",

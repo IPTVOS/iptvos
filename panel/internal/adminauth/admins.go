@@ -93,7 +93,7 @@ func (s *Service) listAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]AdminView, 0, len(list))
 	for i := range list {
-		v := view(&list[i])
+		v := view(p, &list[i])
 		v.LineCount = counts[list[i].ID]
 		out = append(out, v)
 	}
@@ -118,8 +118,9 @@ func (s *Service) addAccount(w http.ResponseWriter, r *http.Request) {
 		GroupID     *int              `json:"group_id"`  // reseller: its group (a reseller: one of its sub_groups)
 		Company     string            `json:"company"`
 		DNS         string            `json:"dns"`
-		Notes       string            `json:"notes"`
-		Permissions map[string]string `json:"permissions"` // role "staff"
+		Notes       string            `json:"notes"`        // the team's
+		ParentNotes string            `json:"parent_notes"` // a reseller's own
+		Permissions map[string]string `json:"permissions"`  // role "staff"
 	}
 	if !decode(w, r, &in) {
 		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
@@ -150,9 +151,11 @@ func (s *Service) addAccount(w http.ResponseWriter, r *http.Request) {
 	if in.Role == "staff" && len(perms) > 0 && s.st.SetAdminPermissions(r.Context(), a.ID, perms) == nil {
 		a.Permissions = perms
 	}
-	if strings.TrimSpace(in.Notes) != "" {
-		notes := strings.TrimSpace(in.Notes)
-		if updated, err := s.st.UpdateAdmin(r.Context(), a.ID, store.AdminPatch{Notes: &notes}); err == nil {
+	notes, parentNotes := strings.TrimSpace(in.Notes), strings.TrimSpace(in.ParentNotes)
+	if notes != "" || parentNotes != "" {
+		var patch store.AdminPatch
+		patch.SetNotes(p.IsStaff(), p.ID(), &notes, &parentNotes)
+		if updated, err := s.st.UpdateAdmin(r.Context(), a.ID, patch); err == nil {
 			a = updated
 		}
 	}
@@ -165,7 +168,7 @@ func (s *Service) addAccount(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.log.Info("log.admin_created", "user", a.Username, "role", a.Role)
-	httpx.JSON(w, http.StatusCreated, map[string]any{"admin": view(a), "invited": invited})
+	httpx.JSON(w, http.StatusCreated, map[string]any{"admin": view(p, a), "invited": invited})
 }
 
 // target loads the account in the path and checks the caller may manage it.
@@ -228,7 +231,8 @@ func (s *Service) patchAccount(w http.ResponseWriter, r *http.Request) {
 		Disabled    *bool              `json:"disabled"`
 		DNS         *string            `json:"dns"`
 		Company     *string            `json:"company"`
-		Notes       *string            `json:"notes"`
+		Notes       *string            `json:"notes"`        // the team's
+		ParentNotes *string            `json:"parent_notes"` // a reseller's own
 		Permissions *map[string]string `json:"permissions"`
 		// Branding of a reseller (team only).
 		BrandName    *string `json:"brand_name"`
@@ -319,11 +323,13 @@ func (s *Service) patchAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	updated, err := s.st.UpdateAdmin(r.Context(), a.ID, store.AdminPatch{
-		Role: in.Role, Disabled: in.Disabled, DNS: in.DNS, Company: in.Company, Notes: in.Notes,
+	patch := store.AdminPatch{
+		Role: in.Role, Disabled: in.Disabled, DNS: in.DNS, Company: in.Company,
 		BrandName: trimPtr(in.BrandName), BrandLogo: in.BrandLogo, BrandColor: in.BrandColor, BrandSupport: trimPtr(in.BrandSupport),
 		LinesPaused: in.LinesPaused, LinesPausedByStaff: pausedByStaff,
-	})
+	}
+	patch.SetNotes(p.IsStaff(), p.ID(), in.Notes, in.ParentNotes)
+	updated, err := s.st.UpdateAdmin(r.Context(), a.ID, patch)
 	if in.DNS != nil || in.Disabled != nil || branded {
 		s.brands.Invalidate()
 	}
@@ -344,7 +350,7 @@ func (s *Service) patchAccount(w http.ResponseWriter, r *http.Request) {
 	if in.LinesPaused != nil {
 		s.log.Info("log.lines_paused", "user", a.Username, "paused", strconv.FormatBool(*in.LinesPaused))
 	}
-	httpx.JSON(w, http.StatusOK, view(updated))
+	httpx.JSON(w, http.StatusOK, view(p, updated))
 }
 
 func (s *Service) deleteAccount(w http.ResponseWriter, r *http.Request) {

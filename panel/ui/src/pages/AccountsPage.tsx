@@ -243,7 +243,7 @@ function AccountDrawer({ account, accounts, onClose }: { account: Admin; account
   const role = account.role;
   const [company, setCompany] = useState(account.company ?? '');
   const [dns, setDns] = useState(account.dns ?? '');
-  const [notes, setNotes] = useState(account.notes ?? '');
+  const [notes, setNotes] = useState((isStaff ? account.notes : account.parent_notes) ?? '');
   const [disabled, setDisabled] = useState(account.disabled ?? false);
   const [linesPaused, setLinesPaused] = useState(account.lines_paused ?? false);
   // The permission "brand" (Permissions & Prices) decides whether the account brands itself.
@@ -256,7 +256,7 @@ function AccountDrawer({ account, accounts, onClose }: { account: Admin; account
   const submit = async () => {
     setError(null);
     try {
-      const body: Record<string, unknown> = { company, notes, disabled };
+      const body: Record<string, unknown> = { company, disabled, ...(isStaff ? { notes } : { parent_notes: notes }) };
       if (canSetDNS) body.dns = dns;
       if (resellerRole && linesPaused !== (account.lines_paused ?? false)) body.lines_paused = linesPaused;
       if (isOwner && role === 'staff') body.permissions = perms;
@@ -306,7 +306,7 @@ function AccountDrawer({ account, accounts, onClose }: { account: Admin; account
           )}
         </Field>
       )}
-      <Field label={t('admin.notes')}>{(id) => <Input id={id} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
+      <Field label={t('admin.notes')} hint={t(isStaff ? 'admin.acct_notes_hint' : 'admin.acct_own_notes_hint')}>{(id) => <Input id={id} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
       {resellerRole && <Switch checked={linesPaused} onChange={setLinesPaused} label={t('admin.pause_lines')}
         disabled={!!account.lines_paused_by_team && !isStaff}
         description={account.lines_paused_by_team && !isStaff ? t('admin.lines_paused_team') : t('admin.pause_lines_desc', { name: account.username })} />}

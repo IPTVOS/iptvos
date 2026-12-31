@@ -240,7 +240,8 @@ export interface Admin {
   credits: number;
   dns: string;
   company: string;
-  notes: string;
+  notes: string; // the team's ('' for a reseller)
+  parent_notes?: string; // a reseller's own about an account below it
   email_verified: boolean;
   line_count?: number;
   permissions?: Record<string, string>; // role "staff": area -> read | write

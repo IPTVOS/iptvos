@@ -7073,6 +7073,7 @@
   "admin.acct_email_invite_hint": "La invitación se envía a esta dirección.",
   "admin.acct_email_hint": "Para restablecer la contraseña y las notificaciones.",
   "admin.acct_notes_hint": "Solo las ve tu equipo.",
+  "admin.acct_own_notes_hint": "Tus propias notas; la cuenta no las ve.",
   "admin.acct_summary_invite": "{name} recibe una invitación en {email}.",
   "admin.acct_summary_password": "{name} puede iniciar sesión de inmediato con la contraseña.",
   "admin.acct_summary_empty": "El nombre de usuario y el correo son obligatorios.",

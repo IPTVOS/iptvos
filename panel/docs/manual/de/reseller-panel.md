@@ -196,7 +196,7 @@ Nur mit der Berechtigung **Sub-Reseller anlegen**:
    **Mein Konto** ändern.
 4. **Zugriff**: **Einladung senden** (E-Mail mit Link, 72 h gültig) oder
    **Passwort jetzt festlegen** (mindestens 10 Zeichen).
-5. **E-Mail**, optional **Firma** und **Notizen**.
+5. **E-Mail**, optional **Firma** und **Notizen** (das Konto sieht sie nicht).
 6. **Einladung senden** bzw. **Erstellen**.
 
 Das neue Konto steht immer direkt unter dir. Öffne dann in seiner Zeile
@@ -247,9 +247,10 @@ Konto** kommst du zurück), **Einladung senden**, **2FA zurücksetzen**, **Alle
 Lines pausieren**, **Konto deaktivieren** und **Löschen**. **Alle Lines
 pausieren** stoppt jede Line des Kontos und der Konten darunter, etwa solange es
 nicht bezahlt hat; **Alle Lines fortsetzen** schaltet sie auf einmal wieder ein.
-Unter **Bearbeiten** änderst du **Firma** und **Notizen**; ob es eigene Marke
-und DNS setzen, API-Schlüssel nutzen oder Testlines erstellen darf, sind seine
-Berechtigungen (**Berechtigungen & Preise**).
+Unter **Bearbeiten** änderst du **Firma** und **Notizen**. Das Konto
+sieht deine Notizen nicht. Sie sind getrennt von denen des Betreiber-Teams, die
+du nicht siehst. Ob es eigene Marke und DNS setzen, API-Schlüssel nutzen oder
+Testlines erstellen darf, sind seine Berechtigungen (**Berechtigungen & Preise**).
 
 Du verwaltest nur die Konten **direkt** unter dir. Du siehst den ganzen Baum
 unter dir (Ansicht **Baum**), mit Lines, Verbindungen, Berichten und Tickets

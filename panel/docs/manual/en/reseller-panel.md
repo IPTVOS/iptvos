@@ -189,7 +189,7 @@ Only with the permission **Create sub-resellers**:
    Account**.
 4. **Access**: **Send invitation** (e-mail with a link, valid 72 h) or **Set
    password now** (at least 10 characters).
-5. **E-mail**, optionally **Company** and **Notes**.
+5. **E-mail**, optionally **Company** and **Notes** (the account does not see them).
 6. **Send invitation** or **Create**.
 
 The new account is always directly below you. Then open **Actions ›
@@ -238,8 +238,10 @@ kanalwerk-ost** (you see its panel; **Back to my account** takes you back),
 **Delete**. **Pause all lines** stops every line of the account and of the
 accounts below it, for example while it has not paid; **Resume all lines**
 switches them back on at once. Under **Edit** you change **Company** and
-**Notes**; whether it may set its own brand and DNS, use API keys or create
-test lines are its permissions (**Permissions & Prices**).
+**Notes**. The account does not see your notes. They are kept apart from those
+of the operator's team, which you do not see. Whether it may set its own brand
+and DNS, use API keys or create test lines are its permissions
+(**Permissions & Prices**).
 
 You manage only the accounts **directly** below you. You see the whole tree
 below you (**Tree** view), with the lines, connections, reports and tickets of

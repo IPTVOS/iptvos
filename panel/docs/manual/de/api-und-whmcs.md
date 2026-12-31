@@ -862,7 +862,7 @@ Endpunkte:
 | `connections` | `account:read` | Wer gerade schaut: Line, Kanal oder Titel, IP, Land, Server. `?line_id=` für eine Line. |
 | `connections/{id}` | `account:admin` | `DELETE` beendet eine Verbindung; der Player darf sich neu verbinden. |
 | `resellers` | `account:read` / `account:admin` | Die Reseller-Konten unter dir auflisten (`parent_id`, `username`, Seiten mit `after`), eines anlegen. |
-| `resellers/{id}` | `account:read` / `account:admin` | Lesen; `PATCH` ändert `disabled` (keine Anmeldung), `lines_paused`, `group_id`, `company`, `notes`. |
+| `resellers/{id}` | `account:read` / `account:admin` | Lesen; `PATCH` ändert `disabled` (keine Anmeldung), `lines_paused`, `group_id`, `company`, `notes` (die des Teams), `parent_notes` (die eigenen eines Resellers; jeder liest nur seine). |
 | `resellers/{id}/credits` | `account:admin` | `amount` über 0 gibt deine Credits weiter, unter 0 holt sie zurück (höchstens den Stand), mit `note`. |
 | `resellers/{id}/prices` | `account:read` / `account:admin` | Der Preis des Kontos je Paket; `PUT` ersetzt alle (je mindestens 0,1 Credit). |
 
