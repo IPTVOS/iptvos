@@ -205,6 +205,7 @@ type EPGSource struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	// What to look at about the guide's time zone (Zone): "offset" – the
 	// source has an offset from when the panel did not read such a zone;
+	// "channels" – channels that use the source have one of their own;
 	// "unknown" – the panel does not know it, takes its times for UTC, and the
 	// source has no offset (others in the guide may be known).
 	Zone       string `json:"zone"`
@@ -214,8 +215,14 @@ type EPGSource struct {
 const epgSourceCols = `SELECT id, name, url, enabled, priority, refresh_hours, last_fetched_at, last_error,
 	channel_count, programme_count, time_offset, created_at, last_ok_at,
 	CASE WHEN zone_unknown <> '' AND time_offset = 0 THEN zone_unknown WHEN zone_name <> '' THEN zone_name ELSE zone_unknown END,
-	CASE WHEN zone_unknown <> '' AND time_offset = 0 THEN 'unknown' WHEN zone_name <> '' AND offset_check AND time_offset <> 0 THEN 'offset' ELSE '' END
+	CASE WHEN zone_unknown <> '' AND time_offset = 0 THEN 'unknown'
+		WHEN zone_name <> '' AND channels_check AND EXISTS (SELECT 1 FROM streams t WHERE t.epg_offset <> 0 AND epg_sources.id = (` + bestSource + `)) THEN 'channels'
+		WHEN zone_name <> '' AND offset_check AND time_offset <> 0 THEN 'offset' ELSE '' END
 	FROM epg_sources`
+
+// bestSource is the source the channel t takes its guide from (Programmes).
+const bestSource = `SELECT c.source_id FROM epg_channels c JOIN epg_sources b ON b.id = c.source_id AND b.enabled
+			WHERE c.channel_id = t.epg_channel_id ORDER BY b.priority, b.id LIMIT 1`
 
 func scanEPGSource(row pgx.Row) (*EPGSource, error) {
 	var e EPGSource
@@ -281,7 +288,8 @@ func (s *Store) UpdateEPGSource(ctx context.Context, id int, in EPGSourceInput) 
 		name = COALESCE($2, name), url = COALESCE($3, url), enabled = COALESCE($4, enabled),
 		priority = COALESCE($5, priority), refresh_hours = COALESCE($6, refresh_hours),
 		time_offset = COALESCE($7, time_offset), 
-		offset_check = offset_check AND ($7::int IS NULL OR zone_name = '' AND $7 = time_offset)
+		offset_check = offset_check AND ($7::int IS NULL OR zone_name = '' AND $7 = time_offset),
+		channels_check = channels_check AND ($7::int IS NULL OR zone_name = '')
 		WHERE id = $1`, id, in.Name, in.URL, in.Enabled, in.Priority, in.RefreshHours, in.TimeOffset)
 	if err != nil {
 		return nil, mapErr(err)

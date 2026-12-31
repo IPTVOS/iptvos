@@ -3195,6 +3195,7 @@
   "admin.epg_keeps_from": "Still uses the guide from {when}.",
   "admin.epg_keeps": "Still uses the guide before.",
   "admin.epg_zone_offset": "The guide names the time zone {zone}, which the panel reads since version 2.0.4. Check Time offset: the hours may count twice now.",
+  "admin.epg_zone_channels": "The guide names the time zone {zone}, which the panel reads since version 2.0.4. Some channels that use it have a Time offset of their own. Check them, and Time offset here: the hours may count twice now.",
   "admin.epg_zone_unknown": "The panel does not know the guide’s time zone {zone} and reads its times as UTC. If the programmes are off, set Time offset.",
   "admin.col_epg_id": "EPG ID",
   "admin.audit_ip_http": "IP {ip} · HTTP {status}",

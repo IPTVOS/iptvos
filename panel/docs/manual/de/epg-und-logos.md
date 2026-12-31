@@ -108,8 +108,9 @@ Gut zu wissen:
 - Vor Version 2.0.4 las das Panel nur die Form `+0200` und hielt jede andere Zone
   für UTC. Hast du dagegen einen **Zeitversatz** eingestellt, zählen die Stunden
   jetzt doppelt. Nach dem nächsten Import zeigt die Quelle einen Hinweis: Stell
-  **Zeitversatz** auf **Keiner** und prüfe eine Sendung. Der Hinweis verschwindet,
-  wenn du die Quelle speicherst.
+  **Zeitversatz** auf **Keiner** und prüfe eine Sendung. Hast du den Zeitversatz
+  bei einzelnen Kanälen eingestellt, nennt der Hinweis das, und du änderst ihn
+  dort. Er verschwindet, wenn du die Quelle speicherst.
 - Änderst du die **XMLTV-URL** einer vorhandenen Quelle, holt das Panel die
   neue Datei erst beim nächsten planmäßigen Abruf. Willst du sie sofort,
   wähle **Jetzt importieren**.

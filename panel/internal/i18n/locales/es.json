@@ -3195,6 +3195,7 @@
   "admin.epg_keeps_from": "Sigue usando la guía importada {when}.",
   "admin.epg_keeps": "Sigue usando la guía anterior.",
   "admin.epg_zone_offset": "La guía indica la zona horaria {zone}, que el panel lee desde la versión 2.0.4. Revise Desfase horario: ahora las horas pueden contar dos veces.",
+  "admin.epg_zone_channels": "La guía indica la zona horaria {zone}, que el panel lee desde la versión 2.0.4. Algunos de sus canales tienen su propio Desfase horario. Revíselos, y también Desfase horario aquí: ahora las horas pueden contar dos veces.",
   "admin.epg_zone_unknown": "El panel no conoce la zona horaria {zone} de la guía y lee sus horas como UTC. Si los programas están desplazados, ajuste Desfase horario.",
   "admin.col_epg_id": "ID de EPG",
   "admin.audit_ip_http": "IP {ip} · HTTP {status}",

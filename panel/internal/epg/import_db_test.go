@@ -624,6 +624,30 @@ func TestZoneNotice(t *testing.T) {
 	after("a short name", " CET", "offset")
 	save(store.EPGSourceInput{Priority: &prio})
 	after("another setting changed", " CET", "offset")
+	// a correction made on a channel, not on the source
+	str, err := st.CreateStream(ctx, store.NewStream{Name: "Zone test", Slug: "zone-test", SourceURL: "http://src.example/z", StreamType: "live", EPGChannelID: "z.one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = pool.Exec(ctx, `DELETE FROM streams WHERE id = $1`, str.ID) }()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE streams SET epg_offset = -60 WHERE id = $1`, str.ID)
+	after("a channel's offset set now", " CET", "offset")
+	sql, err := os.ReadFile("../db/migrations/0259_epg_channel_offsets.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(string(sql)) // the update
+	after("a channel's offset from before", " CET", "channels")
+	after("a channel's offset, numbers", " +0100", "")
+	exec(`UPDATE streams SET epg_offset = 0 WHERE id = $1`, str.ID)
+	after("the channel's offset is gone", " CET", "offset")
+	exec(`UPDATE streams SET epg_offset = -60 WHERE id = $1`, str.ID)
 	save(store.EPGSourceInput{TimeOffset: &offset})
 	after("the offset was looked at", " CET", "")
 	after("an unknown zone with an offset", " XYZT", "")

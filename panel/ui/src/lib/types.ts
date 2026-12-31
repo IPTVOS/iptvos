@@ -783,7 +783,7 @@ export interface EPGSource {
   programme_count: number;
   created_at: string;
   zone: string; // the time zone the guide names
-  zone_notice: '' | 'offset' | 'unknown'; // what to look at because of it
+  zone_notice: '' | 'offset' | 'channels' | 'unknown'; // what to look at because of it
 }
 
 export interface EPGChannel { source_id: number; channel_id: string; name: string; icon: string; source_name?: string }

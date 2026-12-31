@@ -101,7 +101,8 @@ Good to know:
 - Before version 2.0.4 the panel read only the form `+0200` and took every other
   zone for UTC. If you set a **Time offset** against that, the hours now count
   twice. After the next import the source shows a notice: set **Time offset** to
-  **None** and check a programme. The notice goes when you save the source.
+  **None** and check a programme. If you set the offset on single channels, the
+  notice says so, and you change it there. The notice goes when you save the source.
 - If you change the **XMLTV URL** of an existing source, the panel only fetches
   the new file at the next scheduled refresh. To get it now, choose **Import
   now**.

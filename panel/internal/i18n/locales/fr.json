@@ -3195,6 +3195,7 @@
   "admin.epg_keeps_from": "Utilise toujours le guide importé {when}.",
   "admin.epg_keeps": "Utilise toujours le guide précédent.",
   "admin.epg_zone_offset": "Le guide indique le fuseau horaire {zone}, que le panneau lit depuis la version 2.0.4. Vérifiez Décalage horaire : les heures peuvent désormais compter deux fois.",
+  "admin.epg_zone_channels": "Le guide indique le fuseau horaire {zone}, que le panneau lit depuis la version 2.0.4. Certaines de ses chaînes ont leur propre Décalage horaire. Vérifiez-les, ainsi que Décalage horaire ici : les heures peuvent désormais compter deux fois.",
   "admin.epg_zone_unknown": "Le panneau ne connaît pas le fuseau horaire {zone} du guide et lit ses heures en UTC. Si les programmes sont décalés, réglez Décalage horaire.",
   "admin.col_epg_id": "ID EPG",
   "admin.audit_ip_http": "IP {ip} · HTTP {status}",
