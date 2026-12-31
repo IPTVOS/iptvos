@@ -157,6 +157,15 @@ allowed "one address, another protocol, a refusal before, outgoing" ""
 : > $T/ufw; allowed "no rule" ""; echo allow > $T/ufw-default; allowed "everything is let in" "80/tcp 443/tcp 8444/tcp 8445/tcp "
 rm -f /stub/ufw
 
+# domain: what cannot be an e-mail address is refused, and nothing is changed
+cp /opt/iptvos/.env $T/env
+for a in --email you@example "you@example.com,"; do
+  out="$(iptvos domain panel.example.com "$a" 2>&1)"; rc=$?
+  [ "$rc" = 1 ] || bad "domain with the e-mail $a exits $rc"; has "$out" "invalid e-mail: $a" "domain with the e-mail $a"
+  cmp -s /opt/iptvos/.env $T/env || bad "domain with the e-mail $a changed .env: $(diff $T/env /opt/iptvos/.env)"
+  cp $T/env /opt/iptvos/.env
+done
+
 # cert renew: Caddy's unit, then the stream servers' certificates
 printf 'ENGINE_LINK_HOST=203.0.113.5\n' >> /opt/iptvos/.env
 : > $T/ctl.log; : > $T/systemctl.log

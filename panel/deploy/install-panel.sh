@@ -228,7 +228,7 @@ fi
 [ -z "$CHANNEL" ] || [[ "$CHANNEL" =~ ^(stable|beta|dev)$ ]] || die "--channel: stable, beta or dev"
 [ -z "$VERSION" ] || valid_version "$VERSION" || die "--version: a version like 2.0.0 or 2.0.0-beta.1"
 [ -z "$DOMAIN" ] || [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "invalid domain: $DOMAIN"
-[ -z "$EMAIL" ] || [[ "$EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "invalid e-mail: $EMAIL"
+[ -z "$EMAIL" ] || [[ "$EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[A-Za-z0-9-]+$ ]] || die "invalid e-mail: $EMAIL"
 if [ -n "$IP" ]; then
   valid_address "$IP" || die "--ip: an IP address or a DNS name, without port or http:// (got: $IP)"
   case "$IP" in 127.*.*.* | 0.*.*.* | ::1 | :: | 0:0:0:0:0:0:0:1 | 0:0:0:0:0:0:0:0)

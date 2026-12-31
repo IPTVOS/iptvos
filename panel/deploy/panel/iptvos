@@ -1504,6 +1504,7 @@ cmd_domain() {
   need_root domain
   local d="${1:-}" email="${2:-}" was
   was="$(link_host)"
+  [ -z "$email" ] || [[ "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[A-Za-z0-9-]+$ ]] || die "invalid e-mail: $email (usage: iptvos domain <name> [email])"
   [ -n "$d" ] || { echo "Domain: $(env_get DOMAIN)"; echo "usage: iptvos domain <name> [email] | iptvos domain --none"; return 0; }
   if [ "$d" = --none ]; then
     env_set DOMAIN ""; env_set PUBLIC_URL ""
