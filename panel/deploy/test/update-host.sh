@@ -47,7 +47,9 @@ cat > /stub/systemctl <<EOF
 #!/bin/bash
 echo "\$*" >> $T/systemctl.log
 case "\$*" in
-  "show -p MainPID --value iptvos-core") cat $T/core.pid 2>/dev/null || echo 0 ;;
+  "show -p MainPID --value iptvos-core")
+    [ ! -f $T/crashes ] || echo \$((\$(cat $T/core.pid) + 1)) > $T/core.pid   # started anew since the last look
+    cat $T/core.pid 2>/dev/null || echo 0 ;;
   "show -p MainPID --value iptvos-web") echo 0 ;;
   "restart iptvos-core"*)
     if [ -f $T/kill-at-restart ]; then
@@ -84,8 +86,18 @@ cat > /stub/df <<EOF
 printf 'Filesystem 1048576-blocks Used Available Capacity Mounted on\n/dev/x 100000 1 %s 1%% /\n' "\$(cat $T/df-free)"
 EOF
 printf '#!/bin/sh\nexit 0\n' > /usr/lib/postgresql/16/bin/pg_isready
-# psql: the database's size in MB, when a case sets it
-printf '#!/bin/sh\ncase "$*" in *pg_database_size*) cat %s/db-mb 2>/dev/null ;; esac\nexit 0\n' $T > /usr/lib/postgresql/16/bin/psql
+# psql: the database's size in MB, when a case sets it; migrating N: the new
+# panel's statement runs for N more looks, then the panel answers
+cat > /usr/lib/postgresql/16/bin/psql <<EOF
+#!/bin/bash
+case "\$*" in
+  *pg_database_size*) cat $T/db-mb 2>/dev/null ;;
+  *pg_stat_activity*)
+    n=\$(cat $T/migrating 2>/dev/null || echo 0)
+    if [ "\$n" -gt 0 ]; then echo 1; echo \$((n - 1)) > $T/migrating; [ "\$n" -gt 1 ] || rm -f $T/bad-2.1.1; else echo 0; fi ;;
+esac
+exit 0
+EOF
 cat > /usr/lib/postgresql/16/bin/pg_dump <<EOF
 #!/bin/sh
 while [ \$# -gt 0 ]; do [ "\$1" = -f ] && f="\$2"; shift; done
@@ -113,7 +125,7 @@ publish() { # publish VERSION
   echo "$1" > "$T/pub/channels/stable"; : > "$T/pub/channels/stable.sig"
 }
 installed() { # a panel of 2.1.0
-  rm -rf "$APP" "$DATA" $T/core.pid $T/cp-fails $T/df-free $T/df-room $T/db-mb $T/dump-kb $T/bad-* $T/kill-at-*
+  rm -rf "$APP" "$DATA" $T/core.pid $T/cp-fails $T/df-free $T/df-room $T/db-mb $T/dump-kb $T/bad-* $T/kill-at-* $T/migrating $T/crashes
   mkdir -p "$APP/releases" "$APP/bin" "$DATA/core/jobs/queue" "$DATA/db"
   echo 16 > "$DATA/db/PG_VERSION"
   chown -R iptvos:iptvos "$DATA/core"
@@ -201,6 +213,13 @@ rm -f $T/bad-2.1.1; run iptvos update
 installed; touch $T/bad-2.1.1; echo 2 > $T/kill-at-restart; run iptvos update
 [ "$(version)" = 2.1.0 ] || bad "the interruption on the way back was not played: $(version)"
 run iptvos update; back "an update interrupted on its way back"
+
+# a new panel that still changes its database is waited for, longer than the tries (2) allow
+installed; touch $T/bad-2.1.1; echo 6 > $T/migrating; run iptvos update
+[ "$rc" = 0 ] && [ "$(version)" = 2.1.1 ] || bad "a long migration was taken back: exit $rc, $(version): $out"
+has "$out" "changes its database" "a long migration"
+# ... but not one that ends and starts anew while it does
+installed; touch $T/bad-2.1.1 $T/crashes; echo 100 > $T/core.pid; echo 25 > $T/migrating; run iptvos update; back "a panel that fails in its migration"
 
 # interrupted after the new panel answered: it is finished, and never goes back any more
 installed; touch $T/kill-at-handover; run iptvos update
