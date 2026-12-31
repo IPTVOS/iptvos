@@ -2489,7 +2489,19 @@ ufw_state() {
 # ufw_allows PORT/PROTO: the firewall lets it in (or there is no active firewall)
 ufw_allows() {
   [ "$(ufw_state)" = active ] || return 0
-  grep -Eq "(allow|limit) ($1|${1%/*})( |$)" <<< "$(ufw show added 2>/dev/null)"
+  # ufw's own list, where an application's name stands with its ports: the
+  # first rule for the port that holds for every address decides, else the default
+  awk -v want="${1%/*}" -v proto="${1#*/}" '
+    /^Default: allow \(incoming\)/ { open = 1 }
+    !/^Default:/ && match($0, / (ALLOW|LIMIT|DENY|REJECT)( IN)? +Anywhere/) {
+      to = substr($0, 1, RSTART - 1); in_rule = substr($0, RSTART + 1, RLENGTH - 1)
+      gsub(/ \([^)]*\)| on [^ ]+/, "", to); n = split(to, w, " "); to = w[n]
+      if (split(to, pp, "/") == 2 && pp[2] != proto) next
+      n = split(pp[1], ports, ","); hit = pp[1] == "Anywhere"
+      for (i = 1; i <= n; i++) if (ports[i] == want || split(ports[i], r, ":") == 2 && r[1] + 0 <= want + 0 && want + 0 <= r[2] + 0) hit = 1
+      if (hit) { open = in_rule ~ /^(ALLOW|LIMIT)/; exit }
+    }
+    END { exit !open }' <<< "$(ufw status verbose 2>/dev/null)"
 }
 
 cmd_firewall() {
