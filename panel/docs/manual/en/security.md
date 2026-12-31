@@ -264,6 +264,8 @@ Good to know before you switch it on:
 - Films and episodes from a remote source that the panel passes on itself get a
   link of the same kind, also in apps that sign in. A film that is playing can go
   on being watched and seeked for twelve hours after the lifetime.
+- When you shorten the lifetime, playlists older than the new one have to be loaded
+  again at once. What a customer opened in the last twelve hours goes on.
 - Otherwise not covered are apps that sign in with the user name (Xtream Codes API) and
   Enigma2 bouquets: they do not use playlist links.
 - With **Legacy (username/password in the link)** under **Playlist & API** the

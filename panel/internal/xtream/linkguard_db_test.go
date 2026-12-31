@@ -256,9 +256,38 @@ func TestStreamLinkProtection(t *testing.T) {
 			t.Fatal("a link in its lifetime")
 		}
 	}
-	if keys := redis.Keys(); len(keys) > 1 {
+	if keys := redis.Keys(); len(keys) > 2 { // what was opened, and the address of the other kind
 		t.Fatalf("%d entries for one playlist: %v", len(keys), keys)
 	}
+
+	// the operator shortens the lifetime: what was opened goes on, nothing else
+	setTTL := func(hours int) {
+		t.Helper()
+		if _, err := set.Update(ctx, map[string]any{"token_ttl_hours": float64(hours)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running, unopened := p, p
+	running.ID, unopened.ID = 1, 51
+	running.Issued -= 100 * 3600
+	unopened.Issued = running.Issued
+	if !h.linkOpens(ctx, running, home, time.Now()) || !h.linkOpens(ctx, running, home6, time.Now()) {
+		t.Fatal("a link in its lifetime")
+	}
+	setTTL(1)
+	if !h.linkOpens(ctx, running, home, time.Now()) || !h.linkOpens(ctx, running, home6, time.Now()) {
+		t.Fatal("a shorter lifetime cuts off a film that runs")
+	}
+	if h.linkOpens(ctx, unopened, home, time.Now()) || h.linkOpens(ctx, running, other, time.Now()) || h.linkOpens(ctx, running, other6, time.Now()) {
+		t.Fatal("a shorter lifetime, or the address, does not count")
+	}
+	// what was opened long before the end is not kept until then
+	redis.FastForward(13 * time.Hour)
+	if h.linkOpens(ctx, running, home, time.Now()) {
+		t.Fatal("twelve hours later it is over")
+	}
+	setTTL(720)
+	redis.FlushAll()
 	lastDay := time.Unix(p.Issued, 0).Add(719 * time.Hour)
 	if !h.linkOpens(ctx, p, home, lastDay) || !h.linkOpens(ctx, p, home, lastDay.Add(3*time.Hour)) {
 		t.Fatal("opened on the last day: again after the end")

@@ -274,6 +274,8 @@ Gut zu wissen, bevor du es einschaltest:
 - Filme und Folgen aus einer entfernten Quelle, die das Panel selbst durchreicht,
   bekommen einen Link derselben Art, auch in Apps mit Anmeldung. In einem laufenden
   Film lässt sich noch zwölf Stunden nach Ende der Gültigkeit spulen.
+- Verkürzt du die Gültigkeit, müssen Playlists, die älter sind, sofort neu geladen
+  werden. Was ein Kunde in den letzten zwölf Stunden geöffnet hat, läuft weiter.
 - Sonst nicht erfasst sind Apps, die sich mit dem Benutzernamen anmelden (Xtream Codes
   API), und Enigma2-Bouquets: Sie nutzen keine Playlist-Links.
 - Mit **Legacy (Benutzername/Passwort im Link)** unter **Playlist & API** hat die
