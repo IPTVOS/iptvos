@@ -442,24 +442,28 @@ func (h *Handler) statusIncident(ctx context.Context, c store.StatusComponent, s
 		if cur.Severity == sev {
 			return &cur.ID
 		}
-		// keep what the team wrote; only the level and the title follow
+		// only the level and the title follow, and a title the team wrote stays
 		var old map[string]map[string]string
 		_ = json.Unmarshal(cur.Translations, &old)
+		titles, title := map[string]string{}, ""
 		for l, m := range tr {
-			if o := old[l]; o != nil && o["message"] != "" {
-				m["message"] = o["message"]
+			if slices.Contains(h.autoTexts(ctx, cur.Source, l)["title"], old[l]["title"]) {
+				titles[l] = m["title"]
 			}
 		}
-		raw, _ = json.Marshal(tr)
-		inc.ID, inc.Message, inc.Translations, inc.AutoResolve = cur.ID, cur.Message, raw, cur.AutoResolve
+		if slices.Contains(h.autoTexts(ctx, cur.Source, def)["title"], cur.Title) {
+			title = inc.Title
+		}
+		if err := h.st.SetIncidentLevel(ctx, cur.ID, sev, title, titles); err != nil {
+			h.log.Warn("log.status_checks_failed", "err", err.Error())
+		}
+		return &cur.ID
 	}
 	id, err := h.st.SaveIncident(ctx, inc)
 	if err != nil {
 		return c.IncidentID
 	}
-	if cur == nil {
-		h.log.Warn("log.status_incident_opened", "title", inc.Title)
-	}
+	h.log.Warn("log.status_incident_opened", "title", inc.Title)
 	return &id
 }
 

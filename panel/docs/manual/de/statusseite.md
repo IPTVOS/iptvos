@@ -112,7 +112,10 @@ Deine Erklärung schreibst du im Vorfall unter **Überwachung › Vorfälle** (d
 Sicht deines Teams): Die Karte **Statusseite** zeigt die Komponente, ob sie
 schon öffentlich ist, und den öffentlichen Text. **Update veröffentlichen**
 stellt eine neue Zeile auf die Statusseite und ersetzt den Text der Störung im
-Kundenbereich. Deine Notizen links bleiben bei deinem Team.
+Kundenbereich, in jeder Sprache. Deine Notizen links bleiben bei deinem Team.
+Was du hier oder mit **Bearbeiten** unter **Tickets › Statusseite** schreibst,
+bleibt bis zum Ende der Störung: Das Panel ändert dann nur noch den
+Schweregrad, seinen eigenen Titel und die Kanäle.
 
 ---
 

@@ -105,8 +105,10 @@ shows when it is fixed."
 Your explanation goes on the incident under **Monitor › Incidents** (the
 team's view): the card **Status page** shows the component, whether it is
 public yet, and the public text. **Post the update** publishes a new line on the
-status page and replaces the incident's text in the customer area. Your notes
-on the left stay with your team.
+status page and replaces the incident's text in the customer area, in every
+language. Your notes on the left stay with your team. What you write, here or
+with **Edit** under **Tickets › Status page**, stays until the incident ends:
+the panel then only changes the severity, its own title and the channels.
 
 ---
 

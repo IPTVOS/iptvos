@@ -219,6 +219,14 @@ func (h *Handler) saveIncident(w http.ResponseWriter, r *http.Request, id int64)
 		return
 	}
 	in.CreatedBy = ticketActor(r).Name
+	if id != 0 {
+		old, err := h.st.IncidentByID(r.Context(), id)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		h.teamTexts(r.Context(), old, &in)
+	}
 	nid, err := h.st.SaveIncident(r.Context(), in)
 	if err != nil {
 		h.fail(w, r, err)

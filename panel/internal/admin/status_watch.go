@@ -3,7 +3,9 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -24,6 +26,7 @@ const (
 	qualityLasts     = 3 * time.Minute
 	maxListed        = 500 // more channels than this: shown as "all channels"
 	sourceQuality    = "auto:quality"
+	qualityText      = "status.auto_quality" // its texts: …_title, …_message
 )
 
 // statusEngine is what the watch and the status page read of the stream engine.
@@ -80,14 +83,24 @@ func (h *Handler) qualityIncident(ctx context.Context, since map[int64]time.Time
 		return
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	h.openAuto(ctx, sourceQuality, "minor", "status.auto_quality", ids)
+	h.openAuto(ctx, sourceQuality, "minor", qualityText, ids)
 }
 
-// openAuto opens (or updates) the incident of a source; title and message in
-// every language.
+// openAuto opens the incident of a source, title and message in every
+// language, or updates its channels.
 func (h *Handler) openAuto(ctx context.Context, source, severity, key string, streamIDs []int64) {
 	if len(streamIDs) > maxListed {
 		streamIDs = nil
+	}
+	cur, err := h.st.OpenIncidentBySource(ctx, source)
+	if err != nil {
+		return
+	}
+	if cur != nil { // only the channels follow: the rest may be the team's by now
+		if !sameIDs(cur.StreamIDs, streamIDs) {
+			_ = h.st.SetIncidentStreams(ctx, cur.ID, streamIDs)
+		}
+		return
 	}
 	def := h.b.Default()
 	tr := map[string]map[string]string{}
@@ -97,19 +110,51 @@ func (h *Handler) openAuto(ctx context.Context, source, severity, key string, st
 	raw, _ := json.Marshal(tr)
 	inc := store.Incident{Title: tr[def]["title"], Message: tr[def]["message"], Resolution: tr[def]["resolution"], Translations: raw,
 		StreamIDs: streamIDs, Notify: true, CreatedBy: "IPTVOS", Severity: severity, Source: source}
-	cur, err := h.st.OpenIncidentBySource(ctx, source)
-	if err != nil {
-		return
-	}
-	if cur != nil {
-		if cur.Title == inc.Title && cur.Severity == severity && sameIDs(cur.StreamIDs, streamIDs) {
-			return
-		}
-		inc.ID, inc.AutoResolve = cur.ID, cur.AutoResolve
-	}
-	if _, err := h.st.SaveIncident(ctx, inc); err == nil && cur == nil {
+	if _, err := h.st.SaveIncident(ctx, inc); err == nil {
 		h.log.Warn("log.status_incident_opened", "title", inc.Title)
 	}
+}
+
+// autoTexts are the texts the panel itself gives an incident of source in
+// lang, by field.
+func (h *Handler) autoTexts(ctx context.Context, source, lang string) map[string][]string {
+	out := map[string][]string{"resolution": {h.b.T(lang, "status.auto_resolved")}}
+	if source == sourceQuality {
+		out["title"], out["message"] = []string{h.b.T(lang, qualityText+"_title")}, []string{h.b.T(lang, qualityText+"_message")}
+		return out
+	}
+	out["message"] = []string{h.b.T(lang, "status.inc_message")}
+	if key, ok := strings.CutPrefix(source, statusSourcePref); ok {
+		if c, err := h.st.StatusComponent(ctx, key); err == nil {
+			unnamed := c
+			unnamed.PublicName = "" // the incident may be older than the name
+			for _, x := range []store.StatusComponent{c, unnamed} {
+				name := h.statusName(x, lang)
+				out["title"] = append(out["title"], h.b.T(lang, "status.inc_degraded_title", "name", name), h.b.T(lang, "status.inc_outage_title", "name", name))
+			}
+		}
+	}
+	return out
+}
+
+// teamTexts: a text the team changed on an incident the panel opened counts
+// in every language. The panel's own text goes from the languages the team
+// wrote nothing for, else their customers would go on reading that one.
+func (h *Handler) teamTexts(ctx context.Context, old, in *store.Incident) {
+	var tr map[string]map[string]string
+	if old.Source == "" || json.Unmarshal(in.Translations, &tr) != nil {
+		return
+	}
+	changed := map[string]bool{"title": in.Title != old.Title, "message": in.Message != old.Message, "resolution": in.Resolution != old.Resolution}
+	for l, m := range tr {
+		auto := h.autoTexts(ctx, old.Source, l)
+		for f, c := range changed {
+			if c && slices.Contains(auto[f], m[f]) {
+				delete(m, f)
+			}
+		}
+	}
+	in.Translations, _ = json.Marshal(tr)
 }
 
 func (h *Handler) closeAuto(ctx context.Context, source string) {

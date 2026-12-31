@@ -307,16 +307,41 @@ type IncidentUpdate struct {
 }
 
 // AddIncidentUpdate posts a public update and makes it the incident's
-// message (what the customer area shows).
+// message (what the customer area shows), in every language: the message in
+// other languages goes, the update is newer than it.
 func (s *Store) AddIncidentUpdate(ctx context.Context, incident int64, body, by string) (IncidentUpdate, error) {
 	u := IncidentUpdate{IncidentID: incident, Body: body, CreatedBy: by}
-	err := s.pool.QueryRow(ctx, `INSERT INTO ticket_incident_updates (incident_id, body, created_by) VALUES ($1, $2, $3) RETURNING id, created_at`,
-		incident, body, by).Scan(&u.ID, &u.CreatedAt)
-	if err != nil {
-		return u, mapErr(err)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `INSERT INTO ticket_incident_updates (incident_id, body, created_by) VALUES ($1, $2, $3) RETURNING id, created_at`,
+			incident, body, by).Scan(&u.ID, &u.CreatedAt)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE ticket_incidents SET message = $2, translations = CASE WHEN jsonb_typeof(translations) = 'object' THEN
+				(SELECT COALESCE(jsonb_object_agg(t.key, CASE WHEN jsonb_typeof(t.value) = 'object' THEN t.value - 'message' ELSE t.value END), '{}') FROM jsonb_each(translations) t)
+			ELSE translations END WHERE id = $1`, incident, body)
+		return err
+	})
+	return u, mapErr(err)
+}
+
+// SetIncidentStreams changes only the channels of an incident.
+func (s *Store) SetIncidentStreams(ctx context.Context, id int64, streamIDs []int64) error {
+	if streamIDs == nil {
+		streamIDs = []int64{}
 	}
-	_, err = s.pool.Exec(ctx, `UPDATE ticket_incidents SET message = $2 WHERE id = $1`, incident, body)
-	return u, err
+	return s.exec1(ctx, `UPDATE ticket_incidents SET stream_ids = $2 WHERE id = $1`, id, streamIDs)
+}
+
+// SetIncidentLevel changes the severity of an incident and its title: in
+// the languages given, and the one without a language ("": kept).
+func (s *Store) SetIncidentLevel(ctx context.Context, id int64, severity, title string, titles map[string]string) error {
+	if titles == nil {
+		titles = map[string]string{}
+	}
+	return s.exec1(ctx, `UPDATE ticket_incidents SET severity = $2, title = COALESCE(NULLIF($3, ''), title), translations = translations ||
+			(SELECT COALESCE(jsonb_object_agg(t.key, COALESCE(translations -> t.key, '{}') || jsonb_build_object('title', t.value)), '{}') FROM jsonb_each_text($4::jsonb) t)
+		WHERE id = $1`, id, severity, title, titles)
 }
 
 // IncidentUpdates lists the public updates of the incidents, oldest first.
