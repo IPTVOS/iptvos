@@ -190,10 +190,10 @@ func (s *Service) Run(ctx context.Context) {
 
 // attempt delivers a job once and plans the next attempt when it fails.
 func (s *Service) attempt(ctx context.Context, j job) {
-	// the hook as it is now: gone or switched off since, or with a new
-	// secret or address
-	switch h, err := s.st.WebhookByID(ctx, j.hook.ID); {
-	case errors.Is(err, store.ErrNotFound), err == nil && !h.Enabled:
+	// the hook as it is now: gone, switched off or its account disabled since,
+	// or with a new secret or address
+	switch h, err := s.st.WebhookForDelivery(ctx, j.hook.ID); {
+	case errors.Is(err, store.ErrNotFound):
 		return
 	case err == nil:
 		j.hook = h

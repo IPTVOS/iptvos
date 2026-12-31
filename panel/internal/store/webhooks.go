@@ -56,6 +56,13 @@ func (s *Store) WebhookByID(ctx context.Context, id int64) (*Webhook, error) {
 	return scanWebhook(s.pool.QueryRow(ctx, `SELECT `+webhookCols+` FROM webhooks WHERE id = $1`, id))
 }
 
+// WebhookForDelivery is the hook as it is now; ErrNotFound when it gets
+// nothing: deleted, switched off, or its account is disabled.
+func (s *Store) WebhookForDelivery(ctx context.Context, id int64) (*Webhook, error) {
+	return scanWebhook(s.pool.QueryRow(ctx, `SELECT `+webhookCols+` FROM webhooks w WHERE id = $1 AND enabled
+		AND NOT EXISTS (SELECT 1 FROM admins off WHERE off.id = w.account_id AND off.disabled)`, id))
+}
+
 // SaveWebhook creates (id 0) or updates a webhook; an empty secret keeps the old one.
 func (s *Store) SaveWebhook(ctx context.Context, id int64, w Webhook) (*Webhook, error) {
 	if w.Events == nil {

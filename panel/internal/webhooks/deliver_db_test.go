@@ -356,3 +356,29 @@ func TestManySlowHooks(t *testing.T) {
 	close(release)
 	waitFor(t, "an empty queue", func() bool { q.mu.Lock(); defer q.mu.Unlock(); return q.total == 0 && len(q.hooks) == 0 })
 }
+
+// TestNoRetryForADisabledAccount: an account switched off between two attempts gets no more.
+func TestNoRetryForADisabledAccount(t *testing.T) {
+	e := newHookEnv(t)
+	e.s.retryAfter = [2]time.Duration{300 * time.Millisecond, 300 * time.Millisecond}
+	name := "whr" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	a, err := e.st.CreateAdmin(e.ctx, store.NewAdmin{Username: name, Email: name + "@example.com", PasswordHash: "x", Role: "admin", Lang: "en"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got received
+	srv := httptest.NewServer(got.handler(func(w http.ResponseWriter) { w.WriteHeader(500) }))
+	defer srv.Close()
+	e.hook(t, &a.ID, srv.URL)
+	go e.s.Run(e.ctx)
+	e.s.Publish(e.ctx, "line.updated", nil, map[string]string{"n": "1"})
+	waitFor(t, "the first attempt", func() bool { return got.count() == 1 })
+	off := true
+	if _, err := e.st.UpdateAdmin(e.ctx, a.ID, store.AdminPatch{Disabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(700 * time.Millisecond)
+	if got.count() != 1 {
+		t.Errorf("%d attempts after the account was disabled", got.count()-1)
+	}
+}

@@ -358,7 +358,7 @@ answer successfully, the panel tries twice more, after 30 seconds and after
 5 minutes. A repeated call can therefore arrive after a later event: `created`
 in the call says when it happened, and `X-IPTVOS-Delivery` stays the same for
 every attempt. No more attempts follow once the webhook is switched off or
-deleted. A server that answers slowly does not
+deleted, or its account is disabled. A server that answers slowly does not
 hold up the other webhooks; up to 5,000 events wait for one webhook.
 
 Per webhook there is:

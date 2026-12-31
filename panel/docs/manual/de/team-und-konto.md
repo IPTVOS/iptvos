@@ -371,7 +371,7 @@ erfolgreich, versucht das Panel es noch zweimal, nach 30 Sekunden und nach
 5 Minuten. Ein wiederholter Aufruf kann deshalb nach einem späteren Ereignis
 ankommen: `created` im Aufruf sagt, wann es passiert ist, und
 `X-IPTVOS-Delivery` bleibt bei jedem Versuch gleich. Ist der Webhook inzwischen
-abgeschaltet oder gelöscht, folgt kein weiterer
+abgeschaltet oder gelöscht oder sein Konto deaktiviert, folgt kein weiterer
 Versuch. Ein Server, der langsam antwortet, hält die anderen Webhooks nicht
 auf; je Webhook warten bis zu 5.000 Ereignisse.
 
