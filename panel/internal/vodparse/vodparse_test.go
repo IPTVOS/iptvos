@@ -79,3 +79,18 @@ func TestEpisodeName(t *testing.T) {
 		}
 	}
 }
+
+// Tags after the year, and a year in square brackets.
+func TestYearBeforeTags(t *testing.T) {
+	for _, tail := range []string{"(2010)", "(2010) 4K", "(2010) (DE)", "(2010) - HD", "(2010) 7.4", "[2010]", "[2010] 4K", "[2010] (DE)", "2010 1080p"} {
+		if got, y := MovieName("Paper Lantern " + tail); got != "Paper Lantern" || y != 2010 {
+			t.Errorf("film %q: %q, %d", tail, got, y)
+		}
+		if e, ok := EpisodeName("EN - Paper Lantern " + tail + " S01 E02"); !ok || e.Show != "Paper Lantern" || e.Year != 2010 || e.Episode != 2 {
+			t.Errorf("series %q: %+v", tail, e)
+		}
+	}
+	if got, y := MovieName("Paper Lantern [DE]"); got != "Paper Lantern" || y != 0 {
+		t.Errorf("a tag is no year: %q, %d", got, y)
+	}
+}

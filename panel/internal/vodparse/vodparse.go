@@ -46,6 +46,7 @@ var (
 	tagRe     = regexp.MustCompile(`\s*[{\[][^}\]]*[}\]]`)
 	yearRe    = regexp.MustCompile(`\((\d{4})\)\s*$`)
 	looseYear = regexp.MustCompile(`[ ._(\[]((?:19|20)\d{2})[ ._)\]]`)
+	boxedYear = regexp.MustCompile(`\s*\[((?:19|20)\d{2})\]`)
 	seRe      = regexp.MustCompile(`(?i)\bS(\d{1,3})[ ._-]?E(\d{1,4})`)
 	xRe       = regexp.MustCompile(`(?i)\b(\d{1,2})x(\d{2,3})\b`)
 	// "Season 1 Episode 2", "Staffel 1 Folge 2", "Sezon 1 Bölüm 2", "1. Sezon 2. Bölüm"
@@ -149,8 +150,10 @@ func Parse(rel string, series bool) Info {
 	return in
 }
 
-// titleYear: "Inception (2010) {tmdb-27205}" -> "Inception", 2010.
+// titleYear: "Inception (2010) {tmdb-27205}" -> "Inception", 2010; "Inception
+// [2010] 4K" and "Inception (2010) 4K" are the same.
 func titleYear(folder string) (string, int) {
+	folder = boxedYear.ReplaceAllString(folder, " ($1)")
 	s := strings.TrimSpace(tagRe.ReplaceAllString(folder, ""))
 	year := 0
 	if m := yearRe.FindStringSubmatchIndex(s); m != nil {
@@ -167,7 +170,7 @@ func titleYear(folder string) (string, int) {
 			}
 			if before := padded[:from+m[2]]; strings.Trim(before, " ._([-|:") != "" {
 				year, _ = strconv.Atoi(padded[from+m[2] : from+m[3]])
-				s = strings.NewReplacer(".", " ", "_", " ").Replace(before)
+				s = strings.NewReplacer(".", " ", "_", " ").Replace(strings.TrimRight(before, " (["))
 				break
 			}
 			from += m[3]
