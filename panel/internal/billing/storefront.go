@@ -635,7 +635,7 @@ func (s *Service) recoverCheckouts(ctx context.Context) {
 		t := func(k string, args ...string) string { return s.b.T(lang, k, args...) }
 		name, site := s.frontBrand(ctx, ord.StorefrontID)
 		if site == "" {
-			site = s.publicURL
+			site = s.webURL()
 		}
 		link := site + "/shop/order/" + ord.Ref
 		if ord.Kind == "renew" {

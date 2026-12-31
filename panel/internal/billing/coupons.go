@@ -199,7 +199,7 @@ func (s *Service) sendReminders(ctx context.Context) {
 	for _, l := range list {
 		lang := s.b.Resolve(l.Lang)
 		t := func(k string, args ...string) string { return s.b.T(lang, k, args...) }
-		link := s.publicURL + "/account/lines/" + strconv.FormatInt(l.UserID, 10)
+		link := s.webURL() + "/account/lines/" + strconv.FormatInt(l.UserID, 10)
 		vals := map[string]string{"line.username": l.Username, "line.expires": l.ExpDate.Format("2006-01-02"), "link": link}
 		if renew {
 			vals["link"], vals["renew"] = link+"?renew=1", "yes"

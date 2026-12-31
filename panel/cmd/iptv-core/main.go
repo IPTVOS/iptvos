@@ -465,6 +465,7 @@ func run() error {
 	// Domains of the installation (panel, customer area, shop, login DNS, delivery).
 	doms := domains.New(st, cfg.PublicURL)
 	doms.SetNotifier(alerts)
+	bill.SetLoginURL(doms.LoginURL)
 	doms.SetNetwork(orig.IsCloudflare, orig.MainIPs)
 	records := dns.New(st, doms, box, cfg.CloudflareAPI, cfg.PublicURL) // Cloudflare
 	records.SetUses(uses)

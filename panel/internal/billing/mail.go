@@ -58,17 +58,30 @@ func (s *Service) mailLine(ctx context.Context, o *store.Order, u *store.User) {
 	if s.mail == nil || !s.mail.Enabled() {
 		return
 	}
-	// A reseller's line is reached under the reseller's address; the mail of a
-	// storefront carries its name and points to its own customer area.
-	base := s.publicURL
+	// A reseller's line is reached under the reseller's address, else under
+	// the operator's login domain, else the panel's address, as in the customer
+	// area; the mail of a storefront carries its name and points to its own
+	// customer area.
+	base, account := "", ""
 	if u.OwnerID != nil {
-		if dns, err := s.st.EffectiveDNS(ctx, *u.OwnerID); err == nil && dns != "" {
+		if dns, err := s.st.EffectiveDNS(ctx, *u.OwnerID); err == nil {
 			base = strings.TrimRight(dns, "/")
+		}
+	}
+	if base == "" {
+		base, account = s.webURL(), s.webURL()+"/account"
+		if s.loginURL != nil {
+			if l := s.loginURL(); l != "" {
+				base = l
+			}
 		}
 	}
 	a, err := s.Access(ctx, u, base)
 	if err != nil {
 		return
+	}
+	if account != "" {
+		a.Account = account
 	}
 	name, site := s.frontBrand(ctx, o.StorefrontID)
 	if site != "" {

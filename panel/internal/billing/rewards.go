@@ -150,7 +150,7 @@ func (s *Service) mailReward(ctx context.Context, c *store.Customer, cents, bala
 	}
 	lang := s.b.Resolve(c.Lang, "", "")
 	t := func(k string, args ...string) string { return s.b.T(lang, k, args...) }
-	text := t("mail.reward_text", "name", s.serverName(), "amount", FormatAmount(cents)+" "+currency, "balance", FormatAmount(balance)+" "+currency, "url", s.publicURL+"/account")
+	text := t("mail.reward_text", "name", s.serverName(), "amount", FormatAmount(cents)+" "+currency, "balance", FormatAmount(balance)+" "+currency, "url", s.webURL()+"/account")
 	go func() {
 		ctx := context.WithoutCancel(ctx)
 		vals := map[string]string{"customer.name": c.Name, "customer.email": c.Email, "reward.amount": FormatAmount(cents) + " " + currency, "reward.balance": FormatAmount(balance) + " " + currency}

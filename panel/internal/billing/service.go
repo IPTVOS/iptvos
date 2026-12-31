@@ -71,8 +71,9 @@ type Service struct {
 	notify *notify.Service
 	hooks  *webhooks.Service
 
-	publicURL string       // https://panel.example.com (webhook, links in mails)
-	hc        *http.Client // payment servers: no private addresses, no redirects
+	publicURL string        // https://panel.example.com (webhook, links in mails)
+	loginURL  func() string // see SetLoginURL
+	hc        *http.Client  // payment servers: no private addresses, no redirects
 
 	checked sync.Map // order id -> last check (unix seconds), throttles checks on page polls
 
@@ -98,6 +99,19 @@ func (s *Service) serverName() string {
 		return "IPTVOS"
 	}
 	return s.set.Get().ServerName
+}
+
+// SetLoginURL gives the access data in e-mails the operator's login domain
+// (domains.LoginURL; "" = none).
+func (s *Service) SetLoginURL(f func() string) { s.loginURL = f }
+
+// webURL is the panel's address for links in e-mails: PUBLIC_URL, else the
+// address the team opens the panel under (settings, PanelURL).
+func (s *Service) webURL() string {
+	if s.publicURL == "" && s.set != nil {
+		return strings.TrimRight(s.set.Get().PanelURL, "/")
+	}
+	return s.publicURL
 }
 
 func (s *Service) SetNotifier(n *notify.Service) { s.notify = n }
@@ -847,7 +861,7 @@ func (s *Service) sendTemplate(ctx context.Context, key, lang, to string, vals m
 		return false, nil
 	}
 	if vals["account.url"] == "" {
-		vals["account.url"] = s.publicURL + "/account"
+		vals["account.url"] = s.webURL() + "/account"
 	}
 	msg, err := s.tpl.Message(ctx, key, lang, to, vals)
 	if err != nil {
