@@ -10,6 +10,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
@@ -22,6 +23,12 @@ const (
 	sourcesProtocol = 8
 	hlsProtocol     = 9
 )
+
+// A custom channel's source server that goes away is waited for (playoutGrace)
+// before another one with other titles plays, and one that is back must have
+// stayed for playoutSettled before it plays again: a control stream that drops
+// for a moment moves nobody. Tests shorten both.
+var playoutGrace, playoutSettled = 30 * time.Second, time.Minute
 
 // playoutPrefix is a 24/7 channel's streams.source_url (internal/playout).
 const playoutPrefix = "playout:"
@@ -72,6 +79,7 @@ func forProtocol(c uplink.Channel, proto int) (uplink.Channel, bool) {
 // has, as store.PlayoutPlans makes the guide too.
 type playoutLists struct {
 	home   uint32                     // the server that should play them
+	last   uint32                     // the one that played them last, as noted (else home)
 	on     map[uint32]*uplink.Playout // every server with a title
 	titles map[uint32]int
 }
@@ -85,27 +93,50 @@ func (l playoutLists) list(server uint32) *uplink.Playout {
 	return l.on[l.home]
 }
 
-// source is the server that reads the files now: the operator's choice, else
-// the home; while that one is not there, the one with the most titles of
-// those that are (in the channel's order). 0: the plan decides.
-func (l playoutLists) source(chosen uint32, order []uint32, up func(uint32) bool) uint32 {
+// serverSeen is how long a server has been usable, or not.
+type serverSeen struct {
+	up    bool
+	since time.Time
+}
+
+// source is the server that plays the files now: cur (the one that did, 0 =
+// not known), unless it is away for longer than playoutGrace or another should:
+// the operator's choice, else the home, once that one has stayed for
+// playoutSettled. Without either it is the server that is there with the most
+// titles (in the channel's order). can: a server is there and carries the
+// channel; seen: since when, or since when it is away. waits: the server is
+// away for a moment. 0: the plan decides.
+func (l playoutLists) source(cur, chosen uint32, order []uint32, can func(uint32) bool, seen map[uint32]serverSeen, now time.Time) (server uint32, waits bool) {
 	want := chosen
 	if l.titles[want] == 0 {
 		want = l.home
 	}
-	if want != 0 && slices.Contains(order, want) && up(want) {
-		return want
+	wanted := want != 0 && slices.Contains(order, want) && can(want)
+	if cur == 0 {
+		cur = l.last
+	}
+	if l.titles[cur] > 0 && slices.Contains(order, cur) {
+		st, ok := seen[cur]
+		if can(cur) || ok && !st.up && now.Sub(st.since) < playoutGrace {
+			if wanted && now.Sub(seen[want].since) >= playoutSettled {
+				return want, false
+			}
+			return cur, !can(cur)
+		}
+	}
+	if wanted {
+		return want, false
 	}
 	best := uint32(0)
 	for _, id := range order {
-		if up(id) && l.titles[id] > l.titles[best] {
+		if can(id) && l.titles[id] > l.titles[best] {
 			best = id
 		}
 	}
 	if best == 0 && slices.Contains(order, want) {
-		return want
+		return want, false
 	}
-	return best
+	return best, false
 }
 
 // playoutLists returns the custom channels' playout lists. A channel without
@@ -121,7 +152,7 @@ func (d db) playoutLists(ctx context.Context) (map[int64]playoutLists, error) {
 		if plan.Undecided() && plan.Reported() {
 			known = append(known, id)
 		}
-		l := playoutLists{home: uint32(plan.Home), on: map[uint32]*uplink.Playout{}, titles: map[uint32]int{}}
+		l := playoutLists{home: uint32(plan.Home), last: uint32(plan.Source), on: map[uint32]*uplink.Playout{}, titles: map[uint32]int{}}
 		for server, n := range plan.Titles {
 			on := plan.On(server)
 			p := &uplink.Playout{Epoch: plan.Epoch}

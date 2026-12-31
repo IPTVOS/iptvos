@@ -183,6 +183,16 @@ func (e *Engine) route(ctx context.Context) {
 		case l != nil && l.connected && l.rep.Protocol >= routesProtocol && len(l.carry) > 0:
 			held[id] = true
 		}
+		if s.Drain || l != nil && l.rep.Draining { // meant to stop: nobody waits for it
+			delete(e.seen, id)
+		} else if st, ok := e.seen[id]; !ok || st.up != (up[id] || legacy[id]) {
+			e.seen[id] = serverSeen{up: up[id] || legacy[id], since: now}
+		}
+	}
+	for id := range e.seen {
+		if !takesPart(e.servers[id]) {
+			delete(e.seen, id)
+		}
 	}
 	broken := map[string]map[seed.Hop]bool{}
 	for k := range e.hopSeen {
@@ -263,13 +273,22 @@ func (e *Engine) route(ctx context.Context) {
 				noServer = append(noServer, info.ID)
 			}
 		}
+		waitsFor := uint32(0)
 		if isPlayout(info.Source) { // a custom channel plays its files where they are
 			chosen := uint32(0)
 			if in.Source != "" {
 				chosen = uint32(lbNum(in.Source))
 			}
-			if src := info.Playout.source(chosen, order, func(id uint32) bool { return up[id] && protos[id] >= need }); src != 0 {
+			cur := uint32(0)
+			if cp := e.plans[ch]; cp != nil && cp.plan != nil && cp.plan.Seed != "" {
+				cur = uint32(lbNum(cp.plan.Seed))
+			}
+			src, waits := info.Playout.source(cur, chosen, order, func(id uint32) bool { return up[id] && protos[id] >= need }, e.seen, now)
+			if src != 0 {
 				in.Source = lbID(src)
+			}
+			if waits {
+				waitsFor = src
 			}
 		}
 		if conf.Timeshift != 0 {
@@ -284,7 +303,7 @@ func (e *Engine) route(ctx context.Context) {
 			// its route before a viewer comes: a channel starts on demand,
 			// so a route opens nothing by itself
 			ok := protos[id] >= need
-			in.Nodes = append(in.Nodes, seed.Node{ID: lbID(id), Up: up[id] && ok, Viewers: 1})
+			in.Nodes = append(in.Nodes, seed.Node{ID: lbID(id), Up: up[id] && ok || id == waitsFor, Viewers: 1})
 			if legacy[id] && ok {
 				carry[id][ch] = true
 			}
