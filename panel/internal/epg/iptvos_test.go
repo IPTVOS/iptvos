@@ -3,6 +3,7 @@ package epg
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -300,6 +302,48 @@ func TestIPTVOSAllCountries(t *testing.T) {
 	f.active.Store(false)
 	if _, err := s.eachPackCountry(context.Background(), AllCountries, collect, noGroup); !errors.Is(err, ErrNotEntitled) {
 		t.Fatalf("pack without the module: %v", err)
+	}
+}
+
+// TestPackDamagedCountry: a country whose file is damaged is tried once more;
+// if it still is, what could be read is taken, not left out of the pack.
+func TestPackDamagedCountry(t *testing.T) {
+	packRetryAfter = time.Millisecond
+	asked := 0
+	at := time.Now().UTC().Add(time.Hour).Format("20060102150405 +0000")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/p/acme/index.json" {
+			_, _ = w.Write([]byte(`{"countries":{"de":{"channels":2}}}`))
+			return
+		}
+		asked++
+		_, _ = w.Write([]byte(`<tv><channel id="one.de"><display-name>One</display-name></channel><programme channel="one.de" start="` + at + `"><title>A</title></programme><prog`))
+	}))
+	defer srv.Close()
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{client: srv.Client(), log: i18n.NewLogger(b, "en", slog.Default())}
+	f := &fakeIPTVOS{answer: func() (*Access, error) {
+		return &Access{Base: srv.URL + "/p/acme", Exp: 1, Sig: "s", ExpiresAt: time.Now().Add(6 * time.Hour)}, nil
+	}}
+	f.active.Store(true)
+	c := f.conf()
+	c.AllowHTTP = true
+	s.SetIPTVOS(c)
+	kept := 0
+	group := func(f func() error) error { // as the store's: nothing of a failed one stays
+		before := kept
+		err := f()
+		if err != nil {
+			kept = before
+		}
+		return err
+	}
+	skipped, err := s.eachPackCountry(context.Background(), AllCountries, func(_ []store.EPGChannel, ps []store.EPGProgramme) error { kept += len(ps); return nil }, group)
+	if err != nil || len(skipped) != 0 || kept != 1 || asked != 2 {
+		t.Fatalf("%d programmes after %d tries, skipped %v, %v", kept, asked, skipped, err)
 	}
 }
 
