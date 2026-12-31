@@ -8332,7 +8332,7 @@
   "admin.st_why_all_servers": "alle Server sind ausgefallen",
   "admin.st_why_some_servers": "einige Server haben ein Problem",
   "admin.st_why_no_server": "kein Stream-Server läuft",
-  "admin.st_why_stale": "eine Programmquelle wurde nicht rechtzeitig gelesen",
+  "admin.st_why_stale": "ein TV-Guide hat keine kommenden Sendungen mehr",
   "admin.st_why_payment": "der Zahlungsserver antwortet nicht",
   "account.st_partial_outage": "Teilweiser Ausfall",
   "log.admin_password_set": "Neues Passwort für {user} gesetzt (von {by})",

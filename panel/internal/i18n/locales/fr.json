@@ -8332,7 +8332,7 @@
   "admin.st_why_all_servers": "tous les serveurs sont en panne",
   "admin.st_why_some_servers": "certains serveurs ont un problème",
   "admin.st_why_no_server": "aucun serveur de diffusion n'est en marche",
-  "admin.st_why_stale": "une source du guide n'a pas été lue à temps",
+  "admin.st_why_stale": "un guide n'a plus de programmes à venir",
   "admin.st_why_payment": "le serveur de paiement ne répond pas",
   "account.st_partial_outage": "Panne partielle",
   "log.admin_password_set": "Nouveau mot de passe défini pour {user} (par {by})",

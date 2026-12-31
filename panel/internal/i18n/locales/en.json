@@ -8332,7 +8332,7 @@
   "admin.st_why_all_servers": "every server is down",
   "admin.st_why_some_servers": "some servers have a problem",
   "admin.st_why_no_server": "no stream server is up",
-  "admin.st_why_stale": "a guide source was not read in time",
+  "admin.st_why_stale": "a TV guide has no programmes ahead",
   "admin.st_why_payment": "the payment server does not answer",
   "account.st_partial_outage": "Partial outage",
   "log.admin_password_set": "New password set for {user} (by {by})",

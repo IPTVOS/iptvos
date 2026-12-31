@@ -8332,7 +8332,7 @@
   "admin.st_why_all_servers": "todos los servidores están caídos",
   "admin.st_why_some_servers": "algunos servidores tienen un problema",
   "admin.st_why_no_server": "no hay ningún servidor de streaming activo",
-  "admin.st_why_stale": "una fuente de la guía no se leyó a tiempo",
+  "admin.st_why_stale": "una guía ya no tiene programas próximos",
   "admin.st_why_payment": "el servidor de pagos no responde",
   "account.st_partial_outage": "Caída parcial",
   "log.admin_password_set": "Nueva contraseña establecida para {user} (por {by})",

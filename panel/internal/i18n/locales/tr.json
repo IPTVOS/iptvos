@@ -8332,7 +8332,7 @@
   "admin.st_why_all_servers": "tüm sunucular çalışmıyor",
   "admin.st_why_some_servers": "bazı sunucularda sorun var",
   "admin.st_why_no_server": "çalışan yayın sunucusu yok",
-  "admin.st_why_stale": "bir yayın akışı kaynağı zamanında okunmadı",
+  "admin.st_why_stale": "bir yayın akışında ileriye dönük program kalmadı",
   "admin.st_why_payment": "ödeme sunucusu yanıt vermiyor",
   "account.st_partial_outage": "Kısmi kesinti",
   "log.admin_password_set": "{user} için yeni parola belirlendi ({by})",
