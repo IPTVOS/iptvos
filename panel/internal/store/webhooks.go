@@ -146,13 +146,14 @@ func (s *Store) WebhookDeliveries(ctx context.Context, hookID int64) ([]WebhookD
 	return out, rows.Err()
 }
 
-// ExpiredBatch is how many lines ExpiredLinesSince returns at a time (more
-// only when several expired in the same moment as the last one).
+// ExpiredBatch is how many lines ExpiredLinesSince returns at a time.
 const ExpiredBatch = 1000
 
-// ExpiredLinesSince returns lines that expired in (since, until], the oldest first (ExpiredBatch).
-func (s *Store) ExpiredLinesSince(ctx context.Context, since, until time.Time) ([]User, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users WHERE exp_date > $1 AND exp_date <= $2 ORDER BY exp_date FETCH FIRST $3 ROWS WITH TIES`, since, until, ExpiredBatch)
+// ExpiredLinesSince returns the next lines (at most ExpiredBatch) that
+// expired after line afterID of the moment since, up to until: by expiry, then id.
+func (s *Store) ExpiredLinesSince(ctx context.Context, since time.Time, afterID int64, until time.Time) ([]User, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users WHERE exp_date >= $1 AND (exp_date > $1 OR id > $2) AND exp_date <= $3
+		ORDER BY exp_date, id LIMIT $4`, since, afterID, until, ExpiredBatch)
 	if err != nil {
 		return nil, err
 	}

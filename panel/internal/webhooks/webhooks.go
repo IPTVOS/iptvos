@@ -54,29 +54,18 @@ type Event struct {
 	owner   *int64    // owner account of the line (scoping)
 }
 
-type job struct {
-	hook  store.Webhook
-	ev    Event
-	tries int
-}
-
 type Service struct {
-	st    *store.Store
-	box   *secure.Box
-	log   *i18n.Logger
-	hc    *http.Client
-	queue chan job
+	st  *store.Store
+	box *secure.Box
+	log *i18n.Logger
+	hc  *http.Client
+	q   *queue
 
 	retryAfter [2]time.Duration // before the second and the third attempt
 }
 
-const (
-	queueSize = 2000
-	laneSize  = 1000 // events waiting for one hook
-)
-
 func New(st *store.Store, box *secure.Box, log *i18n.Logger) *Service {
-	return &Service{st: st, box: box, log: log, queue: make(chan job, queueSize), hc: GuardedClient(10 * time.Second),
+	return &Service{st: st, box: box, log: log, q: newQueue(), hc: GuardedClient(10 * time.Second),
 		retryAfter: [2]time.Duration{30 * time.Second, 5 * time.Minute}}
 }
 
@@ -186,84 +175,35 @@ func (s *Service) Publish(ctx context.Context, name string, owner *int64, data a
 		return
 	}
 	ev := Event{ID: newID(), Name: name, Created: time.Now().UTC(), Data: data, owner: owner}
-	for _, h := range hooks {
-		select {
-		case s.queue <- job{hook: h, ev: ev}:
-		default:
-			s.dropped(job{hook: h, ev: ev})
+	for i := range hooks {
+		if !s.q.add(job{hook: &hooks[i], ev: ev}) {
+			s.log.Warn("log.webhook_dropped", "url", host(hooks[i].URL), "event", name)
 		}
 	}
 }
 
-// Run delivers queued events; failed deliveries are retried after 30 s and
-// 5 min (three attempts). Every hook has its own line: an address that
-// answers slowly or not at all does not hold up the others, and one hook's
-// events go out one after another.
+// Run delivers queued events until ctx ends; failed deliveries are retried
+// after 30 s and 5 min (three attempts). queue.go: which one is next.
 func (s *Service) Run(ctx context.Context) {
-	lanes, done := map[int64]chan job{}, make(chan int64)
-	count := map[int64]int{}
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case id := <-done:
-			if count[id]--; count[id] == 0 { // nothing waits: the hook's line ends
-				close(lanes[id])
-				delete(lanes, id)
-				delete(count, id)
-			}
-		case j := <-s.queue:
-			id := j.hook.ID
-			if lanes[id] == nil {
-				lanes[id] = make(chan job, laneSize)
-				go s.lane(ctx, id, lanes[id], done)
-			}
-			if count[id] == laneSize {
-				s.dropped(j)
-				continue
-			}
-			count[id]++
-			lanes[id] <- j // never blocks: at most laneSize are counted in
-		}
-	}
-}
-
-func (s *Service) lane(ctx context.Context, id int64, jobs <-chan job, done chan<- int64) {
-	for j := range jobs {
-		s.attempt(ctx, j)
-		select {
-		case done <- id:
-		case <-ctx.Done():
-			return
-		}
-	}
+	s.q.run(ctx, func(j job) { s.attempt(ctx, j) })
 }
 
 // attempt delivers a job once and plans the next attempt when it fails.
 func (s *Service) attempt(ctx context.Context, j job) {
-	// the hook as it is now: switched off or deleted since, or with a new secret or address
+	// the hook as it is now: gone or switched off since, or with a new
+	// secret or address
 	switch h, err := s.st.WebhookByID(ctx, j.hook.ID); {
-	case errors.Is(err, store.ErrNotFound) || (err == nil && !h.Enabled):
+	case errors.Is(err, store.ErrNotFound), err == nil && !h.Enabled:
 		return
 	case err == nil:
-		j.hook = *h
+		j.hook = h
 	}
-	if s.deliver(ctx, j) == nil || j.tries >= 2 {
+	if s.deliver(ctx, j) == nil || j.tries >= len(s.retryAfter) {
 		return
 	}
 	wait := s.retryAfter[j.tries]
 	j.tries++
-	time.AfterFunc(wait, func() {
-		select {
-		case s.queue <- j:
-		default:
-			s.dropped(j)
-		}
-	})
-}
-
-func (s *Service) dropped(j job) {
-	s.log.Warn("log.webhook_dropped", "url", host(j.hook.URL), "event", j.ev.Name)
+	s.q.later(j, wait)
 }
 
 func host(raw string) string {
@@ -323,7 +263,7 @@ func (s *Service) deliver(ctx context.Context, j job) error {
 // Test sends a "ping" event to one hook now and returns the result.
 func (s *Service) Test(ctx context.Context, h store.Webhook) store.WebhookDelivery {
 	ev := Event{ID: newID(), Name: "ping", Created: time.Now().UTC(), Data: map[string]string{"message": "IPTVOS webhook test"}}
-	_ = s.deliver(ctx, job{hook: h, ev: ev})
+	_ = s.deliver(ctx, job{hook: &h, ev: ev})
 	if list, err := s.st.WebhookDeliveries(ctx, h.ID); err == nil && len(list) > 0 {
 		return list[0]
 	}
@@ -350,7 +290,7 @@ func ValidURL(raw string) bool {
 // ---- expired lines ------------------------------------------------------------------------
 
 // RunExpiry emits line.expired for lines whose expiry passed (checked every
-// 5 minutes; the last scan time survives restarts).
+// 5 minutes; how far each hook got survives restarts, expiry.go).
 func (s *Service) RunExpiry(ctx context.Context) {
 	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
@@ -362,29 +302,6 @@ func (s *Service) RunExpiry(ctx context.Context) {
 		}
 		s.expiredRound(ctx)
 	}
-}
-
-// expiredRound sends line.expired for what expired since the last round.
-func (s *Service) expiredRound(ctx context.Context) {
-	last := time.Now().Add(-5 * time.Minute)
-	if v, _ := s.st.Setting(ctx, "webhooks_expired_scan", ""); v != "" {
-		if p, err := time.Parse(time.RFC3339, v); err == nil && time.Since(p) < 7*24*time.Hour {
-			last = p
-		}
-	}
-	now := time.Now().UTC().Truncate(time.Microsecond) // as exact as the database's times
-	list, err := s.st.ExpiredLinesSince(ctx, last, now)
-	if err != nil {
-		return
-	}
-	for i := range list {
-		u := &list[i]
-		s.Publish(ctx, "line.expired", u.OwnerID, LineData(u))
-	}
-	if n := len(list); n >= store.ExpiredBatch && list[n-1].ExpDate != nil { // more than one round takes: the next goes on here
-		now = list[n-1].ExpDate.UTC()
-	}
-	_ = s.st.SetSetting(ctx, "webhooks_expired_scan", now.Format(time.RFC3339Nano))
 }
 
 // LineData is the payload of line events (no password hashes).
