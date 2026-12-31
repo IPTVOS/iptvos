@@ -109,7 +109,7 @@ function EPGPanel({ xc, stream }: { xc: XC; stream: LiveStream }) {
       {next.length > 0 && (
         <ul className="space-y-1 border-t border-border pt-2">
           {next.map((e) => (
-            <li key={e.start_timestamp} className="flex gap-3 text-[13px]"><span className="w-12 shrink-0 text-muted tabular">{time(e.start_timestamp)}</span><span className="truncate text-text-2">{e.title}</span></li>
+            <li key={e.start_timestamp} className="flex gap-3 text-[13px]"><span className="w-16 shrink-0 text-muted tabular">{time(e.start_timestamp)}</span><span className="truncate text-text-2">{e.title}</span></li>
           ))}
         </ul>
       )}
@@ -229,7 +229,7 @@ export function LiveView({ xc, onReport, adultLock = false, pinSet = false, inte
 
       {/* player + EPG (top on mobile) */}
       <section className="order-first flex min-w-0 flex-col gap-3 p-3 lg:order-last lg:flex-1 lg:overflow-y-auto lg:p-4">
-        <Video ref={player} className="rounded-lg"
+        <Video ref={player} className="shrink-0 rounded-lg" tracks={null}
           src={catchup ?? (current ? { url: xc.liveURL(current.stream_id), live: true, title: clean(current.name), subtitle: cats.data?.find((c) => c.category_id === current.category_id)?.category_name } : null)} />
         {current && (
           <div className="rounded-lg border border-border bg-surface p-4">

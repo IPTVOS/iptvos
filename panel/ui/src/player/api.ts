@@ -63,9 +63,9 @@ export class XC {
     const r = await this.call<{ epg_listings: EPGEntry[] }>('get_simple_data_table', `&stream_id=${id}`);
     return (r.epg_listings ?? []).map((e) => ({ ...e, title: b64(e.title), description: b64(e.description) }));
   }
-  /** Catch-up URL for a past programme (start/stop in unix seconds). */
+  /** Catch-up of a past programme (start/stop in unix seconds) as HLS: browsers do not play MPEG-TS files. */
   timeshiftURL = (id: number, start: number, stop: number) =>
-    `${this.acc.server}/streaming/timeshift.php?${this.q()}&stream=${id}&start=${start}&duration=${Math.max(1, Math.ceil((stop - start) / 60))}`;
+    `${this.acc.server}/timeshift/${enc(this.acc.username)}/${enc(this.acc.password)}/${Math.max(1, Math.ceil((stop - start) / 60))}/${start}/${id}.m3u8`;
   async shortEPG(id: number, limit = 4): Promise<EPGEntry[]> {
     const r = await this.call<{ epg_listings: EPGEntry[] }>('get_short_epg', `&stream_id=${id}&limit=${limit}`);
     return (r.epg_listings ?? []).map((e) => ({ ...e, title: b64(e.title), description: b64(e.description) }));

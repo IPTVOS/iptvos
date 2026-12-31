@@ -42,6 +42,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
     const box = useRef<HTMLDivElement>(null);
     const video = useRef<HTMLVideoElement>(null);
     const hls = useRef<Hls | null>(null);
+    const live = useRef<{ steady(): void; failed(): void } | null>(null);
     const [state, setState] = useState<'idle' | 'loading' | 'playing' | 'error'>('idle');
     const [error, setError] = useState('');
     const [attempt, setAttempt] = useState(0);
@@ -87,7 +88,22 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       if (!v || !src) { setState('idle'); return; }
       if (!tracksReady) { setState('loading'); return; } // HLS or the file?
       let cancelled = false;
-      let retries = 0;
+      let retries = 0, recovered = 0;
+      // Live: reconnect a few times with back-off before giving up.
+      const reconnect = (message: string, refused = false) => {
+        if (retries < 4 && !refused) {
+          retries++;
+          setState('loading');
+          setTimeout(() => !cancelled && start(), 1500 * retries);
+          return;
+        }
+        setState('error');
+        setError(refused ? t('ui.err_forbidden') : message);
+      };
+      live.current = !src.live ? null : {
+        steady: () => { retries = 0; recovered = 0; },
+        failed: () => reconnect(t('ui.err_format')), // the browser's own HLS
+      };
       setState('loading');
       setError('');
       setSub(-1);
@@ -113,7 +129,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
             v.play().catch(() => { /* autoplay blocked */ });
             return;
           }
-          const h = new HlsCtor({ startPosition: at.current.pos > 0 ? at.current.pos : -1, backBufferLength: 30, manifestLoadingTimeOut: 30000 });
+          const h = new HlsCtor({ startPosition: at.current.pos, /* a running programme's catch-up too starts at its beginning */ backBufferLength: 30, manifestLoadingTimeOut: 30000 });
           hls.current = h;
           rate.current = trackBitrate(h, HlsCtor);
           const p = readPrefs();
@@ -148,16 +164,15 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
           rate.current = trackBitrate(h, HlsCtor);
           h.on(HlsCtor.Events.ERROR, (_, d) => {
             if (!d.fatal) return;
-            if (d.type === HlsCtor.ErrorTypes.MEDIA_ERROR) { h.recoverMediaError(); return; }
-            // Network trouble: reconnect a few times with back-off before giving up.
-            if (retries < 4 && d.response?.code !== 403 && d.response?.code !== 401) {
-              retries++;
-              setState('loading');
-              setTimeout(() => !cancelled && start(), 1500 * retries);
+            if (d.type === HlsCtor.ErrorTypes.MEDIA_ERROR) {
+              if (recovered++ < 2) { h.recoverMediaError(); return; }
+              h.destroy(); // a codec the browser does not have: recovering changes nothing
+              setState('error');
+              setError(t('ui.err_format'));
               return;
             }
-            setState('error');
-            setError(d.response?.code === 403 || d.response?.code === 401 ? t('ui.err_forbidden') : `${d.details}${d.response?.code ? ` (HTTP ${d.response.code})` : ''}`);
+            const code = d.response?.code;
+            reconnect(`${d.details}${code ? ` (HTTP ${code})` : ''}`, code === 401 || code === 403);
           });
           h.loadSource(src.url);
           h.attachMedia(v);
@@ -223,10 +238,19 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
         className={cn('group relative overflow-hidden bg-black', full ? 'h-screen w-screen' : 'aspect-video w-full', !ui && state === 'playing' && 'cursor-none', className)}>
         <video ref={video} className="size-full" muted={muted} playsInline controls={!!src && !src.live}
           onPlaying={() => setState('playing')}
-          onTimeUpdate={(e) => { if (e.currentTarget.currentTime > 0) at.current.pos = e.currentTarget.currentTime; }}
+          onTimeUpdate={(e) => {
+            if (e.currentTarget.currentTime <= 0) return;
+            if (e.currentTarget.currentTime - at.current.pos > 0.1) live.current?.steady();
+            at.current.pos = e.currentTarget.currentTime;
+          }}
           onWaiting={() => setState((s) => (s === 'playing' ? 'loading' : s))}
           onEnded={onEnded}
-          onError={() => { if (!src?.live && src && !hls.current && video.current?.getAttribute('src')) { setState('error'); setError(t('ui.err_format')); } }}
+          onError={() => {
+            if (!src || hls.current || !video.current?.getAttribute('src')) return;
+            if (live.current) { live.current.failed(); return; }
+            setState('error');
+            setError(t('ui.err_format'));
+          }}
           onDoubleClick={() => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen())} />
 
         {!src && (
