@@ -70,11 +70,13 @@ func TestImportUpdatesExisting(t *testing.T) {
 		t.Fatalf("as backups: %d %s", code, body)
 	}
 	expect("one with a backup", one, state{"http://old.example/live/u/p/1.ts", "my.one", 7, []int32{a, b}, 1})
+	// the backup that becomes the main source leaves the backups, another one stays
+	exec(`INSERT INTO stream_sources (stream_id, sort_order, source_url) VALUES ($1, 1, 'http://spare.example/1.ts')`, one)
 	if code, body := run(map[string]any{}, "update"); code != 200 {
 		t.Fatalf("a plain update: %d %s", code, body)
 	}
 	expect("one keeps its settings", one, state{"http://new.example/live/u/p/1.ts", "my.one", 7, []int32{a, b}, 1})
-	expect("two's empty EPG id is filled", two, state{"http://new.example/live/u/p/2.ts", "list.two", 0, nil, 1})
+	expect("two's empty EPG id is filled", two, state{"http://new.example/live/u/p/2.ts", "list.two", 0, nil, 0})
 
 	if code, _ := run(map[string]any{"update_servers": true}, "update"); code != 400 {
 		t.Errorf("servers to set, none named: %d", code)

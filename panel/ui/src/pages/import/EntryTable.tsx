@@ -159,7 +159,7 @@ export function EntryTable({ group, plan, live, onPlan, groupCategory, categorie
         {dups > 0 && (
           <label className="flex items-center gap-2 sm:ml-auto">
             <span>{t('admin.import_duplicates')}:</span>
-            <Select value={plan.duplicates} onChange={(e) => setDuplicates(e.target.value as ImportAction | '')} className="w-64!">
+            <Select value={plan.duplicates} onChange={(e) => setDuplicates(e.target.value as ImportAction | '')} className="w-56! sm:w-64!">
               <option value="">{t('admin.import_dup_default')}</option>
               <option value="skip">{t('admin.import_dup_skip_all')}</option>
               <option value="update">{t('admin.import_dup_update_all')}</option>
