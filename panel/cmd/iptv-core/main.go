@@ -162,7 +162,12 @@ func run() error {
 	if err := modules.AddLocales(bundle); err != nil { // the paid modules' own texts (m.<key>.…)
 		return err
 	}
-	base := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	base := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel, ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+		if a.Key == "error" && a.Value.Kind() == slog.KindString { // a source's address carries its login
+			a.Value = slog.StringValue(secure.MaskURLs(a.Value.String()))
+		}
+		return a
+	}}))
 	log := i18n.NewLogger(bundle, "", base) // logs follow the default language
 	log.Info("log.starting", "version", version)
 
@@ -465,6 +470,7 @@ func run() error {
 	// Domains of the installation (panel, customer area, shop, login DNS, delivery).
 	doms := domains.New(st, cfg.PublicURL)
 	doms.SetNotifier(alerts)
+	bill.SetLoginURL(doms.LoginURL)
 	doms.SetNetwork(orig.IsCloudflare, orig.MainIPs)
 	records := dns.New(st, doms, box, cfg.CloudflareAPI, cfg.PublicURL) // Cloudflare
 	records.SetUses(uses)

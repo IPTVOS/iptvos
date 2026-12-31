@@ -317,11 +317,11 @@ func dateStr(it *store.VODItem) string {
 
 func durationStr(min int) string { return fmt.Sprintf("%02d:%02d:00", min/60, min%60) }
 
-func backdrops(it *store.VODItem) []string {
+func backdrops(base string, it *store.VODItem) []string {
 	if it.Backdrop == "" {
 		return []string{}
 	}
-	return []string{it.Backdrop}
+	return []string{logo(base, it.Backdrop)}
 }
 
 // ---- movies ----------------------------------------------------------------------
@@ -433,7 +433,7 @@ func (h *Handler) libraryVODInfo(w http.ResponseWriter, r *http.Request, u *stor
 			"tmdb_id": tmdbStr(it), "name": it.Title, "o_name": it.OriginalTitle, "cover_big": poster, "movie_image": poster,
 			"releasedate": dateStr(it), "youtube_trailer": it.Trailer, "director": it.Director, "actors": it.Actors, "cast": it.Actors,
 			"description": it.Overview, "plot": it.Overview, "age": "", "country": "", "genre": strings.Join(it.Genres, ", "),
-			"backdrop_path": backdrops(it), "duration_secs": it.Runtime * 60, "duration": durationStr(it.Runtime),
+			"backdrop_path": backdrops(panelBase(r), it), "duration_secs": it.Runtime * 60, "duration": durationStr(it.Runtime),
 			"rating": ratingStr(it.Rating), "year": yearStr(it),
 		},
 		"movie_data": map[string]any{
@@ -455,7 +455,7 @@ func (h *Handler) seriesEntry(base string, num int, v libraryView, it *store.VOD
 		"num": num, "name": displayName(it), "title": it.Title, "year": yearStr(it), "series_id": it.ID, "cover": logo(base, it.Poster),
 		"plot": it.Overview, "cast": it.Actors, "director": it.Director, "genre": strings.Join(it.Genres, ", "),
 		"releaseDate": dateStr(it), "release_date": dateStr(it), "last_modified": strconv.FormatInt(it.ContentAt.Unix(), 10),
-		"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10, "backdrop_path": backdrops(it),
+		"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10, "backdrop_path": backdrops(base, it),
 		"youtube_trailer": it.Trailer, "episode_run_time": strconv.Itoa(it.Runtime),
 		"category_id": strconv.Itoa(cat), "category_ids": v.itemCats(it), "tmdb": tmdbStr(it),
 		"is_adult": adultFlag(v.adult(it)),

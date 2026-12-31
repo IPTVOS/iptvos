@@ -20,6 +20,10 @@ func TestRewardsInBaseCurrency(t *testing.T) {
 		_ = e.s.st.SaveRewardConfig(e.ctx, store.RewardConfig{})
 		e.exec(`UPDATE billing_config SET fx = '{}' WHERE id = 1`)
 	})
+	// shown in it too, whatever the storefront sells in
+	if rw := e.s.RewardsOf(e.ctx, e.c); rw.Currency != "EUR" {
+		t.Errorf("the balance is shown in %q", rw.Currency)
+	}
 	friend, err := e.s.st.CreateCustomer(e.ctx, "friend@example.test", "", "x", "en", true, "198.51.100.10")
 	if err != nil {
 		t.Fatal(err)

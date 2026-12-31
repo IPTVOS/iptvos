@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -108,7 +109,7 @@ func (h *Handler) shopInfo(w http.ResponseWriter, r *http.Request) {
 			out["stats"] = c
 		}
 		if off.Restream {
-			out["restream"] = map[string]any{"packages": h.restreamPackages(r), "max_months": billing.MaxRestreamMonths}
+			out["restream"] = map[string]any{"packages": h.restreamPackages(r.Context(), f), "max_months": billing.MaxRestreamMonths}
 		}
 	}
 	httpx.JSON(w, http.StatusOK, out)
@@ -279,7 +280,7 @@ func (h *Handler) shopCategories(r *http.Request, lineShop, restream bool) []sho
 		}
 	}
 	if restream {
-		if list, err := h.restreamIn(r); err == nil {
+		if list, err := h.restreamIn(r.Context(), storefront.From(r.Context())); err == nil {
 			for _, p := range list {
 				place(p.ShopCategoryID, shopPlan{ID: p.ID, Kind: "restream", Name: p.Translations.Text(lang, "name", p.Name), MaxConnections: p.MaxConnections,
 					PriceCents: p.PriceCents, Featured: p.Featured, Features: lines(p.Translations.Text(lang, "features", p.Features)), Channels: count(p.BouquetIDs),
@@ -386,7 +387,8 @@ func (h *Handler) resellerOffer(r *http.Request) map[string]any {
 			}
 		}
 	}
-	return map[string]any{"packs": packs, "credits": credits}
+	// charged in the operator's base currency, whatever the storefront sells in
+	return map[string]any{"packs": packs, "credits": credits, "currency": h.bill.Currencies(ctx).Base}
 }
 
 // shopRef tells a visitor with an invitation link what the invite brings.
@@ -418,12 +420,12 @@ func (h *Handler) packagesIn(r *http.Request) ([]store.Package, error) {
 	return h.bill.PackagesIn(r.Context(), storefront.From(r.Context()))
 }
 
-// restreamIn are the restream packages of the request's storefront.
-func (h *Handler) restreamIn(r *http.Request) ([]store.RestreamPackage, error) {
+// restreamIn are the restream packages of a storefront.
+func (h *Handler) restreamIn(ctx context.Context, f *store.Storefront) ([]store.RestreamPackage, error) {
 	if h.bill == nil {
-		return h.st.ListRestreamPackages(r.Context(), true)
+		return h.st.ListRestreamPackages(ctx, true)
 	}
-	return h.bill.RestreamPackagesIn(r.Context(), storefront.From(r.Context()))
+	return h.bill.RestreamPackagesIn(ctx, f)
 }
 
 // storefrontView is what the shop page knows of its storefront: the name

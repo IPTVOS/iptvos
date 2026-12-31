@@ -272,3 +272,42 @@ func TestReleaseChannel(t *testing.T) {
 		t.Fatalf("nightly: %v", err)
 	}
 }
+
+// TestDoctor: what the panel's part of iptvos doctor marks FAIL also ends the
+// command with an error, so the host's part does not say that all is well.
+func TestDoctor(t *testing.T) {
+	for _, tc := range []struct {
+		name, health, incidents string
+		wants                   []string
+		fails                   bool
+	}{
+		{"nothing", `{"servers":[],"issues":[]}`, `{"stats":{"open":0,"critical":0}}`, []string{"ok   no problems", "ok   no open incidents"}, false},
+		{"warnings only", `{"servers":[{"name":"Main","issues":[{"level":"warning","key":"admin.issue_cpu","server":"Main"}]}],"issues":[]}`, `{"stats":{"open":1,"critical":0}}`,
+			[]string{"warn Main: cpu", "warn 1 open incident"}, false},
+		{"a critical problem", `{"servers":[{"name":"Main","issues":[{"level":"critical","key":"admin.issue_disk","server":"Main"}]}],"issues":[]}`, `{"stats":{"open":0,"critical":0}}`,
+			[]string{"FAIL Main: disk"}, true},
+		{"a critical incident", `{"servers":[],"issues":[]}`, `{"stats":{"open":2,"critical":1}}`, []string{"FAIL 2 open incident"}, true},
+		{"incidents not readable", `{"servers":[],"issues":[]}`, "", []string{"FAIL the open incidents"}, true},
+	} {
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /api/admin/health", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, tc.health) })
+		mux.HandleFunc("GET /api/admin/ops-incidents", func(w http.ResponseWriter, _ *http.Request) {
+			if tc.incidents == "" {
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+			_, _ = io.WriteString(w, tc.incidents)
+		})
+		srv := httptest.NewServer(mux)
+		out := &bytes.Buffer{}
+		err := run(t, &Ctl{Base: srv.URL, Token: "test-token", Out: out, Client: srv.Client(), Now: time.Now, Loc: time.UTC}, "doctor")
+		srv.Close()
+		if (err != nil) != tc.fails {
+			t.Errorf("%s: error %v, wanted one: %v", tc.name, err, tc.fails)
+		}
+		for _, w := range tc.wants {
+			if !strings.Contains(out.String(), w) {
+				t.Errorf("%s: no %q in:\n%s", tc.name, w, out.String())
+			}
+		}
+	}
+}

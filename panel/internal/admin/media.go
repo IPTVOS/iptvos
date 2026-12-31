@@ -15,6 +15,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/logos"
 	"github.com/IPTVOS/iptvos/panel/internal/names"
+	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -190,6 +191,9 @@ func (h *Handler) listEPGSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range list {
+		if !canSeeSources(r) { // the address often carries the provider login
+			list[i].URL = secure.MaskURLs(list[i].URL)
+		}
 		if list[i].LastError != "" { // shown in the status column: in the admin's language
 			list[i].LastError = h.epgReason(r, list[i].LastError)
 		}

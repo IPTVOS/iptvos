@@ -376,6 +376,15 @@ func lockedLogin(in credentials, locked func(username string) bool) bool {
 	return in.MAC == "" && name != "" && locked(name)
 }
 
+// lineLogin is the name a failed line login counts under: the one lockedLogin
+// asks for, or the box (as its portal counts it).
+func lineLogin(in credentials) string {
+	if in.MAC != "" {
+		return "mac:" + xtream.NormalizeMAC(in.MAC)
+	}
+	return strings.TrimSpace(in.Username)
+}
+
 func (h *Handler) accountLogin(w http.ResponseWriter, r *http.Request) {
 	if !h.gate(w, r) {
 		return
@@ -403,11 +412,7 @@ func (h *Handler) accountLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u == nil {
-		who := in.Username
-		if in.MAC != "" {
-			who = "mac:" + in.MAC
-		}
-		h.denied(w, r, who)
+		h.denied(w, r, lineLogin(in))
 		return
 	}
 	if url, closed := h.loginClosed(r.Context(), u); closed { // the line's storefront closed it
@@ -590,7 +595,7 @@ func (h *Handler) accountAddLine(w http.ResponseWriter, r *http.Request, s *sess
 		return
 	}
 	if u == nil {
-		h.denied(w, r, "add:"+in.Username+in.MAC)
+		h.denied(w, r, lineLogin(in))
 		return
 	}
 	if err := h.st.SetLineCustomer(r.Context(), u.ID, &s.Customer.ID); err != nil {
@@ -625,6 +630,8 @@ func (h *Handler) accountMe(w http.ResponseWriter, r *http.Request, _ *session, 
 	off := h.offer(ctx)
 	if h.bill != nil {
 		off = h.bill.OfferForLine(ctx, u) // a reseller's line: its reseller's storefront
+		// how its renewal is paid; the reward balance is the operator's
+		out["pay"] = map[string]bool{"pay11": off.Pay11, "manual": off.Manual, "coupons": off.CouponsActive && u.Kind != "restream", "rewards": u.OwnerID == nil}
 	}
 	for k, v := range map[string]any{
 		"created_at": u.CreatedAt, "active_connections": h.auth.ActiveConnections(ctx, u.ID),
@@ -759,9 +766,9 @@ type shopPackageView struct {
 }
 
 // restreamPackages are the restream packages on sale (price per month).
-func (h *Handler) restreamPackages(r *http.Request) []shopPackageView {
+func (h *Handler) restreamPackages(ctx context.Context, f *store.Storefront) []shopPackageView {
 	out := []shopPackageView{}
-	list, err := h.restreamIn(r)
+	list, err := h.restreamIn(ctx, f)
 	if err != nil {
 		return out
 	}
@@ -819,12 +826,11 @@ func (h *Handler) shopPackages(r *http.Request) []shopPackageView {
 func (h *Handler) accountPackages(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {
 	if u.Kind == "restream" {
 		// Restream lines renew with a restream package, 1-6 months.
-		off := h.offer(r.Context())
-		if !off.Restream || !billing.CanRenew(u) || h.bill == nil || !h.bill.CanRenewLine(r.Context(), u) {
+		if h.bill == nil || !h.bill.OfferForLine(r.Context(), u).Restream || !h.bill.CanRenewLine(r.Context(), u) {
 			httpx.JSON(w, http.StatusOK, []shopPackageView{})
 			return
 		}
-		httpx.JSON(w, http.StatusOK, h.restreamPackages(r))
+		httpx.JSON(w, http.StatusOK, h.restreamPackages(r.Context(), h.bill.FrontOfLine(r.Context(), u)))
 		return
 	}
 	if h.bill == nil || !h.bill.OfferForLine(r.Context(), u).RenewEnabled || !h.canRenew(r.Context(), u) {

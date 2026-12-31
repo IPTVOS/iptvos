@@ -2,6 +2,7 @@ package billing
 
 import (
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -101,5 +102,34 @@ func TestPlanSellerSellsFree(t *testing.T) {
 	}
 	if e.confirm(o); left() != 980 {
 		t.Errorf("%d tenths of a credit left, want 980", left())
+	}
+}
+
+// TestSellerShortPeriod: a period shorter than the package's own term needs
+// the credits of that period, not of the whole term.
+func TestSellerShortPeriod(t *testing.T) {
+	e := newSales(t)
+	seller := e.reseller()
+	year := e.pkg("Year", 360, 1, 12000, 0)
+	e.exec(`UPDATE packages SET credits = 120 WHERE id = $1`, year)
+	e.exec(`UPDATE admins SET credits = 50 WHERE id = $1`, seller) // 5 credits; the year costs 12, a month 1
+	if err := e.s.st.SaveSellerBillingConfig(e.ctx, seller, &store.BillingConfig{Currency: "EUR", ManualEnabled: true, SellerShop: true}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := e.s.st.CreateStorefront(e.ctx, &store.Storefront{Slug: "short" + randomString(8, userChars), Name: "Shop", OwnerID: &seller, ThemeID: "clean",
+		DefaultLang: "en", Langs: []string{"en"}, Currency: "EUR"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Status, f.Periods.Line = "published", store.SFPeriods{strconv.Itoa(year): {"1": {}, "12": {}}}
+	ctx := storefront.With(e.ctx, f)
+	buy := func(months int) (*store.Order, error) {
+		return e.s.ShopOrder(ctx, e.c, CheckoutRequest{Kind: "line", PackageID: year, Months: months}, Pay{Method: "manual"}, "https://shop.example.test", "198.51.100.9")
+	}
+	if o, err := buy(1); err != nil || o.Credits != 10 {
+		t.Errorf("a month: %+v, %v", o, err)
+	}
+	if _, err := buy(12); !errors.Is(err, ErrNotOffered) {
+		t.Errorf("the year: %v", err)
 	}
 }

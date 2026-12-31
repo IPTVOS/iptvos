@@ -86,6 +86,7 @@ run "a missing backup is refused" 1 "cannot read the backup" "$allow" -- --dry-r
 run "a non-root user is refused" 1 "run as root" "$allow" --user 1000 -- --dry-run
 run "no systemd is refused without the test switch" 1 "systemd is not running" -e IPTVOS_TEST_ALLOW=ram,disk -- --dry-run
 run "the test switch does nothing without --dry-run" 1 "systemd is not running" "$allow" -- --version 2.0.0
+run "a bad e-mail is refused" 1 "invalid e-mail: you@example.com," "$allow" -- --dry-run --domain panel.example.com --email you@example.com,
 run "a bad channel is refused" 1 "stable, beta or dev" -- --channel nightly --dry-run
 run "a bad version is refused" 1 "a version like" -- --version 2.0 --dry-run
 # the release token while the repository is private: from a file, kept root-only, never printed

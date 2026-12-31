@@ -3,7 +3,7 @@
 // the client: a reset requested with "Host: attacker.example" must not send
 // the victim a link to the attacker. So without PUBLIC_URL a host is used only
 // when the panel knows it (its domains, resellers' domains, localhost);
-// otherwise the panel address learned from the team's own sign-ins.
+// otherwise the panel address learned from the owner's own sign-ins.
 package linkbase
 
 import (
@@ -28,7 +28,7 @@ func Base(r *http.Request, publicURL, learned string, known func(host string) bo
 	return learned
 }
 
-// Learn returns the address to remember from a sign-in of the team ("" =
+// Learn returns the address to remember from a sign-in of the owner ("" =
 // nothing to remember: PUBLIC_URL is set, or the panel was opened locally).
 func Learn(r *http.Request, publicURL string) string {
 	if publicURL != "" || r.Host == "" || Loopback(hostOnly(r.Host)) {

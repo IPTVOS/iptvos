@@ -91,7 +91,7 @@ export function ResellerHero({ shop }: { shop?: ShopInfo }) {
           <p className="shop-rise mt-5 max-w-xl text-base text-white/75 [animation-delay:160ms] sm:text-lg">{t('account.rs_hero_sub')}</p>
           {perCredit > 0 && (
             <p className="shop-rise mt-5 text-sm text-white/70 [animation-delay:200ms]">
-              <span className="text-2xl font-bold text-white">{t('account.rs_from_credit', { price: fmtMoney(perCredit, shop?.currency ?? 'EUR', lang) })}</span>
+              <span className="text-2xl font-bold text-white">{t('account.rs_from_credit', { price: fmtMoney(perCredit, shop?.reseller?.currency ?? 'EUR', lang) })}</span>
             </p>
           )}
           {shop?.reseller && (

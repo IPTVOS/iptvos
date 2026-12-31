@@ -2791,7 +2791,7 @@
   "error.link_expired": "Ce lien ne fonctionne plus (la ligne a été modifiée). Rechargez la playlist.",
   "error.link_reload": "Ce lien a expiré ou appartient à une autre connexion. Rechargez la playlist.",
   "error.link_invalid": "Ce n’est pas un lien de flux valide.",
-  "log.sources_replaced": "URL sources remplacées : \"{find}\" → \"{replace}\" dans {streams} flux et {backups} sources de secours",
+  "log.sources_replaced": "URL sources remplacées dans {streams} flux et {backups} sources de secours",
   "admin.set_playlist_links": "Liens de flux dans les playlists",
   "admin.playlist_links_play": "Chiffrés (recommandé)",
   "admin.playlist_links_legacy": "Anciens (nom d’utilisateur/mot de passe dans le lien)",

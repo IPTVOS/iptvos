@@ -2791,7 +2791,7 @@
   "error.link_expired": "Dieser Link funktioniert nicht mehr (die Line wurde geändert). Bitte die Playlist neu laden.",
   "error.link_reload": "Dieser Link ist abgelaufen oder gehört zu einem anderen Anschluss. Lade die Playlist neu.",
   "error.link_invalid": "Dies ist kein gültiger Stream-Link.",
-  "log.sources_replaced": "Quell-URLs ersetzt: \"{find}\" → \"{replace}\" in {streams} Streams und {backups} Backup-Quellen",
+  "log.sources_replaced": "Quell-URLs in {streams} Streams und {backups} Backup-Quellen ersetzt",
   "admin.set_playlist_links": "Stream-Links in Playlists",
   "admin.playlist_links_play": "Verschlüsselt (empfohlen)",
   "admin.playlist_links_legacy": "Legacy (Benutzername/Passwort im Link)",

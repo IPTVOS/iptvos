@@ -286,7 +286,10 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 
 	if s.secondFactor(r, a) { // the app's code or a passkey follows
 		token := secure.RandomToken(24)
-		if err := s.c.KVSet(ctx, "mfa:"+secure.HashToken(token), strconv.FormatInt(a.ID, 10), mfaTTL); err != nil {
+		if err := s.c.KVSet(ctx, "mfa:"+secure.HashToken(token), strconv.FormatInt(a.ID, 10), mfaTTL); err == nil {
+			err = s.c.SetAdd(ctx, mfaIndex(a.ID), "mfa:"+secure.HashToken(token), mfaTTL)
+		}
+		if err != nil {
 			s.internal(w, r, err)
 			return
 		}

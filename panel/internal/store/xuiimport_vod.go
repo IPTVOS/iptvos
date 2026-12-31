@@ -36,8 +36,9 @@ func (w *xuiWriter) titles(ctx context.Context, sec, mapKind string, libXID int6
 	var todo []RemoteTitle
 	var todoIdx []int // index in list
 	for i, t := range list {
-		_, mapped := w.local(mapKind, t.XUIID)
+		item, mapped := w.local(mapKind, t.XUIID)
 		rt := t.Title
+		rt.Item = item // where it is now, also when it was moved to another library
 		rt.Key = "xui:" + kind + ":" + strconv.FormatInt(t.XUIID, 10)
 		if kind == "movie" {
 			if mapped {

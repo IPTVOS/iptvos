@@ -26,16 +26,21 @@ func (s *Store) CustomerNewsToken(ctx context.Context, id int64) (string, error)
 	return tok, mapErr(err)
 }
 
-// UnsubscribeNews: the link of a newsletter; false for an unknown token.
-func (s *Store) UnsubscribeNews(ctx context.Context, token string) (bool, error) {
+// UnsubscribeNews: the link of a newsletter; known is false for an unknown
+// token, changed when the customer was still subscribed.
+func (s *Store) UnsubscribeNews(ctx context.Context, token string) (known, changed bool, err error) {
 	if token == "" {
-		return false, nil
+		return false, false, nil
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE customers SET news_ok = false, news_changed_at = now() WHERE news_token = $1`, token)
+	tag, err := s.pool.Exec(ctx, `UPDATE customers SET news_ok = false, news_changed_at = now() WHERE news_token = $1 AND news_ok`, token)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
-	return tag.RowsAffected() > 0, nil
+	if tag.RowsAffected() > 0 {
+		return true, true, nil
+	}
+	err = s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE news_token = $1)`, token).Scan(&known)
+	return known, false, err
 }
 
 // newsAudience: who a newsletter may go to – agreed, a confirmed address,
@@ -65,8 +70,10 @@ var NewsAudiences = map[string]string{
 	"all":     ``,
 	"active":  ` AND ` + activeLine,
 	"expired": ` AND EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id AND NOT u.is_trial) AND NOT ` + activeLine,
-	"trial":   ` AND EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id AND u.is_trial) AND NOT ` + activeLine,
-	"none":    ` AND NOT EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id)`,
+	"trial": ` AND EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id AND u.is_trial)
+		AND NOT EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id AND NOT u.is_trial)
+		AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.status = 'paid')`,
+	"none": ` AND NOT EXISTS (SELECT 1 FROM users u WHERE u.customer_id = c.id)`,
 }
 
 // NewsAudience counts the customers of an audience in lang ("" = all) a newsletter would reach.

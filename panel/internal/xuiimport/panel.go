@@ -461,14 +461,7 @@ func (r rec) strs(col string) []string { return strList(r.v(col).S) }
 
 // intList reads a JSON list of ids ([1,2], ["1","2"]); anything else: none.
 func intList(s string) []int {
-	s = strings.TrimSpace(s)
-	if s == "" || s == "[]" {
-		return nil
-	}
-	var raw []json.RawMessage
-	if err := json.Unmarshal([]byte(s), &raw); err != nil {
-		return nil
-	}
+	raw, _ := jsonList(s)
 	out := make([]int, 0, len(raw))
 	for _, m := range raw {
 		var n int
@@ -492,20 +485,53 @@ func strList(s string) []string {
 	if s == "" || s == "[]" {
 		return nil
 	}
-	var list []string
-	if err := json.Unmarshal([]byte(s), &list); err != nil {
+	raw, ok := jsonList(s)
+	if !ok {
 		if strings.HasPrefix(s, "[") {
 			return nil
 		}
 		return []string{s}
 	}
-	out := list[:0]
-	for _, x := range list {
-		if x = strings.TrimSpace(x); x != "" {
-			out = append(out, x)
+	out := make([]string, 0, len(raw))
+	for _, m := range raw {
+		var x string
+		if json.Unmarshal(m, &x) == nil {
+			if x = strings.TrimSpace(x); x != "" {
+				out = append(out, x)
+			}
 		}
 	}
 	return out
+}
+
+// jsonList reads a JSON list. PHP writes one with gaps in its positions (an
+// entry was removed) as an object with the positions as keys: the same list,
+// in the order it is written.
+func jsonList(s string) ([]json.RawMessage, bool) {
+	var list []json.RawMessage
+	if json.Unmarshal([]byte(s), &list) == nil {
+		return list, true
+	}
+	d := json.NewDecoder(strings.NewReader(s))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return nil, false
+	}
+	for d.More() {
+		k, err := d.Token()
+		if err != nil {
+			return nil, false
+		}
+		if key, _ := k.(string); key == "" || strings.Trim(key, "0123456789") != "" {
+			return nil, false
+		}
+		var m json.RawMessage
+		if d.Decode(&m) != nil {
+			return nil, false
+		}
+		list = append(list, m)
+	}
+	_, err := d.Token()
+	return list, err == nil
 }
 
 func (p *Panel) add(table string, r rec) error {

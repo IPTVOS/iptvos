@@ -256,9 +256,11 @@ func (s *Service) TrialPackages(ctx context.Context, f *store.Storefront) []*sto
 
 // sellerPrice is what a line of pkg costs a reseller selling it in its
 // storefront: its price (K-245), nothing on an unlimited plan. ok is false
-// when it may not sell the package (its permissions), is disabled, has too
-// few credits, or its plan is not paid or – with adding: the line would count
-// anew – full, as in the panel. The buyer learns no more than "not available".
+// when it may not sell the package (its permissions), is disabled, or its plan
+// is not paid or – with adding: the line would count anew – full, as in the
+// panel. Whether it has the credits is the caller's to check: a period may
+// cost less than the package's own term. The buyer learns no more than "not
+// available".
 func (s *Service) sellerPrice(ctx context.Context, seller int64, pkg *store.Package, adding bool) (credit.Amount, bool) {
 	a, err := s.st.AdminByID(ctx, seller)
 	if err != nil || a.Disabled {
@@ -272,7 +274,7 @@ func (s *Service) sellerPrice(ctx context.Context, seller int64, pkg *store.Pack
 		return 0, err == nil
 	}
 	credits, err := s.st.PriceFor(ctx, seller, pkg)
-	return credits, err == nil && a.Credits >= credits
+	return credits, err == nil
 }
 
 // ShopOptionsIn are the shop options of a storefront (the default one: Shop
@@ -604,10 +606,17 @@ func (s *Service) recoverCheckouts(ctx context.Context) {
 	if s.mail == nil || !s.mail.Enabled() {
 		return
 	}
-	list, err := s.st.OrdersToRecover(ctx, time.Now().Add(-72*time.Hour), time.Now().Add(-time.Hour))
-	if err != nil {
-		return
+	for after := int64(0); ; { // all of them: those of a shop that sends none stay in the list
+		list, err := s.st.OrdersToRecover(ctx, time.Now().Add(-72*time.Hour), time.Now().Add(-time.Hour), after)
+		if err != nil || len(list) == 0 {
+			return
+		}
+		s.recoverOrders(ctx, list)
+		after = list[len(list)-1].ID
 	}
+}
+
+func (s *Service) recoverOrders(ctx context.Context, list []store.Order) {
 	for _, ord := range list {
 		var f *store.Storefront
 		if ord.StorefrontID != nil && s.fronts != nil {
@@ -624,31 +633,38 @@ func (s *Service) recoverCheckouts(ctx context.Context) {
 		if !o.Recovery.Enabled || time.Since(ord.CreatedAt) < time.Duration(hours)*time.Hour {
 			continue
 		}
-		lang := s.b.Default()
+		lang, customer := s.b.Default(), ""
 		if ord.CustomerID != nil {
 			if c, err := s.st.CustomerByID(ctx, *ord.CustomerID); err == nil {
-				lang = s.b.Resolve(c.Lang, "", "")
+				lang, customer = s.b.Resolve(c.Lang, "", ""), c.Name
 			}
+		}
+		to, scope := ord.Email, "shop"
+		if to == "" {
+			to = ord.CustomerEmail
+		}
+		if ord.Kind == "renew" {
+			scope = "renew"
 		}
 		t := func(k string, args ...string) string { return s.b.T(lang, k, args...) }
 		name, site := s.frontBrand(ctx, ord.StorefrontID)
 		if site == "" {
-			site = s.publicURL
+			site = s.webURL()
 		}
 		link := site + "/shop/order/" + ord.Ref
 		if ord.Kind == "renew" {
 			link = site + "/account?order=" + ord.Ref
 		}
 		amount := FormatAmount(ord.AmountCents) + " " + ord.Currency
-		vals := s.withBrand(ctx, ord.StorefrontID, map[string]string{"order.what": ord.Description, "order.amount": amount, "link": link})
+		vals := s.withBrand(ctx, ord.StorefrontID, map[string]string{"order.what": ord.Description, "order.amount": amount, "link": link, "customer.name": customer, "customer.email": to})
 		coupon := ""
-		if o.Recovery.Coupon != "" {
-			if c, _, err := s.couponFor(ctx, o.Recovery.Coupon, "shop", ord.AmountCents+ord.DiscountCents, &ord); err == nil && c != nil {
+		if o.Recovery.Coupon != "" && ord.RestreamPackageID == nil { // coupons are for line packages
+			if c, _, err := s.couponFor(ctx, o.Recovery.Coupon, scope, ord.AmountCents+ord.DiscountCents, &ord); err == nil && c != nil {
 				coupon = o.Recovery.Coupon
 				vals["coupon"] = coupon
 			}
 		}
-		if done, err := s.sendTemplate(ctx, "recover", lang, ord.Email, vals); done {
+		if done, err := s.sendTemplate(ctx, "recover", lang, to, vals); done {
 			if err != nil {
 				s.log.Warn("log.billing_mail_failed", "order", ord.Ref[:8], "error", err.Error())
 				continue
@@ -661,7 +677,7 @@ func (s *Service) recoverCheckouts(ctx context.Context) {
 		if coupon != "" {
 			b.WriteString("\n" + t("mail.recover_coupon", "code", coupon) + "\n")
 		}
-		if err := s.mail.Send(ctx, mailer.Message{Category: "recovery", To: ord.Email, Subject: t("mail.recover_subject", "name", name), Text: b.String(), FromName: name}); err != nil {
+		if err := s.mail.Send(ctx, mailer.Message{Category: "recovery", To: to, Subject: t("mail.recover_subject", "name", name), Text: b.String(), FromName: name}); err != nil {
 			s.log.Warn("log.billing_mail_failed", "order", ord.Ref[:8], "error", err.Error())
 			continue
 		}

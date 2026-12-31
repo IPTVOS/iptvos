@@ -104,6 +104,7 @@ type ReminderLine struct {
 	UserID   int64
 	Username string
 	ExpDate  time.Time
+	Name     string // the customer's
 	Email    string
 	Lang     string
 }
@@ -112,7 +113,7 @@ type ReminderLine struct {
 // and were not reminded for this expiry date yet.
 func (s *Store) LinesToRemind(ctx context.Context, days int) ([]ReminderLine, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT u.id, u.username, u.exp_date, c.email, c.lang
+		SELECT u.id, u.username, u.exp_date, c.name, c.email, c.lang
 		FROM users u JOIN customers c ON c.id = u.customer_id
 		WHERE u.owner_id IS NULL AND u.status = 'active' AND c.status = 'active' AND c.email_verified
 		  AND u.exp_date > now() AND u.exp_date < now() + make_interval(days => $1)
@@ -125,7 +126,7 @@ func (s *Store) LinesToRemind(ctx context.Context, days int) ([]ReminderLine, er
 	var out []ReminderLine
 	for rows.Next() {
 		var l ReminderLine
-		if err := rows.Scan(&l.UserID, &l.Username, &l.ExpDate, &l.Email, &l.Lang); err != nil {
+		if err := rows.Scan(&l.UserID, &l.Username, &l.ExpDate, &l.Name, &l.Email, &l.Lang); err != nil {
 			return nil, err
 		}
 		out = append(out, l)

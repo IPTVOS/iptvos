@@ -203,6 +203,9 @@ func (s *Store) AccountPlans(ctx context.Context) ([]AccountPlan, error) {
 		ids = append(ids, id)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	out := []AccountPlan{}
 	for _, id := range ids {
 		ap, err := s.PlanFor(ctx, id)

@@ -58,26 +58,39 @@ func (s *Service) mailLine(ctx context.Context, o *store.Order, u *store.User) {
 	if s.mail == nil || !s.mail.Enabled() {
 		return
 	}
-	// A reseller's line is reached under the reseller's address; the mail of a
-	// storefront carries its name and points to its own customer area.
-	base := s.publicURL
+	// A reseller's line is reached under the reseller's address, else under
+	// the operator's login domain, else the panel's address, as in the customer
+	// area; the mail of a storefront carries its name and points to its own
+	// customer area.
+	base, account := "", ""
 	if u.OwnerID != nil {
-		if dns, err := s.st.EffectiveDNS(ctx, *u.OwnerID); err == nil && dns != "" {
+		if dns, err := s.st.EffectiveDNS(ctx, *u.OwnerID); err == nil {
 			base = strings.TrimRight(dns, "/")
+		}
+	}
+	if base == "" {
+		base, account = s.webURL(), s.webURL()+"/account"
+		if s.loginURL != nil {
+			if l := s.loginURL(); l != "" {
+				base = l
+			}
 		}
 	}
 	a, err := s.Access(ctx, u, base)
 	if err != nil {
 		return
 	}
+	if account != "" {
+		a.Account = account
+	}
 	name, site := s.frontBrand(ctx, o.StorefrontID)
 	if site != "" {
 		a.Account = site + "/account"
 	}
-	lang := s.b.Default()
+	lang, customer := s.b.Default(), ""
 	if o.CustomerID != nil {
 		if c, err := s.st.CustomerByID(ctx, *o.CustomerID); err == nil {
-			lang = s.b.Resolve(c.Lang, "", "")
+			lang, customer = s.b.Resolve(c.Lang, "", ""), c.Name
 		}
 	}
 	t := func(k string, args ...string) string { return s.b.T(lang, k, args...) }
@@ -91,7 +104,7 @@ func (s *Service) mailLine(ctx context.Context, o *store.Order, u *store.User) {
 		acc.WriteString(t("mail.line_xtream", "server", a.Server, "username", a.Username, "password", a.Password) + "\n\n")
 		acc.WriteString(t("mail.line_m3u") + "\n" + a.M3U)
 	}
-	if done, err := s.sendTemplate(ctx, "line", lang, o.Email, s.withBrand(ctx, o.StorefrontID, map[string]string{"access": acc.String(), "line.username": a.Username, "line.expires": a.ExpDate, "account.url": a.Account})); done {
+	if done, err := s.sendTemplate(ctx, "line", lang, o.Email, s.withBrand(ctx, o.StorefrontID, map[string]string{"access": acc.String(), "line.username": a.Username, "line.expires": a.ExpDate, "account.url": a.Account, "customer.name": customer, "customer.email": o.Email})); done {
 		if err != nil {
 			s.log.Warn("log.billing_mail_failed", "order", o.Ref[:8], "error", err.Error())
 		}

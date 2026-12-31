@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -263,6 +264,31 @@ func libraryLinks(ctx context.Context, db interface {
 		out[u] = append(out[u], l)
 	}
 	return out, rows.Err()
+}
+
+// TitleOfURLs maps the URLs that a film or episode of the library plays (or has
+// from its playlist) to its title. A link the playlist gave to another film, or
+// no longer has, is no title's.
+func (s *Store) TitleOfURLs(ctx context.Context, urls []string) (map[string]ItemRef, error) {
+	return s.titlesByURL(ctx, `u = ANY($1)`, urls)
+}
+
+// TitleURLsSince are those of the files that came, or got another URL, since at.
+func (s *Store) TitleURLsSince(ctx context.Context, at time.Time) (map[string]ItemRef, error) {
+	return s.titlesByURL(ctx, `GREATEST(f.added_at, f.source_at) >= $1`, at)
+}
+
+func (s *Store) titlesByURL(ctx context.Context, where string, arg any) (map[string]ItemRef, error) {
+	rows, err := s.pool.Query(ctx, `SELECT u, i.id, i.title FROM vod_files f JOIN vod_items i ON i.id = f.item_id, unnest(ARRAY[f.source_url, f.playlist_url]) u
+		WHERE f.root_id IS NULL AND u <> '' AND f.source_missing_at IS NULL AND `+where, arg)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]ItemRef{}
+	var u string
+	var t ItemRef
+	_, err = pgx.ForEachRow(rows, []any{&u, &t.ID, &t.Title}, func() error { out[u] = t; return nil })
+	return out, err
 }
 
 // VODStreamMark changes whenever a VOD stream comes, goes or is edited: how

@@ -573,6 +573,9 @@ func stalkerChannel(r *http.Request, s *stalkerSession, p placement, adultCat ma
 
 // stalkerPage is a page of a list in Ministra's shape; size 0 = all at once.
 func stalkerPage(items []map[string]any, page, size int) map[string]any {
+	if items == nil { // a box expects a list, never null
+		items = []map[string]any{}
+	}
 	total := len(items)
 	if size <= 0 || size > total {
 		size = max(total, 1)

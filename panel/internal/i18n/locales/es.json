@@ -2791,7 +2791,7 @@
   "error.link_expired": "Este enlace ya no funciona (la línea se modificó). Cargue de nuevo la lista de reproducción.",
   "error.link_reload": "Este enlace ha caducado o pertenece a otra conexión. Vuelva a cargar la lista de reproducción.",
   "error.link_invalid": "Este no es un enlace de stream válido.",
-  "log.sources_replaced": "URL de origen reemplazadas: \"{find}\" → \"{replace}\" en {streams} streams y {backups} fuentes de respaldo",
+  "log.sources_replaced": "URL de origen reemplazadas en {streams} streams y {backups} fuentes de respaldo",
   "admin.set_playlist_links": "Enlaces de stream en listas de reproducción",
   "admin.playlist_links_play": "Cifrados (recomendado)",
   "admin.playlist_links_legacy": "Heredados (usuario/contraseña en el enlace)",

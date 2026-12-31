@@ -14,7 +14,8 @@ export interface Offer {
   restream?: boolean;
 }
 
-export interface Rewards { enabled: boolean; balance_cents: number; code: string; referrer_cents: number; referred_cents: number; loyalty_percent: number; max_spend_percent: number }
+/** currency: of the balance and every amount here (the operator's main currency, whatever the storefront sells in). */
+export interface Rewards { enabled: boolean; balance_cents: number; currency: string; code: string; referrer_cents: number; referred_cents: number; loyalty_percent: number; max_spend_percent: number }
 
 export interface Session {
   type: 'customer' | 'line';
@@ -54,6 +55,8 @@ export interface LineDetail extends LineSummary {
   billed_externally?: boolean;
   renew_url?: string;
   currency: string;
+  /** How a renewal is paid: the methods and coupons of the line's seller, and whether the reward balance counts there. */
+  pay?: { pay11: boolean; manual: boolean; coupons: boolean; rewards: boolean };
   allowed_countries: string[];
   ip_restricted: boolean;
   allowed_ips?: string[]; // restream lines: the customer's servers

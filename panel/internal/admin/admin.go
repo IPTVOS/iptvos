@@ -367,6 +367,14 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "stream_type must be live or vod")
 		return
 	}
+	if msg := validDelivery(in.Delivery); msg != "" {
+		h.badRequest(w, r, msg)
+		return
+	}
+	if in.ArchiveDays != nil && (*in.ArchiveDays < 0 || *in.ArchiveDays > 30) {
+		h.badRequest(w, r, "archive_days must be 0-30")
+		return
+	}
 	var categoryID *int
 	switch {
 	case len(in.CategoryIDs) > 0:

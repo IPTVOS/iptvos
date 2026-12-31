@@ -1,8 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2.0.5] - 2027-01-01
 
-More than fifty repairs, and three new things: a second place for your backups, playlists that keep themselves up to date, and renewals in one go.
+More than a hundred repairs, and three new things: a second place for your backups, playlists that keep themselves up to date, and renewals in one go.
 
 ### Check after the update
 - **Max viewers counts everybody.** Viewers of catch-up, Minute Delay, Direct Stream, movies and episodes now count too; before, only those of running channels did. A server with a tight limit may refuse viewers sooner: raise **Max viewers** if it has room. **Max bandwidth** also holds for movies and older recordings now.
@@ -11,6 +11,9 @@ More than fifty repairs, and three new things: a second place for your backups, 
 - **Unlimited plans:** extending an expired line now needs a free place in the plan, like a new line.
 - **More titles at the next import.** Movies and channels with names in Cyrillic, Arabic and other scripts that were skipped as duplicates by mistake now appear. Movies made from names such as "S01 EP02" move into their series when their group is imported as series; their watch positions and old player ids stay.
 - **Old movie links.** A title imported before 2.0.4 whose link the provider clearly gave to another movie is switched off instead of playing the wrong one. If it was right after all, choose **It is the same title** on its page.
+- **Abandoned checkouts** now also remind customers of an unpaid renewal. Look at the text under **E-mail templates** if you use it.
+- **XUI import:** the first repeated run after the update may put back channels and categories you took out of a bouquet, once. From then on they stay out.
+- **Categories by year:** a panel that ran 2.0.4 or older into 2027 has made its ready-made categories of the newest years anew. Look at **2027** and **2021–2026** under **Categories**: put them into their bouquets again, and set their place and name if you had your own. From this version on they are carried over by themselves, in every new year.
 - **Update your stream servers** for the repairs of channels, recordings and data counters. Channels keep running until then.
 
 ### Added
@@ -24,22 +27,42 @@ More than fifty repairs, and three new things: a second place for your backups, 
 - **Stop keeps the recordings.** Catch-up of a stopped channel plays on; a disabled channel is still taken away completely.
 - **Leaving a line or a channel with unsaved changes asks first**, also with Cancel and Back.
 - **Dates, numbers and prices** follow the language of the panel everywhere.
+- **Changing channels** works on a line with no connection left and on a full server: the next channel starts as soon as the server reports that the last one was left, after a few seconds. A second device over the limit is refused after that time instead of at once.
+- **The panel needs much less memory** with many lines and channels.
+- **Audit log:** of an address it shows the host, and header values, PINs and keys as `***`, in older entries too. For the **Viewer** role a guide's address is shown the same way.
+- **One's own password and two-factor sign-in** are changed under **My Account** only, where the password is asked for. The API answers 409 for one's own account elsewhere.
+- **Links in e-mails:** without a domain set up, the panel uses the address the owner signs in with.
+- **Mass edit, Replace URL:** a replacement that would leave a channel without a valid address is refused, and nothing is changed.
 
 ### Fixed
 - **API:** when a request with an `Idempotency-Key` was booked but its answer got lost, the retry no longer charges twice. Changing only the badge, tagline, compare price, "first order only" or "renewals only" of a package is saved.
+- **Packages:** a reseller sees the number of its own and its sub-resellers' lines.
 - **Lines:** a line named twice in a bulk request is charged once, and a refused change saves nothing at all. Clearing the date in Mass edit no longer breaks the page.
 - **Test lines:** deleted and converted ones count towards the daily limit.
 - **Unlimited plans** started on the 29th to 31st stay due at the end of the month.
 - **Credits:** what the account above takes back no longer counts as passed on, and money a reseller receives is noted in its own currency.
-- **Rewards:** orders in another currency are converted to the main currency; without a rate they earn no reward.
+- **Buying credits:** the price shown is for packs the account can buy, and a coupon counts only where the purchase takes it.
+- **Coupons:** a fixed amount only applies to credit packs in its own currency.
+- **Rewards:** orders in another currency are converted to the main currency; without a rate they earn no reward. The customer sees the balance in the main currency.
+- **Storefronts of resellers:** a short period can be sold as soon as the credits for that period are there, a renewal shows the payment methods, prices and links of the shop that renews the line, and credit packs show the currency they are charged in.
+- **Shop e-mails:** links and the server address are complete when no public address is set, the customer's name and e-mail are filled in everywhere, who has paid gets no reminder, everybody else gets theirs however many orders are open, and your own text stays in use after a short database interruption.
 - **Packages:** a price that cannot be read, such as "1.200,00", is refused instead of saved as 0.
-- **Customer area:** signing in to a line that is locked after wrong passwords no longer gets the customer banned.
+- **Customer area:** signing in to a line that is locked after wrong passwords no longer gets the customer banned. Wrong passwords count for the name however it is typed, also when adding a line, and lock a customer's e-mail sign-in for 5 minutes as the manual says.
+- **Sessions** in use for more than 30 days also end on a password change, when the account is disabled and with "sign out everywhere". So does a sign-in that still waits for its second factor. Unlocking an account also clears its wrong two-factor codes.
 - **Live:** a backup source that keeps ending no longer keeps the main source from being tried. A channel that only records tries its sources again every 2 minutes instead of waiting up to an hour.
 - **Custom channels** return to their schedule and guide after a file that does not play.
+- **Custom channels:** two can have the same name, names without Latin letters work, and one that could not be created is no longer left in the list.
+- **Custom channels:** a list of more than 5,000 entries is refused with a message instead of cut.
+- **Channels:** if saving a new channel stops halfway, saving again finishes it. The order stays right when a player hangs up while its list is being made, and checking a source with a damaged video header ends at once.
+- **Lines:** a line's own order of bouquets stays when you save or extend it; a new bouquet comes last.
+- **Libraries:** at New Year the categories by year take the new years and keep their place, name and bouquets. The categories you choose when adding a library are saved.
+- **Providers:** movies and episodes in the library count as in use.
 - **Connections** show the data of catch-up and Minute Delay viewers.
 - **Movies:** an old title whose link the provider gave to another movie no longer plays the wrong one, also when its playlist name was never recorded. A match without a poster or description no longer removes those you had.
-- **Imports:** names in Cyrillic, Arabic, Greek and other scripts are told apart, older playlists keep their accents, "S01 EP02" and "S01 - E02" are episodes, and "Title (2010) 4K" and "Title [2010]" are read correctly. Titles stored wrongly are repaired.
-- **Box portal:** a title is listed in every category it is in, adult categories ask for the PIN, seasons numbered by year open, and sorting by rating puts 10 before 9.5.
+- **Imports:** names in Cyrillic, Arabic, Greek and other scripts are told apart, older playlists keep their accents, "S01 EP02" and "S01 - E02" are episodes, and "Title (2010) 4K" and "Title [2010]" are read correctly. Titles stored wrongly are repaired. Movies whose long names differ only at the end are both added, a channel whose address moves to another host no longer counts as its old provider's, and playlists with thousands of similar names import much faster.
+- **XUI import:** channels keep the order they had within their categories, new episodes join the series where it is now, and all bouquets and sources are read completely.
+- **Box portal:** a title is listed in every category it is in, adult categories ask for the PIN, seasons numbered by year open, and sorting by rating puts 10 before 9.5. Live TV shows new and changed channels without restarting the box, and an empty guide or season is answered with an empty list.
+- **Apps** show backdrops hosted by the panel.
 - **Web player:** **Lock adult categories** is also there on a phone and in the TV guide. A programme that has not started is no longer shown as running, **Now** always returns to now, and a guide that cannot load says so. Full screen uses the iPhone's own player.
 - **Status page:** what the team writes about an incident is what customers read, in every language, until it ends. A server that was deleted ends its incident.
 - **Notifications:** a warning that becomes critical is reported again, the all-clear also comes after a restart, and an unstable channel is no longer counted every five minutes. The daily message about expiring lines is sent later that day when the panel was off at 9:00, and never twice.
@@ -48,7 +71,10 @@ More than fifty repairs, and three new things: a second place for your backups, 
 - **E-mail protection:** a list that was removed and added again blocks again.
 - **Settings:** the name of the portal may have 60 letters in every script.
 - **Forms stay open** when a background reload fails, an order you have not saved stays when the list reloads, and pressing Ctrl+S twice no longer creates a channel twice.
-- **Newsletter:** an error of the test e-mail is shown.
+- **Installer:** the firewall lets in every port SSH listens on, not only the first. Run again with `--domain`, the running panel takes the domain at once. A server sold with 2 GB of memory, which itself reports a little less, is accepted.
+- **Server command:** `iptvos domain` checks the e-mail address. `iptvos doctor` ends with an error when the panel reports a problem marked FAIL, and reads firewall rules for lists, ranges and applications. The check and the firewall list of a load balancer read them the same way.
+- **Logs and the support bundle** show only the host of a source address.
+- **Newsletter:** an error of the test e-mail is shown, **Unsubscribed** counts each customer once, and "Tried, never bought" leaves out customers who bought.
 - **German texts** address the team as "du" and customers as "Sie" throughout.
 - **Keyboard:** Escape closes an open list, not the dialog around it.
 

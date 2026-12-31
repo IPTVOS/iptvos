@@ -373,3 +373,42 @@ func TestNewsletterTextLinks(t *testing.T) {
 		}
 	}
 }
+
+// TestNewsletterAudienceTried: "Tried, never bought" leaves out who bought,
+// also when the paid line has ended or is gone.
+func TestNewsletterAudienceTried(t *testing.T) {
+	h := newsHandler(t)
+	ctx, pool := context.Background(), h.st.Pool()
+	clean := func() { _, _ = pool.Exec(ctx, `DELETE FROM customers WHERE email LIKE 'news-tried-%'`) }
+	clean()
+	t.Cleanup(clean)
+	add := func(name string, lines ...string) int64 {
+		t.Helper()
+		var id int64
+		if err := pool.QueryRow(ctx, `INSERT INTO customers (email, name, password_hash, lang, email_verified, news_ok) VALUES ($1, '', 'x', 'tr', true, true) RETURNING id`,
+			"news-tried-"+name+"@example.test").Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		for i, kind := range lines {
+			if _, err := pool.Exec(ctx, `INSERT INTO users (username, password, status, exp_date, max_connections, is_trial, customer_id) VALUES ($1, 'x', 'active', now() - interval '3 days', 1, $2, $3)`,
+				"newstried"+name+strconv.Itoa(i), kind == "trial", id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM users WHERE username LIKE 'newstried%'`) })
+	add("only", "trial")
+	add("bought", "trial", "paid")
+	gone := add("gone", "trial")
+	if _, err := pool.Exec(ctx, `INSERT INTO orders (ref, kind, status, customer_id, description, amount_cents, currency) VALUES ('news-tried-gone', 'line', 'paid', $1, '', 1000, 'EUR')`, gone); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM orders WHERE ref = 'news-tried-gone'`) })
+	if n, err := h.st.NewsAudience(ctx, "tr", "trial"); err != nil || n != 1 {
+		t.Errorf("tried, never bought: %d customers (%v), want 1", n, err)
+	}
+	if n, err := h.st.NewsAudience(ctx, "tr", "expired"); err != nil || n != 1 {
+		t.Errorf("lines expired: %d customers (%v), want 1", n, err)
+	}
+}

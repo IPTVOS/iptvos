@@ -16,12 +16,14 @@ import (
 	"github.com/alicebob/miniredis/v2"
 
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
+	"github.com/IPTVOS/iptvos/panel/internal/billing"
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
 	"github.com/IPTVOS/iptvos/panel/internal/config"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/storefront"
 	"github.com/IPTVOS/iptvos/panel/internal/words"
 	"github.com/IPTVOS/iptvos/panel/internal/xtream"
 )
@@ -197,5 +199,113 @@ func TestDeviceSignInCountsWrongKeysOnly(t *testing.T) {
 	}
 	if p.h.accountByDevice(r, mac, key) != nil {
 		t.Error("no limit after wrong keys")
+	}
+}
+
+// TestNewsletterUnsubscribeOnce: the one-click form of the mail program and
+// the page of the link count one customer once; both answer that it is done.
+func TestNewsletterUnsubscribeOnce(t *testing.T) {
+	p := newSelfPanel(t)
+	ctx := context.Background()
+	c, err := p.h.st.CreateCustomer(ctx, "news-once-"+words.Digits(9)+"@example.test", "", "x", "en", true, "198.51.100.9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := p.h.st.SaveNewsletter(ctx, 0, store.NewsletterInput{Subject: "New", Body: "Hello", Format: "text", Audience: "all"}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = p.h.st.DeleteNewsletter(context.Background(), n.ID)
+		_, _ = p.h.st.Pool().Exec(context.Background(), `DELETE FROM customers WHERE id = $1`, c.ID)
+	})
+	if err := p.h.st.SetCustomerNews(ctx, c.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := p.h.st.CustomerNewsToken(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if w := p.do("POST", "/api/account/news/unsubscribe?t="+tok+"&n="+strconv.FormatInt(n.ID, 10), ""); w.Code != http.StatusNoContent {
+			t.Fatalf("unsubscribe: %d %s", w.Code, w.Body)
+		}
+	}
+	if n, err = p.h.st.NewsletterByID(ctx, n.ID); err != nil || n.Unsubscribed != 1 {
+		t.Errorf("%d unsubscribed (%v), want 1", n.Unsubscribed, err)
+	}
+	if w := p.do("POST", "/api/account/news/unsubscribe?t=nobody", ""); w.Code != http.StatusNotFound {
+		t.Errorf("an unknown link: %d", w.Code)
+	}
+}
+
+// TestRenewalPaymentMethods: a reseller's line is renewed with the payment
+// methods and coupons of that reseller, also on the panel's own address.
+func TestRenewalPaymentMethods(t *testing.T) {
+	p := newSelfPanel(t)
+	ctx, pool := context.Background(), p.h.st.Pool()
+	p.h.bill = billing.New(p.h.st, p.c, nil, p.h.set, p.h.b, p.h.log, nil, "")
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE billing_config SET manual_enabled = false WHERE id = 1`)
+	var seller int64
+	if err := pool.QueryRow(ctx, `INSERT INTO admins (username, email, password, role, group_id) VALUES ($1, $1 || '@example.test', 'x', 'reseller', (SELECT min(id) FROM reseller_groups)) RETURNING id`,
+		"pay"+words.Digits(9)).Scan(&seller); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.h.st.SaveSellerBillingConfig(ctx, seller, &store.BillingConfig{Currency: "EUR", ManualEnabled: true, SellerShop: true}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := p.h.st.CreateStorefront(ctx, &store.Storefront{Slug: "pay" + words.Digits(9), Name: "Shop", OwnerID: &seller, ThemeID: "clean", DefaultLang: "en", Langs: []string{"en"}, Currency: "EUR"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE storefronts SET status = 'published' WHERE id = $1`, f.ID)
+	if _, err := p.h.st.SaveCoupon(ctx, 0, store.Coupon{Code: "PAY" + words.Digits(9), Kind: "percent", Value: 10, Scope: "all", Enabled: true, OwnerID: &seller}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE users SET owner_id = $1, exp_date = now() + interval '5 days' WHERE id = $2`, seller, p.u.ID)
+	t.Cleanup(func() {
+		exec(`UPDATE users SET owner_id = NULL WHERE id = $1`, p.u.ID)
+		exec(`DELETE FROM storefronts WHERE id = $1`, f.ID)
+		exec(`DELETE FROM coupons WHERE owner_id = $1`, seller)
+		exec(`DELETE FROM admins WHERE id = $1`, seller)
+	})
+	p.h.bill.SetStorefronts(storefront.NewResolver(p.h.st))
+	_ = p.c.DropUser(ctx, p.u)
+	w := p.do("GET", "/api/account/lines/"+strconv.FormatInt(p.u.ID, 10), "")
+	var me struct {
+		CanRenew bool `json:"can_renew"`
+		Pay      struct {
+			Pay11   bool `json:"pay11"`
+			Manual  bool `json:"manual"`
+			Coupons bool `json:"coupons"`
+			Rewards bool `json:"rewards"`
+		} `json:"pay"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &me); err != nil {
+		t.Fatalf("%v: %s", err, w.Body)
+	}
+	if !me.CanRenew || !me.Pay.Manual || me.Pay.Pay11 || !me.Pay.Coupons || me.Pay.Rewards {
+		t.Errorf("a reseller's line: %s", w.Body)
+	}
+}
+
+// TestResellerPacksCurrency: the reseller page of a storefront that sells in
+// another currency names the currency the credit packs are charged in.
+func TestResellerPacksCurrency(t *testing.T) {
+	p := newSelfPanel(t)
+	p.h.bill = billing.New(p.h.st, p.c, nil, p.h.set, p.h.b, p.h.log, nil, "")
+	if _, err := p.h.st.Pool().Exec(context.Background(), `UPDATE billing_config SET currency = 'EUR' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/api/shop", nil)
+	r = r.WithContext(storefront.With(r.Context(), &store.Storefront{ID: 1, Currency: "USD", Status: "published"}))
+	if got := p.h.resellerOffer(r)["currency"]; got != "EUR" {
+		t.Errorf("credit packs in %v, want EUR", got)
 	}
 }

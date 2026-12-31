@@ -31,6 +31,7 @@ func (s *Service) Rewards(ctx context.Context) store.RewardConfig {
 type RewardsPublic struct {
 	Enabled         bool   `json:"enabled"`
 	Balance         int    `json:"balance_cents"`
+	Currency        string `json:"currency"` // of every amount here: the operator's base currency, not the storefront's
 	Code            string `json:"code"`
 	ReferrerCents   int    `json:"referrer_cents"`
 	ReferredCents   int    `json:"referred_cents"`
@@ -41,7 +42,7 @@ type RewardsPublic struct {
 // RewardsOf a customer (the code is made on first look).
 func (s *Service) RewardsOf(ctx context.Context, c *store.Customer) RewardsPublic {
 	cfg := s.Rewards(ctx)
-	out := RewardsPublic{Enabled: cfg.Enabled, Balance: c.RewardCents, ReferrerCents: cfg.ReferrerCents, ReferredCents: cfg.ReferredCents,
+	out := RewardsPublic{Enabled: cfg.Enabled, Balance: c.RewardCents, Currency: s.Currencies(ctx).Base, ReferrerCents: cfg.ReferrerCents, ReferredCents: cfg.ReferredCents,
 		LoyaltyPercent: cfg.LoyaltyPercent, MaxSpendPercent: spendPercent(cfg)}
 	if cfg.Enabled {
 		out.Code, _ = s.st.CustomerRefCode(ctx, c.ID)
@@ -150,7 +151,7 @@ func (s *Service) mailReward(ctx context.Context, c *store.Customer, cents, bala
 	}
 	lang := s.b.Resolve(c.Lang, "", "")
 	t := func(k string, args ...string) string { return s.b.T(lang, k, args...) }
-	text := t("mail.reward_text", "name", s.serverName(), "amount", FormatAmount(cents)+" "+currency, "balance", FormatAmount(balance)+" "+currency, "url", s.publicURL+"/account")
+	text := t("mail.reward_text", "name", s.serverName(), "amount", FormatAmount(cents)+" "+currency, "balance", FormatAmount(balance)+" "+currency, "url", s.webURL()+"/account")
 	go func() {
 		ctx := context.WithoutCancel(ctx)
 		vals := map[string]string{"customer.name": c.Name, "customer.email": c.Email, "reward.amount": FormatAmount(cents) + " " + currency, "reward.balance": FormatAmount(balance) + " " + currency}

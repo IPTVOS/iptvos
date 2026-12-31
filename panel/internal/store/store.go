@@ -614,6 +614,18 @@ const visibleTo = ` s.enabled AND (
 	         AND EXISTS (SELECT 1 FROM stream_categories sx JOIN categories cx ON cx.id = sx.category_id
 	                     WHERE sx.stream_id = s.id AND cx.is_adult))`
 
+// visibleWith is visibleTo by the line's rights (lineRights): its bouquets $1
+// and whether adult channels are dropped, $2.
+const visibleWith = ` s.enabled AND (
+	cardinality($1::int[]) = 0
+	OR EXISTS (SELECT 1 FROM bouquet_streams bs WHERE bs.bouquet_id = ANY($1::int[]) AND bs.stream_id = s.id)
+	OR EXISTS (SELECT 1 FROM bouquet_categories bc
+	           JOIN stream_categories sc ON sc.category_id = bc.category_id
+	           WHERE bc.bouquet_id = ANY($1::int[]) AND sc.stream_id = s.id))
+	AND NOT ($2::bool
+	         AND EXISTS (SELECT 1 FROM stream_categories sx JOIN categories cx ON cx.id = sx.category_id
+	                     WHERE sx.stream_id = s.id AND cx.is_adult))`
+
 func scanStream(row pgx.Row) (*Stream, error) {
 	var st Stream
 	var cats []int32
@@ -652,16 +664,25 @@ func (s *Store) queryStreams(ctx context.Context, sql string, args ...any) ([]St
 // Results are served from the in-process list cache when fresh. The returned
 // slice is shared and must not be modified.
 func (s *Store) StreamsForUser(ctx context.Context, userID int64, streamType string) ([]Stream, error) {
-	if list, ok := s.lists.get(userID, streamType); ok {
+	gen := s.lists.gen.Load()
+	rights, ok := s.lists.rights.get(userID, gen)
+	if !ok {
+		var err error
+		if rights, err = s.lineRights(ctx, userID); err != nil {
+			return nil, err
+		}
+		s.lists.rights.put(userID, gen, s.lists.ttl, rights)
+	}
+	key := listKey(rights, streamType)
+	if list, ok := s.lists.lists.get(key, gen); ok {
 		return list, nil
 	}
-	gen := s.lists.gen.Load()
-	list, err := s.queryStreams(ctx, streamSelect+` WHERE `+visibleTo+`
-		AND ($2 = '' OR s.stream_type = $2) ORDER BY s.sort_order, s.id`, userID, streamType)
+	list, err := s.queryStreams(ctx, streamSelect+` WHERE `+visibleWith+`
+		AND ($3 = '' OR s.stream_type = $3) ORDER BY s.sort_order, s.id`, rights.bouquets, rights.hideAdult, streamType)
 	if err != nil {
 		return nil, err
 	}
-	s.lists.put(userID, streamType, gen, list)
+	s.lists.lists.put(key, gen, s.lists.ttl, list)
 	return list, nil
 }
 
