@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
@@ -256,8 +257,22 @@ func TestTitlePageWithoutTMDB(t *testing.T) {
 // vodEngine answers for the stream servers.
 type vodEngine struct {
 	StreamEngine
-	dest string // "": the panel passes the title on
-	err  error
+	dest    string // "": the panel passes the title on
+	err     error
+	account string // the address with the login of the account taken
+	held    *int   // the provider's connections the panel holds
+}
+
+func (e vodEngine) PanelTitle(_ context.Context, _ int64, _, _ string, _ uint64, prov int64, src *vodremote.Source) (func(), error) {
+	if e.err != nil || prov == 0 {
+		return nil, e.err
+	}
+	if e.held == nil {
+		return func() {}, nil
+	}
+	src.URL = e.account
+	*e.held++
+	return func() { *e.held-- }, nil
 }
 
 func (e vodEngine) VODPlayURL(_ context.Context, line int64, _ int, _ string, item, episode int64, hls bool) (string, bool, bool, error) {
@@ -344,6 +359,19 @@ func TestAdminPlay(t *testing.T) {
 	}
 	r.engine2 = vodEngine{err: errors.New("no server")}
 	r.call(r.previewItem, "GET", "", film, nil, 503)
+
+	// every connection of the provider is in use: said so, nothing is asked of it
+	r.engine2 = vodEngine{err: streamlink.ErrProviderFull}
+	r.call(r.previewItem, "GET", "", hls, nil, 503)
+	if got := get("?", hls); !strings.HasPrefix(got, "503") {
+		t.Fatalf("provider full: %s", got)
+	}
+	slots := vodEngine{account: src.URL + "/movie/a/b/account.mp4", held: new(int)}
+	r.engine2 = slots
+	r.exec(`DELETE FROM vod_files WHERE source_url LIKE 'engine://%' AND item_id = $1`, film)
+	if got := get("?", film); got != "200 film account.mp4" || *slots.held != 0 {
+		t.Fatalf("with a connection of its own: %s, %d held", got, *slots.held)
+	}
 
 	r.engine2 = nil
 	r.exec(`UPDATE providers SET enabled = false WHERE id = $1`, r.provider.ID)
