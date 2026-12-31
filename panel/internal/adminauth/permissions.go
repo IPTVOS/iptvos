@@ -35,15 +35,20 @@ var areaOfPrefix = map[string][]string{
 	"trials": {"lines"}, "restream-packages": {"lines"}, "fingerprint": {"lines"},
 	"start-passes": {"channels"}, // the progress of "start channels"
 	"plans":        {"billing"}, "account-plans": {"billing"},
-	"status-page": {"settings", "servers"}, // its settings tab, and Incidents: the component and the public updates
+	"status-page": {"settings"},
 	"audit":       {"audit"},
+}
+
+// areaOfPart: a part of a prefix (<prefix>/<next>) that belongs to other areas.
+var areaOfPart = map[string][]string{
+	"status-page/incidents": {"support", "servers"}, // the public updates; servers: only of incidents the status watch opened (admin/statuspage.go)
 }
 
 // alsoReads: areas that may read (never change) a list of another area,
 // because their own pages choose from it: a line and a package have bouquets,
-// an account gets an unlimited plan.
+// an account gets an unlimited plan, a maintenance window has components.
 var alsoReads = map[string][]string{
-	"bouquets": {"lines"}, "categories": {"lines", "vod"}, "plans": {"accounts"},
+	"bouquets": {"lines"}, "categories": {"lines", "vod"}, "plans": {"accounts"}, "status-page": {"servers"},
 }
 
 // areaOfV1 maps /api/v1/<prefix>/… (Reseller API v1) to areas.
@@ -63,7 +68,11 @@ func AreasOf(path string) []string {
 	if !ok {
 		return nil
 	}
-	prefix, _, _ := strings.Cut(rest, "/")
+	prefix, rest, _ := strings.Cut(rest, "/")
+	part, _, _ := strings.Cut(rest, "/")
+	if areas, ok := areaOfPart[prefix+"/"+part]; ok {
+		return areas
+	}
 	return areaOfPrefix[prefix]
 }
 
@@ -89,7 +98,10 @@ func staffAllows(perms map[string]string, path string, write bool) bool {
 		}
 	}
 	if rest, ok := strings.CutPrefix(path, "/api/admin/"); ok && !write {
-		list, _, _ := strings.Cut(rest, "/")
+		list, rest, _ := strings.Cut(rest, "/")
+		if part, _, _ := strings.Cut(rest, "/"); areaOfPart[list+"/"+part] != nil {
+			return false
+		}
 		for _, area := range alsoReads[list] {
 			if perms[area] == "read" || perms[area] == "write" {
 				return true
@@ -111,6 +123,13 @@ func (p *Principal) Sees(area string) bool {
 	}
 	v := p.Admin.Permissions[area]
 	return v == "read" || v == "write"
+}
+
+// Writes reports whether the account's area rights let it change an area. Only
+// for telling areas apart where a route is open to several; whether the role
+// may write at all is checked in the middleware.
+func (p *Principal) Writes(area string) bool {
+	return p != nil && (p.Role != "staff" || p.Admin == nil || p.Admin.Permissions[area] == "write")
 }
 
 // cleanPermissions validates area rights and drops "none" entries.

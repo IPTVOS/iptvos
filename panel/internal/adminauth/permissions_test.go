@@ -104,7 +104,13 @@ func TestStaffPagesReachTheirRoutes(t *testing.T) {
 		{"billing", "/api/admin/account-plans", true, true},
 		{"accounts", "/api/admin/plans", true, false}, // chosen on the account
 		{"settings", "/api/admin/status-page", true, true},
-		{"servers", "/api/admin/status-page/incidents/4/updates", true, true},
+		{"settings", "/api/admin/status-page/components/live", true, true},
+		{"servers", "/api/admin/status-page", true, false}, // the components' names in the tab Maintenance
+		{"servers", "/api/admin/status-page/components/live", true, false},
+		{"servers", "/api/admin/status-page/incidents/4/updates", true, true}, // those the status watch opened (admin/statuspage.go)
+		{"support", "/api/admin/status-page/incidents/4/updates", true, true},
+		{"settings", "/api/admin/status-page/incidents/4/updates", false, false},
+		{"support", "/api/admin/status-page", false, false},
 		{"servers", "/api/admin/maintenance", true, true}, // the tab of Incidents
 		{"support", "/api/admin/bouquets", false, false},
 		{"lines", "/api/admin/plans", false, false},

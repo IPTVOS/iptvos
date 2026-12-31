@@ -293,7 +293,7 @@ Section 2.3 explains how these alerts become incidents.
 
 | Page | Owner, admin | Staff | Viewer |
 |---|---|---|---|
-| **Incidents** | everything | area **Servers**: read = list, write = **Acknowledge**, **Resolve**, notes | view only |
+| **Incidents** | everything | area **Servers**: read = list, write = **Acknowledge**, **Resolve**, notes, **Post the update** and the **Maintenance** tab | view only |
 | **Restream suspects** | everything | area **Lines & packages**: read = list, write = **Check now**, actions, **Fingerprint** | view only |
 | **Stream health** | everything | area **Settings** | view only |
 
