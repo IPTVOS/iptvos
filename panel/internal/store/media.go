@@ -419,6 +419,9 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 				SELECT * FROM epg_programmes WHERE source_id = $1 AND stop > now() - $2::interval AND start < now()`, sourceID, EPGKeepPast); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(ctx, `CREATE TEMP TABLE epg_channels_before ON COMMIT DROP AS SELECT channel_id FROM epg_channels WHERE source_id = $1`, sourceID); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `DELETE FROM epg_programmes WHERE source_id = $1`, sourceID); err != nil {
 				return err
 			}
@@ -532,6 +535,9 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 	if tx == nil || nc == 0 { // nothing came: the guide before stays
 		return 0, 0, nil
 	}
+	if err := missingEPGIDs(ctx, tx, sourceID, !parts.Partial); err != nil {
+		return 0, 0, err
+	}
 	// each channel's programmes from before the new guide's first one
 	past, err := tx.Exec(ctx, `INSERT INTO epg_programmes
 		SELECT p.* FROM epg_programmes_past p JOIN epg_channels c USING (source_id, channel_id)
@@ -550,6 +556,23 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 	}
 	tx = nil
 	return nc, np, nil
+}
+
+// missingEPGIDs keeps the ids a source had and has no more, until they are
+// missing for 3 days and 3 imports; whole = this import counts as one.
+func missingEPGIDs(ctx context.Context, tx pgx.Tx, sourceID int, whole bool) error {
+	for _, sql := range []string{
+		`DELETE FROM epg_ids_missing m USING epg_channels c WHERE $2::boolean IS NOT NULL AND m.source_id = $1 AND c.source_id = $1 AND c.channel_id = m.channel_id`,
+		`UPDATE epg_ids_missing SET imports = imports + 1 WHERE source_id = $1 AND $2`,
+		`INSERT INTO epg_ids_missing (source_id, channel_id, imports) SELECT $1, b.channel_id, $2::boolean::int FROM epg_channels_before b
+			WHERE NOT EXISTS (SELECT 1 FROM epg_channels c WHERE c.source_id = $1 AND c.channel_id = b.channel_id) ON CONFLICT DO NOTHING`,
+		`DELETE FROM epg_ids_missing WHERE source_id = $1 AND $2 AND imports >= 3 AND since < now() - interval '3 days'`,
+	} {
+		if _, err := tx.Exec(ctx, sql, sourceID, whole); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // AllEPGChannels returns the channels of enabled sources (best source first).
@@ -628,9 +651,11 @@ func (s *Store) Programmes(ctx context.Context, channelIDs []string, from, to ti
 	return out, rows.Err()
 }
 
-// AllEPGIDs returns the ids of every source, enabled or not.
+// AllEPGIDs returns the ids of every source, enabled or not, and those one had
+// until lately: a guide without a channel for once does not cost the channel
+// its id.
 func (s *Store) AllEPGIDs(ctx context.Context) (map[string]bool, error) {
-	return s.epgIDs(ctx, `SELECT DISTINCT channel_id FROM epg_channels`)
+	return s.epgIDs(ctx, `SELECT channel_id FROM epg_channels UNION SELECT channel_id FROM epg_ids_missing`)
 }
 
 // KnownEPGIDs returns which of the ids exist in an enabled source.

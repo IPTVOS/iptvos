@@ -3,9 +3,13 @@ package epg
 import (
 	"context"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
@@ -171,4 +175,99 @@ func TestAutoMapUnknownIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("after the button", map[string]string{"playlist": "unk.one", "hand": hand, "off": "unk.three", "known": "unk.four", "nobody": "provider-id-9"})
+}
+
+// TestAutoMapWaitsForAMissingID: one import without a channel's id does not
+// move the channel to another source. It is matched again once the id is
+// missing for 3 days and 3 imports; an import that is not whole counts as
+// none. Runs against IPTVOS_TEST_DATABASE_URL.
+func TestAutoMapWaitsForAMissingID(t *testing.T) {
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: url, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(pool)
+	clean := func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM streams WHERE stream_slug = 'automap-gone'`)
+		_, _ = pool.Exec(ctx, `DELETE FROM epg_sources WHERE name LIKE 'Automap gone %'`)
+	}
+	clean()
+	defer clean()
+	answer := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(answer)) }))
+	defer srv.Close()
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(st, i18n.NewLogger(b, "en", slog.Default()))
+	s.client = srv.Client()
+	source := func(name string, prio int) *store.EPGSource {
+		src, err := st.CreateEPGSource(ctx, store.EPGSourceInput{Name: &name, URL: &srv.URL, Priority: &prio})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return src
+	}
+	prog := func(ch, name string, h int) string {
+		return `<channel id="` + ch + `"><display-name>` + name + `</display-name></channel><programme channel="` + ch + `" start="` +
+			time.Now().UTC().Add(time.Duration(h)*time.Hour).Format("20060102150405") + `"><title>A</title></programme>`
+	}
+	read := func(src *store.EPGSource, body string) {
+		t.Helper()
+		answer = body
+		if _, _, err := s.Import(ctx, src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own, other := source("Automap gone own", 1), source("Automap gone other", 2)
+	with := "<tv>" + prog("gone.one", "Sample Gone", 1) + prog("gone.two", "Sample Stays", 1) + "</tv>"
+	without := "<tv>" + prog("gone.two", "Sample Stays", 1) + "</tv>"
+	read(own, with)
+	str, err := st.CreateStream(ctx, store.NewStream{Name: "Sample Gone", Slug: "automap-gone", SourceURL: "http://src.example/g", StreamType: "live", EPGChannelID: "gone.one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(other, "<tv>"+prog("else.one", "Sample Gone", 1)+"</tv>")
+	id := func(when, want string) {
+		t.Helper()
+		got, err := st.StreamByID(ctx, str.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.EPGChannelID != want {
+			t.Fatalf("%s: the channel has %q, want %q", when, got.EPGChannelID, want)
+		}
+	}
+	id("at first", "gone.one")
+	for range 4 { // several in a day
+		read(own, without)
+	}
+	id("after a day without it", "gone.one")
+	later := func() {
+		if _, err := pool.Exec(ctx, `UPDATE epg_ids_missing SET since = since - interval '4 days' WHERE source_id = $1`, own.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read(own, with)
+	read(own, without)
+	later()
+	read(own, without)
+	id("days later, but only twice", "gone.one")
+	if _, err := pool.Exec(ctx, `UPDATE epg_programmes SET stop = now() - interval '1 hour', start = now() - interval '2 hours' WHERE source_id = $1`, own.ID); err != nil {
+		t.Fatal(err)
+	}
+	read(own, strings.TrimSuffix(without, "</tv>")) // damaged, taken because the guide before has run out
+	id("a third time, but not a whole guide", "gone.one")
+	read(own, without)
+	id("days later and three times", "else.one")
 }

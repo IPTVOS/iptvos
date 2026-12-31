@@ -520,8 +520,8 @@ func (s *Service) AutoMap(ctx context.Context, apply bool) (*MapResult, error) {
 
 // AutoMapNew maps only channels without a guide (after an import): those
 // without an EPG id, and those whose id, usually the tvg-id of a playlist, no
-// source has. An id some source has, a disabled one too, is never changed
-// without the admin's preview.
+// source has. An id some source has, a disabled one too, or had until lately
+// (store.AllEPGIDs) is never changed without the admin's preview.
 func (s *Service) AutoMapNew(ctx context.Context) (*MapResult, error) {
 	return s.autoMap(ctx, true, true)
 }
@@ -557,7 +557,7 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult,
 	if err != nil {
 		return nil, err
 	}
-	var anywhere map[string]bool // the ids of the disabled sources too
+	var anywhere map[string]bool // the ids of the disabled sources too, and those of the last days
 	if onlyNew {
 		if anywhere, err = s.st.AllEPGIDs(ctx); err != nil {
 			return nil, err
