@@ -387,7 +387,7 @@ The standard videos speak English, German and Turkish.
 |---|---|---|
 | **Message to all lines** | empty | E.g. maintenance or new channels, up to 500 characters. Empty = no message. |
 | **Expiry notice** | 7 days | Lines see a notice this many days before they expire. 0 = off. |
-| **E-mail resellers about expiring lines** | on | "Daily at 09:00, each reseller gets the list of their lines within the notice period (needs SMTP)." |
+| **E-mail resellers about expiring lines** | on | "Daily at 09:00, each reseller gets the list of their lines within the notice period (needs SMTP)." If the panel was off then, later that day, until 20:00 |
 
 **Send reseller reminders now** sends these e-mails at once, even when the switch
 is off.
@@ -512,7 +512,7 @@ Add a **Name** and the **Events** the channel gets:
 | **New requests** | A reseller or customer requested a movie or series. |
 | **Problem reports** | Someone reported a problem with a channel or title. |
 | **Security** | An IP was blocked after failed logins. Account sharing and suspicious MAG boxes come through here too. |
-| **Expiring lines** | Daily at 09:00: lines that expire within 3 days |
+| **Expiring lines** | Daily at 09:00: lines that expire within 3 days; if the panel was off then, later that day, until 20:00 |
 
 Each row shows how many events the channel gets and when it sent its last
 message. **Send test** sends a sample. When editing, you switch a channel off and

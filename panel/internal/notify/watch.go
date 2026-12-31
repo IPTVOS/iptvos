@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,7 +39,8 @@ const (
 	raiseCritical   = 2 // polls for critical problems
 	resolveAfter    = 2 // polls without the problem before "resolved" is sent
 	expiringWithin  = 3 * 24 * time.Hour
-	expiringAtHour  = 9 // local time of the daily line digest
+	expiringAtHour  = 9  // local time of the daily line digest
+	expiringUntil   = 20 // … and until when a missed one is sent later that day
 	expiringMaxList = 15
 )
 
@@ -153,46 +155,80 @@ type ExpiryConfig struct {
 	ResellerMail bool // send them
 }
 
+// expiryDayKey: the setting with the day the expiring lines were last sent.
+const expiryDayKey = "notify.expiry_day"
+
 // WatchExpiring sends one message a day (around 09:00 in the timezone tz returns) listing the
 // lines that expire within three days, and – when enabled – an e-mail to
-// every reseller about their own expiring lines.
+// every reseller about their own expiring lines. A panel that was off then,
+// or whose database did not answer, sends them later that day (until 20:00).
 func (s *Service) WatchExpiring(ctx context.Context, tz func() *time.Location, cfg func() ExpiryConfig) {
-	mailedDay := ""
 	if tz == nil {
 		tz = func() *time.Location { return time.UTC }
 	}
 	t := time.NewTicker(10 * time.Minute)
 	defer t.Stop()
 	for {
+		s.expiringStep(ctx, time.Now().In(tz()), cfg())
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			loc := tz()
-			now := time.Now().In(loc)
-			if now.Hour() != expiringAtHour {
-				continue
-			}
-			if c := cfg(); c.ResellerMail && c.NoticeDays > 0 && mailedDay != now.Format("2006-01-02") {
-				mailedDay = now.Format("2006-01-02")
-				_, _ = s.mailResellers(ctx, loc, time.Duration(c.NoticeDays)*24*time.Hour)
-			}
-			lines, err := s.st.ExpiringLines(ctx, expiringWithin)
-			if err != nil || len(lines) == 0 {
-				continue
-			}
-			names := make([]string, 0, expiringMaxList)
-			for i, u := range lines {
-				if i == expiringMaxList {
-					names = append(names, "…")
-					break
-				}
-				names = append(names, u.Username+" ("+u.ExpDate.In(loc).Format("02.01. 15:04")+")")
-			}
-			s.Notify(Event{Type: TypeLines, Level: LevelInfo, Key: "notify.lines_expiring", Link: "/lines",
-				Args:   map[string]string{"n": strconv.Itoa(len(lines)), "names": strings.Join(names, ", ")},
-				Dedupe: "lines_expiring:" + now.Format("2006-01-02"), Window: 23 * time.Hour})
 		}
+	}
+}
+
+// expiringStep sends the day's messages when they are due.
+func (s *Service) expiringStep(ctx context.Context, now time.Time, c ExpiryConfig) {
+	const layout = "2006-01-02"
+	today := now.Format(layout)
+	last, err := s.st.Setting(ctx, expiryDayKey, "")
+	if err != nil {
+		return
+	}
+	if last == "" { // the first start of a version that keeps the day: the one before may have sent today's
+		last = today
+		if now.Hour() < expiringAtHour {
+			last = now.AddDate(0, 0, -1).Format(layout)
+		}
+		if s.st.SetSetting(ctx, expiryDayKey, last) != nil {
+			return
+		}
+	}
+	if last == today || now.Hour() < expiringAtHour || now.Hour() >= expiringUntil {
+		return
+	}
+	lines, err := s.st.ExpiringLines(ctx, expiringWithin)
+	if err != nil {
+		return // the next step tries again
+	}
+	var theirs []store.User
+	mail := c.ResellerMail && c.NoticeDays > 0 && s.mail != nil && s.mail.Enabled()
+	if mail {
+		if theirs, err = s.st.ExpiringLines(ctx, time.Duration(c.NoticeDays)*24*time.Hour); err != nil {
+			return
+		}
+	}
+	// noted before the e-mails go out: a restart in between must not send
+	// them all again
+	if s.st.SetSetting(ctx, expiryDayKey, today) != nil {
+		return
+	}
+	if len(lines) > 0 {
+		names := make([]string, 0, expiringMaxList)
+		for i, u := range lines {
+			if i == expiringMaxList {
+				names = append(names, "…")
+				break
+			}
+			names = append(names, u.Username+" ("+u.ExpDate.In(now.Location()).Format("02.01. 15:04")+")")
+		}
+		s.Notify(Event{Type: TypeLines, Level: LevelInfo, Key: "notify.lines_expiring", Link: "/lines",
+			Args:   map[string]string{"n": strconv.Itoa(len(lines)), "names": strings.Join(names, ", ")},
+			Dedupe: "lines_expiring:" + today, Window: 23 * time.Hour})
+	}
+	if mail {
+		s.mailExpiring(ctx, now.Location(), theirs)
 	}
 }
 
@@ -206,6 +242,11 @@ func (s *Service) mailResellers(ctx context.Context, tz *time.Location, within t
 	if err != nil {
 		return 0, err
 	}
+	return s.mailExpiring(ctx, tz, lines), nil
+}
+
+// mailExpiring e-mails lines to their resellers.
+func (s *Service) mailExpiring(ctx context.Context, tz *time.Location, lines []store.User) (sent int) {
 	byOwner := map[int64][]string{}
 	for _, u := range lines {
 		if u.OwnerID != nil {
@@ -232,7 +273,7 @@ func (s *Service) mailResellers(ctx context.Context, tz *time.Location, within t
 		}
 		sent++
 	}
-	return sent, nil
+	return sent
 }
 
 // MailResellersNow sends the reseller reminders right away (Settings button).
