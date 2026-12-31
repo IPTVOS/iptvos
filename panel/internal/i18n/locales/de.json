@@ -3649,8 +3649,6 @@
   "admin.fmt_hls": "Klassisches HLS",
   "admin.fmt_hls_desc": "Eine Playlist kurzer MPEG-TS-Stücke (Segmente), die der Player nacheinander abruft. Robust in Mobilfunknetzen und im Browser; ein paar Sekunden mehr Verzögerung als MPEG-TS.",
   "admin.fmt_hls_use": "Genutzt von: Browsern / Web-Player, Apple TV, Smart-TVs, auf HLS eingestellten Apps.",
-  "admin.fmt_llhls_desc": "HLS in sehr kleinen Teilen (200 ms): etwa 2–3 Sekunden hinter live, z. B. für Sport. Die Puffereinstellungen unten gelten dafür nicht; kleine Puffer bedeuten mehr Hänger bei schwachen Verbindungen.",
-  "admin.fmt_llhls_use": "Genutzt von: aktuellen Browsern und Apple-Geräten. Ältere Apps und Boxen spielen es eventuell nicht ab.",
   "admin.stream_preset_fast": "Geringe Verzögerung",
   "admin.stream_preset_balanced": "Ausgewogen",
   "admin.stream_preset_stable": "Maximale Stabilität",

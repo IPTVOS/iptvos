@@ -3649,8 +3649,6 @@
   "admin.fmt_hls": "Klasik HLS",
   "admin.fmt_hls_desc": "Oynatıcının art arda indirdiği kısa MPEG-TS parçalarından (segmentler) oluşan bir çalma listesi. Mobil ağlarda ve tarayıcılarda dayanıklı; MPEG-TS'ye göre birkaç saniye daha fazla gecikme.",
   "admin.fmt_hls_use": "Kullananlar: tarayıcılar / web oynatıcı, Apple TV, akıllı TV'ler, HLS'ye ayarlı uygulamalar.",
-  "admin.fmt_llhls_desc": "Çok küçük parçalarla HLS (200 ms): canlıdan yaklaşık 2–3 saniye geride, ör. spor için. Aşağıdaki tampon ayarları ona uygulanmaz; küçük tamponlar zayıf bağlantılarda daha fazla takılma demektir.",
-  "admin.fmt_llhls_use": "Kullananlar: güncel tarayıcılar ve Apple cihazları. Eski uygulamalar ve cihazlar oynatamayabilir.",
   "admin.stream_preset_fast": "Düşük gecikme",
   "admin.stream_preset_balanced": "Dengeli",
   "admin.stream_preset_stable": "En yüksek kararlılık",

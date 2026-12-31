@@ -69,7 +69,7 @@ type Values struct {
 	RequestsPerDay  int  `json:"requests_per_day"` // per requester (0 = unlimited); requests always wait for the owner or an admin
 
 	AutoUpdateAgents bool `json:"auto_update_agents"` // managed load balancers follow the panel version (on unless the owner switched it off: then they are updated on Servers)
-	AutoUpdateMain   bool `json:"auto_update_main"`   // the Main server(s) follow the panel version, one after another (on unless the owner switched it off)
+	AutoUpdateMain   bool `json:"auto_update_main"`   // kept for API clients, without effect: Main is updated with the panel
 	EPGAutoMap       bool `json:"epg_auto_map"`       // link channels without EPG id after every guide and channel import
 
 	DefaultAdultMode string `json:"default_adult_mode"` // allow | pin | hide for new lines
@@ -172,7 +172,7 @@ type Values struct {
 	// passthrough, the frozen-picture restart) are gone with it (#61); their
 	// rows stay in the table, unread.
 	StreamTSOutput string `json:"stream_ts_output"`
-	StreamHLSMode  string `json:"stream_hls_mode"`
+	StreamHLSMode  string `json:"stream_hls_mode"` // "llhls" is still accepted from API clients and plays as "hls"
 
 	// MagPortalHost: host of MAG portal URLs instead of the line base (e.g. mag.example.com).
 	MagPortalHost string `json:"mag_portal_host"`

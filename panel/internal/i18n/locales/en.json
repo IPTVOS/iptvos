@@ -3649,8 +3649,6 @@
   "admin.fmt_hls": "Classic HLS",
   "admin.fmt_hls_desc": "A playlist of short MPEG-TS pieces (segments) the player fetches one after the other. Robust on mobile networks and in browsers; a few seconds more delay than MPEG-TS.",
   "admin.fmt_hls_use": "Used by: browsers / web player, Apple TV, smart TVs, apps set to HLS.",
-  "admin.fmt_llhls_desc": "HLS in very small parts (200 ms): about 2–3 seconds behind live, e.g. for sports. The buffer settings below do not apply to it; small buffers mean more stalls on weak connections.",
-  "admin.fmt_llhls_use": "Used by: current browsers and Apple devices. Older apps and boxes may not play it.",
   "admin.stream_preset_fast": "Low delay",
   "admin.stream_preset_balanced": "Balanced",
   "admin.stream_preset_stable": "Maximum stability",

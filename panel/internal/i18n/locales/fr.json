@@ -3649,8 +3649,6 @@
   "admin.fmt_hls": "HLS classique",
   "admin.fmt_hls_desc": "Une playlist de courts morceaux MPEG-TS (segments) que le lecteur récupère l’un après l’autre. Robuste sur les réseaux mobiles et dans les navigateurs ; quelques secondes de retard de plus que MPEG-TS.",
   "admin.fmt_hls_use": "Utilisé par : navigateurs / lecteur web, Apple TV, smart TV, applications réglées sur HLS.",
-  "admin.fmt_llhls_desc": "HLS en très petites parties (200 ms) : environ 2–3 secondes de retard sur le direct, p. ex. pour le sport. Les réglages de tampon ci-dessous ne s’y appliquent pas ; de petits tampons signifient plus de coupures sur les connexions faibles.",
-  "admin.fmt_llhls_use": "Utilisé par : navigateurs récents et appareils Apple. Les applications et boîtiers anciens peuvent ne pas le lire.",
   "admin.stream_preset_fast": "Faible retard",
   "admin.stream_preset_balanced": "Équilibré",
   "admin.stream_preset_stable": "Stabilité maximale",

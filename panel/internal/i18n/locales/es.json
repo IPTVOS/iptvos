@@ -3649,8 +3649,6 @@
   "admin.fmt_hls": "HLS clásico",
   "admin.fmt_hls_desc": "Una lista de reproducción de piezas cortas MPEG-TS (segmentos) que el reproductor descarga una tras otra. Robusto en redes móviles y navegadores; unos segundos más de retraso que MPEG-TS.",
   "admin.fmt_hls_use": "Lo usan: navegadores / reproductor web, Apple TV, smart TV, aplicaciones configuradas en HLS.",
-  "admin.fmt_llhls_desc": "HLS en partes muy pequeñas (200 ms): unos 2–3 segundos por detrás del directo, p. ej. para deportes. Los ajustes de búfer de abajo no se aplican; búferes pequeños implican más cortes en conexiones débiles.",
-  "admin.fmt_llhls_use": "Lo usan: navegadores actuales y dispositivos Apple. Las aplicaciones y equipos antiguos pueden no reproducirlo.",
   "admin.stream_preset_fast": "Bajo retraso",
   "admin.stream_preset_balanced": "Equilibrado",
   "admin.stream_preset_stable": "Máxima estabilidad",

@@ -51,7 +51,7 @@ export interface RestartSchedule { mode: '' | 'off' | 'interval' | 'daily' | 'we
 export interface StreamDelivery {
   /** VOD streams: the player is sent to the source file itself (no server in between) */
   direct?: boolean;
-  ts_output?: 'ts' | 'hls'; hls_mode?: 'hls' | 'llhls';
+  ts_output?: 'ts' | 'hls';
 }
 
 export interface Stream {
@@ -693,7 +693,6 @@ export interface SettingsValues {
   requests_enabled: boolean;
   requests_per_day: number;
   auto_update_agents: boolean;
-  auto_update_main: boolean;
   epg_auto_map: boolean;
   default_adult_mode: 'allow' | 'pin' | 'hide';
   default_content_language: string; // '' = the library's language
@@ -723,7 +722,6 @@ export interface SettingsValues {
   health_window_hours: number;
   health_unstable_fails: number;
   stream_ts_output: 'ts' | 'hls';
-  stream_hls_mode: 'hls' | 'llhls';
   retain_audit_days: number;
   credit_refund_minutes: number;
   plan_grace_days: number;
