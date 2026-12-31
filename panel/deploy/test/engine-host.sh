@@ -540,6 +540,17 @@ has "$out" "address for load balancers: panel.example.com, port 8444" "after a c
 all="${all//$(token)/}"
 
 # an installed panel whose database is not there (its disk is not mounted): nothing is changed
+# (without DB_APP in .env the panel's own files or its role's password tell it)
+/usr/bin/cp -p "$APP/.env" $T/env
+for l in '/^DB_APP/d' '/^DB_APP=/d'; do
+  sed -i "$l" "$APP/.env"; mv "$DATA/db" /disk; mkdir "$DATA/db"
+  [ "$l" != '/^DB_APP=/d' ] || { mkdir /core; /usr/bin/cp -a "$DATA/core/." /core/; find "$DATA/core" -type f -delete; }
+  run bash $T/install-unverified.sh --package "$P.tar.gz"
+  [ "$rc" = 1 ] && [ -z "$(ls -A "$DATA/db")" ] || bad "no database and no DB_APP ($l): exit $rc, a new one was made"
+  has "$out" "is its disk mounted" "no database and no DB_APP ($l)"
+  rm -rf "$DATA/db"; mv /disk "$DATA/db"; [ ! -d /core ] || { /usr/bin/cp -a /core/. "$DATA/core/"; rm -rf /core; }
+  /usr/bin/cp -p $T/env "$APP/.env"
+done
 for d in "$DATA/db" "$DATA"; do
   mv "$d" /disk; mkdir "$d"; before="$(cat "$APP/.env"; ls -lR --time-style=full-iso "$d")"; : > $T/systemctl.log
   run bash $T/install-unverified.sh --package "$P.tar.gz"

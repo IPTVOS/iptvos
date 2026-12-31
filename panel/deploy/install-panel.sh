@@ -342,8 +342,11 @@ preflight() {
   elif [ -L "$APP/current" ] && [ ! -x "$APP/current/bin/iptv-core" ]; then
     fail existing "$APP holds a streaming server (edge), not a panel – install on a fresh server"
   fi
-  # (DB_APP: the host command set up the panel's role in its database)
-  if [ "$(kept DB_APP)" = 1 ] && [ ! -f "$DATA/db/PG_VERSION" ]; then
+  # it had a database when the host command set up the panel's role there
+  # (DB_APP, DB_APP_PASSWORD) or the panel ran: only that writes files into its
+  # folder. SECRET_KEY and a release alone are a first install that was cut off.
+  if [ ! -f "$DATA/db/PG_VERSION" ] && [ -n "$(kept ADMIN_TOKEN)" ] &&
+    { [ -n "$(kept DB_APP)$(kept DB_APP_PASSWORD)" ] || [ -n "$(find "$DATA/core" -type f -print -quit 2>/dev/null)" ]; }; then
     fail existing "a panel is installed here, but its database is not in $DATA/db – is its disk mounted? Mount it, then run the installer again. Only if the database is lost for good: move $APP/.env away, and the installer sets up a new panel (--restore brings a backup back)"
   fi
   [ "$FAILED" = 0 ] || die "the server does not meet the requirements above"
@@ -540,6 +543,7 @@ else
     warn "the open package is installed; the one with modules comes back with: sudo iptvos update --modules"
   point_to() { ln -sfn "$1" "$APP/current.new" && mv -T "$APP/current.new" "$APP/current"; }
   rm -rf "$REL.new" && cp -a "$SRC" "$REL.new"
+  sync -f "$REL.new" || true   # on the disk before anything points to it (a power cut)
   # current names a whole release at every moment: a copy of the running one while its folder is replaced
   if [ -d "$REL" ] && [ "$(readlink -f "$APP/current")" = "$(readlink -f "$REL")" ]; then
     rm -rf "$REL.previous" && cp -al "$REL" "$REL.previous"

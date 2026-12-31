@@ -53,16 +53,22 @@ case "\$*" in
     [ ! -f $T/crashes ] || echo \$((\$(cat $T/core.pid) + 1)) > $T/core.pid   # started anew since the last look
     cat $T/core.pid 2>/dev/null || echo 0 ;;
   "show -p MainPID --value iptvos-web") echo 0 ;;
+  "show -p MainPID --value iptvos-agent") cat $T/agent.pid 2>/dev/null || echo 0 ;;
   "restart iptvos-core"*)
     if [ -f $T/kill-at-restart ]; then
       n=\$(cat $T/kill-at-restart)
       if [ "\$n" -gt 1 ]; then echo \$((n - 1)) > $T/kill-at-restart; else rm -f $T/kill-at-restart; kill -9 \$PPID; exit 0; fi
     fi
-    basename "\$(readlink $APP/current)" > $T/core-runs ;;
+    basename "\$(readlink $APP/current)" > $T/core-runs
+    [ ! -f $T/bad-from-now ] || mv $T/bad-from-now $T/bad-\$(cat $T/core-runs) ;;
 esac
 exit 0
 EOF
 printf '#!/bin/sh\nexit 0\n' > /stub/sysctl
+printf '#!/bin/sh\necho "$(basename "$(readlink %s/current)") $*" >> %s/sync.log\n' $APP $T > /stub/sync
+# a shell stands in for a program that runs (runs below); it finds what it is asked for here
+printf '#!/bin/sh\n[ ! -f %s/bad-$(basename "$(readlink %s/current)") ]\n' $T $APP > /stub/healthcheck
+printf '#!/bin/sh\necho same\n' > /stub/storage-setup
 cat > /stub/cp <<EOF
 #!/bin/sh
 # kill-at-handover: the same when the stream agent gets its new program
@@ -95,7 +101,7 @@ cat > /usr/lib/postgresql/16/bin/psql <<EOF
 case "\$*" in
   *pg_database_size*) cat $T/db-mb 2>/dev/null ;;
   *pg_tables*) echo 80 ;;
-  *pg_stat_activity*)
+  *pg_stat_activity*application_name*)   # the panel's own sessions, not an operator's
     n=\$(cat $T/migrating 2>/dev/null || echo 0)
     if [ "\$n" -gt 0 ]; then echo 1; echo \$((n - 1)) > $T/migrating; [ "\$n" -gt 1 ] || rm -f $T/bad-2.1.1; else echo 0; fi ;;
 esac
@@ -114,7 +120,7 @@ tree() { # tree VERSION DIR: a release's files (the host command names its versi
   echo "$1" > "$2/VERSION"; echo "$arch" > "$2/ARCH"
   # the panel answers unless /tmp/t/bad-VERSION exists; a backup holds no settings
   printf '#!/bin/sh\n[ "$1" != backup-restore ] || { while [ $# -gt 0 ]; do [ "$1" = -env-out ] && : > "$2"; shift; done; exit 0; }\n[ "$1" != healthcheck ] || [ ! -f %s/bad-%s ]\n' $T "$1" > "$2/bin/iptv-core"
-  printf '#!/bin/sh\n# %s\n[ "$1" != storage-setup ] || echo same\n' "$1" > "$2/bin/iptv-agent"
+  printf '#!/bin/sh\n# %s\n[ "$1" != storage-setup ] || echo same\n[ "$1" != drain ] || [ ! -f %s/drain-fails ] || exit 1\ncase "$1" in upgrade|drain) echo "$1" >> %s/agent.log ;; esac\n' "$1" $T $T > "$2/bin/iptv-agent"
   { cat /d/panel/iptvos; [ "${SAME_HOST:-0}" = 1 ] || echo "# $1"; } > "$2/iptvos"
   chmod 755 "$2"/bin/* "$2/iptvos"
 }
@@ -128,7 +134,8 @@ publish() { # publish VERSION
   echo "$1" > "$T/pub/channels/stable"; : > "$T/pub/channels/stable.sig"
 }
 installed() { # a panel of 2.1.0
-  rm -rf "$APP" "$DATA" $T/core.pid $T/cp-fails $T/df-free $T/df-room $T/db-mb $T/dump-kb $T/bad-* $T/kill-at-* $T/migrating $T/crashes
+  rm -rf "$APP" "$DATA" $T/core.pid $T/cp-fails $T/df-free $T/df-room $T/db-mb $T/dump-kb $T/bad-* $T/kill-at-* $T/migrating $T/crashes $T/agent.pid $T/drain-fails
+  : > $T/agent.log; : > $T/sync.log; chmod 666 $T/agent.log
   mkdir -p "$APP/releases" "$APP/bin" "$DATA/core/jobs/queue" "$DATA/db"
   echo 16 > "$DATA/db/PG_VERSION"
   chown -R iptvos:iptvos "$DATA/core"
@@ -140,6 +147,10 @@ installed() { # a panel of 2.1.0
   chmod 600 "$APP/.env"
   iptvos host-info
   : > $T/systemctl.log; : > $T/curl.log; echo 2.1.0 > $T/core-runs
+}
+runs() { # runs PROGRAM PIDFILE: PROGRAM (a shell from now on) runs, as a service would
+  /usr/bin/cp /bin/bash "$1.new"; /usr/bin/mv -f "$1.new" "$1"
+  "$1" -c 'sleep 300; :' >/dev/null 2>&1 & echo $! > "$2"; sleep 0.3
 }
 run() { out="$("$@" 2>&1)"; rc=$?; }
 version() { cat "$APP/current/VERSION"; }
@@ -158,6 +169,7 @@ run iptvos update
 [ "$(cat $T/core-runs)" = 2.1.1 ] || bad "update: the panel was not restarted"
 has "$(host_info)" '"version":"2.1.1"' "update: the host's version for the panel"
 [ -f "$APP/dist/2.1.1/iptvos-panel-2.1.1-linux-$other.tar.gz" ] || bad "update: the other package is not kept for the load balancers"
+grep -q "^2\.1\.0 -f $APP/releases/2.1.1.new$" $T/sync.log || bad "update: the new release is not on the disk before the switch: $(cat $T/sync.log)"
 ! grep -q '^2\.1\.1 ' $T/curl.log || bad "update: downloads after the switch: $(grep '^2\.1\.1 ' $T/curl.log | tr '\n' ' ')"
 cmp -s "$APP/current/iptvos" /usr/local/bin/iptvos || bad "update: the host command is the old one"
 run iptvos update; has "$out" "already up to date (2.1.1)" "update again"
@@ -223,6 +235,36 @@ installed; touch $T/bad-2.1.1; echo 6 > $T/migrating; run iptvos update
 has "$out" "changes its database" "a long migration"
 # ... but not one that ends and starts anew while it does
 installed; touch $T/bad-2.1.1 $T/crashes; echo 100 > $T/core.pid; echo 25 > $T/migrating; run iptvos update; back "a panel that fails in its migration"
+
+# ... nor one that never ends
+installed; touch $T/bad-2.1.1; echo 1000 > $T/migrating
+export IPTVOS_MIGRATE_MAX=5; run iptvos update; unset IPTVOS_MIGRATE_MAX; back "a migration without an end"
+has "$out" "longer than" "a migration without an end"
+
+# the update was cut off, the server started again: the new release runs since
+# then, and it is the one a later update goes back to
+installed; echo 1 > $T/kill-at-restart; run iptvos update; runs "$APP/current/bin/iptv-core" $T/core.pid
+publish 2.1.2; touch $T/bad-2.1.2; run iptvos update; kill "$(cat $T/core.pid)"
+[ "$rc" = 1 ] && [ "$(version)" = 2.1.1 ] || bad "an update after one that was cut off, then ran: back to $(version): $out"
+# the same when it is finished later and does not come up then
+publish 2.1.1; installed; echo 1 > $T/kill-at-restart; run iptvos update; runs "$APP/current/bin/iptv-core" $T/core.pid
+touch $T/bad-from-now; run iptvos update; kill "$(cat $T/core.pid)"
+[ "$rc" = 1 ] && [ "$(version)" = 2.1.1 ] || bad "finishing an update that ran since then: back to $(version): $out"
+
+# the stream agent: cut off after its new program was put in place, the old one still runs
+installed; runs $T/old-agent $T/agent.pid
+run iptvos agent-sync
+[ "$rc" = 0 ] && grep -qx upgrade $T/agent.log || bad "an agent of before goes on: exit $rc: $out"
+kill "$(cat $T/agent.pid)"; : > $T/agent.log
+runs "$APP/bin/iptv-agent" $T/agent.pid; /usr/bin/cp "$APP/bin/iptv-agent" "$APP/releases/2.1.0/bin/iptv-agent"
+run iptvos agent-sync
+[ "$rc" = 0 ] && ! grep -q "handing over" <<< "$out" || bad "an agent that runs the release's program is upgraded again: $out"
+kill "$(cat $T/agent.pid)"
+# its workers: until the drain is done, the next run does it
+installed; echo old > "$APP/bin/iptv-worker"; echo new > "$APP/current/bin/iptv-worker"; chmod 755 "$APP/bin/iptv-worker" "$APP/current/bin/iptv-worker"
+touch $T/drain-fails; run iptvos agent-sync; has "$out" "the drain did not finish" "a drain that fails"
+rm -f $T/drain-fails; run iptvos agent-sync; grep -qx drain $T/agent.log || bad "the drain is not made up for: $out"
+: > $T/agent.log; run iptvos agent-sync; [ ! -s $T/agent.log ] || bad "a drain that is done is repeated: $(cat $T/agent.log)"
 
 # interrupted after the new panel answered: it is finished, and never goes back any more
 installed; touch $T/kill-at-handover; run iptvos update
@@ -384,5 +426,18 @@ has "$out" "iptvos-20260101-030000-auto.iptvos-backup" "a deleted backup is name
 old_files 320   # not enough whatever goes: nothing goes
 run iptvos update
 [ "$rc" = 1 ] && [ "$(left 2.0.)$(left auto)" = 23 ] || bad "no room whatever goes: exit $rc, $(ls "$DATA/backups" "$DATA/core/backups")"
+# automatic backups on another disk make no room here: they stay
+old_files 345; mkdir /dev/shm/b
+for f in "$DATA"/core/backups/*; do truncate -s 20M "/dev/shm/b/$(basename "$f")"; done
+chown -R iptvos /dev/shm/b; rm -rf "$DATA/core/backups"; ln -s /dev/shm/b "$DATA/core/backups"
+run iptvos update
+[ "$rc" = 1 ] && [ "$(find /dev/shm/b -name '*-auto*' | wc -l)" = 3 ] && [ -n "$(ls "$DATA"/backups/*2.0.8*)" ] || bad "backups on another disk were deleted for room here: exit $rc, $(ls /dev/shm/b "$DATA/backups")"
+rm -rf /dev/shm/b
+# when something was deleted and the dump fails after all, it says so
+old_files 390; echo 40960 > $T/dump-kb
+run iptvos update
+[ "$rc" = 1 ] && [ "$(left 2.0.8)" = 0 ] || bad "a dump that fails after room was made: exit $rc: $out"
+! grep -q "nothing was changed" <<< "$out" || bad "\"nothing was changed\" after a dump was deleted"
+has "$out" "the panel was not changed" "a dump that fails after room was made"
 
 if [ "$fails" = 0 ]; then echo "done"; fi

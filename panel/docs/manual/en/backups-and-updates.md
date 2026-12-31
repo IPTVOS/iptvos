@@ -142,7 +142,10 @@ the load balancers over ([Moving Main to another server](./moving-main.md)).
 On a server that already runs the panel, `sudo iptvos restore FILE` puts a
 backup back. Because it replaces the current database, it refuses a database
 that already holds panel data unless you add `--force`: everything changed
-since the backup is gone afterwards, and everyone has to sign in again.
+since the backup is gone afterwards, and everyone has to sign in again. The
+current panel is kept until the restored one answers: if a step fails or the
+restored panel does not start, the server puts it back, starts it and names the
+step. While both databases exist, the disk needs room for both.
 
 > **Caution:** If you only want single things back (e.g. lines deleted by
 > mistake), first check in the [audit log](./team-and-account.md) what exactly
@@ -202,7 +205,8 @@ What happens on the server:
   signing key. A package that is not signed or was changed is refused.
 - The database is copied first (section 2.6).
 - The panel restarts with the new version, which takes a moment. If the new
-  panel does not start, the server switches back to the previous version.
+  panel does not start, the server switches back to the previous version. While the
+  new panel still changes its database, the server waits, for at most two hours.
 - If the update is cut off, for example because the server restarts, the page
   says "The update to {v} was interrupted": click **Finish the update**. When the
   page offers the update again instead, start it again: it finishes what was left.
