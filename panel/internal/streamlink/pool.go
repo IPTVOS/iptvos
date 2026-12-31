@@ -369,6 +369,14 @@ func (e *Engine) onSlot(lb uint32, req uplink.SlotRequest) (uplink.SlotGrant, er
 	if p == nil { // no limit (any more): the URL as it is
 		return uplink.SlotGrant{URL: req.URL}, nil
 	}
+	if back := (slotKey{lb, prefix + "/return"}); req.Holder == prefix && e.slots[k] == nil && e.slots[back] != nil {
+		// a new agent process asks for the connection the channel came back
+		// to its main source with: the previous one held it as the second
+		e.slots[k] = e.slots[back]
+		delete(e.slots, back)
+		delete(e.released, k)
+		e.released[back] = now
+	}
 	if s := e.slots[k]; s != nil { // held already: the same account
 		if s.prov != req.Provider || s.ch != req.Channel {
 			return uplink.SlotGrant{}, errors.New("streamlink: slot mismatch")
