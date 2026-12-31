@@ -134,8 +134,12 @@ func (s *Service) Notify(ev Event) {
 	if s == nil {
 		return
 	}
-	if channelEvent(ev) && s.count(ev) { // one channel's problem: into the next report (digest.go)
-		return
+	if channelEvent(ev) { // one channel's problem: into the next report (digest.go)
+		c := ev
+		c.Repeat = c.Repeat || s.countedInWindow(ev)
+		if s.count(c) {
+			return
+		}
 	}
 	s.trackIncident(ev) // also the repeats the dedupe window keeps from the channels
 	if ev.Repeat {
