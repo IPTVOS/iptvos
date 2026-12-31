@@ -1754,21 +1754,64 @@ update_begin() {
   exec 9> "$APP/update.lock"
   flock -n 9 || die "another update runs on this server – wait for it to end, then: sudo iptvos update"
   find "$APP" -mindepth 1 -maxdepth 1 -type d -name '.update.*' -mmin +60 -exec rm -rf -- {} +
+  rm -rf "$APP"/releases/*.new   # copies that were not finished
 }
 
+# From just before the switch until the last step of an update, PENDING (root
+# only) names the folder of the release that ran before: what an interrupted
+# update goes back to when the new release does not come up.
+PENDING="$APP/update.pending"
+release_before() {
+  local d; d="$(cat "$PENDING" 2>/dev/null || true)"
+  [ -n "$d" ] && [ -x "$d/bin/iptv-core" ] && echo "$d"
+}
+go_back_to() { ( umask 077; echo "$1" > "$PENDING.new" ) && mv -f "$PENDING.new" "$PENDING"; }
+# point_to DIR: the running release is DIR (current names a whole one at every moment)
+point_to() { ln -sfn "$1" "$APP/current.new" && mv -T "$APP/current.new" "$CUR"; }
+put_host_command() { install -m 0755 "$1/iptvos" /usr/local/bin/iptvos.new && mv -f /usr/local/bin/iptvos.new /usr/local/bin/iptvos; }
+
 # update_unfinished: the running release was switched to, but the update ended
-# before its last step (write_host_info): the session or the server went away
+# before its last step: the session or the server went away
 update_unfinished() {
+  [ ! -f "$PENDING" ] || return 0
   as_svc test -f "$DATA/core/agent.json" || return 1
   ! as_svc grep -qF "\"version\":\"$(cat "$CUR/VERSION")\",\"edition\":\"$(edition_of "$CUR")\"" "$DATA/core/agent.json"
+}
+
+# update_start: the panel of the release that was switched to; the release
+# before it again when it does not come up (then this command ends here)
+update_start() {
+  local prev old
+  cmd_render
+  # with a release token: the channel files for the new panel's checker
+  # (it reads them through the host from its first start)
+  if [ -s "$RELEASE_TOKEN" ]; then release_channels || true; fi
+  # the panel and HTTPS restart; the database, cache and the agent keep running
+  say "Restarting the panel and waiting for it to answer"
+  systemctl restart iptvos-core iptvos-web
+  # it came up: what is left is finished, never taken back
+  if wait_healthy; then go_back_to "$(readlink -f "$CUR")"; return 0; fi
+  prev="$(release_before)" || prev=""
+  { [ -n "$prev" ] && [ "$prev" != "$(readlink -f "$CUR")" ]; } || die "the panel is not healthy – iptvos logs core"
+  old="$(cat "$prev/VERSION")"
+  warn "IPTV OS $(cat "$CUR/VERSION") is not healthy – switching back to $old"
+  point_to "$prev"
+  cmd_render
+  systemctl restart iptvos-core iptvos-web
+  wait_healthy || warn "the old version does not come up either: the new one may have changed the database – restore the dump in $DUMPS (pg_restore) and see iptvos logs core"
+  # last: until here the next run needs this command (an older one knows no interrupted update)
+  put_host_command "$prev"
+  rm -f "$PENDING"
+  die "update failed – iptvos logs core"
 }
 
 # update_finish: what is left once the panel of the new release answers
 update_finish() {
   local d
-  install -m 0755 "$CUR/iptvos" /usr/local/bin/iptvos.new && mv -f /usr/local/bin/iptvos.new /usr/local/bin/iptvos
+  put_host_command "$CUR"
   cmd_agent_sync
   write_host_info
+  rm -f "$PENDING"
   # keep the newest releases (the running one always stays)
   # shellcheck disable=SC2012
   ls -1dt "$APP"/releases/*/ 2>/dev/null | tail -n +$((KEEP_RELEASES + 1)) | while read -r d; do
@@ -1776,18 +1819,6 @@ update_finish() {
   done
   release_prune
   say "IPTV OS $(cat "$CUR/VERSION") is running ($(edition_of "$CUR") package)."
-}
-
-# update-finish: the rest of an interrupted update, by the host command of the
-# release that was switched to
-cmd_update_finish() {
-  need_root update-finish
-  update_begin
-  cmd_render
-  say "Restarting the panel and waiting for it to answer"
-  systemctl restart iptvos-core iptvos-web
-  wait_healthy || die "the panel is not healthy – iptvos logs core"
-  update_finish
 }
 
 # update [--check] [--channel stable|beta|dev] [--version V] [--modules|--open] [<release.tar.gz>]
@@ -1857,13 +1888,18 @@ cmd_update() {
       [ "$needs" != modules ] || [ "$cur_ed" = modules ] || echo "a module of this panel needs the package with modules: iptvos update --modules"
       return 0
     fi
-    if ! newer "$new" "$old" && [ -z "$version" ] && [ "$want_ed" = "$cur_ed" ]; then
+    # (the panel asks for the version that runs to have it finished; without an
+    # interrupted update --version with it installs it again, a repair)
+    if ! newer "$new" "$old" && { [ -z "$version" ] || [ "$version" = "$old" ]; } && [ "$want_ed" = "$cur_ed" ]; then
       if update_unfinished; then
         say "The update to $old was interrupted: finishing it"
-        rm -rf "$tmp"
-        exec bash "$CUR/iptvos" update-finish
-      fi
-      say "already up to date ($old)"; return 0
+        # (not on the copy that runs while a release is installed again: that goes on below)
+        if [ "$(readlink -f "$CUR")" = "$(readlink -f "$(release_dir "$old" "$cur_ed")")" ]; then
+          update_start
+          update_finish
+          return 0
+        fi
+      elif [ -z "$version" ]; then say "already up to date ($old)"; return 0; fi
     fi
     if [ "$want_ed" = modules ]; then
       local frc=0
@@ -1915,30 +1951,24 @@ cmd_update() {
   # before the switch: a download can take minutes, and the new panel asks
   # its load balancers to update soon after it starts.
   if [ "$want_ed" = open ]; then release_keep "$new" "$(dirname "$pkg")"; else release_keep "$new"; fi
-  local rel prev
+  local rel cur prev
   rel="$(release_dir "$new" "$want_ed")"
-  prev="$(readlink -f "$CUR")"
+  cur="$(readlink -f "$CUR")"
+  prev="$(release_before)" || prev="$cur"   # after an interrupted update: the one that last came up
   rm -rf "$rel.new" && mkdir -p "$APP/releases" && cp -a "$dir" "$rel.new"
-  [ "$(readlink -f "$rel")" = "$prev" ] && prev="$prev.previous" && rm -rf "$prev" && mv "$rel" "$prev"
-  rm -rf "$rel" && mv "$rel.new" "$rel"
-  ln -sfn "$rel" "$APP/current.new" && mv -T "$APP/current.new" "$CUR"
-  cmd_render
-  # with a release token: the channel files for the new panel's checker
-  # (it reads them through the host from its first start)
-  if [ -s "$RELEASE_TOKEN" ]; then release_channels || true; fi
-  # the panel and HTTPS restart; the database, cache and the agent keep running
-  say "Restarting the panel and waiting for it to answer"
-  # shellcheck disable=SC2046
-  systemctl restart iptvos-core iptvos-web
-  if ! wait_healthy; then
-    warn "IPTV OS $new is not healthy – switching back to $old"
-    ln -sfn "$prev" "$APP/current.new" && mv -T "$APP/current.new" "$CUR"
-    cmd_render
-    # shellcheck disable=SC2046
-    systemctl restart iptvos-core iptvos-web
-    wait_healthy || warn "the old version does not come up either: the new one may have changed the database – restore the dump in $DUMPS (pg_restore) and see iptvos logs core"
-    die "update failed – iptvos logs core"
+  if [ "$(readlink -f "$rel")" = "$cur" ] && [ "$prev" != "$rel.previous" ]; then
+    rm -rf "$rel.previous" && cp -al "$rel" "$rel.previous"
+    [ "$prev" != "$cur" ] || prev="$rel.previous"
   fi
+  [ "$prev" != "$rel" ] || prev="$cur"      # it is replaced now
+  go_back_to "$prev"
+  # from here on this command finishes the update, also when it is interrupted
+  put_host_command "$dir"
+  # the folder in use is never taken away: its copy runs meanwhile
+  if [ "$(readlink -f "$rel")" = "$cur" ]; then point_to "$rel.previous"; fi
+  rm -rf "$rel" && mv "$rel.new" "$rel"
+  point_to "$rel"
+  update_start
   update_finish
 }
 
@@ -2687,7 +2717,6 @@ case "${1:-}" in
   stop) shift; need_root stop; [ $# -gt 0 ] || die "usage: iptvos stop <service…>"; u="$(units_of "$@")"; systemctl stop $u ;;
   start) shift; need_root start; [ $# -gt 0 ] || die "usage: iptvos start <service…>"; u="$(units_of "$@")"; systemctl start $u ;;
   update) shift; cmd_update "$@" ;;
-  update-finish) cmd_update_finish ;;
   release-token) shift; cmd_release_token "$@" ;;
   release-channels) release_channels ;;
   release-keep) shift; release_keep "${1:-$(cat "$CUR/VERSION")}" "${2:-}" ;;

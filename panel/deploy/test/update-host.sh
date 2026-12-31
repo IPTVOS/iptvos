@@ -6,8 +6,10 @@
 #
 #   - an update takes every file it needs before it switches the release
 #   - one that was interrupted after the switch is finished by the next run,
-#     and `iptvos up` (the installer) restarts a panel that still runs the
-#     program of before
+#     (also one that 2.0.3's own command started, /v203/iptvos when it is
+#     there) or taken back when the new panel does not come up, and `iptvos up`
+#     (the installer) restarts a panel that still runs the program of before
+#   - `current` names a whole release at every moment
 #   - a job from the panel stops at the first failed step
 #   - one update at a time; the folders of killed runs go
 #   - the dump before an update leaves the database room on its disk
@@ -40,7 +42,7 @@ cat > /stub/openssl <<'EOF'
 [ "$1 $2" != "rand -hex" ] || { od -An -tx1 -N "$3" /dev/urandom | tr -d ' \n'; echo; }
 exit 0
 EOF
-# kill-at-restart: the session that runs the update goes away right then
+# kill-at-restart N: the session that runs the update goes away at the Nth restart
 cat > /stub/systemctl <<EOF
 #!/bin/bash
 echo "\$*" >> $T/systemctl.log
@@ -48,7 +50,10 @@ case "\$*" in
   "show -p MainPID --value iptvos-core") cat $T/core.pid 2>/dev/null || echo 0 ;;
   "show -p MainPID --value iptvos-web") echo 0 ;;
   "restart iptvos-core"*)
-    if [ -f $T/kill-at-restart ]; then rm -f $T/kill-at-restart; kill -9 \$PPID; exit 0; fi
+    if [ -f $T/kill-at-restart ]; then
+      n=\$(cat $T/kill-at-restart)
+      if [ "\$n" -gt 1 ]; then echo \$((n - 1)) > $T/kill-at-restart; else rm -f $T/kill-at-restart; kill -9 \$PPID; exit 0; fi
+    fi
     basename "\$(readlink $APP/current)" > $T/core-runs ;;
 esac
 exit 0
@@ -56,8 +61,19 @@ EOF
 printf '#!/bin/sh\nexit 0\n' > /stub/sysctl
 cat > /stub/cp <<EOF
 #!/bin/sh
+# kill-at-handover: the same when the stream agent gets its new program
+if [ -f $T/kill-at-handover ] && [ "\$1" = -p ]; then rm -f $T/kill-at-handover; kill -9 \$PPID; exit 1; fi
 if [ -f $T/cp-fails ] && [ "\$1" = -a ]; then echo "cp: No space left on device" >&2; exit 1; fi
 exec /usr/bin/cp "\$@"
+EOF
+# kill-at-mv N: the same at the Nth mv
+cat > /stub/mv <<EOF
+#!/bin/bash
+if [ -f $T/kill-at-mv ]; then
+  n=\$(cat $T/kill-at-mv)
+  if [ "\$n" -gt 1 ]; then echo \$((n - 1)) > $T/kill-at-mv; else rm -f $T/kill-at-mv; kill -9 \$PPID; exit 1; fi
+fi
+exec /usr/bin/mv "\$@"
 EOF
 # the free space of the data disk in MB, when a case sets it
 cat > /stub/df <<EOF
@@ -77,7 +93,8 @@ export PATH=/stub:$PATH IPTVOS_HEALTH_TRIES=2 IPTVOS_ENGINE_WAIT=1
 tree() { # tree VERSION DIR: a release's files (the host command names its version, so each differs)
   mkdir -p "$2/bin"
   echo "$1" > "$2/VERSION"; echo "$arch" > "$2/ARCH"
-  printf '#!/bin/sh\n# %s\n' "$1" > "$2/bin/iptv-core"
+  # the panel answers unless /tmp/t/bad-VERSION exists
+  printf '#!/bin/sh\n[ "$1" != healthcheck ] || [ ! -f %s/bad-%s ]\n' $T "$1" > "$2/bin/iptv-core"
   printf '#!/bin/sh\n# %s\n[ "$1" != storage-setup ] || echo same\n' "$1" > "$2/bin/iptv-agent"
   { cat /d/panel/iptvos; [ "${SAME_HOST:-0}" = 1 ] || echo "# $1"; } > "$2/iptvos"
   chmod 755 "$2"/bin/* "$2/iptvos"
@@ -92,7 +109,7 @@ publish() { # publish VERSION
   echo "$1" > "$T/pub/channels/stable"; : > "$T/pub/channels/stable.sig"
 }
 installed() { # a panel of 2.1.0
-  rm -rf "$APP" "$DATA" $T/core.pid $T/cp-fails $T/df-free $T/dump-kb
+  rm -rf "$APP" "$DATA" $T/core.pid $T/cp-fails $T/df-free $T/dump-kb $T/bad-* $T/kill-at-*
   mkdir -p "$APP/releases" "$APP/bin" "$DATA/core/jobs/queue" "$DATA/db"
   echo 16 > "$DATA/db/PG_VERSION"
   chown -R iptvos:iptvos "$DATA/core"
@@ -133,8 +150,9 @@ for u in /etc/systemd/system/iptvos-*.service; do
 done
 
 # ---- interrupted between the switch and the restart: the next run finishes it ------------
-installed; touch $T/kill-at-restart
+installed; echo 1 > $T/kill-at-restart
 run iptvos update
+[ "$(stat -c '%U %a' "$APP/update.pending" 2>&1)" = "root 600" ] || bad "the release to go back to is not kept root-only"
 [ "$(version)" = 2.1.1 ] && [ "$(cat $T/core-runs)" = 2.1.0 ] || bad "the interruption was not played: $(version), $(cat $T/core-runs)"
 run iptvos update
 [ "$rc" = 0 ] || bad "update after an interrupted one: exit $rc: $out"
@@ -143,6 +161,66 @@ has "$out" "finishing it" "update after an interrupted one"
 cmp -s "$APP/current/iptvos" /usr/local/bin/iptvos || bad "update after an interrupted one: the host command is the old one"
 cmp -s "$APP/current/bin/iptv-agent" "$APP/bin/iptv-agent" || bad "update after an interrupted one: the agent is the old one"
 has "$(host_info)" '"version":"2.1.1"' "update after an interrupted one"
+[ ! -e "$APP/update.pending" ] || bad "update after an interrupted one: still marked as unfinished"
+run iptvos update; has "$out" "already up to date (2.1.1)" "update after a finished one"
+
+# the panel's page asks for the version that runs: the same
+installed; echo 1 > $T/kill-at-restart; run iptvos update
+job job-0
+[ "$st" = "done" ] && [ "$(cat $T/core-runs)" = 2.1.1 ] || bad "finishing from the panel: $st, $(cat $T/core-runs)"
+has "$(cat "$DATA/core/jobs/job-0.log")" "finishing it" "finishing from the panel"
+
+# ... and one that 2.0.3's command started: it hands over to the new release's
+if [ -f /v203/iptvos ]; then
+  installed; cp /v203/iptvos "$APP/current/iptvos"; cp /v203/iptvos /usr/local/bin/iptvos; echo 1 > $T/kill-at-restart
+  run iptvos update
+  [ "$(version)" = 2.1.1 ] && [ "$(cat $T/core-runs)" = 2.1.0 ] || bad "2.0.3: the interruption was not played: $(version), $(cat $T/core-runs): $out"
+  run iptvos update
+  [ "$rc" = 0 ] && [ "$(cat $T/core-runs)" = 2.1.1 ] || bad "2.0.3: update after an interrupted one: exit $rc, $(cat $T/core-runs) runs: $out"
+  has "$(host_info)" '"version":"2.1.1"' "2.0.3: update after an interrupted one"
+fi
+
+# ---- a new release that does not come up: back to the one before, interrupted or not ------
+back() { # back WHAT: 2.1.0 runs again with its own host command
+  [ "$rc" = 1 ] && [ "$(version)" = 2.1.0 ] && [ "$(cat $T/core-runs)" = 2.1.0 ] || bad "$1: exit $rc, $(version), $(cat $T/core-runs) runs: $out"
+  has "$out" "switching back to 2.1.0" "$1"
+  cmp -s "$APP/current/iptvos" /usr/local/bin/iptvos || bad "$1: the host command is not the release's"
+  [ ! -e "$APP/update.pending" ] || bad "$1: still marked as unfinished"
+}
+installed; touch $T/bad-2.1.1; run iptvos update; back "a release that does not come up"
+installed; touch $T/bad-2.1.1; echo 1 > $T/kill-at-restart; run iptvos update
+[ "$(version)" = 2.1.1 ] || bad "the interruption was not played"
+run iptvos update; back "an interrupted update to a release that does not come up"
+rm -f $T/bad-2.1.1; run iptvos update
+[ "$rc" = 0 ] && [ "$(version)" = 2.1.1 ] || bad "the update after one that was taken back: exit $rc: $out"
+# interrupted on the way back
+installed; touch $T/bad-2.1.1; echo 2 > $T/kill-at-restart; run iptvos update
+[ "$(version)" = 2.1.0 ] || bad "the interruption on the way back was not played: $(version)"
+run iptvos update; back "an update interrupted on its way back"
+
+# interrupted after the new panel answered: it is finished, and never goes back any more
+installed; touch $T/kill-at-handover; run iptvos update
+[ ! -f $T/kill-at-handover ] && [ "$(cat $T/core-runs)" = 2.1.1 ] || bad "the interruption after the start was not played"
+touch $T/bad-2.1.1; run iptvos update
+[ "$rc" = 1 ] && [ "$(version)" = 2.1.1 ] || bad "a panel that came up once was taken back: exit $rc, $(version): $out"
+rm -f $T/bad-2.1.1; run iptvos update
+[ "$rc" = 0 ] && [ ! -e "$APP/update.pending" ] || bad "finishing after the start: exit $rc: $out"
+
+# ---- killed at any step: a whole release stays, and the next run repairs -------------------
+for v in 2.1.1 2.1.0; do   # the update, and the installed version once more
+  publish $v; n=0 cut=1
+  while [ $cut = 1 ] && [ $n -lt 40 ]; do
+    n=$((n + 1)); installed; echo $n > $T/kill-at-mv
+    run iptvos update --version $v
+    [ ! -f $T/kill-at-mv ] || { cut=0; rm -f $T/kill-at-mv; continue; }
+    [ -x "$APP/current/bin/iptv-core" ] && [ -f "$APP/current/VERSION" ] || bad "$v killed at mv $n: no release left ($(readlink "$APP/current"))"
+    run iptvos update --version $v
+    [ "$rc" = 0 ] && [ "$(version)" = $v ] && [ "$(cat $T/core-runs)" = $v ] && [ ! -e "$APP/update.pending" ] || bad "$v after a kill at mv $n: exit $rc, $(version): $out"
+    [ -z "$(ls -d "$APP"/releases/*.new 2>/dev/null)" ] || bad "$v after a kill at mv $n: an unfinished copy stays"
+  done
+  [ $n -gt 3 ] && [ $n -lt 40 ] || bad "$v: kills played: $n"
+done
+publish 2.1.1
 
 # ---- iptvos up (the installer): a panel that runs another program than the release's ------
 installed

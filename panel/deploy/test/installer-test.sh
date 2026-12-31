@@ -142,9 +142,13 @@ set -e
 if [ "$(printf '%s\n' "$out" | tail -n 1)" = "done" ]; then ok "engine on, check, main-enroll, the installer end to end"; else bad "engine-host.sh"; printf '%s\n' "$out" | sed 's/^/     /'; fi
 
 echo "== updates on the panel's server: interrupted, two at once, jobs from the panel, a full disk"
+# the host command of 2.0.3, whose updates hand over to the new release's (needs the tag)
+v203="$(mktemp -d)"
+git -C "$D" show v2.0.3:panel/deploy/panel/iptvos > "$v203/iptvos" 2>/dev/null || { rm -f "$v203/iptvos"; echo "     (no tag v2.0.3 here: the update from its own command is not tested)"; }
 set +e
-out="$(docker run --rm --network none -v "$D:/d:ro" "$IMG" bash /d/test/update-host.sh 2>&1)"
+out="$(docker run --rm --network none -v "$D:/d:ro" -v "$v203:/v203:ro" "$IMG" bash /d/test/update-host.sh 2>&1)"
 set -e
+rm -rf "$v203"
 if [ "$(printf '%s\n' "$out" | tail -n 1)" = "done" ]; then ok "updates"; else bad "update-host.sh"; printf '%s\n' "$out" | sed 's/^/     /'; fi
 
 echo "== the agent's storage (iptv-agent storage-setup) in the host command and the LB install"
