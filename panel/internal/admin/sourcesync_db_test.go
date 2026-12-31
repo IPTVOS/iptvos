@@ -443,3 +443,40 @@ func TestMovedSeriesReimport(t *testing.T) {
 	r.importAll(map[string]any{"as_series": true}, "EN | Series $T")
 	r.want("another language", r.q(`SELECT count(DISTINCT item_id)::text FROM vod_files WHERE source_url LIKE '%' || $1 || '%'`), "2")
 }
+
+// TestLinkByHandUnknownOrigin: a link edited before the title's provider and
+// playlist name were ever recorded stays, too; the next download says whose
+// the old one was. One of a title added by hand is nobody's.
+func TestLinkByHandUnknownOrigin(t *testing.T) {
+	r := newVODRig(t)
+	films := "DE | Films $T"
+	line := films + " ; Quiet Valley (2018) ; http://one.example/movie/u/p/$T1.mkv"
+	film := r.byHand("Quiet Valley", 2018, "http://one.example/movie/u/p/$T1.mkv")
+	own := r.byHand("Harbour Lights", 2020, "http://mine.example/$T.mkv")
+	file := func(item int64) map[string]any {
+		t.Helper()
+		return r.call(r.getItem, "GET", "", item, nil, 200)["files"].([]any)[0].(map[string]any)
+	}
+	for _, item := range []int64{film, own} {
+		id := int64(file(item)["id"].(float64))
+		r.call(r.editTitleSource, "PATCH", "", id, map[string]any{"source_url": fmt.Sprintf("http://other.example/%s%d.mkv", r.tag, item)}, 204)
+		r.call(r.editTitleSource, "PATCH", "", id, map[string]any{"playlist_link": true}, 409)
+	}
+	edited := r.q(rigFiles)
+	r.list(line)
+	r.reload()
+	r.importAll(nil, films)
+	r.want("the same playlist", r.q(rigFiles), edited)
+	r.list(strings.Replace(line, "/u/p/", "/u2/p2/", 1))
+	r.reload()
+	r.importAll(nil, films)
+	r.want("new credentials", r.q(rigFiles), edited)
+	if f := file(film); f["by_hand"] != true || f["playlist_url"] != "http://one.example/movie/u2/p2/"+r.tag+"1.mkv" {
+		t.Fatalf("the playlist's link: %v", f)
+	}
+	if f := file(own); f["by_hand"] != nil || f["playlist_url"] != nil {
+		t.Fatalf("a title of nobody's playlist: %v", f)
+	}
+	r.call(r.editTitleSource, "PATCH", "", int64(file(film)["id"].(float64)), map[string]any{"playlist_link": true}, 204)
+	r.want("the provider's", r.q(`SELECT (provider_id = $2)::text FROM vod_files WHERE source_url LIKE '%' || $1 || '1.mkv' AND item_id = $3`, r.provider.ID, film), "true")
+}

@@ -34,8 +34,9 @@ type SourceEdit struct {
 
 // EditSource changes one URL of a title. A new URL counts as confirmed: the
 // source is no longer missing, and the provider's playlist no longer changes
-// it (playlist_url keeps the playlist's, see PlaylistSource). On another host
-// it no longer belongs to the provider.
+// it (playlist_url keeps the old one, see PlaylistSource; whether it is a
+// playlist's shows at the next download when nothing was recorded before). On
+// another host it no longer belongs to the provider.
 func (s *Store) EditSource(ctx context.Context, fileID int64, in SourceEdit) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -57,7 +58,7 @@ func (s *Store) EditSource(ctx context.Context, fileID int64, in SourceEdit) err
 				playlist = old
 			}
 			_, err = tx.Exec(ctx, `UPDATE vod_files SET source_url = $2, container = $3, source_at = now(), source_missing_at = NULL,
-				playlist_url = CASE WHEN playlist_url <> '' OR provider_id IS NOT NULL OR source_name <> '' THEN $4 ELSE '' END,
+				playlist_url = $4,
 				playlist_provider_id = COALESCE(playlist_provider_id, provider_id),
 				provider_id = CASE WHEN $5 THEN COALESCE(playlist_provider_id, provider_id) END,
 				media = NULL, codec = '', resolution = 0 WHERE id = $1`,
@@ -74,6 +75,10 @@ func (s *Store) EditSource(ctx context.Context, fileID int64, in SourceEdit) err
 	return tx.Commit(ctx)
 }
 
+// playlistKnown: file f's link was edited by hand and the one before is known
+// to be a playlist's.
+const playlistKnown = `(f.playlist_url <> '' AND (f.playlist_provider_id IS NOT NULL OR f.source_name <> ''))`
+
 // PlaylistSource gives an edited link back the one its playlist has: the
 // playlist's changes are followed again. ErrPlaylistLink: it was not edited.
 func (s *Store) PlaylistSource(ctx context.Context, fileID int64) error {
@@ -83,10 +88,11 @@ func (s *Store) PlaylistSource(ctx context.Context, fileID int64) error {
 	}
 	defer tx.Rollback(ctx)
 	var playlist string
-	if err := tx.QueryRow(ctx, `SELECT playlist_url FROM vod_files WHERE id = $1 AND root_id IS NULL FOR UPDATE`, fileID).Scan(&playlist); err != nil {
+	var known bool
+	if err := tx.QueryRow(ctx, `SELECT playlist_url, `+playlistKnown+` FROM vod_files f WHERE id = $1 AND root_id IS NULL FOR UPDATE`, fileID).Scan(&playlist, &known); err != nil {
 		return mapErr(err)
 	}
-	if playlist == "" {
+	if !known {
 		return ErrPlaylistLink
 	}
 	if err := playlistSource(ctx, tx, fileID, playlist); err != nil {

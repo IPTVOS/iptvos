@@ -128,13 +128,13 @@ function SourceRow({ f, last, onPlay, onEdit, onPlaylistLink, onRemove }: { f: V
           {f.hdr && <Badge>HDR</Badge>}
           {f.container && <Badge>{f.container.toUpperCase()}</Badge>}
           {f.provider_off && <Badge tone="danger">{t('admin.tt_provider_off_badge')}</Badge>}
-          {f.playlist_url && <span title={t('admin.tt_by_hand_hint')}><Badge>{t('admin.tt_by_hand')}</Badge></span>}
+          {f.by_hand && <span title={t('admin.tt_by_hand_hint')}><Badge>{t('admin.tt_by_hand')}</Badge></span>}
           {f.missing_since && <span title={fmtDate(f.missing_since, lang)}><Badge tone="warning">{t('admin.t_state_missing')}</Badge></span>}
         </div>
         <Button size="icon-sm" variant="ghost" icon={<Play />} aria-label={t('admin.tp_play')} title={t('admin.tp_play')} onClick={onPlay} />
         {canWrite && !own && <Menu label={t('admin.actions')} items={[
           { label: t('admin.tt_edit_link'), icon: <Pencil />, onSelect: onEdit },
-          ...(f.playlist_url ? [{ label: t('admin.tt_playlist_link'), icon: <Undo2 />, onSelect: onPlaylistLink }] : []),
+          ...(f.by_hand ? [{ label: t('admin.tt_playlist_link'), icon: <Undo2 />, onSelect: onPlaylistLink }] : []),
           ...(last ? [] : ['separator' as const, { label: t('admin.tt_remove_link'), icon: <Trash2 />, danger: true, onSelect: onRemove }]),
         ]} />}
       </div>

@@ -195,7 +195,7 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 		return prevName(u)
 	})
 
-	var adopt, back, gone, reused []int64
+	var adopt, adoptHand, back, gone, reused []int64
 	var namedIDs []int64
 	var names []string
 	var lost []*providerFile // not listed under their URL
@@ -208,7 +208,11 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 			}
 		}
 		if e := cur[f.url]; e != nil {
-			if f.adopt && providerID > 0 && !f.byHand {
+			switch {
+			case !f.adopt || providerID == 0:
+			case f.byHand:
+				adoptHand = append(adoptHand, f.id)
+			default:
 				adopt = append(adopt, f.id)
 			}
 			if f.reused {
@@ -260,6 +264,9 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 	b := &pgx.Batch{}
 	if len(adopt) > 0 {
 		b.Queue(`UPDATE vod_files SET provider_id = $1 WHERE id = ANY($2)`, providerID, adopt)
+	}
+	if len(adoptHand) > 0 {
+		b.Queue(`UPDATE vod_files SET playlist_provider_id = $1 WHERE id = ANY($2)`, providerID, adoptHand)
 	}
 	if len(back) > 0 {
 		b.Queue(`UPDATE vod_files SET source_missing_at = NULL, source_at = now() WHERE id = ANY($1)`, back)
