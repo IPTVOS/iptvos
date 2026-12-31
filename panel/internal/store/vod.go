@@ -868,6 +868,28 @@ func (s *Store) ItemSeasons(ctx context.Context, itemID int64) ([]int, error) {
 	return out, rows.Err()
 }
 
+// SeasonsWithFiles lists the season numbers (below 100) of these series that
+// have something to play, in order.
+func (s *Store) SeasonsWithFiles(ctx context.Context, itemIDs []int64) (map[int64][]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT e.item_id, e.season FROM vod_episodes e
+		WHERE e.item_id = ANY($1) AND e.season < 100 AND EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id)
+		ORDER BY 1, 2`, itemIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]int{}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], n)
+	}
+	return out, rows.Err()
+}
+
 type EpisodeMeta struct {
 	Season   int
 	Episode  int

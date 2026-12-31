@@ -1,6 +1,7 @@
 package xtream
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -859,7 +860,6 @@ type stalkerMovie struct {
 	catID                                            string
 	ext                                              string
 	series                                           *store.VODItem // a series of the library
-	seasons                                          []int          // its season numbers
 }
 
 // stalkerMovies lists the line's movies and their categories.
@@ -915,11 +915,7 @@ func (h *Handler) stalkerMovieEntry(r *http.Request, s *stalkerSession, m stalke
 	if m.series != nil {
 		// A series: the seasons are its "series"; the cmd is a folder that
 		// create_link resolves (with &series=<season> to its first episode).
-		seasons := make([]any, 0, len(m.seasons))
-		for _, n := range m.seasons {
-			seasons = append(seasons, n)
-		}
-		e["is_series"], e["is_movie"], e["series"], e["cmd"], e["rtsp_url"] = 1, 0, seasons, "auto /media/"+strconv.FormatInt(m.id, 10)+".mpg", ""
+		e["is_series"], e["is_movie"], e["series"], e["cmd"], e["rtsp_url"] = 1, 0, []int{}, "auto /media/"+strconv.FormatInt(m.id, 10)+".mpg", ""
 		e["has_files"], e["use_http_tmp_link"] = boolInt(m.series.Episodes > 0), 1
 		return e
 	}
@@ -965,16 +961,35 @@ func (h *Handler) stalkerSeries(r *http.Request, u *store.User) ([]stalkerMovie,
 		items := v.items()
 		for i := range items {
 			it := &items[i]
-			seasons := make([]int, 0, it.Seasons)
-			for n := 1; n <= it.Seasons && n < 100; n++ {
-				seasons = append(seasons, n)
-			}
 			out = append(out, stalkerMovie{id: stalkerSeriesOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: logo(panelBase(r), it.Poster),
 				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating),
-				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), series: it, seasons: seasons})
+				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), series: it})
 		}
 	}
 	return out, libraryCategories(views, nil)
+}
+
+// stalkerSeasonNumbers fills in the seasons ("series") of the series on a page.
+func (h *Handler) stalkerSeasonNumbers(ctx context.Context, page []map[string]any) {
+	at := map[int64]map[string]any{}
+	var ids []int64
+	for _, e := range page {
+		if e["is_series"] == 1 {
+			id, _ := strconv.ParseInt(fmt.Sprint(e["id"]), 10, 64)
+			at[id-stalkerSeriesOffset] = e
+			ids = append(ids, id-stalkerSeriesOffset)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	seasons, err := h.st.SeasonsWithFiles(ctx, ids)
+	if err != nil {
+		return
+	}
+	for id, list := range seasons {
+		at[id]["series"] = list
+	}
 }
 
 // stalkerEpisodes are the playable episodes of a series in season / episode order.
@@ -1179,7 +1194,9 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 		for _, m := range list {
 			out = append(out, h.stalkerMovieEntry(r, s, m, adult))
 		}
-		stalkerJSON(w, stalkerPage(out, page, stalkerPageSize))
+		answer := stalkerPage(out, page, stalkerPageSize)
+		h.stalkerSeasonNumbers(r.Context(), answer["data"].([]map[string]any))
+		stalkerJSON(w, answer)
 	case "create_link":
 		cmd := r.Form.Get("cmd")
 		id, ext := stalkerCmdIDExt(cmd)

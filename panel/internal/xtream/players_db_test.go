@@ -694,3 +694,34 @@ func TestCatchupInTheRepeatedHour(t *testing.T) {
 		t.Errorf("an hour there is once: %v", got)
 	}
 }
+
+// A series entry of a portal names the seasons there are, also when one is
+// missing in between.
+func TestPortalSeasonGaps(t *testing.T) {
+	p := newPlayerPanel(t)
+	ctx := context.Background()
+	lib := int(p.insert(`INSERT INTO vod_libraries (name, kind, source) VALUES ($1, 'series', 'remote')`, "Shows "+p.tag))
+	t.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM vod_libraries WHERE id = $1`, lib) })
+	rt := store.RemoteTitle{Title: "Gap Show " + p.tag}
+	for _, n := range []int{2, 5} {
+		key := fmt.Sprintf("s%de1", n)
+		rt.Episodes = append(rt.Episodes, store.RemoteEpisode{Season: n, Episode: 1, URL: "https://files.example.com/" + key + ".mkv", Container: "mkv", Key: key})
+	}
+	rt.Key = store.RemoteKey(rt.Title, 0)
+	if _, err := p.st.UpsertRemoteTitles(ctx, lib, []store.RemoteTitle{rt}); err != nil {
+		t.Fatal(err)
+	}
+	box := p.line("mag", "")
+	if _, err := p.pool.Exec(ctx, `INSERT INTO bouquet_libraries (bouquet_id, library_id) SELECT bouquet_id, $2 FROM user_bouquets WHERE user_id = $1`, box.ID, lib); err != nil {
+		t.Fatal(err)
+	}
+	var page struct {
+		Data []struct {
+			Series []int `json:"series"`
+		} `json:"data"`
+	}
+	p.portal(box)("type=series&action=get_ordered_list", &page)
+	if len(page.Data) != 1 || fmt.Sprint(page.Data[0].Series) != "[2 5]" {
+		t.Errorf("seasons: %+v, want 2 and 5", page.Data)
+	}
+}
