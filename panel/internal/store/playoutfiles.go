@@ -1,0 +1,328 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/mediainfo"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// PlayoutFile is the file that plays one title of a custom channel.
+type PlayoutFile struct {
+	Row        int64  // engine_vod_files.id, 0 = no copy on a stream server
+	FileID     string // its id on its server
+	DurationMS int64
+	Server     int
+	Reason     string // why it is left out: no_file, other_server, codec, no_video ("" = it plays)
+}
+
+// PlayoutPlan is what a custom channel plays. The servers' lists and the
+// guide are both made of it, so they cannot differ.
+type PlayoutPlan struct {
+	Epoch  time.Time
+	Source int                 // the server that plays the files, 0 = none has one
+	Files  map[int]PlayoutFile // by position; every title of the list is in it
+	Order  []int               // the positions in order
+	Home   int                 // the server that should play them while it is there
+	Titles map[int]int         // how many titles each server has (of the channel's servers, when it has a list)
+
+	copies map[int][]playoutCopy
+}
+
+// playoutCandidates finds every ready copy of the titles of i (stream_id,
+// position, item_id, episode_id), the newest first.
+const playoutCandidates = `SELECT i.stream_id, i.position, f.id, f.file_id, f.duration, f.home_lb,
+		f.media->'video'->>'codec', f.media->'audio'->0->>'codec', f.media IS NOT NULL
+	FROM i LEFT JOIN LATERAL (
+		SELECT * FROM engine_vod_files ef WHERE i.episode_id IS NOT NULL AND ef.episode_id = i.episode_id
+			AND ef.state = 'ready' AND ef.file_id IS NOT NULL AND ef.home_lb IS NOT NULL
+		UNION ALL
+		SELECT * FROM engine_vod_files ef WHERE i.episode_id IS NULL AND ef.item_id = i.item_id AND ef.kind = 'movie'
+			AND ef.state = 'ready' AND ef.file_id IS NOT NULL AND ef.home_lb IS NOT NULL
+	) f ON true
+	ORDER BY i.stream_id, i.position, f.ready_at DESC NULLS LAST, f.id DESC`
+
+type playoutCopy struct {
+	PlayoutFile
+	video, audio string
+	known        bool // what is in it was reported
+}
+
+// PlayoutPlans returns what the custom channels play (streamID 0 = all).
+//
+// The files play on the server that holds them (a mirror is no library), so
+// a channel plays the titles its source server has. That should be the one the
+// operator chose, else (or when that has none) the one of its servers that has
+// the most of them (Home); while another plays, because that one is away, the plan is what the
+// other has (playout_channels.playing_on; On gives any server's). A title
+// whose only copies are elsewhere is left out, and so is one with other
+// codecs than the first title: the servers copy the files into one stream.
+// Which codecs a file has is reported after it is ready, file by file; the
+// plan changes for it once, when all the server's files of the list are known
+// (until then the server passes over such a file by itself).
+func PlayoutPlans(ctx context.Context, pool *pgxpool.Pool, streamID int64) (map[int64]*PlayoutPlan, error) {
+	out := map[int64]*PlayoutPlan{}
+	epochs, playing := map[int64]time.Time{}, map[int64]int{}
+	rows, err := pool.Query(ctx, `SELECT stream_id, epoch, COALESCE(playing_on, 0) FROM playout_channels WHERE $1 = 0 OR stream_id = $1`, streamID)
+	if err != nil {
+		return nil, err
+	}
+	var id int64
+	var epoch time.Time
+	var on int
+	if _, err := pgx.ForEachRow(rows, []any{&id, &epoch, &on}, func() error { epochs[id], playing[id] = epoch, on; return nil }); err != nil {
+		return nil, err
+	}
+	if len(epochs) == 0 {
+		return out, nil
+	}
+	servers, chosen := map[int64][]int{}, map[int64]int{}
+	rows, err = pool.Query(ctx, `SELECT s.stream_id, s.server_id, s.is_source FROM engine_channel_servers s JOIN playout_channels p USING (stream_id)
+		WHERE $1 = 0 OR s.stream_id = $1 ORDER BY s.stream_id, s.position, s.server_id`, streamID)
+	if err != nil {
+		return nil, err
+	}
+	var srv int
+	var isSource bool
+	if _, err := pgx.ForEachRow(rows, []any{&id, &srv, &isSource}, func() error {
+		servers[id] = append(servers[id], srv)
+		if isSource {
+			chosen[id] = srv
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	copies, order, err := playoutCopies(ctx, pool, `WITH i AS (SELECT stream_id, position, item_id, episode_id FROM playout_items
+		WHERE $1 = 0 OR stream_id = $1) `+playoutCandidates, streamID)
+	if err != nil {
+		return nil, err
+	}
+	for id, e := range epochs {
+		p := planPlayout(copies[id], order[id], servers[id], chosen[id])
+		if p.Titles[playing[id]] > 0 {
+			p = p.On(playing[id])
+		}
+		p.Epoch = e
+		out[id] = p
+	}
+	return out, nil
+}
+
+// CheckPlayout tells what a list that is not saved yet would play on these
+// servers; source is the operator's source server (0 = not chosen). The
+// entries have what the check needs, not the titles' names.
+func (s *Store) CheckPlayout(ctx context.Context, items []PlayoutItem, servers []int, source int) ([]PlayoutEntry, error) {
+	pos, ids, eps := make([]int32, len(items)), make([]*int64, len(items)), make([]*int64, len(items))
+	for i, it := range items {
+		pos[i] = int32(i)
+		if it.ItemID != 0 {
+			ids[i], eps[i] = &it.ItemID, it.EpisodeID
+		}
+	}
+	copies, order, err := playoutCopies(ctx, s.pool, `WITH i AS (SELECT 0::bigint AS stream_id, * FROM unnest($1::int[], $2::bigint[], $3::bigint[])
+		AS t(position, item_id, episode_id)) `+playoutCandidates, pos, ids, eps)
+	if err != nil {
+		return nil, err
+	}
+	plan := planPlayout(copies[0], order[0], servers, source)
+	plan.Files = playoutFiles(plan.copies, plan.Order, plan.Source, true) // what is known by now
+	files, err := s.playoutFileInfo(ctx, plan.rows())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PlayoutEntry, len(items))
+	for i := range out {
+		out[i].setFile(plan.Files[i], files)
+	}
+	return out, nil
+}
+
+// PlayoutServers returns a channel's stream servers in their order and the
+// source server the operator chose (0 = none).
+func (s *Store) PlayoutServers(ctx context.Context, streamID int64) (servers []int, source int, err error) {
+	rows, err := s.pool.Query(ctx, `SELECT server_id, is_source FROM engine_channel_servers WHERE stream_id = $1 ORDER BY position, server_id`, streamID)
+	if err != nil {
+		return nil, 0, err
+	}
+	var id int
+	var src bool
+	_, err = pgx.ForEachRow(rows, []any{&id, &src}, func() error {
+		servers = append(servers, id)
+		if src {
+			source = id
+		}
+		return nil
+	})
+	return servers, source, err
+}
+
+// rows are the files a plan names.
+func (p *PlayoutPlan) rows() []int64 {
+	var ids []int64
+	for _, f := range p.Files {
+		if f.Row != 0 {
+			ids = append(ids, f.Row)
+		}
+	}
+	return ids
+}
+
+// setFile puts the plan's file into the entry.
+func (e *PlayoutEntry) setFile(f PlayoutFile, files map[int64]playoutFileInfo) {
+	e.Skip = f.Reason
+	if f.Row == 0 {
+		return
+	}
+	in := files[f.Row]
+	e.FileID, e.DurationMS, e.Media, e.Size, e.NodeName, e.Container = &f.Row, f.DurationMS, in.media, in.size, in.server, "mp4"
+	if in.media != nil && in.media.Video != nil {
+		e.Codec, e.Resolution = in.media.Video.Codec, in.media.Video.Height
+	}
+}
+
+func playoutCopies(ctx context.Context, pool *pgxpool.Pool, sql string, args ...any) (map[int64]map[int][]playoutCopy, map[int64][]int, error) {
+	rows, err := pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	copies, order := map[int64]map[int][]playoutCopy{}, map[int64][]int{}
+	var id int64
+	var pos int
+	var row *int64
+	var file, video, audio *string
+	var dur *float64
+	var home *int
+	var known *bool
+	_, err = pgx.ForEachRow(rows, []any{&id, &pos, &row, &file, &dur, &home, &video, &audio, &known}, func() error {
+		if copies[id] == nil {
+			copies[id] = map[int][]playoutCopy{}
+		}
+		if _, ok := copies[id][pos]; !ok {
+			copies[id][pos] = nil
+			order[id] = append(order[id], pos)
+		}
+		if row == nil {
+			return nil
+		}
+		c := playoutCopy{PlayoutFile: PlayoutFile{Row: *row, FileID: *file, DurationMS: int64(*dur * 1000), Server: *home}, known: *known}
+		if video != nil {
+			c.video = *video
+		}
+		if audio != nil {
+			c.audio = *audio
+		}
+		copies[id][pos] = append(copies[id][pos], c)
+		return nil
+	})
+	return copies, order, err
+}
+
+func planPlayout(copies map[int][]playoutCopy, order, servers []int, chosen int) *PlayoutPlan {
+	p := &PlayoutPlan{Home: chosen, Order: order, Titles: map[int]int{}, copies: copies}
+	for _, list := range copies {
+		has := map[int]bool{}
+		for _, c := range list {
+			if !has[c.Server] && (len(servers) == 0 || slices.Contains(servers, c.Server)) {
+				has[c.Server] = true
+				p.Titles[c.Server]++
+			}
+		}
+	}
+	if p.Titles[p.Home] == 0 {
+		if len(servers) == 0 { // no list: every server that has files, the first by id
+			servers = slices.Sorted(maps.Keys(p.Titles))
+		}
+		for _, id := range servers {
+			if p.Titles[id] > p.Titles[p.Home] {
+				p.Home = id
+			}
+		}
+	}
+	return p.On(p.Home)
+}
+
+// On is the plan while server plays the files.
+func (p *PlayoutPlan) On(server int) *PlayoutPlan {
+	q := *p
+	q.Source, q.Files = server, playoutFiles(p.copies, p.Order, server, false)
+	return &q
+}
+
+// playoutFiles finds the file of every title on a server. partly: codecs are
+// compared though not all of its files are known.
+func playoutFiles(copies map[int][]playoutCopy, order []int, server int, partly bool) map[int]PlayoutFile {
+	out := make(map[int]PlayoutFile, len(order))
+	on := make(map[int]*playoutCopy, len(order))
+	known := true
+	for _, pos := range order {
+		if i := slices.IndexFunc(copies[pos], func(c playoutCopy) bool { return c.Server == server }); i >= 0 {
+			c := copies[pos][i]
+			on[pos] = &c
+			known = known && c.known
+		}
+	}
+	var first *playoutCopy // the servers compare every file with the first one
+	for _, pos := range order {
+		c := on[pos]
+		switch {
+		case len(copies[pos]) == 0:
+			out[pos] = PlayoutFile{Reason: "no_file"}
+			continue
+		case c == nil:
+			f := copies[pos][0].PlayoutFile
+			f.Reason = "other_server"
+			out[pos] = f
+			continue
+		case !known && !partly:
+		case c.known && c.video == "":
+			c.Reason = "no_video"
+		case first == nil:
+			first = c
+		case first.known && c.known && (c.video != first.video || c.audio != first.audio):
+			c.Reason = "codec"
+		}
+		out[pos] = c.PlayoutFile
+	}
+	return out
+}
+
+type playoutFileInfo struct {
+	media  *mediainfo.Info // nil: its server has not reported it
+	size   int64
+	server string
+}
+
+// playoutFileInfo reads what is known about files of the stream servers.
+func (s *Store) playoutFileInfo(ctx context.Context, ids []int64) (map[int64]playoutFileInfo, error) {
+	rows, err := s.pool.Query(ctx, `SELECT f.id, f.size, COALESCE(e.name, ''), f.media FROM engine_vod_files f LEFT JOIN engine_servers e ON e.id = f.home_lb
+		WHERE f.id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]playoutFileInfo{}
+	var id int64
+	var raw []byte
+	var f playoutFileInfo
+	_, err = pgx.ForEachRow(rows, []any{&id, &f.size, &f.server, &raw}, func() error {
+		f.media = nil
+		var m mediainfo.Info
+		if len(raw) > 0 && json.Unmarshal(raw, &m) == nil {
+			f.media = &m
+		}
+		out[id] = f
+		return nil
+	})
+	return out, err
+}
+
+// SetPlayingOn notes the server that plays custom channels' files now.
+func SetPlayingOn(ctx context.Context, pool *pgxpool.Pool, streamID int64, server uint32) error {
+	_, err := pool.Exec(ctx, `UPDATE playout_channels SET playing_on = $2 WHERE stream_id = $1 AND playing_on IS DISTINCT FROM $2`, streamID, int64(server))
+	return err
+}

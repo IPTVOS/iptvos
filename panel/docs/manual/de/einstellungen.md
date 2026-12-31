@@ -838,7 +838,7 @@ deinem Konto.
 
 ### 15.4 Kostenpflichtige Module
 
-> Der [Marketplace](https://iptv-os.com/marketplace) zeigt derzeit eine Vorschau. Verkauf und Tests sind noch geschlossen. Die folgenden Abschnitte beschreiben den Ablauf nach der Eröffnung.
+> Der [Marketplace](https://iptv-os.com/marketplace) zeigt die Module. Was du gerade testen oder kaufen kannst, zeigt die Store-Seite (Abschnitt 15.5); die folgenden Abschnitte beschreiben, wie das Panel damit umgeht.
 
 Kostenpflichtige Module kaufst du auf iptv-os.com (*Module*), jedes für ein
 verknüpftes Panel. Ein verknüpftes Panel fragt IPTV OS einmal am Tag – und wenn
@@ -859,7 +859,7 @@ nicht verknüpftes Panel fragt nichts.
 
 ### 15.5 Der IPTV-OS-Store
 
-Der Marketplace zeigt eine Vorschau. Käufe und Testphasen sind noch nicht verfügbar.
+Die Store-Seite zeigt, was IPTV OS diesem Panel gerade anbietet.
 Der Store hat einen eigenen
 Menüeintrag, **Einstellungen › IPTV-OS-Store** (Adresse `/store`, nur der
 Inhaber); die Karte des verknüpften Kontos hat ebenfalls einen Knopf

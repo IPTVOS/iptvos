@@ -26,6 +26,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/seed"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // routesProtocol is the first agent protocol that takes routes. An older
@@ -263,8 +264,14 @@ func (e *Engine) route(ctx context.Context) {
 				noServer = append(noServer, info.ID)
 			}
 		}
-		if in.Source == "" && info.Home != 0 && slices.Contains(order, info.Home) {
-			in.Source = lbID(info.Home) // a 24/7 channel plays its files where they are
+		if isPlayout(info.Source) { // a custom channel plays its files where they are
+			chosen := uint32(0)
+			if in.Source != "" {
+				chosen = uint32(lbNum(in.Source))
+			}
+			if src := info.Playout.source(chosen, order, func(id uint32) bool { return up[id] && protos[id] >= need }); src != 0 {
+				in.Source = lbID(src)
+			}
 		}
 		if conf.Timeshift != 0 {
 			in.TimeshiftPins = []string{lbID(conf.Timeshift)}
@@ -321,6 +328,9 @@ func (e *Engine) route(ctx context.Context) {
 		plans[ch] = plan
 		if plan.Seed != "" {
 			sources[ch] = uint32(lbNum(plan.Seed))
+			if isPlayout(info.Source) {
+				e.notePlaying(ctx, info.ID, sources[ch])
+			}
 		}
 		tok := e.plans[ch].grant.Token
 		// a relay whose parent cannot be reached may read the provider itself
@@ -436,6 +446,9 @@ func (e *Engine) route(ctx context.Context) {
 				if lc, ok = forProtocol(lc, l.rep.Protocol); !ok {
 					continue // no source this agent reads (sources.go)
 				}
+				if pl := chans[lc.ID].Playout.list(id); pl != nil { // a custom channel: the titles this server has
+					lc.Sources = []uplink.Source{{URL: playoutPrefix, Playout: pl}}
+				}
 				if timeshiftOf(plans, e.planView, lc.ID) == id { // only the timeshift server records (recording.go)
 					lc = withRecording(lc, chans[lc.ID].Rec)
 				}
@@ -494,6 +507,22 @@ func (e *Engine) route(ctx context.Context) {
 			sendRoutes(s, s.final)
 		}
 	}
+}
+
+// notePlaying stores the server that plays a custom channel's files, for its
+// guide (store.PlayoutPlans).
+func (e *Engine) notePlaying(ctx context.Context, id int64, server uint32) {
+	if e.playing[id] == server {
+		return
+	}
+	if err := store.SetPlayingOn(ctx, e.d.pool, id, server); err != nil {
+		e.log.Warn("the source server of a custom channel not noted: its guide follows later", "channel", id, "err", err)
+		return
+	}
+	if e.playing == nil {
+		e.playing = map[int64]uint32{}
+	}
+	e.playing[id] = server
 }
 
 // Replan reads the channels' settings again and plans at once (a

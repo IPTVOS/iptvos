@@ -21,7 +21,7 @@ const maxAuditBody = 64 << 10
 
 // Not changes: previews, checks of input, lookups.
 var auditSkip = map[string]bool{
-	"streams.preview": true, "lists.preview": true, "providers.check": true, "import.preview": true, "lines.quote": true,
+	"streams.preview": true, "lists.preview": true, "providers.check": true, "import.preview": true, "lines.quote": true, "playout.check": true,
 	"auth.touch": true, // activity ping of the panel
 }
 

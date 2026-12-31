@@ -117,8 +117,8 @@ func gone(err error) bool {
 // of them (the one with the most channels). Each country runs in group (the
 // store's: what a country added goes again when its guide fails half way). A
 // country that fails is tried once more and then left out – it comes back as
-// skipped, and the log names it; the pack fails
-// only when every country does (or add does).
+// skipped, and the log names it; of one that is damaged both times what could
+// be read is taken. The pack fails only when every country does (or add does).
 func (s *Service) eachPackCountry(ctx context.Context, code string, add func([]store.EPGChannel, []store.EPGProgramme) error, group func(func() error) error) (skipped []string, err error) {
 	all, err := s.IPTVOSCountries(ctx)
 	if err != nil {
@@ -158,9 +158,18 @@ func (s *Service) eachPackCountry(ctx context.Context, code string, add func([]s
 			addErr = add(chans, progs)
 			return addErr
 		}
-		try := func() error {
+		try := func(last bool) error {
 			mine = map[string]bool{}
-			err := group(func() error { return s.fetch(ctx, Scheme+c.Code, part) })
+			err := group(func() error {
+				read, err := s.fetch(ctx, Scheme+c.Code, part)
+				if err == nil && read.Damage != nil {
+					if !last {
+						return read.Damage
+					}
+					s.log.Warn("log.epg_damaged_used", "source", "IPTV OS EPG "+strings.ToUpper(c.Code), "error", read.Damage.Error())
+				}
+				return err
+			})
 			if err != nil { // what it added is gone: its channels are free for the countries after it
 				for id := range mine {
 					delete(seen, id)
@@ -168,7 +177,7 @@ func (s *Service) eachPackCountry(ctx context.Context, code string, add func([]s
 			}
 			return err
 		}
-		err := try()
+		err := try(inARow >= packGiveUp)
 		// once more for a failure that may pass – not for a file that is not there or too
 		// large, and not when the service is plainly down (packGiveUp failures in a row):
 		// then every country would wait twice
@@ -178,7 +187,7 @@ func (s *Service) eachPackCountry(ctx context.Context, code string, add func([]s
 				return nil, ctx.Err()
 			case <-time.After(packRetryAfter):
 			}
-			err = try()
+			err = try(true)
 		}
 		switch {
 		case addErr != nil:

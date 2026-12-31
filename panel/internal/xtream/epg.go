@@ -2,18 +2,21 @@ package xtream
 
 import (
 	"bufio"
-	"compress/gzip"
+	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
+	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -21,9 +24,18 @@ import (
 )
 
 const (
-	guidePast   = 12 * time.Hour
-	guideFuture = 7 * 24 * time.Hour
+	guidePast        = 12 * time.Hour
+	guidePastArchive = 7 * 24 * time.Hour // the most a channel with catch-up gets; the sources' listings are kept as long
+	guideFuture      = 7 * 24 * time.Hour
+	guideStep        = time.Hour // xmltv.php: the guide moves on once an hour, in between it is the same document
 )
+
+// guideSince: from when on players get a channel's programmes, as far back as
+// its catch-up reaches, at least guidePast and at most guidePastArchive.
+func guideSince(s *store.Stream, now time.Time) time.Time {
+	_, days := archiveFlags(*s)
+	return now.Add(-min(max(time.Duration(days)*24*time.Hour, guidePast), guidePastArchive))
+}
 
 // xmltv serves GET /xmltv.php?username=&password= — the guide for the
 // channels this line can watch (players load it via the M3U url-tvg header).
@@ -101,89 +113,106 @@ func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User
 		return
 	}
 	base := panelBase(r)
+	now := time.Now().Truncate(guideStep)
 	type ch struct{ name, icon string }
-	chans := map[string]ch{}
-	var ids []string
-	for _, s := range streams {
-		if s.EPGKey() == "" {
+	var chans []ch
+	var want []playout.Listing
+	var keys []string
+	at := map[string]int{}
+	for i := range streams {
+		s := &streams[i]
+		k := s.EPGKey()
+		if k == "" {
 			continue
 		}
-		if _, ok := chans[s.EPGKey()]; !ok {
-			chans[s.EPGKey()] = ch{s.Name, logo(base, s.LogoURL)}
-			ids = append(ids, s.EPGKey())
+		from := guideSince(s, now)
+		if n, ok := at[k]; ok { // several channels share a guide: as far back as the one with the longest catch-up
+			if from.Before(want[n].From) {
+				want[n].From = from
+			}
+			continue
 		}
+		at[k] = len(want)
+		want = append(want, playout.Listing{Key: k, From: from, To: now.Add(guideStep + guideFuture)})
+		chans, keys = append(chans, ch{s.Name, logo(base, s.LogoURL)}), append(keys, k)
 	}
-	now := time.Now()
-	progs, err := h.play.Programmes(r.Context(), ids, now.Add(-guidePast), now.Add(guideFuture), 0)
+	rev, err := h.play.Revision(r.Context(), keys)
 	if err != nil {
 		h.authError(w, r, err)
 		return
 	}
+	// The document's key is everything it is made of. Nothing of the line is in
+	// it: lines with the same channels get the same document, others never.
+	name := h.serverName()
+	sum := sha256.New()
+	_ = json.NewEncoder(sum).Encode([]any{1, rev, name, now.Unix()})
+	for i, c := range chans {
+		_ = json.NewEncoder(sum).Encode([]any{want[i].Key, want[i].From.Unix(), c.name, c.icon})
+	}
+	key := hex.EncodeToString(sum.Sum(nil))
 
-	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	var out io.Writer = w
-	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-		w.Header().Set("Content-Encoding", "gzip")
-		gz := gzip.NewWriter(w)
-		defer gz.Close()
-		out = gz
+	render := func(ctx context.Context, out io.Writer) error {
+		bw := bufio.NewWriterSize(out, 64<<10)
+		esc := func(s string) { _ = xml.EscapeText(bw, []byte(s)) }
+		bw.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<!DOCTYPE tv SYSTEM "xmltv.dtd">` + "\n")
+		bw.WriteString(`<tv generator-info-name="`)
+		esc(name)
+		bw.WriteString(`">` + "\n")
+		const layout = "20060102150405 -0700"
+		opt := func(tag, v string) {
+			if v != "" {
+				bw.WriteString("<" + tag + ">")
+				esc(v)
+				bw.WriteString("</" + tag + ">")
+			}
+		}
+		// Only channels with listings: players otherwise show empty rows.
+		err := h.play.Listings(ctx, want, func(i int) error {
+			bw.WriteString(`  <channel id="`)
+			esc(want[i].Key)
+			bw.WriteString(`"><display-name>`)
+			esc(chans[i].name)
+			bw.WriteString(`</display-name>`)
+			if chans[i].icon != "" {
+				bw.WriteString(`<icon src="`)
+				esc(chans[i].icon)
+				bw.WriteString(`"/>`)
+			}
+			_, err := bw.WriteString("</channel>\n")
+			return err
+		}, func(_ int, p *store.EPGProgramme) error {
+			bw.WriteString(`  <programme start="` + p.Start.Format(layout) + `" stop="` + p.Stop.Format(layout) + `" channel="`)
+			esc(p.ChannelID)
+			bw.WriteString(`"><title>`)
+			esc(p.Title)
+			bw.WriteString(`</title>`)
+			opt("sub-title", p.SubTitle)
+			opt("desc", p.Description)
+			opt("category", p.Category)
+			_, err := bw.WriteString("</programme>\n") // an error of the writer stays with it: this one tells
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		bw.WriteString("</tv>\n")
+		return bw.Flush()
 	}
-	bw := bufio.NewWriterSize(out, 64<<10)
-	defer bw.Flush()
 
-	esc := func(s string) { _ = xml.EscapeText(bw, []byte(s)) }
-	bw.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<!DOCTYPE tv SYSTEM "xmltv.dtd">` + "\n")
-	bw.WriteString(`<tv generator-info-name="`)
-	esc(h.serverName())
-	bw.WriteString(`">` + "\n")
-	// Only channels with listings: players otherwise show empty rows.
-	has := map[string]bool{}
-	for _, p := range progs {
-		has[p.ChannelID] = true
+	d, err := h.guides.open(r.Context(), key, render)
+	if err == nil {
+		defer d.Close()
+		h.guides.serve(w, r, key, d)
+		return
 	}
-	for _, id := range ids {
-		if !has[id] {
-			continue
-		}
-		c := chans[id]
-		bw.WriteString(`  <channel id="`)
-		esc(id)
-		bw.WriteString(`"><display-name>`)
-		esc(c.name)
-		bw.WriteString(`</display-name>`)
-		if c.icon != "" {
-			bw.WriteString(`<icon src="`)
-			esc(c.icon)
-			bw.WriteString(`"/>`)
-		}
-		bw.WriteString("</channel>\n")
+	if r.Context().Err() != nil {
+		return
 	}
-	const layout = "20060102150405 -0700"
-	for _, p := range progs {
-		bw.WriteString(`  <programme start="` + p.Start.Format(layout) + `" stop="` + p.Stop.Format(layout) + `" channel="`)
-		esc(p.ChannelID)
-		bw.WriteString(`"><title>`)
-		esc(p.Title)
-		bw.WriteString(`</title>`)
-		if p.SubTitle != "" {
-			bw.WriteString(`<sub-title>`)
-			esc(p.SubTitle)
-			bw.WriteString(`</sub-title>`)
-		}
-		if p.Description != "" {
-			bw.WriteString(`<desc>`)
-			esc(p.Description)
-			bw.WriteString(`</desc>`)
-		}
-		if p.Category != "" {
-			bw.WriteString(`<category>`)
-			esc(p.Category)
-			bw.WriteString(`</category>`)
-		}
-		bw.WriteString("</programme>\n")
+	if !errors.Is(err, errGuideBusy) {
+		h.log.Warn("log.guide_failed", "error", err.Error())
 	}
-	bw.WriteString("</tv>\n")
+	w.Header().Set("Retry-After", "60")
+	httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.guide_busy")
 }
 
 // archiveSince is the moment from which the channel's catch-up archive can
@@ -205,7 +234,7 @@ func (h *Handler) shortEPG(w http.ResponseWriter, r *http.Request, u *store.User
 	now := time.Now()
 	from, limit := now, 4
 	if action == "get_simple_data_table" {
-		from, limit = now.Add(-guidePast), 0
+		from, limit = guideSince(s, now), 0
 	} else if l, err := strconv.Atoi(r.Form.Get("limit")); err == nil && l > 0 {
 		limit = min(l, 100)
 	}

@@ -170,7 +170,7 @@ For each duplicate you choose:
 | Action | What happens |
 |---|---|
 | **Skip** | Nothing. The existing channel stays as it is. |
-| **Update existing** | The existing channel gets the source from the playlist, and its logo when the playlist names one. An empty EPG id is filled. Everything else stays: name, category, bouquets, stream servers, catch-up, an EPG id it has, and its backups. You change the name or the EPG id by editing the entry here. |
+| **Update existing** | The existing channel gets the source from the playlist, and its logo when the playlist names one. An empty EPG id is filled. Everything else stays: name, category, bouquets, stream servers, catch-up, an EPG id it has, and its backups. An EPG id you chose yourself stays even when the import replaces EPG ids. You change the name or the EPG id by editing the entry here. |
 | **Add as backup source** | Only for live channels. The existing channel keeps everything and gets the entry as its next backup, up to 10. A source it already has is left out. |
 | **Add as new** | A second channel is created. |
 

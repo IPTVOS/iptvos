@@ -3,7 +3,8 @@
 // The data comes from GET /api/admin/store (internal/admin/store.go): the link and its signed
 // entitlement (what runs here; the panel's own state) and, for a linked panel, IPTV OS's catalogue.
 
-export interface EntitledModule { sub?: number; key: string; until: string; trial: boolean; quota: Record<string, number> }
+/** until: as long as the last document lets it run; ends: its own end (panels before 2.0.4 do not say it). */
+export interface EntitledModule { sub?: number; key: string; until: string; ends?: string; trial: boolean; quota: Record<string, number> }
 export interface EntitlementStatus {
   key_missing?: boolean; issued_at?: string; warn_at?: string; expires_at?: string;
   warning: boolean; expired: boolean; fetched_at?: string; last_error?: string; modules: EntitledModule[];
@@ -28,6 +29,9 @@ const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() : NaN);
 
 /** A subscription that runs now: active and its paid time (or trial) not over. */
 export const liveSub = (x: StoreSub, now = Date.now()) => x.state === 'active' && (!x.paid_until || ms(x.paid_until) > now);
+
+/** The days a trial still runs, a started one counted whole (0 = over). */
+export const daysLeft = (until: string, now = Date.now()) => Math.max(0, Math.ceil((ms(until) - now) / 86_400_000));
 
 /** A module's state on this panel, in the words the page uses. */
 export type ModuleState = ActionState | { kind: 'paused' };
@@ -74,7 +78,7 @@ export function actionState(m: StoreModule, d: StorePageData, now = Date.now(), 
   if (other && !liveHere.length) return { kind: 'other_plan', name: other.name };
   if (ent) {
     const ordered = here.some((x) => x.open_order);
-    if (ent.trial) return { kind: 'trial', until: ent.until, ordered };
+    if (ent.trial) return { kind: 'trial', until: ent.ends ?? ent.until, ordered };
     // the subscription's own end (the document's is the grace period, shown by the notice)
     const paid = liveHere.find((x) => !x.trial);
     return { kind: 'active', until: paid?.paid_until ?? ent.until, renews: !!paid?.auto_renew };

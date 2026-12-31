@@ -41,6 +41,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/access"
 	"github.com/IPTVOS/iptvos/internal/engine/seed"
+	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/alert"
 	"github.com/IPTVOS/iptvos/panel/internal/mainmove"
@@ -209,6 +210,7 @@ type Engine struct {
 
 	routeMu sync.Mutex           // one plan at a time; holds plans
 	plans   map[string]*chanPlan // per channel ("c<id>")
+	playing map[int64]uint32     // per custom channel: the server noted as the one that plays its files
 
 	mu          sync.Mutex
 	servers     map[uint32]Server
@@ -931,7 +933,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	playouts, homes, err := e.d.playoutLists(ctx)
+	playouts, err := e.d.playoutLists(ctx)
 	if err != nil {
 		return err
 	}
@@ -939,16 +941,32 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	provs, err := e.d.sourceProviders(ctx)
-	if err != nil {
-		return err
-	}
-	pools, err := e.d.providerPools(ctx, func(enc string) (string, error) {
+	unseal := func(enc string) (string, error) {
 		if e.o.Box == nil {
 			return "", errors.New("no secret key")
 		}
 		return e.o.Box.Open(enc)
-	})
+	}
+	provs, err := e.d.sourceProviders(ctx)
+	if err != nil {
+		return err
+	}
+	for id, p := range provs {
+		if p.Proxy == "" {
+			continue
+		}
+		raw, err := unseal(p.Proxy)
+		if err == nil {
+			_, err = source.ProxyURL(raw)
+		}
+		if err != nil { // never read past the proxy: the provider would see the server's own address
+			e.log.Warn("a provider's proxy cannot be used, its channels are off", "provider", id, "err", err)
+			p.Off, raw = true, ""
+		}
+		p.Proxy = raw
+		provs[id] = p
+	}
+	pools, err := e.d.providerPools(ctx, unseal)
 	if err != nil {
 		return err
 	}
@@ -999,14 +1017,14 @@ func (e *Engine) Build(ctx context.Context) error {
 	chanRows := map[string][]int{}
 	var provOff []ChannelRef // every source is a disabled provider's: they do not run
 	for _, c := range chans {
-		c.Home = homes[c.ID]
+		c.Playout = playouts[c.ID]
 		info[chanID(c.ID)] = c
 		live[c.ID] = true
 		adult[c.ID] = c.Adult
 		ch := uplink.Channel{ID: "c" + strconv.FormatInt(c.ID, 10), Num: uint64(c.ID)}
 		var off bool
 		var place []int
-		ch.Sources, place, off = channelSources(c, playouts[c.ID], provs, func(p int64) bool { return pools[p] != nil })
+		ch.Sources, place, off = channelSources(c, c.Playout.list(0), provs, func(p int64) bool { return pools[p] != nil })
 		applyOptions(&ch, c.Opts)
 		if len(ch.Sources) > 0 {
 			c.First = ch.Sources[0].Provider // without a main source: the first backup's (providers.go)

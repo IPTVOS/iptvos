@@ -120,7 +120,7 @@ func TestPlayoutChannelsMessage(t *testing.T) {
 	r.e.mu.Lock()
 	list, info := r.e.chans, r.e.chanInfo
 	r.e.mu.Unlock()
-	if h := info[chanID(ch)].Home; h != uint32(home) {
+	if h := info[chanID(ch)].Playout.home; h != uint32(home) {
 		t.Fatalf("the list's home: %d, want %d (the seed goes there)", h, home)
 	}
 	var got *uplink.Channel

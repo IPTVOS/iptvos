@@ -719,6 +719,7 @@ type NewStream struct {
 	CategoryIDs  []int  // several categories (first = primary); takes precedence over both
 	LogoURL      string
 	EPGChannelID string
+	EPGByHand    bool // chosen by a person: the automatic matching leaves it
 	SortOrder    int
 	ProviderID   *int64
 	Notes        string
@@ -757,6 +758,11 @@ func (s *Store) CreateStream(ctx context.Context, in NewStream) (*Stream, error)
 		in.SourceUserAgent, in.SourceReferer,
 	).Scan(&id); err != nil {
 		return nil, mapErr(err)
+	}
+	if in.EPGByHand {
+		if _, err := tx.Exec(ctx, `UPDATE streams SET epg_by_hand = true WHERE id = $1`, id); err != nil {
+			return nil, err
+		}
 	}
 	ids := in.CategoryIDs
 	if len(ids) == 0 && categoryID != nil {
@@ -1014,6 +1020,7 @@ func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Str
 			category_id    = CASE WHEN $6 THEN $7 ELSE category_id END,
 			logo_url       = COALESCE($8, logo_url),
 			epg_channel_id = COALESCE($9, epg_channel_id),
+			epg_by_hand    = CASE WHEN $9::text IS NULL OR $9 = epg_channel_id THEN epg_by_hand ELSE $9 <> '' END,
 			sort_order     = COALESCE($10, sort_order),
 			provider_id    = CASE WHEN $11::bigint IS NULL THEN provider_id ELSE NULLIF($11, 0) END,
 			notes          = COALESCE($12, notes),

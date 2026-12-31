@@ -173,7 +173,7 @@ Pro Duplikat wählst du:
 | Aktion | Was passiert |
 |---|---|
 | **Überspringen** | Nichts. Der vorhandene Kanal bleibt, wie er ist. |
-| **Vorhandenen aktualisieren** | Der vorhandene Kanal bekommt die Quelle aus der Playlist und das Logo, wenn sie eines nennt. Eine leere EPG-ID wird gefüllt. Alles andere bleibt: Name, Kategorie, Bouquets, Stream-Server, Catch-up, eine vorhandene EPG-ID und seine Backups. Name oder EPG-ID änderst du, indem du den Eintrag hier bearbeitest. |
+| **Vorhandenen aktualisieren** | Der vorhandene Kanal bekommt die Quelle aus der Playlist und das Logo, wenn sie eines nennt. Eine leere EPG-ID wird gefüllt. Alles andere bleibt: Name, Kategorie, Bouquets, Stream-Server, Catch-up, eine vorhandene EPG-ID und seine Backups. Eine EPG-ID, die du selbst gewählt hast, bleibt auch dann, wenn der Import EPG-IDs ersetzt. Name oder EPG-ID änderst du, indem du den Eintrag hier bearbeitest. |
 | **Als Backup-Quelle hinzufügen** | Nur für Live-Kanäle. Der vorhandene Kanal behält alles und bekommt den Eintrag als nächstes Backup, höchstens 10. Eine Quelle, die er schon hat, wird ausgelassen. |
 | **Neu anlegen** | Ein zweiter Kanal entsteht. |
 

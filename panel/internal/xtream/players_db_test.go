@@ -26,6 +26,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/statusclip"
+	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/vod/catalog"
 	"github.com/IPTVOS/iptvos/panel/internal/words"
@@ -60,6 +61,28 @@ func (g *fixedGuide) Programmes(_ context.Context, ids []string, from, to time.T
 	}
 	return out, nil
 }
+
+func (g *fixedGuide) Listings(ctx context.Context, want []playout.Listing, channel func(int) error, programme func(int, *store.EPGProgramme) error) error {
+	list := make([][]store.EPGProgramme, len(want))
+	for i, w := range want {
+		list[i], _ = g.Programmes(ctx, []string{w.Key}, w.From, w.To, 0)
+		if len(list[i]) > 0 {
+			if err := channel(i); err != nil {
+				return err
+			}
+		}
+	}
+	for i := range list {
+		for j := range list[i] {
+			if err := programme(i, &list[i][j]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (g *fixedGuide) Revision(context.Context, []string) (string, error) { return fmt.Sprint(g.progs), nil }
 
 type catchupEngine struct{ formatEngine }
 

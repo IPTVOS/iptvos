@@ -383,7 +383,7 @@ type liveChannel struct {
 	MaxConn   int  // the connection limit of First (0: unknown or none; Build)
 	Name      string
 	Rec       recSettings          // catch-up days and Minute Delay (recording.go)
-	Home      uint32               // a 24/7 channel: the server its files are on (sources.go)
+	Playout   playoutLists         // a custom channel: what each server plays (sources.go)
 	Opts      store.ChannelOptions // its settings of plan §8 (#102)
 	Provider  int64                // the main source's provider (0: none)
 	BackupPrv []int64              // the backups' providers, in their order (0: none)
@@ -449,11 +449,13 @@ type sourceProvider struct {
 	UA      string // the user agent they are read with ("": the servers' own)
 	MaxConn int    // its connection limit (0: none)
 	Off     bool   // disabled: its sources are not read
+	Proxy   string // the HTTP proxy its HTTP(S) sources are read through
 }
 
-// sourceProviders returns every provider's part in its sources.
+// sourceProviders returns every provider's part in its sources; the proxies
+// are still sealed.
 func (d db) sourceProviders(ctx context.Context) (map[int64]sourceProvider, error) {
-	rows, err := d.pool.Query(ctx, `SELECT id, user_agent, max_connections, NOT enabled FROM providers`)
+	rows, err := d.pool.Query(ctx, `SELECT id, user_agent, max_connections, NOT enabled, proxy_enc FROM providers`)
 	if err != nil {
 		return nil, err
 	}
@@ -462,7 +464,7 @@ func (d db) sourceProviders(ctx context.Context) (map[int64]sourceProvider, erro
 	for rows.Next() {
 		var id int64
 		var p sourceProvider
-		if err := rows.Scan(&id, &p.UA, &p.MaxConn, &p.Off); err != nil {
+		if err := rows.Scan(&id, &p.UA, &p.MaxConn, &p.Off, &p.Proxy); err != nil {
 			return nil, err
 		}
 		out[id] = p

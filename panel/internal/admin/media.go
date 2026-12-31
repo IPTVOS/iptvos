@@ -256,6 +256,12 @@ func (h *Handler) createEPGSource(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, err.Error())
 		return
 	}
+	if in.URL != nil && in.Priority == nil {
+		if _, ok := epg.IPTVOSCountry(strings.TrimSpace(*in.URL)); ok {
+			prio := epg.IPTVOSPriority
+			in.Priority = &prio
+		}
+	}
 	si, msg := in.toStore(true)
 	if msg != "" {
 		h.badRequest(w, r, msg)

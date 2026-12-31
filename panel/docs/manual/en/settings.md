@@ -809,7 +809,7 @@ account.
 
 ### 15.4 Paid modules
 
-> The [Marketplace](https://iptv-os.com/marketplace) currently previews modules. Sales and trials are closed. The following sections describe how the panel handles offers once the store opens.
+> The [Marketplace](https://iptv-os.com/marketplace) shows the modules. What can be tried or bought right now is shown by the store page (section 15.5); the following sections describe how the panel handles it.
 
 Paid modules are bought on iptv-os.com (*Modules*), each for one linked panel.
 A linked panel asks IPTV OS once a day – and when you click **Report now** –
@@ -829,7 +829,7 @@ is not linked asks nothing.
 
 ### 15.5 The IPTV OS store
 
-The Marketplace is in preview. Sales and trials are closed.
+The store page shows what IPTV OS offers this panel right now.
 The store has its own menu entry, **Settings › IPTV OS
 store** (address `/store`, owner only); the linked account card has a button
 **IPTV OS store** too.

@@ -2,7 +2,7 @@
 // The IPTV OS store page's rules (src/lib/store.ts, K-229 / plan 22 WP4).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionState, buyURL, modulePage, liveSub, moduleState, moduleText, quotaPairs, reachNotice, runningHere, unlistedPauses, stateBadge, storeSummary } from '../src/lib/store.ts';
+import { actionState, buyURL, daysLeft, modulePage, liveSub, moduleState, moduleText, quotaPairs, reachNotice, runningHere, unlistedPauses, stateBadge, storeSummary } from '../src/lib/store.ts';
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
 const later = '2027-01-14T00:00:00Z', earlier = '2026-12-01T00:00:00Z';
@@ -25,6 +25,8 @@ test('a module nobody has: available, with its trial while the trial is open', (
 test('what runs is what the entitlement says: trial, or active with the subscription\'s own end', () => {
   assert.deepEqual(moduleState(epg, page({ modules: [{ key: 'epg', until: '2026-12-28T00:00:00Z', trial: true, quota: {} }], subs: [sub({ trial: true, paid_until: '2026-12-28T00:00:00Z' })] }), NOW),
     { kind: 'trial', until: '2026-12-28T00:00:00Z', ordered: false });
+  // a trial longer than the document that switches it on: its own end
+  assert.equal(moduleState(epg, page({ modules: [{ key: 'epg', until: '2026-12-28T00:00:00Z', ends: later, trial: true, quota: {} }] }), NOW).until, later);
   // bought during the trial, not paid yet: no second checkout
   assert.deepEqual(moduleState(epg, page({ modules: [{ key: 'epg', until: '2026-12-28T00:00:00Z', trial: true, quota: {} }], subs: [sub({ trial: true, open_order: true, paid_until: '2026-12-28T00:00:00Z' })] }), NOW),
     { kind: 'trial', until: '2026-12-28T00:00:00Z', ordered: true });
@@ -210,4 +212,10 @@ test('a new live tier takes precedence over the previous document subscription',
     assert.equal(row.paused, false);
     assert.equal(row.m, doc);
   }
+});
+
+test('the days a trial still runs', () => {
+  assert.equal(daysLeft('2026-12-28T12:00:00Z', NOW), 14);
+  assert.equal(daysLeft('2026-12-14T12:00:01Z', NOW), 1);
+  assert.equal(daysLeft(earlier, NOW), 0);
 });
