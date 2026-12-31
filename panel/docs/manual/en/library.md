@@ -136,6 +136,13 @@ only certain IP addresses, that server's address must be one of them. User
 agent, referer and the proxy of the provider apply there too. The player only
 sees an address of your panel or your server, never the provider's.
 
+**The provider's connection limit** covers movies and episodes together with the
+channels, when the provider has a limit and **Enforce the connection limit** is
+on. Each viewer of a title takes one connection. When none is free, the viewer
+gets an error. Seeking keeps the connection. About 10 seconds after the player
+stops reading it is free again, so a paused movie gives its place back and needs
+a free connection to go on.
+
 **Files of your own** play from the server that has them, or from one with a VOD
 cache (section 4.6).
 
@@ -517,4 +524,5 @@ it is in the library.
 Open its page. **Provider off** means the provider is switched off under
 **Streams › Providers**; **No longer listed** means the provider took it out of
 its playlist. Otherwise look at **Plays from**: if the provider allows only
-certain IP addresses, the address of the chosen server must be one of them.
+certain IP addresses, the address of the chosen server must be one of them, and
+if all connections of the provider are in use, the movie starts only once one is free.

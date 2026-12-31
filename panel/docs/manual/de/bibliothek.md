@@ -144,6 +144,13 @@ bestimmte IP-Adressen zu, muss die Adresse dieses Servers dazugehören.
 User-Agent, Referer und der Proxy des Providers gelten auch dort. Der Player
 sieht nur eine Adresse deines Panels oder deines Servers, nie die des Providers.
 
+**Das Verbindungslimit des Providers** gilt für Filme und Folgen zusammen mit den
+Kanälen, wenn der Provider ein Limit hat und **Verbindungslimit durchsetzen** an
+ist. Jeder Zuschauer eines Titels belegt eine Verbindung. Ist keine frei, bekommt
+er einen Fehler. Beim Spulen bleibt die Verbindung bestehen. Etwa 10 Sekunden
+nachdem der Player aufhört zu lesen, ist sie wieder frei: Ein pausierter Film
+gibt seinen Platz also ab und braucht zum Weiterspielen eine freie Verbindung.
+
 **Eigene Dateien** spielen von dem Server, der sie hat, oder von einem mit
 VOD-Cache (Abschnitt 4.6).
 
@@ -543,3 +550,5 @@ den Stream-Servern (Abschnitt 4.6) oder eine Playlist; eine Anfrage für den Tit
 Provider** ausgeschaltet. **Nicht mehr gelistet** heißt: Der Provider hat ihn aus
 seiner Playlist genommen. Sonst sieh unter **Spielt von** nach: Lässt der Provider
 nur bestimmte IP-Adressen zu, muss die Adresse des gewählten Servers dazugehören.
+Sind alle Verbindungen des Providers belegt, startet der Film erst, wenn eine frei
+ist.

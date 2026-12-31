@@ -47,7 +47,9 @@ The short version:
    the line has open elsewhere.
 5. **Enforce the connection limit**: on (recommended). A channel then only
    starts when a connection is free. Otherwise viewers get an error, instead of
-   the provider banning your line for too many connections.
+   the provider banning your line for too many connections. Movies and episodes
+   of the provider count too, whichever server plays them: each viewer takes one
+   connection while the title plays.
 6. **Enabled**: on. While a provider is disabled, none of its channels start, its
    movies and episodes do not play and no checks run.
 7. Optional, under **Connection**:

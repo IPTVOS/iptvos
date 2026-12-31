@@ -48,7 +48,9 @@ Die Kurzform:
    die die Line anderswo offen hat.
 5. **Verbindungslimit durchsetzen**: an (empfohlen). Ein Kanal startet dann nur,
    wenn eine Verbindung frei ist. Sonst bekommen Zuschauer einen Fehler, statt
-   dass der Provider deine Line wegen zu vieler Verbindungen sperrt.
+   dass der Provider deine Line wegen zu vieler Verbindungen sperrt. Filme und
+   Folgen des Providers zählen mit, egal welcher Server sie abspielt: Jeder
+   Zuschauer belegt eine Verbindung, solange der Titel läuft.
 6. **Aktiviert**: an. Ist ein Provider deaktiviert, startet keiner seiner Kanäle,
    seine Filme und Folgen spielen nicht, und es laufen keine Prüfungen.
 7. Optional unter **Verbindung**:
