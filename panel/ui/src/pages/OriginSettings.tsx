@@ -50,7 +50,7 @@ export function OriginSettings({ v, set, ro }: { v: SettingsValues; set: Set; ro
       {/* 1 · Cloudflare */}
       <Feature icon={<Cloud />} title={t('admin.or_cf_title')}
         tip={<Tip does={t('admin.or_cf_does')} brings={t('admin.or_cf_brings')} rec={t('admin.or_cf_rec')} />}
-        status={s && <Badge tone={s.via_cloudflare ? 'success' : 'neutral'} dot>{t(s.via_cloudflare ? 'admin.or_cf_via' : 'admin.or_cf_direct')}</Badge>}>
+        status={s && <Badge tone={s.via_cloudflare ? 'success' : 'neutral'} dot>{t(s.via_cloudflare || s.cf_unused ? 'admin.or_cf_via' : 'admin.or_cf_direct')}</Badge>}>
         <Switch checked={v.cf_mode} onChange={set('cf_mode')} disabled={ro} label={t('admin.or_cf_switch')} description={t('admin.or_cf_switch_desc')} />
         {s && (
           <p className="text-[13px] text-muted">
