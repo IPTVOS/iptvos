@@ -7,6 +7,8 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/IPTVOS/iptvos/panel/internal/vodparse"
 )
 
 // StreamMove is a VOD stream moved into the library (#516, "Move to
@@ -83,6 +85,83 @@ func (s *Store) RemoteEpisodeFiles(ctx context.Context, libraryID int, urls []st
 		out[u] = [2]int64{item, ep}
 	}
 	return out, rows.Err()
+}
+
+// MoveFilmsToEpisodes removes the films that are episodes by now: titles of
+// one URL whose name an earlier version did not read as an episode ("Show S01
+// EP02"), once an import has put that URL (urls) into a series. Their player
+// ids, watch positions, statistics and programmes go to the episode. A film
+// of another name, with a second source, of an adult library or an XUI import
+// stays. How many went.
+func (s *Store) MoveFilmsToEpisodes(ctx context.Context, libraryID int, urls []string) (int, error) {
+	eps, err := s.RemoteEpisodeFiles(ctx, libraryID, urls)
+	if err != nil || len(eps) == 0 {
+		return 0, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	ids := make([]int64, 0, len(eps))
+	for _, e := range eps {
+		ids = append(ids, e[1])
+	}
+	number := map[int64][2]int{} // season and episode
+	rows, err := tx.Query(ctx, `SELECT id, season, episode FROM vod_episodes WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return 0, err
+	}
+	var id int64
+	var season, episode int
+	if _, err := pgx.ForEachRow(rows, []any{&id, &season, &episode}, func() error {
+		number[id] = [2]int{season, episode}
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	rows, err = tx.Query(ctx, `SELECT i.id, f.id, f.source_url, i.title, f.source_name FROM vod_files f JOIN vod_items i ON i.id = f.item_id JOIN vod_libraries l ON l.id = i.library_id
+		WHERE f.source_url = ANY($1) AND f.root_id IS NULL AND f.playlist_url = '' AND NOT f.source_reused AND i.kind = 'movie' AND l.source = 'remote' AND NOT l.adult
+			AND NOT EXISTS (SELECT 1 FROM vod_files o WHERE o.item_id = i.id AND o.id <> f.id)
+			AND NOT EXISTS (SELECT 1 FROM xui_import_map m WHERE m.kind = 'movie' AND m.local_id = i.id) ORDER BY i.id`, urls)
+	if err != nil {
+		return 0, err
+	}
+	var films, files, series, episodes []int64
+	var item, file int64
+	var url, title, name string
+	if _, err := pgx.ForEachRow(rows, []any{&item, &file, &url, &title, &name}, func() error {
+		to := eps[url]
+		for _, n := range []string{title, name} {
+			if ep, ok := vodparse.EpisodeName(n); ok && number[to[1]] == [2]int{ep.Season, ep.Episode} {
+				films, files, series, episodes = append(films, item), append(files, file), append(series, to[0]), append(episodes, to[1])
+				break
+			}
+		}
+		return nil
+	}); err != nil || len(films) == 0 {
+		return 0, err
+	}
+	const moved = ` FROM unnest($1::bigint[], $2::bigint[], $3::bigint[], $4::bigint[]) AS x(film, file, item, episode)`
+	for _, q := range []string{
+		`UPDATE stream_moved m SET item_id = x.item, episode_id = x.episode` + moved + ` WHERE m.item_id = x.film`,
+		fmt.Sprintf(`INSERT INTO stream_moved (stream_id, item_id, episode_id) SELECT %d + x.film, x.item, x.episode`, MovieIDBase) + moved + `
+			ON CONFLICT (stream_id) DO UPDATE SET item_id = EXCLUDED.item_id, episode_id = EXCLUDED.episode_id, moved_at = now()`,
+		`INSERT INTO stat_vod (day, item_id, plays, minutes, peak) SELECT m.day, x.item, sum(m.plays), sum(m.minutes), max(m.peak)` + moved + `
+			JOIN stat_vod m ON m.item_id = x.film GROUP BY m.day, x.item
+			ON CONFLICT (day, item_id) DO UPDATE SET plays = stat_vod.plays + EXCLUDED.plays, minutes = stat_vod.minutes + EXCLUDED.minutes, peak = GREATEST(stat_vod.peak, EXCLUDED.peak)`,
+		`UPDATE playout_items p SET item_id = x.item, episode_id = x.episode` + moved + ` WHERE p.item_id = x.film`,
+		`UPDATE playout_items p SET file_id = n.id` + moved + ` JOIN vod_files o ON o.id = x.file JOIN vod_files n ON n.episode_id = x.episode AND n.source_url = o.source_url WHERE p.file_id = x.file`,
+		fmt.Sprintf(`INSERT INTO line_progress (user_id, key, pos, dur, at) SELECT p.user_id, 'episode:' || (%d + x.episode), p.pos, p.dur, p.at`, EpisodeIDBase) + moved + fmt.Sprintf(`
+			JOIN line_progress p ON p.key = 'movie:' || (%d + x.film) ON CONFLICT (user_id, key) DO NOTHING`, MovieIDBase),
+		fmt.Sprintf(`DELETE FROM line_progress p USING (SELECT 'movie:' || (%d + x.film) AS key`, MovieIDBase) + moved + `) m WHERE p.key = m.key`,
+		`DELETE FROM vod_items i USING (SELECT x.film` + moved + `) m WHERE i.id = m.film`,
+	} {
+		if _, err := tx.Exec(ctx, q, films, files, series, episodes); err != nil {
+			return 0, mapErr(err)
+		}
+	}
+	return len(films), mapErr(tx.Commit(ctx))
 }
 
 // StreamMoveBlocks are the VOD streams moveToMovies leaves as streams

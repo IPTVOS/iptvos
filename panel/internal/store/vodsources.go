@@ -7,7 +7,9 @@ import (
 	"net/url"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -20,6 +22,9 @@ import (
 // this plus the title's. It holds for stream_moved too, where a film merged
 // into another title keeps its player id (mergeItems).
 const MovieIDBase = 100_000_000
+
+// EpisodeIDBase is the same for the player ids of library episodes.
+const EpisodeIDBase = 200_000_000
 
 // XtreamKey is the stream of an Xtream Codes style URL – its kind and
 // number, without host, credentials and extension
@@ -97,14 +102,19 @@ type providerFile struct {
 	library, tmdb     int
 	title, original   string
 	year, season, num int
-	reused            bool // its URL is another title's by now
-	block             bool // and surely so: it must not play
-	wasReused         bool // that is recorded (source_reused)
+	reused            bool   // its URL is another title's by now
+	block             bool   // and surely so: it must not play
+	wasReused         bool   // that is recorded (source_reused)
+	same              bool   // the operator said the link is this title's (source_same)
+	folder            string // the title's key: what a playlist called it, or an id
 }
 
 // likeness compares a playlist entry with the file's title and the name its
 // own entry had ("" = not known).
 func (f *providerFile) likeness(e *ImportEntry, name string) likeness {
+	if onceGarbled(name, e.Name) || f.garbledTitle(e) != "" {
+		return sameTitle
+	}
 	id := identityOf(e.Name, f.episode > 0)
 	best := compareTitles(libraryIdentity(f.title, f.year, f.season, f.num), id)
 	if best < sameTitle && f.original != "" { // the title is TMDB's by now
@@ -114,6 +124,28 @@ func (f *providerFile) likeness(e *ImportEntry, name string) likeness {
 		best = max(best, compareTitles(identityOf(name, f.episode > 0), id))
 	}
 	return best
+}
+
+// garbledTitle is the title an entry gives the file's own one that was stored
+// with unreadable letters ("" = it was not, or the entry is another title).
+func (f *providerFile) garbledTitle(e *ImportEntry) string {
+	if !strings.ContainsRune(f.title, unicode.ReplacementChar) {
+		return ""
+	}
+	if t, _ := entryTitle(e.Name, f.episode > 0); onceGarbled(f.title, t) {
+		return t
+	}
+	return ""
+}
+
+// readTitle gives a title stored with unreadable letters its name, a series
+// also the key it is found by; TMDB is asked again when it did not know it.
+func readTitle(b *pgx.Batch, f *providerFile, title string) {
+	b.Queue(`UPDATE vod_items i SET title = $2, updated_at = now(), metadata_error = CASE WHEN tmdb_id IS NULL THEN '' ELSE metadata_error END,
+			metadata_at = CASE WHEN tmdb_id IS NULL AND metadata_error <> '' THEN NULL ELSE metadata_at END,
+			folder = CASE WHEN left(folder, length($3)) = $3 AND NOT EXISTS (SELECT 1 FROM vod_items o WHERE o.library_id = i.library_id AND o.folder = $4 || substr(i.folder, length($3) + 1))
+				THEN $4 || substr(folder, length($3) + 1) ELSE folder END
+		WHERE id = $1 AND title = $5`, f.item, title, RemoteKey(f.title, f.year), RemoteKey(title, f.year), f.title)
 }
 
 // SyncProviderFiles compares a provider's films and episodes in the library
@@ -130,7 +162,9 @@ func (f *providerFile) likeness(e *ImportEntry, name string) likeness {
 //     missing, too, and keeps the name it had: the new one is imported as a
 //     title of its own (reusedURLs). The old one no longer plays that link
 //     (source_reused), else it would show the other film – unless the names
-//     look more like a playlist that was renamed (blockReused).
+//     look more like a playlist that was renamed (blockReused). Without a
+//     recorded name only a title that is beyond doubt another one counts
+//     (unnamedReused).
 //   - a film that such a change had put into the library a second time is
 //     merged into the older title – only the same film, and only when the copy
 //     has no other source.
@@ -196,18 +230,19 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 			held[f.url] = append(held[f.url], f)
 		}
 	}
-	reusedURLs(files, cur, byName, held, func(u string) string {
-		if providerID == 0 {
-			return ""
-		}
-		return prevName(u)
-	})
+	if providerID == 0 {
+		prevName = func(string) string { return "" }
+	}
+	unnamedReused(files, cur, held, prevName, providerID)
+	reusedURLs(files, cur, byName, held, prevName)
 	blockReused(files, cur, byName)
 
 	var adopt, adoptHand, back, gone, reused, marked, unmarked []int64
 	var namedIDs []int64
 	var names []string
 	var lost []*providerFile // not listed under their URL
+	b := &pgx.Batch{}
+	read := map[int64]bool{} // titles that got their letters back
 	for i := range files {
 		f := &files[i]
 		if !f.adopt && !f.byHand && !f.missing {
@@ -245,13 +280,19 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 			if f.name != e.Name {
 				namedIDs, names = append(namedIDs, f.id), append(names, e.Name)
 			}
+			if t := f.garbledTitle(e); t != "" && !read[f.item] {
+				read[f.item] = true
+				readTitle(b, f, t)
+			}
 			continue
 		}
 		if f.adopt && (!hosts[urlHost(f.url)] || shared[urlHost(f.url)] || sourceKey(f.url) == "" || len(byKey[sourceKey(f.url)]) == 0) {
 			continue // another provider's, or added by hand
 		}
 		if f.name == "" {
-			f.name = prevName(f.url)
+			if f.name = prevName(f.url); f.name != "" && !f.adopt { // the next snapshot does not know it any more
+				namedIDs, names = append(namedIDs, f.id), append(names, f.name)
+			}
 		}
 		if f.adopt && f.name == "" && !logins[urlLogin(f.url)] {
 			continue // added by hand with another line of the same service
@@ -261,8 +302,13 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 
 	target := relinkable(lost, byKey, byName, held)
 	for _, f := range lost {
-		if target[f.id].ImportEntry == nil && !f.adopt && !f.missing && !f.byHand {
+		if e := target[f.id].ImportEntry; e == nil && !f.adopt && !f.missing && !f.byHand {
 			gone = append(gone, f.id)
+		} else if e != nil && !read[f.item] {
+			if t := f.garbledTitle(e); t != "" {
+				read[f.item] = true
+				readTitle(b, f, t)
+			}
 		}
 	}
 	gone = append(out.List.confirm(gone, before), reused...) // the entry is there: no matter of a short playlist
@@ -273,7 +319,6 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 		}
 	}
 	out.Back = len(back)
-	b := &pgx.Batch{}
 	if len(adopt) > 0 {
 		b.Queue(`UPDATE vod_files SET provider_id = $1 WHERE id = ANY($2)`, providerID, adopt)
 	}
@@ -318,8 +363,8 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 // of all the films.
 func providerFiles(ctx context.Context, tx pgx.Tx, providerID int64) ([]providerFile, error) {
 	const cols = `SELECT f.id, f.item_id, %s, COALESCE(NULLIF(f.playlist_url, ''), f.source_url), f.source_name, f.source_missing_at IS NOT NULL,
-			f.playlist_provider_id IS NULL AND f.provider_id IS NULL, f.playlist_url <> '', f.source_reused,
-			i.library_id, COALESCE(i.tmdb_id, 0), i.title, i.original_title, COALESCE(i.year, 0), %s
+			f.playlist_provider_id IS NULL AND f.provider_id IS NULL, f.playlist_url <> '', f.source_reused, f.source_same,
+			i.folder, i.library_id, COALESCE(i.tmdb_id, 0), i.title, i.original_title, COALESCE(i.year, 0), %s
 		FROM vod_files f JOIN vod_items i ON i.id = f.item_id %s
 		WHERE f.root_id IS NULL AND f.source_url NOT LIKE 'engine://%%' AND f.episode_id %s
 			AND (f.playlist_provider_id = $1 OR (f.playlist_provider_id IS NULL AND (f.provider_id = $1 OR f.provider_id IS NULL)))`
@@ -334,7 +379,7 @@ func providerFiles(ctx context.Context, tx pgx.Tx, providerID int64) ([]provider
 		}
 		for rows.Next() {
 			var f providerFile
-			if err := rows.Scan(&f.id, &f.item, &f.episode, &f.url, &f.name, &f.missing, &f.adopt, &f.byHand, &f.wasReused, &f.library, &f.tmdb,
+			if err := rows.Scan(&f.id, &f.item, &f.episode, &f.url, &f.name, &f.missing, &f.adopt, &f.byHand, &f.wasReused, &f.same, &f.folder, &f.library, &f.tmdb,
 				&f.title, &f.original, &f.year, &f.season, &f.num); err != nil {
 				rows.Close()
 				return nil, err
@@ -434,6 +479,137 @@ func knownLogins(ctx context.Context, tx pgx.Tx, providerID int64, cur map[strin
 	return out, rows.Err()
 }
 
+// unnamedReused finds the files whose URL the playlist gives to another title
+// although nobody knows what it called theirs: added before the names were
+// recorded, and in no snapshot. Only what is beyond doubt counts – switching
+// off a good title is worse than missing one: another name, and a year that
+// contradicts or the old title under a URL no title has yet. The name of a
+// title that TMDB may have renamed is no proof by itself: then it takes both.
+// A provider's playlist says nothing about a title added without it.
+func unnamedReused(files []providerFile, cur map[string]*ImportEntry, held map[string][]*providerFile, prevName func(string) string, providerID int64) {
+	list := titleList{cur: cur, held: held}
+	for i := range files {
+		f := &files[i]
+		e := cur[f.url]
+		if e == nil || f.name != "" || f.same || f.byHand || f.adopt && providerID != 0 || prevName(f.url) != "" || !f.otherName(e) {
+			continue
+		}
+		if slices.ContainsFunc(held[f.url], func(h *providerFile) bool {
+			return h.item != f.item && h.tmdb > 0 && h.tmdb == f.tmdb && h.name == e.Name
+		}) {
+			continue // the same film by TMDB
+		}
+		title, year, own := f.sourceTitle()
+		apart, known := yearsApart(e, f.episode > 0, year, f.year)
+		if known && !apart {
+			continue // the same year: rather a translated name
+		}
+		if own && apart || (own || apart) && list.elsewhere(f, title, year) {
+			if f.name = title; year > 0 {
+				f.name += " (" + strconv.Itoa(year) + ")"
+			}
+			if f.episode > 0 {
+				f.name += fmt.Sprintf(" S%02dE%02d", f.season, f.num)
+			}
+			f.reused, f.block = true, true
+		}
+	}
+}
+
+// sourceTitle is the title and year the file's title was imported with; own:
+// that is known, not TMDB's name of it. A series' key keeps the name.
+func (f *providerFile) sourceTitle() (title string, year int, own bool) {
+	if id := identityOf(f.keyName(), false)[0]; id.year > 0 {
+		return id.title, id.year, true
+	}
+	return f.title, f.year, f.tmdb == 0
+}
+
+// keyName is the title's key without its language ("" = a film's, by number).
+func (f *providerFile) keyName() string {
+	if strings.HasPrefix(f.folder, "stream:") {
+		return ""
+	}
+	if n := len(f.folder); n > 5 && f.folder[n-1] == '}' && f.folder[n-5:n-3] == " {" {
+		return f.folder[:n-5]
+	}
+	return f.folder
+}
+
+// otherName: the entry's name has nothing to do with any name of the file's
+// title. Another episode of the same series is no other name.
+func (f *providerFile) otherName(e *ImportEntry) bool {
+	if f.garbledTitle(e) != "" {
+		return false
+	}
+	entry := identityOf(e.Name, f.episode > 0)
+	for i := range entry {
+		entry[i].year, entry[i].season, entry[i].episode = 0, 0, 0
+	}
+	for _, n := range []string{f.title, f.original, identityOf(f.keyName(), false)[0].title} {
+		if n != "" && compareTitles(libraryIdentity(n, 0, 0, 0), entry) != otherTitle {
+			return false
+		}
+	}
+	return true
+}
+
+// yearsApart: the entry's year is none of these, by more than one; known:
+// there are years to compare.
+func yearsApart(e *ImportEntry, episode bool, years ...int) (apart, known bool) {
+	_, y := entryTitle(e.Name, episode)
+	apart = true
+	for _, x := range years {
+		if x > 0 && y > 0 {
+			known = true
+			apart = apart && (x-y > 1 || y-x > 1)
+		}
+	}
+	return known && apart, known
+}
+
+// surelyOther: by the name and year it was imported with, the file's title is
+// not the entry's.
+func (f *providerFile) surelyOther(e *ImportEntry) bool {
+	_, year, own := f.sourceTitle()
+	apart, _ := yearsApart(e, f.episode > 0, year, f.year)
+	return own && apart && f.otherName(e)
+}
+
+// titleList finds titles in a playlist by their names; it is read at the
+// first question, films and episodes apart.
+type titleList struct {
+	cur     map[string]*ImportEntry
+	held    map[string][]*providerFile
+	byTitle [2]map[string][]*ImportEntry
+}
+
+// elsewhere: the playlist has the file's title under a URL that no title of
+// the library has yet.
+func (l *titleList) elsewhere(f *providerFile, title string, year int) bool {
+	kind := 0
+	if f.episode > 0 {
+		kind = 1
+	}
+	if l.byTitle[kind] == nil {
+		l.byTitle[kind] = map[string][]*ImportEntry{}
+		for _, e := range l.cur {
+			if mayBeTitle(e) {
+				for _, id := range identityOf(e.Name, kind == 1) {
+					l.byTitle[kind][id.title] = append(l.byTitle[kind][id.title], e)
+				}
+			}
+		}
+	}
+	id := libraryIdentity(title, year, f.season, f.num)
+	for _, e := range l.byTitle[kind][id[0].title] {
+		if e.URL != f.url && len(l.held[e.URL]) == 0 && compareTitles(id, identityOf(e.Name, kind == 1)) == sameTitle {
+			return true
+		}
+	}
+	return false
+}
+
 // reusedURLs finds the files whose URL the playlist gives to another film or
 // episode by now: by the names of both entries, unless the new one is the
 // title's own name or TMDB says it is the same film. A name that only got
@@ -448,6 +624,9 @@ func reusedURLs(files []providerFile, cur map[string]*ImportEntry, byName map[st
 		e := cur[f.url]
 		if e == nil {
 			continue
+		}
+		if f.reused {
+			continue // unnamedReused
 		}
 		name := f.name
 		if name == "" {
@@ -509,7 +688,7 @@ func blockReused(files []providerFile, cur map[string]*ImportEntry, byName map[s
 			continue
 		}
 		listed++
-		if !f.reused {
+		if !f.reused || f.block {
 			continue
 		}
 		before := identityOf(f.name, f.episode > 0)
@@ -598,7 +777,7 @@ func relinkable(lost []*providerFile, byKey, byName map[string][]*ImportEntry, h
 		case like == sameTitle:
 			target[f.id] = relink{e, true}
 			v.agree++
-		case others > 0, like == otherTitle && (f.name != "" || !yearsMeet(libraryIdentity(f.title, f.year, f.season, f.num), identityOf(e.Name, f.episode > 0))):
+		case others > 0, like == otherTitle && (f.name != "" || !f.same && f.surelyOther(e)):
 			v.differ++
 		case f.name == "" && v == &there:
 			target[f.id] = relink{e, false} // new credentials

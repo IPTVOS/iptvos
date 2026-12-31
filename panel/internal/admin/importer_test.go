@@ -546,3 +546,30 @@ func TestImportBackupsOfOtherCountries(t *testing.T) {
 		t.Errorf("one chosen: backups %s, skipped %d", urls(p), p.skipped)
 	}
 }
+
+// Films and channels named in another script are told apart by their own
+// letters, not by the digits between them.
+func TestImportOtherScripts(t *testing.T) {
+	films := []store.ImportEntry{
+		{Name: "Бумажный фонарь (2010)", Group: "Movies", Type: "vod", URL: "http://v/1.mkv"},
+		{Name: "Огни гавани (2010)", Group: "Movies", Type: "vod", URL: "http://v/2.mkv"},
+		{Name: "ОГНИ ГАВАНИ (2010)", Group: "Movies", Type: "vod", URL: "http://v/3.mkv"},
+		{Name: "وادي هادئ (2010)", Group: "Movies", Type: "vod", URL: "http://v/4.mkv"},
+	}
+	p := planImport(films, make([]*dupMatch, 4), map[gkey]importTarget{{"Movies", "vod"}: {ref: store.CategoryRef{Name: "Movies", Type: "vod"}}}, nil, nil, true)
+	if len(p.create) != 3 || p.skipped != 1 {
+		t.Errorf("films: created %d, skipped %d", len(p.create), p.skipped)
+	}
+	existing := []store.Stream{
+		{ID: 7, Name: "Спорт 1", StreamType: "live", SourceURL: "http://a.example/live/u/p/1.ts"},
+		{ID: 8, Name: "Harbour TV 1", StreamType: "live", SourceURL: "http://a.example/live/u/p/2.ts"},
+	}
+	m := matchExisting([]store.ImportEntry{
+		{Name: "Кино 1", Type: "live", URL: "http://b.example/live/u/p/11.ts"},
+		{Name: "Harbour TV +1", Type: "live", URL: "http://b.example/live/u/p/12.ts"},
+		{Name: "RU: СПОРТ 1 HD", Type: "live", URL: "http://b.example/live/u/p/13.ts"},
+	}, existing, 0)
+	if m[0] != nil || m[1] != nil || m[2] == nil || m[2].ID != 7 {
+		t.Errorf("channels: %+v %+v %+v", m[0], m[1], m[2])
+	}
+}

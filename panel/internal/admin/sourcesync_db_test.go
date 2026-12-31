@@ -577,3 +577,148 @@ func TestMovedSeriesOneLanguage(t *testing.T) {
 		}
 	}
 }
+
+// Names that earlier versions stored with unreadable letters are the same
+// titles once the playlist's encoding is read: they play on, get their name,
+// and no import makes them a second time.
+func TestUnreadableNamesAreTheSameTitles(t *testing.T) {
+	r := newVODRig(t)
+	films, series := "FR | Films $T", "FR | Series $T"
+	r.list(films+" ; Café étoilé (2018) ; http://one.example/movie/u/p/$T1.mkv", films+" ; Harbour Lights (2020) ; http://one.example/movie/u/p/$T2.mkv",
+		series+" ; Vallée (2019) S01 E01 ; http://one.example/series/u/p/$T3.mkv")
+	load := func() {
+		t.Helper()
+		r.importAll(nil, films)
+		r.importAll(map[string]any{"as_series": true}, series)
+	}
+	r.reload()
+	load()
+	want := r.q(rigFiles)
+	garble := `translate(%s, 'éÉ', '��')`
+	r.exec(`UPDATE vod_items SET title = `+fmt.Sprintf(garble, "title")+`, folder = `+fmt.Sprintf(garble, "folder")+`, metadata_at = now(), metadata_error = 'no match'
+		WHERE id IN (SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '%')`, r.tag)
+	r.exec(`UPDATE vod_files SET source_name = `+fmt.Sprintf(garble, "source_name")+` WHERE source_url LIKE '%' || $1 || '%'`, r.tag)
+	r.reload()
+	r.want("the names are read", r.q(rigFiles), want)
+	r.want("and asked for at TMDB", r.q(`SELECT DISTINCT (i.metadata_at IS NULL)::text FROM vod_items i JOIN vod_files f ON f.item_id = i.id WHERE f.source_url LIKE '%' || $1 || '%' AND i.title LIKE '%é%'`), "true")
+	load()
+	r.want("nothing twice", r.q(rigFiles), want)
+	r.want("the series' key", r.q(`SELECT DISTINCT i.folder FROM vod_items i JOIN vod_files f ON f.item_id = i.id WHERE f.source_url LIKE '%' || $1 || '3.mkv'`), "vallée (2019)")
+}
+
+// Episodes that an earlier version took for films ("S01 EP02") go into their
+// series at the next import, and are no films beside it any more. A film
+// that only has the same URL stays.
+func TestFilmsThatAreEpisodes(t *testing.T) {
+	r := newVODRig(t)
+	group := "DE | Shows $T"
+	r.list(group+" ; Quiet Valley S01 EP01 ; http://one.example/movie/u/p/$T1.mkv", group+" ; Quiet Valley S01 EP02 ; http://one.example/movie/u/p/$T2.mkv")
+	r.reload()
+	lib, err := r.movieLibrary(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var films []store.RemoteTitle
+	for i, name := range []string{"Quiet Valley S01 EP01", "Harbour Lights"} { // as 2.0.4 had them
+		films = append(films, store.RemoteTitle{Key: "old " + r.tag + name, Title: name, URL: fmt.Sprintf("http://one.example/movie/u/p/%s%d.mkv", r.tag, i+1)})
+	}
+	old, err := r.st.UpsertRemoteTitles(r.ctx, lib.ID, films)
+	if err != nil {
+		t.Fatal(err)
+	}
+	film := old.ItemIDs[films[0].Key]
+	res := r.importAll(map[string]any{"as_series": true}, group)
+	r.want("one title each", r.q(rigFiles), `Harbour Lights http://one.example/movie/u/p/$T2.mkv
+		Quiet Valley 1x1 http://one.example/movie/u/p/$T1.mkv
+		Quiet Valley 1x2 http://one.example/movie/u/p/$T2.mkv`)
+	if res.Moved != 1 {
+		t.Errorf("the import says %d were moved", res.Moved)
+	}
+	item, ep, err := r.st.MovedStream(r.ctx, store.MovieIDBase+film)
+	if err != nil || ep == 0 || ep != r.id(`SELECT episode_id FROM vod_files WHERE source_url LIKE '%' || $1 || '1.mkv'`, r.tag) {
+		t.Errorf("the film's old id: item %d, episode %d, %v", item, ep, err)
+	}
+}
+
+// unnamed makes the rig's titles ones from before the names were recorded.
+func (r *vodRig) unnamed() {
+	r.t.Helper()
+	r.exec(`UPDATE vod_files SET source_name = '' WHERE source_url LIKE '%' || $1 || '%'`, r.tag)
+}
+
+// TestUnnamedTitleKeepsItsFilm: titles whose playlist name nobody knows, from
+// a playlist imported by its address. One whose URL is surely another film's
+// by now does not play it; all that may still be the same title play on.
+func TestUnnamedTitleKeepsItsFilm(t *testing.T) {
+	r := newVODRig(t)
+	films, series := "Films $T", "Shows $T"
+	r.list(films+" ; Quiet Valley (2001) ; http://one.example/movie/u/p/$T1.mkv", films+" ; Harbour Lights ; http://one.example/movie/u/p/$T2.mkv",
+		films+" ; Copper Lane (2015) ; http://one.example/movie/u/p/$T3.mkv", films+" ; Winter Ferry ; http://one.example/movie/u/p/$T4.mkv",
+		films+" ; Glass Orchard (1999) ; http://one.example/movie/u/p/$T5.mkv", films+" ; Paper Lantern (1990) ; http://one.example/movie/u/p/$T6.mkv")
+	r.oneOff(false, films)
+	r.list(series+" ; North Pier (2004) S01 E01 ; http://one.example/series/u/p/$T7.mkv", series+" ; South Pier (2004) S01 E01 ; http://one.example/series/u/p/$T8.mkv")
+	r.oneOff(true, series)
+	r.unnamed()
+	r.exec(`UPDATE vod_items i SET title = 'Some Hit', year = 1987, tmdb_id = 9101 FROM vod_files f WHERE f.item_id = i.id AND f.source_url LIKE '%' || $1 || '5.mkv'`, r.tag) // TMDB took it for another film
+	if err := r.st.SameTitle(r.ctx, r.id(fileOf, r.tag, "6.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	r.list(films+" ; Paper Moonrise (2021) ; http://one.example/movie/u/p/$T1.mkv", // another year
+		films+" ; Night Train ; http://one.example/movie/u/p/$T2.mkv", films+" ; Harbour Lights ; http://one.example/movie/u/p/$T12.mkv", // listed elsewhere
+		films+" ; Kupfergasse (2015) ; http://one.example/movie/u/p/$T3.mkv", // the same year: translated
+		films+" ; Winterfähre ; http://one.example/movie/u/p/$T4.mkv",        // nothing says more
+		films+" ; Glass Orchard (1999) ; http://one.example/movie/u/p/$T5.mkv",
+		films+" ; Papierlaterne (2012) ; http://one.example/movie/u/p/$T6.mkv", // the operator said so
+		series+" ; Glass Tower (2020) S01 E01 ; http://one.example/series/u/p/$T7.mkv", series+" ; South Pier (2004) S01 E02 ; http://one.example/series/u/p/$T8.mkv")
+	r.oneOff(false, films)
+	const blocked = `SELECT i.title || ' < ' || f.source_name FROM vod_files f JOIN vod_items i ON i.id = f.item_id WHERE f.source_url LIKE '%' || $1 || '%' AND f.source_reused AND f.source_missing_at IS NOT NULL ORDER BY 1`
+	const want = `Harbour Lights < Harbour Lights
+		North Pier < north pier (2004) S01E01
+		Quiet Valley < Quiet Valley (2001)`
+	r.want("do not play another film", r.q(blocked), want)
+	r.want("the new films are there", r.q(`SELECT i.title FROM vod_files f JOIN vod_items i ON i.id = f.item_id WHERE f.source_url LIKE '%' || $1 || '%' AND NOT f.source_reused AND i.title IN ('Paper Moonrise', 'Night Train', 'Kupfergasse') ORDER BY 1`), "Night Train\nPaper Moonrise")
+	r.oneOff(false, films)
+	r.want("and it stays so", r.q(blocked), want)
+}
+
+// TestNameKeptWhileMissing: a film from before the names were recorded leaves
+// the playlist, and its URL comes back as another film: its name, known from
+// the last download, is kept, and with it the film.
+func TestNameKeptWhileMissing(t *testing.T) {
+	r := newVODRig(t)
+	films := "Films $T"
+	stay := []string{films + " ; Harbour Lights ; http://one.example/movie/u/p/$T2.mkv", films + " ; Winter Ferry ; http://one.example/movie/u/p/$T3.mkv"}
+	r.list(append(stay, films+" ; Quiet Valley ; http://one.example/movie/u/p/$T1.mkv")...)
+	r.reload()
+	r.importAll(nil, films)
+	r.unnamed()
+	r.list(stay...)
+	r.reload()
+	r.want("the name", r.q(`SELECT source_name FROM vod_files WHERE source_url LIKE '%' || $1 || '1.mkv'`), "Quiet Valley")
+	r.list(append(stay, films+" ; Paper Moonrise ; http://one.example/movie/u/p/$T1.mkv")...)
+	r.reload()
+	r.importAll(nil, films)
+	r.want("both films", r.q(rigFiles), `Harbour Lights http://one.example/movie/u/p/$T2.mkv
+		Paper Moonrise http://one.example/movie/u/p/$T1.mkv
+		Quiet Valley http://one.example/movie/u/p/$T1.mkv missing
+		Winter Ferry http://one.example/movie/u/p/$T3.mkv`)
+}
+
+// TestUnnamedNumberOfAnotherFilm: with new credentials, a title without a
+// recorded name does not follow its number to a film of another name and year.
+func TestUnnamedNumberOfAnotherFilm(t *testing.T) {
+	r := newVODRig(t)
+	films := "Films $T"
+	r.list(films+" ; Quiet Valley (2001) ; http://one.example/movie/u/p/$T1.mkv", films+" ; Harbour Lights (2020) ; http://one.example/movie/u/p/$T2.mkv", films+" ; Copper Lane (2015) ; http://one.example/movie/u/p/$T3.mkv")
+	r.reload()
+	r.importAll(nil, films)
+	r.unnamed()
+	r.exec(`DELETE FROM provider_snapshots WHERE provider_id = $1`, r.provider.ID)
+	r.list(films+" ; Paper Moonrise (2021) ; http://one.example/movie/u2/p2/$T1.mkv", films+" ; Harbour Lights (2020) ; http://one.example/movie/u2/p2/$T2.mkv", films+" ; Kupfergasse (2015) ; http://one.example/movie/u2/p2/$T3.mkv")
+	r.reload()
+	r.importAll(nil, films)
+	r.want("each its own", r.q(rigFiles), `Copper Lane http://one.example/movie/u2/p2/$T3.mkv
+		Harbour Lights http://one.example/movie/u2/p2/$T2.mkv
+		Paper Moonrise http://one.example/movie/u2/p2/$T1.mkv
+		Quiet Valley http://one.example/movie/u/p/$T1.mkv missing`)
+}

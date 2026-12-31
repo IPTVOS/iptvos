@@ -134,6 +134,10 @@ func (a entryIdentity) like(b entryIdentity) likeness {
 	return unsureTitle
 }
 
+// TitleKey is a playlist name in every script without case, accents and
+// punctuation; tags and year stay, they may tell two films apart.
+func TitleKey(name string) string { return matchTitle(name) }
+
 // matchTitle is a title in every script without case, accents and
 // punctuation. Marks that are letters' own (Japanese, Thai, Indian scripts)
 // stay: only accents and the vowel points of Arabic and Hebrew go.
@@ -162,6 +166,34 @@ func matchTitle(t string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// onceGarbled: old is the name as versions before 2.0.5 read it from a
+// playlist that is not in UTF-8, with a U+FFFD for each byte above ASCII.
+func onceGarbled(old, now string) bool {
+	if !strings.ContainsRune(old, unicode.ReplacementChar) {
+		return false
+	}
+	o, n := []rune(old), []rune(now)
+	if len(n) < len(o) || len(n) > len(o) && len(old) < 190 { // a long name was cut short, at fewer letters
+		return false
+	}
+	for i, r := range o {
+		if r != n[i] && r != unicode.ReplacementChar {
+			return false
+		}
+	}
+	return true
+}
+
+// entryTitle is the title and year an import reads from a playlist name.
+func entryTitle(name string, episode bool) (string, int) {
+	if episode {
+		if ep, ok := vodparse.EpisodeName(name); ok {
+			return ep.Show, ep.Year
+		}
+	}
+	return vodparse.MovieName(name)
 }
 
 var (

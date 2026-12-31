@@ -1,6 +1,9 @@
 package vodparse
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
 
 func TestMovies(t *testing.T) {
 	cases := []struct {
@@ -67,15 +70,47 @@ func TestEpisodeName(t *testing.T) {
 		"Eine Serie Staffel 1 Folge 7":    {Show: "Eine Serie", Season: 1, Episode: 7},
 		"A Show Season 3 Episode 1 - Go":  {Show: "A Show", Season: 3, Episode: 1, Title: "Go"},
 		"Une Série Saison 1 Épisode 2":    {Show: "Une Série", Season: 1, Episode: 2},
+		"Quiet Valley S01 EP02":           {Show: "Quiet Valley", Season: 1, Episode: 2},
+		"Quiet Valley S01EP02 - Arrival":  {Show: "Quiet Valley", Season: 1, Episode: 2, Title: "Arrival"},
+		"Quiet Valley S01.Ep.2":           {Show: "Quiet Valley", Season: 1, Episode: 2},
+		"Quiet Valley - S01 - E02":        {Show: "Quiet Valley", Season: 1, Episode: 2},
 	} {
 		got, ok := EpisodeName(name)
 		if !ok || got != want {
 			t.Errorf("%q: %+v %v, want %+v", name, got, ok, want)
 		}
 	}
-	for _, name := range []string{"A Film (2020)", "S01 E02", "Show Season 1", "Sezon 1 Bölüm 2"} {
+	for _, name := range []string{"A Film (2020)", "S01 E02", "Show Season 1", "Sezon 1 Bölüm 2", "Apollo S5 Epilogue 2", "Type S3 - Edition 2"} {
 		if got, ok := EpisodeName(name); ok {
 			t.Errorf("%q: %+v, want no episode", name, got)
+		}
+	}
+}
+
+// Tags after the year, and a year in square brackets.
+func TestYearBeforeTags(t *testing.T) {
+	for _, tail := range []string{"(2010)", "(2010) 4K", "(2010) (DE)", "(2010) - HD", "(2010) 7.4", "[2010]", "[2010] 4K", "[2010] (DE)", "2010 1080p"} {
+		if got, y := MovieName("Paper Lantern " + tail); got != "Paper Lantern" || y != 2010 {
+			t.Errorf("film %q: %q, %d", tail, got, y)
+		}
+		if e, ok := EpisodeName("EN - Paper Lantern " + tail + " S01 E02"); !ok || e.Show != "Paper Lantern" || e.Year != 2010 || e.Episode != 2 {
+			t.Errorf("series %q: %+v", tail, e)
+		}
+	}
+	if got, y := MovieName("Paper Lantern [DE]"); got != "Paper Lantern" || y != 0 {
+		t.Errorf("a tag is no year: %q, %d", got, y)
+	}
+}
+
+// A number of the future is part of the title, not its year.
+func TestFutureYearIsTitle(t *testing.T) {
+	for name, want := range map[string]string{"Harbour 2049": "Harbour 2049", "Harbour 2049 (2017) 4K": "Harbour 2049 2017", "Harbour 2049 2017 1080p": "Harbour 2049 2017", "Harbour 2017": "Harbour 2017"} {
+		got, y := MovieName(name)
+		if y > 0 {
+			got += " " + strconv.Itoa(y)
+		}
+		if got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
 		}
 	}
 }

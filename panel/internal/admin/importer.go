@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -243,9 +244,13 @@ func (h *Handler) rememberMapping(r *http.Request, providerID int64, mapping []g
 }
 
 // dupKey is the name a duplicate is found by: names.Match for live
-// channels, the slug for VOD (so the year of a title counts).
+// channels, the slug for VOD (so the year of a title counts). A slug has only
+// a-z and 0-9: a title in another script is compared by its own letters.
 func dupKey(typ, name string) string {
 	if typ == "vod" {
+		if strings.ContainsFunc(name, names.OtherScript) {
+			return store.TitleKey(name)
+		}
 		if k := store.Slugify(name); k != "channel" {
 			return k
 		}
@@ -1338,6 +1343,15 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 		} else if n := h.dropMoved(ctx, plan.moved, stored); n > 0 { // the films go only once their series are complete
 			res.Moved = n
 			h.c.FlushAccessCache(ctx)
+		}
+		if n, err := h.st.MoveFilmsToEpisodes(ctx, seriesLib.ID, slices.Collect(maps.Keys(stored))); err != nil {
+			h.log.Error("log.vod_library_failed", "kind", "series", "error", err.Error())
+		} else if n > 0 {
+			res.Moved += n
+			h.c.FlushAccessCache(ctx)
+			if h.vod != nil {
+				h.vod.Invalidate()
+			}
 		}
 	}
 	// the names the playlist has for the new titles, not those typed in the review

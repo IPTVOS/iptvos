@@ -83,7 +83,9 @@ der Inhaltssprache ihrer Kategorie (Kapitel
 Was dabei passiert:
 
 - Folgen kommen nach Serie und Staffel geordnet in die Serienbibliothek. Als
-  Folge erkennt das Panel Namen wie „S01E02“, „S1 E2“ oder „Staffel 1 Folge 2“.
+  Folge erkennt das Panel Namen wie „S01E02“, „S1 E2“, „S01 EP02“ oder „Staffel 1
+  Folge 2“. Ein Film, den eine frühere Version aus so einem Eintrag gemacht hat,
+  wird zur Folge, wenn du die Gruppe erneut als Serien importierst.
   Gibt es noch keine Serienbibliothek, legt das Panel eine an („Series“). Die
   Serien landen in Serien-Kategorien mit dem Namen ihrer bisherigen
   VOD-Kategorie und in denselben Bouquets.

@@ -308,7 +308,7 @@ func TestTitlePosterAndAdultFlag(t *testing.T) {
 		}
 	}
 	movies, _, _, err := r.h.stalkerMovies(req, u)
-	series, _ := r.h.stalkerSeries(req, u)
+	series, _, _ := r.h.stalkerSeries(req, u)
 	if err != nil {
 		t.Fatal(err)
 	}

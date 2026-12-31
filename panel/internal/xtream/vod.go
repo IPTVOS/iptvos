@@ -18,8 +18,8 @@ import (
 // Library ids in the XC API live in their own ranges so they never collide
 // with channel / legacy VOD stream ids or category ids.
 const (
-	movieOffset   = store.MovieIDBase // vod stream_id = offset + item id
-	episodeOffset = 200_000_000       // episode id    = offset + episode id
+	movieOffset   = store.MovieIDBase   // vod stream_id = offset + item id
+	episodeOffset = store.EpisodeIDBase // episode id    = offset + episode id
 
 	MovieOffset   = movieOffset // for the line API of package account
 	EpisodeOffset = episodeOffset
@@ -398,7 +398,7 @@ func (h *Handler) findLibraryItem(ctx context.Context, u *store.User, kind strin
 // copy was merged into (Store.SyncProviderFiles) – apps keep the copy's id.
 func (h *Handler) mergedFilm(ctx context.Context, u *store.User, itemID int64) int64 {
 	if itemID > 0 && !h.libraryAccess(ctx, u, itemID, 0) {
-		if item, _, ok := h.movedStream(ctx, u, movieOffset+itemID); ok {
+		if item, episode, ok := h.movedStream(ctx, u, movieOffset+itemID); ok && episode == 0 {
 			return item
 		}
 	}
@@ -550,12 +550,12 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 func (h *Handler) libraryRedirect(w http.ResponseWriter, r *http.Request, u *store.User, itemID, episodeID int64) {
 	ctx := r.Context()
 	if !h.libraryAccess(ctx, u, itemID, episodeID) {
-		film, _, ok := h.movedStream(ctx, u, movieOffset+itemID) // a second copy that was merged
+		film, episode, ok := h.movedStream(ctx, u, movieOffset+itemID) // a second copy that was merged, or an episode once read as a film
 		if itemID == 0 || !ok {
 			httpx.Text(w, r, h.b, http.StatusNotFound, "error.stream_not_found")
 			return
 		}
-		itemID = film
+		itemID, episodeID = film, episode
 	}
 	if h.engine2VOD(w, r, u, itemID, episodeID) { // a file on the stream servers (engine2_vod.go)
 		return

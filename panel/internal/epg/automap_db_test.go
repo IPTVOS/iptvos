@@ -281,3 +281,63 @@ func TestAutoMapWaitsForAMissingID(t *testing.T) {
 	read(own, without)
 	id("days later and three times", "else.one")
 }
+
+// Channels named in another script get the guide of their own name only, not
+// that of any channel of their country.
+func TestAutoMapOtherScripts(t *testing.T) {
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: url, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(pool)
+	clean := func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM streams WHERE stream_slug LIKE 'automap-ru-%'`)
+		_, _ = pool.Exec(ctx, `DELETE FROM categories WHERE name = 'Automap RU test'`)
+		_, _ = pool.Exec(ctx, `DELETE FROM epg_sources WHERE name = 'Automap RU test'`)
+	}
+	clean()
+	defer clean()
+	var src int
+	if err := pool.QueryRow(ctx, `INSERT INTO epg_sources (name, url) VALUES ('Automap RU test', 'http://epg.example/ru.xml') RETURNING id`).Scan(&src); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO epg_channels (source_id, channel_id, name) VALUES ($1, 'gorod.ru', 'Город Новости'), ($1, 'sport1.ru', 'Спорт 1'), ($1, 'sign.ru', '★')`, src); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"RU: Кино Мир": "", "RU: ГОРОД Новости HD": "gorod.ru", "RU: Кино 1": "", "RU: Спорт 1": "sport1.ru", "RU: ★★": ""}
+	ids := map[int64]string{}
+	i := 0
+	for name := range want {
+		i++
+		s, err := st.CreateStream(ctx, store.NewStream{Name: name, Slug: "automap-ru-" + string(rune('a'+i)), SourceURL: "http://src.example/ru.ts", StreamType: "live", Category: "Automap RU test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[s.ID] = name
+	}
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(st, i18n.NewLogger(b, "en", slog.Default())).AutoMapNew(ctx); err != nil {
+		t.Fatal(err)
+	}
+	metas, err := st.StreamMetas(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range metas {
+		if name := ids[m.ID]; name != "" && m.EPGID != want[name] {
+			t.Errorf("%s: guide %q, want %q", name, m.EPGID, want[name])
+		}
+	}
+}
