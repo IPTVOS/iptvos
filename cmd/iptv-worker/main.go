@@ -10,7 +10,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"flag"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/logsafe"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/worker"
 )
@@ -30,7 +30,7 @@ func main() {
 	rlimitMB := flag.Int("rlimit-as-mb", 2048, "address-space limit in MB (Linux); 0 leaves it")
 	caFile := flag.String("ca-file", "", "extra trusted root certificates (PEM)")
 	flag.Parse()
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("worker", *id)
+	log := logsafe.New(os.Stderr).With("worker", *id)
 	if *dir == "" {
 		log.Error("no -dir")
 		os.Exit(2)

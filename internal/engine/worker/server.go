@@ -9,14 +9,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/logsafe"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 )
 
@@ -28,8 +27,6 @@ const (
 	logName   = "log"
 )
 
-var urlRe = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s'"]+`)
-
 // redactErr keeps only scheme and host of the URLs in err for the log: a
 // provider's login often sits in the path or query (an account of the
 // provider pool, #119, too).
@@ -37,13 +34,7 @@ func redactErr(err error) string {
 	if err == nil {
 		return ""
 	}
-	return urlRe.ReplaceAllStringFunc(err.Error(), func(s string) string {
-		u, perr := url.Parse(s)
-		if perr != nil || u.Host == "" {
-			return "(url)"
-		}
-		return u.Scheme + "://" + u.Host
-	})
+	return logsafe.URLs(err.Error())
 }
 
 // SpecHash identifies a source's settings (URL and headers).

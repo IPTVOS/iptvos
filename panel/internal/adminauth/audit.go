@@ -26,7 +26,7 @@ var auditSkip = map[string]bool{
 	"auth.touch": true, // activity ping of the panel
 }
 
-var secretKey = regexp.MustCompile(`(?i)pass|secret|token|(^|_|api)key$|private|totp|otp|code|recovery|(^|_)pin$|cookie|authorization`)
+var secretKey = regexp.MustCompile(`(?i)pass|secret|token|(^|_|api)key$|private|totp|otp|code|recovery|(^|_)pin$|cookie|authorization|^(find|replace)$`)
 
 type statusRecorder struct {
 	http.ResponseWriter

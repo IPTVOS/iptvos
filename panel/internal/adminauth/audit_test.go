@@ -65,7 +65,7 @@ func TestSanitizeAddresses(t *testing.T) {
 	var in any
 	_ = json.Unmarshal([]byte(`{"name":"Main","url":"http://src.example.com:8080/get.php?username=u1&password=HIDE",
 		"source_url":"http://src.example.com/live/u1/HIDE/1.ts","proxy":"socks5://u1:HIDE@px.example.com:1080",
-		"source_headers":{"X-Pass":"HIDE","Referer":"HIDE"},"none_headers":{},"adult_pin":"HIDE","key":"HIDE",
+		"source_headers":{"X-Pass":"HIDE","Referer":"HIDE"},"none_headers":{},"adult_pin":"HIDE","key":"HIDE","find":"/u1/HIDE/","replace":"/u2/HIDE/",
 		"sources":["http://src.example.com/live/u1/HIDE/2.ts"],"text":"see http://src.example.com/a/HIDE now","panel_url":"https://panel.example.com"}`), &in)
 	out, _ := json.Marshal(sanitize(in))
 	if s := string(out); strings.Contains(s, "HIDE") {

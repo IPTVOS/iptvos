@@ -2791,7 +2791,7 @@
   "error.link_expired": "Bu bağlantı artık çalışmıyor (hat değiştirildi). Listeyi yeniden yükleyin.",
   "error.link_reload": "Bu bağlantının süresi doldu ya da başka bir bağlantıya ait. Oynatma listesini yeniden yükleyin.",
   "error.link_invalid": "Bu geçerli bir yayın bağlantısı değil.",
-  "log.sources_replaced": "Kaynak adresleri değiştirildi: \"{find}\" → \"{replace}\", {streams} yayın ve {backups} yedek kaynak",
+  "log.sources_replaced": "{streams} yayın ve {backups} yedek kaynakta kaynak adresleri değiştirildi",
   "admin.set_playlist_links": "Listelerdeki yayın bağlantıları",
   "admin.playlist_links_play": "Şifreli (önerilen)",
   "admin.playlist_links_legacy": "Eski biçim (bağlantıda kullanıcı adı/şifre)",

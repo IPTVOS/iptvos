@@ -313,8 +313,9 @@ preflight() {
     *) ARCH="$(uname -m)"; fail arch "amd64 or arm64 is required (found $ARCH)" ;;
   esac
   local mem; mem="$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)"
-  if [ "$mem" -lt 2000 ]; then fail ram "at least 2 GB of memory are needed (found $mem MB)"
-  elif [ "$mem" -lt 4000 ]; then warn "$mem MB of memory: enough to start, 4 GB or more are recommended"
+  # the system keeps some of it for itself: a server sold with 2 GB tells less
+  if [ "$mem" -lt 1800 ]; then fail ram "at least 2 GB of memory are needed (found $mem MB)"
+  elif [ "$mem" -lt 3600 ]; then warn "$mem MB of memory: enough to start, 4 GB or more are recommended"
   else say "Memory: $mem MB"; fi
   local d=/var/lib free
   free="$(df -Pm "$d" | awk 'NR == 2 { print $4 }')"

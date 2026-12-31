@@ -2791,7 +2791,7 @@
   "error.link_expired": "This link no longer works (the line was changed). Load the playlist again.",
   "error.link_reload": "This link has expired or belongs to another connection. Load the playlist again.",
   "error.link_invalid": "This is not a valid stream link.",
-  "log.sources_replaced": "Source URLs replaced: \"{find}\" → \"{replace}\" in {streams} streams and {backups} backup sources",
+  "log.sources_replaced": "Source URLs replaced in {streams} streams and {backups} backup sources",
   "admin.set_playlist_links": "Stream links in playlists",
   "admin.playlist_links_play": "Encrypted (recommended)",
   "admin.playlist_links_legacy": "Legacy (username/password in the link)",

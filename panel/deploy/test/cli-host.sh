@@ -143,6 +143,9 @@ chmod 755 /stub/ufw; echo deny > $T/ufw-default
 allowed() { # allowed WHAT PORTS: the ports `iptvos firewall status` calls allowed
   got="$(iptvos firewall status 2>&1 | awk '$2 == "yes" { printf "%s ", $1 }')"
   [ "$got" = "$2" ] || bad "firewall status, $1: allowed ${got:-none}, wanted ${2:-none}"
+  # the same question on a load balancer
+  got="$(bash -c 'eval "$(sed -n "/^lb_allows() {/,/^}/p" /l/lbinstall.sh)"; for p in 80 443 8444 8445; do ! lb_allows "$p/tcp" || printf "%s/tcp " "$p"; done')"
+  [ "$got" = "$2" ] || bad "firewall on a load balancer, $1: allowed ${got:-none}, wanted ${2:-none}"
 }
 printf '%s\n' '80/tcp                     ALLOW IN    Anywhere|ufw allow 80/tcp' '443                        LIMIT IN    Anywhere                   # panel|ufw limit 443 comment '"'panel'" > $T/ufw
 allowed "one port each" "80/tcp 443/tcp "

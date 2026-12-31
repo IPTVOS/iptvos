@@ -586,6 +586,23 @@ lb_status() {
 
 lb_listen() { if [ -n "$(ss -Hltn "sport = :$1" 2>/dev/null)" ]; then printf '%s' "$1 ${C_G}listening${C_0}"; else printf '%s' "$1 ${C_R}closed${C_0}"; fi; }
 
+# lb_allows PORT/PROTO: ufw lets it in (as ufw_allows of the panel's command)
+lb_allows() {
+	# ufw's own list, where an application's name stands with its ports: the
+	# first rule for the port that holds for every address decides, else the default
+	awk -v want="${1%/*}" -v proto="${1#*/}" '
+	  /^Default: allow \(incoming\)/ { open = 1 }
+	  !/^Default:/ && match($0, / (ALLOW|LIMIT|DENY|REJECT)( IN)? +Anywhere/) {
+	    to = substr($0, 1, RSTART - 1); in_rule = substr($0, RSTART + 1, RLENGTH - 1)
+	    gsub(/ \([^)]*\)| on [^ ]+/, "", to); n = split(to, w, " "); to = w[n]
+	    if (split(to, pp, "/") == 2 && pp[2] != proto) next
+	    n = split(pp[1], ports, ","); hit = pp[1] == "Anywhere"
+	    for (i = 1; i <= n; i++) if (ports[i] == want || split(ports[i], r, ":") == 2 && r[1] + 0 <= want + 0 && want + 0 <= r[2] + 0) hit = 1
+	    if (hit) { open = in_rule ~ /^(ALLOW|LIMIT)/; exit }
+	  }
+	  END { exit !open }' <<< "$(ufw status verbose 2>/dev/null)"
+}
+
 lb_doctor() {
 	local bad=0 v pct e link
 	ok() { printf '  %sok  %s %s\n' "$C_G" "$C_0" "$*"; }
@@ -613,7 +630,7 @@ lb_doctor() {
 	done
 	if command -v ufw >/dev/null && grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
 		for v in 80 443; do
-			if grep -Eq "allow $v(/tcp)?( |$)" <<<"$(ufw show added 2>/dev/null)"; then ok "firewall lets in $v"; else fl "firewall blocks $v – next step: sudo ufw allow $v/tcp"; fi
+			if lb_allows "$v/tcp"; then ok "firewall lets in $v"; else fl "firewall blocks $v – next step: sudo ufw allow $v/tcp"; fi
 		done
 	fi
 	pct="$(df -P "$STATE" 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print $5}')"
@@ -748,7 +765,7 @@ lb_firewall() {
 	if ! grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then warn "ufw is off: every listening port is reachable"; return 0; fi
 	say "ufw is on"
 	for p in 80 443; do
-		if grep -Eq "allow $p(/tcp)?( |$)" <<<"$(ufw show added 2>/dev/null)"; then printf '  %-8s %syes%s  viewers (%s)\n' "$p/tcp" "$C_G" "$C_0" "$([ "$p" = 80 ] && echo 'HTTP, certificate checks' || echo HTTPS)"
+		if lb_allows "$p/tcp"; then printf '  %-8s %syes%s  viewers (%s)\n' "$p/tcp" "$C_G" "$C_0" "$([ "$p" = 80 ] && echo 'HTTP, certificate checks' || echo HTTPS)"
 		else printf '  %-8s %sNO%s   viewers – sudo ufw allow %s/tcp\n' "$p/tcp" "$C_R" "$C_0" "$p"; fi
 	done
 	ufw status verbose 2>/dev/null | sed 's/^/  /'

@@ -35,6 +35,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/agent"
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/logsafe"
 	"github.com/IPTVOS/iptvos/internal/engine/upgrade"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
@@ -65,7 +66,7 @@ func main() {
 	path := flag.String("config", os.Getenv("IPTV_AGENT_CONFIG"), "agent config (JSON)")
 	state := flag.String("state", "", "LB mode: the state directory written by `iptv-agent enroll` (overrides main.state_dir)")
 	flag.Parse()
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	log := logsafe.New(os.Stderr)
 	// started by an older agent handing over (iptv-agent upgrade, SIGUSR2)
 	child, err := upgrade.FromEnv()
 	if err != nil {
