@@ -139,7 +139,9 @@
     var g = window.gSTB, box = !!g, mag = !!(g && g.Play);
     var vid = document.getElementById('vid');
     var hls = null, onEnd = null, onStart = null, startAt = 0, held = false;
-    var again = null, fails = 0; // a live stream that ended or did not open is asked for again
+    // a live stream that ended or did not open is asked for again: later each
+    // time, until it has played for STEADY or the viewer picks a channel
+    var STEADY = 30000, live = null, again = null, steady = null, fails = 0;
     var scale = 1;
 
     function init() {
@@ -152,21 +154,24 @@
             ev = parseInt(ev, 10);
             if (ev === 1) ended(); // end of the media
             if (ev === 5) lost(); // the media did not open
-            if (ev === 4) { fails = 0; if (startAt > 0) { try { g.SetPosTime(startAt); } catch (e3) { /* ok */ } startAt = 0; } if (onStart) onStart(); }
+            if (ev === 4) { started(); if (startAt > 0) { try { g.SetPosTime(startAt); } catch (e3) { /* ok */ } startAt = 0; } if (onStart) onStart(); }
           }
         };
       } else {
         vid.addEventListener('ended', ended);
         vid.addEventListener('error', function () { if (vid.getAttribute('src')) lost(); });
-        vid.addEventListener('playing', function () { fails = 0; if (onStart) onStart(); });
+        vid.addEventListener('playing', function () { started(); if (onStart) onStart(); });
       }
     }
-    var live = null; // starts the live stream that is on again
     function ended() { if (onEnd) onEnd(); else lost(); }
+    function started() { if (live && !steady) steady = setTimeout(function () { fails = 0; }, STEADY); }
     function lost() {
-      if (!live) return;
-      clearTimeout(again);
-      again = setTimeout(live, Math.min(15000, 3000 * ++fails));
+      if (!live || again) return;
+      var was = live;
+      clearTimeout(steady); steady = null;
+      again = setTimeout(function () {
+        was.live(fails, function (url) { if (live === was) begin(url, was); });
+      }, Math.min(15000, 3000 * ++fails));
     }
     function field(name, def) { try { return g[name] ? String(g[name]()) : def; } catch (e) { return def; } }
     // On a box "playing" goes on <html> as well as <body>: the root background
@@ -182,19 +187,21 @@
     }
     function stop() {
       playing(false);
-      clearTimeout(again); live = null; held = false;
+      clearTimeout(again); clearTimeout(steady); live = again = steady = null; held = false;
       if (mag) { try { g.Stop(); } catch (e) { /* ok */ } return; }
       if (hls) { hls.destroy(); hls = null; }
       vid.pause(); vid.removeAttribute('src'); try { vid.load(); } catch (e2) { /* ok */ }
       vid.style.display = 'none';
     }
-    function play(url, opts) {
-      opts = opts || {};
+    // play starts what the viewer chose. opts.live (a channel): a function (n, go)
+    // that calls go with the address for the nth try to get it back.
+    function play(url, opts) { fails = 0; begin(url, opts || {}); }
+    function begin(url, opts) {
       stop();
       onEnd = opts.onEnd || null;
       onStart = opts.onStart || null;
       startAt = opts.startAt || 0;
-      if (opts.live) live = function () { play(url, opts); };
+      if (opts.live) live = opts;
       playing(true);
       if (mag) { try { g.Play('ffmpeg ' + url); } catch (e) { /* ok */ } return; }
       vid.style.display = 'block';
@@ -263,6 +270,7 @@
     // A box plays plain MPEG-TS (its ffmpeg cannot do LL-HLS); a browser gets HLS.
     // player=html: an emulator that names itself a MAG still plays in the page.
     liveURL: function (id) { var c = A.creds; return c.server + '/live/' + encodeURIComponent(c.username) + '/' + encodeURIComponent(c.password) + '/' + id + (STB.mag ? '.ts' : '.m3u8?player=html'); },
+    playLive: function (id) { STB.play(A.liveURL(id), { live: function (n, go) { fresh(n > 1, function () { go(A.liveURL(id)); }); } }); },
     movieURL: function (id, ext) { var c = A.creds; return c.server + '/movie/' + encodeURIComponent(c.username) + '/' + encodeURIComponent(c.password) + '/' + id + '.' + (ext || 'mp4'); },
     episodeURL: function (id, ext) { var c = A.creds; return c.server + '/series/' + encodeURIComponent(c.username) + '/' + encodeURIComponent(c.password) + '/' + id + '.' + (ext || 'mp4'); },
     shiftURL: function (id, start, stop) {
@@ -279,6 +287,20 @@
       if (!err || err.status !== 401 || !A.creds) { cb(err, data); return; }
       relogin(function (e) { if (e) cb(err, data); else send(cb); });
     });
+  }
+
+  // fresh runs then with a valid session: ask makes sure of it first and signs
+  // in again when it has ended (a box's own player does not say why it failed).
+  function fresh(ask, then) {
+    if (!ask) { then(); return; }
+    ping(function (err) {
+      if (err && err.status === 401) relogin(function (e) { if (!e) then(); });
+      else then();
+    });
+  }
+  function ping(cb) {
+    var c = A.creds;
+    xhr('GET', c.server + '/stb/api/ping?' + qs({ username: c.username, password: c.password }), null, cb);
   }
 
   // progress (continue watching) – synced with the panel per line
@@ -530,7 +552,7 @@
     function playChan(s) {
       playing = s;
       store.set('live.last', s.stream_id);
-      STB.play(A.liveURL(s.stream_id), { live: true });
+      A.playLive(s.stream_id);
       var pv = document.getElementById('pv'); if (pv) pv.innerHTML = '';
       preview();
       chans.draw();
@@ -558,7 +580,7 @@
       cats.draw(); chans.draw(); drawEPG();
       if (playing) preview();
     };
-    this.enter = function () { if (playing) { STB.play(A.liveURL(playing.stream_id), { live: true }); } };
+    this.enter = function () { if (playing) { A.playLive(playing.stream_id); } };
     this.leave = function () { clearTimeout(numTimer); numBuf = ''; };
     this.close = function () { this.leave(); STB.stop(); };
     this.key = function (k) {
@@ -626,7 +648,7 @@
     var list = opts.list || null, index = opts.index || 0;
     function cur() { return list ? list[index] : null; }
     function start() {
-      if (opts.live) STB.play(A.liveURL(cur().stream_id), { live: true });
+      if (opts.live) A.playLive(cur().stream_id);
       else STB.play(opts.url, { startAt: opts.startAt || 0, onEnd: function () { if (opts.key) saveProgress(opts.key, STB.len(), STB.len()); if (opts.onEnded) opts.onEnded(); else back(); } });
       STB.full();
       show();
@@ -976,8 +998,7 @@
   // Keep the session alive while the box is on (also during playback).
   setInterval(function () {
     if (!A.creds || relogging) return;
-    var c = A.creds;
-    xhr('GET', c.server + '/stb/api/ping?' + qs({ username: c.username, password: c.password }), null, function (err) {
+    ping(function (err) {
       if (err && err.status === 401) relogin(function () {});
     });
   }, 60000);
