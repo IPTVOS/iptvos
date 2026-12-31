@@ -465,14 +465,15 @@
   }
 
   // ------------------------------------------------------------------ live
-  var liveData = { cats: null, streams: null };
+  var liveData = { cats: null, streams: null, at: 0 };
+  var LIVE_FOR = 600000; // a list older than this is loaded anew when Live TV is opened
   var adultUnlocked = false;
   function loadLive(cb) {
     if (liveData.streams) { cb(); return; }
     A.api('get_live_categories', {}, function (e1, cats) {
       A.api('get_live_streams', {}, function (e2, streams) {
         if (e1 || e2) { cb(e1 || e2); return; }
-        liveData.cats = cats || []; liveData.streams = streams || [];
+        liveData.cats = cats || []; liveData.streams = streams || []; liveData.at = Date.now();
         cb();
       });
     });
@@ -491,6 +492,7 @@
     var self = this;
     var cats = new List('cats', 13), chans = new List('chans', 13);
     var focus = 1, playing = null, epgTimer = null, numBuf = '', numTimer = null;
+    if (Date.now() - liveData.at > LIVE_FOR) liveData.streams = null;
     cats.fmt = function (c) { return esc(c.name) + '<span class="badge">' + c.count + '</span>'; };
     chans.fmt = function (s) {
       return '<span class="num">' + esc(s.num) + '</span><span class="logo" style="background-image:url(\'' + cssUrl(s.stream_icon || '') + '\')"></span>' +
