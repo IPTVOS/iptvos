@@ -593,6 +593,8 @@ func (w *xuiWriter) channels(ctx context.Context) error {
 	if len(todo) == 0 {
 		return nil
 	}
+	// a category takes its channels in the order they come (trigger stream_categories_position)
+	sort.SliceStable(todo, func(i, j int) bool { return todo[i].Order < todo[j].Order })
 	// The sequence goes past every XUI id first: a channel that gets a new id
 	// must not take the id another channel of this import keeps.
 	if _, err := w.tx.Exec(ctx, `
