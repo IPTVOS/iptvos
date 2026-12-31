@@ -161,13 +161,35 @@ func (l *Library) SyncIndex(ctx context.Context) (int, error) {
 	return len(list), nil
 }
 
-// EnsureIndex loads the index once when the library is still empty.
+// EnsureIndex loads the index once when the library is still empty; one that
+// an earlier version stored gets the name keys of this one.
 func (l *Library) EnsureIndex(ctx context.Context) {
+	if err := l.rekey(ctx); err != nil {
+		l.log.Warn("log.logo_index_failed", "error", err.Error())
+	}
 	if n, err := l.st.LogoCount(ctx); err == nil && n == 0 {
 		if _, err := l.SyncIndex(ctx); err != nil {
 			l.log.Warn("log.logo_index_failed", "error", err.Error())
 		}
 	}
+}
+
+// rekey computes the stored name keys again and saves the index when one differs.
+func (l *Library) rekey(ctx context.Context) error {
+	all, err := l.st.AllLogos(ctx)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for i := range all {
+		if e, ok := entry(all[i].Path, all[i].Size); ok && e.Key != all[i].Key {
+			all[i].Key, changed = e.Key, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return l.st.ReplaceLogoIndex(ctx, all)
 }
 
 // ---- files ---------------------------------------------------------------------------

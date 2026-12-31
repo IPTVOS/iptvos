@@ -134,6 +134,10 @@ func (a entryIdentity) like(b entryIdentity) likeness {
 	return unsureTitle
 }
 
+// TitleKey is a playlist name in every script without case, accents and
+// punctuation; tags and year stay, they may tell two films apart.
+func TitleKey(name string) string { return matchTitle(name) }
+
 // matchTitle is a title in every script without case, accents and
 // punctuation. Marks that are letters' own (Japanese, Thai, Indian scripts)
 // stay: only accents and the vowel points of Arabic and Hebrew go.

@@ -243,9 +243,13 @@ func (h *Handler) rememberMapping(r *http.Request, providerID int64, mapping []g
 }
 
 // dupKey is the name a duplicate is found by: names.Match for live
-// channels, the slug for VOD (so the year of a title counts).
+// channels, the slug for VOD (so the year of a title counts). A slug has only
+// a-z and 0-9: a title in another script is compared by its own letters.
 func dupKey(typ, name string) string {
 	if typ == "vod" {
+		if strings.ContainsFunc(name, names.OtherScript) {
+			return store.TitleKey(name)
+		}
 		if k := store.Slugify(name); k != "channel" {
 			return k
 		}
