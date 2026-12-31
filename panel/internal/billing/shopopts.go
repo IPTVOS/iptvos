@@ -56,6 +56,7 @@ func (s *Service) registerShopOptions(mux *http.ServeMux, guard *adminauth.Servi
 	mux.HandleFunc("PUT /api/admin/billing/shop-options", admin(func(w http.ResponseWriter, r *http.Request) {
 		var in store.ShopOptions
 		if err := decode(w, r, &in); err != nil {
+			s.bad(w, r, err.Error())
 			return
 		}
 		in.Announcement.Link, in.Legal.TermsURL, in.Legal.PrivacyURL = strings.TrimSpace(in.Announcement.Link), strings.TrimSpace(in.Legal.TermsURL), strings.TrimSpace(in.Legal.PrivacyURL)
