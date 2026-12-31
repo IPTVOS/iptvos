@@ -495,6 +495,10 @@ func (h *Handler) newsFailed(n *store.Newsletter, err error) {
 	h.log.Warn("log.newsletter_failed", "id", strconv.FormatInt(n.ID, 10), "error", err.Error())
 }
 
+// newsBrake: a newsletter pauses after so many errors in a row, or after so
+// many refused addresses while nobody has got it.
+const newsBrake = 5
+
 // newsRetry: after which time a recipient the newsletter failed for is tried once more.
 const newsRetry = 10 * time.Minute
 
@@ -513,6 +517,16 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 	}
 	gap := time.Second
 	fails, sent, down := 0, n.Sent, false
+	refused := 0 // while nobody has got it
+	if sent == 0 {
+		st, err := h.st.NewsletterStats(ctx, n.ID)
+		if err != nil {
+			h.newsFailed(n, err)
+			return
+		}
+		refused = st.Refused
+	}
+	allRefused := false
 	var last error
 	for _, rc := range rcs {
 		if ctx.Err() != nil {
@@ -550,6 +564,8 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 			note.State, note.Error, note.TryAt, note.Uncounted = "failed", err.Error(), &at, true
 		case kind == mailer.FailRecipient:
 			note.State, note.Error = "refused", err.Error()
+			refused++
+			last = err
 		case kind == mailer.FailUnclear:
 			note.State, note.Error = "unclear", err.Error()
 			fails++
@@ -569,7 +585,8 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 			h.st.NewsletterWait(whole, n.ID, *note.TryAt)
 			return
 		}
-		if fails >= 5 {
+		allRefused = sent == 0 && refused >= max(newsBrake, 2*n.RefusedOK)
+		if fails >= newsBrake || allRefused {
 			break
 		}
 		// spread out: the gap with ±30 % chance, so the e-mails come like a person's, not a machine's
@@ -580,7 +597,7 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 		}
 	}
 	// the mail server, not the few addresses: five in a row, or not one got it
-	if fails >= 5 || (fails > 0 && (sent == 0 || (down && fails == len(rcs)))) {
+	if fails >= newsBrake || allRefused || (fails > 0 && (sent == 0 || (down && fails == len(rcs)))) {
 		_ = h.st.PauseNewsletter(ctx, n.ID, "e-mail errors: "+last.Error())
 	}
 }

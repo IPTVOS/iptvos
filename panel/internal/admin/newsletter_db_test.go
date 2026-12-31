@@ -219,6 +219,31 @@ func TestNewsletterRefusedAddresses(t *testing.T) {
 	}
 }
 
+// TestNewsletterEverybodyRefused: refusals only may be the mail server's
+// setup. It pauses, and going on tries everybody again; when they really take
+// no mail it ends.
+func TestNewsletterEverybodyRefused(t *testing.T) {
+	for _, repaired := range []bool{true, false} {
+		answer := http.StatusUnprocessableEntity
+		s := newNewsShop(t, []string{"a", "b", "c", "d", "e", "f"}, func(string, int) (int, string) {
+			if answer == http.StatusOK {
+				return answer, newsTaken
+			}
+			return answer, newsRefused
+		})
+		if n := s.resume(); n.State != "paused" || n.Failed != 5 || n.PauseReason == "" {
+			t.Fatalf("five refused, nobody got it: %s, %d failed", n.State, n.Failed)
+		}
+		want, failed := 0, 6
+		if repaired {
+			answer, want, failed = http.StatusOK, 6, 0
+		}
+		if n := s.resume(); n.State != "sent" || n.Sent != want || n.Failed != failed {
+			t.Errorf("going on (repaired %v): %s, %d sent, %d failed", repaired, n.State, n.Sent, n.Failed)
+		}
+	}
+}
+
 // TestNewsletterUnclear: sent, but the answer was lost: not sent again, and listed.
 func TestNewsletterUnclear(t *testing.T) {
 	s := newNewsShop(t, []string{"a", "lost", "later"}, func(to string, call int) (int, string) {

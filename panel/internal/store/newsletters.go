@@ -152,15 +152,16 @@ type Newsletter struct {
 	StartedAt    *time.Time `json:"started_at"`
 	FinishedAt   *time.Time `json:"finished_at"`
 	NextTryAt    *time.Time `json:"next_try_at"`
+	RefusedOK    int        `json:"-"` // refusals when it was resumed (nobody had got it)
 }
 
 const newsletterCols = `id, subject, body, lang, state, pause_reason, base_url, sent_count, failed_count, created_by, created_at, started_at, finished_at, next_try_at,
-	format, preheader, audience, scheduled_at, track, unsubscribed`
+	format, preheader, audience, scheduled_at, track, unsubscribed, refused_ok`
 
 func scanNewsletter(row interface{ Scan(...any) error }) (*Newsletter, error) {
 	var n Newsletter
 	if err := row.Scan(&n.ID, &n.Subject, &n.Body, &n.Lang, &n.State, &n.PauseReason, &n.BaseURL, &n.Sent, &n.Failed, &n.CreatedBy,
-		&n.CreatedAt, &n.StartedAt, &n.FinishedAt, &n.NextTryAt, &n.Format, &n.Preheader, &n.Audience, &n.ScheduledAt, &n.Track, &n.Unsubscribed); err != nil {
+		&n.CreatedAt, &n.StartedAt, &n.FinishedAt, &n.NextTryAt, &n.Format, &n.Preheader, &n.Audience, &n.ScheduledAt, &n.Track, &n.Unsubscribed, &n.RefusedOK); err != nil {
 		return nil, mapErr(err)
 	}
 	return &n, nil
@@ -220,10 +221,14 @@ func (s *Store) DeleteNewsletter(ctx context.Context, id int64) error {
 
 // StartNewsletter: a draft (or a paused one) goes out, its links to base. A
 // paused one tries those it failed for without waiting, after the others.
+// When nobody has got it, the refused ones are tried again as well: it may
+// have been the mail server's setup.
 func (s *Store) StartNewsletter(ctx context.Context, id int64, base string) error {
-	return s.exec1(ctx, `WITH again AS (UPDATE newsletter_sends SET try_at = NULL WHERE newsletter_id = $1 AND state = 'failed'
-			AND EXISTS (SELECT 1 FROM newsletters WHERE id = $1 AND state = 'paused'))
-		UPDATE newsletters SET state = 'sending', pause_reason = '', next_try_at = NULL,
+	return s.exec1(ctx, `WITH paused AS (SELECT sent_count = 0 AS nobody FROM newsletters WHERE id = $1 AND state = 'paused'),
+		again AS (UPDATE newsletter_sends SET try_at = NULL WHERE newsletter_id = $1 AND state = 'failed' AND EXISTS (SELECT 1 FROM paused)),
+		refused AS (UPDATE newsletter_sends SET state = 'failed', tries = 0, try_at = NULL WHERE newsletter_id = $1 AND state = 'refused'
+			AND EXISTS (SELECT 1 FROM paused WHERE nobody) RETURNING 1)
+		UPDATE newsletters SET state = 'sending', pause_reason = '', next_try_at = NULL, refused_ok = GREATEST(refused_ok, (SELECT count(*) FROM refused)::int),
 		base_url = CASE WHEN $2 = '' THEN base_url ELSE $2 END, started_at = COALESCE(started_at, now())
 		WHERE id = $1 AND state IN ('draft', 'paused', 'scheduled')`, id, base)
 }

@@ -692,9 +692,12 @@ nach allen anderen einmal erneut versucht: zehn Minuten später oder mit
 nicht. Zwei Arten werden nicht erneut versucht:
 
 - **Adresse abgelehnt**: Der Mailserver sagt, dass die Adresse keine E-Mails
-  annimmt. Das hält den Newsletter nicht an.
+  annimmt. Das hält den Newsletter nicht an. Nur wenn gleich die ersten fünf
+  abgelehnt werden und ihn noch niemand bekommen hat, hält er an, weil es dann
+  an der Einrichtung des Mailservers liegen kann; **Fortsetzen** versucht sie
+  erneut.
 - **Unklar**: Die E-Mail ging hinaus, aber die Antwort des Mailservers ging
-  verloren. Sie kann angekommen sein.
+  verloren, oder das Panel wurde beim Senden unterbrochen. Sie kann angekommen sein.
 
 Der Bericht zeigt **Gesendet**, **Nicht gesendet**, **Geöffnet**, **Geklickt**
 und **Abgemeldet**. **Nicht gesendet an** listet die neuesten 200 Empfänger, die

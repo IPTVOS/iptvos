@@ -664,9 +664,11 @@ others: ten minutes later, or at once with **Resume**. Attempts made while the
 mail server was down do not count. Two kinds are not tried again:
 
 - **Address refused**: the mail server says that the address takes no mail.
-  This does not pause the newsletter.
-- **Unclear**: the e-mail went out, but the mail server's answer was lost. It
-  may have arrived.
+  This does not pause the newsletter. Only when the first five are all refused
+  and nobody has got it does it pause, because then it may be the setup of the
+  mail server; **Resume** tries them again.
+- **Unclear**: the e-mail went out, but the mail server's answer was lost,
+  or the panel was cut off while sending. It may have arrived.
 
 The report shows **Sent**, **Not sent**, **Opened**, **Clicked** and
 **Unsubscribed**. **Not sent to** lists the newest 200 recipients who did not
