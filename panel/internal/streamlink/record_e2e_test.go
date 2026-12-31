@@ -15,6 +15,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/agent"
 	"github.com/IPTVOS/iptvos/internal/engine/record"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/alert"
 )
 
@@ -378,6 +379,10 @@ func TestCatchupFollowsTheArchive(t *testing.T) {
 	r.play(loc, false).playing(t)
 
 	// its provider disabled: the channel stops, what was recorded still plays
+	// (an agent before backupsProtocol goes on with the list it has, sources.go)
+	if uplink.ProtocolVersion < backupsProtocol {
+		return
+	}
 	var prov int64
 	if err := r.st.Pool().QueryRow(r.ctx, `INSERT INTO providers (name, url_enc, enabled) VALUES ($1, '', false) RETURNING id`, slug).Scan(&prov); err != nil {
 		t.Fatal(err)
