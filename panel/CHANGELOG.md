@@ -5,6 +5,8 @@
 ### Changed
 - **Changing channels is instant on a full line.** On a line with one connection the next channel takes the place of the last one at once, with HLS too; before, it was refused for up to half a minute. On a line with several connections the next channel starts at once as well, and what the other devices watch goes on. **Update your stream servers** for this.
 - On a line with one connection, a second device in the same home now takes over instead of being refused, as with movies. Devices at other addresses are refused as before.
+- **Reward balance:** the first credit can be given on the customer's page, before the customer has any.
+- **Credit ledger:** older bookings can be loaded.
 
 ### Fixed
 - **Changing channels when the provider has no connection left:** the next channel gets the connection of one nobody watches any more; on a line with one connection also that of the channel just left. Before, there was an error for up to a minute.
@@ -14,6 +16,9 @@
 - **Renewing in the customer area keeps the extra connections** of a line, with their price; before, the renewal took them away without a word. When fewer connections would be left, the page says so.
 - **Extending lines:** a reseller no longer pays to extend a line the team has banned, and restream lines are extended by days only. In bulk such lines are left out and counted.
 - **Coupons:** a code that an open order still holds is shown as not valid at once, not only when ordering.
+- **Tickets:** an answer that was begun stays with its ticket when you follow a link to another one, Ctrl+Enter pressed twice sends once, and tags are only saved when you changed them. **Largest attachment** now counts in the forms too.
+- **Reward balance of a customer:** amounts such as "1.234,50" are read as they are meant, Enter pressed twice books once, and a refused booking says why.
+- **Actions that fail say so** in many more places, such as deleting a ticket category or checking a domain.
 
 ## [2.0.5] - 2027-01-01
 

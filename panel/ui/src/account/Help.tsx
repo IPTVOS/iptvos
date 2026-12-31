@@ -6,7 +6,7 @@ import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { fmtRelative } from '../lib/format';
 import { Markdown } from '../lib/markdown';
-import { Alert, Button, Card, CardBody, EmptyState, Input, Skeleton, buttonClass, cn } from '../components/ui';
+import { Alert, Button, Card, CardBody, EmptyState, Input, Skeleton, buttonClass, cn, useToast } from '../components/ui';
 import { Frame, WithSession } from './AccountPage';
 
 export interface HelpItem { id: number; kind: 'article' | 'guide'; title: string; body?: string; excerpt: string; category_id: number | null; device: string }
@@ -147,12 +147,13 @@ export function HelpArticle() {
 
 function ArticleView() {
   const { t } = useI18n();
+  const toast = useToast();
   const { id } = useParams();
   const [params] = useSearchParams();
   const line = params.get('line');
   const q = useQuery({ queryKey: ['acc-help-article', id, line], queryFn: () => api<HelpItem>('GET', `/api/account/help/${id}${line ? `?line=${line}` : ''}`) });
   const [voted, setVoted] = useState<boolean | null>(null);
-  const vote = useMutation({ mutationFn: (helpful: boolean) => api('POST', `/api/account/help/${id}/vote`, { helpful }), onSuccess: (_, h) => setVoted(h) });
+  const vote = useMutation({ mutationFn: (helpful: boolean) => api('POST', `/api/account/help/${id}/vote`, { helpful }), onSuccess: (_, h) => setVoted(h), onError: (e) => toast((e as Error).message, 'error') });
   if (q.isLoadingError) return <Alert tone="danger">{t('account.kb_not_found')}</Alert>;
   if (!q.data) return <Skeleton className="h-96" />;
   const a = q.data;

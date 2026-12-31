@@ -354,9 +354,6 @@ time zone applies. When the switch is off, every hour counts, also at night.
 
 Only the owner can change these numbers.
 
-> **Note:** The ticket form currently always accepts files up to 5 MB, whatever
-> **Largest attachment** says.
-
 ---
 
 ## 8. Replies by e-mail

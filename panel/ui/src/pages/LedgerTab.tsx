@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownLeft, ArrowUpRight, BadgeCheck, Coins, RotateCcw, ShieldAlert, ShieldCheck, Undo2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
@@ -11,6 +11,8 @@ import { Alert, Badge, Button, Card, CardBody, CardGrid, DataTable, EmptyState, 
 
 const REASONS: CreditReason[] = ['purchase', 'sale', 'topup', 'adjust', 'transfer_in', 'transfer_out', 'line_create', 'line_extend', 'line_package', 'line_refund', 'plan_fee', 'account_closed', 'opening'];
 
+const PAGE = 500;
+
 /** Owner: every credit booking (immutable ledger), totals and the integrity check. */
 export function LedgerTab() {
   const { t, lang } = useI18n();
@@ -21,18 +23,23 @@ export function LedgerTab() {
   useEffect(() => { const h = setTimeout(() => setDq(q.trim()), 250); return () => clearTimeout(h); }, [q]);
   const [reason, setReason] = useState('');
   const summary = useQuery({ queryKey: ['ledger-summary'], queryFn: () => api<LedgerSummary>('GET', '/api/admin/ledger/summary') });
-  const params = new URLSearchParams({ limit: '500', ...(dq ? { q: dq } : {}), ...(reason ? { reason } : {}) });
-  const rows = useQuery({ queryKey: ['ledger', dq, reason], queryFn: () => api<LedgerRow[]>('GET', `/api/admin/ledger?${params}`) });
+  const pages = useInfiniteQuery({
+    queryKey: ['ledger', dq, reason], initialPageParam: 0,
+    queryFn: ({ pageParam }) => api<LedgerRow[]>('GET', `/api/admin/ledger?${new URLSearchParams({ limit: String(PAGE), ...(dq ? { q: dq } : {}), ...(reason ? { reason } : {}), ...(pageParam ? { before: String(pageParam) } : {}) })}`),
+    getNextPageParam: (last) => (last.length === PAGE ? last[last.length - 1].id : undefined),
+  });
+  const rows = useMemo(() => pages.data?.pages.flat(), [pages.data]);
   const check = useMutation({
     mutationFn: () => api<LedgerCheck>('POST', '/api/admin/ledger/check'),
     onSuccess: (c) => {
       qc.invalidateQueries({ queryKey: ['ledger-summary'] });
       toast(c.ok ? t('admin.ledger_check_ok', { n: c.rows }) : t('admin.ledger_check_bad'), c.ok ? 'success' : 'error');
     },
+    onError: (e) => toast((e as Error).message, 'error'),
   });
   const tot = summary.data?.totals;
   const last = check.data ?? summary.data?.check ?? null;
-  const currency = rows.data?.find((r) => r.currency)?.currency || 'EUR';
+  const currency = rows?.find((r) => r.currency)?.currency || 'EUR';
 
   const columns = useMemo<Column<LedgerRow>[]>(() => [
     { key: 'date', header: t('admin.col_date'), cell: (r) => <span className="text-text-2" title={fmtDate(r.created_at, lang)}>{fmtRelative(r.created_at, lang)}</span> },
@@ -103,8 +110,13 @@ export function LedgerTab() {
           </Select>
           <span className="ml-auto text-xs text-muted">{t('admin.ledger_immutable')}</span>
         </Toolbar>
-        <DataTable rows={rows.data} columns={columns} rowKey={(r) => r.id} loading={rows.isLoading} 
+        <DataTable rows={rows} columns={columns} rowKey={(r) => r.id} loading={pages.isLoading}
           empty={<EmptyState icon={<Coins />} title={t('admin.no_credit_history')} />} />
+        {pages.hasNextPage && (
+          <div className="flex justify-center border-t border-border p-3">
+            <Button loading={pages.isFetchingNextPage} onClick={() => { void pages.fetchNextPage(); }}>{t('admin.orders_older')}</Button>
+          </div>
+        )}
       </Card>
     </div>
   );

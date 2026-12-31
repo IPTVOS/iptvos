@@ -130,7 +130,7 @@ function CustomerHome({ s }: { s: Session }) {
 function VerifyBanner() {
   const { t } = useI18n();
   const toast = useToast();
-  const resend = useMutation({ mutationFn: () => api('POST', '/api/account/verify/resend'), onSuccess: () => toast(t('account.verify_sent')) });
+  const resend = useMutation({ mutationFn: () => api('POST', '/api/account/verify/resend'), onSuccess: () => toast(t('account.verify_sent')), onError: (e) => toast((e as Error).message, 'error') });
   return (
     <Alert tone="warning" title={t('account.verify_needed')}>
       {t('account.verify_needed_desc')}{' '}
@@ -207,12 +207,14 @@ function LineView({ s }: { s: Session }) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const confirm = useConfirm();
+  const toast = useToast();
   const [params, setParams] = useSearchParams();
   const base = `/api/account/lines/${id}`;
   const line = useQuery({ queryKey: ['account-line', id], queryFn: () => api<LineDetail>('GET', base) });
   const remove = useMutation({
     mutationFn: () => api('DELETE', base),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['account-lines'] }); nav('/account'); },
+    onError: (e) => toast((e as Error).message, 'error'),
   });
   const me = line.data;
   const orderRef = params.get('order');

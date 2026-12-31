@@ -32,12 +32,14 @@ function CategoriesCard() {
   const { t } = useI18n();
   const { canWrite } = useAuth();
   const qc = useQueryClient();
+  const toast = useToast();
   const cats = useShopCategories();
   const deleteWith = useDeleteAction();
   const [drawer, setDrawer] = useState<ShopCategory | 'new' | null>(null);
   const order = useMutation({
     mutationFn: (ids: number[]) => api('POST', '/api/admin/shop/categories/order', { ids }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['shop-categories'] }),
+    onError: (e) => toast((e as Error).message, 'error'),
   });
   const del = useMutation({
     mutationFn: (id: number) => api('DELETE', `/api/admin/shop/categories/${id}`),

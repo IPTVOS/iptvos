@@ -366,9 +366,6 @@ zählt jede Stunde, auch nachts.
 
 Ändern kann diese Zahlen nur der Inhaber.
 
-> **Hinweis:** Das Formular im Ticket nimmt derzeit immer Dateien bis 5 MB an,
-> egal was bei **Größter Anhang** steht.
-
 ---
 
 ## 8. Antworten per E-Mail

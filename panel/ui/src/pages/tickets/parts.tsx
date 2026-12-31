@@ -1,5 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { AlarmClock, ArrowUpRight, FileText, Lock, Mail, MessageSquareText, Paperclip, PauseCircle, Send, ShieldCheck, StickyNote, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { fmtRelative } from '../../lib/format';
 import { fmtDuration, fmtSize, minutesLeft, priorityTone, statusTone, systemText, type Priority, type SavedReply, type Ticket, type TicketMessage, type TicketStatus } from '../../lib/tickets';
@@ -85,10 +87,13 @@ export function Thread({ messages, fileUrl, mine, labels, prefix = 'admin', onOp
 const accept = 'image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime,text/plain,application/pdf';
 
 /** File picker with chips (max 5). */
-export function FilePicker({ files, onChange, maxMB = 5, prefix = 'admin' }: { files: File[]; onChange: (f: File[]) => void; maxMB?: number; prefix?: 'admin' | 'account' }) {
+export function FilePicker({ files, onChange, prefix = 'admin' }: { files: File[]; onChange: (f: File[]) => void; prefix?: 'admin' | 'account' }) {
   const { t } = useI18n();
   const ref = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
+  // Settings: the largest attachment
+  const meta = useQuery({ queryKey: [prefix === 'admin' ? 'ticket-meta' : 'acc-ticket-meta'], queryFn: () => api<{ file_mb?: number }>('GET', `/api/${prefix}/tickets/meta`), staleTime: 60_000 });
+  const maxMB = meta.data?.file_mb ?? 5;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input ref={ref} type="file" multiple accept={accept} className="hidden" onChange={(e) => {
@@ -120,10 +125,14 @@ export function Composer({ canNote, onSend, sending, replies, vars, defaultStatu
   const [note, setNote] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [status, setStatus] = useState(defaultStatus);
+  const running = useRef(false); // Ctrl+Enter pressed twice sends once
   const send = async () => {
-    if (!body.trim()) return;
-    await onSend({ body, note, status: note ? '' : status, files });
-    setBody(''); setFiles([]); setNote(false);
+    if (!body.trim() || running.current) return;
+    running.current = true;
+    try {
+      await onSend({ body, note, status: note ? '' : status, files });
+      setBody((b) => (b === body ? '' : b)); setFiles([]); setNote(false);
+    } catch { /* onSend has shown it; the text stays */ } finally { running.current = false; }
   };
   const fill = (r: SavedReply) => {
     let text = r.body;
