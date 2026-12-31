@@ -325,6 +325,9 @@ func (g *Guard) Load(ctx context.Context) error {
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil { // cut off: the list in use stays
+		return err
+	}
 	rows, err = g.pool.Query(ctx, `SELECT domain, kind FROM email_rules`)
 	if err != nil {
 		return err
@@ -336,6 +339,9 @@ func (g *Guard) Load(ctx context.Context) error {
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	g.lists.Store(l)
 	return nil
 }

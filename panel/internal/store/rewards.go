@@ -223,7 +223,7 @@ func (s *Store) RewardLog(ctx context.Context, customerID int64, limit int) ([]R
 		}
 		out = append(out, e)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func (s *Store) RewardStats(ctx context.Context, customerID int64) (RewardStats, error) {

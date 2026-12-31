@@ -80,7 +80,7 @@ func (s *Store) OrdersToRecover(ctx context.Context, newerThan, olderThan time.T
 		}
 		out = append(out, *o)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func (s *Store) MarkRecovered(ctx context.Context, id int64) error {
