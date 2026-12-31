@@ -325,6 +325,34 @@ func TestViewersRetryWhenEveryBreakerIsOpen(t *testing.T) {
 	waitFor(t, "a retry for the waiting viewer", func() bool { return c.Status().ActiveSource == 0 })
 }
 
+// One 404 closes the only source for half an hour. A recorder without a
+// viewer gets it back too, but asks less often than a viewer does.
+func TestRecorderRetriesWhenEveryBreakerIsOpen(t *testing.T) {
+	var hits atomic.Int32
+	var up atomic.Bool
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if !up.Load() {
+			w.WriteHeader(404)
+			return
+		}
+		tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond)(w, r)
+	}))
+	defer src.Close()
+	tm := fast()
+	tm.ViewerRetry, tm.RecorderRetry = 100*time.Millisecond, 800*time.Millisecond
+	c := Start(context.Background(), cfgOf(source.Spec{URL: src.URL}), tm, source.NewReader(), nil)
+	defer c.Stop()
+	defer c.Hold()()
+	waitFor(t, "the breaker", func() bool { return c.Status().BreakerOpen[0] })
+	time.Sleep(500 * time.Millisecond) // five steps of a viewer
+	if n := hits.Load(); n != 1 {
+		t.Fatalf("the source was asked %d times before RecorderRetry", n)
+	}
+	up.Store(true)
+	waitFor(t, "a retry for the recorder", func() bool { return c.Status().ActiveSource == 0 })
+}
+
 // A source counts as playing (ActiveSource) from its first data, not from
 // the moment it is opened: a report taken in between said "running" for a
 // channel whose only source then failed (TestAdminViews).

@@ -77,6 +77,7 @@ type Timing struct {
 	MinPlay        time.Duration // 10 s: a session this long counts as a success
 	BreakerAfter   time.Duration // 2 min: transient failures open the breaker only after failing this long
 	ViewerRetry    time.Duration // 30 s: with viewers attached and every breaker open, the soonest source is tried this often
+	RecorderRetry  time.Duration // 2 min: the same with a recorder and no viewer
 	Backoff        time.Duration // 1 s: pause after a round of sources without data (×1, 2, 5, 10)
 	FPSWindow      time.Duration // 10 s: the window of the FPS drop detector (Options.FPSRestart)
 }
@@ -98,6 +99,7 @@ func (t Timing) withDefaults() Timing {
 	d(&t.MinPlay, 10*time.Second)
 	d(&t.BreakerAfter, 2*time.Minute)
 	d(&t.ViewerRetry, 30*time.Second)
+	d(&t.RecorderRetry, 2*time.Minute)
 	d(&t.Backoff, time.Second)
 	d(&t.FPSWindow, 10*time.Second)
 	if t.MaxBufferBytes <= 0 {
@@ -516,19 +518,21 @@ func (c *Channel) run(ctx context.Context) {
 	if len(c.cfg.Sources) == 0 {
 		return
 	}
-	quick := 0 // failed sessions in a row without data
+	quick := 0          // failed sessions in a row without data
+	var tried time.Time // when a source was last read
 	backoff := []time.Duration{c.t.Backoff, 2 * c.t.Backoff, 5 * c.t.Backoff, 10 * c.t.Backoff}
 	for ctx.Err() == nil {
 		if ok, until := c.pick(); !ok {
 			// every breaker is open. Without viewers the channel waits (and
 			// stops when idle); with viewers waiting, the soonest source is
 			// tried again every ViewerRetry: a short outage must not cost
-			// them the whole breaker time
+			// them the whole breaker time. A recorder waits too, but
+			// nobody looks at it: every RecorderRetry
 			// the wait goes in steps, so a viewer who arrives during a long
 			// breaker wait gets a retry within one step
 			d, probe := time.Until(until), false
-			if d > c.t.ViewerRetry {
-				d, probe = c.t.ViewerRetry, true
+			if step := min(c.t.ViewerRetry, c.t.RecorderRetry); d > step {
+				d, probe = step, true
 			}
 			ok, again := c.sleep(ctx, d)
 			if !ok {
@@ -538,12 +542,13 @@ func (c *Channel) run(ctx context.Context) {
 				quick = 0
 				continue
 			}
-			if probe && c.viewers.Load() > 0 {
+			if probe && (c.viewers.Load() > 0 || c.holds.Load() > 0 && time.Since(tried) >= c.t.RecorderRetry) {
 				c.halfOpen()
 			}
 			continue
 		}
 		res := c.session(ctx)
+		tried = time.Now()
 		if res.stop {
 			return
 		}
