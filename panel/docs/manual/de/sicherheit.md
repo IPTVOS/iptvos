@@ -327,19 +327,20 @@ direkt auf diesen Abschnitt.
 In den Listen 5.1 bis 5.4:
 
 1. **Hinzufügen** öffnet „Hinzufügen zu: {name}“.
-2. Unter **Einträge** einen Wert pro Zeile (auch durch Kommas getrennt). Zeilen,
-   die mit `#` beginnen, ignoriert das Panel.
+2. Unter **Einträge** einen Wert pro Zeile (auch durch Kommas getrennt, außer
+   bei User-Agents). Zeilen, die mit `#` beginnen, ignoriert das Panel.
 3. Optional eine **Notiz**, z. B. „Scraper, Abuse-Meldung“.
 4. **Läuft ab**: **Nie** oder nach einer Stunde bis 90 Tagen. „Danach wirkt der
    Eintrag nicht mehr (er bleibt als abgelaufen gelistet).“
 
 Die Tabelle zeigt **Eintrag**, **Notiz**, **Hinzugefügt von**, **Hinzugefügt** und
-**Läuft ab**. Über das Menü der Zeile **Bearbeiten** (nur Notiz und Ablauf; „Der
-Ablauf zählt ab jetzt.“) oder **Löschen**. Mehrere Zeilen markierst du und
+**Läuft ab**. Über das Menü der Zeile **Bearbeiten** (nur Notiz und Ablauf; **Unverändert** behält
+den Ablauf, jede andere Auswahl zählt ab jetzt) oder **Löschen**. Mehrere Zeilen markierst du und
 entfernst sie auf einmal, **Liste leeren** entfernt alles.
 
 Neue Einträge wirken nach spätestens etwa 30 Sekunden auf allen Servern.
-Abgelaufene bleiben mit dem Kennzeichen **Abgelaufen** stehen, bis du sie löschst.
+Abgelaufene bleiben mit dem Kennzeichen **Abgelaufen** stehen, bis du sie löschst;
+fügst du einen solchen Eintrag erneut hinzu, wirkt er wieder.
 
 ### Beispiel: den Scraper und die geteilte Line stoppen
 

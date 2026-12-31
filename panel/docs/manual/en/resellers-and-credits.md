@@ -167,8 +167,8 @@ Below the table a link leads to **Reseller groups**.
    its credits from. None: it deals with you directly."
 3. **Group**: **Master Reseller**. "The group gives the account its
    permissions. They never go beyond those of the account above."
-4. **Username**: `muster-media`. The account signs in with it; it cannot be
-   changed later.
+4. **Username**: `muster-media`. The account signs in with it and can
+   change it later under **My Account**.
 5. **Access**: choose how the account gets its password:
    - **Send invitation**: the person receives an e-mail with a link (valid
      72 h) and chooses the password. Only works if e-mail sending is set up

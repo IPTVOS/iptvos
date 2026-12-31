@@ -319,19 +319,20 @@ this section.
 In the lists 5.1 to 5.4:
 
 1. **Add** opens "Add to: {name}".
-2. Under **Entries**, one value per line (commas work too). Lines starting with
-   `#` are ignored.
+2. Under **Entries**, one value per line (commas work too, except for user
+   agents). Lines starting with `#` are ignored.
 3. Optionally a note, e.g. "scraper, abuse report".
 4. **Expires**: never, or after one hour up to 90 days. "After that the entry
    stops working (it stays listed as expired)."
 
 The table shows the entry, the note, who added it and when, and when it expires.
-From the row menu: **Edit** (note and expiry only; "The expiry counts from
-now.") or **Delete**. Select several rows to remove them at once; **Flush list**
+From the row menu: **Edit** (note and expiry only; **Unchanged** keeps
+the expiry, any other choice counts from now) or **Delete**. Select several rows to remove them at once; **Flush list**
 removes everything.
 
 New entries take effect on all servers within about 30 seconds. Expired ones stay
-in the list marked **Expired** until you delete them.
+in the list marked **Expired** until you delete them; adding such an entry again
+puts it back into force.
 
 ### Example: stopping the scraper and the shared line
 

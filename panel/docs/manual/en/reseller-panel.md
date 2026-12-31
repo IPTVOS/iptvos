@@ -181,7 +181,8 @@ Only with the permission **Create sub-resellers**:
    **Groups of its sub-resellers**), here **Subreseller**. With only one group
    it is preset. If there is none: "There is no group you may create accounts
    in."
-3. **Username**: `kanalwerk-ost`. It cannot be changed later.
+3. **Username**: `kanalwerk-ost`. The account can change it later under **My
+   Account**.
 4. **Access**: **Send invitation** (e-mail with a link, valid 72 h) or **Set
    password now** (at least 10 characters).
 5. **E-mail**, optionally **Company** and **Notes**.

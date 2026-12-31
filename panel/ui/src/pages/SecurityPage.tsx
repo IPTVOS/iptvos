@@ -6,7 +6,7 @@ import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { useSelection } from '../lib/listState';
-import { fmtRelative } from '../lib/format';
+import { dateTime, fmtRelative } from '../lib/format';
 import { flag } from '../lib/countries';
 import {
   Alert, Badge, Button, Card, CardHeader, DataTable, actionsColumn, FormModal, EmptyState, Field, Input, Menu, SearchInput, Segmented, Select, Textarea, useConfirm, useToast, type Column,
@@ -154,12 +154,14 @@ function RuleTable({ data, kinds, icon, title, sub, recommended }: {
 
 const EXPIRY = [0, 1, 24, 24 * 7, 24 * 30, 24 * 90];
 
-function ExpirySelect({ value, onChange }: { value: number; onChange: (h: number) => void }) {
+/** keep: the expiry an entry has, offered as "unchanged" (value -1). */
+function ExpirySelect({ value, onChange, keep }: { value: number; onChange: (h: number) => void; keep?: string }) {
   const { t } = useI18n();
   return (
     <Field label={t('admin.sec_expiry')} hint={t('admin.sec_expiry_hint')}>
       {(id) => (
         <Select id={id} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+          {keep && <option value={-1}>{t('admin.sec_expiry_keep', { date: dateTime(keep) })}</option>}
           {EXPIRY.map((h) => <option key={h} value={h}>{h === 0 ? t('admin.sec_never') : h < 24 ? t('admin.sec_n_hours', { n: h }) : t('admin.n_days', { n: h / 24 })}</option>)}
         </Select>
       )}
@@ -175,9 +177,10 @@ function AddDrawer({ kinds, title, onClose }: { kinds: RuleKind[]; title: string
   const [text, setText] = useState('');
   const [note, setNote] = useState('');
   const [hours, setHours] = useState(0);
+  const isUA = kind === 'block_ua'; // a user agent may contain commas and semicolons
   const [result, setResult] = useState<{ invalid: string[] } | null>(null);
   const save = useMutation({
-    mutationFn: () => api<{ added: number; skipped: number; invalid: string[] }>('POST', '/api/admin/security/rules', { kind, values: text.split(/[\n,;]+/), note, expires_hours: hours }),
+    mutationFn: () => api<{ added: number; skipped: number; invalid: string[] }>('POST', '/api/admin/security/rules', { kind, values: text.split(isUA ? '\n' : /[\n,;]+/), note, expires_hours: hours }),
   });
   const submit = async () => {
     const r = await save.mutateAsync();
@@ -185,7 +188,6 @@ function AddDrawer({ kinds, title, onClose }: { kinds: RuleKind[]; title: string
     toast(t('admin.sec_added', { n: r.added }) + (r.skipped ? ` · ${t('admin.sec_skipped', { n: r.skipped })}` : ''));
     if (r.invalid.length) { setResult({ invalid: r.invalid }); return false; } // stays open with the list
   };
-  const isUA = kind === 'block_ua';
   const placeholder = kind.endsWith('asn') ? 'AS13335\n16509' : isUA ? 'python-requests\ncurl/' : '203.0.113.7\n198.51.100.0/24';
   return (
     <FormModal onClose={onClose} onSubmit={submit} saving={save.isPending} width={480} title={t('admin.sec_add_title', { name: title })}
@@ -209,17 +211,16 @@ function EditDrawer({ rule, onClose }: { rule: Rule; onClose: () => void }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const [note, setNote] = useState(rule.note);
-  const left = rule.expires_at ? Math.max(0, (new Date(rule.expires_at).getTime() - Date.now()) / 3.6e6) : 0;
-  const [hours, setHours] = useState(EXPIRY.find((h) => h >= left && h > 0) ?? 0);
+  const [hours, setHours] = useState(rule.expires_at ? -1 : 0);
   const save = useMutation({
-    mutationFn: () => api('PATCH', `/api/admin/security/rules/${rule.id}`, { note, expires_hours: hours }),
+    mutationFn: () => api('PATCH', `/api/admin/security/rules/${rule.id}`, { note, expires_hours: hours < 0 ? undefined : hours }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['security'] }); },
   });
   return (
     <FormModal onClose={onClose} onSubmit={() => save.mutateAsync()} saving={save.isPending} width={440} title={rule.kind.endsWith('asn') ? `AS${rule.value}` : rule.value}>
       <Field label={t('admin.sec_col_note')}>{(id) => <Input id={id} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />}</Field>
-      <ExpirySelect value={hours} onChange={setHours} />
-      <p className="text-[13px] text-muted">{t('admin.sec_expiry_from_now')}</p>
+      <ExpirySelect value={hours} onChange={setHours} keep={rule.expires_at ?? undefined} />
+      {hours > 0 && <p className="text-[13px] text-muted">{t('admin.sec_expiry_from_now')}</p>}
     </FormModal>
   );
 }

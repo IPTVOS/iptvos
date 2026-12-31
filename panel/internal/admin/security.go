@@ -18,7 +18,7 @@ import (
 //
 //	GET    /api/admin/security                   rules by kind + active bans + your IP
 //	POST   /api/admin/security/rules             {kind, values[], note, expires_hours} -> {added, skipped, invalid[]}
-//	PATCH  /api/admin/security/rules/{id}        {note, expires_hours} (0 = never)
+//	PATCH  /api/admin/security/rules/{id}        {note, expires_hours} (0 = never, absent = unchanged)
 //	POST   /api/admin/security/rules/delete      {ids[]}
 //	POST   /api/admin/security/flush             {kind} – block_ip | block_asn | allow_ip | allow_asn | block_ua | bans
 //	DELETE /api/admin/security/bans/{ip}         lift a temporary ban
@@ -175,17 +175,21 @@ func (h *Handler) updateRule(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Note         string `json:"note"`
-		ExpiresHours int    `json:"expires_hours"`
+		ExpiresHours *int   `json:"expires_hours"` // absent: the expiry stays
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
 		return
 	}
-	if utf8.RuneCountInString(in.Note) > 300 || in.ExpiresHours < 0 || in.ExpiresHours > 24*365*5 {
+	keep, hours := in.ExpiresHours == nil, 0
+	if !keep {
+		hours = *in.ExpiresHours
+	}
+	if utf8.RuneCountInString(in.Note) > 300 || hours < 0 || hours > 24*365*5 {
 		h.badRequest(w, r, "note (max 300) or expires_hours (0-43800) invalid")
 		return
 	}
-	if err := h.st.UpdateNetRule(r.Context(), id, strings.TrimSpace(in.Note), expiry(in.ExpiresHours)); err != nil {
+	if err := h.st.UpdateNetRule(r.Context(), id, strings.TrimSpace(in.Note), expiry(hours), keep); err != nil {
 		h.fail(w, r, err)
 		return
 	}

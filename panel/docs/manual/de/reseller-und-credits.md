@@ -173,8 +173,8 @@ Unter der Tabelle führt ein Link zu den **Reseller-Gruppen**.
    mit Ihnen.“
 3. **Gruppe**: **Master Reseller**. „Die Gruppe gibt dem Konto seine
    Berechtigungen. Sie gehen nie über die des übergeordneten Kontos hinaus.“
-4. **Benutzername**: `muster-media`. Damit meldet sich das Konto an; er lässt
-   sich später nicht ändern.
+4. **Benutzername**: `muster-media`. Damit meldet sich das Konto an; es
+   kann ihn später unter **Mein Konto** ändern.
 5. **Zugriff**: wähle, wie das Konto zu seinem Passwort kommt:
    - **Einladung senden**: Die Person bekommt eine E-Mail mit einem Link
      (72 h gültig) und wählt ihr Passwort selbst. Geht nur, wenn der
