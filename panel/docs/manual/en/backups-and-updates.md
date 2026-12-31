@@ -83,6 +83,9 @@ In the same card:
 Click **Save**. Backups you made with **Back up now** are not counted and stay
 until you delete them.
 
+A backup leaves 1 GB of the disk free. When there is less room, it stops with an
+error instead of filling the disk the database is on.
+
 ### 2.4 Back up now, download, delete
 
 **Back up now** (top right) makes a backup at once.
@@ -184,6 +187,9 @@ What happens on the server:
 - The database is copied first (section 2.6).
 - The panel restarts with the new version, which takes a moment. If the new
   panel does not start, the server switches back to the previous version.
+- If the update is cut off, for example because the server restarts, start it
+  again: it finishes what was left. After an hour without progress the page
+  shows the interrupted update as failed.
 - The **stream agent** takes over without dropping viewers: the running agent
   hands its connections to the new program.
 - Then the **load balancers** follow, one after the other: each one's agent

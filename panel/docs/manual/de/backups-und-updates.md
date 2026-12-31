@@ -86,6 +86,9 @@ In derselben Karte:
 Klicke auf **Speichern**. Backups, die du mit **Jetzt sichern** angelegt hast,
 zählen nicht mit und bleiben, bis du sie löschst.
 
+Ein Backup lässt 1 GB der Festplatte frei. Ist weniger Platz, bricht es mit einer
+Fehlermeldung ab, statt die Festplatte zu füllen, auf der auch die Datenbank liegt.
+
 ### 2.4 Jetzt sichern, herunterladen, löschen
 
 **Jetzt sichern** (oben rechts) legt sofort ein Backup an.
@@ -192,6 +195,9 @@ Was auf dem Server passiert:
 - Zuerst wird die Datenbank kopiert (Abschnitt 2.6).
 - Das Panel startet mit der neuen Version neu, das dauert einen Moment. Startet
   das neue Panel nicht, schaltet der Server auf die vorige Version zurück.
+- Wird das Update unterbrochen, zum Beispiel weil der Server neu startet, starte
+  es noch einmal: Es holt den Rest nach. Nach einer Stunde ohne Fortschritt zeigt
+  die Seite das unterbrochene Update als fehlgeschlagen.
 - Der **Stream-Agent** übernimmt, ohne Zuschauer zu verlieren: Der laufende
   Agent übergibt seine Verbindungen an das neue Programm.
 - Danach folgen die **Load Balancer**, einer nach dem anderen: Der Agent jedes

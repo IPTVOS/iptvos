@@ -160,7 +160,10 @@ If the domain moves with the panel, point its DNS record to the new server.
 
 You can run the same command again at any time. It keeps the data, the database
 and the secrets, sets up the services again and installs the channel's newest
-version (or the same version again). It does not show the setup token again.
+version (or the same version again). The update channel, a mirror set with
+`--url` and a package with modules stay as they are. An installation that
+stopped halfway is finished this way. The setup token is shown again only while
+nobody has created the owner account.
 
 ---
 
