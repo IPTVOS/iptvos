@@ -69,7 +69,7 @@ func (s *Store) HealthOK(ctx context.Context, ids []int64, status string, checke
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO stream_health (stream_id, status, fails, ok_at, checked_at)
-		SELECT id, $2, 0, now(), CASE WHEN $3 THEN now() END FROM unnest($1::bigint[]) AS id
+		SELECT id, $2, 0, now(), CASE WHEN $3 THEN now() END FROM streams WHERE id = ANY($1) -- one may be deleted meanwhile
 		ON CONFLICT (stream_id) DO UPDATE SET status = $2, fails = 0, ok_at = now(),
 			checked_at = CASE WHEN $3 THEN now() ELSE stream_health.checked_at END,
 			last_error = CASE WHEN $2 = 'ok' THEN '' ELSE stream_health.last_error END`, ids, status, checked)

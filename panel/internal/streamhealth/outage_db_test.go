@@ -219,3 +219,27 @@ func TestOutagesFromBefore(t *testing.T) {
 		t.Errorf("a deleted channel's incident: %v", []string(got))
 	}
 }
+
+// TestHealthOfDeletedChannel: a channel deleted while it is still in the
+// servers' reports does not keep the others from being recorded.
+func TestHealthOfDeletedChannel(t *testing.T) {
+	st, pool := testStore(t)
+	ctx := context.Background()
+	var ids [2]int64
+	for i := range ids {
+		slug := "gone-" + words.Digits(8)
+		if err := pool.QueryRow(ctx, `INSERT INTO streams (name, stream_slug, source_url) VALUES ($1, $1, 'http://a.example/1.ts') RETURNING id`, slug).Scan(&ids[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer pool.Exec(ctx, `DELETE FROM streams WHERE id = ANY($1)`, ids[:])
+	if _, err := pool.Exec(ctx, `DELETE FROM streams WHERE id = $1`, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.HealthOK(ctx, ids[:], "ok", false); err != nil {
+		t.Errorf("recorded with a deleted channel: %v", err)
+	}
+	if h, err := st.StreamHealthOf(ctx, ids[1]); err != nil || h == nil || h.Status != "ok" {
+		t.Errorf("the other channel: %+v %v", h, err)
+	}
+}
