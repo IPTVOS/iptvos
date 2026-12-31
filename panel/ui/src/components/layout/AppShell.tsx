@@ -86,7 +86,7 @@ function Sidebar({ menu, rail, drawer }: { menu: SidebarState; rail: boolean; dr
   const stats = useStats(isStaff);
   const inbox = useInbox(isStaff);
   const ib = inbox.data;
-  const tickets = useTicketCounts(!!admin).data;
+  const tickets = useTicketCounts(!!admin && canSee('/tickets')).data;
   // the open incidents for the menu count (staff with custom rights: only with the servers area)
   const incidents = useQuery({ queryKey: ['ops-incidents', 'open'], enabled: isStaff && canSee('/incidents'), refetchInterval: 60_000,
     queryFn: () => api<{ stats: { open: number } }>('GET', '/api/admin/ops-incidents') }).data;
