@@ -7,6 +7,14 @@ import (
 // The live side the panel acts on: the stream servers (package streamlink)
 // and this panel's Redis (bans, relayed VOD sessions).
 
+// refreshChannels has the stream servers get the channels as they are stored
+// now (else within seconds): before a restart that is to read a new source.
+func (h *Handler) refreshChannels(ctx context.Context) {
+	if h.engine2 != nil {
+		h.engine2.Refresh(ctx)
+	}
+}
+
 // restartPath restarts a channel ("live/<slug>") on the stream servers that
 // run it; true when it ran anywhere.
 func (h *Handler) restartPath(ctx context.Context, path string) (bool, error) {

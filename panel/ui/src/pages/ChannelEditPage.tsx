@@ -37,6 +37,7 @@ import { normalizeRestart } from './StreamRestart';
 import { ChannelStreams, newestTracks } from './ChannelStreams';
 import { ChannelEngineServers, type ServersHandle } from './ChannelEngineServers';
 import { ServerPicker, usePickableServers } from './ServerPicker';
+import { foldIn, headersFor, playsOn, type SourceHeaders, type SourceRow } from '../lib/channelForm';
 import { MinuteDelayFields, RecordServer2, maxDelay, saveChannelDelay, useChannelDelay, type ChannelDelay } from './ChannelMinuteDelay';
 
 export const slugify = (s: string) =>
@@ -90,10 +91,6 @@ const parseHeaderLines = (text: string) => {
   }
   return out;
 };
-
-/** One row of the sources table: row 0 is the main source, the rest are backups. hlsMax: the highest HLS
- *  variant the 2.0 stream servers take from a master playlist, in kbit/s (0 = the highest). */
-interface SourceRow { url: string; providerId: number; hlsMax: number }
 
 /** An HLS playlist by its URL (the field for the variant's bandwidth shows on such rows). */
 const isHLSURL = (u: string) => /^https?:\/\/[^?#]*\.m3u8([?#]|$)/i.test(u.trim());
@@ -171,49 +168,59 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
   const [more, setMore] = useState<boolean | null>(null); // Details › More: slug, type, sort order, notes (open on a new channel)
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((s) => ({ ...s, [k]: v }));
 
-  // Direct bouquet memberships arrive separately; fold them into both snapshots.
-  useEffect(() => {
-    if (!bouquets.data) return;
-    const direct = bouquets.data.filter((b) => b.direct).map((b) => b.id);
-    setInitial((s) => ({ ...s, bouquetIds: direct }));
-    setF((s) => ({ ...s, bouquetIds: direct }));
-  }, [bouquets.data]);
+  // What arrives separately, first or again (a refetch): into the snapshot, and into the fields nobody edited.
+  const loaded = useRef(initial);
+  loaded.current = initial;
+  const arrive = useCallback((part: Partial<Form>) => {
+    const was = loaded.current;
+    setF((s) => foldIn(s, was, part));
+    setInitial((s) => ({ ...s, ...part }));
+  }, []);
+
+  useEffect(() => { // direct bouquet memberships
+    if (bouquets.data) arrive({ bouquetIds: bouquets.data.filter((b) => b.direct).map((b) => b.id) });
+  }, [bouquets.data, arrive]);
 
   // The Minute Delay (2.0 engine) arrives separately too.
   const delay = useChannelDelay(stream?.id ?? null);
   useEffect(() => {
     if (!delay) return;
-    const d: ChannelDelay = { minute_delay: delay.minute_delay, delay_fallback: delay.delay_fallback };
-    setInitial((s) => ({ ...s, delay: d }));
-    setF((s) => ({ ...s, delay: d }));
-  }, [delay]);
+    arrive({ delay: { minute_delay: delay.minute_delay, delay_fallback: delay.delay_fallback } });
+  }, [delay, arrive]);
 
   useEffect(() => {
-    if (!sources.data) return;
-    const list = sources.data.map((s) => ({ url: s.source_url, providerId: s.provider_id ?? 0, hlsMax: toKbps(s.hls_max_bandwidth) }));
-    setInitial((s) => ({ ...s, backups: list }));
-    setF((s) => ({ ...s, backups: list }));
-  }, [sources.data]);
+    if (sources.data) arrive({ backups: sources.data.map((s) => ({ url: s.source_url, providerId: s.provider_id ?? 0, hlsMax: toKbps(s.hls_max_bandwidth) })) });
+  }, [sources.data, arrive]);
 
   // ---- the sources table: row 0 = main source, rows 1…n = backups ----
   const isPlayout = f.source.startsWith('playout:');
   const playoutCh = usePlayout(isPlayout && stream ? stream.id : null).data?.channel;
   const rows = useMemo<SourceRow[]>(() => [{ url: f.source, providerId: f.providerId, hlsMax: f.hlsMax }, ...f.backups], [f.source, f.providerId, f.hlsMax, f.backups]);
   const setRows = (list: SourceRow[]) => setF((s) => ({ ...s, source: list[0]?.url ?? '', providerId: list[0]?.providerId ?? 0, hlsMax: list[0]?.hlsMax ?? 0, backups: list.slice(1) }));
+  // The user agent, referer and extra headers are the main source's: another row that takes its place brings its
+  // own (from its playlist entry, or from when it was the main source), never the old one's.
+  const headersOf = useRef(new Map<string, SourceHeaders>());
+  const newMain = (url: string, known?: Partial<SourceHeaders>) => {
+    const u = url.trim(), old = f.source.trim();
+    if (u === old) return;
+    if (old) headersOf.current.set(old, f.headers);
+    set('headers', headersFor(u, { url: old, headers: f.headers }, known ?? headersOf.current.get(u)));
+  };
+  const orderRows = (list: SourceRow[]) => { newMain(list[0].url); setRows(list); };
   const setRow = (i: number, patch: Partial<SourceRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const moveRow = (i: number, d: number) => {
     const l = [...rows];
     [l[i], l[i + d]] = [l[i + d], l[i]];
-    setRows(l);
+    orderRows(l);
   };
   // Make primary: the row moves to the top, the old main source becomes the first backup.
-  const makePrimary = (i: number) => setRows([rows[i], ...rows.filter((_, j) => j !== i)]);
-  const removeRow = (i: number) => setRows(rows.length === 1 ? [{ url: '', providerId: 0, hlsMax: 0 }] : rows.filter((_, j) => j !== i));
+  const makePrimary = (i: number) => orderRows([rows[i], ...rows.filter((_, j) => j !== i)]);
+  const removeRow = (i: number) => orderRows(rows.length === 1 ? [{ url: '', providerId: 0, hlsMax: 0 }] : rows.filter((_, j) => j !== i));
   const addRow = () => rows.length < 11 && setRows([...rows, { url: '', providerId: f.providerId, hlsMax: 0 }]);
   // Picks from the provider catalogs only change the form; Save persists them.
-  const pickSource = (url: string, providerId: number) => {
+  const pickSource = (url: string, providerId: number, headers: Partial<SourceHeaders>) => {
     if (typeof picker === 'number') setF((s) => ({ ...s, backups: s.backups.map((b, j) => (j === picker ? { ...b, url, providerId } : b)) }));
-    else setF((s) => ({ ...s, source: url, providerId }));
+    else { newMain(url, headers); setF((s) => ({ ...s, source: url, providerId })); }
   };
   const pickBackup = (url: string, providerId: number) => setF((s) => (
     s.backups.length >= 10 || s.backups.some((b) => b.url.trim() === url) || s.source.trim() === url ? s : { ...s, backups: [...s.backups, { url, providerId, hlsMax: 0 }] }
@@ -333,7 +340,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
   // Working first, then by resolution and bitrate; the best row becomes the main source.
   const sortByQuality = () => {
     const score = (r: SourceRow) => { const p = resultOf(r.url); return !p ? -2 : !p.ok ? -1 : (p.height ?? 0) * 1e6 + (p.bitrate_kbps ?? 0); };
-    setRows(rows.map((r, i) => ({ r, i, s: score(r) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.r));
+    orderRows(rows.map((r, i) => ({ r, i, s: score(r) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.r));
   };
 
   const provider = providers.data?.find((p) => p.id === f.providerId);
@@ -383,11 +390,13 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     setServersMissing(needServers);
     if (needServers) { jump('servers'); return; }
 
-    // what restarts the running channel on the 2.0 servers: a change of its sources always, one of its
+    // what restarts the running channel on the 2.0 servers: a change of the source it plays, one of its
     // stream settings with Restart on edit (not the SID, recording, the restart time); ask when viewers watch
     const streamOpts = (o: ChannelOptions) => ({ ...o, custom_sid: '', allow_recording: true, auto_restart: false, auto_restart_time: '', restart_on_edit: false });
-    const restarts = f.source.trim() !== initial.source.trim() || !same(f.backups, initial.backups) || !same(f.headers, initial.headers) ||
-      f.hlsMax !== initial.hlsMax || (f.opts.restart_on_edit && !same(streamOpts(f.opts), streamOpts(initial.opts)));
+    const sourcesOf = (x: Form) => ({ rows: [{ url: x.source, providerId: x.providerId, hlsMax: x.hlsMax }, ...x.backups], headers: x.headers });
+    const direct = f.opts.direct_source || f.opts.direct_stream;
+    const restarts = !playsOn(sourcesOf(initial), sourcesOf(f), live?.source ?? 0, direct, (id) => providers.data?.find((p) => p.id === id)?.user_agent ?? '') ||
+      (f.opts.restart_on_edit && !same(streamOpts(f.opts), streamOpts(initial.opts)));
     const watching = live?.online ? live.viewers : 0;
     if (edit && restarts && watching > 0 && !(await confirm({
       title: t('admin.adv_restart_confirm_title', { name: stream!.name }), description: t('admin.adv_restart_confirm_desc', { n: watching }),
@@ -406,7 +415,13 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     if (f.hlsMax !== initial.hlsMax) encBody.source_hls_max_bandwidth = f.hlsMax * 1000;
     if (f.type === 'live' && !same(f.opts, initial.opts)) encBody.engine_options = { ...f.opts, custom_sid: f.opts.custom_sid.trim() };
     const afterChanged = encChanged || !same(f.headers, initial.headers) || f.hlsMax !== initial.hlsMax || encBody.engine_options !== undefined;
-    if (edit) { body.enabled = f.enabled; if (afterChanged) Object.assign(body, encBody); }
+    const backups = f.backups.map((b) => ({ source_url: b.url.trim(), provider_id: b.providerId || null, hls_max_bandwidth: b.hlsMax ? b.hlsMax * 1000 : null }));
+    const backupsChanged = !same(f.backups, initial.backups);
+    if (edit) {
+      body.enabled = f.enabled;
+      if (afterChanged) Object.assign(body, encBody);
+      if (backupsChanged) body.backup_sources = backups; // in one step with the main source: a row that moved is never missing
+    }
     else {
       body.stream_slug = f.slug;
       if (f.type === 'live' && newServers.length > 0) body.server_ids = newServers;
@@ -418,9 +433,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
         savedId = saved.id;
         if (!edit && afterChanged) await save.mutateAsync({ id: saved.id, body: encBody }); // creation takes no encoding fields / headers
         if (!same(f.bouquetIds, initial.bouquetIds)) await saveBouquets.mutateAsync({ id: saved.id, bouquetIds: f.bouquetIds });
-        if (!same(f.backups, initial.backups)) {
-          await saveSources.mutateAsync({ id: saved.id, sources: f.backups.map((b) => ({ source_url: b.url.trim(), provider_id: b.providerId || null, hls_max_bandwidth: b.hlsMax ? b.hlsMax * 1000 : null })) });
-        }
+        if (!edit && backupsChanged) await saveSources.mutateAsync({ id: saved.id, sources: backups });
         // last, after the catch-up days (the delay must be shorter): also when fewer days cut it
         if (f.delay && f.archiveDays > 0 && (!same(f.delay, initial.delay) || f.delay.minute_delay > maxDelay(f.archiveDays))) {
           try {

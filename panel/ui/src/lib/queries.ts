@@ -106,10 +106,11 @@ export type StreamInput = Partial<{
   source_headers: Record<string, string>;
   source_hls_max_bandwidth: number; // bits/s, 0 = the highest variant
   engine_options: import('./types').ChannelOptions;
+  backup_sources: Omit<StreamSource, 'id' | 'check'>[]; // replaces the backups, in one step with the main source
 }>;
 
 export function useSaveStream() {
-  const invalidate = useInvalidate('streams', 'stats', 'categories');
+  const invalidate = useInvalidate('streams', 'stats', 'categories', 'stream-sources');
   return useMutation({
     mutationFn: ({ id, body }: { id?: number; body: StreamInput }) =>
       id ? api<Stream>('PATCH', `/api/admin/streams/${id}`, body) : api<Stream>('POST', '/api/admin/streams', body),

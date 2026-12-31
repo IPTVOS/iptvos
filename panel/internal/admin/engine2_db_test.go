@@ -55,6 +55,7 @@ func (f *fakeEngine2) RestartChannel(_ context.Context, id int64) (bool, []strea
 	f.note("restart " + strconv.FormatInt(id, 10))
 	return f.running, nil
 }
+func (f *fakeEngine2) Refresh(context.Context) { f.note("refresh") }
 func (f *fakeEngine2) StopChannels(_ context.Context, ids []int64) int {
 	f.note("stop " + strconv.FormatInt(ids[0], 10))
 	return f.stopCount

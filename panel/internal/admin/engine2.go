@@ -26,6 +26,7 @@ type StreamEngine interface {
 	StartChannel(ctx context.Context, id int64, wait bool) store.StartAttempt
 	RestartChannel(ctx context.Context, id int64) (bool, []streamlink.ControlFailure)
 	StopChannels(ctx context.Context, ids []int64) int
+	Refresh(ctx context.Context) // sends the channels as they are stored now
 	StartsOf(ctx context.Context, id int64) ([]store.StartAttempt, error)
 	FailedStarts(ctx context.Context, since time.Time) ([]store.StartAttempt, error)
 	// PreviewURL: the channel's HLS address on a stream server for the

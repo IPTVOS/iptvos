@@ -288,7 +288,7 @@ func (h *Handler) listStreams(w http.ResponseWriter, r *http.Request) {
 	}
 	if !canSeeSources(r) { // provider logins live in the URLs
 		for i := range streams {
-			streams[i].SourceURL, streams[i].SourceReferer = "", ""
+			streams[i].SourceURL, streams[i].SourceReferer, streams[i].SourceHeaders = "", "", nil
 		}
 	}
 	httpx.JSON(w, http.StatusOK, streams)

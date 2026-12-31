@@ -29,7 +29,8 @@ export function ProviderStreamPicker({ channelName, providerId, slot, inUse, bac
   /** URLs the channel already has (main source and backups): no duplicates. */
   inUse: string[];
   backupsFull: boolean;
-  onUseSource: (url: string, providerId: number) => void;
+  /** headers: the request headers the playlist names for the entry. */
+  onUseSource: (url: string, providerId: number, headers: { ua: string; referer: string }) => void;
   onAddBackup: (url: string, providerId: number) => void;
   onClose: () => void;
 }) {
@@ -63,7 +64,7 @@ export function ProviderStreamPicker({ channelName, providerId, slot, inUse, bac
       setResults((m) => ({ ...m, [e.url]: r }));
     } catch (err) { toast((err as Error).message, 'error'); } finally { setCheckingUrl(null); }
   };
-  const use = (e: CatalogEntry) => { onUseSource(e.url, e.provider_id); onClose(); };
+  const use = (e: CatalogEntry) => { onUseSource(e.url, e.provider_id, { ua: e.user_agent ?? '', referer: e.referer ?? '' }); onClose(); };
   const add = (e: CatalogEntry) => { onAddBackup(e.url, e.provider_id); toast(t('admin.pick_added', { name: e.name })); };
 
   // The primary action depends on where the picker was opened from.

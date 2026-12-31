@@ -641,6 +641,8 @@ export interface CatalogEntry {
   type: 'live' | 'vod';
   logo: string;
   url: string;
+  user_agent?: string; // the request headers its playlist names for it
+  referer?: string;
   used_by: { id: number; name: string }[];
   check: ProbeResult | null;
 }

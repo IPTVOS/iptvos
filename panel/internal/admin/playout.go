@@ -288,6 +288,7 @@ func (h *Handler) updatePlayout(w http.ResponseWriter, r *http.Request) {
 	}
 	h.play.Invalidate()
 	// A running channel picks up the new programme right away.
+	h.refreshChannels(r.Context())
 	restarted, _ := h.restartPath(r.Context(), "live/"+c.Slug)
 	httpx.JSON(w, http.StatusOK, map[string]any{"restarted": restarted})
 }

@@ -396,7 +396,8 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
   // The memoised columns call the latest handlers through a ref (they close over live data).
   // Replace the main source from the provider catalogues (list shortcut; saved right away).
   const replaceSource = useMutation({
-    mutationFn: (a: { s: Stream; url: string; providerId: number }) => api<Stream>('PATCH', `/api/admin/streams/${a.s.id}`, { source_url: a.url, provider_id: a.providerId || null }),
+    // the provider's entry brings the request headers it needs
+    mutationFn: (a: { s: Stream; url: string; providerId: number }) => api('POST', `/api/admin/providers/${a.providerId}/apply`, { url: a.url, stream_id: a.s.id }),
     onSuccess: (_r, a) => {
       toast(t('admin.replace_source_done', { name: a.s.name }));
       qc.invalidateQueries({ queryKey: ['streams'] });
