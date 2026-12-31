@@ -499,7 +499,8 @@ func setUserBouquets(ctx context.Context, tx pgx.Tx, userID int64, ids []int) er
 	for i, id := range ids {
 		ids32[i] = int32(id)
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM user_bouquets WHERE user_id = $1`, userID); err != nil {
+	// one that stays keeps its place in the line's own order
+	if _, err := tx.Exec(ctx, `DELETE FROM user_bouquets WHERE user_id = $1 AND NOT (bouquet_id = ANY($2))`, userID, ids32); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
