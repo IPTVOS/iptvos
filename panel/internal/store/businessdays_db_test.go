@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 )
 
@@ -34,12 +36,24 @@ func TestBusinessDays(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO users (username, password, created_at) SELECT 'bizday-' || g, 'x', $1 FROM generate_series(1, 3) g`, day.Add(15*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO credit_log (account_id, delta, balance, reason, created_at, system) VALUES
-		(1, -20, 0, 'line_create', $1, NULL), (1, 5, 0, 'line_refund', $1, NULL), (1, -7, 0, 'transfer', $1, NULL), (NULL, -90, 0, 'line_extend', $1, 'consumption')`, day.Add(time.Hour)); err != nil {
+	// credits go through the ledger, so they are booked today
+	st := New(pool)
+	res, err := st.CreateAdmin(ctx, NewAdmin{Username: "bizday-res", Email: "bizday@example.com", PasswordHash: "x", Role: RoleReseller, Lang: "en"})
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _, _ = pool.Exec(ctx, `DELETE FROM admins WHERE id = $1`, res.ID) }()
+	if _, err := st.AdjustCredits(ctx, res.ID, Grant{Amount: 100}); err != nil {
+		t.Fatal(err)
+	}
+	for i, n := range []credit.Amount{20, 5} {
+		if _, err := st.CreateUser(ctx, NewUser{Username: "bizday-paid" + strconv.Itoa(i), PasswordHash: "x", Status: "active", MaxConnections: 1, OwnerID: &res.ID},
+			&LineCharge{AccountID: res.ID, Credits: n, Reason: "line_create"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	since := day.AddDate(0, 0, -6)
-	list, err := New(pool).BusinessDays(ctx, since, "Europe/Berlin")
+	list, err := st.BusinessDays(ctx, since, "Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,8 +70,11 @@ func TestBusinessDays(t *testing.T) {
 		if d.Lines != lines || int64(d.Spent) != spent {
 			t.Errorf("%s: %d lines, %d credits; the rows say %d and %d", d.Day, d.Lines, int64(d.Spent), lines, spent)
 		}
-		if d.Day == day.Format("2006-01-02") && (d.Lines < 3 || d.Spent == 0) {
+		if d.Day == day.Format("2006-01-02") && d.Lines < 3 {
 			t.Errorf("%+v", d)
+		}
+		if d.Day == now.Format("2006-01-02") && (d.Lines < 2 || d.Spent < 25) {
+			t.Errorf("today: %+v", d)
 		}
 	}
 }

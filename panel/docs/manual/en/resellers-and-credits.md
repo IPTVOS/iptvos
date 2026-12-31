@@ -385,7 +385,7 @@ The view refreshes every minute.
 
 **Customers & sales › Resellers › Reseller Reports** shows credits and lines per
 reseller in a period. Choose **From** and **To** (default: the current month up
-to today, the end date counts).
+to today, the end date counts). Days and months follow the panel's timezone.
 
 - Tiles: **Credits received**, **Credits used**, **Lines created** (with
   "{n} extended") and **Paid (packs)**.
@@ -403,7 +403,7 @@ This is how the figures are counted:
 | **Credits received** | Booked by you, bought, and transferred from the account above. |
 | **Credits used** | Spent on lines and unlimited plans, minus refunds. |
 | **To sub-resellers** | Transferred or sold to accounts below. |
-| **Paid (packs)** | Paid shop orders in the period. Amounts of money you enter by hand when booking do not count here. |
+| **Paid (packs)** | Paid shop orders in the period. Amounts of money you enter by hand when booking do not count here. Different currencies stand side by side; they are not added up. |
 
 > **Note:** Because credits are passed down the tree, the same credit appears
 > under **Credits received** at several levels. The total in the tile is

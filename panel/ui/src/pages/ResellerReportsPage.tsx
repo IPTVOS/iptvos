@@ -4,34 +4,33 @@ import { Coins, Download, FileBarChart, Users } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { fmtMoney } from '../lib/money';
+import { addMoneySums, fmtMoney, fmtMoneySums, type MoneySum } from '../lib/money';
 import { useBillingSetup } from '../lib/queries';
-import { Alert, buttonClass, Card, CardHeader, DataTable, EmptyState, Input, PageHeader, Skeleton, StatCard, type Column } from '../components/ui';
+import { Alert, buttonClass, Card, CardHeader, DataTable, EmptyState, Input, PageHeader, Skeleton, StatCard, toDateInput, type Column } from '../components/ui';
 
 interface Row {
   account_id: number; username: string; role: string; parent_id: number | null; balance: number;
   credits_in: number; credits_used: number; credits_out: number; lines_created: number; lines_extended: number;
-  lines_active: number; lines_total: number; paid_cents: number;
+  lines_active: number; lines_total: number; paid_cents: number; paid: MoneySum[];
 }
 interface Month { month: string; in: number; used: number; lines: number }
-
-const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 /** Reseller reports: credits bought and used, lines created and extended per period. */
 export function ResellerReportsPage() {
   const { t, lang } = useI18n();
   const { isStaff } = useAuth();
   const now = new Date();
-  const [from, setFrom] = useState(iso(new Date(now.getFullYear(), now.getMonth(), 1)));
-  const [to, setTo] = useState(iso(now));
+  const [from, setFrom] = useState(toDateInput(new Date(now.getFullYear(), now.getMonth(), 1)));
+  const [to, setTo] = useState(toDateInput(now));
   const q = `from=${from}&to=${to}`;
   const report = useQuery({ queryKey: ['reseller-reports', q], queryFn: () => api<{ resellers: Row[] }>('GET', `/api/admin/reseller-reports?${q}`) });
   const months = useQuery({ queryKey: ['reseller-months'], queryFn: () => api<Month[]>('GET', '/api/admin/reseller-reports/credits?months=12') });
   const currency = useBillingSetup(isStaff).data?.currency ?? 'EUR';
   const rows = report.data?.resellers;
+  const money = (sums: MoneySum[]) => fmtMoneySums(sums, lang) || fmtMoney(0, currency, lang);
   const sum = useMemo(() => (rows ?? []).reduce((a, r) => ({
-    in: a.in + r.credits_in, used: a.used + r.credits_used, created: a.created + r.lines_created, extended: a.extended + r.lines_extended, paid: a.paid + r.paid_cents,
-  }), { in: 0, used: 0, created: 0, extended: 0, paid: 0 }), [rows]);
+    in: a.in + r.credits_in, used: a.used + r.credits_used, created: a.created + r.lines_created, extended: a.extended + r.lines_extended,
+  }), { in: 0, used: 0, created: 0, extended: 0 }), [rows]);
   const max = Math.max(1, ...(months.data ?? []).map((m) => Math.max(m.in, m.used)));
   const columns: Column<Row>[] = [
     { key: 'name', header: t('admin.col_account'), sortValue: (r) => r.username, cell: (r) => <span className="inline-flex items-center gap-2 font-medium text-text">{r.username}{r.role !== 'reseller' && <span className="text-xs font-normal text-muted">{t(`admin.role_${r.role}`)}</span>}</span> },
@@ -42,7 +41,7 @@ export function ResellerReportsPage() {
     { key: 'extended', header: t('admin.rep_extended'), align: 'right', sortValue: (r) => r.lines_extended, cell: (r) => <span className="tabular">{r.lines_extended}</span> },
     { key: 'active', header: t('admin.rep_active'), align: 'right', hideBelow: 'md', sortValue: (r) => r.lines_active, cell: (r) => <span className="tabular">{r.lines_active} / {r.lines_total}</span> },
     { key: 'balance', header: t('admin.col_credits'), align: 'right', hideBelow: 'md', sortValue: (r) => r.balance, cell: (r) => <span className="tabular">{r.balance}</span> },
-    ...(isStaff ? [{ key: 'paid', header: t('admin.rep_paid'), align: 'right' as const, hideBelow: 'lg' as const, sortValue: (r: Row) => r.paid_cents, cell: (r: Row) => <span className="tabular">{fmtMoney(r.paid_cents, currency, lang)}</span> }] : []),
+    ...(isStaff ? [{ key: 'paid', header: t('admin.rep_paid'), align: 'right' as const, hideBelow: 'lg' as const, sortValue: (r: Row) => r.paid_cents, cell: (r: Row) => <span className="tabular">{money(r.paid)}</span> }] : []),
   ];
   return (
     <>
@@ -56,7 +55,7 @@ export function ResellerReportsPage() {
         <StatCard label={t('admin.rep_in')} icon={<Coins />} accent="amber" loading={!rows} value={sum.in.toLocaleString(lang)} />
         <StatCard label={t('admin.rep_used')} icon={<Coins />} accent="orange" loading={!rows} value={sum.used.toLocaleString(lang)} />
         <StatCard label={t('admin.rep_created')} icon={<Users />} accent="violet" loading={!rows} value={sum.created.toLocaleString(lang)} sub={t('admin.rep_extended_n', { n: sum.extended })} />
-        {isStaff && <StatCard label={t('admin.rep_paid')} icon={<FileBarChart />} accent="green" loading={!rows} value={fmtMoney(sum.paid, currency, lang)} />}
+        {isStaff && <StatCard label={t('admin.rep_paid')} icon={<FileBarChart />} accent="green" loading={!rows} value={money(addMoneySums((rows ?? []).map((r) => r.paid)))} />}
       </div>
       <Card className="mb-5">
         <CardHeader icon={<FileBarChart />} title={t('admin.rep_months')} description={t('admin.rep_months_sub')} />

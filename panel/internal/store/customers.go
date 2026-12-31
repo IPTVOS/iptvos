@@ -25,21 +25,34 @@ type Customer struct {
 	SignupIP      string     `json:"-"`
 	News          bool       `json:"news"` // agreed to the newsletter
 	// For lists:
-	LineCount  int `json:"line_count"`
-	PaidCents  int `json:"paid_cents"` // sum of paid orders
-	OrderCount int `json:"order_count"`
+	LineCount  int        `json:"line_count"`
+	PaidCents  int        `json:"paid_cents"` // sum of paid orders, whatever their currency (for sorting)
+	Paid       []MoneySum `json:"paid"`       // the same per currency
+	OrderCount int        `json:"order_count"`
 }
 
 const customerCols = `c.id, c.email, c.name, c.password_hash, c.lang, c.status, c.email_verified, c.notes, c.created_at, c.last_login_at, c.trial_at,
 	COALESCE(c.ref_code, ''), c.referred_by, c.reward_cents, c.signup_ip, c.news_ok,
 	(SELECT count(*) FROM users u WHERE u.customer_id = c.id),
 	(SELECT COALESCE(sum(amount_cents), 0) FROM orders o WHERE o.customer_id = c.id AND o.status = 'paid'),
+	` + paidSums + `WHERE o.customer_id = c.id AND o.status = 'paid' GROUP BY o.currency) m),
 	(SELECT count(*) FROM orders o WHERE o.customer_id = c.id AND o.status = 'paid')`
+
+// MoneySum is an amount in one currency: orders keep the currency they were
+// paid in, and sums of different ones cannot be added up.
+type MoneySum struct {
+	Currency string `json:"currency"`
+	Cents    int64  `json:"cents"`
+}
+
+// paidSums starts a subquery of the orders o's money per currency.
+const paidSums = `(SELECT COALESCE(jsonb_agg(jsonb_build_object('currency', m.currency, 'cents', m.cents) ORDER BY m.cents DESC, m.currency), '[]')
+	FROM (SELECT o.currency, sum(o.amount_cents) AS cents FROM orders o `
 
 func scanCustomer(row interface{ Scan(...any) error }) (*Customer, error) {
 	var c Customer
 	if err := row.Scan(&c.ID, &c.Email, &c.Name, &c.PasswordHash, &c.Lang, &c.Status, &c.EmailVerified, &c.Notes,
-		&c.CreatedAt, &c.LastLoginAt, &c.TrialAt, &c.RefCode, &c.ReferredBy, &c.RewardCents, &c.SignupIP, &c.News, &c.LineCount, &c.PaidCents, &c.OrderCount); err != nil {
+		&c.CreatedAt, &c.LastLoginAt, &c.TrialAt, &c.RefCode, &c.ReferredBy, &c.RewardCents, &c.SignupIP, &c.News, &c.LineCount, &c.PaidCents, &c.Paid, &c.OrderCount); err != nil {
 		return nil, mapErr(err)
 	}
 	return &c, nil
