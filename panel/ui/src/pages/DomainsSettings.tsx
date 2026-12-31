@@ -23,7 +23,7 @@ const statusTone = { ok: 'success', dns_missing: 'danger', dns_mismatch: 'warnin
 
 const useDomains = () => useQuery({ queryKey: ['domains'], queryFn: () => api<DomainsData>('GET', '/api/admin/domains') });
 
-interface DNSStatus { connected: boolean; zones: { id: string; name: string }[]; main_ip: string; main_guess: string; error?: string; blocked_ip?: string }
+interface DNSStatus { connected: boolean; zones: { id: string; name: string }[]; main_ip: string; main_guess: string; error?: string; problem?: '' | 'ip' | 'token' | 'zones' | 'dns'; blocked_ip?: string }
 const useDNS = () => useQuery({ queryKey: ['domains-dns'], queryFn: () => api<DNSStatus>('GET', '/api/admin/domains/dns') });
 const zoneFor = (zones: DNSStatus['zones'], host: string) =>
   zones.filter((z) => host === z.name || host.endsWith('.' + z.name)).sort((a, b) => b.name.length - a.name.length)[0];
@@ -205,8 +205,8 @@ function CloudflareCard() {
         title={<span className="flex items-center gap-2">{t('admin.dns_title')}
           {d && <Badge tone={!d.connected ? 'neutral' : d.error ? 'danger' : 'success'} dot>{t(!d.connected ? 'admin.dns_not_connected' : d.error ? 'admin.dns_problem' : 'admin.dns_connected')}</Badge>}</span>} />
       <div className="space-y-4 p-4">
-        {d?.error && <Alert tone="danger">{d.blocked_ip ? t('error.cloudflare_ip', { ip: d.blocked_ip }) : d.error}</Alert>}
-        {d?.connected && !d.error && (
+        {d?.error && <Alert tone="danger">{d.blocked_ip ? t('error.cloudflare_ip', { ip: d.blocked_ip }) : d.problem ? t(`error.cloudflare_${d.problem}`) : d.error}</Alert>}
+        {d?.connected && (!d.error || d.zones.length > 0) && (
           <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-text-2">
             <span>{t('admin.dns_zones', { n: d.zones.length })}</span>
             {d.zones.slice(0, 20).map((z) => <Badge key={z.id}>{z.name}</Badge>)}

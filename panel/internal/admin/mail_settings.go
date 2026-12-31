@@ -10,6 +10,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/lastuse"
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -22,12 +23,16 @@ import (
 //	PUT    /api/admin/mail-settings       save and use at once (empty password = keep the stored one)
 //	DELETE /api/admin/mail-settings       remove them: no e-mail is sent until set up again
 //	POST   /api/admin/mail-settings/test  send a test mail with the given settings (not saved)
+//	GET    /api/admin/mail-failures       the e-mails that were not sent {items}
+//	DELETE /api/admin/mail-failures       empty that list
 func (h *Handler) registerMailSettings(mux *http.ServeMux) {
 	p := func(next http.HandlerFunc) http.HandlerFunc { return h.guard.Protect("owner", next) }
 	mux.HandleFunc("GET /api/admin/mail-settings", p(h.getMailSettings))
 	mux.HandleFunc("PUT /api/admin/mail-settings", p(h.saveMailSettings))
 	mux.HandleFunc("DELETE /api/admin/mail-settings", p(h.deleteMailSettings))
 	mux.HandleFunc("POST /api/admin/mail-settings/test", p(h.testMailSettings))
+	mux.HandleFunc("GET /api/admin/mail-failures", p(h.mailFailures))
+	mux.HandleFunc("DELETE /api/admin/mail-failures", p(h.clearMailFailures))
 }
 
 // mailSettingKey holds the panel's SMTP settings, sealed (password included).
@@ -98,6 +103,41 @@ func LoadMailSettings(ctx context.Context, st *store.Store, box *secure.Box, m *
 
 // SetMailer gives the handler the mailer (sending, test mails, status).
 func (h *Handler) SetMailer(m *mailer.Mailer) { h.mail = m }
+
+// WatchMail keeps how the panel's e-mails went: the last use, for Settings ›
+// Integrations, and each one that was not sent, for Settings › E-mail. A
+// newsletter's are in its own list.
+func WatchMail(m *mailer.Mailer, st *store.Store, uses *lastuse.Tracker) {
+	m.Watch(func(msg mailer.Message, err error) {
+		if err != nil && !m.Enabled() {
+			return // no mail server: nothing was tried (the page says so)
+		}
+		uses.Note(lastuse.Mail, err, "")
+		if err == nil || msg.Category == "newsletter" {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = st.NoteMailFailure(ctx, msg.To, msg.Category, err.Error())
+	})
+}
+
+func (h *Handler) mailFailures(w http.ResponseWriter, r *http.Request) {
+	list, err := h.st.MailFailures(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": list})
+}
+
+func (h *Handler) clearMailFailures(w http.ResponseWriter, r *http.Request) {
+	if err := h.st.ClearMailFailures(r.Context()); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
 
 // mailOK: e-mail can be sent.
 func (h *Handler) mailOK() bool { return h.mail != nil && h.mail.Enabled() }
@@ -173,6 +213,7 @@ func (h *Handler) saveMailSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.mail != nil {
 		h.mail.Set(m.config())
+		h.uses.Forget(r.Context(), lastuse.Mail)
 	}
 	h.getMailSettings(w, r)
 }

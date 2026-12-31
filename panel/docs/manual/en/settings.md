@@ -165,6 +165,11 @@ configured**) and a **Configure** button that takes you to where you set it up:
 | **11Pay payments (Beta)** | **Shop**, chapter [Shop, payments & newsletter](./shop-and-payments.md) |
 | **Notification channels** | **Notifications** (section 9) |
 
+For e-mail, TMDB, Cloudflare and proxycheck.io the card also says when the
+service worked last or, when the last use failed, the error and since when. For
+Cloudflare it names what the token lacks, for example the permission Zone › DNS ›
+Edit.
+
 **TMDB** supplies posters and descriptions for movies and series. Enter the
 **TMDB API key (v3)** right on the card and click **Save**; the panel checks it
 with TMDB. If a key is already stored, the button reads **Replace key**;
@@ -235,8 +240,10 @@ the owner sets this up:
 1. At Cloudflare, under My Profile › API Tokens, create a token with the
    permission Zone › DNS › Edit for your zones. If you fill in **Client IP
    Address Filtering** there, allow the address of the main server.
-2. Enter it under **API token** and click **Connect**. The card shows
-   **Connected** and the zones it found.
+2. Enter it under **API token** and click **Connect**. The panel checks that the
+   token sees your zones and their DNS records. The card shows **Connected** and
+   the zones it found. Whether the token may also change records shows at the
+   first change; if not, the card names the missing permission.
 3. Under **Main server IP** enter the public address of the main server. Empty =
    the address from the server configuration.
 
@@ -425,6 +432,11 @@ applies the settings.
 Check them with **Test e-mail**: enter an address under **Send to** and click
 **Send test e-mail**. That also works before saving. Below it the card lists what
 the panel uses e-mail for.
+
+**E-mails that were not sent** lists the last 30 days (at most 500): **When**,
+**Recipient**, **E-mail** and **Reason**, the mail server's answer. The panel does
+not send them again; **Clear list** empties the list. The ones of a newsletter are
+shown with the newsletter.
 
 ### 8.2 E-mail templates
 

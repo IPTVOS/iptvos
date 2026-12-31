@@ -39,6 +39,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/hqlink"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/lastuse"
 	"github.com/IPTVOS/iptvos/panel/internal/ledger"
 	"github.com/IPTVOS/iptvos/panel/internal/linewatch"
 	"github.com/IPTVOS/iptvos/panel/internal/logos"
@@ -229,6 +230,8 @@ func run() error {
 	if err := admin.LoadMailSettings(ctx, st, box, mail, mail.Config()); err != nil { // Settings › E-mail (SMTP_* taken over once)
 		log.Warn("log.mail_settings_failed", "error", err.Error())
 	}
+	uses := lastuse.New(st) // how the external services answered last (Settings › Integrations)
+	admin.WatchMail(mail, st, uses)
 	adminAuth, err := adminauth.New(cfg, st, c, bundle, log, mail)
 	if err != nil {
 		return err
@@ -261,6 +264,7 @@ func run() error {
 	guide := epg.New(st, log)
 	guide.SetAutoMap(func() bool { return set.Get().EPGAutoMap })
 	library := vod.New(st, box, log)
+	library.SetUses(uses)
 	library.SetLimits(func() (int, int) { v := set.Get(); return v.TMDBRate, v.MetadataRefreshDays }) // TMDB rate, periodic refresh
 	workers.Go("auto categories", library.RunAutoCategories)                                          // the libraries' automatic categories
 	workers.Go("metadata", library.RunMetadata)                                                       // TMDB metadata for new titles
@@ -275,6 +279,7 @@ func run() error {
 	authSvc.SetCountries(geo)
 	// Providers of client IPs: ISP lock and VPN / proxy / data centre block.
 	nets := netguard.New(geo, set, st, c, box)
+	nets.SetUses(uses)
 	authSvc.SetNetworkGuard(nets)
 
 	// Notifications (Telegram / e-mail / webhook) for problems and events.
@@ -458,7 +463,9 @@ func run() error {
 	doms.SetNotifier(alerts)
 	doms.SetNetwork(orig.IsCloudflare, orig.MainIPs)
 	records := dns.New(st, doms, box, cfg.CloudflareAPI, cfg.PublicURL) // Cloudflare
+	records.SetUses(uses)
 	adm.SetDNS(records)
+	adm.SetUses(uses)
 	workers.Go("domains", doms.Run)
 	brands.SetExtraDomains(doms.Known)
 	brands.SetOperator(func() (string, string) { v := set.Get(); return v.ServerName, v.ServerLogo })

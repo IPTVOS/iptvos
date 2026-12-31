@@ -25,6 +25,9 @@ type Client struct {
 	Base  string
 	HTTP  *http.Client
 	v4    *http.Client // the same over IPv4 only
+	// Done learns how each call went (nil: not wanted): method and path, and
+	// the error. A record that does not exist (any more) is no error.
+	Done func(method string, err error)
 }
 
 func New(token, base string) *Client {
@@ -43,6 +46,8 @@ func New(token, base string) *Client {
 type apiError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	status  int    // the answer's HTTP status
+	dns     bool   // the call was about DNS records
 }
 
 func (e *apiError) Error() string { return fmt.Sprintf("cloudflare: %s (%d)", e.Message, e.Code) }
@@ -63,6 +68,34 @@ func BlockedIP(err error) string {
 	return ip
 }
 
+// What a call failed for (Problem).
+const (
+	ProblemIP    = "ip"    // the token's client IP filter refuses this server (BlockedIP)
+	ProblemToken = "token" // Cloudflare does not know the token (any more)
+	ProblemZones = "zones" // the token may not see the account's zones
+	ProblemDNS   = "dns"   // the token may not read or change DNS records
+)
+
+// Problem names what the token lacks when err is a refusal ("" = err is
+// something else).
+func Problem(err error) string {
+	var e *apiError
+	switch {
+	case !errors.As(err, &e):
+		return ""
+	case BlockedIP(err) != "":
+		return ProblemIP
+	case e.status == http.StatusForbidden || e.Code == 10000 || e.Code == 9109: // authentication error, unauthorized for the resource
+		if e.dns {
+			return ProblemDNS
+		}
+		return ProblemZones
+	case e.status == http.StatusUnauthorized || e.Code == 1000 || e.Code == 6003: // invalid token, invalid header
+		return ProblemToken
+	}
+	return ""
+}
+
 type envelope struct {
 	Success bool            `json:"success"`
 	Errors  []apiError      `json:"errors"`
@@ -81,7 +114,14 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	if strings.Contains(BlockedIP(err), ":") && c.v4 != nil {
 		var refused *apiError
 		if err4 := c.send(ctx, c.v4, method, path, b, out); err4 == nil || errors.As(err4, &refused) {
-			return err4
+			err = err4
+		}
+	}
+	if c.Done != nil && ctx.Err() == nil {
+		if notFound(err) {
+			c.Done(method, nil)
+		} else {
+			c.Done(method, err)
 		}
 	}
 	return err
@@ -105,7 +145,9 @@ func (c *Client) send(ctx context.Context, hc *http.Client, method, path string,
 	}
 	if !env.Success {
 		if len(env.Errors) > 0 {
-			return &env.Errors[0]
+			e := &env.Errors[0]
+			e.status, e.dns = resp.StatusCode, strings.Contains(path, "/dns_records")
+			return e
 		}
 		return fmt.Errorf("cloudflare: HTTP %d", resp.StatusCode)
 	}
@@ -115,11 +157,21 @@ func (c *Client) send(ctx context.Context, hc *http.Client, method, path string,
 	return nil
 }
 
-// Verify checks that the token works: it can list zones. (The verify endpoint
-// alone does not tell. It refuses account-owned tokens, "cfat_…", that work,
-// and accepts a token whose client IP filter blocks every other call.)
+// Verify checks that the token works: it can list zones and read the DNS
+// records of the first one. Whether it may also change them only shows when
+// it does. (The verify endpoint alone does not tell. It refuses account-owned
+// tokens, "cfat_…", that work, and accepts a token whose client IP filter
+// blocks every other call.)
 func (c *Client) Verify(ctx context.Context) error {
-	err := c.do(ctx, http.MethodGet, "/zones?per_page=1", nil, nil)
+	var zs []Zone
+	err := c.do(ctx, http.MethodGet, "/zones?per_page=1", nil, &zs)
+	if err == nil && len(zs) > 0 {
+		err = c.do(ctx, http.MethodGet, "/zones/"+url.PathEscape(zs[0].ID)+"/dns_records?per_page=1", nil, nil)
+		if err != nil && Problem(err) != "" {
+			return err
+		}
+		return nil
+	}
 	if err == nil || BlockedIP(err) != "" {
 		return err
 	}

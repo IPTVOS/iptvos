@@ -169,6 +169,11 @@ führt, wo du ihn einrichtest:
 | **11Pay-Zahlungen (Beta)** | **Shop**, Kapitel [Shop, Zahlungen & Newsletter](./shop-und-zahlungen.md) |
 | **Benachrichtigungskanäle** | **Benachrichtigungen** (Abschnitt 9) |
 
+Bei E-Mail, TMDB, Cloudflare und proxycheck.io steht auf der Karte auch, wann der
+Dienst zuletzt funktioniert hat oder, wenn der letzte Aufruf fehlschlug, der Fehler
+und seit wann. Bei Cloudflare nennt sie, was dem Token fehlt, zum Beispiel die
+Berechtigung Zone › DNS › Edit.
+
 **TMDB** liefert Poster und Beschreibungen für Filme und Serien. Den
 **TMDB-API-Key (v3)** trägst du direkt auf der Karte ein und klickst
 **Speichern**; das Panel prüft ihn bei TMDB. Ist schon einer gespeichert, heißt
@@ -240,8 +245,10 @@ dabei.“ Nur der Inhaber richtet das ein:
 1. Bei Cloudflare unter My Profile › API Tokens einen Token mit der Berechtigung
    Zone › DNS › Edit für deine Zonen anlegen. Wenn du dort **Client IP Address
    Filtering** ausfüllst, erlaube die Adresse des Hauptservers.
-2. Ihn unter **API-Token** eintragen und **Verbinden** klicken. Die Karte zeigt
-   **Verbunden** und die gefundenen Zonen.
+2. Ihn unter **API-Token** eintragen und **Verbinden** klicken. Das Panel prüft, ob
+   der Token deine Zonen und ihre DNS-Einträge sieht. Die Karte zeigt **Verbunden**
+   und die gefundenen Zonen. Ob er Einträge auch ändern darf, zeigt sich bei der
+   ersten Änderung; wenn nicht, nennt die Karte die fehlende Berechtigung.
 3. Unter **IP des Hauptservers** die öffentliche Adresse des Hauptservers
    eintragen. Leer = die Adresse aus der Serverkonfiguration.
 
@@ -436,6 +443,11 @@ Bei Resend gibt es statt der SMTP-Felder nur einen **API-Key**. **Speichern**
 Mit **Test-E-Mail** prüfst du sie: Adresse unter **Senden an** eintragen, **Test-E-Mail
 senden**. Das geht auch vor dem Speichern. Darunter steht, wofür das Panel die
 E-Mails verwendet.
+
+**Nicht gesendete E-Mails** listet die letzten 30 Tage (höchstens 500): **Wann**,
+**Empfänger**, **E-Mail** und **Grund**, die Antwort des Mailservers. Das Panel
+sendet sie nicht noch einmal; **Liste leeren** leert die Liste. Die eines
+Newsletters stehen beim Newsletter.
 
 ### 8.2 E-Mail-Vorlagen
 

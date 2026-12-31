@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Mail, MailX, Save, Send } from 'lucide-react';
+import { Mail, MailWarning, MailX, Save, Send, Trash2 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { api } from '../lib/api';
-import { Alert, Badge, Button, Card, CardActions, CardBody, CardGrid, CardHeader, Field, Input, NumberInput, PasswordInput, Select, Skeleton, useConfirm, useToast } from '../components/ui';
+import { fmtRelative } from '../lib/format';
+import { Alert, Badge, Button, Card, CardActions, CardBody, CardGrid, CardHeader, DataTable, Field, Input, NumberInput, PasswordInput, Select, Skeleton, errorMessage, useConfirm, useToast, type Column } from '../components/ui';
 
 type TLS = 'starttls' | 'tls' | 'none';
 interface MailForm { host: string; port: number; user: string; pass: string; from: string; tls: TLS }
@@ -155,6 +156,44 @@ export function MailSettings() {
           </div>
         </CardBody>
       </Card>
+      <MailFailures />
     </CardGrid>
+  );
+}
+
+interface MailFailure { id: number; at: string; recipient: string; category: string; error: string }
+// what an e-mail was, in groups (mailer.Message.Category and the templates' keys)
+const KIND: Record<string, string> = {
+  signin: 'account', account: 'account', verify: 'account', reset: 'account', invite: 'account',
+  order: 'customer', line: 'customer', reminder: 'customer', recover: 'customer', recovery: 'customer', reward: 'customer', review: 'customer',
+  ticket: 'ticket', alert: 'notify', report: 'notify', credits_low: 'notify', expiry: 'notify', api_key_expiring: 'notify', test: 'test',
+};
+
+/** The e-mails that were not sent: who misses one and what the mail server said. */
+function MailFailures() {
+  const { t, lang } = useI18n();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ['mail-failures'], queryFn: () => api<{ items: MailFailure[] }>('GET', '/api/admin/mail-failures'), refetchInterval: 60_000 });
+  const clear = useMutation({
+    mutationFn: () => api('DELETE', '/api/admin/mail-failures'),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['mail-failures'] }),
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  const items = q.data?.items ?? [];
+  const cols: Column<MailFailure>[] = [
+    { key: 'at', header: t('admin.mailfail_when'), sortValue: (x) => x.at, cell: (x) => <span className="whitespace-nowrap text-text-2">{fmtRelative(x.at, lang)}</span> },
+    { key: 'to', header: t('admin.mailfail_to'), sortValue: (x) => x.recipient, cell: (x) => <span className="break-all">{x.recipient}</span> },
+    { key: 'what', header: t('admin.mailfail_what'), hideBelow: 'md', cell: (x) => <span className="text-text-2">{t(`admin.mailfail_c_${KIND[x.category] ?? 'other'}`)}</span> },
+    { key: 'why', header: t('admin.mailfail_why'), cell: (x) => <span className="line-clamp-3 break-words text-text-2" title={x.error}>{x.error}</span> },
+  ];
+  return (
+    <Card className="col-span-full">
+      <CardHeader icon={<MailWarning />} accent="orange" title={t('admin.mailfail_title')} description={t('admin.mailfail_sub')}
+        actions={items.length > 0 && <Button size="sm" icon={<Trash2 />} loading={clear.isPending} onClick={() => clear.mutate()}>{t('admin.mailfail_clear')}</Button>} />
+      {q.isError ? <CardBody><Alert tone="danger">{errorMessage(q.error)}</Alert></CardBody>
+        : items.length === 0 ? <CardBody><p className="text-[13px] text-muted">{t('admin.mailfail_none')}</p></CardBody>
+        : <DataTable rows={items} columns={cols} rowKey={(x) => x.id} pageSize={10} />}
+    </Card>
   );
 }

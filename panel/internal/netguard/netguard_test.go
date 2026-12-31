@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"errors"
 	"github.com/IPTVOS/iptvos/panel/internal/geoip"
+	"strings"
 )
 
 type memKV map[string]string
@@ -53,5 +55,27 @@ func TestProxycheck(t *testing.T) {
 	}
 	if _, err := s.proxycheck(context.Background(), "5.6.7.8"); err != nil || calls != 1 {
 		t.Fatalf("second lookup not cached: calls=%d err=%v", calls, err)
+	}
+}
+
+// A key is tried before it is stored, and no error carries it.
+func TestSetKeyIsTried(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("key") != "good-key" {
+			_, _ = w.Write([]byte(`{"status":"denied","message":"unknown key"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"ok","1.1.1.1":{"asn":"AS13335","provider":"x","proxy":"no"}}`))
+	}))
+	s := &Service{client: srv.Client(), base: srv.URL + "/"}
+	if err := s.SetKey(context.Background(), "bad-key"); !errors.Is(err, ErrKeyRefused) || !strings.Contains(err.Error(), "unknown key") {
+		t.Fatalf("a refused key: %v", err)
+	}
+	if _, err := s.ask(context.Background(), keyTestIP, "good-key"); err != nil {
+		t.Fatal(err)
+	}
+	srv.Close()
+	if err := s.SetKey(context.Background(), "secret-key"); err == nil || errors.Is(err, ErrKeyRefused) || strings.Contains(err.Error(), "secret-key") {
+		t.Fatalf("not reachable: %v", err)
 	}
 }

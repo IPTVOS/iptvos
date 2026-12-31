@@ -231,6 +231,10 @@ func (h *Handler) putDNS(w http.ResponseWriter, r *http.Request) {
 				httpx.Error(w, r, h.b, http.StatusBadRequest, "error.cloudflare_ip", "ip", ip)
 				return
 			}
+			if p := cloudflare.Problem(err); p != "" {
+				httpx.Error(w, r, h.b, http.StatusBadRequest, "error.cloudflare_"+p, "error", err.Error())
+				return
+			}
 			h.badRequest(w, r, err.Error())
 			return
 		}

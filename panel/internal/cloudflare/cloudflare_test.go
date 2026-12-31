@@ -129,6 +129,47 @@ func TestClient(t *testing.T) {
 	}
 }
 
+// What a refusal lacks, in the panel's words: the token, the zones, the DNS
+// permission – or nothing of these.
+func TestProblem(t *testing.T) {
+	ctx := context.Background()
+	api := &fake{records: map[string]record{}, token: "good"}
+	readonly := func(refuse func(*http.Request) bool) string {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if refuse(r) {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":10000,"message":"Authentication error"}]}`))
+				return
+			}
+			api.ServeHTTP(w, r)
+		}))
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	dns := func(r *http.Request) bool { return strings.Contains(r.URL.Path, "/dns_records") }
+	if err := New("good", readonly(dns)).Verify(ctx); Problem(err) != ProblemDNS {
+		t.Errorf("no DNS permission at all: %v", err)
+	}
+	c := New("good", readonly(func(r *http.Request) bool { return dns(r) && r.Method != http.MethodGet }))
+	var last error
+	c.Done = func(_ string, err error) { last = err }
+	if err := c.Verify(ctx); err != nil || last != nil {
+		t.Errorf("read only: %v", err)
+	}
+	if _, err := c.UpsertA(ctx, "z1", "a.example.net", "203.0.113.5", ""); Problem(err) != ProblemDNS || last == nil {
+		t.Errorf("a change with a token that only reads: %v", err)
+	}
+	if err := New("good", readonly(func(r *http.Request) bool { return r.URL.Path == "/zones" })).Verify(ctx); Problem(err) != "" && Problem(err) != ProblemZones {
+		t.Errorf("no zones: %v", err)
+	}
+	if err := New("bad", readonly(func(*http.Request) bool { return false })).Verify(ctx); Problem(err) != ProblemToken {
+		t.Errorf("an unknown token: %v", err)
+	}
+	if Problem(nil) != "" || Problem(context.DeadlineExceeded) != "" {
+		t.Error("no refusal")
+	}
+}
+
 // TestUpsertKeepsProxy: what the operator set at Cloudflare stays – the
 // proxy (orange cloud), its comment – and a right record is not written.
 func TestUpsertKeepsProxy(t *testing.T) {

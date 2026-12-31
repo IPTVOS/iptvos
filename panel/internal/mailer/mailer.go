@@ -40,7 +40,12 @@ type Config struct {
 type Mailer struct {
 	cfg   atomic.Pointer[Config]
 	hooks atomic.Pointer[Hooks]
+	watch atomic.Pointer[func(msg Message, err error)]
 }
+
+// Watch learns how each message went (err nil: the mail server took it). A
+// message the Before hook refused was not tried and is not told.
+func (m *Mailer) Watch(f func(msg Message, err error)) { m.watch.Store(&f) }
 
 // Hooks: Before may refuse a message (an address on the suppression list);
 // After learns each message sent and the provider's id for it (a log the
@@ -162,6 +167,9 @@ func (m *Mailer) SendID(ctx context.Context, msg Message) (string, error) {
 	}
 	if err == nil {
 		m.after(ctx, msg, id)
+	}
+	if w := m.watch.Load(); w != nil {
+		(*w)(msg, err)
 	}
 	return id, err
 }
