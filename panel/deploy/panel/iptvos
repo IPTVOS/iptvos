@@ -2263,7 +2263,7 @@ cmd_cert() {
       if engine_wanted; then panel_ctl cert status; else echo "  Stream servers: the stream engine is off (no play certificates)"; fi ;;
     renew)
       say "The panel's HTTPS certificate is Caddy's: it renews by itself 30 days ahead (reloading Caddy now)"
-      systemctl reload iptvos-caddy 2>/dev/null || systemctl restart iptvos-caddy
+      systemctl reload iptvos-web 2>/dev/null || systemctl restart iptvos-web
       if engine_wanted; then panel_ctl cert renew; fi ;;
     *) die "usage: iptvos cert status|renew" ;;
   esac
