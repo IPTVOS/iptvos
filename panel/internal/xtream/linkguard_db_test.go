@@ -187,7 +187,10 @@ func TestStreamLinkProtection(t *testing.T) {
 		t.Fatal("an expired link opened")
 	}
 	if !h.linkOpens(ctx, p, home, time.Now()) || !h.linkOpens(ctx, p, home, later) || h.linkOpens(ctx, p, other, later) {
-		t.Fatal("what was opened in time may be opened again, from the same address")
+		t.Fatal("what was opened in time may be opened again, from an address the link opens for")
+	}
+	if !h.linkOpens(ctx, p, home6, later) || h.linkOpens(ctx, p, other6, later) {
+		t.Fatal("what was opened in time over IPv4 may be opened again over the viewer's IPv6")
 	}
 	redis.FlushAll()
 
@@ -263,6 +266,9 @@ func TestStreamLinkProtection(t *testing.T) {
 	redis.FlushAll()
 	if h.linkOpens(ctx, p, home, later) {
 		t.Fatal("an expired link opened")
+	}
+	if !h.linkOpens(ctx, p, home, time.Now()) || !h.linkOpens(ctx, p, other, later) {
+		t.Fatal("a link without an address, opened in time, may be opened again after the viewer's address changed")
 	}
 	// switched off again: no link is held back
 	configure(false, "play")

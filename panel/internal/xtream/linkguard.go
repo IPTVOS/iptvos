@@ -77,13 +77,12 @@ func (h *Handler) linkOpens(ctx context.Context, t secure.PlayToken, ip string, 
 	if !v.LinksExpire() {
 		return true
 	}
-	addr := secure.AddrKey(ip)
-	if h.viaProxy(ip) {
-		addr = "proxy"
-	} else if t.Addr != "" && v.LinksBound() && addr != t.Addr && !h.otherFamily(ctx, t, addr, now) {
+	if addr := secure.AddrKey(ip); t.Addr != "" && v.LinksBound() && addr != t.Addr && !h.viaProxy(ip) && !h.otherFamily(ctx, t, addr, now) {
 		return false
 	}
-	field := strconv.Itoa(int(t.Kind)) + ":" + strconv.FormatInt(t.ID, 10) + ":" + addr
+	// what was opened, not from where: the address of a bound link was just
+	// checked, and that of any other viewer may change
+	field := strconv.Itoa(int(t.Kind)) + ":" + strconv.FormatInt(t.ID, 10)
 	if v.LinkExpired(t.Issued, now) {
 		_, opened, _ := h.c.HashGet(ctx, loadKey(t), field)
 		return opened
