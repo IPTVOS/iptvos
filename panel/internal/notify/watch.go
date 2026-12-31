@@ -46,7 +46,9 @@ type tracked struct {
 	issue    Issue
 	seen     int // consecutive polls with the issue
 	missing  int // consecutive polls without it
+	critical int // consecutive polls with the issue being critical
 	reported bool
+	level    string // the highest level reported
 }
 
 // watcher turns health snapshots into raise / resolve events.
@@ -76,9 +78,15 @@ func (w *watcher) step(issues []Issue) []Event {
 		need := raiseWarning
 		if is.Level == LevelCritical {
 			need = raiseCritical
+			t.critical++
+		} else {
+			t.critical = 0
 		}
-		if !t.reported && t.seen >= need {
-			t.reported = true
+		// a reported warning that got critical is reported once more; one
+		// that swings between the two is not
+		worse := t.reported && t.level != LevelCritical && t.critical >= raiseCritical
+		if (!t.reported && t.seen >= need) || worse {
+			t.reported, t.level = true, is.Level
 			out = append(out, Event{Type: TypeHealth, Level: is.Level, Key: "notify.health_" + strings.TrimPrefix(is.Key, "admin.issue_"), Args: is.Args, Link: is.Link,
 				Incident: "health:" + id, ResolveAfter: -1}) // open until the issue is gone
 		}
@@ -88,7 +96,7 @@ func (w *watcher) step(issues []Issue) []Event {
 			continue
 		}
 		t.missing++
-		t.seen = 0
+		t.seen, t.critical = 0, 0
 		if t.missing < resolveAfter {
 			continue
 		}
@@ -121,7 +129,7 @@ func (s *Service) WatchHealth(ctx context.Context, issues func(context.Context) 
 				if !ok || i.Type != TypeHealth {
 					continue
 				}
-				w.state[id] = &tracked{reported: true, issue: Issue{Level: i.Level, Key: "admin.issue_" + strings.TrimPrefix(i.TitleKey, "notify.health_"), Args: i.Args, Link: i.Link}}
+				w.state[id] = &tracked{reported: true, level: i.Level, issue: Issue{Level: i.Level, Key: "admin.issue_" + strings.TrimPrefix(i.TitleKey, "notify.health_"), Args: i.Args, Link: i.Link}}
 			}
 		}
 	}
