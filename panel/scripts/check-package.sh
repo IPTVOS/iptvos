@@ -65,6 +65,8 @@ grep -v '^[[:space:]]*\(#\|$\)' "$P/deploy/thirdparty.lock" | while read -r name
 done
 
 python3 "$P/scripts/notices.py" --prepare-ui
+echo "== every static file the UI names is in it and served"
+(cd "$P" && IPTVOS_UI_BUILT=1 go test -count=1 -run '^TestBuiltStaticFiles$' ./internal/web)
 echo "== build ($ARCH)"
 pkg="$tmp/build/$prefix-$VERSION"
 mkdir -p "$pkg/bin"

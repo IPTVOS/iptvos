@@ -31,8 +31,9 @@ func serveAsset(w http.ResponseWriter, r *http.Request, a asset, cache string) {
 	webasset.Serve(w, r, a, cache)
 }
 
-func Register(mux *http.ServeMux) {
-	assets := loadAdmin()
+func Register(mux *http.ServeMux) { register(mux, loadAdmin()) }
+
+func register(mux *http.ServeMux, assets map[string]asset) {
 	notBuilt := asset{Data: []byte("UI not built: run `npm --prefix panel/ui run build`"), CType: "text/plain; charset=utf-8"}
 	page := func(name string) asset {
 		if a, ok := assets[name]; ok {
@@ -90,6 +91,15 @@ func Register(mux *http.ServeMux) {
 			return
 		}
 		serveAsset(w, r, a, "public, max-age=3600")
+	})
+	// the logo's font (ui/public/fonts, named by the pages' CSS)
+	mux.HandleFunc("GET /static/fonts/{file}", func(w http.ResponseWriter, r *http.Request) {
+		a, ok := assets["fonts/"+r.PathValue("file")]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		serveAsset(w, r, a, "public, max-age=86400")
 	})
 	panelIndex = page("index.html")
 }
