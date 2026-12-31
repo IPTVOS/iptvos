@@ -34,23 +34,25 @@ func (s *Store) InsertAudit(ctx context.Context, e AuditEntry) error {
 	if len(e.Details) == 0 {
 		e.Details = json.RawMessage("{}")
 	}
-	e.UserAgent, e.Path = cutUTF8(e.UserAgent, 300), cutUTF8(e.Path, 300)
+	e.UserAgent, e.Path = CutUTF8(e.UserAgent, 300), CutUTF8(e.Path, 300)
 	_, err := s.pool.Exec(ctx, `INSERT INTO audit_log (actor_id, actor, role, ip, action, target_type, target_id, target_name, status, details, method, path, user_agent)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 		e.ActorID, e.Actor, e.Role, e.IP, e.Action, e.TargetType, e.TargetID, e.TargetName, e.Status, e.Details, e.Method, e.Path, e.UserAgent)
 	return err
 }
 
-// cutUTF8 shortens s to at most n bytes without splitting a character (a
-// broken one would make Postgres refuse the whole entry).
-func cutUTF8(s string, n int) string {
+// CutUTF8 shortens s to at most n bytes without splitting a character and
+// leaves out what is not text (Postgres refuses the whole entry for one
+// broken character or zero byte).
+func CutUTF8(s string, n int) string {
+	s = strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\x00", "")
 	if len(s) <= n {
 		return s
 	}
 	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}
-	return strings.ToValidUTF8(s[:n], "")
+	return s[:n]
 }
 
 // AuditFilter narrows the audit list; empty fields match everything.

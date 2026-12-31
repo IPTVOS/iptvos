@@ -76,11 +76,52 @@ func TestAuditSummaryPrune(t *testing.T) {
 // byte sequence would make Postgres refuse the entry).
 func TestCutUTF8(t *testing.T) {
 	s := strings.Repeat("a", 299) + "ü" + "rest"
-	got := cutUTF8(s, 300)
+	got := CutUTF8(s, 300)
 	if !utf8.ValidString(got) || len(got) > 300 || got != strings.Repeat("a", 299) {
 		t.Fatalf("cut: %q (%d)", got, len(got))
 	}
-	if cutUTF8("short", 300) != "short" {
+	if CutUTF8("short", 300) != "short" {
 		t.Fatal("short changed")
+	}
+	// broken from the start, or with a zero byte: Postgres takes neither
+	for in, want := range map[string]string{"Player \xff\xfe1": "Player 1", "a\x00b": "ab", "\xc3": ""} {
+		if got := CutUTF8(in, 300); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestTouchLineIPAgents: a line's use is recorded whatever its User-Agent is
+// made of.
+func TestTouchLineIPAgents(t *testing.T) {
+	dbURL := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: dbURL, MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	s := New(pool)
+	u, err := s.CreateUser(ctx, NewUser{Username: "touch-ip-agents", PasswordHash: "x", Status: "active", MaxConnections: 1, LangPreference: "en", Kind: "line", AdultMode: "allow"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, u.ID) })
+	for ip, ua := range map[string]string{
+		"198.51.100.1": strings.Repeat("a", 299) + "üst",
+		"198.51.100.2": "Player \xff 1.0",
+	} {
+		if err := s.TouchLineIP(ctx, u.ID, ip, "", ua); err != nil {
+			t.Errorf("%q: %v", ua, err)
+		}
+	}
+	if list, err := s.LineIPs(ctx, u.ID, 10); err != nil || len(list) != 2 {
+		t.Fatalf("%d addresses, %v", len(list), err)
 	}
 }

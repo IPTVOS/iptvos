@@ -297,13 +297,7 @@ func (h *Handler) stalkerSTB(w http.ResponseWriter, r *http.Request, s *stalkerS
 
 // stalkerSignIn is what the client reports about its device in get_profile.
 func stalkerSignIn(r *http.Request, mac, prevHash string) stbSignIn {
-	cut := func(s string, n int) string {
-		s = strings.TrimSpace(s)
-		if len(s) > n {
-			s = s[:n]
-		}
-		return s
-	}
+	cut := func(s string, n int) string { return store.CutUTF8(strings.TrimSpace(s), n) }
 	model := cut(r.Form.Get("stb_type"), 64)
 	if model == "" {
 		model = "Stalker app"
@@ -432,10 +426,7 @@ func (h *Handler) stalkerProfileOf(r *http.Request, s *stalkerSession, status in
 			expires = s.u.ExpDate.In(h.loc()).Format("2006-01-02 15:04:05")
 		}
 	}
-	stbType := strings.TrimSpace(r.Form.Get("stb_type"))
-	if len(stbType) > 64 {
-		stbType = stbType[:64]
-	}
+	stbType := store.CutUTF8(strings.TrimSpace(r.Form.Get("stb_type")), 64)
 	return map[string]any{
 		"id": id, "name": name, "sname": "", "pass": "", "parent_password": "0000",
 		"bright": 50, "contrast": 50, "saturation": 50, "video_out": "hdmi", "volume": 100,
