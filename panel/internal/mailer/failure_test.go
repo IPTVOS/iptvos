@@ -85,6 +85,56 @@ func TestSMTPFailures(t *testing.T) {
 	}
 }
 
+// TestRecipientAnswers: only an answer that names the mailbox is final. What
+// is about the sender, the panel's server or a quota is the server's.
+func TestRecipientAnswers(t *testing.T) {
+	for reply, want := range map[string]Failure{
+		"550 5.1.1 <a@example.test>: Recipient address rejected: User unknown in relay recipient table": FailRecipient,
+		"550 5.1.2 bad destination":                           FailRecipient,
+		"550 5.1.3 bad address":                               FailRecipient,
+		"550 5.1.6 moved":                                     FailRecipient,
+		"556 5.1.10 null MX":                                  FailRecipient,
+		"550 5.2.1 disabled":                                  FailRecipient,
+		"550 5.4.1 Recipient address rejected: Access denied": FailRecipient,
+		"550 5.4.1 no answer from host":                       FailMessage,
+		"550 5.1.7 bad sender syntax":                         FailServer,
+		"550 5.1.8 Sender address rejected":                   FailServer,
+		"450 4.1.8 Sender address rejected: Domain not found": FailServer,
+		"550 5.4.5 Daily sending quota exceeded":              FailServer,
+		"550 5.4.6 routing loop":                              FailServer,
+		"552 5.2.2 mailbox full":                              FailMessage,
+		"552 5.2.3 message too large":                         FailMessage,
+		"550 5.7.1 rejected by policy":                        FailMessage,
+		"550 sender verify failed":                            FailServer,
+		"550 Sender address does not exist":                   FailServer,
+		"550 administrative prohibition":                      FailMessage,
+		"554 5.7.1 Service unavailable; client host [192.0.2.7] blocked using bl.example.test": FailServer,
+		"550 192.0.2.7 is listed at bl.example.test":                                           FailServer,
+		"550 authentication required":                                                          FailServer,
+		"530 5.7.0 authenticate first":                                                         FailServer,
+		"553 sorry, that domain isn't in my list of allowed rcpthosts":                         FailServer,
+		"554 5.7.1 <a@example.test>: Relay access denied":                                      FailServer,
+		"454 4.7.1 <a@example.test>: Relay access denied":                                      FailServer,
+		"550 5.7.1 Unable to relay":                                                            FailServer,
+		"550 relaying denied":                                                                  FailServer,
+		"550 relay not permitted":                                                              FailServer,
+		"550 <relay@example.test> user unknown":                                                FailRecipient,
+		"550 no such user here":                                                                FailRecipient,
+		"550 unknown recipient":                                                                FailRecipient,
+		"550 mailbox unavailable":                                                              FailRecipient,
+		"550 account disabled":                                                                 FailRecipient,
+		"550 that address does not exist":                                                      FailRecipient,
+		"550 unknown error":                                                                    FailMessage,
+		"554 transaction failed":                                                               FailMessage,
+		"450 mailbox unavailable":                                                              FailMessage,
+	} {
+		err := SendWith(context.Background(), smtpServer(t, map[string]string{"RCPT": reply}), Message{To: "a@example.test", Subject: "x", Text: "x"})
+		if err == nil || FailureOf(err) != want {
+			t.Errorf("%s: %d, want %d", reply, FailureOf(err), want)
+		}
+	}
+}
+
 func TestAPIFailures(t *testing.T) {
 	for name, tc := range map[string]struct {
 		provider string
