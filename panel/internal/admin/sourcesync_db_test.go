@@ -149,3 +149,40 @@ func TestMergeKeepsIDs(t *testing.T) {
 		})
 	}
 }
+
+// TestMergeKeepsRecords: what names a copy or its file – an XUI import's
+// record, a Created channel's programme – names the title that stays.
+func TestMergeKeepsRecords(t *testing.T) {
+	r := newVODRig(t)
+	films, series := "DE | Films $T", "DE | Series $T"
+	r.list(films+" ; Quiet Valley (2018) ; http://one.example/movie/u2/p2/$T1.mkv", series+" ; North Pier S01 E01 ; http://one.example/series/u2/p2/$T3.mkv")
+	r.reload()
+	r.importAll(map[string]any{"as_series": true}, series)
+	older := r.byHand("Quiet Valley", 2018, "http://one.example/movie/u/p/$T1.mkv")
+	r.exec(`UPDATE vod_files SET provider_id = $1 WHERE item_id = $2`, r.provider.ID, older)
+	newer := r.byHand("Quiet Valley", 2018, "http://one.example/movie/u2/p2/$T1.mkv")
+	// the episode under its old address beside the new one
+	r.exec(`INSERT INTO vod_files (rel_path, size, mtime, item_id, episode_id, source_url, provider_id) SELECT '', 0, 0, item_id, episode_id, 'http://one.example/series/u/p/' || $1 || '3.mkv', provider_id
+		FROM vod_files WHERE source_url LIKE '%/series/u2/%' || $1 || '%'`, r.tag)
+	r.exec(`INSERT INTO xui_import_map (source, kind, xui_id, local_id) VALUES ($1, 'movie', 1, $2)`, "test"+r.tag, newer)
+	r.exec(`WITH s AS (INSERT INTO streams (name, stream_slug, source_url, stream_type) VALUES ('Own ' || $1, 'own-' || $1, 'playout:' || $1, 'live') RETURNING id),
+		c AS (INSERT INTO playout_channels (stream_id) SELECT id FROM s RETURNING stream_id)
+		INSERT INTO playout_items (stream_id, position, file_id) SELECT stream_id, row_number() OVER (ORDER BY f.id), f.id FROM c, vod_files f
+		WHERE f.source_url LIKE '%/movie/u2/%' || $1 || '%' OR f.source_url LIKE '%/series/u/%' || $1 || '%'`, r.tag)
+
+	const programmes = `SELECT f.source_url FROM playout_items p JOIN streams s ON s.id = p.stream_id JOIN vod_files f ON f.id = p.file_id WHERE s.name = 'Own ' || $1 ORDER BY p.position`
+	r.reload()
+	r.want("merged", r.q(rigFiles), `North Pier 1x1 http://one.example/series/u2/p2/$T3.mkv
+		Quiet Valley http://one.example/movie/u2/p2/$T1.mkv`)
+	r.want("the XUI record", r.q(`SELECT (local_id = $2)::text FROM xui_import_map WHERE source = 'test' || $1`, older), "true")
+	r.want("the channel's programmes", r.q(programmes), `http://one.example/movie/u2/p2/$T1.mkv
+		http://one.example/series/u2/p2/$T3.mkv`)
+	// a source removed by hand: the title's other one plays, a removed title's file goes on
+	r.exec(`INSERT INTO vod_files (rel_path, size, mtime, item_id, source_url) VALUES ('', 0, 0, $1, 'http://mine.example/' || $2 || '.mkv')`, older, r.tag)
+	r.call(r.deleteTitleSource, "DELETE", "", r.id(fileOf, r.tag, "1.mkv"), nil, 204)
+	r.want("the other source", r.q(programmes), `http://mine.example/$T.mkv
+		http://one.example/series/u2/p2/$T3.mkv`)
+	r.exec(`DELETE FROM vod_items WHERE id = $1`, older)
+	r.want("the title is gone, its file still shown", r.q(programmes), `http://mine.example/$T.mkv
+		http://one.example/series/u2/p2/$T3.mkv`)
+}

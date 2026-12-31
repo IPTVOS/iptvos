@@ -536,6 +536,9 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 		}
 	}
 	if len(drop) > 0 {
+		if err := keepProgrammes(ctx, tx, drop); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM vod_files WHERE id = ANY($1)`, drop); err != nil {
 			return mapErr(err)
 		}
@@ -590,9 +593,20 @@ func sameFilm(entry string, names []string) bool {
 // sameTMDB: two titles do not contradict each other on TMDB (0 = not matched).
 func sameTMDB(a, b int) bool { return a == 0 || b == 0 || a == b }
 
+// keepProgrammes points the programmes of Created channels that show one of
+// these files to another source of the same film or episode, before the files
+// are deleted (the programme would go with its file).
+func keepProgrammes(ctx context.Context, tx pgx.Tx, files []int64) error {
+	_, err := tx.Exec(ctx, `UPDATE playout_items p SET file_id = o.id FROM vod_files f JOIN LATERAL (
+			SELECT n.id FROM vod_files n WHERE n.item_id = f.item_id AND COALESCE(n.episode_id, 0) = COALESCE(f.episode_id, 0) AND n.id <> ALL($1)
+			ORDER BY n.source_missing_at IS NOT NULL, n.id LIMIT 1) o ON true
+		WHERE p.file_id = f.id AND f.id = ANY($1)`, files)
+	return mapErr(err)
+}
+
 // mergeItems folds copies of films into the title that stays: old player ids
-// of moved streams and the copy's own (MovieIDBase), programmes of Created
-// channels, statistics and – when the title has none – the category go along,
+// of moved streams and the copy's own (MovieIDBase), an XUI import's
+// record, programmes of Created channels, statistics and – when the title has none – the category go along,
 // and the copy leaves the library.
 func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceSync) error {
 	if len(merge) == 0 {
@@ -611,6 +625,7 @@ func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceS
 			JOIN stat_vod m ON m.item_id = x.f GROUP BY m.day, x.t
 			ON CONFLICT (day, item_id) DO UPDATE SET plays = stat_vod.plays + EXCLUDED.plays, minutes = stat_vod.minutes + EXCLUDED.minutes,
 				peak = GREATEST(stat_vod.peak, EXCLUDED.peak)`,
+		`UPDATE xui_import_map m SET local_id = x.t` + pairs + ` WHERE m.kind = 'movie' AND m.local_id = x.f`,
 		`UPDATE playout_items p SET item_id = x.t` + pairs + ` WHERE p.item_id = x.f`,
 		`INSERT INTO vod_item_categories (item_id, category_id) SELECT x.t, c.category_id` + pairs + `
 			JOIN vod_item_categories c ON c.item_id = x.f ON CONFLICT (item_id) DO NOTHING`,
@@ -619,7 +634,12 @@ func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceS
 			return mapErr(err)
 		}
 	}
-	// one source stays: the file that got the new entry
+	// one source stays, the file that got the new entry: a Created channel shows that one
+	if _, err := tx.Exec(ctx, `UPDATE playout_items p SET file_id = x.file FROM unnest($1::bigint[], $2::bigint[], $3::bigint[]) AS x(f, t, file)
+		JOIN vod_files k ON k.id = x.file JOIN vod_files f ON f.item_id = x.f OR (f.item_id = x.t AND f.source_url = k.source_url)
+		WHERE p.file_id = f.id AND f.id <> x.file`, from, to, file); err != nil {
+		return mapErr(err)
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM vod_files WHERE id <> ALL($3) AND (item_id = ANY($1) OR
 			(item_id = ANY($2) AND source_url IN (SELECT source_url FROM vod_files WHERE id = ANY($3))))`, from, to, file); err != nil {
 		return mapErr(err)

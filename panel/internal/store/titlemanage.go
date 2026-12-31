@@ -86,6 +86,9 @@ func (s *Store) DeleteSource(ctx context.Context, fileID int64) error {
 	if !others {
 		return ErrLastSource
 	}
+	if err := keepProgrammes(ctx, tx, []int64{fileID}); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM vod_files WHERE id = $1`, fileID); err != nil {
 		return mapErr(err)
 	}
@@ -353,7 +356,11 @@ func (s *Store) SplitTitle(ctx context.Context, itemID int64, key func(string) s
 			{`INSERT INTO vod_episodes (item_id, season, episode, air_date, still, runtime, added_at)
 				SELECT $2, e.season, e.episode, e.air_date, e.still, e.runtime, e.added_at FROM vod_episodes e
 				WHERE e.item_id = $1 AND EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = e.id AND f.id = ANY($3)) ON CONFLICT DO NOTHING`, []any{itemID, to, ids}},
-			// a source the other title has already is not doubled
+			// a source the other title has already is not doubled; a Created channel shows that one
+			{`UPDATE playout_items p SET file_id = o.id FROM vod_files f JOIN vod_files o ON o.item_id = $1 AND o.source_url = f.source_url LEFT JOIN vod_episodes oe ON oe.id = o.episode_id
+				WHERE p.file_id = f.id AND f.id = ANY($2) AND f.item_id = $3 AND o.id <> ALL($2)
+				AND (f.episode_id IS NULL OR EXISTS (SELECT 1 FROM vod_episodes e WHERE e.id = f.episode_id AND e.season = oe.season AND e.episode = oe.episode))`,
+				[]any{to, ids, itemID}},
 			{`DELETE FROM vod_files f USING vod_files o LEFT JOIN vod_episodes oe ON oe.id = o.episode_id
 				WHERE f.id = ANY($2) AND f.item_id = $3 AND o.item_id = $1 AND o.id <> ALL($2) AND o.source_url = f.source_url
 				AND (f.episode_id IS NULL OR EXISTS (SELECT 1 FROM vod_episodes e WHERE e.id = f.episode_id AND e.season = oe.season AND e.episode = oe.episode))`,
