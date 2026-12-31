@@ -306,7 +306,7 @@ function Copies({ d }: { d: BackupsAnswer }) {
   ];
   return (
     <Card>
-      <CardHeader icon={<Server />} accent="blue" title={t('admin.bks_list')} description={t('admin.bks_list_desc', { dir: d.dir })} />
+      <CardHeader icon={<Server />} accent="blue" title={t('admin.bks_list')} description={<span className="[overflow-wrap:anywhere]">{t('admin.bks_list_desc', { dir: d.dir })}</span>} />
       {d.backups.length === 0
         ? <CardBody><EmptyState icon={<DatabaseBackup />} title={t('admin.bks_none')} description={t('admin.bks_none_hint')} /></CardBody>
         : <DataTable rows={d.backups} columns={cols} rowKey={(b) => b.name} />}
