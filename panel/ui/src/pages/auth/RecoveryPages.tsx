@@ -92,7 +92,7 @@ export function ResetPage() {
 
   const back = <Link to="/login" className="inline-flex items-center gap-1 font-medium text-primary hover:underline"><ArrowLeft className="size-3.5" />{t('admin.back_to_login')}</Link>;
   if (check.isLoading) return <AuthLayout title={t('admin.reset_title')}><div className="flex justify-center py-6 text-muted"><LoaderCircle className="size-5 animate-spin" /></div></AuthLayout>;
-  if (!token || check.isError) {
+  if (!token || check.isLoadingError) {
     return (
       <AuthLayout title={t('admin.reset_title')} footer={back}>
         <Alert tone="danger">{check.error?.message ?? t('error.reset_invalid')}</Alert>

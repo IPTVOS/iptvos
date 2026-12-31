@@ -55,7 +55,7 @@ function MoveBody() {
   // the code of the move prepared in this browser just now: shown once, never fetched again
   const [code, setCode] = useState<string | null>(null);
   if (q.isPending) return <div className="space-y-5" aria-busy="true"><Skeleton className="h-40 w-full" /><Skeleton className="h-64 w-full" /></div>;
-  if (q.isError) {
+  if (q.isLoadingError) {
     return <Alert tone="danger" title={t('admin.mv_load_failed')} action={<Button size="sm" onClick={() => q.refetch()}>{t('admin.bkp_retry')}</Button>}>{errorMessage(q.error)}</Alert>;
   }
   const d = q.data;

@@ -153,7 +153,7 @@ function ArticleView() {
   const q = useQuery({ queryKey: ['acc-help-article', id, line], queryFn: () => api<HelpItem>('GET', `/api/account/help/${id}${line ? `?line=${line}` : ''}`) });
   const [voted, setVoted] = useState<boolean | null>(null);
   const vote = useMutation({ mutationFn: (helpful: boolean) => api('POST', `/api/account/help/${id}/vote`, { helpful }), onSuccess: (_, h) => setVoted(h) });
-  if (q.isError) return <Alert tone="danger">{t('account.kb_not_found')}</Alert>;
+  if (q.isLoadingError) return <Alert tone="danger">{t('account.kb_not_found')}</Alert>;
   if (!q.data) return <Skeleton className="h-96" />;
   const a = q.data;
   return (

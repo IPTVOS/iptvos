@@ -128,7 +128,7 @@ export function ChannelEditPage() {
   const stream = id ? streams.data?.find((s) => s.id === id) : undefined;
 
   if (!isNew && streams.isLoading) return <Skeleton className="h-96" />;
-  if (!isNew && streams.isError) {
+  if (!isNew && streams.isLoadingError) {
     return <EmptyState title={streams.error.message} action={<Link to="/channels" className="text-sm font-medium text-primary hover:underline">{t('admin.nav_streams')}</Link>} />;
   }
   if (!isNew && !stream) {

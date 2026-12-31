@@ -122,7 +122,7 @@ export function IncidentPage() {
     catch (e) { toast((e as Error).message, 'error'); }
     finally { setBusy(false); }
   };
-  if (q.error) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
+  if (q.isLoadingError) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
   const i = q.data;
   if (!i) return null;
   return (

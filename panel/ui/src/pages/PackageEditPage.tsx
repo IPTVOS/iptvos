@@ -22,7 +22,7 @@ export function PackageEditPage() {
   const currency = useBillingSetup().data?.currency ?? 'EUR';
   const pkg = id ? packages.data?.find((p) => String(p.id) === id) : undefined;
   if (id && packages.isLoading) return <Skeleton className="h-96" />;
-  if (id && packages.isError) return <EmptyState title={packages.error.message} action={<Link to="/packages" className={buttonClass()}>{t('admin.nav_packages')}</Link>} />;
+  if (id && packages.isLoadingError) return <EmptyState title={packages.error.message} action={<Link to="/packages" className={buttonClass()}>{t('admin.nav_packages')}</Link>} />;
   if (id && !pkg) return <EmptyState icon={<Boxes />} title={t('admin.pkg_not_found')} action={<Link to="/packages" className={buttonClass()}>{t('admin.nav_packages')}</Link>} />;
   return <PackageForm key={pkg?.id ?? 'new'} pkg={pkg} currency={currency} onClose={backToList} />;
 }

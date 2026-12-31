@@ -88,7 +88,7 @@ export function SettingsPage() {
   const patch = settings.data ? changes(settings.data.values, edits) : {};
   const dirtyKeys = Object.keys(patch) as (keyof SettingsValues)[];
   useLeaveGuard(dirtyKeys.length > 0);
-  if (settings.isError) return <><PageHeader title={t('admin.nav_settings')} /><Alert tone="danger">{(settings.error as Error).message}</Alert></>;
+  if (settings.isLoadingError) return <><PageHeader title={t('admin.nav_settings')} /><Alert tone="danger">{(settings.error as Error).message}</Alert></>;
   if (!settings.data) return <><PageHeader title={t('admin.nav_settings')} /><Skeleton className="h-96" /></>;
 
   const saved = settings.data.values;

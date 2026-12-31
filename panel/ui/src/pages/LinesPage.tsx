@@ -871,7 +871,7 @@ export function LineEditPage() {
   const [access, setAccess] = useState(false);
   const [changing, setChanging] = useState(false);
   if (id && q.isLoading) return <Skeleton className="h-96" />;
-  if (id && q.isError && !(q.error instanceof ApiError && q.error.status === 404)) return <EmptyState title={q.error.message} action={<Link to="/lines" className={buttonClass()}>{t('admin.nav_lines')}</Link>} />;
+  if (id && q.isLoadingError && !(q.error instanceof ApiError && q.error.status === 404)) return <EmptyState title={q.error.message} action={<Link to="/lines" className={buttonClass()}>{t('admin.nav_lines')}</Link>} />;
   if (id && !line) return <EmptyState title={t('admin.line_not_found')} action={<Link to="/lines" className={buttonClass()}>{t('admin.nav_lines')}</Link>} />;
   const kind = line ? (line.kind === 'mag' ? 'mag' : 'line') : params.get('kind') === 'mag' ? 'mag' : 'line';
   return (

@@ -65,7 +65,7 @@ function BouquetOrder() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['bouquets'] }); setReset(false); toast(t('admin.saved')); },
     onError: (e) => toast((e as Error).message, 'error'),
   });
-  if (bq.isError) return <Alert tone="danger">{(bq.error as Error).message}</Alert>;
+  if (bq.isLoadingError) return <Alert tone="danger">{(bq.error as Error).message}</Alert>;
   if (!bq.data) return <Skeleton className="h-96" />;
   const items: SortItem[] = bq.data.map((b) => ({ id: b.id, label: b.name, sub: `${bouquetHint(t, b)} · ${t('admin.bq_n_lines', { n: b.user_count })}` }));
   return (
@@ -94,7 +94,7 @@ function CategoryOrder() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['categories'] }); toast(t('admin.saved')); },
     onError: (e) => toast((e as Error).message, 'error'),
   });
-  if (cats.isError) return <Alert tone="danger">{(cats.error as Error).message}</Alert>;
+  if (cats.isLoadingError) return <Alert tone="danger">{(cats.error as Error).message}</Alert>;
   if (!cats.data) return <Skeleton className="h-96" />;
   const items: SortItem[] = list.map((c) => ({ id: c.id, label: c.name, sub: <>{c.is_adult && <Badge tone="danger" className="mr-2">18+</Badge>}{type === 'series' ? `${c.item_count} ${t('admin.cat_col_titles')}` : t(c.stream_count === 1 ? 'admin.ord_n_channels_one' : 'admin.ord_n_channels', { n: c.stream_count })}</> }));
   return (

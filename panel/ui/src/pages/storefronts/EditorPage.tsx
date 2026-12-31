@@ -48,7 +48,7 @@ export function StorefrontEditorPage() {
   const q = useQuery({ queryKey: ['storefront', id], queryFn: () => sfApi.get(id), enabled: id > 0 });
   const [gen, setGen] = useState(0); // a new editor after the server rewrote the pages (demo content)
   const [ready, setReady] = useState<ReadyMode>('closed'); // "Ready to publish?" stays open while the editor reloads after a fix
-  if (!id || q.isError) {
+  if (!id || q.isLoadingError) {
     return (
       <div className="space-y-4">
         <Alert tone="danger" action={id ? <Button size="sm" onClick={() => q.refetch()}>{t('admin.retry')}</Button> : undefined}>{q.error ? (q.error as Error).message : t('admin.sf_not_found')}</Alert>
