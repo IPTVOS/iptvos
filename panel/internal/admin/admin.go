@@ -376,7 +376,7 @@ func (h *Handler) createStream(w http.ResponseWriter, r *http.Request) {
 	}
 	s, err := h.st.CreateStream(r.Context(), store.NewStream{
 		Name: in.Name, Slug: in.Slug, SourceURL: in.SourceURL, StreamType: in.StreamType,
-		Category: in.Category, CategoryID: categoryID, CategoryIDs: in.CategoryIDs, LogoURL: in.LogoURL, EPGChannelID: in.EPGChannelID, SortOrder: in.SortOrder,
+		Category: in.Category, CategoryID: categoryID, CategoryIDs: in.CategoryIDs, LogoURL: in.LogoURL, EPGChannelID: in.EPGChannelID, EPGByHand: in.EPGChannelID != "", SortOrder: in.SortOrder,
 		ProviderID: providerID, Notes: strings.TrimSpace(in.Notes), RestartSchedule: in.RestartSchedule,
 	})
 	if err != nil {

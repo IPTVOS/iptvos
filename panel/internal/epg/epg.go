@@ -463,18 +463,21 @@ type MapSample struct {
 // AutoMap assigns EPG ids to live channels by country prefix + normalized
 // name. A name match wins over an existing id: provider playlists often carry
 // wrong tvg-ids (a Sky channel pointing at Das.Erste.de). Channels without a
-// name match keep a known id. With apply false it only reports.
+// name match keep a known id, and an id chosen by hand always stays. With
+// apply false it only reports.
 func (s *Service) AutoMap(ctx context.Context, apply bool) (*MapResult, error) {
 	return s.autoMap(ctx, apply, false)
 }
 
-// AutoMapNew maps only channels without an EPG id (after an import): known
-// ids are never changed without the admin's preview.
+// AutoMapNew maps only channels without a guide (after an import): those
+// without an EPG id, and those whose id, usually the tvg-id of a playlist, no
+// source has. An id some source has, a disabled one too, is never changed
+// without the admin's preview.
 func (s *Service) AutoMapNew(ctx context.Context) (*MapResult, error) {
 	return s.autoMap(ctx, true, true)
 }
 
-func (s *Service) autoMap(ctx context.Context, apply, onlyEmpty bool) (*MapResult, error) {
+func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult, error) {
 	chans, err := s.st.AllEPGChannels(ctx) // best source first
 	if err != nil {
 		return nil, err
@@ -505,13 +508,23 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyEmpty bool) (*MapResul
 	if err != nil {
 		return nil, err
 	}
+	var anywhere map[string]bool // the ids of the disabled sources too
+	if onlyNew {
+		if anywhere, err = s.st.AllEPGIDs(ctx); err != nil {
+			return nil, err
+		}
+	}
 	res := &MapResult{BySource: map[string]int{}, Applied: apply, Samples: []MapSample{}, Unmatched: []string{}}
 	changes := map[int64]string{}
 	for _, st := range streams {
-		if onlyEmpty && st.EPGID != "" {
+		if onlyNew && (anywhere[st.EPGID] || st.EPGHand) {
 			continue
 		}
 		res.Checked++
+		if st.EPGHand {
+			res.Already++
+			continue
+		}
 		var c store.EPGChannel
 		ok := false
 		match := ""
@@ -562,7 +575,7 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyEmpty bool) (*MapResul
 	return res, nil
 }
 
-// MapNew links channels without an EPG id after a guide or channel import
+// MapNew links channels without a guide after a guide or channel import
 // (setting).
 func (s *Service) MapNew(ctx context.Context) {
 	if s.autoMapOn != nil && !s.autoMapOn() {

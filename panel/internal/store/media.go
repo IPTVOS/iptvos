@@ -162,13 +162,14 @@ type StreamMeta struct {
 	Name     string
 	Logo     string
 	EPGID    string
+	EPGHand  bool   // EPGID was chosen by a person
 	Category string // name of the primary category ("" = none)
 }
 
 // StreamMetas lists the live channels from a source: a 24/7 channel keeps the
 // logo and the generated guide its owner gave it.
 func (s *Store) StreamMetas(ctx context.Context) ([]StreamMeta, error) {
-	rows, err := s.pool.Query(ctx, `SELECT s.id, s.name, s.logo_url, s.epg_channel_id, COALESCE(c.name, '')
+	rows, err := s.pool.Query(ctx, `SELECT s.id, s.name, s.logo_url, s.epg_channel_id, s.epg_by_hand, COALESCE(c.name, '')
 		FROM streams s LEFT JOIN categories c ON c.id = s.category_id
 		WHERE s.stream_type = 'live' AND s.source_url NOT LIKE 'playout:%'`)
 	if err != nil {
@@ -178,7 +179,7 @@ func (s *Store) StreamMetas(ctx context.Context) ([]StreamMeta, error) {
 	var out []StreamMeta
 	for rows.Next() {
 		var m StreamMeta
-		if err := rows.Scan(&m.ID, &m.Name, &m.Logo, &m.EPGID, &m.Category); err != nil {
+		if err := rows.Scan(&m.ID, &m.Name, &m.Logo, &m.EPGID, &m.EPGHand, &m.Category); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -572,10 +573,19 @@ func (s *Store) Programmes(ctx context.Context, channelIDs []string, from, to ti
 	return out, rows.Err()
 }
 
+// AllEPGIDs returns the ids of every source, enabled or not.
+func (s *Store) AllEPGIDs(ctx context.Context) (map[string]bool, error) {
+	return s.epgIDs(ctx, `SELECT DISTINCT channel_id FROM epg_channels`)
+}
+
 // KnownEPGIDs returns which of the ids exist in an enabled source.
 func (s *Store) KnownEPGIDs(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT c.channel_id FROM epg_channels c
+	return s.epgIDs(ctx, `SELECT DISTINCT c.channel_id FROM epg_channels c
 		JOIN epg_sources s ON s.id = c.source_id AND s.enabled`)
+}
+
+func (s *Store) epgIDs(ctx context.Context, sql string) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx, sql)
 	if err != nil {
 		return nil, err
 	}
