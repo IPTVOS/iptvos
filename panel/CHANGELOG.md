@@ -2,6 +2,53 @@
 
 ## [Unreleased]
 
+More than fifty repairs, and three new things: a second place for your backups, playlists that keep themselves up to date, and renewals in one go.
+
+### Check after the update
+- **Max viewers counts everybody.** Viewers of catch-up, Minute Delay, Direct Stream, movies and episodes now count too; before, only those of running channels did. A server with a tight limit may refuse viewers sooner: raise **Max viewers** if it has room. **Max bandwidth** also holds for movies and older recordings now.
+- **Notes on accounts are the team's.** Resellers keep their own note about the accounts below them, and it starts empty. The notes written so far stay with the team.
+- **Storefront sales of a reseller on an unlimited plan cost no credits**, as in the panel. When the plan is unpaid or full, the storefront does not sell.
+- **Unlimited plans:** extending an expired line now needs a free place in the plan, like a new line.
+- **Update your stream servers** for the repairs of channels, recordings and data counters. Channels keep running until then.
+
+### Added
+- **Copy backups to a second place:** an SFTP server or an S3 storage (**Backups**). Every backup is copied there, you choose how many copies stay, and a copy that fails is reported and tried again.
+- **Playlists add their new entries by themselves.** Switch it on for a provider and new channels, movies and episodes arrive once a day, with the category, servers and catch-up their group has now. More than 200 at once (your number) wait for your approval, new groups are only named, and what you deleted or left out does not come back.
+- **Remove channels their provider no longer lists** in one step on the provider's page. Nothing is removed by itself.
+- **Due for renewal**, a list of the lines that end within 7 days or ended in the last 7. **Extend** many at once, each with its own package, with the total shown first. Resellers open it from their dashboard and from the daily e-mail.
+
+### Changed
+- **Webhooks survive a restart.** Waiting events and retries go on afterwards with the same delivery ID, for up to 24 hours.
+- **Stop keeps the recordings.** Catch-up of a stopped channel plays on; a disabled channel is still taken away completely.
+- **Leaving a line or a channel with unsaved changes asks first**, also with Cancel and Back.
+- **Dates, numbers and prices** follow the language of the panel everywhere.
+
+### Fixed
+- **API:** when a request with an `Idempotency-Key` was booked but its answer got lost, the retry no longer charges twice. Changing only the badge, tagline, compare price, "first order only" or "renewals only" of a package is saved.
+- **Lines:** a line named twice in a bulk request is charged once, and a refused change saves nothing at all. Clearing the date in Mass edit no longer breaks the page.
+- **Test lines:** deleted and converted ones count towards the daily limit.
+- **Unlimited plans** started on the 29th to 31st stay due at the end of the month.
+- **Credits:** what the account above takes back no longer counts as passed on, and money a reseller receives is noted in its own currency.
+- **Rewards:** orders in another currency are converted to the main currency; without a rate they earn no reward.
+- **Packages:** a price that cannot be read, such as "1.200,00", is refused instead of saved as 0.
+- **Customer area:** signing in to a line that is locked after wrong passwords no longer gets the customer banned.
+- **Live:** a backup source that keeps ending no longer keeps the main source from being tried. A channel that only records tries its sources again every 2 minutes instead of waiting up to an hour.
+- **Custom channels** return to their schedule and guide after a file that does not play.
+- **Connections** show the data of catch-up and Minute Delay viewers.
+- **Movies:** an old title whose link the provider gave to another movie no longer plays the wrong one, also when its playlist name was never recorded. A match without a poster or description no longer removes those you had.
+- **Imports:** names in Cyrillic, Arabic, Greek and other scripts are told apart, older playlists keep their accents, "S01 EP02" and "S01 - E02" are episodes, and "Title (2010) 4K" and "Title [2010]" are read correctly. Titles stored wrongly are repaired.
+- **Box portal:** a title is listed in every category it is in, adult categories ask for the PIN, seasons numbered by year open, and sorting by rating puts 10 before 9.5.
+- **Web player:** **Lock adult categories** is also there on a phone and in the TV guide. A programme that has not started is no longer shown as running, **Now** always returns to now, and a guide that cannot load says so. Full screen uses the iPhone's own player.
+- **Status page:** what the team writes about an incident is what customers read, in every language, until it ends. A server that was deleted ends its incident.
+- **Notifications:** a warning that becomes critical is reported again, the all-clear also comes after a restart, and an unstable channel is no longer counted every five minutes. The daily message about expiring lines is sent later that day when the panel was off at 9:00, and never twice.
+- **Tickets:** a rule that answers new tickets no longer hides them from the team, and e-mailed replies are not lost when the panel stops or its database is away.
+- **Maintenance:** a window started early keeps its planned length and can be edited.
+- **E-mail protection:** a list that was removed and added again blocks again.
+- **Settings:** the name of the portal may have 60 letters in every script.
+- **Forms stay open** when a background reload fails, an order you have not saved stays when the list reloads, and pressing Ctrl+S twice no longer creates a channel twice.
+- **Newsletter:** an error of the test e-mail is shown.
+- **Keyboard:** Escape closes an open list, not the dialog around it.
+
 ## [2.0.4] - 2026-12-31
 
 A large round of repairs across lines, streams, movies and series, the TV guide, custom channels, settings and servers.
