@@ -625,6 +625,8 @@ func (h *Handler) accountMe(w http.ResponseWriter, r *http.Request, _ *session, 
 	off := h.offer(ctx)
 	if h.bill != nil {
 		off = h.bill.OfferForLine(ctx, u) // a reseller's line: its reseller's storefront
+		// how its renewal is paid; the reward balance is the operator's
+		out["pay"] = map[string]bool{"pay11": off.Pay11, "manual": off.Manual, "coupons": off.CouponsActive && u.Kind != "restream", "rewards": u.OwnerID == nil}
 	}
 	for k, v := range map[string]any{
 		"created_at": u.CreatedAt, "active_connections": h.auth.ActiveConnections(ctx, u.ID),

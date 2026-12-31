@@ -341,6 +341,8 @@ function useCancelOrder() {
 }
 
 function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: LineDetail; offer: Offer; rewards?: Rewards; viewOnly: boolean }) {
+  // the line's seller takes the payment, whatever address the customer area was opened under
+  const methods = line.pay ?? { pay11: offer.pay11, manual: offer.manual, coupons: offer.coupons_active && line.kind !== 'restream', rewards: true };
   const { t, lang } = useI18n();
   const currency = line.currency;
   const restream = line.kind === 'restream';
@@ -349,7 +351,7 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
   const [pick, setPick] = useState<string | null>(null);
   const [months, setMonths] = useState(1);
   const [extra, setExtra] = useState(0);
-  const [pay, setPay] = useState<PayChoice>({ method: offer.pay11 ? '11pay' : 'manual', coupon: '' });
+  const [pay, setPay] = useState<PayChoice>({ method: methods.pay11 ? '11pay' : 'manual', coupon: '' });
   const [useRw, setUseRw] = useState(false);
   const renew = useMutation({
     mutationFn: () => api<CustomerOrder>('POST', `${base}/renew`, { ...req, coupon: price?.coupon_valid ? pay.coupon : undefined, method: pay.method }),
@@ -409,8 +411,8 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
             )}
           </Field>
         )}
-        <UseRewards rewards={rewards} currency={currency} value={useRw} onChange={setUseRw} />
-        <PayOptions pay11={offer.pay11} manual={offer.manual} coupons={offer.coupons_active && !restream} scope="renew" packageId={cp.id} currency={currency}
+        <UseRewards rewards={methods.rewards ? rewards : undefined} currency={currency} value={useRw} onChange={setUseRw} />
+        <PayOptions pay11={methods.pay11} manual={methods.manual} coupons={methods.coupons} scope="renew" packageId={cp.id} currency={currency}
           check={async (code) => { const q = await quoteOf(code); return { valid: q.coupon_valid, total_cents: q.total_cents }; }}
           value={{ ...pay, total: pay.coupon && price?.coupon_valid ? price.total_cents : undefined }} onChange={setPay} />
         {pay.coupon && price && !price.coupon_valid && <Alert tone="warning">{t('account.coupon_bad')}</Alert>}
