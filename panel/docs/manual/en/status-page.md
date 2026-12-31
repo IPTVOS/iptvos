@@ -143,8 +143,10 @@ progress** with the time left, its components show **Maintenance**, and their
 checks pause – nothing is reported to the team or the public for them. At its
 end it is done by itself.
 
-The row's menu: **Edit…**, **Start now** (ahead of time), **Extend…** (by
-minutes), **End now** (early), **Cancel maintenance** (only before it began).
+The row's menu: **Edit…**, **Start now** (ahead of time; it keeps its planned
+length, so its end moves with it), **Extend…** (by minutes), **End now**
+(early), **Cancel maintenance** (only before it began). While it runs you can
+still edit everything but its start and the announcement.
 
 **Start maintenance now…** is for urgent work: title, text, length in minutes,
 components; it starts at once without an announcement ahead.

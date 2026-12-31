@@ -8465,7 +8465,7 @@
   "admin.mt_edit_title": "Editar mantenimiento",
   "admin.mt_start_now": "Iniciar ahora",
   "admin.mt_start_title": "¿Iniciar este mantenimiento ahora?",
-  "admin.mt_start_desc": "Empieza de inmediato; su fin se mantiene. Las comprobaciones de sus componentes se pausan.",
+  "admin.mt_start_desc": "Empieza de inmediato; mantiene la duración prevista, así que su fin también se adelanta. Las comprobaciones de sus componentes se pausan.",
   "admin.mt_extend": "Ampliar…",
   "admin.mt_extend_by": "Ampliar en",
   "admin.mt_extend_until": "Nuevo fin: {when}",

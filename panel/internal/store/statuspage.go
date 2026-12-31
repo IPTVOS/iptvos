@@ -284,6 +284,16 @@ func (s *Store) SetMaintenanceState(ctx context.Context, id int64, state string,
 	return s.exec1(ctx, q, id, state, at, from)
 }
 
+// StartMaintenance starts a scheduled window at at. Ahead of its time it
+// keeps its length (the end moves with the start), and the time it was to be
+// announced from goes: customers see it from now on.
+func (s *Store) StartMaintenance(ctx context.Context, id int64, at time.Time) error {
+	return s.exec1(ctx, `UPDATE status_maintenance SET state = 'running', started_at = $2,
+		ends_at = CASE WHEN starts_at > $2 THEN $2 + (ends_at - starts_at) ELSE ends_at END,
+		announce_from = CASE WHEN starts_at > $2 THEN NULL ELSE announce_from END,
+		starts_at = LEAST(starts_at, $2) WHERE id = $1 AND state = 'scheduled'`, id, at)
+}
+
 // SetMaintenanceEnd moves a running or scheduled window's end (extend, or
 // "end now" with the actual end).
 func (s *Store) SetMaintenanceEnd(ctx context.Context, id int64, end time.Time) error {

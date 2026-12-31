@@ -151,9 +151,10 @@ der verbleibenden Zeit, ihre Komponenten zeigen **Wartung**, und ihre Prüfungen
 pausieren – für sie wird weder dem Team noch öffentlich etwas gemeldet. Zum Ende
 ist sie von selbst abgeschlossen.
 
-Das Menü der Zeile: **Bearbeiten…**, **Jetzt beginnen** (vor der Zeit),
-**Verlängern…** (um Minuten), **Jetzt beenden** (früher), **Wartung absagen**
-(nur bevor sie begonnen hat).
+Das Menü der Zeile: **Bearbeiten…**, **Jetzt beginnen** (vor der Zeit; die
+geplante Dauer bleibt, das Ende rückt also mit), **Verlängern…** (um Minuten),
+**Jetzt beenden** (früher), **Wartung absagen** (nur bevor sie begonnen hat).
+Läuft sie, kannst du noch alles ändern außer dem Beginn und der Ankündigung.
 
 **Wartung jetzt beginnen…** ist für dringende Arbeit: Titel, Text, Dauer in
 Minuten, Komponenten; sie beginnt sofort ohne Ankündigung.

@@ -8465,7 +8465,7 @@
   "admin.mt_edit_title": "Edit maintenance",
   "admin.mt_start_now": "Start now",
   "admin.mt_start_title": "Start this maintenance now?",
-  "admin.mt_start_desc": "It starts at once; its end stays. The checks of its components pause.",
+  "admin.mt_start_desc": "It starts at once; it keeps its planned length, so its end moves with it. The checks of its components pause.",
   "admin.mt_extend": "Extend…",
   "admin.mt_extend_by": "Extend by",
   "admin.mt_extend_until": "New end: {when}",

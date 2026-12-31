@@ -8465,7 +8465,7 @@
   "admin.mt_edit_title": "Modifier la maintenance",
   "admin.mt_start_now": "Commencer maintenant",
   "admin.mt_start_title": "Commencer cette maintenance maintenant ?",
-  "admin.mt_start_desc": "Elle commence immédiatement ; sa fin reste. Les vérifications de ses composants sont suspendues.",
+  "admin.mt_start_desc": "Elle commence immédiatement ; sa durée prévue reste, sa fin est donc avancée. Les vérifications de ses composants sont suspendues.",
   "admin.mt_extend": "Prolonger…",
   "admin.mt_extend_by": "Prolonger de",
   "admin.mt_extend_until": "Nouvelle fin : {when}",

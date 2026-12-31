@@ -881,9 +881,9 @@ func (h *Handler) maintEdit(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, err.Error())
 		return
 	}
-	if cur.State == "running" { // a running window keeps its start
+	if cur.State == "running" { // a running window keeps its start, and it is announced
 		s := cur.StartsAt
-		in.StartsAt = &s
+		in.StartsAt, in.AnnounceFrom = &s, nil
 	}
 	m, bad := h.maintCheck(r, in, time.Now(), false)
 	if bad != "" {
@@ -907,13 +907,7 @@ func (h *Handler) maintAction(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch act := r.PathValue("action"); act {
 	case "start": // ahead of its time
-		err = h.st.SetMaintenanceState(ctx, id, "running", now, "scheduled")
-		if err == nil {
-			if m, e := h.st.MaintenanceByID(ctx, id); e == nil && m.StartsAt.After(now) {
-				_, _ = h.st.SaveMaintenance(ctx, store.Maintenance{ID: id, Title: m.Title, Body: m.Body, Components: m.Components, StartsAt: now,
-					EndsAt: m.EndsAt, AnnounceFrom: m.AnnounceFrom, Broadcast: m.Broadcast})
-			}
-		}
+		err = h.st.StartMaintenance(ctx, id, now)
 	case "end": // early
 		err = h.st.SetMaintenanceState(ctx, id, "done", now, "running")
 		if err == nil {

@@ -8465,7 +8465,7 @@
   "admin.mt_edit_title": "Wartung bearbeiten",
   "admin.mt_start_now": "Jetzt beginnen",
   "admin.mt_start_title": "Diese Wartung jetzt beginnen?",
-  "admin.mt_start_desc": "Sie beginnt sofort; ihr Ende bleibt. Die Prüfungen ihrer Komponenten pausieren.",
+  "admin.mt_start_desc": "Sie beginnt sofort; ihre geplante Dauer bleibt, das Ende rückt also mit. Die Prüfungen ihrer Komponenten pausieren.",
   "admin.mt_extend": "Verlängern…",
   "admin.mt_extend_by": "Verlängern um",
   "admin.mt_extend_until": "Neues Ende: {when}",

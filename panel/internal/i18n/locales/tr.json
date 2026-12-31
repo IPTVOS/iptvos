@@ -8465,7 +8465,7 @@
   "admin.mt_edit_title": "Bakımı düzenle",
   "admin.mt_start_now": "Şimdi başlat",
   "admin.mt_start_title": "Bu bakım şimdi başlatılsın mı?",
-  "admin.mt_start_desc": "Hemen başlar; bitişi değişmez. Bileşenlerinin kontrolleri durur.",
+  "admin.mt_start_desc": "Hemen başlar; planlanan süresi değişmez, bitişi de öne gelir. Bileşenlerinin kontrolleri durur.",
   "admin.mt_extend": "Uzat…",
   "admin.mt_extend_by": "Uzatma süresi",
   "admin.mt_extend_until": "Yeni bitiş: {when}",
