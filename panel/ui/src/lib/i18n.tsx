@@ -99,7 +99,9 @@ export function I18nProvider({ children, initial, globals: own, fixed }: { child
     (key: string, vars?: Record<string, string | number>) => {
       const found = messages[key];
       if (found === undefined && partial.current && typeof window !== 'undefined' && !absent.current.has(key)) queueMicrotask(loadRest);
-      return fillMessage(found ?? key, vars, globals);
+      // one of something: "{key}_one" where a language file has it ("1 day", not "1 days")
+      const one = vars && (vars.n === 1 || vars.n === '1') ? messages[`${key}_one`] : undefined;
+      return fillMessage(one ?? found ?? key, vars, globals);
     },
     [messages, globals, loadRest],
   );
