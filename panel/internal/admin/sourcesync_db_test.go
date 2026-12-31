@@ -395,6 +395,21 @@ func TestEmptyAndShortPlaylist(t *testing.T) {
 	missing("only the channels are gone", "1 channels, 0 films")
 	r.reload()
 	missing("really", "5 channels, 0 films")
+
+	// two short lists that each have another part: only what neither has is gone
+	r.list(all...)
+	r.reload()
+	missing("back again", "0 channels, 0 films")
+	r.list(all[0], all[1], all[5], all[6])
+	r.reload()
+	missing("one part", "0 channels, 0 films")
+	r.list(all[2], all[3], all[7], all[8])
+	r.reload()
+	missing("another part", "1 channels, 1 films")
+	r.want("the one neither has", r.q(`SELECT source_url FROM vod_files WHERE source_url LIKE '%' || $1 || '%' AND source_missing_at IS NOT NULL`), "http://one.example/movie/u/p/$T5.mkv")
+	r.list(all[:9]...)
+	r.reload()
+	missing("a full one after them", "1 channels, 0 films")
 }
 
 // TestMovedSeriesReimport: a series moved to another library gets its new

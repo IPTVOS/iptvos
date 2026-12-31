@@ -131,8 +131,8 @@ func (f *providerFile) likeness(e *ImportEntry, name string) likeness {
 //     merged into the older title – only the same film, and only when the copy
 //     has no other source.
 //   - a file still not listed is missing (source_missing_at), one listed again
-//     no longer. A playlist that is Short marks none, unless the one before
-//     was, too (again).
+//     no longer. Around a playlist that is Short only those that two
+//     downloads in a row did not have (before: ShortList.Missing of the last one).
 //
 // Files without a provider (imported before it was recorded) are taken over
 // when the playlist lists their URL. One whose stream is listed under another
@@ -145,7 +145,7 @@ func (f *providerFile) likeness(e *ImportEntry, name string) likeness {
 //
 // A link edited by hand is not touched: only the playlist's link it can go
 // back to (playlist_url) follows the playlist.
-func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries []ImportEntry, prevName func(url string) string, again bool) (*SourceSync, error) {
+func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries []ImportEntry, prevName func(url string) string, before map[int64]bool) (*SourceSync, error) {
 	out := &SourceSync{}
 	cur := map[string]*ImportEntry{}
 	byKey, byName := map[string][]*ImportEntry{}, map[string][]*ImportEntry{}
@@ -250,10 +250,7 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 			gone = append(gone, f.id)
 		}
 	}
-	if out.List.Short() && !again {
-		gone = nil
-	}
-	gone = append(gone, reused...) // the entry is there: no matter of a short playlist
+	gone = append(out.List.confirm(gone, before), reused...) // the entry is there: no matter of a short playlist
 	out.Missing = len(gone)
 	if len(target) > 0 {
 		if err := relinkFiles(ctx, tx, providerID, lost, target, out); err != nil {

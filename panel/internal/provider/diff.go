@@ -129,9 +129,10 @@ func Compare(prev, cur []store.SnapshotEntry) *Diff {
 	return d
 }
 
-// shortList: the last playlist had less than half of the known channels or
-// library titles (store.ShortList). The next one decides whether they are gone.
-type shortList struct{ channels, library bool }
+// shortList is what the last playlist did not have when it had less than half
+// of the known channels or library titles (store.ShortList; nil: it had more).
+// What the next one does not have either is gone.
+type shortList struct{ channels, library map[int64]bool }
 
 // afterFetch records what a reload changed: the diff against the previous
 // snapshot, the new snapshot, and the channels whose entry disappeared.
@@ -163,7 +164,7 @@ func (s *Service) afterFetch(ctx context.Context, p *store.Provider, entries []s
 		urls[i] = e.URL
 	}
 	s.mu.Lock()
-	before := s.short[p.ID] // what the download before this one was too short for
+	before := s.short[p.ID] // what the download before this one did not have, if it was a short one
 	s.mu.Unlock()
 	gone, live, err := s.st.MarkMissingSources(ctx, p.ID, urls, before.channels)
 	if err != nil {
@@ -182,11 +183,11 @@ func (s *Service) afterFetch(ctx context.Context, p *store.Provider, entries []s
 	if lib, err := s.st.SyncProviderFiles(ctx, p.ID, entries, func(u string) string { return old[EntryKey(u)] }, before.library); err != nil {
 		s.log.Warn("log.provider_diff_failed", "provider", p.Name, "error", err.Error())
 	} else {
-		short := shortList{channels: live.Short(), library: lib.List.Short()}
+		short := shortList{channels: live.Missing, library: lib.List.Missing}
 		s.mu.Lock()
 		s.short[p.ID] = short
 		s.mu.Unlock()
-		if (short.channels && !before.channels) || (short.library && !before.library) {
+		if (short.channels != nil && before.channels == nil) || (short.library != nil && before.library == nil) {
 			s.log.Warn("log.provider_list_short", "provider", p.Name, "listed", strconv.Itoa(live.Listed+lib.List.Listed), "known", strconv.Itoa(live.Known+lib.List.Known))
 		}
 		if lib.Relinked > 0 {
