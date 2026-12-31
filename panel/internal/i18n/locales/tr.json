@@ -1147,6 +1147,7 @@
   "log.epg_import_failed": "{source} EPG içe aktarımı başarısız: {error}",
   "log.epg_imported": "EPG {source} içe aktarıldı: {channels} kanal, {programmes} program",
   "log.epg_times_refused": "EPG {source}: saat dilimi bilinmeyen {count} program alınmadı",
+  "log.guide_cache_failed": "Oynatıcılar için yayın akışı dosya olarak saklanamadı, her istekte yeniden hazırlanıyor: {error}",
   "log.epg_import_interrupted": "{source} EPG içe aktarımı panel durunca yarıda kesildi; bir saat içinde yeniden denenir",
   "log.epg_iptvos_unavailable": "IPTV OS EPG yanıt vermedi: {error}",
   "log.epg_pack_partial": "EPG {source}, {countries} olmadan içe aktarıldı: rehberleri indirilemedi",

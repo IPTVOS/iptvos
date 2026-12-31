@@ -1147,6 +1147,7 @@
   "log.epg_import_failed": "EPG import of {source} failed: {error}",
   "log.epg_imported": "EPG {source} imported: {channels} channels, {programmes} programmes",
   "log.epg_times_refused": "EPG {source}: {count} programmes left out, their time zone is not known",
+  "log.guide_cache_failed": "The guide for players could not be kept as a file and is made for each request: {error}",
   "log.epg_import_interrupted": "EPG import of {source} was cut off when the panel stopped; it is tried again within the hour",
   "log.epg_iptvos_unavailable": "IPTV OS EPG did not answer: {error}",
   "log.epg_pack_partial": "EPG {source} was imported without {countries}: their guides could not be downloaded",

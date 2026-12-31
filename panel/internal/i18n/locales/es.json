@@ -1147,6 +1147,7 @@
   "log.epg_import_failed": "La importación EPG de {source} falló: {error}",
   "log.epg_imported": "EPG {source} importada: {channels} canales, {programmes} programas",
   "log.epg_times_refused": "EPG {source}: {count} programas omitidos, su zona horaria no se conoce",
+  "log.guide_cache_failed": "La guía para los reproductores no se pudo guardar como archivo y se crea en cada petición: {error}",
   "log.epg_import_interrupted": "La importación EPG de {source} se interrumpió al detenerse el panel; se reintentará en menos de una hora",
   "log.epg_iptvos_unavailable": "IPTV OS EPG no respondió: {error}",
   "log.epg_pack_partial": "EPG {source} se importó sin {countries}: no se pudieron descargar sus guías",

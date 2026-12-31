@@ -35,6 +35,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/edge"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/statusclip"
@@ -43,16 +44,17 @@ import (
 )
 
 type Handler struct {
-	cfg  *config.Config
-	b    *i18n.Bundle
-	log  *i18n.Logger
-	auth *auth.Service
-	st   *store.Store // reads; the writes go to sink
-	sink edge.Sink
-	c    *cache.Cache
-	set  *settings.Service
-	vod  *catalog.Catalog // VOD libraries
-	play Guide            // EPG incl. generated 24/7 schedules
+	cfg    *config.Config
+	b      *i18n.Bundle
+	log    *i18n.Logger
+	auth   *auth.Service
+	st     *store.Store // reads; the writes go to sink
+	sink   edge.Sink
+	c      *cache.Cache
+	set    *settings.Service
+	vod    *catalog.Catalog // VOD libraries
+	play   Guide            // EPG incl. generated 24/7 schedules
+	guides *guideCache      // finished xmltv.php answers
 
 	notify alert.Notifier
 	links  *secure.PlayBox  // encrypted /play/ links
@@ -96,7 +98,7 @@ func (h *Handler) SetNotifier(n alert.Notifier) { h.notify = n }
 
 func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, st *store.Store, c *cache.Cache, set *settings.Service, v *catalog.Catalog, play Guide) *Handler {
 	pb, _ := secure.NewPlayBox(cfg.SecretKey) // nil without SECRET_KEY: playlists use stream tokens
-	return &Handler{sink: edge.Local{Store: st}, cfg: cfg, b: b, log: log, auth: a, st: st, c: c, set: set, vod: v, play: play, links: pb}
+	return &Handler{sink: edge.Local{Store: st}, cfg: cfg, b: b, log: log, auth: a, st: st, c: c, set: set, vod: v, play: play, links: pb, guides: newGuideCache(cfg.DataDir)}
 }
 
 // serverName and loc are the panel's name and timezone (Settings › General).
@@ -864,6 +866,8 @@ func adultFlag(b bool) string {
 // Guide returns EPG listings (imported guides and generated 24/7 schedules).
 type Guide interface {
 	Programmes(ctx context.Context, channelIDs []string, from, to time.Time, perChannel int) ([]store.EPGProgramme, error)
+	Listings(ctx context.Context, want []playout.Listing, channel func(i int) error, programme func(i int, p *store.EPGProgramme) error) error
+	Revision(ctx context.Context, keys []string) (string, error)
 }
 
 // expiresSoon reports whether the line expires within the notice period.

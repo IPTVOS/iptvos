@@ -1147,6 +1147,7 @@
   "log.epg_import_failed": "EPG-Import von {source} fehlgeschlagen: {error}",
   "log.epg_imported": "EPG {source} importiert: {channels} Kanäle, {programmes} Sendungen",
   "log.epg_times_refused": "EPG {source}: {count} Sendungen weggelassen, ihre Zeitzone ist unbekannt",
+  "log.guide_cache_failed": "Der Guide für Player konnte nicht als Datei abgelegt werden und wird für jede Anfrage neu erstellt: {error}",
   "log.epg_import_interrupted": "EPG-Import von {source} wurde abgebrochen, als das Panel stoppte; er wird innerhalb einer Stunde erneut versucht",
   "log.epg_iptvos_unavailable": "IPTV OS EPG hat nicht geantwortet: {error}",
   "log.epg_pack_partial": "EPG {source} wurde ohne {countries} importiert: ihre Guides konnten nicht geladen werden",
