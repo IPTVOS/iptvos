@@ -98,6 +98,7 @@ type providerFile struct {
 	title, original   string
 	year, season, num int
 	reused            bool // its URL is another title's by now
+	block             bool // and surely so: it must not play
 	wasReused         bool // that is recorded (source_reused)
 }
 
@@ -128,7 +129,8 @@ func (f *providerFile) likeness(e *ImportEntry, name string) likeness {
 //   - a file whose URL the playlist now gives to another film or episode is
 //     missing, too, and keeps the name it had: the new one is imported as a
 //     title of its own (reusedURLs). The old one no longer plays that link
-//     (source_reused), else it would show the other film.
+//     (source_reused), else it would show the other film – unless the names
+//     look more like a playlist that was renamed (blockReused).
 //   - a film that such a change had put into the library a second time is
 //     merged into the older title – only the same film, and only when the copy
 //     has no other source.
@@ -154,10 +156,14 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 	hosts := map[string]bool{}
 	for i := range entries {
 		e := &entries[i]
-		if e.Type != "vod" || cur[e.URL] != nil || !ValidSourceURL(e.URL) {
+		if cur[e.URL] != nil || !ValidSourceURL(e.URL) {
 			continue
 		}
+		// any entry: a group may be imported as films whatever its links look like
 		cur[e.URL] = e
+		if !mayBeTitle(e) {
+			continue // no film takes the link of a channel
+		}
 		if k := sourceKey(e.URL); k != "" {
 			byKey[k] = append(byKey[k], e)
 		}
@@ -196,6 +202,7 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 		}
 		return prevName(u)
 	})
+	blockReused(files, cur, byName)
 
 	var adopt, adoptHand, back, gone, reused, marked, unmarked []int64
 	var namedIDs []int64
@@ -218,7 +225,7 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 				adopt = append(adopt, f.id)
 			}
 			switch {
-			case f.reused && !f.wasReused:
+			case f.block && !f.wasReused:
 				marked = append(marked, f.id)
 			case !f.reused && f.wasReused:
 				unmarked = append(unmarked, f.id)
@@ -485,6 +492,66 @@ func reusedURLs(files []providerFile, cur map[string]*ImportEntry, byName map[st
 			}
 		}
 	}
+}
+
+// blockReused says which of the reused URLs must not play under the old title.
+// Names alone do not tell another film from the same one renamed: a provider
+// that translates its list would switch off half of the library. It is
+// another film when the years contradict or the old name is listed under
+// another URL; the others are taken for that only while they are few.
+func blockReused(files []providerFile, cur map[string]*ImportEntry, byName map[string][]*ImportEntry) {
+	var unclear []*providerFile
+	listed := 0
+	for i := range files {
+		f := &files[i]
+		e := cur[f.url]
+		if e == nil {
+			continue
+		}
+		listed++
+		if !f.reused {
+			continue
+		}
+		before := identityOf(f.name, f.episode > 0)
+		if before[0].year == 0 {
+			before = libraryIdentity(f.title, f.year, f.season, f.num)[:1]
+		}
+		if f.wasReused || len(byName[f.name]) > 0 || !yearsMeet(before, identityOf(e.Name, f.episode > 0)[:1]) {
+			f.block = true
+		} else {
+			unclear = append(unclear, f)
+		}
+	}
+	if len(unclear) <= min(max(3, listed/50), 20) {
+		for _, f := range unclear {
+			f.block = true
+		}
+	}
+}
+
+// mayBeTitle: a playlist entry that can be a film or an episode.
+func mayBeTitle(e *ImportEntry) bool {
+	if e.Type == "vod" {
+		return true
+	}
+	c := ContainerOf(e.URL)
+	return c != "" && c != "ts" && c != "m3u8"
+}
+
+// RecordSourceNames records the playlist's names of the files that have none
+// yet: those an import just made.
+func (s *Store) RecordSourceNames(ctx context.Context, entries []ImportEntry) error {
+	seen := make(map[string]bool, len(entries))
+	var urls, names []string
+	for i := range entries {
+		if e := &entries[i]; e.Name != "" && !seen[e.URL] {
+			seen[e.URL] = true
+			urls, names = append(urls, e.URL), append(names, e.Name)
+		}
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE vod_files f SET source_name = x.n FROM unnest($1::text[], $2::text[]) AS x(u, n)
+		WHERE f.source_url = x.u AND f.source_name = '' AND f.playlist_url = '' AND f.root_id IS NULL`, urls, names)
+	return mapErr(err)
 }
 
 // relink is the new entry of a file.

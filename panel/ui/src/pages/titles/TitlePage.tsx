@@ -136,7 +136,7 @@ function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove }
         {!f.reused && <Button size="icon-sm" variant="ghost" icon={<Play />} aria-label={t('admin.tp_play')} title={t('admin.tp_play')} onClick={onPlay} />}
         {canWrite && !own && <Menu label={t('admin.actions')} items={[
           { label: t('admin.tt_edit_link'), icon: <Pencil />, onSelect: onEdit },
-          ...(f.reused ? [{ label: t('admin.tt_same_title'), icon: <Check />, onSelect: onSame }] : []),
+          ...(f.reused || f.missing_since ? [{ label: t('admin.tt_same_title'), icon: <Check />, onSelect: onSame }] : []),
           ...(f.by_hand ? [{ label: t('admin.tt_playlist_link'), icon: <Undo2 />, onSelect: onPlaylistLink }] : []),
           ...(last ? [] : ['separator' as const, { label: t('admin.tt_remove_link'), icon: <Trash2 />, danger: true, onSelect: onRemove }]),
         ]} />}

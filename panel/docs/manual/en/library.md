@@ -438,7 +438,9 @@ with it:
   adds the new movie as a title of its own. Edit the old title's link or delete
   it. If the provider only gave the movie another name, choose **It is the same
   title** in the menu of the link; it plays again. Other quality or language tags
-  in the name ("4K", "DE -") change nothing.
+  in the name ("4K", "DE -") change nothing. If many names change at once and
+  nothing else speaks for other movies, the panel takes it for a renamed playlist:
+  the titles are only **No longer listed** and go on playing.
 - **No longer in the playlist**: the title is marked **No longer listed** and may
   stop playing. Nothing is deleted. The mark goes away when the provider lists
   it again. The tab **No longer listed** shows all of them, e.g. to delete them.

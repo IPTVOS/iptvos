@@ -462,7 +462,9 @@ damit:
   an. Bearbeite den Link des alten Titels oder lösche ihn. Hat der Provider dem
   Film nur einen anderen Namen gegeben, wähle im Menü des Links **Es ist derselbe
   Titel**; er spielt dann wieder. Andere Qualitäts- oder Sprachkürzel im Namen
-  („4K“, „DE -“) ändern nichts.
+  („4K“, „DE -“) ändern nichts. Ändern sich viele Namen auf einmal und spricht
+  sonst nichts für andere Filme, hält das Panel die Playlist für umbenannt: Die
+  Titel sind dann nur **Nicht mehr gelistet** und spielen weiter.
 - **Nicht mehr in der Playlist**: Der Titel trägt **Nicht mehr gelistet** und
   spielt womöglich bald nicht mehr. Gelöscht wird nichts. Die Markierung
   verschwindet, wenn der Provider ihn wieder führt. Der Reiter **Nicht mehr

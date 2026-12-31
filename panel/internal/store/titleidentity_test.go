@@ -21,6 +21,11 @@ func TestIdentity(t *testing.T) {
 		{"Quiet.Valley.2018.1080p.WEB-DL.x264", "Quiet Valley (2018)", false, sameTitle},
 		{"North Pier S01 E02", "4K-DE - North Pier (2019) S01E02", true, sameTitle},
 		{"North Pier S01 E02", "TR ▎ North Pier FHD 1x02", true, sameTitle},
+		// a rating at the end
+		{"Quiet Valley (2018) 7.4", "Quiet Valley (2018) 7.5", false, sameTitle},
+		{"Quiet Valley (2018) ⭐ 7.4", "Quiet Valley (2018)", false, sameTitle},
+		{"Quiet Valley [IMDb 7.4]", "Quiet Valley [7,5/10]", false, sameTitle},
+		{"Quiet Valley 2.0", "Quiet Valley 3.0", false, otherTitle},
 		// numbers as titles, years one apart
 		{"1917", "1917 (2019)", false, sameTitle},
 		{"DE - 1917", "1917 2019", false, sameTitle},

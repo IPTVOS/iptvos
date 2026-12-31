@@ -135,3 +135,66 @@ func TestReusedLinkComesBack(t *testing.T) {
 	r.reload()
 	r.want("back", r.q(state), "false false")
 }
+
+const linkStates = `SELECT count(*) || ' reused ' || count(*) FILTER (WHERE source_reused) || ' missing ' || count(source_missing_at) FROM vod_files WHERE source_url LIKE '%' || $1 || '%'`
+
+// A name typed in the review of the import is not the playlist's: an
+// unchanged playlist changes nothing.
+func TestEditedNameIsNoOtherFilm(t *testing.T) {
+	r := newVODRig(t)
+	films := "DE | Films $T"
+	r.list(films+" ; Quiet Valley (2018) ; http://one.example/movie/u/p/$T1.mkv", films+" ; Harbour Lights (2020) ; http://one.example/movie/u/p/$T2.mkv")
+	r.reload()
+	r.importAll(map[string]any{"entries": []map[string]any{{"i": 0, "url": "http://one.example/movie/u/p/" + r.tag + "1.mkv", "name": "Stilles Tal (2018)"}}}, films)
+	r.want("the operator's title, the playlist's name", r.q(`SELECT i.title || ' < ' || f.source_name FROM vod_files f JOIN vod_items i ON i.id = f.item_id WHERE f.source_url LIKE '%' || $1 || '%' ORDER BY f.source_url`),
+		"Stilles Tal < Quiet Valley (2018)\nHarbour Lights < Harbour Lights (2020)")
+	r.reload()
+	r.want("nothing changed", r.q(linkStates), "2 reused 0 missing 0")
+}
+
+// A provider that translates part of its list does not switch the films off.
+func TestTranslatedListPlaysOn(t *testing.T) {
+	for _, renamed := range []int{2, 24, 33} {
+		r := newVODRig(t)
+		films := "DE | Films $T"
+		names := func(n int) (l []string) {
+			for i := 1; i <= 40; i++ {
+				name := "Alpha Story " + words40[i-1]
+				if i <= n {
+					name = "Erzählung " + words40[40-i] + " Ende"
+				}
+				l = append(l, films+" ; "+name+" (2018) ; http://one.example/movie/u/p/$T"+strconv.Itoa(100+i)+".mkv")
+			}
+			return l
+		}
+		r.list(names(0)...)
+		r.reload()
+		r.importAll(nil, films)
+		r.list(names(renamed)...)
+		for range 3 {
+			r.reload()
+			off := 0
+			if renamed == 2 { // a few: other films
+				off = 2
+			}
+			if got := r.q(linkStates); !strings.HasPrefix(got, "40 reused "+strconv.Itoa(off)+" ") {
+				t.Errorf("%d of 40 renamed: %s", renamed, got)
+			}
+		}
+	}
+}
+
+var words40 = strings.Fields(`amber birch cedar delta ember fjord grove heath inlet jetty knoll larch maple north ocean pearl quartz river slate thorn
+	umber vale willow xenon yarrow zephyr acorn basalt cobalt dune estuary fern gale harbor island juniper kelp lagoon meadow nettle`)
+
+// Films of a group whose links do not look like films are listed all the same.
+func TestPlainLinksStayListed(t *testing.T) {
+	r := newVODRig(t)
+	r.list("Films $T ; Quiet Valley (2018) ; http://one.example/films/$T1.mp4", "Films $T ; Harbour Lights (2020) ; http://one.example/films/$T2.mkv", "Films $T ; Winter Ferry (2020) ; http://one.example/films/$T3")
+	r.reload()
+	r.importAll(map[string]any{"type": "live", "target_type": "vod"}, "Films $T")
+	for range 3 {
+		r.reload()
+	}
+	r.want("all listed", r.q(linkStates), "3 reused 0 missing 0")
+}

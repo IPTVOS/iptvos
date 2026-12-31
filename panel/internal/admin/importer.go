@@ -1323,6 +1323,10 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 			h.c.FlushAccessCache(ctx)
 		}
 	}
+	// the names the playlist has for the new titles, not those typed in the review
+	if err := h.st.RecordSourceNames(context.WithoutCancel(ctx), entries); err != nil {
+		h.log.Warn("log.request_failed", "method", r.Method, "path", r.URL.Path, "error", err.Error()) // learned at the next download
+	}
 	if prov != nil {
 		h.rememberMapping(r, prov.ID, in.Mapping)
 	}

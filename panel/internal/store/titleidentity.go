@@ -35,7 +35,7 @@ const (
 // the title ("Blade Runner 2049"): such a name has two readings.
 func identityOf(name string, episode bool) []entryIdentity {
 	name = norm.NFKC.String(name) // "ᴴᴰ" is HD, every space a space
-	s := idTag.ReplaceAllString(name, " ")
+	s := rating.ReplaceAllString(idTag.ReplaceAllString(name, " "), "$1")
 	s = bracketed.ReplaceAllStringFunc(s, func(g string) string {
 		if g[0] == '(' {
 			return g // a year, or a tag at the end (stripTags)
@@ -169,7 +169,9 @@ var (
 	bracketed = regexp.MustCompile(`\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}`)
 	parenYear = regexp.MustCompile(`\(\s*((?:19|20)\d{2})\s*\)`)
 	bareYear  = regexp.MustCompile(`^(?:19|20)\d{2}$`)
-	roman     = regexp.MustCompile(`^(?:[ivx]+)$`)
+	// at the end: "(2018) 7.4", "★ 7.4", "[7.4/10]", "IMDb 7.4"
+	rating = regexp.MustCompile(`(?i)(?:(\((?:19|20)\d{2}\))[\s|–-]+|\s*[★⭐]\x{FE0F}?\s*|\s+imdb[:\s]*)\d{1,2}[.,]\d(?:\s*/\s*10)?\s*(?:[★⭐]\x{FE0F}?)?\s*$|\s*[\[(]\s*(?:imdb[:\s]*|[★⭐]\x{FE0F}?\s*)?\d{1,2}[.,]\d(?:\s*/\s*10)?\s*[\])]\s*$`)
+	roman  = regexp.MustCompile(`^(?:[ivx]+)$`)
 
 	// at the front: "|TR| ", "(DE) ", "4K-DE - ", "TR ▎ ", "DE: "
 	frontBox = regexp.MustCompile(`^\s*(?:[|▎┃│]\s*([^|▎┃│()]+?)\s*[|▎┃│]|\(([^()]*)\))\s*`)
