@@ -86,17 +86,18 @@ type Service struct {
 	box     Sealer
 	dir     string
 	src     Source
-	loc     *time.Location
+	loc     func() *time.Location // the panel's time zone now
 	log     Logger
 	now     func() time.Time
 	mu      sync.Mutex
 	running bool
+	tried   time.Time // the last automatic backup's start (Run only)
 }
 
 // New: dir is where the backups are kept (DATA_DIR/backups); src what they hold.
-func New(st Store, box Sealer, dir string, src Source, loc *time.Location, log Logger) *Service {
+func New(st Store, box Sealer, dir string, src Source, loc func() *time.Location, log Logger) *Service {
 	if loc == nil {
-		loc = time.UTC
+		loc = func() *time.Location { return time.UTC }
 	}
 	return &Service{st: st, box: box, dir: dir, src: src, loc: loc, log: log, now: time.Now}
 }
@@ -178,6 +179,19 @@ func (s *Service) Last(ctx context.Context) *Result {
 		return nil
 	}
 	return &r
+}
+
+// Problem is why the last backup failed, while automatic backups are on
+// ("" = it did not): the panel's health reports it until a backup works.
+func (s *Service) Problem(ctx context.Context) string {
+	if v, err := s.Settings(ctx); err != nil || v.Schedule == "off" {
+		return ""
+	}
+	r := s.Last(ctx)
+	if r == nil || r.OK {
+		return ""
+	}
+	return r.Error
 }
 
 // Running tells whether a backup is being made.
@@ -307,17 +321,22 @@ func (s *Service) passphrase(v Settings) ([]byte, error) {
 
 // Make makes a backup now and waits for it (the background job's body).
 func (s *Service) make(ctx context.Context, name string, pass []byte, auto bool, keep int) {
-	res := Result{At: s.now().UTC(), Auto: auto, Name: name}
 	err := s.write(ctx, name, pass)
-	if err != nil {
-		res.Error = err.Error()
-		s.log.Error("log.backup_failed", "error", err.Error())
-	} else {
-		res.OK = true
+	if err == nil {
 		s.log.Info("log.backup_made", "name", name)
 		if auto {
 			s.prune(keep)
 		}
+	}
+	s.note(ctx, name, auto, err)
+}
+
+// note keeps how a backup went (Last).
+func (s *Service) note(ctx context.Context, name string, auto bool, err error) {
+	res := Result{At: s.now().UTC(), OK: err == nil, Auto: auto, Name: name}
+	if err != nil {
+		res.Error = err.Error()
+		s.log.Error("log.backup_failed", "error", err.Error())
 	}
 	b, _ := json.Marshal(res)
 	if err := s.st.SetSetting(context.WithoutCancel(ctx), resultKey, string(b)); err != nil {
@@ -401,23 +420,38 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		v, err := s.Settings(ctx)
-		if err != nil || v.Schedule == "off" {
-			continue
-		}
-		var lastAuto time.Time
-		if files, err := s.List(); err == nil {
-			for _, f := range files {
-				if f.Auto {
-					lastAuto = f.Created
-					break
-				}
+		s.auto(ctx)
+	}
+}
+
+// retryAfter: a failed automatic backup is tried again within its hour.
+const retryAfter = 15 * time.Minute
+
+// auto starts the automatic backup when it is due.
+func (s *Service) auto(ctx context.Context) {
+	v, err := s.Settings(ctx)
+	if err != nil || v.Schedule == "off" {
+		return
+	}
+	var lastAuto time.Time
+	if files, err := s.List(); err == nil {
+		for _, f := range files {
+			if f.Auto {
+				lastAuto = f.Created
+				break
 			}
 		}
-		if due(v, s.now().In(s.loc), lastAuto) {
-			if err := s.Start(ctx, true); err != nil && !errors.Is(err, ErrBusy) {
-				s.log.Error("log.backup_failed", "error", err.Error())
-			}
-		}
+	}
+	now := s.now()
+	if !due(v, now.In(s.loc()), lastAuto) || now.Sub(s.tried) < retryAfter {
+		return
+	}
+	err = s.Start(ctx, true)
+	if errors.Is(err, ErrBusy) {
+		return
+	}
+	s.tried = now
+	if err != nil { // it did not even start (the passphrase cannot be read)
+		s.note(ctx, "", true, err)
 	}
 }

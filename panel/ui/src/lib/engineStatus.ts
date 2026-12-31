@@ -93,7 +93,7 @@ export function listStatus(st?: EngineChannelView): 'online' | 'starting' | 'dow
 }
 
 /** The panel's own checks next to the stream servers' dashboard: the panel host's load and disks, EPG and providers. */
-const KEEP = new Set(['admin.issue_cpu', 'admin.issue_mem', 'admin.issue_disk', 'admin.issue_epg', 'admin.issue_provider', 'admin.issue_provider_full']);
+const KEEP = new Set(['admin.issue_cpu', 'admin.issue_backup', 'admin.issue_mem', 'admin.issue_disk', 'admin.issue_epg', 'admin.issue_provider', 'admin.issue_provider_full']);
 
 export function keptIssues<T extends { key: string; level: string }>(issues: T[]): T[] {
   return issues.filter((i) => i.level !== 'info' && KEEP.has(i.key));

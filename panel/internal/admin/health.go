@@ -152,6 +152,11 @@ func (h *Handler) healthReport(ctx context.Context) ([]serverHealth, []healthIss
 	servers = append(servers, main)
 
 	// Services without a server of their own.
+	if h.backups != nil {
+		if e := h.backups.Problem(ctx); e != "" {
+			global = append(global, healthIssue{Level: "warning", Key: "admin.issue_backup", Link: "/backups", Args: map[string]string{"error": e}})
+		}
+	}
 	if srcs, err := h.st.ListEPGSources(ctx); err == nil {
 		for _, src := range srcs {
 			if src.Enabled && src.LastError != "" {

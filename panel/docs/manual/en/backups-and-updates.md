@@ -83,6 +83,12 @@ In the same card:
 Click **Save**. Backups you made with **Back up now** are not counted and stay
 until you delete them.
 
+The time zone is the one under **Settings › General**. When an automatic backup
+fails, the panel tries again after 15 minutes as long as the hour lasts. While
+the last backup is a failed one, the **Dashboard** shows it with the reason, and
+the channels under **Settings › Notifications** that get server problems are
+told, also when it works again.
+
 ### 2.4 Back up now, download, delete
 
 **Back up now** (top right) makes a backup at once.

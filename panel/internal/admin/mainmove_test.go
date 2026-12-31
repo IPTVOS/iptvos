@@ -62,7 +62,7 @@ func TestMoveMainAPI(t *testing.T) {
 	}
 	st := &memSettings{m: map[string]string{}}
 	data := t.TempDir()
-	bk := backup.New(st, box, data+"/backups", backup.Source{DatabaseURL: "postgres://nobody@127.0.0.1:1/none"}, time.UTC, log)
+	bk := backup.New(st, box, data+"/backups", backup.Source{DatabaseURL: "postgres://nobody@127.0.0.1:1/none"}, nil, log)
 	pass := "a long backup passphrase"
 	if _, err := bk.SetSettings(context.Background(), backup.Update{Passphrase: &pass}); err != nil {
 		t.Fatal(err)

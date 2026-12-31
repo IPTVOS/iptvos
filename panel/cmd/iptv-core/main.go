@@ -347,10 +347,9 @@ func run() error {
 	workers.Go("epg", guide.Run)
 	adm.SetHostOps(hostops.New(cfg.DataDir)) // the update itself: a job for the host (deploy/panel/iptvos)
 	// The panel's own backups (Maintenance › Backups): kept on this server, encrypted with the owner's passphrase.
-	loc, _ := time.LoadLocation(cfg.Timezone)
 	backups := backup.New(st, box, filepath.Join(cfg.DataDir, "backups"), backup.Source{
 		DatabaseURL: cfg.DatabaseURL, PgBinDir: os.Getenv("PG_BIN_DIR"), Settings: backupSettings(), DataDir: cfg.DataDir, Version: version,
-	}, loc, log)
+	}, tz, log)
 	adm.SetBackups(backups)
 	workers.Go("backups", backups.Run)
 	workers.Go("restart scheduler", adm.RunRestartScheduler) // scheduled automatic restarts of channels

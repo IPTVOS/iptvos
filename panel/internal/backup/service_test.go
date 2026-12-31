@@ -32,7 +32,7 @@ func (plainBox) Open(s string) (string, error) {
 
 func newTestService(t *testing.T) (*Service, memStore) {
 	st := memStore{}
-	return New(st, plainBox{}, t.TempDir(), Source{}, time.UTC, nopLog{}), st
+	return New(st, plainBox{}, t.TempDir(), Source{}, nil, nopLog{}), st
 }
 
 type nopLog struct{}
@@ -126,5 +126,54 @@ func TestListPruneNames(t *testing.T) {
 		if _, err := s.Open(bad); !os.IsNotExist(err) {
 			t.Errorf("open %q: %v", bad, err)
 		}
+	}
+}
+
+// The hour is the panel's time zone, also after it was changed; a backup
+// that fails is a problem until one works, and is not tried every minute.
+func TestAutomaticBackup(t *testing.T) {
+	st, ctx := memStore{}, context.Background()
+	zone := time.UTC
+	s := New(st, plainBox{}, t.TempDir(), Source{DatabaseURL: "postgres://nobody@127.0.0.1:1/none", PgBinDir: "/nonexistent"},
+		func() *time.Location { return zone }, nopLog{})
+	now := time.Date(2026, 6, 1, 1, 5, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	if _, err := s.SetSettings(ctx, Update{Passphrase: ptr("twelve chars"), Schedule: ptr("daily"), Hour: ptr(3)}); err != nil {
+		t.Fatal(err)
+	}
+	tick := func() *Result {
+		t.Helper()
+		delete(st, resultKey)
+		s.auto(ctx)
+		for i := 0; s.Running(); i++ {
+			if i > 500 {
+				t.Fatal("still running")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return s.Last(ctx)
+	}
+	if r := tick(); r != nil {
+		t.Fatalf("01:05 is not 3 o'clock: %+v", r)
+	}
+	zone = time.FixedZone("two hours ahead", 2*3600)
+	r := tick()
+	if r == nil || r.OK || !r.Auto || s.Problem(ctx) == "" {
+		t.Fatalf("3 o'clock in the panel's new time zone: %+v, problem %q", r, s.Problem(ctx))
+	}
+	if now = now.Add(time.Minute); tick() != nil {
+		t.Fatal("tried again after a minute")
+	}
+	if now = now.Add(15 * time.Minute); tick() == nil {
+		t.Fatal("not tried again within its hour")
+	}
+	s.note(ctx, "x", false, nil)
+	if p := s.Problem(ctx); p != "" {
+		t.Fatalf("after a backup that worked: %q", p)
+	}
+	// a passphrase that cannot be read any more: no backup starts at all
+	st[settingsKey] = strings.ReplaceAll(st[settingsKey], "sealed:", "other:")
+	if now = now.Add(20 * time.Minute); tick() == nil || s.Problem(ctx) == "" {
+		t.Fatal("an automatic backup that cannot start is not reported")
 	}
 }

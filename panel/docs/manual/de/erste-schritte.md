@@ -261,6 +261,10 @@ Die Reihenfolge ist wichtig, weil jeder Schritt auf dem vorigen aufbaut:
 | 5 | **Paket** | **Kunden & Verkauf › Pakete** | Was eine Line bekommt: Bouquets, Laufzeit, Verbindungen. |
 | 6 | **Erste Line** | **Kunden & Verkauf › Lines** | Für den Anfang genügt eine Test-Line. |
 | 7 | **Testwiedergabe** | Ein beliebiger Player | Öffne die Line und spiele einen Sender ab. Der Schritt hakt sich wenige Minuten nach dem ersten Abspielen selbst ab. |
+| 8 | **Domain** (Owner) | **Einstellungen › Domains** | Kunden und Reseller melden sich unter einem Namen an statt an einer IP-Adresse. |
+| 9 | **E-Mail** (Owner) | **Einstellungen › E-Mail** | Passwort-Zurücksetzung, Einladungen und Bestellbestätigungen brauchen ihn. |
+| 10 | **Dein eigenes Konto** | **Mein Konto** | Zwei-Faktor-Authentifizierung oder ein Passkey für das Konto, mit dem du angemeldet bist. |
+| 11 | **Backups** (Owner) | **Wartung › Backups** | Automatische Backups. Sie bleiben auf diesem Server, lade also ab und zu eines herunter. |
 
 > **Kategorie oder Bouquet?** Eine Kategorie ordnet die Kanäle für den
 > Zuschauer: Sie ist der Ordner im Player. Ein Bouquet bestimmt, was eine Line

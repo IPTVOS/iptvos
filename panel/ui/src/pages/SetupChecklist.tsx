@@ -9,11 +9,12 @@ import { Button, buttonClass, cn } from '../components/ui';
 
 // The setup checklist on the dashboard: the steps from a new panel to the
 // first stream – categories, bouquets, provider, streams, package, line,
-// test play – ticked off from what the panel has (GET /api/admin/setup).
+// test play – and what it needs before customers come: domain, e-mail,
+// two-factor, backups. Ticked off from what the panel has (GET /api/admin/setup).
 // The owner and the admins see it until every step is done or they hide it
 // (kept in the browser).
 
-interface Setup { categories: number; bouquets: number; providers: number; channels: number; packages: number; lines: number; played: boolean }
+interface Setup { categories: number; bouquets: number; providers: number; channels: number; packages: number; lines: number; played: boolean; domain: boolean; mail: boolean; two_factor: boolean; backup: boolean }
 
 const HIDE_KEY = 'iptvos.setup.hidden';
 
@@ -22,6 +23,7 @@ export function SetupChecklist({ className }: { className?: string }) {
   const { admin } = useAuth();
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } });
   const may = !!admin && (admin.role === 'owner' || admin.role === 'admin');
+  const owner = admin?.role === 'owner'; // domains, e-mail and backups are the owner's pages
   const q = useQuery({ queryKey: ['setup'], enabled: may && !hidden, refetchInterval: 60_000, queryFn: () => api<Setup>('GET', '/api/admin/setup') });
   const d = q.data;
   if (!may || hidden || !d) return null;
@@ -34,6 +36,12 @@ export function SetupChecklist({ className }: { className?: string }) {
     { k: 'package', done: d.packages > 0, to: '/packages' },
     { k: 'line', done: d.lines > 0, to: '/lines/new' },
     { k: 'play', done: d.played, to: '/lines' },
+    ...(owner ? [
+      { k: 'domain', done: d.domain, to: '/settings#domains' },
+      { k: 'mail', done: d.mail, to: '/settings#mail' },
+    ] : []),
+    { k: 'two_factor', done: d.two_factor, to: '/account' },
+    ...(owner ? [{ k: 'backup', done: d.backup, to: '/backups' }] : []),
   ];
   const done = steps.filter((s) => s.done).length;
   if (done === steps.length) return null;
