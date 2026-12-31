@@ -1136,20 +1136,34 @@ func (s *Store) LibrariesForUser(ctx context.Context, userID int64) ([]Library, 
 	return out, rows.Err()
 }
 
-// PlayFile picks the best file of a movie (or episode) on an enabled node.
+// SourceRequest is how a source is asked for: the user agent (its own, else
+// its provider's), the referer and more request headers ("" / nil = none).
+type SourceRequest struct {
+	UserAgent string
+	Referer   string
+	Headers   map[string]string
+}
+
+// PlayFile is the file a movie (or episode) plays from (BestFile).
 type PlayFile struct {
-	RelPath    string
-	Root       string
-	Container  string
-	NodeID     int
-	PublicURL  string
-	SecretEnc  string
-	LibraryID  int
-	Media      []byte // mediainfo.Info JSON, nil = not probed yet
-	DurationMS int64
-	SourceURL  string // a remote title: the URL itself, no server (NodeID 0)
-	RemoteMode string // a remote title: direct | relay | servers (its library's)
-	ServerIDs  []int  // a remote title in servers mode: the load balancers it plays through (none: the main server)
+	FileID        int64
+	ItemID        int64
+	EpisodeID     int64 // 0 = a film
+	ProviderID    int64 // 0 = none known
+	RelPath       string
+	Root          string
+	Container     string
+	NodeID        int
+	PublicURL     string
+	SecretEnc     string
+	LibraryID     int
+	Media         []byte // mediainfo.Info JSON, nil = not probed yet
+	DurationMS    int64
+	SourceURL     string // a remote title: the URL itself, no server (NodeID 0)
+	RemoteMode    string // a remote title: direct | relay | servers (its library's)
+	ServerIDs     []int  // the stream servers a remote title plays through (none or 0: the main server)
+	SourceRequest        // how SourceURL is asked for
+	Missing       bool   // its provider's playlist no longer lists it (and there is no other source)
 }
 
 // PlayNode is a load balancer that can pass a remote title on (remote_mode servers).
@@ -1187,16 +1201,24 @@ func (s *Store) RemoteServers(ctx context.Context, ids []int, only int) ([]PlayN
 	return out, rows.Err()
 }
 
+// BestFile picks the source a movie (or episode) plays from: one its
+// provider still lists before a missing one, then the better picture, then
+// the newest – the URL a later import brought before the one it replaced.
 func (s *Store) BestFile(ctx context.Context, itemID, episodeID int64) (*PlayFile, error) {
 	// a remote title (migration 0124), a file on the stream servers (engine://):
 	// its URL. Files in folders of the 1.x servers (root_id) have no server
 	// any more (#61) and are left out.
 	var p PlayFile
 	var servers []int32
-	err := s.pool.QueryRow(ctx, `SELECT f.source_url, f.container, i.library_id, f.duration_ms, l.remote_mode, f.server_ids
+	err := s.pool.QueryRow(ctx, `SELECT f.id, f.item_id, COALESCE(f.episode_id, 0), COALESCE(f.provider_id, 0),
+			f.source_url, f.container, i.library_id, f.duration_ms, f.media, l.remote_mode, f.server_ids,
+			COALESCE(NULLIF(f.source_user_agent, ''), p.user_agent, ''), f.source_referer, f.source_headers, f.source_missing_at IS NOT NULL
 		FROM vod_files f JOIN vod_items i ON i.id = f.item_id JOIN vod_libraries l ON l.id = i.library_id
+		LEFT JOIN providers p ON p.id = f.provider_id
 		WHERE f.root_id IS NULL AND (($1 > 0 AND f.item_id = $1) OR ($2 > 0 AND f.episode_id = $2))
-		ORDER BY f.resolution DESC, f.id LIMIT 1`, itemID, episodeID).Scan(&p.SourceURL, &p.Container, &p.LibraryID, &p.DurationMS, &p.RemoteMode, &servers)
+		ORDER BY f.source_missing_at IS NOT NULL, f.resolution DESC, COALESCE(f.source_at, f.added_at) DESC, f.id DESC LIMIT 1`, itemID, episodeID).
+		Scan(&p.FileID, &p.ItemID, &p.EpisodeID, &p.ProviderID, &p.SourceURL, &p.Container, &p.LibraryID, &p.DurationMS, &p.Media, &p.RemoteMode, &servers,
+			&p.UserAgent, &p.Referer, &p.Headers, &p.Missing)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -1204,6 +1226,20 @@ func (s *Store) BestFile(ctx context.Context, itemID, episodeID int64) (*PlayFil
 		p.ServerIDs = append(p.ServerIDs, int(id))
 	}
 	return &p, nil
+}
+
+// SourceRequestOf is how a stream's main source is asked for: its own user
+// agent, else its provider's, its referer and headers.
+func (s *Store) SourceRequestOf(ctx context.Context, st *Stream) (SourceRequest, error) {
+	r := SourceRequest{UserAgent: st.SourceUserAgent, Referer: st.SourceReferer, Headers: st.SourceHeaders}
+	if r.UserAgent != "" || st.ProviderID == nil {
+		return r, nil
+	}
+	err := s.pool.QueryRow(ctx, `SELECT user_agent FROM providers WHERE id = $1`, *st.ProviderID).Scan(&r.UserAgent)
+	if errors.Is(err, pgx.ErrNoRows) { // deleted meanwhile
+		err = nil
+	}
+	return r, err
 }
 
 // EpisodeLibrary returns the library of an episode (for access checks).
