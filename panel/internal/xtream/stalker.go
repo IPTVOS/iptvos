@@ -59,6 +59,7 @@ import (
 const (
 	stalkerPending  = 10 * time.Minute // a token between handshake and sign-in
 	stalkerPageSize = 14               // channels per page of get_ordered_list (the Ministra default)
+	stalkerGuideMax = 20000            // about how many programmes get_epg_info answers
 	stalkerFavTTL   = 400 * 24 * time.Hour
 	stalkerText     = "generated in: 0s; query counter: 0; cache hits: 0; cache miss: 0; php errors: 0; sql errors: 0;"
 )
@@ -692,14 +693,17 @@ func (h *Handler) stalkerITV(w http.ResponseWriter, r *http.Request, s *stalkerS
 		stalkerJSON(w, stalkerLink(id, cmd)) // not ours: as it came
 	case "get_epg_info":
 		hours, _ := strconv.Atoi(r.Form.Get("period"))
-		if hours <= 0 || hours > 24 {
+		if hours <= 0 {
 			hours = 3
 		}
+		hours = min(hours, 24)
 		now := time.Now()
 		byKey := map[string][]*store.Stream{}
 		var ids []string
+		channels := 0
 		for _, p := range placed {
 			if k := p.s.EPGKey(); k != "" {
+				channels++
 				if _, seen := byKey[k]; !seen {
 					ids = append(ids, k)
 				}
@@ -708,7 +712,8 @@ func (h *Handler) stalkerITV(w http.ResponseWriter, r *http.Request, s *stalkerS
 		}
 		data := map[string][]map[string]any{}
 		if len(ids) > 0 {
-			progs, err := h.play.Programmes(ctx, ids, now, now.Add(time.Duration(hours)*time.Hour), 2)
+			// the whole period; a line of thousands of channels gets the next few of each
+			progs, err := h.play.Programmes(ctx, ids, now, now.Add(time.Duration(hours)*time.Hour), max(2, stalkerGuideMax/channels))
 			if err == nil {
 				for _, pr := range progs {
 					for _, st := range byKey[pr.ChannelID] {
@@ -787,7 +792,7 @@ func (h *Handler) stalkerEPG(w http.ResponseWriter, r *http.Request, s *stalkerS
 			day = d
 		}
 		from := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, h.loc())
-		progs, _ := h.stalkerProgs(r, s.u, r.Form.Get("ch_id"), from, from.Add(24*time.Hour), 0)
+		progs, _ := h.stalkerProgs(r, s.u, r.Form.Get("ch_id"), from, from.AddDate(0, 0, 1), 0)
 		page := stalkerPage(progs, 1, 0)
 		for i, p := range progs {
 			if st, _ := p["start_timestamp"].(int64); st <= now.Unix() {

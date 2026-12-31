@@ -350,6 +350,48 @@ func TestShortEPGLimit(t *testing.T) {
 	}
 }
 
+// A portal app that asks for a day of guide gets that day, not the two next
+// programmes a box shows while zapping.
+func TestPortalGuidePeriod(t *testing.T) {
+	p := newPlayerPanel(t)
+	id := p.channel("period", 0, false)
+	p.hours("period-"+p.tag, time.Now(), 0, 60)
+	call := p.portal(p.line("mag", "", id))
+	for ask, want := range map[string]int{"": 4, "&period=3": 4, "&period=12": 13, "&period=24": 25, "&period=48": 25} {
+		var js struct {
+			Data map[string][]any `json:"data"`
+		}
+		call("type=itv&action=get_epg_info"+ask, &js)
+		if n := len(js.Data[strconv.FormatInt(id, 10)]); n != want && !(n == want-1) { // on the hour the running one and the last share it
+			t.Errorf("%q: %d programmes, want %d", ask, n, want)
+		}
+	}
+}
+
+// A day of the portal's guide is the calendar day, also when the clocks change.
+func TestPortalDayAcrossClockChange(t *testing.T) {
+	p := newPlayerPanel(t)
+	old := p.set.Get().Timezone
+	if _, err := p.set.Update(context.Background(), map[string]any{"timezone": "Europe/Berlin"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = p.set.Update(context.Background(), map[string]any{"timezone": old}) })
+	id := p.channel("day", 0, false)
+	for at := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC); at.Before(time.Date(2026, 10, 27, 0, 0, 0, 0, time.UTC)); at = at.Add(time.Hour) {
+		p.guide.progs = append(p.guide.progs, store.EPGProgramme{ChannelID: "day-" + p.tag, Start: at, Stop: at.Add(time.Hour), Title: "x"})
+	}
+	call := p.portal(p.line("mag", "", id))
+	var js struct {
+		Data []struct {
+			Time string `json:"time"`
+		} `json:"data"`
+	}
+	call(fmt.Sprintf("type=epg&action=get_simple_data_table&ch_id=%d&date=2026-10-25", id), &js)
+	if len(js.Data) != 25 || js.Data[24].Time != "2026-10-25 23:00:00" {
+		t.Errorf("%d programmes on a day of 25 hours: %+v", len(js.Data), js.Data)
+	}
+}
+
 // A line that may not watch gets the same clip for catch-up as for live.
 func TestCatchupRefusedWithClip(t *testing.T) {
 	p := newPlayerPanel(t)
