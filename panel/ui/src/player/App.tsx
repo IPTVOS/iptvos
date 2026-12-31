@@ -6,7 +6,7 @@ import { BrandMark } from '../components/BrandMark';
 import { useBrand, useBrandTitle } from '../lib/brand';
 import { Menu, cn, useToast } from '../components/ui';
 import { XC, currentSession, pullResume, saveAccount, setSession, type Account, type UserInfo } from './api';
-import { Login, signIn } from './Login';
+import { Login, Refused, signIn } from './Login';
 import { LiveView } from './LiveView';
 import { GuideView, type GuideIntent } from './GuideView';
 import { VodView, type ReportTarget } from './VodView';
@@ -28,7 +28,11 @@ export function PlayerApp() {
   useEffect(() => {
     const s = currentSession();
     if (!s) { setBooting(false); return; }
-    signIn(s).then((i) => { setAcc(s); setInfo(i); }, () => { setSession(null, false); setBootError(t('ui.session_expired')); }).finally(() => setBooting(false));
+    signIn(s).then((i) => { setAcc(s); setInfo(i); }, (e: unknown) => {
+      // only the panel's own no ends the remembered session, not an outage
+      if (e instanceof Refused) setSession(null, false);
+      setBootError(e instanceof Refused ? 'ui.session_expired' : 'error.panel_unreachable'); // the texts may not be here yet
+    }).finally(() => setBooting(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -42,7 +46,7 @@ export function PlayerApp() {
   const logout = () => { setSession(null, false); qc.clear(); setAcc(null); setInfo(null); };
 
   if (booting) return <div className="flex h-full items-center justify-center bg-bg"><span className="size-8 animate-spin rounded-full border-2 border-border border-t-primary" /></div>;
-  if (!acc || !info) return <Login onLogin={login} error={bootError} />;
+  if (!acc || !info) return <Login onLogin={login} error={bootError && t(bootError)} />;
   return <Shell acc={acc} info={info} onLogout={logout} />;
 }
 

@@ -6,9 +6,12 @@ import { Alert, Button, Field, Input, cn } from '../components/ui';
 import { XC, accountKey, forgetAccount, savedAccounts, type Account, type UserInfo } from './api';
 import { LanguageMenu } from '../components/LanguageMenu';
 
+/** The panel answered and does not let the line in (an outage is no answer). */
+export class Refused extends Error {}
+
 export async function signIn(acc: Account): Promise<UserInfo> {
   const r = await new XC(acc).login();
-  if (!r.user_info || r.user_info.auth !== 1) throw new Error(r.user_info?.message || 'invalid');
+  if (!r.user_info || r.user_info.auth !== 1) throw new Refused(r.user_info?.message);
   return { ...r.user_info, playlist_url_style: r.server_info?.playlist_url_style };
 }
 
@@ -21,7 +24,8 @@ export function Login({ onLogin, error: initialError }: { onLogin: (a: Account, 
   const [remember, setRemember] = useState(true);
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState(initialError ?? '');
+  const [failed, setError] = useState<string | null>(null);
+  const error = failed ?? initialError;
 
   const attempt = async (acc: Account, rem: boolean) => {
     setBusy(accountKey(acc));
@@ -30,8 +34,7 @@ export function Login({ onLogin, error: initialError }: { onLogin: (a: Account, 
       const info = await signIn(acc);
       onLogin(acc, info, rem);
     } catch (e) {
-      const msg = (e as Error).message;
-      setError(msg === 'invalid' || msg.startsWith('HTTP') ? t('ui.login_failed') : msg);
+      setError(e instanceof Refused ? e.message || t('ui.login_failed') : t('error.panel_unreachable'));
     } finally {
       setBusy(null);
     }
