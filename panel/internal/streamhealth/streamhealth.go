@@ -93,14 +93,19 @@ func (s *Service) markRunning(ctx context.Context) {
 // channel any more), like its incident; its next failure is a new one.
 const outageQuiet = 24 * time.Hour
 
-// endIdle closes the outages of channels that were stopped or disabled, and
-// the quiet ones.
+// endIdle closes the outages of channels that are not to run (stopped,
+// disabled, their providers disabled, deleted), and the quiet ones.
 func (s *Service) endIdle(ctx context.Context) {
 	if ids, err := s.st.EndIdleOutages(ctx); err == nil {
 		s.allClear(ctx, ids, "notify.stream_off", false)
 	}
 	if ids, err := s.st.EndQuietOutages(ctx, outageQuiet); err == nil {
 		s.allClear(ctx, ids, "notify.stream_off", true)
+	}
+	if gone, err := s.st.DeletedOutages(ctx); err == nil {
+		for id, name := range gone {
+			s.notifyClear(id, name, "notify.stream_off", false)
+		}
 	}
 }
 
@@ -138,9 +143,13 @@ func (s *Service) allClear(ctx context.Context, ids []int64, key string, quiet b
 		if st, err := s.st.StreamByID(ctx, id); err == nil {
 			name = st.Name
 		}
-		s.notify.Notify(notify.Event{Type: notify.TypeStream, Level: notify.LevelResolved, Key: key, Args: map[string]string{"stream": name},
-			Link: "/channels/" + strconv.FormatInt(id, 10), Incident: outageKey(id), Repeat: quiet})
+		s.notifyClear(id, name, key, quiet)
 	}
+}
+
+func (s *Service) notifyClear(id int64, name, key string, quiet bool) {
+	s.notify.Notify(notify.Event{Type: notify.TypeStream, Level: notify.LevelResolved, Key: key, Args: map[string]string{"stream": name},
+		Link: "/channels/" + strconv.FormatInt(id, 10), Incident: outageKey(id), Repeat: quiet})
 }
 
 func outageKey(id int64) string { return "stream:" + strconv.FormatInt(id, 10) }
@@ -184,7 +193,7 @@ func (s *Service) sourceFailed(ctx context.Context, id int64, source, n int, pla
 	if h.Status != "dead" {
 		return
 	}
-	if opened, err := s.st.OpenOutage(ctx, id); err == nil {
+	if down, opened, err := s.st.OpenOutage(ctx, id); err == nil && down {
 		s.notifyDown(ctx, id, !opened)
 	}
 }

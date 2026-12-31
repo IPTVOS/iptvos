@@ -102,7 +102,8 @@ Notifications**:
 A channel counts as down when all its sources rest after failing, or after three
 failures in a row without a picture in between. With the report off you get one
 alert for that and one all-clear when it plays again, when a check of its source
-works, or when you stop or disable it. A channel that plays on a backup or on
+works, or when it is not to run any more: you stop, disable or delete it, or
+disable the provider of all its sources. A channel that plays on a backup or on
 another server is not down. If nobody watches the channel any more, its outage
 closes after 24 hours without a message.
 

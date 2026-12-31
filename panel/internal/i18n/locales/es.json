@@ -5453,7 +5453,7 @@
   "admin.passkeys_off_desc": "Inicie sesión con Touch ID, Face ID o una llave de seguridad – una por dispositivo.",
   "admin.passkeys_manage": "Gestionar",
   "notify.stream_back": "El canal {stream} vuelve a funcionar.",
-  "notify.stream_off": "El canal {stream} se detuvo o se desactivó; su incidencia queda cerrada.",
+  "notify.stream_off": "El canal {stream} ya no debe funcionar (detenido, desactivado, eliminado o su proveedor desactivado); su incidencia queda cerrada.",
   "notify.incident_reminder": "Sigue abierto tras {since} y nadie lo ha asumido todavía: {title}",
   "admin.nav_incidents": "Incidentes",
   "admin.oi_ack": "Asumir",

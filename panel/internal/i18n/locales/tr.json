@@ -5453,7 +5453,7 @@
   "admin.passkeys_off_desc": "Touch ID, Face ID veya güvenlik anahtarıyla giriş yapın – her cihaz için bir tane.",
   "admin.passkeys_manage": "Yönet",
   "notify.stream_back": "{stream} kanalı yeniden yayında.",
-  "notify.stream_off": "{stream} kanalı durduruldu ya da devre dışı bırakıldı; kesintisi kapatıldı.",
+  "notify.stream_off": "{stream} kanalı artık çalışmayacak (durduruldu, devre dışı, silindi ya da sağlayıcısı devre dışı); kesintisi kapatıldı.",
   "notify.incident_reminder": "{since} sonra hâlâ açık ve henüz kimse üstlenmedi: {title}",
   "admin.nav_incidents": "Olaylar",
   "admin.oi_ack": "Üstlen",

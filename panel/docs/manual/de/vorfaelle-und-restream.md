@@ -108,8 +108,9 @@ Benachrichtigungen**:
 Ein Kanal gilt als ausgefallen, wenn alle seine Quellen nach Fehlern pausieren
 oder nach drei Fehlern in Folge ohne Bild dazwischen. Ist der Bericht aus,
 bekommst du dafür eine Meldung und eine Entwarnung, wenn er wieder läuft, wenn
-eine Prüfung seiner Quelle klappt oder wenn du ihn stoppst oder deaktivierst. Ein
-Kanal, der über ein Backup oder auf einem anderen Server läuft, ist nicht
+eine Prüfung seiner Quelle klappt oder wenn er nicht mehr laufen soll: Du
+stoppst, deaktivierst oder löschst ihn oder deaktivierst den Provider aller
+seiner Quellen. Ein Kanal, der über ein Backup oder auf einem anderen Server läuft, ist nicht
 ausgefallen. Schaut niemand mehr zu, endet der Ausfall nach 24 Stunden ohne
 Meldung.
 

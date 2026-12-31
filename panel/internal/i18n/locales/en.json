@@ -5453,7 +5453,7 @@
   "admin.passkeys_off_desc": "Sign in with Touch ID, Face ID or a security key – one per device.",
   "admin.passkeys_manage": "Manage",
   "notify.stream_back": "Channel {stream} plays again.",
-  "notify.stream_off": "Channel {stream} was stopped or disabled; its outage is closed.",
+  "notify.stream_off": "Channel {stream} is not to run any more (stopped, disabled, deleted or its provider disabled); its outage is closed.",
   "notify.incident_reminder": "Still open after {since}, nobody acknowledged it yet: {title}",
   "admin.nav_incidents": "Incidents",
   "admin.oi_ack": "Acknowledge",

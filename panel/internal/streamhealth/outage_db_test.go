@@ -112,6 +112,29 @@ func TestOneAlarmPerOutage(t *testing.T) {
 			s.endIdle(ctx)
 			s.endIdle(ctx)
 		}, []string{dead, "_off"}},
+		"its last enabled provider disabled": {func(s *Service, id int64) {
+			var prov [2]int64
+			for i := range prov {
+				if err := pool.QueryRow(ctx, `INSERT INTO providers (name, url_enc) VALUES ($1, '') RETURNING id`, "outage-"+words.Digits(8)).Scan(&prov[i]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			defer pool.Exec(ctx, `DELETE FROM providers WHERE id = ANY($1)`, prov[:])
+			exec := func(sql string, args ...any) {
+				if _, err := pool.Exec(ctx, sql, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec(`UPDATE streams SET provider_id = $2 WHERE id = $1`, id, prov[0])
+			exec(`INSERT INTO stream_sources (stream_id, source_url, provider_id) VALUES ($1, 'http://b.example/1.ts', $2)`, id, prov[1])
+			s.SourceFailures(id, 0, 1, false, true)
+			exec(`UPDATE providers SET enabled = false WHERE id = $1`, prov[0])
+			s.endIdle(ctx) // the backup can still play
+			exec(`UPDATE providers SET enabled = false WHERE id = $1`, prov[1])
+			s.endIdle(ctx)
+			s.SourceFailures(id, 0, 1, false, true) // a report on its way: no new alarm
+			s.endIdle(ctx)
+		}, []string{dead, "_off"}},
 		"nobody watched it for a day": {func(s *Service, id int64) {
 			s.SourceFailures(id, 0, 1, false, true)
 			s.endIdle(ctx)
@@ -149,7 +172,8 @@ func TestOneAlarmPerOutage(t *testing.T) {
 }
 
 // TestOutagesFromBefore: a channel's incident that is open when the panel is
-// updated belongs to an outage, so it gets its all-clear.
+// updated belongs to an outage, so it gets its all-clear; one of a channel
+// that was deleted meanwhile is closed.
 func TestOutagesFromBefore(t *testing.T) {
 	st, pool := testStore(t)
 	ctx := context.Background()
@@ -186,5 +210,12 @@ func TestOutagesFromBefore(t *testing.T) {
 	s.ChannelPlays(ids[0], 0)
 	if !slices.Equal(got, []string{"_back"}) {
 		t.Errorf("an incident from before the update: %v", []string(got))
+	}
+	exec(`DELETE FROM streams WHERE id = $1`, ids[1])
+	got = nil
+	exec(`UPDATE ops_incidents SET state = 'resolved' WHERE key = $1`, outageKey(ids[0]))
+	s.endIdle(ctx)
+	if !slices.Equal(got, []string{"_off"}) {
+		t.Errorf("a deleted channel's incident: %v", []string(got))
 	}
 }

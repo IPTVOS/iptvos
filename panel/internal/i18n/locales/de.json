@@ -5453,7 +5453,7 @@
   "admin.passkeys_off_desc": "Anmelden mit Touch ID, Face ID oder einem Sicherheitsschlüssel – einer pro Gerät.",
   "admin.passkeys_manage": "Verwalten",
   "notify.stream_back": "Kanal {stream} läuft wieder.",
-  "notify.stream_off": "Kanal {stream} wurde gestoppt oder deaktiviert; sein Ausfall ist abgeschlossen.",
+  "notify.stream_off": "Kanal {stream} soll nicht mehr laufen (gestoppt, deaktiviert, gelöscht oder sein Provider ist deaktiviert); sein Ausfall ist abgeschlossen.",
   "notify.incident_reminder": "Nach {since} noch offen, noch niemand hat es übernommen: {title}",
   "admin.nav_incidents": "Vorfälle",
   "admin.oi_ack": "Übernehmen",
