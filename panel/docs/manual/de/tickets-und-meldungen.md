@@ -191,7 +191,9 @@ Das Team hat kein Konto über sich und kann nicht eskalieren.
   Nachricht.
 
 Der **Verlauf** unten im Ticket zeigt jede Änderung, auch automatische, z. B.
-„Regel angewendet: {name}“ oder „SLA verfehlt“.
+„Regel angewendet: {name}“ oder „SLA verfehlt“. Konnte eine E-Mail nicht
+gesendet werden, steht dort in einem Satz warum, z. B. „Der Mailserver ist nicht
+erreichbar.“
 
 ### Beispiel: „Muster Kino HD“ hängt
 
@@ -380,6 +382,8 @@ einfach auf diese E-Mail antworten kann, hängt vom E-Mail-Versand ab
   lesen**, **Adresse**, **IMAP-Server**, **Port** (Vorgabe 993),
   **Verschlüsselung**, **Ordner**, **Benutzer** und **Passwort**. Mit
   **Testen** prüfst du die Verbindung. Speichern kann nur der Inhaber.
+  Nur er sieht auch wörtlich, was der Mailserver geantwortet hat; andere
+  Team-Konten lesen den Grund in einem Satz.
 - Ohne Postfach steht in der E-Mail, dass der Empfänger über den Link antworten
   soll.
 

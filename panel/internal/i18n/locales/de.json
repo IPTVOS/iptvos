@@ -4909,6 +4909,7 @@
   "admin.tk_mailbox_password_kept": "Gespeichert – leer lassen, um es zu behalten.",
   "admin.tk_mailbox_test": "Testen",
   "admin.tk_mailbox_ok": "Postfach funktioniert: {n} ungelesen",
+  "admin.tk_mailbox_no_folder": "Der Mailserver kann den Ordner nicht öffnen.",
   "admin.tk_mailbox_status": "Gelesen {when} · {imported} importiert · {rejected} keinem Ticket zugehörig",
   "admin.tk_st_scope_team": "Alle Tickets der Installation.",
   "admin.tk_st_scope_account": "Tickets, die du und die Konten unter dir beantworten.",

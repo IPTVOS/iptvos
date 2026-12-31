@@ -4909,6 +4909,7 @@
   "admin.tk_mailbox_password_kept": "Stored – leave empty to keep it.",
   "admin.tk_mailbox_test": "Test",
   "admin.tk_mailbox_ok": "Mailbox works: {n} unread",
+  "admin.tk_mailbox_no_folder": "The mail server cannot open the folder.",
   "admin.tk_mailbox_status": "Read {when} · {imported} imported · {rejected} not for a ticket",
   "admin.tk_st_scope_team": "All tickets of the installation.",
   "admin.tk_st_scope_account": "Tickets you and the accounts below you answer.",

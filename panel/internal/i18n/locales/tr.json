@@ -4909,6 +4909,7 @@
   "admin.tk_mailbox_password_kept": "Kayıtlı – korumak için boş bırakın.",
   "admin.tk_mailbox_test": "Test et",
   "admin.tk_mailbox_ok": "Posta kutusu çalışıyor: {n} okunmamış",
+  "admin.tk_mailbox_no_folder": "E-posta sunucusu klasörü açamıyor.",
   "admin.tk_mailbox_status": "{when} okundu · {imported} içe aktarıldı · {rejected} talebe ait değil",
   "admin.tk_st_scope_team": "Kurulumdaki tüm talepler.",
   "admin.tk_st_scope_account": "Sizin ve alt hesaplarınızın yanıtladığı talepler.",
