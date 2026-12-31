@@ -885,7 +885,7 @@ func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie,
 		items := v.items()
 		for i := range items {
 			it := &items[i]
-			out = append(out, stalkerMovie{id: movieOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: it.Poster,
+			out = append(out, stalkerMovie{id: movieOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: logo(panelBase(r), it.Poster),
 				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating),
 				runtime: it.Runtime, added: it.AddedAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), ext: containerExt(it.Container)})
 		}
@@ -964,7 +964,7 @@ func (h *Handler) stalkerSeries(r *http.Request, u *store.User) ([]stalkerMovie,
 			for n := 1; n <= it.Seasons && n < 100; n++ {
 				seasons = append(seasons, n)
 			}
-			out = append(out, stalkerMovie{id: stalkerSeriesOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: it.Poster,
+			out = append(out, stalkerMovie{id: stalkerSeriesOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: logo(panelBase(r), it.Poster),
 				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating),
 				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), series: it, seasons: seasons})
 		}

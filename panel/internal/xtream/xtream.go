@@ -630,7 +630,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 			out = append(out, h.streamEntry(base, p.num, *p.s, catID))
 		}
 		if action == "get_vod_streams" {
-			out = append(out, h.libraryVODStreams(ctx, u, catFilter, len(out))...)
+			out = append(out, h.libraryVODStreams(ctx, panelBase(r), u, catFilter, len(out))...)
 		}
 		httpx.JSON(w, http.StatusOK, out)
 	case "get_vod_info":
@@ -661,7 +661,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 	case "get_series_categories":
 		httpx.JSON(w, http.StatusOK, h.seriesCategories(ctx, u))
 	case "get_series":
-		httpx.JSON(w, http.StatusOK, h.seriesList(ctx, u, r.Form.Get("category_id")))
+		httpx.JSON(w, http.StatusOK, h.seriesList(ctx, panelBase(r), u, r.Form.Get("category_id")))
 	case "get_series_info":
 		id, _ := strconv.ParseInt(r.Form.Get("series_id"), 10, 64)
 		h.seriesInfo(w, r, u, id)

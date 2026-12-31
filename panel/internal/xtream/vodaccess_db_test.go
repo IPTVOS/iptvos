@@ -156,7 +156,7 @@ func TestListedIsPlayable(t *testing.T) {
 			want[ids[k]] = true
 		}
 		listed := map[int64]bool{}
-		for _, m := range r.h.libraryVODStreams(r.ctx, c.u, "", 0) {
+		for _, m := range r.h.libraryVODStreams(r.ctx, "", c.u, "", 0) {
 			listed[m["stream_id"].(int64)-movieOffset] = true
 		}
 		for k, id := range ids {
@@ -220,7 +220,7 @@ func TestNewEpisode(t *testing.T) {
 	}
 	u := r.line("n")
 	var list []map[string]any // those of this library
-	for _, s := range r.h.seriesList(r.ctx, u, "") {
+	for _, s := range r.h.seriesList(r.ctx, "", u, "") {
 		if s["category_id"] == strconv.Itoa(libCatID(lib, 0)) {
 			list = append(list, s)
 		}
@@ -243,5 +243,85 @@ func TestNewEpisode(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Episodes["1"]) != 2 ||
 		fresh(out.Episodes["1"][0]["added"]) || !fresh(out.Episodes["1"][1]["added"]) {
 		t.Fatalf("episodes %s %v", rec.Body, err)
+	}
+}
+
+// TestTitlePosterAndAdultFlag: apps get a poster kept in the panel as a whole
+// address, and series say they are adult as films do (the PIN lock).
+func TestTitlePosterAndAdultFlag(t *testing.T) {
+	r := newVODRig(t)
+	const poster = "http://panel.example/logos/a.png"
+	req := httptest.NewRequest("GET", "http://panel.example/player_api.php", nil)
+	u := r.line("adult")
+	late := map[string]int{"movie": r.category("Late movie", "vod", true, nil), "series": r.category("Late series", "series", true, nil)} // before the categories are read (kept 30 s)
+	for _, kind := range []string{"movie", "series"} {
+		lib := r.library(kind)
+		title := store.RemoteTitle{Key: "a", Title: "Poster " + r.tag, URL: "http://h.example/1.mkv", Poster: "/logos/a.png"}
+		if kind == "series" {
+			title.URL, title.Episodes = "", []store.RemoteEpisode{{Season: 1, Episode: 1, URL: "http://h.example/s1.mkv"}}
+		}
+		id := r.titles(lib, title)["a"]
+		for _, adult := range []string{"0", "1"} {
+			if adult == "1" {
+				r.exec(`INSERT INTO vod_item_categories (item_id, category_id) VALUES ($1, $2)`, id, late[kind])
+				r.h.vod.Invalidate()
+			}
+			var entry, data map[string]any
+			rec := httptest.NewRecorder()
+			var info struct {
+				Info    map[string]any   `json:"info"`
+				Movie   map[string]any   `json:"movie_data"`
+				Seasons []map[string]any `json:"seasons"`
+			}
+			if kind == "movie" {
+				for _, m := range r.h.libraryVODStreams(r.ctx, panelBase(req), u, "", 0) {
+					if m["stream_id"] == movieOffset+id {
+						entry = m
+					}
+				}
+				r.h.libraryVODInfo(rec, req, u, movieOffset+id)
+			} else {
+				for _, m := range r.h.seriesList(r.ctx, panelBase(req), u, "") {
+					if m["series_id"] == id {
+						entry = m
+					}
+				}
+				r.h.seriesInfo(rec, req, u, id)
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
+				t.Fatal(err)
+			}
+			listed, big := entry["stream_icon"], info.Info["cover_big"]
+			data = info.Movie
+			if kind == "series" {
+				listed, big, data = entry["cover"], info.Info["cover"], info.Info
+				if info.Seasons[0]["cover"] != poster {
+					t.Errorf("season cover %v", info.Seasons[0]["cover"])
+				}
+			}
+			if listed != poster || big != poster {
+				t.Errorf("%s: poster %v, %v", kind, listed, big)
+			}
+			if entry["is_adult"] != adult || data["is_adult"] != adult {
+				t.Errorf("%s adult %s: listed %v, info %v", kind, adult, entry["is_adult"], data["is_adult"])
+			}
+		}
+	}
+	movies, _, _, err := r.h.stalkerMovies(req, u)
+	series, _ := r.h.stalkerSeries(req, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, m := range append(movies, series...) {
+		if m.name == "Poster "+r.tag {
+			n++
+			if m.pic != poster {
+				t.Errorf("box portal: %s", m.pic)
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("box portal lists %d of 2", n)
 	}
 }
