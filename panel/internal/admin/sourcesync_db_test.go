@@ -1,8 +1,13 @@
 package admin
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // TestReusedNumber: with the line's new credentials the provider gives a
@@ -54,4 +59,93 @@ func TestReusedNumberUnknownName(t *testing.T) {
 		Harbour Lights http://one.example/movie/u/p/$T2.mkv missing
 		Paper Moonrise http://one.example/movie/u2/p2/$T1.mkv
 		Quiet Valley http://one.example/movie/u/p/$T1.mkv missing`)
+}
+
+// oneOff imports the rig's playlist by its address, without a provider.
+func (r *vodRig) oneOff(series bool, groups ...string) {
+	r.t.Helper()
+	var mapping []map[string]any
+	for _, g := range groups {
+		mapping = append(mapping, map[string]any{"name": strings.ReplaceAll(g, "$T", r.tag), "type": "vod", "as_series": series})
+	}
+	body, _ := json.Marshal(map[string]any{"url": r.url, "mapping": mapping})
+	rr := httptest.NewRecorder()
+	r.importRun(rr, httptest.NewRequest(http.MethodPost, "/api/admin/import", strings.NewReader(string(body))))
+	if rr.Code != http.StatusOK {
+		r.t.Fatalf("import: %d %s", rr.Code, rr.Body)
+	}
+}
+
+// byHand adds a film by its address, as the API does.
+func (r *vodRig) byHand(title string, year int, url string) int64 {
+	r.t.Helper()
+	lib, err := r.movieLibrary(r.ctx)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	res, err := r.st.UpsertRemoteTitles(r.ctx, lib.ID, []store.RemoteTitle{{Key: "hand " + r.tag + url, Title: title, Year: year, URL: strings.ReplaceAll(url, "$T", r.tag)}})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for _, id := range res.ItemIDs {
+		return id
+	}
+	return 0
+}
+
+// TestOwnLoginStays: a film added by hand with another login on a provider's
+// host belongs to nobody's playlist: no download and no import changes it.
+func TestOwnLoginStays(t *testing.T) {
+	r := newVODRig(t)
+	films := "DE | Films $T"
+	mine := r.byHand("Quiet Valley", 2018, "http://one.example/movie/mine/mine/$T1.mkv")
+	line := films + " ; Quiet Valley (2018) ; http://one.example/movie/u/p/$T1.mkv"
+	const want = `Quiet Valley http://one.example/movie/mine/mine/$T1.mkv
+		Quiet Valley http://one.example/movie/u/p/$T1.mkv`
+	r.list(line)
+	r.reload()
+	r.importAll(nil, films)
+	r.reload()
+	r.want("beside a provider", r.q(rigFiles), want)
+	r.exec(`DELETE FROM vod_items i USING vod_files f WHERE f.item_id = i.id AND f.provider_id = $1`, r.provider.ID)
+	r.oneOff(false, films)
+	r.want("beside a playlist without a provider", r.q(rigFiles), want)
+	r.list(strings.Replace(line, "/u/p/", "/u2/p2/", 1))
+	r.oneOff(false, films)
+	r.want("the playlist's film follows its login", r.q(rigFiles), strings.Replace(want, "/u/p/", "/u2/p2/", 1))
+	r.want("the own title", r.q(`SELECT count(*)::text FROM vod_items WHERE id = $2 AND $1 <> ''`, mine), "1")
+}
+
+// TestMergeKeepsIDs: of two copies of a film the one with TMDB's details
+// stays, else the older one, and the apps' id of the other one leads to it.
+func TestMergeKeepsIDs(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		oldTMDB, newTMDB int
+		keepOld          bool
+	}{{"none", 0, 0, true}, {"the older", 7001, 0, true}, {"the newer", 0, 7002, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newVODRig(t)
+			films := "DE | Films $T"
+			r.list(films + " ; Quiet Valley (2018) ; http://one.example/movie/u2/p2/$T1.mkv")
+			older := r.byHand("Quiet Valley", 2018, "http://one.example/movie/u/p/$T1.mkv")
+			r.exec(`UPDATE vod_files SET provider_id = $1 WHERE item_id = $2`, r.provider.ID, older)
+			newer := r.byHand("Quiet Valley", 2018, "http://one.example/movie/u2/p2/$T1.mkv")
+			r.exec(`UPDATE vod_items SET tmdb_id = NULLIF($1, 0) WHERE id = $2`, tc.oldTMDB, older)
+			r.exec(`UPDATE vod_items SET tmdb_id = NULLIF($1, 0) WHERE id = $2`, tc.newTMDB, newer)
+			r.exec(`INSERT INTO stream_moved (stream_id, item_id) VALUES ($1, $2), ($1 + 1, $3)`, 90_000_000+older*2, older, newer)
+			keep, gone := older, newer
+			if !tc.keepOld {
+				keep, gone = newer, older
+			}
+			r.reload()
+			r.want("one film", r.q(rigFiles), "Quiet Valley http://one.example/movie/u2/p2/$T1.mkv")
+			r.want("which", r.q(`SELECT (item_id = $2)::text || (provider_id IS NOT NULL) FROM vod_files WHERE source_url LIKE '%' || $1 || '%'`, keep), "truetrue")
+			for _, id := range []int64{store.MovieIDBase + gone, 90_000_000 + older*2, 90_000_000 + older*2 + 1} {
+				if item, _, err := r.st.MovedStream(r.ctx, id); err != nil || item != keep {
+					t.Errorf("id %d leads to %d (%v), want %d", id, item, err, keep)
+				}
+			}
+		})
+	}
 }

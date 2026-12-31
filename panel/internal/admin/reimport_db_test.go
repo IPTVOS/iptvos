@@ -36,6 +36,7 @@ type vodRig struct {
 	pool     *pgxpool.Pool
 	playlist atomic.Value // the M3U the provider answers
 	provider *store.Provider
+	url      string // the playlist's address
 	tag      string
 }
 
@@ -73,7 +74,8 @@ func newVODRig(t *testing.T) *vodRig {
 	t.Cleanup(func() { webhooks.AllowPrivateSources = private })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(r.playlist.Load().(string))) }))
 	t.Cleanup(srv.Close)
-	name, url := "Rig "+r.tag, r.prov.Seal(srv.URL+"/get.php")
+	r.url = srv.URL + "/get.php"
+	name, url := "Rig "+r.tag, r.prov.Seal(r.url)
 	if r.provider, err = r.st.CreateProvider(ctx, store.ProviderInput{Name: &name, URLEnc: &url}); err != nil {
 		t.Fatal(err)
 	}

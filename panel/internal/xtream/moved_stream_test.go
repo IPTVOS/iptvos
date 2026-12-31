@@ -86,6 +86,21 @@ func TestMovedStreamPlays(t *testing.T) {
 	if rec.Code != http.StatusFound || !relayTarget(t, h, rec.Header().Get("Location"), u.ID, src) {
 		t.Fatalf("old id: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
+	// the id of a copy that was merged into the title (Store.SyncProviderFiles)
+	copyID := movieOffset + item + 5_000_000
+	if err := st.RecordStreamMoves(ctx, []store.StreamMove{{StreamID: copyID, ItemID: item}}); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	h.sendStream(rec, httptest.NewRequest("GET", "/movie/x/y/1.mkv?kf=1", nil), u, "vod", copyID)
+	if rec.Code != http.StatusFound || !relayTarget(t, h, rec.Header().Get("Location"), u.ID, src) {
+		t.Fatalf("a merged copy's id: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	rec = httptest.NewRecorder()
+	h.libraryVODInfo(rec, httptest.NewRequest("GET", "/player_api.php", nil), u, copyID)
+	if !strings.Contains(rec.Body.String(), "Moved film "+tag) {
+		t.Fatalf("a merged copy's info: %s", rec.Body.String())
+	}
 	// what keeps a stream from moving: a bouquet holding it, backup sources
 	var sid, bq int64
 	if err := pool.QueryRow(ctx, `INSERT INTO streams (name, stream_slug, source_url, stream_type) VALUES ($1, $2, 'https://vod.example.com/b.mp4', 'vod') RETURNING id`,
