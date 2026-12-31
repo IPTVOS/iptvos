@@ -8608,5 +8608,11 @@
   "notify.order_note_first_only": "Order {order} ({what}) was delivered as line {line}. The package is for a first order only, but the customer had already paid another one.",
   "notify.order_note_more_time": "Order {order} ({what}) was delivered. Line {line} got more time after the order was made, so the price of the bigger package was worked out for less time than the line has.",
   "notify.order_note_never_expires": "Order {order} ({what}) is paid, but line {line} never expires: no time was added. Please settle it with the customer.",
-  "notify.order_note_line_off": "Order {order} ({what}) was delivered, but line {line} is switched off and does not play. Switch it on or settle it with the customer."
+  "notify.order_note_line_off": "Order {order} ({what}) was delivered, but line {line} is switched off and does not play. Switch it on or settle it with the customer.",
+  "admin.xui_note_devices_extra_box": "Further MAG box of a line: a line keeps one box here, so this one is not taken over. Create a MAG line for it if it is still in use",
+  "admin.xui_note_devices_restream": "Box of a restreamer line: a restream line has no box here",
+  "admin.xui_names": "Show names ({n})",
+  "admin.xui_names_more": "and {n} more",
+  "admin.xui_done_settings_dropped": "{n} with settings the panel does not have (forced country, forced server, outputs, user-agent bypass): they were left out, and the line's admin notes say so",
+  "admin.xui_done_extra_boxes": "{n} MAG lines with further boxes that were not taken over: a line keeps one box, the others are named in the report and in the line's admin notes"
 }

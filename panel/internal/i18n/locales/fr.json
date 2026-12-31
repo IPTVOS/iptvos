@@ -8608,5 +8608,11 @@
   "notify.order_note_first_only": "La commande {order} ({what}) a été livrée : ligne {line}. Ce forfait est réservé à la première commande, mais le client en avait déjà payé une autre.",
   "notify.order_note_more_time": "La commande {order} ({what}) a été livrée. La ligne {line} a reçu du temps après la commande : le prix du forfait supérieur a donc été calculé pour moins de temps que la ligne n'en a.",
   "notify.order_note_never_expires": "La commande {order} ({what}) est payée, mais la ligne {line} n'expire jamais : aucune durée n'a été ajoutée. Vois cela avec le client.",
-  "notify.order_note_line_off": "La commande {order} ({what}) a été livrée, mais la ligne {line} est désactivée et ne fonctionne pas. Active-la ou vois cela avec le client."
+  "notify.order_note_line_off": "La commande {order} ({what}) a été livrée, mais la ligne {line} est désactivée et ne fonctionne pas. Active-la ou vois cela avec le client.",
+  "admin.xui_note_devices_extra_box": "Boîtier MAG supplémentaire d'une ligne : une ligne n'a ici qu'un boîtier, celui-ci n'est donc pas repris. Crée une ligne MAG pour lui s'il sert encore",
+  "admin.xui_note_devices_restream": "Boîtier d'une ligne restreamer : une ligne restream n'a pas de boîtier ici",
+  "admin.xui_names": "Afficher les noms ({n})",
+  "admin.xui_names_more": "et {n} de plus",
+  "admin.xui_done_settings_dropped": "{n} avec des réglages que le panneau n'a pas (pays forcé, serveur forcé, sorties, contournement du user agent) : ils ont été laissés de côté, les notes admin de la ligne l'indiquent",
+  "admin.xui_done_extra_boxes": "{n} lignes MAG avec d'autres boîtiers non repris : une ligne garde un boîtier, les autres figurent dans le rapport et dans les notes admin de la ligne"
 }

@@ -8608,5 +8608,11 @@
   "notify.order_note_first_only": "{order} siparişi ({what}), {line} hattı olarak teslim edildi. Paket yalnızca ilk sipariş için, ama müşteri daha önce başka bir sipariş ödemişti.",
   "notify.order_note_more_time": "{order} siparişi ({what}) teslim edildi. {line} hattına siparişten sonra süre eklendi; büyük paketin fiyatı bu yüzden hattın şimdiki süresinden daha azı için hesaplandı.",
   "notify.order_note_never_expires": "{order} siparişi ({what}) ödendi, ama {line} hattının bitiş tarihi yok: süre eklenmedi. Lütfen müşteriyle görüş.",
-  "notify.order_note_line_off": "{order} siparişi ({what}) teslim edildi, ama {line} hattı kapalı ve oynatmıyor. Hattı aç ya da müşteriyle görüş."
+  "notify.order_note_line_off": "{order} siparişi ({what}) teslim edildi, ama {line} hattı kapalı ve oynatmıyor. Hattı aç ya da müşteriyle görüş.",
+  "admin.xui_note_devices_extra_box": "Hattın ek MAG kutusu: burada bir hatta tek kutu olur, bu kutu taşınmaz. Hâlâ kullanılıyorsa onun için ayrı bir MAG hattı oluştur",
+  "admin.xui_note_devices_restream": "Restream hattının kutusu: burada restream hattının kutusu olmaz",
+  "admin.xui_names": "Adları göster ({n})",
+  "admin.xui_names_more": "ve {n} tane daha",
+  "admin.xui_done_settings_dropped": "{n} hatta panelde olmayan ayarlar var (zorunlu ülke, zorunlu sunucu, çıkışlar, user agent atlama): taşınmadı, hattın yönetici notlarında yazıyor",
+  "admin.xui_done_extra_boxes": "{n} MAG hattının ek kutuları taşınmadı: bir hatta tek kutu olur, diğerleri raporda ve hattın yönetici notlarında yazıyor"
 }

@@ -3,6 +3,7 @@ package xuiimport
 import (
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -160,6 +161,12 @@ func lines(p *Panel, seal func(string) string) []store.XUILine {
 		members[m.ID] = m
 	}
 	skips, box := lineMoves(p)
+	extra := map[int][]string{} // further boxes of a MAG line: it has one here
+	for _, d := range p.MagDevices {
+		if mac := normMAC(d.MAC); mac != "" && box[d.LineID].MAC != "" && box[d.LineID].MAC != mac && !slices.Contains(extra[d.LineID], mac) {
+			extra[d.LineID] = append(extra[d.LineID], mac)
+		}
+	}
 	var out []store.XUILine
 	for _, l := range p.Lines {
 		if _, skip := skips[l.ID]; skip {
@@ -179,7 +186,9 @@ func lines(p *Panel, seal func(string) string) []store.XUILine {
 		x.AllowedIPs, d1 = rules(l.AllowedIPs, ipRule)
 		x.AllowedUAs, d2 = rules(l.AllowedUAs, uaRule)
 		x.RulesDropped = d1 || d2
-		x.Notes, x.AdminNotes = notes(l, x.RulesDropped)
+		x.SettingsDropped = droppedSettings(l)
+		x.ExtraBoxes = extra[l.ID]
+		x.Notes, x.AdminNotes = notes(l, x)
 		switch {
 		case !l.AdminEnabled:
 			x.Status = "banned"
@@ -210,18 +219,51 @@ func lines(p *Panel, seal func(string) string) []store.XUILine {
 
 // notes splits XUI's notes of a line: the reseller's notes and the contact
 // go to the line's notes (its owner sees them), XUI's admin notes and the
-// import line to the admin notes (the team only). dropped says allowed IPs or
-// user agents were left out.
-func notes(l Line, dropped bool) (notes, admin string) {
+// import line to the admin notes (the team only), with what x leaves out.
+func notes(l Line, x store.XUILine) (notes, admin string) {
 	notes = strings.TrimSpace(l.ResellerNotes)
 	if c := strings.TrimSpace(l.Contact); c != "" {
 		notes = strings.TrimSpace(notes + "\nContact: " + c)
 	}
 	imp := "Imported from XUI (line " + strconv.Itoa(l.ID) + ")."
-	if dropped {
+	if x.RulesDropped {
 		imp += " Allowed IPs or user agents the panel does not take were left out."
 	}
+	if len(x.SettingsDropped) > 0 {
+		imp += " Not taken over: " + strings.Join(x.SettingsDropped, ", ") + "."
+	}
+	if len(x.ExtraBoxes) > 0 {
+		imp += " Further MAG boxes not taken over: " + strings.Join(x.ExtraBoxes[:min(len(x.ExtraBoxes), 20)], ", ") + "."
+	}
 	return cut(notes, ""), cut(strings.TrimSpace(l.AdminNotes), imp)
+}
+
+// outputNames: XUI's output formats (see restrictsOutputs).
+var outputNames = map[int]string{1: "ts", 2: "m3u8", 3: "rtmp"}
+
+// droppedSettings are the settings of an XUI line the panel does not have.
+func droppedSettings(l Line) (out []string) {
+	if l.ForcedCountry != "" {
+		out = append(out, "forced country "+clean(l.ForcedCountry))
+	}
+	if l.ForceServerID > 0 {
+		out = append(out, "forced server "+strconv.Itoa(l.ForceServerID))
+	}
+	if l.BypassUA {
+		out = append(out, "user-agent bypass")
+	}
+	if restrictsOutputs(l.AllowedOutputs) {
+		var ids []string
+		for _, o := range l.AllowedOutputs {
+			if n := outputNames[o]; n != "" {
+				ids = append(ids, n)
+			} else {
+				ids = append(ids, "#"+strconv.Itoa(o))
+			}
+		}
+		out = append(out, "outputs only "+strings.Join(ids, "/"))
+	}
+	return out
 }
 
 // cut joins text and tail (on its own line) within 2000 characters; the

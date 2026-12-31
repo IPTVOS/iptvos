@@ -35,30 +35,32 @@ type XUIPackage struct {
 
 // XUILine is an XUI line.
 type XUILine struct {
-	XUIID          int64
-	Username       string
-	Password       string `json:"-"` // plain; hashed (XUICatalog.HashPassword) for the lines created only
-	PasswordEnc    string `json:"-"` // sealed copy (playlist links)
-	ExpDate        *time.Time
-	Status         string // active, disabled, banned
-	MaxConnections int
-	Trial          bool
-	Bouquets       []int // XUI bouquet ids, in order
-	PackageXUIID   int   // 0 none
-	Kind           string
-	MAC            string // MAG line: its box
-	MACModel       string
-	AllowedIPs     []string
-	AllowedUAs     []string
-	ISPLock        bool
-	ISPASN         int64
-	ISPName        string
-	Notes          string // the reseller's notes and the contact
-	AdminNotes     string // XUI's admin notes and the import line (the team only)
-	CreatedAt      *time.Time
-	ResellerLine   bool // belongs to an XUI reseller
-	MemberXUIID    int  // that reseller: the line goes to it when it is imported (now or earlier)
-	RulesDropped   bool // allowed IPs or user agents the panel does not take were left out
+	XUIID           int64
+	Username        string
+	Password        string `json:"-"` // plain; hashed (XUICatalog.HashPassword) for the lines created only
+	PasswordEnc     string `json:"-"` // sealed copy (playlist links)
+	ExpDate         *time.Time
+	Status          string // active, disabled, banned
+	MaxConnections  int
+	Trial           bool
+	Bouquets        []int // XUI bouquet ids, in order
+	PackageXUIID    int   // 0 none
+	Kind            string
+	MAC             string // MAG line: its box
+	MACModel        string
+	AllowedIPs      []string
+	AllowedUAs      []string
+	ISPLock         bool
+	ISPASN          int64
+	ISPName         string
+	Notes           string // the reseller's notes and the contact
+	AdminNotes      string // XUI's admin notes and the import line (the team only)
+	CreatedAt       *time.Time
+	ResellerLine    bool     // belongs to an XUI reseller
+	MemberXUIID     int      // that reseller: the line goes to it when it is imported (now or earlier)
+	RulesDropped    bool     // allowed IPs or user agents the panel does not take were left out
+	SettingsDropped []string // settings the panel does not have (forced country …)
+	ExtraBoxes      []string // MACs of further boxes: a MAG line has one here
 }
 
 // Map kinds of packages and lines.
@@ -303,6 +305,14 @@ func (w *xuiWriter) lines(ctx context.Context) error {
 		if l.RulesDropped {
 			w.res.add(sec, "rules_dropped", 1)
 			w.res.item(sec, "rules_dropped", l.XUIID, l.Username, "")
+		}
+		if len(l.SettingsDropped) > 0 {
+			w.res.add(sec, "settings_dropped", 1)
+			w.res.item(sec, "settings_dropped", l.XUIID, l.Username, strings.Join(l.SettingsDropped, ", "))
+		}
+		if len(l.ExtraBoxes) > 0 {
+			w.res.add(sec, "extra_boxes", 1)
+			w.res.item(sec, "extra_boxes", l.XUIID, l.Username, strings.Join(l.ExtraBoxes, ", "))
 		}
 		switch {
 		case nu.OwnerID != nil:

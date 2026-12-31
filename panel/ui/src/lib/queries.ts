@@ -501,7 +501,7 @@ async function importJob<T>(kind: 'preview' | 'run' | 'xui-analyze' | 'xui-impor
 // ---- XUI importer (beta) --------------------------------------------------------------
 
 /** A finding of the XUI analysis: a code (admin.xui_note_*), how many records, a sum where the code says so. */
-export type XuiNote = { code: string; count: number; amount?: number; level: 'info' | 'partial' | 'skipped' };
+export type XuiNote = { code: string; count: number; amount?: number; level: 'info' | 'partial' | 'skipped'; names?: string[] };
 export type XuiSection = { key: string; total: number; ready: number; partial: number; skipped: number; notes: XuiNote[] };
 /** What an uploaded XUI.one backup holds and how much of it moves; nothing is written. */
 /** An XUI server and its live channels: the operator maps it to an IPTV OS server. */

@@ -8608,5 +8608,11 @@
   "notify.order_note_first_only": "El pedido {order} ({what}) se entregó como línea {line}. El paquete es solo para el primer pedido, pero el cliente ya había pagado otro.",
   "notify.order_note_more_time": "El pedido {order} ({what}) se entregó. La línea {line} recibió más tiempo después del pedido, así que el precio del paquete mayor se calculó para menos tiempo del que tiene la línea.",
   "notify.order_note_never_expires": "El pedido {order} ({what}) está pagado, pero la línea {line} no caduca nunca: no se añadió tiempo. Acláralo con el cliente.",
-  "notify.order_note_line_off": "El pedido {order} ({what}) se entregó, pero la línea {line} está desactivada y no funciona. Actívala o acláralo con el cliente."
+  "notify.order_note_line_off": "El pedido {order} ({what}) se entregó, pero la línea {line} está desactivada y no funciona. Actívala o acláralo con el cliente.",
+  "admin.xui_note_devices_extra_box": "Otro equipo MAG de una línea: aquí una línea tiene un solo equipo, así que este no se traslada. Crea una línea MAG para él si aún se usa",
+  "admin.xui_note_devices_restream": "Equipo de una línea restreamer: aquí una línea restream no tiene equipo",
+  "admin.xui_names": "Mostrar nombres ({n})",
+  "admin.xui_names_more": "y {n} más",
+  "admin.xui_done_settings_dropped": "{n} con ajustes que el panel no tiene (país forzado, servidor forzado, salidas, omisión del user agent): se dejaron fuera y las notas de administración de la línea lo indican",
+  "admin.xui_done_extra_boxes": "{n} líneas MAG con más equipos que no se trasladaron: una línea conserva un equipo, los demás figuran en el informe y en las notas de administración de la línea"
 }

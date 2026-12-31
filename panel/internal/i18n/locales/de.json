@@ -8608,5 +8608,11 @@
   "notify.order_note_first_only": "Bestellung {order} ({what}) wurde als Line {line} ausgeliefert. Das Paket gilt nur für die erste Bestellung, der Kunde hatte aber schon eine andere bezahlt.",
   "notify.order_note_more_time": "Bestellung {order} ({what}) wurde ausgeliefert. Line {line} hat nach der Bestellung mehr Laufzeit bekommen; der Preis des größeren Pakets wurde also für weniger Zeit berechnet, als die Line jetzt hat.",
   "notify.order_note_never_expires": "Bestellung {order} ({what}) ist bezahlt, aber Line {line} läuft nie ab: Es wurde keine Laufzeit hinzugefügt. Bitte kläre das mit dem Kunden.",
-  "notify.order_note_line_off": "Bestellung {order} ({what}) wurde ausgeliefert, aber Line {line} ist abgeschaltet und spielt nicht. Schalte sie ein oder kläre es mit dem Kunden."
+  "notify.order_note_line_off": "Bestellung {order} ({what}) wurde ausgeliefert, aber Line {line} ist abgeschaltet und spielt nicht. Schalte sie ein oder kläre es mit dem Kunden.",
+  "admin.xui_note_devices_extra_box": "Weitere MAG-Box einer Line: Eine Line hat hier eine Box, diese wird deshalb nicht übernommen. Lege eine eigene MAG-Line dafür an, wenn sie noch benutzt wird",
+  "admin.xui_note_devices_restream": "Box einer Restreamer-Line: Eine Restream-Line hat hier keine Box",
+  "admin.xui_names": "Namen anzeigen ({n})",
+  "admin.xui_names_more": "und {n} weitere",
+  "admin.xui_done_settings_dropped": "{n} mit Einstellungen, die das Panel nicht hat (erzwungenes Land, erzwungener Server, Ausgaben, User-Agent-Umgehung): Sie wurden weggelassen, die Admin-Notizen der Line nennen sie",
+  "admin.xui_done_extra_boxes": "{n} MAG-Lines mit weiteren Boxen, die nicht übernommen wurden: Eine Line behält eine Box, die anderen stehen im Bericht und in den Admin-Notizen der Line"
 }

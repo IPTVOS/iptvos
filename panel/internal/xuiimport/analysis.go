@@ -48,7 +48,12 @@ type Note struct {
 	Count  int     `json:"count"`
 	Amount float64 `json:"amount,omitempty"` // a sum, where the code says so (credits)
 	Level  string  `json:"level"`            // info, partial, skipped
+	// Names of the records (their first maxNoteNames), where the operator has
+	// to do something about each one.
+	Names []string `json:"names,omitempty"`
 }
+
+const maxNoteNames = 200
 
 // Section keys, in the order the panel shows them.
 const (
@@ -104,6 +109,13 @@ func (t *tally) note(code, level string, n int, amount float64) {
 	}
 	x.Count += n
 	x.Amount += amount
+}
+
+// name adds a record's name to a note counted before.
+func (t *tally) name(code, name string) {
+	if x := t.notes[code]; x != nil && len(x.Names) < maxNoteNames {
+		x.Names = append(x.Names, name)
+	}
 }
 
 // record counts one record with the codes that apply to it: any skipped code
@@ -510,7 +522,11 @@ func Analyze(p *Panel, now int64) Analysis {
 	for _, d := range p.MagDevices {
 		magLines[d.LineID] = true
 	}
-	lineSkip, _ := lineMoves(p)
+	lineSkip, boxes := lineMoves(p)
+	byID := map[int]Line{}
+	for _, l := range p.Lines {
+		byID[l.ID] = l
+	}
 	moving := map[int]bool{} // lines that move: their devices can
 	{
 		t := newTally(SecLines)
@@ -549,6 +565,11 @@ func Analyze(p *Panel, now int64) Analysis {
 				codes = append(codes, partial("lines.unsupported_settings"))
 			}
 			t.record(codes...)
+			for _, c := range codes {
+				if c[1] == "partial" {
+					t.name(c[0], l.Username)
+				}
+			}
 		}
 		a.Sections = append(a.Sections, t.done())
 	}
@@ -567,6 +588,12 @@ func Analyze(p *Panel, now int64) Analysis {
 				t.record(skip("devices.no_line"))
 			case macs[mac]:
 				t.record(skip("devices.duplicate_mac"))
+			case byID[d.LineID].Restreamer:
+				t.record(skip("devices.restream"))
+				t.name("devices.restream", byID[d.LineID].Username)
+			case boxes[d.LineID].MAC != mac: // a MAG line is one box here
+				t.record(skip("devices.extra_box"))
+				t.name("devices.extra_box", byID[d.LineID].Username+" ("+mac+")")
 			default:
 				macs[mac] = true
 				t.record(info("devices.mag"))
