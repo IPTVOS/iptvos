@@ -77,7 +77,7 @@ func (s *Service) SyncAutoCategories(ctx context.Context) error {
 	changed := false
 	for _, l := range libs {
 		s.backfillGenreIDs(ctx, l, genreMaps)
-		c, err := s.syncLibrary(ctx, l)
+		c, err := s.syncLibrary(ctx, l, time.Now())
 		if err != nil {
 			s.log.Warn("log.vod_autocats_failed", "error", l.Name+": "+err.Error())
 			continue
@@ -144,7 +144,7 @@ func wanted(l store.Library, genres []store.LibraryGenre, now time.Time) []wantC
 	return out
 }
 
-func (s *Service) syncLibrary(ctx context.Context, l store.Library) (bool, error) {
+func (s *Service) syncLibrary(ctx context.Context, l store.Library, now time.Time) (bool, error) {
 	genres, err := s.st.LibraryGenres(ctx, l.ID, l.CatGenres)
 	if err != nil {
 		return false, err
@@ -159,7 +159,7 @@ func (s *Service) syncLibrary(ctx context.Context, l store.Library) (bool, error
 	}
 	changed := false
 	keep := map[string]bool{}
-	want := wanted(l, genres, time.Now())
+	want := wanted(l, genres, now)
 	if l.Adult { // no TMDB genres: a category per studio ("Adult | Studio"); movies go to the catch-all
 		want = nil
 		if l.Enabled && l.Kind == "series" {
@@ -175,6 +175,13 @@ func (s *Service) syncLibrary(ctx context.Context, l store.Library) (bool, error
 				want = append(want, wantCat{name, store.AutoRule{Library: l.ID, Type: "studio", Studio: st}})
 			}
 		}
+	}
+	if !l.Adult && len(l.CatYears) == 0 {
+		c, err := s.renewYears(ctx, l, have, now)
+		if err != nil {
+			return false, err
+		}
+		changed = c
 	}
 	for _, w := range want {
 		key := AutoKey(w.rule)
@@ -206,6 +213,38 @@ func (s *Service) syncLibrary(ctx context.Context, l store.Library) (bool, error
 		if err := s.st.DeleteCategories(ctx, drop); err != nil {
 			return changed, err
 		}
+		changed = true
+	}
+	return changed, nil
+}
+
+// renewYears: the ready-made year ranges move on with the year, so in a new
+// one the categories of the last go on with the new ranges (and names, unless
+// renamed) instead of being replaced: they keep their place and bouquets.
+func (s *Service) renewYears(ctx context.Context, l store.Library, have map[string]store.AutoCategory, now time.Time) (bool, error) {
+	last := 0 // the year they were made or renewed in: that of the open range
+	for _, c := range have {
+		if c.Rule.Type == "years" && c.Rule.To == 0 && c.Rule.From < now.Year() {
+			last = max(last, c.Rule.From)
+		}
+	}
+	if last == 0 {
+		return false, nil
+	}
+	l.CatSmart = nil // the ranges only
+	old, renewed := wanted(l, nil, time.Date(last, 1, 1, 0, 0, 0, 0, time.UTC)), wanted(l, nil, now)
+	changed := false
+	for i := range min(len(old), len(renewed)) {
+		from, to := AutoKey(old[i].rule), AutoKey(renewed[i].rule)
+		c, ok := have[from]
+		if _, taken := have[to]; !ok || taken {
+			continue
+		}
+		if err := s.st.RenewAutoCategory(ctx, c.ID, to, renewed[i].rule, old[i].name, renewed[i].name); err != nil {
+			return changed, err
+		}
+		delete(have, from)
+		have[to] = store.AutoCategory{ID: c.ID, Key: to, Rule: renewed[i].rule}
 		changed = true
 	}
 	return changed, nil
