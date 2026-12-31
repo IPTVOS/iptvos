@@ -36,7 +36,7 @@ if (sc.gstb) {
 const ctx = {
   window: win, document: { getElementById: (id) => els[id] || el(), addEventListener() {}, cookie: sc.cookie || '', documentElement: { className: '' }, body: { className: '' } },
   navigator: { language: 'en' }, location: { search: sc.search || '', pathname: '/c/', protocol: 'http:', host: 'tv.example' },
-  XMLHttpRequest: XHR, setInterval() {}, setTimeout() {}, escape, Date, JSON, Math, String, Number, Array, Object, RegExp, isFinite, parseInt, encodeURIComponent, decodeURIComponent,
+  XMLHttpRequest: XHR, setInterval() {}, setTimeout() {}, clearTimeout() {}, escape, Date, JSON, Math, String, Number, Array, Object, RegExp, isFinite, parseInt, encodeURIComponent, decodeURIComponent,
 };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);

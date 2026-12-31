@@ -116,7 +116,8 @@
   var STB = (function () {
     var g = window.gSTB, box = !!g, mag = !!(g && g.Play);
     var vid = document.getElementById('vid');
-    var hls = null, onEnd = null, onStart = null, startAt = 0;
+    var hls = null, onEnd = null, onStart = null, startAt = 0, held = false;
+    var again = null, fails = 0; // a live stream that ended or did not open is asked for again
     var scale = 1;
 
     function init() {
@@ -127,14 +128,23 @@
           event: 0,
           onEvent: function (ev) {
             ev = parseInt(ev, 10);
-            if (ev === 1 && onEnd) onEnd();
-            if (ev === 4) { if (startAt > 0) { try { g.SetPosTime(startAt); } catch (e3) { /* ok */ } startAt = 0; } if (onStart) onStart(); }
+            if (ev === 1) ended(); // end of the media
+            if (ev === 5) lost(); // the media did not open
+            if (ev === 4) { fails = 0; if (startAt > 0) { try { g.SetPosTime(startAt); } catch (e3) { /* ok */ } startAt = 0; } if (onStart) onStart(); }
           }
         };
       } else {
-        vid.addEventListener('ended', function () { if (onEnd) onEnd(); });
-        vid.addEventListener('playing', function () { if (onStart) onStart(); });
+        vid.addEventListener('ended', ended);
+        vid.addEventListener('error', function () { if (vid.getAttribute('src')) lost(); });
+        vid.addEventListener('playing', function () { fails = 0; if (onStart) onStart(); });
       }
+    }
+    var live = null; // starts the live stream that is on again
+    function ended() { if (onEnd) onEnd(); else lost(); }
+    function lost() {
+      if (!live) return;
+      clearTimeout(again);
+      again = setTimeout(live, Math.min(15000, 3000 * ++fails));
     }
     function field(name, def) { try { return g[name] ? String(g[name]()) : def; } catch (e) { return def; } }
     // On a box "playing" goes on <html> as well as <body>: the root background
@@ -150,6 +160,7 @@
     }
     function stop() {
       playing(false);
+      clearTimeout(again); live = null; held = false;
       if (mag) { try { g.Stop(); } catch (e) { /* ok */ } return; }
       if (hls) { hls.destroy(); hls = null; }
       vid.pause(); vid.removeAttribute('src'); try { vid.load(); } catch (e2) { /* ok */ }
@@ -161,11 +172,13 @@
       onEnd = opts.onEnd || null;
       onStart = opts.onStart || null;
       startAt = opts.startAt || 0;
+      if (opts.live) live = function () { play(url, opts); };
       playing(true);
       if (mag) { try { g.Play('ffmpeg ' + url); } catch (e) { /* ok */ } return; }
       vid.style.display = 'block';
       if (/\.m3u8(\?|$)/.test(url) && window.Hls && window.Hls.isSupported()) {
-        hls = new window.Hls({ lowLatencyMode: true });
+        hls = new window.Hls({ lowLatencyMode: !!opts.live, startPosition: opts.live ? -1 : 0 });
+        hls.on(window.Hls.Events.ERROR, function (_, d) { if (d.fatal) lost(); });
         hls.loadSource(url);
         hls.attachMedia(vid);
       } else {
@@ -196,9 +209,9 @@
       deviceId: function () { return box ? field('GetUID', '') : ''; },
       play: play, stop: stop, rect: rect, full: full,
       setScale: function (s) { scale = s; },
-      pause: function () { if (mag) { try { g.Pause(); } catch (e) { /* ok */ } } else vid.pause(); },
-      resume: function () { if (mag) { try { g.Continue(); } catch (e) { /* ok */ } } else vid.play(); },
-      paused: function () { return mag ? false : vid.paused; },
+      pause: function () { held = true; if (mag) { try { g.Pause(); } catch (e) { /* ok */ } } else vid.pause(); },
+      resume: function () { held = false; if (mag) { try { g.Continue(); } catch (e) { /* ok */ } } else vid.play(); },
+      paused: function () { return mag ? held : vid.paused; },
       pos: function () { if (mag) { try { return g.GetPosTime(); } catch (e) { return 0; } } return vid.currentTime || 0; },
       len: function () { if (mag) { try { return g.GetMediaLen(); } catch (e) { return 0; } } return isFinite(vid.duration) ? vid.duration : 0; },
       seek: function (s) { if (mag) { try { g.SetPosTime(Math.max(0, s)); } catch (e) { /* ok */ } } else vid.currentTime = Math.max(0, s); }
@@ -232,6 +245,7 @@
     episodeURL: function (id, ext) { var c = A.creds; return c.server + '/series/' + encodeURIComponent(c.username) + '/' + encodeURIComponent(c.password) + '/' + id + '.' + (ext || 'mp4'); },
     shiftURL: function (id, start, stop) {
       var c = A.creds;
+      if (!STB.mag) return c.server + '/timeshift/' + encodeURIComponent(c.username) + '/' + encodeURIComponent(c.password) + '/' + Math.max(1, Math.ceil((stop - start) / 60)) + '/' + Math.floor(start) + '/' + id + '.m3u8?player=html';
       return c.server + '/streaming/timeshift.php?' + qs({ username: c.username, password: c.password, stream: id, start: Math.floor(start), duration: Math.max(1, Math.ceil((stop - start) / 60)) });
     }
   };
@@ -351,6 +365,7 @@
       if (k >= 48 && k <= 57 && pin.length < 8) { pin += String(k - 48); self.render(); if (pin.length >= 4) submit(); return; }
       if (k === KEY.BACK || k === KEY.EXIT) back();
     };
+    this.close = function () { clearTimeout(timer); };
     function submit() {
       A.line('POST', 'adult/unlock', { pin: pin }, function (err) {
         if (err) { pin = ''; toast(T('wrongpin')); self.render(); return; }
@@ -480,7 +495,7 @@
     function playChan(s) {
       playing = s;
       store.set('live.last', s.stream_id);
-      STB.play(A.liveURL(s.stream_id));
+      STB.play(A.liveURL(s.stream_id), { live: true });
       var pv = document.getElementById('pv'); if (pv) pv.innerHTML = '';
       preview();
       chans.draw();
@@ -508,8 +523,9 @@
       cats.draw(); chans.draw(); drawEPG();
       if (playing) preview();
     };
-    this.enter = function () { if (playing) { STB.play(A.liveURL(playing.stream_id)); } };
-    this.close = function () { STB.stop(); };
+    this.enter = function () { if (playing) { STB.play(A.liveURL(playing.stream_id), { live: true }); } };
+    this.leave = function () { clearTimeout(numTimer); numBuf = ''; };
+    this.close = function () { this.leave(); STB.stop(); };
     this.key = function (k) {
       if (k >= 48 && k <= 57) { numBuf += String(k - 48); toast(T('zap') + ' ' + numBuf); clearTimeout(numTimer); numTimer = setTimeout(jump, 1500); return; }
       if (k === KEY.LEFT) { if (focus === 1) { focus = 0; cats.active = true; chans.active = false; cats.draw(); chans.draw(); } return; }
@@ -575,7 +591,7 @@
     var list = opts.list || null, index = opts.index || 0;
     function cur() { return list ? list[index] : null; }
     function start() {
-      if (opts.live) STB.play(A.liveURL(cur().stream_id));
+      if (opts.live) STB.play(A.liveURL(cur().stream_id), { live: true });
       else STB.play(opts.url, { startAt: opts.startAt || 0, onEnd: function () { if (opts.key) saveProgress(opts.key, STB.len(), STB.len()); if (opts.onEnded) opts.onEnded(); else back(); } });
       STB.full();
       show();
@@ -605,7 +621,7 @@
     this.leave = function () { clearInterval(tick); };
     this.enter = function () { start(); };
     this.close = function () {
-      clearInterval(tick); clearTimeout(osdTimer);
+      clearInterval(tick); clearTimeout(osdTimer); clearTimeout(numTimer);
       if (!opts.live && opts.key) saveProgress(opts.key, STB.pos(), STB.len());
       STB.stop();
       if (opts.onBack) opts.onBack(index);
