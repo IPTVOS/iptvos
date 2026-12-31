@@ -14,6 +14,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
 	"github.com/IPTVOS/iptvos/panel/internal/mailtpl"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/storefront"
 )
 
 // outbox keeps the e-mails sent, by address (subject and text).
@@ -125,5 +126,52 @@ func TestRecoverRenewal(t *testing.T) {
 	e.s.recoverCheckouts(e.ctx)
 	if got := box.to(e.c.Email); len(got) != 1 {
 		t.Errorf("the line was renewed with another order: %q", got[1:])
+	}
+}
+
+// TestReminderLink: the reminder says "renew it here" only for a line that
+// is renewed here, or in the other shop that bills it.
+func TestReminderLink(t *testing.T) {
+	e := newSales(t)
+	box := e.mails()
+	e.s.publicURL = "https://panel.example.test"
+	e.exec(`UPDATE billing_config SET reminder_days = 7 WHERE id = 1`)
+	e.exec(`UPDATE customers SET email_verified = true WHERE id = $1`, e.c.ID)
+	pkg := e.pkg("Month", 30, 1, 1000, 0)
+	own, billed := e.line("ownline", pkg, 1, inDays(3)), e.line("billedline", pkg, 1, inDays(3))
+	e.exec(`UPDATE users SET external_ref = 'whmcs-1' WHERE id = $1`, billed.ID)
+	rs := e.restreamLineOf("restreamline", e.restream(5, 2000), 5, 3)
+	e.exec(`UPDATE billing_config SET restream_enabled = false WHERE id = 1`)
+	find := func(name string) string {
+		t.Helper()
+		for _, m := range box.to(e.c.Email) {
+			if strings.Contains(m, name) {
+				return m
+			}
+		}
+		t.Fatalf("no reminder for %s: %q", name, box.to(e.c.Email))
+		return ""
+	}
+	e.s.sendReminders(e.ctx)
+	if m := find(own.Username); !strings.Contains(m, "?renew=1") {
+		t.Errorf("a line renewed here: %q", m)
+	}
+	for _, u := range []*store.User{billed, rs} {
+		if m := find(u.Username); strings.Contains(m, "?renew=1") || strings.Contains(m, "Renew it in time here") {
+			t.Errorf("%s cannot be renewed here: %q", u.Username, m)
+		}
+	}
+	// the operator's storefront sells through another shop
+	f, err := e.s.st.CreateStorefront(e.ctx, &store.Storefront{Slug: "ext" + randomString(8, userChars), Name: "Shop", ThemeID: "clean", DefaultLang: "en", Langs: []string{"en"}, Currency: "EUR"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { e.exec(`DELETE FROM storefronts WHERE id = $1`, f.ID) })
+	e.exec(`UPDATE storefronts SET status = 'published', options = '{"order_via": {"mode": "external", "external": {"url": "https://shop.example.test", "renew_url": "https://shop.example.test/clientarea"}}}' WHERE id = $1`, f.ID)
+	e.s.fronts = storefront.NewResolver(e.s.st)
+	there := e.line("thereline", pkg, 1, inDays(4))
+	e.s.sendReminders(e.ctx)
+	if m := find(there.Username); !strings.Contains(m, "https://shop.example.test/clientarea") || strings.Contains(m, "?renew=1") {
+		t.Errorf("a line the other shop renews: %q", m)
 	}
 }

@@ -195,14 +195,14 @@ func (s *Service) sendReminders(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	renew := s.Offer(ctx).RenewEnabled
 	for _, l := range list {
 		lang := s.b.Resolve(l.Lang)
 		t := func(k string, args ...string) string { return s.b.T(lang, k, args...) }
 		link := s.webURL() + "/account/lines/" + strconv.FormatInt(l.UserID, 10)
+		at := s.renewLink(ctx, l.UserID, link)
 		vals := map[string]string{"line.username": l.Username, "line.expires": l.ExpDate.Format("2006-01-02"), "link": link}
-		if renew {
-			vals["link"], vals["renew"] = link+"?renew=1", "yes"
+		if at != "" {
+			vals["link"], vals["renew"] = at, "yes"
 		}
 		if done, err := s.sendTemplate(ctx, "reminder", lang, l.Email, vals); done {
 			if err != nil {
@@ -214,8 +214,8 @@ func (s *Service) sendReminders(ctx context.Context) {
 		}
 		var b strings.Builder
 		b.WriteString(t("mail.reminder_text", "name", s.serverName(), "line", l.Username, "date", l.ExpDate.Format("2006-01-02")) + "\n\n")
-		if renew {
-			b.WriteString(t("mail.reminder_renew") + "\n" + link + "?renew=1\n")
+		if at != "" {
+			b.WriteString(t("mail.reminder_renew") + "\n" + at + "\n")
 		} else {
 			b.WriteString(t("mail.reminder_contact") + "\n" + link + "\n")
 		}
@@ -226,6 +226,24 @@ func (s *Service) sendReminders(ctx context.Context) {
 		}
 		_ = s.st.MarkReminded(ctx, l.UserID, l.ExpDate)
 	}
+}
+
+// renewLink is where the line is renewed: its page in the customer area
+// (link) when the panel sells its renewal, the other shop that bills it, or
+// "" when it cannot be renewed by the customer.
+func (s *Service) renewLink(ctx context.Context, id int64, link string) string {
+	u, err := s.st.UserByID(ctx, id)
+	if err != nil {
+		return ""
+	}
+	if s.LineBilledExternally(ctx, u) {
+		return s.RenewURLFor(ctx, u)
+	}
+	off := s.OfferForLine(ctx, u)
+	if !s.CanRenewLine(ctx, u) || (u.Kind == "restream" && !off.Restream) || (u.Kind != "restream" && !off.RenewEnabled) {
+		return ""
+	}
+	return link + "?renew=1"
 }
 
 // ---- panel endpoints ---------------------------------------------------------------------
