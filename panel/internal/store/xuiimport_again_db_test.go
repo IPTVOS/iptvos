@@ -69,3 +69,43 @@ func TestImportXUIChannelOrder(t *testing.T) {
 		t.Fatalf("order %v", got)
 	}
 }
+
+// TestImportXUISeriesMoved: the new episodes of a later run go to the series
+// where it is now, also when it was moved to another library.
+func TestImportXUISeriesMoved(t *testing.T) {
+	const source = "xui.one:moved"
+	s, ctx := xuiTestStore(t, source)
+	ep := func(n int) RemoteEpisode {
+		return RemoteEpisode{Season: 1, Episode: n, Title: "E", URL: "https://up.example.com/series/u/p/" + string(rune('0'+n)) + ".mp4"}
+	}
+	c := XUICatalog{Source: source, Sections: []string{"series"}, Series: []XUITitle{{XUIID: 77, EpisodeIDs: []int64{921001},
+		Title: RemoteTitle{Title: "Moved Series", Episodes: []RemoteEpisode{ep(1)}}}}}
+	if _, err := s.ImportXUICatalog(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	item, err := s.XUIMapped(ctx, XUIKindSeries, 77)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, kind, remote := "XUI moved target", "series", "remote"
+	lib, err := s.SaveLibrary(ctx, 0, LibraryInput{Name: &name, Kind: &kind, Source: &remote})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = s.pool.Exec(ctx, `DELETE FROM vod_libraries WHERE id = $1`, lib.ID) })
+	if err := s.MoveTitle(ctx, item, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	c.Series[0].EpisodeIDs = []int64{921001, 921002}
+	c.Series[0].Title.Episodes = []RemoteEpisode{ep(1), ep(2)}
+	if _, err := s.ImportXUICatalog(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	var titles, episodes int
+	if err := s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM vod_items WHERE title = 'Moved Series'), (SELECT count(*) FROM vod_episodes WHERE item_id = $1)`, item).Scan(&titles, &episodes); err != nil {
+		t.Fatal(err)
+	}
+	if titles != 1 || episodes != 2 {
+		t.Fatalf("%d series, %d episodes in the one that was moved; want 1 and 2", titles, episodes)
+	}
+}
