@@ -81,6 +81,7 @@ over **Down** gives the reason:
 |---|---|
 | "The source does not work" | The source does not answer or delivers nothing. |
 | "Every source failed; the next try comes shortly" | Every source failed several times and is rested for a while (30 minutes, then 60). While someone watches, the server tries the source that is free again soonest every 30 seconds. |
+| "Its provider is disabled" | Every source of the channel belongs to a provider you disabled. |
 | "No server can play it" | None of the channel's servers can take viewers (not connected, draining or agent too old). |
 
 **Viewers** then counts the viewers of all stream servers. The column **Source
@@ -144,7 +145,7 @@ Every row has its actions on the right:
 |---|---|
 | **Start** / **Stop** | Channels with catch-up: starts the channel or ends it. |
 | **Test** | Channels without catch-up: plays the channel briefly to check its source; afterwards it waits for viewers again. |
-| **Restart** | The channel starts over. Viewers are disconnected for a moment. |
+| **Restart** | The channel reads its sources again, starting with the main source. Viewers see a short stall. |
 | **Preview** | Plays the channel in the browser. |
 | **Edit** | Opens the channel editor (section 5). A click on the row does the same. |
 
@@ -175,7 +176,7 @@ What the buttons do on the stream servers:
 | Action | What happens |
 |---|---|
 | **Start** | The channel starts on its source server (else on the first server that can take viewers). When nobody watches, it stops again after 60 seconds. |
-| **Restart** | Every server the channel runs on reads its sources again, starting with the main source. Viewers stay connected. When the channel runs nowhere, it is started. |
+| **Restart** | Every server the channel runs on reads its sources again, starting with the main source. Viewers stay connected; only when its advanced settings changed since it started do they reconnect. When the channel runs nowhere, it is started. |
 | **Stop** | The channel is stopped on every server, its viewers are disconnected, and it stays **Stopped** as above. |
 
 Only team members see **Start**, **Stop**, **Restart**, **Fingerprint** and
@@ -263,8 +264,7 @@ and arrows to move it.
 
 **How failover works:** when a source stops delivering, the channel moves on to
 the next row. While it runs on a backup, the editor says so and the running row
-is marked **Active**. At its next start the channel goes back to the main
-source.
+is marked **Active**. The channel goes back to the main source by itself.
 
 In detail: when a source answers "not
 found" (404 or 410), the channel moves to the next row at once; on other errors
@@ -274,12 +274,29 @@ the channel runs on a backup, the server checks the main source every 5 minutes
 and switches back as soon as it delivers a picture, without breaking the
 running picture. Viewers stay connected through every switch.
 
+For that check the server needs a connection of its own at the main source's
+provider, beside the one of the running backup. When the provider has none free,
+the backup goes on, the server tries again 5 minutes later, and the main source
+is the first one tried when the backup ends. **Restart** tries it at once.
+
+**Changing the sources of a running channel:** adding, moving or removing
+backups does not interrupt it; the new list counts from the next switch on. The
+channel only starts again, and its viewers reconnect, when the row it plays
+right now was changed or removed. The editor asks before it saves such a change.
+
+**A provider you disable** takes its rows out of play: the channel goes on with
+the rows of other providers. A channel without one does not start; the list shows
+it as **Down** with the reason "Its provider is disabled".
+
 Below the table:
 
 | Field | Effect |
 |---|---|
-| **User agent of the main source** | Sent instead of the provider's user agent. Filled in by the import when the playlist names one. Empty = the provider's. |
+| **User agent of the main source** | Sent instead of the provider's user agent. Filled in by the import when the playlist names one. Empty = the provider's. Backups are read with the user agent of their own provider. |
 | **Referer of the main source** | For sources that only answer with this referer. Not sent for backups. |
+
+Both belong to the main source. When another row becomes the main source, they
+change with it: a source picked from a provider brings what its playlist names.
 
 At the top right is the switch **Keep the name in sync with the provider**: when
 the provider renames the channel, the channel name follows. The channel needs a

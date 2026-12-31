@@ -89,8 +89,8 @@ func LoadConfig(path string) (Config, error) {
 			return c, fmt.Errorf("%s: channel %q twice", path, ch.ID)
 		}
 		seen[ch.ID] = true
-		if len(ch.Sources) == 0 || len(ch.Sources) > 10 {
-			return c, fmt.Errorf("%s: channel %q needs 1 to 10 sources", path, ch.ID)
+		if len(ch.Sources) == 0 || len(ch.Sources) > maxSources {
+			return c, fmt.Errorf("%s: channel %q needs 1 to %d sources", path, ch.ID, maxSources)
 		}
 		for i, s := range ch.Sources {
 			if err := s.Validate(); err != nil {

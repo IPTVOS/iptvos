@@ -205,9 +205,10 @@ moves to a new domain. The example:
 5. Switches:
    - **Also backup sources** (default: on): replaces in the backups too.
    - **Ignore upper/lower case**.
-   - **Restart running streams**: running streams whose main source changes
-     restart at once with the new address. Streams where only a backup changes
-     do not restart. All others pick up the new address at their next start.
+   - **Restart running streams**: running streams whose main source changes read
+     the new address at once, also when they play a backup right now. Without it
+     only a stream that plays a changed address starts again; one on a backup
+     that did not change goes on until its main source is tried again.
 6. **Preview**. The card "Preview – nothing changed yet" shows "{streams}
    streams, {backups} backup sources" and up to 10 examples with the old and
    the new address.

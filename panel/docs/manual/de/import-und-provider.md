@@ -49,12 +49,16 @@ Die Kurzform:
 5. **Verbindungslimit durchsetzen**: an (empfohlen). Ein Kanal startet dann nur,
    wenn eine Verbindung frei ist. Sonst bekommen Zuschauer einen Fehler, statt
    dass der Provider deine Line wegen zu vieler Verbindungen sperrt.
-6. **Aktiviert**: an. Ist ein Provider deaktiviert, startet keiner seiner Kanäle
-   und es laufen keine Prüfungen.
+6. **Aktiviert**: an. Ist ein Provider deaktiviert, werden seine Quellen weder
+   abgespielt noch geprüft. Kanäle laufen mit ihren Backups bei anderen
+   Providern weiter; ein Kanal ohne solches Backup startet nicht.
 7. Optional unter **Verbindung**:
    - **User-Agent**: **FFmpeg (Standard)**, **VLC**, **TiviMate**,
      **IPTV Smarters** oder **Benutzerdefiniert**. Manche Provider akzeptieren
-     nur bestimmte Player. Gilt für Playlist-Downloads, Prüfungen und den Ingest.
+     nur bestimmte Player. Gilt für Playlist-Downloads, Prüfungen und wenn die
+     Stream-Server die Quellen dieses Providers lesen. Ein eigener User-Agent des
+     Kanals geht vor. Änderst du ihn, starten die Kanäle neu, die gerade diesen
+     Provider abspielen.
    - **Ausgehender Proxy**: Playlist-Downloads, Prüfungen und Ingest laufen über
      diesen HTTP-Proxy, sodass der Provider die IP deines Servers nie sieht.
 8. **Notizen** (nur im Panel sichtbar), dann speichern.
@@ -260,13 +264,16 @@ Adresse:
    aber wahrscheinlich nicht abspielen.
 4. **Kanal**: Bei gleichem Namen ist der Kanal schon gewählt, sonst suche ihn.
 5. Optional **Logo des Providers übernehmen**.
-6. **Laufenden Kanal jetzt umschalten**: an = läuft der Kanal gerade, startet
-   der Ingest sofort mit der neuen Quelle neu (kurzer Aussetzer). Aus = die neue
-   Quelle gilt ab dem nächsten Start.
+6. **Laufenden Kanal jetzt umschalten**: an = ein laufender Kanal liest die neue
+   Quelle sofort, auch wenn er gerade über ein Backup läuft (kurzer Aussetzer).
+   Aus = ein Kanal auf einem Backup bleibt dort, bis seine Hauptquelle wieder
+   versucht wird, höchstens 5 Minuten. Lief der Kanal über die alte Quelle,
+   startet er in beiden Fällen mit der neuen neu.
 7. **Quelle ersetzen**.
 
-Der Kanal behält Name, Kategorien, Bouquets und ID. Die Apps deiner Zuschauer
-merken nichts.
+Der Kanal behält Name, Kategorien, Bouquets und ID. User-Agent und Referer der
+alten Quelle fallen weg; die neue bringt mit, was ihre Playlist nennt. Die
+Adresse des Kanals in den Apps deiner Zuschauer bleibt gleich.
 
 Dasselbe geht aus der Kanalliste mit **Quelle aus Providern ersetzen…** und im
 Kanal-Editor mit **Aus Providern wählen** – dort kannst du den Eintrag auch als

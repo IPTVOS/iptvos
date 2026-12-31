@@ -741,6 +741,9 @@ type NewStream struct {
 	RestartSchedule *RestartSchedule
 	// NameSync: the name follows the provider's playlist (needs ProviderID).
 	NameSync bool
+	// The request headers its main source needs ("" = the provider's user
+	// agent / none).
+	SourceUserAgent, SourceReferer string
 }
 
 func (s *Store) CreateStream(ctx context.Context, in NewStream) (*Stream, error) {
@@ -763,9 +766,10 @@ func (s *Store) CreateStream(ctx context.Context, in NewStream) (*Stream, error)
 	}
 	var id int64
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO streams (name, stream_slug, source_url, stream_type, category_id, logo_url, epg_channel_id, sort_order, provider_id, notes, restart_schedule, name_sync)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11, '{}'::jsonb), $12::bool AND $9::bigint IS NOT NULL) RETURNING id`,
+		INSERT INTO streams (name, stream_slug, source_url, stream_type, category_id, logo_url, epg_channel_id, sort_order, provider_id, notes, restart_schedule, name_sync, source_user_agent, source_referer)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11, '{}'::jsonb), $12::bool AND $9::bigint IS NOT NULL, $13, $14) RETURNING id`,
 		in.Name, in.Slug, in.SourceURL, in.StreamType, categoryID, in.LogoURL, in.EPGChannelID, in.SortOrder, in.ProviderID, in.Notes, in.RestartSchedule, in.NameSync,
+		in.SourceUserAgent, in.SourceReferer,
 	).Scan(&id); err != nil {
 		return nil, mapErr(err)
 	}
@@ -983,6 +987,7 @@ type StreamPatch struct {
 	SourceHeaders         *map[string]string // validated by the caller (CleanSourceHeaders)
 	SourceHLSMaxBandwidth *int64             // bits/s; 0 = the highest variant
 	EngineOptions         *ChannelOptions    // replaces them; checked by the caller (Clean)
+	Backups               *[]StreamSource    // replaces the backup sources, in one step with the main one; checked by the caller
 }
 
 func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Stream, error) {
@@ -1061,6 +1066,11 @@ func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Str
 	}
 	if err != nil {
 		return nil, err
+	}
+	if p.Backups != nil {
+		if err := setSources(ctx, tx, id, *p.Backups); err != nil {
+			return nil, err
+		}
 	}
 	st, err := scanStream(tx.QueryRow(ctx, streamSelect+` WHERE s.id = $1`, id))
 	if err != nil {

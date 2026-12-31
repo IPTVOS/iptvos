@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"net/url"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -375,14 +373,14 @@ type liveChannel struct {
 	ID        int64
 	Source    string
 	Backups   []string
-	MaxBW     int64   // the main source's hls_max_bandwidth (0: none)
-	BackupBW  []int64 // the backups', in their order
-	UA        string
-	Referer   string
+	MaxBW     int64             // the main source's hls_max_bandwidth (0: none)
+	BackupBW  []int64           // the backups', in their order
+	UA        string            // the main source's; "": its provider's
+	Referer   string            // the main source's
 	Headers   map[string]string // streams.source_headers (Cookie, X-…)
 	Adult     bool
 	Timeshift bool // it records (catch-up days)
-	MaxConn   int  // its provider's connection limit (0: unknown or none)
+	MaxConn   int  // the connection limit of First (0: unknown or none; Build)
 	Name      string
 	Rec       recSettings          // catch-up days and Minute Delay (recording.go)
 	Home      uint32               // a 24/7 channel: the server its files are on (sources.go)
@@ -420,7 +418,7 @@ func (d db) channels(ctx context.Context) ([]liveChannel, error) {
 	rows, err := d.pool.Query(ctx, `SELECT s.id, s.source_url, COALESCE(s.source_user_agent, ''), COALESCE(s.source_referer, ''),
 		EXISTS (SELECT 1 FROM stream_categories sc JOIN categories c ON c.id = sc.category_id WHERE sc.stream_id = s.id AND c.is_adult),
 		COALESCE((SELECT array_agg(ss.source_url ORDER BY ss.sort_order, ss.id) FROM stream_sources ss WHERE ss.stream_id = s.id), '{}'),
-		s.archive_days > 0, COALESCE((SELECT p.max_connections FROM providers p WHERE p.id = s.provider_id), 0),
+		s.archive_days > 0,
 		s.source_headers, s.name, s.archive_days, COALESCE(d.minute_delay, 0), COALESCE(d.delay_fallback, 'live'),
 		COALESCE(s.source_hls_max_bandwidth, 0),
 		COALESCE((SELECT array_agg(COALESCE(ss.hls_max_bandwidth, 0) ORDER BY ss.sort_order, ss.id) FROM stream_sources ss WHERE ss.stream_id = s.id), '{}'),
@@ -434,7 +432,7 @@ func (d db) channels(ctx context.Context) ([]liveChannel, error) {
 	var out []liveChannel
 	for rows.Next() {
 		var c liveChannel
-		if err := rows.Scan(&c.ID, &c.Source, &c.UA, &c.Referer, &c.Adult, &c.Backups, &c.Timeshift, &c.MaxConn, &c.Headers,
+		if err := rows.Scan(&c.ID, &c.Source, &c.UA, &c.Referer, &c.Adult, &c.Backups, &c.Timeshift, &c.Headers,
 			&c.Name, &c.Rec.Days, &c.Rec.Delay, &c.Rec.Fallback, &c.MaxBW, &c.BackupBW, &c.Opts, &c.Provider, &c.BackupPrv); err != nil {
 			return nil, err
 		}
@@ -442,6 +440,32 @@ func (d db) channels(ctx context.Context) ([]liveChannel, error) {
 			c.Timeshift, c.Rec.Days = false, 0
 		}
 		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// sourceProvider is what a provider says about its sources.
+type sourceProvider struct {
+	UA      string // the user agent they are read with ("": the servers' own)
+	MaxConn int    // its connection limit (0: none)
+	Off     bool   // disabled: its sources are not read
+}
+
+// sourceProviders returns every provider's part in its sources.
+func (d db) sourceProviders(ctx context.Context) (map[int64]sourceProvider, error) {
+	rows, err := d.pool.Query(ctx, `SELECT id, user_agent, max_connections, NOT enabled FROM providers`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]sourceProvider{}
+	for rows.Next() {
+		var id int64
+		var p sourceProvider
+		if err := rows.Scan(&id, &p.UA, &p.MaxConn, &p.Off); err != nil {
+			return nil, err
+		}
+		out[id] = p
 	}
 	return out, rows.Err()
 }
@@ -492,7 +516,7 @@ func (d db) bouquetChannels(ctx context.Context) (map[int][]int64, error) {
 // cookie or token of one provider never goes to another), and only headers
 // the source may send (an RTSP source sets some itself).
 func sourceHeaders(main, u string, h map[string]string) map[string]string {
-	if len(h) == 0 || !sameHost(main, u) {
+	if len(h) == 0 || !store.SameHost(main, u) {
 		return nil
 	}
 	out := map[string]string{}
@@ -502,12 +526,6 @@ func sourceHeaders(main, u string, h map[string]string) map[string]string {
 		}
 	}
 	return out
-}
-
-func sameHost(a, b string) bool {
-	ua, err1 := url.Parse(a)
-	ub, err2 := url.Parse(b)
-	return err1 == nil && err2 == nil && ua.Host != "" && strings.EqualFold(ua.Host, ub.Host)
 }
 
 // chanConf is a channel's server settings (#52): its servers in priority

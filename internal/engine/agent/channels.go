@@ -63,13 +63,17 @@ func newChanTable(list []channel.Config, prev *chanTable) *chanTable {
 // tab is the current channel list.
 func (a *Agent) tab() *chanTable { return a.chans.Load() }
 
+// maxSources is how many sources a channel may have: the main one and ten
+// backups (Main sends no more, streamlink's channelSources).
+const maxSources = 11
+
 // checkChannel applies the config file's rules to one channel.
 func checkChannel(ch channel.Config) error {
 	if ch.ID == "" || strings.ContainsAny(ch.ID, "/. ") {
 		return fmt.Errorf("bad channel id %q", ch.ID)
 	}
-	if len(ch.Sources) == 0 || len(ch.Sources) > 10 {
-		return fmt.Errorf("channel %q needs 1 to 10 sources", ch.ID)
+	if len(ch.Sources) == 0 || len(ch.Sources) > maxSources {
+		return fmt.Errorf("channel %q needs 1 to %d sources", ch.ID, maxSources)
 	}
 	for i, s := range ch.Sources {
 		if err := s.Validate(); err != nil {

@@ -209,9 +209,10 @@ Provider auf eine neue Domain umzieht. Das Beispiel:
    - **Auch Backup-Quellen** (Vorgabe: an): ersetzt auch in den Backups.
    - **Groß-/Kleinschreibung ignorieren**.
    - **Laufende Streams neu starten**: Laufende Streams, deren Hauptquelle sich
-     ändert, starten sofort mit der neuen Adresse. Streams, bei denen sich nur
-     ein Backup ändert, starten nicht neu. Alle anderen nehmen die neue Adresse
-     beim nächsten Start.
+     ändert, lesen die neue Adresse sofort, auch wenn sie gerade über ein Backup
+     laufen. Ohne den Schalter startet nur ein Stream neu, der eine geänderte
+     Adresse abspielt; einer auf einem unveränderten Backup läuft weiter, bis
+     seine Hauptquelle wieder versucht wird.
 6. **Vorschau**. Die Karte „Vorschau – noch nichts geändert“ zeigt „{streams}
    Streams, {backups} Backup-Quellen“ und bis zu 10 Beispiele mit alter und
    neuer Adresse.

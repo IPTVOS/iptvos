@@ -83,6 +83,7 @@ Kanal auf irgendeinem Server, gilt er als laufend. Ein ruhender Kanal steht auf
 |---|---|
 | „Die Quelle funktioniert nicht“ | Die Quelle antwortet nicht oder liefert nichts. |
 | „Alle Quellen sind ausgefallen; der nächste Versuch folgt in Kürze“ | Jede Quelle ist mehrmals gescheitert und wird eine Weile geschont (30 Minuten, danach 60). Schaut jemand, versucht der Server alle 30 Sekunden die Quelle, die am ehesten wieder frei ist. |
+| „Sein Provider ist deaktiviert“ | Jede Quelle des Kanals gehört zu einem Provider, den du deaktiviert hast. |
 | „Kein Server kann ihn abspielen“ | Kein Server des Kanals kann Zuschauer annehmen (nicht verbunden, wird geleert oder Agent zu alt). |
 
 **Zuschauer** zählt dann die Zuschauer aller Stream-Server. Die Spalte
@@ -146,7 +147,7 @@ Jede Zeile hat rechts ihre Aktionen:
 |---|---|
 | **Starten** / **Stoppen** | Kanäle mit Catch-up: startet den Kanal bzw. beendet ihn. |
 | **Testen** | Kanäle ohne Catch-up: spielt den Kanal kurz, um die Quelle zu prüfen; danach wartet er wieder auf Zuschauer. |
-| **Neu starten** | Der Kanal startet neu. Zuschauer werden kurz getrennt. |
+| **Neu starten** | Der Kanal liest seine Quellen neu, beginnend mit der Hauptquelle. Zuschauer sehen einen kurzen Aussetzer. |
 | **Vorschau** | Spielt den Kanal im Browser ab. |
 | **Bearbeiten** | Öffnet den Kanal-Editor (Abschnitt 5). Ein Klick auf die Zeile tut dasselbe. |
 
@@ -179,7 +180,7 @@ Was die Knöpfe auf den Stream-Servern tun:
 | Aktion | Was passiert |
 |---|---|
 | **Starten** | Der Kanal startet auf seinem Quellserver (sonst auf dem ersten Server, der Zuschauer annehmen kann). Schaut niemand, stoppt er nach 60 Sekunden wieder. |
-| **Neu starten** | Jeder Server, auf dem der Kanal läuft, liest die Quellen neu, beginnend mit der Hauptquelle. Die Zuschauer bleiben verbunden. Läuft der Kanal nirgends, wird er gestartet. |
+| **Neu starten** | Jeder Server, auf dem der Kanal läuft, liest die Quellen neu, beginnend mit der Hauptquelle. Die Zuschauer bleiben verbunden; nur wenn sich seine erweiterten Einstellungen seit dem Start geändert haben, verbinden sie sich neu. Läuft der Kanal nirgends, wird er gestartet. |
 | **Stoppen** | Der Kanal wird auf allen Servern angehalten, seine Zuschauer werden getrennt, und er bleibt **Gestoppt** wie oben. |
 
 **Starten**, **Stoppen**, **Neu starten**, **Fingerprint** und **Quell-URL
@@ -267,8 +268,8 @@ festlegen** (die Zeile wird Hauptquelle, die alte Hauptquelle erstes Backup),
 
 **So funktioniert der Failover:** Liefert eine Quelle nichts mehr, wechselt der
 Kanal zur nächsten Zeile. Läuft er gerade über ein Backup, zeigt der Editor das
-an, die laufende Zeile ist als **Aktiv** markiert. Beim nächsten Start kehrt
-der Kanal zur Hauptquelle zurück.
+an, die laufende Zeile ist als **Aktiv** markiert. Zur Hauptquelle kehrt der
+Kanal von selbst zurück.
 
 Im Einzelnen: Antwortet eine Quelle mit
 „nicht gefunden“ (404 oder 410), geht der Kanal sofort zur nächsten Zeile; bei
@@ -278,12 +279,32 @@ schaut, gilt als hängend. Läuft der Kanal über ein Backup, prüft der Server 
 Hauptquelle und wechselt zurück, sobald sie ein Bild liefert, ohne dass das
 laufende Bild abreißt. Die Zuschauer bleiben bei jedem Wechsel verbunden.
 
+Für diese Prüfung braucht der Server eine eigene Verbindung beim Provider der
+Hauptquelle, neben der des laufenden Backups. Ist dort keine frei, läuft das
+Backup weiter, der Server versucht es 5 Minuten später wieder, und endet das
+Backup, kommt zuerst die Hauptquelle dran. **Neu starten** versucht sie sofort.
+
+**Quellen eines laufenden Kanals ändern:** Backups hinzufügen, verschieben oder
+entfernen unterbricht ihn nicht; die neue Liste gilt ab dem nächsten Wechsel.
+Neu startet der Kanal nur, und seine Zuschauer verbinden sich neu, wenn die
+Zeile geändert oder entfernt wurde, die er gerade abspielt. Der Editor fragt vor
+dem Speichern einer solchen Änderung nach.
+
+**Deaktivierst du einen Provider**, werden seine Zeilen nicht mehr abgespielt:
+Der Kanal läuft mit den Zeilen anderer Provider weiter. Ein Kanal ohne solche
+Zeile startet nicht; die Liste zeigt ihn als **Ausgefallen** mit dem Grund „Sein
+Provider ist deaktiviert“.
+
 Unter der Tabelle:
 
 | Feld | Wirkung |
 |---|---|
-| **User-Agent der Hauptquelle** | Wird statt des User-Agents des Providers gesendet. Der Import trägt ihn ein, wenn die Playlist einen nennt. Leer = der des Providers. |
+| **User-Agent der Hauptquelle** | Wird statt des User-Agents des Providers gesendet. Der Import trägt ihn ein, wenn die Playlist einen nennt. Leer = der des Providers. Backups werden mit dem User-Agent ihres eigenen Providers gelesen. |
 | **Referer der Hauptquelle** | Für Quellen, die nur mit diesem Referer antworten. Wird für Backups nicht gesendet. |
+
+Beide gehören zur Hauptquelle. Wird eine andere Zeile zur Hauptquelle, wechseln
+sie mit: Eine aus einem Provider gewählte Quelle bringt mit, was ihre Playlist
+nennt.
 
 Oben rechts steht der Schalter **Namen mit dem Provider abgleichen**: Benennt
 der Provider den Sender um, zieht der Kanalname nach. Dafür braucht der Kanal

@@ -48,12 +48,15 @@ The short version:
 5. **Enforce the connection limit**: on (recommended). A channel then only
    starts when a connection is free. Otherwise viewers get an error, instead of
    the provider banning your line for too many connections.
-6. **Enabled**: on. While a provider is disabled, none of its channels start and
-   no checks run.
+6. **Enabled**: on. While a provider is disabled, its sources are neither played
+   nor checked. Channels go on with their backups at other providers; a channel
+   without one does not start.
 7. Optional, under **Connection**:
    - **User agent**: **FFmpeg (default)**, **VLC**, **TiviMate**,
      **IPTV Smarters** or **Custom**. Some providers only accept certain
-     players. Used for playlist downloads, checks and the ingest.
+     players. Used for playlist downloads, checks and when the stream servers
+     read this provider's sources. A channel's own user agent wins. A changed
+     user agent starts the channels playing this provider again.
    - **Outgoing proxy**: playlist downloads, checks and the ingest go through
      this HTTP proxy, so the provider never sees your server's IP.
 8. **Notes** (only visible in the panel), then save.
@@ -255,13 +258,16 @@ address:
 4. **Channel**: with the same name the channel is already chosen, otherwise
    search for it.
 5. Optional: **Take the provider's logo**.
-6. **Switch running channel now**: on = if the channel is playing, the ingest
-   restarts with the new source at once (a short stall). Off = the new source is
-   used from the next start.
+6. **Switch running channel now**: on = a running channel reads the new source
+   at once, also when it plays a backup right now (a short stall). Off = a
+   channel on a backup stays there until its main source is tried again, at most
+   5 minutes later. A channel that was playing the old source starts again with
+   the new one in both cases.
 7. **Replace source**.
 
-The channel keeps its name, categories, bouquets and ID. Your viewers' apps
-notice nothing.
+The channel keeps its name, categories, bouquets and ID. The user agent and the
+referer of the old source go; the new one brings what its playlist names. The
+channel's address in your viewers' apps stays the same.
 
 You can do the same from the channel list with **Replace source from
 providers…** and in the channel editor with **Pick from providers**; there you
