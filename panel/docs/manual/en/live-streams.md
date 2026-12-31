@@ -55,8 +55,8 @@ At the top are counters: **Total**, **Online** (with "… watched"),
 **Viewers** and **Ingest** (the bitrate of all running channels) sort by viewers
 or bitrate.
 
-When the stream server does not answer, the page says so: whether channels are
-running is then unknown, and "Online" shows 0.
+When no stream server is connected, the page says so at the top: no channel
+plays then, and the list shows them as **Down**.
 
 ### A channel's status
 
@@ -64,18 +64,18 @@ running is then unknown, and "Online" shows 0.
 |---|---|
 | **Online** | Running. After it the uptime, if it applies **backup source** (running on a backup right now) and e.g. "3× dropped / 24 h". |
 | **Starting…** | The server is bringing the channel up. |
-| **Down** | A channel with catch-up that is not running, usually because the source does not answer. Team members see **Restart** right next to it. |
+| **Down** | The channel should play and does not: its sources fail while someone watches, a channel with catch-up does not run, no server can play it, or its provider is disabled. Team members see **Restart** right next to it when that can help. |
 | **Waiting** | Any other channel that is not running: it waits for its first viewer ("last ran …" or "not watched yet"). |
 | **Source problems** / **Source down** | A waiting channel whose source had problems in the last checks. |
 | **Stopped** | Stopped in the panel; after it, since when. It does not start, not even for a viewer, until you press **Start** or **Restart**. |
-| **Disabled** | Hidden from every user. With "turned off automatically – source down" when the panel switched it off by itself. |
+| **Disabled** | Hidden from every user. |
 
 Hover over the status to see why a start failed, per server.
 
-The status comes from the stream servers' reports
-(every 5 seconds): **Running**, **Starting** or **Down**. When a channel runs on
-any server, it counts as running. An idle channel shows **Waiting**. Hovering
-over **Down** gives the reason:
+The status comes from the stream servers' reports (every 5 seconds). When a
+channel runs on any server, it counts as online. The editor, the filters and the
+numbers above the list use the same status. **Down** comes with its reason; with
+**Compact rows** on a small screen, hover over it:
 
 | Reason | Meaning |
 |---|---|
@@ -85,7 +85,8 @@ over **Down** gives the reason:
 | "No server can play it" | None of the channel's servers can take viewers (not connected, draining or agent too old). |
 
 **Viewers** then counts the viewers of all stream servers. The column **Source
-server** shows which server reads the channel's source right now.
+server** shows which server reads the channel's source right now. It
+appears on wide screens (from 1536 pixels).
 
 ### Quality problems
 
@@ -94,9 +95,9 @@ The **Quality** column shows icons as soon as a running channel stands out:
 | Problem | Meaning |
 |---|---|
 | **Frozen picture** | The picture has not changed for a while. |
-| **No audio** | The source sends no audio track. |
+| **No audio** | The source sends no audio, or only silence. |
 | **Looping** | The same content repeats instead of the live programme. |
-| **Low bitrate** | The source sends far less data than its resolution needs. Only a hint. |
+| **Low bitrate** | The source sends less than 200 kbit/s, too little for a picture. Only a hint. |
 
 Frozen picture, no audio and looping count as **Problems**, together with
 channels that are down and sources with problems. In every case: check the
@@ -106,11 +107,13 @@ source or use another one (section 5.1).
 
 In the toolbar:
 
-- **All / Online / Ready / Down / Problems / Stopped / Disabled**,
+- **All / Online / Waiting / Down / Problems / Stopped / Disabled**,
 - **All categories** or one category,
 - **All providers**, **Own sources (no provider)** or one provider,
 - the issue filter: **Any issue**, **Frozen picture**, **No audio**,
-  **Looping**, **Low bitrate**, **Source failing** or **No EPG**.
+  **Looping**, **Low bitrate**, **Source failing**, **No EPG** or **No server**.
+  **Any issue** finds failing sources, frozen pictures, missing sound, loops and
+  channels without a server.
 
 The search box finds name, slug, source URL and EPG id; `#123` searches by id.
 The `/` key jumps into the search box.

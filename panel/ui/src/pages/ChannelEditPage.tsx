@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Antenna, CalendarClock, Pencil, ArrowDown, ArrowLeft, ArrowUp, ArrowUpToLine, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Copy, ExternalLink, Film, Fingerprint,
-  Gauge, History, Image, ImageOff, Images, Info, LoaderCircle, Monitor, Play, Plus, Radar, Radio, RotateCw, Server, Square, Trash2, Video, Volume2, X, Zap,
+  Gauge, History, Image, ImageOff, Images, Info, Monitor, Play, Plus, Radar, Radio, RotateCw, Server, Square, Trash2, Video, Volume2, X, Zap,
 } from 'lucide-react';
 import { FingerprintModal } from './Fingerprint';
 import { api } from '../lib/api';
@@ -23,14 +23,17 @@ import {
   Alert, Badge, Button, buttonClass, InfoTip, Card, CardBody, CardHeader, EmptyState, Field, Input, NumberInput, MultiSelect, Segmented, Select, Skeleton, Switch, Textarea, cn,
   useConfirm, useDeleteAction, useToast, type MultiOption, FormBar, PageTopBar,
 } from '../components/ui';
-import { Logo, isCreated, qualityOf } from './ChannelsPage';
+import { Logo, isCreated } from './ChannelsPage';
 import { LogoPicker } from './LogoPicker';
 import { ProviderStreamPicker, type PickerSlot } from './ProviderStreamPicker';
 import { EPGPanel } from './EPGPicker';
 import { NowPlaying, fmtDur } from './playout/PlayoutPage';
 import { useStreamHealth } from '../lib/queries';
 import { LiveRows, PreviewDrawer, codecLabel, codecName } from './StreamPreview';
-import { healthOf } from './StreamHealth';
+import { ChannelStatusBadge } from './ChannelStatusBadge';
+import { useEngineStates } from './EngineDashboard';
+import { channelStatus, qualityOf, runsAlways, viewersOf, type ChannelFacts } from '../lib/channelStatus';
+import { reasonKey } from '../lib/engineStatus';
 import { StartHistory, failedStarts, startReason, startServer, useStartOutcome, type ControlResult } from './StartReasons';
 import { NameHistory } from './TitleSync';
 import { normalizeRestart } from './StreamRestart';
@@ -113,7 +116,6 @@ const STARTING_MS = 60_000;
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 type SectionKey = 'sources' | 'details' | 'servers' | 'encoding' | 'advanced' | 'epg' | 'catchup' | 'logo';
-type Status = 'online' | 'starting' | 'down' | 'problem' | 'ready' | 'stopped' | 'disabled';
 
 /** Channel editor on its own page: /channels/new and /channels/:id. */
 export function ChannelEditPage() {
@@ -257,13 +259,11 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     return () => clearInterval(id);
   }, [startingAt]);
   const healthRec = stream ? health.data?.records.get(stream.id) : undefined;
-  const status: Status = !stream ? 'ready'
-    : !stream.enabled ? 'disabled'
-    : stream.stopped_at ? 'stopped'
-    : live?.online ? 'online'
-    : startingAt && Date.now() - startingAt < STARTING_MS ? 'starting'
-    : stream.archive_days > 0 ? 'down' // recorded (catch-up): runs all the time
-    : ['failing', 'dead', 'unstable'].includes(healthOf(health.data, stream.id)) ? 'problem' : 'ready';
+  const engine = useEngineStates(stream?.stream_type === 'live').data?.channels;
+  const facts: ChannelFacts = { engine: stream && engine?.[stream.id], known: !!engine, live, health: health.data, starting: !!startingAt && Date.now() - startingAt < STARTING_MS };
+  const status = stream ? channelStatus(stream, facts) : 'ready';
+  const viewers = viewersOf(facts);
+  const downReason = status === 'down' ? reasonKey(facts.engine?.reason) : '';
   const quality = qualityOf(live, health.data, stream?.id);
 
   const serverNames = useMemo(() => new Map<number, string>(), []); // the stream servers' starts and tracks carry their names
@@ -295,13 +295,13 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     onError: (e) => toast((e as Error).message, 'error'),
   });
   const stopStream = async () => {
-    const n = live?.viewers ?? 0;
+    const n = viewers;
     if (n > 0 && !(await confirm({ title: t('admin.ctl_stop_title', { name: stream!.name }), description: t(stream!.archive_days > 0 ? 'admin.ctl_stop_desc_always' : 'admin.ctl_stop_desc', { n }),
       confirmLabel: t('admin.ctl_stop'), cancelLabel: t('admin.cancel'), danger: true }))) return;
     control.mutate('stop');
   };
   const restartStream = async () => {
-    const n = live?.viewers ?? 0;
+    const n = viewers;
     if (n > 0 && !(await confirm({ title: t('admin.ctl_restart_title', { name: stream!.name }), description: t('admin.ctl_restart_desc', { n }),
       confirmLabel: t('admin.ctl_restart'), cancelLabel: t('admin.cancel'), danger: true }))) return;
     control.mutate('restart');
@@ -514,14 +514,14 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
           <div className="min-w-0 flex-1 basis-40">
             <div className="flex min-w-0 items-center gap-2">
               <h1 className="truncate text-base leading-6 font-semibold text-text">{edit ? stream!.name : t('admin.new_stream')}</h1>
-              {edit && <StatusBadge status={status} t={t} />}
+              {edit && <ChannelStatusBadge status={status} dead={healthRec?.status === 'dead'} />}
               {edit && live?.online && live.source > 0 && <Badge tone="warning">{t('admin.backup_badge', { n: live.source })}</Badge>}
             </div>
             {edit && (
               <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
                 <code>{stream!.stream_slug}</code>
                 <span>{t('admin.col_id')} {stream!.id}</span>
-                {live?.online && <span className="tabular">{live.viewers} {t('admin.col_viewers').toLowerCase()}</span>}
+                {live?.online && <span className="tabular">{viewers} {t('admin.col_viewers').toLowerCase()}</span>}
                 {stream!.is_adult && <Badge tone="danger">18+</Badge>}
               </div>
             )}
@@ -537,7 +537,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
               ? <Button size="sm" icon={<Square />} loading={control.isPending && control.variables === 'stop'} onClick={stopStream}>{t('admin.ctl_stop')}</Button>
               : <Button size="sm" icon={<Play />} loading={control.isPending && control.variables === 'start'} disabled={status === 'starting'} onClick={() => control.mutate('start')}
                   title={stream!.archive_days > 0 ? undefined : t('admin.ctl_test_hint')}>{t(stream!.archive_days > 0 ? 'admin.ctl_start' : 'admin.ctl_test')}</Button>)}
-            {canControl && (status === 'online' || stream!.archive_days > 0) && (
+            {canControl && (status === 'online' || status === 'down' || runsAlways(stream!)) && (
               <Button size="icon-sm" icon={<RotateCw />} loading={control.isPending && control.variables === 'restart'} onClick={restartStream} aria-label={t('admin.ctl_restart')} title={t('admin.ctl_restart')} />
             )}
             {edit && stream!.stream_type === 'live' && <Button size="sm" icon={<Play />} onClick={() => setPreviewOpen(true)}>{t('admin.preview')}</Button>}
@@ -731,8 +731,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
               <CardHeader icon={<Activity />} title={t('admin.col_status')} actions={stream!.enabled ? <Button size="sm" variant="ghost" icon={<Fingerprint />} onClick={() => setFpOpen(true)}>{t('admin.fp_short')}</Button> : undefined} />
               <CardBody className="space-y-4">
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-                  <Row label={t('admin.col_status')}><StatusBadge status={status} t={t} /></Row>
-                  <Row label={t('admin.col_viewers')}>{live?.viewers ?? 0}</Row>
+                  <Row label={t('admin.col_status')}><ChannelStatusBadge status={status} dead={healthRec?.status === 'dead'} /></Row>
+                  <Row label={t('admin.col_viewers')}>{viewers}</Row>
                   {live?.online && live.since && <Row label={t('admin.since')}>{fmtRelative(live.since, lang)}</Row>}
                   <LiveRows live={liveData.data} />
                   {live?.online && <Row label={t('admin.traffic')}>↓ {fmtBytes(live.bytes_in)} · ↑ {fmtBytes(live.bytes_out)}</Row>}
@@ -749,7 +749,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                   {health.data && (health.data.recent.get(stream!.id) ?? 0) > 0 && (
                     <Row label={t('admin.ed_dropouts')}><Badge tone={(health.data.recent.get(stream!.id) ?? 0) >= health.data.threshold ? 'warning' : 'neutral'}>{t('admin.st_dropouts', { n: health.data.recent.get(stream!.id) ?? 0, h: health.data.hours })}</Badge></Row>
                   )}
-                  {status === 'down' && !healthRec?.last_error && fails.length === 0 && <p className="col-span-2 text-xs text-text-2">{t('admin.ed_down_no_report')}</p>}
+                  {downReason && <Row label={t('admin.ed_down_reason')}><span className="text-danger">{t(downReason)}</span></Row>}
+                  {status === 'down' && !downReason && !healthRec?.last_error && fails.length === 0 && <p className="col-span-2 text-xs text-text-2">{t('admin.ed_down_no_report')}</p>}
                   {fails.map((a) => (
                     <Row key={a.server} label={t('admin.ed_last_start', { server: startServer(a.server, t, serverNames, a.server_name) })}>
                       <span className="break-words text-danger">{startReason(a, t)}</span><span className="text-muted"> · {fmtRelative(a.at, lang)}</span>
@@ -1003,18 +1004,6 @@ function StreamInfo({ res, live, scanning, active }: { res?: ProbeResult; live?:
 }
 
 // ---- small pieces -----------------------------------------------------------------------------
-
-function StatusBadge({ status, t }: { status: Status; t: (k: string) => string }) {
-  switch (status) {
-    case 'online': return <Badge tone="success" dot pulse>{t('admin.online')}</Badge>;
-    case 'starting': return <Badge tone="neutral"><LoaderCircle className="size-3 animate-spin" />{t('admin.ctl_starting')}</Badge>;
-    case 'down': return <Badge tone="danger" dot>{t('admin.st_down')}</Badge>;
-    case 'problem': return <Badge tone="warning" dot>{t('admin.st_source_problem')}</Badge>;
-    case 'stopped': return <span title={t('admin.st_stopped_hint')}><Badge tone="warning">{t('admin.st_stopped')}</Badge></span>;
-    case 'disabled': return <Badge tone="neutral">{t('admin.disabled_flag')}</Badge>;
-    default: return <Badge tone="info" dot>{t('admin.st_ready')}</Badge>;
-  }
-}
 
 /** A section with an anchor id and scroll margin for the sticky bars. */
 function Section({ id, children }: { id: SectionKey; children: ReactNode }) {

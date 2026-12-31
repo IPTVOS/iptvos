@@ -331,7 +331,7 @@ func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
 		} `json:"streams"`
 		Connections    int            `json:"connections"`
 		ChannelsOnline int            `json:"channels_online"`
-		StreamServerUp bool           `json:"stream_server_up"` // false: no stream engine, the channel status is unknown
+		StreamServerUp bool           `json:"stream_server_up"` // false: no stream server is connected, no channel plays
 		Channels       []channelState `json:"channels"`
 		ServerTime     time.Time      `json:"server_time"`
 	}
@@ -355,7 +355,7 @@ func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
 
 	var engineLive map[int64]streamlink.ChannelLive
 	if h.engine2 != nil { // the channels' states from the stream servers' reports (#82)
-		engineLive, st.StreamServerUp = h.engine2.LiveChannels(), true
+		engineLive, st.StreamServerUp = h.engine2.LiveChannels(), h.engine2.ServersUp()
 	}
 	viewers := map[string]int{}
 	if conns, err := h.connections(ctx); err == nil {

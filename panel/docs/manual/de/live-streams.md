@@ -56,8 +56,8 @@ und **Deaktiviert**. Ein Klick filtert die Liste, ein zweiter Klick hebt den
 Filter wieder auf. **Zuschauer** und **Eingang** (die Bitrate aller laufenden
 Kanäle) sortieren nach Zuschauern bzw. Bitrate.
 
-Antwortet der Streaming-Server nicht, zeigt die Seite einen Hinweis: Dann ist
-unbekannt, ob Kanäle laufen, und „Online“ zeigt 0.
+Ist kein Stream-Server verbunden, steht das oben auf der Seite: Dann läuft kein
+Kanal, und die Liste zeigt sie als **Ausgefallen**.
 
 ### Der Status eines Kanals
 
@@ -65,19 +65,20 @@ unbekannt, ob Kanäle laufen, und „Online“ zeigt 0.
 |---|---|
 | **Online** | Läuft. Dahinter die Laufzeit, gegebenenfalls **Backup-Quelle** (läuft gerade über ein Backup) und z. B. „3× abgebrochen / 24 h“. |
 | **Startet…** | Der Server fährt den Kanal gerade hoch. |
-| **Ausgefallen** | Ein Kanal mit Catch-up, der nicht läuft – meist antwortet die Quelle nicht. Teammitglieder sehen daneben direkt **Neu starten**. |
+| **Ausgefallen** | Der Kanal sollte laufen und läuft nicht: Seine Quellen scheitern, während jemand schaut, ein Kanal mit Catch-up läuft nicht, kein Server kann ihn abspielen oder sein Provider ist deaktiviert. Teammitglieder sehen daneben direkt **Neu starten**, wenn das helfen kann. |
 | **Wartet** | Jeder andere Kanal, der nicht läuft: Er wartet auf den ersten Zuschauer („lief zuletzt …“ oder „noch nicht geschaut“). |
 | **Quelle instabil** / **Quelle ausgefallen** | Ein wartender Kanal, dessen Quelle bei den Prüfungen zuletzt Probleme hatte. |
 | **Gestoppt** | Im Panel gestoppt; dahinter, seit wann. Er startet nicht, auch nicht für einen Zuschauer, bis du **Starten** oder **Neu starten** drückst. |
-| **Deaktiviert** | Für alle Nutzer ausgeblendet. Mit „automatisch abgeschaltet – Quelle ausgefallen“, wenn das Panel ihn selbst abgeschaltet hat. |
+| **Deaktiviert** | Für alle Nutzer ausgeblendet. |
 
 Fährt der Mauszeiger über den Status, siehst du den Grund, warum ein Start
 fehlschlug, pro Server.
 
-Der Status kommt aus den Meldungen der Stream-Server
-(alle 5 Sekunden): **Läuft**, **Startet** oder **Ausgefallen**. Läuft ein
-Kanal auf irgendeinem Server, gilt er als laufend. Ein ruhender Kanal steht auf
-**Wartet**. Beim Mauszeiger über **Ausgefallen** steht der Grund:
+Der Status kommt aus den Meldungen der Stream-Server (alle 5 Sekunden). Läuft ein
+Kanal auf irgendeinem Server, gilt er als online. Editor, Filter und die Zahlen
+über der Liste nutzen denselben Status. Bei **Ausgefallen** steht der Grund
+dabei; bei **Kompakte Zeilen** auf einem kleinen Bildschirm siehst du ihn, wenn
+der Mauszeiger darüber fährt:
 
 | Grund | Bedeutung |
 |---|---|
@@ -87,7 +88,8 @@ Kanal auf irgendeinem Server, gilt er als laufend. Ein ruhender Kanal steht auf
 | „Kein Server kann ihn abspielen“ | Kein Server des Kanals kann Zuschauer annehmen (nicht verbunden, wird geleert oder Agent zu alt). |
 
 **Zuschauer** zählt dann die Zuschauer aller Stream-Server. Die Spalte
-**Quellserver** zeigt, welcher Server die Quelle des Kanals gerade holt.
+**Quellserver** zeigt, welcher Server die Quelle des Kanals gerade holt. Sie
+erscheint auf breiten Bildschirmen (ab 1536 Pixel).
 
 ### Qualitätsprobleme
 
@@ -96,9 +98,9 @@ Die Spalte **Qualität** zeigt Symbole, sobald ein laufender Kanal auffällt:
 | Problem | Bedeutung |
 |---|---|
 | **Standbild** | Das Bild hat sich länger nicht verändert. |
-| **Kein Ton** | Die Quelle liefert keine Tonspur. |
+| **Kein Ton** | Die Quelle liefert keinen Ton oder nur Stille. |
 | **Schleife** | Derselbe Inhalt wiederholt sich, statt des Live-Programms. |
-| **Niedrige Bitrate** | Die Quelle sendet deutlich weniger Daten, als ihre Auflösung braucht. Nur ein Hinweis. |
+| **Niedrige Bitrate** | Die Quelle sendet weniger als 200 kbit/s, zu wenig für ein Bild. Nur ein Hinweis. |
 
 Standbild, Kein Ton und Schleife zählen zu **Probleme**, zusammen mit
 ausgefallenen Kanälen und Quellen mit Problemen. In allen Fällen gilt: Prüfe
@@ -108,11 +110,13 @@ die Quelle oder nimm eine andere (Abschnitt 5.1).
 
 In der Werkzeugleiste:
 
-- **Alle / Online / Bereit / Ausgefallen / Probleme / Gestoppt / Deaktiviert**,
+- **Alle / Online / Wartet / Ausgefallen / Probleme / Gestoppt / Deaktiviert**,
 - **Alle Kategorien** oder eine Kategorie,
 - **Alle Provider**, **Eigene Quellen (kein Provider)** oder ein Provider,
 - der Problemfilter: **Irgendein Problem**, **Standbild**, **Kein Ton**,
-  **Schleife**, **Niedrige Bitrate**, **Quelle fällt aus** oder **Kein EPG**.
+  **Schleife**, **Niedrige Bitrate**, **Quelle fällt aus**, **Kein EPG** oder
+  **Kein Server**. **Irgendein Problem** findet ausfallende Quellen, Standbilder,
+  fehlenden Ton, Schleifen und Kanäle ohne Server.
 
 Das Suchfeld findet Name, Slug, Quell-URL und EPG-ID; `#123` sucht nach der ID.
 Die Taste `/` springt ins Suchfeld.

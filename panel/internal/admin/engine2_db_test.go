@@ -26,7 +26,7 @@ import (
 // fakeEngine2 is a 2.0 engine with made-up reports.
 type fakeEngine2 struct {
 	mu        sync.Mutex
-	active    bool
+	away      bool // no stream server is connected
 	sessions  []streamlink.LiveSession
 	live      map[int64]streamlink.ChannelLive
 	running   bool // RestartChannel finds the channel running
@@ -34,6 +34,8 @@ type fakeEngine2 struct {
 	starts    []store.StartAttempt
 	stopCount int
 }
+
+func (f *fakeEngine2) ServersUp() bool { return !f.away }
 
 func (f *fakeEngine2) note(s string) {
 	f.mu.Lock()
@@ -184,6 +186,12 @@ func TestEngineViews(t *testing.T) {
 		cs.InKbps != 4200 || cs.Video != "H264" || cs.Width != 1280 || strings.Join(cs.Tracks, ",") != "H264,MPEG-4 Audio" || cs.Since == nil {
 		t.Fatalf("stats %+v channel %+v", stats, cs)
 	}
+
+	eng.away = true
+	if rr := call("GET", "/api/admin/stats", 0, "", h.stats); !strings.Contains(rr.Body.String(), `"stream_server_up":false`) {
+		t.Fatalf("no server connected: %s", rr.Body)
+	}
+	eng.away = false
 
 	// the channel editor's live data and streams
 	rr = call("GET", "/live", ch, "", h.streamLive)

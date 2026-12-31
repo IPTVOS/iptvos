@@ -125,7 +125,7 @@ export interface Stats {
   streams: { total: number; live: number; vod: number; disabled: number };
   connections: number;
   channels_online: number;
-  /** false: no stream engine, the channel status is unknown. */
+  /** false: no stream server is connected, no channel plays. */
   stream_server_up: boolean;
   channels: ChannelState[];
   server_time: string;

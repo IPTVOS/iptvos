@@ -173,6 +173,19 @@ type ChannelLive struct {
 	Quality uplink.ChannelQuality
 }
 
+// ServersUp tells whether a stream server is connected and reports.
+func (e *Engine) ServersUp() bool {
+	now := time.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, l := range e.live {
+		if l.connected && !l.repAt.IsZero() && now.Sub(l.repAt) <= reportFresh {
+			return true
+		}
+	}
+	return false
+}
+
 // LiveChannels is every channel some fresh report shows started, by its
 // stream id.
 func (e *Engine) LiveChannels() map[int64]ChannelLive {

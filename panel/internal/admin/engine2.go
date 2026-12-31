@@ -23,6 +23,7 @@ type StreamEngine interface {
 	Sessions() []streamlink.LiveSession
 	Kick(server uint32, session string) error
 	LiveChannels() map[int64]streamlink.ChannelLive
+	ServersUp() bool // a stream server is connected and reports
 	StartChannel(ctx context.Context, id int64, wait bool) store.StartAttempt
 	RestartChannel(ctx context.Context, id int64) (bool, []streamlink.ControlFailure)
 	StopChannels(ctx context.Context, ids []int64) int
