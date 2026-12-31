@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -326,12 +327,8 @@ func (e *Engine) poolReady() bool {
 // sourceOf tells whether raw is a source of channel ch of provider prov
 // as the servers got it (e.mu held).
 func (e *Engine) sourceOf(ch string, prov int64, raw string) bool {
-	for _, s := range e.chanSrc[ch] {
-		if s.URL == raw && s.Provider == prov {
-			return true
-		}
-	}
-	return false
+	is := func(s uplink.Source) bool { return s.URL == raw && s.Provider == prov }
+	return slices.ContainsFunc(e.chanSrc[ch], is) || slices.ContainsFunc(e.chanFirst[ch].list, is)
 }
 
 // onSlot answers a server's slot request (the hub, protocol 14).

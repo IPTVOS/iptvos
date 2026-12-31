@@ -445,6 +445,9 @@ func (e *Engine) dashSnapshot(ctx context.Context) (dashInput, error) {
 		in.servers = append(in.servers, l)
 	}
 	for key, c := range e.chanInfo {
+		if len(e.chanSrc[key]) == 0 { // in provOff below
+			continue
+		}
 		dc := dashChannel{key: key, id: c.ID, name: c.Name}
 		for _, id := range e.orders[key] {
 			if e.servable(id, key, in.now) {

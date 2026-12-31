@@ -45,7 +45,7 @@ func planEngine(lease seed.Lease, n int) *Engine {
 	}
 	for i := range n {
 		id := fmt.Sprintf("c%d", i+1)
-		e.chans = append(e.chans, uplink.Channel{ID: id})
+		e.chans = append(e.chans, uplink.Channel{ID: id, Sources: []uplink.Source{{URL: "http://h.example/1.ts"}}})
 		e.chanInfo[id] = liveChannel{ID: int64(i + 1)}
 	}
 	return e

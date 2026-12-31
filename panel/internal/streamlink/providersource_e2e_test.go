@@ -71,17 +71,14 @@ func TestProviderDecidesSources(t *testing.T) {
 		t.Fatalf("sources with provider a disabled: %+v", msg.Sources)
 	}
 	// the servers number what they got; the panel numbers the channel's list
-	rep := uplink.Report{Protocol: uplink.ProtocolVersion, ChannelStates: []uplink.ChannelState{{ID: chanID(two), Source: 1, Sources: 2, FailedSource: 0}, {ID: chanID(own), Source: -1, Sources: 2}}}
+	rep := uplink.Report{Protocol: backupsProtocol, ChannelStates: []uplink.ChannelState{{ID: chanID(two), Source: 1, Sources: 2, FailedSource: 0}, {ID: chanID(own), Source: -1, Sources: 2}}}
 	r.e.mu.Lock()
 	r.e.sourceRows(&rep)
 	r.e.mu.Unlock()
 	if cs := rep.ChannelStates; cs[0].Source != 3 || cs[0].FailedSource != 1 || cs[1].Source != -1 {
 		t.Fatalf("source numbers: %+v", cs)
 	}
-	r.e.mu.Lock()
-	_, listed := r.e.chanInfo[chanID(one)]
-	r.e.mu.Unlock()
-	if listed {
+	if _, sent := forProtocol(r.message(one), backupsProtocol); sent {
 		t.Fatal("a channel without an enabled provider is still sent to the servers")
 	}
 	var st struct {

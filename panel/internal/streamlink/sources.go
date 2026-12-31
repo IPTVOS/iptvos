@@ -8,6 +8,7 @@ package streamlink
 
 import (
 	"context"
+	"math"
 	"strings"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
@@ -38,7 +39,8 @@ func sourceProtocol(s uplink.Source) int {
 
 // maxSources is how many sources a server takes per channel: the main one
 // and the ten backups the editor allows. Agents before backupsProtocol take
-// firstSources and refuse a channel with more.
+// firstSources, refuse a channel with more and stop a channel whose list
+// differs in anything: they get it as before (firstChannelSources).
 const (
 	maxSources      = 11
 	firstSources    = 10
@@ -93,6 +95,60 @@ func channelSources(c liveChannel, pl *uplink.Playout, provs map[int64]sourcePro
 	return out, rows, off && len(out) == 0
 }
 
+// chanSources is a channel's source list and the sources' places in the
+// channel's own list (nil: the same).
+type chanSources struct {
+	list []uplink.Source
+	rows []int
+}
+
+// firstChannelSources is channel c's list for agents before backupsProtocol,
+// built by the rules they always got it by, so that a panel update alone
+// stops no channel on them: the channel's user agent and referer with every
+// source, the provider's user agent with none, a disabled provider's sources
+// too.
+func firstChannelSources(c liveChannel, pooled func(int64) bool) chanSources {
+	var out chanSources
+	for i, u := range append([]string{c.Source}, c.Backups...) {
+		if isPlayout(u) {
+			break
+		}
+		if u == "" || len(out.list) == firstSources {
+			continue
+		}
+		id := c.provider(i)
+		s := uplink.Source{URL: u, UserAgent: c.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: id, Pool: id != 0 && pooled(id)}
+		if c.Referer != "" {
+			s.Headers = map[string]string{"Referer": c.Referer}
+		}
+		for k, v := range sourceHeaders(c.Source, u, c.Headers) {
+			if s.Headers == nil {
+				s.Headers = map[string]string{}
+			}
+			s.Headers[k] = v
+		}
+		out.list, out.rows = append(out.list, s), append(out.rows, i)
+	}
+	return out
+}
+
+// asFirst is c with its list for agents before backupsProtocol.
+func asFirst(c uplink.Channel, first map[string]chanSources) uplink.Channel {
+	if old, ok := first[c.ID]; ok {
+		c.Sources = old.list
+	}
+	return c
+}
+
+// sourcesFor is channel ch's list for an agent of protocol proto (e.mu
+// held). 24/7 channels have one list.
+func (e *Engine) sourcesFor(ch string, proto int) chanSources {
+	if old, ok := e.chanFirst[ch]; ok && proto < backupsProtocol {
+		return old
+	}
+	return chanSources{e.chanSrc[ch], e.chanRows[ch]}
+}
+
 // sourceRows turns the source numbers of a server's report into the places
 // in the channels' own lists, as the editor numbers them: a server counts
 // the sources it was sent, without those of disabled providers and those
@@ -100,7 +156,8 @@ func channelSources(c liveChannel, pl *uplink.Playout, provs map[int64]sourcePro
 func (e *Engine) sourceRows(rep *uplink.Report) {
 	for i := range rep.ChannelStates {
 		cs := &rep.ChannelStates[i]
-		sent := sentSources(e.chanSrc[cs.ID], rep.Protocol)
+		src := e.sourcesFor(cs.ID, rep.Protocol)
+		sent := sentSources(src.list, rep.Protocol)
 		if len(sent) != cs.Sources { // a relay, or a list it does not have yet
 			continue
 		}
@@ -109,8 +166,8 @@ func (e *Engine) sourceRows(rep *uplink.Report) {
 				return n
 			}
 			n = sent[n]
-			if rows := e.chanRows[cs.ID]; n < len(rows) {
-				n = rows[n]
+			if n < len(src.rows) {
+				n = src.rows[n]
 			}
 			return n
 		}
@@ -132,8 +189,11 @@ func sentSources(list []uplink.Source, proto int) []int {
 
 // needProtocol is the first agent protocol that reads a source of c: a
 // server below it cannot carry the channel at all, so it cannot be its seed
-// or a parent either.
+// or a parent either. Without a source none can.
 func needProtocol(c uplink.Channel) int {
+	if len(c.Sources) == 0 {
+		return math.MaxInt
+	}
 	need := 0
 	for i, s := range c.Sources {
 		if p := sourceProtocol(s); i == 0 || p < need {

@@ -3,9 +3,13 @@ package streamlink
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -216,5 +220,79 @@ func TestTenBackups(t *testing.T) {
 	}
 	if got, ok := forProtocol(ch, backupsProtocol-1); !ok || len(got.Sources) != 10 || got.Sources[9].URL != "http://h.example/9.ts" {
 		t.Fatalf("an older agent gets %d", len(got.Sources))
+	}
+}
+
+// TestFirstAgentsList: agents before backupsProtocol stop a channel when
+// anything in its list changes, so they keep getting it by the rules they
+// had it by: the channel's user agent and referer with every source, its
+// headers with those of the main source's host, no provider's user agent, a
+// disabled provider's sources in their places, ten at most.
+func TestFirstAgentsList(t *testing.T) {
+	c := liveChannel{ID: 7, Source: "http://a.example/0.ts", UA: "own/1", Referer: "http://ref.example/", Provider: 1, MaxBW: 5,
+		Headers: map[string]string{"Cookie": "a=1"}, Backups: []string{"http://b.example/1.ts", "http://a.example/2.ts", "", "http://c.example/3.ts"}, BackupPrv: []int64{2, 1, 0, 0}}
+	provs := map[int64]sourceProvider{1: {UA: "agent-a/1", Off: true}, 2: {UA: "agent-b/1"}}
+	pooled := func(id int64) bool { return id == 2 }
+	first := firstChannelSources(c, pooled)
+	ref := map[string]string{"Referer": "http://ref.example/"}
+	both := map[string]string{"Referer": "http://ref.example/", "Cookie": "a=1"}
+	want := []uplink.Source{
+		{URL: "http://a.example/0.ts", UserAgent: "own/1", Headers: both, Provider: 1, HLSMaxBandwidth: 5},
+		{URL: "http://b.example/1.ts", UserAgent: "own/1", Headers: ref, Provider: 2, Pool: true},
+		{URL: "http://a.example/2.ts", UserAgent: "own/1", Headers: both, Provider: 1},
+		{URL: "http://c.example/3.ts", UserAgent: "own/1", Headers: ref},
+	}
+	if !reflect.DeepEqual(first.list, want) {
+		t.Fatalf("got  %+v\nwant %+v", first.list, want)
+	}
+	if fmt.Sprint(first.rows) != "[0 1 2 4]" {
+		t.Fatalf("places %v", first.rows)
+	}
+	now, rows, _ := channelSources(c, nil, provs, pooled)
+	if len(now) != 2 || now[0].UserAgent != "agent-b/1" {
+		t.Fatalf("the present rules: %+v", now)
+	}
+	// each agent's source numbers are read by the list it has
+	e := &Engine{chanSrc: map[string][]uplink.Source{"c7": now}, chanRows: map[string][]int{"c7": rows}, chanFirst: map[string]chanSources{"c7": first}}
+	for proto, n := range map[int]int{backupsProtocol - 1: 4, backupsProtocol: 2} {
+		rep := uplink.Report{Protocol: proto, ChannelStates: []uplink.ChannelState{{ID: "c7", Source: n - 1, Sources: n}}}
+		if e.sourceRows(&rep); rep.ChannelStates[0].Source != 4 {
+			t.Errorf("protocol %d: source %d of the editor's list, want 4", proto, rep.ChannelStates[0].Source)
+		}
+	}
+	if !e.sourceOf("c7", 1, "http://a.example/0.ts") || !e.sourceOf("c7", 2, "http://b.example/1.ts") || e.sourceOf("c7", 3, "http://b.example/1.ts") {
+		t.Error("a source an older agent has is one of the channel")
+	}
+	long := liveChannel{Source: "http://h.example/0.ts"}
+	for i := 1; i <= 10; i++ {
+		long.Backups = append(long.Backups, "http://h.example/"+strconv.Itoa(i)+".ts")
+	}
+	if got := firstChannelSources(long, pooled).list; len(got) != 10 || got[9].URL != "http://h.example/9.ts" {
+		t.Errorf("%d sources", len(got))
+	}
+}
+
+// TestFirstAgentsKeepDisabled: a channel whose providers are all disabled
+// goes on where it ran before the panel's update, on agents before
+// backupsProtocol; no other server carries it.
+func TestFirstAgentsKeepDisabled(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rc := redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1})
+	t.Cleanup(func() { rc.Close() })
+	e := planEngine(NewRedisLease(rc), 1)
+	e.live[1].rep.Protocol, e.live[2].rep.Protocol = backupsProtocol, backupsProtocol-1
+	e.chanFirst = map[string]chanSources{"c1": {list: e.chans[0].Sources}}
+	e.chans[0].Sources = nil
+	e.route(context.Background())
+	if cp := e.plans["c1"]; cp == nil || cp.plan == nil || cp.plan.Seed != lbID(2) {
+		t.Fatalf("plan %+v", cp)
+	}
+	if _, ok := e.planView["c1"].Parent[lbID(1)]; ok {
+		t.Fatal("a server of the present protocol carries it")
+	}
+	e.live[2].rep.Protocol = backupsProtocol
+	e.route(context.Background())
+	if cp := e.plans["c1"]; cp != nil && cp.plan != nil && cp.plan.Seed != "" {
+		t.Fatalf("both servers updated: plan %+v", cp.plan)
 	}
 }

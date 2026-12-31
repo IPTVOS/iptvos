@@ -143,7 +143,7 @@ func (e *Engine) route(ctx context.Context) {
 		e.mu.Unlock()
 		return
 	}
-	chans, list, confs := e.chanInfo, e.chans, e.confs
+	chans, list, confs, chanFirst := e.chanInfo, e.chans, e.confs, e.chanFirst
 	var active []uint32
 	up, legacy := map[uint32]bool{}, map[uint32]bool{}
 	records := map[uint32]bool{} // usable, routes and recording (protocol 5)
@@ -245,7 +245,8 @@ func (e *Engine) route(ctx context.Context) {
 		conf := confs[info.ID]
 		in := seed.Input{Channel: ch, Mode: conf.Mode, MaxConn: info.MaxConn, Broken: broken[ch],
 			Timeshift: info.Timeshift || conf.Timeshift != 0, Thumbnail: conf.Thumbnail != 0, ParentPins: map[string][]string{}}
-		need := needProtocol(lc) // only servers of this protocol can carry it (sources.go)
+		// only servers of these protocols can carry it (sources.go)
+		need, needFirst := needProtocol(lc), needProtocol(asFirst(lc, chanFirst))
 		var order []uint32
 		if len(conf.Servers) > 0 {
 			for _, s := range conf.Servers {
@@ -259,7 +260,7 @@ func (e *Engine) route(ctx context.Context) {
 			}
 		} else {
 			order = noList
-			if !e.o.ListlessEverywhere {
+			if !e.o.ListlessEverywhere && len(lc.Sources) > 0 {
 				noServer = append(noServer, info.ID)
 			}
 		}
@@ -278,6 +279,9 @@ func (e *Engine) route(ctx context.Context) {
 			// its route before a viewer comes: a channel starts on demand,
 			// so a route opens nothing by itself
 			ok := protos[id] >= need
+			if protos[id] < backupsProtocol {
+				ok = protos[id] >= needFirst
+			}
 			in.Nodes = append(in.Nodes, seed.Node{ID: lbID(id), Up: up[id] && ok, Viewers: 1})
 			if legacy[id] && ok {
 				carry[id][ch] = true
@@ -432,6 +436,9 @@ func (e *Engine) route(ctx context.Context) {
 		var cl []uplink.Channel
 		for _, lc := range list {
 			if c[lc.ID] {
+				if l.rep.Protocol < backupsProtocol {
+					lc = asFirst(lc, chanFirst)
+				}
 				var ok bool
 				if lc, ok = forProtocol(lc, l.rep.Protocol); !ok {
 					continue // no source this agent reads (sources.go)
