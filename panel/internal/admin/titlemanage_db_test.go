@@ -403,3 +403,26 @@ func TestVODOverview(t *testing.T) {
 		t.Fatalf("suggestions %v, before %v", sugg, before)
 	}
 }
+
+// TestBouquetCountsAutoCategories: a bouquet with only an automatic category
+// counts the titles its lines see.
+func TestBouquetCountsAutoCategories(t *testing.T) {
+	r := newVODRig(t)
+	r.list("DE | Films $T ; Quiet Valley (1961) ; http://one.example/movie/u/p/$T1.mkv", "DE | Films $T ; Harbour Lights (2020) ; http://one.example/movie/u/p/$T2.mkv")
+	r.importAll(nil, "DE | Films $T")
+	r.exec(`UPDATE vod_items SET year = 1861 WHERE id = (SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '1.mkv')`, r.tag)
+	lib := int(r.id(`SELECT library_id FROM vod_items WHERE id = (SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '1.mkv')`, r.tag))
+	cat, err := r.st.CreateAutoCategory(r.ctx, "Old "+r.tag, "vod", "old"+r.tag, store.AutoRule{Library: lib, Type: "years", From: 1860, To: 1869}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "Bouquet " + r.tag
+	b, err := r.st.SaveBouquet(r.ctx, 0, &name, nil, []int{cat}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.exec(`DELETE FROM bouquets WHERE id = $1`, b.ID) })
+	if out := r.call(r.getBouquet, "GET", "", int64(b.ID), nil, 200); out["movie_count"].(float64) != 1 || out["series_count"].(float64) != 0 {
+		t.Fatalf("counts %v", out)
+	}
+}

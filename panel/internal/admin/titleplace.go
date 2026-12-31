@@ -95,6 +95,61 @@ func (p *placer) place(it *store.VODItem, kind string) (cats, bouquets []store.T
 	return cats, bouquets
 }
 
+// countAutoTitles counts the movies and series of the bouquets that hold an
+// automatic category: its rule decides, which the store's count does not
+// know (movie_count, series_count).
+func (h *Handler) countAutoTitles(ctx context.Context, bqs ...*store.Bouquet) {
+	if h.vod == nil {
+		return
+	}
+	p, err := h.newPlacer(ctx)
+	if err != nil {
+		return
+	}
+	auto := map[int]*store.Bouquet{}
+	for _, c := range p.ordered {
+		if c.Auto == nil {
+			continue
+		}
+		for _, b := range bqs {
+			if slices.Contains(p.byCat[c.ID], b.ID) {
+				auto[b.ID] = b
+			}
+		}
+	}
+	if len(auto) == 0 {
+		return
+	}
+	libs, err := h.st.ListLibraries(ctx)
+	if err != nil {
+		return
+	}
+	count := map[int][2]int{}
+	for _, l := range libs {
+		lib, err := h.vod.Library(ctx, l.ID)
+		if err != nil {
+			return
+		}
+		items, k := lib.Items(), 0
+		if l.Kind == "series" {
+			k = 1
+		}
+		for i := range items {
+			_, in := p.place(&items[i], l.Kind)
+			for _, b := range in {
+				if auto[b.ID] != nil {
+					n := count[b.ID]
+					n[k]++
+					count[b.ID] = n
+				}
+			}
+		}
+	}
+	for id, b := range auto {
+		b.MovieCount, b.SeriesCount = count[id][0], count[id][1]
+	}
+}
+
 // placeTitles fills the list rows' stream, categories and bouquets.
 func (h *Handler) placeTitles(ctx context.Context, list []store.Title) {
 	if h.vod == nil {
