@@ -48,7 +48,9 @@ func (h *Handler) engine2VOD(w http.ResponseWriter, r *http.Request, u *store.Us
 		w.Header().Set("Retry-After", "10")
 		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.stream_server_unavailable")
 	default:
-		go h.countPlay(u.ID, itemID, episodeID)
+		if r.Method != http.MethodHead {
+			go h.countPlay(u.ID, itemID, episodeID)
+		}
 		http.Redirect(w, r, dest, http.StatusFound)
 	}
 	return true

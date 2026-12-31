@@ -297,21 +297,36 @@ func TestSourceHangs(t *testing.T) {
 }
 
 func TestLoginOfTheAccount(t *testing.T) {
-	const a, b = "http://p.example/movie/line/pw/7.m3u8", "http://p.example/movie/acc/other/7.m3u8"
-	seg := "http://p.example/movie/line/pw/7_1.ts"
-	if s := withoutLogin(seg, a); strings.Contains(s, "pw") || withLogin(s, b) != "http://p.example/movie/acc/other/7_1.ts" || withLogin(s, a) != seg {
-		t.Fatal(s)
-	}
-	for _, link := range []string{"http://cdn.example/x/1.ts", "http://p.example/hls/token/1.ts"} {
-		if withLogin(withoutLogin(link, a), b) != link {
-			t.Fatal(link)
+	a, b := Source{User: "line", Pass: "p w"}, Source{User: "acc", Pass: "o&her"}
+	for link, want := range map[string]string{
+		"http://p.example/movie/line/p%20w/7_1.ts":             "http://p.example/movie/acc/o&her/7_1.ts",
+		"http://p.example/s.ts?username=line&password=p+w&n=1": "http://p.example/s.ts?username=acc&password=o%26her&n=1",
+		"http://p.example/s.ts?password=p+w&username=line":     "http://p.example/s.ts?password=o%26her&username=acc",
+		"http://p.example/s.ts?username=line&password=p+w2":    "", // another one
+		"http://cdn.example/x/1.ts":                            "",
+		"http://p.example/films/alpha/seg1.ts":                 "",
+	} {
+		s := withoutLogin(link, a)
+		if want == "" {
+			want = link
+		} else if strings.Contains(s, "line") {
+			t.Fatal(s)
 		}
+		if got := withLogin(s, b); got != want {
+			t.Errorf("%s: %s", link, got)
+		}
+		if got := withLogin(s, a); got != link {
+			t.Errorf("back: %s", got)
+		}
+	}
+	if l := "http://p.example/films/alpha/seg1.ts"; withoutLogin(l, Source{URL: "http://p.example/films/alpha/7.m3u8"}) != l {
+		t.Fatal("folders taken for a login")
 	}
 }
 
 func TestNamesBehindAProxy(t *testing.T) {
 	for host, want := range map[string]bool{"p.example": true, "192.0.2.1": true, "127.0.0.1": false, "10.0.0.1": false, "::1": false,
-		"localhost": false, "a.localhost": false, "db": false, "2130706433": false, "0x7f.1": false, "127.1": false, "box.local": false, "p.example.": true} {
+		"localhost": false, "a.localhost": false, "db": false, "2130706433": false, "0x7f.1": false, "127.1": false, "127.0.0.0x1": false, "127.0.0.01": false, "box.local": false, "p.example.": true} {
 		if publicName(host) != want {
 			t.Error(host)
 		}

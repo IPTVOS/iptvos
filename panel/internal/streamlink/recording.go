@@ -222,19 +222,19 @@ func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 	}
 	var lb uint32
 	var tok string
+	var old []sessionRef
 	if only == e.recordServer(chanID(ch), now) {
 		var limited bool
-		if lb, tok, limited, err = e.issue(lineID, maxConn, ip, ch, only, now, true); limited || err != nil {
+		if lb, tok, old, limited, err = e.issue(lineID, maxConn, ip, ch, only, now, true); limited || err != nil {
 			return "", limited, err
 		}
 	} else { // a server that no longer records (or carries) the channel: its archive only
 		addr = addr.Unmap()
 		e.pruneTokens(now)
-		limited, old := e.overLimit(uint64(lineID), addr, ch, maxConn, now)
-		if limited {
+		var limited bool
+		if limited, old = e.overLimit(uint64(lineID), addr, ch, maxConn, now); limited {
 			return "", true, nil
 		}
-		e.replaceSessions(old, now)
 		lb, tok = only, e.sign(uint64(lineID), ch, only, addr, now, true)
 	}
 	ext := ".ts"
@@ -245,6 +245,7 @@ func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 	if !ok {
 		return "", false, ErrNoServer
 	}
+	e.replaceSessions(old, now)
 	// the user and password in the path are not used with a token
 	return base + "/timeshift/-/-/" + strconv.Itoa(minutes) + "/" +
 		strconv.FormatInt(start.Unix(), 10) + "/" + strconv.FormatInt(ch, 10) + ext + "?t=" + url.QueryEscape(tok), false, nil

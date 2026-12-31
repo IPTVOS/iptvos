@@ -41,7 +41,7 @@ func picks(t *testing.T, e *Engine, n int) map[uint32]int {
 	t.Helper()
 	got := map[uint32]int{}
 	for i := 0; i < n; i++ {
-		lb, tok, over, err := e.issue(int64(100+i), 0, "192.0.2.10", 1, 0, time.Now())
+		lb, tok, _, over, err := e.issue(int64(100+i), 0, "192.0.2.10", 1, 0, time.Now())
 		if errors.Is(err, ErrNoServer) {
 			got[0]++
 			continue

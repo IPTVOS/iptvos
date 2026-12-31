@@ -59,6 +59,41 @@ type vodState struct {
 type vodConns struct {
 	mu    sync.Mutex
 	conns map[string]map[*vodConn]struct{} // session → its open responses
+	last  map[string]vodLast               // session → the end of its last response
+}
+
+type vodLast struct {
+	at  time.Time
+	hls bool // a playlist or a segment: the player comes back for the next one
+}
+
+// segmentGap is how long an HLS player may ask for nothing while it plays.
+const segmentGap = 30 * time.Second
+
+// idle tells whether nobody reads the title of a session that was opened at
+// started.
+func (v *vodConns) idle(sid string, started, now time.Time) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if len(v.conns[sid]) > 0 {
+		return false
+	}
+	l, ok := v.last[sid]
+	if !ok { // its first request is on the way
+		return now.Sub(started) > 5*time.Second
+	}
+	return !l.hls || now.Sub(l.at) > segmentGap
+}
+
+// forget drops what is kept of the sessions that are gone.
+func (v *vodConns) forget(live map[string]bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for sid := range v.last {
+		if !live[sid] {
+			delete(v.last, sid)
+		}
+	}
 }
 
 type vodClientEntry struct {
@@ -155,7 +190,7 @@ func (a *Agent) serveVODFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		line, sid = ss.Line, p.sid
-		ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip)
+		ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip, false)
 		defer end()
 		r = r.WithContext(ctx)
 	}
@@ -196,7 +231,7 @@ func (a *Agent) serveVODPart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		line, query, sid = ss.Line, "s="+p.sid, p.sid
-		ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip)
+		ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip, true)
 		defer end()
 		r = r.WithContext(ctx)
 	}
@@ -236,7 +271,7 @@ func (l *LB) continueVOD(w http.ResponseWriter, r *http.Request, ch uint64) (pla
 // download is one request) and ends the response when the session is
 // closed (revoked, closed by Main, cancel). Several responses of one
 // session may run at once (Range requests).
-func (a *Agent) vodHold(parent context.Context, w http.ResponseWriter, sid string, ch uint64, ip netip.Addr) (context.Context, func()) {
+func (a *Agent) vodHold(parent context.Context, w http.ResponseWriter, sid string, ch uint64, ip netip.Addr, hls bool) (context.Context, func()) {
 	ctx, cancelCtx := context.WithCancel(parent)
 	rc := http.NewResponseController(w)
 	var cmu sync.Mutex
@@ -291,6 +326,10 @@ func (a *Agent) vodHold(parent context.Context, w http.ResponseWriter, sid strin
 		delete(v.conns[sid], c)
 		if len(v.conns[sid]) == 0 {
 			delete(v.conns, sid)
+			if v.last == nil {
+				v.last = map[string]vodLast{}
+			}
+			v.last[sid] = vodLast{time.Now(), hls}
 		}
 		v.mu.Unlock()
 	}

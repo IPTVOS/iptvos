@@ -13,6 +13,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/seed"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
 )
 
 // VODPlayURL sends a viewer of line to a movie (itemID) or an episode
@@ -27,12 +28,20 @@ import (
 // /vod/<num>.mp4 with a VOD token (uplink.VODChannel), with hls its HLS VOD
 // /vod/<num>/hls/master.m3u8 when the file has one (subtitle renditions).
 func (e *Engine) VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip string, itemID, episodeID int64, hls bool) (dest string, limited, found bool, err error) {
-	if e.moved() { // this panel moved to another server (#147)
-		return "", false, true, ErrMovedAway
-	}
 	num := uint64(vodMovieOffset + itemID)
 	if episodeID > 0 {
 		num = uint64(vodEpisodeOffset + episodeID)
+	}
+	e.untilFree(ctx, lineID, ip, uplink.VODChannel(num), func() bool {
+		dest, limited, found, err = e.vodPlayURL(ctx, lineID, maxConn, ip, itemID, episodeID, num, hls)
+		return limited
+	})
+	return dest, limited, found, err
+}
+
+func (e *Engine) vodPlayURL(ctx context.Context, lineID int64, maxConn int, ip string, itemID, episodeID int64, num uint64, hls bool) (dest string, limited, found bool, err error) {
+	if e.moved() { // this panel moved to another server (#147)
+		return "", false, true, ErrMovedAway
 	}
 	e.vod.mu.Lock()
 	f, ok := e.vod.byNum[num]
@@ -57,7 +66,7 @@ func (e *Engine) VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 	defer e.mu.Unlock()
 	e.pruneTokens(now)
 	limited, old := e.overLimit(ln, addr, int64(ch), maxConn-others, now)
-	if maxConn > 0 && (others >= maxConn || limited) {
+	if maxConn > 0 && (others >= maxConn || limited) && !playscheme.IsProbe(ctx) {
 		return "", true, true, nil
 	}
 	country := e.viewerOf(lineID, addr, false).country
@@ -103,7 +112,9 @@ func (e *Engine) VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 	if !ok {
 		return "", false, true, ErrNoServer
 	}
-	e.replaceSessions(old, now)
+	if !playscheme.IsProbe(ctx) {
+		e.replaceSessions(old, now)
+	}
 	return base + "/vod/" + strconv.FormatUint(num, 10) + file + "?t=" + url.QueryEscape(tok), false, true, nil
 }
 

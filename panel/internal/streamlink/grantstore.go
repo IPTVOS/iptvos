@@ -134,10 +134,7 @@ func (e *Engine) openGrants(sealed string) {
 		l := e.lb(id)
 		l.rep.Sessions = b.Sessions
 		for _, p := range b.Parked {
-			if l.parked == nil {
-				l.parked = map[string]parkedSession{}
-			}
-			l.parked[p.Session.Session] = parkedSession{p.Session, p.At}
+			l.keepParked(parkedSession{p.Session, p.At})
 		}
 		for _, v := range b.Slots {
 			e.slots[slotKey{id, v.Holder}] = v.restored()

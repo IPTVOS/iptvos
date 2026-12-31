@@ -26,18 +26,16 @@ type Session struct {
 	Line     uint64
 	Channel  uint64
 	IP       netip.Addr
-	Peer     netip.Addr // where it plays from when that is not IP (Claims.Peer)
+	Peer     netip.Addr // the viewer's address of the other family it plays from (Claims.Peer)
 	Started  time.Time
 	Issued   time.Time // of the token it was opened with (zero: from an agent before 2.0.4)
 	LastSeen time.Time
 }
 
-// from is the address the session's requests come from.
-func (s *Session) from() netip.Addr {
-	if s.Peer.IsValid() {
-		return s.Peer
-	}
-	return s.IP
+// from: the session's requests come from its address, or from the viewer's
+// other one.
+func (s *Session) from(ip netip.Addr) bool {
+	return ip == s.IP || s.Peer.IsValid() && ip == s.Peer
 }
 
 // Sessions holds the LB's sessions.
@@ -127,7 +125,7 @@ func (s *Sessions) Touch(id string, channel uint64, ip netip.Addr) (*Session, bo
 			return nil, false
 		}
 	}
-	if ss.Channel != channel || ss.from() != ip.Unmap() {
+	if ss.Channel != channel || !ss.from(ip.Unmap()) {
 		return nil, false
 	}
 	if !ok { // a paused film goes on; as a new viewer when the line's connections are counted

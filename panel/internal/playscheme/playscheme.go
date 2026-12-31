@@ -109,3 +109,12 @@ func Classify(r *http.Request, secure, box bool) Client {
 	}
 	return Unknown
 }
+
+type probeKey struct{}
+
+// Probe marks a request that only asks about an address (HEAD): nothing of
+// the viewer's ends for it.
+func Probe(ctx context.Context) context.Context { return context.WithValue(ctx, probeKey{}, true) }
+
+// IsProbe tells whether ctx is of such a request.
+func IsProbe(ctx context.Context) bool { v, _ := ctx.Value(probeKey{}).(bool); return v }

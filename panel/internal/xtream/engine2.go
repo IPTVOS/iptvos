@@ -102,5 +102,9 @@ func (h *Handler) engine2Link(r *http.Request, u *store.User, s *store.Stream) s
 // HTTPS address for players that handle TLS, its HTTP one for old boxes
 // and unknown players.
 func playCtx(r *http.Request, u *store.User) context.Context {
-	return playscheme.With(r.Context(), u.PlayScheme, playscheme.Classify(r, httpx.Scheme(r) == "https", isSTB(r)))
+	ctx := r.Context()
+	if r.Method == http.MethodHead {
+		ctx = playscheme.Probe(ctx)
+	}
+	return playscheme.With(ctx, u.PlayScheme, playscheme.Classify(r, httpx.Scheme(r) == "https", isSTB(r)))
 }

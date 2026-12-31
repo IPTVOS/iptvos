@@ -257,10 +257,23 @@ func TestPanelTitleShared(t *testing.T) {
 		}
 		return end
 	}
+	first, second := open("a"), open("b") // the provider has room: each reads for itself
+	if n := e.ProviderTitles(1); n != 2 {
+		t.Fatalf("%d connections counted", n)
+	}
+	first()
+	second()
+	e = poolEngine()
+	e.pools[1].accounts = e.pools[1].accounts[1:] // one connection
 	get, head := open("get"), open("head")
 	if e.ProviderTitles(1) != 1 {
 		t.Fatal("two connections")
 	}
+	third := open("c")
+	if _, err := e.PanelTitle(context.Background(), 1, "192.0.2.1", "d", 7, 1, &vodremote.Source{URL: filmURL}); !errors.Is(err, ErrProviderFull) {
+		t.Fatal("shared without a bound", err)
+	}
+	third()
 	head()
 	e.slotTick(time.Now().Add(time.Hour))
 	if e.ProviderTitles(1) != 1 {
@@ -281,6 +294,7 @@ func TestQuickChangeOfTitles(t *testing.T) {
 	if len(d) != 2 || !d["live"] || !d["first"] {
 		t.Fatal(d)
 	}
+	l.rep.Sessions[1].Idle = true // the viewer left the channel
 	if d = e.reconnections(now, map[uint64]int{1: 2})[5]; len(d) != 1 || !d["live"] {
 		t.Fatal(d)
 	}
@@ -295,5 +309,64 @@ func TestQuickChangeOfTitles(t *testing.T) {
 	l.rep.Sessions = []uplink.ReportSession{live, second} // two channels: as before
 	if d := e.reconnections(now, map[uint64]int{1: 1}); len(d) != 0 {
 		t.Fatal(d)
+	}
+}
+
+// On a line with several connections only what nobody reads makes room.
+func TestRoomForTheNextTitle(t *testing.T) {
+	e, now := poolEngine(), time.Now()
+	home, l := netip.MustParseAddr("192.0.2.1"), e.live[5]
+	other := titleSession("other", 1, 100_000_001, "192.0.2.1", now.Add(-2*time.Hour)) // another set of the household
+	last := titleSession("last", 1, 100_000_007, "192.0.2.1", now.Add(-time.Hour))
+	next := int64(uplink.VODChannel(100_000_008))
+	l.rep.Sessions = []uplink.ReportSession{other, last}
+	if limited, old := e.overLimit(1, home, next, 2, now); !limited || len(old) != 0 {
+		t.Fatal("a running title is cut", limited, old)
+	}
+	last.Idle = true
+	l.rep.Sessions = []uplink.ReportSession{other, last}
+	if limited, old := e.overLimit(1, home, next, 2, now); limited || len(old) != 1 || old[0].sid != "last" {
+		t.Fatal(limited, old)
+	}
+	other.Idle = true // paused: what was started last is what the viewer left
+	l.rep.Sessions = []uplink.ReportSession{other, last}
+	if _, old := e.overLimit(1, home, next, 2, now); len(old) != 1 || old[0].sid != "last" {
+		t.Fatal(old)
+	}
+	started := titleSession("next", 1, 100_000_008, "192.0.2.1", now)
+	other.Idle, last.Idle = false, false
+	l.rep.Sessions = []uplink.ReportSession{other, last, started}
+	if d := e.reconnections(now, map[uint64]int{1: 2}); len(d) != 0 {
+		t.Fatal("a running title is cut", d)
+	}
+	last.Idle = true
+	l.rep.Sessions = []uplink.ReportSession{other, last, started}
+	if d := e.reconnections(now, map[uint64]int{1: 2})[5]; len(d) != 1 || !d["last"] {
+		t.Fatal(d)
+	}
+}
+
+// One title is one connection for a few sessions only, and per address it
+// plays from.
+func TestTitleSessionsAreBounded(t *testing.T) {
+	e, now := poolEngine(), time.Now()
+	home, l := netip.MustParseAddr("192.0.2.1"), e.live[5]
+	film := int64(uplink.VODChannel(100_000_007))
+	for i := range 6 {
+		l.rep.Sessions = append(l.rep.Sessions, titleSession("s"+strconv.Itoa(i), 1, 100_000_007, "192.0.2.1", now))
+	}
+	if n := e.LineConnections()[1]; n != 2 {
+		t.Fatalf("%d connections", n)
+	}
+	if n := e.LineConnectionsElsewhere(1, "192.0.2.9"); n != 2 {
+		t.Fatalf("%d connections from the panel", n)
+	}
+	if limited, _ := e.overLimit(1, home, film, 2, now); !limited {
+		t.Fatal("a seventh session")
+	}
+	l.rep.Sessions = l.rep.Sessions[:2]
+	l.rep.Sessions[0].Peer, l.rep.Sessions[1].Peer = "2001:db8::1", "2001:db8:1::1"
+	if n := e.LineConnections()[1]; n != 2 {
+		t.Fatalf("two addresses: %d connections", n)
 	}
 }
