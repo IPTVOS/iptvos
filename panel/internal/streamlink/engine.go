@@ -354,11 +354,11 @@ func New(o Options) (*Engine, error) {
 	e := &Engine{o: o, d: db{o.Pool}, log: o.Log.With("component", "stream engine"), keys: keys,
 		servers: map[uint32]Server{}, hmac: map[uint32][]byte{}, live: map[uint32]*lbLive{}, cursors: map[uint64]*seed.Cursor{},
 		revoked: map[uint64]time.Time{}, closing: map[string]time.Time{}, dist: string(seed.Weighted), lag: reconcileLag,
-		lease: o.Lease, leaseTTL: o.LeaseTTL, plans: map[string]*chanPlan{}, seen: map[uint32]serverSeen{}, hops: map[string]*seed.HopHealth{}, hopSeen: map[hopKey]int{},
+		lease: o.Lease, leaseTTL: o.LeaseTTL, plans: map[string]*chanPlan{}, hops: map[string]*seed.HopHealth{}, hopSeen: map[hopKey]int{},
 		brokenAt: map[hopAt]time.Time{}, kicked: map[string]time.Time{}, outcomes: map[trackKey]startEvent{},
 		cs: certState{chals: map[string]string{}, peers: map[uint32]string{}}, certKick: make(chan struct{}, 1),
 		elsewhere: map[int64]int{}, slots: map[slotKey]*poolSlot{}, released: map[slotKey]time.Time{}, slotAcct: map[string]int64{}, poolSince: time.Now(),
-		addrRR: map[string]uint64{}, lineOwner: map[int64]int64{}, parents: map[int64]int64{}}
+		addrRR: map[string]uint64{}, lineOwner: map[int64]int64{}, parents: map[int64]int64{}, seen: map[uint32]serverSeen{}}
 	if e.leaseTTL <= 0 {
 		e.leaseTTL = 30 * time.Second
 	}
