@@ -26,6 +26,7 @@ func TestMovieName(t *testing.T) {
 	}{
 		"DE | Inception (2010)": {"Inception", 2010}, "EN - The Sample Case (2024)": {"The Sample Case", 2024},
 		"|TR| Harbour Lights": {"Harbour Lights", 0}, "Quiet Valley (2018)": {"Quiet Valley", 2018}, "(2020)": {"(2020)", 2020},
+		"1917": {"1917", 0}, "DE - 1917": {"1917", 0}, "1917 (2019)": {"1917", 2019}, "1917.2019.1080p": {"1917", 2019},
 	} {
 		if title, year := MovieName(in); title != want.title || year != want.year {
 			t.Errorf("MovieName(%q) = %q, %d", in, title, year)

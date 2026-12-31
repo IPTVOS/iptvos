@@ -156,11 +156,22 @@ func titleYear(folder string) (string, int) {
 	if m := yearRe.FindStringSubmatchIndex(s); m != nil {
 		year, _ = strconv.Atoi(s[m[2]:m[3]])
 		s = strings.TrimSpace(s[:m[0]])
-	} else if m := looseYear.FindStringSubmatchIndex(" " + s + " "); m != nil {
-		// scene style "Inception.2010.1080p…": title is everything before the year
+	} else {
+		// scene style "Inception.2010.1080p…": title is everything before the
+		// year; a title that is only a number ("1917") is not one
 		padded := " " + s + " "
-		year, _ = strconv.Atoi(padded[m[2]:m[3]])
-		s = strings.NewReplacer(".", " ", "_", " ").Replace(padded[:m[2]])
+		for from := 0; ; {
+			m := looseYear.FindStringSubmatchIndex(padded[from:])
+			if m == nil {
+				break
+			}
+			if before := padded[:from+m[2]]; strings.Trim(before, " ._([-|:") != "" {
+				year, _ = strconv.Atoi(padded[from+m[2] : from+m[3]])
+				s = strings.NewReplacer(".", " ", "_", " ").Replace(before)
+				break
+			}
+			from += m[3]
+		}
 	}
 	return strings.TrimSpace(s), year
 }
