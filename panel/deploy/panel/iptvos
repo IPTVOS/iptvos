@@ -1116,6 +1116,8 @@ KillSignal=SIGINT
 TimeoutStartSec=infinity
 TimeoutStopSec=120
 LimitNOFILE=65536
+Restart=always
+RestartSec=3
 OOMScoreAdjust=-900
 
 [Install]
