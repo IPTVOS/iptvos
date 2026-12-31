@@ -190,8 +190,10 @@ for n in neumann schwarz zimmermann; do mkline gamma-sub "gamma-$n" "$PDE"; done
 for n in krueger hartmann lange; do mkline delta-tv "delta-$n" "$P12"; done
 EXP=$(node -e "console.log(new Date(Date.now()+365*864e5).toISOString())")
 for n in yilmaz kaya demir sahin celik ozturk; do mkline omega-unlimited "omega-$n" "$P1" '"exp_date":"'"$EXP"'"'; done
-# the operator's own test line (seed.sh makes it with a known password on a dev system; not on a public demo)
-[ "${DEMO_PUBLIC:-}" = 1 ] && printf '%s' '{"username":"testuser","password":"Line-testuser-'"$LINE_SECRET"'","package_id":'"$P1"'}'   | curl -sS -A "$UA" -X POST "$PANEL/api/admin/lines" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @- >/dev/null
+# the operator's own test line; where seed.sh ran it exists already and stays (its password, testpass, is used
+# only with the default LINE_SECRET, never on a public demo)
+if [ "$LINE_SECRET" = 7 ]; then TESTPW=testpass; else TESTPW="Line-testuser-$LINE_SECRET"; fi
+printf '%s' '{"username":"testuser","password":"'"$TESTPW"'","package_id":'"$P1"'}' | curl -sS -A "$UA" -X POST "$PANEL/api/admin/lines" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @- >/dev/null
 say "    lines of Alpha, Beta, Gamma, Delta (credits) and Omega (unlimited, 1 year)"
 
 say "==> Credit orders down the tree"
