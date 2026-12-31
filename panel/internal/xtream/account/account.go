@@ -322,6 +322,11 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, value str
 // denied answers a failed sign-in: counted towards the IP ban, slow, uniform.
 func (h *Handler) denied(w http.ResponseWriter, r *http.Request, who string) {
 	h.failedLogin(r, who)
+	h.slowRefusal(w, r)
+}
+
+// slowRefusal is the answer to a failed sign-in, the same whatever was wrong.
+func (h *Handler) slowRefusal(w http.ResponseWriter, r *http.Request) {
 	select {
 	case <-time.After(700 * time.Millisecond):
 	case <-r.Context().Done():
@@ -338,14 +343,19 @@ type credentials struct {
 	Code     string `json:"code"`
 }
 
-// lineByLogin checks the login of a line (nil = wrong). Disabled, banned or
-// expired lines pass: the customer sees why and can renew.
+// errLineLocked: too many wrong passwords for this line lately, from anywhere.
+// The password was not looked at, so the attempt does not count (as in
+// player_api.php): else a customer with the right one would end up banned.
+var errLineLocked = errors.New("line locked")
+
+// lineByLogin checks the login of a line (nil = wrong, errLineLocked).
+// Disabled, banned or expired lines pass: the customer sees why and can renew.
 func (h *Handler) lineByLogin(r *http.Request, in credentials) (*store.User, error) {
 	if in.MAC != "" {
 		return h.accountByDevice(r, xtream.NormalizeMAC(in.MAC), strings.TrimSpace(in.Code)), nil
 	}
 	if lockedLogin(in, func(name string) bool { return h.xc.LineLocked(r, name) }) {
-		return nil, nil // too many wrong passwords for this line lately, from anywhere (as player_api.php)
+		return nil, errLineLocked
 	}
 	u, err := h.auth.Authenticate(r.Context(), strings.TrimSpace(in.Username), in.Password)
 	switch {
@@ -384,6 +394,10 @@ func (h *Handler) accountLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := h.lineByLogin(r, in)
+	if errors.Is(err, errLineLocked) {
+		h.slowRefusal(w, r)
+		return
+	}
 	if err != nil {
 		h.authError(w, r, err)
 		return
@@ -567,6 +581,10 @@ func (h *Handler) accountAddLine(w http.ResponseWriter, r *http.Request, s *sess
 		return
 	}
 	u, err := h.lineByLogin(r, in)
+	if errors.Is(err, errLineLocked) {
+		h.slowRefusal(w, r)
+		return
+	}
 	if err != nil {
 		h.authError(w, r, err)
 		return
