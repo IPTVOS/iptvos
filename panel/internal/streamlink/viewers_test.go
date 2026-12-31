@@ -170,6 +170,18 @@ func TestViewersCountedOnce(t *testing.T) {
 	beside("a staff preview", 4, PreviewLine, "192.0.2.9", 7)
 	beside("a seek", 3, 4, "192.0.2.4", int64(uplink.VODChannel(100_000_001)))
 
+	// catch-up: each seek is a session of its own
+	seek := func(sid string) uplink.ReportSession {
+		s := live(sid, 5, 7, "192.0.2.5")
+		s.Archive = true
+		return s
+	}
+	list := l.rep.Sessions
+	set(append([]uplink.ReportSession{seek("s1"), seek("s2"), seek("s3")}, list...)...)
+	beside("next to catch-up", 5, 6, "192.0.2.6", 7)
+	beside("the next seek", 4, 5, "192.0.2.5", 7)
+	set(list...)
+
 	// tokens on their way: each viewer once, also with a session there already
 	token := func(line, ch uint64, ip string) {
 		e.tokens = append(e.tokens, issued{nonce: uint64(len(e.tokens) + 1), line: line, ch: ch, lb: 5, ip: addr(ip), at: now})

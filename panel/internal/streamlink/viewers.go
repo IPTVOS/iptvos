@@ -51,9 +51,29 @@ func (e *Engine) busyFor(id uint32, v viewerAt) bool {
 	return overBandwidth(e.servers[id], e.live[id].rep) && !e.watches(id, v)
 }
 
+// placeOf is what a session takes a place for: a title's sessions from one
+// address are one viewer, and so are those of a channel's catch-up (a seek
+// opens a new one, and over HLS the last one is read no more only after a
+// while).
+func placeOf(s uplink.ReportSession) screen {
+	k := screenOf(s)
+	if s.Archive && !isTitle(s.Channel) {
+		k.peer, k.sid = "", "catch-up"
+	}
+	return k
+}
+
+// places is how many places the sessions of one placeOf take.
+func (u *screenUse) places() int {
+	if isTitle(u.ch) {
+		return u.connections()
+	}
+	return 1
+}
+
 // reportViewers is how many viewers a report shows: the sessions that are
-// read, live, catch-up and Minute Delay alike, and a title once however
-// often its player opened it (screenUse). Staff previews are none, and the
+// read, live, catch-up and Minute Delay alike, a title or a channel's
+// catch-up once however often its player opened it (placeOf). Staff previews are none, and the
 // other servers that pull a channel from this one have no session. An agent
 // that does not say what is read (before idleProtocol) counts itself.
 func reportViewers(rep uplink.Report) int {
@@ -61,22 +81,22 @@ func reportViewers(rep uplink.Report) int {
 		return min(max(0, rep.Viewers), len(rep.Sessions))
 	}
 	n := 0
-	titles := map[screen]*screenUse{}
+	once := map[screen]*screenUse{}
 	for _, s := range rep.Sessions {
 		switch {
 		case s.Line == PreviewLine || s.Idle:
-		case isTitle(s.Channel):
-			k := screenOf(s)
-			if titles[k] == nil {
-				titles[k] = &screenUse{screen: k}
+		case s.Archive || isTitle(s.Channel):
+			k := placeOf(s)
+			if once[k] == nil {
+				once[k] = &screenUse{screen: k}
 			}
-			titles[k].add(rep.LB, s)
+			once[k].add(rep.LB, s)
 		default:
 			n++
 		}
 	}
-	for _, u := range titles {
-		n += u.connections()
+	for _, u := range once {
+		n += u.places()
 	}
 	return n
 }
@@ -99,7 +119,7 @@ func (e *Engine) viewersBeside(id uint32, v viewerAt, old []sessionRef, now time
 		own := map[screen]*screenUse{}
 		for _, s := range rep.Sessions {
 			if s.Line == v.line && !s.Idle {
-				k := screenOf(s)
+				k := placeOf(s)
 				if own[k] == nil {
 					own[k] = &screenUse{screen: k}
 				}
@@ -118,7 +138,7 @@ func (e *Engine) viewersBeside(id uint32, v viewerAt, old []sessionRef, now time
 				}
 				same = true
 			}
-			n -= u.connections()
+			n -= u.places()
 		}
 	}
 	var coming map[screen]bool // line, channel, address
