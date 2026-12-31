@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './api';
 import { useAuth } from './auth';
+import type { StoreModule, StorePageData } from './store';
 import type {
   HealthData, ProviderAccountInfo, ShopCategory, StartAttempt, StreamHealthInfo, StreamQuality, LookupHit, MediaRequest, ProblemReport,
   Health, StreamLive, PlayoutChannel, PlayoutDetail, PlayoutItemInput, AuditEntry, AuditSummary, LogStats,
@@ -1005,6 +1006,28 @@ export function useSavePlayout() {
   });
 }
 
+
+// ---- IPTV OS store (internal/admin/store.go) ----------------------------------------------
+
+/** HQ's refusals the panel explains in its own words (internal/vendor/modules.go); anything else is "failed". */
+const STORE_CODES = ['trial_used', 'trial_used_panel', 'unverified', 'already', 'no_trial', 'not_found', 'other_panel', 'moved_recently', 'taken',
+  'not_active', 'trial', 'trial_email', 'paused', 'rate_limited', 'hq_unreachable', 'not_linked', 'bad_panel'];
+export const storeError = (t: (k: string) => string, e: unknown) =>
+  e instanceof ApiError && STORE_CODES.includes(e.code) ? t(`admin.store_err_${e.code}`) : e instanceof Error ? e.message : String(e);
+
+/** One request to IPTV OS per visit (linked panels only); no refetch on focus: the pages have their own refresh. The owner only. */
+export const useStore = (enabled: boolean) =>
+  useQuery({ queryKey: ['store'], enabled, queryFn: () => api<StorePageData>('GET', '/api/admin/store'), staleTime: 60_000, refetchOnWindowFocus: false });
+
+/** Starts a module's free trial on this panel; everything that depends on the module is read again. */
+export function useStartTrial() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidate('epg-iptvos', 'epg-sources', 'hq-link');
+  return useMutation({
+    mutationFn: (m: StoreModule) => api<StorePageData>('POST', `/api/admin/store/modules/${m.id}/trial`),
+    onSuccess: (d) => { qc.setQueryData(['store'], d); return invalidate(); },
+  });
+}
 
 // ---- server setup over SSH ---------------------------------------------------------------
 

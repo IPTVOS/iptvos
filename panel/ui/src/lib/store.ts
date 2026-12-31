@@ -29,6 +29,9 @@ const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() : NaN);
 /** A subscription that runs now: active and its paid time (or trial) not over. */
 export const liveSub = (x: StoreSub, now = Date.now()) => x.state === 'active' && (!x.paid_until || ms(x.paid_until) > now);
 
+/** The days a trial still runs, a started one counted whole (0 = over). */
+export const daysLeft = (until: string, now = Date.now()) => Math.max(0, Math.ceil((ms(until) - now) / 86_400_000));
+
 /** A module's state on this panel, in the words the page uses. */
 export type ModuleState = ActionState | { kind: 'paused' };
 type ActionState =

@@ -2,7 +2,7 @@
 // The IPTV OS store page's rules (src/lib/store.ts, K-229 / plan 22 WP4).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionState, buyURL, modulePage, liveSub, moduleState, moduleText, quotaPairs, reachNotice, runningHere, unlistedPauses, stateBadge, storeSummary } from '../src/lib/store.ts';
+import { actionState, buyURL, daysLeft, modulePage, liveSub, moduleState, moduleText, quotaPairs, reachNotice, runningHere, unlistedPauses, stateBadge, storeSummary } from '../src/lib/store.ts';
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
 const later = '2027-01-14T00:00:00Z', earlier = '2026-12-01T00:00:00Z';
@@ -210,4 +210,10 @@ test('a new live tier takes precedence over the previous document subscription',
     assert.equal(row.paused, false);
     assert.equal(row.m, doc);
   }
+});
+
+test('the days a trial still runs', () => {
+  assert.equal(daysLeft('2026-12-28T12:00:00Z', NOW), 14);
+  assert.equal(daysLeft('2026-12-14T12:00:01Z', NOW), 1);
+  assert.equal(daysLeft(earlier, NOW), 0);
 });

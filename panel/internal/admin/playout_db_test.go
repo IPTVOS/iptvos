@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/db"
+	"github.com/IPTVOS/iptvos/panel/internal/epg"
 	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -119,5 +120,29 @@ func TestPlayoutCheckBeforeSaving(t *testing.T) {
 	}
 	if it := view["items"].([]any)[2].(map[string]any)["check"]; fmt.Sprint(it.(map[string]any)["reasons"]) != "[other_server]" {
 		t.Fatalf("an existing channel does not say why a title is left out: %v", it)
+	}
+}
+
+// TestEPGSourcePriority: IPTV OS EPG comes after the operator's own sources
+// unless a priority is given.
+func TestEPGSourcePriority(t *testing.T) {
+	ctx, st := epgTestStore(t)
+	h := testHandler(t)
+	h.st, h.epg = st, epg.New(st, h.log)
+	clean := func() { _, _ = st.Pool().Exec(ctx, `DELETE FROM epg_sources WHERE name LIKE 'prio test%'`) }
+	clean()
+	defer clean()
+	for body, want := range map[string]int{
+		`{"name":"prio test own","url":"http://127.0.0.1:1/g.xml","enabled":false}`:            100,
+		`{"name":"prio test os","url":"iptvos-epg:de","enabled":false}`:                        200,
+		`{"name":"prio test os first","url":"iptvos-epg:fr","enabled":false,"priority":10}`:    10,
+		`{"name":"prio test own 0","url":"http://127.0.0.1:1/g","enabled":false,"priority":0}`: 0,
+	} {
+		w := httptest.NewRecorder()
+		h.createEPGSource(w, httptest.NewRequest("POST", "/api/admin/epg/sources", strings.NewReader(body)))
+		var s store.EPGSource
+		if err := json.Unmarshal(w.Body.Bytes(), &s); err != nil || s.Priority != want {
+			t.Errorf("%s: priority %d (%d %s), want %d", body, s.Priority, w.Code, w.Body, want)
+		}
 	}
 }

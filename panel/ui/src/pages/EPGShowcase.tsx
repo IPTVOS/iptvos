@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ExternalLink, Link2, Plus, RefreshCw, Tv } from 'lucide-react';
+import { Check, Link2, Plus, RefreshCw, ShoppingBag, Sparkles, Tv } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { countryName } from '../lib/countries';
 import { fmtDate } from '../lib/format';
-import { useSaveEPGSource } from '../lib/queries';
+import { storeError, useSaveEPGSource, useStartTrial, useStore } from '../lib/queries';
+import { actionState, daysLeft, type StoreModule } from '../lib/store';
 import type { EPGSource } from '../lib/types';
-import { Alert, Badge, Button, Card, CardBody, CardHeader, SearchInput, Segmented, StatusDot, buttonClass, cn, errorMessage, useToast } from '../components/ui';
+import { Alert, Badge, Button, Card, CardBody, CardHeader, SearchInput, Segmented, StatusDot, buttonClass, cn, errorMessage, useConfirm, useToast } from '../components/ui';
+import { stateLine } from './StorePage';
 
 // IPTV OS EPG (K-229 / plan 22 WP5, K-232): ready-made guide files from IPTV OS. The client is the
 // panel's own; the files come only while the panel's IPTV OS account runs the EPG module on it (the
@@ -54,6 +56,10 @@ export function EPGShowcase({ sources, canWrite }: { sources: EPGSource[]; canWr
   const qc = useQueryClient();
   const iptvos = useEPGIPTVOS();
   const save = useSaveEPGSource();
+  const confirm = useConfirm();
+  // what the panel can do about a missing module (the free trial, a refresh, …): asked only then, and only by the owner
+  const store = useStore(isOwner && iptvos.data?.state === 'not_entitled');
+  const trial = useStartTrial();
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<Sort>('channels');
   const [busy, setBusy] = useState<string | null>(null);
@@ -77,15 +83,40 @@ export function EPGShowcase({ sources, canWrite }: { sources: EPGSource[]; canWr
   // ---- without the module: how to get it (and, if the panel has IPTV OS EPG sources, that they stopped)
   if (d.state === 'not_linked' || d.state === 'not_entitled') {
     const linked = d.state === 'not_entitled';
+    const m = store.data?.catalogue?.modules.find((x) => x.key === 'epg');
+    const s = m && actionState(m, store.data!);
+    const offer = s?.kind === 'available' && s.trial ? m : undefined;
+    const start = async (x: StoreModule) => {
+      if (!(await confirm({ title: t('admin.store_trial_title', { name: t('admin.epg_iptvos_title'), n: x.trial_days }), description: t('admin.store_trial_desc', { n: x.trial_days }), confirmLabel: t('admin.store_trial_start'), cancelLabel: t('admin.cancel') }))) return;
+      trial.mutate(x, { onSuccess: () => toast(t('admin.store_trial_started')) });
+    };
+    const text = !linked ? t('admin.epg_iptvos_link_desc')
+      : !isOwner ? t('admin.epg_iptvos_off_owner')
+      : store.isLoading ? t('admin.epg_iptvos_asking')
+      : store.isError || (store.data && !store.data.catalogue) ? '' // the alert says why
+      : offer ? t('admin.epg_iptvos_try_desc', { n: offer.trial_days })
+      : !m || !s ? t('admin.epg_iptvos_not_offered')
+      : s.kind !== 'available' ? stateLine(t, lang, s)
+      : t('admin.epg_iptvos_no_trial');
+    const failed = trial.isError ? storeError(t, trial.error)
+      : store.isError ? errorMessage(store.error)
+      : linked && store.data && !store.data.catalogue ? t(store.data.error === 'hq_unreachable' ? 'admin.store_err_hq_unreachable' : 'admin.store_err_failed') : '';
     return (
       <div className="mb-5 space-y-5">
         {ours && <Alert tone="warning" title={t('admin.epg_iptvos_ended_title')}>{t('admin.epg_iptvos_ended')}</Alert>}
         <Card>
           <CardHeader icon={<Tv />} title={t('admin.epg_iptvos_title')} description={t('admin.epg_iptvos_pitch')}
-            actions={linked
-              ? <>{checkBtn}<a className={buttonClass({ variant: 'primary' })} href={`${d.hq}/marketplace`} target="_blank" rel="noreferrer"><ExternalLink className="size-4" aria-hidden />{t('admin.epg_iptvos_get')}</a></>
-              : isOwner && <Link className={buttonClass({ variant: 'primary' })} to="/settings#account"><Link2 className="size-4" aria-hidden />{t('admin.epg_iptvos_link')}</Link>} />
-          <CardBody className="max-w-3xl text-ui text-text-2">{t(linked ? 'admin.epg_iptvos_get_desc' : 'admin.epg_iptvos_link_desc')}</CardBody>
+            actions={isOwner && (linked
+              ? <>
+                  {checkBtn}
+                  <Link className={buttonClass({ variant: 'secondary' })} to="/store"><ShoppingBag className="size-4" aria-hidden />{t('admin.epg_iptvos_store')}</Link>
+                  {offer && <Button variant="primary" icon={<Sparkles />} loading={trial.isPending} onClick={() => start(offer)}>{t('admin.store_try', { n: offer.trial_days })}</Button>}
+                </>
+              : <Link className={buttonClass({ variant: 'primary' })} to="/settings#account"><Link2 className="size-4" aria-hidden />{t('admin.epg_iptvos_link')}</Link>)} />
+          <CardBody className="space-y-4 text-ui text-text-2">
+            {failed && <Alert tone="danger">{failed}</Alert>}
+            {text && <p className="max-w-3xl">{text}</p>}
+          </CardBody>
         </Card>
       </div>
     );
@@ -94,7 +125,7 @@ export function EPGShowcase({ sources, canWrite }: { sources: EPGSource[]; canWr
   const add = async (code: string) => {
     setBusy(code);
     try {
-      await save.mutateAsync({ body: { name: iptvosLabel(t, code, lang), url: IPTVOS + code, priority: 100, refresh_hours: 12, time_offset: 0, enabled: true } });
+      await save.mutateAsync({ body: { name: iptvosLabel(t, code, lang), url: IPTVOS + code, refresh_hours: 12, time_offset: 0, enabled: true } });
       toast(t('admin.epg_iptvos_added', { name: iptvosLabel(t, code, lang) }), 'success');
     } catch (e) { toast(errorMessage(e), 'error'); } finally { setBusy(null); }
   };
@@ -111,15 +142,18 @@ export function EPGShowcase({ sources, canWrite }: { sources: EPGSource[]; canWr
   const nCountries = (n: number) => t(n === 1 ? 'admin.epg_iptvos_n_countries_one' : 'admin.epg_iptvos_n_countries', { n });
   const nChannels = (n: number) => t(n === 1 ? 'admin.n_channels_one' : 'admin.n_channels', { n: n.toLocaleString() });
 
+  const left = d.trial && d.until ? daysLeft(d.until) : 0;
+
   return (
     <Card className="mb-5">
       <CardHeader icon={<Tv />} title={t('admin.epg_iptvos_title')} description={t('admin.epg_iptvos_pitch')}
         actions={<>
-          {d.trial && d.until ? <StatusDot tone="info" label={t('admin.epg_iptvos_trial', { date: fmtDate(d.until, lang) })} /> : <StatusDot tone="ok" label={t('admin.epg_iptvos_active')} />}
+          {d.trial && d.until ? <StatusDot tone={left > 3 ? 'info' : 'warn'} label={t(left === 1 ? 'admin.epg_iptvos_trial_one' : 'admin.epg_iptvos_trial', { n: left, date: fmtDate(d.until, lang) })} /> : <StatusDot tone="ok" label={t('admin.epg_iptvos_active')} />}
           {countries.length > 0 && <Badge>{nCountries(countries.length)}</Badge>}
         </>} />
       <CardBody className="space-y-5">
         {d.state === 'unavailable' && <Alert tone="warning" action={checkBtn}>{t('admin.epg_iptvos_unavailable')}</Alert>}
+        <p className="max-w-3xl text-ui text-text-2">{t('admin.epg_iptvos_priority')}</p>
         {countries.length > 0 && (
           <section>
             <h4 className="text-ui font-semibold text-text">{t('admin.epg_iptvos_packs')}</h4>
