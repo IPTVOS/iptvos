@@ -655,7 +655,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 			},
 			"movie_data": map[string]any{
 				"stream_id": s.ID, "name": s.Name, "added": strconv.FormatInt(s.CreatedAt.Unix(), 10),
-				"category_id": categoryID(*s), "container_extension": "m3u8", "custom_sid": "", "direct_source": "",
+				"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": "",
 			},
 		})
 	case "get_series_categories":
@@ -803,7 +803,7 @@ func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string
 		e["stream_type"] = "movie"
 		e["rating"] = ""
 		e["rating_5based"] = 0
-		e["container_extension"] = "m3u8"
+		e["container_extension"] = streamContainer(&s)
 	} else {
 		e["stream_type"] = "live"
 		e["custom_sid"] = s.EngineOptions.CustomSID // the channel's Custom Channel SID (#102): Enigma2 links the guide by it

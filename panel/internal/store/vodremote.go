@@ -158,7 +158,7 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 		if err := tx.QueryRow(ctx, `INSERT INTO vod_items (library_id, kind, folder, title, original_title, year, tmdb_id, imdb_id, overview, poster, backdrop, genres, rating, runtime, release_date, actors, director, trailer, language)
 			VALUES ($1, $2, $3, $4, $5, NULLIF($6, 0), NULLIF($7, 0), $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 			ON CONFLICT (library_id, folder) DO UPDATE SET updated_at = now(),
-				title = CASE WHEN vod_items.metadata_at IS NULL THEN EXCLUDED.title ELSE vod_items.title END,
+				title = CASE WHEN vod_items.metadata_at IS NULL AND cardinality(vod_items.genre_ids) = 0 THEN EXCLUDED.title ELSE vod_items.title END,
 				original_title = COALESCE(NULLIF(vod_items.original_title, ''), EXCLUDED.original_title),
 				year = COALESCE(vod_items.year, EXCLUDED.year), tmdb_id = COALESCE(vod_items.tmdb_id, EXCLUDED.tmdb_id),
 				imdb_id = COALESCE(NULLIF(vod_items.imdb_id, ''), EXCLUDED.imdb_id), overview = COALESCE(NULLIF(vod_items.overview, ''), EXCLUDED.overview),
@@ -190,18 +190,20 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 			}
 			continue
 		}
+		added := false // an episode the series did not have
 		for _, e := range t.Episodes {
 			if e.URL == "" || e.Season < 0 || e.Episode < 0 {
 				continue
 			}
 			var epID int64
+			var newEp bool
 			if err := tx.QueryRow(ctx, `INSERT INTO vod_episodes (item_id, season, episode, title, overview, air_date, still, runtime)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 				ON CONFLICT (item_id, season, episode) DO UPDATE SET
 					title = COALESCE(NULLIF(vod_episodes.title, ''), EXCLUDED.title), overview = COALESCE(NULLIF(vod_episodes.overview, ''), EXCLUDED.overview),
 					air_date = COALESCE(vod_episodes.air_date, EXCLUDED.air_date), still = COALESCE(NULLIF(vod_episodes.still, ''), EXCLUDED.still),
 					runtime = CASE WHEN vod_episodes.runtime = 0 THEN EXCLUDED.runtime ELSE vod_episodes.runtime END
-				RETURNING id`, itemID, e.Season, e.Episode, e.Title, e.Overview, e.AirDate, e.Still, e.Runtime).Scan(&epID); err != nil {
+				RETURNING id, (xmax = 0)`, itemID, e.Season, e.Episode, e.Title, e.Overview, e.AirDate, e.Still, e.Runtime).Scan(&epID, &newEp); err != nil {
 				return nil, mapErr(err)
 			}
 			if err := upsertRemoteFile(ctx, tx, remoteFile{item: itemID, episode: epID, url: e.URL, name: e.SourceName, container: e.Container, runtimeMin: e.Runtime, servers: t.ServerIDs, provider: t.ProviderID, req: e.Request}); err != nil {
@@ -211,6 +213,14 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 				res.EpisodeIDs[e.Key] = epID
 			}
 			res.Episodes++
+			added = added || newEp
+		}
+		if added && !inserted {
+			// the series is updated; one matched before asks TMDB again: its new episodes have no title, text and date yet
+			if _, err := tx.Exec(ctx, `UPDATE vod_items SET content_at = now(),
+				metadata_at = CASE WHEN tmdb_id > 0 AND metadata_error = '' THEN NULL ELSE metadata_at END WHERE id = $1`, itemID); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return res, nil
@@ -254,7 +264,7 @@ type remoteFile struct {
 
 func upsertRemoteFile(ctx context.Context, tx pgx.Tx, f remoteFile) error {
 	if f.container == "" {
-		f.container = containerOf(f.url)
+		f.container = ContainerOf(f.url)
 	}
 	var ids []int32 // nil: keep (NULL)
 	if len(f.servers) > 0 {
@@ -299,8 +309,8 @@ func (s *Store) SetTitleServers(ctx context.Context, itemIDs []int64, servers []
 	return n, err
 }
 
-// containerOf guesses the container from a URL's extension (mp4, mkv, …; "" unknown).
-func containerOf(u string) string {
+// ContainerOf guesses the container from a URL's extension (mp4, mkv, …; "" unknown).
+func ContainerOf(u string) string {
 	p := u
 	if i := strings.IndexAny(p, "?#"); i >= 0 {
 		p = p[:i]

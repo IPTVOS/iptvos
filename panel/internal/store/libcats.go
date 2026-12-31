@@ -55,13 +55,14 @@ func (s *Store) LibraryCategoryGrants(ctx context.Context, userID int64) (map[in
 }
 
 // LibrariesOfCategories: enabled libraries holding titles of the given
-// categories – placed by hand, or the library an automatic one is of.
+// categories – placed by hand, or the library an automatic one is of – without
+// their counters.
 func (s *Store) LibrariesOfCategories(ctx context.Context, cats []int) ([]Library, error) {
 	ids := make([]int32, len(cats))
 	for i, c := range cats {
 		ids[i] = int32(c)
 	}
-	rows, err := s.pool.Query(ctx, libraryCols+` WHERE l.enabled AND l.id IN (
+	rows, err := s.pool.Query(ctx, libraryHead+` WHERE l.enabled AND l.id IN (
 		SELECT i.library_id FROM vod_item_categories ic JOIN vod_items i ON i.id = ic.item_id WHERE ic.category_id = ANY($1)
 		UNION SELECT (c.auto_rule->>'library')::int FROM categories c WHERE c.id = ANY($1) AND c.auto_rule IS NOT NULL)
 		ORDER BY l.sort_order, l.name`, ids)

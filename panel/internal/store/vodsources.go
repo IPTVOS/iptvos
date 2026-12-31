@@ -423,7 +423,7 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 		}
 		ids = append(ids, f.id)
 		newURL, newName = append(newURL, e.URL), append(newName, e.Name)
-		newUA, newRef, newCont = append(newUA, e.UserAgent), append(newRef, e.Referer), append(newCont, containerOf(e.URL))
+		newUA, newRef, newCont = append(newUA, e.UserAgent), append(newRef, e.Referer), append(newCont, ContainerOf(e.URL))
 	}
 	for u, f := range first {
 		for _, h := range holders[u] {

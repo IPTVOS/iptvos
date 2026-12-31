@@ -76,7 +76,7 @@ func TestLibraryManualCategories(t *testing.T) {
 	top := newLC(map[int64]int{})
 	top.ordered = []store.Category{cats[5], cats[4]}
 	tv := newLibraryView(l, lib, true, top)
-	recent := store.VODItem{ID: 6, Title: "New", LibraryID: 2, GenreIDs: []int{35}, AddedAt: time.Now()}
+	recent := store.VODItem{ID: 6, Title: "New", LibraryID: 2, GenreIDs: []int{35}, ContentAt: time.Now()}
 	if c := tv.itemCats(&recent); len(c) != 2 || c[0] != 21 || tv.itemCat(&recent) != 20 {
 		t.Fatalf("new title in %v main %d, want [21 20] main 20", c, tv.itemCat(&recent))
 	}

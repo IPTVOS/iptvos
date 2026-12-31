@@ -5,9 +5,12 @@ package catalog
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -20,6 +23,7 @@ type Catalog struct {
 
 	catMu sync.Mutex
 	cat   map[int]*Lib
+	load  singleflight.Group // one load per library and state, however many lines ask
 	gen   atomic.Int64
 }
 
@@ -48,11 +52,24 @@ func (s *Catalog) Library(ctx context.Context, libID int) (*Lib, error) {
 		return c, nil
 	}
 	gen := s.gen.Load()
+	v, err, _ := s.load.Do(fmt.Sprintf("%d/%d", libID, gen), func() (any, error) {
+		// not the asking player's context: others wait for the same load
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		return s.read(ctx, libID, gen)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.(*Lib), nil
+}
+
+func (s *Catalog) read(ctx context.Context, libID int, gen int64) (*Lib, error) {
 	items, err := s.st.CatalogItems(ctx, libID)
 	if err != nil {
 		return nil, err
 	}
-	c = &Lib{gen: gen, at: time.Now(), items: items, byID: make(map[int64]*store.VODItem, len(items))}
+	c := &Lib{gen: gen, at: time.Now(), items: items, byID: make(map[int64]*store.VODItem, len(items))}
 	count := map[string]int{}
 	for i := range items {
 		c.byID[items[i].ID] = &items[i]
