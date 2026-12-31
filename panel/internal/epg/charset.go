@@ -2,10 +2,11 @@ package epg
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -14,13 +15,14 @@ import (
 	"golang.org/x/text/encoding/unicode"
 )
 
-// ErrCharset: the characters of a guide cannot be read: an encoding the panel
-// does not know, or bytes that are not what the file says they are.
+// ErrCharset: the characters of a guide are not what the file says they are.
 var ErrCharset = errors.New("the guide's character encoding cannot be read")
 
 const (
 	charsetPeek = 256 << 10 // how far ahead a file is read to tell UTF-8 from the encoding it names
-	badBytes    = 20        // stray bytes a guide in UTF-8 may have (shown as "\uFFFD"), more is another encoding
+	badBytes    = 20        // stray bytes any guide in UTF-8 may have (shown as "\uFFFD")
+	badShare    = 1000      // and one in this many of a large one; more is another encoding
+	longestRef  = 16        // a character reference is not longer than this
 )
 
 var xmlEncoding = regexp.MustCompile(`^\s*<\?xml[^>]*?encoding\s*=\s*["']([^"']+)["']`)
@@ -28,27 +30,27 @@ var xmlEncoding = regexp.MustCompile(`^\s*<\?xml[^>]*?encoding\s*=\s*["']([^"']+
 // utf8Reader gives an XML file as UTF-8, whatever encoding it is in: UTF-8 (or
 // nothing named), UTF-16 with its mark, or any encoding of the WHATWG list
 // (ISO 8859, Windows, Cyrillic and East Asian ones). A file that names such
-// an encoding but holds UTF-8, a common mistake, is read as UTF-8.
-func utf8Reader(r io.Reader) (io.Reader, error) {
+// an encoding but holds UTF-8, a common mistake, is read as UTF-8, and so is
+// one that names an encoding nobody knows ("utf8mb4", "ANSI").
+func utf8Reader(r io.Reader) *cleanReader {
 	br := bufio.NewReaderSize(r, charsetPeek)
 	head, _ := br.Peek(512)
 	if len(head) >= 2 && (head[0] == 0xFE && head[1] == 0xFF || head[0] == 0xFF && head[1] == 0xFE) {
-		return &cleanReader{br: bufio.NewReaderSize(unicode.UTF16(unicode.BigEndian, unicode.ExpectBOM).NewDecoder().Reader(br), charsetPeek)}, nil
+		return &cleanReader{br: bufio.NewReaderSize(unicode.UTF16(unicode.BigEndian, unicode.ExpectBOM).NewDecoder().Reader(br), charsetPeek)}
 	}
 	m := xmlEncoding.FindSubmatch([]byte(strings.TrimPrefix(string(head), "\uFEFF")))
 	if m == nil {
-		return &cleanReader{br: br}, nil
+		return &cleanReader{br: br}
 	}
-	label := strings.ToLower(strings.TrimSpace(string(m[1])))
-	enc, err := htmlindex.Get(label)
+	enc, err := htmlindex.Get(string(m[1]))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %q", ErrCharset, clip(label, 40))
+		return &cleanReader{br: br}
 	}
-	name, _ := htmlindex.Name(enc)
-	if name == "utf-8" || strings.HasPrefix(name, "utf-16") { // UTF-16 without its mark: the declaration could be read, so it is not
-		return &cleanReader{br: br}, nil
+	switch name, _ := htmlindex.Name(enc); name {
+	case "utf-8", "replacement", "utf-16be", "utf-16le": // UTF-16 without its mark: the declaration could be read, so it is not
+		return &cleanReader{br: br}
 	}
-	return &cleanReader{br: bufio.NewReaderSize(&legacyReader{br: br, enc: enc}, charsetPeek)}, nil
+	return &cleanReader{br: bufio.NewReaderSize(&legacyReader{br: br, enc: enc}, charsetPeek)}
 }
 
 // legacyReader decides at the first character beyond ASCII whether the file
@@ -97,16 +99,19 @@ func (l *legacyReader) Read(p []byte) (int, error) {
 	return l.out.Read(p)
 }
 
-// cleanReader passes UTF-8 on. Control characters XML does not allow become
-// spaces, a few stray bytes the replacement character; more of them fail with
-// ErrCharset: the file is in an encoding it does not name.
+// cleanReader passes UTF-8 on. Control characters XML does not allow, written
+// as they are or as a reference ("&#x1F;"), become spaces, stray bytes the
+// replacement character. When there are too many of those (garbled), the file
+// is in an encoding it does not name.
 type cleanReader struct {
-	br  *bufio.Reader
-	bad int
+	br         *bufio.Reader
+	total, bad int64
 }
 
+func (c *cleanReader) garbled() bool { return c.bad > badBytes && c.bad*badShare > c.total }
+
 func (c *cleanReader) Read(p []byte) (int, error) {
-	if len(p) < utf8.UTFMax { // the parser reads through a buffer of its own
+	if len(p) < longestRef { // the parser reads through a buffer of its own
 		return 0, io.ErrShortBuffer
 	}
 	if _, err := c.br.Peek(1); err != nil {
@@ -116,27 +121,28 @@ func (c *cleanReader) Read(p []byte) (int, error) {
 	n, used := 0, 0
 	for used < len(buf) && n+utf8.UTFMax <= len(p) {
 		b := buf[used]
-		if b < utf8.RuneSelf {
-			if b < 0x20 && b != '\t' && b != '\n' && b != '\r' {
-				b = ' '
-			}
-			p[n] = b
-			n, used = n+1, used+1
-			continue
-		}
-		if !utf8.FullRune(buf[used:]) { // the rest of the character is not in the buffer yet
+		if (b == '&' || b >= utf8.RuneSelf) && len(buf)-used < longestRef { // the rest may not be in the buffer yet
 			if used > 0 {
 				break
 			}
-			if more, _ := c.br.Peek(utf8.UTFMax); len(more) > len(buf) {
-				buf = more
+			buf, _ = c.br.Peek(longestRef)
+		}
+		if b < utf8.RuneSelf {
+			size := 1
+			if b < 0x20 && b != '\t' && b != '\n' && b != '\r' {
+				b = ' '
+			} else if b == '&' {
+				if s := illegalRef(buf[used:]); s > 0 {
+					b, size = ' ', s
+				}
 			}
+			p[n] = b
+			n, used = n+1, used+size
+			continue
 		}
 		r, size := utf8.DecodeRune(buf[used:])
 		if r == utf8.RuneError && size <= 1 {
-			if c.bad++; c.bad > badBytes {
-				return 0, fmt.Errorf("%w: it is not UTF-8", ErrCharset)
-			}
+			c.bad++
 		}
 		if r == 0xFFFE || r == 0xFFFF {
 			r = utf8.RuneError
@@ -145,5 +151,27 @@ func (c *cleanReader) Read(p []byte) (int, error) {
 		used += size
 	}
 	_, _ = c.br.Discard(used)
+	c.total += int64(used)
 	return n, nil
+}
+
+// illegalRef is the length of the character reference b starts with when it
+// names a character XML does not allow, else 0.
+func illegalRef(b []byte) int {
+	if len(b) < 4 || b[1] != '#' {
+		return 0
+	}
+	end := bytes.IndexByte(b[:min(len(b), longestRef)], ';')
+	if end < 0 {
+		return 0
+	}
+	num, base := string(b[2:end]), 10
+	if num != "" && (num[0] == 'x' || num[0] == 'X') {
+		num, base = num[1:], 16
+	}
+	v, err := strconv.ParseUint(num, base, 32)
+	if err != nil || v >= 0x20 && v != 0xFFFE && v != 0xFFFF || v == '\t' || v == '\n' || v == '\r' {
+		return 0
+	}
+	return end + 1
 }

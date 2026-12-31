@@ -355,6 +355,38 @@ type EPGParts struct {
 	// of several (a pack's countries) that fails half way leaves nothing
 	// behind, and the ones before it stay.
 	Group func(f func() error) error
+	// Reach gives the end of the last programme of every channel handed over
+	// so far that has one after since.
+	Reach func(since time.Time) (map[string]time.Time, error)
+
+	// What fill found out about the guide, stored with it: the time zone it
+	// names (EPGSource.Zone), and that it is not all of it.
+	Zone      string
+	ZoneKnown bool
+	Partial   bool
+}
+
+// EPGKeepPast: how far back listings are kept (catch-up reaches 7 days back).
+const EPGKeepPast = 7 * 24 * time.Hour
+
+const epgReach = `SELECT channel_id, max(stop) FROM epg_programmes WHERE source_id = $1 GROUP BY channel_id HAVING max(stop) > $2`
+
+// EPGReach gives the end of the last programme of each of a source's channels
+// that has one after since, in the source's own times (without its offset).
+func (s *Store) EPGReach(ctx context.Context, sourceID int, since time.Time) (map[string]time.Time, error) {
+	rows, err := s.pool.Query(ctx, epgReach, sourceID, since)
+	return scanReach(rows, err)
+}
+
+func scanReach(rows pgx.Rows, err error) (map[string]time.Time, error) {
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]time.Time{}
+	var id string
+	var end time.Time
+	_, err = pgx.ForEachRow(rows, []any{&id, &end}, func() error { out[id] = end; return nil })
+	return out, err
 }
 
 // ReplaceEPGParts replaces a source's guide with what fill hands over, part
@@ -480,7 +512,15 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 		}
 		return sp.Commit(ctx)
 	}
-	if err := fill(&EPGParts{Add: add, Group: group}); err != nil {
+	reach := func(since time.Time) (map[string]time.Time, error) {
+		if tx == nil {
+			return nil, nil
+		}
+		rows, err := in.Query(ctx, epgReach, sourceID, since)
+		return scanReach(rows, err)
+	}
+	parts := &EPGParts{Add: add, Group: group, Reach: reach}
+	if err := fill(parts); err != nil {
 		return 0, 0, err
 	}
 	if tx == nil || nc == 0 { // nothing came: the guide before stays

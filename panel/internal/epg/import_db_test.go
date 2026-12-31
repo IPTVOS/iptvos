@@ -264,8 +264,9 @@ func TestImportInParts(t *testing.T) {
 }
 
 // TestBadGuideKeepsTheGood: a file that is broken, empty, without programmes
-// from now on or in an encoding it does not name never replaces the guide
-// before; the source says why and how old the guide is that it still uses.
+// from now on or in an encoding it does not name does not replace a guide that
+// still has programmes; the source says why and how old the guide is that it
+// uses.
 // Runs against IPTVOS_TEST_DATABASE_URL.
 func TestBadGuideKeepsTheGood(t *testing.T) {
 	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
@@ -318,14 +319,14 @@ func TestBadGuideKeepsTheGood(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, c := range map[string]struct{ body, reason string }{
-		"cut off":             {good[:len(good)/2], "error.epg_not_xmltv"},
-		"damaged":             {strings.Replace(good, `<title>Show 50</title>`, `<title`, 1), "error.epg_not_xmltv"},
-		"empty":               {"", "error.epg_no_channels"},
-		"a page":              {"<html><body>Not here</body></html>", "error.epg_no_channels"},
-		"channels only":       {good[:strings.Index(good, "<programme")] + "</tv>", "error.epg_no_programmes"},
-		"run out":             {guide(now.Add(-6*24*time.Hour), "Old"), "error.epg_no_programmes"},
-		"not what it says":    {guide(now, "Gr\xf6\xdfe"), "error.epg_charset"},
-		"an unknown timezone": {strings.ReplaceAll(good, "+0000", "XYZT"), "error.epg_time_zone"},
+		"cut off":           {good[:len(good)/2], "error.epg_not_xmltv"},
+		"damaged":           {strings.Replace(good, `<title>Show 50</title>`, `<title`, 1), "error.epg_not_xmltv"},
+		"empty":             {"", "error.epg_no_channels"},
+		"a page":            {"<html><body>Not here</body></html>", "error.epg_no_channels"},
+		"channels only":     {good[:strings.Index(good, "<programme")] + "</tv>", "error.epg_no_programmes"},
+		"run out":           {guide(now.Add(-6*24*time.Hour), "Old"), "error.epg_no_programmes"},
+		"run out hours ago": {guide(now.Add(-102*time.Hour), "Old"), "error.epg_no_programmes"},
+		"not what it says":  {guide(now, "Gr\xf6\xdfe"), "error.epg_charset"},
 	} {
 		answer = c.body
 		if _, _, err := s.Import(ctx, src); err == nil {
@@ -352,5 +353,132 @@ func TestBadGuideKeepsTheGood(t *testing.T) {
 	}
 	if got, _ := st.EPGSourceByID(ctx, src.ID); got.LastError != "" || got.LastOKAt == nil || time.Since(*got.LastOKAt) > time.Minute {
 		t.Errorf("after a good import again: %+v", got)
+	}
+	// what is still ahead is counted with the source's offset
+	src.TimeOffset = 180
+	answer = guide(now.Add(-102*time.Hour), "Moved")
+	if _, n, err := s.Import(ctx, src); err != nil || n != 100 {
+		t.Errorf("a guide that ended 2 hours ago, 3 hours later by its offset: %d programmes, %v", n, err)
+	}
+}
+
+// TestImperfectGuidesAreUsed: a guide with a flaw the panel took before gives
+// a guide: at once when there is none or the one before has run out, and in
+// place of one with programmes ahead when it reaches as far. Runs against
+// IPTVOS_TEST_DATABASE_URL.
+func TestImperfectGuidesAreUsed(t *testing.T) {
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: url, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(pool)
+	clean := func() { _, _ = pool.Exec(ctx, `DELETE FROM epg_sources WHERE name = 'Imperfect guide test'`) }
+	clean()
+	defer clean()
+	now := time.Now().UTC().Truncate(time.Hour)
+	const hours = 60
+	guide := func(from time.Time, titles, zone string) string {
+		var x strings.Builder
+		x.WriteString(`<?xml version="1.0" encoding="UTF-8"?><tv>`)
+		for ch := range 10 {
+			fmt.Fprintf(&x, `<channel id="imp.%d"><display-name>Imp %d</display-name></channel>`, ch, ch)
+		}
+		for ch := range 10 {
+			for i := range hours {
+				at := from.Add(time.Duration(i) * time.Hour).Format("20060102150405")
+				fmt.Fprintf(&x, `<programme channel="imp.%d" start="%s%s"><title>%s %d</title></programme>`, ch, at, zone, titles, i)
+			}
+		}
+		return x.String() + `</tv>`
+	}
+	answer := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(answer)) }))
+	defer srv.Close()
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(st, i18n.NewLogger(b, "en", slog.Default()))
+	s.client = srv.Client()
+	stored := func(id int, titles string) (n int) {
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM epg_programmes WHERE source_id = $1 AND title LIKE $2 || ' %'`, id, titles).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const all = 10 * hours
+	fresh := guide(now, "New", " +0000")
+	for name, c := range map[string]struct {
+		body  string
+		n     int  // programmes read
+		ahead bool // it replaces a guide with programmes ahead
+	}{
+		"no end":             {strings.TrimSuffix(fresh, "</tv>"), all, true},
+		"cut off at the end": {fresh[:len(fresh)-30], all - 1, true},
+		"cut off half way":   {fresh[:strings.Index(fresh, `<programme channel="imp.5"`)], all / 2, false},
+		"damaged half way":   {strings.Replace(fresh, `<programme channel="imp.5"`, `<<`, 1), all / 2, false},
+		"utf8mb4":            {strings.Replace(fresh, "UTF-8", "utf8mb4", 1), all, true},
+		"ANSI":               {strings.Replace(fresh, "UTF-8", "ANSI", 1), all, true},
+		"utf-8-sig":          {strings.Replace(fresh, "UTF-8", "utf-8-sig", 1), all, true},
+		"fractions":          {guide(now, "New", ".000 +0000"), all, true},
+		"two zones":          {guide(now, "New", " +0000 UTC"), all, true},
+		"an unknown zone":    {guide(now, "New", " XYZT"), all, true},
+		"one bad time":       {strings.Replace(fresh, `start="2`, `start="x2`, 1), all - 1, true},
+		"an illegal ref":     {strings.Replace(fresh, "New 7", "New &#x1F;7", 1), all, true},
+		"stray bytes, large": {strings.Replace(fresh, "<tv>", "<tv><!--"+strings.Repeat("\xff"+strings.Repeat(" ", 2000), 40)+"-->", 1), all, true},
+		"another encoding":   {strings.Replace(fresh, "<tv>", "<tv><!--"+strings.Repeat("\xff", 400)+"-->", 1), all, false},
+	} {
+		for _, before := range []string{"nothing", "run out", "ahead"} {
+			clean()
+			sn := "Imperfect guide test"
+			src, err := st.CreateEPGSource(ctx, store.EPGSourceInput{Name: &sn, URL: &srv.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch before {
+			case "run out":
+				answer = guide(now.Add(-70*time.Hour), "Old", " +0000")
+			case "ahead":
+				answer = guide(now.Add(-2*time.Hour), "Old", " +0000")
+			}
+			if before != "nothing" {
+				if _, n, err := s.Import(ctx, src); err != nil || n != all {
+					t.Fatalf("the guide before: %d, %v", n, err)
+				}
+			}
+			answer = c.body
+			_, _, err = s.Import(ctx, src)
+			n := stored(src.ID, "New")
+			if before == "ahead" && !c.ahead {
+				if err == nil || n != 0 || stored(src.ID, "Old") != all {
+					t.Errorf("%s: replaced a guide that reaches further (%d programmes, %v)", name, n, err)
+				}
+			} else if err != nil || n != c.n {
+				t.Errorf("%s after %s: %d programmes, want %d, %v", name, before, n, c.n, err)
+			}
+		}
+	}
+	// a guide that has run out is used when there is no better one, and the source says so
+	clean()
+	sn := "Imperfect guide test"
+	src, err := st.CreateEPGSource(ctx, store.EPGSourceInput{Name: &sn, URL: &srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer = guide(now.Add(-70*time.Hour), "Old", " +0000")
+	if _, n, err := s.Import(ctx, src); err != nil || n != all {
+		t.Fatalf("a guide that has run out: %d, %v", n, err)
+	}
+	if got, _ := st.EPGSourceByID(ctx, src.ID); got.LastError != ErrNoProgrammes.Error() || got.ChannelCount != 10 {
+		t.Errorf("the source after a guide that has run out: %+v", got)
 	}
 }
