@@ -37,6 +37,7 @@ export function DomainsSettings() {
   const toast = useToast();
   const deleteWith = useDeleteAction();
   const [editing, setEditing] = useState<Domain | 'new' | null>(null);
+  const [left, setLeft] = useState<{ host: string; error: string } | null>(null); // a deleted domain's record that is still at Cloudflare
   const d = q.data;
   const check = useMutation({
     mutationFn: (id: number) => api<{ status: Domain['status'] }>('POST', `/api/admin/domains/${id}/check`),
@@ -48,8 +49,8 @@ export function DomainsSettings() {
     onError: (e) => { qc.invalidateQueries({ queryKey: ['domains'] }); toast((e as Error).message, 'error'); },
   });
   const del = useMutation({
-    mutationFn: (id: number) => api('DELETE', `/api/admin/domains/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['domains'] }),
+    mutationFn: (x: Domain) => api<{ dns_error: string } | undefined>('DELETE', `/api/admin/domains/${x.id}`),
+    onSuccess: (r, x) => { qc.invalidateQueries({ queryKey: ['domains'] }); setLeft(r?.dns_error ? { host: x.host, error: r.dns_error } : null); },
   });
   const hasPanel = d?.domains.some((x) => x.enabled && x.roles.includes('panel'));
 
@@ -105,7 +106,7 @@ export function DomainsSettings() {
           'separator' as const,
           {
             label: t('admin.delete'), icon: <Trash2 />, danger: true,
-            onSelect: () => deleteWith({ title: t('admin.dom_delete', { host: x.host }), action: () => del.mutateAsync(x.id) }),
+            onSelect: () => deleteWith({ title: t('admin.dom_delete', { host: x.host }), action: () => del.mutateAsync(x) }),
           },
         ] : []),
       ]} />,
@@ -114,6 +115,11 @@ export function DomainsSettings() {
 
   return (
     <div className="space-y-4">
+      {left && (
+        <Alert tone="warning" title={t('admin.dns_left', { host: left.host })} action={<Button size="sm" onClick={() => setLeft(null)}>{t('admin.close')}</Button>}>
+          {t('admin.dns_left_text')} <span className="break-words">{left.error}</span>
+        </Alert>
+      )}
       <Card>
         <CardHeader icon={<Globe2 />} title={t('admin.dom_title')} description={t('admin.dom_sub')}
           actions={isOwner && <Button variant="primary" size="sm" icon={<Plus />} onClick={() => setEditing('new')}>{t('admin.dom_add')}</Button>} />

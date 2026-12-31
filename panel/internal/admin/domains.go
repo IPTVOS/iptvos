@@ -16,7 +16,7 @@ import (
 //	GET    /api/admin/domains              domains + the host you use
 //	POST   /api/admin/domains              {host, roles[], enabled, note}
 //	PUT    /api/admin/domains/{id}
-//	DELETE /api/admin/domains/{id}
+//	DELETE /api/admin/domains/{id}         204, or 200 {dns_error} when its record at Cloudflare is left over
 //	POST   /api/admin/domains/{id}/check   check DNS and certificate now
 //
 // They decide where the panels answer, so changing them is the owner's.
@@ -154,9 +154,11 @@ func (h *Handler) deleteDomain(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.domain_lockout", "host", domains.HostOnly(r.Host))
 		return
 	}
+	dnsErr := ""
 	if d := h.domainByID(r, id); d != nil && d.CFRecordID != "" {
 		if err := h.dns.RemoveDNS(r.Context(), d); err != nil {
 			h.log.Warn("log.dns_remove_failed", "host", d.Host, "error", err.Error())
+			dnsErr = err.Error()
 		}
 	}
 	if err := h.st.DeleteDomain(r.Context(), id); err != nil {
@@ -164,6 +166,10 @@ func (h *Handler) deleteDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.doms.Invalidate()
+	if dnsErr != "" { // the operator has to delete the record
+		httpx.JSON(w, http.StatusOK, map[string]any{"dns_error": dnsErr})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

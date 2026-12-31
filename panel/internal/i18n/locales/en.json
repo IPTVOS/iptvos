@@ -4569,6 +4569,8 @@
   "admin.dns_badge": "DNS: Cloudflare",
   "admin.dns_sync": "Update DNS record",
   "admin.dns_synced": "DNS record updated",
+  "admin.dns_left": "The DNS record of {host} is still at Cloudflare",
+  "admin.dns_left_text": "The domain is deleted here, but the record at Cloudflare could not be deleted. Delete it there. Reason:",
   "admin.dns_failed": "Saved, but the DNS record failed: {error}",
   "log.dns_remove_failed": "DNS record of {host} could not be removed: {error}",
   "admin.on": "On",

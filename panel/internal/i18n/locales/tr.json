@@ -4569,6 +4569,8 @@
   "admin.dns_badge": "DNS: Cloudflare",
   "admin.dns_sync": "DNS kaydını güncelle",
   "admin.dns_synced": "DNS kaydı güncellendi",
+  "admin.dns_left": "{host} DNS kaydı Cloudflare'de duruyor",
+  "admin.dns_left_text": "Alan adı burada silindi, ancak kayıt Cloudflare'de silinemedi. Kaydı orada silin. Nedeni:",
   "admin.dns_failed": "Kaydedildi, ancak DNS kaydı başarısız: {error}",
   "log.dns_remove_failed": "{host} DNS kaydı kaldırılamadı: {error}",
   "admin.on": "Açık",

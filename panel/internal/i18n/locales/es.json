@@ -4569,6 +4569,8 @@
   "admin.dns_badge": "DNS: Cloudflare",
   "admin.dns_sync": "Actualizar registro DNS",
   "admin.dns_synced": "Registro DNS actualizado",
+  "admin.dns_left": "El registro DNS de {host} sigue en Cloudflare",
+  "admin.dns_left_text": "El dominio está eliminado aquí, pero no se pudo eliminar el registro en Cloudflare. Elimínelo allí. Motivo:",
   "admin.dns_failed": "Guardado, pero el registro DNS falló: {error}",
   "log.dns_remove_failed": "No se pudo eliminar el registro DNS de {host}: {error}",
   "admin.on": "Activado",

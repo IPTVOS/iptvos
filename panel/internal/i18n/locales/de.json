@@ -4569,6 +4569,8 @@
   "admin.dns_badge": "DNS: Cloudflare",
   "admin.dns_sync": "DNS-Eintrag aktualisieren",
   "admin.dns_synced": "DNS-Eintrag aktualisiert",
+  "admin.dns_left": "Der DNS-Eintrag von {host} steht noch bei Cloudflare",
+  "admin.dns_left_text": "Die Domain ist hier gelöscht, den Eintrag bei Cloudflare konnte das Panel nicht löschen. Lösche ihn dort. Grund:",
   "admin.dns_failed": "Gespeichert, aber der DNS-Eintrag ist fehlgeschlagen: {error}",
   "log.dns_remove_failed": "DNS-Eintrag von {host} konnte nicht entfernt werden: {error}",
   "admin.on": "An",

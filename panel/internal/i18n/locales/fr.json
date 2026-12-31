@@ -4569,6 +4569,8 @@
   "admin.dns_badge": "DNS : Cloudflare",
   "admin.dns_sync": "Mettre à jour l'enregistrement DNS",
   "admin.dns_synced": "Enregistrement DNS mis à jour",
+  "admin.dns_left": "L'enregistrement DNS de {host} est toujours chez Cloudflare",
+  "admin.dns_left_text": "Le domaine est supprimé ici, mais l'enregistrement n'a pas pu être supprimé chez Cloudflare. Supprimez-le là-bas. Raison :",
   "admin.dns_failed": "Enregistré, mais l'enregistrement DNS a échoué : {error}",
   "log.dns_remove_failed": "Impossible de supprimer l'enregistrement DNS de {host} : {error}",
   "admin.on": "Activé",
