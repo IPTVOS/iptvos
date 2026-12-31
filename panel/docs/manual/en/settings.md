@@ -635,10 +635,11 @@ every 6 hours."
 | **Line IP history** | 30 days |
 | **Statistics (servers)** | 400 days |
 | **Statistics (channels)** | 400 days |
+| **Statistics (movies and series)** | 400 days |
 
 Each row shows the number of entries, the size and the oldest entry. Under
-**Keep** you set 0 to 3650 days; "0 days = keep forever." The two statistics rows
-share one value: change one and the other changes with it.
+**Keep** you set 0 to 3650 days; "0 days = keep forever." The three statistics
+rows share one value: change one and the others change with it.
 
 - **Clean up now** deletes everything older than set right away.
 - **Empty this log** (owner only) deletes a log completely.

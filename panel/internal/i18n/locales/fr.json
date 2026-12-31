@@ -2218,6 +2218,8 @@
   "admin.log_stats_desc": "Spectateurs, bande passante et CPU toutes les 5 minutes",
   "admin.log_stats_channels": "Statistiques (chaînes)",
   "admin.log_stats_channels_desc": "Durée de visionnage par chaîne et par jour",
+  "admin.log_stats_vod": "Statistiques (films et séries)",
+  "admin.log_stats_vod_desc": "Lectures et durée de visionnage par titre et par jour",
   "admin.role_system": "Système",
   "error.no_archive": "Ce programme n’est pas dans l’archive.",
   "error.archive_unavailable": "Les enregistrements catch-up de cette chaîne se trouvent sur un serveur injoignable pour le moment. Veuillez réessayer plus tard.",

@@ -2218,6 +2218,8 @@
   "admin.log_stats_desc": "5 dakikada bir izleyiciler, bant genişliği ve CPU",
   "admin.log_stats_channels": "İstatistikler (kanallar)",
   "admin.log_stats_channels_desc": "Kanal ve gün başına izlenme süresi",
+  "admin.log_stats_vod": "İstatistikler (filmler ve diziler)",
+  "admin.log_stats_vod_desc": "Başlık ve gün başına oynatma sayısı ve izlenme süresi",
   "admin.role_system": "Sistem",
   "error.no_archive": "Bu program arşivde yok.",
   "error.archive_unavailable": "Bu kanalın catch-up kayıtları şu anda erişilemeyen bir sunucuda. Lütfen daha sonra tekrar deneyin.",

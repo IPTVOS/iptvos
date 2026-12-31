@@ -2218,6 +2218,8 @@
   "admin.log_stats_desc": "Viewers, bandwidth and CPU every 5 minutes",
   "admin.log_stats_channels": "Statistics (channels)",
   "admin.log_stats_channels_desc": "Watch time per channel and day",
+  "admin.log_stats_vod": "Statistics (movies and series)",
+  "admin.log_stats_vod_desc": "Plays and watch time per title and day",
   "admin.role_system": "System",
   "error.no_archive": "This programme is not in the archive.",
   "error.archive_unavailable": "The catch-up recordings of this channel are on a server that cannot be reached right now. Please try again later.",

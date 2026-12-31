@@ -162,6 +162,7 @@ var LogTables = []LogTable{
 	{"ip_history", "line_ips", "last_seen < $1"},
 	{"stats", "stat_samples", "t < $1"},
 	{"stats_channels", "stat_channels", "day < $1::date"},
+	{"stats_vod", "stat_vod", "day < $1::date"},
 }
 
 // PruneLog deletes rows older than cutoff in batches (short locks, no long
@@ -205,7 +206,7 @@ func (s *Store) LogStats(ctx context.Context) ([]LogStat, error) {
 			col = "first_seen"
 		case "stats":
 			col = "t"
-		case "stats_channels":
+		case "stats_channels", "stats_vod":
 			col = "day"
 		}
 		var st LogStat

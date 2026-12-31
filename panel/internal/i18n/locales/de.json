@@ -2218,6 +2218,8 @@
   "admin.log_stats_desc": "Zuschauer, Bandbreite und CPU alle 5 Minuten",
   "admin.log_stats_channels": "Statistiken (Kanäle)",
   "admin.log_stats_channels_desc": "Sehdauer pro Kanal und Tag",
+  "admin.log_stats_vod": "Statistiken (Filme und Serien)",
+  "admin.log_stats_vod_desc": "Wiedergaben und Sehdauer pro Titel und Tag",
   "admin.role_system": "System",
   "error.no_archive": "Diese Sendung ist nicht im Archiv.",
   "error.archive_unavailable": "Die Catch-up-Aufnahmen dieses Senders liegen auf einem Server, der gerade nicht erreichbar ist. Bitte später erneut versuchen.",

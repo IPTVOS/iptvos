@@ -8,7 +8,7 @@ import { Button, Card, CardBody, CardHeader, NumberInput, useConfirm, useToast }
 
 const field: Record<string, keyof SettingsValues> = {
   audit: 'retain_audit_days', requests: 'retain_requests_days', reports: 'retain_reports_days',
-  ip_history: 'retain_ip_history_days', stats: 'retain_stats_days', stats_channels: 'retain_stats_days',
+  ip_history: 'retain_ip_history_days', stats: 'retain_stats_days', stats_channels: 'retain_stats_days', stats_vod: 'retain_stats_days',
 };
 
 /** Settings tab: size of every log, how long it is kept, cleanup now / clear. */
