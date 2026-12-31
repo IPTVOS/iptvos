@@ -181,6 +181,12 @@ aktualisieren**, **Alle als Backup-Quellen hinzufügen** oder **Alle als neue
 Kanäle hinzufügen**. Jeder vorhandene Kanal
 wird pro Import höchstens einmal aktualisiert.
 
+**Alle als Backup-Quellen hinzufügen** gibt einem Kanal nur die Einträge eines
+Landes: Passen „DE: Newsline“ und „UK: Newsline“ beide zum Kanal „Newsline“,
+kommt der erste dazu und der andere wird ausgelassen. Wie viele das sind, steht
+in der unteren Leiste. Willst du einen trotzdem, öffne ihn und wähle **Als
+Backup-Quelle hinzufügen**.
+
 > **Tipp:** Hat dein Provider den Host oder die Zugangsdaten geändert, importiere
 > die Playlist erneut und lass die Duplikate aktualisieren. Deine Kanäle behalten
 > ID, Kategorien, Bouquets, Server und Catch-up, nur die Quelle wechselt.

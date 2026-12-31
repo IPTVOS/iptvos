@@ -91,11 +91,14 @@ export function targetType(p: Plan, cats: Category[] | undefined): 'live' | 'vod
   return p.type;
 }
 
+/** The group adds its matches as backups, but this entry is another country's channel of the same name. */
+const leftOut = (e: ImportEntry, p: Plan) => p.duplicates === 'backup' && !!e.match?.other_country && !p.edits[e.i]?.action;
+
 /** Action for an entry: its own choice, the group's bulk action for duplicates, or the default. */
 export function actionOf(e: ImportEntry, p: Plan): ImportAction {
   const own = p.edits[e.i]?.action;
   if (own) return own;
-  if (e.match && p.duplicates) return p.duplicates;
+  if (e.match && p.duplicates) return leftOut(e, p) ? 'skip' : p.duplicates;
   return e.action;
 }
 
@@ -104,15 +107,15 @@ export const edited = (ed: Edit | undefined) => !!ed && (ed.name !== undefined |
 /** An entry's source can become a backup of the live channel it matches (not when the channel plays it already). */
 export const canBackUp = (e: ImportEntry, live: boolean) => live && !!e.match && e.match.by !== 'url';
 
-/** liveAdd and liveUpdate: the live channels among add and update. */
-export interface Totals { add: number; update: number; backup: number; skip: number; episodes: number; liveAdd: number; liveUpdate: number }
+/** liveAdd and liveUpdate: the live channels among add and update; otherCountry: among skip, left out of the backups. */
+export interface Totals { add: number; update: number; backup: number; skip: number; episodes: number; liveAdd: number; liveUpdate: number; otherCountry: number }
 
 /** An entry that goes to the series library (its group is imported as series). */
 export const asEpisode = (e: ImportEntry, p: Plan) => p.asSeries && !!e.series && p.edits[e.i]?.action !== 'skip';
 
 /** What the import will do (mirrors the server: a repeated URL is created once, a channel updated once). */
 export function totals(groups: Group[], plans: Record<string, Plan>, cats: Category[] | undefined): Totals {
-  const out: Totals = { add: 0, update: 0, backup: 0, skip: 0, episodes: 0, liveAdd: 0, liveUpdate: 0 };
+  const out: Totals = { add: 0, update: 0, backup: 0, skip: 0, episodes: 0, liveAdd: 0, liveUpdate: 0, otherCountry: 0 };
   const urls = new Set<string>();
   const updated = new Set<number>();
   for (const g of groups) {
@@ -122,6 +125,7 @@ export function totals(groups: Group[], plans: Record<string, Plan>, cats: Categ
     for (const e of g.entries) {
       if (asEpisode(e, p)) { out.episodes++; continue; }
       let a = actionOf(e, p);
+      if (leftOut(e, p)) out.otherCountry++;
       if ((a === 'update' || a === 'backup') && !e.match) a = 'add';
       if (a === 'backup') {
         if (canBackUp(e, live)) out.backup++; else out.skip++;

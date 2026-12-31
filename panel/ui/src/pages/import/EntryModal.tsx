@@ -65,7 +65,7 @@ export function EntryModal({ entry, edit, action, live, groupCategory, categorie
                   default: return t('admin.import_match_name_long', v);
                 }
               })()}
-              {m.taken && <div className="mt-1">{t('admin.import_match_taken')}</div>}
+              {m.taken && <div className="mt-1">{t(m.other_country ? 'admin.import_match_other_country' : 'admin.import_match_taken')}</div>}
             </Alert>
             <Segmented<ImportAction> value={act} onChange={setAct} options={actions} />
             {updating && <p className="text-xs text-muted">{t('admin.import_update_hint')}</p>}

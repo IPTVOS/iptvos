@@ -111,7 +111,7 @@ export function EntryTable({ group, plan, live, onPlan, groupCategory, categorie
     {
       key: 'match', header: t('admin.import_existing_col'), hideBelow: 'md',
       cell: (e) => e.match ? (
-        <div className="flex max-w-72 min-w-0 items-center gap-1.5 text-[13px]" title={e.match.taken ? t('admin.import_match_taken') : undefined}>
+        <div className="flex max-w-72 min-w-0 items-center gap-1.5 text-[13px]" title={e.match.taken ? t(e.match.other_country ? 'admin.import_match_other_country' : 'admin.import_match_taken') : undefined}>
           <Badge tone={e.match.by === 'name' ? 'warning' : 'success'}>{
             e.match.by === 'url' ? t('admin.import_match_url')
               : e.match.by === 'stream' ? t('admin.import_match_stream')

@@ -178,6 +178,11 @@ match → update. For a whole group you switch under **Duplicates**: **Skip all*
 **Update all existing channels**, **Add all as backup sources** or **Add all as
 new channels**. Each existing channel is updated at most once per import.
 
+**Add all as backup sources** gives a channel the entries of one country only:
+when "DE: Newsline" and "UK: Newsline" both match the channel "Newsline", the
+first one is added and the other is left out. The bottom bar says how many were.
+Open an entry and choose **Add as backup source** to add it anyway.
+
 > **Tip:** if your provider changed its host or credentials, import the
 > playlist again and let the duplicates update. Your channels keep their ID,
 > categories, bouquets, servers and catch-up; only the source changes.
