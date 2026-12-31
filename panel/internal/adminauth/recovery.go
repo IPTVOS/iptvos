@@ -41,7 +41,7 @@ func (s *Service) newPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, ok := s.target(w, r, false)
-	if !ok {
+	if !ok || s.refuseSelf(w, r, a) {
 		return
 	}
 	pw := secure.RandomToken(newPasswordLen)

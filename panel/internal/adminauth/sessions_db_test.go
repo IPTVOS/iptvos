@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strconv"
@@ -79,5 +80,39 @@ func TestLongSessionEnds(t *testing.T) {
 	s.RevokeSessions(ctx, a.ID, "")
 	if err := use(); err != errUnauthenticated {
 		t.Errorf("after signing out everywhere: %v", err)
+	}
+}
+
+// TestOwnAccountUnderMyAccount: the account list sets a new password or
+// removes the second factor of others; the own ones ask for the password.
+func TestOwnAccountUnderMyAccount(t *testing.T) {
+	s, _, mk := sessionService(t)
+	ctx := context.Background()
+	own, other := mk("own", "owner"), mk("oth", "owner")
+	call := func(h http.HandlerFunc, p *Principal, a *store.Admin) int {
+		r := httptest.NewRequest("POST", "/api/admin/accounts/x/y", nil)
+		r.SetPathValue("id", strconv.FormatInt(a.ID, 10))
+		w := httptest.NewRecorder()
+		h(w, r.WithContext(WithPrincipal(ctx, p)))
+		return w.Code
+	}
+	me, host := &Principal{Role: "owner", Admin: own}, &Principal{Role: "owner", APIKey: true}
+	for _, c := range []struct {
+		name string
+		h    http.HandlerFunc
+		p    *Principal
+		a    *store.Admin
+		want int
+	}{
+		{"own password", s.newPassword, me, own, http.StatusConflict},
+		{"own second factor", s.resetAccount2FA, me, own, http.StatusConflict},
+		{"another's password", s.newPassword, me, other, http.StatusOK},
+		{"another's second factor", s.resetAccount2FA, me, other, http.StatusNoContent},
+		{"password on the host", s.newPassword, host, own, http.StatusOK},
+		{"second factor on the host", s.resetAccount2FA, host, own, http.StatusNoContent},
+	} {
+		if code := call(c.h, c.p, c.a); code != c.want {
+			t.Errorf("%s: %d, want %d", c.name, code, c.want)
+		}
 	}
 }
