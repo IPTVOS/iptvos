@@ -1,6 +1,10 @@
 package store
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"strings"
+)
 
 // ReplaceFilter limits a source URL replacement (zero values = all).
 type ReplaceFilter struct {
@@ -30,7 +34,8 @@ type ReplaceResult struct {
 
 // ReplaceSourceURLs replaces find with repl in the source URLs of streams
 // (24/7 channels excluded) and, optionally, their backup sources. With
-// apply=false nothing is written (preview).
+// apply=false nothing is written (preview). Both texts are taken literally. A
+// source that would be no address any more refuses it all (ErrInvalid).
 func (s *Store) ReplaceSourceURLs(ctx context.Context, find, repl string, f ReplaceFilter, apply bool) (*ReplaceResult, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -38,6 +43,7 @@ func (s *Store) ReplaceSourceURLs(ctx context.Context, find, repl string, f Repl
 	}
 	defer tx.Rollback(ctx)
 	// regexp_replace with a quoted pattern = plain text, optionally case-insensitive.
+	repl = strings.ReplaceAll(repl, `\`, `\\`) // a backslash in the new text is one
 	flags := "g"
 	if f.CaseInsensit {
 		flags = "gi"
@@ -79,6 +85,10 @@ func (s *Store) ReplaceSourceURLs(ctx context.Context, find, repl string, f Repl
 		if smp.Before == smp.After { // case-sensitive search, only the ~* prefilter matched
 			continue
 		}
+		if err := replacedURL(smp); err != nil {
+			rows.Close()
+			return nil, err
+		}
 		res.Streams++
 		res.Slugs = append(res.Slugs, slug)
 		changes = append(changes, change{smp.StreamID, smp.After})
@@ -106,6 +116,10 @@ func (s *Store) ReplaceSourceURLs(ctx context.Context, find, repl string, f Repl
 			if smp.Before == smp.After {
 				continue
 			}
+			if err := replacedURL(smp); err != nil {
+				rows.Close()
+				return nil, err
+			}
 			res.Backups++
 			bchanges = append(bchanges, change{id, smp.After})
 			if len(res.Samples) < 10 {
@@ -118,7 +132,9 @@ func (s *Store) ReplaceSourceURLs(ctx context.Context, find, repl string, f Repl
 	if !apply {
 		return res, nil
 	}
+	ids := make([]int64, 0, len(changes))
 	for _, c := range changes {
+		ids = append(ids, c.id)
 		if _, err := tx.Exec(ctx, `UPDATE streams SET source_url = $2, updated_at = now() WHERE id = $1`, c.id, c.after); err != nil {
 			return nil, err
 		}
@@ -128,9 +144,20 @@ func (s *Store) ReplaceSourceURLs(ctx context.Context, find, repl string, f Repl
 			return nil, err
 		}
 	}
+	if err := dropMainBackups(ctx, tx, ids); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	s.lists.invalidate()
 	return res, nil
+}
+
+// replacedURL refuses a change that leaves a stream without a valid address.
+func replacedURL(c ReplaceSample) error {
+	if err := SourceURLError(c.After); err != nil && SourceURLError(c.Before) == nil {
+		return fmt.Errorf("%w: %s: %w", ErrInvalid, c.Name, err)
+	}
+	return nil
 }
