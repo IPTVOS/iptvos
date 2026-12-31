@@ -1431,6 +1431,12 @@ func (e *Engine) PlayURL(ctx context.Context, lineID int64, maxConn int, ip stri
 		dest, limited, err = e.playURL(ctx, lineID, maxConn, ip, ch, hls)
 		return limited
 	})
+	if errors.Is(err, ErrNoServer) {
+		e.untilPlace(ctx, lineID, ip, ch, func() bool {
+			dest, limited, err = e.playURL(ctx, lineID, maxConn, ip, ch, hls)
+			return errors.Is(err, ErrNoServer)
+		})
+	}
 	return dest, limited, err
 }
 
@@ -1727,22 +1733,26 @@ func makeRoom(list []*screenUse, one bool) []*screenUse {
 // ch from addr), counting the servers' sessions and the tokens on their
 // way (e.mu held; e.tokens already pruned).
 //
-// A viewer who goes from a title to the next one, or between titles and
-// channels, stays one viewer: the session of what the address played before
-// is in the reports for a while after its last request. When it is in the
-// way the new one takes its place (makeRoom); old names the sessions to end
-// then (replaceSessions).
+// A viewer who goes to the next title or channel stays one viewer: the
+// session of what the address played before is in the reports for a while
+// after its last request. When it is in the way the new one takes its place
+// (makeRoom); old names the sessions to end then (replaceSessions). A channel
+// that is read makes no room for another channel.
 func (e *Engine) overLimit(ln uint64, addr netip.Addr, ch int64, maxConn int, now time.Time) (limited bool, old []sessionRef) {
 	if maxConn <= 0 {
 		return false, nil
 	}
-	n, mine, before := e.lineUse(ln, addr, ch, now)
+	n, mine, coming, before := e.lineUse(ln, addr, ch, now)
 	if n >= maxConn {
 		return true, nil
 	}
+	mine += coming
 	for _, u := range makeRoom(before, maxConn == 1 && e.snapshot[int64(ln)].maxConn <= 1) {
 		if n+mine < maxConn {
 			break
+		}
+		if u.active > 0 && !isTitle(u.ch) && !isTitle(uint64(ch)) {
+			continue
 		}
 		mine -= u.connections()
 		old = append(old, u.refs...)
@@ -1754,9 +1764,10 @@ func (e *Engine) overLimit(ln uint64, addr netip.Addr, ch int64, maxConn int, no
 }
 
 // lineUse counts the connections line ln has next to a play of ch from addr:
-// n stay, mine are those of before, what the address played before
+// n stay, mine are those of before, what the address played before, coming
+// are the other channels it asked for whose sessions no report shows yet
 // (e.mu held).
-func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n, mine int, before []*screenUse) {
+func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n, mine, coming int, before []*screenUse) {
 	self := addr.String()
 	same, room := 0, false // the title itself, opened before
 	titles := map[screen]bool{}
@@ -1767,7 +1778,7 @@ func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n
 				same += u.connections()
 				room = room || u.active < titleSessions
 			}
-		case k.ip == self && (isTitle(k.ch) || isTitle(uint64(ch))):
+		case k.ip == self:
 			before = append(before, u)
 			mine += u.connections()
 		default:
@@ -1783,26 +1794,53 @@ func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n
 		if t.line != ln || (t.ip == addr && (t.ch == uint64(ch) || isTitle(t.ch) || isTitle(uint64(ch)))) || !e.pending(t) {
 			continue
 		}
+		if t.ip == addr {
+			coming++
+			continue
+		}
 		if k := (screen{line: t.line, ch: t.ch, ip: t.ip.String()}); !titles[k] {
 			titles[k] = isTitle(t.ch)
 			n++
 		}
 	}
-	return n, mine, before
+	return n, mine, coming, before
 }
 
 // mayFree: the line is full, but what the viewer's address played before is
 // all that is in the way, and a server will say when nobody reads it any
-// more (e.mu held).
-func (e *Engine) mayFree(ln uint64, addr netip.Addr, ch int64, maxConn int, now time.Time) bool {
-	n, _, before := e.lineUse(ln, addr, ch, now)
-	return n < maxConn && slices.ContainsFunc(before, func(u *screenUse) bool {
-		return u.active > 0 && slices.ContainsFunc(u.refs, func(r sessionRef) bool { return e.live[r.lb] != nil && e.live[r.lb].rep.Protocol >= idleProtocol })
+// more. A viewer who asked at asked has left the channel before: the next
+// report tells (e.mu held).
+func (e *Engine) mayFree(ln uint64, addr netip.Addr, ch int64, maxConn int, asked, now time.Time) bool {
+	n, _, coming, before := e.lineUse(ln, addr, ch, now)
+	return n < maxConn && (coming > 0 || slices.ContainsFunc(before, func(u *screenUse) bool {
+		return u.active > 0 && slices.ContainsFunc(u.refs, func(r sessionRef) bool {
+			return e.live[r.lb] != nil && e.live[r.lb].rep.Protocol >= idleProtocol && (isTitle(u.ch) || isTitle(uint64(ch)) || e.unsaid(r.lb, asked))
+		})
+	}))
+}
+
+// unsaid: no report of server id shows yet what a viewer who asked at asked
+// had left by then (e.mu held).
+func (e *Engine) unsaid(id uint32, asked time.Time) bool {
+	return e.live[id].repAt.Before(asked.Add(time.Second))
+}
+
+// placeMayFree: a server of channel ch is full, but only with another
+// channel that the viewer's address played there, and its next report may say
+// that he left it (e.mu held).
+func (e *Engine) placeMayFree(ln uint64, addr netip.Addr, ch int64, asked, now time.Time) bool {
+	chID, ip := chanID(ch), addr.String()
+	return slices.ContainsFunc(e.orders[chID], func(id uint32) bool {
+		l, limit := e.live[id], e.servers[id].Capacity
+		return limit > 0 && e.servable(id, chID, now) && l.rep.Protocol >= idleProtocol && e.unsaid(id, asked) &&
+			slices.ContainsFunc(l.rep.Sessions, func(s uplink.ReportSession) bool {
+				return s.Line == ln && s.IP == ip && !s.Idle && !isTitle(s.Channel) && !e.ended(s.Session, now)
+			}) && e.viewersBeside(id, viewerFor(ln, addr, ch), nil, now) == limit
 	})
 }
 
 const (
-	// limitWait is how long a viewer's next title waits for the report that
+	// limitWait is how long a viewer's next title or channel waits for the report that
 	// says that the last one ended: a server counts a file as left after 3 s,
 	// and a report comes every 5 s.
 	limitWait = 9 * time.Second
@@ -1816,21 +1854,51 @@ type lineAt struct {
 	ip   netip.Addr
 }
 
-// untilFree asks play again when the line's own last title, which was in the
-// way, has gone.
+// untilFree asks play again when the line's own last title or channel, which
+// was in the way, has gone.
 func (e *Engine) untilFree(ctx context.Context, line int64, maxConn int, ip string, ch uint64, play func() (limited bool)) {
-	if !play() || maxConn <= 0 || playscheme.WaitsNot(ctx) {
+	if !play() || maxConn <= 0 {
 		return
 	}
-	addr, err := netip.ParseAddr(ip)
-	if err != nil {
-		return
-	}
-	w := lineAt{uint64(line), addr.Unmap()}
 	free := maxConn - e.panelConnections(ctx, line, maxConn, ip)
 	if free <= 0 {
 		return
 	}
+	e.waitTurn(ctx, line, ip, play, func(w lineAt, asked, now time.Time) (try, wait bool) {
+		e.pruneTokens(now)
+		if limited, _ := e.overLimit(w.line, w.ip, int64(ch), free, now); !limited {
+			return true, true
+		}
+		return false, e.mayFree(w.line, w.ip, int64(ch), free, asked, now)
+	})
+}
+
+// untilPlace asks play again when the channel's server was full with the
+// channel the viewer had before.
+func (e *Engine) untilPlace(ctx context.Context, line int64, ip string, ch int64, play func() (full bool)) {
+	if line == PreviewLine {
+		return
+	}
+	waited := false
+	e.waitTurn(ctx, line, ip, play, func(w lineAt, asked, now time.Time) (try, wait bool) {
+		if e.placeMayFree(w.line, w.ip, ch, asked, now) {
+			waited = true
+			return false, true
+		}
+		try, waited = waited, false // once after the report
+		return try, false
+	})
+}
+
+// waitTurn waits until next says try, and then asks play; again when play
+// still says no. It ends when next says that waiting does not help (next
+// runs with e.mu held).
+func (e *Engine) waitTurn(ctx context.Context, line int64, ip string, play func() bool, next func(w lineAt, asked, now time.Time) (try, wait bool)) {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || playscheme.WaitsNot(ctx) {
+		return
+	}
+	w := lineAt{uint64(line), addr.Unmap()}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.waiting[w] >= limitWaiters {
@@ -1845,15 +1913,14 @@ func (e *Engine) untilFree(ctx context.Context, line int64, maxConn int, ip stri
 			delete(e.waiting, w)
 		}
 	}()
-	for deadline := time.Now().Add(limitWait); time.Now().Before(deadline); {
-		now := time.Now()
-		e.pruneTokens(now)
-		limited, _ := e.overLimit(w.line, w.ip, int64(ch), free, now)
-		if limited && !e.mayFree(w.line, w.ip, int64(ch), free, now) {
+	asked := time.Now()
+	for deadline := asked.Add(limitWait); time.Now().Before(deadline); {
+		try, wait := next(w, asked, time.Now())
+		if !try && !wait {
 			return
 		}
 		e.mu.Unlock()
-		if !limited && !play() {
+		if try && !play() {
 			e.mu.Lock()
 			return
 		}
