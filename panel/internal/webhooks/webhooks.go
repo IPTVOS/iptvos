@@ -95,8 +95,8 @@ func GuardedClient(timeout time.Duration) *http.Client {
 					return nil, err
 				}
 				for _, ip := range ips {
-					if !publicIP(ip.IP) {
-						return nil, errPrivate
+					if !PublicIP(ip.IP) {
+						return nil, ErrPrivate
 					}
 				}
 				return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
@@ -106,7 +106,8 @@ func GuardedClient(timeout time.Duration) *http.Client {
 	}
 }
 
-var errPrivate = errors.New("the address is in a private network")
+// ErrPrivate: the address is refused (PublicIP).
+var ErrPrivate = errors.New("the address is in a private network")
 
 // AllowPrivateSources: ALLOW_PRIVATE_SOURCES=1 lets sources (M3U, EPG,
 // providers, logos) live in the server's own network – a panel with a LAN
@@ -124,7 +125,9 @@ var special = func() []*net.IPNet {
 	return out
 }()
 
-func publicIP(ip net.IP) bool {
+// PublicIP tells whether ip is an address on the internet, not one of a
+// server's own network.
+func PublicIP(ip net.IP) bool {
 	if v4 := ip.To4(); v4 != nil { // an IPv4 address, also in its IPv4-mapped IPv6 form (::ffff:a.b.c.d)
 		ip = v4
 	}

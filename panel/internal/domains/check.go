@@ -15,9 +15,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 )
 
 // A domain works when this panel answers on it over HTTPS with a valid
@@ -53,6 +55,9 @@ type checker struct {
 	// ownIPs are this server's public addresses. nil: not known.
 	proxied func(ip string) bool
 	ownIPs  func(ctx context.Context) []string
+	// local are the addresses of this server's network interfaces: the one
+	// exception from public addresses the check connects to.
+	local func() []string
 }
 
 func newChecker() checker {
@@ -60,8 +65,38 @@ func newChecker() checker {
 	if _, err := rand.Read(key); err != nil {
 		panic(err)
 	}
-	return checker{key: key, resolver: net.DefaultResolver,
+	return checker{key: key, resolver: net.DefaultResolver, local: interfaceIPs,
 		client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+
+// interfaceIPs are this server's addresses, without loopback and link-local.
+func interfaceIPs() []string {
+	addrs, _ := net.InterfaceAddrs()
+	var out []string
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.IsGlobalUnicast() {
+			out = append(out, n.IP.String())
+		}
+	}
+	return out
+}
+
+// transport connects to public addresses and to this server's own. The
+// address is checked when it connects, so what the name resolves to then
+// counts.
+func (s *Service) transport() *http.Transport {
+	d := &net.Dialer{Timeout: 5 * time.Second, Control: func(_, addr string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil {
+			return err
+		}
+		host, _, _ = strings.Cut(host, "%") // the zone of a link-local address
+		if ip := net.ParseIP(host); ip == nil || !webhooks.PublicIP(ip) && !slices.Contains(s.local(), ip.String()) {
+			return webhooks.ErrPrivate
+		}
+		return nil
+	}}
+	return &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: 5 * time.Second, DisableKeepAlives: true}
 }
 
 // SetNetwork plugs in Cloudflare's networks and this server's addresses.

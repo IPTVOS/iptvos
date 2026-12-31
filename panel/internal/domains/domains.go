@@ -49,6 +49,7 @@ type Service struct {
 
 func New(st *store.Store, publicURL string) *Service {
 	s := &Service{st: st, checker: newChecker()}
+	s.client.Transport = s.transport()
 	if u, err := url.Parse(publicURL); err == nil {
 		s.publicHost = HostOnly(u.Host)
 	}

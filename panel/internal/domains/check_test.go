@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 )
 
 type names map[string][]string
@@ -90,5 +92,34 @@ func TestCheckAnswerOnlyToChecks(t *testing.T) {
 		if rec.Header().Get(answerHeader) != "" {
 			t.Errorf("%+v answered", c)
 		}
+	}
+}
+
+// The check connects to public addresses and to this server's own, to nothing
+// else in its network.
+func TestCheckConnectsOnlyOutside(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	s := New(nil, "")
+	dial := func(addr string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		c, err := s.client.Transport.(*http.Transport).DialContext(ctx, "tcp", addr)
+		if err == nil {
+			c.Close()
+		}
+		return err
+	}
+	for _, addr := range []string{srv.Listener.Addr().String(), "10.255.255.1:443", "169.254.169.254:443", "[::1]:443", "[fe80::1]:443", "100.64.0.1:443"} {
+		if err := dial(addr); !errors.Is(err, webhooks.ErrPrivate) {
+			t.Errorf("%s: %v", addr, err)
+		}
+	}
+	s.local = func() []string { return []string{"127.0.0.1"} }
+	if err := dial(srv.Listener.Addr().String()); err != nil {
+		t.Errorf("this server's own address: %v", err)
+	}
+	if err := dial("203.0.113.5:443"); errors.Is(err, webhooks.ErrPrivate) {
+		t.Errorf("a public address: %v", err)
 	}
 }
