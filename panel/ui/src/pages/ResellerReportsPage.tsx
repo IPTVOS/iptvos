@@ -47,8 +47,8 @@ export function ResellerReportsPage() {
     <>
       <PageHeader title={t('admin.nav_reseller_reports')} description={t('admin.rep_sub')}
         actions={<>
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" aria-label={t('admin.rep_from')} />
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label={t('admin.rep_to')} />
+          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40!" aria-label={t('admin.rep_from')} />
+          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40!" aria-label={t('admin.rep_to')} />
           <a href={`/api/admin/reseller-reports?${q}&format=csv`} className={buttonClass()}><Download />CSV</a>
         </>} />
       <div className="mb-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
