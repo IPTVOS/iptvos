@@ -101,17 +101,20 @@ func (s *Service) sendExpired(ctx context.Context, from, until mark, takes func(
 				}
 				owners[owner] = hooks
 			}
-			ev := Event{Name: "line.expired", Created: time.Now().UTC(), Data: LineData(u), owner: u.OwnerID}
+			ev := Event{Name: "line.expired", Created: time.Now().UTC(), Data: LineData(u)}
+			var to []store.Webhook
 			for k := range hooks {
 				id := strconv.FormatInt(hooks[k].ID, 10)
-				if _, full := stopped[id]; full || !takes(id) {
-					continue
+				if _, full := stopped[id]; !full && takes(id) {
+					to = append(to, hooks[k])
 				}
-				if ev.ID == "" {
-					ev.ID = newID()
-				}
-				if !s.q.add(job{hook: &hooks[k], ev: ev}) {
-					stopped[id] = at
+			}
+			if len(to) > 0 {
+				ev.ID = newID()
+				for k, took := range s.enqueue(ctx, to, ev) {
+					if !took {
+						stopped[strconv.FormatInt(to[k].ID, 10)] = at
+					}
 				}
 			}
 			at = mark{At: *u.ExpDate, ID: u.ID}

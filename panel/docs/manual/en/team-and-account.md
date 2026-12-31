@@ -361,6 +361,10 @@ every attempt. No more attempts follow once the webhook is switched off or
 deleted, or its account is disabled. A server that answers slowly does not
 hold up the other webhooks; up to 5,000 events wait for one webhook.
 
+Waiting events and attempts survive a restart of the panel; events older than
+24 hours are dropped. A call the restart interrupted is made again, so the same
+event can arrive twice: compare `X-IPTVOS-Delivery`.
+
 Per webhook there is:
 
 - **Test**: sends a `ping` event and reports "Delivered (HTTP {status})" or "Not
