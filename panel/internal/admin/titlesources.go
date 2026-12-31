@@ -1,10 +1,12 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
@@ -119,7 +121,8 @@ func (h *Handler) editTitleSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Playlist {
-		if err := h.st.PlaylistSource(r.Context(), id); err != nil {
+		h.loadPlaylist(r.Context(), id)
+		if err := h.st.PlaylistSource(r.Context(), id, h.playlistRequest); err != nil {
 			h.titleFail(w, r, err)
 			return
 		}
@@ -145,6 +148,35 @@ func (h *Handler) editTitleSource(w http.ResponseWriter, r *http.Request) {
 	}
 	h.vod.Invalidate()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// loadPlaylist downloads the playlist an edited link can go back to when it is
+// not in memory (the panel has just started), for playlistRequest.
+func (h *Handler) loadPlaylist(ctx context.Context, fileID int64) {
+	pid, err := h.st.PlaylistProvider(ctx, fileID)
+	if err != nil || pid == 0 || h.prov.Cached(pid) != nil {
+		return
+	}
+	p, err := h.st.ProviderByID(ctx, pid)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	_, _ = h.prov.Playlist(ctx, p, false) // a failure shows at the provider; the link goes back without them
+}
+
+// playlistRequest is the User-Agent and Referer a provider's playlist gives a
+// link (none when it says nothing, or the playlist cannot be had).
+func (h *Handler) playlistRequest(providerID int64, url string) store.SourceRequest {
+	if pl := h.prov.Cached(providerID); pl != nil {
+		for i := range pl.Entries {
+			if e := &pl.Entries[i]; e.URL == url {
+				return store.SourceRequest{UserAgent: e.UserAgent, Referer: e.Referer}
+			}
+		}
+	}
+	return store.SourceRequest{}
 }
 
 func (h *Handler) deleteTitleSource(w http.ResponseWriter, r *http.Request) {

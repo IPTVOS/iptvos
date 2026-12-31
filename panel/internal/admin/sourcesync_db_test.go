@@ -332,6 +332,8 @@ func TestLinkByHand(t *testing.T) {
 	edit(film, "http://one.example/movie/u/p/$T9.mkv")
 	edit(other, "http://mine.example/$T.mkv")
 	edit(ep, "http://one.example/series/u/p/$T8.mkv")
+	r.call(r.editTitleSource, "PATCH", "", film, map[string]any{"user_agent": "Mine/1", "referer": "http://mine.example/"}, 204)
+	r.call(r.editTitleSource, "PATCH", "", other, map[string]any{"user_agent": "Mine/1", "referer": "http://mine.example/"}, 204)
 	const byHand = `Harbour Lights http://mine.example/$T.mkv
 		North Pier 1x1 http://one.example/series/u/p/$T8.mkv
 		Quiet Valley http://one.example/movie/u/p/$T9.mkv`
@@ -357,7 +359,9 @@ func TestLinkByHand(t *testing.T) {
 	r.want("another film under its old link", r.q(`SELECT i.title FROM vod_files f JOIN vod_items i ON i.id = f.item_id WHERE f.source_url LIKE '%/u2/%' || $1 || '1.mkv'`), "Paper Moonrise")
 	r.exec(`DELETE FROM vod_items WHERE title = 'Paper Moonrise' AND id IN (SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '%')`, r.tag)
 	set("u2/p2")
+	r.playlist.Store(strings.Replace(r.playlist.Load().(string), "\nhttp://one.example/movie/u2/p2/"+r.tag+"2", "\n#EXTVLCOPT:http-user-agent=Listed/2\nhttp://one.example/movie/u2/p2/"+r.tag+"2", 1))
 	r.reload()
+	r.prov.Forget(r.provider.ID) // as after a restart
 	for _, id := range []int64{film, other, ep} {
 		r.call(r.editTitleSource, "PATCH", "", id, map[string]any{"playlist_link": true}, 204)
 	}
@@ -366,6 +370,7 @@ func TestLinkByHand(t *testing.T) {
 		North Pier 1x1 http://one.example/series/u2/p2/$T3.mkv
 		Quiet Valley http://one.example/movie/u2/p2/$T1.mkv`
 	r.want("back", r.q(rigFiles), back)
+	r.want("asked for as the playlist says", r.q(`SELECT source_user_agent || '|' || source_referer FROM vod_files WHERE source_url LIKE '%/movie/%' || $1 || '%' ORDER BY id`), "|\nListed/2|")
 	r.want("the provider's again", r.q(`SELECT count(*)::text FROM vod_files WHERE source_url LIKE '%' || $1 || '%' AND provider_id = $2`, r.provider.ID), "3")
 	set("u3/p3")
 	r.reload()

@@ -415,6 +415,7 @@ Jeder Eintrag lässt sich abspielen. Bei einem Link enthält das Menü:
   nicht mehr zum Provider.
 - **Link der Playlist verwenden**: bei einem von Hand bearbeiteten Link. Er
   bekommt die Adresse, die er in der Playlist hat, und folgt ihr wieder.
+  **User-Agent** und **Referer** sind dann ebenfalls die der Playlist.
 - **Link entfernen…**: wenn der Titel einen weiteren Link oder eine Datei hat.
 
 **Spielt von** nennt die Server. **Server…** ändert sie für alle Links des

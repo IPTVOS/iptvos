@@ -80,8 +80,9 @@ func (s *Store) EditSource(ctx context.Context, fileID int64, in SourceEdit) err
 const playlistKnown = `(f.playlist_url <> '' AND (f.playlist_provider_id IS NOT NULL OR f.source_name <> ''))`
 
 // PlaylistSource gives an edited link back the one its playlist has: the
-// playlist's changes are followed again. ErrPlaylistLink: it was not edited.
-func (s *Store) PlaylistSource(ctx context.Context, fileID int64) error {
+// playlist's changes are followed again, and it is asked for as the playlist
+// says (request: of its provider and URL). ErrPlaylistLink: it was not edited.
+func (s *Store) PlaylistSource(ctx context.Context, fileID int64, request func(providerID int64, url string) SourceRequest) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -89,16 +90,28 @@ func (s *Store) PlaylistSource(ctx context.Context, fileID int64) error {
 	defer tx.Rollback(ctx)
 	var playlist string
 	var known bool
-	if err := tx.QueryRow(ctx, `SELECT playlist_url, `+playlistKnown+` FROM vod_files f WHERE id = $1 AND root_id IS NULL FOR UPDATE`, fileID).Scan(&playlist, &known); err != nil {
+	var provider int64
+	if err := tx.QueryRow(ctx, `SELECT playlist_url, `+playlistKnown+`, COALESCE(playlist_provider_id, 0) FROM vod_files f WHERE id = $1 AND root_id IS NULL FOR UPDATE`, fileID).Scan(&playlist, &known, &provider); err != nil {
 		return mapErr(err)
 	}
 	if !known {
 		return ErrPlaylistLink
 	}
+	req := request(provider, playlist)
+	if _, err := tx.Exec(ctx, `UPDATE vod_files SET source_user_agent = $2, source_referer = $3 WHERE id = $1`, fileID, req.UserAgent, req.Referer); err != nil {
+		return mapErr(err)
+	}
 	if err := playlistSource(ctx, tx, fileID, playlist); err != nil {
 		return mapErr(err)
 	}
 	return tx.Commit(ctx)
+}
+
+// PlaylistProvider is the provider whose playlist an edited link can go back
+// to (0 = none known).
+func (s *Store) PlaylistProvider(ctx context.Context, fileID int64) (id int64, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT COALESCE(playlist_provider_id, 0) FROM vod_files WHERE id = $1`, fileID).Scan(&id)
+	return id, mapErr(err)
 }
 
 func playlistSource(ctx context.Context, tx pgx.Tx, fileID int64, playlist string) error {
