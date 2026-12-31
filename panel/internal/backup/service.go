@@ -489,18 +489,17 @@ const (
 )
 
 // lastAuto is when the last automatic backup was made (zero: never).
+// One dated later than now, from a time the server's clock was ahead, does not count.
 func (s *Service) lastAuto(ctx context.Context) time.Time {
+	now := s.now()
 	var at time.Time
-	if r := s.Last(ctx); r != nil {
+	if r := s.Last(ctx); r != nil && !r.AutoAt.After(now) {
 		at = r.AutoAt
 	}
 	files, _ := s.List()
 	for _, f := range files {
-		if f.Auto {
-			if f.Created.After(at) {
-				at = f.Created
-			}
-			break
+		if f.Auto && f.Created.After(at) && !f.Created.After(now) {
+			at = f.Created
 		}
 	}
 	return at
@@ -521,7 +520,7 @@ func (s *Service) auto(ctx context.Context) {
 	if now.Sub(target(v, local)) >= time.Hour {
 		wait = retryLater
 	}
-	if now.Sub(s.tried) < wait {
+	if ago := now.Sub(s.tried); ago >= 0 && ago < wait {
 		return
 	}
 	err = s.Start(ctx, true)

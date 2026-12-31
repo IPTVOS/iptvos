@@ -187,7 +187,10 @@ func TestStreamLinkProtection(t *testing.T) {
 		t.Fatal("an expired link opened")
 	}
 	if !h.linkOpens(ctx, p, home, time.Now()) || !h.linkOpens(ctx, p, home, later) || h.linkOpens(ctx, p, other, later) {
-		t.Fatal("what was opened in time may be opened again, from the same address")
+		t.Fatal("what was opened in time may be opened again, from an address the link opens for")
+	}
+	if !h.linkOpens(ctx, p, home6, later) || h.linkOpens(ctx, p, other6, later) {
+		t.Fatal("what was opened in time over IPv4 may be opened again over the viewer's IPv6")
 	}
 	redis.FlushAll()
 
@@ -211,14 +214,33 @@ func TestStreamLinkProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if now := time.Now().Unix(); rt.Issued%3600 != 0 || rt.Issued < now-1 || rt.Issued > now+3600 {
+		t.Fatalf("the lifetime of a title's link starts with the next full hour: %d at %d", rt.Issued, now)
+	}
 	gone, seek := rt, rt
-	gone.Issued -= 3600
-	seek.Issued -= 3600 - 30
+	gone.Issued = time.Now().Unix() - 3600
+	seek.Issued = time.Now().Unix() - 3600 + 30
 	if opens("/vodrelay/"+h.links.Seal(gone), home) {
 		t.Fatal("an expired link of a title opened")
 	}
 	if !h.linkOpens(ctx, seek, home, time.Now()) || !h.linkOpens(ctx, seek, home, time.Now().Add(2*time.Hour)) {
 		t.Fatal("seeking in a film that runs goes on after the end")
+	}
+	redis.FlushAll()
+
+	// an app that seeks through /movie/… gets a new link each time: one entry
+	// an hour, not one per seek
+	start := time.Now()
+	for i := 0; i < 200; i++ {
+		at := start.Add(time.Duration(i) * 5 * time.Second)
+		q := relayTerm(h.playlistTokenAt(from, line, at))
+		q.Kind, q.ID = rt.Kind, rt.ID
+		if !h.linkOpens(ctx, q, home, at) {
+			t.Fatal("a seek in a film")
+		}
+	}
+	if keys := redis.Keys(); len(keys) > 2 { // two: the test runs over a full hour
+		t.Fatalf("%d entries for 200 seeks", len(keys))
 	}
 	redis.FlushAll()
 
@@ -234,9 +256,38 @@ func TestStreamLinkProtection(t *testing.T) {
 			t.Fatal("a link in its lifetime")
 		}
 	}
-	if keys := redis.Keys(); len(keys) > 1 {
+	if keys := redis.Keys(); len(keys) > 2 { // what was opened, and the address of the other kind
 		t.Fatalf("%d entries for one playlist: %v", len(keys), keys)
 	}
+
+	// the operator shortens the lifetime: what was opened goes on, nothing else
+	setTTL := func(hours int) {
+		t.Helper()
+		if _, err := set.Update(ctx, map[string]any{"token_ttl_hours": float64(hours)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running, unopened := p, p
+	running.ID, unopened.ID = 1, 51
+	running.Issued -= 100 * 3600
+	unopened.Issued = running.Issued
+	if !h.linkOpens(ctx, running, home, time.Now()) || !h.linkOpens(ctx, running, home6, time.Now()) {
+		t.Fatal("a link in its lifetime")
+	}
+	setTTL(1)
+	if !h.linkOpens(ctx, running, home, time.Now()) || !h.linkOpens(ctx, running, home6, time.Now()) {
+		t.Fatal("a shorter lifetime cuts off a film that runs")
+	}
+	if h.linkOpens(ctx, unopened, home, time.Now()) || h.linkOpens(ctx, running, other, time.Now()) || h.linkOpens(ctx, running, other6, time.Now()) {
+		t.Fatal("a shorter lifetime, or the address, does not count")
+	}
+	// what was opened long before the end is not kept until then
+	redis.FastForward(13 * time.Hour)
+	if h.linkOpens(ctx, running, home, time.Now()) {
+		t.Fatal("twelve hours later it is over")
+	}
+	setTTL(720)
+	redis.FlushAll()
 	lastDay := time.Unix(p.Issued, 0).Add(719 * time.Hour)
 	if !h.linkOpens(ctx, p, home, lastDay) || !h.linkOpens(ctx, p, home, lastDay.Add(3*time.Hour)) {
 		t.Fatal("opened on the last day: again after the end")
@@ -263,6 +314,9 @@ func TestStreamLinkProtection(t *testing.T) {
 	redis.FlushAll()
 	if h.linkOpens(ctx, p, home, later) {
 		t.Fatal("an expired link opened")
+	}
+	if !h.linkOpens(ctx, p, home, time.Now()) || !h.linkOpens(ctx, p, other, later) {
+		t.Fatal("a link without an address, opened in time, may be opened again after the viewer's address changed")
 	}
 	// switched off again: no link is held back
 	configure(false, "play")

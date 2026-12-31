@@ -600,6 +600,19 @@ func levelName(l Level) string {
 	return "observe"
 }
 
+// withoutErrors drops what a mail server or the database answered word for
+// word: failed e-mails up to 2.0.3, and e-mails that could not be added.
+func withoutErrors(events []store.TicketEvent) {
+	for i, e := range events {
+		var d map[string]json.RawMessage
+		if json.Unmarshal(e.Data, &d) != nil || d["error"] == nil {
+			continue
+		}
+		delete(d, "error")
+		events[i].Data, _ = json.Marshal(d)
+	}
+}
+
 // Get returns the ticket for the actor and marks it read on its side.
 func (s *Service) Get(ctx context.Context, a Actor, id int64) (*View, error) {
 	t, err := s.st.TicketByID(ctx, id)
@@ -630,6 +643,9 @@ func (s *Service) Get(ctx context.Context, a Actor, id int64) (*View, error) {
 	}
 	if lvl == Handler {
 		v.Events, _ = s.st.TicketEvents(ctx, id)
+		if a.Role != "owner" {
+			withoutErrors(v.Events)
+		}
 		v.Escalations, _ = s.st.EscalationsOf(ctx, id)
 		if !a.Team {
 			if up, err := s.handlerFor(ctx, a); err == nil {

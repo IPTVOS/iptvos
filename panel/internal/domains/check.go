@@ -81,20 +81,24 @@ func interfaceIPs() []string {
 	return out
 }
 
+func loopback(ip string) bool { return net.ParseIP(ip).IsLoopback() }
+
 // transport connects to public addresses and to this server's own. The
 // address is checked when it connects, so what the name resolves to then
-// counts.
+// counts. Loopback is this server too: /etc/hosts often names it 127.0.1.1.
+// Only the HTTPS port counts there, the one the check asks.
 func (s *Service) transport() *http.Transport {
 	d := &net.Dialer{Timeout: 5 * time.Second, Control: func(_, addr string, _ syscall.RawConn) error {
-		host, _, err := net.SplitHostPort(addr)
+		host, port, err := net.SplitHostPort(addr)
 		if err != nil {
 			return err
 		}
 		host, _, _ = strings.Cut(host, "%") // the zone of a link-local address
-		if ip := net.ParseIP(host); ip == nil || !webhooks.PublicIP(ip) && !slices.Contains(s.local(), ip.String()) {
-			return webhooks.ErrPrivate
+		ip := net.ParseIP(host)
+		if ip != nil && (webhooks.PublicIP(ip) || ip.IsLoopback() && port == "443" || slices.Contains(s.local(), ip.String())) {
+			return nil
 		}
-		return nil
+		return webhooks.ErrPrivate
 	}}
 	return &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: 5 * time.Second, DisableKeepAlives: true}
 }
@@ -135,7 +139,7 @@ func (s *Service) Check(ctx context.Context, d *store.Domain) (status, detail st
 	cdn := s.proxied != nil && !slices.ContainsFunc(ips, func(ip string) bool { return !s.proxied(ip) })
 	// elsewhere explains a failed check: the name points to another server
 	elsewhere := func(status, detail string) (string, string, *time.Time) {
-		if want := s.expectedIPs(ctx, d); !cdn && len(want) > 0 && !overlap(ips, want) {
+		if want := s.expectedIPs(ctx, d); !cdn && len(want) > 0 && !overlap(ips, want) && !slices.ContainsFunc(ips, loopback) {
 			return StatusMismatch, "points to " + strings.Join(ips, ", ") + ", expected " + strings.Join(want, ", "), nil
 		}
 		return status, detail, certExpires

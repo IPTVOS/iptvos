@@ -2,6 +2,7 @@ package tickets
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -20,6 +21,7 @@ import (
 	_ "github.com/emersion/go-message/charset" // mails in other charsets
 	gomail "github.com/emersion/go-message/mail"
 
+	"github.com/IPTVOS/iptvos/panel/internal/mailer"
 	"github.com/IPTVOS/iptvos/panel/internal/mailquote"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -50,6 +52,7 @@ type Mailbox struct {
 type InboxStatus struct {
 	LastPoll   *time.Time `json:"last_poll"`
 	LastError  string     `json:"last_error"`
+	Problem    string     `json:"-"`        // LastError in a word (MailboxProblem)
 	Imported   int        `json:"imported"` // since start
 	Rejected   int        `json:"rejected"` // no ticket, unknown sender
 	LastImport *time.Time `json:"last_import"`
@@ -139,7 +142,7 @@ func (s *Service) TestMailbox(ctx context.Context) (int, error) {
 	defer c.Logout()
 	st, err := c.Select(b.Folder, true)
 	if err != nil {
-		return 0, err
+		return 0, mailboxError{"folder", err}
 	}
 	return int(st.Unseen), nil
 }
@@ -163,9 +166,25 @@ func dialIMAP(b Mailbox) (*client.Client, error) {
 	c.Timeout = 60 * time.Second
 	if err := c.Login(b.User, b.password); err != nil {
 		_ = c.Logout()
-		return nil, err
+		return nil, mailboxError{"login", err}
 	}
 	return c, nil
+}
+
+// mailboxError is an answer of the mail server and what it was asked for.
+type mailboxError struct {
+	problem string
+	error
+}
+
+func (e mailboxError) Unwrap() error { return e.error }
+
+// MailboxProblem names in a word why the mailbox was not read, without what
+// the mail server said: connect, tls, login, folder or other.
+func MailboxProblem(err error) string {
+	var said mailboxError
+	_ = errors.As(err, &said)
+	return cmp.Or(mailer.Problem(err), said.problem, "other")
 }
 
 // pollInbox imports new mails (at most 50 per round).
@@ -178,9 +197,9 @@ func (s *Service) pollInbox(ctx context.Context) {
 	err := s.readInbox(ctx, b)
 	s.mu.Lock()
 	s.inbox.LastPoll = &now
-	s.inbox.LastError = ""
+	s.inbox.LastError, s.inbox.Problem = "", ""
 	if err != nil {
-		s.inbox.LastError = err.Error()
+		s.inbox.LastError, s.inbox.Problem = err.Error(), MailboxProblem(err)
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -195,7 +214,7 @@ func (s *Service) readInbox(ctx context.Context, b Mailbox) error {
 	}
 	defer c.Logout()
 	if _, err := c.Select(b.Folder, false); err != nil {
-		return err
+		return mailboxError{"folder", err}
 	}
 	crit := imap.NewSearchCriteria()
 	crit.WithoutFlags = []string{imap.SeenFlag}

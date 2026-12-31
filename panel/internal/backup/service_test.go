@@ -238,6 +238,25 @@ func TestAutomaticBackup(t *testing.T) {
 		t.Fatal("made again after it was deleted")
 	}
 	now = now.Add(24 * time.Hour)
+	// the server's clock was ahead for a while: that backup, its file and the
+	// last try do not count
+	right := now
+	now = now.Add(9000 * time.Hour)
+	s.note(ctx, "x", true, nil)
+	s.tried = now
+	for _, at := range []time.Time{now, right.Add(-30 * time.Hour)} {
+		if err := os.WriteFile(filepath.Join(s.dir, "iptvos-"+at.UTC().Format("20060102-150405")+"-auto"+ext), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now = right
+	if got := s.lastAuto(ctx); !got.Equal(right.Add(-30 * time.Hour)) {
+		t.Fatalf("the last automatic backup while the clock was ahead: %v", got)
+	}
+	if tick() == nil {
+		t.Fatal("no backup until the clock's old time comes")
+	}
+	now = now.Add(24 * time.Hour)
 	// a passphrase that cannot be read any more: no backup starts at all
 	st[settingsKey] = strings.ReplaceAll(st[settingsKey], "sealed:", "other:")
 	if tick() == nil || s.Reason(ctx) != "admin.bks_reason_passphrase" {

@@ -264,6 +264,8 @@ Good to know before you switch it on:
 - Films and episodes from a remote source that the panel passes on itself get a
   link of the same kind, also in apps that sign in. A film that is playing can go
   on being watched and seeked for twelve hours after the lifetime.
+- When you shorten the lifetime, playlists older than the new one have to be loaded
+  again at once. What a customer opened in the last twelve hours goes on.
 - Otherwise not covered are apps that sign in with the user name (Xtream Codes API) and
   Enigma2 bouquets: they do not use playlist links.
 - With **Legacy (username/password in the link)** under **Playlist & API** the
@@ -288,6 +290,7 @@ Possible results and what to do:
 | {host} points to another address | Check whether the address is right. If it is an address of the main server the panel does not know, enter it under **Main server IP**. |
 | Live channels have the main server in their server list | Give these channels only load balancers (channel, section **Servers**). |
 | Domains run through Cloudflare but the Cloudflare mode is off | Turn on the **Cloudflare mode**. |
+| Playlist links should be bound, but playlists loaded through Cloudflare are not | Turn on the **Cloudflare mode**; without it the panel does not see the viewers' addresses. |
 | Playlist links are not bound to the viewer's address | If playlists are passed on: turn on **Bind playlist links to the viewer's address**. |
 
 The check looks at your domains, the resellers' DNS, the public URL and the

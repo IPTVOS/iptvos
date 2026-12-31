@@ -111,10 +111,12 @@ var ErrPrivate = errors.New("the address is in a private network")
 var AllowPrivateSources = os.Getenv("ALLOW_PRIVATE_SOURCES") == "1"
 
 // special-purpose ranges beyond what net.IP knows: CGNAT, "this network",
-// benchmarking, NAT64 (cloud metadata lives behind some of these)
+// benchmarking, protocol assignments, reserved; and the IPv6 ranges that
+// carry an IPv4 address (NAT64, 6to4, IPv4-compatible) or are site-local
 var special = func() []*net.IPNet {
 	var out []*net.IPNet
-	for _, c := range []string{"100.64.0.0/10", "0.0.0.0/8", "198.18.0.0/15", "64:ff9b::/96"} {
+	for _, c := range []string{"100.64.0.0/10", "0.0.0.0/8", "198.18.0.0/15", "192.0.0.0/24", "240.0.0.0/4",
+		"64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "::/96", "fec0::/10"} {
 		_, n, _ := net.ParseCIDR(c)
 		out = append(out, n)
 	}

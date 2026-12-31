@@ -188,7 +188,8 @@ The team has no account above it and cannot escalate.
   to 5 stars. With 1 or 2 stars the handler gets a message.
 
 The **History** at the bottom of the ticket shows every change, automatic ones
-too, e.g. “Rule applied: {name}” or “SLA missed”.
+too, e.g. “Rule applied: {name}” or “SLA missed”. If an e-mail could not be sent,
+it says why in one sentence, e.g. “The mail server cannot be reached.”
 
 ### Example: “Muster Kino HD” freezes
 
@@ -368,7 +369,8 @@ E-mail**):
   E-mail › Incoming mail**: **Read replies from the mailbox**, **Address**,
   **IMAP server**, **Port** (default 993), **Encryption**, **Folder**,
   **User** and **Password**. **Test** checks the connection. Only the owner can
-  save.
+  save, and only the owner sees what the mail server answered word for word;
+  other team accounts read the reason in plain words.
 - Without one, the e-mail tells the recipient to reply through the link.
 
 The panel reads the mailbox every minute, at most 50 new e-mails per round, and

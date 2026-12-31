@@ -37,7 +37,11 @@ func TestLeaks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := New(settings.New(st), st, nil, "")
+	set := settings.New(st)
+	if err := set.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s := New(set, st, nil, "")
 	s.resolve = func(_ context.Context, h string) []string { return ips[h] }
 	streams := 3
 	s.SetMainStreams(func() int { return streams })
@@ -55,5 +59,17 @@ func TestLeaks(t *testing.T) {
 	}
 	if streams = 0; has("streams_on_main", "count", "0") {
 		t.Error("no channel on Main is no finding")
+	}
+	// the binding of playlist links needs Cloudflare mode when viewers come through Cloudflare
+	t.Cleanup(func() {
+		_, _ = set.Update(context.Background(), map[string]any{"bind_token_ip": false, "cf_mode": false})
+	})
+	for _, c := range []struct{ bind, mode, want bool }{{true, false, true}, {true, true, false}, {false, false, false}} {
+		if _, err := set.Update(ctx, map[string]any{"bind_token_ip": c.bind, "cf_mode": c.mode}); err != nil {
+			t.Fatal(err)
+		}
+		if has("bind_without_cf_mode", "", "") != c.want {
+			t.Errorf("binding %v, Cloudflare mode %v: %+v", c.bind, c.mode, s.Leaks(ctx))
+		}
 	}
 }
