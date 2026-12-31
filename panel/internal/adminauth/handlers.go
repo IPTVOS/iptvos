@@ -254,7 +254,7 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := httpx.ClientIP(r)
 	acct := "login:acct:" + strings.ToLower(strings.TrimSpace(in.Login))
-	if s.limited(ctx, "login:ip:"+clientip.RateKey(ip), 30, 15*time.Minute) || s.failedTooOften(ctx, acct, 10) {
+	if s.limited(ctx, "login:ip:"+clientip.RateKey(ip), 30, 15*time.Minute) || s.limited(ctx, acct, 10, 15*time.Minute) {
 		s.log.Warn("log.admin_login_limited", "login", in.Login, "ip", ip)
 		s.fail(w, r, http.StatusTooManyRequests, "error.too_many_attempts")
 		return
@@ -262,6 +262,7 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 
 	a, err := s.st.AdminByLogin(ctx, in.Login)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		_ = s.c.Unhit(ctx, "rl:"+acct) // only failures count against the account
 		s.internal(w, r, err)
 		return
 	}
@@ -273,7 +274,6 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 	if a == nil || bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(in.Password)) != nil || a.Disabled ||
 		!s.panelAllows(s.panelKind(in.Access), a.Role) {
 		s.log.Info("log.admin_login_failed", "login", in.Login, "ip", ip)
-		_, _ = s.c.Hit(ctx, "rl:"+acct, 15*time.Minute) // only failures count against the account
 		s.AuditEvent(r, nil, in.Login, "login_failed", http.StatusUnauthorized)
 		s.fail(w, r, http.StatusUnauthorized, "error.invalid_credentials")
 		return
@@ -709,19 +709,19 @@ func (s *Service) updateMe(w http.ResponseWriter, r *http.Request) {
 }
 
 // checkPassword asks for the account's password again before a change and
-// answers the request when it is not right. More than ten wrong ones in 15
-// minutes stop it, whatever comes next; right ones do not count.
+// answers the request when it is not right. Ten wrong ones in 15 minutes stop
+// it, whatever comes next; a right one is taken back from the count.
 func (s *Service) checkPassword(w http.ResponseWriter, r *http.Request, a *store.Admin, pw string) bool {
 	key := "pwcheck:" + strconv.FormatInt(a.ID, 10)
-	if s.failedTooOften(r.Context(), key, 10) {
+	if s.limited(r.Context(), key, 10, 15*time.Minute) {
 		s.fail(w, r, http.StatusTooManyRequests, "error.too_many_attempts")
 		return false
 	}
 	if bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(pw)) != nil {
-		_ = s.limited(r.Context(), key, 10, 15*time.Minute) // counts it
 		s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
 		return false
 	}
+	_ = s.c.Unhit(r.Context(), "rl:"+key)
 	return true
 }
 

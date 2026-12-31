@@ -88,6 +88,17 @@ func (c *Cache) Hit(ctx context.Context, key string, window time.Duration) (int6
 	return incr.Val(), nil
 }
 
+var unhitScript = redis.NewScript(`
+local n = tonumber(redis.call('GET', KEYS[1]) or '0')
+if n > 0 then redis.call('DECR', KEYS[1]) end
+return 0
+`)
+
+// Unhit takes one Hit back (nothing when its window is over).
+func (c *Cache) Unhit(ctx context.Context, key string) error {
+	return unhitScript.Run(ctx, c.rdb, []string{key}).Err()
+}
+
 // FlushAccessCache drops cached stream entitlements (after bouquet changes).
 func (c *Cache) FlushAccessCache(ctx context.Context) {
 	iter := c.rdb.Scan(ctx, 0, "acl:*", 1000).Iterator()
