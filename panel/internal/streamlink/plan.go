@@ -238,6 +238,7 @@ func (e *Engine) route(ctx context.Context) {
 	sources := map[string]uint32{}
 	plans := map[string]*seed.Plan{}
 	fellBack := map[string][]uint32{} // per channel: detached servers that read the provider (#188)
+	wants := make([]wantPlan, 0, len(list))
 	for _, lc := range list {
 		ch := lc.ID
 		info := chans[ch]
@@ -299,7 +300,11 @@ func (e *Engine) route(ctx context.Context) {
 			}
 		}
 
-		plan := e.lead(ctx, ch, seed.Compute(in, seed.Params{}), now)
+		wants = append(wants, wantPlan{ch, info, seed.Compute(in, seed.Params{})})
+	}
+	e.takeLeases(ctx, wants, now)
+	for _, w := range wants {
+		ch, info, plan := w.ch, w.info, e.lead(w)
 		if plan == nil {
 			// no plan in force (the lease is someone else's, or Redis is
 			// away): the servers keep the channel and their routes as they are
@@ -379,14 +384,16 @@ func (e *Engine) route(ctx context.Context) {
 			}
 		}
 	}
+	var gone []seed.Grant
 	for ch, cp := range e.plans { // channels that are gone
 		if _, ok := chans[ch]; !ok {
 			if cp.held {
-				_ = e.lease.Release(ctx, cp.grant)
+				gone = append(gone, cp.grant)
 			}
 			delete(e.plans, ch)
 		}
 	}
+	batchOf(e.lease).ReleaseMany(ctx, gone)
 
 	// send: routes first, then the channel list, so a server never has a
 	// channel without its route (it would read the provider itself). A
@@ -506,59 +513,115 @@ type hopAt struct {
 	hop seed.Hop
 }
 
-// lead holds the channel's source lease for the plan's source node and
-// returns the plan in force: the new one when the lease is held for its
-// source node (or it has none), else the previous one. The source moves
-// at once (K-220): the grant of the previous source node is released
-// first; only a grant this panel does not know (another Main, or this one
-// before a restart) is waited out (its TTL).
-func (e *Engine) lead(ctx context.Context, ch string, plan *seed.Plan, now time.Time) *seed.Plan {
-	cp := e.plans[ch]
-	if cp == nil {
-		cp = &chanPlan{}
-		e.plans[ch] = cp
-	}
-	if w := strings.Join(plan.Warnings, "; "); w != cp.warned {
-		cp.warned = w
-		if w != "" {
-			e.log.Info("channel plan", "channel", ch, "source", plan.Seed, "by", plan.SeedBy, "notes", w)
+// wantPlan is a channel's newly computed plan before its lease is settled.
+type wantPlan struct {
+	ch   string
+	info liveChannel
+	plan *seed.Plan
+}
+
+// takeLeases settles the source leases of the plans, in batches: it releases
+// those whose source node changed, renews those that are due and takes the
+// missing ones. The source moves at once (K-220): the grant of the previous
+// source node is released first; only a grant this panel does not know
+// (another Main, or this one before a restart) is waited out (its TTL).
+func (e *Engine) takeLeases(ctx context.Context, wants []wantPlan, now time.Time) {
+	b := batchOf(e.lease)
+	var gs []seed.Grant
+	var cps []*chanPlan
+	add := func(cp *chanPlan, g seed.Grant) { cps, gs = append(cps, cp), append(gs, g) }
+	next := func() { cps, gs = nil, nil }
+
+	for _, w := range wants {
+		cp := e.plans[w.ch]
+		if cp == nil {
+			cp = &chanPlan{}
+			e.plans[w.ch] = cp
 		}
-	}
-	holder := plan.Seed
-	if cp.held && cp.grant.Holder != holder {
-		if err := e.lease.Release(ctx, cp.grant); err != nil {
-			e.log.Warn("source lease not released", "channel", ch, "err", err)
-			return cp.plan // tried again on the next tick
-		}
-		cp.held = false
-	}
-	if holder == "" {
-		cp.plan = plan
-		return plan
-	}
-	if cp.held && now.Sub(cp.renewed) >= e.leaseTTL/3 {
-		g, err := e.lease.Renew(ctx, cp.grant)
-		switch {
-		case err == nil:
-			cp.grant, cp.renewed = g, now
-		case errors.Is(err, seed.ErrLost):
-			cp.held = false
-		default:
-			e.log.Warn("source lease not renewed", "channel", ch, "err", err)
-		}
-	}
-	if !cp.held {
-		g, err := e.lease.Acquire(ctx, ch, holder)
-		if err != nil {
-			if !errors.Is(err, seed.ErrHeld) {
-				e.log.Warn("source lease not taken", "channel", ch, "err", err)
+		if n := strings.Join(w.plan.Warnings, "; "); n != cp.warned {
+			cp.warned = n
+			if n != "" {
+				e.log.Info("channel plan", "channel", w.ch, "source", w.plan.Seed, "by", w.plan.SeedBy, "notes", n)
 			}
-			return cp.plan
 		}
-		cp.grant, cp.held, cp.renewed = g, true, now
+		if cp.held && cp.grant.Holder != w.plan.Seed {
+			add(cp, cp.grant)
+		}
 	}
-	cp.plan = plan
-	return plan
+	errs := b.ReleaseMany(ctx, gs)
+	for i, cp := range cps {
+		cp.held = errs[i] != nil // tried again on the next tick
+	}
+	e.leaseFailed("released", gs, errs)
+
+	next()
+	for _, w := range wants {
+		if cp := e.plans[w.ch]; cp.held && cp.grant.Holder == w.plan.Seed && now.Sub(cp.renewed) >= e.leaseTTL/3 {
+			add(cp, cp.grant)
+		}
+	}
+	// leases taken together are due together: a fifth of them each time
+	// spreads them over the next seconds, the ones due for long always go
+	if most := max(leaseChunk, (len(wants)+4)/5); len(gs) > most {
+		sort.SliceStable(cps, func(i, j int) bool { return cps[i].renewed.Before(cps[j].renewed) })
+		n := most
+		for n < len(cps) && now.Sub(cps[n].renewed) >= e.leaseTTL/2 {
+			n++
+		}
+		cps, gs = cps[:n], gs[:n]
+		for i, cp := range cps {
+			gs[i] = cp.grant
+		}
+	}
+	renewed, errs := b.RenewMany(ctx, gs)
+	for i, cp := range cps {
+		switch {
+		case errs[i] == nil:
+			cp.grant, cp.renewed = renewed[i], now
+		case errors.Is(errs[i], seed.ErrLost):
+			cp.held = false
+		}
+	}
+	e.leaseFailed("renewed", gs, errs)
+
+	next()
+	for _, w := range wants {
+		if cp := e.plans[w.ch]; !cp.held && w.plan.Seed != "" {
+			add(cp, seed.Grant{Channel: w.ch, Holder: w.plan.Seed})
+		}
+	}
+	taken, errs := b.AcquireMany(ctx, gs)
+	for i, cp := range cps {
+		if errs[i] == nil {
+			cp.grant, cp.held, cp.renewed = taken[i], true, now
+		}
+	}
+	e.leaseFailed("taken", gs, errs)
+}
+
+// leaseFailed logs the failures of a batch in one line.
+func (e *Engine) leaseFailed(what string, gs []seed.Grant, errs []error) {
+	n, first := 0, -1
+	for i, err := range errs {
+		if err != nil && !errors.Is(err, seed.ErrHeld) && !errors.Is(err, seed.ErrLost) {
+			if n++; first < 0 {
+				first = i
+			}
+		}
+	}
+	if n > 0 {
+		e.log.Warn("source leases not "+what, "channels", n, "first", gs[first].Channel, "err", errs[first])
+	}
+}
+
+// lead returns the plan in force after takeLeases: the new one when the
+// lease is held for its source node (or it has none), else the previous one.
+func (e *Engine) lead(w wantPlan) *seed.Plan {
+	cp := e.plans[w.ch]
+	if held := cp.held && cp.grant.Holder == w.plan.Seed; held || (!cp.held && w.plan.Seed == "") {
+		cp.plan = w.plan
+	}
+	return cp.plan
 }
 
 // ChannelPlan is a channel's servers as the panel planned them.
