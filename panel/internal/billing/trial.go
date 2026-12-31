@@ -10,6 +10,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/emailblock"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/storefront"
+	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 )
 
 // ErrTrialUsed: the customer (or this IP) had a free trial already.
@@ -106,7 +107,7 @@ func (s *Service) Trial(ctx context.Context, c *store.Customer, kind, mac, ip st
 	}
 	_ = s.c.KVSet(ctx, ipKey, strconv.FormatInt(c.ID, 10), time.Duration(f.TrialIPDays())*24*time.Hour)
 	s.log.Info("log.trial_created", "email", c.Email, "line", u.Username)
-	s.hooks.Publish(ctx, "line.created", owner, map[string]any{"id": u.ID, "username": u.Username, "is_trial": true, "customer_id": c.ID})
+	s.hooks.Publish(ctx, "line.created", owner, webhooks.LineData(u))
 	return u, nil
 }
 

@@ -87,6 +87,7 @@ type Service struct {
 	client     *http.Client
 	telegram   string                          // API base, replaced in tests
 	paths      func() (admin, reseller string) // panel access codes for links
+	panelURL   func() string                   // the address the panel is opened under (settings)
 
 	queue chan Event
 	mu    sync.Mutex
@@ -100,6 +101,18 @@ type Service struct {
 
 // SetPanelPaths gives the panel access codes for links in messages.
 func (s *Service) SetPanelPaths(f func() (admin, reseller string)) { s.paths = f }
+
+// SetPanelURL gives the address the team opens the panel under, for links
+// where none is set on the server (PUBLIC_URL).
+func (s *Service) SetPanelURL(f func() string) { s.panelURL = f }
+
+// webURL is the panel's address for links in messages ("": not known).
+func (s *Service) webURL() string {
+	if s.publicURL == "" && s.panelURL != nil {
+		return strings.TrimRight(s.panelURL(), "/")
+	}
+	return s.publicURL
+}
 
 func (s *Service) adminPath() string {
 	if s.paths == nil {
@@ -269,8 +282,8 @@ func (s *Service) render(ev Event, held int) message {
 		args = append(args, k, v)
 	}
 	m := message{Title: s.b.Event(s.b.Default(), ev.Key, args...), Held: held}
-	if s.publicURL != "" && ev.Link != "" {
-		m.Link = s.publicURL + s.adminPath() + ev.Link
+	if s.webURL() != "" && ev.Link != "" {
+		m.Link = s.webURL() + s.adminPath() + ev.Link
 	}
 	return m
 }
@@ -443,8 +456,8 @@ func (s *Service) MailAccount(ctx context.Context, a *store.Admin, subjectKey, b
 		kv = append(kv, k, v)
 	}
 	body := s.b.T(lang, bodyKey, kv...)
-	if s.publicURL != "" && link != "" {
-		body += "\n\n" + s.publicURL + s.accountPath(a.Role) + link
+	if s.webURL() != "" && link != "" {
+		body += "\n\n" + s.webURL() + s.accountPath(a.Role) + link
 	}
 	if err := s.mail.Send(ctx, mailer.Message{Category: "alert", To: a.Email, Subject: "[" + s.serverName() + "] " + s.b.T(lang, subjectKey, kv...), Text: body}); err != nil {
 		s.log.Warn("log.notify_failed", "channel", a.Email, "error", err.Error())

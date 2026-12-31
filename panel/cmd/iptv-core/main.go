@@ -520,6 +520,7 @@ func run() error {
 	adm.SetWebhooks(apiHooks)
 	acc.SetWebhooks(apiHooks)
 	bill.SetWebhooks(apiHooks)
+	alerts.SetPanelURL(func() string { return set.Get().PanelURL })
 	alerts.SetPanelPaths(func() (string, string) { v := set.Get(); return v.AdminPath, v.ResellerPath })
 	adm.SetCustomerInviter(acc.InviteCustomer)
 	tpls := mailtpl.New(st, bundle, set) // the customer e-mails as templates (Settings › E-mail templates)

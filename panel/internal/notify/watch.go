@@ -264,8 +264,8 @@ func (s *Service) mailExpiring(ctx context.Context, tz *time.Location, lines []s
 		}
 		n := strconv.Itoa(len(list))
 		body := s.b.T(lang, "mail.expiry_body", "name", a.Username, "n", n) + "\n\n" + strings.Join(list, "\n")
-		if s.publicURL != "" {
-			body += "\n\n" + s.publicURL + s.accountPath(a.Role) + "/lines?filter=due"
+		if s.webURL() != "" {
+			body += "\n\n" + s.webURL() + s.accountPath(a.Role) + "/lines?filter=due"
 		}
 		if err := s.mail.Send(ctx, mailer.Message{Category: "expiry", To: a.Email, Subject: "[" + s.serverName() + "] " + s.b.T(lang, "mail.expiry_subject", "n", n), Text: body}); err != nil {
 			s.log.Warn("log.notify_failed", "channel", a.Email, "error", err.Error())

@@ -63,9 +63,19 @@ func (s *Service) announce(ctx context.Context, t *store.Ticket, m store.TicketM
 
 func (s *Service) mailReady() bool { return s.mail != nil && s.mail.Enabled() }
 
+// webURL is the panel's address for links: PUBLIC_URL, else the one the team
+// opens the panel under.
+func (s *Service) webURL() string {
+	if s.publicURL == "" && s.set != nil {
+		return strings.TrimRight(s.set.Get().PanelURL, "/")
+	}
+	return s.publicURL
+}
+
 // panelLink is the ticket in the account's panel.
 func (s *Service) panelLink(role string, id int64) string {
-	if s.publicURL == "" {
+	base := s.webURL()
+	if base == "" {
 		return ""
 	}
 	v := s.set.Get()
@@ -73,7 +83,7 @@ func (s *Service) panelLink(role string, id int64) string {
 	if store.IsResellerRole(role) {
 		path = v.ResellerPath
 	}
-	return s.publicURL + "/" + strings.Trim(path, "/") + "/tickets/" + strconv.FormatInt(id, 10)
+	return base + "/" + strings.Trim(path, "/") + "/tickets/" + strconv.FormatInt(id, 10)
 }
 
 // mailAccount mails an account of the reseller tree or the team: a new
@@ -123,7 +133,7 @@ func (s *Service) mailCustomer(ctx context.Context, t *store.Ticket, m store.Tic
 		return
 	}
 	lang = s.b.Resolve(lang, "", "")
-	from, base := s.serverName(), s.publicURL
+	from, base := s.serverName(), s.webURL()
 	if t.HandlerID != nil {
 		if b, err := s.st.EffectiveBrandOf(ctx, *t.HandlerID); err == nil {
 			if b.Name != "" {

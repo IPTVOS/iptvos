@@ -792,6 +792,7 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 		owner = u.OwnerID
 	}
 	s.hooks.Publish(ctx, "order.paid", owner, OrderData(paid))
+	s.publishLines(ctx, paid, u)
 	s.rewardPaid(ctx, paid)
 	if paid.StorefrontID != nil {
 		// the A/B tests the buyer saw: one more order for each variant
@@ -803,6 +804,28 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 		go s.mailLine(context.WithoutCancel(ctx), paid, u)
 	}
 	return nil
+}
+
+// publishLines emits the line events of a delivered order, as they come when
+// the team creates or extends a line.
+func (s *Service) publishLines(ctx context.Context, o *store.Order, u *store.User) {
+	if s.hooks == nil {
+		return
+	}
+	event := map[string]string{"line": "line.created", "renew": "line.extended"}[o.Kind]
+	if u != nil && event != "" {
+		data := webhooks.LineData(u)
+		data["order"] = o.Ref
+		s.hooks.Publish(ctx, event, u.OwnerID, data)
+	}
+	if o.AddonUserID == nil {
+		return
+	}
+	if add, err := s.st.UserByID(ctx, *o.AddonUserID); err == nil { // the restream line bought with it
+		data := webhooks.LineData(add)
+		data["order"] = o.Ref
+		s.hooks.Publish(ctx, "line.created", add.OwnerID, data)
+	}
 }
 
 // Run checks pending orders every minute (payments arrive also when a
