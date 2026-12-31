@@ -34,6 +34,25 @@ func TestAddBusiness(t *testing.T) {
 	}
 }
 
+// On the days the clock changes, 9:00 stays 9:00.
+func TestAddBusinessClockChange(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Skip(err)
+	}
+	h := Hours{Enabled: true}
+	for d := range h.Days {
+		h.Days[d] = [2]int{9 * 60, 18 * 60}
+	}
+	for _, day := range []string{"2026-03-29", "2026-10-25"} { // Sundays: 23 and 25 hours
+		start, _ := time.ParseInLocation("2006-01-02 15:04", day+" 07:00", loc)
+		want, _ := time.ParseInLocation("2006-01-02 15:04", day+" 10:00", loc)
+		if got := AddBusiness(start, 60, h, loc); !got.Equal(want) {
+			t.Errorf("%s: %s, want 10:00", day, got.Format("15:04"))
+		}
+	}
+}
+
 func TestPolicyFor(t *testing.T) {
 	cat := 3
 	list := []store.SLAPolicy{

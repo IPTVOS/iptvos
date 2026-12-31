@@ -72,10 +72,18 @@ func (s *Store) DeleteSLAPolicy(ctx context.Context, id int) error {
 	return mapErr(err)
 }
 
-// SetTicketSLA stores the policy and due times of a ticket.
+// SetTicketSLA stores the policy and due times of a ticket. What has happened
+// stays: the first response with its due time, a wait for the requester that
+// is still going on, and a time that was missed and is missed by the new due
+// time too.
 func (s *Store) SetTicketSLA(ctx context.Context, id int64, sla *int, firstDue, resDue *time.Time) error {
-	_, err := s.pool.Exec(ctx, `UPDATE tickets SET sla_id = $2, first_response_due = $3, resolution_due = $4, sla_paused_at = NULL,
-		sla_first_breached = false, sla_res_breached = false WHERE id = $1`, id, sla, firstDue, resDue)
+	_, err := s.pool.Exec(ctx, `UPDATE tickets SET sla_id = $2, resolution_due = $4,
+		first_response_due = CASE WHEN first_response_at IS NULL THEN $3::timestamptz ELSE first_response_due END,
+		sla_paused_at = CASE WHEN $4::timestamptz IS NULL THEN NULL ELSE sla_paused_at END,
+		sla_first_breached = sla_first_breached AND (first_response_at IS NOT NULL OR COALESCE($3::timestamptz < now(), false)),
+		sla_res_breached = CASE WHEN COALESCE(resolved_at, closed_at) IS NOT NULL THEN COALESCE(COALESCE(resolved_at, closed_at) > $4::timestamptz, false)
+			ELSE sla_res_breached AND COALESCE($4::timestamptz < now(), false) END
+		WHERE id = $1`, id, sla, firstDue, resDue)
 	return mapErr(err)
 }
 

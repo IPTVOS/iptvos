@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/notify"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -81,9 +83,10 @@ func AddBusiness(start time.Time, minutes int, h Hours, loc *time.Location) time
 	cur := start.In(loc)
 	left := time.Duration(minutes) * time.Minute
 	for i := 0; i < 800 && left > 0; i++ {
-		day := time.Date(cur.Year(), cur.Month(), cur.Day(), 0, 0, 0, 0, loc)
+		// by the clock: on a day the clock changes, 9:00 is not nine hours after midnight
+		at := func(min int) time.Time { return time.Date(cur.Year(), cur.Month(), cur.Day(), 0, min, 0, 0, loc) }
 		win := h.Days[weekday(cur)]
-		ws, we := day.Add(time.Duration(win[0])*time.Minute), day.Add(time.Duration(win[1])*time.Minute)
+		ws, we := at(win[0]), at(win[1])
 		if win[1] > win[0] && cur.Before(we) {
 			if cur.Before(ws) {
 				cur = ws
@@ -94,7 +97,7 @@ func AddBusiness(start time.Time, minutes int, h Hours, loc *time.Location) time
 				left -= avail
 			}
 		}
-		cur = day.AddDate(0, 0, 1)
+		cur = at(24 * 60)
 	}
 	return cur
 }
@@ -222,13 +225,13 @@ var ruleActions = map[string]bool{"set_priority": true, "set_category": true, "a
 // ValidRule checks a rule before it is stored.
 func (s *Service) ValidRule(ctx context.Context, a Actor, r *store.TicketRule) error {
 	r.Name = strings.TrimSpace(r.Name)
-	if r.Name == "" || len(r.Name) > 100 || !ruleTriggers[r.Trigger] || len(r.Actions) == 0 || len(r.Actions) > 10 {
+	if r.Name == "" || utf8.RuneCountInString(r.Name) > 100 || !ruleTriggers[r.Trigger] || len(r.Actions) == 0 || len(r.Actions) > 10 {
 		return ErrInvalid
 	}
 	if (r.Trigger == "unanswered" || r.Trigger == "pending") && r.AfterMinutes < 5 {
 		return ErrInvalid
 	}
-	if len(r.Conditions.Contains) > 100 {
+	if utf8.RuneCountInString(r.Conditions.Contains) > 100 {
 		return ErrInvalid
 	}
 	for _, ac := range r.Actions {
@@ -341,9 +344,15 @@ func (s *Service) applyRule(ctx context.Context, r store.TicketRule, t *store.Ti
 			}
 		case "set_category":
 			id, _ := strconv.Atoi(ac.Value)
-			_, _ = s.st.UpdateTicket(ctx, t.ID, store.TicketPatch{CategoryID: &id}, nil, who)
+			if nt, err := s.st.UpdateTicket(ctx, t.ID, store.TicketPatch{CategoryID: &id}, nil, who); err == nil {
+				s.applySLA(ctx, nt)
+			}
 		case "add_tag":
-			tags := append(append([]string{}, cur.Tags...), strings.ToLower(strings.TrimSpace(ac.Value)))
+			tag := strings.ToLower(strings.TrimSpace(ac.Value))
+			if slices.Contains(cur.Tags, tag) {
+				continue
+			}
+			tags := append(append([]string{}, cur.Tags...), tag)
 			_, _ = s.st.UpdateTicket(ctx, t.ID, store.TicketPatch{Tags: &tags}, nil, who)
 		case "assign":
 			if id, err := strconv.ParseInt(ac.Value, 10, 64); err == nil && cur.HandlerID == nil {
