@@ -36,12 +36,17 @@ type Source struct {
 }
 
 const (
-	bufSize     = 256 << 10
+	bufSize     = 64 << 10
 	maxPlaylist = 8 << 20
 	maxResumes  = 4 // reconnects in a row without a byte in between
 	// DefaultAgent is sent when neither the source nor the player has one.
 	DefaultAgent = "VLC/3.0.20 LibVLC/3.0.20"
 )
+
+// stallAfter: a source that sends nothing for this long is broken.
+var stallAfter = 30 * time.Second
+
+var buffers = sync.Pool{New: func() any { b := make([]byte, bufSize); return &b }}
 
 // StatusError is a source that answered with a status that is no title.
 type StatusError struct{ Status int }
@@ -109,11 +114,14 @@ func (rl *Relay) Serve(w http.ResponseWriter, r *http.Request, q Request) error 
 		if err != nil {
 			return errLink
 		}
-		target = u
+		target = withLogin(u, q.Source.URL)
 	}
 	tu, err := url.Parse(target)
 	if err != nil || (tu.Scheme != "http" && tu.Scheme != "https") || tu.Host == "" {
 		return errors.New("the source is no http address")
+	}
+	if q.Source.Proxy != "" && !q.Source.Private && !publicName(tu.Hostname()) {
+		return errPrivate // the proxy would open it in its own network
 	}
 	client, err := rl.client(q.Source)
 	if err != nil {
@@ -230,7 +238,9 @@ func newBody(resp *http.Response) *body {
 
 func (b *body) copy(ctx context.Context, w http.ResponseWriter, sent func(int) bool) {
 	fl, _ := w.(http.Flusher)
-	buf := make([]byte, bufSize)
+	bp := buffers.Get().(*[]byte)
+	defer buffers.Put(bp)
+	buf := *bp
 	broken := 0
 	for {
 		n, err := b.resp.Body.Read(buf)
@@ -279,7 +289,8 @@ func (b *body) resume() (done, ok bool) {
 		return resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusRequestedRangeNotSatisfiable, false
 	}
 	start, _, total, good := contentRange(resp.Header.Get("Content-Range"))
-	if !good || start != b.pos || (b.total >= 0 && total >= 0 && total != b.total) {
+	tag := resp.Header.Get("ETag")
+	if !good || start != b.pos || (b.total >= 0 && total >= 0 && total != b.total) || (b.valid != "" && tag != "" && tag != b.valid) {
 		resp.Body.Close()
 		return true, false
 	}
@@ -324,8 +335,10 @@ func contentRange(v string) (start, end, total int64, ok bool) {
 }
 
 func fetch(ctx context.Context, c *http.Client, r *http.Request, src Source, target, rng, ifRange string) (*http.Response, error) {
+	ctx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(ctx, r.Method, target, nil)
 	if err != nil {
+		cancel()
 		return nil, errors.New("bad source address")
 	}
 	ua := src.UserAgent
@@ -352,9 +365,46 @@ func fetch(ctx context.Context, c *http.Client, r *http.Request, src Source, tar
 	}
 	resp, err := c.Do(req)
 	if err != nil {
+		cancel()
 		return nil, plain(err)
 	}
+	resp.Body = &stalling{resp.Body, cancel}
 	return resp, nil
+}
+
+// stalling ends a read that brings nothing for stallAfter; the time a slow
+// viewer takes between two reads does not count.
+type stalling struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (s *stalling) Read(p []byte) (int, error) {
+	t := time.AfterFunc(stallAfter, s.cancel)
+	defer t.Stop()
+	return s.ReadCloser.Read(p)
+}
+
+func (s *stalling) Close() error {
+	s.cancel()
+	return s.ReadCloser.Close()
+}
+
+// publicName: not a name or an address inside a network, as far as it shows.
+func publicName(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if a, err := netip.ParseAddr(host); err == nil {
+		return Public(a)
+	}
+	if !strings.Contains(host, ".") || strings.Trim(host, "0123456789.") == "" || strings.HasPrefix(host, "0x") { // a local name, or an address in another spelling
+		return false
+	}
+	for _, end := range []string{".localhost", ".local", ".internal", ".lan", ".home.arpa"} {
+		if strings.HasSuffix(host, end) {
+			return false
+		}
+	}
+	return true
 }
 
 // plain is a request's error without the source's address (it often carries
@@ -423,6 +473,9 @@ func (rl *Relay) client(src Source) (*http.Client, error) {
 	c := &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 || req.URL.User != nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
 			return errRedirect
+		}
+		if proxy != nil && !src.Private && !publicName(req.URL.Hostname()) {
+			return errPrivate
 		}
 		// never the address we came from: it carries the provider's login
 		req.Header.Del("Referer")

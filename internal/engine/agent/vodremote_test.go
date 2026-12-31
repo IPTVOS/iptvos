@@ -5,7 +5,9 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -181,8 +183,122 @@ func TestRemoteTitleSlot(t *testing.T) {
 	}
 	waitUntil(t, "the connection in the report", 5*time.Second, func() bool {
 		rep, ok := m.lastReport(3)
-		return ok && len(rep.Slots) == 1 && rep.Slots[0] == uplink.SlotHeld{Holder: "vod/3/" + sid, Provider: 3, Account: 7}
+		return ok && len(rep.Slots) == 1 && rep.Slots[0] == uplink.SlotHeld{Holder: "vod/3/" + sid, Provider: 3, Account: 7, Idle: true}
 	})
 	r.lb.endSession(sid)
 	waitUntil(t, "the connection back", 5*time.Second, func() bool { return back.Load() == "vod/3/"+sid && len(r.a.slotReport()) == 0 })
+}
+
+// titleRig is a server with an agent, a provider and Main's answers for the
+// titles of a limited provider; held is what Main counts.
+func titleRig(t *testing.T, film http.HandlerFunc) (r *lbRig, m *testMain, held *sync.Map, open func(line, num uint64) string) {
+	t.Helper()
+	provider := httptest.NewServer(film)
+	t.Cleanup(provider.Close)
+	m, held = newTestMain(t), &sync.Map{}
+	m.hub.OnVODSource = func(_ context.Context, _ uint32, req uplink.VODSourceRequest) (uplink.VODSource, error) {
+		h := "vod/3/" + req.Session
+		held.Store(h, true)
+		return uplink.VODSource{Source: vodremote.Source{URL: provider.URL + "/" + strconv.FormatUint(req.Channel&^uplink.VODChannel(0), 10), Private: true}, Holder: h, Provider: 3, Account: 7}, nil
+	}
+	m.hub.OnSlot = func(_ uint32, req uplink.SlotRequest) (uplink.SlotGrant, error) {
+		if req.Release {
+			time.Sleep(20 * time.Millisecond) // on its way
+			held.Delete(req.Holder)
+		}
+		return uplink.SlotGrant{}, nil
+	}
+	r = newLBRig(t, m, 3, uplink.Policy{})
+	waitUntil(t, "connected", 5*time.Second, connected(r))
+	return r, m, held, func(line, num uint64) string {
+		base := r.srv.URL + "/vod/remote/" + strconv.FormatUint(num, 10) + ".mp4"
+		resp, _ := get(t, noRedirect, base+"?t="+m.token(3, line, uplink.VODChannel(num), "127.0.0.1"))
+		loc := resp.Header.Get("Location")
+		return base + loc[strings.Index(loc, "?"):]
+	}
+}
+
+func holders(held *sync.Map) (n int) {
+	held.Range(func(any, any) bool { n++; return true })
+	return n
+}
+
+// A source that refuses is asked for anew: Main and the server agree on who
+// holds a connection afterwards.
+func TestTitleSlotAskedAnew(t *testing.T) {
+	data := movie()
+	var refuse atomic.Bool
+	r, _, held, open := titleRig(t, func(w http.ResponseWriter, req *http.Request) {
+		if refuse.CompareAndSwap(true, false) {
+			http.Error(w, "x", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		http.ServeContent(w, req, "", time.Unix(1, 0), bytes.NewReader(data))
+	})
+	u := open(7, 100_000_007)
+	for range 10 {
+		if c := status(t, u); c != http.StatusOK {
+			t.Fatalf("%d", c)
+		}
+		r.a.remote.mu.Lock()
+		for _, s := range r.a.remote.srcs {
+			s.mu.Lock()
+			s.at = time.Now().Add(-time.Minute)
+			s.mu.Unlock()
+		}
+		r.a.remote.mu.Unlock()
+		refuse.Store(true)
+		if c := status(t, u); c != http.StatusOK {
+			t.Fatalf("asked anew: %d", c)
+		}
+		time.Sleep(30 * time.Millisecond)
+		if here, main := len(r.a.slotReport()), holders(held); here != 1 || main != 1 {
+			t.Fatalf("the server holds %d, Main counts %d", here, main)
+		}
+	}
+}
+
+// A viewer's next film gives back the connection of the last one, not the
+// neighbour's behind the same address; a second request for a title that is
+// read shares its connection.
+func TestTitleSlotsOfOneAddress(t *testing.T) {
+	data := movie()
+	r, _, held, open := titleRig(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		http.ServeContent(w, req, "", time.Unix(1, 0), bytes.NewReader(data))
+	})
+	for _, line := range []uint64{7, 8} {
+		if c := status(t, open(line, 100_000_007)); c != http.StatusOK {
+			t.Fatal(c)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := holders(held); n != 2 {
+		t.Fatalf("two lines behind one address: %d connections", n)
+	}
+	if c := status(t, open(7, 100_000_008)); c != http.StatusOK {
+		t.Fatal(c)
+	}
+	waitUntil(t, "the last film's connection back", 2*time.Second, func() bool { return holders(held) == 2 })
+
+	resp, err := http.Get(open(9, 100_000_007)) // read slowly
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	_, _ = resp.Body.Read(make([]byte, 10))
+	before := holders(held)
+	if c := status(t, open(9, 100_000_007)); c != http.StatusOK || holders(held) != before {
+		t.Fatalf("%d, %d → %d connections", c, before, holders(held))
+	}
+	idle := 0
+	for _, s := range r.a.slotReport() {
+		if s.Idle {
+			idle++
+		}
+	}
+	if idle != 2 {
+		t.Fatalf("%d idle connections in the report", idle)
+	}
 }

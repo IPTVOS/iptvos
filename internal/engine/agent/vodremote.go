@@ -31,6 +31,11 @@ import (
 // often per session (a new playlist may have given the title a new address).
 const remoteAskAgain = 5 * time.Second
 
+// remoteAskAnew: the source of a title whose provider had no connection limit
+// is asked for again after this long, so a limit that was switched on, or a
+// provider that was switched off, reaches a title that is playing.
+const remoteAskAnew = 5 * time.Minute
+
 type remoteTitles struct {
 	mu   sync.Mutex
 	rl   *vodremote.Relay
@@ -56,7 +61,7 @@ func (a *Agent) remoteRelay() *vodremote.Relay {
 // remoteSource is the source of the session's title; again asks Main anew.
 // release ends its use: a title of a limited provider holds a connection of
 // the provider while it is read (slots.go).
-func (a *Agent) remoteSource(ctx context.Context, sid string, ch uint64, ip netip.Addr, again bool) (src vodremote.Source, release func(stopped bool), err error) {
+func (a *Agent) remoteSource(ctx context.Context, sid string, ch, line uint64, ip netip.Addr, again bool) (src vodremote.Source, release func(stopped bool), err error) {
 	t := &a.remote
 	t.mu.Lock()
 	if t.srcs == nil {
@@ -77,14 +82,23 @@ func (a *Agent) remoteSource(ctx context.Context, sid string, ch uint64, ip neti
 	defer s.mu.Unlock()
 	free := func(bool) {}
 	if s.src.URL != "" && (!again || time.Since(s.at) < remoteAskAgain) {
-		if s.src.Holder == "" {
+		if s.src.Holder == "" && time.Since(s.at) < remoteAskAnew {
 			return s.src.Source, free, nil
 		}
-		if release, ok := a.titleSlot(ctx, s.src.Holder); ok {
+		if release, ok := a.titleSlot(s.src.Holder); ok {
 			return s.src.Source, release, nil
 		}
 	}
-	a.titleSlotsIdle(ip)
+	v := titleViewer{line, ch, ip}
+	if !again {
+		if src, release, ok := a.titleSlotShared(v); ok {
+			return src.Source, release, nil
+		}
+	}
+	a.titleSlotsIdle(v, s.src.Holder)
+	if s.src.Holder != "" {
+		a.titleSlotReleased(ctx, s.src.Holder)
+	}
 	got, err := a.lb.client.VODSource(ctx, uplink.VODSourceRequest{Channel: ch, Nonce: a.lb.sess.SessionNonce(sid), Session: sid})
 	if err != nil {
 		if s.src.URL != "" && !errors.Is(err, uplink.ErrNoTitle) && !errors.Is(err, uplink.ErrSlotFull) {
@@ -94,7 +108,7 @@ func (a *Agent) remoteSource(ctx context.Context, sid string, ch uint64, ip neti
 	}
 	s.src, s.at = got, time.Now()
 	if got.Holder != "" {
-		free = a.titleGranted(got, ip)
+		free = a.titleGranted(got, v)
 	}
 	return got.Source, free, nil
 }
@@ -142,7 +156,7 @@ func (a *Agent) serveVODRemote(w http.ResponseWriter, r *http.Request) {
 	}}
 	for try := 0; ; try++ {
 		var release func(bool)
-		q.Source, release, err = a.remoteSource(ctx, p.sid, ch, p.ip, try > 0)
+		q.Source, release, err = a.remoteSource(ctx, p.sid, ch, p.line, p.ip, try > 0)
 		if err == nil {
 			err = rl.Serve(a.vodWriter(ctx, w, p.sid), r, q)
 		}

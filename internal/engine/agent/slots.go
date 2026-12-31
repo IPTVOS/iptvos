@@ -57,7 +57,10 @@ type heldSlot struct {
 	ended      bool              // the channel stopped: back with the last release
 	linger     *time.Timer
 	keep       time.Duration // how long it stays after its last use (0: slotLinger)
-	ip         netip.Addr    // a title's viewer
+	// a title's viewer (kept from another title of the same address)
+	line, num uint64
+	ip        netip.Addr
+	src       uplink.VODSource
 }
 
 type slotState struct {
@@ -327,9 +330,17 @@ func (a *Agent) slotCheck(ctx context.Context, ch string) error {
 // player (a seek, the next segment).
 const titleLinger = 10 * time.Second
 
+// titleViewer is who watches which title.
+type titleViewer struct {
+	line, num uint64
+	ip        netip.Addr
+}
+
+func (h *heldSlot) viewer() titleViewer { return titleViewer{h.line, h.num, h.ip} }
+
 // titleSlot counts a use of the slot of a title Main granted before; false:
 // it went back meanwhile, Main is asked again.
-func (a *Agent) titleSlot(ctx context.Context, holder string) (func(stopped bool), bool) {
+func (a *Agent) titleSlot(holder string) (func(stopped bool), bool) {
 	s := &a.slots
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -337,19 +348,44 @@ func (a *Agent) titleSlot(ctx context.Context, holder string) (func(stopped bool
 		h.use()
 		return a.slotRelease(holder, h, false), true
 	}
-	if wait := s.releasing[holder]; wait != nil { // never crossed with the new request
-		s.mu.Unlock()
-		select {
-		case <-wait:
-		case <-ctx.Done():
-		}
-		s.mu.Lock()
-	}
 	return nil, false
 }
 
+// titleSlotShared uses the connection of the viewer's other session of the
+// same title: some players open a title anew for every range they read.
+func (a *Agent) titleSlotShared(v titleViewer) (uplink.VODSource, func(stopped bool), bool) {
+	s := &a.slots
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for holder, h := range s.held {
+		if h.n > 0 && h.ip.IsValid() && h.viewer() == v {
+			ended := h.ended
+			h.use()
+			h.ended = ended
+			return h.src, a.slotRelease(holder, h, false), true
+		}
+	}
+	return uplink.VODSource{}, nil, false
+}
+
+// titleSlotReleased waits for the release of holder's slot that is on its
+// way to Main, so that it never crosses a new request for it.
+func (a *Agent) titleSlotReleased(ctx context.Context, holder string) {
+	s := &a.slots
+	s.mu.Lock()
+	wait := s.releasing[holder]
+	s.mu.Unlock()
+	if wait == nil {
+		return
+	}
+	select {
+	case <-wait:
+	case <-ctx.Done():
+	}
+}
+
 // titleGranted notes a title's slot from Main and counts its first use.
-func (a *Agent) titleGranted(src uplink.VODSource, ip netip.Addr) func(stopped bool) {
+func (a *Agent) titleGranted(src uplink.VODSource, v titleViewer) func(stopped bool) {
 	s := &a.slots
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -358,22 +394,22 @@ func (a *Agent) titleGranted(src uplink.VODSource, ip netip.Addr) func(stopped b
 	}
 	h := s.held[src.Holder]
 	if h == nil {
-		h = &heldSlot{prov: src.Provider, keep: titleLinger, ip: ip}
+		h = &heldSlot{prov: src.Provider, keep: titleLinger, line: v.line, num: v.num, ip: v.ip}
 		s.held[src.Holder] = h
 	}
-	h.acct = src.Account
+	h.acct, h.src = src.Account, src
 	h.use()
 	return a.slotRelease(src.Holder, h, false)
 }
 
-// titleSlotsIdle gives back the slots a viewer's address holds for titles it
-// does not read now: it starts another one.
-func (a *Agent) titleSlotsIdle(ip netip.Addr) {
+// titleSlotsIdle gives back the slots a viewer holds for titles it does not
+// read now: it starts another one. except is the holder that is asked for.
+func (a *Agent) titleSlotsIdle(v titleViewer, except string) {
 	s := &a.slots
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for holder, h := range s.held {
-		if h.n == 0 && h.ip.IsValid() && h.ip == ip {
+		if h.n == 0 && holder != except && h.ip.IsValid() && h.line == v.line && h.ip == v.ip {
 			a.dropSlot(holder, h)
 		}
 	}
@@ -401,7 +437,7 @@ func (a *Agent) slotReport() []uplink.SlotHeld {
 	}
 	out := make([]uplink.SlotHeld, 0, len(s.held))
 	for holder, h := range s.held {
-		out = append(out, uplink.SlotHeld{Holder: holder, Provider: h.prov, Account: h.acct})
+		out = append(out, uplink.SlotHeld{Holder: holder, Provider: h.prov, Account: h.acct, Idle: h.ip.IsValid() && h.n == 0})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Holder < out[j].Holder })
 	return out

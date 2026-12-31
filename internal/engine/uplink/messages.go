@@ -389,6 +389,9 @@ type SlotHeld struct {
 	Holder   string `json:"holder"`
 	Provider int64  `json:"provider"`
 	Account  int64  `json:"account"`
+	// Idle: a title's connection nobody reads now, kept for its player's
+	// next request (protocol 26): Main may give it to the viewer's next film.
+	Idle bool `json:"idle,omitempty"`
 }
 
 // Playout is a 24/7 channel's file list (source.Playout).

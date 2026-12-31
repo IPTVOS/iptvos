@@ -65,13 +65,24 @@ func (e *Engine) LineConnectionsElsewhere(line int64, ip string) int {
 	if a, err := netip.ParseAddr(ip); err == nil {
 		ip = a.Unmap().String()
 	}
-	n := 0
-	for _, s := range e.Sessions() {
-		if s.Line == line && !s.Preview && s.IP != ip {
-			n++
+	if line == PreviewLine {
+		return 0
+	}
+	now := time.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	seen := map[screen]bool{}
+	for _, l := range e.live {
+		if !l.connected || l.repAt.IsZero() || now.Sub(l.repAt) > reportFresh {
+			continue
+		}
+		for _, s := range l.rep.Sessions {
+			if s.Line == uint64(line) && s.IP != ip && !e.ended(s.Session, now) {
+				seen[screenOf(s)] = true
+			}
 		}
 	}
-	return n
+	return len(seen)
 }
 
 var remoteExt = regexp.MustCompile(`^[a-z0-9]{1,5}$`)
@@ -108,7 +119,8 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 	if len(targets) == 0 {
 		return "", false, false, nil // none can take it now: better from the panel than not at all
 	}
-	if maxConn > 0 && (others >= maxConn || e.overLimit(ln, addr, int64(ch), maxConn-others, now)) {
+	limited, old := e.overLimit(ln, addr, int64(ch), maxConn-others, now)
+	if maxConn > 0 && (others >= maxConn || limited) {
 		return "", true, true, nil
 	}
 	if e.titlesFull(t.Provider, ln, addr.String(), now) {
@@ -120,8 +132,8 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 		e.cursors[ch] = cur
 	}
 	pick, ok := seed.Pick(seed.Distribution(e.dist), targets, cur)
-	if !ok { // all full
-		return "", false, true, ErrNoServer
+	if !ok { // all full: better from the panel than not at all
+		return "", false, false, nil
 	}
 	lb := uint32(lbNum(pick))
 	base, ok := e.playBase(ctx, lb, e.viewerOf(lineID, addr, false), now)
@@ -129,6 +141,7 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 		return "", false, false, nil
 	}
 	tok := e.sign(ln, int64(ch), lb, addr, now)
+	e.replaceSessions(old, now)
 	e.nameRemote(num, t.ItemID)
 	ext := strings.ToLower(t.Container)
 	if !remoteExt.MatchString(ext) {
@@ -225,6 +238,9 @@ func (e *Engine) remoteGrant(lb uint32, req uplink.VODSourceRequest, now time.Ti
 // the servers keep it).
 const parkedFor = access.ParkFor + 5*time.Minute
 
+// parkedPerLine bounds the paused films of one line on a server.
+const parkedPerLine = 16
+
 type parkedSession struct {
 	s  uplink.ReportSession
 	at time.Time
@@ -240,12 +256,33 @@ func (e *Engine) park(l *lbLive, reported []uplink.ReportSession, now time.Time)
 		delete(l.parked, s.Session)
 	}
 	for _, s := range l.rep.Sessions {
-		if s.Channel&uplink.VODChannel(0) != 0 && !in[s.Session] {
-			if l.parked == nil {
-				l.parked = map[string]parkedSession{}
-			}
-			l.parked[s.Session] = parkedSession{s, now}
+		if !isTitle(s.Channel) || in[s.Session] || e.ended(s.Session, now) || now.Before(e.closing[s.Session]) {
+			continue // a channel, or it goes on, or it was ended for good
 		}
+		if at, ok := e.revoked[s.Line]; ok && s.Started.Before(at) {
+			continue
+		}
+		if l.parked == nil {
+			l.parked = map[string]parkedSession{}
+		}
+		// only the newest per title, and the last films of a line
+		n, oldest := 0, ""
+		for id, p := range l.parked {
+			if p.s.Line != s.Line {
+				continue
+			}
+			if screenOf(p.s) == screenOf(s) {
+				delete(l.parked, id)
+				continue
+			}
+			if n++; oldest == "" || p.at.Before(l.parked[oldest].at) {
+				oldest = id
+			}
+		}
+		if n >= parkedPerLine {
+			delete(l.parked, oldest)
+		}
+		l.parked[s.Session] = parkedSession{s, now}
 	}
 	for id, p := range l.parked {
 		if now.Sub(p.at) > parkedFor {

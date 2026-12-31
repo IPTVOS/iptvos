@@ -29,7 +29,12 @@ func TestRevokedBy(t *testing.T) {
 		t.Fatal("a paused film outlives the revocation")
 	}
 	// handed over by an agent that did not note the token's time
-	if !(&Session{Started: now.Add(20 * time.Second)}).RevokedBy(now) || (&Session{Started: now.Add(time.Minute)}).RevokedBy(now) {
-		t.Fatal("a session without its token's time")
+	n := NewSessions()
+	n.now = func() time.Time { return clock }
+	n.Restore([]Session{{ID: "x", Line: 1, Channel: fileChannel | 7, IP: ip, Started: now.Add(-time.Minute), LastSeen: clock}})
+	clock = clock.Add(time.Hour)
+	n.Count()
+	if ss, ok := n.Touch("x", fileChannel|7, ip); !ok || !ss.RevokedBy(now) {
+		t.Fatal("a paused film of an older agent outlives the revocation")
 	}
 }

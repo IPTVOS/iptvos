@@ -253,3 +253,67 @@ func TestProviderProxy(t *testing.T) {
 		t.Fatalf("%d %d %d", resp.StatusCode, len(b), through.Load())
 	}
 }
+
+// A source that hangs is asked for the rest, and one that has another file
+// by now is not joined to the first.
+func TestSourceHangs(t *testing.T) {
+	old := stallAfter
+	stallAfter = 200 * time.Millisecond
+	defer func() { stallAfter = old }()
+	data := film(1 << 20)
+	var asks atomic.Int32
+	var other atomic.Bool
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("ETag", `"one"`)
+		if asks.Add(1) == 1 {
+			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+			_, _ = w.Write(data[:len(data)/2])
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
+		if other.Load() {
+			w.Header().Set("ETag", `"two"`)
+			r.Header.Del("If-Range")
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+	}))
+	defer src.Close()
+	rl, _ := serveRelay(t, fixed(src.URL+"/f.mp4"))
+	if _, body := get(t, rl.URL+"/ab", ""); !bytes.Equal(body, data) {
+		t.Fatalf("%d of %d bytes", len(body), len(data))
+	}
+	asks.Store(0)
+	other.Store(true)
+	resp, err := http.Get(rl.URL + "/ab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if body, _ := io.ReadAll(resp.Body); len(body) != len(data)/2 {
+		t.Fatalf("two files joined: %d bytes", len(body))
+	}
+}
+
+func TestLoginOfTheAccount(t *testing.T) {
+	const a, b = "http://p.example/movie/line/pw/7.m3u8", "http://p.example/movie/acc/other/7.m3u8"
+	seg := "http://p.example/movie/line/pw/7_1.ts"
+	if s := withoutLogin(seg, a); strings.Contains(s, "pw") || withLogin(s, b) != "http://p.example/movie/acc/other/7_1.ts" || withLogin(s, a) != seg {
+		t.Fatal(s)
+	}
+	for _, link := range []string{"http://cdn.example/x/1.ts", "http://p.example/hls/token/1.ts"} {
+		if withLogin(withoutLogin(link, a), b) != link {
+			t.Fatal(link)
+		}
+	}
+}
+
+func TestNamesBehindAProxy(t *testing.T) {
+	for host, want := range map[string]bool{"p.example": true, "192.0.2.1": true, "127.0.0.1": false, "10.0.0.1": false, "::1": false,
+		"localhost": false, "a.localhost": false, "db": false, "2130706433": false, "0x7f.1": false, "127.1": false, "box.local": false, "p.example.": true} {
+		if publicName(host) != want {
+			t.Error(host)
+		}
+	}
+}

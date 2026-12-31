@@ -49,18 +49,22 @@ func TestRemoteTitlesPlayFromTheirServers(t *testing.T) {
 	var onPanel atomic.Int32
 	r.e.SetPanelConnections(func(context.Context, int64, string) int { return int(onPanel.Load()) })
 
+	one, two, three := r.line("films1", "pw", 1).ID, r.line("films2", "pw", 1).ID, r.line("films3", "pw", 0).ID
+	if err := r.e.refresh(r.ctx); err != nil {
+		t.Fatal(err)
+	}
 	play := func(line int64, max int, ip string, item, episode int64) (string, bool, bool, error) {
 		return r.e.VODPlayURL(r.ctx, line, max, ip, item, episode, false)
 	}
-	if _, _, found, _ := play(1, 1, "127.0.0.1", 7, 0); found {
+	if _, _, found, _ := play(one, 1, "127.0.0.1", 7, 0); found {
 		t.Fatal("a title of the panel went to a server")
 	}
 	servers.Store([]int{int(b.id)})
 	waitUntil(t, "the server takes viewers", 10*time.Second, func() bool {
-		_, _, found, err := play(99, 0, "127.0.0.9", 7, 0)
+		_, _, found, err := play(three, 0, "127.0.0.9", 7, 0)
 		return found && err == nil
 	})
-	u, limited, found, err := play(1, 1, "127.0.0.1", 7, 0)
+	u, limited, found, err := play(one, 1, "127.0.0.1", 7, 0)
 	if err != nil || limited || !found || !strings.HasPrefix(u, "http://"+b.v4+"/vod/remote/100000007.mkv?t=") || strings.Contains(u, "pass") {
 		t.Fatalf("%q %v %v %v", u, limited, found, err)
 	}
@@ -87,7 +91,7 @@ func TestRemoteTitlesPlayFromTheirServers(t *testing.T) {
 	}
 	waitUntil(t, "a viewer of the film", 5*time.Second, func() bool {
 		for _, s := range r.e.Sessions() {
-			if s.Line == 1 && s.ItemID == 7 && s.Server == b.id && s.Bytes > int64(len(film)) {
+			if s.Line == one && s.ItemID == 7 && s.Server == b.id && s.Bytes > int64(len(film)) {
 				return true
 			}
 		}
@@ -95,25 +99,44 @@ func TestRemoteTitlesPlayFromTheirServers(t *testing.T) {
 	})
 	// the line's only connection is in use: another device is refused, the
 	// viewer's own reconnect is not
-	if _, limited, _, _ := play(1, 1, "127.0.0.2", 7, 0); !limited {
+	if _, limited, _, _ := play(one, 1, "127.0.0.2", 7, 0); !limited {
 		t.Fatal("a second device")
 	}
-	if _, limited, found, err := play(1, 1, "127.0.0.1", 7, 0); limited || !found || err != nil {
+	if _, limited, found, err := play(one, 1, "127.0.0.1", 7, 0); limited || !found || err != nil {
 		t.Fatal("the viewer's own reconnect", limited, found, err)
 	}
-	if n := r.e.LineConnectionsElsewhere(1, "127.0.0.2"); n != 1 {
+	if n := r.e.LineConnectionsElsewhere(one, "127.0.0.2"); n != 1 {
 		t.Fatalf("seen from the panel: %d", n)
 	}
+	// the film is over: the viewer's next one starts at once on a line with
+	// one connection, and the last one is closed
+	servers.Store([]int{int(b.id)})
+	next, limited, found, err := play(one, 1, "127.0.0.1", 0, 9)
+	if limited || !found || err != nil {
+		t.Fatal("the next film", limited, found, err)
+	}
+	if resp, _ := get(next, "bytes=0-9"); resp.StatusCode != 206 {
+		t.Fatalf("the next film: %d", resp.StatusCode)
+	}
+	waitUntil(t, "the last film is closed", 5*time.Second, func() bool { resp, _ := get(sess, "bytes=0-9"); return resp.StatusCode == 403 })
+	// and back, for the rest of the test
+	u, limited, found, err = play(one, 1, "127.0.0.1", 7, 0)
+	if limited || !found || err != nil {
+		t.Fatal("back to the first film", limited, found, err)
+	}
+	resp, _ = get(u, "bytes=0-9")
+	sess = resp.Request.URL.String()
+	waitUntil(t, "the film in the report", 5*time.Second, func() bool { return r.e.LineConnectionsElsewhere(one, "127.0.0.2") == 1 })
 	// a title the panel passes on counts as well
 	onPanel.Store(1)
-	if _, limited, _, _ := play(2, 1, "127.0.0.1", 7, 0); !limited {
+	if _, limited, _, _ := play(two, 1, "127.0.0.1", 7, 0); !limited {
 		t.Fatal("the panel's own connection is not counted")
 	}
 	onPanel.Store(0)
 
 	// an episode: its series on the list
 	servers.Store([]int{0, int(a.id)})
-	u, _, _, err = play(3, 0, "127.0.0.1", 0, 9)
+	u, _, _, err = play(three, 0, "127.0.0.1", 0, 9)
 	if err != nil || !strings.HasPrefix(u, "http://"+a.v4+"/vod/remote/200000009.mkv?t=") {
 		t.Fatalf("%q %v", u, err)
 	}
@@ -128,7 +151,7 @@ func TestRemoteTitlesPlayFromTheirServers(t *testing.T) {
 	})
 	// a kick ends it for good
 	for _, s := range r.e.Sessions() {
-		if s.Line == 1 {
+		if s.Line == one {
 			if err := r.e.Kick(s.Server, s.Session); err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +167,7 @@ func TestRemoteTitlesPlayFromTheirServers(t *testing.T) {
 	}
 	// its server is away: the panel
 	a.stop()
-	waitUntil(t, "the panel takes over", 15*time.Second, func() bool { _, _, found, _ := play(3, 0, "127.0.0.1", 0, 9); return !found })
+	waitUntil(t, "the panel takes over", 15*time.Second, func() bool { _, _, found, _ := play(three, 0, "127.0.0.1", 0, 9); return !found })
 	if _, err := r.e.remoteTitles(r.ctx, 1, 0); !errors.Is(err, ErrNoRemote) {
 		t.Fatal(err)
 	}

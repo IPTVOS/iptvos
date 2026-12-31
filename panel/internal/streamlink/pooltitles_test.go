@@ -3,6 +3,8 @@ package streamlink
 import (
 	"context"
 	"errors"
+	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +46,7 @@ func TestTitlesTakeProviderConnections(t *testing.T) {
 	if e.titlesFull(1, 1, "192.0.2.1", now) {
 		t.Fatal("the viewer's own seek is refused")
 	}
+	e.slotReport(5, uplink.Report{Protocol: 26, Slots: []uplink.SlotHeld{{Holder: "c1/1", Provider: 1}, {Holder: titleHolder(1, "a"), Provider: 1, Account: 7, Idle: true}}}, now)
 	if got, err := take(5, "a2", 1, num); err != nil || got != u || e.ProviderTitles(1) != 1 {
 		t.Fatalf("a seek: %q %v", got, err)
 	}
@@ -115,5 +118,182 @@ func TestPanelTitles(t *testing.T) {
 	src := vodremote.Source{URL: filmURL}
 	if _, err := e.PanelTitle(ctx, 1, "192.0.2.1", "x", 1, 2, &src); err != nil || src.URL != filmURL || len(e.slots) != 0 {
 		t.Fatal("a provider without a limit takes a slot")
+	}
+}
+
+func titleSession(sid string, line, num uint64, ip string, at time.Time) uplink.ReportSession {
+	return uplink.ReportSession{Session: sid, Line: line, Channel: uplink.VODChannel(num), IP: ip, Started: at}
+}
+
+// The next film, episode or channel of a viewer takes the place of the last
+// one, whose session is still in the reports; another device does not.
+func TestNextTitleTakesThePlace(t *testing.T) {
+	e, now := poolEngine(), time.Now()
+	home := netip.MustParseAddr("192.0.2.1")
+	const film, next = 100_000_007, 100_000_008
+	l := e.live[5]
+	l.rep.Sessions = []uplink.ReportSession{titleSession("a", 1, film, "192.0.2.1", now), titleSession("a2", 1, film, "192.0.2.1", now.Add(time.Second))}
+	if limited, _ := e.overLimit(1, netip.MustParseAddr("192.0.2.2"), int64(uplink.VODChannel(next)), 1, now); !limited {
+		t.Fatal("another device on a line with one connection")
+	}
+	if limited, old := e.overLimit(1, netip.MustParseAddr("192.0.2.2"), int64(uplink.VODChannel(next)), 2, now); limited || len(old) != 0 {
+		t.Fatal("two requests for one title are two connections", limited, old)
+	}
+	if limited, old := e.overLimit(1, home, int64(uplink.VODChannel(film)), 1, now); limited || len(old) != 0 {
+		t.Fatal("the title itself, opened again", limited, old)
+	}
+	if limited, old := e.overLimit(1, home, int64(uplink.VODChannel(next)), 2, now); limited || len(old) != 0 {
+		t.Fatal("ended although there is room", limited, old)
+	}
+	for _, ch := range []uint64{uplink.VODChannel(next), 9} { // the next film, or a channel
+		if limited, old := e.overLimit(1, home, int64(ch), 1, now); limited || len(old) != 2 {
+			t.Fatalf("%d: %v %v", ch, limited, old)
+		}
+	}
+	_, old := e.overLimit(1, home, int64(uplink.VODChannel(next)), 1, now)
+	e.replaceSessions(old, now)
+	if limited, old := e.overLimit(1, home, int64(uplink.VODChannel(next)), 1, now); limited || len(old) != 0 {
+		t.Fatal("an ended session still counts", limited, old)
+	}
+	e.park(l, nil, now)
+	if len(l.parked) != 0 {
+		t.Fatal("an ended film can go on")
+	}
+	// a channel does not make room for a channel (as before)
+	l.rep.Sessions = []uplink.ReportSession{{Session: "live", Line: 1, Channel: 9, IP: "192.0.2.1", Started: now}}
+	if limited, _ := e.overLimit(1, home, 10, 1, now); !limited {
+		t.Fatal("a second channel")
+	}
+}
+
+// Several sessions of one title are one connection: none is closed.
+func TestTitleOpenedTwiceIsOneConnection(t *testing.T) {
+	e, now := poolEngine(), time.Now()
+	l := e.live[5]
+	l.rep.Sessions = []uplink.ReportSession{titleSession("a", 1, 100_000_007, "192.0.2.1", now), titleSession("b", 1, 100_000_007, "192.0.2.1", now)}
+	if d := e.reconnections(now, map[uint64]int{1: 1}); len(d) != 0 {
+		t.Fatal("cut", d)
+	}
+	if n := e.LineConnections()[1]; n != 1 {
+		t.Fatalf("%d connections", n)
+	}
+	if n := e.LineConnectionsElsewhere(1, "192.0.2.9"); n != 1 {
+		t.Fatalf("%d connections from the panel", n)
+	}
+	for i := range 40 { // ended films, one after the other
+		at := now.Add(time.Duration(i) * time.Second)
+		l.rep.Sessions = []uplink.ReportSession{titleSession("s"+strconv.Itoa(i), 1, 100_000_000+uint64(i), "192.0.2.1", at)}
+		e.park(l, nil, at)
+	}
+	if _, ok := l.parked["s39"]; !ok || len(l.parked) > parkedPerLine {
+		t.Fatalf("%d parked", len(l.parked))
+	}
+}
+
+// A server that was away for a while still reads a title: it counts again.
+func TestTitleSlotIsAdopted(t *testing.T) {
+	e, now := poolEngine(), time.Now()
+	k := slotKey{5, titleHolder(1, "a")}
+	l := e.live[5]
+	l.rep.Sessions = []uplink.ReportSession{titleSession("a", 1, 100_000_007, "192.0.2.1", now)}
+	rep := uplink.Report{Protocol: 26, Slots: []uplink.SlotHeld{{Holder: k.holder, Provider: 1, Account: 7}}}
+	e.released[k] = now
+	e.slotReport(5, rep, now.Add(time.Second))
+	if e.ProviderTitles(1) != 0 {
+		t.Fatal("a slot that was just given back")
+	}
+	e.slotReport(5, rep, now.Add(releasedFor+time.Second))
+	if e.ProviderTitles(1) != 1 || e.slots[k].title.line != 1 {
+		t.Fatal("not counted")
+	}
+	delete(e.slots, k)
+	delete(e.released, k)
+	for _, s := range []uplink.SlotHeld{{Holder: titleHolder(1, "stranger"), Provider: 1}, {Holder: k.holder, Provider: 1, Account: 99}, {Holder: k.holder, Provider: 2}, {Holder: k.holder, Provider: 1, Account: 7, Idle: true}} {
+		rep.Slots = []uplink.SlotHeld{s}
+		e.slotReport(5, rep, now)
+		if len(e.slots) != 0 {
+			t.Fatalf("%+v", s)
+		}
+	}
+}
+
+// The viewer's idle film on another server makes room; one that is read
+// does not. A title keeps its account.
+func TestIdleTitleMakesRoom(t *testing.T) {
+	e, now := poolEngine(), time.Now()
+	e.pools[1].accounts = e.pools[1].accounts[1:] // one connection
+	a, b := slotKey{5, titleHolder(1, "a")}, slotKey{6, titleHolder(1, "b")}
+	take := func(k slotKey, line, num uint64) error {
+		_, _, _, err := e.tryTitle(k, 1, titleUse{line: line, ip: "192.0.2.1", num: num}, filmURL, now)
+		return err
+	}
+	if err := take(a, 1, 100_000_007); err != nil {
+		t.Fatal(err)
+	}
+	if err := take(b, 1, 100_000_007); !errors.Is(err, uplink.ErrSlotFull) {
+		t.Fatal("a title that is read lost its connection", err)
+	}
+	e.slotReport(5, uplink.Report{Protocol: 26, Slots: []uplink.SlotHeld{{Holder: a.holder, Provider: 1, Account: 7, Idle: true}}}, now)
+	if err := take(b, 2, 100_000_008); !errors.Is(err, uplink.ErrSlotFull) {
+		t.Fatal("another line took it", err)
+	}
+	if err := take(b, 1, 100_000_008); err != nil {
+		t.Fatal(err)
+	}
+	e = poolEngine()
+	e.lastAccount(a, 7, now)
+	if acct, _, _, err := e.tryTitle(a, 1, titleUse{line: 1, ip: "192.0.2.1"}, filmURL, now); err != nil || acct != 7 {
+		t.Fatal(acct, err)
+	}
+}
+
+// A second request for a title (HEAD, another range) shares its connection.
+func TestPanelTitleShared(t *testing.T) {
+	e := poolEngine()
+	open := func(session string) func() {
+		end, err := e.PanelTitle(context.Background(), 1, "192.0.2.1", session, 7, 1, &vodremote.Source{URL: filmURL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return end
+	}
+	get, head := open("get"), open("head")
+	if e.ProviderTitles(1) != 1 {
+		t.Fatal("two connections")
+	}
+	head()
+	e.slotTick(time.Now().Add(time.Hour))
+	if e.ProviderTitles(1) != 1 {
+		t.Fatal("the title is read without a connection")
+	}
+	get()
+}
+
+// Two films started before a report showed the first: the newer one stays.
+func TestQuickChangeOfTitles(t *testing.T) {
+	e, now := poolEngine(), time.Now()
+	l := e.live[5]
+	live := uplink.ReportSession{Session: "live", Line: 1, Channel: 9, IP: "192.0.2.1", Started: now}
+	first := titleSession("first", 1, 100_000_007, "192.0.2.1", now.Add(time.Second))
+	last := titleSession("last", 1, 100_000_008, "192.0.2.1", now.Add(2*time.Second))
+	l.rep.Sessions = []uplink.ReportSession{last, live, first}
+	d := e.reconnections(now, map[uint64]int{1: 1})[5]
+	if len(d) != 2 || !d["live"] || !d["first"] {
+		t.Fatal(d)
+	}
+	if d = e.reconnections(now, map[uint64]int{1: 2})[5]; len(d) != 1 || !d["live"] {
+		t.Fatal(d)
+	}
+	other := last
+	other.Session, other.IP = "other", "192.0.2.2" // another device: not this rule's
+	l.rep.Sessions = []uplink.ReportSession{first, other}
+	if d := e.reconnections(now, map[uint64]int{1: 1}); len(d) != 0 {
+		t.Fatal(d)
+	}
+	second := live
+	second.Session, second.Channel, second.Started = "live2", 10, now.Add(time.Second)
+	l.rep.Sessions = []uplink.ReportSession{live, second} // two channels: as before
+	if d := e.reconnections(now, map[uint64]int{1: 1}); len(d) != 0 {
+		t.Fatal(d)
 	}
 }

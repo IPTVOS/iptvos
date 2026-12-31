@@ -30,6 +30,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -251,6 +252,7 @@ type Engine struct {
 	pools     map[int64]*provPool
 	elsewhere map[int64]int
 	slots     map[slotKey]*poolSlot
+	titleAcct map[slotKey]lastAcct  // the account a title was read with last (pooltitles.go)
 	released  map[slotKey]time.Time // slots given back lately (a report built before must not bring them back)
 	slotAcct  map[string]int64
 	chanSrc   map[string][]uplink.Source
@@ -1192,6 +1194,7 @@ func (e *Engine) reconcile(now time.Time) {
 	}
 	var open []access.OpenSession
 	maxConn := map[uint64]int{}
+	titles := map[screen]bool{}
 	stale := map[uint64]time.Time{} // lines that lost their access while the panel was away
 	for id, l := range e.live {
 		if !l.connected || now.Sub(l.repAt) > reportFresh {
@@ -1209,8 +1212,14 @@ func (e *Engine) reconcile(now time.Time) {
 			if !ok || info.maxConn <= 0 {
 				continue // no limit: nothing to close
 			}
-			if until, closing := e.closing[s.Session]; closing && now.Before(until) {
+			if until, closing := e.closing[s.Session]; closing && now.Before(until) || e.ended(s.Session, now) {
 				continue
+			}
+			if isTitle(s.Channel) { // one connection however often its player opened it
+				if titles[screenOf(s)] {
+					continue
+				}
+				titles[screenOf(s)] = true
 			}
 			maxConn[s.Line] = info.maxConn
 			open = append(open, access.OpenSession{Session: s.Session, LB: id, Line: s.Line, Started: s.Started})
@@ -1336,7 +1345,8 @@ func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint
 	addr = addr.Unmap()
 	ln := uint64(lineID)
 	e.pruneTokens(now)
-	if e.overLimit(ln, addr, ch, maxConn, now) {
+	limited, old := e.overLimit(ln, addr, ch, maxConn, now)
+	if limited {
 		return 0, "", true, nil
 	}
 	if e.providerFull(ln, addr, ch, now) { // a Direct Stream viewer is a provider connection (providers.go)
@@ -1384,6 +1394,7 @@ func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint
 		return 0, "", false, ErrNoServer
 	}
 	lb := uint32(lbNum(pick))
+	e.replaceSessions(old, now)
 	return lb, e.sign(ln, ch, lb, addr, now, archive...), false, nil
 }
 
@@ -1428,30 +1439,125 @@ func (e *Engine) sign(ln uint64, ch int64, lb uint32, addr netip.Addr, now time.
 	return tok
 }
 
+// screen is a use of a line's connection: a session, and for a movie or an
+// episode all sessions of the title from one address (some players open a
+// title anew for every range they read).
+type screen struct {
+	line, ch uint64
+	ip, sid  string
+}
+
+func isTitle(ch uint64) bool { return ch&uplink.VODChannel(0) != 0 }
+
+func screenOf(s uplink.ReportSession) screen {
+	if isTitle(s.Channel) {
+		return screen{s.Line, s.Channel, s.IP, ""}
+	}
+	return screen{s.Line, s.Channel, s.IP, s.Session}
+}
+
+// ended: Main closed the session; its server's next report leaves it out
+// (e.mu held).
+func (e *Engine) ended(sid string, now time.Time) bool {
+	return now.Before(e.kicked[sid])
+}
+
+type sessionRef struct {
+	lb  uint32
+	sid string
+}
+
 // overLimit: line ln has maxConn connections other than this one (channel
 // ch from addr), counting the servers' sessions and the tokens on their
 // way (e.mu held; e.tokens already pruned).
-func (e *Engine) overLimit(ln uint64, addr netip.Addr, ch int64, maxConn int, now time.Time) bool {
+//
+// A viewer who goes from a title to the next one, or between titles and
+// channels, stays one viewer: the session of what the address played before
+// is in the reports for a while after its last request. When it is in the
+// way the new one takes its place; old names the sessions to end then
+// (replaceSessions).
+func (e *Engine) overLimit(ln uint64, addr netip.Addr, ch int64, maxConn int, now time.Time) (limited bool, old []sessionRef) {
 	if maxConn <= 0 {
-		return false
+		return false, nil
 	}
-	n := 0
-	for _, l := range e.live {
+	type before struct {
+		at   time.Time
+		refs []sessionRef
+	}
+	self := addr.String()
+	others := map[screen]bool{}
+	mine := map[screen]*before{}
+	for id, l := range e.live {
 		if !l.connected || now.Sub(l.repAt) > reportFresh {
 			continue
 		}
 		for _, s := range l.rep.Sessions {
-			if s.Line == ln && !(s.IP == addr.String() && s.Channel == uint64(ch)) {
-				n++
+			if s.Line != ln || (s.IP == self && s.Channel == uint64(ch)) || e.ended(s.Session, now) {
+				continue
 			}
+			k := screenOf(s)
+			if s.IP != self || (!isTitle(s.Channel) && !isTitle(uint64(ch))) {
+				others[k] = true
+				continue
+			}
+			b := mine[k]
+			if b == nil {
+				b = &before{}
+				mine[k] = b
+			}
+			if s.Started.After(b.at) {
+				b.at = s.Started
+			}
+			b.refs = append(b.refs, sessionRef{id, s.Session})
 		}
 	}
+	n := len(others)
 	for _, t := range e.tokens {
-		if t.line == ln && !(t.ip == addr && t.ch == uint64(ch)) && e.pending(t) {
+		if t.line != ln || (t.ip == addr && (t.ch == uint64(ch) || isTitle(t.ch) || isTitle(uint64(ch)))) || !e.pending(t) {
+			continue
+		}
+		if k := (screen{t.line, t.ch, t.ip.String(), ""}); !isTitle(t.ch) || !others[k] {
+			others[k] = isTitle(t.ch)
 			n++
 		}
 	}
-	return n >= maxConn
+	if n >= maxConn {
+		return true, nil
+	}
+	list := make([]*before, 0, len(mine))
+	for _, b := range mine {
+		list = append(list, b)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].at.Before(list[j].at) })
+	for len(list) > 0 && n+len(list) >= maxConn { // the oldest first
+		old = append(old, list[0].refs...)
+		list = list[1:]
+	}
+	return false, old
+}
+
+// replaceSessions ends the sessions a viewer's new one takes the place of
+// (e.mu held).
+func (e *Engine) replaceSessions(old []sessionRef, now time.Time) {
+	if len(old) == 0 {
+		return
+	}
+	if e.kicked == nil {
+		e.kicked = map[string]time.Time{}
+	}
+	byLB := map[uint32][]uplink.SessionClose{}
+	for _, r := range old {
+		e.kicked[r.sid] = now.Add(kickHold)
+		byLB[r.lb] = append(byLB[r.lb], uplink.SessionClose{Session: r.sid, At: now})
+	}
+	if e.hub == nil {
+		return
+	}
+	for id, list := range byLB {
+		if !e.hub.Send(id, uplink.Message{Type: uplink.MsgClose, Close: list}) {
+			e.log.Warn("closes not sent", "lb", id, "sessions", len(list))
+		}
+	}
 }
 
 func lbNum(s string) uint64 {

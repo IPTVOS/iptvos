@@ -230,9 +230,11 @@ func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 	} else { // a server that no longer records (or carries) the channel: its archive only
 		addr = addr.Unmap()
 		e.pruneTokens(now)
-		if e.overLimit(uint64(lineID), addr, ch, maxConn, now) {
+		limited, old := e.overLimit(uint64(lineID), addr, ch, maxConn, now)
+		if limited {
 			return "", true, nil
 		}
+		e.replaceSessions(old, now)
 		lb, tok = only, e.sign(uint64(lineID), ch, only, addr, now, true)
 	}
 	ext := ".ts"

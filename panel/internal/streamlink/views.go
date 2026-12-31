@@ -146,9 +146,17 @@ func (e *Engine) Kick(server uint32, session string) error {
 // VOD): what the line uses of its connections.
 func (e *Engine) LineConnections() map[int64]int {
 	out := map[int64]int{}
-	for _, s := range e.Sessions() {
+	titles := map[screen]bool{}
+	for _, s := range e.sessions(time.Now()) {
 		if s.Preview {
 			continue
+		}
+		if s.vod != 0 { // one connection however often its player opened it
+			k := screen{uint64(s.Line), s.vod, s.IP, ""}
+			if titles[k] {
+				continue
+			}
+			titles[k] = true
 		}
 		out[s.Line]++
 	}

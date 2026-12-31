@@ -415,6 +415,13 @@ func (e *Engine) slotReport(lb uint32, rep uplink.Report, now time.Time) {
 		k := slotKey{lb, s.Holder}
 		if held := e.slots[k]; held != nil && held.prov == s.Provider && held.acct == s.Account && (held.title != nil || e.live[lb].carry[held.ch]) {
 			seen[s.Holder] = true
+			if held.title != nil {
+				held.title.idle = s.Idle
+			}
+		} else if held == nil && strings.HasPrefix(s.Holder, titleChannel+"/") {
+			if e.adoptTitle(l, k, s, now) {
+				seen[s.Holder] = true
+			}
 		} else if held == nil && e.hub != nil {
 			// On the first upgrade no checkpoint exists. Ask assigned shared
 			// channels to reopen through Main instead of adopting an unknown slot.

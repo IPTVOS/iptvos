@@ -50,6 +50,38 @@ func (s sealer) open(id, link string) (string, error) {
 	return string(u), nil
 }
 
+// The links of an HLS title carry the login of the provider account it was
+// opened with. They are sealed without it: a title that goes on with another
+// account reads its segments with that one.
+const loginMark = "/\x01login\x01/"
+
+// loginPath is "/user/pass/" of an Xtream address (…/user/pass/7.m3u8).
+func loginPath(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	p := strings.Split(u.EscapedPath(), "/")
+	if len(p) < 4 || p[len(p)-3] == "" || p[len(p)-2] == "" {
+		return ""
+	}
+	return "/" + p[len(p)-3] + "/" + p[len(p)-2] + "/"
+}
+
+func withoutLogin(link, source string) string {
+	if l := loginPath(source); l != "" {
+		return strings.Replace(link, l, loginMark, 1)
+	}
+	return link
+}
+
+func withLogin(link, source string) string {
+	if !strings.Contains(link, loginMark) {
+		return link
+	}
+	return strings.Replace(link, loginMark, loginPath(source), 1)
+}
+
 var uriAttr = regexp.MustCompile(`URI="([^"]*)"`)
 
 // playlist sends an HLS playlist with every address in it replaced by a link
@@ -99,7 +131,7 @@ func (rl *Relay) rewrite(body string, base *url.URL, q Request) (string, error) 
 		if _, ok := byExt[ext]; !ok && ext != ".m3u8" {
 			ext = ".ts" // players look at the name
 		}
-		return q.Link(rl.seal.seal(q.ID, u.String()), ext)
+		return q.Link(rl.seal.seal(q.ID, withoutLogin(u.String(), q.Source.URL)), ext)
 	}
 	var sb strings.Builder
 	for line := range strings.SplitSeq(body, "\n") {

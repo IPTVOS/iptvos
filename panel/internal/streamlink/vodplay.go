@@ -56,7 +56,8 @@ func (e *Engine) VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.pruneTokens(now)
-	if maxConn > 0 && (others >= maxConn || e.overLimit(ln, addr, int64(ch), maxConn-others, now)) {
+	limited, old := e.overLimit(ln, addr, int64(ch), maxConn-others, now)
+	if maxConn > 0 && (others >= maxConn || limited) {
 		return "", true, true, nil
 	}
 	country := e.viewerOf(lineID, addr, false).country
@@ -102,6 +103,7 @@ func (e *Engine) VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 	if !ok {
 		return "", false, true, ErrNoServer
 	}
+	e.replaceSessions(old, now)
 	return base + "/vod/" + strconv.FormatUint(num, 10) + file + "?t=" + url.QueryEscape(tok), false, true, nil
 }
 

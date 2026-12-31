@@ -50,6 +50,9 @@ func (s *Sessions) Restore(list []Session) {
 		}
 		cp := ss
 		cp.IP = cp.IP.Unmap()
+		if cp.Issued.IsZero() { // from an agent before 2.0.4: its token may be this old (Touch moves Started)
+			cp.Issued = cp.Started.Add(-TokenTTL - ClockSkew)
+		}
 		s.byID[cp.ID] = &cp
 	}
 }

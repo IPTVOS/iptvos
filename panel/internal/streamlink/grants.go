@@ -3,6 +3,7 @@ package streamlink
 import (
 	"github.com/IPTVOS/iptvos/internal/engine/access"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"slices"
 	"sort"
 	"time"
 )
@@ -69,6 +70,16 @@ func (e *Engine) reconnections(now time.Time, limits map[uint64]int) map[uint32]
 		sid string
 		at  time.Time
 	}
+	type at struct {
+		line uint64
+		ip   string
+	}
+	type playing struct {
+		screen
+		since time.Time
+		refs  []sessionRef
+	}
+	viewers := map[at][]*playing{}
 	groups := map[key][]endpoint{}
 	count := map[uint64]int{}
 	for id, l := range e.live {
@@ -76,12 +87,27 @@ func (e *Engine) reconnections(now time.Time, limits map[uint64]int) map[uint32]
 			continue
 		}
 		for _, s := range l.rep.Sessions {
-			if now.Before(e.closing[s.Session]) || limits[s.Line] <= 0 {
+			if now.Before(e.closing[s.Session]) || e.ended(s.Session, now) || limits[s.Line] <= 0 {
+				continue
+			}
+			w := at{s.Line, s.IP}
+			sc := screenOf(s)
+			i := slices.IndexFunc(viewers[w], func(p *playing) bool { return p.screen == sc })
+			if i < 0 {
+				i = len(viewers[w])
+				viewers[w] = append(viewers[w], &playing{screen: sc})
+				count[s.Line]++
+			}
+			p := viewers[w][i]
+			p.refs = append(p.refs, sessionRef{id, s.Session})
+			if s.Started.After(p.since) {
+				p.since = s.Started
+			}
+			if isTitle(s.Channel) { // its sessions are one connection: none is in the other's way
 				continue
 			}
 			k := key{s.Line, s.Channel, s.IP}
 			groups[k] = append(groups[k], endpoint{id, s.Session, s.Started})
-			count[s.Line]++
 		}
 	}
 	drop := map[uint32]map[string]bool{}
@@ -104,6 +130,28 @@ func (e *Engine) reconnections(now time.Time, limits map[uint64]int) map[uint32]
 			}
 			drop[old.lb][old.sid] = true
 			count[k.line]--
+		}
+	}
+	// A viewer who went from one title to the next, or between titles and
+	// channels, before a report showed the first: what was started last stays.
+	for w, list := range viewers {
+		list = slices.DeleteFunc(list, func(p *playing) bool { return len(p.refs) == 1 && drop[p.refs[0].lb][p.refs[0].sid] })
+		sort.Slice(list, func(i, j int) bool { return list[i].since.Before(list[j].since) })
+		for i, p := range list {
+			newer := list[i+1:]
+			if count[w.line] <= limits[w.line] || len(newer) == 0 {
+				break
+			}
+			if !isTitle(p.ch) && !slices.ContainsFunc(newer, func(n *playing) bool { return isTitle(n.ch) }) {
+				continue
+			}
+			for _, r := range p.refs {
+				if drop[r.lb] == nil {
+					drop[r.lb] = map[string]bool{}
+				}
+				drop[r.lb][r.sid] = true
+			}
+			count[w.line]--
 		}
 	}
 	return drop

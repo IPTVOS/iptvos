@@ -762,6 +762,13 @@ it (`vod_files.server_ids`):
   the slot comes with the answer to `vod-source` (holder `vod/<provider>/<session>`), is in the server's report, and goes
   back 10 seconds after the last request. A viewer's new session of the same title takes the place of the old one. No
   free connection: 503, as for a channel.
+- A viewer (a line at an address) who goes to the next title, or between titles and channels, stays one connection: when
+  the line has no connection left, the session of what the address played before ends (`overLimit`, `reconnections`).
+  All sessions of one title from one address count as one connection, of the line and of the provider.
+- A slot nobody reads is reported as idle: Main gives it to the viewer's next title. A slot Main lost sight of (the server
+  was away) counts again when its session is known (`adoptTitle`). A title keeps its account, and the sealed links of an
+  HLS title carry no login: they are opened with the account the title has now.
+- A source that sends nothing for 30 s is asked for the rest; one with another ETag by then ends the answer.
 
 A session of a file that had no request for a minute (the film is paused) is no connection of the line any more, but the
 server takes it up again for 4 hours (`access.ParkFor`) when the player goes on; Main then counts the line again.
