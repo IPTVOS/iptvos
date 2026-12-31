@@ -5,13 +5,14 @@ import { Bell, Clapperboard, Cloud, Inbox, Mail, Save, Settings2, ShieldCheck, T
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
+import { fmtRelative } from '../lib/format';
 import { useSetTMDB, useTMDBStatus } from '../lib/queries';
 import type { SettingsValues } from '../lib/types';
 import { NumberField } from './NumberField';
 import { Badge, Button, Card, CardBody, CardGrid, CardHeader, PasswordInput, Skeleton, buttonClass, useConfirm, useToast, type Accent } from '../components/ui';
 
 type Key = 'mail' | 'ticket_mailbox' | 'tmdb' | 'cloudflare' | 'proxycheck' | '11pay' | 'notify';
-interface Integration { key: Key; state: 'ok' | 'off' | 'error'; count?: number; detail?: string; error?: string }
+interface Integration { key: Key; state: 'ok' | 'off' | 'error'; count?: number; detail?: string; error?: string; problem?: string; error_at?: string; ok_at?: string }
 
 // Where each service is set up: a tab of this page (go) or another page (to).
 const META: Record<Key, { icon: ReactNode; accent: Accent; tab?: string; to?: string }> = {
@@ -32,6 +33,27 @@ function StateBadge({ s }: { s: Integration['state'] }) {
   if (s === 'ok') return <Badge tone="success" dot>{t('admin.configured')}</Badge>;
   if (s === 'error') return <Badge tone="danger" dot>{t('admin.int_error')}</Badge>;
   return <Badge>{t('admin.not_configured')}</Badge>;
+}
+
+// what a service lacks, in plain words (the panel's keys, integrations.go)
+const PROBLEM: Record<string, string> = {
+  'cloudflare.ip': 'admin.int_cloudflare_ip', 'cloudflare.token': 'error.cloudflare_token', 'cloudflare.zones': 'error.cloudflare_zones',
+  'cloudflare.dns': 'error.cloudflare_dns', 'mail.connect': 'admin.int_mail_connect', 'mail.tls': 'admin.int_mail_tls',
+  'mail.login': 'admin.int_mail_login', 'mail.address': 'admin.int_mail_address', 'tmdb.key': 'error.tmdb_key_invalid', 'proxycheck.refused': 'admin.int_proxycheck_refused',
+};
+
+/** How the service was used last: when it worked, or when and why not. */
+function LastUse({ it }: { it: Integration }) {
+  const { t, lang } = useI18n();
+  if (it.state !== 'error') return it.ok_at && it.state === 'ok' ? <p className="text-xs text-muted">{t('admin.int_ok_at', { when: fmtRelative(it.ok_at, lang) })}</p> : null;
+  const plain = PROBLEM[`${it.key}.${it.problem ?? ''}`] ?? (it.error ? undefined : 'admin.int_failed'); // error: only the owner gets it
+  return (
+    <div className="space-y-1 text-xs">
+      {plain && <p className="text-danger">{t(plain)}</p>}
+      {it.error && <p className={plain ? 'line-clamp-3 break-words font-mono text-muted' : 'line-clamp-3 break-words text-danger'} title={it.error}>{it.error}</p>}
+      {it.error_at && <p className="text-muted">{t('admin.int_error_at', { when: fmtRelative(it.error_at, lang) })}{it.ok_at ? ` · ${t('admin.int_ok_at', { when: fmtRelative(it.ok_at, lang) })}` : ''}</p>}
+    </div>
+  );
 }
 
 /** Settings › Integrations: every external service at a glance, with a way to where it is set up. */
@@ -61,7 +83,7 @@ export function IntegrationsSettings({ go, ...page }: { go: (tab: string) => voi
                     {it.detail && <span className="truncate font-mono text-xs">{it.detail === 'active' ? t('admin.int_proxycheck_active') : it.detail}</span>}
                   </div>
                 )}
-                {it.error && <p className="line-clamp-3 break-words text-xs text-danger">{it.error}</p>}
+                <LastUse it={it} />
                 <div className="flex justify-end">
                   {m.tab
                     ? <Button size="sm" onClick={() => go(m.tab!)}>{label}</Button>
@@ -98,8 +120,9 @@ function TMDBCard({ it, page }: { it: Integration; page: PageValues }) {
   };
   return (
     <Card>
-      <CardHeader icon={<Clapperboard />} accent="violet" title={t('admin.int_tmdb')} description={t('admin.tmdb_sub')} actions={<StateBadge s={configured ? 'ok' : 'off'} />} />
+      <CardHeader icon={<Clapperboard />} accent="violet" title={t('admin.int_tmdb')} description={t('admin.tmdb_sub')} actions={<StateBadge s={!configured ? 'off' : it.state === 'error' ? 'error' : 'ok'} />} />
       <CardBody className="space-y-3">
+        {configured && <LastUse it={it} />}
         {configured && <p className="text-[13px] text-muted">{t('admin.tmdb_stored')}</p>}
         {canWrite && <>
           <PasswordInput value={key} onChange={setKey} autoComplete="off" placeholder={configured ? '••••••' : t('admin.tmdb_key')} showLabel={t('admin.show')} hideLabel={t('admin.hide')} />

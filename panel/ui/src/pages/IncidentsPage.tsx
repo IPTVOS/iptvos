@@ -7,6 +7,7 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { fmtRelative } from '../lib/format';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, DataTable, EmptyState, PageHeader, StatCard, Tabs, Textarea, useToast, type Column } from '../components/ui';
+import { ProblemList, useProblems } from './EngineDashboard';
 import { NotifyHint } from './NotifyHint';
 import { RestreamSuspects, useRestreamCount } from './RestreamPage';
 import { MaintenancePanel } from './MaintenancePanel';
@@ -64,6 +65,9 @@ export function IncidentsPage() {
   const q = useQuery({ queryKey: ['ops-incidents', which], refetchInterval: 30_000, enabled: ops,
     queryFn: () => api<List>('GET', `/api/admin/ops-incidents${which === 'resolved' ? '?state=resolved' : ''}`) });
   const s = q.data?.stats;
+  // the same list as the dashboard: a problem that has not opened an incident yet is named here too
+  const { problems, known } = useProblems(ops && tab === 'open');
+  const unlisted = tab === 'open' && q.data?.incidents.length === 0 ? problems : [];
   const cols: Column<Incident>[] = [
     { key: 'level', header: t('admin.oi_state'), cell: (i) => <LevelBadge i={i} /> },
     // takes the room that is left; a long title is shortened (whole on hover and on the incident's page)
@@ -89,10 +93,14 @@ export function IncidentsPage() {
       </div>}
       {tabs.length > 1 && <Tabs<Tab> value={tab} onChange={setTab} items={tabs} className="mb-5" />}
       {tab === 'restream' ? <RestreamSuspects /> : tab === 'maintenance' ? <MaintenancePanel /> : (
+        <div className="space-y-5">
+        {unlisted.length > 0 && <ProblemList problems={unlisted} />}
         <Card>
           <DataTable rows={q.data?.incidents} loading={q.isLoading} columns={cols} rowKey={(i) => i.id} onRowClick={(i) => nav(`/incidents/${i.id}`)}
-            empty={<EmptyState icon={<CheckCircle2 />} title={tab === 'open' ? t('admin.oi_none_open') : t('admin.oi_none')} />} />
+            empty={<EmptyState icon={<CheckCircle2 />} title={tab !== 'open' ? t('admin.oi_none') : known && unlisted.length === 0 ? t('admin.oi_none_open') : t('admin.oi_none_open_yet')}
+              description={unlisted.length > 0 ? t('admin.oi_none_open_problems') : undefined} />} />
         </Card>
+        </div>
       )}
     </>
   );

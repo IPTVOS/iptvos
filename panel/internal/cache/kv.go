@@ -144,6 +144,27 @@ func (c *Cache) HashIncr(ctx context.Context, key, field string, n int64, ttl ti
 	_, _ = pipe.Exec(ctx)
 }
 
+// HashSetNX sets a field that is not there yet (false: it is) and lets the
+// hash live for ttl from now.
+func (c *Cache) HashSetNX(ctx context.Context, key, field, val string, ttl time.Duration) (bool, error) {
+	pipe := c.rdb.TxPipeline()
+	set := pipe.HSetNX(ctx, key, field, val)
+	pipe.Expire(ctx, key, ttl)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return false, err
+	}
+	return set.Val(), nil
+}
+
+// HashGet returns ("", false, nil) when the field does not exist.
+func (c *Cache) HashGet(ctx context.Context, key, field string) (string, bool, error) {
+	v, err := c.rdb.HGet(ctx, key, field).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", false, nil
+	}
+	return v, err == nil, err
+}
+
 // HashGetAll returns the fields of a hash (empty when missing).
 func (c *Cache) HashGetAll(ctx context.Context, key string) map[string]string {
 	m, err := c.rdb.HGetAll(ctx, key).Result()

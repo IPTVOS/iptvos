@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router';
+import { Navigate, Route, RouterProvider, Routes, createBrowserRouter, useLocation, useRouteError, useSearchParams } from 'react-router';
 import { LoaderCircle } from 'lucide-react';
 import { useAuth } from './lib/auth';
 import { useI18n } from './lib/i18n';
@@ -127,111 +127,120 @@ function ResellerOnly({ children }: { children: ReactNode }) {
   return isReseller ? <>{children}</> : <Navigate to="/" replace />;
 }
 
+/** An error of a page goes on to CrashGuard, as without the router's own error page. */
+function RouteError(): never {
+  throw useRouteError();
+}
+
+// a data router, so a page can ask before it is left (useLeaveGuard)
+const router = createBrowserRouter([{ path: '*', element: <Pages />, errorElement: <RouteError /> }], { basename: PANEL.base || '/' });
+
 export function App() {
   const { ready } = useI18n();
   if (!ready) return <Spinner />;
+  return <RouterProvider router={router} />;
+}
 
+function Pages() {
   return (
-    <BrowserRouter basename={PANEL.base}>
-      <Routes>
-        <Route path="login" element={<PublicOnly><LoginPage /></PublicOnly>} />
-        <Route path="forgot" element={<PublicOnly><ForgotPage /></PublicOnly>} />
-        {/* Resellers register on the reseller panel; the owner is set up on the admin panel. */}
-        <Route path="register" element={PANEL.kind === 'reseller' ? <PublicOnly><RegisterPage /></PublicOnly> : <Navigate to="/login" replace />} />
-        <Route path="setup" element={PANEL.kind === 'admin' ? <PublicOnly><SetupPage /></PublicOnly> : <Navigate to="/login" replace />} />
-        {/* Reset links work whether or not someone is signed in on this browser. */}
-        <Route path="reset" element={<ResetPage />} />
-        <Route path="verify" element={<VerifyPage />} />
-        <Route element={<RequireAuth><AppShell /></RequireAuth>}>
-          <Route index element={<OverviewPage />} />
-          <Route path="lines" element={<LinesPage />} />
-          <Route path="lines/new" element={<LineEditPage />} />
-          <Route path="lines/:id/edit" element={<LineEditPage />} />
-          <Route path="users" element={<Navigate to="/lines" replace />} />
-          <Route path="channels" element={<StaffOnly><ChannelsPage key="live" kind="live" /></StaffOnly>} />
-          <Route path="vod-streams" element={<StaffOnly><ChannelsPage key="vod" kind="vod" /></StaffOnly>} />
-          <Route path="channels/:id" element={<StaffOnly><ChannelEditPage /></StaffOnly>} />
-          <Route path="categories" element={<StaffOnly><CategoriesPage /></StaffOnly>} />
-          <Route path="bouquets" element={<StaffOnly><BouquetsPage /></StaffOnly>} />
-          <Route path="packages" element={<StaffOnly><PackagesPage /></StaffOnly>} />
-          <Route path="packages/new" element={<StaffOnly><PackageEditPage /></StaffOnly>} />
-          <Route path="packages/:id" element={<StaffOnly><PackageEditPage /></StaffOnly>} />
-          <Route path="providers" element={<StaffOnly><ProvidersPage /></StaffOnly>} />
-          <Route path="providers/:id" element={<StaffOnly><ProviderPage /></StaffOnly>} />
-          <Route path="settings" element={<StaffOnly><SettingsPage /></StaffOnly>} />
-          {/* the IPTV OS store (K-229 / plan 22 WP4): the owner's; the page says so to anyone else */}
-          <Route path="store" element={<StaffOnly><StorePage /></StaffOnly>} />
-          <Route path="maintenance" element={<StaffOnly><MaintenancePage /></StaffOnly>} />
-          <Route path="backups" element={<StaffOnly><BackupsPage /></StaffOnly>} />
-          <Route path="move-main" element={<StaffOnly><MoveMainPage /></StaffOnly>} />
-          <Route path="whats-new" element={<StaffOnly><WhatsNewPage /></StaffOnly>} />
-          <Route path="order" element={<StaffOnly><OrderPage /></StaffOnly>} />
-          <Route path="tools" element={<StaffOnly><ToolsPage /></StaffOnly>} />
-          <Route path="reseller-reports" element={<ResellerReportsPage />} />
-          <Route path="epg" element={<StaffOnly><EPGPage /></StaffOnly>} />
-          <Route path="vod" element={<StaffOnly><VodOsPage /></StaffOnly>} />
-          <Route path="vod/preview" element={<StaffOnly><PlayerPreview /></StaffOnly>} />
-          <Route path="movies" element={<StaffOnly><TitlesPage key="movie" kind="movie" /></StaffOnly>} />
-          <Route path="series" element={<StaffOnly><TitlesPage key="series" kind="series" /></StaffOnly>} />
-          <Route path="movies/:id" element={<StaffOnly><TitlePage key="movie" kind="movie" /></StaffOnly>} />
-          <Route path="series/:id" element={<StaffOnly><TitlePage key="series" kind="series" /></StaffOnly>} />
-          <Route path="movies/:lib/:tmdb" element={<StaffOnly><TitleByTMDB key="movie" kind="movie" /></StaffOnly>} />
-          <Route path="series/:lib/:tmdb" element={<StaffOnly><TitleByTMDB key="series" kind="series" /></StaffOnly>} />
-          <Route path="vod/:id" element={<StaffOnly><TitlePage /></StaffOnly>} />
-          <Route path="libraries" element={<StaffOnly><LibrariesPage /></StaffOnly>} />
-          <Route path="playout" element={<StaffOnly><PlayoutPage /></StaffOnly>} />
-          <Route path="playout/:id" element={<StaffOnly><PlayoutEditPage /></StaffOnly>} />
-          <Route path="audit" element={<StaffOnly><AuditPage /></StaffOnly>} />
-          <Route path="requests" element={<RequestsPage />} />
-          <Route path="tickets" element={<TicketsPage />} />
-          <Route path="tickets/new" element={<NewTicketPage />} />
-          <Route path="tickets/:id" element={<TicketDetailPage />} />
-          {/* the team's orders moved to /orders (#179); a reseller still buys its credits here */}
-          <Route path="billing" element={<BillingRoute />} />
-          <Route path="orders" element={<OrdersPage />} />
-          <Route path="shop-settings" element={<ToShop />} />
-          <Route path="storefronts" element={<ShopOrStorefronts />} />
-          <Route path="storefronts/new" element={<StorefrontWizard />} />
-          <Route path="storefronts/:id" element={<Suspense fallback={<Spinner />}><StorefrontEditorPage /></Suspense>} />
-          <Route path="shop-stats" element={<StaffOnly><Suspense fallback={<Spinner />}><ShopStatsPage /></Suspense></StaffOnly>} />
-          <Route path="billing/sell" element={<ResellerOnly><SellCreditsPage /></ResellerOnly>} />
-          <Route path="customers" element={<StaffOnly><CustomersPage /></StaffOnly>} />
-          <Route path="newsletter" element={<StaffOnly><NewsletterPage /></StaffOnly>} />
-          <Route path="newsletter/new" element={<StaffOnly><NewsletterEditorPage /></StaffOnly>} />
-          <Route path="newsletter/:id" element={<StaffOnly><NewsletterEditorPage /></StaffOnly>} />
-          <Route path="mass-edit" element={<StaffOnly><MassEditPage /></StaffOnly>} />
-          <Route path="import" element={<StaffOnly><ImportPage /></StaffOnly>} />
-          <Route path="migrate" element={<StaffOnly><XuiImportPage /></StaffOnly>} />
-          <Route path="import/xui" element={<Navigate to="/migrate" replace />} />
-          <Route path="reports" element={<ReportsPage />} />
-          {/* one Servers page (#65): Main and the load balancers; /servers/1x was the 1.x page (#61) */}
-          <Route path="servers" element={<StaffOnly><EngineServersPage /></StaffOnly>} />
-          <Route path="servers/1x" element={<Navigate to="/servers" replace />} />
-          <Route path="servers/:id" element={<StaffOnly><EngineServerPage /></StaffOnly>} />
-          <Route path="stream-servers" element={<Navigate to="/servers" replace />} />
-          <Route path="incidents" element={<StaffOnly><IncidentsPage /></StaffOnly>} />
-          <Route path="incidents/:id" element={<StaffOnly><IncidentPage /></StaffOnly>} />
-          <Route path="connections" element={<ConnectionsPage />} />
-          <Route path="restream" element={<Navigate to="/incidents?tab=restream" replace />} />
-          <Route path="statistics" element={<StaffOnly><Suspense fallback={<Spinner />}><StatisticsPage /></Suspense></StaffOnly>} />
-          <Route path="system" element={<Navigate to="/servers" replace />} />
-          <Route path="account" element={<AccountPage />} />
-          <Route path="api-docs" element={<ApiDocsPage />} />
-          <Route path="whmcs" element={<WhmcsPage />} />
-          <Route path="accounts" element={<AccountsGuard><AccountsHome /></AccountsGuard>} />
-          <Route path="accounts/new" element={<AccountsGuard><AccountNewPage key="accounts" scope="resellers" /></AccountsGuard>} />
-          <Route path="accounts/:id" element={<AccountsGuard><AccountRightsPage /></AccountsGuard>} />
-          <Route path="team" element={<StaffOnly><AccountsPage key="team" scope="team" /></StaffOnly>} />
-          <Route path="team/new" element={<StaffOnly><AccountNewPage key="team" scope="team" /></StaffOnly>} />
-          <Route path="resellers" element={<StaffOnly><AccountsPage key="resellers" scope="resellers" /></StaffOnly>} />
-          <Route path="resellers/new" element={<StaffOnly><AccountNewPage key="resellers" scope="resellers" /></StaffOnly>} />
-          <Route path="resellers/:id" element={<StaffOnly><AccountRightsPage /></StaffOnly>} />
-          <Route path="admins" element={<Navigate to="/team" replace />} />
-          {/* the paid modules' pages (lib/modules.tsx; none in the open build) */}
-          {panelModules.flatMap((m) => m.routes.map((r) => <Route key={`${m.key}:${r.path}`} path={r.path} element={r.accounts ? r.element : <StaffOnly>{r.element}</StaffOnly>} />))}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+    <Routes>
+      <Route path="login" element={<PublicOnly><LoginPage /></PublicOnly>} />
+      <Route path="forgot" element={<PublicOnly><ForgotPage /></PublicOnly>} />
+      {/* Resellers register on the reseller panel; the owner is set up on the admin panel. */}
+      <Route path="register" element={PANEL.kind === 'reseller' ? <PublicOnly><RegisterPage /></PublicOnly> : <Navigate to="/login" replace />} />
+      <Route path="setup" element={PANEL.kind === 'admin' ? <PublicOnly><SetupPage /></PublicOnly> : <Navigate to="/login" replace />} />
+      {/* Reset links work whether or not someone is signed in on this browser. */}
+      <Route path="reset" element={<ResetPage />} />
+      <Route path="verify" element={<VerifyPage />} />
+      <Route element={<RequireAuth><AppShell /></RequireAuth>}>
+        <Route index element={<OverviewPage />} />
+        <Route path="lines" element={<LinesPage />} />
+        <Route path="lines/new" element={<LineEditPage />} />
+        <Route path="lines/:id/edit" element={<LineEditPage />} />
+        <Route path="users" element={<Navigate to="/lines" replace />} />
+        <Route path="channels" element={<StaffOnly><ChannelsPage key="live" kind="live" /></StaffOnly>} />
+        <Route path="vod-streams" element={<StaffOnly><ChannelsPage key="vod" kind="vod" /></StaffOnly>} />
+        <Route path="channels/:id" element={<StaffOnly><ChannelEditPage /></StaffOnly>} />
+        <Route path="categories" element={<StaffOnly><CategoriesPage /></StaffOnly>} />
+        <Route path="bouquets" element={<StaffOnly><BouquetsPage /></StaffOnly>} />
+        <Route path="packages" element={<StaffOnly><PackagesPage /></StaffOnly>} />
+        <Route path="packages/new" element={<StaffOnly><PackageEditPage /></StaffOnly>} />
+        <Route path="packages/:id" element={<StaffOnly><PackageEditPage /></StaffOnly>} />
+        <Route path="providers" element={<StaffOnly><ProvidersPage /></StaffOnly>} />
+        <Route path="providers/:id" element={<StaffOnly><ProviderPage /></StaffOnly>} />
+        <Route path="settings" element={<StaffOnly><SettingsPage /></StaffOnly>} />
+        {/* the IPTV OS store (K-229 / plan 22 WP4): the owner's; the page says so to anyone else */}
+        <Route path="store" element={<StaffOnly><StorePage /></StaffOnly>} />
+        <Route path="maintenance" element={<StaffOnly><MaintenancePage /></StaffOnly>} />
+        <Route path="backups" element={<StaffOnly><BackupsPage /></StaffOnly>} />
+        <Route path="move-main" element={<StaffOnly><MoveMainPage /></StaffOnly>} />
+        <Route path="whats-new" element={<StaffOnly><WhatsNewPage /></StaffOnly>} />
+        <Route path="order" element={<StaffOnly><OrderPage /></StaffOnly>} />
+        <Route path="tools" element={<StaffOnly><ToolsPage /></StaffOnly>} />
+        <Route path="reseller-reports" element={<ResellerReportsPage />} />
+        <Route path="epg" element={<StaffOnly><EPGPage /></StaffOnly>} />
+        <Route path="vod" element={<StaffOnly><VodOsPage /></StaffOnly>} />
+        <Route path="vod/preview" element={<StaffOnly><PlayerPreview /></StaffOnly>} />
+        <Route path="movies" element={<StaffOnly><TitlesPage key="movie" kind="movie" /></StaffOnly>} />
+        <Route path="series" element={<StaffOnly><TitlesPage key="series" kind="series" /></StaffOnly>} />
+        <Route path="movies/:id" element={<StaffOnly><TitlePage key="movie" kind="movie" /></StaffOnly>} />
+        <Route path="series/:id" element={<StaffOnly><TitlePage key="series" kind="series" /></StaffOnly>} />
+        <Route path="movies/:lib/:tmdb" element={<StaffOnly><TitleByTMDB key="movie" kind="movie" /></StaffOnly>} />
+        <Route path="series/:lib/:tmdb" element={<StaffOnly><TitleByTMDB key="series" kind="series" /></StaffOnly>} />
+        <Route path="vod/:id" element={<StaffOnly><TitlePage /></StaffOnly>} />
+        <Route path="libraries" element={<StaffOnly><LibrariesPage /></StaffOnly>} />
+        <Route path="playout" element={<StaffOnly><PlayoutPage /></StaffOnly>} />
+        <Route path="playout/:id" element={<StaffOnly><PlayoutEditPage /></StaffOnly>} />
+        <Route path="audit" element={<StaffOnly><AuditPage /></StaffOnly>} />
+        <Route path="requests" element={<RequestsPage />} />
+        <Route path="tickets" element={<TicketsPage />} />
+        <Route path="tickets/new" element={<NewTicketPage />} />
+        <Route path="tickets/:id" element={<TicketDetailPage />} />
+        {/* the team's orders moved to /orders (#179); a reseller still buys its credits here */}
+        <Route path="billing" element={<BillingRoute />} />
+        <Route path="orders" element={<OrdersPage />} />
+        <Route path="shop-settings" element={<ToShop />} />
+        <Route path="storefronts" element={<ShopOrStorefronts />} />
+        <Route path="storefronts/new" element={<StorefrontWizard />} />
+        <Route path="storefronts/:id" element={<Suspense fallback={<Spinner />}><StorefrontEditorPage /></Suspense>} />
+        <Route path="shop-stats" element={<StaffOnly><Suspense fallback={<Spinner />}><ShopStatsPage /></Suspense></StaffOnly>} />
+        <Route path="billing/sell" element={<ResellerOnly><SellCreditsPage /></ResellerOnly>} />
+        <Route path="customers" element={<StaffOnly><CustomersPage /></StaffOnly>} />
+        <Route path="newsletter" element={<StaffOnly><NewsletterPage /></StaffOnly>} />
+        <Route path="newsletter/new" element={<StaffOnly><NewsletterEditorPage /></StaffOnly>} />
+        <Route path="newsletter/:id" element={<StaffOnly><NewsletterEditorPage /></StaffOnly>} />
+        <Route path="mass-edit" element={<StaffOnly><MassEditPage /></StaffOnly>} />
+        <Route path="import" element={<StaffOnly><ImportPage /></StaffOnly>} />
+        <Route path="migrate" element={<StaffOnly><XuiImportPage /></StaffOnly>} />
+        <Route path="import/xui" element={<Navigate to="/migrate" replace />} />
+        <Route path="reports" element={<ReportsPage />} />
+        {/* one Servers page (#65): Main and the load balancers; /servers/1x was the 1.x page (#61) */}
+        <Route path="servers" element={<StaffOnly><EngineServersPage /></StaffOnly>} />
+        <Route path="servers/1x" element={<Navigate to="/servers" replace />} />
+        <Route path="servers/:id" element={<StaffOnly><EngineServerPage /></StaffOnly>} />
+        <Route path="stream-servers" element={<Navigate to="/servers" replace />} />
+        <Route path="incidents" element={<StaffOnly><IncidentsPage /></StaffOnly>} />
+        <Route path="incidents/:id" element={<StaffOnly><IncidentPage /></StaffOnly>} />
+        <Route path="connections" element={<ConnectionsPage />} />
+        <Route path="restream" element={<Navigate to="/incidents?tab=restream" replace />} />
+        <Route path="statistics" element={<StaffOnly><Suspense fallback={<Spinner />}><StatisticsPage /></Suspense></StaffOnly>} />
+        <Route path="system" element={<Navigate to="/servers" replace />} />
+        <Route path="account" element={<AccountPage />} />
+        <Route path="api-docs" element={<ApiDocsPage />} />
+        <Route path="whmcs" element={<WhmcsPage />} />
+        <Route path="accounts" element={<AccountsGuard><AccountsHome /></AccountsGuard>} />
+        <Route path="accounts/new" element={<AccountsGuard><AccountNewPage key="accounts" scope="resellers" /></AccountsGuard>} />
+        <Route path="accounts/:id" element={<AccountsGuard><AccountRightsPage /></AccountsGuard>} />
+        <Route path="team" element={<StaffOnly><AccountsPage key="team" scope="team" /></StaffOnly>} />
+        <Route path="team/new" element={<StaffOnly><AccountNewPage key="team" scope="team" /></StaffOnly>} />
+        <Route path="resellers" element={<StaffOnly><AccountsPage key="resellers" scope="resellers" /></StaffOnly>} />
+        <Route path="resellers/new" element={<StaffOnly><AccountNewPage key="resellers" scope="resellers" /></StaffOnly>} />
+        <Route path="resellers/:id" element={<StaffOnly><AccountRightsPage /></StaffOnly>} />
+        <Route path="admins" element={<Navigate to="/team" replace />} />
+        {/* the paid modules' pages (lib/modules.tsx; none in the open build) */}
+        {panelModules.flatMap((m) => m.routes.map((r) => <Route key={`${m.key}:${r.path}`} path={r.path} element={r.accounts ? r.element : <StaffOnly>{r.element}</StaffOnly>} />))}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
   );
 }

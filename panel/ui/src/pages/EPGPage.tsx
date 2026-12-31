@@ -7,7 +7,7 @@ import { useDeleteEPGSource, useEPGAutoMap, useEPGSources, useRefreshEPGSource, 
 import type { EPGMapResult, EPGSource } from '../lib/types';
 import { OffsetSelect } from './EPGPicker';
 import {
-  Alert, Badge, Button, Card, CardGrid, DataTable, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, StatCard, Switch,
+  Alert, Badge, Button, Card, DataTable, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, StatCard, Switch,
   FormModal, useDeleteAction, useToast, type Column,
 } from '../components/ui';
 import { useNewParam } from '../lib/useNewParam';
@@ -83,14 +83,14 @@ export function EPGPage() {
           <Button icon={<Link2 />} onClick={() => setDrawer('new')}>{t('admin.epg_add_own')}</Button>
         </>} />
 
-      <CardGrid cols={3} className="mb-5">
+      <div className="mb-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
         <StatCard label={t('admin.epg_with_guide')} loading={!stats}
           value={stats && <>{stats.with_guide.toLocaleString()} <span className="text-sm font-normal text-muted">/ {stats.live_channels.toLocaleString()}</span></>}>
           {stats && <Meter tone="progress" value={stats.with_guide} max={Math.max(1, stats.live_channels)} className="mt-2" />}
         </StatCard>
         <StatCard label={t('admin.epg_with_id')} loading={!stats} value={stats?.with_epg_id.toLocaleString()} sub={t('admin.epg_with_id_hint')} />
         <StatCard label={t('admin.epg_player_url')} value={<code className="block text-[13px] break-all">/xmltv.php?username=…&password=…</code>} sub={t('admin.epg_player_url_hint')} />
-      </CardGrid>
+      </div>
 
 
       <EPGShowcase sources={sources.data?.sources ?? []} canWrite={canWrite} />

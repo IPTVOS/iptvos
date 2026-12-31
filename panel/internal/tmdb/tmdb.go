@@ -31,7 +31,12 @@ type Client struct {
 	tokens chan struct{}
 	stop   chan struct{}
 	once   sync.Once
+	done   func(error)
 }
+
+// Watch learns how each request went (nil: TMDB answered, also with "not
+// found"). Set before the first request.
+func (c *Client) Watch(f func(error)) { c.done = f }
 
 // New returns a client limited to perSecond requests (TMDB allows ~50/s).
 func New(key string, perSecond int) *Client {
@@ -70,6 +75,18 @@ func redact(err error, key string) error {
 }
 
 func (c *Client) get(ctx context.Context, path string, q url.Values, v any) error {
+	err := c.ask(ctx, path, q, v)
+	if c.done != nil && ctx.Err() == nil {
+		if errors.Is(err, ErrNotFound) {
+			c.done(nil)
+		} else {
+			c.done(err)
+		}
+	}
+	return err
+}
+
+func (c *Client) ask(ctx context.Context, path string, q url.Values, v any) error {
 	if q == nil {
 		q = url.Values{}
 	}

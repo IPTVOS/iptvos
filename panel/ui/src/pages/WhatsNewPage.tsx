@@ -13,7 +13,7 @@ type Doc = 'changelog' | 'roadmap';
 export function WhatsNewPage() {
   const { t } = useI18n();
   const [tab, setTabState] = useState<Doc>(() => (location.hash === '#roadmap' ? 'roadmap' : 'changelog'));
-  const setTab = (d: Doc) => { setTabState(d); history.replaceState(null, '', `#${d}`); };
+  const setTab = (d: Doc) => { setTabState(d); history.replaceState(history.state, '', `#${d}`); };
   const q = useQuery({ queryKey: ['docs', tab], queryFn: () => api<{ version: string; text: string }>('GET', `/api/admin/docs/${tab}`), staleTime: 300_000 });
   // the files start with their own "# Changelog" / "# Roadmap" heading: the page has one already
   const text = (q.data?.text ?? '').replace(/^#\s+.*\n+/, '');

@@ -84,6 +84,10 @@ A bar sits at the bottom of the page. As soon as you change something it shows
 the saved state. If you changed something in another section and have not saved
 it yet, that section shows a dot in the menu. The bar saves all sections at once.
 
+Only the fields you changed are saved. What another admin saved meanwhile stays.
+When you leave the page with unsaved changes in the bar, the panel asks "Leave
+without saving?".
+
 Some cards have their own button and save at once, without the bar: **Access
 codes**, the TMDB key, everything in the **Domains** section, e-mail sending, the
 e-mail templates, the notification channels, the channel report, the stream
@@ -165,6 +169,12 @@ configured**) and a **Configure** button that takes you to where you set it up:
 | **11Pay payments (Beta)** | **Shop**, chapter [Shop, payments & newsletter](./shop-and-payments.md) |
 | **Notification channels** | **Notifications** (section 9) |
 
+For e-mail, TMDB, Cloudflare and proxycheck.io the card also says when the
+service worked last or, when the last use failed, the error and since when. For
+Cloudflare it names what the token lacks, for example the permission Zone › DNS ›
+Edit; for e-mail whether the server cannot be reached, does not encrypt, refuses
+the login or an address. Only the owner sees the error word for word.
+
 **TMDB** supplies posters and descriptions for movies and series. Enter the
 **TMDB API key (v3)** right on the card and click **Save**; the panel checks it
 with TMDB. If a key is already stored, the button reads **Replace key**;
@@ -182,8 +192,7 @@ button on **Library › Movies** and **Series** fetches it again by hand.
 
 ### 5.1 Domains
 
-"Your own domains and the ones of this installation – on the main server or a
-load balancer, each with its purpose."
+"Your own domains and the ones of this installation, each with its purpose."
 
 The table shows **Domain**, **Used for** and **Status**. The panel
 checks every domain by itself: healthy ones every 15 minutes, failing ones every 2
@@ -191,11 +200,12 @@ minutes.
 
 | Status | Meaning |
 |---|---|
-| **OK** | DNS points to the right server and the certificate is valid. |
+| **OK** | This panel answers on the domain over HTTPS, directly or through Cloudflare. |
 | **No DNS record** | There is no DNS record for the domain. |
-| **Points elsewhere** | The record does not point to the panel's server. |
+| **Points elsewhere** | The record points to another server, and this panel does not answer there. |
 | **Certificate problem** | HTTPS does not work or the certificate is expiring. |
-| **Not reachable** | The server does not answer on this domain. |
+| **Not reachable** | Nobody answers on this domain, or Cloudflare does not reach this server. |
+| **Another service answers** | Something answers, but not this panel, for example another web server or the old server after a move. |
 | **Not checked yet** | The first check is still to come. |
 
 Per row under **Actions**: **Check now**, **Update DNS record** (only with
@@ -228,24 +238,33 @@ The purposes:
 
 ### 5.2 Cloudflare DNS
 
-"Let the panel create and update the DNS records of your domains (only DNS –
-never through Cloudflare's proxy, streams must not run over it)." Only the owner
-sets this up:
+"Let the panel create and update the DNS records of your domains. A new record is
+"DNS only"; if you switch one to "Proxied" in Cloudflare, it stays that way." Only
+the owner sets this up:
 
 1. At Cloudflare, under My Profile › API Tokens, create a token with the
    permission Zone › DNS › Edit for your zones. If you fill in **Client IP
    Address Filtering** there, allow the address of the main server.
-2. Enter it under **API token** and click **Connect**. The card shows
-   **Connected** and the zones it found.
+2. Enter it under **API token** and click **Connect**. The panel checks that the
+   token sees your zones and the DNS records of at least one. The card shows
+   **Connected** and the zones it found, and names the zones (of the first 50)
+   whose records the token may not read: their domains cannot be managed here.
+   Whether the token may also change records shows at the
+   first change; if not, the card names the missing permission.
 3. Under **Main server IP** enter the public address of the main server. Empty =
-   the address from the server configuration. Load balancers use their own
-   address.
+   the address from the server configuration.
 
 **Connection problem** on the card means that the token is stored but does not
 work any more; the reason is below it.
 
 After that you can tick **Manage the DNS record with Cloudflare** on any domain.
 **Disconnect** removes the connection.
+
+When you untick it or delete the domain, the panel deletes the record at
+Cloudflare only if it created it. A record that was already there is pointed to
+the main server and stays. For records managed before version 2.0.4 the panel does
+not know this; it leaves them, and you delete them at Cloudflare if you no longer
+need them.
 
 Putting Cloudflare's proxy in front of the panel (orange cloud) is a separate
 step, see [Security](./security.md), Origin protection.
@@ -391,7 +410,7 @@ The three kinds of **Stream links in playlists**:
 |---|---|---|
 | **Encrypted (recommended)** | `/play/<token>/m3u8` | No username or password in the link, cannot be guessed. Dies when the line password changes. |
 | **Legacy (username/password in the link)** | `/live/<user>/<password>/<id>.m3u8` | Readable by anyone who sees the playlist. Only for old players. |
-| **Stream token (expires)** | straight to the streaming server | Expires after the **Stream token lifetime** (chapter [Security](./security.md)); players have to load the playlist again. |
+| **Encrypted, expiring** | `/play/<token>/m3u8` | Like the encrypted links, but they can only be opened for the **Playlist link lifetime** (chapter [Security](./security.md)). After that the player has to load the playlist again. |
 
 Under **Playlist link style** you choose **New style (default)**
 (`/playlist/<user>/<password>/m3u_plus`) or **Legacy (get.php)**
@@ -426,6 +445,11 @@ applies the settings.
 Check them with **Test e-mail**: enter an address under **Send to** and click
 **Send test e-mail**. That also works before saving. Below it the card lists what
 the panel uses e-mail for.
+
+**E-mails that were not sent** lists the last 30 days (at most 500): **When**,
+**Recipient**, **E-mail** and **Reason**, the mail server's answer. The panel does
+not send them again; **Clear list** empties the list. The ones of a newsletter are
+shown with the newsletter.
 
 ### 8.2 E-mail templates
 

@@ -23,6 +23,9 @@ type Settings struct {
 	Hour       int    `json:"hour"`     // 0–23, the panel's time zone
 	Keep       int    `json:"keep"`     // automatic backups kept, 1–60
 	Passphrase string `json:"passphrase,omitempty"`
+	// Since is when the schedule or the hour was set: a time before that was
+	// not missed.
+	Since time.Time `json:"since,omitzero"`
 }
 
 // File is one backup on the server.
@@ -40,6 +43,9 @@ type Result struct {
 	Auto  bool      `json:"auto"`
 	Name  string    `json:"name,omitempty"`
 	Error string    `json:"error,omitempty"`
+	// AutoAt is when the last automatic backup that worked was made, kept
+	// when others follow or its file is deleted.
+	AutoAt time.Time `json:"auto_at,omitzero"`
 }
 
 // Store keeps the settings (the panel's settings table).
@@ -80,23 +86,26 @@ var ErrNoPassphrase = errors.New("set a passphrase first")
 // ErrBusy: a backup is being made.
 var ErrBusy = errors.New("a backup is being made")
 
+var errPassphrase = errors.New("the stored passphrase cannot be read (SECRET_KEY changed?): set it again")
+
 // Service makes, lists and prunes the panel's backups.
 type Service struct {
 	st      Store
 	box     Sealer
 	dir     string
 	src     Source
-	loc     *time.Location
+	loc     func() *time.Location // the panel's time zone now
 	log     Logger
 	now     func() time.Time
 	mu      sync.Mutex
 	running bool
+	tried   time.Time // the last automatic backup's start (Run only)
 }
 
 // New: dir is where the backups are kept (DATA_DIR/backups); src what they hold.
-func New(st Store, box Sealer, dir string, src Source, loc *time.Location, log Logger) *Service {
+func New(st Store, box Sealer, dir string, src Source, loc func() *time.Location, log Logger) *Service {
 	if loc == nil {
-		loc = time.UTC
+		loc = func() *time.Location { return time.UTC }
 	}
 	return &Service{st: st, box: box, dir: dir, src: src, loc: loc, log: log, now: time.Now}
 }
@@ -134,6 +143,7 @@ func (s *Service) SetSettings(ctx context.Context, u Update) (Settings, error) {
 	if err != nil {
 		return v, err
 	}
+	was := v
 	if u.Schedule != nil {
 		switch *u.Schedule {
 		case "off", "daily", "weekly":
@@ -163,6 +173,9 @@ func (s *Service) SetSettings(ctx context.Context, u Update) (Settings, error) {
 	if v.Schedule != "off" && v.Passphrase == "" {
 		return v, ErrNoPassphrase
 	}
+	if v.Schedule != was.Schedule || v.Hour != was.Hour {
+		v.Since = s.now().UTC()
+	}
 	b, _ := json.Marshal(v)
 	return v, s.st.SetSetting(ctx, settingsKey, string(b))
 }
@@ -178,6 +191,35 @@ func (s *Service) Last(ctx context.Context) *Result {
 		return nil
 	}
 	return &r
+}
+
+// Problem is why the last backup failed, while automatic backups are on
+// ("" = it did not): the panel's health reports it until a backup works.
+func (s *Service) Problem(ctx context.Context) string {
+	if v, err := s.Settings(ctx); err != nil || v.Schedule == "off" {
+		return ""
+	}
+	r := s.Last(ctx)
+	if r == nil || r.OK {
+		return ""
+	}
+	return r.Error
+}
+
+// Reason is Problem in short, as the key of a text: for those who are not the
+// owner and for notifications, without what pg_dump or the system said.
+func (s *Service) Reason(ctx context.Context) string {
+	switch e := s.Problem(ctx); {
+	case e == "":
+		return ""
+	case strings.Contains(strings.ToLower(e), "no space left"):
+		return "admin.bks_reason_space"
+	case strings.HasPrefix(e, "pg_dump"):
+		return "admin.bks_reason_database"
+	case e == errPassphrase.Error():
+		return "admin.bks_reason_passphrase"
+	}
+	return "admin.bks_reason_other"
 }
 
 // Running tells whether a backup is being made.
@@ -300,24 +342,35 @@ func (s *Service) passphrase(v Settings) ([]byte, error) {
 	}
 	p, err := s.box.Open(v.Passphrase)
 	if err != nil {
-		return nil, fmt.Errorf("the stored passphrase cannot be read (SECRET_KEY changed?): set it again")
+		return nil, errPassphrase
 	}
 	return []byte(p), nil
 }
 
 // Make makes a backup now and waits for it (the background job's body).
 func (s *Service) make(ctx context.Context, name string, pass []byte, auto bool, keep int) {
-	res := Result{At: s.now().UTC(), Auto: auto, Name: name}
 	err := s.write(ctx, name, pass)
-	if err != nil {
-		res.Error = err.Error()
-		s.log.Error("log.backup_failed", "error", err.Error())
-	} else {
-		res.OK = true
+	if err == nil {
 		s.log.Info("log.backup_made", "name", name)
 		if auto {
 			s.prune(keep)
 		}
+	}
+	s.note(ctx, name, auto, err)
+}
+
+// note keeps how a backup went (Last).
+func (s *Service) note(ctx context.Context, name string, auto bool, err error) {
+	res := Result{At: s.now().UTC(), OK: err == nil, Auto: auto, Name: name}
+	if last := s.Last(ctx); last != nil {
+		res.AutoAt = last.AutoAt
+	}
+	if auto && err == nil {
+		res.AutoAt = res.At
+	}
+	if err != nil {
+		res.Error = err.Error()
+		s.log.Error("log.backup_failed", "error", err.Error())
 	}
 	b, _ := json.Marshal(res)
 	if err := s.st.SetSetting(context.WithoutCancel(ctx), resultKey, string(b)); err != nil {
@@ -372,15 +425,38 @@ func (s *Service) prune(keep int) {
 	}
 }
 
-// due tells whether an automatic backup is due at now (local time) given the last automatic one.
+// hourOn is hour o'clock on a day in loc. When the clock change skips that
+// hour, it is the first moment after it.
+func hourOn(y int, m time.Month, d, hour int, loc *time.Location) time.Time {
+	t := time.Date(y, m, d, hour, 0, 0, 0, loc)
+	if day := time.Date(y, m, d, 12, 0, 0, 0, loc).Day(); t.Day() != day || t.Hour() < hour {
+		t = t.Add(time.Hour) // time.Date chose the time before the gap
+	}
+	return t
+}
+
+// target is the last time up to now that the schedule asked for a backup.
+func target(v Settings, now time.Time) time.Time {
+	y, m, d := now.Date()
+	for i := 0; ; i++ {
+		if v.Schedule == "weekly" && time.Date(y, m, d-i, 12, 0, 0, 0, now.Location()).Weekday() != time.Sunday {
+			continue
+		}
+		if t := hourOn(y, m, d-i, v.Hour, now.Location()); !t.After(now) {
+			return t
+		}
+	}
+}
+
+// due tells whether an automatic backup is due at now (local time) given the
+// last automatic one: from the schedule's time on until there is one, so a
+// time that passed while the panel was down is made up for.
 func due(v Settings, now time.Time, lastAuto time.Time) bool {
-	if v.Schedule == "off" || v.Passphrase == "" || now.Hour() != v.Hour {
+	if v.Schedule == "off" || v.Passphrase == "" {
 		return false
 	}
-	if v.Schedule == "weekly" && now.Weekday() != time.Sunday {
-		return false
-	}
-	return now.Sub(lastAuto) > 20*time.Hour
+	t := target(v, now)
+	return lastAuto.Before(t) && !t.Before(v.Since)
 }
 
 // Run makes the automatic backups (checked every minute) and removes
@@ -401,23 +477,59 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		v, err := s.Settings(ctx)
-		if err != nil || v.Schedule == "off" {
-			continue
-		}
-		var lastAuto time.Time
-		if files, err := s.List(); err == nil {
-			for _, f := range files {
-				if f.Auto {
-					lastAuto = f.Created
-					break
-				}
+		s.auto(ctx)
+	}
+}
+
+// A failed automatic backup is tried again: every quarter of an hour in the
+// first hour, then once an hour.
+const (
+	retryAfter = 15 * time.Minute
+	retryLater = time.Hour
+)
+
+// lastAuto is when the last automatic backup was made (zero: never).
+func (s *Service) lastAuto(ctx context.Context) time.Time {
+	var at time.Time
+	if r := s.Last(ctx); r != nil {
+		at = r.AutoAt
+	}
+	files, _ := s.List()
+	for _, f := range files {
+		if f.Auto {
+			if f.Created.After(at) {
+				at = f.Created
 			}
+			break
 		}
-		if due(v, s.now().In(s.loc), lastAuto) {
-			if err := s.Start(ctx, true); err != nil && !errors.Is(err, ErrBusy) {
-				s.log.Error("log.backup_failed", "error", err.Error())
-			}
-		}
+	}
+	return at
+}
+
+// auto starts the automatic backup when it is due.
+func (s *Service) auto(ctx context.Context) {
+	v, err := s.Settings(ctx)
+	if err != nil || v.Schedule == "off" {
+		return
+	}
+	now := s.now()
+	local := now.In(s.loc())
+	if !due(v, local, s.lastAuto(ctx)) {
+		return
+	}
+	wait := retryAfter
+	if now.Sub(target(v, local)) >= time.Hour {
+		wait = retryLater
+	}
+	if now.Sub(s.tried) < wait {
+		return
+	}
+	err = s.Start(ctx, true)
+	if errors.Is(err, ErrBusy) {
+		return
+	}
+	s.tried = now
+	if err != nil { // it did not even start (the passphrase cannot be read)
+		s.note(ctx, "", true, err)
 	}
 }

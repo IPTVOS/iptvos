@@ -40,7 +40,12 @@ type Config struct {
 type Mailer struct {
 	cfg   atomic.Pointer[Config]
 	hooks atomic.Pointer[Hooks]
+	watch atomic.Pointer[func(msg Message, err error)]
 }
+
+// Watch learns how each message went (err nil: the mail server took it). A
+// message the Before hook refused was not tried and is not told.
+func (m *Mailer) Watch(f func(msg Message, err error)) { m.watch.Store(&f) }
 
 // Hooks: Before may refuse a message (an address on the suppression list);
 // After learns each message sent and the provider's id for it (a log the
@@ -163,6 +168,9 @@ func (m *Mailer) SendID(ctx context.Context, msg Message) (string, error) {
 	if err == nil {
 		m.after(ctx, msg, id)
 	}
+	if w := m.watch.Load(); w != nil {
+		(*w)(msg, err)
+	}
 	return id, err
 }
 
@@ -214,7 +222,7 @@ func SendWith(ctx context.Context, cfg Config, msg Message) error {
 
 	if cfg.TLS == "" || cfg.TLS == "starttls" {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return fmt.Errorf("SMTP server %s does not offer STARTTLS (encryption \"none\" is only for local test servers)", cfg.Host)
+			return noTLS(cfg.Host)
 		}
 		if err := c.StartTLS(&tls.Config{ServerName: cfg.Host}); err != nil {
 			return err

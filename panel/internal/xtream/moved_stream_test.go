@@ -11,6 +11,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/vod/catalog"
 	"github.com/IPTVOS/iptvos/panel/internal/words"
@@ -80,7 +81,11 @@ func TestMovedStreamPlays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{st: st, b: b, vod: catalog.New(st), links: box}
+	set := settings.New(st) // whether links expire
+	if err := set.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{st: st, b: b, vod: catalog.New(st), links: box, set: set}
 	rec := httptest.NewRecorder()
 	h.sendStream(rec, httptest.NewRequest("GET", "/movie/x/y/1.mkv?kf=1", nil), u, "vod", old)
 	if rec.Code != http.StatusFound || !relayTarget(t, h, rec.Header().Get("Location"), u.ID, src) {

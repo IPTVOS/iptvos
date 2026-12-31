@@ -65,6 +65,10 @@ func (s *Service) Prune(ctx context.Context) (map[string]int64, error) {
 	if _, err := s.st.PurgeIdempotency(ctx); err != nil && firstErr == nil {
 		firstErr = err
 	}
+	// Failed e-mails (Settings › E-mail) are kept for 30 days.
+	if err := s.st.PruneMailFailures(ctx); err != nil && firstErr == nil {
+		firstErr = err
+	}
 	s.mu.Lock()
 	s.lastRun, s.last = time.Now(), out
 	s.mu.Unlock()

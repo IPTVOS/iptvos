@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -159,6 +160,12 @@ func (b *Bundle) T(lang, key string, args ...string) string {
 // "notify.resolved_X" without one says "Resolved: <that title>". Without a
 // text at all the key is returned, as T does.
 func (b *Bundle) Event(lang, key string, args ...string) string {
+	for i := 0; i+1 < len(args); i += 2 { // an error given as a text's key
+		if args[i] == "error" && b.has(lang, args[i+1]) {
+			args = slices.Clone(args)
+			args[i+1] = b.T(lang, args[i+1])
+		}
+	}
 	if b.has(lang, key) {
 		return b.T(lang, key, args...)
 	}

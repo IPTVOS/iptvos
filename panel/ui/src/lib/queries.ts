@@ -955,8 +955,8 @@ export const useTMDBSearch = (q: string, kind: string, language: string) =>
     enabled: q.trim().length > 1,
   });
 
-export const useHealth = () =>
-  useQuery({ queryKey: ['health'], queryFn: () => api<Health>('GET', '/api/admin/health'), refetchInterval: POLL.steady });
+export const useHealth = (enabled = true) =>
+  useQuery({ queryKey: ['health'], queryFn: () => api<Health>('GET', '/api/admin/health'), refetchInterval: POLL.steady, enabled });
 
 export const useRecentVOD = () =>
   useQuery({ queryKey: ['vod-recent'], queryFn: () => api<VODItem[]>('GET', '/api/admin/vod/recent'), refetchInterval: POLL.idle });

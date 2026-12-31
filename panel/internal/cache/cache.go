@@ -5,13 +5,10 @@ package cache
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -23,14 +20,12 @@ type Options struct {
 	Addr       string
 	Password   string
 	DB         int
-	TokenTTL   time.Duration
 	UserTTL    time.Duration
 	ConnWindow time.Duration
 }
 
 type Cache struct {
 	rdb        *redis.Client
-	tokenTTL   atomic.Int64 // time.Duration; changeable at runtime (Settings)
 	userTTL    time.Duration
 	connWindow time.Duration
 }
@@ -49,9 +44,7 @@ func New(ctx context.Context, o Options) (*Cache, error) {
 	var err error
 	for i := 0; i < 30; i++ {
 		if err = rdb.Ping(ctx).Err(); err == nil {
-			c := &Cache{rdb: rdb, userTTL: o.UserTTL, connWindow: o.ConnWindow}
-			c.SetTokenTTL(o.TokenTTL)
-			return c, nil
+			return &Cache{rdb: rdb, userTTL: o.UserTTL, connWindow: o.ConnWindow}, nil
 		}
 		time.Sleep(time.Second)
 	}
@@ -64,15 +57,7 @@ func (c *Cache) Ping(ctx context.Context) error { return c.rdb.Ping(ctx).Err() }
 // Redis is the client (the stream engine keeps its source leases there).
 func (c *Cache) Redis() *redis.Client { return c.rdb }
 
-// SetTokenTTL changes the lifetime of newly issued / refreshed stream tokens.
-func (c *Cache) SetTokenTTL(d time.Duration) {
-	if d > 0 {
-		c.tokenTTL.Store(int64(d))
-	}
-}
-
-func (c *Cache) ttl() time.Duration { return time.Duration(c.tokenTTL.Load()) }
-func (c *Cache) Close() error       { return c.rdb.Close() }
+func (c *Cache) Close() error { return c.rdb.Close() }
 
 // ---- users ---------------------------------------------------------------
 
@@ -120,21 +105,9 @@ func (c *Cache) DropUser(ctx context.Context, u *store.User) error {
 	return c.rdb.Del(ctx, userNameKey(u.Username), userIDKey(u.ID)).Err()
 }
 
-// InvalidateUser drops cached profile, tokens and connection state.
+// InvalidateUser drops the cached profile and connection state.
 func (c *Cache) InvalidateUser(ctx context.Context, u *store.User) error {
-	keys := []string{userNameKey(u.Username), userIDKey(u.ID), connKey(u.ID)}
-	// the unbound token plus every IP-bound one (utok:<id>:<ip>)
-	tokKeys := []string{userTokenKey(u.ID, "")}
-	iter := c.rdb.Scan(ctx, 0, userTokenKey(u.ID, "*"), 200).Iterator()
-	for iter.Next(ctx) {
-		tokKeys = append(tokKeys, iter.Val())
-	}
-	for _, k := range tokKeys {
-		if tok, err := c.rdb.Get(ctx, k).Result(); err == nil {
-			keys = append(keys, tokenKey(tok), k)
-		}
-	}
-	return c.rdb.Del(ctx, keys...).Err()
+	return c.rdb.Del(ctx, userNameKey(u.Username), userIDKey(u.ID), connKey(u.ID)).Err()
 }
 
 // ---- credential verification ----------------------------------------------
@@ -148,72 +121,6 @@ func (c *Cache) CredVerified(ctx context.Context, fingerprint string) bool {
 
 func (c *Cache) MarkCredVerified(ctx context.Context, fingerprint string) error {
 	return c.rdb.Set(ctx, "cred:"+fingerprint, "1", 5*c.userTTL).Err()
-}
-
-// ---- stream tokens -------------------------------------------------------
-
-func tokenKey(tok string) string { return "tok:" + tok }
-func userTokenKey(id int64, ip string) string {
-	k := "utok:" + strconv.FormatInt(id, 10)
-	if ip != "" {
-		k += ":" + ip
-	}
-	return k
-}
-
-// IssueToken returns the user's current stream token (refreshing its TTL) or
-// mints a new one. One token per user keeps playlists stable across refreshes.
-// With bindIP set, the token is per (user, IP) and only valid from that IP.
-func (c *Cache) IssueToken(ctx context.Context, userID int64, bindIP string) (string, error) {
-	ttl := c.ttl()
-	if tok, err := c.rdb.Get(ctx, userTokenKey(userID, bindIP)).Result(); err == nil {
-		if ok, _ := c.rdb.Expire(ctx, tokenKey(tok), ttl).Result(); ok {
-			c.rdb.Expire(ctx, userTokenKey(userID, bindIP), ttl)
-			return tok, nil
-		}
-	}
-	buf := make([]byte, 20)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-	tok := hex.EncodeToString(buf)
-	pipe := c.rdb.TxPipeline()
-	val := strconv.FormatInt(userID, 10)
-	if bindIP != "" {
-		val += "|" + bindIP
-	}
-	pipe.Set(ctx, tokenKey(tok), val, ttl)
-	pipe.Set(ctx, userTokenKey(userID, bindIP), tok, ttl)
-	if _, err := pipe.Exec(ctx); err != nil {
-		return "", err
-	}
-	return tok, nil
-}
-
-// ResolveToken returns the user ID bound to tok, or ok=false if unknown/expired.
-func (c *Cache) ResolveToken(ctx context.Context, tok string) (int64, bool, error) {
-	id, _, ok, err := c.ResolveTokenIP(ctx, tok)
-	return id, ok, err
-}
-
-// ResolveTokenIP also returns the IP the token is bound to ("" = any IP).
-func (c *Cache) ResolveTokenIP(ctx context.Context, tok string) (int64, string, bool, error) {
-	if tok == "" || len(tok) > 128 {
-		return 0, "", false, nil
-	}
-	v, err := c.rdb.Get(ctx, tokenKey(tok)).Result()
-	if errors.Is(err, redis.Nil) {
-		return 0, "", false, nil
-	}
-	if err != nil {
-		return 0, "", false, err
-	}
-	idStr, ip, _ := strings.Cut(v, "|")
-	id, err := strconv.ParseInt(idStr, 10, 64)
-	if err != nil {
-		return 0, "", false, nil
-	}
-	return id, ip, true, nil
 }
 
 // ---- stream access decisions -----------------------------------------------

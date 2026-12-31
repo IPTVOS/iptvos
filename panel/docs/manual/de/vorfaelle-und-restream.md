@@ -76,6 +76,10 @@ Dienste** oder **Kanäle**. Tritt ein Problem mehrfach auf, steht die Zahl dabei
 (z. B. „3×“). Die Seite lädt alle 30 Sekunden neu. Die Zahl im Menü zählt
 offene und übernommene Vorfälle.
 
+Ist kein Vorfall offen, das Dashboard zeigt aber ein Problem, listet der Tab
+**Offen** es ebenfalls auf, darunter steht **Kein offener Vorfall**. „Nichts
+offen – alles läuft.“ steht nur da, wenn auch das Dashboard kein Problem zeigt.
+
 Den Status zeigt ein Kennzeichen: **Warnung**, **Kritisch** (blinkt, solange
 niemand den Vorfall übernommen hat), **Übernommen** oder **Gelöst**.
 

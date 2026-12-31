@@ -93,7 +93,6 @@ services:
       # For host-side seeding, allow only the specific Docker gateway address.
       ADMIN_TOKEN_FROM: ${ADMIN_TOKEN_FROM:-127.0.0.1,::1}
       DOCS_DIR: /docs
-      TOKEN_TTL: ${TOKEN_TTL:-24h}
       CONN_WINDOW: 30s
       # Proxies whose X-Forwarded-For is believed (empty in development).
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}

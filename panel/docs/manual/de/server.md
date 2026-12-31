@@ -46,7 +46,7 @@ Server, um zu sehen, was auf ihm läuft.“ Oben stehen vier gleich hohe Kacheln
 | **Server online** | Verbundene Server von allen, z. B. „3 / 5“; darunter, wie viele nicht verbunden sind („2 nicht verbunden“). |
 | **Zuschauer** | Zuschauer auf allen Servern jetzt. |
 | **Senden** | Was alle Server pro Sekunde senden; darunter der Anteil an der Gesamtgeschwindigkeit ihrer Netzwerkkarten („16 % von 2.1 Gbit/s Kartenkapazität“) oder „Kartengeschwindigkeiten nicht gesetzt“. |
-| **Brauchen Aufmerksamkeit** | Verbundene Server mit einer Last ab 80 %, einem langsamen Ping (ab 150 ms), einem Agenten, der älter ist als das Panel, oder die geleert werden, und jeder Server mit einem Fehler (Abschnitt 2.2). |
+| **Brauchen Aufmerksamkeit** | Verbundene Server mit einer Last ab 80 %, einem langsamen Ping (ab 150 ms), einem Agenten, der älter ist als das Panel, oder die geleert werden, jeder Server, der nicht verbunden ist, Main, solange sein Agent nicht registriert ist, und jeder Server mit einem Fehler (Abschnitt 2.2). Ein gerade hinzugefügter Load Balancer wartet nur auf seine Installation und zählt nicht. „alle Server in Ordnung“ steht nur da, wenn auch das Dashboard kein Serverproblem nennt; sonst führt „Probleme im Dashboard: {n}“ dorthin. |
 
 Darunter die Tabelle. Darüber: die Suche (**Name, Adresse oder Land suchen**:
 Name, Host, jede Adresse oder ein Ländercode wie „DE“), der Statusfilter

@@ -86,6 +86,10 @@ alles auf den gespeicherten Stand zurück. Hast du in einem anderen Bereich etwa
 geändert und noch nicht gespeichert, hat dieser Bereich im Menü einen Punkt. Die
 Leiste speichert alle Bereiche auf einmal.
 
+Gespeichert werden nur die Felder, die du geändert hast. Was ein anderer Admin
+inzwischen gespeichert hat, bleibt. Verlässt du die Seite mit ungespeicherten
+Änderungen in der Leiste, fragt das Panel „Ohne Speichern verlassen?“.
+
 Einige Karten haben einen eigenen Button und speichern sofort, ohne die Leiste:
 **Zugangscodes**, der TMDB-Key, alles im Bereich **Domains**, der E-Mail-Versand,
 die E-Mail-Vorlagen, die Benachrichtigungskanäle, der Kanalbericht, die
@@ -169,6 +173,13 @@ führt, wo du ihn einrichtest:
 | **11Pay-Zahlungen (Beta)** | **Shop**, Kapitel [Shop, Zahlungen & Newsletter](./shop-und-zahlungen.md) |
 | **Benachrichtigungskanäle** | **Benachrichtigungen** (Abschnitt 9) |
 
+Bei E-Mail, TMDB, Cloudflare und proxycheck.io steht auf der Karte auch, wann der
+Dienst zuletzt funktioniert hat oder, wenn der letzte Aufruf fehlschlug, der Fehler
+und seit wann. Bei Cloudflare nennt sie, was dem Token fehlt, zum Beispiel die
+Berechtigung Zone › DNS › Edit; bei E-Mail, ob der Server nicht erreichbar ist,
+nicht verschlüsselt, die Anmeldung oder eine Adresse ablehnt. Den Fehler im
+Wortlaut sieht nur der Inhaber.
+
 **TMDB** liefert Poster und Beschreibungen für Filme und Serien. Den
 **TMDB-API-Key (v3)** trägst du direkt auf der Karte ein und klickst
 **Speichern**; das Panel prüft ihn bei TMDB. Ist schon einer gespeichert, heißt
@@ -187,8 +198,7 @@ holt sie von Hand neu.
 
 ### 5.1 Domains
 
-„Deine eigenen Domains und die dieser Installation – auf dem Hauptserver oder
-einem Load Balancer, jeweils mit ihrem Zweck.“
+„Deine eigenen Domains und die dieser Installation, jeweils mit ihrem Zweck.“
 
 Die Tabelle zeigt **Domain**, **Verwendet für** und **Status**. Das
 Panel prüft jede Domain von selbst: gesunde alle 15 Minuten, fehlerhafte alle 2
@@ -196,11 +206,12 @@ Minuten.
 
 | Status | Bedeutung |
 |---|---|
-| **OK** | DNS zeigt auf den richtigen Server, das Zertifikat ist gültig. |
+| **OK** | Dieses Panel antwortet unter der Domain über HTTPS, direkt oder über Cloudflare. |
 | **Kein DNS-Eintrag** | Für die Domain gibt es keinen DNS-Eintrag. |
-| **Zeigt woandershin** | Der Eintrag zeigt nicht auf den Server des Panels. |
+| **Zeigt woandershin** | Der Eintrag zeigt auf einen anderen Server, und dort antwortet nicht dieses Panel. |
 | **Zertifikatsproblem** | HTTPS funktioniert nicht oder das Zertifikat läuft ab. |
-| **Nicht erreichbar** | Der Server antwortet unter dieser Domain nicht. |
+| **Nicht erreichbar** | Unter dieser Domain antwortet niemand, oder Cloudflare erreicht diesen Server nicht. |
+| **Ein anderer Dienst antwortet** | Es antwortet etwas, aber nicht dieses Panel, zum Beispiel ein anderer Webserver oder nach einem Umzug der alte Server. |
 | **Noch nicht geprüft** | Die erste Prüfung steht noch aus. |
 
 Über **Aktionen** pro Zeile: **Jetzt prüfen**, **DNS-Eintrag aktualisieren** (nur
@@ -233,24 +244,33 @@ Die Zwecke:
 
 ### 5.2 Cloudflare DNS
 
-„Lass das Panel die DNS-Einträge deiner Domains anlegen und aktualisieren (nur
-DNS – nie über den Cloudflare-Proxy, Streams dürfen nicht darüber laufen).“ Nur
-der Inhaber richtet das ein:
+„Lass das Panel die DNS-Einträge deiner Domains anlegen und aktualisieren. Ein
+neuer Eintrag ist „DNS only“; stellst du ihn in Cloudflare auf „Proxied“, bleibt es
+dabei.“ Nur der Inhaber richtet das ein:
 
 1. Bei Cloudflare unter My Profile › API Tokens einen Token mit der Berechtigung
    Zone › DNS › Edit für deine Zonen anlegen. Wenn du dort **Client IP Address
    Filtering** ausfüllst, erlaube die Adresse des Hauptservers.
-2. Ihn unter **API-Token** eintragen und **Verbinden** klicken. Die Karte zeigt
-   **Verbunden** und die gefundenen Zonen.
+2. Ihn unter **API-Token** eintragen und **Verbinden** klicken. Das Panel prüft, ob
+   der Token deine Zonen und die DNS-Einträge mindestens einer davon sieht. Die
+   Karte zeigt **Verbunden** und die gefundenen Zonen. Sie nennt die Zonen (von den
+   ersten 50), deren Einträge der Token nicht lesen darf: Domains darin lassen sich
+   hier nicht verwalten. Ob er Einträge auch ändern darf, zeigt sich bei der
+   ersten Änderung; wenn nicht, nennt die Karte die fehlende Berechtigung.
 3. Unter **IP des Hauptservers** die öffentliche Adresse des Hauptservers
-   eintragen. Leer = die Adresse aus der Serverkonfiguration. Load Balancer nutzen
-   ihre eigene Adresse.
+   eintragen. Leer = die Adresse aus der Serverkonfiguration.
 
 **Verbindungsproblem** auf der Karte heißt: Der Token ist gespeichert, geht aber
 nicht mehr. Der Grund steht darunter.
 
 Danach kannst du bei jeder Domain **DNS-Eintrag über Cloudflare verwalten**
 ankreuzen. **Trennen** löst die Verbindung.
+
+Nimmst du den Haken weg oder löschst die Domain, löscht das Panel den Eintrag bei
+Cloudflare nur, wenn es ihn angelegt hat. Ein Eintrag, den es schon gab, wird auf
+den Hauptserver gerichtet und bleibt. Bei Einträgen, die schon vor Version 2.0.4
+verwaltet wurden, weiß das Panel das nicht: Es lässt sie stehen, und du löschst sie
+bei Cloudflare, wenn du sie nicht mehr brauchst.
 
 Den Cloudflare-Proxy vor dem Panel (orange Wolke) richtest du davon getrennt ein,
 siehe [Sicherheit](./sicherheit.md), Origin-Schutz.
@@ -401,7 +421,7 @@ Die drei Arten von **Stream-Links in Playlists**:
 |---|---|---|
 | **Verschlüsselt (empfohlen)** | `/play/<token>/m3u8` | Kein Benutzername oder Passwort im Link, nicht erratbar. Wird ungültig, wenn sich das Line-Passwort ändert. |
 | **Legacy (Benutzername/Passwort im Link)** | `/live/<user>/<password>/<id>.m3u8` | Für jeden lesbar, der die Playlist sieht. Nur für alte Player. |
-| **Stream-Token (läuft ab)** | direkt zum Streaming-Server | Läuft nach der **Gültigkeit der Stream-Tokens** ab (Kapitel [Sicherheit](./sicherheit.md)); Player müssen die Playlist neu laden. |
+| **Verschlüsselt, ablaufend** | `/play/<token>/m3u8` | Wie die verschlüsselten Links, sie lassen sich aber nur für die **Gültigkeit der Playlist-Links** öffnen (Kapitel [Sicherheit](./sicherheit.md)). Danach muss der Player die Playlist neu laden. |
 
 Bei **Format der Playlist-Links** wählst du **Neues Format (Standard)**
 (`/playlist/<user>/<password>/m3u_plus`) oder **Legacy (get.php)**
@@ -437,6 +457,11 @@ Bei Resend gibt es statt der SMTP-Felder nur einen **API-Key**. **Speichern**
 Mit **Test-E-Mail** prüfst du sie: Adresse unter **Senden an** eintragen, **Test-E-Mail
 senden**. Das geht auch vor dem Speichern. Darunter steht, wofür das Panel die
 E-Mails verwendet.
+
+**Nicht gesendete E-Mails** listet die letzten 30 Tage (höchstens 500): **Wann**,
+**Empfänger**, **E-Mail** und **Grund**, die Antwort des Mailservers. Das Panel
+sendet sie nicht noch einmal; **Liste leeren** leert die Liste. Die eines
+Newsletters stehen beim Newsletter.
 
 ### 8.2 E-Mail-Vorlagen
 

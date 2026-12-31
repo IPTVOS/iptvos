@@ -7,7 +7,7 @@ import { fmtRelative } from '../lib/format';
 import type { SettingsValues } from '../lib/types';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Field, InfoTip, NumberInput, Switch, TipPart } from '../components/ui';
 
-interface OriginState { cf_ranges: number; cf_updated: string | null; via_cloudflare: boolean; your_ip: string }
+interface OriginState { cf_ranges: number; cf_updated: string | null; via_cloudflare: boolean; cf_unused: boolean; your_ip: string }
 interface Finding { key: string; level: 'ok' | 'warn' | 'info'; args?: Record<string, string> }
 
 type Set = <K extends keyof SettingsValues>(k: K) => (val: SettingsValues[K]) => void;
@@ -39,6 +39,10 @@ export function OriginSettings({ v, set, ro }: { v: SettingsValues; set: Set; ro
     onSuccess: setLeaks,
   });
 
+  const legacy = v.playlist_links === 'legacy'; // links with the password in them open anywhere
+  const noAddr = !v.cf_mode && !!s?.cf_unused; // the panel sees Cloudflare's address, not the viewer's
+  const bound = v.bind_token_ip && !legacy && !noAddr;
+
   return (
     <div className="space-y-5">
       <Alert tone="info" title={t('admin.or_intro_title')}>{t('admin.or_intro')}</Alert>
@@ -46,7 +50,7 @@ export function OriginSettings({ v, set, ro }: { v: SettingsValues; set: Set; ro
       {/* 1 · Cloudflare */}
       <Feature icon={<Cloud />} title={t('admin.or_cf_title')}
         tip={<Tip does={t('admin.or_cf_does')} brings={t('admin.or_cf_brings')} rec={t('admin.or_cf_rec')} />}
-        status={s && <Badge tone={s.via_cloudflare ? 'success' : 'neutral'} dot>{t(s.via_cloudflare ? 'admin.or_cf_via' : 'admin.or_cf_direct')}</Badge>}>
+        status={s && <Badge tone={s.via_cloudflare ? 'success' : 'neutral'} dot>{t(s.via_cloudflare || s.cf_unused ? 'admin.or_cf_via' : 'admin.or_cf_direct')}</Badge>}>
         <Switch checked={v.cf_mode} onChange={set('cf_mode')} disabled={ro} label={t('admin.or_cf_switch')} description={t('admin.or_cf_switch_desc')} />
         {s && (
           <p className="text-[13px] text-muted">
@@ -64,8 +68,9 @@ export function OriginSettings({ v, set, ro }: { v: SettingsValues; set: Set; ro
       {/* 2 · links bound to the IP */}
       <Feature icon={<Link2 />} title={t('admin.or_tok_title')}
         tip={<Tip does={t('admin.or_tok_does')} brings={t('admin.or_tok_brings')} rec={t('admin.or_tok_rec')} />}
-        status={<Badge tone={v.bind_token_ip ? 'success' : 'neutral'} dot>{t(v.bind_token_ip ? 'admin.on' : 'admin.off')}</Badge>}>
+        status={<Badge tone={bound ? 'success' : 'neutral'} dot>{t(bound ? 'admin.on' : 'admin.off')}</Badge>}>
         <Switch checked={v.bind_token_ip} onChange={set('bind_token_ip')} disabled={ro} label={t('admin.set_bind_ip')} description={t('admin.set_bind_ip_desc')} />
+        {v.bind_token_ip && !bound && <Alert tone="warning">{t(legacy ? 'admin.or_tok_legacy' : 'admin.or_tok_cf')}</Alert>}
         <Field label={t('admin.set_token_ttl')} hint={t('admin.or_tok_ttl_hint')}>
           {(id) => <NumberInput id={id} min={1} max={720} fallback={1} value={v.token_ttl_hours} disabled={ro} className="tabular w-28!"
             onChange={(n) => set('token_ttl_hours')(n)} />}

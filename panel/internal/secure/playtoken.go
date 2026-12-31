@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"net/netip"
 )
 
 // Play tokens are the encrypted stream links of playlists (XUI style
@@ -29,7 +30,9 @@ const (
 	PlayCatchup PlayKind = 5
 	playVersion          = 1
 	// Version 2 (app devices' links of the 1.x apps module, #39) is gone:
-	// such tokens no longer open.
+	// such tokens no longer open. Version 3 also names when the link was
+	// handed out and to which address (Settings › Origin protection).
+	playVersionBound = 3
 )
 
 // PlayToken is the content of a play token.
@@ -41,6 +44,25 @@ type PlayToken struct {
 	// Catch-up (Kind PlayCatchup) only: the range of the archive.
 	Start   int64 // unix seconds
 	Minutes int
+	// Issued (unix seconds; 0: the link never expires) and Addr (as AddrKey
+	// writes it; "": any address): a playlist's links with the stream link
+	// protection on.
+	Issued int64
+	Addr   string
+}
+
+// AddrKey is the form an address has in a play token: an IPv4 address, or
+// the /64 network of an IPv6 one (a device changes the rest by itself). ""
+// when ip is no address.
+func AddrKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ""
+	}
+	if a = a.Unmap().WithZone(""); a.Is4() {
+		return a.String()
+	}
+	return netip.PrefixFrom(a, 64).Masked().Addr().String()
 }
 
 // VODLinkKey is the key of the links inside the playlists of relayed HLS
@@ -100,13 +122,23 @@ func PasswordFingerprint(passwordHash string) uint32 {
 // Seal returns the URL-safe token.
 func (b *PlayBox) Seal(t PlayToken) string {
 	plain := make([]byte, 0, 2+4*binary.MaxVarintLen64+4)
-	plain = append(plain, playVersion, byte(t.Kind))
+	version := byte(playVersion)
+	if t.Issued > 0 {
+		version = playVersionBound
+	}
+	plain = append(plain, version, byte(t.Kind))
 	plain = binary.AppendUvarint(plain, uint64(t.LineID))
 	plain = binary.AppendUvarint(plain, uint64(t.ID))
 	plain = binary.BigEndian.AppendUint32(plain, t.PassFP)
 	if t.Kind == PlayCatchup {
 		plain = binary.AppendUvarint(plain, uint64(max(t.Start, 0)))
 		plain = binary.AppendUvarint(plain, uint64(max(t.Minutes, 0)))
+	}
+	if t.Issued > 0 {
+		plain = binary.AppendUvarint(plain, uint64(t.Issued))
+		if a, err := netip.ParseAddr(t.Addr); err == nil {
+			plain = append(plain, a.AsSlice()...)
+		}
 	}
 	nonce := make([]byte, b.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
@@ -125,7 +157,7 @@ func (b *PlayBox) Open(token string) (PlayToken, error) {
 		return PlayToken{}, errPlayToken
 	}
 	plain, err := b.aead.Open(nil, raw[:n], raw[n:], nil)
-	if err != nil || len(plain) < 2 || plain[0] != playVersion {
+	if err != nil || len(plain) < 2 || (plain[0] != playVersion && plain[0] != playVersionBound) {
 		return PlayToken{}, errPlayToken
 	}
 	t := PlayToken{Kind: PlayKind(plain[1])}
@@ -154,6 +186,16 @@ func (b *PlayBox) Open(token string) (PlayToken, error) {
 		}
 		rest = rest[k:]
 		t.Start, t.Minutes = int64(start), int(minutes)
+	}
+	if plain[0] == playVersionBound {
+		issued, k := binary.Uvarint(rest)
+		if k <= 0 || issued == 0 || issued > 1<<40 {
+			return PlayToken{}, errPlayToken
+		}
+		t.Issued, rest = int64(issued), rest[k:]
+		if a, ok := netip.AddrFromSlice(rest); ok {
+			t.Addr, rest = a.String(), nil
+		}
 	}
 	if len(rest) != 0 || t.Kind < PlayLive || t.Kind > PlayCatchup {
 		return PlayToken{}, errPlayToken

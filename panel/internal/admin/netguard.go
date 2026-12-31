@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -49,7 +50,11 @@ func (h *Handler) netGuardKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.ng.SetKey(r.Context(), in.Key); err != nil {
-		h.fail(w, r, err)
+		if errors.Is(err, netguard.ErrKeyRefused) {
+			httpx.Error(w, r, h.b, http.StatusBadRequest, "error.proxycheck_key", "detail", err.Error())
+			return
+		}
+		httpx.Error(w, r, h.b, http.StatusBadGateway, "error.proxycheck_unreachable", "detail", err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -182,6 +182,13 @@ jeder Domain, die auf den alten Server zeigte, auf die IP des neuen Servers:
 - Play-Domains, die auf den eigenen Server von Main zeigen
   (**Einstellungen › Streaming**).
 
+Die Seite listet auch die DNS-Einträge, die das Panel bei Cloudflare verwaltet,
+mit der Adresse, auf die jeder zeigt, und **Zu ändern** oder **Aktuell**. Von
+selbst ändert das Panel sie nicht. Öffne im neuen Panel **Einstellungen ›
+Domains**, trag in der Karte **Cloudflare DNS** die IP des neuen Servers als
+**IP des Hauptservers** ein und klick **Speichern**. Wähle dann im Menü jeder
+Domain **DNS-Eintrag aktualisieren**.
+
 Load Balancer behalten ihre eigenen Adressen; ihre Play-Domains bleiben, wie
 sie sind.
 

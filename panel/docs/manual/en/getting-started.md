@@ -254,6 +254,10 @@ The order matters, because each step uses the one before it:
 | 5 | **Package** | **Customers & sales › Packages** | What a line gets: bouquets, duration, connections. |
 | 6 | **First line** | **Customers & sales › Lines** | A test line is enough to start. |
 | 7 | **Test play** | Any player | Open the line and play a channel. The step ticks itself a few minutes after the first play. |
+| 8 | **Domain** (owner) | **Settings › Domains** | Customers and resellers sign in at a name instead of an IP address. |
+| 9 | **E-mail** (owner) | **Settings › E-mail** | Password resets, invitations and order confirmations need it. |
+| 10 | **Your own account** | **My account** | Two-factor authentication or a passkey for the account you are signed in with. |
+| 11 | **Backups** (owner) | **Maintenance › Backups** | Automatic backups. They stay on this server, so download one from time to time. |
 
 > **Category or bouquet?** A category orders channels for the viewer: it is the
 > folder in the player. A bouquet decides what a line may watch: only you see

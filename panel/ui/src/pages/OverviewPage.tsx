@@ -12,7 +12,7 @@ import { Poster, resLabel } from './vod/Poster';
 import { useAuth } from '../lib/auth';
 import { fmtDate } from '../lib/format';
 import { fmtRelative } from '../lib/format';
-import { Alert, Card, CardHeader, DataTable, EmptyState, PageHeader, StatCard } from '../components/ui';
+import { Alert, Card, CardHeader, DataTable, EmptyState, PageHeader, Skeleton, StatCard } from '../components/ui';
 
 export function OverviewPage() {
   const { isStaff } = useAuth();
@@ -27,7 +27,8 @@ function StaffOverview() {
   const recent = useRecentVOD();
   const playout = usePlayoutList();
   // the stream servers' health (#73)
-  const v2 = useEngineDashboard().data;
+  const dash = useEngineDashboard();
+  const v2 = dash.data;
   const s = stats.data;
   const inbox = useInbox();
   // the same numbers as VOD OS and above the Movies / Series lists: on the servers and from M3U sources
@@ -52,7 +53,7 @@ function StaffOverview() {
         </dl>} />
       <UpdateBanner className="mb-5" />
       <AccountLinkNudge className="mb-5" />
-      {v2 ? <EngineHealth d={v2} /> : <HealthBanner />}
+      {v2 ? <EngineHealth d={v2} /> : dash.isLoading ? <Skeleton className="mb-5 h-16" /> : <HealthBanner />}
       <SetupChecklist className="mb-5" />
 
       <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-5">

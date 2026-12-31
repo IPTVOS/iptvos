@@ -26,8 +26,8 @@ ein, dass beides aufhört, und stellst das Panel hinter Cloudflare.
 | **Account-Sharing** | Eine Line wird in 24 Stunden von mehr IPs oder Ländern genutzt, als du erlaubst. |
 | **VPN-Sperre** | Weist Lines ab, die über ein VPN, einen Proxy oder ein Rechenzentrum kommen. |
 | **ASN** | Die Nummer eines Netzes, z. B. eines Hosters. Damit sperrst du einen ganzen Anbieter auf einmal. |
-| **Origin-Schutz** | Die Adresse des Hauptservers verbergen und Stream-Links an den Zuschauer binden. |
-| **Stream-Token** | Der Teil eines Stream-Links, der ihn nur für kurze Zeit (und auf Wunsch nur für eine IP) gültig macht. |
+| **Origin-Schutz** | Die Adresse des Hauptservers verbergen und Playlist-Links an den Zuschauer binden. |
+| **Playlist-Link** | Ein Stream-Link in einer M3U-Playlist. Auf Wunsch öffnet er sich nur am Anschluss des Zuschauers und nur für eine bestimmte Zeit. |
 | **Zugangscode** | Der geheime erste Teil der Adresse eines Panels, z. B. `/k7m2q/login`. |
 
 Die Kurzform:
@@ -46,7 +46,7 @@ hat eine eigene Adresse, die du als Lesezeichen speichern kannst:
 | Bereich | Adresse | Inhalt |
 |---|---|---|
 | **Schutz** | `/settings#protection` | ALTCHA, Brute-Force-Schutz, Abmelden nach Inaktivität, Account-Sharing, VPN-Sperre |
-| **Origin-Schutz** | `/settings#origin` | Cloudflare, Stream-Tokens, Leak-Check |
+| **Origin-Schutz** | `/settings#origin` | Cloudflare, Playlist-Links, Leak-Check |
 | **Gesperrte IPs** | `/settings#blocked-ips` | IPs und CIDR-Netze, die abgewiesen werden |
 | **Gesperrte Netze** | `/settings#blocked-networks` | ganze Netze über ihre AS-Nummer |
 | **Nie sperren** | `/settings#never-block` | Ausnahmen, die nie gesperrt werden |
@@ -237,23 +237,49 @@ Die Firewall des Hauptservers stellt das Panel nicht für dich ein. Dass nur
 Cloudflare und deine Load Balancer durchkommen, richtest du beim Hoster oder auf
 dem Server selbst ein.
 
-### 4.2 Stream-Links an den Zuschauer gebunden
+### 4.2 Playlist-Links an den Zuschauer gebunden
 
-„Ein Stream-Link funktioniert nur von der Adresse, die ihn angefordert hat, und nur
-für kurze Zeit.“
+„Die Stream-Links einer M3U-Playlist öffnen sich nur von der Adresse, die sie
+geladen hat, und nur für die Gültigkeit unten.“
 
 | Feld | Vorgabe | Bedeutung |
 |---|---|---|
-| **Stream-Tokens an die IP binden** | an | Ein Stream-Link spielt nur von der IP, die ihn geholt hat. Geteilte Links funktionieren anderswo nicht. |
-| **Gültigkeit der Stream-Tokens** | 12 Stunden | „Stunden, die ein Stream-Link gültig bleibt.“ 1 bis 720. |
+| **Playlist-Links an die Adresse des Zuschauers binden** | aus | Die Stream-Links einer Playlist öffnen sich nur an dem Anschluss, der sie geladen hat. Eine weitergegebene Playlist spielt anderswo nicht. |
+| **Gültigkeit der Playlist-Links** | 24 Stunden | Wie viele Stunden sich die Links öffnen lassen, 1 bis 720. Ein laufender Stream läuft weiter. |
 
-Die Empfehlung des Panels: „An, mit kurzer Gültigkeit (z. B. 6 Stunden). Kunden,
-deren Adresse sehr oft wechselt (manche Mobilfunknetze), bekommen von ihrer App
-einfach einen neuen Link.“
+Das Update von 2.0.3 oder älter schaltet beides einmal aus, auch wenn ein Wert
+gespeichert war: Diese Optionen hatten vorher keine Wirkung. Auch **Verschlüsselt,
+ablaufend** unter **Playlist & API** geht auf die verschlüsselten Links zurück.
+Schalte wieder ein, was du möchtest.
 
-Das Binden setzt voraus, dass Panel und Streaming-Server dieselbe Adresse des
-Zuschauers sehen. Stehen unterschiedliche Proxys oder NAT davor, schalte es aus.
-MAG-Boxen sind immer an ihre IP gebunden.
+Gut zu wissen, bevor du es einschaltest:
+
+- Es gilt für M3U-Playlists, die **ab jetzt** geladen werden. Playlists, die deine
+  Kunden schon haben, funktionieren, bis ihre App sie neu lädt.
+- Bei IPv6 zählt das ganze Heimnetz (/64) als eine Adresse. Ein Gerät mit IPv4 und
+  IPv6 spielt über beide.
+- Hinter Cloudflare braucht es den **Cloudflare-Modus** (4.1). Ohne ihn sieht das
+  Panel statt der Adresse des Zuschauers eine von Cloudflare: Links werden dann
+  nicht gebunden, nur die Gültigkeit zählt. Öffnest du die Seite über Cloudflare,
+  steht es dort.
+- Hinter einem anderen Proxy oder CDN als Cloudflare lass es aus: Dort sieht das
+  Panel die Adresse des Proxys, und wenn sie wechselt, werden Kunden abgewiesen.
+- Wechselt ein Kunde den Anschluss, etwa von zu Hause ins Mobilfunknetz, muss die
+  App die Playlist neu laden. Bis dahin werden die Links abgewiesen, mit dem
+  Hinweis, die Playlist neu zu laden.
+- Wähle eine Gültigkeit, die länger ist als der Abstand, in dem die Apps deiner
+  Kunden die Playlist neu laden, oft 24 Stunden.
+- Apps, die die Playlist über einen eigenen Server holen, können sie nicht
+  abspielen.
+- Filme und Folgen aus einer entfernten Quelle, die das Panel selbst durchreicht,
+  bekommen einen Link derselben Art, auch in Apps mit Anmeldung. In einem laufenden
+  Film lässt sich noch zwölf Stunden nach Ende der Gültigkeit spulen.
+- Sonst nicht erfasst sind Apps, die sich mit dem Benutzernamen anmelden (Xtream Codes
+  API), und Enigma2-Bouquets: Sie nutzen keine Playlist-Links.
+- Mit **Legacy (Benutzername/Passwort im Link)** unter **Playlist & API** hat die
+  Option keine Wirkung; die Seite sagt es dann.
+
+Schaltest du es wieder aus, sind die schon verteilten Links sofort frei.
 
 ### 4.3 Leak-Check
 
@@ -268,10 +294,15 @@ Mögliche Ergebnisse und was du tust:
 |---|---|
 | Die öffentliche Adresse des Hauptservers ist unbekannt | Unter **Einstellungen › Domains** bei Cloudflare DNS die IP des Hauptservers eintragen. |
 | {host} zeigt direkt auf den Hauptserver | Den Eintrag in Cloudflare auf "Proxied" stellen. |
+| {host} hat keinen DNS-Eintrag | Den Eintrag anlegen oder die Domain entfernen. |
+| {host} zeigt auf eine andere Adresse | Prüfen, ob die Adresse stimmt. Ist es eine Adresse des Hauptservers, die das Panel nicht kennt, sie unter **IP des Hauptservers** eintragen. |
+| Live-Kanäle haben den Hauptserver in ihrer Serverliste | Diesen Kanälen nur Load Balancer geben (Kanal, Abschnitt **Server**). |
 | Domains laufen über Cloudflare, aber der Cloudflare-Modus ist aus | Den **Cloudflare-Modus** einschalten. |
-| Stream-Links sind nicht an die Adresse des Zuschauers gebunden | **Stream-Tokens an die IP binden** einschalten. |
+| Playlist-Links sind nicht an die Adresse des Zuschauers gebunden | Wenn Playlists weitergegeben werden: **Playlist-Links an die Adresse des Zuschauers binden** einschalten. |
 
-„Nichts gefunden.“ heißt: Der Check hat keine Lücke entdeckt.
+Der Check sieht sich deine Domains, das Reseller-DNS, die öffentliche URL und die
+Server der Kanäle an. Alles sieht er nicht: Selbst verschickte E-Mails oder alte
+DNS-Einträge zum Beispiel prüft er nicht.
 
 ---
 
@@ -395,8 +426,8 @@ Diese Liste stützt sich auf die Empfehlungen, die das Panel selbst gibt:
       ihn geheim halten.
 - [ ] Panel-, Login- und Shop-Domains über Cloudflare leiten (Free-Plan reicht),
       dann den **Cloudflare-Modus** einschalten.
-- [ ] **Stream-Tokens an die IP binden** anlassen, die **Gültigkeit der
-      Stream-Tokens** kurz halten (das Panel nennt 6 Stunden als Beispiel).
+- [ ] Werden Playlists weitergegeben: **Playlist-Links an die Adresse des
+      Zuschauers binden** einschalten (Abschnitt 4.2).
 - [ ] Nach jeder Änderung an Domains, Cloudflare oder Load Balancern den
       **Leak-Check** laufen lassen.
 - [ ] Bei **Account-Sharing** mit **Line deaktivieren** das IP-Limit großzügig
@@ -438,10 +469,10 @@ Adresse von Cloudflare. Schalte ihn ein und führe den **Leak-Check** aus.
 **Ein Kunde nutzt bewusst ein VPN. Wie lasse ich ihn durch?**
 Schalte an seiner Line **VPN erlauben** ein (Kapitel [Lines](./lines.md)).
 
-**Geteilte Stream-Links funktionieren noch.**
-Prüfe, ob **Stream-Tokens an die IP binden** an ist. Ein Link funktioniert dann
-nur von der IP, die ihn geholt hat, und nur so lange, wie die **Gültigkeit der
-Stream-Tokens** erlaubt.
+**Eine weitergegebene Playlist funktioniert noch.**
+Prüfe, ob **Playlist-Links an die Adresse des Zuschauers binden** an ist. Es gilt
+für Playlists, die danach geladen werden. Apps, die sich mit dem Benutzernamen
+anmelden, begrenzen die Verbindungen der Line und das **Account-Sharing**.
 
 **Warum sehe ich die Zugangscodes, kann sie aber nicht ändern?**
 Nur der Inhaber kann sie ändern.

@@ -72,6 +72,10 @@ and services** or **Channels**. When a problem occurs several times, the count
 is shown (e.g. "3×"). The page reloads every 30 seconds. The number in the menu
 counts open and acknowledged incidents.
 
+When no incident is open but the dashboard shows a problem, the **Open** tab lists
+it too, with **No open incident** below it. "Nothing open – everything works."
+appears only when the dashboard shows no problem either.
+
 A badge shows the state: **Warning**, **Critical** (it pulses as long as
 nobody has acknowledged the incident), **Acknowledged** or **Resolved**.
 

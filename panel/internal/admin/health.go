@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/notify"
 	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
 
@@ -91,6 +92,16 @@ type serverIssuer interface {
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	servers, global, issues := h.healthReport(r.Context())
+	for _, is := range global {
+		if is.Key != "admin.issue_backup" {
+			continue
+		}
+		if reason := is.Args["error"]; ownerReads(r) {
+			is.Args["error"] = h.backups.Problem(r.Context())
+		} else {
+			is.Args["error"] = h.b.T(i18n.LangFrom(r.Context()), reason)
+		}
+	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"servers": servers, "issues": global, "problem_count": issues, "time": time.Now()})
 }
 
@@ -152,6 +163,11 @@ func (h *Handler) healthReport(ctx context.Context) ([]serverHealth, []healthIss
 	servers = append(servers, main)
 
 	// Services without a server of their own.
+	if h.backups != nil {
+		if e := h.backups.Reason(ctx); e != "" { // a text's key: the readers translate it
+			global = append(global, healthIssue{Level: "warning", Key: "admin.issue_backup", Link: "/backups", Args: map[string]string{"error": e}})
+		}
+	}
 	if srcs, err := h.st.ListEPGSources(ctx); err == nil {
 		for _, src := range srcs {
 			if src.Enabled && src.LastError != "" {

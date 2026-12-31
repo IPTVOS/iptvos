@@ -86,3 +86,24 @@ func TestPlayTokenCatchup(t *testing.T) {
 		t.Fatalf("live token with a range: %+v", live)
 	}
 }
+
+// A link handed out with the protection on names when and to whom.
+func TestPlayTokenBound(t *testing.T) {
+	b, err := NewPlayBox("0123456789abcdef0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ip := range []string{"192.0.2.7", "2001:db8:1:2:aaaa::1", ""} {
+		in := PlayToken{Kind: PlaySeries, LineID: 9, ID: 1_000_000_077, PassFP: 5, Issued: 1_800_000_000, Addr: AddrKey(ip)}
+		out, err := b.Open(b.Seal(in))
+		if err != nil || out != in {
+			t.Fatalf("%q: %+v %v", ip, out, err)
+		}
+	}
+	if AddrKey("2001:db8:1:2::1") != AddrKey("2001:db8:1:2:ffff::9") || AddrKey("2001:db8:1:2::1") == AddrKey("2001:db8:1:3::1") {
+		t.Fatal("an IPv6 address counts as its /64")
+	}
+	if AddrKey("::ffff:192.0.2.7") != "192.0.2.7" || AddrKey("x") != "" {
+		t.Fatal("address forms")
+	}
+}

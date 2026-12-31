@@ -3,6 +3,7 @@ import { KeyRound, RefreshCw } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { useSaveSettings } from '../lib/queries';
+import { changes, withEdits } from '../lib/edits';
 import { PANEL } from '../lib/panel';
 import type { SettingsValues } from '../lib/types';
 import { Alert, Button, Card, CardActions, CardBody, CardHeader, CopyField, Field, Input, useConfirm } from '../components/ui';
@@ -21,12 +22,15 @@ export function AccessCodes({ v }: { v: SettingsValues }) {
   const { isOwner } = useAuth();
   const save = useSaveSettings();
   const confirm = useConfirm();
-  const [admin, setAdmin] = useState(v.admin_path);
-  const [reseller, setReseller] = useState(v.reseller_path);
+  const [codes, setCodes] = useState<{ admin_path?: string; reseller_path?: string }>({}); // only what was typed here (lib/edits.ts)
+  const { admin_path: admin, reseller_path: reseller } = withEdits({ admin_path: v.admin_path, reseller_path: v.reseller_path }, codes);
+  const setAdmin = (x: string) => setCodes((s) => ({ ...s, admin_path: x }));
+  const setReseller = (x: string) => setCodes((s) => ({ ...s, reseller_path: x }));
   const [error, setError] = useState<string | null>(null);
   const origin = location.origin;
   const copy = { copyLabel: t('admin.copy'), copiedLabel: t('admin.copied_short') };
-  const changed = admin !== v.admin_path || reseller !== v.reseller_path;
+  const patch = changes(v, codes);
+  const changed = Object.keys(patch).length > 0;
   const valid = codeRe.test(admin) && codeRe.test(reseller) && admin !== reseller;
 
   const submit = async () => {
@@ -38,7 +42,8 @@ export function AccessCodes({ v }: { v: SettingsValues }) {
     });
     if (!ok) return;
     try {
-      await save.mutateAsync({ admin_path: admin, reseller_path: reseller });
+      await save.mutateAsync(patch);
+      setCodes({});
       // The panel now lives under the new code.
       if (admin !== v.admin_path) window.location.href = `/${admin}/settings`;
     } catch (e) { setError((e as Error).message); }

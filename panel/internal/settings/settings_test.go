@@ -94,3 +94,11 @@ func TestKeysDefaults(t *testing.T) {
 		t.Fatalf("defaults: %+v", d)
 	}
 }
+
+// TestLinkProtectionDefault: a new panel, and "Reset all", leave the link
+// protection off.
+func TestLinkProtectionDefault(t *testing.T) {
+	if v := Defaults(); v.BindTokenIP || v.PlaylistLinks != "play" || v.TokenTTLHours != 24 {
+		t.Fatalf("bound %v, links %s, %d h", v.BindTokenIP, v.PlaylistLinks, v.TokenTTLHours)
+	}
+}

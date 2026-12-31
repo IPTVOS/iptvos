@@ -10,6 +10,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/vod/catalog"
 	"github.com/IPTVOS/iptvos/panel/internal/words"
@@ -82,7 +83,11 @@ func TestXUIPlayByOldID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{st: st, b: b, vod: catalog.New(st), links: box}
+	set := settings.New(st) // whether links expire
+	if err := set.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{st: st, b: b, vod: catalog.New(st), links: box, set: set}
 	play := func(u *store.User, kind string, id int64) (int, string) {
 		rec := httptest.NewRecorder()
 		// kf: a keyframe ask, so no play is counted (no cache in this test)

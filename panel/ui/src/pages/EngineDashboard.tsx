@@ -4,16 +4,16 @@ import { Activity, ArrowDownUp, ChevronRight, CircleAlert, HardDrive, ShieldChec
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useHealth, useStats } from '../lib/queries';
-import { channelProblems, dashTableServers, fmtBps, keptIssues, serversTile, type DashServer, type EngineDashboard, type EngineProblem, type EngineStates } from '../lib/engineStatus';
+import { currentProblems, dashTableServers, fmtBps, serversTile, type DashServer, type EngineDashboard, type EngineProblem, type EngineStates } from '../lib/engineStatus';
 import { Badge, Card, CardHeader, DataTable, StatCard, cn, type Column, type Tone } from '../components/ui';
 
 // The stream servers' dashboard (#73, K-223): a few numbers from the servers'
 // reports and the problems with a link to the page that fixes each.
 
 /** The stream servers' dashboard; undefined while the engine is off on this panel (404) or not loaded. */
-export function useEngineDashboard() {
+export function useEngineDashboard(enabled = true) {
   return useQuery({ queryKey: ['engine-dashboard'], queryFn: () => api<EngineDashboard>('GET', '/api/admin/engine/dashboard'),
-    refetchInterval: 5_000, retry: false });
+    refetchInterval: 5_000, retry: false, enabled });
 }
 
 /** The channels' 2.0 states by stream id (only those that are not idle). */
@@ -40,7 +40,15 @@ export function DiskCell({ s }: { s: DashServer }) {
     : <Badge tone={s.disk === 'full' ? 'danger' : 'warning'}>{pct}</Badge>;
 }
 
-function ProblemList({ problems }: { problems: EngineProblem[] }) {
+/** What is wrong now (lib/engineStatus currentProblems); known: every part answered, so an empty list means all is fine. */
+export function useProblems(enabled = true): { problems: EngineProblem[]; known: boolean } {
+  const dash = useEngineDashboard(enabled);
+  const health = useHealth(enabled).data;
+  const stats = useStats(enabled).data;
+  return { problems: currentProblems(dash.data, health, stats?.channels), known: !!health && !!stats && !dash.isLoading };
+}
+
+export function ProblemList({ problems }: { problems: EngineProblem[] }) {
   const { t } = useI18n();
   const critical = problems.some((p) => p.level === 'critical');
   return (
@@ -66,15 +74,7 @@ function ProblemList({ problems }: { problems: EngineProblem[] }) {
 export function EngineHealth({ d }: { d: EngineDashboard }) {
   const { t } = useI18n();
   const nav = useNavigate();
-  const health = useHealth().data;
-  const quality = channelProblems(useStats().data?.channels);
-  // the stream servers' problems first, then the panel's own checks (the host, EPG, providers)
-  const problems: EngineProblem[] = [...d.problems, ...keptIssues(health ? [...health.servers.flatMap((x) => x.issues), ...health.issues] : [])
-    .map((i) => ({ level: i.level === 'critical' ? 'critical' as const : 'warning' as const, key: i.key, args: i.args, link: i.link }))];
-  if (quality.total > 0) { // the running channels' quality as the stream servers see it (#131)
-    problems.push({ level: 'warning', key: 'admin.issue_channel_quality', link: '/channels?state=problems',
-      args: { n: String(quality.total), frozen: String(quality.frozen), looping: String(quality.looping), silent: String(quality.silent) } });
-  }
+  const { problems, known } = useProblems();
   const tile = serversTile(d);
   const rows = dashTableServers(d.servers);
   const c = d.channels;
@@ -90,7 +90,7 @@ export function EngineHealth({ d }: { d: EngineDashboard }) {
   ];
   return (
     <div className="mb-5 space-y-5">
-      {problems.length > 0 ? <ProblemList problems={problems} /> : (
+      {problems.length > 0 ? <ProblemList problems={problems} /> : known && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-surface px-4 py-2.5 text-[13px]">
           <span className="relative flex size-2"><span className="absolute inline-flex size-full rounded-full bg-success opacity-60 motion-safe:animate-ping" /><span className="relative inline-flex size-2 rounded-full bg-success" /></span>
           <span className="font-medium text-text">{t('admin.dash_all_ok')}</span>

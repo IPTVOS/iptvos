@@ -5,10 +5,7 @@ package domains
 
 import (
 	"context"
-	"crypto/tls"
-	"errors"
 	"net"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -46,10 +43,13 @@ type Service struct {
 	loaded time.Time
 
 	notify Notifier
+
+	checker // check.go
 }
 
 func New(st *store.Store, publicURL string) *Service {
-	s := &Service{st: st}
+	s := &Service{st: st, checker: newChecker()}
+	s.client.Transport = s.transport()
 	if u, err := url.Parse(publicURL); err == nil {
 		s.publicHost = HostOnly(u.Host)
 	}
@@ -143,52 +143,6 @@ func PanelAllowed(list []store.Domain, host, publicHost string) bool {
 func (s *Service) PublicHost() string { return s.publicHost }
 
 // ---- checks -------------------------------------------------------------------------------
-
-// Check looks up the domain and asks it over HTTPS: the address must be the
-// one of its server and the certificate must be valid.
-func (s *Service) Check(ctx context.Context, d *store.Domain) (status, detail string, certExpires *time.Time) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	var r net.Resolver
-	ips, err := r.LookupHost(ctx, d.Host)
-	if err != nil || len(ips) == 0 {
-		return "dns_missing", "no DNS record", nil
-	}
-	if want := s.expectedIPs(ctx, d); len(want) > 0 && !overlap(ips, want) {
-		return "dns_mismatch", "points to " + strings.Join(ips, ", ") + ", expected " + strings.Join(want, ", "), nil
-	}
-	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+d.Host+"/healthz", nil)
-	resp, err := client.Do(req)
-	if err != nil {
-		var cert *tls.CertificateVerificationError
-		if errors.As(err, &cert) || strings.Contains(err.Error(), "certificate") || strings.Contains(err.Error(), "tls") {
-			return "tls", err.Error(), nil
-		}
-		return "unreachable", err.Error(), nil
-	}
-	defer resp.Body.Close()
-	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
-		t := resp.TLS.PeerCertificates[0].NotAfter
-		certExpires = &t
-	}
-	return "ok", "", certExpires
-}
-
-// expectedIPs are the addresses the domain should point to: the PUBLIC_URL
-// host (none known = any address is accepted).
-func (s *Service) expectedIPs(ctx context.Context, d *store.Domain) []string {
-	host := s.publicHost
-	if host == "" || host == d.Host {
-		return nil
-	}
-	if net.ParseIP(host) != nil {
-		return []string{host}
-	}
-	var r net.Resolver
-	ips, _ := r.LookupHost(ctx, host)
-	return ips
-}
 
 func overlap(a, b []string) bool {
 	for _, x := range a {

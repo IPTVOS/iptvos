@@ -1,11 +1,14 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/lastuse"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -22,7 +25,35 @@ type integration struct {
 	State  string `json:"state"`            // ok | off | error
 	Count  int    `json:"count,omitempty"`  // entries (channels …)
 	Detail string `json:"detail,omitempty"` // server or address, never a secret
-	Error  string `json:"error,omitempty"`  // last known error
+	Error  string `json:"error,omitempty"`  // last known error, word for word: only for the owner
+	// how the last use went (mail, tmdb, cloudflare, proxycheck)
+	Problem string     `json:"problem,omitempty"`  // what is missing, a key the page has a text for
+	ErrorAt *time.Time `json:"error_at,omitempty"` // when Error happened
+	OKAt    *time.Time `json:"ok_at,omitempty"`    // when it worked last (to about ten minutes)
+}
+
+// SetUses plugs in what remembers the services' last use.
+func (h *Handler) SetUses(t *lastuse.Tracker) { h.uses = t }
+
+// usedService is a service with its last use; off when it is not set up.
+func (h *Handler) usedService(ctx context.Context, key string, configured bool) integration {
+	it := integration{Key: key, State: integrationState(configured, "")}
+	if !configured {
+		return it
+	}
+	u := h.uses.Last(ctx, key)
+	it.State, it.OKAt = integrationState(true, u.Error), u.OKAt
+	if u.Error != "" {
+		it.Error, it.Problem, it.ErrorAt = u.Error, u.Problem, u.ErrorAt
+	}
+	return it
+}
+
+// ownerReads: the request is the owner's (or the API token's), who may read
+// what other servers and programs answered word for word.
+func ownerReads(r *http.Request) bool {
+	p := principal(r)
+	return p != nil && (p.APIKey || p.Role == "owner")
 }
 
 // integrationState: off when not set up, error when the last use failed.
@@ -47,7 +78,7 @@ func (h *Handler) integrations(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var out []integration
 
-	mail := integration{Key: "mail", State: integrationState(h.mailOK(), "")}
+	mail := h.usedService(ctx, lastuse.Mail, h.mailOK())
 	if h.mailOK() {
 		mail.Detail = h.mail.Config().Host
 	}
@@ -63,10 +94,11 @@ func (h *Handler) integrations(w http.ResponseWriter, r *http.Request) {
 		out = append(out, it)
 	}
 
-	out = append(out, integration{Key: "tmdb", State: integrationState(h.vod != nil && h.vod.TMDBConfigured(ctx), "")})
-	out = append(out, integration{Key: "cloudflare", State: integrationState(h.dns != nil && h.dns.DNSConnected(ctx), "")})
-	pc := integration{Key: "proxycheck", State: integrationState(h.ng != nil && h.ng.KeySet(ctx), "")}
-	if pc.State == "ok" && h.set.Get().VPNDetection == "proxycheck" {
+	out = append(out, h.usedService(ctx, lastuse.TMDB, h.vod != nil && h.vod.TMDBConfigured(ctx)))
+	out = append(out, h.usedService(ctx, lastuse.Cloudflare, h.dns != nil && h.dns.DNSConnected(ctx)))
+	pcUsed := h.set.Get().VPNDetection == "proxycheck" // it also works without a key
+	pc := h.usedService(ctx, lastuse.Proxycheck, h.ng != nil && (pcUsed || h.ng.KeySet(ctx)))
+	if pc.State != "off" && pcUsed {
 		pc.Detail = "active"
 	}
 	out = append(out, pc)
@@ -91,6 +123,11 @@ func (h *Handler) integrations(w http.ResponseWriter, r *http.Request) {
 		}
 		it.State = integrationState(it.Count > 0, it.Error)
 		out = append(out, it)
+	}
+	if !ownerReads(r) {
+		for i := range out {
+			out[i].Error = "" // State and Problem say what others need
+		}
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": out})
 }

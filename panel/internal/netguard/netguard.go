@@ -15,9 +15,11 @@
 package netguard
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -26,6 +28,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/geoip"
+	"github.com/IPTVOS/iptvos/panel/internal/lastuse"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -58,7 +61,11 @@ type Service struct {
 	box    *secure.Box
 	client *http.Client
 	base   string // proxycheck.io API (tests point it elsewhere)
+	uses   *lastuse.Tracker
 }
+
+// SetUses keeps how proxycheck.io answered last, for Settings › Integrations.
+func (s *Service) SetUses(t *lastuse.Tracker) { s.uses = t }
 
 func New(geo *geoip.Service, set *settings.Service, st *store.Store, kv KV, box *secure.Box) *Service {
 	return &Service{geo: geo, set: set, st: st, kv: kv, box: box, client: &http.Client{Timeout: 3 * time.Second}, base: "https://proxycheck.io/v2/"}
@@ -146,9 +153,33 @@ func (s *Service) proxycheck(ctx context.Context, ip string) (*pcAnswer, error) 
 			return &a, nil
 		}
 	}
+	a, err := s.ask(ctx, ip, s.apiKey(ctx))
+	if ctx.Err() == nil { // else the player went away
+		problem := ""
+		if errors.As(err, new(*refusedError)) {
+			problem = "refused"
+		}
+		s.uses.Note(lastuse.Proxycheck, err, problem)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if b, err := json.Marshal(a); err == nil {
+		_ = s.kv.KVSet(ctx, ck, string(b), 24*time.Hour)
+	}
+	return a, nil
+}
+
+// refusedError: proxycheck.io answers, but not the question (its message).
+type refusedError struct{ msg string }
+
+func (e *refusedError) Error() string { return "proxycheck.io: " + e.msg }
+
+// ask looks ip up with the key ("" = without one).
+func (s *Service) ask(ctx context.Context, ip, key string) (*pcAnswer, error) {
 	q := url.Values{"vpn": {"1"}, "asn": {"1"}}
-	if k := s.apiKey(ctx); k != "" {
-		q.Set("key", k)
+	if key != "" {
+		q.Set("key", key)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+url.PathEscape(ip)+"?"+q.Encode(), nil)
 	if err != nil {
@@ -156,15 +187,24 @@ func (s *Service) proxycheck(ctx context.Context, ip string) (*pcAnswer, error) 
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) { // without the address: the key is in it
+			err = fmt.Errorf("proxycheck.io: %w", ue.Err)
+		}
 		return nil, err
 	}
 	defer resp.Body.Close()
 	var body map[string]json.RawMessage
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&body) != nil {
-		return nil, errProxycheck
-	}
-	var status string
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	var status, msg string
 	_ = json.Unmarshal(body["status"], &status)
+	_ = json.Unmarshal(body["message"], &msg)
+	if status == "denied" || status == "error" {
+		return nil, &refusedError{cmp.Or(msg, status)}
+	}
+	if resp.StatusCode != http.StatusOK || body == nil {
+		return nil, fmt.Errorf("proxycheck.io: HTTP %d", resp.StatusCode)
+	}
 	var rec struct {
 		ASN      string `json:"asn"`
 		Provider string `json:"provider"`
@@ -182,9 +222,6 @@ func (s *Service) proxycheck(ctx context.Context, ip string) (*pcAnswer, error) 
 	}
 	if a.VPN {
 		a.Reason = "proxycheck_" + strings.ToLower(strings.ReplaceAll(rec.Type, " ", "_"))
-	}
-	if b, err := json.Marshal(a); err == nil {
-		_ = s.kv.KVSet(ctx, ck, string(b), 24*time.Hour)
 	}
 	return &a, nil
 }
@@ -207,13 +244,29 @@ func (s *Service) apiKey(ctx context.Context) string {
 // KeySet reports whether a proxycheck.io key is stored.
 func (s *Service) KeySet(ctx context.Context) bool { return s.apiKey(ctx) != "" }
 
-// SetKey stores the proxycheck.io key sealed ("" removes it).
+// keyTestIP is asked about to try a key: a public resolver's address.
+const keyTestIP = "1.1.1.1"
+
+// ErrKeyRefused: proxycheck.io does not take the key.
+var ErrKeyRefused = errors.New("proxycheck.io refuses the key")
+
+// SetKey tries the proxycheck.io key and stores it sealed ("" removes it).
 func (s *Service) SetKey(ctx context.Context, key string) error {
 	key = strings.TrimSpace(key)
 	if key != "" {
+		_, err := s.ask(ctx, keyTestIP, key)
+		if r := (*refusedError)(nil); errors.As(err, &r) {
+			return fmt.Errorf("%w: %s", ErrKeyRefused, r.msg)
+		} else if err != nil {
+			return err
+		}
 		key = s.box.Seal(key)
 	}
-	return s.st.SetSetting(ctx, keyField, key)
+	if err := s.st.SetSetting(ctx, keyField, key); err != nil {
+		return err
+	}
+	s.uses.Forget(ctx, lastuse.Proxycheck)
+	return nil
 }
 
 // ---- built-in list (geoip.HostingASN, geoip.HosterName) ----------------------------------

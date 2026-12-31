@@ -47,6 +47,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/hqlink"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/lastuse"
 	"github.com/IPTVOS/iptvos/panel/internal/ledger"
 	"github.com/IPTVOS/iptvos/panel/internal/logos"
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
@@ -99,6 +100,7 @@ type Handler struct {
 	updates        *updates.Checker   // release channel (update available)
 	hqLink         *hqlink.Service    // the IPTV OS account link (hqlink.go)
 	packageNeeds   func() []string    // tests: the modules that need the package with modules (else hqLink's)
+	uses           *lastuse.Tracker   // the external services' last use (integrations.go)
 	backups        *backup.Service    // the panel's own backups (maintenance.go)
 	move           *mainmove.Service  // the move of Main to another server (mainmove.go, #147)
 	mover          MainMover          // its link part (the stream engine); nil: off

@@ -18,6 +18,7 @@ type fake struct {
 	records map[string]record
 	next    int
 	token   string
+	writes  int // PUT and DELETE
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +63,11 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(false, nil, "Record does not exist.", 81044)
 			return
 		}
+		if r.Method == http.MethodGet {
+			reply(true, f.records[id], "", 0)
+			return
+		}
+		f.writes++
 		if r.Method == http.MethodDelete {
 			delete(f.records, id)
 			reply(true, map[string]string{"id": id}, "", 0)
@@ -100,19 +106,21 @@ func TestClient(t *testing.T) {
 	if _, ok := ZoneFor(zones, "other.org"); ok {
 		t.Fatal("no zone for other.org")
 	}
-	id, err := c.UpsertA(ctx, "z1", "cdn1.example.net", "203.0.113.5", "")
-	if err != nil || f.records[id].Content != "203.0.113.5" || f.records[id].Proxied || f.records[id].Type != "A" {
+	made, err := c.UpsertA(ctx, "z1", "cdn1.example.net", "203.0.113.5", Known{})
+	id := made.ID
+	if err != nil || !made.Created || f.records[id].Content != "203.0.113.5" || f.records[id].Proxied || f.records[id].Type != "A" {
 		t.Fatalf("create: %v %+v", err, f.records[id])
 	}
 	// an existing record of the name is reused, not duplicated
-	id2, err := c.UpsertA(ctx, "z1", "cdn1.example.net", "203.0.113.6", "")
-	if err != nil || id2 != id || len(f.records) != 1 || f.records[id].Content != "203.0.113.6" {
+	id2, err := c.UpsertA(ctx, "z1", "cdn1.example.net", "203.0.113.6", Known{})
+	if err != nil || id2.ID != id || id2.Created || len(f.records) != 1 || f.records[id].Content != "203.0.113.6" {
 		t.Fatalf("reuse: %v %v %+v", err, id2, f.records)
 	}
 	// deleted in Cloudflare: created again
 	delete(f.records, id)
-	id3, err := c.UpsertA(ctx, "z1", "cdn1.example.net", "2001:db8::1", id)
-	if err != nil || f.records[id3].Type != "AAAA" {
+	made, err = c.UpsertA(ctx, "z1", "cdn1.example.net", "2001:db8::1", made)
+	id3 := made.ID
+	if err != nil || !made.Created || f.records[id3].Type != "AAAA" {
 		t.Fatalf("recreate: %v %+v", err, f.records)
 	}
 	if err := c.Delete(ctx, "z1", id3); err != nil || len(f.records) != 0 {
@@ -120,6 +128,71 @@ func TestClient(t *testing.T) {
 	}
 	if err := c.Delete(ctx, "z1", id3); err != nil {
 		t.Fatalf("delete twice: %v", err)
+	}
+}
+
+// What a refusal lacks, in the panel's words: the token, the zones, the DNS
+// permission – or nothing of these.
+func TestProblem(t *testing.T) {
+	ctx := context.Background()
+	api := &fake{records: map[string]record{}, token: "good"}
+	readonly := func(refuse func(*http.Request) bool) string {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if refuse(r) {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":10000,"message":"Authentication error"}]}`))
+				return
+			}
+			api.ServeHTTP(w, r)
+		}))
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	dns := func(r *http.Request) bool { return strings.Contains(r.URL.Path, "/dns_records") }
+	if err := New("good", readonly(dns)).Verify(ctx); Problem(err) != ProblemDNS {
+		t.Errorf("no DNS permission at all: %v", err)
+	}
+	c := New("good", readonly(func(r *http.Request) bool { return dns(r) && r.Method != http.MethodGet }))
+	var last error
+	c.Done = func(_ string, err error) { last = err }
+	if err := c.Verify(ctx); err != nil || last != nil {
+		t.Errorf("read only: %v", err)
+	}
+	if _, err := c.UpsertA(ctx, "z1", "a.example.net", "203.0.113.5", Known{}); Problem(err) != ProblemDNS || last == nil {
+		t.Errorf("a change with a token that only reads: %v", err)
+	}
+	if err := New("good", readonly(func(r *http.Request) bool { return r.URL.Path == "/zones" })).Verify(ctx); Problem(err) != "" && Problem(err) != ProblemZones {
+		t.Errorf("no zones: %v", err)
+	}
+	if err := New("bad", readonly(func(*http.Request) bool { return false })).Verify(ctx); Problem(err) != ProblemToken {
+		t.Errorf("an unknown token: %v", err)
+	}
+	if Problem(nil) != "" || Problem(context.DeadlineExceeded) != "" {
+		t.Error("no refusal")
+	}
+}
+
+// TestUpsertKeepsProxy: what the operator set at Cloudflare stays – the
+// proxy (orange cloud), its comment – and a right record is not written.
+func TestUpsertKeepsProxy(t *testing.T) {
+	f := &fake{records: map[string]record{}, token: "good"}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	ctx, c := context.Background(), New("good", srv.URL)
+	for _, given := range []bool{true, false} { // by its id, and found by its name
+		f.records, f.writes = map[string]record{"r9": {ID: "r9", Type: "A", Name: "panel.example.net", Content: "203.0.113.5", TTL: 1, Proxied: true, Comment: "mine"}}, 0
+		rec := Known{}
+		if given {
+			rec = Known{ID: "r9", Created: true}
+		}
+		if got, err := c.UpsertA(ctx, "z1", "panel.example.net", "203.0.113.5", rec); err != nil || got != (Known{"r9", given}) || f.writes != 0 {
+			t.Fatalf("nothing to change: %v %+v, %d writes", err, got, f.writes)
+		}
+		after, err := c.UpsertA(ctx, "z1", "panel.example.net", "203.0.113.6", rec)
+		got := f.records["r9"]
+		if err != nil || after != (Known{"r9", given}) || got.Content != "203.0.113.6" || !got.Proxied || got.TTL != 1 || got.Comment != "mine" {
+			t.Fatalf("moved: %v %+v", err, got)
+		}
 	}
 }
 
@@ -173,7 +246,7 @@ func TestTokenIPFilter(t *testing.T) {
 	if err := c.Verify(ctx); err != nil {
 		t.Fatalf("not tried over IPv4: %v", err)
 	}
-	if id, err := c.UpsertA(ctx, "z1", "a.example.net", "203.0.113.5", ""); err != nil || api.records[id].Content != "203.0.113.5" {
+	if got, err := c.UpsertA(ctx, "z1", "a.example.net", "203.0.113.5", Known{}); err != nil || api.records[got.ID].Content != "203.0.113.5" {
 		t.Fatalf("a call with a body: %v %+v", err, api.records)
 	}
 }
