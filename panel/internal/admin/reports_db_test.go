@@ -2,10 +2,12 @@ package admin
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,6 +91,27 @@ func TestReportDays(t *testing.T) {
 	}
 	if rep.From != "2026-03-01" || rep.To != "2026-03-31" {
 		t.Errorf("period %s – %s", rep.From, rep.To)
+	}
+
+	// the CSV has a line per currency: the amounts are numbers, the other figures stand once
+	w = httptest.NewRecorder()
+	r = httptest.NewRequest("GET", "/api/admin/reseller-reports?from=2026-03-01&to=2026-03-31&format=csv", nil)
+	h.resellerReports(w, r.WithContext(adminauth.WithPrincipal(ctx, &adminauth.Principal{Role: "owner", APIKey: true})))
+	table, err := csv.NewReader(w.Body).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paid []string
+	for _, x := range table[1:] {
+		if _, err := strconv.ParseFloat(x[10], 64); err != nil {
+			t.Errorf("paid is not a number: %v", x)
+		}
+		if x[0] == name {
+			paid = append(paid, x[10]+" "+x[11]+" total "+x[9])
+		}
+	}
+	if strings.Join(paid, ", ") != "35.00 EUR total 0, 12.00 USD total " {
+		t.Errorf("CSV: %q", paid)
 	}
 	for _, x := range rep.Resellers {
 		if x.AccountID == a.ID {

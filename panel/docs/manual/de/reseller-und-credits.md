@@ -407,7 +407,9 @@ Zeitzone des Panels.
   Sub-Reseller**, **Lines erstellt**, **Verlängert**, **Aktive Lines**
   (aktiv / gesamt) und das aktuelle Guthaben (**Credits**). Sortiert ist nach
   **Credits verbraucht**; ein Klick auf eine Spaltenüberschrift sortiert um.
-- **CSV** lädt die Tabelle herunter.
+- **CSV** lädt die Tabelle herunter. Hat ein Konto in mehreren Währungen
+  bezahlt, steht es mit einer Zeile je Währung darin; die übrigen Zahlen stehen
+  in der ersten.
 
 So werden die Zahlen gezählt:
 

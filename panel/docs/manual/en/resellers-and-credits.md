@@ -394,7 +394,8 @@ to today, the end date counts). Days and months follow the panel's timezone.
   sub-resellers**, **Lines created**, **Extended**, **Active lines**
   (active / total) and the current balance (**Credits**). It is sorted by
   **Credits used**; a click on a column header sorts differently.
-- **CSV** downloads the table.
+- **CSV** downloads the table. If an account paid in several currencies, it has
+  one line per currency; its other figures are in the first of them.
 
 This is how the figures are counted:
 

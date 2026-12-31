@@ -4,10 +4,10 @@ import (
 	"encoding/csv"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // Reseller reports (team: all resellers; a reseller: itself and its
@@ -59,16 +59,18 @@ func (h *Handler) resellerReports(w http.ResponseWriter, r *http.Request) {
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"account", "group", "balance", "credits_in", "credits_used", "credits_to_subresellers", "lines_created", "lines_extended", "lines_active", "lines_total", "paid", "paid_currency"})
 	for _, x := range list {
-		paid, currencies := []string{}, []string{}
-		for _, m := range x.Paid {
-			paid, currencies = append(paid, strconv.FormatFloat(float64(m.Cents)/100, 'f', 2, 64)), append(currencies, m.Currency)
-		}
+		paid := x.Paid
 		if len(paid) == 0 {
-			paid = []string{"0.00"}
+			paid = []store.MoneySum{{}}
 		}
-		_ = cw.Write([]string{x.Username, x.Group, x.Balance.String(), x.CreditsIn.String(), x.CreditsUsed.String(), x.CreditsOut.String(),
-			strconv.Itoa(x.LinesCreated), strconv.Itoa(x.LinesExtended), strconv.Itoa(x.LinesActive), strconv.Itoa(x.LinesTotal),
-			strings.Join(paid, " + "), strings.Join(currencies, " + ")})
+		for i, m := range paid { // a line per currency; the other figures stand in the first, so that sums stay right
+			row := []string{x.Username, x.Group, "", "", "", "", "", "", "", ""}
+			if i == 0 {
+				row = []string{x.Username, x.Group, x.Balance.String(), x.CreditsIn.String(), x.CreditsUsed.String(), x.CreditsOut.String(),
+					strconv.Itoa(x.LinesCreated), strconv.Itoa(x.LinesExtended), strconv.Itoa(x.LinesActive), strconv.Itoa(x.LinesTotal)}
+			}
+			_ = cw.Write(append(row, strconv.FormatFloat(float64(m.Cents)/100, 'f', 2, 64), m.Currency))
+		}
 	}
 	cw.Flush()
 }
