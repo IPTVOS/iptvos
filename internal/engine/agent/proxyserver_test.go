@@ -82,7 +82,7 @@ func TestProxyServer(t *testing.T) {
 		return false
 	})
 	// a token for another address does not pass the proxy
-	if c := status(t, proxyURL+"/x/12/live/101.ts?t="+m.token(12, 5, testNum, "127.0.0.1")); c != http.StatusForbidden {
+	if c := status(t, proxyURL+"/x/12/live/101.ts?t="+m.token(12, 5, testNum, "2001:db8::9")); c != http.StatusForbidden {
 		t.Fatalf("a token for another address: %d", c)
 	}
 	// the proxy's report counts the forwards
@@ -110,7 +110,7 @@ func TestProxyServer(t *testing.T) {
 		t.Fatalf("a forged header from another server's link: %d", resp.StatusCode)
 	}
 	// a viewer's own header to the proxy is replaced by its real address
-	if resp, _ := get(t, noRedirect, proxyURL+"/x/12/live/101.ts?t="+m.token(12, 8, testNum, "192.0.2.9"), uplink.ViewerHeader, "192.0.2.9"); resp.StatusCode != http.StatusForbidden {
+	if resp, _ := get(t, noRedirect, proxyURL+"/x/12/live/101.ts?t="+m.token(12, 8, testNum, "2001:db8::9"), uplink.ViewerHeader, "2001:db8::9"); resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("a header sent to the proxy: %d", resp.StatusCode)
 	}
 

@@ -26,9 +26,18 @@ type Session struct {
 	Line     uint64
 	Channel  uint64
 	IP       netip.Addr
+	Peer     netip.Addr // where it plays from when that is not IP (Claims.Peer)
 	Started  time.Time
 	Issued   time.Time // of the token it was opened with (zero: from an agent before 2.0.4)
 	LastSeen time.Time
+}
+
+// from is the address the session's requests come from.
+func (s *Session) from() netip.Addr {
+	if s.Peer.IsValid() {
+		return s.Peer
+	}
+	return s.IP
 }
 
 // Sessions holds the LB's sessions.
@@ -67,7 +76,7 @@ func (s *Sessions) Open(c Claims) *Session {
 	var b [18]byte
 	_, _ = rand.Read(b[:])
 	now := s.now()
-	ss := &Session{Nonce: c.Nonce, ID: base64.RawURLEncoding.EncodeToString(b[:]), Line: c.Line, Channel: c.Channel, IP: c.IP, Started: now, Issued: c.issued(), LastSeen: now}
+	ss := &Session{Nonce: c.Nonce, ID: base64.RawURLEncoding.EncodeToString(b[:]), Line: c.Line, Channel: c.Channel, IP: c.IP, Peer: c.Peer, Started: now, Issued: c.issued(), LastSeen: now}
 	s.mu.Lock()
 	s.byID[ss.ID] = ss
 	s.mu.Unlock()
@@ -96,7 +105,7 @@ func (s *Sessions) OpenIf(c Claims, admit func(current int) bool) (*Session, boo
 	}
 	var b [18]byte
 	_, _ = rand.Read(b[:])
-	ss := &Session{Nonce: c.Nonce, ID: base64.RawURLEncoding.EncodeToString(b[:]), Line: c.Line, Channel: c.Channel, IP: c.IP, Started: now, Issued: c.issued(), LastSeen: now}
+	ss := &Session{Nonce: c.Nonce, ID: base64.RawURLEncoding.EncodeToString(b[:]), Line: c.Line, Channel: c.Channel, IP: c.IP, Peer: c.Peer, Started: now, Issued: c.issued(), LastSeen: now}
 	s.byID[ss.ID] = ss
 	return ss, true
 }
@@ -118,7 +127,7 @@ func (s *Sessions) Touch(id string, channel uint64, ip netip.Addr) (*Session, bo
 			return nil, false
 		}
 	}
-	if ss.Channel != channel || ss.IP != ip.Unmap() {
+	if ss.Channel != channel || ss.from() != ip.Unmap() {
 		return nil, false
 	}
 	if !ok { // a paused film goes on; as a new viewer when the line's connections are counted
