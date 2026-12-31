@@ -115,10 +115,7 @@ func (s *Service) validate(in *CreateInput) error {
 	if in.Priority != "" && !priorities[in.Priority] {
 		return ErrInvalid
 	}
-	in.Device = strings.TrimSpace(in.Device)
-	if len(in.Device) > 100 {
-		in.Device = in.Device[:100]
-	}
+	in.Device = store.CutUTF8(strings.TrimSpace(in.Device), 100)
 	return s.checkFiles(in.Files)
 }
 

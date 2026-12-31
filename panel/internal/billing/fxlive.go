@@ -364,7 +364,7 @@ func mergeLive(old store.FXLive, in map[string]fxLiveInput, maxMove *float64, ev
 
 func clipErr(s string) string {
 	if len(s) > 300 {
-		s = s[:300] + "…"
+		s = store.CutUTF8(s, 300) + "…"
 	}
 	return s
 }

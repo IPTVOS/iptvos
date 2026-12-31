@@ -202,7 +202,7 @@ func first(v []string, n int) []string {
 
 func trim(s string, n int) string {
 	if len(s) > n {
-		return s[:n] + "…"
+		return store.CutUTF8(s, n) + "…"
 	}
 	return s
 }
