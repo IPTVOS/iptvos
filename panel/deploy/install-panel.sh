@@ -654,6 +654,7 @@ if [ "$FRESH" = 0 ] && [ "$(db_sql iptv "SELECT count(*) FROM admins WHERE role 
 stage "Stream engine: the agent of this server (Main)" "sudo iptvos check (it names what is missing)"
 iptvos agent-sync
 iptvos host-info
+rm -f "$APP/update.pending"   # an update that was interrupted before (panel/iptvos) is finished with that
 # run again on an installed panel with --ip: the address, a restart, Main for it
 if [ "$FRESH" = 0 ] && [ -n "$IP" ]; then iptvos engine on "$IP" >/dev/null || true; fi
 # the two checks, apart: the panel is ready here; is the engine?

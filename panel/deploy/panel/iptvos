@@ -966,7 +966,7 @@ wait_healthy() {
   while [ "$left" -gt 0 ]; do
     core_healthy && return 0
     if db_works; then
-      [ "$told" = 1 ] || say "The panel changes its database: waiting for it"
+      [ "$told" = 1 ] || say "The panel changes its database: waiting for it" >&2
       told=1
       pid="$(systemctl show -p MainPID --value iptvos-core 2>/dev/null || true)"
       if [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then

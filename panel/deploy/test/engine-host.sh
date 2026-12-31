@@ -579,6 +579,11 @@ mv "$APP/.env" $T/env; rm -rf "$APP/releases/2.0.0"; run bash $T/install-unverif
 [ "$rc" = 1 ] || bad "a streaming server: exit $rc"; has "$out" "holds a streaming server (edge)" "a streaming server"
 mv $T/env "$APP/.env"; run bash $T/install-unverified.sh --package "$P.tar.gz"
 
+# over an interrupted update: the installer finished it, nothing goes back to the release before
+echo "$APP/releases/1.9.0" > "$APP/update.pending"
+run bash $T/install-unverified.sh --package "$P.tar.gz"
+[ "$rc" = 0 ] && [ ! -e "$APP/update.pending" ] || bad "the installer over an interrupted update: exit $rc, still marked as unfinished"
+
 # again without options: the release channel and the mirror stay, and the room a fresh server needs is not asked for
 sed -i 's#^UPDATE_CHANNEL=.*#UPDATE_CHANNEL=beta#; s#^UPDATE_URL=.*#UPDATE_URL=https://mirror.example.com/releases#' "$APP/.env"
 printf '#!/bin/sh\nprintf "Filesystem MB Used Available Capacity Mounted\\n/dev/x 9 1 5000 1%%%% /\\n"\n' > /stub/df; chmod 755 /stub/df
