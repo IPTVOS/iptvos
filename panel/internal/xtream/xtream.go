@@ -87,7 +87,8 @@ func (h *Handler) statusClip(w http.ResponseWriter, r *http.Request, k statuscli
 	if h.clips == nil || !h.clips.Enabled(r.Context(), k) {
 		return false
 	}
-	return h.clips.Serve(w, r, k, streamExt(r) == "m3u8")
+	ext := streamExt(r)
+	return h.clips.Serve(w, r, k, ext == "m3u8" || (ext == "" && timeshiftHLS(r))) // timeshift.php names the format in its query
 }
 
 // SetBranding shows resellers' brands under their domains (portal).
@@ -141,6 +142,13 @@ func (h *Handler) Register(mux *http.ServeMux) {
 // the user's preference (unless ?lang= overrides it). A set-top box passes
 // its session token as the password; MAG lines accept nothing else.
 func (h *Handler) authenticate(r *http.Request, username, password string) (*store.User, *http.Request, error) {
+	return h.authenticateFor(r, username, password, true)
+}
+
+// authenticateFor is authenticate for a use of the line (use), or for a
+// playlist or guide fetch, which stores nothing on the line: neither its
+// provider (ISP lock) nor an address it was used from.
+func (h *Handler) authenticateFor(r *http.Request, username, password string, use bool) (*store.User, *http.Request, error) {
 	var u *store.User
 	var err error
 	stb, app := strings.HasPrefix(password, stbTokenPrefix), false
@@ -164,11 +172,17 @@ func (h *Handler) authenticate(r *http.Request, username, password string) (*sto
 		r = r.WithContext(i18n.WithLang(r.Context(), h.b.ForRequest(r, u.LangPreference)))
 	}
 	if err == nil && !(stb && app) { // a portal app's calls come from its vendor's servers: the stream server checks and records the TV
-		if cerr := h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent()); cerr != nil {
+		check := h.auth.CheckClient
+		if !use {
+			check = h.auth.CheckFetch
+		}
+		if cerr := check(r.Context(), u, httpx.ClientIP(r), r.UserAgent()); cerr != nil {
 			h.log.Info("log.line_restricted", "user", u.Username, "ip", httpx.ClientIP(r), "reason", h.log.T(auth.MessageKey(cerr)))
 			return u, r, cerr
 		}
-		h.auth.Observe(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
+		if use {
+			h.auth.Observe(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
+		}
 	}
 	return u, r, err
 }
@@ -310,7 +324,7 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	u, r, err := h.authenticate(r, q.Get("username"), q.Get("password"))
+	u, r, err := h.authenticateFor(r, q.Get("username"), q.Get("password"), false)
 	if err == nil && isSTB(r) {
 		err = auth.ErrMagOnly // boxes use the portal, not playlists
 	}
@@ -630,7 +644,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 			out = append(out, h.streamEntry(base, p.num, *p.s, catID))
 		}
 		if action == "get_vod_streams" {
-			out = append(out, h.libraryVODStreams(ctx, u, catFilter, len(out))...)
+			out = append(out, h.libraryVODStreams(ctx, panelBase(r), u, catFilter, len(out))...)
 		}
 		httpx.JSON(w, http.StatusOK, out)
 	case "get_vod_info":
@@ -655,13 +669,13 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 			},
 			"movie_data": map[string]any{
 				"stream_id": s.ID, "name": s.Name, "added": strconv.FormatInt(s.CreatedAt.Unix(), 10),
-				"category_id": categoryID(*s), "container_extension": "m3u8", "custom_sid": "", "direct_source": "",
+				"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": "",
 			},
 		})
 	case "get_series_categories":
 		httpx.JSON(w, http.StatusOK, h.seriesCategories(ctx, u))
 	case "get_series":
-		httpx.JSON(w, http.StatusOK, h.seriesList(ctx, u, r.Form.Get("category_id")))
+		httpx.JSON(w, http.StatusOK, h.seriesList(ctx, panelBase(r), u, r.Form.Get("category_id")))
 	case "get_series_info":
 		id, _ := strconv.ParseInt(r.Form.Get("series_id"), 10, 64)
 		h.seriesInfo(w, r, u, id)
@@ -803,7 +817,7 @@ func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string
 		e["stream_type"] = "movie"
 		e["rating"] = ""
 		e["rating_5based"] = 0
-		e["container_extension"] = "m3u8"
+		e["container_extension"] = streamContainer(&s)
 	} else {
 		e["stream_type"] = "live"
 		e["custom_sid"] = s.EngineOptions.CustomSID // the channel's Custom Channel SID (#102): Enigma2 links the guide by it
@@ -859,10 +873,14 @@ func (h *Handler) userInfo(r *http.Request, u *store.User, password string) map[
 func (h *Handler) serverInfo(r *http.Request) map[string]any {
 	host, port := splitHost(r)
 	now := time.Now().In(h.loc())
+	httpsPort := "443"
+	if httpx.IsHTTPS(r) {
+		httpsPort = port // apps build their HTTPS addresses from https_port
+	}
 	return map[string]any{
 		"url":             host,
 		"port":            port,
-		"https_port":      "443",
+		"https_port":      httpsPort,
 		"server_protocol": httpx.Scheme(r), // apps build stream URLs from this: never send them to plain HTTP on a TLS-only panel
 		"rtmp_port":       "1935",
 		"timezone":        h.set.Get().Timezone,

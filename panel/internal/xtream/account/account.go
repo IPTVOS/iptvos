@@ -56,6 +56,8 @@ import (
 const (
 	accountCookie = "iptvos_account"
 	accountTTL    = 12 * time.Hour
+	// accountCookieAge: the session (idleTTL) ends the sign-in, not the cookie
+	accountCookieAge = 30 * 24 * time.Hour
 )
 
 // SetBilling enables payments (customer area renewals and the shop).
@@ -311,7 +313,7 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, value str
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{Name: accountCookie, Value: tok, Path: "/", HttpOnly: true,
-		Secure: httpx.Scheme(r) == "https", SameSite: http.SameSiteLaxMode, MaxAge: int(accountTTL.Seconds())})
+		Secure: httpx.Scheme(r) == "https", SameSite: http.SameSiteLaxMode, MaxAge: int(accountCookieAge.Seconds())})
 	return nil
 }
 
@@ -418,7 +420,8 @@ func (h *Handler) accountByDevice(r *http.Request, mac, key string) *store.User 
 	if err != nil {
 		return nil
 	}
-	if n, err := h.c.Hit(ctx, "stb:key:"+strconv.FormatInt(dev.ID, 10), 30*time.Minute); err != nil || n > portalKeyTries {
+	tries := "stb:key:" + strconv.FormatInt(dev.ID, 10)
+	if n, err := h.c.Hit(ctx, tries, 30*time.Minute); err != nil || n > portalKeyTries {
 		return nil
 	}
 	u, err := h.st.UserByID(ctx, dev.UserID)
@@ -428,6 +431,7 @@ func (h *Handler) accountByDevice(r *http.Request, mac, key string) *store.User 
 	if subtle.ConstantTimeCompare([]byte(key), []byte(u.PortalToken)) != 1 {
 		return nil
 	}
+	_ = h.c.KVDel(ctx, tries) // only wrong keys count
 	return u
 }
 

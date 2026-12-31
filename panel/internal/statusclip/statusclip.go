@@ -157,6 +157,9 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, k Kind, hls bool
 		return true
 	}
 	w.Header().Set("Content-Type", "video/mp2t")
+	if r.Method == http.MethodHead {
+		return true
+	}
 	flush, _ := w.(http.Flusher)
 	end := time.Now().Add(maxLoop)
 	for time.Now().Before(end) {

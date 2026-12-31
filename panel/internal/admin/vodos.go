@@ -1,16 +1,17 @@
 package admin
 
 import (
-	"encoding/json"
 	"net/http"
-	"strconv"
+	"sort"
+	"strings"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
 )
 
 // VOD OS: the overview above Movies and Series – is everything there the
-// libraries need (TMDB, libraries with folders, disk space), the numbers of
+// libraries need (TMDB, libraries, servers that keep files and their disks), the numbers of
 // both kinds, what is going on now and what could be better, each with what
 // to do about it.
 //
@@ -22,7 +23,7 @@ func (h *Handler) registerVODOS(mux *http.ServeMux) {
 
 // VODCheck is one thing the libraries need.
 type VODCheck struct {
-	Key    string `json:"key"`   // tmdb | libraries | disk
+	Key    string `json:"key"`   // tmdb | libraries | servers | disk (only with a server that keeps files)
 	Level  string `json:"level"` // ok | warning | critical
 	Count  int    `json:"count"` // what there is (libraries …)
 	Detail string `json:"detail,omitempty"`
@@ -54,62 +55,43 @@ func (h *Handler) vodOverview(w http.ResponseWriter, r *http.Request) {
 	} else {
 		add(VODCheck{Key: "tmdb", Level: "critical"})
 	}
-	// libraries and their folders
 	libs, _ := h.st.ListLibraries(ctx)
-	roots, _ := h.st.ListRoots(ctx)
-	withRoot := map[int]bool{}
-	for _, rt := range roots {
-		withRoot[rt.LibraryID] = true
-	}
-	noFolder := 0
-	for _, l := range libs {
-		if l.Enabled && !withRoot[l.ID] {
-			noFolder++
-		}
-	}
-	switch {
-	case len(libs) == 0:
+	if len(libs) == 0 {
 		add(VODCheck{Key: "libraries", Level: "critical"})
-	case noFolder > 0:
-		add(VODCheck{Key: "libraries", Level: "warning", Count: len(libs), Detail: strconv.Itoa(noFolder)})
-	default:
+	} else {
 		add(VODCheck{Key: "libraries", Count: len(libs)})
 	}
-	// disks of the library folders
-	nodes, _ := h.st.ListNodes(ctx)
-	var full []VODSuggestion
-	worst := 0.0
-	for _, n := range nodes {
-		var info struct {
-			Roots []struct {
-				ID    string `json:"id"`
-				Total int64  `json:"total_bytes"`
-				Free  int64  `json:"free_bytes"`
-			} `json:"roots"`
+	// the servers that keep files: playlist titles play without one
+	var servers []streamlink.VODServerView
+	if h.engine2 != nil {
+		servers = h.engine2.VODServers()
+	}
+	keep, broken, worst, level := 0, []string{}, 0, "ok"
+	for _, s := range servers {
+		if s.State == "error" || (s.Library && s.State == "no_ffmpeg") {
+			broken = append(broken, s.Name)
 		}
-		if json.Unmarshal(n.Info, &info) != nil {
+		if !s.Library {
 			continue
 		}
-		seen := map[int64]bool{} // roots on one disk report the same numbers
-		for _, rt := range info.Roots {
-			if rt.Total <= 0 || seen[rt.Total] {
-				continue
-			}
-			seen[rt.Total] = true
-			used := 1 - float64(rt.Free)/float64(rt.Total)
-			worst = max(worst, used)
-			if used >= 0.85 {
-				full = append(full, VODSuggestion{Key: "disk_full", Level: "warning", Count: int(used * 100), Bytes: rt.Free, Name: n.Name, Link: "/servers"})
-			}
+		keep++
+		if s.Capacity > 0 {
+			worst = max(worst, int(100*(s.Capacity-s.Free)/s.Capacity))
+		}
+		if s.State == "low_space" && level == "ok" {
+			level = "warning"
+		}
+		if s.Full() {
+			level = "critical"
 		}
 	}
-	switch {
-	case worst >= 0.95:
-		add(VODCheck{Key: "disk", Level: "critical", Count: int(worst * 100)})
-	case worst >= 0.85:
-		add(VODCheck{Key: "disk", Level: "warning", Count: int(worst * 100)})
-	default:
-		add(VODCheck{Key: "disk", Count: int(worst * 100)})
+	if len(broken) > 0 {
+		add(VODCheck{Key: "servers", Level: "warning", Count: keep, Detail: strings.Join(broken, ", ")})
+	} else {
+		add(VODCheck{Key: "servers", Count: keep})
+	}
+	if keep > 0 {
+		add(VODCheck{Key: "disk", Level: level, Count: worst})
 	}
 
 	// the numbers of both kinds
@@ -129,14 +111,7 @@ func (h *Handler) vodOverview(w http.ResponseWriter, r *http.Request) {
 	// what could be better
 	sugg := []VODSuggestion{}
 	if n, b := h.st.DuplicateMovies(ctx); n > 0 {
-		sugg = append(sugg, VODSuggestion{Key: "duplicates", Level: "info", Count: n, Bytes: b, Link: "/movies?state=library&sort=size"})
-	}
-	unmatched := 0
-	for _, l := range libs {
-		unmatched += l.Unmatched
-	}
-	if unmatched > 0 {
-		sugg = append(sugg, VODSuggestion{Key: "unmatched", Level: "warning", Count: unmatched, Link: "/libraries"})
+		sugg = append(sugg, VODSuggestion{Key: "duplicates", Level: "info", Count: n, Bytes: b, Link: "/movies?source=files&sort=size"})
 	}
 	// titles TMDB found nothing for (a scan or an M3U source): matched by hand on the title
 	if nm, err := h.st.NoMatchCounts(ctx); err == nil {
@@ -147,12 +122,25 @@ func (h *Handler) vodOverview(w http.ResponseWriter, r *http.Request) {
 			sugg = append(sugg, VODSuggestion{Key: "nomatch_series", Level: "warning", Count: nm.Series, Link: "/series?state=nomatch"})
 		}
 	}
-	sugg = append(sugg, full...)
-	for _, l := range libs {
-		if l.ScanEvery > 0 && l.ScanEvery <= 1 && l.Files > 20000 {
-			sugg = append(sugg, VODSuggestion{Key: "scan_often", Level: "info", Count: l.Files, Name: l.Name, Link: "/libraries"})
+	for _, kind := range []string{"movie", "series"} {
+		link := map[string]string{"movie": "/movies", "series": "/series"}[kind]
+		missing, off, err := h.st.SilentTitles(ctx, kind)
+		if err != nil {
+			continue
+		}
+		if missing > 0 {
+			sugg = append(sugg, VODSuggestion{Key: "missing_" + kind, Level: "warning", Count: missing, Link: link + "?state=missing"})
+		}
+		if off > 0 {
+			sugg = append(sugg, VODSuggestion{Key: "off_" + kind, Level: "warning", Count: off, Link: "/providers"})
 		}
 	}
+	for _, s := range servers {
+		if s.Library && s.State == "low_space" {
+			sugg = append(sugg, VODSuggestion{Key: "disk_full", Level: "warning", Count: int(100 * (s.Capacity - s.Free) / s.Capacity), Bytes: s.Free, Name: s.Name, Link: "/libraries"})
+		}
+	}
+	sort.SliceStable(sugg, func(i, j int) bool { return sugg[i].Level > sugg[j].Level }) // warnings first
 	httpx.JSON(w, http.StatusOK, map[string]any{"checks": checks, "movies": movies, "series": series, "added": added,
 		"activity": act, "suggestions": sugg})
 }

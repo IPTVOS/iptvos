@@ -73,10 +73,7 @@ func (h *Handler) lineGuide(w http.ResponseWriter, r *http.Request, u *store.Use
 		now := time.Now()
 		for _, p := range progs {
 			for _, s := range wanted[p.ChannelID] {
-				gp := guideProg{Start: p.Start.Unix(), Stop: p.Stop.Unix(), Title: p.Title, Desc: p.Description}
-				if s.ArchiveDays > 0 && p.Start.Before(now) {
-					gp.Archive = p.Start.After(now.Add(-time.Duration(s.ArchiveDays) * 24 * time.Hour))
-				}
+				gp := guideProg{Start: p.Start.Unix(), Stop: p.Stop.Unix(), Title: p.Title, Desc: p.Description, Archive: h.watchable(s, p.Start, p.Stop, now)}
 				key := strconv.FormatInt(s.ID, 10)
 				out[key] = append(out[key], gp)
 			}

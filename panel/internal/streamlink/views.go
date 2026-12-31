@@ -142,6 +142,12 @@ func (e *Engine) Kick(server uint32, session string) error {
 	return nil
 }
 
+// EndLine ends a line's sessions on every server now; it may play again with
+// a new token.
+func (e *Engine) EndLine(line int64) {
+	e.revoke(map[uint64]time.Time{uint64(line): time.Now()})
+}
+
 // LineConnections counts each line's sessions on the servers (live and
 // VOD): what the line uses of its connections.
 func (e *Engine) LineConnections() map[int64]int {

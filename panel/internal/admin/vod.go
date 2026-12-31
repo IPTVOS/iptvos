@@ -36,6 +36,7 @@ func (h *Handler) registerVOD(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/vod/tmdb", h.protect(h.tmdbStatus))
 	mux.HandleFunc("PUT /api/admin/vod/tmdb", h.guard.Protect("admin", h.setTMDB))
 	mux.HandleFunc("GET /api/admin/vod/tmdb/search", h.protect(h.tmdbSearch))
+	h.registerTitleSources(mux)
 	h.registerLibraryCategories(mux)
 }
 

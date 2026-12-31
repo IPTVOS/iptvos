@@ -5,6 +5,7 @@ import { useI18n } from '../lib/i18n';
 import { cn } from '../components/ui';
 import type { GuideProg, LiveStream, XC } from './api';
 import { ChannelLogo } from './LiveView';
+import { isAdult, type AdultLock } from './adult';
 
 const ROW = 56;          // px per channel row
 const PPM = 4;           // px per minute
@@ -18,7 +19,7 @@ const clean = (name: string) => name.replace(/^[A-Z]{2,3}\s*[:|]\s*/, '');
 const halfHour = (t: number) => Math.floor(t / 1800) * 1800;
 
 /** Programme grid: channels × time, loaded for the rows on screen only. */
-export function GuideView({ xc, onOpen }: { xc: XC; onOpen: (i: GuideIntent) => void }) {
+export function GuideView({ xc, adult, onOpen }: { xc: XC; adult: AdultLock; onOpen: (i: GuideIntent) => void }) {
   const { t, lang } = useI18n();
   const cats = useQuery({ queryKey: ['live-cats', xc.acc.username], queryFn: xc.liveCategories, staleTime: 300_000 });
   const all = useQuery({ queryKey: ['live', xc.acc.username], queryFn: xc.live, staleTime: 300_000 });
@@ -29,7 +30,7 @@ export function GuideView({ xc, onOpen }: { xc: XC; onOpen: (i: GuideIntent) => 
   useEffect(() => { const id = setInterval(() => setNow(Date.now() / 1000), 30_000); return () => clearInterval(id); }, []);
 
   // Locked adult channels are not part of the guide.
-  const streams = useMemo(() => (all.data ?? []).filter((s) => s.epg_channel_id && s.is_adult !== '1' && (cat === 'all' || s.category_id === cat)), [all.data, cat]);
+  const streams = useMemo(() => (all.data ?? []).filter((s) => s.epg_channel_id && !(adult.locked && isAdult(s)) && (cat === 'all' || s.category_id === cat)), [all.data, cat, adult.locked]);
   const to = from + SPAN * 60;
 
   const box = useRef<HTMLDivElement>(null);

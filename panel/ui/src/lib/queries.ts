@@ -216,7 +216,7 @@ export function useSetCategoryTitles() {
 }
 
 export function useSetItemCategory() {
-  const invalidate = useInvalidate('categories', 'category-titles', 'library-titles', 'vod-item');
+  const invalidate = useInvalidate('categories', 'category-titles', 'library-titles', 'vod-item', 'title-detail', 'titles');
   return useMutation({
     mutationFn: ({ id, category_id }: { id: number; category_id: number | null }) =>
       api<{ category_id: number | null }>('PUT', `/api/admin/vod/items/${id}/category`, { category_id }),
@@ -518,7 +518,7 @@ export type XuiStartMode = '' | 'on_demand' | 'always_on';
 export type XuiPart = 'live' | 'movies' | 'series' | 'packages' | 'resellers' | 'lines';
 export type XuiImportInput = {
   id: string; name: string; dry_run: boolean; engine_servers: Record<string, number>; only: XuiStartMode;
-  ids: 'keep_free' | 'keep_all' | 'new'; parts: XuiPart[]; vod_mode: 'direct' | 'relay';
+  ids: 'keep_free' | 'keep_all' | 'new'; parts: XuiPart[];
 };
 
 export const useXuiAnalyze = (onPhase?: (p: ImportPhase) => void) =>
@@ -855,7 +855,7 @@ export const useAllLibraries = () =>
   useQuery({ queryKey: ['vod-libraries'], queryFn: () => api<VODLibrary[]>('GET', '/api/admin/vod/libraries'), refetchInterval: POLL.steady });
 
 
-export type LibraryInput = Partial<{ name: string; kind: 'movie' | 'series'; source: 'files' | 'remote'; remote_mode: 'direct' | 'relay' | 'servers'; language: string; prefix: string; enabled: boolean; sort_order: number; bouquet_ids: number[]; convert: 'off' | 'keep' | 'replace'; retry_convert: boolean; scan_every: number; scan_hour: number;
+export type LibraryInput = Partial<{ name: string; kind: 'movie' | 'series'; source: 'files' | 'remote'; language: string; prefix: string; enabled: boolean; sort_order: number; bouquet_ids: number[]; convert: 'off' | 'keep' | 'replace'; retry_convert: boolean; scan_every: number; scan_hour: number;
   cat_mode: 'genre' | 'years' | 'genre_years' | 'off'; cat_smart: string[]; cat_years: { from: number; to: number; label: string }[]; cat_prefix: boolean; cat_genres: number; cat_min: number }>;
 
 export function useSaveLibrary() {
@@ -889,19 +889,19 @@ export const useVODItems = (f: ItemQuery) =>
     placeholderData: (prev) => prev,
   });
 
-/** `poll` false (no TMDB key): metadata will not arrive, so the item is not re-fetched every 2 s. */
+/** `poll` false (no TMDB key): metadata will not arrive, so the item is not re-fetched every 5 s. */
 export const useVODItem = (id: number, poll = true) =>
   useQuery({
     queryKey: ['vod-item', id],
     queryFn: () => api<{ item: VODItem; files: VODFile[]; episodes: VODEpisode[]; category_id: number | null }>('GET', `/api/admin/vod/items/${id}`),
-    refetchInterval: (q) => (poll && q.state.data && !q.state.data.item.metadata_at ? 2000 : false),
+    refetchInterval: (q) => (poll && q.state.data && !q.state.data.item.metadata_at ? 5000 : false),
   });
 
 export function useRefreshItem() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, tmdb_id }: { id: number; tmdb_id?: number }) => api('POST', `/api/admin/vod/items/${id}/refresh`, { tmdb_id: tmdb_id ?? 0 }),
-    onSuccess: (_, v) => { qc.invalidateQueries({ queryKey: ['vod-item', v.id] }); qc.invalidateQueries({ queryKey: ['vod-items'] }); },
+    onSuccess: (_, v) => { qc.invalidateQueries({ queryKey: ['vod-item', v.id] }); qc.invalidateQueries({ queryKey: ['title-detail', v.id] }); qc.invalidateQueries({ queryKey: ['titles'] }); qc.invalidateQueries({ queryKey: ['vod-items'] }); },
   });
 }
 

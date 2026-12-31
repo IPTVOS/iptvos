@@ -78,4 +78,10 @@ func TestRevocationsSurviveRestart(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM engine_revocations WHERE line_id = 43`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("a revocation older than an hour is pruned: %d %v", n, err)
 	}
+	// a line whose devices are disconnected: the same, as of now
+	after.EndLine(45)
+	var at time.Time
+	if err := pool.QueryRow(ctx, `SELECT revoked_at FROM engine_revocations WHERE line_id = 45`).Scan(&at); err != nil || time.Since(at) > time.Minute || time.Since(at) < 0 {
+		t.Fatalf("an ended line: %v %v", at, err)
+	}
 }

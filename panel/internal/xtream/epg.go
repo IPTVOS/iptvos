@@ -32,7 +32,7 @@ func (h *Handler) xmltv(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	u, r, err := h.authenticate(r, q.Get("username"), q.Get("password"))
+	u, r, err := h.authenticateFor(r, q.Get("username"), q.Get("password"), false)
 	if err != nil {
 		h.authError(w, r, err)
 		return
@@ -64,6 +64,9 @@ func (h *Handler) xmltvToken(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		err = auth.CheckAccount(u)
+	}
+	if err == nil {
+		err = h.auth.CheckGuide(u, httpx.ClientIP(r))
 	}
 	if err != nil {
 		h.authError(w, r, err)
@@ -194,7 +197,7 @@ func (h *Handler) archiveSince(s *store.Stream, now time.Time) time.Time {
 func (h *Handler) shortEPG(w http.ResponseWriter, r *http.Request, u *store.User, action string) {
 	empty := map[string]any{"epg_listings": []any{}}
 	id, _ := strconv.ParseInt(r.Form.Get("stream_id"), 10, 64)
-	s, err := h.st.StreamForUser(r.Context(), u.ID, id)
+	s, err := h.liveChannel(r.Context(), u, id)
 	if err != nil || s.EPGKey() == "" {
 		httpx.JSON(w, http.StatusOK, empty)
 		return
@@ -203,8 +206,8 @@ func (h *Handler) shortEPG(w http.ResponseWriter, r *http.Request, u *store.User
 	from, limit := now, 4
 	if action == "get_simple_data_table" {
 		from, limit = now.Add(-guidePast), 0
-	} else if l, err := strconv.Atoi(r.Form.Get("limit")); err == nil && l > 0 && l <= 100 {
-		limit = l
+	} else if l, err := strconv.Atoi(r.Form.Get("limit")); err == nil && l > 0 {
+		limit = min(l, 100)
 	}
 	progs, err := h.play.Programmes(r.Context(), []string{s.EPGKey()}, from, now.Add(guideFuture), limit)
 	if err != nil {
@@ -212,7 +215,6 @@ func (h *Handler) shortEPG(w http.ResponseWriter, r *http.Request, u *store.User
 		return
 	}
 	b64 := func(v string) string { return base64.StdEncoding.EncodeToString([]byte(v)) }
-	archiveFrom := h.archiveSince(s, now)
 	list := make([]map[string]any, 0, len(progs))
 	for i, p := range progs {
 		playing := 0
@@ -222,7 +224,7 @@ func (h *Handler) shortEPG(w http.ResponseWriter, r *http.Request, u *store.User
 		// Programmes that started within the archive can be watched again.
 		archive := 0
 		// (a programme already running when recording began plays from there)
-		if s.ArchiveDays > 0 && p.Start.Before(now) && p.Stop.After(archiveFrom) {
+		if h.watchable(s, p.Start, p.Stop, now) {
 			archive = 1
 		}
 		list = append(list, map[string]any{
@@ -230,7 +232,7 @@ func (h *Handler) shortEPG(w http.ResponseWriter, r *http.Request, u *store.User
 			"title": b64(p.Title), "description": b64(p.Description), "lang": "",
 			"start": p.Start.In(h.loc()).Format("2006-01-02 15:04:05"), "end": p.Stop.In(h.loc()).Format("2006-01-02 15:04:05"),
 			"start_timestamp": strconv.FormatInt(p.Start.Unix(), 10), "stop_timestamp": strconv.FormatInt(p.Stop.Unix(), 10),
-			"channel_id": p.ChannelID, "stream_id": strconv.FormatInt(s.ID, 10), "now_playing": playing, "has_archive": archive,
+			"channel_id": p.ChannelID, "stream_id": strconv.FormatInt(id, 10), "now_playing": playing, "has_archive": archive,
 		})
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"epg_listings": list})

@@ -396,7 +396,7 @@ function ApplyDrawer({ providerId, entry, mode: initialMode, onClose }: { provid
             )}
           </Field>
           <Switch checked={nameSync} onChange={setNameSync} label={t('admin.title_sync_switch')} description={t('admin.title_sync_switch_desc')} />
-          {entry.type === 'live' && <Field label={t('admin.sp_label')}>{() => <ServerPicker value={serverIds} onChange={setServerIds} />}</Field>}
+          <Field label={t('admin.sp_label')}>{() => <ServerPicker value={serverIds} onChange={setServerIds} titles={entry.type === 'live' ? undefined : 'only'} />}</Field>
         </>
       )}
     </Modal>
@@ -447,7 +447,7 @@ function BulkAddModal({ providerId, entries, onClose, onDone }: { providerId: nu
           {() => <MultiSelect options={(bouquets.data ?? []).map((b) => ({ id: b.id, label: b.name }))} value={bouquetIds} onChange={setBouquetIds} placeholder={t('admin.import_no_bouquet')} removeLabel={t('admin.remove')} />}
         </Field>
         <Switch checked={nameSync} onChange={setNameSync} label={t('admin.title_sync_switch')} description={t('admin.title_sync_switch_desc')} />
-        {types.has('live') && <Field label={t('admin.sp_label')}>{() => <ServerPicker value={serverIds} onChange={setServerIds} />}</Field>}
+        <Field label={t('admin.sp_label')}>{() => <ServerPicker value={serverIds} onChange={setServerIds} titles={types.size === 1 && types.has('live') ? undefined : types.has('live') ? 'also' : 'only'} />}</Field>
         <p className="text-xs text-muted">{t('admin.provider_bulk_skip')}</p>
       </div>
     </Modal>

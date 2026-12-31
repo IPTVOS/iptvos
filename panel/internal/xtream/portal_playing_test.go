@@ -31,7 +31,7 @@ const doc = { getElementById: (id) => els[id] || el(), addEventListener() {}, co
 const ctx = {
   window: win, document: doc,
   navigator: { language: 'en' }, location: { search: '', pathname: '/c/', protocol: 'http:', host: 'tv.example' },
-  XMLHttpRequest: XHR, setInterval() {}, setTimeout() {}, escape, Date, JSON, Math, String, Number, Array, Object, RegExp, isFinite, parseInt, encodeURIComponent, decodeURIComponent,
+  XMLHttpRequest: XHR, setInterval() {}, setTimeout() {}, clearTimeout() {}, escape, Date, JSON, Math, String, Number, Array, Object, RegExp, isFinite, parseInt, encodeURIComponent, decodeURIComponent,
 };
 vm.createContext(ctx);
 const src = fs.readFileSync(process.argv[1], 'utf8').replace(/\}\)\(\);\s*$/, 'window.__STB = STB;\n})();');

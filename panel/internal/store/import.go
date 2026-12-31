@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"sort"
@@ -46,7 +47,8 @@ type ImportDelivery struct {
 	// ServerIDs: live channels: the 2.0 stream servers of its list
 	// (engine_channel_servers), in order; ids that name no enrolled stream
 	// server are dropped (empty: the channel keeps its list, a new one has
-	// none: every server carries it).
+	// none: every server carries it). Films and episodes: the servers they
+	// play through (empty: a title keeps its own, a new one has the main server).
 	ServerIDs   []int
 	ArchiveDays int // catch-up days (0 = off)
 	// ArchiveServerID: the stream server that records the catch-up (the
@@ -235,6 +237,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 	// films already in the library as titles (moved VOD streams, #516): a
 	// playlist imported again must not add them a second time
 	inLibrary := map[string]bool{}
+	titleServers := map[string][]int{} // such a film's URL → the servers the import gives it
 	rows, err = tx.Query(ctx, `SELECT DISTINCT f.source_url FROM vod_files f JOIN vod_items i ON i.id = f.item_id
 		WHERE f.source_url IS NOT NULL AND f.source_url <> '' AND i.kind = 'movie'`)
 	if err != nil {
@@ -286,6 +289,11 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		}
 		if opt.SkipExisting && urls[e.URL] || e.Type == "vod" && inLibrary[e.URL] {
 			res.Skipped++
+			if e.Type == "vod" && inLibrary[e.URL] {
+				if ids := importedServers(e, opt, enrolled); len(ids) > 0 {
+					titleServers[e.URL] = ids
+				}
+			}
 			continue
 		}
 		urls[e.URL] = true
@@ -305,18 +313,22 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 			d = *e.Delivery
 		}
 		if e.Type != "live" {
-			d.ArchiveDays = 0 // a VOD stream plays from its source: no servers, no catch-up
+			d.ArchiveDays = 0 // no catch-up
 		} else {
 			d.Direct = false
 			if l := newChannelList(d, enrolled); len(l.servers) > 0 {
 				lists[slug] = l
 			}
 		}
-		if d.Direct {
-			delivs = append(delivs, `{"direct":true}`)
-		} else {
-			delivs = append(delivs, `{}`)
+		sd := StreamDelivery{Direct: d.Direct}
+		if e.Type != "live" { // its title in the library plays through them
+			sd.ServerIDs = importedServers(e, opt, enrolled)
 		}
+		dl, err := json.Marshal(sd)
+		if err != nil {
+			return nil, err
+		}
+		delivs = append(delivs, string(dl))
 		archDays = append(archDays, int32(max(d.ArchiveDays, 0)))
 		shifts = append(shifts, int32(e.EPGShift))
 		names = append(names, e.Name)
@@ -381,6 +393,10 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		}
 		res.Created = len(ids)
 		res.CreatedIDs = ids
+	}
+
+	if err := setURLServers(ctx, tx, titleServers); err != nil {
+		return nil, err
 	}
 
 	// Duplicates to refresh: new source (and name, logo, EPG id when given).
@@ -491,8 +507,9 @@ func applyImportDelivery(ctx context.Context, tx pgx.Tx, id int64, d ImportDeliv
 		return nil
 	}
 	if typ != "live" {
-		_, err := tx.Exec(ctx, `UPDATE streams SET delivery = CASE WHEN $2 THEN COALESCE(delivery, '{}'::jsonb) || '{"direct":true}' ELSE COALESCE(delivery, '{}'::jsonb) - 'direct' END,
-			updated_at = now() WHERE id = $1`, id, d.Direct)
+		_, err := tx.Exec(ctx, `UPDATE streams SET delivery = CASE WHEN $2 THEN COALESCE(delivery, '{}'::jsonb) || '{"direct":true}' ELSE COALESCE(delivery, '{}'::jsonb) - 'direct' END
+				|| CASE WHEN cardinality($3::int[]) > 0 THEN jsonb_build_object('server_ids', $3::int[]) ELSE '{}' END,
+			updated_at = now() WHERE id = $1`, id, d.Direct, enrolledIDs(d.ServerIDs, enrolled))
 		return mapErr(err)
 	}
 	days := max(d.ArchiveDays, 0)

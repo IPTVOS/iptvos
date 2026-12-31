@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Check, Flag, Heart, Play, RotateCcw, Star } from 'lucide-react';
+import { ArrowLeft, Check, Flag, Heart, LockOpen, Play, RotateCcw, Star } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { Button, SearchInput, cn } from '../components/ui';
 import { prefs, type Episode, type Series, type VodStream, type XC, syncResume } from './api';
 import { IconToggle } from './LiveView';
 import { Video, type Source, type VideoHandle } from './Video';
 import { useShortcuts } from './shortcuts';
+import { PinDialog } from './Dialogs';
+import { adultCategories, isAdult, type AdultLock } from './adult';
 import { PlayerFooter } from './Footer';
 
 type Kind = 'movie' | 'series';
-interface Card { id: number; title: string; year: string; poster: string; rating: number; categories: string[]; added: number }
+interface Card { id: number; title: string; year: string; poster: string; rating: number; categories: string[]; added: number; is_adult?: string }
 
 /** Every category of a title: category_ids (library titles are in several), else its one category_id. */
 const catsOf = (x: VodStream | Series) => (x.category_ids?.length ? x.category_ids.map(String) : [x.category_id]);
@@ -20,8 +22,8 @@ export type ReportTarget = { kind: 'channel' | 'movie' | 'series' | 'episode'; i
 const PAGE = 60;
 
 const toCard = (k: Kind, x: VodStream | Series): Card => k === 'movie'
-  ? { id: (x as VodStream).stream_id, title: (x as VodStream).title || x.name.replace(/\s*\(\d{4}\)$/, ''), year: (x as VodStream).year || (x.name.match(/\((\d{4})\)$/)?.[1] ?? ''), poster: (x as VodStream).stream_icon, rating: Number(x.rating) || 0, categories: catsOf(x), added: Number((x as VodStream).added) || 0 }
-  : { id: (x as Series).series_id, title: x.name.replace(/\s*\(\d{4}\)$/, ''), year: x.name.match(/\((\d{4})\)$/)?.[1] ?? ((x as Series).releaseDate ?? '').slice(0, 4), poster: (x as Series).cover, rating: Number(x.rating) || 0, categories: catsOf(x), added: Number((x as Series).last_modified) || 0 };
+  ? { id: (x as VodStream).stream_id, title: (x as VodStream).title || x.name.replace(/\s*\(\d{4}\)$/, ''), year: (x as VodStream).year || (x.name.match(/\((\d{4})\)$/)?.[1] ?? ''), poster: (x as VodStream).stream_icon, rating: Number(x.rating) || 0, categories: catsOf(x), added: Number((x as VodStream).added) || 0, is_adult: x.is_adult }
+  : { id: (x as Series).series_id, title: x.name.replace(/\s*\(\d{4}\)$/, ''), year: x.name.match(/\((\d{4})\)$/)?.[1] ?? ((x as Series).releaseDate ?? '').slice(0, 4), poster: (x as Series).cover, rating: Number(x.rating) || 0, categories: catsOf(x), added: Number((x as Series).last_modified) || 0, is_adult: x.is_adult };
 
 function Poster({ src, title, className }: { src: string; title: string; className?: string }) {
   const [broken, setBroken] = useState(false);
@@ -34,7 +36,7 @@ function Poster({ src, title, className }: { src: string; title: string; classNa
   );
 }
 
-export function VodView({ xc, kind, onReport, onRequest }: { xc: XC; kind: Kind; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
+export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind: Kind; adult: AdultLock; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
   const { t } = useI18n();
   const store = useMemo(() => prefs(xc.acc), [xc]);
   const cats = useQuery({ queryKey: [kind, 'cats', xc.acc.username], queryFn: kind === 'movie' ? xc.vodCategories : xc.seriesCategories, staleTime: 300_000 });
@@ -42,7 +44,13 @@ export function VodView({ xc, kind, onReport, onRequest }: { xc: XC; kind: Kind;
     queryKey: [kind, 'items', xc.acc.username], staleTime: 300_000,
     queryFn: async () => (kind === 'movie' ? await xc.vod() : await xc.series()).map((x) => toCard(kind, x)),
   });
+  // Locked: adult titles are in no list, their categories show a lock (as in the channel list).
+  const { locked } = adult;
+  const shown = useMemo(() => (locked ? items.data?.filter((c) => !isAdult(c)) : items.data) ?? [], [items.data, locked]);
+  const lockedCats = useMemo(() => (locked ? adultCategories(items.data ?? [], (c) => c.categories) : new Set<string>()), [items.data, locked]);
+  const [askPin, setAskPin] = useState<string | null>(null); // category to open after the PIN
   const [cat, setCat] = useState('all');
+  const pickCat = (id: string) => { if (lockedCats.has(id)) setAskPin(id); else setCat(id); };
   const [sort, setSort] = useState<'added' | 'title' | 'rating' | 'year'>('added');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(PAGE);
@@ -52,7 +60,7 @@ export function VodView({ xc, kind, onReport, onRequest }: { xc: XC; kind: Kind;
 
   useEffect(() => { setLimit(PAGE); }, [cat, q, sort]);
   const list = useMemo(() => {
-    let l = items.data ?? [];
+    let l = shown;
     if (cat === 'fav') l = l.filter((c) => favs.includes(c.id));
     else if (cat === 'continue') l = l.filter((c) => resume[`${kind}:${c.id}`]);
     else if (cat !== 'all') l = l.filter((c) => c.categories.includes(cat));
@@ -63,7 +71,7 @@ export function VodView({ xc, kind, onReport, onRequest }: { xc: XC; kind: Kind;
     };
     return [...l].sort(cmp[sort]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items.data, cat, q, sort, favs]);
+  }, [shown, cat, q, sort, favs]);
 
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -85,16 +93,17 @@ export function VodView({ xc, kind, onReport, onRequest }: { xc: XC; kind: Kind;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-2">
-        <select value={cat} onChange={(e) => setCat(e.target.value)} aria-label={t('ui.category')} className="h-9 max-w-64 rounded-md border border-border-strong bg-surface-2 px-2 text-sm text-text">
-          <option value="all">{t('ui.all')} ({items.data?.length ?? 0})</option>
+        <select value={cat} onChange={(e) => pickCat(e.target.value)} aria-label={t('ui.category')} className="h-9 max-w-64 rounded-md border border-border-strong bg-surface-2 px-2 text-sm text-text">
+          <option value="all">{t('ui.all')} ({shown.length})</option>
           <option value="continue">{t('ui.continue_watching')}</option>
           <option value="fav">{t('ui.favorites')} ({favs.length})</option>
-          {(cats.data ?? []).map((c) => <option key={c.category_id} value={c.category_id}>{c.category_name}</option>)}
+          {(cats.data ?? []).map((c) => <option key={c.category_id} value={c.category_id}>{lockedCats.has(c.category_id) ? `🔒 ${c.category_name}` : c.category_name}</option>)}
         </select>
         <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label={t('ui.sort')} className="h-9 rounded-md border border-border-strong bg-surface-2 px-2 text-sm text-text">
           <option value="added">{t('ui.sort_added')}</option><option value="title">{t('ui.sort_title')}</option>
           <option value="rating">{t('ui.sort_rating')}</option><option value="year">{t('ui.sort_year')}</option>
         </select>
+        {adult.on && !locked && <Button variant="ghost" icon={<LockOpen />} onClick={() => { adult.relock(); setCat('all'); }}>{t('ui.adult_relock')}</Button>}
         <SearchInput value={q} onChange={setQ} placeholder={kind === 'movie' ? t('ui.search_movies') : t('ui.search_series')} className="w-full sm:ml-auto sm:w-64" />
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3 lg:p-4">
@@ -125,6 +134,7 @@ export function VodView({ xc, kind, onReport, onRequest }: { xc: XC; kind: Kind;
         {limit < list.length && <div ref={sentinel} className="h-10" />}
         {!items.isLoading && limit >= list.length && <div className="-mx-3 -mb-3 mt-auto pt-8 lg:-mx-4 lg:-mb-4"><PlayerFooter onRequest={onRequest} /></div>}
       </div>
+      {askPin !== null && <PinDialog xc={xc} pinSet={adult.pinSet} onClose={() => setAskPin(null)} onUnlock={() => { adult.unlock(); setCat(askPin); }} />}
     </div>
   );
 }
@@ -167,11 +177,11 @@ function Detail({ xc, kind, card, onBack, fav, onFav, onReport, onRequest }: { x
   const playMovie = (fromStart = false) => {
     const md = movie.data?.movie_data;
     const key = `movie:${card.id}`;
-    setSrc({ key, url: xc.movieURL(card.id, md?.container_extension ?? 'mkv'), live: false, title: card.title, subtitle: card.year, startAt: fromStart ? 0 : resume[key]?.pos });
+    setSrc({ key, url: xc.movieURL(card.id, md?.container_extension ?? 'mkv'), hls: xc.movieURL(card.id, 'm3u8'), live: false, title: card.title, subtitle: card.year, startAt: fromStart ? 0 : resume[key]?.pos });
   };
   const playEpisode = (ep: Episode, fromStart = false) => {
     const key = `episode:${ep.id}`;
-    setSrc({ key, ep, url: xc.episodeURL(ep.id, ep.container_extension), live: false, title: card.title, subtitle: `S${String(ep.season).padStart(2, '0')}E${String(ep.episode_num).padStart(2, '0')} · ${ep.title}`, startAt: fromStart ? 0 : resume[key]?.pos });
+    setSrc({ key, ep, url: xc.episodeURL(ep.id, ep.container_extension), hls: xc.episodeURL(ep.id, 'm3u8'), live: false, title: card.title, subtitle: `S${String(ep.season).padStart(2, '0')}E${String(ep.episode_num).padStart(2, '0')} · ${ep.title}`, startAt: fromStart ? 0 : resume[key]?.pos });
     // Mark the series as "continue watching".
     saveResume(`series:${card.id}`, 31, 0);
   };
@@ -182,7 +192,7 @@ function Detail({ xc, kind, card, onBack, fav, onFav, onReport, onRequest }: { x
     if (i >= 0 && i + 1 < all.length) { setSeason(String(all[i + 1].season)); playEpisode(all[i + 1], true); }
   };
   const movieResume = resume[`movie:${card.id}`];
-  // Languages of the file being played (the player may need a remux to start).
+  // What the file has: the player takes its HLS when there is one.
   const trackId = src ? (src.ep ? src.ep.id : card.id) : null;
   const tracks = useQuery({ queryKey: ['play-tracks', trackId], queryFn: () => xc.tracks(trackId!), enabled: trackId != null, staleTime: 300_000, retry: 1 });
 

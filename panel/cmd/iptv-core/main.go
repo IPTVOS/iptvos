@@ -541,6 +541,7 @@ func run() error {
 		}
 	} else if engine2 != nil {
 		xc.SetStreamEngine(engine2)
+		acc.SetStreamEngine(engine2)
 		// the admin views (#82): connections and kick, live states and
 		// tracks, start / stop / restart, start history, stream health,
 		// statistics and the lines' connection counts from the servers' reports

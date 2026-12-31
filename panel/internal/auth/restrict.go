@@ -55,19 +55,45 @@ func (s *Service) SetCountries(c Countries) { s.geo = c }
 // database country rules are not enforced, and private / unknown addresses
 // pass them (LAN tests, proxies on the same host).
 func (s *Service) CheckClient(ctx context.Context, u *store.User, ip, ua string) error {
-	err := s.checkClient(ctx, u, ip, ua)
+	err := s.checkClient(ctx, u, ip, ua, true)
 	s.deny(ctx, u, err, ip)
 	return err
 }
 
-func (s *Service) checkClient(ctx context.Context, u *store.User, ip, ua string) error {
-	if len(u.AllowedIPs) > 0 && !IPAllowed(u.AllowedIPs, ip) {
+// CheckFetch is CheckClient for a playlist or guide that is only fetched
+// (often by a service of the app, not from where the line is watched): the
+// same rules, but a line whose provider is not known yet stays open.
+func (s *Service) CheckFetch(ctx context.Context, u *store.User, ip, ua string) error {
+	err := s.checkClient(ctx, u, ip, ua, false)
+	s.deny(ctx, u, err, ip)
+	return err
+}
+
+// CheckGuide applies the line's allowed addresses and countries to a guide
+// link and stores nothing. A list that names only addresses of the other IP
+// version says nothing about this one.
+func (s *Service) CheckGuide(u *store.User, ip string) error {
+	if len(u.AllowedIPs) > 0 && !IPAllowed(u.AllowedIPs, ip) && sameFamily(u.AllowedIPs, ip) {
 		return ErrIPNotAllowed
 	}
+	return s.checkCountry(u, ip)
+}
+
+func (s *Service) checkCountry(u *store.User, ip string) error {
 	if len(u.AllowedCountries) > 0 && s.geo != nil && s.geo.Ready() {
 		if c := s.geo.Country(ip); c != "" && !containsFold(u.AllowedCountries, c) {
 			return ErrCountryNotAllowed
 		}
+	}
+	return nil
+}
+
+func (s *Service) checkClient(ctx context.Context, u *store.User, ip, ua string, lock bool) error {
+	if len(u.AllowedIPs) > 0 && !IPAllowed(u.AllowedIPs, ip) {
+		return ErrIPNotAllowed
+	}
+	if err := s.checkCountry(u, ip); err != nil {
+		return err
 	}
 	if len(u.AllowedUAs) > 0 && ua != "" {
 		l := strings.ToLower(ua)
@@ -82,18 +108,19 @@ func (s *Service) checkClient(ctx context.Context, u *store.User, ip, ua string)
 			return ErrClientNotAllowed
 		}
 	}
-	return s.checkNetwork(ctx, u, ip)
+	return s.checkNetwork(ctx, u, ip, lock)
 }
 
-// checkNetwork applies the ISP lock (the first provider is stored) and the
-// VPN block. Unknown networks (private IPs, no database) pass.
-func (s *Service) checkNetwork(ctx context.Context, u *store.User, ip string) error {
+// checkNetwork applies the ISP lock (lock: the first provider is stored) and
+// the VPN block. Unknown networks (private IPs, no database) pass.
+func (s *Service) checkNetwork(ctx context.Context, u *store.User, ip string, lock bool) error {
 	if s.net == nil {
 		return nil
 	}
 	if u.ISPLock {
 		if asn, name := s.net.Network(ctx, ip); asn != 0 {
 			switch {
+			case u.ISPASN == 0 && !lock:
 			case u.ISPASN == 0:
 				if err := s.sink.LockLineISP(ctx, u.ID, asn, name); err != nil {
 					return err
@@ -126,6 +153,26 @@ func IPAllowed(rules []string, ip string) bool {
 				return true
 			}
 		} else if a, err := netip.ParseAddr(r); err == nil && a.Unmap() == addr {
+			return true
+		}
+	}
+	return false
+}
+
+// sameFamily: one of the rules is of ip's version (IPv4 or IPv6); true for
+// an address that cannot be read.
+func sameFamily(rules []string, ip string) bool {
+	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
+	if err != nil {
+		return true
+	}
+	v4 := addr.Unmap().Is4()
+	for _, r := range rules {
+		a, err := netip.ParseAddr(r)
+		if p, perr := netip.ParsePrefix(r); perr == nil {
+			a, err = p.Addr(), nil
+		}
+		if err == nil && a.Unmap().Is4() == v4 {
 			return true
 		}
 	}

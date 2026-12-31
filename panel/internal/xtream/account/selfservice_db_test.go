@@ -1,0 +1,201 @@
+package account
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+
+	"github.com/IPTVOS/iptvos/panel/internal/auth"
+	"github.com/IPTVOS/iptvos/panel/internal/cache"
+	"github.com/IPTVOS/iptvos/panel/internal/config"
+	"github.com/IPTVOS/iptvos/panel/internal/db"
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/settings"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/words"
+	"github.com/IPTVOS/iptvos/panel/internal/xtream"
+)
+
+type endedLines []int64
+
+func (e *endedLines) EndLine(line int64) { *e = append(*e, line) }
+
+// selfPanel is a customer area with one line signed in by its login
+// (IPTVOS_TEST_DATABASE_URL).
+type selfPanel struct {
+	*testing.T
+	h      *Handler
+	mux    *http.ServeMux
+	c      *cache.Cache
+	u      *store.User
+	ended  endedLines
+	cookie *http.Cookie
+}
+
+func newSelfPanel(t *testing.T) *selfPanel {
+	t.Helper()
+	dbURL := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: dbURL, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(pool)
+	log := i18n.NewLogger(b, "en", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	c, err := cache.New(ctx, cache.Options{Addr: miniredis.RunT(t).Addr(), UserTTL: time.Minute, ConnWindow: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := settings.New(st)
+	if err := set.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cfg, as := &config.Config{SecretKey: "0123456789abcdef0123456789abcdef"}, auth.NewService(st, c)
+	p := &selfPanel{T: t, c: c, mux: http.NewServeMux()}
+	p.h = New(xtream.New(cfg, b, log, as, st, c, set, nil, nil), cfg, b, log, as, st, c, set)
+	p.h.SetStreamEngine(&p.ended)
+	p.h.Register(p.mux)
+	hash, err := auth.HashPassword("first-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.u, err = st.CreateUser(ctx, store.NewUser{Username: "self" + words.Digits(9), PasswordHash: hash, Status: "active", MaxConnections: 2}, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = st.DeleteUser(context.Background(), p.u.ID) })
+	if w := p.do("POST", "/api/account/login", `{"username":"`+p.u.Username+`","password":"first-password"}`); w.Code != http.StatusOK {
+		t.Fatalf("sign-in: %d %s", w.Code, w.Body)
+	}
+	return p
+}
+
+// do sends a request as the page does and keeps the cookie it is given.
+func (p *selfPanel) do(method, path, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Header.Set("X-Requested-With", "iptvos")
+	if p.cookie != nil {
+		r.AddCookie(p.cookie)
+	}
+	w := httptest.NewRecorder()
+	p.mux.ServeHTTP(w, r)
+	for _, c := range w.Result().Cookies() {
+		p.cookie = c
+	}
+	return w
+}
+
+func (p *selfPanel) line(action string) string {
+	return "/api/account/lines/" + strconv.FormatInt(p.u.ID, 10) + action
+}
+
+// A line's login that changes its password stays signed in: the page shows
+// the new access data.
+func TestSelfPasswordKeepsTheSession(t *testing.T) {
+	p := newSelfPanel(t)
+	w := p.do("POST", p.line("/password"), `{}`)
+	var got struct {
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK || len(got.Password) != 12 {
+		t.Fatalf("new password: %d %v", w.Code, err)
+	}
+	if w := p.do("GET", p.line(""), ""); w.Code != http.StatusOK {
+		t.Errorf("the line's page after the change: %d", w.Code)
+	}
+}
+
+// 64 characters are allowed, but bcrypt takes 72 bytes: a longer one is the
+// customer's to change, not an error of the panel.
+func TestSelfPasswordTooManyBytes(t *testing.T) {
+	p := newSelfPanel(t)
+	if w := p.do("POST", p.line("/password"), `{"password":"`+strings.Repeat("ü", 40)+`"}`); w.Code != http.StatusBadRequest {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if w := p.do("POST", p.line("/password"), `{"password":"`+strings.Repeat("ü", 36)+`"}`); w.Code != http.StatusOK {
+		t.Errorf("72 bytes: %d %s", w.Code, w.Body)
+	}
+}
+
+// Disconnect all devices ends the line's sessions on the stream servers and
+// the titles the panel passes on, and nobody else's.
+func TestSelfDisconnectEndsSessions(t *testing.T) {
+	p := newSelfPanel(t)
+	ctx := context.Background()
+	mine, other := cache.VODSession{Tag: "mine", UserID: p.u.ID, IP: "198.51.100.4", ItemID: 1}, cache.VODSession{Tag: "other", UserID: p.u.ID + 1, IP: "198.51.100.5", ItemID: 1}
+	for _, s := range []cache.VODSession{mine, other} {
+		if err := p.c.StartVODSession(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w := p.do("POST", p.line("/disconnect"), ``); w.Code != http.StatusNoContent {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if len(p.ended) != 1 || p.ended[0] != p.u.ID {
+		t.Errorf("ended on the stream servers: %v, want line %d", p.ended, p.u.ID)
+	}
+	if ended, err := p.c.VODEnded(ctx, []string{"mine", "other"}); err != nil || !ended["mine"] || ended["other"] {
+		t.Errorf("ended titles: %v %v", ended, err)
+	}
+}
+
+// The cookie outlives the session's idle time: an active customer stays
+// signed in as long as the panel says.
+func TestCookieOutlivesTheIdleTime(t *testing.T) {
+	p := newSelfPanel(t)
+	if longest := 24 * time.Hour; time.Duration(p.cookie.MaxAge)*time.Second <= longest {
+		t.Errorf("the cookie ends after %d s, the idle time may be %v from the last request", p.cookie.MaxAge, longest)
+	}
+}
+
+// Signing in with a box's portal key is no failed attempt, however often;
+// wrong keys are limited.
+func TestDeviceSignInCountsWrongKeysOnly(t *testing.T) {
+	p := newSelfPanel(t)
+	ctx, d := context.Background(), words.Digits(6)
+	mac := "00:1A:79:" + d[:2] + ":" + d[2:4] + ":" + d[4:]
+	box, err := p.h.st.CreateUser(ctx, store.NewUser{Username: "box" + words.Digits(9), Status: "active", MaxConnections: 1, Kind: "mag", MACs: []string{mac}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = p.h.st.DeleteUser(context.Background(), box.ID) })
+	key, err := p.h.st.EnsurePortalToken(ctx, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/api/account/login", nil)
+	for i := range 2 * portalKeyTries {
+		if p.h.accountByDevice(r, mac, key) == nil {
+			t.Fatalf("sign-in %d refused", i+1)
+		}
+	}
+	wrong := strings.Repeat("0", len(key))
+	for range portalKeyTries {
+		if p.h.accountByDevice(r, mac, wrong) != nil {
+			t.Fatal("a wrong key signs in")
+		}
+	}
+	if p.h.accountByDevice(r, mac, key) != nil {
+		t.Error("no limit after wrong keys")
+	}
+}

@@ -35,6 +35,9 @@ func (h *Handler) engine2Live(w http.ResponseWriter, r *http.Request, u *store.U
 	if isSTB(r) && boxAgent(r) && !scriptPlayer(r) {
 		format = "ts" // old boxes play MPEG-TS
 	}
+	if headAnswer(w, r, format != "ts") {
+		return
+	}
 	maxConn := u.MaxConnections
 	if u.Kind == "restream" {
 		maxConn = 0
@@ -56,6 +59,23 @@ func (h *Handler) engine2Live(w http.ResponseWriter, r *http.Request, u *store.U
 	default:
 		http.Redirect(w, r, dest, http.StatusFound)
 	}
+}
+
+// headAnswer answers a HEAD request for a stream the line may play with its
+// type. It is not sent on: the viewer token of a stream server's address
+// would count as a connection of the line until it runs out.
+func headAnswer(w http.ResponseWriter, r *http.Request, hls bool) bool {
+	if r.Method != http.MethodHead {
+		return false
+	}
+	typ := "video/mp2t"
+	if hls {
+		typ = "application/vnd.apple.mpegurl"
+	}
+	w.Header().Set("Content-Type", typ)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	return true
 }
 
 // engine2Link is the stream server's MPEG-TS address with a viewer token

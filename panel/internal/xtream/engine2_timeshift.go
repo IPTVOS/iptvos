@@ -30,6 +30,9 @@ func (h *Handler) engine2Timeshift(w http.ResponseWriter, r *http.Request, u *st
 		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.archive_unavailable")
 		return
 	}
+	if headAnswer(w, r, timeshiftHLS(r)) {
+		return
+	}
 	maxConn := u.MaxConnections
 	if u.Kind == "restream" {
 		maxConn = 0

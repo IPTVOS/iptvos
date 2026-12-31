@@ -6,7 +6,7 @@ import { fmtRelative } from '../../lib/format';
 import { useLibraries, useLookup, useRequestAction, useRequests, useSaveSettings, useSettings } from '../../lib/queries';
 import type { LookupHit, MediaRequest } from '../../lib/types';
 import { Alert, Badge, Button, Card, Modal, EmptyState, Field, NumberInput, PageHeader, SearchInput, Segmented, Skeleton, Switch, Textarea, useDeleteAction, useToast, type Tone } from '../../components/ui';
-import { Poster } from '../vod/VODPage';
+import { Poster } from '../vod/Poster';
 
 const reqTone: Record<MediaRequest['status'], Tone> = { pending: 'warning', approved: 'info', declined: 'danger', available: 'success' };
 

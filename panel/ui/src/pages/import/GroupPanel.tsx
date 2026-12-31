@@ -70,11 +70,11 @@ export function GroupPanel({ group: g, plan: p, onPlan, cats, bouquets, defaults
         {(g.catchup ?? 0) > 0 && typ === 'live' && <p className="text-xs text-muted">{t('admin.import_group_catchup', { n: g.catchup! })}</p>}
         <Checkbox checked={p.adult} label={t('admin.import_adult')}
           onChange={(v) => onPlan(v && p.bouquetBy === 'fallback' ? { adult: v, bouquetIds: [], newBouquet: '', bouquetBy: '' } : { adult: v })} />
-        <div className="space-y-4 rounded-lg border border-border p-4">
+        {typ === 'live' && <div className="space-y-4 rounded-lg border border-border p-4">
           <Switch checked={!!p.delivery} onChange={(v) => onPlan({ delivery: v ? { ...defaults } : null })}
             label={t('admin.import_own_delivery')} description={t(p.delivery ? 'admin.import_own_delivery_on' : 'admin.import_own_delivery_desc')} />
-          {p.delivery && <DeliveryFields value={p.delivery} onChange={(delivery) => onPlan({ delivery })} live={typ === 'live'} vod={typ === 'vod'} catchup={(g.catchup ?? 0) > 0} />}
-        </div>
+          {p.delivery && <DeliveryFields value={p.delivery} onChange={(delivery) => onPlan({ delivery })} live catchup={(g.catchup ?? 0) > 0} />}
+        </div>}
         <EntryTable key={keyOf(g)} group={g} plan={p} onPlan={onPlan} groupCategory={groupCategory} categories={choices} />
       </CardBody>
     </Card>

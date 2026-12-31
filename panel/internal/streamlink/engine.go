@@ -786,7 +786,7 @@ func (e *Engine) reconcileSoon(now time.Time) {
 
 // onReport takes a server's report (the hub's handler goroutine).
 func (e *Engine) onReport(rep uplink.Report) {
-	if len(rep.Sessions) > 50000 || len(rep.Relays) > 32768 || len(rep.Slots) > 32768 || len(rep.VODReady) > 32768 || len(rep.Overshares) > 256 || len(rep.Providers) > 32768 || len(rep.AgentVersion) > 128 {
+	if len(rep.Sessions) > 50000 || len(rep.Relays) > 32768 || len(rep.Slots) > 32768 || len(rep.VODReady) > 32768 || len(rep.VODMedia) > 32768 || len(rep.Overshares) > 256 || len(rep.Providers) > 32768 || len(rep.AgentVersion) > 128 {
 		return
 	}
 	for _, r := range rep.Relays {
@@ -796,6 +796,11 @@ func (e *Engine) onReport(rep uplink.Report) {
 	}
 	for _, r := range rep.Slots {
 		if len(r.Holder) > 256 {
+			return
+		}
+	}
+	for _, r := range rep.VODMedia {
+		if len(r.ID) > 128 || (r.Probe != nil && len(r.Probe.Streams) > 4096) {
 			return
 		}
 	}
@@ -1321,14 +1326,20 @@ func (e *Engine) PlayURL(ctx context.Context, lineID int64, maxConn int, ip stri
 // Its sessions are no viewers of a line (connections, statistics, limits).
 const PreviewLine = 0
 
+// PreviewContext asks for an address a browser can play: HTTPS where the
+// server has it (#192).
+func PreviewContext(ctx context.Context) context.Context {
+	if _, ok := playscheme.From(ctx); ok {
+		return ctx
+	}
+	return playscheme.With(ctx, playscheme.Auto, playscheme.TLS)
+}
+
 // PreviewURL is a channel's HLS address on one of its stream servers for
 // the panel's own preview (staff): a token of PreviewLine for the browser's
 // address, no limit.
 func (e *Engine) PreviewURL(ctx context.Context, ip string, ch int64) (string, error) {
-	if _, ok := playscheme.From(ctx); !ok {
-		ctx = playscheme.With(ctx, playscheme.Auto, playscheme.TLS) // a browser: HTTPS where the server has it (#192)
-	}
-	dest, _, err := e.PlayURL(ctx, PreviewLine, 0, ip, ch, true)
+	dest, _, err := e.PlayURL(PreviewContext(ctx), PreviewLine, 0, ip, ch, true)
 	return dest, err
 }
 

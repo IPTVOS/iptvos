@@ -33,8 +33,8 @@ func TestRequestAvailable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	lang, kind, name, adultName, on := "de-DE", "movie", "Requests available test", "Requests adult test", true
-	lib, err := s.SaveLibrary(ctx, 0, LibraryInput{Name: &name, Kind: &kind, Language: &lang})
+	lang, kind, name, adultName, on, source := "de-DE", "movie", "Requests available test", "Requests adult test", true, "remote"
+	lib, err := s.SaveLibrary(ctx, 0, LibraryInput{Name: &name, Kind: &kind, Language: &lang, Source: &source})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,5 +95,23 @@ func TestRequestAvailable(t *testing.T) {
 	st, err := s.MediaState(ctx, "movie", "de", []int{tm, tmAdult})
 	if err != nil || st[tm].ItemID != item || st[tmAdult].ItemID != 0 {
 		t.Fatalf("media state: %+v %v", st, err)
+	}
+
+	// an English title in the German library is an English one
+	if ok, err := s.HasLibraryIn(ctx, "movie", "en"); err != nil || ok {
+		t.Fatalf("no English title yet: %v %v", ok, err)
+	}
+	exec(`UPDATE vod_items SET language = 'en-US' WHERE id = $1`, item)
+	for lang, want := range map[string]int64{"de": 0, "en": item} {
+		if st, err := s.MediaState(ctx, "movie", lang, []int{tm}); err != nil || st[tm].ItemID != want {
+			t.Fatalf("%s: %+v %v", lang, st, err)
+		}
+		if ok, err := s.HasLibraryIn(ctx, "movie", lang); err != nil || !ok {
+			t.Fatalf("library for %s: %v %v", lang, ok, err)
+		}
+	}
+	exec(`UPDATE requests SET status = 'approved' WHERE tmdb_id = $1`, tm)
+	if n, err := s.MarkRequestsAvailable(ctx); err != nil || n != 0 {
+		t.Fatalf("a German wish and an English title: %d %v", n, err)
 	}
 }

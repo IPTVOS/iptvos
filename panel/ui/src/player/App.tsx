@@ -6,7 +6,8 @@ import { BrandMark } from '../components/BrandMark';
 import { useBrand, useBrandTitle } from '../lib/brand';
 import { Menu, cn, useToast } from '../components/ui';
 import { XC, currentSession, pullResume, saveAccount, setSession, type Account, type UserInfo } from './api';
-import { Login, signIn } from './Login';
+import { Login, Refused, panelSays, signIn } from './Login';
+import { useAdultLock } from './adult';
 import { LiveView } from './LiveView';
 import { GuideView, type GuideIntent } from './GuideView';
 import { VodView, type ReportTarget } from './VodView';
@@ -17,18 +18,22 @@ type View = 'live' | 'guide' | 'movie' | 'series';
 
 export function PlayerApp() {
   useBrandTitle('Player', useBrand());
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [acc, setAcc] = useState<Account | null>(null);
   const [info, setInfo] = useState<UserInfo | null>(null);
   const [booting, setBooting] = useState(true);
-  const [bootError, setBootError] = useState('');
+  const [bootError, setBootError] = useState<{ key: string; text?: string } | null>(null);
   const qc = useQueryClient();
 
   // Restore the remembered session.
   useEffect(() => {
     const s = currentSession();
     if (!s) { setBooting(false); return; }
-    signIn(s).then((i) => { setAcc(s); setInfo(i); }, () => { setSession(null, false); setBootError(t('ui.session_expired')); }).finally(() => setBooting(false));
+    signIn(s, lang).then((i) => { setAcc(s); setInfo(i); }, (e: unknown) => {
+      // only the panel's own no ends the remembered session, not an outage
+      if (e instanceof Refused) setSession(null, false);
+      setBootError(e instanceof Refused ? { text: e.known ? e.message : '', key: 'ui.session_expired' } : { text: panelSays(e), key: 'error.panel_unreachable' }); // the texts may not be here yet
+    }).finally(() => setBooting(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -42,7 +47,7 @@ export function PlayerApp() {
   const logout = () => { setSession(null, false); qc.clear(); setAcc(null); setInfo(null); };
 
   if (booting) return <div className="flex h-full items-center justify-center bg-bg"><span className="size-8 animate-spin rounded-full border-2 border-border border-t-primary" /></div>;
-  if (!acc || !info) return <Login onLogin={login} error={bootError} />;
+  if (!acc || !info) return <Login onLogin={login} error={bootError ? bootError.text || t(bootError.key) : ''} />;
   return <Shell acc={acc} info={info} onLogout={logout} />;
 }
 
@@ -50,10 +55,11 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
   const { t, lang } = useI18n();
   const toast = useToast();
   const xc = useMemo(() => new XC(acc), [acc]);
+  const adult = useAdultLock(xc, info);
   const [view, setView] = useState<View>(() => (sessionStorage.getItem('iptvos.player.view') as View) || 'live');
   const [report, setReport] = useState<ReportTarget | null>(null);
   const [requests, setRequests] = useState(false);
-  const [intent, setIntent] = useState<(GuideIntent & { at: number }) | null>(null);
+  const [intent, setIntent] = useState<GuideIntent | null>(null);
   const [synced, setSynced] = useState(false);
   // Continue watching from other devices before the VOD views read it.
   useEffect(() => { pullResume(xc).finally(() => setSynced(true)); }, [xc]);
@@ -79,14 +85,14 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
         <BrandMark className="mr-2 hidden sm:inline-flex" />
         <nav className="flex gap-1">
           {tabs.map((tb) => (
-            <button key={tb.id} type="button" onClick={() => setView(tb.id)}
+            <button key={tb.id} type="button" onClick={() => setView(tb.id)} aria-label={tb.label}
               className={cn('flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm whitespace-nowrap [&_svg]:size-4', view === tb.id ? 'bg-primary-soft font-medium text-primary' : 'text-text-2 hover:bg-surface-2')}>
               {tb.icon}<span className="hidden sm:inline">{tb.label}</span>
             </button>
           ))}
         </nav>
         <span className="flex-1" />
-        <button type="button" onClick={() => setRequests(true)} className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-text-2 hover:bg-surface-2 [&_svg]:size-4">
+        <button type="button" onClick={() => setRequests(true)} aria-label={t('ui.request_title')} className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-text-2 hover:bg-surface-2 [&_svg]:size-4">
           <Inbox /><span className="hidden whitespace-nowrap lg:inline">{t('ui.request_title')}</span>
         </button>
         <LanguageMenu compact="lg" />
@@ -116,10 +122,10 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
         <Banner tone="warning" icon={<CalendarClock />} onClose={() => setHideExpiry(true)} closeLabel={t('admin.close')}>{t('ui.expiry_banner', { date: exp })}</Banner>
       )}
       <main className="flex min-h-0 flex-1 flex-col">
-        {view === 'live' && <LiveView key={acc.username} xc={xc} onReport={setReport} adultLock={info.adult_mode === 'pin'} pinSet={!!info.adult_pin_set} intent={intent} />}
-        {view === 'guide' && <GuideView xc={xc} onOpen={(i) => { setIntent({ ...i, at: Date.now() }); setView('live'); }} />}
-        {view === 'movie' && <VodView key={synced ? 'movie' : 'movie-local'} xc={xc} kind="movie" onReport={setReport} onRequest={() => setRequests(true)} />}
-        {view === 'series' && <VodView key={synced ? 'series' : 'series-local'} xc={xc} kind="series" onReport={setReport} onRequest={() => setRequests(true)} />}
+        {view === 'live' && <LiveView key={acc.username} xc={xc} onReport={setReport} adult={adult} intent={intent} onIntent={() => setIntent(null)} />}
+        {view === 'guide' && <GuideView xc={xc} adult={adult} onOpen={(i) => { setIntent(i); setView('live'); }} />}
+        {view === 'movie' && <VodView key={synced ? 'movie' : 'movie-local'} xc={xc} adult={adult} kind="movie" onReport={setReport} onRequest={() => setRequests(true)} />}
+        {view === 'series' && <VodView key={synced ? 'series' : 'series-local'} xc={xc} adult={adult} kind="series" onReport={setReport} onRequest={() => setRequests(true)} />}
       </main>
       {report && <ReportDialog xc={xc} target={report} onClose={() => setReport(null)} />}
       {requests && <RequestDialog xc={xc} onClose={() => setRequests(false)} />}

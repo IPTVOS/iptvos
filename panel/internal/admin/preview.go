@@ -2,7 +2,6 @@ package admin
 
 import (
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"path"
@@ -84,11 +83,9 @@ func (h *Handler) previewStream(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// previewFileClient fetches whole films: no overall timeout, only one for the headers.
-var previewFileClient = &http.Client{Transport: &http.Transport{ResponseHeaderTimeout: 30 * time.Second, Proxy: http.ProxyFromEnvironment}}
-
 // previewFile serves GET /api/admin/streams/{id}/preview-file/{token}/{file}: a VOD
-// stream's source file for the team's browser, with the Range the player asks for.
+// stream's source file for the team's browser, asked for as for a viewer and
+// with the Range the player asks for.
 func (h *Handler) previewFile(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok || h.previews == nil {
@@ -104,32 +101,16 @@ func (h *Handler) previewFile(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	up, err := http.NewRequestWithContext(r.Context(), http.MethodGet, s.SourceURL, nil)
+	req, err := h.st.SourceRequestOf(r.Context(), s)
 	if err != nil {
-		http.NotFound(w, r)
+		h.fail(w, r, err)
 		return
 	}
-	up.Header.Set("User-Agent", "IPTVOS-panel-preview")
-	if rg := r.Header.Get("Range"); rg != "" {
-		up.Header.Set("Range", rg)
+	var prov int64
+	if s.ProviderID != nil {
+		prov = *s.ProviderID
 	}
-	resp, err := previewFileClient.Do(up)
-	if err != nil {
-		httpx.Text(w, r, h.b, http.StatusBadGateway, "error.internal")
-		return
-	}
-	defer resp.Body.Close()
-	for _, k := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"} {
-		if v := resp.Header.Get(k); v != "" {
-			w.Header().Set(k, v)
-		}
-	}
-	if w.Header().Get("Content-Type") == "" {
-		w.Header().Set("Content-Type", "video/mp4")
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	h.relaySource(w, r, "s"+strconv.FormatInt(id, 10), s.SourceURL, req, prov, "?")
 }
 
 func (h *Handler) streamLive(w http.ResponseWriter, r *http.Request) {

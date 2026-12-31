@@ -93,7 +93,7 @@ func TestImportedSeriesOutput(t *testing.T) {
 	if !gotCat {
 		t.Fatalf("get_series_categories: no %q in %+v", series, h.seriesCategories(ctx, u))
 	}
-	list := h.seriesList(ctx, u, strconv.Itoa(seriesCat))
+	list := h.seriesList(ctx, "", u, strconv.Itoa(seriesCat))
 	if len(list) != 1 || list[0]["name"] != "Show "+tag+" (2019)" || list[0]["category_id"] != strconv.Itoa(seriesCat) {
 		t.Fatalf("get_series: %+v", list)
 	}
@@ -132,7 +132,7 @@ func TestImportedSeriesOutput(t *testing.T) {
 	if len(flat) != 1 || flat[0].Name != "A Film "+tag {
 		t.Errorf("get_vod_streams streams: %+v", flat)
 	}
-	if lv := h.libraryVODStreams(ctx, u, "", len(flat)); len(lv) != 0 {
+	if lv := h.libraryVODStreams(ctx, "", u, "", len(flat)); len(lv) != 0 {
 		t.Errorf("get_vod_streams library titles: %+v", lv)
 	}
 }

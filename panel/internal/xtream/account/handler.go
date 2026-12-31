@@ -47,7 +47,14 @@ type Handler struct {
 	mail    *mailer.Mailer     // account e-mails
 	req     *requests.Service  // title requests and reports of lines
 	an      *analytics.Service // visitors of the shop
+	engine  StreamEngine       // the stream servers (nil: none)
 }
+
+// StreamEngine ends a line's sessions on the stream servers.
+type StreamEngine interface{ EndLine(line int64) }
+
+// SetStreamEngine plugs in the stream servers (disconnecting a line's devices).
+func (h *Handler) SetStreamEngine(e StreamEngine) { h.engine = e }
 
 // SetAnalytics: the shop's visitor statistics (the beacon POST /api/a).
 func (h *Handler) SetAnalytics(a *analytics.Service) { h.an = a }

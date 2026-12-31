@@ -68,7 +68,7 @@
       ok: 'OK', back: 'Back', play: 'Play', resume: 'Resume at', fromstart: 'From start', fav: 'Favourite', archive: 'Archive',
       unlock: 'Unlock 18+', expires: 'Valid until', never: 'unlimited', conns: 'Connections', season: 'Season', episodes: 'Episodes',
       unknown_title: 'Device not activated', unknown_text: 'Ask your provider to activate this box. Device MAC:',
-      error: 'Error', retry: 'OK: try again', pin_title: 'Enter PIN', pin_text: 'Adult channels are locked.', wrongpin: 'Wrong PIN',
+      error: 'Error', retry: 'OK: try again', pin_title: 'Enter PIN', pin_text: 'Adult content is locked.', wrongpin: 'Wrong PIN',
       added: 'Added to favourites', removed: 'Removed from favourites', archive_title: 'Watch again', noarchive: 'No archive for this channel',
       zap: 'Channel', next: 'Next', live_badge: 'LIVE', paused: 'Paused', expiry: 'Your subscription expires on',
       portal_invalid: 'This portal address is not valid for your box. Enter the portal URL you got from your provider.'
@@ -79,7 +79,7 @@
       ok: 'OK', back: 'Zurück', play: 'Abspielen', resume: 'Weiter bei', fromstart: 'Von vorn', fav: 'Favorit', archive: 'Archiv',
       unlock: '18+ entsperren', expires: 'Gültig bis', never: 'unbegrenzt', conns: 'Verbindungen', season: 'Staffel', episodes: 'Folgen',
       unknown_title: 'Gerät nicht freigeschaltet', unknown_text: 'Bitte lassen Sie diese Box bei Ihrem Anbieter freischalten. Geräte-MAC:',
-      error: 'Fehler', retry: 'OK: erneut versuchen', pin_title: 'PIN eingeben', pin_text: 'Erwachsenen-Kanäle sind gesperrt.', wrongpin: 'Falsche PIN',
+      error: 'Fehler', retry: 'OK: erneut versuchen', pin_title: 'PIN eingeben', pin_text: 'Inhalte ab 18 sind gesperrt.', wrongpin: 'Falsche PIN',
       added: 'Zu Favoriten hinzugefügt', removed: 'Aus Favoriten entfernt', archive_title: 'Sendung nachschauen', noarchive: 'Kein Archiv für diesen Kanal',
       zap: 'Kanal', next: 'Danach', live_badge: 'LIVE', paused: 'Pause', expiry: 'Ihr Abo läuft ab am',
       portal_invalid: 'Diese Portal-Adresse gilt nicht für Ihre Box. Tragen Sie die Portal-URL Ihres Anbieters ein.'
@@ -90,10 +90,32 @@
       ok: 'Tamam', back: 'Geri', play: 'Oynat', resume: 'Devam et', fromstart: 'Baştan', fav: 'Favori', archive: 'Arşiv',
       unlock: '18+ kilidi aç', expires: 'Geçerlilik', never: 'sınırsız', conns: 'Bağlantılar', season: 'Sezon', episodes: 'Bölümler',
       unknown_title: 'Cihaz etkin değil', unknown_text: 'Lütfen bu cihazı sağlayıcınıza etkinleştirtin. Cihaz MAC:',
-      error: 'Hata', retry: 'Tamam: tekrar dene', pin_title: 'PIN girin', pin_text: 'Yetişkin kanalları kilitli.', wrongpin: 'Yanlış PIN',
+      error: 'Hata', retry: 'Tamam: tekrar dene', pin_title: 'PIN girin', pin_text: 'Yetişkin içeriği kilitli.', wrongpin: 'Yanlış PIN',
       added: 'Favorilere eklendi', removed: 'Favorilerden çıkarıldı', archive_title: 'Tekrar izle', noarchive: 'Bu kanal için arşiv yok',
       zap: 'Kanal', next: 'Sonra', live_badge: 'CANLI', paused: 'Duraklatıldı', expiry: 'Aboneliğiniz şu tarihte bitiyor',
       portal_invalid: 'Bu portal adresi kutunuz için geçerli değil. Sağlayıcınızdan aldığınız portal adresini girin.'
+    },
+    fr: {
+      live: 'TV en direct', movies: 'Films', series: 'Séries', favorites: 'Favoris', all: 'Toutes les chaînes', cont: 'Continuer à regarder',
+      categories: 'Catégories', channels: 'Chaînes', loading: 'Chargement…', empty: 'Rien ici.', noepg: 'Aucune information sur le programme',
+      ok: 'OK', back: 'Retour', play: 'Lire', resume: 'Reprendre à', fromstart: 'Depuis le début', fav: 'Favori', archive: 'Archives',
+      unlock: 'Déverrouiller 18+', expires: 'Valable jusqu’au', never: 'illimité', conns: 'Connexions', season: 'Saison', episodes: 'Épisodes',
+      unknown_title: 'Appareil non activé', unknown_text: 'Demandez à votre fournisseur d’activer cet appareil. MAC de l’appareil :',
+      error: 'Erreur', retry: 'OK : réessayer', pin_title: 'Saisir le code PIN', pin_text: 'Le contenu pour adultes est verrouillé.', wrongpin: 'Code PIN incorrect',
+      added: 'Ajouté aux favoris', removed: 'Retiré des favoris', archive_title: 'Revoir', noarchive: 'Pas d’archives pour cette chaîne',
+      zap: 'Chaîne', next: 'Ensuite', live_badge: 'DIRECT', paused: 'En pause', expiry: 'Votre abonnement expire le',
+      portal_invalid: 'Cette adresse de portail n’est pas valable pour votre appareil. Saisissez l’URL du portail reçue de votre fournisseur.'
+    },
+    es: {
+      live: 'TV en directo', movies: 'Películas', series: 'Series', favorites: 'Favoritos', all: 'Todos los canales', cont: 'Seguir viendo',
+      categories: 'Categorías', channels: 'Canales', loading: 'Cargando…', empty: 'No hay nada aquí.', noepg: 'Sin información del programa',
+      ok: 'OK', back: 'Atrás', play: 'Reproducir', resume: 'Continuar en', fromstart: 'Desde el principio', fav: 'Favorito', archive: 'Archivo',
+      unlock: 'Desbloquear 18+', expires: 'Válido hasta', never: 'ilimitado', conns: 'Conexiones', season: 'Temporada', episodes: 'Episodios',
+      unknown_title: 'Dispositivo no activado', unknown_text: 'Pida a su proveedor que active este dispositivo. MAC del dispositivo:',
+      error: 'Error', retry: 'OK: reintentar', pin_title: 'Introduzca el PIN', pin_text: 'El contenido para adultos está bloqueado.', wrongpin: 'PIN incorrecto',
+      added: 'Añadido a favoritos', removed: 'Quitado de favoritos', archive_title: 'Volver a ver', noarchive: 'Este canal no tiene archivo',
+      zap: 'Canal', next: 'Después', live_badge: 'EN DIRECTO', paused: 'En pausa', expiry: 'Su suscripción caduca el',
+      portal_invalid: 'Esta dirección del portal no es válida para su dispositivo. Introduzca la URL del portal que le dio su proveedor.'
     }
   };
   var LANG = 'en';
@@ -116,7 +138,10 @@
   var STB = (function () {
     var g = window.gSTB, box = !!g, mag = !!(g && g.Play);
     var vid = document.getElementById('vid');
-    var hls = null, onEnd = null, onStart = null, startAt = 0;
+    var hls = null, onEnd = null, onStart = null, startAt = 0, held = false;
+    // a live stream that ended or did not open is asked for again: later each
+    // time, until it has played for STEADY or the viewer picks a channel
+    var STEADY = 30000, live = null, again = null, steady = null, fails = 0;
     var scale = 1;
 
     function init() {
@@ -127,14 +152,26 @@
           event: 0,
           onEvent: function (ev) {
             ev = parseInt(ev, 10);
-            if (ev === 1 && onEnd) onEnd();
-            if (ev === 4) { if (startAt > 0) { try { g.SetPosTime(startAt); } catch (e3) { /* ok */ } startAt = 0; } if (onStart) onStart(); }
+            if (ev === 1) ended(); // end of the media
+            if (ev === 5) lost(); // the media did not open
+            if (ev === 4) { started(); if (startAt > 0) { try { g.SetPosTime(startAt); } catch (e3) { /* ok */ } startAt = 0; } if (onStart) onStart(); }
           }
         };
       } else {
-        vid.addEventListener('ended', function () { if (onEnd) onEnd(); });
-        vid.addEventListener('playing', function () { if (onStart) onStart(); });
+        vid.addEventListener('ended', ended);
+        vid.addEventListener('error', function () { if (vid.getAttribute('src')) lost(); });
+        vid.addEventListener('playing', function () { started(); if (onStart) onStart(); });
       }
+    }
+    function ended() { if (onEnd) onEnd(); else lost(); }
+    function started() { if (live && !steady) steady = setTimeout(function () { fails = 0; }, STEADY); }
+    function lost() {
+      if (!live || again) return;
+      var was = live;
+      clearTimeout(steady); steady = null;
+      again = setTimeout(function () {
+        was.live(fails, function (url) { if (live === was) begin(url, was); });
+      }, Math.min(15000, 3000 * ++fails));
     }
     function field(name, def) { try { return g[name] ? String(g[name]()) : def; } catch (e) { return def; } }
     // On a box "playing" goes on <html> as well as <body>: the root background
@@ -150,22 +187,27 @@
     }
     function stop() {
       playing(false);
+      clearTimeout(again); clearTimeout(steady); live = again = steady = null; held = false;
       if (mag) { try { g.Stop(); } catch (e) { /* ok */ } return; }
       if (hls) { hls.destroy(); hls = null; }
       vid.pause(); vid.removeAttribute('src'); try { vid.load(); } catch (e2) { /* ok */ }
       vid.style.display = 'none';
     }
-    function play(url, opts) {
-      opts = opts || {};
+    // play starts what the viewer chose. opts.live (a channel): a function (n, go)
+    // that calls go with the address for the nth try to get it back.
+    function play(url, opts) { fails = 0; begin(url, opts || {}); }
+    function begin(url, opts) {
       stop();
       onEnd = opts.onEnd || null;
       onStart = opts.onStart || null;
       startAt = opts.startAt || 0;
+      if (opts.live) live = opts;
       playing(true);
       if (mag) { try { g.Play('ffmpeg ' + url); } catch (e) { /* ok */ } return; }
       vid.style.display = 'block';
       if (/\.m3u8(\?|$)/.test(url) && window.Hls && window.Hls.isSupported()) {
-        hls = new window.Hls({ lowLatencyMode: true });
+        hls = new window.Hls({ lowLatencyMode: !!opts.live, startPosition: opts.live ? -1 : 0 });
+        hls.on(window.Hls.Events.ERROR, function (_, d) { if (d.fatal) lost(); });
         hls.loadSource(url);
         hls.attachMedia(vid);
       } else {
@@ -196,9 +238,9 @@
       deviceId: function () { return box ? field('GetUID', '') : ''; },
       play: play, stop: stop, rect: rect, full: full,
       setScale: function (s) { scale = s; },
-      pause: function () { if (mag) { try { g.Pause(); } catch (e) { /* ok */ } } else vid.pause(); },
-      resume: function () { if (mag) { try { g.Continue(); } catch (e) { /* ok */ } } else vid.play(); },
-      paused: function () { return mag ? false : vid.paused; },
+      pause: function () { held = true; if (mag) { try { g.Pause(); } catch (e) { /* ok */ } } else vid.pause(); },
+      resume: function () { held = false; if (mag) { try { g.Continue(); } catch (e) { /* ok */ } } else vid.play(); },
+      paused: function () { return mag ? held : vid.paused; },
       pos: function () { if (mag) { try { return g.GetPosTime(); } catch (e) { return 0; } } return vid.currentTime || 0; },
       len: function () { if (mag) { try { return g.GetMediaLen(); } catch (e) { return 0; } } return isFinite(vid.duration) ? vid.duration : 0; },
       seek: function (s) { if (mag) { try { g.SetPosTime(Math.max(0, s)); } catch (e) { /* ok */ } } else vid.currentTime = Math.max(0, s); }
@@ -228,10 +270,12 @@
     // A box plays plain MPEG-TS (its ffmpeg cannot do LL-HLS); a browser gets HLS.
     // player=html: an emulator that names itself a MAG still plays in the page.
     liveURL: function (id) { var c = A.creds; return c.server + '/live/' + encodeURIComponent(c.username) + '/' + encodeURIComponent(c.password) + '/' + id + (STB.mag ? '.ts' : '.m3u8?player=html'); },
+    playLive: function (id) { STB.play(A.liveURL(id), { live: function (n, go) { fresh(n > 1, function () { go(A.liveURL(id)); }); } }); },
     movieURL: function (id, ext) { var c = A.creds; return c.server + '/movie/' + encodeURIComponent(c.username) + '/' + encodeURIComponent(c.password) + '/' + id + '.' + (ext || 'mp4'); },
     episodeURL: function (id, ext) { var c = A.creds; return c.server + '/series/' + encodeURIComponent(c.username) + '/' + encodeURIComponent(c.password) + '/' + id + '.' + (ext || 'mp4'); },
     shiftURL: function (id, start, stop) {
       var c = A.creds;
+      if (!STB.mag) return c.server + '/timeshift/' + encodeURIComponent(c.username) + '/' + encodeURIComponent(c.password) + '/' + Math.max(1, Math.ceil((stop - start) / 60)) + '/' + Math.floor(start) + '/' + id + '.m3u8?player=html';
       return c.server + '/streaming/timeshift.php?' + qs({ username: c.username, password: c.password, stream: id, start: Math.floor(start), duration: Math.max(1, Math.ceil((stop - start) / 60)) });
     }
   };
@@ -243,6 +287,20 @@
       if (!err || err.status !== 401 || !A.creds) { cb(err, data); return; }
       relogin(function (e) { if (e) cb(err, data); else send(cb); });
     });
+  }
+
+  // fresh runs then with a valid session: ask makes sure of it first and signs
+  // in again when it has ended (a box's own player does not say why it failed).
+  function fresh(ask, then) {
+    if (!ask) { then(); return; }
+    ping(function (err) {
+      if (err && err.status === 401) relogin(function (e) { if (!e) then(); });
+      else then();
+    });
+  }
+  function ping(cb) {
+    var c = A.creds;
+    xhr('GET', c.server + '/stb/api/ping?' + qs({ username: c.username, password: c.password }), null, cb);
   }
 
   // progress (continue watching) – synced with the panel per line
@@ -340,21 +398,33 @@
     this.key = onKey || function (k) { if (k === KEY.BACK || k === KEY.OK || k === KEY.EXIT) back(); };
   }
 
+  // A PIN has 4 to 8 digits: it is sent with OK, after a short pause, or
+  // with its eighth digit.
   function PinDialog(onDone) {
-    var pin = '';
+    var pin = '', timer = null;
     var self = this;
     this.render = function () {
-      var dots = ''; for (var i = 0; i < 4; i++) dots += i < pin.length ? '•' : '_';
+      var dots = ''; for (var i = 0; i < Math.max(4, pin.length); i++) dots += i < pin.length ? '•' : '_';
       app.innerHTML = '<div class="dialog"><h2>' + esc(T('pin_title')) + '</h2><p>' + esc(T('pin_text')) + '</p><div class="pin">' + dots + '</div></div>';
     };
     this.key = function (k) {
-      if (k >= 48 && k <= 57 && pin.length < 8) { pin += String(k - 48); self.render(); if (pin.length >= 4) submit(); return; }
+      if (k >= 48 && k <= 57 && pin.length < 8) {
+        pin += String(k - 48); self.render();
+        clearTimeout(timer);
+        if (pin.length === 8) submit(); else if (pin.length >= 4) timer = setTimeout(submit, 1500);
+        return;
+      }
+      if (k === KEY.OK && pin.length >= 4) { submit(); return; }
       if (k === KEY.BACK || k === KEY.EXIT) back();
     };
+    this.close = function () { clearTimeout(timer); };
     function submit() {
-      A.line('POST', 'adult/unlock', { pin: pin }, function (err) {
-        if (err) { pin = ''; toast(T('wrongpin')); self.render(); return; }
-        back(); onDone();
+      var sent = pin;
+      clearTimeout(timer); pin = '';
+      A.line('POST', 'adult/unlock', { pin: sent }, function (err) {
+        if (current() !== self) return;
+        if (err) { toast(err.code === 'error.adult_pin_wrong' ? T('wrongpin') : err.message); self.render(); return; }
+        back(); onDone(); current().render();
       });
     }
   }
@@ -408,11 +478,13 @@
     });
   }
   function adultLocked() { var u = A.info.user_info || {}; return u.adult_mode === 'pin' && !adultUnlocked; }
-  function visibleStreams() {
-    var out = [], all = liveData.streams || [], lock = adultLocked();
-    for (var i = 0; i < all.length; i++) if (!(lock && all[i].is_adult === '1')) out.push(all[i]);
+  // unlocked leaves the adult entries out while they are locked.
+  function unlocked(list) {
+    var out = [], lock = adultLocked();
+    for (var i = 0; i < list.length; i++) if (!(lock && list[i].is_adult === '1')) out.push(list[i]);
     return out;
   }
+  function visibleStreams() { return unlocked(liveData.streams || []); }
   function cleanName(n) { return String(n || '').replace(/^[A-Z]{2,3}\s*[:|]\s*/, ''); }
 
   function Live(favOnly) {
@@ -480,7 +552,7 @@
     function playChan(s) {
       playing = s;
       store.set('live.last', s.stream_id);
-      STB.play(A.liveURL(s.stream_id));
+      A.playLive(s.stream_id);
       var pv = document.getElementById('pv'); if (pv) pv.innerHTML = '';
       preview();
       chans.draw();
@@ -508,8 +580,9 @@
       cats.draw(); chans.draw(); drawEPG();
       if (playing) preview();
     };
-    this.enter = function () { if (playing) { STB.play(A.liveURL(playing.stream_id)); } };
-    this.close = function () { STB.stop(); };
+    this.enter = function () { if (playing) { A.playLive(playing.stream_id); } };
+    this.leave = function () { clearTimeout(numTimer); numBuf = ''; };
+    this.close = function () { this.leave(); STB.stop(); };
     this.key = function (k) {
       if (k >= 48 && k <= 57) { numBuf += String(k - 48); toast(T('zap') + ' ' + numBuf); clearTimeout(numTimer); numTimer = setTimeout(jump, 1500); return; }
       if (k === KEY.LEFT) { if (focus === 1) { focus = 0; cats.active = true; chans.active = false; cats.draw(); chans.draw(); } return; }
@@ -575,7 +648,7 @@
     var list = opts.list || null, index = opts.index || 0;
     function cur() { return list ? list[index] : null; }
     function start() {
-      if (opts.live) STB.play(A.liveURL(cur().stream_id));
+      if (opts.live) A.playLive(cur().stream_id);
       else STB.play(opts.url, { startAt: opts.startAt || 0, onEnd: function () { if (opts.key) saveProgress(opts.key, STB.len(), STB.len()); if (opts.onEnded) opts.onEnded(); else back(); } });
       STB.full();
       show();
@@ -605,7 +678,7 @@
     this.leave = function () { clearInterval(tick); };
     this.enter = function () { start(); };
     this.close = function () {
-      clearInterval(tick); clearTimeout(osdTimer);
+      clearInterval(tick); clearTimeout(osdTimer); clearTimeout(numTimer);
       if (!opts.live && opts.key) saveProgress(opts.key, STB.pos(), STB.len());
       STB.stop();
       if (opts.onBack) opts.onBack(index);
@@ -662,8 +735,9 @@
       items = null; drawGrid();
       if (c.id === 'cont') { loadContinue(); return; }
       A.api(kind === 'movie' ? 'get_vod_streams' : 'get_series', { category_id: c.id }, function (err, list) {
-        var out = []; list = list || [];
-        for (var i = 0; i < list.length; i++) out.push(itemOf(list[i]));
+        var out = [], shown = unlocked(list || []);
+        for (var i = 0; i < shown.length; i++) out.push(itemOf(shown[i]));
+        out.locked = !shown.length && !!list && list.length > 0;
         cache[c.id] = out; if (cats.cur() === c) { items = out; drawGrid(); }
       });
     }
@@ -677,7 +751,7 @@
       keys.forEach(function (key, n) {
         var id = key.split(':')[1];
         A.api(kind === 'movie' ? 'get_vod_info' : 'get_series_info', kind === 'movie' ? { vod_id: id } : { series_id: id }, function (err, r) {
-          if (r && r.info) {
+          if (r && r.info && !(adultLocked() && (r.movie_data || r.info).is_adult === '1')) {
             out[n] = kind === 'movie'
               ? { id: Number(id), name: (r.movie_data && r.movie_data.name) || r.info.name, poster: r.info.cover_big || r.info.movie_image, ext: r.movie_data && r.movie_data.container_extension, key: key }
               : { id: Number(id), name: r.info.name, poster: r.info.cover, key: key };
@@ -689,7 +763,7 @@
     function drawGrid() {
       var el = document.getElementById('grid'); if (!el) return;
       if (items === null) { el.innerHTML = '<div class="empty">' + esc(T('loading')) + '</div>'; return; }
-      if (!items.length) { el.innerHTML = '<div class="empty">' + esc(T('empty')) + '</div>'; return; }
+      if (!items.length) { el.innerHTML = '<div class="empty">' + esc(T(items.locked ? 'pin_text' : 'empty')) + '</div>'; return; }
       var row = Math.floor(idx / COLS);
       if (row < topRow) topRow = row;
       if (row >= topRow + ROWS) topRow = row - ROWS + 1;
@@ -705,13 +779,14 @@
     this.render = function () {
       app.innerHTML = header(T(kind === 'movie' ? 'movies' : 'series')) +
         '<div class="col" style="left:40px;width:260px"><div class="title">' + esc(T('categories')) + '</div><div class="list" id="vcats"></div></div>' +
-        '<div class="grid" id="grid"></div>' + hints([[T('ok'), T('play')], [T('back'), '']]);
+        '<div class="grid" id="grid"></div>' + hints([[T('ok'), T('play')]].concat(adultLocked() ? [['18+', T('unlock'), 'k-yellow']] : []).concat([[T('back'), '']]));
       cats.active = focus === 0;
       if (!cats.items.length) { document.getElementById('vcats').innerHTML = '<div class="empty">' + esc(T('loading')) + '</div>'; loadCats(function () { cats.draw(); loadItems(); }); return; }
       cats.draw(); drawGrid();
     };
     this.enter = function () { if (cats.cur() && cats.cur().id === 'cont') delete cache.cont; };
     this.key = function (k) {
+      if (k === KEY.YELLOW && adultLocked()) { open(new PinDialog(function () { adultUnlocked = true; cache = {}; loadItems(); })); return; }
       if (focus === 0) {
         if (k === KEY.UP) { cats.move(-1); loadItems(); }
         else if (k === KEY.DOWN) { cats.move(1); loadItems(); }
@@ -923,8 +998,7 @@
   // Keep the session alive while the box is on (also during playback).
   setInterval(function () {
     if (!A.creds || relogging) return;
-    var c = A.creds;
-    xhr('GET', c.server + '/stb/api/ping?' + qs({ username: c.username, password: c.password }), null, function (err) {
+    ping(function (err) {
       if (err && err.status === 401) relogin(function () {});
     });
   }, 60000);

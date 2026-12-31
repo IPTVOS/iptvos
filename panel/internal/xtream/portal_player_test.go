@@ -1,0 +1,219 @@
+package xtream
+
+import (
+	"encoding/json"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+// playerHarness runs portal/app.js in Node as a box (or a browser) that is
+// signed in: a stub page, a clock the script moves and a panel that answers
+// from the scenario. The script drives it with keys and prints what it saw.
+const playerHarness = `
+const fs = require('fs'), vm = require('vm');
+const sc = JSON.parse(process.argv[2]);
+const doc = {}, els = {}, log = { played: [], sent: [] };
+const el = (id) => els[id] || (els[id] = { style: {}, innerHTML: '', className: '', on: {}, attr: {},
+  addEventListener(n, f) { this.on[n] = f; }, removeEventListener() {}, getAttribute(n) { return this.attr[n]; }, removeAttribute(n) { delete this.attr[n]; },
+  load() {}, pause() { this.paused = true; }, play() { this.paused = false; } });
+Object.defineProperty(el('vid'), 'src', { set(u) { this.attr.src = u; log.played.push(u); } });
+let session = 'tok', clock = 0, timers = [], seq = 0, key;
+const every = [];
+const setTimeout = (f, ms) => { timers.push({ id: ++seq, at: clock + (ms || 0), f }); return seq; };
+const clearTimeout = (id) => { timers = timers.filter((t) => t.id !== id); };
+const pass = (ms) => { // moves the clock, timers in their order
+  const end = clock + ms;
+  for (;;) {
+    timers.sort((a, b) => a.at - b.at);
+    if (!timers.length || timers[0].at > end) break;
+    const t = timers.shift(); clock = t.at; t.f();
+  }
+  clock = end;
+};
+const answer = (url, body) => {
+  const q = new URL(url, 'http://tv.example').searchParams;
+  if (url.includes('/stb/api/login')) return [200, { username: 'u', password: 'p', token: session }];
+  if (url.includes('/stb/api/ping')) return q.get('password') === session ? [200, {}] : [401, { error: { code: 'error.stb_session', message: 'signed out' } }];
+  if (url.includes('/api/line/progress')) return [200, sc.progress || {}];
+  if (url.includes('adult/unlock')) {
+    const pin = new URLSearchParams(body).get('pin'); log.sent.push(pin);
+    return pin === sc.pin ? [200, { ok: true }] : [403, { error: { code: 'error.adult_pin_wrong', message: 'wrong' } }];
+  }
+  if (!url.includes('player_api.php')) return [200, {}];
+  switch (q.get('action')) {
+    case null: return [200, { user_info: { auth: 1, max_connections: '1', active_cons: '0', adult_mode: sc.pin ? 'pin' : 'allow', lang: sc.lang || 'en' } }];
+    case 'get_live_categories': case 'get_vod_categories': return [200, [{ category_id: '1', category_name: 'One' }]];
+    case 'get_live_streams': return [200, [{ stream_id: 7, num: 1, name: 'Seven', category_id: '1', tv_archive: 1 }, { stream_id: 8, num: 2, name: 'Eight', category_id: '1', is_adult: '1' }]];
+    case 'get_vod_streams': return [200, [{ stream_id: 70, name: 'Plain film', category_id: '1' }, { stream_id: 80, name: 'Late film', category_id: '1', is_adult: '1' }]];
+    case 'get_series_categories': return [200, [{ category_id: '2', category_name: 'Two' }]];
+    case 'get_series': return [200, [{ series_id: 71, name: 'Plain show', category_id: '2', is_adult: '0' }, { series_id: 81, name: 'Late show', category_id: '2', is_adult: '1' }]];
+    case 'get_series_info': return [200, { info: { name: q.get('series_id') === '81' ? 'Late show' : 'Plain show', is_adult: q.get('series_id') === '81' ? '1' : '0' }, episodes: {} }];
+    case 'get_vod_info': return [200, { info: { name: q.get('vod_id') === '80' ? 'Late film' : 'Plain film' }, movie_data: { stream_id: q.get('vod_id'), is_adult: q.get('vod_id') === '80' ? '1' : '0' } }];
+    case 'get_simple_data_table': return [200, { epg_listings: [{ start_timestamp: '1000', stop_timestamp: '2800', title: '', has_archive: 1 }] }];
+  }
+  return [200, {}];
+};
+function XHR() {}
+XHR.prototype.open = function (m, u) { this.url = u; };
+XHR.prototype.setRequestHeader = function () {};
+XHR.prototype.send = function (b) { const [st, d] = answer(this.url, b); this.readyState = 4; this.status = st; this.responseText = JSON.stringify(d); this.onreadystatechange(); };
+const win = { PORTAL: {}, innerWidth: 1280, innerHeight: 720, addEventListener() {}, localStorage: { getItem: () => null, setItem() {} }, atob: (s) => Buffer.from(s, 'base64').toString('binary') };
+if (sc.box) win.gSTB = { Play(u) { log.played.push(u); }, Stop() {}, Pause() {}, Continue() {}, InitPlayer() {}, SetPosTime() {}, GetPosTime: () => 0, GetMediaLen: () => 0, SetPIG() {}, SetViewport() {}, GetDeviceMacAddress: () => '00:1A:79:00:00:01' };
+Object.assign(doc, { getElementById: el, addEventListener(n, f) { if (n === 'keydown') key = f; }, cookie: '', documentElement: el('html'), body: el('body') });
+const ctx = { window: win, document: doc, navigator: { language: 'en' }, location: { search: '?mac=00:1A:79:00:00:01', pathname: '/c/', protocol: 'http:', host: 'tv.example' },
+  XMLHttpRequest: XHR, setInterval() {}, clearInterval() {}, setTimeout, clearTimeout, escape, Date, JSON, Math, String, Number, Array, Object, RegExp, isFinite, parseInt, encodeURIComponent, decodeURIComponent };
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
+const K = { left: 37, up: 38, right: 39, down: 40, ok: 13, back: 8, green: 113, yellow: 114, play: 82 };
+const out = [];
+for (const s of sc.steps) {
+  if (typeof s === 'number') pass(s);
+  else if (s.startsWith('event ')) win.stbEvent.onEvent(s.slice(6));
+  else if (s === 'expire') session = 'new'; // the panel ended the session
+  else if (s === 'look') out.push(el('app').innerHTML + ' ' + ['grid', 'chans', 'arch'].map((i) => el(i).innerHTML).join(' '));
+  else for (const c of s.split(' ')) key({ keyCode: K[c] || c.charCodeAt(0), preventDefault() {} });
+}
+console.log(JSON.stringify({ played: log.played, sent: log.sent, looks: out }));
+`
+
+type playerRun struct {
+	Played, Sent, Looks []string
+}
+
+func runPlayer(t *testing.T, sc map[string]any) playerRun {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	raw, _ := json.Marshal(sc)
+	out, err := exec.Command(node, "-e", playerHarness, "portal/app.js", string(raw)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	var r playerRun
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	return r
+}
+
+// A channel whose stream ends or does not open is asked for again as long as
+// it is on; not once the viewer left it.
+func TestPortalLiveComesBack(t *testing.T) {
+	r := runPlayer(t, map[string]any{"box": true, "steps": []any{"ok", "ok", "event 4", "event 1", 3500, "event 5", 6500, "event 4", "event 1", 9500}})
+	if len(r.Played) != 4 {
+		t.Errorf("played %q, want the channel four times", r.Played)
+	}
+	r = runPlayer(t, map[string]any{"box": true, "steps": []any{"ok", "ok", "event 1", "back", 60000}})
+	if len(r.Played) != 1 {
+		t.Errorf("after leaving: played %q", r.Played)
+	}
+}
+
+// The wait grows while a channel breaks at once, starts anew after steady
+// playback and with the channel the viewer picks.
+func TestPortalLiveRetryPace(t *testing.T) {
+	broken := []any{"ok", "ok"}
+	for _, wait := range []int{3000, 6000, 9000} {
+		broken = append(broken, "event 4", "event 1", wait-100, "look", 200, "look")
+	}
+	r := runPlayer(t, map[string]any{"box": true, "steps": broken})
+	if len(r.Played) != 4 {
+		t.Errorf("a channel that breaks at once: played %q", r.Played)
+	}
+	r = runPlayer(t, map[string]any{"box": true, "steps": append(broken, "event 4", 31000, "event 1", 3100)})
+	if len(r.Played) != 5 {
+		t.Errorf("after 30 steady seconds: played %d times, want 5", len(r.Played))
+	}
+	r = runPlayer(t, map[string]any{"box": true, "steps": append(broken, "down", "ok", "event 1", 3100)})
+	if len(r.Played) != 6 || !strings.HasSuffix(r.Played[5], "/8.ts") {
+		t.Errorf("the next channel: played %q", r.Played)
+	}
+}
+
+// A retry asks with the session that is valid then, and signs in again when
+// the old one has ended.
+func TestPortalLiveRetrySignsInAgain(t *testing.T) {
+	r := runPlayer(t, map[string]any{"box": true, "steps": []any{"ok", "ok", "expire", "event 5", 3100, "event 5", 6100, "event 5", 9100}})
+	if n := len(r.Played); n != 4 || !strings.Contains(r.Played[n-1], "/u/new/7.ts") || !strings.Contains(r.Played[n-2], "/u/new/7.ts") {
+		t.Errorf("played %q, want the new session from the second retry on", r.Played)
+	}
+}
+
+// "Lock with PIN" covers series and "Continue watching".
+func TestPortalAdultSeriesAndContinue(t *testing.T) {
+	progress := map[string]any{}
+	for _, k := range []string{"movie:70", "movie:80", "series:71", "series:81"} {
+		progress[k] = map[string]any{"pos": 90, "dur": 3600, "at": 1}
+	}
+	for _, c := range []struct{ open, kind string }{{"right right ok", "show"}, {"right ok up", "film"}, {"right right ok up", "show"}} {
+		r := runPlayer(t, map[string]any{"box": true, "pin": "1234", "progress": progress, "steps": []any{c.open, "look", "yellow", "1 2 3 4 ok", "look"}})
+		if len(r.Looks) != 2 || strings.Contains(r.Looks[0], "Late "+c.kind) || !strings.Contains(r.Looks[0], "Plain "+c.kind) || !strings.Contains(r.Looks[1], "Late "+c.kind) {
+			t.Errorf("%s: before and after the PIN: %q", c.open, r.Looks)
+		}
+	}
+}
+
+// A channel number typed right before leaving the list starts nothing.
+func TestPortalNumberAfterLeaving(t *testing.T) {
+	r := runPlayer(t, map[string]any{"box": true, "steps": []any{"ok", "1", "back", 5000}})
+	if len(r.Played) != 0 {
+		t.Errorf("played %q on the home screen", r.Played)
+	}
+}
+
+// Catch-up on a box is MPEG-TS; in a browser HLS, which its video element
+// (with hls.js) can play. The second OK/Play key goes on with it.
+func TestPortalCatchup(t *testing.T) {
+	r := runPlayer(t, map[string]any{"box": true, "steps": []any{"ok", "green", "ok", "event 4", "ok", "look", "ok", "look"}})
+	if len(r.Played) != 1 || !strings.Contains(r.Played[0], "/streaming/timeshift.php?") {
+		t.Errorf("box: played %q", r.Played)
+	}
+	if len(r.Looks) != 2 || !strings.Contains(r.Looks[0], "Paused") || strings.Contains(r.Looks[1], "Paused") {
+		t.Errorf("box: pause and go on show %q", r.Looks)
+	}
+	r = runPlayer(t, map[string]any{"box": false, "steps": []any{"ok", "green", "ok"}})
+	if len(r.Played) != 1 || r.Played[0] != "http://tv.example/timeshift/u/tok/30/1000/7.m3u8?player=html" {
+		t.Errorf("browser: played %q", r.Played)
+	}
+}
+
+// A PIN has four to eight digits; the dialog waits for all of them.
+func TestPortalPIN(t *testing.T) {
+	for _, tc := range []struct {
+		pin   string
+		steps []any
+		sent  string
+	}{
+		{"1234", []any{"ok", "yellow", "1 2 3 4", 2000, "look"}, "1234"},
+		{"1234", []any{"ok", "yellow", "1 2 3 4 ok", "look"}, "1234"},
+		{"123456", []any{"ok", "yellow", "1 2 3 4", 500, "5 6", 2000, "look"}, "123456"},
+		{"12345678", []any{"ok", "yellow", "1 2 3 4 5 6 7 8", "look"}, "12345678"},
+	} {
+		r := runPlayer(t, map[string]any{"box": true, "pin": tc.pin, "steps": tc.steps})
+		if strings.Join(r.Sent, ",") != tc.sent || !strings.Contains(r.Looks[0], "Eight") {
+			t.Errorf("PIN %s: sent %q, shows %q", tc.pin, r.Sent, r.Looks)
+		}
+	}
+}
+
+// "Lock with PIN" covers the films as it does the channels.
+func TestPortalAdultFilms(t *testing.T) {
+	r := runPlayer(t, map[string]any{"box": true, "pin": "1234", "steps": []any{"right ok", "look", "yellow", "1 2 3 4 ok", "look"}})
+	if len(r.Looks) != 2 || strings.Contains(r.Looks[0], "Late film") || !strings.Contains(r.Looks[0], "Plain film") || !strings.Contains(r.Looks[1], "Late film") {
+		t.Errorf("films before and after the PIN: %q", r.Looks)
+	}
+}
+
+// The portal speaks the panel's five languages, each with every text.
+func TestPortalLanguages(t *testing.T) {
+	want := map[string]string{"en": "Movies", "de": "Filme", "tr": "Filmler", "fr": "Films", "es": "Películas"}
+	for lang, movies := range want {
+		r := runPlayer(t, map[string]any{"box": true, "lang": lang, "steps": []any{"look"}})
+		if !strings.Contains(r.Looks[0], ">"+movies+"<") {
+			t.Errorf("%s: the home screen has no %q", lang, movies)
+		}
+	}
+}

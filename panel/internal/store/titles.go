@@ -14,7 +14,7 @@ import (
 // Title sources (Title.Source, TitleQuery.Source). Nothing is moved between
 // them: the list only tells where each title comes from (#450).
 const (
-	SourceFiles    = "files"    // VOD OS: files on the servers' disks
+	SourceFiles    = "files"    // VOD OS: a file on the stream servers' disks
 	SourceRemote   = "remote"   // a remote library's URL (series of a playlist import, or added by hand)
 	SourceXUI      = "xui"      // brought by the XUI importer (a remote title or a VOD stream)
 	SourceProvider = "provider" // a VOD stream of a provider line (Streams › Providers)
@@ -28,7 +28,7 @@ const (
 
 // Title is one row of the list.
 type Title struct {
-	Key         string  `json:"key"` // "<library>:<tmdb>", "item:<id>" or "stream:<id>"
+	Key         string  `json:"key"` // "item:<id>" or "stream:<id>"
 	LibraryID   int     `json:"library_id"`
 	LibraryName string  `json:"library_name"`
 	Kind        string  `json:"kind"`
@@ -41,24 +41,30 @@ type Title struct {
 	StreamID    *int64  `json:"stream_id"`          // a VOD stream (source "stream")
 	Source      string  `json:"source"`             // files | remote | xui | provider | m3u
 	Provider    string  `json:"provider,omitempty"` // a provider's VOD stream: the provider's name
-	// Servers it plays from (#523): the servers holding its files, a remote
-	// title's or a VOD stream's servers; 0 = the main server
-	Servers  []int     `json:"servers"`
-	NoMatch  bool      `json:"no_match"` // TMDB found nothing for the folder
-	Files    int       `json:"files"`
-	Bytes    int64     `json:"bytes"`
-	MaxRes   int       `json:"max_resolution"`
-	Episodes int       `json:"episodes"` // series: episodes with a file
-	Requests int       `json:"requests"` // open requests
-	Viewers  int       `json:"viewers"`  // lines watching it now (admin.fillViewers)
-	AddedAt  time.Time `json:"added_at"`
+	// Servers it plays from (#523): the home servers of its own files, the
+	// servers a playlist's title is assigned to; 0 = the main server
+	Servers []int `json:"servers"`
+	// Missing: its provider's playlist no longer lists it and it has no other
+	// source (of a series: how many episodes); ProviderOff: every source
+	// belongs to a provider that is switched off, so it does not play.
+	Missing     int       `json:"missing"`
+	ProviderOff bool      `json:"provider_off"`
+	UpdatedAt   time.Time `json:"updated_at"` // when it last got something to watch: a series with its newest episode
+	NoMatch     bool      `json:"no_match"`   // TMDB found nothing for the folder
+	Files       int       `json:"files"`
+	Bytes       int64     `json:"bytes"`
+	MaxRes      int       `json:"max_resolution"`
+	Episodes    int       `json:"episodes"` // series: episodes with a file
+	Requests    int       `json:"requests"` // open requests
+	Viewers     int       `json:"viewers"`  // lines watching it now (admin.fillViewers)
+	AddedAt     time.Time `json:"added_at"`
 	// library titles (admin.placeTitles): the best file and where players find it
 	Stream     *TitleStream `json:"stream,omitempty"`
 	Categories []TitlePlace `json:"categories,omitempty"`
 	Bouquets   []TitlePlace `json:"bouquets,omitempty"`
 }
 
-// TitleQuery filters the list. State: all | library | nomatch | empty.
+// TitleQuery filters the list. State: all | library | nomatch | empty | missing.
 // Res: ” | 2160 | 1080 | 720 | sd (the best file).
 type TitleQuery struct {
 	Kind      string
@@ -74,34 +80,38 @@ type TitleQuery struct {
 }
 
 // titlesBase: the library items, each with its files (count, bytes, best
-// resolution, episodes with a file), and the VOD streams.
+// resolution, episodes with a file, those without a listed source), and the
+// VOD streams. nodes is worked out only where a query uses it.
 const titlesBase = `
 WITH it AS (
-	SELECT i.id, i.library_id, i.tmdb_id, i.title, i.year, i.poster, i.rating, i.added_at, (i.metadata_error <> '' AND i.metadata_at IS NOT NULL) AS no_match, -- a temporary TMDB error is tried again, not a failed match
-		
-		COALESCE(f.n, 0) AS files, COALESCE(f.bytes, 0) AS bytes, COALESCE(f.res, 0) AS res, COALESCE(f.eps, 0) AS eps, f.nodes,
-		CASE WHEN l.source <> 'remote' THEN 'files'
-			WHEN EXISTS (SELECT 1 FROM xui_import_map m WHERE m.kind = $1 AND m.local_id = i.id) THEN 'xui'
-			WHEN EXISTS (SELECT 1 FROM vod_files pf WHERE pf.item_id = i.id AND pf.provider_id IS NOT NULL) THEN 'provider'
-			WHEN EXISTS (SELECT 1 FROM stream_moved sm WHERE sm.item_id = i.id) THEN 'm3u' -- a moved VOD stream (#516)
+	SELECT i.id, i.library_id, i.tmdb_id, i.title, i.year, i.poster, i.rating, i.added_at, i.content_at,
+		(i.metadata_error <> '' AND i.metadata_at IS NOT NULL) AS no_match, -- a temporary TMDB error is tried again, not a failed match
+		COALESCE(f.n, 0) AS files, COALESCE(f.bytes, 0) AS bytes, COALESCE(f.res, 0) AS res, COALESCE(f.eps, 0) AS eps, COALESCE(f.missing, 0) AS missing,
+		ARRAY(SELECT DISTINCT x FROM (
+			SELECT unnest(COALESCE(NULLIF(vs.server_ids, '{}'), '{0}')) FROM vod_files vs
+				WHERE vs.item_id = i.id AND vs.root_id IS NULL AND vs.source_url NOT LIKE 'engine://%'
+			UNION ALL SELECT ev.home_lb FROM engine_vod_files ev WHERE ev.item_id = i.id AND ev.state = 'ready' AND ev.home_lb IS NOT NULL) y(x) ORDER BY x) AS nodes,
+		CASE WHEN f.own THEN 'files'
+			WHEN i.id IN (SELECT local_id FROM xui_import_map WHERE kind = $1) THEN 'xui'
+			WHEN f.provided THEN 'provider'
+			WHEN i.id IN (SELECT item_id FROM stream_moved) THEN 'm3u' -- a moved VOD stream (#516)
 			ELSE 'remote' END AS source
 	FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
 	LEFT JOIN LATERAL (SELECT count(*) AS n, sum(vf.size)::bigint AS bytes, max(vf.resolution) AS res, count(DISTINCT vf.episode_id) AS eps,
-		-- the servers: those holding its files, and those a remote title plays through (#516)
-		ARRAY(SELECT DISTINCT x FROM unnest(array_remove(array_agg(r.node_id), NULL) ||
-			COALESCE((SELECT array_agg(sv) FROM vod_files vs, unnest(vs.server_ids) sv WHERE vs.item_id = i.id), '{}')) x) AS nodes
-		FROM vod_files vf LEFT JOIN vod_roots r ON r.id = vf.root_id WHERE vf.item_id = i.id) f ON true
+			bool_or(vf.source_url LIKE 'engine://%') AS own, bool_or(vf.provider_id IS NOT NULL) AS provided,
+			count(DISTINCT COALESCE(vf.episode_id, 0)) - count(DISTINCT COALESCE(vf.episode_id, 0)) FILTER (WHERE vf.source_missing_at IS NULL) AS missing
+		FROM vod_files vf WHERE vf.item_id = i.id) f ON true
 	WHERE l.kind = $1
 ), t AS (
 	SELECT it.library_id, COALESCE(it.tmdb_id, 0) AS tmdb_id, it.title, it.year, COALESCE(it.poster, '') AS poster, COALESCE(it.rating, 0) AS rating,
-		it.id AS item_id, it.no_match, it.added_at, it.files, it.bytes, it.res, it.eps, COALESCE(it.nodes, '{}') AS nodes,
+		it.id AS item_id, it.no_match, it.added_at, it.content_at, it.files, it.bytes, it.res, it.eps, it.missing, it.nodes,
 		it.source, NULL::bigint AS stream_id
 	FROM it
 	UNION ALL
 	-- the VOD streams (movies only; adult ones stay with the adult area)
-	SELECT 0, 0, s.name, NULL::int, s.logo_url, 0, NULL::bigint, false, s.created_at,
-		1, 0::bigint, 0, 0, '{0}'::int[], -- a VOD stream plays from its source (the main server's filter)
-		CASE WHEN EXISTS (SELECT 1 FROM xui_import_map m WHERE m.kind = 'stream' AND m.local_id = s.id) THEN 'xui'
+	SELECT 0, 0, s.name, NULL::int, s.logo_url, 0, NULL::bigint, false, s.created_at, s.created_at,
+		1, 0::bigint, 0, 0, 0, '{0}'::int[], -- a VOD stream plays from its source (the main server's filter)
+		CASE WHEN s.id IN (SELECT local_id FROM xui_import_map WHERE kind = 'stream') THEN 'xui'
 			WHEN s.provider_id IS NOT NULL THEN 'provider' ELSE 'm3u' END, s.id
 	FROM streams s
 	WHERE $1 = 'movie' AND s.stream_type = 'vod'
@@ -124,8 +134,11 @@ func sourceWhere(q TitleQuery) string {
 	return ""
 }
 
-func titleWhere(q TitleQuery) string {
-	where := titleScope + sourceWhere(q)
+func titleWhere(q TitleQuery) string { return titleScope + titleFilter(q) }
+
+// titleFilter: what the query asks for beyond titleScope.
+func titleFilter(q TitleQuery) string {
+	where := sourceWhere(q)
 	switch q.State {
 	case "library":
 		where += ` AND (t.item_id IS NOT NULL OR t.stream_id IS NOT NULL)`
@@ -133,6 +146,8 @@ func titleWhere(q TitleQuery) string {
 		where += ` AND t.no_match`
 	case "empty":
 		where += ` AND t.files = 0`
+	case "missing":
+		where += ` AND t.missing > 0`
 	}
 	switch q.Res {
 	case "2160":
@@ -142,7 +157,9 @@ func titleWhere(q TitleQuery) string {
 	case "720":
 		where += ` AND t.res >= 720 AND t.res < 1080`
 	case "sd":
-		where += ` AND t.files > 0 AND t.res < 720 AND t.source = 'files'` // a URL's quality is not known
+		where += ` AND t.res > 0 AND t.res < 720`
+	case "unknown": // a URL, or a file its server has not reported yet
+		where += ` AND t.res = 0`
 	}
 	return where
 }
@@ -150,24 +167,36 @@ func titleWhere(q TitleQuery) string {
 // TitleCounts: how many titles each state filter holds (the filter chips),
 // and each source ("source:<name>", counted without the source filter).
 func (s *Store) TitleCounts(ctx context.Context, q TitleQuery) (map[string]int, error) {
-	out := map[string]int{}
-	var sf, sr, sx, sp, sm, ss, se int
-	if err := s.pool.QueryRow(ctx, titlesBase+`SELECT count(*) FILTER (WHERE t.source = 'files'), count(*) FILTER (WHERE t.source = 'remote'),
-		count(*) FILTER (WHERE t.source = 'xui'), count(*) FILTER (WHERE t.source = 'provider'), count(*) FILTER (WHERE t.source = 'm3u'),
-		count(*) FILTER (WHERE t.stream_id IS NOT NULL), count(*) FILTER (WHERE t.source <> 'files')
-		FROM t`+titleScope, q.Kind, q.LibraryID, q.Q, q.NodeID).Scan(&sf, &sr, &sx, &sp, &sm, &ss, &se); err != nil {
-		return nil, err
+	_, counts, err := s.titleCounts(ctx, q)
+	return counts, err
+}
+
+// titleCounts reads the list once for the titles of the query and every count beside the filters.
+func (s *Store) titleCounts(ctx context.Context, q TitleQuery) (total int, counts map[string]int, err error) {
+	filters := []struct{ key, where string }{
+		{"source:" + SourceFiles, `t.source = 'files'`}, {"source:" + SourceRemote, `t.source = 'remote'`}, {"source:" + SourceXUI, `t.source = 'xui'`},
+		{"source:" + SourceProvider, `t.source = 'provider'`}, {"source:" + SourceM3U, `t.source = 'm3u'`}, {"source:" + SourceStream, `t.stream_id IS NOT NULL`},
+		{"source:" + SourceExternal, `t.source <> 'files'`},
 	}
-	out["source:"+SourceFiles], out["source:"+SourceRemote], out["source:"+SourceXUI] = sf, sr, sx
-	out["source:"+SourceProvider], out["source:"+SourceM3U], out["source:"+SourceStream] = sp, sm, ss
-	out["source:"+SourceExternal] = se
-	var all, lib, nomatch, empty int
-	err := s.pool.QueryRow(ctx, titlesBase+`SELECT count(*), count(*) FILTER (WHERE t.item_id IS NOT NULL OR t.stream_id IS NOT NULL),
-		count(*) FILTER (WHERE t.no_match), count(*) FILTER (WHERE t.files = 0)
-		FROM t`+titleScope+sourceWhere(q), q.Kind, q.LibraryID, q.Q, q.NodeID).
-		Scan(&all, &lib, &nomatch, &empty)
-	out["all"], out["library"], out["nomatch"], out["empty"] = all, lib, nomatch, empty
-	return out, err
+	for _, x := range []struct{ key, where string }{{"all", `true`}, {"library", `(t.item_id IS NOT NULL OR t.stream_id IS NOT NULL)`},
+		{"nomatch", `t.no_match`}, {"empty", `t.files = 0`}, {"missing", `t.missing > 0`}} {
+		filters = append(filters, struct{ key, where string }{x.key, x.where + sourceWhere(q)})
+	}
+	sql := titlesBase + `SELECT count(*) FILTER (WHERE true` + titleFilter(q) + `)`
+	n := make([]int, len(filters))
+	dst := []any{&total}
+	for i, f := range filters {
+		sql += `, count(*) FILTER (WHERE ` + f.where + `)`
+		dst = append(dst, &n[i])
+	}
+	if err := s.pool.QueryRow(ctx, sql+` FROM t`+titleScope, q.Kind, q.LibraryID, q.Q, q.NodeID).Scan(dst...); err != nil {
+		return 0, nil, err
+	}
+	counts = map[string]int{}
+	for i, f := range filters {
+		counts[f.key] = n[i]
+	}
+	return total, counts, nil
 }
 
 // TitleStats: the numbers above the list (Radarr / Sonarr style).
@@ -181,7 +210,7 @@ type TitleStats struct {
 	Servers   []TitleServer  `json:"servers"`
 }
 
-// TitleServer: what a kind takes on one server.
+// TitleServer: what a kind's own files take on one stream server.
 type TitleServer struct {
 	NodeID int    `json:"node_id"`
 	Name   string `json:"name"`
@@ -195,14 +224,16 @@ func (s *Store) TitleStats(ctx context.Context, q TitleQuery) (*TitleStats, erro
 	if err := s.pool.QueryRow(ctx, titlesBase+`SELECT count(*), count(*) FILTER (WHERE t.item_id IS NOT NULL OR t.stream_id IS NOT NULL),
 		COALESCE(sum(t.files) FILTER (WHERE t.stream_id IS NULL), 0), COALESCE(sum(t.bytes), 0)::bigint, COALESCE(sum(t.eps), 0),
 		count(*) FILTER (WHERE t.res >= 2160), count(*) FILTER (WHERE t.res >= 1080 AND t.res < 2160), count(*) FILTER (WHERE t.res >= 720 AND t.res < 1080),
-		count(*) FILTER (WHERE t.files > 0 AND t.res < 720 AND t.source = 'files')
+		count(*) FILTER (WHERE t.res > 0 AND t.res < 720)
 		FROM t`+titleScope, q.Kind, q.LibraryID, q.Q, q.NodeID).Scan(&st.Titles, &st.InLibrary, &st.Files, &st.Bytes, &st.Episodes,
 		&r4, &r10, &r7, &rsd); err != nil {
 		return nil, err
 	}
 	st.Res["2160"], st.Res["1080"], st.Res["720"], st.Res["sd"] = r4, r10, r7, rsd
-	rows, err := s.pool.Query(ctx, `SELECT r.node_id, n.name, count(*), COALESCE(sum(f.size), 0)::bigint FROM vod_files f JOIN vod_roots r ON r.id = f.root_id
-		JOIN nodes n ON n.id = r.node_id JOIN vod_libraries l ON l.id = r.library_id WHERE l.kind = $1 AND ($2 = 0 OR l.id = $2) AND ($2 <> 0 OR NOT l.adult) GROUP BY r.node_id, n.name ORDER BY n.name`, q.Kind, q.LibraryID)
+	rows, err := s.pool.Query(ctx, `SELECT e.id, e.name, count(*), COALESCE(sum(ev.size), 0)::bigint
+		FROM engine_vod_files ev JOIN vod_items i ON i.id = ev.item_id JOIN vod_libraries l ON l.id = i.library_id JOIN engine_servers e ON e.id = ev.home_lb
+		WHERE ev.state = 'ready' AND l.kind = $1 AND ($2 = 0 OR l.id = $2) AND ($2 <> 0 OR NOT l.adult) AND ($3 = 0 OR e.id = $3)
+		GROUP BY e.id, e.name ORDER BY e.name`, q.Kind, q.LibraryID, q.NodeID)
 	if err != nil {
 		return nil, err
 	}
@@ -228,36 +259,50 @@ func titleOrder(sort, a string) string {
 	case "size":
 		return ` ORDER BY ` + a + `.bytes DESC, lower(` + a + `.title)`
 	}
-	return ` ORDER BY ` + a + `.added_at DESC NULLS LAST, ` + a + `.title`
+	return ` ORDER BY ` + a + `.content_at DESC NULLS LAST, ` + a + `.title`
 }
 
 // Titles pages through the list.
 func (s *Store) Titles(ctx context.Context, q TitleQuery) ([]Title, int, error) {
-	where := titleWhere(q)
-	var total int
-	if err := s.pool.QueryRow(ctx, titlesBase+`SELECT count(*) FROM t`+where, q.Kind, q.LibraryID, q.Q, q.NodeID).Scan(&total); err != nil {
-		return nil, 0, err
+	list, total, _, err := s.TitlePage(ctx, q)
+	return list, total, err
+}
+
+// TitlePage is one page of the list with the counts beside its filters.
+func (s *Store) TitlePage(ctx context.Context, q TitleQuery) ([]Title, int, map[string]int, error) {
+	total, counts, err := s.titleCounts(ctx, q)
+	if err != nil {
+		return nil, 0, nil, err
 	}
+	list, err := s.titleRows(ctx, q)
+	return list, total, counts, err
+}
+
+func (s *Store) titleRows(ctx context.Context, q TitleQuery) ([]Title, error) {
+	where := titleWhere(q)
 	rows, err := s.pool.Query(ctx, titlesBase+`, page AS (SELECT * FROM t`+where+titleOrder(q.Sort, "t")+` LIMIT $5 OFFSET $6)
-		SELECT p.library_id, COALESCE(l.name, ''), p.tmdb_id, p.title, p.year, p.poster, p.rating, p.item_id, p.stream_id, p.source, p.no_match, p.added_at,
+		SELECT p.library_id, COALESCE(l.name, ''), p.tmdb_id, p.title, p.year, p.poster, p.rating, p.item_id, p.stream_id, p.source, p.no_match, p.added_at, p.content_at,
 			p.files, p.bytes, p.res, p.eps,
 			COALESCE((SELECT count(*) FROM requests r WHERE r.kind = $1 AND p.tmdb_id > 0 AND r.tmdb_id = p.tmdb_id AND r.status = 'pending'), 0),
 			COALESCE((SELECT pr.name FROM streams s JOIN providers pr ON pr.id = s.provider_id WHERE s.id = p.stream_id),
 				(SELECT pr.name FROM vod_files pf JOIN providers pr ON pr.id = pf.provider_id WHERE pf.item_id = p.item_id LIMIT 1), ''),
-			p.nodes
+			p.nodes, p.missing,
+			CASE WHEN p.stream_id IS NOT NULL THEN EXISTS (SELECT 1 FROM streams s JOIN providers pr ON pr.id = s.provider_id WHERE s.id = p.stream_id AND NOT pr.enabled)
+				ELSE p.files > 0 AND NOT EXISTS (SELECT 1 FROM vod_files x LEFT JOIN providers pr ON pr.id = x.provider_id
+					WHERE x.item_id = p.item_id AND COALESCE(pr.enabled, true)) END
 		FROM page p LEFT JOIN vod_libraries l ON l.id = p.library_id`+titleOrder(q.Sort, "p"), q.Kind, q.LibraryID, q.Q, q.NodeID, q.Limit, q.Offset)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	defer rows.Close()
 	out := []Title{}
 	for rows.Next() {
 		var t Title
-		var added *time.Time
+		var added, updated *time.Time
 		var servers []int32
-		if err := rows.Scan(&t.LibraryID, &t.LibraryName, &t.TMDB, &t.Title, &t.Year, &t.Poster, &t.Rating, &t.ItemID, &t.StreamID, &t.Source, &t.NoMatch, &added,
-			&t.Files, &t.Bytes, &t.MaxRes, &t.Episodes, &t.Requests, &t.Provider, &servers); err != nil {
-			return nil, 0, err
+		if err := rows.Scan(&t.LibraryID, &t.LibraryName, &t.TMDB, &t.Title, &t.Year, &t.Poster, &t.Rating, &t.ItemID, &t.StreamID, &t.Source, &t.NoMatch, &added, &updated,
+			&t.Files, &t.Bytes, &t.MaxRes, &t.Episodes, &t.Requests, &t.Provider, &servers, &t.Missing, &t.ProviderOff); err != nil {
+			return nil, err
 		}
 		t.Kind = q.Kind
 		t.Servers = make([]int, len(servers))
@@ -267,17 +312,18 @@ func (s *Store) Titles(ctx context.Context, q TitleQuery) ([]Title, int, error) 
 		if added != nil {
 			t.AddedAt = *added
 		}
+		if updated != nil {
+			t.UpdatedAt = *updated
+		}
 		switch {
 		case t.StreamID != nil:
 			t.Key = "stream:" + itoa64(*t.StreamID)
-		case t.TMDB > 0:
-			t.Key = itoa(t.LibraryID) + ":" + itoa(t.TMDB)
 		case t.ItemID != nil:
 			t.Key = "item:" + itoa64(*t.ItemID)
 		}
 		out = append(out, t)
 	}
-	return out, total, rows.Err()
+	return out, rows.Err()
 }
 
 func itoa(n int) string     { return strconv.Itoa(n) }
@@ -288,36 +334,6 @@ func (s *Store) ItemIDFor(ctx context.Context, libraryID, tmdbID int) int64 {
 	var id int64
 	_ = s.pool.QueryRow(ctx, `SELECT id FROM vod_items WHERE library_id = $1 AND tmdb_id = $2 ORDER BY id LIMIT 1`, libraryID, tmdbID).Scan(&id)
 	return id
-}
-
-// ItemFile: a file of a library item with where it is.
-type ItemFile struct {
-	ID        int64
-	RootID    int
-	Root      string
-	NodeID    int
-	LibraryID int
-	RelPath   string
-	Size      int64
-}
-
-// FilesOfItems: every file of the items (for deleting them).
-func (s *Store) FilesOfItems(ctx context.Context, itemIDs []int64) ([]ItemFile, error) {
-	rows, err := s.pool.Query(ctx, `SELECT f.id, f.root_id, r.root, r.node_id, r.library_id, f.rel_path, f.size FROM vod_files f JOIN vod_roots r ON r.id = f.root_id
-		WHERE f.item_id = ANY($1)`, itemIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ItemFile
-	for rows.Next() {
-		var f ItemFile
-		if err := rows.Scan(&f.ID, &f.RootID, &f.Root, &f.NodeID, &f.LibraryID, &f.RelPath, &f.Size); err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
 }
 
 // NoMatch: what needs a hand, outside the adult libraries – titles TMDB found

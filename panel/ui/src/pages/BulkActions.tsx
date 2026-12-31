@@ -1,6 +1,6 @@
 import { isResellerRole } from '../lib/types';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Antenna, ExternalLink, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, Zap } from 'lucide-react';
+import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { BULK_SYNC_MAX, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
@@ -73,7 +73,7 @@ function Act({ icon, children, onClick, danger, title, count }: { icon: ReactNod
 const Sep = () => <span aria-hidden className="mx-1 h-5 w-px self-center bg-border" />;
 
 /** What the selected channels are like, so the bar offers only what changes something. */
-export interface StreamSelection { enabled: number; disabled: number; running: number; stopped: number; direct: number; proxy: number }
+export interface StreamSelection { enabled: number; disabled: number; running: number; stopped: number }
 
 /** Action bar + dialogs for selected channels or lines; vod: the VOD titles' list (playback instead of the live actions). */
 export function BulkActions({ kind, vod = false, ids, onClear, selection }: { kind: Kind; vod?: boolean; ids: number[]; onClear: () => void; selection?: StreamSelection }) {
@@ -261,8 +261,6 @@ export function BulkActions({ kind, vod = false, ids, onClear, selection }: { ki
           // VOD titles always play on demand: the bar switches their playback, no live actions
           if (vod) return (
             <>
-              {show(sel?.proxy ?? 1) && <Act icon={<ExternalLink />} onClick={simple('vod_direct')} title={t('admin.vod_direct_help')} count={part(sel?.proxy ?? 0)}>{t('admin.vod_direct')}</Act>}
-              {show(sel?.direct ?? 1) && <Act icon={<Zap />} onClick={simple('vod_proxy')} title={t('admin.vod_proxy_help')} count={part(sel?.direct ?? 0)}>{t('admin.vod_proxy')}</Act>}
               <Sep />
               {show(sel?.disabled ?? 1) && <Act icon={<Eye />} onClick={simple('enable')} title={t('admin.bulk_activate_hint')} count={part(sel?.disabled ?? 0)}>{t('admin.bulk_activate')}</Act>}
               {show(sel?.enabled ?? 1) && <Act icon={<EyeOff />} onClick={simple('disable')} title={t('admin.bulk_deactivate_hint')} count={part(sel?.enabled ?? 0)}>{t('admin.bulk_deactivate')}</Act>}

@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Play } from 'lucide-react';
+import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import type { TitlePlace, TitleStream } from '../../lib/types';
 import { Alert, Button, Modal, cn } from '../../components/ui';
+import { Video } from '../../player/Video';
 
 /** "EN | Action (+2)": a title's first category with the others as a count (all of them on hover). */
 export function CategoryLine({ cats, className }: { cats?: TitlePlace[]; className?: string }) {
@@ -42,16 +44,20 @@ export function Languages({ s }: { s?: TitleStream | null }) {
   );
 }
 
-/** Watch a movie or an episode in the panel (the panel hands on the file from its server). */
-export function PlayModal({ itemId, episodeId, title, onClose }: { itemId: number; episodeId?: number; title: string; onClose: () => void }) {
+/** Watch a movie or an episode in the panel as a viewer gets it: from its stream server, or passed on by the panel. */
+export function PlayModal({ itemId, episodeId, fileId, title, onClose }: { itemId: number; episodeId?: number; fileId?: number; title: string; onClose: () => void }) {
   const { t } = useI18n();
-  const [failed, setFailed] = useState(false);
-  const src = `/api/admin/vod/items/${itemId}/play${episodeId ? `?episode_id=${episodeId}` : ''}`;
+  const args = new URLSearchParams({ ...(episodeId ? { episode_id: String(episodeId) } : {}), ...(fileId ? { file_id: String(fileId) } : {}) });
+  // the address holds a token of its own: asked once per opening, never from the cache
+  const q = useQuery({ queryKey: ['title-preview', itemId, episodeId, fileId], queryFn: () => api<{ url: string; hls: string; server: boolean }>('GET', `/api/admin/vod/items/${itemId}/preview?${args}`),
+    retry: false, gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false });
   return (
     <Modal open onClose={onClose} title={title} width={900} footer={<Button onClick={onClose}>{t('admin.close')}</Button>}>
-      {failed && <Alert tone="warning">{t('admin.tp_play_failed')}</Alert>}
-      <video src={src} controls autoPlay playsInline preload="metadata" onError={() => setFailed(true)} className="aspect-video w-full rounded-md bg-black" />
-      <p className="text-xs text-text-2">{t('admin.tp_play_note')}</p>
+      {q.isError ? <Alert tone="danger">{(q.error as Error).message}</Alert>
+        : <div className="aspect-video overflow-hidden rounded-md bg-black">
+          {q.data && <Video src={{ url: q.data.url, hls: q.data.hls || undefined, live: false, title: '' }} tracks={{ duration: 0, audio: [], subs: [], hls: !!q.data.hls }} />}
+        </div>}
+      <p className="text-xs text-text-2">{t('admin.preview_file_hint')}</p>
     </Modal>
   );
 }

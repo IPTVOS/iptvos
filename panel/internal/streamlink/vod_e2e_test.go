@@ -330,6 +330,18 @@ func TestVODPanelAsMain(t *testing.T) {
 	}
 	sid := int64(vodMovieOffset) + *ready.ItemID
 
+	// what is in it: the home node says so when the catalog asks, once
+	waitUntil(t, "size, picture and tracks of the title's file", 10*time.Second, func() bool {
+		files, err := r.st.ItemFiles(r.ctx, *ready.ItemID)
+		if err != nil || len(files) != 1 {
+			return false
+		}
+		f, err := r.st.PlayingFile(r.ctx, *ready.ItemID, 0)
+		return err == nil && files[0].Size == int64(len(film)) && files[0].Resolution == 1080 && files[0].Codec == "h264" &&
+			strings.Contains(string(f.Media), `"aac"`) && f.DurationMS == 5400_000
+	})
+	waitUntil(t, "no longer asked", 10*time.Second, func() bool { return len(home.a.VOD().WantedMedia(10)) == 0 })
+
 	// the mirror pins it and fetches it ahead
 	waitUntil(t, "the mirror holds the file", 10*time.Second, func() bool {
 		f, ok := mirror.a.VOD().Lookup(fmt.Sprint(sid))

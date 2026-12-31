@@ -59,13 +59,17 @@ func playKind(s store.Stream) secure.PlayKind {
 // streamLink is the URL of a playlist entry in the configured format.
 func (h *Handler) streamLink(r *http.Request, u *store.User, username, password string, s store.Stream, token string) string {
 	base := panelBase(r)
+	ext := playlistExt(r)
+	if s.StreamType == "vod" {
+		ext = streamContainer(&s) // a film is a file: its own type, whatever the channels' format
+	}
 	mode := h.set.Get().PlaylistLinks
 	legacy := func() string {
 		kind := "live"
 		if s.StreamType == "vod" {
 			kind = "movie"
 		}
-		return base + "/" + kind + "/" + url.PathEscape(username) + "/" + url.PathEscape(password) + "/" + strconv.FormatInt(s.ID, 10) + "." + playlistExt(r)
+		return base + "/" + kind + "/" + url.PathEscape(username) + "/" + url.PathEscape(password) + "/" + strconv.FormatInt(s.ID, 10) + "." + ext
 	}
 	if mode == "token" {
 		mode = "" // the panel sends the viewer on to a stream server with a viewer token
@@ -74,7 +78,7 @@ func (h *Handler) streamLink(r *http.Request, u *store.User, username, password 
 		return legacy()
 	}
 	return base + "/play/" + h.links.Seal(secure.PlayToken{Kind: playKind(s), LineID: u.ID, ID: s.ID,
-		PassFP: secure.PasswordFingerprint(u.PasswordHash)}) + "/" + playlistExt(r)
+		PassFP: secure.PasswordFingerprint(u.PasswordHash)}) + "/" + ext
 }
 
 // permanentLink is a link that never expires (receivers keep bouquets for

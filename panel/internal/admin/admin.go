@@ -30,6 +30,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/analytics"
 	"github.com/IPTVOS/iptvos/panel/internal/mailtpl"
 
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/altcha"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
@@ -104,6 +105,7 @@ type Handler struct {
 	hostops        *hostops.Service   // this server's host jobs: its updates (updates.go)
 	links          *secure.PlayBox    // encrypted /play/ links
 	previews       *secure.Previews   // signed admin preview tokens
+	relay          *vodremote.Relay   // titles the panel passes on to the team's browser (vodplay.go)
 	passes         startPasses        // bulk starts the panel follows (startpass.go)
 	ng             *netguard.Service  // VPN / proxy detection
 	streamHealth   *streamhealth.Service
@@ -149,6 +151,7 @@ func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, 
 	pk, _ := secure.PreviewKey(cfg.SecretKey)
 	previews, _ := secure.NewPreviews(pk)
 	return &Handler{cfg: cfg, b: b, log: log, auth: a, st: st, c: c, sys: sys, guard: g, prov: prov, set: set, logos: lib, epg: guide, vod: library, secretBox: box, req: req, play: play, retention: ret, links: links, previews: previews,
+		relay:    vodremote.New(secure.VODLinkKey(cfg.SecretKey)),
 		newsWake: make(chan struct{}, 1), vodWake: make(chan struct{}, 1), status: statusRun{kick: make(chan struct{}, 1)}}
 }
 

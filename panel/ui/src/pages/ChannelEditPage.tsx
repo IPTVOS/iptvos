@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, Antenna, CalendarClock, Pencil, ArrowDown, ArrowLeft, ArrowUp, ArrowUpToLine, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Copy, ExternalLink, Film, Fingerprint,
-  Gauge, History, Image, ImageOff, Images, Info, LoaderCircle, Monitor, Play, Plus, Radar, Radio, RotateCw, Server, Square, Trash2, Video, Volume2, X, Zap,
+  Activity, Antenna, CalendarClock, Pencil, ArrowDown, ArrowLeft, ArrowUp, ArrowUpToLine, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Copy, Film, Fingerprint,
+  Gauge, History, Image, ImageOff, Images, Info, LoaderCircle, Monitor, Play, Plus, Radar, Radio, RotateCw, Server, Square, Trash2, Video, Volume2, X,
 } from 'lucide-react';
 import { FingerprintModal } from './Fingerprint';
 import { api } from '../lib/api';
@@ -596,17 +596,6 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
               {edit && <Switch checked={f.enabled} onChange={(v) => set('enabled', v)} disabled={!canWrite} label={t('admin.f_enabled')} description={t('admin.enabled_desc')} />}
               {edit && <span className="flex items-center gap-1.5 text-xs text-muted">{f.type === 'vod' ? <Film className="size-3.5" /> : <Radio className="size-3.5" />}{t(f.type === 'vod' ? 'admin.type_vod' : 'admin.type_channel')}</span>}
               {edit && stream!.is_adult && <span className="flex items-center gap-1.5 text-xs text-muted"><Badge tone="danger">18+</Badge>{t('admin.ed_adult')}</span>}
-              {f.type === 'vod' && (
-                // a VOD stream: direct (the player gets the source itself) or through the server on demand
-                <span className="flex flex-wrap items-center gap-2" role="group" aria-label={t('admin.vod_mode')}>
-                  <span className="text-[13px] font-medium text-text-2">{t('admin.vod_mode')}</span>
-                  <Segmented<'direct' | 'proxy'> size="sm" value={f.delivery.direct ? 'direct' : 'proxy'} onChange={(v) => canWrite && set('delivery', { ...f.delivery, direct: v === 'direct' })} options={[
-                    { value: 'direct', label: <><ExternalLink className="size-3.5" />{t('admin.vod_direct')}</> },
-                    { value: 'proxy', label: <><Zap className="size-3.5" />{t('admin.vod_proxy')}</> },
-                  ]} />
-                  <span className="basis-full text-xs text-muted">{t(f.delivery.direct ? 'admin.vod_direct_help' : 'admin.vod_proxy_help')}</span>
-                </span>
-              )}
               <button type="button" className="ml-auto inline-flex items-center gap-1.5 text-[13px] font-medium text-text-2 hover:text-text" aria-expanded={moreOpen}
                 aria-controls={moreOpen ? 'ed-more' : undefined} onClick={() => setMore(!moreOpen)}>
                 {moreOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}{t('admin.ed_more')}

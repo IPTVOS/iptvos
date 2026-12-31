@@ -48,7 +48,7 @@ func (h *Handler) selfLimit(w http.ResponseWriter, r *http.Request, what string,
 	return true
 }
 
-func (h *Handler) selfPassword(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {
+func (h *Handler) selfPassword(w http.ResponseWriter, r *http.Request, s *session, u *store.User) {
 	if u.Kind == "mag" {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.mag_no_password")
 		return
@@ -68,6 +68,10 @@ func (h *Handler) selfPassword(w http.ResponseWriter, r *http.Request, _ *sessio
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.password_length")
 		return
 	}
+	if len(pw) > 72 { // what bcrypt takes
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.password_bytes")
+		return
+	}
 	if !h.selfLimit(w, r, "pw", u, 5) {
 		return
 	}
@@ -83,6 +87,13 @@ func (h *Handler) selfPassword(w http.ResponseWriter, r *http.Request, _ *sessio
 		return
 	}
 	_ = h.c.InvalidateUser(r.Context(), nu) // old playlists, links and sessions stop
+	h.endWatching(r.Context(), u.ID)
+	if s.Line != nil { // signed in with the old password: this session goes on
+		if err := h.startSession(w, r, lineValue(nu)); err != nil {
+			h.authError(w, r, err)
+			return
+		}
+	}
 	h.log.Info("log.self_password", "line", u.Username, "ip", httpx.ClientIP(r))
 	out := map[string]any{"password": pw}
 	if h.bill != nil {
@@ -97,10 +108,24 @@ func (h *Handler) selfDisconnect(w http.ResponseWriter, r *http.Request, _ *sess
 	if !h.selfLimit(w, r, "kick", u, 20) {
 		return
 	}
-	// Dropping the tokens ends the players' sessions within seconds; apps
-	// that still know the login get a new token on their next request.
+	// Apps that still know the login get a new token on their next request.
 	_ = h.c.InvalidateUser(r.Context(), u)
+	h.endWatching(r.Context(), u.ID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// endWatching ends what the line plays now: its sessions on the stream
+// servers and the titles the panel passes on.
+func (h *Handler) endWatching(ctx context.Context, line int64) {
+	if h.engine != nil {
+		h.engine.EndLine(line)
+	}
+	list, _ := h.c.WatchingVOD(ctx)
+	for _, s := range list {
+		if s.UserID == line {
+			_ = h.c.EndVODSession(ctx, s.Tag)
+		}
+	}
 }
 
 func (h *Handler) selfDevice(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {
@@ -137,6 +162,9 @@ func (h *Handler) selfDevice(w http.ResponseWriter, r *http.Request, _ *session,
 		return
 	}
 	h.endSTBSessions(r, removed)
+	if len(removed) > 0 {
+		h.endWatching(r.Context(), u.ID) // the old box stops
+	}
 	h.log.Info("log.self_device", "line", u.Username, "mac", mac)
 	h.selfAccess(w, r, u)
 }
