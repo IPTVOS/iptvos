@@ -41,6 +41,8 @@ type RemoteTitle struct {
 	// ServerIDs: the servers its files play through (#523; 0 = the main
 	// server, nil = leave them as they are – new files: none yet).
 	ServerIDs []int `json:"server_ids,omitempty"`
+	// Request: how a movie's URL is asked for (empty fields keep what is stored).
+	Request SourceRequest `json:"-"`
 }
 
 // TitleServers is a title's servers as stored: a stream's or an import's
@@ -65,6 +67,8 @@ type RemoteEpisode struct {
 	Container string     `json:"container"`
 	// Key identifies the episode in RemoteResult.EpisodeIDs ("" = not reported).
 	Key string `json:"-"`
+	// Request: how its URL is asked for (empty fields keep what is stored).
+	Request SourceRequest `json:"-"`
 }
 
 // RemoteResult says what UpsertRemoteTitles did.
@@ -160,7 +164,7 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 		}
 		if kind == "movie" {
 			if t.URL != "" {
-				if err := upsertRemoteFile(ctx, tx, itemID, 0, t.URL, t.Container, t.Runtime, t.ServerIDs); err != nil {
+				if err := upsertRemoteFile(ctx, tx, itemID, 0, t.URL, t.Container, t.Runtime, t.ServerIDs, t.Request); err != nil {
 					return nil, err
 				}
 			}
@@ -180,7 +184,7 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 				RETURNING id`, itemID, e.Season, e.Episode, e.Title, e.Overview, e.AirDate, e.Still, e.Runtime).Scan(&epID); err != nil {
 				return nil, mapErr(err)
 			}
-			if err := upsertRemoteFile(ctx, tx, itemID, epID, e.URL, e.Container, e.Runtime, t.ServerIDs); err != nil {
+			if err := upsertRemoteFile(ctx, tx, itemID, epID, e.URL, e.Container, e.Runtime, t.ServerIDs, e.Request); err != nil {
 				return nil, err
 			}
 			if e.Key != "" {
@@ -192,7 +196,7 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 	return res, nil
 }
 
-func upsertRemoteFile(ctx context.Context, tx pgx.Tx, itemID, episodeID int64, url, container string, runtimeMin int, servers []int) error {
+func upsertRemoteFile(ctx context.Context, tx pgx.Tx, itemID, episodeID int64, url, container string, runtimeMin int, servers []int, req SourceRequest) error {
 	if container == "" {
 		container = containerOf(url)
 	}
@@ -203,12 +207,20 @@ func upsertRemoteFile(ctx context.Context, tx pgx.Tx, itemID, episodeID int64, u
 			ids[i] = int32(n)
 		}
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO vod_files (root_id, rel_path, size, mtime, item_id, episode_id, container, source_url, duration_ms, server_ids)
-		VALUES (NULL, '', 0, 0, $1, NULLIF($2, 0), $3, $4, $5, COALESCE($6::int[], '{}'))
+	headers := req.Headers
+	if headers == nil {
+		headers = map[string]string{}
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO vod_files (root_id, rel_path, size, mtime, item_id, episode_id, container, source_url, duration_ms, server_ids,
+			source_user_agent, source_referer, source_headers)
+		VALUES (NULL, '', 0, 0, $1, NULLIF($2, 0), $3, $4, $5, COALESCE($6::int[], '{}'), $7, $8, $9)
 		ON CONFLICT (item_id, COALESCE(episode_id, 0), source_url) WHERE root_id IS NULL
 		DO UPDATE SET container = EXCLUDED.container, duration_ms = CASE WHEN vod_files.duration_ms > 0 THEN vod_files.duration_ms ELSE EXCLUDED.duration_ms END,
-			server_ids = COALESCE($6::int[], vod_files.server_ids)`,
-		itemID, episodeID, strings.ToLower(container), url, int64(runtimeMin)*60_000, ids)
+			server_ids = COALESCE($6::int[], vod_files.server_ids),
+			source_user_agent = COALESCE(NULLIF(EXCLUDED.source_user_agent, ''), vod_files.source_user_agent),
+			source_referer = COALESCE(NULLIF(EXCLUDED.source_referer, ''), vod_files.source_referer),
+			source_headers = CASE WHEN EXCLUDED.source_headers = '{}' THEN vod_files.source_headers ELSE EXCLUDED.source_headers END`,
+		itemID, episodeID, strings.ToLower(container), url, int64(runtimeMin)*60_000, ids, req.UserAgent, req.Referer, headers)
 	return mapErr(err)
 }
 
