@@ -82,6 +82,9 @@ func (s *Store) orderBase(ctx context.Context) (*orderCache, error) {
 		pos[k] = p
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil { // cut off: not the whole order
+		return nil, err
+	}
 	start := map[int]int{}
 	rows, err = s.pool.Query(ctx, `SELECT id, number_start FROM categories WHERE number_start IS NOT NULL`)
 	if err != nil {
@@ -96,6 +99,9 @@ func (s *Store) orderBase(ctx context.Context) (*orderCache, error) {
 		start[id] = n
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil { // cut off: not the whole order
+		return nil, err
+	}
 	bc := map[int][]int{}
 	rows, err = s.pool.Query(ctx, `SELECT bouquet_id, category_id FROM bouquet_categories
 		UNION SELECT bs.bouquet_id, sc.category_id FROM bouquet_streams bs JOIN stream_categories sc ON sc.stream_id = bs.stream_id`)
@@ -111,6 +117,9 @@ func (s *Store) orderBase(ctx context.Context) (*orderCache, error) {
 		bc[b] = append(bc[b], cat)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil { // cut off: not the whole order
+		return nil, err
+	}
 	c.pos, c.start, c.bouquetCats, c.gen, c.expires = pos, start, bc, gen, time.Now().Add(time.Minute)
 	return c, nil
 }
