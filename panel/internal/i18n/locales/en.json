@@ -5507,7 +5507,7 @@
   "admin.nl_state_paused": "Paused",
   "admin.nl_state_sent": "Sent",
   "admin.nl_progress": "{sent} sent, {failed} not sent",
-  "admin.nl_waiting": "It goes on at {when}.",
+  "admin.nl_waiting": "Next e-mails: {when}",
   "admin.nl_no_mail": "Set up e-mail first (Settings › E-mail).",
   "admin.nl_empty": "No newsletter yet.",
   "account.news_signup": "Send me news and offers by e-mail. I can unsubscribe any time with the link in every e-mail or in my account.",

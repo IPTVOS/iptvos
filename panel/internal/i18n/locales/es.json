@@ -5507,7 +5507,7 @@
   "admin.nl_state_paused": "En pausa",
   "admin.nl_state_sent": "Enviado",
   "admin.nl_progress": "{sent} enviados, {failed} sin enviar",
-  "admin.nl_waiting": "El envío sigue a las {when}.",
+  "admin.nl_waiting": "Próximo envío: {when}",
   "admin.nl_no_mail": "Configure primero el correo (Ajustes › Correo).",
   "admin.nl_empty": "Aún no hay boletines.",
   "account.news_signup": "Envíenme novedades y ofertas por correo. Puedo darme de baja cuando quiera con el enlace de cada correo o en mi cuenta.",
