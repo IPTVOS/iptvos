@@ -1,6 +1,7 @@
 package adminauth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/IPTVOS/iptvos/panel/internal/clientip"
@@ -401,6 +402,33 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 
 func resetKey(token string) string { return "pwreset:" + secure.HashToken(token) }
 
+// resetValue is what a link stands for: the account, and the password and
+// address it was made for. Once either changes, the older links are used up.
+func resetValue(a *store.Admin, invite bool) string {
+	v := strconv.FormatInt(a.ID, 10) + ":" + resetStamp(a)
+	if invite {
+		v += ":invite"
+	}
+	return v
+}
+
+func resetStamp(a *store.Admin) string {
+	return secure.HashToken(a.PasswordHash + "\x00" + strings.ToLower(a.Email))[:16]
+}
+
+// resetAccount finds the account a link belongs to; nil when the link does
+// not count any more.
+func (s *Service) resetAccount(ctx context.Context, v string) (a *store.Admin, invite bool) {
+	v, invite = strings.CutSuffix(v, ":invite")
+	idStr, stamp, _ := strings.Cut(v, ":")
+	id, _ := strconv.ParseInt(idStr, 10, 64)
+	a, err := s.st.AdminByID(ctx, id)
+	if err != nil || a.Disabled || (stamp != "" && stamp != resetStamp(a)) { // no stamp: a link sent before 2.0.4
+		return nil, false
+	}
+	return a, invite
+}
+
 // sendReset e-mails a one-time link; invite=true uses the invitation text.
 func (s *Service) sendReset(r *http.Request, a *store.Admin, invite bool, inviter string) error {
 	token := secure.RandomToken(32)
@@ -408,15 +436,11 @@ func (s *Service) sendReset(r *http.Request, a *store.Admin, invite bool, invite
 	if invite {
 		ttl = inviteTTL
 	}
-	val := strconv.FormatInt(a.ID, 10)
-	if invite {
-		val += ":invite"
-	}
 	base := s.baseURL(r, a)
 	if base == "" {
 		return errNoLinkBase
 	}
-	if err := s.c.KVSet(r.Context(), resetKey(token), val, ttl); err != nil {
+	if err := s.c.KVSet(r.Context(), resetKey(token), resetValue(a, invite), ttl); err != nil {
 		return err
 	}
 	link := base + s.panelPath(a.Role) + "/reset?token=" + token
@@ -460,10 +484,8 @@ func (s *Service) resetCheck(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "error.reset_invalid")
 		return
 	}
-	idStr, invite := strings.CutSuffix(v, ":invite")
-	id, _ := strconv.ParseInt(idStr, 10, 64)
-	a, err := s.st.AdminByID(r.Context(), id)
-	if err != nil || a.Disabled {
+	a, invite := s.resetAccount(r.Context(), v)
+	if a == nil {
 		s.fail(w, r, http.StatusBadRequest, "error.reset_invalid")
 		return
 	}
@@ -486,10 +508,8 @@ func (s *Service) reset(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "error.reset_invalid")
 		return
 	}
-	idStr, _ := strings.CutSuffix(v, ":invite")
-	id, _ := strconv.ParseInt(idStr, 10, 64)
-	a, err := s.st.AdminByID(ctx, id)
-	if err != nil || a.Disabled {
+	a, _ := s.resetAccount(ctx, v)
+	if a == nil {
 		s.fail(w, r, http.StatusBadRequest, "error.reset_invalid")
 		return
 	}

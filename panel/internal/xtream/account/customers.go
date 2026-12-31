@@ -212,12 +212,18 @@ func (h *Handler) InviteCustomer(ctx context.Context, c *store.Customer, base st
 		return errNoMailBase
 	}
 	tok := newToken()
-	if err := h.c.KVSet(ctx, "cust:reset:"+stbHash(tok), strconv.FormatInt(c.ID, 10), 72*time.Hour); err != nil {
+	if err := h.c.KVSet(ctx, "cust:reset:"+stbHash(tok), resetValue(c), 72*time.Hour); err != nil {
 		return err
 	}
 
 	h.mailTemplate(ctx, c, "invite", map[string]string{"link": base + "/account/reset?token=" + tok, "account.url": base + "/account"})
 	return nil
+}
+
+// resetValue is what a password link stands for: the customer and the
+// password it was made for. Once a password is set, the older links are used up.
+func resetValue(c *store.Customer) string {
+	return strconv.FormatInt(c.ID, 10) + ":" + pwStamp(c.PasswordHash)
 }
 
 func (h *Handler) sendVerify(r *http.Request, c *store.Customer) {
@@ -295,7 +301,7 @@ func (h *Handler) customerForgot(w http.ResponseWriter, r *http.Request) {
 		tok, base := newToken(), h.mailURL(r)
 		if base == "" {
 			h.log.Warn("log.customer_mail_failed", "email", c.Email, "error", errNoMailBase.Error())
-		} else if err := h.c.KVSet(r.Context(), "cust:reset:"+stbHash(tok), strconv.FormatInt(c.ID, 10), resetTTL); err == nil {
+		} else if err := h.c.KVSet(r.Context(), "cust:reset:"+stbHash(tok), resetValue(c), resetTTL); err == nil {
 			link := base + "/account/reset?token=" + tok
 			h.mailTemplate(r.Context(), c, "reset", map[string]string{"link": link, "account.url": base + "/account"})
 		}
@@ -319,7 +325,12 @@ func (h *Handler) customerReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	val, ok, err := h.c.KVTake(r.Context(), "cust:reset:"+stbHash(in.Token))
-	id, _ := strconv.ParseInt(val, 10, 64)
+	idStr, stamp, _ := strings.Cut(val, ":")
+	id, _ := strconv.ParseInt(idStr, 10, 64)
+	if err == nil && ok && stamp != "" { // no stamp: a link sent before 2.0.4
+		c, err := h.st.CustomerByID(r.Context(), id)
+		ok = err == nil && resetValue(c) == val
+	}
 	if err != nil || !ok || id == 0 {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.token_invalid")
 		return

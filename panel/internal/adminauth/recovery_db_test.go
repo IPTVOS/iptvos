@@ -105,3 +105,71 @@ func TestHostRecovery(t *testing.T) {
 		t.Fatalf("a bad address: %d", w.Code)
 	}
 }
+
+// TestResetLinks: a password or e-mail address that changed ends the links
+// sent before it; a link from before the update keeps working.
+func TestResetLinks(t *testing.T) {
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := i18n.Load("en")
+	st := store.New(pool)
+	c, err := cache.New(ctx, cache.Options{Addr: miniredis.RunT(t).Addr(), UserTTL: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{st: st, c: c, b: b, log: i18n.NewLogger(b, "en", slog.New(slog.NewTextHandler(io.Discard, nil)))}
+	name := "rl-ann" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	a, err := st.CreateAdmin(ctx, store.NewAdmin{Username: name, Email: name + "@example.com", PasswordHash: "x", Role: "admin", Lang: "en"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for tok, v := range map[string]string{"invite": resetValue(a, true), "reset": resetValue(a, false), "other": resetValue(a, false), "old": strconv.FormatInt(a.ID, 10)} {
+		if err := c.KVSet(ctx, resetKey(tok), v, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	use := func(tok string) int {
+		w := httptest.NewRecorder()
+		s.reset(w, httptest.NewRequest("POST", "/api/auth/reset", strings.NewReader(`{"token":"`+tok+`","password":"A-new-pass-11"}`)))
+		return w.Code
+	}
+	check := func(tok string) (int, string) {
+		w := httptest.NewRecorder()
+		s.resetCheck(w, httptest.NewRequest("GET", "/api/auth/reset?token="+tok, nil))
+		return w.Code, w.Body.String()
+	}
+	if code, body := check("invite"); code != 200 || !strings.Contains(body, `"invite":true`) {
+		t.Fatalf("invitation: %d %s", code, body)
+	}
+	if code := use("reset"); code != http.StatusNoContent {
+		t.Fatalf("the link does not set the password: %d", code)
+	}
+	for _, tok := range []string{"invite", "other"} {
+		if code, _ := check(tok); code != http.StatusBadRequest {
+			t.Errorf("%s: shown as valid after the password was set: %d", tok, code)
+		}
+		if code := use(tok); code != http.StatusBadRequest {
+			t.Errorf("%s: works after the password was set: %d", tok, code)
+		}
+	}
+	if code := use("old"); code != http.StatusNoContent {
+		t.Errorf("a link sent before the update: %d", code)
+	}
+	a, _ = st.AdminByID(ctx, a.ID)
+	moved := *a
+	moved.Email = "elsewhere@example.com"
+	if resetValue(&moved, false) == resetValue(a, false) {
+		t.Error("a link sent to the former address stays valid")
+	}
+}
