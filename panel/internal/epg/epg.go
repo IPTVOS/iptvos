@@ -486,14 +486,15 @@ func streamKeys(name string) []string {
 	return out
 }
 
-// tvgCountry is the country a channel's own EPG id names ("sport1.fr" -> fr).
+// tvgCountry is the country an EPG id names ("sport1.fr" -> fr), "" for an
+// ending that is none ("sport1.4k") or usually means something else (hd is no
+// country, sd and tv are).
 func tvgCountry(id string) string {
-	switch c := countryOf(id); c {
-	case "hd", "sd", "tv": // "sport1.hd"
+	c := countryOf(id)
+	if packOf[c] == "" || c == "sd" || c == "tv" {
 		return ""
-	default:
-		return c
 	}
+	return c
 }
 
 type MapResult struct {
@@ -521,8 +522,8 @@ type MapSample struct {
 // wrong tvg-ids (a Sky channel pointing at Das.Erste.de). Channels without a
 // name match keep a known id, and an id chosen by hand always stays. The
 // country of the id counts where the name has none; without the admin
-// (AutoMapNew) a match must be of that country, whatever the name says. With
-// apply false it only reports.
+// (AutoMapNew) a guide whose id names another country is no match, whatever the
+// name says. With apply false it only reports.
 func (s *Service) AutoMap(ctx context.Context, apply bool) (*MapResult, error) {
 	return s.autoMap(ctx, apply, false)
 }
@@ -600,8 +601,10 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult,
 				break
 			}
 		}
-		if ok && onlyNew && country != "" && countryOf(c.ChannelID) != country { // nobody looks at it: rather no guide than another country's
-			ok = false
+		if ok && onlyNew && country != "" { // nobody looks at it: rather no guide than another country's
+			if other := tvgCountry(c.ChannelID); other != "" && other != country {
+				ok = false
+			}
 		}
 		if !ok {
 			match = streamKeys(st.Name)[0]

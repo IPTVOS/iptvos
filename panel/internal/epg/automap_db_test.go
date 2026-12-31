@@ -130,7 +130,8 @@ func TestAutoMapUnknownIDs(t *testing.T) {
 		}
 	}
 	source("on", true, "unk.one", "Sample Unk One", "unk.two", "Sample Unk Two", "unk.three", "Sample Unk Three", "unk.four", "Sample Unk Four", "other.id", "Something Else",
-		"unk.country", "Sample Unk Country", "UnkCountry.fr", "Sample Unk Country", "UnkNeighbour.de", "Sample Unk Neighbour", "unk.quality", "Sample Unk Quality")
+		"unk.country", "Sample Unk Country", "UnkCountry.fr", "Sample Unk Country", "UnkNeighbour.de", "Sample Unk Neighbour", "unk.quality", "Sample Unk Quality",
+		"unk.sharp", "Sample Unk Sharp", "UnkForeign.fr", "Sample Unk Foreign", "UnkForeign.4k", "Sample Unk Elsewhere")
 	source("off", false, "unk.off", "Sample Unk Three")
 	ids := map[string]int64{}
 	add := func(name, slug, epg string) {
@@ -145,11 +146,13 @@ func TestAutoMapUnknownIDs(t *testing.T) {
 	add("Sample Unk Three", "off", "unk.off")
 	add("Sample Unk Four", "known", "other.id")
 	add("Sample Unk Nobody", "nobody", "provider-id-9")
-	add("Sample Unk Country", "country", "sampleunkcountry.fr")  // its id names France: the French one, not the first of that name
-	add("Sample Unk Country", "abroad", "sampleunkcountry.es")   // and Spain: none
-	add("DE: Sample Unk Neighbour", "contra", "unkneighbour.at") // the name and the id differ: no guess
-	add("DE: Sample Unk Neighbour", "agree", "unkneighbour.de")  // they agree
-	add("Sample Unk Quality", "quality", "sampleunkquality.hd")  // no country
+	add("Sample Unk Country", "country", "sampleunkcountry.fr")     // its id names France: the French one, not the first of that name
+	add("Sample Unk Country", "abroad", "sampleunkcountry.es")      // and Spain: the one that names no country, not the French one
+	add("FR: Sample Unk Foreign", "foreign", "sampleunkforeign.es") // only a French one: none
+	add("Sample Unk Sharp", "sharp", "sampleunksharp.4k")           // no country
+	add("DE: Sample Unk Neighbour", "contra", "unkneighbour.at")    // the name and the id differ: no guess
+	add("DE: Sample Unk Neighbour", "agree", "unkneighbour.de")     // they agree
+	add("Sample Unk Quality", "quality", "sampleunkquality.hd")     // no country
 	hand := "typed-by-hand"
 	if _, err := st.UpdateStream(ctx, ids["hand"], store.StreamPatch{EPGChannelID: &hand}); err != nil {
 		t.Fatal(err)
@@ -177,7 +180,7 @@ func TestAutoMapUnknownIDs(t *testing.T) {
 	}
 	s.MapNew(ctx)
 	check("after an import", map[string]string{"playlist": "unk.one", "hand": hand, "off": "unk.off", "known": "other.id", "nobody": "provider-id-9",
-		"country": "UnkCountry.fr", "abroad": "sampleunkcountry.es", "contra": "unkneighbour.at", "agree": "UnkNeighbour.de", "quality": "unk.quality"})
+		"country": "UnkCountry.fr", "abroad": "unk.country", "foreign": "sampleunkforeign.es", "sharp": "unk.sharp", "contra": "unkneighbour.at", "agree": "UnkNeighbour.de", "quality": "unk.quality"})
 	if _, err := s.AutoMap(ctx, true); err != nil {
 		t.Fatal(err)
 	}
