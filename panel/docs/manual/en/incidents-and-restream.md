@@ -99,6 +99,13 @@ Notifications**:
 - With the channel report off, every channel with a problem gets its own
   incident.
 
+A channel counts as down when all its sources rest after failing, or after three
+failures in a row without a picture in between. With the report off you get one
+alert for that and one all-clear when it plays again, when a check of its source
+works, or when you stop or disable it. A channel that plays on a backup or on
+another server is not down. If nobody watches the channel any more, its outage
+closes after 24 hours without a message.
+
 **Problems before a channel is listed** sets how many problems a channel needs
 before it is in the report (default 5).
 
@@ -257,7 +264,7 @@ channel nobody watches one by one with **Check source** (chapter
 
 | Shown as | Meaning | Notification |
 |---|---|---|
-| **Not working** | 3 failed starts in a row, or every source failed | yes, critical |
+| **Not working** | 3 failed starts in a row, or every source failed | yes, critical, once per outage |
 | **Unstable** | As many failures in the time window as set in **Unstable after … failures** | yes, at most once per time window |
 | **Frozen picture** | The picture has not changed for 10 seconds, or no new picture for 8 seconds while the sound goes on | yes, at most once an hour |
 | **Looping ({n}×)** | The timestamps jump, or the same pictures come again in the same order | from 3 loops in 10 minutes |

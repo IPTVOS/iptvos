@@ -20,7 +20,9 @@ type healthRec struct {
 	list []string
 }
 
-func (h *healthRec) SourceFailures(id int64, source, n int, down bool) {
+func (h *healthRec) ChannelPlays(int64, int) {}
+
+func (h *healthRec) SourceFailures(id int64, source, n int, _, down bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.list = append(h.list, fmt.Sprintf("%d/%d/%v", id, source, down))

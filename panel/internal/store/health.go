@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // StreamHealth is the health record of a channel (see package streamhealth).
@@ -50,43 +52,72 @@ func (s *Store) StreamHealthOf(ctx context.Context, id int64) (*StreamHealth, er
 	return &h, nil
 }
 
-// HealthOK records that slugs are working (running channels, passed checks).
-// checked marks a scheduled check; status is ok or backup.
-func (s *Store) HealthOK(ctx context.Context, ids []int64, status string, checked bool) error {
+// HealthOK records that channels are working (running channels, passed
+// checks). checked marks a check; status is ok or backup. It returns the
+// ones whose outage (OpenOutage) ends with it.
+func (s *Store) HealthOK(ctx context.Context, ids []int64, status string, checked bool) (back []int64, err error) {
 	if len(ids) == 0 {
-		return nil
+		return nil, nil
 	}
-	_, err := s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if back, err = endOutages(ctx, tx, `stream_id = ANY($1)`, ids); err != nil {
+		return nil, err
+	}
+	_, err = tx.Exec(ctx, `
 		INSERT INTO stream_health (stream_id, status, fails, ok_at, checked_at)
 		SELECT id, $2, 0, now(), CASE WHEN $3 THEN now() END FROM unnest($1::bigint[]) AS id
 		ON CONFLICT (stream_id) DO UPDATE SET status = $2, fails = 0, ok_at = now(),
 			checked_at = CASE WHEN $3 THEN now() ELSE stream_health.checked_at END,
 			last_error = CASE WHEN $2 = 'ok' THEN '' ELSE stream_health.last_error END`, ids, status, checked)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	return back, tx.Commit(ctx)
 }
 
-// HealthOnAir records that a channel went on air (its ingest publishes the
-// source) without touching its status: ok_at, so that an outage in the
-// first minute a channel is watched is not taken for a channel that is
-// offline (the running scan, every minute, sets the status).
-func (s *Store) HealthOnAir(ctx context.Context, id int64) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO stream_health (stream_id, status, fails, ok_at) VALUES ($1, 'ok', 0, now())
-		ON CONFLICT (stream_id) DO UPDATE SET ok_at = now()`, id)
-	return err
+// OpenOutage opens channel id's outage; false when one is open already (its
+// alarm went out). The channel has a health record.
+func (s *Store) OpenOutage(ctx context.Context, id int64) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE stream_health SET down_since = now() WHERE stream_id = $1 AND down_since IS NULL`, id)
+	return err == nil && tag.RowsAffected() == 1, err
 }
 
-// HealthFailed records a failure and returns the new record. A channel is
-// dead after deadAfter failures in a row, failing before.
-func (s *Store) HealthFailed(ctx context.Context, id int64, msg string, checked bool, deadAfter int) (*StreamHealth, error) {
+// EndIdleOutages ends the outages of channels that were stopped or disabled:
+// nothing plays them again by itself. It returns them.
+func (s *Store) EndIdleOutages(ctx context.Context) ([]int64, error) {
+	return endOutages(ctx, s.pool, `EXISTS (SELECT 1 FROM streams s WHERE s.id = stream_id AND (NOT s.enabled OR s.stopped_at IS NOT NULL))`)
+}
+
+// EndQuietOutages ends the outages without a failure for after.
+func (s *Store) EndQuietOutages(ctx context.Context, after time.Duration) ([]int64, error) {
+	return endOutages(ctx, s.pool, `fail_at < now() - $1::interval`, after)
+}
+
+func endOutages(ctx context.Context, q interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}, where string, args ...any) ([]int64, error) {
+	rows, err := q.Query(ctx, `UPDATE stream_health SET down_since = NULL WHERE down_since IS NOT NULL AND `+where+` RETURNING stream_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
+// HealthFailed records n failures and returns the new record. A channel is
+// dead after deadAfter failures in a row (0: now), failing before.
+func (s *Store) HealthFailed(ctx context.Context, id int64, msg string, checked bool, n, deadAfter int) (*StreamHealth, error) {
 	var h StreamHealth
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO stream_health (stream_id, status, fails, fail_at, checked_at, last_error)
-		VALUES ($1, CASE WHEN $4 <= 1 THEN 'dead' ELSE 'failing' END, 1, now(), CASE WHEN $3 THEN now() END, $2)
-		ON CONFLICT (stream_id) DO UPDATE SET fails = stream_health.fails + 1, fail_at = now(), last_error = $2,
+		VALUES ($1, CASE WHEN $5::int >= $4 THEN 'dead' ELSE 'failing' END, $5, now(), CASE WHEN $3 THEN now() END, $2)
+		ON CONFLICT (stream_id) DO UPDATE SET fails = stream_health.fails + $5, fail_at = now(), last_error = $2,
 			checked_at = CASE WHEN $3 THEN now() ELSE stream_health.checked_at END,
-			status = CASE WHEN stream_health.fails + 1 >= $4 THEN 'dead' ELSE 'failing' END
-		RETURNING stream_id, status, fails, checked_at, ok_at, fail_at, last_error, auto_disabled`, id, msg, checked, deadAfter).
+			status = CASE WHEN stream_health.fails + $5 >= $4 THEN 'dead' ELSE 'failing' END
+		RETURNING stream_id, status, fails, checked_at, ok_at, fail_at, last_error, auto_disabled`, id, msg, checked, deadAfter, n).
 		Scan(&h.StreamID, &h.Status, &h.Fails, &h.CheckedAt, &h.OKAt, &h.FailAt, &h.LastError, &h.AutoDisabled)
 	return &h, err
 }

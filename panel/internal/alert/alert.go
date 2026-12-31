@@ -47,6 +47,11 @@ type Event struct {
 	// Dedupe key.
 	Incident     string
 	ResolveAfter time.Duration
+
+	// Repeat: a problem alerted before is still there, or is over without
+	// anyone waiting to hear it. It keeps its incident and the channel report
+	// up to date and is not sent.
+	Repeat bool
 }
 
 // Notifier delivers events (notify.Service).

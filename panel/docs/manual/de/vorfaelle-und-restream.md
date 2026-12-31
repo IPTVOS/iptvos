@@ -105,6 +105,14 @@ Benachrichtigungen**:
 - Ist der Kanalbericht aus, bekommt jeder Kanal mit einem Problem einen eigenen
   Vorfall.
 
+Ein Kanal gilt als ausgefallen, wenn alle seine Quellen nach Fehlern pausieren
+oder nach drei Fehlern in Folge ohne Bild dazwischen. Ist der Bericht aus,
+bekommst du dafür eine Meldung und eine Entwarnung, wenn er wieder läuft, wenn
+eine Prüfung seiner Quelle klappt oder wenn du ihn stoppst oder deaktivierst. Ein
+Kanal, der über ein Backup oder auf einem anderen Server läuft, ist nicht
+ausgefallen. Schaut niemand mehr zu, endet der Ausfall nach 24 Stunden ohne
+Meldung.
+
 Mit **Probleme, bis ein Kanal aufgeführt wird** legst du fest, ab wie vielen
 Problemen ein Kanal im Bericht steht (Vorgabe 5).
 
@@ -267,7 +275,7 @@ Kanal, den niemand schaut, prüfst du einzeln mit **Quelle prüfen**
 
 | Anzeige | Bedeutung | Benachrichtigung |
 |---|---|---|
-| **Läuft nicht** | 3 Fehlstarts in Folge, oder alle Quellen sind ausgefallen | ja, kritisch |
+| **Läuft nicht** | 3 Fehlstarts in Folge, oder alle Quellen sind ausgefallen | ja, kritisch, einmal pro Ausfall |
 | **Instabil** | So viele Ausfälle im Zeitfenster wie bei **Instabil ab … Ausfällen** eingestellt | ja, höchstens einmal pro Zeitfenster |
 | **Standbild** | Das Bild hat sich seit 10 Sekunden nicht verändert, oder seit 8 Sekunden kommt kein neues Bild, während der Ton weiterläuft | ja, höchstens einmal pro Stunde |
 | **Schleife ({n}×)** | Die Zeitstempel springen, oder dieselben Bilder kommen in derselben Reihenfolge wieder | ab 3 Schleifen in 10 Minuten |

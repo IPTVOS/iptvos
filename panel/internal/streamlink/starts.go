@@ -21,9 +21,13 @@ import (
 
 // HealthSink takes the channels' source failures (package streamhealth).
 type HealthSink interface {
-	// SourceFailures: n failures of source (0 the primary) of channel id;
-	// down: no source of it plays now.
-	SourceFailures(id int64, source, n int, down bool)
+	// SourceFailures: n failures of source (0 the primary) of channel id.
+	// plays: it plays all the same, on another source or another server;
+	// down: it plays nowhere and every source of it rests after failing (n
+	// may be 0: a report that shows it without a new failure).
+	SourceFailures(id int64, source, n int, plays, down bool)
+	// ChannelPlays: channel id started to play, from source.
+	ChannelPlays(id int64, source int)
 }
 
 // SetHealth plugs in the stream health (nil: none).
@@ -38,6 +42,8 @@ type chanTrack struct {
 	uptime   int64
 	failures uint64
 	outcome  byte // 0 nothing noted yet, 'o' running noted, 'f' down noted
+	plays    bool // a source plays
+	down     bool // every source rests
 }
 
 type trackKey struct {
@@ -60,6 +66,7 @@ type failEvent struct {
 	stream int64
 	source int
 	n      int
+	plays  bool // it plays (n 0: it just started to)
 	down   bool
 }
 
@@ -92,6 +99,23 @@ func (e *Engine) trackReport(id uint32, l *lbLive, rep uplink.Report, now time.T
 			l.tracks[cs.ID] = t
 		}
 		t.uptime = cs.UptimeSeconds
+		played, wasDown := t.plays, t.down
+		t.plays = cs.State == uplink.ChannelRunning
+		t.down = cs.State == uplink.ChannelDown && cs.Reason == uplink.ReasonBreakerOpen
+		var fail *failEvent
+		if n := cs.Failures - t.failures; !baseline && cs.Failures > t.failures {
+			fail = &failEvent{stream: stream, source: cs.FailedSource, n: int(min(n, 100))}
+		} else if t.down && !wasDown { // the report before it had its last failure already
+			fail = &failEvent{stream: stream, source: cs.FailedSource}
+		}
+		if fail != nil {
+			fail.plays = e.playsAnywhere(cs.ID, now)
+			fail.down = t.down && !fail.plays
+			e.noteFail(*fail)
+		}
+		if t.plays && !played && !baseline {
+			e.noteFail(failEvent{stream: stream, source: cs.Source, plays: true})
+		}
 		if baseline {
 			t.failures = cs.Failures
 			switch cs.State {
@@ -101,14 +125,6 @@ func (e *Engine) trackReport(id uint32, l *lbLive, rep uplink.Report, now time.T
 				t.outcome = 'f'
 			}
 			continue
-		}
-		if cs.Failures > t.failures {
-			if len(e.fails) < maxEvents {
-				e.fails = append(e.fails, failEvent{stream: stream, source: cs.FailedSource, n: int(min(cs.Failures-t.failures, 100)),
-					// down as the 1.x failover meant it: every source failed, not
-					// one that failed while the next is tried
-					down: cs.State == uplink.ChannelDown && (cs.Reason == uplink.ReasonBreakerOpen || cs.Sources <= 1)})
-			}
 		}
 		t.failures = cs.Failures
 		var ev *startEvent
@@ -131,6 +147,23 @@ func (e *Engine) trackReport(id uint32, l *lbLive, rep uplink.Report, now time.T
 		if !seen[k] { // stopped here: the next start is a new one
 			delete(l.tracks, k)
 		}
+	}
+}
+
+// playsAnywhere: a server's last report shows channel key playing (e.mu held).
+func (e *Engine) playsAnywhere(key string, now time.Time) bool {
+	for _, l := range e.live {
+		if t := l.tracks[key]; t != nil && t.plays && l.connected && now.Sub(l.repAt) <= reportFresh {
+			return true
+		}
+	}
+	return false
+}
+
+// noteFail queues what the stream health is to know (e.mu held).
+func (e *Engine) noteFail(ev failEvent) {
+	if len(e.fails) < maxEvents {
+		e.fails = append(e.fails, ev)
 	}
 }
 
@@ -174,7 +207,11 @@ func (e *Engine) flushStartsNow(ctx context.Context) {
 	}
 	if h != nil {
 		for _, f := range fails {
-			h.SourceFailures(f.stream, f.source, f.n, f.down)
+			if f.plays && f.n == 0 {
+				h.ChannelPlays(f.stream, f.source)
+			} else {
+				h.SourceFailures(f.stream, f.source, f.n, f.plays, f.down)
+			}
 		}
 	}
 }
