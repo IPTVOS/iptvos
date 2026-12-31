@@ -146,10 +146,11 @@ has "$(host_info)" '"version":"2.1.1"' "update after an interrupted one"
 
 # ---- iptvos up (the installer): a panel that runs another program than the release's ------
 installed
-/usr/bin/cp /usr/bin/sleep $T/old-core; $T/old-core 300 & pid=$!; echo $pid > $T/core.pid; sleep 0.3
+# (a shell as the program: sleep and its like are one program with many names on 26.04)
+/usr/bin/cp /bin/bash $T/old-core; $T/old-core -c 'sleep 300; :' & pid=$!; echo $pid > $T/core.pid; sleep 0.3
 run iptvos up
 grep -q '^restart iptvos-core$' $T/systemctl.log || bad "up: the panel still runs the old program: $(tr '\n' ';' < $T/systemctl.log)"
-/usr/bin/cp /usr/bin/sleep "$APP/current/bin/iptv-core"; : > $T/systemctl.log
+/usr/bin/cp /bin/bash "$APP/current/bin/iptv-core"; : > $T/systemctl.log
 run iptvos up
 ! grep -q '^restart iptvos-core' $T/systemctl.log || bad "up: a panel that runs the release's program was restarted"
 kill $pid; wait $pid 2>/dev/null
