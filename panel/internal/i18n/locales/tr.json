@@ -2397,6 +2397,7 @@
   "log.fx_failed": "Canlı döviz kurları: alım başarısız: {error}",
   "log.billing_fulfil_failed": "{order} ödemesi yapıldı ama teslim edilemedi: {error}",
   "log.billing_coupon_over_limit": "{order} ödemesi: {coupon} kuponu zaten tükenmişti (paralel siparişler) – teslim edildi, kullanım sayılmadı",
+  "log.reward_no_rate": "{order} ödemesi: ödül verilmedi – {currency} için {base} döviz kuru yok",
   "log.billing_paid": "{order} ödemesi alındı: {what}, {amount} ({who})",
   "log.billing_mail_failed": "Ödeme {order}: erişim e-postası gönderilemedi: {error}",
   "log.account_login": "{user} müşterisi {ip} adresinden müşteri paneline giriş yaptı",

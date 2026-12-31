@@ -2397,6 +2397,7 @@
   "log.fx_failed": "Taux de change en direct : le relevé a échoué : {error}",
   "log.billing_fulfil_failed": "Le paiement {order} a été réglé mais n’a pas pu être livré : {error}",
   "log.billing_coupon_over_limit": "Paiement {order} : le coupon {coupon} était déjà épuisé (commandes simultanées) – livré, l’utilisation n’a pas été comptée",
+  "log.reward_no_rate": "Paiement {order} : aucune récompense accordée – aucun taux de change de {currency} vers {base}",
   "log.billing_paid": "Paiement {order} reçu : {what}, {amount} ({who})",
   "log.billing_mail_failed": "Paiement {order} : échec de l’envoi de l’e-mail d’accès : {error}",
   "log.account_login": "Le client {user} s’est connecté à l’espace client depuis {ip}",

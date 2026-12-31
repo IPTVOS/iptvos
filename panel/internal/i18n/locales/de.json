@@ -2397,6 +2397,7 @@
   "log.fx_failed": "Live-Wechselkurse: Abruf fehlgeschlagen: {error}",
   "log.billing_fulfil_failed": "Zahlung {order} bezahlt, aber Auslieferung fehlgeschlagen: {error}",
   "log.billing_coupon_over_limit": "Zahlung {order}: Gutschein {coupon} war bereits aufgebraucht (parallele Bestellungen) – ausgeliefert, die Nutzung wurde nicht gezählt",
+  "log.reward_no_rate": "Zahlung {order}: keine Prämie vergeben – es gibt keinen Wechselkurs von {currency} zu {base}",
   "log.billing_paid": "Zahlung {order} erhalten: {what}, {amount} ({who})",
   "log.billing_mail_failed": "Zahlung {order}: Versand der Zugangs-E-Mail fehlgeschlagen: {error}",
   "log.account_login": "Kunde {user} hat sich von {ip} im Kundenbereich angemeldet",

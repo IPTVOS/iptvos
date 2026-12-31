@@ -118,6 +118,19 @@ func (c Currencies) ConvertExact(cents int, cur string) (int, bool) {
 	return int(math.Round(float64(cents) * r)), true
 }
 
+// ToBase turns an amount of cur into the base currency; ok is false when
+// the currency has no rate.
+func (c Currencies) ToBase(cents int, cur string) (int, bool) {
+	if cur == c.Base || cents == 0 {
+		return cents, true
+	}
+	r := c.FX[cur]
+	if r <= 0 {
+		return 0, false
+	}
+	return int(math.Round(float64(cents) / r)), true
+}
+
 // Price is what base (the price in the base currency) costs in cur: the
 // price set for that currency, else the converted one. ok is false when the
 // plan cannot be sold in cur.

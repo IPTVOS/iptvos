@@ -74,6 +74,8 @@ func (s *Service) rewardSpend(ctx context.Context, customerID *int64, amount int
 
 // rewardPaid hands out the rewards of a paid order: the inviter's and the
 // friend's on the friend's first paid order, the loyalty share on every one.
+// Balances and rules are in the base currency; an order in a currency without
+// a rate earns nothing.
 func (s *Service) rewardPaid(ctx context.Context, o *store.Order) {
 	if o.CustomerID == nil || o.Method == "free" || o.SellerID != nil {
 		return
@@ -90,7 +92,14 @@ func (s *Service) rewardPaid(ctx context.Context, o *store.Order) {
 	if len(ref) > 8 {
 		ref = ref[:8]
 	}
-	paid := o.AmountCents // money that arrived (the balance's share left out)
+	cur := s.Currencies(ctx)
+	paid, ok := cur.ToBase(o.AmountCents, o.Currency) // money that arrived (the balance's share left out)
+	if !ok {
+		if cfg.LoyaltyPercent > 0 || c.ReferredBy != nil {
+			s.log.Warn("log.reward_no_rate", "order", ref, "currency", o.Currency, "base", cur.Base)
+		}
+		return
+	}
 	if cfg.LoyaltyPercent > 0 && paid > 0 {
 		if share := (paid*cfg.LoyaltyPercent + 50) / 100; share > 0 {
 			_, _ = s.st.GrantReward(ctx, c.ID, share, "loyalty", &o.ID, nil, ref)
@@ -111,7 +120,7 @@ func (s *Service) rewardPaid(ctx context.Context, o *store.Order) {
 		}
 		return
 	}
-	if paid+o.RewardCents < cfg.MinOrderCents {
+	if fromBalance, _ := cur.ToBase(o.RewardCents, o.Currency); paid+fromBalance < cfg.MinOrderCents {
 		return
 	}
 	if given, _ := s.st.ReferralGiven(ctx, *c.ReferredBy, c.ID); given {
@@ -129,7 +138,7 @@ func (s *Service) rewardPaid(ctx context.Context, o *store.Order) {
 			return
 		}
 		if balance, err := s.st.GrantReward(ctx, inviter.ID, cfg.ReferrerCents, "referral", &o.ID, &c.ID, ref); err == nil {
-			s.mailReward(ctx, inviter, cfg.ReferrerCents, balance, o.Currency)
+			s.mailReward(ctx, inviter, cfg.ReferrerCents, balance, cur.Base)
 		}
 	}
 }

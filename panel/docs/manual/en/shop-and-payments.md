@@ -462,7 +462,9 @@ for their next orders:
   back), **Share of a friend's later orders**, **Balance expires after
   (days)** and **Balance may pay up to** (share of an order).
 
-Rewards are only given after payment, never for free or trial orders. You
+Rewards are only given after payment, never for free or trial orders. Balances
+are kept in the main currency: an order in another currency is converted with
+the rate under **Payments**; without a rate it earns no reward. You
 adjust a single customer's balance in **Customers** (section 10).
 
 **E-mail protection** applies to the shop's free trial. With **Refuse throwaway

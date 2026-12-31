@@ -2397,6 +2397,7 @@
   "log.fx_failed": "Live exchange rates: the fetch failed: {error}",
   "log.billing_fulfil_failed": "Payment {order} was paid but could not be delivered: {error}",
   "log.billing_coupon_over_limit": "Payment {order}: coupon {coupon} was already used up (parallel orders) – delivered, the use was not counted",
+  "log.reward_no_rate": "Payment {order}: no reward given – there is no exchange rate from {currency} to {base}",
   "log.billing_paid": "Payment {order} received: {what}, {amount} ({who})",
   "log.billing_mail_failed": "Payment {order}: sending the access e-mail failed: {error}",
   "log.account_login": "Customer {user} signed in to the customer area from {ip}",
