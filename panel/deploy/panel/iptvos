@@ -960,12 +960,15 @@ health() {
 # wait_healthy: until the panel answers, at most HEALTH_TRIES times. A new
 # release first changes the database (migrations) and answers after that: while
 # a statement of the panel runs there, and does not merely wait for a lock, no
-# try is used. A panel that ends in the middle and starts anew uses a third.
+# try is used, for at most two hours. A panel that ends in the middle and
+# starts anew uses a third.
+MIGRATE_MAX="${IPTVOS_MIGRATE_MAX:-7200}"
 wait_healthy() {
-  local left="$HEALTH_TRIES" pid last="" told=0
+  local left="$HEALTH_TRIES" pid last="" told=0 start=$SECONDS
   while [ "$left" -gt 0 ]; do
     core_healthy && return 0
     if db_works; then
+      [ $((SECONDS - start)) -lt "$MIGRATE_MAX" ] || { warn "the panel changes its database for longer than $((MIGRATE_MAX / 60)) minutes: not waiting any more"; return 1; }
       [ "$told" = 1 ] || say "The panel changes its database: waiting for it" >&2
       told=1
       pid="$(systemctl show -p MainPID --value iptvos-core 2>/dev/null || true)"
@@ -980,9 +983,10 @@ wait_healthy() {
   done
   return 1
 }
+# (the panel names its sessions iptv-core, before 2.0.4 not at all; psql and pg_dump name theirs)
 db_works() {
   local n
-  n="$(pg psql -d iptv -qtAc "SELECT count(*) FROM pg_stat_activity WHERE datname = 'iptv' AND usename IN ('iptvos_app', 'iptv') AND pid <> pg_backend_pid() AND state = 'active' AND wait_event_type IS DISTINCT FROM 'Lock'" 2>/dev/null || true)"
+  n="$(pg psql -d iptv -qtAc "SELECT count(*) FROM pg_stat_activity WHERE datname = 'iptv' AND usename IN ('iptvos_app', 'iptv') AND application_name IN ('iptv-core', '') AND pid <> pg_backend_pid() AND state = 'active' AND wait_event_type IS DISTINCT FROM 'Lock'" 2>/dev/null || true)"
   [[ "$n" =~ ^[1-9][0-9]*$ ]]
 }
 

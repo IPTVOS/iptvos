@@ -37,6 +37,11 @@ func Connect(ctx context.Context, o PoolOptions) (*pgxpool.Pool, error) {
 	cfg.MaxConnLifetime = time.Hour
 	// idle connections are closed by the keeper (idle.go)
 	cfg.HealthCheckPeriod = cfg.MaxConnLifetime
+	// the host command tells the panel's statements from an operator's by this
+	// name (deploy/panel/iptvos, db_works)
+	if cfg.ConnConfig.RuntimeParams["application_name"] == "" {
+		cfg.ConnConfig.RuntimeParams["application_name"] = "iptv-core"
+	}
 	k := newKeeper(cfg.MaxConnIdleTime, cfg.MinConns, cfg.MaxConns)
 	cfg.ConnConfig.Tracer = k
 	cfg.BeforeClose = k.forget
