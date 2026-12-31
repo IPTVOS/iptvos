@@ -120,6 +120,9 @@ installed() {
 	echo "$1" > /opt/iptvos/releases/fake/VERSION
 	printf "#!/bin/sh\n" > /opt/iptvos/releases/fake/bin/iptv-core; chmod 755 /opt/iptvos/releases/fake/bin/iptv-core
 	ln -sfn /opt/iptvos/releases/fake /opt/iptvos/current
+	# with a database: without one the installer takes it for a first install
+	# that was cut off and goes on with that
+	mkdir -p /var/lib/iptvos/db; echo 18 > /var/lib/iptvos/db/PG_VERSION
 }
 # expect NAME RC PATTERN command…: the exit code and a line of the output
 expect() {
@@ -141,6 +144,7 @@ for arch in amd64 arm64; do
 	expect "install-panel.sh: the signature line" 1 "Signature verified" \
 		env $os bash /tmp/install-panel.sh --base-url $U/good --channel $CH --no-firewall
 	if [ "$CH" = beta ] && [ ! -f /dist/download/channels/stable ]; then
+		[ ! -f /opt/iptvos/.env ] || sed -i "/^UPDATE_CHANNEL=/d" /opt/iptvos/.env # a kept channel counts as chosen
 		expect "install-panel.sh without --channel: beta while no stable release exists" 1 "No stable release is published yet: taking the beta channel" \
 			env $os bash /tmp/install-panel.sh --base-url $U/good --no-firewall
 	fi
