@@ -62,12 +62,13 @@ func (s *Store) SaveShopOptions(ctx context.Context, o ShopOptions) error {
 // OrdersToRecover: unpaid orders of customers with an address, opened
 // between the two moments, not written to yet – new lines and renewals (their
 // address is the customer's), unless the customer has paid for the same since.
-func (s *Store) OrdersToRecover(ctx context.Context, newerThan, olderThan time.Time) ([]Order, error) {
+// Up to 50, those after order after.
+func (s *Store) OrdersToRecover(ctx context.Context, newerThan, olderThan time.Time, after int64) ([]Order, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+orderCols+orderFrom+`
 		WHERE o.status = 'pending' AND o.method <> 'btcpay' AND o.recovery_sent_at IS NULL AND (o.email <> '' OR c.email <> '') AND o.kind IN ('line', 'renew')
 		AND NOT EXISTS (SELECT 1 FROM orders p WHERE p.customer_id = o.customer_id AND p.status = 'paid' AND p.kind = o.kind
 			AND (o.kind = 'line' OR p.user_id = o.user_id) AND p.paid_at > o.created_at)
-		AND o.created_at > $1 AND o.created_at < $2 ORDER BY o.id LIMIT 50`, newerThan, olderThan)
+		AND o.created_at > $1 AND o.created_at < $2 AND o.id > $3 ORDER BY o.id LIMIT 50`, newerThan, olderThan, after)
 	if err != nil {
 		return nil, err
 	}

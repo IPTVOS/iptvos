@@ -204,6 +204,12 @@ func (h *Handler) updateCustomer(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, err.Error())
 		return
 	}
+	if in.Name != nil {
+		if *in.Name = strings.TrimSpace(*in.Name); utf8.RuneCountInString(*in.Name) > 100 { // as in the customer area
+			h.badRequest(w, r, "name: at most 100 characters")
+			return
+		}
+	}
 	p := store.CustomerPatch{Name: in.Name, Notes: in.Notes, EmailVerified: in.EmailVerified}
 	if in.Status != nil {
 		if *in.Status != "active" && *in.Status != "disabled" {

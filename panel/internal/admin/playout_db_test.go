@@ -148,6 +148,19 @@ func TestPlayoutChannelNames(t *testing.T) {
 	}
 }
 
+// TestPlayoutTooManyItems: a list that is too long is refused, not cut.
+func TestPlayoutTooManyItems(t *testing.T) {
+	h := testHandler(t)
+	items := make([]playoutItemIn, maxPlayoutItems+1)
+	for i := range items {
+		id := int64(i + 1)
+		items[i].FileID = &id
+	}
+	if out, err := h.expandItems(httptest.NewRequest("POST", "/", nil), items); err != errPlayoutItems {
+		t.Errorf("%d entries kept, %v", len(out), err)
+	}
+}
+
 // TestPlayoutChannelBouquetGone: a bouquet deleted while the page was open
 // refuses the channel, and none is left behind.
 func TestPlayoutChannelBouquetGone(t *testing.T) {

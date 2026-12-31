@@ -142,3 +142,27 @@ func TestPanelAddressFromTheOwner(t *testing.T) {
 		}
 	}
 }
+
+// TestHalfSignInEnds: a sign-in that waits for its second factor ends with the
+// account's sessions (a new password, the account disabled).
+func TestHalfSignInEnds(t *testing.T) {
+	s, _, mk := sessionService(t)
+	ctx := context.Background()
+	a, other := mk("half", "admin"), mk("halfother", "admin")
+	for _, x := range []*store.Admin{a, other} {
+		key := "mfa:" + x.Username
+		if err := s.c.KVSet(ctx, key, strconv.FormatInt(x.ID, 10), mfaTTL); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.c.SetAdd(ctx, mfaIndex(x.ID), key, mfaTTL); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.RevokeSessions(ctx, a.ID, "")
+	if _, ok, _ := s.c.KVGet(ctx, "mfa:"+a.Username); ok {
+		t.Error("the half sign-in is still open")
+	}
+	if _, ok, _ := s.c.KVGet(ctx, "mfa:"+other.Username); !ok {
+		t.Error("another account's sign-in ended too")
+	}
+}

@@ -55,8 +55,10 @@ func TestCreateStreamServers(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT archive_days FROM streams WHERE stream_slug = $1`, "create-"+tag+"-b").Scan(&days); err != nil || days != 2 {
 		t.Fatalf("created: days %d %v", days, err)
 	}
-	// the 1.x fields are gone (#132): the on-demand mode and the catch-up server of the editor's old list
-	for _, f := range []string{`"on_demand":true`, `"archive_server_id":0`} {
+	// the 1.x fields are gone (#132): the on-demand mode and the catch-up server of the editor's old list;
+	// values an edit refuses are refused here as well
+	for _, f := range []string{`"on_demand":true`, `"archive_server_id":0`,
+		`"archive_days":31`, `"archive_days":-1`, `"delivery":{"ts_output":"nonsense"}`} {
 		if rr := post(`{"name":"Create C","stream_slug":"create-` + tag + `-c","source_url":"http://live.example.com/c.ts",` + f + `}`); rr.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", f, rr.Code)
 		}

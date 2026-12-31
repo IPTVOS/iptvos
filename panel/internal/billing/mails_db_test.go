@@ -118,14 +118,28 @@ func TestRecoverRenewal(t *testing.T) {
 	if strings.Contains(got[0], "BACK10") {
 		t.Errorf("a coupon for new lines offered for a renewal: %q", got[0])
 	}
+	// more orders of a shop that sends no reminders than one read takes: the next customer's still gets its own
+	var other int64
+	if err := e.s.st.Pool().QueryRow(e.ctx, `INSERT INTO orders (ref, kind, status, method, amount_cents, currency, description, customer_id, email, seller_id, created_at)
+		SELECT 'recover-other-' || g, 'line', 'pending', 'manual', 100, 'EUR', 'x', $1, 'other@example.com', (SELECT id FROM admins ORDER BY id LIMIT 1), now() - interval '20 hours'
+		FROM generate_series(1, 60) g RETURNING id`, e.c.ID).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	next := e.renew(e.line("behind", pkg, 1, inDays(3)), CheckoutRequest{PackageID: pkg})
+	e.exec(`UPDATE orders SET created_at = now() - interval '12 hours' WHERE id = $1`, next.ID)
+	e.s.recoverCheckouts(e.ctx)
+	if got = box.to(e.c.Email); len(got) != 2 {
+		t.Fatalf("behind 60 orders of another shop: %d e-mails, want 2", len(got))
+	}
+	e.exec(`DELETE FROM orders WHERE ref LIKE 'recover-other-%'`)
 	// paid with another order meanwhile: nothing is left to finish
 	u := e.line("paidsince", pkg, 1, inDays(3))
 	left := e.renew(u, CheckoutRequest{PackageID: pkg})
 	e.exec(`UPDATE orders SET created_at = now() - interval '12 hours' WHERE id = $1`, left.ID)
 	e.confirm(e.renew(u, CheckoutRequest{PackageID: pkg}))
 	e.s.recoverCheckouts(e.ctx)
-	if got := box.to(e.c.Email); len(got) != 1 {
-		t.Errorf("the line was renewed with another order: %q", got[1:])
+	if got := box.to(e.c.Email); len(got) != 2 {
+		t.Errorf("the line was renewed with another order: %q", got[2:])
 	}
 }
 

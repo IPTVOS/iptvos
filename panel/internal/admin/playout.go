@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -46,10 +47,15 @@ type playoutItemIn struct {
 
 const maxPlayoutItems = 5000
 
+var errPlayoutItems = fmt.Errorf("a channel's list holds at most %d entries; add a whole folder for more", maxPlayoutItems)
+
 var errPlayoutSource = errors.New("invalid file or folder: only files and folders of the library roots can be played")
 
 // expandItems turns the editor's items into the stored list (series -> episodes).
 func (h *Handler) expandItems(r *http.Request, in []playoutItemIn) ([]store.PlayoutItem, error) {
+	if len(in) > maxPlayoutItems {
+		return nil, errPlayoutItems
+	}
 	out := []store.PlayoutItem{}
 	for _, it := range in {
 		if it.Folder != nil {
@@ -90,7 +96,7 @@ func (h *Handler) expandItems(r *http.Request, in []playoutItemIn) ([]store.Play
 		out = append(out, store.PlayoutItem{ItemID: it.ItemID, EpisodeID: it.EpisodeID})
 	}
 	if len(out) > maxPlayoutItems {
-		out = out[:maxPlayoutItems]
+		return nil, errPlayoutItems // never a part of the list without a word
 	}
 	return out, nil
 }
@@ -343,7 +349,7 @@ func (h *Handler) updatePlayout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) playoutItemsFail(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, errPlayoutSource) {
+	if errors.Is(err, errPlayoutSource) || errors.Is(err, errPlayoutItems) {
 		h.badRequest(w, r, err.Error())
 		return
 	}

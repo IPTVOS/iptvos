@@ -606,10 +606,17 @@ func (s *Service) recoverCheckouts(ctx context.Context) {
 	if s.mail == nil || !s.mail.Enabled() {
 		return
 	}
-	list, err := s.st.OrdersToRecover(ctx, time.Now().Add(-72*time.Hour), time.Now().Add(-time.Hour))
-	if err != nil {
-		return
+	for after := int64(0); ; { // all of them: those of a shop that sends none stay in the list
+		list, err := s.st.OrdersToRecover(ctx, time.Now().Add(-72*time.Hour), time.Now().Add(-time.Hour), after)
+		if err != nil || len(list) == 0 {
+			return
+		}
+		s.recoverOrders(ctx, list)
+		after = list[len(list)-1].ID
 	}
+}
+
+func (s *Service) recoverOrders(ctx context.Context, list []store.Order) {
 	for _, ord := range list {
 		var f *store.Storefront
 		if ord.StorefrontID != nil && s.fronts != nil {

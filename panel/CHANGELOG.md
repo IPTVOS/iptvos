@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.0.5] - 2027-01-01
 
 More than a hundred repairs, and three new things: a second place for your backups, playlists that keep themselves up to date, and renewals in one go.
 
@@ -13,6 +13,7 @@ More than a hundred repairs, and three new things: a second place for your backu
 - **Old movie links.** A title imported before 2.0.4 whose link the provider clearly gave to another movie is switched off instead of playing the wrong one. If it was right after all, choose **It is the same title** on its page.
 - **Abandoned checkouts** now also remind customers of an unpaid renewal. Look at the text under **E-mail templates** if you use it.
 - **XUI import:** the first repeated run after the update may put back channels and categories you took out of a bouquet, once. From then on they stay out.
+- **Categories by year:** a panel that ran 2.0.4 or older into 2027 has made its ready-made categories of the newest years anew. Look at **2027** and **2021–2026** under **Categories**: put them into their bouquets again, and set their place and name if you had your own. From this version on they are carried over by themselves, in every new year.
 - **Update your stream servers** for the repairs of channels, recordings and data counters. Channels keep running until then.
 
 ### Added
@@ -44,13 +45,14 @@ More than a hundred repairs, and three new things: a second place for your backu
 - **Coupons:** a fixed amount only applies to credit packs in its own currency.
 - **Rewards:** orders in another currency are converted to the main currency; without a rate they earn no reward. The customer sees the balance in the main currency.
 - **Storefronts of resellers:** a short period can be sold as soon as the credits for that period are there, a renewal shows the payment methods, prices and links of the shop that renews the line, and credit packs show the currency they are charged in.
-- **Shop e-mails:** links and the server address are complete when no public address is set, the customer's name and e-mail are filled in everywhere, who has paid gets no reminder, and your own text stays in use after a short database interruption.
+- **Shop e-mails:** links and the server address are complete when no public address is set, the customer's name and e-mail are filled in everywhere, who has paid gets no reminder, everybody else gets theirs however many orders are open, and your own text stays in use after a short database interruption.
 - **Packages:** a price that cannot be read, such as "1.200,00", is refused instead of saved as 0.
 - **Customer area:** signing in to a line that is locked after wrong passwords no longer gets the customer banned. Wrong passwords count for the name however it is typed, also when adding a line, and lock a customer's e-mail sign-in for 5 minutes as the manual says.
-- **Sessions** in use for more than 30 days also end on a password change, when the account is disabled and with "sign out everywhere". Unlocking an account also clears its wrong two-factor codes.
+- **Sessions** in use for more than 30 days also end on a password change, when the account is disabled and with "sign out everywhere". So does a sign-in that still waits for its second factor. Unlocking an account also clears its wrong two-factor codes.
 - **Live:** a backup source that keeps ending no longer keeps the main source from being tried. A channel that only records tries its sources again every 2 minutes instead of waiting up to an hour.
 - **Custom channels** return to their schedule and guide after a file that does not play.
 - **Custom channels:** two can have the same name, names without Latin letters work, and one that could not be created is no longer left in the list.
+- **Custom channels:** a list of more than 5,000 entries is refused with a message instead of cut.
 - **Channels:** if saving a new channel stops halfway, saving again finishes it. The order stays right when a player hangs up while its list is being made, and checking a source with a damaged video header ends at once.
 - **Lines:** a line's own order of bouquets stays when you save or extend it; a new bouquet comes last.
 - **Libraries:** at New Year the categories by year take the new years and keep their place, name and bouquets. The categories you choose when adding a library are saved.

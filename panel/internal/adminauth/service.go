@@ -207,6 +207,11 @@ func isHTTPS(r *http.Request) bool { return httpx.IsHTTPS(r) }
 
 // RevokeSessions ends all sessions of an admin except keepHash ("" = all).
 func (s *Service) RevokeSessions(ctx context.Context, adminID int64, keepHash string) {
+	half, _ := s.c.SetMembers(ctx, mfaIndex(adminID)) // sign-ins that wait for their second factor
+	if len(half) > 0 {
+		_ = s.c.KVDel(ctx, half...)
+		_ = s.c.SetRem(ctx, mfaIndex(adminID), half...)
+	}
 	hashes, _ := s.c.SetMembers(ctx, sessIndex(adminID))
 	var del, rem []string
 	for _, h := range hashes {
@@ -219,6 +224,9 @@ func (s *Service) RevokeSessions(ctx context.Context, adminID int64, keepHash st
 	_ = s.c.KVDel(ctx, del...)
 	_ = s.c.SetRem(ctx, sessIndex(adminID), rem...)
 }
+
+// mfaIndex lists an account's sign-ins that wait for the second factor.
+func mfaIndex(adminID int64) string { return "mfa-open:" + strconv.FormatInt(adminID, 10) }
 
 // fromSession resolves the cookie to an active admin and slides the TTL.
 func (s *Service) fromSession(ctx context.Context, r *http.Request) (*Principal, error) {
