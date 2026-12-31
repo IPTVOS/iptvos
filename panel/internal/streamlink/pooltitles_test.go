@@ -159,10 +159,13 @@ func TestNextTitleTakesThePlace(t *testing.T) {
 	if len(l.parked) != 0 {
 		t.Fatal("an ended film can go on")
 	}
-	// a channel does not make room for a channel (as before)
+	// and the next channel that of the last one
 	l.rep.Sessions = []uplink.ReportSession{{Session: "live", Line: 1, Channel: 9, IP: "192.0.2.1", Started: now}}
-	if limited, _ := e.overLimit(1, home, 10, 1, now); !limited {
-		t.Fatal("a second channel")
+	if limited, old := e.overLimit(1, home, 10, 1, now); limited || len(old) != 1 || old[0].sid != "live" {
+		t.Fatal("the next channel", limited, old)
+	}
+	if limited, _ := e.overLimit(1, netip.MustParseAddr("192.0.2.2"), 10, 1, now); !limited {
+		t.Fatal("a channel on another device")
 	}
 }
 

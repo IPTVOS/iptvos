@@ -20,7 +20,7 @@ Im Menü findest du alles unter **Kunden & Verkauf › Lines**.
 | **Line** | Ein Kundenzugang mit Benutzername und Passwort. Funktioniert in jeder App, die M3U oder Xtream Codes kann. |
 | **Testline** | Eine Line aus einem Testpaket, mit kurzer Laufzeit. In Player-Apps wird sie als Testkonto angezeigt. |
 | **MAG-Line** | Eine Line für genau eine MAG-Box (oder ein Smart-STB-Gerät). Statt Benutzername und Passwort zählt die MAC-Adresse. Emulatoren und Apps: [Einstellungen › Emulatoren und ältere Boxen](./einstellungen.md). |
-| **Verbindung** | Ein gleichzeitig laufender Stream. **Max. Verbindungen** begrenzt, wie viele Streams eine Line zugleich abspielt. |
+| **Verbindung** | Ein gleichzeitig laufender Stream. **Max. Verbindungen** begrenzt, wie viele Streams eine Line zugleich abspielt. Umschalten zählt nicht als zweiter Stream: Bei 1 Verbindung beendet der neue Kanal den bisherigen sofort, auch wenn ihn ein zweites Gerät im selben Haushalt öffnet. |
 | **Paket** | Die Vorlage für neue Lines: Laufzeit, Verbindungen, Bouquets, Preis (siehe Kapitel [Pakete](./pakete.md)). |
 
 ---

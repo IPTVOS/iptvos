@@ -768,9 +768,22 @@ it (`vod_files.server_ids`):
   30 s, as its player pauses between two segments; of a server before protocol 26 only the newest session of a title
   counts as read); the play address waits up to 9 s for that report while it can still help, four requests of an address
   at once. On a line with a single connection the session before ends
-  at once. Between two channels only a session that is read no more makes room, on a line with one connection too; the
-  play address waits for the next report of the server (about 6 s at most), and in the same way when the server's Max
-  viewers is reached with the channel the viewer had before (`untilPlace`). A HEAD request ends nothing. The sessions of one title from one address count as one connection of the line, up
+  at once.
+- Changing channels never waits for a report (`streamlink/zap.go`). On a line with one connection the next channel ends
+  the last one at once, over MPEG-TS and HLS, and a channel that was only asked for so far (its token is taken back, a
+  session of it ends with the next report). A channel that was ended four times within a minute waits as a title does:
+  two players behind one address that open their channels again by themselves would end each other for ever; the one that
+  came last stays. On a line with more connections, any device at the address may be the one that went on: the new
+  channel plays beside the others, up to two sessions over the limit for 45 s, until the reports show what was left (the
+  report's `quiet_ms`, additive, is the time since an HLS player's last request: 15 s is gone when the next channel needs
+  the place). When nobody left a channel the newest ends after that, and the address gets no such place for 2 minutes. A
+  server before protocol 26 does not say what was left: there the limit holds as it is.
+- When the provider has no connection left for the next channel (`untilProvider`), Main ends the viewer's last channel
+  and asks its server to stop it, or another channel that nobody watches (`yield`, an additive channel control: the
+  server stops the channel only when nobody watches, records or relays it), instead of refusing until its idle time of
+  60 s is over. The play address waits until the slot is back.
+- When the server's Max viewers is reached with the channel the viewer had before, the play address waits for the next
+  report (`untilPlace`, about 6 s at most). A HEAD request ends nothing. The sessions of one title from one address count as one connection of the line, up
   to three that are read at once. When a line is over its limit all the same, the title an address started last stays and
   the ones before go (`reconcile`).
 - A slot nobody reads is reported as idle (never an HLS title's): Main gives it to the viewer's next title, and the server

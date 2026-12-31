@@ -275,6 +275,17 @@ type reachEnded struct {
 	failed bool
 }
 
+// forget drops a token that is no start any more.
+func (r *reachState) forget(lb uint32, nonce uint64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for t := range r.toks {
+		if t.lb == lb && t.nonce == nonce {
+			delete(r.toks, t)
+		}
+	}
+}
+
 // reachSample follows the viewer tokens and takes the viewers of every
 // server that reports (e.mu held; every tick, at most every reachEvery).
 // The addresses are looked up afterwards, outside e.mu (reachRecord).

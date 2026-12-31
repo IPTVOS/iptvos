@@ -35,6 +35,17 @@ func (a *Agent) Control(id, action string) {
 			c.Stop() // its viewers' connections end with its buffer
 			a.log.Info("channel stopped for Main", "channel", id)
 		}
+	case uplink.ControlYield:
+		a.mu.Lock()
+		c := a.running[id]
+		if c == nil || !c.Unwatched() || a.ho.frozen() {
+			a.mu.Unlock()
+			return
+		}
+		delete(a.running, id)
+		a.mu.Unlock()
+		c.Stop()
+		a.log.Info("channel nobody watches stopped for another one", "channel", id)
 	default:
 		a.log.Warn("unknown channel control from Main", "channel", id, "action", action)
 	}

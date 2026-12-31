@@ -41,6 +41,10 @@ func TestLBControlsAndSessionBytes(t *testing.T) {
 		t.Fatalf("the restart counted as a failure or a start: %+v → %+v", before, c)
 	}
 
+	// yield: not while somebody watches
+	m.hub.Send(7, uplink.Message{Type: uplink.MsgControl, Controls: []uplink.ChannelControl{{Channel: "demo", Action: uplink.ControlYield}}})
+	v.stillPlaying(t)
+
 	// stop: the channel ends and its viewer with it
 	m.hub.Send(7, uplink.Message{Type: uplink.MsgControl, Controls: []uplink.ChannelControl{{Channel: "demo", Action: uplink.ControlStop}}})
 	v.waitEnded(t, 3*time.Second)
@@ -54,4 +58,8 @@ func TestLBControlsAndSessionBytes(t *testing.T) {
 		rep, ok := m.lastReport(7)
 		return ok && len(rep.ChannelStates) == 1 && rep.ChannelStates[0].State == uplink.ChannelRunning && rep.ChannelStates[0].Tracks != nil
 	})
+
+	// yield: nobody watches it
+	m.hub.Send(7, uplink.Message{Type: uplink.MsgControl, Controls: []uplink.ChannelControl{{Channel: "demo", Action: uplink.ControlYield}}})
+	waitUntil(t, "stopped for another channel", 3*time.Second, func() bool { c, _ := demoView(r); return !c.Running })
 }

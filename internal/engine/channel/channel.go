@@ -443,8 +443,11 @@ func (c *Channel) stallTime() time.Duration {
 	return c.t.StallNormal
 }
 
+// Unwatched: nobody watches, records or relays the channel now.
+func (c *Channel) Unwatched() bool { return c.viewers.Load() == 0 && c.holds.Load() == 0 }
+
 func (c *Channel) idle() bool {
-	return c.viewers.Load() == 0 && c.holds.Load() == 0 && time.Since(time.Unix(0, c.lastLeft.Load())) >= c.t.IdleStop
+	return c.Unwatched() && time.Since(time.Unix(0, c.lastLeft.Load())) >= c.t.IdleStop
 }
 
 // pick makes the first source from the current one on (wrapping) whose

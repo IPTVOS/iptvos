@@ -1,0 +1,191 @@
+package streamlink
+
+import (
+	"net/netip"
+	"testing"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+)
+
+// zapper is a line at one address whose channels are asked for as playURL
+// does.
+type zapper struct {
+	t    *testing.T
+	e    *Engine
+	now  time.Time
+	max  int
+	next uint64
+}
+
+func newZapper(t *testing.T, limit int) *zapper {
+	e := poolEngine()
+	e.snapshot = map[int64]lineInfo{1: {maxConn: limit}}
+	e.closing, e.live[5].rep.Protocol = map[string]time.Time{}, idleProtocol
+	return &zapper{t: t, e: e, now: time.Now(), max: limit}
+}
+
+var zapHome = netip.MustParseAddr("192.0.2.1")
+
+// ask is a request for channel ch at the time z.now.
+func (z *zapper) ask(ch int64) bool {
+	if limited, _ := z.e.overLimit(1, zapHome, ch, z.max, z.now); limited {
+		z.e.zapRefused(lineAt{1, zapHome}, uint64(ch), z.now)
+		return false
+	}
+	z.next++
+	z.e.tokens = append(z.e.tokens, issued{nonce: z.next, line: 1, ch: uint64(ch), lb: 5, ip: zapHome, at: z.now})
+	z.e.takePlace(1, z.max, zapHome, ch, z.now)
+	return true
+}
+
+// plays reports sessions of these channels, quiet for as long.
+func (z *zapper) plays(quiet map[uint64]time.Duration) {
+	l := z.e.live[5]
+	l.rep.Sessions, l.repAt = nil, z.now
+	for ch, q := range quiet {
+		l.rep.Sessions = append(l.rep.Sessions, uplink.ReportSession{Session: "s" + string(rune('0'+ch)), Line: 1, Channel: ch, IP: zapHome.String(),
+			Started: z.now.Add(-time.Hour), QuietMS: q.Milliseconds() + 1, Idle: q > 30*time.Second})
+	}
+	z.e.tokens = nil
+}
+
+func (z *zapper) ended(ch string) bool { return z.e.ended("s"+ch, z.now) }
+
+// One connection: the next channel ends the last one at once, also when no
+// report shows that one yet.
+func TestZapWithOneConnection(t *testing.T) {
+	z := newZapper(t, 1)
+	z.plays(map[uint64]time.Duration{1: time.Second})
+	for _, ch := range []int64{2, 3, 4, 5} {
+		if !z.ask(ch) {
+			t.Fatal("refused", ch)
+		}
+		if len(z.e.tokens) != 1 || z.e.tokens[0].ch != uint64(ch) {
+			t.Fatal("the channels passed on the way still count", z.e.tokens)
+		}
+		z.now = z.now.Add(300 * time.Millisecond)
+	}
+	if !z.ended("1") {
+		t.Fatal("the first channel goes on")
+	}
+	if limited, _ := z.e.overLimit(1, netip.MustParseAddr("192.0.2.2"), 6, 1, z.now); !limited {
+		t.Fatal("another address")
+	}
+}
+
+// Two players that open their channels again by themselves do not end each
+// other for ever: the one that came last stays.
+func TestZapDoesNotBounce(t *testing.T) {
+	z := newZapper(t, 1)
+	refused := map[int64]int{}
+	for i := range 60 {
+		ch := int64(i%2 + 1)
+		if !z.ask(ch) {
+			refused[ch]++
+		}
+		z.now = z.now.Add(2 * time.Second)
+		z.e.live[5].repAt = z.now
+		if n := len(z.e.tokens); n > 0 { // the server reports what plays
+			ch := z.e.tokens[n-1].ch
+			z.e.kicked = nil
+			z.plays(map[uint64]time.Duration{ch: 0})
+		}
+	}
+	if len(refused) != 1 || refused[1]+refused[2] < 20 {
+		t.Fatal(refused)
+	}
+	if !z.ask(7) {
+		t.Fatal("another channel is refused")
+	}
+}
+
+// Several connections: a channel somebody else watches goes on, the next
+// one plays at once, and what was left goes when the reports show it.
+func TestZapWithSeveralConnections(t *testing.T) {
+	z := newZapper(t, 2)
+	z.plays(map[uint64]time.Duration{1: time.Second, 2: 4 * time.Second})
+	if !z.ask(3) || z.ended("1") || z.ended("2") {
+		t.Fatal("the next channel")
+	}
+	z.now = z.now.Add(2 * time.Second)
+	if !z.ask(4) || z.ended("1") || z.ended("2") {
+		t.Fatal("the one after")
+	}
+	// on and on: what was opened last is what was left
+	for _, ch := range []int64{5, 6} {
+		z.now = z.now.Add(time.Second)
+		if !z.ask(ch) || z.ended("1") || z.ended("2") {
+			t.Fatal(ch, z.e.tokens)
+		}
+	}
+	if len(z.e.tokens) != 2 {
+		t.Fatal(z.e.tokens)
+	}
+	// the reports show that nobody plays channel 1 any more
+	z.now = z.now.Add(10 * time.Second)
+	z.plays(map[uint64]time.Duration{1: 16 * time.Second, 2: 5 * time.Second, 6: time.Second})
+	if !z.ask(7) || !z.ended("1") || z.ended("2") || z.ended("6") {
+		t.Fatal("the quiet one stays")
+	}
+}
+
+// One device too many plays only for a while, and not again at once.
+func TestZapIsNoExtraConnection(t *testing.T) {
+	z := newZapper(t, 2)
+	watch := map[uint64]time.Duration{1: time.Second, 2: time.Second}
+	z.plays(watch)
+	if !z.ask(3) {
+		t.Fatal("refused")
+	}
+	w := lineAt{1, zapHome}
+	watch[3] = time.Second
+	z.now = z.now.Add(10 * time.Second)
+	z.plays(watch)
+	z.e.live[5].rep.Sessions = sessionsNewest(z.e.live[5].rep.Sessions, 3, z.now)
+	if spare, _ := z.e.zapSpare(z.now); spare[1] != zapOver || z.e.zapsEnded(z.now) {
+		t.Fatal("over its limit too soon", spare)
+	}
+	z.now = z.now.Add(zapGrace)
+	z.e.live[5].repAt = z.now
+	if !z.e.zapsEnded(z.now) {
+		t.Fatal("it goes on")
+	}
+	z.e.hub = &uplink.Hub{}
+	z.e.reconcile(z.now)
+	z.e.hub = nil
+	if len(z.e.closing) != 1 || z.e.closing["s3"].IsZero() {
+		t.Fatal(z.e.closing)
+	}
+	delete(watch, 3)
+	z.now = z.now.Add(10 * time.Second)
+	z.plays(watch)
+	if !z.now.Before(z.e.zaps[w].barred) || z.ask(3) {
+		t.Fatal("again at once")
+	}
+	z.now = z.now.Add(zapBar + time.Second)
+	z.plays(watch)
+	if !z.ask(3) {
+		t.Fatal("refused for good")
+	}
+}
+
+func sessionsNewest(list []uplink.ReportSession, ch uint64, now time.Time) []uplink.ReportSession {
+	for i := range list {
+		if list[i].Channel == ch {
+			list[i].Started = now
+		}
+	}
+	return list
+}
+
+// A server that does not say which channels were left gets nobody over the
+// limit.
+func TestZapOnAnOldServer(t *testing.T) {
+	z := newZapper(t, 2)
+	z.plays(map[uint64]time.Duration{1: 0, 2: 0})
+	z.e.live[5].rep.Protocol = idleProtocol - 1
+	if z.ask(3) {
+		t.Fatal("over the limit without an end")
+	}
+}

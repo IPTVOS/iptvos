@@ -574,6 +574,7 @@ func (l *LB) report() uplink.Report {
 			rs.Idle = l.conns[s.ID] == nil && (began || now.Sub(s.Started) > 5*time.Second)
 		default:
 			rs.Idle = now.Sub(s.LastSeen) > segmentGap
+			rs.QuietMS = now.Sub(s.LastSeen).Milliseconds()
 		}
 		if n, ok := l.sent.Load(s.ID); ok {
 			rs.Bytes = n.(*atomic.Int64).Load()
