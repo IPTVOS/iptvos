@@ -146,3 +146,13 @@ func TestMinConnsKept(t *testing.T) {
 		t.Errorf("%d connections, want MinConns 2", n)
 	}
 }
+
+// TestSessionName: the panel's sessions carry its name (the host command waits
+// for its migrations by it, not for an operator's statements).
+func TestSessionName(t *testing.T) {
+	ctx, pool := testPool(t, PoolOptions{MaxConns: 1})
+	var name string
+	if err := pool.QueryRow(ctx, `SELECT current_setting('application_name')`).Scan(&name); err != nil || name != "iptv-core" {
+		t.Fatalf("application_name = %q, %v", name, err)
+	}
+}
