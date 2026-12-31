@@ -957,20 +957,39 @@ func boolInt(b bool) int {
 
 const (
 	stalkerSeriesOffset = 300_000_000   // a series in the video club: offset + item id
-	stalkerSeasonBase   = 1_000_000_000 // a season: base + item id*100 + season number
+	stalkerSeasonBase   = 1_000_000_000 // a season below 100: base + item id*100 + season number
+	stalkerYearBase     = 2_000_000_000 // any other season ("2024"): base + the id of its first episode; boxes keep 32-bit ids
 )
 
-func stalkerSeasonID(itemID int64, season int) int64 {
-	return stalkerSeasonBase + itemID*100 + int64(season)
+// stalkerSeasonID is the id of a season; first: the lowest id of its episodes.
+func stalkerSeasonID(itemID int64, season int, first int64) int64 {
+	if id := stalkerSeasonBase + itemID*100 + int64(season); season < 100 && id < stalkerYearBase {
+		return id
+	}
+	return stalkerYearBase + first
 }
 
 // stalkerSeasonOf splits a season id into its series' item id and season number.
-func stalkerSeasonOf(id int64) (int64, int, bool) {
-	if id < stalkerSeasonBase {
+func (h *Handler) stalkerSeasonOf(ctx context.Context, id int64) (int64, int, bool) {
+	switch {
+	case id < stalkerSeasonBase:
 		return 0, 0, false
+	case id < stalkerYearBase:
+		v := id - stalkerSeasonBase
+		return v / 100, int(v % 100), true
 	}
-	v := id - stalkerSeasonBase
-	return v / 100, int(v % 100), true
+	item, season, err := h.st.EpisodeSeason(ctx, id-stalkerYearBase)
+	return item, season, err == nil
+}
+
+// firstOfSeason is the lowest id of a season's episodes.
+func firstOfSeason(eps []store.VODEpisode, season int) (first int64) {
+	for _, e := range eps {
+		if e.Season == season && (first == 0 || e.ID < first) {
+			first = e.ID
+		}
+	}
+	return first
 }
 
 func isStalkerSeriesID(id int64) bool { return id >= stalkerSeriesOffset && id < stalkerSeasonBase }
@@ -1024,7 +1043,7 @@ func (h *Handler) stalkerEpisodes(r *http.Request, it *store.VODItem) []store.VO
 	}
 	out := make([]store.VODEpisode, 0, len(eps))
 	for _, e := range eps {
-		if e.Files > 0 && !e.Reused && e.Season < 100 {
+		if e.Files > 0 && !e.Reused {
 			out = append(out, e)
 		}
 	}
@@ -1049,11 +1068,11 @@ func (h *Handler) stalkerSeasonEntries(r *http.Request, s *stalkerSession, m sta
 		if n == 0 {
 			name = "Specials"
 		}
-		e := h.stalkerMovieEntry(r, s, m, adultCat)
-		e["id"], e["name"], e["o_name"] = strconv.FormatInt(stalkerSeasonID(m.series.ID, n), 10), name, name
+		e, id := h.stalkerMovieEntry(r, s, m, adultCat), stalkerSeasonID(m.series.ID, n, firstOfSeason(eps, n))
+		e["id"], e["name"], e["o_name"] = strconv.FormatInt(id, 10), name, name
 		e["is_series"], e["is_season"], e["season_number"], e["series"] = 0, 1, n, nums[n]
 		// an app may play an episode by its season: create_link with this command and series=<episode>
-		e["cmd"], e["rtsp_url"], e["use_http_tmp_link"], e["has_files"] = fmt.Sprintf("auto /media/%d.mpg", stalkerSeasonID(m.series.ID, n)), "", 0, 1
+		e["cmd"], e["rtsp_url"], e["use_http_tmp_link"], e["has_files"] = fmt.Sprintf("auto /media/%d.mpg", id), "", 0, 1
 		e["movie_id"], e["time"] = strconv.FormatInt(m.id, 10), ""
 		out = append(out, e)
 	}
@@ -1061,8 +1080,8 @@ func (h *Handler) stalkerSeasonEntries(r *http.Request, s *stalkerSession, m sta
 }
 
 // stalkerEpisodeEntry is an episode of a season (is_episode=1) with the
-// command that plays its file.
-func (h *Handler) stalkerEpisodeEntry(r *http.Request, s *stalkerSession, m stalkerMovie, e store.VODEpisode, adultCat map[string]bool) map[string]any {
+// command that plays its file; season: the season's id.
+func (h *Handler) stalkerEpisodeEntry(r *http.Request, s *stalkerSession, m stalkerMovie, season int64, e store.VODEpisode, adultCat map[string]bool) map[string]any {
 	title := e.Title
 	if title == "" {
 		title = fmt.Sprintf("Episode %d", e.Episode)
@@ -1082,7 +1101,7 @@ func (h *Handler) stalkerEpisodeEntry(r *http.Request, s *stalkerSession, m stal
 	out["time"], out["year"], out["released"] = strconv.Itoa(e.Runtime), year, air
 	out["is_series"], out["is_season"], out["is_episode"], out["series"] = 0, 0, 1, []any{}
 	out["season_number"], out["series_number"], out["episode_number"] = e.Season, e.Episode, e.Episode
-	out["movie_id"], out["season_id"] = strconv.FormatInt(m.id, 10), strconv.FormatInt(stalkerSeasonID(m.series.ID, e.Season), 10)
+	out["movie_id"], out["season_id"] = strconv.FormatInt(m.id, 10), strconv.FormatInt(season, 10)
 	out["cmd"], out["rtsp_url"], out["use_http_tmp_link"], out["has_files"] = "ffmpeg "+u, u, 1, 1
 	return out
 }
@@ -1159,7 +1178,7 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 					continue
 				}
 				seasonID, _ := strconv.ParseInt(r.Form.Get("season_id"), 10, 64)
-				itemID, season, ok := stalkerSeasonOf(seasonID)
+				itemID, season, ok := h.stalkerSeasonOf(r.Context(), seasonID)
 				if !ok || itemID != m.series.ID {
 					stalkerJSON(w, stalkerPage(h.stalkerSeasonEntries(r, s, m, adult), page, stalkerPageSize))
 					return
@@ -1167,7 +1186,7 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 				out := []map[string]any{}
 				for _, e := range h.stalkerEpisodes(r, m.series) {
 					if e.Season == season {
-						out = append(out, h.stalkerEpisodeEntry(r, s, m, e, adult))
+						out = append(out, h.stalkerEpisodeEntry(r, s, m, seasonID, e, adult))
 					}
 				}
 				stalkerJSON(w, stalkerPage(out, page, stalkerPageSize))
@@ -1248,7 +1267,7 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 		case id > movieOffset && id < episodeOffset: // a favourite may name a copy that was merged
 			id = movieOffset + h.mergedFilm(r.Context(), s.u, id-movieOffset)
 		}
-		if itemID, season, ok := stalkerSeasonOf(id); ok { // a season (&series=<episode>): that episode, else its first
+		if itemID, season, ok := h.stalkerSeasonOf(r.Context(), id); ok { // a season (&series=<episode>): that episode, else its first
 			episode, _ := strconv.Atoi(r.Form.Get("series"))
 			for _, m := range movies {
 				if m.series == nil || m.series.ID != itemID {

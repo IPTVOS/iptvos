@@ -998,3 +998,61 @@ func TestPortalAdultCategoriesAskForThePIN(t *testing.T) {
 		t.Errorf("categories seen: %v", seen)
 	}
 }
+
+// Seasons numbered by year: a box lists them, their episodes, and plays them.
+func TestPortalSeasonByYear(t *testing.T) {
+	p := newPlayerPanel(t)
+	box := p.line("mag", "")
+	rt := store.RemoteTitle{Key: "daily", Title: "Harbour Daily"}
+	for _, e := range [][2]int{{1, 1}, {2024, 1}, {2024, 2}, {2025, 7}} {
+		rt.Episodes = append(rt.Episodes, store.RemoteEpisode{Season: e[0], Episode: e[1], URL: fmt.Sprintf("https://files.example.com/s%de%d.mkv", e[0], e[1]), Container: "mkv"})
+	}
+	_, ids := p.library("series", false, []store.RemoteTitle{rt}, box)
+	series := stalkerSeriesOffset + ids["daily"]
+	call := p.portal(box)
+	type entry struct {
+		ID      string `json:"id"`
+		Cmd     string `json:"cmd"`
+		Season  int    `json:"season_number"`
+		Episode int    `json:"episode_number"`
+		Parent  string `json:"season_id"`
+		Series  []int  `json:"series"`
+	}
+	var page struct {
+		Data []entry `json:"data"`
+	}
+	call("type=series&action=get_ordered_list", &page)
+	if len(page.Data) != 1 || fmt.Sprint(page.Data[0].Series) != "[1 2024 2025]" {
+		t.Fatalf("the series: %+v", page.Data)
+	}
+	call(fmt.Sprintf("type=series&action=get_ordered_list&movie_id=%d", series), &page)
+	seasons := append([]entry(nil), page.Data...)
+	if len(seasons) != 3 || seasons[1].Season != 2024 || fmt.Sprint(seasons[1].Series) != "[1 2]" {
+		t.Fatalf("seasons: %+v", seasons)
+	}
+	if want := strconv.FormatInt(stalkerSeasonBase+ids["daily"]*100+1, 10); seasons[0].ID != want {
+		t.Errorf("season 1 has the id %s, boxes know %s", seasons[0].ID, want)
+	}
+	for i, n := range []int{1, 2, 1} {
+		call(fmt.Sprintf("type=series&action=get_ordered_list&movie_id=%d&season_id=%s", series, seasons[i].ID), &page)
+		if len(page.Data) != n || page.Data[0].Season != seasons[i].Season || page.Data[0].Parent != seasons[i].ID {
+			t.Errorf("season %d: %+v", seasons[i].Season, page.Data)
+		}
+	}
+	eps, err := p.st.ItemEpisodes(context.Background(), ids["daily"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range eps {
+		if e.Season != 2024 || e.Episode != 2 {
+			continue
+		}
+		var link struct {
+			Cmd string `json:"cmd"`
+		}
+		call("type=vod&action=create_link&series=2&cmd="+url.QueryEscape(seasons[1].Cmd), &link)
+		if !strings.HasSuffix(link.Cmd, fmt.Sprintf("/%d.mkv", episodeOffset+e.ID)) {
+			t.Errorf("episode 2 of 2024: %q", link.Cmd)
+		}
+	}
+}

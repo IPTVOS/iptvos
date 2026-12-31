@@ -1,6 +1,8 @@
 package xtream
 
 import (
+	"context"
+	"math"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -18,8 +20,8 @@ func TestStalkerSeriesIDs(t *testing.T) {
 		item   int64
 		season int
 	}{{1, 1}, {1, 0}, {12345, 7}, {9_999_999, 99}} {
-		id := stalkerSeasonID(c.item, c.season)
-		item, season, ok := stalkerSeasonOf(id)
+		id := stalkerSeasonID(c.item, c.season, 5)
+		item, season, ok := (&Handler{}).stalkerSeasonOf(context.Background(), id)
 		if !ok || item != c.item || season != c.season {
 			t.Errorf("season id %d: item %d season %d ok %v, want %d/%d", id, item, season, ok, c.item, c.season)
 		}
@@ -27,8 +29,13 @@ func TestStalkerSeriesIDs(t *testing.T) {
 			t.Errorf("season id %d taken for a series", id)
 		}
 	}
-	if _, _, ok := stalkerSeasonOf(stalkerSeriesOffset + 5); ok {
+	if _, _, ok := (&Handler{}).stalkerSeasonOf(context.Background(), stalkerSeriesOffset+5); ok {
 		t.Error("a series id passes as a season")
+	}
+	// a year as season: by its first episode, and never above 32 bits
+	const last = stalkerSeriesOffset - episodeOffset - 1
+	if id := stalkerSeasonID(9_999_999, 2024, last); id != stalkerYearBase+last || id > math.MaxInt32 || isStalkerSeriesID(id) {
+		t.Errorf("season 2024: id %d", id)
 	}
 	if !isStalkerSeriesID(stalkerSeriesOffset+5) || isStalkerSeriesID(episodeOffset+5) || isStalkerSeriesID(movieOffset+5) {
 		t.Error("series id range")
