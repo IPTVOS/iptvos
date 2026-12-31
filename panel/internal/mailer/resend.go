@@ -11,6 +11,7 @@ import (
 	"net/mail"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -39,14 +40,14 @@ func resendBody(cfg Config, msg Message) (map[string]any, error) {
 	}
 	from, err := mail.ParseAddress(sender)
 	if err != nil {
-		return nil, fmt.Errorf("sender address: %w", err)
+		return nil, fail(FailServer, fmt.Errorf("sender address: %w", err))
 	}
 	if msg.FromName != "" {
 		from = &mail.Address{Name: msg.FromName, Address: from.Address}
 	}
 	to, err := mail.ParseAddress(msg.To)
 	if err != nil {
-		return nil, err
+		return nil, fail(FailRecipient, err)
 	}
 	body := map[string]any{"from": from.String(), "to": []string{to.Address}, "subject": msg.Subject, "text": msg.Text}
 	if msg.HTML != "" {
@@ -87,7 +88,7 @@ func resendPost(ctx context.Context, cfg Config, url, idem string, payload any, 
 	if idem != "" {
 		req.Header.Set("Idempotency-Key", idem) // a repeated request within 24 hours is not sent twice
 	}
-	resp, err := resendClient.Do(req)
+	resp, err := post(req)
 	if err != nil {
 		return err
 	}
@@ -116,7 +117,7 @@ func resendPost(ctx context.Context, cfg Config, url, idem string, payload any, 
 	if e.Message == "" {
 		e.Message = string(b)
 	}
-	return fmt.Errorf("Resend: %s (%d)", e.Message, resp.StatusCode)
+	return statusFailure(resp.StatusCode, strings.Contains(e.Message, "`to`"), fmt.Errorf("Resend: %s (%d)", e.Message, resp.StatusCode))
 }
 
 // sendResend sends one message through Resend's HTTP API.

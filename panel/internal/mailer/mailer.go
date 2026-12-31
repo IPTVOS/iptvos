@@ -8,12 +8,14 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"mime"
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -147,7 +149,7 @@ func (msg Message) clean() Message {
 func (m *Mailer) SendID(ctx context.Context, msg Message) (string, error) {
 	msg = msg.clean()
 	if err := m.before(ctx, msg); err != nil {
-		return "", err
+		return "", fail(FailRecipient, err)
 	}
 	cfg := m.Config()
 	var id string
@@ -182,11 +184,11 @@ func SendWith(ctx context.Context, cfg Config, msg Message) error {
 	}
 	from, err := mail.ParseAddress(cfg.From)
 	if err != nil {
-		return fmt.Errorf("sender address: %w", err)
+		return fail(FailServer, fmt.Errorf("sender address: %w", err))
 	}
 	to, err := mail.ParseAddress(msg.To)
 	if err != nil {
-		return err
+		return fail(FailRecipient, err)
 	}
 	if msg.FromName != "" {
 		from = &mail.Address{Name: msg.FromName, Address: from.Address}
@@ -202,34 +204,34 @@ func SendWith(ctx context.Context, cfg Config, msg Message) error {
 		conn, err = dialer.DialContext(ctx, "tcp", addr)
 	}
 	if err != nil {
-		return err
+		return fail(FailServer, err)
 	}
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
 	c, err := smtp.NewClient(conn, cfg.Host)
 	if err != nil {
 		conn.Close()
-		return err
+		return fail(FailServer, err)
 	}
 	defer c.Close()
 
 	if cfg.TLS == "" || cfg.TLS == "starttls" {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return fmt.Errorf("SMTP server %s does not offer STARTTLS (encryption \"none\" is only for local test servers)", cfg.Host)
+			return fail(FailServer, fmt.Errorf("SMTP server %s does not offer STARTTLS (encryption \"none\" is only for local test servers)", cfg.Host))
 		}
 		if err := c.StartTLS(&tls.Config{ServerName: cfg.Host}); err != nil {
-			return err
+			return fail(FailServer, err)
 		}
 	}
 	if cfg.User != "" {
 		if err := c.Auth(smtp.PlainAuth("", cfg.User, cfg.Pass, cfg.Host)); err != nil {
-			return err
+			return fail(FailServer, err)
 		}
 	}
 	if err := c.Mail(from.Address); err != nil {
-		return err
+		return fail(FailServer, err)
 	}
 	if err := c.Rcpt(to.Address); err != nil {
-		return err
+		return rcptFailure(err)
 	}
 	w, err := c.Data()
 	if err != nil {
@@ -239,9 +241,14 @@ func SendWith(ctx context.Context, cfg Config, msg Message) error {
 		return err
 	}
 	if err := w.Close(); err != nil {
-		return err
+		var refused *textproto.Error
+		if errors.As(err, &refused) {
+			return err
+		}
+		return fail(FailUnclear, err)
 	}
-	return c.Quit()
+	_ = c.Quit() // the server has taken the message
+	return nil
 }
 
 func build(from, to *mail.Address, msg Message) []byte {
