@@ -43,6 +43,89 @@ func TestReusedNumber(t *testing.T) {
 		"\n\t\tОгни", "\n\t\tДругой фильм http://one.example/movie/u2/p2/$T5.mkv\n\t\tОгни").Replace(want))
 }
 
+// TestReusedNumberSameLogin: the provider gives a film's or an episode's URL to another one,
+// the login stays. The old title is missing under its own name, the import
+// makes the new film a title of its own, and with new credentials later each
+// follows its own name.
+func TestReusedNumberSameLogin(t *testing.T) {
+	r := newVODRig(t)
+	films, series := "DE | Films $T", "DE | Series $T"
+	load := func() {
+		t.Helper()
+		r.reload()
+		r.importAll(nil, films)
+		r.importAll(map[string]any{"as_series": true}, series)
+		r.reload()
+	}
+	r.list(films+" ; Quiet Valley (2018) ; http://one.example/movie/u/p/$T1.mkv", films+" ; Harbour Lights (2020) ; http://one.example/movie/u/p/$T2.mkv",
+		series+" ; North Pier S01 E01 ; http://one.example/series/u/p/$T3.mkv")
+	load()
+	r.exec(`UPDATE vod_files SET source_name = '' WHERE source_url LIKE '%' || $1 || '2.mkv'`, r.tag) // from before the names were recorded
+	old := r.id(fileOf, r.tag, "1.mkv")
+	r.list(films+" ; Paper Moonrise (2021) ; http://one.example/movie/u/p/$T1.mkv", films+" ; Winter Ferry (2022) ; http://one.example/movie/u/p/$T2.mkv",
+		series+" ; Glass Orchard S01 E01 ; http://one.example/series/u/p/$T3.mkv")
+	r.reload()
+	r.want("their URLs are others'", r.q(rigFiles), `Harbour Lights http://one.example/movie/u/p/$T2.mkv missing
+		North Pier 1x1 http://one.example/series/u/p/$T3.mkv missing
+		Quiet Valley http://one.example/movie/u/p/$T1.mkv missing`)
+	const all = `Glass Orchard 1x1 http://one.example/series/u/p/$T3.mkv
+		Harbour Lights http://one.example/movie/u/p/$T2.mkv missing
+		North Pier 1x1 http://one.example/series/u/p/$T3.mkv missing
+		Paper Moonrise http://one.example/movie/u/p/$T1.mkv
+		Quiet Valley http://one.example/movie/u/p/$T1.mkv missing
+		Winter Ferry http://one.example/movie/u/p/$T2.mkv`
+	load()
+	r.want("the new ones beside them", r.q(rigFiles), all)
+	load()
+	r.want("and again", r.q(rigFiles), all)
+	r.want("the old name", r.q(`SELECT source_name FROM vod_files WHERE id = $2 AND $1 <> ''`, old), "Quiet Valley (2018)")
+	r.list(films+" ; Paper Moonrise (2021) ; http://one.example/movie/u2/p2/$T1.mkv", films+" ; Winter Ferry (2022) ; http://one.example/movie/u2/p2/$T2.mkv",
+		series+" ; Glass Orchard S01 E01 ; http://one.example/series/u2/p2/$T3.mkv")
+	r.reload()
+	r.want("new credentials", r.q(rigFiles), strings.NewReplacer("Glass Orchard 1x1 http://one.example/series/u/p/", "Glass Orchard 1x1 http://one.example/series/u2/p2/",
+		"Paper Moonrise http://one.example/movie/u/p/", "Paper Moonrise http://one.example/movie/u2/p2/", "Winter Ferry http://one.example/movie/u/p/", "Winter Ferry http://one.example/movie/u2/p2/").Replace(all))
+	r.list(films + " ; Quiet Valley (2018) ; http://one.example/movie/u2/p2/$T1.mkv")
+	r.reload()
+	r.want("the old film has its number again", r.q(`SELECT source_url || ' ' || (source_missing_at IS NULL) FROM vod_files WHERE id = $2 AND $1 <> ''`, old), "http://one.example/movie/u2/p2/$T1.mkv true")
+}
+
+// TestRenamedEntries: another tag, year or spelling, a longer name where the
+// other names stayed, and a playlist that renames everything: the titles stay
+// what they are, and no film is imported twice.
+func TestRenamedEntries(t *testing.T) {
+	r := newVODRig(t)
+	films := "DE | Films $T"
+	set := func(names ...string) {
+		t.Helper()
+		var lines []string
+		for i, n := range names {
+			lines = append(lines, fmt.Sprintf("%s ; %s ; http://one.example/movie/u/p/$T%d.mkv", films, n, i))
+		}
+		r.list(lines...)
+		r.reload()
+		r.importAll(nil, films)
+	}
+	state := func(what string, n int) {
+		t.Helper()
+		r.want(what, r.q(`SELECT count(*) || ' titles, ' || count(source_missing_at) || ' missing' FROM vod_files WHERE source_url LIKE '%' || $1 || '%'`), fmt.Sprintf("%d titles, 0 missing", n))
+	}
+	names := []string{"Quiet Valley (2018)", "Harbour Lights", "1917", "Paper Moonrise", "Winter Ferry", "Copper Lane", "Glass Orchard"}
+	set(names...)
+	set("Quiet Valley 4K (2019)", "4K-DE - Harbour Lights", "1917 (2019)", "Paper Moonrise (DE)", "TR ▎ Winter Ferry", "Copper Lane: The Long Way Home", "Glass Orchard")
+	state("other tags", 7)
+	r.want("the names are known", r.q(`SELECT source_name FROM vod_files WHERE source_url LIKE '%' || $1 || '5.mkv'`), "Copper Lane: The Long Way Home")
+	for i := range 8 {
+		names = append(names, fmt.Sprintf("Film Number %c", 'A'+i))
+	}
+	set(names...)
+	state("more films", 15)
+	for i := range names {
+		names[i] = fmt.Sprintf("Другое название %c", 'А'+i)
+	}
+	set(names...)
+	state("all renamed", 15)
+}
+
 // TestReusedNumberUnknownName: a title whose playlist name was never recorded
 // (added before 2.0.4) does not take the film another title already is.
 func TestReusedNumberUnknownName(t *testing.T) {
@@ -233,6 +316,14 @@ func TestLinkByHand(t *testing.T) {
 	if links != 1 {
 		t.Fatal("the title does not say that its link is not the playlist's")
 	}
+	// the playlist gives the edited film's number to another one: that film is imported
+	r.list(films + " ; Paper Moonrise (2021) ; http://one.example/movie/u2/p2/$T1.mkv")
+	r.reload()
+	r.importAll(nil, films)
+	r.want("another film under its old link", r.q(`SELECT i.title FROM vod_files f JOIN vod_items i ON i.id = f.item_id WHERE f.source_url LIKE '%/u2/%' || $1 || '1.mkv'`), "Paper Moonrise")
+	r.exec(`DELETE FROM vod_items WHERE title = 'Paper Moonrise' AND id IN (SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '%')`, r.tag)
+	set("u2/p2")
+	r.reload()
 	for _, id := range []int64{film, other, ep} {
 		r.call(r.editTitleSource, "PATCH", "", id, map[string]any{"playlist_link": true}, 204)
 	}

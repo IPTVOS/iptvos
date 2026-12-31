@@ -111,24 +111,62 @@ func (s *Store) StreamMoveBlocks(ctx context.Context) (inBouquet, backups map[in
 	return inBouquet, backups, rows.Err()
 }
 
-// LibraryMovieURLs maps the URLs of remote movie files to their title: a VOD
+// FilmLinks are the URLs of the library's films.
+type FilmLinks map[string][]filmLink
+
+type filmLink struct {
+	item int64
+	// set for a link the title may no longer have: the playlist gave its URL to
+	// another film (SyncProviderFiles), or it was edited by hand
+	was *providerFile
+}
+
+// Film is the title that has a playlist entry's URL as this film (the oldest
+// one). A film whose URL is another one's by now does not count.
+func (l FilmLinks) Film(e *ImportEntry) (int64, bool) {
+	var item int64
+	for _, f := range l[e.URL] {
+		if f.was != nil && f.was.name != e.Name && f.was.likeness(e, f.was.name) != sameTitle {
+			continue
+		}
+		if item == 0 || f.item < item {
+			item = f.item
+		}
+	}
+	return item, item > 0
+}
+
+// LibraryFilms are the URLs of remote movie files with their titles: a VOD
 // stream whose film is in the library already joins that title instead of
 // becoming a second one.
-func (s *Store) LibraryMovieURLs(ctx context.Context) (map[string]int64, error) {
-	rows, err := s.pool.Query(ctx, `SELECT u, min(f.item_id) FROM vod_files f JOIN vod_items i ON i.id = f.item_id, unnest(ARRAY[f.source_url, f.playlist_url]) u
-		WHERE u <> '' AND i.kind = 'movie' GROUP BY u`)
+func (s *Store) LibraryFilms(ctx context.Context) (FilmLinks, error) {
+	return libraryFilms(ctx, s.pool)
+}
+
+func libraryFilms(ctx context.Context, db interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}) (FilmLinks, error) {
+	rows, err := db.Query(ctx, `SELECT u, item_id, CASE WHEN was THEN source_name ELSE '' END, CASE WHEN was THEN title ELSE '' END,
+			CASE WHEN was THEN original_title ELSE '' END, CASE WHEN was THEN COALESCE(year, 0) ELSE 0 END
+		FROM (SELECT u, f.item_id, f.source_name, i.title, i.original_title, i.year, f.source_name <> '' AND (f.source_missing_at IS NOT NULL OR u <> f.source_url) AS was
+			FROM vod_files f JOIN vod_items i ON i.id = f.item_id, unnest(ARRAY[f.source_url, f.playlist_url]) u
+			WHERE u <> '' AND i.kind = 'movie') x`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]int64{}
+	out := FilmLinks{}
 	for rows.Next() {
 		var u string
-		var id int64
-		if err := rows.Scan(&u, &id); err != nil {
+		var l filmLink
+		var was providerFile
+		if err := rows.Scan(&u, &l.item, &was.name, &was.title, &was.original, &was.year); err != nil {
 			return nil, err
 		}
-		out[u] = id
+		if was.name != "" {
+			l.was = &was
+		}
+		out[u] = append(out[u], l)
 	}
 	return out, rows.Err()
 }
