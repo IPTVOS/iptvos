@@ -208,7 +208,7 @@ function Wizard({ d, code, onCode }: { d: MoveAnswer; code: string | null; onCod
       </Step>
 
       <Step n={5} title={t('admin.mv_s5')} description={t('admin.mv_s5_desc')} icon={<Globe />} state={stateOf(5, step)}>
-        <DnsText d={d} addr={newAddr} />
+        <DnsText d={d} addr={newAddr} known={!!m || validAddress(addr)} />
       </Step>
 
       <Step n={6} title={t('admin.mv_s6')} description={t('admin.mv_s6_desc')} icon={<Trash2 />} state={stateOf(6, step)}>
@@ -253,7 +253,8 @@ function ByHand({ d }: { d: MoveAnswer }) {
   );
 }
 
-function DnsText({ d, addr }: { d: MoveAnswer; addr: string }) {
+/** known: false while the address shown is only the example of the empty field */
+function DnsText({ d, addr, known = true }: { d: MoveAnswer; addr: string; known?: boolean }) {
   const { t } = useI18n();
   let host = '';
   try { host = d.panel_url ? new URL(d.panel_url).hostname : ''; } catch { host = ''; }
@@ -261,18 +262,18 @@ function DnsText({ d, addr }: { d: MoveAnswer; addr: string }) {
     <>
       <p className="max-w-3xl text-sm text-text-2">{t('admin.mv_dns_text', { ip: addr })}</p>
       {host && <p className="max-w-3xl text-sm text-text-2">{t('admin.mv_dns_panel', { host })}</p>}
-      <ManagedRecords d={d} addr={addr} />
+      <ManagedRecords d={d} addr={addr} known={known} />
       <p className="max-w-3xl text-sm text-text-2">{t('admin.mv_dns_play')} <Link to="/settings#streaming" className="font-medium text-primary hover:underline">{t('admin.mv_dns_play_link')}</Link></p>
     </>
   );
 }
 
 /** The records the panel manages itself: which still name the old server, and where they are changed. */
-function ManagedRecords({ d, addr }: { d: MoveAnswer; addr: string }) {
+function ManagedRecords({ d, addr, known }: { d: MoveAnswer; addr: string; known: boolean }) {
   const { t } = useI18n();
   const records = d.dns_records ?? [];
   // a record holds an address: a host name entered for the new server says nothing about it
-  const isIP = /^[\d.]+$|:/.test(addr);
+  const isIP = known && /^[\d.]+$|:/.test(addr);
   if (records.length === 0) return null;
   const cols: Column<MoveRecordDNS>[] = [
     { key: 'host', header: t('admin.mv_rec_host'), cell: (r) => <span className="font-medium break-all">{r.host}</span> },
