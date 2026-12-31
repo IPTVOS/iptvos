@@ -287,12 +287,13 @@ func (h *Handler) createPlayout(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(in.BouquetIDs) > 0 {
 		if err := h.st.SetStreamBouquets(r.Context(), s.ID, in.BouquetIDs); err != nil {
+			_ = h.st.DeleteStream(context.WithoutCancel(r.Context()), s.ID)
 			h.fail(w, r, err)
 			return
 		}
 	}
 	if err := h.st.SavePlayout(r.Context(), s.ID, items, true); err != nil {
-		_ = h.st.DeleteStream(r.Context(), s.ID)
+		_ = h.st.DeleteStream(context.WithoutCancel(r.Context()), s.ID)
 		h.fail(w, r, err)
 		return
 	}

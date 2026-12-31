@@ -148,6 +148,23 @@ func TestPlayoutChannelNames(t *testing.T) {
 	}
 }
 
+// TestPlayoutChannelBouquetGone: a bouquet deleted while the page was open
+// refuses the channel, and none is left behind.
+func TestPlayoutChannelBouquetGone(t *testing.T) {
+	ctx, st := epgTestStore(t)
+	h := testHandler(t)
+	h.st, h.play = st, playout.New(st, nil, nil)
+	w := httptest.NewRecorder()
+	h.createPlayout(w, httptest.NewRequest("POST", "/api/admin/playout", strings.NewReader(`{"name":"Bouquet Gone","bouquet_ids":[2000000000],"items":[]}`)))
+	tag, err := st.Pool().Exec(ctx, `DELETE FROM streams WHERE name = 'Bouquet Gone'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Code/100 != 4 || tag.RowsAffected() != 0 {
+		t.Fatalf("%d %s, %d channels left", w.Code, w.Body, tag.RowsAffected())
+	}
+}
+
 // TestEPGSourcePriority: IPTV OS EPG comes after the operator's own sources
 // unless a priority is given.
 func TestEPGSourcePriority(t *testing.T) {
