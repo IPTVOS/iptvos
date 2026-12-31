@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, Download, KeyRound, MoreHorizontal, Pencil, Plus, RotateCw, Rows3, Rows4, SearchX, ServerCog, Settings2, Trash2,
 } from 'lucide-react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
@@ -14,6 +14,7 @@ import { USAGE, linkSpeed } from '../lib/viz';
 import {
   moveId, resourceBars, serverFilter, serverMatches, serverTotals, type LoadPoint, type ServerFilter,
 } from '../lib/serverPage';
+import { useProblems } from './EngineDashboard';
 import { ENGINE_KEY, useEngineOverview, type EngineServer } from './EngineSettings';
 import { LbInstallModal } from './LbInstallModal';
 import { IPCell, RESTART_PROTOCOL } from './ServerParts';
@@ -139,6 +140,9 @@ function useServerOrder() {
 function Summary({ list }: { list: EngineServer[] | undefined }) {
   const { t } = useI18n();
   const x = serverTotals(list ?? []);
+  // a server problem of the dashboard that no row of the list shows: never "all servers fine"
+  const { problems, known } = useProblems();
+  const other = problems.filter((p) => p.link.startsWith('/servers')).length;
   const loading = !list;
   return (
     <div className="grid grid-cols-2 items-stretch gap-4 lg:grid-cols-4">
@@ -148,7 +152,8 @@ function Summary({ list }: { list: EngineServer[] | undefined }) {
       <StatCard wrap loading={loading} label={t('admin.srv2_sum_sending')} value={fmtBps(x.sending)}
         sub={x.capacity > 0 ? t('admin.srv2_sum_capacity', { pct: Math.round((100 * x.sending) / x.capacity), cap: linkSpeed(x.capacity / 1e6) }) : t('admin.srv2_sum_no_capacity')} />
       <StatCard wrap loading={loading} label={t('admin.srv2_sum_attention')} value={x.attention}
-        sub={x.attention ? t('admin.srv2_sum_attention_sub', { pct: USAGE.warn }) : t('admin.srv2_sum_attention_none')} />
+        sub={x.attention ? t('admin.srv2_sum_attention_sub', { pct: USAGE.warn })
+          : other ? <Link to="/" className="text-primary hover:underline">{t('admin.srv2_sum_attention_dash', { n: other })}</Link> : known ? t('admin.srv2_sum_attention_none') : undefined} />
     </div>
   );
 }

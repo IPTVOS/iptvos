@@ -125,7 +125,7 @@ test('attention: thresholds, slow ping, an old agent, a drain; nothing for an of
 test('filters, host, search', () => {
   const list = [srv(), srv({ id: 2, connected: false }), srv({ id: 3, enrolled: false }), srv({ id: 4, behind: true })];
   assert.deepEqual(list.filter((s) => serverFilter(s, 'online')).map((s) => s.id), [1, 4]);
-  assert.deepEqual(list.filter((s) => serverFilter(s, 'attention')).map((s) => s.id), [4]);
+  assert.deepEqual(list.filter((s) => serverFilter(s, 'attention')).map((s) => s.id), [2, 4]);
   assert.deepEqual(list.filter((s) => serverFilter(s, 'offline')).map((s) => s.id), [2, 3]);
   assert.equal(list.filter((s) => serverFilter(s, 'all')).length, 4);
   assert.equal(serverHost(srv()), 'lb1.example.com');
@@ -150,7 +150,7 @@ test('moving a row with its menu', () => {
 
 test('the summary totals', () => {
   const t = serverTotals([srv(), srv({ id: 2, viewers: 5, nic_mbps: 0, host: host({ cpu_pct: 96 }) }), srv({ id: 3, connected: false }), srv({ id: 4, enrolled: false })]);
-  assert.deepEqual(t, { total: 4, online: 2, viewers: 15, sending: 1600e6, capacity: 10_000e6, attention: 1 });
+  assert.deepEqual(t, { total: 4, online: 2, viewers: 15, sending: 1600e6, capacity: 10_000e6, attention: 2 });
 });
 
 // ---- #183: a server's errors; #182: its certificate --------------------------------------------------------
@@ -175,11 +175,14 @@ test('needs a look: its load, its version or an error, also while it is away', (
   assert.ok(needsLook(srv({ issues: [{ kind: 'disk_full', level: 'critical' }] })));
   const away = srv({ id: 2, connected: false, issues: [{ kind: 'away', level: 'critical' }] });
   const awayAndOld = srv({ id: 3, connected: false, issues: [{ kind: 'away', level: 'critical' }, { kind: 'update_failed', level: 'warning' }] });
-  assert.ok(!needsLook(away));
+  assert.ok(needsLook(away)); // the dashboard names it as a problem
+  assert.ok(needsLook(srv({ role: 'main', enrolled: false }))); // so is Main without its agent
+  assert.ok(!needsLook(srv({ enrolled: false }))); // a server just added waits for its installation
+  assert.ok(!needsLook(srv({ status: 'cancelled', connected: false })));
   assert.ok(needsLook(awayAndOld));
   const list = [srv(), away, awayAndOld];
-  assert.deepEqual(list.filter((s) => serverFilter(s, 'attention')).map((s) => s.id), [3]);
-  assert.equal(serverTotals(list).attention, 1);
+  assert.deepEqual(list.filter((s) => serverFilter(s, 'attention')).map((s) => s.id), [2, 3]);
+  assert.equal(serverTotals(list).attention, 2);
 });
 
 test('the days a certificate has left', () => {

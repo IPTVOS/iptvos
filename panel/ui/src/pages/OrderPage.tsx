@@ -34,7 +34,7 @@ function SaveBar({ dirty, busy, onUndo, onSave, extra }: { dirty: boolean; busy:
 export function OrderPage() {
   const { t } = useI18n();
   const [tab, setTabState] = useState<Tab>(() => (['bouquets', 'categories', 'channels'].includes(location.hash.slice(1)) ? location.hash.slice(1) as Tab : 'bouquets'));
-  const setTab = (v: Tab) => { setTabState(v); history.replaceState(null, '', `#${v}`); };
+  const setTab = (v: Tab) => { setTabState(v); history.replaceState(history.state, '', `#${v}`); };
   return (
     <div className="pb-24">
       <PageHeader title={t('admin.nav_order')} description={t('admin.ord_sub')} />
