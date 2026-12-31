@@ -61,7 +61,7 @@ func TestSelfPasswordRule(t *testing.T) {
 		{"with/slash", http.StatusBadRequest},
 	} {
 		w := httptest.NewRecorder()
-		h.selfPassword(w, httptest.NewRequest(http.MethodPost, "/api/account/lines/1/password", strings.NewReader(`{"password":"`+c.pw+`"}`)), nil, u)
+		h.selfPassword(w, httptest.NewRequest(http.MethodPost, "/api/account/lines/1/password", strings.NewReader(`{"password":"`+c.pw+`"}`)), &session{}, u)
 		if w.Code != c.want || (c.want != http.StatusOK && errorCode(t, w) != "error.password_length") {
 			t.Errorf("%q: %d %s", c.pw, w.Code, w.Body.String())
 		}

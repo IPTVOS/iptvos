@@ -68,10 +68,6 @@ func (h *Handler) selfPassword(w http.ResponseWriter, r *http.Request, s *sessio
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.password_length")
 		return
 	}
-	if len(pw) > 72 { // what bcrypt takes
-		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.password_bytes")
-		return
-	}
 	if !h.selfLimit(w, r, "pw", u, 5) {
 		return
 	}
