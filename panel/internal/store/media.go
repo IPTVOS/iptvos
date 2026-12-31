@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -381,6 +383,9 @@ type EPGParts struct {
 	// names (EPGSource.Zone), and that it is not all of it.
 	Zone, UnknownZone string
 	Partial           bool
+	// Keep tells which channels of the guide before stay, with their
+	// programmes, when nothing of them was handed over (nil: none).
+	Keep func(channelID string) bool
 }
 
 // EPGKeepPast: how far back listings are kept (catch-up reaches 7 days back).
@@ -552,6 +557,13 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 	if tx == nil || nc == 0 { // nothing came: the guide before stays
 		return 0, 0, nil
 	}
+	if parts.Keep != nil {
+		c, p, err := s.keepEPG(ctx, tx, sourceID, parts.Keep)
+		if err != nil {
+			return 0, 0, err
+		}
+		nc, np = nc+c, np+p
+	}
 	if err := missingEPGIDs(ctx, tx, sourceID, !parts.Partial); err != nil {
 		return 0, 0, err
 	}
@@ -575,6 +587,45 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 	}
 	tx = nil
 	return nc, np, nil
+}
+
+// keepEPG copies the channels of the guide before that keep names and the new
+// one (tx) does not have. Outside of tx the guide before is still there.
+func (s *Store) keepEPG(ctx context.Context, tx pgx.Tx, sourceID int, keep func(string) bool) (int, int, error) {
+	rows, err := tx.Query(ctx, `SELECT channel_id FROM epg_channels_before b
+		WHERE NOT EXISTS (SELECT 1 FROM epg_channels c WHERE c.source_id = $1 AND c.channel_id = b.channel_id)`, sourceID)
+	if err != nil {
+		return 0, 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, 0, err
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return !keep(id) })
+	if len(ids) == 0 {
+		return 0, 0, nil
+	}
+	n := [2]int{}
+	for i, t := range []struct{ table, cols, where string }{
+		{"epg_channels", "source_id, channel_id, name, icon", ""},
+		{"epg_programmes", "source_id, channel_id, start, stop, title, sub_title, description, category", " AND stop > now() - make_interval(secs => $3)"},
+	} {
+		args := []any{sourceID, ids}
+		if t.where != "" {
+			args = append(args, EPGKeepPast.Seconds())
+		}
+		old, err := s.pool.Query(ctx, `SELECT `+t.cols+` FROM `+t.table+` WHERE source_id = $1 AND channel_id = ANY($2)`+t.where, args...)
+		if err != nil {
+			return 0, 0, err
+		}
+		c, err := tx.CopyFrom(ctx, pgx.Identifier{t.table}, strings.Split(t.cols, ", "), old)
+		old.Close()
+		if err != nil {
+			return 0, 0, err
+		}
+		n[i] = int(c)
+	}
+	return n[0], n[1], nil
 }
 
 // missingEPGIDs keeps the ids a source had and has no more, until they are

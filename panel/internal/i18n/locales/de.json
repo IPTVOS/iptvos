@@ -1157,7 +1157,7 @@
   "log.guide_failed": "Der Guide für einen Player konnte nicht erstellt werden: {error}",
   "log.epg_import_interrupted": "EPG-Import von {source} wurde abgebrochen, als das Panel stoppte; er wird innerhalb einer Stunde erneut versucht",
   "log.epg_iptvos_unavailable": "IPTV OS EPG hat nicht geantwortet: {error}",
-  "log.epg_pack_partial": "EPG {source} wurde ohne {countries} importiert: ihre Guides konnten nicht geladen werden",
+  "log.epg_pack_partial": "EPG {source}: {countries} konnten nicht gelesen werden, ihre bisherigen Guides bleiben",
   "log.logo_fetch_failed": "Logo {path} konnte nicht heruntergeladen werden: {error}",
   "log.logo_index_failed": "Index der Logo-Bibliothek konnte nicht geladen werden: {error}",
   "log.logo_index_synced": "Logo-Bibliothek: {count} Logos indiziert",

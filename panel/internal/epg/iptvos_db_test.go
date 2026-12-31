@@ -217,3 +217,105 @@ func hasSource(list []store.EPGSource, id int) bool {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// TestPackKeepsTheCountryBefore: what holds for a single guide holds for each
+// country of a pack: one that cannot be read, is damaged and reaches less far
+// or has run out leaves its channels and programmes of the import before, and
+// its ids are not counted as missing; the others are replaced. Runs against
+// IPTVOS_TEST_DATABASE_URL.
+func TestPackKeepsTheCountryBefore(t *testing.T) {
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	defer func(d time.Duration) { packRetryAfter = d }(packRetryAfter)
+	packRetryAfter = time.Millisecond
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: url, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(pool)
+	clean := func() { _, _ = pool.Exec(ctx, `DELETE FROM epg_sources WHERE name = 'Pack test'`) }
+	clean()
+	defer clean()
+	now := time.Now().UTC().Truncate(time.Hour)
+	guide := func(cc, title string, channels, from, hours int) string {
+		var x strings.Builder
+		x.WriteString(`<tv>`)
+		for i := range channels {
+			fmt.Fprintf(&x, `<channel id="pack%d.%s"><display-name>Pack %d</display-name></channel>`, i, cc, i)
+		}
+		for i := range channels {
+			for h := from; h < from+hours; h++ {
+				fmt.Fprintf(&x, `<programme channel="pack%d.%s" start="%s" stop="%s"><title>%s</title></programme>`, i, cc,
+					now.Add(time.Duration(h)*time.Hour).Format("20060102150405"), now.Add(time.Duration(h+1)*time.Hour).Format("20060102150405"), title)
+			}
+		}
+		return x.String() + `</tv>`
+	}
+	key := []byte(strings.Repeat("w", 40))
+	worker := &fakeWorker{key: key, files: map[string]string{"index.json": `{"countries":{"xa":{"channels":10},"xb":{"channels":5},"xc":{"channels":1}}}`}}
+	srv := httptest.NewServer(worker)
+	defer srv.Close()
+	b, _ := i18n.Load("en")
+	s := New(st, i18n.NewLogger(b, "en", slog.Default()))
+	s.client = srv.Client()
+	s.SetIPTVOS(IPTVOS{Active: func() bool { return true }, AllowHTTP: true, Resolve: func(context.Context) (*Access, error) {
+		exp := time.Now().Add(6 * time.Hour).Unix()
+		return &Access{Base: srv.URL + "/p/l-test", Exp: exp, Sig: workerSig(key, "l-test", exp), ExpiresAt: time.Unix(exp, 0)}, nil
+	}})
+	src, err := st.CreateEPGSource(ctx, store.EPGSourceInput{Name: ptr("Pack test"), URL: ptr(Scheme + AllCountries)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(when, want string, files ...string) { // xa, xb, xc; "" = not there
+		t.Helper()
+		for i, cc := range []string{"xa", "xb", "xc"} {
+			if delete(worker.files, cc+".xml.gz"); files[i] != "" {
+				worker.files[cc+".xml.gz"] = files[i]
+			}
+		}
+		if _, _, err := s.Import(ctx, src); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT string_agg(cc || ' ' || title || ' ' || n, ', ' ORDER BY cc, title) FROM (SELECT right(c.channel_id, 2) AS cc,
+			COALESCE(title, 'none') AS title, count(*) AS n FROM epg_channels c LEFT JOIN epg_programmes p USING (source_id, channel_id) WHERE source_id = $1 GROUP BY 1, 2) x`, src.ID).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: %s\nwant %s", when, got, want)
+		}
+		x, err := st.EPGSourceByID(ctx, src.ID)
+		if err != nil || x.LastError != "" {
+			t.Errorf("%s: the source says %q, %v", when, x.LastError, err)
+		}
+		var channels, programmes int
+		if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM epg_channels WHERE source_id = $1), (SELECT count(*) FROM epg_programmes WHERE source_id = $1)`, src.ID).Scan(&channels, &programmes); err != nil ||
+			x.ChannelCount != channels || x.ProgrammeCount != programmes {
+			t.Errorf("%s: the source says %d channels, %d programmes, it has %d, %d", when, x.ChannelCount, x.ProgrammeCount, channels, programmes)
+		}
+	}
+	a, c := guide("xa", "new", 10, 0, 60), guide("xc", "new", 1, 0, 60)
+	read("at first", "xa old 600, xb old 300, xc old 60", guide("xa", "old", 10, 0, 60), guide("xb", "old", 5, 0, 60), guide("xc", "old", 1, 0, 60))
+	read("one cut off", "xa old 600, xb new 300, xc new 60", a[:strings.Index(a, `<programme channel="pack2.xa"`)], guide("xb", "new", 5, 0, 60), c)
+	read("one without its end", "xa new 600, xb new 300, xc new 60", strings.TrimSuffix(a, "</tv>"), guide("xb", "new", 5, 0, 60), c)
+	read("one run out", "xa new 600, xb new 300, xc more 60", a, guide("xb", "gone", 5, -80, 60), guide("xc", "more", 1, 0, 60))
+	read("one empty", "xa new 600, xb new 300, xc more 60", a, "<tv></tv>", guide("xc", "more", 1, 0, 60))
+	for range 4 { // and a channel that is no more in a country that was read
+		read("one away", "xa new 540, xb new 300, xc new 60", guide("xa", "new", 9, 0, 60), "", c)
+		if _, err := pool.Exec(ctx, `UPDATE epg_ids_missing SET since = since - interval '4 days' WHERE source_id = $1`, src.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids, err := st.AllEPGIDs(ctx)
+	if err != nil || !ids["pack0.xb"] || !ids["pack9.xa"] {
+		t.Errorf("ids given up: %v %v, %v", !ids["pack0.xb"], !ids["pack9.xa"], err)
+	}
+	read("all again", "xa new 600, xb new 300, xc new 60", a, guide("xb", "new", 5, 0, 60), c)
+}

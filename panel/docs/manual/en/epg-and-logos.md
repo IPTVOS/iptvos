@@ -155,7 +155,8 @@ Germany" is added with priority 200 and a refresh every 12 hours. Under
 source: **Whole world** is every country, a region such as **Europe** only its
 own. A country IPTV OS EPG gets later comes into its pack by itself. A pack is
 large: take a region rather than the whole world when your channels are from
-one. The switch next to the search sorts the countries: **Most channels**,
+one. If a country cannot be read, or its file is damaged, its guide from before
+stays while the others are updated. The switch next to the search sorts the countries: **Most channels**,
 **A–Z** or **By region**.
 
 The panel fetches the files with an address IPTV OS signs for this panel only;

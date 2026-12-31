@@ -1157,7 +1157,7 @@
   "log.guide_failed": "Le guide pour un lecteur n’a pas pu être créé : {error}",
   "log.epg_import_interrupted": "L'import EPG de {source} a été interrompu à l'arrêt du panneau ; il sera relancé dans l'heure",
   "log.epg_iptvos_unavailable": "IPTV OS EPG n'a pas répondu : {error}",
-  "log.epg_pack_partial": "EPG {source} a été importé sans {countries} : leurs guides n'ont pas pu être téléchargés",
+  "log.epg_pack_partial": "EPG {source} : {countries} n'ont pas pu être lus, leurs guides précédents restent",
   "log.logo_fetch_failed": "Le logo {path} n'a pas pu être téléchargé : {error}",
   "log.logo_index_failed": "L'index de la bibliothèque de logos n'a pas pu être chargé : {error}",
   "log.logo_index_synced": "Bibliothèque de logos : {count} logos indexés",

@@ -1157,7 +1157,7 @@
   "log.guide_failed": "Bir oynatıcı için yayın akışı hazırlanamadı: {error}",
   "log.epg_import_interrupted": "{source} EPG içe aktarımı panel durunca yarıda kesildi; bir saat içinde yeniden denenir",
   "log.epg_iptvos_unavailable": "IPTV OS EPG yanıt vermedi: {error}",
-  "log.epg_pack_partial": "EPG {source}, {countries} olmadan içe aktarıldı: rehberleri indirilemedi",
+  "log.epg_pack_partial": "EPG {source}: {countries} okunamadı, önceki rehberleri kalıyor",
   "log.logo_fetch_failed": "{path} logosu indirilemedi: {error}",
   "log.logo_index_failed": "Logo kütüphanesi dizini yüklenemedi: {error}",
   "log.logo_index_synced": "Logo kütüphanesi: {count} logo dizine eklendi",

@@ -1157,7 +1157,7 @@
   "log.guide_failed": "No se pudo crear la guía para un reproductor: {error}",
   "log.epg_import_interrupted": "La importación EPG de {source} se interrumpió al detenerse el panel; se reintentará en menos de una hora",
   "log.epg_iptvos_unavailable": "IPTV OS EPG no respondió: {error}",
-  "log.epg_pack_partial": "EPG {source} se importó sin {countries}: no se pudieron descargar sus guías",
+  "log.epg_pack_partial": "EPG {source}: no se pudieron leer {countries}, sus guías anteriores se conservan",
   "log.logo_fetch_failed": "No se pudo descargar el logo {path}: {error}",
   "log.logo_index_failed": "No se pudo cargar el índice de la biblioteca de logos: {error}",
   "log.logo_index_synced": "Biblioteca de logos: {count} logos indexados",

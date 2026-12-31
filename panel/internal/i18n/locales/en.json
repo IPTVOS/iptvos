@@ -1157,7 +1157,7 @@
   "log.guide_failed": "The guide for a player could not be made: {error}",
   "log.epg_import_interrupted": "EPG import of {source} was cut off when the panel stopped; it is tried again within the hour",
   "log.epg_iptvos_unavailable": "IPTV OS EPG did not answer: {error}",
-  "log.epg_pack_partial": "EPG {source} was imported without {countries}: their guides could not be downloaded",
+  "log.epg_pack_partial": "EPG {source}: {countries} could not be read, their guides from before stay",
   "log.logo_fetch_failed": "Logo {path} could not be downloaded: {error}",
   "log.logo_index_failed": "Logo library index could not be loaded: {error}",
   "log.logo_index_synced": "Logo library: {count} logos indexed",

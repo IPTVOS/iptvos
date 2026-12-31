@@ -165,7 +165,9 @@ angelegt. Unter **Pakete** legt **Hinzufügen** neben einem Paket die Guides
 mehrerer Länder in eine Quelle: **Ganze Welt** ist jedes Land, eine Region wie
 **Europa** nur ihre eigenen. Ein Land, das IPTV OS EPG später bekommt, gehört
 von selbst zu seinem Paket. Ein Paket ist groß: Nimm eine Region statt der
-ganzen Welt, wenn deine Kanäle aus einer stammen. Der Schalter neben der Suche
+ganzen Welt, wenn deine Kanäle aus einer stammen. Kann ein Land nicht gelesen
+werden oder ist seine Datei beschädigt, bleibt sein bisheriger Guide, während die
+anderen aktualisiert werden. Der Schalter neben der Suche
 sortiert die Länder: **Meiste Sender**, **A–Z** oder **Nach Region**.
 
 Das Panel holt die Dateien mit einer Adresse, die IPTV OS nur für dieses Panel
