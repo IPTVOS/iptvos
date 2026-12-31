@@ -659,9 +659,18 @@ e-mails a minute.
 
 A newsletter pauses by itself after five e-mail errors in a row, or when not one
 of its first e-mails goes out. While it is sending you can **Pause** and
-**Resume** it; **Resume** also tries those again that failed. The report shows **Sent**,
-**Not sent**, **Opened**,
-**Clicked** and **Unsubscribed**. **Use as a new one** copies it into a new
+**Resume** it. A recipient whose e-mail failed is tried once more, after all
+others: ten minutes later, or at once with **Resume**. Attempts made while the
+mail server was down do not count. Two kinds are not tried again:
+
+- **Address refused**: the mail server says that the address takes no mail.
+  This does not pause the newsletter.
+- **Unclear**: the e-mail went out, but the mail server's answer was lost. It
+  may have arrived.
+
+The report shows **Sent**, **Not sent**, **Opened**, **Clicked** and
+**Unsubscribed**. **Not sent to** lists the newest 200 recipients who did not
+(or not surely) get it, with the reason. **Use as a new one** copies it into a new
 draft.
 
 ---

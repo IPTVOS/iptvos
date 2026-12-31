@@ -2,12 +2,14 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -89,6 +91,180 @@ func TestNewsletterMailServerDown(t *testing.T) {
 	_ = h.st.StartNewsletter(ctx, n.ID, "")
 	if got := round(); got.State != "sent" || got.Sent != 2 || got.Failed != 0 {
 		t.Errorf("after going on: %s, %d sent, %d failed", got.State, got.Sent, got.Failed)
+	}
+}
+
+// newsShop is a panel whose mail server answers by address: answer returns the
+// HTTP status (0: the connection ends without an answer) and body.
+type newsShop struct {
+	*Handler
+	t     *testing.T
+	id    int64
+	mu    sync.Mutex
+	calls map[string]int
+}
+
+const newsTaken = `{"success":true,"data":{"emails":[{"email":"1","status":"sent"}]}}`
+const newsRefused = `{"success":false,"error":{"message":"invalid","errors":[{"field":"to","message":"no such address"}]}}`
+
+func newNewsShop(t *testing.T, addresses []string, answer func(to string, call int) (int, string)) *newsShop {
+	t.Helper()
+	s := &newsShop{Handler: newsHandler(t), t: t, calls: map[string]int{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ To string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		to, _, _ := strings.Cut(in.To, "@")
+		s.mu.Lock()
+		s.calls[to]++
+		status, body := answer(to, s.calls[to])
+		s.mu.Unlock()
+		if status == 0 {
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	s.mail = mailer.New(mailer.Config{Provider: "plunk", Host: srv.URL, APIKey: "k", From: "Shop <shop@example.test>"})
+	ctx, pool := context.Background(), s.st.Pool()
+	clean := func() { _, _ = pool.Exec(ctx, `DELETE FROM customers WHERE email LIKE '%@news.example.test'`) }
+	clean()
+	t.Cleanup(clean)
+	for i, a := range addresses {
+		if _, err := pool.Exec(ctx, `INSERT INTO customers (email, name, password_hash, lang, email_verified, news_ok, last_login_at) VALUES ($1, '', 'x', 'es', true, true, now() - $2 * interval '1 minute')`, a+"@news.example.test", i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := s.st.SaveNewsletter(ctx, 0, store.NewsletterInput{Subject: "New", Body: "Hello", Lang: "es", Format: "text", Audience: "all"}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.id = n.ID
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM newsletters WHERE id = $1`, n.ID) })
+	return s
+}
+
+// resume presses Send or Resume and works until nothing is left to do now.
+func (s *newsShop) resume() *store.Newsletter {
+	s.t.Helper()
+	ctx := context.Background()
+	if err := s.st.StartNewsletter(ctx, s.id, "https://panel.example.test"); err != nil {
+		s.t.Fatal(err)
+	}
+	return s.work()
+}
+
+func (s *newsShop) work() *store.Newsletter {
+	s.t.Helper()
+	ctx := context.Background()
+	for range 3 {
+		s.sendNewsletters(ctx)
+	}
+	n, err := s.st.NewsletterByID(ctx, s.id)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return n
+}
+
+// TestNewsletterFailedOnesLast: addresses that fail at the front hold nobody
+// up, and are tried once more at most.
+func TestNewsletterFailedOnesLast(t *testing.T) {
+	s := newNewsShop(t, []string{"bad1", "bad2", "bad3", "bad4", "bad5", "good1", "good2"}, func(to string, _ int) (int, string) {
+		if strings.HasPrefix(to, "bad") {
+			return 500, `{}`
+		}
+		return 200, newsTaken
+	})
+	if n := s.resume(); n.State != "paused" || n.Failed != 5 {
+		t.Fatalf("five errors in a row: %s, %d failed", n.State, n.Failed)
+	}
+	n := s.resume()
+	if n.Sent != 2 || s.calls["good1"] != 1 || s.calls["good2"] != 1 {
+		t.Errorf("after going on: %d sent", n.Sent)
+	}
+	for range 3 {
+		if n.State == "paused" {
+			n = s.resume()
+		}
+	}
+	if n.State != "sent" || n.Sent != 2 || n.Failed != 5 {
+		t.Errorf("in the end: %s, %d sent, %d failed", n.State, n.Sent, n.Failed)
+	}
+	for to, c := range s.calls {
+		if c > 2 {
+			t.Errorf("%s: %d attempts", to, c)
+		}
+	}
+}
+
+// TestNewsletterRefusedAddresses: addresses that take no mail are neither the
+// mail server's fault nor tried again.
+func TestNewsletterRefusedAddresses(t *testing.T) {
+	s := newNewsShop(t, []string{"no1", "no2", "no3", "no4", "no5", "no6"}, func(string, int) (int, string) { return 422, newsRefused })
+	n := s.resume()
+	if n.State != "sent" || n.Sent != 0 || n.Failed != 6 {
+		t.Errorf("%s, %d sent, %d failed, %s", n.State, n.Sent, n.Failed, n.PauseReason)
+	}
+	for to, c := range s.calls {
+		if c != 1 {
+			t.Errorf("%s: %d attempts", to, c)
+		}
+	}
+}
+
+// TestNewsletterUnclear: sent, but the answer was lost: not sent again, and listed.
+func TestNewsletterUnclear(t *testing.T) {
+	s := newNewsShop(t, []string{"a", "lost", "later"}, func(to string, call int) (int, string) {
+		switch {
+		case to == "lost":
+			return 0, ""
+		case to == "later" && call == 1:
+			return 500, `{}`
+		}
+		return 200, newsTaken
+	})
+	ctx := context.Background()
+	if n := s.resume(); n.State != "sending" || n.Sent != 1 || n.Failed != 2 || n.NextTryAt == nil {
+		t.Fatalf("%s, %d sent, %d failed, next %v", n.State, n.Sent, n.Failed, n.NextTryAt)
+	}
+	if err := s.st.PauseNewsletter(ctx, s.id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.resume(); n.State != "sent" || n.Sent != 2 || n.Failed != 1 {
+		t.Errorf("%s, %d sent, %d failed", n.State, n.Sent, n.Failed)
+	}
+	if s.calls["lost"] != 1 || s.calls["later"] != 2 || s.calls["a"] != 1 {
+		t.Errorf("attempts: %v", s.calls)
+	}
+	st, err := s.st.NewsletterStats(ctx, s.id)
+	if err != nil || st.Unclear != 1 || st.Refused != 0 || st.Failed != 1 {
+		t.Errorf("numbers: %+v, %v", st, err)
+	}
+	list, err := s.st.NewsletterUnsent(ctx, s.id)
+	if err != nil || len(list) != 1 || list[0].Email != "lost@news.example.test" || list[0].State != "unclear" {
+		t.Errorf("list: %+v, %v", list, err)
+	}
+}
+
+// TestNewsletterServerDownTwice: going on while the mail server is still down
+// uses up nobody's tries.
+func TestNewsletterServerDownTwice(t *testing.T) {
+	up := false
+	s := newNewsShop(t, []string{"a", "b"}, func(string, int) (int, string) {
+		if up {
+			return 200, newsTaken
+		}
+		return 503, `down`
+	})
+	for range 3 {
+		if n := s.resume(); n.State != "paused" {
+			t.Fatalf("the mail server is down: %s", n.State)
+		}
+	}
+	up = true
+	if n := s.resume(); n.State != "sent" || n.Sent != 2 || n.Failed != 0 {
+		t.Errorf("%s, %d sent, %d failed", n.State, n.Sent, n.Failed)
 	}
 }
 

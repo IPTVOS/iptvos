@@ -686,9 +686,19 @@ E-Mails pro Minute.
 
 Ein Newsletter hält nach fünf E-Mail-Fehlern in Folge von selbst an, ebenso wenn
 keine einzige der ersten E-Mails hinausgeht. Während des Versands kannst du ihn
-**Anhalten** und **Fortsetzen**; **Fortsetzen** versucht auch die
-fehlgeschlagenen noch einmal. Der Bericht zeigt
-**Gesendet**, **Nicht gesendet**, **Geöffnet**, **Geklickt** und **Abgemeldet**.
+**Anhalten** und **Fortsetzen**. Ein Empfänger, dessen E-Mail fehlschlug, wird
+nach allen anderen einmal erneut versucht: zehn Minuten später oder mit
+**Fortsetzen** sofort. Versuche, während der Mailserver ausgefallen war, zählen
+nicht. Zwei Arten werden nicht erneut versucht:
+
+- **Adresse abgelehnt**: Der Mailserver sagt, dass die Adresse keine E-Mails
+  annimmt. Das hält den Newsletter nicht an.
+- **Unklar**: Die E-Mail ging hinaus, aber die Antwort des Mailservers ging
+  verloren. Sie kann angekommen sein.
+
+Der Bericht zeigt **Gesendet**, **Nicht gesendet**, **Geöffnet**, **Geklickt**
+und **Abgemeldet**. **Nicht gesendet an** listet die neuesten 200 Empfänger, die
+ihn nicht (oder nicht sicher) bekommen haben, mit dem Grund.
 **Als neuen verwenden** kopiert ihn in einen neuen Entwurf.
 
 ---

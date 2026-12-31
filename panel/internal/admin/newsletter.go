@@ -5,11 +5,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html"
 	"math/rand/v2"
 	"net/http"
-	"net/mail"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -215,8 +215,13 @@ func (h *Handler) getNewsletter(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	unsent, err := h.st.NewsletterUnsent(ctx, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	audience, _ := h.st.NewsAudience(ctx, n.Lang, n.Audience)
-	httpx.JSON(w, http.StatusOK, map[string]any{"newsletter": n, "stats": stats, "audience": audience})
+	httpx.JSON(w, http.StatusOK, map[string]any{"newsletter": n, "stats": stats, "unsent": unsent, "audience": audience})
 }
 
 type newsInput struct {
@@ -483,17 +488,24 @@ func (h *Handler) sendNewsletters(ctx context.Context) {
 	}
 }
 
+// newsRetry: after which time a recipient the newsletter failed for is tried once more.
+const newsRetry = 10 * time.Minute
+
 func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch int) {
 	rcs, err := h.st.NewsRecipients(ctx, n.ID, n.Lang, n.Audience, batch)
 	if err != nil {
 		return
 	}
 	if len(rcs) == 0 {
-		h.st.FinishNewsletter(ctx, n.ID)
+		if at, err := h.st.NewsNextTry(ctx, n.ID, n.Lang, n.Audience); err == nil && at != nil {
+			h.st.NewsletterWait(ctx, n.ID, *at)
+		} else if err == nil {
+			h.st.FinishNewsletter(ctx, n.ID)
+		}
 		return
 	}
 	gap := time.Second
-	fails := 0
+	fails, sent, down := 0, n.Sent, false
 	var last error
 	for _, rc := range rcs {
 		if ctx.Err() != nil {
@@ -512,20 +524,35 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 		msg := h.newsMessage(n, rc, n.BaseURL, n.BaseURL+"/account/unsubscribe?"+unsub, track)
 		msg.Unsubscribe = n.BaseURL + "/api/account/news/unsubscribe?" + unsub // one click (RFC 8058)
 		id, err := h.mail.SendID(ctx, msg)
-		switch {
+		note := store.NewsSend{Newsletter: n.ID, Customer: rc.ID, State: "sent", MessageID: id}
+		var limit *mailer.RateLimitError
+		switch kind := mailer.FailureOf(err); {
 		case err == nil:
-			h.st.NoteNewsSend(ctx, n.ID, rc.ID, "sent", "", id)
-			fails = 0
-		default:
-			h.st.NoteNewsSend(ctx, n.ID, rc.ID, "failed", err.Error(), "")
-			if _, bad := mail.ParseAddress(rc.Email); bad != nil {
-				continue
-			}
+			fails, down = 0, false
+			sent++
+		case errors.As(err, &limit): // nobody's fault: on from here later
+			h.st.NewsletterWait(ctx, n.ID, time.Now().Add(limit.RetryAfter))
+			return
+		case kind == mailer.FailRecipient:
+			note.State, note.Error = "refused", err.Error()
+		case kind == mailer.FailUnclear:
+			note.State, note.Error = "unclear", err.Error()
+			fails++
 			last = err
-			if fails++; fails >= 5 {
-				_ = h.st.PauseNewsletter(ctx, n.ID, "e-mail errors: "+err.Error())
-				return
-			}
+		default:
+			at := time.Now().Add(newsRetry)
+			note.State, note.Error, note.TryAt = "failed", err.Error(), &at
+			note.Uncounted = kind == mailer.FailServer
+			fails++
+			last, down = err, down || note.Uncounted
+		}
+		// recorded also when the panel stops right now: nobody gets it twice
+		if err := h.st.NoteNewsSend(context.WithoutCancel(ctx), note); err != nil {
+			_ = h.st.PauseNewsletter(ctx, n.ID, err.Error())
+			return
+		}
+		if fails >= 5 {
+			break
 		}
 		// spread out: the gap with ±30 % chance, so the e-mails come like a person's, not a machine's
 		select {
@@ -534,7 +561,8 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 		case <-time.After(gap*7/10 + time.Duration(rand.Int64N(int64(gap)*6/10+1))):
 		}
 	}
-	if n.Sent == 0 && fails == len(rcs) { // not one got it: the mail server, not the few addresses
+	// the mail server, not the few addresses: five in a row, or not one got it
+	if fails >= 5 || (fails > 0 && (sent == 0 || (down && fails == len(rcs)))) {
 		_ = h.st.PauseNewsletter(ctx, n.ID, "e-mail errors: "+last.Error())
 	}
 }

@@ -9,7 +9,7 @@ import { api, ApiError } from '../lib/api';
 import { fmtShare } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Field, Input, Modal, Segmented, Select, StatCard, Switch, Textarea, cn, useConfirm, useToast } from '../components/ui';
-import { SendingCard, nlTone, useNewsletters, type ListState, type Newsletter } from './NewsletterPage';
+import { SendingCard, nlTone, useNewsletters, waits, type ListState, type Newsletter } from './NewsletterPage';
 
 // A newsletter on its own page: for a new one the gallery – our starters and
 // the panel's own templates –, then subject, preview line and text (editor or
@@ -32,8 +32,9 @@ const STARTERS: { key: string; icon: ReactNode; tone: string }[] = [
   { key: 'seasonal', icon: <PartyPopper />, tone: 'from-rose-500 to-red-600' },
 ];
 interface OwnTemplate { id: number; name: string; subject: string; preheader: string; body: string; format: 'html' | 'text'; created_by: string; created_at: string }
-interface Stats { sent: number; failed: number; opened: number; clicked: number; delivered: number; bounced: number; complained: number }
-interface One { newsletter: Newsletter; stats: Stats; audience: number }
+interface Unsent { customer_id: number; email: string; state: 'failed' | 'refused' | 'unclear'; error: string; at: string }
+interface Stats { sent: number; failed: number; refused: number; unclear: number; opened: number; clicked: number; delivered: number; bounced: number; complained: number }
+interface One { newsletter: Newsletter; stats: Stats; unsent: Unsent[]; audience: number }
 type Form = { subject: string; body: string; lang: string; format: 'html' | 'text'; preheader: string; audience: string; track: boolean };
 const blank: Form = { subject: '', body: '', lang: '', format: 'html', preheader: '', audience: 'all', track: true };
 
@@ -301,7 +302,7 @@ function Report({ one, state }: { one: One; state: ListState }) {
         {n.state === 'paused' && <Button size="sm" variant="primary" icon={<Play />} loading={busy} onClick={() => act('send')}>{t('admin.nl_resume')}</Button>}
         <Button size="sm" icon={<Copy />} onClick={() => nav(`/newsletter/new?from=${n.id}`)}>{t('admin.nlx_copy')}</Button>
       </div>
-      {n.state === 'sending' && n.next_try_at && <Alert tone="info">{t('admin.nl_waiting')}</Alert>}
+      {waits(n) && <Alert tone="info">{t('admin.nl_waiting', { when: new Date(n.next_try_at!).toLocaleString(lang) })}</Alert>}
       {n.state === 'paused' && n.pause_reason && <Alert tone="warning">{n.pause_reason}</Alert>}
       <p className="text-sm text-text-2">{t(`admin.nl_aud_${n.audience}`)}{n.lang ? ` · ${n.lang.toUpperCase()}` : ''}{n.started_at ? ` · ${new Date(n.started_at).toLocaleString(lang)}` : ''}{n.finished_at ? ` → ${new Date(n.finished_at).toLocaleString(lang)}` : ''}</p>
       <div className="grid grid-cols-2 gap-5 lg:grid-cols-4">
@@ -311,11 +312,27 @@ function Report({ one, state }: { one: One; state: ListState }) {
         <StatCard label={t('admin.nls_clicked')} value={n.track ? `${s.clicked.toLocaleString(lang)} · ${fmtShare(s.clicked, base)}` : '–'} icon={<MousePointerClick />} />
       </div>
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <Preview f={{ subject: n.subject, body: n.body, lang: n.lang, format: n.format, preheader: n.preheader, audience: n.audience, track: n.track }} />
+        <div className="min-w-0 space-y-5">
+          <Preview f={{ subject: n.subject, body: n.body, lang: n.lang, format: n.format, preheader: n.preheader, audience: n.audience, track: n.track }} />
+          {one.unsent.length > 0 && (
+            <Card><CardHeader icon={<Megaphone />} title={t('admin.nls_unsent_title')} description={t('admin.nls_unsent_text')} />
+              <CardBody><ul className="divide-y divide-border text-sm">{one.unsent.map((u) => (
+                <li key={u.customer_id} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="break-all text-text">{u.email}</p>
+                    <p className="break-words text-xs text-text-2">{u.state === 'unclear' ? t('admin.nls_unclear_hint') : u.error}</p>
+                  </div>
+                  <Badge tone={u.state === 'unclear' ? 'warning' : 'danger'}>{t(u.state === 'failed' ? 'admin.nls_unsent_failed' : `admin.nls_${u.state}`)}</Badge>
+                </li>
+              ))}</ul></CardBody>
+            </Card>
+          )}
+        </div>
         <aside className="space-y-4">
           <Card><CardBody>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-              <div><dt className="text-xs text-text-2">{t('admin.nls_failed')}</dt><dd className="tabular-nums text-text">{s.failed}</dd></div>
+              <div><dt className="text-xs text-text-2">{t('admin.nls_refused')}</dt><dd className="tabular-nums text-text">{s.refused}</dd></div>
+              <div><dt className="text-xs text-text-2">{t('admin.nls_unclear')}</dt><dd className="tabular-nums text-text">{s.unclear}</dd></div>
               <div><dt className="text-xs text-text-2">{t('admin.nls_unsubscribed')}</dt><dd className="tabular-nums text-text">{n.unsubscribed}</dd></div>
             </dl>
             <p className="mt-4 text-xs text-text-2">{t('admin.nls_note_own')}</p>
