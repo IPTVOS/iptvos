@@ -759,9 +759,9 @@ type shopPackageView struct {
 }
 
 // restreamPackages are the restream packages on sale (price per month).
-func (h *Handler) restreamPackages(r *http.Request) []shopPackageView {
+func (h *Handler) restreamPackages(ctx context.Context, f *store.Storefront) []shopPackageView {
 	out := []shopPackageView{}
-	list, err := h.restreamIn(r)
+	list, err := h.restreamIn(ctx, f)
 	if err != nil {
 		return out
 	}
@@ -819,12 +819,11 @@ func (h *Handler) shopPackages(r *http.Request) []shopPackageView {
 func (h *Handler) accountPackages(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {
 	if u.Kind == "restream" {
 		// Restream lines renew with a restream package, 1-6 months.
-		off := h.offer(r.Context())
-		if !off.Restream || !billing.CanRenew(u) || h.bill == nil || !h.bill.CanRenewLine(r.Context(), u) {
+		if h.bill == nil || !h.bill.OfferForLine(r.Context(), u).Restream || !h.bill.CanRenewLine(r.Context(), u) {
 			httpx.JSON(w, http.StatusOK, []shopPackageView{})
 			return
 		}
-		httpx.JSON(w, http.StatusOK, h.restreamPackages(r))
+		httpx.JSON(w, http.StatusOK, h.restreamPackages(r.Context(), h.bill.FrontOfLine(r.Context(), u)))
 		return
 	}
 	if h.bill == nil || !h.bill.OfferForLine(r.Context(), u).RenewEnabled || !h.canRenew(r.Context(), u) {
