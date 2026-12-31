@@ -626,10 +626,10 @@ func (s *Service) recoverCheckouts(ctx context.Context) {
 		if !o.Recovery.Enabled || time.Since(ord.CreatedAt) < time.Duration(hours)*time.Hour {
 			continue
 		}
-		lang := s.b.Default()
+		lang, customer := s.b.Default(), ""
 		if ord.CustomerID != nil {
 			if c, err := s.st.CustomerByID(ctx, *ord.CustomerID); err == nil {
-				lang = s.b.Resolve(c.Lang, "", "")
+				lang, customer = s.b.Resolve(c.Lang, "", ""), c.Name
 			}
 		}
 		to, scope := ord.Email, "shop"
@@ -649,7 +649,7 @@ func (s *Service) recoverCheckouts(ctx context.Context) {
 			link = site + "/account?order=" + ord.Ref
 		}
 		amount := FormatAmount(ord.AmountCents) + " " + ord.Currency
-		vals := s.withBrand(ctx, ord.StorefrontID, map[string]string{"order.what": ord.Description, "order.amount": amount, "link": link})
+		vals := s.withBrand(ctx, ord.StorefrontID, map[string]string{"order.what": ord.Description, "order.amount": amount, "link": link, "customer.name": customer, "customer.email": to})
 		coupon := ""
 		if o.Recovery.Coupon != "" && ord.RestreamPackageID == nil { // coupons are for line packages
 			if c, _, err := s.couponFor(ctx, o.Recovery.Coupon, scope, ord.AmountCents+ord.DiscountCents, &ord); err == nil && c != nil {

@@ -87,10 +87,10 @@ func (s *Service) mailLine(ctx context.Context, o *store.Order, u *store.User) {
 	if site != "" {
 		a.Account = site + "/account"
 	}
-	lang := s.b.Default()
+	lang, customer := s.b.Default(), ""
 	if o.CustomerID != nil {
 		if c, err := s.st.CustomerByID(ctx, *o.CustomerID); err == nil {
-			lang = s.b.Resolve(c.Lang, "", "")
+			lang, customer = s.b.Resolve(c.Lang, "", ""), c.Name
 		}
 	}
 	t := func(k string, args ...string) string { return s.b.T(lang, k, args...) }
@@ -104,7 +104,7 @@ func (s *Service) mailLine(ctx context.Context, o *store.Order, u *store.User) {
 		acc.WriteString(t("mail.line_xtream", "server", a.Server, "username", a.Username, "password", a.Password) + "\n\n")
 		acc.WriteString(t("mail.line_m3u") + "\n" + a.M3U)
 	}
-	if done, err := s.sendTemplate(ctx, "line", lang, o.Email, s.withBrand(ctx, o.StorefrontID, map[string]string{"access": acc.String(), "line.username": a.Username, "line.expires": a.ExpDate, "account.url": a.Account})); done {
+	if done, err := s.sendTemplate(ctx, "line", lang, o.Email, s.withBrand(ctx, o.StorefrontID, map[string]string{"access": acc.String(), "line.username": a.Username, "line.expires": a.ExpDate, "account.url": a.Account, "customer.name": customer, "customer.email": o.Email})); done {
 		if err != nil {
 			s.log.Warn("log.billing_mail_failed", "order", o.Ref[:8], "error", err.Error())
 		}

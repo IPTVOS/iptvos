@@ -175,3 +175,51 @@ func TestReminderLink(t *testing.T) {
 		t.Errorf("a line the other shop renews: %q", m)
 	}
 }
+
+// TestMailCustomerName: the customer's name and address stand in every
+// e-mail whose template asks for them.
+func TestMailCustomerName(t *testing.T) {
+	e := newSales(t)
+	box := e.mails()
+	e.exec(`UPDATE customers SET name = 'Alex Example', email_verified = true WHERE id = $1`, e.c.ID)
+	e.exec(`UPDATE billing_config SET reminder_days = 7 WHERE id = 1`)
+	for _, key := range []string{"line", "reminder", "recover"} {
+		d := mailtpl.ByKey(key)
+		if err := e.s.tpl.Save(e.ctx, d, "en", mailtpl.Content{Subject: key, Body: "Hello {{customer.name}} ({{customer.email}})"}, "test"); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = e.s.tpl.Reset(e.ctx, d, "en") })
+	}
+	var opts store.ShopOptions
+	opts.Recovery.Enabled, opts.Recovery.Hours = true, 6
+	if err := e.s.st.SaveShopOptions(e.ctx, opts); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.s.st.SaveShopOptions(e.ctx, store.ShopOptions{}) })
+	pkg := e.pkg("Month", 30, 1, 1000, 0)
+	e.line("remindname", pkg, 1, inDays(3))
+	e.s.sendReminders(e.ctx)
+	order := func() *store.Order {
+		t.Helper()
+		o, err := e.s.ShopOrder(e.ctx, e.c, CheckoutRequest{Kind: "line", PackageID: pkg}, Pay{Method: "manual"}, "https://shop.example.test", "198.51.100.9")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	o := order()
+	e.exec(`UPDATE orders SET created_at = now() - interval '12 hours' WHERE id = $1`, o.ID)
+	e.s.recoverCheckouts(e.ctx)
+	o = e.confirm(order())
+	e.s.mailLine(e.ctx, o, e.user(*o.UserID))
+	got := map[string]string{}
+	for _, m := range box.to(e.c.Email) {
+		subject, body, _ := strings.Cut(m, "\n")
+		got[subject] = body
+	}
+	for _, key := range []string{"line", "reminder", "recover"} {
+		if !strings.Contains(got[key], "Hello Alex Example (") || !strings.Contains(got[key], e.c.Email) {
+			t.Errorf("%s: %q", key, got[key])
+		}
+	}
+}
