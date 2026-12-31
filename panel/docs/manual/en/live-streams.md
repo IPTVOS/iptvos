@@ -196,7 +196,8 @@ something for the selection:
 - **Categories**, **Bouquets**,
 - **Servers** (only while the 2.0 stream engine runs, section 5.7),
 - under **More**: **Provider**, **Title sync**, **Time offset**, **Auto
-  restart**,
+  restart**, **Catch-up (TV archive)**, **User agent of the main source**,
+  **Referer of the main source**,
 - **Delete**.
 
 More bulk changes, for example replacing a source URL in many channels, are

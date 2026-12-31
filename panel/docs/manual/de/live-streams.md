@@ -201,7 +201,8 @@ Auswahl etwas ändert:
 - **Kategorien**, **Bouquets**,
 - **Server** (nur solange die Stream-Engine 2.0 läuft, Abschnitt 5.7),
 - unter **Mehr**: **Provider**, **Titel-Abgleich**, **Zeitversatz**,
-  **Automatischer Neustart**,
+  **Automatischer Neustart**, **Catch-up (TV-Archiv)**,
+  **User-Agent der Hauptquelle**, **Referer der Hauptquelle**,
 - **Löschen**.
 
 Weitere Massenänderungen, z. B. eine Quell-URL in vielen Kanälen ersetzen, gibt

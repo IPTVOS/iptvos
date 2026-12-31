@@ -92,7 +92,7 @@ change, including permissions and credits.
 | **Categories** | **Add**, **Remove** or **Replace**. The first category is the main one. |
 | **Bouquets** | **Add** or **Remove**. This only touches bouquets the channel is in on its own, not the bouquets of its category. |
 | **Servers** | "Choose the stream servers of the selected live channels". Only while the 2.0 stream engine runs. See below. |
-| **More** | **Provider**, **Title sync**, **Time offset**, **Auto restart**. |
+| **More** | **Provider**, **Title sync**, **Time offset**, **Auto restart**, **Catch-up (TV archive)** (the days to keep; a channel whose recording is off under **Advanced** is left as it is and named), **User agent of the main source**, **Referer of the main source** (empty = the provider's user agent, no referer). The last three are only for live channels with a source of their own. |
 | **Delete** | Removes the channels for good from every bouquet and category. |
 
 ### Servers

@@ -18,7 +18,7 @@ import {
 } from '../lib/queries';
 import type { ChannelOptions, ProbeResult, RestartSchedule, Stream, StreamDelivery, StreamLive } from '../lib/types';
 import { DEFAULT_CHANNEL_OPTIONS } from '../lib/types';
-import { ChannelAdvanced, recordable } from './ChannelAdvanced';
+import { ARCHIVE_DAYS, ChannelAdvanced, recordable } from './ChannelAdvanced';
 import {
   Alert, Badge, Button, buttonClass, InfoTip, Card, CardBody, CardHeader, EmptyState, Field, Input, NumberInput, MultiSelect, Segmented, Select, Skeleton, Switch, Textarea, cn,
   useConfirm, useDeleteAction, useToast, type MultiOption, FormBar, PageTopBar,
@@ -829,7 +829,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                     <Select value={f.archiveDays} disabled={!canWrite || !recordable(f.opts)} title={recordable(f.opts) ? undefined : t('admin.adv_catchup_off')}
                       onChange={(e) => set('archiveDays', Number(e.target.value))} className="w-36!" aria-label={t('admin.archive_days')}>
                       <option value={0}>{t('admin.archive_off')}</option>
-                      {[1, 2, 3, 5, 7, 14, 30].map((d) => <option key={d} value={d}>{t('admin.archive_n_days', { n: d })}</option>)}
+                      {ARCHIVE_DAYS.map((d) => <option key={d} value={d}>{t('admin.archive_n_days', { n: d })}</option>)}
                     </Select>
                   } />
                 {!recordable(f.opts) && <CardBody><p className="text-[13px] text-muted">{t('admin.adv_catchup_off')}</p></CardBody>}

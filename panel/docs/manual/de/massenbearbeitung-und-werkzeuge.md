@@ -94,7 +94,7 @@ durch dieselben Prüfungen wie eine Einzeländerung, auch Berechtigungen und Cre
 | **Kategorien** | **Hinzufügen**, **Entfernen** oder **Ersetzen**. Die erste Kategorie ist die Hauptkategorie. |
 | **Bouquets** | **Hinzufügen** oder **Entfernen**. Das betrifft nur Bouquets, in denen der Kanal einzeln steht, nicht die Bouquets seiner Kategorie. |
 | **Server** | „Stream-Server der ausgewählten Live-Kanäle wählen“. Nur solange die Stream-Engine 2.0 läuft. Siehe unten. |
-| **Mehr** | **Provider**, **Titel-Abgleich**, **Zeitversatz**, **Automatischer Neustart**. |
+| **Mehr** | **Provider**, **Titel-Abgleich**, **Zeitversatz**, **Automatischer Neustart**, **Catch-up (TV-Archiv)** (wie viele Tage; ein Kanal, dessen Aufnahme unter **Erweitert** aus ist, bleibt, wie er ist, und wird genannt), **User-Agent der Hauptquelle**, **Referer der Hauptquelle** (leer = User-Agent des Providers, kein Referer). Die letzten drei gelten nur für Live-Kanäle mit eigener Quelle. |
 | **Löschen** | Entfernt die Kanäle endgültig aus allen Bouquets und Kategorien. |
 
 ### Server
