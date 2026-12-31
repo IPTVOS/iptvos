@@ -21,7 +21,7 @@
 #     removes the marker of a move this server prepared
 #
 # Prints "done" as its last line when every case passed.
-# shellcheck disable=SC2016,SC2329 # stand-ins are written with literal $; functions the sourced script calls
+# shellcheck disable=SC2015,SC2016,SC2329 # stand-ins are written with literal $; functions the sourced script calls
 set -u
 T=/tmp/t
 fails=0
@@ -43,7 +43,17 @@ cat > /stub/systemctl <<'EOF'
 #!/bin/sh
 echo "systemctl $*" >> /tmp/t/systemctl.log
 case "$1" in is-active|is-enabled) exit 0 ;; esac
+case "$*" in *iptvos-caddy*) echo "Unit iptvos-caddy.service not found." >&2; exit 5 ;; esac
 exit 0
+EOF
+cat > /stub/journalctl <<'EOF'
+#!/bin/sh
+echo "journalctl $*" >> /tmp/t/journalctl.log
+EOF
+cat > /stub/ss <<'EOF'
+#!/bin/sh
+echo 'udp UNCONN 0 0 0.0.0.0:443 0.0.0.0:* users:(("caddy",pid=1,fd=1))'
+echo 'tcp LISTEN 0 0 0.0.0.0:443 0.0.0.0:* users:(("caddy",pid=1,fd=2))'
 EOF
 cat > /opt/iptvos/current/bin/iptv-core <<'EOF'
 #!/bin/sh
@@ -62,12 +72,12 @@ case "$1" in
        echo "backup-restore $*" >> /tmp/t/restore.log
        [ -e /tmp/t/restore-ok ] || exit 1
        while [ $# -gt 0 ]; do
-         case "$1" in -env-out) : > "$2" ;; -data-dir) mkdir -p "$2" ;; esac
+         case "$1" in -env-out) : > "$2" ;; -data-dir) mkdir -p "$2"; echo '{"version":"1.9.9","edition":"open"}' > "$2/agent.json" ;; esac
          shift
        done ;;
 esac
 EOF
-chmod 755 /stub/systemctl /opt/iptvos/current/bin/iptv-core
+chmod 755 /stub/systemctl /stub/journalctl /stub/ss /opt/iptvos/current/bin/iptv-core
 export PATH="/stub:$PATH"
 
 # ---- the panel's server ---------------------------------------------------------------
@@ -104,6 +114,27 @@ printf 'ADMIN_TOKEN=\n' > /opt/iptvos/.env
 out="$(iptvos servers 2>&1)"; rc=$?
 [ "$rc" = 1 ] || bad "no token exits 1 (got $rc)"; has "$out" "no ADMIN_TOKEN" "no token"
 printf 'ADMIN_TOKEN=%s\n' "$TOKEN" > /opt/iptvos/.env
+
+# the services by the names the help lists; an unknown one stops the command
+: > $T/journalctl.log; : > $T/systemctl.log
+for s in core agent caddy db cache stream; do iptvos logs $s >/dev/null 2>&1 || bad "logs $s exits $?"; done
+[ "$(wc -l < $T/journalctl.log)" = 6 ] && has "$(tail -n 1 $T/journalctl.log)" "-u iptvos-agent " "logs stream"
+: > $T/journalctl.log
+out="$(iptvos logs nope 2>&1)"; rc=$?
+[ "$rc" = 1 ] && [ ! -s $T/journalctl.log ] || bad "logs of an unknown service: exit $rc, $(cat $T/journalctl.log)"
+out="$(iptvos restart core nope 2>&1)"; rc=$?
+[ "$rc" = 1 ] && ! grep -q restart $T/systemctl.log || bad "restart of an unknown service: exit $rc, $(cat $T/systemctl.log)"
+has "$out" "unknown service: nope" "restart of an unknown service"
+out="$(iptvos ports 2>&1)"
+has "$out" "  udp    0.0.0.0:443" "ports: UDP"; has "$out" "  tcp    0.0.0.0:443" "ports: TCP on the same port"
+
+# cert renew: Caddy's unit, then the stream servers' certificates
+printf 'ENGINE_LINK_HOST=203.0.113.5\n' >> /opt/iptvos/.env
+: > $T/ctl.log; : > $T/systemctl.log
+out="$(iptvos cert renew 2>&1)"; rc=$?
+[ "$rc" = 0 ] || bad "cert renew exits $rc: $out"
+has "$(cat $T/systemctl.log)" "systemctl reload iptvos-web" "cert renew reloads Caddy"
+has "$(cat $T/ctl.log)" "argv: cert renew" "cert renew asks the panel"
 
 # the move of Main (#147): the passphrase and the code from standard input
 # (off a terminal) into iptv-core's environment, never on its command line or in the output
@@ -223,6 +254,16 @@ printf '{"id":"m1","state":"prepared"}' > $T/main-move
 : > $T/restore.log
 out="$(IPTVOS_BACKUP_PASSPHRASE=pw iptvos restore $T/panel.iptvos-backup --force 2>&1)"
 hasnt "$out" "moved to another server" "restore with a prepared move"; has "$(cat $T/restore.log)" "backup-restore" "restore with a prepared move restores"
+# the backup's files name the host side of the server it was made on: this server's own again
+mkdir -p /var/lib/iptvos/core; chown iptvos:iptvos /var/lib/iptvos/core; id redis >/dev/null 2>&1 || useradd --system redis
+printf '#!/bin/sh\n[ "$1" != storage-setup ] || echo same\n' > /opt/iptvos/current/bin/iptv-agent
+printf '#!/bin/sh\n[ "$1 $2" != "rand -hex" ] || echo 0123456789abcdef\n' > /stub/openssl
+chmod 755 /stub/openssl /opt/iptvos/current/bin/iptv-agent
+touch $T/restore-ok
+out="$(IPTVOS_BACKUP_PASSPHRASE=pw iptvos restore $T/panel.iptvos-backup --force 2>&1)"; rc=$?
+rm -f $T/restore-ok
+[ "$rc" = 0 ] || bad "a restore exits $rc: $out"
+has "$(cat /var/lib/iptvos/core/agent.json)" '"version":"2.1.0"' "restore: the host's version"
 out="$(iptvos restore $T/panel.iptvos-backup --nope 2>&1)"; rc=$?; [ "$rc" = 1 ] || bad "restore --nope exits 1 (got $rc)"
 mkdir -p /var/lib/iptvos/core/move; echo m1 > /var/lib/iptvos/core/move/source; chown -R iptvos:iptvos /var/lib/iptvos/core
 IPTVOS_LIB_ONLY=1 bash -c '. /usr/local/bin/iptvos; forget_move_source' || bad "forget_move_source failed"

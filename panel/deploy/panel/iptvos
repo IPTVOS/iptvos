@@ -940,7 +940,7 @@ if [ "${IPTVOS_LIB_ONLY:-}" = 1 ]; then return 0 2>/dev/null || exit 0; fi
 unit_of() {
   case "$1" in
     db) echo iptvos-db ;; cache) echo iptvos-cache ;; core|panel) echo iptvos-core ;;
-    agent) echo iptvos-agent ;; caddy|web) echo iptvos-web ;;
+    agent|stream) echo iptvos-agent ;; caddy|web) echo iptvos-web ;;
     *) die "unknown service: $1 (db, cache, core, agent, caddy)" ;;
   esac
 }
@@ -2014,6 +2014,7 @@ cmd_restore() {
   done < "$out/env"
   rm -rf "$out"
   chown -R iptvos:iptvos "$DATA/core"
+  write_host_info   # the backup's names the release of the server it was made on
   cmd_render
   systemctl restart iptvos-web
   systemctl start iptvos-core
@@ -2294,7 +2295,7 @@ cmd_ports() {
     else
       printf '  %-6s %-28s %-24s %s\n' "$proto" "$addr" "$who" "$open"
     fi
-  done < <(ss -Hlntup 2>/dev/null | awk '{print $1, $5, $7}' | sort -u -k2,2)
+  done < <(ss -Hlntup 2>/dev/null | awk '{print $1, $5, $7}' | sort -u -k2,2 -k1,1)
   [ "$json" = 1 ] && printf ']\n'
   return 0
 }
@@ -2664,7 +2665,7 @@ EOF
   fi
 }
 
-# shellcheck disable=SC2046 # restart / stop / start split the unit names on purpose
+# shellcheck disable=SC2046,SC2086 # restart / stop / start split the unit names on purpose; an unknown name ends the command first
 case "${1:-}" in
   status) cmd_status ;;
   jobs) cmd_jobs ;;
@@ -2678,12 +2679,13 @@ case "${1:-}" in
   host-info) need_root host-info; write_host_info ;;
   wait-healthy) wait_healthy || die "the panel is not healthy – iptvos logs core" ;;
   logs) shift; svc="${1:-}"; [ $# -gt 0 ] && shift
-        if [ -n "$svc" ] && [ "$svc" != -f ]; then journalctl -u "$(unit_of "$svc")" -n 200 --no-pager "$@"
+        if [ -n "$svc" ] && [ "$svc" != -f ]; then u="$(unit_of "$svc")"; journalctl -u "$u" -n 200 --no-pager "$@"
         else journalctl $(printf -- '-u %s ' $(units_of $(services))) -n 200 --no-pager ${svc:+"$svc"} "$@"; fi ;;
   restart) shift; need_root restart
-           if [ $# -gt 0 ]; then systemctl restart $(units_of "$@"); else systemctl restart $(units_of $(services)); fi ;;
-  stop) shift; need_root stop; [ $# -gt 0 ] || die "usage: iptvos stop <service…>"; systemctl stop $(units_of "$@") ;;
-  start) shift; need_root start; [ $# -gt 0 ] || die "usage: iptvos start <service…>"; systemctl start $(units_of "$@") ;;
+           [ $# -gt 0 ] || set -- $(services)
+           u="$(units_of "$@")"; systemctl restart $u ;;
+  stop) shift; need_root stop; [ $# -gt 0 ] || die "usage: iptvos stop <service…>"; u="$(units_of "$@")"; systemctl stop $u ;;
+  start) shift; need_root start; [ $# -gt 0 ] || die "usage: iptvos start <service…>"; u="$(units_of "$@")"; systemctl start $u ;;
   update) shift; cmd_update "$@" ;;
   update-finish) cmd_update_finish ;;
   release-token) shift; cmd_release_token "$@" ;;
