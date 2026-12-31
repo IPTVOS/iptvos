@@ -122,6 +122,9 @@ Im Bereich **Abonnement**:
 Klicke **Erstellen**. Das Panel öffnet direkt den Dialog **Zugriff** mit allen
 Zugangsdaten für den Kunden.
 
+Verlässt du das Formular einer neuen oder bestehenden Line mit ungespeicherten
+Änderungen, auch mit **Abbrechen**, fragt das Panel „Ohne Speichern verlassen?“.
+
 ---
 
 ## 4. Zugangsdaten weitergeben: der Dialog „Zugriff“

@@ -22,7 +22,7 @@ import { DEFAULT_CHANNEL_OPTIONS } from '../lib/types';
 import { ARCHIVE_DAYS, ChannelAdvanced, recordable } from './ChannelAdvanced';
 import {
   Alert, Badge, Button, buttonClass, InfoTip, Card, CardBody, CardHeader, EmptyState, Field, Input, NumberInput, MultiSelect, Segmented, Select, Skeleton, Switch, Textarea, cn,
-  useConfirm, useDeleteAction, useToast, type MultiOption, FormBar, PageTopBar,
+  useConfirm, useDeleteAction, useToast, type MultiOption, FormBar, useLeaveGuard, PageTopBar,
 } from '../components/ui';
 import { Logo, isCreated } from './ChannelsPage';
 import { LogoPicker } from './LogoPicker';
@@ -239,12 +239,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
   const [serversSaving, setServersSaving] = useState(false);
   const formDirty = !same(f, initial);
   const dirty = formDirty || serversDirty;
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  const leave = useLeaveGuard(dirty);
 
   // ---- live state, status, scans ----
   const live = stats.data?.channels.find((c) => c.id === stream?.id);
@@ -453,8 +448,8 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
         } finally { setServersSaving(false); }
       }
       toast(t('admin.saved'));
-      if (!edit) nav(`/channels/${savedId}`, { replace: true });
-      else { setInitial(f); backToList(); } // saved: back to the list
+      if (!edit) leave(() => nav(`/channels/${savedId}`, { replace: true }));
+      else { setInitial(f); leave(backToList); } // saved: back to the list
     } catch (e) { setFormError((e as Error).message); }
   };
   const submitRef = useRef(submit);
@@ -476,7 +471,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
 
   const remove = async () => {
     if (!stream) return;
-    if (await deleteWith({ title: t('admin.delete_stream_title', { name: stream.name }), description: t('admin.confirm_delete_stream', { name: stream.name }), action: () => del.mutateAsync(stream.id) })) nav(listPath);
+    if (await deleteWith({ title: t('admin.delete_stream_title', { name: stream.name }), description: t('admin.confirm_delete_stream', { name: stream.name }), action: () => del.mutateAsync(stream.id) })) leave(() => nav(listPath));
   };
 
   // Previous / next channel in the order of the list this one belongs to.
@@ -484,10 +479,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
   const pos = stream ? list.findIndex((s) => s.id === stream.id) : -1;
   const prev = pos > 0 ? list[pos - 1] : undefined;
   const next = pos >= 0 && pos < list.length - 1 ? list[pos + 1] : undefined;
-  const goTo = async (s: Stream) => {
-    if (dirty && !(await confirm({ title: t('admin.unsaved_changes'), description: t('admin.ed_leave_desc'), confirmLabel: t('admin.discard'), cancelLabel: t('admin.cancel'), danger: true }))) return;
-    nav(`/channels/${s.id}`);
-  };
+  const goTo = (s: Stream) => nav(`/channels/${s.id}`);
 
   const moreOpen = more ?? !edit;
   const sections: { key: SectionKey; label: string }[] = [

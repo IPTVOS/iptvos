@@ -120,6 +120,9 @@ In the **Subscription** card:
 Click **Create**. The panel opens the **Access** dialog straight away, with all
 access data for the customer.
 
+If you leave the form of a new or existing line with unsaved changes, also with
+**Cancel**, the panel asks "Leave without saving?".
+
 ---
 
 ## 4. Handing out access data: the "Access" dialog

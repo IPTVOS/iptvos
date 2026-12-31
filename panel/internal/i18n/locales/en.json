@@ -3414,7 +3414,6 @@
   "admin.ed_next": "Next channel",
   "admin.ed_save_shortcut": "Save ({key} S)",
   "admin.ed_jump": "Jump to section",
-  "admin.ed_leave_desc": "Your changes are not saved. Leave this channel and discard them?",
   "admin.ed_main_required": "Row 1 needs a source URL.",
   "admin.ed_add_row": "Add row",
   "admin.ed_providers": "Providers",

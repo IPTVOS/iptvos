@@ -24,7 +24,7 @@ import { LineConnections } from './StreamViewers';
 import { LineBouquetOrder } from '../components/LineBouquetOrder';
 import {
   Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, CopyField, DataTable, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, QRCode, RefreshButton,
-  SearchInput, Segmented, Select, Skeleton, Switch, Toolbar, useConfirm, useToast, type Column, type Tone, MultiSelect, Textarea, cn, FormBar,
+  SearchInput, Segmented, Select, Skeleton, Switch, Toolbar, useConfirm, useToast, type Column, type Tone, MultiSelect, Textarea, cn, FormBar, useLeaveGuard,
 } from '../components/ui';
 import { bouquetHint } from '../lib/bouquets';
 
@@ -497,6 +497,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
   const [password, setPassword] = useState(edit ? '' : randomPassword());
   const [showPw, setShowPw] = useState(!edit);
   const [pkgId, setPkgId] = useState<number>(line?.package_id ?? (isStaff ? 0 : choices[0]?.id ?? 0));
+  const [pickedPkg, setPickedPkg] = useState(false); // chosen here, not the default
   // Packages usually arrive after the first render: a reseller's new line takes the first one once they do.
   useEffect(() => {
     if (!edit && !isStaff && !pkgId && choices.length > 0) setPkgId(choices[0].id);
@@ -550,6 +551,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
   const resellerBq = pickedBq ?? defaultBq;
   // A package fills in duration, connections and bouquets (staff can still change them).
   const choosePackage = (id: number) => {
+    setPickedPkg(true);
     setPkgId(id);
     setPickedBq(null); // another package: all of its bouquets
     const p = choices.find((x) => x.id === id);
@@ -579,6 +581,12 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
     if (!isStaff && pickedBq && (pickedBq.length !== defaultBq.length || pickedBq.some((id) => !defaultBq.includes(id)))) patch.bouquet_ids = pickedBq;
   }
   const dirty = !edit || macsTouched || Object.keys(patch).length > 0;
+  // a new line counts as changed once something was entered: not by its generated name and password,
+  // its default package and dates
+  const entered = (typedName !== '' && typedName !== generated) || !!(notes || adminNotes || macs || adultPin || adultMode || ips.trim() || uas.trim())
+    || countries.length > 0 || pickedPkg || status !== 'active' || ispLock || allowVpn || trial || bouquetIds.length > 0 || pickedBq !== null || ownerKey !== ''
+    || maxConn !== 1 || exp !== addMonths(1) || vodMode !== 'auto' || playScheme !== 'auto';
+  const leave = useLeaveGuard(edit ? dirty : entered);
 
   const submit = async () => {
     setError(null);
@@ -616,8 +624,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
       const u = await save.mutateAsync({ id: line?.id, body });
       if (edit && mag && macsTouched) await saveDevices.mutateAsync({ id: u.id, macs: macList });
       toast(edit ? t('admin.saved') : t('admin.line_created', { name: u.username }));
-      if (edit) onClose(); // saved: back to the list
-      else onCreated(u.id);
+      leave(() => (edit ? onClose() : onCreated(u.id))); // saved: back to the list
     } catch (e) { setError((e as Error).message); }
   };
 

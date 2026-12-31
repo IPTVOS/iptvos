@@ -3414,7 +3414,6 @@
   "admin.ed_next": "Canal siguiente",
   "admin.ed_save_shortcut": "Guardar ({key} S)",
   "admin.ed_jump": "Ir a la sección",
-  "admin.ed_leave_desc": "Los cambios no están guardados. ¿Salir de este canal y descartarlos?",
   "admin.ed_main_required": "La fila 1 necesita una URL de fuente.",
   "admin.ed_add_row": "Añadir fila",
   "admin.ed_providers": "Proveedores",

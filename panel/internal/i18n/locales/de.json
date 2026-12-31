@@ -3414,7 +3414,6 @@
   "admin.ed_next": "Nächster Kanal",
   "admin.ed_save_shortcut": "Speichern ({key} S)",
   "admin.ed_jump": "Zum Abschnitt springen",
-  "admin.ed_leave_desc": "Die Änderungen sind nicht gespeichert. Kanal verlassen und Änderungen verwerfen?",
   "admin.ed_main_required": "Zeile 1 braucht eine Quell-URL.",
   "admin.ed_add_row": "Zeile hinzufügen",
   "admin.ed_providers": "Provider",

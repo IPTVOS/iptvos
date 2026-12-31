@@ -3414,7 +3414,6 @@
   "admin.ed_next": "Sonraki kanal",
   "admin.ed_save_shortcut": "Kaydet ({key} S)",
   "admin.ed_jump": "Bölüme git",
-  "admin.ed_leave_desc": "Değişiklikler kaydedilmedi. Bu kanaldan çıkıp değişiklikleri atmak istiyor musunuz?",
   "admin.ed_main_required": "1. satır için bir kaynak URL’si gerekir.",
   "admin.ed_add_row": "Satır ekle",
   "admin.ed_providers": "Sağlayıcılar",

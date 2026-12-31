@@ -3414,7 +3414,6 @@
   "admin.ed_next": "Chaîne suivante",
   "admin.ed_save_shortcut": "Enregistrer ({key} S)",
   "admin.ed_jump": "Aller à la section",
-  "admin.ed_leave_desc": "Vos modifications ne sont pas enregistrées. Quitter cette chaîne et les abandonner ?",
   "admin.ed_main_required": "La ligne 1 doit avoir une URL de source.",
   "admin.ed_add_row": "Ajouter une ligne",
   "admin.ed_providers": "Fournisseurs",
