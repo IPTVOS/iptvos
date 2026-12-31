@@ -230,26 +230,119 @@ func TestZapLeavesOtherAddressesTheirs(t *testing.T) {
 	}
 }
 
-// Opening the same channel again and again is no way around the limit.
-func TestZapGraceIsNotRenewed(t *testing.T) {
-	z := newZapper(t, 2)
-	z.plays(map[uint64]time.Duration{1: time.Second, 2: time.Second})
-	begin := z.now
-	for z.ask(3) {
-		if z.now.Sub(begin) > zapStreak+zapGrace {
-			t.Fatal("it goes on")
-		}
-		z.now = z.now.Add(40 * time.Second)
-		z.plays(map[uint64]time.Duration{1: time.Second, 2: time.Second, 3: time.Second})
-		z.e.live[5].rep.Sessions = sessionsNewest(z.e.live[5].rep.Sessions, 3, z.now)
-		if z.e.zapsEnded(z.now) {
-			z.e.hub = &uplink.Hub{}
-			z.e.reconcile(z.now)
-			z.e.hub = nil
-			if z.e.closing["s3"].IsZero() {
-				t.Fatal("it plays on")
+// playedFor lets the reports of a household run for a while: want is what its
+// devices watch; other sessions grow quiet.
+func (z *zapper) playedFor(d time.Duration, quiet map[uint64]time.Duration, want ...uint64) {
+	z.now = z.now.Add(d)
+	for ch := range quiet {
+		quiet[ch] += d
+	}
+	for _, ch := range want {
+		quiet[ch] = time.Second
+	}
+	newest := want[len(want)-1]
+	z.plays(quiet)
+	z.e.live[5].rep.Sessions = sessionsNewest(z.e.live[5].rep.Sessions, newest, z.now)
+	if z.e.zapsEnded(z.now) {
+		z.e.hub = &uplink.Hub{}
+		z.e.reconcile(z.now)
+		z.e.hub = nil
+	}
+}
+
+// A device too many has an end, also when it changes channels.
+func TestZapGraceHasAnEnd(t *testing.T) {
+	for _, same := range []bool{true, false} {
+		z := newZapper(t, 2)
+		quiet := map[uint64]time.Duration{1: 0, 2: 0}
+		z.plays(quiet)
+		for i := uint64(0); ; i++ {
+			ch := uint64(3)
+			if !same {
+				ch += i
+			}
+			if !z.ask(int64(ch)) {
+				break
+			}
+			if i > 3 {
+				t.Fatal("it goes on", same)
+			}
+			z.playedFor(zapGrace+time.Second, quiet, 1, 2, ch)
+			if len(z.e.closing) != 1 {
+				t.Fatal("it plays on", same)
 			}
 		}
+	}
+}
+
+// Somebody who goes through the channels for a long time beside another set
+// is never cut.
+func TestZapForALongTime(t *testing.T) {
+	for _, every := range []time.Duration{3, 8, 12, 15, 20, 30, 45} {
+		z := newZapper(t, 2)
+		quiet := map[uint64]time.Duration{1: 0, 2: 0}
+		z.plays(quiet)
+		for i := range 60 {
+			ch := uint64(3 + i%20)
+			if !z.ask(int64(ch)) {
+				t.Fatal("refused", every, i)
+			}
+			if z.ended("1") {
+				t.Fatal("the other set is cut", every, i)
+			}
+			for c := range quiet {
+				if z.e.ended("s"+string(rune('0'+c)), z.now) || quiet[c] > time.Minute {
+					delete(quiet, c)
+				}
+			}
+			z.playedFor(every*time.Second, quiet, 1, ch)
+			if len(z.e.closing) != 0 {
+				t.Fatal("a watched channel is cut", every, i, z.e.closing)
+			}
+		}
+	}
+}
+
+// The household with a device too many loses it, not another address.
+func TestZapGraceEndsAtItsAddress(t *testing.T) {
+	z := newZapper(t, 2)
+	away := func() {
+		for i := range z.e.live[5].rep.Sessions {
+			if s := &z.e.live[5].rep.Sessions[i]; s.Channel == 2 {
+				s.IP, s.Started = "192.0.2.2", z.now // it came back last
+			}
+		}
+	}
+	all := map[uint64]time.Duration{1: 0, 2: 0}
+	z.plays(all)
+	away()
+	if !z.ask(3) {
+		t.Fatal("refused")
+	}
+	z.now = z.now.Add(zapGrace + time.Second)
+	all[3] = 0
+	z.plays(all)
+	away()
+	z.e.live[5].rep.Sessions = sessionsNewest(z.e.live[5].rep.Sessions, 3, z.now.Add(-zapGrace))
+	z.e.hub = &uplink.Hub{}
+	z.e.reconcile(z.now)
+	if len(z.e.closing) != 1 || z.e.closing["s3"].IsZero() {
+		t.Fatal(z.e.closing)
+	}
+}
+
+// Within its limit again, an address holds no place over it.
+func TestZapGraceIsOverWithTheSurplus(t *testing.T) {
+	z := newZapper(t, 2)
+	z.plays(map[uint64]time.Duration{1: 0, 2: 0})
+	z.ask(3)
+	z.now = z.now.Add(6 * time.Second)
+	z.plays(map[uint64]time.Duration{1: 31 * time.Second, 2: 0, 3: 31 * time.Second})
+	if !z.ask(4) {
+		t.Fatal("refused")
+	}
+	if limited, _ := z.e.overLimit(1, netip.MustParseAddr("192.0.2.2"), 5, 2, z.now); !limited {
+		t.Fatal("a third connection")
 	}
 }
 
@@ -263,21 +356,38 @@ func TestFreeableConnection(t *testing.T) {
 	e.slots[slotKey{5, "c1/1"}] = &poolSlot{ch: "c1", prov: 1, at: z.now}
 	z.plays(map[uint64]time.Duration{2: time.Second})
 	l.rep.ChannelStates = []uplink.ChannelState{{ID: "c1", Viewers: 1}, {ID: "c2", Viewers: 1}}
-	w := lineAt{1, zapHome}
-	if list, ok := e.freeable(w, 1, 3, z.now); ok || z.ended("2") {
+	free := func() []idleChannel {
+		old, ok := e.leaves(lineAt{1, zapHome}, 1, 3, z.now)
+		if !ok {
+			t.Fatal("no place")
+		}
+		return e.freeable(3, old, z.now)
+	}
+	if list := free(); len(list) != 0 || z.ended("2") {
 		t.Fatal("a watched channel", list)
 	}
 	l.rep.ChannelStates[0].Viewers = 0
-	if list, ok := e.freeable(w, 1, 3, z.now); !ok || len(list) != 1 || list[0].ch != "c1" || list[0].own {
-		t.Fatal(list, ok)
+	if list := free(); len(list) != 1 || list[0].ch != "c1" || list[0].own {
+		t.Fatal(list)
 	}
 	z.plays(map[uint64]time.Duration{1: time.Second})
 	l.rep.ChannelStates[0].Viewers = 1 // the viewer's own
-	if list, ok := e.freeable(w, 1, 3, z.now); !ok || !list[0].own {
-		t.Fatal(list, ok)
+	if list := free(); len(list) != 1 || !list[0].own {
+		t.Fatal(list)
 	}
 	l.rep.ChannelStates[0].Viewers = 2 // and another server's relay
-	if _, ok := e.freeable(w, 1, 3, z.now); ok {
-		t.Fatal("a relayed channel")
+	if list := free(); len(list) != 0 {
+		t.Fatal("a relayed channel", list)
+	}
+	// asked for just now, and somebody else watches it
+	l.rep.Sessions = nil
+	l.rep.ChannelStates[0].Viewers = 1
+	e.tokens = []issued{{nonce: 9, line: 1, ch: 1, lb: 5, ip: zapHome, at: z.now}}
+	if list := free(); len(list) != 0 {
+		t.Fatal("somebody else's channel", list)
+	}
+	l.rep.ChannelStates[0].Viewers = 0
+	if list := free(); len(list) != 1 || !list[0].own {
+		t.Fatal(list)
 	}
 }

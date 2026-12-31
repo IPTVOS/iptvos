@@ -7,7 +7,7 @@
 - On a line with one connection, a second device in the same home now takes over instead of being refused, as with movies. Devices at other addresses are refused as before.
 
 ### Fixed
-- **Changing channels when the provider has no connection left:** the next channel gets the connection of the channel that was left, or of one nobody watches any more, instead of an error for up to a minute.
+- **Changing channels when the provider has no connection left:** the next channel gets the connection of one nobody watches any more; on a line with one connection also that of the channel just left. Before, there was an error for up to a minute.
 
 ## [2.0.5] - 2027-01-01
 

@@ -1384,9 +1384,8 @@ func (e *Engine) reconcile(now time.Time) {
 			filtered = append(filtered, u.open)
 		}
 	}
-	lineOf, conns := map[string]uint64{}, map[uint64]int{}
+	conns := map[uint64]int{}
 	for _, s := range filtered {
-		lineOf[s.Session] = s.Line
 		conns[s.Line]++
 	}
 	for ln, list := range left { // what was left goes before what somebody watches
@@ -1394,7 +1393,23 @@ func (e *Engine) reconcile(now time.Time) {
 			e.replaceSessions(list[:min(over, len(list))], now)
 		}
 	}
-	closes := access.Reconcile(filtered, maxConn, now)
+	var closes []access.Closing
+	for _, w := range ended { // nobody left a channel there: one device too many, and not another address's
+		var own []access.OpenSession
+		for _, s := range filtered {
+			if p := chanAt[s.Session]; p.line == w.line && p.ip == w.ip.String() {
+				own = append(own, s)
+			}
+		}
+		sort.Slice(own, func(i, j int) bool { return own[i].Started.After(own[j].Started) })
+		for _, s := range own[:max(0, min(conns[w.line]-maxConn[w.line], len(own)-1))] {
+			closes = append(closes, access.Closing{Session: s.Session, LB: s.LB, At: now})
+			filtered = slices.DeleteFunc(filtered, func(o access.OpenSession) bool { return o.Session == s.Session })
+			conns[w.line]--
+			e.zaps[w].barred = now.Add(zapBar)
+		}
+	}
+	closes = append(closes, access.Reconcile(filtered, maxConn, now)...)
 	byLB := map[uint32][]uplink.SessionClose{}
 	for id, old := range replacements {
 		for sid := range old {
@@ -1403,9 +1418,6 @@ func (e *Engine) reconcile(now time.Time) {
 	}
 	for _, c := range closes {
 		at := c.At
-		if z := ended[lineOf[c.Session]]; z != nil { // nobody left a channel: one device too many
-			at, z.barred = now, now.Add(zapBar)
-		}
 		if e.o.SoftClose != nil {
 			at = e.o.SoftClose(at)
 		}

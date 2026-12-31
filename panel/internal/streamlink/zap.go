@@ -28,15 +28,12 @@ import (
 )
 
 const (
-	// zapGrace is how long a line may be over its limit after a change of
-	// channels: an HLS session counts as left after 30 s, a report comes
-	// every 5 s.
-	zapGrace = 45 * time.Second
-	// zapStreak ends the grace of an address that goes on changing channels
-	// with all its sessions watched.
-	zapStreak = 3 * time.Minute
-	zapOver   = 2
-	zapBar    = 2 * time.Minute
+	// zapGrace is how long a line may be over its limit after the last change
+	// of channels: by then every report shows what was left (an HLS session
+	// without a request for 30 s, a report every 5 s).
+	zapGrace = 40 * time.Second
+	zapOver  = 2
+	zapBar   = 2 * time.Minute
 	// zapQuiet: a live HLS player asks for its playlist more often than this.
 	zapQuiet = 20 * time.Second
 	// zapProtocol is the first agent protocol that ends a session by its
@@ -52,11 +49,11 @@ const (
 
 // zapState is a line at an address whose viewers change channels.
 type zapState struct {
-	since, until time.Time // over the limit; zero: not
-	extra        int       // how many sessions of the address are too many meanwhile
-	barred       time.Time // no place over the limit until then
-	ended        map[uint64][]time.Time
-	refused      map[uint64]time.Time // channels that wait, until then
+	until   time.Time // over the limit until then; zero: not
+	extra   int       // how many sessions of the address are too many meanwhile
+	barred  time.Time // no place over the limit until then
+	ended   map[uint64][]time.Time
+	refused map[uint64]time.Time // channels that wait, until then
 }
 
 // leftChannel: a channel's session whose player went on.
@@ -92,7 +89,6 @@ type room struct {
 	old     []sessionRef // what the new one takes the place of
 	ended   []uint64     // the watched channels among them (a line with one connection)
 	over    bool         // the line is over its limit until a report shows what was left
-	first   bool         // it was not before, and the channel is a new one
 	total   int          // the line's connections beside the new one
 }
 
@@ -168,8 +164,7 @@ func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, now 
 	if total < maxConn {
 		return r
 	}
-	again := slices.ContainsFunc(e.sessionsOf(ln, addr, now), func(s uplink.ReportSession) bool { return s.Channel == uint64(ch) && !leftChannel(s) })
-	r.over, r.first = true, total == maxConn && !again
+	r.over = true
 	if total > maxConn && !z.over(now) || z != nil && now.Before(z.barred) {
 		return room{limited: true}
 	}
@@ -234,8 +229,13 @@ func (e *Engine) takePlace(line int64, maxConn int, addr netip.Addr, ch int64, n
 	w := lineAt{uint64(line), addr}
 	r := e.roomFor(w.line, addr, ch, maxConn, now)
 	e.replaceSessions(r.old, now)
-	if !r.over && len(r.ended) == 0 {
-		return
+	if !r.over { // everything counted, the line is within its limit
+		if z := e.zaps[w]; z != nil {
+			z.until, z.extra = time.Time{}, 0
+		}
+		if len(r.ended) == 0 {
+			return
+		}
 	}
 	z := e.zaps[w]
 	if z == nil {
@@ -251,13 +251,7 @@ func (e *Engine) takePlace(line int64, maxConn int, addr netip.Addr, ch int64, n
 	if !r.over {
 		return
 	}
-	if r.first || !z.over(now) {
-		z.since = now
-	}
-	z.extra = r.total + 1 - maxConn
-	if until := now.Add(zapGrace); until.Before(z.since.Add(zapStreak)) {
-		z.until = until
-	}
+	z.until, z.extra = now.Add(zapGrace), r.total+1-maxConn
 }
 
 // zapsElsewhere is how many of the line's connections at other addresses are
@@ -316,16 +310,16 @@ func (e *Engine) zapRefused(w lineAt, ch uint64, now time.Time) {
 }
 
 // zapSpare is how many sessions lines may have over their limits now, and
-// the lines whose time for that is over (e.mu held).
-func (e *Engine) zapSpare(now time.Time) (spare map[uint64]int, ended map[uint64]*zapState) {
-	spare, ended = map[uint64]int{}, map[uint64]*zapState{}
+// the lines at addresses whose time for that is over (e.mu held).
+func (e *Engine) zapSpare(now time.Time) (spare map[uint64]int, ended []lineAt) {
+	spare = map[uint64]int{}
 	for w, z := range e.zaps {
 		switch {
 		case z.over(now):
 			spare[w.line] += zapOver
 		case !z.until.IsZero():
-			z.since, z.until = time.Time{}, time.Time{}
-			ended[w.line] = z
+			z.until, z.extra = time.Time{}, 0
+			ended = append(ended, w)
 		}
 	}
 	return spare, ended
@@ -374,12 +368,13 @@ func (e *Engine) untilProvider(ctx context.Context, line int64, maxConn int, ip 
 	}
 	w := lineAt{uint64(line), addr.Unmap()}
 	e.mu.Lock()
-	list, ok := e.freeable(w, free, ch, time.Now())
-	if !ok || e.waiting[w] >= limitWaiters {
+	now := time.Now()
+	old, ok := e.leaves(w, free, ch, now)
+	if !ok || len(e.freeable(ch, old, now)) == 0 && !old.direct || e.waiting[w] >= limitWaiters {
 		e.mu.Unlock()
 		return
 	}
-	e.takePlace(line, free, w.ip, ch, time.Now())
+	e.takePlace(line, free, w.ip, ch, now)
 	if e.waiting == nil {
 		e.waiting = map[lineAt]int{}
 	}
@@ -394,10 +389,15 @@ func (e *Engine) untilProvider(ctx context.Context, line int64, maxConn int, ip 
 	}()
 	var asked time.Time
 	for n, deadline := 0, time.Now().Add(limitWait); time.Now().Before(deadline); {
-		if len(list) > 0 && time.Since(asked) >= yieldEvery { // again: its last viewer may just be leaving
-			c := list[n%len(list)]
+		if time.Since(asked) >= yieldEvery { // again: its last viewer may just be leaving, or another one came
+			e.mu.Lock()
+			list := e.freeable(ch, old, time.Now())
+			e.mu.Unlock()
+			if len(list) > 0 {
+				c := list[n%len(list)]
+				e.hub.Send(c.lb, uplink.Message{Type: uplink.MsgControl, Controls: []uplink.ChannelControl{{Channel: c.ch, Action: uplink.ControlYield}}})
+			}
 			n, asked = n+1, time.Now()
-			e.hub.Send(c.lb, uplink.Message{Type: uplink.MsgControl, Controls: []uplink.ChannelControl{{Channel: c.ch, Action: uplink.ControlYield}}})
 		}
 		select {
 		case <-ctx.Done():
@@ -424,44 +424,59 @@ type idleChannel struct {
 	at  time.Time
 }
 
-// freeable is the channels whose provider connection channel ch can have,
-// as nobody else watches, records or relays them: the viewer's own last one
-// first, then the one that began first. False: no connection will free (e.mu
-// held).
-func (e *Engine) freeable(w lineAt, maxConn int, ch int64, now time.Time) ([]idleChannel, bool) {
+// channelAt is a channel on a server.
+type channelAt struct {
+	lb uint32
+	ch string
+}
+
+// leaving is what a viewer leaves for another channel.
+type leaving struct {
+	reported map[channelAt]int  // its sessions in the reports
+	asked    map[channelAt]bool // its tokens no report shows a session of
+	direct   bool               // a Direct Stream connection of the new channel's provider frees with a session
+}
+
+// leaves is what the viewer leaves for channel ch. False: the line has no
+// place for it (e.mu held).
+func (e *Engine) leaves(w lineAt, maxConn int, ch int64, now time.Time) (leaving, bool) {
+	out := leaving{reported: map[channelAt]int{}, asked: map[channelAt]bool{}}
 	r := e.roomFor(w.line, w.ip, ch, maxConn, now)
 	if r.limited || e.hub == nil {
-		return nil, false
+		return out, false
 	}
-	type at struct {
-		lb uint32
-		ch string
-	}
-	leaves, coming := map[at]int{}, map[at]bool{}
-	direct := false // the viewer's own Direct Stream connection frees with its session
-	prov := e.chanInfo[chanID(ch)].First
-	leave := func(lb uint32, c uint64) {
-		id := chanID(int64(c))
-		leaves[at{lb, id}]++
-		direct = direct || e.chanInfo[id].Opts.DirectStream && e.chanInfo[id].First == prov
-	}
+	to := e.chanInfo[chanID(ch)]
 	for _, ref := range r.old {
-		if l := e.live[ref.lb]; l != nil && ref.sid != "" {
-			for _, s := range l.rep.Sessions {
-				if s.Session == ref.sid && !isTitle(s.Channel) {
-					leave(ref.lb, s.Channel)
-				}
+		l := e.live[ref.lb]
+		if l == nil || ref.sid == "" {
+			continue
+		}
+		for _, s := range l.rep.Sessions {
+			if s.Session != ref.sid || isTitle(s.Channel) {
+				continue
 			}
+			id := chanID(int64(s.Channel))
+			out.reported[channelAt{ref.lb, id}]++
+			from := e.chanInfo[id]
+			out.direct = out.direct || to.Opts.DirectStream && from.Opts.DirectStream && from.First == to.First
 		}
 	}
 	for _, t := range e.tokens {
-		if isTitle(t.ch) || !e.pending(t) {
-			continue
+		if !isTitle(t.ch) && slices.Contains(r.old, sessionRef{lb: t.lb, nonce: t.nonce}) {
+			out.asked[channelAt{t.lb, chanID(int64(t.ch))}] = true
 		}
-		if slices.Contains(r.old, sessionRef{lb: t.lb, nonce: t.nonce}) {
-			leave(t.lb, t.ch)
-		} else {
-			coming[at{t.lb, chanID(int64(t.ch))}] = true
+	}
+	return out, true
+}
+
+// freeable is the channels whose provider connection channel ch can have,
+// as nobody else watches, records or relays them: what the viewer leaves
+// (old) first, then the one that began first (e.mu held).
+func (e *Engine) freeable(ch int64, old leaving, now time.Time) []idleChannel {
+	coming := map[channelAt]bool{}
+	for _, t := range e.tokens {
+		if c := (channelAt{t.lb, chanID(int64(t.ch))}); !isTitle(t.ch) && !old.asked[c] && e.pending(t) {
+			coming[c] = true
 		}
 	}
 	needs := map[int64]bool{}
@@ -470,7 +485,7 @@ func (e *Engine) freeable(w lineAt, maxConn int, ch int64, now time.Time) ([]idl
 	}
 	var out []idleChannel
 	for k, s := range e.slots {
-		l, c := e.live[k.lb], at{k.lb, s.ch}
+		l, c := e.live[k.lb], channelAt{k.lb, s.ch}
 		if !needs[s.prov] || s.title != nil || s.ch == chanID(ch) || k.holder != stickyKey(s.ch, s.prov) || e.chanInfo[s.ch].Opts.DirectStream ||
 			l == nil || !l.connected || l.rep.Protocol < zapProtocol || coming[c] || timeshiftOf(nil, e.planView, s.ch) == k.lb {
 			continue
@@ -487,10 +502,10 @@ func (e *Engine) freeable(w lineAt, maxConn int, ch int64, now time.Time) ([]idl
 				sessions++
 			}
 		}
-		if max(watched, sessions) > leaves[c] {
+		if max(watched, sessions) > old.reported[c] {
 			continue
 		}
-		out = append(out, idleChannel{lb: k.lb, ch: s.ch, own: leaves[c] > 0, at: s.at})
+		out = append(out, idleChannel{lb: k.lb, ch: s.ch, own: old.reported[c] > 0 || old.asked[c], at: s.at})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].own != out[j].own {
@@ -498,5 +513,5 @@ func (e *Engine) freeable(w lineAt, maxConn int, ch int64, now time.Time) ([]idl
 		}
 		return out[i].at.Before(out[j].at)
 	})
-	return out, len(out) > 0 || direct && e.chanInfo[chanID(ch)].Opts.DirectStream
+	return out
 }
