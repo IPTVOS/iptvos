@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -104,7 +105,7 @@ func (h *Handler) saveWebhook(w http.ResponseWriter, r *http.Request, cur *store
 			return
 		}
 	}
-	if len(in.Description) > 200 {
+	if utf8.RuneCountInString(in.Description) > 200 {
 		h.badRequest(w, r, "description: max 200 characters")
 		return
 	}

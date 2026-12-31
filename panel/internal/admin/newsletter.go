@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/emailhtml"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -143,7 +144,7 @@ func (h *Handler) registerNewsletters(mux *http.ServeMux) {
 			return
 		}
 		in.Name = strings.TrimSpace(in.Name)
-		if in.Name == "" || len(in.Name) > 80 || strings.TrimSpace(in.Body) == "" || len(in.Body) > 300_000 || len(in.Subject) > 200 || len(in.Preheader) > 200 {
+		if in.Name == "" || utf8.RuneCountInString(in.Name) > 80 || strings.TrimSpace(in.Body) == "" || len(in.Body) > 300_000 || utf8.RuneCountInString(in.Subject) > 200 || utf8.RuneCountInString(in.Preheader) > 200 {
 			h.badRequest(w, r, "a name (at most 80 characters) and a text are needed")
 			return
 		}

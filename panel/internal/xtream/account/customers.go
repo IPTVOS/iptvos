@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -111,7 +112,7 @@ func (h *Handler) customerRegister(w http.ResponseWriter, r *http.Request) {
 	case !validCustomerPassword(in.Password):
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.customer_password")
 		return
-	case len(in.Name) > 100:
+	case utf8.RuneCountInString(in.Name) > 100:
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.bad_request", "detail", "name too long")
 		return
 	}
@@ -409,7 +410,7 @@ func (h *Handler) customerProfile(w http.ResponseWriter, r *http.Request, s *ses
 	p := store.CustomerPatch{}
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
-		if len(n) > 100 {
+		if utf8.RuneCountInString(n) > 100 {
 			httpx.Error(w, r, h.b, http.StatusBadRequest, "error.bad_request", "detail", "name too long")
 			return
 		}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/billing"
@@ -120,7 +121,7 @@ func (h *Handler) createCustomer(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.email_invalid")
 		return
 	}
-	if len(in.Name) > 100 {
+	if utf8.RuneCountInString(in.Name) > 100 {
 		h.badRequest(w, r, "name too long")
 		return
 	}

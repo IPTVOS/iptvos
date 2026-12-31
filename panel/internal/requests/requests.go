@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/alert"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
@@ -75,7 +76,7 @@ func (s *Service) Create(ctx context.Context, by Requester, kind string, tmdbID 
 	if !v.RequestsEnabled {
 		return nil, ErrDisabled
 	}
-	if len(note) > 500 {
+	if utf8.RuneCountInString(note) > 500 {
 		return nil, ErrBadMessage
 	}
 	if n, _ := s.st.RequestsToday(ctx, by.Kind, by.ID); v.RequestsPerDay > 0 && n >= v.RequestsPerDay {
@@ -155,7 +156,7 @@ func (s *Service) Report(ctx context.Context, by Requester, targetKind string, t
 	if !Reasons[reason] {
 		return nil, ErrBadReason
 	}
-	if len(message) > 1000 {
+	if utf8.RuneCountInString(message) > 1000 {
 		return nil, ErrBadMessage
 	}
 	switch targetKind {

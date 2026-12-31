@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -79,7 +80,7 @@ func (h *Handler) saveSLA(w http.ResponseWriter, r *http.Request, id int) {
 		return
 	}
 	in.ID, in.Name = id, strings.TrimSpace(in.Name)
-	if in.Name == "" || len(in.Name) > 80 || in.FirstResponseMinutes < 1 || in.FirstResponseMinutes > 100000 ||
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 80 || in.FirstResponseMinutes < 1 || in.FirstResponseMinutes > 100000 ||
 		in.ResolutionMinutes < 1 || in.ResolutionMinutes > 500000 ||
 		(in.Kind != "" && in.Kind != "customer" && in.Kind != "escalation") ||
 		(in.Priority != "" && in.Priority != "low" && in.Priority != "normal" && in.Priority != "high" && in.Priority != "urgent") {
@@ -213,7 +214,7 @@ func (h *Handler) saveIncident(w http.ResponseWriter, r *http.Request, id int64)
 	}
 	in.ID, in.Title = id, strings.TrimSpace(in.Title)
 	in.Source = "" // only the panel opens incidents for a source (status watch)
-	if in.Title == "" || len(in.Title) > 200 || len(in.Message) > 5000 || len(in.Resolution) > 5000 || len(in.StreamIDs) > 500 {
+	if in.Title == "" || utf8.RuneCountInString(in.Title) > 200 || utf8.RuneCountInString(in.Message) > 5000 || utf8.RuneCountInString(in.Resolution) > 5000 || len(in.StreamIDs) > 500 {
 		h.badRequest(w, r, "title (max. 200) is required")
 		return
 	}
@@ -294,7 +295,7 @@ func (h *Handler) saveKB(w http.ResponseWriter, r *http.Request, id int) {
 		return
 	}
 	in.ID, in.Title = id, strings.TrimSpace(in.Title)
-	if in.Title == "" || len(in.Title) > 200 || strings.TrimSpace(in.Body) == "" || len(in.Body) > 50000 {
+	if in.Title == "" || utf8.RuneCountInString(in.Title) > 200 || strings.TrimSpace(in.Body) == "" || utf8.RuneCountInString(in.Body) > 50000 {
 		h.badRequest(w, r, "title (max. 200) and text are required")
 		return
 	}

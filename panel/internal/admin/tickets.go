@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -402,7 +403,7 @@ func (h *Handler) ticketAction(w http.ResponseWriter, r *http.Request) {
 		Action string `json:"action"`
 		Detail string `json:"detail"`
 	}
-	if err := decode(w, r, &in); err != nil || in.Action == "" || len(in.Action) > 40 || len(in.Detail) > 300 {
+	if err := decode(w, r, &in); err != nil || in.Action == "" || len(in.Action) > 40 || utf8.RuneCountInString(in.Detail) > 300 {
 		h.badRequest(w, r, "action is required")
 		return
 	}
@@ -453,7 +454,7 @@ func (h *Handler) saveTicketCategory(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	in.ID, in.Name = id, strings.TrimSpace(in.Name)
-	if in.Name == "" || len(in.Name) > 80 || len(in.Description) > 300 {
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 80 || utf8.RuneCountInString(in.Description) > 300 {
 		h.badRequest(w, r, "name (max. 80) is required")
 		return
 	}
@@ -512,7 +513,7 @@ func (h *Handler) saveTicketReply(w http.ResponseWriter, r *http.Request, id int
 		return
 	}
 	in.Title, in.Body = strings.TrimSpace(in.Title), strings.TrimSpace(in.Body)
-	if in.Title == "" || len(in.Title) > 100 || in.Body == "" || len(in.Body) > tickets.MaxBody {
+	if in.Title == "" || utf8.RuneCountInString(in.Title) > 100 || in.Body == "" || utf8.RuneCountInString(in.Body) > tickets.MaxBody {
 		h.badRequest(w, r, "title (max. 100) and text are required")
 		return
 	}
