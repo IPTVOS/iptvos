@@ -849,3 +849,41 @@ func TestHeadOfARelayedTitleIsNoPlay(t *testing.T) {
 		t.Errorf("after a HEAD of another title: %d, %d connections, %d plays", w.Code, conns(), plays())
 	}
 }
+
+// library adds a library of URLs with these titles and gives it to the lines.
+func (p *playerPanel) library(kind string, adult bool, titles []store.RemoteTitle, lines ...*store.User) (int, map[string]int64) {
+	p.Helper()
+	ctx := context.Background()
+	lib := int(p.insert(`INSERT INTO vod_libraries (name, kind, source, adult) VALUES ($1, $2, 'remote', $3)`, "Library "+kind+" "+p.tag, kind, adult))
+	p.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM vod_libraries WHERE id = $1`, lib) })
+	res, err := p.st.UpsertRemoteTitles(ctx, lib, titles)
+	if err != nil {
+		p.Fatal(err)
+	}
+	for _, u := range lines {
+		if _, err := p.pool.Exec(ctx, `INSERT INTO bouquet_libraries (bouquet_id, library_id) SELECT bouquet_id, $2 FROM user_bouquets WHERE user_id = $1`, u.ID, lib); err != nil {
+			p.Fatal(err)
+		}
+	}
+	return lib, res.ItemIDs
+}
+
+// Movies by rating: 10.0 is better than 9.5.
+func TestPortalSortsByRating(t *testing.T) {
+	p := newPlayerPanel(t)
+	box := p.line("mag", "")
+	p.library("movie", false, []store.RemoteTitle{
+		{Key: "a", Title: "Second", Rating: 9.5, URL: "https://files.example.com/1.mkv"},
+		{Key: "b", Title: "First", Rating: 10, URL: "https://files.example.com/2.mkv"},
+		{Key: "c", Title: "Third", Rating: 3, URL: "https://files.example.com/3.mkv"},
+	}, box)
+	var page struct {
+		Data []struct {
+			Name string `json:"name"`
+		} `json:"data"`
+	}
+	p.portal(box)("type=vod&action=get_ordered_list&sortby=rating", &page)
+	if got := fmt.Sprint(page.Data); got != "[{First} {Second} {Third}]" {
+		t.Errorf("by rating: %s", got)
+	}
+}

@@ -139,3 +139,19 @@ func TestRemoteTitles(t *testing.T) {
 		t.Fatalf("scanned title deleted as remote: %v", err)
 	}
 }
+
+// A series whose name ends in a number of the future was stored as a title of
+// that year: the next import finds it all the same.
+func TestFindSeriesOnceReadWithAFutureYear(t *testing.T) {
+	s, ctx := vodTestStore(t)
+	lib := vodTestLibrary(t, s, ctx, "Future year test", "series")
+	eps := []RemoteEpisode{{Season: 1, Episode: 1, URL: "http://203.0.113.5/series/u/p/90211.mkv"}}
+	old, err := s.UpsertRemoteTitles(ctx, lib.ID, []RemoteTitle{{Key: "harbour (2049)", Title: "Harbour", Year: 2049, Episodes: eps}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := []RemoteTitle{{Key: "harbour 2049", Title: "Harbour 2049", Episodes: eps}}
+	if err := s.FindSeries(ctx, lib.ID, now); err != nil || now[0].Item != old.ItemIDs["harbour (2049)"] {
+		t.Fatalf("item %d, want %d (%v)", now[0].Item, old.ItemIDs["harbour (2049)"], err)
+	}
+}

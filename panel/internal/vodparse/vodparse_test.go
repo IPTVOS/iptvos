@@ -1,6 +1,9 @@
 package vodparse
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
 
 func TestMovies(t *testing.T) {
 	cases := []struct {
@@ -92,5 +95,18 @@ func TestYearBeforeTags(t *testing.T) {
 	}
 	if got, y := MovieName("Paper Lantern [DE]"); got != "Paper Lantern" || y != 0 {
 		t.Errorf("a tag is no year: %q, %d", got, y)
+	}
+}
+
+// A number of the future is part of the title, not its year.
+func TestFutureYearIsTitle(t *testing.T) {
+	for name, want := range map[string]string{"Harbour 2049": "Harbour 2049", "Harbour 2049 (2017) 4K": "Harbour 2049 2017", "Harbour 2049 2017 1080p": "Harbour 2049 2017", "Harbour 2017": "Harbour 2017"} {
+		got, y := MovieName(name)
+		if y > 0 {
+			got += " " + strconv.Itoa(y)
+		}
+		if got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
 	}
 }

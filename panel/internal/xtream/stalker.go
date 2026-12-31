@@ -845,6 +845,7 @@ type stalkerMovie struct {
 	id                                               int64 // XC stream id; a series: stalkerSeriesOffset + item id
 	name, oname, desc, pic, genres, director, actors string
 	year, rating                                     string
+	score                                            float32 // rating as a number
 	runtime                                          int
 	added                                            time.Time
 	adult                                            bool
@@ -882,7 +883,7 @@ func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie,
 		for i := range items {
 			it := &items[i]
 			out = append(out, stalkerMovie{id: movieOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: logo(panelBase(r), it.Poster),
-				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating),
+				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating), score: it.Rating,
 				runtime: it.Runtime, added: it.AddedAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), ext: containerExt(it.Container)})
 		}
 	}
@@ -953,7 +954,7 @@ func (h *Handler) stalkerSeries(r *http.Request, u *store.User) ([]stalkerMovie,
 		for i := range items {
 			it := &items[i]
 			out = append(out, stalkerMovie{id: stalkerSeriesOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: logo(panelBase(r), it.Poster),
-				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating),
+				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating), score: it.Rating,
 				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), series: it})
 		}
 	}
@@ -1177,7 +1178,7 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 		case "name":
 			sort.SliceStable(list, func(i, j int) bool { return list[i].name < list[j].name })
 		case "rating":
-			sort.SliceStable(list, func(i, j int) bool { return list[i].rating > list[j].rating })
+			sort.SliceStable(list, func(i, j int) bool { return list[i].score > list[j].score })
 		default: // added: newest first
 			sort.SliceStable(list, func(i, j int) bool { return list[i].added.After(list[j].added) })
 		}

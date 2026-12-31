@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Video file extensions taken into the library.
@@ -168,8 +169,10 @@ func titleYear(folder string) (string, int) {
 			if m == nil {
 				break
 			}
-			if before := padded[:from+m[2]]; strings.Trim(before, " ._([-|:") != "" {
-				year, _ = strconv.Atoi(padded[from+m[2] : from+m[3]])
+			y, _ := strconv.Atoi(padded[from+m[2] : from+m[3]])
+			// no film is of a later year than the next: "Harbour 2049" is a title
+			if before := padded[:from+m[2]]; strings.Trim(before, " ._([-|:") != "" && y <= time.Now().Year()+1 {
+				year = y
 				s = strings.NewReplacer(".", " ", "_", " ").Replace(strings.TrimRight(before, " (["))
 				break
 			}
