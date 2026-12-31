@@ -462,8 +462,9 @@ installs_hold() {
   mkfifo "$d/in" "$d/out" || { rm -rf "$d"; return 1; }
   # root opens both pipes (a directory only root reads); the holder gets them
   # as its input and output and never sees a path
-  # 8>&-: the agent lock (agent_lock) stays with root, not with the service user
-  as_svc flock -n -x "$INSTALLS_LOCK" sh -c 'echo held; read -r _ || true' < "$d/in" > "$d/out" 2>/dev/null 8>&- &
+  # 8>&- 9>&-: the locks of the agent (agent_lock) and of an update (update_begin)
+  # stay with root, not with the service user
+  as_svc flock -n -x "$INSTALLS_LOCK" sh -c 'echo held; read -r _ || true' < "$d/in" > "$d/out" 2>/dev/null 8>&- 9>&- &
   INSTALLS_HOLDER=$!
   exec {INSTALLS_TO}> "$d/in"
   exec {INSTALLS_FROM}< "$d/out"
@@ -1753,7 +1754,8 @@ pre_update_dump() {
 update_begin() {
   exec 9> "$APP/update.lock"
   flock -n 9 || die "another update runs on this server – wait for it to end, then: sudo iptvos update"
-  find "$APP" -mindepth 1 -maxdepth 1 -type d -name '.update.*' -mmin +60 -exec rm -rf -- {} +
+  install -d -m 755 "$DIST"
+  find "$APP" "$DIST" -mindepth 1 -maxdepth 1 -type d \( -name '.update.*' -o -name '.keep.*' -o -name '.old.*' \) -mmin +60 -exec rm -rf -- {} +
   rm -rf "$APP"/releases/*.new   # copies that were not finished
 }
 
@@ -1873,7 +1875,8 @@ cmd_update() {
   # on the data disk: /tmp may be small (RAM) or mounted noexec
   tmp="$(mktemp -d "$APP/.update.XXXXXX")"
   # a hand-over from the older host command (below) leaves its folder to this one
-  local handed="${IPTVOS_HANDOFF_TMP:-}"
+  # (no local: the trap runs when this function is left)
+  handed="${IPTVOS_HANDOFF_TMP:-}"
   [[ "$handed" =~ ^/opt/iptvos/\.update\.[A-Za-z0-9]+$ ]] || handed=""
   trap 'rm -rf "${tmp:-}" ${handed:+"$handed"}' EXIT
   if [ -z "$pkg" ]; then

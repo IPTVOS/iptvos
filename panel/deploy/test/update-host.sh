@@ -258,6 +258,28 @@ run iptvos update
 [ ! -e "$APP/.update.dead01" ] || bad "the folder of a killed update stays"
 [ -e "$APP/.update.new001" ] || bad "a fresh folder was taken for a dead one"
 
+mkdir -p "$APP/dist/.keep.dead01" "$APP/dist/.old.2.0.9" "$APP/dist/.keep.new001"; touch -d '3 hours ago' "$APP"/dist/.[ko]*.dead01 "$APP/dist/.old.2.0.9"
+publish 2.1.2; run iptvos update
+[ "$rc" = 0 ] && [ ! -e "$APP/dist/.keep.dead01" ] && [ ! -e "$APP/dist/.old.2.0.9" ] || bad "what a killed update left of the load balancers' files stays: $(ls -A "$APP/dist")"
+[ -e "$APP/dist/.keep.new001" ] || bad "a fresh folder of the load balancers' files was taken for a dead one"
+# the hand-over's folder goes with the update that failed after it, too
+rm -rf "$APP"/.update.*; publish 2.1.3; touch $T/cp-fails; run iptvos update; rm -f $T/cp-fails
+[ "$rc" = 1 ] && has "$out" "Handing over" "an update that fails after the hand-over"
+[ -z "$(ls -d "$APP"/.update.* 2>/dev/null)" ] || bad "the hand-over's folder stays: $(ls -d "$APP"/.update.*)"
+rm -rf "$APP"/.update.*; run iptvos update
+[ "$rc" = 0 ] && [ -z "$(ls -d "$APP"/.update.* 2>/dev/null)" ] || bad "the hand-over's folder stays after an update: exit $rc, $(ls -d "$APP"/.update.*)"
+publish 2.1.1
+
+# the process that holds the load balancer installs back keeps none of root's locks (fd 8 and 9)
+installed
+# shellcheck disable=SC1091 # the host command, its helpers only
+( IPTVOS_LIB_ONLY=1 . /d/panel/iptvos; set +e
+  exec 8> $T/lock8 9> $T/lock9
+  installs_hold || { echo "installs_hold failed"; exit; }
+  for p in $(pgrep -u iptvos); do ls "/proc/$p/fd"; done
+  installs_release ) > $T/holder 2>&1
+grep -qx 0 $T/holder && ! grep -qx '[89]' $T/holder || bad "the installs' holder keeps root's locks: $(cat $T/holder)"
+
 # ---- the dump before an update never fills the disk ----------------------------------------
 installed; echo 900 > $T/df-free
 run iptvos update
