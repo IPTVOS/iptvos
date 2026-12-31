@@ -191,6 +191,37 @@ func TestStreamLinkProtection(t *testing.T) {
 	}
 	redis.FlushAll()
 
+	// a remote title the panel passes on: the same for its link (there is no
+	// such title here: a link that opens ends in another answer than 403)
+	line, err := st.UserByUsername(ctx, "linkguard")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := httptest.NewRequest("GET", "/movie/linkguard/pw-linkguard/5.mkv", nil)
+	from.RemoteAddr = home + ":40000"
+	rel, err := url.Parse(h.relayLink(from, line, 5, 0, "mkv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !opens(rel.Path, home) || !opens(rel.Path, home6) || opens(rel.Path, other) {
+		t.Fatal("a passed-on title opens only for the viewer it was handed to")
+	}
+	tok, _, _ = strings.Cut(strings.TrimPrefix(rel.Path, "/vodrelay/"), "/")
+	rt, err := h.links.Open(tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, seek := rt, rt
+	gone.Issued -= 3600
+	seek.Issued -= 3600 - 30
+	if opens("/vodrelay/"+h.links.Seal(gone), home) {
+		t.Fatal("an expired link of a title opened")
+	}
+	if !h.linkOpens(ctx, seek, home, time.Now()) || !h.linkOpens(ctx, seek, home, time.Now().Add(2*time.Hour)) {
+		t.Fatal("seeking in a film that runs goes on after the end")
+	}
+	redis.FlushAll()
+
 	// however many titles a device opens: one entry per playlist, not kept
 	// much longer than it can be asked for
 	if _, err := set.Update(ctx, map[string]any{"token_ttl_hours": float64(720)}); err != nil {

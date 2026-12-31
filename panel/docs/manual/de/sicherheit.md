@@ -271,7 +271,10 @@ Gut zu wissen, bevor du es einschaltest:
   Kunden die Playlist neu laden, oft 24 Stunden.
 - Apps, die die Playlist über einen eigenen Server holen, können sie nicht
   abspielen.
-- Nicht erfasst sind Apps, die sich mit dem Benutzernamen anmelden (Xtream Codes
+- Filme und Folgen aus einer entfernten Quelle, die das Panel selbst durchreicht,
+  bekommen einen Link derselben Art, auch in Apps mit Anmeldung. In einem laufenden
+  Film lässt sich noch zwölf Stunden nach Ende der Gültigkeit spulen.
+- Sonst nicht erfasst sind Apps, die sich mit dem Benutzernamen anmelden (Xtream Codes
   API), und Enigma2-Bouquets: Sie nutzen keine Playlist-Links.
 - Mit **Legacy (Benutzername/Passwort im Link)** unter **Playlist & API** hat die
   Option keine Wirkung; die Seite sagt es dann.

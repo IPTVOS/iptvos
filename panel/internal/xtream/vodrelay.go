@@ -64,7 +64,8 @@ func (h *Handler) relayLink(r *http.Request, u *store.User, itemID, episodeID in
 	if h.links == nil {
 		return ""
 	}
-	t := secure.PlayToken{Kind: secure.PlayMovie, LineID: u.ID, ID: itemID, PassFP: secure.PasswordFingerprint(u.PasswordHash)}
+	t := h.playlistToken(r, u) // lifetime and address as in a playlist
+	t.Kind, t.ID = secure.PlayMovie, itemID
 	if episodeID > 0 {
 		t.Kind, t.ID = secure.PlaySeries, episodeID
 	}
@@ -97,6 +98,10 @@ func (h *Handler) vodRelay(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		h.authError(w, r, err)
+		return
+	}
+	if !h.linkOpens(ctx, t, httpx.ClientIP(r), time.Now()) {
+		httpx.Text(w, r, h.b, http.StatusForbidden, "error.link_reload")
 		return
 	}
 	if err = auth.CheckAccount(u); err == nil {
