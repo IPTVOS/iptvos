@@ -367,3 +367,22 @@ func TestPacks(t *testing.T) {
 
 // noGroup: a group without a database behind it (nothing is taken back).
 func noGroup(f func() error) error { return f() }
+
+// TestIPTVOSLinkedAgain: a panel unlinked while its last document still runs
+// the module has its guides back as soon as it is linked again.
+func TestIPTVOSLinkedAgain(t *testing.T) {
+	s, linked := New(nil, nil), false
+	s.SetIPTVOS(IPTVOS{Active: func() bool { return true }, Resolve: func(context.Context) (*Access, error) {
+		if !linked {
+			return nil, ErrNotLinked
+		}
+		return &Access{Base: "https://epg.example/p/x", Sig: "00", ExpiresAt: time.Now().Add(6 * time.Hour)}, nil
+	}})
+	if _, err := s.iptvosAccess(context.Background()); !errors.Is(err, ErrNotLinked) {
+		t.Fatal(err)
+	}
+	linked = true
+	if _, err := s.iptvosAccess(context.Background()); err != nil {
+		t.Fatalf("linked again: %v", err)
+	}
+}

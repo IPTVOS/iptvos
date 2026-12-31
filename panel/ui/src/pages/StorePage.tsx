@@ -167,7 +167,7 @@ function OnThisPanel({ d, storeURL }: { d: StorePageData; storeURL: string }) {
   // bought or ordered for this panel and not in the document yet
   const coming = (d.catalogue?.modules ?? []).map((m) => ({ m, s: moduleState(m, d) })).filter(({ m, s }) => !keys.has(m.key) && (s.kind === 'paused' || s.kind === 'switching_on' || s.kind === 'no_key' || s.kind === 'waiting_payment'));
   const rows = [
-    ...running.map((r) => ({ key: r.key, name: r.name, product: r.module, cached: true, s: (r.paused ? { kind: 'paused' } : r.module ? moduleState(r.module, d) : r.m.trial ? { kind: 'trial', until: r.m.until } : { kind: 'active', until: r.m.until, renews: false }) as ModuleState, quota: r.m.quota })),
+    ...running.map((r) => ({ key: r.key, name: r.name, product: r.module, cached: true, s: (r.paused ? { kind: 'paused' } : r.module ? moduleState(r.module, d) : r.m.trial ? { kind: 'trial', until: r.m.ends ?? r.m.until } : { kind: 'active', until: r.m.until, renews: false }) as ModuleState, quota: r.m.quota })),
     ...coming.map(({ m, s }) => ({ key: m.key, name: moduleText(m, lang).name, product: m, cached: false, s, quota: m.quota })),
     ...unlistedPauses(d).map((x) => ({ key: x.module, name: x.name, product: undefined, cached: false, s: { kind: 'paused' } as const, quota: x.quota })),
   ];

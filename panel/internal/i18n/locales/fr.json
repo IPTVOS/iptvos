@@ -7881,7 +7881,7 @@
   "admin.hql_nudge_hide": "Masquer",
   "admin.nav_store": "Boutique IPTV OS",
   "admin.store_title": "Boutique IPTV OS",
-  "admin.store_sub": "Le Marketplace est en aperçu. Les achats et les essais ne sont pas encore disponibles.",
+  "admin.store_sub": "Ce qu’IPTV OS propose à ce panneau en ce moment et ce qui y est actif.",
   "admin.store_owner_only": "Seul le propriétaire du panneau peut ouvrir la boutique IPTV OS.",
   "admin.store_refresh": "Actualiser",
   "admin.store_refreshed": "Vérifié auprès d'IPTV OS.",

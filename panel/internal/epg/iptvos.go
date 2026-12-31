@@ -182,6 +182,9 @@ func (s *Service) iptvosAccess(ctx context.Context) (*Access, error) {
 		st.mu.Unlock()
 		return nil, err
 	}
+	if errors.Is(err, ErrNotLinked) { // the panel's own answer, nothing to wait for: linked again it works at once
+		return nil, err
+	}
 	if err != nil {
 		return nil, s.iptvosFailed(err)
 	}

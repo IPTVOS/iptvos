@@ -25,6 +25,8 @@ test('a module nobody has: available, with its trial while the trial is open', (
 test('what runs is what the entitlement says: trial, or active with the subscription\'s own end', () => {
   assert.deepEqual(moduleState(epg, page({ modules: [{ key: 'epg', until: '2026-12-28T00:00:00Z', trial: true, quota: {} }], subs: [sub({ trial: true, paid_until: '2026-12-28T00:00:00Z' })] }), NOW),
     { kind: 'trial', until: '2026-12-28T00:00:00Z', ordered: false });
+  // a trial longer than the document that switches it on: its own end
+  assert.equal(moduleState(epg, page({ modules: [{ key: 'epg', until: '2026-12-28T00:00:00Z', ends: later, trial: true, quota: {} }] }), NOW).until, later);
   // bought during the trial, not paid yet: no second checkout
   assert.deepEqual(moduleState(epg, page({ modules: [{ key: 'epg', until: '2026-12-28T00:00:00Z', trial: true, quota: {} }], subs: [sub({ trial: true, open_order: true, paid_until: '2026-12-28T00:00:00Z' })] }), NOW),
     { kind: 'trial', until: '2026-12-28T00:00:00Z', ordered: true });

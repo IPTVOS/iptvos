@@ -81,6 +81,7 @@ type ActiveModule struct {
 	Sub   int64          `json:"sub,omitempty"` // subscription identity for store display only
 	Key   string         `json:"key"`
 	Until time.Time      `json:"until"` // the earlier of its own end and the document's
+	Ends  time.Time      `json:"ends"`  // its own end: the document is renewed until then
 	Trial bool           `json:"trial"`
 	Quota map[string]int `json:"quota"`
 	// Package: its code is in the package with modules only.
@@ -304,7 +305,7 @@ func (s *Service) Entitlements() EntitlementStatus {
 		if q == nil {
 			q = map[string]int{}
 		}
-		st.Modules = append(st.Modules, ActiveModule{Sub: m.Sub, Key: m.Key, Until: until, Trial: m.Trial, Quota: q, Package: m.Package})
+		st.Modules = append(st.Modules, ActiveModule{Sub: m.Sub, Key: m.Key, Until: until, Ends: m.Until, Trial: m.Trial, Quota: q, Package: m.Package})
 	}
 	return st
 }

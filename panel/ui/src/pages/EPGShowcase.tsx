@@ -40,7 +40,7 @@ type Country = { code: string; channels: number; programmes: number; updated: st
 type Pack = { code: string; countries: string[]; channels: number; programmes: number };
 export interface EPGIPTVOS {
   state: 'included' | 'not_linked' | 'not_entitled' | 'off' | 'unavailable';
-  hq?: string; trial?: boolean; until?: string; countries: Country[]; packs?: Pack[];
+  hq?: string; trial?: boolean; ends?: string; countries: Country[]; packs?: Pack[];
 }
 export const useEPGIPTVOS = () =>
   useQuery({ queryKey: ['epg-iptvos'], queryFn: () => api<EPGIPTVOS>('GET', '/api/admin/epg/iptvos'), staleTime: 5 * 60_000 });
@@ -142,13 +142,13 @@ export function EPGShowcase({ sources, canWrite }: { sources: EPGSource[]; canWr
   const nCountries = (n: number) => t(n === 1 ? 'admin.epg_iptvos_n_countries_one' : 'admin.epg_iptvos_n_countries', { n });
   const nChannels = (n: number) => t(n === 1 ? 'admin.n_channels_one' : 'admin.n_channels', { n: n.toLocaleString() });
 
-  const left = d.trial && d.until ? daysLeft(d.until) : 0;
+  const left = d.trial && d.ends ? daysLeft(d.ends) : 0;
 
   return (
     <Card className="mb-5">
       <CardHeader icon={<Tv />} title={t('admin.epg_iptvos_title')} description={t('admin.epg_iptvos_pitch')}
         actions={<>
-          {d.trial && d.until ? <StatusDot tone={left > 3 ? 'info' : 'warn'} label={t(left === 1 ? 'admin.epg_iptvos_trial_one' : 'admin.epg_iptvos_trial', { n: left, date: fmtDate(d.until, lang) })} /> : <StatusDot tone="ok" label={t('admin.epg_iptvos_active')} />}
+          {d.trial && d.ends ? <StatusDot tone={left > 3 ? 'info' : 'warn'} label={t(left === 1 ? 'admin.epg_iptvos_trial_one' : 'admin.epg_iptvos_trial', { n: left, date: fmtDate(d.ends, lang) })} /> : <StatusDot tone="ok" label={t('admin.epg_iptvos_active')} />}
           {countries.length > 0 && <Badge>{nCountries(countries.length)}</Badge>}
         </>} />
       <CardBody className="space-y-5">

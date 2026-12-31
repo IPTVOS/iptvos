@@ -16,7 +16,7 @@ import (
 // the module asks IPTV OS anything here; the other states come from the
 // panel's own link and entitlement document.
 //
-//	{"state": "included", "trial": bool, "until": time, "countries": [{code, channels, programmes, updated}],
+//	{"state": "included", "trial": bool, "until": time (the module's document), "ends": time (its own end), "countries": [{code, channels, programmes, updated}],
 //	 "packs": [{code, countries, channels, programmes}]}   the module runs (trial or paid)
 //	{"state": "not_linked", "hq": url}     the panel is not linked to an IPTV OS account
 //	{"state": "not_entitled", "hq": url}   linked, no EPG subscription or trial now (never had one, or it ended)
@@ -40,7 +40,7 @@ func (h *Handler) epgIPTVOS(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	base := map[string]any{"hq": hq, "trial": m.Trial, "until": m.Until}
+	base := map[string]any{"hq": hq, "trial": m.Trial, "until": m.Until, "ends": m.Ends}
 	countries, err := h.epg.IPTVOSCountries(ctx)
 	switch {
 	case err == nil:
