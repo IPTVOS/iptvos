@@ -4554,7 +4554,7 @@
   "admin.dns_main_ip_hint": "Los registros de sus dominios apuntan aquí. Vacío = {ip} (la dirección de PUBLIC_URL).",
   "admin.dns_main_ip_none": "Los registros de sus dominios apuntan aquí (no hay PUBLIC_URL de donde tomarla).",
   "admin.dns_manage": "Gestionar el registro DNS con Cloudflare",
-  "admin.dns_manage_desc": "El panel crea el registro (zona {zone}) y lo apunta a la IP del servidor principal de la tarjeta Cloudflare DNS; al eliminar el dominio se elimina el registro.",
+  "admin.dns_manage_desc": "El panel crea el registro (zona {zone}) y lo apunta a la IP del servidor principal de la tarjeta Cloudflare DNS. Al eliminar el dominio se elimina también el registro, salvo que ya existiera.",
   "admin.dns_manage_off": "Conecte primero Cloudflare (tarjeta de abajo).",
   "admin.dns_no_zone": "Ninguna de sus zonas de Cloudflare contiene este dominio.",
   "admin.dns_badge": "DNS: Cloudflare",

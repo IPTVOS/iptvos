@@ -259,6 +259,12 @@ work any more; the reason is below it.
 After that you can tick **Manage the DNS record with Cloudflare** on any domain.
 **Disconnect** removes the connection.
 
+When you untick it or delete the domain, the panel deletes the record at
+Cloudflare only if it created it. A record that was already there is pointed to
+the main server and stays. For records managed before version 2.0.4 the panel does
+not know this; it leaves them, and you delete them at Cloudflare if you no longer
+need them.
+
 Putting Cloudflare's proxy in front of the panel (orange cloud) is a separate
 step, see [Security](./security.md), Origin protection.
 

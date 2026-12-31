@@ -4554,7 +4554,7 @@
   "admin.dns_main_ip_hint": "The records of your domains point here. Empty = {ip} (the address of PUBLIC_URL).",
   "admin.dns_main_ip_none": "The records of your domains point here (there is no PUBLIC_URL to take it from).",
   "admin.dns_manage": "Manage the DNS record with Cloudflare",
-  "admin.dns_manage_desc": "The panel creates the record (zone {zone}) and points it to the main server IP from the Cloudflare DNS card; removing the domain removes the record.",
+  "admin.dns_manage_desc": "The panel creates the record (zone {zone}) and points it to the main server IP from the Cloudflare DNS card. Removing the domain removes the record too, unless it was there before.",
   "admin.dns_manage_off": "Connect Cloudflare first (card below).",
   "admin.dns_no_zone": "None of your Cloudflare zones contains this domain.",
   "admin.dns_badge": "DNS: Cloudflare",

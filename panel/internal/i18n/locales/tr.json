@@ -4554,7 +4554,7 @@
   "admin.dns_main_ip_hint": "Alan adlarınızın kayıtları buraya işaret eder. Boş = {ip} (PUBLIC_URL adresi).",
   "admin.dns_main_ip_none": "Alan adlarınızın kayıtları buraya işaret eder (alınacak PUBLIC_URL yok).",
   "admin.dns_manage": "DNS kaydını Cloudflare ile yönet",
-  "admin.dns_manage_desc": "Panel kaydı ({zone} bölgesi) oluşturur ve Cloudflare DNS kartındaki ana sunucu IP'sine yönlendirir; alan adını kaldırmak kaydı da kaldırır.",
+  "admin.dns_manage_desc": "Panel kaydı ({zone} bölgesi) oluşturur ve Cloudflare DNS kartındaki ana sunucu IP'sine yönlendirir. Alan adını kaldırmak, önceden var olmadıysa kaydı da kaldırır.",
   "admin.dns_manage_off": "Önce Cloudflare'i bağlayın (aşağıdaki kart).",
   "admin.dns_no_zone": "Cloudflare bölgelerinizin hiçbiri bu alan adını içermiyor.",
   "admin.dns_badge": "DNS: Cloudflare",

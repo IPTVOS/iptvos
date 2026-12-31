@@ -269,34 +269,44 @@ type record struct {
 	Comment string `json:"comment,omitempty"`
 }
 
+// Known is the record the panel keeps for a host: its id ("" = none yet) and
+// whether the panel created it.
+type Known struct {
+	ID      string
+	Created bool
+}
+
 // UpsertA points host to ip (A for IPv4, AAAA for IPv6) and returns the
-// record id: the given record is changed, else an existing one of the name
-// and type is reused, else one is created (DNS only). An existing record
-// keeps its proxy setting and comment, and is written only when its address
-// changes.
-func (c *Client) UpsertA(ctx context.Context, zoneID, host, ip, recordID string) (string, error) {
+// record: the one the panel created is changed, else an existing one of the
+// name and type is used (the one known, or right already, first), else one is
+// created (DNS only). An existing record keeps its proxy setting and comment,
+// and is written only when its address changes.
+func (c *Client) UpsertA(ctx context.Context, zoneID, host, ip string, known Known) (Known, error) {
 	typ := "A"
 	if strings.Contains(ip, ":") {
 		typ = "AAAA"
 	}
 	records := "/zones/" + url.PathEscape(zoneID) + "/dns_records"
 	var cur record
-	if recordID != "" {
-		if err := c.do(ctx, http.MethodGet, records+"/"+url.PathEscape(recordID), nil, &cur); err != nil && !notFound(err) {
-			return "", err
+	if known.Created && known.ID != "" {
+		if err := c.do(ctx, http.MethodGet, records+"/"+url.PathEscape(known.ID), nil, &cur); err != nil && !notFound(err) {
+			return Known{}, err
 		}
 	}
-	if cur.ID == "" { // none yet, or it was deleted at Cloudflare
+	created := cur.ID != ""
+	if cur.ID == "" { // none yet, it was deleted at Cloudflare, or it is not the panel's
 		var found []record
 		if err := c.do(ctx, http.MethodGet, records+"?type="+typ+"&name="+url.QueryEscape(host), nil, &found); err != nil {
-			return "", err
+			return Known{}, err
 		}
-		if len(found) > 0 {
-			cur = found[0]
+		for _, r := range found {
+			if cur.ID == "" || r.ID == known.ID || r.Content == ip && cur.ID != known.ID {
+				cur = r
+			}
 		}
 	}
 	if cur.ID != "" && cur.Type == typ && cur.Name == host && cur.Content == ip {
-		return cur.ID, nil
+		return Known{cur.ID, created}, nil
 	}
 	rec := record{Type: typ, Name: host, Content: ip, TTL: 120, Proxied: cur.Proxied, Comment: cur.Comment}
 	if rec.Proxied {
@@ -312,12 +322,13 @@ func (c *Client) UpsertA(ctx context.Context, zoneID, host, ip, recordID string)
 	}
 	err := c.do(ctx, method, path, rec, &out)
 	if err != nil && cur.ID != "" && cur.Type != typ { // it cannot become the other kind
+		cur.ID = ""
 		err = c.do(ctx, http.MethodPost, records, rec, &out)
 	}
 	if err != nil {
-		return "", err
+		return Known{}, err
 	}
-	return out.ID, nil
+	return Known{out.ID, created || cur.ID == ""}, nil
 }
 
 // notFound: the record does not exist (any more).

@@ -106,19 +106,21 @@ func TestClient(t *testing.T) {
 	if _, ok := ZoneFor(zones, "other.org"); ok {
 		t.Fatal("no zone for other.org")
 	}
-	id, err := c.UpsertA(ctx, "z1", "cdn1.example.net", "203.0.113.5", "")
-	if err != nil || f.records[id].Content != "203.0.113.5" || f.records[id].Proxied || f.records[id].Type != "A" {
+	made, err := c.UpsertA(ctx, "z1", "cdn1.example.net", "203.0.113.5", Known{})
+	id := made.ID
+	if err != nil || !made.Created || f.records[id].Content != "203.0.113.5" || f.records[id].Proxied || f.records[id].Type != "A" {
 		t.Fatalf("create: %v %+v", err, f.records[id])
 	}
 	// an existing record of the name is reused, not duplicated
-	id2, err := c.UpsertA(ctx, "z1", "cdn1.example.net", "203.0.113.6", "")
-	if err != nil || id2 != id || len(f.records) != 1 || f.records[id].Content != "203.0.113.6" {
+	id2, err := c.UpsertA(ctx, "z1", "cdn1.example.net", "203.0.113.6", Known{})
+	if err != nil || id2.ID != id || id2.Created || len(f.records) != 1 || f.records[id].Content != "203.0.113.6" {
 		t.Fatalf("reuse: %v %v %+v", err, id2, f.records)
 	}
 	// deleted in Cloudflare: created again
 	delete(f.records, id)
-	id3, err := c.UpsertA(ctx, "z1", "cdn1.example.net", "2001:db8::1", id)
-	if err != nil || f.records[id3].Type != "AAAA" {
+	made, err = c.UpsertA(ctx, "z1", "cdn1.example.net", "2001:db8::1", made)
+	id3 := made.ID
+	if err != nil || !made.Created || f.records[id3].Type != "AAAA" {
 		t.Fatalf("recreate: %v %+v", err, f.records)
 	}
 	if err := c.Delete(ctx, "z1", id3); err != nil || len(f.records) != 0 {
@@ -156,7 +158,7 @@ func TestProblem(t *testing.T) {
 	if err := c.Verify(ctx); err != nil || last != nil {
 		t.Errorf("read only: %v", err)
 	}
-	if _, err := c.UpsertA(ctx, "z1", "a.example.net", "203.0.113.5", ""); Problem(err) != ProblemDNS || last == nil {
+	if _, err := c.UpsertA(ctx, "z1", "a.example.net", "203.0.113.5", Known{}); Problem(err) != ProblemDNS || last == nil {
 		t.Errorf("a change with a token that only reads: %v", err)
 	}
 	if err := New("good", readonly(func(r *http.Request) bool { return r.URL.Path == "/zones" })).Verify(ctx); Problem(err) != "" && Problem(err) != ProblemZones {
@@ -179,16 +181,16 @@ func TestUpsertKeepsProxy(t *testing.T) {
 	ctx, c := context.Background(), New("good", srv.URL)
 	for _, given := range []bool{true, false} { // by its id, and found by its name
 		f.records, f.writes = map[string]record{"r9": {ID: "r9", Type: "A", Name: "panel.example.net", Content: "203.0.113.5", TTL: 1, Proxied: true, Comment: "mine"}}, 0
-		rec := ""
+		rec := Known{}
 		if given {
-			rec = "r9"
+			rec = Known{ID: "r9", Created: true}
 		}
-		if id, err := c.UpsertA(ctx, "z1", "panel.example.net", "203.0.113.5", rec); err != nil || id != "r9" || f.writes != 0 {
-			t.Fatalf("nothing to change: %v %s, %d writes", err, id, f.writes)
+		if got, err := c.UpsertA(ctx, "z1", "panel.example.net", "203.0.113.5", rec); err != nil || got != (Known{"r9", given}) || f.writes != 0 {
+			t.Fatalf("nothing to change: %v %+v, %d writes", err, got, f.writes)
 		}
-		id, err := c.UpsertA(ctx, "z1", "panel.example.net", "203.0.113.6", rec)
+		after, err := c.UpsertA(ctx, "z1", "panel.example.net", "203.0.113.6", rec)
 		got := f.records["r9"]
-		if err != nil || id != "r9" || got.Content != "203.0.113.6" || !got.Proxied || got.TTL != 1 || got.Comment != "mine" {
+		if err != nil || after != (Known{"r9", given}) || got.Content != "203.0.113.6" || !got.Proxied || got.TTL != 1 || got.Comment != "mine" {
 			t.Fatalf("moved: %v %+v", err, got)
 		}
 	}
@@ -244,7 +246,7 @@ func TestTokenIPFilter(t *testing.T) {
 	if err := c.Verify(ctx); err != nil {
 		t.Fatalf("not tried over IPv4: %v", err)
 	}
-	if id, err := c.UpsertA(ctx, "z1", "a.example.net", "203.0.113.5", ""); err != nil || api.records[id].Content != "203.0.113.5" {
+	if got, err := c.UpsertA(ctx, "z1", "a.example.net", "203.0.113.5", Known{}); err != nil || api.records[got.ID].Content != "203.0.113.5" {
 		t.Fatalf("a call with a body: %v %+v", err, api.records)
 	}
 }

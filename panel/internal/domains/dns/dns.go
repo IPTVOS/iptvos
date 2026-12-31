@@ -223,7 +223,7 @@ func (s *Service) SyncDNS(ctx context.Context, d *store.Domain) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	fail := func(err error) error {
-		_ = s.st.SetDomainDNS(ctx, d.ID, d.CFZoneID, d.CFRecordID, d.DNSTarget, err.Error())
+		_ = s.st.SetDomainDNS(ctx, d.ID, d.CFZoneID, d.CFRecordID, d.DNSCreated, d.DNSTarget, err.Error())
 		return err
 	}
 	c, err := s.client(ctx)
@@ -242,23 +242,27 @@ func (s *Service) SyncDNS(ctx context.Context, d *store.Domain) error {
 	if err != nil {
 		return fail(err)
 	}
-	rec := d.CFRecordID
+	rec := cloudflare.Known{ID: d.CFRecordID, Created: d.DNSCreated}
 	if z.ID != d.CFZoneID {
-		rec = ""
+		rec = cloudflare.Known{}
 	}
-	id, err := c.UpsertA(ctx, z.ID, d.Host, ip, rec)
+	rec, err = c.UpsertA(ctx, z.ID, d.Host, ip, rec)
 	if err != nil {
 		return fail(err)
 	}
 	s.doms.Invalidate()
 	s.uses.Note(lastuse.Cloudflare, nil, "") // the record is in order, also when only reading it was needed
-	return s.st.SetDomainDNS(ctx, d.ID, z.ID, id, ip, "")
+	return s.st.SetDomainDNS(ctx, d.ID, z.ID, rec.ID, rec.Created, ip, "")
 }
 
-// RemoveDNS deletes the record the panel created for the domain.
+// RemoveDNS deletes the record the panel created for the domain. A record
+// that was there before stays at Cloudflare; the panel only forgets it.
 func (s *Service) RemoveDNS(ctx context.Context, d *store.Domain) error {
 	if d.CFRecordID == "" || d.CFZoneID == "" {
 		return nil
+	}
+	if !d.DNSCreated {
+		return s.st.SetDomainDNS(ctx, d.ID, "", "", false, "", "")
 	}
 	c, err := s.client(ctx)
 	if err != nil {
@@ -267,10 +271,10 @@ func (s *Service) RemoveDNS(ctx context.Context, d *store.Domain) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if err := c.Delete(ctx, d.CFZoneID, d.CFRecordID); err != nil {
-		_ = s.st.SetDomainDNS(ctx, d.ID, d.CFZoneID, d.CFRecordID, d.DNSTarget, err.Error())
+		_ = s.st.SetDomainDNS(ctx, d.ID, d.CFZoneID, d.CFRecordID, d.DNSCreated, d.DNSTarget, err.Error())
 		return err
 	}
-	return s.st.SetDomainDNS(ctx, d.ID, "", "", "", "")
+	return s.st.SetDomainDNS(ctx, d.ID, "", "", false, "", "")
 }
 
 // Cloudflare returns the API client when a token is set.

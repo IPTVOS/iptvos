@@ -264,6 +264,12 @@ nicht mehr. Der Grund steht darunter.
 Danach kannst du bei jeder Domain **DNS-Eintrag über Cloudflare verwalten**
 ankreuzen. **Trennen** löst die Verbindung.
 
+Nimmst du den Haken weg oder löschst die Domain, löscht das Panel den Eintrag bei
+Cloudflare nur, wenn es ihn angelegt hat. Ein Eintrag, den es schon gab, wird auf
+den Hauptserver gerichtet und bleibt. Bei Einträgen, die schon vor Version 2.0.4
+verwaltet wurden, weiß das Panel das nicht: Es lässt sie stehen, und du löschst sie
+bei Cloudflare, wenn du sie nicht mehr brauchst.
+
 Den Cloudflare-Proxy vor dem Panel (orange Wolke) richtest du davon getrennt ein,
 siehe [Sicherheit](./sicherheit.md), Origin-Schutz.
 

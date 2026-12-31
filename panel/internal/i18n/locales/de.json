@@ -4554,7 +4554,7 @@
   "admin.dns_main_ip_hint": "Die Einträge deiner Domains zeigen hierher. Leer = {ip} (die Adresse von PUBLIC_URL).",
   "admin.dns_main_ip_none": "Die Einträge deiner Domains zeigen hierher (keine PUBLIC_URL, aus der sie übernommen werden kann).",
   "admin.dns_manage": "DNS-Eintrag über Cloudflare verwalten",
-  "admin.dns_manage_desc": "Das Panel legt den Eintrag (Zone {zone}) an und richtet ihn auf die IP des Hauptservers aus der Karte Cloudflare DNS; beim Entfernen der Domain wird der Eintrag gelöscht.",
+  "admin.dns_manage_desc": "Das Panel legt den Eintrag (Zone {zone}) an und richtet ihn auf die IP des Hauptservers aus der Karte Cloudflare DNS. Beim Entfernen der Domain wird auch der Eintrag gelöscht, außer es gab ihn schon vorher.",
   "admin.dns_manage_off": "Verbinde zuerst Cloudflare (Karte unten).",
   "admin.dns_no_zone": "Keine deiner Cloudflare-Zonen enthält diese Domain.",
   "admin.dns_badge": "DNS: Cloudflare",

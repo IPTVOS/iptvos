@@ -198,3 +198,60 @@ func TestTokenForSomeZones(t *testing.T) {
 		t.Fatalf("no zone at all: %v", err)
 	}
 }
+
+// TestForeignRecordsStay: the panel deletes only records it created. One it
+// found is pointed to the main server and left alone when the domain goes.
+func TestForeignRecordsStay(t *testing.T) {
+	a := &api{zones: []cloudflare.Zone{{ID: "z1", Name: "example.net"}}, records: map[string]record{
+		"theirs": {ID: "theirs", Type: "A", Name: "www.example.net", Content: "198.51.100.9", zone: "z1"},
+		"spare":  {ID: "spare", Type: "A", Name: "two.example.net", Content: "198.51.100.9", zone: "z1"},
+		"same":   {ID: "same", Type: "A", Name: "two.example.net", Content: "203.0.113.5", zone: "z1"}}}
+	f := setup(t, a)
+	f.must(f.SetDNSToken(f.ctx, "token"))
+	sync := func(id int64, host string, managed bool) *store.Domain {
+		t.Helper()
+		f.must(f.SyncDNS(f.ctx, f.domain(id, host, managed)))
+		return f.domain(id, host, managed)
+	}
+	add := func(host string) *store.Domain {
+		t.Helper()
+		d := f.domain(0, host, true)
+		return sync(d.ID, host, true)
+	}
+	// its own record goes with the domain, also after it was updated
+	own := add("tv.example.net")
+	own = sync(own.ID, "tv.example.net", true)
+	if len(a.records) != 4 || own.CFRecordID != "new1" {
+		t.Fatalf("created: %+v %+v", own, a.records)
+	}
+	f.must(f.RemoveDNS(f.ctx, own))
+	if _, ok := a.records["new1"]; ok {
+		t.Fatal("the panel's own record is left over")
+	}
+	// one that was there is used and stays
+	www := add("www.example.net")
+	if www.CFRecordID != "theirs" || a.records["theirs"].Content != "203.0.113.5" {
+		t.Fatalf("an existing record is used: %+v %+v", www, a.records)
+	}
+	// the domain gets another name: a record of its own, theirs keeps its name
+	www = sync(www.ID, "web.example.net", true)
+	if a.records["theirs"].Name != "www.example.net" || www.CFRecordID == "theirs" || a.records[www.CFRecordID].Name != "web.example.net" {
+		t.Fatalf("renamed: %+v %+v", www, a.records)
+	}
+	web := www.CFRecordID
+	www = sync(www.ID, "web.example.net", false)
+	if _, ok := a.records[web]; ok {
+		t.Fatal("no longer managed: the panel's own record is left over")
+	}
+	if _, ok := a.records["theirs"]; !ok || www.CFRecordID != "" || len(a.records) != 3 {
+		t.Fatalf("no longer managed: %+v %+v", www, a.records)
+	}
+	two := add("two.example.net")
+	if two.CFRecordID != "same" || a.records["spare"].Content != "198.51.100.9" {
+		t.Fatalf("the record that is right already is the one: %+v %+v", two, a.records)
+	}
+	f.must(f.RemoveDNS(f.ctx, two))
+	if len(a.records) != 3 {
+		t.Fatalf("a found record was deleted: %+v", a.records)
+	}
+}

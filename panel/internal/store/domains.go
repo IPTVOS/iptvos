@@ -24,6 +24,7 @@ type Domain struct {
 	DNSManaged bool   `json:"dns_managed"`
 	CFZoneID   string `json:"-"`
 	CFRecordID string `json:"-"`
+	DNSCreated bool   `json:"-"` // the panel created the record; one it found is not its to delete
 	DNSTarget  string `json:"dns_target"`
 	DNSError   string `json:"dns_error"`
 	// The storefront the domain belongs to (nil = none) and whether it is
@@ -42,7 +43,7 @@ func (d *Domain) HasRole(r string) bool {
 	return false
 }
 
-const domainBaseCols = `id, host, node_id, roles, owner_id, enabled, note, status, status_detail, checked_at, cert_expires, created_at, fails, dns_managed, cf_zone_id, cf_record_id, dns_target, dns_error`
+const domainBaseCols = `id, host, node_id, roles, owner_id, enabled, note, status, status_detail, checked_at, cert_expires, created_at, fails, dns_managed, cf_zone_id, cf_record_id, cf_record_created, dns_target, dns_error`
 
 const domainCols = domainBaseCols + `, storefront_id, primary_host`
 
@@ -56,7 +57,7 @@ func (s *Store) ListDomains(ctx context.Context) ([]Domain, error) {
 	for rows.Next() {
 		var d Domain
 		if err := rows.Scan(&d.ID, &d.Host, &d.NodeID, &d.Roles, &d.OwnerID, &d.Enabled, &d.Note, &d.Status, &d.StatusDetail,
-			&d.CheckedAt, &d.CertExpires, &d.CreatedAt, &d.Fails, &d.DNSManaged, &d.CFZoneID, &d.CFRecordID, &d.DNSTarget, &d.DNSError, &d.StorefrontID, &d.PrimaryHost); err != nil {
+			&d.CheckedAt, &d.CertExpires, &d.CreatedAt, &d.Fails, &d.DNSManaged, &d.CFZoneID, &d.CFRecordID, &d.DNSCreated, &d.DNSTarget, &d.DNSError, &d.StorefrontID, &d.PrimaryHost); err != nil {
 			return nil, err
 		}
 		if d.Roles == nil {
@@ -105,9 +106,10 @@ func (s *Store) SetDomainStatus(ctx context.Context, id int64, status, detail st
 	return mapErr(err)
 }
 
-// SetDomainDNS stores the managed record of a domain (ids "" = none) and the last error.
-func (s *Store) SetDomainDNS(ctx context.Context, id int64, zoneID, recordID, target, errMsg string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE domains SET cf_zone_id = $2, cf_record_id = $3, dns_target = $4, dns_error = $5 WHERE id = $1`,
-		id, zoneID, recordID, target, errMsg)
+// SetDomainDNS stores the managed record of a domain (ids "" = none), whether
+// the panel created it, and the last error.
+func (s *Store) SetDomainDNS(ctx context.Context, id int64, zoneID, recordID string, created bool, target, errMsg string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE domains SET cf_zone_id = $2, cf_record_id = $3, cf_record_created = $4, dns_target = $5, dns_error = $6 WHERE id = $1`,
+		id, zoneID, recordID, created, target, errMsg)
 	return mapErr(err)
 }

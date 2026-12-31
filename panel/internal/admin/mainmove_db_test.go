@@ -40,7 +40,7 @@ func TestMoveNamesManagedRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = h.st.DeleteDomain(context.Background(), id) })
-		if err := h.st.SetDomainDNS(ctx, id, "zone", "rec", target, dnsErr); err != nil {
+		if err := h.st.SetDomainDNS(ctx, id, "zone", "rec", true, target, dnsErr); err != nil {
 			t.Fatal(err)
 		}
 	}

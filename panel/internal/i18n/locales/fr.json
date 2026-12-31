@@ -4554,7 +4554,7 @@
   "admin.dns_main_ip_hint": "Les enregistrements de vos domaines pointent ici. Vide = {ip} (l'adresse de PUBLIC_URL).",
   "admin.dns_main_ip_none": "Les enregistrements de vos domaines pointent ici (aucune PUBLIC_URL d'où la déduire).",
   "admin.dns_manage": "Gérer l'enregistrement DNS avec Cloudflare",
-  "admin.dns_manage_desc": "Le panel crée l'enregistrement (zone {zone}) et le fait pointer vers l'IP du serveur principal de la carte Cloudflare DNS ; supprimer le domaine supprime l'enregistrement.",
+  "admin.dns_manage_desc": "Le panel crée l'enregistrement (zone {zone}) et le fait pointer vers l'IP du serveur principal de la carte Cloudflare DNS. Supprimer le domaine supprime aussi l'enregistrement, sauf s'il existait déjà.",
   "admin.dns_manage_off": "Connectez d'abord Cloudflare (carte ci-dessous).",
   "admin.dns_no_zone": "Aucune de vos zones Cloudflare ne contient ce domaine.",
   "admin.dns_badge": "DNS : Cloudflare",
