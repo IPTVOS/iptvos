@@ -8409,6 +8409,8 @@
   "admin.oi_ev_public_end": "Terminé sur la page d'état publique",
   "notify.status_maintenance": "Maintenance commencée : les vérifications d'état de {component} ({public}) sont suspendues",
   "admin.oi_ev_status_maint": "Maintenance commencée : vérifications d'état suspendues",
+  "notify.status_gone": "Vérification d'état terminée : {component} ({public}) n'est plus vérifié",
+  "admin.oi_ev_status_gone": "Vérification d'état terminée : n'est plus vérifié",
   "account.st_partial": "Certains services sont partiellement indisponibles",
   "account.st_maint_now": "Maintenance en cours",
   "account.st_every": "vérifié toutes les {n} min",

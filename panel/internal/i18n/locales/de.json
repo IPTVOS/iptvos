@@ -8409,6 +8409,8 @@
   "admin.oi_ev_public_end": "Auf der öffentlichen Statusseite beendet",
   "notify.status_maintenance": "Wartung begonnen: Die Statusprüfungen von {component} ({public}) pausieren",
   "admin.oi_ev_status_maint": "Wartung begonnen: Statusprüfungen pausiert",
+  "notify.status_gone": "Statusprüfung beendet: {component} ({public}) wird nicht mehr geprüft",
+  "admin.oi_ev_status_gone": "Statusprüfung beendet: wird nicht mehr geprüft",
   "account.st_partial": "Einige Dienste sind teilweise gestört",
   "account.st_maint_now": "Wartung läuft",
   "account.st_every": "alle {n} Min. geprüft",

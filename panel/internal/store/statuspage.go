@@ -65,8 +65,15 @@ func (s *Store) StatusComponent(ctx context.Context, key string) (StatusComponen
 
 // SyncStatusComponents makes sure the checked components exist (new ones at
 // position, in the order given) and retires the others; a retired one that
-// is checked again comes back.
-func (s *Store) SyncStatusComponents(ctx context.Context, keys []string, positions []int) error {
+// is checked again comes back. unknown are components (or, ending in ":",
+// kinds of them) that could not be asked for: they stay as they are.
+func (s *Store) SyncStatusComponents(ctx context.Context, keys []string, positions []int, unknown []string) error {
+	if len(keys) == 0 { // nothing was checked: that says nothing about any of them
+		return nil
+	}
+	if unknown == nil {
+		unknown = []string{}
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -78,7 +85,8 @@ func (s *Store) SyncStatusComponents(ctx context.Context, keys []string, positio
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE status_components SET retired = true WHERE NOT (key = ANY($1)) AND NOT retired`, keys); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE status_components SET retired = true WHERE NOT (key = ANY($1)) AND NOT retired
+		AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) u WHERE key = u OR (right(u, 1) = ':' AND starts_with(key, u)))`, keys, unknown); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

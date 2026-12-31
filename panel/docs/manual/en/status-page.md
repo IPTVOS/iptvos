@@ -89,6 +89,10 @@ minutes):
 
 A problem shorter than that stays with your team: the page never shows it.
 
+If a component goes away while it fails – you delete the server, switch the
+shop off –, the next check ends its incidents. A component the panel cannot
+look up at the moment stays as it is.
+
 If something noticed the problem before the check – the server's agent went
 away, its play port, a certificate, a full disk (chapter [Servers](./servers.md)) –
 the incident is already open. The check then adds the note **Status page

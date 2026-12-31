@@ -8409,6 +8409,8 @@
   "admin.oi_ev_public_end": "Over on the public status page",
   "notify.status_maintenance": "Maintenance began: the status checks of {component} ({public}) pause",
   "admin.oi_ev_status_maint": "Maintenance began: status checks paused",
+  "notify.status_gone": "Status check ended: {component} ({public}) is no longer checked",
+  "admin.oi_ev_status_gone": "Status check ended: no longer checked",
   "account.st_partial": "Some services are partly unavailable",
   "account.st_maint_now": "Maintenance in progress",
   "account.st_every": "checked every {n} min",

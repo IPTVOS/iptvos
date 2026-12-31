@@ -8409,6 +8409,8 @@
   "admin.oi_ev_public_end": "Terminado en la página de estado pública",
   "notify.status_maintenance": "Comenzó el mantenimiento: las comprobaciones de estado de {component} ({public}) se pausan",
   "admin.oi_ev_status_maint": "Comenzó el mantenimiento: comprobaciones de estado pausadas",
+  "notify.status_gone": "Comprobación de estado finalizada: {component} ({public}) ya no se comprueba",
+  "admin.oi_ev_status_gone": "Comprobación de estado finalizada: ya no se comprueba",
   "account.st_partial": "Algunos servicios no están disponibles en parte",
   "account.st_maint_now": "Mantenimiento en curso",
   "account.st_every": "comprobado cada {n} min",

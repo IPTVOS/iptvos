@@ -94,6 +94,11 @@ Das Beispiel mit den Standardeinstellungen (alle 5 Minuten, öffentlich nach
 
 Ein kürzeres Problem bleibt bei deinem Team: Die Seite zeigt es nie.
 
+Fällt eine Komponente weg, während sie gestört ist – du löschst den Server,
+schaltest den Shop aus –, beendet die nächste Prüfung ihre Vorfälle und ihre
+Störung. Kann das Panel eine Komponente gerade nicht abfragen, bleibt sie, wie
+sie ist.
+
 Hat schon vor der Prüfung etwas das Problem bemerkt – der Agent des Servers ist
 weg, sein Wiedergabe-Port, ein Zertifikat, eine volle Platte (Kapitel
 [Server](./server.md)) –, ist der Vorfall schon offen. Die Prüfung schreibt dann
