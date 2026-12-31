@@ -165,7 +165,11 @@ func (h *Handler) relayTitle(w http.ResponseWriter, r *http.Request, id, rawURL 
 		if session == "" {
 			session = strconv.FormatInt(v.line, 10) + "-" + httpx.ClientIP(r) + "-" + id
 		}
-		release, err := ts.PanelTitle(r.Context(), v.line, httpx.ClientIP(r), session, v.title, provider, &src)
+		ctx := r.Context()
+		if sealed != "" {
+			ctx = vodremote.Playlist(ctx)
+		}
+		release, err := ts.PanelTitle(ctx, v.line, httpx.ClientIP(r), session, v.title, provider, &src)
 		if err != nil {
 			h.log.Warn("log.request_failed", "method", r.Method, "path", "/vodrelay", "error", err.Error())
 			w.Header().Set("Retry-After", "10")

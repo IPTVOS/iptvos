@@ -764,10 +764,13 @@ it (`vod_files.server_ids`):
   a connection. No free connection: 503, as for a channel.
 - A viewer (a line at an address) who goes to the next title, or between titles and channels, stays one connection: when
   the line has no connection left, a session of the address that nobody reads any more ends, the one started last first
-  (`makeRoom`). The servers report which sessions are idle (an HLS session after 30 s, as its player pauses between two
-  segments); the play address waits up to 6 s for that report. On a line with a single connection the session before ends
+  (`makeRoom`). The servers report which sessions are idle (a file's after 3 s without a request, an HLS session after
+  30 s, as its player pauses between two segments; of a server before protocol 26 only the newest session of a title
+  counts as read); the play address waits up to 9 s for that report while it can still help, four requests of an address
+  at once. On a line with a single connection the session before ends
   at once. A HEAD request ends nothing. The sessions of one title from one address count as one connection of the line, up
-  to three that are read at once.
+  to three that are read at once. When a line is over its limit all the same, the title an address started last stays and
+  the ones before go (`reconcile`).
 - A slot nobody reads is reported as idle (never an HLS title's): Main gives it to the viewer's next title, and the server
   asks Main before it uses the slot again. A slot Main lost sight of (the server
   was away) counts again when its session is known (`adoptTitle`). A title keeps its account, and the sealed links of an

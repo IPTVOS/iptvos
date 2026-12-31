@@ -70,6 +70,9 @@ type vodLast struct {
 // segmentGap is how long an HLS player may ask for nothing while it plays.
 const segmentGap = 30 * time.Second
 
+// rangeGap is the same for a player that reads a file in ranges.
+const rangeGap = 3 * time.Second
+
 // idle tells whether nobody reads the title of a session that was opened at
 // started.
 func (v *vodConns) idle(sid string, started, now time.Time) bool {
@@ -82,7 +85,10 @@ func (v *vodConns) idle(sid string, started, now time.Time) bool {
 	if !ok { // its first request is on the way
 		return now.Sub(started) > 5*time.Second
 	}
-	return !l.hls || now.Sub(l.at) > segmentGap
+	if l.hls {
+		return now.Sub(l.at) > segmentGap
+	}
+	return now.Sub(l.at) > rangeGap
 }
 
 // forget drops what is kept of the sessions that are gone.

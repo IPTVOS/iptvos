@@ -90,7 +90,7 @@ func (h *Handler) engine2Link(r *http.Request, u *store.User, s *store.Stream) s
 	if u.Kind == "restream" {
 		maxConn = 0
 	}
-	dest, limited, err := h.engine2.PlayURL(playCtx(r, u), u.ID, maxConn, httpx.ClientIP(r), s.ID, false)
+	dest, limited, err := h.engine2.PlayURL(playscheme.NoWait(playCtx(r, u)), u.ID, maxConn, httpx.ClientIP(r), s.ID, false)
 	if limited || err != nil {
 		return ""
 	}

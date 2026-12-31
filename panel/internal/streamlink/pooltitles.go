@@ -31,8 +31,9 @@ const (
 	// viewer's film before it may just be ending.
 	titleWait = 3 * time.Second
 	// titleWaitOwn: the same when the viewer still has a film of the provider
-	// on a server, which says with its next report that nobody reads it.
-	titleWaitOwn = 7 * time.Second
+	// on a server, which says with its next report that nobody
+	// reads it, or for an HLS title gives the slot back after titleLinger.
+	titleWaitOwn = titleLinger + time.Second
 )
 
 // titleUse is who watches what on a slot.
@@ -207,17 +208,18 @@ const panelShares = 3
 // pooled is false when the provider has no limit. It waits up to titleWait
 // for a place, or for the servers' first reports after a start.
 func (e *Engine) takeTitle(ctx context.Context, k slotKey, prov int64, use titleUse, src *vodremote.Source) (acct int64, pooled bool, err error) {
-	deadline := time.Now().Add(titleWait)
+	wait := titleWait
 	e.mu.Lock()
 	for old, s := range e.slots {
 		if old != k && s.title != nil && s.prov == prov && s.title.line == use.line && s.title.ip == use.ip {
 			if old.lb == k.lb && s.title.num == use.num && !s.free(old.lb, time.Now()) {
-				deadline = time.Time{} // the same title: this request may share its connection
+				wait = 0 // the same title: this request may share its connection
 				break
 			}
-			deadline = time.Now().Add(titleWaitOwn)
+			wait = titleWaitOwn
 		}
 	}
+	deadline := time.Now().Add(wait)
 	e.mu.Unlock()
 	for {
 		acct, u, pooled, err := e.tryTitle(k, prov, use, src.URL, time.Now())
@@ -251,7 +253,7 @@ func (e *Engine) tryTitle(k slotKey, prov int64, use titleUse, raw string, now t
 		for _, a := range p.accounts {
 			if a.id == s.acct {
 				if u, ok := p.accountURL(raw, a); ok {
-					s.at, s.title.idle = now, false
+					s.at, s.title.idle, s.title.hls = now, false, s.title.hls || use.hls
 					if k.lb == 0 {
 						s.title.n++
 					}
@@ -301,7 +303,9 @@ func (e *Engine) PanelTitle(ctx context.Context, line int64, ip, session string,
 	}
 	k := slotKey{0, titleHolder(prov, session)}
 	use := titleUse{line: uint64(line), ip: ip, num: title}
-	if u, err := url.Parse(src.URL); err == nil {
+	if vodremote.InPlaylist(ctx) {
+		use.hls = true
+	} else if u, err := url.Parse(src.URL); err == nil {
 		use.hls = strings.HasSuffix(strings.ToLower(u.Path), ".m3u8")
 	}
 	_, pooled, err := e.takeTitle(ctx, k, prov, use, src)

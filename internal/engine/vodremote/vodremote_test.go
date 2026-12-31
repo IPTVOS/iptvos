@@ -299,12 +299,13 @@ func TestSourceHangs(t *testing.T) {
 func TestLoginOfTheAccount(t *testing.T) {
 	a, b := Source{User: "line", Pass: "p w"}, Source{User: "acc", Pass: "o&her"}
 	for link, want := range map[string]string{
-		"http://p.example/movie/line/p%20w/7_1.ts":             "http://p.example/movie/acc/o&her/7_1.ts",
-		"http://p.example/s.ts?username=line&password=p+w&n=1": "http://p.example/s.ts?username=acc&password=o%26her&n=1",
-		"http://p.example/s.ts?password=p+w&username=line":     "http://p.example/s.ts?password=o%26her&username=acc",
-		"http://p.example/s.ts?username=line&password=p+w2":    "", // another one
-		"http://cdn.example/x/1.ts":                            "",
-		"http://p.example/films/alpha/seg1.ts":                 "",
+		"http://p.example/movie/line/p%20w/7_1.ts":                   "http://p.example/movie/acc/o&her/7_1.ts",
+		"http://p.example/s.ts?username=line&password=p+w&n=1":       "http://p.example/s.ts?username=acc&password=o%26her&n=1",
+		"http://p.example/s.ts?password=p+w&username=line":           "http://p.example/s.ts?password=o%26her&username=acc",
+		"http://p.example/s.ts?username=line&output=ts&password=p+w": "http://p.example/s.ts?username=acc&output=ts&password=o%26her",
+		"http://p.example/s.ts?username=line&password=p+w2":          "", // another one
+		"http://cdn.example/x/1.ts":                                  "",
+		"http://p.example/films/alpha/seg1.ts":                       "",
 	} {
 		s := withoutLogin(link, a)
 		if want == "" {
@@ -312,12 +313,15 @@ func TestLoginOfTheAccount(t *testing.T) {
 		} else if strings.Contains(s, "line") {
 			t.Fatal(s)
 		}
-		if got := withLogin(s, b); got != want {
+		if got, _ := withLogin(s, b); got != want {
 			t.Errorf("%s: %s", link, got)
 		}
-		if got := withLogin(s, a); got != link {
+		if got, _ := withLogin(s, a); got != link {
 			t.Errorf("back: %s", got)
 		}
+	}
+	if got, err := withLogin(withoutLogin("http://p.example/movie/line/p%20w/7_1.ts", a), Source{}); err == nil {
+		t.Fatalf("an address without its login: %q", got)
 	}
 	if l := "http://p.example/films/alpha/seg1.ts"; withoutLogin(l, Source{URL: "http://p.example/films/alpha/7.m3u8"}) != l {
 		t.Fatal("folders taken for a login")

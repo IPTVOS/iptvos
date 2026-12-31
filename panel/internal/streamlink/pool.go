@@ -405,6 +405,10 @@ func (e *Engine) onSlot(lb uint32, req uplink.SlotRequest) (uplink.SlotGrant, er
 	return uplink.SlotGrant{Account: acct, URL: u}, nil
 }
 
+// reportLag: a report may have been written before Main's last answer for a
+// title.
+const reportLag = 2 * time.Second
+
 // slotReport takes a server's slots from its report (e.mu held): a slot
 // Main counts that the report leaves out is free once its grace is over;
 // only grants Main issued can be renewed.
@@ -424,7 +428,7 @@ func (e *Engine) slotReport(lb uint32, rep uplink.Report, now time.Time) {
 		if held := e.slots[k]; held != nil && held.prov == s.Provider && held.acct == s.Account && (held.title != nil || e.live[lb].carry[held.ch]) {
 			seen[s.Holder] = true
 			if held.title != nil {
-				held.title.idle = s.Idle
+				held.title.idle = s.Idle && now.Sub(held.at) > reportLag
 			}
 		} else if held == nil && strings.HasPrefix(s.Holder, titleChannel+"/") {
 			if e.adoptTitle(l, k, s, now) {

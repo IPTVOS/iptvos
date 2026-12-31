@@ -2,6 +2,7 @@ package vodremote
 
 import (
 	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
@@ -55,39 +56,69 @@ func (s sealer) open(id, link string) (string, error) {
 // account reads its segments with that one.
 const userMark, passMark = "\x01user\x01", "\x01pass\x01"
 
-// loginForms are the ways a login stands in an address: two folders in a
+// withoutLogin replaces the login in an address by marks: two folders in a
 // row, or the query's username and password.
-func loginForms(user, pass string) [][2]string {
-	return [][2]string{
-		{"/" + url.PathEscape(user) + "/" + url.PathEscape(pass) + "/", "/" + userMark + "/" + passMark + "/"},
-		{"username=" + url.QueryEscape(user) + "&password=" + url.QueryEscape(pass), "username=" + userMark + "&password=" + passMark},
-		{"password=" + url.QueryEscape(pass) + "&username=" + url.QueryEscape(user), "password=" + passMark + "&username=" + userMark},
-	}
-}
-
 func withoutLogin(link string, src Source) string {
 	if src.User == "" || src.Pass == "" {
 		return link
 	}
-	for i, f := range loginForms(src.User, src.Pass) {
-		at := strings.Index(link, f[0])
-		if at < 0 || i > 0 && at+len(f[0]) < len(link) && link[at+len(f[0])] != '&' {
-			continue
-		}
-		return link[:at] + f[1] + link[at+len(f[0]):]
+	if f := "/" + url.PathEscape(src.User) + "/" + url.PathEscape(src.Pass) + "/"; strings.Contains(link, f) {
+		return strings.Replace(link, f, "/"+userMark+"/"+passMark+"/", 1)
 	}
-	return link
-}
-
-func withLogin(link string, src Source) string {
-	if !strings.Contains(link, userMark) {
+	head, query, ok := strings.Cut(link, "?")
+	if !ok {
 		return link
 	}
-	if strings.Contains(link, "/"+userMark+"/") {
-		return strings.NewReplacer(userMark, url.PathEscape(src.User), passMark, url.PathEscape(src.Pass)).Replace(link)
+	query, frag, _ := strings.Cut(query, "#")
+	parts := strings.Split(query, "&")
+	user, pass := -1, -1
+	for i, p := range parts {
+		name, raw, _ := strings.Cut(p, "=")
+		v, err := url.QueryUnescape(raw)
+		if err != nil {
+			continue
+		}
+		if name == "username" && v == src.User {
+			user = i
+		}
+		if name == "password" && v == src.Pass {
+			pass = i
+		}
 	}
-	return strings.NewReplacer(userMark, url.QueryEscape(src.User), passMark, url.QueryEscape(src.Pass)).Replace(link)
+	if user < 0 || pass < 0 {
+		return link
+	}
+	parts[user], parts[pass] = "username="+userMark, "password="+passMark
+	if frag != "" {
+		frag = "#" + frag
+	}
+	return head + "?" + strings.Join(parts, "&") + frag
 }
+
+// withLogin puts the login of the title's account in the place of the marks.
+func withLogin(link string, src Source) (string, error) {
+	if !strings.Contains(link, userMark) {
+		return link, nil
+	}
+	if src.User == "" || src.Pass == "" {
+		return "", errLink // its account is gone: the player opens the title anew
+	}
+	if strings.Contains(link, "/"+userMark+"/") {
+		return strings.NewReplacer(userMark, url.PathEscape(src.User), passMark, url.PathEscape(src.Pass)).Replace(link), nil
+	}
+	return strings.NewReplacer(userMark, url.QueryEscape(src.User), passMark, url.QueryEscape(src.Pass)).Replace(link), nil
+}
+
+type playlistKey struct{}
+
+// Playlist marks a request for a link of a title's playlist: its player
+// pauses between two of them.
+func Playlist(ctx context.Context) context.Context {
+	return context.WithValue(ctx, playlistKey{}, true)
+}
+
+// InPlaylist tells whether ctx is of such a request.
+func InPlaylist(ctx context.Context) bool { v, _ := ctx.Value(playlistKey{}).(bool); return v }
 
 var uriAttr = regexp.MustCompile(`URI="([^"]*)"`)
 

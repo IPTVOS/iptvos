@@ -30,6 +30,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -266,6 +267,7 @@ type Engine struct {
 	// events waiting for the main loop, the statistics' minute (views.go,
 	// starts.go, statmeter.go)
 	kicked   map[string]time.Time
+	waiting  map[lineAt]int // requests that wait for their line (untilFree)
 	outcomes map[trackKey]startEvent
 	starts   []startEvent
 	fails    []failEvent
@@ -332,7 +334,11 @@ type issued struct {
 	lb     uint32
 	ip     netip.Addr
 	at     time.Time
+	probe  bool // for a request that only asked (HEAD): its play may never come
 }
+
+// probePending is how long such a token counts as a connection on its way.
+const probePending = 5 * time.Second
 
 type lineInfo struct {
 	passHash string
@@ -860,6 +866,9 @@ func (e *Engine) onReport(rep uplink.Report) {
 	rep.Providers = e.assignedProviders(l, rep)
 	rep.Viewers = min(max(0, rep.Viewers), len(rep.Sessions))
 	e.sourceRows(&rep)
+	if rep.Protocol < idleProtocol {
+		idleByAge(rep.Sessions)
+	}
 	l.rep, l.repAt = rep, now
 	e.reachSeen(rep.LB, rep.Sessions, now) // sessions that started lately (reach.go, #193)
 	e.slotReport(rep.LB, rep, now)
@@ -1221,6 +1230,11 @@ func (e *Engine) reconcile(now time.Time) {
 	maxConn := map[uint64]int{}
 	titles := map[screen][]titleOpen{}
 	stale := map[uint64]time.Time{} // lines that lost their access while the panel was away
+	type place struct {
+		line uint64
+		ip   string
+	}
+	chanAt := map[string]place{} // the channels' sessions
 	for id, l := range e.live {
 		if !l.connected || now.Sub(l.repAt) > reportFresh {
 			continue
@@ -1246,6 +1260,7 @@ func (e *Engine) reconcile(now time.Time) {
 				continue
 			}
 			open = append(open, access.OpenSession{Session: s.Session, LB: id, Line: s.Line, Started: s.Started})
+			chanAt[s.Session] = place{s.Line, s.IP}
 		}
 	}
 	for sid, until := range e.closing {
@@ -1254,15 +1269,22 @@ func (e *Engine) reconcile(now time.Time) {
 		}
 	}
 	// a title is one connection however often its player opened it, until more
-	// of its sessions are read at once than one player opens
+	// of its sessions are read at once than one player opens: the newest are
+	// what is watched
 	with := map[string][]sessionRef{}
+	type unit struct {
+		open  access.OpenSession // Started: when it was first opened
+		last  time.Time          // when it was opened last
+		title bool
+	}
+	at := map[place][]unit{}
 	for k, list := range titles {
 		sort.Slice(list, func(i, j int) bool {
 			if list[i].idle != list[j].idle {
 				return list[i].idle // they go with the first connection
 			}
 			if !list[i].at.Equal(list[j].at) {
-				return list[i].at.Before(list[j].at)
+				return list[i].at.After(list[j].at)
 			}
 			return list[i].sid < list[j].sid
 		})
@@ -1272,13 +1294,18 @@ func (e *Engine) reconcile(now time.Time) {
 		}
 		for from, to := 0, min(len(list), idle+titleSessions); from < len(list); from, to = to, min(len(list), to+titleSessions) {
 			first := list[from]
+			u := unit{last: first.at, title: true}
 			for _, t := range list[from+1 : to] {
 				with[first.sid] = append(with[first.sid], t.sessionRef)
 				if t.at.Before(first.at) {
 					first.at = t.at
 				}
+				if t.at.After(u.last) {
+					u.last = t.at
+				}
 			}
-			open = append(open, access.OpenSession{Session: first.sid, LB: first.lb, Line: k.line, Started: first.at})
+			u.open = access.OpenSession{Session: first.sid, LB: first.lb, Line: k.line, Started: first.at}
+			at[place{k.line, k.ip}] = append(at[place{k.line, k.ip}], u)
 		}
 	}
 	// Prefer the most recent connection on reconnect, including across LBs.
@@ -1287,6 +1314,39 @@ func (e *Engine) reconcile(now time.Time) {
 	for _, s := range open {
 		if !replacements[s.LB][s.Session] {
 			filtered = append(filtered, s)
+		}
+	}
+	// The sessions over the limit are the newest, but at an address that
+	// watches titles the viewer went on to the newest one: there the others
+	// go first, in the turn of the newest.
+	rest := filtered[:0]
+	for _, s := range filtered {
+		if w := chanAt[s.Session]; len(at[w]) > 0 {
+			at[w] = append(at[w], unit{open: s, last: s.Started})
+			continue
+		}
+		rest = append(rest, s)
+	}
+	filtered = rest
+	for _, list := range at {
+		list = slices.DeleteFunc(list, func(u unit) bool { return replacements[u.open.LB][u.open.Session] })
+		sort.Slice(list, func(i, j int) bool { return list[i].last.Before(list[j].last) })
+		var turn []int // the places in list that change turns
+		for i, u := range list {
+			if n := len(list) - 1; i == n || u.title || list[n].title {
+				turn = append(turn, i)
+			}
+		}
+		var starts []time.Time
+		for _, i := range turn {
+			starts = append(starts, list[i].open.Started)
+		}
+		slices.SortFunc(starts, func(a, b time.Time) int { return b.Compare(a) })
+		for n, i := range turn {
+			list[i].open.Started = starts[n]
+		}
+		for _, u := range list {
+			filtered = append(filtered, u.open)
 		}
 	}
 	closes := access.Reconcile(filtered, maxConn, now)
@@ -1340,7 +1400,7 @@ func (e *Engine) PlayURL(ctx context.Context, lineID int64, maxConn int, ip stri
 	if _, err := netip.ParseAddr(ip); err != nil {
 		return "", false, ErrBadIP
 	}
-	e.untilFree(ctx, lineID, ip, uint64(ch), func() bool {
+	e.untilFree(ctx, lineID, maxConn, ip, uint64(ch), func() bool {
 		dest, limited, err = e.playURL(ctx, lineID, maxConn, ip, ch, hls)
 		return limited
 	})
@@ -1377,7 +1437,9 @@ func (e *Engine) playURL(ctx context.Context, lineID int64, maxConn int, ip stri
 	if !ok {
 		return "", false, ErrNoServer
 	}
-	e.replaceSessions(old, now)
+	if !playscheme.IsProbe(ctx) {
+		e.replaceSessions(old, now)
+	}
 	return base + "/live/" + strconv.FormatInt(ch, 10) + ext + "?t=" + url.QueryEscape(tok), false, nil
 }
 
@@ -1483,6 +1545,9 @@ func (e *Engine) pruneTokens(now time.Time) {
 // address opened on its server since it was issued is in that server's
 // last report (e.mu held).
 func (e *Engine) pending(t issued) bool {
+	if t.probe && time.Since(t.at) > probePending {
+		return false
+	}
 	if t.nonce != 0 {
 		return !t.spent && time.Since(t.at) < access.TokenTTL
 	}
@@ -1526,6 +1591,32 @@ func screenOf(s uplink.ReportSession) screen {
 		k.sid = s.Session
 	}
 	return k
+}
+
+// idleProtocol is the first agent protocol that says which titles nobody
+// reads.
+const idleProtocol = 26
+
+// idleByAge fills in Idle for a server that does not report it: a player
+// that seeks opens the title anew, so only the newest session of a title
+// from one address is read.
+func idleByAge(list []uplink.ReportSession) {
+	newest := map[screen]int{}
+	for i, s := range list {
+		if !isTitle(s.Channel) {
+			continue
+		}
+		k := screenOf(s)
+		j, ok := newest[k]
+		if ok && !s.Started.After(list[j].Started) {
+			list[i].Idle = true
+			continue
+		}
+		if ok {
+			list[j].Idle = true
+		}
+		newest[k] = i
+	}
 }
 
 // titleSessions is how many sessions of a title are read at once as one
@@ -1617,15 +1708,34 @@ func (e *Engine) overLimit(ln uint64, addr netip.Addr, ch int64, maxConn int, no
 	if maxConn <= 0 {
 		return false, nil
 	}
+	n, mine, before := e.lineUse(ln, addr, ch, now)
+	if n >= maxConn {
+		return true, nil
+	}
+	for _, u := range makeRoom(before, maxConn == 1 && e.snapshot[int64(ln)].maxConn <= 1) {
+		if n+mine < maxConn {
+			break
+		}
+		mine -= u.connections()
+		old = append(old, u.refs...)
+	}
+	if n+mine >= maxConn {
+		return true, nil
+	}
+	return false, old
+}
+
+// lineUse counts the connections line ln has next to a play of ch from addr:
+// n stay, mine are those of before, what the address played before
+// (e.mu held).
+func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n, mine int, before []*screenUse) {
 	self := addr.String()
-	n, mine := 0, 0
 	same, room := 0, false // the title itself, opened before
-	var before []*screenUse
 	titles := map[screen]bool{}
 	for k, u := range e.screens(ln, now) {
 		switch {
 		case k.ip == self && k.ch == uint64(ch):
-			if isTitle(k.ch) {
+			if isTitle(k.ch) && u.active > 0 {
 				same += u.connections()
 				room = room || u.active < titleSessions
 			}
@@ -1650,50 +1760,82 @@ func (e *Engine) overLimit(ln uint64, addr netip.Addr, ch int64, maxConn int, no
 			n++
 		}
 	}
-	if n >= maxConn {
-		return true, nil
-	}
-	for _, u := range makeRoom(before, maxConn == 1 && e.snapshot[int64(ln)].maxConn <= 1) {
-		if n+mine < maxConn {
-			break
-		}
-		mine -= u.connections()
-		old = append(old, u.refs...)
-	}
-	if n+mine >= maxConn {
-		return true, nil
-	}
-	return false, old
+	return n, mine, before
 }
 
-// mayFree: the line is full, and the viewer's address plays something that
-// the next title may take the place of once its server says that nobody
-// reads it any more.
-func (e *Engine) mayFree(ln uint64, addr netip.Addr, ch uint64, now time.Time) bool {
+// mayFree: the line is full, but what the viewer's address played before is
+// all that is in the way, and a server will say when nobody reads it any
+// more (e.mu held).
+func (e *Engine) mayFree(ln uint64, addr netip.Addr, ch int64, maxConn int, now time.Time) bool {
+	n, _, before := e.lineUse(ln, addr, ch, now)
+	return n < maxConn && slices.ContainsFunc(before, func(u *screenUse) bool {
+		return u.active > 0 && slices.ContainsFunc(u.refs, func(r sessionRef) bool { return e.live[r.lb] != nil && e.live[r.lb].rep.Protocol >= idleProtocol })
+	})
+}
+
+const (
+	// limitWait is how long a viewer's next title waits for the report that
+	// says that the last one ended: a server counts a file as left after 3 s,
+	// and a report comes every 5 s.
+	limitWait = 9 * time.Second
+	// limitWaiters is how many requests of an address wait for a line at once.
+	limitWaiters = 4
+)
+
+// lineAt is a line at a viewer's address.
+type lineAt struct {
+	line uint64
+	ip   netip.Addr
+}
+
+// untilFree asks play again when the line's own last title, which was in the
+// way, has gone.
+func (e *Engine) untilFree(ctx context.Context, line int64, maxConn int, ip string, ch uint64, play func() (limited bool)) {
+	if !play() || maxConn <= 0 || playscheme.WaitsNot(ctx) {
+		return
+	}
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return
+	}
+	w := lineAt{uint64(line), addr.Unmap()}
+	free := maxConn - e.panelConnections(ctx, line, maxConn, ip)
+	if free <= 0 {
+		return
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for k := range e.screens(ln, now) {
-		if k.ip == addr.String() && k.ch != ch && (isTitle(k.ch) || isTitle(ch)) {
-			return true
-		}
+	if e.waiting[w] >= limitWaiters {
+		return
 	}
-	return false
-}
-
-// limitWait is how long a viewer's next title waits for the report that
-// says that the last one ended (a report comes every 5 s).
-const limitWait = 6 * time.Second
-
-// untilFree asks play again while the line's own last title may still go.
-func (e *Engine) untilFree(ctx context.Context, line int64, ip string, ch uint64, play func() (limited bool)) {
-	deadline := time.Now().Add(limitWait)
-	addr, err := netip.ParseAddr(ip)
-	for play() && err == nil && !playscheme.IsProbe(ctx) && time.Now().Before(deadline) && e.mayFree(uint64(line), addr.Unmap(), ch, time.Now()) {
+	if e.waiting == nil {
+		e.waiting = map[lineAt]int{}
+	}
+	e.waiting[w]++
+	defer func() {
+		if e.waiting[w]--; e.waiting[w] <= 0 {
+			delete(e.waiting, w)
+		}
+	}()
+	for deadline := time.Now().Add(limitWait); time.Now().Before(deadline); {
+		now := time.Now()
+		e.pruneTokens(now)
+		limited, _ := e.overLimit(w.line, w.ip, int64(ch), free, now)
+		if limited && !e.mayFree(w.line, w.ip, int64(ch), free, now) {
+			return
+		}
+		e.mu.Unlock()
+		if !limited && !play() {
+			e.mu.Lock()
+			return
+		}
 		select {
 		case <-ctx.Done():
+			e.mu.Lock()
 			return
 		case <-time.After(500 * time.Millisecond):
 		}
+		e.mu.Lock()
 	}
 }
 

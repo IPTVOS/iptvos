@@ -24,9 +24,9 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/config"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/statusclip"
-	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/vod/catalog"
 	"github.com/IPTVOS/iptvos/panel/internal/words"
@@ -82,7 +82,9 @@ func (g *fixedGuide) Listings(ctx context.Context, want []playout.Listing, chann
 	return nil
 }
 
-func (g *fixedGuide) Revision(context.Context, []string) (string, error) { return fmt.Sprint(g.progs), nil }
+func (g *fixedGuide) Revision(context.Context, []string) (string, error) {
+	return fmt.Sprint(g.progs), nil
+}
 
 type catchupEngine struct{ formatEngine }
 

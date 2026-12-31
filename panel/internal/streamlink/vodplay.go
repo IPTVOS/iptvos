@@ -32,7 +32,7 @@ func (e *Engine) VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 	if episodeID > 0 {
 		num = uint64(vodEpisodeOffset + episodeID)
 	}
-	e.untilFree(ctx, lineID, ip, uplink.VODChannel(num), func() bool {
+	e.untilFree(ctx, lineID, maxConn, ip, uplink.VODChannel(num), func() bool {
 		dest, limited, found, err = e.vodPlayURL(ctx, lineID, maxConn, ip, itemID, episodeID, num, hls)
 		return limited
 	})
@@ -66,7 +66,7 @@ func (e *Engine) vodPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 	defer e.mu.Unlock()
 	e.pruneTokens(now)
 	limited, old := e.overLimit(ln, addr, int64(ch), maxConn-others, now)
-	if maxConn > 0 && (others >= maxConn || limited) && !playscheme.IsProbe(ctx) {
+	if maxConn > 0 && (others >= maxConn || limited) {
 		return "", true, true, nil
 	}
 	country := e.viewerOf(lineID, addr, false).country
@@ -112,7 +112,9 @@ func (e *Engine) vodPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 	if !ok {
 		return "", false, true, ErrNoServer
 	}
-	if !playscheme.IsProbe(ctx) {
+	if playscheme.IsProbe(ctx) {
+		e.tokens[len(e.tokens)-1].probe = true
+	} else {
 		e.replaceSessions(old, now)
 	}
 	return base + "/vod/" + strconv.FormatUint(num, 10) + file + "?t=" + url.QueryEscape(tok), false, true, nil

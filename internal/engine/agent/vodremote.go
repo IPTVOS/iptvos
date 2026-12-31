@@ -161,6 +161,9 @@ func (a *Agent) serveVODRemote(w http.ResponseWriter, r *http.Request) {
 		var release func(bool)
 		q.Source, release, err = a.remoteSource(ctx, p.sid, ch, p.line, p.ip, try > 0)
 		if err == nil {
+			if q.Sealed != "" {
+				a.titlePlaylist(titleViewer{p.line, ch, p.ip})
+			}
 			err = rl.Serve(a.vodWriter(ctx, w, p.sid), r, q)
 		}
 		release(false)

@@ -56,6 +56,7 @@ var errSlotFull = errors.New(errProviderFull)
 var errSlotUnavailable = errors.New("no provider connection: the panel did not answer")
 
 type heldSlot struct {
+	playlist   bool // a title: a link of its playlist was read (titlePlaylist)
 	prov, acct int64
 	urls       map[string]string // the source URL as Main sent it → as granted
 	n          int               // sessions using it now
@@ -408,8 +409,24 @@ type titleViewer struct {
 
 // hls: the title is an HLS one, its player pauses between two segments.
 func (h *heldSlot) hls() bool {
+	if h.playlist {
+		return true
+	}
 	u, err := url.Parse(h.src.URL)
 	return err == nil && strings.HasSuffix(strings.ToLower(u.Path), ".m3u8")
+}
+
+// titlePlaylist: the viewer reads a link of the title's playlist, whatever
+// the name of its address.
+func (a *Agent) titlePlaylist(v titleViewer) {
+	s := &a.slots
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, h := range s.held {
+		if h.ip.IsValid() && h.viewer() == v {
+			h.playlist = true
+		}
+	}
 }
 
 func (h *heldSlot) viewer() titleViewer { return titleViewer{h.line, h.num, h.ip} }

@@ -117,7 +117,9 @@ func (rl *Relay) Serve(w http.ResponseWriter, r *http.Request, q Request) error 
 		if err != nil {
 			return errLink
 		}
-		target = withLogin(u, q.Source)
+		if target, err = withLogin(u, q.Source); err != nil {
+			return err
+		}
 	}
 	tu, err := url.Parse(target)
 	if err != nil || (tu.Scheme != "http" && tu.Scheme != "https") || tu.Host == "" {

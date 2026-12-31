@@ -116,7 +116,7 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 		return "", false, false, nil // none can take it now: better from the panel than not at all
 	}
 	limited, old := e.overLimit(ln, addr, int64(ch), maxConn-others, now)
-	if maxConn > 0 && (others >= maxConn || limited) && !playscheme.IsProbe(ctx) {
+	if maxConn > 0 && (others >= maxConn || limited) {
 		return "", true, true, nil
 	}
 	if e.titlesFull(t.Provider, ln, addr.String(), now) {
@@ -137,7 +137,9 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 		return "", false, false, nil
 	}
 	tok := e.sign(ln, int64(ch), lb, addr, now)
-	if !playscheme.IsProbe(ctx) {
+	if playscheme.IsProbe(ctx) {
+		e.tokens[len(e.tokens)-1].probe = true
+	} else {
 		e.replaceSessions(old, now)
 	}
 	e.nameRemote(num, t.ItemID)

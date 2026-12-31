@@ -46,7 +46,7 @@ func TestTitlesTakeProviderConnections(t *testing.T) {
 	if e.titlesFull(1, 1, "192.0.2.1", now) {
 		t.Fatal("the viewer's own seek is refused")
 	}
-	e.slotReport(5, uplink.Report{Protocol: 26, Slots: []uplink.SlotHeld{{Holder: "c1/1", Provider: 1}, {Holder: titleHolder(1, "a"), Provider: 1, Account: 7, Idle: true}}}, now)
+	e.slotReport(5, uplink.Report{Protocol: 26, Slots: []uplink.SlotHeld{{Holder: "c1/1", Provider: 1}, {Holder: titleHolder(1, "a"), Provider: 1, Account: 7, Idle: true}}}, now.Add(3*time.Second))
 	if got, err := take(5, "a2", 1, num); err != nil || got != u || e.ProviderTitles(1) != 1 {
 		t.Fatalf("a seek: %q %v", got, err)
 	}
@@ -233,7 +233,11 @@ func TestIdleTitleMakesRoom(t *testing.T) {
 	if err := take(b, 1, 100_000_007); !errors.Is(err, uplink.ErrSlotFull) {
 		t.Fatal("a title that is read lost its connection", err)
 	}
-	e.slotReport(5, uplink.Report{Protocol: 26, Slots: []uplink.SlotHeld{{Holder: a.holder, Provider: 1, Account: 7, Idle: true}}}, now)
+	e.slotReport(5, uplink.Report{Protocol: 26, Slots: []uplink.SlotHeld{{Holder: a.holder, Provider: 1, Account: 7, Idle: true}}}, now.Add(time.Second))
+	if err := take(b, 1, 100_000_008); !errors.Is(err, uplink.ErrSlotFull) {
+		t.Fatal("a report from before its last answer", err)
+	}
+	e.slotReport(5, uplink.Report{Protocol: 26, Slots: []uplink.SlotHeld{{Holder: a.holder, Provider: 1, Account: 7, Idle: true}}}, now.Add(3*time.Second))
 	if err := take(b, 2, 100_000_008); !errors.Is(err, uplink.ErrSlotFull) {
 		t.Fatal("another line took it", err)
 	}

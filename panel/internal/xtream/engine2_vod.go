@@ -3,6 +3,7 @@ package xtream
 import (
 	"context"
 	"errors"
+	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
 	"net/http"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -91,7 +92,7 @@ func (h *Handler) engine2VODLink(r *http.Request, u *store.User, itemID, episode
 	if u.Kind == "restream" {
 		maxConn = 0
 	}
-	dest, limited, found, err := ve.VODPlayURL(playCtx(r, u), u.ID, maxConn, httpx.ClientIP(r), itemID, episodeID, false)
+	dest, limited, found, err := ve.VODPlayURL(playscheme.NoWait(playCtx(r, u)), u.ID, maxConn, httpx.ClientIP(r), itemID, episodeID, false)
 	if !found || limited || err != nil {
 		return ""
 	}

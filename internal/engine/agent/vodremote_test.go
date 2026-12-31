@@ -322,13 +322,13 @@ func TestTitleSlotsOfOneAddress(t *testing.T) {
 	}
 }
 
-// A session is idle when nobody reads it: at once after a file's response,
+// A session is idle when nobody reads it: shortly after a file's response,
 // after more than the pause between two segments for HLS.
 func TestTitleIdle(t *testing.T) {
 	now := time.Now()
 	v := &vodConns{conns: map[string]map[*vodConn]struct{}{"read": {{}: {}}},
-		last: map[string]vodLast{"file": {now, false}, "hls": {now.Add(-10 * time.Second), true}, "left": {now.Add(-time.Minute), true}, "read": {now, false}}}
-	for sid, want := range map[string]bool{"read": false, "file": true, "hls": false, "left": true} {
+		last: map[string]vodLast{"file": {now.Add(-4 * time.Second), false}, "range": {now.Add(-time.Second), false}, "hls": {now.Add(-10 * time.Second), true}, "left": {now.Add(-time.Minute), true}, "read": {now, false}}}
+	for sid, want := range map[string]bool{"read": false, "file": true, "range": false, "hls": false, "left": true} {
 		if v.idle(sid, now.Add(-time.Hour), now) != want {
 			t.Error(sid)
 		}

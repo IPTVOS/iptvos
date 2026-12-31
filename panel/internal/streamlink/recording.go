@@ -32,6 +32,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/alert"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
 )
 
 // recordProtocol is the first agent protocol that records on Main's word
@@ -247,7 +248,9 @@ func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 	if !ok {
 		return "", false, ErrNoServer
 	}
-	e.replaceSessions(old, now)
+	if !playscheme.IsProbe(ctx) {
+		e.replaceSessions(old, now)
+	}
 	// the user and password in the path are not used with a token
 	return base + "/timeshift/-/-/" + strconv.Itoa(minutes) + "/" +
 		strconv.FormatInt(start.Unix(), 10) + "/" + strconv.FormatInt(ch, 10) + ext + "?t=" + url.QueryEscape(tok), false, nil
