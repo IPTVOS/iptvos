@@ -143,6 +143,48 @@ func TestMovedStreamPlays(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "Moved film "+tag) {
 		t.Fatalf("info by the old id: %s", rec.Body.String())
 	}
+
+	// a film that is an episode by now: its ids play the episode, the watch
+	// position went with it
+	name, kind = "Moved shows "+tag, "series"
+	shows, err := st.SaveLibrary(ctx, 0, store.LibraryInput{Name: &name, Kind: &kind, Source: &source, RemoteMode: &mode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DeleteLibrary(context.Background(), shows.ID) })
+	epSrc := "https://vod.example.com/" + tag + "-e2.mkv"
+	res, err = st.UpsertRemoteTitles(ctx, lib.ID, []store.RemoteTitle{{Key: "stream:2", Title: "Quiet Valley S01 EP02", URL: epSrc}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	film := res.ItemIDs["stream:2"]
+	if err := st.RecordStreamMoves(ctx, []store.StreamMove{{StreamID: old + 2, ItemID: film}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO line_progress (user_id, key, pos, dur) VALUES ($1, $2, 60, 600)`, u.ID, fmt.Sprint("movie:", movieOffset+film)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpsertRemoteTitles(ctx, shows.ID, []store.RemoteTitle{{Title: "Quiet Valley " + tag, Episodes: []store.RemoteEpisode{{Season: 1, Episode: 2, URL: epSrc}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.MoveFilmsToEpisodes(ctx, shows.ID, []string{epSrc}); err != nil || n != 1 {
+		t.Fatalf("films that became episodes: %d %v", n, err)
+	}
+	h.vod.Invalidate()
+	for _, id := range []int64{movieOffset + film, old + 2} {
+		rec = httptest.NewRecorder()
+		h.sendStream(rec, httptest.NewRequest("GET", "/movie/x/y/1.mkv?kf=1", nil), u, "vod", id)
+		if rec.Code != http.StatusFound || !relayTarget(t, h, rec.Header().Get("Location"), u.ID, epSrc) {
+			t.Errorf("id %d of a film that is an episode: %d %q", id, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	var pos string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(key || ' ' || pos, ',') FROM line_progress WHERE user_id = $1`, u.ID).Scan(&pos); err != nil {
+		t.Fatal(err)
+	}
+	if _, ep, _ := st.MovedStream(ctx, old+2); pos != fmt.Sprint("episode:", episodeOffset+ep, " 60") {
+		t.Errorf("watch positions: %s", pos)
+	}
 }
 
 // Check the same source mapping as the player would use without giving

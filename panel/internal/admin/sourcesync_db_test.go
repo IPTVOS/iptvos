@@ -605,3 +605,37 @@ func TestUnreadableNamesAreTheSameTitles(t *testing.T) {
 	r.want("nothing twice", r.q(rigFiles), want)
 	r.want("the series' key", r.q(`SELECT DISTINCT i.folder FROM vod_items i JOIN vod_files f ON f.item_id = i.id WHERE f.source_url LIKE '%' || $1 || '3.mkv'`), "vallée (2019)")
 }
+
+// Episodes that an earlier version took for films ("S01 EP02") go into their
+// series at the next import, and are no films beside it any more. A film
+// that only has the same URL stays.
+func TestFilmsThatAreEpisodes(t *testing.T) {
+	r := newVODRig(t)
+	group := "DE | Shows $T"
+	r.list(group+" ; Quiet Valley S01 EP01 ; http://one.example/movie/u/p/$T1.mkv", group+" ; Quiet Valley S01 EP02 ; http://one.example/movie/u/p/$T2.mkv")
+	r.reload()
+	lib, err := r.movieLibrary(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var films []store.RemoteTitle
+	for i, name := range []string{"Quiet Valley S01 EP01", "Harbour Lights"} { // as 2.0.4 had them
+		films = append(films, store.RemoteTitle{Key: "old " + r.tag + name, Title: name, URL: fmt.Sprintf("http://one.example/movie/u/p/%s%d.mkv", r.tag, i+1)})
+	}
+	old, err := r.st.UpsertRemoteTitles(r.ctx, lib.ID, films)
+	if err != nil {
+		t.Fatal(err)
+	}
+	film := old.ItemIDs[films[0].Key]
+	res := r.importAll(map[string]any{"as_series": true}, group)
+	r.want("one title each", r.q(rigFiles), `Harbour Lights http://one.example/movie/u/p/$T2.mkv
+		Quiet Valley 1x1 http://one.example/movie/u/p/$T1.mkv
+		Quiet Valley 1x2 http://one.example/movie/u/p/$T2.mkv`)
+	if res.Moved != 1 {
+		t.Errorf("the import says %d were moved", res.Moved)
+	}
+	item, ep, err := r.st.MovedStream(r.ctx, store.MovieIDBase+film)
+	if err != nil || ep == 0 || ep != r.id(`SELECT episode_id FROM vod_files WHERE source_url LIKE '%' || $1 || '1.mkv'`, r.tag) {
+		t.Errorf("the film's old id: item %d, episode %d, %v", item, ep, err)
+	}
+}

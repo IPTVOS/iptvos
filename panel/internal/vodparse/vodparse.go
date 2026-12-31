@@ -48,7 +48,7 @@ var (
 	yearRe    = regexp.MustCompile(`\((\d{4})\)\s*$`)
 	looseYear = regexp.MustCompile(`[ ._(\[]((?:19|20)\d{2})[ ._)\]]`)
 	boxedYear = regexp.MustCompile(`\s*\[((?:19|20)\d{2})\]`)
-	seRe      = regexp.MustCompile(`(?i)\bS(\d{1,3})[ ._-]?E(\d{1,4})`)
+	seRe      = regexp.MustCompile(`(?i)\bS(\d{1,3})(?:[ ._-]?| - )E(?:P[ ._-]?)?(\d{1,4})`) // S01E02, S01 EP02, S01 - E02
 	xRe       = regexp.MustCompile(`(?i)\b(\d{1,2})x(\d{2,3})\b`)
 	// "Season 1 Episode 2", "Staffel 1 Folge 2", "Sezon 1 Bölüm 2", "1. Sezon 2. Bölüm"
 	wordRe    = regexp.MustCompile(`(?i)(?:\b(?:season|staffel|saison|sezon|temporada|stagione)[ ._-]*(\d{1,3})|\b(\d{1,3})\.?[ ._-]*sezon)[ ._,-]*(?:\b(?:episode|episodio|folge|bölüm|bolum|capitulo|capítulo|ep\.?)[ ._-]*(\d{1,4})|\b(\d{1,4})\.?[ ._-]*b[öo]l[üu]m|(?:é|e)pisode[ ._-]*(\d{1,4}))`)

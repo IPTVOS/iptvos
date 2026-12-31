@@ -22,6 +22,9 @@ import (
 // into another title keeps its player id (mergeItems).
 const MovieIDBase = 100_000_000
 
+// EpisodeIDBase is the same for the player ids of library episodes.
+const EpisodeIDBase = 200_000_000
+
 // XtreamKey is the stream of an Xtream Codes style URL – its kind and
 // number, without host, credentials and extension
 // (http://h/live/u/p/123.ts and http://h2/u2/p2/123 → "live:123"; "" = not such a URL).

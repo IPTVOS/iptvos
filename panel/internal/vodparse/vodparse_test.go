@@ -70,13 +70,17 @@ func TestEpisodeName(t *testing.T) {
 		"Eine Serie Staffel 1 Folge 7":    {Show: "Eine Serie", Season: 1, Episode: 7},
 		"A Show Season 3 Episode 1 - Go":  {Show: "A Show", Season: 3, Episode: 1, Title: "Go"},
 		"Une Série Saison 1 Épisode 2":    {Show: "Une Série", Season: 1, Episode: 2},
+		"Quiet Valley S01 EP02":           {Show: "Quiet Valley", Season: 1, Episode: 2},
+		"Quiet Valley S01EP02 - Arrival":  {Show: "Quiet Valley", Season: 1, Episode: 2, Title: "Arrival"},
+		"Quiet Valley S01.Ep.2":           {Show: "Quiet Valley", Season: 1, Episode: 2},
+		"Quiet Valley - S01 - E02":        {Show: "Quiet Valley", Season: 1, Episode: 2},
 	} {
 		got, ok := EpisodeName(name)
 		if !ok || got != want {
 			t.Errorf("%q: %+v %v, want %+v", name, got, ok, want)
 		}
 	}
-	for _, name := range []string{"A Film (2020)", "S01 E02", "Show Season 1", "Sezon 1 Bölüm 2"} {
+	for _, name := range []string{"A Film (2020)", "S01 E02", "Show Season 1", "Sezon 1 Bölüm 2", "Apollo S5 Epilogue 2", "Type S3 - Edition 2"} {
 		if got, ok := EpisodeName(name); ok {
 			t.Errorf("%q: %+v, want no episode", name, got)
 		}
