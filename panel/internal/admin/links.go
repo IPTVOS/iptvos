@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -31,7 +32,7 @@ var (
 type linkInfo struct {
 	Format     string `json:"format"` // play | legacy
 	Valid      bool   `json:"valid"`
-	Reason     string `json:"reason,omitempty"` // password_changed | wrong_password | line_deleted | stream_missing
+	Reason     string `json:"reason,omitempty"` // password_changed | expired | wrong_password | line_deleted | stream_missing
 	LineID     int64  `json:"line_id,omitempty"`
 	Username   string `json:"username,omitempty"`
 	Kind       string `json:"kind,omitempty"` // live | movie | series
@@ -73,6 +74,8 @@ func (h *Handler) decodeLink(w http.ResponseWriter, r *http.Request) {
 			info.Valid = secure.PasswordFingerprint(u.PasswordHash) == t.PassFP
 			if !info.Valid {
 				info.Reason = "password_changed"
+			} else if v := h.set.Get(); t.Issued > 0 && (v.BindTokenIP || v.PlaylistLinks == "token") && time.Since(time.Unix(t.Issued, 0)) > v.TokenTTL() {
+				info.Valid, info.Reason = false, "expired"
 			}
 		}
 	} else {

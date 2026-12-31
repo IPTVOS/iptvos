@@ -48,8 +48,8 @@ type Values struct {
 	// PlaylistURLStyle is the form of the playlist links the panel hands out
 	// (PlaylistURL): xui /playlist/u/p/type (default) | legacy get.php?….
 	PlaylistURLStyle string `json:"playlist_url_style"`
-	TokenTTLHours    int    `json:"token_ttl_hours"` // stream token lifetime
-	BindTokenIP      bool   `json:"bind_token_ip"`   // token only valid from the IP it was issued to
+	TokenTTLHours    int    `json:"token_ttl_hours"` // how long a playlist's stream links open (playlist_links token, or bind_token_ip)
+	BindTokenIP      bool   `json:"bind_token_ip"`   // a playlist's stream links open only from the address that loaded it (xtream/linkguard.go)
 
 	// Origin protection: Cloudflare in front (the visitor's address from
 	// CF-Connecting-IP, believed only from Cloudflare's networks).
@@ -210,7 +210,7 @@ func SetLanguages(codes []string) { languages = codes }
 func defaults() Values {
 	return Values{
 		ServerName: "IPTVOS", DefaultLang: "en", Timezone: "UTC", UpdateChannel: "stable",
-		RegistrationEnabled: true, PlaylistEnabled: true, PlaylistLibrary: true, TokenTTLHours: 12, BindTokenIP: true, AdminPath: defaultAdminPath, ResellerPath: "reseller", PlaylistLinks: "play", PlaylistURLStyle: "xui",
+		RegistrationEnabled: true, PlaylistEnabled: true, PlaylistLibrary: true, TokenTTLHours: 24, AdminPath: defaultAdminPath, ResellerPath: "reseller", PlaylistLinks: "play", PlaylistURLStyle: "xui",
 		BruteforceMax: 10, BruteforceBanMinutes: 60, APIPerMinute: 300, PlaylistPerHour: 30,
 		RequestsEnabled: true, RequestsPerDay: 10,
 		AutoUpdateAgents: true, AutoUpdateMain: true, EPGAutoMap: true, DefaultAdultMode: "allow",

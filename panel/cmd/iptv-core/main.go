@@ -188,7 +188,7 @@ func run() error {
 
 	c, err := cache.New(ctx, cache.Options{
 		Addr: cfg.RedisAddr, Password: cfg.RedisPassword, DB: cfg.RedisDB,
-		TokenTTL: cfg.TokenTTL, UserTTL: cfg.UserCacheTTL, ConnWindow: cfg.ConnWindow,
+		UserTTL: cfg.UserCacheTTL, ConnWindow: cfg.ConnWindow,
 	})
 	if err != nil {
 		return fmt.Errorf("connect to redis: %w", err)
@@ -234,14 +234,13 @@ func run() error {
 		return err
 	}
 
-	// Runtime settings (Settings page); the token lifetime and the default
-	// language follow them.
+	// Runtime settings (Settings page); the default language
+	// follows them.
 	set := settings.New(st)
 	settings.SetDefaultAdminPath(cfg.AdminPath)
 	settings.SetLanguages(bundle.Supported())
 	set.SetBanCheck(c.IPBanned)
 	set.OnChange(func(v *settings.Values) {
-		c.SetTokenTTL(v.TokenTTL())
 		bundle.SetDefault(v.DefaultLang)
 	})
 	if err := set.Load(ctx); err != nil {

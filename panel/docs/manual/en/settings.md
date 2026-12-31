@@ -391,7 +391,7 @@ The three kinds of **Stream links in playlists**:
 |---|---|---|
 | **Encrypted (recommended)** | `/play/<token>/m3u8` | No username or password in the link, cannot be guessed. Dies when the line password changes. |
 | **Legacy (username/password in the link)** | `/live/<user>/<password>/<id>.m3u8` | Readable by anyone who sees the playlist. Only for old players. |
-| **Stream token (expires)** | straight to the streaming server | Expires after the **Stream token lifetime** (chapter [Security](./security.md)); players have to load the playlist again. |
+| **Encrypted, expiring** | `/play/<token>/m3u8` | Like the encrypted links, but they can only be opened for the **Playlist link lifetime** (chapter [Security](./security.md)). After that the player has to load the playlist again. |
 
 Under **Playlist link style** you choose **New style (default)**
 (`/playlist/<user>/<password>/m3u_plus`) or **Legacy (get.php)**

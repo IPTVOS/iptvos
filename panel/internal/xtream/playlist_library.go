@@ -122,7 +122,7 @@ func (h *Handler) libraryM3U(r *http.Request, u *store.User) []m3uLibEntry {
 // libraryLink: a movie's or episode's link in the playlist – an encrypted
 // play link (checked when opened, like the app's), or the XC form
 // /movie|series/user/pass/id.ext with Settings › playlist_links "legacy".
-func (h *Handler) libraryLink(base string, u *store.User, username, password string, e m3uLibEntry) string {
+func (h *Handler) libraryLink(base, username, password string, e m3uLibEntry, t secure.PlayToken) string {
 	if h.links == nil || h.set.Get().PlaylistLinks == "legacy" {
 		kind := "movie"
 		if e.kind == secure.PlaySeries {
@@ -130,5 +130,6 @@ func (h *Handler) libraryLink(base string, u *store.User, username, password str
 		}
 		return base + "/" + kind + "/" + url.PathEscape(username) + "/" + url.PathEscape(password) + "/" + strconv.FormatInt(e.id, 10) + "." + e.ext
 	}
-	return base + "/play/" + h.links.Seal(secure.PlayToken{Kind: e.kind, LineID: u.ID, ID: e.id, PassFP: secure.PasswordFingerprint(u.PasswordHash)}) + "/" + e.ext
+	t.Kind, t.ID = e.kind, e.id
+	return base + "/play/" + h.links.Seal(t) + "/" + e.ext
 }

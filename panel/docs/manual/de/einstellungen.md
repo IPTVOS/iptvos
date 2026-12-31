@@ -401,7 +401,7 @@ Die drei Arten von **Stream-Links in Playlists**:
 |---|---|---|
 | **Verschlüsselt (empfohlen)** | `/play/<token>/m3u8` | Kein Benutzername oder Passwort im Link, nicht erratbar. Wird ungültig, wenn sich das Line-Passwort ändert. |
 | **Legacy (Benutzername/Passwort im Link)** | `/live/<user>/<password>/<id>.m3u8` | Für jeden lesbar, der die Playlist sieht. Nur für alte Player. |
-| **Stream-Token (läuft ab)** | direkt zum Streaming-Server | Läuft nach der **Gültigkeit der Stream-Tokens** ab (Kapitel [Sicherheit](./sicherheit.md)); Player müssen die Playlist neu laden. |
+| **Verschlüsselt, ablaufend** | `/play/<token>/m3u8` | Wie die verschlüsselten Links, sie lassen sich aber nur für die **Gültigkeit der Playlist-Links** öffnen (Kapitel [Sicherheit](./sicherheit.md)). Danach muss der Player die Playlist neu laden. |
 
 Bei **Format der Playlist-Links** wählst du **Neues Format (Standard)**
 (`/playlist/<user>/<password>/m3u_plus`) oder **Legacy (get.php)**

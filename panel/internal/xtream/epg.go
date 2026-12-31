@@ -76,7 +76,7 @@ func (h *Handler) xmltvToken(w http.ResponseWriter, r *http.Request) {
 // token, otherwise the classic xmltv.php with the credentials.
 func (h *Handler) guideLink(r *http.Request, u *store.User, username, password string) string {
 	base := panelBase(r)
-	if h.links != nil && h.set.Get().PlaylistLinks != "legacy" && h.set.Get().PlaylistLinks != "token" {
+	if h.links != nil && h.set.Get().PlaylistLinks != "legacy" {
 		return base + "/xmltv/" + h.links.Seal(secure.PlayToken{Kind: secure.PlayGuide, LineID: u.ID, PassFP: secure.PasswordFingerprint(u.PasswordHash)})
 	}
 	return base + "/xmltv.php?username=" + url.QueryEscape(username) + "&password=" + url.QueryEscape(password)

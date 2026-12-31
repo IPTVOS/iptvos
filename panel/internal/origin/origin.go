@@ -258,7 +258,7 @@ func (s *Service) Leaks(ctx context.Context) []Finding {
 	if v.CFMode && !anyCF {
 		out = append(out, Finding{Key: "cf_mode_unused", Level: "info"})
 	}
-	if !v.BindTokenIP {
+	if !v.BindTokenIP || v.PlaylistLinks == "legacy" {
 		out = append(out, Finding{Key: "token_not_bound", Level: "info"})
 	}
 	return out

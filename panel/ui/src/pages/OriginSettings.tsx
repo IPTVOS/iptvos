@@ -39,6 +39,8 @@ export function OriginSettings({ v, set, ro }: { v: SettingsValues; set: Set; ro
     onSuccess: setLeaks,
   });
 
+  const bound = v.bind_token_ip && v.playlist_links !== 'legacy'; // links with the password in them open anywhere
+
   return (
     <div className="space-y-5">
       <Alert tone="info" title={t('admin.or_intro_title')}>{t('admin.or_intro')}</Alert>
@@ -64,8 +66,9 @@ export function OriginSettings({ v, set, ro }: { v: SettingsValues; set: Set; ro
       {/* 2 · links bound to the IP */}
       <Feature icon={<Link2 />} title={t('admin.or_tok_title')}
         tip={<Tip does={t('admin.or_tok_does')} brings={t('admin.or_tok_brings')} rec={t('admin.or_tok_rec')} />}
-        status={<Badge tone={v.bind_token_ip ? 'success' : 'neutral'} dot>{t(v.bind_token_ip ? 'admin.on' : 'admin.off')}</Badge>}>
+        status={<Badge tone={bound ? 'success' : 'neutral'} dot>{t(bound ? 'admin.on' : 'admin.off')}</Badge>}>
         <Switch checked={v.bind_token_ip} onChange={set('bind_token_ip')} disabled={ro} label={t('admin.set_bind_ip')} description={t('admin.set_bind_ip_desc')} />
+        {v.bind_token_ip && !bound && <Alert tone="warning">{t('admin.or_tok_legacy')}</Alert>}
         <Field label={t('admin.set_token_ttl')} hint={t('admin.or_tok_ttl_hint')}>
           {(id) => <NumberInput id={id} min={1} max={720} fallback={1} value={v.token_ttl_hours} disabled={ro} className="tabular w-28!"
             onChange={(n) => set('token_ttl_hours')(n)} />}

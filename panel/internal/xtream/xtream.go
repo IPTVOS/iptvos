@@ -95,7 +95,7 @@ func (h *Handler) SetDomains(d *domains.Service) { h.doms = d }
 func (h *Handler) SetNotifier(n alert.Notifier) { h.notify = n }
 
 func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, st *store.Store, c *cache.Cache, set *settings.Service, v *catalog.Catalog, play Guide) *Handler {
-	pb, _ := secure.NewPlayBox(cfg.SecretKey) // nil without SECRET_KEY: playlists use stream tokens
+	pb, _ := secure.NewPlayBox(cfg.SecretKey) // nil without SECRET_KEY: playlists carry the user name and password
 	return &Handler{sink: edge.Local{Store: st}, cfg: cfg, b: b, log: log, auth: a, st: st, c: c, set: set, vod: v, play: play, links: pb}
 }
 
@@ -252,15 +252,6 @@ func (h *Handler) lineLocked(r *http.Request, username string) bool {
 	return locked
 }
 
-// issueToken returns the stream token, bound to the client IP when enabled.
-func (h *Handler) issueToken(r *http.Request, uid int64) (string, error) {
-	bind := ""
-	if h.set.Get().BindTokenIP || (isSTB(r) && !isSTBApp(r)) {
-		bind = httpx.ClientIP(r) // a box plays from where it signed in; an app's TV may fetch from another address than the app's servers
-	}
-	return h.c.IssueToken(r.Context(), uid, bind)
-}
-
 // ---- URL helpers ---------------------------------------------------------
 
 // panelBase is the scheme + host the client used (reseller DNS included).
@@ -351,11 +342,7 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(bouquet))
 		return
 	}
-	token, err := h.issueToken(r, u.ID)
-	if err != nil {
-		h.authError(w, r, err)
-		return
-	}
+	token := h.playlistToken(r, u)
 
 	plus := q.Get("type") != "m3u" // m3u_plus is the default, like XC
 	base := panelBase(r)
@@ -397,7 +384,7 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 		} else {
 			fmt.Fprintf(sb, "#EXTINF:-1,%s\n", m3uName(e.name))
 		}
-		sb.WriteString(h.libraryLink(base, u, q.Get("username"), q.Get("password"), e))
+		sb.WriteString(h.libraryLink(base, q.Get("username"), q.Get("password"), e, token))
 		sb.WriteByte('\n')
 	}
 }
