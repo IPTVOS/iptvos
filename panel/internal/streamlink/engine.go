@@ -240,7 +240,10 @@ type Engine struct {
 	fellBack      map[string][]uint32   // per channel: servers cut off from the tree that read the provider (#188)
 	vod           vodMain               // VOD on the stream servers (vod.go); its own lock
 	recAl         recAlarms             // recording alarms (recording.go)
-	provMax       map[int64]int         // providers with a connection limit (providers.go)
+	remoteTitles  RemoteTitles          // the library's titles of playlists (vodremote.go); set before Start
+	panelConns    func(ctx context.Context, line int64, ip string) int
+	remoteItems   map[uint64]int64 // per title number of a playlist: its movie or series
+	provMax       map[int64]int    // providers with a connection limit (providers.go)
 	// the provider account pool (pool.go): the pools of the limited
 	// providers, the connections their lines have open elsewhere, the
 	// slots the servers hold, each channel's last account per provider,
@@ -301,14 +304,15 @@ type lbLive struct {
 	lostAt          time.Time
 	chanHash        [32]byte
 	routeHash       [32]byte
-	provHash        [32]byte                // the provider shares last sent (providers.go)
-	proxyHash       [32]byte                // its part in the proxy servers last sent (proxies.go)
-	carry           map[string]bool         // the channels it carries (its list and routes were sent)
-	routes          map[string]uplink.Route // the routes last sent, by channel
-	overshares      map[string]time.Time    // seen overshares (outage/session) → when; agents before protocol 21
-	drops           []time.Time             // its control stream's drops in the last hour (linkhealth.go)
-	upSince         time.Time               // the current control stream's start
-	tracks          map[string]*chanTrack   // its channels as the last report showed them (starts.go)
+	provHash        [32]byte                 // the provider shares last sent (providers.go)
+	proxyHash       [32]byte                 // its part in the proxy servers last sent (proxies.go)
+	carry           map[string]bool          // the channels it carries (its list and routes were sent)
+	routes          map[string]uplink.Route  // the routes last sent, by channel
+	overshares      map[string]time.Time     // seen overshares (outage/session) → when; agents before protocol 21
+	drops           []time.Time              // its control stream's drops in the last hour (linkhealth.go)
+	upSince         time.Time                // the current control stream's start
+	parked          map[string]parkedSession // paused films (vodremote.go)
+	tracks          map[string]*chanTrack    // its channels as the last report showed them (starts.go)
 }
 
 type issued struct {
@@ -353,7 +357,7 @@ func New(o Options) (*Engine, error) {
 		servers: map[uint32]Server{}, hmac: map[uint32][]byte{}, live: map[uint32]*lbLive{}, cursors: map[uint64]*seed.Cursor{},
 		revoked: map[uint64]time.Time{}, closing: map[string]time.Time{}, dist: string(seed.Weighted), lag: reconcileLag,
 		lease: o.Lease, leaseTTL: o.LeaseTTL, plans: map[string]*chanPlan{}, hops: map[string]*seed.HopHealth{}, hopSeen: map[hopKey]int{},
-		brokenAt: map[hopAt]time.Time{}, kicked: map[string]time.Time{}, outcomes: map[trackKey]startEvent{},
+		brokenAt: map[hopAt]time.Time{}, kicked: map[string]time.Time{}, remoteItems: map[uint64]int64{}, outcomes: map[trackKey]startEvent{},
 		cs: certState{chals: map[string]string{}, peers: map[uint32]string{}}, certKick: make(chan struct{}, 1),
 		elsewhere: map[int64]int{}, slots: map[slotKey]*poolSlot{}, released: map[slotKey]time.Time{}, slotAcct: map[string]int64{}, poolSince: time.Now(),
 		addrRR: map[string]uint64{}, lineOwner: map[int64]int64{}, parents: map[int64]int64{}}
@@ -364,7 +368,7 @@ func New(o Options) (*Engine, error) {
 		e.lease = &seed.MemLease{TTL: e.leaseTTL}
 	}
 	e.bridge = int(uplink.DefaultBridge / time.Minute)
-	e.hub = &uplink.Hub{CA: keys.CA, Registry: registry{e}, OnReport: e.onReport, Ping: o.Ping, OnConnect: e.onConnect, OnSlot: e.onSlot,
+	e.hub = &uplink.Hub{CA: keys.CA, Registry: registry{e}, OnReport: e.onReport, Ping: o.Ping, OnConnect: e.onConnect, OnSlot: e.onSlot, OnVODSource: e.onVODSource,
 		Hello: e.hello}
 	e.enroll = &uplink.Enroller{CA: keys.CA, TokenKey: keys.Token.Public().(ed25519.PublicKey), Store: e.storeEnrollment}
 	return e, nil
@@ -819,6 +823,7 @@ func (e *Engine) onReport(rep uplink.Report) {
 	}
 	reported := rep.Sessions
 	rep.Sessions = e.grantedSessions(l, rep, now)
+	e.park(l, reported, now)
 	if len(reported) != len(rep.Sessions) && e.hub != nil {
 		// A pre-checkpoint upgrade has no trusted sessions to restore.
 		// Ask only the reporting server to reconnect these viewers.
@@ -1272,17 +1277,22 @@ func (e *Engine) PlayURL(ctx context.Context, lineID int64, maxConn int, ip stri
 		return "", false, ErrBadIP
 	}
 	now := time.Now()
+	others := e.panelConnections(ctx, lineID, maxConn, ip)
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if maxConn > 0 && others >= maxConn { // titles the panel passes on, on other devices
+		return "", true, nil
+	}
+	free := maxConn - others
 	// a delayed channel plays from its recording on the timeshift server
 	only, refuse := e.delayTarget(chanID(ch), now)
 	if refuse {
 		return "", false, ErrNoServer
 	}
-	lb, tok, limited, err := e.issue(lineID, maxConn, ip, ch, only, now)
+	lb, tok, limited, err := e.issue(lineID, free, ip, ch, only, now)
 	if errors.Is(err, ErrNoServer) && only != 0 && e.chanInfo[chanID(ch)].Rec.Fallback != "stop" {
 		// the timeshift server is full: live on another one, as when it is away
-		lb, tok, limited, err = e.issue(lineID, maxConn, ip, ch, 0, now)
+		lb, tok, limited, err = e.issue(lineID, free, ip, ch, 0, now)
 	}
 	if limited || err != nil {
 		return "", limited, err

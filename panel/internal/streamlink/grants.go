@@ -40,7 +40,9 @@ func (e *Engine) grantedSessions(l *lbLive, rep uplink.Report, now time.Time) []
 			continue
 		}
 		k := key{s.Line, s.Channel, s.Nonce, s.IP}
-		if prev, ok := prior[s.Session]; !ok || prev != k {
+		if p, ok := l.parked[s.Session]; ok && k == (key{p.s.Line, p.s.Channel, p.s.Nonce, p.s.IP}) && now.Sub(p.at) <= parkedFor {
+			e.reconcileSoon(now) // a paused film goes on: the line's connections are counted again
+		} else if prev, ok := prior[s.Session]; !ok || prev != k {
 			if len(open[k]) == 0 {
 				continue
 			}

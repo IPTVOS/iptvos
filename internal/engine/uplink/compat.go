@@ -83,7 +83,8 @@ import "time"
 // proxy; an older agent reads it directly) and remote titles: a stream server
 // passes a movie or an episode of a playlist on under /vod/remote/ and asks
 // Main for its source (POST /lb/v1/vod-source, VODSourceRequest). Main sends
-// viewers of remote titles only to agents of 26.
+// viewers of remote titles only to agents of 26. VODFile.WantMedia and
+// Report.VODMedia: what is in a home node's files (an older agent sends none).
 const ProtocolVersion = 26
 
 // SetLastContact carries the last contact with Main over an agent upgrade,

@@ -1,6 +1,12 @@
 package xtream
 
 import (
+	"context"
+	"log/slog"
+
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
+	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,9 +18,9 @@ import (
 // TestProxyRemote: ranges, the player's agent and the source's headers pass
 // through; a refused range and a dead source answer as such; HEAD sends no body.
 func TestProxyRemote(t *testing.T) {
-	saved := relayClient
-	relayClient = &http.Client{Timeout: time.Second * 5}
-	t.Cleanup(func() { relayClient = saved })
+	proxyRemote := func(w http.ResponseWriter, r *http.Request, src string, _ func(int64) bool) {
+		relayTest(t, vodremote.Source{Private: true}).relayTitle(w, r, "1", src, store.SourceRequest{}, 0, "", nil, "")
+	}
 	html := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		w.WriteHeader(200)
@@ -96,8 +102,30 @@ func TestProxyRemote(t *testing.T) {
 
 func TestRelayRequiresPublicMedia(t *testing.T) {
 	r := httptest.NewRecorder()
-	proxyRemote(r, httptest.NewRequest("GET", "/", nil), "http://127.0.0.1:1/media", nil)
+	relayTest(t, vodremote.Source{}).relayTitle(r, httptest.NewRequest("GET", "/", nil), "1", "http://127.0.0.1:1/media", store.SourceRequest{}, 0, "", nil, "")
 	if r.Code != http.StatusBadGateway || r.Header().Get("Location") != "" || strings.Contains(r.Body.String(), "127.0.0.1") {
 		t.Fatal("unexpected relay response")
 	}
+}
+
+// relayTest is a handler that can pass titles on; every source gets src's
+// settings.
+func relayTest(t *testing.T, src vodremote.Source) *Handler {
+	t.Helper()
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Handler{b: b, log: i18n.NewLogger(b, "en", slog.New(slog.NewTextHandler(io.Discard, nil))), relay: vodremote.New([]byte("k")), titles: fixedSource(src)}
+}
+
+type fixedSource vodremote.Source
+
+func (f fixedSource) TitleSource(_ context.Context, rawURL string, req store.SourceRequest, _ int64) (vodremote.Source, error) {
+	s := vodremote.Source(f)
+	s.URL = rawURL
+	if req.UserAgent != "" {
+		s.UserAgent = req.UserAgent
+	}
+	return s, nil
 }

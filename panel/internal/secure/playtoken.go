@@ -43,6 +43,13 @@ type PlayToken struct {
 	Minutes int
 }
 
+// VODLinkKey is the key of the links inside the playlists of relayed HLS
+// titles, derived from SECRET_KEY.
+func VODLinkKey(secret string) []byte {
+	key := sha256.Sum256([]byte("iptvos-vodlink-v1:" + secret))
+	return key[:]
+}
+
 // PlayBox seals and opens play tokens.
 type PlayBox struct {
 	aead cipher.AEAD

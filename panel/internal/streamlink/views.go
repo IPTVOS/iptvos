@@ -60,6 +60,11 @@ func (e *Engine) Sessions() []LiveSession {
 		}
 	}
 	e.vod.mu.Unlock()
+	for i := range out {
+		if out[i].ItemID == 0 && out[i].EpisodeID != 0 {
+			out[i].ItemID = e.seriesOf(out[i].vod)
+		}
+	}
 	return out
 }
 

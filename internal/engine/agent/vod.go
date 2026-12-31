@@ -44,6 +44,9 @@ const vodOriginPrefix = "/vod-origin/v1/"
 // maxReady bounds the imported files one report lists.
 const maxReady = 500
 
+// maxMedia bounds the files one report describes (Main asks again for the rest).
+const maxMedia = 200
+
 type vodState struct {
 	node *vod.Node
 	imp  *vodImporter // Main's import requests (nil without a library)
@@ -422,7 +425,7 @@ func (l *LB) vodMessage(m uplink.Message) {
 	v := m.VOD
 	files := make([]vod.File, 0, len(v.Files))
 	for _, f := range v.Files {
-		vf := vod.File{ID: f.ID, Num: f.Num, Size: f.Size, ETag: f.ETag, NeedsVariant: f.NeedsVariant, Pinned: f.Pinned, HLS: f.HLS}
+		vf := vod.File{ID: f.ID, Num: f.Num, Size: f.Size, ETag: f.ETag, NeedsVariant: f.NeedsVariant, Pinned: f.Pinned, HLS: f.HLS, WantMedia: f.WantMedia}
 		for _, o := range f.Origins {
 			if o.LB == l.id.LB {
 				continue // this LB itself
@@ -462,6 +465,9 @@ func (a *Agent) vodReport(rep *uplink.Report) {
 	rep.VOD = a.vodStatus()
 	for _, al := range n.TakeAlarms() {
 		rep.VODAlarms = append(rep.VODAlarms, uplink.VODAlarm{Key: al.Key, At: al.At, Error: al.Error, Origins: al.Origins})
+	}
+	for _, m := range n.WantedMedia(maxMedia) {
+		rep.VODMedia = append(rep.VODMedia, uplink.VODMedia{ID: m.ID, Probe: m.Probe})
 	}
 	for _, r := range n.Unlisted(maxReady) {
 		rep.VODReady = append(rep.VODReady, uplink.VODReady{ID: r.ID, Kind: r.Kind, Name: r.Name, Size: r.Size, ETag: r.ETag,
