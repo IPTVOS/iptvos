@@ -401,6 +401,11 @@ func createUserTx(ctx context.Context, tx pgx.Tx, in NewUser, charge *LineCharge
 	if err != nil {
 		return nil, err
 	}
+	if in.IsTrial && in.OwnerID != nil {
+		if err := countTrial(ctx, tx, *in.OwnerID); err != nil {
+			return nil, err
+		}
+	}
 	if err := insertDevices(ctx, tx, u.ID, in.MACs); err != nil {
 		return nil, err
 	}

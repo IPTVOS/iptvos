@@ -168,7 +168,9 @@ Anbieters (Abschnitt 9). Alles Weitere zu Lines steht im Kapitel
 - **Testline**: eine Line aus einem Testpaket. Die Karte zeigt **Testlines
   heute** und **Laufende Testlines** mit deinen Grenzen. Wie viele du darfst,
   kommt aus deinen Berechtigungen (**Testlines pro Tag**, **Höchstens laufende
-  Testlines**), die das Konto über dir oder der Betreiber festlegt.
+  Testlines**), die das Konto über dir oder der Betreiber festlegt. Eine
+  Testline, die du löschst oder mit einem normalen Paket verlängerst, zählt für
+  den Tag, an dem du sie erstellt hast, weiter mit.
 - **Neue MAG-Line**: für MAG-Set-Top-Boxen, ebenfalls aus einem Paket.
 - **Löschen**: Löschst du eine Line kurz nach dem Erstellen oder Verlängern,
   bekommst du die Credits zurück. Der Dialog sagt, wie viele, z. B. „1 Credits

@@ -163,7 +163,8 @@ login, QR code). The links start with your DNS or the one of your provider
 - **Test line**: a line from a trial package. The card shows **Test lines
   today** and **Running test lines** with your limits. How many you may create
   comes from your permissions (**Test lines per day**, **Running test lines at
-  most**), set by the account above you or the operator.
+  most**), set by the account above you or the operator. A test line you delete
+  or extend with a normal package still counts for the day it was created.
 - **New MAG line**: for MAG set-top boxes, also from a package.
 - **Delete**: if you delete a line shortly after creating or extending it, you
   get the credits back. The dialog says how many, e.g. "1 credits go back to the
