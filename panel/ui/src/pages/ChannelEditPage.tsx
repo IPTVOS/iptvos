@@ -9,6 +9,7 @@ import {
 import { FingerprintModal } from './Fingerprint';
 import { api } from '../lib/api';
 import { oneAtATime } from '../lib/once';
+import { createOnce, type CreatedChannel } from '../lib/createOnce';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { useBackToList } from '../lib/backToList';
@@ -367,6 +368,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
   const jump = (k: SectionKey) => document.getElementById(`sec-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   const one = useRef(oneAtATime());
+  const created = useRef<CreatedChannel | null>(null); // a new channel whose later step failed: the next Save goes on with it
   const submit = () => one.current(async () => {
     const errs: Record<string, string> = {};
     if (!f.name.trim()) errs.name = t('admin.required');
@@ -427,11 +429,17 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
     try {
       let savedId = stream?.id ?? 0;
       if (!edit || formDirty) {
-        const saved = await save.mutateAsync({ id: stream?.id, body });
+        // a new channel that is stored already takes the whole form: a field may be back at its default
+        const whole = { ...body, stream_slug: undefined, server_ids: undefined, delivery: f.delivery, name_sync: f.nameSync, ...(f.type === 'live' && { restart_schedule: f.restart }) };
+        const { saved, resumed } = edit ? { saved: await save.mutateAsync({ id: stream!.id, body }), resumed: false }
+          : await createOnce(created, { slug: f.slug, type: f.type, servers: f.type === 'live' ? newServers : [] }, {
+            create: () => save.mutateAsync({ body }), change: (id) => save.mutateAsync({ id, body: whole }), remove: (id) => del.mutateAsync(id) });
         savedId = saved.id;
-        if (!edit && afterChanged) await save.mutateAsync({ id: saved.id, body: encBody }); // creation takes no encoding fields / headers
-        if (!same(f.bouquetIds, initial.bouquetIds)) await saveBouquets.mutateAsync({ id: saved.id, bouquetIds: f.bouquetIds });
-        if (!edit && backupsChanged) await saveSources.mutateAsync({ id: saved.id, sources: backups });
+        if (resumed) Object.assign(encBody, { source_user_agent: f.headers.ua.trim(), source_referer: f.headers.referer.trim(), source_headers: parseHeaderLines(f.headers.extra),
+          source_hls_max_bandwidth: f.hlsMax * 1000, ...(f.type === 'live' && { engine_options: { ...f.opts, custom_sid: f.opts.custom_sid.trim() } }) });
+        if (!edit && (afterChanged || resumed)) await save.mutateAsync({ id: saved.id, body: encBody }); // creation takes no encoding fields / headers
+        if (resumed || !same(f.bouquetIds, initial.bouquetIds)) await saveBouquets.mutateAsync({ id: saved.id, bouquetIds: f.bouquetIds });
+        if (!edit && (backupsChanged || resumed)) await saveSources.mutateAsync({ id: saved.id, sources: backups });
         // last, after the catch-up days (the delay must be shorter): also when fewer days cut it
         if (f.delay && f.archiveDays > 0 && (!same(f.delay, initial.delay) || f.delay.minute_delay > maxDelay(f.archiveDays))) {
           try {
