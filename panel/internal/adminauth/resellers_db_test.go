@@ -317,6 +317,12 @@ func TestResellerTree(t *testing.T) {
 	if c, err := st.PriceFor(ctx, l4.ID, p1); err != nil || c != credit.Whole(10) {
 		t.Errorf("l4's price %s %v (no row: the package's credits)", c, err)
 	}
+	// the lines counted with a package are the account's and its tree's
+	for name, owner := range map[string]*int64{"tr-c1": nil, "tr-c2": &top.ID, "tr-c3": &mid.ID, "tr-c4": &low.ID} {
+		if _, err := pool.Exec(ctx, `INSERT INTO users (username, password, owner_id, package_id) VALUES ($1, 'x', $2, $3)`, name+sfx, owner, p1.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	list, err := st.PackagesFor(ctx, reload(mid), store.TrialDefaults{})
 	if err != nil {
 		t.Fatal(err)
@@ -327,7 +333,7 @@ func TestResellerTree(t *testing.T) {
 			mine = append(mine, p)
 		}
 	}
-	if len(mine) != 1 || mine[0].ID != p1.ID || mine[0].Credits != credit.Whole(7) {
+	if len(mine) != 1 || mine[0].ID != p1.ID || mine[0].Credits != credit.Whole(7) || mine[0].LineCount != 2 {
 		t.Errorf("mid's packages %+v", mine)
 	}
 	// its storefront: the same packages at the same base
