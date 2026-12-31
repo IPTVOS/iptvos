@@ -58,14 +58,17 @@ func (s *Store) ReplaceSourceURLs(ctx context.Context, find, repl string, f Repl
 			prov = *f.ProviderID
 		}
 	}
-	cond := `s.source_url NOT LIKE 'playout:%'
-		AND ($3::bigint IS NULL OR s.provider_id = $3) AND (NOT $4 OR s.provider_id IS NULL)
+	// the provider is the source's own: a backup may be another one's
+	cond := func(src string) string {
+		return `s.source_url NOT LIKE 'playout:%'
+		AND ($3::bigint IS NULL OR ` + src + `.provider_id = $3) AND (NOT $4 OR ` + src + `.provider_id IS NULL)
 		AND ($5 = '' OR s.stream_type = $5)
 		AND ($6 = 0 OR EXISTS (SELECT 1 FROM stream_categories sc WHERE sc.stream_id = s.id AND sc.category_id = $6))`
+	}
 	res := &ReplaceResult{Samples: []ReplaceSample{}}
 	rows, err := tx.Query(ctx, `SELECT s.id, s.name, s.stream_slug, s.source_url,
 		regexp_replace(s.source_url, `+quote+`, $2, '`+flags+`')
-		FROM streams s WHERE `+cond+` AND s.source_url ~* `+quote+` ORDER BY s.id`,
+		FROM streams s WHERE `+cond("s")+` AND s.source_url ~* `+quote+` ORDER BY s.id`,
 		find, repl, prov, provNone, f.StreamType, f.CategoryID)
 	if err != nil {
 		return nil, err
@@ -101,7 +104,7 @@ func (s *Store) ReplaceSourceURLs(ctx context.Context, find, repl string, f Repl
 	if f.WithBackups {
 		rows, err = tx.Query(ctx, `SELECT ss.id, s.name, ss.source_url,
 			regexp_replace(ss.source_url, `+quote+`, $2, '`+flags+`'), s.id
-			FROM stream_sources ss JOIN streams s ON s.id = ss.stream_id WHERE `+cond+` AND ss.source_url ~* `+quote+` ORDER BY ss.id`,
+			FROM stream_sources ss JOIN streams s ON s.id = ss.stream_id WHERE `+cond("ss")+` AND ss.source_url ~* `+quote+` ORDER BY ss.id`,
 			find, repl, prov, provNone, f.StreamType, f.CategoryID)
 		if err != nil {
 			return nil, err

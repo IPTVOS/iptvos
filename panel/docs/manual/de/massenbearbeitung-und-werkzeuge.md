@@ -213,7 +213,9 @@ Provider auf eine neue Domain umzieht. Das Beispiel:
 4. Eingrenzen (optional): Provider „Muster-IPTV“, Typ (**Live-Streams** oder
    **VOD-Streams**), Kategorie.
 5. Schalter:
-   - **Auch Backup-Quellen** (Vorgabe: an): ersetzt auch in den Backups.
+   - **Auch Backup-Quellen** (Vorgabe: an): ersetzt auch in den Backups. Der
+     Provider-Filter gilt dann für den Provider jeder einzelnen Quelle, nicht nur
+     der Hauptquelle.
    - **Groß-/Kleinschreibung ignorieren**.
    - **Laufende Streams neu starten**: Laufende Streams, deren Hauptquelle sich
      ändert, lesen die neue Adresse sofort, auch wenn sie gerade über ein Backup

@@ -209,7 +209,8 @@ moves to a new domain. The example:
 4. Narrow it down (optional): provider "Muster-IPTV", type (**Live Streams**
    or **VOD Streams**), category.
 5. Switches:
-   - **Also backup sources** (default: on): replaces in the backups too.
+   - **Also backup sources** (default: on): replaces in the backups too. The provider
+     filter then goes by the provider of each source, not only the main one.
    - **Ignore upper/lower case**.
    - **Restart running streams**: running streams whose main source changes read
      the new address at once, also when they play a backup right now. Without it
