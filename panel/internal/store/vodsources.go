@@ -575,11 +575,11 @@ func relinkFiles(ctx context.Context, tx pgx.Tx, providerID int64, lost []*provi
 	type holder struct {
 		item, episode int64
 		library, tmdb int
-		movie         bool
+		movie         bool // a film whose link nobody edited: it may be a copy
 		names         []string
 	}
 	holders := map[string][]holder{}
-	rows, err := tx.Query(ctx, `SELECT f.source_url, f.item_id, COALESCE(f.episode_id, 0), i.library_id, COALESCE(i.tmdb_id, 0), i.kind = 'movie', ARRAY[i.title, i.original_title, f.source_name]
+	rows, err := tx.Query(ctx, `SELECT f.source_url, f.item_id, COALESCE(f.episode_id, 0), i.library_id, COALESCE(i.tmdb_id, 0), i.kind = 'movie' AND f.playlist_url = '', ARRAY[i.title, i.original_title, f.source_name]
 		FROM vod_files f JOIN vod_items i ON i.id = f.item_id WHERE f.source_url = ANY($1) ORDER BY f.item_id`, urls)
 	if err != nil {
 		return err
@@ -751,8 +751,9 @@ func keepProgrammes(ctx context.Context, tx pgx.Tx, files []int64) error {
 
 // mergeItems folds copies of films into the title that stays: old player ids
 // of moved streams and the copy's own (MovieIDBase), an XUI import's
-// record, programmes of Created channels, statistics and – when the title has none – the category go along,
-// and the copy leaves the library.
+// record, programmes of Created channels, statistics and the lines' watch
+// positions go along, and the copy leaves the library. The category is the
+// oldest title's that has one: the operator's, not a later import's.
 func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceSync) error {
 	if len(merge) == 0 {
 		return nil
@@ -772,8 +773,14 @@ func mergeItems(ctx context.Context, tx pgx.Tx, merge []titleMerge, out *SourceS
 				peak = GREATEST(stat_vod.peak, EXCLUDED.peak)`,
 		`UPDATE xui_import_map m SET local_id = x.t` + pairs + ` WHERE m.kind = 'movie' AND m.local_id = x.f`,
 		`UPDATE playout_items p SET item_id = x.t` + pairs + ` WHERE p.item_id = x.f`,
-		`INSERT INTO vod_item_categories (item_id, category_id) SELECT x.t, c.category_id` + pairs + `
-			JOIN vod_item_categories c ON c.item_id = x.f ON CONFLICT (item_id) DO NOTHING`,
+		`INSERT INTO vod_item_categories (item_id, category_id) SELECT DISTINCT ON (t) t, c.category_id
+			FROM (SELECT x.f, x.t` + pairs + ` UNION SELECT x.t, x.t` + pairs + `) m JOIN vod_item_categories c ON c.item_id = m.f ORDER BY t, m.f
+			ON CONFLICT (item_id) DO UPDATE SET category_id = EXCLUDED.category_id`,
+		// the apps' key is the player id (xtream: "movie:<id>"); the newest position counts
+		fmt.Sprintf(`INSERT INTO line_progress (user_id, key, pos, dur, at) SELECT DISTINCT ON (p.user_id, x.t) p.user_id, 'movie:' || (%d + x.t), p.pos, p.dur, p.at`, MovieIDBase) + pairs + fmt.Sprintf(`
+			JOIN line_progress p ON p.key = 'movie:' || (%d + x.f) ORDER BY p.user_id, x.t, p.at DESC
+			ON CONFLICT (user_id, key) DO UPDATE SET pos = EXCLUDED.pos, dur = EXCLUDED.dur, at = EXCLUDED.at WHERE line_progress.at < EXCLUDED.at`, MovieIDBase),
+		fmt.Sprintf(`DELETE FROM line_progress p USING (SELECT 'movie:' || (%d + x.f) AS key`, MovieIDBase) + pairs + ` WHERE x.t > 0) m WHERE p.key = m.key`,
 	} {
 		if _, err := tx.Exec(ctx, q, from, to); err != nil {
 			return mapErr(err)

@@ -272,6 +272,40 @@ func TestMergeKeepsRecords(t *testing.T) {
 		http://one.example/series/u2/p2/$T3.mkv`)
 }
 
+// TestMergeKeepsWhatWasSet: the title that stays, here the newer one with
+// TMDB's details, has the older one's category and the lines' newest watch
+// position; a copy whose link was edited by hand is no copy.
+func TestMergeKeepsWhatWasSet(t *testing.T) {
+	r := newVODRig(t)
+	films := "DE | Films $T"
+	r.list(films+" ; Quiet Valley (2018) ; http://one.example/movie/u2/p2/$T1.mkv", films+" ; Harbour Lights (2020) ; http://one.example/movie/u2/p2/$T2.mkv")
+	older, newer := r.byHand("Quiet Valley", 2018, "http://one.example/movie/u/p/$T1.mkv"), r.byHand("Quiet Valley", 2018, "http://one.example/movie/u2/p2/$T1.mkv")
+	lights, edited := r.byHand("Harbour Lights", 2020, "http://one.example/movie/u/p/$T2.mkv"), r.byHand("Harbour Lights", 2020, "http://mine.example/$T.mkv")
+	r.exec(`UPDATE vod_files SET provider_id = $1 WHERE item_id = ANY($2)`, r.provider.ID, []int64{older, newer, lights})
+	r.exec(`UPDATE vod_items SET tmdb_id = 7003 WHERE id = $1`, newer)
+	r.call(r.editTitleSource, "PATCH", "", r.id(`SELECT id FROM vod_files WHERE item_id = $1`, edited), map[string]any{"source_url": "http://one.example/movie/u2/p2/" + r.tag + "2.mkv"}, 204)
+	for n, item := range map[string]int64{"mine": older, "import's": newer} {
+		r.exec(`WITH c AS (INSERT INTO categories (name, category_type) VALUES ($1, 'vod') RETURNING id) INSERT INTO vod_item_categories (item_id, category_id) SELECT $2, id FROM c`, n+" "+r.tag, item)
+	}
+	a := r.id(`INSERT INTO users (username, password) VALUES ('a' || $1, 'x') RETURNING id`, r.tag)
+	b := r.id(`INSERT INTO users (username, password) VALUES ('b' || $1, 'x') RETURNING id`, r.tag)
+	t.Cleanup(func() { r.exec(`DELETE FROM users WHERE id = ANY($1)`, []int64{a, b}) })
+	watched := func(line, item int64, pos, ago int) {
+		r.exec(`INSERT INTO line_progress (user_id, key, pos, dur, at) VALUES ($1, 'movie:' || $2::bigint, $3, 5000, now() - make_interval(mins => $4))`, line, store.MovieIDBase+item, pos, ago)
+	}
+	watched(a, older, 900, 1)
+	watched(a, newer, 100, 60)
+	watched(b, older, 200, 60)
+	watched(b, newer, 700, 1)
+	r.reload()
+	r.want("one film", r.q(`SELECT string_agg(i.id::text, ' ' ORDER BY i.id) FROM vod_items i WHERE i.id = ANY($2) AND $1 <> ''`, []int64{older, newer}), fmt.Sprint(newer))
+	r.want("the category", r.q(`SELECT c.name FROM vod_item_categories x JOIN categories c ON c.id = x.category_id WHERE x.item_id = $2 AND $1 <> ''`, newer), "mine $T")
+	r.want("the positions", r.q(`SELECT u.username || ' ' || (p.key = 'movie:' || $3::bigint) || ' ' || p.pos FROM line_progress p JOIN users u ON u.id = p.user_id WHERE u.id = ANY($2) AND $1 <> '' ORDER BY 1`, []int64{a, b}, store.MovieIDBase+newer),
+		"a$T true 900\nb$T true 700")
+	r.want("the edited one", r.q(`SELECT source_url FROM vod_files WHERE item_id = $2 AND $1 <> ''`, edited), "http://one.example/movie/u2/p2/$T2.mkv")
+	r.want("beside the followed one", r.q(`SELECT source_url FROM vod_files WHERE item_id = $2 AND $1 <> ''`, lights), "http://one.example/movie/u2/p2/$T2.mkv")
+}
+
 // TestLinkByHand: a link edited by hand stays as it is through downloads and
 // imports, on the provider's host and on another one; "Use the playlist's
 // link" brings back the playlist's, with the address it has by then.
