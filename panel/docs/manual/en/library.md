@@ -340,7 +340,8 @@ with the **VOD Streams** button at the top of **Library › Movies**.
 **Metadata (TMDB).** Every new title gets its poster, description and rating
 from TMDB once by itself, whether it came from the stream servers, a playlist,
 a provider or the XUI importer. It comes in the category's content language,
-else the library's. Later fetches are up to you. The **TMDB** button at the top
+else the library's. What TMDB does not have, e.g. a poster, stays as the playlist
+gave it. Later fetches are up to you. The **TMDB** button at the top
 offers **Fetch missing metadata** (titles without a match, poster or
 description) and **Fetch all metadata again**. While titles wait, a line shows
 how many are left and how fast they are fetched; **Stop** ends the scan (new

@@ -155,3 +155,52 @@ func TestFindSeriesOnceReadWithAFutureYear(t *testing.T) {
 		t.Fatalf("item %d, want %d (%v)", now[0].Item, old.ItemIDs["harbour (2049)"], err)
 	}
 }
+
+// What TMDB does not know about a title stays as the playlist gave it; the
+// details of a wrong match go with it.
+func TestMetadataKeepsWhatItLacks(t *testing.T) {
+	s, ctx := vodTestStore(t)
+	lib := vodTestLibrary(t, s, ctx, "Metadata test", "series")
+	r, err := s.UpsertRemoteTitles(ctx, lib.ID, []RemoteTitle{{Key: "k", Title: "Quiet Valley", Year: 2001, Overview: "A valley.", Poster: "http://203.0.113.5/p.jpg", Genres: []string{"Drama"}, Runtime: 45, Rating: 7,
+		Episodes: []RemoteEpisode{{Season: 1, Episode: 1, Title: "Arrival", Still: "http://203.0.113.5/s.jpg", Runtime: 44, URL: "http://203.0.113.5/series/u/p/90221.mkv"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := r.ItemIDs["k"]
+	state := func() (out string) {
+		t.Helper()
+		if err := s.pool.QueryRow(ctx, `SELECT concat_ws('|', i.title, i.year, i.overview, i.poster, array_to_string(i.genres, ','), array_to_string(i.genre_ids, ','), i.rating, i.runtime, e.title, e.overview, e.still, e.runtime)
+			FROM vod_items i JOIN vod_episodes e ON e.item_id = i.id WHERE i.id = $1`, id).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	save := func(m ItemMetadata, e EpisodeMeta) {
+		t.Helper()
+		if m.Genres == nil {
+			m.Genres = []string{}
+		}
+		e.Season, e.Episode = 1, 1
+		if err := s.SaveItemMetadata(ctx, id, m); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SaveEpisodeMeta(ctx, id, []EpisodeMeta{e}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(ItemMetadata{TMDB: 9001, Title: "The Quiet Valley"}, EpisodeMeta{Overview: "They arrive."})
+	if got := state(); got != "The Quiet Valley|2001|A valley.|http://203.0.113.5/p.jpg|Drama||7|45|Arrival|They arrive.|http://203.0.113.5/s.jpg|44" {
+		t.Errorf("without a poster at TMDB: %s", got)
+	}
+	save(ItemMetadata{TMDB: 9001, Title: "The Quiet Valley", Poster: "https://tmdb.example/9001.jpg", Genres: []string{"Crime"}, GenreIDs: []int{80}, Rating: 8}, EpisodeMeta{Title: "One"})
+	if got := state(); got != "The Quiet Valley|2001|A valley.|https://tmdb.example/9001.jpg|Crime|80|8|45|One|They arrive.|http://203.0.113.5/s.jpg|44" {
+		t.Errorf("with one: %s", got)
+	}
+	if _, err := s.ResetMetadata(ctx, id, 0, 9002); err != nil {
+		t.Fatal(err)
+	}
+	save(ItemMetadata{TMDB: 9002, Title: "Silent Valley"}, EpisodeMeta{})
+	if got := state(); got != "Silent Valley|2001|||||0|0||||0" {
+		t.Errorf("matched with another title: %s", got)
+	}
+}

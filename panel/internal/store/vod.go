@@ -768,12 +768,21 @@ type ItemMetadata struct {
 }
 
 func (s *Store) SaveItemMetadata(ctx context.Context, id int64, m ItemMetadata) error {
-	_, err := s.pool.Exec(ctx, `UPDATE vod_items SET tmdb_id = NULLIF($2, 0), imdb_id = $3, tvdb_id = COALESCE(NULLIF($4, 0), tvdb_id),
-		title = $5, original_title = $6, year = COALESCE(NULLIF($7, 0), year), overview = $8, poster = $9, backdrop = $10,
-		genres = $11, rating = $12, runtime = $13, release_date = $14, actors = $15, director = $16, trailer = $17,
-		genre_ids = COALESCE($18::int[], '{}'), metadata_at = now(), metadata_error = '', metadata_queued = false, updated_at = now() WHERE id = $1`,
+	genreIDs := m.GenreIDs
+	if genreIDs == nil {
+		genreIDs = []int{}
+	}
+	// what TMDB does not know stays as it was: the playlist's poster, the text of
+	// another language (another title's goes with its match, ResetMetadata)
+	_, err := s.pool.Exec(ctx, `UPDATE vod_items SET tmdb_id = NULLIF($2, 0), imdb_id = COALESCE(NULLIF($3, ''), imdb_id), tvdb_id = COALESCE(NULLIF($4, 0), tvdb_id),
+		title = COALESCE(NULLIF($5, ''), title), original_title = COALESCE(NULLIF($6, ''), original_title), year = COALESCE(NULLIF($7, 0), year),
+		overview = COALESCE(NULLIF($8, ''), overview), poster = COALESCE(NULLIF($9, ''), poster), backdrop = COALESCE(NULLIF($10, ''), backdrop),
+		genres = CASE WHEN cardinality($11::text[]) > 0 THEN $11 ELSE genres END, genre_ids = CASE WHEN cardinality($11::text[]) > 0 THEN $18::int[] ELSE genre_ids END,
+		rating = COALESCE(NULLIF($12::real, 0), rating), runtime = COALESCE(NULLIF($13::int, 0), runtime), release_date = COALESCE($14, release_date),
+		actors = COALESCE(NULLIF($15, ''), actors), director = COALESCE(NULLIF($16, ''), director), trailer = COALESCE(NULLIF($17, ''), trailer),
+		metadata_at = now(), metadata_error = '', metadata_queued = false, updated_at = now() WHERE id = $1`,
 		id, m.TMDB, m.IMDB, m.TVDB, m.Title, m.OriginalTitle, m.Year, m.Overview, m.Poster, m.Backdrop,
-		m.Genres, m.Rating, m.Runtime, m.ReleaseDate, m.Actors, m.Director, m.Trailer, m.GenreIDs)
+		m.Genres, m.Rating, m.Runtime, m.ReleaseDate, m.Actors, m.Director, m.Trailer, genreIDs)
 	return err
 }
 
@@ -790,15 +799,31 @@ func (s *Store) ItemMetadataRetry(ctx context.Context, id int64, msg string) err
 	return err
 }
 
-// ResetMetadata queues items for a new metadata fetch (optionally forcing a TMDB id).
+// ResetMetadata queues items for a new metadata fetch (optionally forcing a
+// TMDB id: what the title had from another match goes).
 func (s *Store) ResetMetadata(ctx context.Context, itemID int64, libraryID int, tmdbID int) (int64, error) {
 	if itemID > 0 {
+		if tmdbID > 0 {
+			if err := s.dropMatch(ctx, itemID, tmdbID); err != nil {
+				return 0, err
+			}
+		}
 		tag, err := s.pool.Exec(ctx, `UPDATE vod_items SET metadata_at = NULL, metadata_error = '', metadata_queued = true,
 			tmdb_id = CASE WHEN $2 > 0 THEN $2 ELSE tmdb_id END WHERE id = $1`, itemID, tmdbID)
 		return tag.RowsAffected(), err
 	}
 	tag, err := s.pool.Exec(ctx, `UPDATE vod_items SET metadata_at = NULL, metadata_error = '', metadata_queued = true WHERE library_id = $1`, libraryID)
 	return tag.RowsAffected(), err
+}
+
+// dropMatch clears the details of a title that is matched with another TMDB
+// id than tmdbID, and those of its episodes; the name stays.
+func (s *Store) dropMatch(ctx context.Context, itemID int64, tmdbID int) error {
+	_, err := s.pool.Exec(ctx, `WITH other AS (UPDATE vod_items SET imdb_id = '', tvdb_id = NULL, original_title = '', overview = '', poster = '', backdrop = '',
+			genres = '{}', genre_ids = '{}', rating = 0, runtime = 0, release_date = NULL, actors = '', director = '', trailer = ''
+			WHERE id = $1 AND tmdb_id > 0 AND tmdb_id <> $2 RETURNING id)
+		UPDATE vod_episodes e SET title = '', overview = '', still = '', air_date = NULL, runtime = 0 FROM other WHERE e.item_id = other.id`, itemID, tmdbID)
+	return mapErr(err)
 }
 
 // Metadata scans started by hand (#516).
@@ -912,7 +937,8 @@ type EpisodeMeta struct {
 func (s *Store) SaveEpisodeMeta(ctx context.Context, itemID int64, eps []EpisodeMeta) error {
 	batch := &pgx.Batch{}
 	for _, e := range eps {
-		batch.Queue(`UPDATE vod_episodes SET title = $4, overview = $5, air_date = $6, still = $7, runtime = $8
+		batch.Queue(`UPDATE vod_episodes SET title = COALESCE(NULLIF($4, ''), title), overview = COALESCE(NULLIF($5, ''), overview), air_date = COALESCE($6, air_date),
+			still = COALESCE(NULLIF($7, ''), still), runtime = COALESCE(NULLIF($8::int, 0), runtime)
 			WHERE item_id = $1 AND season = $2 AND episode = $3`, itemID, e.Season, e.Episode, e.Title, e.Overview, e.AirDate, e.Still, e.Runtime)
 	}
 	return s.pool.SendBatch(ctx, batch).Close()

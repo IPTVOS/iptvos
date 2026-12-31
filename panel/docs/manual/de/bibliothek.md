@@ -359,7 +359,8 @@ die Schaltfläche **VOD-Streams** oben auf **Bibliothek › Filme**.
 **Metadaten (TMDB).** Jeder neue Titel bekommt Poster, Beschreibung und
 Bewertung einmal von selbst von TMDB, egal ob er von den Stream-Servern, aus einer
 Playlist, von einem Anbieter oder aus dem XUI-Importer kommt. Er kommt in der
-Inhaltssprache der Kategorie, sonst in der der Bibliothek. Spätere Abrufe
+Inhaltssprache der Kategorie, sonst in der der Bibliothek. Was TMDB nicht hat,
+z. B. ein Poster, bleibt, wie die Playlist es geliefert hat. Spätere Abrufe
 startest du selbst. Die Schaltfläche **TMDB** oben bietet **Fehlende Metadaten
 holen** (Titel ohne Treffer, Poster oder Beschreibung) und **Alle Metadaten neu
 holen**. Solange Titel warten, zeigt eine Zeile, wie viele übrig sind und wie
