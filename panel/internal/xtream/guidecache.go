@@ -124,6 +124,12 @@ func (c *guideCache) open(ctx context.Context, key string, render func(context.C
 		return d, nil
 	}
 	ch := c.group.DoChan(key, func() (any, error) {
+		c.mu.Lock()
+		made := c.mem[key] != nil || c.files[key] != nil // since this player looked
+		c.mu.Unlock()
+		if made {
+			return nil, nil
+		}
 		// for everyone who waits: not cancelled with the first player that hangs up
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), guideRenderTime)
 		defer cancel()
