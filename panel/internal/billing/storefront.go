@@ -256,9 +256,11 @@ func (s *Service) TrialPackages(ctx context.Context, f *store.Storefront) []*sto
 
 // sellerPrice is what a line of pkg costs a reseller selling it in its
 // storefront: its price (K-245), nothing on an unlimited plan. ok is false
-// when it may not sell the package (its permissions), is disabled, has too
-// few credits, or its plan is not paid or – with adding: the line would count
-// anew – full, as in the panel. The buyer learns no more than "not available".
+// when it may not sell the package (its permissions), is disabled, or its plan
+// is not paid or – with adding: the line would count anew – full, as in the
+// panel. Whether it has the credits is the caller's to check: a period may
+// cost less than the package's own term. The buyer learns no more than "not
+// available".
 func (s *Service) sellerPrice(ctx context.Context, seller int64, pkg *store.Package, adding bool) (credit.Amount, bool) {
 	a, err := s.st.AdminByID(ctx, seller)
 	if err != nil || a.Disabled {
@@ -272,7 +274,7 @@ func (s *Service) sellerPrice(ctx context.Context, seller int64, pkg *store.Pack
 		return 0, err == nil
 	}
 	credits, err := s.st.PriceFor(ctx, seller, pkg)
-	return credits, err == nil && a.Credits >= credits
+	return credits, err == nil
 }
 
 // ShopOptionsIn are the shop options of a storefront (the default one: Shop

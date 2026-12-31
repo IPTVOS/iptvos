@@ -41,7 +41,7 @@ func (s *Service) Trial(ctx context.Context, c *store.Customer, kind, mac, ip st
 	var owner *int64
 	if f != nil && f.OwnerID != nil {
 		credits, ok := s.sellerPrice(ctx, *f.OwnerID, pkg, true)
-		if !ok {
+		if a, err := s.st.AdminByID(ctx, *f.OwnerID); !ok || err != nil || a.Credits < credits {
 			return nil, ErrNotOffered
 		}
 		owner = f.OwnerID
