@@ -962,6 +962,15 @@ cmd_up() {
   for s in $(services); do systemctl enable -q "$(unit_of "$s")"; done
   # shellcheck disable=SC2046
   systemctl start $(units_of $(services))
+  # one that ran already may still run the program of before (an update that
+  # was interrupted before its restart, then the installer)
+  if runs_other iptvos-core iptv-core; then systemctl restart iptvos-core; fi
+  if runs_other iptvos-web caddy; then systemctl restart iptvos-web; fi
+}
+# runs_other UNIT PROGRAM: the unit runs a program that is not the release's
+runs_other() {
+  local pid; pid="$(systemctl show -p MainPID --value "$1" 2>/dev/null || true)"
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] && [ -e "/proc/$pid/exe" ] && ! cmp -s "/proc/$pid/exe" "$CUR/bin/$2"
 }
 
 # ---- generated files ------------------------------------------------------------------
@@ -1733,6 +1742,49 @@ pre_update_dump() {
   ls -1t "$DUMPS"/pre-update-*.dump 2>/dev/null | tail -n +$((KEEP_DUMPS + 1)) | while read -r old; do rm -f "$old"; done
 }
 
+# update_begin: one update at a time (the panel's job against the command), and
+# the folders of updates that were killed go. The lock is held until this
+# command ends; the release's own host command (the hand-over) takes it anew.
+update_begin() {
+  exec 9> "$APP/update.lock"
+  flock -n 9 || die "another update runs on this server – wait for it to end, then: sudo iptvos update"
+  find "$APP" -mindepth 1 -maxdepth 1 -type d -name '.update.*' -mmin +60 -exec rm -rf -- {} +
+}
+
+# update_unfinished: the running release was switched to, but the update ended
+# before its last step (write_host_info): the session or the server went away
+update_unfinished() {
+  as_svc test -f "$DATA/core/agent.json" || return 1
+  ! as_svc grep -qF "\"version\":\"$(cat "$CUR/VERSION")\",\"edition\":\"$(edition_of "$CUR")\"" "$DATA/core/agent.json"
+}
+
+# update_finish: what is left once the panel of the new release answers
+update_finish() {
+  local d
+  install -m 0755 "$CUR/iptvos" /usr/local/bin/iptvos.new && mv -f /usr/local/bin/iptvos.new /usr/local/bin/iptvos
+  cmd_agent_sync
+  write_host_info
+  # keep the newest releases (the running one always stays)
+  # shellcheck disable=SC2012
+  ls -1dt "$APP"/releases/*/ 2>/dev/null | tail -n +$((KEEP_RELEASES + 1)) | while read -r d; do
+    [ "$(readlink -f "$d")" = "$(readlink -f "$CUR")" ] || rm -rf "$d"
+  done
+  release_prune
+  say "IPTV OS $(cat "$CUR/VERSION") is running ($(edition_of "$CUR") package)."
+}
+
+# update-finish: the rest of an interrupted update, by the host command of the
+# release that was switched to
+cmd_update_finish() {
+  need_root update-finish
+  update_begin
+  cmd_render
+  say "Restarting the panel and waiting for it to answer"
+  systemctl restart iptvos-core iptvos-web
+  wait_healthy || die "the panel is not healthy – iptvos logs core"
+  update_finish
+}
+
 # update [--check] [--channel stable|beta|dev] [--version V] [--modules|--open] [<release.tar.gz>]
 # The package: --modules the package with modules, --open the open one; by
 # default the one that runs – and the open one again once no module of the
@@ -1781,6 +1833,7 @@ cmd_update() {
       want_ed=open
     fi
   fi
+  [ "$check" = 1 ] || update_begin
   # on the data disk: /tmp may be small (RAM) or mounted noexec
   tmp="$(mktemp -d "$APP/.update.XXXXXX")"
   # a hand-over from the older host command (below) leaves its folder to this one
@@ -1799,7 +1852,14 @@ cmd_update() {
       [ "$needs" != modules ] || [ "$cur_ed" = modules ] || echo "a module of this panel needs the package with modules: iptvos update --modules"
       return 0
     fi
-    newer "$new" "$old" || [ -n "$version" ] || [ "$want_ed" != "$cur_ed" ] || { say "already up to date ($old)"; return 0; }
+    if ! newer "$new" "$old" && [ -z "$version" ] && [ "$want_ed" = "$cur_ed" ]; then
+      if update_unfinished; then
+        say "The update to $old was interrupted: finishing it"
+        rm -rf "$tmp"
+        exec bash "$CUR/iptvos" update-finish
+      fi
+      say "already up to date ($old)"; return 0
+    fi
     if [ "$want_ed" = modules ]; then
       local frc=0
       fetch_modules_release "$new" "$tmp" || frc=$?
@@ -1845,6 +1905,11 @@ cmd_update() {
   fi
   pre_update_dump "$old"
   if [ "$new" = "$old" ] && [ "$want_ed" != "$cur_ed" ]; then say "Switching IPTV OS $new to the $want_ed package"; else say "Updating $old -> $new"; fi
+  # the load balancers follow this version, from Main: its files stay here
+  # (the open package's; a package with modules has other files). Kept
+  # before the switch: a download can take minutes, and the new panel asks
+  # its load balancers to update soon after it starts.
+  if [ "$want_ed" = open ]; then release_keep "$new" "$(dirname "$pkg")"; else release_keep "$new"; fi
   local rel prev
   rel="$(release_dir "$new" "$want_ed")"
   prev="$(readlink -f "$CUR")"
@@ -1853,11 +1918,6 @@ cmd_update() {
   rm -rf "$rel" && mv "$rel.new" "$rel"
   ln -sfn "$rel" "$APP/current.new" && mv -T "$APP/current.new" "$CUR"
   cmd_render
-  # the load balancers follow this version, from Main: its files stay here
-  # (the open package's; a package with modules has other files). Kept
-  # before the restart: the new panel asks its load balancers to update
-  # soon after it starts, and they download the release from Main.
-  if [ "$want_ed" = open ]; then release_keep "$new" "$(dirname "$pkg")"; else release_keep "$new"; fi
   # with a release token: the channel files for the new panel's checker
   # (it reads them through the host from its first start)
   if [ -s "$RELEASE_TOKEN" ]; then release_channels || true; fi
@@ -1874,16 +1934,7 @@ cmd_update() {
     wait_healthy || warn "the old version does not come up either: the new one may have changed the database – restore the dump in $DUMPS (pg_restore) and see iptvos logs core"
     die "update failed – iptvos logs core"
   fi
-  install -m 0755 "$rel/iptvos" /usr/local/bin/iptvos.new && mv -f /usr/local/bin/iptvos.new /usr/local/bin/iptvos
-  cmd_agent_sync
-  write_host_info
-  # keep the newest releases (the running one always stays)
-  # shellcheck disable=SC2012
-  ls -1dt "$APP"/releases/*/ 2>/dev/null | tail -n +$((KEEP_RELEASES + 1)) | while read -r d; do
-    [ "$(readlink -f "$d")" = "$(readlink -f "$CUR")" ] || rm -rf "$d"
-  done
-  release_prune
-  say "IPTV OS $new is running ($want_ed package)."
+  update_finish
 }
 
 # ---- restore a backup of the panel ---------------------------------------------------------
@@ -2629,6 +2680,7 @@ case "${1:-}" in
   stop) shift; need_root stop; [ $# -gt 0 ] || die "usage: iptvos stop <service…>"; systemctl stop $(units_of "$@") ;;
   start) shift; need_root start; [ $# -gt 0 ] || die "usage: iptvos start <service…>"; systemctl start $(units_of "$@") ;;
   update) shift; cmd_update "$@" ;;
+  update-finish) cmd_update_finish ;;
   release-token) shift; cmd_release_token "$@" ;;
   release-channels) release_channels ;;
   release-keep) shift; release_keep "${1:-$(cat "$CUR/VERSION")}" "${2:-}" ;;
