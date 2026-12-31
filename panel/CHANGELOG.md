@@ -33,6 +33,12 @@
 - **TV guide:** channels are matched to the guide when their id differs only in capital letters.
 - **E-mails:** alerts, ticket answers and reports carry their link on panels without an address of their own too. Expiry dates in e-mails follow the time zone of the panel.
 - **Audit log:** a change with unusual characters in a name is recorded too.
+- **Incidents:** an alert of a provider account closes about half an hour after the problem is over, not after up to two days. A domain that stays down keeps its incident open. When the database does not answer for a moment, problems that are still there are no longer reported as solved.
+- **Backups:** when files of the panel cannot be read, the backup is made without them and the panel says so. Before, they were missing without a word.
+- **Scheduled restarts of channels:** when very many channels restart at the same time, those due meanwhile are no longer left out, and times shortly before midnight count too.
+- **Library:** a series whose seasons did not all come from TMDB is filled in later instead of staying incomplete.
+- **Server:** `iptvos uninstall` works when the data folder is a disk of its own or a link, a download that was cut off says so, and `iptvos update --channel` waits long enough for the answer.
+- **Cleanup of old rows:** a failed cleanup is logged and tried again after 30 minutes.
 - **Actions that fail say so** in many more places, such as deleting a ticket category or checking a domain.
 
 ## [2.0.5] - 2027-01-01

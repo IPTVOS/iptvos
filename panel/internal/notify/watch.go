@@ -60,8 +60,10 @@ type watcher struct {
 
 func newWatcher() *watcher { return &watcher{state: map[string]*tracked{}} }
 
-// step takes one snapshot and returns the events to send.
-func (w *watcher) step(issues []Issue) []Event {
+// step takes one snapshot and returns the events to send. A snapshot that is
+// not complete (the database did not answer) says nothing about the problems
+// it lacks: they are neither gone nor new.
+func (w *watcher) step(issues []Issue, complete bool) []Event {
 	var out []Event
 	present := map[string]bool{}
 	for _, is := range issues {
@@ -93,6 +95,9 @@ func (w *watcher) step(issues []Issue) []Event {
 				Incident: "health:" + id, ResolveAfter: -1}) // open until the issue is gone
 		}
 	}
+	if !complete {
+		return out
+	}
 	for id, t := range w.state {
 		if present[id] {
 			continue
@@ -119,7 +124,7 @@ func (w *watcher) step(issues []Issue) []Event {
 
 // WatchHealth polls the health issues every minute and reports problems
 // that last, and their recovery.
-func (s *Service) WatchHealth(ctx context.Context, issues func(context.Context) []Issue) {
+func (s *Service) WatchHealth(ctx context.Context, issues func(context.Context) (list []Issue, complete bool)) {
 	w := newWatcher()
 	// the health incidents open from before the restart: the watcher takes
 	// them as reported, so an issue that is gone by now gets its "resolved"

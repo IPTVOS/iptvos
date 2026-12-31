@@ -37,8 +37,12 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		_, _ = s.Prune(ctx)
-		t.Reset(6 * time.Hour)
+		next := 6 * time.Hour
+		if _, err := s.Prune(ctx); err != nil && ctx.Err() == nil {
+			s.log.Warn("log.retention_failed", "error", err.Error())
+			next = 30 * time.Minute
+		}
+		t.Reset(next)
 	}
 }
 

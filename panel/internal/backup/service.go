@@ -221,6 +221,8 @@ func (s *Service) Reason(ctx context.Context) string {
 		return ""
 	case strings.Contains(strings.ToLower(e), "no space left"):
 		return "admin.bks_reason_space"
+	case strings.HasPrefix(e, unreadPrefix):
+		return "admin.bks_reason_files"
 	case strings.HasPrefix(e, "pg_dump"):
 		return "admin.bks_reason_database"
 	case e == errPassphrase.Error():
@@ -354,10 +356,16 @@ func (s *Service) passphrase(v Settings) ([]byte, error) {
 	return []byte(p), nil
 }
 
+// made: the file is there, if maybe without some of the panel's files.
+func made(err error) bool {
+	var unread *UnreadError
+	return err == nil || errors.As(err, &unread)
+}
+
 // Make makes a backup now and waits for it (the background job's body).
 func (s *Service) make(ctx context.Context, name string, pass []byte, auto bool, keep int) {
 	err := s.write(ctx, name, pass)
-	if err == nil {
+	if made(err) {
 		s.log.Info("log.backup_made", "name", name)
 		if auto {
 			s.prune(keep)
@@ -373,7 +381,7 @@ func (s *Service) note(ctx context.Context, name string, auto bool, err error) {
 	if last := s.Last(ctx); last != nil {
 		res.AutoAt = last.AutoAt
 	}
-	if auto && err == nil {
+	if auto && made(err) {
 		res.AutoAt = res.At
 	}
 	if err != nil {
@@ -399,9 +407,10 @@ func (s *Service) write(ctx context.Context, name string, pass []byte) error {
 		tmp.Close()
 		return err
 	}
-	if err := Write(ctx, s.room(ctx, tmp), pass, s.src); err != nil {
+	wrote := Write(ctx, s.room(ctx, tmp), pass, s.src)
+	if !made(wrote) {
 		tmp.Close()
-		return err
+		return wrote
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
@@ -410,7 +419,10 @@ func (s *Service) write(ctx context.Context, name string, pass []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(s.dir, name))
+	if err := os.Rename(tmp.Name(), filepath.Join(s.dir, name)); err != nil {
+		return err
+	}
+	return wrote
 }
 
 // prune keeps the newest keep automatic backups; the ones made by hand stay.

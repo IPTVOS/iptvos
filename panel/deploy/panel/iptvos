@@ -888,7 +888,7 @@ rel_get() (
   set +e
   base="$1" path="$2" out="$3"
   if ! rel_private "$base"; then
-    code="$(curl -sS -L --proto "$REL_PROTO" --proto-redir "$REL_PROTO" --max-time 900 -o "$out" -w '%{http_code}' "$base/download/$path" 2>/dev/null || true)"
+    code="$(curl -sS -L --proto "$REL_PROTO" --proto-redir "$REL_PROTO" --max-time 900 -o "$out" -w '%{http_code}' "$base/download/$path" 2>/dev/null)" || code="cut off ($code)" # the answer may be 200 and the file half there
     case "$code" in 200) exit 0 ;; 404) exit 4 ;; *) exit 1 ;; esac
   fi
   command -v jq >/dev/null || { echo "jq is needed to read the releases with the release token (apt-get install jq)" >&2; exit 1; }
@@ -906,7 +906,7 @@ rel_get() (
   [[ "$id" =~ ^[0-9]+$ ]] || exit 4
   # the asset: GitHub answers with a redirect to its storage, which gets no token
   res="$(curl -sS --proto "$REL_PROTO" --max-time 900 -H @"$d/auth" -H 'Accept: application/octet-stream' -H 'X-GitHub-Api-Version: 2022-11-28' \
-    -o "$out" -w '%{http_code} %{redirect_url}' "$GITHUB_API/repos/$repo/releases/assets/$id" 2>/dev/null || true)"
+    -o "$out" -w '%{http_code} %{redirect_url}' "$GITHUB_API/repos/$repo/releases/assets/$id" 2>/dev/null)" || { echo "the download of $asset was cut off" >&2; exit 1; }
   case "${res%% *}" in
     200) exit 0 ;;
     301|302|303|307|308) ;;
@@ -915,7 +915,7 @@ rel_get() (
   esac
   loc="${res#* }"
   { [ -n "$loc" ] && [ "$loc" != "${res%% *}" ]; } || { echo "GitHub's API sent a redirect without an address" >&2; exit 1; }
-  code="$(curl -sS -L --proto "$REL_PROTO" --proto-redir "$REL_PROTO" --max-time 900 -o "$out" -w '%{http_code}' "$loc" 2>/dev/null || true)"
+  code="$(curl -sS -L --proto "$REL_PROTO" --proto-redir "$REL_PROTO" --max-time 900 -o "$out" -w '%{http_code}' "$loc" 2>/dev/null)" || { echo "the download of $asset was cut off" >&2; exit 1; }
   [ "$code" = 200 ] && exit 0
   echo "GitHub's storage answered HTTP $code for $asset" >&2
   exit 1
@@ -2816,7 +2816,13 @@ cmd_uninstall() {
   rm -f /etc/sysctl.d/99-iptvos.conf
   rm -rf "$APP" "$ETC" /usr/local/bin/iptvos
   if [ "$keep" = 0 ]; then
-    rm -rf "$DATA"
+    # a disk of its own mounted there, or a link to one: what is in it goes, the mount stays
+    if [ -L "$DATA" ] || mountpoint -q "$DATA" 2>/dev/null; then
+      find "$DATA/" -mindepth 1 -maxdepth 1 -exec rm -rf {} + || warn "some files in $DATA could not be removed"
+      if [ -L "$DATA" ]; then rm -f "$DATA"; fi
+    else
+      rm -rf "$DATA" || warn "some files in $DATA could not be removed"
+    fi
     userdel iptvos 2>/dev/null || true
   fi
   say "IPTV OS is removed from $name$([ "$keep" = 1 ] && echo "; its data stays in $DATA")."

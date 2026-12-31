@@ -779,7 +779,9 @@ func (c *Ctl) releaseChannel(ctx context.Context, args []string) error {
 			Latest  string `json:"latest"`
 		} `json:"status"`
 	}
-	if err := c.call(ctx, "PUT", "/api/admin/updates/channel", map[string]string{"channel": args[0]}, &out); err != nil {
+	slow := *c // the panel reads the channel before it answers
+	slow.Client = &http.Client{Timeout: 3 * time.Minute}
+	if err := slow.call(ctx, "PUT", "/api/admin/updates/channel", map[string]string{"channel": args[0]}, &out); err != nil {
 		return err
 	}
 	if c.JSON {

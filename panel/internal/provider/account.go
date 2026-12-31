@@ -235,7 +235,7 @@ func (s *Service) RunAccounts(ctx context.Context) {
 					if a.ExpDate != nil {
 						args["date"] = a.ExpDate.Format("2006-01-02")
 					}
-					level, window := notify.LevelWarning, 12*time.Hour
+					level, window := notify.LevelWarning, 12*time.Hour // of the messages; the incident ends with the warning
 					switch w {
 					case "auth_failed", "expired", "not_active":
 						level = notify.LevelCritical
@@ -245,7 +245,7 @@ func (s *Service) RunAccounts(ctx context.Context) {
 						window = 24 * time.Hour
 					}
 					s.notify.Notify(notify.Event{Type: notify.TypeHealth, Level: level, Key: "notify.provider_" + w, Args: args,
-						Link: "/providers/" + strconv.FormatInt(p.ID, 10), Dedupe: "provider_" + w + ":" + strconv.FormatInt(p.ID, 10), Window: window, ResolveAfter: 2*window + time.Hour})
+						Link: "/providers/" + strconv.FormatInt(p.ID, 10), Dedupe: "provider_" + w + ":" + strconv.FormatInt(p.ID, 10), Window: window, ResolveAfter: 6 * accountEvery})
 				}
 			}
 		}

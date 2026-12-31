@@ -167,7 +167,8 @@ func pgTool(dir, name string) string {
 	return name
 }
 
-// Write makes a backup of src into w, encrypted with pass.
+// Write makes a backup of src into w, encrypted with pass. An *UnreadError
+// means a finished backup that lacks files of the data folder.
 func Write(ctx context.Context, w io.Writer, pass []byte, src Source) (err error) {
 	env, err := pgEnv(src.DatabaseURL)
 	if err != nil {
@@ -215,8 +216,11 @@ func Write(ctx context.Context, w io.Writer, pass []byte, src Source) (err error
 		return fmt.Errorf("pg_dump: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
 
+	var unread *UnreadError
 	if src.DataDir != "" {
-		if err := writeData(ew, src.DataDir); err != nil {
+		if err := writeData(ew, src.DataDir); errors.As(err, &unread) {
+			// said at the end: what could be read is in the backup
+		} else if err != nil {
 			return err
 		}
 	}
@@ -226,17 +230,50 @@ func Write(ctx context.Context, w io.Writer, pass []byte, src Source) (err error
 	if err := bw.Flush(); err != nil {
 		return err
 	}
-	return enc.Close()
+	if err := enc.Close(); err != nil {
+		return err
+	}
+	if unread != nil {
+		return unread
+	}
+	return nil
+}
+
+const unreadPrefix = "the backup is made, but without"
+
+// UnreadError: the backup is made and whole but for files of the data folder
+// that the panel may not read.
+type UnreadError struct {
+	Files int
+	First string // one of them, below the data folder
+}
+
+func (e *UnreadError) Error() string {
+	return fmt.Sprintf(unreadPrefix+" %d file(s) of the data folder that cannot be read, such as %s", e.Files, e.First)
+}
+
+func (e *UnreadError) add(path, root string) {
+	if e.Files++; e.Files == 1 {
+		e.First, _ = filepath.Rel(root, path)
+	}
 }
 
 func writeData(ew entryWriter, root string) error {
 	var files []string
+	unread := &UnreadError{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == root {
 				return err
 			}
-			return nil // a file that went away meanwhile
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil // went away meanwhile
+			}
+			unread.add(p, root)
+			if d != nil && d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
 		if d.IsDir() {
@@ -259,8 +296,12 @@ func writeData(ew entryWriter, root string) error {
 	sort.Strings(files)
 	for _, rel := range files {
 		f, err := os.Open(filepath.Join(root, rel))
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			continue // went away
+		}
+		if err != nil {
+			unread.add(filepath.Join(root, rel), root)
+			continue
 		}
 		fi, err := f.Stat()
 		if err != nil || !fi.Mode().IsRegular() {
@@ -272,6 +313,9 @@ func writeData(ew entryWriter, root string) error {
 		if err != nil {
 			return err
 		}
+	}
+	if unread.Files > 0 {
+		return unread
 	}
 	return nil
 }

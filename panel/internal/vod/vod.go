@@ -267,10 +267,17 @@ func (s *Service) fill(ctx context.Context, c *tmdb.Client, it store.PendingItem
 		return err
 	}
 	if tv {
-		seasons, _ := s.st.ItemSeasons(ctx, it.ID)
+		seasons, err := s.st.ItemSeasons(ctx, it.ID)
+		if err != nil {
+			return err
+		}
+		var missed error // a season that did not come: the series is tried again
 		for _, n := range seasons {
 			eps, err := c.Season(ctx, d.ID, n, it.Language)
 			if err != nil {
+				if !errors.Is(err, tmdb.ErrNotFound) { // TMDB does not have this season: nothing to wait for
+					missed = err
+				}
 				continue
 			}
 			metas := make([]store.EpisodeMeta, 0, len(eps))
@@ -281,8 +288,11 @@ func (s *Service) fill(ctx context.Context, c *tmdb.Client, it store.PendingItem
 				}
 				metas = append(metas, em)
 			}
-			_ = s.st.SaveEpisodeMeta(ctx, it.ID, metas)
+			if err := s.st.SaveEpisodeMeta(ctx, it.ID, metas); err != nil {
+				missed = err
+			}
 		}
+		return missed
 	}
 	return nil
 }

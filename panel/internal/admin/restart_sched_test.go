@@ -60,10 +60,33 @@ func TestRestartIsDue(t *testing.T) {
 		{"never twice within a minute", interval(1), ptr(at("2026-10-21T12:00:00Z")), at("2026-10-21T12:00:40Z"), utc, false},
 		{"off never fires", store.RestartSchedule{Mode: "off"}, nil, at("2026-10-21T12:00:00Z"), utc, false},
 	} {
-		got := restartIsDue(store.RestartCandidate{Schedule: c.sch, Since: since, LastAt: c.last}, c.now, c.loc)
+		got := restartIsDue(store.RestartCandidate{Schedule: c.sch, Since: since, LastAt: c.last}, c.now, c.loc, restartWindow)
 		if got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// After a round of many restarts the next check comes late: what fell due
+// meanwhile still runs, once.
+func TestRestartAfterALongRound(t *testing.T) {
+	daily := store.RestartSchedule{Mode: "daily", Time: "23:55"}
+	due := time.Date(2026, 10, 21, 23, 55, 0, 0, time.UTC)
+	late := due.Add(25 * time.Minute) // after midnight
+	c := store.RestartCandidate{Schedule: daily}
+	if restartIsDue(c, late, time.UTC, restartWindow) {
+		t.Error("25 minutes late with a check a minute ago")
+	}
+	if !restartIsDue(c, late, time.UTC, 31*time.Minute) {
+		t.Error("the restart is left out")
+	}
+	done := due.Add(20 * time.Minute)
+	if c.LastAt = &done; restartIsDue(c, late, time.UTC, 31*time.Minute) {
+		t.Error("restarted twice")
+	}
+	wed := store.RestartCandidate{Schedule: store.RestartSchedule{Mode: "weekly", Time: "23:55", Days: []int{3}}} // the 21st is a Wednesday
+	if !restartIsDue(wed, late, time.UTC, 31*time.Minute) {
+		t.Error("weekly: the day of the time counts, not the day of the check")
 	}
 }
 
