@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -87,14 +88,20 @@ func localCaddy(t *testing.T) string {
 // freePort is a free TCP port on 127.0.0.1.
 func freePort(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, p, _ := net.SplitHostPort(ln.Addr().String())
+		ln.Close()
+		if _, given := givenPorts.LoadOrStore(p, true); !given { // a closed one may come again
+			return p
+		}
 	}
-	defer ln.Close()
-	_, p, _ := net.SplitHostPort(ln.Addr().String())
-	return p
 }
+
+var givenPorts sync.Map
 
 // caddyPorts are where a test's Caddy listens and what stands behind it.
 type caddyPorts struct {
