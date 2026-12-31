@@ -197,6 +197,7 @@ type EPGSource struct {
 	RefreshHours   int        `json:"refresh_hours"`
 	LastFetchedAt  *time.Time `json:"last_fetched_at"`
 	LastError      string     `json:"last_error"`
+	LastOKAt       *time.Time `json:"last_ok_at"` // when the guide in use was imported (nil = not known, or never)
 	ChannelCount   int        `json:"channel_count"`
 	ProgrammeCount int        `json:"programme_count"`
 	TimeOffset     int        `json:"time_offset"` // minutes added to every listing
@@ -204,12 +205,12 @@ type EPGSource struct {
 }
 
 const epgSourceCols = `SELECT id, name, url, enabled, priority, refresh_hours, last_fetched_at, last_error,
-	channel_count, programme_count, time_offset, created_at FROM epg_sources`
+	channel_count, programme_count, time_offset, created_at, last_ok_at FROM epg_sources`
 
 func scanEPGSource(row pgx.Row) (*EPGSource, error) {
 	var e EPGSource
 	err := row.Scan(&e.ID, &e.Name, &e.URL, &e.Enabled, &e.Priority, &e.RefreshHours, &e.LastFetchedAt, &e.LastError,
-		&e.ChannelCount, &e.ProgrammeCount, &e.TimeOffset, &e.CreatedAt)
+		&e.ChannelCount, &e.ProgrammeCount, &e.TimeOffset, &e.CreatedAt, &e.LastOKAt)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -484,7 +485,7 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 	if tx == nil || nc == 0 { // nothing came: the guide before stays
 		return 0, 0, nil
 	}
-	if _, err := tx.Exec(ctx, `UPDATE epg_sources SET last_fetched_at = now(), last_error = '',
+	if _, err := tx.Exec(ctx, `UPDATE epg_sources SET last_fetched_at = now(), last_ok_at = now(), last_error = '',
 		channel_count = $2, programme_count = $3 WHERE id = $1`, sourceID, nc, np); err != nil {
 		return 0, 0, err
 	}

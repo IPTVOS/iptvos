@@ -262,3 +262,95 @@ func TestImportInParts(t *testing.T) {
 		t.Fatalf("an import of a panel that is stopping was noted: %q", duringImport)
 	}
 }
+
+// TestBadGuideKeepsTheGood: a file that is broken, empty, without programmes
+// from now on or in an encoding it does not name never replaces the guide
+// before; the source says why and how old the guide is that it still uses.
+// Runs against IPTVOS_TEST_DATABASE_URL.
+func TestBadGuideKeepsTheGood(t *testing.T) {
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: url, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(pool)
+	clean := func() { _, _ = pool.Exec(ctx, `DELETE FROM epg_sources WHERE name = 'Bad guide test'`) }
+	clean()
+	defer clean()
+	guide := func(from time.Time, titles string) string {
+		var x strings.Builder
+		x.WriteString(`<?xml version="1.0" encoding="UTF-8"?><tv><channel id="bad.one"><display-name>One</display-name></channel>`)
+		for i := range 100 {
+			at := from.Add(time.Duration(i) * time.Hour).Format("20060102150405 +0000")
+			fmt.Fprintf(&x, `<programme channel="bad.one" start="%s"><title>%s %d</title></programme>`, at, titles, i)
+		}
+		x.WriteString(`</tv>`)
+		return x.String()
+	}
+	now := time.Now().UTC().Truncate(time.Hour)
+	good, answer := guide(now, "Show"), ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(answer)) }))
+	defer srv.Close()
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(st, i18n.NewLogger(b, "en", slog.Default()))
+	s.client = srv.Client()
+	name := "Bad guide test"
+	src, err := st.CreateEPGSource(ctx, store.EPGSourceInput{Name: &name, URL: &srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer = good
+	if _, n, err := s.Import(ctx, src); err != nil || n != 100 {
+		t.Fatalf("the good guide: %d programmes, %v", n, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE epg_sources SET last_ok_at = now() - interval '5 hours' WHERE id = $1`, src.ID); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ body, reason string }{
+		"cut off":             {good[:len(good)/2], "error.epg_not_xmltv"},
+		"damaged":             {strings.Replace(good, `<title>Show 50</title>`, `<title`, 1), "error.epg_not_xmltv"},
+		"empty":               {"", "error.epg_no_channels"},
+		"a page":              {"<html><body>Not here</body></html>", "error.epg_no_channels"},
+		"channels only":       {good[:strings.Index(good, "<programme")] + "</tv>", "error.epg_no_programmes"},
+		"run out":             {guide(now.Add(-6*24*time.Hour), "Old"), "error.epg_no_programmes"},
+		"not what it says":    {guide(now, "Gr\xf6\xdfe"), "error.epg_charset"},
+		"an unknown timezone": {strings.ReplaceAll(good, "+0000", "XYZT"), "error.epg_time_zone"},
+	} {
+		answer = c.body
+		if _, _, err := s.Import(ctx, src); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM epg_programmes WHERE source_id = $1 AND title LIKE 'Show %'`, src.ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		got, err := st.EPGSourceByID(ctx, src.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if key, _ := Reason(got.LastError); n != 100 || got.ProgrammeCount != 100 || key != c.reason {
+			t.Errorf("%s: %d programmes of the guide before, the source says %q (%s), want 100 and %s", name, n, got.LastError, key, c.reason)
+		}
+		if got.LastOKAt == nil || time.Since(*got.LastOKAt).Round(time.Hour) != 5*time.Hour {
+			t.Errorf("%s: the guide in use is from %v, want 5 hours ago", name, got.LastOKAt)
+		}
+	}
+	answer = good
+	if _, _, err := s.Import(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.EPGSourceByID(ctx, src.ID); got.LastError != "" || got.LastOKAt == nil || time.Since(*got.LastOKAt) > time.Minute {
+		t.Errorf("after a good import again: %+v", got)
+	}
+}

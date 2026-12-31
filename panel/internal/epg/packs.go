@@ -160,7 +160,7 @@ func (s *Service) eachPackCountry(ctx context.Context, code string, add func([]s
 		}
 		try := func() error {
 			mine = map[string]bool{}
-			err := group(func() error { return s.fetch(ctx, Scheme+c.Code, part) })
+			err := group(func() error { _, err := s.fetch(ctx, Scheme+c.Code, part); return err })
 			if err != nil { // what it added is gone: its channels are free for the countries after it
 				for id := range mine {
 					delete(seen, id)

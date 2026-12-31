@@ -162,6 +162,12 @@ func Reason(msg string) (string, []string) {
 		return "error.epg_iptvos_off", nil
 	case msg == ErrNoChannels.Error():
 		return "error.epg_no_channels", nil
+	case has(ErrNoProgrammes.Error()):
+		return "error.epg_no_programmes", nil
+	case has(ErrTimeZone.Error()):
+		return "error.epg_time_zone", nil
+	case has(ErrCharset.Error()):
+		return "error.epg_charset", nil
 	case msg == ErrInterrupted.Error():
 		return "error.epg_interrupted", nil
 	case has(ErrTooLarge.Error()):
@@ -175,6 +181,8 @@ func Reason(msg string) (string, []string) {
 		return "error.epg_unreachable", nil
 	case has("x509:", "tls:"):
 		return "error.epg_tls", nil
+	case has("the download broke off"):
+		return "error.epg_broke_off", nil
 	case has("XML syntax error", "gzip:", "unexpected EOF"):
 		return "error.epg_not_xmltv", nil
 	}
@@ -226,8 +234,14 @@ func (s *Service) Import(ctx context.Context, src *store.EPGSource) (int, int, e
 	}
 	var skipped []string
 	var fetchErr, storeErr error // the guide's (recorded as a failed import) and the database's (returned, never recorded)
+	refused, anything, ahead := 0, false, false
+	since := time.Now().Add(-24 * time.Hour) // a source's time offset may move its listings by a day
 	nc, np, err := s.st.ReplaceEPGParts(ctx, src.ID, func(parts *store.EPGParts) error {
 		put := func(cs []store.EPGChannel, ps []store.EPGProgramme) error {
+			anything = anything || len(cs) > 0
+			for i := 0; !ahead && i < len(ps); i++ {
+				ahead = ps[i].Stop.After(since)
+			}
 			storeErr = parts.Add(cs, ps)
 			return storeErr
 		}
@@ -235,7 +249,10 @@ func (s *Service) Import(ctx context.Context, src *store.EPGSource) (int, int, e
 		if pack != "" {
 			skipped, err = s.eachPackCountry(ctx, pack, put, parts.Group)
 		} else {
-			err = s.fetch(ctx, src.URL, put)
+			refused, err = s.fetch(ctx, src.URL, put)
+		}
+		if err == nil && anything && !ahead { // an empty or run-out guide does not replace one that still has something
+			err = ErrNoProgrammes
 		}
 		if storeErr == nil {
 			fetchErr = err
@@ -260,15 +277,17 @@ func (s *Service) Import(ctx context.Context, src *store.EPGSource) (int, int, e
 	if len(skipped) > 0 {
 		s.log.Warn("log.epg_pack_partial", "source", src.Name, "countries", strings.Join(skipped, ", "))
 	}
+	if refused > 0 {
+		s.log.Warn("log.epg_times_refused", "source", src.Name, "count", fmt.Sprint(refused))
+	}
 	s.log.Info("log.epg_imported", "source", src.Name, "channels", fmt.Sprint(nc), "programmes", fmt.Sprint(np))
 	s.MapNew(ctx)
 	return nc, np, nil
 }
 
-// bodyReader remembers how a download ended: a file that is damaged or cut
-// off where it lies is read as far as it goes (ParseEach), a download that
-// breaks off (the connection, the time limit, the panel stopping) is a failed
-// import – or half a guide would be stored as a whole one.
+// bodyReader remembers how a download ended: one that breaks off (the
+// connection, the time limit, the panel stopping) is recorded as that, not as
+// the damaged file it looks like to the parser.
 type bodyReader struct {
 	r   io.Reader
 	err error
@@ -284,22 +303,23 @@ func (b *bodyReader) Read(p []byte) (int, error) {
 
 // fetch downloads a guide and hands it to emit part by part as it arrives
 // (ParseEach says what emit gets). Parts may have been handed over when it
-// fails: the download broke off, the guide is too large, or emit failed.
-func (s *Service) fetch(ctx context.Context, url string, emit func([]store.EPGChannel, []store.EPGProgramme) error) error {
+// fails: the download broke off, the guide is damaged or too large, or emit
+// failed. refused is ParseEach's.
+func (s *Service) fetch(ctx context.Context, url string, emit func([]store.EPGChannel, []store.EPGProgramme) error) (refused int, err error) {
 	cc, iptvos := IPTVOSCountry(url)
 	if iptvos && IsPack(cc) {
-		return errors.New("a pack of IPTV OS EPG is imported country by country") // Import does (packs.go)
+		return 0, errors.New("a pack of IPTV OS EPG is imported country by country") // Import does (packs.go)
 	}
 	if iptvos { // IPTV OS EPG: the signed address now
 		u, err := s.iptvosURL(ctx, cc+".xml.gz")
 		if err != nil {
-			return err
+			return 0, err
 		}
 		url = u
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	req.Header.Set("User-Agent", "IPTVOS-EPG/1.0")
 	req.Header.Set("Accept-Encoding", "gzip") // Parse handles gzip itself
@@ -312,24 +332,26 @@ func (s *Service) fetch(ctx context.Context, url string, emit func([]store.EPGCh
 		if iptvos {
 			err = withoutAddress(err) // the signed address is not stored with the error
 		}
-		return err
+		return 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		if iptvos && resp.StatusCode == http.StatusForbidden {
 			s.forgetIPTVOSAccess() // a signature the Worker no longer takes: a new one next time
 		}
-		return errors.New(downloadFailed + resp.Status)
+		return 0, errors.New(downloadFailed + resp.Status)
 	}
 	now := time.Now()
 	body := &bodyReader{r: resp.Body}
-	if err := ParseEach(&capReader{r: body, left: maxGuide}, now.Add(-keepPast), now.Add(keepFuture), emit); err != nil {
-		return err
+	var emitErr error
+	refused, err = ParseEach(&capReader{r: body, left: maxGuide}, now.Add(-keepPast), now.Add(keepFuture), func(cs []store.EPGChannel, ps []store.EPGProgramme) error {
+		emitErr = emit(cs, ps)
+		return emitErr
+	})
+	if body.err != nil && emitErr == nil && !errors.Is(err, ErrTooLarge) {
+		return refused, fmt.Errorf("the download broke off: %w", body.err)
 	}
-	if body.err != nil {
-		return fmt.Errorf("the download broke off: %w", body.err)
-	}
-	return nil
+	return refused, err
 }
 
 // Run imports due sources every few minutes (after start-up as well).

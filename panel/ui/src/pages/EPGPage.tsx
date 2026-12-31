@@ -60,7 +60,15 @@ export function EPGPage() {
     {
       key: 'status', header: t('admin.col_status'),
       cell: (s) => refreshing === s.id ? <span className="flex items-center gap-1.5 text-text-2"><RefreshCw className="size-3.5 animate-spin" />{t('admin.importing')}</span>
-        : s.last_error ? <span className="flex items-center gap-1.5 text-danger" title={s.last_error}><CircleAlert className="size-3.5" /><span className="max-w-48 truncate">{s.last_error}</span></span>
+        : s.last_error ? (
+          <span className="flex max-w-80 items-start gap-1.5 whitespace-normal">
+            <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-danger" />
+            <span className="min-w-0">
+              <span className="block break-words text-danger">{s.last_error}</span>
+              {s.channel_count > 0 && <span className="block text-xs text-muted">{s.last_ok_at ? t('admin.epg_keeps_from', { when: fmtRelative(s.last_ok_at, lang) }) : t('admin.epg_keeps')}</span>}
+            </span>
+          </span>
+        )
         : s.last_fetched_at ? <span className="text-text-2">{fmtRelative(s.last_fetched_at, lang)}<span className="block text-xs text-muted">{t('admin.every_n_hours', { n: s.refresh_hours })}</span></span>
         : <span className="text-muted">{t('admin.not_fetched_yet')}</span>,
     },

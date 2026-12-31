@@ -167,7 +167,7 @@ func TestIPTVOSNoRedirect(t *testing.T) {
 	c := f.conf()
 	c.AllowHTTP = true
 	s.SetIPTVOS(c)
-	if err := s.fetch(context.Background(), Scheme+"de", func([]store.EPGChannel, []store.EPGProgramme) error { return nil }); err == nil {
+	if _, err := s.fetch(context.Background(), Scheme+"de", func([]store.EPGChannel, []store.EPGProgramme) error { return nil }); err == nil {
 		t.Fatal("a redirected guide was taken")
 	}
 	if _, err := s.IPTVOSCountries(context.Background()); err == nil {
@@ -222,7 +222,7 @@ func TestIPTVOSCountries(t *testing.T) {
 	f.answer = func() (*Access, error) {
 		return &Access{Base: "http://127.0.0.1:1/p/l-abc", Exp: 1, Sig: "secretsig", ExpiresAt: time.Now().Add(6 * time.Hour)}, nil
 	}
-	err = s.fetch(context.Background(), Scheme+"de", func([]store.EPGChannel, []store.EPGProgramme) error { return nil })
+	_, err = s.fetch(context.Background(), Scheme+"de", func([]store.EPGChannel, []store.EPGProgramme) error { return nil })
 	if err == nil || strings.Contains(err.Error(), "secretsig") || strings.Contains(err.Error(), "exp=") {
 		t.Fatalf("the error names the address: %v", err)
 	}

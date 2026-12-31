@@ -776,7 +776,8 @@ export interface EPGSource {
   priority: number;
   refresh_hours: number;
   time_offset: number; // minutes
-  last_fetched_at: string | null;
+  last_fetched_at: string | null; // the last try
+  last_ok_at: string | null; // when the guide in use was imported
   last_error: string;
   channel_count: number;
   programme_count: number;

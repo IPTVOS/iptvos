@@ -339,7 +339,8 @@ func (s *Store) HasLibrary(ctx context.Context) (bool, error) {
 	return ok, err
 }
 
-// EPGSourceAge is an enabled guide source's last read.
+// EPGSourceAge is an enabled guide source's last read: when the guide it uses
+// was imported, not when an import was last tried.
 type EPGSourceAge struct {
 	RefreshHours int
 	LastFetched  *time.Time
@@ -347,7 +348,7 @@ type EPGSourceAge struct {
 
 // EPGFreshness lists the enabled guide sources with their last read.
 func (s *Store) EPGFreshness(ctx context.Context) ([]EPGSourceAge, error) {
-	rows, err := s.pool.Query(ctx, `SELECT refresh_hours, last_fetched_at FROM epg_sources WHERE enabled`)
+	rows, err := s.pool.Query(ctx, `SELECT refresh_hours, last_ok_at FROM epg_sources WHERE enabled`)
 	if err != nil {
 		return nil, err
 	}

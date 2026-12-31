@@ -9,9 +9,13 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/unicode"
 )
 
 const sample = `<?xml version="1.0" encoding="UTF-8"?>
@@ -33,7 +37,7 @@ func parseAll(r io.Reader, from, to time.Time) ([]store.EPGChannel, []store.EPGP
 	at := map[string]int{}
 	have := map[string]bool{}
 	parts := 0
-	err := ParseEach(r, from, to, func(cs []store.EPGChannel, ps []store.EPGProgramme) error {
+	_, err := ParseEach(r, from, to, func(cs []store.EPGChannel, ps []store.EPGProgramme) error {
 		parts++
 		for _, c := range cs {
 			if i, ok := at[c.ChannelID]; ok {
@@ -103,7 +107,7 @@ func TestReal(t *testing.T) {
 	defer fh.Close()
 	start := time.Now()
 	nc, np, parts := 0, 0, 0
-	err = ParseEach(fh, time.Now().Add(-24*time.Hour), time.Now().Add(8*24*time.Hour), func(cs []store.EPGChannel, ps []store.EPGProgramme) error {
+	_, err = ParseEach(fh, time.Now().Add(-24*time.Hour), time.Now().Add(8*24*time.Hour), func(cs []store.EPGChannel, ps []store.EPGProgramme) error {
 		nc, np, parts = nc+len(cs), np+len(ps), parts+1
 		return nil
 	})
@@ -137,7 +141,7 @@ func TestParseEachParts(t *testing.T) {
 	var sizes []int
 	seenChan := map[string][]string{}
 	total := 0
-	err := ParseEach(strings.NewReader(x.String()), from, from.Add(30*24*time.Hour), func(cs []store.EPGChannel, ps []store.EPGProgramme) error {
+	_, err := ParseEach(strings.NewReader(x.String()), from, from.Add(30*24*time.Hour), func(cs []store.EPGChannel, ps []store.EPGProgramme) error {
 		sizes = append(sizes, len(ps))
 		total += len(ps)
 		for _, c := range cs {
@@ -172,7 +176,7 @@ func TestParseEachParts(t *testing.T) {
 	// emit's error ends the reading and comes back
 	stop := errors.New("stop")
 	calls := 0
-	if err := ParseEach(strings.NewReader(x.String()), from, from.Add(30*24*time.Hour), func([]store.EPGChannel, []store.EPGProgramme) error {
+	if _, err := ParseEach(strings.NewReader(x.String()), from, from.Add(30*24*time.Hour), func([]store.EPGChannel, []store.EPGProgramme) error {
 		calls++
 		return stop
 	}); !errors.Is(err, stop) || calls != 1 {
@@ -180,14 +184,17 @@ func TestParseEachParts(t *testing.T) {
 	}
 }
 
-// TestParseEachLimits: a document that breaks off keeps what was read; one
-// past a size limit fails with ErrTooLarge, whatever was read – never a guide
+// TestParseEachLimits: a document that breaks off is an error, whatever was
+// read; one past a size limit fails with ErrTooLarge, whatever was read – never a guide
 // cut off at the limit as if it were whole.
 func TestParseEachLimits(t *testing.T) {
 	from := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
-	ch, pr, _, err := parseAll(strings.NewReader(sample[:strings.Index(sample, "<title>Kurz")]), from, from.Add(48*time.Hour))
-	if err != nil || len(ch) != 1 || len(pr) != 1 {
-		t.Fatalf("truncated: %d channels, %d programmes, %v, want what was read", len(ch), len(pr), err)
+	_, _, _, err := parseAll(strings.NewReader(sample[:strings.Index(sample, "<title>Kurz")]), from, from.Add(48*time.Hour))
+	if err == nil {
+		t.Fatal("truncated: no error")
+	}
+	if _, pr, _, err := parseAll(strings.NewReader(sample+"\n\x00\x00<"), from, from.Add(48*time.Hour)); err != nil || len(pr) != 2 {
+		t.Fatalf("padding after the end: %d programmes, %v", len(pr), err)
 	}
 	if _, _, _, err := parseAll(strings.NewReader("not a guide <"), from, from.Add(48*time.Hour)); err == nil {
 		t.Fatal("no XMLTV at all: want an error")
@@ -237,6 +244,10 @@ func TestReason(t *testing.T) {
 		{`Get "https://guide.example/epg.xml.gz": tls: failed to verify certificate: x509: certificate has expired`, "error.epg_tls", ""},
 		{"XML syntax error on line 3: unexpected EOF", "error.epg_not_xmltv", ""},
 		{"gzip: invalid header", "error.epg_not_xmltv", ""},
+		{ErrNoProgrammes.Error(), "error.epg_no_programmes", ""},
+		{ErrTimeZone.Error(), "error.epg_time_zone", ""},
+		{fmt.Errorf("%w: it is not UTF-8", ErrCharset).Error(), "error.epg_charset", ""},
+		{"the download broke off: unexpected EOF", "error.epg_broke_off", ""},
 		{"something else", "error.epg_failed", ""},
 	} {
 		key, args := Reason(c.msg)
@@ -246,5 +257,102 @@ func TestReason(t *testing.T) {
 		if c.status != "" && (len(args) != 2 || args[0] != "status" || args[1] != c.status) {
 			t.Errorf("%q: args %v, want status %s", c.msg, args, c.status)
 		}
+	}
+}
+
+// TestEncodings: a guide in one of the encodings before UTF-8 is read as its
+// characters, one that names an encoding but is UTF-8 too; one whose bytes
+// are not what it says fails.
+func TestEncodings(t *testing.T) {
+	const title = "Größe, Çağrı, Ёлка"
+	from := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+	doc := func(enc, title string) string {
+		decl := ""
+		if enc != "" {
+			decl = ` encoding="` + enc + `"`
+		}
+		return `<?xml version="1.0"` + decl + `?><tv>` + strings.Repeat("<!-- plain text first -->", 50) +
+			`<programme start="20261005180000" stop="20261005190000" channel="a.xx"><title>` + title + `</title></programme></tv>`
+	}
+	as := func(e encoding.Encoding, s string) string {
+		out, err := e.NewEncoder().String(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for name, c := range map[string]struct{ in, want string }{
+		"utf-8":                    {doc("UTF-8", title), title},
+		"nothing named":            {doc("", title), title},
+		"utf-8 with its mark":      {"\uFEFF" + doc("utf-8", title), title},
+		"iso-8859-1":               {as(charmap.ISO8859_1, doc("ISO-8859-1", "Größe é")), "Größe é"},
+		"iso-8859-9":               {as(charmap.ISO8859_9, doc("iso-8859-9", "Çağrı")), "Çağrı"},
+		"windows-1251":             {as(charmap.Windows1251, doc("windows-1251", "Ёлка")), "Ёлка"},
+		"utf-16":                   {as(unicode.UTF16(unicode.LittleEndian, unicode.UseBOM), doc("UTF-16", title)), title},
+		"names latin-1, is utf-8":  {doc("ISO-8859-1", title), title},
+		"a stray byte":             {doc("UTF-8", "Gr\xf6\xdfe"), "Gr\uFFFD\uFFFDe"},
+		"a control character":      {doc("UTF-8", "One\x01Two"), "One Two"},
+		"latin-1 that names utf-8": {doc("UTF-8", strings.Repeat("Gr\xf6\xdfe ", 20)), ""},
+		"an encoding nobody knows": {doc("x-nothing", "a"), ""},
+	} {
+		// one byte at a time: characters are cut anywhere
+		for _, r := range []io.Reader{strings.NewReader(c.in), iotest.OneByteReader(strings.NewReader(c.in))} {
+			_, pr, _, err := parseAll(r, from, from.Add(48*time.Hour))
+			if c.want == "" {
+				if !errors.Is(err, ErrCharset) {
+					t.Errorf("%s: %v, want ErrCharset", name, err)
+				}
+			} else if err != nil || len(pr) != 1 || pr[0].Title != c.want {
+				t.Errorf("%s: %+v, %v, want %q", name, pr, err, c.want)
+			}
+		}
+	}
+}
+
+// TestTimeZones: the ways guides write a time zone are read as that zone; an
+// unknown one is refused, never taken for UTC.
+func TestTimeZones(t *testing.T) {
+	utc := func(h, m int) string { return time.Date(2026, 12, 31, h, m, 0, 0, time.UTC).Format("15:04") }
+	for in, want := range map[string]string{
+		"20261231200000":           utc(20, 0), // no zone is UTC, says the standard
+		"202612312000":             utc(20, 0),
+		"20261231200000 +0200":     utc(18, 0),
+		"20261231200000+0200":      utc(18, 0),
+		"20261231200000 +02:00":    utc(18, 0),
+		"20261231200000 +02":       utc(18, 0),
+		"20261231200000 -0330":     utc(23, 30),
+		"20261231200000 CET":       utc(19, 0),
+		"20261231200000 CEST":      utc(18, 0),
+		"20261231200000 BST":       utc(19, 0),
+		"20261231150000 EST":       utc(20, 0),
+		"20261231200000Z":          utc(20, 0),
+		"20261231200000 UTC":       utc(20, 0),
+		"20261231200000 UTC+3":     utc(17, 0),
+		"20261231200000 Mars/Base": "",
+		"20261231200000 +2":        utc(18, 0),
+		"20261231200000 +9900":     "",
+		"20261231200000 +02x0":     "",
+		"2026-12-31":               "",
+	} {
+		got := ""
+		if at, err := xmltvTime(in); err == nil {
+			got = at.Format("15:04")
+		}
+		if got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	from := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	prog := func(zone string) string {
+		return `<programme start="20261231200000 ` + zone + `" stop="20261231210000 ` + zone + `" channel="a.xx"><title>A</title></programme>`
+	}
+	if _, _, _, err := parseAll(strings.NewReader("<tv>"+prog("XYZT")+"</tv>"), from, from.Add(48*time.Hour)); !errors.Is(err, ErrTimeZone) {
+		t.Errorf("only unknown zones: %v", err)
+	}
+	n := 0
+	refused, err := ParseEach(strings.NewReader("<tv>"+prog("XYZT")+prog("CET")+"</tv>"), from, from.Add(48*time.Hour),
+		func(_ []store.EPGChannel, ps []store.EPGProgramme) error { n += len(ps); return nil })
+	if refused != 1 || n != 1 || err != nil {
+		t.Errorf("one unknown zone: %d refused, %d read, %v", refused, n, err)
 	}
 }
