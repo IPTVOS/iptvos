@@ -400,6 +400,13 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 	if o.Kind == "credits" && o.SellerID != nil && strings.TrimSpace(pay.Coupon) != "" {
 		return nil, ErrCoupon // no coupons on a reseller's credit packs
 	}
+	cfg, err := s.configFor(ctx, o.SellerID)
+	if err != nil {
+		return nil, err
+	}
+	if o.Currency == "" { // before the coupon: a fixed amount has a currency
+		o.Currency = cfg.Currency
+	}
 	if err := s.applyCoupon(ctx, o, scope, pay.Coupon); err != nil {
 		return nil, err
 	}
@@ -412,13 +419,6 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 	}
 	if (method == "11pay" && !off.Pay11) || (method == "manual" && !off.Manual) || (method != "manual" && method != "11pay") {
 		return nil, ErrMethod
-	}
-	cfg, err := s.configFor(ctx, o.SellerID)
-	if err != nil {
-		return nil, err
-	}
-	if o.Currency == "" {
-		o.Currency = cfg.Currency
 	}
 	// The reward balance is the operator's, in the base currency.
 	if pay.UseRewards && o.SellerID == nil && o.Currency == cfg.Currency {

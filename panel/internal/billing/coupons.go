@@ -102,6 +102,9 @@ func (s *Service) QuoteCoupon(ctx context.Context, code, scope string, id int, b
 	if price == 0 {
 		return q
 	}
+	if buyer.Currency == "" { // these prices are in the base currency
+		buyer.Currency = s.Currencies(ctx).Base
+	}
 	if _, d, err := s.couponFor(ctx, code, scope, price, &buyer); err == nil {
 		q.Valid, q.Discount, q.Total = true, d, price-d
 	}
