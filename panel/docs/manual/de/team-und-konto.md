@@ -368,7 +368,10 @@ Die Ereignisse:
 Jeder Aufruf trägt die Kopfzeilen `X-IPTVOS-Event`, `X-IPTVOS-Delivery` und
 `X-IPTVOS-Signature` (HMAC-SHA256 mit dem Secret). Antwortet dein Server nicht
 erfolgreich, versucht das Panel es noch zweimal, nach 30 Sekunden und nach
-5 Minuten.
+5 Minuten. Ein wiederholter Aufruf kann deshalb nach einem späteren Ereignis
+ankommen: `created` im Aufruf sagt, wann es passiert ist, und
+`X-IPTVOS-Delivery` bleibt bei jedem Versuch gleich. Ist der Webhook inzwischen
+abgeschaltet oder gelöscht, folgt kein weiterer Versuch.
 
 Pro Webhook gibt es:
 
@@ -378,8 +381,8 @@ Pro Webhook gibt es:
 - **Neues Secret**: erzeugt ein neues Secret, das alte gilt dann nicht mehr.
 - **Löschen**.
 
-Das Team kann bis zu 20 Webhooks anlegen; dabei zählen die Webhooks der Reseller
-mit. Jeder Reseller hat eigene 20. Die Webhooks eines Resellers bekommen die
+Jedes Konto kann bis zu 20 Webhooks anlegen. Die Webhooks eines deaktivierten
+Kontos bekommen keine Ereignisse. Die Webhooks eines Resellers bekommen die
 Ereignisse seiner eigenen Lines und der Lines darunter; die Webhooks des Teams
 bekommen alle. Das Team sieht in dieser Karte auch die Webhooks der Reseller.
 

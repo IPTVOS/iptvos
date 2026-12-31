@@ -73,12 +73,12 @@ func (s *Store) DeleteWebhook(ctx context.Context, id int64) error {
 	return s.exec1(ctx, `DELETE FROM webhooks WHERE id = $1`, id)
 }
 
-// WebhooksFor returns the enabled webhooks that receive an event of a line
+// WebhooksFor returns the enabled webhooks (of accounts that are not disabled) that receive an event of a line
 // owned by owner (nil = operator line): the team's hooks, and the hooks of
 // the owner and of every account above it.
 func (s *Store) WebhooksFor(ctx context.Context, event string, owner *int64) ([]Webhook, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+webhookCols+` FROM webhooks w
-		WHERE w.enabled AND (cardinality(w.events) = 0 OR $1 = ANY(w.events))
+		WHERE w.enabled AND NOT EXISTS (SELECT 1 FROM admins off WHERE off.id = w.account_id AND off.disabled) AND (cardinality(w.events) = 0 OR $1 = ANY(w.events))
 		  AND (w.account_id IS NULL
 		       OR w.account_id IN (SELECT id FROM admins WHERE role IN ('owner', 'admin', 'staff', 'viewer'))
 		       OR ($2::bigint IS NOT NULL AND (w.account_id = $2 OR w.account_id IN (
@@ -146,9 +146,13 @@ func (s *Store) WebhookDeliveries(ctx context.Context, hookID int64) ([]WebhookD
 	return out, rows.Err()
 }
 
-// ExpiredLinesSince returns lines that expired in (since, until].
+// ExpiredBatch is how many lines ExpiredLinesSince returns at a time (more
+// only when several expired in the same moment as the last one).
+const ExpiredBatch = 1000
+
+// ExpiredLinesSince returns lines that expired in (since, until], the oldest first (ExpiredBatch).
 func (s *Store) ExpiredLinesSince(ctx context.Context, since, until time.Time) ([]User, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users WHERE exp_date > $1 AND exp_date <= $2 ORDER BY exp_date LIMIT 5000`, since, until)
+	rows, err := s.pool.Query(ctx, `SELECT `+userCols+` FROM users WHERE exp_date > $1 AND exp_date <= $2 ORDER BY exp_date FETCH FIRST $3 ROWS WITH TIES`, since, until, ExpiredBatch)
 	if err != nil {
 		return nil, err
 	}

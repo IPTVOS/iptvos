@@ -113,13 +113,24 @@ func (h *Handler) saveWebhook(w http.ResponseWriter, r *http.Request, cur *store
 	var id int64
 	secret := ""
 	if cur == nil {
-		if n, _ := h.st.ListWebhooks(r.Context(), webhookScope(r)); len(n) >= 20 {
-			h.badRequest(w, r, "at most 20 webhooks")
-			return
-		}
 		if p := principal(r); p.Admin != nil {
 			aid := p.Admin.ID
 			hk.AccountID = &aid
+		}
+		list, err := h.st.ListWebhooks(r.Context(), webhookScope(r))
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		own := 0 // the team sees every account's hooks; the limit is the account's
+		for _, x := range list {
+			if (x.AccountID == nil) == (hk.AccountID == nil) && (hk.AccountID == nil || *x.AccountID == *hk.AccountID) {
+				own++
+			}
+		}
+		if own >= 20 {
+			h.badRequest(w, r, "at most 20 webhooks")
+			return
 		}
 		secret = newSecret()
 		hk.SecretEnc = h.secretBox.Seal(secret)
