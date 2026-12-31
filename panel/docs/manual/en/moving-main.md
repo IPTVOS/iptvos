@@ -166,6 +166,12 @@ domain that pointed to the old server to the new server's IP:
   its HTTPS certificate as soon as the record points there;
 - play domains that point to Main's own server (**Settings › Streaming**).
 
+The page also lists the DNS records the panel manages at Cloudflare, with the
+address each one points to and **Must change** or **Up to date**. The panel does
+not change them on its own. On the new panel, open **Settings › Domains**, enter
+the new server's IP as **Main server IP** in the **Cloudflare DNS** card and
+click **Save**. Then choose **Update DNS record** in the menu of each domain.
+
 Load balancers keep their own addresses; their play domains stay as they are.
 
 ### Step 6 – Retire the old server

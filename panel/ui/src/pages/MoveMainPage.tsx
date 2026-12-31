@@ -9,7 +9,7 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { dateTime, fmtBytes, fmtRelative } from '../lib/format';
 import {
-  copyCommand, installCommand, moveStep, moveView, movedTarget, reachedCount, validAddress, type MoveAnswer, type MoveServer,
+  copyCommand, installCommand, moveStep, moveView, movedTarget, reachedCount, validAddress, type MoveAnswer, type MoveRecordDNS, type MoveServer,
 } from '../lib/move';
 import {
   Alert, Badge, Button, Card, CardBody, CardHeader, CopyField, DataTable, Field, Input, PageHeader, PasswordInput, Skeleton, buttonClass,
@@ -261,8 +261,31 @@ function DnsText({ d, addr }: { d: MoveAnswer; addr: string }) {
     <>
       <p className="max-w-3xl text-sm text-text-2">{t('admin.mv_dns_text', { ip: addr })}</p>
       {host && <p className="max-w-3xl text-sm text-text-2">{t('admin.mv_dns_panel', { host })}</p>}
+      <ManagedRecords d={d} addr={addr} />
       <p className="max-w-3xl text-sm text-text-2">{t('admin.mv_dns_play')} <Link to="/settings#streaming" className="font-medium text-primary hover:underline">{t('admin.mv_dns_play_link')}</Link></p>
     </>
+  );
+}
+
+/** The records the panel manages itself: which still name the old server, and where they are changed. */
+function ManagedRecords({ d, addr }: { d: MoveAnswer; addr: string }) {
+  const { t } = useI18n();
+  const records = d.dns_records ?? [];
+  // a record holds an address: a host name entered for the new server says nothing about it
+  const isIP = /^[\d.]+$|:/.test(addr);
+  if (records.length === 0) return null;
+  const cols: Column<MoveRecordDNS>[] = [
+    { key: 'host', header: t('admin.mv_rec_host'), cell: (r) => <span className="font-medium break-all">{r.host}</span> },
+    { key: 'now', header: t('admin.mv_rec_now'), width: '11rem', cell: (r) => <span className="tabular break-all text-text-2">{r.target || '–'}</span> },
+    { key: 'state', header: t('admin.col_status'), width: '9rem',
+      cell: (r) => isIP ? <Badge tone={r.target === addr ? 'success' : 'warning'}>{t(r.target === addr ? 'admin.mv_rec_ok' : 'admin.mv_rec_change')}</Badge> : <span className="text-muted">–</span> },
+  ];
+  return (
+    <div className="space-y-3">
+      <p className="max-w-3xl text-sm text-text-2">{t('admin.mv_rec_text', { ip: addr })} <Link to="/settings#domains" className="font-medium text-primary hover:underline">{t('admin.mv_rec_link')}</Link></p>
+      {isIP && d.dns_main_ip && d.dns_main_ip !== addr && <p className="max-w-3xl text-sm text-text-2">{t('admin.mv_rec_main_ip', { ip: d.dns_main_ip })}</p>}
+      <div className="overflow-hidden rounded-lg border border-border"><DataTable rows={records} columns={cols} rowKey={(r) => r.host} pageSize={10} /></div>
+    </div>
   );
 }
 

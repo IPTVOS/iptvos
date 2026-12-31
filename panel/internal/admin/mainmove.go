@@ -19,7 +19,7 @@ import (
 // link part (the claim, the load balancers) the stream engine's (streamlink
 // move.go).
 //
-//	GET  /api/admin/move          the move, this panel's part in it, the backup, the load balancers
+//	GET  /api/admin/move          the move, this panel's part in it, the backup, the load balancers, the managed DNS records
 //	POST /api/admin/move          {new_address, passphrase}: prepare (the code, once) and make the move's backup
 //	POST /api/admin/move/cancel   drop a prepared move (or the note of an arrived one)
 //	POST /api/admin/move/claim    {code}: on the new Main, claim the move from the old one
@@ -127,7 +127,35 @@ func (h *Handler) moveGet(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	h.moveRecords(r.Context(), out)
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+// moveRecord is a DNS record the panel manages, with the address it has.
+type moveRecord struct {
+	Host   string `json:"host"`
+	Target string `json:"target"`
+	Error  string `json:"error,omitempty"`
+}
+
+// moveRecords adds the DNS records the panel manages at Cloudflare and the
+// address set for Main: both still name the old server after the move, until
+// they are changed on the new one.
+func (h *Handler) moveRecords(ctx context.Context, out map[string]any) {
+	list := []moveRecord{}
+	if h.st != nil {
+		doms, err := h.st.ListDomains(ctx)
+		if err != nil {
+			return
+		}
+		for _, d := range doms {
+			if d.DNSManaged {
+				list = append(list, moveRecord{Host: d.Host, Target: d.DNSTarget, Error: d.DNSError})
+			}
+		}
+		out["dns_main_ip"], _ = h.st.Setting(ctx, "dns_main_ip", "")
+	}
+	out["dns_records"] = list
 }
 
 func (h *Handler) movePrepare(w http.ResponseWriter, r *http.Request) {
