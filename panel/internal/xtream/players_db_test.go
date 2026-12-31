@@ -463,3 +463,54 @@ func TestProgressRefusesNoNumber(t *testing.T) {
 		t.Errorf("progress: %v %v (%q)", got, err, w.Body)
 	}
 }
+
+// A portal app that plays an episode by its season's command and the
+// episode's number (series=<n>) gets that episode.
+func TestPortalSeasonCommand(t *testing.T) {
+	p := newPlayerPanel(t)
+	ctx := context.Background()
+	lib := int(p.insert(`INSERT INTO vod_libraries (name, kind, source) VALUES ($1, 'series', 'remote')`, "Shows "+p.tag))
+	t.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM vod_libraries WHERE id = $1`, lib) })
+	rt := store.RemoteTitle{Title: "Example Show " + p.tag}
+	for _, e := range [][2]int{{1, 1}, {2, 1}, {2, 3}} {
+		key := fmt.Sprintf("s%de%d", e[0], e[1])
+		rt.Episodes = append(rt.Episodes, store.RemoteEpisode{Season: e[0], Episode: e[1], URL: "https://files.example.com/" + key + ".mkv", Container: "mkv", Key: key})
+	}
+	rt.Key = store.RemoteKey(rt.Title, 0)
+	res, err := p.st.UpsertRemoteTitles(ctx, lib, []store.RemoteTitle{rt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	box := p.line("mag", "")
+	if _, err := p.pool.Exec(ctx, `INSERT INTO bouquet_libraries (bouquet_id, library_id) SELECT bouquet_id, $2 FROM user_bouquets WHERE user_id = $1`, box.ID, lib); err != nil {
+		t.Fatal(err)
+	}
+	call := p.portal(box)
+	var page struct {
+		Data []struct {
+			Cmd    string `json:"cmd"`
+			Season int    `json:"season_number"`
+			Series []int  `json:"series"`
+		} `json:"data"`
+	}
+	call(fmt.Sprintf("type=series&action=get_ordered_list&movie_id=%d", stalkerSeriesOffset+res.ItemIDs[rt.Key]), &page)
+	if len(page.Data) != 2 || page.Data[1].Season != 2 {
+		t.Fatalf("seasons: %+v", page.Data)
+	}
+	for ask, want := range map[string]string{"&series=3": "s2e3", "&series=1": "s2e1", "": "s2e1"} {
+		var link struct {
+			Cmd string `json:"cmd"`
+		}
+		call("type=vod&action=create_link&cmd="+url.QueryEscape(page.Data[1].Cmd)+ask, &link)
+		if !strings.HasSuffix(link.Cmd, fmt.Sprintf("/%d.mkv", episodeOffset+res.EpisodeIDs[want])) {
+			t.Errorf("%q: %q, want episode %s", ask, link.Cmd, want)
+		}
+	}
+	var link struct {
+		Cmd string `json:"cmd"`
+	}
+	call("type=vod&action=create_link&series=9&cmd="+url.QueryEscape(page.Data[1].Cmd), &link)
+	if strings.Contains(link.Cmd, "/series/") {
+		t.Errorf("an episode the season does not have: %q", link.Cmd)
+	}
+}

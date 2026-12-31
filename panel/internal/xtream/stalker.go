@@ -1017,7 +1017,8 @@ func (h *Handler) stalkerSeasonEntries(r *http.Request, s *stalkerSession, m sta
 		e := h.stalkerMovieEntry(r, s, m, adultCat)
 		e["id"], e["name"], e["o_name"] = strconv.FormatInt(stalkerSeasonID(m.series.ID, n), 10), name, name
 		e["is_series"], e["is_season"], e["season_number"], e["series"] = 0, 1, n, nums[n]
-		e["cmd"], e["rtsp_url"], e["use_http_tmp_link"], e["has_files"] = "", "", 0, 1
+		// an app may play an episode by its season: create_link with this command and series=<episode>
+		e["cmd"], e["rtsp_url"], e["use_http_tmp_link"], e["has_files"] = fmt.Sprintf("auto /media/%d.mpg", stalkerSeasonID(m.series.ID, n)), "", 0, 1
 		e["movie_id"], e["time"] = strconv.FormatInt(m.id, 10), ""
 		out = append(out, e)
 	}
@@ -1199,6 +1200,22 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 				eps := h.stalkerEpisodes(r, m.series)
 				for _, e := range eps {
 					if season == 0 || e.Season == season {
+						stalkerJSON(w, h.stalkerEpisodeLinkFor(r, s, episodeOffset+e.ID, stalkerEpisodeExt(e)))
+						return
+					}
+				}
+			}
+			stalkerJSON(w, stalkerLink(id, cmd))
+			return
+		}
+		if itemID, season, ok := stalkerSeasonOf(id); ok { // a season (&series=<episode>): that episode, else its first
+			episode, _ := strconv.Atoi(r.Form.Get("series"))
+			for _, m := range movies {
+				if m.series == nil || m.series.ID != itemID {
+					continue
+				}
+				for _, e := range h.stalkerEpisodes(r, m.series) {
+					if e.Season == season && (episode == 0 || e.Episode == episode) {
 						stalkerJSON(w, h.stalkerEpisodeLinkFor(r, s, episodeOffset+e.ID, stalkerEpisodeExt(e)))
 						return
 					}
