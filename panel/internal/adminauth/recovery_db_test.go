@@ -187,3 +187,52 @@ func TestResetLinks(t *testing.T) {
 		t.Error("a link sent to the former address stays valid")
 	}
 }
+
+// TestPasswordCheckLimit: asking for the own password again counts the wrong
+// ones only, and says that there were too many.
+func TestPasswordCheckLimit(t *testing.T) {
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	c, err := cache.New(ctx, cache.Options{Addr: miniredis.RunT(t).Addr(), UserTTL: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := i18n.Load("en")
+	s := &Service{st: store.New(pool), c: c, b: b, log: i18n.NewLogger(b, "en", slog.New(slog.NewTextHandler(io.Discard, nil)))}
+	pw, _ := bcrypt.GenerateFromPassword([]byte("right-password"), bcrypt.MinCost)
+	name := "pc" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	a, err := s.st.CreateAdmin(ctx, store.NewAdmin{Username: name, Email: name + "@example.com", PasswordHash: string(pw), Role: "admin", Lang: "en"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(pw string) (int, string) {
+		r := httptest.NewRequest("POST", "/api/auth/totp/disable", strings.NewReader(`{"password":"`+pw+`"}`))
+		w := httptest.NewRecorder()
+		s.totpDisable(w, r.WithContext(WithPrincipal(ctx, &Principal{Admin: a, Role: "admin"})))
+		return w.Code, w.Body.String()
+	}
+	for i := range 15 {
+		if code, body := ask("right-password"); code != http.StatusNoContent {
+			t.Fatalf("the right password, time %d: %d %s", i+1, code, body)
+		}
+	}
+	for range 11 {
+		if code, _ := ask("wrong"); code != http.StatusBadRequest {
+			t.Fatalf("a wrong password: %d", code)
+		}
+	}
+	if code, body := ask("right-password"); code != http.StatusTooManyRequests || !strings.Contains(body, b.T("en", "error.too_many_attempts")) {
+		t.Errorf("after too many wrong ones: %d %s", code, body)
+	}
+}

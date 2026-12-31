@@ -95,8 +95,11 @@ func (s *Service) registerPasskeys(mux *http.ServeMux) {
 		var in struct {
 			Password string `json:"password"`
 		}
-		if !decode(w, r, &in) || !s.checkPassword(r, p.Admin, in.Password) {
-			s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+		if !decode(w, r, &in) {
+			s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
+			return
+		}
+		if !s.checkPassword(w, r, p.Admin, in.Password) {
 			return
 		}
 		u, err := s.passkeyUser(r, p.Admin)
@@ -187,8 +190,11 @@ func (s *Service) registerPasskeys(mux *http.ServeMux) {
 		var in struct {
 			Password string `json:"password"`
 		}
-		if !decode(w, r, &in) || !s.checkPassword(r, p.Admin, in.Password) {
-			s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+		if !decode(w, r, &in) {
+			s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
+			return
+		}
+		if !s.checkPassword(w, r, p.Admin, in.Password) {
 			return
 		}
 		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)

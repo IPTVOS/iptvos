@@ -634,8 +634,7 @@ func (s *Service) updateMe(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if (in.Email != nil && !strings.EqualFold(strings.TrimSpace(*in.Email), p.Admin.Email)) || in.Username != nil {
-		if !s.checkPassword(r, p.Admin, in.Current) {
-			s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+		if !s.checkPassword(w, r, p.Admin, in.Current) {
 			return
 		}
 	}
@@ -709,11 +708,21 @@ func (s *Service) updateMe(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"admin": ownView(a)})
 }
 
-func (s *Service) checkPassword(r *http.Request, a *store.Admin, pw string) bool {
-	if s.limited(r.Context(), "pwcheck:"+strconv.FormatInt(a.ID, 10), 10, 15*time.Minute) {
+// checkPassword asks for the account's password again before a change and
+// answers the request when it is not right. More than ten wrong ones in 15
+// minutes stop it, whatever comes next; right ones do not count.
+func (s *Service) checkPassword(w http.ResponseWriter, r *http.Request, a *store.Admin, pw string) bool {
+	key := "pwcheck:" + strconv.FormatInt(a.ID, 10)
+	if s.failedTooOften(r.Context(), key, 10) {
+		s.fail(w, r, http.StatusTooManyRequests, "error.too_many_attempts")
 		return false
 	}
-	return bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(pw)) == nil
+	if bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(pw)) != nil {
+		_ = s.limited(r.Context(), key, 10, 15*time.Minute) // counts it
+		s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+		return false
+	}
+	return true
 }
 
 func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
@@ -726,8 +735,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
 		return
 	}
-	if !s.checkPassword(r, p.Admin, in.Current) {
-		s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+	if !s.checkPassword(w, r, p.Admin, in.Current) {
 		return
 	}
 	if k := validPassword(in.New, p.Admin.Username, p.Admin.Email); k != "" {
@@ -810,8 +818,11 @@ func (s *Service) totpDisable(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Password string `json:"password"`
 	}
-	if !decode(w, r, &in) || !s.checkPassword(r, p.Admin, in.Password) {
-		s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+	if !decode(w, r, &in) {
+		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
+		return
+	}
+	if !s.checkPassword(w, r, p.Admin, in.Password) {
 		return
 	}
 	var keep []string // the recovery codes stay while a passkey is there
@@ -831,8 +842,11 @@ func (s *Service) recoveryCodes(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Password string `json:"password"`
 	}
-	if !decode(w, r, &in) || !s.checkPassword(r, p.Admin, in.Password) {
-		s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
+	if !decode(w, r, &in) {
+		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
+		return
+	}
+	if !s.checkPassword(w, r, p.Admin, in.Password) {
 		return
 	}
 	if !s.secondFactor(r, p.Admin) {
