@@ -231,6 +231,15 @@ func (h *Handler) getItem(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	if !canSeeSources(r) { // the links carry provider logins; by_hand still says that one was edited
+		for i := range files {
+			f := &files[i]
+			if !strings.HasPrefix(f.SourceURL, "engine://") {
+				f.SourceURL = ""
+			}
+			f.PlaylistURL, f.Referer = "", ""
+		}
+	}
 	eps, err := h.st.ItemEpisodes(r.Context(), id)
 	if err != nil {
 		h.fail(w, r, err)

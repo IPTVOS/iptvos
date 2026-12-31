@@ -117,6 +117,7 @@ function SourceRow({ f, last, onPlay, onEdit, onPlaylistLink, onRemove }: { f: V
   const names = useTitleServerNames();
   const own = isOwn(f);
   const res = resLabel(f.resolution);
+  const where = own ? f.rel_path : f.source_url; // no link for a role that sees no sources
   return (
     <div className="min-w-0 rounded-md bg-surface-2 px-3 py-2 text-[13px]">
       <div className="flex items-center gap-2">
@@ -138,7 +139,7 @@ function SourceRow({ f, last, onPlay, onEdit, onPlaylistLink, onRemove }: { f: V
           ...(last ? [] : ['separator' as const, { label: t('admin.tt_remove_link'), icon: <Trash2 />, danger: true, onSelect: onRemove }]),
         ]} />}
       </div>
-      <code className="mt-1 block truncate text-xs text-text-2 select-all" title={own ? f.rel_path : f.source_url}>{own ? f.rel_path : f.source_url}</code>
+      {where && <code className="mt-1 block truncate text-xs text-text-2 select-all" title={where}>{where}</code>}
       <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
         <span>{t('admin.tt_plays_from')}: {own ? f.node_name || '–' : names(f.server_ids).join(', ')}</span>
         {f.provider && <span>{t('admin.t_src_provider')}: {f.provider}</span>}
