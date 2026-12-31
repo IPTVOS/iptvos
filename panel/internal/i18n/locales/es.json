@@ -973,7 +973,7 @@
   "error.playlist_disabled": "Las descargas M3U están desactivadas. Use el acceso Xtream Codes en su app.",
   "error.playlist_limit": "Demasiadas descargas de listas. Inténtelo más tarde.",
   "error.provider_busy": "Todas las conexiones de este proveedor están en uso ({channels}). Inténtelo de nuevo cuando se detenga un canal.",
-  "error.provider_connections_full": "Todas las conexiones de este proveedor están en uso. Inténtalo más tarde.",
+  "error.provider_connections_full": "Todas las conexiones de este proveedor están en uso. Inténtelo de nuevo más tarde.",
   "error.provider_fetch": "No se pudo cargar la lista del proveedor: {detail}",
   "error.rate_limited": "Demasiadas solicitudes. Vaya más despacio.",
   "error.panel_unreachable": "No se puede acceder al panel en este momento. Inténtelo de nuevo en unos minutos.",
