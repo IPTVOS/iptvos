@@ -2012,7 +2012,9 @@ cmd_jobs() {
           fi
           if [ -n "$ver" ]; then valid_version "$ver" || die "invalid version: $ver"; args+=(--version "$ver"); fi
           case "$ed" in "") ;; open|modules) args+=("--$ed") ;; *) die "invalid edition: $ed" ;; esac
-          FROM_PANEL=1 cmd_update "${args[@]}" ;;
+          # a process of its own: within this pipeline's || bash goes on after a
+          # failed command (set -e does not count here)
+          FROM_PANEL=1 bash "$0" update "${args[@]}" ;;
         *) die "unknown job: $kind" ;;
       esac
     ) </dev/null 2>&1 | as_svc sh -c 'umask 022; cat > "$1"' sh "$JOBS/$id.log" || st=$?
