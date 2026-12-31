@@ -91,7 +91,8 @@ Offene BTCPay-Bestellungen prüft das Panel nicht mehr selbst. Sie tragen **BTCP
 2. **Zahlungsdaten für den Käufer**: z. B. IBAN und Empfänger. Der Käufer sieht
    sie zusammen mit dem Verwendungszweck seiner Bestellung.
 3. Neue manuelle Bestellungen meldet das Panel über die Benachrichtigungen. Du
-   bestätigst sie, sobald das Geld da ist (Abschnitt 8).
+   bestätigst sie, sobald das Geld da ist (Abschnitt 8). Eine unbezahlte
+   Bestellung schließt sich nach 7 Tagen.
 
 Unter **Was bezahlt werden kann** schaltest du ein, wofür gezahlt wird:
 
@@ -242,6 +243,15 @@ Zeiträumen. Der gekaufte Zeitraum bestimmt den Ablauf der Line: 12 Monate =
 zwölf Kalendermonate ab der Zahlung (eine Verlängerung: ab dem bisherigen
 Ablauf). Der Preis zusätzlicher Verbindungen und im Shop eines Resellers die
 Credits werden genauso auf den Zeitraum umgerechnet.
+
+**Verlängern mit einem größeren Paket:** Der Kunde zahlt den Zeitraum und dazu die
+Differenz der beiden Pakete für die Zeit, die die Line noch hat. Die Verlängerung
+zeigt beide Beträge und die Summe, bevor er zahlt. Ein kleineres Paket gilt, sobald
+die Zahlung da ist, und es wird nichts erstattet. Bei Restream-Paketen ist es
+genauso. Ein Paket ohne Preis im Shop zählt nach seinen Verbindungen: Nur ein Paket
+mit mehr Verbindungen kostet dann eine Differenz. Im Shop eines Resellers zahlt der
+Reseller die Differenz in Credits trotzdem ganz. Ausgeschaltete Lines und Lines,
+die nie ablaufen, bekommen keine Verlängerung angeboten.
 
 Für „Kanalstern“: Öffne **Zeiträume** bei „Deutschland · 1 Monat“, hake 3 und
 12 Monate an und gib 12 Monaten den Preis `89.00`.
@@ -499,21 +509,22 @@ Zahlungsart.
 
 | Status | Bedeutung |
 |---|---|
-| **Wartet auf Zahlung** | Noch nicht bezahlt. Manuelle Bestellungen bleiben so, bis du sie bestätigst oder stornierst. |
+| **Wartet auf Zahlung** | Noch nicht bezahlt. Manuelle Bestellungen bleiben so, bis du sie bestätigst oder stornierst, der Kunde sie storniert oder 7 Tage vorbei sind. |
 | **Bezahlt – wartet auf Bestätigung** | 11Pay hat die Zahlung gesehen, sie ist aber noch nicht bestätigt. |
 | **Bezahlt** | Ausgeliefert. |
 | **Nur {v} bezahlt – nicht geliefert** | Zu wenig bezahlt. Nichts wurde ausgeliefert. |
 | **{v} bezahlt – mehr als bestellt** | Ausgeliefert wie bestellt; das Panel meldet die Überzahlung. |
 | **Abgelaufen** | Die 11Pay-Rechnung ist abgelaufen. |
 | **Fehlgeschlagen** | Die Auslieferung ging schief; der Grund steht unter der Beschreibung. |
-| **Ungültig** | Storniert. |
+| **Geschlossen** | Eine manuelle Bestellung, die storniert oder nicht innerhalb von 7 Tagen bezahlt wurde. |
+| **Ungültig** | Eine Online-Zahlung, die ohne gültige Zahlung endete. |
 
 Das Panel liefert eine bezahlte Bestellung selbst aus:
 
 - **Neue Line**: Das Panel legt die Line mit zufälligem Benutzernamen und
   Passwort an, hängt sie an das Kundenkonto und schickt die Zugangsdaten per
   E-Mail.
-- **Verlängerung**: Die Laufzeit kommt zur Line dazu.
+- **Verlängerung**: Die Laufzeit kommt zur Line dazu, mit dem gewählten Paket.
 - **Credits**: Die Credits kommen auf das Konto des Resellers.
 
 ### Beispiel: eine Überweisung bestätigen
@@ -525,8 +536,32 @@ Das Panel liefert eine bezahlte Bestellung selbst aus:
 4. Bestätigen. „Zahlung bestätigt – Bestellung ausgeliefert“.
 
 Ist kein Geld gekommen, schließt **Bestellung stornieren** die Bestellung ohne
-Auslieferung; sie steht dann auf **Ungültig**. Bei 11Pay-Bestellungen gibt es
+Auslieferung; sie steht dann auf **Geschlossen**. Auch der Kunde kann eine eigene
+unbezahlte manuelle Bestellung im Kundenbereich stornieren, und nach 7 Tagen
+schließt sie das Panel. Ein dafür benutzter Gutschein und Prämienguthaben werden
+wieder frei. Kommt das Geld später doch, wähle bei der geschlossenen Bestellung
+**Zahlung erhalten**: Sie wird wie sonst ausgeliefert. Bei 11Pay-Bestellungen gibt es
 **Rechnung öffnen** und **Zahlung jetzt prüfen**.
+
+### Eine bezahlte Bestellung ist fehlgeschlagen
+
+Konnte eine bezahlte Bestellung nicht ausgeliefert werden (etwa weil ihr Paket
+gelöscht wurde), steht sie mit dem Grund auf **Fehlgeschlagen**. Behebe den Grund
+und wähle im Menü der Zeile **Jetzt liefern**. Eine Bestellung wird nur einmal
+ausgeliefert, egal wie oft du klickst. Bei 11Pay-Bestellungen prüft das Panel
+vorher noch einmal die Zahlung. Wurde die Line einer Verlängerung gelöscht, gibt es
+nichts mehr zu liefern: Gib das Geld von Hand zurück und schließe eine manuelle
+Bestellung mit **Bestellung stornieren**.
+
+Eine gelbe Zeile unter einer ausgelieferten Bestellung sagt dir, was du dir ansehen
+solltest, etwa dass die Line ausgeschaltet ist oder der Kunde ein Paket für die
+erste Bestellung schon genutzt hatte, oder dass er zu viel bezahlt hat: Waren zwei
+Verlängerungen mit einem größeren Paket offen und werden beide bezahlt, nennt die
+zweite die doppelt bezahlte Differenz. Einem Reseller werden die Credits für die
+Differenz nur einmal abgebucht. Das Panel liefert solche Bestellungen aus,
+weil der Kunde bezahlt hat, und meldet sie über die Benachrichtigungen.
+
+**Ältere Bestellungen** am Ende der Liste lädt die nächsten 100.
 
 Eine Erstattung kennt das Panel nicht. Geld gibst du von Hand
 zurück; die Line deaktivierst oder löschst du selbst.
@@ -536,7 +571,9 @@ zurück; die Line deaktivierst oder löschst du selbst.
 Der Tab **Credit-Journal** zeigt jede Credit-Buchung des Panels mit
 **Ausgegebene Credits**, **Für Lines verbraucht**, **Erstattet** und **Aktuell auf
 Konten**. „Jede Buchung ist per Hash verkettet und kann nicht geändert oder
-gelöscht werden.“ Das Panel prüft das Journal täglich; **Jetzt prüfen** startet
+gelöscht werden.“ Das für
+Credits erhaltene Geld wird je Währung zusammengezählt. Das Panel prüft das
+Journal täglich; **Jetzt prüfen** startet
 die Prüfung sofort. Fehler behebst du mit einer Korrektur beim Reseller (Kapitel
 [Reseller & Credits](./reseller-und-credits.md)).
 

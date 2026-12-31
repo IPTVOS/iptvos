@@ -174,10 +174,10 @@ func (h *Handler) getCustomer(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	bouquets, _ := h.st.UserBouquets(r.Context())
 	views := make([]lineView, len(lines))
 	for i := range lines {
-		views[i] = h.view(r, &lines[i], bouquets)
+		ids, _ := h.st.LineBouquetIDs(r.Context(), lines[i].ID)
+		views[i] = h.view(&lines[i], ids, h.auth.ActiveConnections(r.Context(), lines[i].ID))
 	}
 	orders, err := h.st.ListOrders(r.Context(), store.OrderFilter{CustomerID: &c.ID, Limit: 100})
 	if err != nil {

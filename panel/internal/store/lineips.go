@@ -17,14 +17,11 @@ type LineIP struct {
 
 // TouchLineIP records that a line was used from ip.
 func (s *Store) TouchLineIP(ctx context.Context, userID int64, ip, country, ua string) error {
-	if len(ua) > 300 {
-		ua = ua[:300]
-	}
 	_, err := s.pool.Exec(ctx, `INSERT INTO line_ips (user_id, ip, country, user_agent) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (user_id, ip) DO UPDATE SET last_seen = now(), hits = line_ips.hits + 1,
 			country = CASE WHEN EXCLUDED.country <> '' THEN EXCLUDED.country ELSE line_ips.country END,
 			user_agent = CASE WHEN EXCLUDED.user_agent <> '' THEN EXCLUDED.user_agent ELSE line_ips.user_agent END`,
-		userID, ip, country, ua)
+		userID, ip, country, CutUTF8(ua, 300))
 	return mapErr(err)
 }
 

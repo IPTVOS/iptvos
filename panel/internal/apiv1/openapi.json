@@ -537,7 +537,7 @@
       "post": {
         "operationId": "renewLine",
         "summary": "Renew a line",
-        "description": "Adds the package's days to the expiry (counted from now when it passed) and charges the account's price of the package, in one transaction: 409 `insufficient_credits` changes nothing. Without `package_id` the line's own package. Send the Idempotency-Key: a retried renew must not charge twice. Resellers cannot renew with a trial package; a trial line is converted by renewing it with a paid package. A package the reseller may not sell: 403 `package_not_allowed`.",
+        "description": "Adds the package's days to the expiry (counted from now when it passed) and charges the account's price of the package, in one transaction: 409 `insufficient_credits` changes nothing. A bigger package applies at once, so a line that still has time left also pays the package difference for that time, worked out like `change-package`; `charged` is the whole price. A smaller package applies at once too and refunds nothing. A line without an expiry is not renewed: 409 `line_never_expires`. Without `package_id` the line's own package. Send the Idempotency-Key: a retried renew must not charge twice. Resellers cannot renew with a trial package; a trial line is converted by renewing it with a paid package. A package the reseller may not sell: 403 `package_not_allowed`.",
         "x-scope": "lines:write",
         "parameters": [
           {
@@ -565,11 +565,11 @@
         },
         "responses": {
           "200": {
-            "description": "The renewed line.",
+            "description": "The renewed line and the credits charged.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Line"
+                  "$ref": "#/components/schemas/RenewedLine"
                 }
               }
             }
@@ -596,6 +596,7 @@
           "insufficient_credits",
           "package_disabled",
           "line_banned",
+          "line_never_expires",
           "plan_overdue",
           "package_not_allowed"
         ]
@@ -1812,6 +1813,7 @@
           "insufficient_credits",
           "package_disabled",
           "line_banned",
+          "line_never_expires",
           "username_taken",
           "mac_taken",
           "external_ref_taken",
@@ -2128,6 +2130,25 @@
             "description": "The last change of status, expiry, package, connections, password, username, notes, external_ref or MAG boxes (not of connection counts)."
           }
         }
+      },
+      "RenewedLine": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Line"
+          },
+          {
+            "type": "object",
+            "required": [
+              "charged"
+            ],
+            "properties": {
+              "charged": {
+                "type": "number",
+                "description": "Credits charged: the package and, for a bigger one, the difference for the time the line had left (0: a free account). One decimal place (2.5)."
+              }
+            }
+          }
+        ]
       },
       "PackageChange": {
         "type": "object",
@@ -2956,7 +2977,7 @@
         }
       },
       "Conflict": {
-        "description": "`insufficient_credits`, `account_exists`, `username_taken`, `external_ref_taken`, `mac_taken`, `package_disabled`, `line_banned`, `plan_line_limit`, `trial_limit`, `idempotency_in_progress` (with Retry-After) …",
+        "description": "`insufficient_credits`, `account_exists`, `username_taken`, `external_ref_taken`, `mac_taken`, `package_disabled`, `line_banned`, `line_never_expires`, `plan_line_limit`, `trial_limit`, `idempotency_in_progress` (with Retry-After) …",
         "content": {
           "application/json": {
             "schema": {

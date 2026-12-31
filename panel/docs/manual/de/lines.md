@@ -71,7 +71,8 @@ Paket „Deutschland · 1 Monat“ mit 2 Verbindungen.
    **Generieren** einen neuen holen. Erlaubt sind Buchstaben, Ziffern und
    `_ . @ -`, höchstens 64 Zeichen.
 3. **Passwort**: Das Panel erzeugt ein zufälliges Passwort mit 10 Zeichen.
-   Erlaubt sind 4–72 Zeichen, aber keine Leerzeichen und keines von `/ ? # &`.
+   Erlaubt sind 4–72 Zeichen (Buchstaben wie `ü` zählen doppelt), aber keine
+   Leerzeichen und keines von `/ ? # &`.
 4. **Notizen**: z. B. `Muster-Kunde, Telefon 0123 456789`. Nur im Panel sichtbar.
 
 ### Schritt 2 – Paket wählen
@@ -89,7 +90,8 @@ Im Bereich **Abonnement**:
 - **Status**: **Aktiv**.
 - **Sprache**: die Sprache der Line.
 - **Ablaufdatum**: Die Line läuft am Ende dieses Tages ab (23:59:59).
-  Leer = läuft nie ab.
+  Leer = läuft nie ab. Eine bestehende Line behält ihre genaue Uhrzeit, bis du
+  das Datum änderst; das Formular zeigt sie unter dem Feld.
 - **Max. Verbindungen**: `2`. 0 = unbegrenzt.
 - **Testkonto**: aus.
 - **Besitzer**: **Inhaber (Panel)**, ein Reseller oder ein Kundenkonto. Gehört
@@ -200,11 +202,14 @@ Einrichtung und Fehlersuche: Abschnitt „Emulatoren und ältere Boxen“ im Kap
      bisherige Paket der Line.
    - **Eigene Tage** (nur Team und Reseller mit Unlimited-Plan): 1–3660 Tage.
 3. Prüfen: **Aktueller Ablauf** und **Neuer Ablauf**. Reseller sehen zusätzlich
-   die **Kosten** in Credits und das **Guthaben danach**.
+   die **Kosten** in Credits und das **Guthaben danach**, bei einem größeren
+   Paket auch die **Differenz für die Restzeit**.
 4. Bestätigen: „Verlängert bis {Datum}.“
 
 Die Laufzeit kommt zum aktuellen Ablaufdatum dazu, bei einer schon
-abgelaufenen Line zu heute.
+abgelaufenen Line zu heute. Eine Line, die nie abläuft, lässt sich nicht
+verlängern; verlängerst du mehrere Lines, bleibt sie unverändert und das Ergebnis
+zählt sie.
 
 Verlängern mit einem **Paket** übernimmt außerdem:
 
@@ -214,12 +219,32 @@ Verlängern mit einem **Paket** übernimmt außerdem:
   aus den Bouquets des Pakets),
 - aus einer Testline wird eine normale Line.
 
+**Ein größeres Paket:** Ist das neue Paket pro Tag mehr wert als das bisherige,
+zahlt ein Reseller dessen Preis und dazu die Differenz für die Zeit, die die Line
+noch hat. So sind die zusätzlichen Verbindungen bis zum alten Ablauf nicht
+umsonst. Beispiel: Die Line hat noch 15 Tage „Basic“ (30 Tage, 1 Verbindung,
+1 Credit) und wird mit „Familie“ (30 Tage, 4 Verbindungen, 3 Credits) verlängert.
+Kosten: 3 Credits plus (3 − 1) × 15 / 30 = 1 Credit, also 4 Credits. Keine
+Differenz kosten Testlines, abgelaufene Lines und ein kürzeres Paket, das nicht
+mehr Verbindungen oder Bouquets bringt. **Ein kleineres Paket** gilt sofort, und
+es wird nichts erstattet.
+
 **Eigene Tage** ändert nur das Ablaufdatum.
 
 **Wer zahlt?** Reseller zahlen die Credits des Pakets von ihrem Guthaben. Reicht
 es nicht, heißt es „Nicht genügend Credits.“ Das Team und Reseller mit
 Unlimited-Plan zahlen nichts. Testpakete können Reseller nicht zum Verlängern
 nutzen.
+
+### Das Paket wechseln, ohne zu verlängern
+
+**Aktionen › Paket wechseln…** in der Liste oder **Paket wechseln…** in der Karte
+**Paket** des Formulars. Die Line bekommt sofort die Verbindungen und Bouquets des
+neuen Pakets, ihr Ablauf bleibt. Das Fenster zeigt den Preis, bevor du
+bestätigst: Ein größeres Paket kostet Reseller die Differenz für die Restzeit, ein
+kleineres kostet nichts, und es wird nichts erstattet. Änderungen durch das Team
+sind kostenlos. Testlines haben diese Aktion nicht: Sie wechseln das Paket beim
+Verlängern.
 
 ---
 
@@ -257,6 +282,7 @@ In der Zeile unter **Aktionen**:
 | Aktion | Was sie tut |
 |---|---|
 | **Verlängern** | Abschnitt 6. |
+| **Paket wechseln…** | Ein anderes Paket, ohne zu verlängern (Abschnitt 6). |
 | **IP-Verlauf** | Von wo die Line genutzt wurde (Apps, Playlist, Streams): IP-Adresse, Client, zuletzt gesehen, Zugriffe. Oben die Zusammenfassung der letzten 24 Stunden. |
 | **Als Kunde ansehen** | Öffnet den Kundenbereich so, wie der Kunde ihn sieht. |
 | **Fingerprint** (nur Team) | Blendet für etwa 30 Sekunden einen Text (z. B. den Benutzernamen) in das Bild des Kanals ein, den die Line gerade schaut. Taucht ein Restream auf, zeigt der Text, wer ihn weitergibt. |
@@ -285,7 +311,11 @@ Markiere Lines in der Liste. In der Leiste erscheinen **Aktivieren**,
 Reseller verschieben). Jede Aktion fragt nach und endet mit **Auf {n} anwenden**.
 Beim **Löschen** gehen Credits wie beim einzelnen Löschen innerhalb der
 Erstattungsfrist zurück.
-Verlängern kostet Reseller dabei die Credits des Pakets für jede Line.
+Verlängern kostet Reseller dabei die Credits des Pakets für jede Line, dazu die
+Differenz für Lines, die ein kleineres Paket hatten; der Dialog zeigt vorher die
+Summe. Konnten einige Lines nicht geändert werden, bleiben nur diese ausgewählt:
+Behebe den Grund und starte die Aktion noch einmal, die anderen werden nicht
+doppelt geändert.
 
 Für noch größere Änderungen gibt es **Kunden & Verkauf › Massenbearbeitung**.
 

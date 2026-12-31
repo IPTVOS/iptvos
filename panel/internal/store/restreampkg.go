@@ -150,9 +150,11 @@ func (s *Store) DeleteRestreamPackage(ctx context.Context, id int) error {
 	return s.exec1(ctx, `DELETE FROM restream_packages WHERE id = $1`, id)
 }
 
-// applyRestreamPackageTx gives a restream line its package: connections and channels.
+// applyRestreamPackageTx gives a restream line its package: connections and
+// channels. The line is paid from then on, no trial.
 func applyRestreamPackageTx(ctx context.Context, tx pgx.Tx, userID int64, p *RestreamPackage) error {
-	if _, err := tx.Exec(ctx, `UPDATE users SET restream_package_id = $2, max_connections = $3, updated_at = now() WHERE id = $1`,
+	if _, err := tx.Exec(ctx, `UPDATE users SET restream_package_id = $2, max_connections = $3,
+		trial_converted_at = CASE WHEN is_trial THEN now() ELSE trial_converted_at END, is_trial = false, updated_at = now() WHERE id = $1`,
 		userID, p.ID, p.MaxConnections); err != nil {
 		return mapErr(err)
 	}

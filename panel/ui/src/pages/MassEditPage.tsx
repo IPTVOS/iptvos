@@ -60,7 +60,7 @@ function StreamsTab() {
   const [state, setState] = useState('all');
   const [name, setName] = useState('');
   const [src, setSrc] = useState('');
-  const { setSelected, selection, ids: selectedIds, clear: clearSelection, count } = useSelection();
+  const { setSelected, selection, ids: selectedIds, clear: clearSelection, select, count } = useSelection();
   const catNames = useMemo(() => new Map((cats.data ?? []).map((c) => [c.id, c.name])), [cats.data]);
   // VOD streams split by their category: films (vod categories) and series (series categories)
   const catTypes = useMemo(() => new Map((cats.data ?? []).map((c) => [c.id, c.category_type])), [cats.data]);
@@ -112,7 +112,7 @@ function StreamsTab() {
       </Toolbar>
       <MatchBar n={rows.length} selected={count} onAll={() => setSelected(new Set(rows.map((s) => s.id)))} onNone={clearSelection} />
       <DataTable rows={streams.data ? rows : undefined} columns={columns} rowKey={(s) => s.id} loading={streams.isLoading} selection={selection} />
-      <BulkActions kind="streams" ids={selectedIds} onClear={clearSelection} />
+      <BulkActions kind="streams" ids={selectedIds} onClear={clearSelection} onSelect={select} />
     </Card>
   );
 }
@@ -141,7 +141,7 @@ function LinesTab() {
   const [pkg, setPkg] = useState(0);
   const [days, setDays] = useState('');
   const [q, setQ] = useState('');
-  const { setSelected, selection, ids: selectedIds, clear: clearSelection, count } = useSelection();
+  const { setSelected, selection, ids: selectedIds, clear: clearSelection, select, count } = useSelection();
   const stateOf = (u: User) => (u.status !== 'active' ? u.status : isExpired(u.exp_date) ? 'expired' : 'active');
   const rows = useMemo(() => {
     const until = days ? Date.now() + Number(days) * 86_400_000 : 0;
@@ -188,7 +188,7 @@ function LinesTab() {
       </Toolbar>
       <MatchBar n={rows.length} selected={count} onAll={() => setSelected(new Set(rows.map((u) => u.id)))} onNone={clearSelection} />
       <DataTable rows={lines.data ? rows : undefined} columns={columns} rowKey={(u) => u.id} loading={lines.isLoading} selection={selection} />
-      <BulkActions kind="lines" ids={selectedIds} onClear={clearSelection} />
+      <BulkActions kind="lines" ids={selectedIds} onClear={clearSelection} onSelect={select} />
     </Card>
   );
 }

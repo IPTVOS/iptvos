@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 func TestCatalog(t *testing.T) {
@@ -211,14 +213,14 @@ func TestLinesAndPackages(t *testing.T) {
 	if len(ls) != 3 || ls[1].Kind != "mag" || ls[1].MAC != "00:1A:79:00:00:07" || ls[2].Username != "c" {
 		t.Fatalf("%+v", ls)
 	}
-	if _, n := notes(Line{ID: 9, AdminNotes: strings.Repeat("é", 3000)}, true); len([]rune(n)) != 2000 || !strings.HasSuffix(n, "were left out.") {
+	if _, n := notes(Line{ID: 9, AdminNotes: strings.Repeat("é", 3000)}, store.XUILine{RulesDropped: true}); len([]rune(n)) != 2000 || !strings.HasSuffix(n, "were left out.") {
 		t.Fatalf("long admin notes: %d runes", len([]rune(n)))
 	}
 	// the reseller's notes and the contact stay the line's notes; XUI's admin notes go to the admin notes
-	if n, a := notes(Line{ID: 3, AdminNotes: " owes 10 ", ResellerNotes: "shop A", Contact: "via chat"}, false); n != "shop A\nContact: via chat" || a != "owes 10\nImported from XUI (line 3)." {
+	if n, a := notes(Line{ID: 3, AdminNotes: " owes 10 ", ResellerNotes: "shop A", Contact: "via chat"}, store.XUILine{}); n != "shop A\nContact: via chat" || a != "owes 10\nImported from XUI (line 3)." {
 		t.Fatalf("notes %q / %q", n, a)
 	}
-	if n, _ := notes(Line{ID: 4, ResellerNotes: strings.Repeat("ü", 2500)}, false); len([]rune(n)) != 2000 || !utf8.ValidString(n) {
+	if n, _ := notes(Line{ID: 4, ResellerNotes: strings.Repeat("ü", 2500)}, store.XUILine{}); len([]rune(n)) != 2000 || !utf8.ValidString(n) {
 		t.Fatalf("long notes: %d runes", len([]rune(n)))
 	}
 	if ls[0].Kind != "restream" || ls[0].MAC != "" { // a restream line with a box stays a restream line
@@ -339,5 +341,55 @@ func TestDNSURL(t *testing.T) {
 		if got := dnsURL(in); got != want {
 			t.Errorf("dnsURL(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestLinesNamedInReport: what a line loses in the move – further MAG boxes,
+// settings the panel does not have – is named line by line, in the analysis
+// and for the report.
+func TestLinesNamedInReport(t *testing.T) {
+	p := &Panel{
+		Bouquets: []Bouquet{{ID: 1, Name: "Main"}},
+		Lines: []Line{
+			{ID: 1, Username: "two-boxes", Password: "secret", Bouquets: []int{1}, MAG: true, AdminEnabled: true, Enabled: true},
+			{ID: 2, Username: "forced", Password: "secret", Bouquets: []int{1}, ForcedCountry: "DE", ForceServerID: 3, AllowedOutputs: []int{1}, AdminEnabled: true, Enabled: true},
+			{ID: 3, Username: "plain", Password: "secret", Bouquets: []int{1}, AllowedOutputs: []int{1, 2}, AdminEnabled: true, Enabled: true},
+			{ID: 4, Username: "relay", Password: "secret", Bouquets: []int{1}, Restreamer: true, AdminEnabled: true, Enabled: true},
+		},
+		MagDevices: []MagDevice{{LineID: 1, MAC: "00:1A:79:00:00:01"}, {LineID: 1, MAC: "00:1A:79:00:00:02"}, {LineID: 4, MAC: "00:1A:79:00:00:04"}},
+	}
+	a := Analyze(p, time.Now().Unix())
+	note := func(sec, code string) *Note {
+		for _, s := range a.Sections {
+			for i := range s.Notes {
+				if s.Key == sec && s.Notes[i].Code == code {
+					return &s.Notes[i]
+				}
+			}
+		}
+		return &Note{}
+	}
+	for _, c := range []struct{ sec, code, names string }{
+		{SecDevices, "devices.extra_box", "two-boxes (00:1A:79:00:00:02)"},
+		{SecDevices, "devices.restream", "relay"},
+		{SecLines, "lines.unsupported_settings", "forced"},
+		{SecLines, "lines.allowed_outputs", "forced"},
+	} {
+		if n := note(c.sec, c.code); n.Count != 1 || strings.Join(n.Names, " ") != c.names {
+			t.Errorf("%s: %d, %v; want %s", c.code, n.Count, n.Names, c.names)
+		}
+	}
+	if n := note(SecDevices, "devices.mag"); n.Count != 1 {
+		t.Errorf("%d boxes move, want 1", n.Count)
+	}
+	ls := lines(p, nil)
+	if strings.Join(ls[0].ExtraBoxes, " ") != "00:1A:79:00:00:02" || !strings.Contains(ls[0].AdminNotes, "Further MAG boxes not taken over: 00:1A:79:00:00:02.") {
+		t.Errorf("boxes: %+v", ls[0])
+	}
+	if got := strings.Join(ls[1].SettingsDropped, ", "); got != "forced country DE, forced server 3, outputs only ts" || !strings.Contains(ls[1].AdminNotes, got) {
+		t.Errorf("settings: %q, notes %q", got, ls[1].AdminNotes)
+	}
+	if len(ls[2].SettingsDropped) != 0 || len(ls[2].ExtraBoxes) != 0 || len(ls[3].ExtraBoxes) != 0 {
+		t.Errorf("nothing left out, but: %+v %+v", ls[2], ls[3])
 	}
 }

@@ -23,6 +23,7 @@ const (
 	CodeInsufficientCredits   = "insufficient_credits"
 	CodePackageDisabled       = "package_disabled"
 	CodeLineBanned            = "line_banned"
+	CodeLineNeverExpires      = "line_never_expires" // a line without an end date is not renewed (409)
 	CodeUsernameTaken         = "username_taken"
 	CodeMACTaken              = "mac_taken"
 	CodeExternalRefTaken      = "external_ref_taken"
@@ -67,6 +68,7 @@ var v1Codes = map[string]string{
 	"error.insufficient_credits":      CodeInsufficientCredits,
 	"error.package_disabled":          CodePackageDisabled,
 	"error.line_banned":               CodeLineBanned,
+	"error.line_never_expires":        CodeLineNeverExpires,
 	"error.username_taken":            CodeUsernameTaken,
 	"error.stb_mac_taken":             CodeMACTaken,
 	"error.external_ref_taken":        CodeExternalRefTaken,

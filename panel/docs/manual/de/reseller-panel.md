@@ -159,8 +159,12 @@ Anbieters (Abschnitt 9). Alles Weitere zu Lines steht im Kapitel
 
 ### Schritt 3 – Verlängern, Testlines, Löschen
 
-- **Verlängern**: wähle ein Paket. Es kostet wieder deinen Preis.
+- **Verlängern**: wähle ein Paket. Es kostet wieder deinen Preis; ein größeres
+  Paket als das der Line kostet zusätzlich die Differenz für die Restzeit. Die
+  Summe siehst du, bevor du bestätigst.
   Testpakete gehen zum Verlängern nicht.
+- **Paket wechseln…**: ein anderes Paket, ohne zu verlängern. Ein größeres kostet
+  die Differenz für die Restzeit, ein kleineres ist kostenlos, ohne Erstattung.
 - **Testline**: eine Line aus einem Testpaket. Die Karte zeigt **Testlines
   heute** und **Laufende Testlines** mit deinen Grenzen. Wie viele du darfst,
   kommt aus deinen Berechtigungen (**Testlines pro Tag**, **Höchstens laufende

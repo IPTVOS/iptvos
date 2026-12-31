@@ -351,6 +351,7 @@ func (h *Handler) stbLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.bad_request")
 		return
 	}
+	serial, model, devID = store.CutUTF8(serial, 64), store.CutUTF8(model, 64), store.CutUTF8(devID, 128)
 	if mac == "" {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.stb_mac")
 		return

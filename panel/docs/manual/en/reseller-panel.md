@@ -155,8 +155,11 @@ login, QR code). The links start with your DNS or the one of your provider
 
 ### Step 3 – Extend, test lines, delete
 
-- **Extend**: pick a package. It costs your price again. Trial packages cannot
-  be used to extend.
+- **Extend**: pick a package. It costs your price again; a bigger package than
+  the line has also costs the difference for the time left. You see the total
+  before you confirm. Trial packages cannot be used to extend.
+- **Change package…**: another package without extending. A bigger one costs the
+  difference for the time left, a smaller one is free and gives nothing back.
 - **Test line**: a line from a trial package. The card shows **Test lines
   today** and **Running test lines** with your limits. How many you may create
   comes from your permissions (**Test lines per day**, **Running test lines at

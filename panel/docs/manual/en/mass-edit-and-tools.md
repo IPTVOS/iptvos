@@ -66,7 +66,13 @@ The **Streams**, **Lines** and **Resellers** tabs work the same way:
 The panel reports the result as "{n} done" or "{ok} done, {failed} failed".
 Entries that could not be changed are listed with their reason under "{n}
 could not be changed". Every entry goes through the same checks as a single
-change, including permissions and credits.
+change, including permissions and credits. Only the entries that were certainly not
+changed stay selected for another try. When extending, lines that never expire stay
+unchanged; the result counts them. If a change broke off, so that the panel cannot
+tell whether it was made, the result lists it apart ("Not clear for {n} lines.") and
+does not keep it selected: check these before you do it again. If no answer arrives
+at all because the connection dropped, **No answer from the panel** opens: the whole
+selection is unclear and is cleared.
 
 ---
 
@@ -249,7 +255,9 @@ itself. If the link belongs to a deleted line, the panel reports "Not found."
 
 Up to 1,000 entries the panel handles at once. From 1,001 a **job** starts
 with the **Mass edit** window and "{done} of {total}". You can close it with
-**Close (keeps running)**; when you come back, the page shows the job again.
+**Close (keeps running)**; when you come back, the page shows the job again. If
+the window is open when the job ends, only the entries still to be done stay
+selected; if you close it earlier, the selection is cleared.
 
 - A job holds up to 200,000 entries.
 - At most 4 jobs run at the same time in the whole panel.

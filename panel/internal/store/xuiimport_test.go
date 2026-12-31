@@ -431,9 +431,9 @@ func TestImportXUILines(t *testing.T) {
 		Lines: []XUILine{
 			{XUIID: 1, Username: "xuitl-one", Password: "pass1", PasswordEnc: "e1", Status: "active", ExpDate: &exp, MaxConnections: 2,
 				Bouquets: []int{2, 1, 2}, PackageXUIID: 1, Kind: "line", AllowedIPs: []string{"192.0.2.1"}, ISPLock: true, ISPASN: 64500,
-				ISPName: "Example ISP", Notes: "shop A", AdminNotes: "Imported", CreatedAt: &created, ResellerLine: true},
+				ISPName: "Example ISP", Notes: "shop A", AdminNotes: "Imported", CreatedAt: &created, ResellerLine: true, SettingsDropped: []string{"forced country DE"}},
 			{XUIID: 2, Username: "xuitl-trial", Password: "pass2", PasswordEnc: "e2", Status: "disabled", Trial: true, Bouquets: []int{1}, PackageXUIID: 1, Kind: "line"},
-			{XUIID: 3, Username: "xuitl-box", Password: "pass3", PasswordEnc: "e3", Status: "active", Bouquets: []int{1}, Kind: "mag", MAC: "00:1A:79:00:00:03", MACModel: "MAG250"},
+			{XUIID: 3, Username: "xuitl-box", Password: "pass3", PasswordEnc: "e3", Status: "active", Bouquets: []int{1}, Kind: "mag", MAC: "00:1A:79:00:00:03", MACModel: "MAG250", ExtraBoxes: []string{"00:1A:79:00:00:33"}},
 			{XUIID: 4, Username: "xuitl-taken", Password: "pass4", PasswordEnc: "e4", Status: "active", Bouquets: []int{1}, Kind: "line"},
 			{XUIID: 5, Username: "xuitl-boxtaken", Password: "pass5", PasswordEnc: "e5", Status: "active", Bouquets: []int{1}, Kind: "mag", MAC: "00:1A:79:00:00:55"},
 			{XUIID: 6, Username: "xuitl-nobouquet", Password: "pass6", PasswordEnc: "e6", Status: "active", Bouquets: []int{77}, Kind: "line"},
@@ -465,6 +465,16 @@ func TestImportXUILines(t *testing.T) {
 	if l["created"] != 4 || l["username_taken"] != 1 || l["mac_taken"] != 1 || l["no_bouquets"] != 1 || l["mag"] != 1 || l["restream"] != 1 ||
 		l["for_operator"] != 1 || p["created"] != 3 || p["merged"] != 0 || p["renamed"] != 1 || p["bouquets_missing"] != 2 || p["disabled_no_bouquets"] != 1 {
 		t.Fatalf("import %v", res.Counts)
+	}
+	// what a line lost in the move is named in the report
+	var lost []string
+	for _, it := range res.Items {
+		if it.What == "settings_dropped" || it.What == "extra_boxes" {
+			lost = append(lost, it.Name+": "+it.Detail)
+		}
+	}
+	if l["settings_dropped"] != 1 || l["extra_boxes"] != 1 || strings.Join(lost, "; ") != "xuitl-one: forced country DE; xuitl-box: 00:1A:79:00:00:33" {
+		t.Fatalf("left out: %v %v", l, lost)
 	}
 	// only the lines created were hashed
 	if hashed.Load() != 4 || count(`SELECT count(*) FROM users WHERE username LIKE 'xuitl-%' AND password LIKE 'hash:pass%'`) != 4 {

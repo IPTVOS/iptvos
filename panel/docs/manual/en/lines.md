@@ -69,7 +69,8 @@ A new customer wants to watch on two devices for one month. You have a package
    `harbor42`). You can overwrite it or get a new one with **Generate**. Letters,
    digits and `_ . @ -` are allowed, at most 64 characters.
 3. **Password**: the panel creates a random password with 10 characters.
-   4–72 characters are allowed, but no spaces and none of `/ ? # &`.
+   4–72 characters are allowed (letters such as `ü` count as two), but no spaces
+   and none of `/ ? # &`.
 4. **Notes**: e.g. `Sample customer, phone 0123 456789`. Only visible in the panel.
 
 ### Step 2 – Choose a package
@@ -87,7 +88,8 @@ In the **Subscription** card:
 - **Status**: **Active**.
 - **Language**: the language of the line.
 - **Expiry date**: the line expires at the end of this day (23:59:59).
-  Empty = never expires.
+  Empty = never expires. An existing line keeps its exact time until you
+  change the date; the form shows it below the field.
 - **Max connections**: `2`. 0 = unlimited.
 - **Trial account**: off.
 - **Owner**: **Owner (panel)**, a reseller or a customer account. If the line
@@ -197,11 +199,13 @@ Setup and troubleshooting: section "Emulators and older boxes" in chapter
    - **Custom days** (team and resellers with an Unlimited plan only):
      1–3660 days.
 3. Check **Current expiry** and **New expiry**. Resellers also see the **Cost**
-   in credits and the balance afterwards.
+   in credits and the balance afterwards, and with a bigger package the
+   **Difference for the time left**.
 4. Confirm: "Extended until {date}."
 
 The duration is added to the current expiry date, or to today if the line has
-already expired.
+already expired. A line that never expires cannot be extended; when you extend
+several lines, it stays unchanged and the result counts it.
 
 Extending with a **package** also applies:
 
@@ -211,11 +215,29 @@ Extending with a **package** also applies:
   package's bouquets),
 - a test line becomes a normal line.
 
+**A bigger package:** if the new package is worth more per day than the current
+one, a reseller pays its price plus the difference for the time the line still
+has, so the extra connections are not free until the old expiry. Example: the
+line has "Basic" (30 days, 1 connection, 1 credit) for another 15 days and is
+extended with "Family" (30 days, 4 connections, 3 credits). Cost: 3 credits
+plus (3 − 1) × 15 / 30 = 1 credit, so 4 credits. No difference is charged for
+test lines, expired lines, and a shorter package that gives no more connections
+or bouquets. **A smaller package** applies at once, and nothing is given back.
+
 **Custom days** only changes the expiry date.
 
 **Who pays?** Resellers pay the package's credits from their balance. If it is
 not enough, you see "Not enough credits." The team and resellers with an
 Unlimited plan pay nothing. Resellers cannot use trial packages to extend.
+
+### Changing the package without extending
+
+**Actions › Change package…** in the list, or **Change package…** in the card
+**Package** of the form. The line gets the connections and bouquets of the new
+package at once; its expiry stays. The window shows the price before you
+confirm: a bigger package costs resellers the difference for the time left, a
+smaller one costs nothing and gives nothing back. Changes by the team are free.
+Test lines have no such action: they change the package when they are extended.
 
 ---
 
@@ -253,6 +275,7 @@ In the row under **Actions**:
 | Action | What it does |
 |---|---|
 | **Extend** | Section 6. |
+| **Change package…** | Another package without extending (section 6). |
 | **IP history** | Where the line was used from (apps, playlist, streams): IP address, client, last seen, hits. At the top a summary of the last 24 hours. |
 | **View as customer** | Opens the customer area the way the customer sees it. |
 | **Fingerprint** (team only) | Shows a text (e.g. the username) for about 30 seconds in the picture of the channel the line is watching. If a restream turns up, the text shows who passes it on. |
@@ -280,7 +303,10 @@ Select lines in the list. The bar shows **Activate**, **Deactivate**, **Extend**
 **Bouquets** and **Owner** (move lines to a reseller). Each action asks first and
 ends with **Apply to {n}**. With **Delete**, credits go back within the refund
 window, as with a single delete. Extending costs resellers the package credits for
-each line.
+each line, plus the difference for lines that had a smaller package; the dialog
+shows the total first. If some lines could not be changed, only those stay
+selected: solve the reason and run the action again, the others are not changed
+twice.
 
 For even bigger changes there is **Customers & sales › Mass Edit**.
 

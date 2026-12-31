@@ -12,8 +12,10 @@ interface Quote { valid: boolean; price_cents: number; discount_cents: number; t
  * Payment method (crypto / manual) and coupon of a renewal or shop order.
  * The coupon is checked on "Apply"; the order uses it only when valid.
  */
-export function PayOptions({ pay11, manual, coupons, scope, packageId, currency, value, onChange }: {
+export function PayOptions({ pay11, manual, coupons, scope, packageId, check, currency, value, onChange }: {
   pay11: boolean; manual: boolean; coupons: boolean; scope: 'renew' | 'shop'; packageId: number; currency: string;
+  /** prices the whole order with a code; without it the package alone */
+  check?: (code: string) => Promise<{ valid: boolean; total_cents: number }>;
   value: PayChoice; onChange: (v: PayChoice) => void;
 }) {
   const { t, lang } = useI18n();
@@ -24,7 +26,7 @@ export function PayOptions({ pay11, manual, coupons, scope, packageId, currency,
   const apply = async () => {
     setBusy(true); setErr('');
     try {
-      const q = await api<Quote>('POST', '/api/account/quote', { code, scope, package_id: packageId });
+      const q = check ? await check(code) : await api<Quote>('POST', '/api/account/quote', { code, scope, package_id: packageId });
       setState(q.valid ? 'ok' : 'bad');
       onChange({ ...value, coupon: q.valid ? code : '', total: q.valid ? q.total_cents : undefined });
     } catch (e) {
@@ -67,6 +69,7 @@ export function ManualPayment({ info, ref8, amount }: { info?: string; ref8: str
     <div className="space-y-2 rounded-md border border-border bg-surface-2 p-3 text-sm">
       <p className="text-text-2">{t('account.manual_how', { amount, ref: ref8 })}</p>
       {info && <pre className="font-mono text-xs whitespace-pre-wrap text-text">{info}</pre>}
+      <p className="text-[13px] text-muted">{t('account.order_manual_days')}</p>
     </div>
   );
 }

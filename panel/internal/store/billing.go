@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
@@ -400,6 +402,19 @@ type Order struct {
 	// CouponOverLimit: set by FulfilOrder when the coupon was already used up
 	// (parallel orders); the paid order is delivered, the use not counted.
 	CouponOverLimit bool `json:"-"`
+	// UpgradeCents: the part of the price that pays a bigger package for the
+	// time the line still had; UpgradeCredits: the part of Credits. PricedAt,
+	// PricedLine: when that was worked out, and for what line (RenewalDue.State;
+	// renewals; unset on orders of before 2.0.4).
+	UpgradeCents   int           `json:"upgrade_cents"`
+	UpgradeCredits credit.Amount `json:"-"`
+	PricedAt       *time.Time    `json:"-"`
+	PricedLine     string        `json:"-"`
+	PricedTerms    PricedTerms   `json:"-"` // the prices it was worked out with
+	CouponPercent  bool          `json:"-"` // the coupon was a percentage
+	// DeliveryNote: what the seller should know about a delivered order, the
+	// Note… codes, comma separated ("" = nothing); too_much:<cents> with an amount.
+	DeliveryNote string `json:"delivery_note"`
 	// For lists:
 	AccountName   string `json:"account_name"`
 	Username      string `json:"username"`
@@ -410,7 +425,7 @@ const orderCols = `o.id, o.ref, o.kind, o.status, o.account_id, o.customer_id, o
 	o.credits, o.days, o.amount_cents, o.currency, o.email, o.line_kind, o.mac, o.ip, o.invoice_id, o.invoice_status, o.checkout_url,
 	o.error, o.created_at, o.paid_at, COALESCE(a.username, ''), COALESCE(u.username, ''), COALESCE(c.email, ''),
 	o.coupon_id, o.discount_cents, o.method, COALESCE(cp.code, ''), o.paid_cents, o.seller_id, o.by_seller, COALESCE(sl.username, ''), o.months, o.restream_package_id, o.extra_connections, o.addon_package_id, o.addon_user_id, o.reward_cents,
-	o.storefront_id, COALESCE(sf.name, ''), o.ab,COALESCE(o.pay11_connection,'')`
+	o.storefront_id, COALESCE(sf.name, ''), o.ab,COALESCE(o.pay11_connection,''), o.upgrade_cents, o.upgrade_credits, o.priced_at, o.priced_line, o.priced_terms, o.coupon_percent, o.delivery_note`
 
 const orderFrom = ` FROM orders o LEFT JOIN admins a ON a.id = o.account_id LEFT JOIN users u ON u.id = o.user_id
 	LEFT JOIN customers c ON c.id = o.customer_id LEFT JOIN coupons cp ON cp.id = o.coupon_id LEFT JOIN admins sl ON sl.id = o.seller_id
@@ -422,7 +437,7 @@ func scanOrder(row interface{ Scan(...any) error }) (*Order, error) {
 		&o.Credits, &o.Days, &o.AmountCents, &o.Currency, &o.Email, &o.LineKind, &o.MAC, &o.IP, &o.InvoiceID, &o.InvoiceStatus, &o.CheckoutURL,
 		&o.Error, &o.CreatedAt, &o.PaidAt, &o.AccountName, &o.Username, &o.CustomerEmail,
 		&o.CouponID, &o.DiscountCents, &o.Method, &o.CouponCode, &o.PaidCents, &o.SellerID, &o.BySeller, &o.SellerName, &o.Months, &o.RestreamPackageID, &o.ExtraConnections, &o.AddonPackageID, &o.AddonUserID, &o.RewardCents,
-		&o.StorefrontID, &o.StorefrontName, &o.AB, &o.Pay11Connection); err != nil {
+		&o.StorefrontID, &o.StorefrontName, &o.AB, &o.Pay11Connection, &o.UpgradeCents, &o.UpgradeCredits, &o.PricedAt, &o.PricedLine, &o.PricedTerms, &o.CouponPercent, &o.DeliveryNote); err != nil {
 		return nil, mapErr(err)
 	}
 	return &o, nil
@@ -451,10 +466,10 @@ func (s *Store) CreateOrder(ctx context.Context, o *Order) (*Order, error) {
 		}
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO orders (ref, kind, account_id, user_id, package_id, pack_id, description,
-		credits, days, amount_cents, currency, email, line_kind, mac, ip, customer_id, coupon_id, discount_cents, method, seller_id, by_seller, months, restream_package_id, extra_connections, addon_package_id, reward_cents, storefront_id, ab, pay11_connection)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20::bigint IS NOT NULL, $21, $22, $23, $24, $25, $26, COALESCE($27::jsonb, '{}'), NULLIF($28, '')) RETURNING id`,
+		credits, days, amount_cents, currency, email, line_kind, mac, ip, customer_id, coupon_id, discount_cents, method, seller_id, by_seller, months, restream_package_id, extra_connections, addon_package_id, reward_cents, storefront_id, ab, pay11_connection, upgrade_cents, upgrade_credits, priced_at, priced_line, priced_terms, coupon_percent)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20::bigint IS NOT NULL, $21, $22, $23, $24, $25, $26, COALESCE($27::jsonb, '{}'), NULLIF($28, ''), $29, $30, $31, $32, $33, $34) RETURNING id`,
 		o.Ref, o.Kind, o.AccountID, o.UserID, o.PackageID, o.PackID, o.Description, o.Credits, o.Days,
-		o.AmountCents, o.Currency, o.Email, o.LineKind, o.MAC, o.IP, o.CustomerID, o.CouponID, o.DiscountCents, o.Method, o.SellerID, o.Months, o.RestreamPackageID, o.ExtraConnections, o.AddonPackageID, o.RewardCents, o.StorefrontID, o.AB, o.Pay11Connection).Scan(&id)
+		o.AmountCents, o.Currency, o.Email, o.LineKind, o.MAC, o.IP, o.CustomerID, o.CouponID, o.DiscountCents, o.Method, o.SellerID, o.Months, o.RestreamPackageID, o.ExtraConnections, o.AddonPackageID, o.RewardCents, o.StorefrontID, o.AB, o.Pay11Connection, o.UpgradeCents, o.UpgradeCredits, o.PricedAt, o.PricedLine, o.PricedTerms, o.CouponPercent).Scan(&id)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -509,7 +524,8 @@ type OrderFilter struct {
 	UserID     *int64
 	CustomerID *int64
 	Status     string
-	Limit      int
+	Limit      int   // default 200, at most 1000
+	BeforeID   int64 // older than this order (the next page)
 }
 
 func (s *Store) ListOrders(ctx context.Context, f OrderFilter) ([]Order, error) {
@@ -522,8 +538,9 @@ func (s *Store) ListOrders(ctx context.Context, f OrderFilter) ([]Order, error) 
 		  AND ($3::bigint IS NULL OR o.user_id = $3)
 		  AND ($4 = '' OR o.status = $4)
 		  AND ($6::bigint IS NULL OR o.customer_id = $6)
+		  AND ($9::bigint = 0 OR o.id < $9)
 		  AND ($8 OR (o.seller_id IS NOT DISTINCT FROM $7 AND o.by_seller = ($7::bigint IS NOT NULL)))
-		ORDER BY o.id DESC LIMIT $5`, f.AccountIDs, f.AccountID, f.UserID, f.Status, f.Limit, f.CustomerID, f.SellerID, f.AllSellers)
+		ORDER BY o.id DESC LIMIT $5`, f.AccountIDs, f.AccountID, f.UserID, f.Status, f.Limit, f.CustomerID, f.SellerID, f.AllSellers, f.BeforeID)
 	if err != nil {
 		return nil, err
 	}
@@ -594,7 +611,21 @@ var ErrAlreadyPaid = errors.New("order already paid")
 // paidCents is the money received when it differs from the order amount
 // (nil = as ordered). It is only noted: the order is delivered as ordered
 // (an overpayment may be just a change of the coin price – the team decides).
-func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCents *int, addon *NewUser) (*Order, *User, error) {
+//
+// in is where the order was sold, to compare what a renewal paid for a bigger
+// package with what is due when the line changed since.
+//
+// A line deleted at the same moment can make Postgres stop one of the two
+// transactions; it is tried again, so a paid order does not stay undelivered.
+func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCents *int, addon *NewUser, in RenewalPricing) (o *Order, u *User, err error) {
+	err = retryDeadlock(func() error {
+		o, u, err = s.fulfilOrder(ctx, id, nu, paidCents, addon, in)
+		return err
+	})
+	return o, u, err
+}
+
+func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCents *int, addon *NewUser, in RenewalPricing) (*Order, *User, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -629,6 +660,7 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 		}
 	}
 	var u *User
+	var notes []string // for the seller: the buyer has paid, so the order is delivered in any case
 	switch o.Kind {
 	case "credits":
 		if o.AccountID == nil {
@@ -658,6 +690,33 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 		if o.UserID == nil {
 			return nil, nil, ErrNotFound
 		}
+		var exp *time.Time
+		var status string
+		if err := tx.QueryRow(ctx, `SELECT exp_date, status FROM users WHERE id = $1 FOR UPDATE`, *o.UserID).Scan(&exp, &status); err != nil {
+			return nil, nil, mapErr(err)
+		}
+		if status != "active" {
+			notes = append(notes, NoteLineOff)
+		}
+		if exp == nil {
+			// Nothing to extend: the line stays as it is, the seller is told and
+			// (a reseller) pays no credits.
+			if _, err := tx.Exec(ctx, `UPDATE orders SET credits = 0, upgrade_credits = 0 WHERE id = $1`, id); err != nil {
+				return nil, nil, err
+			}
+			notes = append([]string{NoteNeverExpires}, notes...)
+			if u, err = scanUser(tx.QueryRow(ctx, `SELECT `+userCols+` FROM users WHERE id = $1`, *o.UserID)); err != nil {
+				return nil, nil, err
+			}
+			break
+		}
+		upgrade, err := settleUpgrade(ctx, tx, o, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		if upgrade.note != "" {
+			notes = append([]string{upgrade.note}, notes...)
+		}
 		var pkg *Package
 		if o.PackageID != nil {
 			if pkg, err = scanPackage(tx.QueryRow(ctx, packageSelect+` WHERE p.id = $1`, *o.PackageID)); err != nil && !errors.Is(err, ErrNotFound) {
@@ -672,12 +731,7 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 		}
 		days := o.Days
 		if o.Months > 0 {
-			// Calendar months from the current expiry (or now).
-			var exp *time.Time
-			if err := tx.QueryRow(ctx, `SELECT exp_date FROM users WHERE id = $1 FOR UPDATE`, *o.UserID).Scan(&exp); err != nil {
-				return nil, nil, mapErr(err)
-			}
-			days = MonthsAsDays(exp, o.Months)
+			days = MonthsAsDays(exp, o.Months) // calendar months from the current expiry (or now)
 		}
 		// A reseller's line renewed in its storefront costs the reseller the
 		// package's credits (it must have them, like in the panel).
@@ -686,8 +740,14 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 			if o.SellerID == nil {
 				return nil, nil, ErrNotFound // the selling account was deleted
 			}
-			if o.Credits > 0 {
-				charge = &LineCharge{AccountID: *o.SellerID, Credits: o.Credits, Reason: "line_extend"}
+			credits := o.Credits - o.UpgradeCredits + upgrade.credits
+			if credits > 0 {
+				charge = &LineCharge{AccountID: *o.SellerID, Credits: credits, Upgrade: upgrade.credits, Reason: "line_extend"}
+			}
+			if credits != o.Credits {
+				if _, err := tx.Exec(ctx, `UPDATE orders SET credits = $2, upgrade_credits = $3 WHERE id = $1`, id, credits, upgrade.credits); err != nil {
+					return nil, nil, err
+				}
 			}
 		}
 		if u, err = extendUserTx(ctx, tx, *o.UserID, days, pkg, charge); err != nil {
@@ -710,6 +770,22 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 	case "line":
 		if nu == nil {
 			return nil, nil, errors.New("no line for the order")
+		}
+		if o.PackageID != nil && o.CustomerID != nil {
+			// "First order only" was checked when the order was made; two orders
+			// at once pass that check together. The lock is a statement of its
+			// own: the next one then sees what a delivery it waited for wrote.
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM customers WHERE id = $1 FOR NO KEY UPDATE`, *o.CustomerID); err != nil {
+				return nil, nil, err
+			}
+			var again bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM packages WHERE id = $2 AND first_only) AND EXISTS (SELECT 1 FROM orders
+					WHERE customer_id = $1 AND status = 'paid' AND method <> 'free' AND id <> $3)`, *o.CustomerID, *o.PackageID, id).Scan(&again); err != nil {
+				return nil, nil, err
+			}
+			if again {
+				notes = append(notes, NoteFirstOnly)
+			}
 		}
 		// Sold in a reseller's storefront: the line is the reseller's and
 		// costs it the package's credits.
@@ -746,7 +822,7 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 		paid = *paidCents
 	}
 	if _, err := tx.Exec(ctx, `UPDATE orders SET status = 'paid', paid_at = now(), error = '', updated_at = now(),
-		user_id = COALESCE($2, user_id), paid_cents = $3 WHERE id = $1`, id, uid, paid); err != nil {
+		user_id = COALESCE($2, user_id), paid_cents = $3, delivery_note = $4 WHERE id = $1`, id, uid, paid, strings.Join(notes, ",")); err != nil {
 		return nil, nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -760,6 +836,55 @@ func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 		o.CouponOverLimit = over
 	}
 	return o, u, err
+}
+
+// What a delivered order can leave the seller to look at (Order.DeliveryNote).
+const (
+	NoteFirstOnly    = "first_only"    // a first-order package, but the customer had paid another order meanwhile
+	NoteMoreTime     = "more_time"     // a bigger package: its difference would be higher for the line as it is now
+	NoteTooMuch      = "too_much"      // too_much:<cents>: that much of the paid difference was not due any more
+	NoteNeverExpires = "never_expires" // the line has no end date (any more): it was not extended
+	NoteLineOff      = "line_off"      // the line is switched off or banned: extended, but it does not play
+)
+
+// settledUpgrade is what became of the difference a renewal paid.
+type settledUpgrade struct {
+	credits credit.Amount // what the selling reseller is charged of it
+	note    string
+}
+
+// settleUpgrade compares the difference a paid renewal was ordered with and
+// the one its line (locked) would pay now, for the moment it was priced: the
+// time until the money came makes no difference. Another order or the team may
+// have moved the line to the bigger package or added time meanwhile. What the
+// buyer paid stays as it is – the seller is told –, a reseller is never
+// charged credits for a difference that is not there any more. Both are worked
+// out with the prices of the order (PricedTerms).
+func settleUpgrade(ctx context.Context, tx pgx.Tx, o *Order, in RenewalPricing) (settledUpgrade, error) {
+	as := settledUpgrade{credits: o.UpgradeCredits}
+	if o.PricedAt == nil {
+		return as, nil // an order of before 2.0.4
+	}
+	due, err := renewalDue(ctx, tx, *o.UserID, RenewalWith{o.PackageID, o.RestreamPackageID, o.ExtraConnections}, in, *o.PricedAt, o.PricedTerms)
+	if err != nil || due.State == o.PricedLine && (o.PackageID != nil || o.RestreamPackageID != nil) {
+		return as, err
+	}
+	as.credits = min(as.credits, due.Credits)
+	switch {
+	case !due.Known:
+	case max(due.Cents-o.UpgradeCents, o.UpgradeCents-due.Cents) <= due.Day: // the line ends a few hours sooner or later
+	case due.Cents > o.UpgradeCents:
+		as.note = NoteMoreTime
+	case due.Cents < o.UpgradeCents:
+		over := o.UpgradeCents - due.Cents
+		if full := o.AmountCents + o.RewardCents + o.DiscountCents; o.CouponPercent && full > 0 { // it lowered that part too
+			over -= (over*o.DiscountCents + full/2) / full
+		}
+		if over = min(over, o.AmountCents+o.RewardCents); over > 0 {
+			as.note = NoteTooMuch + ":" + strconv.Itoa(over)
+		}
+	}
+	return as, nil
 }
 
 // useCouponTx counts a paid order's coupon use. The limits were checked when

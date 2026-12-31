@@ -43,8 +43,8 @@ function abVariants(): Record<string, string> | undefined {
   }
   return Object.keys(out).length ? out : undefined;
 }
-interface PriceItem { type: 'plan' | 'extra' | 'period_discount' | 'addon' | 'addon_discount' | 'coupon' | 'rewards'; name?: string; n?: number; cents: number }
-interface CheckoutPrice { items: PriceItem[]; total_cents: number; currency: string; coupon_valid: boolean; months?: number; days?: number }
+export interface PriceItem { type: 'plan' | 'extra' | 'upgrade' | 'period_discount' | 'addon' | 'addon_discount' | 'coupon' | 'rewards'; name?: string; n?: number; cents: number }
+export interface CheckoutPrice { items: PriceItem[]; total_cents: number; currency: string; coupon_valid: boolean; months?: number; days?: number }
 type Method = '11pay' | 'manual';
 
 const perConn = (p: ShopPlan) => p.price_cents / Math.max(1, p.max_connections);
@@ -607,10 +607,11 @@ function VodAddon({ plan, tiers, value, onChange, months, currency }: {
   );
 }
 
-function itemLabel(it: PriceItem, t: T, lang: string): string {
+export function itemLabel(it: PriceItem, t: T, lang: string): string {
   switch (it.type) {
     case 'plan': return it.n ? `${it.name} · ${t(it.n === 1 ? 'account.co_item_month' : 'account.co_item_months', { n: it.n })}` : it.name ?? '';
     case 'extra': return t('account.co_item_extra', { n: it.n ?? 0 });
+    case 'upgrade': return t(it.n === 1 ? 'account.co_item_upgrade_one' : 'account.co_item_upgrade', { n: it.n ?? 0 });
     case 'period_discount': return t('account.co_item_period', { n: it.n ?? 0 });
     case 'addon': return `${it.name} · ${t('account.shop_n_connections', { n: (it.n ?? 0).toLocaleString(lang) })}`;
     case 'addon_discount': return t('account.co_item_addon_discount', { n: it.n ?? 0 });

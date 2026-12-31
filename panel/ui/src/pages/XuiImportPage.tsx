@@ -36,11 +36,11 @@ const levelTone = { info: 'neutral', partial: 'info', skipped: 'warning' } as co
 const catalogSections = ['categories', 'providers', 'epg', 'live', 'movies', 'series', 'bouquets', 'packages', 'resellers', 'lines'];
 const countKeys = ['created', 'existing', 'merged', 'renamed', 'already', 'updated', 'in_library', 'kept_id', 'new_id', 'backup_sources', 'episodes',
   'library_created', 'extra_categories', 'no_category', 'channels', 'title_categories', 'bouquets_missing',
-  'mag', 'restream', 'for_reseller', 'for_operator', 'username_taken', 'mac_taken', 'no_bouquets', 'rules_dropped', 'disabled_no_bouquets',
+  'mag', 'restream', 'for_reseller', 'for_operator', 'username_taken', 'mac_taken', 'no_bouquets', 'rules_dropped', 'settings_dropped', 'extra_boxes', 'disabled_no_bouquets',
   'groups_created', 'groups_matched', 'group_all_packages', 'matched', 'credits', 'lines_assigned', 'disabled', 'tier_changed', 'email_placeholder', 'email_taken', 'dns_dropped', 'changed', 'gone', 'credits_taken',
   'restart_scheduled', 'headers', 'channel_settings', 'server_tree_applied', 'server_tree_partial', 'server_tree_not_applied', 'not_carried'];
 const countTone: Record<string, 'success' | 'info' | 'warning' | 'neutral'> = { created: 'success', kept_id: 'success', new_id: 'warning', renamed: 'info', no_category: 'warning',
-  username_taken: 'warning', mac_taken: 'warning', no_bouquets: 'warning', rules_dropped: 'warning', disabled_no_bouquets: 'warning', for_operator: 'info',
+  username_taken: 'warning', mac_taken: 'warning', no_bouquets: 'warning', rules_dropped: 'warning', settings_dropped: 'warning', extra_boxes: 'warning', disabled_no_bouquets: 'warning', for_operator: 'info',
   groups_created: 'success', groups_matched: 'info', group_all_packages: 'warning', matched: 'info', tier_changed: 'info', email_placeholder: 'warning', email_taken: 'warning', dns_dropped: 'warning', changed: 'info', gone: 'warning', credits_taken: 'warning',
   server_tree_applied: 'success', server_tree_partial: 'warning', server_tree_not_applied: 'warning', not_carried: 'warning' };
 const parts: XuiPart[] = ['live', 'movies', 'series', 'packages', 'resellers', 'lines'];
@@ -337,7 +337,17 @@ export function XuiImportPage() {
                       {s.notes.map((n) => (
                         <li key={n.code} className="flex items-start gap-3 px-3 py-2">
                           <Badge tone={levelTone[n.level]} className="mt-0.5 shrink-0">{t(`admin.xui_level_${n.level}`)}</Badge>
-                          <span className="min-w-0 flex-1 text-text-2">{noteText(n)}</span>
+                          <div className="min-w-0 flex-1 text-text-2">
+                            {noteText(n)}
+                            {n.names && n.names.length > 0 && (
+                              <details className="mt-1">
+                                <summary className="cursor-pointer text-muted">{t('admin.xui_names', { n: n.count.toLocaleString() })}</summary>
+                                <p className="mt-1 break-words font-mono text-xs">
+                                  {n.names.join(', ')}{n.count > n.names.length && ` ${t('admin.xui_names_more', { n: (n.count - n.names.length).toLocaleString() })}`}
+                                </p>
+                              </details>
+                            )}
+                          </div>
                           {n.count > 0 && <span className="shrink-0 tabular-nums text-muted">{n.count.toLocaleString()}</span>}
                         </li>
                       ))}

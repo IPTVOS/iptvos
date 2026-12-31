@@ -55,9 +55,10 @@ func (s *Service) frontOfLine(ctx context.Context, u *store.User) *store.Storefr
 // CanRenewLine: a line is renewed through payments when its owner sells
 // through a storefront – the operator's own lines as before, a reseller's
 // when that reseller runs a published storefront with payments set up.
-// A line another shop bills (LineBilledExternally) renews nothing here.
+// A line another shop bills (LineBilledExternally) renews nothing here, nor
+// does one that is switched off or never expires.
 func (s *Service) CanRenewLine(ctx context.Context, u *store.User) bool {
-	if s.LineBilledExternally(ctx, u) {
+	if s.LineBilledExternally(ctx, u) || renewable(u) != nil {
 		return false
 	}
 	if u.OwnerID == nil {
@@ -400,7 +401,7 @@ func (s *Service) priceIn(f *store.Storefront, pkg *store.Package, cur store.Cur
 		pkg.CompareCents = 0
 	}
 	pkg.ExtraConnCents = store.StorefrontAmount(f, pkg.ExtraConnCents, cur)
-	if f.OwnerID != nil {
+	if f.OwnerID != nil || pkg.MaxConnections == 0 { // unlimited: nothing to add
 		pkg.ExtraConnCents, pkg.ExtraConnMax = 0, 0
 	}
 	pkg.PriceCents, pkg.Periods = term, periods
@@ -419,6 +420,9 @@ func (s *Service) packagesIn(ctx context.Context, f *store.Storefront, ext *stor
 	if f == nil {
 		list, err := s.st.ShopPackages(ctx)
 		for i := range list {
+			if list[i].MaxConnections == 0 {
+				list[i].ExtraConnCents, list[i].ExtraConnMax = 0, 0
+			}
 			list[i].Periods = []store.Period{{Months: store.PackageMonths(list[i].DurationDays), Days: list[i].DurationDays, PriceCents: list[i].PriceCents}}
 		}
 		return list, err
