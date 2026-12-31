@@ -131,15 +131,13 @@ func (h *Handler) lineReport(w http.ResponseWriter, r *http.Request, u *store.Us
 	var id *int64
 	kind := target
 	switch {
-	case target == "movie" && raw > xtream.MovieOffset:
-		v := raw - xtream.MovieOffset
+	case target == "movie":
+		var v int64
+		kind, v = h.xc.ReportedFilm(r.Context(), u, raw)
 		id = &v
 	case target == "episode" && raw > xtream.EpisodeOffset:
 		v := raw - xtream.EpisodeOffset
 		id = &v
-	case target == "movie": // legacy VOD stream from the channel list
-		kind = "channel"
-		id = &raw
 	case raw > 0:
 		id = &raw
 	}

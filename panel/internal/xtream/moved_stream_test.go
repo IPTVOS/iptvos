@@ -2,6 +2,7 @@ package xtream
 
 import (
 	"context"
+	"fmt"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"net/http"
 	"net/http/httptest"
@@ -100,6 +101,11 @@ func TestMovedStreamPlays(t *testing.T) {
 	h.libraryVODInfo(rec, httptest.NewRequest("GET", "/player_api.php", nil), u, copyID)
 	if !strings.Contains(rec.Body.String(), "Moved film "+tag) {
 		t.Fatalf("a merged copy's info: %s", rec.Body.String())
+	}
+	for id, want := range map[int64]string{copyID: fmt.Sprint("movie ", item), movieOffset + item: fmt.Sprint("movie ", item), old: fmt.Sprint("movie ", item), old + 1: fmt.Sprint("channel ", old+1)} {
+		if kind, target := h.ReportedFilm(ctx, u, id); fmt.Sprint(kind, " ", target) != want {
+			t.Errorf("a report of %d is about %s %d, want %s", id, kind, target, want)
+		}
 	}
 	// what keeps a stream from moving: a bouquet holding it, backup sources
 	var sid, bq int64
