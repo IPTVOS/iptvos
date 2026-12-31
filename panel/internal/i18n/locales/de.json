@@ -2298,6 +2298,7 @@
   "ui.earlier": "Früher",
   "ui.later": "Später",
   "ui.guide_empty": "Keine Kanäle mit Programmführer in dieser Kategorie.",
+  "ui.guide_error": "Der Programmführer konnte nicht geladen werden.",
   "ui.watch_channel": "Kanal ansehen",
   "admin.enigma2_hint": "Führe den Befehl einmal auf dem Receiver aus (Telnet / SSH). Er installiert die Kanalliste als Bouquet und lädt sie neu; führe ihn erneut aus, um die Liste zu aktualisieren.",
   "admin.enigma2_install": "Installationsbefehl",

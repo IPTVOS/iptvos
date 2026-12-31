@@ -2298,6 +2298,7 @@
   "ui.earlier": "Plus tôt",
   "ui.later": "Plus tard",
   "ui.guide_empty": "Aucune chaîne avec guide des programmes dans cette catégorie.",
+  "ui.guide_error": "Le guide des programmes n'a pas pu être chargé.",
   "ui.watch_channel": "Regarder la chaîne",
   "admin.enigma2_hint": "Exécutez la commande une fois sur le récepteur (telnet / SSH). Elle installe la liste des chaînes en tant que bouquet et la recharge ; exécutez-la à nouveau pour mettre la liste à jour.",
   "admin.enigma2_install": "Commande d’installation",

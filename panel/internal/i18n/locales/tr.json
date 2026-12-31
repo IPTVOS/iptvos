@@ -2298,6 +2298,7 @@
   "ui.earlier": "Daha önce",
   "ui.later": "Daha sonra",
   "ui.guide_empty": "Bu kategoride yayın akışı olan kanal yok.",
+  "ui.guide_error": "Yayın akışı yüklenemedi.",
   "ui.watch_channel": "Kanalı izle",
   "admin.enigma2_hint": "Komutu alıcıda bir kez çalıştırın (telnet / SSH). Kanal listesini buket olarak kurar ve yeniden yükler; listeyi güncellemek için tekrar çalıştırın.",
   "admin.enigma2_install": "Kurulum komutu",

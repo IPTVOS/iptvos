@@ -2298,6 +2298,7 @@
   "ui.earlier": "Earlier",
   "ui.later": "Later",
   "ui.guide_empty": "No channels with a programme guide in this category.",
+  "ui.guide_error": "The TV guide could not be loaded.",
   "ui.watch_channel": "Watch channel",
   "admin.enigma2_hint": "Run the command once on the receiver (telnet / SSH). It installs the channel list as a bouquet and reloads it; run it again to update the list.",
   "admin.enigma2_install": "Install command",
