@@ -12,14 +12,14 @@ type Role = 'panel' | 'customer' | 'shop' | 'login';
 interface Domain {
   id: number; host: string; node_id: number | null; roles: Role[]; enabled: boolean; note: string; group_id: number | null; fails: number;
   dns_managed: boolean; dns_target: string; dns_error: string;
-  status: '' | 'ok' | 'dns_missing' | 'dns_mismatch' | 'tls' | 'unreachable'; status_detail: string; checked_at: string | null; cert_expires: string | null;
+  status: '' | 'ok' | 'dns_missing' | 'dns_mismatch' | 'tls' | 'unreachable' | 'other_service'; status_detail: string; checked_at: string | null; cert_expires: string | null;
 }
 interface DomainsData { domains: Domain[]; your_host: string; public_host: string }
 
 const ROLES: Role[] = ['panel', 'customer', 'shop', 'login'];
 const roleTone: Record<Role, 'info' | 'success' | 'warning' | 'neutral' | 'danger'> = { panel: 'warning', customer: 'info', shop: 'success', login: 'neutral' };
 
-const statusTone = { ok: 'success', dns_missing: 'danger', dns_mismatch: 'warning', tls: 'danger', unreachable: 'danger', '': 'neutral' } as const;
+const statusTone = { ok: 'success', dns_missing: 'danger', dns_mismatch: 'warning', tls: 'danger', unreachable: 'danger', other_service: 'danger', '': 'neutral' } as const;
 
 const useDomains = () => useQuery({ queryKey: ['domains'], queryFn: () => api<DomainsData>('GET', '/api/admin/domains') });
 

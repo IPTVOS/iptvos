@@ -10,7 +10,7 @@ import type { EditorApi } from './shared';
 // still free, add a new host (the panel's usual DNS and certificate flow
 // takes over), choose the main address, take one off.
 
-const statusTone: Record<string, Tone> = { ok: 'success', dns_missing: 'danger', dns_mismatch: 'warning', tls: 'danger', unreachable: 'danger', '': 'neutral' };
+const statusTone: Record<string, Tone> = { ok: 'success', dns_missing: 'danger', dns_mismatch: 'warning', tls: 'danger', unreachable: 'danger', other_service: 'danger', '': 'neutral' };
 const HOST = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
 
 const useDomains = (id: number) => useQuery({ queryKey: ['storefront-domains', id], queryFn: () => sfApi.domains(id) });
