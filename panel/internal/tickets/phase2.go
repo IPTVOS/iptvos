@@ -82,24 +82,36 @@ func AddBusiness(start time.Time, minutes int, h Hours, loc *time.Location) time
 	}
 	cur := start.In(loc)
 	left := time.Duration(minutes) * time.Minute
-	for i := 0; i < 800 && left > 0; i++ {
-		// by the clock: on a day the clock changes, 9:00 is not nine hours after midnight
-		at := func(min int) time.Time { return time.Date(cur.Year(), cur.Month(), cur.Day(), 0, min, 0, 0, loc) }
-		win := h.Days[weekday(cur)]
-		ws, we := at(win[0]), at(win[1])
-		if win[1] > win[0] && cur.Before(we) {
-			if cur.Before(ws) {
-				cur = ws
-			}
-			if avail := we.Sub(cur); left <= avail {
-				return cur.Add(left)
-			} else {
-				left -= avail
-			}
+	y, m, d := cur.Date()
+	for i := range 800 { // day by day in the calendar: a day has 23 or 25 hours when the clock changes
+		day := time.Date(y, m, d+i, 0, 0, 0, 0, time.UTC)
+		win := h.Days[weekday(day)]
+		if win[1] <= win[0] {
+			continue
 		}
-		cur = at(24 * 60)
+		ws, we := clock(day, win[0], loc), clock(day, win[1], loc)
+		if cur.Before(ws) {
+			cur = ws
+		}
+		if avail := we.Sub(cur); left <= avail {
+			return cur.Add(left)
+		} else if avail > 0 {
+			left -= avail
+			cur = we
+		}
 	}
 	return cur
+}
+
+// clock is the moment the clocks in loc show min minutes after midnight on a
+// day of the calendar. At a midnight that the clock change skips it is the change.
+func clock(day time.Time, min int, loc *time.Location) time.Time {
+	want := day.Add(time.Duration(min) * time.Minute)
+	t := time.Date(want.Year(), want.Month(), want.Day(), want.Hour(), want.Minute(), 0, 0, loc)
+	if t.Day() != want.Day() {
+		t = t.Add(time.Hour)
+	}
+	return t
 }
 
 // ---- SLA ------------------------------------------------------------------------------
