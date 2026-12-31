@@ -16,6 +16,9 @@ export const dateField = (iso: string | null) => {
 /** A chosen day as an expiry: its end, in the operator's time zone. */
 export const endOfDay = (day: string) => new Date(`${day}T23:59:59`).toISOString();
 
+/** The end of the day in a date field; null while the field has no complete date (emptied, half typed). */
+export const endOfPickedDay = (day: string): string | null => (day && !Number.isNaN(new Date(`${day}T23:59:59`).getTime()) ? endOfDay(day) : null);
+
 /** Owner of a line as the form's choice: r:<reseller>, c:<customer> or '' = the operator. */
 export const ownerKeyOf = (u?: Pick<User, 'owner_id' | 'customer_id'>) =>
   u?.customer_id ? `c:${u.customer_id}` : u?.owner_id ? `r:${u.owner_id}` : '';

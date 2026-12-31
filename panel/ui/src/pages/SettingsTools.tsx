@@ -256,7 +256,7 @@ export function SystemStatus({ go }: { go: (section: string) => void }) {
   const q = useQuery({ queryKey: ['settings-status'], queryFn: () => api<SysStatus>('GET', '/api/admin/settings/status'), refetchInterval: 15_000 });
   const s = q.data;
   const host = s?.host && s.host.cores > 0 && s.host.mem_total > 0 ? s.host : undefined; // no sample yet (or no /proc)
-  if (q.isError) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
+  if (q.isLoadingError) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
   if (!s) return <Skeleton className="h-72" />;
   const since = (secs?: number) => (secs ? fmtRelative(new Date(Date.now() - secs * 1000).toISOString(), lang) : '–');
   const ok = (b: boolean, err?: string) => <Badge tone={b ? 'success' : 'danger'}>{b ? t('admin.sys_ok') : err || t('admin.sys_down')}</Badge>;

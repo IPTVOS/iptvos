@@ -5,6 +5,7 @@ import { useI18n } from '../lib/i18n';
 import { cn } from '../components/ui';
 import type { GuideProg, LiveStream, XC } from './api';
 import { ChannelLogo } from './LiveView';
+import { RelockButton } from './Dialogs';
 import { isAdult, type AdultLock } from './adult';
 
 const ROW = 56;          // px per channel row
@@ -26,6 +27,7 @@ export function GuideView({ xc, adult, onOpen }: { xc: XC; adult: AdultLock; onO
   const [cat, setCat] = useState<string>('all');
   const [from, setFrom] = useState(() => halfHour(Date.now() / 1000) - 3600);
   const [now, setNow] = useState(() => Date.now() / 1000);
+  const [jump, setJump] = useState(0); // counts the clicks on Now: the window may be the right one already
   const [detail, setDetail] = useState<{ s: LiveStream; p: GuideProg } | null>(null);
   useEffect(() => { const id = setInterval(() => setNow(Date.now() / 1000), 30_000); return () => clearInterval(id); }, []);
 
@@ -43,11 +45,11 @@ export function GuideView({ xc, adult, onOpen }: { xc: XC; adult: AdultLock; onO
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  // Scroll the "now" line into view when the window moves.
+  // Scroll the "now" line into view when the window moves, and on Now.
   useEffect(() => {
     const el = box.current;
     if (el && now >= from && now < to) el.scrollLeft = Math.max(0, ((now - from) / 60) * PPM - 120);
-  }, [from]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [from, jump]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const first = Math.max(0, Math.floor(top / ROW) - 4);
   const last = Math.min(streams.length, Math.ceil((top + h) / ROW) + 4);
@@ -62,6 +64,7 @@ export function GuideView({ xc, adult, onOpen }: { xc: XC; adult: AdultLock; onO
       queryKey: ['guide', xc.acc.username, from, ids.join(',')], queryFn: () => xc.guide(ids, from, to), staleTime: 120_000, enabled: ids.length > 0,
     })),
   });
+  const failed = [all, ...results].filter((r) => r.isLoadingError);
   const progs = useMemo(() => {
     const m = new Map<number, GuideProg[]>();
     results.forEach((r, i) => {
@@ -89,12 +92,22 @@ export function GuideView({ xc, adult, onOpen }: { xc: XC; adult: AdultLock; onO
           <option value="all">{t('ui.all_channels')}</option>
           {(cats.data ?? []).map((c) => <option key={c.category_id} value={c.category_id}>{c.category_name}</option>)}
         </select>
+        <RelockButton adult={adult} className="order-last sm:order-none" onLock={() => { adult.relock(); setCat('all'); setDetail(null); }} />
         <span className="flex-1" />
         <span className="hidden text-sm font-medium text-text sm:inline">{day}</span>
-        <button type="button" onClick={() => setFrom((f) => f - 3 * 3600)} className="rounded-md p-1.5 text-text-2 hover:bg-surface-2" aria-label={t('ui.earlier')}><ChevronLeft className="size-4" /></button>
-        <button type="button" onClick={() => setFrom(halfHour(Date.now() / 1000) - 3600)} className="rounded-md px-2.5 py-1.5 text-sm font-medium text-primary hover:bg-primary-soft">{t('ui.now')}</button>
-        <button type="button" onClick={() => setFrom((f) => f + 3 * 3600)} className="rounded-md p-1.5 text-text-2 hover:bg-surface-2" aria-label={t('ui.later')}><ChevronRight className="size-4" /></button>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setFrom((f) => f - 3 * 3600)} className="rounded-md p-1.5 text-text-2 hover:bg-surface-2" aria-label={t('ui.earlier')}><ChevronLeft className="size-4" /></button>
+          <button type="button" onClick={() => { const s = Date.now() / 1000; setNow(s); setFrom(halfHour(s) - 3600); setJump((n) => n + 1); }} className="rounded-md px-2.5 py-1.5 text-sm font-medium text-primary hover:bg-primary-soft">{t('ui.now')}</button>
+          <button type="button" onClick={() => setFrom((f) => f + 3 * 3600)} className="rounded-md p-1.5 text-text-2 hover:bg-surface-2" aria-label={t('ui.later')}><ChevronRight className="size-4" /></button>
+        </div>
       </div>
+
+      {failed.length > 0 && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-2 text-sm text-danger">
+          {t('ui.guide_error')}
+          <button type="button" onClick={() => failed.forEach((r) => void r.refetch())} className="rounded-md px-2.5 py-1.5 text-sm font-medium text-primary hover:bg-primary-soft">{t('ui.retry')}</button>
+        </div>
+      )}
 
       <div ref={box} className="relative min-h-0 flex-1 overflow-auto" onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
         <div style={{ width: CH_W + width, height: 32 + streams.length * ROW }} className="relative">
@@ -120,7 +133,7 @@ export function GuideView({ xc, adult, onOpen }: { xc: XC; adult: AdultLock; onO
                   {s.tv_archive === 1 && <History className="size-3.5 shrink-0 text-muted" aria-label={t('ui.archive_badge')} />}
                 </button>
                 <div className="relative" style={{ width }}>
-                  {list === undefined && <div className="absolute inset-1 animate-pulse rounded bg-surface-2" />}
+                  {list === undefined && !results[Math.floor((first + i) / CHUNK) - chunks[0]]?.isLoadingError && <div className="absolute inset-1 animate-pulse rounded bg-surface-2" />}
                   {list?.length === 0 && <div className="absolute inset-y-1 left-1 flex items-center px-2 text-xs text-muted">{t('ui.no_epg')}</div>}
                   {list?.map((p) => {
                     const left = Math.max(0, ((p.start - from) / 60) * PPM);
@@ -147,7 +160,7 @@ export function GuideView({ xc, adult, onOpen }: { xc: XC; adult: AdultLock; onO
           })}
         </div>
         {all.isLoading && <p className="p-4 text-sm text-muted">{t('ui.loading')}</p>}
-        {!all.isLoading && streams.length === 0 && <p className="p-4 text-sm text-muted">{t('ui.guide_empty')}</p>}
+        {!all.isLoading && !all.isLoadingError && streams.length === 0 && <p className="p-4 text-sm text-muted">{t('ui.guide_empty')}</p>}
       </div>
 
       {detail && (

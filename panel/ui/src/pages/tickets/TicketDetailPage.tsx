@@ -5,7 +5,7 @@ import {
   AlertTriangle, ArrowLeft, ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Clock, ExternalLink, Globe, History, KeyRound, RotateCcw,
   ShieldOff, Tv, User,
 } from 'lucide-react';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
 import { fmtDate, fmtRelative } from '../../lib/format';
@@ -22,7 +22,7 @@ export function TicketDetailPage() {
   const id = Number(raw);
   const { t } = useI18n();
   const q = useTicketView(id);
-  if (q.isError) return <Alert tone="danger">{t('admin.tk_not_found')}</Alert>;
+  if (q.isLoadingError) return <Alert tone="danger">{q.error instanceof ApiError && q.error.status === 404 ? t('admin.tk_not_found') : q.error.message}</Alert>;
   if (!q.data) return <Skeleton className="h-96" />;
   return <TicketScreen v={q.data} />;
 }

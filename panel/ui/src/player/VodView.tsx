@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Check, Flag, Heart, LockOpen, Play, RotateCcw, Star } from 'lucide-react';
+import { ArrowLeft, Check, Flag, Heart, Play, RotateCcw, Star } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { Button, SearchInput, cn } from '../components/ui';
 import { prefs, type Episode, type Series, type VodStream, type XC, syncResume } from './api';
 import { IconToggle } from './LiveView';
 import { Video, type Source, type VideoHandle } from './Video';
 import { useShortcuts } from './shortcuts';
-import { PinDialog } from './Dialogs';
+import { PinDialog, RelockButton } from './Dialogs';
 import { adultCategories, isAdult, type AdultLock } from './adult';
 import { PlayerFooter } from './Footer';
 
@@ -103,7 +103,7 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
           <option value="added">{t('ui.sort_added')}</option><option value="title">{t('ui.sort_title')}</option>
           <option value="rating">{t('ui.sort_rating')}</option><option value="year">{t('ui.sort_year')}</option>
         </select>
-        {adult.on && !locked && <Button variant="ghost" icon={<LockOpen />} onClick={() => { adult.relock(); setCat('all'); }}>{t('ui.adult_relock')}</Button>}
+        <RelockButton adult={adult} onLock={() => { adult.relock(); setCat('all'); }} />
         <SearchInput value={q} onChange={setQ} placeholder={kind === 'movie' ? t('ui.search_movies') : t('ui.search_series')} className="w-full sm:ml-auto sm:w-64" />
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3 lg:p-4">

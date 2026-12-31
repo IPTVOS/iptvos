@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Lock, Send } from 'lucide-react';
+import { Lock, LockOpen, Send } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { Alert, Badge, Button, Modal, Field, Segmented, Select, SearchInput, Textarea, useToast, type Tone } from '../components/ui';
 import type { LookupHit, XC } from './api';
+import type { AdultLock } from './adult';
 import type { ReportTarget } from './VodView';
 
 const REASONS = ['no_playback', 'buffering', 'wrong_audio', 'bad_quality', 'wrong_epg', 'wrong_content', 'missing_episode', 'other'];
@@ -25,6 +26,13 @@ export function ReportDialog({ xc, target, onClose }: { xc: XC; target: ReportTa
       <Field label={t('admin.report_message')}>{(id) => <Textarea id={id} rows={4} maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={t('ui.report_placeholder')} />}</Field>
     </Modal>
   );
+}
+
+/** Closes the adult categories again: there while they are open, in Live, the guide, movies and series. */
+export function RelockButton({ adult, onLock, className }: { adult: AdultLock; onLock: () => void; className?: string }) {
+  const { t } = useI18n();
+  if (!adult.on || adult.locked) return null;
+  return <Button variant="ghost" className={className} icon={<LockOpen />} onClick={onLock}>{t('ui.adult_relock')}</Button>;
 }
 
 /** Asks for the adult PIN; with no PIN yet the line chooses one first. */

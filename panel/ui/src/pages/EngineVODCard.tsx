@@ -4,7 +4,7 @@ import { ArrowRightLeft, CircleStop, Clapperboard, Import, MoreHorizontal, Rotat
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { fmtBytes, fmtRelative } from '../lib/format';
+import { fmtBytes, fmtRelative, dateTime } from '../lib/format';
 import {
   Alert, Badge, Button, Card, CardHeader, DataTable, EmptyState, Field, FormModal, Input, Menu, Meter, Select,
   actionsColumn, cn, useConfirmAction, useToastError, type Column,
@@ -262,12 +262,12 @@ export function EngineVODCard() {
     </div> },
     { key: 'server', header: t('admin.evod_home'), hideBelow: 'md', cell: (f) => f.home ? <div className="min-w-0">
       <p className="truncate text-text">{f.home_name || name(f.home)}</p>
-      {f.home_away && <p className="truncate text-xs text-warning" title={new Date(f.home_away).toLocaleString()}>
+      {f.home_away && <p className="truncate text-xs text-warning" title={dateTime(f.home_away)}>
         {t('admin.evod_home_away', { time: fmtRelative(f.home_away, lang) })}</p>}
       {f.mirrors.length > 0 && <p className="truncate text-xs text-muted">{t('admin.evod_mirrors', { names: f.mirrors.map(name).join(', ') })}</p>}
     </div> : '–' },
     { key: 'size', header: t('admin.evod_size'), align: 'right', hideBelow: 'lg', cell: (f) => <span className="tabular-nums">{f.size ? fmtBytes(f.size) : '–'}</span> },
-    { key: 'added', header: t('admin.evod_added'), hideBelow: 'lg', cell: (f) => <span title={new Date(f.created_at).toLocaleString()}>{fmtRelative(f.created_at, lang)}</span> },
+    { key: 'added', header: t('admin.evod_added'), hideBelow: 'lg', cell: (f) => <span title={dateTime(f.created_at)}>{fmtRelative(f.created_at, lang)}</span> },
     actionsColumn<VODFile>(t('admin.evod_actions'), (f) => canWrite && f.state !== 'deleting' ? (
       <Menu label={t('admin.evod_actions')} trigger={(p) => <Button size="icon-sm" variant="ghost" icon={<MoreHorizontal />} aria-label={t('admin.evod_actions')} {...p} />} items={[
         ...(f.state === 'failed' ? [{ label: t('admin.evod_retry'), icon: <RotateCcw />, onSelect: () => void retry(f) }] : []),

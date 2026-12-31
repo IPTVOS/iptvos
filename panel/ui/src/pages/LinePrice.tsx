@@ -4,7 +4,7 @@ import { useI18n } from '../lib/i18n';
 import { useChangePackage, useLineQuote, usePackages, type LineQuote } from '../lib/queries';
 import type { Package, User } from '../lib/types';
 import { Alert, Button, Field, Modal, Select, Skeleton, useToast } from '../components/ui';
-import { dateTime } from '../lib/format';
+import { dateTime, formatLocale } from '../lib/format';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -28,15 +28,15 @@ export function LinePrice({ quote: q, action, unlimited }: { quote: { data?: Lin
   const many = d.lines + d.never_expires + d.no_package > 1;
   return (
     <>
-      {d.no_package > 0 && <Alert tone="warning">{t('admin.quote_no_package', { n: d.no_package.toLocaleString() })}</Alert>}
-      {many && d.never_expires > 0 && <Alert tone="info">{t('admin.quote_never_expires', { n: d.never_expires.toLocaleString() })}</Alert>}
+      {d.no_package > 0 && <Alert tone="warning">{t('admin.quote_no_package', { n: d.no_package.toLocaleString(formatLocale()) })}</Alert>}
+      {many && d.never_expires > 0 && <Alert tone="info">{t('admin.quote_never_expires', { n: d.never_expires.toLocaleString(formatLocale()) })}</Alert>}
       {!d.free && (
         <div className="space-y-2 text-sm">
           {d.upgrade > 0 && action === 'extend' && (
             <div className={row}><span className="text-muted">{t('admin.quote_period')}</span><span className="tabular-nums">{creditsText(t, Number((d.credits - d.upgrade).toFixed(1)))}</span></div>
           )}
           {d.upgrade > 0 && (
-            <div className={row}><span className="text-muted">{many ? t('admin.quote_upgrade_lines', { n: d.upgraded.toLocaleString() }) : t('admin.quote_upgrade')}</span><span className="tabular-nums">{creditsText(t, d.upgrade)}</span></div>
+            <div className={row}><span className="text-muted">{many ? t('admin.quote_upgrade_lines', { n: d.upgraded.toLocaleString(formatLocale()) }) : t('admin.quote_upgrade')}</span><span className="tabular-nums">{creditsText(t, d.upgrade)}</span></div>
           )}
           <div className={row}><span className="text-muted">{t('admin.cost')}</span>
             <span className="text-right font-medium tabular-nums">{creditsText(t, d.credits)} · {t('admin.balance_after', { n: Number((balance - d.credits).toFixed(1)) })}</span></div>

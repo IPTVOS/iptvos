@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { keyIsTaken } from '../lib/keys';
 
 /** Global keyboard shortcuts, ignored while typing in a field. */
 export function useShortcuts(map: Record<string, () => void>) {
@@ -8,7 +9,7 @@ export function useShortcuts(map: Record<string, () => void>) {
     const on = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (el.closest('input, textarea, select, [contenteditable=true], [role=dialog]')) return;
+      if (keyIsTaken(el)) return;
       const fn = ref.current[e.key] ?? ref.current[e.key.toLowerCase()];
       if (fn) { e.preventDefault(); fn(); }
     };

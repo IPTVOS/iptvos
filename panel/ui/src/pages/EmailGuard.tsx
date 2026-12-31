@@ -29,7 +29,7 @@ export function EmailGuardTab() {
   const d = q.data;
   const reload = () => qc.invalidateQueries({ queryKey: KEY });
   const fail = (e: unknown) => toast(e instanceof ApiError ? e.message : String(e), 'error');
-  if (q.error) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
+  if (q.isLoadingError) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
   if (!d) return null;
   const setConfig = async (c: State['config']) => { try { await api('PUT', '/api/admin/email-guard/config', c); reload(); } catch (e) { fail(e); } };
   const sync = async () => { try { await api('POST', '/api/admin/email-guard/sync'); toast(t('admin.eg_sync_started')); setTimeout(reload, 1500); } catch (e) { fail(e); } };

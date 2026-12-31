@@ -14,7 +14,7 @@ import { useAccount, useCreditLog } from '../lib/queries';
 import { CreditLogList } from './AccountsPage';
 import { ApiKeysCard } from './ApiKeys';
 import { WebhooksCard } from './WebhooksCard';
-import { fmtDate, fmtRelative } from '../lib/format';
+import { fmtDate, fmtRelative, formatLocale } from '../lib/format';
 import {
   Alert, Avatar, Badge, Button, Card, CardActions, CardBody, CardHeader, CodeInput, Modal, Field, Input, PageHeader, PasswordInput, QRCode, Select,
   useConfirm, useToast,
@@ -355,7 +355,7 @@ function ResellerCard() {
         <CardActions><Button variant="primary" onClick={save} loading={account.isPending}>{t('admin.save')}</Button></CardActions>
       </Card>
       <Card>
-        <CardHeader icon={<Coins />} title={t('admin.col_credits')} actions={<span className="tabular text-xl font-semibold">{(log.data?.credits ?? admin?.credits ?? 0).toLocaleString()}</span>} />
+        <CardHeader icon={<Coins />} title={t('admin.col_credits')} actions={<span className="tabular text-xl font-semibold">{(log.data?.credits ?? admin?.credits ?? 0).toLocaleString(formatLocale())}</span>} />
         <CardBody><CreditLogList entries={log.data?.log ?? []} lang={lang} /></CardBody>
       </Card>
       <MyPlanCard />

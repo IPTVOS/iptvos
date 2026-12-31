@@ -115,7 +115,7 @@ Im Bereich **Abonnement**:
 |---|---|
 | **Panel-Standard** | Verwendet den Standard aus **Einstellungen › Allgemein**. |
 | **Anzeigen** | Erwachsenenkategorien sind wie alle anderen sichtbar. |
-| **Mit PIN sperren** | Der Web-Player und das Portal einer Box blenden Kanäle, Filme und Serien für Erwachsene aus, bis die PIN eingegeben wird. Apps nutzen ihre eigene Kindersicherung. |
+| **Mit PIN sperren** | Der Web-Player und das Portal einer Box blenden Kanäle, Filme und Serien für Erwachsene aus, bis die PIN eingegeben wird. **Erwachsenenkategorien sperren** im Web-Player blendet sie wieder aus. Apps nutzen ihre eigene Kindersicherung. |
 | **Komplett ausblenden** | Erwachsenenkanäle werden aus Playlist, Apps und EPG entfernt und können nicht abgespielt werden. |
 
   Bei **Mit PIN sperren** kannst du eine **PIN** mit 4–8 Ziffern vorgeben.
@@ -125,6 +125,9 @@ Im Bereich **Abonnement**:
 
 Klicke **Erstellen**. Das Panel öffnet direkt den Dialog **Zugriff** mit allen
 Zugangsdaten für den Kunden.
+
+Verlässt du das Formular einer neuen oder bestehenden Line mit ungespeicherten
+Änderungen, auch mit **Abbrechen**, fragt das Panel „Ohne Speichern verlassen?“.
 
 ---
 

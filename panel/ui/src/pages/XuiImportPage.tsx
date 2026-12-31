@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { DatabaseBackup, Download, FlaskConical, Import, Trash2, Upload } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { api } from '../lib/api';
-import { dateTime, fmtBytes } from '../lib/format';
+import { dateTime, fmtBytes, formatLocale } from '../lib/format';
 import { deleteXuiBackup, fetchXuiRun, useXuiAnalyze, useXuiImport, useXuiRuns, type ImportPhase, type XuiReportItem, type XuiAnalysis, type XuiImportInput, type XuiImportResult, type XuiPart, type XuiStartMode, type XuiNote, type XuiSection } from '../lib/queries';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Meter, PageHeader, Select, cn, errorMessage, useConfirm } from '../components/ui';
 
@@ -62,10 +62,10 @@ function reportCsv(t: Translate, counts: Record<string, Record<string, number>>,
   const rows: (string | number)[][] = [[t('admin.xui_csv_section'), t('admin.xui_csv_result'), t('admin.xui_csv_count'), t('admin.xui_csv_xui_id'), t('admin.xui_csv_name'), t('admin.xui_csv_detail')]];
   for (const k of catalogSections) {
     const c = counts[k] ?? {};
-    for (const n of countKeys) if ((c[n] ?? 0) > 0) rows.push([t(`admin.xui_sec_${k}`), t(`admin.xui_done_${n}`, { n: countValue(n, c[n]).toLocaleString() }), countValue(n, c[n]), '', '', '']);
+    for (const n of countKeys) if ((c[n] ?? 0) > 0) rows.push([t(`admin.xui_sec_${k}`), t(`admin.xui_done_${n}`, { n: countValue(n, c[n]).toLocaleString(formatLocale()) }), countValue(n, c[n]), '', '', '']);
   }
   for (const it of items) rows.push([t(`admin.xui_sec_${it.section}`), it.what, '', it.xui_id, it.name, it.detail ?? '']);
-  if (cut) rows.push(['', t('admin.xui_report_cut', { n: items.length.toLocaleString() }), '', '', '', '']);
+  if (cut) rows.push(['', t('admin.xui_report_cut', { n: items.length.toLocaleString(formatLocale()) }), '', '', '', '']);
   // a byte order mark: spreadsheets then read the file as UTF-8
   return '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
@@ -123,7 +123,7 @@ function CatalogImport({ backup, analysis, onImported }: { backup: Uploaded; ana
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             {parts.map((x) => (
               <Checkbox key={x} checked={chosen.includes(x)} disabled={run.isPending || (chosen.length === 1 && chosen.includes(x))}
-                label={t(`admin.xui_part_${x}`, { n: moving(x).toLocaleString() })}
+                label={t(`admin.xui_part_${x}`, { n: moving(x).toLocaleString(formatLocale()) })}
                 onChange={(v) => { setChosen(parts.filter((p) => (p === x ? v : chosen.includes(p)))); setResult(null); }} />
             ))}
           </div>
@@ -141,7 +141,7 @@ function CatalogImport({ backup, analysis, onImported }: { backup: Uploaded; ana
                 <li key={x.id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-[13px]">
                   <span className="min-w-0 flex-1 truncate font-medium text-text">{x.name}</span>
                   {x.main && <Badge>{t('admin.xui_server_main')}</Badge>}
-                  <span className="tabular-nums text-muted">{t('admin.xui_server_channels', { n: x.channels.toLocaleString() })}{x.always_on > 0 && ` · ${t('admin.xui_server_always_on', { n: x.always_on.toLocaleString() })}`}</span>
+                  <span className="tabular-nums text-muted">{t('admin.xui_server_channels', { n: x.channels.toLocaleString(formatLocale()) })}{x.always_on > 0 && ` · ${t('admin.xui_server_always_on', { n: x.always_on.toLocaleString(formatLocale()) })}`}</span>
                   {engineServers.length > 0 && (
                     <Select className="w-56!" aria-label={t('admin.xui_import_engine_server_for', { name: x.name })} disabled={run.isPending}
                       value={engineMap[x.id] ?? 0} onChange={(e) => { setEngineChoice({ ...engineChoice, [x.id]: Number(e.target.value) }); setResult(null); }}>
@@ -158,9 +158,9 @@ function CatalogImport({ backup, analysis, onImported }: { backup: Uploaded; ana
           <Field label={t('admin.xui_opt_only')} hint={t('admin.xui_opt_only_hint')}>
             {(fid) => (
               <Select id={fid} value={only} disabled={run.isPending} onChange={(e) => { setOnly(e.target.value as XuiStartMode); setResult(null); }}>
-                <option value="">{t('admin.xui_opt_only_all', { n: (analysis.live_always_on + analysis.live_on_demand).toLocaleString() })}</option>
-                <option value="always_on">{t('admin.xui_opt_only_always_on', { n: analysis.live_always_on.toLocaleString() })}</option>
-                <option value="on_demand">{t('admin.xui_opt_only_on_demand', { n: analysis.live_on_demand.toLocaleString() })}</option>
+                <option value="">{t('admin.xui_opt_only_all', { n: (analysis.live_always_on + analysis.live_on_demand).toLocaleString(formatLocale()) })}</option>
+                <option value="always_on">{t('admin.xui_opt_only_always_on', { n: analysis.live_always_on.toLocaleString(formatLocale()) })}</option>
+                <option value="on_demand">{t('admin.xui_opt_only_on_demand', { n: analysis.live_on_demand.toLocaleString(formatLocale()) })}</option>
               </Select>
             )}
           </Field>
@@ -196,7 +196,7 @@ function CatalogImport({ backup, analysis, onImported }: { backup: Uploaded; ana
                     <span className="w-40 shrink-0 font-medium text-text">{t(`admin.xui_sec_${k}`)}</span>
                     {shown.length === 0 ? <span className="text-muted">{t('admin.xui_done_nothing')}</span> : (
                       <span className="flex flex-wrap gap-2">
-                        {shown.map((n) => <Badge key={n} tone={countTone[n] ?? 'neutral'} className="whitespace-normal! tabular-nums">{t(`admin.xui_done_${n}`, { n: countValue(n, c[n]).toLocaleString() })}</Badge>)}
+                        {shown.map((n) => <Badge key={n} tone={countTone[n] ?? 'neutral'} className="whitespace-normal! tabular-nums">{t(`admin.xui_done_${n}`, { n: countValue(n, c[n]).toLocaleString(formatLocale()) })}</Badge>)}
                       </span>
                     )}
                   </li>
@@ -279,7 +279,7 @@ export function XuiImportPage() {
   };
 
   const sectionName = (s: XuiSection) => t(`admin.xui_sec_${s.key}`);
-  const noteText = (n: XuiNote) => t(`admin.xui_note_${n.code.replace('.', '_')}`, { amount: (n.amount ?? 0).toLocaleString() });
+  const noteText = (n: XuiNote) => t(`admin.xui_note_${n.code.replace('.', '_')}`, { amount: (n.amount ?? 0).toLocaleString(formatLocale()) });
   const busy = !!sending || analyze.isPending;
 
   return (
@@ -323,13 +323,13 @@ export function XuiImportPage() {
           <div className="grid gap-4 lg:grid-cols-2">
             {a.sections.map((s) => (
               <Card key={s.key}>
-                <CardHeader title={sectionName(s)} actions={<span className="text-sm text-muted tabular-nums">{t('admin.xui_total', { n: s.total.toLocaleString() })}</span>} />
+                <CardHeader title={sectionName(s)} actions={<span className="text-sm text-muted tabular-nums">{t('admin.xui_total', { n: s.total.toLocaleString(formatLocale()) })}</span>} />
                 <CardBody className="space-y-3">
                   {s.total === 0 ? <p className="text-[13px] text-muted">{t('admin.xui_none')}</p> : (
                     <div className="flex flex-wrap gap-2">
-                      {s.ready > 0 && <Badge tone="success" className="tabular-nums">{t('admin.xui_ready', { n: s.ready.toLocaleString() })}</Badge>}
-                      {s.partial > 0 && <Badge tone="info" className="tabular-nums">{t('admin.xui_partial', { n: s.partial.toLocaleString() })}</Badge>}
-                      {s.skipped > 0 && <Badge tone="warning" className="tabular-nums">{t('admin.xui_skipped', { n: s.skipped.toLocaleString() })}</Badge>}
+                      {s.ready > 0 && <Badge tone="success" className="tabular-nums">{t('admin.xui_ready', { n: s.ready.toLocaleString(formatLocale()) })}</Badge>}
+                      {s.partial > 0 && <Badge tone="info" className="tabular-nums">{t('admin.xui_partial', { n: s.partial.toLocaleString(formatLocale()) })}</Badge>}
+                      {s.skipped > 0 && <Badge tone="warning" className="tabular-nums">{t('admin.xui_skipped', { n: s.skipped.toLocaleString(formatLocale()) })}</Badge>}
                     </div>
                   )}
                   {s.notes.length > 0 && (
@@ -341,14 +341,14 @@ export function XuiImportPage() {
                             {noteText(n)}
                             {n.names && n.names.length > 0 && (
                               <details className="mt-1">
-                                <summary className="cursor-pointer text-muted">{t('admin.xui_names', { n: n.count.toLocaleString() })}</summary>
+                                <summary className="cursor-pointer text-muted">{t('admin.xui_names', { n: n.count.toLocaleString(formatLocale()) })}</summary>
                                 <p className="mt-1 break-words font-mono text-xs">
-                                  {n.names.join(', ')}{n.count > n.names.length && ` ${t('admin.xui_names_more', { n: (n.count - n.names.length).toLocaleString() })}`}
+                                  {n.names.join(', ')}{n.count > n.names.length && ` ${t('admin.xui_names_more', { n: (n.count - n.names.length).toLocaleString(formatLocale()) })}`}
                                 </p>
                               </details>
                             )}
                           </div>
-                          {n.count > 0 && <span className="shrink-0 tabular-nums text-muted">{n.count.toLocaleString()}</span>}
+                          {n.count > 0 && <span className="shrink-0 tabular-nums text-muted">{n.count.toLocaleString(formatLocale())}</span>}
                         </li>
                       ))}
                     </ul>
@@ -365,7 +365,7 @@ export function XuiImportPage() {
                 <p className="mb-3 max-w-3xl text-[13px] text-muted">{t('admin.xui_other_sub')}</p>
                 <ul className="flex flex-wrap gap-2">
                   {a.other.map((o) => (
-                    <li key={o.name}><Badge><span className="font-mono">{o.name}</span><span className="tabular-nums text-muted">{o.rows.toLocaleString()}</span></Badge></li>
+                    <li key={o.name}><Badge><span className="font-mono">{o.name}</span><span className="tabular-nums text-muted">{o.rows.toLocaleString(formatLocale())}</span></Badge></li>
                   ))}
                 </ul>
               </CardBody>

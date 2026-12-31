@@ -77,7 +77,7 @@ function BackupsBody() {
   if (q.isPending) {
     return <div className="space-y-5" aria-busy="true"><Skeleton className="h-48 w-full" /><Skeleton className="h-64 w-full" /></div>;
   }
-  if (q.isError) {
+  if (q.isLoadingError) {
     return <Alert tone="danger" title={t('admin.bkp_load_failed')} action={<Button size="sm" onClick={() => q.refetch()}>{t('admin.bkp_retry')}</Button>}>{errorMessage(q.error)}</Alert>;
   }
   const d = q.data;

@@ -34,7 +34,7 @@ export function OfferTab({ ed }: { ed: EditorApi }) {
   const o = q.data;
   const cur = o?.currency || sf.currency;
   const money = (c: number) => fmtMoney(c, cur, lang);
-  if (q.isError) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
+  if (q.isLoadingError) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
   if (!o) return <Skeleton className="h-80" />;
 
   const packages = o.packages ?? [];

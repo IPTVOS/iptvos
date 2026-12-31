@@ -222,8 +222,9 @@ display** and **Info**; EPG, catch-up and **Advanced** follow on the left. On a
 narrow screen the right column comes after the sources.
 
 Everything is saved together with **Save** (for new channels **Create**) in the
-bar at the bottom, or with `Ctrl`+`S` (Mac: `⌘`+`S`). If you move to another
-channel with unsaved changes, the panel asks first.
+bar at the bottom, or with `Ctrl`+`S` (Mac: `⌘`+`S`). If you leave the
+channel with unsaved changes (menu, Back, **Cancel** or another channel), the
+panel asks "Leave without saving?".
 
 ### 5.1 Sources
 

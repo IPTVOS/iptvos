@@ -182,10 +182,10 @@ export function ShopPage() {
     if (s && hash) setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth' }), 80);
   }, [s, hash]);
 
-  if (shop.isLoading || shop.isError) {
+  if (shop.isLoading || shop.isLoadingError) {
     return (
       <ShopFrame shop={s} cats={[]} current={undefined} onCat={showCat}>
-        {shop.isError ? <div className="mx-auto max-w-xl px-4 py-16"><Alert tone="danger">{(shop.error as Error).message}</Alert></div> : (
+        {shop.isLoadingError ? <div className="mx-auto max-w-xl px-4 py-16"><Alert tone="danger">{(shop.error as Error).message}</Alert></div> : (
           <div className="mx-auto max-w-6xl space-y-6 px-4 py-10" aria-busy="true">
             <Skeleton className="h-72 rounded-2xl" />
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-80 rounded-2xl" />)}</div>

@@ -4,7 +4,7 @@ import { ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { fmtRelative } from '../lib/format';
+import { fmtRelative, dateTime } from '../lib/format';
 import { Alert, Badge, Button, Card, CardActions, CardBody, CardHeader, Field, Input, Select, useConfirmAction } from '../components/ui';
 
 // The play domain's certificate (panel/internal/streamlink/playcert.go): the
@@ -62,7 +62,7 @@ export function EngineCertificateCard({ c, queryKey }: { c: EngineCertificate; q
         </div>
         {c.domains.length > 0 && <p className="text-sm text-muted">
           {c.not_after
-            ? <span title={new Date(c.not_after).toLocaleString()}>{t('admin.es_cert_expires', { when: fmtRelative(c.not_after, lang) })}</span>
+            ? <span title={dateTime(c.not_after)}>{t('admin.es_cert_expires', { when: fmtRelative(c.not_after, lang) })}</span>
             : t('admin.es_cert_none')}
         </p>}
         {c.last_error && c.last_attempt && <Alert tone="danger">

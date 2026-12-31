@@ -227,8 +227,9 @@ EPG, Catch-up und **Erweitert** folgen links. Auf einem schmalen Bildschirm
 kommt die rechte Spalte nach den Quellen.
 
 Gespeichert wird alles zusammen mit **Speichern** (bei neuen Kanälen
-**Erstellen**) unten in der Leiste, oder mit `Strg`+`S` (Mac: `⌘`+`S`). Wechselst
-du mit ungespeicherten Änderungen zu einem anderen Kanal, fragt das Panel nach.
+**Erstellen**) unten in der Leiste, oder mit `Strg`+`S` (Mac: `⌘`+`S`). Verlässt
+du den Kanal mit ungespeicherten Änderungen (Menü, Zurück, **Abbrechen** oder ein
+anderer Kanal), fragt das Panel „Ohne Speichern verlassen?“.
 
 ### 5.1 Quellen
 

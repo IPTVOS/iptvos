@@ -371,7 +371,7 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
   const quote = useQuery({ queryKey: ['account-renew-quote', base, req, pay.coupon], queryFn: () => quoteOf(pay.coupon), enabled: !!req && !viewOnly, retry: false, gcTime: 0 });
   const price = quote.isFetching ? undefined : quote.data;
   if (packages.isLoading) return <Skeleton className="h-48" />;
-  if (packages.isError) return <Alert tone="danger">{(packages.error as Error).message}</Alert>;
+  if (packages.isLoadingError) return <Alert tone="danger">{(packages.error as Error).message}</Alert>;
   if (!cp) return null;
   const chosen = keyOf(cp);
   const extraMax = !restream && cp?.extra_conn_cents ? cp.extra_conn_max ?? 0 : 0;
@@ -521,7 +521,7 @@ function Orders() {
   const list = orders.data ?? [];
   const cancel = useCancelOrder();
   if (orders.isLoading) return <Skeleton className="h-24" />;
-  if (orders.isError) return <Alert tone="danger">{(orders.error as Error).message}</Alert>;
+  if (orders.isLoadingError) return <Alert tone="danger">{(orders.error as Error).message}</Alert>;
   if (!list.length) return null;
   return (
     <Card>

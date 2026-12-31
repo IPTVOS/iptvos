@@ -112,7 +112,7 @@ In the **Subscription** card:
 |---|---|
 | **Panel default** | Uses the default from **Settings › General**. |
 | **Show** | Adult categories are visible like all others. |
-| **Lock with PIN** | The web player and the portal of a box hide adult channels, movies and series until the PIN is entered. Apps use their own parental control. |
+| **Lock with PIN** | The web player and the portal of a box hide adult channels, movies and series until the PIN is entered. **Lock adult categories** in the web player hides them again. Apps use their own parental control. |
 | **Hide completely** | Adult channels are removed from playlist, apps and EPG and cannot be played. |
 
   With **Lock with PIN** you can set a **PIN** of 4–8 digits.
@@ -122,6 +122,9 @@ In the **Subscription** card:
 
 Click **Create**. The panel opens the **Access** dialog straight away, with all
 access data for the customer.
+
+If you leave the form of a new or existing line with unsaved changes, also with
+**Cancel**, the panel asks "Leave without saving?".
 
 ---
 

@@ -30,7 +30,7 @@ export function TicketMailboxCard() {
     onSuccess: (r) => toast(t('admin.tk_mailbox_ok', { n: r.unread })),
     onError: (e) => toast((e as Error).message, 'error'),
   });
-  if (q.isError) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
+  if (q.isLoadingError) return <Alert tone="danger">{(q.error as Error).message}</Alert>;
   if (!m) return <Skeleton className="h-80" />;
   const st = q.data?.status;
   const ro = !isOwner;

@@ -4,6 +4,7 @@ import { useI18n } from '../lib/i18n';
 import { useLogoSearch, useLogoSuggest } from '../lib/queries';
 import type { LibraryLogo } from '../lib/types';
 import { Alert, Button, Modal, EmptyState, SearchInput, Select, cn } from '../components/ui';
+import { formatLocale } from '../lib/format';
 
 export const libraryURL = (l: LibraryLogo) => `/logos/${l.path}`;
 
@@ -63,7 +64,7 @@ export function LogoPicker({ channelName, current, onPick, onClose }: {
               {(data?.countries ?? []).map((c) => <option key={c.name} value={c.name}>{c.name} ({c.count})</option>)}
             </Select>
           </div>
-          {data && <span className="ml-auto text-xs text-muted">{t('admin.n_logos', { n: data.total.toLocaleString() })}</span>}
+          {data && <span className="ml-auto text-xs text-muted">{t('admin.n_logos', { n: data.total.toLocaleString(formatLocale()) })}</span>}
         </div>
         {data && data.total === 0 && <EmptyState title={t('admin.no_results')} />}
         {data?.total === undefined && search.isError && <Alert tone="danger">{(search.error as Error).message}</Alert>}

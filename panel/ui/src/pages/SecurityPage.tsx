@@ -41,7 +41,7 @@ export function SecurityListView({ view }: { view: ListView }) {
   const { t } = useI18n();
   const sec = useSecurity();
   const d = sec.data;
-  if (sec.error) return <Alert tone="danger">{(sec.error as Error).message}</Alert>;
+  if (sec.isLoadingError) return <Alert tone="danger">{(sec.error as Error).message}</Alert>;
   if (!d) return <Card className="h-64 animate-pulse">{null}</Card>;
   switch (view) {
     case 'ips': return <RuleTable data={d} kinds={['block_ip']} icon={<Ban />} title={t('admin.sec_ips_title')} sub={t('admin.sec_ips_sub', { ip: d.your_ip })} />;

@@ -6,7 +6,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { countryName } from '../lib/countries';
-import { fmtDate } from '../lib/format';
+import { fmtDate, formatLocale } from '../lib/format';
 import { storeError, useSaveEPGSource, useStartTrial, useStore } from '../lib/queries';
 import { actionState, daysLeft, type StoreModule } from '../lib/store';
 import type { EPGSource } from '../lib/types';
@@ -140,7 +140,7 @@ export function EPGShowcase({ sources, canWrite }: { sources: EPGSource[]; canWr
   const cards = [{ code: ALL, countries: countries.length, channels }, ...packs.map((p) => ({ code: p.code, countries: p.countries.length, channels: p.channels }))];
   const covered = (code: string) => added.has(code) || added.has(ALL) || added.has(regionOf.get(code) ?? '-');
   const nCountries = (n: number) => t(n === 1 ? 'admin.epg_iptvos_n_countries_one' : 'admin.epg_iptvos_n_countries', { n });
-  const nChannels = (n: number) => t(n === 1 ? 'admin.n_channels_one' : 'admin.n_channels', { n: n.toLocaleString() });
+  const nChannels = (n: number) => t(n === 1 ? 'admin.n_channels_one' : 'admin.n_channels', { n: n.toLocaleString(formatLocale()) });
 
   const left = d.trial && d.ends ? daysLeft(d.ends) : 0;
 

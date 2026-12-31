@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { Alert, Button, Menu, useConfirm, useToast } from '../../components/ui';
+import { formatLocale } from '../../lib/format';
 
 type Kind = 'movie' | 'series';
 interface Queue { queued: number; new: number; rate: number }
@@ -32,7 +33,7 @@ export function MetadataMenu({ kind, disabled }: { kind: Kind; disabled?: boolea
     }))) return;
     try {
       const r = await api<{ queued: number }>('POST', '/api/admin/titles/metadata', { kind, scope });
-      toast(r.queued ? t('admin.t_meta_queued', { n: r.queued.toLocaleString() }) : t('admin.t_meta_none'), 'success');
+      toast(r.queued ? t('admin.t_meta_queued', { n: r.queued.toLocaleString(formatLocale()) }) : t('admin.t_meta_none'), 'success');
       qc.invalidateQueries({ queryKey: ['titles-metadata', kind] });
     } catch (e) { toast((e as Error).message, 'error'); }
   };
@@ -64,8 +65,8 @@ export function MetadataProgress({ kind, canStop, configured }: { kind: Kind; ca
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <LoaderCircle className="size-4 animate-spin" aria-hidden />
         <span className="flex-1">
-          {t('admin.t_meta_progress', { n: (q.queued + q.new).toLocaleString(), rate: q.rate })}
-          {q.new > 0 && <> {t('admin.t_meta_progress_new', { n: q.new.toLocaleString() })}</>}
+          {t('admin.t_meta_progress', { n: (q.queued + q.new).toLocaleString(formatLocale()), rate: q.rate })}
+          {q.new > 0 && <> {t('admin.t_meta_progress_new', { n: q.new.toLocaleString(formatLocale()) })}</>}
           {' '}<Link to="/settings#integrations" className="font-medium text-primary hover:underline">{t('admin.t_meta_rate_link')}</Link>
         </span>
         {canStop && q.queued > 0 && <Button size="sm" icon={<Square />} onClick={stop}>{t('admin.t_meta_stop')}</Button>}

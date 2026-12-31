@@ -53,7 +53,7 @@ export function AccountLinkSettings() {
     onError: fromError,
   });
   const s = q.data;
-  if (q.isError) return <Alert tone="danger">{errorMessage(q.error)}</Alert>;
+  if (q.isLoadingError) return <Alert tone="danger">{errorMessage(q.error)}</Alert>;
   if (!s) return <Skeleton className="h-72" />;
   const err = s.last_error && ERRORS.includes(s.last_error) ? t(`admin.hql_err_${s.last_error}`) : s.last_error ? t('admin.hql_err_failed') : '';
   const askUnlink = async () => {

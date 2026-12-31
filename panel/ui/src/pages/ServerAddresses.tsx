@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Globe, Plus, RefreshCw, Save, Shield, Trash2, Waypo
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { dateTime, fmtBytes, fmtRelative } from '../lib/format';
+import { dateTime, fmtBytes, fmtRelative, formatLocale } from '../lib/format';
 import { useAccounts } from '../lib/queries';
 import { isResellerRole } from '../lib/types';
 import {
@@ -324,8 +324,8 @@ function FrontsCard({ s }: { s: EngineServer }) {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatCard label={t('admin.px_forwarded')} icon={<Waypoints />} accent="blue" value={tr ? tr.forwarded.toLocaleString() : '–'} />
-        <StatCard label={t('admin.px_failed')} icon={<Shield />} accent="orange" value={tr ? tr.failed.toLocaleString() : '–'} />
+        <StatCard label={t('admin.px_forwarded')} icon={<Waypoints />} accent="blue" value={tr ? tr.forwarded.toLocaleString(formatLocale()) : '–'} />
+        <StatCard label={t('admin.px_failed')} icon={<Shield />} accent="orange" value={tr ? tr.failed.toLocaleString(formatLocale()) : '–'} />
         <StatCard label={t('admin.px_sent')} icon={<Globe />} accent="teal" value={tr ? fmtBytes(tr.bytes) : '–'} />
       </div>
       <Card>

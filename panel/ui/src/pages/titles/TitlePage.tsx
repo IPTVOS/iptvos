@@ -232,7 +232,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [edit, setEdit] = useState<VODFile | null>(null);
   if (q.isLoading) return <Skeleton className="h-96" />;
-  if (q.isError) return <><BackLink to="/movies" /><Alert tone="danger" className="mt-3">{(q.error as Error).message}</Alert></>;
+  if (q.isLoadingError) return <><BackLink to="/movies" /><Alert tone="danger" className="mt-3">{(q.error as Error).message}</Alert></>;
   if (!q.data) return <EmptyState title={t('admin.not_found')} />;
   const { item, files, episodes, category_id: categoryId } = q.data;
   const series = item.kind === 'series';
