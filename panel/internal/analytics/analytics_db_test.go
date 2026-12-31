@@ -587,6 +587,10 @@ func TestHandler(t *testing.T) {
 	if last != 429 {
 		t.Errorf("the 121st beacon of a minute: %d", last)
 	}
+	// a long campaign name is cut between characters, not inside one
+	if code := post(`{"p":"/long","c":"a`+strings.Repeat("ü", 60)+`","x":["m`+strings.Repeat("ş", 60)+`"]}`, chrome, "198.51.100.77", nil); code != 204 {
+		t.Errorf("a long campaign name: %d", code)
+	}
 }
 
 // Hits of one moment that arrive out of order are one session, and it

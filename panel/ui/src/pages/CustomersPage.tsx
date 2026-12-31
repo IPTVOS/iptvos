@@ -7,7 +7,7 @@ import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { useTextFilter } from '../lib/listState';
 import { fmtDate, fmtRelative, isExpired } from '../lib/format';
-import { fmtMoney } from '../lib/money';
+import { fmtMoney, fmtMoneySums, type MoneySum } from '../lib/money';
 import { useBillingSetup } from '../lib/queries';
 import type { Order, User } from '../lib/types';
 import {
@@ -27,6 +27,7 @@ interface Customer {
   last_login_at: string | null;
   line_count: number;
   paid_cents: number;
+  paid: MoneySum[]; // per currency
   order_count: number;
 }
 
@@ -57,7 +58,7 @@ export function CustomersPage() {
       ),
     },
     { key: 'lines', header: t('admin.nav_lines'), align: 'right', sortValue: (c) => c.line_count, cell: (c) => <span className="tabular">{c.line_count}</span> },
-    { key: 'paid', header: t('admin.customer_paid'), align: 'right', sortValue: (c) => c.paid_cents, cell: (c) => <span className="tabular">{c.paid_cents ? fmtMoney(c.paid_cents, currency, lang) : '–'}</span> },
+    { key: 'paid', header: t('admin.customer_paid'), align: 'right', sortValue: (c) => c.paid_cents, cell: (c) => <span className="tabular">{fmtMoneySums(c.paid, lang) || '–'}</span> },
     { key: 'created', header: t('admin.customer_since'), hideBelow: 'md', sortValue: (c) => c.created_at, cell: (c) => <span className="text-text-2">{fmtDate(c.created_at, lang)}</span> },
     { key: 'login', header: t('admin.customer_last_login'), hideBelow: 'lg', sortValue: (c) => c.last_login_at ?? '', cell: (c) => <span className="text-text-2">{c.last_login_at ? fmtRelative(c.last_login_at, lang) : '–'}</span> },
   ];
@@ -152,7 +153,7 @@ function CustomerDrawer({ id, currency, onClose }: { id: number; currency: strin
         <div className="grid grid-cols-2 gap-3 text-sm">
           <div><div className="text-xs text-muted">{t('admin.customer_since')}</div><div>{fmtDate(c.created_at, lang)}</div></div>
           <div><div className="text-xs text-muted">{t('admin.customer_last_login')}</div><div>{c.last_login_at ? fmtRelative(c.last_login_at, lang) : '–'}</div></div>
-          <div><div className="text-xs text-muted">{t('admin.customer_paid')}</div><div className="tabular">{fmtMoney(c.paid_cents, currency, lang)} · {t('admin.n_orders', { n: c.order_count })}</div></div>
+          <div><div className="text-xs text-muted">{t('admin.customer_paid')}</div><div className="tabular">{fmtMoneySums(c.paid, lang) || fmtMoney(0, currency, lang)} · {t('admin.n_orders', { n: c.order_count })}</div></div>
         </div>
         <div className="space-y-3 border-t border-border pt-5">
           <Switch checked={c.status === 'active'} disabled={!canWrite} onChange={(on) => patch.mutate({ status: on ? 'active' : 'disabled' })} label={t('admin.customer_active')} description={t('admin.customer_active_desc')} />

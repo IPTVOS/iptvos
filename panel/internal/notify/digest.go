@@ -43,10 +43,15 @@ var DigestIntervals = []int{0, 15, 30, 60, 120}
 
 type chanStat struct {
 	name, link string
-	hits       []time.Time          // counted problems (one per kind and episode)
+	hits       []chanHit            // counted problems (one per kind and episode)
 	last       map[string]time.Time // kind -> last counted
-	kinds      map[string]int       // kind -> count in the window
+	kinds      map[string]int       // kind -> count in the window (collect)
 	down       bool                 // down now (all sources failed / dead), until it plays again
+}
+
+type chanHit struct {
+	at   time.Time
+	kind string
 }
 
 type digest struct {
@@ -143,8 +148,7 @@ func (s *Service) count(ev Event) bool {
 		return true
 	}
 	c.last[kind] = now
-	c.hits = append(c.hits, now)
-	c.kinds[kind]++
+	c.hits = append(c.hits, chanHit{now, kind})
 	return true
 }
 
@@ -168,16 +172,17 @@ func (g *digest) collect(threshold int) []digestLine {
 	listed := map[string]bool{}
 	for link, c := range g.chans {
 		keep := c.hits[:0]
-		for _, t := range c.hits {
-			if t.After(cut) {
-				keep = append(keep, t)
+		c.kinds = map[string]int{}
+		for _, h := range c.hits {
+			if h.at.After(cut) {
+				keep = append(keep, h)
+				c.kinds[h.kind]++
 			}
 		}
 		c.hits = keep
 		for k, t := range c.last {
 			if t.Before(cut) {
 				delete(c.last, k)
-				delete(c.kinds, k)
 			}
 		}
 		if len(c.hits) == 0 && !c.down {

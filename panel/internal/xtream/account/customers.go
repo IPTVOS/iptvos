@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -111,7 +112,7 @@ func (h *Handler) customerRegister(w http.ResponseWriter, r *http.Request) {
 	case !validCustomerPassword(in.Password):
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.customer_password")
 		return
-	case len(in.Name) > 100:
+	case utf8.RuneCountInString(in.Name) > 100:
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.bad_request", "detail", "name too long")
 		return
 	}
@@ -212,12 +213,18 @@ func (h *Handler) InviteCustomer(ctx context.Context, c *store.Customer, base st
 		return errNoMailBase
 	}
 	tok := newToken()
-	if err := h.c.KVSet(ctx, "cust:reset:"+stbHash(tok), strconv.FormatInt(c.ID, 10), 72*time.Hour); err != nil {
+	if err := h.c.KVSet(ctx, "cust:reset:"+stbHash(tok), resetValue(c), 72*time.Hour); err != nil {
 		return err
 	}
 
 	h.mailTemplate(ctx, c, "invite", map[string]string{"link": base + "/account/reset?token=" + tok, "account.url": base + "/account"})
 	return nil
+}
+
+// resetValue is what a password link stands for: the customer and the
+// password it was made for. Once a password is set, the older links are used up.
+func resetValue(c *store.Customer) string {
+	return strconv.FormatInt(c.ID, 10) + ":" + pwStamp(c.PasswordHash)
 }
 
 func (h *Handler) sendVerify(r *http.Request, c *store.Customer) {
@@ -295,7 +302,7 @@ func (h *Handler) customerForgot(w http.ResponseWriter, r *http.Request) {
 		tok, base := newToken(), h.mailURL(r)
 		if base == "" {
 			h.log.Warn("log.customer_mail_failed", "email", c.Email, "error", errNoMailBase.Error())
-		} else if err := h.c.KVSet(r.Context(), "cust:reset:"+stbHash(tok), strconv.FormatInt(c.ID, 10), resetTTL); err == nil {
+		} else if err := h.c.KVSet(r.Context(), "cust:reset:"+stbHash(tok), resetValue(c), resetTTL); err == nil {
 			link := base + "/account/reset?token=" + tok
 			h.mailTemplate(r.Context(), c, "reset", map[string]string{"link": link, "account.url": base + "/account"})
 		}
@@ -319,8 +326,22 @@ func (h *Handler) customerReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	val, ok, err := h.c.KVTake(r.Context(), "cust:reset:"+stbHash(in.Token))
-	id, _ := strconv.ParseInt(val, 10, 64)
-	if err != nil || !ok || id == 0 {
+	idStr, stamp, _ := strings.Cut(val, ":")
+	id, _ := strconv.ParseInt(idStr, 10, 64)
+	var c *store.Customer
+	if err == nil && ok {
+		c, err = h.st.CustomerByID(r.Context(), id)
+	}
+	if err == nil && ok {
+		if stamp != "" {
+			ok = resetValue(c) == val
+		} else { // sent before 2.0.4: good until a password is set
+			var set bool
+			set, err = h.st.CustomerPasswordSet(r.Context(), id)
+			ok = !set
+		}
+	}
+	if err != nil || !ok {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.token_invalid")
 		return
 	}
@@ -329,8 +350,12 @@ func (h *Handler) customerReset(w http.ResponseWriter, r *http.Request) {
 		h.authError(w, r, err)
 		return
 	}
-	t := true // the link came by e-mail: the address works
-	if _, err := h.st.UpdateCustomer(r.Context(), id, store.CustomerPatch{PasswordHash: &hash, EmailVerified: &t}); err != nil {
+	err = h.st.ResetCustomerPassword(r.Context(), id, c.PasswordHash, hash)
+	if errors.Is(err, store.ErrNotFound) { // another link was quicker
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.token_invalid")
+		return
+	}
+	if err != nil {
 		h.authError(w, r, err)
 		return
 	}
@@ -398,7 +423,7 @@ func (h *Handler) customerProfile(w http.ResponseWriter, r *http.Request, s *ses
 	p := store.CustomerPatch{}
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
-		if len(n) > 100 {
+		if utf8.RuneCountInString(n) > 100 {
 			httpx.Error(w, r, h.b, http.StatusBadRequest, "error.bad_request", "detail", "name too long")
 			return
 		}

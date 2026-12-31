@@ -45,6 +45,25 @@ func (s *Store) AddChannelMinutes(ctx context.Context, day time.Time, minutes, p
 	return nil
 }
 
+// AddChannelHour adds viewer minutes per stream slug to the hour of at and
+// keeps the peak; hours older than two days go.
+func (s *Store) AddChannelHour(ctx context.Context, at time.Time, minutes, peaks map[string]int) error {
+	hour := at.UTC().Truncate(time.Hour)
+	var slugs []string
+	var mins, tops []int
+	for slug, m := range minutes {
+		slugs, mins, tops = append(slugs, slug), append(mins, m), append(tops, peaks[slug])
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO stat_channel_hours (hour, stream_id, viewer_minutes, peak)
+		SELECT $1, st.id, x.minutes, x.peak FROM unnest($2::text[], $3::int[], $4::int[]) x(slug, minutes, peak) JOIN streams st ON st.stream_slug = x.slug
+		ON CONFLICT (hour, stream_id) DO UPDATE SET viewer_minutes = stat_channel_hours.viewer_minutes + EXCLUDED.viewer_minutes,
+			peak = GREATEST(stat_channel_hours.peak, EXCLUDED.peak)`, hour, slugs, mins, tops); err != nil {
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `DELETE FROM stat_channel_hours WHERE hour < $1`, hour.Add(-48*time.Hour))
+	return err
+}
+
 // StatPoint is one bucket of a server's series.
 type StatPoint struct {
 	T       time.Time `json:"t"`
@@ -116,9 +135,25 @@ type TopChannel struct {
 }
 
 func (s *Store) TopChannels(ctx context.Context, sinceDay time.Time, limit int) ([]TopChannel, error) {
+	return s.topChannels(ctx, `stat_channels c JOIN streams st ON st.id = c.stream_id WHERE c.day >= $1::date`, sinceDay, limit)
+}
+
+// TopChannelsDay ranks the 24 hours before now (whole hours). While the hours
+// are counted only since today (dayStart, the day of the update), it is today.
+func (s *Store) TopChannelsDay(ctx context.Context, now, dayStart time.Time, limit int) ([]TopChannel, error) {
+	var first *time.Time
+	if err := s.pool.QueryRow(ctx, `SELECT min(hour) FROM stat_channel_hours`).Scan(&first); err != nil {
+		return nil, err
+	}
+	if first == nil || !first.Before(dayStart) {
+		return s.TopChannels(ctx, dayStart, limit)
+	}
+	return s.topChannels(ctx, `stat_channel_hours c JOIN streams st ON st.id = c.stream_id WHERE c.hour >= $1`, now.UTC().Truncate(time.Hour).Add(-24*time.Hour), limit)
+}
+
+func (s *Store) topChannels(ctx context.Context, from string, since time.Time, limit int) ([]TopChannel, error) {
 	rows, err := s.pool.Query(ctx, `SELECT st.id, st.name, st.logo_url, sum(c.viewer_minutes)::int, max(c.peak)
-		FROM stat_channels c JOIN streams st ON st.id = c.stream_id
-		WHERE c.day >= $1::date GROUP BY st.id ORDER BY 4 DESC LIMIT $2`, sinceDay, limit)
+		FROM `+from+` GROUP BY st.id ORDER BY 4 DESC LIMIT $2`, since, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -141,16 +176,20 @@ type DayCount struct {
 	Spent credit.Amount `json:"credits"`
 }
 
-// BusinessDays counts new lines and credits spent on lines per day (owners
-// limits to resellers' accounts; nil = all).
+// BusinessDays counts new lines and the resellers' credits spent on lines per
+// calendar day in tz. Each table is read once: the page covers 90 days, and a
+// big panel has a credit log of hundreds of thousands of rows.
 func (s *Store) BusinessDays(ctx context.Context, sinceDay time.Time, tz string) ([]DayCount, error) {
 	rows, err := s.pool.Query(ctx, `WITH days AS (
 			SELECT generate_series(($1::timestamptz AT TIME ZONE $2)::date, (now() AT TIME ZONE $2)::date, '1 day')::date AS d
+		), made AS (
+			SELECT (created_at AT TIME ZONE $2)::date AS d, count(*) AS n FROM users WHERE created_at >= $1 GROUP BY 1
+		), spent AS (
+			SELECT (created_at AT TIME ZONE $2)::date AS d, -sum(delta) AS n FROM credit_log
+			WHERE created_at >= $1 AND account_id IS NOT NULL AND reason IN ('line_create', 'line_extend', 'line_package', 'line_refund') GROUP BY 1
 		)
-		SELECT to_char(d, 'YYYY-MM-DD'),
-			(SELECT count(*) FROM users u WHERE (u.created_at AT TIME ZONE $2)::date = d)::int,
-			(SELECT COALESCE(-sum(delta), 0) FROM credit_log c WHERE c.account_id IS NOT NULL AND c.reason IN ('line_create', 'line_extend', 'line_package', 'line_refund') AND (c.created_at AT TIME ZONE $2)::date = d)::bigint
-		FROM days ORDER BY d`, sinceDay, tz)
+		SELECT to_char(d, 'YYYY-MM-DD'), COALESCE(made.n, 0)::int, COALESCE(spent.n, 0)::bigint
+		FROM days LEFT JOIN made USING (d) LEFT JOIN spent USING (d) ORDER BY d`, sinceDay, tz)
 	if err != nil {
 		return nil, err
 	}

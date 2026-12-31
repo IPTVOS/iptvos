@@ -70,7 +70,7 @@ func (s *Service) saveBrandLogo(w http.ResponseWriter, r *http.Request, a *store
 		return
 	}
 	s.brands.Invalidate()
-	httpx.JSON(w, http.StatusOK, map[string]any{"admin": view(updated)})
+	httpx.JSON(w, http.StatusOK, map[string]any{"admin": ownView(updated)})
 }
 
 // myBrand: the brand and domain the signed-in account shows, and where they

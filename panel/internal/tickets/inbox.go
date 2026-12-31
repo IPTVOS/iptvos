@@ -252,6 +252,23 @@ type Parsed struct {
 	To        []string
 	Text      string
 	Files     []store.TicketFile
+	Auto      bool // written by a program (an out-of-office note, a delivery report), not by a person
+}
+
+// automatic: the mail says itself that no person wrote it (RFC 3834 and the
+// older ways to say so).
+func automatic(h *gomail.Header) bool {
+	if v := strings.ToLower(strings.TrimSpace(h.Get("Auto-Submitted"))); v != "" && !strings.HasPrefix(v, "no") {
+		return true
+	}
+	if h.Get("X-Autoreply") != "" || h.Get("X-Autorespond") != "" {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(h.Get("Precedence"))) {
+	case "auto_reply", "auto-reply", "bulk", "junk":
+		return true
+	}
+	return false
 }
 
 // ParseMail reads a raw mail (text, attachments, addresses).
@@ -264,6 +281,7 @@ func ParseMail(raw []byte, maxFile int) (*Parsed, error) {
 	h := mr.Header
 	p.Subject, _ = h.Subject()
 	p.MessageID, _ = h.MessageID()
+	p.Auto = automatic(&h)
 	if from, err := h.AddressList("From"); err == nil && len(from) > 0 {
 		p.From = strings.ToLower(from[0].Address)
 	}
@@ -307,7 +325,13 @@ func ParseMail(raw []byte, maxFile int) (*Parsed, error) {
 	if p.Text == "" && htmlBody != "" {
 		p.Text = htmlText(htmlBody)
 	}
+	// a mail that does not name its charset: the database takes only UTF-8
+	p.Subject, p.Text = cleanText(p.Subject), cleanText(p.Text)
 	return p, nil
+}
+
+func cleanText(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
 }
 
 var (
@@ -342,7 +366,7 @@ func (s *Service) Ingest(ctx context.Context, raw []byte) bool {
 // IngestParsed turns a parsed mail into a ticket reply (Ingest; the replies
 // IPTVOS mail received for the panel come parsed already).
 func (s *Service) IngestParsed(ctx context.Context, p *Parsed) bool {
-	if p.From == "" {
+	if p.From == "" || p.Auto { // an out-of-office note must not reopen a ticket
 		return false
 	}
 	if p.MessageID != "" {

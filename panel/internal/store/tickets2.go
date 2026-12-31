@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -72,10 +75,18 @@ func (s *Store) DeleteSLAPolicy(ctx context.Context, id int) error {
 	return mapErr(err)
 }
 
-// SetTicketSLA stores the policy and due times of a ticket.
+// SetTicketSLA stores the policy and due times of a ticket. What has happened
+// stays: the first response with its due time, a wait for the requester that
+// is still going on, and a time that was missed and is missed by the new due
+// time too.
 func (s *Store) SetTicketSLA(ctx context.Context, id int64, sla *int, firstDue, resDue *time.Time) error {
-	_, err := s.pool.Exec(ctx, `UPDATE tickets SET sla_id = $2, first_response_due = $3, resolution_due = $4, sla_paused_at = NULL,
-		sla_first_breached = false, sla_res_breached = false WHERE id = $1`, id, sla, firstDue, resDue)
+	_, err := s.pool.Exec(ctx, `UPDATE tickets SET sla_id = $2, resolution_due = $4,
+		first_response_due = CASE WHEN first_response_at IS NULL THEN $3::timestamptz ELSE first_response_due END,
+		sla_paused_at = CASE WHEN $4::timestamptz IS NULL THEN NULL ELSE sla_paused_at END,
+		sla_first_breached = sla_first_breached AND (first_response_at IS NOT NULL OR COALESCE($3::timestamptz < now(), false)),
+		sla_res_breached = CASE WHEN COALESCE(resolved_at, closed_at) IS NOT NULL THEN COALESCE(COALESCE(resolved_at, closed_at) > $4::timestamptz, false)
+			ELSE sla_res_breached AND COALESCE($4::timestamptz < now(), false) END
+		WHERE id = $1`, id, sla, firstDue, resDue)
 	return mapErr(err)
 }
 
@@ -555,20 +566,28 @@ func (s *Store) KBArticles(ctx context.Context, f KBFilter) ([]KBArticle, error)
 	}
 	order := "sort, id"
 	if q := strings.TrimSpace(f.Query); q != "" {
-		// any word in the title (or translated title) counts, the body less
-		words := strings.Fields(strings.ToLower(q))
-		var parts []string
-		var score []string
-		for _, wd := range words {
-			if len(wd) < 3 {
+		// any word in the title (or translated title) counts, the body less;
+		// one or two letters ("tv", "4k") only where a word begins
+		var long, short, score []string
+		for _, wd := range strings.Fields(strings.ToLower(q)) {
+			wd = strings.TrimFunc(wd, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+			if wd == "" {
 				continue
 			}
-			p := arg("%" + wd + "%")
-			parts = append(parts, "(lower(title) LIKE "+p+" OR lower(body) LIKE "+p+" OR lower(translations::text) LIKE "+p+")")
-			score = append(score, "(CASE WHEN lower(title) LIKE "+p+" THEN 3 ELSE 0 END + CASE WHEN lower(body) LIKE "+p+" THEN 1 ELSE 0 END)")
+			list, op, p := &long, " LIKE ", ""
+			if utf8.RuneCountInString(wd) < 3 {
+				list, op, p = &short, " ~ ", arg(`\m`+regexp.QuoteMeta(wd))
+			} else {
+				p = arg("%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(wd) + "%")
+			}
+			*list = append(*list, "(lower(title)"+op+p+" OR lower(body)"+op+p+" OR lower(translations::text)"+op+p+")")
+			score = append(score, "(CASE WHEN lower(title)"+op+p+" THEN 3 ELSE 0 END + CASE WHEN lower(body)"+op+p+" THEN 1 ELSE 0 END)")
 		}
-		if len(parts) > 0 {
-			w = append(w, "("+strings.Join(parts, " OR ")+")")
+		if len(long) == 0 { // beside longer words the short ones ("is", "my") only sort
+			long = short
+		}
+		if len(long) > 0 {
+			w = append(w, "("+strings.Join(long, " OR ")+")")
 			order = "(" + strings.Join(score, " + ") + ") DESC, sort, id"
 		}
 	}

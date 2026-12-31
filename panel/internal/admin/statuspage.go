@@ -678,8 +678,14 @@ func (h *Handler) incidentUpdateAdd(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "a text of up to 2000 characters")
 		return
 	}
-	if _, err := h.st.IncidentByID(r.Context(), id); err != nil {
+	inc, err := h.st.IncidentByID(r.Context(), id)
+	if err != nil {
 		h.fail(w, r, err)
+		return
+	}
+	// the right "servers" is enough for what the status watch opened; the rest is the support team's
+	if !strings.HasPrefix(inc.Source, "auto:") && !principal(r).Writes("support") {
+		httpx.Error(w, r, h.b, http.StatusForbidden, "error.forbidden")
 		return
 	}
 	u, err := h.st.AddIncidentUpdate(r.Context(), id, in.Text, principalName(r))

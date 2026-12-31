@@ -355,7 +355,11 @@ The events:
 Every call carries the headers `X-IPTVOS-Event`, `X-IPTVOS-Delivery` and
 `X-IPTVOS-Signature` (HMAC-SHA256 with the secret). If your server does not
 answer successfully, the panel tries twice more, after 30 seconds and after
-5 minutes.
+5 minutes. A repeated call can therefore arrive after a later event: `created`
+in the call says when it happened, and `X-IPTVOS-Delivery` stays the same for
+every attempt. No more attempts follow once the webhook is switched off or
+deleted, or its account is disabled. A server that answers slowly does not
+hold up the other webhooks; up to 5,000 events wait for one webhook.
 
 Per webhook there is:
 
@@ -365,8 +369,8 @@ Per webhook there is:
 - **New secret**: creates a new secret; the old one stops working.
 - **Delete**.
 
-The team can create up to 20 webhooks; the resellers' webhooks count towards
-this. Each reseller has their own 20. A reseller's webhooks get the events of their own
+Each account can create up to 20 webhooks. The webhooks of a disabled account
+get no events. A reseller's webhooks get the events of their own
 lines and of the lines below them; the team's webhooks get all events. The team
 also sees the resellers' webhooks in this card.
 

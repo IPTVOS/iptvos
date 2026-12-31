@@ -3,6 +3,7 @@ package tickets
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -58,5 +59,37 @@ func TestReplyAddress(t *testing.T) {
 	}
 	if got := (Mailbox{Address: "help@tv.example.com"}).replyAddress(tk); got != "help@tv.example.com" {
 		t.Fatal(got)
+	}
+}
+
+// TestAutomaticMail: out-of-office notes are no answers; a person's mail is.
+func TestAutomaticMail(t *testing.T) {
+	for header, want := range map[string]bool{
+		"Auto-Submitted: auto-replied": true, "Auto-Submitted: auto-generated": true, "Precedence: auto_reply": true, "X-Autoreply: yes": true,
+		"Auto-Submitted: no": false, "Precedence: normal": false, "X-Mailer: Phone": false,
+	} {
+		p, err := ParseMail([]byte(header+"\r\n"+sample), 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Auto != want {
+			t.Errorf("%s: automatic %v", header, p.Auto)
+		}
+	}
+	p, _ := ParseMail([]byte("Auto-Submitted: auto-replied\r\n"+sample), 1<<20)
+	if (&Service{}).IngestParsed(t.Context(), p) {
+		t.Error("an out-of-office note became an answer")
+	}
+}
+
+// TestMailWithoutCharset: a mail that does not say its charset still becomes
+// text the database takes.
+func TestMailWithoutCharset(t *testing.T) {
+	p, err := ParseMail([]byte("From: a@example.com\r\nSubject: x\r\n\r\nGr\xfc\xdfe\r\n"), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !utf8.ValidString(p.Text) || !strings.HasPrefix(p.Text, "Gr") {
+		t.Errorf("text %q", p.Text)
 	}
 }

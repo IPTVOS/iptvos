@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"strconv"
 	"time"
 )
 
@@ -90,11 +91,23 @@ type NewsRecipient struct {
 	Token string
 }
 
-// NewsRecipients: up to limit customers of the audience a newsletter has not gone to yet.
+// newsTries: how often a recipient the newsletter failed for is tried.
+const newsTries = 2
+
+// newsDue: the customers of an audience a newsletter still goes to; n is
+// their failed attempt, if any.
+func newsDue(audience string) string {
+	return `customers c LEFT JOIN newsletter_sends n ON n.newsletter_id = $2 AND n.customer_id = c.id
+		WHERE ` + newsAudience + NewsAudiences[audience] + ` AND NOT ` + newsAsleep + `
+		AND (n.customer_id IS NULL OR (n.state = 'failed' AND n.tries < ` + strconv.Itoa(newsTries) + `))`
+}
+
+// NewsRecipients: up to limit customers of the audience a newsletter goes to
+// next; those it failed for come after all others.
 func (s *Store) NewsRecipients(ctx context.Context, newsletter int64, lang, audience string, limit int) ([]NewsRecipient, error) {
-	rows, err := s.pool.Query(ctx, `SELECT c.id, c.email, c.name, c.lang, COALESCE(c.news_token, '') FROM customers c
-		WHERE `+newsAudience+NewsAudiences[audience]+` AND NOT `+newsAsleep+` AND NOT EXISTS (SELECT 1 FROM newsletter_sends n WHERE n.newsletter_id = $2 AND n.customer_id = c.id)
-		ORDER BY `+newsFirst+` LIMIT $3`, lang, newsletter, limit)
+	rows, err := s.pool.Query(ctx, `SELECT c.id, c.email, c.name, c.lang, COALESCE(c.news_token, '') FROM `+newsDue(audience)+`
+		AND (n.try_at IS NULL OR n.try_at <= now())
+		ORDER BY n.customer_id IS NOT NULL, n.created_at, `+newsFirst+` LIMIT $3`, lang, newsletter, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +121,12 @@ func (s *Store) NewsRecipients(ctx context.Context, newsletter int64, lang, audi
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// NewsNextTry: when those a newsletter failed for are tried again; nil: nobody is left.
+func (s *Store) NewsNextTry(ctx context.Context, newsletter int64, lang, audience string) (at *time.Time, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT min(COALESCE(n.try_at, now())) FROM `+newsDue(audience), lang, newsletter).Scan(&at)
+	return at, err
 }
 
 // Newsletter is one campaign.
@@ -198,9 +217,12 @@ func (s *Store) DeleteNewsletter(ctx context.Context, id int64) error {
 	return s.exec1(ctx, `DELETE FROM newsletters WHERE id = $1 AND state IN ('draft', 'scheduled')`, id)
 }
 
-// StartNewsletter: a draft (or a paused one) goes out, its links to base.
+// StartNewsletter: a draft (or a paused one) goes out, its links to base. A
+// paused one tries those it failed for without waiting, after the others.
 func (s *Store) StartNewsletter(ctx context.Context, id int64, base string) error {
-	return s.exec1(ctx, `UPDATE newsletters SET state = 'sending', pause_reason = '', next_try_at = NULL,
+	return s.exec1(ctx, `WITH again AS (UPDATE newsletter_sends SET try_at = NULL WHERE newsletter_id = $1 AND state = 'failed'
+			AND EXISTS (SELECT 1 FROM newsletters WHERE id = $1 AND state = 'paused'))
+		UPDATE newsletters SET state = 'sending', pause_reason = '', next_try_at = NULL,
 		base_url = CASE WHEN $2 = '' THEN base_url ELSE $2 END, started_at = COALESCE(started_at, now())
 		WHERE id = $1 AND state IN ('draft', 'paused', 'scheduled')`, id, base)
 }
@@ -224,21 +246,36 @@ func (s *Store) SendingNewsletters(ctx context.Context) ([]Newsletter, error) {
 	return out, rows.Err()
 }
 
-// NoteNewsSend records one recipient (sent, failed or refused) once.
-func (s *Store) NoteNewsSend(ctx context.Context, newsletter, customer int64, state, msg, messageID string) {
-	tag, err := s.pool.Exec(ctx, `INSERT INTO newsletter_sends (newsletter_id, customer_id, state, error, message_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-		newsletter, customer, state, msg, messageID)
-	if err != nil || tag.RowsAffected() == 0 {
-		return
-	}
-	if state == "sent" {
-		_, _ = s.pool.Exec(ctx, `UPDATE newsletters SET sent_count = sent_count + 1 WHERE id = $1`, newsletter)
-	} else {
-		_, _ = s.pool.Exec(ctx, `UPDATE newsletters SET failed_count = failed_count + 1 WHERE id = $1`, newsletter)
-	}
+// NewsSend is how the newsletter went to one recipient.
+type NewsSend struct {
+	Newsletter, Customer int64
+	// State: sent, failed (tried again after TryAt), refused (the address
+	// takes no mail) or unclear (sent, but the mail server's answer was lost).
+	State     string
+	Error     string
+	MessageID string
+	Uncounted bool // failed because the mail server was down: not one of the recipient's tries
+	TryAt     *time.Time
 }
 
-// NewsletterWait: the day's cap is reached – on again at until.
+// NoteNewsSend records an attempt. Only a failed recipient's is replaced.
+func (s *Store) NoteNewsSend(ctx context.Context, n NewsSend) error {
+	tries := 1
+	if n.Uncounted {
+		tries = 0
+	}
+	_, err := s.pool.Exec(ctx, `WITH before AS (SELECT 1 FROM newsletter_sends WHERE newsletter_id = $1 AND customer_id = $2),
+		noted AS (INSERT INTO newsletter_sends AS s (newsletter_id, customer_id, state, error, message_id, tries, try_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (newsletter_id, customer_id) DO UPDATE SET state = EXCLUDED.state, error = EXCLUDED.error, message_id = EXCLUDED.message_id,
+				tries = s.tries + EXCLUDED.tries, try_at = EXCLUDED.try_at, created_at = now()
+			WHERE s.state = 'failed' RETURNING 1)
+		UPDATE newsletters SET sent_count = sent_count + ($3 = 'sent')::int,
+			failed_count = GREATEST(0, failed_count + ($3 <> 'sent')::int - (SELECT count(*) FROM before)::int)
+		WHERE id = $1 AND EXISTS (SELECT 1 FROM noted)`, n.Newsletter, n.Customer, n.State, n.Error, n.MessageID, tries, n.TryAt)
+	return err
+}
+
+// NewsletterWait: nothing to do for a newsletter before until.
 func (s *Store) NewsletterWait(ctx context.Context, id int64, until time.Time) {
 	_, _ = s.pool.Exec(ctx, `UPDATE newsletters SET next_try_at = $2 WHERE id = $1`, id, until)
 }
@@ -270,7 +307,9 @@ func (s *Store) NewsUnsubscribedFrom(ctx context.Context, newsletter int64) {
 // NewsStats: a newsletter's numbers.
 type NewsStats struct {
 	Sent       int `json:"sent"`
-	Failed     int `json:"failed"`
+	Failed     int `json:"failed"`  // everybody it was not (or not surely) sent to
+	Refused    int `json:"refused"` // of them: the address takes no mail
+	Unclear    int `json:"unclear"` // of them: sent, but the mail server's answer was lost
 	Opened     int `json:"opened"`
 	Clicked    int `json:"clicked"`
 	Delivered  int `json:"delivered"`
@@ -281,10 +320,39 @@ type NewsStats struct {
 func (s *Store) NewsletterStats(ctx context.Context, id int64) (NewsStats, error) {
 	var st NewsStats
 	err := s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state = 'sent'), count(*) FILTER (WHERE state <> 'sent'),
+		count(*) FILTER (WHERE state = 'refused'), count(*) FILTER (WHERE state = 'unclear'),
 		count(opened_at), count(clicked_at), count(*) FILTER (WHERE delivery = 'delivered'), count(*) FILTER (WHERE delivery = 'bounced'),
 		count(*) FILTER (WHERE delivery = 'complained') FROM newsletter_sends WHERE newsletter_id = $1`, id).
-		Scan(&st.Sent, &st.Failed, &st.Opened, &st.Clicked, &st.Delivered, &st.Bounced, &st.Complained)
+		Scan(&st.Sent, &st.Failed, &st.Refused, &st.Unclear, &st.Opened, &st.Clicked, &st.Delivered, &st.Bounced, &st.Complained)
 	return st, err
+}
+
+// NewsUnsent is a recipient a newsletter was not (or not surely) sent to.
+type NewsUnsent struct {
+	CustomerID int64     `json:"customer_id"`
+	Email      string    `json:"email"`
+	State      string    `json:"state"` // failed | refused | unclear
+	Error      string    `json:"error"`
+	At         time.Time `json:"at"`
+}
+
+// NewsletterUnsent: the newest 200 of them.
+func (s *Store) NewsletterUnsent(ctx context.Context, id int64) ([]NewsUnsent, error) {
+	rows, err := s.pool.Query(ctx, `SELECT c.id, c.email, n.state, n.error, n.created_at FROM newsletter_sends n JOIN customers c ON c.id = n.customer_id
+		WHERE n.newsletter_id = $1 AND n.state <> 'sent' ORDER BY n.created_at DESC, c.id LIMIT 200`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []NewsUnsent{}
+	for rows.Next() {
+		var u NewsUnsent
+		if err := rows.Scan(&u.CustomerID, &u.Email, &u.State, &u.Error, &u.At); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
 }
 
 // NewsletterTemplate: one of the panel's own starting points.

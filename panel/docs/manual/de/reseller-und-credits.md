@@ -173,8 +173,8 @@ Unter der Tabelle führt ein Link zu den **Reseller-Gruppen**.
    mit Ihnen.“
 3. **Gruppe**: **Master Reseller**. „Die Gruppe gibt dem Konto seine
    Berechtigungen. Sie gehen nie über die des übergeordneten Kontos hinaus.“
-4. **Benutzername**: `muster-media`. Damit meldet sich das Konto an; er lässt
-   sich später nicht ändern.
+4. **Benutzername**: `muster-media`. Damit meldet sich das Konto an; es
+   kann ihn später unter **Mein Konto** ändern.
 5. **Zugriff**: wähle, wie das Konto zu seinem Passwort kommt:
    - **Einladung senden**: Die Person bekommt eine E-Mail mit einem Link
      (72 h gültig) und wählt ihr Passwort selbst. Geht nur, wenn der
@@ -399,7 +399,8 @@ Die Ansicht aktualisiert sich jede Minute.
 
 **Kunden & Verkauf › Reseller › Reseller-Berichte** zeigt Credits und Lines pro
 Reseller in einem Zeitraum. Wähle **Von** und **Bis** (Vorgabe: der laufende
-Monat bis heute, das Bis-Datum zählt mit).
+Monat bis heute, das Bis-Datum zählt mit). Tage und Monate richten sich nach der
+Zeitzone des Panels.
 
 - Kacheln: **Credits erhalten**, **Credits verbraucht**, **Lines erstellt** (mit
   „{n} verlängert“) und **Bezahlt (Pakete)**.
@@ -408,7 +409,9 @@ Monat bis heute, das Bis-Datum zählt mit).
   Sub-Reseller**, **Lines erstellt**, **Verlängert**, **Aktive Lines**
   (aktiv / gesamt) und das aktuelle Guthaben (**Credits**). Sortiert ist nach
   **Credits verbraucht**; ein Klick auf eine Spaltenüberschrift sortiert um.
-- **CSV** lädt die Tabelle herunter.
+- **CSV** lädt die Tabelle herunter. Hat ein Konto in mehreren Währungen
+  bezahlt, steht es mit einer Zeile je Währung darin; die übrigen Zahlen stehen
+  in der ersten.
 
 So werden die Zahlen gezählt:
 
@@ -417,7 +420,7 @@ So werden die Zahlen gezählt:
 | **Credits erhalten** | Von dir gebucht, gekauft und vom Konto darüber übertragen. |
 | **Credits verbraucht** | Für Lines und Unlimited-Plan ausgegeben, abzüglich Erstattungen. |
 | **An Sub-Reseller** | An Konten darunter übertragen oder verkauft. |
-| **Bezahlt (Pakete)** | Bezahlte Shop-Bestellungen im Zeitraum. Geldbeträge, die du beim Buchen von Hand einträgst, zählen hier nicht. |
+| **Bezahlt (Pakete)** | Bezahlte Shop-Bestellungen im Zeitraum. Geldbeträge, die du beim Buchen von Hand einträgst, zählen hier nicht. Verschiedene Währungen stehen nebeneinander und werden nicht zusammengezählt. |
 
 > **Hinweis:** Weil Credits den Baum hinunter weitergegeben werden, erscheint
 > derselbe Credit auf mehreren Ebenen unter **Credits erhalten**. Die Summe in

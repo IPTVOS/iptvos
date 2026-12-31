@@ -34,6 +34,60 @@ func TestAddBusiness(t *testing.T) {
 	}
 }
 
+// On the days the clock changes, 9:00 stays 9:00.
+func TestAddBusinessClockChange(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Skip(err)
+	}
+	h := Hours{Enabled: true}
+	for d := range h.Days {
+		h.Days[d] = [2]int{9 * 60, 18 * 60}
+	}
+	for _, day := range []string{"2026-03-29", "2026-10-25"} { // Sundays: 23 and 25 hours
+		start, _ := time.ParseInLocation("2006-01-02 15:04", day+" 07:00", loc)
+		want, _ := time.ParseInLocation("2006-01-02 15:04", day+" 10:00", loc)
+		if got := AddBusiness(start, 60, h, loc); !got.Equal(want) {
+			t.Errorf("%s: %s, want 10:00", day, got.Format("15:04"))
+		}
+	}
+}
+
+// Where the clock changes at midnight, a day can begin at 1:00.
+func TestAddBusinessMidnightChange(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skip(err)
+	}
+	at := func(s string) time.Time {
+		v, err := time.ParseInLocation("2006-01-02 15:04", s, loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	office, always := Hours{Enabled: true}, Hours{Enabled: true}
+	for d := range office.Days {
+		office.Days[d], always.Days[d] = [2]int{9 * 60, 18 * 60}, [2]int{0, 24 * 60}
+	}
+	for _, c := range []struct {
+		h     Hours
+		start string
+		min   int
+		want  string
+	}{
+		{office, "2026-09-05 17:30", 60, "2026-09-06 09:30"}, // no 0:00 on September 6
+		{office, "2026-09-04 17:30", 60 + 9*60, "2026-09-06 09:30"},
+		{office, "2026-04-04 17:30", 60, "2026-04-05 09:30"}, // 23:00 twice on April 4
+		{always, "2026-09-05 23:00", 120, "2026-09-06 02:00"},
+		{always, "2026-09-05 12:00", 48 * 60, "2026-09-07 13:00"},
+	} {
+		if got := AddBusiness(at(c.start), c.min, c.h, loc); !got.Equal(at(c.want)) {
+			t.Errorf("%s + %d min = %s, want %s", c.start, c.min, got.Format("2006-01-02 15:04"), c.want)
+		}
+	}
+}
+
 func TestPolicyFor(t *testing.T) {
 	cat := 3
 	list := []store.SLAPolicy{

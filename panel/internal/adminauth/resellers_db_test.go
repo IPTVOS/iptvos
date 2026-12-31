@@ -258,6 +258,16 @@ func TestResellerTree(t *testing.T) {
 		t.Fatalf("top reading low's prices: %d %v", code, out)
 	}
 	rows := out["packages"].([]any)
+	// low itself: its own price and permissions, nothing of the account above
+	lowPath := "/api/admin/accounts/" + strconv.FormatInt(low.ID, 10)
+	if code, own := call(s.accountPrices, as(low), "GET", lowPath+"/prices", low.ID, ""); code != 200 {
+		t.Errorf("low reading its own prices: %d", code)
+	} else if r := own["packages"].([]any)[0].(map[string]any); r["credits"] != float64(9) || r["parent_credits"] != float64(9) || r["list_credits"] != float64(9) {
+		t.Errorf("low's own prices: %v", r)
+	}
+	if code, own := call(s.accountRights, as(low), "GET", lowPath+"/permissions", low.ID, ""); code != 200 || own["parent"] != nil {
+		t.Errorf("low's own permissions: %d %v", code, own["parent"])
+	}
 	if len(rows) != 1 {
 		t.Fatalf("low's price rows %v (only p1, as top)", rows)
 	}
@@ -370,5 +380,17 @@ func TestResellerTree(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &groups)
 	if w.Code != 200 || len(groups) != 1 || groups[0]["id"] != float64(subreseller) {
 		t.Errorf("creatable groups of mid: %d %v", w.Code, groups)
+	}
+}
+
+// TestOwnViewWithoutNotes: the notes about a reseller stay with the team and
+// the account above ("Only your team sees them").
+func TestOwnViewWithoutNotes(t *testing.T) {
+	a := &store.Admin{ID: 7, Role: store.RoleReseller, Notes: "pays late"}
+	if v := ownView(a); v.Notes != "" {
+		t.Errorf("the reseller reads its notes: %q", v.Notes)
+	}
+	if view(a).Notes == "" {
+		t.Error("the team lost the notes")
 	}
 }

@@ -245,7 +245,7 @@ func (f TicketFilter) where() (string, []any) {
 		w = append(w, "t.assignee_id IS NULL")
 	}
 	if f.Overdue {
-		w = append(w, "((t.first_response_at IS NULL AND t.first_response_due < now()) OR (t.status NOT IN ('resolved', 'closed') AND t.sla_paused_at IS NULL AND t.resolution_due < now()))")
+		w = append(w, "(t.status NOT IN ('resolved', 'closed') AND ((t.first_response_at IS NULL AND t.first_response_due < now()) OR (t.sla_paused_at IS NULL AND t.resolution_due < now())))")
 	}
 	if f.IncidentID != nil {
 		w = append(w, "t.incident_id = "+arg(*f.IncidentID))

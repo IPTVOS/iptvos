@@ -317,7 +317,7 @@ Wie diese Meldungen zu Vorfällen werden, steht in Abschnitt 2.3.
 
 | Seite | Inhaber, Admin | Mitarbeiter | Betrachter |
 |---|---|---|---|
-| **Vorfälle** | alles | Bereich **Server**: lesen = Liste, schreiben = **Übernehmen**, **Lösen**, Notizen | nur ansehen |
+| **Vorfälle** | alles | Bereich **Server**: lesen = Liste, schreiben = **Übernehmen**, **Lösen**, Notizen, **Update veröffentlichen** und der Tab **Wartung** | nur ansehen |
 | **Restream-Verdacht** | alles | Bereich **Lines & Pakete**: lesen = Liste, schreiben = **Jetzt prüfen**, Aktionen, **Fingerprint** | nur ansehen |
 | **Stream-Zustand** | alles | Bereich **Einstellungen** | nur ansehen |
 
