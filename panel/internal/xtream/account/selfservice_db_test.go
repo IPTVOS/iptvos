@@ -167,3 +167,35 @@ func TestCookieOutlivesTheIdleTime(t *testing.T) {
 		t.Errorf("the cookie ends after %d s, the idle time may be %v from the last request", p.cookie.MaxAge, longest)
 	}
 }
+
+// Signing in with a box's portal key is no failed attempt, however often;
+// wrong keys are limited.
+func TestDeviceSignInCountsWrongKeysOnly(t *testing.T) {
+	p := newSelfPanel(t)
+	ctx, d := context.Background(), words.Digits(6)
+	mac := "00:1A:79:" + d[:2] + ":" + d[2:4] + ":" + d[4:]
+	box, err := p.h.st.CreateUser(ctx, store.NewUser{Username: "box" + words.Digits(9), Status: "active", MaxConnections: 1, Kind: "mag", MACs: []string{mac}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = p.h.st.DeleteUser(context.Background(), box.ID) })
+	key, err := p.h.st.EnsurePortalToken(ctx, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/api/account/login", nil)
+	for i := range 2 * portalKeyTries {
+		if p.h.accountByDevice(r, mac, key) == nil {
+			t.Fatalf("sign-in %d refused", i+1)
+		}
+	}
+	wrong := strings.Repeat("0", len(key))
+	for range portalKeyTries {
+		if p.h.accountByDevice(r, mac, wrong) != nil {
+			t.Fatal("a wrong key signs in")
+		}
+	}
+	if p.h.accountByDevice(r, mac, key) != nil {
+		t.Error("no limit after wrong keys")
+	}
+}
