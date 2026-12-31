@@ -5,7 +5,7 @@ import { ArrowLeft, BellRing, CheckCircle2, CircleCheck, Clock, Globe, Hand, Mes
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { fmtRelative } from '../lib/format';
+import { fmtRelative, dateTime } from '../lib/format';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, DataTable, EmptyState, PageHeader, StatCard, Tabs, Textarea, useToast, type Column } from '../components/ui';
 import { ProblemList, useProblems } from './EngineDashboard';
 import { NotifyHint } from './NotifyHint';
@@ -73,7 +73,7 @@ export function IncidentsPage() {
     // takes the room that is left; a long title is shortened (whole on hover and on the incident's page)
     { key: 'title', header: t('admin.oi_what'), className: 'w-full max-w-0', cell: (i) => <div className="min-w-0"><p className="truncate font-medium text-text" title={title(i)}>{title(i)}</p>
       <p className="text-xs text-muted">{t(`admin.oi_type_${i.type}`)}{i.occurrences > 1 ? ` · ${t('admin.oi_times', { n: i.occurrences })}` : ''}</p></div> },
-    { key: 'opened', header: t('admin.oi_opened'), cell: (i) => <span title={new Date(i.opened_at).toLocaleString()}>{fmtRelative(i.opened_at, lang)}</span> },
+    { key: 'opened', header: t('admin.oi_opened'), cell: (i) => <span title={dateTime(i.opened_at)}>{fmtRelative(i.opened_at, lang)}</span> },
     { key: 'duration', header: t('admin.oi_duration'), align: 'right', cell: (i) => <span className="tabular">{since(i.opened_at, i.resolved_at)}</span> },
   ];
   const tabs = [
@@ -128,7 +128,7 @@ export function IncidentPage() {
   return (
     <>
       <Link to="/incidents" className="mb-3 inline-flex items-center gap-1 text-sm text-muted hover:text-text"><ArrowLeft className="size-4" />{t('admin.nav_incidents')}</Link>
-      <PageHeader title={title(i)} description={`#${i.id} · ${t(`admin.oi_type_${i.type}`)} · ${t('admin.oi_opened')} ${new Date(i.opened_at).toLocaleString()}`}
+      <PageHeader title={title(i)} description={`#${i.id} · ${t(`admin.oi_type_${i.type}`)} · ${t('admin.oi_opened')} ${dateTime(i.opened_at)}`}
         actions={<div className="flex flex-wrap items-center gap-2">
           <LevelBadge i={i} />
           {canWrite && i.state === 'open' && <Button icon={<Hand />} loading={busy} onClick={() => act('ack')}>{t('admin.oi_ack')}</Button>}
@@ -141,7 +141,7 @@ export function IncidentPage() {
             <ol className="space-y-3">
               {(i.notes ?? []).map((n, k) => (
                 <li key={k} className="flex gap-3 text-sm">
-                  <span className="w-28 shrink-0 text-xs text-muted" title={new Date(n.at).toLocaleString()}>{fmtRelative(n.at, lang)}</span>
+                  <span className="w-28 shrink-0 text-xs text-muted" title={dateTime(n.at)}>{fmtRelative(n.at, lang)}</span>
                   <span className="min-w-0"><span className="font-medium text-text">{t(`admin.oi_ev_${n.kind}`)}</span>{n.actor && n.actor !== 'auto' ? <span className="text-muted"> · {n.actor}</span> : null}
                     {n.text && <span className="mt-0.5 block whitespace-pre-wrap text-text">{n.text}</span>}</span>
                 </li>

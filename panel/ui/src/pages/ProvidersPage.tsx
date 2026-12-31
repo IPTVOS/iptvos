@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { CircleAlert, CircleCheck, ListVideo, Pencil, Plus, RefreshCw, Server, ShieldCheck, Sparkles, Trash2, Unlink } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { fmtRelative } from '../lib/format';
+import { fmtRelative, formatLocale } from '../lib/format';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDeleteProvider, useProviders, useRefreshProvider, useSaveProvider, type ProviderInput } from '../lib/queries';
 import type { ProbeResult, Provider } from '../lib/types';
@@ -153,7 +153,7 @@ export function ProvidersPage() {
         );
       },
     },
-    { key: 'channels', header: t('admin.nav_streams'), align: 'right', hideBelow: 'sm', sortValue: (p) => p.stream_count, cell: (p) => <span className="tabular">{p.stream_count.toLocaleString()}</span> },
+    { key: 'channels', header: t('admin.nav_streams'), align: 'right', hideBelow: 'sm', sortValue: (p) => p.stream_count, cell: (p) => <span className="tabular">{p.stream_count.toLocaleString(formatLocale())}</span> },
     actionsColumn(t('admin.actions'), (p) => (
         <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
           <Button size="sm" variant="ghost" icon={<ListVideo />} onClick={() => nav(`/providers/${p.id}`)}>{t('admin.browse')}</Button>

@@ -16,6 +16,7 @@ import { GuideOffer } from './import/GuideOffer';
 import {
   DEFAULT_DELIVERY, actionOf, applyFallback, bouquetKnown, buildRequest, categoryKnown, initialPlan, keyOf, prefixName, targetType, totals, useDebounced, type Delivery, type Group, type Plan,
 } from './import/plan';
+import { formatLocale } from '../lib/format';
 
 /** The choices of the last import from this provider, where they still fit (category and bouquets must still exist).
  *  Saved with only the bouquet for unrecognized groups: still unrecognized (it follows that bouquet). */
@@ -211,12 +212,12 @@ export function ImportPage() {
         <PageHeader title={t('admin.import_m3u')} />
         <Card><CardBody className="space-y-4">
           <Alert tone="success" title={t('admin.import_done_title')}>
-            {t('admin.import_done', { created: result.created.toLocaleString(), skipped: result.skipped.toLocaleString(), cats: result.categories_created })}
-            {(result.backups ?? 0) > 0 && <div className="mt-1">{t('admin.import_done_backups', { n: result.backups!.toLocaleString() })}</div>}
-            {result.updated > 0 && <div className="mt-1">{t('admin.import_done_updated', { n: result.updated.toLocaleString() })}</div>}
-            {(result.series ?? 0) > 0 && <div className="mt-1">{t('admin.import_done_series', { series: result.series!.toLocaleString(), episodes: (result.episodes ?? 0).toLocaleString() })}</div>}
-            {(result.moved ?? 0) > 0 && <div className="mt-1">{t('admin.import_done_moved', { n: result.moved!.toLocaleString() })}</div>}
-            {(result.movies ?? 0) > 0 && <div className="mt-1">{t('admin.import_done_movies', { n: result.movies!.toLocaleString() })}</div>}
+            {t('admin.import_done', { created: result.created.toLocaleString(formatLocale()), skipped: result.skipped.toLocaleString(formatLocale()), cats: result.categories_created })}
+            {(result.backups ?? 0) > 0 && <div className="mt-1">{t('admin.import_done_backups', { n: result.backups!.toLocaleString(formatLocale()) })}</div>}
+            {result.updated > 0 && <div className="mt-1">{t('admin.import_done_updated', { n: result.updated.toLocaleString(formatLocale()) })}</div>}
+            {(result.series ?? 0) > 0 && <div className="mt-1">{t('admin.import_done_series', { series: result.series!.toLocaleString(formatLocale()), episodes: (result.episodes ?? 0).toLocaleString(formatLocale()) })}</div>}
+            {(result.moved ?? 0) > 0 && <div className="mt-1">{t('admin.import_done_moved', { n: result.moved!.toLocaleString(formatLocale()) })}</div>}
+            {(result.movies ?? 0) > 0 && <div className="mt-1">{t('admin.import_done_movies', { n: result.movies!.toLocaleString(formatLocale()) })}</div>}
             {result.bouquets.length > 0 && <div className="mt-1">{t('admin.nav_bouquets')}: {result.bouquets.join(', ')}</div>}
           </Alert>
           {result.series_failed && <Alert tone="warning">{t('admin.import_done_series_failed')}</Alert>}
@@ -342,24 +343,24 @@ export function ImportPage() {
         <div className="fixed right-0 bottom-[var(--bb-h,0px)] left-[var(--sb-w,0px)] z-20 border-t border-border bg-surface/95 backdrop-blur">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-6 py-3 text-[13px]">
             <span className="min-w-0 flex-1 basis-80">{t('admin.import_summary_v3', {
-              groups: included.length, add: sum.add.toLocaleString(), update: sum.update.toLocaleString(), skip: sum.skip.toLocaleString(), cats: newCats, bouquets: bouquetCount,
-            })}{sum.backup > 0 && <> · {t('admin.import_summary_backups', { n: sum.backup.toLocaleString() })}</>}{sum.otherCountry > 0 && <> · {t('admin.import_summary_other_country', { n: sum.otherCountry.toLocaleString() })}</>}{sum.episodes > 0 && <> · {t('admin.import_summary_episodes', { n: sum.episodes.toLocaleString() })}</>}</span>
+              groups: included.length, add: sum.add.toLocaleString(formatLocale()), update: sum.update.toLocaleString(formatLocale()), skip: sum.skip.toLocaleString(formatLocale()), cats: newCats, bouquets: bouquetCount,
+            })}{sum.backup > 0 && <> · {t('admin.import_summary_backups', { n: sum.backup.toLocaleString(formatLocale()) })}</>}{sum.otherCountry > 0 && <> · {t('admin.import_summary_other_country', { n: sum.otherCountry.toLocaleString(formatLocale()) })}</>}{sum.episodes > 0 && <> · {t('admin.import_summary_episodes', { n: sum.episodes.toLocaleString(formatLocale()) })}</>}</span>
             <Button size="sm" onClick={bouquetPerPrefix}>{t('admin.import_bouquet_per_prefix')}</Button>
             {run.error && <span className="text-danger">{(run.error as Error).message}</span>}
             <Button variant="primary" icon={<Download />} loading={run.isPending} disabled={included.length === 0 || work === 0} onClick={() => setConfirmRun(true)}>
-              {t('admin.import_run_n', { n: work.toLocaleString() })}
+              {t('admin.import_run_n', { n: work.toLocaleString(formatLocale()) })}
             </Button>
           </div>
         </div>
       )}
       {confirmRun && (
-        <Modal open onClose={() => setConfirmRun(false)} width={620} title={t('admin.import_run_n', { n: work.toLocaleString() })} description={t('admin.import_confirm_sub')}
+        <Modal open onClose={() => setConfirmRun(false)} width={620} title={t('admin.import_run_n', { n: work.toLocaleString(formatLocale()) })} description={t('admin.import_confirm_sub')}
           footer={<><Button onClick={() => setConfirmRun(false)}>{t('admin.cancel')}</Button><Button variant="primary" icon={<Download />} loading={run.isPending} disabled={serversMissing} onClick={start}>{t('admin.import_start')}</Button></>}>
           <div className="space-y-4">
             {ownDelivery > 0 && <Alert tone="info">{t('admin.import_defaults_hint', { n: ownDelivery })}</Alert>}
             {sum.liveUpdate > 0 && (
               <div className="space-y-4 rounded-lg border border-border p-4">
-                <p className="text-[13px] text-text-2">{t('admin.import_confirm_updates', { n: sum.liveUpdate.toLocaleString() })}</p>
+                <p className="text-[13px] text-text-2">{t('admin.import_confirm_updates', { n: sum.liveUpdate.toLocaleString(formatLocale()) })}</p>
                 <Switch checked={sets.servers} onChange={(servers) => setSets({ ...sets, servers })} label={t('admin.import_set_servers')} />
                 <Switch checked={sets.archive} onChange={(archive) => setSets({ ...sets, archive })} label={t('admin.import_set_archive')} />
                 <Switch checked={sets.epg} onChange={(epg) => setSets({ ...sets, epg })} label={t('admin.import_set_epg')} />

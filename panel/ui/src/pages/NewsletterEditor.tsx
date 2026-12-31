@@ -6,7 +6,7 @@ import {
   Send, Smartphone, Sparkles, Trash2, Tv, Wrench,
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import { fmtShare } from '../lib/format';
+import { fmtShare, dateTime, formatLocale } from '../lib/format';
 import { useI18n } from '../lib/i18n';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Field, Input, Modal, Segmented, Select, StatCard, Switch, Textarea, cn, useConfirm, useToast } from '../components/ui';
 import { SendingCard, nlTone, useNewsletters, waits, type ListState, type Newsletter } from './NewsletterPage';
@@ -102,7 +102,7 @@ function Editor({ n, state }: { n: Newsletter | null; state: ListState }) {
     const nid = await save();
     await api('POST', `/api/admin/newsletters/${nid}/schedule`, { at: new Date(at).toISOString() });
     qc.invalidateQueries({ queryKey: ['newsletters'] }); qc.invalidateQueries({ queryKey: ['newsletter', nid] });
-    toast(t('admin.nl_scheduled', { when: new Date(at).toLocaleString() })); nav('/newsletter');
+    toast(t('admin.nl_scheduled', { when: dateTime(at) })); nav('/newsletter');
   });
   const del = () => run(async () => {
     if (!(await confirm({ title: t('admin.nl_delete'), description: f.subject, confirmLabel: t('admin.nl_delete'), cancelLabel: t('admin.cancel'), danger: true }))) return;
@@ -155,8 +155,8 @@ function Editor({ n, state }: { n: Newsletter | null; state: ListState }) {
                   <option value="">{t('admin.nl_lang_all')}</option>
                   {state.langs.map((l) => <option key={l} value={l}>{languageName(l)}</option>)}
                 </Select>
-                <p className="text-2xl font-semibold tabular-nums text-text">{audience.toLocaleString()}<span className="ml-1.5 text-sm font-normal text-text-2">{t('admin.nlx_recipients')}</span></p>
-                {!!count.data?.skipped && <p className="-mt-2 text-xs text-text-2">{t('admin.nlx_skipped', { n: count.data.skipped.toLocaleString() })}</p>}
+                <p className="text-2xl font-semibold tabular-nums text-text">{audience.toLocaleString(formatLocale())}<span className="ml-1.5 text-sm font-normal text-text-2">{t('admin.nlx_recipients')}</span></p>
+                {!!count.data?.skipped && <p className="-mt-2 text-xs text-text-2">{t('admin.nlx_skipped', { n: count.data.skipped.toLocaleString(formatLocale()) })}</p>}
                 <Switch checked={f.track} onChange={(v) => change({ track: v })} label={t('admin.nl_track')} description={t('admin.nl_track_hint')} />
               </CardBody>
             </Card>

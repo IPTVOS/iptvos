@@ -6,7 +6,7 @@ import {
   SlidersHorizontal, Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX,
 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
-import { fmtDate, fmtKbps, fmtRelative } from '../lib/format';
+import { fmtDate, fmtKbps, fmtRelative, dateTime } from '../lib/format';
 import { failedStarts, startText, useStartOutcome, type ControlResult } from './StartReasons';
 import { useStreamHealth } from '../lib/queries';
 import type { HealthData } from '../lib/types';
@@ -441,7 +441,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       },
       {
         key: 'created', header: t('admin.col_created'), title: t('admin.col_created'), hideBelow: 'xl', sortValue: (s) => s.created_at,
-        cell: (s) => <span className="text-text-2 tabular" title={new Date(s.created_at).toLocaleString()}>{fmtDate(s.created_at, lang)}</span>,
+        cell: (s) => <span className="text-text-2 tabular" title={dateTime(s.created_at)}>{fmtDate(s.created_at, lang)}</span>,
       },
       {
         key: 'actions', header: <span className="sr-only">{t('admin.actions')}</span>, title: t('admin.actions'), align: 'right', sticky: 'right', className: cn('w-px', !dense && 'px-3!'),
@@ -716,7 +716,7 @@ function StatusCell({ s, status, reason, live, health, names, compact, onRestart
   switch (status) {
     case 'online':
       return wrap(<><ChannelStatusBadge status={status} />
-        {live?.since && <span className="text-[11px] text-muted tabular" title={new Date(live.since).toLocaleString()}>{uptimeSince(live.since, t)}</span>}
+        {live?.since && <span className="text-[11px] text-muted tabular" title={dateTime(live.since)}>{uptimeSince(live.since, t)}</span>}
         {live && live.source > 0 && <Badge tone="warning">{t('admin.st_backup')}</Badge>}
         {dropouts}</>);
     case 'starting':

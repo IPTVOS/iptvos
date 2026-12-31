@@ -7,7 +7,7 @@ import {
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
-import { fmtBytes, fmtDate, fmtRelative } from '../../lib/format';
+import { fmtBytes, fmtDate, fmtRelative, formatLocale } from '../../lib/format';
 import { useLibraries, useTMDBStatus, useInbox } from '../../lib/queries';
 import type { Title, TitleSource, TitleState } from '../../lib/types';
 import {
@@ -298,19 +298,19 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
       {nomatch > 0 && state !== 'nomatch' && (
         <Alert tone="warning" className="mb-4">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="flex-1">{t('admin.t_nomatch_notice', { n: nomatch.toLocaleString() })}</span>
+            <span className="flex-1">{t('admin.t_nomatch_notice', { n: nomatch.toLocaleString(formatLocale()) })}</span>
             <Button size="sm" onClick={() => update({ state: 'nomatch', page: '' })}>{t('admin.t_nomatch_show')}</Button>
           </div>
         </Alert>
       )}
       <div className="mb-4 grid grid-cols-2 gap-5 md:grid-cols-4">
         <StatCard icon={kind === 'movie' ? <Clapperboard /> : <Tv />} accent="orange" loading={!st} label={t(kind === 'movie' ? 'admin.nav_movies' : 'admin.nav_series')}
-          value={(st?.in_library ?? 0).toLocaleString()} />
+          value={(st?.in_library ?? 0).toLocaleString(formatLocale())} />
         {kind === 'series'
-          ? <StatCard icon={<Rows3 />} accent="blue" loading={!st} label={t('admin.episodes')} value={(st?.episodes ?? 0).toLocaleString()} />
-          : <StatCard icon={<Rows3 />} accent="blue" loading={!st} label={t('admin.t_quality')} value={`${(st?.res['2160'] ?? 0).toLocaleString()} 4K`}
-            sub={st && `${(st.res['1080'] ?? 0).toLocaleString()} 1080p · ${(st.res['720'] ?? 0).toLocaleString()} 720p · ${(st.res['sd'] ?? 0).toLocaleString()} SD`} />}
-        <StatCard icon={<HardDrive />} accent="teal" loading={!st} label={t('admin.size')} value={fmtBytes(st?.bytes ?? 0)} sub={st && t('admin.t_stat_files', { n: st.files.toLocaleString() })} />
+          ? <StatCard icon={<Rows3 />} accent="blue" loading={!st} label={t('admin.episodes')} value={(st?.episodes ?? 0).toLocaleString(formatLocale())} />
+          : <StatCard icon={<Rows3 />} accent="blue" loading={!st} label={t('admin.t_quality')} value={`${(st?.res['2160'] ?? 0).toLocaleString(formatLocale())} 4K`}
+            sub={st && `${(st.res['1080'] ?? 0).toLocaleString(formatLocale())} 1080p · ${(st.res['720'] ?? 0).toLocaleString(formatLocale())} 720p · ${(st.res['sd'] ?? 0).toLocaleString(formatLocale())} SD`} />}
+        <StatCard icon={<HardDrive />} accent="teal" loading={!st} label={t('admin.size')} value={fmtBytes(st?.bytes ?? 0)} sub={st && t('admin.t_stat_files', { n: st.files.toLocaleString(formatLocale()) })} />
         <StatCard icon={<HardDrive />} accent="violet" loading={!st} label={t('admin.t_stat_servers')} value={st?.servers.length ?? 0}
           sub={st && (st.servers.map((x) => `${x.name} ${fmtBytes(x.bytes)}`).join(' · ') || '–')} />
       </div>
@@ -336,7 +336,7 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
             <Select value={source} onChange={(e) => update({ source: e.target.value, page: '' })} aria-label={t('admin.t_source')} className="w-full sm:w-44">
               <option value="">{t('admin.t_any_source')}</option>
               {SOURCES.map((s) => (
-                <option key={s} value={s}>{t(`admin.t_src_${s}`)}{c?.[`source:${s}`] !== undefined ? ` (${c[`source:${s}`].toLocaleString()})` : ''}</option>
+                <option key={s} value={s}>{t(`admin.t_src_${s}`)}{c?.[`source:${s}`] !== undefined ? ` (${c[`source:${s}`].toLocaleString(formatLocale())})` : ''}</option>
               ))}
             </Select>
             <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
@@ -378,7 +378,7 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
         </div>
         {data && (
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-2.5 text-[13px] text-muted">
-            <span>{t('admin.t_total', { n: data.total.toLocaleString() })}</span>
+            <span>{t('admin.t_total', { n: data.total.toLocaleString(formatLocale()) })}</span>
             <Select value={perPage} onChange={(e) => { const v = Number(e.target.value); setPerPage(v); try { localStorage.setItem('titles.per_page', String(v)); } catch { /* private mode */ } update({ page: '' }); }}
               aria-label={t('admin.t_per_page')} className="w-24">
               {PER_PAGE.map((n) => <option key={n} value={n}>{n}</option>)}

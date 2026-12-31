@@ -38,12 +38,14 @@ export function fmtPct(v: number | undefined | null): string {
   return `${n.toFixed(n >= 10 ? 0 : 1)}%`;
 }
 
-// ---- the site, the customer area and the vendor panel: one locale for the page --------
-// VendorRoutes sets it to the page's language (the vendor panel: 'en'), the same on the
-// server and in the browser; `date`, `money` and `fmtRelative` without a language use it.
+// ---- one locale for the page ------------------------------------------------------------
+// I18nProvider sets it to the page's language before it shows the texts of that language;
+// `date`, `dateTime`, `money` and `fmtRelative` without a language use it. For numbers:
+// n.toLocaleString(formatLocale()) – without an argument they would follow the browser.
 
 let locale = 'en';
 export function setFormatLocale(l: string) { locale = l; }
+export const formatLocale = () => locale;
 
 /** "Nov 18, 2026"; "–" for none. */
 export function date(v?: string | null): string {

@@ -14,7 +14,7 @@ import { accountRightsPath } from './resellers/AccountRightsPage';
 import { useResellerGroups } from '../lib/resellers';
 import { useAccountAction, useAccounts, useCreditLog, useCreditPacks } from '../lib/queries';
 import { fmtMoney, parseMoney } from '../lib/money';
-import { fmtRelative } from '../lib/format';
+import { fmtRelative, formatLocale } from '../lib/format';
 import { STAFF_ROLES, isResellerRole, type Admin, type Role } from '../lib/types';
 import { AREAS, type Permission } from '../lib/permissions';
 import {
@@ -144,7 +144,7 @@ export function AccountsPage({ scope = 'resellers' }: { scope?: AccountScope }) 
       },
     },
     { key: 'role', header: team ? t('admin.col_role') : t('admin.reseller_group'), sortable: true, cell: (a) => <Badge tone={roleTone(a.role)}>{roleLabel(a, t)}</Badge> },
-    { key: 'credits', header: t('admin.col_credits'), align: 'right', sortable: true, cell: (a) => STAFF_ROLES.includes(a.role) ? <span className="text-muted">–</span> : a.credits.toLocaleString() },
+    { key: 'credits', header: t('admin.col_credits'), align: 'right', sortable: true, cell: (a) => STAFF_ROLES.includes(a.role) ? <span className="text-muted">–</span> : a.credits.toLocaleString(formatLocale()) },
     { key: 'lines', header: t('admin.nav_lines'), align: 'right', hideBelow: 'sm', sortable: true, cell: (a) => (STAFF_ROLES.includes(a.role) ? <span className="text-muted">–</span> : a.line_count ?? 0) },
     { key: 'dns', header: 'DNS', hideBelow: 'lg', cell: (a) => { const dns = a.dns || (a.parent_id ? byId.get(a.parent_id)?.dns || '–' : '–'); return <span className="block max-w-40 truncate font-mono text-xs text-text-2" title={dns}>{dns}</span>; } },
     {
@@ -350,8 +350,8 @@ function CreditsDrawer({ account, onClose }: { account: Admin; onClose: () => vo
       footer={<><Button onClick={onClose}>{t('admin.done')}</Button><Button type="submit" variant="primary" loading={act.isPending} disabled={!amount || (take && amount > balance)}>{isStaff ? t('admin.book') : take ? t('admin.credits_take_back') : t('admin.transfer')}</Button></>}>
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-md border border-border bg-surface-2 p-3"><div className="text-xs text-muted">{t('admin.balance_of', { name: account.username })}</div><div className="tabular text-2xl font-semibold">{balance.toLocaleString()}</div></div>
-        {!isStaff && <div className="rounded-md border border-border bg-surface-2 p-3"><div className="text-xs text-muted">{t('admin.your_balance')}</div><div className="tabular text-2xl font-semibold">{(me?.credits ?? 0).toLocaleString()}</div></div>}
+        <div className="rounded-md border border-border bg-surface-2 p-3"><div className="text-xs text-muted">{t('admin.balance_of', { name: account.username })}</div><div className="tabular text-2xl font-semibold">{balance.toLocaleString(formatLocale())}</div></div>
+        {!isStaff && <div className="rounded-md border border-border bg-surface-2 p-3"><div className="text-xs text-muted">{t('admin.your_balance')}</div><div className="tabular text-2xl font-semibold">{(me?.credits ?? 0).toLocaleString(formatLocale())}</div></div>}
       </div>
       {!isStaff && (
         <Segmented<'give' | 'take'> value={dir} onChange={setDir}

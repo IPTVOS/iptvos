@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, Clapperboard, HardDrive, Inbox, Lightbulb, MonitorPlay, Tv, TriangleAlert } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
-import { fmtBytes } from '../../lib/format';
+import { fmtBytes, formatLocale } from '../../lib/format';
 import { Alert, Card, CardBody, CardHeader, PageHeader, Skeleton, StatCard, cn } from '../../components/ui';
 
 type Check = { key: string; level: 'ok' | 'warning' | 'critical'; count: number; detail?: string };
@@ -104,10 +104,10 @@ export function VodOsPage() {
         </Card>
 
         <div className="mb-5 grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-5">
-          <StatCard icon={<Clapperboard />} accent="orange" label={t('admin.nav_movies')} to="/movies" value={d.movies.in_library.toLocaleString()} />
-          <StatCard icon={<Tv />} accent="orange" label={t('admin.nav_series')} to="/series" value={d.series.in_library.toLocaleString()} />
-          <StatCard icon={<MonitorPlay />} accent="blue" label={t('admin.episodes')} value={d.series.episodes.toLocaleString()} />
-          <StatCard icon={<HardDrive />} accent="teal" label={t('admin.size')} value={fmtBytes(d.movies.bytes + d.series.bytes)} sub={t('admin.t_stat_files', { n: (d.movies.files + d.series.files).toLocaleString() })} />
+          <StatCard icon={<Clapperboard />} accent="orange" label={t('admin.nav_movies')} to="/movies" value={d.movies.in_library.toLocaleString(formatLocale())} />
+          <StatCard icon={<Tv />} accent="orange" label={t('admin.nav_series')} to="/series" value={d.series.in_library.toLocaleString(formatLocale())} />
+          <StatCard icon={<MonitorPlay />} accent="blue" label={t('admin.episodes')} value={d.series.episodes.toLocaleString(formatLocale())} />
+          <StatCard icon={<HardDrive />} accent="teal" label={t('admin.size')} value={fmtBytes(d.movies.bytes + d.series.bytes)} sub={t('admin.t_stat_files', { n: (d.movies.files + d.series.files).toLocaleString(formatLocale()) })} />
           <StatCard icon={<Inbox />} accent={d.activity.requests ? 'orange' : 'green'} label={t('admin.nav_requests')} to="/requests" value={d.activity.requests} />
         </div>
 
@@ -126,7 +126,7 @@ export function VodOsPage() {
                   <div key={k} className="grid grid-cols-[3.5rem_1fr_4rem] items-center gap-2">
                     <span>{l}</span>
                     <div className="h-1.5 overflow-hidden rounded-full bg-surface-3"><div className="h-full rounded-full bg-[var(--series-1)]" style={{ width: `${p}%` }} /></div>
-                    <span className="text-right tabular text-text-2">{res(k).toLocaleString()}</span>
+                    <span className="text-right tabular text-text-2">{res(k).toLocaleString(formatLocale())}</span>
                   </div>
                 );
               })}

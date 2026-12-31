@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Download, Images, RefreshCw, Wand2 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { fmtBytes } from '../lib/format';
+import { fmtBytes, formatLocale } from '../lib/format';
 import { useAutoAssignLogos, useLogoAction, useLogoStatus } from '../lib/queries';
 import type { LogoAssignResult } from '../lib/types';
 import { Alert, Button, Card, CardBody, CardHeader, Modal, Meter, Segmented, useToast } from '../components/ui';
@@ -31,13 +31,13 @@ export function LogoLibraryCard() {
       <CardHeader icon={<Images />} title={t('admin.logo_library')} description={t('admin.logo_library_card_sub')} />
       <CardBody className="space-y-4">
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
-          <dt className="text-muted">{t('admin.logos_indexed')}</dt><dd className="tabular">{s?.indexed.toLocaleString() ?? '…'}</dd>
-          <dt className="text-muted">{t('admin.logos_cached')}</dt><dd className="tabular">{s ? `${s.cached.toLocaleString()} · ${fmtBytes(s.cached_bytes)}` : '…'}</dd>
+          <dt className="text-muted">{t('admin.logos_indexed')}</dt><dd className="tabular">{s?.indexed.toLocaleString(formatLocale()) ?? '…'}</dd>
+          <dt className="text-muted">{t('admin.logos_cached')}</dt><dd className="tabular">{s ? `${s.cached.toLocaleString(formatLocale())} · ${fmtBytes(s.cached_bytes)}` : '…'}</dd>
         </dl>
         {s?.job.running && (
           <div className="space-y-1">
             <Meter tone="progress" value={s.job.done} max={Math.max(1, s.job.total)} />
-            <p className="text-xs text-muted">{t('admin.logos_downloading', { done: s.job.done.toLocaleString(), total: s.job.total.toLocaleString() })}</p>
+            <p className="text-xs text-muted">{t('admin.logos_downloading', { done: s.job.done.toLocaleString(formatLocale()), total: s.job.total.toLocaleString(formatLocale()) })}</p>
           </div>
         )}
         {canWrite && (

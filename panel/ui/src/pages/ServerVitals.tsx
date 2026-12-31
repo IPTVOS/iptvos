@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pause, Play, TriangleAlert } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
-import { fmtBytes, fmtUptime } from '../lib/format';
+import { fmtBytes, fmtUptime, formatLocale } from '../lib/format';
 import { fmtBps } from '../lib/engineStatus';
 import { PING, STALE_MS, compactBps, fmtPing, lastMinutes, level, linkSpeed, pct } from '../lib/viz';
 import { attentionOf, cardBusyBps, mainIP, markIssues, nicSpeed, resourceBars, sendingBps, serverHost, serverState, type LoadPoint, type ServerState } from '../lib/serverPage';
@@ -74,9 +74,9 @@ export function ViewersCell({ s, compact }: { s: EngineServer; compact?: boolean
   const p = pct(s.viewers, s.capacity);
   const lv = level(p);
   if (compact) return <MetricCell value={<>{s.viewers}{s.capacity > 0 && <span className="font-normal text-muted"> / {s.capacity}</span>}</>} level={lv} animateKey={s.viewers} />;
-  return <MetricCell value={s.viewers.toLocaleString()} level={lv} animateKey={s.viewers}
+  return <MetricCell value={s.viewers.toLocaleString(formatLocale())} level={lv} animateKey={s.viewers}
     mark={s.capacity > 0 ? <CapacityBar value={s.viewers} max={s.capacity} label={t('admin.srv2_viewers_of', { n: s.capacity })} /> : undefined}
-    sub={s.capacity > 0 ? t('admin.srv2_of', { n: s.capacity.toLocaleString() }) : t('admin.srv2_no_limit')} />;
+    sub={s.capacity > 0 ? t('admin.srv2_of', { n: s.capacity.toLocaleString(formatLocale()) }) : t('admin.srv2_no_limit')} />;
 }
 
 /** Network: ↑ sending / ↓ receiving, a capacity bar against the network card, the card's speed. */
@@ -148,7 +148,7 @@ export function HourSpark({ points, kind, now, width = 96 }: { points: LoadPoint
   const values = lastMinutes(points, now, 60, (p) => (kind === 'viewers' ? p.viewers : p.net_out));
   const known = values.filter((v): v is number => v != null);
   if (!known.length) return <span title={t('admin.srv2_spark_none')} className="text-muted">–</span>;
-  const fmt = (v: number) => (kind === 'viewers' ? Math.round(v).toLocaleString() : `${compactBps(v)}bit/s`);
+  const fmt = (v: number) => (kind === 'viewers' ? Math.round(v).toLocaleString(formatLocale()) : `${compactBps(v)}bit/s`);
   const nowV = [...values].reverse().find((v) => v != null) as number;
   const summary = t(kind === 'viewers' ? 'admin.srv2_spark_viewers' : 'admin.srv2_spark_sending', { now: fmt(nowV), peak: fmt(Math.max(...known)) });
   return <Sparkline values={values} summary={summary} format={fmt} width={width} tone={kind === 'viewers' ? 'viz-fill' : 'viz-up'}

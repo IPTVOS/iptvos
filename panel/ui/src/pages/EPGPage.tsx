@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { CalendarClock, CircleAlert, Clock, Link2, Pencil, RefreshCw, Trash2, Wand2 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { fmtRelative } from '../lib/format';
+import { fmtRelative, formatLocale } from '../lib/format';
 import { useDeleteEPGSource, useEPGAutoMap, useEPGSources, useRefreshEPGSource, useSaveEPGSource, type EPGSourceInput } from '../lib/queries';
 import type { EPGMapResult, EPGSource } from '../lib/types';
 import { OffsetSelect } from './EPGPicker';
@@ -31,7 +31,7 @@ export function EPGPage() {
     setRefreshing(s.id);
     try {
       const r = await refresh.mutateAsync(s.id);
-      toast(t('admin.epg_imported', { channels: r.channels, programmes: r.programmes.toLocaleString() }));
+      toast(t('admin.epg_imported', { channels: r.channels, programmes: r.programmes.toLocaleString(formatLocale()) }));
     } catch (e) { toast((e as Error).message, 'error'); } finally { setRefreshing(null); }
   };
   const remove = (s: EPGSource) => deleteWith({ title: t('admin.delete_epg_title', { name: s.name }), description: t('admin.delete_epg_desc'), action: () => del.mutateAsync(s.id) });
@@ -66,7 +66,7 @@ export function EPGPage() {
       cell: (s) => (
         <div className="text-right">
           <div className="tabular">{t(s.channel_count === 1 ? 'admin.n_channels_one' : 'admin.n_channels', { n: s.channel_count })}</div>
-          <div className="tabular text-xs text-muted">{t('admin.n_programmes', { n: s.programme_count.toLocaleString() })}</div>
+          <div className="tabular text-xs text-muted">{t('admin.n_programmes', { n: s.programme_count.toLocaleString(formatLocale()) })}</div>
         </div>
       ),
     },
@@ -99,10 +99,10 @@ export function EPGPage() {
 
       <div className="mb-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
         <StatCard label={t('admin.epg_with_guide')} loading={!stats}
-          value={stats && <>{stats.with_guide.toLocaleString()} <span className="text-sm font-normal text-muted">/ {stats.live_channels.toLocaleString()}</span></>}>
+          value={stats && <>{stats.with_guide.toLocaleString(formatLocale())} <span className="text-sm font-normal text-muted">/ {stats.live_channels.toLocaleString(formatLocale())}</span></>}>
           {stats && <Meter tone="progress" value={stats.with_guide} max={Math.max(1, stats.live_channels)} className="mt-2" />}
         </StatCard>
-        <StatCard label={t('admin.epg_with_id')} loading={!stats} value={stats?.with_epg_id.toLocaleString()} sub={t('admin.epg_with_id_hint')} />
+        <StatCard label={t('admin.epg_with_id')} loading={!stats} value={stats?.with_epg_id.toLocaleString(formatLocale())} sub={t('admin.epg_with_id_hint')} />
         <StatCard label={t('admin.epg_player_url')} value={<code className="block text-[13px] break-all">/xmltv.php?username=…&password=…</code>} sub={t('admin.epg_player_url_hint')} />
       </div>
 
@@ -189,7 +189,7 @@ function AutoMapDrawer({ onClose }: { onClose: () => void }) {
             {([['epg_new', preview.mapped - preview.corrected, 'success'], ['epg_corrected', preview.corrected, 'warning'], ['epg_unchanged', preview.already, 'neutral'], ['epg_nomatch', preview.no_match, 'neutral']] as const).map(([k, n, tone]) => (
               <div key={k} className="rounded-lg border border-border p-3">
                 <div className="text-xs text-muted">{t(`admin.${k}`)}</div>
-                <div className={`text-xl font-semibold tabular ${tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : ''}`}>{n.toLocaleString()}</div>
+                <div className={`text-xl font-semibold tabular ${tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : ''}`}>{n.toLocaleString(formatLocale())}</div>
               </div>
             ))}
           </div>

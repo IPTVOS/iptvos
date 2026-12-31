@@ -4,7 +4,7 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { CatalogTerms } from './CatalogTerms';
 import { useBouquet, useBouquets, useCategories, useAllLibraries, useDeleteBouquet, useDeleteBouquets, useReorderBouquets, useSaveBouquet, useStreams } from '../lib/queries';
-import { fmtDate } from '../lib/format';
+import { fmtDate, formatLocale } from '../lib/format';
 import { useSelection } from '../lib/listState';
 import { BulkDeleteBar } from './BulkDeleteBar';
 import type { Bouquet } from '../lib/types';
@@ -50,11 +50,11 @@ export function BouquetsPage() {
     },
     {
       key: 'channels', header: t('admin.nav_streams'), align: 'right', sortValue: (b) => b.channel_count,
-      cell: (b) => <span title={t('admin.bouquet_count_hint', { cats: b.category_count, single: b.stream_count })}>{b.channel_count.toLocaleString()}</span>,
+      cell: (b) => <span title={t('admin.bouquet_count_hint', { cats: b.category_count, single: b.stream_count })}>{b.channel_count.toLocaleString(formatLocale())}</span>,
     },
     {
       key: 'libraries', header: t('admin.nav_libraries'), align: 'right', hideBelow: 'sm', sortValue: (b) => b.library_count,
-      cell: (b) => <span title={t('admin.bq_titles_hint', { n: b.title_count })}>{b.library_count}{b.title_count > 0 && <span className="ml-1 text-xs text-muted">· {b.title_count.toLocaleString()}</span>}</span>,
+      cell: (b) => <span title={t('admin.bq_titles_hint', { n: b.title_count })}>{b.library_count}{b.title_count > 0 && <span className="ml-1 text-xs text-muted">· {b.title_count.toLocaleString(formatLocale())}</span>}</span>,
     },
     { key: 'users', header: t('admin.nav_lines'), align: 'right', sortValue: (b) => b.user_count, cell: (b) => b.user_count },
     { key: 'created', header: t('admin.col_created'), hideBelow: 'md', cell: (b) => <span className="text-text-2">{fmtDate(b.created_at, lang)}</span> },
