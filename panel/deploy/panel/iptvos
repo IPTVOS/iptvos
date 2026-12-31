@@ -1398,18 +1398,25 @@ address_changed() {
   agent_unlock
 }
 
+# WORKERS_NEW: from before the new workers are put in place until the agent drained
+WORKERS_NEW="$APP/agent-workers.new"
 agent_bins_sync() {
   local rel="$CUR" changed_agent=0 changed_worker=0
-  same_file "$rel/bin/iptv-agent" "$BIN/iptv-agent" || changed_agent=1
-  if [ -x "$rel/bin/iptv-worker" ]; then same_file "$rel/bin/iptv-worker" "$BIN/iptv-worker" || changed_worker=1; fi
+  # (a run that was cut off in the middle: the program is there, the agent of before still runs)
+  same_file "$rel/bin/iptv-agent" "$BIN/iptv-agent" && ! runs_other iptvos-agent "$BIN/iptv-agent" || changed_agent=1
+  if [ -x "$rel/bin/iptv-worker" ]; then
+    same_file "$rel/bin/iptv-worker" "$BIN/iptv-worker" && [ ! -f "$WORKERS_NEW" ] || changed_worker=1
+  fi
   if [ "$changed_agent" = 0 ] && [ "$changed_worker" = 0 ]; then return 0; fi
   if ! systemctl is-active -q iptvos-agent; then
     install_agent_bins
+    rm -f "$WORKERS_NEW"
     return 0
   fi
   if [ "$changed_agent" = 1 ]; then
     say "Stream agent: handing over to the new program (viewers stay connected)"
-    cp -p "$BIN/iptv-agent" "$BIN/iptv-agent.old"
+    # (what a run that was cut off kept is the program that still runs)
+    same_file "$rel/bin/iptv-agent" "$BIN/iptv-agent" && [ -f "$BIN/iptv-agent.old" ] || cp -p "$BIN/iptv-agent" "$BIN/iptv-agent.old"
     put_bin "$rel/bin/iptv-agent" iptv-agent
     if ! runuser -u iptvos -- "$BIN/iptv-agent" upgrade -config "$AGENT_CONF"; then
       mv -f "$BIN/iptv-agent.old" "$BIN/iptv-agent"
@@ -1421,9 +1428,10 @@ agent_bins_sync() {
   fi
   if [ "$changed_worker" = 1 ]; then
     say "Stream agent: new source workers (draining, at most about 2 minutes)"
+    : > "$WORKERS_NEW"
     put_bin "$rel/bin/iptv-worker" iptv-worker
-    runuser -u iptvos -- "$BIN/iptv-agent" drain -config "$AGENT_CONF" -then restart \
-      || warn "the drain did not finish – the new workers start with the next agent restart"
+    if runuser -u iptvos -- "$BIN/iptv-agent" drain -config "$AGENT_CONF" -then restart; then rm -f "$WORKERS_NEW"
+    else warn "the drain did not finish – the new workers start with the next agent restart, or with: sudo iptvos agent-sync"; fi
   fi
 }
 
