@@ -215,6 +215,27 @@ func FullSlug(name string) string {
 	return strings.Trim(b.String(), "-")
 }
 
+// slugSet gives new channels slugs that are free. It remembers the last
+// number of each name: thousands of channels may share one (every name
+// without Latin letters does).
+type slugSet struct {
+	taken map[string]bool
+	last  map[string]int
+}
+
+func newSlugSet() *slugSet { return &slugSet{taken: map[string]bool{}, last: map[string]int{}} }
+
+func (s *slugSet) take(name string) string {
+	base := Slugify(name)
+	slug, n := base, max(s.last[base], 1)
+	for s.taken[slug] {
+		n++
+		slug = base + "-" + strconv.Itoa(n)
+	}
+	s.taken[slug], s.last[base] = true, n
+	return slug
+}
+
 // Import creates categories, streams, stream_categories, the channels'
 // stream server lists and bouquets and refreshes duplicates (opt.Updates) in one transaction. Entry
 // order is preserved as sort order inside each category.
@@ -249,7 +270,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 	}
 	rows.Close()
 
-	slugs := map[string]bool{}
+	slugs := newSlugSet()
 	urls := map[string]bool{}
 	rows, err = tx.Query(ctx, `SELECT stream_slug, source_url FROM streams`)
 	if err != nil {
@@ -261,7 +282,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 			rows.Close()
 			return nil, err
 		}
-		slugs[slug] = true
+		slugs.taken[slug] = true
 		urls[u] = true
 	}
 	rows.Close()
@@ -323,12 +344,7 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 		if err != nil {
 			return nil, err
 		}
-		base := Slugify(e.Name)
-		slug := base
-		for n := 2; slugs[slug]; n++ {
-			slug = base + "-" + strconv.Itoa(n)
-		}
-		slugs[slug] = true
+		slug := slugs.take(e.Name)
 		posInCat[cid]++
 		d := ImportDelivery{Direct: opt.Direct, ServerIDs: opt.ServerIDs}
 		if e.Delivery != nil {

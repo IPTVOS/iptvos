@@ -534,7 +534,7 @@ func (w *xuiWriter) epg(ctx context.Context) error {
 
 func (w *xuiWriter) channels(ctx context.Context) error {
 	const sec = "live"
-	slugs := map[string]bool{}
+	slugs := newSlugSet()
 	used := map[int64]bool{}
 	byURL := map[string]int64{}
 	rows, err := w.tx.Query(ctx, `SELECT id, stream_slug, source_url FROM streams`)
@@ -548,7 +548,7 @@ func (w *xuiWriter) channels(ctx context.Context) error {
 			rows.Close()
 			return err
 		}
-		used[id], slugs[slug] = true, true
+		used[id], slugs.taken[slug] = true, true
 		if _, ok := byURL[u]; !ok {
 			byURL[u] = id
 		}
@@ -623,12 +623,7 @@ func (w *xuiWriter) channels(ctx context.Context) error {
 			used[id] = true
 			asked[id] = true
 		}
-		base := Slugify(ch.Name)
-		slug := base
-		for n := 2; slugs[slug]; n++ {
-			slug = base + "-" + strconv.Itoa(n)
-		}
-		slugs[slug] = true
+		slug := slugs.take(ch.Name)
 		bySlug[slug] = i
 		cat := int32(0)
 		if len(ch.Categories) > 0 {
