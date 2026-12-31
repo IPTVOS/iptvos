@@ -214,6 +214,9 @@ You control the order of categories and channels in the player under
    With **First channel number** a category can start at a fixed number
    (e.g. sport from 100).
 
+The categories of library movies and series are the exception: the player lists
+them in the order of **Streams › Categories**, whatever their bouquet.
+
 In addition, every line can have its **own bouquet order** (in the line under
 **Bouquet order of this line**, or set by the customer in the customer area).
 **Back to the default** removes it again. When you save the global bouquet order,

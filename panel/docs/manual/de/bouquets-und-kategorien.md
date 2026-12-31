@@ -220,6 +220,10 @@ Die Reihenfolge der Kategorien und Kanäle im Player steuerst du unter
    die laufende Nummer schon höher (z. B. 120), zählt sie einfach weiter.
    Leer lassen: Die Nummern zählen von der Kategorie davor weiter.
 
+Eine Ausnahme sind die Kategorien der Filme und Serien aus der Bibliothek: Der
+Player zeigt sie in der Reihenfolge von **Streams › Kategorien**, egal in
+welchem Bouquet sie sind.
+
 Zusätzlich kann jede Line eine **eigene Bouquet-Reihenfolge** haben (in der Line
 unter **Bouquet-Reihenfolge dieser Line**, oder der Kunde selbst im Kundenbereich).
 **Zurück zur Standard-Reihenfolge** hebt das wieder auf. Beim Speichern der
