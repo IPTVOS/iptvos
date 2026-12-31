@@ -860,7 +860,10 @@ one it starts at the first file.
   AC-3 and E-AC-3 as they are, so a list that mixes them plays only the files like its first one; the others need
   an import profile that encodes them (conform happens at import, never live). A file that cannot be found, read or played (an FFmpeg
   error or crash, nothing for the stall time) is skipped and logged; only a whole round of files without data ends
-  the session: dead when every file was refused (not found, other codecs), else transient. Then the channel's rules
+  the session. With an epoch the list keeps to its schedule: the files after a broken one fill its time (the last of them
+  cut with `-t` at the end of it), the broken one is not tried again in that time, and then the file whose turn it is
+  plays, joined like any other; a rest of up to a quarter of a file, at most 30 s, is not filled, the next file starts
+  early. The session is dead when every file was refused (not found, other codecs), else transient. Then the channel's rules
   apply (backup sources, breaker).
 - A restart (idle stop and a new viewer, an agent restart) starts again at the schedule's position.
 
