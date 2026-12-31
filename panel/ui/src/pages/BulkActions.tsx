@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Antenna, ExternalLink, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, Zap } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { BULK_SYNC_MAX, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
+import { BULK_SYNC_MAX, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
 import { BulkJobModal } from './BulkJob';
 import { api } from '../lib/api';
 import { startText } from './StartReasons';
@@ -11,29 +11,32 @@ import { ServerTree, useEngineServers, type EngineServer } from './ChannelEngine
 import { normaliseTree, type SourceMode, type TreeRow } from '../lib/serverTree';
 import { OffsetSelect } from './EPGPicker';
 import { RESTART_OFF, RestartScheduleFields } from './StreamRestart';
-import type { RestartSchedule } from '../lib/types';
+import type { Package, RestartSchedule } from '../lib/types';
+import { LinePrice, packageLabel, quoteReady } from './LinePrice';
 import { bouquetHint } from '../lib/bouquets';
 import { Alert, BulkBar, Button, Menu, Modal, Field, Input, NumberInput, CheckList, Segmented, Select, errorMessage, useConfirm, useToast, type CheckOption } from '../components/ui';
 
 type Kind = 'lines' | 'streams';
 
-/** Toast for a bulk result; failures stay visible in a drawer. */
-function useResult(onFailed: (r: BulkResult) => void) {
+/** Toast for a bulk result; failures stay visible in a drawer (and stay selected). */
+function useResult(kind: Kind, onFailed: (r: BulkResult) => void) {
   const { t } = useI18n();
   const toast = useToast();
   return (r: BulkResult) => {
-    if (r.failed.length === 0) toast(t('admin.bulk_done', { n: r.ok }));
+    const never = r.never_expires ? ' ' + t('admin.bulk_never_expires', { n: r.never_expires }) : '';
+    if (r.failed.length === 0) toast(t('admin.bulk_done', { n: r.ok }) + never);
     else {
-      toast(t('admin.bulk_partial', { ok: r.ok, failed: r.failed.length }), 'error');
+      toast(`${t('admin.bulk_partial', { ok: r.ok, failed: r.failed.length })}.${never} ${t(`admin.bulk_failed_selected_${kind}`)}`, 'error');
       onFailed(r);
     }
   };
 }
 
-function FailedDrawer({ r, onClose }: { r: BulkResult; onClose: () => void }) {
+/** kept: the failed ones are what stays selected. */
+function FailedDrawer({ r, kept, onClose }: { r: BulkResult; kept?: Kind; onClose: () => void }) {
   const { t } = useI18n();
   return (
-    <Modal open onClose={onClose} title={t('admin.bulk_failed_title', { n: r.failed.length })} footer={<Button onClick={onClose}>{t('admin.close')}</Button>}>
+    <Modal open onClose={onClose} title={t('admin.bulk_failed_title', { n: r.failed.length })} description={kept && t(`admin.bulk_failed_selected_${kept}`)} footer={<Button onClick={onClose}>{t('admin.close')}</Button>}>
       <ul className="divide-y divide-border text-[13px]">
         {r.failed.map((f) => <li key={f.id} className="flex gap-3 py-1.5"><span className="w-20 shrink-0 font-mono text-muted">#{f.id}</span><span className="text-danger">{f.message || `HTTP ${f.status}`}</span></li>)}
       </ul>
@@ -44,11 +47,11 @@ function FailedDrawer({ r, onClose }: { r: BulkResult; onClose: () => void }) {
 type Dialog = { title: string; body: ReactNode; submit: () => Promise<void>; width?: number } | null;
 
 /** Small form drawer used by the parameterised bulk actions. */
-function ParamDrawer({ d, count, busy, onClose, onError }: { d: NonNullable<Dialog>; count: number; busy: boolean; onClose: () => void; onError: (e: unknown) => void }) {
+function ParamDrawer({ d, count, busy, blocked, onClose, onError }: { d: NonNullable<Dialog>; count: number; busy: boolean; blocked: boolean; onClose: () => void; onError: (e: unknown) => void }) {
   const { t } = useI18n();
   return (
     <Modal open onClose={onClose} onSubmit={() => d.submit().catch(onError)} title={d.title} description={t('admin.bulk_applies_to', { n: count })} width={d.width}
-      footer={<><Button onClick={onClose}>{t('admin.cancel')}</Button><Button type="submit" variant="primary" loading={busy}>{t('admin.bulk_apply', { n: count })}</Button></>}>
+      footer={<><Button onClick={onClose}>{t('admin.cancel')}</Button><Button type="submit" variant="primary" loading={busy} disabled={blocked}>{t('admin.bulk_apply', { n: count })}</Button></>}>
       {d.body}
     </Modal>
   );
@@ -75,8 +78,12 @@ const Sep = () => <span aria-hidden className="mx-1 h-5 w-px self-center bg-bord
 /** What the selected channels are like, so the bar offers only what changes something. */
 export interface StreamSelection { enabled: number; disabled: number; running: number; stopped: number; direct: number; proxy: number }
 
-/** Action bar + dialogs for selected channels or lines; vod: the VOD titles' list (playback instead of the live actions). */
-export function BulkActions({ kind, vod = false, ids, onClear, selection }: { kind: Kind; vod?: boolean; ids: number[]; onClear: () => void; selection?: StreamSelection }) {
+/**
+ * Action bar + dialogs for selected channels or lines; vod: the VOD titles' list (playback instead of the live actions).
+ * onSelect replaces the selection: after a partial failure only the records not changed stay in it, so doing the
+ * action again never does it twice for the others.
+ */
+export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selection }: { kind: Kind; vod?: boolean; ids: number[]; onClear: () => void; onSelect: (ids: number[]) => void; selection?: StreamSelection }) {
   const { t } = useI18n();
   const { isStaff } = useAuth();
   const bulk = useBulk(kind);
@@ -94,8 +101,13 @@ export function BulkActions({ kind, vod = false, ids, onClear, selection }: { ki
   const confirm = useConfirm();
   const toast = useToast();
   const [failed, setFailed] = useState<BulkResult | null>(null);
-  const report = useResult(setFailed);
-  const [dialog, setDialog] = useState<Dialog>(null);
+  const [failedKept, setFailedKept] = useState(false); // the failed ones are the selection
+  const report = useResult(kind, (r) => { setFailed(r); setFailedKept(true); });
+  const [dialog, setDialogState] = useState<Dialog>(null);
+  const [blocked, setBlocked] = useState(false); // the dialog cannot be confirmed yet (its price is unknown or too high)
+  const setDialog = (d: Dialog) => { setBlocked(false); setDialogState(d); };
+  const ownJob = useRef(''); // the job started here with the selection of now
+  const startedHere = useRef('');
   const cats = useCategories();
   const bouquets = useBouquets();
   const providers = useProviders();
@@ -119,13 +131,14 @@ export function BulkActions({ kind, vod = false, ids, onClear, selection }: { ki
     const notOver = last.total - last.done;
     if (last.failed.length === 0 && notOver === 0) { toast(t('admin.bulk_started', { n: last.ok, total: last.total }), 'success'); return; }
     toast(t('admin.bulk_started_partial', { n: last.ok, total: last.total, failed: last.failed.length + notOver }), 'error');
+    setFailedKept(false);
     if (last.failed.length) setFailed({ ok: last.ok, failed: last.failed.map((a) => ({ id: a.stream_id, status: 0, message: startText(a, t, serverNames) })) });
   };
   const jobFinished = (j: BulkJob) => {
     void invalidateBulk();
     if (j.restarting) toast(t('admin.bulk_servers_restarting', { n: j.restarting }));
     if (j.starting) void follow(j.starting);
-    if (!j.error && j.failed_count === 0) onClear();
+    if (ownJob.current === j.id) { ownJob.current = ''; onSelect(j.failed_ids ?? []); }
   };
   const run = async (action: string, extra: Record<string, unknown> = {}) => {
     if (ids.length > BULK_SYNC_MAX && action !== 'start') {
@@ -133,6 +146,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, selection }: { ki
       try {
         const j = await startBulkJob(kind, { ids, action, ...extra });
         setDialog(null);
+        ownJob.current = startedHere.current = j.id;
         setJob(j.id);
       } finally { setStarting(false); }
       return;
@@ -141,7 +155,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, selection }: { ki
     report(r);
     if (r.restarting) toast(t('admin.bulk_servers_restarting', { n: r.restarting }));
     setDialog(null);
-    if (r.failed.length === 0) onClear();
+    onSelect(r.failed.map((f) => f.id));
     if (r.starting) void follow(r.starting);
   };
   // a refused bulk action (limit, permissions, server error) says so: a toast and a window that stays until closed
@@ -233,7 +247,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, selection }: { ki
       toast(t('admin.bulk_servers_done', { changed: r.changed, unchanged: r.unchanged })
         + (r.skipped.length ? ' ' + t('admin.bulk_servers_skipped', { n: r.skipped.length }) : ''));
       setDialog(null);
-      if (r.skipped.length === 0) onClear();
+      onSelect(r.skipped);
     };
     setDialog({
       title: t('admin.ed_servers'), body: <Body />, width: 560,
@@ -301,7 +315,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, selection }: { ki
           <>
             <Act icon={<CirclePlay />} onClick={simple('enable')} title={t('admin.bulk_line_activate_hint')}>{t('admin.bulk_activate')}</Act>
             <Act icon={<CirclePause />} onClick={simple('disable')} title={t('admin.bulk_line_deactivate_hint')}>{t('admin.bulk_deactivate')}</Act>
-            <Act icon={<CalendarClock />} onClick={() => valueDialog(t('admin.extend'), (set) => <ExtendBody set={set} staff={isStaff} packages={(packages.data ?? []).filter((p) => p.enabled)} />, 'extend')}>{t('admin.extend')}</Act>
+            <Act icon={<CalendarClock />} onClick={() => valueDialog(t('admin.extend'), (set) => <ExtendBody set={set} ids={ids} onBlocked={setBlocked} packages={(packages.data ?? []).filter((p) => p.enabled && (isStaff || !p.is_trial))} />, 'extend')}>{t('admin.extend')}</Act>
             {isStaff && <Act icon={<Users />} onClick={() => valueDialog(t('admin.f_max_connections'), (set) => <NumberBody set={set} field="max_connections" label={t('admin.f_max_connections')} hint={t('admin.zero_unlimited')} />, 'max_connections')}>{t('admin.bulk_connections')}</Act>}
             {isStaff && <Act icon={<CalendarClock />} onClick={() => valueDialog(t('admin.bulk_expiry'), (set) => <DateBody set={set} />, 'expiry')}>{t('admin.bulk_expiry')}</Act>}
             {isStaff && <Act icon={<PackageIcon />} onClick={() => listDialog(t('admin.nav_bouquets'), 'bouquets', bqs, true)}>{t('admin.nav_bouquets')}</Act>}
@@ -311,9 +325,13 @@ export function BulkActions({ kind, vod = false, ids, onClear, selection }: { ki
         )}
         <Act icon={<Trash2 />} danger onClick={remove}>{t('admin.delete')}</Act>
       </BulkBar>
-      {dialog && <ParamDrawer d={dialog} count={ids.length} busy={bulk.isPending || starting} onClose={() => setDialog(null)} onError={failedRun} />}
-      {failed && <FailedDrawer r={failed} onClose={() => setFailed(null)} />}
-      {job && <BulkJobModal kind={kind} id={job} onFinished={jobFinished} onClose={() => { closedHere.current.add(job); setJob(null); }} />}
+      {dialog && <ParamDrawer d={dialog} count={ids.length} busy={bulk.isPending || starting} blocked={blocked} onClose={() => setDialog(null)} onError={failedRun} />}
+      {failed && <FailedDrawer r={failed} kept={failedKept ? kind : undefined} onClose={() => setFailed(null)} />}
+      {job && <BulkJobModal kind={kind} id={job} kept={startedHere.current === job} onFinished={jobFinished} onClose={() => {
+        // a job that goes on has taken the selection with it: a second click must not do it all again
+        if (ownJob.current === job) { ownJob.current = ''; onClear(); }
+        closedHere.current.add(job); setJob(null);
+      }} />}
       {error && (
         <Modal open onClose={() => setError(null)} title={t('admin.bulk_error_title')} footer={<Button onClick={() => setError(null)}>{t('admin.close')}</Button>}>
           <Alert tone="danger">{error}</Alert>
@@ -375,21 +393,27 @@ function ProviderBody({ set, providers }: { set: (v: Record<string, unknown>) =>
   );
 }
 
-function ExtendBody({ set, staff, packages }: { set: (v: Record<string, unknown>) => void; staff: boolean; packages: { id: number; name: string; duration_days: number; credits: number }[] }) {
+function ExtendBody({ set, ids, onBlocked, packages }: { set: (v: Record<string, unknown>) => void; ids: number[]; onBlocked: (v: boolean) => void; packages: Package[] }) {
   const { t } = useI18n();
+  const { isStaff: staff, admin } = useAuth();
   const [pkg, setPkg] = useState(packages[0]?.id ?? 0);
   const [days, setDays] = useState(30);
   const apply = (p: number, d: number) => set(p ? { package_id: p } : { days: d });
   apply(pkg, days);
+  const quote = useLineQuote(ids, 'extend', pkg);
+  const ready = pkg === 0 ? staff : quoteReady(quote, admin?.credits ?? 0);
+  useEffect(() => { onBlocked(!ready); }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (packages.length === 0 && !staff) return <Alert tone="warning">{t('admin.no_packages')}</Alert>;
   return (
     <>
-      <Field label={t('admin.package')} hint={t('admin.bulk_extend_hint')}>
+      <Field label={t('admin.package')} hint={t(pkg === 0 ? 'admin.bulk_extend_days_hint' : 'admin.bulk_extend_hint')}>
         {(id) => <Select id={id} value={pkg} onChange={(e) => { setPkg(Number(e.target.value)); apply(Number(e.target.value), days); }}>
           {staff && <option value={0}>{t('admin.bulk_extend_days')}</option>}
-          {packages.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.duration_days} d{p.credits ? ` · ${p.credits} cr` : ''}</option>)}
+          {packages.map((p) => <option key={p.id} value={p.id}>{packageLabel(p, t)}</option>)}
         </Select>}
       </Field>
       {staff && pkg === 0 && <Field label={t('admin.days')}>{(id) => <NumberInput id={id} min={1} max={3650} value={days} onChange={(n) => { setDays(n); apply(0, n); }} />}</Field>}
+      {pkg !== 0 && <LinePrice quote={quote} action="extend" unlimited />}
     </>
   );
 }

@@ -318,7 +318,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
     const id = setInterval(() => setTick((n) => n + 1), 5000);
     return () => clearInterval(id);
   }, [anyStarting]);
-  const { selected, selection: rowSelection, ids: selectedIds, clear: clearSelection } = useSelection();
+  const { selected, selection: rowSelection, ids: selectedIds, clear: clearSelection, select } = useSelection();
   // state of the selected channels: the bulk bar offers only what changes something
   const selection = useMemo<StreamSelection>(() => {
     const c = { enabled: 0, disabled: 0, running: 0, stopped: 0, direct: 0, proxy: 0 };
@@ -663,7 +663,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       </Card>
       {assigningLogos && <AutoAssignLogosDrawer onClose={() => setAssigningLogos(false)} />}
       {preview && <PreviewDrawer stream={preview} onClose={() => setPreview(null)} />}
-      {canWrite && <BulkActions kind="streams" vod={kind === 'vod'} ids={selectedIds} onClear={clearSelection} selection={selection} />}
+      {canWrite && <BulkActions kind="streams" vod={kind === 'vod'} ids={selectedIds} onClear={clearSelection} onSelect={select} selection={selection} />}
       {viewersOf && <StreamViewers stream={viewersOf} onClose={() => setViewersOf(null)} />}
       {fpOf && <FingerprintModal stream={{ id: fpOf.id, name: fpOf.name }} onClose={() => setFpOf(null)} />}
       {replaceOf && <ProviderStreamPicker channelName={replaceOf.name} providerId={replaceOf.provider_id ?? 0} slot="main" inUse={[replaceOf.source_url]} backupsFull

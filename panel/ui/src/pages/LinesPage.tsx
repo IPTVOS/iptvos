@@ -1,11 +1,13 @@
-import { isResellerRole, PLAY_SCHEMES, type LineAccess, type Package, type PlayScheme, type User } from '../lib/types';
+import { isResellerRole, PLAY_SCHEMES, type LineAccess, type PlayScheme, type User } from '../lib/types';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, KeyRound, Link2, Lock, Minus, MonitorPlay, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical } from 'lucide-react';
+import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, KeyRound, Link2, Lock, Minus, MonitorPlay, Package as PackageIcon, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical } from 'lucide-react';
 import { WhitelistEditor } from '../components/WhitelistEditor';
 import { TrialDrawer } from './TrialLines';
-import { api, openCustomerArea } from '../lib/api';
+import { api, ApiError, openCustomerArea } from '../lib/api';
+import { dateField, endOfDay, lineFields, linePatch, ownerInput, ownerKeyOf } from '../lib/linePatch';
+import { ChangePackageModal, LinePrice, packageLabel, quoteReady } from './LinePrice';
 import { useI18n } from '../lib/i18n';
 import { LineFingerprint } from './Fingerprint';
 import { BulkActions } from './BulkActions';
@@ -13,9 +15,9 @@ import { useAuth } from '../lib/auth';
 import { useBackToList } from '../lib/backToList';
 import { contains, useSelection } from '../lib/listState';
 import {
-  useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, usePackages, useSaveUser, useUsers, type UserInput, useLineIPs, useLineDevices, useSetLineDevices, useRotatePortalToken
+  useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, useLine, useLineQuote, usePackages, useSaveUser, useUsers, type UserInput, useLineIPs, useLineDevices, useSetLineDevices, useRotatePortalToken
 } from '../lib/queries';
-import { fmtDate, fmtRelative, isExpired } from '../lib/format';
+import { dateTime, fmtDate, fmtRelative, isExpired } from '../lib/format';
 import { COUNTRY_CODES, countryName, flag } from '../lib/countries';
 import { StbDevicesSection, StbDeviceList } from './StbDevices';
 import { LineConnections } from './StreamViewers';
@@ -37,6 +39,12 @@ function lineState(u: User): { key: Filter; tone: Tone; label: string } {
   return { key: 'active', tone: 'success', label: 'admin.status_active' };
 }
 
+/** The time of day matters: ended or ends within two days. */
+const endsSoon = (iso: string) => Math.abs(new Date(iso).getTime() - Date.now()) < 2 * 86_400_000;
+
+/** The server's rules: a trial changes its package on renewal, a restream line has restream packages, a ban is the team's. */
+const canChangePackage = (u: User, staff: boolean) => !u.is_trial && u.kind !== 'restream' && (staff || u.status !== 'banned');
+
 const randomPassword = () => {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const buf = new Uint32Array(10);
@@ -53,14 +61,8 @@ const localUsername = () => {
 };
 const freeUsername = () =>
   api<{ username: string }>('GET', '/api/admin/lines/username').then((r) => r.username, () => localUsername());
-const toDateInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const toDateInput = (d: Date) => dateField(d.toISOString());
 const addMonths = (n: number) => { const d = new Date(); d.setMonth(d.getMonth() + n); return toDateInput(d); };
-
-/** "Germany · 1 Monat — 30 d · 1 conn · 1 credit" */
-function packageLabel(p: Package, t: (k: string, v?: Record<string, string | number>) => string) {
-  const cost = p.credits === 0 ? t('admin.free') : t(p.credits === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: p.credits });
-  return `${p.name} — ${t('admin.n_days', { n: p.duration_days })} · ${t('admin.n_conn', { n: p.max_connections || '∞' })} · ${cost}`;
-}
 
 export function LinesPage() {
   const { t, lang } = useI18n();
@@ -82,6 +84,7 @@ export function LinesPage() {
   const [accessId, setAccessId] = useState<number | null>(null);
   const [connsOf, setConnsOf] = useState<User | null>(null); // the line's connections right now
   const [extending, setExtending] = useState<User | null>(null);
+  const [changing, setChanging] = useState<User | null>(null);
   const [ipsOf, setIpsOf] = useState<User | null>(null);
   const [fpOf, setFpOf] = useState<User | null>(null);
   const [wlOf, setWlOf] = useState<User | null>(null);
@@ -106,7 +109,7 @@ export function LinesPage() {
     return c;
   }, [lines.data]);
 
-  const { selection, ids: selectedIds, clear: clearSelection } = useSelection();
+  const { selection, ids: selectedIds, clear: clearSelection, select } = useSelection();
   const rows = useMemo(() => (lines.data ?? []).filter((u) =>
     (filter === 'all' || lineState(u).key === filter) &&
     (kind === 'all' || (u.kind === 'mag' ? 'mag' : 'line') === kind) &&
@@ -164,7 +167,7 @@ export function LinesPage() {
       key: 'expires', header: t('admin.col_expires'), sortValue: (u) => (u.exp_date ? new Date(u.exp_date).getTime() : Number.MAX_SAFE_INTEGER),
       cell: (u) => u.exp_date ? (
         <div>
-          <div className="text-text">{fmtDate(u.exp_date, lang)}</div>
+          <div className="text-text" title={dateTime(u.exp_date)}>{u.is_trial || endsSoon(u.exp_date) ? dateTime(u.exp_date) : fmtDate(u.exp_date, lang)}</div>
           <div className={isExpired(u.exp_date) ? 'text-xs text-warning' : 'text-xs text-muted'}>{fmtRelative(u.exp_date, lang)}</div>
         </div>
       ) : <span className="text-text-2">{t('admin.never')}</span>,
@@ -201,6 +204,7 @@ export function LinesPage() {
           {canWrite && (
             <Menu label={t('admin.actions')} items={[
               { label: t('admin.extend'), icon: <CalendarPlus />, onSelect: () => setExtending(u) },
+              ...(canChangePackage(u, isStaff) ? [{ label: `${t('admin.change_package')}…`, icon: <PackageIcon />, onSelect: () => setChanging(u) }] : []),
               { label: t('admin.ip_history'), icon: <Globe />, onSelect: () => setIpsOf(u) },
               { label: t('admin.view_as_customer'), icon: <Eye />, onSelect: () => { openCustomerArea(`/api/admin/lines/${u.id}/view-as`).catch((e) => toast((e as Error).message, 'error')); } },
               ...(u.kind === 'restream' ? [{ label: t('ui.wl_title'), icon: <Server />, onSelect: () => setWlOf(u) }] : []),
@@ -274,6 +278,7 @@ export function LinesPage() {
       {accessId && <AccessDrawer id={accessId} line={lines.data?.find((u) => u.id === accessId)} onClose={() => setAccessId(null)} />}
       {connsOf && <LineConnections line={connsOf} onClose={() => setConnsOf(null)} />}
       {extending && <ExtendDrawer line={extending} onClose={() => setExtending(null)} />}
+      {changing && <ChangePackageModal line={changing} onClose={() => setChanging(null)} />}
       {ipsOf && <IPHistoryDrawer line={ipsOf} onClose={() => setIpsOf(null)} />}
       {fpOf && <LineFingerprint lineId={fpOf.id} username={fpOf.username} onClose={() => setFpOf(null)} />}
       {trialOpen && <TrialDrawer onClose={() => setTrialOpen(false)} onCreated={(id) => { setTrialOpen(false); setAccessId(id); }} />}
@@ -282,7 +287,7 @@ export function LinesPage() {
           <WhitelistEditor getPath={`/api/admin/lines/${wlOf.id}/whitelist`} putPath={`/api/admin/lines/${wlOf.id}/whitelist`} readOnly={!canWrite} />
         </Modal>
       )}
-      {canWrite && <BulkActions kind="lines" ids={selectedIds} onClear={clearSelection} />}
+      {canWrite && <BulkActions kind="lines" ids={selectedIds} onClear={clearSelection} onSelect={select} />}
     </>
   );
 }
@@ -393,22 +398,24 @@ function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
   const addDays = mode === 'package' ? pkg?.duration_days ?? 0 : days;
   const base = line.exp_date && !isExpired(line.exp_date) ? new Date(line.exp_date) : new Date();
   const newExp = new Date(base.getTime() + addDays * 86400000);
-  const cost = mode === 'package' && !isStaff && !unlimited ? pkg?.credits ?? 0 : 0;
+  const never = !line.exp_date; // nothing to extend
+  const quote = useLineQuote([line.id], 'extend', pkgId, mode === 'package' && !never);
 
   const submit = async () => {
     try {
-      await extend.mutateAsync({ id: line.id, body: mode === 'package' ? { package_id: pkgId } : { days } });
-      toast(t('admin.extended', { date: fmtDate(newExp.toISOString(), lang) }));
+      const u = await extend.mutateAsync({ id: line.id, body: mode === 'package' ? { package_id: pkgId } : { days } });
+      toast(t('admin.extended', { date: fmtDate(u.exp_date, lang) }));
       onClose();
     } catch (e) { setError((e as Error).message); }
   };
   return (
     <Modal open onClose={onClose} onSubmit={submit} width={480} title={t('admin.extend_title', { name: line.username })} description={t('admin.extend_sub')}
-      footer={<><Button onClick={onClose}>{t('admin.cancel')}</Button><Button type="submit" variant="primary" loading={extend.isPending} disabled={addDays <= 0}>{t('admin.extend')}</Button></>}>
+      footer={<><Button onClick={onClose}>{t('admin.cancel')}</Button><Button type="submit" variant="primary" loading={extend.isPending} disabled={never || addDays <= 0 || (mode === 'package' && !quoteReady(quote, admin?.credits ?? 0))}>{t('admin.extend')}</Button></>}>
       {error && <Alert tone="danger">{error}</Alert>}
+      {never ? <Alert tone="info">{t('error.line_never_expires')}</Alert> : <>
       {(isStaff || unlimited) && <Segmented<'package' | 'days'> value={mode} onChange={setMode} options={[{ value: 'package', label: t('admin.col_package') }, { value: 'days', label: t('admin.custom_days') }]} />}
       {mode === 'package' ? (
-        <Field label={t('admin.col_package')}>
+        <Field label={t('admin.col_package')} hint={pkg && pkg.id !== line.package_id ? t('admin.extend_other_package') : undefined}>
           {(id) => choices.length === 0 ? <Alert tone="warning">{t('admin.no_packages')}</Alert> : (
             <Select id={id} value={pkgId} onChange={(e) => setPkgId(Number(e.target.value))}>
               {choices.map((p) => <option key={p.id} value={p.id}>{packageLabel(p, t)}</option>)}
@@ -419,10 +426,12 @@ function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
         <Field label={t('admin.days')}>{(id) => <NumberInput id={id} min={1} max={3660} value={days} onChange={(v) => setDays(v)} />}</Field>
       )}
       <div className="space-y-2 rounded-md border border-border bg-surface-2 p-4 text-sm">
-        <div className="flex justify-between"><span className="text-muted">{t('admin.current_expiry')}</span><span>{line.exp_date ? fmtDate(line.exp_date, lang) : t('admin.never')}</span></div>
-        <div className="flex justify-between"><span className="text-muted">{t('admin.new_expiry')}</span><span className="font-medium">{fmtDate(newExp.toISOString(), lang)}</span></div>
-        {!isStaff && <div className="flex justify-between border-t border-border pt-2"><span className="text-muted">{t('admin.cost')}</span><span className="font-medium">{unlimited ? t('admin.plan_free') : `${t(cost === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: cost })} · ${t('admin.balance_after', { n: (admin?.credits ?? 0) - cost })}`}</span></div>}
+        <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.current_expiry')}</span><span className="text-right">{dateTime(line.exp_date)}</span></div>
+        <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.new_expiry')}</span><span className="text-right font-medium">{dateTime(newExp.toISOString())}</span></div>
+        {mode === 'package' && pkgId > 0 && <LinePrice quote={quote} action="extend" unlimited={unlimited} />}
+        {mode === 'days' && !isStaff && <div className="flex justify-between gap-4"><span className="text-muted">{t('admin.cost')}</span><span className="font-medium">{t('admin.plan_free')}</span></div>}
       </div>
+      </>}
     </Modal>
   );
 }
@@ -436,7 +445,8 @@ function magName(username: string, mac: string): string {
   return /^mag[0-9a-f]{12}$/.test(username) && /^[0-9a-f]{12}$/.test(hex) ? `mag${hex}` : username;
 }
 
-function LineForm({ line, kind, onClose, onCreated, onAccess }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void }) {
+/** line: as it was when the page opened; the form is compared with it (lib/linePatch.ts). */
+function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void; onPackage?: () => void }) {
   const { t, lang, supported, languageName } = useI18n();
   const { isStaff, admin } = useAuth();
   const unlimited = useMyPlan(!isStaff).data?.plan?.status === 'active' && !isStaff;
@@ -498,13 +508,13 @@ function LineForm({ line, kind, onClose, onCreated, onAccess }: { line?: User; k
   const [userLang, setUserLang] = useState(line?.lang_preference ?? lang);
   // staff-only fields
   const [maxConn, setMaxConn] = useState(line?.max_connections ?? 1);
-  const [exp, setExp] = useState(line ? (line.exp_date ? toDateInput(new Date(line.exp_date)) : '') : addMonths(1));
+  const [exp, setExp] = useState(line ? dateField(line.exp_date) : addMonths(1));
   const [trial, setTrial] = useState(line?.is_trial ?? false);
   const [bouquetIds, setBouquetIds] = useState<number[]>(line?.bouquet_ids ?? []);
   // its last bouquet taken away: allowed, but the line then sees everything
   const bouquetsCleared = isStaff && edit && (line?.bouquet_ids?.length ?? 0) > 0 && bouquetIds.length === 0;
   // Owner: a reseller ("r:<id>"), a customer ("c:<id>") or "" = the operator (the panel owner).
-  const [ownerKey, setOwnerKey] = useState<string>(line?.customer_id ? `c:${line.customer_id}` : line?.owner_id ? `r:${line.owner_id}` : '');
+  const [ownerKey, setOwnerKey] = useState<string>(ownerKeyOf(line));
   const customers = useQuery({ queryKey: ['customers'], queryFn: () => api<{ id: number; email: string; name: string }[]>('GET', '/api/admin/customers'), enabled: isStaff });
   const [adultMode, setAdultMode] = useState<string>(line?.adult_mode ?? '');
   const [adultPin, setAdultPin] = useState('');
@@ -524,6 +534,8 @@ function LineForm({ line, kind, onClose, onCreated, onAccess }: { line?: User; k
     .sort((a, b) => a.label.localeCompare(b.label, lang)), [lang]);
   const [error, setError] = useState<string | null>(null);
 
+  // the line's own time while its date is not changed, else the end of the chosen day
+  const expAt = line && exp === dateField(line.exp_date) ? line.exp_date : exp ? endOfDay(exp) : null;
   const pkg = choices.find((p) => p.id === pkgId);
   // A reseller chooses among the bouquets of the line's package (new line: the chosen package; edit: the line's own):
   // all ticked on a new line, the line's own on edit (all when it has none of them, i.e. sees everything).
@@ -552,49 +564,50 @@ function LineForm({ line, kind, onClose, onCreated, onAccess }: { line?: User; k
     }
   };
 
+  // An edit sends what was changed in the form, nothing else (lib/linePatch.ts).
+  const patch: UserInput = {};
+  if (line) {
+    Object.assign(patch, linePatch(line, {
+      ...lineFields(line), username: mag ? line.username : typedName, notes, status, lang_preference: userLang, adult_mode: adultMode,
+      allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: listOf(uas), isp_lock: ispLock, allow_vpn: allowVpn, play_scheme: playScheme,
+      ...(isStaff ? { admin_notes: adminNotes.trim(), vod_mode: vodMode, max_connections: mag ? line.max_connections : maxConn, exp, is_trial: trial, bouquet_ids: bouquetIds, owner: ownerKey } : {}),
+    }));
+    if (password && !mag) patch.password = password;
+    if (resetIsp) patch.reset_isp = true;
+    if (adultPin) patch.adult_pin = adultPin;
+    else if (pinRemoved) patch.adult_pin = '';
+    if (!isStaff && pickedBq && (pickedBq.length !== defaultBq.length || pickedBq.some((id) => !defaultBq.includes(id)))) patch.bouquet_ids = pickedBq;
+  }
+  const dirty = !edit || macsTouched || Object.keys(patch).length > 0;
+
   const submit = async () => {
     setError(null);
-    const body: UserInput = { notes, lang_preference: userLang };
     const macList = macs.trim() ? [macs.trim()] : []; // one box per MAG line
     if (mag && macList.length === 0 && (!edit || macsTouched)) { setError(t('admin.mag_need_mac')); return; }
-    if (password && !mag) body.password = password;
     if (!mag && nameError) { setError(nameError); return; }
+    if (adultPin && !/^[0-9]{4,8}$/.test(adultPin)) { setError(t('error.adult_pin_format')); return; }
+    if (!isStaff && pkgBq.length > 0 && resellerBq.length === 0) { setError(t('error.line_bouquet_required')); return; }
+    const body: UserInput = edit ? patch : { notes, lang_preference: userLang };
     if (!edit) {
+      if (password && !mag) body.password = password;
       if (mag) { body.kind = 'mag'; body.macs = macList; } else body.username = typedName;
       if (pkgId) body.package_id = pkgId;
-    } else if (!mag && renamed) body.username = typedName;
-    if (status !== line?.status) body.status = status;
-    const same = (a: string[], b: string[] = []) => a.join('|') === b.join('|');
-    if (!same(listOf(ips), line?.allowed_ips)) body.allowed_ips = listOf(ips);
-    if (!same(countries, line?.allowed_countries)) body.allowed_countries = countries;
-    if (!same(listOf(uas), line?.allowed_uas)) body.allowed_uas = listOf(uas);
-    if (ispLock !== (line?.isp_lock ?? false)) body.isp_lock = ispLock;
-    if (resetIsp) body.reset_isp = true;
-    if (allowVpn !== (line?.allow_vpn ?? false)) body.allow_vpn = allowVpn;
-    if (playScheme !== (line?.play_scheme ?? 'auto')) body.play_scheme = playScheme;
-    if (adultMode && adultMode !== line?.adult_mode) body.adult_mode = adultMode;
-    if (adultPin) body.adult_pin = adultPin;
-    else if (pinRemoved) body.adult_pin = '';
-    if (adultPin && !/^[0-9]{4,8}$/.test(adultPin)) { setError(t('error.adult_pin_format')); return; }
-    // Unlimited plan: any expiry (without a change the package's duration).
-    if (unlimited && !edit && expTouched && exp) body.exp_date = new Date(`${exp}T23:59:59`).toISOString();
-    if (!isStaff && pkgBq.length > 0) {
-      if (resellerBq.length === 0) { setError(t('error.line_bouquet_required')); return; }
-      const changed = resellerBq.length !== defaultBq.length || resellerBq.some((id) => !defaultBq.includes(id));
-      if (!edit || changed) body.bouquet_ids = resellerBq;
-    }
-    if (isStaff && adminNotes.trim() !== (line?.admin_notes ?? '')) body.admin_notes = adminNotes.trim();
-    if (isStaff && vodMode !== (line?.vod_mode ?? 'auto')) body.vod_mode = vodMode;
-    if (isStaff) {
-      Object.assign(body, {
-        max_connections: mag ? 1 : maxConn, is_trial: trial, bouquet_ids: bouquetIds,
-        exp_date: exp ? new Date(`${exp}T23:59:59`).toISOString() : null,
-      });
-      const [ownerKind, ownerIdStr] = ownerKey.split(':');
-      const prevKey = line?.customer_id ? `c:${line.customer_id}` : line?.owner_id ? `r:${line.owner_id}` : '';
-      if (!edit || ownerKey !== prevKey) {
-        body.owner_id = ownerKind === 'r' ? Number(ownerIdStr) : 0;
-        body.customer_id = ownerKind === 'c' ? Number(ownerIdStr) : 0;
+      if (status !== 'active') body.status = status;
+      if (listOf(ips).length > 0) body.allowed_ips = listOf(ips);
+      if (countries.length > 0) body.allowed_countries = countries;
+      if (listOf(uas).length > 0) body.allowed_uas = listOf(uas);
+      if (ispLock) body.isp_lock = true;
+      if (allowVpn) body.allow_vpn = true;
+      if (playScheme !== 'auto') body.play_scheme = playScheme;
+      if (adultMode) body.adult_mode = adultMode;
+      if (adultPin) body.adult_pin = adultPin;
+      // Unlimited plan: any expiry (without a change the package's duration).
+      if (unlimited && expTouched && exp) body.exp_date = endOfDay(exp);
+      if (!isStaff && pkgBq.length > 0) body.bouquet_ids = resellerBq;
+      if (isStaff) {
+        if (adminNotes.trim()) body.admin_notes = adminNotes.trim();
+        if (vodMode !== 'auto') body.vod_mode = vodMode;
+        Object.assign(body, { max_connections: mag ? 1 : maxConn, is_trial: trial, bouquet_ids: bouquetIds, exp_date: exp ? endOfDay(exp) : null }, ownerInput(ownerKey));
       }
     }
     if (bouquetsCleared && !(await confirm({ title: t('admin.line_bouquets_cleared_title'), description: t('admin.line_bouquets_cleared'),
@@ -662,10 +675,20 @@ function LineForm({ line, kind, onClose, onCreated, onAccess }: { line?: User; k
           {insufficient && <Alert tone="danger">{t('error.insufficient_credits')}</Alert>}
           {!isStaff && !edit && !unlimited && pkg && pkg.credits === 0 && <p className="text-xs text-muted">{t('admin.pkg_free_hint')}</p>}
           {unlimited && (
-            <Field label={t('admin.f_expires')} hint={expTouched && exp ? fmtRelative(new Date(`${exp}T23:59:59`).toISOString(), lang) : t('admin.plan_expiry_hint')}>
+            <Field label={t('admin.f_expires')} hint={expTouched && exp ? fmtRelative(endOfDay(exp), lang) : t('admin.plan_expiry_hint')}>
               {(id) => <Input id={id} type="date" value={exp} onChange={(e) => { setExpTouched(true); setExp(e.target.value); }} />}
             </Field>
           )}
+        </CardBody></Card>
+      )}
+
+      {edit && line && onPackage && (
+        <Card><CardHeader title={t('admin.col_package')} /><CardBody className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="min-w-0 truncate font-medium">{(packages.data ?? []).find((p) => p.id === line.package_id)?.name ?? t('admin.change_package_no_package')}</span>
+            <Button icon={<PackageIcon />} disabled={dirty} onClick={onPackage}>{t('admin.change_package')}…</Button>
+          </div>
+          <p className="text-[13px] text-muted">{t(dirty ? 'admin.change_package_save_first' : 'admin.change_package_hint')}</p>
         </CardBody></Card>
       )}
 
@@ -684,7 +707,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess }: { line?: User; k
         </div>
         {isStaff && <>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t('admin.f_expires')} hint={exp ? fmtRelative(new Date(`${exp}T23:59:59`).toISOString(), lang) : t('admin.f_expires_hint')}>
+            <Field label={t('admin.f_expires')} hint={expAt ? `${dateTime(expAt)} · ${fmtRelative(expAt, lang)}` : t('admin.f_expires_hint')}>
               {(id) => <Input id={id} type="date" value={exp} onChange={(e) => setExp(e.target.value)} />}
             </Field>
             {mag ? (
@@ -829,7 +852,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess }: { line?: User; k
 
       </div>
       </div>
-      <FormBar onCancel={onClose} saveLabel={edit ? t('admin.save') : t('admin.create')} saving={save.isPending} disabled={(!edit && !isStaff && !pkg) || insufficient}
+      <FormBar onCancel={onClose} saveLabel={edit ? t('admin.save') : t('admin.create')} saving={save.isPending} disabled={(!edit && !isStaff && !pkg) || insufficient || !dirty}
         info={!edit && !isStaff && <span>{t('admin.cost')}: {unlimited ? t('admin.plan_free') : `${t(cost === 1 ? 'admin.n_credits_one' : 'admin.n_credits', { n: cost })} · ${t('admin.balance_after', { n: (admin?.credits ?? 0) - cost })}`}</span>} />
     </form>
   );
@@ -838,21 +861,25 @@ function LineForm({ line, kind, onClose, onCreated, onAccess }: { line?: User; k
 /** Create or edit a line on its own page: /lines/new (?kind=mag) and /lines/:id/edit. */
 export function LineEditPage() {
   const { t } = useI18n();
+  const { isStaff } = useAuth();
   const { id } = useParams();
   const [params] = useSearchParams();
   const nav = useNavigate();
   const backToList = useBackToList('/lines');
-  const lines = useUsers();
-  const line = id ? lines.data?.find((u) => String(u.id) === id) : undefined;
+  const q = useLine(id);
+  const line = id ? q.data : undefined;
   const [access, setAccess] = useState(false);
-  if (id && lines.isLoading) return <Skeleton className="h-96" />;
-  if (id && lines.isError) return <EmptyState title={lines.error.message} action={<Link to="/lines" className={buttonClass()}>{t('admin.nav_lines')}</Link>} />;
+  const [changing, setChanging] = useState(false);
+  if (id && q.isLoading) return <Skeleton className="h-96" />;
+  if (id && q.isError && !(q.error instanceof ApiError && q.error.status === 404)) return <EmptyState title={q.error.message} action={<Link to="/lines" className={buttonClass()}>{t('admin.nav_lines')}</Link>} />;
   if (id && !line) return <EmptyState title={t('admin.line_not_found')} action={<Link to="/lines" className={buttonClass()}>{t('admin.nav_lines')}</Link>} />;
   const kind = line ? (line.kind === 'mag' ? 'mag' : 'line') : params.get('kind') === 'mag' ? 'mag' : 'line';
   return (
     <>
-      <LineForm key={line?.id ?? 'new-' + kind} line={line} kind={kind} onClose={backToList}
-        onCreated={(nid) => nav(`/lines?access=${nid}`, { replace: true })} onAccess={line ? () => setAccess(true) : undefined} />
+      <LineForm key={line ? `${line.id}-${q.dataUpdatedAt}` : 'new-' + kind} line={line} kind={kind} onClose={backToList}
+        onCreated={(nid) => nav(`/lines?access=${nid}`, { replace: true })} onAccess={line ? () => setAccess(true) : undefined}
+        onPackage={line && canChangePackage(line, isStaff) ? () => setChanging(true) : undefined} />
+      {changing && line && <ChangePackageModal line={line} onClose={() => setChanging(false)} onChanged={() => { void q.refetch(); }} />}
       {access && line && <AccessDrawer id={line.id} line={line} onClose={() => setAccess(false)} />}
     </>
   );

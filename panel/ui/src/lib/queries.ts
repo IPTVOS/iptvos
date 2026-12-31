@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './api';
 import { useAuth } from './auth';
 import type {
@@ -24,8 +24,13 @@ export const useSystem = (enabled = true) =>
 export const useConnections = (live = true) =>
   useQuery({ queryKey: ['connections'], queryFn: () => api<Connection[]>('GET', '/api/admin/connections'), refetchInterval: live ? LIVE : false });
 
-export const useUsers = () =>
-  useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('GET', '/api/admin/lines'), refetchInterval: POLL.slow });
+/** Every line of the caller. live = false: read once, for a page that only picks a line. */
+export const useUsers = ({ enabled = true, live = true } = {}) =>
+  useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('GET', '/api/admin/lines'), refetchInterval: live ? POLL.slow : false, enabled });
+
+/** One line, read anew each time a page opens it (its form starts from what the line is now). */
+export const useLine = (id: string | undefined) =>
+  useQuery({ queryKey: ['line', id], queryFn: () => api<User>('GET', `/api/admin/lines/${id}`), enabled: !!id, gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false, retry: false });
 
 export const useStreams = (enabled = true) =>
   useQuery({ queryKey: ['streams'], queryFn: () => api<Stream[]>('GET', '/api/admin/streams'), enabled });
@@ -367,6 +372,17 @@ export const useOrders = (status = '', sell = false) =>
     queryKey: ['orders', status, sell],
     queryFn: () => api<Order[]>('GET', `${billingBase(sell)}/orders${status ? `?status=${status}` : ''}`), refetchInterval: 30_000,
   });
+/** The order list of the Orders page: newest first, older pages on demand (before = the last order's id). */
+const ORDERS_PAGE = 100;
+export const useOrderPages = (status = '', sell = false) =>
+  useInfiniteQuery({
+    queryKey: ['orders', 'pages', status, sell], refetchInterval: 30_000, initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const q = new URLSearchParams({ limit: String(ORDERS_PAGE), ...(status ? { status } : {}), ...(pageParam ? { before: String(pageParam) } : {}) });
+      return api<Order[]>('GET', `${billingBase(sell)}/orders?${q}`);
+    },
+    getNextPageParam: (last) => (last.length === ORDERS_PAGE ? last[last.length - 1].id : undefined),
+  });
 export function useBuyCredits() {
   const invalidate = useInvalidate('orders');
   return useMutation({
@@ -454,10 +470,27 @@ export const useLineAccess = (id: number | null) =>
 export function useExtendLine() {
   const invalidate = useInvalidate('users', 'dashboard', 'me');
   return useMutation({
-    mutationFn: ({ id, body }: { id: number; body: { package_id?: number; days?: number } }) => api<User>('POST', `/api/admin/lines/${id}/extend`, body),
+    mutationFn: ({ id, body }: { id: number; body: { package_id?: number; days?: number } }) => api<User & { charged?: number }>('POST', `/api/admin/lines/${id}/extend`, body),
     onSuccess: invalidate,
   });
 }
+
+/** Moves a line to another package; its expiry stays. */
+export function useChangePackage() {
+  const invalidate = useInvalidate('users', 'dashboard', 'me', 'credit-log');
+  return useMutation({
+    mutationFn: ({ id, package_id }: { id: number; package_id: number }) => api<{ line: User; charged: number }>('POST', `/api/admin/lines/${id}/package`, { package_id }),
+    onSuccess: invalidate,
+  });
+}
+
+/** What extending lines with a package, or changing their package, costs now: the numbers the action itself charges. */
+export type LineQuote = { lines: number; never_expires: number; credits: number; upgrade: number; upgraded: number; free: boolean };
+export const useLineQuote = (ids: number[], action: 'extend' | 'package', packageId: number, enabled = true) =>
+  useQuery({
+    queryKey: ['line-quote', action, packageId, ids], enabled: enabled && packageId > 0 && ids.length > 0, gcTime: 0, retry: false,
+    queryFn: () => api<LineQuote>('POST', '/api/admin/lines/quote', { ids, action, package_id: packageId }),
+  });
 
 export function useAccount() {
   const invalidate = useInvalidate('me');
@@ -1149,6 +1182,8 @@ export function useTestNotify() {
 /** restarting: running channels moving to their new servers in the background (server change). */
 export type BulkResult = {
   ok: number; failed: { id: number; status: number; message: string }[]; disconnected?: number; restarting?: number;
+  /** lines without an end date an extension left as they are */
+  never_expires?: number;
   /** channels started in the background: GET /api/admin/start-passes/{id} */
   starting?: { id: string; total: number; until: string };
 };
@@ -1166,7 +1201,9 @@ export function useBulk(kind: 'lines' | 'streams') {
 export type BulkJob = {
   id: string; kind: 'lines' | 'streams'; action: string; state: 'running' | 'done';
   total: number; done: number; ok: number; failed_count: number; failed: BulkResult['failed'];
-  disconnected?: number; restarting?: number; starting?: BulkResult['starting'];
+  disconnected?: number; restarting?: number; never_expires?: number; starting?: BulkResult['starting'];
+  /** once done: every record it did not change – failed, or not reached when it stopped */
+  failed_ids?: number[];
   /** the answer that stopped the job (an unknown action, a missing value, no permission) */
   status?: number; error?: { code: string; message: string };
   started: string; finished?: string;

@@ -490,6 +490,10 @@ export interface Order {
   method: '11pay' | 'manual' | 'free' | 'btcpay'; // btcpay: orders from before 2.0.2
   discount_cents: number;
   coupon_code: string;
+  /** the part of the price for the time the line had left (a bigger package) */
+  upgrade_cents: number;
+  /** what the seller should know about a delivered order: codes, comma separated (notify.order_note_*) */
+  delivery_note: string;
 }
 
 export type CreditReason = 'topup' | 'adjust' | 'transfer_in' | 'transfer_out' | 'line_create' | 'line_extend' | 'line_package' | 'line_refund'
@@ -522,7 +526,7 @@ export interface LedgerRow extends CreditEntry { account_id: number; account_nam
 export interface LedgerCheck { ok: boolean; rows: number; broken_at: number | null; unbalanced: number[]; mismatch: number[]; checked_at: string }
 
 export interface LedgerSummary {
-  totals: { issued: number; consumed: number; refunded: number; opening: number; closed: number; outstanding: number; value_cents: number };
+  totals: { issued: number; consumed: number; refunded: number; opening: number; closed: number; outstanding: number; values: { currency: string; cents: number }[] };
   check: LedgerCheck | null;
   refund_minutes: number;
 }

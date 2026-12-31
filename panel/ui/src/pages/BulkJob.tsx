@@ -17,9 +17,9 @@ const actionKey = (a: string) => ACTION_LABELS[a] ?? (a.startsWith('categories_'
 /**
  * Progress of a mass edit running in the background: how many of the selection
  * are done, what failed, and why a refused job stopped. Closing the window does
- * not stop the job; onFinished runs once when it ends (while the window is open).
+ * not stop the job; kept: the records not changed stay selected; onFinished runs once when it ends (while the window is open).
  */
-export function BulkJobModal({ kind, id, onClose, onFinished }: { kind: 'lines' | 'streams'; id: string; onClose: () => void; onFinished: (j: BulkJob) => void }) {
+export function BulkJobModal({ kind, id, kept, onClose, onFinished }: { kind: 'lines' | 'streams'; id: string; kept: boolean; onClose: () => void; onFinished: (j: BulkJob) => void }) {
   const { t, lang } = useI18n();
   const q = useQuery({
     queryKey: ['bulk-job', kind, id], queryFn: () => bulkJobStatus(kind, id),
@@ -53,6 +53,8 @@ export function BulkJobModal({ kind, id, onClose, onFinished }: { kind: 'lines' 
         {j && !running && !j.error && (j.failed_count === 0
           ? <Alert tone="success">{t('admin.bulkjob_done', { n: n(j.ok) })}</Alert>
           : <Alert tone="warning">{t('admin.bulkjob_partial', { ok: n(j.ok), failed: n(j.failed_count) })}</Alert>)}
+        {j && !running && !!j.never_expires && <p className="text-[13px] text-muted">{t('admin.bulk_never_expires', { n: n(j.never_expires) })}</p>}
+        {kept && j && !running && (j.failed_ids?.length ?? 0) > 0 && <p className="text-[13px] text-muted">{t(`admin.bulk_failed_selected_${kind}`)}</p>}
         {j && j.failed.length > 0 && (
           <div>
             <div className="mb-1 text-[13px] font-medium text-text">{t('admin.bulk_failed_title', { n: n(j.failed_count) })}</div>
