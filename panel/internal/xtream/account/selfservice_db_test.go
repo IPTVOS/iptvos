@@ -158,3 +158,12 @@ func TestSelfDisconnectEndsSessions(t *testing.T) {
 		t.Errorf("ended titles: %v %v", ended, err)
 	}
 }
+
+// The cookie outlives the session's idle time: an active customer stays
+// signed in as long as the panel says.
+func TestCookieOutlivesTheIdleTime(t *testing.T) {
+	p := newSelfPanel(t)
+	if longest := 24 * time.Hour; time.Duration(p.cookie.MaxAge)*time.Second <= longest {
+		t.Errorf("the cookie ends after %d s, the idle time may be %v from the last request", p.cookie.MaxAge, longest)
+	}
+}

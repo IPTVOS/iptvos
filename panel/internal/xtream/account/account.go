@@ -56,6 +56,8 @@ import (
 const (
 	accountCookie = "iptvos_account"
 	accountTTL    = 12 * time.Hour
+	// accountCookieAge: the session (idleTTL) ends the sign-in, not the cookie
+	accountCookieAge = 30 * 24 * time.Hour
 )
 
 // SetBilling enables payments (customer area renewals and the shop).
@@ -311,7 +313,7 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, value str
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{Name: accountCookie, Value: tok, Path: "/", HttpOnly: true,
-		Secure: httpx.Scheme(r) == "https", SameSite: http.SameSiteLaxMode, MaxAge: int(accountTTL.Seconds())})
+		Secure: httpx.Scheme(r) == "https", SameSite: http.SameSiteLaxMode, MaxAge: int(accountCookieAge.Seconds())})
 	return nil
 }
 
