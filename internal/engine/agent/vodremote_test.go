@@ -178,8 +178,17 @@ func TestRemoteTitleSlot(t *testing.T) {
 			t.Fatalf("%d", c)
 		}
 	}
-	if asked.Load() != 1 {
-		t.Fatalf("Main asked %d times", asked.Load())
+	// once, and again only after a report said between two seeks that nobody reads (the reports are quick here)
+	if n := asked.Load(); n < 1 || n > 3 {
+		t.Fatalf("Main asked %d times", n)
+	}
+	r.a.slots.mu.Lock()
+	r.a.slots.held["vod/3/"+sid].told = false
+	r.a.slots.mu.Unlock()
+	if release, ok := r.a.titleSlot("vod/3/"+sid, false); !ok {
+		t.Fatal("a connection Main counts as read was asked for again")
+	} else {
+		release(false)
 	}
 	waitUntil(t, "the connection in the report", 5*time.Second, func() bool {
 		rep, ok := m.lastReport(3)
