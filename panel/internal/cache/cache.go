@@ -355,22 +355,32 @@ func (c *Cache) ActiveConnections(ctx context.Context, userID int64) (int, error
 func (c *Cache) AllActiveConnections(ctx context.Context) (map[int64]int, error) {
 	out := map[int64]int{}
 	min := strconv.FormatInt(time.Now().Add(-c.connWindow).UnixMilli(), 10)
-	iter := c.rdb.Scan(ctx, 0, "conn:*", 500).Iterator()
-	for iter.Next(ctx) {
-		key := iter.Val()
-		id, err := strconv.ParseInt(strings.TrimPrefix(key, "conn:"), 10, 64)
-		if err != nil {
-			continue
-		}
-		n, err := c.rdb.ZCount(ctx, key, min, "+inf").Result()
+	var cursor uint64
+	for {
+		keys, next, err := c.rdb.Scan(ctx, cursor, "conn:*", 500).Result()
 		if err != nil {
 			return nil, err
 		}
-		if n > 0 {
-			out[id] = int(n)
+		counts := map[int64]*redis.IntCmd{}
+		if _, err := c.rdb.Pipelined(ctx, func(p redis.Pipeliner) error { // one round trip for all of them
+			for _, key := range keys {
+				if id, err := strconv.ParseInt(strings.TrimPrefix(key, "conn:"), 10, 64); err == nil {
+					counts[id] = p.ZCount(ctx, key, min, "+inf")
+				}
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		for id, n := range counts {
+			if n.Val() > 0 {
+				out[id] = int(n.Val())
+			}
+		}
+		if cursor = next; cursor == 0 {
+			return out, nil
 		}
 	}
-	return out, iter.Err()
 }
 
 // RemoveConnection drops a session from the user's connection set (on kick).

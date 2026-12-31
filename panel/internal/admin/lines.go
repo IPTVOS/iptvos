@@ -50,6 +50,7 @@ func (h *Handler) registerLines(mux *http.ServeMux) {
 	for _, base := range []string{"/api/admin/lines", "/api/admin/users"} {
 		mux.HandleFunc("GET "+base, h.guard.ProtectAny(h.listLines))
 		mux.HandleFunc("POST "+base, h.guard.ProtectAny(h.createLine))
+		mux.HandleFunc("GET "+base+"/{id}", h.guard.ProtectAny(h.getLine))
 		mux.HandleFunc("PATCH "+base+"/{id}", h.guard.ProtectAny(h.updateLine))
 		mux.HandleFunc("DELETE "+base+"/{id}", h.guard.ProtectAny(h.deleteLine))
 		mux.HandleFunc("GET "+base+"/{id}/refund", h.guard.ProtectAny(h.lineRefund))
@@ -120,14 +121,14 @@ type lineView struct {
 	Paused bool `json:"paused,omitempty"`
 }
 
-func (h *Handler) view(r *http.Request, u *store.User, bouquets map[int64][]int) lineView {
-	ids := bouquets[u.ID]
+// view shows a line with its bouquets and open connections.
+func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 	if ids == nil {
 		ids = []int{}
 	}
 	return lineView{
 		ID: u.ID, Username: u.Username, Status: u.Status, ExpDate: u.ExpDate,
-		MaxConnections: u.MaxConnections, ActiveConnections: h.auth.ActiveConnections(r.Context(), u.ID),
+		MaxConnections: u.MaxConnections, ActiveConnections: active,
 		LangPreference: u.LangPreference, IsTrial: u.IsTrial, CreatedAt: u.CreatedAt, BouquetIDs: ids,
 		OwnerID: u.OwnerID, PackageID: u.PackageID, RestreamPackageID: u.RestreamPackageID, Notes: u.Notes, HasPassword: u.PasswordEnc != nil,
 		AdultMode: u.AdultMode, AdultPinSet: u.AdultPinHash != "",
@@ -140,8 +141,8 @@ func (h *Handler) view(r *http.Request, u *store.User, bouquets map[int64][]int)
 }
 
 func (h *Handler) viewOne(r *http.Request, u *store.User) lineView {
-	m, _ := h.st.UserBouquets(r.Context())
-	v := h.view(r, u, m)
+	ids, _ := h.st.LineBouquetIDs(r.Context(), u.ID)
+	v := h.view(u, ids, h.auth.ActiveConnections(r.Context(), u.ID))
 	if principal(r).IsStaff() {
 		an, _ := h.st.LineAdminNotes(r.Context(), []int64{u.ID})
 		n := an[u.ID]
@@ -230,6 +231,7 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]lineView, 0, len(users))
 	spreads := h.sharingSpreads(r.Context())
+	active := h.activeCounts(r.Context())
 	var adminNotes, vodModes map[int64]string // the team's notes, the VOD modes: staff only
 	if principal(r).IsStaff() {
 		if adminNotes, err = h.st.LineAdminNotes(r.Context(), nil); err != nil {
@@ -242,7 +244,7 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for i := range users {
-		v := h.view(r, &users[i], bouquets)
+		v := h.view(&users[i], bouquets[users[i].ID], active[users[i].ID])
 		if adminNotes != nil {
 			n := adminNotes[users[i].ID]
 			v.AdminNotes = &n
@@ -267,6 +269,25 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 
 // sharingSpreads returns the lines over the account sharing limits.
 func (h *Handler) sharingSpreads(ctx context.Context) map[int64][2]int {
+// getLine is one line as in the list (GET /api/admin/lines/{id}).
+func (h *Handler) getLine(w http.ResponseWriter, r *http.Request) {
+	u, _, ok := h.scopedLine(w, r)
+	if !ok {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, h.viewOne(r, u))
+}
+
+// activeCounts are the open connections of every line that has any, read
+// together (a list asks once, not once per line).
+func (h *Handler) activeCounts(ctx context.Context) map[int64]int {
+	m, err := h.auth.AllActiveConnections(ctx)
+	if err != nil {
+		h.log.Warn("log.request_failed", "method", "", "path", "connections", "error", err.Error())
+	}
+	return m
+}
+
 	v := h.set.Get()
 	if v.ShareMaxIPs <= 0 && v.ShareMaxCountries <= 0 {
 		return nil
@@ -1402,9 +1423,7 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		switch err := auth.CheckAccount(u); {
 		case err == nil:
 			d.Active++
-			if n := h.auth.ActiveConnections(r.Context(), u.ID); n > 0 {
-				d.Online += n
-			}
+			d.Online += open[u.ID]
 			if u.ExpDate != nil && u.ExpDate.Before(soon) {
 				d.Expiring = append(d.Expiring, expiringLine{u.ID, u.Username, *u.ExpDate})
 			}
@@ -1414,6 +1433,7 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 			d.Disabled++
 		}
 	}
+	open := h.activeCounts(r.Context())
 	if store.IsResellerRole(p.Role) {
 		kids, _ := h.st.SubtreeIDs(r.Context(), p.ID())
 		d.SubAccounts = len(kids)

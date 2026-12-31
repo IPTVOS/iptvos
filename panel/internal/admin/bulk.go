@@ -214,14 +214,13 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 		}
 		res = patch(map[string]any{"adult_mode": in.AdultMode})
 	case "bouquets_add", "bouquets_remove", "bouquets_set":
-		current, err := h.st.UserBouquets(r.Context())
-		if err != nil {
-			h.fail(w, r, err)
-			return
-		}
 		mode := in.Action[len("bouquets_"):]
 		res = h.each(r, in.IDs, http.MethodPatch, h.updateLine, func(id int64) (any, error) {
-			return map[string]any{"bouquet_ids": merge(current[id], in.IDsParam, mode)}, nil
+			current, err := h.st.LineBouquetIDs(r.Context(), id)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"bouquet_ids": merge(current, in.IDsParam, mode)}, nil
 		})
 	default:
 		h.badRequest(w, r, errUnknownAction.Error())
