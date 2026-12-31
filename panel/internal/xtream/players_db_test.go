@@ -887,3 +887,70 @@ func TestPortalSortsByRating(t *testing.T) {
 		t.Errorf("by rating: %s", got)
 	}
 }
+
+// A title of several categories is in each of them on a box, as it is in the
+// Xtream API, and once in "All".
+func TestPortalTitleInEveryCategory(t *testing.T) {
+	p := newPlayerPanel(t)
+	ctx := context.Background()
+	line, box := p.line("line", "pw"), p.line("mag", "")
+	want := map[string]int{"Drama": 2, "Comedy": 1, "Recently added": 2}
+	for _, kind := range []string{"movie", "series"} {
+		film := func(key, title string) store.RemoteTitle {
+			url := "https://files.example.com/" + kind + key + ".mkv"
+			if kind == "series" {
+				return store.RemoteTitle{Key: key, Title: title, Episodes: []store.RemoteEpisode{{Season: 1, Episode: 1, URL: url}}}
+			}
+			return store.RemoteTitle{Key: key, Title: title, URL: url}
+		}
+		typ := catTypeOf(kind)
+		lib, ids := p.library(kind, false, []store.RemoteTitle{film("a", "Quiet Valley"), film("b", "Harbour Lights")}, line, box)
+		for key, genres := range map[string]string{"a": "{18,35}", "b": "{18}"} {
+			if _, err := p.pool.Exec(ctx, `UPDATE vod_items SET genre_ids = $2, content_at = now() WHERE id = $1`, ids[key], genres); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, rule := range map[string]store.AutoRule{"Drama": {Type: "genre", Genre: 18}, "Comedy": {Type: "genre", Genre: 35}, "Recently added": {Type: "smart", Smart: "recent"}} {
+			rule.Library = lib
+			id, err := p.st.CreateAutoCategory(ctx, name+" "+kind+p.tag, typ, "k"+name+kind+p.tag, rule, "lib")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM categories WHERE id = $1`, id) })
+		}
+	}
+	p.h.vod.Invalidate()
+	call := p.portal(box)
+	for _, typ := range []string{"vod", "series"} {
+		var cats []struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		}
+		call("type="+typ+"&action=get_categories", &cats)
+		seen := 0
+		for _, c := range cats {
+			for name, n := range want {
+				if !strings.HasPrefix(c.Title, name) {
+					continue
+				}
+				seen++
+				var page struct {
+					Total int `json:"total_items"`
+				}
+				call("type="+typ+"&action=get_ordered_list&category="+c.ID, &page)
+				if page.Total != n {
+					t.Errorf("%s %s: %d titles, want %d", typ, c.Title, page.Total, n)
+				}
+			}
+		}
+		if seen < len(want) {
+			t.Errorf("%s: %d of the categories listed: %+v", typ, seen, cats)
+		}
+	}
+	var all struct {
+		Total int `json:"total_items"`
+	}
+	if call("type=series&action=get_ordered_list&category=*", &all); all.Total != 2 {
+		t.Errorf("all series: %d", all.Total)
+	}
+}

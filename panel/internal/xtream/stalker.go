@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -849,9 +850,21 @@ type stalkerMovie struct {
 	runtime                                          int
 	added                                            time.Time
 	adult                                            bool
-	catID                                            string
+	catID                                            string   // the main one
+	catIDs                                           []string // a library title: every category it is listed in
 	ext                                              string
 	series                                           *store.VODItem // a series of the library
+}
+
+// in: the movie is listed in the category.
+func (m *stalkerMovie) in(cat string) bool { return m.catID == cat || slices.Contains(m.catIDs, cat) }
+
+func catStrings(ids []int) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = strconv.Itoa(id)
+	}
+	return out
 }
 
 // stalkerMovies lists the line's movies and their categories.
@@ -884,7 +897,7 @@ func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie,
 			it := &items[i]
 			out = append(out, stalkerMovie{id: movieOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: logo(panelBase(r), it.Poster),
 				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating), score: it.Rating,
-				runtime: it.Runtime, added: it.AddedAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), ext: containerExt(it.Container)})
+				runtime: it.Runtime, added: it.AddedAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.itemCats(it)), ext: containerExt(it.Container)})
 		}
 	}
 	categories = append(categories, libraryCategories(views, categories)...)
@@ -955,7 +968,7 @@ func (h *Handler) stalkerSeries(r *http.Request, u *store.User) ([]stalkerMovie,
 			it := &items[i]
 			out = append(out, stalkerMovie{id: stalkerSeriesOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: logo(panelBase(r), it.Poster),
 				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating), score: it.Rating,
-				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), series: it})
+				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.itemCats(it)), series: it})
 		}
 	}
 	return out, libraryCategories(views, nil)
@@ -1163,7 +1176,7 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 		}
 		list := make([]stalkerMovie, 0, len(movies))
 		for _, m := range movies {
-			if cat != "" && cat != "*" && cat != m.catID {
+			if cat != "" && cat != "*" && !m.in(cat) {
 				continue
 			}
 			if one != 0 && m.id != one {
