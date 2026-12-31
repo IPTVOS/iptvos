@@ -857,8 +857,8 @@ type settledUpgrade struct {
 // the one its line (locked) would pay now, for the moment it was priced: the
 // time until the money came makes no difference. Another order or the team may
 // have moved the line to the bigger package or added time meanwhile. What the
-// buyer paid stays as it is – the seller is told –, a reseller is never
-// charged credits for a difference that is not there any more. Both are worked
+// buyer paid stays as it is – the seller is told –, a reseller is charged the
+// credits of the difference there is now, less or more. Both are worked
 // out with the prices of the order (PricedTerms).
 func settleUpgrade(ctx context.Context, tx pgx.Tx, o *Order, in RenewalPricing) (settledUpgrade, error) {
 	as := settledUpgrade{credits: o.UpgradeCredits}
@@ -869,7 +869,7 @@ func settleUpgrade(ctx context.Context, tx pgx.Tx, o *Order, in RenewalPricing) 
 	if err != nil || due.State == o.PricedLine && (o.PackageID != nil || o.RestreamPackageID != nil) {
 		return as, err
 	}
-	as.credits = min(as.credits, due.Credits)
+	as.credits = due.Credits
 	switch {
 	case !due.Known:
 	case max(due.Cents-o.UpgradeCents, o.UpgradeCents-due.Cents) <= due.Day: // the line ends a few hours sooner or later

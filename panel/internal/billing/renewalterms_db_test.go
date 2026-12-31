@@ -1,6 +1,7 @@
 package billing
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -140,5 +141,55 @@ func TestCreditsOfUnsoldPackage(t *testing.T) {
 	cents, credits := e.upgradeOf(&store.Storefront{OwnerID: &seller, Currency: "EUR"}, u, big, &seller)
 	if cents != 0 || credits != 400 || credits != int(panel[0].Upgrade) {
 		t.Errorf("%d cents, %d tenths of a credit; the panel takes %d", cents, credits, panel[0].Upgrade)
+	}
+}
+
+// TestMoreTimeCredits: the reseller pays the difference in credits for the
+// time the line really has when the renewal is delivered, also when that is
+// more than ordered; without enough credits the order waits for a top-up.
+func TestMoreTimeCredits(t *testing.T) {
+	e := newSales(t)
+	small, big := e.pkg("Small", 30, 1, 1000, 0), e.pkg("Big", 30, 3, 2500, 0)
+	e.exec(`UPDATE packages SET credits = CASE id WHEN $1 THEN 20 ELSE 60 END`, small)
+	seller := e.reseller()
+	u := e.line("morecr", small, 1, inDays(1))
+	f := &store.Storefront{OwnerID: &seller, Currency: "EUR"}
+	o := e.resellerRenewal(f, u, big)
+	e.exec(`UPDATE users SET exp_date = exp_date + interval '360 days' WHERE id = $1`, u.ID) // twelve times the small package
+	e.exec(`UPDATE admins SET credits = 100 WHERE id = $1`, seller)
+	if err := e.s.fulfil(e.ctx, o); !errors.Is(err, store.ErrInsufficientCredits) {
+		t.Fatalf("with 10 credits: %v", err)
+	}
+	if now := e.num(`SELECT max_connections FROM users WHERE id = $1`, u.ID); now != 1 {
+		t.Errorf("not paid, but %d connections", now)
+	}
+	e.exec(`UPDATE admins SET credits = 1000 WHERE id = $1`, seller)
+	done := e.confirm(o)
+	want := 60 + (361*40+29)/30 // the period and 4 credits per 30 days, in tenths
+	left := e.num(`SELECT credits FROM admins WHERE id = $1`, seller)
+	if int(done.Credits) != want || 1000-left != want || done.AmountCents != o.AmountCents || done.DeliveryNote != "more_time" {
+		t.Errorf("order %d, taken %d, want %d; amount %d (ordered %d), note %q", int(done.Credits), 1000-left, want, done.AmountCents, o.AmountCents, done.DeliveryNote)
+	}
+}
+
+// TestCreditsOfFreePackage: a package without credits and without a price is
+// still the package the line had: the difference is the whole new one, as
+// in the panel.
+func TestCreditsOfFreePackage(t *testing.T) {
+	e := newSales(t)
+	free, big := e.pkg("Free", 30, 1, 0, 0), e.pkg("Big", 30, 1, 2500, 0)
+	e.exec(`UPDATE packages SET credits = CASE id WHEN $1 THEN 0 ELSE 60 END`, free)
+	seller := e.reseller()
+	u := e.line("freepkg", free, 1, inDays(300))
+	pkg, err := e.s.st.PackageByID(e.ctx, big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel, err := e.s.st.QuoteLines(e.ctx, nil, []int64{u.ID}, "extend", pkg, seller, pkg.Credits)
+	if err != nil || len(panel) != 1 {
+		t.Fatal(panel, err)
+	}
+	if _, credits := e.upgradeOf(&store.Storefront{OwnerID: &seller, Currency: "EUR"}, u, big, &seller); credits != 600 || credits != int(panel[0].Upgrade) {
+		t.Errorf("%d tenths of a credit; the panel takes %d", credits, panel[0].Upgrade)
 	}
 }

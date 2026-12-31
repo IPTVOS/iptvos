@@ -534,7 +534,8 @@ A yellow line under a delivered order tells you what to look at, for example tha
 the line is switched off or that the customer had already used a first-order
 package, or that the customer paid too much: if two renewals with a bigger package
 were open and both are paid, the second one names the difference that was paid
-twice. A reseller is charged its credits for the difference only once. The panel
+twice. A reseller is charged its credits for the difference only once; if the line
+got more time while the order waited, the difference for that time is charged too. The panel
 delivers such orders, because the customer has paid, and
 reports them through the notifications.
 

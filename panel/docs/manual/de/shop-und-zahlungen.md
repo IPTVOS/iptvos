@@ -558,7 +558,8 @@ solltest, etwa dass die Line ausgeschaltet ist oder der Kunde ein Paket für die
 erste Bestellung schon genutzt hatte, oder dass er zu viel bezahlt hat: Waren zwei
 Verlängerungen mit einem größeren Paket offen und werden beide bezahlt, nennt die
 zweite die doppelt bezahlte Differenz. Einem Reseller werden die Credits für die
-Differenz nur einmal abgebucht. Das Panel liefert solche Bestellungen aus,
+Differenz nur einmal abgebucht; hat die Line mehr Zeit bekommen, während die
+Bestellung wartete, kommt die Differenz für diese Zeit dazu. Das Panel liefert solche Bestellungen aus,
 weil der Kunde bezahlt hat, und meldet sie über die Benachrichtigungen.
 
 **Ältere Bestellungen** am Ende der Liste lädt die nächsten 100.
