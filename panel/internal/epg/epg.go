@@ -489,6 +489,16 @@ func streamKeys(name string) []string {
 	return out
 }
 
+// tvgCountry is the country a channel's own EPG id names ("sport1.fr" -> fr).
+func tvgCountry(id string) string {
+	switch c := countryOf(id); c {
+	case "hd", "sd", "tv": // "sport1.hd"
+		return ""
+	default:
+		return c
+	}
+}
+
 type MapResult struct {
 	Checked   int            `json:"checked"`
 	Mapped    int            `json:"mapped"`
@@ -512,7 +522,9 @@ type MapSample struct {
 // AutoMap assigns EPG ids to live channels by country prefix + normalized
 // name. A name match wins over an existing id: provider playlists often carry
 // wrong tvg-ids (a Sky channel pointing at Das.Erste.de). Channels without a
-// name match keep a known id, and an id chosen by hand always stays. With
+// name match keep a known id, and an id chosen by hand always stays. The
+// country of the id counts where the name has none; without the admin
+// (AutoMapNew) a match must be of that country, whatever the name says. With
 // apply false it only reports.
 func (s *Service) AutoMap(ctx context.Context, apply bool) (*MapResult, error) {
 	return s.autoMap(ctx, apply, false)
@@ -577,11 +589,22 @@ func (s *Service) autoMap(ctx context.Context, apply, onlyNew bool) (*MapResult,
 		var c store.EPGChannel
 		ok := false
 		match := ""
-		for _, k := range streamKeys(st.Name) {
+		lookup, country := streamKeys(st.Name), tvgCountry(st.EPGID)
+		if prefix, _ := names.Split(st.Name); prefix == "" && country != "" { // the name has no country, but the id does
+			var with []string
+			for _, k := range lookup {
+				with = append(with, country+":"+k)
+			}
+			lookup = append(with, lookup...)
+		}
+		for _, k := range lookup {
 			if c, ok = byKey[k]; ok {
 				match = channelKey(c)
 				break
 			}
+		}
+		if ok && onlyNew && country != "" && countryOf(c.ChannelID) != country { // nobody looks at it: rather no guide than another country's
+			ok = false
 		}
 		if !ok {
 			match = streamKeys(st.Name)[0]
