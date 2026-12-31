@@ -214,7 +214,7 @@ Then in the row **Actions › Transfer credits**:
 2. **Give** is selected.
 3. **Amount**: `20` (at least 1). The credits come off your balance.
 4. Optionally **Note** and **Money received (optional)** if it paid you in cash
-   or by bank transfer.
+   or by bank transfer, in your own **Currency** (section 6).
 5. **Transfer**.
 
 To take credits back, e.g. because the account has not paid for them, choose

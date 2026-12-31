@@ -110,32 +110,36 @@ func judge(h *AccountHealth, disabled bool) {
 
 // SellerMargin are the figures of the margin calculator of a seller.
 type SellerMargin struct {
-	CostPerCredit *float64      `json:"cost_per_credit_cents"` // what the seller paid per credit (last 90 days; nil = unknown)
+	CostPerCredit *float64      `json:"cost_per_credit_cents"` // what the seller paid per credit (last 90 days; nil = unknown, or paid in another currency)
 	BoughtCredits credit.Amount `json:"bought_credits_90d"`
 	Sold30        credit.Amount `json:"sold_30d"`    // credits sold to sub-accounts
 	Revenue30     int64         `json:"revenue_30d"` // money booked with those sales (cents)
 	Used30        credit.Amount `json:"used_30d"`    // credits spent on own lines
-	Currency      string        `json:"currency"`
+	Currency      string        `json:"currency"`    // of all amounts: the seller's own
 }
 
 func (s *Store) SellerMarginOf(ctx context.Context, accountID int64) (*SellerMargin, error) {
-	m := &SellerMargin{}
+	cur, err := s.MoneyCurrency(ctx, &accountID)
+	if err != nil {
+		return nil, err
+	}
+	m := &SellerMargin{Currency: cur}
 	var value int64
 	if err := s.pool.QueryRow(ctx, `
-		SELECT COALESCE(sum(delta) FILTER (WHERE value_cents IS NOT NULL), 0), COALESCE(sum(value_cents), 0), COALESCE(max(currency), '')
+		SELECT COALESCE(sum(delta) FILTER (WHERE value_cents IS NOT NULL), 0), COALESCE(sum(value_cents), 0)
 		  FROM credit_log
-		 WHERE account_id = $1 AND delta > 0 AND reason IN ('purchase', 'topup', 'transfer_in') AND created_at > now() - interval '90 days'`,
-		accountID).Scan(&m.BoughtCredits, &value, &m.Currency); err != nil {
+		 WHERE account_id = $1 AND delta > 0 AND reason IN ('purchase', 'topup', 'transfer_in') AND created_at > now() - interval '90 days' AND currency = $2`,
+		accountID, cur).Scan(&m.BoughtCredits, &value); err != nil {
 		return nil, err
 	}
 	if m.BoughtCredits > 0 && value > 0 {
 		c := float64(value) / m.BoughtCredits.Float() // cents per whole credit
 		m.CostPerCredit = &c
 	}
-	err := s.pool.QueryRow(ctx, `
+	err = s.pool.QueryRow(ctx, `
 		SELECT COALESCE(-sum(delta) FILTER (WHERE reason IN ('sale', 'transfer_out') AND NOT `+takenBack+`), 0),
-		       COALESCE(sum(value_cents) FILTER (WHERE reason IN ('sale', 'transfer_out')), 0),
+		       COALESCE(sum(value_cents) FILTER (WHERE reason IN ('sale', 'transfer_out') AND currency = $2), 0),
 		       COALESCE(-sum(delta) FILTER (WHERE reason IN ('line_create', 'line_extend', 'line_package', 'line_refund')), 0)
-		  FROM credit_log l WHERE account_id = $1 AND created_at > now() - interval '30 days'`, accountID).Scan(&m.Sold30, &m.Revenue30, &m.Used30)
+		  FROM credit_log l WHERE account_id = $1 AND created_at > now() - interval '30 days'`, accountID, cur).Scan(&m.Sold30, &m.Revenue30, &m.Used30)
 	return m, err
 }

@@ -430,7 +430,23 @@ func (s *Service) accountCredits(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"credits": a.Credits, "log": log})
+	// the currency of "money received" when the caller books credits here
+	currency, err := s.moneyCurrency(r.Context(), PrincipalFrom(r.Context()))
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"credits": a.Credits, "log": log, "currency": currency})
+}
+
+// moneyCurrency is the currency p takes money in: a reseller's own, the
+// operator's for the team.
+func (s *Service) moneyCurrency(ctx context.Context, p *Principal) (string, error) {
+	if p.IsStaff() || p.Admin == nil {
+		return s.st.MoneyCurrency(ctx, nil)
+	}
+	id := p.ID()
+	return s.st.MoneyCurrency(ctx, &id)
 }
 
 func (s *Service) changeAccountCredits(w http.ResponseWriter, r *http.Request) {
@@ -464,9 +480,12 @@ func (s *Service) changeAccountCredits(w http.ResponseWriter, r *http.Request) {
 		g.ActorID = &id
 	}
 	if in.ValueCents != nil {
-		if cfg, err := s.st.BillingConfig(r.Context()); err == nil {
-			g.Currency = cfg.Currency
+		cur, err := s.moneyCurrency(r.Context(), p)
+		if err != nil {
+			s.internal(w, r, err)
+			return
 		}
+		g.Currency = cur
 	}
 	var balance credit.Amount
 	var err error

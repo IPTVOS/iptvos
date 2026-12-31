@@ -321,7 +321,7 @@ export function useAccountAction() {
 export const useCreditLog = (id: number | 'me' | null) =>
   useQuery({
     queryKey: ['credit-log', id],
-    queryFn: () => api<{ credits: number; log: CreditEntry[] }>('GET', id === 'me' ? '/api/auth/credits' : `/api/admin/accounts/${id}/credits`),
+    queryFn: () => api<{ credits: number; log: CreditEntry[]; currency?: string }>('GET', id === 'me' ? '/api/auth/credits' : `/api/admin/accounts/${id}/credits`),
     enabled: id !== null,
   });
 

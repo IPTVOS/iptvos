@@ -222,7 +222,7 @@ Dann in der Zeile **Aktionen › Credits übertragen**:
 2. **Geben** ist gewählt.
 3. **Betrag**: `20` (mindestens 1). Die Credits gehen von deinem Guthaben ab.
 4. Optional **Notiz** und **Erhaltener Betrag (optional)**, wenn er dich bar
-   oder per Überweisung bezahlt hat.
+   oder per Überweisung bezahlt hat, in deiner eigenen **Währung** (Abschnitt 6).
 5. **Übertragen**.
 
 Um Credits zurückzuholen, etwa weil das Konto sie nicht bezahlt hat, wählst du

@@ -12,7 +12,7 @@ import { Link, useNavigate } from 'react-router';
 import { newAccountPath } from './AccountNewPage';
 import { accountRightsPath } from './resellers/AccountRightsPage';
 import { useResellerGroups } from '../lib/resellers';
-import { useAccountAction, useAccounts, useCreditLog, useCreditPacks } from '../lib/queries';
+import { useAccountAction, useAccounts, useCreditLog } from '../lib/queries';
 import { fmtMoney, parseMoney } from '../lib/money';
 import { fmtRelative } from '../lib/format';
 import { STAFF_ROLES, isResellerRole, type Admin, type Role } from '../lib/types';
@@ -330,7 +330,7 @@ function CreditsDrawer({ account, onClose }: { account: Admin; onClose: () => vo
   const [note, setNote] = useState('');
   const [money, setMoney] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const currency = useCreditPacks().data?.offer.currency ?? '';
+  const currency = log.data?.currency ?? '';
   const valueCents = money.trim() ? parseMoney(money) : null;
 
   const submit = async () => {
