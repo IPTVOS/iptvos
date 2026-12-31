@@ -126,9 +126,13 @@ func TestMainCaddyfile(t *testing.T) {
 		if strings.Contains(strings.ToLower(c), "strict-transport") || strings.Contains(c, "redir ") || !strings.Contains(c, "protocols tls1.2 tls1.3") {
 			t.Fatalf("%s: HSTS, a redirect or no TLS 1.2:\n%s", f, c)
 		}
+		// domains entered in the panel get HTTPS, also when the panel has none of its own
+		if strings.Count(c, "ask http://127.0.0.1:8080/api/tls/allowed") != 1 || strings.Count(c, "\nhttps:// {\n\ttls {\n\t\ton_demand\n") != 1 {
+			t.Fatalf("%s: no HTTPS on demand:\n%s", f, c)
+		}
 		tlsSites := strings.Count(c, "import tls\n")
-		wantTLS := map[string]int{"domain-play": 3, "domain": 2, "nodomain-play": 1, "nodomain": 0, "nodomain-ip": 1, "nodomain-ip6": 1,
-			"domain-main": 4, "nodomain-main": 1}[f]
+		wantTLS := map[string]int{"domain-play": 3, "domain": 2, "nodomain-play": 2, "nodomain": 1, "nodomain-ip": 2, "nodomain-ip6": 2,
+			"domain-main": 4, "nodomain-main": 2}[f]
 		if tlsSites != wantTLS {
 			t.Fatalf("%s: %d HTTPS sites import the TLS settings, want %d:\n%s", f, tlsSites, wantTLS, c)
 		}

@@ -70,6 +70,7 @@ type DNSStatus struct {
 	MainIP    string            `json:"main_ip"`    // set by hand
 	MainGuess string            `json:"main_guess"` // from the PUBLIC_URL host
 	Error     string            `json:"error,omitempty"`
+	BlockedIP string            `json:"blocked_ip,omitempty"` // the token's IP filter refuses this address of the server
 }
 
 func (s *Service) DNSStatus(ctx context.Context) DNSStatus {
@@ -84,7 +85,7 @@ func (s *Service) DNSStatus(ctx context.Context) DNSStatus {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if zones, err := c.Zones(ctx); err != nil {
-		st.Error = err.Error()
+		st.Error, st.BlockedIP = err.Error(), cloudflare.BlockedIP(err)
 	} else {
 		st.Zones = zones
 	}

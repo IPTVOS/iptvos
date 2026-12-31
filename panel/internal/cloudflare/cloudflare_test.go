@@ -3,6 +3,7 @@ package cloudflare
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -119,5 +120,60 @@ func TestClient(t *testing.T) {
 	}
 	if err := c.Delete(ctx, "z1", id3); err != nil {
 		t.Fatalf("delete twice: %v", err)
+	}
+}
+
+// filtered answers like Cloudflare for a token with a client IP filter: the
+// verify endpoint works from everywhere, all else only from allowed.
+func filtered(allowed string, zones http.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+		if r.URL.Path != "/user/tokens/verify" && ip != allowed {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "errors": []any{
+				map[string]any{"code": 9109, "message": "Cannot use the access token from location: " + ip}}})
+			return
+		}
+		zones.ServeHTTP(w, r)
+	}
+}
+
+func TestTokenIPFilter(t *testing.T) {
+	ctx := context.Background()
+	api := &fake{records: map[string]record{}, token: "good"}
+	four := httptest.NewServer(filtered("192.0.2.1", api))
+	defer four.Close()
+	if err := New("good", four.URL).Verify(ctx); BlockedIP(err) != "127.0.0.1" {
+		t.Fatalf("a token that Cloudflare refuses from here: %v", err)
+	}
+	if BlockedIP(nil) != "" || BlockedIP(New("bad", four.URL).Verify(ctx)) == "" {
+		t.Fatal("BlockedIP")
+	}
+
+	// A server with IPv6 and a token that allows only its IPv4 address: the
+	// same port on both, as with api.cloudflare.com.
+	l4, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(l4.Addr().String())
+	l6, err := net.Listen("tcp6", "[::1]:"+port)
+	if err != nil {
+		l4.Close()
+		t.Skip("no IPv6 here: ", err)
+	}
+	srv := &http.Server{Handler: filtered("127.0.0.1", api)}
+	defer srv.Close()
+	go func() { _ = srv.Serve(l4) }()
+	go func() { _ = srv.Serve(l6) }()
+	c := New("good", "http://localhost:"+port)
+	c.HTTP.Transport = &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp6", "[::1]:"+port)
+	}}
+	if err := c.Verify(ctx); err != nil {
+		t.Fatalf("not tried over IPv4: %v", err)
+	}
+	if id, err := c.UpsertA(ctx, "z1", "a.example.net", "203.0.113.5", ""); err != nil || api.records[id].Content != "203.0.113.5" {
+		t.Fatalf("a call with a body: %v %+v", err, api.records)
 	}
 }

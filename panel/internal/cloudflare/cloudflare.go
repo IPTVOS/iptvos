@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -23,18 +24,43 @@ type Client struct {
 	Token string
 	Base  string
 	HTTP  *http.Client
+	v4    *http.Client // the same over IPv4 only
 }
 
 func New(token, base string) *Client {
 	if base == "" {
 		base = DefaultBase
 	}
-	return &Client{Token: token, Base: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 20 * time.Second}}
+	four := http.DefaultTransport.(*http.Transport).Clone()
+	four.DisableKeepAlives = true // a client lives for one request of the panel
+	four.DialContext = func(ctx context.Context, _, addr string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp4", addr)
+	}
+	return &Client{Token: token, Base: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 20 * time.Second},
+		v4: &http.Client{Timeout: 20 * time.Second, Transport: four}}
 }
 
 type apiError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+}
+
+func (e *apiError) Error() string { return fmt.Sprintf("cloudflare: %s (%d)", e.Message, e.Code) }
+
+const fromLocation = "from location: "
+
+// BlockedIP is the address of this server that the token's client IP filter
+// refuses ("" = err is something else).
+func BlockedIP(err error) string {
+	var e *apiError
+	if !errors.As(err, &e) {
+		return ""
+	}
+	_, ip, _ := strings.Cut(e.Message, fromLocation)
+	if ip = strings.TrimSpace(ip); net.ParseIP(ip) == nil {
+		return ""
+	}
+	return ip
 }
 
 type envelope struct {
@@ -43,22 +69,32 @@ type envelope struct {
 	Result  json.RawMessage `json:"result"`
 }
 
-// do calls the API and decodes the result into out (may be nil).
+// do calls the API and decodes the result into out (may be nil). A token
+// limited to the server's IPv4 address is refused over IPv6, which goes
+// first where the server has it: then the call is made again over IPv4.
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
-	var rd *bytes.Reader
+	var b []byte
 	if body != nil {
-		b, _ := json.Marshal(body)
-		rd = bytes.NewReader(b)
-	} else {
-		rd = bytes.NewReader(nil)
+		b, _ = json.Marshal(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, rd)
+	err := c.send(ctx, c.HTTP, method, path, b, out)
+	if strings.Contains(BlockedIP(err), ":") && c.v4 != nil {
+		var refused *apiError
+		if err4 := c.send(ctx, c.v4, method, path, b, out); err4 == nil || errors.As(err4, &refused) {
+			return err4
+		}
+	}
+	return err
+}
+
+func (c *Client) send(ctx context.Context, hc *http.Client, method, path string, body []byte, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return err
 	}
@@ -69,7 +105,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	}
 	if !env.Success {
 		if len(env.Errors) > 0 {
-			return fmt.Errorf("cloudflare: %s (%d)", env.Errors[0].Message, env.Errors[0].Code)
+			return &env.Errors[0]
 		}
 		return fmt.Errorf("cloudflare: HTTP %d", resp.StatusCode)
 	}
@@ -79,27 +115,25 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	return nil
 }
 
-// Verify checks that the token is valid and active.
+// Verify checks that the token works: it can list zones. (The verify endpoint
+// alone does not tell. It refuses account-owned tokens, "cfat_…", that work,
+// and accepts a token whose client IP filter blocks every other call.)
 func (c *Client) Verify(ctx context.Context) error {
+	err := c.do(ctx, http.MethodGet, "/zones?per_page=1", nil, nil)
+	if err == nil || BlockedIP(err) != "" {
+		return err
+	}
+	// The verify endpoint has the clearer reason.
 	var r struct {
 		Status string `json:"status"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/user/tokens/verify", nil, &r); err != nil {
-		// Account-owned tokens ("cfat_…") are refused by the user verify
-		// endpoint with "Invalid API Token" although they work: a zone
-		// listing is the real test.
-		var zones []struct {
-			ID string `json:"id"`
-		}
-		if err2 := c.do(ctx, http.MethodGet, "/zones?per_page=1", nil, &zones); err2 == nil {
-			return nil
-		}
-		return err
+	if err2 := c.do(ctx, http.MethodGet, "/user/tokens/verify", nil, &r); err2 != nil {
+		return err2
 	}
 	if r.Status != "active" {
 		return errors.New("cloudflare: token is " + r.Status)
 	}
-	return nil
+	return err
 }
 
 // Zone is a domain in the Cloudflare account.

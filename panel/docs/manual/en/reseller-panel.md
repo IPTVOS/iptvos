@@ -373,9 +373,7 @@ address.
 | "The main server answers on ports 80 and 443 only. …" | Remove the port from your DNS. |
 
 HTTP works at once, also for old set-top boxes. HTTPS starts by itself: the
-main server gets a certificate for your domain on its first visit. If the
-operator's panel has no domain of its own, your domain works over HTTP only;
-the card says so.
+main server gets a certificate for your domain on its first visit.
 
 ---
 

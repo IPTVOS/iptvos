@@ -677,9 +677,9 @@ A reseller with its own domain shows its own brand to its customers:
 
 Under that domain the customer area, shop, web player, MAG portal and the
 reseller panel (`/reseller/`) show the reseller's name, logo and colour, and
-the playlists of its lines use the domain. With HTTPS (installer
-`--domain`) Caddy requests a certificate for the reseller domain on the
-first visit; the core allows it only for domains of resellers.
+the playlists of its lines use the domain. Caddy requests a certificate for
+it on the first visit, also when the panel has no domain of its own; the core
+allows it only for domains of resellers and those under *Settings › Domains*.
 
 ### Fingerprint, VPN block and ISP lock
 

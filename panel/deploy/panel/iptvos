@@ -238,7 +238,7 @@ read_main_sites() {
 # at this server, so Caddy asks a CA for nothing else). Each is a site with
 # Caddy's own certificate; their HTTP is the catch-all on port 80.
 caddyfile() {
-  local domain="$1" email="$2" pem="$3" snippets ip="${CADDY_PANEL_IP:-}" ipsite="" mains="" n
+  local domain="$1" email="$2" pem="$3" snippets ask ondemand ip="${CADDY_PANEL_IP:-}" ipsite="" mains="" n
   shift 3
   for n in ${CADDY_MAIN_SITES:-}; do mains="$mains${mains:+, }https://$n"; done
   snippets="# The stream agent on this server (Servers: Main): viewers with the panel's
@@ -278,6 +278,19 @@ caddyfile() {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8080
 }"
+  ask="# Domains entered in the panel (Settings › Domains) and resellers' own get a
+	# certificate on their first visit; the panel allows no others.
+	on_demand_tls {
+		ask http://127.0.0.1:8080/api/tls/allowed
+	}"
+  ondemand="# The panel's further domains and resellers' (white label), HTTPS on demand.
+https:// {
+	tls {
+		on_demand
+		import tls
+	}
+	import panel
+}"
   if [ -n "$domain" ]; then
     cat <<EOF
 {
@@ -286,11 +299,7 @@ caddyfile() {
 	${email:+email $email}
 	# HTTP stays HTTP (old set-top boxes); the panel redirects its own pages
 	auto_https disable_redirects
-	# Resellers' own domains get a certificate on their first visit; the
-	# panel only allows domains that belong to a reseller.
-	on_demand_tls {
-		ask http://127.0.0.1:8080/api/tls/allowed
-	}
+	$ask
 }
 
 $snippets
@@ -303,14 +312,7 @@ $domain {
 	import panel
 }
 
-# Resellers' domains (white label), HTTPS on demand.
-https:// {
-	tls {
-		on_demand
-		import tls
-	}
-	import panel
-}
+$ondemand
 
 # Plain HTTP stays open for IPTV apps and set-top boxes (same API); the panel
 # itself redirects its pages to HTTPS and refuses its sign-ins over HTTP.
@@ -325,14 +327,18 @@ EOF
       case "$ip" in *:*) ipsite="https://[$ip]" ;; *) ipsite="https://$ip" ;; esac
     fi
     cat <<EOF
-# No domain: the panel over plain HTTP on port 80 (sudo iptvos domain <name> adds HTTPS).
+# No domain of its own (sudo iptvos domain <name> sets one): the panel over plain
+# HTTP on port 80, HTTPS for the domains entered in it.
 {
 	admin unix//run/iptvos-caddy/admin.sock|0600
 	${email:+email $email}
 	auto_https disable_redirects
+	$ask
 }
 
 $snippets
+
+$ondemand
 EOF
     [ -z "$ipsite" ] || cat <<EOF
 
