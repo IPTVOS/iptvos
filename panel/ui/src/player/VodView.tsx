@@ -167,11 +167,11 @@ function Detail({ xc, kind, card, onBack, fav, onFav, onReport, onRequest }: { x
   const playMovie = (fromStart = false) => {
     const md = movie.data?.movie_data;
     const key = `movie:${card.id}`;
-    setSrc({ key, url: xc.movieURL(card.id, md?.container_extension ?? 'mkv'), live: false, title: card.title, subtitle: card.year, startAt: fromStart ? 0 : resume[key]?.pos });
+    setSrc({ key, url: xc.movieURL(card.id, md?.container_extension ?? 'mkv'), hls: xc.movieURL(card.id, 'm3u8'), live: false, title: card.title, subtitle: card.year, startAt: fromStart ? 0 : resume[key]?.pos });
   };
   const playEpisode = (ep: Episode, fromStart = false) => {
     const key = `episode:${ep.id}`;
-    setSrc({ key, ep, url: xc.episodeURL(ep.id, ep.container_extension), live: false, title: card.title, subtitle: `S${String(ep.season).padStart(2, '0')}E${String(ep.episode_num).padStart(2, '0')} · ${ep.title}`, startAt: fromStart ? 0 : resume[key]?.pos });
+    setSrc({ key, ep, url: xc.episodeURL(ep.id, ep.container_extension), hls: xc.episodeURL(ep.id, 'm3u8'), live: false, title: card.title, subtitle: `S${String(ep.season).padStart(2, '0')}E${String(ep.episode_num).padStart(2, '0')} · ${ep.title}`, startAt: fromStart ? 0 : resume[key]?.pos });
     // Mark the series as "continue watching".
     saveResume(`series:${card.id}`, 31, 0);
   };
@@ -182,7 +182,7 @@ function Detail({ xc, kind, card, onBack, fav, onFav, onReport, onRequest }: { x
     if (i >= 0 && i + 1 < all.length) { setSeason(String(all[i + 1].season)); playEpisode(all[i + 1], true); }
   };
   const movieResume = resume[`movie:${card.id}`];
-  // Languages of the file being played (the player may need a remux to start).
+  // What the file has: the player takes its HLS when there is one.
   const trackId = src ? (src.ep ? src.ep.id : card.id) : null;
   const tracks = useQuery({ queryKey: ['play-tracks', trackId], queryFn: () => xc.tracks(trackId!), enabled: trackId != null, staleTime: 300_000, retry: 1 });
 

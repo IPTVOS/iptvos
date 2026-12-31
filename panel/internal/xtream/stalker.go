@@ -882,7 +882,7 @@ func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie,
 	for _, p := range placed {
 		s := p.s
 		out = append(out, stalkerMovie{id: s.ID, name: s.Name, oname: s.Name, pic: logo(panelBase(r), s.LogoURL), genres: p.catName,
-			added: s.CreatedAt, adult: s.IsAdult, catID: strconv.Itoa(p.catID), ext: "ts"})
+			added: s.CreatedAt, adult: s.IsAdult, catID: strconv.Itoa(p.catID), ext: streamContainer(p.s)})
 	}
 	categories := categoriesOf(placed, cats)
 	views := h.libraries(ctx, u, "movie")
@@ -890,13 +890,9 @@ func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie,
 		items := v.items()
 		for i := range items {
 			it := &items[i]
-			ext := it.Container
-			if ext == "" {
-				ext = "mp4"
-			}
 			out = append(out, stalkerMovie{id: movieOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: it.Poster,
 				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating),
-				runtime: it.Runtime, added: it.AddedAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), ext: ext})
+				runtime: it.Runtime, added: it.AddedAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), ext: containerExt(it.Container)})
 		}
 	}
 	categories = append(categories, libraryCategories(views, categories)...)
@@ -975,7 +971,7 @@ func (h *Handler) stalkerSeries(r *http.Request, u *store.User) ([]stalkerMovie,
 			}
 			out = append(out, stalkerMovie{id: stalkerSeriesOffset + it.ID, name: displayName(it), oname: it.OriginalTitle, desc: it.Overview, pic: it.Poster,
 				genres: strings.Join(it.Genres, ", "), director: it.Director, actors: it.Actors, year: yearStr(it), rating: ratingStr(it.Rating),
-				runtime: it.Runtime, added: it.AddedAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), series: it, seasons: seasons})
+				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), series: it, seasons: seasons})
 		}
 	}
 	return out, libraryCategories(views, nil)

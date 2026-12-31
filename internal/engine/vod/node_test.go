@@ -331,6 +331,13 @@ func TestPopularAndUnlisted(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	h.SetCatalog([]File{{ID: j.ID, Num: 1}}, nil, true)
+	if m := h.WantedMedia(10); len(m) != 0 {
+		t.Fatalf("media nobody asked for %+v", m)
+	}
+	h.SetCatalog([]File{{ID: j.ID, Num: 1, WantMedia: true}}, nil, false)
+	if m := h.WantedMedia(10); len(m) != 1 || m[0].ID != j.ID || m[0].Probe == nil {
+		t.Fatalf("media %+v", m)
+	}
 	if u := h.Unlisted(10); len(u) != 0 {
 		t.Fatalf("still unlisted: %+v", u)
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -50,10 +49,16 @@ func (h *Handler) libCats(ctx context.Context, u *store.User) *libCats {
 }
 
 func newLibCats(ctx context.Context, st *store.Store, granted map[int]bool, hideAdult bool) *libCats {
-	lc := &libCats{assign: map[int64]int{}, cats: map[int]store.Category{}, granted: granted, hideAdult: hideAdult, now: time.Now()}
+	lc := libCatsOf(ctx, st, granted, hideAdult, nil)
 	if a, err := st.ItemCategoryAssignments(ctx); err == nil {
 		lc.assign = a
 	}
+	return lc
+}
+
+// libCatsOf is newLibCats with the manual categories given.
+func libCatsOf(ctx context.Context, st *store.Store, granted map[int]bool, hideAdult bool, assign map[int64]int) *libCats {
+	lc := &libCats{assign: assign, cats: map[int]store.Category{}, granted: granted, hideAdult: hideAdult, now: time.Now()}
 	if cs, err := st.CachedCategories(ctx); err == nil {
 		lc.ordered = cs
 		for _, c := range cs {
@@ -341,7 +346,7 @@ func (h *Handler) libraryVODStreams(ctx context.Context, u *store.User, catFilte
 					"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10,
 					"added": strconv.FormatInt(it.AddedAt.Unix(), 10), "is_adult": adultFlag(v.adult(it)),
 					"category_id": strconv.Itoa(cat), "category_ids": cats,
-					"container_extension": it.Container, "custom_sid": "", "direct_source": "", "tmdb": tmdbStr(it),
+					"container_extension": containerExt(it.Container), "custom_sid": "", "direct_source": "", "tmdb": tmdbStr(it),
 				})
 			}
 		}
@@ -363,14 +368,30 @@ func tmdbStr(it *store.VODItem) string {
 	return ""
 }
 
-// findLibraryItem returns a visible library item.
-func (h *Handler) findLibraryItem(ctx context.Context, u *store.User, kind string, id int64) (*store.VODItem, libraryView, bool) {
-	for _, v := range h.libraries(ctx, u, kind) {
-		if it, ok := v.cat.Item(id); ok && v.visible(it) {
-			return it, v, true
-		}
+// lineTitle is one title (itemID, or the series of episodeID) when the line
+// may see it, by the same rule as the lists (libraryView.visible). It reads
+// that title alone, never a whole library.
+func (h *Handler) lineTitle(ctx context.Context, u *store.User, itemID, episodeID int64) (*store.VODItem, libraryView, bool) {
+	t, err := h.st.LineTitle(ctx, u.ID, itemID, episodeID)
+	if err != nil {
+		return nil, libraryView{}, false
 	}
-	return nil, libraryView{}, false
+	granted, err := h.st.LibraryCategoryGrants(ctx, u.ID)
+	if err != nil {
+		return nil, libraryView{}, false
+	}
+	assign := map[int64]int{}
+	if t.Category > 0 {
+		assign[t.Item.ID] = t.Category
+	}
+	v := newLibraryView(t.Library, nil, t.Whole, libCatsOf(ctx, h.st, granted, u.AdultMode == "hide", assign))
+	return t.Item, v, v.visible(t.Item)
+}
+
+// findLibraryItem returns a visible library item of a kind.
+func (h *Handler) findLibraryItem(ctx context.Context, u *store.User, kind string, id int64) (*store.VODItem, libraryView, bool) {
+	it, v, ok := h.lineTitle(ctx, u, id, 0)
+	return it, v, ok && it.Kind == kind
 }
 
 func (h *Handler) libraryVODInfo(w http.ResponseWriter, r *http.Request, u *store.User, id int64) {
@@ -389,7 +410,7 @@ func (h *Handler) libraryVODInfo(w http.ResponseWriter, r *http.Request, u *stor
 		},
 		"movie_data": map[string]any{
 			"stream_id": id, "name": displayName(it), "added": strconv.FormatInt(it.AddedAt.Unix(), 10),
-			"category_id": strconv.Itoa(v.itemCat(it)), "container_extension": it.Container, "custom_sid": "", "direct_source": "",
+			"category_id": strconv.Itoa(v.itemCat(it)), "container_extension": containerExt(it.Container), "custom_sid": "", "direct_source": "",
 		},
 	})
 }
@@ -404,7 +425,7 @@ func (h *Handler) seriesEntry(num int, v libraryView, it *store.VODItem, cat int
 	return map[string]any{
 		"num": num, "name": displayName(it), "title": it.Title, "year": yearStr(it), "series_id": it.ID, "cover": it.Poster,
 		"plot": it.Overview, "cast": it.Actors, "director": it.Director, "genre": strings.Join(it.Genres, ", "),
-		"releaseDate": dateStr(it), "release_date": dateStr(it), "last_modified": strconv.FormatInt(it.AddedAt.Unix(), 10),
+		"releaseDate": dateStr(it), "release_date": dateStr(it), "last_modified": strconv.FormatInt(it.ContentAt.Unix(), 10),
 		"rating": ratingStr(it.Rating), "rating_5based": float64(int(it.Rating*5)) / 10, "backdrop_path": backdrops(it),
 		"youtube_trailer": it.Trailer, "episode_run_time": strconv.Itoa(it.Runtime),
 		"category_id": strconv.Itoa(cat), "category_ids": v.itemCats(it), "tmdb": tmdbStr(it),
@@ -467,10 +488,10 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 		key := strconv.Itoa(e.Season)
 		episodes[key] = append(episodes[key], map[string]any{
 			"id": strconv.FormatInt(episodeOffset+e.ID, 10), "episode_num": e.Episode,
-			"title": display, "container_extension": e.Container,
+			"title": display, "container_extension": containerExt(e.Container),
 			"info": map[string]any{"movie_image": e.Still, "plot": e.Overview, "releasedate": air, "rating": 0, "name": title,
 				"duration_secs": e.Runtime * 60, "duration": durationStr(e.Runtime)},
-			"custom_sid": "", "added": strconv.FormatInt(it.AddedAt.Unix(), 10), "season": e.Season, "direct_source": "",
+			"custom_sid": "", "added": strconv.FormatInt(e.AddedAt.Unix(), 10), "season": e.Season, "direct_source": "",
 		})
 	}
 	seasons := make([]map[string]any, 0, len(seasonOrder))
@@ -517,32 +538,8 @@ func (h *Handler) libraryRedirect(w http.ResponseWriter, r *http.Request, u *sto
 
 // libraryAccess: the title or episode exists and the line may play it.
 func (h *Handler) libraryAccess(ctx context.Context, u *store.User, itemID, episodeID int64) bool {
-	var lib int
-	var err error
-	if episodeID > 0 {
-		lib, err = h.st.EpisodeLibrary(ctx, episodeID)
-	} else {
-		lib, err = h.st.ItemLibrary(ctx, itemID)
-	}
-	return err == nil && h.libraryItemAllowed(ctx, u, itemID, episodeID, lib)
-}
-
-// webPlayQuery reads the web player's extras: kf, audio, t (numbers), sub
-// (a keyframe or subtitle ask is no new play).
-func webPlayQuery(r *http.Request) url.Values {
-	out := url.Values{}
-	q := r.URL.Query()
-	for _, k := range []string{"kf", "audio", "t", "sub"} {
-		v := q.Get(k)
-		if v == "" {
-			continue
-		}
-		if f, err := strconv.ParseFloat(v, 64); err != nil || f < 0 || f > 1e6 {
-			continue
-		}
-		out.Set(k, v)
-	}
-	return out
+	_, _, ok := h.lineTitle(ctx, u, itemID, episodeID)
+	return ok
 }
 
 // Track is an audio or subtitle track of the file a title plays (web player).
@@ -572,7 +569,7 @@ func (h *Handler) playTracks(ctx context.Context, u *store.User, id int64) map[s
 	if !h.libraryAccess(ctx, u, itemID, episodeID) {
 		return out
 	}
-	f, err := h.st.BestFile(ctx, itemID, episodeID)
+	f, err := h.st.PlayingFile(ctx, itemID, episodeID)
 	if err != nil {
 		return out
 	}
@@ -591,53 +588,11 @@ func (h *Handler) playTracks(ctx context.Context, u *store.User, id int64) map[s
 	out["audio"], out["subs"] = audio, subs
 	out["duration"] = float64(mi.DurationMS) / 1000
 	out["container"] = mi.Container
+	out["hls"] = f.HLS // …/<id>.m3u8 plays it with its subtitles
 	if mi.Video != nil {
 		out["video"] = mi.Video.Codec
 	}
 	return out
-}
-
-// libraryItemAllowed: the line may play the title (or episode) of library
-// lib – the same rules as the lists: its library, or a manual category in
-// its bouquets; never a title of an adult category for hide-mode lines.
-func (h *Handler) libraryItemAllowed(ctx context.Context, u *store.User, itemID, episodeID int64, lib int) bool {
-	if episodeID > 0 {
-		id, err := h.st.EpisodeItemID(ctx, episodeID)
-		if err != nil {
-			return false
-		}
-		itemID = id
-	}
-	lc := h.libCats(ctx, u)
-	cat, manual := lc.assign[itemID]
-	if manual && lc.hideAdult && lc.cats[cat].IsAdult {
-		return false
-	}
-	if lc.hideAdult {
-		if l, err := h.st.LibraryByID(ctx, lib); err == nil && l.Adult {
-			return false
-		}
-	}
-	if libs, err := h.st.LibrariesForUser(ctx, u.ID); err == nil {
-		for _, l := range libs {
-			if l.ID == lib {
-				return true
-			}
-		}
-	}
-	if !manual || !lc.granted[cat] {
-		return false
-	}
-	libs, err := h.st.LibrariesOfCategories(ctx, []int{cat})
-	if err != nil {
-		return false
-	}
-	for _, l := range libs {
-		if l.ID == lib {
-			return true
-		}
-	}
-	return false
 }
 
 // countPlay counts a play of a movie or series for the statistics (once per

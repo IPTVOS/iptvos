@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/clientip"
 	"net"
 	"net/http"
@@ -61,6 +62,10 @@ type Handler struct {
 	clips  *statusclip.Service // videos instead of playback errors
 	// engine2 is the stream engine (engine2.go); nil: nothing plays
 	engine2 StreamEngine
+	// relay passes titles of playlists on (vodrelay.go); titles says how
+	// their providers want to be asked (nil: the address alone)
+	relay  *vodremote.Relay
+	titles TitleSources
 }
 
 // SetStatusClips plays a video instead of an error when a line may not watch.
@@ -97,7 +102,8 @@ func (h *Handler) SetNotifier(n alert.Notifier) { h.notify = n }
 
 func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, st *store.Store, c *cache.Cache, set *settings.Service, v *catalog.Catalog, play Guide) *Handler {
 	pb, _ := secure.NewPlayBox(cfg.SecretKey) // nil without SECRET_KEY: playlists use stream tokens
-	return &Handler{sink: edge.Local{Store: st}, cfg: cfg, b: b, log: log, auth: a, st: st, c: c, set: set, vod: v, play: play, links: pb}
+	return &Handler{sink: edge.Local{Store: st}, cfg: cfg, b: b, log: log, auth: a, st: st, c: c, set: set, vod: v, play: play, links: pb,
+		relay: vodremote.New(secure.VODLinkKey(cfg.SecretKey))}
 }
 
 // serverName and loc are the panel's name and timezone (Settings › General).
@@ -494,7 +500,22 @@ func (h *Handler) sendStream(w http.ResponseWriter, r *http.Request, u *store.Us
 					return
 				}
 			}
-			proxyRemote(w, r, s.SourceURL, func(n int64) bool { return h.relayTouch(tag, n) })
+			req, err := h.st.SourceRequestOf(r.Context(), s)
+			if err != nil {
+				h.playError(w, r, err)
+				return
+			}
+			var prov int64
+			if s.ProviderID != nil {
+				prov = *s.ProviderID
+			}
+			sid := strconv.FormatInt(s.ID, 10)
+			h.relayTitle(w, r, "s"+sid, s.SourceURL, req, prov, r.URL.Query().Get("u"), func(sealed, ext string) string {
+				if name, _, _ := strings.Cut(path.Base(r.URL.Path), "."); name == sid { // …/<id>.m3u8
+					return sid + ext + "?u=" + sealed
+				}
+				return "?u=" + sealed // /play/<token>/m3u8: the same address
+			}, tag)
 			return
 		}
 		h.engine2Live(w, r, u, s) // the stream servers (engine2.go)
@@ -635,7 +656,7 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 			},
 			"movie_data": map[string]any{
 				"stream_id": s.ID, "name": s.Name, "added": strconv.FormatInt(s.CreatedAt.Unix(), 10),
-				"category_id": categoryID(*s), "container_extension": "m3u8", "custom_sid": "", "direct_source": "",
+				"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": "",
 			},
 		})
 	case "get_series_categories":
@@ -783,7 +804,7 @@ func (h *Handler) streamEntry(base string, num int, s store.Stream, catID string
 		e["stream_type"] = "movie"
 		e["rating"] = ""
 		e["rating_5based"] = 0
-		e["container_extension"] = "m3u8"
+		e["container_extension"] = streamContainer(&s)
 	} else {
 		e["stream_type"] = "live"
 		e["custom_sid"] = s.EngineOptions.CustomSID // the channel's Custom Channel SID (#102): Enigma2 links the guide by it

@@ -83,7 +83,8 @@ type vodFileView struct {
 	HomeAway *time.Time `json:"home_away,omitempty"`
 }
 
-type vodServerView struct {
+// VODServerView is what the panel shows of a server's VOD part.
+type VODServerView struct {
 	ID       uint32          `json:"id"`
 	Name     string          `json:"name"`
 	Library  bool            `json:"library"`
@@ -105,6 +106,11 @@ type vodServerView struct {
 // is shown as almost full.
 const vodLowSpace = 10 << 30
 
+// Full: no room for another file (the headroom is used up).
+func (v VODServerView) Full() bool {
+	return v.Capacity > 0 && v.Free <= int64(float64(v.Capacity)*place.Headroom)
+}
+
 // vodState words a server's VOD part (st nil: an agent without VOD).
 func vodState(st *uplink.VODStatus) string {
 	switch {
@@ -120,6 +126,34 @@ func vodState(st *uplink.VODStatus) string {
 		return "low_space"
 	}
 	return "ok"
+}
+
+// VODServers: the VOD part of the servers that report, by name.
+func (e *Engine) VODServers() []VODServerView {
+	srv := e.vodServers(time.Now())
+	e.mu.Lock()
+	names := map[uint32]string{}
+	for id, s := range e.servers {
+		names[id] = s.Name
+	}
+	e.mu.Unlock()
+	servers := []VODServerView{}
+	for id, s := range srv {
+		if !s.connected || s.repAt.IsZero() {
+			continue // offline, or no fresh report: nothing to say about it
+		}
+		v := VODServerView{ID: id, Name: names[id], Queue: []uplink.VODJob{}, State: vodState(s.st)}
+		if st := s.st; st != nil {
+			v.Library, v.Cache, v.Capacity, v.Free, v.Error, v.PinsTooBig = st.Library, st.Cache, st.Capacity, st.Free, st.Error, len(st.PinsTooBig)
+			v.Moves = st.Library && st.Moves
+			if st.Queue != nil {
+				v.Queue = st.Queue
+			}
+		}
+		servers = append(servers, v)
+	}
+	sortServers(servers)
+	return servers
 }
 
 func (a api) vodList(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +174,6 @@ func (a api) vodList(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	srv := e.vodServers(time.Now())
 	e.mu.Lock()
 	names := map[uint32]string{}
 	for id, s := range e.servers {
@@ -166,22 +199,7 @@ func (a api) vodList(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, v)
 	}
-	servers := []vodServerView{}
-	for id, s := range srv {
-		if !s.connected || s.repAt.IsZero() {
-			continue // offline, or no fresh report: nothing to say about it
-		}
-		v := vodServerView{ID: id, Name: names[id], Queue: []uplink.VODJob{}, State: vodState(s.st)}
-		if st := s.st; st != nil {
-			v.Library, v.Cache, v.Capacity, v.Free, v.Error, v.PinsTooBig = st.Library, st.Cache, st.Capacity, st.Free, st.Error, len(st.PinsTooBig)
-			v.Moves = st.Library && st.Moves
-			if st.Queue != nil {
-				v.Queue = st.Queue
-			}
-		}
-		servers = append(servers, v)
-	}
-	sortServers(servers)
+	servers := e.VODServers()
 	max, err := e.vodMaxBytes(ctx)
 	if err != nil {
 		a.fail(w, r, err)
@@ -293,7 +311,7 @@ func (a api) vodMoveCancel(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
-func sortServers(s []vodServerView) {
+func sortServers(s []VODServerView) {
 	for i := 1; i < len(s); i++ {
 		for j := i; j > 0 && s[j].ID < s[j-1].ID; j-- {
 			s[j], s[j-1] = s[j-1], s[j]

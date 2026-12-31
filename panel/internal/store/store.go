@@ -120,6 +120,10 @@ type StreamDelivery struct {
 	Direct   bool   `json:"direct,omitempty"`
 	TSOutput string `json:"ts_output,omitempty"` // ts | hls
 	HLSMode  string `json:"hls_mode,omitempty"`  // hls | llhls
+	// ServerIDs (VOD streams): the stream servers the film or episode plays
+	// through, given by its import (none: the main server); its title in the
+	// library keeps them (vod_files.server_ids).
+	ServerIDs []int `json:"server_ids,omitempty"`
 }
 
 // EPGKey is the guide id players see: the EPG id, plus the offset when the

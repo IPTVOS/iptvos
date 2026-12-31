@@ -172,9 +172,9 @@ func TestVODLBMode(t *testing.T) {
 	if int64(got)+rest >= int64(len(data)) {
 		t.Fatalf("the whole file came after the revoke (%d bytes)", int64(got)+rest)
 	}
-	r.a.vod.mu.Lock()
-	open := len(r.a.vod.conns[sid])
-	r.a.vod.mu.Unlock()
+	r.a.vodConns.mu.Lock()
+	open := len(r.a.vodConns.conns[sid])
+	r.a.vodConns.mu.Unlock()
 	if open != 0 {
 		t.Fatal("download still held")
 	}

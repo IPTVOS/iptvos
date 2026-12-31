@@ -53,22 +53,6 @@ type Requester struct {
 	Name string
 }
 
-// libraryFor finds the library of a kind and language ("de" -> "de-DE"):
-// one of the stream servers' libraries, where the operator adds the title.
-func (s *Service) libraryFor(ctx context.Context, kind, lang string) (*store.Library, error) {
-	libs, err := s.st.ListLibraries(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range libs {
-		l := &libs[i]
-		if l.Enabled && !l.Adult && l.Source == "remote" && l.Kind == kind && strings.HasPrefix(l.Language, lang) {
-			return l, nil
-		}
-	}
-	return nil, ErrNoLibrary
-}
-
 // Create files a request; it waits for the owner or an admin.
 func (s *Service) Create(ctx context.Context, by Requester, kind string, tmdbID int, lang, note string) (*store.Request, error) {
 	v := s.set.Get()
@@ -81,8 +65,10 @@ func (s *Service) Create(ctx context.Context, by Requester, kind string, tmdbID 
 	if n, _ := s.st.RequestsToday(ctx, by.Kind, by.ID); v.RequestsPerDay > 0 && n >= v.RequestsPerDay {
 		return nil, ErrLimit
 	}
-	if _, err := s.libraryFor(ctx, kind, lang); err != nil {
+	if ok, err := s.st.HasLibraryIn(ctx, kind, lang); err != nil {
 		return nil, err
+	} else if !ok {
+		return nil, ErrNoLibrary
 	}
 	state, err := s.st.MediaState(ctx, kind, lang, []int{tmdbID})
 	if err != nil {
@@ -214,7 +200,7 @@ type Hit struct {
 	Requests int      `json:"requests,omitempty"` // open requests of lines and resellers
 }
 
-// Lookup searches TMDB and marks titles that are in a library of that
+// Lookup searches TMDB and marks titles a library has in that
 // language or already requested.
 func (s *Service) Lookup(ctx context.Context, query, kind, lang string) ([]Hit, error) {
 	out := []Hit{}

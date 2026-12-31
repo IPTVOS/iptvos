@@ -418,7 +418,7 @@ func (l *LB) closeRevoked(lines map[uint64]time.Time) {
 	if len(lines) == 0 {
 		return
 	}
-	for _, s := range l.sess.Snapshot() {
+	for _, s := range append(l.sess.Snapshot(), l.sess.Parked()...) {
 		if at, ok := lines[s.Line]; ok && s.Started.Before(at.Add(access.TokenTTL+access.ClockSkew)) {
 			l.endSession(s.ID)
 		}
@@ -464,11 +464,12 @@ func (l *LB) endSession(sid string) {
 	}
 	l.a.hls.drop(sid)
 	l.a.vodDrop(sid)
+	l.a.remoteDrop(sid)
 }
 
 // stopAll ends every session and viewer and stops every channel.
 func (l *LB) stopAll() {
-	for _, s := range l.sess.Snapshot() {
+	for _, s := range append(l.sess.Snapshot(), l.sess.Parked()...) {
 		l.sess.Close(s.ID)
 	}
 	l.mu.Lock()
@@ -591,6 +592,7 @@ func (l *LB) report() uplink.Report {
 		})
 	}
 	l.gone = gone
+	l.sess.Parked() // forgets those that waited too long
 	rep.ChannelsRunning, rep.Viewers = l.a.load()
 	l.a.vodReport(&rep)
 	l.a.drainReport(&rep)

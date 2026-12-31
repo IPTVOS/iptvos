@@ -89,7 +89,7 @@ func (h *Handler) LineVODInfo(w http.ResponseWriter, r *http.Request, u *store.U
 		"info": map[string]any{"name": s.Name, "movie_image": logo(base, s.LogoURL), "cover_big": logo(base, s.LogoURL),
 			"plot": "", "genre": s.CategoryName, "releasedate": "", "duration_secs": 0, "rating": ""},
 		"movie_data": map[string]any{"stream_id": s.ID, "name": s.Name, "added": strconv.FormatInt(s.CreatedAt.Unix(), 10),
-			"category_id": categoryID(*s), "container_extension": "m3u8", "custom_sid": "", "direct_source": ""},
+			"category_id": categoryID(*s), "container_extension": streamContainer(s), "custom_sid": "", "direct_source": ""},
 	})
 }
 

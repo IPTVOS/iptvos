@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Maximize, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import type Hls from 'hls.js';
+import { Video } from '../player/Video';
 import { useI18n } from '../lib/i18n';
 import { fmtKbps, fmtRelative } from '../lib/format';
 import { usePreviewURL, useStreamLive } from '../lib/queries';
@@ -282,7 +283,7 @@ function FilePreviewPlayer({ streamId }: { streamId: number }) {
   }, [streamId]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="relative aspect-video overflow-hidden rounded-lg bg-black">
-      {url && <video src={url} controls autoPlay playsInline className="size-full" onError={() => setError(t('admin.preview_file_hint'))} />}
+      {url && <Video src={{ url, live: false, title: '' }} tracks={null} />}
       {!url && !error && <div className="absolute inset-0 flex items-center justify-center text-sm text-white/70">{t('admin.preview_connecting')}</div>}
       {error && <div className="absolute inset-x-0 bottom-0 bg-black/70 p-2 text-center text-xs text-white">{error}</div>}
     </div>

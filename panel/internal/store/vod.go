@@ -190,6 +190,13 @@ const libraryCols = `SELECT l.id, l.name, l.kind, l.source, l.remote_mode, l.lan
 		FROM vod_files f LEFT JOIN vod_roots r ON r.id = f.root_id LEFT JOIN vod_items fi ON fi.id = f.item_id
 		WHERE COALESCE(r.library_id, fi.library_id) = l.id) fl ON true`
 
+// libraryHead is libraryCols without the counters: what the player API needs
+// of a library on every request.
+const libraryHead = `SELECT l.id, l.name, l.kind, l.source, l.remote_mode, l.language, l.prefix, l.enabled, l.sort_order, l.created_at,
+	0, 0, 0::bigint, 0, 0, '{}'::int[],
+	l.convert, l.scan_every, l.scan_hour, l.cat_mode, l.cat_smart, l.cat_years, l.cat_prefix, l.cat_genres, l.cat_min, l.adult
+	FROM vod_libraries l`
+
 func scanLibrary(row pgx.Row) (*Library, error) {
 	var l Library
 	var bq []int32
@@ -728,9 +735,9 @@ type PendingItem struct {
 
 func (s *Store) PendingMetadata(ctx context.Context, limit int) ([]PendingItem, error) {
 	// the language: the title's category's (#516; "DE Movies" → de-DE), else
-	// the library's; an adult library always fetches in its own (en-US)
+	// the one it was imported in, else the library's; an adult library always fetches in its own (en-US)
 	rows, err := s.pool.Query(ctx, `SELECT i.id, i.kind, i.title, COALESCE(i.year, 0), COALESCE(i.tmdb_id, 0), i.imdb_id, COALESCE(i.tvdb_id, 0),
-			CASE WHEN l.adult THEN l.language ELSE COALESCE(NULLIF(c.content_language, ''), l.language) END
+			CASE WHEN l.adult THEN l.language ELSE COALESCE(NULLIF(c.content_language, ''), NULLIF(i.language, ''), l.language) END
 		FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
 		LEFT JOIN vod_item_categories ic ON ic.item_id = i.id LEFT JOIN categories c ON c.id = ic.category_id
 		WHERE i.metadata_at IS NULL AND (NOT l.adult OR i.tmdb_id > 0) AND (i.metadata_error = '' OR i.updated_at < now() - interval '15 minutes')
@@ -926,6 +933,7 @@ type VODItem struct {
 	MetadataAt    *time.Time `json:"metadata_at"`
 	MetadataError string     `json:"metadata_error"`
 	AddedAt       time.Time  `json:"added_at"`
+	ContentAt     time.Time  `json:"content_at"` // when it last got something to watch: a series with its newest episode
 	Files         int        `json:"files"`
 	Episodes      int        `json:"episodes"`
 	Seasons       int        `json:"seasons"`
@@ -935,19 +943,19 @@ type VODItem struct {
 
 const itemCols = `SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
 	i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer,
-	i.metadata_at, i.metadata_error, i.added_at,
+	i.metadata_at, i.metadata_error, i.added_at, i.content_at,
 	(SELECT count(*) FROM vod_files f WHERE f.item_id = i.id),
 	(SELECT count(*) FROM vod_episodes e WHERE e.item_id = i.id),
 	(SELECT count(DISTINCT e.season) FROM vod_episodes e WHERE e.item_id = i.id AND e.season > 0),
 	COALESCE((SELECT max(f.resolution) FROM vod_files f WHERE f.item_id = i.id), 0),
-	COALESCE((SELECT f.container FROM vod_files f WHERE f.item_id = i.id ORDER BY f.resolution DESC, f.size DESC LIMIT 1), '')
+	COALESCE((SELECT f.container FROM vod_files f WHERE f.item_id = i.id ORDER BY ` + bestFirst + ` LIMIT 1), '')
 	FROM vod_items i`
 
 func scanItem(row pgx.Row) (*VODItem, error) {
 	var it VODItem
 	if err := row.Scan(&it.ID, &it.LibraryID, &it.Kind, &it.Folder, &it.Title, &it.OriginalTitle, &it.Year, &it.TMDB, &it.IMDB, &it.TVDB,
 		&it.Overview, &it.Poster, &it.Backdrop, &it.Genres, &it.GenreIDs, &it.Rating, &it.Runtime, &it.ReleaseDate, &it.Actors, &it.Director, &it.Trailer,
-		&it.MetadataAt, &it.MetadataError, &it.AddedAt, &it.Files, &it.Episodes, &it.Seasons, &it.MaxResolution, &it.Container); err != nil {
+		&it.MetadataAt, &it.MetadataError, &it.AddedAt, &it.ContentAt, &it.Files, &it.Episodes, &it.Seasons, &it.MaxResolution, &it.Container); err != nil {
 		return nil, mapErr(err)
 	}
 	if it.Genres == nil {
@@ -1017,12 +1025,28 @@ type VODFile struct {
 	Container  string    `json:"container"`
 	EpisodeID  *int64    `json:"episode_id"`
 	AddedAt    time.Time `json:"added_at"`
-	SourceURL  string    `json:"source_url,omitempty"` // a remote title's URL (no root then)
+	SourceURL  string    `json:"source_url,omitempty"` // a remote title's URL (no root then); engine://<id>: a file on a stream server
+	// a file on a stream server: NodeID and NodeName are its home, RelPath its name, EngineID its id there
+	EngineID int64 `json:"engine_id,omitempty"`
+	// a URL: the servers it plays through (0: the main server), its provider, since when the provider does
+	// not list it (nil: it does), its name in the playlist and how it is asked for
+	ServerIDs    []int      `json:"server_ids"`
+	ProviderID   int64      `json:"provider_id,omitempty"`
+	Provider     string     `json:"provider,omitempty"`
+	ProviderOff  bool       `json:"provider_off,omitempty"`
+	MissingSince *time.Time `json:"missing_since,omitempty"`
+	SourceName   string     `json:"source_name,omitempty"`
+	UserAgent    string     `json:"user_agent,omitempty"`
+	Referer      string     `json:"referer,omitempty"`
 }
 
-const fileCols = `SELECT f.id, COALESCE(f.root_id, 0), COALESCE(r.root, ''), COALESCE(r.node_id, 0), COALESCE(n.name, ''), f.rel_path, f.size, f.resolution, f.quality, f.codec, f.hdr,
-	f.release_group, f.container, f.episode_id, f.added_at, f.source_url
-	FROM vod_files f LEFT JOIN vod_roots r ON r.id = f.root_id LEFT JOIN nodes n ON n.id = r.node_id`
+const fileCols = `SELECT f.id, COALESCE(f.root_id, 0), COALESCE(r.root, ''), COALESCE(r.node_id, ev.home_lb, 0), COALESCE(n.name, es.name, ''),
+	COALESCE(ev.name, f.rel_path), f.size, f.resolution, f.quality, f.codec, f.hdr, f.release_group, f.container, f.episode_id, f.added_at, f.source_url,
+	COALESCE(ev.id, 0), f.server_ids, COALESCE(f.provider_id, 0), COALESCE(pr.name, ''), NOT COALESCE(pr.enabled, true), f.source_missing_at, f.source_name,
+	f.source_user_agent, f.source_referer
+	FROM vod_files f LEFT JOIN vod_roots r ON r.id = f.root_id LEFT JOIN nodes n ON n.id = r.node_id
+	LEFT JOIN engine_vod_files ev ON ev.item_id = f.item_id AND f.source_url = 'engine://' || ev.id LEFT JOIN engine_servers es ON es.id = ev.home_lb
+	LEFT JOIN providers pr ON pr.id = f.provider_id`
 
 func (s *Store) queryFiles(ctx context.Context, where string, args ...any) ([]VODFile, error) {
 	rows, err := s.pool.Query(ctx, fileCols+where, args...)
@@ -1033,17 +1057,24 @@ func (s *Store) queryFiles(ctx context.Context, where string, args ...any) ([]VO
 	out := []VODFile{}
 	for rows.Next() {
 		var f VODFile
+		var servers []int32
 		if err := rows.Scan(&f.ID, &f.RootID, &f.Root, &f.NodeID, &f.NodeName, &f.RelPath, &f.Size, &f.Resolution, &f.Quality, &f.Codec, &f.HDR,
-			&f.Group, &f.Container, &f.EpisodeID, &f.AddedAt, &f.SourceURL); err != nil {
+			&f.Group, &f.Container, &f.EpisodeID, &f.AddedAt, &f.SourceURL, &f.EngineID, &servers, &f.ProviderID, &f.Provider, &f.ProviderOff, &f.MissingSince,
+			&f.SourceName, &f.UserAgent, &f.Referer); err != nil {
 			return nil, err
+		}
+		f.ServerIDs = make([]int, len(servers))
+		for i, n := range servers {
+			f.ServerIDs[i] = int(n)
 		}
 		out = append(out, f)
 	}
 	return out, rows.Err()
 }
 
+// ItemFiles lists a title's files, the one that plays first.
 func (s *Store) ItemFiles(ctx context.Context, itemID int64) ([]VODFile, error) {
-	return s.queryFiles(ctx, ` WHERE f.item_id = $1 ORDER BY f.resolution DESC, f.size DESC`, itemID)
+	return s.queryFiles(ctx, ` WHERE f.item_id = $1 ORDER BY `+bestFirst, itemID)
 }
 
 // UnmatchedFiles lists files of a library that could not be grouped.
@@ -1064,12 +1095,13 @@ type VODEpisode struct {
 	Runtime   int        `json:"runtime"`
 	Container string     `json:"container"`
 	Files     int        `json:"files"`
+	AddedAt   time.Time  `json:"added_at"`
 }
 
 func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, error) {
 	rows, err := s.pool.Query(ctx, `SELECT e.id, e.season, e.episode, e.title, e.overview, e.air_date, e.still, e.runtime,
-		COALESCE((SELECT f.container FROM vod_files f WHERE f.episode_id = e.id ORDER BY f.resolution DESC LIMIT 1), ''),
-		(SELECT count(*) FROM vod_files f WHERE f.episode_id = e.id)
+		COALESCE((SELECT f.container FROM vod_files f WHERE f.episode_id = e.id ORDER BY `+bestFirst+` LIMIT 1), ''),
+		(SELECT count(*) FROM vod_files f WHERE f.episode_id = e.id), e.added_at
 		FROM vod_episodes e WHERE e.item_id = $1 ORDER BY e.season, e.episode`, itemID)
 	if err != nil {
 		return nil, err
@@ -1078,7 +1110,7 @@ func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, e
 	out := []VODEpisode{}
 	for rows.Next() {
 		var e VODEpisode
-		if err := rows.Scan(&e.ID, &e.Season, &e.Episode, &e.Title, &e.Overview, &e.AirDate, &e.Still, &e.Runtime, &e.Container, &e.Files); err != nil {
+		if err := rows.Scan(&e.ID, &e.Season, &e.Episode, &e.Title, &e.Overview, &e.AirDate, &e.Still, &e.Runtime, &e.Container, &e.Files, &e.AddedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -1088,17 +1120,19 @@ func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, e
 
 // ---- catalog (player API) ------------------------------------------------------------------
 
-// CatalogItems returns every item of a library that has at least one file.
-func (s *Store) CatalogItems(ctx context.Context, libraryID int) ([]VODItem, error) {
-	rows, err := s.pool.Query(ctx, `
+const catalogCols = `
 		SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
 		       i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer,
-		       i.metadata_at, i.metadata_error, i.added_at, b.files, 0, 0, b.res, b.container
+		       i.metadata_at, i.metadata_error, i.added_at, i.content_at, b.files, 0, 0, b.res, b.container
 		FROM vod_items i
 		JOIN LATERAL (SELECT count(*) AS files, max(f.resolution) AS res,
-		                     (array_agg(f.container ORDER BY f.resolution DESC, f.size DESC))[1] AS container
-		              FROM vod_files f WHERE f.item_id = i.id) b ON b.files > 0
-		WHERE i.library_id = $1 ORDER BY i.added_at DESC, i.id DESC`, libraryID)
+		                     (array_agg(f.container ORDER BY ` + bestFirst + `))[1] AS container
+		              FROM vod_files f WHERE f.item_id = i.id) b ON b.files > 0`
+
+// CatalogItems returns every item of a library that has at least one file,
+// the ones that got something new first.
+func (s *Store) CatalogItems(ctx context.Context, libraryID int) ([]VODItem, error) {
+	rows, err := s.pool.Query(ctx, catalogCols+` WHERE i.library_id = $1 ORDER BY i.content_at DESC, i.id DESC`, libraryID)
 	if err != nil {
 		return nil, err
 	}
@@ -1114,12 +1148,51 @@ func (s *Store) CatalogItems(ctx context.Context, libraryID int) ([]VODItem, err
 	return out, rows.Err()
 }
 
-// LibrariesForUser: enabled libraries a line may see (bouquet rules as for channels).
-func (s *Store) LibrariesForUser(ctx context.Context, userID int64) ([]Library, error) {
-	rows, err := s.pool.Query(ctx, libraryCols+` WHERE l.enabled AND (
-		(NOT l.adult AND NOT EXISTS (SELECT 1 FROM user_bouquets ub WHERE ub.user_id = $1)) -- Adult Content only through a bouquet
+// LineTitle is one title as a line's lists see it: the title, its library,
+// its manual category (0 = none) and whether the line has the whole library
+// in its bouquets. ErrNotFound: no such title, one without a file, or one of
+// a library that is switched off.
+type LineTitle struct {
+	Item     *VODItem
+	Library  Library // without its counters
+	Category int
+	Whole    bool
+}
+
+// LineTitle finds a film or series (itemID), or the series of an episode.
+func (s *Store) LineTitle(ctx context.Context, userID, itemID, episodeID int64) (*LineTitle, error) {
+	if episodeID > 0 {
+		id, err := s.EpisodeItemID(ctx, episodeID)
+		if err != nil {
+			return nil, err
+		}
+		itemID = id
+	}
+	it, err := scanItem(s.pool.QueryRow(ctx, catalogCols+` WHERE i.id = $1`, itemID))
+	if err != nil {
+		return nil, err
+	}
+	t := &LineTitle{Item: it}
+	l, err := scanLibrary(s.pool.QueryRow(ctx, libraryHead+` WHERE l.enabled AND l.id = $1`, it.LibraryID))
+	if err != nil {
+		return nil, err
+	}
+	t.Library = *l
+	err = s.pool.QueryRow(ctx, `SELECT COALESCE((SELECT category_id FROM vod_item_categories WHERE item_id = $2), 0),
+		EXISTS (SELECT 1 FROM vod_libraries l WHERE l.id = $3 AND `+wholeLibrary+`)`, userID, itemID, it.LibraryID).Scan(&t.Category, &t.Whole)
+	return t, err
+}
+
+// wholeLibrary: line $1 sees all of library l – through a bouquet, or as a
+// line without bouquets (Adult Content only through a bouquet).
+const wholeLibrary = `((NOT l.adult AND NOT EXISTS (SELECT 1 FROM user_bouquets ub WHERE ub.user_id = $1))
 		OR EXISTS (SELECT 1 FROM user_bouquets ub JOIN bouquet_libraries bl ON bl.bouquet_id = ub.bouquet_id
-		           WHERE ub.user_id = $1 AND bl.library_id = l.id))
+		           WHERE ub.user_id = $1 AND bl.library_id = l.id))`
+
+// LibrariesForUser: enabled libraries a line may see (bouquet rules as for
+// channels), without their counters.
+func (s *Store) LibrariesForUser(ctx context.Context, userID int64) ([]Library, error) {
+	rows, err := s.pool.Query(ctx, libraryHead+` WHERE l.enabled AND `+wholeLibrary+`
 		ORDER BY l.sort_order, l.name`, userID)
 	if err != nil {
 		return nil, err
@@ -1136,20 +1209,35 @@ func (s *Store) LibrariesForUser(ctx context.Context, userID int64) ([]Library, 
 	return out, rows.Err()
 }
 
-// PlayFile picks the best file of a movie (or episode) on an enabled node.
+// SourceRequest is how a source is asked for: the user agent (its own, else
+// its provider's), the referer and more request headers ("" / nil = none).
+type SourceRequest struct {
+	UserAgent string
+	Referer   string
+	Headers   map[string]string
+}
+
+// PlayFile is the file a movie (or episode) plays from (BestFile).
 type PlayFile struct {
-	RelPath    string
-	Root       string
-	Container  string
-	NodeID     int
-	PublicURL  string
-	SecretEnc  string
-	LibraryID  int
-	Media      []byte // mediainfo.Info JSON, nil = not probed yet
-	DurationMS int64
-	SourceURL  string // a remote title: the URL itself, no server (NodeID 0)
-	RemoteMode string // a remote title: direct | relay | servers (its library's)
-	ServerIDs  []int  // a remote title in servers mode: the load balancers it plays through (none: the main server)
+	FileID        int64
+	ItemID        int64
+	EpisodeID     int64 // 0 = a film
+	ProviderID    int64 // 0 = none known
+	RelPath       string
+	Root          string
+	Container     string
+	NodeID        int
+	PublicURL     string
+	SecretEnc     string
+	LibraryID     int
+	Media         []byte // mediainfo.Info JSON, nil = not probed yet
+	DurationMS    int64
+	SourceURL     string // a remote title: the URL itself, no server (NodeID 0)
+	RemoteMode    string // a remote title: direct | relay | servers (its library's)
+	ServerIDs     []int  // the stream servers a remote title plays through (none or 0: the main server)
+	SourceRequest        // how SourceURL is asked for
+	Missing       bool   // its provider's playlist no longer lists it (and there is no other source)
+	HLS           bool   // its stream server has it as HLS too, with the subtitles
 }
 
 // PlayNode is a load balancer that can pass a remote title on (remote_mode servers).
@@ -1187,16 +1275,50 @@ func (s *Store) RemoteServers(ctx context.Context, ids []int, only int) ([]PlayN
 	return out, rows.Err()
 }
 
+// sourceOrder orders a title's URLs (vod_files f), best first: one of a
+// provider that is switched on, one its provider still lists, then the
+// better picture, then the newest – the URL a later import brought before
+// the one it replaced. bestFirst puts its own file on the stream servers in
+// front, as players get it.
+const (
+	sourceOrder = `COALESCE(f.provider_id IN (SELECT id FROM providers WHERE NOT enabled), false), f.source_missing_at IS NOT NULL,
+		f.resolution DESC, COALESCE(f.source_at, f.added_at) DESC, f.id DESC`
+	bestFirst = `f.source_url NOT LIKE 'engine://%', ` + sourceOrder
+)
+
+// BestFile picks the URL a movie (or episode) is passed on from (sourceOrder);
+// its own file on the stream servers (engine://) only when it has no URL.
 func (s *Store) BestFile(ctx context.Context, itemID, episodeID int64) (*PlayFile, error) {
+	return s.playFile(ctx, itemID, episodeID, `f.source_url LIKE 'engine://%', `+sourceOrder)
+}
+
+// PlayingFile is the file a player gets: the title's own one on the stream
+// servers, else BestFile's.
+func (s *Store) PlayingFile(ctx context.Context, itemID, episodeID int64) (*PlayFile, error) {
+	return s.playFile(ctx, itemID, episodeID, bestFirst)
+}
+
+// TitleFile is one source of a title.
+func (s *Store) TitleFile(ctx context.Context, itemID, fileID int64) (*PlayFile, error) {
+	return s.playFile(ctx, itemID, 0, sourceOrder, fileID)
+}
+
+func (s *Store) playFile(ctx context.Context, itemID, episodeID int64, order string, only ...int64) (*PlayFile, error) {
 	// a remote title (migration 0124), a file on the stream servers (engine://):
 	// its URL. Files in folders of the 1.x servers (root_id) have no server
 	// any more (#61) and are left out.
 	var p PlayFile
 	var servers []int32
-	err := s.pool.QueryRow(ctx, `SELECT f.source_url, f.container, i.library_id, f.duration_ms, l.remote_mode, f.server_ids
+	err := s.pool.QueryRow(ctx, `SELECT f.id, f.item_id, COALESCE(f.episode_id, 0), COALESCE(f.provider_id, 0),
+			f.source_url, f.container, i.library_id, f.duration_ms, f.media, l.remote_mode, f.server_ids,
+			COALESCE(NULLIF(f.source_user_agent, ''), p.user_agent, ''), f.source_referer, f.source_headers, f.source_missing_at IS NOT NULL,
+			f.source_url LIKE 'engine://%' AND EXISTS (SELECT 1 FROM engine_vod_files ev WHERE ev.item_id = f.item_id AND f.source_url = 'engine://' || ev.id AND ev.hls)
 		FROM vod_files f JOIN vod_items i ON i.id = f.item_id JOIN vod_libraries l ON l.id = i.library_id
-		WHERE f.root_id IS NULL AND (($1 > 0 AND f.item_id = $1) OR ($2 > 0 AND f.episode_id = $2))
-		ORDER BY f.resolution DESC, f.id LIMIT 1`, itemID, episodeID).Scan(&p.SourceURL, &p.Container, &p.LibraryID, &p.DurationMS, &p.RemoteMode, &servers)
+		LEFT JOIN providers p ON p.id = f.provider_id
+		WHERE f.root_id IS NULL AND (($1 > 0 AND f.item_id = $1) OR ($2 > 0 AND f.episode_id = $2)) AND ($3::bigint[] IS NULL OR f.id = ANY($3))
+		ORDER BY `+order+` LIMIT 1`, itemID, episodeID, only).
+		Scan(&p.FileID, &p.ItemID, &p.EpisodeID, &p.ProviderID, &p.SourceURL, &p.Container, &p.LibraryID, &p.DurationMS, &p.Media, &p.RemoteMode, &servers,
+			&p.UserAgent, &p.Referer, &p.Headers, &p.Missing, &p.HLS)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -1206,24 +1328,25 @@ func (s *Store) BestFile(ctx context.Context, itemID, episodeID int64) (*PlayFil
 	return &p, nil
 }
 
-// EpisodeLibrary returns the library of an episode (for access checks).
-func (s *Store) EpisodeLibrary(ctx context.Context, episodeID int64) (int, error) {
-	var lib int
-	err := s.pool.QueryRow(ctx, `SELECT i.library_id FROM vod_episodes e JOIN vod_items i ON i.id = e.item_id WHERE e.id = $1`, episodeID).Scan(&lib)
-	return lib, mapErr(err)
-}
-
-func (s *Store) ItemLibrary(ctx context.Context, itemID int64) (int, error) {
-	var lib int
-	err := s.pool.QueryRow(ctx, `SELECT library_id FROM vod_items WHERE id = $1`, itemID).Scan(&lib)
-	return lib, mapErr(err)
+// SourceRequestOf is how a stream's main source is asked for: its own user
+// agent, else its provider's, its referer and headers.
+func (s *Store) SourceRequestOf(ctx context.Context, st *Stream) (SourceRequest, error) {
+	r := SourceRequest{UserAgent: st.SourceUserAgent, Referer: st.SourceReferer, Headers: st.SourceHeaders}
+	if r.UserAgent != "" || st.ProviderID == nil {
+		return r, nil
+	}
+	err := s.pool.QueryRow(ctx, `SELECT user_agent FROM providers WHERE id = $1`, *st.ProviderID).Scan(&r.UserAgent)
+	if errors.Is(err, pgx.ErrNoRows) { // deleted meanwhile
+		err = nil
+	}
+	return r, err
 }
 
 // RecentItems lists the newest titles across all libraries (dashboard).
 func (s *Store) RecentItems(ctx context.Context, limit int) ([]VODItem, error) {
 	rows, err := s.pool.Query(ctx, itemCols+` WHERE EXISTS (SELECT 1 FROM vod_files f WHERE f.item_id = i.id)
 		AND NOT EXISTS (SELECT 1 FROM vod_libraries al WHERE al.id = i.library_id AND al.adult)
-		ORDER BY i.added_at DESC, i.id DESC LIMIT $1`, limit)
+		ORDER BY i.content_at DESC, i.id DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -1362,9 +1485,9 @@ func (s *Store) NodesConverting(ctx context.Context) (map[int]bool, error) {
 }
 
 // LibrariesOfBouquets: enabled libraries a line with these bouquets sees
-// (none: every library, as for a line without bouquets).
+// (none: every library, as for a line without bouquets), without their counters.
 func (s *Store) LibrariesOfBouquets(ctx context.Context, bouquetIDs []int) ([]Library, error) {
-	rows, err := s.pool.Query(ctx, libraryCols+` WHERE l.enabled AND (cardinality($1::int[]) = 0
+	rows, err := s.pool.Query(ctx, libraryHead+` WHERE l.enabled AND (cardinality($1::int[]) = 0
 		OR EXISTS (SELECT 1 FROM bouquet_libraries bl WHERE bl.bouquet_id = ANY($1) AND bl.library_id = l.id))
 		ORDER BY l.sort_order, l.name`, bouquetIDs)
 	if err != nil {
@@ -1393,7 +1516,7 @@ func (s *Store) PlaylistEpisodes(ctx context.Context, itemIDs []int64) (map[int6
 	}
 	rows, err := s.pool.Query(ctx, `SELECT e.item_id, e.id, e.season, e.episode, e.title, COALESCE(f.container, '')
 		FROM vod_episodes e
-		JOIN LATERAL (SELECT vf.container FROM vod_files vf WHERE vf.episode_id = e.id ORDER BY vf.resolution DESC LIMIT 1) f ON true
+		JOIN LATERAL (SELECT f.container FROM vod_files f WHERE f.episode_id = e.id ORDER BY `+bestFirst+` LIMIT 1) f ON true
 		WHERE e.item_id = ANY($1) ORDER BY e.item_id, e.season, e.episode`, itemIDs)
 	if err != nil {
 		return nil, err

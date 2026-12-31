@@ -412,34 +412,8 @@ func matchExisting(entries []store.ImportEntry, existing []store.Stream, provide
 // tvgKey is an EPG id compared case-insensitively ("" = none).
 func tvgKey(id string) string { return strings.ToLower(strings.TrimSpace(id)) }
 
-// streamKey is the stream of an Xtream Codes style URL – its kind and
-// number, without host, credentials and extension
-// (http://h/live/u/p/123.ts and http://h2/u2/p2/123 → "123"; "" = not such a URL).
-func streamKey(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.RawQuery != "" {
-		return ""
-	}
-	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	switch {
-	case len(parts) == 3: // /user/pass/id (live)
-	case len(parts) == 4 && (parts[0] == "live" || parts[0] == "movie" || parts[0] == "series"):
-	default:
-		return ""
-	}
-	id := parts[len(parts)-1]
-	if i := strings.IndexByte(id, '.'); i >= 0 {
-		id = id[:i]
-	}
-	if id == "" || strings.Trim(id, "0123456789") != "" {
-		return ""
-	}
-	kind := "live"
-	if len(parts) == 4 && parts[0] != "live" {
-		kind = parts[0]
-	}
-	return kind + ":" + id
-}
+// streamKey is the stream of an Xtream Codes style URL (store.XtreamKey).
+func streamKey(raw string) string { return store.XtreamKey(raw) }
 
 // defaultAction: URL match → skip (add when skipExisting is off), any
 // other match → update (skip when the channel is taken), no match → add.
@@ -670,6 +644,7 @@ type importTarget struct {
 	delivery   store.ImportDelivery
 	duplicates string
 	asSeries   bool
+	language   string // the content language of the group's films and series ("" = not known)
 }
 
 // resolvedEdit is a checked entryEdit.
@@ -892,18 +867,21 @@ func planImport(entries []store.ImportEntry, matches []*dupMatch, targets map[gk
 				ref := store.CategoryRef{Name: t.ref.Name, Type: "series"}
 				touch(k, ref)
 				key := store.RemoteKey(ep.Show, ep.Year)
-				i, seen := seriesAt[key]
+				i, seen := seriesAt[t.language+key]
 				if !seen {
 					i = len(p.series)
-					seriesAt[key] = i
-					// its episodes play through the group's servers (#523)
-					p.series = append(p.series, seriesTitle{title: store.RemoteTitle{Key: key, Title: ep.Show, Year: ep.Year, ServerIDs: store.TitleServers(t.delivery.ServerIDs)}, category: ref})
+					seriesAt[t.language+key] = i
+					// its episodes play through the group's servers (#523; none: a series
+					// in the library keeps its own); the same series of a group in another
+					// language is a series of its own
+					p.series = append(p.series, seriesTitle{title: store.RemoteTitle{Key: key, Title: ep.Show, Year: ep.Year, Language: t.language, ServerIDs: t.delivery.ServerIDs}, category: ref})
 				}
 				st := &p.series[i]
 				if st.title.Poster == "" && validLogo(e.Logo) {
 					st.title.Poster = e.Logo
 				}
-				st.title.Episodes = append(st.title.Episodes, store.RemoteEpisode{Season: ep.Season, Episode: ep.Episode, Title: ep.Title, URL: e.URL})
+				st.title.Episodes = append(st.title.Episodes, store.RemoteEpisode{Season: ep.Season, Episode: ep.Episode, Title: ep.Title, URL: e.URL, SourceName: e.Name,
+					Request: store.SourceRequest{UserAgent: e.UserAgent, Referer: e.Referer}})
 				if m != nil && (m.By == "url" || m.By == "stream") {
 					p.moved[e.URL] = append(p.moved[e.URL], m.ID) // imported before as a film: the episode replaces it
 				}
@@ -954,11 +932,11 @@ func planImport(entries []store.ImportEntry, matches []*dupMatch, targets map[gk
 			continue
 		}
 		// a URL repeated in the playlist is created once (unless explicitly added); so is a film
-		// listed several times under the same title (qualities, groups – one entry per title)
+		// listed several times under the same title in one language (qualities, groups – one entry per title)
 		titleKey := ""
 		if t.ref.Type == "vod" {
 			if k := dupKey("vod", e.Name); k != "" {
-				titleKey = "title:" + k
+				titleKey = "title:" + t.language + ":" + k
 			}
 		}
 		if (added[e.URL] || titleKey != "" && added[titleKey]) && !ed.explicitAddition {
@@ -1020,6 +998,20 @@ func byChannelNumber(create []store.ImportEntry) {
 	})
 }
 
+// groupLanguage is the language of a VOD group's titles: its language tag
+// ("DE | Serien"), else the import's, else its category's ("" = not known).
+func groupLanguage(group string, ref store.CategoryRef, cats []store.Category, chosen string) string {
+	if l := cmp.Or(vodparse.GroupLanguage(group), chosen, vodparse.GroupLanguage(ref.Name)); l != "" {
+		return l
+	}
+	for _, c := range cats {
+		if c.Name == ref.Name && c.Type == ref.Type {
+			return c.ContentLanguage
+		}
+	}
+	return ""
+}
+
 func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *importRequest) {
 	ctx := r.Context()
 	def := store.ImportDelivery{ServerIDs: in.ServerIDs}
@@ -1071,6 +1063,11 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 	bqName := map[int]string{}
 	for _, b := range bqs {
 		bqName[b.ID] = b.Name
+	}
+	enrolled, err := h.st.EnrolledStreamServers(ctx)
+	if err != nil {
+		h.fail(w, r, err)
+		return
 	}
 	targets := map[gkey]importTarget{}
 	var seriesLib *store.Library // the series library of the groups imported as series
@@ -1141,6 +1138,11 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 		if t.delivery, msg = groupDelivery(def, m); msg != "" {
 			h.badRequest(w, r, m.Name+": "+msg)
 			return
+		}
+		if t.ref.Type == "vod" {
+			// a series' servers are enrolled ones, as store.Import has it for the films
+			t.delivery.ServerIDs = slices.DeleteFunc(t.delivery.ServerIDs, func(id int) bool { return !enrolled[id] })
+			t.language = groupLanguage(m.Name, t.ref, cats, in.ContentLanguage)
 		}
 		targets[gkey{m.Name, m.Type}] = t
 	}
@@ -1228,6 +1230,14 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 	}
 	byChannelNumber(plan.create)
 	importPhase(ctx, phaseStore)
+	if prov == nil {
+		// titles of the same playlist imported before under other credentials (a
+		// provider's are followed whenever its playlist is downloaded)
+		if _, err := h.st.SyncProviderFiles(ctx, 0, entries, func(string) string { return "" }); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
 	res := h.runImport(w, r, plan.create, opt)
 	if res == nil {
 		return
@@ -1394,6 +1404,9 @@ func (h *Handler) importSeries(ctx context.Context, libraryID int, series []seri
 	titles := make([]store.RemoteTitle, 0, len(series))
 	for _, s := range series {
 		t := s.title
+		if t.ProviderID == nil {
+			t.ProviderID = lang.ProviderID
+		}
 		// a bad episode leaves out that episode, not the whole series
 		t.Episodes = slices.DeleteFunc(slices.Clone(t.Episodes), func(e store.RemoteEpisode) bool {
 			one := store.RemoteTitle{Title: t.Title, Episodes: []store.RemoteEpisode{e}}
@@ -1438,7 +1451,7 @@ func (h *Handler) importSeries(ctx context.Context, libraryID int, series []seri
 	}
 	byCat := map[store.CategoryRef][]int64{}
 	for _, s := range series {
-		if id, ok := rr.ItemIDs[s.title.Key]; ok {
+		if id, ok := rr.ItemIDs[s.title.Ref()]; ok {
 			byCat[s.category] = append(byCat[s.category], id)
 		}
 	}
@@ -1452,7 +1465,7 @@ func (h *Handler) importSeries(ctx context.Context, libraryID int, series []seri
 			id = c.ID
 			res.CategoriesCreated++
 		}
-		if _, err := h.st.SetItemsCategory(ctx, ids, id); err != nil {
+		if _, err := h.st.GiveItemsCategory(ctx, ids, id); err != nil {
 			return stored, err
 		}
 	}

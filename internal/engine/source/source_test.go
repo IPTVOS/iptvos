@@ -3,10 +3,13 @@ package source
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -129,5 +132,49 @@ func TestHeaderAllowed(t *testing.T) {
 	}
 	if (Spec{URL: "ftp://x/y"}).Validate() == nil || (Spec{URL: "http://x/y", UserAgent: "a\rb"}).Validate() == nil {
 		t.Error("bad spec accepted")
+	}
+}
+
+// A source with a provider proxy is read through it, as TS and as HLS, and
+// other sources are not.
+func TestSourceThroughProxy(t *testing.T) {
+	gen := tstest.Serve(&tstest.Gen{FPS: 100, ADTS: true}, -1, 10*time.Millisecond)
+	var through atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Host != "provider.test" || r.Header.Get("Proxy-Authorization") == "" {
+			http.Error(w, "no", http.StatusProxyAuthRequired)
+			return
+		}
+		through.Add(1)
+		if strings.HasSuffix(r.URL.Path, ".m3u8") {
+			w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+			_, _ = io.WriteString(w, "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:1\n#EXTINF:1,\nseg.ts\n")
+			return
+		}
+		gen.ServeHTTP(w, r)
+	}))
+	defer proxy.Close()
+	r := NewReader()
+	p := strings.Replace(proxy.URL, "http://", "http://u:p@", 1)
+	for _, u := range []string{"http://provider.test/a.ts", "http://provider.test/a.m3u8"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		var got atomic.Int64
+		err := r.Run(ctx, Spec{URL: u, Proxy: p}, func() time.Duration { return 3 * time.Second }, func(b []byte) {
+			if got.Add(int64(len(b))) > 50_000 {
+				cancel()
+			}
+			PutBatch(b)
+		})
+		cancel()
+		if got.Load() <= 50_000 {
+			t.Fatalf("%s: %d bytes, %v", u, got.Load(), err)
+		}
+	}
+	if through.Load() < 3 {
+		t.Fatalf("%d requests through the proxy", through.Load())
+	}
+	err := (Spec{URL: "http://a/b.ts", Proxy: "socks5://user:secret@h:1"}).Validate()
+	if err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("a bad proxy: %v", err)
 	}
 }

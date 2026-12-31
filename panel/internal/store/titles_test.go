@@ -49,7 +49,7 @@ func TestTitles(t *testing.T) {
 	if total != 3 || len(list) != 3 {
 		t.Fatalf("total %d: %+v", total, list)
 	}
-	if a := list[0]; a.Title != "Alpha" || a.ItemID == nil || a.Key != itoa(lib.ID)+":11" {
+	if a := list[0]; a.Title != "Alpha" || a.ItemID == nil || a.Key != "item:"+itoa64(*a.ItemID) {
 		t.Fatalf("alpha: %+v", a)
 	}
 	if x := list[2]; x.Title != "Xyz" || !x.NoMatch || x.TMDB != 0 || x.Key == "" {

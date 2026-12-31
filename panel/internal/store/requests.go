@@ -118,17 +118,30 @@ func (s *Store) DecideRequest(ctx context.Context, id int64, status, reply, by s
 	return tag.RowsAffected(), err
 }
 
+// titleLanguage is the language of a title (vod_items i in vod_libraries l):
+// its own, as one library holds titles of several, else its library's.
+const titleLanguage = `COALESCE(NULLIF(i.language, ''), l.language)`
+
 // MarkRequestsAvailable completes approved requests whose title is now in a
 // library of their kind and language with a file (the operator added it).
 func (s *Store) MarkRequestsAvailable(ctx context.Context) (int64, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE requests r SET status = 'available'
 		WHERE r.status = 'approved' AND EXISTS (SELECT 1 FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
-			WHERE i.tmdb_id = r.tmdb_id AND l.kind = r.kind AND NOT l.adult AND l.language LIKE r.language || '%'
+			WHERE i.tmdb_id = r.tmdb_id AND l.kind = r.kind AND NOT l.adult AND `+titleLanguage+` LIKE r.language || '%'
 			AND EXISTS (SELECT 1 FROM vod_files f WHERE f.item_id = i.id))`)
 	return tag.RowsAffected(), err
 }
 
-// MediaState tells, per TMDB id, whether a title is in a library of the given
+// HasLibraryIn: is there a library of a kind for a language: its own, or
+// that of titles in it.
+func (s *Store) HasLibraryIn(ctx context.Context, kind, lang string) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM vod_libraries l WHERE l.enabled AND NOT l.adult AND l.source = 'remote' AND l.kind = $1
+		AND (l.language LIKE $2 || '%' OR EXISTS (SELECT 1 FROM vod_items i WHERE i.library_id = l.id AND i.language LIKE $2 || '%')))`, kind, lang).Scan(&ok)
+	return ok, err
+}
+
+// MediaState tells, per TMDB id, whether a library has the title in the given
 // language ("de", "en" …) or already requested.
 type MediaState struct {
 	ItemID    int64
@@ -146,7 +159,7 @@ func (s *Store) MediaState(ctx context.Context, kind, lang string, tmdbIDs []int
 	}
 	rows, err := s.pool.Query(ctx, `SELECT t.id,
 		COALESCE((SELECT i.id FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
-		          WHERE i.tmdb_id = t.id AND l.kind = $1 AND NOT l.adult AND l.language LIKE $2 || '%'
+		          WHERE i.tmdb_id = t.id AND l.kind = $1 AND NOT l.adult AND `+titleLanguage+` LIKE $2 || '%'
 		            AND EXISTS (SELECT 1 FROM vod_files f WHERE f.item_id = i.id) LIMIT 1), 0),
 		EXISTS (SELECT 1 FROM requests r WHERE r.tmdb_id = t.id AND r.kind = $1 AND r.language = $2 AND r.status IN ('pending', 'approved'))
 		FROM unnest($3::int[]) AS t(id)`, kind, lang, ids)

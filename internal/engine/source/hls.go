@@ -158,7 +158,19 @@ func setHeaders(req *http.Request, spec Spec) {
 
 // hlsTransport is the reader's transport with keep-alive (segments come one
 // after another from the same hosts).
-func (r *Reader) hlsTransport() http.RoundTripper {
+// With a proxy the session gets its own.
+func (r *Reader) hlsTransport(spec Spec) (http.RoundTripper, error) {
+	if spec.Proxy != "" {
+		c, err := r.client(spec)
+		if err != nil {
+			return nil, err
+		}
+		t := c.Transport.(*http.Transport).Clone()
+		t.DisableKeepAlives = false
+		t.MaxIdleConnsPerHost = 8
+		t.IdleConnTimeout = 30 * time.Second
+		return t, nil
+	}
 	r.hlsOnce.Do(func() {
 		var base http.RoundTripper
 		if r.Client != nil {
@@ -177,7 +189,7 @@ func (r *Reader) hlsTransport() http.RoundTripper {
 		}
 		r.hlsTr = base
 	})
-	return r.hlsTr
+	return r.hlsTr, nil
 }
 
 // hlsFetched is a playlist the TS reader already got (served as a playlist
@@ -257,7 +269,14 @@ func (r *Reader) runHLS(ctx context.Context, spec Spec, stall func() time.Durati
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	s := &hlsSession{r: r, spec: spec, ctx: ctx, end: cancel, stall: stall, batchN: batchN, keys: map[string][]byte{}}
-	s.client = &http.Client{Transport: r.hlsTransport(), Jar: jar, CheckRedirect: s.checkRedirect}
+	tr, err := r.hlsTransport(spec)
+	if err != nil {
+		return &Error{Kind: KindDead, Err: err}
+	}
+	if spec.Proxy != "" {
+		defer tr.(*http.Transport).CloseIdleConnections() // a transport of this session
+	}
+	s.client = &http.Client{Transport: tr, Jar: jar, CheckRedirect: s.checkRedirect}
 	video, audio, err := s.open(first)
 	if err != nil {
 		return s.result(err)

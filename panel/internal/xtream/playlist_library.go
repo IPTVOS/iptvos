@@ -46,6 +46,10 @@ func containerExt(c string) string {
 	return "mp4"
 }
 
+// streamContainer is the file extension of a VOD stream, for the apps: what
+// its source is (m3u8 only when it is HLS), mp4 when the address does not say.
+func streamContainer(s *store.Stream) string { return containerExt(store.ContainerOf(s.SourceURL)) }
+
 // libraryMovieEntries: the movies the line sees, library by library.
 func libraryMovieEntries(views []libraryView) []m3uLibEntry {
 	var out []m3uLibEntry

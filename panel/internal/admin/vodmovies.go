@@ -78,9 +78,10 @@ func planStreamMovies(streams []store.Stream, want, inBouquet, backups map[int64
 			continue
 		}
 		title, year := vodparse.MovieName(s.Name)
-		// the title's servers: the main server (0; a VOD stream has none since #132)
+		// the title's servers: the ones its import chose, none = the main server
 		t := store.RemoteTitle{Key: "stream:" + strconv.FormatInt(s.ID, 10), Title: title, Year: year, URL: s.SourceURL, Container: urlContainer(s.SourceURL),
-			ServerIDs: store.TitleServers(nil)}
+			ServerIDs: store.TitleServers(s.Delivery.ServerIDs), ProviderID: s.ProviderID, SourceName: s.Name,
+			Language: vodparse.GroupLanguage(s.CategoryName)}
 		if s.LogoURL != "" && validLogo(s.LogoURL) {
 			t.Poster = s.LogoURL // until TMDB's
 		}
@@ -157,7 +158,7 @@ func (h *Handler) moveMovies(ctx context.Context, want map[int64]bool, dryRun bo
 		rest := list[:0:0]
 		for _, m := range list {
 			if item, ok := have[m.stream.SourceURL]; ok {
-				done = append(done, store.StreamMove{StreamID: m.stream.ID, ItemID: item, ProviderID: m.stream.ProviderID, ServerIDs: store.TitleServers(nil)})
+				done = append(done, store.StreamMove{StreamID: m.stream.ID, ItemID: item, ProviderID: m.stream.ProviderID, ServerIDs: m.stream.Delivery.ServerIDs})
 				drop = append(drop, m.stream.ID)
 				continue
 			}
@@ -189,12 +190,12 @@ func (h *Handler) moveMovies(ctx context.Context, want map[int64]bool, dryRun bo
 			}
 			byCat := map[int][]int64{}
 			for _, m := range list {
-				id, ok := res.ItemIDs[m.title.Key]
+				id, ok := res.ItemIDs[m.title.Ref()]
 				if !ok {
 					continue
 				}
 				byCat[*m.stream.CategoryID] = append(byCat[*m.stream.CategoryID], id) // exactly one (keepReason)
-				done = append(done, store.StreamMove{StreamID: m.stream.ID, ItemID: id, ProviderID: m.stream.ProviderID, ServerIDs: store.TitleServers(nil)})
+				done = append(done, store.StreamMove{StreamID: m.stream.ID, ItemID: id, ProviderID: m.stream.ProviderID})
 				drop = append(drop, m.stream.ID)
 			}
 			for cat, ids := range byCat {
