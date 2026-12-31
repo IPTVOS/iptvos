@@ -20,9 +20,9 @@ import (
 
 var (
 	// ErrOverdue: the plan is not paid: no new lines or extensions.
-	ErrOverdue = errors.New("plan not paid")
+	ErrOverdue = store.ErrPlanOverdue
 	// ErrLineLimit: the tree has as many active lines as the plan allows.
-	ErrLineLimit = errors.New("plan line limit reached")
+	ErrLineLimit = store.ErrPlanLineLimit
 )
 
 type Service struct {
@@ -178,17 +178,7 @@ func (s *Service) End(ctx context.Context, accountID int64) error {
 // paid and below its line limit (adding says whether a line starts to count:
 // a new one, one switched on again, an expired one that is extended).
 func (s *Service) LineAccess(ctx context.Context, accountID int64, adding bool) (*store.AccountPlan, error) {
-	ap, err := s.st.PlanFor(ctx, accountID)
-	if err != nil || ap == nil {
-		return nil, err
-	}
-	if ap.Status != "active" {
-		return ap, ErrOverdue
-	}
-	if adding && ap.LinesActive >= ap.Plan.MaxLines {
-		return ap, ErrLineLimit
-	}
-	return ap, nil
+	return s.st.PlanAccess(ctx, accountID, adding)
 }
 
 // mail tells the plan's account (e-mail) and the team.

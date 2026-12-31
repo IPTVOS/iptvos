@@ -287,7 +287,8 @@ so keep enough credits. A storefront only sells the packages you may sell, for
 the periods you pick on its **Offer** tab (1–12 months, 2 years), each at your
 own price or the automatic one, never below the operator's minimum; a longer
 period costs you the package's credits scaled to it (3 months of a 1-month
-package: three times its credits).
+package: three times its credits). With an unlimited plan (section 10) sales,
+renewals and free trials cost you no credits.
 
 How a storefront is built is explained in the chapter
 [Shop, payments & newsletter](./shop-and-payments.md).
@@ -394,6 +395,9 @@ Important:
 - The fee is booked from your balance on the due date. Buy credits in time.
 - If the balance is not enough, the plan is overdue. After the grace period all
   lines stop, yours and those of the accounts below you, until it is paid.
+- While the plan is not paid, your storefront sells and renews nothing. When the
+  active lines are used up, it sells no new lines. Buyers read "This is not
+  available right now." An order already placed is delivered as ordered.
 - An expired line you extend and a disabled line you switch on count towards the
   active lines like a new one.
 - You cannot switch back to credits yourself; only the operator can.

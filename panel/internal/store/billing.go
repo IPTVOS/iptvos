@@ -869,7 +869,9 @@ func settleUpgrade(ctx context.Context, tx pgx.Tx, o *Order, in RenewalPricing) 
 	if err != nil || due.State == o.PricedLine && (o.PackageID != nil || o.RestreamPackageID != nil) {
 		return as, err
 	}
-	as.credits = due.Credits
+	if as.credits = due.Credits; o.BySeller && o.Credits == 0 {
+		as.credits = 0 // sold on an unlimited plan: the order keeps costing nothing
+	}
 	switch {
 	case !due.Known:
 	case max(due.Cents-o.UpgradeCents, o.UpgradeCents-due.Cents) <= due.Day: // the line ends a few hours sooner or later

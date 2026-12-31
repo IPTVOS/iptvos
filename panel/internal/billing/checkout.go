@@ -221,9 +221,10 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 	own := store.PackageMonths(pkg.DurationDays)
 	if o.SellerID != nil {
 		// A reseller's storefront: the line costs the reseller its price of
-		// the package for the period – it must have the credits; no extra
-		// connections there.
-		credits, ok := s.sellerPrice(ctx, *o.SellerID, pkg)
+		// the package for the period – it must have the credits, or an
+		// unlimited plan (nothing) –; no extra connections there.
+		adding := u == nil || u.ExpDate != nil && !u.ExpDate.After(time.Now())
+		credits, ok := s.sellerPrice(ctx, *o.SellerID, pkg, adding)
 		credits = store.ScaleUpCredits(credits, own, per.Months)
 		if req.Extra != 0 || !ok {
 			return nil, nil, ErrNotOffered
@@ -307,6 +308,9 @@ func (s *Service) addUpgrade(ctx context.Context, o *store.Order, p *CheckoutPri
 		store.RenewalPricing{Front: f, Cur: cur, Seller: o.SellerID}, at)
 	if err != nil {
 		return err
+	}
+	if o.SellerID != nil && o.Credits == 0 {
+		due.Credits = 0 // an unlimited plan (sellerPrice): the bigger package costs nothing either
 	}
 	if due.Cents > 0 {
 		p.Items = append(p.Items, PriceItem{Type: "upgrade", N: daysLeft(u), Cents: due.Cents})

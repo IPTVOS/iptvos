@@ -299,7 +299,8 @@ verkaufen darfst, für die Zeiträume, die du in seinem Tab **Angebot** wählst
 (1–12 Monate, 2 Jahre), jeweils zu deinem eigenen oder dem automatischen
 Preis, nie unter dem Mindestpreis des Betreibers; ein längerer Zeitraum kostet
 dich die Credits des Pakets auf ihn umgerechnet (3 Monate eines 1-Monats-Pakets:
-dreimal seine Credits).
+dreimal seine Credits). Mit einem Unlimited-Plan (Abschnitt 10) kosten dich
+Verkäufe, Verlängerungen und kostenlose Tests keine Credits.
 
 Wie ein Shop aufgebaut ist, erklärt das Kapitel
 [Shop, Zahlungen & Newsletter](./shop-und-zahlungen.md).
@@ -413,6 +414,10 @@ Wichtig:
   rechtzeitig Credits.
 - Reicht das Guthaben nicht, ist der Plan überfällig. Nach der Kulanzfrist
   stoppen alle Lines – deine und die der Konten unter dir –, bis er bezahlt ist.
+- Solange der Plan nicht bezahlt ist, verkauft und verlängert dein Shop nichts.
+  Sind die aktiven Lines ausgeschöpft, verkauft er keine neuen Lines. Käufer lesen
+  „Das ist derzeit nicht verfügbar.“ Eine schon aufgegebene Bestellung wird
+  geliefert wie bestellt.
 - Eine abgelaufene Line, die du verlängerst, und eine deaktivierte, die du wieder
   einschaltest, zählen wie eine neue zu den aktiven Lines.
 - Zurück zu Credits kannst du nicht selbst wechseln; das kann nur der

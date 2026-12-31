@@ -131,6 +131,30 @@ func (s *Store) PlanFor(ctx context.Context, accountID int64) (*AccountPlan, err
 	return ap, err
 }
 
+var (
+	// ErrPlanOverdue: the plan is not paid: no new lines or extensions.
+	ErrPlanOverdue = errors.New("plan not paid")
+	// ErrPlanLineLimit: the tree has as many active lines as the plan allows.
+	ErrPlanLineLimit = errors.New("plan line limit reached")
+)
+
+// PlanAccess decides whether an account creates and extends lines on an
+// unlimited plan (nil = none: it pays per line in credits). adding: a line
+// starts to count towards the plan's limit.
+func (s *Store) PlanAccess(ctx context.Context, accountID int64, adding bool) (*AccountPlan, error) {
+	ap, err := s.PlanFor(ctx, accountID)
+	if err != nil || ap == nil {
+		return nil, err
+	}
+	if ap.Status != "active" {
+		return ap, ErrPlanOverdue
+	}
+	if adding && ap.LinesActive >= ap.Plan.MaxLines {
+		return ap, ErrPlanLineLimit
+	}
+	return ap, nil
+}
+
 func (s *Store) scanAccountPlan(ctx context.Context, row pgx.Row) (*AccountPlan, error) {
 	ap := &AccountPlan{}
 	p := &ap.Plan
