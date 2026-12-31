@@ -176,8 +176,8 @@ func (h *Handler) xuiUpload(w http.ResponseWriter, r *http.Request) {
 // xuiFileName: the uploaded file's base name, for display only.
 func xuiFileName(s string) string {
 	s = filepath.Base(strings.ReplaceAll(s, "\\", "/"))
-	if len(s) > 200 {
-		s = s[:200]
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200])
 	}
 	return strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f {

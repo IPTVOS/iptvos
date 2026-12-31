@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/names"
@@ -201,7 +202,7 @@ func (h *Handler) providerToStore(in providerInput, create bool) (store.Provider
 	out := store.ProviderInput{MaxConnections: in.MaxConnections, EnforceLimit: in.EnforceLimit, Enabled: in.Enabled}
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
-		if n == "" || len(n) > 100 {
+		if n == "" || utf8.RuneCountInString(n) > 100 {
 			return out, "name is required (max 100 characters)"
 		}
 		out.Name = &n

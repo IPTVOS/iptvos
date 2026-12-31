@@ -3,6 +3,7 @@ package admin
 import (
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/cloudflare"
 	"github.com/IPTVOS/iptvos/panel/internal/domains"
@@ -81,7 +82,7 @@ func (h *Handler) saveDomain(w http.ResponseWriter, r *http.Request, id int64) {
 	case !domains.ValidHost(in.Host):
 		h.badRequest(w, r, "host must be a domain name like tv.example.com")
 		return
-	case len(in.Note) > 300:
+	case utf8.RuneCountInString(in.Note) > 300:
 		h.badRequest(w, r, "note: max 300 characters")
 		return
 	case seen["shop"] && seen["panel"]:

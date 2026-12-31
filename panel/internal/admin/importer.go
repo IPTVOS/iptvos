@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/m3u"
@@ -751,7 +752,7 @@ func resolveEdit(e entryEdit, typ string, catByID map[int]store.Category) (resol
 	}
 	if e.Name != nil {
 		n := strings.TrimSpace(*e.Name)
-		if n == "" || len(n) > 200 || hasControl(n) {
+		if n == "" || utf8.RuneCountInString(n) > 200 || hasControl(n) {
 			return out, "channel name must be 1-200 characters"
 		}
 		out.name = &n
@@ -782,7 +783,7 @@ func resolveEdit(e entryEdit, typ string, catByID map[int]store.Category) (resol
 		out.category = &store.CategoryRef{Name: c.Name, Type: c.Type}
 	case strings.TrimSpace(e.CategoryName) != "":
 		n := strings.TrimSpace(e.CategoryName)
-		if len(n) > 100 || hasControl(n) {
+		if utf8.RuneCountInString(n) > 100 || hasControl(n) {
 			return out, "category name too long"
 		}
 		out.category = &store.CategoryRef{Name: n, Type: typ}
@@ -1133,7 +1134,7 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 				h.badRequest(w, r, "target_type must be live or vod")
 				return
 			}
-			if len(name) > 100 {
+			if utf8.RuneCountInString(name) > 100 {
 				h.badRequest(w, r, "category name too long")
 				return
 			}
@@ -1148,7 +1149,7 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 			t.bouquets = append(t.bouquets, n)
 		}
 		if nb := strings.TrimSpace(m.NewBouquet); nb != "" {
-			if len(nb) > 100 {
+			if utf8.RuneCountInString(nb) > 100 {
 				h.badRequest(w, r, "bouquet name too long")
 				return
 			}
@@ -1564,7 +1565,7 @@ func (h *Handler) seriesLibrary(ctx context.Context, name string) (*store.Librar
 	if name == "" {
 		name = "Series"
 	}
-	if len(name) > 80 || hasControl(name) {
+	if utf8.RuneCountInString(name) > 80 || hasControl(name) {
 		return nil, "series_library_name must be at most 80 characters", nil
 	}
 	kind, source, mode := "series", "remote", "servers"
