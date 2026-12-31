@@ -48,7 +48,7 @@ func (h *Handler) selfLimit(w http.ResponseWriter, r *http.Request, what string,
 	return true
 }
 
-func (h *Handler) selfPassword(w http.ResponseWriter, r *http.Request, _ *session, u *store.User) {
+func (h *Handler) selfPassword(w http.ResponseWriter, r *http.Request, s *session, u *store.User) {
 	if u.Kind == "mag" {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.mag_no_password")
 		return
@@ -68,6 +68,10 @@ func (h *Handler) selfPassword(w http.ResponseWriter, r *http.Request, _ *sessio
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.password_length")
 		return
 	}
+	if len(pw) > 72 { // what bcrypt takes
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.password_bytes")
+		return
+	}
 	if !h.selfLimit(w, r, "pw", u, 5) {
 		return
 	}
@@ -84,6 +88,12 @@ func (h *Handler) selfPassword(w http.ResponseWriter, r *http.Request, _ *sessio
 	}
 	_ = h.c.InvalidateUser(r.Context(), nu) // old playlists, links and sessions stop
 	h.endWatching(r.Context(), u.ID)
+	if s.Line != nil { // signed in with the old password: this session goes on
+		if err := h.startSession(w, r, lineValue(nu)); err != nil {
+			h.authError(w, r, err)
+			return
+		}
+	}
 	h.log.Info("log.self_password", "line", u.Username, "ip", httpx.ClientIP(r))
 	out := map[string]any{"password": pw}
 	if h.bill != nil {

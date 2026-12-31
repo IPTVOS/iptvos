@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -106,6 +107,34 @@ func (p *selfPanel) do(method, path, body string) *httptest.ResponseRecorder {
 
 func (p *selfPanel) line(action string) string {
 	return "/api/account/lines/" + strconv.FormatInt(p.u.ID, 10) + action
+}
+
+// A line's login that changes its password stays signed in: the page shows
+// the new access data.
+func TestSelfPasswordKeepsTheSession(t *testing.T) {
+	p := newSelfPanel(t)
+	w := p.do("POST", p.line("/password"), `{}`)
+	var got struct {
+		Password string `json:"password"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK || len(got.Password) != 12 {
+		t.Fatalf("new password: %d %v", w.Code, err)
+	}
+	if w := p.do("GET", p.line(""), ""); w.Code != http.StatusOK {
+		t.Errorf("the line's page after the change: %d", w.Code)
+	}
+}
+
+// 64 characters are allowed, but bcrypt takes 72 bytes: a longer one is the
+// customer's to change, not an error of the panel.
+func TestSelfPasswordTooManyBytes(t *testing.T) {
+	p := newSelfPanel(t)
+	if w := p.do("POST", p.line("/password"), `{"password":"`+strings.Repeat("ü", 40)+`"}`); w.Code != http.StatusBadRequest {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if w := p.do("POST", p.line("/password"), `{"password":"`+strings.Repeat("ü", 36)+`"}`); w.Code != http.StatusOK {
+		t.Errorf("72 bytes: %d %s", w.Code, w.Body)
+	}
 }
 
 // Disconnect all devices ends the line's sessions on the stream servers and

@@ -3524,6 +3524,7 @@
   "notify.stream_unstable": "El canal “{stream}” es inestable: {n} fallos en las últimas {hours} h.",
   "log.provider_limit_synced": "Proveedor {provider}: límite de conexiones tomado del proveedor ({max})",
   "error.password_length": "La contraseña debe tener entre 8 y 64 caracteres.",
+  "error.password_bytes": "Esta contraseña es demasiado larga: las letras con tilde y los caracteres especiales cuentan más de una vez. Elija una más corta.",
   "error.mag_no_password": "Los equipos MAG inician sesión con su dirección MAC, no con contraseña.",
   "error.first_order_only": "Este paquete es solo para tu primer pedido.",
   "error.trial_used": "La prueba gratuita ya se ha usado.",
