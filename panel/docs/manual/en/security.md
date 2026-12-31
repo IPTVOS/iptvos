@@ -239,6 +239,11 @@ and only for the lifetime below."
 | **Bind playlist links to the viewer's address** | off | The stream links of a playlist open only at the connection that loaded it. A playlist that was passed on does not play elsewhere. |
 | **Playlist link lifetime** | 24 hours | How many hours the links can be opened, 1 to 720. A stream that is playing goes on. |
 
+The update from 2.0.3 or older switches both off once, also when a value was
+stored: these options had no effect before. **Encrypted, expiring** under
+**Playlist & API** goes back to the encrypted links as well. Switch on again what
+you want.
+
 Good to know before you switch it on:
 
 - It applies to M3U playlists loaded **from now on**. Playlists your customers

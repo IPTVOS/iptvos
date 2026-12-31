@@ -247,6 +247,11 @@ geladen hat, und nur für die Gültigkeit unten.“
 | **Playlist-Links an die Adresse des Zuschauers binden** | aus | Die Stream-Links einer Playlist öffnen sich nur an dem Anschluss, der sie geladen hat. Eine weitergegebene Playlist spielt anderswo nicht. |
 | **Gültigkeit der Playlist-Links** | 24 Stunden | Wie viele Stunden sich die Links öffnen lassen, 1 bis 720. Ein laufender Stream läuft weiter. |
 
+Das Update von 2.0.3 oder älter schaltet beides einmal aus, auch wenn ein Wert
+gespeichert war: Diese Optionen hatten vorher keine Wirkung. Auch **Verschlüsselt,
+ablaufend** unter **Playlist & API** geht auf die verschlüsselten Links zurück.
+Schalte wieder ein, was du möchtest.
+
 Gut zu wissen, bevor du es einschaltest:
 
 - Es gilt für M3U-Playlists, die **ab jetzt** geladen werden. Playlists, die deine
