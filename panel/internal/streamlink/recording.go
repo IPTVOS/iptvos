@@ -184,7 +184,7 @@ func (e *Engine) archiveServer(ch string, from, to int64, who viewerAt, now time
 			continue
 		}
 		// the timeshift server's own check is issue's
-		noRoom := id != cur && (s.Capacity > 0 && l.rep.Viewers >= s.Capacity || e.busyFor(id, who))
+		noRoom := id != cur && (s.Capacity > 0 && e.viewersBeside(id, who, nil, now) >= s.Capacity || e.busyFor(id, who))
 		for _, x := range l.rep.Record.Archives {
 			if x.Channel != ch || x.Last <= from || x.First >= to {
 				continue

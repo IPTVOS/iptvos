@@ -94,7 +94,7 @@ func (e *Engine) vodPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 		if !(l.rep.VOD.Cache || (f.Home != nil && id == *f.Home && l.rep.VOD.Library)) {
 			continue
 		}
-		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: e.capacity(s), Viewers: e.viewersOn(id)})
+		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: e.capacity(s), Viewers: e.viewersBeside(id, who, old, now)})
 	}
 	cur := e.cursors[ch]
 	if cur == nil {

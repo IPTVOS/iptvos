@@ -89,15 +89,20 @@ func (a *Agent) OnUpgrade(f func(stopWorkers bool) (upgrade.Result, error)) {
 }
 
 // Viewers counts who is watching: MPEG-TS viewers and HLS sessions of
-// running channels, LB-mode VOD sessions with an open response, and a
-// proxy server's forwards in flight.
+// running channels, viewers of the recording (catch-up and Minute Delay) and
+// of Direct Stream, LB-mode VOD sessions with an open response, and a proxy
+// server's forwards in flight.
 func (a *Agent) Viewers() int {
 	_, n := a.load()
 	a.vodConns.mu.Lock()
 	n += len(a.vodConns.conns)
 	a.vodConns.mu.Unlock()
+	n += int(a.recViewers.Load())
+	for _, d := range a.direct.snapshot() {
+		n += d.viewers
+	}
 	if l := a.lb; l != nil { // a proxy server's forwards in flight (proxyserver.go)
-		n += int(l.fwd.active.Load())
+		n += int(l.fwd.active.Load()) + l.recordingHLS(time.Now())
 	}
 	return n
 }

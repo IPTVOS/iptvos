@@ -126,6 +126,9 @@ func TestDirectStreamCountsAsSession(t *testing.T) {
 		return ok && len(rep.Sessions) == 1 && rep.Sessions[0].Line == 5 && rep.Sessions[0].Channel == 301 && rep.Sessions[0].Bytes > 0
 	})
 	v.stillPlaying(t)
+	if left := r.a.WaitDrained(100 * time.Millisecond); left != 1 { // a drain waits for it
+		t.Fatalf("a drain with a direct stream viewer: %d left", left)
+	}
 }
 
 // TestRestartOnEdit: a change of a running channel's settings without

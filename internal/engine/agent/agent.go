@@ -189,7 +189,9 @@ type Agent struct {
 	autoDone map[string]time.Time
 	refused  atomic.Uint64
 	viewers  atomic.Int64
-	started  time.Time
+	// recViewers: those of them who play from the recording (catch-up, Minute Delay)
+	recViewers atomic.Int64
+	started    time.Time
 }
 
 // New returns an agent for cfg.

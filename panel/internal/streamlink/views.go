@@ -294,7 +294,7 @@ func (e *Engine) LiveChannels() map[int64]ChannelLive {
 			continue
 		}
 		for _, s := range l.rep.Sessions {
-			if c, ok := out[int64(s.Channel)]; ok && s.Channel&uplink.VODChannel(0) == 0 && s.Line != PreviewLine {
+			if c, ok := out[int64(s.Channel)]; ok && s.Channel&uplink.VODChannel(0) == 0 && s.Line != PreviewLine && !s.Idle {
 				c.Viewers++
 				out[int64(s.Channel)] = c
 			}

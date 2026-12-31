@@ -464,6 +464,8 @@ func (a *Agent) serveDelayed(w http.ResponseWriter, r *http.Request, id, sid str
 	defer c.delayed.Add(-1)
 	a.viewers.Add(1)
 	defer a.viewers.Add(-1)
+	a.recViewers.Add(1)
+	defer a.recViewers.Add(-1)
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
@@ -672,6 +674,8 @@ func (a *Agent) serveTimeshift(w http.ResponseWriter, r *http.Request) {
 	}
 	a.viewers.Add(1)
 	defer a.viewers.Add(-1)
+	a.recViewers.Add(1)
+	defer a.recViewers.Add(-1)
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
@@ -787,6 +791,35 @@ func (f *flushWriter) Write(p []byte) (int, error) {
 		_ = f.rc.Flush()
 	}
 	return n, err
+}
+
+// recordingHLS counts the HLS sessions that play from the recording now:
+// catch-up, and channels with a Minute Delay (unless they play live as the
+// fallback, where the channel counts them).
+func (l *LB) recordingHLS(now time.Time) int {
+	rec := l.a.recr()
+	list := l.sess.Snapshot()
+	kinds := make([]byte, len(list))
+	l.mu.Lock()
+	for i, s := range list {
+		kinds[i] = l.kinds[s.ID]
+	}
+	l.mu.Unlock()
+	n := 0
+	for i, s := range list {
+		if now.Sub(s.LastSeen) > segmentGap {
+			continue
+		}
+		switch kinds[i] {
+		case kindHLS | kindArchive:
+			n++
+		case kindHLS:
+			if id, _, ok := l.a.lookup(strconv.FormatUint(s.Channel, 10)); ok && rec.delayed(id) != nil && !l.a.hls.has(id, s.ID) {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // --- status and metrics ---

@@ -866,11 +866,11 @@ func (e *Engine) onReport(rep uplink.Report) {
 		}
 	}
 	rep.Providers = e.assignedProviders(l, rep)
-	rep.Viewers = min(max(0, rep.Viewers), len(rep.Sessions))
 	e.sourceRows(&rep)
 	if rep.Protocol < idleProtocol {
 		idleByAge(rep.Sessions)
 	}
+	rep.Viewers = reportViewers(rep)
 	l.rep, l.repAt = rep, now
 	e.reachSeen(rep.LB, rep.Sessions, now) // sessions that started lately (reach.go, #193)
 	e.slotReport(rep.LB, rep, now)
@@ -1519,17 +1519,11 @@ func (e *Engine) issue(lineID int64, maxConn int, ip string, ch int64, only uint
 		} else if overBandwidth(s, l.rep) {
 			continue
 		}
-		viewers := l.rep.Viewers
-		for _, t := range e.tokens {
-			if t.lb == id && e.pending(t) {
-				viewers++
-			}
-		}
 		capacity := s.Capacity
 		if capacity <= 0 {
 			capacity = 1 << 30
 		}
-		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: capacity, Viewers: viewers})
+		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: capacity, Viewers: e.viewersBeside(id, who, old, now)})
 	}
 	dist := e.dists[chID]
 	if dist == "" {

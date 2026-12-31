@@ -492,3 +492,37 @@ func TestRecordingViewersReportBytes(t *testing.T) {
 		return n == 4
 	})
 }
+
+// A drain waits for the viewers of the recording too: catch-up and Minute
+// Delay, over MPEG-TS and HLS.
+func TestDrainWaitsForRecordingViewers(t *testing.T) {
+	r, began := newRecordingRig(t, 10)
+	waitUntil(t, "the delay's start", 10*time.Second, func() bool { return r.a.recr().archive("demo").DelayReady(time.Second) })
+	if n := r.a.Viewers(); n != 0 {
+		t.Fatalf("%d viewers before the first", n)
+	}
+	path := r.srv.URL + "/timeshift/u/p/5/" + xtreamStart(began) + "/101"
+	one := func(what, u string, want int) *viewer {
+		t.Helper()
+		v := play(t, u)
+		if n := r.a.Viewers(); n != want {
+			t.Fatalf("%s: %d viewers, want %d", what, n, want)
+		}
+		return v
+	}
+	v1 := one("catch-up", path+".ts?t="+r.m.token(9, 1, testNum, "127.0.0.1", true), 1)
+	v2 := one("Minute Delay", r.srv.URL+"/live/101.ts?t="+r.m.token(9, 2, testNum, "127.0.0.1"), 2)
+	if left := r.a.WaitDrained(200 * time.Millisecond); left != 2 {
+		t.Fatalf("the drain left %d viewers, want 2", left)
+	}
+	v1.cancel()
+	v2.cancel()
+	if left := r.a.WaitDrained(5 * time.Second); left != 0 {
+		t.Fatalf("%d viewers after both left", left)
+	}
+	get(t, http.DefaultClient, path+".m3u8?t="+r.m.token(9, 3, testNum, "127.0.0.1", true))
+	get(t, http.DefaultClient, r.srv.URL+"/live/101.m3u8?t="+r.m.token(9, 4, testNum, "127.0.0.1"))
+	if n := r.a.Viewers(); n != 2 {
+		t.Fatalf("HLS: %d viewers, want 2", n)
+	}
+}

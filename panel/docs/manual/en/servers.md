@@ -60,7 +60,7 @@ the line turns amber ("no update for 23 s").
 | (grip) | Drag a row to change the order (section 2.1). |
 | **Server** | A dot for the state (pointing at it shows the word, see below), the name, and below it "Load balancer" (Main: "This panel's server") or, when the server is not connected, its state ("Waiting for enrollment"); then the host when it is not the address in **IP address** (the SSH host, else the host of the play address). An amber warning mark after the name means the server needs attention; pointing at it lists why ("Needs attention: CPU, Disk /srv 97 % full"). The mark is red when one of its errors is critical (section 2.2). |
 | **IP address** | The server's first public address, with "+{n}" when it has more; below it the flag and the country code (pointing at the code shows the country's name), or "private" for an address only reachable inside its network. Pointing at the cell lists every address. A server that has not reported its addresses shows its SSH host, else the host of its play address. |
-| **Viewers** | Viewers on this server; a bar against **Max viewers** and "of {max}" below, or "no limit". |
+| **Viewers** | Viewers on this server, of channels, catch-up, movies and episodes; other servers that pull channels from it do not count; a bar against **Max viewers** and "of {max}" below, or "no limit". |
 | **Network** | "↑ {sent} ↓ {received}" per second (M: Mbit/s, G: Gbit/s); a bar against the **Network card speed** and "{share}% · {speed}" below, or "card speed not set". |
 | **CPU**, **RAM** | A ring and the share in percent. Pointing at it shows the cores or the memory ("3.1 GB / 11.7 GB"). |
 | **Ping** | The round trip from the panel to the server over its control connection, e.g. "0.5 ms". |
@@ -429,7 +429,7 @@ viewers follow them at once."):
 | **Name** | The name in the lists. |
 | **Play address** | "Where viewers are sent: https:// and the server's name (and port when it is not 443), without a path." (Main: section 3.) |
 | **Relay address (optional)** | "host:port where the other stream servers pull channels from this one. Empty: the play address's host and port." |
-| **Max viewers** | "New viewers are spread by free capacity. 0: no limit." |
+| **Max viewers** | "New viewers are spread by free capacity. 0: no limit." Counts viewers of channels, catch-up, movies and episodes. |
 | **Max bandwidth** | Mbit/s. "While the server sends this much, it takes no new viewers. 0: no limit." This holds for channels, catch-up, movies and episodes; who already watches a title or catch-up there can still seek. |
 | **Network card speed** | Mbit/s. "Leave empty to use the speed the server detects. Above 95 % of it the dashboard warns; viewers are not limited by it." Below it the detected speed; **Ignore** drops a detected speed (no network bar, no warning), **Use detected** empties the field. |
 
