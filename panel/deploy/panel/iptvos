@@ -1806,12 +1806,16 @@ pre_update_dump() {
   ls -1t "$DUMPS"/pre-update-*.dump 2>/dev/null | tail -n +$((KEEP_DUMPS + 1)) | while read -r old; do rm -f "$old"; done
 }
 
-# update_begin: one update at a time (the panel's job against the command), and
-# the folders of updates that were killed go. The lock is held until this
-# command ends; the release's own host command (the hand-over) takes it anew.
+# one_at_a_time: an update, a restore or the installer (the panel's job against
+# the command). The lock is held until this command ends; a command that one of
+# them runs (the hand-over, the installer's) comes with it as fd 9.
+one_at_a_time() {
+  [ "$(readlink /proc/self/fd/9 2>/dev/null)" = "$(readlink -f "$APP")/update.lock" ] || exec 9> "$APP/update.lock"
+  flock -n 9 || die "another update, restore or installation runs on this server – wait for it to end, then try again"
+}
+# update_begin: the lock, and the folders of updates that were killed go
 update_begin() {
-  exec 9> "$APP/update.lock"
-  flock -n 9 || die "another update runs on this server – wait for it to end, then: sudo iptvos update"
+  one_at_a_time
   install -d -m 755 "$DIST"
   find "$APP" "$DIST" -mindepth 1 -maxdepth 1 -type d \( -name '.update.*' -o -name '.keep.*' -o -name '.old.*' \) -mmin +60 -exec rm -rf -- {} +
   rm -rf "$APP"/releases/*.new   # copies that were not finished
@@ -2076,6 +2080,7 @@ cmd_restore() {
     printf '\n' > /dev/tty
     [ -n "$IPTVOS_BACKUP_PASSPHRASE" ] || die "no passphrase given"
   fi
+  one_at_a_time
   say "Restoring $file"
   systemctl stop iptvos-core 2>/dev/null || true
   # into a database of its own first: a wrong passphrase or a damaged file
@@ -2090,6 +2095,10 @@ cmd_restore() {
     systemctl start iptvos-core 2>/dev/null || true
     die "the restore failed (a wrong passphrase, or a damaged file) – nothing was changed"
   fi
+  # sessions, codes and cached answers of the panel before belong to its accounts
+  systemctl stop iptvos-cache
+  if [ -d "$DATA/redis" ]; then runuser -u redis -- find "$DATA/redis/" -mindepth 1 -delete || warn "the cache of the panel before could not be emptied"; fi
+  systemctl start iptvos-cache
   pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS iptv WITH (FORCE)" -c "ALTER DATABASE iptv_restore RENAME TO iptv" >/dev/null
   forget_move_source
   # the panel's files: those of the backup over what is there

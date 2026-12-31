@@ -131,7 +131,7 @@ the load balancers over ([Moving Main to another server](./moving-main.md)).
 On a server that already runs the panel, `sudo iptvos restore FILE` puts a
 backup back. Because it replaces the current database, it refuses a database
 that already holds panel data unless you add `--force`: everything changed
-since the backup is gone afterwards.
+since the backup is gone afterwards, and everyone has to sign in again.
 
 > **Caution:** If you only want single things back (e.g. lines deleted by
 > mistake), first check in the [audit log](./team-and-account.md) what exactly

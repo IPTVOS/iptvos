@@ -135,7 +135,7 @@ für dich und übergibt die Load Balancer ([Main umziehen](./main-umziehen.md)).
 Auf einem Server, auf dem das Panel schon läuft, holt `sudo iptvos restore
 DATEI` ein Backup zurück. Weil es die aktuelle Datenbank ersetzt, lehnt es eine
 Datenbank mit Panel-Daten ab, wenn du nicht `--force` hinzufügst: Alles, was
-seit dem Backup geändert wurde, ist danach weg.
+seit dem Backup geändert wurde, ist danach weg, und alle melden sich neu an.
 
 > **Achtung:** Willst du nur Einzelnes zurück (z. B. versehentlich gelöschte
 > Lines), prüfe zuerst im [Audit-Log](./team-und-konto.md), was genau geändert

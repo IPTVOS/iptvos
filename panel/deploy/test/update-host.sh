@@ -12,6 +12,8 @@
 #   - `current` names a whole release at every moment
 #   - a job from the panel stops at the first failed step
 #   - one update at a time; the folders of killed runs go
+#   - a restore waits for no update and an update for no restore: one at a time;
+#     nothing of the panel before stays in the cache
 #   - the dump before an update leaves the database room on its disk
 #
 # Prints "done" as its last line when every case passed.
@@ -92,6 +94,7 @@ cat > /usr/lib/postgresql/16/bin/psql <<EOF
 #!/bin/bash
 case "\$*" in
   *pg_database_size*) cat $T/db-mb 2>/dev/null ;;
+  *pg_tables*) echo 80 ;;
   *pg_stat_activity*)
     n=\$(cat $T/migrating 2>/dev/null || echo 0)
     if [ "\$n" -gt 0 ]; then echo 1; echo \$((n - 1)) > $T/migrating; [ "\$n" -gt 1 ] || rm -f $T/bad-2.1.1; else echo 0; fi ;;
@@ -109,8 +112,8 @@ export PATH=/stub:$PATH IPTVOS_HEALTH_TRIES=2 IPTVOS_ENGINE_WAIT=1
 tree() { # tree VERSION DIR: a release's files (the host command names its version, so each differs)
   mkdir -p "$2/bin"
   echo "$1" > "$2/VERSION"; echo "$arch" > "$2/ARCH"
-  # the panel answers unless /tmp/t/bad-VERSION exists
-  printf '#!/bin/sh\n[ "$1" != healthcheck ] || [ ! -f %s/bad-%s ]\n' $T "$1" > "$2/bin/iptv-core"
+  # the panel answers unless /tmp/t/bad-VERSION exists; a backup holds no settings
+  printf '#!/bin/sh\n[ "$1" != backup-restore ] || { while [ $# -gt 0 ]; do [ "$1" = -env-out ] && : > "$2"; shift; done; exit 0; }\n[ "$1" != healthcheck ] || [ ! -f %s/bad-%s ]\n' $T "$1" > "$2/bin/iptv-core"
   printf '#!/bin/sh\n# %s\n[ "$1" != storage-setup ] || echo same\n' "$1" > "$2/bin/iptv-agent"
   { cat /d/panel/iptvos; [ "${SAME_HOST:-0}" = 1 ] || echo "# $1"; } > "$2/iptvos"
   chmod 755 "$2"/bin/* "$2/iptvos"
@@ -275,7 +278,18 @@ exec 7> "$APP/update.lock"; flock 7
 run iptvos update
 exec 7>&-
 [ "$rc" = 1 ] && [ "$(version)" = 2.1.0 ] || bad "two updates at once: exit $rc, $(version)"
-has "$out" "another update runs" "two updates at once"
+has "$out" "another update, restore or installation runs" "two updates at once"
+exec 7> "$APP/update.lock"; flock 7; echo backup > $T/backup; : > $T/systemctl.log
+run env IPTVOS_BACKUP_PASSPHRASE=made-up iptvos restore $T/backup --force
+exec 7>&-
+[ "$rc" = 1 ] && ! grep -q '^stop' $T/systemctl.log || bad "a restore during an update: exit $rc: $out"
+has "$out" "another update, restore or installation runs" "a restore during an update"
+install -d -o redis "$DATA/redis/appendonlydir"; echo session > "$DATA/redis/dump.rdb"; echo x > "$DATA/redis/appendonlydir/a.aof"; chown -R redis "$DATA/redis"
+run env IPTVOS_BACKUP_PASSPHRASE=made-up iptvos restore $T/backup --force
+[ "$rc" = 0 ] || bad "restore --force: exit $rc: $out"
+[ -z "$(ls -A "$DATA/redis")" ] || bad "restore --force: the cache of the panel before stays: $(ls -A "$DATA/redis")"
+[ "$(grep -E '^(stop|start|restart) iptvos-(core|cache)$' $T/systemctl.log | tr '\n' ',')" = "stop iptvos-core,stop iptvos-cache,start iptvos-cache,start iptvos-core," ] ||
+  bad "restore --force: the services: $(tr '\n' ',' < $T/systemctl.log)"
 run iptvos update
 [ "$rc" = 0 ] && [ "$(version)" = 2.1.1 ] || bad "the update after the other ended: exit $rc: $out"
 [ ! -e "$APP/.update.dead01" ] || bad "the folder of a killed update stays"
