@@ -443,6 +443,9 @@ func (s *Store) Import(ctx context.Context, entries []ImportEntry, opt ImportOpt
 			return nil, mapErr(err)
 		}
 		res.Updated = int(tag.RowsAffected())
+		if err := dropMainBackups(ctx, tx, upIDs); err != nil {
+			return nil, err
+		}
 		// the import's delivery for the refreshed channels too (#523), as far as it says so
 		for _, u := range opt.Updates {
 			if u.Delivery == nil || !ValidSourceURL(u.URL) {

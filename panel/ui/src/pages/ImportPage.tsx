@@ -340,7 +340,7 @@ export function ImportPage() {
       )}
 
       {groups && (
-        <div className="fixed right-0 bottom-0 left-[var(--sb-w,0px)] z-20 border-t border-border bg-surface/95 backdrop-blur">
+        <div className="fixed right-0 bottom-[var(--bb-h,0px)] left-[var(--sb-w,0px)] z-20 border-t border-border bg-surface/95 backdrop-blur">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-6 py-3 text-[13px]">
             <span>{t('admin.import_summary_v3', {
               groups: included.length, add: sum.add.toLocaleString(), update: sum.update.toLocaleString(), skip: sum.skip.toLocaleString(), cats: newCats, bouquets: bouquetCount,

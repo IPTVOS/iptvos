@@ -121,6 +121,22 @@ func TestImportSourceHeaders(t *testing.T) {
 		t.Fatalf("backup list: %+v %v", l, err)
 	}
 
+	// a backup that becomes the main source leaves the backups, by an import
+	// and by an edit; the others keep their order
+	if _, err := s.Import(ctx, nil, ImportOptions{Updates: []ImportUpdate{{ID: one.ID, URL: b(1).URL}}}); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := s.StreamSources(ctx, one.ID); err != nil || len(l) != 9 || l[0].URL != b(2).URL || l[1].URL != b(3).URL {
+		t.Fatalf("backups after the import made one the main source: %+v %v", l, err)
+	}
+	main := b(3).URL
+	if _, err := s.UpdateStream(ctx, one.ID, StreamPatch{SourceURL: &main}); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := s.StreamSources(ctx, one.ID); err != nil || len(l) != 8 || l[0].URL != b(2).URL || l[1].URL != b(4).URL {
+		t.Fatalf("backups after the edit made one the main source: %+v %v", l, err)
+	}
+
 	// the channel editor clears them
 	empty := ""
 	if _, err := s.UpdateStream(ctx, one.ID, StreamPatch{SourceUserAgent: &empty, SourceReferer: &empty}); err != nil {

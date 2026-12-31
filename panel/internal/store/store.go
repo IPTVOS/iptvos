@@ -1068,9 +1068,12 @@ func (s *Store) UpdateStream(ctx context.Context, id int64, p StreamPatch) (*Str
 		return nil, err
 	}
 	if p.Backups != nil {
-		if err := setSources(ctx, tx, id, *p.Backups); err != nil {
-			return nil, err
-		}
+		err = setSources(ctx, tx, id, *p.Backups)
+	} else if p.SourceURL != nil {
+		err = dropMainBackups(ctx, tx, []int64{id})
+	}
+	if err != nil {
+		return nil, err
 	}
 	st, err := scanStream(tx.QueryRow(ctx, streamSelect+` WHERE s.id = $1`, id))
 	if err != nil {

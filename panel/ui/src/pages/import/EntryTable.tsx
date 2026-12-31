@@ -81,7 +81,7 @@ export function EntryTable({ group, plan, live, onPlan, groupCategory, categorie
             onChange={(ev) => setAction(e, ev.target.checked ? 'add' : 'skip')} />;
         }
         return (
-          <Select value={a} onChange={(ev) => setAction(e, ev.target.value as ImportAction)} className="w-40!" aria-label={t('admin.import_duplicates')}>
+          <Select value={a} onChange={(ev) => setAction(e, ev.target.value as ImportAction)} className="w-52!" aria-label={t('admin.import_duplicates')}>
             <option value="skip">{actionLabel.skip}</option>
             <option value="update">{actionLabel.update}</option>
             {canBackUp(e, live) && <option value="backup">{actionLabel.backup}</option>}

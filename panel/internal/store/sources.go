@@ -80,6 +80,13 @@ func (s *Store) SetStreamSources(ctx context.Context, streamID int64, list []Str
 	return s.StreamSources(ctx, streamID)
 }
 
+// dropMainBackups takes a new main source out of its stream's backups: a
+// failover to the same address would not help.
+func dropMainBackups(ctx context.Context, tx pgx.Tx, ids []int64) error {
+	_, err := tx.Exec(ctx, `DELETE FROM stream_sources b USING streams s WHERE s.id = ANY($1) AND b.stream_id = s.id AND b.source_url = s.source_url`, ids)
+	return err
+}
+
 // setSources replaces the backup sources of a stream (order = list order).
 func setSources(ctx context.Context, tx pgx.Tx, streamID int64, list []StreamSource) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM stream_sources WHERE stream_id = $1`, streamID); err != nil {
