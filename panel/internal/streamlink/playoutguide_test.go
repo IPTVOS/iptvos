@@ -2,8 +2,11 @@ package streamlink
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,7 +64,7 @@ func TestPlayoutGuideIsTheServersList(t *testing.T) {
 	file(both, b, "both-b", "h264", 61.5) // newer, but not on the source server
 	file(elsewhere, b, "else", "h264", 1000)
 	file(codec, a, "codec", "hevc", 1000)
-	file(last, a, "last", "", 30.75) // its server has not reported what is in it
+	file(last, a, "last", "h264", 30.75)
 	// the way the library stores it: whole minutes
 	if _, err := r.st.Pool().Exec(ctx, `INSERT INTO vod_files (rel_path, size, mtime, item_id, container, source_url, duration_ms)
 		SELECT '', 0, 0, item_id, 'mp4', 'engine://' || id, 90 * 60000 FROM engine_vod_files WHERE source_ref LIKE $1`, "pg-"+tag+"%"); err != nil {
@@ -157,4 +160,221 @@ func TestPlayoutGuideIsTheServersList(t *testing.T) {
 	if w := []string{"", "", "other_server", "no_file", "codec", ""}; fmt.Sprintf("%q", skips) != fmt.Sprintf("%q", w) {
 		t.Errorf("before saving: %q, want %q", skips, w)
 	}
+}
+
+// TestPlayoutCodecsApplyOnce: what is in the files is reported one by one
+// after they are ready. A running channel's list does not change with each
+// report, only once, when all its files are known; the check before saving
+// says what is known by then.
+func TestPlayoutCodecsApplyOnce(t *testing.T) {
+	r := newRig(t)
+	pc := newPlayoutRig(r, "po", 1)
+	srv := pc.servers[0]
+	for _, n := range []string{"a", "b", "c", "d"} {
+		pc.file(n, srv, "")
+	}
+	pc.save("a", "b", "c", "d")
+	all := fmt.Sprint(pc.vods("a", "b", "c", "d"))
+	if got := pc.sent(srv); got != all {
+		t.Fatalf("at first: %s, want %s", got, all)
+	}
+	for _, x := range [][2]string{{"a", "h264"}, {"b", "hevc"}, {"c", "h264"}} {
+		pc.media(x[0], x[1])
+		if got := pc.sent(srv); got != all {
+			t.Fatalf("after the report about %s: %s, want %s", x[0], got, all)
+		}
+	}
+	draft, err := r.st.CheckPlayout(r.ctx, pc.items("a", "b"), pc.servers, 0)
+	if err != nil || draft[1].Skip != "codec" {
+		t.Fatalf("the check: %+v, %v", draft, err)
+	}
+	pc.media("d", "hevc")
+	if got, want := pc.sent(srv), fmt.Sprint(pc.vods("a", "c")); got != want {
+		t.Fatalf("all known: %s, want %s", got, want)
+	}
+}
+
+// TestPlayoutFailsOver: each server of a custom channel is sent the titles it
+// has. When the one with the most of them goes away, the next one with files
+// plays its own (not a server before it in the list that has none), the guide
+// says what it plays, and the list of a server that runs the channel does not
+// change; when the first is back, it plays again.
+func TestPlayoutFailsOver(t *testing.T) {
+	r := newRig(t)
+	pc := newPlayoutRig(r, "pf", 0)
+	l1, l2, l3 := r.addServer("one"), r.addServer("two"), r.addServer("three")
+	waitUntil(t, "three servers connected", 10*time.Second, func() bool {
+		s := r.servers()
+		return s[l1.id].Connected && s[l2.id].Connected && s[l3.id].Connected
+	})
+	pc.servers = []int{int(l1.id), int(l2.id), int(l3.id)} // two has no file
+	pc.file("a", int(l1.id), "h264")
+	pc.file("b", int(l1.id), "h264")
+	pc.file("c", int(l3.id), "h264")
+	pc.file("d", int(l1.id), "h264")
+	pc.file("e", int(l3.id), "h264")
+	pc.save("a", "b", "c", "d", "e")
+	r.e.Replan(r.ctx)
+	first, third := fmt.Sprint(pc.vods("a", "b", "d")), fmt.Sprint(pc.vods("c", "e"))
+	state := func(when string, source *testLB, titles string, lists map[*testLB]string) {
+		t.Helper()
+		waitUntil(t, when, 15*time.Second, func() bool {
+			for l, want := range lists {
+				if want != pc.gets(l) || (routeOf(l, pc.ch) == "seed") != (l == source) {
+					return false
+				}
+			}
+			return true
+		})
+		waitUntil(t, when+": the guide", 5*time.Second, func() bool { return pc.guide(3) == titles })
+	}
+	state("one plays", l1, "a b d", map[*testLB]string{l1: first, l2: first, l3: third})
+	l1.kill()
+	state("one is away", l3, "c e c", map[*testLB]string{l2: first, l3: third})
+	l1.restart()
+	state("one is back", l1, "a b d", map[*testLB]string{l1: first, l2: first, l3: third})
+}
+
+// playoutRig is a custom channel of movies in the files of its servers.
+type playoutRig struct {
+	r       *rig
+	tag     string
+	lib     int
+	ch      int64
+	slug    string
+	servers []int
+	ids     map[string]int64
+}
+
+func newPlayoutRig(r *rig, name string, servers int) *playoutRig {
+	r.t.Helper()
+	p := &playoutRig{r: r, tag: name + strconv.FormatInt(time.Now().UnixNano()%1e9, 10), ids: map[string]int64{}}
+	p.slug = "247-" + p.tag
+	p.scan(&p.lib, `INSERT INTO vod_libraries (name, kind, source) VALUES ($1, 'movie', 'remote') RETURNING id`, p.tag)
+	st, err := r.st.CreateStream(r.ctx, store.NewStream{Name: p.slug, Slug: p.slug, SourceURL: playout.SourcePrefix, StreamType: "live", EPGChannelID: playout.EPGPrefix + p.slug})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	p.ch = st.ID
+	r.t.Cleanup(func() {
+		for sql, arg := range map[string]any{`DELETE FROM streams WHERE id = $1`: p.ch, `DELETE FROM engine_vod_files WHERE source_ref LIKE $1`: p.tag + "%",
+			`DELETE FROM vod_libraries WHERE id = $1`: p.lib} {
+			_, _ = r.st.Pool().Exec(context.Background(), sql, arg)
+		}
+	})
+	for i := range servers {
+		var id int
+		p.scan(&id, `INSERT INTO engine_servers (name, play_url, relay_addr, capacity, status) VALUES ($1, 'https://play.example', '', 0, 'active') RETURNING id`, fmt.Sprint(p.tag, i))
+		p.servers = append(p.servers, id)
+		r.t.Cleanup(func() { _, _ = r.st.Pool().Exec(context.Background(), `DELETE FROM engine_servers WHERE id = $1`, id) })
+	}
+	return p
+}
+
+func (p *playoutRig) scan(dst any, sql string, args ...any) {
+	p.r.t.Helper()
+	if err := p.r.st.Pool().QueryRow(p.r.ctx, sql, args...).Scan(dst); err != nil {
+		p.r.t.Fatal(err)
+	}
+}
+
+// file makes a movie of an hour with a ready file; codec "" = not reported.
+func (p *playoutRig) file(name string, home int, codec string) {
+	p.r.t.Helper()
+	var id, f int64
+	p.scan(&id, `INSERT INTO vod_items (library_id, kind, folder, title) VALUES ($1, 'movie', $2, $2) RETURNING id`, p.lib, name)
+	p.ids[name] = id
+	p.scan(&f, `INSERT INTO engine_vod_files (kind, source, source_ref, file_id, state, duration, item_id, ready_at, home_lb)
+		VALUES ('movie', 'path', $1, $1, 'ready', 3600, $2, now(), $3) RETURNING id`, p.tag+name, id, home)
+	if codec != "" {
+		p.media(name, codec)
+	}
+}
+
+func (p *playoutRig) media(name, codec string) {
+	p.r.t.Helper()
+	if _, err := p.r.st.Pool().Exec(p.r.ctx, `UPDATE engine_vod_files SET media = jsonb_build_object('video', jsonb_build_object('codec', $2::text)) WHERE item_id = $1`, p.ids[name], codec); err != nil {
+		p.r.t.Fatal(err)
+	}
+}
+
+func (p *playoutRig) items(names ...string) (out []store.PlayoutItem) {
+	for _, n := range names {
+		out = append(out, store.PlayoutItem{ItemID: p.ids[n]})
+	}
+	return out
+}
+
+func (p *playoutRig) save(names ...string) {
+	p.r.t.Helper()
+	if ok, err := p.r.st.SetChannelStreamServers(p.r.ctx, p.ch, p.servers); err != nil || !ok {
+		p.r.t.Fatal(ok, err)
+	}
+	if err := p.r.st.SavePlayout(p.r.ctx, p.ch, p.items(names...), true); err != nil {
+		p.r.t.Fatal(err)
+	}
+}
+
+func (p *playoutRig) vods(names ...string) (out []string) {
+	for _, n := range names {
+		out = append(out, p.tag+n)
+	}
+	return out
+}
+
+// sent is the list a server would get now.
+func (p *playoutRig) sent(server int) string {
+	p.r.t.Helper()
+	if err := p.r.e.Build(p.r.ctx); err != nil {
+		p.r.t.Fatal(err)
+	}
+	p.r.e.mu.Lock()
+	defer p.r.e.mu.Unlock()
+	return files(p.r.e.chanInfo[chanID(p.ch)].Playout.list(uint32(server)))
+}
+
+// gets is the list a connected server was sent last ("?": another one than
+// the engine has for it).
+func (p *playoutRig) gets(l *testLB) string {
+	e := p.r.e
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	pl := e.chanInfo[chanID(p.ch)].Playout.list(l.id)
+	for _, c := range e.chans {
+		if c.ID != chanID(p.ch) || e.live[l.id] == nil {
+			continue
+		}
+		c.Sources = []uplink.Source{{URL: playoutPrefix, Playout: pl}}
+		if b, _ := json.Marshal([]uplink.Channel{c}); sha256.Sum256(b) == e.live[l.id].chanHash {
+			return files(pl)
+		}
+	}
+	return "?"
+}
+
+func files(pl *uplink.Playout) string {
+	if pl == nil {
+		return "none"
+	}
+	out := []string{}
+	for _, f := range pl.Files {
+		out = append(out, f.VOD)
+	}
+	return fmt.Sprint(out)
+}
+
+// guide is the titles of the channel's first n hours.
+func (p *playoutRig) guide(n int) string {
+	p.r.t.Helper()
+	var epoch time.Time
+	p.scan(&epoch, `SELECT epoch FROM playout_channels WHERE stream_id = $1`, p.ch)
+	list, err := playout.New(p.r.st, nil, nil).Programmes(p.r.ctx, []string{playout.EPGPrefix + p.slug}, epoch, epoch.Add(time.Duration(n)*time.Hour), n)
+	if err != nil {
+		p.r.t.Fatal(err)
+	}
+	out := []string{}
+	for _, x := range list {
+		out = append(out, x.Title)
+	}
+	return strings.Join(out, " ")
 }

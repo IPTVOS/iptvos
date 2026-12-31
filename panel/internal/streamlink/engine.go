@@ -208,6 +208,7 @@ type Engine struct {
 
 	routeMu sync.Mutex           // one plan at a time; holds plans
 	plans   map[string]*chanPlan // per channel ("c<id>")
+	playing map[int64]uint32     // per custom channel: the server noted as the one that plays its files
 
 	mu          sync.Mutex
 	servers     map[uint32]Server
@@ -914,7 +915,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	playouts, homes, err := e.d.playoutLists(ctx)
+	playouts, err := e.d.playoutLists(ctx)
 	if err != nil {
 		return err
 	}
@@ -976,13 +977,13 @@ func (e *Engine) Build(ctx context.Context) error {
 	list := make([]uplink.Channel, 0, len(chans))
 	info := make(map[string]liveChannel, len(chans))
 	for _, c := range chans {
-		c.Home = homes[c.ID]
+		c.Playout = playouts[c.ID]
 		info[chanID(c.ID)] = c
 		live[c.ID] = true
 		adult[c.ID] = c.Adult
 		ch := uplink.Channel{ID: "c" + strconv.FormatInt(c.ID, 10), Num: uint64(c.ID)}
 		if isPlayout(c.Source) { // a 24/7 channel: its files (sources.go); no backups
-			if pl := playouts[c.ID]; pl != nil {
+			if pl := c.Playout.list(0); pl != nil { // route gives each server its own
 				ch.Sources = []uplink.Source{{URL: playoutPrefix, Playout: pl}}
 			}
 		}

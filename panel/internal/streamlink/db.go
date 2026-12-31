@@ -385,7 +385,7 @@ type liveChannel struct {
 	MaxConn   int  // its provider's connection limit (0: unknown or none)
 	Name      string
 	Rec       recSettings          // catch-up days and Minute Delay (recording.go)
-	Home      uint32               // a 24/7 channel: the server its files are on (sources.go)
+	Playout   playoutLists         // a custom channel: what each server plays (sources.go)
 	Opts      store.ChannelOptions // its settings of plan §8 (#102)
 	Provider  int64                // the main source's provider (0: none)
 	BackupPrv []int64              // the backups' providers, in their order (0: none)

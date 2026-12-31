@@ -8,6 +8,7 @@ package streamlink
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
@@ -67,28 +68,73 @@ func forProtocol(c uplink.Channel, proto int) (uplink.Channel, bool) {
 	return c, true
 }
 
-// playoutLists returns the custom channels' playout lists as
-// store.PlayoutPlans makes them (the guide is made of the same), and the
-// server each plays on: the channel's seed goes there. A channel without a
-// title that plays has no list.
-func (d db) playoutLists(ctx context.Context) (map[int64]*uplink.Playout, map[int64]uint32, error) {
+// playoutLists is what each server of a custom channel plays: the titles it
+// has, as store.PlayoutPlans makes the guide too.
+type playoutLists struct {
+	home   uint32                     // the server that should play them
+	on     map[uint32]*uplink.Playout // every server with a title
+	titles map[uint32]int
+}
+
+// list is what a server is sent: its own list, or the home's when it has no
+// title (it relays the channel).
+func (l playoutLists) list(server uint32) *uplink.Playout {
+	if p := l.on[server]; p != nil {
+		return p
+	}
+	return l.on[l.home]
+}
+
+// source is the server that reads the files now: the operator's choice, else
+// the home; while that one is not there, the one with the most titles of
+// those that are (in the channel's order). 0: the plan decides.
+func (l playoutLists) source(chosen uint32, order []uint32, up func(uint32) bool) uint32 {
+	want := chosen
+	if l.titles[want] == 0 {
+		want = l.home
+	}
+	if want != 0 && slices.Contains(order, want) && up(want) {
+		return want
+	}
+	best := uint32(0)
+	for _, id := range order {
+		if up(id) && l.titles[id] > l.titles[best] {
+			best = id
+		}
+	}
+	if best == 0 && slices.Contains(order, want) {
+		return want
+	}
+	return best
+}
+
+// playoutLists returns the custom channels' playout lists. A channel without
+// a title that plays has none.
+func (d db) playoutLists(ctx context.Context) (map[int64]playoutLists, error) {
 	plans, err := store.PlayoutPlans(ctx, d.pool, 0)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	out, homes := map[int64]*uplink.Playout{}, map[int64]uint32{}
+	out := map[int64]playoutLists{}
 	for id, plan := range plans {
-		p := &uplink.Playout{Epoch: plan.Epoch}
-		for _, pos := range plan.Order {
-			if f := plan.Files[pos]; f.Reason == "" && len(p.Files) < source.MaxPlayoutFiles {
-				p.Files = append(p.Files, uplink.PlayoutFile{VOD: f.FileID, DurationMS: f.DurationMS})
+		l := playoutLists{home: uint32(plan.Home), on: map[uint32]*uplink.Playout{}, titles: map[uint32]int{}}
+		for server, n := range plan.Titles {
+			on := plan.On(server)
+			p := &uplink.Playout{Epoch: plan.Epoch}
+			for _, pos := range on.Order {
+				if f := on.Files[pos]; f.Reason == "" && len(p.Files) < source.MaxPlayoutFiles {
+					p.Files = append(p.Files, uplink.PlayoutFile{VOD: f.FileID, DurationMS: f.DurationMS})
+				}
+			}
+			if len(p.Files) > 0 {
+				l.on[uint32(server)], l.titles[uint32(server)] = p, n
 			}
 		}
-		if len(p.Files) > 0 {
-			out[id], homes[id] = p, uint32(plan.Source)
+		if len(l.on) > 0 {
+			out[id] = l
 		}
 	}
-	return out, homes, nil
+	return out, nil
 }
 
 func isPlayout(src string) bool { return strings.HasPrefix(src, playoutPrefix) }
