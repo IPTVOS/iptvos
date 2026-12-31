@@ -82,14 +82,6 @@ func Register(mux *http.ServeMux) {
 		}
 		serveAsset(w, r, a, "public, max-age=31536000, immutable")
 	})
-	mux.HandleFunc("GET /static/fonts/{file}", func(w http.ResponseWriter, r *http.Request) {
-		a, ok := assets["fonts/"+r.PathValue("file")]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		serveAsset(w, r, a, "public, max-age=86400")
-	})
 	mux.HandleFunc("GET /static/{file}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("file")
 		a, ok := assets[name]
