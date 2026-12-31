@@ -41,6 +41,7 @@ func dashFixture(now time.Time) dashInput {
 			{key: "c4", id: 4, name: "Four", servable: true},
 			{key: "c5", id: 5, name: "Five", servable: true},
 			{key: "c6", id: 6, name: "Six", servable: false},
+			{key: "c7", id: 7, name: "Seven", servable: true, always: true},
 		},
 	}
 }
@@ -56,8 +57,9 @@ func TestChannelStates(t *testing.T) {
 		2: {uplink.ChannelStarting, ""},                   // starting on one server beats down on another
 		3: {uplink.ChannelDown, uplink.ReasonBreakerOpen}, // down everywhere, breakers open
 		4: {uplink.ChannelDown, uplink.ReasonBreakerOpen},
-		5: {ChannelIdle, ""},                    // nobody watches
-		6: {uplink.ChannelDown, ReasonNoServer}, // no server can take it
+		5: {ChannelIdle, ""},                      // nobody watches
+		6: {uplink.ChannelDown, ReasonNoServer},   // no server can take it
+		7: {uplink.ChannelDown, ReasonNotRunning}, // it has catch-up and runs nowhere
 	}
 	for id, w := range want {
 		if c := got[id]; c.State != w[0] || c.Reason != w[1] {
@@ -81,8 +83,19 @@ func TestChannelStates(t *testing.T) {
 	in = dashFixture(now)
 	in.channels[4].old = true
 	for _, c := range channelStates(in) {
-		if c.ID == 5 && c.State != "" {
+		if c.ID == 5 && c.State != ChannelUnknown {
 			t.Errorf("carried by an old agent: %q", c.State)
+		}
+	}
+
+	// the panel just started: a server without a report yet is no outage, for
+	// a channel with catch-up neither
+	in = dashFixture(now)
+	in.starting, in.channels[6].servable = true, false
+	for _, c := range channelStates(in) {
+		want := map[int64]string{1: uplink.ChannelRunning, 5: ChannelIdle, 6: ChannelUnknown, 7: ChannelUnknown}[c.ID]
+		if want != "" && c.State != want {
+			t.Errorf("just started, channel %d: %q, want %q", c.ID, c.State, want)
 		}
 	}
 
@@ -90,7 +103,7 @@ func TestChannelStates(t *testing.T) {
 	in = dashFixture(now)
 	in.servers = in.servers[2:3]
 	for _, c := range channelStates(in) {
-		if c.ID == 5 && c.State != "" {
+		if (c.ID == 5 || c.ID == 7) && c.State != ChannelUnknown {
 			t.Errorf("only old agents: %q", c.State)
 		}
 	}
@@ -105,7 +118,7 @@ func TestBuildDashboard(t *testing.T) {
 	if d.Viewers != 8 || d.InBps != 12_000_000 || d.OutBps != 50_000_000 || !d.RatesKnown {
 		t.Fatalf("viewers %d in %d out %d", d.Viewers, d.InBps, d.OutBps)
 	}
-	if c := d.Channels; c.Running != 1 || c.Starting != 1 || c.Down != 3 || c.Idle != 1 {
+	if c := d.Channels; c.Running != 1 || c.Starting != 1 || c.Down != 4 || c.Idle != 1 {
 		t.Fatalf("channels %+v", c)
 	}
 	if d.CertDaysLeft == nil || *d.CertDaysLeft != 24 && *d.CertDaysLeft != 25 {
@@ -122,6 +135,7 @@ func TestBuildDashboard(t *testing.T) {
 		"admin.dash_p_server_away":       "/servers/4",
 		"admin.dash_p_down_breaker_open": "/channels?state=down",
 		"admin.dash_p_down_no_server":    "/channels?state=down",
+		"admin.dash_p_down_not_running":  "/channels?state=down",
 		"admin.dash_p_disk_warn":         "/servers/3",
 		"admin.dash_p_cert_days":         "/settings#streaming",
 		"admin.dash_p_agents_behind":     "/servers",

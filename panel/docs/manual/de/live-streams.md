@@ -85,6 +85,7 @@ der Mauszeiger darüber fährt:
 | „Die Quelle funktioniert nicht“ | Die Quelle antwortet nicht oder liefert nichts. |
 | „Alle Quellen sind ausgefallen; der nächste Versuch folgt in Kürze“ | Jede Quelle ist mehrmals gescheitert und wird eine Weile geschont (30 Minuten, danach 60). Schaut jemand, versucht der Server alle 30 Sekunden die Quelle, die am ehesten wieder frei ist. |
 | „Sein Provider ist deaktiviert“ | Jede Quelle des Kanals gehört zu einem Provider, den du deaktiviert hast. |
+| „Er hat Catch-up und läuft nicht“ | Ein Kanal mit Catch-up läuft ständig, gerade führt ihn aber kein Server aus. |
 | „Kein Server kann ihn abspielen“ | Kein Server des Kanals kann Zuschauer annehmen (nicht verbunden, wird geleert oder Agent zu alt). |
 
 **Zuschauer** zählt dann die Zuschauer aller Stream-Server. Die Spalte

@@ -10,7 +10,7 @@ export type ChannelStatus = 'online' | 'starting' | 'down' | 'problem' | 'ready'
 
 /** What the panel knows about one channel. */
 export interface ChannelFacts {
-  engine?: EngineChannelView; // its state on the stream servers (undefined: idle)
+  engine?: EngineChannelView; // its state on the stream servers (undefined: idle; one with catch-up that does not run is down)
   known: boolean; // the servers' states are loaded
   live?: ChannelState;
   health?: HealthData;
@@ -30,16 +30,16 @@ export function healthOf(d: HealthData | undefined, id: number): HealthStatus {
 export const runsAlways = (s: Pick<Stream, 'archive_days' | 'engine_options'>) => s.archive_days > 0
   && s.engine_options?.allow_recording !== false && !s.engine_options?.direct_source && !s.engine_options?.direct_stream;
 
-export function channelStatus(s: Pick<Stream, 'id' | 'enabled' | 'stopped_at' | 'stream_type' | 'archive_days' | 'engine_options'>, x: ChannelFacts): ChannelStatus {
+export function channelStatus(s: Pick<Stream, 'id' | 'enabled' | 'stopped_at' | 'stream_type'>, x: ChannelFacts): ChannelStatus {
   if (!s.enabled) return 'disabled';
   if (s.stopped_at) return 'stopped';
-  if (x.engine?.state === 'running' || (!x.known && x.live?.online)) return 'online';
+  const known = x.known && x.engine?.state !== 'unknown';
+  if (x.engine?.state === 'running' || (!known && x.live?.online)) return 'online';
   // a VOD stream is a file: it plays per viewer, or it is ready
   if (s.stream_type === 'vod') return x.live?.online ? 'online' : 'ready';
   if (x.starting || x.engine?.state === 'starting') return 'starting';
   if (x.engine?.state === 'down') return 'down';
-  if (!x.known) return 'ready';
-  if (runsAlways(s)) return 'down';
+  if (!known) return 'ready';
   return ['failing', 'dead', 'unstable'].includes(healthOf(x.health, s.id)) ? 'problem' : 'ready';
 }
 

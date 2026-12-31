@@ -82,6 +82,7 @@ numbers above the list use the same status. **Down** comes with its reason; with
 | "The source does not work" | The source does not answer or delivers nothing. |
 | "Every source failed; the next try comes shortly" | Every source failed several times and is rested for a while (30 minutes, then 60). While someone watches, the server tries the source that is free again soonest every 30 seconds. |
 | "Its provider is disabled" | Every source of the channel belongs to a provider you disabled. |
+| "It has catch-up and does not run" | A channel with catch-up runs all the time, but no server runs it right now. |
 | "No server can play it" | None of the channel's servers can take viewers (not connected, draining or agent too old). |
 
 **Viewers** then counts the viewers of all stream servers. The column **Source

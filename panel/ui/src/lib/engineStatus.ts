@@ -1,8 +1,8 @@
 // The 2.0 engine's dashboard, channel states and process view (#73): the API's
 // shapes and the pure helpers the pages share (tested in scripts/engine.test.mjs).
 
-export type EngineChannelState = 'running' | 'starting' | 'down' | 'idle' | '';
-export type EngineReason = 'source_failed' | 'breaker_open' | 'no_server' | 'provider_disabled' | '';
+export type EngineChannelState = 'running' | 'starting' | 'down' | 'idle' | 'unknown';
+export type EngineReason = 'source_failed' | 'breaker_open' | 'no_server' | 'provider_disabled' | 'not_running' | '';
 
 export interface EngineProblem { level: 'critical' | 'warning'; key: string; args?: Record<string, string>; link: string }
 
@@ -38,7 +38,7 @@ export interface EngineChannelView { id: number; name: string; state: EngineChan
 export interface EngineStates { channels: Record<string, EngineChannelView> }
 
 export interface ProcChannel {
-  id: string; stream_id: number; name: string; state: Exclude<EngineChannelState, 'idle' | ''>; reason?: EngineReason;
+  id: string; stream_id: number; name: string; state: Exclude<EngineChannelState, 'idle' | 'unknown'>; reason?: EngineReason;
   viewers: number; source: number; sources: number; uptime_s: number; restarts_24h: number; in_bps: number; out_bps: number;
   worker_pid?: number; last_failure?: string;
 }
