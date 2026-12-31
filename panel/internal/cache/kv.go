@@ -88,15 +88,13 @@ func (c *Cache) Hit(ctx context.Context, key string, window time.Duration) (int6
 	return incr.Val(), nil
 }
 
-var unhitScript = redis.NewScript(`
-local n = tonumber(redis.call('GET', KEYS[1]) or '0')
-if n > 0 then redis.call('DECR', KEYS[1]) end
-return 0
-`)
-
-// Unhit takes one Hit back (nothing when its window is over).
-func (c *Cache) Unhit(ctx context.Context, key string) error {
-	return unhitScript.Run(ctx, c.rdb, []string{key}).Err()
+// Unhit takes one attempt of Hit back.
+func (c *Cache) Unhit(ctx context.Context, key string, window time.Duration) error {
+	pipe := c.rdb.TxPipeline()
+	pipe.Decr(ctx, key)
+	pipe.ExpireNX(ctx, key, window) // the window ended in between: this one ends too
+	_, err := pipe.Exec(ctx)
+	return err
 }
 
 // FlushAccessCache drops cached stream entitlements (after bouquet changes).

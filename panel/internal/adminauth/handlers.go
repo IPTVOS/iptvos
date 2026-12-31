@@ -262,7 +262,7 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 
 	a, err := s.st.AdminByLogin(ctx, in.Login)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		_ = s.c.Unhit(ctx, "rl:"+acct) // only failures count against the account
+		_ = s.c.Unhit(ctx, "rl:"+acct, 15*time.Minute) // only failures count against the account
 		s.internal(w, r, err)
 		return
 	}
@@ -721,7 +721,7 @@ func (s *Service) checkPassword(w http.ResponseWriter, r *http.Request, a *store
 		s.fail(w, r, http.StatusBadRequest, "error.wrong_password")
 		return false
 	}
-	_ = s.c.Unhit(r.Context(), "rl:"+key)
+	_ = s.c.Unhit(r.Context(), "rl:"+key, 15*time.Minute)
 	return true
 }
 
