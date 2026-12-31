@@ -9,6 +9,8 @@ More than fifty repairs, and three new things: a second place for your backups, 
 - **Notes on accounts are the team's.** Resellers keep their own note about the accounts below them, and it starts empty. The notes written so far stay with the team.
 - **Storefront sales of a reseller on an unlimited plan cost no credits**, as in the panel. When the plan is unpaid or full, the storefront does not sell.
 - **Unlimited plans:** extending an expired line now needs a free place in the plan, like a new line.
+- **More titles at the next import.** Movies and channels with names in Cyrillic, Arabic and other scripts that were skipped as duplicates by mistake now appear. Movies made from names such as "S01 EP02" move into their series when their group is imported as series; their watch positions and old player ids stay.
+- **Old movie links.** A title imported before 2.0.4 whose link the provider clearly gave to another movie is switched off instead of playing the wrong one. If it was right after all, choose **It is the same title** on its page.
 - **Update your stream servers** for the repairs of channels, recordings and data counters. Channels keep running until then.
 
 ### Added
