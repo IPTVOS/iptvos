@@ -609,3 +609,45 @@ func TestPlaylistFetchStoresNothingOnTheLine(t *testing.T) {
 		t.Errorf("playlist from another provider: %d", w.Code)
 	}
 }
+
+// countingEngine counts the viewer tokens it was asked for.
+type countingEngine struct {
+	catchupEngine
+	n int
+}
+
+func (e *countingEngine) PlayURL(ctx context.Context, line int64, maxConn int, ip string, ch int64, hls bool) (string, bool, error) {
+	e.n++
+	return e.catchupEngine.PlayURL(ctx, line, maxConn, ip, ch, hls)
+}
+
+func (e *countingEngine) TimeshiftURL(ctx context.Context, line int64, maxConn int, ip string, ch int64, start time.Time, minutes int, hls bool) (string, bool, error) {
+	e.n++
+	return e.catchupEngine.TimeshiftURL(ctx, line, maxConn, ip, ch, start, minutes, hls)
+}
+
+// A HEAD request asks what an address is: it takes no connection of the
+// line (a viewer token on its way counts as one).
+func TestHeadTakesNoConnection(t *testing.T) {
+	p := newPlayerPanel(t)
+	ch := p.channel("head", 3, true)
+	u, eng := p.line("line", "pw", ch), &countingEngine{}
+	p.h.SetStreamEngine(eng)
+	start := time.Now().Add(-2 * time.Hour).Unix()
+	for path, typ := range map[string]string{
+		fmt.Sprintf("/live/%s/pw/%d.ts", u.Username, ch):                   "video/mp2t",
+		fmt.Sprintf("/live/%s/pw/%d.m3u8", u.Username, ch):                 "application/vnd.apple.mpegurl",
+		fmt.Sprintf("/timeshift/%s/pw/30/%d/%d.ts", u.Username, start, ch): "video/mp2t",
+	} {
+		eng.n = 0
+		if w := p.do("HEAD", path, nil); w.Code != http.StatusOK || w.Header().Get("Content-Type") != typ || eng.n != 0 {
+			t.Errorf("HEAD %s: %d %q, %d tokens", path, w.Code, w.Header().Get("Content-Type"), eng.n)
+		}
+		if w := p.do("GET", path, nil); w.Code != http.StatusFound || eng.n != 1 {
+			t.Errorf("GET %s: %d, %d tokens", path, w.Code, eng.n)
+		}
+	}
+	if w := p.do("HEAD", fmt.Sprintf("/live/%s/pw/999999.ts", u.Username), nil); w.Code != http.StatusNotFound {
+		t.Errorf("HEAD of a channel the line does not have: %d", w.Code)
+	}
+}
