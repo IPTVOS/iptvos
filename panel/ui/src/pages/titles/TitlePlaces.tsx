@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { fixed } from '../../lib/format';
 import { Play } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
@@ -25,7 +26,7 @@ const codecName: Record<string, string> = { h264: 'H.264', hevc: 'HEVC', av1: 'A
 export function streamLine(s?: TitleStream | null): { video: string; audio: string; langs: string; subs: string } {
   if (!s) return { video: '', audio: '', langs: '', subs: '' };
   const v = [codecName[s.codec?.toLowerCase()] ?? s.codec?.toUpperCase(), s.hdr ? 'HDR' : '', s.container?.toUpperCase(),
-    s.bitrate > 0 ? `${(s.bitrate / 1000).toFixed(1)} Mbit/s` : '',
+    s.bitrate > 0 ? `${fixed(s.bitrate / 1000, 1)} Mbit/s` : '',
     s.duration_ms > 0 ? `${Math.floor(s.duration_ms / 3_600_000)}:${String(Math.floor(s.duration_ms / 60_000) % 60).padStart(2, '0')} h` : ''].filter(Boolean);
   return { video: v.join(' · '), audio: s.audio.map((a) => a.toUpperCase()).join(', '),
     langs: (s.languages ?? []).map((l) => l.toUpperCase()).join(' · '), subs: (s.subs ?? []).map((l) => l.toUpperCase()).join(' · ') };

@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { fixed } from '../../lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { FlaskConical, Receipt } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
@@ -30,7 +31,7 @@ function reading(a: ABResult | undefined, b: ABResult | undefined): { key: strin
   const p = (a.clicks + b.clicks) / (a.views + b.views);
   const se = Math.sqrt(p * (1 - p) * (1 / a.views + 1 / b.views));
   const z = se > 0 ? Math.abs(pa - pb) / se : 0;
-  const vars = { a: (pa * 100).toFixed(1), b: (pb * 100).toFixed(1) };
+  const vars = { a: fixed(pa * 100, 1), b: fixed(pb * 100, 1) };
   if (pa === pb || z < 1) return { key: 'admin.sf_ab_same', vars, tone: 'neutral' };
   const win = pb > pa ? 'b' : 'a';
   return z >= 1.96 ? { key: `admin.sf_ab_clear_${win}`, vars, tone: 'success' } : { key: `admin.sf_ab_lean_${win}`, vars, tone: 'warning' };
@@ -101,7 +102,7 @@ export default function StatsTab({ ed }: { ed: EditorApi }) {
                           <tr key={r.variant} className="border-t border-border">
                             <td className="px-5 py-1.5"><Badge tone={r.variant === 'a' ? 'neutral' : 'info'}>{r.variant.toUpperCase()}</Badge></td>
                             <td className="tabular px-3 py-1.5 text-right">{r.views.toLocaleString(lang)}</td><td className="tabular px-3 py-1.5 text-right">{r.clicks.toLocaleString(lang)}</td>
-                            <td className="tabular px-3 py-1.5 text-right">{pct(r.clicks, r.views).toFixed(1)} %</td><td className="tabular px-5 py-1.5 text-right">{r.orders.toLocaleString(lang)}</td>
+                            <td className="tabular px-3 py-1.5 text-right">{fixed(pct(r.clicks, r.views), 1)} %</td><td className="tabular px-5 py-1.5 text-right">{r.orders.toLocaleString(lang)}</td>
                           </tr>
                         ))}
                       </tbody>

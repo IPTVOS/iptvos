@@ -13,7 +13,7 @@ import { LineFingerprint } from './Fingerprint';
 import { BulkActions } from './BulkActions';
 import { useAuth } from '../lib/auth';
 import { useBackToList } from '../lib/backToList';
-import { contains, useSelection } from '../lib/listState';
+import { contains, useListParams, useSelection } from '../lib/listState';
 import {
   useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, useLine, useLineQuote, usePackages, useSaveUser, useUsers, type UserInput, useLineIPs, useLineDevices, useSetLineDevices, useRotatePortalToken
 } from '../lib/queries';
@@ -30,6 +30,8 @@ import { bouquetHint } from '../lib/bouquets';
 
 type Filter = 'all' | 'due' | 'active' | 'expired' | 'disabled';
 type KindFilter = 'all' | 'line' | 'mag';
+const FILTERS = ['all', 'due', 'active', 'expired', 'disabled'] as const;
+const LIST_KEYS = ['type', 'owner'] as const;
 
 function lineState(u: User): { key: Filter; tone: Tone; label: string } {
   if (u.status === 'banned') return { key: 'disabled', tone: 'danger', label: 'admin.status_banned' };
@@ -79,10 +81,10 @@ export function LinesPage() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
-  const [q, setQ] = useState('');
-  const [filter, setFilter] = useState<Filter>(params.get('filter') === 'due' ? 'due' : 'all');
-  const [kind, setKind] = useState<KindFilter>('all');
-  const [owner, setOwner] = useState('all');
+  const list = useListParams<Filter>(FILTERS, { keys: LIST_KEYS }); // in the URL: Back from a line's page finds the list as it was
+  const { f: filter, setF: setFilter, q, setQ } = list;
+  const kind: KindFilter = list.filters.type === 'mag' || list.filters.type === 'line' ? list.filters.type : 'all';
+  const owner = list.filters.owner ?? 'all';
   const [accessId, setAccessId] = useState<number | null>(null);
   const [connsOf, setConnsOf] = useState<User | null>(null); // the line's connections right now
   const [extending, setExtending] = useState<User | null>(null);
@@ -103,22 +105,21 @@ export function LinesPage() {
   useEffect(() => {
     if (editId) nav(`/lines/${editId}/edit`, { replace: true });
     else if (creating) nav(`/lines/new${params.get('kind') === 'mag' ? '?kind=mag' : ''}`, { replace: true });
-    else if (accessParam) { setAccessId(accessParam); setParams({}, { replace: true }); }
+    else if (accessParam) { setAccessId(accessParam); setParams((p) => { p.delete('access'); return p; }, { replace: true }); }
   }, [editId, creating, accessParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const u = extendParam && lines.data?.find((l) => l.id === extendParam);
     if (!extendParam || !lines.data) return;
     if (u && canWrite) setExtending(u);
-    setParams((p) => { p.delete('extend'); return p; }, { replace: true });
+    setParams((p) => { p.delete('extend'); if (p.get('filter') === 'due') { p.delete('filter'); p.set('f', 'due'); } return p; }, { replace: true }); // both in one step: a second one would undo the first
   }, [extendParam, lines.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dueParam = params.get('filter') === 'due'; // the notification's link, also while this page is open
   useEffect(() => {
-    if (!dueParam) return;
-    setFilter('due');
-    setParams((p) => { p.delete('filter'); return p; }, { replace: true });
-  }, [dueParam]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!dueParam || (extendParam && lines.data)) return;
+    setParams((p) => { p.delete('filter'); p.set('f', 'due'); return p; }, { replace: true });
+  }, [dueParam, extendParam, lines.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
     const c = { all: 0, due: 0, active: 0, expired: 0, disabled: 0, line: 0, mag: 0 };
@@ -215,13 +216,13 @@ export function LinesPage() {
     }] : []),
     actionsColumn(t('admin.actions'), (u) => (
         <span className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-          {canWrite && filter === 'due' && <Button size="sm" icon={<CalendarPlus />} onClick={() => setExtending(u)}>{t('admin.extend')}</Button>}
+          {canWrite && filter === 'due' && canExtend(u, isStaff) && <Button size="sm" icon={<CalendarPlus />} onClick={() => setExtending(u)}>{t('admin.extend')}</Button>}
           {canWrite && <Link to={`/lines/${u.id}/edit`} title={t('admin.edit')} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-text-2 hover:bg-surface-2 hover:text-text"><Pencil className="size-3.5" /><span className="sr-only 2xl:not-sr-only">{t('admin.edit')}</span></Link>}
           {/* below 2xl the two buttons are icons (named for screen readers, with a tooltip): the list then fits at 1280–1440 px */}
           <Button size="sm" variant="ghost" icon={<Link2 />} title={t('admin.access_short')} onClick={() => setAccessId(u.id)}><span className="sr-only 2xl:not-sr-only">{t('admin.access_short')}</span></Button>
           {canWrite && (
             <Menu label={t('admin.actions')} items={[
-              { label: t('admin.extend'), icon: <CalendarPlus />, onSelect: () => setExtending(u) },
+              ...(canExtend(u, isStaff) ? [{ label: t('admin.extend'), icon: <CalendarPlus />, onSelect: () => setExtending(u) }] : []),
               ...(canChangePackage(u, isStaff) ? [{ label: `${t('admin.change_package')}…`, icon: <PackageIcon />, onSelect: () => setChanging(u) }] : []),
               { label: t('admin.ip_history'), icon: <Globe />, onSelect: () => setIpsOf(u) },
               { label: t('admin.view_as_customer'), icon: <Eye />, onSelect: () => { openCustomerArea(`/api/admin/lines/${u.id}/view-as`).catch((e) => toast((e as Error).message, 'error')); } },
@@ -261,14 +262,14 @@ export function LinesPage() {
             { value: 'expired', label: t('admin.status_expired'), count: counts.expired },
             { value: 'disabled', label: t('admin.filter_disabled'), count: counts.disabled },
           ]} />
-          <Segmented<KindFilter> value={kind} onChange={setKind} size="sm" options={[
+          <Segmented<KindFilter> value={kind} onChange={(k) => list.set('type', k)} size="sm" options={[
             { value: 'all', label: t('admin.kind_all') },
             { value: 'line', label: t('admin.kind_line'), count: counts.line },
             { value: 'mag', label: 'MAG', count: counts.mag },
           ]} />
           {isStaff && resellerOptions.length > 0 && (
             <div className="w-full sm:w-56">
-       <Select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label={t('admin.col_owner')}>
+              <Select value={owner} onChange={(e) => list.set('owner', e.target.value)} aria-label={t('admin.col_owner')}>
                 <option value="all">{t('admin.all_owners')}</option>
                 <option value="none">{t('admin.owner_operator')}</option>
                 {resellerOptions.map((a) => <option key={a.id} value={a.id}>{a.username} · {t(`admin.role_${a.role}`)}</option>)}
@@ -396,6 +397,9 @@ function MagAccess({ id, access }: { id: number; access: LineAccess }) {
 
 // ---- extend ---------------------------------------------------------------------------
 
+/** A reseller cannot extend a line the team banned (it would pay for nothing), nor a restream line, which its packages do not fit. */
+const canExtend = (u: User, isStaff: boolean) => isStaff || (u.status !== 'banned' && u.kind !== 'restream');
+
 function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
   const { t, lang } = useI18n();
   const { isStaff, admin } = useAuth();
@@ -411,7 +415,9 @@ function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
     if (!pkgId && choices.length > 0) setPkgId(line.package_id && choices.some((p) => p.id === line.package_id) ? line.package_id : choices[0].id);
   }, [pkgId, choices, line.package_id]);
   const [days, setDays] = useState(30);
-  const [mode, setMode] = useState<'package' | 'days'>('package');
+  // a restream line has no package of these: only days, and only from the team
+  const restream = line.kind === 'restream';
+  const [mode, setMode] = useState<'package' | 'days'>(restream ? 'days' : 'package');
   const [error, setError] = useState<string | null>(null);
   const pkg = choices.find((p) => p.id === pkgId);
   const addDays = mode === 'package' ? pkg?.duration_days ?? 0 : days;
@@ -432,7 +438,7 @@ function ExtendDrawer({ line, onClose }: { line: User; onClose: () => void }) {
       footer={<><Button onClick={onClose}>{t('admin.cancel')}</Button><Button type="submit" variant="primary" loading={extend.isPending} disabled={never || addDays <= 0 || (mode === 'package' && !quoteReady(quote, admin?.credits ?? 0))}>{t('admin.extend')}</Button></>}>
       {error && <Alert tone="danger">{error}</Alert>}
       {never ? <Alert tone="info">{t('error.line_never_expires')}</Alert> : <>
-      {(isStaff || unlimited) && <Segmented<'package' | 'days'> value={mode} onChange={setMode} options={[{ value: 'package', label: t('admin.col_package') }, { value: 'days', label: t('admin.custom_days') }]} />}
+      {(isStaff || unlimited) && !restream && <Segmented<'package' | 'days'> value={mode} onChange={setMode} options={[{ value: 'package', label: t('admin.col_package') }, { value: 'days', label: t('admin.custom_days') }]} />}
       {mode === 'package' ? (
         <Field label={t('admin.col_package')} hint={pkg && pkg.id !== line.package_id ? t(isStaff ? 'admin.extend_package_staff' : 'admin.extend_other_package') : undefined}>
           {(id) => choices.length === 0 ? <Alert tone="warning">{t('admin.no_packages')}</Alert> : (
@@ -891,7 +897,7 @@ export function LineEditPage() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const nav = useNavigate();
-  const backToList = useBackToList('/lines');
+  const backToList = useBackToList('/lines', !!id);
   const q = useLine(id);
   const line = id ? q.data : undefined;
   const [access, setAccess] = useState(false);

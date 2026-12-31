@@ -94,9 +94,9 @@ Die Suche findet Betreff, Line, E-Mail, Antworttexte und die Nummer
 
 Die Spalten sind **#**, **Betreff** (darunter **Kunde** oder **Eskalation**),
 **Kategorie**, **Zugewiesen an** (nur im Posteingang des Teams), **Priorität**,
-**Status**, **SLA** und **Letzte Aktivität**. Die Liste zeigt höchstens 50
-Tickets. Gibt es mehr, steht darunter „{n} von {total} angezeigt – verfeinere
-die Filter, um den Rest zu sehen.“
+**Status**, **SLA** und **Letzte Aktivität**. Die Liste zeigt zuerst 50
+Tickets. Gibt es mehr, lädt **Mehr anzeigen** darunter die nächsten. Die Filter
+bleiben erhalten, wenn du ein Ticket öffnest und zur Liste zurückkehrst.
 
 | Status | Bedeutung |
 |---|---|
@@ -365,9 +365,6 @@ zählt jede Stunde, auch nachts.
 | **Größter Anhang** | 5 MB | 1–20 | pro Datei |
 
 Ändern kann diese Zahlen nur der Inhaber.
-
-> **Hinweis:** Das Formular im Ticket nimmt derzeit immer Dateien bis 5 MB an,
-> egal was bei **Größter Anhang** steht.
 
 ---
 

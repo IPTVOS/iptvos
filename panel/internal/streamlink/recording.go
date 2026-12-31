@@ -211,11 +211,24 @@ func (e *Engine) archiveServer(ch string, from, to int64, who viewerAt, now time
 // (PlayURL), then the server's /timeshift/ URL with a token (the start as
 // Unix seconds, the span in minutes, 1–1440). ErrNoServer when no server
 // with the archive can be reached.
-func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip string, ch int64, start time.Time, minutes int, hls bool) (string, bool, error) {
+func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip string, ch int64, start time.Time, minutes int, hls bool) (dest string, limited bool, err error) {
+	e.untilFree(ctx, lineID, maxConn, ip, uint64(ch), func() bool {
+		dest, limited, err = e.timeshiftURL(ctx, lineID, maxConn, ip, ch, start, minutes, hls)
+		return limited
+	})
+	return dest, limited, err
+}
+
+func (e *Engine) timeshiftURL(ctx context.Context, lineID int64, maxConn int, ip string, ch int64, start time.Time, minutes int, hls bool) (string, bool, error) {
 	addr, err := netip.ParseAddr(ip)
 	if err != nil {
 		return "", false, ErrBadIP
 	}
+	others := e.panelConnections(ctx, lineID, maxConn, ip)
+	if maxConn > 0 && others >= maxConn {
+		return "", true, nil
+	}
+	maxConn -= others // 0 of 0: no limit
 	now := time.Now()
 	minutes = max(1, min(minutes, 24*60))
 	e.mu.Lock()

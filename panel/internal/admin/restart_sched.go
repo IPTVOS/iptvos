@@ -29,17 +29,22 @@ const restartSpacing = 2 * time.Second
 func (h *Handler) RunRestartScheduler(ctx context.Context) {
 	t := time.NewTicker(restartTick)
 	defer t.Stop()
+	last := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			h.restartDue(ctx, time.Now())
+			now := time.Now()
+			h.restartDue(ctx, now, now.Sub(last))
+			last = now
 		}
 	}
 }
 
-func (h *Handler) restartDue(ctx context.Context, now time.Time) {
+// restartDue restarts what is due at now; since: the time from the last
+// check, which is long after a round of many restarts.
+func (h *Handler) restartDue(ctx context.Context, now time.Time, since time.Duration) {
 	if h.engine2 == nil {
 		return
 	}
@@ -48,10 +53,10 @@ func (h *Handler) restartDue(ctx context.Context, now time.Time) {
 		h.log.Warn("log.stream_auto_restart_failed", "stream", "-", "error", err.Error())
 		return
 	}
-	loc := h.tz()
+	loc, window := h.tz(), max(restartWindow, since+restartTick)
 	first := true
 	for _, c := range list {
-		if !restartIsDue(c, now, loc) {
+		if !restartIsDue(c, now, loc, window) {
 			continue
 		}
 		if !first {
@@ -85,8 +90,9 @@ func (h *Handler) restartDue(ctx context.Context, now time.Time) {
 //   - daily: at HH:MM, once a day.
 //   - weekly: at HH:MM on the chosen weekdays, once a day.
 //
-// A channel never restarts twice within the same minute.
-func restartIsDue(c store.RestartCandidate, now time.Time, loc *time.Location) bool {
+// A time that has passed counts for the window: restartWindow, or longer when
+// the checks were further apart. A channel never restarts twice within the same minute.
+func restartIsDue(c store.RestartCandidate, now time.Time, loc *time.Location, window time.Duration) bool {
 	if c.LastAt != nil && now.Sub(*c.LastAt) < restartTick {
 		return false
 	}
@@ -107,15 +113,17 @@ func restartIsDue(c store.RestartCandidate, now time.Time, loc *time.Location) b
 			return false
 		}
 		local := now.In(loc)
-		if s.Mode == "weekly" && !containsInt(s.Days, isoWeekday(local)) {
-			return false
+		for back := range 2 { // today's time, or yesterday's shortly after midnight
+			due := time.Date(local.Year(), local.Month(), local.Day()-back, hh, mm, 0, 0, loc)
+			if s.Mode == "weekly" && !containsInt(s.Days, isoWeekday(due)) {
+				continue
+			}
+			if now.Before(due) || now.Sub(due) >= window {
+				continue
+			}
+			// not already done at this due time (a late tick after a restart)
+			return c.LastAt == nil || c.LastAt.Before(due)
 		}
-		due := time.Date(local.Year(), local.Month(), local.Day(), hh, mm, 0, 0, loc)
-		if now.Before(due) || now.Sub(due) >= restartWindow {
-			return false
-		}
-		// not already done at this due time (a late tick after a restart)
-		return c.LastAt == nil || c.LastAt.Before(due)
 	}
 	return false
 }

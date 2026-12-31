@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Star } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
-import { Button, Card, CardBody, Textarea, cn } from '../../components/ui';
+import { Button, Card, CardBody, Textarea, cn, useToast } from '../../components/ui';
 
 export function Stars({ value, onChange, size = 'sm' }: { value: number; onChange?: (v: number) => void; size?: 'sm' | 'lg' }) {
   const { t } = useI18n();
@@ -26,12 +26,14 @@ export function Stars({ value, onChange, size = 'sm' }: { value: number; onChang
 export function RateBox({ url, onDone, prefix = 'admin' }: { url: string; onDone?: () => void; prefix?: 'admin' | 'account' }) {
   const { t } = useI18n();
   const qc = useQueryClient();
+  const toast = useToast();
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [sent, setSent] = useState(false);
   const save = useMutation({
     mutationFn: () => api('POST', url, { rating, comment }),
     onSuccess: () => { setSent(true); qc.invalidateQueries(); onDone?.(); },
+    onError: (e) => toast((e as Error).message, 'error'),
   });
   if (sent) return <Card><CardBody className="text-center text-[14px] text-text-2">{t(`${prefix}.tk_rate_thanks`)}</CardBody></Card>;
   return (

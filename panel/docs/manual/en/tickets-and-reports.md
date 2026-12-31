@@ -94,8 +94,9 @@ The search finds subject, line, e-mail, reply texts and the number
 
 The columns are **#**, **Subject** (below it **Customer** or **Escalation**),
 **Category**, **Assigned to** (team inbox only), **Priority**, **Status**,
-**SLA** and **Last activity**. The list shows at most 50 tickets. If there are
-more, it says “Showing {n} of {total} – refine the filters to see the rest.”
+**SLA** and **Last activity**. The list shows 50 tickets first. If there are
+more, **Show more** below it loads the next ones. The filters stay when you open a
+ticket and come back to the list.
 
 | Status | Meaning |
 |---|---|
@@ -353,9 +354,6 @@ time zone applies. When the switch is off, every hour counts, also at night.
 | **Largest attachment** | 5 MB | 1–20 | per file |
 
 Only the owner can change these numbers.
-
-> **Note:** The ticket form currently always accepts files up to 5 MB, whatever
-> **Largest attachment** says.
 
 ---
 

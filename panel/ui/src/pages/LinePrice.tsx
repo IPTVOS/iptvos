@@ -25,11 +25,12 @@ export function LinePrice({ quote: q, action, unlimited }: { quote: { data?: Lin
   if (!d) return isStaff ? null : <Skeleton className="h-6" />;
   const balance = admin?.credits ?? 0;
   const row = 'flex justify-between gap-4';
-  const many = d.lines + d.never_expires + d.no_package > 1;
+  const many = d.lines + d.never_expires + d.no_package + d.skipped > 1;
   return (
     <>
       {d.no_package > 0 && <Alert tone="warning">{t('admin.quote_no_package', { n: d.no_package.toLocaleString(formatLocale()) })}</Alert>}
       {many && d.never_expires > 0 && <Alert tone="info">{t('admin.quote_never_expires', { n: d.never_expires.toLocaleString(formatLocale()) })}</Alert>}
+      {d.skipped > 0 && <Alert tone="info">{t('admin.quote_skipped', { n: d.skipped.toLocaleString(formatLocale()) })}</Alert>}
       {!d.free && (
         <div className="space-y-2 text-sm">
           {d.upgrade > 0 && action === 'extend' && (

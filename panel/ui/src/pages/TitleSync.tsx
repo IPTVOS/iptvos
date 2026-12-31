@@ -24,6 +24,7 @@ export function NameHistory({ streamId, canWrite, onRestored }: { streamId: numb
       qc.invalidateQueries({ queryKey: ['name-history', streamId] });
       qc.invalidateQueries({ queryKey: ['streams'] });
     },
+    onError: (e) => toast((e as Error).message, 'error'),
   });
   const list = history.data ?? [];
   if (list.length === 0) return null;

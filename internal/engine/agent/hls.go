@@ -325,6 +325,7 @@ func (a *Agent) hlsOutputFor(w http.ResponseWriter, r *http.Request, id string) 
 		return nil
 	}
 	for try := 0; try < 2; try++ {
+		began := time.Now()
 		o, err := a.hls.output(id)
 		if err != nil {
 			a.fail(w, r, id, err)
@@ -333,6 +334,9 @@ func (a *Agent) hlsOutputFor(w http.ResponseWriter, r *http.Request, id string) 
 		err = a.hlsReady(r, o)
 		if err == nil {
 			return o
+		}
+		if errors.Is(err, channel.ErrStopped) && time.Since(began) >= time.Second {
+			err = channel.ErrNotReady // its first wait ran out, it did not stop just now
 		}
 		if !errors.Is(err, channel.ErrStopped) || try == 1 {
 			a.fail(w, r, id, err)

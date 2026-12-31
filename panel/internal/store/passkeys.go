@@ -38,10 +38,10 @@ func (s *Store) Passkeys(ctx context.Context, adminID int64) ([]Passkey, error) 
 	return out, rows.Err()
 }
 
-func (s *Store) PasskeyCount(ctx context.Context, adminID int64) int {
+func (s *Store) PasskeyCount(ctx context.Context, adminID int64) (int, error) {
 	var n int
-	_ = s.pool.QueryRow(ctx, `SELECT count(*) FROM admin_passkeys WHERE admin_id = $1`, adminID).Scan(&n)
-	return n
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM admin_passkeys WHERE admin_id = $1`, adminID).Scan(&n)
+	return n, err
 }
 
 // AddPasskey: ErrConflict when the credential is known already.

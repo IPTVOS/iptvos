@@ -61,7 +61,7 @@ function StatusComponents({ ro }: { ro: boolean }) {
   return (
     <Card>
       <CardHeader icon={<LayoutList />} accent="blue" title={t('admin.st_components')} description={t('admin.st_components_sub')} />
-      {q.isError && <CardBody><Alert tone="danger">{(q.error as Error).message}</Alert></CardBody>}
+      {q.isError && q.data && <CardBody><Alert tone="danger">{(q.error as Error).message}</Alert></CardBody>}
       <DataTable rows={q.data?.components} loading={q.isLoading} columns={cols} rowKey={(c) => c.key} fixed
         empty={t('admin.st_components_empty')} />
       {q.data && <CardBody className="border-t border-border text-xs text-muted">

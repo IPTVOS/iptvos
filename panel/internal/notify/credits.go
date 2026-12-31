@@ -21,8 +21,8 @@ func (s *Service) MailCreditsLow(ctx context.Context, a *store.Admin, balance cr
 	}
 	n, at := balance.String(), a.CreditsLowAt.String()
 	body := s.b.T(lang, "mail.credits_low_body", "name", a.Username, "n", n, "at", at)
-	if s.publicURL != "" {
-		body += "\n\n" + s.publicURL + s.accountPath(a.Role) + "/account"
+	if s.webURL() != "" {
+		body += "\n\n" + s.webURL() + s.accountPath(a.Role) + "/account"
 	}
 	return s.mail.Send(ctx, mailer.Message{Category: "credits_low", To: a.Email,
 		Subject: "[" + s.serverName() + "] " + s.b.T(lang, "mail.credits_low_subject", "n", n), Text: body})

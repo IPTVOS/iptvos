@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,6 +48,10 @@ type Result struct {
 	// AutoAt is when the last automatic backup that worked was made, kept
 	// when others follow or its file is deleted.
 	AutoAt time.Time `json:"auto_at,omitzero"`
+	// Missing: the backup is made, but without this many files the panel may
+	// not read (MissingFirst is one of them).
+	Missing      int    `json:"missing,omitempty"`
+	MissingFirst string `json:"missing_first,omitempty"`
 }
 
 // Store keeps the settings (the panel's settings table).
@@ -213,6 +218,18 @@ func (s *Service) Problem(ctx context.Context) string {
 	return r.Error
 }
 
+// Missing is how many files the last backup had to leave out, while automatic
+// backups are on.
+func (s *Service) Missing(ctx context.Context) int {
+	if v, err := s.Settings(ctx); err != nil || v.Schedule == "off" {
+		return 0
+	}
+	if r := s.Last(ctx); r != nil && r.OK {
+		return r.Missing
+	}
+	return 0
+}
+
 // Reason is Problem in short, as the key of a text: for those who are not the
 // owner and for notifications, without what pg_dump or the system said.
 func (s *Service) Reason(ctx context.Context) string {
@@ -354,10 +371,16 @@ func (s *Service) passphrase(v Settings) ([]byte, error) {
 	return []byte(p), nil
 }
 
+// made: the file is there, if maybe without some of the panel's files.
+func made(err error) bool {
+	var unread *UnreadError
+	return err == nil || errors.As(err, &unread)
+}
+
 // Make makes a backup now and waits for it (the background job's body).
 func (s *Service) make(ctx context.Context, name string, pass []byte, auto bool, keep int) {
 	err := s.write(ctx, name, pass)
-	if err == nil {
+	if made(err) {
 		s.log.Info("log.backup_made", "name", name)
 		if auto {
 			s.prune(keep)
@@ -369,14 +392,18 @@ func (s *Service) make(ctx context.Context, name string, pass []byte, auto bool,
 
 // note keeps how a backup went (Last).
 func (s *Service) note(ctx context.Context, name string, auto bool, err error) {
-	res := Result{At: s.now().UTC(), OK: err == nil, Auto: auto, Name: name}
+	res := Result{At: s.now().UTC(), OK: made(err), Auto: auto, Name: name}
 	if last := s.Last(ctx); last != nil {
 		res.AutoAt = last.AutoAt
 	}
-	if auto && err == nil {
+	if auto && res.OK {
 		res.AutoAt = res.At
 	}
-	if err != nil {
+	var unread *UnreadError
+	if errors.As(err, &unread) {
+		res.Missing, res.MissingFirst = unread.Files, unread.First
+		s.log.Warn("log.backup_files", "n", strconv.Itoa(unread.Files), "file", unread.First)
+	} else if err != nil {
 		res.Error = err.Error()
 		s.log.Error("log.backup_failed", "error", err.Error())
 	}
@@ -399,9 +426,10 @@ func (s *Service) write(ctx context.Context, name string, pass []byte) error {
 		tmp.Close()
 		return err
 	}
-	if err := Write(ctx, s.room(ctx, tmp), pass, s.src); err != nil {
+	wrote := Write(ctx, s.room(ctx, tmp), pass, s.src)
+	if !made(wrote) {
 		tmp.Close()
-		return err
+		return wrote
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
@@ -410,7 +438,10 @@ func (s *Service) write(ctx context.Context, name string, pass []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(s.dir, name))
+	if err := os.Rename(tmp.Name(), filepath.Join(s.dir, name)); err != nil {
+		return err
+	}
+	return wrote
 }
 
 // prune keeps the newest keep automatic backups; the ones made by hand stay.

@@ -130,7 +130,7 @@ func (h *Handler) accTicketMeta(w http.ResponseWriter, r *http.Request, s *sessi
 	if s.Customer != nil {
 		email = s.Customer.Email
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"categories": out, "lines": ls, "email": email})
+	httpx.JSON(w, http.StatusOK, map[string]any{"categories": out, "lines": ls, "email": email, "file_mb": h.set.Get().TicketsFileMB})
 }
 
 func (h *Handler) accTicketChannels(w http.ResponseWriter, r *http.Request, s *session) {

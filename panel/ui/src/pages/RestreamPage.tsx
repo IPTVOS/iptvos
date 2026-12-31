@@ -150,7 +150,7 @@ export function RestreamSuspects() {
         {list.data && list.data.length === 0 ? (
           <EmptyState icon={<ShieldAlert />} title={t('admin.rs_none')} description={t('admin.rs_none_desc')} />
         ) : (
-          <DataTable columns={columns} rows={list.data ?? []} rowKey={(s) => s.user_id} loading={list.isLoading} />
+          <DataTable columns={columns} rows={list.data} rowKey={(s) => s.user_id} loading={list.isLoading} />
         )}
       </Card>
       {canWrite && (

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { CircleAlert, CircleCheck, ListVideo, Pencil, Plus, RefreshCw, Server, ShieldCheck, Sparkles, Trash2, Unlink } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { fmtRelative, formatLocale } from '../lib/format';
+import { fmtRelative, formatLocale, fixed } from '../lib/format';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDeleteProvider, useProviders, useRefreshProvider, useSaveProvider, type ProviderInput } from '../lib/queries';
 import type { ProbeResult, Provider } from '../lib/types';
@@ -59,7 +59,7 @@ export function CheckResult({ r, compact }: { r: ProbeResult; compact?: boolean 
   const parts: string[] = [];
   if (r.video) parts.push(r.width ? `${r.video} ${r.width}×${r.height}` : r.video);
   if (r.audio?.length) parts.push(r.audio.join('+'));
-  if (r.bitrate_kbps) parts.push(`${(r.bitrate_kbps / 1000).toFixed(1)} Mbit/s`);
+  if (r.bitrate_kbps) parts.push(`${fixed(r.bitrate_kbps / 1000, 1)} Mbit/s`);
   if (!parts.length && r.format) parts.push(r.format.toUpperCase());
   return (
     <div className="min-w-0" title={`${t('admin.checked')} ${fmtRelative(r.checked_at, lang)}`}>

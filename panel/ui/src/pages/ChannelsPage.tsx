@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Navigate, useNavigate, useSearchParams } from 'react-router';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { rememberList } from '../lib/backToList';
 import {
   Antenna, Check, CirclePlay, Copy, Download, Eye, Film, Gauge, Images, Link2, Pencil, Plus, Radar, RefreshCcw, Repeat, Rows3, Rows4,
   SlidersHorizontal, Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX,
 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
-import { fmtDate, fmtKbps, fmtRelative, dateTime } from '../lib/format';
+import { fmtDate, fmtKbps, fmtRelative, dateTime, fixed } from '../lib/format';
 import { failedStarts, startText, useStartOutcome, type ControlResult } from './StartReasons';
 import { useStreamHealth } from '../lib/queries';
 import type { HealthData } from '../lib/types';
@@ -158,6 +159,8 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
 
   // ---- filters in the URL (replace, no history entry per keystroke) ----
   const [params, setParams] = useSearchParams();
+  const { pathname } = useLocation();
+  useEffect(() => rememberList(pathname, params.toString()), [pathname, params]); // Back from a channel's page finds the list as it was
   const health_ = params.get('health'); // old dashboard links: ?health=dead etc. open the problems
   const state = oneOf(STATES, params.get('state'), health_ && health_ !== 'ok' ? 'problems' : 'all');
   const issue = oneOf(ISSUES, params.get('issue'), '');
@@ -335,7 +338,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
     toast(t('admin.checking_name', { name: s.name }));
     try {
       const r = await checkStream.mutateAsync(s.id) as Awaited<ReturnType<typeof checkStream.mutateAsync>> & { running?: boolean };
-      const parts = [r.video && (r.width ? `${r.video} ${r.width}×${r.height}` : r.video), r.audio?.join('+'), r.bitrate_kbps && `${(r.bitrate_kbps / 1000).toFixed(1)} Mbit/s`].filter(Boolean);
+      const parts = [r.video && (r.width ? `${r.video} ${r.width}×${r.height}` : r.video), r.audio?.join('+'), r.bitrate_kbps && `${fixed(r.bitrate_kbps / 1000, 1)} Mbit/s`].filter(Boolean);
       if (r.running) toast(`${s.name}: ${t('admin.health_ok')} · ${t('admin.check_running')}`, 'success');
       else toast((r.ok ? `${s.name}: ${t('admin.health_ok')}${parts.length ? ' · ' + parts.join(' · ') : ''}` : `${s.name}: ${t('admin.health_dead')} · ${r.error}`), r.ok ? 'success' : 'error');
     } catch (e) { toast((e as Error).message, 'error'); }

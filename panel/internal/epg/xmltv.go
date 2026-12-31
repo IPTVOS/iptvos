@@ -165,12 +165,13 @@ func in(t time.Time, loc *time.Location) time.Time {
 const maxLength = 24 * time.Hour
 
 // span reads a programme's start and stop. A stop that is missing, not a time
-// or not after the start gives 30 minutes. When the zone of only one of the
+// or not after the start gives 30 minutes and open (the import lets it run
+// until the channel's next programme). When the zone of only one of the
 // two is known, the stop counts in the zone of the start.
-func (z *zones) span(from, to string) (start, stop time.Time, err error) {
+func (z *zones) span(from, to string) (start, stop time.Time, open bool, err error) {
 	clock, loc, err := z.time(from)
 	if err != nil {
-		return start, stop, err
+		return start, stop, false, err
 	}
 	start = in(clock, loc)
 	end, endLoc, err := z.time(to)
@@ -182,9 +183,9 @@ func (z *zones) span(from, to string) (start, stop time.Time, err error) {
 		}
 	}
 	if err != nil || !stop.After(start) {
-		stop = start.Add(30 * time.Minute)
+		return start, start.Add(30 * time.Minute), true, nil
 	}
-	return start, stop, nil
+	return start, stop, false, nil
 }
 
 type xChannel struct {
@@ -364,7 +365,7 @@ func ParseEach(r io.Reader, from, to time.Time, emit func([]store.EPGChannel, []
 			if err := dec.DecodeElement(&p, &se); err != nil || p.Channel == "" {
 				continue
 			}
-			start, stop, err := at.span(p.Start, p.Stop)
+			start, stop, open, err := at.span(p.Start, p.Stop)
 			if err != nil {
 				continue
 			}
@@ -381,7 +382,7 @@ func ParseEach(r io.Reader, from, to time.Time, emit func([]store.EPGChannel, []
 				chans = append(chans, store.EPGChannel{ChannelID: id, Name: id})
 			}
 			progs = append(progs, store.EPGProgramme{
-				ChannelID: id, Start: start, Stop: stop,
+				ChannelID: id, Start: start, Stop: stop, Open: open,
 				Title: clip(first(p.Titles), 500), SubTitle: clip(first(p.Subs), 500),
 				Description: clip(first(p.Descs), 4000), Category: clip(first(p.Category), 200),
 			})

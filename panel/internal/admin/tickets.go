@@ -180,7 +180,7 @@ func (h *Handler) ticketMeta(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	out := map[string]any{"categories": cats, "team": a.Team}
+	out := map[string]any{"categories": cats, "team": a.Team, "file_mb": h.set.Get().TicketsFileMB}
 	if a.Team {
 		admins, err := h.st.ListAdmins(r.Context(), nil)
 		if err == nil {

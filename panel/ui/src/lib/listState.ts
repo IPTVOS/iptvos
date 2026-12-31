@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { Selection, SortState } from '../components/ui';
 import { api } from './api';
+import { rememberList } from './backToList';
 import { listApiQuery, readListParams, withListParam, withListSort, type ListDefaults } from './listParams';
 
 /**
@@ -45,6 +46,8 @@ export function useTextFilter<T>(rows: T[] | undefined, q: string, pick: (row: T
  */
 export function useListParams<F extends string>(filters: readonly F[], opts: ListDefaults & { keys?: readonly string[]; keep?: readonly string[] } = {}) {
   const [sp, setSp] = useSearchParams();
+  const { pathname } = useLocation();
+  useEffect(() => rememberList(pathname, sp.toString()), [pathname, sp]);
   const { sort: dSort, dir: dDir, perPage: dPer, keys, keep } = opts;
   const p = useMemo(() => readListParams(sp, filters, keys, { sort: dSort, dir: dDir, perPage: dPer }), [sp, filters, keys, dSort, dDir, dPer]);
   const f = p.f as F | 'all';

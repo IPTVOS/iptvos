@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { fixed } from '../lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { Calculator } from 'lucide-react';
 import { api } from '../lib/api';
@@ -94,7 +95,7 @@ export function MarginCalculator() {
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
             [t('admin.margin_per_credit'), unit != null ? money(unit) : '–', unit],
-            [t('admin.margin_percent'), pct != null ? `${pct.toFixed(1)} %` : '–', unit],
+            [t('admin.margin_percent'), pct != null ? `${fixed(pct, 1)} %` : '–', unit],
             [t('admin.margin_month_revenue'), money(price * volume), null],
             [t('admin.margin_month_profit'), unit != null ? money(unit * volume) : '–', unit],
           ].map(([label, value, sign]) => (
@@ -123,7 +124,7 @@ export function MarginCalculator() {
                       <td className="py-1.5 text-text">{p.name} <span className="text-muted">· {p.credits}</span></td>
                       <td className="tabular py-1.5 text-right">{money(per)}</td>
                       <td className={`tabular py-1.5 text-right ${u >= 0 ? 'text-success' : 'text-danger'}`}>{money(u)}</td>
-                      <td className="tabular py-1.5 text-right">{per > 0 ? `${((u / per) * 100).toFixed(1)} %` : '–'}</td>
+                      <td className="tabular py-1.5 text-right">{per > 0 ? `${fixed((u / per) * 100, 1)} %` : '–'}</td>
                       <td className={`tabular py-1.5 text-right font-medium ${u >= 0 ? 'text-success' : 'text-danger'}`}>{money(u * p.credits)}</td>
                     </tr>
                   );

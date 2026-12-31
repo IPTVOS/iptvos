@@ -205,7 +205,7 @@ function ResellersTab() {
   const [state, setState] = useState('all');
   const [q, setQ] = useState('');
   const [credits, setCredits] = useState('10');
-  const { selected, setSelected, selection, count } = useSelection();
+  const { selected, setSelected, selection } = useSelection();
   const [busy, setBusy] = useState(false);
   const rows = useMemo(() => (accounts.data ?? []).filter((a) =>
     isResellerRole(a.role) && (group === 'all' || String(a.group_id) === group) &&
@@ -222,14 +222,15 @@ function ResellersTab() {
     setBusy(true);
     let ok = 0;
     const failed: string[] = [];
+    const left = new Set<string | number>();
     for (const a of list) {
-      try { await call(a); ok++; } catch (e) { failed.push(`${a.username}: ${(e as Error).message}`); }
+      try { await call(a); ok++; } catch (e) { failed.push(`${a.username}: ${(e as Error).message}`); left.add(a.id); }
     }
     setBusy(false);
     qc.invalidateQueries({ queryKey: ['accounts'] });
     if (failed.length) toast(`${t('admin.bulk_partial', { ok, failed: failed.length })} – ${failed[0]}`, 'error');
     else toast(t('admin.bulk_done', { n: ok }));
-    setSelected(new Set());
+    setSelected(left); // the ones that failed stay selected for another try
   };
   const columns: Column<Admin>[] = [
     { key: 'name', header: t('admin.col_username'), sortValue: (a) => a.username, cell: (a) => <span><span className="font-medium">{a.username}</span><span className="ml-2 text-xs text-muted">{a.email}</span></span> },
@@ -238,6 +239,7 @@ function ResellersTab() {
     { key: 'state', header: t('admin.col_status'), cell: (a) => a.disabled ? <Badge tone="danger">{t('admin.status_disabled')}</Badge> : <Badge tone="success" dot>{t('admin.status_active')}</Badge> },
   ];
   const amount = parseCredits(credits) ?? 0; // one decimal place
+  const count = rows.filter((a) => selected.has(a.id)).length; // the filter may hide some: only the shown ones are changed
   return (
     <Card>
       <Toolbar>
@@ -252,10 +254,10 @@ function ResellersTab() {
         </Select>
         <SearchInput value={q} onChange={setQ} placeholder={t('admin.search')} />
       </Toolbar>
-      <MatchBar n={rows.length} selected={selected.size} onAll={() => setSelected(new Set(rows.map((a) => a.id)))} onNone={() => setSelected(new Set())} />
+      <MatchBar n={rows.length} selected={count} onAll={() => setSelected(new Set(rows.map((a) => a.id)))} onNone={() => setSelected(new Set())} />
       <DataTable rows={accounts.data ? rows : undefined} columns={columns} rowKey={(a) => a.id} loading={accounts.isLoading} selection={selection} />
       {count > 0 && (
-        <BulkBar count={selected.size} label={t('admin.bulk_selected', { n: selected.size })} onClear={() => setSelected(new Set())} clearLabel={t('admin.bulk_clear')}>
+        <BulkBar count={count} label={t('admin.bulk_selected', { n: count })} onClear={() => setSelected(new Set())} clearLabel={t('admin.bulk_clear')}>
           <Button size="sm" icon={<CheckCircle2 />} loading={busy} onClick={() => run(t('admin.bulk_activate'), (a) => api('PATCH', `/api/admin/accounts/${a.id}`, { disabled: false }))}>{t('admin.bulk_activate')}</Button>
           <Button size="sm" icon={<Ban />} loading={busy} onClick={() => run(t('admin.bulk_deactivate'), (a) => api('PATCH', `/api/admin/accounts/${a.id}`, { disabled: true }))}>{t('admin.bulk_deactivate')}</Button>
           <span className="flex items-center gap-1">

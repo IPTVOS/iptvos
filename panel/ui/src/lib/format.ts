@@ -1,9 +1,12 @@
+/** A number with a fixed count of decimals, written as in the page's language ("5.2", "5,2"). */
+export const fixed = (n: number, d: number) => n.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+
 export function fmtBytes(n: number | undefined | null): string {
   if (!n) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   // below 1 byte (a rate's average, a chart's tick) and negatives: bytes, never units[-1]
   const i = Math.max(0, Math.min(units.length - 1, Math.floor(Math.log(Math.abs(n)) / Math.log(1024))));
-  return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${units[i]}`;
+  return `${fixed(n / 1024 ** i, i ? 1 : 0)} ${units[i]}`;
 }
 
 export const fmtRate = (n: number) => `${fmtBytes(n)}/s`;
@@ -11,8 +14,8 @@ export const fmtRate = (n: number) => `${fmtBytes(n)}/s`;
 /** A bitrate from kbit/s: "850 kbit/s", "5.2 Mbit/s", "1.3 Gbit/s"; "–" for none. */
 export function fmtKbps(k?: number | null): string {
   if (!k) return '–';
-  if (k >= 1_000_000) return `${(k / 1_000_000).toFixed(1)} Gbit/s`;
-  if (k >= 1000) return `${(k / 1000).toFixed(k >= 100_000 ? 0 : 1)} Mbit/s`;
+  if (k >= 1_000_000) return `${fixed(k / 1_000_000, 1)} Gbit/s`;
+  if (k >= 1000) return `${fixed(k / 1000, k >= 100_000 ? 0 : 1)} Mbit/s`;
   return `${Math.round(k)} kbit/s`;
 }
 
@@ -22,7 +25,7 @@ export const mbit = (bytesPerSec: number) => (bytesPerSec * 8) / 1_000_000;
 /** A bitrate from bytes per second: "0.08 Mbit/s", "2.5 Mbit/s", "38 Mbit/s". */
 export function fmtBitrate(bytesPerSec: number): string {
   const m = mbit(bytesPerSec);
-  return `${m.toFixed(m >= 10 ? 0 : m >= 1 ? 1 : 2)} Mbit/s`;
+  return `${fixed(m, m >= 10 ? 0 : m >= 1 ? 1 : 2)} Mbit/s`;
 }
 
 /** "63 %" of a whole; "–" when there is no whole. */
@@ -35,7 +38,7 @@ export function urlHost(u: string | null | undefined, fallback = ''): string {
 
 export function fmtPct(v: number | undefined | null): string {
   const n = v ?? 0;
-  return `${n.toFixed(n >= 10 ? 0 : 1)}%`;
+  return `${fixed(n, n >= 10 ? 0 : 1)}%`;
 }
 
 // ---- one locale for the page ------------------------------------------------------------

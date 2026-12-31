@@ -88,14 +88,16 @@ func (s *Store) DeleteCouponOf(ctx context.Context, owner *int64, id int) error 
 	return s.exec1(ctx, `DELETE FROM coupons WHERE id = $1 AND owner_id IS NOT DISTINCT FROM $2`, id, owner)
 }
 
-// CouponUsedBy reports whether a buyer already paid an order with the coupon.
-func (s *Store) CouponUsedBy(ctx context.Context, couponID int, accountID, customerID, userID *int64) (bool, error) {
-	var used bool
-	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE coupon_id = $1 AND status = 'paid'
-		AND (($2::bigint IS NOT NULL AND account_id = $2) OR ($3::bigint IS NOT NULL AND customer_id = $3)
-		  OR ($4::bigint IS NOT NULL AND user_id = $4)))`, couponID, accountID, customerID, userID).Scan(&used)
-	return used, err
+// CouponUsedBy counts the open orders with a coupon and tells whether the
+// buyer has a paid or an open one with it (reserveCoupon counts the same).
+func (s *Store) CouponUsedBy(ctx context.Context, couponID int, accountID, customerID, userID *int64) (pending int, used bool, err error) {
+	err = s.pool.QueryRow(ctx, couponUses, couponID, accountID, customerID, userID).Scan(&pending, &used)
+	return pending, used, err
 }
+
+const couponUses = `SELECT count(*) FILTER (WHERE status = 'pending'),
+	COALESCE(bool_or(account_id = $2 OR customer_id = $3 OR user_id = $4), false)
+	FROM orders WHERE coupon_id = $1 AND status IN ('paid', 'pending')`
 
 // ---- renewal reminders ------------------------------------------------------------------
 

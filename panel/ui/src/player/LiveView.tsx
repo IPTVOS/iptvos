@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Clock, Flag, Heart, History, LayoutList, Lock, LockOpen, Play, Radio, Star } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { SearchInput, cn } from '../components/ui';
-import { prefs, type EPGEntry, type LiveStream, type XC } from './api';
+import { oncePerChannel, prefs, type EPGEntry, type LiveStream, type XC } from './api';
 import { Video, type Source, type VideoHandle } from './Video';
 import { nowAndNext } from './epg';
 import { useShortcuts } from './shortcuts';
@@ -62,7 +62,10 @@ function ArchiveList({ xc, stream, playing, onPlay }: { xc: XC; stream: LiveStre
   const { t, lang } = useI18n();
   const q = useQuery({ queryKey: ['epg-full', stream.stream_id], queryFn: () => xc.fullEPG(stream.stream_id), staleTime: 120_000 });
   const now = Date.now() / 1000;
-  const past = (q.data ?? []).filter((e) => e.has_archive === 1 && Number(e.start_timestamp) < now).reverse().slice(0, 30);
+  const [shown, setShown] = useState(30);
+  useEffect(() => setShown(30), [stream.stream_id]);
+  const all = (q.data ?? []).filter((e) => e.has_archive === 1 && Number(e.start_timestamp) < now).reverse();
+  const past = all.slice(0, shown);
   if (!past.length) return null;
   const when = (s: string) => new Date(Number(s) * 1000).toLocaleString(lang, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   return (
@@ -79,6 +82,9 @@ function ArchiveList({ xc, stream, playing, onPlay }: { xc: XC; stream: LiveStre
             </button>
           </li>
         ))}
+        {all.length > past.length && (
+          <li><button type="button" onClick={() => setShown((n) => n + 50)} className="w-full rounded-md px-2 py-1.5 text-left text-[13px] font-medium text-primary hover:bg-surface-2">{t('ui.show_more')}</button></li>
+        )}
       </ul>
     </div>
   );
@@ -141,6 +147,7 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
   const pickCat = (id: string) => { if (locked && lockedCats.has(id)) setAskPin(id); else setCat(id); };
   const relock = () => { adult.relock(); if (current && isAdult(current)) { setCurrent(null); setCatchup(null); } };
   const byId = useMemo(() => new Map((streams.data ?? []).map((s) => [s.stream_id, s])), [streams.data]);
+  const every = useMemo(() => oncePerChannel(streams.data ?? []), [streams.data]);
   const counts = useMemo(() => {
     const m = new Map<string, number>();
     for (const s of streams.data ?? []) m.set(s.category_id, (m.get(s.category_id) ?? 0) + 1);
@@ -151,11 +158,11 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
     let l: LiveStream[];
     if (cat === 'fav') l = favs.map((id) => byId.get(id)).filter(Boolean) as LiveStream[];
     else if (cat === 'recent') l = recent.map((id) => byId.get(id)).filter(Boolean) as LiveStream[];
-    else if (cat === 'all') l = streams.data ?? [];
+    else if (cat === 'all') l = every;
     else l = (streams.data ?? []).filter((s) => s.category_id === cat);
     const needle = q.trim().toLowerCase();
     return needle ? l.filter((s) => s.name.toLowerCase().includes(needle)) : l;
-  }, [cat, favs, recent, byId, streams.data, q]);
+  }, [cat, favs, recent, byId, every, streams.data, q]);
 
   const play = (s: LiveStream) => {
     setCatchup(null);
@@ -194,7 +201,7 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
   });
 
   const specials: { id: Special; label: string; icon: ReactNode; count: number }[] = [
-    { id: 'all', label: t('ui.all_channels'), icon: <LayoutList />, count: streams.data?.length ?? 0 },
+    { id: 'all', label: t('ui.all_channels'), icon: <LayoutList />, count: every.length },
     { id: 'fav', label: t('ui.favorites'), icon: <Star />, count: favs.length },
     { id: 'recent', label: t('ui.recent'), icon: <Clock />, count: recent.length },
   ];

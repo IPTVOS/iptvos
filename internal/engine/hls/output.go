@@ -71,7 +71,11 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
-func ticks(d time.Duration) int64 { return int64(d / (time.Second / ts.ClockHz)) }
+// ticks: multiplied first – a second is no whole number of nanoseconds per
+// tick, and 2 s as 180001 ticks made every segment wait for one more GOP.
+func ticks(d time.Duration) int64 {
+	return int64(d) * (ts.ClockHz / 10_000) / int64(time.Second/10_000)
+}
 
 // Segment is one segment of the output.
 type Segment struct {

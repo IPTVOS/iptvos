@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -35,10 +36,35 @@ func (s *Store) InsertAudit(ctx context.Context, e AuditEntry) error {
 		e.Details = json.RawMessage("{}")
 	}
 	e.UserAgent, e.Path = CutUTF8(e.UserAgent, 300), CutUTF8(e.Path, 300)
+	for _, f := range []*string{&e.Actor, &e.Role, &e.IP, &e.Action, &e.TargetType, &e.TargetID, &e.TargetName, &e.Method} {
+		*f = CutUTF8(*f, 1000)
+	}
+	e.Details = noZeroBytes(e.Details)
 	_, err := s.pool.Exec(ctx, `INSERT INTO audit_log (actor_id, actor, role, ip, action, target_type, target_id, target_name, status, details, method, path, user_agent)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 		e.ActorID, e.Actor, e.Role, e.IP, e.Action, e.TargetType, e.TargetID, e.TargetName, e.Status, e.Details, e.Method, e.Path, e.UserAgent)
 	return err
+}
+
+// noZeroBytes takes the zero bytes (\u0000) out of a JSON document's texts:
+// Postgres keeps none and would refuse the whole entry.
+func noZeroBytes(doc json.RawMessage) json.RawMessage {
+	if !bytes.Contains(doc, []byte(`\u0000`)) {
+		return doc
+	}
+	out := make(json.RawMessage, 0, len(doc))
+	for i := 0; i < len(doc); i++ {
+		if doc[i] == '\\' && i+1 < len(doc) {
+			if bytes.HasPrefix(doc[i:], []byte(`\u0000`)) {
+				i += 5
+				continue
+			}
+			out = append(out, doc[i]) // an escape: its second character is none itself
+			i++
+		}
+		out = append(out, doc[i])
+	}
+	return out
 }
 
 // CutUTF8 shortens s to at most n bytes without splitting a character and

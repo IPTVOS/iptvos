@@ -7,7 +7,7 @@ import {
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
-import { fmtBytes, fmtDate, fmtRelative, formatLocale } from '../../lib/format';
+import { fmtBytes, fmtDate, fmtRelative, formatLocale, fixed } from '../../lib/format';
 import { useLibraries, useTMDBStatus, useInbox } from '../../lib/queries';
 import type { Title, TitleSource, TitleState } from '../../lib/types';
 import {
@@ -103,7 +103,7 @@ export function Tile({ it, selected, onToggle, selecting }: { it: Title; selecte
         <Link to={linkOf(it)} className="block truncate text-[13px] font-medium text-text hover:text-primary" title={it.title}>{it.title}</Link>
         <div className="flex items-center gap-1.5 text-xs text-muted">
           {it.year && <span>{it.year}</span>}
-          {it.rating > 0 && <span className="flex items-center gap-0.5"><Star className="size-3 fill-current text-warning" />{it.rating.toFixed(1)}</span>}
+          {it.rating > 0 && <span className="flex items-center gap-0.5"><Star className="size-3 fill-current text-warning" />{fixed(it.rating, 1)}</span>}
           {it.kind === 'series' && it.episodes > 0 && <span>{t('admin.n_episodes', { n: it.episodes })}</span>}
         </div>
       </div>
@@ -144,7 +144,7 @@ function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<s
                   <Link to={linkOf(it)} className="font-medium text-text hover:text-primary">{it.title}</Link>{it.year && <span className="ml-1.5 text-muted">{it.year}</span>}
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted"><SourceBadge source={it.source} provider={it.provider} />
                     {/* where it plays from (#523): the main server or its load balancers */}
-                    {it.library_name || it.provider}{it.rating > 0 && <> · <Star className="inline size-3 fill-current text-warning" /> {it.rating.toFixed(1)}</>}</div>
+                    {it.library_name || it.provider}{it.rating > 0 && <> · <Star className="inline size-3 fill-current text-warning" /> {fixed(it.rating, 1)}</>}</div>
                 </td>
                 <td className="max-w-56 py-2 pr-3"><CategoryLine cats={it.categories} /></td>
                 <td className="max-w-40 py-2 pr-3">

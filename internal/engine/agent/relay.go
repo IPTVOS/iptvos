@@ -474,7 +474,7 @@ func (rr *relayRunner) Run(ctx context.Context, spec source.Spec, stall func() t
 			release()
 			freeSlot(false) // a session's end (a restart, a switch) keeps it: the channel's stop gives it back (slotsChannelEnded)
 		} else {
-			err = rr.pull(sctx, *up, changed, stall, func(b []byte) { got = true; sink(b) })
+			err = rr.pull(sctx, *up, changed, func() time.Duration { return stall() + parentPause }, func(b []byte) { got = true; sink(b) })
 		}
 		routeChanged := sctx.Err() != nil && ctx.Err() == nil
 		cancel()
@@ -518,6 +518,11 @@ func (rr *relayRunner) wait(ctx context.Context, changed <-chan struct{}, pause 
 	}
 	return nil
 }
+
+// parentPause: how much longer than a source a parent may send nothing. It
+// pauses while its own source fails over; to connect again would only play
+// its buffer a second time. A parent that is gone ends the connection.
+const parentPause = 5 * time.Second
 
 // pull reads the channel from up's relay endpoint once.
 func (rr *relayRunner) pull(ctx context.Context, up Upstream, changed <-chan struct{}, stall func() time.Duration, sink func([]byte)) error {

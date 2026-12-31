@@ -6,7 +6,7 @@ import { api, ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { fmtRelative } from '../lib/format';
 import { apiForm, type Category, type Ticket, type TicketMessage } from '../lib/tickets';
-import { Alert, Button, Card, CardBody, EmptyState, Field, Input, Select, Skeleton, Textarea, buttonClass, cn } from '../components/ui';
+import { Alert, Button, Card, CardBody, EmptyState, Field, Input, Select, Skeleton, Textarea, buttonClass, cn, useToast } from '../components/ui';
 import { FilePicker, StatusBadge, Thread } from '../pages/tickets/parts';
 import { Frame, WithSession } from './AccountPage';
 import { HelpSuggestions, IncidentBanner } from './Help';
@@ -201,6 +201,7 @@ export function TicketPage() {
 
 function TicketView() {
   const { t, lang } = useI18n();
+  const toast = useToast();
   const { id } = useParams();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['acc-ticket', id], queryFn: () => api<{ ticket: Ticket; messages: TicketMessage[]; incident?: { title: string; message: string; status: string } }>('GET', `/api/account/tickets/${id}`), refetchInterval: 20_000 });
@@ -211,7 +212,7 @@ function TicketView() {
     mutationFn: () => apiForm('POST', `/api/account/tickets/${id}/messages`, { body }, files),
     onSuccess: () => { setBody(''); setFiles([]); refresh(); },
   });
-  const close = useMutation({ mutationFn: () => api('PATCH', `/api/account/tickets/${id}`, { status: 'closed' }), onSuccess: refresh });
+  const close = useMutation({ mutationFn: () => api('PATCH', `/api/account/tickets/${id}`, { status: 'closed' }), onSuccess: refresh, onError: (e) => toast((e as Error).message, 'error') });
   if (q.isLoadingError) return <Alert tone="danger">{q.error instanceof ApiError && q.error.status === 404 ? t('account.tk_not_found') : q.error.message}</Alert>;
   if (!q.data) return <Skeleton className="h-96" />;
   const tk = q.data.ticket;

@@ -63,4 +63,22 @@ func TestReplaceSourceURLs(t *testing.T) {
 	if res, err := s.ReplaceSourceURLs(ctx, "/u/p/1.ts", `/u/p\1/1.ts`, ReplaceFilter{}, false); err != nil || len(res.Samples) != 1 || res.Samples[0].After != `http://replace-new.example/live/u/p\1/1.ts` {
 		t.Errorf("%+v %v", res, err)
 	}
+	// the provider filter goes by the source's own provider, a backup's too
+	var prov int64
+	if err := pool.QueryRow(ctx, `INSERT INTO providers (name, url_enc) VALUES ('Replace backup', '') RETURNING id`).Scan(&prov); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = pool.Exec(ctx, `DELETE FROM providers WHERE id = $1`, prov) }()
+	if _, err := pool.Exec(ctx, `UPDATE stream_sources SET provider_id = $2 WHERE stream_id = $1`, id, prov); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		p                *int64
+		streams, backups int
+	}{{nil, 1, 1}, {&prov, 0, 1}, {new(int64), 1, 0}} {
+		res, err := s.ReplaceSourceURLs(ctx, "/1.ts", "/2.ts", ReplaceFilter{ProviderID: c.p, WithBackups: true}, false)
+		if err != nil || res.Streams != c.streams || res.Backups != c.backups {
+			t.Errorf("%+v: %+v %v", c, res, err)
+		}
+	}
 }

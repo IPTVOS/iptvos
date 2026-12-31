@@ -1,16 +1,19 @@
 package account
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/billing"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/storefront"
 	"github.com/IPTVOS/iptvos/panel/internal/xtream"
@@ -343,6 +346,36 @@ func (h *Handler) checkoutRequest(w http.ResponseWriter, r *http.Request) (*chec
 	return &in, true
 }
 
+// couponMisses: so many codes that are not valid an address may ask the price
+// for in an hour; after that every code counts as not valid.
+const couponMisses = 60
+
+func couponKey(r *http.Request) string {
+	ip := httpx.ClientIP(r)
+	return "coupon:miss:" + cmp.Or(secure.AddrKey(ip), ip)
+}
+
+// couponOf is the code to price, or "" when the address has asked for too
+// many that are not valid.
+func (h *Handler) couponOf(r *http.Request, code string) string {
+	if strings.TrimSpace(code) == "" {
+		return ""
+	}
+	if v, ok, err := h.c.KVGet(r.Context(), couponKey(r)); err == nil && ok {
+		if n, _ := strconv.Atoi(v); n >= couponMisses {
+			return ""
+		}
+	}
+	return code
+}
+
+// couponAnswer counts a code that was not valid.
+func (h *Handler) couponAnswer(r *http.Request, code string, valid bool) {
+	if code != "" && !valid {
+		_, _ = h.c.Hit(r.Context(), couponKey(r), time.Hour)
+	}
+}
+
 // shopQuote prices a checkout for the summary (signed in: with the
 // customer's trial and coupon rules).
 func (h *Handler) shopQuote(w http.ResponseWriter, r *http.Request) {
@@ -361,11 +394,13 @@ func (h *Handler) shopQuote(w http.ResponseWriter, r *http.Request) {
 		in.MAC = "" // the MAC is checked when ordering
 		in.Kind = "line"
 	}
+	in.Coupon = h.couponOf(r, in.Coupon)
 	p, err := h.bill.Quote(r.Context(), c, nil, in.CheckoutRequest)
 	if err != nil {
 		h.bill.Fail(w, r, err)
 		return
 	}
+	h.couponAnswer(r, in.Coupon, p.CouponValid)
 	httpx.JSON(w, http.StatusOK, p)
 }
 

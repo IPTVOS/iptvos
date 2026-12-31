@@ -284,7 +284,12 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.secondFactor(r, a) { // the app's code or a passkey follows
+	second, err := s.secondFactor(r, a)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if second { // the app's code or a passkey follows
 		token := secure.RandomToken(24)
 		if err := s.c.KVSet(ctx, "mfa:"+secure.HashToken(token), strconv.FormatInt(a.ID, 10), mfaTTL); err == nil {
 			err = s.c.SetAdd(ctx, mfaIndex(a.ID), "mfa:"+secure.HashToken(token), mfaTTL)
@@ -557,7 +562,11 @@ func (s *Service) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := ownView(p.Admin)
-	v.Passkeys = s.st.PasskeyCount(r.Context(), p.Admin.ID)
+	var err error
+	if v.Passkeys, err = s.st.PasskeyCount(r.Context(), p.Admin.ID); err != nil {
+		s.internal(w, r, err)
+		return
+	}
 	body := map[string]any{"admin": v, "idle": s.idleState(r, p)}
 	if ok, err := s.APIAllowed(r.Context(), p.Admin); err == nil {
 		body["api_enabled"] = ok // its keys work (panel setting, own switch, the accounts above)
@@ -829,7 +838,12 @@ func (s *Service) totpDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var keep []string // the recovery codes stay while a passkey is there
-	if s.st.PasskeyCount(r.Context(), p.Admin.ID) > 0 {
+	n, err := s.st.PasskeyCount(r.Context(), p.Admin.ID)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	if n > 0 {
 		keep = p.Admin.RecoveryCodes
 	}
 	if err := s.st.SetAdminTOTP(r.Context(), p.Admin.ID, nil, false, keep); err != nil {
@@ -852,7 +866,10 @@ func (s *Service) recoveryCodes(w http.ResponseWriter, r *http.Request) {
 	if !s.checkPassword(w, r, p.Admin, in.Password) {
 		return
 	}
-	if !s.secondFactor(r, p.Admin) {
+	if second, err := s.secondFactor(r, p.Admin); err != nil {
+		s.internal(w, r, err)
+		return
+	} else if !second {
 		s.fail(w, r, http.StatusConflict, "error.2fa_not_enabled")
 		return
 	}

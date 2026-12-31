@@ -11,7 +11,7 @@ import { fmtMoney, fmtMoneySums, type MoneySum } from '../lib/money';
 import { useBillingSetup } from '../lib/queries';
 import type { Order, User } from '../lib/types';
 import {
-  Alert, Badge, Button, Card, CopyField, DataTable, Modal, EmptyState, Field, Input, PageHeader, RefreshButton, SearchInput, Segmented, Select, Switch, Textarea, Toolbar,
+  Alert, Badge, Button, Card, CopyField, DataTable, Modal, EmptyState, Field, Input, MoneyInput, PageHeader, RefreshButton, SearchInput, Segmented, Select, Switch, Textarea, Toolbar,
   useConfirm, useToast, type Column,
 } from '../components/ui';
 
@@ -224,14 +224,17 @@ function RewardsSection({ id, currency, canWrite }: { id: number; currency: stri
   const qc = useQueryClient();
   const toast = useToast();
   const q = useQuery({ queryKey: ['customer-rewards', id], queryFn: () => api<{ stats: { balance_cents: number; earned_cents: number; invited: number; rewarded: number }; log: { id: number; delta: number; reason: string; order_ref?: string; other?: string; note?: string; created_at: string }[] }>('GET', `/api/admin/customers/${id}/rewards`) });
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState<number | null>(null); // cents
+  const [booked, setBooked] = useState(0); // a new field after a booking: it holds the text typed
   const [note, setNote] = useState('');
   const adjust = useMutation({
-    mutationFn: () => api('POST', `/api/admin/customers/${id}/rewards`, { delta: Math.round(parseFloat(amount.replace(',', '.')) * 100), note }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['customer-rewards', id] }); qc.invalidateQueries({ queryKey: ['customer', id] }); setAmount(''); setNote(''); toast(t('admin.saved')); },
+    mutationFn: () => api('POST', `/api/admin/customers/${id}/rewards`, { delta: amount, note }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['customer-rewards', id] }); qc.invalidateQueries({ queryKey: ['customer', id] }); setAmount(null); setBooked((n) => n + 1); setNote(''); toast(t('admin.saved')); },
+    onError: (e) => toast((e as Error).message, 'error'),
   });
+  const book = () => { if (amount && !adjust.isPending) adjust.mutate(); };
   const d = q.data;
-  if (!d || (!d.stats.balance_cents && !d.log.length && !d.stats.invited)) return null;
+  if (!d || (!canWrite && !d.stats.balance_cents && !d.log.length && !d.stats.invited)) return null;
   const money = (c: number) => fmtMoney(c, currency, lang);
   return (
     <section className="space-y-3 border-t border-border pt-5">
@@ -249,10 +252,10 @@ function RewardsSection({ id, currency, canWrite }: { id: number; currency: stri
         </ul>
       )}
       {canWrite && (
-        <div className="flex flex-wrap gap-2" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (amount) adjust.mutate(); } }}>{/* inside the customer modal (a form): no nested <form> */}
-          <Input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="+5.00 / -2.50" className="w-32 tabular" inputMode="decimal" />
+        <div className="flex flex-wrap gap-2" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); book(); } }}>{/* inside the customer modal (a form): no nested <form> */}
+          <div className="w-40"><MoneyInput key={booked} value={amount} onChange={setAmount} allowNegative currency={currency} locale={lang} placeholder="5 / -2" aria-label={t('admin.rw_adjust')} /></div>
           <div className="min-w-40 flex-1"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('admin.rw_note_ph')} /></div>
-          <Button type="button" loading={adjust.isPending} disabled={!amount} onClick={() => { if (amount) adjust.mutate(); }}>{t('admin.rw_adjust')}</Button>
+          <Button type="button" loading={adjust.isPending} disabled={!amount} onClick={book}>{t('admin.rw_adjust')}</Button>
         </div>
       )}
     </section>

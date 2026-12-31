@@ -3,7 +3,7 @@ import { ChevronRight, Coins, RefreshCw } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { useCurrencies, useCurrencyAction, useSaveCurrencies } from '../lib/queries';
-import { fmtDate, fmtTime } from '../lib/format';
+import { fmtDate, fmtTime, fixed } from '../lib/format';
 import { centsInput, convertPrice, fmtMoney, parseMoney, roundPrice } from '../lib/money';
 import { Alert, Button, Card, CardBody, CardHeader, Field, Input, Select, useConfirm, useToast } from '../components/ui';
 import type { Currencies } from '../lib/types';
@@ -183,7 +183,7 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
                     {!l.live && raw.trim() === '' ? t('admin.fx_type_rate')
                       : l.live && !st?.rate ? t('admin.fx_first_on_save')
                         : Number.isNaN(rate) ? t('admin.sfb_rate_invalid', { currency: c })
-                          : `1 ${d.base} = ${rate.toFixed(4)} ${c} · ${fmtMoney(sample, d.base, lang)} → ${fmtMoney(convertPrice(sample, rate, v.round), c, lang)}`}
+                          : `1 ${d.base} = ${fixed(rate, 4)} ${c} · ${fmtMoney(sample, d.base, lang)} → ${fmtMoney(convertPrice(sample, rate, v.round), c, lang)}`}
                   </span>}
                 </div>
                 {l.live && st?.rate && (
@@ -204,7 +204,7 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
           })}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t('admin.sfb_round')} hint={t('admin.sfb_round_hint', { from: '12.37', to: (roundPrice(1237, v.round) / 100).toFixed(2) })}>
+          <Field label={t('admin.sfb_round')} hint={t('admin.sfb_round_hint', { from: fixed(12.37, 2), to: fixed(roundPrice(1237, v.round) / 100, 2) })}>
             {(id) => (
               <Select id={id} value={v.round} disabled={!canWrite} onChange={(e) => setValue({ ...v, round: e.target.value })}>
                 {d.rounds.map((m) => <option key={m} value={m}>{t(`admin.sfb_round_${m}`)}</option>)}

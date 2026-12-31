@@ -42,6 +42,7 @@ export function DomainsSettings() {
   const check = useMutation({
     mutationFn: (id: number) => api<{ status: Domain['status'] }>('POST', `/api/admin/domains/${id}/check`),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['domains'] }); toast(t(`admin.dom_status_${r.status || 'none'}`), r.status === 'ok' ? 'success' : 'error'); },
+    onError: (e) => toast((e as Error).message, 'error'),
   });
   const syncDNS = useMutation({
     mutationFn: (id: number) => api('POST', `/api/admin/domains/${id}/dns`),

@@ -1,4 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { fixed } from './format.ts';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './api';
 
 export type TicketStatus = 'open' | 'pending' | 'waiting' | 'resolved' | 'closed';
@@ -88,8 +90,17 @@ const qs = (f: ListFilter) => {
   return p.toString();
 };
 
-export const useTicketList = (f: ListFilter) =>
-  useQuery({ queryKey: ['tickets', f], queryFn: () => api<{ items: Ticket[]; total: number }>('GET', `/api/admin/tickets?${qs(f)}`), refetchInterval: 30_000 });
+/** The tickets of a filter, 50 at a time; `rows` are all that were loaded so far. */
+export const useTicketList = (f: ListFilter) => {
+  const list = useInfiniteQuery({
+    queryKey: ['tickets', f], initialPageParam: 0, refetchInterval: 30_000,
+    queryFn: ({ pageParam }) => api<{ items: Ticket[]; total: number }>('GET', `/api/admin/tickets?${qs({ ...f, offset: pageParam })}`),
+    getNextPageParam: (last, all) => { const n = all.reduce((s, p) => s + p.items.length, 0); return last.items.length > 0 && n < last.total ? n : undefined; },
+  });
+  // a ticket that moved between two pages while they were read is shown once
+  const rows = useMemo(() => list.data && [...new Map(list.data.pages.flatMap((p) => p.items).map((tk) => [tk.id, tk])).values()], [list.data]);
+  return { ...list, rows };
+};
 export const useTicketView = (id: number) =>
   useQuery({ queryKey: ['ticket', id], queryFn: () => api<TicketView>('GET', `/api/admin/tickets/${id}`), refetchInterval: 20_000 });
 export const useTicketMeta = () => useQuery({ queryKey: ['ticket-meta'], queryFn: () => api<TicketMeta>('GET', '/api/admin/tickets/meta'), staleTime: 60_000 });
@@ -127,7 +138,7 @@ export const statusTone: Record<TicketStatus, 'warning' | 'info' | 'neutral' | '
 };
 export const priorityTone: Record<Priority, 'neutral' | 'info' | 'warning' | 'danger'> = { low: 'neutral', normal: 'info', high: 'warning', urgent: 'danger' };
 
-export const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
+export const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${fixed(n / (1 << 20), 1)} MB`);
 
 /** Fills the placeholders of a saved reply. */
 export function fillReply(body: string, v: Record<string, string>) {

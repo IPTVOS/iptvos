@@ -1,3 +1,4 @@
+import { fixed } from './format.ts';
 // The 2.0 engine's dashboard, channel states and process view (#73): the API's
 // shapes and the pure helpers the pages share (tested in scripts/engine.test.mjs).
 
@@ -77,8 +78,8 @@ export function fmtBps(bps: number | null | undefined): string {
   if (bps == null) return '–';
   if (bps <= 0) return '0 kbit/s';
   const k = bps / 1000;
-  if (k >= 1_000_000) return `${(k / 1_000_000).toFixed(1)} Gbit/s`;
-  if (k >= 1000) return `${(k / 1000).toFixed(k >= 100_000 ? 0 : 1)} Mbit/s`;
+  if (k >= 1_000_000) return `${fixed(k / 1_000_000, 1)} Gbit/s`;
+  if (k >= 1000) return `${fixed(k / 1000, k >= 100_000 ? 0 : 1)} Mbit/s`;
   return `${Math.max(1, Math.round(k))} kbit/s`;
 }
 

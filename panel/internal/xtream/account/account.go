@@ -850,11 +850,13 @@ func (h *Handler) accountRenew(w http.ResponseWriter, r *http.Request, _ *sessio
 		return
 	}
 	if r.URL.Query().Get("quote") == "1" {
+		in.Coupon = h.couponOf(r, in.Coupon)
 		p, err := h.bill.Quote(r.Context(), nil, u, in.CheckoutRequest)
 		if err != nil {
 			h.bill.Fail(w, r, err)
 			return
 		}
+		h.couponAnswer(r, in.Coupon, p.CouponValid)
 		httpx.JSON(w, http.StatusOK, p)
 		return
 	}
@@ -969,7 +971,10 @@ func (h *Handler) accountQuote(w http.ResponseWriter, r *http.Request, s *sessio
 	} else {
 		buyer.UserID = &s.Line.ID
 	}
-	httpx.JSON(w, http.StatusOK, h.bill.QuoteCoupon(r.Context(), in.Code, in.Scope, in.PackageID, buyer))
+	code := h.couponOf(r, in.Code)
+	q := h.bill.QuoteCoupon(r.Context(), code, in.Scope, in.PackageID, buyer)
+	h.couponAnswer(r, code, q.Valid)
+	httpx.JSON(w, http.StatusOK, q)
 }
 
 // accountRewards: the customer's balance, what they earned, the log (the

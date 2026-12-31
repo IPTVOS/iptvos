@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { fixed } from '../lib/format';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Lock, LockOpen, Send } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
@@ -126,7 +127,7 @@ export function RequestDialog({ xc, onClose }: { xc: XC; onClose: () => void }) 
                             {asked && <span className="absolute inset-x-1 bottom-1"><Badge>{t('admin.requested')}</Badge></span>}
                           </span>
                           <span className="mt-1 line-clamp-2 block text-xs font-medium leading-tight text-text">{h.title}</span>
-                          <span className="block text-[11px] text-muted">{h.year > 0 ? h.year : ''}{h.rating ? ` · ★ ${h.rating.toFixed(1)}` : ''}</span>
+                          <span className="block text-[11px] text-muted">{h.year > 0 ? h.year : ''}{h.rating ? ` · ★ ${fixed(h.rating, 1)}` : ''}</span>
                         </button>
                       );
                     })}

@@ -5,7 +5,7 @@ import type Hls from 'hls.js';
 import { Video } from '../player/Video';
 import { toggleFullscreen } from '../lib/fullscreen';
 import { useI18n } from '../lib/i18n';
-import { fmtKbps, fmtRelative } from '../lib/format';
+import { fmtKbps, fmtRelative, fixed } from '../lib/format';
 import { usePreviewURL, useStreamLive } from '../lib/queries';
 import { trackBitrate } from '../lib/hlsRate';
 import { bufferedAhead, hlsOptions, type PreviewMode } from '../lib/hlsPreview';
@@ -334,8 +334,8 @@ export function PreviewDrawer({ stream, onClose }: { stream: Pick<Stream, 'id' |
           <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">{t('admin.live_player')}</h3>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px] tabular">
             <Row label={t('admin.live_resolution')}>{cs?.level ?? '–'}</Row>
-            <Row label={t('admin.live_buffer')}>{cs ? `${cs.buffer.toFixed(1)} s` : '–'}</Row>
-            <Row label={t('admin.live_latency')}>{cs?.latency != null ? `${cs.latency.toFixed(1)} s` : '–'}</Row>
+            <Row label={t('admin.live_buffer')}>{cs ? `${fixed(cs.buffer, 1)} s` : '–'}</Row>
+            <Row label={t('admin.live_latency')}>{cs?.latency != null ? `${fixed(cs.latency, 1)} s` : '–'}</Row>
             <Row label={t('admin.live_bitrate_player')}>{cs?.bitrate ? fmtKbps(cs.bitrate) : '–'}</Row>
             <Row label={<span title={t('admin.live_bandwidth_hint')}>{t('admin.live_bandwidth')}</span>}><span className="text-muted" title={t('admin.live_bandwidth_hint')}>{cs?.bandwidth ? fmtKbps(cs.bandwidth) : '–'}</span></Row>
             <Row label={t('admin.live_dropped')}>{cs?.dropped ?? 0}</Row>

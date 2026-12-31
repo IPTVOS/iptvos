@@ -981,9 +981,7 @@ func reserveCoupon(ctx context.Context, tx pgx.Tx, o *Order) error {
 	}
 	var pending int
 	var same bool
-	err = tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE status='pending'), COALESCE(bool_or(
- (account_id=$2 OR customer_id=$3 OR user_id=$4)),false) FROM orders
- WHERE coupon_id=$1 AND status IN ('paid','pending')`, c.ID, o.AccountID, o.CustomerID, o.UserID).Scan(&pending, &same)
+	err = tx.QueryRow(ctx, couponUses, c.ID, o.AccountID, o.CustomerID, o.UserID).Scan(&pending, &same)
 	if err != nil {
 		return err
 	}

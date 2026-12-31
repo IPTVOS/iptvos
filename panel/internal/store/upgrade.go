@@ -445,6 +445,20 @@ func lockLine(ctx context.Context, tx pgx.Tx, id int64) error {
 	return mapErr(tx.QueryRow(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, id).Scan(&one))
 }
 
+// NotExtendable is which of the lines cannot be extended with a line package:
+// restream lines, and with banned also the banned ones. owners nil = any owner's.
+func (s *Store) NotExtendable(ctx context.Context, owners, ids []int64, banned bool) (map[int64]bool, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM users WHERE id = ANY($1) AND ($2::bigint[] IS NULL OR owner_id = ANY($2))
+		AND (kind = 'restream' OR ($3 AND status = 'banned'))`, ids, owners, banned)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]bool{}
+	var id int64
+	_, err = pgx.ForEachRow(rows, []any{&id}, func() error { out[id] = true; return nil })
+	return out, err
+}
+
 // LinePackages maps lines to their package (0: none); owners nil = any owner's.
 func (s *Store) LinePackages(ctx context.Context, owners, ids []int64) (map[int64]int, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, COALESCE(package_id, 0) FROM users

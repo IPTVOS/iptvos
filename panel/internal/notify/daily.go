@@ -256,8 +256,8 @@ func (s *Service) dailyMail(lang string, lines []dailyLine, since, now time.Time
 	subject = "[" + s.serverName() + "] " + T("notify.daily_subject", "date", now.Format("02.01.2006"), "n", n, "down", strconv.Itoa(down))
 	period := since.Format("02.01. 15:04") + " – " + now.Format("02.01. 15:04")
 	panel := ""
-	if s.publicURL != "" {
-		panel = s.publicURL + s.adminPath()
+	if s.webURL() != "" {
+		panel = s.webURL() + s.adminPath()
 	}
 	kindList := func(m map[string]int) string {
 		var out []string

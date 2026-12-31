@@ -1,9 +1,10 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Inbox, LifeBuoy, Plus } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
 import { fmtRelative } from '../../lib/format';
+import { useListParams } from '../../lib/listState';
 import { useTicketCounts, useTicketList, useTicketMeta, type Box, type Ticket } from '../../lib/tickets';
 import { Button, Card, Checkbox, DataTable, EmptyState, PageHeader, SearchInput, Segmented, Select, Skeleton, Tabs, cn, type Column } from '../../components/ui';
 import { PriorityBadge, SLABadge, StatusBadge, slaSort } from './parts';
@@ -18,6 +19,9 @@ const RulesView = lazy(() => import('./Rules').then((m) => ({ default: m.RulesVi
 type Tab = Box | 'incidents' | 'kb' | 'stats' | 'replies' | 'rules' | 'settings';
 const STATUS = { active: 'open,pending,waiting', open: 'open', pending: 'pending', waiting: 'waiting', resolved: 'resolved', closed: 'closed', all: '' } as const;
 type StatusFilter = keyof typeof STATUS;
+const STATES = ['any', 'open', 'pending', 'waiting', 'resolved', 'closed'] as const;
+const LIST_KEYS = ['category', 'priority', 'assignee', 'overdue'] as const;
+const LIST_KEEP = ['tab'] as const;
 
 /** Support: what this account handles, what it asked the tier above, its tree, statistics. */
 export function TicketsPage() {
@@ -63,12 +67,14 @@ function TicketList({ box }: { box: Box }) {
   const { isStaff, admin } = useAuth();
   const navigate = useNavigate();
   const meta = useTicketMeta().data;
-  const [status, setStatus] = useState<StatusFilter>('active');
-  const [category, setCategory] = useState<number | null>(null);
-  const [priority, setPriority] = useState('');
-  const [assignee, setAssignee] = useState('');
-  const [q, setQ] = useState('');
-  const [overdue, setOverdue] = useState(() => new URLSearchParams(location.search).get('overdue') === '1');
+  // In the URL: Back from a ticket finds the list as it was. Without ?f= the open tickets are shown, ?f=any shows every state.
+  const l = useListParams(STATES, { keys: LIST_KEYS, keep: LIST_KEEP });
+  const status: StatusFilter = l.f === 'all' ? 'active' : l.f === 'any' ? 'all' : l.f;
+  const setStatus = (v: StatusFilter) => l.setF(v === 'active' ? 'all' : v === 'all' ? 'any' : v);
+  const category = Number(l.filters.category) || null;
+  const { priority = '', assignee = '' } = l.filters;
+  const overdue = l.filters.overdue === '1';
+  const { q, setQ } = l;
   const list = useTicketList({ box, status: STATUS[status], category, priority, assignee, q, overdue });
   const from = (tk: Ticket) => (tk.kind === 'customer' ? `${tk.requester_name || tk.line_name}${tk.line_name ? ` · ${tk.line_name}` : ''}` : tk.account_name);
   const columns: Column<Ticket>[] = [
@@ -98,31 +104,32 @@ function TicketList({ box }: { box: Box }) {
       <div className="flex flex-wrap items-center gap-2">
         <Segmented size="sm" value={status} onChange={setStatus} options={(Object.keys(STATUS) as StatusFilter[]).map((s) => ({ value: s, label: t(`admin.tk_filter_${s}`) }))} />
         <div className="flex-1" />
-        <Select value={category ?? ''} onChange={(e) => setCategory(Number(e.target.value) || null)} className="w-auto!" aria-label={t('admin.tk_category')}>
+        <Select value={category ?? ''} onChange={(e) => l.set('category', e.target.value)} className="w-auto!" aria-label={t('admin.tk_category')}>
           <option value="">{t('admin.tk_all_categories')}</option>
           {(meta?.categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </Select>
-        <Select value={priority} onChange={(e) => setPriority(e.target.value)} className="w-auto!" aria-label={t('admin.tk_priority')}>
+        <Select value={priority} onChange={(e) => l.set('priority', e.target.value)} className="w-auto!" aria-label={t('admin.tk_priority')}>
           <option value="">{t('admin.tk_all_priorities')}</option>
           {['urgent', 'high', 'normal', 'low'].map((p) => <option key={p} value={p}>{t(`admin.tk_prio_${p}`)}</option>)}
         </Select>
         {isStaff && box === 'handle' && (
-          <Select value={assignee} onChange={(e) => setAssignee(e.target.value)} className="w-auto!" aria-label={t('admin.tk_assignee')}>
+          <Select value={assignee} onChange={(e) => l.set('assignee', e.target.value)} className="w-auto!" aria-label={t('admin.tk_assignee')}>
             <option value="">{t('admin.tk_everyone')}</option>
             {admin && <option value={String(admin.id)}>{t('admin.tk_mine')}</option>}
             <option value="none">{t('admin.tk_unassigned')}</option>
           </Select>
         )}
-        <Checkbox checked={overdue} onChange={setOverdue} label={t('admin.tk_overdue')} />
+        <Checkbox checked={overdue} onChange={(on) => l.set('overdue', on ? '1' : '')} label={t('admin.tk_overdue')} />
         <SearchInput value={q} onChange={setQ} placeholder={t('admin.tk_search')} />
       </div>
       <Card>
         {list.isLoading ? <Skeleton className="m-4 h-40" /> : (
-          <DataTable rows={list.data?.items} columns={columns} rowKey={(tk) => tk.id} onRowClick={(tk) => navigate(`/tickets/${tk.id}`)}
-            empty={<EmptyState icon={box === 'handle' ? <Inbox /> : <LifeBuoy />} title={t(`admin.tk_empty_${box}`)} description={t(`admin.tk_empty_${box}_desc`)} />} />
+          <DataTable rows={list.rows} pageSize={0} columns={columns} rowKey={(tk) => tk.id} onRowClick={(tk) => navigate(`/tickets/${tk.id}`)}
+            empty={l.filtered ? <EmptyState title={t('admin.no_results')} action={<Button size="sm" onClick={l.clear}>{t('admin.filter_reset')}</Button>} />
+              : <EmptyState icon={box === 'handle' ? <Inbox /> : <LifeBuoy />} title={t(`admin.tk_empty_${box}`)} description={t(`admin.tk_empty_${box}_desc`)} />} />
         )}
       </Card>
-      {list.data && list.data.total > list.data.items.length && <p className="text-center text-xs text-muted">{t('admin.tk_more', { n: list.data.items.length, total: list.data.total })}</p>}
+      {list.hasNextPage && <div className="text-center"><Button size="sm" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{t('ui.show_more')}</Button></div>}
     </div>
   );
 }

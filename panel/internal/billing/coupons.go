@@ -32,12 +32,12 @@ func (s *Service) couponFor(ctx context.Context, code, scope string, amount int,
 		(c.MaxUses > 0 && c.Used >= c.MaxUses) {
 		return nil, 0, ErrCoupon
 	}
-	if c.OncePerBuyer {
-		used, err := s.st.CouponUsedBy(ctx, c.ID, o.AccountID, o.CustomerID, o.UserID)
+	if c.MaxUses > 0 || c.OncePerBuyer { // as the order counts them: open orders hold a use
+		pending, used, err := s.st.CouponUsedBy(ctx, c.ID, o.AccountID, o.CustomerID, o.UserID)
 		if err != nil {
 			return nil, 0, err
 		}
-		if used {
+		if (c.MaxUses > 0 && c.Used+pending >= c.MaxUses) || (c.OncePerBuyer && used) {
 			return nil, 0, ErrCoupon
 		}
 	}
@@ -200,7 +200,7 @@ func (s *Service) sendReminders(ctx context.Context) {
 		t := func(k string, args ...string) string { return s.b.T(lang, k, args...) }
 		link := s.webURL() + "/account/lines/" + strconv.FormatInt(l.UserID, 10)
 		at := s.renewLink(ctx, l.UserID, link)
-		vals := map[string]string{"line.username": l.Username, "line.expires": l.ExpDate.Format("2006-01-02"), "link": link,
+		vals := map[string]string{"line.username": l.Username, "line.expires": l.ExpDate.In(s.set.Get().Location()).Format("2006-01-02"), "link": link,
 			"customer.name": l.Name, "customer.email": l.Email}
 		if at != "" {
 			vals["link"], vals["renew"] = at, "yes"
@@ -214,7 +214,7 @@ func (s *Service) sendReminders(ctx context.Context) {
 			continue
 		}
 		var b strings.Builder
-		b.WriteString(t("mail.reminder_text", "name", s.serverName(), "line", l.Username, "date", l.ExpDate.Format("2006-01-02")) + "\n\n")
+		b.WriteString(t("mail.reminder_text", "name", s.serverName(), "line", l.Username, "date", l.ExpDate.In(s.set.Get().Location()).Format("2006-01-02")) + "\n\n")
 		if at != "" {
 			b.WriteString(t("mail.reminder_renew") + "\n" + at + "\n")
 		} else {

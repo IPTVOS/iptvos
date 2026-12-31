@@ -108,6 +108,7 @@ get() {
 		fail 20 "neither a download token of an install nor a link certificate: install the agent from the panel (Servers)"
 	fi
 	code="$(curl -sS --proto '=https' --max-time 900 "${auth[@]}" -o "$2" -w '%{http_code}' "$1" 2>/dev/null)" || rc=$?
+	[ "$rc" = 0 ] || fail 20 "the download of $1 from the panel was cut off (HTTP ${code:-none}, curl $rc)"
 	case "$code" in
 	200) return 0 ;;
 	404) fail 23 "the panel keeps no such release file: $1" ;;

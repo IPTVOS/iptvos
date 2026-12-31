@@ -1015,6 +1015,14 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, err.Error())
 		return
 	}
+	if u0.Status == "banned" && !p.IsStaff() { // it would be paid for and stay banned
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.line_banned")
+		return
+	}
+	if u0.Kind == "restream" && in.PackageID != nil {
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.restream_extend_package")
+		return
+	}
 	var plan *store.AccountPlan
 	if !p.IsStaff() {
 		var ok bool

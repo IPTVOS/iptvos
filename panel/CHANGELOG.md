@@ -4,10 +4,47 @@
 
 ### Changed
 - **Changing channels is instant on a full line.** On a line with one connection the next channel takes the place of the last one at once, with HLS too; before, it was refused for up to half a minute. On a line with several connections the next channel starts at once as well, and what the other devices watch goes on. **Update your stream servers** for this.
+- **HLS starts up to 2 seconds sooner** and runs closer to live, on channels with a keyframe every 1 or 2 seconds: their segments are now 2 seconds long instead of 3 or 4.
 - On a line with one connection, a second device in the same home now takes over instead of being refused, as with movies. Devices at other addresses are refused as before.
+- **Reward balance:** the first credit can be given on the customer's page, before the customer has any.
+- **Credit ledger:** older bookings can be loaded.
+- **Playlists keep their addresses:** a channel has the same encrypted link each time an app loads the list, so apps that tell channels apart by the link keep favourites and history. The links change once with this update. Links that expire or are tied to an address are still made anew each time.
+- **Catch-up in playlists:** channels with catch-up say so in the M3U list, for apps that can ask for past programmes from it.
+- **Playlists load faster:** the M3U list is sent packed to apps that ask for it, and the plain HTTP address of a panel with a domain packs its answers too.
+- **Catch-up on a full line** waits for the place of the channel just left, as live channels and films do.
+- **MAG-compatible boxes:** favourite films and series are kept, and long film lists open faster.
+- **Web player:** the list of past programmes goes back as far as the channel's catch-up.
+- **Webhooks:** lines bought or renewed in the shop send `line.created` and `line.extended`, with the order's reference in `order`. Trial lines send the same data as other lines.
+- **Lists stay as you left them:** the filters of **Lines** and **Tickets** are kept in the address, and after saving a line, channel or VOD stream you are back in the same filtered list.
+- **Unsaved changes:** packages, newsletters, 24/7 channels and new tickets ask before you leave the page, as lines and channels do.
+- **Tickets:** more than 50 tickets can be loaded, and a filter without a match says so and can be reset.
 
 ### Fixed
 - **Changing channels when the provider has no connection left:** the next channel gets the connection of one nobody watches any more; on a line with one connection also that of the channel just left. Before, there was an error for up to a minute.
+- **A source that does not answer** no longer keeps viewers waiting for a second try: the backup source plays after 5 seconds instead of 10. A source that sends data but no picture is left for the backup source too, after 15 seconds.
+- **Several servers:** while a source pauses or changes, viewers on the other servers are no longer shown the last seconds again.
+- **HLS:** a channel that does not start is answered after 8 seconds instead of 16.
+- **Viewer role:** the **Servers** page opens and shows how the servers do, without their addresses. Webhooks are shown to those who manage them.
+- **Replace URL:** the provider filter also finds a provider's addresses among the backup sources of other channels.
+- **TV guide:** a programme for which the guide gives no end runs until the next one of its channel when that starts within 6 hours; before, it always ended after 30 minutes. Counts from the next import.
+- **Renewing in the customer area keeps the extra connections** of a line, with their price; before, the renewal took them away without a word. When fewer connections would be left, the page says so.
+- **Extending lines:** a reseller no longer pays to extend a line the team has banned, and restream lines are extended by days only. In bulk such lines are left out and counted.
+- **Coupons:** a code that an open order still holds is shown as not valid at once, not only when ordering.
+- **Tickets:** an answer that was begun stays with its ticket when you follow a link to another one, Ctrl+Enter pressed twice sends once, and tags are only saved when you changed them. **Largest attachment** now counts in the forms too.
+- **Reward balance of a customer:** amounts such as "1.234,50" are read as they are meant, Enter pressed twice books once, and a refused booking says why.
+- **Web player:** channel up and down no longer goes round in circles when a channel is in several categories, and each channel is once in **All channels** and in the guide. A film finished on another device leaves **Continue watching**.
+- **TV guide:** channels are matched to the guide when their id differs only in capital letters.
+- **E-mails:** alerts, ticket answers and reports carry their link on panels without an address of their own too. Expiry dates in e-mails follow the time zone of the panel.
+- **Incidents:** an alert of a provider account closes about half an hour after the problem is over, not after up to two days. A domain that stays down keeps its incident open. When the database does not answer for a moment, problems that are still there are no longer reported as solved.
+- **Backups:** when files of the panel cannot be read, the backup is made without them, and the page, the health report and the alerts say how many are missing.
+- **Scheduled restarts of channels:** when very many channels restart at the same time, those due meanwhile are no longer left out, and times shortly before midnight count too.
+- **Library:** a series whose seasons did not all come from TMDB is filled in later instead of staying incomplete.
+- **Server:** `iptvos uninstall` works when the data folder is a disk of its own or a link, a download that was cut off says so, and `iptvos update --channel` waits long enough for the answer.
+- **Cleanup of old rows:** a failed cleanup is logged and tried again after 30 minutes.
+- **Lists that could not be loaded say so,** with **Try again**, instead of looking empty. A long list no longer jumps back to its first page when a row is added while you read it.
+- **Mass edit of resellers:** the number of selected resellers is the number that is changed, and those that failed stay selected.
+- **Numbers** such as sizes, bitrates and ratings are written as in the language of the page. Confirmations are read out by screen readers with their title and text.
+- **Actions that fail say so** in many more places, such as deleting a ticket category or checking a domain.
 
 ## [2.0.5] - 2027-01-01
 

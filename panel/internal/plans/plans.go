@@ -184,7 +184,7 @@ func (s *Service) LineAccess(ctx context.Context, accountID int64, adding bool) 
 // mail tells the plan's account (e-mail) and the team.
 func (s *Service) mail(ctx context.Context, ap *store.AccountPlan, key string) {
 	args := map[string]string{"plan": ap.Plan.Name, "account": ap.AccountName, "fee": ap.Fee.String(),
-		"credits": ap.Credits.String(), "until": ap.PaidUntil.Format("2006-01-02"),
+		"credits": ap.Credits.String(), "until": ap.PaidUntil.In(s.set.Get().Location()).Format("2006-01-02"),
 		"days": strconv.Itoa(s.set.Get().PlanGraceDays)}
 	if s.notify == nil {
 		return

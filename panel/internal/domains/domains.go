@@ -203,9 +203,9 @@ func (s *Service) report(d *store.Domain, status, detail string, exp *time.Time)
 	}
 	args := map[string]string{"host": d.Host, "status": status, "detail": detail}
 	switch {
-	case status != "ok" && d.Fails == 1: // now 2 in a row
+	case status != "ok" && d.Fails >= 1: // now 2 in a row; each further one keeps the incident open
 		s.notify.Notify(alert.Event{Type: alert.TypeHealth, Level: alert.LevelCritical, Key: "notify.domain_down", Args: args,
-			Link: "/settings#domains", Dedupe: "domain_down:" + d.Host, Window: 6 * time.Hour, Incident: "domain:" + d.Host})
+			Link: "/settings#domains", Dedupe: "domain_down:" + d.Host, Window: 6 * time.Hour, Repeat: d.Fails > 1, Incident: "domain:" + d.Host})
 	case status == "ok" && d.Fails >= 2:
 		s.notify.Notify(alert.Event{Type: alert.TypeHealth, Level: alert.LevelResolved, Key: "notify.domain_up", Args: args,
 			Link: "/settings#domains", Dedupe: "domain_up:" + d.Host, Incident: "domain:" + d.Host})

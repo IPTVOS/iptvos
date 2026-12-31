@@ -5,7 +5,7 @@ import { ArrowLeftRight, Check, ChevronDown, CircleAlert, Clock, ExternalLink, F
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
-import { fmtBytes, fmtDate } from '../../lib/format';
+import { fmtBytes, fmtDate, fixed } from '../../lib/format';
 import { useCategories, useLibraries, useRefreshItem, useSetItemCategory, useTMDBSearch, useTMDBStatus, useVODItem } from '../../lib/queries';
 import type { TitleDetail, VODEpisode, VODFile, VODItem } from '../../lib/types';
 import {
@@ -280,7 +280,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
               {files.some(isOwn) && <Badge tone="success"><HardDrive className="size-3" aria-hidden />{t('admin.t_src_files')}</Badge>}
               {links.length > 0 && <Badge>{t('admin.t_src_external')}</Badge>}
               {missing > 0 && <Badge tone="warning">{t('admin.t_state_missing')}{series && ` · ${t('admin.n_episodes', { n: missing })}`}</Badge>}
-              {item.rating > 0 && <Badge><Star className="size-3 fill-current text-warning" />{item.rating.toFixed(1)}</Badge>}
+              {item.rating > 0 && <Badge><Star className="size-3 fill-current text-warning" />{fixed(item.rating, 1)}</Badge>}
               {item.runtime > 0 && <Badge><Clock className="size-3" />{t('admin.runtime_min', { n: item.runtime })}</Badge>}
               {series && <Badge tone="info">{t('admin.n_seasons', { n: item.seasons })} · {t('admin.n_episodes', { n: item.episodes })}</Badge>}
               {item.genres.map((g) => <Badge key={g}>{g}</Badge>)}

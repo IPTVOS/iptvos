@@ -3,6 +3,7 @@ package admin
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
@@ -17,6 +18,7 @@ type lineQuote struct {
 	Lines        int           `json:"lines"`         // lines the action changes
 	NoPackage    int           `json:"no_package"`    // own_package: lines without a package they can be extended with
 	NeverExpires int           `json:"never_expires"` // lines an extension leaves as they are
+	Skipped      int           `json:"skipped"`       // lines an extension refuses: restream, and for resellers banned ones
 	Credits      credit.Amount `json:"credits"`       // the whole price
 	Upgrade      credit.Amount `json:"upgrade"`       // the part of it for the time left (a bigger package)
 	Upgraded     int           `json:"upgraded"`      // lines that pay such a part
@@ -68,6 +70,15 @@ func (h *Handler) quoteLines(w http.ResponseWriter, r *http.Request) {
 		out.Free = plan != nil
 	}
 	ids := dedupe(in.IDs)
+	if in.Action == "extend" {
+		skip, err := h.st.NotExtendable(r.Context(), scope, ids, !p.IsStaff())
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		ids = slices.DeleteFunc(ids, func(id int64) bool { return skip[id] })
+		out.Skipped = len(skip)
+	}
 	groups := map[int][]int64{}
 	if in.OwnPackage {
 		own, err := h.st.LinePackages(r.Context(), scope, ids)

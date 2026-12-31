@@ -91,7 +91,7 @@ type serverIssuer interface {
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
-	servers, global, issues := h.healthReport(r.Context())
+	servers, global, issues, _ := h.healthReport(r.Context())
 	for _, is := range global {
 		if is.Key != "admin.issue_backup" {
 			continue
@@ -105,9 +105,10 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"servers": servers, "issues": global, "problem_count": issues, "time": time.Now()})
 }
 
-// HealthIssues lists the current problems for the notification watcher.
-func (h *Handler) HealthIssues(ctx context.Context) []notify.Issue {
-	servers, global, _ := h.healthReport(ctx)
+// HealthIssues lists the current problems for the notification watcher;
+// complete is false when some could not be read.
+func (h *Handler) HealthIssues(ctx context.Context) (list []notify.Issue, complete bool) {
+	servers, global, _, complete := h.healthReport(ctx)
 	var out []notify.Issue
 	add := func(is healthIssue) {
 		out = append(out, notify.Issue{Level: is.Level, Key: is.Key, Args: is.Args, Link: is.Link, Server: is.Server})
@@ -120,7 +121,7 @@ func (h *Handler) HealthIssues(ctx context.Context) []notify.Issue {
 	for _, is := range global {
 		add(is)
 	}
-	return out
+	return out, complete
 }
 
 // dataDiskPct is how full the disk holding the panel data is.
@@ -134,7 +135,8 @@ func dataDiskPct(dir string) (float64, bool) {
 	return pct(total-free, total), true
 }
 
-func (h *Handler) healthReport(ctx context.Context) ([]serverHealth, []healthIssue, int) {
+func (h *Handler) healthReport(ctx context.Context) (_ []serverHealth, _ []healthIssue, problems int, complete bool) {
+	complete = true
 	var servers []serverHealth
 	var global []healthIssue
 
@@ -168,6 +170,11 @@ func (h *Handler) healthReport(ctx context.Context) ([]serverHealth, []healthIss
 			global = append(global, healthIssue{Level: "warning", Key: "admin.issue_backup", Link: "/backups", Args: map[string]string{"error": e}})
 		}
 	}
+	if h.backups != nil {
+		if n := h.backups.Missing(ctx); n > 0 {
+			global = append(global, healthIssue{Level: "warning", Key: "admin.issue_backup_files", Link: "/backups", Args: map[string]string{"value": strconv.Itoa(n)}})
+		}
+	}
 	if h.backups != nil && h.backups.RemoteProblem(ctx) != "" { // the page says why
 		global = append(global, healthIssue{Level: "warning", Key: "admin.issue_backup_remote", Link: "/backups"})
 	}
@@ -177,6 +184,8 @@ func (h *Handler) healthReport(ctx context.Context) ([]serverHealth, []healthIss
 				global = append(global, healthIssue{Level: "warning", Key: "admin.issue_epg", Link: "/epg", Args: map[string]string{"name": src.Name}})
 			}
 		}
+	} else {
+		complete = false
 	}
 	if provs, err := h.st.ListProviders(ctx); err == nil {
 		running, _ := h.prov.Running(ctx)
@@ -189,6 +198,8 @@ func (h *Handler) healthReport(ctx context.Context) ([]serverHealth, []healthIss
 					Args: map[string]string{"name": p.Name, "max": strconv.Itoa(p.MaxConnections)}})
 			}
 		}
+	} else {
+		complete = false
 	}
 	// The stream servers' errors (#183): each one is an incident until it
 	// ends (the health watcher, notify.WatchHealth).
@@ -198,6 +209,8 @@ func (h *Handler) healthReport(ctx context.Context) ([]serverHealth, []healthIss
 				global = append(global, healthIssue{Level: i.Level, Key: streamlink.IssueKey(i.Kind), Args: streamlink.IssueArgs(i),
 					Link: "/servers/" + strconv.FormatUint(uint64(i.ServerID), 10), Server: i.Server})
 			}
+		} else {
+			complete = false
 		}
 	}
 	// live channels without a stream server do not run (#188): an error
@@ -224,7 +237,7 @@ func (h *Handler) healthReport(ctx context.Context) ([]serverHealth, []healthIss
 	if global == nil {
 		global = []healthIssue{}
 	}
-	return servers, global, issues
+	return servers, global, issues, complete
 }
 
 // noServerLister is the stream engine's list of channels without a server.

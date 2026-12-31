@@ -29,6 +29,7 @@ export function SavedRepliesView() {
   const del = useMutation({
     mutationFn: (id: number) => api('DELETE', `/api/admin/tickets/replies/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['ticket-replies'] }),
+    onError: (e) => toast((e as Error).message, 'error'),
   });
   return (
     <div className="space-y-4">

@@ -27,6 +27,7 @@ package channel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -173,10 +174,11 @@ type Channel struct {
 	rd   Runner
 	log  *slog.Logger
 
-	buf   *buffer.Buffer
-	shape shaper        // the normalizer, or Direct Source's pass-through (direct.go)
-	fps   *fpsMeter     // Options.FPSRestart (fps.go); nil: off
-	q     *qualityMeter // frozen picture, no audio, loops (quality.go)
+	buf    *buffer.Buffer
+	starts int           // start points written, of the current session (run's goroutine)
+	shape  shaper        // the normalizer, or Direct Source's pass-through (direct.go)
+	fps    *fpsMeter     // Options.FPSRestart (fps.go); nil: off
+	q      *qualityMeter // frozen picture, no audio, loops (quality.go)
 
 	viewers  atomic.Int32
 	holds    atomic.Int32 // recorders: keep the channel running, not viewers
@@ -250,6 +252,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 			// a start point that joined a new session (or a clock jump) is
 			// marked in the buffer: HLS puts a discontinuity there
 			if start {
+				c.starts++
 				if j := n.Stats().Joints; j != joints {
 					joints = j
 					c.buf.MarkJoint()
@@ -594,7 +597,7 @@ func (c *Channel) run(ctx context.Context) {
 			case st.fails >= c.t.FailStreak && time.Since(st.streakStart) >= c.t.BreakerAfter:
 				c.openBreaker(idx)
 				next = idx + 1
-			case !st.retried:
+			case !st.retried && !(n > 1 && res.played == 0 && res.took >= slowFailure):
 				st.retried = true // the same source once more, at once
 			default:
 				st.retried = false
@@ -753,6 +756,7 @@ func (s *sess) abandon() {
 type result struct {
 	err     error
 	played  time.Duration
+	took    time.Duration // from its connect to its end
 	stop    bool
 	restart bool // Restart ended it
 	primary bool // the primary is due and only waited for a provider connection (ErrNoConnection)
@@ -804,6 +808,7 @@ func (c *Channel) session(ctx context.Context) result {
 		c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
 	}
 	c.shape.NewSession()
+	c.starts = 0
 	c.q.restart()
 	if c.fps != nil {
 		c.fps.restart()
@@ -852,6 +857,7 @@ func (c *Channel) session(ctx context.Context) result {
 		}
 		act.abandon()
 		c.shape.NewSession()
+		c.starts = 0
 		c.q.restart()
 		if c.fps != nil {
 			c.fps.restart()
@@ -916,12 +922,19 @@ func (c *Channel) session(ctx context.Context) result {
 			if !firstData.IsZero() {
 				played = time.Since(firstData)
 			}
-			return result{err: err, played: played, primary: waits}
+			return result{err: err, played: played, took: time.Since(act.start), primary: waits}
 		case now := <-idleTick.C:
 			if c.idle() {
 				act.abandon()
 				c.log.Info("idle stop")
 				return result{stop: true}
+			}
+			if c.noPicture(firstData) {
+				// data without a picture: the stall watchdog sees nothing wrong
+				act.abandon()
+				err := fmt.Errorf("no picture in %v", c.t.PrimaryKeyWait)
+				c.log.Warn("source sends data but no picture", "err", err)
+				return result{err: &source.Error{Kind: source.KindTransient, Err: err}, took: time.Since(act.start), primary: waits}
 			}
 			if c.fps != nil && !firstData.IsZero() {
 				if err := c.fps.check(now, c.t.FPSWindow, c.cfg.threshold()); err != nil {
@@ -980,6 +993,22 @@ func (c *Channel) session(ctx context.Context) result {
 			dropCand()
 		}
 	}
+}
+
+// slowFailure: a source that took this long to bring nothing (a connect or
+// answer timeout) is not tried once more before the next one: the viewers
+// would be gone (agent StartWait).
+const slowFailure = 3 * time.Second
+
+// noPicture: the playing source has sent data for PrimaryKeyWait without a
+// start point, and there is another source. (Direct Source is not looked at.)
+func (c *Channel) noPicture(first time.Time) bool {
+	if c.cfg.DirectSource || c.starts > 0 || first.IsZero() || time.Since(first) < c.t.PrimaryKeyWait {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.src) > 1
 }
 
 // primaryFailed notes why the primary src did not come back.

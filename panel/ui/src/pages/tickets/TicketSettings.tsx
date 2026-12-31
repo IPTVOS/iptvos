@@ -52,6 +52,7 @@ function Categories() {
   const del = useMutation({
     mutationFn: (id: number) => api('DELETE', `/api/admin/tickets/categories/${id}`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['ticket-categories'] }); qc.invalidateQueries({ queryKey: ['ticket-meta'] }); },
+    onError: (e) => toast((e as Error).message, 'error'),
   });
   const trName = edit?.translations?.tr?.name ?? '';
   return (

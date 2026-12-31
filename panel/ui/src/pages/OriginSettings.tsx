@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { fmtRelative } from '../lib/format';
 import type { SettingsValues } from '../lib/types';
-import { Alert, Badge, Button, Card, CardBody, CardHeader, Field, InfoTip, NumberInput, Switch, TipPart } from '../components/ui';
+import { Alert, Badge, Button, Card, CardBody, CardHeader, Field, InfoTip, NumberInput, Switch, TipPart, useToast } from '../components/ui';
 
 interface OriginState { cf_ranges: number; cf_updated: string | null; via_cloudflare: boolean; cf_unused: boolean; your_ip: string }
 interface Finding { key: string; level: 'ok' | 'warn' | 'info'; args?: Record<string, string> }
@@ -33,10 +33,12 @@ export function OriginSettings({ v, set, ro }: { v: SettingsValues; set: Set; ro
   const { t, lang } = useI18n();
   const q = useQuery({ queryKey: ['origin'], queryFn: () => api<OriginState>('GET', '/api/admin/origin'), refetchInterval: 30000 });
   const s = q.data;
+  const toast = useToast();
   const [leaks, setLeaks] = useState<{ findings: Finding[]; main_ips: string[] } | null>(null);
   const check = useMutation({
     mutationFn: () => api<{ findings: Finding[]; main_ips: string[] }>('GET', '/api/admin/origin/leaks'),
     onSuccess: setLeaks,
+    onError: (e) => toast((e as Error).message, 'error'),
   });
 
   const legacy = v.playlist_links === 'legacy'; // links with the password in them open anywhere

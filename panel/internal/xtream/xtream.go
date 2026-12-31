@@ -14,11 +14,13 @@ package xtream
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/clientip"
+	"io"
 	"net"
 	"net/http"
 	"path"
@@ -377,7 +379,15 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "audio/x-mpegurl; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="playlist.m3u"`)
 	w.Header().Set("Cache-Control", "no-store")
-	sb := bufio.NewWriterSize(w, 64<<10)
+	var body io.Writer = w
+	w.Header().Add("Vary", "Accept-Encoding")
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") { // Caddy does not pack this type
+		w.Header().Set("Content-Encoding", "gzip")
+		gz, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+		defer gz.Close() // after the flush below
+		body = gz
+	}
+	sb := bufio.NewWriterSize(body, 64<<10)
 	defer sb.Flush()
 	if plus {
 		// Players pick up the guide automatically from the header.
@@ -391,8 +401,8 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 		s := p.s
 		num = max(num, p.num)
 		if plus {
-			fmt.Fprintf(sb, "#EXTINF:-1 tvg-chno=\"%d\" tvg-id=\"%s\" tvg-name=\"%s\" tvg-logo=\"%s\" group-title=\"%s\",%s\n",
-				p.num, m3uAttr(s.EPGKey()), m3uAttr(s.Name), m3uAttr(logo(base, s.LogoURL)), m3uAttr(p.catName), m3uName(s.Name))
+			fmt.Fprintf(sb, "#EXTINF:-1 tvg-chno=\"%d\" tvg-id=\"%s\" tvg-name=\"%s\" tvg-logo=\"%s\" group-title=\"%s\"%s,%s\n",
+				p.num, m3uAttr(s.EPGKey()), m3uAttr(s.Name), m3uAttr(logo(base, s.LogoURL)), m3uAttr(p.catName), m3uCatchup(*s), m3uName(s.Name))
 		} else {
 			fmt.Fprintf(sb, "#EXTINF:-1,%s\n", m3uName(s.Name))
 		}
@@ -519,6 +529,10 @@ func (h *Handler) sendStream(w http.ResponseWriter, r *http.Request, u *store.Us
 				}
 				return "?u=" + sealed // /play/<token>/m3u8: the same address
 			})
+			return
+		}
+		if start, minutes, ok := shiftOf(r, time.Now()); ok { // the playlist's catch-up (m3uCatchup)
+			h.serveTimeshift(w, r, u, id, start, minutes, "")
 			return
 		}
 		h.engine2Live(w, r, u, s) // the stream servers (engine2.go)
@@ -919,6 +933,29 @@ func (h *Handler) lineMessage(r *http.Request, u *store.User) string {
 		return h.b.T(lang, "api.welcome", "server", h.serverName())
 	}
 	return strings.Join(parts, " · ")
+}
+
+// m3uCatchup tells the player in a channel's #EXTINF line that it has
+// catch-up: with "shift" it asks for the channel's own address with
+// ?utc=<start>&lutc=<now> (shiftOf).
+func m3uCatchup(s store.Stream) string {
+	on, days := archiveFlags(s)
+	if on == 0 || s.StreamType != "live" {
+		return ""
+	}
+	return ` catchup="shift" catchup-days="` + strconv.Itoa(days) + `"`
+}
+
+// shiftOf reads utc and lutc of a channel's address: from when to play, and
+// what the time is for the player. Without a time, or with one of the last
+// minute, the channel is meant live.
+func shiftOf(r *http.Request, now time.Time) (start time.Time, minutes int, ok bool) {
+	utc, err := strconv.ParseInt(r.URL.Query().Get("utc"), 10, 64)
+	if err != nil || utc <= 0 || now.Unix()-utc < 60 {
+		return time.Time{}, 0, false
+	}
+	// "shift" names no end: it plays on up to now
+	return time.Unix(utc, 0), int(min((now.Unix()-utc)/60, maxShiftMinutes)), true
 }
 
 // m3uName is a name as it may appear after the comma of #EXTINF: one line,

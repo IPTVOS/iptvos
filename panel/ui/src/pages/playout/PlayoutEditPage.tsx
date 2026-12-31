@@ -8,7 +8,7 @@ import { api } from '../../lib/api';
 import { useBouquets, useCategories, useLibraries, usePlayout, useSavePlayout, useVODItems } from '../../lib/queries';
 import type { MediaInfo, PlayoutCheck, PlayoutEntry, PlayoutFolder, PlayoutItemInput, PlayoutPreview, VODEpisode, VODItem } from '../../lib/types';
 import {
-  Alert, Button, Card, CardBody, CardHeader, Modal, EmptyState, Field, Input, MultiSelect, PageHeader, SearchInput, Select, Skeleton, Switch, cn, errorMessage, useToast, FormBar } from '../../components/ui';
+  Alert, Button, Card, CardBody, CardHeader, Modal, EmptyState, Field, Input, MultiSelect, PageHeader, SearchInput, Select, Skeleton, Switch, cn, errorMessage, useToast, FormBar, useLeaveGuard } from '../../components/ui';
 import { Logo } from '../ChannelsPage';
 import { LogoPicker } from '../LogoPicker';
 import { PreviewDrawer } from '../StreamPreview';
@@ -223,6 +223,7 @@ export function PlayoutEditPage() {
 
   // An edited programme is checked before it is saved: the first title sets the codecs, the servers the files.
   const edited = isNew || dirtyItems;
+  const leave = useLeaveGuard(isNew ? !!name.trim() || !!logo || (rows ?? []).length > 0 || catIds.length > 0 || bqIds.length > 0 : dirtyItems);
   const listKey = JSON.stringify([toCheck(rows ?? []), serverIds]);
   useEffect(() => {
     const [items, servers] = JSON.parse(listKey) as [PlayoutItemInput[], number[]];
@@ -283,7 +284,7 @@ export function PlayoutEditPage() {
         const r = await save.mutateAsync({ create: { name: name.trim(), logo_url: logo, category_ids: catIds, bouquet_ids: bqIds, items, server_ids: serverIds } });
         setDirtyItems(false); // the page stays, with the channel as saved
         toast(t('admin.playout_created'));
-        nav(`/playout/${r.stream_id}`, { replace: true });
+        leave(() => nav(`/playout/${r.stream_id}`, { replace: true }));
       } else {
         const r = await save.mutateAsync({ id: id!, update: { items, restart } });
         setDirtyItems(false); // the saved programme comes back from the panel (durations, positions)

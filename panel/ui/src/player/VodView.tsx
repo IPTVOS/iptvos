@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { fixed } from '../lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Check, Flag, Heart, Play, RotateCcw, Star } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
@@ -121,7 +122,7 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
               <button key={c.id} type="button" onClick={() => setOpen(c)} className="group text-left">
                 <div className="relative">
                   <Poster src={c.poster} title={c.title} className="transition-transform group-hover:scale-[1.03] group-focus-visible:ring-2 group-focus-visible:ring-primary" />
-                  {c.rating > 0 && <span className="absolute top-1.5 left-1.5 flex items-center gap-0.5 rounded bg-black/70 px-1 py-0.5 text-[11px] font-semibold text-white"><Star className="size-3 fill-warning text-warning" />{c.rating.toFixed(1)}</span>}
+                  {c.rating > 0 && <span className="absolute top-1.5 left-1.5 flex items-center gap-0.5 rounded bg-black/70 px-1 py-0.5 text-[11px] font-semibold text-white"><Star className="size-3 fill-warning text-warning" />{fixed(c.rating, 1)}</span>}
                   {favs.includes(c.id) && <Heart className="absolute top-1.5 right-1.5 size-4 fill-danger text-danger drop-shadow" />}
                   {r && r.dur > 0 && <div className="absolute inset-x-1.5 bottom-1.5 h-1 overflow-hidden rounded-full bg-black/60"><div className="h-full bg-primary" style={{ width: `${(100 * r.pos) / r.dur}%` }} /></div>}
                 </div>
@@ -220,7 +221,7 @@ function Detail({ xc, kind, card, onBack, fav, onFav, onReport, onRequest }: { x
                 <h1 className="text-2xl font-semibold text-text">{card.title}</h1>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
                   {card.year && <span>{card.year}</span>}
-                  {card.rating > 0 && <span className="flex items-center gap-1"><Star className="size-3.5 fill-warning text-warning" />{card.rating.toFixed(1)}</span>}
+                  {card.rating > 0 && <span className="flex items-center gap-1"><Star className="size-3.5 fill-warning text-warning" />{fixed(card.rating, 1)}</span>}
                   {info?.genre && <span>{info.genre}</span>}
                   {kind === 'movie' && movie.data?.info.duration && <span>{movie.data.info.duration}</span>}
                 </div>

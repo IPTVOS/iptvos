@@ -93,7 +93,8 @@ func TestSetupAndBackupHealth(t *testing.T) {
 	}
 
 	problem := func() *notify.Issue {
-		for _, i := range h.HealthIssues(ctx) {
+		list, _ := h.HealthIssues(ctx)
+		for _, i := range list {
 			if i.Key == "admin.issue_backup" {
 				return &i
 			}

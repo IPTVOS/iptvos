@@ -130,7 +130,7 @@ function CustomerHome({ s }: { s: Session }) {
 function VerifyBanner() {
   const { t } = useI18n();
   const toast = useToast();
-  const resend = useMutation({ mutationFn: () => api('POST', '/api/account/verify/resend'), onSuccess: () => toast(t('account.verify_sent')) });
+  const resend = useMutation({ mutationFn: () => api('POST', '/api/account/verify/resend'), onSuccess: () => toast(t('account.verify_sent')), onError: (e) => toast((e as Error).message, 'error') });
   return (
     <Alert tone="warning" title={t('account.verify_needed')}>
       {t('account.verify_needed_desc')}{' '}
@@ -207,12 +207,14 @@ function LineView({ s }: { s: Session }) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const confirm = useConfirm();
+  const toast = useToast();
   const [params, setParams] = useSearchParams();
   const base = `/api/account/lines/${id}`;
   const line = useQuery({ queryKey: ['account-line', id], queryFn: () => api<LineDetail>('GET', base) });
   const remove = useMutation({
     mutationFn: () => api('DELETE', base),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['account-lines'] }); nav('/account'); },
+    onError: (e) => toast((e as Error).message, 'error'),
   });
   const me = line.data;
   const orderRef = params.get('order');
@@ -350,7 +352,7 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
   const packages = useQuery({ queryKey: ['account-line-packages', base], queryFn: () => api<ShopPackage[]>('GET', `${base}/packages`) });
   const [pick, setPick] = useState<string | null>(null);
   const [months, setMonths] = useState(1);
-  const [extra, setExtra] = useState(0);
+  const [picked, setExtra] = useState<number | null>(null); // extra connections; null: as many as the line has
   const [pay, setPay] = useState<PayChoice>({ method: methods.pay11 ? '11pay' : 'manual', coupon: '' });
   const [useRw, setUseRw] = useState(false);
   const renew = useMutation({
@@ -363,6 +365,10 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
   const cp: ShopPackage | undefined = list.find((p) => keyOf(p) === pick) ?? list.find((p) => p.name === line.package) ?? list[0];
   const periods = restream ? cp?.periods ?? [] : [];
   const rsMonths = periods.some((p) => p.months === months) ? months : periods[0]?.months ?? 1;
+  const extraMax = !restream && cp?.extra_conn_cents ? cp.extra_conn_max ?? 0 : 0;
+  const extra = Math.min(picked ?? line.extra_connections ?? 0, extraMax);
+  // what the line loses with this choice (0 connections: no limit)
+  const fewer = !restream && !line.is_trial && !!cp && cp.max_connections > 0 && (line.max_connections === 0 || cp.max_connections + extra < line.max_connections);
   const req = cp && {
     package_id: cp.id, use_rewards: useRw || undefined,
     ...(restream ? { months: rsMonths } : { ...(cp.months ? { months: cp.months } : {}), ...(extra > 0 ? { extra_connections: extra } : {}) }),
@@ -376,7 +382,6 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
   if (packages.isLoadingError) return <Alert tone="danger">{(packages.error as Error).message}</Alert>;
   if (!cp) return null;
   const chosen = keyOf(cp);
-  const extraMax = !restream && cp?.extra_conn_cents ? cp.extra_conn_max ?? 0 : 0;
   return (
     <Card>
       <CardHeader icon={<RefreshCw />} title={t('account.renew_title')} description={t('account.renew_sub')} />
@@ -384,7 +389,7 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
         {renew.error && <Alert tone="danger">{(renew.error as Error).message}</Alert>}
         <div className="grid gap-2 sm:grid-cols-2">
           {list.map((p) => (
-            <button key={keyOf(p)} type="button" onClick={() => { setPick(keyOf(p)); setExtra(0); }}
+            <button key={keyOf(p)} type="button" onClick={() => { setPick(keyOf(p)); setExtra(null); }}
               className={cn('rounded-md border px-3.5 py-3 text-left transition-colors', chosen === keyOf(p) ? 'border-primary bg-primary-soft' : 'border-border hover:bg-surface-3')}>
               <div className="flex items-baseline justify-between gap-2">
                 <span className="font-medium text-text">{p.name}{p.months ? ` · ${periodName(t, p.months)}` : ''}</span>
@@ -411,6 +416,7 @@ function Renew({ base, line, offer, rewards, viewOnly }: { base: string; line: L
             )}
           </Field>
         )}
+        {fewer && cp && <Alert tone="warning">{t('account.renew_fewer', { now: line.max_connections || '∞', n: cp.max_connections + extra })}</Alert>}
         <UseRewards rewards={methods.rewards ? rewards : undefined} currency={currency} value={useRw} onChange={setUseRw} />
         <PayOptions pay11={methods.pay11} manual={methods.manual} coupons={methods.coupons} scope="renew" packageId={cp.id} currency={currency}
           check={async (code) => { const q = await quoteOf(code); return { valid: q.coupon_valid, total_cents: q.total_cents }; }}
