@@ -1,8 +1,13 @@
 package admin
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/IPTVOS/iptvos/panel/internal/config"
 )
 
 const updatePlaylist = `#EXTM3U
@@ -99,4 +104,39 @@ func TestImportUpdatesExisting(t *testing.T) {
 	}
 	headers("a source on the same host keeps them", `{}`, 1)
 	expect("one takes what is set", one, state{"http://new.example/live/u/p/1.ts", "list.one", 2, []int32{b}, 1})
+}
+
+// TestImportUpdateProvider: a playlist without a provider moves a channel to
+// another host: the old provider's login limit and settings are not the new
+// source's. On the same host the provider stays.
+func TestImportUpdateProvider(t *testing.T) {
+	r := newSourceRig(t, updatePlaylist)
+	one, two := r.channel("one", "http://old.example/live/u/p/1.ts"), r.channel("two", "http://new.example/live/u0/p0/2.ts")
+	db := r.st.Pool()
+	for id, name := range map[int64]string{one: "Demo One", two: "Demo Two"} {
+		if _, err := db.Exec(r.ctx, `UPDATE streams SET name = $2, provider_id = $3, name_sync = true WHERE id = $1`, id, name, r.prov); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { _, _ = db.Exec(r.ctx, `DELETE FROM categories WHERE name = $1`, "News "+r.tag) })
+	r.h.cfg = &config.Config{DataDir: t.TempDir()}
+	const file = "0123456789abcdef0123456789abcdef"
+	if err := errors.Join(os.MkdirAll(r.h.importDir(), 0o700), os.WriteFile(filepath.Join(r.h.importDir(), file+".m3u"), []byte(updatePlaylist), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := r.call("POST", 0, map[string]any{"url": uploadPrefix + file,
+		"mapping": []map[string]any{{"name": "News", "type": "live", "target_name": "News " + r.tag, "duplicates": "update"}}}, r.h.importRun); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	for id, want := range map[int64]*int64{one: nil, two: &r.prov} {
+		var url string
+		var got *int64
+		var sync bool
+		if err := db.QueryRow(r.ctx, `SELECT source_url, provider_id, name_sync FROM streams WHERE id = $1`, id).Scan(&url, &got, &sync); err != nil {
+			t.Fatal(err)
+		}
+		if url[:22] != "http://new.example/liv" || (got == nil) != (want == nil) || got != nil && *got != *want || sync != (want != nil) {
+			t.Errorf("channel %d: %s provider %v name_sync %v, want provider %v", id, url, got, sync, want)
+		}
+	}
 }
