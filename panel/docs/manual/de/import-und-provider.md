@@ -105,6 +105,9 @@ Wähle oben:
 - **Datei**: eine `.m3u`- / `.m3u8`-Datei von deinem Computer, bis 256 MB. Sie
   bleibt eine Stunde auf dem Server, lange genug für Prüfung und Import.
 
+Zeichen, die nicht in UTF-8 vorliegen, liest das Panel als Windows-1252, die
+Kodierung älterer westeuropäischer Playlists.
+
 Klicke **Vorschau laden**. Eine große Playlist kann einige Minuten dauern. Danach
 zeigt das Panel Hinweise, wenn nötig:
 

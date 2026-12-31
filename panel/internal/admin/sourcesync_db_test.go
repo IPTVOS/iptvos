@@ -577,3 +577,31 @@ func TestMovedSeriesOneLanguage(t *testing.T) {
 		}
 	}
 }
+
+// Names that earlier versions stored with unreadable letters are the same
+// titles once the playlist's encoding is read: they play on, get their name,
+// and no import makes them a second time.
+func TestUnreadableNamesAreTheSameTitles(t *testing.T) {
+	r := newVODRig(t)
+	films, series := "FR | Films $T", "FR | Series $T"
+	r.list(films+" ; Café étoilé (2018) ; http://one.example/movie/u/p/$T1.mkv", films+" ; Harbour Lights (2020) ; http://one.example/movie/u/p/$T2.mkv",
+		series+" ; Vallée (2019) S01 E01 ; http://one.example/series/u/p/$T3.mkv")
+	load := func() {
+		t.Helper()
+		r.importAll(nil, films)
+		r.importAll(map[string]any{"as_series": true}, series)
+	}
+	r.reload()
+	load()
+	want := r.q(rigFiles)
+	garble := `translate(%s, 'éÉ', '��')`
+	r.exec(`UPDATE vod_items SET title = `+fmt.Sprintf(garble, "title")+`, folder = `+fmt.Sprintf(garble, "folder")+`, metadata_at = now(), metadata_error = 'no match'
+		WHERE id IN (SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '%')`, r.tag)
+	r.exec(`UPDATE vod_files SET source_name = `+fmt.Sprintf(garble, "source_name")+` WHERE source_url LIKE '%' || $1 || '%'`, r.tag)
+	r.reload()
+	r.want("the names are read", r.q(rigFiles), want)
+	r.want("and asked for at TMDB", r.q(`SELECT DISTINCT (i.metadata_at IS NULL)::text FROM vod_items i JOIN vod_files f ON f.item_id = i.id WHERE f.source_url LIKE '%' || $1 || '%' AND i.title LIKE '%é%'`), "true")
+	load()
+	r.want("nothing twice", r.q(rigFiles), want)
+	r.want("the series' key", r.q(`SELECT DISTINCT i.folder FROM vod_items i JOIN vod_files f ON f.item_id = i.id WHERE f.source_url LIKE '%' || $1 || '3.mkv'`), "vallée (2019)")
+}

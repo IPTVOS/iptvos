@@ -103,6 +103,9 @@ Choose at the top:
 - **File**: an `.m3u` / `.m3u8` file from your computer, up to 256 MB. It stays
   on the server for an hour, long enough for the review and the import.
 
+Letters that are not in UTF-8 are read as Windows-1252, the encoding of older
+Western European playlists.
+
 Click **Load preview**. A large playlist can take several minutes. Afterwards
 the panel shows notes where needed:
 

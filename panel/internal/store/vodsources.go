@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -105,6 +106,9 @@ type providerFile struct {
 // likeness compares a playlist entry with the file's title and the name its
 // own entry had ("" = not known).
 func (f *providerFile) likeness(e *ImportEntry, name string) likeness {
+	if onceGarbled(name, e.Name) || f.garbledTitle(e) != "" {
+		return sameTitle
+	}
 	id := identityOf(e.Name, f.episode > 0)
 	best := compareTitles(libraryIdentity(f.title, f.year, f.season, f.num), id)
 	if best < sameTitle && f.original != "" { // the title is TMDB's by now
@@ -114,6 +118,28 @@ func (f *providerFile) likeness(e *ImportEntry, name string) likeness {
 		best = max(best, compareTitles(identityOf(name, f.episode > 0), id))
 	}
 	return best
+}
+
+// garbledTitle is the title an entry gives the file's own one that was stored
+// with unreadable letters ("" = it was not, or the entry is another title).
+func (f *providerFile) garbledTitle(e *ImportEntry) string {
+	if !strings.ContainsRune(f.title, unicode.ReplacementChar) {
+		return ""
+	}
+	if t, _ := entryTitle(e.Name, f.episode > 0); onceGarbled(f.title, t) {
+		return t
+	}
+	return ""
+}
+
+// readTitle gives a title stored with unreadable letters its name, a series
+// also the key it is found by; TMDB is asked again when it did not know it.
+func readTitle(b *pgx.Batch, f *providerFile, title string) {
+	b.Queue(`UPDATE vod_items i SET title = $2, updated_at = now(), metadata_error = CASE WHEN tmdb_id IS NULL THEN '' ELSE metadata_error END,
+			metadata_at = CASE WHEN tmdb_id IS NULL AND metadata_error <> '' THEN NULL ELSE metadata_at END,
+			folder = CASE WHEN left(folder, length($3)) = $3 AND NOT EXISTS (SELECT 1 FROM vod_items o WHERE o.library_id = i.library_id AND o.folder = $4 || substr(i.folder, length($3) + 1))
+				THEN $4 || substr(folder, length($3) + 1) ELSE folder END
+		WHERE id = $1 AND title = $5`, f.item, title, RemoteKey(f.title, f.year), RemoteKey(title, f.year), f.title)
 }
 
 // SyncProviderFiles compares a provider's films and episodes in the library
@@ -208,6 +234,8 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 	var namedIDs []int64
 	var names []string
 	var lost []*providerFile // not listed under their URL
+	b := &pgx.Batch{}
+	read := map[int64]bool{} // titles that got their letters back
 	for i := range files {
 		f := &files[i]
 		if !f.adopt && !f.byHand && !f.missing {
@@ -245,6 +273,10 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 			if f.name != e.Name {
 				namedIDs, names = append(namedIDs, f.id), append(names, e.Name)
 			}
+			if t := f.garbledTitle(e); t != "" && !read[f.item] {
+				read[f.item] = true
+				readTitle(b, f, t)
+			}
 			continue
 		}
 		if f.adopt && (!hosts[urlHost(f.url)] || shared[urlHost(f.url)] || sourceKey(f.url) == "" || len(byKey[sourceKey(f.url)]) == 0) {
@@ -261,8 +293,13 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 
 	target := relinkable(lost, byKey, byName, held)
 	for _, f := range lost {
-		if target[f.id].ImportEntry == nil && !f.adopt && !f.missing && !f.byHand {
+		if e := target[f.id].ImportEntry; e == nil && !f.adopt && !f.missing && !f.byHand {
 			gone = append(gone, f.id)
+		} else if e != nil && !read[f.item] {
+			if t := f.garbledTitle(e); t != "" {
+				read[f.item] = true
+				readTitle(b, f, t)
+			}
 		}
 	}
 	gone = append(out.List.confirm(gone, before), reused...) // the entry is there: no matter of a short playlist
@@ -273,7 +310,6 @@ func (s *Store) SyncProviderFiles(ctx context.Context, providerID int64, entries
 		}
 	}
 	out.Back = len(back)
-	b := &pgx.Batch{}
 	if len(adopt) > 0 {
 		b.Queue(`UPDATE vod_files SET provider_id = $1 WHERE id = ANY($2)`, providerID, adopt)
 	}
