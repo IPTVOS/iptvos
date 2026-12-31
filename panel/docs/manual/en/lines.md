@@ -107,7 +107,7 @@ In the **Subscription** card:
 |---|---|
 | **Panel default** | Uses the default from **Settings › General**. |
 | **Show** | Adult categories are visible like all others. |
-| **Lock with PIN** | The web player keeps adult categories locked until the PIN is entered. Apps use their own parental control. |
+| **Lock with PIN** | The web player and the portal of a box hide adult channels and movies until the PIN is entered. Apps use their own parental control. |
 | **Hide completely** | Adult channels are removed from playlist, apps and EPG and cannot be played. |
 
   With **Lock with PIN** you can set a **PIN** of 4–8 digits.

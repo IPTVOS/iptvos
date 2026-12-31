@@ -7,6 +7,7 @@ import { useBrand, useBrandTitle } from '../lib/brand';
 import { Menu, cn, useToast } from '../components/ui';
 import { XC, currentSession, pullResume, saveAccount, setSession, type Account, type UserInfo } from './api';
 import { Login, Refused, signIn } from './Login';
+import { useAdultLock } from './adult';
 import { LiveView } from './LiveView';
 import { GuideView, type GuideIntent } from './GuideView';
 import { VodView, type ReportTarget } from './VodView';
@@ -54,10 +55,11 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
   const { t, lang } = useI18n();
   const toast = useToast();
   const xc = useMemo(() => new XC(acc), [acc]);
+  const adult = useAdultLock(xc, info);
   const [view, setView] = useState<View>(() => (sessionStorage.getItem('iptvos.player.view') as View) || 'live');
   const [report, setReport] = useState<ReportTarget | null>(null);
   const [requests, setRequests] = useState(false);
-  const [intent, setIntent] = useState<(GuideIntent & { at: number }) | null>(null);
+  const [intent, setIntent] = useState<GuideIntent | null>(null);
   const [synced, setSynced] = useState(false);
   // Continue watching from other devices before the VOD views read it.
   useEffect(() => { pullResume(xc).finally(() => setSynced(true)); }, [xc]);
@@ -120,10 +122,10 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
         <Banner tone="warning" icon={<CalendarClock />} onClose={() => setHideExpiry(true)} closeLabel={t('admin.close')}>{t('ui.expiry_banner', { date: exp })}</Banner>
       )}
       <main className="flex min-h-0 flex-1 flex-col">
-        {view === 'live' && <LiveView key={acc.username} xc={xc} onReport={setReport} adultLock={info.adult_mode === 'pin'} pinSet={!!info.adult_pin_set} intent={intent} />}
-        {view === 'guide' && <GuideView xc={xc} onOpen={(i) => { setIntent({ ...i, at: Date.now() }); setView('live'); }} />}
-        {view === 'movie' && <VodView key={synced ? 'movie' : 'movie-local'} xc={xc} kind="movie" onReport={setReport} onRequest={() => setRequests(true)} />}
-        {view === 'series' && <VodView key={synced ? 'series' : 'series-local'} xc={xc} kind="series" onReport={setReport} onRequest={() => setRequests(true)} />}
+        {view === 'live' && <LiveView key={acc.username} xc={xc} onReport={setReport} adult={adult} intent={intent} onIntent={() => setIntent(null)} />}
+        {view === 'guide' && <GuideView xc={xc} adult={adult} onOpen={(i) => { setIntent(i); setView('live'); }} />}
+        {view === 'movie' && <VodView key={synced ? 'movie' : 'movie-local'} xc={xc} adult={adult} kind="movie" onReport={setReport} onRequest={() => setRequests(true)} />}
+        {view === 'series' && <VodView key={synced ? 'series' : 'series-local'} xc={xc} adult={adult} kind="series" onReport={setReport} onRequest={() => setRequests(true)} />}
       </main>
       {report && <ReportDialog xc={xc} target={report} onClose={() => setReport(null)} />}
       {requests && <RequestDialog xc={xc} onClose={() => setRequests(false)} />}

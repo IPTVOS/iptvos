@@ -13,9 +13,9 @@ export interface UserInfo {
 export interface Category { category_id: string; category_name: string }
 export interface LiveStream { stream_id: number; num: number; name: string; stream_icon: string; category_id: string; epg_channel_id: string | null; is_adult?: string; tv_archive?: number; tv_archive_duration?: number }
 export interface VodStream {
-  stream_id: number; name: string; title?: string; year?: string; stream_icon: string; category_id: string; category_ids?: number[]; container_extension: string; rating: string; added: string;
+  stream_id: number; name: string; title?: string; year?: string; stream_icon: string; category_id: string; category_ids?: number[]; container_extension: string; rating: string; added: string; is_adult?: string;
 }
-export interface Series { series_id: number; name: string; cover: string; plot: string; genre: string; rating: string; releaseDate?: string; category_id: string; category_ids?: number[]; backdrop_path?: string[]; last_modified?: string }
+export interface Series { series_id: number; name: string; cover: string; plot: string; genre: string; rating: string; releaseDate?: string; category_id: string; category_ids?: number[]; backdrop_path?: string[]; last_modified?: string; is_adult?: string }
 export interface VodInfo {
   info: { name?: string; description?: string; plot?: string; genre?: string; releasedate?: string; duration?: string; rating?: string; cast?: string; director?: string; backdrop_path?: string[]; cover_big?: string; youtube_trailer?: string };
   movie_data: { stream_id: number; name: string; container_extension: string };
