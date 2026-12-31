@@ -1095,14 +1095,16 @@ type VODEpisode struct {
 	Runtime   int        `json:"runtime"`
 	Container string     `json:"container"`
 	Files     int        `json:"files"`
+	Missing   bool       `json:"missing,omitempty"` // no provider lists any of its sources any more
 	AddedAt   time.Time  `json:"added_at"`
 }
 
 func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, error) {
 	rows, err := s.pool.Query(ctx, `SELECT e.id, e.season, e.episode, e.title, e.overview, e.air_date, e.still, e.runtime,
 		COALESCE((SELECT f.container FROM vod_files f WHERE f.episode_id = e.id ORDER BY `+bestFirst+` LIMIT 1), ''),
-		(SELECT count(*) FROM vod_files f WHERE f.episode_id = e.id), e.added_at
-		FROM vod_episodes e WHERE e.item_id = $1 ORDER BY e.season, e.episode`, itemID)
+		n.files, n.files > 0 AND n.missing = n.files, e.added_at
+		FROM vod_episodes e CROSS JOIN LATERAL (SELECT count(*) AS files, count(f.source_missing_at) AS missing FROM vod_files f WHERE f.episode_id = e.id) n
+		WHERE e.item_id = $1 ORDER BY e.season, e.episode`, itemID)
 	if err != nil {
 		return nil, err
 	}
@@ -1110,7 +1112,7 @@ func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, e
 	out := []VODEpisode{}
 	for rows.Next() {
 		var e VODEpisode
-		if err := rows.Scan(&e.ID, &e.Season, &e.Episode, &e.Title, &e.Overview, &e.AirDate, &e.Still, &e.Runtime, &e.Container, &e.Files, &e.AddedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.Season, &e.Episode, &e.Title, &e.Overview, &e.AirDate, &e.Still, &e.Runtime, &e.Container, &e.Files, &e.Missing, &e.AddedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
