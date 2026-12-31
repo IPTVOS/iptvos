@@ -189,12 +189,17 @@ func (e *Engine) StatMinute() StatMinute {
 	m.servers, m.chans, m.watch = nil, nil, nil
 	e.mu.Unlock()
 	sort.Slice(out.Servers, func(i, j int) bool { return out.Servers[i].ID < out.Servers[j].ID })
-	e.vod.mu.Lock() // not under e.mu
-	defer e.vod.mu.Unlock()
+	// not under e.mu
 	for i, w := range out.Watching { // an episode's series
 		if w.EpisodeID != 0 {
-			if f, ok := e.vod.byNum[uint64(vodEpisodeOffset+w.EpisodeID)]; ok && f.ItemID != nil {
+			num := uint64(vodEpisodeOffset + w.EpisodeID)
+			e.vod.mu.Lock()
+			f, ok := e.vod.byNum[num]
+			e.vod.mu.Unlock()
+			if ok && f.ItemID != nil {
 				out.Watching[i].ItemID = *f.ItemID
+			} else {
+				out.Watching[i].ItemID = e.seriesOf(num)
 			}
 		}
 	}

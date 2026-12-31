@@ -3,14 +3,12 @@ package xtream
 import (
 	"context"
 	"errors"
-	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
-	"io"
-	"mime"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
@@ -32,24 +30,14 @@ import (
 
 const relayTouchEvery = 15 * time.Second
 
-var relayClient = newRelayClient()
-
-func newRelayClient() *http.Client {
-	c := webhooks.GuardedClient(0)
-	tr := c.Transport.(*http.Transport)
-	tr.ResponseHeaderTimeout = 30 * time.Second
-	tr.MaxIdleConnsPerHost = 8
-	tr.IdleConnTimeout = 90 * time.Second
-	tr.DisableCompression = true
-	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 || req.URL.User != nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
-			return errors.New("invalid media redirect")
-		}
-		req.Header.Del("Referer")
-		return nil
-	}
-	return c
+// TitleSources says how a title is asked for at its provider (package
+// provider: user agent, headers, proxy).
+type TitleSources interface {
+	TitleSource(ctx context.Context, rawURL string, req store.SourceRequest, providerID int64) (vodremote.Source, error)
 }
+
+// SetTitleSources plugs in the providers.
+func (h *Handler) SetTitleSources(t TitleSources) { h.titles = t }
 
 func (h *Handler) registerRelay(mux *http.ServeMux) {
 	mux.HandleFunc("GET /vodrelay/{token}", h.vodRelay)
@@ -130,13 +118,56 @@ func (h *Handler) vodRelay(w http.ResponseWriter, r *http.Request) {
 			h.playError(w, r, err)
 			return
 		}
-		if rg := r.Header.Get("Range"); rg == "" || strings.HasPrefix(rg, "bytes=0-") {
+		if rg := r.Header.Get("Range"); r.URL.Query().Get("u") == "" && (rg == "" || strings.HasPrefix(rg, "bytes=0-")) {
 			go h.countPlay(u.ID, itemID, episodeID)
 		}
 	}
-	keep := func(n int64) bool { return h.relayTouch(tag, n) }
-	proxyRemote(w, r, f.SourceURL, keep)
+	h.relayTitle(w, r, strconv.Itoa(int(t.Kind))+"/"+strconv.FormatInt(t.ID, 10), f.SourceURL, f.SourceRequest, f.ProviderID,
+		r.URL.Query().Get("u"), func(sealed, ext string) string { return "video" + ext + "?u=" + sealed }, tag)
 }
+
+// relayTitle passes a title on for session tag.
+func (h *Handler) relayTitle(w http.ResponseWriter, r *http.Request, id, rawURL string, req store.SourceRequest, provider int64,
+	sealed string, link func(sealed, ext string) string, tag string) {
+	src := vodremote.Source{URL: rawURL, UserAgent: req.UserAgent}
+	if h.titles != nil {
+		var err error
+		if src, err = h.titles.TitleSource(r.Context(), rawURL, req, provider); err != nil {
+			h.log.Warn("log.request_failed", "method", r.Method, "path", "/vodrelay", "error", err.Error())
+			w.Header().Set("Retry-After", "30")
+			httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.stream_server_unavailable")
+			return
+		}
+	}
+	var total int64
+	last := time.Now()
+	rc := http.NewResponseController(w)
+	err := h.relay.Serve(deadlined{w, rc}, r, vodremote.Request{Source: src, ID: id, Sealed: sealed, Link: link, Sent: func(n int) bool {
+		if total += int64(n); time.Since(last) < relayTouchEvery {
+			return true
+		}
+		last = time.Now()
+		return h.relayTouch(tag, total)
+	}})
+	if err != nil {
+		h.log.Warn("log.request_failed", "method", r.Method, "path", "/vodrelay", "error", err.Error())
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "source unavailable", http.StatusBadGateway)
+	}
+}
+
+// deadlined ends an answer whose player takes nothing for 30 s.
+type deadlined struct {
+	http.ResponseWriter
+	rc *http.ResponseController
+}
+
+func (d deadlined) Write(b []byte) (int, error) {
+	_ = d.rc.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	return d.ResponseWriter.Write(b)
+}
+
+func (d deadlined) Flush() { _ = d.rc.Flush() }
 
 // relayTouch keeps the session alive with the bytes delivered so far and
 // says whether delivery may go on (false: the session was ended).
@@ -154,101 +185,4 @@ func (h *Handler) relayTouch(tag string, bytes int64) bool {
 		_ = h.c.RefreshConnection(ctx, s.UserID, s.Member())
 	}
 	return true
-}
-
-// proxyRemote fetches src with the player's range and passes the answer on.
-// keep is called with the bytes sent so far every relayTouchEvery; false
-// stops the delivery.
-func proxyRemote(w http.ResponseWriter, r *http.Request, src string, keep func(int64) bool) {
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, r.Method, src, nil)
-	if err != nil {
-		http.Error(w, "bad source", http.StatusBadGateway)
-		return
-	}
-	for _, k := range []string{"Range", "If-Range", "If-None-Match", "If-Modified-Since"} {
-		if v := r.Header.Get(k); v != "" {
-			req.Header.Set(k, v)
-		}
-	}
-	req.Header.Set("Accept", "*/*")
-	req.Header.Set("Accept-Encoding", "identity")
-	ua := r.UserAgent()
-	if ua == "" {
-		ua = "VLC/3.0.20 LibVLC/3.0.20"
-	}
-	req.Header.Set("User-Agent", ua)
-	resp, err := relayClient.Do(req)
-	if err != nil {
-		http.Error(w, "source unavailable", http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-	h := w.Header()
-	switch {
-	case resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent || resp.StatusCode == http.StatusNotModified:
-	case resp.StatusCode == http.StatusRequestedRangeNotSatisfiable:
-		if v := resp.Header.Get("Content-Range"); v != "" {
-			h.Set("Content-Range", v)
-		}
-		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
-		return
-	default:
-		http.Error(w, "source answered "+strconv.Itoa(resp.StatusCode), http.StatusBadGateway)
-		return
-	}
-	media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if media == "" && resp.Header.Get("Content-Type") == "" {
-		media = "application/octet-stream"
-	}
-	if !(strings.HasPrefix(media, "video/") || strings.HasPrefix(media, "audio/") || media == "application/octet-stream" || media == "application/mp4") || strings.Contains(media, "mpegurl") {
-		http.Error(w, "unsupported media", http.StatusBadGateway)
-		return
-	}
-	h.Set("Content-Type", media)
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	for _, k := range []string{"Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"} {
-		if v := resp.Header.Get(k); v != "" {
-			h.Set(k, v)
-		}
-	}
-	if h.Get("Accept-Ranges") == "" && resp.StatusCode == http.StatusPartialContent {
-		h.Set("Accept-Ranges", "bytes")
-	}
-	h.Set("Cache-Control", "no-store")
-	w.WriteHeader(resp.StatusCode)
-	if r.Method == http.MethodHead || resp.StatusCode == http.StatusNotModified {
-		return
-	}
-	flusher, _ := w.(http.Flusher)
-	buf := make([]byte, 256<<10)
-	var sent int64
-	last := time.Now()
-	for {
-		n, rerr := resp.Body.Read(buf)
-		if n > 0 {
-			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
-			if _, werr := w.Write(buf[:n]); werr != nil {
-				return // the player went away
-			}
-			sent += int64(n)
-			if flusher != nil {
-				flusher.Flush()
-			}
-		}
-		if rerr != nil {
-			if !errors.Is(rerr, io.EOF) && keep != nil {
-				keep(sent)
-			}
-			return
-		}
-		if keep != nil && time.Since(last) >= relayTouchEvery {
-			last = time.Now()
-			if !keep(sent) {
-				return
-			}
-		}
-	}
 }

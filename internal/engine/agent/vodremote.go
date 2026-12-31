@@ -1,0 +1,141 @@
+package agent
+
+// Remote titles (protocol 26): a movie or an episode an operator imported
+// from a playlist and assigned to this server. Nothing of it is stored here:
+// the server passes the source on (internal/engine/vodremote).
+//
+//	/vod/remote/<n>.<ext>?t=<token>          Main's token (once) → 302 to …?s=<session>
+//	/vod/remote/<n>.<ext>?s=<session>        the title, with Range requests
+//	/vod/remote/<n>.<ext>?s=<session>&u=<…>  a playlist or segment of an HLS title
+//
+// Where the title comes from is asked of Main per session (POST
+// /lb/v1/vod-source) and kept in memory while the session lives. It carries
+// the provider's login: never logged, never sent to the viewer.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
+)
+
+// remoteAskAgain: a source that refuses is read from Main again at most this
+// often per session (a new playlist may have given the title a new address).
+const remoteAskAgain = 5 * time.Second
+
+type remoteTitles struct {
+	mu   sync.Mutex
+	rl   *vodremote.Relay
+	srcs map[string]*remoteSrc // session → its title's source
+}
+
+type remoteSrc struct {
+	mu  sync.Mutex // one question to Main at a time
+	src vodremote.Source
+	at  time.Time // when Main was asked last
+}
+
+func (a *Agent) remoteRelay() *vodremote.Relay {
+	t := &a.remote
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.rl == nil {
+		t.rl = vodremote.New(a.lb.id.HMACKey) // kept over restarts: the links of running HLS titles stay good
+	}
+	return t.rl
+}
+
+// remoteSource is the source of the session's title; again asks Main anew.
+func (a *Agent) remoteSource(ctx context.Context, sid string, ch uint64, again bool) (vodremote.Source, error) {
+	t := &a.remote
+	t.mu.Lock()
+	if t.srcs == nil {
+		t.srcs = map[string]*remoteSrc{}
+	}
+	s := t.srcs[sid]
+	if s == nil {
+		for old := range t.srcs { // sessions that ended on their own
+			if len(t.srcs) >= 64 && a.lb.sess.SessionNonce(old) == 0 {
+				delete(t.srcs, old)
+			}
+		}
+		s = &remoteSrc{}
+		t.srcs[sid] = s
+	}
+	t.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.src.URL != "" && (!again || time.Since(s.at) < remoteAskAgain) {
+		return s.src, nil
+	}
+	src, err := a.lb.client.VODSource(ctx, uplink.VODSourceRequest{Channel: ch, Nonce: a.lb.sess.SessionNonce(sid), Session: sid})
+	if err != nil {
+		if s.src.URL != "" && !errors.Is(err, uplink.ErrNoTitle) {
+			return s.src, nil // Main is away: a running title goes on
+		}
+		return src, err
+	}
+	s.src, s.at = src, time.Now()
+	return src, nil
+}
+
+func (a *Agent) remoteDrop(sid string) {
+	a.remote.mu.Lock()
+	delete(a.remote.srcs, sid)
+	a.remote.mu.Unlock()
+}
+
+// serveVODRemote: GET /vod/remote/<n>.<ext>.
+func (a *Agent) serveVODRemote(w http.ResponseWriter, r *http.Request) {
+	idStr, _, _ := strings.Cut(r.PathValue("file"), ".")
+	num, err := strconv.ParseUint(idStr, 10, 62)
+	if a.lb == nil || err != nil || num == 0 || strconv.FormatUint(num, 10) != idStr {
+		http.NotFound(w, r)
+		return
+	}
+	ch := uplink.VODChannel(num)
+	p, ok := a.lb.admit(w, r, ch, kindVOD)
+	if !ok {
+		return
+	}
+	if p.fresh { // the token is spent: seeks and resumes use the session
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, url.PathEscape(r.PathValue("file"))+"?s="+p.sid, http.StatusFound)
+		return
+	}
+	ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip)
+	defer end()
+	r = r.WithContext(ctx)
+	rl := a.remoteRelay()
+	q := vodremote.Request{ID: idStr, Sealed: r.URL.Query().Get("u"), Link: func(sealed, ext string) string {
+		return idStr + ext + "?s=" + p.sid + "&u=" + sealed
+	}}
+	for try := 0; ; try++ {
+		q.Source, err = a.remoteSource(ctx, p.sid, ch, try > 0)
+		if err == nil {
+			err = rl.Serve(a.vodWriter(ctx, w, p.sid), r, q)
+		}
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		if try == 0 && q.Sealed == "" && vodremote.Refused(err) {
+			continue
+		}
+		break
+	}
+	a.lb.log.Warn("remote title not played", "title", num, "err", err)
+	w.Header().Set("Cache-Control", "no-store")
+	if errors.Is(err, uplink.ErrNoTitle) {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Retry-After", "10")
+	http.Error(w, "the title's source does not answer", http.StatusBadGateway)
+}

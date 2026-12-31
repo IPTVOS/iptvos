@@ -11,10 +11,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // TIMEZONE works in minimal images without zoneinfo
 
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/analytics"
 	"github.com/IPTVOS/iptvos/panel/internal/emailblock"
 	"github.com/IPTVOS/iptvos/panel/internal/mailtpl"
@@ -301,6 +303,7 @@ func run() error {
 	acc := account.New(xc, cfg, bundle, log, authSvc, st, c, set) // customer area and shop
 	acc.SetRequests(reqs)
 	xc.SetNotifier(alerts)
+	xc.SetTitleSources(providers)
 	adm := admin.New(cfg, bundle, log, authSvc, st, c, sysMon, adminAuth, providers, set, logoLib, guide, library, box, reqs, play, cleanup)
 	adm.SetModuleContent(xc) // a paid module's app shows a line's content (modules.LineContent)
 	adm.SetNotifier(alerts)
@@ -545,6 +548,23 @@ func run() error {
 		health.SetEngine(engine2)
 		engine2.SetHealth(health)
 		usage.SetEngine(engine2)
+		engine2.SetPanelConnections(func(ctx context.Context, line int64, ip string) int { // titles the panel passes on
+			n, _ := c.ConnectionsElsewhere(ctx, line, ip)
+			return n
+		})
+		engine2.SetRemoteTitles(func(ctx context.Context, itemID, episodeID int64) (streamlink.RemoteTitle, error) {
+			f, err := st.BestFile(ctx, itemID, episodeID)
+			if errors.Is(err, store.ErrNotFound) || (err == nil && (f.SourceURL == "" || strings.HasPrefix(f.SourceURL, "engine://"))) {
+				return streamlink.RemoteTitle{}, streamlink.ErrNoRemote
+			}
+			if err != nil {
+				return streamlink.RemoteTitle{}, err
+			}
+			return streamlink.RemoteTitle{ItemID: f.ItemID, Servers: f.ServerIDs, Container: f.Container,
+				Source: func(ctx context.Context) (vodremote.Source, error) {
+					return providers.TitleSource(ctx, f.SourceURL, f.SourceRequest, f.ProviderID)
+				}}, nil
+		})
 		authSvc.SetExtraConnections(engine2.LineConnections) // the lines' connections on the stream servers
 		providers.SetRunning(engine2.RunningChannels)        // the provider connections the channels hold (a backup: its provider)
 	}

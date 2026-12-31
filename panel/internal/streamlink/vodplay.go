@@ -3,8 +3,6 @@ package streamlink
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
-	"encoding/binary"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -13,14 +11,14 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/IPTVOS/iptvos/internal/engine/access"
 	"github.com/IPTVOS/iptvos/internal/engine/seed"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
 // VODPlayURL sends a viewer of line to a movie (itemID) or an episode
 // (episodeID) that has a ready file on the stream servers: found is false
-// when it has none (a remote title: its source or the relay). The line's limit (maxConn, 0:
+// when the panel has to deliver it itself. A title of a playlist plays from
+// the servers it is assigned to (remotePlayURL, vodremote.go). The line's limit (maxConn, 0:
 // none) counts as for live (PlayURL): sessions in the fresh reports and the
 // tokens on their way, except the viewer's own on this title (a seek or a
 // reconnect is not refused). The server is one that holds the file or can
@@ -39,41 +37,27 @@ func (e *Engine) VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 	e.vod.mu.Lock()
 	f, ok := e.vod.byNum[num]
 	e.vod.mu.Unlock()
-	if !ok || (f.Home == nil && len(f.Mirrors) == 0) { // no home (its server deleted, a new one coming): the mirrors play it
-		return "", false, false, nil
-	}
+	own := ok && (f.Home != nil || len(f.Mirrors) > 0) // no home (its server deleted, a new one coming): the mirrors play it
 	addr, err := netip.ParseAddr(ip)
 	if err != nil {
+		if !own {
+			return "", false, false, nil
+		}
 		return "", false, true, ErrBadIP
 	}
 	addr = addr.Unmap()
+	others := e.panelConnections(ctx, lineID, maxConn, ip)
+	if !own {
+		return e.remotePlayURL(ctx, lineID, maxConn, others, addr, num, itemID, episodeID)
+	}
 	ch := uplink.VODChannel(num)
 	now := time.Now()
 	ln := uint64(lineID)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.pruneTokens(now)
-	pending := e.pending
-	if maxConn > 0 {
-		n := 0
-		for _, l := range e.live {
-			if !l.connected || now.Sub(l.repAt) > reportFresh {
-				continue
-			}
-			for _, s := range l.rep.Sessions {
-				if s.Line == ln && !(s.IP == addr.String() && s.Channel == ch) {
-					n++
-				}
-			}
-		}
-		for _, t := range e.tokens {
-			if t.line == ln && !(t.ip == addr && t.ch == ch) && pending(t) {
-				n++
-			}
-		}
-		if n >= maxConn {
-			return "", true, true, nil
-		}
+	if maxConn > 0 && (others >= maxConn || e.overLimit(ln, addr, int64(ch), maxConn-others, now)) {
+		return "", true, true, nil
 	}
 	country := e.viewerOf(lineID, addr, false).country
 	// the home node, the mirrors, then the other servers with a cache
@@ -97,17 +81,7 @@ func (e *Engine) VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 		if !(l.rep.VOD.Cache || (f.Home != nil && id == *f.Home && l.rep.VOD.Library)) {
 			continue
 		}
-		viewers := l.rep.Viewers
-		for _, t := range e.tokens {
-			if t.lb == id && pending(t) {
-				viewers++
-			}
-		}
-		capacity := s.Capacity
-		if capacity <= 0 {
-			capacity = 1 << 30
-		}
-		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: capacity, Viewers: viewers})
+		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: e.capacity(s), Viewers: e.viewersOn(id)})
 	}
 	cur := e.cursors[ch]
 	if cur == nil {
@@ -119,11 +93,7 @@ func (e *Engine) VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 		return "", false, true, ErrNoServer
 	}
 	lb := uint32(lbNum(pick))
-	var nb [8]byte
-	_, _ = rand.Read(nb[:])
-	tok := access.Sign(e.keys.Token, access.Claims{Line: ln, Channel: ch, LB: lb, IP: addr,
-		Expires: now.Add(access.TokenTTL).Truncate(time.Millisecond), Nonce: binary.BigEndian.Uint64(nb[:])})
-	e.tokens = append(e.tokens, issued{nonce: binary.BigEndian.Uint64(nb[:]), line: ln, ch: ch, lb: lb, ip: addr, at: now})
+	tok := e.sign(ln, int64(ch), lb, addr, now)
 	file := ".mp4"
 	if hls && f.HLS {
 		file = "/hls/master.m3u8"

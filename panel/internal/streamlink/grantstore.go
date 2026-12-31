@@ -20,6 +20,11 @@ type serverGrants struct {
 	Sessions    []uplink.ReportSession
 	Slots       []savedSlot
 	Pending     []savedGrant
+	Parked      []savedParked
+}
+type savedParked struct {
+	Session uplink.ReportSession
+	At      time.Time
 }
 type savedSlot struct {
 	Holder, Channel   string
@@ -56,6 +61,10 @@ func (e *Engine) sealGrants() string {
 		for _, v := range l.rep.Sessions {
 			v.UserAgent = ""
 			b.Sessions = append(b.Sessions, v)
+		}
+		for _, p := range l.parked {
+			p.s.UserAgent = ""
+			b.Parked = append(b.Parked, savedParked{p.s, p.at})
 		}
 		c.Servers[id] = b
 	}
@@ -120,7 +129,14 @@ func (e *Engine) openGrants(sealed string) {
 		if b == nil || s.Status != StatusActive || s.CertFP == "" || s.CertFP != b.Fingerprint {
 			continue
 		}
-		e.lb(id).rep.Sessions = b.Sessions
+		l := e.lb(id)
+		l.rep.Sessions = b.Sessions
+		for _, p := range b.Parked {
+			if l.parked == nil {
+				l.parked = map[string]parkedSession{}
+			}
+			l.parked[p.Session.Session] = parkedSession{p.Session, p.At}
+		}
 		for _, v := range b.Slots {
 			e.slots[slotKey{id, v.Holder}] = &poolSlot{ch: v.Channel, prov: v.Provider, acct: v.Account, at: time.Now()}
 		}

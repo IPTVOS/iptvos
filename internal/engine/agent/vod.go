@@ -5,6 +5,7 @@ package agent
 //	/vod/<n>.mp4?t=<token>        Main's token (once) → 302 to /vod/<n>.mp4?s=<session>
 //	/vod/<n>.mp4?s=<session>      the file; Range requests (seek, resume) on the session
 //	/vod/<n>/hls/master.m3u8?t=…  HLS VOD; the links in its playlists carry ?s=<session>
+//	/vod/remote/<n>.<ext>?t=…     a title of a playlist, passed on (vodremote.go)
 //	/vod/<n>/<derivative>?s=…     HLS playlists and segments, trickplay, poster, subtitles
 //	/vod-origin/v1/<id>[/<name>]  another LB filling its cache (mutual TLS, like /relay/v1/)
 //	/vod/queue.json               the import queue (admin listener only)
@@ -43,13 +44,21 @@ const vodOriginPrefix = "/vod-origin/v1/"
 // maxReady bounds the imported files one report lists.
 const maxReady = 500
 
+// maxMedia bounds the files one report describes (Main asks again for the rest).
+const maxMedia = 200
+
 type vodState struct {
 	node *vod.Node
 	imp  *vodImporter // Main's import requests (nil without a library)
 
 	mu      sync.Mutex
-	conns   map[string]map[*vodConn]struct{} // session → its open responses
-	clients map[uint32]vodClientEntry        // origin LB → client with mutual TLS
+	clients map[uint32]vodClientEntry // origin LB → client with mutual TLS
+}
+
+// vodConns are the open VOD responses, own files and remote titles.
+type vodConns struct {
+	mu    sync.Mutex
+	conns map[string]map[*vodConn]struct{} // session → its open responses
 }
 
 type vodClientEntry struct {
@@ -76,7 +85,7 @@ func (a *Agent) EnableVOD(cfg vod.Config) error {
 		a.vodErr = err.Error()
 		return err
 	}
-	a.vod = &vodState{node: n, conns: map[string]map[*vodConn]struct{}{}, clients: map[uint32]vodClientEntry{}}
+	a.vod = &vodState{node: n, clients: map[uint32]vodClientEntry{}}
 	if p := n.Pipeline(); p != nil {
 		if a.vod.imp, err = newVODImporter(a, p, cfg.StateDir); err != nil {
 			n.Close()
@@ -128,6 +137,7 @@ func (a *Agent) serveVODFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var line uint64
+	sid := ""
 	if a.lb != nil {
 		ch := uplink.VODChannel(f.Num)
 		p, ok := a.lb.admit(w, r, ch, kindVOD)
@@ -144,12 +154,12 @@ func (a *Agent) serveVODFile(w http.ResponseWriter, r *http.Request) {
 			refuse(w, http.StatusForbidden, "session ended")
 			return
 		}
-		line = ss.Line
+		line, sid = ss.Line, p.sid
 		ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip)
 		defer end()
 		r = r.WithContext(ctx)
 	}
-	a.vod.node.Serve(a.vodWriter(r.Context(), w), r, f, "", line, "")
+	a.vod.node.Serve(a.vodWriter(r.Context(), w, sid), r, f, "", line, "")
 }
 
 // serveVODPart: GET /vod/<n>/<derivative>.
@@ -169,7 +179,7 @@ func (a *Agent) serveVODPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var line uint64
-	query := ""
+	query, sid := "", ""
 	if a.lb != nil {
 		ch := uplink.VODChannel(f.Num)
 		var p playPass
@@ -185,12 +195,12 @@ func (a *Agent) serveVODPart(w http.ResponseWriter, r *http.Request) {
 			refuse(w, http.StatusForbidden, "session ended")
 			return
 		}
-		line, query = ss.Line, "s="+p.sid
+		line, query, sid = ss.Line, "s="+p.sid, p.sid
 		ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip)
 		defer end()
 		r = r.WithContext(ctx)
 	}
-	a.vod.node.Serve(a.vodWriter(r.Context(), w), r, f, name, line, query)
+	a.vod.node.Serve(a.vodWriter(r.Context(), w, sid), r, f, name, line, query)
 }
 
 // vodLookup finds a file: in LB mode only by Main's number.
@@ -240,8 +250,11 @@ func (a *Agent) vodHold(parent context.Context, w http.ResponseWriter, sid strin
 		}
 	}
 	c := &vodConn{cancel: cancel}
-	v := a.vod
+	v := &a.vodConns
 	v.mu.Lock()
+	if v.conns == nil {
+		v.conns = map[string]map[*vodConn]struct{}{}
+	}
 	if v.conns[sid] == nil {
 		v.conns[sid] = map[*vodConn]struct{}{}
 	}
@@ -286,15 +299,21 @@ func (a *Agent) vodHold(parent context.Context, w http.ResponseWriter, sid strin
 // vodWriter ends a response when the viewer takes nothing for the
 // agent's WriteTimeout, and at once when ctx ends (the session was
 // revoked or closed: a download served from disk stops too).
-func (a *Agent) vodWriter(ctx context.Context, w http.ResponseWriter) http.ResponseWriter {
-	return &deadlineWriter{ResponseWriter: w, ctx: ctx, rc: http.NewResponseController(w), d: a.WriteTimeout}
+// What goes out counts as sent to the session's viewer.
+func (a *Agent) vodWriter(ctx context.Context, w http.ResponseWriter, sid string) http.ResponseWriter {
+	d := &deadlineWriter{ResponseWriter: w, ctx: ctx, rc: http.NewResponseController(w), d: a.WriteTimeout}
+	if a.lb != nil {
+		d.sent = func(n int) { a.lb.addSent(sid, int64(n)) }
+	}
+	return d
 }
 
 type deadlineWriter struct {
 	http.ResponseWriter
-	ctx context.Context
-	rc  *http.ResponseController
-	d   time.Duration
+	ctx  context.Context
+	rc   *http.ResponseController
+	d    time.Duration
+	sent func(n int)
 }
 
 func (d *deadlineWriter) Write(b []byte) (int, error) {
@@ -302,20 +321,24 @@ func (d *deadlineWriter) Write(b []byte) (int, error) {
 		return 0, err
 	}
 	_ = d.rc.SetWriteDeadline(time.Now().Add(d.d))
-	return d.ResponseWriter.Write(b)
+	n, err := d.ResponseWriter.Write(b)
+	if d.sent != nil {
+		d.sent(n)
+	}
+	return n, err
 }
+
+// Flush: a remote title is passed on as it comes.
+func (d *deadlineWriter) Flush() { _ = d.rc.Flush() }
 
 func (d *deadlineWriter) Unwrap() http.ResponseWriter { return d.ResponseWriter }
 
 // vodDrop ends the VOD responses of a session.
 func (a *Agent) vodDrop(sid string) {
-	if a.vod == nil {
-		return
-	}
-	a.vod.mu.Lock()
-	cs := a.vod.conns[sid]
-	delete(a.vod.conns, sid)
-	a.vod.mu.Unlock()
+	a.vodConns.mu.Lock()
+	cs := a.vodConns.conns[sid]
+	delete(a.vodConns.conns, sid)
+	a.vodConns.mu.Unlock()
 	for c := range cs {
 		c.cancel()
 	}
@@ -323,13 +346,10 @@ func (a *Agent) vodDrop(sid string) {
 
 // vodDropAll ends every VOD response.
 func (a *Agent) vodDropAll() {
-	if a.vod == nil {
-		return
-	}
-	a.vod.mu.Lock()
-	all := a.vod.conns
-	a.vod.conns = map[string]map[*vodConn]struct{}{}
-	a.vod.mu.Unlock()
+	a.vodConns.mu.Lock()
+	all := a.vodConns.conns
+	a.vodConns.conns = map[string]map[*vodConn]struct{}{}
+	a.vodConns.mu.Unlock()
 	for _, cs := range all {
 		for c := range cs {
 			c.cancel()
@@ -405,7 +425,7 @@ func (l *LB) vodMessage(m uplink.Message) {
 	v := m.VOD
 	files := make([]vod.File, 0, len(v.Files))
 	for _, f := range v.Files {
-		vf := vod.File{ID: f.ID, Num: f.Num, Size: f.Size, ETag: f.ETag, NeedsVariant: f.NeedsVariant, Pinned: f.Pinned, HLS: f.HLS}
+		vf := vod.File{ID: f.ID, Num: f.Num, Size: f.Size, ETag: f.ETag, NeedsVariant: f.NeedsVariant, Pinned: f.Pinned, HLS: f.HLS, WantMedia: f.WantMedia}
 		for _, o := range f.Origins {
 			if o.LB == l.id.LB {
 				continue // this LB itself
@@ -445,6 +465,9 @@ func (a *Agent) vodReport(rep *uplink.Report) {
 	rep.VOD = a.vodStatus()
 	for _, al := range n.TakeAlarms() {
 		rep.VODAlarms = append(rep.VODAlarms, uplink.VODAlarm{Key: al.Key, At: al.At, Error: al.Error, Origins: al.Origins})
+	}
+	for _, m := range n.WantedMedia(maxMedia) {
+		rep.VODMedia = append(rep.VODMedia, uplink.VODMedia{ID: m.ID, Probe: m.Probe})
 	}
 	for _, r := range n.Unlisted(maxReady) {
 		rep.VODReady = append(rep.VODReady, uplink.VODReady{ID: r.ID, Kind: r.Kind, Name: r.Name, Size: r.Size, ETag: r.ETag,

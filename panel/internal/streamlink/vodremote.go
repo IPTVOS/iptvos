@@ -1,0 +1,269 @@
+package streamlink
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/access"
+	"github.com/IPTVOS/iptvos/internal/engine/seed"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
+)
+
+// Remote titles: a movie or an episode imported from a playlist plays from
+// the stream servers it is assigned to. The server passes the source on
+// (the agent's vodremote.go, protocol 26); it asks here where the title
+// comes from, once per session. A title without a server, or whose servers
+// cannot take a viewer now, is passed on by the panel itself.
+
+// remoteProtocol is the first agent protocol that passes remote titles on.
+const remoteProtocol = 26
+
+// RemoteTitle is a title of a playlist as the panel knows it.
+type RemoteTitle struct {
+	ItemID    int64  // the movie, or the episode's series
+	Servers   []int  // its stream servers (0: the panel itself)
+	Container string // mkv, mp4, m3u8, … ("": not known)
+	Source    func(context.Context) (vodremote.Source, error)
+}
+
+// ErrNoRemote: no such title, or it has no address.
+var ErrNoRemote = errors.New("streamlink: no remote title")
+
+// RemoteTitles finds a movie (itemID) or an episode (episodeID).
+type RemoteTitles func(ctx context.Context, itemID, episodeID int64) (RemoteTitle, error)
+
+// SetRemoteTitles plugs in the library. Call it before Start.
+func (e *Engine) SetRemoteTitles(f RemoteTitles) { e.remoteTitles = f }
+
+// SetPanelConnections plugs in the connections the panel itself holds open
+// for a line from other addresses than ip (titles it passes on).
+func (e *Engine) SetPanelConnections(f func(ctx context.Context, line int64, ip string) int) {
+	e.panelConns = f
+}
+
+// panelConnections is asked before e.mu is taken.
+func (e *Engine) panelConnections(ctx context.Context, line int64, maxConn int, ip string) int {
+	if e.panelConns == nil || maxConn <= 0 {
+		return 0
+	}
+	return e.panelConns(ctx, line, ip)
+}
+
+// LineConnectionsElsewhere counts a line's connections on the stream servers
+// from other addresses than ip: what the panel adds to its own when it
+// passes a title on itself.
+func (e *Engine) LineConnectionsElsewhere(line int64, ip string) int {
+	if a, err := netip.ParseAddr(ip); err == nil {
+		ip = a.Unmap().String()
+	}
+	n := 0
+	for _, s := range e.Sessions() {
+		if s.Line == line && !s.Preview && s.IP != ip {
+			n++
+		}
+	}
+	return n
+}
+
+var remoteExt = regexp.MustCompile(`^[a-z0-9]{1,5}$`)
+
+// remotePlayURL is VODPlayURL for a title of a playlist. found is false when
+// the panel passes it on.
+func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, others int, addr netip.Addr, num uint64, itemID, episodeID int64) (dest string, limited, found bool, err error) {
+	if e.remoteTitles == nil {
+		return "", false, false, nil
+	}
+	t, err := e.remoteTitles(ctx, itemID, episodeID)
+	if err != nil {
+		return "", false, false, nil // the panel's own path says what is wrong
+	}
+	if !slices.ContainsFunc(t.Servers, func(id int) bool { return id > 0 }) {
+		return "", false, false, nil
+	}
+	ch := uplink.VODChannel(num)
+	now := time.Now()
+	ln := uint64(lineID)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.pruneTokens(now)
+	country := e.viewerOf(lineID, addr, false).country
+	var targets []seed.Target
+	for _, sid := range t.Servers {
+		id := uint32(sid)
+		l, s := e.live[id], e.servers[id]
+		if sid <= 0 || !e.usable(id, now) || s.PlayURL == "" || l.rep.Protocol < remoteProtocol || overBandwidth(s, l.rep) || !e.reachable(id, country, now) {
+			continue
+		}
+		targets = append(targets, seed.Target{ID: lbID(id), Healthy: true, Capacity: e.capacity(s), Viewers: e.viewersOn(id)})
+	}
+	if len(targets) == 0 {
+		return "", false, false, nil // none can take it now: better from the panel than not at all
+	}
+	if maxConn > 0 && (others >= maxConn || e.overLimit(ln, addr, int64(ch), maxConn-others, now)) {
+		return "", true, true, nil
+	}
+	cur := e.cursors[ch]
+	if cur == nil {
+		cur = &seed.Cursor{}
+		e.cursors[ch] = cur
+	}
+	pick, ok := seed.Pick(seed.Distribution(e.dist), targets, cur)
+	if !ok { // all full
+		return "", false, true, ErrNoServer
+	}
+	lb := uint32(lbNum(pick))
+	base, ok := e.playBase(ctx, lb, e.viewerOf(lineID, addr, false), now)
+	if !ok {
+		return "", false, false, nil
+	}
+	tok := e.sign(ln, int64(ch), lb, addr, now)
+	e.nameRemote(num, t.ItemID)
+	ext := strings.ToLower(t.Container)
+	if !remoteExt.MatchString(ext) {
+		ext = "mp4"
+	}
+	return base + "/vod/remote/" + strconv.FormatUint(num, 10) + "." + ext + "?t=" + url.QueryEscape(tok), false, true, nil
+}
+
+// viewersOn: a server's viewers and the tokens on their way to it (e.mu held).
+func (e *Engine) viewersOn(id uint32) int {
+	n := e.live[id].rep.Viewers
+	for _, t := range e.tokens {
+		if t.lb == id && e.pending(t) {
+			n++
+		}
+	}
+	return n
+}
+
+func (e *Engine) capacity(s Server) int {
+	if s.Capacity <= 0 {
+		return 1 << 30
+	}
+	return s.Capacity
+}
+
+// onVODSource answers a server's question for a remote title's source: only
+// for a title this server has a viewer for, by a token issued to it.
+func (e *Engine) onVODSource(ctx context.Context, lb uint32, req uplink.VODSourceRequest) (vodremote.Source, error) {
+	num := req.Channel &^ uplink.VODChannel(0)
+	if req.Channel&uplink.VODChannel(0) == 0 || e.remoteTitles == nil || !e.remoteGrant(lb, req, time.Now()) {
+		return vodremote.Source{}, uplink.ErrNoTitle
+	}
+	var itemID, episodeID int64
+	switch n := int64(num); {
+	case n >= vodEpisodeOffset:
+		episodeID = n - vodEpisodeOffset
+	case n >= vodMovieOffset:
+		itemID = n - vodMovieOffset
+	default:
+		return vodremote.Source{}, uplink.ErrNoTitle
+	}
+	t, err := e.remoteTitles(ctx, itemID, episodeID)
+	if errors.Is(err, ErrNoRemote) {
+		return vodremote.Source{}, uplink.ErrNoTitle
+	}
+	if err != nil {
+		return vodremote.Source{}, err
+	}
+	src, err := t.Source(ctx)
+	if err != nil {
+		e.log.Warn("remote title without a source", "title", num, "err", err)
+		return vodremote.Source{}, uplink.ErrNoTitle
+	}
+	return src, nil
+}
+
+func (e *Engine) remoteGrant(lb uint32, req uplink.VODSourceRequest, now time.Time) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	l := e.live[lb]
+	if l == nil || !l.connected || e.servers[lb].Status != StatusActive {
+		return false
+	}
+	for _, s := range l.rep.Sessions {
+		if s.Session == req.Session && s.Channel == req.Channel && s.Nonce == req.Nonce {
+			return true
+		}
+	}
+	if p, ok := l.parked[req.Session]; ok && p.s.Channel == req.Channel && p.s.Nonce == req.Nonce && now.Sub(p.at) <= parkedFor {
+		return true
+	}
+	for i := range e.tokens { // the session is not in a report yet
+		t := &e.tokens[i]
+		if t.lb == lb && t.ch == req.Channel && t.nonce == req.Nonce && now.Sub(t.at) <= grantWindow && (t.holder == "" || t.holder == req.Session) {
+			t.holder = req.Session
+			return true
+		}
+	}
+	return false
+}
+
+// parkedFor: how long a paused film's session is known (a little longer than
+// the servers keep it).
+const parkedFor = access.ParkFor + 5*time.Minute
+
+type parkedSession struct {
+	s  uplink.ReportSession
+	at time.Time
+}
+
+// park keeps the VOD sessions that left a server's report: the server takes
+// one up again when its player goes on (access.ParkFor), and it is granted
+// then without a new token (e.mu held).
+func (e *Engine) park(l *lbLive, reported []uplink.ReportSession, now time.Time) {
+	in := make(map[string]bool, len(reported))
+	for _, s := range reported {
+		in[s.Session] = true
+		delete(l.parked, s.Session)
+	}
+	for _, s := range l.rep.Sessions {
+		if s.Channel&uplink.VODChannel(0) != 0 && !in[s.Session] {
+			if l.parked == nil {
+				l.parked = map[string]parkedSession{}
+			}
+			l.parked[s.Session] = parkedSession{s, now}
+		}
+	}
+	for id, p := range l.parked {
+		if now.Sub(p.at) > parkedFor {
+			delete(l.parked, id)
+		}
+	}
+}
+
+// seriesOf names the series of episodes no file on the servers names: the
+// titles of playlists.
+func (e *Engine) seriesOf(num uint64) int64 {
+	e.mu.Lock()
+	id, ok := e.remoteItems[num]
+	e.mu.Unlock()
+	if ok || num < vodEpisodeOffset || e.d.pool == nil {
+		return id
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := e.d.pool.QueryRow(ctx, `SELECT COALESCE((SELECT item_id FROM vod_episodes WHERE id = $1), 0)`, int64(num-vodEpisodeOffset)).Scan(&id); err != nil {
+		return 0
+	}
+	e.mu.Lock()
+	e.nameRemote(num, id)
+	e.mu.Unlock()
+	return id
+}
+
+// nameRemote (e.mu held).
+func (e *Engine) nameRemote(num uint64, item int64) {
+	if e.remoteItems == nil || len(e.remoteItems) > 100_000 {
+		e.remoteItems = map[uint64]int64{}
+	}
+	e.remoteItems[num] = item
+}

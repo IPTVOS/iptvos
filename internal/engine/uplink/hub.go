@@ -1,6 +1,7 @@
 package uplink
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -11,6 +12,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 )
 
 // Registry tells the hub which certificates are still allowed (the panel's
@@ -41,6 +44,10 @@ type Hub struct {
 	// the grant, or ErrSlotFull when every account of the provider is in
 	// use; another error is a 503 (the LB tries again). Nil: 404.
 	OnSlot func(lb uint32, req SlotRequest) (SlotGrant, error)
+	// OnVODSource answers an LB's question for a remote title's source
+	// (protocol 26). ErrNoTitle: the viewer may not have it or it is gone;
+	// another error is a 503. Nil: 404.
+	OnVODSource func(ctx context.Context, lb uint32, req VODSourceRequest) (vodremote.Source, error)
 
 	mu    sync.Mutex
 	conns map[uint32]*stream
@@ -89,6 +96,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /lb/v1/control", h.control)
 	mux.HandleFunc("POST /lb/v1/report", h.report)
 	mux.HandleFunc("POST /lb/v1/slot", h.slot)
+	mux.HandleFunc("POST /lb/v1/vod-source", h.vodSource)
 	mux.HandleFunc("POST /lb/v1/pong", h.pong)
 	return mux
 }
@@ -121,6 +129,37 @@ func (h *Hub) slot(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(g)
+	}
+}
+
+// ErrNoTitle: Main names no source for this viewer and title.
+var ErrNoTitle = errors.New("no such title for this viewer")
+
+func (h *Hub) vodSource(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.lb(r)
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if h.OnVODSource == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var req VODSourceRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil || req.Channel == 0 || req.Session == "" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	src, err := h.OnVODSource(r.Context(), id, req)
+	switch {
+	case errors.Is(err, ErrNoTitle):
+		http.Error(w, ErrNoTitle.Error(), http.StatusNotFound)
+	case err != nil:
+		http.Error(w, "not available now", http.StatusServiceUnavailable)
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(src)
 	}
 }
 
