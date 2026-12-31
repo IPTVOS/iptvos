@@ -1781,19 +1781,20 @@ free_mb() { df -Pm "$DUMPS" | awk 'NR == 2 { print $4 }'; }
 spare_files() { # the dumps, then the automatic backups, each oldest first, without the newest: "bytes path"
   # shellcheck disable=SC2012 # plain names we wrote ourselves
   ls -1tr "$DUMPS"/pre-update-*.dump 2>/dev/null | head -n -1 | while read -r f; do stat -c '%s %n' "$f"; done
-  # (their names begin with the time)
+  # (their names begin with the time; on another disk they make no room here)
+  [ "$(stat -Lc %d "$DATA/core/backups" 2>/dev/null)" = "$(stat -Lc %d "$DUMPS")" ] || return 0
   as_svc find "$DATA/core/backups/" -maxdepth 1 -type f -name 'iptvos-*-auto.iptvos-backup' -printf '%s %p\n' 2>/dev/null | sort -k2 | head -n -1 || true
 }
 pre_update_dump() {
-  local f free db last reserve spare size
+  local f free db last reserve spare size kept="nothing was changed"
   install -d -m 700 "$DUMPS"
   db="$(pg psql -d iptv -qtAc "SELECT pg_database_size('iptv') / 1048576" 2>/dev/null || true)"
   [[ "$db" =~ ^[0-9]+$ ]] || db="$RESERVE_MAX"
   reserve="$db"
   [ "$reserve" -le "$RESERVE_MAX" ] || reserve="$RESERVE_MAX"
   # (dumps on a disk of their own: the database does not need its room)
-  if [ "$reserve" -lt "$RESERVE_MIN" ] || [ "$(stat -c %d "$DUMPS")" != "$(stat -c %d "$DATA/db")" ]; then reserve="$RESERVE_MIN"; fi
-  [ "$(stat -c %d "$DUMPS")" != "$(stat -c %d "$APP")" ] || reserve=$((reserve + $2))
+  if [ "$reserve" -lt "$RESERVE_MIN" ] || [ "$(stat -Lc %d "$DUMPS")" != "$(stat -Lc %d "$DATA/db")" ]; then reserve="$RESERVE_MIN"; fi
+  [ "$(stat -Lc %d "$DUMPS")" != "$(stat -Lc %d "$APP")" ] || reserve=$((reserve + $2))
   # about what the dump takes: as much as the last one, without one a quarter of the database
   # shellcheck disable=SC2012
   last="$(ls -1t "$DUMPS"/pre-update-*.dump 2>/dev/null | head -1 || true)"
@@ -1804,14 +1805,15 @@ pre_update_dump() {
     while read -r size f && [ "$free" -le $((reserve + last)) ]; do
       say "Making room for the dump: deleting $f ($((size / 1048576)) MB)"
       case "$f" in "$DUMPS"/*) rm -f -- "$f" ;; *) as_svc rm -f -- "$f" ;; esac
+      kept="old backups were deleted for room (above), the panel was not changed"
       free="$(free_mb)"
     done <<< "$spare"
   fi
-  [ "$free" -gt "$reserve" ] || die "only $free MB are free on the disk of $DUMPS: an update needs more than $reserve MB – delete old backups (panel: Maintenance › Backups) or enlarge the disk; nothing was changed"
+  [ "$free" -gt "$reserve" ] || die "only $free MB are free on the disk of $DUMPS: an update needs more than $reserve MB – delete old backups (panel: Maintenance › Backups) or enlarge the disk; $kept"
   f="$DUMPS/pre-update-$1-$(date -u +%Y%m%dT%H%M%SZ).dump"
   say "Database dump before the update: $f"
   ( umask 077; ulimit -f $(((free - reserve) * 1024)); pg pg_dump -Fc -d iptv -f "$f" ) ||
-    { rm -f "$f"; die "the database dump before the update failed ($free MB were free on the disk of $DUMPS, $reserve MB of them stay free) – nothing was changed"; }
+    { rm -f "$f"; die "the database dump before the update failed ($free MB were free on the disk of $DUMPS, $reserve MB of them stay free) – $kept"; }
   # shellcheck disable=SC2012 # plain names we wrote ourselves
   ls -1t "$DUMPS"/pre-update-*.dump 2>/dev/null | tail -n +$((KEEP_DUMPS + 1)) | while read -r old; do rm -f "$old"; done
 }
