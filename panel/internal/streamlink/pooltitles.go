@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
@@ -40,6 +42,7 @@ type titleUse struct {
 	num  uint64 // 0: not known (restored)
 	n    int    // requests the panel passes on now (server 0)
 	idle bool   // a server's: nobody reads it now, by its last report
+	hls  bool   // the panel's: its player pauses between two segments
 }
 
 func titleHolder(prov int64, session string) string {
@@ -102,8 +105,17 @@ func (e *Engine) titlesFull(prov int64, line uint64, ip string, now time.Time) b
 	return true
 }
 
-// free: the viewer's next film can have the connection (e.mu held).
-func (u *titleUse) free(lb uint32) bool { return lb == 0 && u.n == 0 || lb != 0 && u.idle }
+// titleGap is the pause between two segments of an HLS title.
+const titleGap = 6 * time.Second
+
+// free: the viewer's next film can have the connection of slot s on server
+// lb (e.mu held).
+func (s *poolSlot) free(lb uint32, now time.Time) bool {
+	if lb != 0 {
+		return s.title.idle
+	}
+	return s.title.n == 0 && (!s.title.hls || now.Sub(s.at) > titleGap)
+}
 
 // adoptTitle counts a connection a server holds for a title that Main lost
 // sight of (the server was away for a while), when the session is one Main
@@ -113,13 +125,19 @@ func (e *Engine) adoptTitle(l *lbLive, k slotKey, s uplink.SlotHeld, now time.Ti
 	if p == nil || s.Idle || now.Sub(e.released[k]) <= releasedFor || !slices.ContainsFunc(p.accounts, func(a poolAccount) bool { return a.id == s.Account }) {
 		return false
 	}
-	for _, v := range l.rep.Sessions {
-		if isTitle(v.Channel) && s.Holder == titleHolder(s.Provider, v.Session) {
-			e.slots[k] = &poolSlot{ch: titleChannel, prov: s.Provider, acct: s.Account, at: now, title: &titleUse{line: v.Line, ip: v.IP, num: v.Channel &^ uplink.VODChannel(0)}}
-			return true
-		}
+	id, ok := strings.CutPrefix(s.Holder, titleHolder(s.Provider, ""))
+	if !ok {
+		return false
 	}
-	return false
+	v, ok := l.parked[id] // its session is over, another one of the viewer reads on
+	if i := slices.IndexFunc(l.rep.Sessions, func(r uplink.ReportSession) bool { return r.Session == id }); i >= 0 {
+		v.s, ok = l.rep.Sessions[i], true
+	}
+	if !ok || !isTitle(v.s.Channel) {
+		return false
+	}
+	e.slots[k] = &poolSlot{ch: titleChannel, prov: s.Provider, acct: s.Account, at: now, title: &titleUse{line: v.s.Line, ip: v.s.IP, num: v.s.Channel &^ uplink.VODChannel(0)}}
+	return true
 }
 
 // lastAccount notes the account a session's title was read with: the links
@@ -161,6 +179,30 @@ func (e *Engine) pickTitle(k slotKey, prov int64, raw string) (int64, string, bo
 	return e.pickAccount(prov, titleChannel, raw)
 }
 
+// sourceLogin names the login in src's address when the provider has other
+// accounts whose login may take its place.
+func (e *Engine) sourceLogin(prov, acct int64, src *vodremote.Source) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	p := e.pools[prov]
+	if p == nil || p.lineUser == "" {
+		return
+	}
+	for _, a := range p.accounts {
+		if a.id == acct && a.id != 0 {
+			src.User, src.Pass = a.user, a.pass
+			return
+		}
+	}
+	if u, p, ok := xtreamLogin(src.URL); ok { // the provider's own line
+		src.User, src.Pass = u, p
+	}
+}
+
+// panelShares is how many requests of a viewer the panel passes on for a
+// title on one connection of a provider that has no free one.
+const panelShares = 3
+
 // takeTitle takes a slot for a title and puts its account's login into src.
 // pooled is false when the provider has no limit. It waits up to titleWait
 // for a place, or for the servers' first reports after a start.
@@ -169,8 +211,11 @@ func (e *Engine) takeTitle(ctx context.Context, k slotKey, prov int64, use title
 	e.mu.Lock()
 	for old, s := range e.slots {
 		if old != k && s.title != nil && s.prov == prov && s.title.line == use.line && s.title.ip == use.ip {
+			if old.lb == k.lb && s.title.num == use.num && !s.free(old.lb, time.Now()) {
+				deadline = time.Time{} // the same title: this request may share its connection
+				break
+			}
 			deadline = time.Now().Add(titleWaitOwn)
-			break
 		}
 	}
 	e.mu.Unlock()
@@ -178,6 +223,7 @@ func (e *Engine) takeTitle(ctx context.Context, k slotKey, prov int64, use title
 		acct, u, pooled, err := e.tryTitle(k, prov, use, src.URL, time.Now())
 		if err == nil {
 			src.URL = u
+			e.sourceLogin(prov, acct, src)
 			return acct, pooled, nil
 		}
 		if time.Now().After(deadline) {
@@ -223,7 +269,7 @@ func (e *Engine) tryTitle(k slotKey, prov int64, use titleUse, raw string, now t
 	if !ok {
 		// a film the same viewer read before and nobody reads now
 		for old, s := range e.slots {
-			if s.title == nil || s.prov != prov || s.title.line != use.line || s.title.ip != use.ip || !s.title.free(old.lb) {
+			if s.title == nil || s.prov != prov || s.title.line != use.line || s.title.ip != use.ip || !s.free(old.lb, now) {
 				continue
 			}
 			delete(e.slots, old)
@@ -254,22 +300,25 @@ func (e *Engine) PanelTitle(ctx context.Context, line int64, ip, session string,
 		ip = a.Unmap().String()
 	}
 	k := slotKey{0, titleHolder(prov, session)}
-	e.mu.Lock()
-	for old, s := range e.slots { // the same title in another request of this viewer: one connection
-		if old.lb == 0 && s.prov == prov && s.title.n > 0 && s.title.line == uint64(line) && s.title.ip == ip && s.title.num == title && e.slots[k] == nil {
-			k = old
-			break
-		}
+	use := titleUse{line: uint64(line), ip: ip, num: title}
+	if u, err := url.Parse(src.URL); err == nil {
+		use.hls = strings.HasSuffix(strings.ToLower(u.Path), ".m3u8")
 	}
-	for old, s := range e.slots { // the film this viewer read before, idle now
-		if old.lb == 0 && old != k && s.title.n == 0 && s.title.line == uint64(line) && s.title.ip == ip {
-			delete(e.slots, old)
-		}
-	}
-	e.mu.Unlock()
-	_, pooled, err := e.takeTitle(ctx, k, prov, titleUse{line: uint64(line), ip: ip, num: title}, src)
+	_, pooled, err := e.takeTitle(ctx, k, prov, use, src)
 	if errors.Is(err, uplink.ErrSlotFull) {
 		err = ErrProviderFull
+		e.mu.Lock()
+		for old, s := range e.slots { // the same title in another request of this viewer
+			if old.lb == 0 && s.prov == prov && s.title.n > 0 && s.title.n < panelShares && s.title.line == uint64(line) && s.title.ip == ip && s.title.num == title {
+				k = old
+				break
+			}
+		}
+		shared := e.slots[k] != nil
+		e.mu.Unlock()
+		if shared {
+			_, pooled, err = e.takeTitle(ctx, k, prov, use, src)
+		}
 	}
 	if err != nil || !pooled {
 		return func() {}, err

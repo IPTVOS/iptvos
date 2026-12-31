@@ -391,6 +391,8 @@ type SlotHeld struct {
 	Account  int64  `json:"account"`
 	// Idle: a title's connection nobody reads now, kept for its player's
 	// next request (protocol 26): Main may give it to the viewer's next film.
+	// The server asks Main before it uses the connection again. Never set for
+	// an HLS title: its player pauses between two segments.
 	Idle bool `json:"idle,omitempty"`
 }
 
@@ -579,6 +581,11 @@ type ReportSession struct {
 	// Protocol 7 (#82): the panel's connection list.
 	Bytes     int64  `json:"bytes,omitempty"`      // sent to the viewer so far
 	UserAgent string `json:"user_agent,omitempty"` // of the request that opened or last continued it
+	// Protocol 26. Idle: its player reads nothing now (more than the pause
+	// between two segments). Peer: the address it plays from when that is
+	// not IP (a viewer with both address families).
+	Idle bool   `json:"idle,omitempty"`
+	Peer string `json:"peer,omitempty"`
 }
 
 // Overshare is a viewer admitted over the share while Main was away. Only

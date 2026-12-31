@@ -33,6 +33,9 @@ type Source struct {
 	Headers   map[string]string `json:"headers,omitempty"`
 	Proxy     string            `json:"proxy,omitempty"`   // http://[user:pass@]host:port
 	Private   bool              `json:"private,omitempty"` // the source may be in a private network
+	// The login in URL when another account of the provider may take its place.
+	User string `json:"user,omitempty"`
+	Pass string `json:"pass,omitempty"`
 }
 
 const (
@@ -114,7 +117,7 @@ func (rl *Relay) Serve(w http.ResponseWriter, r *http.Request, q Request) error 
 		if err != nil {
 			return errLink
 		}
-		target = withLogin(u, q.Source.URL)
+		target = withLogin(u, q.Source)
 	}
 	tu, err := url.Parse(target)
 	if err != nil || (tu.Scheme != "http" && tu.Scheme != "https") || tu.Host == "" {
@@ -396,7 +399,10 @@ func publicName(host string) bool {
 	if a, err := netip.ParseAddr(host); err == nil {
 		return Public(a)
 	}
-	if !strings.Contains(host, ".") || strings.Trim(host, "0123456789.") == "" || strings.HasPrefix(host, "0x") { // a local name, or an address in another spelling
+	if !strings.Contains(host, ".") { // a local name
+		return false
+	}
+	if last := host[strings.LastIndexByte(host, '.')+1:]; last == "" || last[0] >= '0' && last[0] <= '9' { // an address in another spelling: no top-level domain starts with a digit
 		return false
 	}
 	for _, end := range []string{".localhost", ".local", ".internal", ".lan", ".home.arpa"} {

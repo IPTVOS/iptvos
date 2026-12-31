@@ -85,16 +85,11 @@ func (a *Agent) remoteSource(ctx context.Context, sid string, ch, line uint64, i
 		if s.src.Holder == "" && time.Since(s.at) < remoteAskAnew {
 			return s.src.Source, free, nil
 		}
-		if release, ok := a.titleSlot(s.src.Holder); ok {
+		if release, ok := a.titleSlot(s.src.Holder, false); ok {
 			return s.src.Source, release, nil
 		}
 	}
 	v := titleViewer{line, ch, ip}
-	if !again {
-		if src, release, ok := a.titleSlotShared(v); ok {
-			return src.Source, release, nil
-		}
-	}
 	a.titleSlotsIdle(v, s.src.Holder)
 	if s.src.Holder != "" {
 		a.titleSlotReleased(ctx, s.src.Holder)
@@ -102,7 +97,15 @@ func (a *Agent) remoteSource(ctx context.Context, sid string, ch, line uint64, i
 	got, err := a.lb.client.VODSource(ctx, uplink.VODSourceRequest{Channel: ch, Nonce: a.lb.sess.SessionNonce(sid), Session: sid})
 	if err != nil {
 		if s.src.URL != "" && !errors.Is(err, uplink.ErrNoTitle) && !errors.Is(err, uplink.ErrSlotFull) {
+			if release, ok := a.titleSlot(s.src.Holder, true); ok {
+				free = release
+			}
 			return s.src.Source, free, nil // Main is away: a running title goes on
+		}
+		if errors.Is(err, uplink.ErrSlotFull) {
+			if src, release, ok := a.titleSlotShared(v); ok {
+				return src.Source, release, nil
+			}
 		}
 		return got.Source, free, err
 	}
@@ -147,7 +150,7 @@ func (a *Agent) serveVODRemote(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, url.PathEscape(r.PathValue("file"))+"?s="+p.sid, http.StatusFound)
 		return
 	}
-	ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip)
+	ctx, end := a.vodHold(r.Context(), w, p.sid, ch, p.ip, r.URL.Query().Get("u") != "")
 	defer end()
 	r = r.WithContext(ctx)
 	rl := a.remoteRelay()

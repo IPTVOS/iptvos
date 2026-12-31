@@ -61,6 +61,7 @@ type heldSlot struct {
 	line, num uint64
 	ip        netip.Addr
 	src       uplink.VODSource
+	told      bool // a report said that nobody reads it: Main may have given it away
 }
 
 type slotState struct {
@@ -189,7 +190,7 @@ func askSlot(ctx context.Context, ask func(context.Context, uplink.SlotRequest) 
 // use counts a session (s.mu held).
 func (h *heldSlot) use() {
 	h.n++
-	h.ended = false
+	h.ended, h.told = false, false
 	if h.linger != nil {
 		h.linger.Stop()
 		h.linger = nil
@@ -336,29 +337,41 @@ type titleViewer struct {
 	ip        netip.Addr
 }
 
+// hls: the title is an HLS one, its player pauses between two segments.
+func (h *heldSlot) hls() bool {
+	u, err := url.Parse(h.src.URL)
+	return err == nil && strings.HasSuffix(strings.ToLower(u.Path), ".m3u8")
+}
+
 func (h *heldSlot) viewer() titleViewer { return titleViewer{h.line, h.num, h.ip} }
 
 // titleSlot counts a use of the slot of a title Main granted before; false:
-// it went back meanwhile, Main is asked again.
-func (a *Agent) titleSlot(holder string) (func(stopped bool), bool) {
+// it went back meanwhile, or may have (away: Main cannot say), Main is asked
+// again.
+func (a *Agent) titleSlot(holder string, away bool) (func(stopped bool), bool) {
 	s := &a.slots
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if h := s.held[holder]; h != nil {
+	if h := s.held[holder]; h != nil && (away || h.n > 0 || !h.told) {
 		h.use()
 		return a.slotRelease(holder, h, false), true
 	}
 	return nil, false
 }
 
+// titleShares is how many requests of a viewer may read a title on one
+// connection of a provider that has no free one.
+const titleShares = 3
+
 // titleSlotShared uses the connection of the viewer's other session of the
-// same title: some players open a title anew for every range they read.
+// same title when the provider is full: some players open a title anew for
+// every range they read, while the last answer still ends.
 func (a *Agent) titleSlotShared(v titleViewer) (uplink.VODSource, func(stopped bool), bool) {
 	s := &a.slots
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for holder, h := range s.held {
-		if h.n > 0 && h.ip.IsValid() && h.viewer() == v {
+		if h.n > 0 && h.n < titleShares && h.ip.IsValid() && h.viewer() == v {
 			ended := h.ended
 			h.use()
 			h.ended = ended
@@ -409,7 +422,7 @@ func (a *Agent) titleSlotsIdle(v titleViewer, except string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for holder, h := range s.held {
-		if h.n == 0 && holder != except && h.ip.IsValid() && h.line == v.line && h.ip == v.ip {
+		if h.n == 0 && holder != except && !h.hls() && h.ip.IsValid() && h.line == v.line && h.ip == v.ip {
 			a.dropSlot(holder, h)
 		}
 	}
@@ -437,7 +450,9 @@ func (a *Agent) slotReport() []uplink.SlotHeld {
 	}
 	out := make([]uplink.SlotHeld, 0, len(s.held))
 	for holder, h := range s.held {
-		out = append(out, uplink.SlotHeld{Holder: holder, Provider: h.prov, Account: h.acct, Idle: h.ip.IsValid() && h.n == 0})
+		idle := h.ip.IsValid() && h.n == 0 && !h.hls()
+		h.told = h.told || idle
+		out = append(out, uplink.SlotHeld{Holder: holder, Provider: h.prov, Account: h.acct, Idle: idle})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Holder < out[j].Holder })
 	return out

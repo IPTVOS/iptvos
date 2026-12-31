@@ -15,6 +15,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/seed"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
+	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
 )
 
 // Remote titles: a movie or an episode imported from a playlist plays from
@@ -71,18 +72,13 @@ func (e *Engine) LineConnectionsElsewhere(line int64, ip string) int {
 	now := time.Now()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	seen := map[screen]bool{}
-	for _, l := range e.live {
-		if !l.connected || l.repAt.IsZero() || now.Sub(l.repAt) > reportFresh {
-			continue
-		}
-		for _, s := range l.rep.Sessions {
-			if s.Line == uint64(line) && s.IP != ip && !e.ended(s.Session, now) {
-				seen[screenOf(s)] = true
-			}
+	n := 0
+	for k, u := range e.screens(uint64(line), now) {
+		if k.ip != ip {
+			n += u.connections()
 		}
 	}
-	return len(seen)
+	return n
 }
 
 var remoteExt = regexp.MustCompile(`^[a-z0-9]{1,5}$`)
@@ -120,7 +116,7 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 		return "", false, false, nil // none can take it now: better from the panel than not at all
 	}
 	limited, old := e.overLimit(ln, addr, int64(ch), maxConn-others, now)
-	if maxConn > 0 && (others >= maxConn || limited) {
+	if maxConn > 0 && (others >= maxConn || limited) && !playscheme.IsProbe(ctx) {
 		return "", true, true, nil
 	}
 	if e.titlesFull(t.Provider, ln, addr.String(), now) {
@@ -141,7 +137,9 @@ func (e *Engine) remotePlayURL(ctx context.Context, lineID int64, maxConn, other
 		return "", false, false, nil
 	}
 	tok := e.sign(ln, int64(ch), lb, addr, now)
-	e.replaceSessions(old, now)
+	if !playscheme.IsProbe(ctx) {
+		e.replaceSessions(old, now)
+	}
 	e.nameRemote(num, t.ItemID)
 	ext := strings.ToLower(t.Container)
 	if !remoteExt.MatchString(ext) {
@@ -238,8 +236,9 @@ func (e *Engine) remoteGrant(lb uint32, req uplink.VODSourceRequest, now time.Ti
 // the servers keep it).
 const parkedFor = access.ParkFor + 5*time.Minute
 
-// parkedPerLine bounds the paused films of one line on a server.
-const parkedPerLine = 16
+// parkedPerLine bounds the paused films of one line on a server (a line may
+// have many viewers).
+const parkedPerLine = 64
 
 type parkedSession struct {
 	s  uplink.ReportSession
@@ -253,7 +252,7 @@ func (e *Engine) park(l *lbLive, reported []uplink.ReportSession, now time.Time)
 	in := make(map[string]bool, len(reported))
 	for _, s := range reported {
 		in[s.Session] = true
-		delete(l.parked, s.Session)
+		l.unpark(s.Session)
 	}
 	for _, s := range l.rep.Sessions {
 		if !isTitle(s.Channel) || in[s.Session] || e.ended(s.Session, now) || now.Before(e.closing[s.Session]) {
@@ -262,32 +261,52 @@ func (e *Engine) park(l *lbLive, reported []uplink.ReportSession, now time.Time)
 		if at, ok := e.revoked[s.Line]; ok && s.Started.Before(at) {
 			continue
 		}
-		if l.parked == nil {
-			l.parked = map[string]parkedSession{}
+		l.keepParked(parkedSession{s, now})
+	}
+	if now.Sub(l.parkedSwept) < time.Minute {
+		return
+	}
+	l.parkedSwept = now
+	for id, p := range l.parked {
+		if now.Sub(p.at) > parkedFor {
+			l.unpark(id)
 		}
-		// only the newest per title, and the last films of a line
-		n, oldest := 0, ""
-		for id, p := range l.parked {
-			if p.s.Line != s.Line {
-				continue
-			}
-			if screenOf(p.s) == screenOf(s) {
-				delete(l.parked, id)
-				continue
-			}
-			if n++; oldest == "" || p.at.Before(l.parked[oldest].at) {
+	}
+}
+
+func (l *lbLive) keepParked(p parkedSession) {
+	if l.parked == nil {
+		l.parked, l.parkedOf = map[string]parkedSession{}, map[uint64]map[string]bool{}
+	}
+	mine := l.parkedOf[p.s.Line]
+	if mine == nil {
+		mine = map[string]bool{}
+		l.parkedOf[p.s.Line] = mine
+	}
+	if len(mine) >= parkedPerLine {
+		oldest := ""
+		for id := range mine {
+			if oldest == "" || l.parked[id].at.Before(l.parked[oldest].at) {
 				oldest = id
 			}
 		}
-		if n >= parkedPerLine {
-			delete(l.parked, oldest)
-		}
-		l.parked[s.Session] = parkedSession{s, now}
+		delete(l.parked, oldest)
+		delete(mine, oldest)
 	}
-	for id, p := range l.parked {
-		if now.Sub(p.at) > parkedFor {
-			delete(l.parked, id)
-		}
+	l.parked[p.s.Session] = p
+	mine[p.s.Session] = true
+}
+
+func (l *lbLive) unpark(id string) {
+	p, ok := l.parked[id]
+	if !ok {
+		return
+	}
+	delete(l.parked, id)
+	if mine := l.parkedOf[p.s.Line]; len(mine) > 1 {
+		delete(mine, id)
+	} else {
+		delete(l.parkedOf, p.s.Line)
 	}
 }
 

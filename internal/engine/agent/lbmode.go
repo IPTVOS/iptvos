@@ -557,10 +557,23 @@ func (l *LB) reusable(sid string, kind byte) bool {
 func (l *LB) report() uplink.Report {
 	rep := uplink.Report{AgentVersion: l.version, Proxied: l.proxied}
 	live := map[string]bool{}
+	now := time.Now()
 	l.mu.Lock()
 	for _, s := range l.sess.Snapshot() {
 		live[s.ID] = true
 		rs := uplink.ReportSession{Nonce: s.Nonce, Session: s.ID, Line: s.Line, Channel: s.Channel, Started: s.Started, IP: s.IP.String()}
+		if s.Peer.IsValid() {
+			rs.Peer = s.Peer.String()
+		}
+		switch l.kinds[s.ID] {
+		case kindVOD:
+			rs.Idle = l.a.vodConns.idle(s.ID, s.Started, now)
+		case kindTS:
+			_, began := l.sent.Load(s.ID)
+			rs.Idle = l.conns[s.ID] == nil && (began || now.Sub(s.Started) > 5*time.Second)
+		default:
+			rs.Idle = now.Sub(s.LastSeen) > segmentGap
+		}
 		if n, ok := l.sent.Load(s.ID); ok {
 			rs.Bytes = n.(*atomic.Int64).Load()
 		}
@@ -592,6 +605,7 @@ func (l *LB) report() uplink.Report {
 		})
 	}
 	l.gone = gone
+	l.a.vodConns.forget(live)
 	l.sess.Parked() // forgets those that waited too long
 	rep.ChannelsRunning, rep.Viewers = l.a.load()
 	l.a.vodReport(&rep)

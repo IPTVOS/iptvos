@@ -53,33 +53,40 @@ func (s sealer) open(id, link string) (string, error) {
 // The links of an HLS title carry the login of the provider account it was
 // opened with. They are sealed without it: a title that goes on with another
 // account reads its segments with that one.
-const loginMark = "/\x01login\x01/"
+const userMark, passMark = "\x01user\x01", "\x01pass\x01"
 
-// loginPath is "/user/pass/" of an Xtream address (…/user/pass/7.m3u8).
-func loginPath(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
+// loginForms are the ways a login stands in an address: two folders in a
+// row, or the query's username and password.
+func loginForms(user, pass string) [][2]string {
+	return [][2]string{
+		{"/" + url.PathEscape(user) + "/" + url.PathEscape(pass) + "/", "/" + userMark + "/" + passMark + "/"},
+		{"username=" + url.QueryEscape(user) + "&password=" + url.QueryEscape(pass), "username=" + userMark + "&password=" + passMark},
+		{"password=" + url.QueryEscape(pass) + "&username=" + url.QueryEscape(user), "password=" + passMark + "&username=" + userMark},
 	}
-	p := strings.Split(u.EscapedPath(), "/")
-	if len(p) < 4 || p[len(p)-3] == "" || p[len(p)-2] == "" {
-		return ""
-	}
-	return "/" + p[len(p)-3] + "/" + p[len(p)-2] + "/"
 }
 
-func withoutLogin(link, source string) string {
-	if l := loginPath(source); l != "" {
-		return strings.Replace(link, l, loginMark, 1)
+func withoutLogin(link string, src Source) string {
+	if src.User == "" || src.Pass == "" {
+		return link
+	}
+	for i, f := range loginForms(src.User, src.Pass) {
+		at := strings.Index(link, f[0])
+		if at < 0 || i > 0 && at+len(f[0]) < len(link) && link[at+len(f[0])] != '&' {
+			continue
+		}
+		return link[:at] + f[1] + link[at+len(f[0]):]
 	}
 	return link
 }
 
-func withLogin(link, source string) string {
-	if !strings.Contains(link, loginMark) {
+func withLogin(link string, src Source) string {
+	if !strings.Contains(link, userMark) {
 		return link
 	}
-	return strings.Replace(link, loginMark, loginPath(source), 1)
+	if strings.Contains(link, "/"+userMark+"/") {
+		return strings.NewReplacer(userMark, url.PathEscape(src.User), passMark, url.PathEscape(src.Pass)).Replace(link)
+	}
+	return strings.NewReplacer(userMark, url.QueryEscape(src.User), passMark, url.QueryEscape(src.Pass)).Replace(link)
 }
 
 var uriAttr = regexp.MustCompile(`URI="([^"]*)"`)
@@ -131,7 +138,7 @@ func (rl *Relay) rewrite(body string, base *url.URL, q Request) (string, error) 
 		if _, ok := byExt[ext]; !ok && ext != ".m3u8" {
 			ext = ".ts" // players look at the name
 		}
-		return q.Link(rl.seal.seal(q.ID, withoutLogin(u.String(), q.Source.URL)), ext)
+		return q.Link(rl.seal.seal(q.ID, withoutLogin(u.String(), q.Source)), ext)
 	}
 	var sb strings.Builder
 	for line := range strings.SplitSeq(body, "\n") {

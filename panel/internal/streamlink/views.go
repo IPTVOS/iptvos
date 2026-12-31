@@ -39,7 +39,9 @@ type LiveSession struct {
 	UserAgent  string
 	Preview    bool // a staff preview (PreviewLine), not a line's viewer
 
-	vod uint64 // the VOD title number (0: live)
+	vod  uint64 // the VOD title number (0: live)
+	peer string
+	idle bool
 }
 
 // kickHold is how long a kicked session stays out of the list while its
@@ -82,7 +84,7 @@ func (e *Engine) sessions(now time.Time) []LiveSession {
 				continue
 			}
 			ls := LiveSession{Server: id, ServerName: name, Session: s.Session, Line: int64(s.Line), IP: s.IP, Started: s.Started,
-				Bytes: s.Bytes, UserAgent: s.UserAgent, Preview: s.Line == PreviewLine}
+				Bytes: s.Bytes, UserAgent: s.UserAgent, Preview: s.Line == PreviewLine, peer: s.Peer, idle: s.Idle}
 			if s.Channel&uplink.VODChannel(0) != 0 {
 				ls.vod = s.Channel &^ uplink.VODChannel(0)
 				switch n := int64(ls.vod); {
@@ -146,19 +148,25 @@ func (e *Engine) Kick(server uint32, session string) error {
 // VOD): what the line uses of its connections.
 func (e *Engine) LineConnections() map[int64]int {
 	out := map[int64]int{}
-	titles := map[screen]bool{}
+	titles := map[screen]*screenUse{}
 	for _, s := range e.sessions(time.Now()) {
 		if s.Preview {
 			continue
 		}
-		if s.vod != 0 { // one connection however often its player opened it
-			k := screen{uint64(s.Line), s.vod, s.IP, ""}
-			if titles[k] {
-				continue
-			}
-			titles[k] = true
+		if s.vod == 0 {
+			out[s.Line]++
+			continue
 		}
-		out[s.Line]++
+		k := screen{line: uint64(s.Line), ch: s.vod, ip: s.IP, peer: s.peer} // one connection however often its player opened it
+		if titles[k] == nil {
+			titles[k] = &screenUse{screen: k}
+		}
+		if !s.idle {
+			titles[k].active++
+		}
+	}
+	for k, u := range titles {
+		out[int64(k.line)] += u.connections()
 	}
 	return out
 }

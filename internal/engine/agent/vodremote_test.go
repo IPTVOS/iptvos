@@ -198,6 +198,9 @@ func titleRig(t *testing.T, film http.HandlerFunc) (r *lbRig, m *testMain, held 
 	m, held = newTestMain(t), &sync.Map{}
 	m.hub.OnVODSource = func(_ context.Context, _ uint32, req uplink.VODSourceRequest) (uplink.VODSource, error) {
 		h := "vod/3/" + req.Session
+		if _, full := held.Load("full"); full {
+			return uplink.VODSource{}, uplink.ErrSlotFull
+		}
 		held.Store(h, true)
 		return uplink.VODSource{Source: vodremote.Source{URL: provider.URL + "/" + strconv.FormatUint(req.Channel&^uplink.VODChannel(0), 10), Private: true}, Holder: h, Provider: 3, Account: 7}, nil
 	}
@@ -219,7 +222,12 @@ func titleRig(t *testing.T, film http.HandlerFunc) (r *lbRig, m *testMain, held 
 }
 
 func holders(held *sync.Map) (n int) {
-	held.Range(func(any, any) bool { n++; return true })
+	held.Range(func(k, _ any) bool {
+		if k != "full" {
+			n++
+		}
+		return true
+	})
 	return n
 }
 
@@ -260,8 +268,8 @@ func TestTitleSlotAskedAnew(t *testing.T) {
 }
 
 // A viewer's next film gives back the connection of the last one, not the
-// neighbour's behind the same address; a second request for a title that is
-// read shares its connection.
+// neighbour's behind the same address; when the provider is full, a few
+// requests for a title that is read share its connection.
 func TestTitleSlotsOfOneAddress(t *testing.T) {
 	data := movie()
 	r, _, held, open := titleRig(t, func(w http.ResponseWriter, req *http.Request) {
@@ -288,9 +296,20 @@ func TestTitleSlotsOfOneAddress(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	_, _ = resp.Body.Read(make([]byte, 10))
+	held.Store("full", true)
 	before := holders(held)
-	if c := status(t, open(9, 100_000_007)); c != http.StatusOK || holders(held) != before {
-		t.Fatalf("%d, %d → %d connections", c, before, holders(held))
+	for i := range titleShares {
+		resp, err := http.Get(open(9, 100_000_007))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if want := i < titleShares-1; (resp.StatusCode == http.StatusOK) != want {
+			t.Fatalf("request %d beside the first: %d", i+1, resp.StatusCode)
+		}
+	}
+	if holders(held) != before {
+		t.Fatalf("%d → %d connections", before, holders(held))
 	}
 	idle := 0
 	for _, s := range r.a.slotReport() {
@@ -300,5 +319,29 @@ func TestTitleSlotsOfOneAddress(t *testing.T) {
 	}
 	if idle != 2 {
 		t.Fatalf("%d idle connections in the report", idle)
+	}
+}
+
+// A session is idle when nobody reads it: at once after a file's response,
+// after more than the pause between two segments for HLS.
+func TestTitleIdle(t *testing.T) {
+	now := time.Now()
+	v := &vodConns{conns: map[string]map[*vodConn]struct{}{"read": {{}: {}}},
+		last: map[string]vodLast{"file": {now, false}, "hls": {now.Add(-10 * time.Second), true}, "left": {now.Add(-time.Minute), true}, "read": {now, false}}}
+	for sid, want := range map[string]bool{"read": false, "file": true, "hls": false, "left": true} {
+		if v.idle(sid, now.Add(-time.Hour), now) != want {
+			t.Error(sid)
+		}
+	}
+	if v.idle("new", now.Add(-time.Second), now) || !v.idle("never", now.Add(-time.Minute), now) {
+		t.Error("a session without a request")
+	}
+	v.forget(map[string]bool{"file": true})
+	if len(v.last) != 1 {
+		t.Error(v.last)
+	}
+	h := heldSlot{src: uplink.VODSource{Source: vodremote.Source{URL: "http://p.example/movie/a/b/7.m3u8?x=1"}}}
+	if !h.hls() {
+		t.Error("an HLS title's slot")
 	}
 }

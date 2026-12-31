@@ -74,12 +74,7 @@ func (e *Engine) reconnections(now time.Time, limits map[uint64]int) map[uint32]
 		line uint64
 		ip   string
 	}
-	type playing struct {
-		screen
-		since time.Time
-		refs  []sessionRef
-	}
-	viewers := map[at][]*playing{}
+	viewers := map[at][]*screenUse{}
 	groups := map[key][]endpoint{}
 	count := map[uint64]int{}
 	for id, l := range e.live {
@@ -92,17 +87,15 @@ func (e *Engine) reconnections(now time.Time, limits map[uint64]int) map[uint32]
 			}
 			w := at{s.Line, s.IP}
 			sc := screenOf(s)
-			i := slices.IndexFunc(viewers[w], func(p *playing) bool { return p.screen == sc })
+			i := slices.IndexFunc(viewers[w], func(p *screenUse) bool { return p.screen == sc })
 			if i < 0 {
 				i = len(viewers[w])
-				viewers[w] = append(viewers[w], &playing{screen: sc})
-				count[s.Line]++
+				viewers[w] = append(viewers[w], &screenUse{screen: sc})
 			}
 			p := viewers[w][i]
-			p.refs = append(p.refs, sessionRef{id, s.Session})
-			if s.Started.After(p.since) {
-				p.since = s.Started
-			}
+			count[s.Line] -= p.connections() * min(1, len(p.refs))
+			p.add(id, s)
+			count[s.Line] += p.connections()
 			if isTitle(s.Channel) { // its sessions are one connection: none is in the other's way
 				continue
 			}
@@ -133,17 +126,22 @@ func (e *Engine) reconnections(now time.Time, limits map[uint64]int) map[uint32]
 		}
 	}
 	// A viewer who went from one title to the next, or between titles and
-	// channels, before a report showed the first: what was started last stays.
+	// channels, before a report showed the first: what was started last stays
+	// (makeRoom).
 	for w, list := range viewers {
-		list = slices.DeleteFunc(list, func(p *playing) bool { return len(p.refs) == 1 && drop[p.refs[0].lb][p.refs[0].sid] })
-		sort.Slice(list, func(i, j int) bool { return list[i].since.Before(list[j].since) })
-		for i, p := range list {
-			newer := list[i+1:]
-			if count[w.line] <= limits[w.line] || len(newer) == 0 {
+		if count[w.line] <= limits[w.line] {
+			continue
+		}
+		list = slices.DeleteFunc(list, func(p *screenUse) bool { return len(p.refs) == 1 && drop[p.refs[0].lb][p.refs[0].sid] })
+		if len(list) < 2 {
+			continue
+		}
+		last := slices.MaxFunc(list, func(a, b *screenUse) int { return a.since.Compare(b.since) })
+		title := isTitle(last.ch)
+		list = slices.DeleteFunc(list, func(p *screenUse) bool { return p == last || !title && !isTitle(p.ch) })
+		for _, p := range makeRoom(list, limits[w.line] == 1) {
+			if count[w.line] <= limits[w.line] {
 				break
-			}
-			if !isTitle(p.ch) && !slices.ContainsFunc(newer, func(n *playing) bool { return isTitle(n.ch) }) {
-				continue
 			}
 			for _, r := range p.refs {
 				if drop[r.lb] == nil {
@@ -151,7 +149,7 @@ func (e *Engine) reconnections(now time.Time, limits map[uint64]int) map[uint32]
 				}
 				drop[r.lb][r.sid] = true
 			}
-			count[w.line]--
+			count[w.line] -= p.connections()
 		}
 	}
 	return drop

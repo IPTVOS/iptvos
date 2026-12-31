@@ -760,12 +760,16 @@ it (`vod_files.server_ids`):
 - The line's limit counts the sessions of all servers and the titles Main passes on from other addresses. A title of
   a provider with an enforced limit takes a slot of its account pool while it is read (`streamlink/pooltitles.go`):
   the slot comes with the answer to `vod-source` (holder `vod/<provider>/<session>`), is in the server's report, and goes
-  back 10 seconds after the last request. A viewer's new session of the same title takes the place of the old one. No
-  free connection: 503, as for a channel.
+  back 10 seconds after the last request. When the provider is full, up to three requests of a viewer for one title share
+  a connection. No free connection: 503, as for a channel.
 - A viewer (a line at an address) who goes to the next title, or between titles and channels, stays one connection: when
-  the line has no connection left, the session of what the address played before ends (`overLimit`, `reconnections`).
-  All sessions of one title from one address count as one connection, of the line and of the provider.
-- A slot nobody reads is reported as idle: Main gives it to the viewer's next title. A slot Main lost sight of (the server
+  the line has no connection left, a session of the address that nobody reads any more ends, the one started last first
+  (`makeRoom`). The servers report which sessions are idle (an HLS session after 30 s, as its player pauses between two
+  segments); the play address waits up to 6 s for that report. On a line with a single connection the session before ends
+  at once. A HEAD request ends nothing. The sessions of one title from one address count as one connection of the line, up
+  to three that are read at once.
+- A slot nobody reads is reported as idle (never an HLS title's): Main gives it to the viewer's next title, and the server
+  asks Main before it uses the slot again. A slot Main lost sight of (the server
   was away) counts again when its session is known (`adoptTitle`). A title keeps its account, and the sealed links of an
   HLS title carry no login: they are opened with the account the title has now.
 - A source that sends nothing for 30 s is asked for the rest; one with another ETag by then ends the answer.
