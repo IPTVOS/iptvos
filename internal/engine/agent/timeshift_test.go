@@ -403,3 +403,92 @@ func TestTimeshiftAdmissionInLBMode(t *testing.T) {
 		t.Fatalf("unknown channel: %d", resp.StatusCode)
 	}
 }
+
+// newRecordingRig is an LB rig whose channel "demo" (num 101) is recorded,
+// with a Minute Delay of delay test minutes; it waits for 1.5 s of
+// recording. began is a start inside the archive.
+func newRecordingRig(t *testing.T, delay int) (r *lbRig, began time.Time) {
+	t.Helper()
+	m := newTestMain(t)
+	state := t.TempDir()
+	id, err := uplink.Enroll(context.Background(), m.enrollS.URL, m.enroll.NewCode(9), state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := httptest.NewServer(tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond))
+	t.Cleanup(src.Close)
+	a := New(Config{BufferBudgetMB: 512, HLS: HLSConfig{Dir: t.TempDir()}, Channels: []channel.Config{{ID: "demo", Num: testNum,
+		Sources: []source.Spec{{URL: src.URL}}, Settings: record.Settings{Record: true, TimeshiftDays: 1, MinuteDelay: delay}}}}, channel.Timing{}, nil)
+	lb, err := a.EnableLB(LBOptions{Identity: id, CertDir: state + "/play", PlayNames: []string{"play.test"},
+		ReportEvery: 100 * time.Millisecond, Tick: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.RecordTuning = recTuning()
+	began = time.Now()
+	if err := a.StartRecording(RecordConfig{Dir: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	srv := httptest.NewServer(a.Handler())
+	t.Cleanup(func() { cancel(); srv.Close(); a.Close() })
+	go lb.Run(ctx)
+	r = &lbRig{m: m, a: a, lb: lb, srv: srv, id: 9}
+	waitUntil(t, "connected", 5*time.Second, connected(r))
+	arch := a.recr().archive("demo")
+	waitUntil(t, "recorded", 10*time.Second, func() bool { f, l, ok := arch.Span(); return ok && l-f >= 1500 })
+	return r, began
+}
+
+// firstSegment is the address of a playlist's first segment.
+func firstSegment(t *testing.T, playlist string, body []byte) string {
+	t.Helper()
+	for _, l := range strings.Split(string(body), "\n") {
+		if strings.Contains(l, ".ts") {
+			return resolve(t, playlist, l)
+		}
+	}
+	t.Fatalf("no segment:\n%s", body)
+	return ""
+}
+
+// Viewers of the recording (catch-up and Minute Delay, MPEG-TS and HLS)
+// report what was sent to them, like live viewers.
+func TestRecordingViewersReportBytes(t *testing.T) {
+	r, began := newRecordingRig(t, 10)
+	path := r.srv.URL + "/timeshift/u/p/5/" + xtreamStart(began) + "/101"
+	catchup := func(line uint64) string { return "?t=" + r.m.token(9, line, testNum, "127.0.0.1", true) }
+	live := func(line uint64) string { return "?t=" + r.m.token(9, line, testNum, "127.0.0.1") }
+
+	readTS(t, path+".ts"+catchup(1), 100)
+	resp, body := get(t, http.DefaultClient, path+".m3u8"+catchup(2))
+	if resp, b := get(t, http.DefaultClient, firstSegment(t, resp.Request.URL.String(), body)); resp.StatusCode != 200 || len(b) == 0 {
+		t.Fatalf("catch-up segment: %d", resp.StatusCode)
+	}
+	waitUntil(t, "the delay's start", 10*time.Second, func() bool { return r.a.recr().archive("demo").DelayReady(time.Second) })
+	readTS(t, r.srv.URL+"/live/101.ts"+live(3), 100)
+	resp, body = get(t, http.DefaultClient, r.srv.URL+"/live/101.m3u8"+live(4))
+	variant := ""
+	for _, l := range strings.Split(string(body), "\n") {
+		if strings.Contains(l, "delay.m3u8") {
+			variant = resolve(t, resp.Request.URL.String(), l)
+		}
+	}
+	waitUntil(t, "a delayed segment", 10*time.Second, func() bool {
+		resp, body = get(t, http.DefaultClient, variant)
+		return resp.StatusCode == 200 && strings.Contains(string(body), ".ts")
+	})
+	if resp, b := get(t, http.DefaultClient, firstSegment(t, variant, body)); resp.StatusCode != 200 || len(b) == 0 {
+		t.Fatalf("delayed segment: %d", resp.StatusCode)
+	}
+	waitUntil(t, "four sessions with data", 5*time.Second, func() bool {
+		rep, _ := r.m.lastReport(9)
+		n := 0
+		for _, s := range rep.Sessions {
+			if s.Bytes > 0 {
+				n++
+			}
+		}
+		return n == 4
+	})
+}

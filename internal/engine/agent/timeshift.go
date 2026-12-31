@@ -467,7 +467,7 @@ func (a *Agent) serveDelayed(w http.ResponseWriter, r *http.Request, id, sid str
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	var out io.Writer = a.flusher(w, id)
+	var out io.Writer = a.flusher(w, id, sid)
 	if v := a.viewerMark(id, a.sessionLine(sid)); v != nil { // the fingerprint
 		out = &markWriter{w: out, v: v}
 	}
@@ -522,7 +522,7 @@ func (a *Agent) serveDelayedHLS(w http.ResponseWriter, r *http.Request, id, file
 		w.Write(pl)
 		return true
 	}
-	a.serveArchiveSegment(w, r, arch, strings.TrimSuffix(seqStr, ".ts"), line, 0, time.Now().Add(-time.Duration(cs.MinuteDelay)*rec.minute).UnixMilli())
+	a.serveArchiveSegment(w, r, arch, strings.TrimSuffix(seqStr, ".ts"), r.URL.Query().Get("s"), line, 0, time.Now().Add(-time.Duration(cs.MinuteDelay)*rec.minute).UnixMilli())
 	return true
 }
 
@@ -675,7 +675,7 @@ func (a *Agent) serveTimeshift(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	var out io.Writer = a.flusher(w, q.id)
+	var out io.Writer = a.flusher(w, q.id, sid)
 	if v := a.viewerMark(q.id, a.sessionLine(sid)); v != nil { // the fingerprint
 		out = &markWriter{w: out, v: v}
 	}
@@ -711,11 +711,12 @@ func (a *Agent) serveTimeshiftSegment(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a.serveArchiveSegment(w, r, q.arch, seq, line, q.from, q.to-1)
+	a.serveArchiveSegment(w, r, q.arch, seq, r.URL.Query().Get("s"), line, q.from, q.to-1)
 }
 
-// serveArchiveSegment serves one complete HLS segment of the recording.
-func (a *Agent) serveArchiveSegment(w http.ResponseWriter, r *http.Request, arch *record.Archive, seqStr string, line uint64, from, to int64) {
+// serveArchiveSegment serves one complete HLS segment of the recording to
+// session sid, admitted already in LB mode.
+func (a *Agent) serveArchiveSegment(w http.ResponseWriter, r *http.Request, arch *record.Archive, seqStr, sid string, line uint64, from, to int64) {
 	seq, err := strconv.ParseUint(seqStr, 10, 64)
 	if err != nil {
 		http.NotFound(w, r)
@@ -750,22 +751,27 @@ func (a *Agent) serveArchiveSegment(w http.ResponseWriter, r *http.Request, arch
 	if out := a.tab().bytesOut[arch.ID()]; out != nil { // nil: a channel no longer carried here
 		out.Add(uint64(n))
 	}
+	if a.lb != nil {
+		a.lb.addSent(sid, n)
+	}
 	if err != nil {
 		a.log.Info("archive segment cut short", "channel", arch.ID(), "seq", seq, "err", err)
 	}
 }
 
 // flushWriter flushes each write to a viewer with a write deadline and
-// counts the bytes.
+// counts the bytes, for the channel and for the viewer's session.
 type flushWriter struct {
 	w   http.ResponseWriter
 	rc  *http.ResponseController
 	out *atomic.Uint64
+	lb  *LB // nil: not in LB mode
+	sid string
 	to  time.Duration
 }
 
-func (a *Agent) flusher(w http.ResponseWriter, id string) io.Writer {
-	return &flushWriter{w: w, rc: http.NewResponseController(w), out: a.tab().bytesOut[id], to: a.WriteTimeout}
+func (a *Agent) flusher(w http.ResponseWriter, id, sid string) io.Writer {
+	return &flushWriter{w: w, rc: http.NewResponseController(w), out: a.tab().bytesOut[id], lb: a.lb, sid: sid, to: a.WriteTimeout}
 }
 
 func (f *flushWriter) Write(p []byte) (int, error) {
@@ -773,6 +779,9 @@ func (f *flushWriter) Write(p []byte) (int, error) {
 	n, err := f.w.Write(p)
 	if f.out != nil { // nil: a channel no longer carried here (its kept archive)
 		f.out.Add(uint64(n))
+	}
+	if f.lb != nil {
+		f.lb.addSent(f.sid, int64(n))
 	}
 	if err == nil {
 		_ = f.rc.Flush()

@@ -321,6 +321,9 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 		if err == nil && out != nil {
 			out.Add(uint64(len(b)))
 		}
+		if err == nil && a.lb != nil {
+			a.lb.addSent(m.SID, int64(len(b)))
+		}
 		return err
 	}
 	if v := a.viewerMark(m.Channel, line); v != nil { // the fingerprint (its continuity counters start over here)

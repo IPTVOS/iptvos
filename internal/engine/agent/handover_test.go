@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,11 +17,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/access"
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 	"github.com/IPTVOS/iptvos/internal/engine/upgrade"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/worker"
 )
 
@@ -330,4 +333,23 @@ func TestDrain(t *testing.T) {
 	if !called.Load() || time.Since(start) > 4*time.Second {
 		t.Fatalf("restart with stopped workers: %v after %s (the session ends after 1.5 s)", called.Load(), time.Since(start))
 	}
+}
+
+// A viewer an agent update handed over goes on being counted: what the new
+// process sends is in its report.
+func TestHandedViewerReportsBytes(t *testing.T) {
+	m := newTestMain(t)
+	r := newLBRig(t, m, 9, uplink.Policy{})
+	waitUntil(t, "connected", 5*time.Second, connected(r))
+	ip := netip.MustParseAddr("127.0.0.1")
+	s := r.lb.sess.Open(access.Claims{Line: 5, Channel: testNum, IP: ip})
+	r.lb.claim(s.ID, kindTS)
+	conn, client := net.Pipe()
+	go r.a.serveHanded(conn, viewerMeta{Channel: "demo", SID: s.ID, Num: testNum, IP: ip.String()})
+	defer client.Close()
+	go io.Copy(io.Discard, client)
+	waitUntil(t, "the data reported", 5*time.Second, func() bool {
+		rep, _ := m.lastReport(9)
+		return len(rep.Sessions) == 1 && rep.Sessions[0].Bytes >= 100*1000
+	})
 }
