@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -397,4 +398,56 @@ func TestActiveSourceFromFirstData(t *testing.T) {
 	}
 	close(send)
 	waitFor(t, "the source playing", func() bool { return c.Status().ActiveSource == 0 })
+}
+
+// TestSilentPrimaryGoesToNextAtOnce: a source that takes a connection and
+// never answers is not tried a second time before the backup plays.
+func TestSilentPrimaryGoesToNextAtOnce(t *testing.T) {
+	var hits atomic.Int32
+	silent := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		<-r.Context().Done()
+	}))
+	defer silent.Close()
+	live := httptest.NewServer(tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond))
+	defer live.Close()
+	c := Start(context.Background(), Config{ID: "t", Sources: []source.Spec{{URL: silent.URL}, {URL: live.URL}}}, fast(), source.NewReader(), nil)
+	defer c.Stop()
+	_, release, err := c.Attach(context.Background(), 8*time.Second) // the agent's StartWait
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if n := hits.Load(); n != 1 {
+		t.Errorf("the silent source was tried %d times", n)
+	}
+}
+
+// TestNoPictureGoesToNext: data without a picture is a failure when there is
+// another source.
+func TestNoPictureGoesToNext(t *testing.T) {
+	null := make([]byte, 188)
+	null[0], null[1], null[2], null[3] = 0x47, 0x1F, 0xFF, 0x10
+	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for r.Context().Err() == nil {
+			for range 64 {
+				_, _ = w.Write(null)
+			}
+			w.(http.Flusher).Flush()
+			time.Sleep(20 * time.Millisecond)
+		}
+	}))
+	defer empty.Close()
+	live := httptest.NewServer(tstest.Serve(&tstest.Gen{}, -1, 4*time.Millisecond))
+	defer live.Close()
+	c := Start(context.Background(), Config{ID: "t", Sources: []source.Spec{{URL: empty.URL}, {URL: live.URL}}}, fast(), source.NewReader(), nil)
+	defer c.Stop()
+	_, release, err := c.Attach(context.Background(), 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if st := c.Status(); st.ActiveSource != 1 || !strings.Contains(st.SourceErrors[0], "no picture") {
+		t.Errorf("%+v", st)
+	}
 }

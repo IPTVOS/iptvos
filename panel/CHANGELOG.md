@@ -4,12 +4,16 @@
 
 ### Changed
 - **Changing channels is instant on a full line.** On a line with one connection the next channel takes the place of the last one at once, with HLS too; before, it was refused for up to half a minute. On a line with several connections the next channel starts at once as well, and what the other devices watch goes on. **Update your stream servers** for this.
+- **HLS starts up to 2 seconds sooner** and runs closer to live, on channels with a keyframe every 1 or 2 seconds: their segments are now 2 seconds long instead of 3 or 4.
 - On a line with one connection, a second device in the same home now takes over instead of being refused, as with movies. Devices at other addresses are refused as before.
 - **Reward balance:** the first credit can be given on the customer's page, before the customer has any.
 - **Credit ledger:** older bookings can be loaded.
 
 ### Fixed
 - **Changing channels when the provider has no connection left:** the next channel gets the connection of one nobody watches any more; on a line with one connection also that of the channel just left. Before, there was an error for up to a minute.
+- **A source that does not answer** no longer keeps viewers waiting for a second try: the backup source plays after 5 seconds instead of 10. A source that sends data but no picture is left for the backup source too, after 15 seconds.
+- **Several servers:** while a source pauses or changes, viewers on the other servers are no longer shown the last seconds again.
+- **HLS:** a channel that does not start is answered after 8 seconds instead of 16.
 - **Viewer role:** the **Servers** page opens and shows how the servers do, without their addresses. The addresses of webhooks are no longer shown to this role.
 - **Replace URL:** the provider filter also finds a provider's addresses among the backup sources of other channels.
 - **TV guide:** a programme for which the guide gives no end runs until the next one of its channel, at most 6 hours, instead of ending after 30 minutes. Counts from the next import.
