@@ -540,6 +540,7 @@ else
     warn "the open package is installed; the one with modules comes back with: sudo iptvos update --modules"
   point_to() { ln -sfn "$1" "$APP/current.new" && mv -T "$APP/current.new" "$APP/current"; }
   rm -rf "$REL.new" && cp -a "$SRC" "$REL.new"
+  sync -f "$REL.new" || true   # on the disk before anything points to it (a power cut)
   # current names a whole release at every moment: a copy of the running one while its folder is replaced
   if [ -d "$REL" ] && [ "$(readlink -f "$APP/current")" = "$(readlink -f "$REL")" ]; then
     rm -rf "$REL.previous" && cp -al "$REL" "$REL.previous"

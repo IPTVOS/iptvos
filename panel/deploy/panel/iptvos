@@ -2052,6 +2052,7 @@ cmd_update() {
   cur="$(readlink -f "$CUR")"
   prev="$(release_before)" || prev="$cur"   # after an interrupted update: the one that last came up
   rm -rf "$rel.new" && mkdir -p "$APP/releases" && cp -a "$dir" "$rel.new"
+  sync -f "$rel.new" || true   # on the disk before anything points to it (a power cut)
   if [ "$(readlink -f "$rel")" = "$cur" ] && [ "$prev" != "$rel.previous" ]; then
     rm -rf "$rel.previous" && cp -al "$rel" "$rel.previous"
     [ "$prev" != "$cur" ] || prev="$rel.previous"
