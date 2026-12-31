@@ -221,6 +221,7 @@ func (s *Service) SyncDNS(ctx context.Context, d *store.Domain) error {
 		return fail(err)
 	}
 	s.doms.Invalidate()
+	s.uses.Note(lastuse.Cloudflare, nil, "") // the record is in order, also when only reading it was needed
 	return s.st.SetDomainDNS(ctx, d.ID, z.ID, id, ip, "")
 }
 
