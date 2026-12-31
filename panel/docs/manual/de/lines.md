@@ -252,7 +252,10 @@ Verlängern.
 
 Im Formular der Line (**Bearbeiten**) gibt es den Bereich
 **Zugriff einschränken**. Alle Felder sind optional; leere Felder erlauben alles.
-Geprüft wird bei Login, Playlist, API und Stream-Start.
+Geprüft wird bei Login, Playlist, API und Stream-Start. Eine Ausnahme ist die
+Guide-Datei für Apps (`xmltv.php` oder der Guide-Link in der Playlist): Für sie
+gelten nur **Erlaubte IPs / Netze** und **Erlaubte Länder**, weil manche Apps sie
+von eigenen Servern abrufen lassen.
 
 Unter **IP-, Länder- und App-Grenzen**:
 

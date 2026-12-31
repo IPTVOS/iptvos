@@ -18,6 +18,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
 	"github.com/IPTVOS/iptvos/panel/internal/config"
@@ -87,7 +88,7 @@ func newPlayerPanel(t *testing.T) *playerPanel {
 		t.Fatal(err)
 	}
 	log := i18n.NewLogger(b, "en", slog.New(slog.NewTextHandler(io.Discard, nil)))
-	c, err := cache.New(ctx, cache.Options{Addr: miniredis.RunT(t).Addr(), UserTTL: time.Minute})
+	c, err := cache.New(ctx, cache.Options{Addr: miniredis.RunT(t).Addr(), UserTTL: time.Minute, ConnWindow: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -546,7 +547,7 @@ func (p *playerPanel) lockedTo(u *store.User) (asn int64) {
 	return asn
 }
 
-// The guide address of a playlist follows the line's allowed addresses, and
+// Both guide addresses (sealed and xmltv.php) follow the line's allowed addresses, and
 // no rule that would refuse a service that fetches the guide for the viewer.
 func TestGuideLinkFollowsTheAccessRules(t *testing.T) {
 	p := newPlayerPanel(t)
@@ -562,6 +563,7 @@ func TestGuideLinkFollowsTheAccessRules(t *testing.T) {
 	p.h.auth.SetNetworkGuard(oneNetwork{asn: 64500, vpn: true})
 	seen := &seenLines{}
 	p.h.auth.SetObserver(seen)
+	classic := "/xmltv.php?username=" + u.Username + "&password=pw-guide"
 	for _, c := range []struct {
 		set  string
 		want int
@@ -573,8 +575,10 @@ func TestGuideLinkFollowsTheAccessRules(t *testing.T) {
 		{`allowed_ips = '{}', allowed_uas = '{SomeApp}', isp_lock = true, allow_vpn = false`, http.StatusOK},
 	} {
 		p.setLine(u, c.set)
-		if w := p.do("GET", link, nil); w.Code != c.want {
-			t.Errorf("%s: %d, want %d", c.set, w.Code, c.want)
+		for _, addr := range []string{link, classic} {
+			if w := p.do("GET", addr, nil); w.Code != c.want {
+				t.Errorf("%s: %s: %d, want %d", c.set, strings.SplitN(addr, "?", 2)[0], w.Code, c.want)
+			}
 		}
 	}
 	if asn := p.lockedTo(u); asn != 0 || seen.n != 0 {
@@ -723,5 +727,100 @@ func TestPortalSeasonGaps(t *testing.T) {
 	p.portal(box)("type=series&action=get_ordered_list", &page)
 	if len(page.Data) != 1 || fmt.Sprint(page.Data[0].Series) != "[2 5]" {
 		t.Errorf("seasons: %+v, want 2 and 5", page.Data)
+	}
+}
+
+// The film info of a VOD stream says that it is adult, as the list does: a
+// box hides it from "Continue watching" while locked.
+func TestStreamInfoSaysAdult(t *testing.T) {
+	p := newPlayerPanel(t)
+	cat := p.insert(`INSERT INTO categories (name, category_type, is_adult) VALUES ($1, 'vod', true)`, "Late "+p.tag)
+	t.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM categories WHERE id = $1`, cat) })
+	plain, late := p.channel("plain", 0, false), p.channel("late", 0, false)
+	for sql, args := range map[string][]any{
+		`UPDATE streams SET stream_type = 'vod' WHERE id = ANY($1)`:              {[]int64{plain, late}},
+		`INSERT INTO stream_categories (stream_id, category_id) VALUES ($1, $2)`: {late, cat},
+	} {
+		if _, err := p.pool.Exec(context.Background(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u := p.line("line", "pw", plain, late)
+	for id, want := range map[int64]string{plain: "0", late: "1"} {
+		var got struct {
+			Movie struct {
+				Adult string `json:"is_adult"`
+			} `json:"movie_data"`
+		}
+		p.api(u, "pw", fmt.Sprintf("&action=get_vod_info&vod_id=%d", id), &got)
+		if got.Movie.Adult != want {
+			t.Errorf("stream %d: is_adult %q, want %q", id, got.Movie.Adult, want)
+		}
+	}
+}
+
+// A HEAD request for a title the panel passes on is no play: it takes no
+// connection of the line and ends no session, neither at the title's address
+// nor at the one it is sent on to.
+func TestHeadOfARelayedTitleIsNoPlay(t *testing.T) {
+	p := newPlayerPanel(t)
+	ctx := context.Background()
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		_, _ = io.WriteString(w, "film")
+	}))
+	t.Cleanup(src.Close)
+	p.h.SetTitleSources(fixedSource(vodremote.Source{Private: true}))
+	lib := int(p.insert(`INSERT INTO vod_libraries (name, kind, source) VALUES ($1, 'movie', 'remote')`, "Films "+p.tag))
+	t.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM vod_libraries WHERE id = $1`, lib) })
+	item := p.insert(`INSERT INTO vod_items (library_id, kind, folder, title) VALUES ($1, 'movie', $2, 'Film')`, lib, "film "+p.tag)
+	p.insert(`INSERT INTO vod_files (rel_path, size, mtime, item_id, container, source_url) VALUES ($1, 1, 1, $2, 'mp4', $3)`, "film"+p.tag, item, src.URL+"/f.mp4")
+	stream := p.channel("film", 0, false)
+	if _, err := p.pool.Exec(ctx, `UPDATE streams SET stream_type = 'vod', source_url = $2 WHERE id = $1`, stream, src.URL+"/s.mp4"); err != nil {
+		t.Fatal(err)
+	}
+	u := p.line("line", "pw", stream)
+	if _, err := p.pool.Exec(ctx, `INSERT INTO bouquet_libraries (bouquet_id, library_id) SELECT bouquet_id, $2 FROM user_bouquets WHERE user_id = $1`, u.ID, lib); err != nil {
+		t.Fatal(err)
+	}
+	plays := func() (n int) {
+		_ = p.pool.QueryRow(ctx, `SELECT COALESCE(sum(plays), 0) FROM stat_vod WHERE item_id = $1`, item).Scan(&n)
+		return n
+	}
+	conns := func() int {
+		n, err := p.h.c.ActiveConnections(ctx, u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	film := fmt.Sprintf("/movie/%s/pw/%d.mp4", u.Username, movieOffset+item)
+	w := p.do("HEAD", film, nil)
+	relay := w.Header().Get("Location")
+	if w.Code != http.StatusFound || !strings.Contains(relay, "/vodrelay/") {
+		t.Fatalf("HEAD: %d %q", w.Code, relay)
+	}
+	legacy := fmt.Sprintf("/movie/%s/pw/%d.mp4", u.Username, stream)
+	for _, addr := range []string{relay, legacy} {
+		if w := p.do("HEAD", addr, nil); w.Code != http.StatusOK || w.Body.Len() != 0 {
+			t.Errorf("HEAD %s: %d, %d bytes", addr, w.Code, w.Body.Len())
+		}
+	}
+	time.Sleep(200 * time.Millisecond) // a play is counted beside the answer
+	if conns() != 0 || plays() != 0 {
+		t.Errorf("after HEAD: %d connections, %d plays", conns(), plays())
+	}
+	if w := p.do("GET", relay, nil); w.Body.String() != "film" || conns() != 1 {
+		t.Fatalf("GET: %d %q, %d connections", w.Code, w.Body, conns())
+	}
+	for i := 0; plays() != 1; i++ {
+		if i == 50 {
+			t.Fatal("the play was not counted")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	p.do("HEAD", legacy, nil) // another title, the line has one connection
+	if w := p.do("GET", relay, nil); w.Body.String() != "film" || conns() != 1 || plays() != 1 {
+		t.Errorf("after a HEAD of another title: %d, %d connections, %d plays", w.Code, conns(), plays())
 	}
 }
