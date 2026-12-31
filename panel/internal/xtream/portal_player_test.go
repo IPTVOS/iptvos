@@ -128,3 +128,30 @@ func TestPortalCatchup(t *testing.T) {
 		t.Errorf("browser: played %q", r.Played)
 	}
 }
+
+// A PIN has four to eight digits; the dialog waits for all of them.
+func TestPortalPIN(t *testing.T) {
+	for _, tc := range []struct {
+		pin   string
+		steps []any
+		sent  string
+	}{
+		{"1234", []any{"ok", "yellow", "1 2 3 4", 2000, "look"}, "1234"},
+		{"1234", []any{"ok", "yellow", "1 2 3 4 ok", "look"}, "1234"},
+		{"123456", []any{"ok", "yellow", "1 2 3 4", 500, "5 6", 2000, "look"}, "123456"},
+		{"12345678", []any{"ok", "yellow", "1 2 3 4 5 6 7 8", "look"}, "12345678"},
+	} {
+		r := runPlayer(t, map[string]any{"box": true, "pin": tc.pin, "steps": tc.steps})
+		if strings.Join(r.Sent, ",") != tc.sent || !strings.Contains(r.Looks[0], "Eight") {
+			t.Errorf("PIN %s: sent %q, shows %q", tc.pin, r.Sent, r.Looks)
+		}
+	}
+}
+
+// "Lock with PIN" covers the films as it does the channels.
+func TestPortalAdultFilms(t *testing.T) {
+	r := runPlayer(t, map[string]any{"box": true, "pin": "1234", "steps": []any{"right ok", "look", "yellow", "1 2 3 4 ok", "look"}})
+	if len(r.Looks) != 2 || strings.Contains(r.Looks[0], "Late film") || !strings.Contains(r.Looks[0], "Plain film") || !strings.Contains(r.Looks[1], "Late film") {
+		t.Errorf("films before and after the PIN: %q", r.Looks)
+	}
+}
