@@ -85,7 +85,7 @@ export function MaintenancePanel() {
           <Button variant="primary" icon={<CalendarPlus />} onClick={() => setEdit({ title: '', body: '', components: [], broadcast: false })}>{t('admin.mt_new')}</Button>
         </div>}
       </div>
-      {q.isError && <Alert tone="danger">{(q.error as Error).message}</Alert>}
+      {q.isError && q.data && <Alert tone="danger">{(q.error as Error).message}</Alert>}
       <Card>
         <DataTable rows={q.data?.maintenance} loading={q.isLoading} columns={cols} rowKey={(m) => m.id} fixed
           empty={<EmptyState icon={<CalendarClock />} title={t('admin.mt_empty')} description={t('admin.mt_empty_desc')} />} />

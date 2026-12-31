@@ -355,7 +355,7 @@ Die Ereignisse:
 |---|---|
 | `line.created` | eine Line wurde erstellt, auch durch einen Kauf im Shop (dann mit der Referenz der Bestellung in `order`) |
 | `line.updated` | eine Line wurde geändert |
-| `line.extended` | eine Line wurde verlängert |
+| `line.extended` | eine Line wurde verlängert; bei einem Kauf im Shop steht in `order` die Bestellung |
 | `line.deleted` | eine Line wurde gelöscht |
 | `line.expired` | eine Line ist abgelaufen |
 | `line.suspended` | eine Line wurde ausgesetzt |
@@ -391,7 +391,8 @@ Pro Webhook gibt es:
 Jedes Konto kann bis zu 20 Webhooks anlegen. Die Webhooks eines deaktivierten
 Kontos bekommen keine Ereignisse. Die Webhooks eines Resellers bekommen die
 Ereignisse seiner eigenen Lines und der Lines darunter; die Webhooks des Teams
-bekommen alle. Das Team sieht in dieser Karte auch die Webhooks der Reseller.
+bekommen alle. Das Team sieht in dieser Karte auch die Webhooks der Reseller, die Rolle
+**Viewer** nicht.
 
 Die Karte lädt die Liste über den Bereich **Einstellungen**. Ein Mitarbeiter ohne
 diese Berechtigung kann hier keine Webhooks anlegen.

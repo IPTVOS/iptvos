@@ -3,7 +3,12 @@ import { useNavigate } from 'react-router';
 
 // The lists' filters, search and page as they were last shown (this tab only).
 const lastShown = new Map<string, string>();
-export const rememberList = (path: string, query: string) => { lastShown.set(path, query); };
+const ONCE = ['edit', 'new', 'kind', 'access', 'extend', 'filter']; // what a link opens once, not part of the list's view
+export const rememberList = (path: string, query: string) => {
+  const q = new URLSearchParams(query);
+  for (const k of ONCE) q.delete(k);
+  lastShown.set(path, q.toString());
+};
 
 /**
  * Where an edit page goes once its form is saved or cancelled: back to the list it

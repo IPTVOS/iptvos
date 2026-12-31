@@ -36,6 +36,9 @@ export interface MoveAnswer {
   backup_dir?: string;
   backup_file?: { name: string; size: number; created_at: string } | null;
   backup_error?: string;
+  /** the backup is there, without this many files the panel cannot read */
+  backup_missing?: number;
+  backup_missing_first?: string;
   servers?: MoveServer[];
   /** the address set for Main in Settings › Domains ("": taken from the panel's address) */
   dns_main_ip?: string;

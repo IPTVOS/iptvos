@@ -225,10 +225,11 @@ function RewardsSection({ id, currency, canWrite }: { id: number; currency: stri
   const toast = useToast();
   const q = useQuery({ queryKey: ['customer-rewards', id], queryFn: () => api<{ stats: { balance_cents: number; earned_cents: number; invited: number; rewarded: number }; log: { id: number; delta: number; reason: string; order_ref?: string; other?: string; note?: string; created_at: string }[] }>('GET', `/api/admin/customers/${id}/rewards`) });
   const [amount, setAmount] = useState<number | null>(null); // cents
+  const [booked, setBooked] = useState(0); // a new field after a booking: it holds the text typed
   const [note, setNote] = useState('');
   const adjust = useMutation({
     mutationFn: () => api('POST', `/api/admin/customers/${id}/rewards`, { delta: amount, note }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['customer-rewards', id] }); qc.invalidateQueries({ queryKey: ['customer', id] }); setAmount(null); setNote(''); toast(t('admin.saved')); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['customer-rewards', id] }); qc.invalidateQueries({ queryKey: ['customer', id] }); setAmount(null); setBooked((n) => n + 1); setNote(''); toast(t('admin.saved')); },
     onError: (e) => toast((e as Error).message, 'error'),
   });
   const book = () => { if (amount && !adjust.isPending) adjust.mutate(); };
@@ -252,7 +253,7 @@ function RewardsSection({ id, currency, canWrite }: { id: number; currency: stri
       )}
       {canWrite && (
         <div className="flex flex-wrap gap-2" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); book(); } }}>{/* inside the customer modal (a form): no nested <form> */}
-          <div className="w-40"><MoneyInput value={amount} onChange={setAmount} allowNegative currency={currency} locale={lang} placeholder="5 / -2" aria-label={t('admin.rw_adjust')} /></div>
+          <div className="w-40"><MoneyInput key={booked} value={amount} onChange={setAmount} allowNegative currency={currency} locale={lang} placeholder="5 / -2" aria-label={t('admin.rw_adjust')} /></div>
           <div className="min-w-40 flex-1"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('admin.rw_note_ph')} /></div>
           <Button type="button" loading={adjust.isPending} disabled={!amount} onClick={book}>{t('admin.rw_adjust')}</Button>
         </div>

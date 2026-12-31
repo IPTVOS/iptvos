@@ -23,7 +23,7 @@ interface BackupFile { name: string; size: number; created_at: string; auto: boo
 interface BackupSettings { schedule: 'off' | 'daily' | 'weekly'; hour: number; keep: number; has_passphrase: boolean }
 interface BackupsAnswer {
   settings: BackupSettings; backups: BackupFile[]; running: boolean; dir: string;
-  last?: { at: string; ok: boolean; auto: boolean; name?: string; error?: string } | null;
+  last?: { at: string; ok: boolean; auto: boolean; name?: string; error?: string; missing?: number; missing_first?: string } | null;
   remote: Remote; remote_running: boolean;
   remote_state: { files: BackupFile[] | null; at?: string; name?: string; error?: string };
 }
@@ -85,6 +85,7 @@ function BackupsBody() {
     <div className="space-y-5">
       {d.running && <Alert tone="info">{t('admin.bks_running')}</Alert>}
       {!d.running && d.last && !d.last.ok && <Alert tone="danger">{t('admin.bks_last_failed', { when: fmtRelative(d.last.at, lang), error: d.last.error ?? '' })}</Alert>}
+      {!d.running && !!d.last?.missing && <Alert tone="warning">{t('admin.bks_missing', { n: d.last.missing, file: d.last.missing_first ?? '' })}</Alert>}
       {!d.settings.has_passphrase && <Alert tone="warning">{t('admin.bks_need_pass')}</Alert>}
       <SettingsCard s={d.settings} />
       <RemoteCard d={d} />

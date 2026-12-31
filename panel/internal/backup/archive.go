@@ -239,8 +239,6 @@ func Write(ctx context.Context, w io.Writer, pass []byte, src Source) (err error
 	return nil
 }
 
-const unreadPrefix = "the backup is made, but without"
-
 // UnreadError: the backup is made and whole but for files of the data folder
 // that the panel may not read.
 type UnreadError struct {
@@ -249,7 +247,7 @@ type UnreadError struct {
 }
 
 func (e *UnreadError) Error() string {
-	return fmt.Sprintf(unreadPrefix+" %d file(s) of the data folder that cannot be read, such as %s", e.Files, e.First)
+	return fmt.Sprintf("the backup is made, but without %d file(s) of the data folder that cannot be read, such as %s", e.Files, e.First)
 }
 
 func (e *UnreadError) add(path, root string) {

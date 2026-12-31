@@ -148,10 +148,10 @@ export function DataTable<T>({ rows, columns: allColumns, rowKey, loading, empty
   // A plain text becomes the same empty state every list shows (#180).
   const qc = useQueryClient();
   // No rows because they could not be read is no empty list.
-  const failed = !rows && !loading ? qc.getQueryCache().getAll().find((q) => q.isActive() && q.state.status === 'error' && q.state.data === undefined
-    && (q.state.error as { status?: number } | null)?.status !== 404) : undefined; // 404: a part of the panel that is off, the page says so itself
-  const emptyNode = failed
-    ? <EmptyState title={t('ui.list_error')} description={failed.state.error?.message}
+  const failed = !rows && !loading ? qc.getQueryCache().getAll().filter((q) => q.isActive() && q.state.status === 'error' && q.state.data === undefined
+    && (q.state.error as { status?: number } | null)?.status !== 404) : []; // 404: a part of the panel that is off, the page says so itself
+  const emptyNode = failed.length > 0
+    ? <EmptyState title={t('ui.list_error')} description={failed.length === 1 ? failed[0].state.error?.message : undefined}
         action={<Button onClick={() => void qc.refetchQueries({ type: 'active', predicate: (q) => q.state.status === 'error' })}>{t('ui.retry')}</Button>} />
     : typeof empty === 'string' || typeof empty === 'number' ? <EmptyState title={empty} /> : empty;
   const narrow = useNarrow() && cards;
@@ -200,7 +200,7 @@ export function DataTable<T>({ rows, columns: allColumns, rowKey, loading, empty
     const keys = visible.map(rowKey);
     if (shownTotal.current !== total) {
       shownTotal.current = total;
-      if (current > 0 && keys.filter((k) => shownKeys.current.has(k)).length * 2 < keys.length) setPage(0);
+      if (current > 0 && keys.filter((k) => shownKeys.current.has(k)).length * 2 < Math.max(keys.length, shownKeys.current.size)) setPage(0);
     }
     shownKeys.current = new Set(keys);
   });

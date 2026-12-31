@@ -34,12 +34,34 @@ func TestUnreadableFiles(t *testing.T) {
 	err := writeData(entryWriter{bw}, root)
 	_ = bw.Flush()
 	var unread *UnreadError
-	if !errors.As(err, &unread) || unread.Files != 2 || !made(err) || !strings.HasPrefix(err.Error(), unreadPrefix) {
+	if !errors.As(err, &unread) || unread.Files != 2 || !made(err) {
 		t.Fatalf("%v", err)
 	}
 	for _, want := range []string{"a.txt", "c.txt"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("%s is not in the backup", want)
 		}
+	}
+}
+
+// TestMissingFiles: such a backup counts as made, not as failed, and the
+// health report hears how many files it lacks until the next whole one.
+func TestMissingFiles(t *testing.T) {
+	s, _ := newTestService(t)
+	ctx := t.Context()
+	if _, err := s.SetSettings(ctx, Update{Passphrase: ptr("twelve chars"), Schedule: ptr("daily"), Hour: ptr(3)}); err != nil {
+		t.Fatal(err)
+	}
+	s.note(ctx, "one", true, &UnreadError{Files: 3, First: "a.txt"})
+	last := s.Last(ctx)
+	if last == nil || !last.OK || last.Missing != 3 || last.MissingFirst != "a.txt" || last.AutoAt.IsZero() {
+		t.Fatalf("%+v", last)
+	}
+	if s.Problem(ctx) != "" || s.Missing(ctx) != 3 {
+		t.Errorf("problem %q, missing %d", s.Problem(ctx), s.Missing(ctx))
+	}
+	s.note(ctx, "two", true, nil)
+	if n := s.Missing(ctx); n != 0 {
+		t.Errorf("after a whole backup: %d", n)
 	}
 }

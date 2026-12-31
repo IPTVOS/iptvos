@@ -204,7 +204,7 @@ export function CurrenciesCard({ form }: { form: ReturnType<typeof useCurrencyFo
           })}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t('admin.sfb_round')} hint={t('admin.sfb_round_hint', { from: '12.37', to: fixed(roundPrice(1237, v.round) / 100, 2) })}>
+          <Field label={t('admin.sfb_round')} hint={t('admin.sfb_round_hint', { from: fixed(12.37, 2), to: fixed(roundPrice(1237, v.round) / 100, 2) })}>
             {(id) => (
               <Select id={id} value={v.round} disabled={!canWrite} onChange={(e) => setValue({ ...v, round: e.target.value })}>
                 {d.rounds.map((m) => <option key={m} value={m}>{t(`admin.sfb_round_${m}`)}</option>)}

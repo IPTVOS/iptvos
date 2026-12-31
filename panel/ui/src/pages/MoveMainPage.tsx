@@ -178,6 +178,7 @@ function Wizard({ d, code, onCode }: { d: MoveAnswer; code: string | null; onCod
             ) : (
               <p className="flex items-center gap-2 text-sm text-text-2" role="status"><Loader2 className="size-4 text-primary motion-safe:animate-spin" aria-hidden />{t('admin.mv_backup_running', { name: backup })}</p>
             )}
+            {!!d.backup_missing && <Alert tone="warning">{t('admin.bks_missing', { n: d.backup_missing, file: d.backup_missing_first ?? '' })}</Alert>}
             <div className="flex justify-end">
               <Button variant="ghost" icon={<XCircle />} loading={cancel.isPending} onClick={askCancel}>{t('admin.mv_cancel_btn')}</Button>
             </div>

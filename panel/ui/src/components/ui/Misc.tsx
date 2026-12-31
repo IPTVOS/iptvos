@@ -1,5 +1,5 @@
 import { AlphaBadge, BetaBadge } from './Badge';
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Ellipsis, RefreshCw, Search, X } from 'lucide-react';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '../../lib/i18n';
@@ -170,17 +170,23 @@ export function SearchInput({ value, onChange, placeholder, className, id }: {
   value: string; onChange: (v: string) => void; placeholder?: string; className?: string; /** e.g. for a key that focuses it */ id?: string;
 }) {
   const { t } = useI18n();
+  // Its own text while typing: a search kept in the address arrives a moment later, and the
+  // cursor would jump. Another value from outside (Back, "Reset filter") replaces it.
+  const [text, setText] = useState(value);
+  const sent = useRef(value);
+  useEffect(() => { if (value !== sent.current) { sent.current = value; setText(value); } }, [value]);
+  const change = (v: string) => { sent.current = v; setText(v); onChange(v); };
   return (
     <div className={cn('w-full sm:w-64', className)}>
       <Input
         id={id}
         type="search"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
+        value={text}
+        onChange={(e) => change(e.target.value)}
         placeholder={placeholder}
         leading={<Search />}
-        trailing={value ? (
-          <button type="button" onClick={() => onChange('')} className="flex size-7 items-center justify-center rounded text-muted hover:text-text" aria-label={t('ui.clear')}>
+        trailing={text ? (
+          <button type="button" onClick={() => change('')} className="flex size-7 items-center justify-center rounded text-muted hover:text-text" aria-label={t('ui.clear')}>
             <X className="size-4" />
           </button>
         ) : undefined}

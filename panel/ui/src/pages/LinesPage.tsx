@@ -112,14 +112,14 @@ export function LinesPage() {
     const u = extendParam && lines.data?.find((l) => l.id === extendParam);
     if (!extendParam || !lines.data) return;
     if (u && canWrite) setExtending(u);
-    setParams((p) => { p.delete('extend'); return p; }, { replace: true });
+    setParams((p) => { p.delete('extend'); if (p.get('filter') === 'due') { p.delete('filter'); p.set('f', 'due'); } return p; }, { replace: true }); // both in one step: a second one would undo the first
   }, [extendParam, lines.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dueParam = params.get('filter') === 'due'; // the notification's link, also while this page is open
   useEffect(() => {
-    if (!dueParam) return;
+    if (!dueParam || (extendParam && lines.data)) return;
     setParams((p) => { p.delete('filter'); p.set('f', 'due'); return p; }, { replace: true });
-  }, [dueParam]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dueParam, extendParam, lines.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
     const c = { all: 0, due: 0, active: 0, expired: 0, disabled: 0, line: 0, mag: 0 };

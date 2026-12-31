@@ -294,7 +294,7 @@ export function EngineVODCard() {
         {problems.length > 0 && <Alert tone="warning">
           <ul className="space-y-1">{problems.map((p) => <li key={p.text} title={p.detail}>{p.text}</li>)}</ul>
         </Alert>}
-        {q.error && <Alert tone="danger">{(q.error as Error).message}</Alert>}
+        {q.error && data && <Alert tone="danger">{(q.error as Error).message}</Alert>}
       </div>}
       <DataTable rows={data?.files} loading={q.isLoading} columns={cols} rowKey={(f) => f.id}
         empty={<EmptyState icon={<Clapperboard />} title={t('admin.evod_empty')} description={t('admin.evod_empty_desc')} />} />

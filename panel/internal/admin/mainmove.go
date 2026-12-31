@@ -122,8 +122,12 @@ func (h *Handler) moveGet(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			if last := h.backups.Last(r.Context()); last != nil && last.Name == rec.Backup && !last.OK {
-				out["backup_error"] = last.Error
+			if last := h.backups.Last(r.Context()); last != nil && last.Name == rec.Backup {
+				if !last.OK {
+					out["backup_error"] = last.Error
+				} else if last.Missing > 0 {
+					out["backup_missing"], out["backup_missing_first"] = last.Missing, last.MissingFirst
+				}
 			}
 		}
 	}

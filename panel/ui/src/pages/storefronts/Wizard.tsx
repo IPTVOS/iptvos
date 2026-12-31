@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fixed } from '../../lib/format';
+import { fixed, formatLocale } from '../../lib/format';
 import { Link, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Check, CircleCheck, LayoutTemplate, Shuffle, TriangleAlert } from 'lucide-react';
@@ -245,7 +245,7 @@ export function ContrastHint({ ratio, min }: { ratio: number; min: number }) {
   return (
     <span className={cn('inline-flex items-center gap-1 text-xs font-medium', ok ? 'text-success' : 'text-danger')}>
       {ok ? <CircleCheck className="size-3.5" /> : <TriangleAlert className="size-3.5" />}
-      {t(ok ? 'admin.sf_contrast_ok' : 'admin.sf_contrast_low', { ratio: fixed(ratio, 1), min })}
+      {t(ok ? 'admin.sf_contrast_ok' : 'admin.sf_contrast_low', { ratio: fixed(ratio, 1), min: min.toLocaleString(formatLocale()) })}
     </span>
   );
 }

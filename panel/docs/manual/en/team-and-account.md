@@ -342,7 +342,7 @@ The events:
 |---|---|
 | `line.created` | a line was created, also by a purchase in the shop (then with the order's reference in `order`) |
 | `line.updated` | a line was changed |
-| `line.extended` | a line was extended |
+| `line.extended` | a line was extended; for a purchase in the shop `order` holds the order |
 | `line.deleted` | a line was deleted |
 | `line.expired` | a line expired |
 | `line.suspended` | a line was suspended |
@@ -376,7 +376,7 @@ Per webhook there is:
 Each account can create up to 20 webhooks. The webhooks of a disabled account
 get no events. A reseller's webhooks get the events of their own
 lines and of the lines below them; the team's webhooks get all events. The team
-also sees the resellers' webhooks in this card.
+also sees the resellers' webhooks in this card, the **Viewer** role does not.
 
 The card loads the list through the **Settings** area. Staff without that right
 cannot add webhooks here.

@@ -15,7 +15,7 @@
 - **MAG-compatible boxes:** favourite films and series are kept, and long film lists open faster.
 - **Web player:** the list of past programmes goes back as far as the channel's catch-up.
 - **Webhooks:** lines bought or renewed in the shop send `line.created` and `line.extended`, with the order's reference in `order`. Trial lines send the same data as other lines.
-- **Lists stay as you left them:** the filters of **Lines** and **Tickets** are kept in the address, and after saving a line, channel, VOD stream or package you are back in the same filtered list.
+- **Lists stay as you left them:** the filters of **Lines** and **Tickets** are kept in the address, and after saving a line, channel or VOD stream you are back in the same filtered list.
 - **Unsaved changes:** packages, newsletters, 24/7 channels and new tickets ask before you leave the page, as lines and channels do.
 - **Tickets:** more than 50 tickets can be loaded, and a filter without a match says so and can be reset.
 
@@ -24,7 +24,7 @@
 - **A source that does not answer** no longer keeps viewers waiting for a second try: the backup source plays after 5 seconds instead of 10. A source that sends data but no picture is left for the backup source too, after 15 seconds.
 - **Several servers:** while a source pauses or changes, viewers on the other servers are no longer shown the last seconds again.
 - **HLS:** a channel that does not start is answered after 8 seconds instead of 16.
-- **Viewer role:** the **Servers** page opens and shows how the servers do, without their addresses. The addresses of webhooks are no longer shown to this role.
+- **Viewer role:** the **Servers** page opens and shows how the servers do, without their addresses. Webhooks are shown to those who manage them.
 - **Replace URL:** the provider filter also finds a provider's addresses among the backup sources of other channels.
 - **TV guide:** a programme for which the guide gives no end runs until the next one of its channel, at most 6 hours, instead of ending after 30 minutes. Counts from the next import.
 - **Renewing in the customer area keeps the extra connections** of a line, with their price; before, the renewal took them away without a word. When fewer connections would be left, the page says so.
@@ -35,9 +35,8 @@
 - **Web player:** channel up and down no longer goes round in circles when a channel is in several categories, and each channel is once in **All channels** and in the guide. A film finished on another device leaves **Continue watching**.
 - **TV guide:** channels are matched to the guide when their id differs only in capital letters.
 - **E-mails:** alerts, ticket answers and reports carry their link on panels without an address of their own too. Expiry dates in e-mails follow the time zone of the panel.
-- **Audit log:** a change with unusual characters in a name is recorded too.
 - **Incidents:** an alert of a provider account closes about half an hour after the problem is over, not after up to two days. A domain that stays down keeps its incident open. When the database does not answer for a moment, problems that are still there are no longer reported as solved.
-- **Backups:** when files of the panel cannot be read, the backup is made without them and the panel says so. Before, they were missing without a word.
+- **Backups:** when files of the panel cannot be read, the backup is made without them, and the page, the health report and the alerts say how many are missing.
 - **Scheduled restarts of channels:** when very many channels restart at the same time, those due meanwhile are no longer left out, and times shortly before midnight count too.
 - **Library:** a series whose seasons did not all come from TMDB is filled in later instead of staying incomplete.
 - **Server:** `iptvos uninstall` works when the data folder is a disk of its own or a link, a download that was cut off says so, and `iptvos update --channel` waits long enough for the answer.
