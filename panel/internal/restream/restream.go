@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
@@ -201,13 +202,18 @@ func first(v []string, n int) []string {
 }
 
 func trim(s string, n int) string {
-	if len(s) > n {
-		return s[:n] + "…"
+	if len(s) <= n {
+		return s
 	}
-	return s
+	for n > 0 && !utf8.RuneStart(s[n]) { // whole letters
+		n--
+	}
+	return s[:n] + "…"
 }
 
-// Evaluate scores every line used within the last day.
+// Evaluate scores every line used within the last day. When what the lines
+// played cannot be read, the list stays as it is: scored without it, suspects
+// would leave the list and be reported again by the next run.
 func (s *Service) Evaluate(ctx context.Context) error {
 	ips, err := s.st.LineIPsSince(ctx, time.Now().Add(-24*time.Hour))
 	if err != nil {
@@ -224,12 +230,12 @@ func (s *Service) Evaluate(ctx context.Context) error {
 		day := now.AddDate(0, 0, -i).Format("20060102")
 		m, err := s.watch.WatchMinutes(ctx, day)
 		if err != nil {
-			m = map[int64]int{}
+			return err
 		}
 		days = append(days, m)
 		top, err := s.watch.TopStreams(ctx, day, uids)
 		if err != nil {
-			top = map[int64]cache.StreamMinutes{}
+			return err
 		}
 		tops = append(tops, top)
 	}

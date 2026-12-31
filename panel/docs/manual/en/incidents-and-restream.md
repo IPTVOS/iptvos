@@ -13,7 +13,7 @@ This chapter covers three ways the panel points you to problems:
 - **Stream health** decides when a channel counts as unstable.
 
 The running example: the load balancer "LB Frankfurt" fails at night, and the
-line `muster-kunde` shows up under **Restream suspects** with 80 points.
+line `muster-kunde` shows up under **Restream suspects** with 70 points.
 
 In the menu, **Incidents** (BETA) is under **Monitor**; **Restream suspects**
 is a tab of that page, next to **Open**, **Resolved** and **Maintenance** (the
@@ -224,12 +224,12 @@ At the bottom of the page is the **Settings** card with **Restream whitelist**:
 panel)." This only concerns lines of the restream kind, not the list above.
 1 to 1,000 entries are allowed, default 100.
 
-### Example: `muster-kunde` with 80 points
+### Example: `muster-kunde` with 70 points
 
-The list shows `muster-kunde` in red with 80 points:
+The list shows `muster-kunde` in red with 70 points:
 
 - **Server address** +40 (a data centre),
-- **Watches around the clock** +30,
+- **Plays around the clock** +20,
 - **FFmpeg-based player** +10 (`Lavf/…`).
 
 1. **Fingerprint** on the channel the line is watching. To check everyone on

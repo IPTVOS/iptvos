@@ -14,7 +14,7 @@ hinweist:
 - **Stream-Zustand** legt fest, wann ein Kanal als instabil gilt.
 
 Das durchgehende Beispiel: Der Load Balancer „LB Frankfurt“ fällt nachts aus,
-und die Line `muster-kunde` taucht mit 80 Punkten unter **Restream-Verdacht**
+und die Line `muster-kunde` taucht mit 70 Punkten unter **Restream-Verdacht**
 auf.
 
 Im Menü findest du **Vorfälle** (BETA) unter **Überwachung**;
@@ -234,12 +234,12 @@ Unten auf der Seite steht die Karte **Einstellungen** mit **Restream-Whitelist**
 und Panel).“ Das betrifft nur Lines der Art Restream, nicht die Liste darüber.
 Erlaubt sind 1 bis 1000 Einträge, Vorgabe 100.
 
-### Beispiel: `muster-kunde` mit 80 Punkten
+### Beispiel: `muster-kunde` mit 70 Punkten
 
-Die Liste zeigt `muster-kunde` rot mit 80 Punkten:
+Die Liste zeigt `muster-kunde` rot mit 70 Punkten:
 
 - **Serveradresse** +40 (ein Rechenzentrum),
-- **Schaut rund um die Uhr** +30,
+- **Spielt rund um die Uhr ab** +20,
 - **FFmpeg-basierter Player** +10 (`Lavf/…`).
 
 1. **Fingerprint** auf dem Kanal, den die Line gerade schaut. Willst du alle
