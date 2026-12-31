@@ -340,7 +340,7 @@ The events:
 
 | Event | When |
 |---|---|
-| `line.created` | a line was created |
+| `line.created` | a line was created, also by a purchase in the shop (then with the order's reference in `order`) |
 | `line.updated` | a line was changed |
 | `line.extended` | a line was extended |
 | `line.deleted` | a line was deleted |

@@ -29,7 +29,12 @@ func (h *Handler) setupState(w http.ResponseWriter, r *http.Request) {
 	}
 	twoFactor := false
 	if p := adminauth.PrincipalFrom(ctx); p != nil && p.Admin != nil {
-		twoFactor = p.Admin.TOTPEnabled || h.st.PasskeyCount(ctx, p.Admin.ID) > 0
+		n, err := h.st.PasskeyCount(ctx, p.Admin.ID)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		twoFactor = p.Admin.TOTPEnabled || n > 0
 	}
 	backups := false
 	if h.backups != nil {

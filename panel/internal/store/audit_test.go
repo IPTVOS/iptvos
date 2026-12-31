@@ -129,3 +129,15 @@ func TestTouchLineIPAgents(t *testing.T) {
 		t.Fatalf("%d addresses, %v", len(list), err)
 	}
 }
+
+func TestNoZeroBytes(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"a":"x\u0000y"}`:         `{"a":"xy"}`,
+		`{"a":"\\u0000","b":"\n"}`: `{"a":"\\u0000","b":"\n"}`,
+		`{"a":"\\\u0000\u0041"}`:   `{"a":"\\\u0041"}`,
+	} {
+		if got := string(noZeroBytes([]byte(in))); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+}

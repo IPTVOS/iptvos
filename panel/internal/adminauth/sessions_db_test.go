@@ -166,3 +166,19 @@ func TestHalfSignInEnds(t *testing.T) {
 		t.Error("another account's sign-in ended too")
 	}
 }
+
+// Without an answer from the database nobody knows whether a second factor
+// is needed: the sign-in fails instead of going on without it.
+func TestSecondFactorUnknown(t *testing.T) {
+	s, _, mk := sessionService(t)
+	a := mk("factor", "admin")
+	ctx, cancel := context.WithCancel(context.Background())
+	r := httptest.NewRequest("POST", "/api/auth/login", nil).WithContext(ctx)
+	if need, err := s.secondFactor(r, a); err != nil || need {
+		t.Fatalf("no passkey: %v %v", need, err)
+	}
+	cancel()
+	if _, err := s.secondFactor(r, a); err == nil {
+		t.Error("the error is lost")
+	}
+}

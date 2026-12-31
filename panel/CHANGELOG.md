@@ -8,6 +8,13 @@
 - On a line with one connection, a second device in the same home now takes over instead of being refused, as with movies. Devices at other addresses are refused as before.
 - **Reward balance:** the first credit can be given on the customer's page, before the customer has any.
 - **Credit ledger:** older bookings can be loaded.
+- **Playlists keep their addresses:** a channel has the same encrypted link each time an app loads the list, so apps that tell channels apart by the link keep favourites and history. The links change once with this update.
+- **Catch-up in playlists:** channels with catch-up say so in the M3U list, for apps that can ask for past programmes from it.
+- **Playlists load faster:** the M3U list is sent packed to apps that ask for it, and the plain HTTP address of a panel with a domain packs its answers too.
+- **Catch-up on a full line** waits for the place of the channel just left, as live channels and films do.
+- **MAG-compatible boxes:** favourite films and series are kept, and long film lists open faster.
+- **Web player:** the list of past programmes goes back as far as the channel's catch-up.
+- **Webhooks:** lines bought or renewed in the shop send `line.created` and `line.extended`, with the order's reference in `order`. Trial lines send the same data as other lines.
 
 ### Fixed
 - **Changing channels when the provider has no connection left:** the next channel gets the connection of one nobody watches any more; on a line with one connection also that of the channel just left. Before, there was an error for up to a minute.
@@ -22,6 +29,10 @@
 - **Coupons:** a code that an open order still holds is shown as not valid at once, not only when ordering.
 - **Tickets:** an answer that was begun stays with its ticket when you follow a link to another one, Ctrl+Enter pressed twice sends once, and tags are only saved when you changed them. **Largest attachment** now counts in the forms too.
 - **Reward balance of a customer:** amounts such as "1.234,50" are read as they are meant, Enter pressed twice books once, and a refused booking says why.
+- **Web player:** channel up and down no longer goes round in circles when a channel is in several categories, and each channel is once in **All channels** and in the guide. A film finished on another device leaves **Continue watching**.
+- **TV guide:** channels are matched to the guide when their id differs only in capital letters.
+- **E-mails:** alerts, ticket answers and reports carry their link on panels without an address of their own too. Expiry dates in e-mails follow the time zone of the panel.
+- **Audit log:** a change with unusual characters in a name is recorded too.
 - **Actions that fail say so** in many more places, such as deleting a ticket category or checking a domain.
 
 ## [2.0.5] - 2027-01-01

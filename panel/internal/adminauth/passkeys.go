@@ -77,8 +77,12 @@ func (s *Service) passkeyUser(r *http.Request, a *store.Admin) (*passkey.User, e
 }
 
 // secondFactor: the app's codes or a passkey – then the password alone is not enough.
-func (s *Service) secondFactor(r *http.Request, a *store.Admin) bool {
-	return a.TOTPEnabled || s.st.PasskeyCount(r.Context(), a.ID) > 0
+func (s *Service) secondFactor(r *http.Request, a *store.Admin) (bool, error) {
+	if a.TOTPEnabled {
+		return true, nil
+	}
+	n, err := s.st.PasskeyCount(r.Context(), a.ID)
+	return n > 0, err
 }
 
 func (s *Service) registerPasskeys(mux *http.ServeMux) {
@@ -203,7 +207,7 @@ func (s *Service) registerPasskeys(mux *http.ServeMux) {
 			s.failErr(w, r, err)
 			return
 		}
-		if !p.Admin.TOTPEnabled && s.st.PasskeyCount(r.Context(), p.Admin.ID) == 0 { // no second factor left: the recovery codes go too
+		if left, err := s.secondFactor(r, p.Admin); err == nil && !left { // no second factor left: the recovery codes go too
 			_ = s.st.SetAdminTOTP(r.Context(), p.Admin.ID, nil, false, nil)
 		}
 		s.log.Info("log.admin_passkey_removed", "user", p.Admin.Username, "name", name)

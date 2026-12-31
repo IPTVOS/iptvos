@@ -353,7 +353,7 @@ Die Ereignisse:
 
 | Ereignis | Wann |
 |---|---|
-| `line.created` | eine Line wurde erstellt |
+| `line.created` | eine Line wurde erstellt, auch durch einen Kauf im Shop (dann mit der Referenz der Bestellung in `order`) |
 | `line.updated` | eine Line wurde geändert |
 | `line.extended` | eine Line wurde verlängert |
 | `line.deleted` | eine Line wurde gelöscht |
