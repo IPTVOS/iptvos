@@ -5,6 +5,7 @@ import { useI18n } from '../lib/i18n';
 import { trackBitrate } from '../lib/hlsRate';
 import { cn } from '../components/ui';
 import type { PlayTracks } from './api';
+import { Retries } from './retries';
 
 /** hls: the film's HLS address, when url is a plain file (used when tracks.hls says there is one). */
 export interface Source { url: string; hls?: string; live: boolean; title: string; subtitle?: string; startAt?: number }
@@ -42,7 +43,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
     const box = useRef<HTMLDivElement>(null);
     const video = useRef<HTMLVideoElement>(null);
     const hls = useRef<Hls | null>(null);
-    const live = useRef<{ steady(): void; failed(): void } | null>(null);
+    const live = useRef<{ at(pos: number): void; failed(): void } | null>(null);
     const [state, setState] = useState<'idle' | 'loading' | 'playing' | 'error'>('idle');
     const [error, setError] = useState('');
     const [attempt, setAttempt] = useState(0);
@@ -88,20 +89,20 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       if (!v || !src) { setState('idle'); return; }
       if (!tracksReady) { setState('loading'); return; } // HLS or the file?
       let cancelled = false;
-      let retries = 0, recovered = 0;
+      const retries = new Retries();
       // Live: reconnect a few times with back-off before giving up.
       const reconnect = (message: string, refused = false) => {
-        if (retries < 4 && !refused) {
-          retries++;
+        const wait = refused ? null : retries.reconnect();
+        if (wait !== null) {
           setState('loading');
-          setTimeout(() => !cancelled && start(), 1500 * retries);
+          setTimeout(() => !cancelled && start(), 1000 * wait);
           return;
         }
         setState('error');
         setError(refused ? t('ui.err_forbidden') : message);
       };
       live.current = !src.live ? null : {
-        steady: () => { retries = 0; recovered = 0; },
+        at: (pos) => retries.at(pos),
         failed: () => reconnect(t('ui.err_format')), // the browser's own HLS
       };
       setState('loading');
@@ -165,7 +166,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
           h.on(HlsCtor.Events.ERROR, (_, d) => {
             if (!d.fatal) return;
             if (d.type === HlsCtor.ErrorTypes.MEDIA_ERROR) {
-              if (recovered++ < 2) { h.recoverMediaError(); return; }
+              if (retries.recover()) { h.recoverMediaError(); return; }
               h.destroy(); // a codec the browser does not have: recovering changes nothing
               setState('error');
               setError(t('ui.err_format'));
@@ -240,7 +241,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
           onPlaying={() => setState('playing')}
           onTimeUpdate={(e) => {
             if (e.currentTarget.currentTime <= 0) return;
-            if (e.currentTarget.currentTime - at.current.pos > 0.1) live.current?.steady();
+            live.current?.at(e.currentTarget.currentTime);
             at.current.pos = e.currentTarget.currentTime;
           }}
           onWaiting={() => setState((s) => (s === 'playing' ? 'loading' : s))}
