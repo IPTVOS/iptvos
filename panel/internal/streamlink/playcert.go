@@ -330,19 +330,21 @@ func (e *Engine) certCheck(ctx context.Context) {
 		e.certMu.Lock()
 		e.cs.state = "ok"
 		e.certMu.Unlock()
+		e.certClear(domains)
 	}
 }
+
+// certIncident is the incident of the play certificate's alarm.
+const certIncident = "play_cert"
 
 // certResult records an attempt and sends the all-clear after an alarm.
 func (e *Engine) certResult(err error, domains []string) {
 	e.certMu.Lock()
 	e.cs.lastAt = time.Now()
-	resolved := false
 	if err != nil {
 		e.cs.state, e.cs.lastErr = "failed", err.Error()
 	} else {
 		e.cs.state, e.cs.lastErr = "ok", ""
-		resolved, e.cs.alarmed = e.cs.alarmed, false
 	}
 	e.certMu.Unlock()
 	if err != nil {
@@ -350,9 +352,18 @@ func (e *Engine) certResult(err error, domains []string) {
 		return
 	}
 	e.log.Info("play certificate renewed", "domains", domains)
+	e.certClear(domains)
+}
+
+// certClear sends the all-clear after an alarm: the certificate is good.
+func (e *Engine) certClear(domains []string) {
+	e.certMu.Lock()
+	resolved := e.cs.alarmed
+	e.cs.alarmed = false
+	e.certMu.Unlock()
 	if resolved {
 		alert.Send(e.o.Notify, alert.Event{Type: alert.TypeHealth, Level: alert.LevelResolved, Key: "notify.play_cert_renewed",
-			Args: map[string]string{"domain": domains[0]}, Link: "/stream-servers", Incident: "play_cert"})
+			Args: map[string]string{"domain": domains[0]}, Link: "/stream-servers", Incident: certIncident})
 	}
 }
 
@@ -399,7 +410,7 @@ func (e *Engine) certAlarm(domains []string, err error) {
 	e.log.Error("play certificate: renewing failed", "domains", domains, "days_left", days, "err", err)
 	alert.Send(e.o.Notify, alert.Event{Type: alert.TypeHealth, Level: alert.LevelCritical, Key: "notify.play_cert_failed",
 		Args: map[string]string{"domain": domains[0], "days": strconv.Itoa(days), "error": err.Error()},
-		Link: "/stream-servers", Dedupe: "play_cert_failed", Window: 24 * time.Hour, Incident: "play_cert", ResolveAfter: -1})
+		Link: "/stream-servers", Dedupe: "play_cert_failed", Window: 24 * time.Hour, Incident: certIncident, ResolveAfter: -1})
 }
 
 // savePlayCert stores a new chain and key (the key sealed with SECRET_KEY)
