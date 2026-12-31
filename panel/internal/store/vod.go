@@ -59,23 +59,6 @@ func scanNode(row pgx.Row) (*Node, error) {
 	return &n, nil
 }
 
-func (s *Store) ListNodes(ctx context.Context) ([]Node, error) {
-	rows, err := s.pool.Query(ctx, nodeCols+` ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Node{}
-	for rows.Next() {
-		n, err := scanNode(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *n)
-	}
-	return out, rows.Err()
-}
-
 func (s *Store) NodeByID(ctx context.Context, id int) (*Node, error) {
 	return scanNode(s.pool.QueryRow(ctx, nodeCols+` WHERE id = $1`, id))
 }
@@ -413,8 +396,6 @@ func (s *Store) queryRoots(ctx context.Context, where string, args ...any) ([]VO
 	}
 	return out, rows.Err()
 }
-
-func (s *Store) ListRoots(ctx context.Context) ([]VODRoot, error) { return s.queryRoots(ctx, "") }
 
 func (s *Store) RootByID(ctx context.Context, id int) (*VODRoot, error) {
 	list, err := s.queryRoots(ctx, ` WHERE r.id = $1`, id)

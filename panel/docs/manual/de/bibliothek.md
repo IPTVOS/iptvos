@@ -4,10 +4,10 @@ description: "Eigene Filme und Serien in IPTV OS (BETA): Bibliotheken auf deinen
 
 # Bibliothek: Filme und Serien (BETA)
 
-Die **Bibliothek** ist dein eigener Bestand an Filmen und Serien. Die Dateien
-liegen auf deinen Stream-Servern. Das Panel ordnet sie Titeln zu, holt Poster
-und Beschreibungen und zeigt sie in den Apps unter Filme und Serien. Die
-Dateien bringst du selbst mit: Das Panel sucht und lädt keine Titel herunter.
+Die **Bibliothek** enthält alle Filme und Serien des Panels: eigene Dateien auf
+deinen Stream-Servern und Links aus den Playlists deiner Provider. Das Panel
+ordnet sie Titeln zu, holt Poster und Beschreibungen und zeigt sie in den Apps
+unter Filme und Serien. Das Panel sucht und lädt keine Titel herunter.
 
 Dieses Kapitel zeigt die Einrichtung und den Alltag. Das durchgehende Beispiel
 ist eine Film-Bibliothek „Filme DE“ mit dem Film „Der Musterfall“ und eine
@@ -17,8 +17,8 @@ Serien-Bibliothek mit der Serie „Die Musterdetektive“.
 > **Beta** („funktioniert, noch nicht voll erprobt“). Prüfe neue Einstellungen
 > zuerst mit wenigen Titeln.
 
-Filme und Folgen aus Provider-Playlists sind **nicht** Teil der Bibliothek. Sie
-sind VOD-Streams und stehen im Kapitel
+Filme und Folgen einer Playlist werden von selbst Titel der Bibliothek. Die
+wenigen, bei denen das nicht geht, stehen im Kapitel
 [VOD & eigene Kanäle](./vod-und-eigene-kanaele.md).
 
 ---
@@ -28,12 +28,13 @@ sind VOD-Streams und stehen im Kapitel
 | Begriff | Was es ist |
 |---|---|
 | **Bibliothek** | Filme **oder** Serien in einer Sprache, z. B. „Filme DE“. Ihre Titel sind Links (URLs), auch zu Dateien auf deinen Stream-Servern. |
+| **Link** | Die Adresse, von der ein Titel gespielt wird, meist bei deinem Provider. Ein Titel kann mehrere Links und Dateien haben. |
 | **Anfrage** | Ein Titelwunsch von einer Line oder einem Reseller, den du genehmigst oder ablehnst. |
 | **TMDB** | The Movie Database: liefert Titel, Poster, Beschreibungen und Folgenlisten. |
 
 Die Kurzform:
 
-> **Deine Datei → Import auf einem Stream-Server → Bibliothek → Apps.**
+> **Deine Datei oder eine Playlist → Bibliothek → Stream-Server → Apps.**
 
 ---
 
@@ -45,7 +46,7 @@ prüft sie für dich (Abschnitt 3). In dieser Reihenfolge richtest du sie ein:
 | Schritt | Wo | Wofür |
 |---|---|---|
 | 1. TMDB-Key | **Einstellungen › Integrationen** (Kapitel [Einstellungen](./einstellungen.md)) | Poster und Beschreibungen |
-| 2. Stream-Server | **Überwachung › Server** (Kapitel [Server](./server.md)) und die Karte **Dateien auf den Stream-Servern** auf der Seite **Bibliotheken** (Abschnitt 4.6) | Speicherplatz und Auslieferung der Dateien |
+| 2. Stream-Server | **Überwachung › Server** (Kapitel [Server](./server.md)) und die Karte **Dateien auf den Stream-Servern** auf der Seite **Bibliotheken** (Abschnitt 4.6) | Auslieferung der Titel, Speicherplatz für eigene Dateien |
 | 3. Bibliothek | **Bibliothek › Bibliotheken** (Abschnitt 4) | Welche Titel zu welcher Bibliothek gehören, Kategorien in den Apps |
 
 ---
@@ -65,8 +66,13 @@ Aufmerksamkeit**. Darunter steht eine Kachel pro Teil. Bei einem Problem führt
 | Kachel | Rot, wenn … | Gelb, wenn … |
 |---|---|---|
 | **Metadaten (TMDB)** | kein TMDB-Key gespeichert ist | – |
-| **Bibliotheken** | es noch keine Bibliothek gibt | eine aktive Bibliothek keinen Ordner auf einem Server hat |
-| **Speicherplatz** | eine Platte zu 95 % voll ist | eine Platte zu 85 % voll ist |
+| **Bibliotheken** | es noch keine Bibliothek gibt | – |
+| **Server für eigene Dateien** | – | ein Server gerade keine Dateien annimmt (er wird genannt) |
+| **Speicherplatz** | eine Platte keinen Platz für neue Dateien hat | eine Platte nur noch wenig Platz hat |
+
+Links aus Playlists brauchen keinen Server, der Dateien aufbewahrt: Ohne einen
+solchen steht dort „Kein verbundener Stream-Server bewahrt Dateien auf. Titel aus
+einer Playlist spielen auch ohne.“, und **Speicherplatz** fehlt.
 
 ### 3.2 Zahlen und Vorschläge
 
@@ -77,9 +83,12 @@ ein Diagramm **In den letzten 30 Tagen hinzugefügt** und die Verteilung nach
 
 Die Karte **Vorschläge** sagt, was besser ginge, z. B.:
 
-- Filme haben mehr als eine Datei,
-- Dateien sind keinem Titel zugeordnet,
-- eine Bibliothek wird zu oft gescannt.
+- Titel sind nicht mit TMDB zugeordnet,
+- der Provider führt einen Film oder Folgen einer Serie nicht mehr
+  (Abschnitt 5.4),
+- Titel spielen nicht, weil ihr Provider ausgeschaltet ist,
+- Filme haben mehr als eine Datei auf deinen Servern,
+- eine Platte ist fast voll.
 
 Jeder Vorschlag hat **Öffnen**.
 
@@ -114,19 +123,29 @@ Das Beispiel: die Film-Bibliothek „Filme DE“.
 
 Jede neue Bibliothek ist eine Bibliothek aus Links (URLs).
 
-### 4.2 Bibliotheken mit URLs
+### 4.2 Woher die Titel kommen und von wo sie spielen
 
-Jeder Film und jede Folge einer Bibliothek ist ein Link. Die Links kommen aus
-einem Playlist-Import, einem Umzug aus einem anderen Panel, der API oder den
-Dateien, die auf den Stream-Servern importiert wurden (Abschnitt 4.6). Ein
-Formular, um Links von Hand
-einzutragen, gibt es nicht.
+Die Titel einer Bibliothek kommen aus einem Playlist-Import, einem Umzug aus
+einem anderen Panel, der API oder den Dateien, die auf den Stream-Servern
+importiert wurden (Abschnitt 4.6).
 
-Unter **Wiedergabe** wählst du:
+**Von wo ein Link spielt**, legst du pro Titel fest, nicht pro Bibliothek:
 
-- **Direkt (bisherige Einstellung)** — Das Panel überträgt externe Dateien in beiden Modi und zählt die Verbindungen. Der Player erhält einen Wiedergabelink, der die Anbieteradresse verbirgt.
-- **Über das Panel**: Das Panel holt den Link und reicht ihn an den Player
-  weiter. Das braucht man für Quellen, die nur die Adresse des Panels zulassen.
+- Ein Film oder eine Folge spielt von den Stream-Servern, die dafür gewählt sind.
+  Du wählst sie im Import (Kapitel
+  [M3U-Import & Provider](./import-und-provider.md)), auf der Seite des Titels
+  oder für viele Titel auf einmal (Abschnitte 5.2 und 5.3).
+- Ist kein Server gewählt, spielt der Titel von Main.
+- Kann keiner der gewählten Server einen Zuschauer aufnehmen, reicht Main den
+  Titel weiter.
+
+Der gewählte Server baut die Verbindung zum Provider auf. Lässt der Provider nur
+bestimmte IP-Adressen zu, muss die Adresse dieses Servers dazugehören.
+User-Agent, Referer und der Proxy des Providers gelten auch dort. Der Player
+sieht nur eine Adresse deines Panels oder deines Servers, nie die des Providers.
+
+**Eigene Dateien** spielen von dem Server, der sie hat, oder von einem mit
+VOD-Cache (Abschnitt 4.6).
 
 ### 4.3 Welche Lines eine Bibliothek sehen
 
@@ -189,7 +208,7 @@ Sie erscheint nur, solange die Stream-Engine 2.0 auf deinem Panel läuft
   AC-3 oder E-AC-3 bleiben unverändert; alles andere wird einmal umgewandelt
   (Video zu H.264, Ton zu AAC). Die Auflösung bleibt.
 - Ist sie fertig, kommt sie auf einen **Spiegel**, einen zweiten Server, und
-  wird ein Titel in einer Bibliothek mit der Quelle „URLs“ (Abschnitt 4.2). Ihre Angaben kommen von TMDB.
+  wird ein Titel ihrer Bibliothek. Ihre Angaben kommen von TMDB.
 - Zuschauer spielen den Film von einem Stream-Server; andere Server holen ihn
   beim ersten Abruf vom Heimserver oder Spiegel und behalten eine Kopie.
 
@@ -319,8 +338,8 @@ zwei:
 
 | Abzeichen | Woher der Titel kommt |
 |---|---|
-| **Auf dem Server** (grün, mit Festplatte) | Dateien auf den Festplatten deiner Server (eine VOD-OS-Bibliothek mit Ordnern). Player streamen sie von deinen Servern. |
-| **M3U** | Alles andere: Player werden zu einer URL anderswo geleitet. Mit der Maus über dem Abzeichen siehst du die genaue Quelle: **Remote** (eine Bibliothek mit URLs, z. B. Serien aus einem Playlist-Import, Abschnitt 4.2, oder von Hand angelegte Titel), **XUI-Import** (Kapitel [Umzug von XUI](./umzug-von-xui.md)), den Namen des Anbieters (ein VOD-Stream einer Anbieter-Line, **Streams › Provider**) oder **M3U** (ein VOD-Stream aus einer Playlist ohne Anbieter-Line oder von Hand angelegt). |
+| **Auf dem Server** (grün, mit Festplatte) | Dateien auf deinen Stream-Servern (Abschnitt 4.6). |
+| **M3U** | Ein Link: aus einem Playlist-Import, dem XUI-Importer (Kapitel [Umzug von XUI](./umzug-von-xui.md)) oder einer Provider-Line (**Streams › Provider**). Mit der Maus über dem Abzeichen siehst du die genaue Quelle. |
 
 Der Filter **Alle Quellen** hat dieselben zwei Möglichkeiten: **Auf dem Server** und **M3U**.
 
@@ -345,29 +364,97 @@ Integrationen** ein.
 ### 5.1 Die Liste
 
 - Die Ansicht wechselst du zwischen **Poster** und **Tabelle**.
-- Die Reiter filtern nach Zustand: **Alle**, **In der Bibliothek** und
-  **Nicht zugeordnet**. Bei Serien zusätzlich **Ohne Dateien**.
+- Die Reiter filtern nach Zustand: **Alle**, **Nicht mehr gelistet** (Abschnitt
+  5.4) und **Nicht zugeordnet**. Bei Serien zusätzlich **Ohne Dateien**.
 - Dazu kommen die Suche, Filter nach Quelle (mit der Zahl der Titel je
-  Quelle), Bibliothek und Qualität und die Sortierung.
+  Quelle), Bibliothek und Qualität und die Sortierung. **Unbekannte Qualität**
+  findet Links, deren Name sie nicht nennt.
 - VOD-Streams haben keine Bibliothek: Sie erscheinen nur unter **Alle**
-  Bibliotheken. Ihre Qualität ist nicht bekannt, der Qualitätsfilter lässt sie
-  weg. Für die Sammelaktionen aus Abschnitt 5.3 lassen sie sich nicht
+  Bibliotheken. Für die Sammelaktionen aus Abschnitt 5.3 lassen sie sich nicht
   markieren.
 
 Ein Poster zeigt, wie viele gerade schauen und ob es offene Anfragen gibt. In
-der Tabelle siehst du auch die Kategorien und Bouquets. **Kein Bouquet** heißt:
+der Tabelle siehst du auch die Kategorien, die Bouquets und die Server, von
+denen ein Titel spielt. **Kein Bouquet** heißt:
 Nur Lines ohne Bouquets sehen den Titel.
 
-Gibt es noch keine Bibliothek dieser Art, zeigt die Seite **Noch keine
-Film-Bibliothek** mit einem Link zu **Bibliotheken** (bei Filmen nur, wenn es
-auch keine VOD-Streams gibt).
+Ohne Titel bietet die Seite **M3U importieren** und **Bibliotheken** an: Fehlt
+eine Bibliothek, legt der Import sie an.
 
 ### 5.2 Die Seite eines Titels
 
-Oben stehen Poster, Beschreibung, Bewertung und die Knöpfe:
+Ein Klick auf einen Titel öffnet seine Seite, auch bei Titeln, die TMDB nicht
+kennt. Oben stehen Poster, Beschreibung und Bewertung, bei einem Film auch
+**Abspielen**: Damit läuft er im Browser. Kann der Browser das Format nicht,
+können es die Player trotzdem.
+
+Das Menü **Aktionen**:
+
+| Aktion | Wirkung |
+|---|---|
+| **Zuordnung korrigieren…** | Den richtigen Titel aus TMDB wählen. |
+| **Metadaten neu laden** | Holt Poster und Texte neu von TMDB. |
+| **In andere Bibliothek verschieben…** | „Der Titel behält seine Links, Server und seine Kategorie. Automatische Kategorien und Bouquets richten sich nach der neuen Bibliothek.“ Erscheint, wenn es eine weitere Bibliothek derselben Art gibt. |
+| **Nach Sprache trennen…** | Siehe unten. Erscheint, wenn der Titel mehr als einen Link hat. |
+| **Titel löschen…** | „Der Titel und seine Links verschwinden, auch in den Apps, und eigene Kanäle verlieren ihn. Dateien auf deinen Streamservern bleiben dort. Ein neuer Import der Playlist legt den Titel wieder an.“ |
+
+**Links und Dateien** (bei einer Serie unter jeder Folge) zeigt jeden Link und
+jede Datei mit Qualität, Provider, dem Namen in der Playlist und **Spielt von**.
+Jeder Eintrag lässt sich abspielen. Bei einem Link enthält das Menü:
+
+- **Link bearbeiten…**: die Adresse, **User-Agent** und **Referer**. Führt die
+  Adresse zu einem anderen Host, gehört der Link nicht mehr zum Provider:
+  Änderungen in dessen Playlist lassen ihn unberührt.
+- **Link entfernen…**: wenn der Titel einen weiteren Link oder eine Datei hat.
+
+**Spielt von** nennt die Server. **Server…** ändert sie für alle Links des
+Titels: Server anhaken, oder keinen für Main (Abschnitt 4.2).
+
+**In den Apps** zeigt die Kategorien und Bouquets. Unter **Kategorie in den
+Apps** ordnest du den Titel von Hand einer Kategorie zu; **Automatisch (Genre)**
+folgt der Einstellung der Bibliothek. Ein späterer Import lässt eine von dir
+gesetzte Kategorie unverändert.
+
+**Titel in zwei Sprachen.** Derselbe Film oder dieselbe Serie aus einer deutschen
+und einer englischen Gruppe sind zwei Titel, jeder mit eigener Kategorie und
+eigenen Links. Ein Import einer früheren Version kann beide in einen Titel gelegt
+haben. **Nach Sprache trennen…** zeigt dann die Sprachen, die in den Gruppen und
+Namen der Playlist gefunden wurden, mit der Zahl der Links und Folgen; **Trennen**
+gibt jeder Sprache einen eigenen Titel. Links mit unbekannter Sprache bleiben im
+Titel. Von selbst trennt das Panel nie.
+
+### 5.3 Viele Titel auf einmal
+
+Markierst du Titel in der Liste, erscheint eine Leiste:
 
 | Knopf | Wirkung |
 |---|---|
+| **Metadaten aktualisieren** | Holt die Angaben neu von TMDB. |
+| **Kategorie…** | Setzt die Kategorie in den Apps, oder zurück auf **Automatisch (Genre)**. |
+| **Server…** | Setzt die Server, von denen die Links spielen; keiner = Main. Titel mit nur eigenen Dateien bleiben unverändert, und das Panel nennt ihre Zahl. |
+| **Bibliothek…** | Verschiebt die Titel in eine andere Bibliothek derselben Art. |
+| **Löschen…** | Löscht die Titel und ihre Links. Dateien auf deinen Stream-Servern bleiben dort. |
+
+### 5.4 Wenn der Provider etwas ändert
+
+Nach jedem Download einer Playlist vergleicht das Panel die Links ihres Providers
+damit:
+
+- **Neuer Host oder neue Zugangsdaten**: Die Links bekommen die neue Adresse von
+  selbst. Metadaten, Kategorie und Server der Titel bleiben.
+- **Nicht mehr in der Playlist**: Der Titel trägt **Nicht mehr gelistet** und
+  spielt womöglich bald nicht mehr. Gelöscht wird nichts. Die Markierung
+  verschwindet, wenn der Provider ihn wieder führt. Der Reiter **Nicht mehr
+  gelistet** zeigt alle, z. B. um sie zu löschen.
+- **Provider ausgeschaltet**: Seine Links spielen nicht. Der Titel zeigt
+  **Provider aus**, und seine Seite nennt den Provider.
+- **Neue Filme und Folgen** kommen mit dem nächsten Import der Playlist, nicht
+  von selbst.
+
+Eine Serie mit einer neuen Folge rückt in den Apps unter „Neu hinzugefügt“ nach
+oben.
+
+---|---|
 | **Abspielen** | Spielt die Datei im Browser ab. Kann der Browser das Format nicht, können es die Player trotzdem. |
 | **Bibliotheksdetails** | Dateien und Technik des Eintrags in der Bibliothek |
 
@@ -396,9 +483,9 @@ die Anzahl an der Zeile.
 
 - **Genehmigen**: markiert die Anfrage als genehmigt. Alle offenen Anfragen für
   denselben Titel in derselben Sprache gelten damit als genehmigt. Das Panel
-  besorgt den Titel nicht: Du legst die Datei selbst in eine Bibliothek
-  (Abschnitt 4.6). Ist der Titel in der Bibliothek, wechseln die Anfragen auf
-  **Verfügbar**.
+  besorgt den Titel nicht: Du fügst ihn selbst hinzu, als Datei (Abschnitt 4.6)
+  oder mit einer Playlist. Ist ein Titel in der angefragten Sprache in der
+  Bibliothek, wechseln die Anfragen auf **Verfügbar**.
 - **Ablehnen**: optional mit **Antwort**. Die anderen offenen Anfragen für
   denselben Titel werden ebenfalls abgelehnt.
 
@@ -447,6 +534,12 @@ Sieh in die Karte **In den Apps** auf der Seite des Titels oder in die
 Bouquet der Line (Abschnitt 4.3).
 
 **Kann das Panel einen fehlenden Titel für mich herunterladen?**
-Nein. Das Panel spielt nur Dateien ab, die du selbst mitbringst. Importiere sie
-auf den Stream-Servern (Abschnitt 4.6); eine Anfrage für den Titel wechselt auf
+Nein. Das Panel spielt nur ab, was du selbst mitbringst. Importiere Dateien auf
+den Stream-Servern (Abschnitt 4.6) oder eine Playlist; eine Anfrage für den Titel wechselt auf
 **Verfügbar**, sobald er in der Bibliothek ist.
+
+**Ein Film spielt nicht.**
+Öffne seine Seite. **Provider aus** heißt: Der Provider ist unter **Streams ›
+Provider** ausgeschaltet. **Nicht mehr gelistet** heißt: Der Provider hat ihn aus
+seiner Playlist genommen. Sonst sieh unter **Spielt von** nach: Lässt der Provider
+nur bestimmte IP-Adressen zu, muss die Adresse des gewählten Servers dazugehören.

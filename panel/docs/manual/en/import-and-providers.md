@@ -48,8 +48,8 @@ The short version:
 5. **Enforce the connection limit**: on (recommended). A channel then only
    starts when a connection is free. Otherwise viewers get an error, instead of
    the provider banning your line for too many connections.
-6. **Enabled**: on. While a provider is disabled, none of its channels start and
-   no checks run.
+6. **Enabled**: on. While a provider is disabled, none of its channels start, its
+   movies and episodes do not play and no checks run.
 7. Optional, under **Connection**:
    - **User agent**: **FFmpeg (default)**, **VLC**, **TiviMate**,
      **IPTV Smarters** or **Custom**. Some providers only accept certain
@@ -140,7 +140,7 @@ In the example, "DE | Sport":
 | **New bouquet** | Creates a bouquet during the import. For groups with a prefix ("DE \| …") a suggestion is shown next to it. |
 | **Import as series** | Only for VOD groups with episodes: episodes go to the series library, grouped into series and seasons. Entries without an episode marker stay VOD streams. |
 | **Adult content (18+)** | The category gets the adult flag. |
-| **Own delivery settings** | Off: the defaults from step 3 apply. On: own settings for this group. |
+| **Own delivery settings** | Only for TV channels. Off: the defaults from step 3 apply. On: own settings for this group. |
 
 At the bottom of the group are its **Channels**, with the filters **All**,
 **New**, **Duplicates** and **Changed**:
@@ -185,7 +185,7 @@ the delivery of the new channels:
 
 | Field | Effect |
 |---|---|
-| **Keep Direct mode for VOD** | The panel relays remote files and counts connections in both modes. The player receives a playback link that hides the provider URL. |
+| **Stream servers** | The servers the new channels run on, at least one. Appears once there is more than one server to choose from. Movies and episodes play from the servers you tick, too; if the playlist has only those, you may tick none: they then play from Main. If none of the ticked servers can take a viewer, Main passes the title on. The chosen server opens the connection to the provider: if the provider allows only certain IP addresses, that server's address must be one of them. Titles that already exist keep their servers when you tick none. |
 | **Catch-up (TV archive)** | **Off**, 1–30 days or **As in the playlist** (when the playlist gives catch-up). Every recording keeps a provider connection busy. Channels that already exist and are updated by the import get the chosen catch-up too. Every channel starts with its first viewer, a channel with catch-up runs all the time (chapter [Live Streams](./live-streams.md), section 2). |
 | **Series library** | When groups are imported as series. If there is none yet, the import creates one. |
 | **Content language of new movie and series categories** | Only when movies or series are imported. The language in which posters and descriptions come from TMDB. **Automatic (from the name)**: each group's language tag (`DE Movies` → Deutsch, `TR Filmler` → Türkçe), else **Settings › Default content language**. Existing categories keep theirs. |
@@ -239,7 +239,7 @@ For each entry:
 **Several at once:** tick the entries (also across pages and groups), then
 **Add N as channels** in the bar at the bottom. Choose the **Category** (the
 same as their provider group, created when missing; an existing one; or a new
-one), the **Bouquets** that get it, optionally
+one), the **Bouquets** that get it, the **Stream servers**, optionally
 **Title sync**. Entries whose source is a channel
 already are skipped; films go into the library, as with the import.
 

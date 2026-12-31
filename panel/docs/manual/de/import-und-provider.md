@@ -49,8 +49,8 @@ Die Kurzform:
 5. **Verbindungslimit durchsetzen**: an (empfohlen). Ein Kanal startet dann nur,
    wenn eine Verbindung frei ist. Sonst bekommen Zuschauer einen Fehler, statt
    dass der Provider deine Line wegen zu vieler Verbindungen sperrt.
-6. **Aktiviert**: an. Ist ein Provider deaktiviert, startet keiner seiner Kanäle
-   und es laufen keine Prüfungen.
+6. **Aktiviert**: an. Ist ein Provider deaktiviert, startet keiner seiner Kanäle,
+   seine Filme und Folgen spielen nicht, und es laufen keine Prüfungen.
 7. Optional unter **Verbindung**:
    - **User-Agent**: **FFmpeg (Standard)**, **VLC**, **TiviMate**,
      **IPTV Smarters** oder **Benutzerdefiniert**. Manche Provider akzeptieren
@@ -187,7 +187,7 @@ Die untere Leiste zählt mit: Gruppen, neue Kanäle, Aktualisierungen,
 
 | Feld | Wirkung |
 |---|---|
-| **Direktmodus für VOD beibehalten** | Das Panel überträgt externe Dateien in beiden Modi und zählt die Verbindungen. Der Player erhält einen Wiedergabelink, der die Anbieteradresse verbirgt. |
+| **Stream-Server** | Die Server, auf denen die neuen Kanäle laufen, mindestens einer. Erscheint, sobald mehr als ein Server zur Wahl steht. Auch Filme und Folgen spielen von den angehakten Servern; enthält die Playlist nur solche, darfst du keinen anhaken: Dann spielen sie von Main. Kann keiner der angehakten Server einen Zuschauer aufnehmen, reicht Main den Titel weiter. Der gewählte Server baut die Verbindung zum Provider auf: Lässt der Provider nur bestimmte IP-Adressen zu, muss die Adresse dieses Servers dazugehören. Titel, die es schon gibt, behalten ihre Server, wenn du keinen anhakst. |
 | **Catch-up (TV-Archiv)** | **Aus**, 1–30 Tage oder **Wie in der Playlist** (wenn die Playlist Catch-up angibt). Jede Aufnahme belegt dauerhaft eine Provider-Verbindung. Bestehende Kanäle, die der Import aktualisiert, bekommen das gewählte Catch-up ebenfalls. Jeder Kanal startet mit seinem ersten Zuschauer, ein Kanal mit Catch-up läuft ständig (Kapitel [Live-Streams](./live-streams.md), Abschnitt 2). |
 | **Serienbibliothek** | Wenn Gruppen als Serien importiert werden. Gibt es noch keine, legt der Import eine an. |
 | **Inhaltssprache neuer Film- und Serienkategorien** | Nur wenn Filme oder Serien importiert werden. Die Sprache, in der Poster und Beschreibungen von TMDB kommen. **Automatisch (aus dem Namen)**: das Sprachkürzel jeder Gruppe (`DE Movies` → Deutsch, `TR Filmler` → Türkçe), sonst **Einstellungen › Standard-Inhaltssprache**. Bestehende Kategorien behalten ihre. |
@@ -242,7 +242,7 @@ Pro Eintrag:
 **Mehrere auf einmal:** Hake die Einträge an (auch über Seiten und Gruppen
 hinweg) und klicke unten in der Leiste auf **N als Kanäle hinzufügen**. Wähle die
 **Kategorie** (wie ihre Anbieter-Gruppe, bei Bedarf angelegt; eine bestehende;
-oder eine neue), die **Bouquets**, die sie bekommen, optional den
+oder eine neue), die **Bouquets**, die sie bekommen, die **Stream-Server**, optional den
 **Titel-Sync**. Einträge, deren
 Quelle schon ein Kanal ist, werden übersprungen; Filme kommen wie beim Import in
 die Bibliothek.

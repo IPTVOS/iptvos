@@ -124,7 +124,7 @@ es bliebe kein Server.“ dazu.
 
 > **Für VOD-Streams nimm die Seite VOD-Streams (Schaltfläche oben auf Bibliothek › Filme).** Der Tab **Streams**
 > zeigt immer die Aktionen für Live-Kanäle: **Kategorien** bietet dort nur
-> Live-Kategorien an, und **Direkt** / **Über den Server** fehlen. Die
+> Live-Kategorien an. Die
 > Aktionsleiste der Seite **VOD-Streams** hat die passenden Aktionen (Kapitel
 > [VOD & eigene Kanäle](./vod-und-eigene-kanaele.md)).
 

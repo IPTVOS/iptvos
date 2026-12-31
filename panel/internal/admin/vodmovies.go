@@ -15,10 +15,8 @@ import (
 // VOD streams into the library (#516): each film becomes a remote movie –
 // TMDB metadata, the content language of its category, one list with the
 // titles on the servers. It stays in its category (so in the same bouquets);
-// a direct stream goes to a remote library played directly, any other to one
-// played through its servers: the stream's load balancers, none = the main
-// server – where it played before. Its old id keeps playing
-// (stream_moved), the provider stays on its file; the stream is deleted once
+// its title plays from the stream's servers, none = the main server – where it
+// played before. Its old id keeps playing (stream_moved), the provider stays on its file; the stream is deleted once
 // its title is in. Only what a title keeps whole moves; the rest stays a
 // stream (still listed and counted with the movies), by reason (kept): adult,
 // disabled, own request headers, not in exactly one category (a title has
@@ -27,7 +25,7 @@ import (
 // (moveToSeries) and 24/7 sources are left out. Nobody starts it: every
 // import and RunVODLibrary do it on their own.
 
-// movieMove is a stream that becomes a title of the library of its delivery.
+// movieMove is a stream that becomes a title.
 type movieMove struct {
 	stream store.Stream
 	title  store.RemoteTitle
