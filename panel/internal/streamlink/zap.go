@@ -110,7 +110,7 @@ func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, now 
 		return room{}
 	}
 	n, before, coming := e.lineUse(ln, addr, ch, now)
-	n -= e.zapsElsewhere(ln, addr, now)
+	n -= e.zapsElsewhere(ln, addr, now, false)
 	if n >= maxConn {
 		return room{limited: true}
 	}
@@ -256,8 +256,8 @@ func (e *Engine) takePlace(line int64, maxConn int, addr netip.Addr, ch int64, n
 
 // zapsElsewhere is how many of the line's connections at other addresses are
 // there only until a report shows which one was left: they are in nobody's
-// way (e.mu held).
-func (e *Engine) zapsElsewhere(ln uint64, addr netip.Addr, now time.Time) int {
+// way. playing: only of what the reports show as played (e.mu held).
+func (e *Engine) zapsElsewhere(ln uint64, addr netip.Addr, now time.Time, playing bool) int {
 	n := 0
 	for w, z := range e.zaps {
 		if w.line != ln || w.ip == addr || !z.over(now) {
@@ -265,10 +265,12 @@ func (e *Engine) zapsElsewhere(ln uint64, addr netip.Addr, now time.Time) int {
 		}
 		seen := map[uint64]bool{} // the channels it plays or asked for
 		for _, s := range e.sessionsOf(ln, w.ip, now) {
-			seen[s.Channel] = true
+			if !playing || !leftChannel(s) {
+				seen[s.Channel] = true
+			}
 		}
 		for _, t := range e.tokens {
-			if t.line == ln && t.ip == w.ip && e.pending(t) {
+			if !playing && t.line == ln && t.ip == w.ip && e.pending(t) {
 				seen[t.ch] = true
 			}
 		}

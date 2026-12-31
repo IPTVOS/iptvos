@@ -331,6 +331,46 @@ func TestZapGraceEndsAtItsAddress(t *testing.T) {
 	}
 }
 
+// Also while another address of the line changes channels.
+func TestZapGracesAtTwoAddresses(t *testing.T) {
+	away := netip.MustParseAddr("192.0.2.2")
+	for _, reported := range []bool{true, false} { // whether the other one's new channel is in a report
+		z := newZapper(t, 2)
+		plays := func(quiet map[uint64]time.Duration) {
+			z.plays(quiet)
+			for i := range z.e.live[5].rep.Sessions {
+				if s := &z.e.live[5].rep.Sessions[i]; s.Channel == 2 || s.Channel == 4 {
+					s.IP, s.Started = away.String(), z.now
+				} else if s.Channel == 3 {
+					s.Started = z.now.Add(-time.Minute)
+				}
+			}
+		}
+		plays(map[uint64]time.Duration{1: 0, 2: 0})
+		if !z.ask(3) {
+			t.Fatal("refused")
+		}
+		z.now = z.now.Add(zapGrace - 5*time.Second)
+		plays(map[uint64]time.Duration{1: 0, 2: 0, 3: 0})
+		if limited, _ := z.e.overLimit(1, away, 4, 2, z.now); limited {
+			t.Fatal("the other address is refused")
+		}
+		z.e.takePlace(1, 2, away, 4, z.now)
+		z.now = z.now.Add(6 * time.Second)
+		if now := map[uint64]time.Duration{1: 0, 2: 5 * time.Second, 3: 0}; reported {
+			now[4] = 0
+			plays(now)
+		} else {
+			plays(now)
+		}
+		z.e.hub = &uplink.Hub{}
+		z.e.reconcile(z.now)
+		if len(z.e.closing) != 1 || z.e.closing["s3"].IsZero() {
+			t.Fatal(reported, z.e.closing)
+		}
+	}
+}
+
 // Within its limit again, an address holds no place over it.
 func TestZapGraceIsOverWithTheSurplus(t *testing.T) {
 	z := newZapper(t, 2)

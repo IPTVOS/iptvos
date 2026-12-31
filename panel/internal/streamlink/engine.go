@@ -1402,7 +1402,8 @@ func (e *Engine) reconcile(now time.Time) {
 			}
 		}
 		sort.Slice(own, func(i, j int) bool { return own[i].Started.After(own[j].Started) })
-		for _, s := range own[:max(0, min(conns[w.line]-maxConn[w.line], len(own)-1))] {
+		limit := e.snapshot[int64(w.line)].maxConn + e.zapsElsewhere(w.line, w.ip, now, true)
+		for _, s := range own[:max(0, min(conns[w.line]-limit, len(own)-1))] {
 			closes = append(closes, access.Closing{Session: s.Session, LB: s.LB, At: now})
 			filtered = slices.DeleteFunc(filtered, func(o access.OpenSession) bool { return o.Session == s.Session })
 			conns[w.line]--
