@@ -520,16 +520,16 @@ func (h *Handler) newsUnsubscribe(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
 		tok, nl = in.Token, in.Newsletter
 	}
-	ok, err := h.st.UnsubscribeNews(r.Context(), tok)
+	known, changed, err := h.st.UnsubscribeNews(r.Context(), tok)
 	if err != nil {
 		h.authError(w, r, err)
 		return
 	}
-	if !ok {
+	if !known {
 		httpx.Error(w, r, h.b, http.StatusNotFound, "error.not_found")
 		return
 	}
-	if id, err := strconv.ParseInt(nl, 10, 64); err == nil && id > 0 {
+	if id, err := strconv.ParseInt(nl, 10, 64); err == nil && id > 0 && changed { // once, however often the link is used
 		h.st.NewsUnsubscribedFrom(r.Context(), id) // the newsletter's count
 	}
 	w.WriteHeader(http.StatusNoContent)

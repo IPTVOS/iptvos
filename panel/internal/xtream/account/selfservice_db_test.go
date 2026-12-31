@@ -199,3 +199,40 @@ func TestDeviceSignInCountsWrongKeysOnly(t *testing.T) {
 		t.Error("no limit after wrong keys")
 	}
 }
+
+// TestNewsletterUnsubscribeOnce: the one-click form of the mail program and
+// the page of the link count one customer once; both answer that it is done.
+func TestNewsletterUnsubscribeOnce(t *testing.T) {
+	p := newSelfPanel(t)
+	ctx := context.Background()
+	c, err := p.h.st.CreateCustomer(ctx, "news-once-"+words.Digits(9)+"@example.test", "", "x", "en", true, "198.51.100.9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := p.h.st.SaveNewsletter(ctx, 0, store.NewsletterInput{Subject: "New", Body: "Hello", Format: "text", Audience: "all"}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = p.h.st.DeleteNewsletter(context.Background(), n.ID)
+		_, _ = p.h.st.Pool().Exec(context.Background(), `DELETE FROM customers WHERE id = $1`, c.ID)
+	})
+	if err := p.h.st.SetCustomerNews(ctx, c.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := p.h.st.CustomerNewsToken(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if w := p.do("POST", "/api/account/news/unsubscribe?t="+tok+"&n="+strconv.FormatInt(n.ID, 10), ""); w.Code != http.StatusNoContent {
+			t.Fatalf("unsubscribe: %d %s", w.Code, w.Body)
+		}
+	}
+	if n, err = p.h.st.NewsletterByID(ctx, n.ID); err != nil || n.Unsubscribed != 1 {
+		t.Errorf("%d unsubscribed (%v), want 1", n.Unsubscribed, err)
+	}
+	if w := p.do("POST", "/api/account/news/unsubscribe?t=nobody", ""); w.Code != http.StatusNotFound {
+		t.Errorf("an unknown link: %d", w.Code)
+	}
+}
