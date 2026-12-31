@@ -14,7 +14,8 @@ export interface Offer {
   restream?: boolean;
 }
 
-export interface Rewards { enabled: boolean; balance_cents: number; code: string; referrer_cents: number; referred_cents: number; loyalty_percent: number; max_spend_percent: number }
+/** currency: of the balance and every amount here (the operator's main currency, whatever the storefront sells in). */
+export interface Rewards { enabled: boolean; balance_cents: number; currency: string; code: string; referrer_cents: number; referred_cents: number; loyalty_percent: number; max_spend_percent: number }
 
 export interface Session {
   type: 'customer' | 'line';

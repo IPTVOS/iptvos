@@ -272,7 +272,7 @@ export function CheckoutPage() {
                 </div>
               )}
               {!s.pay11 && !s.manual && <Alert tone="warning">{t('account.co_no_payment')}</Alert>}
-              <UseRewards rewards={session.data?.rewards} currency={s.currency ?? 'EUR'} value={useRw} onChange={setUseRw} />
+              <UseRewards rewards={s.storefront?.reseller ? undefined : session.data?.rewards} currency={s.currency ?? 'EUR'} value={useRw} onChange={setUseRw} />
               {!restream && s.coupons_active && !opt?.hide_coupon && (
                 couponOpen || coupon ? (
                   <Panel className="p-4">

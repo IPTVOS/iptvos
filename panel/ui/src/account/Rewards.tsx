@@ -50,7 +50,7 @@ export function InviteCard({ s }: { s: Session }) {
   const [copied, setCopied] = useState(false);
   const log = useRewardLog(!!rw?.enabled);
   if (!rw?.enabled) return null;
-  const cur = s.offer.currency;
+  const cur = rw.currency;
   const link = `${location.origin}/shop?ref=${rw.code}`;
   const money = (c: number) => fmtMoney(c, cur, lang);
   const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* no clipboard */ } };
@@ -103,10 +103,10 @@ export function InviteCard({ s }: { s: Session }) {
   );
 }
 
-/** "Pay part with my balance" – on the checkout and the renewal. */
+/** "Pay part with my balance" – on the checkout and the renewal, for prices in the balance's currency. */
 export function UseRewards({ rewards, currency, value, onChange }: { rewards?: Rewards; currency: string; value: boolean; onChange: (v: boolean) => void }) {
   const { t, lang } = useI18n();
-  if (!rewards?.enabled || rewards.balance_cents <= 0) return null;
+  if (!rewards?.enabled || rewards.balance_cents <= 0 || rewards.currency !== currency) return null;
   return (
     <label className={cn('flex cursor-pointer items-center gap-3 rounded-md border p-3.5 transition-colors', value ? 'border-primary bg-primary-soft' : 'border-border hover:bg-surface-3')}>
       <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={value} onChange={(e) => onChange(e.target.checked)} />
