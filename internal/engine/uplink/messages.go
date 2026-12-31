@@ -225,12 +225,16 @@ const (
 	// first, breakers closed) while its viewers stay; a channel that is not
 	// running is started.
 	ControlRestart = "restart"
+	// ControlYield stops the channel when nobody watches or records it, before
+	// its idle time is over: another channel needs its provider connection. An
+	// agent before protocol 27 does nothing.
+	ControlYield = "yield"
 )
 
 // ChannelControl is one of Main's channel controls (MsgControl).
 type ChannelControl struct {
 	Channel string `json:"channel"` // the agent's channel id
-	Action  string `json:"action"`  // ControlStart, ControlStop or ControlRestart
+	Action  string `json:"action"`  // ControlStart, ControlStop, ControlRestart or ControlYield
 }
 
 // Route roles.
@@ -568,6 +572,9 @@ type VODImportState struct {
 type SessionClose struct {
 	Session string    `json:"session"`
 	At      time.Time `json:"at"`
+	// Nonce (protocol 27, Session is empty): the session opened with this
+	// token; Main has not seen it in a report yet.
+	Nonce uint64 `json:"nonce,omitempty"`
 }
 
 // ReportSession is an open session as an LB reports it.
@@ -590,6 +597,9 @@ type ReportSession struct {
 	// when the channel is stopped. Additive; Main also knows it from the token
 	// it issued, so an agent that does not say it (2.0.4) works as well.
 	Archive bool `json:"archive,omitempty"`
+	// QuietMS (protocol 27): how long ago its player asked last (live HLS).
+	// Main tells by it which channel of an address was left, before Idle does.
+	QuietMS int64 `json:"quiet_ms,omitempty"`
 }
 
 // Overshare is a viewer admitted over the share while Main was away. Only

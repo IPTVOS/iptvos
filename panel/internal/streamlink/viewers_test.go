@@ -165,7 +165,7 @@ func TestViewersCountedOnce(t *testing.T) {
 	beside("a new viewer", 4, 5, "192.0.2.5", 7)
 	beside("a reconnect", 3, 1, "192.0.2.1", 7)
 	beside("another channel, two connections", 4, 1, "192.0.2.1", 9)
-	beside("in place of another session", 3, 1, "192.0.2.1", 9, sessionRef{5, "b"})
+	beside("in place of another session", 3, 1, "192.0.2.1", 9, sessionRef{lb: 5, sid: "b"})
 	beside("another channel, one connection", 3, 2, "192.0.2.2", 9)
 	beside("a staff preview", 4, PreviewLine, "192.0.2.9", 7)
 	beside("a seek", 3, 4, "192.0.2.4", int64(uplink.VODChannel(100_000_001)))

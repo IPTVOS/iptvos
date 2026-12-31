@@ -271,7 +271,8 @@ type Engine struct {
 	// events waiting for the main loop, the statistics' minute (views.go,
 	// starts.go, statmeter.go)
 	kicked   map[string]time.Time
-	waiting  map[lineAt]int // requests that wait for their line (untilFree)
+	waiting  map[lineAt]int       // requests that wait for their line (untilFree)
+	zaps     map[lineAt]*zapState // viewers who change channels on a full line (zap.go)
 	outcomes map[trackKey]startEvent
 	starts   []startEvent
 	fails    []failEvent
@@ -682,6 +683,7 @@ func (e *Engine) tick(ctx context.Context) {
 	}
 	due := fresh || e.dirty || now.Sub(e.lastBuild) >= e.o.CacheEvery
 	reconcile := !e.reconcileAt.IsZero() && !now.Before(e.reconcileAt)
+	reconcile = e.zapsEnded(now) || reconcile
 	if reconcile {
 		e.reconcileAt = time.Time{}
 	}
@@ -1255,13 +1257,15 @@ func (e *Engine) reconcile(now time.Time) {
 	}
 	var open []access.OpenSession
 	maxConn := map[uint64]int{}
+	spare, ended := e.zapSpare(now)
 	titles := map[screen][]titleOpen{}
 	stale := map[uint64]time.Time{} // lines that lost their access while the panel was away
 	type place struct {
 		line uint64
 		ip   string
 	}
-	chanAt := map[string]place{} // the channels' sessions
+	chanAt := map[string]place{}      // the channels' sessions
+	left := map[uint64][]sessionRef{} // the channels nobody plays any more
 	for id, l := range e.live {
 		if !l.connected || now.Sub(l.repAt) > reportFresh {
 			continue
@@ -1281,9 +1285,13 @@ func (e *Engine) reconcile(now time.Time) {
 			if until, closing := e.closing[s.Session]; closing && now.Before(until) || e.ended(s.Session, now) {
 				continue
 			}
-			maxConn[s.Line] = info.maxConn
+			maxConn[s.Line] = info.maxConn + spare[s.Line]
 			if isTitle(s.Channel) {
-				titles[screenOf(s)] = append(titles[screenOf(s)], titleOpen{sessionRef{id, s.Session}, s.Started, s.Idle})
+				titles[screenOf(s)] = append(titles[screenOf(s)], titleOpen{sessionRef{lb: id, sid: s.Session}, s.Started, s.Idle})
+				continue
+			}
+			if leftChannel(s) {
+				left[s.Line] = append(left[s.Line], sessionRef{lb: id, sid: s.Session})
 				continue
 			}
 			open = append(open, access.OpenSession{Session: s.Session, LB: id, Line: s.Line, Started: s.Started})
@@ -1376,7 +1384,33 @@ func (e *Engine) reconcile(now time.Time) {
 			filtered = append(filtered, u.open)
 		}
 	}
-	closes := access.Reconcile(filtered, maxConn, now)
+	conns := map[uint64]int{}
+	for _, s := range filtered {
+		conns[s.Line]++
+	}
+	for ln, list := range left { // what was left goes before what somebody watches
+		if over := conns[ln] + len(list) - maxConn[ln]; over > 0 {
+			e.replaceSessions(list[:min(over, len(list))], now)
+		}
+	}
+	var closes []access.Closing
+	for _, w := range ended { // nobody left a channel there: one device too many, and not another address's
+		var own []access.OpenSession
+		for _, s := range filtered {
+			if p := chanAt[s.Session]; p.line == w.line && p.ip == w.ip.String() {
+				own = append(own, s)
+			}
+		}
+		sort.Slice(own, func(i, j int) bool { return own[i].Started.After(own[j].Started) })
+		limit := e.snapshot[int64(w.line)].maxConn + e.zapsElsewhere(w.line, w.ip, now, true)
+		for _, s := range own[:max(0, min(conns[w.line]-limit, len(own)-1))] {
+			closes = append(closes, access.Closing{Session: s.Session, LB: s.LB, At: now})
+			filtered = slices.DeleteFunc(filtered, func(o access.OpenSession) bool { return o.Session == s.Session })
+			conns[w.line]--
+			e.zaps[w].barred = now.Add(zapBar)
+		}
+	}
+	closes = append(closes, access.Reconcile(filtered, maxConn, now)...)
 	byLB := map[uint32][]uplink.SessionClose{}
 	for id, old := range replacements {
 		for sid := range old {
@@ -1431,6 +1465,11 @@ func (e *Engine) PlayURL(ctx context.Context, lineID int64, maxConn int, ip stri
 		dest, limited, err = e.playURL(ctx, lineID, maxConn, ip, ch, hls)
 		return limited
 	})
+	if errors.Is(err, ErrProviderFull) {
+		e.untilProvider(ctx, lineID, maxConn, ip, ch, func() {
+			dest, limited, err = e.playURL(ctx, lineID, maxConn, ip, ch, hls)
+		})
+	}
 	if errors.Is(err, ErrNoServer) {
 		e.untilPlace(ctx, lineID, ip, ch, func() bool {
 			dest, limited, err = e.playURL(ctx, lineID, maxConn, ip, ch, hls)
@@ -1454,12 +1493,15 @@ func (e *Engine) playURL(ctx context.Context, lineID int64, maxConn int, ip stri
 	if refuse {
 		return "", false, ErrNoServer
 	}
-	lb, tok, old, limited, err := e.issue(lineID, free, ip, ch, only, now)
+	lb, tok, _, limited, err := e.issue(lineID, free, ip, ch, only, now)
 	if errors.Is(err, ErrNoServer) && only != 0 && e.chanInfo[chanID(ch)].Rec.Fallback != "stop" {
 		// the timeshift server is full: live on another one, as when it is away
-		lb, tok, old, limited, err = e.issue(lineID, free, ip, ch, 0, now)
+		lb, tok, _, limited, err = e.issue(lineID, free, ip, ch, 0, now)
 	}
 	if limited || err != nil {
+		if limited && !playscheme.IsProbe(ctx) {
+			e.zapRefused(lineAt{uint64(lineID), netip.MustParseAddr(ip).Unmap()}, uint64(ch), now)
+		}
 		return "", limited, err
 	}
 	ext := ".ts"
@@ -1471,7 +1513,7 @@ func (e *Engine) playURL(ctx context.Context, lineID int64, maxConn int, ip stri
 		return "", false, ErrNoServer
 	}
 	if !playscheme.IsProbe(ctx) {
-		e.replaceSessions(old, now)
+		e.takePlace(lineID, free, netip.MustParseAddr(ip).Unmap(), ch, now)
 	}
 	return base + "/live/" + strconv.FormatInt(ch, 10) + ext + "?t=" + url.QueryEscape(tok), false, nil
 }
@@ -1661,6 +1703,8 @@ const titleSessions = 3
 type screenUse struct {
 	screen
 	since  time.Time // of its newest session
+	seen   time.Time // its last request, where the server tells (live HLS)
+	quiet  bool      // and that was long ago when the server reported
 	active int       // sessions that are read
 	refs   []sessionRef
 }
@@ -1672,7 +1716,7 @@ func (u *screenUse) add(lb uint32, s uplink.ReportSession) {
 	if !s.Idle {
 		u.active++
 	}
-	u.refs = append(u.refs, sessionRef{lb, s.Session})
+	u.refs = append(u.refs, sessionRef{lb: lb, sid: s.Session})
 }
 
 // connections is how many connections of the line the screen takes.
@@ -1684,9 +1728,12 @@ func (e *Engine) ended(sid string, now time.Time) bool {
 	return now.Before(e.kicked[sid])
 }
 
+// sessionRef is a session, or (nonce) a token whose session no report shows
+// yet.
 type sessionRef struct {
-	lb  uint32
-	sid string
+	lb    uint32
+	sid   string
+	nonce uint64
 }
 
 // screens is what line ln plays by the servers' fresh reports (e.mu held).
@@ -1705,6 +1752,9 @@ func (e *Engine) screens(ln uint64, now time.Time) map[screen]*screenUse {
 				out[k] = &screenUse{screen: k}
 			}
 			out[k].add(id, s)
+			if s.QuietMS > 0 {
+				out[k].seen, out[k].quiet = l.repAt.Add(-time.Duration(s.QuietMS)*time.Millisecond), leftChannel(s)
+			}
 		}
 	}
 	return out
@@ -1729,45 +1779,11 @@ func makeRoom(list []*screenUse, one bool) []*screenUse {
 	return append(idle, read...)
 }
 
-// overLimit: line ln has maxConn connections other than this one (channel
-// ch from addr), counting the servers' sessions and the tokens on their
-// way (e.mu held; e.tokens already pruned).
-//
-// A viewer who goes to the next title or channel stays one viewer: the
-// session of what the address played before is in the reports for a while
-// after its last request. When it is in the way the new one takes its place
-// (makeRoom); old names the sessions to end then (replaceSessions). A channel
-// that is read makes no room for another channel.
-func (e *Engine) overLimit(ln uint64, addr netip.Addr, ch int64, maxConn int, now time.Time) (limited bool, old []sessionRef) {
-	if maxConn <= 0 {
-		return false, nil
-	}
-	n, mine, coming, before := e.lineUse(ln, addr, ch, now)
-	if n >= maxConn {
-		return true, nil
-	}
-	mine += coming
-	for _, u := range makeRoom(before, maxConn == 1 && e.snapshot[int64(ln)].maxConn <= 1) {
-		if n+mine < maxConn {
-			break
-		}
-		if u.active > 0 && !isTitle(u.ch) && !isTitle(uint64(ch)) {
-			continue
-		}
-		mine -= u.connections()
-		old = append(old, u.refs...)
-	}
-	if n+mine >= maxConn {
-		return true, nil
-	}
-	return false, old
-}
-
 // lineUse counts the connections line ln has next to a play of ch from addr:
-// n stay, mine are those of before, what the address played before, coming
-// are the other channels it asked for whose sessions no report shows yet
+// n stay, before is what the address played before, coming are the tokens of
+// the other channels it asked for whose sessions no report shows yet
 // (e.mu held).
-func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n, mine, coming int, before []*screenUse) {
+func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n int, before []*screenUse, coming []issued) {
 	self := addr.String()
 	same, room := 0, false // the title itself, opened before
 	titles := map[screen]bool{}
@@ -1780,7 +1796,6 @@ func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n
 			}
 		case k.ip == self:
 			before = append(before, u)
-			mine += u.connections()
 		default:
 			n += u.connections()
 			titles[screen{line: ln, ch: k.ch, ip: k.ip}] = isTitle(k.ch)
@@ -1795,7 +1810,7 @@ func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n
 			continue
 		}
 		if t.ip == addr {
-			coming++
+			coming = append(coming, t)
 			continue
 		}
 		if k := (screen{line: t.line, ch: t.ch, ip: t.ip.String()}); !titles[k] {
@@ -1803,7 +1818,7 @@ func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n
 			n++
 		}
 	}
-	return n, mine, coming, before
+	return n, before, coming
 }
 
 // mayFree: the line is full, but what the viewer's address played before is
@@ -1811,8 +1826,8 @@ func (e *Engine) lineUse(ln uint64, addr netip.Addr, ch int64, now time.Time) (n
 // more. A viewer who asked at asked has left the channel before: the next
 // report tells (e.mu held).
 func (e *Engine) mayFree(ln uint64, addr netip.Addr, ch int64, maxConn int, asked, now time.Time) bool {
-	n, _, coming, before := e.lineUse(ln, addr, ch, now)
-	return n < maxConn && (coming > 0 || slices.ContainsFunc(before, func(u *screenUse) bool {
+	n, before, coming := e.lineUse(ln, addr, ch, now)
+	return n < maxConn && (len(coming) > 0 || slices.ContainsFunc(before, func(u *screenUse) bool {
 		return u.active > 0 && slices.ContainsFunc(u.refs, func(r sessionRef) bool {
 			return e.live[r.lb] != nil && e.live[r.lb].rep.Protocol >= idleProtocol && (isTitle(u.ch) || isTitle(uint64(ch)) || e.unsaid(r.lb, asked))
 		})
@@ -1950,6 +1965,14 @@ func (e *Engine) replaceSessions(old []sessionRef, now time.Time) {
 	}
 	byLB := map[uint32][]uplink.SessionClose{}
 	for _, r := range old {
+		if r.sid == "" { // its server's next report shows a session without a grant, which ends
+			e.tokens = slices.DeleteFunc(e.tokens, func(t issued) bool { return t.nonce == r.nonce && t.lb == r.lb })
+			e.reach.forget(r.lb, r.nonce) // it did not fail to start: its viewer went on
+			if l := e.live[r.lb]; l != nil && l.rep.Protocol >= zapProtocol {
+				byLB[r.lb] = append(byLB[r.lb], uplink.SessionClose{Nonce: r.nonce, At: now})
+			}
+			continue
+		}
 		e.kicked[r.sid] = now.Add(kickHold)
 		byLB[r.lb] = append(byLB[r.lb], uplink.SessionClose{Session: r.sid, At: now})
 	}

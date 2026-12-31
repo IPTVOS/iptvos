@@ -85,7 +85,11 @@ import "time"
 // Main for its source (POST /lb/v1/vod-source, VODSourceRequest). Main sends
 // viewers of remote titles only to agents of 26. VODFile.WantMedia and
 // Report.VODMedia: what is in a home node's files (an older agent sends none).
-const ProtocolVersion = 26
+// Version 27 adds ReportSession.QuietMS, SessionClose.Nonce and the control
+// `yield`: Main tells sooner which channel a viewer left, ends a session no
+// report shows yet, and takes the provider connection of a channel nobody
+// watches. An older agent gets neither.
+const ProtocolVersion = 27
 
 // SetLastContact carries the last contact with Main over an agent upgrade,
 // so the new process applies the same rule for Main being away (and is not
