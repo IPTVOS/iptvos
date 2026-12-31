@@ -3,6 +3,13 @@
 -- under a new address from another one (Store.SyncProviderFiles).
 ALTER TABLE vod_files ADD COLUMN IF NOT EXISTS source_name TEXT NOT NULL DEFAULT '';
 
+-- A link edited by hand keeps the one its playlist has ('' = not edited): it
+-- is left out of the playlist's changes, and can go back to that link.
+ALTER TABLE vod_files
+    ADD COLUMN IF NOT EXISTS playlist_url         TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS playlist_provider_id BIGINT REFERENCES providers (id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS vod_files_playlist_provider_idx ON vod_files (playlist_provider_id) WHERE playlist_provider_id IS NOT NULL;
+
 -- The language a title was imported in ('' = not known): the same series from
 -- a German and an English group is two titles. A title placed in a category
 -- with a language has that one.

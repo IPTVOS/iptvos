@@ -50,6 +50,7 @@ type Service struct {
 	mu       sync.Mutex
 	lists    map[int64]*Playlist
 	fetching map[int64]*sync.Mutex
+	short    map[int64]shortList // guarded by mu
 
 	notify *notify.Service
 }
@@ -61,7 +62,7 @@ func (s *Service) SetNotifier(n *notify.Service) {
 
 func New(st *store.Store, box *secure.Box, c *cache.Cache, log *i18n.Logger) *Service {
 	return &Service{Gate: newGate(st, box, c), st: st, box: box, c: c, log: log,
-		lists: map[int64]*Playlist{}, fetching: map[int64]*sync.Mutex{}}
+		lists: map[int64]*Playlist{}, fetching: map[int64]*sync.Mutex{}, short: map[int64]shortList{}}
 }
 
 func (s *Service) Seal(plain string) string {
@@ -136,6 +137,9 @@ func (s *Service) Playlist(ctx context.Context, p *store.Provider, force bool) (
 	}
 	parsed, err := m3u.Fetch(ctx, conn.URL, m3u.FetchOptions{UserAgent: conn.UserAgent, Proxy: conn.Proxy})
 	entries := parsed.Entries
+	if err == nil && len(entries) == 0 {
+		err = errors.New("the playlist has no entries") // a provider in trouble answers so: nothing is known to be gone
+	}
 	if err != nil {
 		msg := scrubURL(err.Error(), conn.URL)
 		_ = s.st.ProviderFetched(ctx, p.ID, store.EntryCounts{}, msg)

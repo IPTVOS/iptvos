@@ -389,9 +389,11 @@ The **Actions** menu:
 with its quality, its provider, its name in the playlist and where it **plays
 from**. Each has a play button. For a link the menu has:
 
-- **Edit link…**: the address, **User agent** and **Referer**. With an address on
-  another host the link no longer belongs to the provider: changes in the
-  provider's playlist leave it alone.
+- **Edit link…**: the address, **User agent** and **Referer**. A link with a
+  changed address shows **Edited by hand**: downloads and imports of the playlist
+  no longer update it. On another host it also no longer belongs to the provider.
+- **Use the playlist's link**: for a link edited by hand. It gets the address it
+  has in the playlist and follows the playlist again.
 - **Remove link…**: when the title has another link or file.
 
 **Plays from** names the servers. **Servers…** changes them for all links of the
@@ -426,10 +428,15 @@ After every download of a playlist the panel compares the links of its provider
 with it:
 
 - **New host or new credentials**: the links get the new address by themselves.
-  The titles keep their metadata, category and servers.
+  The titles keep their metadata, category and servers. If the provider has given
+  the number of a movie to another one, the old title is **No longer listed**.
+  Links you edited and links you added by hand stay as they are.
 - **No longer in the playlist**: the title is marked **No longer listed** and may
   stop playing. Nothing is deleted. The mark goes away when the provider lists
   it again. The tab **No longer listed** shows all of them, e.g. to delete them.
+- **An empty or much shorter playlist**: a playlist without entries counts as a
+  failed download, and nothing changes. If less than half of the known links are
+  in it, the others are marked only when the next download shows the same.
 - **Provider switched off**: its links do not play. The title shows **Provider
   off** and its page names the provider.
 - **New movies and episodes** come with the next import of the playlist, not by

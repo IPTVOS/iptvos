@@ -82,7 +82,11 @@ func planStreamSeries(streams []store.Stream, want, inBouquet, backups map[int64
 		if st.title.Poster == "" && s.LogoURL != "" && validLogo(s.LogoURL) {
 			st.title.Poster = s.LogoURL
 		}
-		st.title.Episodes = append(st.title.Episodes, store.RemoteEpisode{Season: ep.Season, Episode: ep.Episode, Title: ep.Title, URL: s.SourceURL, SourceName: s.Name})
+		name := s.Name
+		if s.ProviderID == nil && len(want) == 0 {
+			name = "" // added by hand (planStreamMovies)
+		}
+		st.title.Episodes = append(st.title.Episodes, store.RemoteEpisode{Season: ep.Season, Episode: ep.Episode, Title: ep.Title, URL: s.SourceURL, SourceName: name})
 		p.moved[s.SourceURL] = append(p.moved[s.SourceURL], s.ID)
 		ref := st.category
 		if s.IsAdult {

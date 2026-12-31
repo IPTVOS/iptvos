@@ -409,9 +409,12 @@ Das Menü **Aktionen**:
 jede Datei mit Qualität, Provider, dem Namen in der Playlist und **Spielt von**.
 Jeder Eintrag lässt sich abspielen. Bei einem Link enthält das Menü:
 
-- **Link bearbeiten…**: die Adresse, **User-Agent** und **Referer**. Führt die
-  Adresse zu einem anderen Host, gehört der Link nicht mehr zum Provider:
-  Änderungen in dessen Playlist lassen ihn unberührt.
+- **Link bearbeiten…**: die Adresse, **User-Agent** und **Referer**. Ein Link mit
+  geänderter Adresse trägt **Von Hand bearbeitet**: Downloads und Importe der
+  Playlist aktualisieren ihn nicht mehr. Mit einem anderen Host gehört er auch
+  nicht mehr zum Provider.
+- **Link der Playlist verwenden**: bei einem von Hand bearbeiteten Link. Er
+  bekommt die Adresse, die er in der Playlist hat, und folgt ihr wieder.
 - **Link entfernen…**: wenn der Titel einen weiteren Link oder eine Datei hat.
 
 **Spielt von** nennt die Server. **Server…** ändert sie für alle Links des
@@ -448,11 +451,18 @@ Nach jedem Download einer Playlist vergleicht das Panel die Links ihres Provider
 damit:
 
 - **Neuer Host oder neue Zugangsdaten**: Die Links bekommen die neue Adresse von
-  selbst. Metadaten, Kategorie und Server der Titel bleiben.
+  selbst. Metadaten, Kategorie und Server der Titel bleiben. Hat der Provider die
+  Nummer eines Films an einen anderen vergeben, ist der alte Titel **Nicht mehr
+  gelistet**. Von dir bearbeitete oder von Hand hinzugefügte Links bleiben, wie
+  sie sind.
 - **Nicht mehr in der Playlist**: Der Titel trägt **Nicht mehr gelistet** und
   spielt womöglich bald nicht mehr. Gelöscht wird nichts. Die Markierung
   verschwindet, wenn der Provider ihn wieder führt. Der Reiter **Nicht mehr
   gelistet** zeigt alle, z. B. um sie zu löschen.
+- **Eine leere oder viel kürzere Playlist**: Eine Playlist ohne Einträge gilt als
+  fehlgeschlagener Download, und nichts ändert sich. Enthält sie weniger als die
+  Hälfte der bekannten Links, werden die anderen erst markiert, wenn der nächste
+  Download dasselbe zeigt.
 - **Provider ausgeschaltet**: Seine Links spielen nicht. Der Titel zeigt
   **Provider aus**, und seine Seite nennt den Provider.
 - **Neue Filme und Folgen** kommen mit dem nächsten Import der Playlist, nicht

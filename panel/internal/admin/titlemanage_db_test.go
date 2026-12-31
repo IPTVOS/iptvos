@@ -238,6 +238,18 @@ func TestSplitTitle(t *testing.T) {
 	r.call(r.splitTitle, "POST", "", de, nil, 409) // one language now
 }
 
+// TestSplitTitleCategory: a group that was imported into a category of
+// another name gives none by its name: the new title is in the original's.
+func TestSplitTitleCategory(t *testing.T) {
+	r := newVODRig(t)
+	r.list("DE | Films $T ; Quiet Valley (2018) ; http://one.example/movie/u/p/$T1.mkv", "EN | Films $T ; Quiet Valley (2018) ; http://one.example/movie/u/p/$T2.mkv")
+	r.importAll(map[string]any{"target_name": "Abroad " + r.tag, "target_type": "vod"}, "DE | Films $T")
+	item := r.id(`SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '1.mkv'`, r.tag)
+	r.exec(`INSERT INTO vod_files (rel_path, size, mtime, item_id, source_url, provider_id) VALUES ('', 0, 0, $1, 'http://one.example/movie/u/p/' || $2 || '2.mkv', $3)`, item, r.tag, r.provider.ID)
+	made := r.call(r.splitTitle, "POST", "", item, nil, 200)["item_ids"].([]any)
+	r.want("its category", r.q(`SELECT c.name FROM vod_item_categories ic JOIN categories c ON c.id = ic.category_id WHERE ic.item_id = $2 AND $1 <> ''`, int64(made[0].(float64))), "Abroad $T")
+}
+
 // TestTitlePageWithoutTMDB: a title is found by its own id and shown from the
 // library: a duplicate, one without a match, one without a TMDB key.
 func TestTitlePageWithoutTMDB(t *testing.T) {
@@ -461,6 +473,31 @@ func TestBouquetCountsAutoCategories(t *testing.T) {
 	if out := r.call(r.getBouquet, "GET", "", int64(b.ID), nil, 200); out["movie_count"].(float64) != 1 || out["series_count"].(float64) != 0 {
 		t.Fatalf("counts %v", out)
 	}
+	// counted once while nothing changes, and again when something does
+	count := func(what string, want, runs int) {
+		t.Helper()
+		if out := r.call(r.getBouquet, "GET", "", int64(b.ID), nil, 200); int(out["movie_count"].(float64)) != want || r.autoTitles.runs != runs {
+			t.Fatalf("%s: %v movies, counted %d times, want %d and %d", what, out["movie_count"], r.autoTitles.runs, want, runs)
+		}
+	}
+	count("again", 1, 1)
+	hand, err := r.st.CreateCategory(r.ctx, "Hand "+r.tag, "vod", nil, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.SaveBouquet(r.ctx, b.ID, nil, nil, []int{cat, hand.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	count("another category in the bouquet", 1, 2)
+	second := r.id(`SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '2.mkv'`, r.tag)
+	if _, err := r.st.SetItemsCategory(r.ctx, []int64{second}, hand.ID); err != nil {
+		t.Fatal(err)
+	}
+	count("a title placed by hand", 2, 3)
+	r.exec(`UPDATE vod_items SET year = 1862 WHERE id = $1`, second)
+	r.vod.Invalidate()
+	count("a title in both counts once", 2, 4)
+	count("and stays", 2, 4)
 }
 
 // TestFilmFromProviderPage: a film added on its own from a provider's page

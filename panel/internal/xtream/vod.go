@@ -18,8 +18,8 @@ import (
 // Library ids in the XC API live in their own ranges so they never collide
 // with channel / legacy VOD stream ids or category ids.
 const (
-	movieOffset   = 100_000_000 // vod stream_id = offset + item id
-	episodeOffset = 200_000_000 // episode id    = offset + episode id
+	movieOffset   = store.MovieIDBase // vod stream_id = offset + item id
+	episodeOffset = 200_000_000       // episode id    = offset + episode id
 
 	MovieOffset   = movieOffset // for the line API of package account
 	EpisodeOffset = episodeOffset
@@ -394,8 +394,19 @@ func (h *Handler) findLibraryItem(ctx context.Context, u *store.User, kind strin
 	return it, v, ok && it.Kind == kind
 }
 
+// mergedFilm is the title a film's id leads to: itself, or the one a second
+// copy was merged into (Store.SyncProviderFiles) – apps keep the copy's id.
+func (h *Handler) mergedFilm(ctx context.Context, u *store.User, itemID int64) int64 {
+	if itemID > 0 && !h.libraryAccess(ctx, u, itemID, 0) {
+		if item, _, ok := h.movedStream(ctx, u, movieOffset+itemID); ok {
+			return item
+		}
+	}
+	return itemID
+}
+
 func (h *Handler) libraryVODInfo(w http.ResponseWriter, r *http.Request, u *store.User, id int64) {
-	it, v, ok := h.findLibraryItem(r.Context(), u, "movie", id-movieOffset)
+	it, v, ok := h.findLibraryItem(r.Context(), u, "movie", h.mergedFilm(r.Context(), u, id-movieOffset))
 	if !ok {
 		httpx.JSON(w, http.StatusOK, map[string]any{"info": []any{}, "movie_data": map[string]any{}})
 		return
@@ -523,8 +534,12 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 func (h *Handler) libraryRedirect(w http.ResponseWriter, r *http.Request, u *store.User, itemID, episodeID int64) {
 	ctx := r.Context()
 	if !h.libraryAccess(ctx, u, itemID, episodeID) {
-		httpx.Text(w, r, h.b, http.StatusNotFound, "error.stream_not_found")
-		return
+		film, _, ok := h.movedStream(ctx, u, movieOffset+itemID) // a second copy that was merged
+		if itemID == 0 || !ok {
+			httpx.Text(w, r, h.b, http.StatusNotFound, "error.stream_not_found")
+			return
+		}
+		itemID = film
 	}
 	if h.engine2VOD(w, r, u, itemID, episodeID) { // a file on the stream servers (engine2_vod.go)
 		return
@@ -566,7 +581,7 @@ func (h *Handler) playTracks(ctx context.Context, u *store.User, id int64) map[s
 	case id > episodeOffset:
 		episodeID = id - episodeOffset
 	case id > movieOffset:
-		itemID = id - movieOffset
+		itemID = h.mergedFilm(ctx, u, id-movieOffset)
 	default:
 		return out
 	}

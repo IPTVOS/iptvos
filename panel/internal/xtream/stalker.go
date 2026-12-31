@@ -1211,6 +1211,8 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 			}
 			stalkerJSON(w, stalkerLink(id, cmd))
 			return
+		case id > movieOffset && id < episodeOffset: // a favourite may name a copy that was merged
+			id = movieOffset + h.mergedFilm(r.Context(), s.u, id-movieOffset)
 		}
 		if itemID, season, ok := stalkerSeasonOf(id); ok { // a season (&series=<episode>): that episode, else its first
 			episode, _ := strconv.Atoi(r.Form.Get("series"))

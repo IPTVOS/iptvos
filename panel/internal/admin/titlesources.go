@@ -15,7 +15,7 @@ import (
 // The sources of library titles, by hand:
 //
 //	PUT    /api/admin/vod/items/{id}/servers    {server_ids}: the stream servers its URLs play through (none: the main server)
-//	PATCH  /api/admin/vod/files/{id}            {source_url, user_agent, referer}: one URL
+//	PATCH  /api/admin/vod/files/{id}            {source_url, user_agent, referer}: one URL; {playlist_link: true}: back to the playlist's
 //	DELETE /api/admin/vod/files/{id}            one URL (not the title's last)
 //	GET    /api/admin/vod/items/{id}/languages  what the title holds per language (store.TitleLanguages)
 //	POST   /api/admin/vod/items/{id}/split      a title per language → {item_ids}
@@ -34,6 +34,8 @@ func titleErrorKey(err error) (status int, key string) {
 		return http.StatusConflict, "error.title_last_source"
 	case errors.Is(err, store.ErrOwnFile):
 		return http.StatusConflict, "error.title_own_file"
+	case errors.Is(err, store.ErrPlaylistLink):
+		return http.StatusConflict, "error.title_playlist_link"
 	case errors.Is(err, store.ErrLibraryKind):
 		return http.StatusBadRequest, "error.title_library_kind"
 	case errors.Is(err, store.ErrConflict):
@@ -110,9 +112,19 @@ func (h *Handler) editTitleSource(w http.ResponseWriter, r *http.Request) {
 		URL       *string `json:"source_url"`
 		UserAgent *string `json:"user_agent"`
 		Referer   *string `json:"referer"`
+		Playlist  bool    `json:"playlist_link"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.badRequest(w, r, err.Error())
+		return
+	}
+	if in.Playlist {
+		if err := h.st.PlaylistSource(r.Context(), id); err != nil {
+			h.titleFail(w, r, err)
+			return
+		}
+		h.vod.Invalidate()
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	for _, s := range []*string{in.URL, in.UserAgent, in.Referer} {

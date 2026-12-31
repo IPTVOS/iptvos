@@ -74,7 +74,7 @@ export function EditLinkModal({ file, onDone, onClose }: { file: VODFile; onDone
   };
   return (
     <FormModal onClose={onClose} title={t('admin.tt_edit_link_title')} description={file.source_name} width={620} onSubmit={save}>
-      <Field name="url" label={t('admin.tt_link')} hint={file.provider ? t('admin.tt_link_hint') : undefined} required>
+      <Field name="url" label={t('admin.tt_link')} hint={file.provider || file.source_name ? t('admin.tt_link_hint') : undefined} required>
         {(id) => <Input id={id} value={url} onChange={(e) => setUrl(e.target.value)} spellCheck={false} autoComplete="off" className="font-mono" />}
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">

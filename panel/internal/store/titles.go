@@ -84,7 +84,7 @@ type TitleQuery struct {
 // VOD streams. nodes is worked out only where a query uses it.
 const titlesBase = `
 WITH it AS (
-	SELECT i.id, i.library_id, i.tmdb_id, i.title, i.year, i.poster, i.rating, i.added_at, i.content_at,
+	SELECT i.id, i.library_id, i.tmdb_id, i.title, i.year, i.poster, i.rating, i.added_at, GREATEST(i.added_at, i.content_at) AS content_at,
 		(i.metadata_error <> '' AND i.metadata_at IS NOT NULL) AS no_match, -- a temporary TMDB error is tried again, not a failed match
 		COALESCE(f.n, 0) AS files, COALESCE(f.bytes, 0) AS bytes, COALESCE(f.res, 0) AS res, COALESCE(f.eps, 0) AS eps, COALESCE(f.missing, 0) AS missing,
 		ARRAY(SELECT DISTINCT x FROM (

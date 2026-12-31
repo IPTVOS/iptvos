@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, ChevronDown, CircleAlert, Clock, ExternalLink, FileVideo, HardDrive, Languages as LanguagesIcon, Layers, Link2, ListVideo, Pencil, Play, RefreshCw, Server, Star, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, CircleAlert, Clock, ExternalLink, FileVideo, HardDrive, Languages as LanguagesIcon, Layers, Link2, ListVideo, Pencil, Play, RefreshCw, Server, Star, Trash2, Undo2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
@@ -111,7 +111,7 @@ function InApps({ item, categoryId, place }: { item: VODItem; categoryId: number
 const isOwn = (f: VODFile) => !!f.engine_id;
 
 /** One link or file of a title: what it is, where it plays from, and what can be done with it. */
-function SourceRow({ f, last, onPlay, onEdit, onRemove }: { f: VODFile; last: boolean; onPlay: () => void; onEdit: () => void; onRemove: () => void }) {
+function SourceRow({ f, last, onPlay, onEdit, onPlaylistLink, onRemove }: { f: VODFile; last: boolean; onPlay: () => void; onEdit: () => void; onPlaylistLink: () => void; onRemove: () => void }) {
   const { t, lang } = useI18n();
   const { canWrite } = useAuth();
   const names = useTitleServerNames();
@@ -128,11 +128,13 @@ function SourceRow({ f, last, onPlay, onEdit, onRemove }: { f: VODFile; last: bo
           {f.hdr && <Badge>HDR</Badge>}
           {f.container && <Badge>{f.container.toUpperCase()}</Badge>}
           {f.provider_off && <Badge tone="danger">{t('admin.tt_provider_off_badge')}</Badge>}
+          {f.playlist_url && <span title={t('admin.tt_by_hand_hint')}><Badge>{t('admin.tt_by_hand')}</Badge></span>}
           {f.missing_since && <span title={fmtDate(f.missing_since, lang)}><Badge tone="warning">{t('admin.t_state_missing')}</Badge></span>}
         </div>
         <Button size="icon-sm" variant="ghost" icon={<Play />} aria-label={t('admin.tp_play')} title={t('admin.tp_play')} onClick={onPlay} />
         {canWrite && !own && <Menu label={t('admin.actions')} items={[
           { label: t('admin.tt_edit_link'), icon: <Pencil />, onSelect: onEdit },
+          ...(f.playlist_url ? [{ label: t('admin.tt_playlist_link'), icon: <Undo2 />, onSelect: onPlaylistLink }] : []),
           ...(last ? [] : ['separator' as const, { label: t('admin.tt_remove_link'), icon: <Trash2 />, danger: true, onSelect: onRemove }]),
         ]} />}
       </div>
@@ -242,6 +244,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
     <SourceRow key={f.id} f={f} last={files.length < 2}
       onPlay={() => setPlay({ episodeId: f.episode_id ?? undefined, fileId: f.id, label: item.title })}
       onEdit={() => setEdit(f)}
+      onPlaylistLink={() => void api('PATCH', `/api/admin/vod/files/${f.id}`, { playlist_link: true }).then(() => { toast(t('admin.saved')); changed(); }, (e) => toast((e as Error).message, 'error'))}
       onRemove={() => void confirm({ title: t('admin.tt_remove_link_title'), description: t('admin.tt_remove_link_desc'), confirmLabel: t('admin.tt_remove'), danger: true, success: t('admin.deleted'),
         action: async () => { await api('DELETE', `/api/admin/vod/files/${f.id}`); changed(); } })} />
   );

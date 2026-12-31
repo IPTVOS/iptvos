@@ -897,6 +897,7 @@ export interface VODFile {
   provider_off?: boolean;
   missing_since?: string; // the provider no longer lists it
   source_name?: string; // its name in the playlist
+  playlist_url?: string; // edited by hand: the playlist's link, which it no longer follows
   user_agent?: string;
   referer?: string;
 }

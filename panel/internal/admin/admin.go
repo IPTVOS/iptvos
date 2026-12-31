@@ -118,6 +118,7 @@ type Handler struct {
 	inviteCustomer CustomerInviter    // mails customers created in the panel
 	newsWake       chan struct{}      // starts the newsletter round at once (newsletter.go)
 	vodWake        chan struct{}      // VOD streams came in: RunVODLibrary moves them now (vodlibrary.go)
+	autoTitles     autoTitles         // the bouquets' counts with automatic categories (titleplace.go)
 	vodMoveMu      sync.Mutex         // one move of VOD streams into the library at a time
 	tpl            *mailtpl.Service   // the customer e-mails as templates (mailtemplates.go)
 	openAs         CustomerAreaOpener // "view as customer"

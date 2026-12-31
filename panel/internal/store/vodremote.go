@@ -51,6 +51,8 @@ type RemoteTitle struct {
 	ProviderID *int64 `json:"-"`
 	// SourceName: a movie's name in the playlist ("" = keep).
 	SourceName string `json:"-"`
+	// Item: the title it is already, also in another library (FindSeries; 0 = by its key).
+	Item int64 `json:"-"`
 }
 
 // Ref names the title in RemoteResult.ItemIDs: its Key in its Language.
@@ -142,7 +144,12 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 		if key == "" || strings.TrimSpace(t.Title) == "" {
 			continue
 		}
-		if t.Language != "" && kind == "series" {
+		lib := libraryID
+		if t.Item > 0 {
+			if err := tx.QueryRow(ctx, `SELECT library_id, folder FROM vod_items WHERE id = $1`, t.Item).Scan(&lib, &key); err != nil {
+				return nil, mapErr(err)
+			}
+		} else if t.Language != "" && kind == "series" {
 			var err error
 			if key, err = languageKey(ctx, tx, libraryID, key, t.Language); err != nil {
 				return nil, err
@@ -171,7 +178,7 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 				trailer = COALESCE(NULLIF(vod_items.trailer, ''), EXCLUDED.trailer),
 				language = COALESCE(NULLIF(vod_items.language, ''), EXCLUDED.language)
 			RETURNING id, (xmax = 0)`,
-			libraryID, kind, key, strings.TrimSpace(t.Title), t.OriginalTitle, t.Year, t.TMDB, t.IMDB, t.Overview, t.Poster, t.Backdrop, genres, t.Rating, t.Runtime, t.ReleaseDate, t.Actors, t.Director, t.Trailer, t.Language).
+			lib, kind, key, strings.TrimSpace(t.Title), t.OriginalTitle, t.Year, t.TMDB, t.IMDB, t.Overview, t.Poster, t.Backdrop, genres, t.Rating, t.Runtime, t.ReleaseDate, t.Actors, t.Director, t.Trailer, t.Language).
 			Scan(&itemID, &inserted); err != nil {
 			return nil, mapErr(err)
 		}
@@ -226,6 +233,92 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 	return res, nil
 }
 
+// FindSeries sets Item of the series that are in a library of URLs already,
+// whichever it is: an operator may have moved them. A series is the same one
+// by its title (key or name) in the same language, and by an episode's URL or
+// – when libraryID, where it would go, has none of that key – its provider.
+func (s *Store) FindSeries(ctx context.Context, libraryID int, titles []RemoteTitle) error {
+	var urls, keys []string
+	byURL, byKey := map[string][]int{}, map[string][]int{}
+	for i := range titles {
+		t := &titles[i]
+		byKey[t.Key] = append(byKey[t.Key], i)
+		keys = append(keys, t.Key)
+		if t.Language != "" {
+			keys = append(keys, t.Key+" {"+short(t.Language)+"}")
+		}
+		for _, e := range t.Episodes {
+			byURL[e.URL] = append(byURL[e.URL], i)
+			urls = append(urls, e.URL)
+		}
+	}
+	rows, err := s.pool.Query(ctx, `WITH hits AS (
+			SELECT f.item_id, u FROM vod_files f, unnest(ARRAY[f.source_url, f.playlist_url]) u
+			WHERE f.root_id IS NULL AND f.episode_id IS NOT NULL AND u <> '' AND u = ANY($1)),
+		of AS (SELECT item_id, array_agg(u) AS urls FROM hits GROUP BY item_id)
+		SELECT i.id, i.library_id, i.folder, i.title, i.original_title, i.language, COALESCE(of.urls, '{}'),
+			COALESCE((SELECT array_agg(DISTINCT COALESCE(f.playlist_provider_id, f.provider_id)) FROM vod_files f WHERE f.item_id = i.id), '{}')
+		FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id AND l.source = 'remote' LEFT JOIN of ON of.item_id = i.id
+		WHERE i.kind = 'series' AND (i.folder = ANY($2) OR of.item_id IS NOT NULL) ORDER BY i.id`, urls, keys)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type found struct {
+		item int64
+		hits int
+	}
+	addressed, provided, here := make([]found, len(titles)), make([]int64, len(titles)), make([]bool, len(titles))
+	for rows.Next() {
+		var id int64
+		var lib int
+		var folder, title, original, lang string
+		var links []string
+		var providers []*int64
+		if err := rows.Scan(&id, &lib, &folder, &title, &original, &lang, &links, &providers); err != nil {
+			return err
+		}
+		base := folder
+		if n := len(base); n > 5 && strings.HasSuffix(base, "}") && base[n-5:n-3] == " {" {
+			base = base[:n-5]
+		}
+		same := func(t *RemoteTitle) bool {
+			if lang != "" && t.Language != "" && short(lang) != short(t.Language) {
+				return false
+			}
+			m := matchTitle(t.Title)
+			return base == t.Key || m != "" && (matchTitle(title) == m || matchTitle(original) == m)
+		}
+		hits := map[int]int{}
+		for _, u := range links {
+			for _, i := range byURL[u] {
+				hits[i]++
+			}
+		}
+		for i, n := range hits {
+			if n > addressed[i].hits && same(&titles[i]) {
+				addressed[i] = found{id, n}
+			}
+		}
+		for _, i := range byKey[base] {
+			if t := &titles[i]; same(t) {
+				here[i] = here[i] || lib == libraryID
+				for _, p := range providers {
+					if p != nil && t.ProviderID != nil && *p == *t.ProviderID && provided[i] == 0 {
+						provided[i] = id
+					}
+				}
+			}
+		}
+	}
+	for i := range titles {
+		if titles[i].Item = addressed[i].item; titles[i].Item == 0 && !here[i] {
+			titles[i].Item = provided[i]
+		}
+	}
+	return rows.Err()
+}
+
 // languageKey is the item key of a title in a language: its plain key while
 // no title of another language has it, else "<key> {en}". A title stored
 // before languages were (language "") counts as the same one.
@@ -277,9 +370,14 @@ func upsertRemoteFile(ctx context.Context, tx pgx.Tx, f remoteFile) error {
 	if headers == nil {
 		headers = map[string]string{}
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO vod_files (root_id, rel_path, size, mtime, item_id, episode_id, container, source_url, duration_ms, server_ids,
+	// a link edited by hand (its playlist_url is this one): the playlist's does not come back beside it
+	_, err := tx.Exec(ctx, `WITH edited AS (UPDATE vod_files SET server_ids = COALESCE($6::int[], server_ids), playlist_provider_id = COALESCE($10::bigint, playlist_provider_id),
+				source_name = COALESCE(NULLIF($11::text, ''), source_name)
+			WHERE item_id = $1 AND COALESCE(episode_id, 0) = $2 AND root_id IS NULL AND playlist_url = $4 AND $4 <> '' RETURNING 1)
+		INSERT INTO vod_files (root_id, rel_path, size, mtime, item_id, episode_id, container, source_url, duration_ms, server_ids,
 			source_user_agent, source_referer, source_headers, provider_id, source_name)
-		VALUES (NULL, '', 0, 0, $1, NULLIF($2, 0), $3, $4, $5, COALESCE($6::int[], '{}'), $7, $8, $9, $10, $11)
+		SELECT NULL, '', 0, 0, $1::bigint, NULLIF($2::bigint, 0), $3::text, $4::text, $5::bigint, COALESCE($6::int[], '{}'), $7::text, $8::text, $9::jsonb, $10::bigint, $11::text
+		WHERE NOT EXISTS (SELECT 1 FROM edited)
 		ON CONFLICT (item_id, COALESCE(episode_id, 0), source_url) WHERE root_id IS NULL
 		DO UPDATE SET container = EXCLUDED.container, duration_ms = CASE WHEN vod_files.duration_ms > 0 THEN vod_files.duration_ms ELSE EXCLUDED.duration_ms END,
 			server_ids = COALESCE($6::int[], vod_files.server_ids),

@@ -80,6 +80,9 @@ func planStreamMovies(streams []store.Stream, want, inBouquet, backups map[int64
 		t := store.RemoteTitle{Key: "stream:" + strconv.FormatInt(s.ID, 10), Title: title, Year: year, URL: s.SourceURL, Container: urlContainer(s.SourceURL),
 			ServerIDs: store.TitleServers(s.Delivery.ServerIDs), ProviderID: s.ProviderID, SourceName: s.Name,
 			Language: vodparse.GroupLanguage(s.CategoryName)}
+		if s.ProviderID == nil && len(want) == 0 {
+			t.SourceName = "" // added by hand: its name is not a playlist's (Store.SyncProviderFiles)
+		}
 		if s.LogoURL != "" && validLogo(s.LogoURL) {
 			t.Poster = s.LogoURL // until TMDB's
 		}

@@ -220,7 +220,9 @@ stehen **Titel jetzt abgleichen** und **Playlist neu laden**.
   oder „alle Verbindungen belegt“ stehen darunter.
 - **… Quellen beim Provider verschwunden**: Kanäle, deren Eintrag nicht mehr in
   der Playlist steht. Gelöscht wird nichts – ersetze die Quelle (siehe unten)
-  oder prüfe den Kanal.
+  oder prüfe den Kanal. Eine Playlist ohne Einträge gilt als fehlgeschlagener
+  Download; enthält sie weniger als die Hälfte der bekannten Links, muss der
+  nächste Download dasselbe zeigen.
 - **Letztes Neuladen**: was sich seit der vorherigen Playlist geändert hat –
   **neu**, **weg**, **umbenannt**, **URL geändert**. Ein Klick zeigt die Namen.
   **Ungenutzte Einträge zeigen** filtert die Liste auf neue Einträge.

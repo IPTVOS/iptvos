@@ -129,6 +129,10 @@ func Compare(prev, cur []store.SnapshotEntry) *Diff {
 	return d
 }
 
+// shortList: the last playlist had less than half of the known channels or
+// library titles (store.ShortList). The next one decides whether they are gone.
+type shortList struct{ channels, library bool }
+
 // afterFetch records what a reload changed: the diff against the previous
 // snapshot, the new snapshot, and the channels whose entry disappeared.
 // It runs once per download and never opens a stream connection.
@@ -158,7 +162,10 @@ func (s *Service) afterFetch(ctx context.Context, p *store.Provider, entries []s
 	for i, e := range entries {
 		urls[i] = e.URL
 	}
-	gone, err := s.st.MarkMissingSources(ctx, p.ID, urls)
+	s.mu.Lock()
+	before := s.short[p.ID] // what the download before this one was too short for
+	s.mu.Unlock()
+	gone, live, err := s.st.MarkMissingSources(ctx, p.ID, urls, before.channels)
 	if err != nil {
 		s.log.Warn("log.provider_diff_failed", "provider", p.Name, "error", err.Error())
 	}
@@ -172,9 +179,16 @@ func (s *Service) afterFetch(ctx context.Context, p *store.Provider, entries []s
 		old[e.Key] = e.Name
 	}
 	n := len(gone)
-	if lib, err := s.st.SyncProviderFiles(ctx, p.ID, entries, func(u string) string { return old[EntryKey(u)] }); err != nil {
+	if lib, err := s.st.SyncProviderFiles(ctx, p.ID, entries, func(u string) string { return old[EntryKey(u)] }, before.library); err != nil {
 		s.log.Warn("log.provider_diff_failed", "provider", p.Name, "error", err.Error())
 	} else {
+		short := shortList{channels: live.Short(), library: lib.List.Short()}
+		s.mu.Lock()
+		s.short[p.ID] = short
+		s.mu.Unlock()
+		if (short.channels && !before.channels) || (short.library && !before.library) {
+			s.log.Warn("log.provider_list_short", "provider", p.Name, "listed", strconv.Itoa(live.Listed+lib.List.Listed), "known", strconv.Itoa(live.Known+lib.List.Known))
+		}
 		if lib.Relinked > 0 {
 			s.log.Info("log.provider_titles_relinked", "provider", p.Name, "count", strconv.Itoa(lib.Relinked), "merged", strconv.Itoa(lib.Merged))
 		}
