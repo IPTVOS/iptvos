@@ -1,6 +1,7 @@
 package xtream
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -90,5 +91,8 @@ func TestStalkerPage(t *testing.T) {
 	}
 	if e := stalkerPage(nil, 1, 14); e["total_items"] != 0 || e["max_page_items"] != 1 {
 		t.Fatalf("empty: %v", e)
+	}
+	if b, _ := json.Marshal(stalkerPage(nil, 1, 14)); !strings.Contains(string(b), `"data":[]`) {
+		t.Fatalf("empty, as the box reads it: %s", b)
 	}
 }
