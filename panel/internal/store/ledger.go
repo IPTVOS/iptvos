@@ -9,6 +9,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // ---- credit ledger ---------------------------------------------------------------
@@ -167,6 +168,18 @@ func book(ctx context.Context, tx pgx.Tx, b Booking) (credit.Amount, error) {
 // credits added, consumption for credits spent).
 func changeCredits(ctx context.Context, tx pgx.Tx, accountID int64, delta credit.Amount, reason, note string, actorID, lineID *int64) (credit.Amount, error) {
 	return book(ctx, tx, Booking{Account: accountID, Delta: delta, Reason: reason, Note: note, ActorID: actorID, LineID: lineID})
+}
+
+// retryDeadlock runs a transaction again that Postgres stopped because it and
+// another one waited for each other.
+func retryDeadlock(run func() error) (err error) {
+	for range 4 {
+		var pg *pgconn.PgError
+		if err = run(); !errors.As(err, &pg) || pg.Code != "40P01" {
+			return err
+		}
+	}
+	return err
 }
 
 func (s *Store) inTx(ctx context.Context, fn func(pgx.Tx) error) error {
@@ -369,13 +382,15 @@ func (s *Store) RefundableCredits(ctx context.Context, lineID int64, minutes int
 func (s *Store) DeleteUserRefund(ctx context.Context, id int64, refundMinutes int, actorID *int64) (*User, credit.Amount, error) {
 	var u *User
 	var refunded credit.Amount
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		if refunded, err = refundLineTx(ctx, tx, id, refundMinutes, actorID); err != nil {
+	err := retryDeadlock(func() error { // with a payment for the line (FulfilOrder)
+		return s.inTx(ctx, func(tx pgx.Tx) error {
+			var err error
+			if refunded, err = refundLineTx(ctx, tx, id, refundMinutes, actorID); err != nil {
+				return err
+			}
+			u, err = scanUser(tx.QueryRow(ctx, `DELETE FROM users WHERE id = $1 RETURNING `+userCols, id))
 			return err
-		}
-		u, err = scanUser(tx.QueryRow(ctx, `DELETE FROM users WHERE id = $1 RETURNING `+userCols, id))
-		return err
+		})
 	})
 	if err != nil {
 		return nil, 0, err

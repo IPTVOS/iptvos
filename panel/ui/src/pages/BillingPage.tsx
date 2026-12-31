@@ -20,7 +20,7 @@ import {
 } from '../lib/queries';
 import { centsInput, fmtMoney, parseMoney } from '../lib/money';
 import { fmtDate, fmtRelative } from '../lib/format';
-import { closedManual, deliveryNotes } from '../lib/orders';
+import { closedManual, deliveryNotes, sellerActions } from '../lib/orders';
 import type { BillingSetup, Coupon, CouponQuote, CreditPack, Order, OrderStatus } from '../lib/types';
 import {
   Alert, Badge, Button, buttonClass, Card, CardBody, CardGrid, CardHeader, CopyField, DataTable, actionsColumn, FormBar, FormModal, EmptyState, Field, Input, CreditInput, NumberInput, Menu, PageHeader, Segmented,
@@ -69,9 +69,6 @@ function useOrderDescription() {
   };
 }
 
-/** Orders the seller settles itself: manual ones, also closed ones (a late payment), and unpaid ones of BTCPay (before 2.0.2), which the panel no longer asks. */
-const byHand = (o: Order) => (o.method === 'manual' && ['pending', 'invalid', 'expired'].includes(o.status)) || (o.method === 'btcpay' && o.status !== 'paid');
-
 function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => void, onManual?: (o: Order, action: 'confirm' | 'cancel' | 'deliver') => void): Column<Order>[] {
   const { t, lang } = useI18n();
   const description = useOrderDescription();
@@ -113,14 +110,9 @@ function useOrderColumns(staff: boolean, sell: boolean, onCheck?: (o: Order) => 
           <Menu label={t('admin.actions')} items={[
             ...(webLink(o.checkout_url) && (staff || o.method !== 'btcpay') ? [{ label: t('admin.order_open_invoice'), icon: <ExternalLink />, onSelect: () => window.open(webLink(o.checkout_url), '_blank', 'noopener') }] : []),
             ...(staff && onCheck && o.status !== 'paid' && o.status !== 'failed' && o.invoice_id && o.method === '11pay' ? [{ label: t('admin.order_check'), icon: <RefreshCw />, onSelect: () => onCheck(o) }] : []),
-            ...(staff && onManual && byHand(o) ? [
-              { label: t('admin.order_confirm'), icon: <CheckCircle2 />, onSelect: () => onManual(o, 'confirm') },
-              ...(o.status === 'pending' || o.status === 'failed' ? [{ label: t('admin.order_cancel'), icon: <XCircle />, danger: true, onSelect: () => onManual(o, 'cancel') }] : []),
-            ] : []),
-            // A paid order that failed (a reseller lacked credits, a package was gone): deliver it once that is solved.
-            ...(staff && onManual && o.status === 'failed' && (o.method === '11pay' ? !!o.invoice_id : o.method !== 'btcpay') ? [
-              { label: t('admin.order_deliver'), icon: <CheckCircle2 />, onSelect: () => onManual(o, 'deliver') },
-            ] : []),
+            ...(staff && onManual ? sellerActions(o) : []).map((a) => ({
+              label: t(`admin.order_${a}`), icon: a === 'cancel' ? <XCircle /> : <CheckCircle2 />, danger: a === 'cancel', onSelect: () => onManual?.(o, a),
+            })),
           ]} />
         </span>
       ),

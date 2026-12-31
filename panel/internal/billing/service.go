@@ -737,6 +737,9 @@ func (s *Service) fulfilPaid(ctx context.Context, o *store.Order, paidCents *int
 		if errors.Is(err, store.ErrInsufficientCredits) {
 			msg = "the seller has not enough credits – top up and confirm the order again"
 		}
+		if now, e := s.st.OrderByID(ctx, o.ID); e == nil && o.Kind == "renew" && now.UserID == nil {
+			msg = "the line was deleted"
+		}
 		_ = s.st.SetOrderStatus(ctx, o.ID, "failed", notDelivered+msg)
 		s.log.Error("log.billing_fulfil_failed", "order", o.Ref, "error", msg)
 		s.tell(ctx, o, notify.LevelCritical, "notify.order_failed", map[string]string{"order": o.Ref[:8], "what": o.Description, "error": msg})

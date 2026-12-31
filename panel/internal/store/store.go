@@ -549,7 +549,12 @@ func (s *Store) ChangeUserPackage(ctx context.Context, id int64, pkg *Package, b
 }
 
 func (s *Store) DeleteUser(ctx context.Context, id int64) (*User, error) {
-	return scanUser(s.pool.QueryRow(ctx, `DELETE FROM users WHERE id = $1 RETURNING `+userCols, id))
+	var u *User
+	err := retryDeadlock(func() (err error) {
+		u, err = scanUser(s.pool.QueryRow(ctx, `DELETE FROM users WHERE id = $1 RETURNING `+userCols, id))
+		return err
+	})
+	return u, err
 }
 
 // SyncActiveConnections writes the live connection counters (tracked in Redis)

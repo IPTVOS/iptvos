@@ -525,7 +525,9 @@ now**.
 If a paid order could not be delivered (for example because its package was
 deleted), it shows **Failed** with the reason. Solve the reason and choose
 **Deliver now** in the row's menu. An order is delivered once, however often you
-click. For 11Pay orders the panel checks the payment again first.
+click. For 11Pay orders the panel checks the payment again first. If the line of a
+renewal was deleted, there is nothing to deliver: return the money by hand and
+close a manual order with **Cancel order**.
 
 A yellow line under a delivered order tells you what to look at, for example that
 the line is switched off or that the customer had already used a first-order

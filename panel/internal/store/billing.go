@@ -612,7 +612,18 @@ var ErrAlreadyPaid = errors.New("order already paid")
 //
 // in is where the order was sold, to compare what a renewal paid for a bigger
 // package with what is due when the line changed since.
-func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCents *int, addon *NewUser, in RenewalPricing) (*Order, *User, error) {
+//
+// A line deleted at the same moment can make Postgres stop one of the two
+// transactions; it is tried again, so a paid order does not stay undelivered.
+func (s *Store) FulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCents *int, addon *NewUser, in RenewalPricing) (o *Order, u *User, err error) {
+	err = retryDeadlock(func() error {
+		o, u, err = s.fulfilOrder(ctx, id, nu, paidCents, addon, in)
+		return err
+	})
+	return o, u, err
+}
+
+func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCents *int, addon *NewUser, in RenewalPricing) (*Order, *User, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, nil, err

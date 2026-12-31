@@ -548,7 +548,9 @@ Konnte eine bezahlte Bestellung nicht ausgeliefert werden (etwa weil ihr Paket
 gelöscht wurde), steht sie mit dem Grund auf **Fehlgeschlagen**. Behebe den Grund
 und wähle im Menü der Zeile **Jetzt liefern**. Eine Bestellung wird nur einmal
 ausgeliefert, egal wie oft du klickst. Bei 11Pay-Bestellungen prüft das Panel
-vorher noch einmal die Zahlung.
+vorher noch einmal die Zahlung. Wurde die Line einer Verlängerung gelöscht, gibt es
+nichts mehr zu liefern: Gib das Geld von Hand zurück und schließe eine manuelle
+Bestellung mit **Bestellung stornieren**.
 
 Eine gelbe Zeile unter einer ausgelieferten Bestellung sagt dir, was du dir ansehen
 solltest, etwa dass die Line ausgeschaltet ist oder der Kunde ein Paket für die
