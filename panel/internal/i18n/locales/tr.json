@@ -2036,6 +2036,7 @@
   "admin.apidoc_delete": "Bir hattı siler. İade süresi içinde düşülen krediler hesaba geri döner.",
   "admin.apidoc_bulk": "Birden çok hatta toplu işlem: etkinleştir, devre dışı bırak, uzat, sil … Yanıt: {ok, failed[]}.",
   "log.stats_failed": "İstatistikler kaydedilemedi: {error}",
+  "log.newsletter_failed": "Bülten {id} bu turda durdu: {error}",
   "ui.prev_page": "Önceki sayfa",
   "ui.rows_per_page": "Sayfa başına satır",
   "ui.next_page": "Sonraki sayfa",

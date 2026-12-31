@@ -2036,6 +2036,7 @@
   "admin.apidoc_delete": "Delete a line. Credits charged within the refund window go back to the account.",
   "admin.apidoc_bulk": "Bulk action on several lines: enable, disable, extend, delete … Answer: {ok, failed[]}.",
   "log.stats_failed": "Statistics could not be saved: {error}",
+  "log.newsletter_failed": "Newsletter {id} stops for this round: {error}",
   "ui.prev_page": "Previous page",
   "ui.rows_per_page": "Rows per page",
   "ui.next_page": "Next page",

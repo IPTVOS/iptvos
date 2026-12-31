@@ -2036,6 +2036,7 @@
   "admin.apidoc_delete": "Supprimer une ligne. Les crédits débités pendant le délai de remboursement reviennent sur le compte.",
   "admin.apidoc_bulk": "Action groupée sur plusieurs lignes : activer, désactiver, prolonger, supprimer … Réponse : {ok, failed[]}.",
   "log.stats_failed": "Les statistiques n’ont pas pu être enregistrées : {error}",
+  "log.newsletter_failed": "La newsletter {id} s’arrête pour ce tour : {error}",
   "ui.prev_page": "Page précédente",
   "ui.rows_per_page": "Lignes par page",
   "ui.next_page": "Page suivante",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"strconv"
 	"time"
 )
@@ -258,20 +259,39 @@ type NewsSend struct {
 	TryAt     *time.Time
 }
 
-// NoteNewsSend records an attempt. Only a failed recipient's is replaced.
+// ClaimNewsSend marks a recipient as being sent to, before the e-mail goes
+// out. False: not any more (the customer is gone, the newsletter was paused).
+func (s *Store) ClaimNewsSend(ctx context.Context, newsletter, customer int64) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `WITH before AS (SELECT 1 FROM newsletter_sends WHERE newsletter_id = $1 AND customer_id = $2),
+		claimed AS (INSERT INTO newsletter_sends AS s (newsletter_id, customer_id, state, tries)
+			SELECT n.id, c.id, 'sending', 0 FROM newsletters n, customers c WHERE n.id = $1 AND n.state = 'sending' AND c.id = $2
+			ON CONFLICT (newsletter_id, customer_id) DO UPDATE SET state = 'sending', created_at = now() WHERE s.state = 'failed' RETURNING 1)
+		UPDATE newsletters SET failed_count = GREATEST(0, failed_count - (SELECT count(*) FROM before)::int) WHERE id = $1 AND EXISTS (SELECT 1 FROM claimed)`,
+		newsletter, customer)
+	if errors.Is(mapErr(err), ErrInvalidRef) { // deleted at this moment
+		return false, nil
+	}
+	return err == nil && tag.RowsAffected() == 1, err
+}
+
+// NoteNewsSend records how a claimed recipient's e-mail went.
 func (s *Store) NoteNewsSend(ctx context.Context, n NewsSend) error {
 	tries := 1
 	if n.Uncounted {
 		tries = 0
 	}
-	_, err := s.pool.Exec(ctx, `WITH before AS (SELECT 1 FROM newsletter_sends WHERE newsletter_id = $1 AND customer_id = $2),
-		noted AS (INSERT INTO newsletter_sends AS s (newsletter_id, customer_id, state, error, message_id, tries, try_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
-			ON CONFLICT (newsletter_id, customer_id) DO UPDATE SET state = EXCLUDED.state, error = EXCLUDED.error, message_id = EXCLUDED.message_id,
-				tries = s.tries + EXCLUDED.tries, try_at = EXCLUDED.try_at, created_at = now()
-			WHERE s.state = 'failed' RETURNING 1)
-		UPDATE newsletters SET sent_count = sent_count + ($3 = 'sent')::int,
-			failed_count = GREATEST(0, failed_count + ($3 <> 'sent')::int - (SELECT count(*) FROM before)::int)
+	_, err := s.pool.Exec(ctx, `WITH noted AS (UPDATE newsletter_sends SET state = $3, error = $4, message_id = $5, tries = tries + $6, try_at = $7, created_at = now()
+			WHERE newsletter_id = $1 AND customer_id = $2 AND state = 'sending' RETURNING 1)
+		UPDATE newsletters SET sent_count = sent_count + ($3 = 'sent')::int, failed_count = failed_count + ($3 <> 'sent')::int
 		WHERE id = $1 AND EXISTS (SELECT 1 FROM noted)`, n.Newsletter, n.Customer, n.State, n.Error, n.MessageID, tries, n.TryAt)
+	return err
+}
+
+// SettleNewsSends: claims nobody works on any more (the panel ended in the
+// middle) become unclear. Only between two rounds of sending.
+func (s *Store) SettleNewsSends(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, `WITH left_over AS (UPDATE newsletter_sends SET state = 'unclear' WHERE state = 'sending' RETURNING newsletter_id)
+		UPDATE newsletters n SET failed_count = failed_count + x.n FROM (SELECT newsletter_id, count(*)::int AS n FROM left_over GROUP BY 1) x WHERE n.id = x.newsletter_id`)
 	return err
 }
 
@@ -319,7 +339,7 @@ type NewsStats struct {
 
 func (s *Store) NewsletterStats(ctx context.Context, id int64) (NewsStats, error) {
 	var st NewsStats
-	err := s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state = 'sent'), count(*) FILTER (WHERE state <> 'sent'),
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state = 'sent'), count(*) FILTER (WHERE state NOT IN ('sent', 'sending')),
 		count(*) FILTER (WHERE state = 'refused'), count(*) FILTER (WHERE state = 'unclear'),
 		count(opened_at), count(clicked_at), count(*) FILTER (WHERE delivery = 'delivered'), count(*) FILTER (WHERE delivery = 'bounced'),
 		count(*) FILTER (WHERE delivery = 'complained') FROM newsletter_sends WHERE newsletter_id = $1`, id).
@@ -339,7 +359,7 @@ type NewsUnsent struct {
 // NewsletterUnsent: the newest 200 of them.
 func (s *Store) NewsletterUnsent(ctx context.Context, id int64) ([]NewsUnsent, error) {
 	rows, err := s.pool.Query(ctx, `SELECT c.id, c.email, n.state, n.error, n.created_at FROM newsletter_sends n JOIN customers c ON c.id = n.customer_id
-		WHERE n.newsletter_id = $1 AND n.state <> 'sent' ORDER BY n.created_at DESC, c.id LIMIT 200`, id)
+		WHERE n.newsletter_id = $1 AND n.state NOT IN ('sent', 'sending') ORDER BY n.created_at DESC, c.id LIMIT 200`, id)
 	if err != nil {
 		return nil, err
 	}

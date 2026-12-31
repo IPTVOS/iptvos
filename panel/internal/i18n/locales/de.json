@@ -2036,6 +2036,7 @@
   "admin.apidoc_delete": "Line löschen. Credits, die innerhalb der Erstattungsfrist berechnet wurden, gehen zurück auf das Konto.",
   "admin.apidoc_bulk": "Massenaktion für mehrere Lines: aktivieren, deaktivieren, verlängern, löschen … Antwort: {ok, failed[]}.",
   "log.stats_failed": "Statistiken konnten nicht gespeichert werden: {error}",
+  "log.newsletter_failed": "Newsletter {id} setzt für diese Runde aus: {error}",
   "ui.prev_page": "Vorherige Seite",
   "ui.rows_per_page": "Zeilen pro Seite",
   "ui.next_page": "Nächste Seite",

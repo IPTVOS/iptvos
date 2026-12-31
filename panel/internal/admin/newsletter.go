@@ -475,6 +475,9 @@ const (
 )
 
 func (h *Handler) sendNewsletters(ctx context.Context) {
+	if err := h.st.SettleNewsSends(ctx); err != nil {
+		return // no database: nothing goes out unrecorded
+	}
 	if !h.mailOK() {
 		return
 	}
@@ -486,6 +489,10 @@ func (h *Handler) sendNewsletters(ctx context.Context) {
 	for i := range list {
 		h.sendNewsletter(ctx, &list[i], share)
 	}
+}
+
+func (h *Handler) newsFailed(n *store.Newsletter, err error) {
+	h.log.Warn("log.newsletter_failed", "id", strconv.FormatInt(n.ID, 10), "error", err.Error())
 }
 
 // newsRetry: after which time a recipient the newsletter failed for is tried once more.
@@ -523,7 +530,15 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 		unsub := "t=" + rc.Token + "&n=" + strconv.FormatInt(n.ID, 10)
 		msg := h.newsMessage(n, rc, n.BaseURL, n.BaseURL+"/account/unsubscribe?"+unsub, track)
 		msg.Unsubscribe = n.BaseURL + "/api/account/news/unsubscribe?" + unsub // one click (RFC 8058)
-		id, err := h.mail.SendID(ctx, msg)
+		// recorded before and after, also when the panel stops right now: nobody gets it twice
+		if ok, err := h.st.ClaimNewsSend(ctx, n.ID, rc.ID); err != nil {
+			h.newsFailed(n, err)
+			return
+		} else if !ok {
+			continue
+		}
+		whole := context.WithoutCancel(ctx)
+		id, err := h.mail.SendID(whole, msg)
 		note := store.NewsSend{Newsletter: n.ID, Customer: rc.ID, State: "sent", MessageID: id}
 		var limit *mailer.RateLimitError
 		switch kind := mailer.FailureOf(err); {
@@ -531,8 +546,8 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 			fails, down = 0, false
 			sent++
 		case errors.As(err, &limit): // nobody's fault: on from here later
-			h.st.NewsletterWait(ctx, n.ID, time.Now().Add(limit.RetryAfter))
-			return
+			at := time.Now().Add(limit.RetryAfter)
+			note.State, note.Error, note.TryAt, note.Uncounted = "failed", err.Error(), &at, true
 		case kind == mailer.FailRecipient:
 			note.State, note.Error = "refused", err.Error()
 		case kind == mailer.FailUnclear:
@@ -546,9 +561,12 @@ func (h *Handler) sendNewsletter(ctx context.Context, n *store.Newsletter, batch
 			fails++
 			last, down = err, down || note.Uncounted
 		}
-		// recorded also when the panel stops right now: nobody gets it twice
-		if err := h.st.NoteNewsSend(context.WithoutCancel(ctx), note); err != nil {
-			_ = h.st.PauseNewsletter(ctx, n.ID, err.Error())
+		if err := h.st.NoteNewsSend(whole, note); err != nil {
+			h.newsFailed(n, err)
+			return
+		}
+		if limit != nil {
+			h.st.NewsletterWait(whole, n.ID, *note.TryAt)
 			return
 		}
 		if fails >= 5 {

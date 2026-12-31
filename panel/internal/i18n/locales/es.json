@@ -2036,6 +2036,7 @@
   "admin.apidoc_delete": "Eliminar una línea. Los créditos cobrados dentro del plazo de reembolso vuelven a la cuenta.",
   "admin.apidoc_bulk": "Acción masiva sobre varias líneas: activar, desactivar, extender, eliminar … Respuesta: {ok, failed[]}.",
   "log.stats_failed": "No se pudieron guardar las estadísticas: {error}",
+  "log.newsletter_failed": "El boletín {id} se detiene en esta ronda: {error}",
   "ui.prev_page": "Página anterior",
   "ui.rows_per_page": "Filas por página",
   "ui.next_page": "Página siguiente",

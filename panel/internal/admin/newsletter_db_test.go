@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/config"
 	"github.com/IPTVOS/iptvos/panel/internal/db"
@@ -198,12 +199,17 @@ func TestNewsletterFailedOnesLast(t *testing.T) {
 	}
 }
 
-// TestNewsletterRefusedAddresses: addresses that take no mail are neither the
-// mail server's fault nor tried again.
+// TestNewsletterRefusedAddresses: once somebody got it, addresses that take
+// no mail neither pause it nor are tried again.
 func TestNewsletterRefusedAddresses(t *testing.T) {
-	s := newNewsShop(t, []string{"no1", "no2", "no3", "no4", "no5", "no6"}, func(string, int) (int, string) { return 422, newsRefused })
+	s := newNewsShop(t, []string{"good", "no1", "no2", "no3", "no4", "no5", "no6"}, func(to string, _ int) (int, string) {
+		if to == "good" {
+			return 200, newsTaken
+		}
+		return 422, newsRefused
+	})
 	n := s.resume()
-	if n.State != "sent" || n.Sent != 0 || n.Failed != 6 {
+	if n.State != "sent" || n.Sent != 1 || n.Failed != 6 {
 		t.Errorf("%s, %d sent, %d failed, %s", n.State, n.Sent, n.Failed, n.PauseReason)
 	}
 	for to, c := range s.calls {
@@ -265,6 +271,69 @@ func TestNewsletterServerDownTwice(t *testing.T) {
 	up = true
 	if n := s.resume(); n.State != "sent" || n.Sent != 2 || n.Failed != 0 {
 		t.Errorf("%s, %d sent, %d failed", n.State, n.Sent, n.Failed)
+	}
+}
+
+// TestNewsletterCustomerDeleted: a customer deleted during the round is left
+// out, whether before or while the e-mail goes out.
+func TestNewsletterCustomerDeleted(t *testing.T) {
+	ctx := context.Background()
+	var s *newsShop
+	s = newNewsShop(t, []string{"a", "b", "c", "d"}, func(to string, _ int) (int, string) {
+		if to == "a" {
+			if _, err := s.st.Pool().Exec(ctx, `DELETE FROM customers WHERE email IN ('a@news.example.test', 'b@news.example.test')`); err != nil {
+				t.Error(err)
+			}
+		}
+		return 200, newsTaken
+	})
+	n := s.resume()
+	if n.State != "sent" || n.PauseReason != "" || s.calls["b"] != 0 || s.calls["c"] != 1 || s.calls["d"] != 1 {
+		t.Errorf("%s, reason %q, sent to %v", n.State, n.PauseReason, s.calls)
+	}
+}
+
+// TestNewsletterPanelStops: an e-mail under way when the panel stops is
+// finished and recorded; nobody else gets one.
+func TestNewsletterPanelStops(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	s := newNewsShop(t, []string{"a", "b"}, func(string, int) (int, string) {
+		stop()
+		time.Sleep(100 * time.Millisecond)
+		return 200, newsTaken
+	})
+	if err := s.st.StartNewsletter(ctx, s.id, "https://panel.example.test"); err != nil {
+		t.Fatal(err)
+	}
+	s.sendNewsletters(ctx)
+	st, err := s.st.NewsletterStats(context.Background(), s.id)
+	if err != nil || st.Sent != 1 || st.Failed != 0 || s.calls["b"] != 0 {
+		t.Errorf("%+v, %v, sent to %v", st, err, s.calls)
+	}
+}
+
+// TestNewsletterPanelKilled: whom an e-mail was going to when the panel
+// ended is unclear: listed, not sent to again.
+func TestNewsletterPanelKilled(t *testing.T) {
+	s := newNewsShop(t, []string{"a", "b"}, func(string, int) (int, string) { return 200, newsTaken })
+	ctx := context.Background()
+	if err := s.st.StartNewsletter(ctx, s.id, "https://panel.example.test"); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := s.st.Pool().QueryRow(ctx, `SELECT id FROM customers WHERE email = 'a@news.example.test'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.st.ClaimNewsSend(ctx, s.id, id); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if st, _ := s.st.NewsletterStats(ctx, s.id); st.Failed != 0 {
+		t.Errorf("under way counts as failed: %+v", st)
+	}
+	n := s.work()
+	st, err := s.st.NewsletterStats(ctx, s.id)
+	if err != nil || n.State != "sent" || n.Sent != 1 || n.Failed != 1 || st.Unclear != 1 || s.calls["a"] != 0 || s.calls["b"] != 1 {
+		t.Errorf("%s, %+v, sent to %v", n.State, st, s.calls)
 	}
 }
 
