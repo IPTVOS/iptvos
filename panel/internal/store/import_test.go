@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"os"
+	"strconv"
 	"testing"
 
 	"github.com/IPTVOS/iptvos/panel/internal/db"
@@ -73,6 +74,51 @@ func TestImportSourceHeaders(t *testing.T) {
 	}
 	if one.SourceURL != "http://hdr-test.example/1b.ts" || one.SourceUserAgent != "Agent/2" || one.SourceReferer != "https://ref.example/" {
 		t.Fatalf("after update: %q %q %q", one.SourceURL, one.SourceUserAgent, one.SourceReferer)
+	}
+
+	// the source moved to another host: the old one's headers do not go with it
+	const moved = "http://hdr-test.example:8080/1c.ts"
+	if _, err := s.Import(ctx, nil, ImportOptions{Updates: []ImportUpdate{{ID: one.ID, URL: moved, UserAgent: "Agent/3"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if one, err = s.StreamByID(ctx, one.ID); err != nil || one.SourceUserAgent != "Agent/3" || one.SourceReferer != "" {
+		t.Fatalf("after a move: %q %q %v", one.SourceUserAgent, one.SourceReferer, err)
+	}
+
+	// the EPG id: an empty one is filled, another only replaced on purpose
+	for _, x := range []struct {
+		u    ImportUpdate
+		want string
+	}{
+		{ImportUpdate{TvgID: "one.de"}, "one.de"}, {ImportUpdate{TvgID: "other.de"}, "one.de"}, {ImportUpdate{}, "one.de"},
+		{ImportUpdate{TvgID: "other.de", SetTvgID: true}, "other.de"},
+	} {
+		x.u.ID, x.u.URL = one.ID, moved
+		if _, err := s.Import(ctx, nil, ImportOptions{Updates: []ImportUpdate{x.u}}); err != nil {
+			t.Fatal(err)
+		}
+		if one, err = s.StreamByID(ctx, one.ID); err != nil || one.EPGChannelID != x.want {
+			t.Fatalf("EPG id after %+v: %q %v", x.u, one.EPGChannelID, err)
+		}
+	}
+
+	// backups: in order, not twice, not the main source, ten at most
+	b := func(n int) ImportBackup {
+		return ImportBackup{ID: one.ID, URL: "http://hdr-test.example/b" + strconv.Itoa(n) + ".ts"}
+	}
+	res, err = s.Import(ctx, nil, ImportOptions{Backups: []ImportBackup{b(2), b(1), b(2), {ID: one.ID, URL: moved}}})
+	if err != nil || res.Backups != 2 || res.Skipped != 2 {
+		t.Fatalf("backups: %+v %v", res, err)
+	}
+	more := []ImportBackup{}
+	for n := 1; n <= 12; n++ {
+		more = append(more, b(n))
+	}
+	if res, err = s.Import(ctx, nil, ImportOptions{Backups: more}); err != nil || res.Backups != 8 {
+		t.Fatalf("more backups: %+v %v", res, err)
+	}
+	if l, err := s.StreamSources(ctx, one.ID); err != nil || len(l) != 10 || l[0].URL != b(2).URL || l[1].URL != b(1).URL || l[2].URL != b(3).URL || l[9].URL != b(10).URL {
+		t.Fatalf("backup list: %+v %v", l, err)
 	}
 
 	// the channel editor clears them

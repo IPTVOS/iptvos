@@ -311,6 +311,34 @@ func TestPlanImport(t *testing.T) {
 		t.Errorf("refs: %+v", refs)
 	}
 
+	// nothing else is set on the existing channel unless the import says so; an
+	// EPG id typed in the review replaces its own, the playlist's empty one never
+	g.set = updateSets{servers: true, archive: true, epg: true}
+	targets[gkey{"G", "live"}] = g
+	u = planImport(entries, matches, targets, edits, map[string]bool{}, true).updates[0]
+	if !u.SetServers || !u.SetArchive || !u.SetTvgID {
+		t.Errorf("an update that sets all: %+v", u)
+	}
+	g.set = updateSets{epg: true}
+	targets[gkey{"G", "live"}] = g
+	u = planImport(entries, matches, targets, map[int]resolvedEdit{2: {action: actSkip}, 6: {action: actUpdate}}, map[string]bool{}, true).updates[0]
+	if u.SetServers || u.SetArchive || u.SetTvgID {
+		t.Errorf("an entry without an EPG id: %+v", u)
+	}
+	g.set = updateSets{}
+	targets[gkey{"G", "live"}] = g
+	u = planImport(entries, matches, targets, map[int]resolvedEdit{2: {tvg: ptr("typed.de")}}, map[string]bool{}, true).updates[0]
+	if !u.SetTvgID || u.TvgID != "typed.de" {
+		t.Errorf("a typed EPG id: %+v", u)
+	}
+	// as backups: every match of the channel, not the source it plays already
+	g.duplicates = actBackup
+	targets[gkey{"G", "live"}] = g
+	p = planImport(entries, matches, targets, nil, map[string]bool{}, true)
+	if len(p.backups) != 2 || p.backups[0] != (store.ImportBackup{ID: 11, URL: "http://c"}) || p.backups[1].URL != "http://f" || len(p.updates) != 0 || len(p.create) != 2 || p.skipped != 2 {
+		t.Errorf("as backups: %+v updates %d create %d skipped %d", p.backups, len(p.updates), len(p.create), p.skipped)
+	}
+
 	// bulk action for the group's duplicates, an explicit skip and an exclude
 	g.duplicates = actAdd
 	targets[gkey{"G", "live"}] = g

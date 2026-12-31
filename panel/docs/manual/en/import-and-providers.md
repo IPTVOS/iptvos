@@ -168,28 +168,39 @@ For each duplicate you choose:
 | Action | What happens |
 |---|---|
 | **Skip** | Nothing. The existing channel stays as it is. |
-| **Update existing** | The existing channel gets the source URL, logo and EPG id from the playlist. Category, bouquets and settings stay; the name only if you edit it. |
+| **Update existing** | The existing channel gets the source from the playlist, and its logo when the playlist names one. An empty EPG id is filled. Everything else stays: name, category, bouquets, stream servers, catch-up, an EPG id it has, and its backups. You change the name or the EPG id by editing the entry here. |
+| **Add as backup source** | Only for live channels. The existing channel keeps everything and gets the entry as its next backup, up to 10. A source it already has is left out. |
 | **Add as new** | A second channel is created. |
 
 Without your own choice, **Per match** applies: same source → skip, any other
 match → update. For a whole group you switch under **Duplicates**: **Skip all**,
-**Update all existing channels** or **Add all as new channels**. Each existing
-channel is updated at most once per import.
+**Update all existing channels**, **Add all as backup sources** or **Add all as
+new channels**. Each existing channel is updated at most once per import.
 
 > **Tip:** if your provider changed its host or credentials, import the
 > playlist again and let the duplicates update. Your channels keep their ID,
-> categories and bouquets; only the source changes.
+> categories, bouquets, servers and catch-up; only the source changes.
 
 ### Step 3 – defaults and start
 
 The bottom bar keeps count: groups, new channels, updates, skipped duplicates,
-new categories and bouquets. Click **Import … channels**. In the dialog you set
-the delivery of the new channels:
+new categories and bouquets. Click **Import … channels**.
+
+When the import updates existing live channels, the dialog first asks what they
+take over besides their source. All three switches are off, so the channels
+keep what they have:
+
+- **Give them the servers chosen below**
+- **Give them the catch-up chosen for their group**: also when it is **Off**
+- **Replace their EPG ids with the playlist's**: also ids you picked yourself
+
+Then you set the delivery of the new channels:
 
 | Field | Effect |
 |---|---|
+| **Stream servers** | The servers that carry the new channels. At least one when the import creates live channels. |
 | **Keep Direct mode for VOD** | The panel relays remote files and counts connections in both modes. The player receives a playback link that hides the provider URL. |
-| **Catch-up (TV archive)** | **Off**, 1–30 days or **As in the playlist** (when the playlist gives catch-up). Every recording keeps a provider connection busy. Channels that already exist and are updated by the import get the chosen catch-up too. Every channel starts with its first viewer, a channel with catch-up runs all the time (chapter [Live Streams](./live-streams.md), section 2). |
+| **Catch-up (TV archive)** | **Off**, 1–30 days or **As in the playlist** (when the playlist gives catch-up). Every recording keeps a provider connection busy. Every channel starts with its first viewer, a channel with catch-up runs all the time (chapter [Live Streams](./live-streams.md), section 2). |
 | **Series library** | When groups are imported as series. If there is none yet, the import creates one. |
 | **Content language of new movie and series categories** | Only when movies or series are imported. The language in which posters and descriptions come from TMDB. **Automatic (from the name)**: each group's language tag (`DE Movies` → Deutsch, `TR Filmler` → Türkçe), else **Settings › Default content language**. Existing categories keep theirs. |
 

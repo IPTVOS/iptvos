@@ -127,12 +127,31 @@ func TestImportStreamServers(t *testing.T) {
 		t.Fatalf("A reordered: %v", l)
 	}
 
-	// the playlist again: A gets a new list (its timeshift server is not in it: gone), B none named
+	// the playlist again: everything the import does not set stays
+	if _, err := s.Import(ctx, nil, ImportOptions{Updates: []ImportUpdate{
+		{ID: a, URL: src("a"), Delivery: &ImportDelivery{ServerIDs: []int{a2}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if l, ts := list(a); !slices.Equal(l, []int{a1, a2}) || ts != a1 || days(a) != 3 {
+		t.Fatalf("A after a plain update: servers %v timeshift %d days %d", l, ts, days(a))
+	}
+	// only the servers: the catch-up and its server stay
+	if _, err := s.Import(ctx, nil, ImportOptions{Updates: []ImportUpdate{
+		{ID: a, URL: src("a"), SetServers: true, Delivery: &ImportDelivery{ServerIDs: []int{a2, a1}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if l, ts := list(a); !slices.Equal(l, []int{a2, a1}) || ts != a1 || days(a) != 3 {
+		t.Fatalf("A with new servers: servers %v timeshift %d days %d", l, ts, days(a))
+	}
+
+	// set on purpose: A gets a new list (its timeshift server is not in it: gone), B none named
 	// enrolled (unchanged), C catch-up off
 	up, err := s.Import(ctx, nil, ImportOptions{Updates: []ImportUpdate{
-		{ID: a, URL: src("a"), Delivery: &ImportDelivery{ServerIDs: []int{a2}, ArchiveDays: 3}},
-		{ID: b, URL: src("b"), Delivery: &ImportDelivery{ServerIDs: []int{cancelled}}},
-		{ID: c, URL: src("c"), Delivery: &ImportDelivery{}},
+		{ID: a, URL: src("a"), SetServers: true, SetArchive: true, Delivery: &ImportDelivery{ServerIDs: []int{a2}, ArchiveDays: 3}},
+		{ID: b, URL: src("b"), SetServers: true, SetArchive: true, Delivery: &ImportDelivery{ServerIDs: []int{cancelled}}},
+		{ID: c, URL: src("c"), SetServers: true, SetArchive: true, Delivery: &ImportDelivery{}},
 	}})
 	if err != nil || up.Updated != 3 || len(up.UpdatedIDs) != 3 {
 		t.Fatalf("update: %+v %v", up, err)
@@ -157,7 +176,7 @@ func TestImportStreamServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.Import(ctx, nil, ImportOptions{Updates: []ImportUpdate{
-		{ID: b, URL: src("b"), Delivery: &ImportDelivery{ArchiveDays: 5}},
+		{ID: b, URL: src("b"), SetArchive: true, Delivery: &ImportDelivery{ArchiveDays: 5}},
 	}}); err != nil {
 		t.Fatal(err)
 	}

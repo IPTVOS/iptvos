@@ -576,7 +576,8 @@ export interface ImportMapping extends ImportDelivery {
   entries?: ImportEntryEdit[];
 }
 
-export type ImportRequest = ImportSource & ImportDelivery & { mapping: ImportMapping[]; series_library_id?: number; series_library_name?: string; name_sync?: boolean; content_language?: string; server_ids?: number[] };
+export type ImportRequest = ImportSource & ImportDelivery & { mapping: ImportMapping[]; series_library_id?: number; series_library_name?: string; name_sync?: boolean; content_language?: string; server_ids?: number[];
+  update_servers?: boolean; update_archive?: boolean; update_epg?: boolean }; // what updated live channels take over (else they keep their own)
 
 export function useImportRun(onPhase?: (p: ImportPhase) => void) {
   const invalidate = useInvalidate('streams', 'categories', 'bouquets', 'stats', 'vod-libraries');

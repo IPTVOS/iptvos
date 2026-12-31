@@ -101,29 +101,38 @@ export function actionOf(e: ImportEntry, p: Plan): ImportAction {
 
 export const edited = (ed: Edit | undefined) => !!ed && (ed.name !== undefined || ed.logo !== undefined || ed.tvg_id !== undefined || ed.category !== undefined);
 
-export interface Totals { add: number; update: number; skip: number; episodes: number }
+/** An entry's source can become a backup of the live channel it matches (not when the channel plays it already). */
+export const canBackUp = (e: ImportEntry, live: boolean) => live && !!e.match && e.match.by !== 'url';
+
+/** liveAdd and liveUpdate: the live channels among add and update. */
+export interface Totals { add: number; update: number; backup: number; skip: number; episodes: number; liveAdd: number; liveUpdate: number }
 
 /** An entry that goes to the series library (its group is imported as series). */
 export const asEpisode = (e: ImportEntry, p: Plan) => p.asSeries && !!e.series && p.edits[e.i]?.action !== 'skip';
 
 /** What the import will do (mirrors the server: a repeated URL is created once, a channel updated once). */
-export function totals(groups: Group[], plans: Record<string, Plan>): Totals {
-  const out: Totals = { add: 0, update: 0, skip: 0, episodes: 0 };
+export function totals(groups: Group[], plans: Record<string, Plan>, cats: Category[] | undefined): Totals {
+  const out: Totals = { add: 0, update: 0, backup: 0, skip: 0, episodes: 0, liveAdd: 0, liveUpdate: 0 };
   const urls = new Set<string>();
   const updated = new Set<number>();
   for (const g of groups) {
     const p = plans[keyOf(g)];
     if (!p?.include) continue;
+    const live = targetType(p, cats) === 'live';
     for (const e of g.entries) {
       if (asEpisode(e, p)) { out.episodes++; continue; }
       let a = actionOf(e, p);
-      if (a === 'update' && !e.match) a = 'add';
+      if ((a === 'update' || a === 'backup') && !e.match) a = 'add';
+      if (a === 'backup') {
+        if (canBackUp(e, live)) out.backup++; else out.skip++;
+        continue;
+      }
       if (a === 'update') {
         if (updated.has(e.match!.id)) out.skip++;
-        else { updated.add(e.match!.id); out.update++; }
+        else { updated.add(e.match!.id); out.update++; if (live) out.liveUpdate++; }
       } else if (a === 'add') {
         if (urls.has(e.url) && p.edits[e.i]?.action !== 'add') out.skip++;
-        else { urls.add(e.url); out.add++; }
+        else { urls.add(e.url); out.add++; if (live) out.liveAdd++; }
       } else if (e.match) out.skip++;
     }
   }

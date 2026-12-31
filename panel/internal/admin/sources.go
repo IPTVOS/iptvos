@@ -16,7 +16,7 @@ import (
 //	PUT /api/admin/streams/{id}/sources   replace them: [{source_url, provider_id, hls_max_bandwidth}]
 //	GET /api/admin/streams/{id}/checks    last probe per source URL (main + backups): {url: probe.Result}
 
-const maxBackupSources = 10
+const maxBackupSources = store.MaxBackupSources
 
 // errHLSMaxBandwidth: hls_max_bandwidth is bits/s, 0 (or null) = the
 // highest variant; at most 1 Tbit/s.

@@ -170,29 +170,44 @@ Pro Duplikat wählst du:
 | Aktion | Was passiert |
 |---|---|
 | **Überspringen** | Nichts. Der vorhandene Kanal bleibt, wie er ist. |
-| **Vorhandenen aktualisieren** | Der vorhandene Kanal bekommt die Quell-URL, das Logo und die EPG-ID aus der Playlist. Kategorie, Bouquets und Einstellungen bleiben; der Name nur, wenn du ihn bearbeitest. |
+| **Vorhandenen aktualisieren** | Der vorhandene Kanal bekommt die Quelle aus der Playlist und das Logo, wenn sie eines nennt. Eine leere EPG-ID wird gefüllt. Alles andere bleibt: Name, Kategorie, Bouquets, Stream-Server, Catch-up, eine vorhandene EPG-ID und seine Backups. Name oder EPG-ID änderst du, indem du den Eintrag hier bearbeitest. |
+| **Als Backup-Quelle hinzufügen** | Nur für Live-Kanäle. Der vorhandene Kanal behält alles und bekommt den Eintrag als nächstes Backup, höchstens 10. Eine Quelle, die er schon hat, wird ausgelassen. |
 | **Neu anlegen** | Ein zweiter Kanal entsteht. |
 
 Ohne eigene Wahl gilt **Je Treffer**: gleiche Quelle → überspringen, alle
 anderen Treffer → aktualisieren. Für eine ganze Gruppe stellst du unter
 **Duplikate** um: **Alle überspringen**, **Alle vorhandenen Kanäle
-aktualisieren** oder **Alle als neue Kanäle hinzufügen**. Jeder vorhandene Kanal
+aktualisieren**, **Alle als Backup-Quellen hinzufügen** oder **Alle als neue
+Kanäle hinzufügen**. Jeder vorhandene Kanal
 wird pro Import höchstens einmal aktualisiert.
 
 > **Tipp:** Hat dein Provider den Host oder die Zugangsdaten geändert, importiere
 > die Playlist erneut und lass die Duplikate aktualisieren. Deine Kanäle behalten
-> ID, Kategorien und Bouquets, nur die Quelle wechselt.
+> ID, Kategorien, Bouquets, Server und Catch-up, nur die Quelle wechselt.
 
 ### Schritt 3 – Vorgaben und Start
 
 Die untere Leiste zählt mit: Gruppen, neue Kanäle, Aktualisierungen,
 übersprungene Duplikate, neue Kategorien und Bouquets. Klicke
-**… Kanäle importieren**. Im Dialog legst du die Auslieferung der neuen Kanäle fest:
+**… Kanäle importieren**.
+
+Aktualisiert der Import vorhandene Live-Kanäle, fragt der Dialog zuerst, was sie
+außer der Quelle übernehmen. Alle drei Schalter sind aus, die Kanäle behalten
+also, was sie haben:
+
+- **Ihnen die unten gewählten Server geben**
+- **Ihnen das Catch-up geben, das für ihre Gruppe gewählt ist**: auch wenn es
+  **Aus** ist
+- **Ihre EPG-IDs durch die der Playlist ersetzen**: auch IDs, die du selbst
+  gewählt hast
+
+Dann legst du die Auslieferung der neuen Kanäle fest:
 
 | Feld | Wirkung |
 |---|---|
+| **Stream-Server** | Die Server, die die neuen Kanäle führen. Mindestens einer, wenn der Import Live-Kanäle anlegt. |
 | **Direktmodus für VOD beibehalten** | Das Panel überträgt externe Dateien in beiden Modi und zählt die Verbindungen. Der Player erhält einen Wiedergabelink, der die Anbieteradresse verbirgt. |
-| **Catch-up (TV-Archiv)** | **Aus**, 1–30 Tage oder **Wie in der Playlist** (wenn die Playlist Catch-up angibt). Jede Aufnahme belegt dauerhaft eine Provider-Verbindung. Bestehende Kanäle, die der Import aktualisiert, bekommen das gewählte Catch-up ebenfalls. Jeder Kanal startet mit seinem ersten Zuschauer, ein Kanal mit Catch-up läuft ständig (Kapitel [Live-Streams](./live-streams.md), Abschnitt 2). |
+| **Catch-up (TV-Archiv)** | **Aus**, 1–30 Tage oder **Wie in der Playlist** (wenn die Playlist Catch-up angibt). Jede Aufnahme belegt dauerhaft eine Provider-Verbindung. Jeder Kanal startet mit seinem ersten Zuschauer, ein Kanal mit Catch-up läuft ständig (Kapitel [Live-Streams](./live-streams.md), Abschnitt 2). |
 | **Serienbibliothek** | Wenn Gruppen als Serien importiert werden. Gibt es noch keine, legt der Import eine an. |
 | **Inhaltssprache neuer Film- und Serienkategorien** | Nur wenn Filme oder Serien importiert werden. Die Sprache, in der Poster und Beschreibungen von TMDB kommen. **Automatisch (aus dem Namen)**: das Sprachkürzel jeder Gruppe (`DE Movies` → Deutsch, `TR Filmler` → Türkçe), sonst **Einstellungen › Standard-Inhaltssprache**. Bestehende Kategorien behalten ihre. |
 

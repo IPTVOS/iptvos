@@ -4,14 +4,15 @@ import { useI18n } from '../../lib/i18n';
 import type { ImportAction, ImportEntry } from '../../lib/types';
 import { Badge, Button, DataTable, SearchInput, Segmented, Select, cn, type Column } from '../../components/ui';
 import { EntryModal, type CategoryOption } from './EntryModal';
-import { actionOf, edited, useDebounced, type Edit, type Group, type Plan } from './plan';
+import { actionOf, canBackUp, edited, useDebounced, type Edit, type Group, type Plan } from './plan';
 
 type Filter = 'all' | 'new' | 'dups' | 'changed';
 
 /** Channels of a group: search, filters, per-channel action and edit, bulk action for duplicates. Paged, so large groups stay fast. */
-export function EntryTable({ group, plan, onPlan, groupCategory, categories }: {
+export function EntryTable({ group, plan, live, onPlan, groupCategory, categories }: {
   group: Group;
   plan: Plan;
+  live: boolean; // the group becomes live channels
   onPlan: (patch: Partial<Plan>) => void;
   groupCategory: string;
   categories: CategoryOption[];
@@ -68,7 +69,7 @@ export function EntryTable({ group, plan, onPlan, groupCategory, categories }: {
     onPlan({ edits });
   };
 
-  const actionLabel: Record<ImportAction, string> = { add: t('admin.import_act_add'), skip: t('admin.import_act_skip'), update: t('admin.import_act_update') };
+  const actionLabel: Record<ImportAction, string> = { add: t('admin.import_act_add'), skip: t('admin.import_act_skip'), update: t('admin.import_act_update'), backup: t('admin.import_act_backup') };
   const catLabel = (v: string | undefined) => categories.find((c) => c.value === v)?.label;
   const columns: Column<ImportEntry>[] = [
     {
@@ -83,6 +84,7 @@ export function EntryTable({ group, plan, onPlan, groupCategory, categories }: {
           <Select value={a} onChange={(ev) => setAction(e, ev.target.value as ImportAction)} className="w-40!" aria-label={t('admin.import_duplicates')}>
             <option value="skip">{actionLabel.skip}</option>
             <option value="update">{actionLabel.update}</option>
+            {canBackUp(e, live) && <option value="backup">{actionLabel.backup}</option>}
             <option value="add">{actionLabel.add}</option>
           </Select>
         );
@@ -125,7 +127,7 @@ export function EntryTable({ group, plan, onPlan, groupCategory, categories }: {
       key: 'category', header: t('admin.col_category'), hideBelow: 'lg',
       cell: (e) => {
         const c = catLabel(plan.edits[e.i]?.category);
-        return c ? <Badge tone="info">{c}</Badge> : <span className="text-xs text-muted">{actionOf(e, plan) === 'update' ? e.match?.category : ''}</span>;
+        return c ? <Badge tone="info">{c}</Badge> : <span className="text-xs text-muted">{['update', 'backup'].includes(actionOf(e, plan)) ? e.match?.category : ''}</span>;
       },
     },
     {
@@ -161,6 +163,7 @@ export function EntryTable({ group, plan, onPlan, groupCategory, categories }: {
               <option value="">{t('admin.import_dup_default')}</option>
               <option value="skip">{t('admin.import_dup_skip_all')}</option>
               <option value="update">{t('admin.import_dup_update_all')}</option>
+              {live && <option value="backup">{t('admin.import_dup_backup_all')}</option>}
               <option value="add">{t('admin.import_dup_add_all')}</option>
             </Select>
           </label>
@@ -171,7 +174,7 @@ export function EntryTable({ group, plan, onPlan, groupCategory, categories }: {
           empty={t('admin.no_results')} />
       </div>
       {editing && (
-        <EntryModal entry={editing} edit={plan.edits[editing.i]} action={actionOf(editing, plan)} groupCategory={groupCategory} categories={categories}
+        <EntryModal entry={editing} edit={plan.edits[editing.i]} action={actionOf(editing, plan)} live={live} groupCategory={groupCategory} categories={categories}
           onClose={() => setEditing(null)} onSave={(ed) => { setEdit(editing.i, ed); setEditing(null); }} />
       )}
     </div>

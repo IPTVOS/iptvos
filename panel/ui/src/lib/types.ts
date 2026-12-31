@@ -337,7 +337,7 @@ export interface ImportGroup {
 }
 
 /** What happens with a playlist entry: create, leave out or refresh the existing channel. */
-export type ImportAction = 'add' | 'skip' | 'update';
+export type ImportAction = 'add' | 'skip' | 'update' | 'backup'; // backup: the source goes to the matching live channel
 
 /** One channel of a group in the import review; `i` (position in the group) and `url` identify it. */
 export interface ImportEntry {
@@ -362,6 +362,7 @@ export interface ImportResult {
   created: number;
   skipped: number;
   updated: number;
+  backups?: number; // backup sources added to existing channels
   rejected: number;
   categories_created: number;
   bouquets: string[];
