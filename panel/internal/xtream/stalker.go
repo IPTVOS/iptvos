@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -867,6 +868,27 @@ func catStrings(ids []int) []string {
 	return out
 }
 
+// adultCategories are the ids of the categories a box asks the PIN for: those
+// marked as adult, and an adult library's own ones.
+func adultCategories(cats []store.Category, views []libraryView) map[string]bool {
+	adult := map[string]bool{}
+	for _, c := range cats {
+		if c.IsAdult {
+			adult[strconv.Itoa(c.ID)] = true
+		}
+	}
+	for _, v := range views {
+		if !v.lib.Adult {
+			continue
+		}
+		adult[strconv.Itoa(libCatID(v.lib.ID, 0))] = true
+		for _, c := range v.auto {
+			adult[strconv.Itoa(c.ID)] = true
+		}
+	}
+	return adult
+}
+
 // stalkerMovies lists the line's movies and their categories.
 func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie, []category, map[string]bool, error) {
 	ctx := r.Context()
@@ -876,12 +898,6 @@ func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie,
 	}
 	cats, _ := h.st.CachedCategories(ctx)
 	ord, _ := h.st.OrderingFor(ctx, u.ID)
-	adult := map[string]bool{}
-	for _, c := range cats {
-		if c.IsAdult {
-			adult[strconv.Itoa(c.ID)] = true
-		}
-	}
 	placed := place(streams, cats, ord)
 	var out []stalkerMovie
 	for _, p := range placed {
@@ -891,6 +907,7 @@ func (h *Handler) stalkerMovies(r *http.Request, u *store.User) ([]stalkerMovie,
 	}
 	categories := categoriesOf(placed, cats)
 	views := h.libraries(ctx, u, "movie")
+	adult := adultCategories(cats, views)
 	for _, v := range views {
 		items := v.items()
 		for i := range items {
@@ -958,8 +975,9 @@ func stalkerSeasonOf(id int64) (int64, int, bool) {
 
 func isStalkerSeriesID(id int64) bool { return id >= stalkerSeriesOffset && id < stalkerSeasonBase }
 
-// stalkerSeries lists the line's series (as video club items) and their categories.
-func (h *Handler) stalkerSeries(r *http.Request, u *store.User) ([]stalkerMovie, []category) {
+// stalkerSeries lists the line's series (as video club items) and their
+// categories; adult: which categories are adult ones.
+func (h *Handler) stalkerSeries(r *http.Request, u *store.User) (list []stalkerMovie, categories []category, adult map[string]bool) {
 	views := h.libraries(r.Context(), u, "series")
 	var out []stalkerMovie
 	for _, v := range views {
@@ -971,7 +989,8 @@ func (h *Handler) stalkerSeries(r *http.Request, u *store.User) ([]stalkerMovie,
 				runtime: it.Runtime, added: it.ContentAt, adult: v.adult(it), catID: strconv.Itoa(v.itemCat(it)), catIDs: catStrings(v.itemCats(it)), series: it})
 		}
 	}
-	return out, libraryCategories(views, nil)
+	cats, _ := h.st.CachedCategories(r.Context())
+	return out, libraryCategories(views, nil), adultCategories(cats, views)
 }
 
 // stalkerSeasonNumbers fills in the seasons ("series") of the series on a page.
@@ -1113,7 +1132,8 @@ func (h *Handler) stalkerVOD(w http.ResponseWriter, r *http.Request, s *stalkerS
 			return
 		}
 	}
-	series, seriesCats := h.stalkerSeries(r, s.u)
+	series, seriesCats, seriesAdult := h.stalkerSeries(r, s.u)
+	maps.Copy(adult, seriesAdult)
 	movies = append(movies, series...)
 	cats = append(cats, seriesCats...)
 	switch action {

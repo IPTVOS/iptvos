@@ -954,3 +954,47 @@ func TestPortalTitleInEveryCategory(t *testing.T) {
 		t.Errorf("all series: %d", all.Total)
 	}
 }
+
+// A box asks for the PIN before it opens a category with "censored": adult
+// categories of series have it, too, and those of an adult library.
+func TestPortalAdultCategoriesAskForThePIN(t *testing.T) {
+	p := newPlayerPanel(t)
+	ctx := context.Background()
+	box := p.line("mag", "")
+	show := func(key, title, url string) store.RemoteTitle {
+		return store.RemoteTitle{Key: key, Title: title, Episodes: []store.RemoteEpisode{{Season: 1, Episode: 1, URL: "https://files.example.com/" + url}}}
+	}
+	_, ids := p.library("series", false, []store.RemoteTitle{show("late", "Late Show", "1.mkv"), show("day", "Day Show", "2.mkv")}, box)
+	cat := map[string]int64{}
+	for name, adult := range map[string]bool{"late": true, "day": false} {
+		cat[name] = p.insert(`INSERT INTO categories (name, category_type, is_adult) VALUES ($1, 'series', $2)`, name+" "+p.tag, adult)
+		t.Cleanup(func() { _, _ = p.pool.Exec(context.Background(), `DELETE FROM categories WHERE id = $1`, cat[name]) })
+		if _, err := p.pool.Exec(ctx, `INSERT INTO vod_item_categories (item_id, category_id) VALUES ($1, $2)`, ids[name], cat[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lib, _ := p.library("movie", true, []store.RemoteTitle{{Key: "a", Title: "Late Film", URL: "https://files.example.com/3.mkv"}}, box)
+	p.h.vod.Invalidate()
+	want := map[string]int{strconv.FormatInt(cat["late"], 10): 1, strconv.FormatInt(cat["day"], 10): 0, strconv.Itoa(libCatID(lib, 0)): 1}
+	call := p.portal(box)
+	seen := map[string]bool{}
+	for _, typ := range []string{"vod", "series"} {
+		var cats []struct {
+			ID       string `json:"id"`
+			Title    string `json:"title"`
+			Censored int    `json:"censored"`
+		}
+		call("type="+typ+"&action=get_categories", &cats)
+		for _, c := range cats {
+			if n, ok := want[c.ID]; ok {
+				seen[typ+c.ID] = true
+				if c.Censored != n {
+					t.Errorf("type=%s %q: censored %d, want %d", typ, c.Title, c.Censored, n)
+				}
+			}
+		}
+	}
+	if len(seen) != 5 { // the movies' list has the series' categories, too
+		t.Errorf("categories seen: %v", seen)
+	}
+}
