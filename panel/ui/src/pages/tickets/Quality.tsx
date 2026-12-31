@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import { AlarmClock, ShieldCheck, Siren, Star, Timer } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 import { useQuality, type Quality } from '../../lib/tickets';
-import { fmtRelative, fmtShare } from '../../lib/format';
+import { fmtRelative, fmtShare, fixed } from '../../lib/format';
 import { Card, CardBody, CardHeader, DataTable, Skeleton, StatCard, type Column, EmptyState } from '../../components/ui';
 import { Stars } from './Rating';
 
@@ -18,7 +18,7 @@ export function QualitySection({ days }: { days: number }) {
     { key: 'name', header: t('admin.tk_handler'), sortValue: (h) => h.name, cell: (h) => <span className="text-text">{h.name || t('admin.tk_the_operator')}</span> },
     { key: 'sla', header: t('admin.tk_q_first_met'), align: 'right', sortValue: (h) => (h.first_total ? h.first_met / h.first_total : -1), cell: (h) => <span className="tabular">{fmtShare(h.first_met, h.first_total)}</span> },
     { key: 'csat', header: t('admin.tk_q_csat'), align: 'right', sortValue: (h) => h.rating_avg ?? -1,
-      cell: (h) => <span className="tabular">{h.rating_avg === null ? '—' : `${h.rating_avg.toFixed(1)} / 5`} <span className="text-muted">({h.ratings})</span></span> },
+      cell: (h) => <span className="tabular">{h.rating_avg === null ? '—' : `${fixed(h.rating_avg, 1)} / 5`} <span className="text-muted">({h.ratings})</span></span> },
   ];
   return (
     <div className="space-y-4">
@@ -27,7 +27,7 @@ export function QualitySection({ days }: { days: number }) {
         <StatCard icon={<ShieldCheck />} label={t('admin.tk_q_first_met')} value={fmtShare(q.first_met, q.first_total)} sub={t('admin.tk_q_of', { a: q.first_met, b: q.first_total })} />
         <StatCard icon={<Timer />} label={t('admin.tk_q_res_met')} value={fmtShare(q.res_met, q.res_total)} sub={t('admin.tk_q_of', { a: q.res_met, b: q.res_total })} />
         <StatCard icon={<AlarmClock />} label={t('admin.tk_q_overdue')} value={q.overdue_now} sub={<Link className="underline" to="/tickets?overdue=1">{t('admin.tk_q_overdue_show')}</Link>} />
-        <StatCard icon={<Star />} label={t('admin.tk_q_csat')} value={q.rating_avg === null ? '—' : `${q.rating_avg.toFixed(1)} / 5`} sub={t('admin.tk_q_ratings_n', { n: q.ratings })} />
+        <StatCard icon={<Star />} label={t('admin.tk_q_csat')} value={q.rating_avg === null ? '—' : `${fixed(q.rating_avg, 1)} / 5`} sub={t('admin.tk_q_ratings_n', { n: q.ratings })} />
         <StatCard icon={<Siren />} label={t('admin.tk_q_incidents')} value={q.incidents} sub={t('admin.tk_q_incidents_sub')} />
       </div>
       <div className="grid gap-4 lg:grid-cols-3">

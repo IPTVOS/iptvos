@@ -8,7 +8,7 @@ import {
 import { api, ApiError } from '../lib/api';
 import { fmtShare, dateTime, formatLocale } from '../lib/format';
 import { useI18n } from '../lib/i18n';
-import { Alert, Badge, Button, Card, CardBody, CardHeader, Field, Input, Modal, Segmented, Select, StatCard, Switch, Textarea, cn, useConfirm, useToast } from '../components/ui';
+import { Alert, Badge, Button, Card, CardBody, CardHeader, Field, Input, Modal, Segmented, Select, StatCard, Switch, Textarea, cn, useConfirm, useLeaveGuard, useToast } from '../components/ui';
 import { SendingCard, nlTone, useNewsletters, waits, type ListState, type Newsletter } from './NewsletterPage';
 
 // A newsletter on its own page: for a new one the gallery – our starters and
@@ -68,6 +68,7 @@ function Editor({ n, state }: { n: Newsletter | null; state: ListState }) {
   const [saveTpl, setSaveTpl] = useState(false);
   const count = useQuery({ queryKey: ['nl-audience', f.lang, f.audience], queryFn: () => api<{ count: number; skipped?: number }>('GET', `/api/admin/newsletters/audience?lang=${f.lang}&audience=${f.audience}`) });
   const audience = count.data?.count ?? 0;
+  const leave = useLeaveGuard(!saved);
   const ready = !!f.subject.trim() && !!f.body.trim();
   // a copy of an earlier newsletter (?from=<id>)
   const from = Number(sp.get('from')) || 0;
@@ -86,7 +87,7 @@ function Editor({ n, state }: { n: Newsletter | null; state: ListState }) {
   };
   // A new one gets its own address when the action is through, not before: that opens another editor, and
   // an error of the action would be shown in the one that is gone.
-  const settle = (nid: number) => { if (!n) nav(`/newsletter/${nid}`, { replace: true }); };
+  const settle = (nid: number) => { if (!n) leave(() => nav(`/newsletter/${nid}`, { replace: true })); };
   const test = () => run(async () => {
     const nid = await save();
     const r = await api<{ ok: boolean; error?: string; to?: string }>('POST', `/api/admin/newsletters/${nid}/test`);
@@ -105,11 +106,11 @@ function Editor({ n, state }: { n: Newsletter | null; state: ListState }) {
     const nid = await save();
     await api('POST', `/api/admin/newsletters/${nid}/schedule`, { at: new Date(at).toISOString() });
     qc.invalidateQueries({ queryKey: ['newsletters'] }); qc.invalidateQueries({ queryKey: ['newsletter', nid] });
-    toast(t('admin.nl_scheduled', { when: dateTime(at) })); nav('/newsletter');
+    toast(t('admin.nl_scheduled', { when: dateTime(at) })); leave(() => nav('/newsletter'));
   });
   const del = () => run(async () => {
     if (!(await confirm({ title: t('admin.nl_delete'), description: f.subject, confirmLabel: t('admin.nl_delete'), cancelLabel: t('admin.cancel'), danger: true }))) return;
-    await api('DELETE', `/api/admin/newsletters/${id}`); qc.invalidateQueries({ queryKey: ['newsletters'] }); nav('/newsletter');
+    await api('DELETE', `/api/admin/newsletters/${id}`); qc.invalidateQueries({ queryKey: ['newsletters'] }); leave(() => nav('/newsletter'));
   });
   const placeholders = ['name', 'email', 'panel_name', 'shop_url', 'account_url'].map((k) => ({ key: k, label: t(`admin.nlph_${k}`) }));
   const pick = (v: Partial<Form>) => { change(v); setGallery(false); setTab('write'); };

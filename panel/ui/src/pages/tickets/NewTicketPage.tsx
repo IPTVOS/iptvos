@@ -5,7 +5,7 @@ import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
 import { apiForm, useTicketMeta, useTicketMutation, type Priority, type Ticket } from '../../lib/tickets';
 import { searchTicketChannels, type TicketChannel } from '../../lib/queries';
-import { Alert, Button, Card, CardBody, ComboBox, Field, FormBar, Input, PageHeader, Select, Skeleton, Textarea, useToast } from '../../components/ui';
+import { Alert, Button, Card, CardBody, ComboBox, Field, FormBar, Input, PageHeader, Select, Skeleton, Textarea, useLeaveGuard, useToast } from '../../components/ui';
 import { FilePicker } from './parts';
 
 /** A new ticket to the tier above (the team: to a super reseller), on its own page. */
@@ -22,6 +22,7 @@ export function NewTicketPage() {
   const [body, setBody] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [channel, setChannel] = useState<TicketChannel | null>(null);
+  const leave = useLeaveGuard(!!subject.trim() || !!body.trim() || files.length > 0);
   const create = useTicketMutation((x: Record<string, unknown>) => apiForm<Ticket>('POST', '/api/admin/tickets', x, files));
   if (!meta) return <Skeleton className="h-96" />;
   const cats = meta.categories.filter((c) => c.audience !== 'customer');
@@ -31,7 +32,7 @@ export function NewTicketPage() {
   const needsChannel = !!cats.find((c) => c.id === category)?.needs_channel;
   const ready = subject.trim() && body.trim() && (!isStaff || target) && (!needsChannel || channel);
   const submit = () => create.mutate({ subject, body, priority, category_id: category, stream_id: channel?.id ?? null, ...(isStaff ? { account_id: target } : {}) }, {
-    onSuccess: (tk) => { toast(t('admin.tk_created_ok')); navigate(`/tickets/${tk.id}`, { replace: true }); },
+    onSuccess: (tk) => { toast(t('admin.tk_created_ok')); leave(() => navigate(`/tickets/${tk.id}`, { replace: true })); },
     onError: (e) => toast((e as Error).message, 'error'),
   });
   return (

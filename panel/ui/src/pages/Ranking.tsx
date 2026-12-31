@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { fixed } from '../lib/format';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Trophy } from 'lucide-react';
@@ -15,7 +16,7 @@ interface RankRow {
 interface Ranking { kind: Kind; days: number; since: string; rows: RankRow[] }
 
 const isChannel = (k: Kind) => k === 'live' || k === 'playout';
-const hours = (m: number, lang: string) => (m >= 600 ? Math.round(m / 60).toLocaleString(lang) : (m / 60).toFixed(1));
+const hours = (m: number, lang: string) => (m >= 600 ? Math.round(m / 60).toLocaleString(lang) : fixed(m / 60, 1));
 
 /** Daily values as a small bar chart (oldest left); the title shows each day. */
 function Spark({ values, since, unit }: { values: number[]; since: string; unit: (v: number) => string }) {

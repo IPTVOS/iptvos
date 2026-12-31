@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { fixed } from '../lib/format';
 import type Hls from 'hls.js';
 import { Check, Info, Languages, Loader2, Maximize, Minimize, PictureInPicture2, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { toggleFullscreen } from '../lib/fullscreen';
@@ -309,9 +310,9 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
         {src && stats && (
           <dl className="absolute bottom-14 left-3 grid grid-cols-[auto_auto] gap-x-3 rounded-md bg-black/75 px-3 py-2 font-mono text-[11px] text-white/90">
             <dt className="text-white/50">{t('ui.resolution')}</dt><dd>{info.res || '–'}</dd>
-            {src.live && <><dt className="text-white/50">{t('ui.bitrate')}</dt><dd>{info.kbps ? `${(info.kbps / 1000).toFixed(1)} Mbit/s` : '–'}</dd>
-            <dt className="text-white/50">{t('ui.connection_speed')}</dt><dd>{info.speed ? `${(info.speed / 1000).toFixed(0)} Mbit/s` : '–'}</dd></>}
-            <dt className="text-white/50">{t('ui.buffer')}</dt><dd>{info.buffer.toFixed(1)} s</dd>
+            {src.live && <><dt className="text-white/50">{t('ui.bitrate')}</dt><dd>{info.kbps ? `${fixed(info.kbps / 1000, 1)} Mbit/s` : '–'}</dd>
+            <dt className="text-white/50">{t('ui.connection_speed')}</dt><dd>{info.speed ? `${fixed(info.speed / 1000, 0)} Mbit/s` : '–'}</dd></>}
+            <dt className="text-white/50">{t('ui.buffer')}</dt><dd>{fixed(info.buffer, 1)} s</dd>
             <dt className="text-white/50">{t('ui.dropped')}</dt><dd>{info.dropped}</dd>
             {!src.live && video.current && <><dt className="text-white/50">{t('ui.position')}</dt><dd>{fmtTime(now())} / {fmtTime(total())}</dd></>}
           </dl>

@@ -13,7 +13,7 @@ import { LineFingerprint } from './Fingerprint';
 import { BulkActions } from './BulkActions';
 import { useAuth } from '../lib/auth';
 import { useBackToList } from '../lib/backToList';
-import { contains, useSelection } from '../lib/listState';
+import { contains, useListParams, useSelection } from '../lib/listState';
 import {
   useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, useLine, useLineQuote, usePackages, useSaveUser, useUsers, type UserInput, useLineIPs, useLineDevices, useSetLineDevices, useRotatePortalToken
 } from '../lib/queries';
@@ -30,6 +30,8 @@ import { bouquetHint } from '../lib/bouquets';
 
 type Filter = 'all' | 'due' | 'active' | 'expired' | 'disabled';
 type KindFilter = 'all' | 'line' | 'mag';
+const FILTERS = ['all', 'due', 'active', 'expired', 'disabled'] as const;
+const LIST_KEYS = ['type', 'owner'] as const;
 
 function lineState(u: User): { key: Filter; tone: Tone; label: string } {
   if (u.status === 'banned') return { key: 'disabled', tone: 'danger', label: 'admin.status_banned' };
@@ -79,10 +81,10 @@ export function LinesPage() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
-  const [q, setQ] = useState('');
-  const [filter, setFilter] = useState<Filter>(params.get('filter') === 'due' ? 'due' : 'all');
-  const [kind, setKind] = useState<KindFilter>('all');
-  const [owner, setOwner] = useState('all');
+  const list = useListParams<Filter>(FILTERS, { keys: LIST_KEYS }); // in the URL: Back from a line's page finds the list as it was
+  const { f: filter, setF: setFilter, q, setQ } = list;
+  const kind: KindFilter = list.filters.type === 'mag' || list.filters.type === 'line' ? list.filters.type : 'all';
+  const owner = list.filters.owner ?? 'all';
   const [accessId, setAccessId] = useState<number | null>(null);
   const [connsOf, setConnsOf] = useState<User | null>(null); // the line's connections right now
   const [extending, setExtending] = useState<User | null>(null);
@@ -103,7 +105,7 @@ export function LinesPage() {
   useEffect(() => {
     if (editId) nav(`/lines/${editId}/edit`, { replace: true });
     else if (creating) nav(`/lines/new${params.get('kind') === 'mag' ? '?kind=mag' : ''}`, { replace: true });
-    else if (accessParam) { setAccessId(accessParam); setParams({}, { replace: true }); }
+    else if (accessParam) { setAccessId(accessParam); setParams((p) => { p.delete('access'); return p; }, { replace: true }); }
   }, [editId, creating, accessParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -116,8 +118,7 @@ export function LinesPage() {
   const dueParam = params.get('filter') === 'due'; // the notification's link, also while this page is open
   useEffect(() => {
     if (!dueParam) return;
-    setFilter('due');
-    setParams((p) => { p.delete('filter'); return p; }, { replace: true });
+    setParams((p) => { p.delete('filter'); p.set('f', 'due'); return p; }, { replace: true });
   }, [dueParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
@@ -261,14 +262,14 @@ export function LinesPage() {
             { value: 'expired', label: t('admin.status_expired'), count: counts.expired },
             { value: 'disabled', label: t('admin.filter_disabled'), count: counts.disabled },
           ]} />
-          <Segmented<KindFilter> value={kind} onChange={setKind} size="sm" options={[
+          <Segmented<KindFilter> value={kind} onChange={(k) => list.set('type', k)} size="sm" options={[
             { value: 'all', label: t('admin.kind_all') },
             { value: 'line', label: t('admin.kind_line'), count: counts.line },
             { value: 'mag', label: 'MAG', count: counts.mag },
           ]} />
           {isStaff && resellerOptions.length > 0 && (
             <div className="w-full sm:w-56">
-       <Select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label={t('admin.col_owner')}>
+              <Select value={owner} onChange={(e) => list.set('owner', e.target.value)} aria-label={t('admin.col_owner')}>
                 <option value="all">{t('admin.all_owners')}</option>
                 <option value="none">{t('admin.owner_operator')}</option>
                 {resellerOptions.map((a) => <option key={a.id} value={a.id}>{a.username} · {t(`admin.role_${a.role}`)}</option>)}
@@ -896,7 +897,7 @@ export function LineEditPage() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const nav = useNavigate();
-  const backToList = useBackToList('/lines');
+  const backToList = useBackToList('/lines', !!id);
   const q = useLine(id);
   const line = id ? q.data : undefined;
   const [access, setAccess] = useState(false);

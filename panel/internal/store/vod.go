@@ -799,7 +799,7 @@ func (s *Store) ItemMetadataFailed(ctx context.Context, id int64, msg string) er
 // ItemMetadataRetry keeps the item pending after a temporary TMDB error; the
 // text is shown, and PendingMetadata leaves it alone for a while (updated_at).
 func (s *Store) ItemMetadataRetry(ctx context.Context, id int64, msg string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE vod_items SET metadata_error = $2, updated_at = now() WHERE id = $1`, id, msg)
+	_, err := s.pool.Exec(ctx, `UPDATE vod_items SET metadata_at = NULL, metadata_error = $2, updated_at = now() WHERE id = $1`, id, msg)
 	return err
 }
 

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from './Button';
@@ -29,6 +29,17 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   const confirm = useCallback((o: ConfirmOptions) => new Promise<boolean>((resolve) => { setTypedValue(''); setState({ ...o, resolve }); }), []);
   const norm = (v: string) => v.trim().toLowerCase();
   const typedOK = !state?.typed || [state.typed.text, ...(state.typed.accept ?? [])].some((x) => norm(x) !== '' && norm(typedValue) === norm(x));
+  const titleId = useId();
+  const descId = useId();
+  // Tab stays in the dialog: the page behind it is covered.
+  const keepFocus = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab') return;
+    const all = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), a[href]')];
+    const edge = e.shiftKey ? all[0] : all[all.length - 1];
+    if (document.activeElement !== edge) return;
+    e.preventDefault();
+    (e.shiftKey ? all[all.length - 1] : all[0])?.focus();
+  };
   const close = (v: boolean) => { state?.resolve(v); setState(null); };
 
   useEffect(() => {
@@ -37,7 +48,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     // Danger: Enter must not delete by accident – start on Cancel.
     (state.typed ? typedInput : state.danger ? cancelBtn : confirmBtn).current?.focus();
     // Capture phase: a Modal below listens for Escape on document too; only this dialog closes.
-    const onKey = (e: KeyboardEvent) => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.stopImmediatePropagation();
       e.stopPropagation();
@@ -54,7 +65,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       {state && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="animate-fade absolute inset-0 bg-[var(--overlay)]" onClick={() => close(false)} />
-          <div role="alertdialog" aria-modal="true" className="animate-pop relative w-full max-w-md rounded-lg border border-border bg-surface p-5 shadow-pop">
+          <div role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={state.description ? descId : undefined} onKeyDown={keepFocus} className="animate-pop relative w-full max-w-md rounded-lg border border-border bg-surface p-5 shadow-pop">
             <div className="flex gap-3">
               {state.danger && (
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-danger-soft text-danger">
@@ -62,8 +73,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                 </div>
               )}
               <div className="min-w-0">
-                <h2 className="text-base font-semibold text-text">{state.title}</h2>
-                {state.description && <p className="mt-1 text-sm text-text-2">{state.description}</p>}
+                <h2 id={titleId} className="text-base font-semibold text-text">{state.title}</h2>
+                {state.description && <p id={descId} className="mt-1 text-sm text-text-2">{state.description}</p>}
               </div>
             </div>
             {state.typed && (

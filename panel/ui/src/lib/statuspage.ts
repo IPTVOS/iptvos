@@ -1,3 +1,4 @@
+import { fixed } from './format.ts';
 // The status page (#187): types of /api/status, /api/maintenance and the
 // admin API (/api/admin/status-page, /api/admin/maintenance), and pure
 // helpers (tested in scripts/statuspage.test.mjs).
@@ -43,7 +44,7 @@ export function countdown(to: number, now: number) {
 export function uptimeText(pct: number): string {
   if (pct >= 100) return '100 %';
   const v = Math.floor(pct * 100) / 100;
-  return `${v.toFixed(2)} %`;
+  return `${fixed(v, 2)} %`;
 }
 
 /** The value of a datetime-local input for an ISO time, in the browser's zone. */

@@ -9,7 +9,7 @@ import { useBillingSetup, useBouquets, useDeletePackage, usePackages, useSavePac
 import { centsInput, fmtMoney, priceOf } from '../lib/money';
 import type { Package } from '../lib/types';
 import {
-  Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, EmptyState, Field, FormBar, Input, CreditInput, NumberInput, PageHeader, Segmented, Skeleton, Switch, useDeleteAction,
+  Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, EmptyState, Field, FormBar, Input, CreditInput, NumberInput, PageHeader, Segmented, Skeleton, Switch, useDeleteAction, useLeaveGuard,
 } from '../components/ui';
 import { bouquetHint } from '../lib/bouquets';
 
@@ -17,7 +17,7 @@ import { bouquetHint } from '../lib/bouquets';
 export function PackageEditPage() {
   const { t } = useI18n();
   const { id } = useParams();
-  const backToList = useBackToList('/packages');
+  const backToList = useBackToList('/packages', !!id);
   const packages = usePackages();
   const currency = useBillingSetup().data?.currency ?? 'EUR';
   const pkg = id ? packages.data?.find((p) => String(p.id) === id) : undefined;
@@ -71,6 +71,10 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
   const [firstOnly, setFirstOnly] = useState(pkg?.first_only ?? false);
   const [renewOnly, setRenewOnly] = useState(pkg?.renew_only ?? false);
   const [error, setError] = useState('');
+  const form = JSON.stringify([kind, enabled, name, days, unit, hours, conn, credits, bouquetIds, inShop, price, prices, minPrices, shopCat, featured, features, extraPrice, extraMax, translations, badge, tagline, compare, firstOnly, renewOnly]);
+  const [initial] = useState(form);
+  const dirty = form !== initial;
+  const leave = useLeaveGuard(dirty);
 
   const trial = kind === 'trial';
   const trialHours = trial && unit === 'hours';
@@ -111,7 +115,7 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
           badge: badge.trim(), tagline: tagline.trim(), compare_cents: compareCents, first_only: inShop && firstOnly, renew_only: inShop && renewOnly,
         };
       await save.mutateAsync({ id: pkg?.id, body: { ...base, ...shop } });
-      onClose();
+      leave(onClose);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -119,7 +123,7 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
 
   const remove = () => pkg && deleteWith({
     title: t('admin.delete_package_title', { name: pkg.name }), description: pkg.line_count ? t('admin.delete_package_desc', { n: pkg.line_count }) : undefined,
-    action: async () => { await del.mutateAsync(pkg.id); nav('/packages', { replace: true }); },
+    action: async () => { await del.mutateAsync(pkg.id); leave(() => nav('/packages', { replace: true })); },
   });
 
   const presetButton = (active: boolean, label: string, onClick: () => void, key: string | number) => (
@@ -238,7 +242,7 @@ function PackageForm({ pkg, currency, onClose }: { pkg?: Package; currency: stri
           </Card>
         </div>
       </div>
-      <FormBar onCancel={onClose} saveLabel={edit ? t('admin.save') : t('admin.create')} saving={save.isPending} info={<span className="truncate">{summary}</span>} />
+      <FormBar dirty={dirty} onCancel={onClose} saveLabel={edit ? t('admin.save') : t('admin.create')} saving={save.isPending} info={<span className="truncate">{summary}</span>} />
     </form>
   );
 }

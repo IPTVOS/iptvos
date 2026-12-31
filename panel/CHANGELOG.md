@@ -15,6 +15,9 @@
 - **MAG-compatible boxes:** favourite films and series are kept, and long film lists open faster.
 - **Web player:** the list of past programmes goes back as far as the channel's catch-up.
 - **Webhooks:** lines bought or renewed in the shop send `line.created` and `line.extended`, with the order's reference in `order`. Trial lines send the same data as other lines.
+- **Lists stay as you left them:** the filters of **Lines** and **Tickets** are kept in the address, and after saving a line, channel, VOD stream or package you are back in the same filtered list.
+- **Unsaved changes:** packages, newsletters, 24/7 channels and new tickets ask before you leave the page, as lines and channels do.
+- **Tickets:** more than 50 tickets can be loaded, and a filter without a match says so and can be reset.
 
 ### Fixed
 - **Changing channels when the provider has no connection left:** the next channel gets the connection of one nobody watches any more; on a line with one connection also that of the channel just left. Before, there was an error for up to a minute.
@@ -39,6 +42,9 @@
 - **Library:** a series whose seasons did not all come from TMDB is filled in later instead of staying incomplete.
 - **Server:** `iptvos uninstall` works when the data folder is a disk of its own or a link, a download that was cut off says so, and `iptvos update --channel` waits long enough for the answer.
 - **Cleanup of old rows:** a failed cleanup is logged and tried again after 30 minutes.
+- **Lists that could not be loaded say so,** with **Try again**, instead of looking empty. A long list no longer jumps back to its first page when a row is added while you read it.
+- **Mass edit of resellers:** the number of selected resellers is the number that is changed, and those that failed stay selected.
+- **Numbers** such as sizes, bitrates and ratings are written as in the language of the page. Confirmations are read out by screen readers with their title and text.
 - **Actions that fail say so** in many more places, such as deleting a ticket category or checking a domain.
 
 ## [2.0.5] - 2027-01-01

@@ -5,7 +5,7 @@ import { ArrowLeft, BellRing, CheckCircle2, CircleCheck, Clock, Globe, Hand, Mes
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
-import { fmtRelative, dateTime } from '../lib/format';
+import { fmtRelative, dateTime, fixed } from '../lib/format';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, DataTable, EmptyState, PageHeader, StatCard, Tabs, Textarea, useToast, type Column } from '../components/ui';
 import { ProblemList, useProblems } from './EngineDashboard';
 import { NotifyHint } from './NotifyHint';
@@ -27,7 +27,7 @@ interface Incident {
 }
 interface List { incidents: Incident[]; stats: { open: number; critical: number; month: number; mttr_seconds: number } }
 
-const duration = (s: number) => s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : s < 86400 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} d`;
+const duration = (s: number) => s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : s < 86400 ? `${fixed(s / 3600, 1)} h` : `${fixed(s / 86400, 1)} d`;
 const since = (from: string, to?: string) => duration(((to ? new Date(to) : new Date()).getTime() - new Date(from).getTime()) / 1000);
 
 function LevelBadge({ i }: { i: Incident }) {

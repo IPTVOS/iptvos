@@ -2,6 +2,7 @@
 // the API's shapes and the pure helpers the pages share (tested in scripts/servers.test.mjs).
 // Imports name their .ts file: node's tests load this module as it is.
 import { PING, level, pct } from './viz.ts';
+import { fixed } from './format.ts';
 import type { AddrDistribution, FrontView, PlayAddress, ProxyTraffic, ProxyView } from './playAddresses.ts';
 
 export interface ServerIP { ip: string; country?: string; private?: boolean }
@@ -138,7 +139,7 @@ export function chartRows(points: LoadPoint[]) {
 /** A network chart's axis label of a rate in Mbit/s: "0", "250k", "12M", "1.2G". */
 export function rateTick(mbps: number): string {
   if (!(mbps > 0)) return '0';
-  if (mbps >= 1000) return `${(mbps / 1000).toFixed(1).replace(/\.0$/, '')}G`;
+  if (mbps >= 1000) return `${fixed(mbps / 1000, 1).replace(/[.,]0$/, '')}G`;
   if (mbps >= 1) return `${Math.round(mbps * 10) / 10}M`;
   return `${Math.round(mbps * 1000)}k`;
 }

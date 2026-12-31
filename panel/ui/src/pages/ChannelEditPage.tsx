@@ -14,7 +14,7 @@ import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { useBackToList } from '../lib/backToList';
 import { copyText } from '../lib/clipboard';
-import { fmtBytes, fmtDate, fmtKbps, fmtRelative } from '../lib/format';
+import { fmtBytes, fmtDate, fmtKbps, fmtRelative, fixed } from '../lib/format';
 import {
   useBouquets, useCategories, useCheckStream, useDeleteStream, useProviders, useSaveStream, useSetStreamBouquets, useSetStreamSources, useStats, useStreamBouquets, useStreamChecks, useStreamLive, useStreams, useStreamSources, usePlayout,
   type StreamInput,
@@ -476,7 +476,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
   // The list this stream belongs to: live streams, VOD streams or created (24/7) channels.
   const listPath = stream?.source_url.startsWith('playout:') ? '/playout' : f.type === 'vod' ? '/vod-streams' : '/channels';
   const listLabel = listPath === '/playout' ? 'admin.nav_playout' : listPath === '/vod-streams' ? 'admin.nav_vod_streams' : 'admin.nav_streams';
-  const backToList = useBackToList(listPath);
+  const backToList = useBackToList(listPath, edit);
   const busy = save.isPending || saveBouquets.isPending || saveSources.isPending || serversSaving;
 
   const remove = async () => {
@@ -832,7 +832,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                     {f.delay && <MinuteDelayFields value={f.delay} onChange={(d) => set('delay', d)} archiveDays={f.archiveDays} disabled={!canWrite} />}
                     <Alert tone="warning">
                       {t('admin.archive_warn_connection')}
-                      {live?.in_kbps ? ' ' + t('admin.archive_disk', { gb: ((live.in_kbps * 86400) / 8 / 1e6).toFixed(0) }) + '.' : ''}
+                      {live?.in_kbps ? ' ' + t('admin.archive_disk', { gb: fixed((live.in_kbps * 86400) / 8 / 1e6, 0) }) + '.' : ''}
                     </Alert>
                   </CardBody>
                 )}

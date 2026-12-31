@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
+import { useBackToList } from '../../lib/backToList';
 import { useAuth } from '../../lib/auth';
 import { fmtDate, fmtRelative } from '../../lib/format';
 import {
@@ -31,6 +32,7 @@ function TicketScreen({ v }: { v: TicketView }) {
   const { t, lang } = useI18n();
   const { isStaff, canWrite } = useAuth();
   const navigate = useNavigate();
+  const backToList = useBackToList('/tickets', true);
   const toast = useToast();
   const tk = v.ticket;
   const handler = v.level === 'handler' && canWrite;
@@ -53,7 +55,7 @@ function TicketScreen({ v }: { v: TicketView }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start gap-3">
-        <Button variant="ghost" size="icon" icon={<ArrowLeft />} aria-label={t('admin.back')} onClick={() => navigate('/tickets')} />
+        <Button variant="ghost" size="icon" icon={<ArrowLeft />} aria-label={t('admin.back')} onClick={backToList} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
             <span className="font-mono">#{tk.id}</span>·<span>{t(`admin.tk_kind_${tk.kind}`)}</span>·<span>{from}</span>

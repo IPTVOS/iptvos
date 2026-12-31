@@ -1,10 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsUpDown, GripVertical } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 import { cn } from './cn';
 import { Skeleton } from './Skeleton';
 import { cursorRow, useRowCursor } from './ListKeys';
 import { EmptyState } from './Misc';
+import { Button } from './Button';
 import { formatLocale } from '../../lib/format';
 
 /** A body row's line: drawn by each cell (separate borders), none under the last row. */
@@ -144,7 +146,13 @@ export function DataTable<T>({ rows, columns: allColumns, rowKey, loading, empty
 }) {
   const { t } = useI18n();
   // A plain text becomes the same empty state every list shows (#180).
-  const emptyNode = typeof empty === 'string' || typeof empty === 'number' ? <EmptyState title={empty} /> : empty;
+  const qc = useQueryClient();
+  // No rows because they could not be read is no empty list.
+  const failed = !rows && !loading ? qc.getQueryCache().getAll().find((q) => q.isActive() && q.state.status === 'error' && q.state.data === undefined) : undefined;
+  const emptyNode = failed
+    ? <EmptyState title={t('ui.list_error')} description={failed.state.error?.message}
+        action={<Button onClick={() => void qc.refetchQueries({ type: 'active', predicate: (q) => q.state.status === 'error' })}>{t('ui.retry')}</Button>} />
+    : typeof empty === 'string' || typeof empty === 'number' ? <EmptyState title={empty} /> : empty;
   const narrow = useNarrow() && cards;
   const columns = useMemo(() => {
     const shown = hiddenKeys && hiddenKeys.size ? allColumns.filter((c) => !hiddenKeys.has(c.key)) : allColumns;
@@ -166,8 +174,6 @@ export function DataTable<T>({ rows, columns: allColumns, rowKey, loading, empty
   // would pin the header to the box instead of the window.
   const scrollBox = useRef<HTMLDivElement>(null);
   const total = rows?.length ?? 0;
-  // Back to the first page whenever the (filtered) row set changes.
-  useEffect(() => setPage(0), [total]);
 
   const sorted = useMemo(() => {
     const last = (list: T[]) => (pinLast && !server ? [...list.filter((r) => !pinLast(r)), ...list.filter(pinLast)] : list);
@@ -185,6 +191,18 @@ export function DataTable<T>({ rows, columns: allColumns, rowKey, loading, empty
   const pages = pageSize > 0 ? Math.max(1, Math.ceil(sorted.length / pageSize)) : 1;
   const current = Math.min(page, pages - 1);
   const visible = !server && pageSize > 0 && sorted.length > pageSize ? sorted.slice(current * pageSize, (current + 1) * pageSize) : sorted;
+  // Another filter starts at the first page again. A list that only got or lost a row (it reloads
+  // while it is open) keeps the page: most of the rows shown are the ones shown before.
+  const shownKeys = useRef<Set<string | number>>(new Set());
+  const shownTotal = useRef(total);
+  useEffect(() => {
+    const keys = visible.map(rowKey);
+    if (shownTotal.current !== total) {
+      shownTotal.current = total;
+      if (current > 0 && keys.filter((k) => shownKeys.current.has(k)).length * 2 < keys.length) setPage(0);
+    }
+    shownKeys.current = new Set(keys);
+  });
   // the keyboard's row cursor (ListKeys): j / k over the shown rows, Enter opens like a click
   const keyBox = useRef<HTMLDivElement>(null);
   const cursor = useRowCursor(keyBox, loading && !rows ? 0 : visible.length, keys && onRowClick ? (i) => { const r = visible[i]; if (r !== undefined) onRowClick(r); } : undefined);

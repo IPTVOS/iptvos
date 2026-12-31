@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Activity, Database, Download, HardDrive, History, MemoryStick, RotateCcw, Search, Server, Upload } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
-import { fmtBytes, fmtRelative } from '../lib/format';
+import { fmtBytes, fmtRelative, fixed } from '../lib/format';
 import type { SettingsValues } from '../lib/types';
 import { SETTINGS_INDEX } from './settingsIndex';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, Skeleton, cn, useToast } from '../components/ui';
@@ -280,7 +280,7 @@ export function SystemStatus({ go }: { go: (section: string) => void }) {
             <Row k={t('admin.sys_cpu', { n: host.cores })} v={pct(host.cpu_pct)} />
             <Row k={t('admin.sys_memory')} v={<>{pct((100 * host.mem_used) / Math.max(1, host.mem_total))} <span className="text-muted">{fmtBytes(host.mem_used)} / {fmtBytes(host.mem_total)}</span></>} />
             <Row k={t('admin.sys_disk')} v={host.disk_total ? <>{pct(host.disk_pct)} <span className="text-muted">{fmtBytes(host.disk_used)} / {fmtBytes(host.disk_total)}</span></> : '–'} />
-            <Row k={t('admin.sys_load')} v={host.load1.toFixed(2)} />
+            <Row k={t('admin.sys_load')} v={fixed(host.load1, 2)} />
             <Row k={t('admin.sys_up_since')} v={since(host.uptime_sec)} />
           </> : <p className="text-[13px] text-muted">{t('admin.sys_no_host')}</p>}
         </CardBody>

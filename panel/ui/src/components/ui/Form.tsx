@@ -2,6 +2,7 @@ import { createContext, forwardRef, useContext, useEffect, useId, useLayoutEffec
 import { ChevronDown } from 'lucide-react';
 import { creditField } from '../../lib/credits';
 import { fmtAmount, parseAmount } from '../../lib/format';
+import { useI18n } from '../../lib/i18n';
 import { cn } from './cn';
 import { Menu } from './Menu';
 import { useInToolbar } from './toolbar';
@@ -257,6 +258,7 @@ export function Segmented<T extends string>({ value, onChange, options, size = '
   size?: 'sm' | 'md';
   fit?: boolean;
 }) {
+  const { t } = useI18n();
   if (useInToolbar()) size = 'md';
   // a phone keeps the old behaviour: the list's filters stand open in its filter sheet (ListFilters), all states in view
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia(NARROW).matches);
@@ -290,7 +292,7 @@ export function Segmented<T extends string>({ value, onChange, options, size = '
     ro.observe(el);
     ro.observe(r);
     return () => ro.disconnect();
-  }, [fit, sig]);
+  }, [fit, sig, t]);
   const btn = (on: boolean) => cn(
     'inline-flex items-center gap-1.5 rounded-[5px] font-medium whitespace-nowrap transition-colors',
     // the frame (1 px border, 2 px padding) adds 6 px: a segmented control is as high as a button of its size
@@ -324,8 +326,8 @@ export function Segmented<T extends string>({ value, onChange, options, size = '
     <div className={cn(frame, 'overflow-hidden')}>
       <div role="radiogroup" className="inline-flex">{radios}</div>
       {hidden.length > 0 && (
-        <Menu align="start" label="More" items={hidden.map((o) => ({ label: <span className="flex items-center gap-2">{body(o)}</span>, onSelect: () => onChange(o.value) }))}
-          trigger={(p) => <button type="button" {...p} aria-haspopup="menu" className={btn(false)}>More<ChevronDown className="size-3.5" /></button>} />
+        <Menu align="start" label={t('ui.more')} items={hidden.map((o) => ({ label: <span className="flex items-center gap-2">{body(o)}</span>, onSelect: () => onChange(o.value) }))}
+          trigger={(p) => <button type="button" {...p} aria-haspopup="menu" className={btn(false)}>{t('ui.more')}<ChevronDown className="size-3.5" /></button>} />
       )}
     </div>
   );
@@ -335,7 +337,7 @@ export function Segmented<T extends string>({ value, onChange, options, size = '
       <div aria-hidden className="pointer-events-none invisible fixed top-0 left-0 h-0 w-0 overflow-hidden">
         <div ref={ruler} className="flex w-max">
           {options.map((o) => <span key={o.value} className={btn(false)}>{body(o)}</span>)}
-          <span className={btn(false)}>More<ChevronDown className="size-3.5" /></span>
+          <span className={btn(false)}>{t('ui.more')}<ChevronDown className="size-3.5" /></span>
         </div>
       </div>
       {group}
