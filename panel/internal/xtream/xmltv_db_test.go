@@ -487,6 +487,7 @@ func TestSlowPlayersHoldNoConnection(t *testing.T) {
 	r.h.guides = newGuideCache("")
 	one := r.channel("one", 0)
 	r.show(one, "One-now", time.Now())
+	r.exec(`UPDATE epg_programmes SET description = (SELECT string_agg(md5(i::text), '') FROM generate_series(1, 20000) i) WHERE source_id = $1`, r.src) // more than any buffer on the way
 	u := r.line("a", one)
 	release := make(chan struct{})
 	var wg sync.WaitGroup
