@@ -122,7 +122,9 @@ func (s *Service) sellDeletePack(w http.ResponseWriter, r *http.Request, me int6
 }
 
 func (s *Service) sellOrders(w http.ResponseWriter, r *http.Request, me int64) {
-	list, err := s.st.ListOrders(r.Context(), store.OrderFilter{SellerID: &me, Status: r.URL.Query().Get("status")})
+	f := orderPage(r)
+	f.SellerID = &me
+	list, err := s.st.ListOrders(r.Context(), f)
 	if err != nil {
 		s.Fail(w, r, err)
 		return

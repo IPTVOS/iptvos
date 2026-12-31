@@ -265,10 +265,21 @@ func (s *Service) buy(w http.ResponseWriter, r *http.Request) {
 // sales), reseller accounts their purchases and their lines' orders.
 func (s *Service) listOrders(w http.ResponseWriter, r *http.Request) {
 	p := adminauth.PrincipalFrom(r.Context())
-	f := store.OrderFilter{Status: r.URL.Query().Get("status"), AllSellers: r.URL.Query().Get("all") == "1"}
+	f := orderPage(r)
+	f.AllSellers = r.URL.Query().Get("all") == "1"
 	if !p.IsStaff() {
 		f.AccountIDs, f.AllSellers = []int64{p.ID()}, true
 	}
+// orderPage reads the filters of an order list: status, and limit and before
+// (an order id) for the older ones. Newest first; without limit the last 200.
+func orderPage(r *http.Request) store.OrderFilter {
+	q := r.URL.Query()
+	f := store.OrderFilter{Status: q.Get("status")}
+	f.Limit, _ = strconv.Atoi(q.Get("limit"))
+	f.BeforeID, _ = strconv.ParseInt(q.Get("before"), 10, 64)
+	return f
+}
+
 	list, err := s.st.ListOrders(r.Context(), f)
 	if err != nil {
 		s.Fail(w, r, err)

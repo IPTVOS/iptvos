@@ -509,7 +509,8 @@ type OrderFilter struct {
 	UserID     *int64
 	CustomerID *int64
 	Status     string
-	Limit      int
+	Limit      int   // default 200, at most 1000
+	BeforeID   int64 // older than this order (the next page)
 }
 
 func (s *Store) ListOrders(ctx context.Context, f OrderFilter) ([]Order, error) {
@@ -523,7 +524,7 @@ func (s *Store) ListOrders(ctx context.Context, f OrderFilter) ([]Order, error) 
 		  AND ($4 = '' OR o.status = $4)
 		  AND ($6::bigint IS NULL OR o.customer_id = $6)
 		  AND ($8 OR (o.seller_id IS NOT DISTINCT FROM $7 AND o.by_seller = ($7::bigint IS NOT NULL)))
-		ORDER BY o.id DESC LIMIT $5`, f.AccountIDs, f.AccountID, f.UserID, f.Status, f.Limit, f.CustomerID, f.SellerID, f.AllSellers)
+		ORDER BY o.id DESC LIMIT $5`, f.AccountIDs, f.AccountID, f.UserID, f.Status, f.Limit, f.CustomerID, f.SellerID, f.AllSellers, f.BeforeID)
 	if err != nil {
 		return nil, err
 	}
@@ -531,6 +532,7 @@ func (s *Store) ListOrders(ctx context.Context, f OrderFilter) ([]Order, error) 
 	out := []Order{}
 	for rows.Next() {
 		o, err := scanOrder(rows)
+		  AND ($9::bigint = 0 OR o.id < $9)
 		if err != nil {
 			return nil, err
 		}

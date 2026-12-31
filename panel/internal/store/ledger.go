@@ -508,21 +508,49 @@ type LedgerTotals struct {
 	Opening     credit.Amount `json:"opening"`
 	Closed      credit.Amount `json:"closed"`      // booked out with deleted accounts
 	Outstanding credit.Amount `json:"outstanding"` // credits on accounts now
-	ValueCents  int64         `json:"value_cents"` // money booked with credits (payments, manual payments)
+	// Values: the money booked with credits (payments, manual payments), per
+	// currency. ValueCents adds them up whatever the currency: only for clients
+	// of before 2.0.4.
+	Values     []LedgerMoney `json:"values"`
+	ValueCents int64         `json:"value_cents"`
+}
+
+// LedgerMoney is an amount in one currency.
+type LedgerMoney struct {
+	Currency string `json:"currency"`
+	Cents    int64  `json:"cents"`
 }
 
 func (s *Store) LedgerTotals(ctx context.Context) (*LedgerTotals, error) {
-	var t LedgerTotals
+	t := LedgerTotals{Values: []LedgerMoney{}}
 	err := s.pool.QueryRow(ctx, `
 		SELECT COALESCE(-sum(delta) FILTER (WHERE system = 'issue' AND reason <> 'account_closed'), 0),
 		       COALESCE(sum(delta) FILTER (WHERE system = 'consumption'), 0),
 		       COALESCE(-sum(delta) FILTER (WHERE system = 'refund'), 0),
 		       COALESCE(-sum(delta) FILTER (WHERE system = 'opening'), 0),
 		       COALESCE(sum(delta) FILTER (WHERE system = 'issue' AND reason = 'account_closed'), 0),
-		       COALESCE(sum(delta) FILTER (WHERE account_id IS NOT NULL), 0),
-		       COALESCE(sum(value_cents) FILTER (WHERE account_id IS NOT NULL AND delta > 0 AND reason IN ('purchase', 'topup')), 0)
-		  FROM credit_log`).Scan(&t.Issued, &t.Consumed, &t.Refunded, &t.Opening, &t.Closed, &t.Outstanding, &t.ValueCents)
-	return &t, err
+		       COALESCE(sum(delta) FILTER (WHERE account_id IS NOT NULL), 0)
+		  FROM credit_log`).Scan(&t.Issued, &t.Consumed, &t.Refunded, &t.Opening, &t.Closed, &t.Outstanding)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT COALESCE(currency, ''), sum(value_cents)::bigint FROM credit_log
+		 WHERE account_id IS NOT NULL AND delta > 0 AND reason IN ('purchase', 'topup') AND value_cents IS NOT NULL
+		 GROUP BY 1 ORDER BY 2 DESC, 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m LedgerMoney
+		if err := rows.Scan(&m.Currency, &m.Cents); err != nil {
+			return nil, err
+		}
+		t.Values = append(t.Values, m)
+		t.ValueCents += m.Cents
+	}
+	return &t, rows.Err()
 }
 
 // ResetLedger starts the ledger anew (go-live after testing): all bookings
