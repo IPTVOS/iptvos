@@ -755,7 +755,7 @@
   "admin.trial_package": "Paquete de prueba",
   "admin.trial_package_desc": "Las líneas de este paquete se marcan como prueba.",
   "admin.unverified": "Sin verificar",
-  "admin.username_rules": "3–64 caracteres: letras, dígitos, punto, guion, guion bajo.",
+  "admin.username_rules": "3–32 caracteres: letras, dígitos, punto, guion, guion bajo.",
   "admin.verified": "Correo confirmado. Ya puede iniciar sesión.",
   "admin.verify_resend": "Reenviar correo de confirmación",
   "admin.verify_resent": "Si la cuenta existe, se ha enviado un nuevo correo de confirmación.",

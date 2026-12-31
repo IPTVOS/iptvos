@@ -755,7 +755,7 @@
   "admin.trial_package": "Forfait d'essai",
   "admin.trial_package_desc": "Les lignes de ce forfait sont marquées comme essai.",
   "admin.unverified": "Non vérifié",
-  "admin.username_rules": "3–64 caractères : lettres, chiffres, point, tiret, tiret bas.",
+  "admin.username_rules": "3–32 caractères : lettres, chiffres, point, tiret, tiret bas.",
   "admin.verified": "E-mail confirmé. Vous pouvez maintenant vous connecter.",
   "admin.verify_resend": "Renvoyer l'e-mail de confirmation",
   "admin.verify_resent": "Si le compte existe, un nouvel e-mail de confirmation est en route.",

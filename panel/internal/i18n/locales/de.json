@@ -755,7 +755,7 @@
   "admin.trial_package": "Testpaket",
   "admin.trial_package_desc": "Lines aus diesem Paket werden als Test markiert.",
   "admin.unverified": "Nicht bestätigt",
-  "admin.username_rules": "3–64 Zeichen: Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich.",
+  "admin.username_rules": "3–32 Zeichen: Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich.",
   "admin.verified": "E-Mail bestätigt. Du kannst dich jetzt anmelden.",
   "admin.verify_resend": "Bestätigungs-E-Mail erneut senden",
   "admin.verify_resent": "Falls das Konto existiert, ist eine neue Bestätigungs-E-Mail unterwegs.",

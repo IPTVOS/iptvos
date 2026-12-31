@@ -755,7 +755,7 @@
   "admin.trial_package": "Trial package",
   "admin.trial_package_desc": "Lines from this package are marked as trial.",
   "admin.unverified": "Unverified",
-  "admin.username_rules": "3–64 characters: letters, digits, dot, dash, underscore.",
+  "admin.username_rules": "3–32 characters: letters, digits, dot, dash, underscore.",
   "admin.verified": "E-mail confirmed. You can sign in now.",
   "admin.verify_resend": "Send confirmation e-mail again",
   "admin.verify_resent": "If the account exists, a new confirmation e-mail is on its way.",

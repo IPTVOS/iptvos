@@ -755,7 +755,7 @@
   "admin.trial_package": "Deneme paketi",
   "admin.trial_package_desc": "Bu paketten oluşturulan hatlar deneme olarak işaretlenir.",
   "admin.unverified": "Doğrulanmadı",
-  "admin.username_rules": "3–64 karakter: harf, rakam, nokta, tire, alt çizgi.",
+  "admin.username_rules": "3–32 karakter: harf, rakam, nokta, tire, alt çizgi.",
   "admin.verified": "E-posta doğrulandı. Şimdi giriş yapabilirsiniz.",
   "admin.verify_resend": "Doğrulama e-postasını tekrar gönder",
   "admin.verify_resent": "Hesap varsa yeni bir doğrulama e-postası gönderildi.",
