@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/mailer"
@@ -206,6 +207,7 @@ func (s *Service) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		ExpiresDays *int `json:"expires_days"`
 	}
 	if !decode(w, r, &in) {
+		httpx.Error(w, r, s.b, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
 		return
 	}
 	exp, ok := s.expiryOf(w, r, in.ExpiresDays)
@@ -224,7 +226,7 @@ func (s *Service) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" || len(in.Name) > 60 {
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 60 {
 		httpx.Error(w, r, s.b, http.StatusBadRequest, "error.bad_request", "detail", "name is required (max. 60 characters)")
 		return
 	}
@@ -256,6 +258,7 @@ func (s *Service) updateAPIKey(w http.ResponseWriter, r *http.Request) {
 		ExpiresDays *int `json:"expires_days"`
 	}
 	if !decode(w, r, &in) {
+		httpx.Error(w, r, s.b, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
 		return
 	}
 	scopes, allowed, ok := s.keyInput(w, r, &in.Scopes, false, in.AllowedIPs)
