@@ -777,7 +777,8 @@ are deleted automatically every 6 hours; each log can also be emptied by hand.
 | No HTTPS certificate | DNS must point to the server and ports 80/443 be reachable; `iptvos logs caddy` |
 | Channel does not start | *Channels › Preview*; `iptvos logs agent` |
 | Update failed | the previous release was switched back; `iptvos logs core`; the job log on *Maintenance › Updates* |
-| Restore says the passphrase is wrong | the passphrase set when the backup was made; the database is left empty, run the restore again |
+| Restore says the passphrase is wrong | the passphrase set when the backup was made; nothing was changed, run the restore again |
+| Restore stopped at a step | the panel of before is back and runs; the message names the step and what to do, then run the restore again |
 | A service does not start | `systemctl status iptvos-<db\|cache\|core\|agent\|web>`; `journalctl -u iptvos-core -n 100` |
 
 ## 11. The release layout the installer expects
