@@ -71,6 +71,8 @@ More than a hundred repairs, and three new things: a second place for your backu
 - **E-mail protection:** a list that was removed and added again blocks again.
 - **Settings:** the name of the portal may have 60 letters in every script.
 - **Forms stay open** when a background reload fails, an order you have not saved stays when the list reloads, and pressing Ctrl+S twice no longer creates a channel twice.
+- **Installer:** the firewall lets in every port SSH listens on, not only the first. Run again with `--domain`, the running panel takes the domain at once.
+- **Server command:** `iptvos doctor` ends with an error when the panel reports a problem marked FAIL, and reads firewall rules for lists, ranges and applications. `iptvos domain` checks the e-mail address. The support bundle leaves out the logins inside source addresses.
 - **Newsletter:** an error of the test e-mail is shown, **Unsubscribed** counts each customer once, and "Tried, never bought" leaves out customers who bought.
 - **German texts** address the team as "du" and customers as "Sie" throughout.
 - **Keyboard:** Escape closes an open list, not the dialog around it.
