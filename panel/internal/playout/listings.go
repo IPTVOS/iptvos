@@ -20,7 +20,8 @@ type Listing struct {
 
 // Listings reads many channels' programmes without keeping them: first
 // channel for every one that has any, then programme for each programme, both
-// in the order of want.
+// in the order of want. Both are called while a database connection is held:
+// they must not wait for a client.
 func (s *Service) Listings(ctx context.Context, want []Listing, channel func(i int) error, programme func(i int, p *store.EPGProgramme) error) error {
 	type part struct { // one of want: a window of the sources, or a custom channel's own programmes
 		window int // -1: own

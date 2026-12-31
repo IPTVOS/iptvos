@@ -2,7 +2,6 @@ package xtream
 
 import (
 	"bufio"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -14,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
@@ -198,34 +196,20 @@ func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User
 		return bw.Flush()
 	}
 
-	f, err := h.guides.open(r.Context(), key, render)
+	d, err := h.guides.open(r.Context(), key, render)
 	if err == nil {
-		defer f.Close()
-		h.guides.serve(w, r, key, f)
+		defer d.Close()
+		h.guides.serve(w, r, key, d)
 		return
 	}
 	if r.Context().Err() != nil {
 		return
 	}
-	// No place for the file (the disk is full): straight to the player, once.
-	h.log.Warn("log.guide_cache_failed", "error", err.Error())
-	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Vary", "Accept-Encoding")
-	ctx, cancel := context.WithTimeout(r.Context(), guideRenderTime)
-	defer cancel()
-	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-		err = render(ctx, w)
-	} else {
-		w.Header().Set("Content-Encoding", "gzip")
-		gz := gzip.NewWriter(w)
-		if err = render(ctx, gz); err == nil {
-			err = gz.Close()
-		}
+	if !errors.Is(err, errGuideBusy) {
+		h.log.Warn("log.guide_failed", "error", err.Error())
 	}
-	if err != nil { // half a guide is on its way: the connection breaks, so no player takes it for a whole one
-		panic(http.ErrAbortHandler)
-	}
+	w.Header().Set("Retry-After", "60")
+	httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.guide_busy")
 }
 
 // archiveSince is the moment from which the channel's catch-up archive can

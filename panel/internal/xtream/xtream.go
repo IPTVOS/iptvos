@@ -98,7 +98,9 @@ func (h *Handler) SetNotifier(n alert.Notifier) { h.notify = n }
 
 func New(cfg *config.Config, b *i18n.Bundle, log *i18n.Logger, a *auth.Service, st *store.Store, c *cache.Cache, set *settings.Service, v *catalog.Catalog, play Guide) *Handler {
 	pb, _ := secure.NewPlayBox(cfg.SecretKey) // nil without SECRET_KEY: playlists use stream tokens
-	return &Handler{sink: edge.Local{Store: st}, cfg: cfg, b: b, log: log, auth: a, st: st, c: c, set: set, vod: v, play: play, links: pb, guides: newGuideCache(cfg.DataDir)}
+	guides := newGuideCache(cfg.DataDir)
+	guides.noFiles = func(err error) { log.Warn("log.guide_cache_failed", "error", err.Error()) }
+	return &Handler{sink: edge.Local{Store: st}, cfg: cfg, b: b, log: log, auth: a, st: st, c: c, set: set, vod: v, play: play, links: pb, guides: guides}
 }
 
 // serverName and loc are the panel's name and timezone (Settings › General).

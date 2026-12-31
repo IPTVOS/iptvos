@@ -4,9 +4,11 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -301,8 +303,7 @@ func TestXMLTVCustomChannel(t *testing.T) {
 	}
 }
 
-// TestXMLTVCacheOff: without a place for the file the guide goes straight to
-// the player.
+// TestXMLTVCacheOff: without a place for the file the guide comes from memory.
 func TestXMLTVCacheOff(t *testing.T) {
 	r := newXMLTVRig(t)
 	r.h.guides = newGuideCache("")
@@ -464,3 +465,127 @@ type countWriter struct {
 }
 
 func (c *countWriter) Write(p []byte) (int, error) { c.n += int64(len(p)); return len(p), nil }
+
+// blockedWriter is a player that reads nothing until release.
+type blockedWriter struct {
+	*httptest.ResponseRecorder
+	writing chan struct{}
+	once    sync.Once
+	release chan struct{}
+}
+
+func (b *blockedWriter) Write(p []byte) (int, error) {
+	b.once.Do(func() { close(b.writing) })
+	<-b.release
+	return b.ResponseRecorder.Write(p)
+}
+
+// TestSlowPlayersHoldNoConnection: without a place for files too, players
+// that read slowly leave the database alone, and share one document.
+func TestSlowPlayersHoldNoConnection(t *testing.T) {
+	r := newXMLTVRig(t) // 4 connections
+	r.h.guides = newGuideCache("")
+	one := r.channel("one", 0)
+	r.show(one, "One-now", time.Now())
+	u := r.line("a", one)
+	release := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 6 {
+		w := &blockedWriter{ResponseRecorder: httptest.NewRecorder(), writing: make(chan struct{}), release: release}
+		wg.Go(func() {
+			r.h.xmltvFor(w, httptest.NewRequest("GET", "http://panel.example.com/xmltv.php", nil), u)
+			if !strings.HasSuffix(w.Body.String(), "</tv>\n") {
+				t.Errorf("a slow player got %d, %d bytes", w.Code, w.Body.Len())
+			}
+		})
+		select {
+		case <-w.writing:
+		case <-time.After(10 * time.Second):
+			t.Fatal("a player waits for the ones before it")
+		}
+	}
+	if n := r.st.Pool().Stat().AcquiredConns(); n != 0 {
+		t.Errorf("slow players hold %d database connections", n)
+	}
+	close(release)
+	wg.Wait()
+}
+
+// TestGuideMemoryBounded: when the players that read now fill the memory for
+// guides, the next one is asked to come back; the space is free again after
+// them.
+func TestGuideMemoryBounded(t *testing.T) {
+	c := newGuideCache("")
+	noise := make([]byte, guideMemBytes*2/3) // does not pack
+	x := uint32(1)
+	for i := range noise {
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		noise[i] = byte(x)
+	}
+	render := func(_ context.Context, w io.Writer) error { _, err := w.Write(noise); return err }
+	a, err := c.open(context.Background(), strings.Repeat("a", 64), render)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.open(context.Background(), strings.Repeat("b", 64), render); !errors.Is(err, errGuideBusy) {
+		t.Fatalf("a second one: %v, want errGuideBusy", err)
+	}
+	a.Close()
+	b, err := c.open(context.Background(), strings.Repeat("b", 64), render)
+	if err != nil {
+		t.Fatalf("after the first one: %v", err)
+	}
+	b.Close()
+	// and as the answer
+	r := newXMLTVRig(t)
+	one := r.channel("one", 0)
+	r.show(one, "One-now", time.Now())
+	defer func(d time.Duration) { guideWait = d }(guideWait)
+	guideWait = 10 * time.Millisecond
+	for range guideRenders {
+		r.h.guides.slots <- struct{}{}
+	}
+	w := httptest.NewRecorder()
+	r.h.xmltvFor(w, httptest.NewRequest("GET", "http://panel.example.com/xmltv.php", nil), r.line("a", one))
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("no place free: %d %v", w.Code, w.Header())
+	}
+}
+
+// TestGuideCacheDisk: no file on a disk that is nearly full; a folder that
+// was removed is made again; the change is told once.
+func TestGuideCacheDisk(t *testing.T) {
+	c := newGuideCache(t.TempDir())
+	free, told := uint64(guideFreeBytes-1), 0
+	c.free = func(string) uint64 { return free }
+	c.noFiles = func(error) { told++ }
+	files := func() int { l, _ := filepath.Glob(filepath.Join(c.dir, "*.gz")); return len(l) }
+	open := func(key string) {
+		t.Helper()
+		d, err := c.open(context.Background(), strings.Repeat(key, 64), func(_ context.Context, w io.Writer) error { _, err := io.WriteString(w, key); return err })
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.Close()
+	}
+	open("a")
+	open("b")
+	if files() != 0 || told != 1 {
+		t.Fatalf("%d files on a full disk, told %d times", files(), told)
+	}
+	free = guideFreeBytes
+	if err := os.RemoveAll(c.dir); err != nil {
+		t.Fatal(err)
+	}
+	open("c")
+	if files() != 1 || told != 1 {
+		t.Fatalf("%d files after the folder was removed, told %d times", files(), told)
+	}
+	_ = os.RemoveAll(c.dir)
+	open("c")
+	if files() != 1 {
+		t.Fatal("the file was not made again")
+	}
+}

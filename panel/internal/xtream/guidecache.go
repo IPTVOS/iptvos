@@ -1,9 +1,11 @@
 package xtream
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/sysmon"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -24,20 +27,55 @@ const (
 	guideCacheAge   = 2 * time.Hour   // longer than one is asked for (guideStep)
 	guideRenders    = 2               // guides made at a time
 	guideRenderTime = 5 * time.Minute // for one
+	guideFreeBytes  = 1 << 30         // left free on the disk: with less, no files
+	guideMemBytes   = 128 << 20       // all guides in memory together, when there are no files
+	guideMemAge     = time.Minute     // one in memory after its last player
 )
+
+// guideWait: how long a guide waits for its turn before the player is asked
+// to come back.
+var guideWait = time.Minute
+
+// errGuideBusy: too many guides are made or sent now.
+var errGuideBusy = errors.New("too many guides are requested at once")
 
 // guideCache keeps finished XMLTV documents, packed, as files. The key of a
 // document is the hash of everything it is made of (Handler.xmltvFor), so two
 // requests share a file only when their documents are the same, and a change
 // of the guide, the channels or the names makes a new one. An old file is not
 // asked for again and goes by its age.
+//
+// Without a place for files (none given, the disk nearly full or not
+// writable) the documents are kept in memory while players read them, at most
+// guideMemBytes together. Either way a document is finished before the first
+// byte goes to a player: how fast a player reads never decides how long a
+// database connection is held.
 type guideCache struct {
-	dir   string // "" = off
-	mu    sync.Mutex
-	files map[string]*guideFile
-	once  sync.Once
-	group singleflight.Group
-	slots chan struct{}
+	dir     string // "" = none
+	mu      sync.Mutex
+	files   map[string]*guideFile
+	mem     map[string]*guideMem
+	once    sync.Once
+	group   singleflight.Group
+	slots   chan struct{}
+	memory  chan struct{}               // one at a time
+	free    func(dir string) (n uint64) // bytes free on its disk
+	noFiles func(error)                 // told when files stop being possible
+	off     bool                        // they are not now
+}
+
+// guideMem is a document in memory; readers use it now.
+type guideMem struct {
+	data    []byte
+	readers int
+	used    time.Time
+}
+
+// guideDoc is a finished document, packed.
+type guideDoc struct {
+	io.Reader
+	size  int64
+	Close func()
 }
 
 type guideFile struct {
@@ -46,7 +84,14 @@ type guideFile struct {
 }
 
 func newGuideCache(dataDir string) *guideCache {
-	c := &guideCache{files: map[string]*guideFile{}, slots: make(chan struct{}, guideRenders)}
+	c := &guideCache{files: map[string]*guideFile{}, mem: map[string]*guideMem{}, slots: make(chan struct{}, guideRenders), memory: make(chan struct{}, 1),
+		free: func(dir string) uint64 {
+			used, total, ok := sysmon.DiskUsage(dir)
+			if !ok {
+				return 0
+			}
+			return total - used
+		}}
 	if dataDir != "" {
 		c.dir = filepath.Join(dataDir, GuideCacheDir)
 	}
@@ -56,16 +101,16 @@ func newGuideCache(dataDir string) *guideCache {
 func (c *guideCache) path(key string) string { return filepath.Join(c.dir, key+".xml.gz") }
 
 // open returns the packed document of a key, made by render if there is none.
-func (c *guideCache) open(ctx context.Context, key string, render func(context.Context, io.Writer) error) (*os.File, error) {
-	if c.dir == "" {
-		return nil, errors.New("no guide cache")
-	}
+// errGuideBusy: not now.
+func (c *guideCache) open(ctx context.Context, key string, render func(context.Context, io.Writer) error) (*guideDoc, error) {
 	c.once.Do(func() { // files of the process before: nothing here knows them
-		_ = os.RemoveAll(c.dir)
-		_ = os.MkdirAll(c.dir, 0o700)
+		if c.dir != "" {
+			_ = os.RemoveAll(c.dir)
+			_ = os.MkdirAll(c.dir, 0o700)
+		}
 	})
-	if f := c.have(key); f != nil {
-		return f, nil
+	if d := c.have(key); d != nil {
+		return d, nil
 	}
 	ch := c.group.DoChan(key, func() (any, error) {
 		// for everyone who waits: not cancelled with the first player that hangs up
@@ -81,15 +126,19 @@ func (c *guideCache) open(ctx context.Context, key string, render func(context.C
 			return nil, res.Err
 		}
 	}
-	if f := c.have(key); f != nil {
-		return f, nil
+	if d := c.have(key); d != nil {
+		return d, nil
 	}
-	return nil, errors.New("the guide was removed at once")
+	return nil, errGuideBusy // gone at once
 }
 
-func (c *guideCache) have(key string) *os.File {
+func (c *guideCache) have(key string) *guideDoc {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if m := c.mem[key]; m != nil {
+		m.readers++
+		return &guideDoc{Reader: bytes.NewReader(m.data), size: int64(len(m.data)), Close: sync.OnceFunc(func() { c.release(key, m) })}
+	}
 	g := c.files[key]
 	if g == nil {
 		return nil
@@ -100,23 +149,89 @@ func (c *guideCache) have(key string) *os.File {
 		return nil
 	}
 	g.used = time.Now()
-	return f
+	return &guideDoc{Reader: f, size: g.size, Close: func() { _ = f.Close() }}
 }
 
-func (c *guideCache) make(ctx context.Context, key string, render func(context.Context, io.Writer) error) error {
+// release: a player is done with a document in memory.
+func (c *guideCache) release(key string, m *guideMem) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	m.readers--
+	m.used = time.Now()
+	time.AfterFunc(guideMemAge, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.mem[key] == m && m.readers == 0 && time.Since(m.used) >= guideMemAge {
+			delete(c.mem, key)
+		}
+	})
+}
+
+// take waits for a place in slots.
+func take(ctx context.Context, slots chan struct{}) error {
+	t := time.NewTimer(guideWait)
+	defer t.Stop()
 	select {
-	case c.slots <- struct{}{}:
-		defer func() { <-c.slots }()
+	case slots <- struct{}{}:
+		return nil
+	case <-t.C:
+		return errGuideBusy
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// diskError is a file that could not be written, not a guide that could not be made.
+type diskError struct{ error }
+
+type diskWriter struct{ f *os.File }
+
+func (d diskWriter) Write(p []byte) (int, error) {
+	n, err := d.f.Write(p)
+	if err != nil {
+		err = diskError{err}
+	}
+	return n, err
+}
+
+func (c *guideCache) make(ctx context.Context, key string, render func(context.Context, io.Writer) error) error {
+	if err := take(ctx, c.slots); err != nil {
+		return err
+	}
+	defer func() { <-c.slots }()
+	err := c.makeFile(ctx, key, render)
+	var disk diskError
+	isDisk := errors.As(err, &disk)
+	c.mu.Lock()
+	first := isDisk && !c.off
+	c.off = isDisk
+	c.mu.Unlock()
+	if !isDisk {
+		return err
+	}
+	if first && c.noFiles != nil {
+		c.noFiles(disk.error)
+	}
+	return c.makeMem(ctx, key, render)
+}
+
+func (c *guideCache) makeFile(ctx context.Context, key string, render func(context.Context, io.Writer) error) error {
+	if c.dir == "" {
+		return diskError{errors.New("no data folder")}
+	}
+	if err := os.MkdirAll(c.dir, 0o700); err != nil { // somebody may have removed it
+		return diskError{err}
+	}
+	if n := c.free(c.dir); n < guideFreeBytes {
+		return diskError{fmt.Errorf("%d MB free on the disk", n>>20)}
+	}
 	f, err := os.CreateTemp(c.dir, ".new-*")
 	if err != nil {
-		return err
+		return diskError{err}
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	gz, _ := gzip.NewWriterLevel(f, gzip.BestSpeed)
+	gz, _ := gzip.NewWriterLevel(diskWriter{f}, gzip.BestSpeed)
 	if err := render(ctx, gz); err != nil {
 		return err
 	}
@@ -125,19 +240,63 @@ func (c *guideCache) make(ctx context.Context, key string, render func(context.C
 	}
 	st, err := f.Stat()
 	if err != nil {
-		return err
+		return diskError{err}
 	}
 	if err := f.Close(); err != nil {
-		return err
+		return diskError{err}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := os.Rename(f.Name(), c.path(key)); err != nil {
-		return err
+		return diskError{err}
 	}
 	now := time.Now()
 	c.files[key] = &guideFile{size: st.Size(), made: now, used: now}
 	c.trim(key, now)
+	return nil
+}
+
+// memWriter holds up to left bytes more.
+type memWriter struct {
+	bytes.Buffer
+	left int64
+}
+
+func (m *memWriter) Write(p []byte) (int, error) {
+	if m.left -= int64(len(p)); m.left < 0 {
+		return 0, errGuideBusy
+	}
+	return m.Buffer.Write(p)
+}
+
+func (c *guideCache) makeMem(ctx context.Context, key string, render func(context.Context, io.Writer) error) error {
+	if err := take(ctx, c.memory); err != nil {
+		return err
+	}
+	defer func() { <-c.memory }()
+	c.mu.Lock()
+	left := int64(guideMemBytes)
+	for k, m := range c.mem {
+		if m.readers == 0 {
+			delete(c.mem, k)
+			continue
+		}
+		left -= int64(len(m.data))
+	}
+	c.mu.Unlock()
+	buf := &memWriter{left: left}
+	gz, _ := gzip.NewWriterLevel(buf, gzip.BestSpeed)
+	if err := render(ctx, gz); err != nil {
+		return err
+	}
+	if err := gz.Close(); err != nil {
+		return err
+	}
+	m := &guideMem{data: buf.Bytes(), readers: 1}
+	c.mu.Lock()
+	c.mem[key] = m
+	c.mu.Unlock()
+	c.release(key, m) // nobody may come for it
 	return nil
 }
 
@@ -173,7 +332,7 @@ func (c *guideCache) trim(keep string, now time.Time) {
 
 // serve sends a packed document: as it is to a player that takes gzip,
 // unpacked to any other. A player that names the document it has gets 304.
-func (c *guideCache) serve(w http.ResponseWriter, r *http.Request, key string, f *os.File) {
+func (c *guideCache) serve(w http.ResponseWriter, r *http.Request, key string, d *guideDoc) {
 	packed := strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
 	tag := `"` + key[:32] + `"`
 	if packed {
@@ -191,13 +350,11 @@ func (c *guideCache) serve(w http.ResponseWriter, r *http.Request, key string, f
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	if packed {
 		w.Header().Set("Content-Encoding", "gzip")
-		if st, err := f.Stat(); err == nil {
-			w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
-		}
-		_, _ = io.Copy(w, f)
+		w.Header().Set("Content-Length", strconv.FormatInt(d.size, 10))
+		_, _ = io.Copy(w, d)
 		return
 	}
-	gz, err := gzip.NewReader(f)
+	gz, err := gzip.NewReader(d)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
