@@ -62,6 +62,8 @@ func (f *fakeEngine2) StopChannels(_ context.Context, ids []int64) int {
 func (f *fakeEngine2) StartsOf(context.Context, int64) ([]store.StartAttempt, error) {
 	return f.starts, nil
 }
+func (e *fakeEngine2) VODServers() []streamlink.VODServerView { return nil }
+
 func (e *fakeEngine2) VODPlayURL(context.Context, int64, int, string, int64, int64, bool) (string, bool, bool, error) {
 	return "", false, false, nil
 }

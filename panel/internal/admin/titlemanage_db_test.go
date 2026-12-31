@@ -14,6 +14,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
 )
 
 func (r *vodRig) id(sql string, args ...any) int64 {
@@ -341,5 +342,64 @@ func TestAdminPlay(t *testing.T) {
 	r.call(r.previewItem, "GET", "", hls, nil, 409)
 	if got := get("?", hls); !strings.HasPrefix(got, "409") {
 		t.Fatalf("switched off: %s", got)
+	}
+}
+
+// serversEngine reports stream servers and their disks.
+type serversEngine struct {
+	StreamEngine
+	servers []streamlink.VODServerView
+}
+
+func (e serversEngine) VODServers() []streamlink.VODServerView { return e.servers }
+
+// TestVODOverview: VOD OS checks what 2.0 needs (the servers that keep files
+// and their disks) and names titles that will not play.
+func TestVODOverview(t *testing.T) {
+	r := newVODRig(t)
+	r.list("DE | Films $T ; Quiet Valley (2018) ; http://one.example/movie/u/p/$T1.mkv", "DE | Films $T ; Harbour Lights (2020) ; http://one.example/movie/u/p/$T2.mkv")
+	r.importAll(nil, "DE | Films $T")
+	overview := func() (string, map[string]float64) {
+		t.Helper()
+		out := r.call(r.vodOverview, "GET", "", 0, nil, 200)
+		var checks []string
+		for _, c := range out["checks"].([]any) {
+			m := c.(map[string]any)
+			s := m["key"].(string) + " " + m["level"].(string)
+			if m["key"] != "libraries" {
+				s += " " + strconv.Itoa(int(m["count"].(float64)))
+			}
+			if d, ok := m["detail"].(string); ok {
+				s += " " + d
+			}
+			checks = append(checks, s)
+		}
+		sugg := map[string]float64{}
+		for _, c := range out["suggestions"].([]any) {
+			sugg[c.(map[string]any)["key"].(string)] = c.(map[string]any)["count"].(float64)
+		}
+		return strings.Join(checks, ", "), sugg
+	}
+	checks, before := overview()
+	r.want("no server keeps files: fine", checks, "tmdb critical 0, libraries ok, servers ok 0")
+	const gb = 1 << 30
+	r.engine2 = serversEngine{servers: []streamlink.VODServerView{{Name: "A", Library: true, Capacity: 1000 * gb, Free: 500 * gb, State: "ok"}, {Name: "B", State: "no_library"}}}
+	checks, _ = overview()
+	r.want("one keeps files", checks, "tmdb critical 0, libraries ok, servers ok 1, disk ok 50")
+	r.engine2 = serversEngine{servers: []streamlink.VODServerView{{Name: "A", Library: true, Capacity: 1000 * gb, Free: 55 * gb, State: "low_space"}, {Name: "B", State: "error"}}}
+	checks, sugg := overview()
+	r.want("little room, one broken", checks, "tmdb critical 0, libraries ok, servers warning 1 B, disk warning 94")
+	if sugg["disk_full"] != 94 {
+		t.Fatalf("suggestions %v", sugg)
+	}
+	r.engine2 = serversEngine{servers: []streamlink.VODServerView{{Name: "A", Library: true, Capacity: 1000 * gb, Free: 50 * gb, State: "low_space"}}}
+	checks, _ = overview()
+	r.want("no room", checks, "tmdb critical 0, libraries ok, servers ok 1, disk critical 95")
+
+	r.list("DE | Films $T ; Harbour Lights (2020) ; http://one.example/movie/u/p/$T2.mkv")
+	r.reload()
+	r.exec(`UPDATE providers SET enabled = false WHERE id = $1`, r.provider.ID)
+	if _, sugg = overview(); sugg["missing_movie"] != before["missing_movie"]+1 || sugg["off_movie"] != before["off_movie"]+2 {
+		t.Fatalf("suggestions %v, before %v", sugg, before)
 	}
 }

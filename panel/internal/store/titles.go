@@ -157,7 +157,9 @@ func titleFilter(q TitleQuery) string {
 	case "720":
 		where += ` AND t.res >= 720 AND t.res < 1080`
 	case "sd":
-		where += ` AND t.res > 0 AND t.res < 720` // 0: not known (a URL, a file its server has not reported yet)
+		where += ` AND t.res > 0 AND t.res < 720`
+	case "unknown": // a URL, or a file its server has not reported yet
+		where += ` AND t.res = 0`
 	}
 	return where
 }
