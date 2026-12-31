@@ -189,8 +189,9 @@ func onceGarbled(old, now string) bool {
 // entryTitle is the title and year an import reads from a playlist name.
 func entryTitle(name string, episode bool) (string, int) {
 	if episode {
-		ep, _ := vodparse.EpisodeName(name)
-		return ep.Show, ep.Year
+		if ep, ok := vodparse.EpisodeName(name); ok {
+			return ep.Show, ep.Year
+		}
 	}
 	return vodparse.MovieName(name)
 }

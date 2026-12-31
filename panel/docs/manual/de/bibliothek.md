@@ -465,7 +465,11 @@ damit:
   Titel**; er spielt dann wieder. Andere Qualitäts- oder Sprachkürzel im Namen
   („4K“, „DE -“) ändern nichts. Ändern sich viele Namen auf einmal und spricht
   sonst nichts für andere Filme, hält das Panel die Playlist für umbenannt: Die
-  Titel sind dann nur **Nicht mehr gelistet** und spielen weiter.
+  Titel sind dann nur **Nicht mehr gelistet** und spielen weiter. Bei Titeln, die
+  vor Version 2.0.4 importiert wurden, kennt das Panel den Namen aus der Playlist
+  womöglich nicht. Dann schaltet es einen Link nur ab, wenn es zweifellos ein
+  anderer Film ist: ein anderer Name und dazu ein Jahr, das nicht passt, oder der
+  alte Film unter einer neuen Adresse.
 - **Nicht mehr in der Playlist**: Der Titel trägt **Nicht mehr gelistet** und
   spielt womöglich bald nicht mehr. Gelöscht wird nichts. Die Markierung
   verschwindet, wenn der Provider ihn wieder führt. Der Reiter **Nicht mehr

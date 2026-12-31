@@ -441,7 +441,10 @@ with it:
   title** in the menu of the link; it plays again. Other quality or language tags
   in the name ("4K", "DE -") change nothing. If many names change at once and
   nothing else speaks for other movies, the panel takes it for a renamed playlist:
-  the titles are only **No longer listed** and go on playing.
+  the titles are only **No longer listed** and go on playing. Of titles imported
+  before version 2.0.4 the panel may not know the playlist's name. It then
+  switches a link off only when the other movie is beyond doubt: another name,
+  and a year that does not fit or the old movie at a new address.
 - **No longer in the playlist**: the title is marked **No longer listed** and may
   stop playing. Nothing is deleted. The mark goes away when the provider lists
   it again. The tab **No longer listed** shows all of them, e.g. to delete them.
