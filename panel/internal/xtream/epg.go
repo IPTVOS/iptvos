@@ -97,8 +97,9 @@ func (h *Handler) guideLink(r *http.Request, u *store.User, username, password s
 // xmltvFor renders the guide of a line (at most PlaylistPerHour times an hour,
 // like the playlist: it is the heaviest answer the API gives).
 func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User) {
-	if v := h.set.Get(); v.PlaylistPerHour > 0 {
-		if n, err := h.c.Hit(r.Context(), "rl:epg:"+strconv.FormatInt(u.ID, 10), time.Hour); err == nil && n > int64(v.PlaylistPerHour) {
+	limit, asked := h.set.Get().PlaylistPerHour, "rl:epg:"+strconv.FormatInt(u.ID, 10)
+	if limit > 0 {
+		if n, err := h.c.Hit(r.Context(), asked, time.Hour); err == nil && n > int64(limit) {
 			w.Header().Set("Retry-After", "3600")
 			httpx.Text(w, r, h.b, http.StatusTooManyRequests, "error.playlist_limit")
 			return
@@ -207,6 +208,9 @@ func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User
 	}
 	if !errors.Is(err, errGuideBusy) {
 		h.log.Warn("log.guide_failed", "error", err.Error())
+	}
+	if limit > 0 { // it got none, and is asked to come back
+		_ = h.c.Unhit(r.Context(), asked, time.Hour)
 	}
 	w.Header().Set("Retry-After", "60")
 	httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.guide_busy")

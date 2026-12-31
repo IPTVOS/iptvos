@@ -55,6 +55,7 @@ type guideCache struct {
 	mu      sync.Mutex
 	files   map[string]*guideFile
 	mem     map[string]*guideMem
+	asked   map[string]int // players in open, by key: what they wait for is not removed
 	once    sync.Once
 	group   singleflight.Group
 	slots   chan struct{}
@@ -84,7 +85,7 @@ type guideFile struct {
 }
 
 func newGuideCache(dataDir string) *guideCache {
-	c := &guideCache{files: map[string]*guideFile{}, mem: map[string]*guideMem{}, slots: make(chan struct{}, guideRenders), memory: make(chan struct{}, 1),
+	c := &guideCache{files: map[string]*guideFile{}, mem: map[string]*guideMem{}, asked: map[string]int{}, slots: make(chan struct{}, guideRenders), memory: make(chan struct{}, 1),
 		free: func(dir string) uint64 {
 			used, total, ok := sysmon.DiskUsage(dir)
 			if !ok {
@@ -109,6 +110,16 @@ func (c *guideCache) open(ctx context.Context, key string, render func(context.C
 			_ = os.MkdirAll(c.dir, 0o700)
 		}
 	})
+	c.mu.Lock()
+	c.asked[key]++
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		if c.asked[key]--; c.asked[key] == 0 {
+			delete(c.asked, key)
+		}
+		c.mu.Unlock()
+	}()
 	if d := c.have(key); d != nil {
 		return d, nil
 	}
@@ -161,11 +172,14 @@ func (c *guideCache) release(key string, m *guideMem) {
 	time.AfterFunc(guideMemAge, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if c.mem[key] == m && m.readers == 0 && time.Since(m.used) >= guideMemAge {
+		if c.mem[key] == m && c.idle(key, m) && time.Since(m.used) >= guideMemAge {
 			delete(c.mem, key)
 		}
 	})
 }
+
+// idle: nobody reads a document in memory or waits for it (c.mu held).
+func (c *guideCache) idle(key string, m *guideMem) bool { return m.readers == 0 && c.asked[key] == 0 }
 
 // take waits for a place in slots.
 func take(ctx context.Context, slots chan struct{}) error {
@@ -256,17 +270,43 @@ func (c *guideCache) makeFile(ctx context.Context, key string, render func(conte
 	return nil
 }
 
-// memWriter holds up to left bytes more.
+// memWriter holds a document in the making. It has left bytes of the memory
+// for guides; when they are used up, documents nobody needs now go.
 type memWriter struct {
 	bytes.Buffer
+	c    *guideCache
 	left int64
 }
 
 func (m *memWriter) Write(p []byte) (int, error) {
-	if m.left -= int64(len(p)); m.left < 0 {
-		return 0, errGuideBusy
+	m.left -= int64(len(p))
+	for m.left < 0 {
+		n := m.c.dropIdle()
+		if n == 0 {
+			return 0, errGuideBusy
+		}
+		m.left += n
 	}
 	return m.Buffer.Write(p)
+}
+
+// dropIdle removes the idle document in memory that was read last the longest
+// ago and returns its size; 0 = there is none.
+func (c *guideCache) dropIdle() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	oldest := ""
+	for k, m := range c.mem {
+		if c.idle(k, m) && (oldest == "" || m.used.Before(c.mem[oldest].used)) {
+			oldest = k
+		}
+	}
+	if oldest == "" {
+		return 0
+	}
+	n := int64(len(c.mem[oldest].data))
+	delete(c.mem, oldest)
+	return n
 }
 
 func (c *guideCache) makeMem(ctx context.Context, key string, render func(context.Context, io.Writer) error) error {
@@ -274,17 +314,12 @@ func (c *guideCache) makeMem(ctx context.Context, key string, render func(contex
 		return err
 	}
 	defer func() { <-c.memory }()
+	buf := &memWriter{c: c, left: guideMemBytes}
 	c.mu.Lock()
-	left := int64(guideMemBytes)
-	for k, m := range c.mem {
-		if m.readers == 0 {
-			delete(c.mem, k)
-			continue
-		}
-		left -= int64(len(m.data))
+	for _, m := range c.mem {
+		buf.left -= int64(len(m.data))
 	}
 	c.mu.Unlock()
-	buf := &memWriter{left: left}
 	gz, _ := gzip.NewWriterLevel(buf, gzip.BestSpeed)
 	if err := render(ctx, gz); err != nil {
 		return err
@@ -309,7 +344,7 @@ func (c *guideCache) trim(keep string, now time.Time) {
 	}
 	var sum int64
 	for k, g := range c.files {
-		if k != keep && now.Sub(g.made) > guideCacheAge {
+		if k != keep && c.asked[k] == 0 && now.Sub(g.made) > guideCacheAge {
 			drop(k)
 			continue
 		}
@@ -318,7 +353,7 @@ func (c *guideCache) trim(keep string, now time.Time) {
 	for sum > guideCacheBytes {
 		oldest := ""
 		for k, g := range c.files {
-			if k != keep && (oldest == "" || g.used.Before(c.files[oldest].used)) {
+			if k != keep && c.asked[k] == 0 && (oldest == "" || g.used.Before(c.files[oldest].used)) {
 				oldest = k
 			}
 		}

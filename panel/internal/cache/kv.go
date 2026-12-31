@@ -88,6 +88,15 @@ func (c *Cache) Hit(ctx context.Context, key string, window time.Duration) (int6
 	return incr.Val(), nil
 }
 
+// Unhit takes one attempt of Hit back.
+func (c *Cache) Unhit(ctx context.Context, key string, window time.Duration) error {
+	pipe := c.rdb.TxPipeline()
+	pipe.Decr(ctx, key)
+	pipe.ExpireNX(ctx, key, window) // the window ended in between: this one ends too
+	_, err := pipe.Exec(ctx)
+	return err
+}
+
 // FlushAccessCache drops cached stream entitlements (after bouquet changes).
 func (c *Cache) FlushAccessCache(ctx context.Context) {
 	iter := c.rdb.Scan(ctx, 0, "acl:*", 1000).Iterator()
