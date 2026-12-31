@@ -81,3 +81,44 @@ func TestPrincipalSees(t *testing.T) {
 		t.Error("no account sees billing")
 	}
 }
+
+// TestStaffPagesReachTheirRoutes: what the pages of an area ask the server
+// for is open to that area, and nothing more than reading in another one.
+func TestStaffPagesReachTheirRoutes(t *testing.T) {
+	cases := []struct {
+		area, path  string
+		read, write bool
+	}{
+		{"", "/api/admin/move/state", true, false}, // every page
+		{"", "/api/admin/modules", true, false},
+		{"", "/api/admin/whmcs-module", true, false}, // the account's own page
+		{"", "/api/admin/geo", true, false},
+		{"lines", "/api/admin/trials", true, true},
+		{"lines", "/api/admin/restream-packages", true, true},
+		{"lines", "/api/admin/fingerprint/detect", true, true},
+		{"lines", "/api/admin/bouquets", true, false}, // chosen on the line and the package
+		{"lines", "/api/admin/categories", true, false},
+		{"vod", "/api/admin/categories", true, false},
+		{"channels", "/api/admin/start-passes/3", true, true},
+		{"billing", "/api/admin/plans", true, true},
+		{"billing", "/api/admin/account-plans", true, true},
+		{"accounts", "/api/admin/plans", true, false}, // chosen on the account
+		{"settings", "/api/admin/status-page", true, true},
+		{"servers", "/api/admin/status-page/incidents/4/updates", true, true},
+		{"servers", "/api/admin/maintenance", true, true}, // the tab of Incidents
+		{"support", "/api/admin/bouquets", false, false},
+		{"lines", "/api/admin/plans", false, false},
+	}
+	for _, c := range cases {
+		perms := map[string]string{c.area: "write"}
+		if got := staffAllows(perms, c.path, false); got != c.read {
+			t.Errorf("%s reads %s: %v", c.area, c.path, got)
+		}
+		if got := staffAllows(perms, c.path, true); got != c.write {
+			t.Errorf("%s changes %s: %v", c.area, c.path, got)
+		}
+		if staffAllows(map[string]string{c.area: "read"}, c.path, true) {
+			t.Errorf("%s read only: changes %s", c.area, c.path)
+		}
+	}
+}

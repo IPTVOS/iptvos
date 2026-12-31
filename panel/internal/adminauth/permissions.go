@@ -28,10 +28,22 @@ var areaOfPrefix = map[string][]string{
 	"accounts": {"accounts"}, "reseller-reports": {"accounts"}, "reseller-groups": {"accounts"}, "webhooks": {"settings"},
 	"billing": {"billing"}, "shop": {"billing"},
 	"storefronts": {"storefronts", "billing"}, "storefront-demo-images": {"storefronts", "billing"}, "storefront-settings": {"storefronts", "billing"}, // the shops: their own right, or the payments'
-	"settings": {"settings"}, "apps": {"settings"}, "integrations": {"settings"}, "notify": {"settings"}, "logs": {"settings"}, "netguard": {"settings"}, "maintenance": {"settings"},
+	"settings": {"settings"}, "apps": {"settings"}, "integrations": {"settings"}, "notify": {"settings"}, "logs": {"settings"}, "netguard": {"settings"}, "maintenance": {"settings", "servers"},
 	"vpn": {"settings"}, "domains": {"settings"}, "security": {"settings"}, "origin": {"settings"}, "email-guard": {"settings"},
 	"mail-settings": {"settings"}, "mail-templates": {"settings"}, "status-clips": {"settings"}, "tools": {"settings"},
-	"audit": {"audit"},
+	"modules": {"monitor"}, "move": {"monitor"}, "geo": {"monitor"}, "whmcs-module": {"monitor"}, // read by every page, or by the account's own page (Move to another server itself is the owner's)
+	"trials": {"lines"}, "restream-packages": {"lines"}, "fingerprint": {"lines"},
+	"start-passes": {"channels"}, // the progress of "start channels"
+	"plans":        {"billing"}, "account-plans": {"billing"},
+	"status-page": {"settings", "servers"}, // its settings tab, and Incidents: the component and the public updates
+	"audit":       {"audit"},
+}
+
+// alsoReads: areas that may read (never change) a list of another area,
+// because their own pages choose from it: a line and a package have bouquets,
+// an account gets an unlimited plan.
+var alsoReads = map[string][]string{
+	"bouquets": {"lines"}, "categories": {"lines", "vod"}, "plans": {"accounts"},
 }
 
 // areaOfV1 maps /api/v1/<prefix>/… (Reseller API v1) to areas.
@@ -72,6 +84,14 @@ func staffAllows(perms map[string]string, path string, write bool) bool {
 			return true
 		case "read":
 			if !write {
+				return true
+			}
+		}
+	}
+	if rest, ok := strings.CutPrefix(path, "/api/admin/"); ok && !write {
+		list, _, _ := strings.Cut(rest, "/")
+		for _, area := range alsoReads[list] {
+			if perms[area] == "read" || perms[area] == "write" {
 				return true
 			}
 		}
