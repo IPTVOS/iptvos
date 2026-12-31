@@ -72,7 +72,7 @@ type Guard struct {
 }
 
 type lists struct {
-	domains map[string]string // domain → its source
+	domains map[string]string // domain → its source (one of them)
 	rules   map[string]string // domain → "block" | "allow"
 }
 
@@ -239,11 +239,17 @@ func (g *Guard) setting(ctx context.Context, key string) string {
 
 // Sources: the lists to sync.
 func (g *Guard) Sources(ctx context.Context) []Source {
+	out, _ := g.sources(ctx)
+	return out
+}
+
+func (g *Guard) sources(ctx context.Context) ([]Source, error) {
 	var out []Source
-	if v := g.setting(ctx, sourcesKey); v != "" && json.Unmarshal([]byte(v), &out) == nil {
-		return out
+	v, err := g.set.Setting(ctx, sourcesKey, "")
+	if err == nil && v != "" && json.Unmarshal([]byte(v), &out) == nil {
+		return out, nil
 	}
-	return DefaultSources
+	return DefaultSources, err
 }
 
 // States: how each source's last sync went.
@@ -263,24 +269,52 @@ func (g *Guard) SetSources(ctx context.Context, in []Source) error {
 		}
 		names[in[i].Name] = true
 	}
+	before, err := g.sources(ctx)
+	if err != nil {
+		return err
+	}
 	b, _ := json.Marshal(in)
 	if err := g.set.SetSetting(ctx, sourcesKey, string(b)); err != nil {
 		return err
 	}
-	keep := make([]string, 0, len(in))
-	for n := range names {
-		keep = append(keep, n)
-	}
-	if _, err := g.pool.Exec(ctx, `DELETE FROM disposable_domains WHERE NOT (source = ANY($1))`, keep); err != nil {
+	if err := g.saveStates(ctx, g.States(ctx), before, in); err != nil {
 		return err
 	}
 	return g.Load(ctx)
 }
 
+// saveStates keeps the states of the lists that are still as they were
+// (synced: when the states were made). A list removed or with a new address
+// starts afresh: what it had must neither count as unchanged (ETag) nor as
+// its size before. A removed one takes its domains with it.
+func (g *Guard) saveStates(ctx context.Context, states map[string]SourceState, synced, now []Source) error {
+	urls := map[string]string{}
+	keep := make([]string, 0, len(now))
+	for _, src := range now {
+		urls[src.Name] = src.URL
+		keep = append(keep, src.Name)
+	}
+	for _, src := range synced {
+		if u, ok := urls[src.Name]; !ok || u != src.URL {
+			delete(states, src.Name)
+		}
+	}
+	for name := range states {
+		if _, ok := urls[name]; !ok {
+			delete(states, name)
+		}
+	}
+	if _, err := g.pool.Exec(ctx, `DELETE FROM disposable_domains WHERE NOT (source = ANY($1))`, keep); err != nil {
+		return err
+	}
+	b, _ := json.Marshal(states)
+	return g.set.SetSetting(ctx, stateKey, string(b))
+}
+
 // Load reads the synced domains and the rules into memory.
 func (g *Guard) Load(ctx context.Context) error {
 	l := &lists{domains: make(map[string]string, 150_000), rules: map[string]string{}}
-	rows, err := g.pool.Query(ctx, `SELECT domain, source FROM disposable_domains`)
+	rows, err := g.pool.Query(ctx, `SELECT domain, min(source) FROM disposable_domains GROUP BY domain`)
 	if err != nil {
 		return err
 	}
@@ -317,7 +351,11 @@ func (g *Guard) Sync(ctx context.Context, force bool) {
 	defer g.syncing.Store(false)
 	states := g.States(ctx)
 	changed := false
-	for _, src := range g.Sources(ctx) {
+	sources, err := g.sources(ctx)
+	if err != nil {
+		return
+	}
+	for _, src := range sources {
 		if !src.Enabled {
 			continue
 		}
@@ -340,8 +378,9 @@ func (g *Guard) Sync(ctx context.Context, force bool) {
 		}
 		states[src.Name] = st
 	}
-	b, _ := json.Marshal(states)
-	_ = g.set.SetSetting(ctx, stateKey, string(b))
+	if now, err := g.sources(ctx); err == nil { // the lists may have been changed meanwhile
+		_ = g.saveStates(ctx, states, sources, now)
+	}
 	if changed {
 		_ = g.Load(ctx)
 	}
@@ -395,7 +434,7 @@ func (g *Guard) syncSource(ctx context.Context, src Source, st SourceState) (n, 
 	if _, err := tx.Exec(ctx, `DELETE FROM disposable_domains d WHERE d.source = $1 AND NOT EXISTS (SELECT 1 FROM dispo_new n WHERE n.domain = d.domain)`, src.Name); err != nil {
 		return 0, 0, "", err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO disposable_domains (domain, source) SELECT domain, $1 FROM dispo_new ON CONFLICT (domain) DO NOTHING`, src.Name); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO disposable_domains (domain, source) SELECT domain, $1 FROM dispo_new ON CONFLICT DO NOTHING`, src.Name); err != nil {
 		return 0, 0, "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
