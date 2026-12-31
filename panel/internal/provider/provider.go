@@ -182,7 +182,8 @@ func (s *Service) Forget(id int64) {
 
 // Check probes one URL using the provider's access data, only when a
 // connection is free, one check at a time and with a short pause between
-// checks. p may be nil for streams without a provider. ua / referer are the
+// checks; never for a disabled provider (ErrDisabled). p may be nil for
+// streams without a provider. ua / referer are the
 // source's own request headers ("" = the provider's user agent / none).
 // timeout is the longest the check may take (0 = the probe default).
 func (s *Service) Check(ctx context.Context, p *store.Provider, rawURL, ua, referer string, timeout time.Duration) (probe.Result, error) {
@@ -194,6 +195,9 @@ func (s *Service) Check(ctx context.Context, p *store.Provider, rawURL, ua, refe
 		defer cancel()
 	}
 	if p != nil {
+		if !p.Enabled {
+			return probe.Result{}, ErrDisabled
+		}
 		conn, err := s.Open(p)
 		if err != nil {
 			return probe.Result{}, err

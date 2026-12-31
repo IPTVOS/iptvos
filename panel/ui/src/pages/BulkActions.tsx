@@ -1,6 +1,6 @@
 import { isResellerRole } from '../lib/types';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square } from 'lucide-react';
+import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MonitorSmartphone } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { BULK_SYNC_MAX, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
@@ -9,6 +9,7 @@ import { api, noAnswer } from '../lib/api';
 import { startText } from './StartReasons';
 import { ServerTree, useEngineServers, type EngineServer } from './ChannelEngineServers';
 import { normaliseTree, type SourceMode, type TreeRow } from '../lib/serverTree';
+import { ARCHIVE_DAYS } from './ChannelAdvanced';
 import { OffsetSelect } from './EPGPicker';
 import { RESTART_OFF, RestartScheduleFields } from './StreamRestart';
 import type { Package, RestartSchedule } from '../lib/types';
@@ -335,6 +336,9 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
                   { label: t('admin.title_sync'), icon: <RefreshCcw />, onSelect: () => valueDialog(t('admin.title_sync'), (set) => <NameSyncBody set={set} />, 'name_sync') },
                   { label: t('admin.epg_offset'), icon: <Clock />, onSelect: () => valueDialog(t('admin.epg_offset'), (set) => <EPGOffsetBody set={set} />, 'epg_offset') },
                   { label: t('admin.auto_restart'), icon: <TimerReset />, onSelect: () => valueDialog(t('admin.auto_restart'), (set) => <RestartBody set={set} />, 'restart_schedule') },
+                  { label: t('admin.archive_title'), icon: <History />, onSelect: () => valueDialog(t('admin.archive_title'), (set) => <ArchiveBody set={set} />, 'archive_days') },
+                  { label: t('admin.source_user_agent'), icon: <MonitorSmartphone />, onSelect: () => valueDialog(t('admin.source_user_agent'), (set) => <HeaderBody set={set} field="source_user_agent" />, 'user_agent') },
+                  { label: t('admin.source_referer'), icon: <Link2 />, onSelect: () => valueDialog(t('admin.source_referer'), (set) => <HeaderBody set={set} field="source_referer" />, 'referer') },
                 ]} />
             </>
           );
@@ -401,6 +405,34 @@ function RestartBody({ set }: { set: (v: Record<string, unknown>) => void }) {
   );
 }
 
+
+function ArchiveBody({ set }: { set: (v: Record<string, unknown>) => void }) {
+  const { t } = useI18n();
+  const [v, setV] = useState(0);
+  set({ archive_days: v });
+  return (
+    <>
+      <Field label={t('admin.archive_days')} hint={t('admin.bulk_archive_hint')}>
+        {(id) => <Select id={id} value={v} onChange={(e) => { setV(Number(e.target.value)); set({ archive_days: Number(e.target.value) }); }}>
+          <option value={0}>{t('admin.archive_off')}</option>
+          {ARCHIVE_DAYS.map((d) => <option key={d} value={d}>{t('admin.archive_n_days', { n: d })}</option>)}
+        </Select>}
+      </Field>
+      {v > 0 && <Alert tone="warning">{t('admin.bulk_archive_warning')}</Alert>}
+    </>
+  );
+}
+
+function HeaderBody({ set, field }: { set: (v: Record<string, unknown>) => void; field: 'source_user_agent' | 'source_referer' }) {
+  const { t } = useI18n();
+  const [v, setV] = useState('');
+  set({ [field]: v });
+  return (
+    <Field label={t(`admin.${field}`)} hint={t(`admin.bulk_${field}_hint`)}>
+      {(id) => <Input id={id} value={v} maxLength={512} className="font-mono text-[13px]" onChange={(e) => { setV(e.target.value); set({ [field]: e.target.value }); }} />}
+    </Field>
+  );
+}
 
 function EPGOffsetBody({ set }: { set: (v: Record<string, unknown>) => void }) {
   const { t } = useI18n();

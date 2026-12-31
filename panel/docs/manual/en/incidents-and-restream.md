@@ -13,7 +13,7 @@ This chapter covers three ways the panel points you to problems:
 - **Stream health** decides when a channel counts as unstable.
 
 The running example: the load balancer "LB Frankfurt" fails at night, and the
-line `muster-kunde` shows up under **Restream suspects** with 80 points.
+line `muster-kunde` shows up under **Restream suspects** with 70 points.
 
 In the menu, **Incidents** (BETA) is under **Monitor**; **Restream suspects**
 is a tab of that page, next to **Open**, **Resolved** and **Maintenance** (the
@@ -98,6 +98,13 @@ Notifications**:
   listed. It closes when a report finds nothing.
 - With the channel report off, every channel with a problem gets its own
   incident.
+
+A channel counts as down when all its sources rest after failing, or after three
+failures in a row without a picture in between. With the report off you get one
+alert for that and one all-clear when it plays again, when a check of its source
+works, or when you stop or disable it. A channel that plays on a backup or on
+another server is not down. If nobody watches the channel any more, its outage
+closes after 24 hours without a message.
 
 **Problems before a channel is listed** sets how many problems a channel needs
 before it is in the report (default 5).
@@ -217,12 +224,12 @@ At the bottom of the page is the **Settings** card with **Restream whitelist**:
 panel)." This only concerns lines of the restream kind, not the list above.
 1 to 1,000 entries are allowed, default 100.
 
-### Example: `muster-kunde` with 80 points
+### Example: `muster-kunde` with 70 points
 
-The list shows `muster-kunde` in red with 80 points:
+The list shows `muster-kunde` in red with 70 points:
 
 - **Server address** +40 (a data centre),
-- **Watches around the clock** +30,
+- **Plays around the clock** +20,
 - **FFmpeg-based player** +10 (`Lavf/…`).
 
 1. **Fingerprint** on the channel the line is watching. To check everyone on
@@ -257,7 +264,7 @@ channel nobody watches one by one with **Check source** (chapter
 
 | Shown as | Meaning | Notification |
 |---|---|---|
-| **Not working** | 3 failed starts in a row, or every source failed | yes, critical |
+| **Not working** | 3 failed starts in a row, or every source failed | yes, critical, once per outage |
 | **Unstable** | As many failures in the time window as set in **Unstable after … failures** | yes, at most once per time window |
 | **Frozen picture** | The picture has not changed for 10 seconds, or no new picture for 8 seconds while the sound goes on | yes, at most once an hour |
 | **Looping ({n}×)** | The timestamps jump, or the same pictures come again in the same order | from 3 loops in 10 minutes |

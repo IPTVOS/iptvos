@@ -53,7 +53,8 @@ func (s *Store) SaveRestreamScores(ctx context.Context, scores map[int64]Restrea
 	ids := make([]int64, 0, len(scores))
 	for id, sc := range scores {
 		ids = append(ids, id)
-		if _, err := tx.Exec(ctx, `INSERT INTO restream_suspects (user_id, score, reasons, updated_at) VALUES ($1, $2, $3, now())
+		if _, err := tx.Exec(ctx, `INSERT INTO restream_suspects (user_id, score, reasons, updated_at)
+			SELECT id, $2, $3, now() FROM users WHERE id = $1 -- a line deleted during the run is left out
 			ON CONFLICT (user_id) DO UPDATE SET score = EXCLUDED.score, reasons = EXCLUDED.reasons, updated_at = now()`,
 			id, sc.Score, sc.Reasons); err != nil {
 			return mapErr(err)

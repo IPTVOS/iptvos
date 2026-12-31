@@ -117,7 +117,9 @@ func (s *Service) count(ev Event) bool {
 	}
 	kind := eventKind(ev.Key)
 	now := time.Now()
-	g.dayCount(link, name, kind, ev.Level == LevelResolved, now) // the daily e-mail counts always
+	if !ev.Repeat || ev.Level == LevelResolved {
+		g.dayCount(link, name, kind, ev.Level == LevelResolved, now) // the daily e-mail counts always
+	}
 	if !g.on {
 		return false
 	}
@@ -133,6 +135,9 @@ func (s *Service) count(ev Event) bool {
 		return true
 	case kind == "down" || kind == "dead":
 		c.down = true
+	}
+	if ev.Repeat {
+		return true
 	}
 	if t, ok := c.last[kind]; ok && now.Sub(t) < digestEpisode {
 		return true

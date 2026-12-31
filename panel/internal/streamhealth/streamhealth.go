@@ -11,8 +11,10 @@
 //     no audio, looping, low bitrate) are kept per channel and notified
 //     (quality.go).
 //
-// After deadAfter failures in a row a channel counts as not working and the
-// team is notified.
+// A channel counts as not working when every source of it rests after
+// failing, or after deadAfter failures in a row without playing in between.
+// Its outage then opens: the team is notified once, whatever failed or was
+// checked before, and once more when the channel works again.
 package streamhealth
 
 import (
@@ -21,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/alert"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/notify"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
@@ -37,7 +40,7 @@ type Service struct {
 	st     *store.Store
 	set    *settings.Service
 	log    *i18n.Logger
-	notify *notify.Service
+	notify alert.Notifier
 
 	engine atomic.Pointer[RunningEngine] // the stream engine (#82); nil: nothing runs
 	qual   qualityTracker
@@ -54,7 +57,7 @@ type RunningEngine interface {
 func (s *Service) SetEngine(e RunningEngine) { s.engine.Store(&e) }
 
 func New(st *store.Store, set *settings.Service, log *i18n.Logger) *Service {
-	return &Service{st: st, set: set, log: log}
+	return &Service{st: st, set: set, log: log, notify: (*notify.Service)(nil)}
 }
 
 func (s *Service) SetNotifier(n *notify.Service) { s.notify = n }
@@ -71,6 +74,7 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-scan.C:
 			s.markRunning(ctx)
+			s.endIdle(ctx)
 			s.checkQuality(ctx)
 		case <-cycle.C:
 			s.checkUnstable(ctx)
@@ -82,6 +86,21 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) markRunning(ctx context.Context) {
 	if e := s.engine.Load(); e != nil {
 		s.markRunningIDs(ctx, (*e).RunningChannels())
+	}
+}
+
+// outageQuiet closes an outage without another failure (nobody watches the
+// channel any more), like its incident; its next failure is a new one.
+const outageQuiet = 24 * time.Hour
+
+// endIdle closes the outages of channels that were stopped or disabled, and
+// the quiet ones.
+func (s *Service) endIdle(ctx context.Context) {
+	if ids, err := s.st.EndIdleOutages(ctx); err == nil {
+		s.allClear(ctx, ids, "notify.stream_off", false)
+	}
+	if ids, err := s.st.EndQuietOutages(ctx, outageQuiet); err == nil {
+		s.allClear(ctx, ids, "notify.stream_off", true)
 	}
 }
 
@@ -99,71 +118,97 @@ func (s *Service) markRunningIDs(ctx context.Context, running map[int64]int) {
 			main = append(main, id)
 		}
 	}
-	_ = s.st.HealthOK(ctx, main, "ok", false)
-	_ = s.st.HealthOK(ctx, backup, "backup", false)
-	// a channel that was down plays again: its incident is over
-	for id := range running {
-		key := "stream:" + strconv.FormatInt(id, 10)
-		if s.notify.HasIncident(key) {
-			name := strconv.FormatInt(id, 10)
-			if st, err := s.st.StreamByID(ctx, id); err == nil {
-				name = st.Slug
-			}
-			s.notify.Resolve(notify.TypeStream, key, "notify.stream_back", map[string]string{"stream": name}, "/channels/"+strconv.FormatInt(id, 10))
-		}
+	s.works(ctx, main, "ok", false)
+	s.works(ctx, backup, "backup", false)
+}
+
+// works records channels as working and sends the all-clear of those that
+// were reported down.
+func (s *Service) works(ctx context.Context, ids []int64, status string, checked bool) {
+	back, err := s.st.HealthOK(ctx, ids, status, checked)
+	if err != nil {
+		s.log.Warn("log.stream_health_failed", "error", err.Error())
 	}
+	s.allClear(ctx, back, "notify.stream_back", false)
+}
+
+func (s *Service) allClear(ctx context.Context, ids []int64, key string, quiet bool) {
+	for _, id := range ids {
+		name := strconv.FormatInt(id, 10)
+		if st, err := s.st.StreamByID(ctx, id); err == nil {
+			name = st.Name
+		}
+		s.notify.Notify(notify.Event{Type: notify.TypeStream, Level: notify.LevelResolved, Key: key, Args: map[string]string{"stream": name},
+			Link: "/channels/" + strconv.FormatInt(id, 10), Incident: outageKey(id), Repeat: quiet})
+	}
+}
+
+func outageKey(id int64) string { return "stream:" + strconv.FormatInt(id, 10) }
+
+// ChannelPlays takes that channel id started to play, from source (0 the
+// primary), on a stream server (streamlink.HealthSink).
+func (s *Service) ChannelPlays(id int64, source int) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s.markRunningIDs(ctx, map[int64]int{id: source})
 }
 
 // SourceFailures takes n source failures of channel id the 2.0 stream
 // servers reported (#82; streamlink.HealthSink).
-func (s *Service) SourceFailures(id int64, source, n int, down bool) {
+func (s *Service) SourceFailures(id int64, source, n int, plays, down bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	s.sourceFailed(ctx, id, source, n, down)
+	s.sourceFailed(ctx, id, source, n, plays, down)
 }
 
 // maxFailuresNoted caps the failures noted from one report (a source that
 // fails in a fast loop).
 const maxFailuresNoted = 10
 
-func (s *Service) sourceFailed(ctx context.Context, id int64, source, n int, down bool) {
-	limit := deadAfter
-	if down {
-		limit = 1
-	}
-	h, err := s.st.HealthFailed(ctx, id, "ingest failed", false, limit)
+func (s *Service) sourceFailed(ctx context.Context, id int64, source, n int, plays, down bool) {
 	for range min(n, maxFailuresNoted) {
 		_ = s.st.RecordFailure(ctx, id, source)
 	}
-	if err == nil && h != nil && h.Status == "dead" && h.Fails == limit {
-		s.notifyDown(ctx, id)
+	if plays { // on another source, or on another server
+		return
+	}
+	limit := deadAfter
+	if down {
+		limit = 0
+	}
+	h, err := s.st.HealthFailed(ctx, id, "ingest failed", false, n, limit)
+	if err != nil {
+		s.log.Warn("log.stream_health_failed", "error", err.Error())
+		return
+	}
+	if h.Status != "dead" {
+		return
+	}
+	if opened, err := s.st.OpenOutage(ctx, id); err == nil {
+		s.notifyDown(ctx, id, !opened)
 	}
 }
 
 // Record stores the result of a manual check: working or not working.
 func (s *Service) Record(ctx context.Context, id int64, ok bool, msg string) {
 	if ok {
-		_ = s.st.HealthOK(ctx, []int64{id}, "ok", true)
+		s.works(ctx, []int64{id}, "ok", true)
 		return
 	}
 	if msg == "" {
 		msg = "check failed"
 	}
-	_, _ = s.st.HealthFailed(ctx, id, msg, true, 1)
+	_, _ = s.st.HealthFailed(ctx, id, msg, true, 1, 1)
 }
 
-func (s *Service) notifyDown(ctx context.Context, id int64) {
-	if s.notify == nil {
-		return
-	}
+func (s *Service) notifyDown(ctx context.Context, id int64, repeat bool) {
 	st, err := s.st.StreamByID(ctx, id)
 	if err != nil {
 		return
 	}
 	s.notify.Notify(notify.Event{Type: notify.TypeStream, Level: notify.LevelCritical, Key: "notify.streams_dead",
 		Args: map[string]string{"n": "1", "streams": st.Name}, Link: "/channels/" + strconv.FormatInt(id, 10),
-		Dedupe: "stream_dead:" + strconv.FormatInt(id, 10), Window: time.Hour,
-		Incident: "stream:" + strconv.FormatInt(id, 10), ResolveAfter: 24 * time.Hour})
+		Incident: outageKey(id), Repeat: repeat, ResolveAfter: outageQuiet})
 }
 
 // Window returns the period and the number of failures within it that make

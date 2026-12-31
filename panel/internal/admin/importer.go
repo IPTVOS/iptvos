@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -64,6 +63,7 @@ const (
 	actAdd    = "add"
 	actSkip   = "skip"
 	actUpdate = "update"
+	actBackup = "backup" // add the entry's source to the matching live channel as a backup
 )
 
 type previewGroup struct {
@@ -451,6 +451,12 @@ type importRequest struct {
 	// catch-up days of each channel, at most 30) and the stream server that records.
 	ArchiveDays     *int `json:"archive_days"`
 	ArchiveServerID *int `json:"archive_server_id"` // one of server_ids (0: the engine picks)
+	// What the existing live channels take over when they are updated: without
+	// these they keep their stream servers, their catch-up and an EPG id they
+	// have (an empty one is filled).
+	UpdateServers bool `json:"update_servers"`
+	UpdateArchive bool `json:"update_archive"`
+	UpdateEPG     bool `json:"update_epg"`
 	// Remote series library for the groups imported as series (as_series): 0 =
 	// the first one, or a new one named SeriesLibraryName ("" = "Series").
 	SeriesLibraryID   int    `json:"series_library_id"`
@@ -645,7 +651,12 @@ type importTarget struct {
 	duplicates string
 	asSeries   bool
 	language   string // the content language of the group's films and series ("" = not known)
+	set        updateSets
 }
+
+// updateSets is what an update sets on an existing live channel besides its
+// source (importRequest.Update…).
+type updateSets struct{ servers, archive, epg bool }
 
 // resolvedEdit is a checked entryEdit.
 type resolvedEdit struct {
@@ -655,7 +666,9 @@ type resolvedEdit struct {
 	explicitAddition bool
 }
 
-func validAction(a string) bool { return a == "" || a == actAdd || a == actSkip || a == actUpdate }
+func validAction(a string) bool {
+	return a == "" || a == actAdd || a == actSkip || a == actUpdate || a == actBackup
+}
 
 func hasControl(s string) bool { return strings.IndexFunc(s, unicode.IsControl) >= 0 }
 
@@ -730,7 +743,10 @@ func groupDelivery(def store.ImportDelivery, m groupMapping) (store.ImportDelive
 func resolveEdit(e entryEdit, typ string, catByID map[int]store.Category) (resolvedEdit, string) {
 	out := resolvedEdit{action: e.Action, explicitAddition: e.Action == actAdd}
 	if !validAction(e.Action) {
-		return out, "action must be add, skip or update"
+		return out, "action must be add, skip, update or backup"
+	}
+	if e.Action == actBackup && typ != "live" {
+		return out, "only a live channel takes a backup source"
 	}
 	if e.Name != nil {
 		n := strings.TrimSpace(*e.Name)
@@ -792,6 +808,7 @@ func findEdited(group []int, entries []store.ImportEntry, e entryEdit, used map[
 type importPlan struct {
 	create  []store.ImportEntry
 	updates []store.ImportUpdate
+	backups []store.ImportBackup
 	skipped int
 	refs    map[gkey][]store.CategoryRef // categories per group (for bouquets / adult)
 	series  []seriesTitle                // series of the groups imported as series
@@ -895,7 +912,7 @@ func planImport(entries []store.ImportEntry, matches []*dupMatch, targets map[gk
 		if action == "" {
 			action = defaultAction(m, skipExisting)
 		}
-		if action == actUpdate && m == nil {
+		if (action == actUpdate || action == actBackup) && m == nil {
 			action = actAdd // the channel is gone: add it
 		}
 		if m != nil || action != actSkip {
@@ -907,18 +924,28 @@ func planImport(entries []store.ImportEntry, matches []*dupMatch, targets map[gk
 				p.skipped++
 			}
 			continue
+		case actBackup:
+			if m.By == "url" {
+				p.skipped++ // the channel plays this very source
+				continue
+			}
+			p.backups = append(p.backups, store.ImportBackup{ID: m.ID, URL: e.URL})
+			continue
 		case actUpdate:
 			if updated[m.ID] {
 				p.skipped++ // one update per existing channel
 				continue
 			}
 			updated[m.ID] = true
-			// the group's start mode, servers and catch-up for the existing channel too (#523)
+			// the group's delivery for the existing channel too (#523): direct
+			// playback of a VOD stream, servers and catch-up of a live channel
+			// when this import sets them
 			d := t.delivery
 			if d.ArchiveDays == archiveFromPlaylist {
 				d.ArchiveDays = min(e.CatchupDays, 30)
 			}
-			u := store.ImportUpdate{ID: m.ID, URL: e.URL, Logo: e.Logo, TvgID: e.TvgID, UserAgent: e.UserAgent, Referer: e.Referer, Delivery: &d}
+			u := store.ImportUpdate{ID: m.ID, URL: e.URL, Logo: e.Logo, TvgID: e.TvgID, UserAgent: e.UserAgent, Referer: e.Referer, Delivery: &d,
+				SetTvgID: t.set.epg && e.TvgID != "", SetServers: t.set.servers, SetArchive: t.set.archive}
 			if ed.name != nil {
 				u.Name = *ed.name // the name only changes when edited
 			}
@@ -926,7 +953,7 @@ func planImport(entries []store.ImportEntry, matches []*dupMatch, targets map[gk
 				u.Logo = *ed.logo
 			}
 			if ed.tvg != nil {
-				u.TvgID = *ed.tvg
+				u.TvgID, u.SetTvgID = *ed.tvg, true
 			}
 			p.updates = append(p.updates, u)
 			continue
@@ -1012,6 +1039,35 @@ func groupLanguage(group string, ref store.CategoryRef, cats []store.Category, c
 	return ""
 }
 
+// serversNamed: every live channel the plan creates, and every one whose
+// stream servers it sets, gets at least one (#188).
+func (h *Handler) serversNamed(ctx context.Context, p importPlan) (bool, error) {
+	seen := map[string]bool{}
+	check := func(ids []int) (bool, error) {
+		k := fmt.Sprint(ids)
+		if seen[k] {
+			return true, nil
+		}
+		seen[k] = true
+		return h.liveServersOK(ctx, ids)
+	}
+	for _, e := range p.create {
+		if e.Type == "live" {
+			if ok, err := check(e.Delivery.ServerIDs); err != nil || !ok {
+				return ok, err
+			}
+		}
+	}
+	for _, u := range p.updates {
+		if u.SetServers {
+			if ok, err := check(u.Delivery.ServerIDs); err != nil || !ok {
+				return ok, err
+			}
+		}
+	}
+	return true, nil
+}
+
 func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *importRequest) {
 	ctx := r.Context()
 	def := store.ImportDelivery{ServerIDs: in.ServerIDs}
@@ -1027,23 +1083,6 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 	if msg := checkDelivery(&def); msg != "" {
 		h.badRequest(w, r, msg)
 		return
-	}
-	// every live group names a stream server: its own or the request's (#188)
-	for _, m := range in.Mapping {
-		if typ := cmp.Or(m.TargetType, m.Type); typ != "live" {
-			continue
-		}
-		ids := def.ServerIDs
-		if m.ServerIDs != nil {
-			ids = *m.ServerIDs
-		}
-		if ok, err := h.liveServersOK(ctx, ids); err != nil {
-			h.fail(w, r, err)
-			return
-		} else if !ok {
-			h.noServer(w, r)
-			return
-		}
 	}
 	skipExisting := in.SkipExisting == nil || *in.SkipExisting
 	cats, err := h.st.ListCategories(ctx)
@@ -1072,7 +1111,7 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 	targets := map[gkey]importTarget{}
 	var seriesLib *store.Library // the series library of the groups imported as series
 	for _, m := range in.Mapping {
-		t := importTarget{adult: m.Adult}
+		t := importTarget{adult: m.Adult, set: updateSets{in.UpdateServers, in.UpdateArchive, in.UpdateEPG}}
 		switch {
 		case m.TargetCategoryID > 0:
 			c, ok := catByID[m.TargetCategoryID]
@@ -1115,7 +1154,11 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 			t.bouquets = append(t.bouquets, nb)
 		}
 		if m.Duplicates != "" && !validAction(m.Duplicates) {
-			h.badRequest(w, r, "duplicates must be add, skip or update")
+			h.badRequest(w, r, "duplicates must be add, skip, update or backup")
+			return
+		}
+		if m.Duplicates == actBackup && t.ref.Type != "live" {
+			h.badRequest(w, r, m.Name+": only live channels take a backup source")
 			return
 		}
 		t.duplicates = m.Duplicates
@@ -1191,7 +1234,14 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 		exclude[u] = true
 	}
 	plan := planImport(entries, matches, targets, edits, exclude, skipExisting)
-	if len(plan.create) == 0 && len(plan.updates) == 0 && plan.skipped == 0 && len(plan.series) == 0 {
+	if ok, err := h.serversNamed(ctx, plan); err != nil {
+		h.fail(w, r, err)
+		return
+	} else if !ok {
+		h.noServer(w, r)
+		return
+	}
+	if len(plan.create) == 0 && len(plan.updates) == 0 && len(plan.backups) == 0 && plan.skipped == 0 && len(plan.series) == 0 {
 		h.badRequest(w, r, "nothing to import")
 		return
 	}
@@ -1207,7 +1257,7 @@ func (h *Handler) importMapped(w http.ResponseWriter, r *http.Request, in *impor
 		}
 		seriesLib = lib
 	}
-	opt := store.ImportOptions{ProviderID: pid, Bouquets: map[string][]store.CategoryRef{}, AdultGroups: map[store.CategoryRef]bool{}, Updates: plan.updates, NameSync: in.NameSync,
+	opt := store.ImportOptions{ProviderID: pid, Bouquets: map[string][]store.CategoryRef{}, AdultGroups: map[store.CategoryRef]bool{}, Updates: plan.updates, Backups: plan.backups, NameSync: in.NameSync,
 		Language: in.ContentLanguage, DefaultLanguage: h.defaultContentLanguage()}
 	for k, refs := range plan.refs {
 		t := targets[k]

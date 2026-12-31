@@ -218,6 +218,7 @@ type Engine struct {
 	cursors     map[uint64]*seed.Cursor
 	dist        string
 	bridge      int                  // minutes (settingBridge)
+	provOff     []ChannelRef         // live channels whose sources are all of disabled providers: they do not run (sources.go)
 	noServer    []int64              // live channels with no server in their list: they do not run (#188, plan.go)
 	snapshot    map[int64]lineInfo   // the lines of the last build
 	revoked     map[uint64]time.Time // revocations of the last 60 min: sent again to a server that connects
@@ -256,6 +257,7 @@ type Engine struct {
 	released  map[slotKey]time.Time // slots given back lately (a report built before must not bring them back)
 	slotAcct  map[string]int64
 	chanSrc   map[string][]uplink.Source
+	chanRows  map[string][]int // where chanSrc's sources stand in the channel's list, when some are left out (sources.go)
 	poolSince time.Time
 
 	// the admin views (#82): kicked sessions, the start history and health
@@ -855,6 +857,7 @@ func (e *Engine) onReport(rep uplink.Report) {
 	}
 	rep.Providers = e.assignedProviders(l, rep)
 	rep.Viewers = min(max(0, rep.Viewers), len(rep.Sessions))
+	e.sourceRows(&rep)
 	l.rep, l.repAt = rep, now
 	e.reachSeen(rep.LB, rep.Sessions, now) // sessions that started lately (reach.go, #193)
 	e.slotReport(rep.LB, rep, now)
@@ -936,6 +939,10 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	provs, err := e.d.sourceProviders(ctx)
+	if err != nil {
+		return err
+	}
 	pools, err := e.d.providerPools(ctx, func(enc string) (string, error) {
 		if e.o.Box == nil {
 			return "", errors.New("no secret key")
@@ -989,44 +996,31 @@ func (e *Engine) Build(ctx context.Context) error {
 	live, adult := map[int64]bool{}, map[int64]bool{}
 	list := make([]uplink.Channel, 0, len(chans))
 	info := make(map[string]liveChannel, len(chans))
+	chanRows := map[string][]int{}
+	var provOff []ChannelRef // every source is a disabled provider's: they do not run
 	for _, c := range chans {
 		c.Home = homes[c.ID]
 		info[chanID(c.ID)] = c
 		live[c.ID] = true
 		adult[c.ID] = c.Adult
 		ch := uplink.Channel{ID: "c" + strconv.FormatInt(c.ID, 10), Num: uint64(c.ID)}
-		if isPlayout(c.Source) { // a 24/7 channel: its files (sources.go); no backups
-			if pl := playouts[c.ID]; pl != nil {
-				ch.Sources = []uplink.Source{{URL: playoutPrefix, Playout: pl}}
-			}
-		}
-		for i, u := range append([]string{c.Source}, c.Backups...) {
-			if isPlayout(u) {
-				break
-			}
-			if u == "" || len(ch.Sources) == 10 {
-				continue
-			}
-			s := uplink.Source{URL: u, UserAgent: c.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: c.provider(i)}
-			s.Pool = s.Provider != 0 && pools[s.Provider] != nil // its connection comes from the provider's pool (pool.go)
-			if c.Referer != "" {
-				s.Headers = map[string]string{"Referer": c.Referer}
-			}
-			for k, v := range sourceHeaders(c.Source, u, c.Headers) {
-				if s.Headers == nil {
-					s.Headers = map[string]string{}
-				}
-				s.Headers[k] = v
-			}
-			ch.Sources = append(ch.Sources, s)
-		}
+		var off bool
+		var place []int
+		ch.Sources, place, off = channelSources(c, playouts[c.ID], provs, func(p int64) bool { return pools[p] != nil })
 		applyOptions(&ch, c.Opts)
 		if len(ch.Sources) > 0 {
-			c.First = ch.Sources[0].Provider // an empty main source: the first backup's (providers.go)
+			c.First = ch.Sources[0].Provider // without a main source: the first backup's (providers.go)
+			c.MaxConn = provs[c.First].MaxConn
+			if place != nil {
+				chanRows[ch.ID] = place
+			}
 			info[ch.ID] = c
 			list = append(list, ch)
 		} else {
 			delete(info, ch.ID)
+			if off {
+				provOff = append(provOff, ChannelRef{ID: c.ID, Name: c.Name})
+			}
 		}
 	}
 
@@ -1040,7 +1034,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	for _, ch := range list {
 		chanSrc[ch.ID] = ch.Sources
 	}
-	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc = list, info, confs, provMax, chanSrc
+	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc, e.chanRows, e.provOff = list, info, confs, provMax, chanSrc, chanRows, provOff
 	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})
 	e.mu.Unlock()
 	for id, list := range denied {

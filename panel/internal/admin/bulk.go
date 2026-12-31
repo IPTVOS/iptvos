@@ -12,6 +12,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -22,6 +23,7 @@ import (
 //	POST /api/admin/lines/bulk    {ids, action, …}   enable | disable | delete | extend | max_connections | expiry |
 //	                                                 bouquets_add | bouquets_remove | bouquets_set | owner
 //	POST /api/admin/streams/bulk  {ids, action, …}   enable | disable | delete | name_sync_on | name_sync_off | provider | restart_schedule |
+//	                                                 archive_days | user_agent | referer (live channels with a source) |
 //	                                                 vod_direct | vod_proxy (VOD titles only) |
 //	                                                 categories_add | categories_remove | categories_set |
 //	                                                 bouquets_add | bouquets_remove | restart |
@@ -141,7 +143,11 @@ type bulkIn struct {
 	IDsParam       []int   `json:"values"` // bouquet / category ids
 	OwnerID        *int64  `json:"owner_id"`
 	ProviderID     *int64  `json:"provider_id"`
-	EPGOffset      *int    `json:"epg_offset"` // streams: minutes
+	EPGOffset      *int    `json:"epg_offset"`   // streams: minutes
+	ArchiveDays    *int    `json:"archive_days"` // streams: catch-up days, 0 = off
+	// streams: the main source's request headers ("" = the provider's / none)
+	SourceUserAgent *string `json:"source_user_agent"`
+	SourceReferer   *string `json:"source_referer"`
 	// streams: automatic restarts (action restart_schedule)
 	RestartSchedule *store.RestartSchedule `json:"restart_schedule"`
 }
@@ -312,6 +318,24 @@ func (h *Handler) bulkStreams(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res = patch(map[string]any{"restart_schedule": *in.RestartSchedule})
+	case "archive_days":
+		if in.ArchiveDays == nil || *in.ArchiveDays < 0 || *in.ArchiveDays > 30 {
+			h.badRequest(w, r, "archive_days is required (0-30)")
+			return
+		}
+		res = h.patchSourced(r, in.IDs, map[string]any{"archive_days": *in.ArchiveDays}, *in.ArchiveDays > 0)
+	case "user_agent":
+		if in.SourceUserAgent == nil {
+			h.badRequest(w, r, "source_user_agent is required (\"\" = the provider's)")
+			return
+		}
+		res = h.patchSourced(r, in.IDs, map[string]any{"source_user_agent": *in.SourceUserAgent}, false)
+	case "referer":
+		if in.SourceReferer == nil {
+			h.badRequest(w, r, "source_referer is required (\"\" = none)")
+			return
+		}
+		res = h.patchSourced(r, in.IDs, map[string]any{"source_referer": *in.SourceReferer}, false)
 	case "provider":
 		if in.ProviderID == nil {
 			h.badRequest(w, r, "provider_id is required (0 = none)")
@@ -425,6 +449,26 @@ func (h *Handler) bulkStreams(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, res)
+}
+
+// patchSourced changes live channels that read a source: VOD titles and the
+// panel's own 24/7 channels are refused; recorded: also those whose settings
+// do not allow recording.
+func (h *Handler) patchSourced(r *http.Request, ids []int64, body map[string]any, recorded bool) bulkResult {
+	return h.each(r, ids, http.MethodPatch, h.updateStream, func(id int64) (any, error) {
+		s, err := h.st.StreamByID(r.Context(), id)
+		if err != nil {
+			return nil, err
+		}
+		lang := i18n.LangFrom(r.Context())
+		if s.StreamType != "live" || strings.HasPrefix(s.SourceURL, playout.SourcePrefix) {
+			return nil, errors.New(h.b.T(lang, "error.bulk_sourced_only"))
+		}
+		if recorded && !s.EngineOptions.Recorded() {
+			return nil, errors.New(h.b.T(lang, "admin.adv_catchup_off"))
+		}
+		return body, nil
+	})
 }
 
 // deleteStreams deletes channels like DELETE /streams/{id} for each id (the

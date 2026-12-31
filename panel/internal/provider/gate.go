@@ -60,6 +60,9 @@ func (s *Gate) titlesOf(id int64) int {
 // ErrCheckRunning: one check at a time per provider.
 var ErrCheckRunning = errors.New("a check is already running on this provider")
 
+// ErrDisabled: a disabled provider's sources are neither played nor checked.
+var ErrDisabled = errors.New("the provider is disabled")
+
 // BusyError is returned when every connection of a provider is in use.
 type BusyError struct{ Running []string }
 

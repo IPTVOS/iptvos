@@ -137,6 +137,9 @@ func (s *Service) Notify(ev Event) {
 		return
 	}
 	s.trackIncident(ev) // also the repeats the dedupe window keeps from the channels
+	if ev.Repeat {
+		return
+	}
 	if ev.Dedupe != "" {
 		w := ev.Window
 		if w == 0 {

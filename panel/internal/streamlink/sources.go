@@ -36,6 +36,100 @@ func sourceProtocol(s uplink.Source) int {
 	return 0
 }
 
+// maxSources is how many sources a server takes per channel: the main one
+// and the ten backups the editor allows. Agents before backupsProtocol take
+// firstSources and refuse a channel with more.
+const (
+	maxSources      = 11
+	firstSources    = 10
+	backupsProtocol = 26
+)
+
+// channelSources builds the sources the servers read for channel c, in order:
+// the one place where a source gets what its provider says. Each source's
+// own provider decides: its user agent (the main source's own one, when the
+// channel names it, wins) and whether it is read at all (a disabled
+// provider's sources are left out). The user agent and the referer of the
+// channel are the main source's only. pl is a 24/7 channel's file list,
+// pooled tells which providers hand out their connections (pool.go). rows
+// names each source's place in the channel's own list (0 the main one,
+// n backup n; nil: the same). off: there is no source, and a disabled
+// provider is why.
+func channelSources(c liveChannel, pl *uplink.Playout, provs map[int64]sourceProvider, pooled func(int64) bool) (out []uplink.Source, rows []int, off bool) {
+	if isPlayout(c.Source) { // a 24/7 channel: its files; no backups
+		if pl == nil {
+			return nil, nil, false
+		}
+		return []uplink.Source{{URL: playoutPrefix, Playout: pl}}, nil, false
+	}
+	for i, u := range append([]string{c.Source}, c.Backups...) {
+		if u == "" || isPlayout(u) || len(out) == maxSources {
+			continue
+		}
+		id := c.provider(i)
+		p := provs[id]
+		if p.Off {
+			off = true
+			continue
+		}
+		s := uplink.Source{URL: u, UserAgent: p.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: id, Pool: id != 0 && pooled(id)}
+		s.Headers = sourceHeaders(c.Source, u, c.Headers)
+		if i == 0 {
+			if c.UA != "" {
+				s.UserAgent = c.UA
+			}
+			if c.Referer != "" {
+				if s.Headers == nil {
+					s.Headers = map[string]string{}
+				}
+				s.Headers["Referer"] = c.Referer
+			}
+		}
+		out, rows = append(out, s), append(rows, i)
+	}
+	if len(rows) > 0 && rows[len(rows)-1] == len(rows)-1 { // none left out
+		rows = nil
+	}
+	return out, rows, off && len(out) == 0
+}
+
+// sourceRows turns the source numbers of a server's report into the places
+// in the channels' own lists, as the editor numbers them: a server counts
+// the sources it was sent, without those of disabled providers and those
+// its protocol does not read (e.mu held).
+func (e *Engine) sourceRows(rep *uplink.Report) {
+	for i := range rep.ChannelStates {
+		cs := &rep.ChannelStates[i]
+		sent := sentSources(e.chanSrc[cs.ID], rep.Protocol)
+		if len(sent) != cs.Sources { // a relay, or a list it does not have yet
+			continue
+		}
+		row := func(n int) int {
+			if n < 0 || n >= len(sent) {
+				return n
+			}
+			n = sent[n]
+			if rows := e.chanRows[cs.ID]; n < len(rows) {
+				n = rows[n]
+			}
+			return n
+		}
+		cs.Source, cs.FailedSource = row(cs.Source), row(cs.FailedSource)
+	}
+}
+
+// sentSources are the places of the sources in list that an agent of
+// protocol proto gets.
+func sentSources(list []uplink.Source, proto int) []int {
+	out := make([]int, 0, len(list))
+	for i, s := range list {
+		if sourceProtocol(s) <= proto && (proto >= backupsProtocol || len(out) < firstSources) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 // needProtocol is the first agent protocol that reads a source of c: a
 // server below it cannot carry the channel at all, so it cannot be its seed
 // or a parent either.
@@ -52,16 +146,15 @@ func needProtocol(c uplink.Channel) int {
 // forProtocol is c as an agent of protocol proto can read it; false: it
 // has no source that agent reads.
 func forProtocol(c uplink.Channel, proto int) (uplink.Channel, bool) {
-	keep := make([]uplink.Source, 0, len(c.Sources))
-	for _, s := range c.Sources {
-		if sourceProtocol(s) <= proto {
-			keep = append(keep, s)
-		}
-	}
-	if len(keep) == 0 {
+	sent := sentSources(c.Sources, proto)
+	if len(sent) == 0 {
 		return c, false
 	}
-	if len(keep) < len(c.Sources) {
+	if len(sent) < len(c.Sources) {
+		keep := make([]uplink.Source, len(sent))
+		for i, n := range sent {
+			keep[i] = c.Sources[n]
+		}
 		c.Sources = keep
 	}
 	return c, true

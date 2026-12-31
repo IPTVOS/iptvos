@@ -75,7 +75,7 @@ export function GroupPanel({ group: g, plan: p, onPlan, cats, bouquets, defaults
             label={t('admin.import_own_delivery')} description={t(p.delivery ? 'admin.import_own_delivery_on' : 'admin.import_own_delivery_desc')} />
           {p.delivery && <DeliveryFields value={p.delivery} onChange={(delivery) => onPlan({ delivery })} live catchup={(g.catchup ?? 0) > 0} />}
         </div>}
-        <EntryTable key={keyOf(g)} group={g} plan={p} onPlan={onPlan} groupCategory={groupCategory} categories={choices} />
+        <EntryTable key={keyOf(g)} group={g} plan={p} live={typ === 'live'} onPlan={onPlan} groupCategory={groupCategory} categories={choices} />
       </CardBody>
     </Card>
   );

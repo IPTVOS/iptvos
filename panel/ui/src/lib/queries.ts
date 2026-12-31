@@ -111,10 +111,11 @@ export type StreamInput = Partial<{
   source_headers: Record<string, string>;
   source_hls_max_bandwidth: number; // bits/s, 0 = the highest variant
   engine_options: import('./types').ChannelOptions;
+  backup_sources: Omit<StreamSource, 'id' | 'check'>[]; // replaces the backups, in one step with the main source
 }>;
 
 export function useSaveStream() {
-  const invalidate = useInvalidate('streams', 'stats', 'categories');
+  const invalidate = useInvalidate('streams', 'stats', 'categories', 'stream-sources');
   return useMutation({
     mutationFn: ({ id, body }: { id?: number; body: StreamInput }) =>
       id ? api<Stream>('PATCH', `/api/admin/streams/${id}`, body) : api<Stream>('POST', '/api/admin/streams', body),
@@ -608,7 +609,8 @@ export interface ImportMapping extends ImportDelivery {
   entries?: ImportEntryEdit[];
 }
 
-export type ImportRequest = ImportSource & ImportDelivery & { mapping: ImportMapping[]; series_library_id?: number; series_library_name?: string; name_sync?: boolean; content_language?: string; server_ids?: number[] };
+export type ImportRequest = ImportSource & ImportDelivery & { mapping: ImportMapping[]; series_library_id?: number; series_library_name?: string; name_sync?: boolean; content_language?: string; server_ids?: number[];
+  update_servers?: boolean; update_archive?: boolean; update_epg?: boolean }; // what updated live channels take over (else they keep their own)
 
 export function useImportRun(onPhase?: (p: ImportPhase) => void) {
   const invalidate = useInvalidate('streams', 'categories', 'bouquets', 'stats', 'vod-libraries');

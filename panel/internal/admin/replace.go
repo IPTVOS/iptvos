@@ -53,7 +53,8 @@ func (h *Handler) replaceSourceURLs(w http.ResponseWriter, r *http.Request) {
 	if in.Apply {
 		h.log.Info("log.sources_replaced", "find", in.Find, "replace", in.Replace,
 			"streams", strconv.Itoa(res.Streams), "backups", strconv.Itoa(res.Backups))
-		if in.Restart {
+		if in.Restart && len(res.Slugs) > 0 {
+			h.refreshChannels(r.Context()) // the servers read the new addresses, not the old list again
 			for _, slug := range res.Slugs {
 				if ok, err := h.restartPath(r.Context(), "live/"+slug); err == nil && ok {
 					restarted++

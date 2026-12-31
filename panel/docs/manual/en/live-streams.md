@@ -55,8 +55,8 @@ At the top are counters: **Total**, **Online** (with "… watched"),
 **Viewers** and **Ingest** (the bitrate of all running channels) sort by viewers
 or bitrate.
 
-When the stream server does not answer, the page says so: whether channels are
-running is then unknown, and "Online" shows 0.
+When no stream server is connected, the page says so at the top: no channel
+plays then, and the list shows them as **Down**.
 
 ### A channel's status
 
@@ -64,27 +64,29 @@ running is then unknown, and "Online" shows 0.
 |---|---|
 | **Online** | Running. After it the uptime, if it applies **backup source** (running on a backup right now) and e.g. "3× dropped / 24 h". |
 | **Starting…** | The server is bringing the channel up. |
-| **Down** | A channel with catch-up that is not running, usually because the source does not answer. Team members see **Restart** right next to it. |
+| **Down** | The channel should play and does not: its sources fail while someone watches, a channel with catch-up does not run, no server can play it, or its provider is disabled. Team members see **Restart** right next to it when that can help. |
 | **Waiting** | Any other channel that is not running: it waits for its first viewer ("last ran …" or "not watched yet"). |
 | **Source problems** / **Source down** | A waiting channel whose source had problems in the last checks. |
 | **Stopped** | Stopped in the panel; after it, since when. It does not start, not even for a viewer, until you press **Start** or **Restart**. |
-| **Disabled** | Hidden from every user. With "turned off automatically – source down" when the panel switched it off by itself. |
+| **Disabled** | Hidden from every user. |
 
 Hover over the status to see why a start failed, per server.
 
-The status comes from the stream servers' reports
-(every 5 seconds): **Running**, **Starting** or **Down**. When a channel runs on
-any server, it counts as running. An idle channel shows **Waiting**. Hovering
-over **Down** gives the reason:
+The status comes from the stream servers' reports (every 5 seconds). When a
+channel runs on any server, it counts as online. The editor, the filters and the
+numbers above the list use the same status. **Down** comes with its reason; with
+**Compact rows** on a small screen, hover over it:
 
 | Reason | Meaning |
 |---|---|
 | "The source does not work" | The source does not answer or delivers nothing. |
 | "Every source failed; the next try comes shortly" | Every source failed several times and is rested for a while (30 minutes, then 60). While someone watches, the server tries the source that is free again soonest every 30 seconds. |
+| "Its provider is disabled" | Every source of the channel belongs to a provider you disabled. |
 | "No server can play it" | None of the channel's servers can take viewers (not connected, draining or agent too old). |
 
 **Viewers** then counts the viewers of all stream servers. The column **Source
-server** shows which server reads the channel's source right now.
+server** shows which server reads the channel's source right now. It
+appears on wide screens (from 1536 pixels).
 
 ### Quality problems
 
@@ -93,9 +95,9 @@ The **Quality** column shows icons as soon as a running channel stands out:
 | Problem | Meaning |
 |---|---|
 | **Frozen picture** | The picture has not changed for a while. |
-| **No audio** | The source sends no audio track. |
+| **No audio** | The source sends no audio, or only silence. |
 | **Looping** | The same content repeats instead of the live programme. |
-| **Low bitrate** | The source sends far less data than its resolution needs. Only a hint. |
+| **Low bitrate** | The source sends less than 200 kbit/s, too little for a picture. Only a hint. |
 
 Frozen picture, no audio and looping count as **Problems**, together with
 channels that are down and sources with problems. In every case: check the
@@ -105,11 +107,13 @@ source or use another one (section 5.1).
 
 In the toolbar:
 
-- **All / Online / Ready / Down / Problems / Stopped / Disabled**,
+- **All / Online / Waiting / Down / Problems / Stopped / Disabled**,
 - **All categories** or one category,
 - **All providers**, **Own sources (no provider)** or one provider,
 - the issue filter: **Any issue**, **Frozen picture**, **No audio**,
-  **Looping**, **Low bitrate**, **Source failing** or **No EPG**.
+  **Looping**, **Low bitrate**, **Source failing**, **No EPG** or **No server**.
+  **Any issue** finds failing sources, frozen pictures, missing sound, loops and
+  channels without a server.
 
 The search box finds name, slug, source URL and EPG id; `#123` searches by id.
 The `/` key jumps into the search box.
@@ -144,7 +148,7 @@ Every row has its actions on the right:
 |---|---|
 | **Start** / **Stop** | Channels with catch-up: starts the channel or ends it. |
 | **Test** | Channels without catch-up: plays the channel briefly to check its source; afterwards it waits for viewers again. |
-| **Restart** | The channel starts over. Viewers are disconnected for a moment. |
+| **Restart** | The channel reads its sources again, starting with the main source. Viewers see a short stall. |
 | **Preview** | Plays the channel in the browser. |
 | **Edit** | Opens the channel editor (section 5). A click on the row does the same. |
 
@@ -175,7 +179,7 @@ What the buttons do on the stream servers:
 | Action | What happens |
 |---|---|
 | **Start** | The channel starts on its source server (else on the first server that can take viewers). When nobody watches, it stops again after 60 seconds. |
-| **Restart** | Every server the channel runs on reads its sources again, starting with the main source. Viewers stay connected. When the channel runs nowhere, it is started. |
+| **Restart** | Every server the channel runs on reads its sources again, starting with the main source. Viewers stay connected; only when its advanced settings changed since it started do they reconnect. When the channel runs nowhere, it is started. |
 | **Stop** | The channel is stopped on every server, its viewers are disconnected, and it stays **Stopped** as above. |
 
 Only team members see **Start**, **Stop**, **Restart**, **Fingerprint** and
@@ -192,7 +196,8 @@ something for the selection:
 - **Categories**, **Bouquets**,
 - **Servers** (only while the 2.0 stream engine runs, section 5.7),
 - under **More**: **Provider**, **Title sync**, **Time offset**, **Auto
-  restart**,
+  restart**, **Catch-up (TV archive)**, **User agent of the main source**,
+  **Referer of the main source**,
 - **Delete**.
 
 More bulk changes, for example replacing a source URL in many channels, are
@@ -263,8 +268,7 @@ and arrows to move it.
 
 **How failover works:** when a source stops delivering, the channel moves on to
 the next row. While it runs on a backup, the editor says so and the running row
-is marked **Active**. At its next start the channel goes back to the main
-source.
+is marked **Active**. The channel goes back to the main source by itself.
 
 In detail: when a source answers "not
 found" (404 or 410), the channel moves to the next row at once; on other errors
@@ -274,12 +278,29 @@ the channel runs on a backup, the server checks the main source every 5 minutes
 and switches back as soon as it delivers a picture, without breaking the
 running picture. Viewers stay connected through every switch.
 
+For that check the server needs a connection of its own at the main source's
+provider, beside the one of the running backup. When the provider has none free,
+the backup goes on, the server tries again 5 minutes later, and the main source
+is the first one tried when the backup ends. **Restart** tries it at once.
+
+**Changing the sources of a running channel:** adding, moving or removing
+backups does not interrupt it; the new list counts from the next switch on. The
+channel only starts again, and its viewers reconnect, when the row it plays
+right now was changed or removed. The editor asks before it saves such a change.
+
+**A provider you disable** takes its rows out of play: the channel goes on with
+the rows of other providers. A channel without one does not start; the list shows
+it as **Down** with the reason "Its provider is disabled".
+
 Below the table:
 
 | Field | Effect |
 |---|---|
-| **User agent of the main source** | Sent instead of the provider's user agent. Filled in by the import when the playlist names one. Empty = the provider's. |
+| **User agent of the main source** | Sent instead of the provider's user agent. Filled in by the import when the playlist names one. Empty = the provider's. Backups are read with the user agent of their own provider. |
 | **Referer of the main source** | For sources that only answer with this referer. Not sent for backups. |
+
+Both belong to the main source. When another row becomes the main source, they
+change with it: a source picked from a provider brings what its playlist names.
 
 At the top right is the switch **Keep the name in sync with the provider**: when
 the provider renames the channel, the channel name follows. The channel needs a

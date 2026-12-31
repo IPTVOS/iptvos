@@ -2,16 +2,17 @@ import { useState } from 'react';
 import { useI18n } from '../../lib/i18n';
 import type { ImportAction, ImportEntry } from '../../lib/types';
 import { Alert, Button, Field, Input, Modal, Segmented, Select } from '../../components/ui';
-import type { Edit } from './plan';
+import { canBackUp, type Edit } from './plan';
 
 /** Category choice for a channel: value "id:12" (existing) or "name:Foo" (a new category of this import). */
 export interface CategoryOption { value: string; label: string; type: 'live' | 'vod'; group: 'new' | 'existing' }
 
 /** Edits one channel of the review: name, logo, EPG id, category and – for a duplicate – the action. */
-export function EntryModal({ entry, edit, action, groupCategory, categories, onSave, onClose }: {
+export function EntryModal({ entry, edit, action, live, groupCategory, categories, onSave, onClose }: {
   entry: ImportEntry;
   edit: Edit | undefined;
   action: ImportAction;
+  live: boolean;
   groupCategory: string;
   categories: CategoryOption[];
   onSave: (edit: Edit | undefined) => void;
@@ -38,9 +39,11 @@ export function EntryModal({ entry, edit, action, groupCategory, categories, onS
   const actions: { value: ImportAction; label: string }[] = [
     { value: 'skip', label: t('admin.import_act_skip') },
     ...(m ? [{ value: 'update' as const, label: t('admin.import_act_update') }] : []),
+    ...(canBackUp(entry, live) ? [{ value: 'backup' as const, label: t('admin.import_act_backup') }] : []),
     { value: 'add', label: t('admin.import_act_add') },
   ];
   const updating = !!m && act === 'update';
+  const backup = !!m && act === 'backup';
   return (
     <Modal open onClose={onClose} width={620} title={t('admin.import_edit_channel')} description={<span className="font-mono text-xs break-all">{entry.url}</span>}
       onSubmit={(e) => { e.preventDefault(); save(); }}
@@ -66,23 +69,24 @@ export function EntryModal({ entry, edit, action, groupCategory, categories, onS
             </Alert>
             <Segmented<ImportAction> value={act} onChange={setAct} options={actions} />
             {updating && <p className="text-xs text-muted">{t('admin.import_update_hint')}</p>}
+            {backup && <p className="text-xs text-muted">{t('admin.import_backup_hint')}</p>}
           </div>
         )}
-        <Field label={t('admin.col_name')} hint={updating ? t('admin.import_update_name_hint') : undefined}>
+        {!backup && <Field label={t('admin.col_name')} hint={updating ? t('admin.import_update_name_hint') : undefined}>
           {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} required />}
-        </Field>
-        <Field label={t('admin.import_logo_url')}>
+        </Field>}
+        {!backup && <Field label={t('admin.import_logo_url')}>
           {(id) => (
             <div className="flex items-center gap-2">
               {logo.trim() ? <img src={logo.trim()} alt="" className="size-9 shrink-0 rounded border border-border object-contain" /> : <span className="size-9 shrink-0 rounded border border-dashed border-border" />}
               <Input id={id} value={logo} onChange={(e) => setLogo(e.target.value)} maxLength={2048} placeholder="https://…" className="font-mono text-[13px]" />
             </div>
           )}
-        </Field>
-        <Field label={t('admin.import_epg_id')}>
+        </Field>}
+        {!backup && <Field label={t('admin.import_epg_id')}>
           {(id) => <Input id={id} value={tvg} onChange={(e) => setTvg(e.target.value)} maxLength={200} className="font-mono text-[13px]" />}
-        </Field>
-        {!updating && (
+        </Field>}
+        {!updating && !backup && (
           <Field label={t('admin.col_category')}>
             {(id) => (
               <Select id={id} value={category} onChange={(e) => setCategory(e.target.value)}>

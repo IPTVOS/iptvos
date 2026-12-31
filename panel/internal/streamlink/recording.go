@@ -212,7 +212,9 @@ func (e *Engine) TimeshiftURL(ctx context.Context, lineID int64, maxConn int, ip
 	minutes = max(1, min(minutes, 24*60))
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.chanInfo[chanID(ch)].Rec.Days <= 0 {
+	// a channel whose providers are all disabled does not run, but what was
+	// recorded of it plays (the caller checked its catch-up days)
+	if e.chanInfo[chanID(ch)].Rec.Days <= 0 && !e.providerOff(ch) {
 		return "", false, ErrNoServer
 	}
 	from := start.UnixMilli()

@@ -3,6 +3,7 @@ package streamlink
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -199,6 +200,19 @@ type ChannelLive struct {
 	Quality uplink.ChannelQuality
 }
 
+// ServersUp tells whether a stream server is connected and reports.
+func (e *Engine) ServersUp() bool {
+	now := time.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, l := range e.live {
+		if l.connected && !l.repAt.IsZero() && now.Sub(l.repAt) <= reportFresh {
+			return true
+		}
+	}
+	return false
+}
+
 // LiveChannels is every channel some fresh report shows started, by its
 // stream id.
 func (e *Engine) LiveChannels() map[int64]ChannelLive {
@@ -389,17 +403,25 @@ func (e *Engine) StartChannel(ctx context.Context, id int64, wait bool) store.St
 		for target == 0 && time.Now().Before(deadline) && ctx.Err() == nil {
 			time.Sleep(100 * time.Millisecond)
 			e.mu.Lock()
+			if e.providerOff(id) { // no server will ever carry it
+				e.mu.Unlock()
+				break
+			}
 			_, target = e.carriers(key, time.Now())
 			e.mu.Unlock()
 		}
 	}
 	e.mu.Lock()
 	name := e.servers[target].Name
+	off := e.providerOff(id)
 	e.mu.Unlock()
 	a := store.StartAttempt{StreamID: id, Server: int(target), ServerName: name, At: now, Since: now}
 	if target == 0 {
 		a.Reason = store.StartNoServer
-		e.noteStart(startEvent{stream: id, reason: store.StartNoServer, at: now})
+		if off {
+			a.Reason = store.StartProviderOff
+		}
+		e.noteStart(startEvent{stream: id, reason: a.Reason, at: now})
 		return a
 	}
 	if err := e.control(target, key, uplink.ControlStart); err != nil {
@@ -411,6 +433,12 @@ func (e *Engine) StartChannel(ctx context.Context, id int64, wait bool) store.St
 		return a
 	}
 	return e.waitStart(ctx, id, target, now, a)
+}
+
+// providerOff: every source of channel id is a disabled provider's
+// (e.mu held).
+func (e *Engine) providerOff(id int64) bool {
+	return slices.ContainsFunc(e.provOff, func(c ChannelRef) bool { return c.ID == id })
 }
 
 // waitStart waits for the outcome of a start the report tracker sees on
@@ -520,6 +548,10 @@ func (e *Engine) StopChannels(ctx context.Context, ids []int64) int {
 	}
 	return n
 }
+
+// Refresh sends the servers the channels as the database has them now, not
+// on the next tick.
+func (e *Engine) Refresh(ctx context.Context) { e.rebuild(ctx) }
 
 // rebuild builds the channel list and sends the routes now
 // (a stop or a start after one: not on the next tick).

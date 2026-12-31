@@ -198,3 +198,23 @@ func TestHLSMaxBandwidthChannelsMessage(t *testing.T) {
 		t.Fatalf("cleared: %v %+v", err, st)
 	}
 }
+
+// TestTenBackups: a channel's main source and its ten backups all reach the
+// servers; an agent that takes ten sources at most gets the first ten.
+func TestTenBackups(t *testing.T) {
+	c := liveChannel{Source: "http://h.example/0.ts"}
+	for i := 1; i <= 10; i++ {
+		c.Backups = append(c.Backups, "http://h.example/"+strconv.Itoa(i)+".ts")
+	}
+	list, rows, off := channelSources(c, nil, nil, func(int64) bool { return false })
+	if len(list) != 11 || list[10].URL != "http://h.example/10.ts" || rows != nil || off {
+		t.Fatalf("%d sources, places %v, off %v", len(list), rows, off)
+	}
+	ch := uplink.Channel{Sources: list}
+	if got, ok := forProtocol(ch, backupsProtocol); !ok || len(got.Sources) != 11 {
+		t.Fatalf("a current agent gets %d", len(got.Sources))
+	}
+	if got, ok := forProtocol(ch, backupsProtocol-1); !ok || len(got.Sources) != 10 || got.Sources[9].URL != "http://h.example/9.ts" {
+		t.Fatalf("an older agent gets %d", len(got.Sources))
+	}
+}

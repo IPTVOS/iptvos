@@ -27,6 +27,7 @@ const (
 	StartUnreachable   = "server_unreachable" // no connection to the server
 	StartNoServer      = "no_server"          // no server address known
 	StartProviderLimit = "provider_limit"     // the provider has no free connection (409)
+	StartProviderOff   = "provider_disabled"  // every source is a disabled provider's
 	StartRestartFailed = "restart_failed"     // the server refused the restart (Detail)
 
 	// FFmpeg could not use the source (Detail: its last line) – sorted by

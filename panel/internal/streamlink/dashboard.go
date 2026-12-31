@@ -36,8 +36,9 @@ const (
 
 // Channel states and reasons beyond the agents' (uplink.Channel*, Reason*).
 const (
-	ChannelIdle                = "idle"      // no server runs it: it starts when a viewer opens it
-	ReasonNoServer             = "no_server" // no server can take its viewers (away, draining, an old agent)
+	ChannelIdle                = "idle"              // no server runs it: it starts when a viewer opens it
+	ReasonNoServer             = "no_server"         // no server can take its viewers (away, draining, an old agent)
+	ReasonProviderDisabled     = "provider_disabled" // every source is a disabled provider's
 	diskOK, diskWarn, diskFull = "ok", "warn", "full"
 )
 
@@ -133,6 +134,7 @@ type dashChannel struct {
 	id       int64
 	name     string
 	servable bool
+	off      bool // its sources are all of disabled providers: it does not run
 	old      bool // a server with an agent before protocol 6 carries it: its state is unknown when no other reports it
 }
 
@@ -273,6 +275,8 @@ func channelStates(in dashInput) []ChannelView {
 		switch {
 		case a != nil && a.running:
 			v.State = uplink.ChannelRunning
+		case c.off:
+			v.State, v.Reason = uplink.ChannelDown, ReasonProviderDisabled
 		case a != nil && a.starting:
 			v.State = uplink.ChannelStarting
 		case a != nil && a.down:
@@ -356,7 +360,7 @@ func buildDashboard(in dashInput) Dashboard {
 			d.Channels.Unknown++
 		}
 	}
-	for _, r := range []string{uplink.ReasonSourceFailed, uplink.ReasonBreakerOpen, ReasonNoServer} {
+	for _, r := range []string{uplink.ReasonSourceFailed, uplink.ReasonBreakerOpen, ReasonNoServer, ReasonProviderDisabled} {
 		names := down[r]
 		if len(names) == 0 {
 			continue
@@ -366,7 +370,11 @@ func buildDashboard(in dashInput) Dashboard {
 		if len(names) > 3 {
 			shown += ", …"
 		}
-		d.Problems = append(d.Problems, Problem{Level: "critical", Key: "admin.dash_p_down_" + r, Link: "/channels?state=down",
+		level := "critical"
+		if r == ReasonProviderDisabled { // the operator's own choice
+			level = "warning"
+		}
+		d.Problems = append(d.Problems, Problem{Level: level, Key: "admin.dash_p_down_" + r, Link: "/channels?state=down",
 			Args: map[string]string{"n": strconv.Itoa(len(names)), "names": shown}})
 	}
 	d.Problems = append(d.Problems, disk...)
@@ -445,6 +453,9 @@ func (e *Engine) dashSnapshot(ctx context.Context) (dashInput, error) {
 			}
 		}
 		in.channels = append(in.channels, dc)
+	}
+	for _, c := range e.provOff {
+		in.channels = append(in.channels, dashChannel{key: chanID(c.ID), id: c.ID, name: c.Name, off: true})
 	}
 	sort.Slice(in.channels, func(i, j int) bool { return in.channels[i].id < in.channels[j].id })
 	return in, nil

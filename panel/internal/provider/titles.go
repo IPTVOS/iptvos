@@ -9,9 +9,6 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 )
 
-// ErrDisabled: the source's provider is switched off.
-var ErrDisabled = errors.New("the provider is disabled")
-
 // TitleSource is how a movie, an episode or a VOD stream is asked for at its
 // provider: the address, its user agent, referer and headers, and the
 // provider's proxy. It carries credentials: never logged or shown.

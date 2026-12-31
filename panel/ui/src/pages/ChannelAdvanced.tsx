@@ -14,6 +14,9 @@ type Delivery = 'normal' | 'direct_source' | 'direct_stream';
 /** Whether the channel may be recorded (catch-up, Minute Delay). */
 export const recordable = (o: ChannelOptions) => o.allow_recording && !o.direct_source && !o.direct_stream;
 
+/** The catch-up days offered (0 = off). */
+export const ARCHIVE_DAYS = [1, 2, 3, 5, 7, 14, 30];
+
 export function ChannelAdvanced({ value, onChange, engine, disabled, nameSync, onNameSync, hasProvider }: {
   value: ChannelOptions; onChange: (o: ChannelOptions) => void;
   /** the 2.0 stream servers deliver the panel's channels */

@@ -129,6 +129,9 @@ func (s *Service) applyIncident(ctx context.Context, ev Event) {
 		}
 		return
 	}
+	if ev.Repeat && !s.HasIncident(key) { // closed by hand: it opens again with a new problem
+		return
+	}
 	after := ev.ResolveAfter
 	if after == 0 {
 		after = incidentDefault

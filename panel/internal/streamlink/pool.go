@@ -240,6 +240,11 @@ func (e *Engine) pickAccount(prov int64, ch, raw string) (int64, string, bool) {
 
 func stickyKey(ch string, prov int64) string { return ch + "/" + strconv.FormatInt(prov, 10) }
 
+// returnHolder: holder is the second one of a channel (prefix: its first,
+// "<channel>/<provider>"): the primary source tried beside a playing backup
+// takes a connection of its own (the agent's slots.go).
+func returnHolder(holder, prefix string) bool { return holder == prefix+"/return" }
+
 // accountURL is raw opened with account a: the line's own URL as it is,
 // another account's login in place of the line's (false: raw does not
 // hold the line's login, so no other account can open it).
@@ -361,7 +366,7 @@ func (e *Engine) onSlot(lb uint32, req uplink.SlotRequest) (uplink.SlotGrant, er
 		if sid == "" || sid == req.Holder || strings.Contains(sid, "/") || !e.directGrant(lb, l, req, sid, now) {
 			return uplink.SlotGrant{}, errors.New("streamlink: no viewer grant")
 		}
-	} else if req.Holder != prefix {
+	} else if req.Holder != prefix && !returnHolder(req.Holder, prefix) {
 		return uplink.SlotGrant{}, errors.New("streamlink: unexpected viewer")
 	}
 	p := e.pools[req.Provider]
@@ -386,6 +391,9 @@ func (e *Engine) onSlot(lb uint32, req uplink.SlotRequest) (uplink.SlotGrant, er
 		return uplink.SlotGrant{}, errPoolNotReady
 	}
 	acct, u, ok := e.pickAccount(req.Provider, req.Channel, req.URL)
+	if !ok && returnHolder(req.Holder, prefix) { // the channel plays on its backup and asks again
+		return uplink.SlotGrant{}, uplink.ErrSlotFull
+	}
 	if !ok {
 		e.log.Warn("provider connection refused: every account of the provider is full", "provider", req.Provider,
 			"channel", req.Channel, "lb", lb)
@@ -426,7 +434,7 @@ func (e *Engine) slotReport(lb uint32, rep uplink.Report, now time.Time) {
 			// On the first upgrade no checkpoint exists. Ask assigned shared
 			// channels to reopen through Main instead of adopting an unknown slot.
 			ch, _, _ := strings.Cut(s.Holder, "/")
-			if e.live[lb].carry[ch] && !e.chanInfo[ch].Opts.DirectStream && s.Holder == stickyKey(ch, s.Provider) && now.Sub(e.released[k]) > releasedFor {
+			if e.live[lb].carry[ch] && !e.chanInfo[ch].Opts.DirectStream && (s.Holder == stickyKey(ch, s.Provider) || returnHolder(s.Holder, stickyKey(ch, s.Provider))) && now.Sub(e.released[k]) > releasedFor {
 				unverified[ch] = true
 				if l.awaitingRelease == nil {
 					l.awaitingRelease = map[string]time.Time{}

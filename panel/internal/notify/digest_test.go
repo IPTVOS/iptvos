@@ -38,6 +38,13 @@ func TestDigestCount(t *testing.T) {
 	if len(lines) != 1 || lines[0].Name != "B" || lines[0].New {
 		t.Fatalf("second report: %+v", lines)
 	}
+	// D was down before the panel restarted: down again in the report without a new problem
+	down := ev("notify.streams_dead", "D", "/channels/4", LevelCritical)
+	down.Repeat = true
+	s.count(down)
+	if lines = s.dg.collect(5); len(lines) != 2 || lines[0].Name != "D" || !lines[0].Down || lines[0].Count != 0 {
+		t.Fatalf("still down: %+v", lines)
+	}
 	// reports off: nothing is taken
 	s.dg.on = false
 	if s.count(ev("notify.stream_frozen", "A", "/channels/1", LevelWarning)) {

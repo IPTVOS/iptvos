@@ -2,7 +2,7 @@
 // shapes and the pure helpers the pages share (tested in scripts/engine.test.mjs).
 
 export type EngineChannelState = 'running' | 'starting' | 'down' | 'idle' | '';
-export type EngineReason = 'source_failed' | 'breaker_open' | 'no_server' | '';
+export type EngineReason = 'source_failed' | 'breaker_open' | 'no_server' | 'provider_disabled' | '';
 
 export interface EngineProblem { level: 'critical' | 'warning'; key: string; args?: Record<string, string>; link: string }
 
@@ -80,16 +80,6 @@ export function fmtBps(bps: number | null | undefined): string {
   if (k >= 1_000_000) return `${(k / 1_000_000).toFixed(1)} Gbit/s`;
   if (k >= 1000) return `${(k / 1000).toFixed(k >= 100_000 ? 0 : 1)} Mbit/s`;
   return `${Math.max(1, Math.round(k))} kbit/s`;
-}
-
-/** The channel list's status of a channel from its 2.0 state (undefined: the list's own rules). */
-export function listStatus(st?: EngineChannelView): 'online' | 'starting' | 'down' | undefined {
-  switch (st?.state) {
-    case 'running': return 'online';
-    case 'starting': return 'starting';
-    case 'down': return 'down';
-    default: return undefined;
-  }
 }
 
 /** The panel's own checks next to the stream servers' dashboard: the panel host's load and disks, EPG and providers. */

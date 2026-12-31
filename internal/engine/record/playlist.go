@@ -179,7 +179,7 @@ func (a *Archive) Target() int {
 // being recorded), else a VOD playlist. Only complete segments are listed;
 // a hole between them is listed as gap entries (EXT-X-GAP), so the
 // playlist's timeline is the wall clock's. ok is false when nothing of the
-// span is recorded.
+// span is recorded, or no segment of it is complete yet.
 func (a *Archive) CatchupPlaylist(from, to int64, uri func(Seg) string) (pl []byte, kind string, ok bool, err error) {
 	recs, err := a.Range(from, to)
 	if err != nil || len(recs) == 0 {
@@ -202,6 +202,9 @@ func (a *Archive) CatchupPlaylist(from, to int64, uri func(Seg) string) (pl []by
 	if _, complete, err := a.Segment(segs[len(segs)-1].Seq); err == nil && !complete {
 		segs = segs[:len(segs)-1]
 		running = true
+		if len(segs) == 0 { // nothing to play yet: a player gives up on an empty playlist
+			return nil, "", false, nil
+		}
 	}
 	kind = VOD
 	if running {

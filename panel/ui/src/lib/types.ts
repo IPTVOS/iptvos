@@ -125,7 +125,7 @@ export interface Stats {
   streams: { total: number; live: number; vod: number; disabled: number };
   connections: number;
   channels_online: number;
-  /** false: no stream engine, the channel status is unknown. */
+  /** false: no stream server is connected, no channel plays. */
   stream_server_up: boolean;
   channels: ChannelState[];
   server_time: string;
@@ -337,7 +337,7 @@ export interface ImportGroup {
 }
 
 /** What happens with a playlist entry: create, leave out or refresh the existing channel. */
-export type ImportAction = 'add' | 'skip' | 'update';
+export type ImportAction = 'add' | 'skip' | 'update' | 'backup'; // backup: the source goes to the matching live channel
 
 /** One channel of a group in the import review; `i` (position in the group) and `url` identify it. */
 export interface ImportEntry {
@@ -362,6 +362,7 @@ export interface ImportResult {
   created: number;
   skipped: number;
   updated: number;
+  backups?: number; // backup sources added to existing channels
   rejected: number;
   categories_created: number;
   bouquets: string[];
@@ -645,6 +646,8 @@ export interface CatalogEntry {
   type: 'live' | 'vod';
   logo: string;
   url: string;
+  user_agent?: string; // the request headers its playlist names for it
+  referer?: string;
   used_by: { id: number; name: string }[];
   check: ProbeResult | null;
 }

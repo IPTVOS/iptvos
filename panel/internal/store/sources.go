@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"net/url"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // StreamSource is a backup source of a channel. The main source stays in
@@ -68,17 +71,40 @@ func (s *Store) SetStreamSources(ctx context.Context, streamID int64, list []Str
 	if !exists {
 		return nil, ErrNotFound
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM stream_sources WHERE stream_id = $1`, streamID); err != nil {
+	if err := setSources(ctx, tx, streamID, list); err != nil {
 		return nil, err
-	}
-	for i, src := range list {
-		if _, err := tx.Exec(ctx, `INSERT INTO stream_sources (stream_id, sort_order, source_url, provider_id, hls_max_bandwidth)
-			VALUES ($1, $2, $3, $4, NULLIF($5::bigint, 0))`, streamID, i, strings.TrimSpace(src.URL), src.ProviderID, src.HLSMaxBandwidth); err != nil {
-			return nil, mapErr(err)
-		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return s.StreamSources(ctx, streamID)
+}
+
+// dropMainBackups takes a new main source out of its stream's backups: a
+// failover to the same address would not help.
+func dropMainBackups(ctx context.Context, tx pgx.Tx, ids []int64) error {
+	_, err := tx.Exec(ctx, `DELETE FROM stream_sources b USING streams s WHERE s.id = ANY($1) AND b.stream_id = s.id AND b.source_url = s.source_url`, ids)
+	return err
+}
+
+// setSources replaces the backup sources of a stream (order = list order).
+func setSources(ctx context.Context, tx pgx.Tx, streamID int64, list []StreamSource) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM stream_sources WHERE stream_id = $1`, streamID); err != nil {
+		return err
+	}
+	for i, src := range list {
+		if _, err := tx.Exec(ctx, `INSERT INTO stream_sources (stream_id, sort_order, source_url, provider_id, hls_max_bandwidth)
+			VALUES ($1, $2, $3, $4, NULLIF($5::bigint, 0))`, streamID, i, strings.TrimSpace(src.URL), src.ProviderID, src.HLSMaxBandwidth); err != nil {
+			return mapErr(err)
+		}
+	}
+	return nil
+}
+
+// SameHost tells whether two source URLs are at one host: request headers
+// (a cookie, a referer) belong to the host they were given for.
+func SameHost(a, b string) bool {
+	ua, err1 := url.Parse(strings.TrimSpace(a))
+	ub, err2 := url.Parse(strings.TrimSpace(b))
+	return err1 == nil && err2 == nil && ua.Host != "" && strings.EqualFold(ua.Host, ub.Host)
 }
