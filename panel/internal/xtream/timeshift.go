@@ -43,6 +43,52 @@ func (h *Handler) parseShiftStart(v string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// repeatedHour picks the instant meant by a start in the panel's time that
+// an autumn night has twice (start is one of the two): the earlier one while
+// the later is still to come, else the one at which a programme of the
+// channel's guide (key) begins – of the asked length when both do. The guide
+// does not tell: start as it is.
+func (h *Handler) repeatedHour(ctx context.Context, key string, start time.Time, minutes int, now time.Time) time.Time {
+	const wall = "2006-01-02 15:04"
+	first, second := start, start.Add(time.Hour)
+	if second.Format(wall) != start.Format(wall) {
+		first, second = start.Add(-time.Hour), start
+		if first.Format(wall) != start.Format(wall) {
+			return start
+		}
+	}
+	if second.After(now) {
+		return first
+	}
+	if key == "" || h.play == nil {
+		return start
+	}
+	progs, err := h.play.Programmes(ctx, []string{key}, first.Add(-time.Minute), second.Add(2*time.Minute), 0)
+	if err != nil {
+		return start
+	}
+	only := func(length bool) (time.Time, bool) {
+		var hit []time.Time
+		for _, t := range []time.Time{first, second} {
+			for _, p := range progs {
+				if p.Start.Truncate(time.Minute).Equal(t.Truncate(time.Minute)) && (!length || int(p.Stop.Sub(p.Start).Minutes()) == minutes) {
+					hit = append(hit, t)
+					break
+				}
+			}
+		}
+		if len(hit) != 1 {
+			return start, false
+		}
+		return hit[0], true
+	}
+	if t, ok := only(false); ok {
+		return t
+	}
+	t, _ := only(true)
+	return t
+}
+
 func (h *Handler) timeshiftPath(w http.ResponseWriter, r *http.Request) {
 	file := r.PathValue("file")
 	h.timeshift(w, r, r.PathValue("username"), r.PathValue("password"),
@@ -87,6 +133,11 @@ func (h *Handler) timeshift(w http.ResponseWriter, r *http.Request, user, pass, 
 	if err1 != nil || err2 != nil || !ok || minutes <= 0 {
 		httpx.Text(w, r, h.b, http.StatusBadRequest, "error.bad_request")
 		return
+	}
+	if _, err := strconv.ParseInt(strings.TrimSpace(startStr), 10, 64); err != nil { // a clock time, not an instant
+		if s, err := h.liveChannel(r.Context(), u, id); err == nil {
+			start = h.repeatedHour(r.Context(), s.EPGKey(), start, minutes, time.Now())
+		}
 	}
 	h.serveTimeshift(w, r, u, id, start, minutes, format)
 }

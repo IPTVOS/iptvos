@@ -651,3 +651,46 @@ func TestHeadTakesNoConnection(t *testing.T) {
 		t.Errorf("HEAD of a channel the line does not have: %d", w.Code)
 	}
 }
+
+// In the hour an autumn night has twice, a start in the panel's time is
+// that of the programme which begins then.
+func TestCatchupInTheRepeatedHour(t *testing.T) {
+	p := newPlayerPanel(t)
+	loc, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	summer := time.Date(2026, 10, 25, 0, 30, 0, 0, time.UTC) // 02:30 +02:00
+	winter := summer.Add(time.Hour)                          // 02:30 +01:00
+	at := func(start time.Time, minutes int) store.EPGProgramme {
+		return store.EPGProgramme{ChannelID: "x", Start: start, Stop: start.Add(time.Duration(minutes) * time.Minute)}
+	}
+	noon := time.Date(2026, 10, 25, 11, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name  string
+		now   time.Time
+		progs []store.EPGProgramme
+		want  time.Time
+	}{
+		{"only in summer time", noon, []store.EPGProgramme{at(summer, 90)}, summer},
+		{"only in winter time", noon, []store.EPGProgramme{at(winter.Add(-90*time.Minute), 90), at(winter, 30)}, winter},
+		{"both, told apart by the length", noon, []store.EPGProgramme{at(summer, 60), at(winter, 30)}, winter},
+		{"the later one is still to come", summer.Add(10 * time.Minute), nil, summer},
+	} {
+		p.guide.progs = nil
+		for _, g := range c.progs {
+			g.ChannelID = "key"
+			p.guide.progs = append(p.guide.progs, g)
+		}
+		if got := p.h.repeatedHour(context.Background(), "key", winter.In(loc), 30, c.now); !got.Equal(c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got.UTC(), c.want)
+		}
+		if got := p.h.repeatedHour(context.Background(), "key", summer.In(loc), 30, c.now); !got.Equal(c.want) {
+			t.Errorf("%s (from the other reading): %v, want %v", c.name, got.UTC(), c.want)
+		}
+	}
+	plain := time.Date(2026, 10, 25, 9, 0, 0, 0, loc)
+	if got := p.h.repeatedHour(context.Background(), "key", plain, 30, noon); !got.Equal(plain) {
+		t.Errorf("an hour there is once: %v", got)
+	}
+}
