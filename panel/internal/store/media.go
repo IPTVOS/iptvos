@@ -203,15 +203,23 @@ type EPGSource struct {
 	ProgrammeCount int        `json:"programme_count"`
 	TimeOffset     int        `json:"time_offset"` // minutes added to every listing
 	CreatedAt      time.Time  `json:"created_at"`
+	// What to look at about the guide's time zone (Zone): "offset" – the
+	// source has an offset from when the panel did not read such a zone;
+	// "unknown" – the panel does not know it, takes its times for UTC, and the
+	// source has no offset.
+	Zone       string `json:"zone"`
+	ZoneNotice string `json:"zone_notice"`
 }
 
 const epgSourceCols = `SELECT id, name, url, enabled, priority, refresh_hours, last_fetched_at, last_error,
-	channel_count, programme_count, time_offset, created_at, last_ok_at FROM epg_sources`
+	channel_count, programme_count, time_offset, created_at, last_ok_at, zone_name,
+	CASE WHEN zone_name = '' THEN '' WHEN NOT zone_known AND time_offset = 0 THEN 'unknown' WHEN zone_known AND offset_check AND time_offset <> 0 THEN 'offset' ELSE '' END
+	FROM epg_sources`
 
 func scanEPGSource(row pgx.Row) (*EPGSource, error) {
 	var e EPGSource
 	err := row.Scan(&e.ID, &e.Name, &e.URL, &e.Enabled, &e.Priority, &e.RefreshHours, &e.LastFetchedAt, &e.LastError,
-		&e.ChannelCount, &e.ProgrammeCount, &e.TimeOffset, &e.CreatedAt, &e.LastOKAt)
+		&e.ChannelCount, &e.ProgrammeCount, &e.TimeOffset, &e.CreatedAt, &e.LastOKAt, &e.Zone, &e.ZoneNotice)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -271,7 +279,8 @@ func (s *Store) UpdateEPGSource(ctx context.Context, id int, in EPGSourceInput) 
 	tag, err := s.pool.Exec(ctx, `UPDATE epg_sources SET
 		name = COALESCE($2, name), url = COALESCE($3, url), enabled = COALESCE($4, enabled),
 		priority = COALESCE($5, priority), refresh_hours = COALESCE($6, refresh_hours),
-		time_offset = COALESCE($7, time_offset)
+		time_offset = COALESCE($7, time_offset), 
+		offset_check = offset_check AND ($7::int IS NULL OR zone_name = '' AND $7 = time_offset)
 		WHERE id = $1`, id, in.Name, in.URL, in.Enabled, in.Priority, in.RefreshHours, in.TimeOffset)
 	if err != nil {
 		return nil, mapErr(err)
@@ -549,7 +558,8 @@ func (s *Store) ReplaceEPGParts(ctx context.Context, sourceID int, fill func(*EP
 	}
 	if _, err := tx.Exec(ctx, `UPDATE epg_sources SET last_fetched_at = now(), last_ok_at = now(), last_error = '',
 		channel_count = $2, programme_count = $3,
-		guide_until = (SELECT max(stop) FROM epg_programmes WHERE source_id = $1) WHERE id = $1`, sourceID, nc, np+int(past.RowsAffected())); err != nil {
+		guide_until = (SELECT max(stop) FROM epg_programmes WHERE source_id = $1),
+		zone_name = $4, zone_known = $5 WHERE id = $1`, sourceID, nc, np+int(past.RowsAffected()), parts.Zone, parts.ZoneKnown); err != nil {
 		return 0, 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {

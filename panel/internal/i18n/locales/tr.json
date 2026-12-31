@@ -3193,6 +3193,8 @@
   "admin.not_fetched_yet": "Henüz alınmadı",
   "admin.epg_keeps_from": "{when} alınan yayın akışı kullanılmaya devam ediyor.",
   "admin.epg_keeps": "Önceki yayın akışı kullanılmaya devam ediyor.",
+  "admin.epg_zone_offset": "Yayın akışı {zone} saat dilimini belirtiyor; panel bunu 2.0.4 sürümünden beri okuyor. Zaman kaydırma ayarını kontrol edin: Saatler şimdi iki kez sayılıyor olabilir.",
+  "admin.epg_zone_unknown": "Panel, yayın akışının {zone} saat dilimini bilmiyor ve saatleri UTC olarak okuyor. Programlar kaymışsa Zaman kaydırma ayarını değiştirin.",
   "admin.col_epg_id": "EPG kimliği",
   "admin.audit_ip_http": "IP {ip} · HTTP {status}",
   "admin.twofa_short": "2FA",

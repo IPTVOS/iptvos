@@ -3193,6 +3193,8 @@
   "admin.not_fetched_yet": "Noch nicht abgerufen",
   "admin.epg_keeps_from": "Nutzt weiter den Guide von {when}.",
   "admin.epg_keeps": "Nutzt weiter den vorherigen Guide.",
+  "admin.epg_zone_offset": "Der Guide nennt die Zeitzone {zone}, die das Panel seit Version 2.0.4 liest. Zeitversatz prüfen: Die Stunden zählen jetzt eventuell doppelt.",
+  "admin.epg_zone_unknown": "Das Panel kennt die Zeitzone {zone} des Guides nicht und liest die Zeiten als UTC. Sind die Sendungen verschoben, Zeitversatz einstellen.",
   "admin.col_epg_id": "EPG-ID",
   "admin.audit_ip_http": "IP {ip} · HTTP {status}",
   "admin.twofa_short": "2FA",

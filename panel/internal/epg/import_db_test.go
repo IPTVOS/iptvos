@@ -559,3 +559,75 @@ func TestImportKeepsThePast(t *testing.T) {
 		t.Errorf("the guide lasts until %v, want 40 hours from now (%v)", until, err)
 	}
 }
+
+// TestZoneNotice: a source with a time offset from before the panel read zone
+// names says so once its guide has one, until the operator saves the offset;
+// one whose zone nobody knows says that while it has no offset. Runs against
+// IPTVOS_TEST_DATABASE_URL.
+func TestZoneNotice(t *testing.T) {
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: url, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(pool)
+	clean := func() { _, _ = pool.Exec(ctx, `DELETE FROM epg_sources WHERE name = 'Zone test'`) }
+	clean()
+	defer clean()
+	zone := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `<tv><programme channel="z.one" start="%s%s"><title>A</title></programme></tv>`, time.Now().Add(24*time.Hour).Format("20060102150405"), zone)
+	}))
+	defer srv.Close()
+	b, err := i18n.Load("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(st, i18n.NewLogger(b, "en", slog.Default()))
+	s.client = srv.Client()
+	name, offset, zero, prio := "Zone test", -60, 0, 5
+	src, err := st.CreateEPGSource(ctx, store.EPGSourceInput{Name: &name, URL: &srv.URL, TimeOffset: &offset})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := func(when, z, notice string) {
+		t.Helper()
+		zone = z
+		if _, _, err := s.Import(ctx, src); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := st.EPGSourceByID(ctx, src.ID); got.ZoneNotice != notice {
+			t.Errorf("%s: notice %q about zone %q, want %q", when, got.ZoneNotice, got.Zone, notice)
+		}
+	}
+	after("an offset set now", " Europe/Berlin", "")
+	if _, err := pool.Exec(ctx, `UPDATE epg_sources SET offset_check = true, zone_name = '' WHERE id = $1`, src.ID); err != nil { // as the update leaves it
+		t.Fatal(err)
+	}
+	save := func(in store.EPGSourceInput) {
+		t.Helper()
+		if _, err := st.UpdateEPGSource(ctx, src.ID, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(store.EPGSourceInput{TimeOffset: &offset}) // before the first import: nobody was told
+	after("numbers", " +0100", "")
+	after("a name", " Europe/Berlin", "offset")
+	after("a short name", " CET", "offset")
+	save(store.EPGSourceInput{Priority: &prio})
+	after("another setting changed", " CET", "offset")
+	save(store.EPGSourceInput{TimeOffset: &offset})
+	after("the offset was looked at", " CET", "")
+	after("an unknown zone with an offset", " XYZT", "")
+	save(store.EPGSourceInput{TimeOffset: &zero})
+	after("an unknown zone", " XYZT", "unknown")
+	after("numbers again", " +0100", "")
+}
