@@ -15,7 +15,8 @@ import { RESTART_OFF, RestartScheduleFields } from './StreamRestart';
 import type { Package, RestartSchedule } from '../lib/types';
 import { LinePrice, packageLabel, quoteReady } from './LinePrice';
 import { bouquetHint } from '../lib/bouquets';
-import { Alert, BulkBar, Button, Menu, Modal, Field, Input, NumberInput, CheckList, Segmented, Select, errorMessage, useConfirm, useToast, type CheckOption } from '../components/ui';
+import { endOfPickedDay } from '../lib/linePatch';
+import { Alert, BulkBar, Button, Menu, Modal, Field, Input, NumberInput, CheckList, Segmented, Select, errorMessage, toDateInput, useConfirm, useToast, type CheckOption } from '../components/ui';
 
 type Kind = 'lines' | 'streams';
 
@@ -348,7 +349,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
             <Act icon={<CirclePause />} onClick={simple('disable')} title={t('admin.bulk_line_deactivate_hint')}>{t('admin.bulk_deactivate')}</Act>
             <Act icon={<CalendarClock />} onClick={() => valueDialog(t('admin.extend'), (set) => <ExtendBody set={set} ids={ids} onBlocked={setBlocked} packages={(packages.data ?? []).filter((p) => p.enabled && (isStaff || !p.is_trial))} />, 'extend')}>{t('admin.extend')}</Act>
             {isStaff && <Act icon={<Users />} onClick={() => valueDialog(t('admin.f_max_connections'), (set) => <NumberBody set={set} field="max_connections" label={t('admin.f_max_connections')} hint={t('admin.zero_unlimited')} />, 'max_connections')}>{t('admin.bulk_connections')}</Act>}
-            {isStaff && <Act icon={<CalendarClock />} onClick={() => valueDialog(t('admin.bulk_expiry'), (set) => <DateBody set={set} />, 'expiry')}>{t('admin.bulk_expiry')}</Act>}
+            {isStaff && <Act icon={<CalendarClock />} onClick={() => valueDialog(t('admin.bulk_expiry'), (set) => <DateBody set={set} onBlocked={setBlocked} />, 'expiry')}>{t('admin.bulk_expiry')}</Act>}
             {isStaff && <Act icon={<PackageIcon />} onClick={() => listDialog(t('admin.nav_bouquets'), 'bouquets', bqs, true)}>{t('admin.nav_bouquets')}</Act>}
             <Act icon={<ShieldAlert />} onClick={() => valueDialog(t('admin.adult_mode'), (set) => <AdultBody set={set} />, 'adult_mode')}>{t('admin.adult_short')}</Act>
             {isStaff && <Act icon={<UserCog />} onClick={() => valueDialog(t('admin.col_owner'), (set) => <OwnerBody set={set} accounts={(accounts.data ?? []).filter((a) => isResellerRole(a.role))} />, 'owner')}>{t('admin.col_owner')}</Act>}
@@ -490,12 +491,13 @@ function NumberBody({ set, field, label, hint }: { set: (v: Record<string, unkno
   return <Field label={label} hint={hint}>{(id) => <NumberInput id={id} min={0} max={1000} value={v} onChange={(n) => { setV(n); set({ [field]: n }); }} />}</Field>;
 }
 
-function DateBody({ set }: { set: (v: Record<string, unknown>) => void }) {
+function DateBody({ set, onBlocked }: { set: (v: Record<string, unknown>) => void; onBlocked: (v: boolean) => void }) {
   const { t } = useI18n();
-  const [v, setV] = useState(() => new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
-  const iso = (d: string) => new Date(`${d}T23:59:59`).toISOString();
-  set({ exp_date: iso(v) });
-  return <Field label={t('admin.bulk_expiry')} hint={t('admin.bulk_expiry_hint')}>{(id) => <Input id={id} type="date" value={v} onChange={(e) => { setV(e.target.value); set({ exp_date: iso(e.target.value) }); }} />}</Field>;
+  const [v, setV] = useState(() => toDateInput(new Date(Date.now() + 30 * 86400000)));
+  const at = endOfPickedDay(v);
+  set({ exp_date: at });
+  useEffect(() => { onBlocked(!at); }, [at]); // eslint-disable-line react-hooks/exhaustive-deps -- without a date there is nothing to apply
+  return <Field label={t('admin.bulk_expiry')} hint={t('admin.bulk_expiry_hint')}>{(id) => <Input id={id} type="date" value={v} onChange={(e) => setV(e.target.value)} />}</Field>;
 }
 
 function AdultBody({ set }: { set: (v: Record<string, unknown>) => void }) {

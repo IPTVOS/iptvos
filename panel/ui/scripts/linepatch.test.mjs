@@ -2,7 +2,7 @@
 // Saving a line's form (src/lib/linePatch.ts) sends the changed fields only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dateField, endOfDay, lineFields, linePatch } from '../src/lib/linePatch.ts';
+import { dateField, endOfDay, endOfPickedDay, lineFields, linePatch } from '../src/lib/linePatch.ts';
 
 const line = {
   id: 7, username: 'demo7', status: 'active', exp_date: '2027-01-14T09:27:41.123Z', max_connections: 2, active_connections: 0,
@@ -34,4 +34,10 @@ test('bouquets: another order is no change, another set is', () => {
 test('another owner: both fields, so the old one goes', () => {
   assert.deepEqual(linePatch(line, { ...lineFields(line), owner: 'c:9' }), { owner_id: 0, customer_id: 9 });
   assert.deepEqual(linePatch(line, { ...lineFields(line), owner: '' }), { owner_id: 0, customer_id: 0 });
+});
+
+test('an emptied date field is no date, not an error', () => {
+  assert.equal(endOfPickedDay(''), null);
+  assert.equal(endOfPickedDay('2027-13-45'), null);
+  assert.equal(endOfPickedDay('2027-03-05'), endOfDay('2027-03-05'));
 });
