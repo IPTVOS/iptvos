@@ -92,20 +92,29 @@ Gut zu wissen:
   Apps bekommen 7 Tage voraus und bei einem Kanal mit Catch-up so viele Tage
   zurück, wie sein Catch-up reicht, höchstens 7. Bei anderen Kanälen bekommen sie
   die letzten 12 Stunden.
-- Eine Datei, die leer ist, abbricht, keine Sendungen ab jetzt enthält oder nicht
-  lesbar ist, ersetzt nie einen Guide, der funktioniert: Der alte bleibt, und der
-  Status zeigt den Fehler.
+- Solange der benutzte Guide noch Sendungen vor sich hat, ersetzt ihn keine Datei,
+  die leer ist, mittendrin abbricht oder keine Sendungen ab jetzt enthält: Der
+  alte bleibt, und der Status zeigt den Fehler. Eine nur leicht beschädigte Datei,
+  z. B. ohne ihre letzte Zeile, wird benutzt, wenn sie so weit reicht wie der alte
+  Guide. Ist der alte abgelaufen, nimmt das Panel, was es lesen kann.
+- Was ein Kanal vor der ersten Sendung der neuen Datei hatte, bleibt 7 Tage. So
+  behält Catch-up seinen Guide, auch wenn die Datei erst heute beginnt.
 - UTF-8 und die gängigen älteren Zeichensätze (z. B. ISO-8859-1, Windows-1254)
   werden gelesen.
-- Zeiten gelten in der Zeitzone, die die Datei nennt, als `+0200` oder mit dem
-  üblichen Kürzel, z. B. `CET`. Sendungen mit einer Zeitzone, die das Panel nicht
-  kennt, fehlen, statt zur falschen Zeit zu erscheinen; eine Zeit ohne Zone gilt
-  als UTC. Ist der ganze Guide verschoben, hilft **Zeitversatz**.
+- Zeiten gelten in der Zeitzone, die die Datei nennt: als `+0200`, mit dem
+  üblichen Kürzel, z. B. `CET`, oder als Ort, z. B. `Europe/Berlin`. Eine Zeit ohne
+  Zone gilt als UTC. Kennt das Panel die Zone nicht, liest es die Zeiten als UTC
+  und sagt das bei der Quelle; du korrigierst sie mit **Zeitversatz**.
+- Vor Version 2.0.4 las das Panel nur die Form `+0200` und hielt jede andere Zone
+  für UTC. Hast du dagegen einen **Zeitversatz** eingestellt, zählen die Stunden
+  jetzt doppelt. Nach dem nächsten Import zeigt die Quelle einen Hinweis: Stell
+  **Zeitversatz** auf **Keiner** und prüfe eine Sendung. Der Hinweis verschwindet,
+  wenn du die Quelle speicherst.
 - Änderst du die **XMLTV-URL** einer vorhandenen Quelle, holt das Panel die
   neue Datei erst beim nächsten planmäßigen Abruf. Willst du sie sofort,
   wähle **Jetzt importieren**.
-- Schlägt ein Import fehl, versucht das Panel es erst nach dem eingestellten
-  Abstand wieder. Das Dashboard meldet dann „EPG-Quelle … konnte nicht
+- Schlägt ein Import fehl, versucht das Panel es nach einer Stunde wieder. Das
+  Dashboard meldet dann „EPG-Quelle … konnte nicht
   importiert werden“.
 - Alle Quellen auf einmal aktualisierst du unter **Wartung › Werkzeuge** mit
   **EPG jetzt aktualisieren**.
@@ -215,6 +224,9 @@ So ordnet das Panel zu:
 - Es vergleicht die Namen ohne Groß-/Kleinschreibung, Akzente, Sonderzeichen und
   Qualitätsangaben wie HD, FHD, SD oder RAW. „DE: Muster Sport 1 HD“ passt also
   zu „Muster Sport 1“ im deutschen Guide.
+- Nennt der Kanalname kein Land, zählt das der eigenen ID des Kanals
+  (`sport1.fr` → fr). Nach einem Import bekommt so ein Kanal nur einen Guide aus
+  demselben Land, sonst keinen.
 - UHD- und 4K-Kanäle bleiben getrennt von der HD-Fassung.
 - Kennen mehrere Quellen den Sender, gewinnt die mit der niedrigsten Priorität.
 
@@ -222,6 +234,9 @@ So ordnet das Panel zu:
 > von vor 2.0.4 weiß das Panel nicht, wer sie gesetzt hat: Sieh dir die Beispiele
 > in der Vorschau an, bevor du übernimmst. Kanäle ohne Namenstreffer behalten ihre
 > ID.
+
+Fehlt eine ID einmal in ihrer Quelle, behält der Kanal sie. Von selbst sucht das
+Panel erst einen anderen Guide, wenn die ID 3 Tage lang und in 3 Importen fehlt.
 
 Den Zeitversatz der Kanäle ändert die Zuordnung nicht.
 
@@ -358,10 +373,12 @@ am Tag; bis die Änderung dort ankommt, kann es dauern.
 
 **Das Programm ist um eine Stunde verschoben.**
 Liegt es an der ganzen Quelle, stell in der Quelle einen **Zeitversatz** ein.
-Betrifft es nur einen Kanal (z. B. einen +1-Kanal), stell ihn im Kanal ein.
+Betrifft es nur einen Kanal (z. B. einen +1-Kanal), stell ihn im Kanal ein. Hat
+die Quelle schon einen Zeitversatz von vor Version 2.0.4, entferne ihn
+(Abschnitt 3).
 
 **Eine Quelle zeigt eine Fehlermeldung.**
-Der zuvor importierte Guide bleibt in Gebrauch. Prüfe die **XMLTV-URL**, z. B. ob dein Zugang beim Guide-Anbieter noch gilt, und
+Der zuvor importierte Guide bleibt in Gebrauch, solange er noch Sendungen hat. Prüfe die **XMLTV-URL**, z. B. ob dein Zugang beim Guide-Anbieter noch gilt, und
 klicke dann auf **Jetzt importieren**.
 
 **„Kanäle automatisch zuordnen“ findet einen Kanal nicht.**

@@ -86,18 +86,26 @@ Good to know:
 - The panel keeps programmes from 7 days back to 8 days ahead. The apps get
   7 days ahead and, for a channel with catch-up, as many days back as its catch-up
   has, at most 7. For other channels they get the last 12 hours.
-- A file that is empty, breaks off, contains no programmes from now on or cannot
-  be read never replaces a guide that works: the old one stays, and the status
-  shows the error.
+- While the guide in use still has programmes ahead, a file that is empty, breaks
+  off half way or contains no programmes from now on does not replace it: the old
+  one stays, and the status shows the error. A file that is only slightly damaged,
+  e.g. without its last line, is used when it reaches as far as the old guide.
+  Once the old one has run out, the panel uses whatever it can read.
+- What a channel had before the first programme of the new file stays for 7 days,
+  so catch-up keeps its guide when the file starts today.
 - UTF-8 and the common older encodings (e.g. ISO-8859-1, Windows-1254) are read.
-- Times count in the time zone the file gives, as `+0200` or by its usual
-  abbreviation, e.g. `CET`. Programmes with a time zone the panel does not know
-  are left out rather than shown at a wrong time; a time without a zone counts as
-  UTC. If the whole guide is off, use **Time offset**.
+- Times count in the time zone the file gives: as `+0200`, by the usual
+  abbreviation, e.g. `CET`, or as a place, e.g. `Europe/Berlin`. A time without a
+  zone counts as UTC. If the panel does not know the zone, it reads the times as
+  UTC and says so at the source; correct them with **Time offset**.
+- Before version 2.0.4 the panel read only the form `+0200` and took every other
+  zone for UTC. If you set a **Time offset** against that, the hours now count
+  twice. After the next import the source shows a notice: set **Time offset** to
+  **None** and check a programme. The notice goes when you save the source.
 - If you change the **XMLTV URL** of an existing source, the panel only fetches
   the new file at the next scheduled refresh. To get it now, choose **Import
   now**.
-- If an import fails, the panel only tries again after the set interval. The
+- If an import fails, the panel tries again after an hour. The
   dashboard then reports "EPG source … could not be imported".
 - To refresh all sources at once, use **Update EPG now** under **Maintenance ›
   Tools**.
@@ -205,12 +213,19 @@ How the panel matches:
 - It compares names ignoring case, accents, special characters and quality tags
   such as HD, FHD, SD or RAW. So "DE: Muster Sport 1 HD" matches "Muster Sport 1"
   in the German guide.
+- If the channel name has no country, the one of the channel's own id counts
+  (`sport1.fr` → fr). After an import the panel only gives such a channel a guide
+  of the same country, and none if there is none.
 - UHD and 4K channels stay separate from the HD version.
 - If several sources know the channel, the one with the lowest priority wins.
 
 > **Note:** An id you chose yourself in the channel editor stays as it is. For ids
 > set before 2.0.4 the panel cannot tell who set them: check the examples in the
 > preview before you apply. Channels without a name match keep their id.
+
+If an id is missing from its source for once, the channel keeps it. By itself the
+panel looks for another guide only when the id is missing for 3 days and in 3
+imports.
 
 Mapping does not change the channels' time offset.
 
@@ -345,10 +360,11 @@ change can take a while to show up there.
 
 **The programme is one hour off.**
 If the whole source is off, set a **Time offset** on the source. If only one
-channel is affected (e.g. a +1 channel), set it on the channel.
+channel is affected (e.g. a +1 channel), set it on the channel. If the source
+already has an offset from before version 2.0.4, remove it (section 3).
 
 **A source shows an error message.**
-The guide imported before stays in use. Check the **XMLTV URL**, e.g. whether your access at the guide provider is
+The guide imported before stays in use while it still has programmes. Check the **XMLTV URL**, e.g. whether your access at the guide provider is
 still valid, and then click **Import now**.
 
 **"Auto-map channels" doesn't find a channel.**

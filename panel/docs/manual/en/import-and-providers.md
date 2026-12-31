@@ -165,7 +165,7 @@ For each duplicate you choose:
 | Action | What happens |
 |---|---|
 | **Skip** | Nothing. The existing channel stays as it is. |
-| **Update existing** | The existing channel gets the source URL, logo and EPG id from the playlist. Category, bouquets and settings stay; the name only if you edit it. |
+| **Update existing** | The existing channel gets the source URL, logo and EPG id from the playlist. Category, bouquets and settings stay; the name only if you edit it. An EPG id you chose yourself stays too, unless you type another one in the import. |
 | **Add as new** | A second channel is created. |
 
 Without your own choice, **Per match** applies: same source → skip, any other

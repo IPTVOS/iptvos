@@ -166,7 +166,7 @@ Pro Duplikat wählst du:
 | Aktion | Was passiert |
 |---|---|
 | **Überspringen** | Nichts. Der vorhandene Kanal bleibt, wie er ist. |
-| **Vorhandenen aktualisieren** | Der vorhandene Kanal bekommt die Quell-URL, das Logo und die EPG-ID aus der Playlist. Kategorie, Bouquets und Einstellungen bleiben; der Name nur, wenn du ihn bearbeitest. |
+| **Vorhandenen aktualisieren** | Der vorhandene Kanal bekommt die Quell-URL, das Logo und die EPG-ID aus der Playlist. Kategorie, Bouquets und Einstellungen bleiben; der Name nur, wenn du ihn bearbeitest. Auch eine EPG-ID, die du selbst gewählt hast, bleibt, außer du trägst im Import eine andere ein. |
 | **Neu anlegen** | Ein zweiter Kanal entsteht. |
 
 Ohne eigene Wahl gilt **Je Treffer**: gleiche Quelle → überspringen, alle

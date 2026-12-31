@@ -241,6 +241,8 @@ Der Stream-Server spielt den Kanal aus den Dateien seiner VOD-Bibliothek
   hast, sonst auf dem seiner Server, auf dem die meisten seiner Titel liegen.
   Titel, deren einzige Datei auf einem anderen Server liegt, fehlen (Abschnitt
   3.3); ein Kanal ganz ohne spielbaren Titel läuft nicht.
+- Ist dieser Server weg, spielt ein anderer Server des Kanals die Titel, die er
+  selbst hat, und der Guide zeigt sie. Ist der Server wieder da, spielt er weiter.
 - Der TV-Guide entsteht aus derselben Liste und den genauen Längen dieser
   Dateien, deshalb bleiben Guide und Bild zusammen.
 

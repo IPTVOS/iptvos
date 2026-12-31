@@ -72,7 +72,7 @@ gestört** zählt als verfügbar.
 | **Wiedergabe** (alle Server zusammen) | die Server oben | **Ausfall**, wenn keiner läuft; **Teilweise gestört**, wenn einer ein Problem hat |
 | **Live-Kanäle** | Kanäle, die laufen sollen, gegen die ausgefallenen | **Ausfall**, wenn alle ausgefallen sind oder kein Server läuft; **Teilweise gestört** ab einem Zehntel |
 | **Filme und Serien** (nur mit Bibliothek) | ein Stream-Server läuft, der sie liefert | **Ausfall**, wenn keiner läuft |
-| **TV-Programm** (nur mit Programmquellen) | jede Quelle wurde rechtzeitig gelesen (doppelte Aktualisierungszeit plus eine Stunde) | **Teilweise gestört** |
+| **TV-Programm** (nur mit Programmquellen) | der Guide jeder Quelle hat noch Sendungen vor sich. Ein fehlgeschlagener Import allein zählt nicht, auch keine Quelle von IPTV OS EPG, deren Testzeitraum oder Abo beendet ist | **Teilweise gestört** |
 | **Shop** (nur wenn der Shop an ist) | sein Zahlungsserver (11Pay, wenn aktiv) antwortet | **Teilweise gestört** |
 
 Komponenten erscheinen von selbst: Ein neuer Load Balancer bekommt mit der

@@ -234,6 +234,8 @@ The stream server plays the channel from the files of its VOD library (chapter
   the one of its servers that holds most of its titles. Titles whose only file is
   on another server are left out (section 3.3); a channel without any playable
   title does not run.
+- If that server is away, another of the channel's servers plays the titles it has
+  itself, and the guide shows them. When the server is back, it plays again.
 - The TV guide is made from the same list and the exact lengths of these files,
   so the guide and the picture stay together.
 
