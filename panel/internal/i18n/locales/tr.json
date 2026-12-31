@@ -4545,6 +4545,7 @@
   "error.proxycheck_key": "proxycheck.io bu anahtarı kabul etmiyor: {detail}",
   "error.proxycheck_unreachable": "Anahtar denenemedi: {detail}",
   "admin.dns_zones": "{n} bölge:",
+  "admin.dns_refused": "Token şu bölgelerin DNS kayıtlarını okuyamıyor: {zones}. Bu bölgelerdeki alan adları buradan yönetilemez. Yönetilmeleri gerekiyorsa token'a bu bölgeler için Zone › DNS › Edit iznini verin.",
   "admin.dns_token": "API anahtarı",
   "admin.dns_token_hint": "Cloudflare › Profilim › API Tokens › Oluştur: bölgeleriniz için Zone › DNS › Edit izni. Şifreli saklanır, bir daha gösterilmez. Anahtarı IP adresleriyle sınırlarsanız bu sunucunun adresine izin verin.",
   "admin.dns_connect": "Bağlan",

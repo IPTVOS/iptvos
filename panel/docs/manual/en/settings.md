@@ -245,8 +245,10 @@ the owner sets this up:
    permission Zone › DNS › Edit for your zones. If you fill in **Client IP
    Address Filtering** there, allow the address of the main server.
 2. Enter it under **API token** and click **Connect**. The panel checks that the
-   token sees your zones and their DNS records. The card shows **Connected** and
-   the zones it found. Whether the token may also change records shows at the
+   token sees your zones and the DNS records of at least one. The card shows
+   **Connected** and the zones it found, and names the zones (of the first 50)
+   whose records the token may not read: their domains cannot be managed here.
+   Whether the token may also change records shows at the
    first change; if not, the card names the missing permission.
 3. Under **Main server IP** enter the public address of the main server. Empty =
    the address from the server configuration.

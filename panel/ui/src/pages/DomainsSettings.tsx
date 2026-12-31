@@ -23,7 +23,7 @@ const statusTone = { ok: 'success', dns_missing: 'danger', dns_mismatch: 'warnin
 
 const useDomains = () => useQuery({ queryKey: ['domains'], queryFn: () => api<DomainsData>('GET', '/api/admin/domains') });
 
-interface DNSStatus { connected: boolean; zones: { id: string; name: string }[]; main_ip: string; main_guess: string; error?: string; problem?: '' | 'ip' | 'token' | 'zones' | 'dns'; blocked_ip?: string }
+interface DNSStatus { connected: boolean; zones: { id: string; name: string }[]; refused_zones: string[]; main_ip: string; main_guess: string; error?: string; problem?: '' | 'ip' | 'token' | 'zones' | 'dns'; blocked_ip?: string }
 const useDNS = () => useQuery({ queryKey: ['domains-dns'], queryFn: () => api<DNSStatus>('GET', '/api/admin/domains/dns') });
 const zoneFor = (zones: DNSStatus['zones'], host: string) =>
   zones.filter((z) => host === z.name || host.endsWith('.' + z.name)).sort((a, b) => b.name.length - a.name.length)[0];
@@ -212,6 +212,7 @@ function CloudflareCard() {
             {d.zones.slice(0, 20).map((z) => <Badge key={z.id}>{z.name}</Badge>)}
           </div>
         )}
+        {!!d?.refused_zones.length && <Alert tone="warning">{t('admin.dns_refused', { zones: d.refused_zones.join(', ') })}</Alert>}
         {isOwner && (
           <div className="grid gap-4 md:grid-cols-2">
             <Field label={t('admin.dns_token')} hint={t('admin.dns_token_hint')}>

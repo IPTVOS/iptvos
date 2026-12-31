@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/cloudflare"
@@ -35,6 +36,9 @@ type Service struct {
 	cfBase     string           // "" = the real API
 	publicHost string           // host of PUBLIC_URL
 	uses       *lastuse.Tracker // how Cloudflare answered last (Settings › Integrations)
+
+	mu      sync.Mutex
+	allRead time.Time // the token could read the records of every zone (refused)
 }
 
 // SetUses plugs in what remembers the last use.
@@ -84,15 +88,16 @@ func (s *Service) DNSConnected(ctx context.Context) bool {
 type DNSStatus struct {
 	Connected bool              `json:"connected"`
 	Zones     []cloudflare.Zone `json:"zones"`
-	MainIP    string            `json:"main_ip"`    // set by hand
-	MainGuess string            `json:"main_guess"` // from the PUBLIC_URL host
+	Refused   []string          `json:"refused_zones"` // zones whose DNS records the token may not read
+	MainIP    string            `json:"main_ip"`       // set by hand
+	MainGuess string            `json:"main_guess"`    // from the PUBLIC_URL host
 	Error     string            `json:"error,omitempty"`
 	Problem   string            `json:"problem,omitempty"`    // what the token lacks (cloudflare.Problem)
 	BlockedIP string            `json:"blocked_ip,omitempty"` // the token's IP filter refuses this address of the server
 }
 
 func (s *Service) DNSStatus(ctx context.Context) DNSStatus {
-	st := DNSStatus{Zones: []cloudflare.Zone{}}
+	st := DNSStatus{Zones: []cloudflare.Zone{}, Refused: []string{}}
 	st.MainIP, _ = s.st.Setting(ctx, mainIPKey, "")
 	st.MainGuess = s.guessMainIP(ctx)
 	c, err := s.client(ctx)
@@ -106,11 +111,33 @@ func (s *Service) DNSStatus(ctx context.Context) DNSStatus {
 		st.Error, st.Problem, st.BlockedIP = err.Error(), cloudflare.Problem(err), cloudflare.BlockedIP(err)
 	} else {
 		st.Zones = zones
+		st.Refused = s.refused(ctx, c, zones)
 		if u := s.uses.Last(ctx, lastuse.Cloudflare); u.Problem == cloudflare.ProblemDNS { // the last change of a record
 			st.Error, st.Problem = u.Error, u.Problem
 		}
 	}
 	return st
+}
+
+// refused names the zones whose records the token may not read; that it may
+// read all is asked again after ten minutes.
+func (s *Service) refused(ctx context.Context, c *cloudflare.Client, zones []cloudflare.Zone) []string {
+	s.mu.Lock()
+	fresh := time.Since(s.allRead) < 10*time.Minute
+	s.mu.Unlock()
+	out := []string{}
+	if fresh {
+		return out
+	}
+	for _, z := range c.Refused(ctx, zones) {
+		out = append(out, z.Name)
+	}
+	if len(out) == 0 && ctx.Err() == nil {
+		s.mu.Lock()
+		s.allRead = time.Now()
+		s.mu.Unlock()
+	}
+	return out
 }
 
 // SetDNSToken checks and stores the API token ("" disconnects).
@@ -134,6 +161,9 @@ func (s *Service) SetDNSToken(ctx context.Context, token string) error {
 	if err := s.st.SetSetting(ctx, cfTokenKey, s.box.Seal(token)); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	s.allRead = time.Time{}
+	s.mu.Unlock()
 	s.uses.Forget(ctx, lastuse.Cloudflare)
 	return nil
 }

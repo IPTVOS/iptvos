@@ -4545,6 +4545,7 @@
   "error.proxycheck_key": "proxycheck.io does not accept this key: {detail}",
   "error.proxycheck_unreachable": "The key could not be tried: {detail}",
   "admin.dns_zones": "{n} zones:",
+  "admin.dns_refused": "The token may not read the DNS records of these zones: {zones}. Domains in them cannot be managed here. If they should be, give the token the permission Zone › DNS › Edit for them.",
   "admin.dns_token": "API token",
   "admin.dns_token_hint": "Cloudflare › My Profile › API Tokens › Create: permission Zone › DNS › Edit for your zones. Stored encrypted, never shown again. If you limit the token to IP addresses, allow the address of this server.",
   "admin.dns_connect": "Connect",

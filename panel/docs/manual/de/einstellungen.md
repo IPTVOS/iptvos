@@ -250,8 +250,10 @@ dabei.“ Nur der Inhaber richtet das ein:
    Zone › DNS › Edit für deine Zonen anlegen. Wenn du dort **Client IP Address
    Filtering** ausfüllst, erlaube die Adresse des Hauptservers.
 2. Ihn unter **API-Token** eintragen und **Verbinden** klicken. Das Panel prüft, ob
-   der Token deine Zonen und ihre DNS-Einträge sieht. Die Karte zeigt **Verbunden**
-   und die gefundenen Zonen. Ob er Einträge auch ändern darf, zeigt sich bei der
+   der Token deine Zonen und die DNS-Einträge mindestens einer davon sieht. Die
+   Karte zeigt **Verbunden** und die gefundenen Zonen. Sie nennt die Zonen (von den
+   ersten 50), deren Einträge der Token nicht lesen darf: Domains darin lassen sich
+   hier nicht verwalten. Ob er Einträge auch ändern darf, zeigt sich bei der
    ersten Änderung; wenn nicht, nennt die Karte die fehlende Berechtigung.
 3. Unter **IP des Hauptservers** die öffentliche Adresse des Hauptservers
    eintragen. Leer = die Adresse aus der Serverkonfiguration.

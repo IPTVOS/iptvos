@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -158,19 +159,25 @@ func (c *Client) send(ctx context.Context, hc *http.Client, method, path string,
 }
 
 // Verify checks that the token works: it can list zones and read the DNS
-// records of the first one. Whether it may also change them only shows when
-// it does. (The verify endpoint alone does not tell. It refuses account-owned
-// tokens, "cfat_…", that work, and accepts a token whose client IP filter
-// blocks every other call.)
+// records of at least one (Refused names the others). Whether it may also
+// change them only shows when it does. (The verify endpoint alone does not
+// tell. It refuses account-owned tokens, "cfat_…", that work, and accepts a
+// token whose client IP filter blocks every other call.)
 func (c *Client) Verify(ctx context.Context) error {
-	var zs []Zone
-	err := c.do(ctx, http.MethodGet, "/zones?per_page=1", nil, &zs)
+	zs, err := c.Zones(ctx)
 	if err == nil && len(zs) > 0 {
-		err = c.do(ctx, http.MethodGet, "/zones/"+url.PathEscape(zs[0].ID)+"/dns_records?per_page=1", nil, nil)
-		if err != nil && Problem(err) != "" {
-			return err
+		var refused error
+		for _, z := range zs {
+			err := c.readable(ctx, z)
+			if ctx.Err() != nil && refused != nil {
+				break
+			}
+			if Problem(err) == "" {
+				return nil
+			}
+			refused = err
 		}
-		return nil
+		return refused
 	}
 	if err == nil || BlockedIP(err) != "" {
 		return err
@@ -208,6 +215,37 @@ func (c *Client) Zones(ctx context.Context) ([]Zone, error) {
 		}
 	}
 	return out, nil
+}
+
+// readable asks for the zone's DNS records.
+func (c *Client) readable(ctx context.Context, z Zone) error {
+	return c.do(ctx, http.MethodGet, "/zones/"+url.PathEscape(z.ID)+"/dns_records?per_page=1", nil, nil)
+}
+
+// Refused returns those of the first 50 zones whose DNS records the token may
+// not read. It does not count as a use (Done).
+func (c *Client) Refused(ctx context.Context, zones []Zone) []Zone {
+	zones = zones[:min(len(zones), 50)]
+	quiet := *c
+	quiet.Done = nil
+	refused := make([]bool, len(zones))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for i, z := range zones {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			refused[i] = Problem(quiet.readable(ctx, z)) != ""
+		})
+	}
+	wg.Wait()
+	var out []Zone
+	for i, z := range zones {
+		if refused[i] {
+			out = append(out, z)
+		}
+	}
+	return out
 }
 
 // ZoneFor is the zone a host belongs to (the longest matching zone name).

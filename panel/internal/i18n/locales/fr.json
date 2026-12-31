@@ -4545,6 +4545,7 @@
   "error.proxycheck_key": "proxycheck.io n'accepte pas cette clé : {detail}",
   "error.proxycheck_unreachable": "La clé n'a pas pu être essayée : {detail}",
   "admin.dns_zones": "{n} zones :",
+  "admin.dns_refused": "Le token ne peut pas lire les enregistrements DNS de ces zones : {zones}. Leurs domaines ne peuvent pas être gérés ici. Pour les gérer, donnez au token la permission Zone › DNS › Edit pour ces zones.",
   "admin.dns_token": "Jeton API",
   "admin.dns_token_hint": "Cloudflare › My Profile › API Tokens › Create : permission Zone › DNS › Edit pour vos zones. Stocké chiffré, jamais réaffiché. Si vous limitez le jeton à des adresses IP, autorisez l'adresse de ce serveur.",
   "admin.dns_connect": "Connecter",

@@ -170,3 +170,31 @@ func TestPermissionProblemEnds(t *testing.T) {
 		t.Fatalf("the record is in order: %+v", st)
 	}
 }
+
+// TestTokenForSomeZones: a token that may read the records of one zone is
+// connected; the zones it may not are named.
+func TestTokenForSomeZones(t *testing.T) {
+	a := &api{zones: []cloudflare.Zone{{ID: "z1", Name: "example.net"}, {ID: "z2", Name: "example.org"}, {ID: "z3", Name: "example.com"}}}
+	f := setup(t, a)
+	a.refuse = func(r *http.Request) bool {
+		return strings.HasPrefix(r.URL.Path, "/zones/z1/") || strings.HasPrefix(r.URL.Path, "/zones/z3/")
+	}
+	if err := f.SetDNSToken(f.ctx, "token"); err != nil {
+		t.Fatalf("one zone is enough: %v", err)
+	}
+	st := f.DNSStatus(f.ctx)
+	if !st.Connected || st.Problem != "" || st.Error != "" || strings.Join(st.Refused, " ") != "example.net example.com" {
+		t.Fatalf("%+v", st)
+	}
+	if u := f.uses.Last(f.ctx, lastuse.Cloudflare); u.Error != "" {
+		t.Fatalf("looking at the zones is no failed use: %+v", u)
+	}
+	a.refuse = nil
+	if st := f.DNSStatus(f.ctx); len(st.Refused) != 0 {
+		t.Fatalf("permission added at Cloudflare: %+v", st)
+	}
+	a.refuse = func(r *http.Request) bool { return r.URL.Path != "/zones" }
+	if err := f.SetDNSToken(f.ctx, "another"); cloudflare.Problem(err) != cloudflare.ProblemDNS {
+		t.Fatalf("no zone at all: %v", err)
+	}
+}
