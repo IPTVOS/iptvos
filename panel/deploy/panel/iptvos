@@ -1531,7 +1531,7 @@ cmd_release_token() {
       { [ -f "$f" ] && [ -r "$f" ]; } || die "cannot read $f"
       rel_token_ok "$f" || die "$f does not hold one GitHub token (github_pat_… or ghp_…)"
       if ! command -v jq >/dev/null; then
-        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends jq >/dev/null 2>&1 || die "jq is needed: apt-get install jq"
+        DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends jq >/dev/null 2>&1 || die "jq is needed: apt-get install jq"
       fi
       rel_token_put "$f"
       say "The release token is kept in $RELEASE_TOKEN (root only). You can delete $f now."

@@ -381,8 +381,22 @@ fi
 # ---- packages ------------------------------------------------------------------------------
 stage "Installing packages from Ubuntu (PostgreSQL, Redis, FFmpeg)" "check that this server reaches Ubuntu's package servers (apt-get update), then run the installer again"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl jq openssl postgresql-common >/dev/null
+# a fresh server installs Ubuntu's own updates right after its first start and
+# holds apt's locks meanwhile: wait for it, at most 5 minutes each
+apt_update() {
+  local out i
+  for i in $(seq 1 "${IPTVOS_APT_TRIES:-30}"); do
+    if out="$(LC_ALL=C apt-get update -qq 2>&1)"; then return 0; fi
+    grep -q 'Could not get lock' <<< "$out" || break
+    [ "$i" != 1 ] || say "Ubuntu installs its own updates on this server: waiting for them (at most 5 minutes)"
+    sleep 10
+  done
+  printf '%s\n' "$out" >&2
+  return 100
+}
+apt_install() { apt-get -o DPkg::Lock::Timeout=300 install -y -qq --no-install-recommends "$@" >/dev/null; }
+apt_update
+apt_install ca-certificates curl jq openssl postgresql-common
 # no default cluster: IPTV OS runs its own database service on $DATA/db
 mkdir -p /etc/postgresql-common
 if grep -q '^create_main_cluster' /etc/postgresql-common/createcluster.conf 2>/dev/null; then
@@ -392,7 +406,7 @@ else
 fi
 pkgs=(postgresql redis-server ffmpeg)
 [ "$NO_FIREWALL" = 1 ] || pkgs+=(ufw)
-apt-get install -y -qq --no-install-recommends "${pkgs[@]}" >/dev/null
+apt_install "${pkgs[@]}"
 systemctl disable -q --now redis-server postgresql 2>/dev/null || true
 PGVER="$(find /usr/lib/postgresql -mindepth 1 -maxdepth 1 -printf '%f\n' | grep -E '^[0-9]+$' | sort -n | tail -1)"
 [ -n "$PGVER" ] || die "PostgreSQL was not installed"
