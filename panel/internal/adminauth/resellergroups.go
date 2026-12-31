@@ -365,7 +365,7 @@ func (s *Service) rightsBody(r *http.Request, a *store.Admin) (map[string]any, e
 			body["group_permissions"] = g.Rights
 		}
 	}
-	if a.ParentID != nil { // the limit the account cannot go beyond
+	if a.ParentID != nil && p.ID() != a.ID { // the limit the account cannot go beyond (its own rights already are within it)
 		if above, err := s.st.AdminByID(ctx, *a.ParentID); err == nil {
 			if up, err := s.st.EffectiveRights(ctx, above, s.TrialDefaults()); err == nil {
 				body["parent"] = up
@@ -503,6 +503,7 @@ func (s *Service) accountPrices(w http.ResponseWriter, r *http.Request) {
 	for _, p := range all {
 		list[p.ID] = p
 	}
+	caller := PrincipalFrom(ctx)
 	rows := []priceRow{}
 	for _, p := range pkgs {
 		if p.IsTrial {
@@ -519,10 +520,12 @@ func (s *Service) accountPrices(w http.ResponseWriter, r *http.Request) {
 		if c, ok := prices[p.ID]; ok {
 			row.Credits = &c
 		}
+		if caller.ID() == a.ID { // its own prices: what it pays, nothing of the accounts above
+			row.ListCredits, row.ParentPrice = p.Credits, p.Credits
+		}
 		rows = append(rows, row)
 	}
-	p := PrincipalFrom(ctx)
-	httpx.JSON(w, http.StatusOK, map[string]any{"prices": prices, "packages": rows, "can_edit": canManage(p, a) && p.Role != "viewer"})
+	httpx.JSON(w, http.StatusOK, map[string]any{"prices": prices, "packages": rows, "can_edit": canManage(caller, a) && caller.Role != "viewer"})
 }
 
 func (s *Service) setAccountPrices(w http.ResponseWriter, r *http.Request) {

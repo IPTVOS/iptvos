@@ -316,6 +316,6 @@ func (s *Service) registerPasskeys(mux *http.ServeMux) {
 		s.log.Info("log.admin_login", "user", a.Username, "ip", httpx.ClientIP(r))
 		s.AuditEvent(r, a, a.Username, "login", http.StatusOK)
 		a, _ = s.st.AdminByID(ctx, a.ID)
-		httpx.JSON(w, http.StatusOK, map[string]any{"admin": view(a)})
+		httpx.JSON(w, http.StatusOK, map[string]any{"admin": ownView(a)})
 	})
 }

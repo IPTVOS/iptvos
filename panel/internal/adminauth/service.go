@@ -535,6 +535,16 @@ func view(a *store.Admin) AdminView {
 	return v
 }
 
+// ownView is what a signed-in account sees of itself: a reseller without the
+// notes, which are kept about it by the team or the account above.
+func ownView(a *store.Admin) AdminView {
+	v := view(a)
+	if store.IsResellerRole(a.Role) {
+		v.Notes = ""
+	}
+	return v
+}
+
 // IsStaff: operator accounts (and the API token) see everything.
 func (p *Principal) IsStaff() bool { return p.APIKey || roleLevel[p.Role] > 0 }
 

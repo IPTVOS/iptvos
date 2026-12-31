@@ -172,7 +172,7 @@ func (s *Service) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("log.admin_created", "user", a.Username, "role", a.Role)
-	httpx.JSON(w, http.StatusCreated, map[string]any{"admin": view(a)})
+	httpx.JSON(w, http.StatusCreated, map[string]any{"admin": ownView(a)})
 }
 
 type accountInput struct {
@@ -298,7 +298,7 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("log.admin_login", "user", a.Username, "ip", ip)
 	s.AuditEvent(r, a, a.Username, "login", http.StatusOK)
-	httpx.JSON(w, http.StatusOK, map[string]any{"admin": view(a)})
+	httpx.JSON(w, http.StatusOK, map[string]any{"admin": ownView(a)})
 }
 
 // verifySecondFactor accepts a TOTP code or a recovery code.
@@ -368,7 +368,7 @@ func (s *Service) login2FA(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("log.admin_login", "user", a.Username, "ip", httpx.ClientIP(r))
 	s.AuditEvent(r, a, a.Username, "login", http.StatusOK)
 	a, _ = s.st.AdminByID(ctx, id) // fresh recovery code count
-	httpx.JSON(w, http.StatusOK, map[string]any{"admin": view(a)})
+	httpx.JSON(w, http.StatusOK, map[string]any{"admin": ownView(a)})
 }
 
 func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
@@ -524,7 +524,7 @@ func (s *Service) me(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]any{"api_key": true, "role": p.Role})
 		return
 	}
-	v := view(p.Admin)
+	v := ownView(p.Admin)
 	v.Passkeys = s.st.PasskeyCount(r.Context(), p.Admin.ID)
 	body := map[string]any{"admin": v, "idle": s.idleState(r, p)}
 	if ok, err := s.APIAllowed(r.Context(), p.Admin); err == nil {
@@ -677,7 +677,7 @@ func (s *Service) updateMe(w http.ResponseWriter, r *http.Request) {
 	if in.Username != nil {
 		s.log.Info("log.admin_renamed", "from", p.Admin.Username, "to", a.Username)
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"admin": view(a)})
+	httpx.JSON(w, http.StatusOK, map[string]any{"admin": ownView(a)})
 }
 
 func (s *Service) checkPassword(r *http.Request, a *store.Admin, pw string) bool {
