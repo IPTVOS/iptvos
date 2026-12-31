@@ -58,16 +58,17 @@ func (s *Store) MovedStream(ctx context.Context, streamID int64) (item, episode 
 	return item, episode, err
 }
 
-// RemoteEpisodeFiles maps episode URLs of a series library to their series
+// RemoteEpisodeFiles maps episode URLs of the series libraries to their series
 // and episode: the episode streams that became them keep their old ids
-// (RecordStreamMoves). Only that library: the same URL elsewhere is another title.
+// (RecordStreamMoves). Another library's only when the series
+// was moved there: libraryID, where imports put them, goes first.
 func (s *Store) RemoteEpisodeFiles(ctx context.Context, libraryID int, urls []string) (map[string][2]int64, error) {
 	out := map[string][2]int64{}
 	if len(urls) == 0 {
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ON (u) u, f.item_id, f.episode_id FROM vod_files f JOIN vod_items i ON i.id = f.item_id, unnest(ARRAY[f.source_url, f.playlist_url]) u
-		WHERE u = ANY($1) AND u <> '' AND f.episode_id IS NOT NULL AND i.kind = 'series' AND i.library_id = $2 ORDER BY u, f.id`, urls, libraryID)
+		WHERE u = ANY($1) AND u <> '' AND f.episode_id IS NOT NULL AND i.kind = 'series' ORDER BY u, i.library_id <> $2, f.id`, urls, libraryID)
 	if err != nil {
 		return nil, err
 	}

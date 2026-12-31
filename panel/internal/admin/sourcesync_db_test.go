@@ -305,3 +305,50 @@ func TestEmptyAndShortPlaylist(t *testing.T) {
 	r.reload()
 	missing("really", "5 channels, 0 films")
 }
+
+// TestMovedSeriesReimport: a series moved to another library gets its new
+// episodes there, by its addresses or its provider, and is not made again.
+func TestMovedSeriesReimport(t *testing.T) {
+	r := newVODRig(t)
+	const series = "DE | Series $T"
+	line := func(cred string, n int) string {
+		return fmt.Sprintf("%s ; North Pier $T S01 E0%d ; http://one.example/series/%s/$T%d.mkv", series, n, cred, n)
+	}
+	load := func(lines ...string) {
+		t.Helper()
+		r.list(lines...)
+		r.reload()
+		r.importAll(map[string]any{"as_series": true}, series)
+	}
+	load(line("u/p", 1), line("u/p", 2))
+	item := r.id(`SELECT DISTINCT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '%'`, r.tag)
+	name, kind, source := "Zz moved "+r.tag, "series", "remote"
+	lib, err := r.st.SaveLibrary(r.ctx, 0, store.LibraryInput{Name: &name, Kind: &kind, Source: &source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.st.DeleteLibrary(r.ctx, lib.ID) })
+	if err := r.st.MoveTitle(r.ctx, item, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	const where = `SELECT DISTINCT i.id::text || ' ' || (i.library_id = $2) || ' ' || (SELECT count(*) FROM vod_files x WHERE x.item_id = i.id) FROM vod_items i JOIN vod_files f ON f.item_id = i.id WHERE f.source_url LIKE '%' || $1 || '%'`
+	load(line("u/p", 1), line("u/p", 2), line("u/p", 3))
+	r.want("by its addresses", r.q(where, lib.ID), fmt.Sprint(item, " true 3"))
+	r.exec(`DELETE FROM vod_files WHERE source_url LIKE '%' || $1 || '2.mkv' OR source_url LIKE '%' || $1 || '3.mkv'`, r.tag)
+	load(line("u/p", 4))
+	r.want("by its provider", r.q(where, lib.ID), fmt.Sprint(item, " true 2"))
+	// episodes that came as VOD streams (importing the group as films) join it too
+	r.list(line("u/p", 4), line("u/p", 5))
+	r.reload()
+	r.importAll(nil, series)
+	if _, err := r.moveToSeries(r.ctx, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	r.want("as streams", r.q(where, lib.ID), fmt.Sprint(item, " true 3"))
+	r.want("no stream left", r.q(`SELECT count(*)::text FROM streams WHERE source_url LIKE '%' || $1 || '%'`), "0")
+	// the same name in the other language is a series of its own
+	r.list("EN | Series $T ; North Pier $T S01 E01 ; http://one.example/series/u/p/$T6.mkv")
+	r.reload()
+	r.importAll(map[string]any{"as_series": true}, "EN | Series $T")
+	r.want("another language", r.q(`SELECT count(DISTINCT item_id)::text FROM vod_files WHERE source_url LIKE '%' || $1 || '%'`), "2")
+}

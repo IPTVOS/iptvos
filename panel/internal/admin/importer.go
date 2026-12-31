@@ -1395,7 +1395,8 @@ func (h *Handler) guidesToOffer(ctx context.Context, urls []string) []string {
 	return out
 }
 
-// importSeries adds the series of a reviewed import to the series library and
+// importSeries adds the series of a reviewed import to the series library –
+// one that is in another library already gets its episodes there – and
 // puts each into its category (created when missing, adult like its group).
 // The channels are imported already; res gets the counts. stored are the
 // URLs of the episodes now in the library.
@@ -1427,6 +1428,9 @@ func (h *Handler) importSeries(ctx context.Context, libraryID int, series []seri
 	}
 	if len(titles) == 0 {
 		return stored, nil
+	}
+	if err := h.st.FindSeries(ctx, libraryID, titles); err != nil {
+		return stored, err
 	}
 	rr, err := h.st.UpsertRemoteTitles(ctx, libraryID, titles)
 	if err != nil {
