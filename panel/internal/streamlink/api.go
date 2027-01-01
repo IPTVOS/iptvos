@@ -47,6 +47,7 @@ import (
 func (e *Engine) Register(mux *http.ServeMux, protect, view func(http.HandlerFunc) http.HandlerFunc, b *i18n.Bundle) {
 	a := api{e: e, b: b}
 	mux.HandleFunc("GET /api/admin/engine", view(a.overview))
+	mux.HandleFunc("GET /api/admin/engine/metrics", view(a.metrics)) // Prometheus (metrics.go)
 	mux.HandleFunc("PUT /api/admin/engine/settings", protect(a.settings))
 	mux.HandleFunc("PUT /api/admin/engine/certificate", protect(a.certificate))
 	a.registerSelfUpdate(mux, protect)
