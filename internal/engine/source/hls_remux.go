@@ -40,7 +40,7 @@ const (
 	remuxMaxMoov     = 4 << 20  // an initialization section
 	remuxMaxMoof     = 8 << 20  // a movie fragment's header
 	remuxMaxFragment = 64 << 20 // from a moof to the end of its samples
-	remuxMaxQueue    = 64 << 20 // samples waiting for the other track's
+	remuxMaxQueue    = 64 << 20 // memory of the samples waiting for the other track's
 	remuxMaxAudio    = 8        // audio tracks of one file
 	remuxMaxID3      = 1 << 20  // an ID3 tag
 	remuxMaxJunk     = 64 << 10 // bytes skipped in a packed audio segment to find a frame
@@ -100,6 +100,8 @@ type hlsRemux struct {
 	init    *fmp4.Init
 	next    map[uint32]int64 // decode time after the last fragment per track id
 	queued  int              // bytes of samples waiting
+	waiting int              // … and how many there are
+	held    int              // bytes of the fragments they are part of
 
 	// packed audio
 	clock audioClock
@@ -200,7 +202,7 @@ func (m *hlsRemux) begin() {
 	for _, t := range m.tracks {
 		t.queue = nil
 	}
-	m.queued = 0
+	m.queued, m.waiting, m.held = 0, 0, 0
 }
 
 func deadErr(err error) error      { return &Error{Kind: KindDead, Err: err} }
@@ -538,6 +540,12 @@ func segErr(err error) error {
 
 // fragment queues a fragment's samples.
 func (m *hlsRemux) fragment(f *fmp4.Fragment, data []byte) error {
+	before := m.waiting
+	defer func() {
+		if m.waiting > before {
+			m.held += len(data)
+		}
+	}()
 	for _, run := range f.Runs {
 		var t *remuxTrack
 		for _, o := range m.tracks {
@@ -567,6 +575,7 @@ func (m *hlsRemux) fragment(f *fmp4.Fragment, data []byte) error {
 			}
 			t.queue = append(t.queue, remuxSample{entry: run.Entry, dts: dts, pts: pts, data: data[s.Offset : s.Offset+int64(s.Size)]})
 			m.queued += int(s.Size)
+			m.waiting++
 		}
 	}
 	return nil
@@ -576,7 +585,8 @@ func (m *hlsRemux) fragment(f *fmp4.Fragment, data []byte) error {
 // the segment's end (final) it stops when a track has none left: that
 // track's next samples may come before the others'.
 func (m *hlsRemux) drain(final bool) error {
-	over := m.queued > remuxMaxQueue
+	defer m.compact()
+	over := m.held+m.waiting*remuxSampleCost > remuxMaxQueue
 	if !final && !over {
 		for _, t := range m.tracks {
 			if t.video && t.signed && !t.backKnown {
@@ -605,6 +615,7 @@ func (m *hlsRemux) drain(final bool) error {
 		s := best.queue[at[bi]]
 		at[bi]++
 		m.queued -= len(s.data)
+		m.waiting--
 		err = m.sample(best, s)
 	}
 	for i, t := range m.tracks {
@@ -622,6 +633,28 @@ func (m *hlsRemux) drain(final bool) error {
 		}
 	}
 	return err
+}
+
+// remuxSampleCost is what a waiting sample takes beside its bytes.
+const remuxSampleCost = 128
+
+// compact copies the waiting samples out of their fragments when those are
+// mostly something else (sent already, or never a sample): a few bytes must
+// not keep many megabytes.
+func (m *hlsRemux) compact() {
+	if m.waiting == 0 {
+		m.held = 0
+		return
+	}
+	if m.held <= 2*m.queued+1<<20 {
+		return
+	}
+	for _, t := range m.tracks {
+		for i := range t.queue {
+			t.queue[i].data = bytes.Clone(t.queue[i].data)
+		}
+	}
+	m.held = m.queued
 }
 
 // sample muxes one sample.

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { MapPin, Save } from 'lucide-react';
 import { api } from '../lib/api';
@@ -25,8 +25,12 @@ export function PreferCard({ s }: { s: EngineServer }) {
   const [busy, setBusy] = useState(false);
   const key = JSON.stringify(init());
   const dirty = JSON.stringify(f) !== key;
-  // the 5-second refresh must not take back what is being edited
-  useEffect(() => { if (!dirty) setF(init()); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a rule changed elsewhere shows at once; the 5-second refresh must not take back what is being edited
+  const shown = useRef(key);
+  useEffect(() => {
+    if (JSON.stringify(f) === shown.current) setF(init());
+    shown.current = key;
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const options = useMemo(() => COUNTRY_CODES.map((c, i) => ({ id: i, label: `${flag(c)} ${countryName(c, lang)}`, hint: c }))
     .sort((a, b) => a.label.localeCompare(b.label, lang)), [lang]);
   const asns = parseASNs(f.asns);

@@ -233,6 +233,12 @@ func TestPreferArchive(t *testing.T) {
 	if got := at(viewerDE, 2000, 9000); got != 1 {
 		t.Errorf("1 alone holds all of it: %d", got)
 	}
+	// a hole in the timeshift server's: the rest is longer elsewhere, but 1 alone holds the start
+	e.live[1].rep.Record.Archives = []uplink.RecordArchive{{Channel: "c1", First: 1000, Last: 2500}, {Channel: "c1", First: 3000, Last: 9000}}
+	hold(2, 2700, 9000)
+	if got := at(viewerDE, 2000, 9000); got != 1 {
+		t.Errorf("1 alone holds the start: %d", got)
+	}
 	e.live[2].rep.Record, e.live[3].rep.Record = nil, nil
 	if got := at(viewerDE, 2000, 3000); got != 1 {
 		t.Errorf("1 alone has the recording: %d", got)

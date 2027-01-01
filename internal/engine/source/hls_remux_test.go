@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/fmp4"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 )
@@ -535,6 +536,44 @@ func BenchmarkRemuxMP4(b *testing.B) {
 	for b.Loop() {
 		if err := m.segment(segMP4, bufio.NewReader(bytes.NewReader(seg)), 0); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// Fragments with one tiny sample and nothing for the other track wait until
+// the segment ends: of each only the sample is kept, and many samples count
+// by what they take, not by their bytes.
+func TestRemuxMemoryBound(t *testing.T) {
+	m := newHLSRemux(context.Background(), 7, func(b []byte) bool { PutBatch(b); return true })
+	if err := m.setInit("k", avInit); err != nil {
+		t.Fatal(err)
+	}
+	audio := m.tracks[len(m.tracks)-1]
+	entry, err := audio.src.Usable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(size, samples int) {
+		t.Helper()
+		run := fmp4.Run{Track: audio.src, Entry: entry}
+		for i := range samples {
+			run.Samples = append(run.Samples, fmp4.Sample{Offset: int64(i), Size: 1})
+		}
+		if err := m.fragment(&fmp4.Fragment{Runs: []fmp4.Run{run}}, make([]byte, size)); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.drain(false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 20 {
+		if add(8<<20, 1); m.held > 9<<20 {
+			t.Fatalf("%d MB held for %d bytes", m.held>>20, m.queued)
+		}
+	}
+	for range 100 {
+		if add(20_000, 20_000); m.held+m.waiting*remuxSampleCost > remuxMaxQueue {
+			t.Fatalf("%d samples wait", m.waiting)
 		}
 	}
 }

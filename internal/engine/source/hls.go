@@ -1029,8 +1029,10 @@ func (t *hlsTrack) initSection(seg hlsSegment) ([]byte, error) {
 		return nil, err
 	}
 	// the key in force at the tag covers the section too (RFC 8216 4.3.2.5),
-	// but packagers leave it in the clear: only what is no MP4 is decrypted
-	if seg.init.key != nil && sniffSegment(data, false) != segMP4 {
+	// but packagers leave it in the clear: only what is neither MP4 nor
+	// MPEG-TS is decrypted
+	clearTS := len(data) >= ts.PacketSize && data[0] == ts.SyncByte && (len(data) == ts.PacketSize || data[ts.PacketSize] == ts.SyncByte)
+	if seg.init.key != nil && !clearTS && sniffSegment(data, false) != segMP4 {
 		if data, err = read(seg.init.key); err != nil {
 			return nil, err
 		}

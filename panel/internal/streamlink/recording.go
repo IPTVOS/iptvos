@@ -212,6 +212,7 @@ func (e *Engine) archiveServerFor(ch string, from, to int64, who viewerAt, at vi
 	if best == 0 || at.free {
 		return best
 	}
+	// the range archiveServer would take: one that holds the start, else the longest
 	span := func(id uint32) (holds bool, over int64) {
 		l := e.live[id]
 		if l == nil || l.rep.Record == nil {
@@ -219,8 +220,9 @@ func (e *Engine) archiveServerFor(ch string, from, to int64, who viewerAt, at vi
 		}
 		for _, x := range l.rep.Record.Archives {
 			if x.Channel == ch && x.Last > from && x.First < to {
-				if o := min(x.Last, to) - max(x.First, from); o > over {
-					holds, over = x.First <= from, o
+				h, o := x.First <= from, min(x.Last, to)-max(x.First, from)
+				if h && !holds || h == holds && o > over {
+					holds, over = h, o
 				}
 			}
 		}
@@ -233,7 +235,7 @@ func (e *Engine) archiveServerFor(ch string, from, to int64, who viewerAt, at vi
 		if r >= rank || over == 0 || !e.archiveTaker(id, now) || e.noArchiveRoom(id, who, now) || !e.reachable(id, at.country, now) {
 			continue
 		}
-		if h, o := span(id); o >= over && (h || !holds) {
+		if h, o := span(id); h && !holds || h == holds && o >= over {
 			rank, pick = r, id
 		}
 	}
