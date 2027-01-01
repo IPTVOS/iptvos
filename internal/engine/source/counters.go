@@ -15,12 +15,12 @@ import (
 // what FFmpeg reads, RTSP and HLS segments in other formats are written as
 // MPEG-TS here and have nothing to count.
 type Counters struct {
-	dropped, realigned, lost, flagged atomic.Uint64
+	dropped, realigned, lost, flagged, broken atomic.Uint64
 }
 
 // Load returns the counts.
 func (c *Counters) Load() ts.Faults {
-	return ts.Faults{Dropped: c.dropped.Load(), Realigned: c.realigned.Load(), Lost: c.lost.Load(), Flagged: c.flagged.Load()}
+	return ts.Faults{Dropped: c.dropped.Load(), Realigned: c.realigned.Load(), Lost: c.lost.Load(), Flagged: c.flagged.Load(), Broken: c.broken.Load()}
 }
 
 func (c *Counters) add(f ts.Faults) {
@@ -28,6 +28,7 @@ func (c *Counters) add(f ts.Faults) {
 	c.realigned.Add(f.Realigned)
 	c.lost.Add(f.Lost)
 	c.flagged.Add(f.Flagged)
+	c.broken.Add(f.Broken)
 }
 
 type countersKey struct{}
@@ -62,14 +63,14 @@ func (c *counting) tell() {
 
 // A worker process reads the source, so its counts cross the data socket
 // like a joint does (join.go): as a null packet with a fixed start, followed
-// by the four counts since the last such packet. An agent that does not know
+// by the five counts since the last such packet. An agent that does not know
 // it passes on a null packet.
 var inputMark = []byte{ts.SyncByte, 0x1F, 0xFF, 0x10, 'I', 'P', 'T', 'V', 'O', 'S', '-', 'I', 'N', 'P', 'U', 'T', '-', '1'}
 
 // InputMark returns a batch holding the counts packet.
 func InputMark(f ts.Faults) []byte {
 	b := append(GetBatch(1), inputMark...)
-	for _, v := range [...]uint64{f.Dropped, f.Realigned, f.Lost, f.Flagged} {
+	for _, v := range [...]uint64{f.Dropped, f.Realigned, f.Lost, f.Flagged, f.Broken} {
 		b = binary.BigEndian.AppendUint64(b, v)
 	}
 	return b[:ts.PacketSize]
@@ -82,7 +83,7 @@ func IsInputMark(p []byte) (ts.Faults, bool) {
 	}
 	v := p[len(inputMark):]
 	return ts.Faults{Dropped: binary.BigEndian.Uint64(v), Realigned: binary.BigEndian.Uint64(v[8:]),
-		Lost: binary.BigEndian.Uint64(v[16:]), Flagged: binary.BigEndian.Uint64(v[24:])}, true
+		Lost: binary.BigEndian.Uint64(v[16:]), Flagged: binary.BigEndian.Uint64(v[24:]), Broken: binary.BigEndian.Uint64(v[32:])}, true
 }
 
 // Tell adds to the session's counters what a worker counted since its last

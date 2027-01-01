@@ -87,8 +87,8 @@ func TestAlignDropsOneBadPacketInPlace(t *testing.T) {
 		if got := feed(&a, bad, 4096, reads...); !bytes.Equal(got, want) {
 			t.Fatalf("reads of %v: the packets around the bad one moved (%d bytes, want %d)", reads, len(got), len(want))
 		}
-		if a.Dropped != 1 || a.Realigned != 0 || a.Lost != 1 {
-			t.Fatalf("reads of %v: %+v, want one dropped packet, one gap and no realignment", reads, a.Faults)
+		if a.Dropped != 1 || a.Realigned != 0 {
+			t.Fatalf("reads of %v: %+v, want one dropped packet and no realignment", reads, a.Faults)
 		}
 	}
 }
@@ -154,48 +154,6 @@ func TestAlignReducesLongPackets(t *testing.T) {
 	}
 }
 
-func TestAlignCountsContinuity(t *testing.T) {
-	pkt := func(pid uint16, cc uint8, afc byte, mod func(p []byte)) []byte {
-		p := make([]byte, PacketSize)
-		p[0], p[1], p[2], p[3] = SyncByte, byte(pid>>8), byte(pid), afc<<4|cc
-		if mod != nil {
-			mod(p)
-		}
-		return p
-	}
-	var in []byte
-	add := func(p []byte) { in = append(in, p...) }
-	add(pkt(0x100, 5, 1, nil))
-	add(pkt(0x100, 6, 1, nil))
-	add(pkt(0x100, 6, 1, nil))                                     // a duplicate: allowed
-	add(pkt(0x100, 7, 1, nil))                                     //
-	add(pkt(0x100, 7, 2, nil))                                     // no payload: the counter stands
-	add(pkt(0x100, 8, 1, nil))                                     //
-	add(pkt(0x100, 10, 1, nil))                                    // 9 is missing: lost
-	add(pkt(0x100, 3, 3, func(p []byte) { p[4], p[5] = 1, 0x80 })) // announced
-	add(pkt(0x100, 4, 1, nil))                                     //
-	add(pkt(0x100, 4, 1, nil))                                     // a duplicate
-	add(pkt(0x100, 4, 1, nil))                                     // a third time: lost
-	add(pkt(0x1FFF, 0, 1, nil))                                    // null packets do not count
-	add(pkt(0x1FFF, 9, 1, nil))                                    //
-	add(pkt(0x200, 0, 1, nil))                                     // another PID has its own counter
-	add(pkt(0x200, 15, 1, func(p []byte) { p[1] |= 0x80 }))        // marked broken: counted as that, passed on
-	add(pkt(0x200, 1, 1, nil))                                     //
-	add(pkt(0x100, 5, 1, nil))                                     //
-	var a Aligner
-	if got := feed(&a, in, 4096, 4096); !bytes.Equal(got, in) {
-		t.Fatalf("%d bytes out, want all %d", len(got), len(in))
-	}
-	if want := (Faults{Lost: 2, Flagged: 1}); a.Faults != want {
-		t.Fatalf("%+v, want %+v", a.Faults, want)
-	}
-	a.Reset()
-	feed(&a, pkt(0x100, 9, 1, nil), 4096, 4096)
-	if a.Lost != 2 {
-		t.Fatalf("a new stream starts its counters again: %+v", a.Faults)
-	}
-}
-
 // Random damage never breaks the output's grid, and the reader always gets
 // on: nothing is kept back for more than two strides.
 func TestAlignRandomDamage(t *testing.T) {
@@ -241,9 +199,12 @@ func TestAlignRandomDamage(t *testing.T) {
 }
 
 func TestAlignAllocatesNothing(t *testing.T) {
-	in := stream(64)
+	m := newMux() // tables, a picture and a sound: everything the aligner follows
+	m.frames(20)
+	in := m.out
 	buf := make([]byte, len(in))
 	var a Aligner
+	a.Align(append([]byte(nil), in...)) // (the tables' buffers are made once)
 	if n := testing.AllocsPerRun(100, func() {
 		copy(buf, in)
 		a.Align(buf)
@@ -287,6 +248,10 @@ func BenchmarkAlign(b *testing.B) {
 	in := stream(1 << 20 / PacketSize)
 	b.Run("before/188", func(b *testing.B) { benchAlign(b, in, alignOnce) })
 	b.Run("after/188", func(b *testing.B) { var a Aligner; benchAlign(b, in, a.Align) })
+	m := newMux() // with a program map: the picture's and the sound's counters and PES lengths are followed
+	m.frames(1 << 20 / PacketSize / 24)
+	b.Run("before/188-program", func(b *testing.B) { benchAlign(b, m.out, alignOnce) })
+	b.Run("after/188-program", func(b *testing.B) { var a Aligner; benchAlign(b, m.out, a.Align) })
 	b.Run("after/192", func(b *testing.B) { var a Aligner; benchAlign(b, widen(in, 4, 0), a.Align) })
 	b.Run("after/204", func(b *testing.B) { var a Aligner; benchAlign(b, widen(in, 0, 16), a.Align) })
 	damaged := append([]byte(nil), in...)

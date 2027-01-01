@@ -18,28 +18,29 @@ const alignRun = 3
 type Faults struct {
 	Dropped   uint64 `json:"dropped,omitempty"`   // packets left out: no sync byte where one belongs, or the bytes passed over until the grid was found again
 	Realigned uint64 `json:"realigned,omitempty"` // times the packet grid was lost and found again
-	Lost      uint64 `json:"lost,omitempty"`      // gaps in the continuity counters (a duplicate and an announced discontinuity are none)
+	Lost      uint64 `json:"lost,omitempty"`      // gaps in the continuity counters of the picture and the sound (continuity.go says which count)
 	Flagged   uint64 `json:"flagged,omitempty"`   // packets the source itself marked as broken (transport_error_indicator)
+	Broken    uint64 `json:"broken,omitempty"`    // PES packets that such a gap left shorter than their header says: proof that data is missing
 }
 
 // Errors is how many packets were damaged or missing (a realignment is the
-// consequence of dropped packets, not one more).
+// consequence of dropped packets, a broken PES the one of a gap: not one
+// more).
 func (f Faults) Errors() uint64 { return f.Dropped + f.Lost + f.Flagged }
+
+// Proven is how many of them do not rest on a continuity counter alone:
+// counters are wrong in more ways than a reader can know.
+func (f Faults) Proven() uint64 { return f.Dropped + f.Flagged + f.Broken }
 
 // Sub returns f - o, field by field.
 func (f Faults) Sub(o Faults) Faults {
-	return Faults{f.Dropped - o.Dropped, f.Realigned - o.Realigned, f.Lost - o.Lost, f.Flagged - o.Flagged}
+	return Faults{f.Dropped - o.Dropped, f.Realigned - o.Realigned, f.Lost - o.Lost, f.Flagged - o.Flagged, f.Broken - o.Broken}
 }
 
 // Add returns f + o, field by field.
 func (f Faults) Add(o Faults) Faults {
-	return Faults{f.Dropped + o.Dropped, f.Realigned + o.Realigned, f.Lost + o.Lost, f.Flagged + o.Flagged}
+	return Faults{f.Dropped + o.Dropped, f.Realigned + o.Realigned, f.Lost + o.Lost, f.Flagged + o.Flagged, f.Broken + o.Broken}
 }
-
-const (
-	ccSeen = 0x10 // the PID's counter is known
-	ccDup  = 0x20 // the last packet repeated the one before (allowed once)
-)
 
 // Aligner finds the packets in the bytes of a source and counts what is
 // wrong with them. Every packet is checked, not only the first of a read:
@@ -60,14 +61,15 @@ type Aligner struct {
 	lost    bool // the grid was lost: finding it is a realignment
 	skipped int  // bytes passed over since it was lost
 	skip    int  // bytes of the last packet's trailer that the next read brings
-	cc      [PIDNull + 1]uint8
+	continuity
 }
 
 // Reset begins a new stream (an HLS segment, a new connection): the grid and
-// the continuity counters start again, the counts stay.
+// the continuity counters start again; the counts stay, and so does what was
+// found out about the source's streams.
 func (a *Aligner) Reset() {
 	a.stride, a.lost, a.skipped, a.skip = 0, false, 0, 0
-	clear(a.cc[:])
+	a.continuity.restart()
 }
 
 // Align returns the whole packets at the start of buf, 188 bytes each, and
@@ -203,26 +205,4 @@ func (a *Aligner) find(b []byte) (off, stride int) {
 		}
 	}
 	return n, 0
-}
-
-// count checks one aligned packet's error flag and continuity counter.
-func (a *Aligner) count(p []byte) {
-	if p[1]&0x80 != 0 { // its header cannot be trusted either
-		a.Flagged++
-		return
-	}
-	pid := PID(p)
-	if p[3]&0x10 == 0 || pid == PIDNull {
-		return // without payload the counter stands still
-	}
-	cc, was := p[3]&0x0F, a.cc[pid]
-	a.cc[pid] = cc | ccSeen
-	switch {
-	case was&ccSeen == 0, cc == (was+1)&0x0F:
-	case cc == was&0x0F && was&ccDup == 0:
-		a.cc[pid] |= ccDup
-	case p[3]&0x20 != 0 && p[4] != 0 && p[5]&0x80 != 0: // discontinuity_indicator: the source says so
-	default:
-		a.Lost++
-	}
 }
