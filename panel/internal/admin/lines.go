@@ -22,6 +22,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/billing"
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/listformat"
 	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
@@ -1184,6 +1185,11 @@ func (h *Handler) lineAccess(w http.ResponseWriter, r *http.Request) {
 		out["enigma2"] = q("enigma2")
 		out["enigma2_script"] = q("enigma22_script")
 		out["player_api"] = base + "/player_api.php?" + url.Values{"username": {u.Username}, "password": {pw}}.Encode()
+		// "More devices": the lists of receivers. With playlists switched off
+		// none of them is answered; links_plain: the files themselves carry the login.
+		out["playlist_enabled"] = v.PlaylistEnabled
+		out["links_plain"] = v.PlaylistLinks == "legacy" // a stored password means SECRET_KEY is set: the links can be sealed
+		out["devices"] = listformat.DeviceLinks(listformat.Vars{Server: v.ServerName, User: u.Username}, q)
 	}
 	httpx.JSON(w, http.StatusOK, out)
 }

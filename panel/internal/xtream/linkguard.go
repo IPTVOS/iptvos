@@ -24,7 +24,8 @@ import (
 // the player opens the link (/play/…); what it is sent on to – a stream
 // server with a viewer token of its own – is not touched. The link of a remote
 // title the panel passes on itself (vodrelay.go) counts the same. Not covered: links
-// with the user name and password in them, and Enigma2 bouquets, which a
+// with the user name and password in them, and the lists of receivers
+// (Enigma2 bouquets and every other format that is not M3U), which a
 // receiver keeps for months.
 //
 // Nobody who plays the playlist it loaded is refused:

@@ -1,0 +1,15 @@
+Channel name:Demo One: HD
+URL:http://tv.example.test:8080/play/tok1/ts
+Channel name:Demo, Two {x} } { [URL]
+URL:http://tv.example.test:8080/play/tok2/ts
+Channel name:Evil  #EXTINF:-1,Injected http://bad.example.test/x y
+URL:http://tv.example.test:8080/play/tok3/ts
+Channel name:Say "hi" <b> & 'bye'
+URL:http://tv.example.test:8080/play/tok4/ts
+Channel name:IPTVOS_LIST_END
+URL:http://tv.example.test:8080/play/tok5/ts
+Channel name:$(touch canary) `touch canary`; touch canary #
+URL:http://tv.example.test:8080/play/tok6/ts
+Channel name:'; touch canary; '
+URL:http://tv.example.test:8080/play/tok7/ts
+[Webtv channel END]

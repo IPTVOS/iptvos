@@ -121,7 +121,7 @@ func TestTouchLineIPAgents(t *testing.T) {
 		"198.51.100.1": strings.Repeat("a", 299) + "üst",
 		"198.51.100.2": "Player \xff 1.0",
 	} {
-		if err := s.TouchLineIP(ctx, u.ID, ip, "", ua); err != nil {
+		if err := s.TouchLineIP(ctx, u.ID, ip, "", ua, nil); err != nil {
 			t.Errorf("%q: %v", ua, err)
 		}
 	}

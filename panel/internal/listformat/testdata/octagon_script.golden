@@ -1,0 +1,63 @@
+#!/bin/sh
+# IPTVOS channel list for Octagon receivers. Run on the receiver (telnet):
+#   wget -qO- '<this URL>' | sh
+set -e
+cat > /var/freetvplus/internettv.feed <<'IPTVOS_LIST_END_'
+[TITLE]
+Demo One: HD
+[URL]
+http://tv.example.test:8080/play/tok1/ts
+[DESCRIPTION]
+IPTV
+[TYPE]
+Live
+[TITLE]
+Demo, Two {x} } { (URL)
+[URL]
+http://tv.example.test:8080/play/tok2/ts
+[DESCRIPTION]
+IPTV
+[TYPE]
+Live
+[TITLE]
+Evil  #EXTINF:-1,Injected http://bad.example.test/x y
+[URL]
+http://tv.example.test:8080/play/tok3/ts
+[DESCRIPTION]
+IPTV
+[TYPE]
+Live
+[TITLE]
+Say "hi" <b> & 'bye'
+[URL]
+http://tv.example.test:8080/play/tok4/ts
+[DESCRIPTION]
+IPTV
+[TYPE]
+Live
+[TITLE]
+IPTVOS_LIST_END
+[URL]
+http://tv.example.test:8080/play/tok5/ts
+[DESCRIPTION]
+IPTV
+[TYPE]
+Live
+[TITLE]
+$(touch canary) `touch canary`; touch canary #
+[URL]
+http://tv.example.test:8080/play/tok6/ts
+[DESCRIPTION]
+IPTV
+[TYPE]
+Live
+[TITLE]
+'; touch canary; '
+[URL]
+http://tv.example.test:8080/play/tok7/ts
+[DESCRIPTION]
+IPTV
+[TYPE]
+Live
+IPTVOS_LIST_END_
+echo 'IPTVOS: channel list installed'

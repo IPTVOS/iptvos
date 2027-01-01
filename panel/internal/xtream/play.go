@@ -9,6 +9,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/refusals"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -56,8 +57,9 @@ func playKind(s store.Stream) secure.PlayKind {
 	return secure.PlayLive
 }
 
-// streamLink is the URL of a playlist entry in the configured format; t is
-// the playlist's token (playlistToken).
+// streamLink is the URL of a list's entry in the configured format; t is
+// the entry's token: playlistToken, or keptToken for a channel in the list
+// of a receiver.
 func (h *Handler) streamLink(r *http.Request, u *store.User, username, password string, s store.Stream, t secure.PlayToken) string {
 	base := panelBase(r)
 	ext := playlistExt(r)
@@ -78,21 +80,6 @@ func (h *Handler) streamLink(r *http.Request, u *store.User, username, password 
 	return base + "/play/" + h.links.Seal(t) + "/" + ext
 }
 
-// permanentLink is a link that never expires (receivers keep bouquets for
-// months): the encrypted link, or the legacy one in legacy mode.
-func (h *Handler) permanentLink(r *http.Request, u *store.User, username, password string, s store.Stream) string {
-	if h.links == nil || h.set.Get().PlaylistLinks == "legacy" {
-		kind := "live"
-		if s.StreamType == "vod" {
-			kind = "movie"
-		}
-		return panelBase(r) + "/" + kind + "/" + url.PathEscape(username) + "/" + url.PathEscape(password) + "/" + strconv.FormatInt(s.ID, 10) + ".ts"
-	}
-	// Enigma2 boxes play MPEG-TS best.
-	return panelBase(r) + "/play/" + h.links.Seal(secure.PlayToken{Kind: playKind(s), LineID: u.ID, ID: s.ID,
-		PassFP: secure.PasswordFingerprint(u.PasswordHash)}) + "/ts"
-}
-
 // playRedirect opens a play token and sends the player to the stream.
 func (h *Handler) playRedirect(w http.ResponseWriter, r *http.Request) {
 	if !h.gate(w, r) {
@@ -105,12 +92,14 @@ func (h *Handler) playRedirect(w http.ResponseWriter, r *http.Request) {
 	t, err := h.links.Open(r.PathValue("token"))
 	if err != nil {
 		h.failedLogin(r, "play")
+		h.auth.RefusedRequest(refusals.BadLink, httpx.ClientIP(r)) // the link itself is not kept
 		httpx.Text(w, r, h.b, http.StatusNotFound, "error.stream_not_found")
 		return
 	}
 	u, err := h.auth.UserByID(r.Context(), t.LineID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && secure.PasswordFingerprint(u.PasswordHash) != t.PassFP) {
 		// Deleted line or changed password: the link is dead.
+		h.auth.RefusedRequest(refusals.BadLink, httpx.ClientIP(r))
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.link_expired")
 		return
 	}
@@ -119,6 +108,7 @@ func (h *Handler) playRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.linkOpens(r.Context(), t, httpx.ClientIP(r), time.Now()) {
+		h.auth.RefusedLine(refusals.BadLink, u, httpx.ClientIP(r))
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.link_reload")
 		return
 	}
@@ -128,11 +118,12 @@ func (h *Handler) playRedirect(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = auth.CheckAccount(u)
 	}
-	if err == nil {
-		err = h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
-	}
 	if err != nil {
 		h.auth.Refused(r.Context(), u, err, httpx.ClientIP(r))
+	} else {
+		err = h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent()) // remembers its own refusals
+	}
+	if err != nil {
 		h.playError(w, r, err)
 		return
 	}

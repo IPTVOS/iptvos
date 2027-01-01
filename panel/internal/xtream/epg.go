@@ -17,6 +17,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/playout"
+	"github.com/IPTVOS/iptvos/panel/internal/refusals"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -49,6 +50,7 @@ func (h *Handler) xmltv(w http.ResponseWriter, r *http.Request) {
 		h.authError(w, r, err)
 		return
 	}
+	h.legacyUsed(r)
 	h.xmltvFor(w, r, u)
 }
 
@@ -66,19 +68,22 @@ func (h *Handler) xmltvToken(w http.ResponseWriter, r *http.Request) {
 	t, err := h.links.Open(r.PathValue("token"))
 	if err != nil || t.Kind != secure.PlayGuide {
 		h.failedLogin(r, "play")
+		h.auth.RefusedRequest(refusals.BadLink, httpx.ClientIP(r)) // the link itself is not kept
 		httpx.Text(w, r, h.b, http.StatusNotFound, "error.stream_not_found")
 		return
 	}
 	u, err := h.auth.UserByID(r.Context(), t.LineID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && secure.PasswordFingerprint(u.PasswordHash) != t.PassFP) {
+		h.auth.RefusedRequest(refusals.BadLink, httpx.ClientIP(r))
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.link_expired")
 		return
 	}
 	if err == nil {
-		err = auth.CheckAccount(u)
-	}
-	if err == nil {
-		err = h.auth.CheckGuide(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
+		if err = auth.CheckAccount(u); err != nil {
+			h.auth.Refused(r.Context(), u, err, httpx.ClientIP(r))
+		} else {
+			err = h.auth.CheckGuide(r.Context(), u, httpx.ClientIP(r), r.UserAgent()) // remembers its own refusals
+		}
 	}
 	if err != nil {
 		h.authError(w, r, err)
@@ -103,6 +108,7 @@ func (h *Handler) xmltvFor(w http.ResponseWriter, r *http.Request, u *store.User
 	limit, asked := h.set.Get().PlaylistPerHour, "rl:epg:"+strconv.FormatInt(u.ID, 10)
 	if limit > 0 {
 		if n, err := h.c.Hit(r.Context(), asked, time.Hour); err == nil && n > int64(limit) {
+			h.auth.RefusedLine(refusals.FetchLimit, u, httpx.ClientIP(r))
 			w.Header().Set("Retry-After", "3600")
 			httpx.Text(w, r, h.b, http.StatusTooManyRequests, "error.playlist_limit")
 			return
