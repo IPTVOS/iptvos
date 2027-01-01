@@ -26,7 +26,7 @@ import (
 //
 //	GET /playlist/{username}/{password}/{type}   XUI form of get.php (type m3u_plus, m3u, enigma2 …)
 
-func (h *Handler) registerPlay(mux *http.ServeMux) {
+func (h *Handler) registerPlay(mux playerMux) {
 	mux.HandleFunc("GET /play/{token}", h.playRedirect)
 	mux.HandleFunc("GET /play/{token}/{ext}", h.playRedirect)
 	mux.HandleFunc("GET /xmltv/{token}", h.xmltvToken)

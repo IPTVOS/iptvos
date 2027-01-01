@@ -126,31 +126,32 @@ func (h *Handler) serverName() string  { return h.set.Get().ServerName }
 func (h *Handler) loc() *time.Location { return h.set.Get().Location() }
 
 func (h *Handler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /get.php", h.getPlaylist)
-	h.registerPlay(mux)
-	h.registerRelay(mux) // relayed remote titles (vodrelay.go)
+	player := newPlayerMux(mux) // open to web players of other origins (cors.go)
+	player.HandleFunc("GET /get.php", h.getPlaylist)
+	h.registerPlay(player)
+	h.registerRelay(player) // relayed remote titles (vodrelay.go)
 	mux.HandleFunc("POST /stb/api/login", h.stbLogin)
 	mux.HandleFunc("POST "+portalTokenPrefix+"/stb/api/login", h.stbLogin) // the per-line portal's sign-in
 	mux.HandleFunc("GET /stb/api/ping", h.stbPing)
 	h.registerPortal(mux) // the customer area's routes: package account
 	h.registerStalker(mux)
-	mux.HandleFunc("GET /xmltv.php", h.xmltv)
+	player.HandleFunc("GET /xmltv.php", h.xmltv)
 	h.registerLineAPI(mux)
-	mux.HandleFunc("GET /player_api.php", h.playerAPI)
-	mux.HandleFunc("POST /player_api.php", h.playerAPI)
-	mux.HandleFunc("GET /timeshift/{username}/{password}/{minutes}/{start}/{file}", h.timeshiftPath)
-	mux.HandleFunc("GET /streaming/timeshift.php", h.timeshiftPHP)
-	mux.HandleFunc("GET /status-clip/{file}", func(w http.ResponseWriter, r *http.Request) {
+	player.HandleFunc("GET /player_api.php", h.playerAPI)
+	player.HandleFunc("POST /player_api.php", h.playerAPI)
+	player.HandleFunc("GET /timeshift/{username}/{password}/{minutes}/{start}/{file}", h.timeshiftPath)
+	player.HandleFunc("GET /streaming/timeshift.php", h.timeshiftPHP)
+	player.HandleFunc("GET /status-clip/{file}", func(w http.ResponseWriter, r *http.Request) {
 		if h.clips == nil {
 			http.NotFound(w, r)
 			return
 		}
 		h.clips.ServeSegment(w, r)
 	})
-	mux.HandleFunc("GET /live/{username}/{password}/{file}", h.streamRedirect("live"))
-	mux.HandleFunc("GET /movie/{username}/{password}/{file}", h.streamRedirect("vod"))
-	mux.HandleFunc("GET /series/{username}/{password}/{file}", h.streamRedirect("series"))
-	mux.HandleFunc("GET /{username}/{password}/{file}", h.streamRedirect("live"))
+	player.HandleFunc("GET /live/{username}/{password}/{file}", h.streamRedirect("live"))
+	player.HandleFunc("GET /movie/{username}/{password}/{file}", h.streamRedirect("vod"))
+	player.HandleFunc("GET /series/{username}/{password}/{file}", h.streamRedirect("series"))
+	player.handle("GET /{username}/{password}/{file}", shortStream, h.streamRedirect("live"))
 }
 
 // authenticate validates credentials and switches the request language to
