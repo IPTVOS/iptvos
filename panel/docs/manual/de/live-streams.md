@@ -622,8 +622,15 @@ Gut zu wissen:
   erreicht (**Provider**, mit durchgesetztem Limit), wird ein Kanal, der nur
   dauerhaft läuft, nicht gestartet, und einer, der ohne Zuschauer läuft, gibt
   seine Verbindung an den Kanal eines Zuschauers ab. Er startet wieder, sobald
-  eine Verbindung frei ist. Ein Provider ohne durchgesetztes Limit wird nicht
-  gezählt.
+  eine Verbindung frei ist.
+- **Nicht bei einem Provider mit Limit, das nicht durchgesetzt wird.** Hat ein
+  Provider **Max. Verbindungen**, aber **Verbindungslimit durchsetzen** ist
+  aus, zählt das Panel seine Verbindungen nicht und kann keine für einen
+  Zuschauer freimachen. Ein Kanal dieses Providers läuft deshalb nicht
+  dauerhaft: Er startet mit seinem ersten Zuschauer. Schalte das Durchsetzen
+  des Limits ein oder setze kein Limit, damit seine Kanäle dauerhaft laufen.
+- Auf einem Server mit vielen solchen Kanälen starten sie nacheinander, etwa
+  fünf pro Sekunde, nicht alle auf einmal. Ein Zuschauer wartet darauf nie.
 - **Stoppen** auf der Seite oder in der Liste des Kanals stoppt ihn, bis du ihn
   wieder startest, wie bei jedem Kanal. **Wartung › Werkzeuge › Ausgefallene
   Kanäle neu starten** startet die, die laufen sollten und es nicht tun.

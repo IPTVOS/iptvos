@@ -9576,5 +9576,6 @@
   "admin.srv_move_archives": "Bu kanalların {n} tanesinin catch-up kayıtları bu sunucuda. Kayıtlar burada kalır ve diğer sunucudan izlenemez; diğer sunucu kayda baştan başlar.",
   "admin.srv_move_delays": "Bunların {n} tanesi Minute Delay ile oynatılıyor. Diğer sunucu gecikme süresi kadar kayıt yapana dek gecikmenin yedek davranışı geçerlidir (canlı veya görüntü yok).",
   "admin.srv_move_done_stay": "{n} kanal {name} sunucusuna taşındı. {stay} kanal bu sunucuda kaldı.",
-  "error.move_changed_meanwhile": "Hiçbir şey taşınmadı: bu kanallardan birinin sunucuları bu arada değiştirildi. Listeyi yeniden kontrol edin."
+  "error.move_changed_meanwhile": "Hiçbir şey taşınmadı: bu kanallardan birinin sunucuları bu arada değiştirildi. Listeyi yeniden kontrol edin.",
+  "admin.audit_verb_lines_deleted": "hatlar silindi"
 }

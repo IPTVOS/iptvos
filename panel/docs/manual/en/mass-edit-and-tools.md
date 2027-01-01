@@ -154,6 +154,13 @@ The same rules hold as in the channel editor, for every channel by itself:
 catch-up, **Direct stream** also **Keep running**. A channel that already has
 everything is left alone and counted ("{n} were like this already.").
 
+A channel that cannot have an option you asked for is not changed at all and is
+named with the reason: a transcoding profile for a channel with **Direct
+source** or **Direct stream**, **Keep running** for a **Direct stream**, hours
+for a channel that is not kept running. A channel somebody else changes while
+the mass edit runs is not written over; it is listed as failed with "Somebody
+else changed this in the meantime."; run the mass edit for it again.
+
 > **For VOD streams use the VOD Streams page (button at the top of Library › Movies).** The **Streams** tab
 > always shows the actions for live channels: **Categories** only offers live
 > categories there. The
@@ -302,7 +309,10 @@ selected; if you close it earlier, the selection is cleared.
 "Maintenance in one click – each tool shows first how much it touches." Every
 tool has a badge "{n} affected" and the button **Run**. At 0 the button is
 locked; for tools that delete or switch off, it is red. The numbers reload every
-30 seconds.
+30 seconds; those of the tools that delete lines are counted at most once a
+minute ("counting…" until the first count is there). A number that could not be
+worked out shows as "could not be counted", never as 0, and the tool cannot
+run then.
 
 ### Before the run: the preview
 
@@ -330,6 +340,11 @@ run.
   most {n}; run it again for the rest."
 - The window lists at most 500 entries. Below that: "… and {n} more (Run covers
   them too)."
+- The tools that delete lines take nothing that was not on the list: "Run
+  deletes only lines that were on this list when it was made, and only those
+  that still qualify." A line that was used, paid for or extended after you
+  opened the window stays. A list older than an hour is refused: open the tool
+  again.
 - **Lift temporary IP bans** always lifts every ban that is in force when it
   runs.
 - **Fetch missing TMDB data** cannot list its titles in advance: "This tool
@@ -351,9 +366,9 @@ run.
 | Tool | What it does |
 |---|---|
 | **Delete expired lines** | Deletes lines that expired more than N days ago. You choose N next to it: 7, 30 (default), 90, 180 or 365 days. No refund. |
-| **Delete expired test lines** | Deletes every expired test line, however long ago. |
-| **Delete test lines** | Deletes all test lines, expired or not. Test lines that were paid for or have a credit history stay. |
-| **Delete lines never used** | Deletes lines created more than N days ago that were never used: no connection, nothing watched, no box or app ever seen. You choose N next to it. Lines that were paid for or have a credit history stay, and so do lines that start on first use (activation codes). The panel notes a line's first use for good; a line made before it did so is taken only while the connection history still covers it (**Settings › Data & logs**). |
+| **Delete expired test lines** | Deletes every expired test line, however long ago. A test line with an order or a billing ID stays. A test line that was extended is a normal line and stays too (see below). |
+| **Delete test lines** | Deletes test lines, expired or not: only those made from a trial package whose end was never moved beyond the trial. Lines with an order, credits or a billing ID behind them, imported lines and lines somebody is watching on stay. |
+| **Delete lines never used** | Deletes lines created more than N days ago that were never used: no connection, nothing watched, no box or app ever seen. You choose N next to it, 7 days at least. Lines from before this panel began to note the first use (the update to 2.1.0) and imported lines are never taken. Lines with an order, credits or a billing ID behind them stay, and so do lines that start on first use (activation codes). Of a reseller's lines only untouched test lines are taken. |
 | **Disconnect expired and blocked lines** | Disconnects lines that are expired, disabled or banned but still connected. |
 | **Reset ISP locks** | Lines with an ISP lock bind to the internet provider of their next use again, e.g. after customers changed provider. |
 
@@ -370,7 +385,25 @@ run.
 |---|---|
 | **Lift temporary IP bans** | IPs banned for failed logins or too many requests can connect again at once, on the load balancers too. |
 
-Every run is written to the log, with the tool, the number and who ran it.
+Every run is written to the log, with the tool, the number and who ran it. For
+the tools that delete lines a log entry "Tools · lines deleted" also
+names the lines (the first 200 with ID and username, and how many more).
+
+**What these tools never take.** In doubt a line stays:
+
+- **A test line that was extended is a normal line.** As soon as a test line's
+  end moves beyond its trial (**Extend** by days, a new **Expires** date, the
+  API), it stops being a test line, with or without a package. It then gets
+  expiry reminders like any line, counts as a test that became a paying line in
+  the test line dialog, and no longer counts against a reseller's **Running
+  test lines**. No tool for test lines touches it.
+- **Lines another system sold** (a billing ID, for example from WHMCS) and
+  **imported lines** are never taken by **Delete test lines** and **Delete
+  lines never used**.
+- **Delete lines never used** goes by the first use the panel notes for every
+  line since the update to 2.1.0: an address, a stream server that reports the
+  line watching, a portal app, an activation code that starts. For lines made
+  before that update nobody knows for sure, so they are never taken.
 
 > **Tip:** **Update EPG now** reports "Done" as soon as the run has started. It
 > finishes some time later.
@@ -382,7 +415,7 @@ Every run is written to the log, with the tool, the number and who ran it.
 | Page | Owner, admin | Staff | Viewer |
 |---|---|---|---|
 | **Mass Edit** | all tabs | the tabs for whose area (**Channels**, **Lines & packages**, **Resellers**) they have write access; **Check link** with write access to **Lines & packages** | no changes |
-| **Tools** | everything | with the **Settings** right: read = see the list, write = run | no access |
+| **Tools** | everything | with the **Settings** right: read = see the list, write = run. The tools that delete lines also need write access to **Lines & packages**; without it the tool says "Your account may not edit lines, so it cannot run this tool." | no access |
 
 Resellers have neither page. They do get the line action bar in their own
 **Lines** list, for their own lines only and without the team actions

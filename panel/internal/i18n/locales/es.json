@@ -9576,5 +9576,6 @@
   "admin.srv_move_archives": "{n} de estos canales tienen sus grabaciones de catch-up en este servidor. Las grabaciones se quedan aquí y no se pueden ver desde el otro servidor, que empieza a grabar de nuevo.",
   "admin.srv_move_delays": "{n} de ellos se emiten con Minute Delay. Hasta que el otro servidor haya grabado tanto como el retraso, se aplica la alternativa del retraso (en directo o sin imagen).",
   "admin.srv_move_done_stay": "{n} canal(es) movidos a {name}. {stay} se quedan en este servidor.",
-  "error.move_changed_meanwhile": "No se movió nada: los servidores de uno de estos canales se cambiaron entretanto. Revise la lista de nuevo."
+  "error.move_changed_meanwhile": "No se movió nada: los servidores de uno de estos canales se cambiaron entretanto. Revise la lista de nuevo.",
+  "admin.audit_verb_lines_deleted": "líneas eliminadas"
 }

@@ -9576,5 +9576,6 @@
   "admin.srv_move_archives": "{n} de ces chaînes ont leurs enregistrements catch-up sur ce serveur. Ils restent ici et ne sont pas lisibles depuis l’autre serveur, qui recommence à enregistrer.",
   "admin.srv_move_delays": "{n} d’entre elles sont diffusées avec un Minute Delay. Tant que l’autre serveur n’a pas enregistré la durée du délai, le comportement de repli du délai s’applique (direct, ou pas d’image).",
   "admin.srv_move_done_stay": "{n} chaîne(s) déplacées vers {name}. {stay} restent sur ce serveur.",
-  "error.move_changed_meanwhile": "Rien n’a été déplacé : les serveurs de l’une de ces chaînes ont été modifiés entre-temps. Vérifiez de nouveau la liste."
+  "error.move_changed_meanwhile": "Rien n’a été déplacé : les serveurs de l’une de ces chaînes ont été modifiés entre-temps. Vérifiez de nouveau la liste.",
+  "admin.audit_verb_lines_deleted": "lignes supprimées"
 }

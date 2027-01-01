@@ -469,9 +469,22 @@ there are any, "{n} channel(s) stay on this server:" with the reason for each:
 | Reason | Meaning |
 |---|---|
 | "its files are on this server" | A custom 24/7 channel whose files are on this server and not on the other one. |
-| "the other server's agent is too old for its source" | Update the other server first (section 10). |
+| "the other server's agent is too old for its source or its fixed times" | Update the other server first (section 10). |
+| "its server list would not be valid with the other server; edit it on the channel" | The channel's list would not be one the channel editor saves, for example because it names a server that was cancelled. Correct the list on the channel's page, then move again. |
 
-**Move {n}** does it. In each list the other server gets the same position, so
+Above the lists the window warns when "The other server is not connected right
+now. The channels that move do not run until it is back.", and it counts the
+channels whose catch-up recordings are on this server: the recordings stay
+here and cannot be watched from the other server, which starts recording anew.
+Channels with a **Minute Delay** among them follow the delay's fallback until
+the other server has recorded as long as the delay.
+
+**Move {n}** does it, in one step: every channel of the list moves, or none
+does. If somebody edited the servers of one of these channels after the window
+read them, nothing moves ("Nothing was moved: the servers of one of these
+channels were changed in the meantime. Check the list again.") and the window
+reads the list again. The message afterwards says how many moved and how many
+stay. In each list the other server gets the same position, so
 it holds the source where this one did, and the servers that pulled from this
 one pull from it. If the other server was in a channel's list already, it is
 there once. A server the channel records on or makes its preview picture on is

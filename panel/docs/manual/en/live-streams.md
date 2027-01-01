@@ -597,8 +597,15 @@ Good to know:
 - **A viewer comes first.** When a provider's connection limit is reached
   (**Providers**, with the limit enforced), a channel that only keeps running
   is not started, and one that runs without viewers gives its connection to a
-  viewer's channel. It starts again when a connection is free. A provider
-  without an enforced limit is not counted.
+  viewer's channel. It starts again when a connection is free.
+- **Not on a provider with a limit that is not enforced.** If a provider has
+  **Max connections** but **Enforce the connection limit** is off, the panel
+  does not count its connections and cannot free one for a viewer, so a
+  channel of that provider is not kept running: it starts with its first
+  viewer. Turn the limit's enforcement on, or set no limit, to keep its
+  channels running.
+- On a server with many such channels they start one after the other, about
+  five a second, not all at once. A viewer never waits for that.
 - **Stop** in the channel's page or list stops it until you start it again,
   as for every channel. **Maintenance › Tools › Restart down channels** starts
   the ones that should run and do not.

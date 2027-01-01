@@ -160,6 +160,15 @@ Catch-up aus, **Direkter Stream** auch **Dauerhaft laufen lassen**. Ein Kanal,
 der schon alles so hat, bleibt unberührt und wird gezählt („{n} waren schon
 so.“).
 
+Ein Kanal, der eine gewünschte Option nicht haben kann, wird gar nicht geändert
+und mit dem Grund genannt: ein Transcoding-Profil für einen Kanal mit **Direkte
+Quelle** oder **Direkter Stream**, **Dauerhaft laufen lassen** für einen
+**Direkten Stream**, Uhrzeiten für einen Kanal, der nicht dauerhaft läuft. Ein
+Kanal, den jemand anderes ändert, während die Massenbearbeitung läuft, wird
+nicht überschrieben; er steht als fehlgeschlagen in der Liste mit „Das wurde
+inzwischen von jemand anderem geändert.“; führe die Massenbearbeitung für ihn
+erneut aus.
+
 > **Für VOD-Streams nimm die Seite VOD-Streams (Schaltfläche oben auf Bibliothek › Filme).** Der Tab **Streams**
 > zeigt immer die Aktionen für Live-Kanäle: **Kategorien** bietet dort nur
 > Live-Kategorien an. Die
@@ -312,7 +321,11 @@ aufgehoben.
 „Wartung mit einem Klick – jedes Werkzeug zeigt vorher, was es betrifft.“
 Jedes Werkzeug hat ein Kennzeichen „{n} betroffen“ und den Button
 **Ausführen**. Bei 0 ist der Button gesperrt, bei Werkzeugen, die löschen oder
-abschalten, ist er rot. Die Zahlen werden alle 30 Sekunden neu geladen.
+abschalten, ist er rot. Die Zahlen werden alle 30 Sekunden neu geladen; die der
+Werkzeuge, die Lines löschen, werden höchstens einmal pro Minute gezählt („wird
+gezählt …“, bis die erste Zahl da ist). Eine Zahl, die sich nicht ermitteln
+ließ, steht als „konnte nicht gezählt werden“ da, nie als 0, und das Werkzeug
+lässt sich dann nicht ausführen.
 
 ### Vor dem Lauf: die Vorschau
 
@@ -341,6 +354,12 @@ Eine Line, die inzwischen verlängert wurde, wird nicht gelöscht.
   Durchlauf erledigt höchstens {n}; für den Rest erneut ausführen.“
 - Das Fenster listet höchstens 500 Einträge. Darunter steht „… und {n} weitere
   (Ausführen betrifft sie auch).“
+- Die Werkzeuge, die Lines löschen, nehmen nichts, was nicht auf der Liste
+  stand: „‚Ausführen‘ löscht nur Lines, die beim Erstellen dieser Liste darauf
+  standen und die Bedingungen noch erfüllen.“ Eine Line, die benutzt, bezahlt
+  oder verlängert wurde, nachdem du das Fenster geöffnet hast, bleibt. Eine
+  Liste, die älter als eine Stunde ist, wird abgelehnt: Öffne das Werkzeug
+  erneut.
 - **Temporäre IP-Sperren aufheben** hebt immer alle Sperren auf, die beim Lauf
   gelten.
 - **Fehlende TMDB-Daten laden** kann seine Titel nicht vorher auflisten: „Dieses
@@ -362,9 +381,9 @@ Eine Line, die inzwischen verlängert wurde, wird nicht gelöscht.
 | Werkzeug | Was es tut |
 |---|---|
 | **Abgelaufene Lines löschen** | Löscht Lines, die vor mehr als N Tagen abgelaufen sind. N wählst du daneben: 7, 30 (Vorgabe), 90, 180 oder 365 Tage. Ohne Gutschrift. |
-| **Abgelaufene Test-Lines löschen** | Löscht alle abgelaufenen Testlines, egal wie lange her. |
-| **Test-Lines löschen** | Löscht alle Test-Lines, abgelaufen oder nicht. Test-Lines, für die bezahlt wurde oder die eine Credit-Historie haben, bleiben. |
-| **Nie benutzte Lines löschen** | Löscht Lines, die vor mehr als N Tagen angelegt und nie benutzt wurden: keine Verbindung, nichts geschaut, nie eine Box oder App gesehen. N wählst du daneben. Lines, für die bezahlt wurde oder die eine Credit-Historie haben, bleiben, ebenso Lines, die bei der ersten Nutzung starten (Aktivierungscodes). Das Panel hält die erste Nutzung einer Line dauerhaft fest; eine Line, die davor angelegt wurde, wird nur erfasst, solange der Verbindungsverlauf sie noch abdeckt (**Einstellungen › Daten & Logs**). |
+| **Abgelaufene Test-Lines löschen** | Löscht alle abgelaufenen Testlines, egal wie lange her. Eine Testline mit Bestellung oder Abrechnungs-ID bleibt. Eine verlängerte Testline ist eine normale Line und bleibt ebenfalls (siehe unten). |
+| **Test-Lines löschen** | Löscht Test-Lines, abgelaufen oder nicht: nur solche aus einem Testpaket, deren Ende nie über den Test hinaus verschoben wurde. Lines mit Bestellung, Credit-Buchung oder Abrechnungs-ID, importierte Lines und Lines, auf denen gerade jemand schaut, bleiben. |
+| **Nie benutzte Lines löschen** | Löscht Lines, die vor mehr als N Tagen angelegt und nie benutzt wurden: keine Verbindung, nichts geschaut, nie eine Box oder App gesehen. N wählst du daneben, mindestens 7 Tage. Lines aus der Zeit, bevor dieses Panel die erste Nutzung festhielt (das Update auf 2.1.0), und importierte Lines werden nie erfasst. Lines mit Bestellung, Credit-Buchung oder Abrechnungs-ID bleiben, ebenso Lines, die bei der ersten Nutzung starten (Aktivierungscodes). Von den Lines eines Resellers werden nur unberührte Test-Lines erfasst. |
 | **Abgelaufene und gesperrte Lines trennen** | Trennt Lines, die abgelaufen, deaktiviert oder gesperrt, aber noch verbunden sind. |
 | **ISP-Sperren zurücksetzen** | Lines mit ISP-Sperre binden sich bei der nächsten Nutzung neu an den Internetanbieter, z. B. nach einem Anbieterwechsel der Kunden. |
 
@@ -382,6 +401,27 @@ Eine Line, die inzwischen verlängert wurde, wird nicht gelöscht.
 | **Temporäre IP-Sperren aufheben** | IPs, die wegen Fehlversuchen oder zu vieler Anfragen gesperrt sind, können sich sofort wieder verbinden, auch auf den Load Balancern. |
 
 Jeder Lauf steht im Protokoll, mit Werkzeug, Anzahl und wer es ausgeführt hat.
+Bei den Werkzeugen, die Lines löschen, nennt ein Protokolleintrag „Werkzeuge ·
+Lines gelöscht“ zusätzlich die Lines (die ersten 200 mit ID und Benutzername und
+wie viele weitere).
+
+**Was diese Werkzeuge nie nehmen.** Im Zweifel bleibt eine Line:
+
+- **Eine verlängerte Testline ist eine normale Line.** Sobald das Ende einer
+  Testline über ihren Test hinaus verschoben wird (**Verlängern** um Tage, ein
+  neues Datum unter **Läuft ab**, die API), ist sie keine Testline mehr, mit
+  oder ohne Paket. Sie bekommt dann Ablauf-Erinnerungen wie jede Line, zählt im
+  Testline-Dialog als Test, der zur zahlenden Line wurde, und zählt nicht mehr
+  zu den **Laufenden Testlines** eines Resellers. Kein Werkzeug für Testlines
+  fasst sie an.
+- **Lines, die ein anderes System verkauft hat** (eine Abrechnungs-ID, zum
+  Beispiel aus WHMCS), und **importierte Lines** werden von **Test-Lines
+  löschen** und **Nie benutzte Lines löschen** nie erfasst.
+- **Nie benutzte Lines löschen** richtet sich nach der ersten Nutzung, die das
+  Panel seit dem Update auf 2.1.0 für jede Line festhält: eine Adresse, ein
+  Stream-Server, der die Line als schauend meldet, eine Portal-App, ein
+  Aktivierungscode, der startet. Für Lines aus der Zeit davor weiß es niemand
+  sicher, deshalb werden sie nie erfasst.
 
 > **Tipp:** **EPG jetzt aktualisieren** meldet „Erledigt“, sobald der Lauf
 > gestartet ist. Fertig ist es erst einige Zeit später.
@@ -393,7 +433,7 @@ Jeder Lauf steht im Protokoll, mit Werkzeug, Anzahl und wer es ausgeführt hat.
 | Seite | Inhaber, Admin | Mitarbeiter | Betrachter |
 |---|---|---|---|
 | **Massenbearbeitung** | alle Tabs | die Tabs, für deren Bereich (**Kanäle**, **Lines & Pakete**, **Reseller**) sie Schreibrecht haben; **Link prüfen** mit Schreibrecht für **Lines & Pakete** | keine Änderungen |
-| **Werkzeuge** | alles | mit Berechtigung **Einstellungen**: lesen = Liste sehen, schreiben = ausführen | kein Zugriff |
+| **Werkzeuge** | alles | mit Berechtigung **Einstellungen**: lesen = Liste sehen, schreiben = ausführen. Die Werkzeuge, die Lines löschen, brauchen zusätzlich Schreibrecht für **Lines & Pakete**; ohne es steht am Werkzeug „Dein Konto darf keine Lines bearbeiten und kann dieses Werkzeug daher nicht ausführen.“ | kein Zugriff |
 
 Reseller haben beide Seiten nicht. Die Aktionsleiste für Lines sehen sie aber in
 ihrer eigenen Liste **Lines**, nur für ihre eigenen Lines und ohne die

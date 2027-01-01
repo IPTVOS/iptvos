@@ -9576,5 +9576,6 @@
   "admin.srv_move_archives": "{n} dieser Kanäle haben ihre Catch-up-Aufnahmen auf diesem Server. Die Aufnahmen bleiben hier und sind vom anderen Server aus nicht abrufbar; er beginnt neu aufzunehmen.",
   "admin.srv_move_delays": "{n} davon laufen mit Minute Delay. Bis der andere Server so lange aufgenommen hat wie die Verzögerung, gilt deren Fallback (live oder kein Bild).",
   "admin.srv_move_done_stay": "{n} Kanal/Kanäle nach {name} verschoben. {stay} bleiben auf diesem Server.",
-  "error.move_changed_meanwhile": "Nichts wurde verschoben: Die Server eines dieser Kanäle wurden inzwischen geändert. Prüfen Sie die Liste erneut."
+  "error.move_changed_meanwhile": "Nichts wurde verschoben: Die Server eines dieser Kanäle wurden inzwischen geändert. Prüfen Sie die Liste erneut.",
+  "admin.audit_verb_lines_deleted": "Lines gelöscht"
 }
