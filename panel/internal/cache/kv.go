@@ -88,6 +88,18 @@ func (c *Cache) Hit(ctx context.Context, key string, window time.Duration) (int6
 	return incr.Val(), nil
 }
 
+// HitLeft is Hit, and tells how long the window still lasts.
+func (c *Cache) HitLeft(ctx context.Context, key string, window time.Duration) (n int64, left time.Duration, err error) {
+	pipe := c.rdb.TxPipeline()
+	incr := pipe.Incr(ctx, key)
+	pipe.ExpireNX(ctx, key, window)
+	ttl := pipe.PTTL(ctx, key)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return 0, 0, err
+	}
+	return incr.Val(), min(max(ttl.Val(), 0), window), nil
+}
+
 // Unhit takes one attempt of Hit back.
 func (c *Cache) Unhit(ctx context.Context, key string, window time.Duration) error {
 	pipe := c.rdb.TxPipeline()
