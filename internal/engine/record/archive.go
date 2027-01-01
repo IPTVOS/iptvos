@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // chunk is one pair of files: <id>.ts (the GOPs, back to back) and
@@ -47,9 +48,10 @@ const maxHoles = 1000
 
 // Archive is one channel's recording on disk.
 type Archive struct {
-	id  string
-	dir string
-	opt *Options
+	clock clockWatch // for the deletion by age (mu)
+	id    string
+	dir   string
+	opt   *Options
 
 	mu        sync.Mutex
 	chunks    []*chunk // oldest first
@@ -588,11 +590,38 @@ func (a *Archive) Status() ArchiveStatus {
 
 // --- retention ---
 
+// clockWatch notices a step of the server's clock: what looks old by a clock
+// that has just jumped may not be.
+type clockWatch struct {
+	wall int64     // unix ms at the last look
+	mono time.Time // and by the monotonic clock
+	hold time.Time // no deletion by age until then
+}
+
+const (
+	clockStep = 10 * time.Minute
+	clockHold = 6 * time.Hour // time to notice and correct it
+)
+
+func (c *clockWatch) steady(now int64, mono time.Time) bool {
+	if !c.mono.IsZero() {
+		d := time.Duration(now-c.wall)*time.Millisecond - mono.Sub(c.mono)
+		if d > clockStep || d < -clockStep {
+			c.hold = mono.Add(clockHold)
+		}
+	}
+	c.wall, c.mono = now, mono
+	return !mono.Before(c.hold)
+}
+
 // pruneOld deletes closed chunks that ended before cutoff (unix ms).
 func (a *Archive) pruneOld(now int64) (n int, bytes int64) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.retention <= 0 {
+		return 0, 0
+	}
+	if !a.clock.steady(now, time.Now()) {
 		return 0, 0
 	}
 	cutoff := now - a.retention

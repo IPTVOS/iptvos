@@ -480,7 +480,7 @@ func TestDiskThresholdsAndRetention(t *testing.T) {
 	if r.s.Disk().Expired == 0 {
 		t.Fatal("no chunk expired")
 	}
-	r.clk.Add(time.Hour)
+	r.clk.Add(5 * time.Minute) // more in one step would be a jump of the clock (clockWatch)
 	r.s.Check()
 	if _, _, ok := a.Span(); ok {
 		t.Fatal("everything is past the retention")

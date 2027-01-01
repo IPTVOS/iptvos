@@ -7,7 +7,6 @@
 
 ### Added
 - **Renewal reminders for test lines** can be set: from which length on a test gets the e-mail (24 hours unless you change it), all or none. A test is reminded once half of its time is over, not right after it began.
-
 - **Open the backup early** (**Settings › Streaming**, on): when a channel starts and its main source sends nothing for 1.2 seconds, the first backup is opened beside it, and whichever has a picture first plays. Only when the provider has a free connection for it; providers with a limit you do not have enforced are left out. **Update your stream servers** for this.
 - **Web player:** a title can be requested in all five languages; the player's own comes first.
 - **Custom channels:** **Add titles** has **Show more**, so every title of a library can be reached.
@@ -28,7 +27,7 @@
 - **Two people on one line who change channels at the same moment** no longer end each other's channel, when their players differ.
 - **Restarting the panel** (an update, for example) while somebody changes channels no longer ends the channel they went to.
 - **24/7 channels keep to their guide:** a channel that fell more than 10 seconds behind catches up at the next title.
-- A change of the server's clock no longer stops channels too early or keeps them running without viewers.
+- A change of the server's clock no longer stops channels too early, keeps them running without viewers or deletes their catch-up.
 - **Web player:** a paused live channel can be started again, and a film asked for again plays. Playback stopped by a lost connection starts again when the connection is back. On an iPhone, films continue where you stopped. The counts of favourites and recently watched leave out removed and locked titles.
 - **Newsletter:** a draft opens with its last saved text, and text typed during a save is no longer lost.
 - **Checkout:** the pay button waits for the price of the chosen plan and coupon, so a coupon just applied is always in the order. Orders by message show the price in the usual format.
