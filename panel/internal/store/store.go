@@ -352,6 +352,9 @@ type NewUser struct {
 	ExtraConnections int
 	// ExternalRef: the billing system's id of the line ("" = none).
 	ExternalRef string
+	// Also: what else the line is made with (network rules, PINs, VOD mode …),
+	// written in the same transaction (nil = nothing).
+	Also *UserPatch
 }
 
 // LineCharge bills a line action to a reseller (nil = free, staff action).
@@ -405,6 +408,11 @@ func createUserTx(ctx context.Context, tx pgx.Tx, in NewUser, charge *LineCharge
 	}
 	if in.IsTrial && in.OwnerID != nil {
 		if err := countTrial(ctx, tx, *in.OwnerID); err != nil {
+			return nil, err
+		}
+	}
+	if in.Also != nil {
+		if u, err = updateUser(ctx, tx, u.ID, *in.Also); err != nil {
 			return nil, err
 		}
 	}

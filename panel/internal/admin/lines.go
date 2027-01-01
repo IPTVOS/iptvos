@@ -705,6 +705,24 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nu.PasswordHash = hash
+	if in.AdultPin != "" || in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" {
+		also := store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, PlayScheme: in.PlayScheme}
+		if in.AdultPin != "" {
+			ph, err := auth.HashPassword(in.AdultPin)
+			if err != nil {
+				h.fail(w, r, err)
+				return
+			}
+			also.AdultPinHash = &ph
+		}
+		if in.ParentPin != "" {
+			also.ParentPin = &in.ParentPin
+		}
+		if in.VODMode != "" {
+			also.VODMode = &in.VODMode
+		}
+		nu.Also = &also // with the line and its charge: all or nothing
+	}
 	charge, err := h.chargeFor(r, p, pkg, "line_create")
 	if err != nil {
 		h.fail(w, r, err)
@@ -723,28 +741,6 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.failCredits(w, r, err)
 		return
-	}
-	if in.AdultPin != "" {
-		if ph, err := auth.HashPassword(in.AdultPin); err == nil {
-			if nu2, err := h.st.UpdateUser(r.Context(), u.ID, store.UserPatch{AdultPinHash: &ph}); err == nil {
-				u = nu2
-			}
-		}
-	}
-	if in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" {
-		var mode, pin *string
-		if in.ParentPin != "" {
-			pin = &in.ParentPin
-		}
-		if in.VODMode != "" {
-			mode = &in.VODMode
-		}
-		nu2, err := h.st.UpdateUser(r.Context(), u.ID, store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, VODMode: mode, PlayScheme: in.PlayScheme, ParentPin: pin})
-		if err != nil {
-			h.fail(w, r, err)
-			return
-		}
-		u = nu2
 	}
 	h.creditsCharged(r.Context(), charge)
 	h.hooks.Publish(r.Context(), "line.created", u.OwnerID, webhooks.LineData(u))
