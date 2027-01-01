@@ -11,12 +11,14 @@ import (
 func (a *Agent) Control(id, action string) {
 	switch action {
 	case uplink.ControlStart:
+		a.failures.Forget(id)
 		if _, err := a.channel(id); err != nil {
 			a.log.Warn("channel not started for Main", "channel", id, "err", err)
 			return
 		}
 		a.log.Info("channel started for Main", "channel", id)
 	case uplink.ControlRestart:
+		a.failures.Forget(id)
 		if a.restartChannel(id) {
 			a.log.Info("channel restarted for Main", "channel", id)
 			return

@@ -35,10 +35,20 @@ func (c *Channel) Hold() (release func()) {
 // viewer (the HLS segmenter: its sessions count instead). It waits up to
 // wait for the first start point.
 func (c *Channel) Tap(ctx context.Context, wait time.Duration) (*buffer.Reader, error) {
+	return c.tap(ctx, wait, c.buf.NewReader)
+}
+
+// TapEarly is Tap for a new HLS output: on a running channel it begins one
+// GOP earlier (AttachPlayer), so its first segment is complete sooner.
+func (c *Channel) TapEarly(ctx context.Context, wait time.Duration) (*buffer.Reader, error) {
+	return c.tap(ctx, wait, c.buf.NewEarlyReader)
+}
+
+func (c *Channel) tap(ctx context.Context, wait time.Duration, newReader func() (*buffer.Reader, bool)) (*buffer.Reader, error) {
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
-		if r, ok := c.buf.NewReader(); ok {
+		if r, ok := newReader(); ok {
 			return r, nil
 		}
 		select {

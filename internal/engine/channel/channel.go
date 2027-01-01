@@ -80,6 +80,7 @@ type Timing struct {
 	ViewerRetry    time.Duration // 30 s: with viewers attached and every breaker open, the soonest source is tried this often
 	RecorderRetry  time.Duration // 2 min: the same with a recorder and no viewer
 	Backoff        time.Duration // 1 s: pause after a round of sources without data (×1, 2, 5, 10)
+	Remember       time.Duration // 5 min: how long a source that brought nothing is passed over when the channel starts anew (Failures)
 	FPSWindow      time.Duration // 10 s: the window of the FPS drop detector (Options.FPSRestart)
 }
 
@@ -102,6 +103,7 @@ func (t Timing) withDefaults() Timing {
 	d(&t.ViewerRetry, 30*time.Second)
 	d(&t.RecorderRetry, 2*time.Minute)
 	d(&t.Backoff, time.Second)
+	d(&t.Remember, 5*time.Minute)
 	d(&t.FPSWindow, 10*time.Second)
 	if t.MaxBufferBytes <= 0 {
 		t.MaxBufferBytes = 32 << 20
@@ -160,10 +162,11 @@ type Status struct {
 	PMTVersion   uint8
 	SourceErrors []string
 	BreakerOpen  []bool
-	LastFailure  string    // the most recent source failure
-	LastFailedAt time.Time // when it happened
-	FailedSource int       // the source of LastFailure (0 the primary)
-	Quarantined  bool      // its TLS sources run in a worker process of their own
+	LastFailure  string        // the most recent source failure
+	LastFailedAt time.Time     // when it happened
+	FailedSource int           // the source of LastFailure (0 the primary)
+	FirstPicture time.Duration // from its start to the first picture a viewer can begin with; 0: none yet, or Direct Source
+	Quarantined  bool          // its TLS sources run in a worker process of their own
 }
 
 // Channel is one running channel.
@@ -173,6 +176,7 @@ type Channel struct {
 	t    Timing
 	rd   Runner
 	log  *slog.Logger
+	mem  *Failures // what earlier runs found out about the sources; nil: nothing kept
 
 	buf    *buffer.Buffer
 	starts int           // start points written, of the current session (run's goroutine)
@@ -189,6 +193,7 @@ type Channel struct {
 	failures atomic.Uint64
 	stalls   atomic.Uint64
 	active   atomic.Int32
+	first    atomic.Int64 // how long the first start point took (ns); 0: none yet
 	// primaryAt is when the primary is tried again beside a lower source. It
 	// belongs to run's goroutine and lasts across sessions: a backup that ends
 	// more often than every PrimaryRetry must not put the attempt off forever.
@@ -219,10 +224,10 @@ type Runner interface {
 
 // Start begins a channel.
 func Start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logger) *Channel {
-	return start(ctx, cfg, t, rd, log, nil)
+	return start(ctx, cfg, t, rd, log, nil, nil)
 }
 
-func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logger, tl *norm.Timeline) *Channel {
+func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logger, tl *norm.Timeline, mem *Failures) *Channel {
 	t = t.withDefaults()
 	if log == nil {
 		log = slog.Default()
@@ -231,7 +236,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 	if cfg.DirectSource && len(cfg.Sources) > 1 { // Direct Source: the first source only, no backups
 		cfg.Sources = cfg.Sources[:1]
 	}
-	c := &Channel{cfg: cfg, orig: orig, t: t, rd: rd, log: log.With("channel", cfg.ID),
+	c := &Channel{cfg: cfg, orig: orig, t: t, rd: rd, mem: mem, log: log.With("channel", cfg.ID),
 		buf: buffer.New(t.Window, t.MaxBufferBytes), src: make([]sourceState, len(cfg.Sources)),
 		done: make(chan struct{}), started: time.Now(), restart: make(chan struct{}, 1), changed: make(chan struct{}, 1)}
 	c.q = newQualityMeter(cfg.DirectSource)
@@ -253,6 +258,9 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 			// marked in the buffer: HLS puts a discontinuity there
 			if start {
 				c.starts++
+				if c.first.Load() == 0 {
+					c.first.Store(int64(max(time.Since(c.started), time.Millisecond)))
+				}
 				if j := n.Stats().Joints; j != joints {
 					joints = j
 					c.buf.MarkJoint()
@@ -269,6 +277,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 	c.active.Store(-1)
 	c.lastLeft.Store(time.Now().UnixNano())
 	ctx, c.cancel = context.WithCancel(ctx)
+	c.recall()
 	go c.run(ctx)
 	return c
 }
@@ -385,6 +394,18 @@ func (c *Channel) BufferBytes() int { return c.buf.Bytes() }
 // Attach adds a viewer. It waits up to wait for the first start point.
 // release must be called when the viewer leaves.
 func (c *Channel) Attach(ctx context.Context, wait time.Duration) (*buffer.Reader, func(), error) {
+	return c.attach(ctx, wait, c.buf.NewReader)
+}
+
+// AttachPlayer is Attach for a player that starts: on a running channel it
+// gets the GOP before the newest start point too (buffer.NewEarlyReader),
+// so the picture comes at once. Not for a reader that goes on where another
+// one ended (a relay): it would repeat that GOP.
+func (c *Channel) AttachPlayer(ctx context.Context, wait time.Duration) (*buffer.Reader, func(), error) {
+	return c.attach(ctx, wait, c.buf.NewEarlyReader)
+}
+
+func (c *Channel) attach(ctx context.Context, wait time.Duration, newReader func() (*buffer.Reader, bool)) (*buffer.Reader, func(), error) {
 	c.viewers.Add(1)
 	release := sync.OnceFunc(func() {
 		if c.viewers.Add(-1) == 0 {
@@ -394,7 +415,7 @@ func (c *Channel) Attach(ctx context.Context, wait time.Duration) (*buffer.Reade
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
-		if r, ok := c.buf.NewReader(); ok {
+		if r, ok := newReader(); ok {
 			return r, release, nil
 		}
 		select {
@@ -420,7 +441,8 @@ func (c *Channel) Status() Status {
 		ID: c.cfg.ID, Viewers: int(c.viewers.Load()), ActiveSource: int(c.active.Load()),
 		Since: c.started, BufferBytes: c.buf.Bytes(), BytesIn: c.bytesIn.Load(),
 		Switches: c.switches.Load(), Failures: c.failures.Load(), Stalls: c.stalls.Load(),
-		Joints: c.nstats.Joints, Dropped: c.nstats.Dropped, Keyframes: c.nstats.Keyframes, PMTVersion: c.nstats.PMTVersion,
+		FirstPicture: time.Duration(c.first.Load()),
+		Joints:       c.nstats.Joints, Dropped: c.nstats.Dropped, Keyframes: c.nstats.Keyframes, PMTVersion: c.nstats.PMTVersion,
 	}
 	select {
 	case <-c.done:
@@ -499,6 +521,7 @@ func (c *Channel) setActive() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.active.Store(int32(c.cur))
+	c.mem.works(c.cfg.ID, c.cfg.Sources[c.cur])
 	return c.cur
 }
 
@@ -579,6 +602,9 @@ func (c *Channel) run(ctx context.Context) {
 		if res.played >= c.t.MinPlay && !res.fpsDrop {
 			st.fails, st.retried, st.breakerOpens = 0, false, 0
 			quick = 0
+		}
+		if res.played == 0 && !errors.Is(res.err, ErrBusy) {
+			c.mem.failed(c.cfg.ID, c.cfg.Sources[idx], st.lastErr, time.Now())
 		}
 		next := idx
 		if idx == 0 { // read just now
@@ -679,6 +705,7 @@ func (c *Channel) reopen() {
 		st.breakerUntil, st.fails, st.retried = time.Time{}, 0, false
 	}
 	c.mu.Unlock()
+	c.mem.Forget(c.cfg.ID)
 	c.log.Info("sources read again (restart)")
 }
 
@@ -1017,5 +1044,6 @@ func (c *Channel) primaryFailed(src source.Spec, why string) {
 	defer c.mu.Unlock()
 	if reflect.DeepEqual(c.cfg.Sources[0], src) {
 		c.src[0].lastErr = why
+		c.mem.failed(c.cfg.ID, src, why, time.Now())
 	}
 }

@@ -792,6 +792,10 @@ type ChannelState struct {
 	// Protocol 16 (#131): what the output's bitstream shows (nil: no
 	// problem, or an agent before 16).
 	Quality *ChannelQuality `json:"quality,omitempty"`
+
+	// Protocol 27: how long the first picture took when the channel was
+	// started (0: none yet, a Direct Source, or an older agent).
+	FirstPictureMS int64 `json:"first_picture_ms,omitempty"`
 }
 
 // ChannelQuality is a running channel's quality problems (protocol 16),

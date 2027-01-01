@@ -141,6 +141,7 @@ func (a *Agent) ApplyChannels(list []channel.Config) int {
 			delete(a.running, id)
 		}
 	}
+	a.failures.Keep(func(id string) bool { _, ok := t.configs[id]; return ok })
 	a.mainChans = append([]channel.Config{}, ok...)
 	a.mu.Unlock()
 	for _, c := range stop {

@@ -11,7 +11,7 @@ import (
 // same channel in the agent process before an upgrade): continuity
 // counters, timestamps and the PMT version go on across the processes.
 func StartAt(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logger, tl norm.Timeline) *Channel {
-	return start(ctx, cfg, t, rd, log, &tl)
+	return start(ctx, cfg, t, rd, log, &tl, nil)
 }
 
 // Timeline returns the output timeline of a stopped channel; ok is false

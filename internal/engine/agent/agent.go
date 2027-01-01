@@ -144,6 +144,8 @@ type Agent struct {
 	ff     *ffsrc.Runner // the sources FFmpeg reads (sources.go)
 	adm    *admission.Controller
 	timing channel.Timing
+	// failures: the sources that brought nothing, across the channels' runs
+	failures channel.Failures
 	// mainUp overrides whether Main is connected (tests of the relay's
 	// fallback without an LB mode, #188); nil: the LB mode's decision
 	mainUp func() bool
@@ -430,9 +432,9 @@ func (a *Agent) channel(id string) (*channel.Channel, error) {
 	}
 	var c *channel.Channel
 	if tl, ok := a.ho.timeline(id); ok { // the same channel's output before an agent upgrade
-		c = channel.StartAt(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.sourceRunner(cfg.ID)), a.log, tl)
+		c = a.failures.StartAt(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.sourceRunner(cfg.ID)), a.log, tl)
 	} else {
-		c = channel.Start(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.sourceRunner(cfg.ID)), a.log)
+		c = a.failures.Start(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.sourceRunner(cfg.ID)), a.log)
 	}
 	a.running[id] = c
 	a.tab().starts[id].Add(1)

@@ -209,3 +209,55 @@ func TestStartAt(t *testing.T) {
 		t.Fatal("without HoldUntilStart only the last page is held")
 	}
 }
+
+// TestEarlyReader: a player that starts gets the GOP before a start point
+// that is younger than the window, and has the time to read it; not before a
+// joint, and not once the newest GOP alone is long enough.
+func TestEarlyReader(t *testing.T) {
+	c := &clock{t: time.Unix(1000, 0)}
+	b := New(time.Second, 1<<30)
+	b.now = c.now
+	seq := 0
+	gop := func(n int) { // n packets, 10 ms each
+		for i := 0; i < n; i++ {
+			b.Append(pkt(seq), i == 0)
+			seq++
+			c.t = c.t.Add(10 * time.Millisecond)
+		}
+	}
+	if _, ok := b.NewEarlyReader(); ok {
+		t.Fatal("reader before any start point")
+	}
+	gop(200)
+	gop(50) // the newest start point (200) is 0.5 s old
+	r, ok := b.NewEarlyReader()
+	if !ok || r.seq != 0 {
+		t.Fatalf("starts at %d, want 0", r.seq)
+	}
+	if n, _ := b.NewReader(); n.seq != 200 {
+		t.Fatalf("an ordinary reader starts at %d, want 200", n.seq)
+	}
+	for i := 0; i < 300; i++ { // 3 s: the window is over, the reader's GOP is still there
+		b.Append(pkt(seq), false)
+		seq++
+		c.t = c.t.Add(10 * time.Millisecond)
+	}
+	if late, _ := b.NewEarlyReader(); late.seq != 200 {
+		t.Fatalf("3.5 s of the newest GOP are enough, got %d", late.seq)
+	}
+	dst := make([]byte, ts.PacketSize)
+	if _, err := r.Read(context.Background(), dst, time.Second); err != nil || seqOf(dst) != 0 || r.Skips != 0 {
+		t.Fatalf("the early reader lost its GOP: first %d, skips %d, %v", seqOf(dst), r.Skips, err)
+	}
+	c.t = c.t.Add(3 * time.Second)
+	gop(1)
+	gop(150)
+	if b.first < 200 {
+		t.Fatalf("the GOP is kept for good: first %d", b.first)
+	}
+	b.MarkJoint()
+	gop(10)
+	if j, _ := b.NewEarlyReader(); j.seq != b.starts[len(b.starts)-1].seq {
+		t.Fatalf("starts before a joint")
+	}
+}

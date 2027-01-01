@@ -29,7 +29,8 @@ var (
 type start struct {
 	seq   int64
 	at    time.Time
-	joint bool // the start point is a joint (a new source session)
+	joint bool      // the start point is a joint (a new source session)
+	until time.Time // an early reader began here: kept until then
 }
 
 // Buffer holds a channel's recent output.
@@ -116,6 +117,12 @@ func (b *Buffer) evict() {
 	keep := len(b.starts) - 1
 	if keep > 0 && b.now().Sub(b.starts[keep].at) <= b.window {
 		keep--
+	}
+	for i := range b.starts[:keep] { // an early reader that began there has not caught up yet
+		if b.now().Before(b.starts[i].until) {
+			keep = i
+			break
+		}
 	}
 	for keep < len(b.starts)-1 && int(b.next-b.starts[keep].seq)*ts.PacketSize > b.maxBytes {
 		keep++
@@ -240,6 +247,35 @@ func (b *Buffer) NewReader() (*Reader, bool) {
 		return nil, false
 	}
 	return &Reader{b: b, seq: b.starts[len(b.starts)-1].seq}, true
+}
+
+// Limits of NewEarlyReader.
+const (
+	earlyBehind = 5 * time.Second // never starts further behind than this
+	earlyCatch  = 5 * time.Second // how long it may take to catch up
+)
+
+// NewEarlyReader is NewReader for a player that starts: while the newest
+// start point is younger than the window, the reader begins at the one
+// before it. The player gets that GOP at once and can show a picture, where
+// it would wait for its own buffer to fill at the speed of the channel. What
+// it reads is kept until it had the time to catch up. It never begins before
+// a joint, nor more than earlyBehind behind.
+func (b *Buffer) NewEarlyReader() (*Reader, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := len(b.starts)
+	if n == 0 || b.closed {
+		return nil, false
+	}
+	at, now := b.starts[n-1], b.now()
+	if n > 1 && !at.joint && now.Sub(at.at) < b.window {
+		if prev := &b.starts[n-2]; now.Sub(prev.at) <= earlyBehind {
+			prev.until = now.Add(earlyCatch)
+			at = *prev
+		}
+	}
+	return &Reader{b: b, seq: at.seq}, true
 }
 
 // Read copies whole packets into dst (at least one packet must fit). It
