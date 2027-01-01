@@ -9548,7 +9548,7 @@
   "admin.srv_move_list": "{n} channel(s) will move:",
   "admin.srv_move_stay": "{n} channel(s) stay on this server:",
   "admin.srv_move_why_files": "its files are on this server",
-  "admin.srv_move_why_update": "the other server's agent is too old for its source",
+  "admin.srv_move_why_update": "the other server's agent is too old for its source or its fixed times",
   "admin.srv_move_go": "Move {n}",
   "admin.srv_move_done": "{n} channel(s) moved to {name}.",
   "admin.tool_restart_no_av": "Restart channels without sound or picture",
@@ -9570,5 +9570,11 @@
   "error.bulk_direct_no_transcode": "This channel passes its source on as it is (direct source or Direct Stream), so it cannot be transcoded. Nothing was changed on it.",
   "error.bulk_direct_no_keep": "This channel is a Direct Stream: every viewer reads the source, so there is nothing to keep running. Nothing was changed on it.",
   "error.bulk_keep_times_need_keep": "The hours apply only to a channel that is kept running, and this one is not. Nothing was changed on it.",
-  "error.bulk_option_not_taken": "This channel cannot have the option {option} as asked. Nothing was changed on it."
+  "error.bulk_option_not_taken": "This channel cannot have the option {option} as asked. Nothing was changed on it.",
+  "admin.srv_move_why_list": "its server list would not be valid with the other server; edit it on the channel",
+  "admin.srv_move_offline": "The other server is not connected right now. The channels that move do not run until it is back.",
+  "admin.srv_move_archives": "{n} of these channels have their catch-up recordings on this server. The recordings stay here and cannot be watched from the other server, which starts recording anew.",
+  "admin.srv_move_delays": "{n} of them play with a Minute Delay. Until the other server has recorded as long as the delay, they follow the delay's fallback (live, or no picture).",
+  "admin.srv_move_done_stay": "{n} channel(s) moved to {name}. {stay} stay on this server.",
+  "error.move_changed_meanwhile": "Nothing was moved: the servers of one of these channels were changed in the meantime. Check the list again."
 }

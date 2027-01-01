@@ -9548,7 +9548,7 @@
   "admin.srv_move_list": "{n} chaîne(s) seront déplacées :",
   "admin.srv_move_stay": "{n} chaîne(s) restent sur ce serveur :",
   "admin.srv_move_why_files": "ses fichiers sont sur ce serveur",
-  "admin.srv_move_why_update": "l’agent de l’autre serveur est trop ancien pour sa source",
+  "admin.srv_move_why_update": "l’agent de l’autre serveur est trop ancien pour sa source ou ses horaires fixes",
   "admin.srv_move_go": "Déplacer {n}",
   "admin.srv_move_done": "{n} chaîne(s) déplacées vers {name}.",
   "admin.tool_restart_no_av": "Redémarrer les chaînes sans son ou sans image",
@@ -9570,5 +9570,11 @@
   "error.bulk_direct_no_transcode": "Cette chaîne transmet sa source telle quelle (source directe ou Direct Stream) et ne peut donc pas être transcodée. Rien n’a été modifié sur elle.",
   "error.bulk_direct_no_keep": "Cette chaîne est un Direct Stream : chaque spectateur lit la source, il n’y a donc rien à maintenir en marche. Rien n’a été modifié sur elle.",
   "error.bulk_keep_times_need_keep": "Les heures ne s’appliquent qu’à une chaîne maintenue en marche, ce qui n’est pas le cas de celle-ci. Rien n’a été modifié sur elle.",
-  "error.bulk_option_not_taken": "Cette chaîne ne peut pas recevoir l’option {option} telle que demandée. Rien n’a été modifié sur elle."
+  "error.bulk_option_not_taken": "Cette chaîne ne peut pas recevoir l’option {option} telle que demandée. Rien n’a été modifié sur elle.",
+  "admin.srv_move_why_list": "sa liste de serveurs ne serait pas valide avec l’autre serveur ; modifiez-la sur la chaîne",
+  "admin.srv_move_offline": "L’autre serveur n’est pas connecté pour le moment. Les chaînes déplacées ne tourneront pas avant son retour.",
+  "admin.srv_move_archives": "{n} de ces chaînes ont leurs enregistrements catch-up sur ce serveur. Ils restent ici et ne sont pas lisibles depuis l’autre serveur, qui recommence à enregistrer.",
+  "admin.srv_move_delays": "{n} d’entre elles sont diffusées avec un Minute Delay. Tant que l’autre serveur n’a pas enregistré la durée du délai, le comportement de repli du délai s’applique (direct, ou pas d’image).",
+  "admin.srv_move_done_stay": "{n} chaîne(s) déplacées vers {name}. {stay} restent sur ce serveur.",
+  "error.move_changed_meanwhile": "Rien n’a été déplacé : les serveurs de l’une de ces chaînes ont été modifiés entre-temps. Vérifiez de nouveau la liste."
 }

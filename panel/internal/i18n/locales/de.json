@@ -9548,7 +9548,7 @@
   "admin.srv_move_list": "{n} Kanal/Kanäle werden verschoben:",
   "admin.srv_move_stay": "{n} Kanal/Kanäle bleiben auf diesem Server:",
   "admin.srv_move_why_files": "seine Dateien liegen auf diesem Server",
-  "admin.srv_move_why_update": "der Agent des anderen Servers ist zu alt für seine Quelle",
+  "admin.srv_move_why_update": "der Agent des anderen Servers ist zu alt für seine Quelle oder seine festen Zeiten",
   "admin.srv_move_go": "{n} verschieben",
   "admin.srv_move_done": "{n} Kanal/Kanäle nach {name} verschoben.",
   "admin.tool_restart_no_av": "Kanäle ohne Ton oder Bild neu starten",
@@ -9570,5 +9570,11 @@
   "error.bulk_direct_no_transcode": "Dieser Kanal gibt seine Quelle unverändert weiter (direkte Quelle oder Direct Stream) und kann daher nicht transkodiert werden. An ihm wurde nichts geändert.",
   "error.bulk_direct_no_keep": "Dieser Kanal ist ein Direct Stream: Jeder Zuschauer liest die Quelle selbst, es gibt nichts, das weiterlaufen könnte. An ihm wurde nichts geändert.",
   "error.bulk_keep_times_need_keep": "Die Uhrzeiten gelten nur für einen Kanal, der weiterläuft, und dieser tut das nicht. An ihm wurde nichts geändert.",
-  "error.bulk_option_not_taken": "Dieser Kanal kann die Option {option} nicht wie gewünscht erhalten. An ihm wurde nichts geändert."
+  "error.bulk_option_not_taken": "Dieser Kanal kann die Option {option} nicht wie gewünscht erhalten. An ihm wurde nichts geändert.",
+  "admin.srv_move_why_list": "seine Serverliste wäre mit dem anderen Server nicht gültig; bearbeite sie am Kanal",
+  "admin.srv_move_offline": "Der andere Server ist gerade nicht verbunden. Die verschobenen Kanäle laufen erst, wenn er wieder da ist.",
+  "admin.srv_move_archives": "{n} dieser Kanäle haben ihre Catch-up-Aufnahmen auf diesem Server. Die Aufnahmen bleiben hier und sind vom anderen Server aus nicht abrufbar; er beginnt neu aufzunehmen.",
+  "admin.srv_move_delays": "{n} davon laufen mit Minute Delay. Bis der andere Server so lange aufgenommen hat wie die Verzögerung, gilt deren Fallback (live oder kein Bild).",
+  "admin.srv_move_done_stay": "{n} Kanal/Kanäle nach {name} verschoben. {stay} bleiben auf diesem Server.",
+  "error.move_changed_meanwhile": "Nichts wurde verschoben: Die Server eines dieser Kanäle wurden inzwischen geändert. Prüfen Sie die Liste erneut."
 }

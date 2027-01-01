@@ -9548,7 +9548,7 @@
   "admin.srv_move_list": "{n} kanal taşınacak:",
   "admin.srv_move_stay": "{n} kanal bu sunucuda kalıyor:",
   "admin.srv_move_why_files": "dosyaları bu sunucuda",
-  "admin.srv_move_why_update": "diğer sunucunun ajanı bu kaynağı okuyamayacak kadar eski",
+  "admin.srv_move_why_update": "diğer sunucunun ajanı bu kaynak veya sabit saatleri için çok eski",
   "admin.srv_move_go": "{n} kanalı taşı",
   "admin.srv_move_done": "{n} kanal {name} sunucusuna taşındı.",
   "admin.tool_restart_no_av": "Sesi veya görüntüsü olmayan kanalları yeniden başlat",
@@ -9570,5 +9570,11 @@
   "error.bulk_direct_no_transcode": "Bu kanal kaynağını olduğu gibi iletir (doğrudan kaynak veya Direct Stream), bu yüzden yeniden kodlanamaz. Kanalda hiçbir şey değiştirilmedi.",
   "error.bulk_direct_no_keep": "Bu kanal bir Direct Stream: her izleyici kaynağı kendisi okur, çalışır tutulacak bir şey yoktur. Kanalda hiçbir şey değiştirilmedi.",
   "error.bulk_keep_times_need_keep": "Saatler yalnızca çalışır tutulan bir kanal için geçerlidir; bu kanal çalışır tutulmuyor. Kanalda hiçbir şey değiştirilmedi.",
-  "error.bulk_option_not_taken": "Bu kanal {option} seçeneğini istenen şekilde alamaz. Kanalda hiçbir şey değiştirilmedi."
+  "error.bulk_option_not_taken": "Bu kanal {option} seçeneğini istenen şekilde alamaz. Kanalda hiçbir şey değiştirilmedi.",
+  "admin.srv_move_why_list": "sunucu listesi diğer sunucuyla geçerli olmaz; kanalda düzenleyin",
+  "admin.srv_move_offline": "Diğer sunucu şu anda bağlı değil. Taşınan kanallar, sunucu geri gelene kadar çalışmaz.",
+  "admin.srv_move_archives": "Bu kanalların {n} tanesinin catch-up kayıtları bu sunucuda. Kayıtlar burada kalır ve diğer sunucudan izlenemez; diğer sunucu kayda baştan başlar.",
+  "admin.srv_move_delays": "Bunların {n} tanesi Minute Delay ile oynatılıyor. Diğer sunucu gecikme süresi kadar kayıt yapana dek gecikmenin yedek davranışı geçerlidir (canlı veya görüntü yok).",
+  "admin.srv_move_done_stay": "{n} kanal {name} sunucusuna taşındı. {stay} kanal bu sunucuda kaldı.",
+  "error.move_changed_meanwhile": "Hiçbir şey taşınmadı: bu kanallardan birinin sunucuları bu arada değiştirildi. Listeyi yeniden kontrol edin."
 }

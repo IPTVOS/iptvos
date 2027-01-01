@@ -9548,7 +9548,7 @@
   "admin.srv_move_list": "Se moverán {n} canal(es):",
   "admin.srv_move_stay": "{n} canal(es) se quedan en este servidor:",
   "admin.srv_move_why_files": "sus archivos están en este servidor",
-  "admin.srv_move_why_update": "el agente del otro servidor es demasiado antiguo para su fuente",
+  "admin.srv_move_why_update": "el agente del otro servidor es demasiado antiguo para su fuente o sus horarios fijos",
   "admin.srv_move_go": "Mover {n}",
   "admin.srv_move_done": "{n} canal(es) movidos a {name}.",
   "admin.tool_restart_no_av": "Reiniciar canales sin sonido o sin imagen",
@@ -9570,5 +9570,11 @@
   "error.bulk_direct_no_transcode": "Este canal pasa su fuente tal cual (fuente directa o Direct Stream), por lo que no se puede transcodificar. No se cambió nada en él.",
   "error.bulk_direct_no_keep": "Este canal es un Direct Stream: cada espectador lee la fuente, así que no hay nada que mantener en marcha. No se cambió nada en él.",
   "error.bulk_keep_times_need_keep": "Las horas solo valen para un canal que se mantiene en marcha, y este no lo está. No se cambió nada en él.",
-  "error.bulk_option_not_taken": "Este canal no puede tener la opción {option} como se pidió. No se cambió nada en él."
+  "error.bulk_option_not_taken": "Este canal no puede tener la opción {option} como se pidió. No se cambió nada en él.",
+  "admin.srv_move_why_list": "su lista de servidores no sería válida con el otro servidor; edítela en el canal",
+  "admin.srv_move_offline": "El otro servidor no está conectado ahora. Los canales movidos no funcionarán hasta que vuelva.",
+  "admin.srv_move_archives": "{n} de estos canales tienen sus grabaciones de catch-up en este servidor. Las grabaciones se quedan aquí y no se pueden ver desde el otro servidor, que empieza a grabar de nuevo.",
+  "admin.srv_move_delays": "{n} de ellos se emiten con Minute Delay. Hasta que el otro servidor haya grabado tanto como el retraso, se aplica la alternativa del retraso (en directo o sin imagen).",
+  "admin.srv_move_done_stay": "{n} canal(es) movidos a {name}. {stay} se quedan en este servidor.",
+  "error.move_changed_meanwhile": "No se movió nada: los servidores de uno de estos canales se cambiaron entretanto. Revise la lista de nuevo."
 }
