@@ -229,6 +229,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.registerOrigin(mux)
 	h.registerTrials(mux)
 	h.registerAltcha(mux)
+	h.registerLegacyUsage(mux)
 	h.registerMedia(mux)
 	h.registerVOD(mux)
 	mux.HandleFunc("GET /api/admin/health", h.protect(h.health))

@@ -66,6 +66,15 @@ type Values struct {
 	APIPerMinute         int    `json:"api_per_minute"`         // player API + playlist requests per IP (0 = off)
 	PlaylistPerHour      int    `json:"playlist_per_hour"`      // M3U downloads per line (0 = off)
 
+	// Addresses of older panels that receivers, plugins and old apps saved
+	// (xtream/legacy.go), each with its own switch. Off unless the operator
+	// needs one: every one of them is one more address that takes a line's
+	// user name and password.
+	LegacyPanelAPI   bool `json:"legacy_panel_api"`   // /panel_api.php
+	LegacyEnigma2    bool `json:"legacy_enigma2"`     // /enigma2.php
+	LegacyEPGPath    bool `json:"legacy_epg_path"`    // /epg/<user>/<password>[/gz]
+	LegacyPlayerPath bool `json:"legacy_player_path"` // /player_api/<user>/<password>[/<action>]
+
 	RequestsEnabled bool `json:"requests_enabled"` // resellers / lines may request titles
 	RequestsPerDay  int  `json:"requests_per_day"` // per requester (0 = unlimited); requests always wait for the owner or an admin
 
@@ -205,7 +214,7 @@ var defaultAdminPath = "admin"
 // SetDefaultAdminPath sets the access code used while none is stored in the
 // settings (install.sh writes a random one to .env as ADMIN_PATH).
 func SetDefaultAdminPath(p string) {
-	if ValidAccessCode(p) && p != "reseller" {
+	if savedAccessCode(p) && p != "reseller" { // the installation's code: it exists
 		defaultAdminPath = p
 	}
 }
@@ -326,10 +335,10 @@ func (s *Service) Load(ctx context.Context) error {
 	rs := ruleStrings(rules)
 	v.IPBlocklist, v.UABlocklist, v.AllowIPs, v.BlockASNs, v.AllowASNs = rs["block_ip"], rs["block_ua"], rs["allow_ip"], rs["block_asn"], rs["allow_asn"]
 	// Never lock the operator out with a broken access code.
-	if !ValidAccessCode(v.AdminPath) {
+	if !savedAccessCode(v.AdminPath) {
 		v.AdminPath = defaultAdminPath
 	}
-	if !ValidAccessCode(v.ResellerPath) || v.ResellerPath == v.AdminPath {
+	if !savedAccessCode(v.ResellerPath) || v.ResellerPath == v.AdminPath {
 		v.ResellerPath = "reseller"
 		if v.AdminPath == "reseller" {
 			v.ResellerPath = "resellers"
@@ -377,6 +386,9 @@ func (s *Service) Update(ctx context.Context, patch map[string]any) (*Values, er
 	str := map[string]string{}
 	for k, raw := range patch {
 		val, err := normalize(k, raw)
+		if t, ok := raw.(string); ok && err != nil && sameAccessCode(k, t, &next) {
+			val, err = strings.ToLower(strings.TrimSpace(t)), nil // the code in use is sent back unchanged
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -458,6 +470,10 @@ var fields = map[string]struct {
 	"bruteforce_ban_minutes":    {kInt, 1, 7 * 24 * 60},
 	"api_per_minute":            {kInt, 0, 100000},
 	"playlist_per_hour":         {kInt, 0, 10000},
+	"legacy_panel_api":          {k: kBool},
+	"legacy_enigma2":            {k: kBool},
+	"legacy_epg_path":           {k: kBool},
+	"legacy_player_path":        {k: kBool},
 	"requests_enabled":          {k: kBool},
 	"requests_per_day":          {kInt, 0, 1000},
 	"auto_update_agents":        {k: kBool},
@@ -532,8 +548,25 @@ var reservedPaths = map[string]bool{
 	"healthz": true, "brand": true, "stream": true, "t": true, "v": true, "play": true, "playlist": true, "xmltv": true, "get.php": true, "player_api.php": true, "xmltv.php": true, "favicon.ico": true, "robots.txt": true,
 }
 
-// ValidAccessCode reports whether s can be a panel's first path segment.
-func ValidAccessCode(s string) bool { return accessRe.MatchString(s) && !reservedPaths[s] }
+// reservedLater are first path segments the panel took into use when access
+// codes already existed (the addresses of older panels, xtream/legacy.go).
+// No new access code may be one of them, but a code that is saved goes on
+// working: the panels answer their code before any other route (web.Panels).
+var reservedLater = map[string]bool{"epg": true, "player_api": true}
+
+// ValidAccessCode reports whether s can be chosen as a panel's first path
+// segment.
+func ValidAccessCode(s string) bool { return savedAccessCode(s) && !reservedLater[s] }
+
+// sameAccessCode: a change names the access code that is in use.
+func sameAccessCode(key, val string, cur *Values) bool {
+	val = strings.ToLower(strings.TrimSpace(val))
+	return savedAccessCode(val) && (key == "admin_path" && val == cur.AdminPath || key == "reseller_path" && val == cur.ResellerPath)
+}
+
+// savedAccessCode reports whether s, an access code that is already in use,
+// can stay one.
+func savedAccessCode(s string) bool { return accessRe.MatchString(s) && !reservedPaths[s] }
 
 func normalize(key string, raw any) (string, error) {
 	f, ok := fields[key]
@@ -670,6 +703,10 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	i("bruteforce_ban_minutes", &v.BruteforceBanMinutes)
 	i("api_per_minute", &v.APIPerMinute)
 	i("playlist_per_hour", &v.PlaylistPerHour)
+	b("legacy_panel_api", &v.LegacyPanelAPI)
+	b("legacy_enigma2", &v.LegacyEnigma2)
+	b("legacy_epg_path", &v.LegacyEPGPath)
+	b("legacy_player_path", &v.LegacyPlayerPath)
 	b("requests_enabled", &v.RequestsEnabled)
 	i("requests_per_day", &v.RequestsPerDay)
 	b("auto_update_agents", &v.AutoUpdateAgents)

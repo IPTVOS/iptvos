@@ -453,12 +453,45 @@ Die drei Arten von **Stream-Links in Playlists**:
 |---|---|---|
 | **Verschlüsselt (empfohlen)** | `/play/<token>/m3u8` | Kein Benutzername oder Passwort im Link, nicht erratbar. Wird ungültig, wenn sich das Line-Passwort ändert. |
 | **Legacy (Benutzername/Passwort im Link)** | `/live/<user>/<password>/<id>.m3u8` | Für jeden lesbar, der die Playlist sieht. Nur für alte Player. |
-| **Verschlüsselt, ablaufend** | `/play/<token>/m3u8` | Wie die verschlüsselten Links, sie lassen sich aber nur für die **Gültigkeit der Playlist-Links** öffnen (Kapitel [Sicherheit](./sicherheit.md)). Danach muss der Player die Playlist neu laden. |
+| **Verschlüsselt, ablaufend** | `/play/<token>/m3u8` | Wie die verschlüsselten Links, sie lassen sich aber nur für die **Gültigkeit der Playlist-Links** öffnen (Kapitel [Sicherheit](./sicherheit.md)). Danach muss der Player die Playlist neu laden. Ausnahme: Die Kanäle in den Listen von Receivern (**Weitere Geräte**, Enigma2) behalten Links, die weder ablaufen noch an eine Verbindung gebunden sind, weil ein Receiver seine Liste nur einmal lädt. |
 
 Bei **Format der Playlist-Links** wählst du **Neues Format (Standard)**
 (`/playlist/<user>/<password>/m3u_plus`) oder **Legacy (get.php)**
 (`/get.php?username=…`). Das zweite nur für Player, die das neue Format nicht
 öffnen können.
+
+#### Adressen älterer Panels
+
+„Receiver, Enigma2-Plugins und alte Apps, die an einem anderen Panel eingerichtet
+wurden, fragen weiter unter diesen Adressen an. Schalte nur ein, was noch benutzt
+wird: Jede ist eine weitere Adresse, die Benutzername und Passwort einer Line
+annimmt.“
+
+| Schalter | Vorgabe | Bedeutung |
+|---|---|---|
+| **/panel_api.php** | aus | „Line, Server und der ganze Katalog in einer Antwort, für alte Apps. Jede Anfrage zählt als Playlist-Download.“ Das Limit ist **M3U-Downloads**. |
+| **/enigma2.php** | aus | „Kanal- und Filmlisten für Enigma2-Plugins. Antwortet nur, solange der M3U-Download erlaubt ist.“ |
+| **/epg/&lt;user&gt;/&lt;password&gt;** | aus | „Der EPG (xmltv.php) mit den Zugangsdaten in der Adresse; mit /gz am Ende als gepackte Datei.“ |
+| **/player_api/&lt;user&gt;/&lt;password&gt;/&lt;action&gt;** | aus | „Die Player-API (player_api.php) mit den Zugangsdaten in der Adresse.“ |
+
+Alle vier sind nach der Installation und nach dem Update aus: Ein Panel, das nie
+Kunden eines anderen Panels hatte, braucht keine davon. Unter jedem Schalter
+siehst du, wie oft die Adresse angefragt wurde, zum Beispiel „12 Anfragen in den
+letzten 30 Tagen“ oder „Keine Anfragen in den letzten 30 Tagen“. „Gezählt werden
+Anfragen von Lines, die sich angemeldet haben, auch solange eine Adresse
+ausgeschaltet ist.“ So siehst du nach einem Umzug in wenigen Tagen, welche deine
+Kunden noch brauchen, und später, welche du wieder ausschalten kannst.
+
+Eine Anfrage über eine dieser Adressen wird behandelt wie eine über die Adresse,
+für die sie steht: Es gelten dieselbe Anmeldung, dieselben Sperren, Limits,
+Regeln für Erwachseneninhalte und Einschränkungen der Line. Solange eine Adresse
+aus ist, antwortet sie jedem mit „Diese Adresse ist auf diesem Server
+ausgeschaltet.“, und ein Receiver, der dort mit einem alten Passwort weiter
+anfragt, sperrt keine Line und lässt keine Adresse sperren.
+
+`epg` und `player_api` lassen sich nicht als neuer Zugangscode wählen. Ein Panel,
+dessen Zugangscode schon einer davon ist, behält ihn, und er öffnet weiter das
+Panel; die gleichnamige Adresse lässt sich auf diesem Panel dann nicht nutzen.
 
 ---
 

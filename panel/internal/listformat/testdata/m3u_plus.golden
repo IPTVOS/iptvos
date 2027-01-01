@@ -1,0 +1,15 @@
+#EXTM3U url-tvg="http://tv.example.test:8080/xmltv/tokg" x-tvg-url="http://tv.example.test:8080/xmltv/tokg"
+#EXTINF:-1 tvg-chno="1" tvg-id="demo.one" tvg-name="Demo One: HD" tvg-logo="http://tv.example.test:8080/logos/1.png" group-title="DE | Main" catchup="shift" catchup-days="3",Demo One: HD
+http://tv.example.test:8080/play/tok1/ts
+#EXTINF:-1 tvg-chno="2" tvg-id="" tvg-name="Demo, Two {x} } { [URL]" tvg-logo="" group-title="DE | Main",Demo, Two {x} } { [URL]
+http://tv.example.test:8080/play/tok2/ts
+#EXTINF:-1 tvg-chno="3" tvg-id="" tvg-name="Evil  #EXTINF:-1,Injected http://bad.example.test/x y" tvg-logo="" group-title="DE | Main",Evil  #EXTINF:-1,Injected http://bad.example.test/x y
+http://tv.example.test:8080/play/tok3/ts
+#EXTINF:-1 tvg-chno="4" tvg-id="" tvg-name="Say 'hi' <b> & 'bye'" tvg-logo="http://tv.example.test/a'b<c>.png" group-title="US: 'News' ",Say "hi" <b> & 'bye'
+http://tv.example.test:8080/play/tok4/ts
+#EXTINF:-1 tvg-chno="5" tvg-id="" tvg-name="IPTVOS_LIST_END" tvg-logo="" group-title="US: 'News' ",IPTVOS_LIST_END
+http://tv.example.test:8080/play/tok5/ts
+#EXTINF:-1 tvg-chno="6" tvg-id="" tvg-name="$(touch canary) `touch canary`; touch canary #" tvg-logo="" group-title="[TITLE]",$(touch canary) `touch canary`; touch canary #
+http://tv.example.test:8080/play/tok6/ts
+#EXTINF:-1 tvg-chno="7" tvg-id="" tvg-name="'; touch canary; '" tvg-logo="" group-title="[TITLE]",'; touch canary; '
+http://tv.example.test:8080/play/tok7/ts

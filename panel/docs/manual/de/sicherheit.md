@@ -277,7 +277,9 @@ Gut zu wissen, bevor du es einschaltest:
 - Verkürzt du die Gültigkeit, müssen Playlists, die älter sind, sofort neu geladen
   werden. Was ein Kunde in den letzten zwölf Stunden geöffnet hat, läuft weiter.
 - Sonst nicht erfasst sind Apps, die sich mit dem Benutzernamen anmelden (Xtream Codes
-  API), und Enigma2-Bouquets: Sie nutzen keine Playlist-Links.
+  API), und die Kanäle in den Listen von Receivern (**Weitere Geräte**,
+  Enigma2-Bouquets): Ein Receiver lädt seine Liste einmal, ihre Links bleiben
+  deshalb. Filme und Serien in einer solchen Liste sind erfasst.
 - Mit **Legacy (Benutzername/Passwort im Link)** unter **Playlist & API** hat die
   Option keine Wirkung; die Seite sagt es dann.
 

@@ -56,8 +56,9 @@ func playKind(s store.Stream) secure.PlayKind {
 	return secure.PlayLive
 }
 
-// streamLink is the URL of a playlist entry in the configured format; t is
-// the playlist's token (playlistToken).
+// streamLink is the URL of a list's entry in the configured format; t is
+// the entry's token: playlistToken, or keptToken for a channel in the list
+// of a receiver.
 func (h *Handler) streamLink(r *http.Request, u *store.User, username, password string, s store.Stream, t secure.PlayToken) string {
 	base := panelBase(r)
 	ext := playlistExt(r)
@@ -76,21 +77,6 @@ func (h *Handler) streamLink(r *http.Request, u *store.User, username, password 
 	}
 	t.Kind, t.ID = playKind(s), s.ID
 	return base + "/play/" + h.links.Seal(t) + "/" + ext
-}
-
-// permanentLink is a link that never expires (receivers keep bouquets for
-// months): the encrypted link, or the legacy one in legacy mode.
-func (h *Handler) permanentLink(r *http.Request, u *store.User, username, password string, s store.Stream) string {
-	if h.links == nil || h.set.Get().PlaylistLinks == "legacy" {
-		kind := "live"
-		if s.StreamType == "vod" {
-			kind = "movie"
-		}
-		return panelBase(r) + "/" + kind + "/" + url.PathEscape(username) + "/" + url.PathEscape(password) + "/" + strconv.FormatInt(s.ID, 10) + ".ts"
-	}
-	// Enigma2 boxes play MPEG-TS best.
-	return panelBase(r) + "/play/" + h.links.Seal(secure.PlayToken{Kind: playKind(s), LineID: u.ID, ID: s.ID,
-		PassFP: secure.PasswordFingerprint(u.PasswordHash)}) + "/ts"
 }
 
 // playRedirect opens a play token and sends the player to the stream.

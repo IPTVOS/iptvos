@@ -1,4 +1,5 @@
 // API types of the customer area (/api/account, /api/shop).
+import type { DeviceLink } from '../lib/types';
 
 export interface IPCheck { ip: string; banned: boolean; blocked: boolean; ban_expires_in?: number }
 
@@ -71,6 +72,8 @@ export interface Access {
   password?: string;
   server: string;
   m3u?: string;
+  devices?: DeviceLink[]; // "More devices": the lists of receivers, while playlists are on
+  links_plain?: boolean; // the addresses inside a list carry the login
   portal?: string;
   mac?: string;
   portal_key?: string; // MAG: the secret of the portal URL; with the MAC it signs in here

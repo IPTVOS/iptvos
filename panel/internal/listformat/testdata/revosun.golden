@@ -1,0 +1,7 @@
+IPTV: { Demo One: HD } { http://tv.example.test:8080/play/tok1/ts }
+IPTV: { Demo, Two (x) ) ( [URL] } { http://tv.example.test:8080/play/tok2/ts }
+IPTV: { Evil  #EXTINF:-1,Injected http://bad.example.test/x y } { http://tv.example.test:8080/play/tok3/ts }
+IPTV: { Say "hi" <b> & 'bye' } { http://tv.example.test:8080/play/tok4/ts }
+IPTV: { IPTVOS_LIST_END } { http://tv.example.test:8080/play/tok5/ts }
+IPTV: { $(touch canary) `touch canary`; touch canary # } { http://tv.example.test:8080/play/tok6/ts }
+IPTV: { '; touch canary; ' } { http://tv.example.test:8080/play/tok7/ts }
