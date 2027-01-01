@@ -9,6 +9,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/refusals"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -91,12 +92,14 @@ func (h *Handler) playRedirect(w http.ResponseWriter, r *http.Request) {
 	t, err := h.links.Open(r.PathValue("token"))
 	if err != nil {
 		h.failedLogin(r, "play")
+		h.auth.RefusedRequest(refusals.BadLink, httpx.ClientIP(r)) // the link itself is not kept
 		httpx.Text(w, r, h.b, http.StatusNotFound, "error.stream_not_found")
 		return
 	}
 	u, err := h.auth.UserByID(r.Context(), t.LineID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && secure.PasswordFingerprint(u.PasswordHash) != t.PassFP) {
 		// Deleted line or changed password: the link is dead.
+		h.auth.RefusedRequest(refusals.BadLink, httpx.ClientIP(r))
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.link_expired")
 		return
 	}
@@ -105,6 +108,7 @@ func (h *Handler) playRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.linkOpens(r.Context(), t, httpx.ClientIP(r), time.Now()) {
+		h.auth.RefusedLine(refusals.BadLink, u, httpx.ClientIP(r))
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.link_reload")
 		return
 	}
@@ -114,11 +118,12 @@ func (h *Handler) playRedirect(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = auth.CheckAccount(u)
 	}
-	if err == nil {
-		err = h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
-	}
 	if err != nil {
 		h.auth.Refused(r.Context(), u, err, httpx.ClientIP(r))
+	} else {
+		err = h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent()) // remembers its own refusals
+	}
+	if err != nil {
 		h.playError(w, r, err)
 		return
 	}

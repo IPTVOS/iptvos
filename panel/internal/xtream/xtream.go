@@ -39,6 +39,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/listformat"
 	"github.com/IPTVOS/iptvos/panel/internal/playout"
+	"github.com/IPTVOS/iptvos/panel/internal/refusals"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/statusclip"
@@ -179,6 +180,7 @@ func (h *Handler) authenticateFor(r *http.Request, username, password string, ch
 		u, app, err = h.stbSession(r, username, password)
 	} else if h.lineLocked(r, username) {
 		err = auth.ErrInvalidCredentials // too many wrong passwords for this line lately, from anywhere
+		h.auth.RefusedRequest(refusals.LineLocked, httpx.ClientIP(r))
 	} else {
 		u, err = h.auth.AuthenticateFrom(r.Context(), username, password, httpx.ClientIP(r))
 		if errors.Is(err, auth.ErrInvalidCredentials) {
@@ -239,17 +241,20 @@ func (h *Handler) LineLocked(r *http.Request, username string) bool { return h.l
 // before any credentials are checked. It writes the response when it fails.
 func (h *Handler) gate(w http.ResponseWriter, r *http.Request) bool {
 	v, ip, ctx := h.set.Get(), httpx.ClientIP(r), r.Context()
-	if h.set.Blocked(ctx, ip) {
+	if why := h.set.BlockReason(ctx, ip); why != "" {
+		h.auth.RefusedRequest(why, ip)
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.ip_blocked")
 		return false
 	}
 	if v.UABlocked(r.UserAgent()) && !h.set.Allowed(ip) {
+		h.auth.RefusedRequest(refusals.UserAgent, ip)
 		h.log.Info("log.client_blocked", "ip", ip, "agent", r.UserAgent())
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.client_blocked")
 		return false
 	}
 	if v.APIPerMinute > 0 {
 		if n, err := h.c.Hit(ctx, "rl:api:"+clientip.RateKey(ip), time.Minute); err == nil && n > int64(v.APIPerMinute) {
+			h.auth.RefusedRequest(refusals.RateLimit, ip)
 			w.Header().Set("Retry-After", "60")
 			httpx.Text(w, r, h.b, http.StatusTooManyRequests, "error.rate_limited")
 			return false
@@ -471,6 +476,7 @@ func (h *Handler) playlistBudget(w http.ResponseWriter, r *http.Request, u *stor
 		return true
 	}
 	if n, err := h.c.Hit(r.Context(), "rl:m3u:"+strconv.FormatInt(u.ID, 10), time.Hour); err == nil && n > int64(limit) {
+		h.auth.RefusedLine(refusals.FetchLimit, u, httpx.ClientIP(r))
 		w.Header().Set("Retry-After", "3600")
 		httpx.Text(w, r, h.b, http.StatusTooManyRequests, "error.playlist_limit")
 		return false

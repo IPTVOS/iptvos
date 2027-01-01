@@ -57,6 +57,7 @@ type Values struct {
 	CFMode bool `json:"cf_mode"`
 	// Security rules (Security page, table net_rules): one entry per line.
 	UABlocklist          string `json:"-"`                      // blocked user agents, substring match
+	UAExactList          string `json:"-"`                      // blocked user agents, the whole text
 	IPBlocklist          string `json:"-"`                      // blocked IPs / CIDRs
 	AllowIPs             string `json:"-"`                      // never blocked: IPs / CIDRs
 	BlockASNs            string `json:"-"`                      // blocked networks (every request refused)
@@ -65,6 +66,15 @@ type Values struct {
 	BruteforceBanMinutes int    `json:"bruteforce_ban_minutes"` // temporary IP ban
 	APIPerMinute         int    `json:"api_per_minute"`         // player API + playlist requests per IP (0 = off)
 	PlaylistPerHour      int    `json:"playlist_per_hour"`      // M3U downloads per line (0 = off)
+	// UARefuseEmpty refuses clients that send no user agent (off: they pass,
+	// unless the rule "<empty>" is on the list).
+	UARefuseEmpty bool `json:"ua_refuse_empty"`
+	// The panel's country rule (Security › Countries): off | allow (only the
+	// listed countries) | block (the listed countries). CountryList: ISO codes,
+	// "DE,AT". A line's own countries and the never-block list win; an
+	// unknown country passes.
+	CountryMode string `json:"country_mode"`
+	CountryList string `json:"country_list"`
 
 	// Addresses of older panels that receivers, plugins and old apps saved
 	// (xtream/legacy.go), each with its own switch. Off unless the operator
@@ -140,6 +150,7 @@ type Values struct {
 	RetainReportsDays   int `json:"retain_reports_days"`
 	RetainIPHistoryDays int `json:"retain_ip_history_days"`
 	RetainStatsDays     int `json:"retain_stats_days"`
+	RetainRefusalsDays  int `json:"retain_refusals_days"`
 
 	// WatchHistory keeps what each line watched (store.AddLineHistory), for
 	// so many days; off unless the operator wants it.
@@ -202,6 +213,8 @@ type Values struct {
 	loc      *time.Location
 
 	uaList    []string
+	uaExact   map[string]bool
+	countries map[string]bool
 	ipList    []netip.Prefix
 	allowList []netip.Prefix
 	asnBlock  map[int64]bool
@@ -233,7 +246,7 @@ func defaults() Values {
 		RequestsEnabled: true, RequestsPerDay: 10,
 		AutoUpdateAgents: true, AutoUpdateMain: true, EPGAutoMap: true, DefaultAdultMode: "allow",
 		PortalColor: "#3b82f6", StbLockSerial: true, StbBoxesOnly: false, StbPortalPerLine: true, TrialsPerDay: 5, TrialsMaxActive: 20, IdleTimeoutMin: 20, CustomerIdleTimeoutMin: 20, AltchaEnabled: true, StatusPage: true, StatusCheckMinutes: 5, StatusOutageMinutes: 10, TicketsAutoCloseDays: 3, TicketsReopenDays: 14, TicketsPerDay: 5, TicketsFileMB: 5,
-		RetainAuditDays: 90, RetainRequestsDays: 180, RetainReportsDays: 90, RetainIPHistoryDays: 30, RetainStatsDays: 400, RetainWatchHistoryDays: 7,
+		RetainAuditDays: 90, RetainRequestsDays: 180, RetainReportsDays: 90, RetainIPHistoryDays: 30, RetainStatsDays: 400, RetainWatchHistoryDays: 7, RetainRefusalsDays: 30, CountryMode: "off",
 		ShareMaxIPs: 10, ShareMaxCountries: 2, ShareAction: "notify", RestreamMaxIPs: 100,
 		ExpiryNoticeDays: 7, ResellerExpiryMail: true, ResellerAPI: true, VPNDetection: "builtin", HealthWindowHours: 6, HealthUnstableFails: 10, StreamCheckSeconds: 15, TitleSyncHours: 1, CreditRefundMinutes: 30, PlanGraceDays: 3, TMDBRate: 10,
 		StreamTSOutput: "ts", StreamHLSMode: "hls",
@@ -295,14 +308,7 @@ func (s *Service) Allowed(ip string) bool {
 // Blocked reports whether ip is on the blocklist, in a blocked network or
 // temporarily banned – unless it is never blocked.
 func (s *Service) Blocked(ctx context.Context, ip string) bool {
-	if s.Allowed(ip) {
-		return false
-	}
-	v := s.Get()
-	if v.IPBlocked(ip) || (s.banned != nil && s.banned(ctx, ip)) {
-		return true
-	}
-	return len(v.asnBlock) > 0 && s.asnOf != nil && v.ASNBlocked(s.asnOf(ip))
+	return s.BlockReason(ctx, ip) != ""
 }
 
 // ruleStrings turns the rules into the lists the snapshot compiles.
@@ -334,6 +340,7 @@ func (s *Service) Load(ctx context.Context) error {
 	}
 	rs := ruleStrings(rules)
 	v.IPBlocklist, v.UABlocklist, v.AllowIPs, v.BlockASNs, v.AllowASNs = rs["block_ip"], rs["block_ua"], rs["allow_ip"], rs["block_asn"], rs["allow_asn"]
+	v.UAExactList = rs["block_ua_exact"]
 	// Never lock the operator out with a broken access code.
 	if !savedAccessCode(v.AdminPath) {
 		v.AdminPath = defaultAdminPath
@@ -484,6 +491,10 @@ var fields = map[string]struct {
 	"retain_reports_days":       {kInt, 0, 3650},
 	"retain_ip_history_days":    {kInt, 0, 3650},
 	"retain_stats_days":         {kInt, 0, 3650},
+	"retain_refusals_days":      {kInt, 1, 365},
+	"ua_refuse_empty":           {k: kBool},
+	"country_mode":              {k: kText},
+	"country_list":              {k: kText},
 	"watch_history":             {k: kBool},
 	"retain_watch_history_days": {kInt, 1, 365},
 	"share_max_ips":             {kInt, 0, 1000},
@@ -640,6 +651,14 @@ func normalize(key string, raw any) (string, error) {
 		if key == "vpn_detection" && t != "builtin" && t != "proxycheck" {
 			return "", ErrInvalid{key}
 		}
+		if key == "country_mode" && t != "off" && t != "allow" && t != "block" {
+			return "", ErrInvalid{key}
+		}
+		if key == "country_list" {
+			if t, ok = NormCountries(t); !ok {
+				return "", ErrInvalid{key}
+			}
+		}
 		if key == "share_action" && t != "notify" && t != "disable" {
 			return "", ErrInvalid{key}
 		}
@@ -718,6 +737,10 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	i("retain_ip_history_days", &v.RetainIPHistoryDays)
 	i("retain_watch_history_days", &v.RetainWatchHistoryDays)
 	i("retain_stats_days", &v.RetainStatsDays)
+	i("retain_refusals_days", &v.RetainRefusalsDays)
+	b("ua_refuse_empty", &v.UARefuseEmpty)
+	t("country_mode", &v.CountryMode)
+	t("country_list", &v.CountryList)
 	i("share_max_ips", &v.ShareMaxIPs)
 	i("restream_max_ips", &v.RestreamMaxIPs)
 	i("share_max_countries", &v.ShareMaxCountries)
@@ -778,6 +801,16 @@ func (v *Values) compile() error {
 	v.uaList = nil // never reuse the previous snapshot's array
 	for _, l := range lines(v.UABlocklist) {
 		v.uaList = append(v.uaList, strings.ToLower(l))
+	}
+	v.uaExact = map[string]bool{}
+	for _, l := range lines(v.UAExactList) {
+		v.uaExact[strings.ToLower(l)] = true
+	}
+	v.countries = map[string]bool{}
+	for _, c := range strings.Split(v.CountryList, ",") {
+		if c != "" {
+			v.countries[c] = true
+		}
 	}
 	v.ipList = nil
 	var bad error
@@ -874,12 +907,85 @@ func inList(list []netip.Prefix, ip string) bool {
 // ParsePrefix reads an IP or a CIDR network as a prefix (an IP is a /32 or /128).
 func ParsePrefix(s string) (netip.Prefix, error) { return parsePrefix(strings.TrimSpace(s)) }
 
-// UABlocked reports whether the user agent contains a blocked substring.
+// NormCountries reads a list of ISO country codes ("de, at") as "AT,DE":
+// upper case, sorted, each once; false when an entry is not two letters.
+func NormCountries(s string) (string, bool) {
+	var out []string
+	for _, c := range strings.FieldsFunc(strings.ToUpper(s), func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {
+		if len(c) != 2 || c[0] < 'A' || c[0] > 'Z' || c[1] < 'A' || c[1] > 'Z' {
+			return "", false
+		}
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, ","), true
+}
+
+// CountryRule reports whether the panel's country rule is on.
+func (v *Values) CountryRule() bool {
+	return (v.CountryMode == "allow" || v.CountryMode == "block") && len(v.countries) > 0
+}
+
+// CountryRefused reports whether the panel's country rule refuses viewers
+// from country (an ISO code; "" = unknown, which passes).
+func (v *Values) CountryRefused(country string) bool {
+	return CountryRuleRefuses(v.CountryMode, v.countries, country)
+}
+
+// CountryRuleRefuses is the country rule itself: allow refuses every country
+// that is not listed, block the listed ones.
+func CountryRuleRefuses(mode string, list map[string]bool, country string) bool {
+	if country == "" || len(list) == 0 {
+		return false
+	}
+	switch mode {
+	case "allow":
+		return !list[strings.ToUpper(country)]
+	case "block":
+		return list[strings.ToUpper(country)]
+	}
+	return false
+}
+
+// CountryRule and CountryRefused of the current settings (auth.PanelRule).
+func (s *Service) CountryRule() bool                  { return s.Get().CountryRule() }
+func (s *Service) CountryRefused(country string) bool { return s.Get().CountryRefused(country) }
+
+// BlockReason names why ip is refused before any sign-in: "ip_blocked" (the
+// blocklist), "network_blocked" (its network) or "ip_banned" (a temporary
+// ban); "" when it is not. Never-block addresses are never refused.
+func (s *Service) BlockReason(ctx context.Context, ip string) string {
+	if s.Allowed(ip) {
+		return ""
+	}
+	v := s.Get()
+	switch {
+	case v.IPBlocked(ip):
+		return "ip_blocked"
+	case s.banned != nil && s.banned(ctx, ip):
+		return "ip_banned"
+	case len(v.asnBlock) > 0 && s.asnOf != nil && v.ASNBlocked(s.asnOf(ip)):
+		return "network_blocked"
+	}
+	return ""
+}
+
+// UABlocked reports whether the user agent is refused: it contains a blocked
+// part, is a blocked user agent as a whole (both without regard to case), or
+// is empty while clients without one are refused.
 func (v *Values) UABlocked(ua string) bool {
-	if len(v.uaList) == 0 {
+	if v.UARefuseEmpty && strings.TrimSpace(ua) == "" {
+		return true
+	}
+	if len(v.uaList) == 0 && len(v.uaExact) == 0 {
 		return false
 	}
 	ua = strings.ToLower(ua)
+	if v.uaExact[strings.TrimSpace(ua)] {
+		return true
+	}
 	for _, b := range v.uaList {
 		if b == "<empty>" {
 			if strings.TrimSpace(ua) == "" {
@@ -923,6 +1029,8 @@ func (v Values) RetainDays(key string) int {
 		return v.RetainWatchHistoryDays
 	case "stats", "stats_channels", "stats_vod":
 		return v.RetainStatsDays
+	case "refusals":
+		return v.RetainRefusalsDays
 	}
 	return 0
 }

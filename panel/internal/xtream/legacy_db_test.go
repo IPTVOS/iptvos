@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -485,6 +486,38 @@ func TestLegacyOffCountsNoFailedLoginDB(t *testing.T) {
 	}
 	if w := p.do("GET", "/get.php?username="+u.Username+"&password=pw", nil); w.Code != http.StatusOK {
 		t.Errorf("the line's playlist afterwards: %d %s", w.Code, w.Body)
+	}
+}
+
+// An address that is off leaves no refusal behind either, whatever the login
+// and wherever it comes from; one that is on counts like any other entrance.
+func TestLegacyRefusalsDB(t *testing.T) {
+	p := newLegacyPanel(t)
+	log := &countedRefusals{}
+	p.h.auth.SetRefusalLog(log)
+	t.Cleanup(func() { p.h.auth.SetRefusalLog(nil) })
+	elsewhere := p.made(`allowed_ips = '{"198.51.100.7"}'`)
+	p.settings(map[string]any{"legacy_panel_api": false, "playlist_per_hour": float64(2)})
+	for _, login := range []string{"&password=pw", "&password=other"} {
+		p.do("GET", "/panel_api.php?username="+elsewhere.Username+login, nil)
+		p.settled(func() bool { return true })
+	}
+	if got := log.take(); len(got) != 0 {
+		t.Errorf("off: counted %v", got)
+	}
+	p.settings(map[string]any{"legacy_panel_api": true})
+	path := "/panel_api.php?username=" + elsewhere.Username + "&password=pw"
+	p.do("GET", path, nil)
+	if got, want := log.take(), []string{fmt.Sprintf("ip %d 192.0.2.1", elsewhere.ID)}; !slices.Equal(got, want) {
+		t.Errorf("on, from elsewhere: counted %v, want %v", got, want)
+	}
+	u := p.line("line", "pw", p.live)
+	path = "/panel_api.php?username=" + u.Username + "&password=pw"
+	for i := 0; i < 3; i++ {
+		p.do("GET", path, nil)
+	}
+	if got, want := log.take(), []string{fmt.Sprintf("fetch_limit %d 192.0.2.1", u.ID)}; !slices.Equal(got, want) {
+		t.Errorf("three downloads, two allowed: counted %v, want %v", got, want)
 	}
 }
 

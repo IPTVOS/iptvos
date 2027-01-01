@@ -119,7 +119,7 @@ The menu is divided into sections. In the admin panel these are:
 
 | Section | What you find there |
 |---|---|
-| **Monitor** | Dashboard, Servers, Incidents (with the tab Restream suspects), Live Connections, Statistics |
+| **Monitor** | Dashboard, Servers, Incidents (with the tab Restream suspects), Live Connections, Refusals, Statistics |
 | **Customers & sales** | Customers, Lines, Packages, Orders, Shop, Resellers, Mass Edit |
 | **Streams** | Live Streams, Custom Channels, Providers, EPG, Categories, Bouquets, Order |
 | **Library** | VOD OS, Movies, Series, Requests, Libraries |
