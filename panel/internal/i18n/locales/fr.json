@@ -2123,7 +2123,7 @@
   "admin.restrict_any_country": "Tous les pays",
   "admin.restrict_uas": "Applications autorisées (user agent)",
   "admin.restrict_uas_hint": "Une par ligne ; partie du user agent, sans tenir compte de la casse (p. ex. TiviMate). Vérifié pour les requêtes de playlist et d’API.",
-  "admin.restrict_countries_own": "Les pays propres à une ligne l’emportent sur la règle de pays du panel (Sécurité › Pays).",
+  "admin.restrict_countries_own": "Les pays propres à une ligne l’emportent sur la règle de pays du panel (Paramètres › Pays).",
   "admin.pkg_rules_title": "Valeurs par défaut des lignes",
   "admin.pkg_rules_sub": "Ce qu’une ligne créée avec ce forfait reçoit au départ. Chaque ligne peut recevoir ses propres valeurs.",
   "admin.pkg_line_kinds": "Types de ligne",

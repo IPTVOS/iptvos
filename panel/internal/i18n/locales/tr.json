@@ -2123,7 +2123,7 @@
   "admin.restrict_any_country": "Tüm ülkeler",
   "admin.restrict_uas": "İzin verilen uygulamalar (user agent)",
   "admin.restrict_uas_hint": "Her satıra bir tane; user agent’ın bir parçası, büyük/küçük harf fark etmez (ör. TiviMate). Oynatma listesi ve API isteklerinde kontrol edilir.",
-  "admin.restrict_countries_own": "Hattın kendi ülkeleri, panelin ülke kuralından (Güvenlik › Ülkeler) önce gelir.",
+  "admin.restrict_countries_own": "Hattın kendi ülkeleri, panelin ülke kuralından (Ayarlar › Ülkeler) önce gelir.",
   "admin.pkg_rules_title": "Hat varsayılanları",
   "admin.pkg_rules_sub": "Bu paketle oluşturulan hattın başlangıç değerleri. Her hatta kendi değerleri verilebilir.",
   "admin.pkg_line_kinds": "Hat türleri",

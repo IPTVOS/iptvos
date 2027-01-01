@@ -2123,7 +2123,7 @@
   "admin.restrict_any_country": "Any country",
   "admin.restrict_uas": "Allowed apps (user agent)",
   "admin.restrict_uas_hint": "One per line; part of the user agent, case does not matter (e.g. TiviMate). Checked for playlist and API requests.",
-  "admin.restrict_countries_own": "A line's own countries win over the panel's country rule (Security › Countries).",
+  "admin.restrict_countries_own": "A line's own countries win over the panel's country rule (Settings › Countries).",
   "admin.pkg_rules_title": "Line defaults",
   "admin.pkg_rules_sub": "What a line made with this package starts with. Each line can be given its own values.",
   "admin.pkg_line_kinds": "Line types",

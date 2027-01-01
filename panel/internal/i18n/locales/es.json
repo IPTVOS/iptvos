@@ -2123,7 +2123,7 @@
   "admin.restrict_any_country": "Cualquier país",
   "admin.restrict_uas": "Aplicaciones permitidas (user agent)",
   "admin.restrict_uas_hint": "Una por línea; parte del user agent, sin distinguir mayúsculas (p. ej. TiviMate). Se comprueba en las solicitudes de lista de reproducción y API.",
-  "admin.restrict_countries_own": "Los países propios de una línea prevalecen sobre la regla de países del panel (Seguridad › Países).",
+  "admin.restrict_countries_own": "Los países propios de una línea prevalecen sobre la regla de países del panel (Ajustes › Países).",
   "admin.pkg_rules_title": "Valores por defecto de las líneas",
   "admin.pkg_rules_sub": "Con qué empieza una línea creada con este paquete. Cada línea puede recibir sus propios valores.",
   "admin.pkg_line_kinds": "Tipos de línea",

@@ -2123,7 +2123,7 @@
   "admin.restrict_any_country": "Alle Länder",
   "admin.restrict_uas": "Erlaubte Apps (User-Agent)",
   "admin.restrict_uas_hint": "Einer pro Zeile; Teil des User-Agents, Groß-/Kleinschreibung egal (z. B. TiviMate). Geprüft bei Playlist- und API-Anfragen.",
-  "admin.restrict_countries_own": "Die eigenen Länder einer Line gehen der Länderregel des Panels (Sicherheit › Länder) vor.",
+  "admin.restrict_countries_own": "Die eigenen Länder einer Line gehen der Länderregel des Panels (Einstellungen › Länder) vor.",
   "admin.pkg_rules_title": "Vorgaben für Lines",
   "admin.pkg_rules_sub": "Womit eine Line dieses Pakets beginnt. Jede Line kann eigene Werte bekommen.",
   "admin.pkg_line_kinds": "Line-Arten",
