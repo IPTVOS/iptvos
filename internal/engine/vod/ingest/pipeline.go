@@ -110,6 +110,7 @@ type Job struct {
 	// Pinned: Config.Pin opened the source when it was added; it is never
 	// read by its path, also when Pin no longer knows it (fails closed).
 	Pinned  bool      `json:"pinned,omitempty"`
+	Folder  int64     `json:"folder,omitempty"` // the panel's Watch Folder that found the source (0: none, or one of the config)
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 }
@@ -324,6 +325,15 @@ func (p *Pipeline) Add(path, kind string) (Job, bool, error) {
 // AddWithSubs is Add for a source that comes with its subtitles as WebVTT
 // files (Job.Subs; they must stay until the job is final).
 func (p *Pipeline) AddWithSubs(path, kind string, subs []Subtitle) (Job, bool, error) {
+	return p.add(path, kind, subs, 0)
+}
+
+// AddFound is Add for a file the panel's Watch Folder folder found.
+func (p *Pipeline) AddFound(path, kind string, folder int64) (Job, bool, error) {
+	return p.add(path, kind, nil, folder)
+}
+
+func (p *Pipeline) add(path, kind string, subs []Subtitle, folder int64) (Job, bool, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return Job{}, false, err
@@ -349,7 +359,7 @@ func (p *Pipeline) AddWithSubs(path, kind string, subs []Subtitle) (Job, bool, e
 	}
 	now := time.Now().UTC()
 	j := &Job{ID: newID(), Source: abs, Kind: kind, Size: st.Size(), ModTime: st.ModTime(), Stage: StageHash, Subs: subs, Pinned: pinned,
-		Created: now, Updated: now}
+		Folder: folder, Created: now, Updated: now}
 	if err := p.save(j); err != nil {
 		return Job{}, false, err
 	}
@@ -423,16 +433,34 @@ func fullHash(ctx context.Context, f *os.File) (string, error) {
 	return FullHashFile(ctx, f)
 }
 
-// Has reports whether a file with this path, size and time is known.
-func (p *Pipeline) Has(path string, size int64, mod time.Time) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for _, j := range p.jobs {
-		if j.Source == path && j.Size == size && j.ModTime.Equal(mod) {
-			return true
-		}
+// Index returns a lookup of the jobs as they are now, by source path, size
+// and time: the stage of the newest job of that file. A scan of a large
+// folder asks it for every file (one pass over the jobs, not one per file).
+func (p *Pipeline) Index() func(path string, size int64, mod time.Time) (Stage, bool) {
+	type known struct {
+		size    int64
+		mod     time.Time
+		stage   Stage
+		created time.Time
 	}
-	return false
+	p.mu.Lock()
+	by := make(map[string][]known, len(p.jobs))
+	for _, j := range p.jobs {
+		by[j.Source] = append(by[j.Source], known{j.Size, j.ModTime, j.Stage, j.Created})
+	}
+	p.mu.Unlock()
+	return func(path string, size int64, mod time.Time) (Stage, bool) {
+		var best *known
+		for i, k := range by[path] {
+			if k.size == size && k.mod.Equal(mod) && (best == nil || k.created.After(best.created)) {
+				best = &by[path][i]
+			}
+		}
+		if best == nil {
+			return "", false
+		}
+		return best.stage, true
+	}
 }
 
 // Retry queues a failed job again at its first stage.
