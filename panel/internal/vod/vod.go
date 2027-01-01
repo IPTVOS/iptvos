@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -241,6 +242,15 @@ func (s *Service) fill(ctx context.Context, c *tmdb.Client, it store.PendingItem
 		if err != nil {
 			return err
 		}
+		// With a year TMDB leaves out the films of the year before and after:
+		// look among all before a hit counts for its year alone.
+		if it.Year > 0 && !slices.ContainsFunc(res, func(r tmdb.SearchResult) bool {
+			return store.TitlesAlike(r.DisplayTitle(), it.Title) || store.TitlesAlike(r.OriginalTitle(), it.Title)
+		}) {
+			if all, err := c.Search(ctx, it.Title, 0, tv, it.Language); err == nil {
+				res = append(res, all...)
+			}
+		}
 		id = pick(res, it.Title, it.Year)
 	}
 	if id == 0 {
@@ -310,28 +320,43 @@ func (s *Service) again(ctx context.Context, id int64, why error) error {
 	return why
 }
 
-// pick prefers an exact title + year match, then the same year, then the first hit.
+// pick is the hit a title belongs to, 0 when none does: TMDB also answers
+// with films that only share a word. A hit counts when its title or original
+// title is alike, or its year is the title's (one off: festival, cinema).
+// Title and year together come first, then the year alone (a
+// translated title), then the title alone (a remake).
 func pick(res []tmdb.SearchResult, title string, year int) int {
-	if len(res) == 0 {
-		return 0
-	}
-	norm := func(s string) string {
-		return strings.ToLower(strings.Join(strings.FieldsFunc(s, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r > 127)
-		}), ""))
-	}
-	t := norm(title)
+	key := store.TitleKey(title)
+	best, id := 0, 0
 	for _, r := range res {
-		if norm(r.DisplayTitle()) == t && (year == 0 || r.Year() == year) {
-			return r.ID
+		same, alike := false, false
+		for _, t := range []string{r.DisplayTitle(), r.OriginalTitle()} {
+			same = same || key != "" && store.TitleKey(t) == key
+			alike = alike || store.TitlesAlike(t, title)
+		}
+		y := r.Year()
+		near := year > 0 && y > 0 && y-year <= 1 && year-y <= 1
+		rank := 0
+		switch {
+		case near && same:
+			rank = 8
+		case near && alike:
+			rank = 6
+		case near:
+			rank = 4
+		case same:
+			rank = 3
+		case alike:
+			rank = 2
+		default:
+			continue
+		}
+		if near && y == year {
+			rank++
+		}
+		if rank > best { // among equals TMDB's order
+			best, id = rank, r.ID
 		}
 	}
-	if year > 0 {
-		for _, r := range res {
-			if r.Year() == year {
-				return r.ID
-			}
-		}
-	}
-	return res[0].ID
+	return id
 }

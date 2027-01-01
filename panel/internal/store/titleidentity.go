@@ -134,6 +134,58 @@ func (a entryIdentity) like(b entryIdentity) likeness {
 	return unsureTitle
 }
 
+// TitlesAlike: two titles of films or series may name the same one: the same
+// words, one with a subtitle the other leaves out (another part's number makes
+// another film), or a few letters apart.
+func TitlesAlike(a, b string) bool {
+	x, y := matchTitle(a), matchTitle(b)
+	if x == "" || y == "" {
+		return false
+	}
+	if (entryIdentity{title: x}).like(entryIdentity{title: y}) != otherTitle {
+		return true
+	}
+	numbers := func(s string) string {
+		var out []string
+		for _, w := range strings.Fields(s) {
+			if strings.ContainsFunc(w, unicode.IsNumber) || roman.MatchString(w) {
+				out = append(out, w)
+			}
+		}
+		return strings.Join(out, " ")
+	}
+	return numbers(x) == numbers(y) && pairsShared(x, y) >= 0.8
+}
+
+// pairsShared is the part of the pairs of neighbouring letters two strings
+// have in common (0 to 1).
+func pairsShared(a, b string) float64 {
+	pairs := func(s string) []string {
+		r := []rune(strings.ReplaceAll(s, " ", ""))
+		out := make([]string, 0, len(r))
+		for i := 0; i+1 < len(r); i++ {
+			out = append(out, string(r[i:i+2]))
+		}
+		return out
+	}
+	x, y := pairs(a), pairs(b)
+	if len(x)+len(y) == 0 {
+		return 0
+	}
+	left := map[string]int{}
+	for _, p := range x {
+		left[p]++
+	}
+	same := 0
+	for _, p := range y {
+		if left[p] > 0 {
+			left[p]--
+			same++
+		}
+	}
+	return 2 * float64(same) / float64(len(x)+len(y))
+}
+
 // TitleKey is a playlist name in every script without case, accents and
 // punctuation; tags and year stay, they may tell two films apart.
 func TitleKey(name string) string { return matchTitle(name) }
