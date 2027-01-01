@@ -140,33 +140,37 @@ type LineIPKey struct {
 	IP     string
 }
 
-// LineIPsWithoutNetwork lists rows whose network was never looked up, in key
-// order after a key (the zero key: from the start).
-func (s *Store) LineIPsWithoutNetwork(ctx context.Context, after LineIPKey, limit int) ([]LineIPKey, error) {
-	rows, err := s.pool.Query(ctx, `SELECT user_id, ip FROM line_ips WHERE (user_id, ip) > ($1, $2) AND asn IS NULL
-		ORDER BY user_id, ip LIMIT $3`, after.UserID, after.IP, limit)
+// LineIPsWithoutNetwork lists rows seen since a time whose network was never
+// looked up, the longest unseen first, and the time the last of them was
+// seen: the next call starts there. Older rows are never shown with a
+// network (Security › Networks covers 30 days) and stay as they are.
+func (s *Store) LineIPsWithoutNetwork(ctx context.Context, since time.Time, limit int) ([]LineIPKey, time.Time, error) {
+	rows, err := s.pool.Query(ctx, `SELECT user_id, ip, last_seen FROM line_ips WHERE last_seen >= $1 AND asn IS NULL
+		ORDER BY last_seen LIMIT $2`, since, limit)
 	if err != nil {
-		return nil, err
+		return nil, since, err
 	}
 	defer rows.Close()
 	var out []LineIPKey
+	next := since
 	for rows.Next() {
 		var k LineIPKey
-		if err := rows.Scan(&k.UserID, &k.IP); err != nil {
-			return nil, err
+		if err := rows.Scan(&k.UserID, &k.IP, &next); err != nil {
+			return nil, since, err
 		}
 		out = append(out, k)
 	}
-	return out, rows.Err()
+	return out, next, rows.Err()
 }
 
-// SetLineIPNetworks stores the networks of rows (asns[i] of keys[i]; 0 = unknown).
-func (s *Store) SetLineIPNetworks(ctx context.Context, keys []LineIPKey, asns []int64) error {
+// SetLineIPNetworks stores the networks of rows that have none yet (asns[i]
+// of keys[i]; 0 = unknown) and tells how many it filled.
+func (s *Store) SetLineIPNetworks(ctx context.Context, keys []LineIPKey, asns []int64) (int64, error) {
 	ids, ips := make([]int64, len(keys)), make([]string, len(keys))
 	for i, k := range keys {
 		ids[i], ips[i] = k.UserID, k.IP
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE line_ips l SET asn = v.asn FROM unnest($1::bigint[], $2::text[], $3::bigint[]) AS v(user_id, ip, asn)
+	tag, err := s.pool.Exec(ctx, `UPDATE line_ips l SET asn = v.asn FROM unnest($1::bigint[], $2::text[], $3::bigint[]) AS v(user_id, ip, asn)
 		WHERE l.user_id = v.user_id AND l.ip = v.ip AND l.asn IS NULL`, ids, ips, asns)
-	return mapErr(err)
+	return tag.RowsAffected(), mapErr(err)
 }

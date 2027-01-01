@@ -60,8 +60,8 @@ func TestRefusals(t *testing.T) {
 	add(Refusal{Hour: hour, Reason: "wrong_password", Line: u.ID, IP: net + "1", Hits: 2, Last: now}, // the same hour: added up, the network stays
 		Refusal{Hour: hour.Add(-2 * time.Hour), Reason: "wrong_password", Line: u.ID, IP: net + "1", ASN: 64500, Country: "DE", Hits: 5, Last: now.Add(-2 * time.Hour)},
 		Refusal{Hour: hour.Add(-50 * time.Hour), Reason: "expired", Line: u.ID, IP: net + "3", ASN: 64500, Hits: 7, Last: now.Add(-50 * time.Hour)})
-	if n, err := s.RefusalHourRows(ctx, hour); err != nil || n < 2 {
-		t.Errorf("rows of the hour: %d %v", n, err)
+	if keys, err := s.RefusalHourKeys(ctx, hour); err != nil || len(keys) < 2 {
+		t.Errorf("rows of the hour: %d %v", len(keys), err)
 	}
 
 	day := RefusalFilter{Since: now.Add(-24 * time.Hour), Text: net}
@@ -197,28 +197,42 @@ func TestLineNetworksAndCountryRule(t *testing.T) {
 	would("never block a range", CountryRule{Block: true, Countries: []string{"XA"}, AllowIPs: []string{"198.18.78.0/30"}}, 1)
 
 	// the row without a network is found and filled, once
+	// … but only when it was seen in the time asked for: an old row stays untouched
+	if _, err := s.pool.Exec(ctx, `INSERT INTO line_ips (user_id, ip, first_seen, last_seen) VALUES ($1, '198.18.78.6', now() - interval '90 days', now() - interval '60 days')`, b.ID); err != nil {
+		t.Fatal(err)
+	}
 	var found []LineIPKey
-	after := LineIPKey{}
-	for {
-		keys, err := s.LineIPsWithoutNetwork(ctx, after, 500)
+	since = time.Now().AddDate(0, 0, -30)
+	for range 100000 {
+		keys, next, err := s.LineIPsWithoutNetwork(ctx, since, 500)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(keys) == 0 {
 			break
 		}
-		for _, k := range keys {
+		asns := make([]int64, len(keys))
+		for i, k := range keys {
 			if k.UserID == b.ID {
 				found = append(found, k)
+				asns[i] = n2
 			}
 		}
-		after = keys[len(keys)-1]
+		// rows of other tests get 0 (unknown), as a lookup without a result would
+		if n, err := s.SetLineIPNetworks(ctx, keys, asns); err != nil || n == 0 {
+			t.Fatalf("fill: %d %v", n, err)
+		}
+		since = next
 	}
 	if len(found) != 1 || found[0].IP != "198.18.78.5" {
 		t.Fatalf("rows without a network: %+v", found)
 	}
-	if err := s.SetLineIPNetworks(ctx, found, []int64{n2}); err != nil {
-		t.Fatal(err)
+	if n, err := s.SetLineIPNetworks(ctx, found, []int64{1}); err != nil || n != 0 { // filled rows are not written again
+		t.Errorf("a second fill: %d %v", n, err)
+	}
+	var old *int64
+	if err := s.pool.QueryRow(ctx, `SELECT asn FROM line_ips WHERE user_id = $1 AND ip = '198.18.78.6'`, b.ID).Scan(&old); err != nil || old != nil {
+		t.Errorf("the old row was written: %v %v", old, err)
 	}
 	if err := s.TouchLineIP(ctx, b.ID, "198.18.78.5", "", "", nil); err != nil { // seen again without a lookup: the network stays
 		t.Fatal(err)

@@ -34,12 +34,13 @@ const (
 	refusalMaxHours = 30 * 24
 )
 
-// orgOf is the name of the network of an address ("" = unknown).
+// orgOf is the name of the network of an address, or of the IPv6 /64 a
+// refusal is counted under ("" = unknown).
 func (h *Handler) orgOf(ip string) string {
 	if h.geo == nil || ip == "" {
 		return ""
 	}
-	_, org := h.geo.ASN(ip)
+	_, org := h.geo.ASN(refusals.Host(ip))
 	return org
 }
 
@@ -78,7 +79,12 @@ func (h *Handler) listRefusals(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "q: at most 100 characters")
 		return
 	}
-	f := store.RefusalFilter{Since: time.Now().Add(-time.Duration(hours) * time.Hour), Reason: q.Get("reason"), Text: text}
+	// The counts are per clock hour: the answer covers the running hour and
+	// the hours-1 before it, and says since when.
+	since := time.Now().UTC().Truncate(time.Hour).Add(-time.Duration(hours-1) * time.Hour)
+	// Who may not read the lines gets no user names, and cannot search by them.
+	names := principal(r).Sees("lines")
+	f := store.RefusalFilter{Since: since, Reason: q.Get("reason"), Text: text, NoNames: !names}
 	ctx := r.Context()
 	reasons, err := h.st.RefusalReasons(ctx, f)
 	if err != nil {
@@ -102,10 +108,13 @@ func (h *Handler) listRefusals(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := make([]refusalView, 0, len(list))
 	for _, x := range list {
+		if !names {
+			x.Username = ""
+		}
 		rows = append(rows, refusalView{Refusal: x, Org: h.orgOf(x.IP)})
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
-		"hours": hours, "reasons": reasons, "rows": rows, "more": len(list) == refusalRows,
+		"hours": hours, "since": since, "names": names, "reasons": reasons, "rows": rows, "more": len(list) == refusalRows,
 		"top_ips": h.topViews(ips, false), "top_networks": h.topViews(nets, true),
 		"max_per_hour": refusals.MaxPerHour, "keep_days": h.set.Get().RetainRefusalsDays, "your_ip": httpx.ClientIP(r),
 	})

@@ -83,6 +83,8 @@ func TestRefusalPages(t *testing.T) {
 			Hits int64
 		} `json:"top_networks"`
 		MaxPerHour int `json:"max_per_hour"`
+		Names      bool
+		Since      time.Time
 	}
 	if code := get(h.listRefusals, "/api/admin/security/refusals?q="+net, &page); code != http.StatusOK {
 		t.Fatalf("refusals: %d", code)
@@ -98,6 +100,33 @@ func TestRefusalPages(t *testing.T) {
 	}
 	if code := get(h.listRefusals, "/api/admin/security/refusals?reason=country&hours=1&q="+net, &page); code != http.StatusOK || len(page.Rows) != 1 || page.Reasons["unknown_line"] != 9 {
 		t.Errorf("a reason: %d %+v", code, page)
+	}
+
+	// Staff with Settings but without Lines: no user names, and a name finds nothing.
+	staff := func(target string, out any) int {
+		t.Helper()
+		w := httptest.NewRecorder()
+		p := &adminauth.Principal{Role: "staff", Admin: &store.Admin{Permissions: map[string]string{"settings": "read"}}}
+		h.listRefusals(w, httptest.NewRequest("GET", target, nil).WithContext(adminauth.WithPrincipal(ctx, p)))
+		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+			t.Fatalf("%s: %v", target, err)
+		}
+		return w.Code
+	}
+	if code := staff("/api/admin/security/refusals?q="+net, &page); code != http.StatusOK || len(page.Rows) != 2 || page.Names {
+		t.Fatalf("staff without lines: %d %+v", code, page)
+	}
+	for _, r := range page.Rows {
+		if r.Username != "" {
+			t.Errorf("a user name for staff without lines: %+v", r)
+		}
+	}
+	page.Rows, page.Reasons = nil, nil
+	if code := staff("/api/admin/security/refusals?q=refusal-page-line", &page); code != http.StatusOK || len(page.Rows) != 0 || len(page.Reasons) != 0 {
+		t.Errorf("staff without lines found a line by its name: %d %+v", code, page)
+	}
+	if code := get(h.listRefusals, "/api/admin/security/refusals?q=refusal-page-line", &page); code != http.StatusOK || len(page.Rows) != 1 || !page.Names {
+		t.Errorf("a name search with the right: %d %+v", code, page)
 	}
 
 	var nets struct {

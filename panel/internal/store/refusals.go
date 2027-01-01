@@ -45,11 +45,13 @@ func (s *Store) AddRefusals(ctx context.Context, rows []Refusal) error {
 
 // RefusalFilter narrows the refusals: since a time, one reason ("" = all),
 // and a text – "AS<number>" is a network, anything else the start of an
-// address or a part of a line's user name.
+// address or a part of a line's user name. NoNames: for somebody who may not
+// read the lines, a text never searches user names.
 type RefusalFilter struct {
-	Since  time.Time
-	Reason string
-	Text   string
+	Since   time.Time
+	Reason  string
+	Text    string
+	NoNames bool
 }
 
 // where builds the condition; reason false leaves the reason out (the tiles
@@ -68,6 +70,10 @@ func (f RefusalFilter) where(reason bool) (string, []any) {
 		} else {
 			args = append(args, likeEscape(t))
 			p := "$" + strconv.Itoa(len(args))
+			if f.NoNames {
+				w += " AND r.ip LIKE " + p + " || '%'"
+				return w, args
+			}
 			w += " AND (r.ip LIKE " + p + " || '%' OR r.user_id IN (SELECT id FROM users WHERE username ILIKE '%' || " + p + " || '%'))"
 		}
 	}
@@ -164,11 +170,23 @@ func (s *Store) refusalTop(ctx context.Context, q string, args []any) ([]Refusal
 	return out, rows.Err()
 }
 
-// RefusalHourRows counts the distinct rows of an hour (the cap after a restart).
-func (s *Store) RefusalHourRows(ctx context.Context, hour time.Time) (int, error) {
-	var n int
-	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM refusals WHERE hour = $1`, hour).Scan(&n)
-	return n, err
+// RefusalHourKeys lists the rows of an hour by reason, line and address (the
+// cap after a restart; an hour has a bounded number of rows).
+func (s *Store) RefusalHourKeys(ctx context.Context, hour time.Time) ([]Refusal, error) {
+	rows, err := s.pool.Query(ctx, `SELECT reason, user_id, ip FROM refusals WHERE hour = $1`, hour)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Refusal
+	for rows.Next() {
+		r := Refusal{Hour: hour}
+		if err := rows.Scan(&r.Reason, &r.Line, &r.IP); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // RefusalsByNetwork: the refused requests of every network since a time.

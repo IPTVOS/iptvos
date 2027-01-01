@@ -289,7 +289,8 @@ func run() error {
 	authSvc.SetPanelRule(set) // Security › Countries: the rule for every line without countries of its own
 	// What was refused, over all lines (Monitor › Refusals): counts per hour, written in batches.
 	refused := refusals.New(st, geo, log)
-	workers.Go("refusals", refused.Run)
+	workers.Go("refusals", refused.Run) // a panel that moved away counts nothing: without Run the log drops
+	moveSvc.OnMoved(refused.Stop)
 	authSvc.SetRefusalLog(refused)
 	// Providers of client IPs: ISP lock and VPN / proxy / data centre block.
 	nets := netguard.New(geo, set, st, c, box)
@@ -678,7 +679,8 @@ func run() error {
 	for _, srv := range servers {
 		_ = srv.Shutdown(shutdownCtx)
 	}
-	workers.Wait(shutdownCtx) // the database stays open until they are done
+	workers.Wait(shutdownCtx)  // the database stays open until they are done
+	refused.Close(shutdownCtx) // what the web server refused while it stopped
 	return nil
 }
 

@@ -119,9 +119,18 @@ func (s *Service) check(ctx context.Context, u *store.User) {
 	alert.Send(s.notify, alert.Event{Type: alert.TypeSecurity, Level: level, Key: key, Args: args, Link: "/lines/" + strconv.FormatInt(u.ID, 10) + "/edit"})
 }
 
+// networkDays: Security › Networks shows this many days, so only addresses
+// seen in them get their network filled in. Older rows stay untouched.
+const (
+	networkDays  = 30
+	networkBatch = 500
+	networkPause = 250 * time.Millisecond
+)
+
 // RunNetworks fills in the network of the addresses stored before it was
 // kept with them (or while the network database was missing): once per
-// start, in small batches, as soon as the database is there.
+// start, those of the last 30 days only, in small batches with pauses, as
+// soon as the database is there.
 func (s *Service) RunNetworks(ctx context.Context) {
 	n, ok := s.geo.(Networks)
 	if !ok {
@@ -140,9 +149,9 @@ func (s *Service) RunNetworks(ctx context.Context) {
 			return
 		}
 	}
-	var after store.LineIPKey
+	since := time.Now().AddDate(0, 0, -networkDays)
 	for {
-		keys, err := s.st.LineIPsWithoutNetwork(ctx, after, 2000)
+		keys, next, err := s.st.LineIPsWithoutNetwork(ctx, since, networkBatch)
 		if err != nil || len(keys) == 0 {
 			return
 		}
@@ -151,11 +160,12 @@ func (s *Service) RunNetworks(ctx context.Context) {
 			a, _ := n.ASN(k.IP)
 			asns[i] = int64(a)
 		}
-		if err := s.st.SetLineIPNetworks(ctx, keys, asns); err != nil {
+		filled, err := s.st.SetLineIPNetworks(ctx, keys, asns)
+		if err != nil || (filled == 0 && !next.After(since)) { // nothing moves: give up rather than turn in place
 			return
 		}
-		after = keys[len(keys)-1]
-		if !wait(100 * time.Millisecond) { // leave room for the viewers' own writes
+		since = next
+		if !wait(networkPause) { // leave room for the viewers' own writes
 			return
 		}
 	}
