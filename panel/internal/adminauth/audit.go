@@ -25,6 +25,9 @@ var auditSkip = map[string]bool{
 	"streams.preview": true, "lists.preview": true, "providers.check": true, "import.preview": true, "lines.quote": true, "playout.check": true,
 	"titles.bulk_preview": true,
 	"auth.touch":          true, // activity ping of the panel
+	// the Cloudflare check changes nothing; a change it offers is recorded by
+	// its handler, with the zone and the old and new value
+	"origin.cloudflare": true, "origin.cloudflare_fix": true,
 }
 
 var secretKey = regexp.MustCompile(`(?i)pass|secret|token|(^|_|api)key$|private|totp|otp|code|recovery|(^|_)pin$|cookie|authorization|^(find|replace)$`)
