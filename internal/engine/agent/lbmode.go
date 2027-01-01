@@ -99,10 +99,11 @@ type LB struct {
 	stopped  bool            // the policy said stop and everything was stopped
 	shutdown bool
 
-	fp   atomic.Pointer[fpState] // Main's fingerprint state (fingerprint.go)
-	sent sync.Map                // session → *atomic.Int64: bytes sent to its viewer (protocol 7)
-	ua   sync.Map                // session → string: the viewer's user agent (protocol 7)
-	gone map[string]bool         // sessions missing from the last report's snapshot (their entries go at the next)
+	fp    atomic.Pointer[fpState] // Main's fingerprint state (fingerprint.go)
+	sent  sync.Map                // session → *atomic.Int64: bytes sent to its viewer (protocol 7)
+	ua    sync.Map                // session → string: the viewer's user agent (protocol 7)
+	skips sync.Map                // session → int: how often its MPEG-TS connection was too slow and lost a piece
+	gone  map[string]bool         // sessions missing from the last report's snapshot (their entries go at the next)
 
 	load       hostMeter   // the server's load in the report (protocol 17, hostload.go)
 	restarting atomic.Bool // an agent_restart from Main runs (protocol 17)
@@ -405,6 +406,15 @@ func (l *LB) addSent(sid string, n int64) {
 	c.(*atomic.Int64).Add(n)
 }
 
+// noteSkips keeps how often an MPEG-TS viewer was too far behind and lost a
+// piece on its connection (the report's Skips).
+func (l *LB) noteSkips(sid string, n int) {
+	if l == nil || sid == "" || n <= 0 {
+		return
+	}
+	l.skips.Store(sid, n)
+}
+
 // noteAgent keeps the user agent of a session's newest request.
 func (l *LB) noteAgent(sid string, r *http.Request) {
 	if ua := r.UserAgent(); sid != "" && ua != "" {
@@ -586,6 +596,9 @@ func (l *LB) report() uplink.Report {
 		if n, ok := l.sent.Load(s.ID); ok {
 			rs.Bytes = n.(*atomic.Int64).Load()
 		}
+		if n, ok := l.skips.Load(s.ID); ok {
+			rs.Skips = n.(int)
+		}
 		if ua, ok := l.ua.Load(s.ID); ok {
 			rs.UserAgent = ua.(string)
 		}
@@ -600,7 +613,7 @@ func (l *LB) report() uplink.Report {
 	// entries of sessions that ended go once two reports missed them (one
 	// admitted after the snapshot has its entries already)
 	gone := map[string]bool{}
-	for _, m := range []*sync.Map{&l.sent, &l.ua} {
+	for _, m := range []*sync.Map{&l.sent, &l.ua, &l.skips} {
 		m.Range(func(k, _ any) bool {
 			sid := k.(string)
 			if !live[sid] {

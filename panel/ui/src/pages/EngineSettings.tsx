@@ -36,6 +36,7 @@ export interface EngineSettingsValues {
   distribution: 'weighted' | 'strict_rr'; link_url: string;
   bridge_minutes: number; // K-251: running viewers play on this long once a load balancer loses the panel (0–10)
   early_backup: boolean; // a main source that sends nothing at a start: the backup is opened beside it
+  leave_poor: boolean; // a source with a still picture or without its sound is left for a better one
 }
 export interface EngineOverview { settings: EngineSettingsValues; servers: EngineServer[]; certificate?: EngineCertificate; protocol: number }
 
@@ -58,18 +59,20 @@ export function DistributionCard({ s }: { s: EngineSettingsValues }) {
   const [dist, setDist] = useState(s.distribution);
   const [bridge, setBridge] = useState(s.bridge_minutes);
   const [early, setEarly] = useState(s.early_backup);
+  const [poor, setPoor] = useState(s.leave_poor);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { setPoor(s.leave_poor); }, [s.leave_poor]);
   useEffect(() => { setEarly(s.early_backup); }, [s.early_backup]);
   useEffect(() => { setDist(s.distribution); }, [s.distribution]);
   useEffect(() => { setBridge(s.bridge_minutes); }, [s.bridge_minutes]);
-  const changed = dist !== s.distribution || bridge !== s.bridge_minutes || early !== s.early_backup;
+  const changed = dist !== s.distribution || bridge !== s.bridge_minutes || early !== s.early_backup || poor !== s.leave_poor;
   const confirmAction = useConfirmAction();
   const save = () => confirmAction({
     title: t('admin.es_settings_save'), description: t('admin.es_settings_save_desc'),
     action: async () => {
       setBusy(true);
       try {
-        await api('PUT', '/api/admin/engine/settings', { distribution: dist, bridge_minutes: bridge, early_backup: early });
+        await api('PUT', '/api/admin/engine/settings', { distribution: dist, bridge_minutes: bridge, early_backup: early, leave_poor: poor });
         await qc.invalidateQueries({ queryKey: ENGINE_KEY });
       }
       finally { setBusy(false); }
@@ -91,6 +94,7 @@ export function DistributionCard({ s }: { s: EngineSettingsValues }) {
           </Select>}
         </Field>
         <Switch checked={early} onChange={setEarly} disabled={!canWrite} label={t('admin.es_early')} description={t('admin.es_early_hint')} />
+        <Switch checked={poor} onChange={setPoor} disabled={!canWrite} label={t('admin.es_poor')} description={t('admin.es_poor_hint')} />
       </CardBody>
       {canWrite && <CardActions><Button variant="primary" disabled={!changed} loading={busy} onClick={save}>{t('admin.save')}</Button></CardActions>}
     </Card>

@@ -298,6 +298,16 @@ Verbindung beim Anbieter). Läuft der Kanal über ein Backup, prüft der Server 
 Hauptquelle und wechselt zurück, sobald sie ein Bild liefert, ohne dass das
 laufende Bild abreißt. Die Zuschauer bleiben bei jedem Wechsel verbunden.
 
+Eine Quelle kann auch weiter senden, während ihr Bild steht oder ihr Ton fehlt.
+Nach etwa einer halben Minute öffnet der Server die nächste Quelle daneben und
+wechselt nur dann, wenn sich deren Bild bewegt und sie Ton hat. Zeigt der Sender
+selbst ein Standbild, bleibt alles, wie es ist, und der Server prüft nach
+10 Minuten erneut. Die Hauptquelle kommt erst zurück, wenn sie wieder in Ordnung
+ist. Abschalten kannst du das unter **Einstellungen › Streaming › Quelle
+wechseln, wenn das Bild steht**. Nötig ist eine freie Verbindung beim Anbieter.
+Kanäle, die nie Ton hatten, gelten nicht als gestört; **Direct Source** hat keine
+Backups.
+
 Ein Kanal, den niemand schaut, stoppt. Hat seine Hauptquelle kurz zuvor nichts
 geliefert, beginnt sein nächster Start sofort mit dem Backup, bis 5 Minuten nach
 dem Ausfall. **Starten** und **Neu starten** versuchen immer zuerst die Hauptquelle.

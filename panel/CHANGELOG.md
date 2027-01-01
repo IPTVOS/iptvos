@@ -16,6 +16,8 @@ Channels with a slow or uneven source start and stay on, long lists open at once
 ### Added
 - **Renewal reminders for test lines** can be set: from which length on a test gets the e-mail (24 hours unless you change it), all or none. A test is reminded once half of its time is over, not right after it began.
 - **Open the backup early** (**Settings › Streaming**, on): when a channel starts and its main source sends nothing for 1.2 seconds, the first backup is opened beside it, and whichever has a picture first plays. Only when the provider has a free connection for it; providers with a limit you do not have enforced are left out. **Update your stream servers** for this.
+- **Change source when the picture freezes** (**Settings › Streaming**, on): when the picture of a running channel stands still or its sound is gone for about half a minute, the next source is opened beside it. It takes over only when its own picture moves and it has sound, so a still picture that the broadcaster shows changes nothing. Only when the provider has a free connection for it. **Update your stream servers** for this.
+- **Connections** shows how often a viewer's own connection was too slow and the picture jumped ahead, so you can tell a viewer's slow connection from a faulty channel. **Update your stream servers** for this.
 - **Web player:** a title can be requested in all five languages; the player's own is chosen first when the panel has a library in it.
 - **Custom channels:** **Add titles** has **Show more**, so every title of a library can be reached.
 - **Unsaved text:** the panel asks before you leave an unsent ticket answer or escalation, a changed storefront post, **Permissions & Prices** or the e-mail template editor. Customers are asked in their area too.
@@ -44,6 +46,7 @@ Channels with a slow or uneven source start and stay on, long lists open at once
 - **Dashboard, tools, live connections** and the API's statistics no longer load every line to count them.
 - **Imports** wait while catch-up recordings on the same disk are deleted for space; new files go to another server that has room. **Update your stream servers** for this.
 - **Staff with the right for movies and series** can check and delete a title's file and use its new file. Importing and replacing files still takes the right for the servers.
+- **Short pauses of a viewer's connection:** a player that receives nothing for a few seconds goes on where it was, up to 12 seconds back, instead of jumping ahead. Channels start as fast as before. **Update your stream servers** for this.
 
 ### Fixed
 - **Channels that broke off every few seconds** although the source was fine: sources that send several seconds at once and then pause are played through. Before, each pause counted as a failure and the source was opened again and again. **Update your stream servers** for this and the next three points.

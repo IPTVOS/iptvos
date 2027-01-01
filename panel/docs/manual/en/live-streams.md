@@ -292,6 +292,15 @@ the channel runs on a backup, the server checks the main source every 5 minutes
 and switches back as soon as it delivers a picture, without breaking the
 running picture. Viewers stay connected through every switch.
 
+A source can also go on sending while its picture stands still or its sound is
+gone. After about half a minute the server opens the next source beside it and
+changes to it only when that one's picture moves and it has sound. If the
+broadcast itself shows a still picture, nothing changes, and the server looks
+again after 10 minutes. The main source comes back only when it is well again.
+You switch this off under **Settings › Streaming › Change source when the
+picture freezes**. It needs a free connection at the provider. Channels that
+never had sound do not count as faulty; **Direct Source** has no backups.
+
 A channel that nobody watches stops. When its main source delivered nothing just
 before, its next start begins with the backup at once, for 5 minutes after the
 failure. **Start** and **Restart** try the main source first in any case.

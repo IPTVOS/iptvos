@@ -145,6 +145,7 @@ export interface Connection {
   user_agent: string;
   created: string;
   bytes: number;
+  skips?: number; // pieces the viewer's connection was too slow for (MPEG-TS)
   country?: string;
   fingerprint?: boolean; // watching the marked copy
   isp?: string; // network of the IP

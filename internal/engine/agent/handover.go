@@ -341,6 +341,7 @@ func (a *Agent) serveHanded(conn net.Conn, m viewerMeta) {
 			}
 			return
 		}
+		a.lb.noteSkips(m.SID, rd.Skips)
 		if write((*bp)[:n]) != nil {
 			return
 		}

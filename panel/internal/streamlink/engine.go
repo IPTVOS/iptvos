@@ -53,6 +53,7 @@ import (
 const (
 	settingDist   = "engine_distribution"
 	settingBridge = "engine_bridge_minutes" // K-251: how long a server's viewers play on without the panel (0–10)
+	settingPoor   = "engine_leave_poor"     // "off": a source with a still picture or without its sound goes on playing
 	settingRace   = "engine_early_backup"   // "off": a channel's sources are always tried one after the other
 )
 
@@ -224,6 +225,7 @@ type Engine struct {
 	dist        string
 	bridge      int                  // minutes (settingBridge)
 	noRace      bool                 // settingRace is off
+	noPoor      bool                 // settingPoor is off
 	provOff     []ChannelRef         // live channels whose sources are all of disabled providers: they do not run (sources.go), but on agents before backupsProtocol
 	noServer    []int64              // live channels with no server in their list: they do not run (#188, plan.go)
 	snapshot    map[int64]lineInfo   // the lines of the last build
@@ -573,6 +575,10 @@ func (e *Engine) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	poorS, err := e.d.setting(ctx, settingPoor, "on")
+	if err != nil {
+		return err
+	}
 	if err := e.d.ensureFirstAddresses(ctx); err != nil {
 		return err
 	}
@@ -638,6 +644,9 @@ func (e *Engine) refresh(ctx context.Context) error {
 	e.dist = dist
 	if off := raceS == "off"; e.noRace != off {
 		e.noRace, e.dirty = off, true // the channel lists are made again
+	}
+	if off := poorS == "off"; e.noPoor != off {
+		e.noPoor, e.dirty = off, true
 	}
 	if e.bridge != bridge {
 		e.bridge = bridge
@@ -1035,7 +1044,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	}
 	e.mu.Lock()
 	e.lineOwner, e.parents = lineOwner, parents
-	prev, noRace := e.snapshot, e.noRace
+	prev, noRace, noPoor := e.snapshot, e.noRace, e.noPoor
 	e.snapshot, e.dirty, e.lastBuild = snap, false, now
 	e.mu.Unlock()
 	revoke := map[uint64]time.Time{}
@@ -1070,7 +1079,8 @@ func (e *Engine) Build(ctx context.Context) error {
 		var place []int
 		ch.Sources, place, off = channelSources(c, c.Playout.list(0), provs, pooled)
 		applyOptions(&ch, c.Opts)
-		ch.Race = !noRace && mayRace(ch, provs)
+		ch.Race = !noRace && mayBeside(ch, provs, 2)
+		ch.LeavePoor = !noPoor && mayBeside(ch, provs, len(ch.Sources))
 		first := ch.Sources
 		if !isPlayout(c.Source) {
 			old := firstChannelSources(c, pooled)
@@ -2170,6 +2180,9 @@ type Settings struct {
 	// EarlyBackup: a channel whose main source sends nothing at its start
 	// opens the first backup beside it, where a provider connection is free.
 	EarlyBackup bool `json:"early_backup"`
+	// LeavePoor: a channel whose picture stands still or whose sound is gone
+	// changes to the next source that is better, under the same condition.
+	LeavePoor bool `json:"leave_poor"`
 }
 
 // SettingsIn changes settings; nil fields stay as they are.
@@ -2177,13 +2190,14 @@ type SettingsIn struct {
 	Distribution  *string `json:"distribution"`
 	BridgeMinutes *int    `json:"bridge_minutes"`
 	EarlyBackup   *bool   `json:"early_backup"`
+	LeavePoor     *bool   `json:"leave_poor"`
 }
 
 // GetSettings returns the settings.
 func (e *Engine) GetSettings() Settings {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return Settings{Distribution: e.dist, LinkURL: e.mainURL, BridgeMinutes: e.bridge, EarlyBackup: !e.noRace}
+	return Settings{Distribution: e.dist, LinkURL: e.mainURL, BridgeMinutes: e.bridge, EarlyBackup: !e.noRace, LeavePoor: !e.noPoor}
 }
 
 // SetSettings changes the settings; a new bridge reaches every connected
@@ -2209,12 +2223,15 @@ func (e *Engine) SetSettings(ctx context.Context, in SettingsIn) error {
 			return err
 		}
 	}
-	if in.EarlyBackup != nil {
+	for key, on := range map[string]*bool{settingRace: in.EarlyBackup, settingPoor: in.LeavePoor} {
+		if on == nil {
+			continue
+		}
 		v := "off"
-		if *in.EarlyBackup {
+		if *on {
 			v = "on"
 		}
-		if err := e.d.setSetting(ctx, settingRace, v); err != nil {
+		if err := e.d.setSetting(ctx, key, v); err != nil {
 			return err
 		}
 	}
