@@ -617,6 +617,9 @@ func (h *Handler) playTracks(ctx context.Context, u *store.User, id int64) map[s
 	if err != nil {
 		return out
 	}
+	if !f.HLS { // no HLS of ours to carry them: the web player loads the added subtitles beside the film
+		out["ext"] = h.addedSubs(ctx, itemID, episodeID)
+	}
 	var mi mediainfo.Info
 	if len(f.Media) == 0 || json.Unmarshal(f.Media, &mi) != nil {
 		return out
@@ -669,4 +672,55 @@ func (h *Handler) movedStream(ctx context.Context, u *store.User, streamID int64
 		return 0, 0, false
 	}
 	return item, episode, true
+}
+
+// ExtSub is a subtitle added to a title, for a player that loads it beside
+// the film (action=get_subtitle&stream_id=&sub=).
+type ExtSub struct {
+	ID     int64  `json:"id"`
+	Lang   string `json:"lang"`
+	Forced bool   `json:"forced,omitempty"`
+}
+
+func (h *Handler) addedSubs(ctx context.Context, itemID, episodeID int64) []ExtSub {
+	out := []ExtSub{}
+	rows, err := h.st.Pool().Query(ctx, `SELECT id, lang, forced FROM title_subtitles
+		WHERE ($2 > 0 AND episode_id = $2) OR ($2 = 0 AND item_id = $1 AND episode_id IS NULL) ORDER BY lang`, itemID, episodeID)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s ExtSub
+		if rows.Scan(&s.ID, &s.Lang, &s.Forced) == nil {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// subtitle answers action=get_subtitle&stream_id=&sub=: an added subtitle of
+// a library movie or episode the line may watch, as WebVTT.
+func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request, u *store.User, id, sub int64) {
+	ctx := r.Context()
+	var itemID, episodeID int64
+	switch {
+	case id > episodeOffset:
+		episodeID = id - episodeOffset
+	case id > movieOffset:
+		itemID = h.mergedFilm(ctx, u, id-movieOffset)
+	}
+	var vtt []byte
+	if (itemID > 0 || episodeID > 0) && h.libraryAccess(ctx, u, itemID, episodeID) {
+		_ = h.st.Pool().QueryRow(ctx, `SELECT vtt FROM title_subtitles WHERE id = $3
+			AND (($2 > 0 AND episode_id = $2) OR ($2 = 0 AND item_id = $1 AND episode_id IS NULL))`, itemID, episodeID, sub).Scan(&vtt)
+	}
+	if len(vtt) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	_, _ = w.Write(vtt)
 }

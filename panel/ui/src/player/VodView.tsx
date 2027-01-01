@@ -250,7 +250,7 @@ function Detail({ xc, kind, card, titles, favs, onOpen, onBack, onFav, onReport,
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {src && (
         <div className="bg-black">
-          <Video ref={player} src={src} tracks={tracks.isError ? null : tracks.data} onTime={(p, d) => saveResume(src.key, p, d)} onEnded={onEnded} onPlaying={() => setEnded(false)} onNext={next && playNext}
+          <Video ref={player} src={src} tracks={tracks.isError ? null : tracks.data && { ...tracks.data, ext: tracks.data.ext?.map((x) => ({ ...x, url: xc.subtitleURL(trackId!, x.id) })) }} onTime={(p, d) => saveResume(src.key, p, d)} onEnded={onEnded} onPlaying={() => setEnded(false)} onNext={next && playNext}
             overlay={ended && next && <NextCard title={`${next.episode_num}. ${next.title}`} image={next.info?.movie_image} onPlay={playNext} onCancel={() => setEnded(false)} />} className="mx-auto max-h-[78vh]" />
           <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-2 px-3 py-2">
             <Button size="sm" variant="ghost" icon={<ArrowLeft />} onClick={() => setSrc(null)} className="text-white hover:bg-white/10">{t('ui.back')}</Button>

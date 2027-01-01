@@ -34,6 +34,7 @@ const savePrefs = (p: Prefs) => { try { localStorage.setItem(PREFS, JSON.stringi
 /** An audio or subtitle track the film's HLS offers (index: hls.js's). */
 interface Track { index: number; name: string; lang: string }
 const isHLS = (u: string) => /\.m3u8($|\?)/i.test(u);
+const sameOrigin = (u: string) => { try { return new URL(u, location.href).origin === location.origin; } catch { return false; } };
 
 /**
  * Plays live channels (HLS via hls.js, reconnecting on network errors) and
@@ -347,7 +348,12 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
             setState('error');
             setError(t('ui.err_format'));
           }}
-          onDoubleClick={() => toggleFullscreen(box.current, video.current)} />
+          onDoubleClick={() => toggleFullscreen(box.current, video.current)}>
+          {/* subtitles added to the title: a film without HLS of ours gets them beside the file (the browser's own menu) */}
+          {src && !src.live && !isHLS(src.url) && !tracks?.hls && (tracks?.ext ?? []).filter((x) => x.url && sameOrigin(x.url)).map((x) => (
+            <track key={x.id} kind="subtitles" src={x.url} srcLang={x.lang} label={languageName(x.lang) + (x.forced ? ` (${t('ui.sub_forced')})` : '')} />
+          ))}
+        </video>
 
         {!src && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-white/60">
