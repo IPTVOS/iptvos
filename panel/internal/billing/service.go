@@ -853,6 +853,42 @@ func (s *Service) publishLines(ctx context.Context, o *store.Order, u *store.Use
 	}
 }
 
+// 11Pay orders are checked every minute while they are new, every hour while
+// they stay open after that, and closed in the end: what they hold (a coupon,
+// reward balance) is free again. A payment that arrives later still counts:
+// 11Pay reports it.
+const (
+	freshOrders = 72 * time.Hour
+	openOrders  = 30 * 24 * time.Hour
+	giveUp      = openOrders + 7*24*time.Hour // also when 11Pay does not answer
+)
+
+func (s *Service) checkOld(ctx context.Context, check func(context.Context, *store.Order) error) {
+	now := time.Now()
+	list, err := s.st.OldPendingOrders(ctx, now.Add(-freshOrders))
+	if err != nil {
+		return
+	}
+	for i := range list {
+		o := &list[i]
+		err := check(ctx, o)
+		if ctx.Err() != nil {
+			return
+		}
+		gone := errors.Is(err, ErrNotConfigured) // its connection is not there any more
+		if err != nil && !gone {
+			s.log.Warn("log.billing_check_failed", "order", o.Ref, "error", err.Error())
+		}
+		age := now.Sub(o.CreatedAt)
+		if age < openOrders || err != nil && !gone && age < giveUp {
+			continue
+		}
+		if cur, err := s.st.OrderByID(ctx, o.ID); err == nil && cur.Status == "pending" {
+			_ = s.closeOrder(ctx, cur, "expired", "not paid within 30 days")
+		}
+	}
+}
+
 // Run checks pending orders every minute (payments arrive also when a
 // webhook was missed or there is none).
 func (s *Service) Run(ctx context.Context) {
@@ -870,6 +906,7 @@ func (s *Service) Run(ctx context.Context) {
 			if err := s.closeUnpaidManual(ctx); err != nil && ctx.Err() == nil {
 				s.log.Warn("log.request_failed", "method", "", "path", "unpaid manual orders", "error", err.Error())
 			}
+			s.checkOld(ctx, s.check)
 			s.sendReminders(ctx)
 			s.recoverCheckouts(ctx)
 			if cfg := s.Rewards(ctx); cfg.Enabled && cfg.ExpireDays > 0 {
@@ -883,7 +920,7 @@ func (s *Service) Run(ctx context.Context) {
 		if err := s.st.RecoverInvoiceStarts(ctx); err != nil {
 			s.log.Warn("log.billing_invoice_failed", "order", "pending", "error", err.Error())
 		}
-		list, err := s.st.PendingOrders(ctx, time.Now().Add(-72*time.Hour))
+		list, err := s.st.PendingOrders(ctx, time.Now().Add(-freshOrders))
 		if err != nil {
 			continue
 		}

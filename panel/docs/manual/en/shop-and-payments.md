@@ -497,7 +497,7 @@ method.
 | **Paid** | Delivered. |
 | **Only {v} paid – not delivered** | Too little paid. Nothing was delivered. |
 | **Paid {v} – more than ordered** | Delivered as ordered; the panel reports the overpayment. |
-| **Expired** | The 11Pay invoice expired. |
+| **Expired** | The 11Pay invoice expired, or 11Pay reported no payment within 30 days. |
 | **Failed** | Delivery went wrong; the reason is under the description. |
 | **Closed** | A manual order that was cancelled or not paid within 7 days. |
 | **Invalid** | An online payment that ended without a valid payment. |

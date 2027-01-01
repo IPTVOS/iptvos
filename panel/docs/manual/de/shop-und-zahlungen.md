@@ -520,7 +520,7 @@ Zahlungsart.
 | **Bezahlt** | Ausgeliefert. |
 | **Nur {v} bezahlt – nicht geliefert** | Zu wenig bezahlt. Nichts wurde ausgeliefert. |
 | **{v} bezahlt – mehr als bestellt** | Ausgeliefert wie bestellt; das Panel meldet die Überzahlung. |
-| **Abgelaufen** | Die 11Pay-Rechnung ist abgelaufen. |
+| **Abgelaufen** | Die 11Pay-Rechnung ist abgelaufen, oder 11Pay hat 30 Tage lang keine Zahlung gemeldet. |
 | **Fehlgeschlagen** | Die Auslieferung ging schief; der Grund steht unter der Beschreibung. |
 | **Geschlossen** | Eine manuelle Bestellung, die storniert oder nicht innerhalb von 7 Tagen bezahlt wurde. |
 | **Ungültig** | Eine Online-Zahlung, die ohne gültige Zahlung endete. |
