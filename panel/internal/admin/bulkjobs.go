@@ -56,6 +56,8 @@ type bulkJob struct {
 	admin  int64
 	start  time.Time
 	done   atomic.Int64 // ids handled (progress)
+	// messageSent: the sender's limit has counted it (bulkMessage)
+	messageSent atomic.Bool
 
 	mu       sync.Mutex
 	finished time.Time
@@ -81,6 +83,7 @@ type bulkJobView struct {
 	FailedIDs    []int64         `json:"failed_ids,omitempty"`  // once done: all of them, with those a stopped job did not reach
 	UnclearIDs   []int64         `json:"unclear_ids,omitempty"` // once done: changes that broke off without an answer, made or not
 	NeverExpires int             `json:"never_expires,omitempty"`
+	NoBox        int             `json:"no_box,omitempty"`
 	Disconnected int             `json:"disconnected,omitempty"`
 	Restarting   int             `json:"restarting,omitempty"`
 	Starting     *passRef        `json:"starting,omitempty"`
@@ -95,7 +98,7 @@ func (j *bulkJob) view() bulkJobView {
 	defer j.mu.Unlock()
 	v := bulkJobView{ID: j.ID, Kind: j.Kind, Action: j.Action, Key: j.Key, State: "running", Total: j.Total, Done: int(j.done.Load()),
 		OK: j.res.OK, FailedCount: j.fails, Failed: j.res.Failed, Disconnected: j.res.Disconnected, Restarting: j.res.Restarting,
-		NeverExpires: j.res.NeverExpires, Starting: j.res.Starting, Started: j.start}
+		NeverExpires: j.res.NeverExpires, NoBox: j.res.NoBox, Starting: j.res.Starting, Started: j.start}
 	if v.Failed == nil {
 		v.Failed = []bulkFail{}
 	}
@@ -121,6 +124,7 @@ func (j *bulkJob) add(r bulkResult) {
 	}
 	j.res.UnclearIDs = append(j.res.UnclearIDs, r.UnclearIDs...)
 	j.res.NeverExpires += r.NeverExpires
+	j.res.NoBox += r.NoBox
 	j.res.Disconnected += r.Disconnected
 	j.res.Restarting += r.Restarting
 	if r.Starting != nil {

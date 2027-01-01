@@ -2,7 +2,7 @@ import { isResellerRole, PLAY_SCHEMES, type LineAccess, type PlayScheme, type Us
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, KeyRound, Link2, Lock, Minus, MonitorPlay, Package as PackageIcon, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical } from 'lucide-react';
+import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, KeyRound, Link2, Lock, MessageSquare, Minus, MonitorPlay, Package as PackageIcon, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical } from 'lucide-react';
 import { SavedViews } from '../components/SavedViews';
 import { WhitelistEditor } from '../components/WhitelistEditor';
 import { TrialDrawer } from './TrialLines';
@@ -24,6 +24,7 @@ import {
 import { dateTime, fmtDate, fmtRelative, isExpired } from '../lib/format';
 import { COUNTRY_CODES, countryName, flag } from '../lib/countries';
 import { StbDevicesSection, StbDeviceList } from './StbDevices';
+import { BoxMessageModal } from './BoxMessages';
 import { LineConnections } from './StreamViewers';
 import { LineBouquetOrder } from '../components/LineBouquetOrder';
 import {
@@ -99,6 +100,7 @@ export function LinesPage() {
   const [ipsOf, setIpsOf] = useState<User | null>(null);
   const [fpOf, setFpOf] = useState<User | null>(null);
   const [wlOf, setWlOf] = useState<User | null>(null);
+  const [messageTo, setMessageTo] = useState<User | null>(null);
   const [trialOpen, setTrialOpen] = useState(false);
 
   const bouquetName = useMemo(() => new Map((bouquets.data ?? []).map((b) => [b.id, b.name])), [bouquets.data]);
@@ -227,6 +229,7 @@ export function LinesPage() {
               ...(canChangePackage(u, isStaff) ? [{ label: `${t('admin.change_package')}…`, icon: <PackageIcon />, onSelect: () => setChanging(u) }] : []),
               { label: t('admin.ip_history'), icon: <Globe />, onSelect: () => setIpsOf(u) },
               { label: t('admin.view_as_customer'), icon: <Eye />, onSelect: () => { openCustomerArea(`/api/admin/lines/${u.id}/view-as`).catch((e) => toast((e as Error).message, 'error')); } },
+              ...(hasBox(u) ? [{ label: `${t('admin.box_message')}…`, icon: <MessageSquare />, onSelect: () => setMessageTo(u) }] : []),
               ...(u.kind === 'restream' ? [{ label: t('ui.wl_title'), icon: <Server />, onSelect: () => setWlOf(u) }] : []),
               ...(isStaff ? [{ label: t('admin.fp_short'), icon: <Fingerprint />, onSelect: () => setFpOf(u) }] : []),
               'separator',
@@ -309,6 +312,7 @@ export function LinesPage() {
       {changing && <ChangePackageModal line={changing} onClose={() => setChanging(null)} />}
       {ipsOf && <IPHistoryDrawer line={ipsOf} onClose={() => setIpsOf(null)} />}
       {fpOf && <LineFingerprint lineId={fpOf.id} username={fpOf.username} onClose={() => setFpOf(null)} />}
+      {messageTo && <BoxMessageModal line={messageTo} onClose={() => setMessageTo(null)} />}
       {trialOpen && <TrialDrawer onClose={() => setTrialOpen(false)} onCreated={(id) => { setTrialOpen(false); setAccessId(id); }} />}
       {wlOf && (
         <Modal open onClose={() => setWlOf(null)} width={640} title={`${t('ui.wl_title')}: ${wlOf.username}`} description={t('ui.wl_admin_sub')}>
@@ -405,6 +409,9 @@ function MagAccess({ id, access }: { id: number; access: LineAccess }) {
 
 // ---- extend ---------------------------------------------------------------------------
 
+/** Lines with a set-top box can show messages. */
+const hasBox = (u: User) => u.kind === 'mag' && (u.macs ?? []).length > 0;
+
 /** A reseller cannot extend a line the team banned (it would pay for nothing), nor a restream line, which its packages do not fit. */
 const canExtend = (u: User, isStaff: boolean) => isStaff || (u.status !== 'banned' && u.kind !== 'restream');
 
@@ -484,7 +491,7 @@ const searchCustomers = (q: string) =>
   api<Paged<OwnerCustomer>>('GET', `/api/admin/customers?${new URLSearchParams({ page: '1', per_page: '25', sort: 'email', dir: 'asc', q })}`).then((r) => r.items);
 
 /** line: as it was when the page opened; the form is compared with it (lib/linePatch.ts). */
-function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void; onPackage?: () => void }) {
+function LineForm({ line, kind, onClose, onCreated, onAccess, onMessage, onPackage }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void; onMessage?: () => void; onPackage?: () => void }) {
   const { t, lang, supported, languageName } = useI18n();
   const { isStaff, admin } = useAuth();
   const unlimited = useMyPlan(!isStaff).data?.plan?.status === 'active' && !isStaff;
@@ -679,7 +686,10 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
       <PageHeader icon={edit ? false : undefined}
         title={<span className="flex items-center gap-2">{mag && <Badge tone="info"><MonitorPlay className="size-3" />MAG</Badge>}{edit ? magName(line!.username, macText) : t(mag ? 'admin.new_mag_line' : 'admin.new_line')}</span>}
         description={edit ? t('admin.edit_line') : t(mag ? 'admin.mag_line_sub' : 'admin.lines_sub')}
-        actions={edit && onAccess && <Button icon={<Link2 />} onClick={onAccess}>{t('admin.access_short')}</Button>} />
+        actions={edit && <>
+          {onMessage && <Button icon={<MessageSquare />} onClick={onMessage}>{t('admin.box_message')}…</Button>}
+          {onAccess && <Button icon={<Link2 />} onClick={onAccess}>{t('admin.access_short')}</Button>}
+        </>} />
       {error && <Alert tone="danger" className="mb-4">{error}</Alert>}
       <div className="grid items-start gap-4 lg:grid-cols-2">
       <div className="space-y-4">
@@ -922,7 +932,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
 /** Create or edit a line on its own page: /lines/new (?kind=mag) and /lines/:id/edit. */
 export function LineEditPage() {
   const { t } = useI18n();
-  const { isStaff } = useAuth();
+  const { isStaff, canWrite } = useAuth();
   const { id } = useParams();
   const [params] = useSearchParams();
   const nav = useNavigate();
@@ -930,6 +940,7 @@ export function LineEditPage() {
   const q = useLine(id);
   const line = id ? q.data : undefined;
   const [access, setAccess] = useState(false);
+  const [messaging, setMessaging] = useState(false);
   const [changing, setChanging] = useState(false);
   if (id && q.isLoading) return <Skeleton className="h-96" />;
   if (id && q.isLoadingError && !(q.error instanceof ApiError && q.error.status === 404)) return <EmptyState title={q.error.message} action={<Link to="/lines" className={buttonClass()}>{t('admin.nav_lines')}</Link>} />;
@@ -939,8 +950,10 @@ export function LineEditPage() {
     <>
       <LineForm key={line ? `${line.id}-${q.dataUpdatedAt}` : 'new-' + kind} line={line} kind={kind} onClose={backToList}
         onCreated={(nid) => nav(`/lines?access=${nid}`, { replace: true })} onAccess={line ? () => setAccess(true) : undefined}
+        onMessage={line && canWrite && hasBox(line) ? () => setMessaging(true) : undefined}
         onPackage={line && canChangePackage(line, isStaff) ? () => setChanging(true) : undefined} />
       {changing && line && <ChangePackageModal line={line} onClose={() => setChanging(false)} onChanged={() => { void q.refetch(); }} />}
+      {messaging && line && <BoxMessageModal line={line} onClose={() => setMessaging(false)} />}
       {access && line && <AccessDrawer id={line.id} line={line} onClose={() => setAccess(false)} />}
     </>
   );

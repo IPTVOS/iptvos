@@ -22,7 +22,8 @@ import (
 // and cache updates are exactly those of a single edit.
 //
 //	POST /api/admin/lines/bulk    {ids, action, …}   enable | disable | delete | extend | max_connections | expiry |
-//	                                                 bouquets_add | bouquets_remove | bouquets_set | owner
+//	                                                 bouquets_add | bouquets_remove | bouquets_set | owner |
+//	                                                 message (on the lines' set-top boxes; linemessages.go)
 //	POST /api/admin/streams/bulk  {ids, action, …}   enable | disable | delete | name_sync_on | name_sync_off | provider | restart_schedule |
 //	                                                 archive_days | user_agent | referer (live channels with a source) |
 //	                                                 vod_direct | vod_proxy (VOD titles only) |
@@ -53,6 +54,9 @@ type bulkResult struct {
 	// NeverExpires: lines without an end date an extension left as they are
 	// (not failures, nothing charged).
 	NeverExpires int `json:"never_expires,omitempty"`
+	// NoBox: lines without a set-top box, which a message passed over (not
+	// failures).
+	NoBox int `json:"no_box,omitempty"`
 	// Disconnected: viewers closed by a bulk stop.
 	Disconnected int `json:"disconnected,omitempty"`
 	// Restarting: running channels that move to their new servers in the
@@ -150,6 +154,7 @@ type bulkIn struct {
 	// streams: the main source's request headers ("" = the provider's / none)
 	SourceUserAgent *string `json:"source_user_agent"`
 	SourceReferer   *string `json:"source_referer"`
+	Text            string  `json:"text"` // lines: a message for their boxes (days: how long it waits)
 	// streams: automatic restarts (action restart_schedule)
 	RestartSchedule *store.RestartSchedule `json:"restart_schedule"`
 }
@@ -244,6 +249,10 @@ func (h *Handler) bulkLines(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		res.Failed = failed
+	case "message":
+		if res, ok = h.bulkMessage(w, r, in); !ok {
+			return
+		}
 	case "max_connections":
 		if in.MaxConnections == nil {
 			h.badRequest(w, r, "max_connections is required")

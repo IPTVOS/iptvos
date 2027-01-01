@@ -929,6 +929,11 @@ func (h *Handler) expiresSoon(u *store.User) bool {
 	return days > 0 && u.ExpDate != nil && time.Until(*u.ExpDate) < time.Duration(days)*24*time.Hour
 }
 
+// expiryNotice is the text about the end of a line that has one.
+func (h *Handler) expiryNotice(lang string, u *store.User) string {
+	return h.b.T(lang, "api.expiry_notice", "date", u.ExpDate.In(h.loc()).Format("02.01.2006"))
+}
+
 // lineMessage is the text IPTV apps show from user_info.message: the
 // operator's broadcast and an expiry notice, or the welcome text.
 func (h *Handler) lineMessage(r *http.Request, u *store.User) string {
@@ -938,7 +943,7 @@ func (h *Handler) lineMessage(r *http.Request, u *store.User) string {
 		parts = append(parts, m)
 	}
 	if h.expiresSoon(u) {
-		parts = append(parts, h.b.T(lang, "api.expiry_notice", "date", u.ExpDate.In(h.loc()).Format("02.01.2006")))
+		parts = append(parts, h.expiryNotice(lang, u))
 	}
 	if len(parts) == 0 {
 		return h.b.T(lang, "api.welcome", "server", h.serverName())

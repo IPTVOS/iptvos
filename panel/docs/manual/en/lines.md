@@ -334,6 +334,7 @@ In the row under **Actions**:
 | **Change package…** | Another package without extending (section 6). |
 | **IP history** | Where the line was used from (apps, playlist, streams): IP address, client, last seen, hits. At the top a summary of the last 24 hours. Below, **Refused lately**: the last 20 refusals of the last 7 days with the reason (e.g. **too many connections**, **wrong password**, **expired**), the IP address and the time. Resellers see it for their own lines. |
 | **View as customer** | Opens the customer area the way the customer sees it. |
+| **Send message…** | Only for lines with a set-top box: a message on the screen of the box (see below). |
 | **Fingerprint** (team only) | Shows a text (e.g. the username) for about 30 seconds in the picture of the channel the line is watching. If a restream turns up, the text shows who passes it on. |
 | **Delete** | Playlists and running streams stop working immediately. This cannot be undone. |
 
@@ -352,10 +353,37 @@ it, the reseller gets the credits back. How long that works is set under
 **Settings › General**, **Credit refund window** (default 30 minutes,
 0 = never). The delete dialog then tells you how many credits go back.
 
+### Message to the box
+
+If a line has a set-top box, you can send a message to its screen, e.g. "We have
+changed your package.": **Send message…** in the line's **Actions** menu or at
+the top of the line's page. It lies over the picture until the viewer confirms
+it.
+
+1. Enter the **Message**: plain text, up to 500 characters.
+2. Under **Wait for the box** choose how long the message is good for (default
+   7 days). If the box is not switched on within this time, it expires.
+3. **Send**. A box that is on asks every one to two minutes.
+
+Below, **Sent messages** lists the messages of the line:
+
+| State | Meaning |
+|---|---|
+| **Pending** | The box has not fetched it yet. |
+| **Delivered** | The box fetched it, with the time. The panel does not know whether anyone read it. |
+| **Expired** | The box did not come on while the message waited. |
+
+Every message comes once, even if the box starts again afterwards. At most 5
+messages can wait for a line, and each account can send 60 messages an hour; a
+message to many lines counts as one. Entries disappear after 30 days.
+
+> **Apps with a portal login:** not every app that signs in like a box shows
+> messages. It still says **Delivered** once the app has fetched them.
+
 ### Many lines at once
 
 Select lines in the list. The bar shows **Activate**, **Deactivate**, **Extend**,
-**18+** and **Delete**; for the team also **Connections**, **Expiry date**,
+**18+**, **Send message** and **Delete**; for the team also **Connections**, **Expiry date**,
 **Bouquets** and **Owner** (move lines to a reseller). Each action asks first and
 ends with **Apply to {n}**. With **Delete**, credits go back within the refund
 window, as with a single delete. **Extend** starts with **Each line's own
@@ -365,6 +393,9 @@ each line, plus the difference for lines that had a smaller package; the dialog
 shows the total first. If some lines could not be changed, only those stay
 selected: solve the reason and run the action again, the others are not changed
 twice.
+
+**Send message** reaches only lines with a set-top box. The others are passed
+over, and the result counts them.
 
 For even bigger changes there is **Customers & sales › Mass Edit**.
 
@@ -385,6 +416,7 @@ depth. Also:
 - Resellers can change: username, password, notes, language, status
   (**Active** / **Disabled**), adult content with PIN, the parental PIN of a box, the limits under
   **Restrict access** and the **ISP lock**.
+- **Send message** reaches their own lines and those of the accounts below them.
 - The form shows the cost and the balance afterwards. If the balance is too low,
   the line cannot be saved.
 - Resellers with an Unlimited plan pay nothing and may pick any expiry date.

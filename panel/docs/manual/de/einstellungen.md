@@ -393,14 +393,19 @@ MB. Die Standard-Videos sprechen Englisch, Deutsch und Türkisch.
 
 ### 7.1 Nachrichten an Kunden
 
-„Wird von IPTV-Apps angezeigt (Kontoinfo / Nachricht) und als Banner im
-Web-Player.“
+„Wird von IPTV-Apps angezeigt (Kontoinfo / Nachricht), als Banner im Web-Player
+und je Text einmal auf dem Bildschirm von Set-Top-Boxen.“
 
 | Feld | Vorgabe | Bedeutung |
 |---|---|---|
 | **Nachricht an alle Lines** | leer | Z. B. Wartung oder neue Kanäle, bis zu 500 Zeichen. Leer = keine Nachricht. |
 | **Ablaufhinweis** | 7 Tage | So viele Tage vor dem Ablauf sehen Lines einen Hinweis. 0 = aus. |
 | **Reseller per E-Mail über ablaufende Lines informieren** | an | „Täglich um 09:00 bekommt jeder Reseller die Liste seiner Lines im Hinweiszeitraum (benötigt SMTP).“ War das Panel da aus, später am selben Tag, bis 20:00 |
+
+Eine Set-Top-Box zeigt die **Nachricht an alle Lines** und den Ablaufhinweis je
+einmal, den Ablaufhinweis in der Sprache der Line. Erst ein geänderter Text oder
+ein neues Ablaufdatum erscheint wieder. Eine Nachricht nur an bestimmte Boxen:
+Kapitel [Lines](./lines.md), „Nachricht an die Box“.
 
 **Reseller-Erinnerungen jetzt senden** schickt diese E-Mails sofort, auch wenn der
 Schalter aus ist.

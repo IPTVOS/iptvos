@@ -346,6 +346,7 @@ In der Zeile unter **Aktionen**:
 | **Paket wechseln…** | Ein anderes Paket, ohne zu verlängern (Abschnitt 6). |
 | **IP-Verlauf** | Von wo die Line genutzt wurde (Apps, Playlist, Streams): IP-Adresse, Client, zuletzt gesehen, Zugriffe. Oben die Zusammenfassung der letzten 24 Stunden. Darunter **Zuletzt abgelehnt**: die letzten 20 Ablehnungen der letzten 7 Tage mit dem Grund (z. B. **zu viele Verbindungen**, **falsches Passwort**, **abgelaufen**), der IP-Adresse und dem Zeitpunkt. Reseller sehen das bei ihren eigenen Lines. |
 | **Als Kunde ansehen** | Öffnet den Kundenbereich so, wie der Kunde ihn sieht. |
+| **Nachricht senden…** | Nur bei Lines mit Set-Top-Box: eine Nachricht auf den Bildschirm der Box (siehe unten). |
 | **Fingerprint** (nur Team) | Blendet für etwa 30 Sekunden einen Text (z. B. den Benutzernamen) in das Bild des Kanals ein, den die Line gerade schaut. Taucht ein Restream auf, zeigt der Text, wer ihn weitergibt. |
 | **Löschen** | Playlists und laufende Streams funktionieren sofort nicht mehr. Das kann nicht rückgängig gemacht werden. |
 
@@ -364,10 +365,39 @@ stellst du unter **Einstellungen › Allgemein** bei
 **Erstattungsfrist für Credits** ein (Standard 30 Minuten, 0 = nie). Der
 Löschdialog sagt dir dann, wie viele Credits zurückgehen.
 
+### Nachricht an die Box
+
+Hat eine Line eine Set-Top-Box, kannst du ihr eine Nachricht auf den Bildschirm
+schicken, z. B. „Wir haben dein Paket umgestellt.“: **Nachricht senden…** im
+Menü **Aktionen** der Line oder oben auf der Seite der Line. Sie liegt über dem
+laufenden Bild, bis der Zuschauer sie bestätigt.
+
+1. **Nachricht** eintragen: reiner Text, bis zu 500 Zeichen.
+2. Unter **Auf die Box warten** wählen, wie lange die Nachricht gilt (Vorgabe
+   7 Tage). Wird die Box in dieser Zeit nicht eingeschaltet, verfällt sie.
+3. **Senden**. Eine eingeschaltete Box fragt alle ein bis zwei Minuten nach.
+
+Darunter stehen unter **Gesendete Nachrichten** die Nachrichten der Line:
+
+| Stand | Bedeutung |
+|---|---|
+| **Ausstehend** | Die Box hat sie noch nicht abgeholt. |
+| **Zugestellt** | Die Box hat sie abgeholt, mit Zeitpunkt. Ob jemand sie gelesen hat, weiß das Panel nicht. |
+| **Verfallen** | Die Box hat sich in der Wartezeit nicht gemeldet. |
+
+Jede Nachricht kommt einmal, auch wenn die Box danach neu startet. Für eine Line
+können höchstens 5 Nachrichten warten, und jedes Konto kann 60 Nachrichten pro
+Stunde senden; eine Nachricht an viele Lines zählt als eine. Nach 30 Tagen
+verschwinden die Einträge.
+
+> **Apps mit Portal-Zugang:** Nicht jede App, die sich wie eine Box anmeldet,
+> zeigt Nachrichten an. Auch dann steht dort **Zugestellt**, sobald die App sie
+> abgeholt hat.
+
 ### Viele Lines auf einmal
 
 Markiere Lines in der Liste. In der Leiste erscheinen **Aktivieren**,
-**Deaktivieren**, **Verlängern**, **18+** und **Löschen**, für das Team außerdem
+**Deaktivieren**, **Verlängern**, **18+**, **Nachricht senden** und **Löschen**, für das Team außerdem
 **Verbindungen**, **Ablaufdatum**, **Bouquets** und **Besitzer** (Lines zu einem
 Reseller verschieben). Jede Aktion fragt nach und endet mit **Auf {n} anwenden**.
 Beim **Löschen** gehen Credits wie beim einzelnen Löschen innerhalb der
@@ -379,6 +409,9 @@ Differenz für Lines, die ein kleineres Paket hatten; der Dialog zeigt vorher di
 Summe. Konnten einige Lines nicht geändert werden, bleiben nur diese ausgewählt:
 Behebe den Grund und starte die Aktion noch einmal, die anderen werden nicht
 doppelt geändert.
+
+**Nachricht senden** erreicht nur Lines mit Set-Top-Box. Die anderen werden
+übersprungen, das Ergebnis zählt sie.
 
 Für noch größere Änderungen gibt es **Kunden & Verkauf › Massenbearbeitung**.
 
@@ -400,6 +433,7 @@ Tiefe. Außerdem:
 - Ändern können Reseller: Benutzername, Passwort, Notizen, Sprache, Status
   (**Aktiv** / **Deaktiviert**), Erwachseneninhalte mit PIN, die Jugendschutz-PIN einer Box, die Grenzen unter
   **Zugriff einschränken** und die **ISP-Sperre**.
+- **Nachricht senden** geht an die eigenen Lines und die der Konten darunter.
 - Das Formular zeigt die Kosten und das Guthaben danach. Reicht das Guthaben
   nicht, lässt sich die Line nicht speichern.
 - Reseller mit Unlimited-Plan zahlen nichts und dürfen ein beliebiges

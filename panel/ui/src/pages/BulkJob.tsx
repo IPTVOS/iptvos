@@ -7,7 +7,7 @@ import { Alert, Button, Modal } from '../components/ui';
 /** What a bulk action is called on the bar (the raw action for those without a label). */
 const ACTION_LABELS: Record<string, string> = {
   delete: 'admin.delete', enable: 'admin.bulk_activate', disable: 'admin.bulk_deactivate', extend: 'admin.extend',
-  max_connections: 'admin.bulk_connections',
+  max_connections: 'admin.bulk_connections', message: 'admin.box_message',
   expiry: 'admin.bulk_expiry', owner: 'admin.col_owner', adult_mode: 'admin.adult_short', provider: 'admin.provider',
   transcode: 'admin.tab_encoding', epg_offset: 'admin.epg_offset', restart_schedule: 'admin.auto_restart',
   stop: 'admin.ctl_stop', restart: 'admin.ctl_restart', name_sync_on: 'admin.title_sync', name_sync_off: 'admin.title_sync',
@@ -68,6 +68,7 @@ export function BulkJobModal({ kind, id, kept, onClose, onFinished }: { kind: 'l
           ? <Alert tone="success">{t('admin.bulkjob_done', { n: n(j.ok) })}</Alert>
           : <Alert tone="warning">{t('admin.bulkjob_partial', { ok: n(j.ok), failed: n(j.failed_count) })}</Alert>)}
         {j && !running && !!j.never_expires && <p className="text-[13px] text-muted">{t('admin.bulk_never_expires', { n: n(j.never_expires) })}</p>}
+        {j && !running && !!j.no_box && <p className="text-[13px] text-muted">{t('admin.bulk_no_box', { n: n(j.no_box) })}</p>}
         {kept && j && !running && (j.failed_ids?.length ?? 0) > 0 && <p className="text-[13px] text-muted">{t(`admin.bulk_failed_selected_${kind}`)}</p>}
         {j && j.failed.length > 0 && (
           <div>

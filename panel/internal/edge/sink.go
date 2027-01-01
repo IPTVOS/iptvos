@@ -23,6 +23,11 @@ type Sink interface {
 	SetAdultPin(ctx context.Context, userID int64, hash string) (*store.User, error)
 	// SetParentPin changes the parental PIN of a line's box; the updated line is returned.
 	SetParentPin(ctx context.Context, userID int64, pin string) (*store.User, error)
+	// TakeBoxMessage hands out the oldest message waiting for a line's box
+	// (store.ErrNotFound: none); TakeBoxNotice notes a notice as shown there
+	// (false: it was before).
+	TakeBoxMessage(ctx context.Context, userID int64) (*store.BoxMessage, error)
+	TakeBoxNotice(ctx context.Context, userID int64, key string) (bool, error)
 	// SaveProgress / DeleteProgress: where a line stopped watching a title.
 	SaveProgress(ctx context.Context, userID int64, key string, pos, dur float64) error
 	DeleteProgress(ctx context.Context, userID int64, key string) error

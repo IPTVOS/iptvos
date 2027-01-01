@@ -383,13 +383,19 @@ The standard videos speak English, German and Turkish.
 
 ### 7.1 Messages to customers
 
-"Shown by IPTV apps (account info / message) and as a banner in the web player."
+"Shown by IPTV apps (account info / message), as a banner in the web player and
+once per text on the screen of set-top boxes."
 
 | Field | Default | Meaning |
 |---|---|---|
 | **Message to all lines** | empty | E.g. maintenance or new channels, up to 500 characters. Empty = no message. |
 | **Expiry notice** | 7 days | Lines see a notice this many days before they expire. 0 = off. |
 | **E-mail resellers about expiring lines** | on | "Daily at 09:00, each reseller gets the list of their lines within the notice period (needs SMTP)." If the panel was off then, later that day, until 20:00 |
+
+A set-top box shows the **Message to all lines** and the expiry notice once each,
+the expiry notice in the language of the line. Only a changed text or a new expiry
+date appears again. A message to certain boxes only: chapter
+[Lines](./lines.md), "Message to the box".
 
 **Send reseller reminders now** sends these e-mails at once, even when the switch
 is off.

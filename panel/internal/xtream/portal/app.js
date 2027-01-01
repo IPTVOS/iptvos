@@ -70,7 +70,7 @@
       unknown_title: 'Device not activated', unknown_text: 'Ask your provider to activate this box. Device MAC:',
       error: 'Error', retry: 'OK: try again', pin_title: 'Enter PIN', pin_text: 'Adult content is locked.', wrongpin: 'Wrong PIN',
       added: 'Added to favourites', removed: 'Removed from favourites', archive_title: 'Watch again', noarchive: 'No archive for this channel',
-      zap: 'Channel', next: 'Next', live_badge: 'LIVE', paused: 'Paused', expiry: 'Your subscription expires on',
+      zap: 'Channel', next: 'Next', live_badge: 'LIVE', paused: 'Paused', expiry: 'Your subscription expires on', message: 'Message',
       portal_invalid: 'This portal address is not valid for your box. Enter the portal URL you got from your provider.'
     },
     de: {
@@ -81,7 +81,7 @@
       unknown_title: 'Gerät nicht freigeschaltet', unknown_text: 'Bitte lassen Sie diese Box bei Ihrem Anbieter freischalten. Geräte-MAC:',
       error: 'Fehler', retry: 'OK: erneut versuchen', pin_title: 'PIN eingeben', pin_text: 'Inhalte ab 18 sind gesperrt.', wrongpin: 'Falsche PIN',
       added: 'Zu Favoriten hinzugefügt', removed: 'Aus Favoriten entfernt', archive_title: 'Sendung nachschauen', noarchive: 'Kein Archiv für diesen Kanal',
-      zap: 'Kanal', next: 'Danach', live_badge: 'LIVE', paused: 'Pause', expiry: 'Ihr Abo läuft ab am',
+      zap: 'Kanal', next: 'Danach', live_badge: 'LIVE', paused: 'Pause', expiry: 'Ihr Abo läuft ab am', message: 'Nachricht',
       portal_invalid: 'Diese Portal-Adresse gilt nicht für Ihre Box. Tragen Sie die Portal-URL Ihres Anbieters ein.'
     },
     tr: {
@@ -92,7 +92,7 @@
       unknown_title: 'Cihaz etkin değil', unknown_text: 'Lütfen bu cihazı sağlayıcınıza etkinleştirtin. Cihaz MAC:',
       error: 'Hata', retry: 'Tamam: tekrar dene', pin_title: 'PIN girin', pin_text: 'Yetişkin içeriği kilitli.', wrongpin: 'Yanlış PIN',
       added: 'Favorilere eklendi', removed: 'Favorilerden çıkarıldı', archive_title: 'Tekrar izle', noarchive: 'Bu kanal için arşiv yok',
-      zap: 'Kanal', next: 'Sonra', live_badge: 'CANLI', paused: 'Duraklatıldı', expiry: 'Aboneliğiniz şu tarihte bitiyor',
+      zap: 'Kanal', next: 'Sonra', live_badge: 'CANLI', paused: 'Duraklatıldı', expiry: 'Aboneliğiniz şu tarihte bitiyor', message: 'Mesaj',
       portal_invalid: 'Bu portal adresi kutunuz için geçerli değil. Sağlayıcınızdan aldığınız portal adresini girin.'
     },
     fr: {
@@ -103,7 +103,7 @@
       unknown_title: 'Appareil non activé', unknown_text: 'Demandez à votre fournisseur d’activer cet appareil. MAC de l’appareil :',
       error: 'Erreur', retry: 'OK : réessayer', pin_title: 'Saisir le code PIN', pin_text: 'Le contenu pour adultes est verrouillé.', wrongpin: 'Code PIN incorrect',
       added: 'Ajouté aux favoris', removed: 'Retiré des favoris', archive_title: 'Revoir', noarchive: 'Pas d’archives pour cette chaîne',
-      zap: 'Chaîne', next: 'Ensuite', live_badge: 'DIRECT', paused: 'En pause', expiry: 'Votre abonnement expire le',
+      zap: 'Chaîne', next: 'Ensuite', live_badge: 'DIRECT', paused: 'En pause', expiry: 'Votre abonnement expire le', message: 'Message',
       portal_invalid: 'Cette adresse de portail n’est pas valable pour votre appareil. Saisissez l’URL du portail reçue de votre fournisseur.'
     },
     es: {
@@ -114,7 +114,7 @@
       unknown_title: 'Dispositivo no activado', unknown_text: 'Pida a su proveedor que active este dispositivo. MAC del dispositivo:',
       error: 'Error', retry: 'OK: reintentar', pin_title: 'Introduzca el PIN', pin_text: 'El contenido para adultos está bloqueado.', wrongpin: 'PIN incorrecto',
       added: 'Añadido a favoritos', removed: 'Quitado de favoritos', archive_title: 'Volver a ver', noarchive: 'Este canal no tiene archivo',
-      zap: 'Canal', next: 'Después', live_badge: 'EN DIRECTO', paused: 'En pausa', expiry: 'Su suscripción caduca el',
+      zap: 'Canal', next: 'Después', live_badge: 'EN DIRECTO', paused: 'En pausa', expiry: 'Su suscripción caduca el', message: 'Mensaje',
       portal_invalid: 'Esta dirección del portal no es válida para su dispositivo. Introduzca la URL del portal que le dio su proveedor.'
     }
   };
@@ -300,7 +300,10 @@
   }
   function ping(cb) {
     var c = A.creds;
-    xhr('GET', c.server + '/stb/api/ping?' + qs({ username: c.username, password: c.password }), null, cb);
+    xhr('GET', c.server + '/stb/api/ping?' + qs({ username: c.username, password: c.password, messages: 1 }), null, function (err, r) {
+      if (!err && r && r.message) { messages.push(r.message); if (messages.length === 1) drawMessage(); }
+      cb(err, r);
+    });
   }
 
   // progress (continue watching) – synced with the panel per line
@@ -345,6 +348,14 @@
     t.innerHTML = esc(msg); t.style.display = 'block';
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.style.display = 'none'; }, 2500);
+  }
+
+  // Messages of the provider lie over whatever is shown, also over a picture,
+  // until the viewer closes them; the panel hands each one out once.
+  var messages = [];
+  function drawMessage() {
+    var el = document.getElementById('message'), m = messages[0];
+    el.innerHTML = m ? '<div class="dialog"><h2>' + esc(T('message')) + '</h2><p>' + esc(m.text) + '</p><div class="btns"><span class="btn focus">' + esc(T('ok')) + '</span></div></div>' : '';
   }
 
   function header(title) {
@@ -984,6 +995,7 @@
         A.line('GET', 'progress', {}, function (e3, p) { progress = p || {}; });
         screens = [new Home()];
         current().render();
+        ping(function () {}); // a message that waited for the box
       });
     });
   }
@@ -993,6 +1005,11 @@
     if (k === 9 && e.shiftKey) k = KEY.PGDN; // channel − on some remotes
     var s = current();
     if (!s) return;
+    if (messages.length) {
+      e.preventDefault();
+      if (k === KEY.OK || k === KEY.BACK || k === KEY.EXIT) { messages.shift(); drawMessage(); }
+      return;
+    }
     if (k === KEY.BACK || (k >= 112 && k <= 123) || k === 33 || k === 34 || (k >= 37 && k <= 40)) e.preventDefault();
     s.key(k);
   }, false);
