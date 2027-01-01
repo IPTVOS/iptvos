@@ -47,6 +47,19 @@ func TestSaveOwn(t *testing.T) {
 	if _, _, _, a := got.At(500, 5).RGBA(); a != 0 {
 		t.Error("the transparent part is not kept")
 	}
+	// a title's picture: the same checks, a JPEG of at most 1280 px
+	tu, err := l.SaveTitlePicture(enc(pic(2000, 3000)))
+	if err != nil || !strings.HasPrefix(tu, "/logos/own/titles/") || !strings.HasSuffix(tu, ".jpg") {
+		t.Fatal(tu, err)
+	}
+	w = httptest.NewRecorder()
+	l.ServeHTTP(w, httptest.NewRequest("GET", tu, nil))
+	if got, format, err := image.Decode(w.Body); err != nil || format != "jpeg" || got.Bounds().Dx() != 853 || got.Bounds().Dy() != 1280 || w.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatal(w.Code, format, err, w.Header().Get("Content-Type"))
+	}
+	if _, err := l.SaveTitlePicture([]byte("<svg xmlns='http://www.w3.org/2000/svg'/>")); !errors.Is(err, ErrImage) {
+		t.Error("a title's picture that is no picture:", err)
+	}
 	if again, err := l.SaveOwn(enc(pic(1600, 400))); again != u || err != nil {
 		t.Error("the same logo has two addresses", again, err)
 	}
