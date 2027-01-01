@@ -974,7 +974,7 @@ func (p *Pipeline) derive(j *Job) error {
 		ctx, dj.Source = c, src
 	}
 	if len(j.Subs) == 0 { // a copy from another server brings them itself
-		dj.Sidecars = sidecars(j.Source, func(path string) (*os.File, error) { return p.open(path, j.Pinned) })
+		dj.Sidecars = sidecars(j.Source, func(path string) (*os.File, error) { return p.openSidecar(path, j.Pinned) })
 	}
 	if err := p.media.Derive(ctx, dj, mp4, dir, out); err != nil {
 		return fmt.Errorf("derive: %w", err)

@@ -423,8 +423,9 @@ too, `.srt` and `.vtt`:
 The name in front has to be the video's own. The files have to be there
 **when the video is imported**: copy them first or together with it. One that
 is added later is not picked up. UTF-8 is best; an older file in another
-encoding is converted by the language in its name. Files over 8 MB and ones
-without readable times are left out, the movie is imported all the same.
+encoding is converted by the language in its name. Files over 2 MB, ones without
+readable times and more than 32 per movie are left out; the movie is imported
+all the same.
 
 ---
 

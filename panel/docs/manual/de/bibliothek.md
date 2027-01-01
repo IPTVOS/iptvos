@@ -449,8 +449,8 @@ Der Name davor muss der des Videos sein. Die Dateien müssen da sein, **wenn das
 Video importiert wird**: Kopiere sie vorher oder zusammen mit ihm. Eine später
 hinzugefügte wird nicht übernommen. Am besten ist UTF-8; eine ältere Datei in
 einer anderen Kodierung wird nach der Sprache in ihrem Namen umgewandelt.
-Dateien über 8 MB und solche ohne lesbare Zeiten bleiben weg, der Film wird
-trotzdem importiert.
+Dateien über 2 MB, solche ohne lesbare Zeiten und mehr als 32 je Film bleiben
+weg; der Film wird trotzdem importiert.
 
 ---
 

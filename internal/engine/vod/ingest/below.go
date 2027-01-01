@@ -124,3 +124,13 @@ func walkBelow(dfd int, name string) (int, error) {
 	// non-blocking: a FIFO in its place does not hold the import
 	return unix.Openat(dir, parts[len(parts)-1], unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 }
+
+// openSidecar opens a file next to a source as the source is opened; one read
+// by its path is not followed when it is a link, and a FIFO does not hold the
+// import.
+func (p *Pipeline) openSidecar(path string, pinned bool) (*os.File, error) {
+	if f, err := p.pin(path, pinned); err != nil || f != nil {
+		return f, err
+	}
+	return os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+}
