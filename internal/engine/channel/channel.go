@@ -278,7 +278,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 	c.q = newQualityMeter(cfg.DirectSource)
 	c.q.span = t.qualityWindow
 	tap := c.q.packet
-	if cfg.FPSRestart {
+	if cfg.FPSRestart && cfg.Transcode == "" { // converted pictures come as fast as the server converts them
 		c.fps = &fpsMeter{}
 		tap = func(p []byte) {
 			c.q.packet(p)

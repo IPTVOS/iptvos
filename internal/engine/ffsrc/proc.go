@@ -61,6 +61,10 @@ type Runner struct {
 	Library func(id string) (path string, ok bool)
 	Log     *slog.Logger
 
+	// slowAfter: packets wait for a transcode all the time for so long: the
+	// server does not convert the channel as fast as it plays (30 s).
+	slowAfter time.Duration
+
 	probe  *ffx.Runner
 	procs  atomic.Int64
 	mu     sync.Mutex
@@ -77,7 +81,7 @@ func New(c Config, log *slog.Logger) *Runner {
 		log = slog.Default()
 	}
 	r := &Runner{FFmpeg: c.FFmpeg, FFprobe: c.FFprobe, Dir: c.RuntimeDir, Root: c.PlayoutRoot, Grace: 3 * time.Second,
-		Lead: time.Second, Timeout: 10 * time.Second, Log: log, media: map[string]mediaInfo{}, live: map[*proc]struct{}{}}
+		slowAfter: 30 * time.Second, Lead: time.Second, Timeout: 10 * time.Second, Log: log, media: map[string]mediaInfo{}, live: map[*proc]struct{}{}}
 	if r.FFmpeg == "" {
 		r.FFmpeg = "ffmpeg"
 	}
@@ -130,6 +134,7 @@ type proc struct {
 	err    error // set before done closes
 	stderr tail
 	once   sync.Once
+	hard   bool // stop kills it at once; set before anything stops it
 }
 
 // start runs FFmpeg with args; its stdout is p.out.
@@ -242,6 +247,11 @@ func (p *proc) stop() {
 		select {
 		case <-p.done:
 		default:
+			if p.hard {
+				_ = syscall.Kill(-pid, syscall.SIGKILL)
+				<-p.done
+				break
+			}
 			_ = syscall.Kill(-pid, syscall.SIGTERM)
 			grace := p.r.Grace
 			if grace <= 0 {

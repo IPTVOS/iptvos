@@ -65,6 +65,7 @@ func TestChannelSettingsRoundTrip(t *testing.T) {
 	o := store.DefaultChannelOptions()
 	o.NativeFrames, o.AllStreams, o.FPSThreshold, o.CustomSID, o.Probesize = true, true, 70, "2B66", 1_000_000
 	o.AutoRestart, o.AutoRestartTime, o.LLOD, o.RestartOnEdit, o.AllowRecording = true, "05:30", "v3", true, false
+	o.Transcode = "720p"
 	if got, err = r.st.UpdateStream(r.ctx, ch, store.StreamPatch{EngineOptions: &o}); err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func TestChannelSettingsRoundTrip(t *testing.T) {
 	}
 	msg := r.message(ch)
 	want := uplink.Channel{ID: msg.ID, Num: uint64(ch), Sources: msg.Sources, AllStreams: true, GenPTS: true, NativeFrames: true,
-		Probesize: 1_000_000, FPSRestart: true, FPSThreshold: 70, AutoRestart: "05:30", LLOD: "v3", RestartOnEdit: true, Race: true, LeavePoor: true}
+		Probesize: 1_000_000, FPSRestart: true, FPSThreshold: 70, AutoRestart: "05:30", LLOD: "v3", RestartOnEdit: true, Race: true, LeavePoor: true, Transcode: "720p"}
 	if fmt.Sprint(msg) != fmt.Sprint(want) || len(msg.Sources) != 2 {
 		t.Fatalf("channels message\n%+v\nwant\n%+v", msg, want)
 	}

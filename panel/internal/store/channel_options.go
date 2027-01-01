@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -28,6 +29,7 @@ type ChannelOptions struct {
 	AutoRestartTime string `json:"auto_restart_time"` // "HH:MM", the stream server's local time
 	LLOD            string `json:"llod"`              // low latency on demand: "" off, "v2" FFmpeg sources, "v3" the Go readers
 	RestartOnEdit   bool   `json:"restart_on_edit"`   // a running channel restarts at once when its settings change
+	Transcode       string `json:"transcode"`         // H.264 and AAC of at most this height: "" off, "1080p", "720p", "480p"
 }
 
 // Defaults of the plan's table (§8).
@@ -71,7 +73,12 @@ func (o *ChannelOptions) Clean() error {
 	if !o.FPSRestart && (o.FPSThreshold < 50 || o.FPSThreshold > 100) { // hidden while off: never a reason to refuse
 		o.FPSThreshold = DefaultFPSThreshold
 	}
+	if o.Direct() { // the source's bytes pass as they are
+		o.Transcode = ""
+	}
 	switch {
+	case !slices.Contains([]string{"", "1080p", "720p", "480p"}, o.Transcode):
+		return errors.New("engine_options.transcode: \"\", \"1080p\", \"720p\" or \"480p\"")
 	case o.LLOD != "" && o.LLOD != "v2" && o.LLOD != "v3":
 		return errors.New("engine_options.llod: \"\", \"v2\" or \"v3\"")
 	case o.FPSThreshold < 50 || o.FPSThreshold > 100:

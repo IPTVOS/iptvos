@@ -124,10 +124,11 @@ Die Spalte **Qualität** zeigt Symbole, sobald ein laufender Kanal auffällt:
 | **Standbild** | Das Bild hat sich länger nicht verändert. |
 | **Kein Ton** | Die Quelle liefert keinen Ton oder nur Stille. |
 | **Schleife** | Derselbe Inhalt wiederholt sich, statt des Live-Programms. |
+| **Transcoding zu langsam** | Der Server wandelt den Kanal langsamer um, als er läuft (Abschnitt 5.6, Transcoding). Wähle ein kleineres Profil, schalte das Transcoding anderer Kanäle aus oder nimm einen schnelleren Server. |
 | **Niedrige Bitrate** | Die Quelle sendet weniger als 200 kbit/s, zu wenig für ein Bild. Nur ein Hinweis. |
 
-Standbild, Kein Ton und Schleife zählen zu **Probleme**, zusammen mit
-ausgefallenen Kanälen und Quellen mit Problemen. In allen Fällen gilt: Prüfe
+Standbild, Kein Ton, Schleife und zu langsames Transcoding zählen zu **Probleme**, zusammen mit
+ausgefallenen Kanälen und Quellen mit Problemen. Bei Bild und Ton gilt: Prüfe
 die Quelle oder nimm eine andere (Abschnitt 5.1).
 
 ### Filtern und suchen
@@ -564,6 +565,40 @@ wieder geht.
 - Die Stream-Server brauchen den aktuellen Agenten (**Server → Agent aktualisieren**).
 
 Sende nur, woran du die Rechte hast: Plattformen sperren Konten schnell.
+
+#### Transcoding
+
+Normalerweise geben deine Server Bild und Ton so weiter, wie sie kommen. Mit
+einem **Transcoding-Profil** (Karte **Erweitert**, **Ausgabe**) wandelt
+der Server, der die Quelle liest, den Kanal um: das Bild in H.264, höchstens
+**1080p**, **720p** oder **480p** hoch, den Ton in AAC-Stereo. Das hilft, wenn
+
+- eine Quelle HEVC (H.265), 4K, MPEG-2 oder ein Tonformat sendet, das Geräte
+  deiner Zuschauer nicht abspielen,
+- Zuschauer eine langsame Verbindung haben und mit einem kleineren Bild besser
+  fahren.
+
+Gut zu wissen:
+
+- Transcoding braucht **viel Prozessorleistung**, anders als alles andere, was
+  die Stream-Server tun. Fang mit einem Kanal an, sieh ihn dir an und prüfe die
+  Last auf der Seite des Servers, bevor du mehr einschaltest. Nur der
+  Quellserver des Kanals wandelt um; die Server darunter geben das Ergebnis
+  weiter.
+- Kommt der Server nicht nach, zeigt der Kanal **Transcoding zu langsam**
+  (Abschnitt 3).
+- Der Kanal startet etwas später, weil sein Bild erst umgewandelt wird. Das
+  Backup wird beim Start nicht früh geöffnet (**Backup früh öffnen**).
+- Eine **Schleife** wird bei einem umgewandelten Kanal nicht erkannt.
+- Ein kleineres Bild wird nicht vergrößert. Aus Halbbildern werden Vollbilder.
+  HDR wird nicht umgerechnet: Die Farben wirken blass.
+- Untertitel und Videotext im Stream werden nicht weitergegeben. Mit
+  **Alle Codecs streamen** wird jede Tonspur umgewandelt, sonst die erste.
+- Alle bekommen den umgewandelten Kanal, auch beim Catch-up. Eine Änderung gilt
+  ab dem nächsten Start des Kanals, mit **Neustart beim Bearbeiten** sofort.
+- Nicht mit **Direkte Quelle** oder **Direkter Stream**.
+- Aktualisiere dafür deine Stream-Server (**Server → Agent aktualisieren**); ein
+  älterer Agent gibt den Kanal unverändert weiter.
 
 ### 5.7 Server
 

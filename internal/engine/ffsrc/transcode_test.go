@@ -1,0 +1,391 @@
+package ffsrc
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/probe"
+	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
+	"github.com/IPTVOS/iptvos/internal/engine/tstest"
+)
+
+// clip is an MPEG-TS of 6 seconds made with args (codecs, size).
+func clip(t *testing.T, size string, args ...string) []byte {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "clip.ts")
+	a := append([]string{"-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=" + size + ":rate=25", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "6"}, args...)
+	if out, err := exec.Command("ffmpeg", append(a, "-f", "mpegts", f)...).CombinedOutput(); err != nil {
+		t.Fatalf("clip: %v: %s", err, out)
+	}
+	b, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// clips sends them as one source session, with a joint between them, and
+// ends with io.EOF.
+func clips(list ...[]byte) func(context.Context, func([]byte)) error {
+	return func(ctx context.Context, sink func([]byte)) error {
+		for i, b := range list {
+			if i > 0 {
+				sink(source.GetBatch(1))
+			}
+			for len(b) > 0 && ctx.Err() == nil {
+				k := min(len(b), batchPackets*ts.PacketSize)
+				sink(append(source.GetBatch(batchPackets), b[:k]...))
+				b = b[k:]
+			}
+		}
+		if ctx.Err() != nil {
+			return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+		}
+		return &source.Error{Kind: source.KindTransient, Err: io.EOF}
+	}
+}
+
+// probeOut is what ffprobe says of an MPEG-TS: "h264 640x360 yuv420p progressive | aac 2".
+func probeOut(t *testing.T, b []byte) string {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "out.ts")
+	if err := os.WriteFile(f, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	get := func(stream, what string) string {
+		out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", stream, "-show_entries", "stream="+what, "-of", "default=nk=1:nw=1", f).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Fields(string(out))
+		n := strings.Count(what, ",") + 1 // a program repeats its streams
+		return strings.Join(lines[:min(n, len(lines))], " ")
+	}
+	return get("v:0", "codec_name,width,height,pix_fmt,field_order") + " | " + get("a:0", "codec_name,channels")
+}
+
+func TestTranscode(t *testing.T) {
+	needFFmpeg(t)
+	big := clip(t, "1280x720", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "25", "-c:a", "mp2")
+	small := clip(t, "320x180", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "25", "-c:a", "mp2")
+	interlaced := clip(t, "720x576", "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-top", "1", "-b:v", "4M", "-g", "12", "-ac", "6", "-c:a", "ac3")
+	tenBit := clip(t, "640x360", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:keyint=25", "-pix_fmt", "yuv420p10le", "-c:a", "aac")
+	radio := clip(t, "64x64", "-vn", "-map", "1:a", "-c:a", "mp2")
+	late := clip(t, "640x360", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "25", "-c:a", "aac", "-af", "atrim=start=2")
+	for _, c := range []struct {
+		name   string
+		in     [][]byte
+		want   string
+		joints int
+		secs   float64
+	}{
+		{"scaled", [][]byte{big}, "h264 854 480 yuv420p progressive | aac 2", 0, 6},
+		{"interlaced, surround", [][]byte{interlaced}, "h264 600 480 yuv420p progressive | aac 2", 0, 6},
+		{"10 bit, small", [][]byte{tenBit}, "h264 640 360 yuv420p progressive | aac 2", 0, 6},
+		{"another size", [][]byte{small, big, small}, "h264 320 180 yuv420p progressive | aac 2", 2, 18},
+		{"another codec", [][]byte{big, tenBit}, "h264 854 480 yuv420p progressive | aac 2", 1, 12},
+		{"late sound", [][]byte{late}, "h264 640 360 yuv420p progressive | aac 2", 0, 6},
+		{"radio", [][]byte{radio}, " | aac 2", 0, 6},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := testRunner(t)
+			var parts [][]byte
+			part, joints := []byte{}, 0
+			began := time.Now()
+			err := r.Transcode(t.Context(), Profiles["480p"], false, nil, func(b []byte) {
+				if len(b) == 0 {
+					joints++
+					parts, part = append(parts, part), []byte{}
+				}
+				part = append(part, b...)
+			}, clips(c.in...))
+			parts = append(parts, part)
+			if !errors.Is(err, io.EOF) {
+				t.Errorf("ended with %v", err)
+			}
+			if got := probeOut(t, parts[0]); got != c.want {
+				t.Errorf("got  %q\nwant %q", got, c.want)
+			}
+			if joints != c.joints {
+				t.Errorf("%d joints, want %d", joints, c.joints)
+			}
+			if r.Procs() != 0 {
+				t.Errorf("%d FFmpeg left", r.Procs())
+			}
+			secs := 0.0
+			for i, p := range parts {
+				if e := decodeErrors(t, p); e != "" {
+					t.Errorf("part %d: %s", i, e)
+				}
+				if c.name == "radio" {
+					secs = c.secs
+					continue
+				}
+				d := videoDTS(t, p)
+				if len(d) < 2 {
+					t.Fatalf("part %d: %d frames", i, len(d))
+				}
+				secs += d[len(d)-1] - d[0]
+				for k := 1; k < len(d); k++ {
+					if s := d[k] - d[k-1]; s <= 0 || s > 0.3 {
+						t.Errorf("part %d: a step of %.3f s at frame %d", i, s, k)
+					}
+				}
+			}
+			if secs < c.secs-1 || secs > c.secs+1 {
+				t.Errorf("%.1f seconds, want %.0f", secs, c.secs)
+			}
+			t.Logf("%d joints, %.1f s in %v, %s", joints, secs, time.Since(began).Round(time.Millisecond), probeOut(t, parts[len(parts)-1]))
+		})
+	}
+}
+
+// TestTranscodeEnds: FFmpeg that fails ends the session with the reason, a
+// source that ends says its own, and a stopped channel leaves nothing behind.
+func TestTranscodeEnds(t *testing.T) {
+	video := func() []byte { return (&tstest.Gen{}).Frames(60) }
+	forever := func(ctx context.Context, sink func([]byte)) error {
+		for g := (&tstest.Gen{}); ctx.Err() == nil; {
+			sink(append(source.GetBatch(batchPackets), g.Next()...))
+			time.Sleep(5 * time.Millisecond)
+		}
+		return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+	}
+	once := func(ctx context.Context, sink func([]byte)) error {
+		sink(append(source.GetBatch(batchPackets), video()...))
+		<-ctx.Done()
+		return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+	}
+	dead := func(context.Context, func([]byte)) error {
+		return &source.Error{Kind: source.KindDead, Status: 404}
+	}
+	short := func(_ context.Context, sink func([]byte)) error {
+		sink(append(source.GetBatch(batchPackets), video()...))
+		return &source.Error{Kind: source.KindDead, Status: 404}
+	}
+	for _, c := range []struct {
+		name, ffmpeg string
+		run          func(context.Context, func([]byte)) error
+		kind         source.Kind
+		want         string
+	}{
+		{"FFmpeg fails", "sleep 0.1; echo 'no such encoder' >&2; exit 1", forever, source.KindTransient, "transcoding failed: no such encoder"},
+		{"FFmpeg fails while the source waits", "sleep 0.1; echo 'no such encoder' >&2; exit 1", once, source.KindTransient, "transcoding failed: no such encoder"},
+		{"FFmpeg ends", "exit 0", forever, source.KindTransient, "transcoding failed"},
+		{"the source is gone", "cat >/dev/null", dead, source.KindDead, ""},
+		{"the source ends at once", "cat >/dev/null; exit 1", short, source.KindDead, ""},
+		{"stopped", "cat >/dev/null", forever, source.KindStopped, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := testRunner(t)
+			r.FFmpeg = fakeFFmpeg(t, c.ffmpeg)
+			r.Grace = 200 * time.Millisecond
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			err := r.Transcode(ctx, Profiles["480p"], false, nil, func(b []byte) { source.PutBatch(b) }, c.run)
+			if source.KindOf(err) != c.kind || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%v", err)
+			}
+			if r.Procs() != 0 {
+				t.Errorf("%d FFmpeg left", r.Procs())
+			}
+		})
+	}
+}
+
+// TestTranscodeSlow: an FFmpeg that takes packets more slowly than they come
+// is told, and that it is over at the session's end.
+func TestTranscodeSlow(t *testing.T) {
+	r := testRunner(t)
+	r.slowAfter = 300 * time.Millisecond
+	r.FFmpeg = fakeFFmpeg(t, "while dd bs=65536 count=1 2>/dev/null; do sleep 0.05; done")
+	r.Grace = 200 * time.Millisecond
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	var said []bool
+	_ = r.Transcode(ctx, Profiles["480p"], false, func(on bool) { said = append(said, on) }, func(b []byte) { source.PutBatch(b) },
+		func(ctx context.Context, sink func([]byte)) error {
+			for g := (&tstest.Gen{}); ctx.Err() == nil; {
+				sink(append(source.GetBatch(batchPackets), g.Next()...))
+			}
+			return ctx.Err()
+		})
+	if len(said) != 2 || !said[0] || said[1] {
+		t.Errorf("said %v", said)
+	}
+}
+
+// tcRun converts what run sends, as the agent's runner does.
+type tcRun struct {
+	r   *Runner
+	run func(ctx context.Context, spec source.Spec, sink func([]byte)) error
+}
+
+func (x tcRun) Run(ctx context.Context, spec source.Spec, _ func() time.Duration, sink func([]byte)) error {
+	return x.r.Transcode(ctx, Profiles["480p"], false, nil, sink, func(ctx context.Context, sink func([]byte)) error { return x.run(ctx, spec, sink) })
+}
+
+// TestTranscodeNoPicture: a source that sends data without a keyframe is left
+// for the backup, and as a returning main source it is given up again.
+func TestTranscodeNoPicture(t *testing.T) {
+	r := testRunner(t)
+	r.FFmpeg = fakeFFmpeg(t, "exec cat")
+	defer r.StopAll()
+	var open, tries atomic.Int32
+	x := tcRun{r: r, run: func(ctx context.Context, spec source.Spec, sink func([]byte)) error {
+		g := &tstest.Gen{}
+		if spec.URL == "http://a/main" {
+			tries.Add(1)
+			open.Add(1)
+			defer open.Add(-1)
+			g.GOP = 1 << 30
+			b := g.Next() // the tables; its only keyframe is left out
+			sink(append(source.GetBatch(batchPackets), b[:2*ts.PacketSize]...))
+		}
+		for ctx.Err() == nil {
+			sink(append(source.GetBatch(batchPackets), g.Next()...))
+			time.Sleep(10 * time.Millisecond)
+		}
+		return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+	}}
+	c := channel.Start(context.Background(), channel.Config{ID: "b", Sources: []source.Spec{{URL: "http://a/main"}, {URL: "http://a/backup"}}},
+		channel.Timing{PrimaryKeyWait: 500 * time.Millisecond, PrimaryRetry: time.Second, Backoff: time.Millisecond}, x, nil)
+	defer c.Stop()
+	_, release, err := c.Attach(context.Background(), 8*time.Second)
+	if err != nil {
+		t.Fatalf("no backup: %v, %+v", err, c.Status())
+	}
+	defer release()
+	before, given := tries.Load(), false
+	for end := time.Now().Add(6 * time.Second); time.Now().Before(end) && !given; time.Sleep(20 * time.Millisecond) {
+		given = tries.Load() > before+1 // opened beside the backup, given up, opened again
+	}
+	if !given || open.Load() > 1 {
+		t.Errorf("the main source: opened %d times, %d open", tries.Load(), open.Load())
+	}
+}
+
+// TestTranscodeSlowOver: the word "too slow" is taken back when the stream
+// becomes an easier one.
+func TestTranscodeSlowOver(t *testing.T) {
+	r := testRunner(t)
+	r.slowAfter = 300 * time.Millisecond
+	once := filepath.Join(t.TempDir(), "once")
+	r.FFmpeg = fakeFFmpeg(t, "if [ ! -e "+once+" ]; then touch "+once+"; while [ $(dd bs=65536 count=1 2>/dev/null | wc -c) -gt 0 ]; do sleep 0.02; done; else exec cat; fi")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	began := time.Now()
+	var over atomic.Bool
+	slow := false
+	_ = r.Transcode(ctx, Profiles["480p"], false, func(on bool) {
+		if slow && !on && ctx.Err() == nil {
+			over.Store(true)
+			cancel()
+		}
+		slow = on
+	}, func(b []byte) { source.PutBatch(b) }, func(ctx context.Context, sink func([]byte)) error {
+		for g := (&tstest.Gen{KeySize: 30000, FrameSize: 30000}); ctx.Err() == nil && time.Since(began) < time.Second; {
+			sink(append(source.GetBatch(batchPackets), g.Next()...))
+		}
+		sink(source.GetBatch(1))
+		for g := (&tstest.Gen{VideoType: 0x24}); ctx.Err() == nil; {
+			sink(append(source.GetBatch(batchPackets), g.Next()...))
+			time.Sleep(20 * time.Millisecond)
+		}
+		return &source.Error{Kind: source.KindStopped, Err: ctx.Err()}
+	})
+	if !over.Load() {
+		t.Error("still too slow")
+	}
+}
+
+// without leaves the packets of pid out of b from byte from on.
+func without(b []byte, pid uint16, from int) []byte {
+	out := append([]byte(nil), b[:from]...)
+	for b = b[from:]; len(b) >= ts.PacketSize; b = b[ts.PacketSize:] {
+		if ts.PID(b) != pid {
+			out = append(out, b[:ts.PacketSize]...)
+		}
+	}
+	return out
+}
+
+// TestTranscodeSound: sound that is announced and never comes, stops or comes
+// later does not hold up the picture; a stopped channel ends its FFmpeg at once.
+func TestTranscodeSound(t *testing.T) {
+	needFFmpeg(t)
+	enc := []string{"-t", "14", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "25"}
+	full := clip(t, "640x360", append(enc, "-c:a", "mp2")...)
+	two := clip(t, "640x360", append(enc, "-map", "0:v", "-map", "1:a", "-map", "1:a", "-c:a", "mp2", "-metadata:s:a:0", "language=deu", "-metadata:s:a:1", "language=eng")...)
+	third := len(full) / ts.PacketSize / 3 * ts.PacketSize
+	later := append(without(full[:third], 0x101, 0), full[third:]...)
+	for _, c := range []struct {
+		name   string
+		in     []byte
+		all    bool
+		joints int
+		sound  int // audio tracks at the end
+	}{
+		{"all there", two, true, 0, 2},
+		{"never", without(full, 0x101, 0), false, 0, 0},
+		{"one of two never", without(two, 0x102, 0), true, 0, 1},
+		{"stops", without(full, 0x101, third), false, 0, 1},
+		{"comes later", later, false, 1, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := testRunner(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			began, last := time.Now(), time.Now()
+			var gap time.Duration
+			var out []byte
+			var stopped time.Time
+			joints := 0
+			err := r.Transcode(ctx, Profiles["480p"], c.all, nil, func(b []byte) {
+				if len(b) == 0 {
+					joints, out = joints+1, nil
+				}
+				if len(b) > ts.PacketSize {
+					gap, last = max(gap, time.Since(last)), time.Now()
+				}
+				out = append(out, b...)
+			}, func(ctx context.Context, sink func([]byte)) error {
+				p := &pacer{sleep: sleepCtx}
+				for b := c.in; len(b) > 0 && time.Since(began) < 11*time.Second; {
+					k := min(len(b), 7*ts.PacketSize)
+					if !p.wait(ctx, b[:k]) {
+						break
+					}
+					sink(append(source.GetBatch(batchPackets), b[:k]...))
+					b = b[k:]
+				}
+				stopped = time.Now()
+				cancel()
+				return &source.Error{Kind: source.KindStopped, Err: context.Canceled}
+			})
+			if source.KindOf(err) != source.KindStopped || time.Since(stopped) > time.Second {
+				t.Errorf("ended %v after the stop: %v", time.Since(stopped), err)
+			}
+			if gap > 4*time.Second {
+				t.Errorf("nothing for %v", gap)
+			}
+			if res := probe.Probe(out); res.Video == nil || len(res.Audio) != c.sound || joints != c.joints {
+				t.Errorf("%d joints, %+v %+v", joints, res.Video, res.Audio)
+			} else if c.sound == 2 && res.Audio[0].Language+res.Audio[1].Language != "deueng" {
+				t.Errorf("languages %+v", res.Audio)
+			}
+			t.Logf("longest silence %v, %d joints", gap.Round(time.Millisecond), joints)
+		})
+	}
+}
