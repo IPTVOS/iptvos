@@ -1,6 +1,8 @@
 // Package restream scores lines that look like someone re-sells or re-streams
 // them: one stream held around the clock, server addresses, streaming tools
-// as player, many addresses or countries.
+// as player, many addresses or countries. And lines that copy the library:
+// many titles fetched nearly whole in far less time than they take to watch
+// (fetch.go).
 //
 // The main rule (#449): a connection plays one thing at a time – a channel, a
 // movie or an episode. A viewer switches; a restream holds one stream day
@@ -36,7 +38,7 @@ const (
 
 // Reason is one signal of a score.
 type Reason struct {
-	Key    string `json:"key"` // one_stream | datacenter | tool | player_lib | nonstop | many_ips | countries
+	Key    string `json:"key"` // one_stream | library | datacenter | tool | player_lib | nonstop | many_ips | countries
 	Points int    `json:"points"`
 	Detail string `json:"detail"` // e.g. the network, the user agent, hours a day
 }
@@ -60,6 +62,7 @@ type Service struct {
 	log    *i18n.Logger
 	notify *notify.Service
 	tz     func() *time.Location // the panel's timezone (Settings › General)
+	fetch  *Fetches              // what the lines fetch of the library (nil: not counted)
 }
 
 func New(st *store.Store, host Hosting, watch WatchMinutes, log *i18n.Logger, tz func() *time.Location) *Service {
@@ -70,6 +73,9 @@ func New(st *store.Store, host Hosting, watch WatchMinutes, log *i18n.Logger, tz
 }
 
 func (s *Service) SetNotifier(n *notify.Service) { s.notify = n }
+
+// SetFetches plugs in the count of what the lines fetch of the library.
+func (s *Service) SetFetches(f *Fetches) { s.fetch = f }
 
 // Run scores the lines every hour.
 func (s *Service) Run(ctx context.Context) {
@@ -96,6 +102,7 @@ type Signals struct {
 	IPs     []store.LineIPRow
 	Minutes []int       // watch minutes of the last days, newest first (every connection)
 	Top     []TopStream // the thing played longest on each of those days
+	Copy    Copy        // the titles it fetched nearly whole in the last day
 }
 
 // TopStream is the thing a line played longest on a day.
@@ -127,6 +134,10 @@ func Score(sig Signals, hosting func(ip string) (bool, string)) (int, []Reason) 
 	}
 	if oneStream {
 		reasons = append(reasons, Reason{"one_stream", 60, strings.TrimSpace(trim(longest.Name, 60) + " · " + strconv.Itoa(longest.Minutes/60) + " h")})
+	}
+	// Far more of the library than its screens can show: it is copied.
+	if sig.Copy.Suspect() {
+		reasons = append(reasons, Reason{"library", 60, sig.Copy.detail()})
 	}
 	// Server addresses: restreams run in data centres, viewers at home.
 	var nets []string
@@ -235,10 +246,14 @@ func (s *Service) Evaluate(ctx context.Context) error {
 		}
 		tops = append(tops, top)
 	}
+	copies, err := s.copies(ctx, uids)
+	if err != nil {
+		return err
+	}
 	names := map[string]string{}
 	scores := map[int64]store.RestreamScore{}
 	for uid, list := range ips {
-		sig := Signals{IPs: list}
+		sig := Signals{IPs: list, Copy: copies[uid]}
 		for i, d := range days {
 			sig.Minutes = append(sig.Minutes, d[uid])
 			t := tops[i][uid]

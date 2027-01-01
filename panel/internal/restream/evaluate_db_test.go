@@ -2,6 +2,7 @@ package restream
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"testing"
@@ -93,4 +94,106 @@ func TestTrimKeepsWholeLetters(t *testing.T) {
 	if got := trim("abc", 3); got != "abc" {
 		t.Errorf("short text: %q", got)
 	}
+}
+
+// TestEvaluateCopy runs against a throwaway database: a line that fetched a
+// dozen films nearly whole within an hour is a suspect with a reason the
+// team can read; one that watched them over two days, and one that looked
+// into them, are not.
+func TestEvaluateCopy(t *testing.T) {
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: url, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	tag := time.Now().Format("150405.000000")
+	var lib int
+	if err := pool.QueryRow(ctx, `INSERT INTO vod_libraries (name, kind, source) VALUES ($1, 'movie', 'remote') RETURNING id`, "copy-"+tag).Scan(&lib); err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Exec(ctx, `DELETE FROM vod_libraries WHERE id = $1`, lib)
+	const size = 1 << 30
+	var films []int64
+	for i := 0; i < 12; i++ {
+		var id int64
+		name := "copy-" + tag + "-" + string(rune('a'+i))
+		if err := pool.QueryRow(ctx, `INSERT INTO vod_items (library_id, kind, folder, title) VALUES ($1, 'movie', $2, $2) RETURNING id`, lib, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO vod_files (rel_path, size, mtime, item_id, container, source_url, duration_ms)
+			VALUES ($1, 1, 1, $2, 'mp4', 'http://203.0.113.9/' || $1, 5400000)`, name, id); err != nil {
+			t.Fatal(err)
+		}
+		films = append(films, id)
+	}
+	line := func(name string) int64 {
+		var uid int64
+		if err := pool.QueryRow(ctx, `INSERT INTO users (username, password, max_connections) VALUES ($1, 'x', 1) RETURNING id`, name+tag).Scan(&uid); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, uid) })
+		if _, err := pool.Exec(ctx, `INSERT INTO line_ips (user_id, ip) VALUES ($1, '192.0.2.7')`, uid); err != nil {
+			t.Fatal(err)
+		}
+		return uid
+	}
+	copier, viewer, looker := line("copier"), line("viewer"), line("looker")
+	now := time.Now()
+	fs := &fetchedStore{got: map[int64][]cache.Fetched{}}
+	for i, id := range films {
+		title := fetchTitle(id, 0)
+		at := now.Add(-time.Hour + time.Duration(i)*5*time.Minute)
+		fs.got[copier] = append(fs.got[copier], cache.Fetched{Title: title, Bytes: size * 9 / 10, Size: size, First: at, Last: at.Add(4 * time.Minute)})
+		at = now.Add(-23*time.Hour + time.Duration(i)*110*time.Minute)
+		fs.got[viewer] = append(fs.got[viewer], cache.Fetched{Title: title, Bytes: size, Size: size, First: at, Last: at.Add(90 * time.Minute)})
+		fs.got[looker] = append(fs.got[looker], cache.Fetched{Title: title, Bytes: size / 5, Size: size, First: at, Last: at.Add(time.Minute)})
+	}
+	st := store.New(pool)
+	s := New(st, noHosting{}, &fakeWatch{}, nil, func() *time.Location { return time.UTC })
+	s.SetFetches(NewFetches(fs))
+	if err := s.Evaluate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.RestreamSuspects(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, x := range list {
+		switch x.UserID {
+		case copier:
+			found = true
+			var rs []Reason
+			if err := json.Unmarshal(x.Reasons, &rs); err != nil || x.Score != 60 || len(rs) != 1 ||
+				rs[0] != (Reason{Key: "library", Points: 60, Detail: "12 titles, 18 h of film in 1 h"}) {
+				t.Errorf("the copier: %d %s", x.Score, x.Reasons)
+			}
+		case viewer, looker:
+			t.Errorf("a viewer is a suspect: %d %s", x.Score, x.Reasons)
+		}
+	}
+	if !found {
+		t.Error("the copier is no suspect")
+	}
+}
+
+type fetchedStore struct{ got map[int64][]cache.Fetched }
+
+func (f *fetchedStore) AddFetched(context.Context, []cache.Fetched) error { return nil }
+func (f *fetchedStore) FetchedSince(_ context.Context, lines []int64, _ time.Time) (map[int64][]cache.Fetched, error) {
+	out := map[int64][]cache.Fetched{}
+	for _, l := range lines {
+		if list := f.got[l]; list != nil {
+			out[l] = list
+		}
+	}
+	return out, nil
 }
