@@ -169,6 +169,27 @@ Pro Zeile:
 Im Beispiel klickst du vor der großen Änderung auf **Jetzt sichern** und dann
 auf **Herunterladen**.
 
+#### Wiederherstellen testen {#wiederherstellen-testen}
+
+Ein Backup nützt nur, wenn es sich wiederherstellen lässt. **Wiederherstellen testen**
+im Menü **Aktionen** eines Backups probiert es aus: Das Panel öffnet die Datei mit der
+jetzigen Passphrase, spielt sie in eine eigene, leere Datenbank auf diesem Server
+zurück, zählt Konten, Lines, Sender und Dateien und löscht dort alles wieder. Dein
+Panel läuft weiter, und nichts darin ändert sich. Das Ergebnis steht über der Liste.
+
+Mit **Wiederherstellen einmal pro Woche testen** in den **Backup-Einstellungen** macht
+das Panel das nach einem automatischen Backup von selbst. Schlägt dieser Test fehl,
+melden es das **Dashboard** und die Benachrichtigungen, und das Panel testet das nächste
+automatische Backup erneut.
+
+- Der Test braucht so viel freien Speicherplatz wie die Datenbank und ein Viertel mehr,
+  dazu das, was ein Backup frei lässt (Abschnitt 2.3). Solange er läuft, entsteht kein
+  Backup.
+- Er prüft die Datei auf diesem Server, nicht ihre Kopie am zweiten Ort, und auch nicht,
+  ob du die Passphrase noch kennst: Schreib sie auf.
+- „Die jetzige Passphrase öffnet es nicht“ bei einem alten Backup: Es braucht die
+  Passphrase, mit der es erstellt wurde. Neuere können trotzdem in Ordnung sein.
+
 ### 2.6 Auf einem neuen Server wiederherstellen
 
 Der Kasten **Auf einem neuen Server wiederherstellen** auf der Seite sagt, wie:

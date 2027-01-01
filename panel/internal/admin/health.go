@@ -175,6 +175,9 @@ func (h *Handler) healthReport(ctx context.Context) (_ []serverHealth, _ []healt
 			global = append(global, healthIssue{Level: "warning", Key: "admin.issue_backup_files", Link: "/backups", Args: map[string]string{"value": strconv.Itoa(n)}})
 		}
 	}
+	if h.backups != nil && h.backups.CheckProblem(ctx) != "" { // the page says why
+		global = append(global, healthIssue{Level: "warning", Key: "admin.issue_backup_check", Link: "/backups"})
+	}
 	if h.backups != nil && h.backups.RemoteProblem(ctx) != "" { // the page says why
 		global = append(global, healthIssue{Level: "warning", Key: "admin.issue_backup_remote", Link: "/backups"})
 	}

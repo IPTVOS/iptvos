@@ -188,12 +188,17 @@ func overlayState(r *lbRig, line uint64) string {
 	return ""
 }
 
+// shortOverlays: encodes by the stand-in FFmpeg that end soon after their viewer.
+func shortOverlays(t *testing.T) func(*Agent) {
+	return func(a *Agent) {
+		a.ff.FFmpeg, a.ff.Dir = fakeFFmpeg(t, false), t.TempDir()
+		a.ov.linger, a.ov.retry = 300*time.Millisecond, time.Hour
+	}
+}
+
 func TestOverlayLifecycleAndLimits(t *testing.T) {
-	linger, retry := OverlayLinger, OverlayRetry
-	OverlayLinger, OverlayRetry = 300*time.Millisecond, time.Hour
-	t.Cleanup(func() { OverlayLinger, OverlayRetry = linger, retry })
 	m := newTestMain(t)
-	r := newLBRig(t, m, 7, uplink.Policy{}, func(a *Agent) { a.ff.FFmpeg, a.ff.Dir = fakeFFmpeg(t, false), t.TempDir() })
+	r := newLBRig(t, m, 7, uplink.Policy{}, shortOverlays(t))
 	r.a.ov.max = 1
 	waitUntil(t, "connected", 5*time.Second, connected(r))
 	ov := func(line uint64) uplink.Overlay {
@@ -269,11 +274,8 @@ func TestOverlayLifecycleAndLimits(t *testing.T) {
 // the one about to close (#157: the viewer read its buffer and was cut off
 // with EOF).
 func TestOverlayCancelledJobNotJoined(t *testing.T) {
-	linger := OverlayLinger
-	OverlayLinger = 300 * time.Millisecond
-	t.Cleanup(func() { OverlayLinger = linger })
 	m := newTestMain(t)
-	r := newLBRig(t, m, 7, uplink.Policy{}, func(a *Agent) { a.ff.FFmpeg, a.ff.Dir = fakeFFmpeg(t, false), t.TempDir() })
+	r := newLBRig(t, m, 7, uplink.Policy{}, shortOverlays(t))
 	waitUntil(t, "connected", 5*time.Second, connected(r))
 	r.setFingerprint(t, false, uplink.Overlay{Line: 5, Channel: testNum, Text: "line five"})
 	id := ""
@@ -303,11 +305,8 @@ func TestOverlayCancelledJobNotJoined(t *testing.T) {
 }
 
 func TestOverlayHLS(t *testing.T) {
-	linger := OverlayLinger
-	OverlayLinger = 300 * time.Millisecond
-	t.Cleanup(func() { OverlayLinger = linger })
 	m := newTestMain(t)
-	r := newLBRig(t, m, 7, uplink.Policy{}, func(a *Agent) { a.ff.FFmpeg, a.ff.Dir = fakeFFmpeg(t, false), t.TempDir() })
+	r := newLBRig(t, m, 7, uplink.Policy{}, shortOverlays(t))
 	waitUntil(t, "connected", 5*time.Second, connected(r))
 	r.setFingerprint(t, true, uplink.Overlay{Line: 5, Channel: testNum, Text: "line five"})
 
@@ -333,7 +332,7 @@ func TestOverlayHLS(t *testing.T) {
 	onlyLine(t, "the encode's segment", scanMarks(seg), 7, 5)
 	// the session ends: the encode follows after the linger
 	r.lb.endSession(strings.SplitN(variants[0], "?s=", 2)[1])
-	waitUntil(t, "the encode stops", 5*time.Second+OverlayLinger, func() bool { return r.a.ff.Procs() == 0 })
+	waitUntil(t, "the encode stops", 5*time.Second+r.a.ov.linger, func() bool { return r.a.ff.Procs() == 0 })
 
 	// over the server's limit: the line's HLS session plays the channel
 	// without the text (its segments, no redirect loop)

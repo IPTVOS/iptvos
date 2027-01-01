@@ -334,10 +334,17 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 
 // RestoreOptions say where a restore puts things.
 type RestoreOptions struct {
-	DatabaseURL string // an empty database (a superuser's login: the restore makes the schema)
-	PgBinDir    string // pg_restore's folder ("" = PATH)
-	SettingsOut string // the settings as KEY=VALUE lines ("" = not written)
-	DataDir     string // DATA_DIR ("" = the files are skipped)
+	DatabaseURL string    // an empty database (a superuser's login: the restore makes the schema)
+	PgBinDir    string    // pg_restore's folder ("" = PATH)
+	SettingsOut string    // the settings as KEY=VALUE lines ("" = not written)
+	DataDir     string    // DATA_DIR ("" = the files are skipped)
+	Seen        *Contents // filled with what the backup holds (nil = not wanted)
+}
+
+// Contents is what a backup holds besides the database.
+type Contents struct {
+	Keys  map[string]bool // the settings that have a value
+	Files int
 }
 
 // entryReader reads one entry's content.
@@ -354,7 +361,7 @@ func (e *entryReader) Read(p []byte) (int, error) {
 		}
 		var b [4]byte
 		if _, err := io.ReadFull(e.r, b[:]); err != nil {
-			return 0, io.ErrUnexpectedEOF
+			return 0, readErr(err)
 		}
 		e.left = binary.BigEndian.Uint32(b[:])
 		if e.left == 0 {
@@ -368,9 +375,18 @@ func (e *entryReader) Read(p []byte) (int, error) {
 	k, err := e.r.Read(p)
 	e.left -= uint32(k)
 	if err == io.EOF {
-		err = io.ErrUnexpectedEOF
+		err = ErrDamaged
 	}
 	return k, err
+}
+
+// readErr is why a backup cannot be read on: what the decryption says, else
+// that it ends too early.
+func readErr(err error) error {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return ErrDamaged
+	}
+	return err
 }
 
 // Restore reads a backup with pass and puts it back: the database into
@@ -387,7 +403,7 @@ func Restore(ctx context.Context, r io.Reader, pass []byte, opt RestoreOptions) 
 	for {
 		var lb [2]byte
 		if _, err := io.ReadFull(br, lb[:]); err != nil {
-			return man, errors.New("the backup file is cut off")
+			return man, readErr(err)
 		}
 		n := binary.BigEndian.Uint16(lb[:])
 		if n == 0 {
@@ -396,10 +412,10 @@ func Restore(ctx context.Context, r io.Reader, pass []byte, opt RestoreOptions) 
 		name := make([]byte, n)
 		var mb [4]byte
 		if _, err := io.ReadFull(br, name); err != nil {
-			return man, errors.New("the backup file is cut off")
+			return man, readErr(err)
 		}
 		if _, err := io.ReadFull(br, mb[:]); err != nil {
-			return man, errors.New("the backup file is cut off")
+			return man, readErr(err)
 		}
 		mode := fs.FileMode(binary.BigEndian.Uint32(mb[:])) & 0o777
 		body := &entryReader{r: br}
@@ -416,7 +432,7 @@ func Restore(ctx context.Context, r io.Reader, pass []byte, opt RestoreOptions) 
 		case man == nil:
 			return nil, ErrFormat
 		case nm == entrySettings:
-			if err := restoreSettings(body, opt.SettingsOut); err != nil {
+			if err := restoreSettings(body, opt.SettingsOut, opt.Seen); err != nil {
 				return man, err
 			}
 		case nm == entryDatabase:
@@ -427,6 +443,9 @@ func Restore(ctx context.Context, r io.Reader, pass []byte, opt RestoreOptions) 
 		case strings.HasPrefix(nm, dataPrefix):
 			if err := restoreFile(body, opt.DataDir, strings.TrimPrefix(nm, dataPrefix), mode); err != nil {
 				return man, err
+			}
+			if opt.Seen != nil {
+				opt.Seen.Files++
 			}
 		}
 		if _, err := io.Copy(io.Discard, body); err != nil { // what the case did not read
@@ -439,10 +458,18 @@ func Restore(ctx context.Context, r io.Reader, pass []byte, opt RestoreOptions) 
 	return man, nil
 }
 
-func restoreSettings(body io.Reader, out string) error {
+func restoreSettings(body io.Reader, out string, seen *Contents) error {
 	raw, err := io.ReadAll(io.LimitReader(body, 1<<20))
 	if err != nil {
 		return err
+	}
+	if seen != nil {
+		seen.Keys = map[string]bool{}
+		for _, l := range strings.Split(string(raw), "\n") {
+			if k, v, ok := strings.Cut(l, "="); ok && v != "" {
+				seen.Keys[k] = true
+			}
+		}
 	}
 	if out == "" {
 		return nil
@@ -458,6 +485,20 @@ func restoreSettings(body io.Reader, out string) error {
 		}
 	}
 	return os.WriteFile(out, []byte(b.String()), 0o600)
+}
+
+// readNoting keeps why reading stopped, apart from why writing did.
+type readNoting struct {
+	r   io.Reader
+	err error
+}
+
+func (n *readNoting) Read(p []byte) (int, error) {
+	k, err := n.r.Read(p)
+	if err != nil && err != io.EOF {
+		n.err = err
+	}
+	return k, err
 }
 
 func restoreDB(ctx context.Context, body io.Reader, opt RestoreOptions) error {
@@ -479,9 +520,13 @@ func restoreDB(ctx context.Context, body io.Reader, opt RestoreOptions) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("pg_restore: %w", err)
 	}
-	_, cerr := io.Copy(in, body)
+	from := &readNoting{r: body}
+	_, cerr := io.Copy(in, from)
 	in.Close()
 	werr := cmd.Wait()
+	if from.err != nil { // pg_restore only saw that its input ended
+		return readErr(from.err)
+	}
 	if werr != nil {
 		return fmt.Errorf("pg_restore: %v: %s", werr, strings.TrimSpace(stderr.String()))
 	}

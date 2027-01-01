@@ -38,7 +38,7 @@ import (
 )
 
 // Overlay timing.
-var (
+const (
 	OverlayLinger = 15 * time.Second // the encode outlives its last viewer this long (a player reconnecting)
 	OverlayRetry  = time.Minute      // a failed encode is not started again for this long
 )
@@ -49,6 +49,8 @@ var errOverlay = errors.New("visible fingerprint not available")
 type overlayMgr struct {
 	a   *Agent
 	max int
+	// OverlayLinger and OverlayRetry (tests: shorter; set before the agent runs)
+	linger, retry time.Duration
 
 	mu      sync.Mutex
 	gen     uint64 // the last job's number
@@ -91,7 +93,7 @@ func newOverlayMgr(a *Agent, c FingerprintConfig) *overlayMgr {
 	case n < 0:
 		n = 0
 	}
-	return &overlayMgr{a: a, max: n, jobs: map[ovKey]*ovJob{}, refused: map[ovKey]int{}, failed: map[ovKey]ovFailure{}}
+	return &overlayMgr{a: a, max: n, linger: OverlayLinger, retry: OverlayRetry, jobs: map[ovKey]*ovJob{}, refused: map[ovKey]int{}, failed: map[ovKey]ovFailure{}}
 }
 
 func (j *ovJob) ended() bool {
@@ -134,7 +136,7 @@ func (m *overlayMgr) acquire(id string, line uint64) (*ovJob, func(), error) {
 		}
 		return j, m.releaser(j), nil
 	}
-	if f, ok := m.failed[k]; ok && time.Since(f.at) < OverlayRetry {
+	if f, ok := m.failed[k]; ok && time.Since(f.at) < m.retry {
 		return nil, nil, errOverlay
 	}
 	running := 0
@@ -181,7 +183,7 @@ func (m *overlayMgr) releaser(j *ovJob) func() {
 				return
 			}
 			var t *time.Timer
-			t = time.AfterFunc(OverlayLinger, func() {
+			t = time.AfterFunc(m.linger, func() {
 				// under m.mu: acquire cannot take the job between the check
 				// and the cancel, and sees it stopping after it; a timer
 				// acquire stopped too late (no longer j.linger) does nothing
@@ -272,7 +274,7 @@ func (m *overlayMgr) states() []uplink.OverlayState {
 		}
 	}
 	for k, f := range m.failed {
-		if !seen[k] && time.Since(f.at) < OverlayRetry {
+		if !seen[k] && time.Since(f.at) < m.retry {
 			out = append(out, uplink.OverlayState{Line: k.line, Channel: k.ch, State: uplink.OverlayFailed, Error: f.err})
 		}
 	}
