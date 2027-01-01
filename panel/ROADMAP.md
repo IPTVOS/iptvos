@@ -12,6 +12,6 @@ really contains is in the changelog.
 
 ## Later
 
-- Transcoding on the stream servers.
+- Transcoding with graphics cards, and one channel in several qualities.
 - Faster lists on panels with very many channels, titles and lines.
 - Folders and schedules for custom channels.

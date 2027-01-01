@@ -50,7 +50,7 @@ test('viewers and restart', () => {
 });
 
 test('the issue filters', () => {
-  const none = { frozen: false, noAudio: false, loops: 0, lowBitrate: false };
+  const none = { frozen: false, noAudio: false, loops: 0, lowBitrate: false, slow: false };
   const x = { status: 'online', quality: none, noServer: false, noEPG: false };
   const hits = (y) => ISSUES.filter((f) => f && matchesIssue(f, { ...x, ...y }));
   assert.deepEqual(hits({}), []);
@@ -61,6 +61,7 @@ test('the issue filters', () => {
   assert.deepEqual(hits({ status: 'down', noServer: true }), ['any', 'failing', 'no_server']);
   assert.deepEqual(hits({ noEPG: true }), ['no_epg']);
   assert.equal(hasQualityProblem({ ...none, lowBitrate: true }), false);
+  assert.equal(hasQualityProblem({ ...none, slow: true }), true);
   assert.deepEqual(qualityOf({ online: false, frozen: true }), none);
   assert.equal(qualityOf({ online: true, loops: 2 }).loops, 2);
 });

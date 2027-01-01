@@ -27,6 +27,7 @@ func TestChannelOptions(t *testing.T) {
 		"time":      func(o *ChannelOptions) { o.AutoRestartTime = "6:00" },
 		"direct":    func(o *ChannelOptions) { o.DirectSource, o.DirectStream = true, true },
 		"sid":       func(o *ChannelOptions) { o.CustomSID = strings.Repeat("1", 65) },
+		"transcode": func(o *ChannelOptions) { o.Transcode = "4k" },
 		"control":   func(o *ChannelOptions) { o.CustomSID = "a\nb" },
 	} {
 		o := DefaultChannelOptions()
@@ -41,8 +42,8 @@ func TestChannelOptions(t *testing.T) {
 		t.Fatalf("threshold of a restart that is off: %+v %v", o, err)
 	}
 	o = DefaultChannelOptions()
-	o.CustomSID, o.DirectSource = "  2B66 ", true
-	if err := o.Clean(); err != nil || o.CustomSID != "2B66" || o.Recorded() {
+	o.CustomSID, o.DirectSource, o.Transcode = "  2B66 ", true, "720p"
+	if err := o.Clean(); err != nil || o.Transcode != "" || o.CustomSID != "2B66" || o.Recorded() {
 		t.Fatalf("%+v %v", o, err)
 	}
 }

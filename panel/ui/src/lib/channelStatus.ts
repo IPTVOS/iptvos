@@ -53,22 +53,23 @@ export const sourceFailing = (st: ChannelStatus) => st === 'down' || st === 'pro
 export const canRestartDown = (engine?: EngineChannelView) => engine?.reason !== 'no_server' && engine?.reason !== 'provider_disabled';
 
 /** Quality problems of a running channel as the stream servers see them. */
-export interface QualityFlags { frozen: boolean; noAudio: boolean; loops: number; lowBitrate: boolean }
+export interface QualityFlags { frozen: boolean; noAudio: boolean; loops: number; lowBitrate: boolean; slow: boolean }
 
 /** The live state (every few seconds) first, the health records as a fallback. */
 export function qualityOf(live?: ChannelState, health?: HealthData, id?: number): QualityFlags {
   const q = id !== undefined ? health?.quality.get(id) : undefined;
-  if (!live?.online) return { frozen: false, noAudio: false, loops: 0, lowBitrate: false };
+  if (!live?.online) return { frozen: false, noAudio: false, loops: 0, lowBitrate: false, slow: false };
   return {
     frozen: !!(live.frozen ?? q?.frozen),
     noAudio: !!(live.no_audio ?? q?.no_audio),
     loops: live.loops ?? q?.loops ?? 0,
     lowBitrate: !!(live.low_bitrate ?? q?.low_bitrate),
+    slow: !!live.transcode_slow,
   };
 }
 
-/** Frozen, looping or silent: listed under "Problems" (low bitrate is only a hint). */
-export const hasQualityProblem = (f: QualityFlags) => f.frozen || f.noAudio || f.loops > 0;
+/** Frozen, looping, silent or converted too slowly: listed under "Problems" (low bitrate is only a hint). */
+export const hasQualityProblem = (f: QualityFlags) => f.frozen || f.noAudio || f.loops > 0 || f.slow;
 
 export type IssueFilter = '' | 'any' | 'frozen' | 'no_audio' | 'looping' | 'low_bitrate' | 'failing' | 'no_epg' | 'no_server';
 export const ISSUES: readonly IssueFilter[] = ['', 'any', 'frozen', 'no_audio', 'looping', 'low_bitrate', 'failing', 'no_epg', 'no_server'];

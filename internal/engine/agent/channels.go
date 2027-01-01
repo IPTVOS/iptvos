@@ -214,7 +214,7 @@ func fromUplink(list []uplink.Channel) []channel.Config {
 			TimeshiftDays: c.TimeshiftDays, MinuteDelay: c.MinuteDelay, DelayFallback: c.DelayFallback},
 			Options: channel.Options{GenPTS: c.GenPTS, NativeFrames: c.NativeFrames, Probesize: c.Probesize, LLOD: c.LLOD,
 				DirectSource: c.DirectSource, DirectStream: c.DirectStream, FPSRestart: c.FPSRestart, FPSThreshold: c.FPSThreshold,
-				AutoRestart: c.AutoRestart, RestartOnEdit: c.RestartOnEdit}}
+				AutoRestart: c.AutoRestart, RestartOnEdit: c.RestartOnEdit, Transcode: c.Transcode}}
 		for _, s := range c.Sources {
 			spec := source.Spec{URL: s.URL, Proxy: s.Proxy, UserAgent: s.UserAgent, Cookie: s.Cookie, Headers: s.Headers, HLSMaxBandwidth: s.HLSMaxBandwidth}
 			if p := s.Playout; p != nil {
