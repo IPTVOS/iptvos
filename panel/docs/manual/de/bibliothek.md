@@ -520,7 +520,8 @@ Das Menü **Aktionen**:
 | Aktion | Wirkung |
 |---|---|
 | **Zuordnung korrigieren…** | Den richtigen Titel aus TMDB wählen. Suche nach dem Titel, gib die TMDB-Nummer ein oder füge den Link von themoviedb.org ein. |
-| **Metadaten neu laden** | Holt Poster und Texte neu von TMDB. |
+| **Details bearbeiten…** | Die Details selbst eintragen, siehe „Details von Hand“ unten. |
+| **Metadaten neu laden** | Holt Poster und Texte neu von TMDB. Felder, die du selbst eingetragen hast, bleiben. |
 | **In andere Bibliothek verschieben…** | „Der Titel behält seine Links, Server und seine Kategorie. Automatische Kategorien und Bouquets richten sich nach der neuen Bibliothek.“ Erscheint, wenn es eine weitere Bibliothek derselben Art gibt. |
 | **Nach Sprache trennen…** | Siehe unten. Erscheint, wenn der Titel mehr als einen Link hat. |
 | **Titel löschen…** | „Der Titel und seine Links verschwinden, auch in den Apps, und eigene Kanäle verlieren ihn. Dateien auf deinen Streamservern bleiben dort. Ein neuer Import der Playlist legt den Titel wieder an.“ |
@@ -556,6 +557,36 @@ haben. **Nach Sprache trennen…** zeigt dann die Sprachen, die in den Gruppen u
 Namen der Playlist gefunden wurden, mit der Zahl der Links und Folgen; **Trennen**
 gibt jeder Sprache einen eigenen Titel. Links mit unbekannter Sprache bleiben im
 Titel. Von selbst trennt das Panel nie.
+
+**Details von Hand.** Für eigene Aufnahmen, Sport oder Titel, die TMDB nicht
+kennt, öffnet **Details bearbeiten…** jedes Feld: **Titel**, **Jahr**,
+**Erscheinungsdatum**, **Handlung**, **Genres**, **Besetzung**, **Regie**,
+**Land**, **Laufzeit**, **Bewertung**, **Trailer**, **Poster** und
+**Hintergrundbild**. Für ein Bild trägst du eine Adresse (`https://…`) ein oder
+klickst **Hochladen…** und wählst ein PNG oder JPEG mit höchstens 4 MB; das
+Panel verkleinert große Bilder und liefert sie von deinem Server aus.
+**Trailer** nimmt die Adresse eines YouTube-Videos oder seinen Schlüssel.
+
+Ein Titel hat seine Texte in einer Sprache: in der, in der seine Details
+abgerufen werden (die seiner Kategorie, sonst die der Bibliothek). Das Fenster
+nennt sie oben.
+
+Ein Feld, das du änderst, wird dein eigenes und zeigt **Eigener Wert**.
+**Metadaten neu laden**, die Erneuerung von selbst, **Zuordnung korrigieren…**
+und ein neuer Import der Playlist ändern es nicht mehr; die anderen Felder
+folgen weiter TMDB. **Gefundenen Wert verwenden** unter dem Feld gibt es
+zurück: Es zeigt wieder, was TMDB gefunden hat, oder nichts, wenn nichts
+gefunden wurde, und folgt ab dann wieder TMDB.
+
+Bei einer Serie bearbeitet der Stift neben einer Folge auf dieselbe Weise ihren
+**Titel**, ihre **Handlung**, ihr **Ausstrahlungsdatum** und ihr **Bild**.
+**Staffel bearbeiten…** gibt der Staffel eigene Angaben: **Name**, **Handlung**
+und **Poster**; leer nennen die Apps die Staffel nach ihrer Nummer und zeigen
+das Poster der Serie.
+
+Die Apps, das Portal und der Webplayer zeigen die geänderten Details sofort.
+Jede Änderung steht im **Audit-Log**. Titel von Erwachsenen-Bibliotheken lassen
+sich hier nicht bearbeiten.
 
 ### 5.3 Viele Titel auf einmal
 

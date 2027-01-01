@@ -192,6 +192,15 @@ Titel nach so vielen Tagen neu; ist es aus, bekommt ein Titel seine Metadaten
 einmal, und die Schaltfläche **TMDB** auf **Bibliothek › Filme** und **Serien**
 holt sie von Hand neu.
 
+**Zuordnungsregeln** helfen, wenn eine Datei oder ein Playlist-Eintrag einen
+Titel hat, den TMDB nicht findet. Trag den **Titel der Datei oder des
+Playlist-Eintrags** ein und unter **Suchtitel oder TMDB-ID** den Titel, nach dem
+stattdessen gesucht wird, oder nur Ziffern für die TMDB-Nummer des richtigen
+Titels. Wähle **Film** oder **Serien** und klick **Regel hinzufügen**. Groß- und
+Kleinschreibung, Akzente und Satzzeichen spielen keine Rolle. Eine Regel wirkt,
+wenn ein neuer Titel zugeordnet wird; bereits zugeordnete Titel bleiben, wie
+sie sind.
+
 ---
 
 ## 5. Domains

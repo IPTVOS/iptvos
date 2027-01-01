@@ -190,7 +190,7 @@ function MatchRules() {
             <option value="movie">{t('admin.movie')}</option>
             <option value="series">{t('admin.type_series')}</option>
           </Select></div>
-          <Button size="sm" icon={<Plus />} loading={busy} disabled={!title.trim() || !target.trim()} onClick={add}>{t('admin.mr_add')}</Button>
+          <Button icon={<Plus />} loading={busy} disabled={!title.trim() || !target.trim()} onClick={add}>{t('admin.mr_add')}</Button>
         </div>
       </>}
     </div>

@@ -186,6 +186,13 @@ longer. **Refresh metadata every** (default 0 = off) fetches every title again
 after that many days; off, a title gets its metadata once and the **TMDB**
 button on **Library › Movies** and **Series** fetches it again by hand.
 
+**Matching rules** help where a file or playlist entry has a title TMDB does not
+find. Enter the **Title of the file or playlist entry** and, under **Search title
+or TMDB id**, the title to search for instead, or only digits for the TMDB
+number of the right title. Choose **Movie** or **Series** and click **Add
+rule**. Case, accents and punctuation do not matter. A rule is used when a new
+title is matched; titles that are matched already stay as they are.
+
 ---
 
 ## 5. Domains

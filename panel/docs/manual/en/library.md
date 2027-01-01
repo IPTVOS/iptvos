@@ -493,7 +493,8 @@ The **Actions** menu:
 | Action | Effect |
 |---|---|
 | **Fix match…** | Pick the right title from TMDB. Search by title, or type the title's TMDB number or paste its link from themoviedb.org. |
-| **Reload metadata** | Fetches poster and texts from TMDB again. |
+| **Edit details…** | Type the details yourself, see "Details by hand" below. |
+| **Reload metadata** | Fetches poster and texts from TMDB again. Fields you typed yourself stay. |
 | **Move to another library…** | "The title keeps its links, servers and category. Its automatic categories and bouquets become those of the new library." Appears when there is another library of the same kind. |
 | **Split by language…** | See below. Appears when the title has more than one link. |
 | **Delete title…** | "The title and its links go away, in the apps too, and custom channels lose it. Files on your stream servers stay there. Importing the playlist again adds the title again." |
@@ -526,6 +527,31 @@ an earlier version may have put both into one. **Split by language…** then sho
 the languages found in the playlist groups and names, with the number of links
 and episodes; **Split** gives each language a title of its own. Links whose
 language is not known stay in the title. The panel never splits by itself.
+
+**Details by hand.** For your own recordings, sport, or titles TMDB does not
+know, **Edit details…** opens every field: **Title**, **Year**, **Release
+date**, **Plot**, **Genres**, **Cast**, **Director**, **Country**, **Runtime**,
+**Rating**, **Trailer**, **Poster** and **Backdrop**. For a picture, type an
+address (`https://…`) or click **Upload…** and choose a PNG or JPEG of at most
+4 MB; the panel makes large pictures smaller and serves them from your server.
+**Trailer** takes the address of a YouTube video or its key.
+
+A title has its texts in one language: the one its details are fetched in (its
+category's, else the library's). The window names it at the top.
+
+A field you change becomes your own and shows **Your own**. **Reload metadata**,
+the refresh by itself, **Fix match…** and a new import of the playlist no longer
+change it; the other fields follow TMDB as before. **Use the found value** under
+the field gives it back: it shows what TMDB found again, or nothing if nothing
+was found, and follows TMDB from then on.
+
+For a series, the pencil next to an episode edits its **Title**, **Plot**, **Air
+date** and **Picture** in the same way. **Edit season…** gives the season a
+**Name**, a **Plot** and a **Poster** of its own; empty, the apps name the season
+by its number and show the poster of the series.
+
+The apps, the portal and the web player show the changed details at once. Every
+change is in the **Audit Log**. Titles of adult libraries cannot be edited here.
 
 ### 5.3 Many titles at once
 

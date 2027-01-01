@@ -103,7 +103,7 @@ export function EditDetailsModal({ item, found, language, onDone, onClose }: { i
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <OwnField className="sm:col-span-2" {...field('title', t('admin.te_name'))}>{(id) => <Input id={id} value={form.title} onChange={(e) => set('title')(e.target.value)} maxLength={300} />}</OwnField>
         <OwnField {...field('year', t('admin.te_year'))}>{(id) => <Input id={id} inputMode="numeric" className="tabular" value={form.year} onChange={(e) => set('year')(e.target.value.replace(/\D/g, '').slice(0, 4))} />}</OwnField>
-        <OwnField {...field('release_date', t('admin.te_date'))}>{(id) => <DateInput id={id} value={form.release_date} onChange={set('release_date')} />}</OwnField>
+        <OwnField {...field('release_date', t('admin.te_date'))}>{(id) => <DateInput id={id} className="w-full" value={form.release_date} onChange={set('release_date')} />}</OwnField>
         <OwnField className="sm:col-span-2" {...field('overview', t('admin.te_plot'))}>{(id) => <Textarea id={id} rows={5} value={form.overview} onChange={(e) => set('overview')(e.target.value)} maxLength={4000} />}</OwnField>
         <OwnField className="sm:col-span-2" {...field('genres', t('admin.te_genres'), t('admin.te_commas'))}>{(id) => <Input id={id} value={form.genres} onChange={(e) => set('genres')(e.target.value)} />}</OwnField>
         <OwnField className="sm:col-span-2" {...field('actors', t('admin.cast'), t('admin.te_commas'))}>{(id) => <Input id={id} value={form.actors} onChange={(e) => set('actors')(e.target.value)} maxLength={1000} />}</OwnField>
@@ -139,7 +139,7 @@ export function EditEpisodeModal({ itemId, episode: e, language, onDone, onClose
       <TextLanguage language={language} />
       <OwnField {...field('title', t('admin.te_name'))}>{(id) => <Input id={id} value={form.title} onChange={(ev) => set('title')(ev.target.value)} maxLength={300} />}</OwnField>
       <OwnField {...field('overview', t('admin.te_plot'))}>{(id) => <Textarea id={id} rows={4} value={form.overview} onChange={(ev) => set('overview')(ev.target.value)} maxLength={4000} />}</OwnField>
-      <OwnField {...field('air_date', t('admin.te_air_date'))}>{(id) => <DateInput id={id} value={form.air_date} onChange={set('air_date')} />}</OwnField>
+      <OwnField {...field('air_date', t('admin.te_air_date'))}>{(id) => <DateInput id={id} className="w-full" value={form.air_date} onChange={set('air_date')} />}</OwnField>
       <OwnField {...field('still', t('admin.te_picture'), t('admin.te_picture_hint'))}>{(id) => <PictureInput id={id} wide value={form.still} onChange={set('still')} />}</OwnField>
     </FormModal>
   );
