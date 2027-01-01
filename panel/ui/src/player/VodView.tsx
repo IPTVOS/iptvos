@@ -132,7 +132,7 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
         <select value={cat} onChange={(e) => pickCat(e.target.value)} aria-label={t('ui.category')} className="h-9 max-w-64 rounded-md border border-border-strong bg-surface-2 px-2 text-sm text-text">
           <option value="all">{t('ui.all')} ({shown.length})</option>
           <option value="continue">{t('ui.continue_watching')}</option>
-          <option value="fav">{t('ui.favorites')} ({favs.length})</option>
+          <option value="fav">{t('ui.favorites')} ({shown.filter((c) => favs.includes(c.id)).length})</option>
           {(cats.data ?? []).map((c) => <option key={c.category_id} value={c.category_id}>{lockedCats.has(c.category_id) ? `🔒 ${c.category_name}` : c.category_name}</option>)}
         </select>
         <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label={t('ui.sort')} className="h-9 rounded-md border border-border-strong bg-surface-2 px-2 text-sm text-text">

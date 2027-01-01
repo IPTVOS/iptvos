@@ -233,8 +233,8 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
 
   const specials: { id: Special; label: string; icon: ReactNode; count: number }[] = [
     { id: 'all', label: t('ui.all_channels'), icon: <LayoutList />, count: every.length },
-    { id: 'fav', label: t('ui.favorites'), icon: <Star />, count: favs.length },
-    { id: 'recent', label: t('ui.recent'), icon: <Clock />, count: recent.length },
+    { id: 'fav', label: t('ui.favorites'), icon: <Star />, count: listed(favs) },
+    { id: 'recent', label: t('ui.recent'), icon: <Clock />, count: listed(recent) },
   ];
 
   return (
