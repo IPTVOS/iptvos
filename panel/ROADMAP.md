@@ -13,6 +13,5 @@ really contains is in the changelog.
 ## Later
 
 - Transcoding on the stream servers.
-- Several boxes on one line.
 - Faster lists on panels with very many channels, titles and lines.
 - Folders and schedules for custom channels.

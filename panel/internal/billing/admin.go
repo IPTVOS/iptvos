@@ -87,6 +87,8 @@ func (s *Service) Fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.reward_balance")
 	case errors.Is(err, ErrTrialUsed):
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.trial_used")
+	case errors.Is(err, ErrTrialsFull):
+		httpx.Error(w, r, s.b, http.StatusConflict, "error.trials_full")
 	case errors.Is(err, ErrTrialEmail):
 		httpx.Error(w, r, s.b, http.StatusConflict, "error.trial_email")
 	case errors.Is(err, ErrFirstOnly):

@@ -201,7 +201,9 @@ normalen Paket **verlängerst**.
 Für Reseller gelten Grenzen: höchstens **Testlines pro Tag** (Standard 5) und
 **Gleichzeitig laufend** (Standard 20). Die Standardwerte stellst du unter
 **Einstellungen › Allgemein** ein, pro Reseller-Gruppe oder pro Konto unter
-**Berechtigungen & Preise**. Für das Team gibt es keine Grenzen.
+**Berechtigungen & Preise**. Für das Team gibt es keine Grenzen. Kostenlose
+Tests aus dem Shop eines Resellers zählen zu dessen Zahlen; bei 0 pro Tag bietet
+der Shop keine an.
 
 ### MAG-Line
 

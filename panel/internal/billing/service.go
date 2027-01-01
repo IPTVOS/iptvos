@@ -262,6 +262,8 @@ type SetupInput struct {
 	ManualEnabled  bool   `json:"manual_enabled"`
 	ManualInfo     string `json:"manual_info"`
 	ReminderDays   int    `json:"reminder_days"`
+	// Test lines that run at least this long are reminded too (0 = all, -1 = none; nil = unchanged).
+	ReminderTrialHours *int `json:"reminder_trial_hours"`
 	// Restream packages (operator only): on sale (the discount per period is each package's).
 	RestreamEnabled bool `json:"restream_enabled"`
 	// Shop page texts (operator only): headline, subline, trust points (one per line), FAQ.
@@ -315,6 +317,12 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 		return nil, &InputError{"reminder_days must be 0-30"}
 	}
 	cfg.ReminderDays = in.ReminderDays
+	if h := in.ReminderTrialHours; h != nil {
+		if *h < -1 || *h > 8760 {
+			return nil, &InputError{"reminder_trial_hours must be -1 to 8760"}
+		}
+		cfg.ReminderTrialHours = *h
+	}
 	if seller != nil && in.SellerShop != nil {
 		cfg.SellerShop = *in.SellerShop
 	}

@@ -19,6 +19,39 @@ var ErrTrialUsed = errors.New("trial already used")
 // ErrTrialEmail: no free trial for a throwaway e-mail address.
 var ErrTrialEmail = errors.New("no trial for this e-mail address")
 
+// ErrTrialsFull: the reseller's test lines of today, or those that may run at
+// the same time, are used up.
+var ErrTrialsFull = errors.New("no free trial left")
+
+// trialRights are the test line limits of a storefront's reseller: its own,
+// else the panel's (Settings › General).
+func (s *Service) trialRights(ctx context.Context, owner int64) (store.Effective, error) {
+	a, err := s.st.AdminByID(ctx, owner)
+	if err != nil {
+		return store.Effective{}, err
+	}
+	v := s.set.Get()
+	return s.st.EffectiveRights(ctx, a, store.TrialDefaults{PerDay: v.TrialsPerDay, MaxActive: v.TrialsMaxActive})
+}
+
+// trialLeft checks these limits before a storefront's trial is created, as
+// for test lines made in the panel. The team's storefronts have none.
+func (s *Service) trialLeft(ctx context.Context, owner int64) error {
+	rights, err := s.trialRights(ctx, owner)
+	if err != nil {
+		return err
+	}
+	now := time.Now().In(s.set.Get().Location())
+	used, active, err := s.st.TrialUsage(ctx, owner, time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()))
+	if err != nil {
+		return err
+	}
+	if used >= rights.TrialsPerDay || (rights.TrialsMaxActive > 0 && active >= rights.TrialsMaxActive) {
+		return ErrTrialsFull
+	}
+	return nil
+}
+
 // Trial creates the one free trial line of a customer account (kind line,
 // or mag with the box's MAC). One per person (account, the same address
 // written another way) and per IP within the storefront's days (30 unless
@@ -71,6 +104,11 @@ func (s *Service) Trial(ctx context.Context, c *store.Customer, kind, mac, ip st
 	ipKey := "trial:ip:" + ip
 	if _, used, _ := s.c.KVGet(ctx, ipKey); used {
 		return nil, ErrTrialUsed
+	}
+	if owner != nil {
+		if err := s.trialLeft(ctx, *owner); err != nil {
+			return nil, err
+		}
 	}
 	ok, err := s.st.ClaimTrial(ctx, c.ID)
 	if err != nil {

@@ -116,7 +116,10 @@ Währungen eingeschlossen.
 Weitere Karten auf demselben Tab:
 
 - **Verlängerungserinnerungen**: E-Mail an deine Kunden 1–30 Tage vor Ablauf,
-  mit Link zum Verlängern. Braucht die E-Mail-Einrichtung.
+  mit Link zum Verlängern. Braucht die E-Mail-Einrichtung. **Testlines** legt
+  fest, ab welcher Laufzeit auch Tests sie bekommen (Standard: **Ab 24
+  Stunden**), oder **Alle Testlines** oder **Keine E-Mail**. Ein Test wird
+  erinnert, sobald die Hälfte seiner Laufzeit vorbei ist.
 - **Restream-Pakete**: **Restream-Pakete verkaufen**. Die Pakete und ihr
   Rabatt pro Zeitraum liegen unter **Pakete › Restream-Pakete**; welche ein
   Shop verkauft, für welche Zeiträume und zu welchem Preis, in seinem Tab

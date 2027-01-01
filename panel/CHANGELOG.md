@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Check after the update
+- **Free trials in a reseller's storefront count towards the reseller's test lines**: per day and at the same time, as set for the account, its group or under **Settings › General** (5 a day and 20 at the same time unless you changed it). Raise the numbers where a shop hands out more.
+
+### Added
+- **Renewal reminders for test lines** can be set: from which length on a test gets the e-mail (24 hours unless you change it), all or none. A test is reminded once half of its time is over, not right after it began.
+
+### Changed
+- **Free trials** of a reseller's storefront keep to the reseller's limits for test lines, and are not offered when it may make none. Trials of your own storefronts have no limit, as before.
+- **Parental PIN of a box:** shown only to who may change the line. The **Viewer** role and read-only API keys see that one is set.
+
 ## [2.0.6] - 2027-01-01
 
 Changing channels is instant, faulty movie files are found by themselves, the web player plays the next episode, and the dashboard says what waits for you.

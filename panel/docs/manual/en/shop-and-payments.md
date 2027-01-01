@@ -116,7 +116,9 @@ the currencies too.
 More cards on the same tab:
 
 - **Renewal reminders**: an e-mail to your customers 1–30 days before expiry,
-  with a link to renew. Needs the e-mail setup.
+  with a link to renew. Needs the e-mail setup. **Test lines** sets from which
+  length on tests get it too (default: **From 24 hours**), or **All test
+  lines** or **No e-mail**. A test is reminded once half of its time is over.
 - **Restream packages**: **Sell restream packages**. The packages and their
   discount per period are under **Packages › Restream packages**; which ones a
   storefront sells, for which periods and at what price, on its **Offer** tab

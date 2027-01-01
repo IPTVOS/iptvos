@@ -195,7 +195,8 @@ normal package.
 Resellers have limits: at most **Test lines per day** (default 5) and
 **Running at the same time** (default 20). You set the defaults under
 **Settings › General**, per reseller group or per account under **Permissions &
-Prices**. The team has no limits.
+Prices**. The team has no limits. Free trials taken in a reseller's storefront
+count towards that reseller's numbers; with 0 a day the storefront offers none.
 
 ### MAG line
 

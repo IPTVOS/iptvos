@@ -33,7 +33,8 @@ export interface User {
   /** #192: the stream server address its players get: by the player, always HTTPS (where the server has a certificate) or always HTTP. */
   play_scheme?: PlayScheme;
   /** MAG lines: the parental PIN the box checks ('' = 0000). */
-  parent_pin?: string;
+  parent_pin?: string | null; // null: hidden from who may not change it
+  parent_pin_set?: boolean;
   sharing?: [number, number]; // IPs, countries in 24 h (over the limits)
   paused?: boolean; // an account above paused its lines, or its unlimited plan is suspended
   kind: 'line' | 'mag' | 'restream';
@@ -449,6 +450,7 @@ export interface BillingSetup {
   manual_enabled: boolean;
   manual_info: string;
   reminder_days: number;
+  reminder_trial_hours: number;
   restream_enabled?: boolean;
   shop_headline?: string;
   shop_subline?: string;
