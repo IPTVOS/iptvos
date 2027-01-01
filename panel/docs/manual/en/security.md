@@ -427,7 +427,8 @@ networks**) and **Never block**. A network that is on one of the lists shows
 **Blocked** or **Never blocked**.
 
 The network of an address is known from the moment the network database is
-loaded. Addresses recorded before get their network in the background.
+loaded. Addresses of the last 30 days that were recorded before get their network in
+the background.
 
 ### 5.9 Refusals
 
@@ -438,16 +439,35 @@ of requests is one row with a high number under **Attempts**.
 
 - The tiles at the top count by reason; a click filters the table.
 - Filters: the search field ("Address, AS number or user name"), the reason and
-  the time (**Last hour**, **Last 24 hours**, **Last 7 days**, **Last 30 days**).
+  the time (**This hour**, **Last 24 hours**, **Last 7 days**, **Last 30 days**).
+  Counts are per clock hour: a time covers the running hour and the full hours
+  before it. Up to 24 hours the page follows by itself; longer times are read
+  when you choose them.
 - **Top addresses** and **Top networks** list where the most refused requests
   came from in the chosen time.
 - The menu of a row has **Block IP**, **Never block** and **Open line**.
+- An IPv6 address is counted as its /64 network (one connection at home), and
+  **Block IP** then blocks that network.
+- Team members without access to **Lines** see a line's number instead of its
+  user name and cannot search by user name.
 
-What is counted: sign-ins, playlists, the portal and stream requests that the
-panel itself refuses. A user name that matches no line is counted as "unknown
-user name" without the name, and passwords are never kept. What a stream server
-refuses on its own (a viewer link that was used twice, ran out or came from
-another address) does not reach the panel and is not listed.
+Counted is what the panel itself refuses where viewers come in (player API,
+playlists, guide, portal, customer area, streams and encrypted links):
+
+- a blocked address, network or user agent, and too many requests;
+- a wrong password, an unknown user name and a user name that is locked after
+  too many wrong passwords;
+- a line that is expired, disabled or refused by its own rules or the country
+  rule;
+- a set-top box that is not accepted;
+- more playlists or guides in an hour than allowed;
+- a link that does not open.
+
+User names that match no line, links and passwords are never kept.
+
+Not counted: what a stream server refuses on its own (a viewer link that was used
+twice, ran out or came from another address) and sign-ins to the admin and
+reseller panel.
 
 Refusals are kept for 30 days (**Settings › Data & logs**, row **Refusals**). An
 hour holds at most 10,000 different rows; further ones are counted by their

@@ -442,7 +442,8 @@ Netze** ein) und **Nie sperren**. Ein Netz, das auf einer der Listen steht, zeig
 **Gesperrt** oder **Nie gesperrt**.
 
 Das Netz einer Adresse ist bekannt, sobald die Netzdatenbank geladen ist.
-Adressen, die vorher erfasst wurden, erhalten ihr Netz im Hintergrund.
+Adressen der letzten 30 Tage, die vorher erfasst wurden, erhalten ihr Netz im
+Hintergrund.
 
 ### 5.9 Abweisungen
 
@@ -454,18 +455,39 @@ hohen Zahl unter **Versuche**.
 
 - Die Kacheln oben zählen nach Grund; ein Klick filtert die Tabelle.
 - Filter: das Suchfeld („Adresse, AS-Nummer oder Benutzername“), der Grund und
-  der Zeitraum (**Letzte Stunde**, **Letzte 24 Stunden**, **Letzte 7 Tage**,
-  **Letzte 30 Tage**).
+  der Zeitraum (**Diese Stunde**, **Letzte 24 Stunden**, **Letzte 7 Tage**,
+  **Letzte 30 Tage**). Gezählt wird pro voller Stunde: Ein Zeitraum umfasst die
+  laufende Stunde und die vollen Stunden davor. Bis 24 Stunden aktualisiert
+  sich die Seite von selbst; längere Zeiträume werden gelesen, wenn du sie
+  wählst.
 - **Häufigste Adressen** und **Häufigste Netze** zeigen, woher im gewählten
   Zeitraum die meisten abgewiesenen Anfragen kamen.
 - Das Menü einer Zeile hat **IP sperren**, **Nie sperren** und **Line öffnen**.
+- Eine IPv6-Adresse zählt als ihr /64-Netz (ein Anschluss zu Hause), und
+  **IP sperren** sperrt dann dieses Netz.
+- Teammitglieder ohne Zugriff auf **Lines** sehen die Nummer einer Line statt
+  ihres Benutzernamens und können nicht nach Benutzernamen suchen.
 
-Gezählt wird, was das Panel selbst abweist: Anmeldungen, Playlists, das Portal
-und Stream-Anfragen. Ein Benutzername, der zu keiner Line passt, wird als
-„unbekannter Benutzername“ ohne den Namen gezählt, und Passwörter werden nie
-gespeichert. Was ein Stream-Server von sich aus abweist (ein Zuschauer-Link, der
-zweimal benutzt wurde, abgelaufen ist oder von einer anderen Adresse kam),
-erreicht das Panel nicht und steht hier nicht.
+Gezählt wird, was das Panel selbst dort abweist, wo Zuschauer hereinkommen
+(Player-API, Playlists, EPG, Portal, Kundenbereich, Streams und verschlüsselte
+Links):
+
+- eine gesperrte Adresse, ein gesperrtes Netz oder ein gesperrter User-Agent
+  und zu viele Anfragen;
+- ein falsches Passwort, ein unbekannter Benutzername und ein Benutzername, der
+  nach zu vielen falschen Passwörtern gesperrt ist;
+- eine Line, die abgelaufen oder deaktiviert ist oder an ihren eigenen Regeln
+  oder der Länderregel scheitert;
+- eine Set-Top-Box, die nicht angenommen wird;
+- mehr Playlists oder EPG-Abrufe pro Stunde als erlaubt;
+- ein Link, der nicht öffnet.
+
+Benutzernamen, die zu keiner Line passen, Links und Passwörter werden nie
+gespeichert.
+
+Nicht gezählt: was ein Stream-Server von sich aus abweist (ein Zuschauer-Link,
+der zweimal benutzt wurde, abgelaufen ist oder von einer anderen Adresse kam)
+und Anmeldungen am Admin- und Reseller-Panel.
 
 Abweisungen werden 30 Tage aufbewahrt (**Einstellungen › Daten & Logs**, Zeile
 **Abweisungen**). Eine Stunde fasst höchstens 10.000 verschiedene Zeilen; weitere
