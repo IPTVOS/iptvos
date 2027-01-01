@@ -666,7 +666,7 @@ func (s *Store) UpsertScanned(ctx context.Context, root *VODRoot, files []Scanne
 					continue
 				}
 				if id, ok := episodeIDs[[3]int64{itemIDs[f.Folder], int64(f.Season), int64(f.Episode)}]; ok {
-					if _, err := tx.Exec(ctx, `UPDATE vod_episodes SET title = $2, air_date = $3 WHERE id = $1`, id, f.EpTitle, f.EpDate); err != nil {
+					if _, err := tx.Exec(ctx, `UPDATE vod_episodes SET title = `+own("vod_episodes", "title", "$2")+`, air_date = `+own("vod_episodes", "air_date", "$3")+` WHERE id = $1`, id, f.EpTitle, f.EpDate); err != nil {
 						return 0, err
 					}
 				}
@@ -777,16 +777,44 @@ func (s *Store) SaveItemMetadata(ctx context.Context, id int64, m ItemMetadata) 
 		genreIDs = []int{}
 	}
 	// what TMDB does not know stays as it was: the playlist's poster, the text of
-	// another language (another title's goes with its match, ResetMetadata)
-	_, err := s.pool.Exec(ctx, `UPDATE vod_items SET tmdb_id = NULLIF($2, 0), imdb_id = COALESCE(NULLIF($3, ''), imdb_id), tvdb_id = COALESCE(NULLIF($4, 0), tvdb_id),
-		title = COALESCE(NULLIF($5, ''), title), original_title = COALESCE(NULLIF($6, ''), original_title), year = COALESCE(NULLIF($7, 0), year),
-		overview = COALESCE(NULLIF($8, ''), overview), poster = COALESCE(NULLIF($9, ''), poster), backdrop = COALESCE(NULLIF($10, ''), backdrop),
-		genres = CASE WHEN cardinality($11::text[]) > 0 THEN $11 ELSE genres END, genre_ids = CASE WHEN cardinality($11::text[]) > 0 THEN $18::int[] ELSE genre_ids END,
-		rating = COALESCE(NULLIF($12::real, 0), rating), runtime = COALESCE(NULLIF($13::int, 0), runtime), release_date = COALESCE($14, release_date),
-		actors = COALESCE(NULLIF($15, ''), actors), director = COALESCE(NULLIF($16, ''), director), trailer = COALESCE(NULLIF($17, ''), trailer),
+	// another language (another title's goes with its match, ResetMetadata).
+	// A field typed by hand stays too, whenever the edit came (own): what was
+	// found for it is kept beside it.
+	found := map[string]any{"title": m.Title, "year": m.Year, "overview": m.Overview, "poster": m.Poster, "backdrop": m.Backdrop,
+		"rating": m.Rating, "runtime": m.Runtime, "actors": m.Actors, "director": m.Director, "trailer": m.Trailer}
+	if len(m.Genres) > 0 {
+		found["genres"], found["genre_ids"] = m.Genres, genreIDs
+	}
+	if m.ReleaseDate != nil {
+		found["release_date"] = m.ReleaseDate.Format(time.DateOnly)
+	}
+	for k, v := range found {
+		if v == "" || v == 0 || v == float32(0) {
+			delete(found, k)
+		}
+	}
+	js, err := json.Marshal(found)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `UPDATE vod_items SET tmdb_id = NULLIF($2, 0), imdb_id = COALESCE(NULLIF($3, ''), imdb_id), tvdb_id = COALESCE(NULLIF($4, 0), tvdb_id),
+		title = `+own("vod_items", "title", `COALESCE(NULLIF($5, ''), title)`)+`, original_title = COALESCE(NULLIF($6, ''), original_title),
+		year = `+own("vod_items", "year", `COALESCE(NULLIF($7, 0), year)`)+`,
+		overview = `+own("vod_items", "overview", `COALESCE(NULLIF($8, ''), overview)`)+`,
+		poster = `+own("vod_items", "poster", `COALESCE(NULLIF($9, ''), poster)`)+`,
+		backdrop = `+own("vod_items", "backdrop", `COALESCE(NULLIF($10, ''), backdrop)`)+`,
+		genres = `+own("vod_items", "genres", `CASE WHEN cardinality($11::text[]) > 0 THEN $11 ELSE genres END`)+`,
+		genre_ids = CASE WHEN 'genres' = ANY(own_fields) THEN genre_ids WHEN cardinality($11::text[]) > 0 THEN $18::int[] ELSE genre_ids END,
+		rating = `+own("vod_items", "rating", `COALESCE(NULLIF($12::real, 0), rating)`)+`,
+		runtime = `+own("vod_items", "runtime", `COALESCE(NULLIF($13::int, 0), runtime)`)+`,
+		release_date = `+own("vod_items", "release_date", `COALESCE($14, release_date)`)+`,
+		actors = `+own("vod_items", "actors", `COALESCE(NULLIF($15, ''), actors)`)+`,
+		director = `+own("vod_items", "director", `COALESCE(NULLIF($16, ''), director)`)+`,
+		trailer = `+own("vod_items", "trailer", `COALESCE(NULLIF($17, ''), trailer)`)+`,
+		found = `+foundOf("$19")+`,
 		metadata_at = now(), metadata_error = '', metadata_queued = false, updated_at = now() WHERE id = $1`,
 		id, m.TMDB, m.IMDB, m.TVDB, m.Title, m.OriginalTitle, m.Year, m.Overview, m.Poster, m.Backdrop,
-		m.Genres, m.Rating, m.Runtime, m.ReleaseDate, m.Actors, m.Director, m.Trailer, genreIDs)
+		m.Genres, m.Rating, m.Runtime, m.ReleaseDate, m.Actors, m.Director, m.Trailer, genreIDs, string(js))
 	return err
 }
 
@@ -821,12 +849,18 @@ func (s *Store) ResetMetadata(ctx context.Context, itemID int64, libraryID int, 
 }
 
 // dropMatch clears the details of a title that is matched with another TMDB
-// id than tmdbID, and those of its episodes; the name stays.
+// id than tmdbID, and those of its episodes; the name stays, and so does what
+// was typed by hand (what was found for those fields was the other title's).
 func (s *Store) dropMatch(ctx context.Context, itemID int64, tmdbID int) error {
-	_, err := s.pool.Exec(ctx, `WITH other AS (UPDATE vod_items SET imdb_id = '', tvdb_id = NULL, original_title = '', overview = '', poster = '', backdrop = '',
-			genres = '{}', genre_ids = '{}', rating = 0, runtime = 0, release_date = NULL, actors = '', director = '', trailer = ''
+	_, err := s.pool.Exec(ctx, `WITH other AS (UPDATE vod_items SET imdb_id = '', tvdb_id = NULL, original_title = '',
+			overview = `+own("vod_items", "overview", `''`)+`, poster = `+own("vod_items", "poster", `''`)+`, backdrop = `+own("vod_items", "backdrop", `''`)+`,
+			genres = `+own("vod_items", "genres", `'{}'`)+`, genre_ids = `+own("vod_items", "genres", `'{}'`, "genre_ids")+`,
+			rating = `+own("vod_items", "rating", `0`)+`, runtime = `+own("vod_items", "runtime", `0`)+`, release_date = `+own("vod_items", "release_date", `NULL`)+`,
+			actors = `+own("vod_items", "actors", `''`)+`, director = `+own("vod_items", "director", `''`)+`, trailer = `+own("vod_items", "trailer", `''`)+`,
+			found = '{}'
 			WHERE id = $1 AND tmdb_id > 0 AND tmdb_id <> $2 RETURNING id)
-		UPDATE vod_episodes e SET title = '', overview = '', still = '', air_date = NULL, runtime = 0 FROM other WHERE e.item_id = other.id`, itemID, tmdbID)
+		UPDATE vod_episodes e SET title = `+own("e", "title", `''`)+`, overview = `+own("e", "overview", `''`)+`, still = `+own("e", "still", `''`)+`,
+			air_date = `+own("e", "air_date", `NULL`)+`, runtime = 0, found = '{}' FROM other WHERE e.item_id = other.id`, itemID, tmdbID)
 	return mapErr(err)
 }
 
@@ -941,9 +975,30 @@ type EpisodeMeta struct {
 func (s *Store) SaveEpisodeMeta(ctx context.Context, itemID int64, eps []EpisodeMeta) error {
 	batch := &pgx.Batch{}
 	for _, e := range eps {
-		batch.Queue(`UPDATE vod_episodes SET title = COALESCE(NULLIF($4, ''), title), overview = COALESCE(NULLIF($5, ''), overview), air_date = COALESCE($6, air_date),
-			still = COALESCE(NULLIF($7, ''), still), runtime = COALESCE(NULLIF($8::int, 0), runtime)
-			WHERE item_id = $1 AND season = $2 AND episode = $3`, itemID, e.Season, e.Episode, e.Title, e.Overview, e.AirDate, e.Still, e.Runtime)
+		found := map[string]any{}
+		if e.Title != "" {
+			found["title"] = e.Title
+		}
+		if e.Overview != "" {
+			found["overview"] = e.Overview
+		}
+		if e.Still != "" {
+			found["still"] = e.Still
+		}
+		if e.AirDate != nil {
+			found["air_date"] = e.AirDate.Format(time.DateOnly)
+		}
+		js, err := json.Marshal(found)
+		if err != nil {
+			return err
+		}
+		// a field typed by hand stays (own), like a title's
+		batch.Queue(`UPDATE vod_episodes SET title = `+own("vod_episodes", "title", `COALESCE(NULLIF($4, ''), title)`)+`,
+			overview = `+own("vod_episodes", "overview", `COALESCE(NULLIF($5, ''), overview)`)+`,
+			air_date = `+own("vod_episodes", "air_date", `COALESCE($6, air_date)`)+`,
+			still = `+own("vod_episodes", "still", `COALESCE(NULLIF($7, ''), still)`)+`, runtime = COALESCE(NULLIF($8::int, 0), runtime),
+			found = `+foundOf("$9")+`
+			WHERE item_id = $1 AND season = $2 AND episode = $3`, itemID, e.Season, e.Episode, e.Title, e.Overview, e.AirDate, e.Still, e.Runtime, string(js))
 	}
 	return s.pool.SendBatch(ctx, batch).Close()
 }
@@ -972,6 +1027,8 @@ type VODItem struct {
 	Actors        string     `json:"actors"`
 	Director      string     `json:"director"`
 	Trailer       string     `json:"trailer"`
+	Country       string     `json:"country"`
+	OwnFields     []string   `json:"own_fields"` // typed by hand: kept by every reload (titleedit.go)
 	MetadataAt    *time.Time `json:"metadata_at"`
 	MetadataError string     `json:"metadata_error"`
 	AddedAt       time.Time  `json:"added_at"`
@@ -988,7 +1045,7 @@ type VODItem struct {
 const contentAt = `GREATEST(i.added_at, i.content_at)`
 
 const itemCols = `SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
-	i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer,
+	i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer, i.country, i.own_fields,
 	i.metadata_at, i.metadata_error, i.added_at, ` + contentAt + `,
 	(SELECT count(*) FROM vod_files f WHERE f.item_id = i.id),
 	(SELECT count(*) FROM vod_episodes e WHERE e.item_id = i.id),
@@ -1000,12 +1057,15 @@ const itemCols = `SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.origin
 func scanItem(row pgx.Row) (*VODItem, error) {
 	var it VODItem
 	if err := row.Scan(&it.ID, &it.LibraryID, &it.Kind, &it.Folder, &it.Title, &it.OriginalTitle, &it.Year, &it.TMDB, &it.IMDB, &it.TVDB,
-		&it.Overview, &it.Poster, &it.Backdrop, &it.Genres, &it.GenreIDs, &it.Rating, &it.Runtime, &it.ReleaseDate, &it.Actors, &it.Director, &it.Trailer,
+		&it.Overview, &it.Poster, &it.Backdrop, &it.Genres, &it.GenreIDs, &it.Rating, &it.Runtime, &it.ReleaseDate, &it.Actors, &it.Director, &it.Trailer, &it.Country, &it.OwnFields,
 		&it.MetadataAt, &it.MetadataError, &it.AddedAt, &it.ContentAt, &it.Files, &it.Episodes, &it.Seasons, &it.MaxResolution, &it.Container); err != nil {
 		return nil, mapErr(err)
 	}
 	if it.Genres == nil {
 		it.Genres = []string{}
+	}
+	if it.OwnFields == nil {
+		it.OwnFields = []string{}
 	}
 	if it.GenreIDs == nil {
 		it.GenreIDs = []int{}
@@ -1160,12 +1220,13 @@ type VODEpisode struct {
 	Missing   bool       `json:"missing,omitempty"` // no provider lists any of its sources any more
 	Reused    bool       `json:"reused,omitempty"`  // its links are other titles' by now: it does not play
 	AddedAt   time.Time  `json:"added_at"`
+	OwnFields []string   `json:"own_fields,omitempty"` // typed by hand
 }
 
 func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, error) {
 	rows, err := s.pool.Query(ctx, `SELECT e.id, e.season, e.episode, e.title, e.overview, e.air_date, e.still, e.runtime,
 		COALESCE((SELECT f.container FROM vod_files f WHERE f.episode_id = e.id ORDER BY `+bestFirst+` LIMIT 1), ''),
-		n.files, n.files > 0 AND n.missing = n.files, n.files > 0 AND n.reused = n.files, COALESCE(e.added_at, i.added_at)
+		n.files, n.files > 0 AND n.missing = n.files, n.files > 0 AND n.reused = n.files, COALESCE(e.added_at, i.added_at), e.own_fields
 		FROM vod_episodes e JOIN vod_items i ON i.id = e.item_id CROSS JOIN LATERAL (SELECT count(*) AS files, count(f.source_missing_at) AS missing, count(*) FILTER (WHERE `+reusedLink+`) AS reused FROM vod_files f WHERE f.episode_id = e.id) n
 		WHERE e.item_id = $1 ORDER BY e.season, e.episode`, itemID)
 	if err != nil {
@@ -1175,7 +1236,7 @@ func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, e
 	out := []VODEpisode{}
 	for rows.Next() {
 		var e VODEpisode
-		if err := rows.Scan(&e.ID, &e.Season, &e.Episode, &e.Title, &e.Overview, &e.AirDate, &e.Still, &e.Runtime, &e.Container, &e.Files, &e.Missing, &e.Reused, &e.AddedAt); err != nil {
+		if err := rows.Scan(&e.ID, &e.Season, &e.Episode, &e.Title, &e.Overview, &e.AirDate, &e.Still, &e.Runtime, &e.Container, &e.Files, &e.Missing, &e.Reused, &e.AddedAt, &e.OwnFields); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -1187,7 +1248,7 @@ func (s *Store) ItemEpisodes(ctx context.Context, itemID int64) ([]VODEpisode, e
 
 const catalogCols = `
 		SELECT i.id, i.library_id, i.kind, i.folder, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.tvdb_id,
-		       i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer,
+		       i.overview, i.poster, i.backdrop, i.genres, i.genre_ids, i.rating, i.runtime, i.release_date, i.actors, i.director, i.trailer, i.country, i.own_fields,
 		       i.metadata_at, i.metadata_error, i.added_at, ` + contentAt + `, b.files, 0, 0, b.res, b.container
 		FROM vod_items i
 		JOIN LATERAL (SELECT count(*) AS files, max(f.resolution) AS res,
