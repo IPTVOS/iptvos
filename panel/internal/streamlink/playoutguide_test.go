@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/timetable"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -84,7 +85,7 @@ func TestPlayoutGuideIsTheServersList(t *testing.T) {
 	for _, id := range []int64{first, both, elsewhere, none, codec, last} {
 		items = append(items, store.PlayoutItem{ItemID: id})
 	}
-	if err := r.st.SavePlayout(ctx, st.ID, items, true); err != nil {
+	if err := r.st.SavePlayout(ctx, st.ID, items, true, "UTC"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -362,7 +363,7 @@ func (p *playoutRig) save(names ...string) {
 	if ok, err := p.r.st.SetChannelStreamServers(p.r.ctx, p.ch, p.servers); err != nil || !ok {
 		p.r.t.Fatal(ok, err)
 	}
-	if err := p.r.st.SavePlayout(p.r.ctx, p.ch, p.items(names...), true); err != nil {
+	if err := p.r.st.SavePlayout(p.r.ctx, p.ch, p.items(names...), true, "UTC"); err != nil {
 		p.r.t.Fatal(err)
 	}
 }
@@ -413,6 +414,64 @@ func files(pl *uplink.Playout) string {
 		out = append(out, f.VOD)
 	}
 	return fmt.Sprint(out)
+}
+
+// TestPlayoutFixedTimes: titles with a fixed time are in the guide when the
+// servers play them, and an agent that does not know them is not given the
+// channel.
+func TestPlayoutFixedTimes(t *testing.T) {
+	p := newPlayoutRig(newRig(t), "fixed", 1)
+	for _, n := range []string{"one", "two", "news", "late"} {
+		p.file(n, p.servers[0], "h264")
+	}
+	p.save("one", "two", "news", "late") // names its server
+	items := p.items("one", "two", "news", "late")
+	items[2].At = "20:15"
+	items[3].At, items[3].Days = "20:15", 1<<4 // Fridays
+	if err := p.r.st.SavePlayout(p.r.ctx, p.ch, items, true, "Europe/Berlin"); err != nil {
+		t.Fatal(err)
+	}
+	p.sent(p.servers[0])
+	p.r.e.mu.Lock()
+	pl := p.r.e.chanInfo[chanID(p.ch)].Playout.list(uint32(p.servers[0]))
+	p.r.e.mu.Unlock()
+	if pl == nil || pl.Zone != "Europe/Berlin" || len(pl.Files) != 4 || pl.Files[2].At != "20:15" || pl.Files[3].Days != 1<<4 || pl.Files[0].At != "" {
+		t.Fatalf("sent %+v", pl)
+	}
+	c := uplink.Channel{Sources: []uplink.Source{{URL: playoutPrefix, Playout: pl}}}
+	if _, ok := forProtocol(c, timetable.Protocol-1); ok || needProtocol(c) != timetable.Protocol {
+		t.Error("an older agent gets the channel")
+	}
+	zone, err := time.LoadLocation(pl.Zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	titles := make([]timetable.Title, len(pl.Files))
+	for i, f := range pl.Files {
+		titles[i] = timetable.Title{Dur: time.Duration(f.DurationMS) * time.Millisecond, At: f.At, Days: f.Days}
+	}
+	tab := timetable.New(pl.Epoch, zone, titles)
+	ch, entries, err := playout.New(p.r.st, nil, nil).Load(p.r.ctx, p.slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots := playout.Schedule(ch.Epoch, ch.Zone, entries, pl.Epoch, pl.Epoch.Add(8*24*time.Hour), 0)
+	fixed := 0
+	for i, sl := range slots {
+		s, ok := tab.At(sl.Start)
+		if !ok || !s.Start.Equal(sl.Start) || !s.End.Equal(sl.Stop) || s.Title != sl.Entry.Position {
+			t.Fatalf("slot %d: guide %d %v – %v, server %+v", i, sl.Entry.Position, sl.Start, sl.Stop, s)
+		}
+		if at := sl.Start.In(zone); sl.Entry.Position >= 2 {
+			fixed++
+			if at.Format("15:04") != "20:15" || (at.Weekday() == time.Friday) != (sl.Entry.Position == 3) {
+				t.Errorf("title %d at %v", sl.Entry.Position, at)
+			}
+		}
+	}
+	if fixed != 8 {
+		t.Errorf("%d fixed airings in 8 days of %d", fixed, len(slots))
+	}
 }
 
 // guide is the titles of the channel's first n hours.

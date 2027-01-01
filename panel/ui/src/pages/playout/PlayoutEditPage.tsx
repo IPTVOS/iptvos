@@ -13,6 +13,7 @@ import { Logo } from '../ChannelsPage';
 import { LogoPicker } from '../LogoPicker';
 import { PreviewDrawer } from '../StreamPreview';
 import { Poster } from '../vod/Poster';
+import { FixedTimeModal, timeLabel, type FixedTime } from './FixedTime';
 import { fmtDur, slotTitle } from './PlayoutPage';
 
 /** One programme of the loop as edited in the browser. */
@@ -35,6 +36,8 @@ interface Row {
   status: Status;  // whether it plays (pending: being checked)
   reasons: string[];
   media: MediaInfo | null;
+  at: string;      // fixed time of day ('': none)
+  days: number;    // its days of the week (FixedTime)
 }
 
 type Status = 'ok' | 'warn' | 'skip' | 'pending';
@@ -49,9 +52,9 @@ const fromEntry = (e: PlayoutEntry, i: number): Row => ({
   key: `s${i}-${e.item_id}-${e.episode_id ?? 0}`, item_id: e.item_id, episode_id: e.episode_id, kind: e.kind, title: e.title,
   file_id: e.kind === 'file' || e.folder ? e.file_id : null, folder: e.folder ?? null, year: e.year, season: e.season ?? 0, episode: e.episode ?? 0,
   episode_title: e.episode_title ?? '', poster: e.poster, ms: e.duration_ms > 0 ? e.duration_ms : e.runtime_min > 0 ? e.runtime_min * 60_000 : FALLBACK, probed: e.duration_ms > 0,
-  status: e.check.status, reasons: e.check.reasons, media: e.media,
+  status: e.check.status, reasons: e.check.reasons, media: e.media, at: e.at ?? '', days: e.days ?? 0,
 });
-const fresh = { status: 'pending' as Status, reasons: [] as string[], media: null, file_id: null as number | null, folder: null as PlayoutFolder | null };
+const fresh = { status: 'pending' as Status, reasons: [] as string[], media: null, file_id: null as number | null, folder: null as PlayoutFolder | null, at: '', days: 0 };
 
 /** The titles to check, one item per row so that the answers match the rows. */
 const toCheck = (rows: Row[]): PlayoutItemInput[] => rows.map((r) => (
@@ -86,7 +89,7 @@ function groupRows(rows: Row[]): Group[] {
     const last = out[out.length - 1];
     const l0 = last?.rows[0];
     if (l0 && r.folder && r.kind !== 'folder' && l0.kind !== 'folder' && sameFolder(l0.folder, r.folder)) last.rows.push(r); // the files of one folder
-    else if (l0 && !r.folder && r.kind === 'series' && l0.kind === 'series' && !l0.folder && l0.item_id === r.item_id) last.rows.push(r);
+    else if (l0 && !r.folder && r.kind === 'series' && l0.kind === 'series' && !l0.folder && l0.item_id === r.item_id && l0.at === r.at && l0.days === r.days) last.rows.push(r);
     else out.push({ key: r.key, rows: [r] });
   }
   return out;
@@ -97,7 +100,7 @@ function toItems(groups: Group[]): PlayoutItemInput[] {
   return groups.flatMap((g): PlayoutItemInput[] => {
     const r0 = g.rows[0];
     if (r0.folder) return [{ folder: r0.folder }];
-    return g.rows.map((r) => (r.kind === 'file' && r.file_id ? { file_id: r.file_id } : { item_id: r.item_id, episode_id: r.episode_id }));
+    return g.rows.map((r) => ({ ...(r.kind === 'file' && r.file_id ? { file_id: r.file_id } : { item_id: r.item_id, episode_id: r.episode_id }), ...(r.at ? { at: r.at, days: r.days } : {}) }));
   });
 }
 
@@ -213,6 +216,7 @@ export function PlayoutEditPage() {
   const [restart, setRestart] = useState(true);
   const [adding, setAdding] = useState(false);
   const [logoPick, setLogoPick] = useState(false);
+  const [timing, setTiming] = useState<Group | null>(null); // its fixed time is being set
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState('');
@@ -273,6 +277,10 @@ export function PlayoutEditPage() {
   };
   const removeGroup = (i: number) => change(groups.filter((_, k) => k !== i).flatMap((x) => x.rows));
   const removeRow = (k: string) => change((rows ?? []).filter((r) => r.key !== k));
+  const setTime = (g: Group, v: FixedTime) => {
+    const keys = new Set(g.rows.map((r) => r.key));
+    change((rows ?? []).map((r) => (keys.has(r.key) ? { ...r, ...v } : r)));
+  };
   const shuffle = () => {
     const g = [...groups];
     for (let i = g.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [g[i], g[j]] = [g[j], g[i]]; }
@@ -372,9 +380,11 @@ export function PlayoutEditPage() {
                           {g.rows.some((r) => !r.probed) && '≈ '}{fmtDur(ms)}
                           {!series && r0.media && <span className="ml-1 hidden sm:inline">· {mediaLine(r0.media, t)}</span>}
                         </div>
+                        {r0.at && <div className="text-xs text-primary">{timeLabel(r0, lang, t)}</div>}
                         {out > 0 && <div className="text-xs text-danger">{g.rows.length > 1 ? t('admin.playout_group_skipped', { n: out, why: why(g.rows) }) : t('admin.playout_title_skipped', { why: why(g.rows) })}</div>}
                       </button>
                       {canWrite && <div className="flex shrink-0 gap-0.5">
+                        {!folder && <Button size="icon-sm" variant="ghost" icon={<Clock />} aria-label={t('admin.playout_time')} title={t('admin.playout_time')} onClick={() => setTiming(g)} />}
                         <Button size="icon-sm" variant="ghost" icon={<ArrowUp />} aria-label={t('admin.move_up')} disabled={i === 0} onClick={() => moveGroup(i, -1)} />
                         <Button size="icon-sm" variant="ghost" icon={<ArrowDown />} aria-label={t('admin.move_down')} disabled={i === groups.length - 1} onClick={() => moveGroup(i, 1)} />
                         <Button size="icon-sm" variant="ghost" icon={<Trash2 />} aria-label={t('admin.remove')} onClick={() => removeGroup(i)} />
@@ -474,6 +484,7 @@ export function PlayoutEditPage() {
       </div>
 
       {adding && <AddDrawer onClose={() => setAdding(false)} onAdd={(r) => change([...(rows ?? []), ...r])} />}
+      {timing && <FixedTimeModal title={timing.rows[0].title} several={timing.rows.length > 1} value={timing.rows[0]} onSave={(v) => setTime(timing, v)} onClose={() => setTiming(null)} />}
       {logoPick && <LogoPicker channelName={name} current={logo} onPick={(u) => { setLogo(u); setLogoPick(false); }} onClose={() => setLogoPick(false)} />}
       {preview && ch && <PreviewDrawer stream={{ id: ch.stream_id, name: ch.name, stream_slug: ch.stream_slug }} onClose={() => setPreview(false)} />}
       {canWrite && <FormBar dirty={!isNew && dirtyItems} onCancel={() => nav('/playout')} saving={save.isPending}

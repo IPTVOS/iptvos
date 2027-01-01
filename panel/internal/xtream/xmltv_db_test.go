@@ -295,7 +295,7 @@ func TestXMLTVCustomChannel(t *testing.T) {
 		items []store.PlayoutItem
 		first string
 	}{{items, "Alpha"}, {items[1:], "Beta"}} {
-		if err := r.st.SavePlayout(r.ctx, s.ID, c.items, true); err != nil {
+		if err := r.st.SavePlayout(r.ctx, s.ID, c.items, true, "UTC"); err != nil {
 			t.Fatal(err)
 		}
 		r.h.play.(*playout.Service).Invalidate()

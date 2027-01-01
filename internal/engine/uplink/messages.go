@@ -456,6 +456,8 @@ type SlotHeld struct {
 type Playout struct {
 	Epoch time.Time     `json:"epoch,omitzero"` // the loop's start: a start begins where the loop is now
 	Files []PlayoutFile `json:"files"`
+	// Zone (protocol 28): files have fixed times (At), in this time zone.
+	Zone string `json:"zone,omitempty"`
 }
 
 // PlayoutFile is one file of a playout list.
@@ -463,6 +465,10 @@ type PlayoutFile struct {
 	VOD        string `json:"vod,omitempty"`  // the file id in the server's VOD library
 	Path       string `json:"path,omitempty"` // under the agent's playout root (config-file channels)
 	DurationMS int64  `json:"duration_ms,omitempty"`
+	// At is its fixed time of day ("20:15") and Days the days of the week
+	// (bit 0: Monday; 0: every day), package timetable.
+	At   string `json:"at,omitempty"`
+	Days uint8  `json:"days,omitempty"`
 }
 
 // VOD tells an LB (or a VOD node) about VOD files. A VOD viewer token and

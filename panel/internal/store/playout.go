@@ -22,6 +22,7 @@ type PlayoutChannel struct {
 	Height     int       `json:"height"`     // the same
 	AudioLang  string    `json:"audio_lang"` // the same
 	Epoch      time.Time `json:"epoch"`
+	Zone       string    `json:"zone"` // of the fixed times ("": saved before they came)
 	UpdatedAt  time.Time `json:"updated_at"`
 	Items      int       `json:"items"`
 	DurationMS int64     `json:"duration_ms"` // one loop: the titles that play
@@ -53,9 +54,12 @@ type PlayoutEntry struct {
 	Media      *mediainfo.Info `json:"media"` // nil = its server has not reported it
 	Check      FileCheck       `json:"check"` // filled in by the playout service
 	// Folder: the entry is a file of this folder (the editor keeps the folder as one programme).
-	Folder  *PlayoutFolder `json:"folder,omitempty"`
-	RelPath string         `json:"-"`
-	Skip    string         `json:"-"` // why it does not play (PlayoutFile.Reason)
+	Folder *PlayoutFolder `json:"folder,omitempty"`
+	// At is its fixed time of day ("20:15", "": none), Days the days of the week (bit 0: Monday; 0: every day).
+	At      string `json:"at"`
+	Days    int    `json:"days"`
+	RelPath string `json:"-"`
+	Skip    string `json:"-"` // why it does not play (PlayoutFile.Reason)
 }
 
 // PlayoutItem is what the editor saves: a movie, one episode of a series, a
@@ -65,6 +69,8 @@ type PlayoutItem struct {
 	EpisodeID *int64         `json:"episode_id"`
 	FileID    *int64         `json:"file_id"`
 	Folder    *PlayoutFolder `json:"folder"`
+	At        string         `json:"at"` // its fixed time and days (PlayoutEntry)
+	Days      int            `json:"days"`
 }
 
 // PlayoutFolder is a folder of a library root played as a whole.
@@ -75,12 +81,12 @@ type PlayoutFolder struct {
 }
 
 // Items and DurationMS are filled in by the playout service.
-const playoutCols = `SELECT s.id, s.name, s.stream_slug, s.logo_url, s.enabled, p.mode, p.height, p.audio_lang, p.epoch, p.updated_at
+const playoutCols = `SELECT s.id, s.name, s.stream_slug, s.logo_url, s.enabled, p.mode, p.height, p.audio_lang, p.epoch, p.zone, p.updated_at
 	FROM playout_channels p JOIN streams s ON s.id = p.stream_id`
 
 func scanPlayout(row interface{ Scan(...any) error }) (*PlayoutChannel, error) {
 	var c PlayoutChannel
-	err := row.Scan(&c.StreamID, &c.Name, &c.Slug, &c.LogoURL, &c.Enabled, &c.Mode, &c.Height, &c.AudioLang, &c.Epoch, &c.UpdatedAt)
+	err := row.Scan(&c.StreamID, &c.Name, &c.Slug, &c.LogoURL, &c.Enabled, &c.Mode, &c.Height, &c.AudioLang, &c.Epoch, &c.Zone, &c.UpdatedAt)
 	return &c, err
 }
 
@@ -128,7 +134,7 @@ func (s *Store) PlayoutEntries(ctx context.Context, streamID int64, plan *Playou
 	rows, err := s.pool.Query(ctx, `SELECT i.position, COALESCE(i.item_id, 0), i.episode_id, COALESCE(v.kind, 'file'), COALESCE(v.title, ''), v.year,
 			COALESCE(e.season, 0), COALESCE(e.episode, 0), COALESCE(e.title, ''), COALESCE(NULLIF(e.overview, ''), v.overview, ''),
 			COALESCE(v.genres, '{}'), COALESCE(v.poster, ''), COALESCE(NULLIF(e.runtime, 0), v.runtime, 0),
-			i.file_id, COALESCE(f.rel_path, ''), i.folder_root_id, COALESCE(i.folder_prefix, ''), i.folder_recursive
+			i.file_id, COALESCE(f.rel_path, ''), i.folder_root_id, COALESCE(i.folder_prefix, ''), i.folder_recursive, i.at_time, i.days
 		FROM playout_items i LEFT JOIN vod_items v ON v.id = i.item_id LEFT JOIN vod_episodes e ON e.id = i.episode_id
 		LEFT JOIN vod_files f ON f.id = i.file_id
 		WHERE i.stream_id = $1 ORDER BY i.position`, streamID)
@@ -149,7 +155,7 @@ func (s *Store) PlayoutEntries(ctx context.Context, streamID int64, plan *Playou
 		var fprefix string
 		var frec bool
 		if err := rows.Scan(&e.Position, &e.ItemID, &e.EpisodeID, &e.Kind, &e.Title, &e.Year, &e.Season, &e.Episode, &e.EpisodeTitle, &e.Overview,
-			&e.Genres, &e.Poster, &e.RuntimeMin, &e.FileID, &e.RelPath, &froot, &fprefix, &frec); err != nil {
+			&e.Genres, &e.Poster, &e.RuntimeMin, &e.FileID, &e.RelPath, &froot, &fprefix, &frec, &e.At, &e.Days); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -319,8 +325,9 @@ func (s *Store) BrowseFolder(ctx context.Context, rootID int, prefix string) (*F
 }
 
 // SavePlayout creates or updates the channel settings and replaces its items.
-// resetEpoch restarts the loop at the first item now.
-func (s *Store) SavePlayout(ctx context.Context, streamID int64, items []PlayoutItem, resetEpoch bool) error {
+// resetEpoch restarts the loop at the first item now. zone is the time zone of
+// the items' fixed times.
+func (s *Store) SavePlayout(ctx context.Context, streamID int64, items []PlayoutItem, resetEpoch bool, zone string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -332,14 +339,19 @@ func (s *Store) SavePlayout(ctx context.Context, streamID int64, items []Playout
 		return mapErr(err)
 	}
 	if items != nil {
+		if _, err := tx.Exec(ctx, `UPDATE playout_channels SET zone = $2 WHERE stream_id = $1`, streamID, zone); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM playout_items WHERE stream_id = $1`, streamID); err != nil {
 			return err
 		}
 		n := len(items)
 		pos, ids, eps, files := make([]int32, n), make([]*int64, n), make([]*int64, n), make([]*int64, n)
 		roots, prefixes, recs := make([]*int32, n), make([]*string, n), make([]bool, n)
+		ats, days := make([]string, n), make([]int16, n)
 		for i, it := range items {
 			pos[i], eps[i], files[i], recs[i] = int32(i), it.EpisodeID, it.FileID, true
+			ats[i], days[i] = it.At, int16(it.Days)
 			switch {
 			case it.Folder != nil:
 				r, p := int32(it.Folder.RootID), it.Folder.Prefix
@@ -351,9 +363,10 @@ func (s *Store) SavePlayout(ctx context.Context, streamID int64, items []Playout
 				ids[i] = &id
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO playout_items (stream_id, position, item_id, episode_id, file_id, folder_root_id, folder_prefix, folder_recursive)
-			SELECT $1, p, i, e, f, r, x, rc FROM unnest($2::int[], $3::bigint[], $4::bigint[], $5::bigint[], $6::int[], $7::text[], $8::bool[]) AS t(p, i, e, f, r, x, rc)`,
-			streamID, pos, ids, eps, files, roots, prefixes, recs); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO playout_items (stream_id, position, item_id, episode_id, file_id, folder_root_id, folder_prefix, folder_recursive, at_time, days)
+			SELECT $1, p, i, e, f, r, x, rc, a, d FROM unnest($2::int[], $3::bigint[], $4::bigint[], $5::bigint[], $6::int[], $7::text[], $8::bool[], $9::text[], $10::smallint[])
+				AS t(p, i, e, f, r, x, rc, a, d)`,
+			streamID, pos, ids, eps, files, roots, prefixes, recs, ats, days); err != nil {
 			return mapErr(err)
 		}
 	}

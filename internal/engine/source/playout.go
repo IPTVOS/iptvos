@@ -17,6 +17,8 @@ const MaxPlayoutFiles = 5000
 type Playout struct {
 	Epoch time.Time     `json:"epoch,omitzero"`
 	Files []PlayoutFile `json:"files"`
+	// Zone is the time zone of the files' fixed times ("": they have none).
+	Zone string `json:"zone,omitempty"`
 }
 
 // PlayoutFile is one file of the list: a file of this server's VOD library
@@ -25,6 +27,8 @@ type PlayoutFile struct {
 	VOD        string `json:"vod,omitempty"`
 	Path       string `json:"path,omitempty"`        // relative to the playout root, '/'-separated
 	DurationMS int64  `json:"duration_ms,omitempty"` // its length in the schedule; 0: measured when it is opened
+	At         string `json:"at,omitempty"`          // its fixed time of day, and the days of the week (package timetable)
+	Days       uint8  `json:"days,omitempty"`
 }
 
 // Validate checks the list: 1 to MaxPlayoutFiles files, each a library id

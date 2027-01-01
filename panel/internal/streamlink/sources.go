@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/timetable"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -38,6 +39,8 @@ const playoutPrefix = "playout:"
 // sourceProtocol is the first agent protocol that reads s (0: every one).
 func sourceProtocol(s uplink.Source) int {
 	switch {
+	case s.Playout != nil && s.Playout.Zone != "":
+		return timetable.Protocol
 	case source.IsHLS(s.URL) || s.HLSMaxBandwidth > 0:
 		return hlsProtocol
 	case s.Playout != nil || source.IsUDP(s.URL) || source.ViaFFmpeg(source.Spec{URL: s.URL}):
@@ -338,10 +341,10 @@ func (d db) playoutLists(ctx context.Context) (map[int64]playoutLists, error) {
 		l := playoutLists{home: uint32(plan.Home), last: uint32(plan.Source), on: map[uint32]*uplink.Playout{}, titles: map[uint32]int{}}
 		for server, n := range plan.Titles {
 			on := plan.On(server)
-			p := &uplink.Playout{Epoch: plan.Epoch}
+			p := &uplink.Playout{Epoch: plan.Epoch, Zone: plan.Zone}
 			for _, pos := range on.Order {
 				if f := on.Files[pos]; f.Reason == "" && len(p.Files) < source.MaxPlayoutFiles {
-					p.Files = append(p.Files, uplink.PlayoutFile{VOD: f.FileID, DurationMS: f.DurationMS})
+					p.Files = append(p.Files, uplink.PlayoutFile{VOD: f.FileID, DurationMS: f.DurationMS, At: plan.Times[pos].At, Days: uint8(plan.Times[pos].Days)})
 				}
 			}
 			if len(p.Files) > 0 {
