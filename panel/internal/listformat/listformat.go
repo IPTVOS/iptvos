@@ -144,6 +144,29 @@ func Offered() []*Format {
 	return out
 }
 
+// DeviceLink is a format of "More devices" with a line's address of it.
+type DeviceLink struct {
+	Key  string `json:"key"`
+	Name string `json:"name"` // the devices
+	Hint string `json:"hint"` // file | bouquet | script
+	File string `json:"file"` // the name the device expects
+	URL  string `json:"url"`
+}
+
+// DeviceLinks lists the formats of "More devices" for a line; link is the
+// line's address of a type=.
+func DeviceLinks(v Vars, link func(key string) string) []DeviceLink {
+	var out []DeviceLink
+	for _, f := range Offered() {
+		file := f
+		if f.Of != "" { // a script: the file it writes on the device
+			file = byKey[f.Of]
+		}
+		out = append(out, DeviceLink{Key: f.Key, Name: f.Devices, Hint: f.Hint, File: file.FileName(v), URL: link(f.Key)})
+	}
+	return out
+}
+
 // Channels tells whether the list holds channels only (see LiveOnly).
 func (f *Format) Channels() bool {
 	if f.Of != "" {

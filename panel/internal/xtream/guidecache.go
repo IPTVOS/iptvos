@@ -374,6 +374,14 @@ func (c *guideCache) trim(keep string, now time.Time) {
 // serve sends a packed document: as it is to a player that takes gzip,
 // unpacked to any other. A player that names the document it has gets 304.
 func (c *guideCache) serve(w http.ResponseWriter, r *http.Request, key string, d *guideDoc) {
+	if guideAsFile(r) { // /epg/…/gz: the packed file itself, whatever the client says it accepts
+		w.Header().Set("Cache-Control", "private, no-cache")
+		w.Header().Set("Content-Type", "application/gzip")
+		w.Header().Set("Content-Disposition", `attachment; filename="epg.xml.gz"`)
+		w.Header().Set("Content-Length", strconv.FormatInt(d.size, 10))
+		_, _ = io.Copy(w, d)
+		return
+	}
 	packed := strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
 	tag := `"` + key[:32] + `"`
 	if packed {

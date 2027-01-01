@@ -129,8 +129,11 @@ func (h *Handler) libraryM3U(r *http.Request, u *store.User) []m3uLibEntry {
 func (h *Handler) libraryLink(base, username, password string, e m3uLibEntry, t secure.PlayToken) string {
 	if h.links == nil || h.set.Get().PlaylistLinks == "legacy" {
 		kind := "movie"
-		if e.kind == secure.PlaySeries {
+		switch e.kind {
+		case secure.PlaySeries:
 			kind = "series"
+		case secure.PlayLive: // a channel of an older API's list (legacy.go)
+			kind = "live"
 		}
 		return base + "/" + kind + "/" + url.PathEscape(username) + "/" + url.PathEscape(password) + "/" + strconv.FormatInt(e.id, 10) + "." + e.ext
 	}

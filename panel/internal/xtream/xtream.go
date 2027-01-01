@@ -153,6 +153,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	player.HandleFunc("GET /live/{username}/{password}/{file}", h.streamRedirect("live"))
 	player.HandleFunc("GET /movie/{username}/{password}/{file}", h.streamRedirect("vod"))
 	player.HandleFunc("GET /series/{username}/{password}/{file}", h.streamRedirect("series"))
+	h.registerLegacy(player) // addresses of older panels (legacy.go)
 	player.handle("GET /{username}/{password}/{file}", shortStream, h.streamRedirect("live"))
 }
 
@@ -341,13 +342,8 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 		h.authError(w, r, err)
 		return
 	}
-	if v.PlaylistPerHour > 0 {
-		key := "rl:m3u:" + strconv.FormatInt(u.ID, 10)
-		if n, err := h.c.Hit(r.Context(), key, time.Hour); err == nil && n > int64(v.PlaylistPerHour) {
-			w.Header().Set("Retry-After", "3600")
-			httpx.Text(w, r, h.b, http.StatusTooManyRequests, "error.playlist_limit")
-			return
-		}
+	if !h.playlistBudget(w, r, u) {
+		return
 	}
 	streams, err := h.st.StreamsForUser(r.Context(), u.ID, "")
 	if err != nil {
@@ -450,6 +446,22 @@ func (k listKinds) stream(streamType string) bool {
 		return k.movie
 	}
 	return k.live
+}
+
+// playlistBudget counts one download of everything a line has (a playlist,
+// or the whole catalogue of an older API) against Settings › playlist_per_hour.
+// It writes the answer when the line has used its hour up.
+func (h *Handler) playlistBudget(w http.ResponseWriter, r *http.Request, u *store.User) bool {
+	limit := h.set.Get().PlaylistPerHour
+	if limit <= 0 {
+		return true
+	}
+	if n, err := h.c.Hit(r.Context(), "rl:m3u:"+strconv.FormatInt(u.ID, 10), time.Hour); err == nil && n > int64(limit) {
+		w.Header().Set("Retry-After", "3600")
+		httpx.Text(w, r, h.b, http.StatusTooManyRequests, "error.playlist_limit")
+		return false
+	}
+	return true
 }
 
 // ---- stream redirects ------------------------------------------------------
@@ -604,20 +616,10 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 	username, password := r.Form.Get("username"), r.Form.Get("password")
 	u, r, err := h.authenticate(r, username, password)
 	if err != nil {
-		if !auth.IsClientError(err) || errors.Is(err, auth.ErrSTBSession) { // a box signs in again on 401
-			h.authError(w, r, err)
-			return
-		}
-		// XC convention: HTTP 200 with auth=0 so players show the message.
-		httpx.JSON(w, http.StatusOK, map[string]any{
-			"user_info": map[string]any{
-				"auth":    0,
-				"status":  xcStatus(u, err),
-				"message": h.b.T(i18n.LangFrom(r.Context()), auth.MessageKey(err)),
-			},
-		})
+		h.apiRefused(w, r, u, err)
 		return
 	}
+	h.legacyUsed(r)
 
 	ctx := r.Context()
 	base := panelBase(r)
@@ -628,42 +630,17 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 			"server_info": h.serverInfo(r),
 		})
 	case "get_live_categories", "get_vod_categories":
-		streams, err := h.st.StreamsForUser(ctx, u.ID, typeFor(action))
+		out, err := h.apiCategories(ctx, u, typeFor(action))
 		if err != nil {
 			h.authError(w, r, err)
 			return
-		}
-		cats, err := h.st.CachedCategories(ctx)
-		if err != nil {
-			h.authError(w, r, err)
-			return
-		}
-		ord, _ := h.st.OrderingFor(ctx, u.ID)
-		out := categoriesOf(place(streams, cats, ord), cats)
-		if action == "get_vod_categories" {
-			out = h.libraryVODCategories(ctx, u, out)
 		}
 		httpx.JSON(w, http.StatusOK, out)
 	case "get_live_streams", "get_vod_streams":
-		streams, err := h.st.StreamsForUser(ctx, u.ID, typeFor(action))
+		out, err := h.apiStreams(ctx, base, u, typeFor(action), r.Form.Get("category_id"))
 		if err != nil {
 			h.authError(w, r, err)
 			return
-		}
-		cats, _ := h.st.CachedCategories(ctx)
-		catFilter := r.Form.Get("category_id")
-		ord, _ := h.st.OrderingFor(ctx, u.ID)
-		placed := place(streams, cats, ord)
-		out := make([]map[string]any, 0, len(placed))
-		for _, p := range placed {
-			catID := strconv.Itoa(p.catID)
-			if catFilter != "" && catFilter != catID {
-				continue
-			}
-			out = append(out, h.streamEntry(base, p.num, *p.s, catID))
-		}
-		if action == "get_vod_streams" {
-			out = append(out, h.libraryVODStreams(ctx, panelBase(r), u, catFilter, len(out))...)
 		}
 		httpx.JSON(w, http.StatusOK, out)
 	case "get_vod_info":
@@ -707,6 +684,66 @@ func (h *Handler) playerAPI(w http.ResponseWriter, r *http.Request) {
 	default:
 		httpx.JSON(w, http.StatusOK, []any{})
 	}
+}
+
+// apiCategories: the line's categories of channels (typ live) or of films
+// (vod: those of the VOD streams, then the library's), as the player API
+// lists them.
+func (h *Handler) apiCategories(ctx context.Context, u *store.User, typ string) ([]category, error) {
+	streams, err := h.st.StreamsForUser(ctx, u.ID, typ)
+	if err != nil {
+		return nil, err
+	}
+	cats, err := h.st.CachedCategories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ord, _ := h.st.OrderingFor(ctx, u.ID)
+	out := categoriesOf(place(streams, cats, ord), cats)
+	if typ == "vod" {
+		out = h.libraryVODCategories(ctx, u, out)
+	}
+	return out, nil
+}
+
+// apiStreams: the line's channels or films (of one category, "" all) as the
+// player API lists them.
+func (h *Handler) apiStreams(ctx context.Context, base string, u *store.User, typ, catFilter string) ([]map[string]any, error) {
+	streams, err := h.st.StreamsForUser(ctx, u.ID, typ)
+	if err != nil {
+		return nil, err
+	}
+	cats, _ := h.st.CachedCategories(ctx)
+	ord, _ := h.st.OrderingFor(ctx, u.ID)
+	placed := place(streams, cats, ord)
+	out := make([]map[string]any, 0, len(placed))
+	for _, p := range placed {
+		catID := strconv.Itoa(p.catID)
+		if catFilter != "" && catFilter != catID {
+			continue
+		}
+		out = append(out, h.streamEntry(base, p.num, *p.s, catID))
+	}
+	if typ == "vod" {
+		out = append(out, h.libraryVODStreams(ctx, base, u, catFilter, len(out))...)
+	}
+	return out, nil
+}
+
+// apiRefused answers a line the player API does not let in.
+func (h *Handler) apiRefused(w http.ResponseWriter, r *http.Request, u *store.User, err error) {
+	if !auth.IsClientError(err) || errors.Is(err, auth.ErrSTBSession) { // a box signs in again on 401
+		h.authError(w, r, err)
+		return
+	}
+	// XC convention: HTTP 200 with auth=0 so players show the message.
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"user_info": map[string]any{
+			"auth":    0,
+			"status":  xcStatus(u, err),
+			"message": h.b.T(i18n.LangFrom(r.Context()), auth.MessageKey(err)),
+		},
+	})
 }
 
 func typeFor(action string) string {

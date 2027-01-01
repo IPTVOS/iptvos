@@ -66,6 +66,15 @@ type Values struct {
 	APIPerMinute         int    `json:"api_per_minute"`         // player API + playlist requests per IP (0 = off)
 	PlaylistPerHour      int    `json:"playlist_per_hour"`      // M3U downloads per line (0 = off)
 
+	// Addresses of older panels that receivers, plugins and old apps saved
+	// (xtream/legacy.go), each with its own switch. Off unless the operator
+	// needs one: every one of them is one more address that takes a line's
+	// user name and password.
+	LegacyPanelAPI   bool `json:"legacy_panel_api"`   // /panel_api.php
+	LegacyEnigma2    bool `json:"legacy_enigma2"`     // /enigma2.php
+	LegacyEPGPath    bool `json:"legacy_epg_path"`    // /epg/<user>/<password>[/gz]
+	LegacyPlayerPath bool `json:"legacy_player_path"` // /player_api/<user>/<password>[/<action>]
+
 	RequestsEnabled bool `json:"requests_enabled"` // resellers / lines may request titles
 	RequestsPerDay  int  `json:"requests_per_day"` // per requester (0 = unlimited); requests always wait for the owner or an admin
 
@@ -458,6 +467,10 @@ var fields = map[string]struct {
 	"bruteforce_ban_minutes":    {kInt, 1, 7 * 24 * 60},
 	"api_per_minute":            {kInt, 0, 100000},
 	"playlist_per_hour":         {kInt, 0, 10000},
+	"legacy_panel_api":          {k: kBool},
+	"legacy_enigma2":            {k: kBool},
+	"legacy_epg_path":           {k: kBool},
+	"legacy_player_path":        {k: kBool},
 	"requests_enabled":          {k: kBool},
 	"requests_per_day":          {kInt, 0, 1000},
 	"auto_update_agents":        {k: kBool},
@@ -530,6 +543,7 @@ var reservedPaths = map[string]bool{
 	"api": true, "c": true, "stalker_portal": true, "live": true, "movie": true, "series": true, "timeshift": true,
 	"streaming": true, "account": true, "shop": true, "player": true, "static": true, "logos": true, "stb": true,
 	"healthz": true, "brand": true, "stream": true, "t": true, "v": true, "play": true, "playlist": true, "xmltv": true, "get.php": true, "player_api.php": true, "xmltv.php": true, "favicon.ico": true, "robots.txt": true,
+	"epg": true, "player_api": true, // addresses of older panels (xtream/legacy.go)
 }
 
 // ValidAccessCode reports whether s can be a panel's first path segment.
@@ -670,6 +684,10 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	i("bruteforce_ban_minutes", &v.BruteforceBanMinutes)
 	i("api_per_minute", &v.APIPerMinute)
 	i("playlist_per_hour", &v.PlaylistPerHour)
+	b("legacy_panel_api", &v.LegacyPanelAPI)
+	b("legacy_enigma2", &v.LegacyEnigma2)
+	b("legacy_epg_path", &v.LegacyEPGPath)
+	b("legacy_player_path", &v.LegacyPlayerPath)
 	b("requests_enabled", &v.RequestsEnabled)
 	i("requests_per_day", &v.RequestsPerDay)
 	b("auto_update_agents", &v.AutoUpdateAgents)
