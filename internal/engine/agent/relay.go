@@ -477,7 +477,7 @@ func (rr *relayRunner) Run(ctx context.Context, spec source.Spec, stall func() t
 			release()
 			// a session's end (a restart, a switch) keeps it: the channel's stop
 			// gives it back (slotsChannelEnded); the loser of a race at once
-			freeSlot(errors.Is(context.Cause(ctx), channel.ErrLostRace))
+			freeSlot(channel.RaceLost(ctx))
 		} else {
 			err = rr.pull(sctx, *up, changed, func() time.Duration { return stall() + parentPause }, func(b []byte) { got = true; sink(b) })
 		}

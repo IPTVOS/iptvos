@@ -3,6 +3,7 @@ package channel
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
@@ -22,8 +23,16 @@ type racingKey struct{}
 // Racing tells a Runner that the session is the backup beside a main source
 // that is slow to start (Returning is true as well).
 func Racing(ctx context.Context) bool {
-	v, _ := ctx.Value(racingKey{}).(bool)
-	return v
+	_, ok := ctx.Value(racingKey{}).(*atomic.Bool)
+	return ok
+}
+
+// RaceLost tells a Runner whose session ended that it does not play in the
+// end: the other source of the race does, or it brought nothing. Its
+// provider connection is free at once then.
+func RaceLost(ctx context.Context) bool {
+	won, ok := ctx.Value(racingKey{}).(*atomic.Bool)
+	return ok && !won.Load() || errors.Is(context.Cause(ctx), ErrLostRace)
 }
 
 // race is the state of a session's race.

@@ -234,7 +234,8 @@ func (s *schedule) follow(t time.Time, last int) (i int, off time.Duration) {
 	if lag <= maxLag || s.cycle-lag <= min(s.cycle/2, 10*time.Minute) { // on time, or ahead of it
 		return i, 0
 	}
-	if j, off, _, ok := s.slot(t); ok {
+	// well into the file that just ended: it is shorter than the list says
+	if j, off, _, ok := s.slot(t); ok && (j != last || off < min(s.durs[j]/2, 10*time.Minute)) {
 		return j, off
 	}
 	return i, 0

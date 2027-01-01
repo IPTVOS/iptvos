@@ -383,3 +383,13 @@ func TestPrimaryTriedWhileBackupKeepsEnding(t *testing.T) {
 	primary.up.Store(true)
 	waitFor(t, "the primary to come back", func() bool { return c.Status().ActiveSource == 0 })
 }
+
+// A running channel takes over whether the backup may be opened early.
+func TestSetSourcesRace(t *testing.T) {
+	two := []source.Spec{{URL: "http://192.0.2.1/1.ts"}, {URL: "http://192.0.2.1/2.ts"}}
+	c := &Channel{cfg: Config{ID: "c1", Sources: two, Race: true}, src: make([]sourceState, 2)}
+	c.orig = c.cfg
+	if cfg := (Config{ID: "c1", Sources: two}); !c.SetSources(cfg) || c.races() || c.Config().Race {
+		t.Error("the early backup stays on")
+	}
+}

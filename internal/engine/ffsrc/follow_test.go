@@ -27,6 +27,14 @@ func TestScheduleFollow(t *testing.T) {
 			t.Errorf("%s: file %d at %v, want %d at %v", c.name, i, off, c.i, c.off)
 		}
 	}
+	// one file, an hour shorter than the list says: again from its start
+	short := &schedule{epoch: epoch, durs: []time.Duration{2 * time.Hour}, cycle: 2 * time.Hour}
+	if i, off := short.follow(epoch.Add(time.Hour), 0); i != 0 || off != 0 {
+		t.Errorf("a file that ended early: %d at %v", i, off)
+	}
+	if _, off := short.follow(epoch.Add(2*time.Hour+time.Minute), 0); off != time.Minute {
+		t.Errorf("a loop a minute late: at %v", off)
+	}
 	none := &schedule{durs: make([]time.Duration, 2)}
 	if i, off := none.follow(epoch, 1); i != 0 || off != 0 {
 		t.Errorf("without a schedule: file %d at %v", i, off)

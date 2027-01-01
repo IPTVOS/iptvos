@@ -348,6 +348,7 @@ func (c *Channel) setSources(cfg Config, relayed bool) bool {
 	}
 	c.orig.Sources, c.orig.Providers, c.orig.Pools = cfg.Sources, cfg.Providers, cfg.Pools
 	c.cfg.Providers, c.cfg.Pools = cfg.Providers, cfg.Pools
+	c.cfg.Race, c.orig.Race = cfg.Race, cfg.Race // from the next session on
 	if reflect.DeepEqual(list, old) {
 		return true
 	}
@@ -746,7 +747,8 @@ type sess struct {
 	cancel context.CancelFunc
 	lose   func() // cancel, and its provider connection is free at once (ErrLostRace)
 	start  time.Time
-	ended  bool // done was received
+	ended  bool         // done was received
+	won    *atomic.Bool // the backup of a race: set once it plays (RaceLost)
 
 	data    atomic.Bool // it sent something
 	only    bool        // the channel has no other source
@@ -762,13 +764,15 @@ func (s *sess) finish() {
 // open reads the current source; beside: source idx next to it (the
 // primary that comes back, or a backup in a race).
 func (c *Channel) open(ctx context.Context, idx int, beside bool) *sess {
+	var won *atomic.Bool
 	c.mu.Lock()
 	if !beside {
 		idx = c.cur
 	} else {
 		ctx = context.WithValue(ctx, returningKey{}, true)
 		if idx != 0 {
-			ctx = context.WithValue(ctx, racingKey{}, true)
+			won = new(atomic.Bool)
+			ctx = context.WithValue(ctx, racingKey{}, won)
 		}
 	}
 	src, spec := c.cfg.Sources[idx], c.cfg.SourceSpec(idx)
@@ -777,7 +781,7 @@ func (c *Channel) open(ctx context.Context, idx int, beside bool) *sess {
 	c.mu.Unlock()
 	sctx, cause := context.WithCancelCause(ctx)
 	cancel := func() { cause(nil) }
-	s := &sess{src: src, ev: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel, lose: func() { cause(ErrLostRace) }, start: time.Now(), only: only, patient: patient}
+	s := &sess{src: src, ev: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel, lose: func() { cause(ErrLostRace) }, start: time.Now(), only: only, patient: patient, won: won}
 	go func() {
 		err := c.rd.Run(sctx, spec, func() time.Duration { return c.stallTime(s) }, func(b []byte) {
 			s.data.Store(true)
@@ -939,6 +943,7 @@ func (c *Channel) session(ctx context.Context) result {
 			return false
 		}
 		if rc.running() {
+			cand.won.Store(true)
 			act.lose()
 			c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
 			retry.Reset(c.t.PrimaryRetry)

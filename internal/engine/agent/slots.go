@@ -30,6 +30,7 @@ import (
 	"errors"
 	"net/netip"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -143,6 +144,14 @@ func (a *Agent) openSlot(ctx context.Context, ch string, spec source.Spec, sid s
 		}
 		s.mu.Lock()
 	}
+	// a backup beside the main source: with both at one provider the main
+	// source has its connection first, or the two would share one slot
+	if channel.Racing(ctx) && len(cfg.Sources) > 0 && !s.using(names) {
+		if p, ok := cfg.Pooled(cfg.Sources[0]); ok && p == prov {
+			s.mu.Unlock()
+			return spec, nil, channel.ErrNoConnection
+		}
+	}
 	if sid == "" {
 		if holder = s.pickHolder(names, returning); holder == "" {
 			s.mu.Unlock()
@@ -205,6 +214,11 @@ func (s *slotState) releasingAny(names []string) chan struct{} {
 		}
 	}
 	return nil
+}
+
+// using: a session reads the provider with one of names (s.mu held).
+func (s *slotState) using(names []string) bool {
+	return slices.ContainsFunc(names, func(n string) bool { h := s.held[n]; return h != nil && h.n > 0 })
 }
 
 // pickHolder is which of a channel's two holders a new session uses: one
