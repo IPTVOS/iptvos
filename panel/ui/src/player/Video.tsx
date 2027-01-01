@@ -11,7 +11,7 @@ import { Retries } from './retries';
 import { SPEEDS, stepSpeed } from './titles';
 
 /** hls: the film's HLS address, when url is a plain file (used when tracks.hls says there is one). */
-export interface Source { url: string; hls?: string; live: boolean; title: string; subtitle?: string; startAt?: number; /** poster or logo, for the lock screen */ image?: string }
+export interface Source { url: string; hls?: string; live: boolean; title: string; subtitle?: string; startAt?: number; /** another number: asked for again, the same film plays on or from startAt 0 */ play?: number; /** poster or logo, for the lock screen */ image?: string }
 export interface VideoHandle { toggleFullscreen(): void; toggleMute(): void; togglePlay(): void; seek(delta: number): void; toggleStats(): void; speed(dir: 1 | -1): void }
 
 const fmtTime = (s: number) => {
@@ -158,6 +158,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
           setTimeout(() => !cancelled && start(), 1000 * wait);
           return;
         }
+        lost.current = !refused;
         setState('error');
         setError(refused ? t('ui.err_forbidden') : message);
       };
@@ -253,6 +254,30 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [src?.url, attempt, tracksReady]);
 
+    // The film on the screen asked for again: "From the start" and one that is over go to the beginning, a paused one plays on.
+    const asked = useRef<Source | null>(null);
+    useEffect(() => {
+      const before = asked.current;
+      asked.current = src;
+      const v = video.current;
+      if (!v || !src || src.live || before?.url !== src.url || before.play === src.play) return;
+      const rewind = src.startAt === 0 || v.ended;
+      if (rewind) at.current = { url: src.url, pos: 0 };
+      if (state === 'error') { setAttempt((a) => a + 1); return; }
+      if (rewind) v.currentTime = 0;
+      begin(v);
+    }, [src?.play]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // The connection is back, or the tab is looked at again: what it stopped starts once more, where it was.
+    const failed = state === 'error';
+    useEffect(() => {
+      if (!failed) return;
+      const again = () => { if (lost.current && navigator.onLine !== false && !document.hidden) { lost.current = false; setAttempt((a) => a + 1); } };
+      window.addEventListener('online', again);
+      document.addEventListener('visibilitychange', again);
+      return () => { window.removeEventListener('online', again); document.removeEventListener('visibilitychange', again); };
+    }, [failed]);
+
     const chooseAudio = (a: Track) => {
       savePrefs({ audio: a.lang });
       setMenu(null);
@@ -318,6 +343,7 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
           onError={() => {
             if (!src || hls.current || !video.current?.getAttribute('src')) return;
             if (live.current) { live.current.failed(); return; }
+            lost.current = video.current.error?.code === MediaError.MEDIA_ERR_NETWORK || navigator.onLine === false;
             setState('error');
             setError(t('ui.err_format'));
           }}
