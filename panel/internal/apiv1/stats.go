@@ -3,7 +3,6 @@ package apiv1
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"time"
 
@@ -57,26 +56,12 @@ func (a *API) stats(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
-	users, err := a.st.ListUsers(ctx, scope)
+	n, err := a.st.CountLines(ctx, scope, auth.SuspendedOwner)
 	if err != nil {
 		a.internal(w, r, err)
 		return
 	}
-	var lines lineStats
-	for i := range users {
-		lines.Total++
-		if users[i].IsTrial {
-			lines.Trial++
-		}
-		switch err := auth.CheckAccount(&users[i]); {
-		case err == nil:
-			lines.Active++
-		case errors.Is(err, auth.ErrExpired):
-			lines.Expired++
-		default:
-			lines.Suspended++
-		}
-	}
+	lines := lineStats{Total: n.Total, Active: n.Active, Trial: n.Trial, Expired: n.Expired, Suspended: n.Off}
 	answer, ok := a.panelAt(w, r, a.lines.Connections, http.MethodGet, "", nil) // the caller's lines only
 	if !ok {
 		return

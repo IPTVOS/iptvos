@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -1447,7 +1448,18 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	users, err := h.st.ListUsers(r.Context(), scope)
+	counts, err := h.st.CountLines(r.Context(), scope, auth.SuspendedOwner)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	ending, err := h.st.LinesEnding(r.Context(), scope, time.Now().Add(7*24*time.Hour), auth.SuspendedOwner)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	open := h.activeCounts(r.Context())
+	watching, err := h.st.RunningLines(r.Context(), scope, slices.Collect(maps.Keys(open)), auth.SuspendedOwner)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -1466,52 +1478,41 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	if p.Admin != nil {
 		d.Credits = p.Admin.Credits
 	}
-	open := h.activeCounts(r.Context())
-	soon := time.Now().Add(7 * 24 * time.Hour)
-	for i := range users {
-		u := &users[i]
-		d.Total++
-		if u.IsTrial {
-			d.Trial++
-		}
-		switch err := auth.CheckAccount(u); {
-		case err == nil:
-			d.Active++
-			d.Online += open[u.ID]
-			if u.ExpDate != nil && u.ExpDate.Before(soon) {
-				d.Expiring = append(d.Expiring, expiringLine{u.ID, u.Username, *u.ExpDate})
-			}
-		case errors.Is(err, auth.ErrExpired):
-			d.Expired++
-		default:
-			d.Disabled++
-		}
+	d.Total, d.Active, d.Expired, d.Disabled, d.Trial = counts.Total, counts.Active, counts.Expired, counts.Off, counts.Trial
+	for _, l := range watching {
+		d.Online += open[l.ID]
+	}
+	d.Expiring = []expiringLine{}
+	for _, l := range ending {
+		d.Expiring = append(d.Expiring, expiringLine{l.ID, l.Username, *l.ExpDate})
 	}
 	if store.IsResellerRole(p.Role) {
 		kids, _ := h.st.SubtreeIDs(r.Context(), p.ID())
 		d.SubAccounts = len(kids)
 	}
-	if d.Expiring == nil {
-		d.Expiring = []expiringLine{}
-	}
 	httpx.JSON(w, http.StatusOK, d)
 }
 
-// allowedLineIDs is the set of line ids in the caller's scope (nil = all).
-func (h *Handler) allowedLineIDs(r *http.Request) (map[int64]bool, error) {
+// allowedLineIDs is the set of those lines of the connections that are in the
+// caller's scope (nil = all).
+func (h *Handler) allowedLineIDs(r *http.Request, conns []connectionView) (map[int64]bool, error) {
 	scope, err := h.guard.Scope(r.Context(), principal(r))
 	if err != nil || scope == nil {
 		return nil, err
 	}
-	users, err := h.st.ListUsers(r.Context(), scope)
+	ids := make([]int64, 0, len(conns))
+	for _, c := range conns {
+		ids = append(ids, c.UserID)
+	}
+	lines, err := h.st.LinesOf(r.Context(), scope, ids)
 	if err != nil {
 		return nil, err
 	}
-	ids := make(map[int64]bool, len(users))
-	for _, u := range users {
-		ids[u.ID] = true
+	allowed := make(map[int64]bool, len(lines))
+	for _, l := range lines {
+		allowed[l.ID] = true
 	}
-	return ids, nil
+	return allowed, nil
 }
 
 // Restrictions are the optional access rules of a line (nil = unchanged,
