@@ -34,11 +34,29 @@ export function restartLabel(s: RestartSchedule | undefined, lang: string, t: (k
   return `${days} ${n.time}`;
 }
 
+/** A button per day of the week (ISO, Monday first). */
+export function WeekdayButtons({ value, onToggle, disabled, label }: { value: number[]; onToggle: (d: number) => void; disabled?: boolean; label: string }) {
+  const { lang } = useI18n();
+  const names = weekdayShort(lang);
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1">
+      {DAYS.map((d) => {
+        const on = value.includes(d);
+        return (
+          <button key={d} type="button" disabled={disabled} aria-pressed={on} onClick={() => onToggle(d)}
+            className={cn('h-7 min-w-9 rounded-md border px-1.5 text-[12px] font-medium transition-colors', on ? 'border-primary bg-primary-soft text-primary' : 'border-border text-text-2 hover:bg-surface-3', disabled && 'opacity-60')}>
+            {names.get(d)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** The schedule's fields: mode, then hours / time / weekdays as the mode needs. */
 export function RestartScheduleFields({ value, onChange, disabled, hint }: { value: RestartSchedule; onChange: (v: RestartSchedule) => void; disabled?: boolean; hint?: boolean }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const v = normalizeRestart(value);
-  const names = weekdayShort(lang);
   const setMode = (mode: string) => onChange(normalizeRestart({ ...v, mode: mode as RestartSchedule['mode'] }));
   const toggleDay = (d: number) => {
     const cur = v.days ?? [];
@@ -62,17 +80,7 @@ export function RestartScheduleFields({ value, onChange, disabled, hint }: { val
         <div className="flex flex-wrap items-center gap-2">
           <Input type="time" value={v.time} disabled={disabled} required onChange={(e) => onChange({ ...v, time: e.target.value || v.time })} aria-label={t('admin.ar_time')} className="w-28" />
           {v.mode === 'weekly' && (
-            <div role="group" aria-label={t('admin.ar_days')} className="flex flex-wrap gap-1">
-              {DAYS.map((d) => {
-                const on = v.days!.includes(d);
-                return (
-                  <button key={d} type="button" disabled={disabled} aria-pressed={on} onClick={() => toggleDay(d)}
-                    className={cn('h-7 min-w-9 rounded-md border px-1.5 text-[12px] font-medium transition-colors', on ? 'border-primary bg-primary-soft text-primary' : 'border-border text-text-2 hover:bg-surface-3', disabled && 'opacity-60')}>
-                    {names.get(d)}
-                  </button>
-                );
-              })}
-            </div>
+            <WeekdayButtons value={v.days!} onToggle={toggleDay} disabled={disabled} label={t('admin.ar_days')} />
           )}
         </div>
       )}

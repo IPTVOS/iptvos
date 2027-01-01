@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/timetable"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -27,7 +29,8 @@ import (
 // servers copy the files as they are.
 //
 // items: [{item_id, episode_id?, season?}] – a series without episode_id
-// expands to all its episodes with files (or one season).
+// expands to all its episodes with files (or one season). at and days give a
+// title a fixed time; titles with the same ones take turns.
 
 func (h *Handler) registerPlayout(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/playout", h.protect(h.listPlayout))
@@ -43,6 +46,8 @@ type playoutItemIn struct {
 	Season    int                  `json:"season"`
 	FileID    *int64               `json:"file_id"` // a single file of a library folder
 	Folder    *store.PlayoutFolder `json:"folder"`  // a whole folder (its files, also those added later)
+	At        string               `json:"at"`      // a fixed time of day, "20:15" ("": none)
+	Days      int                  `json:"days"`    // its days of the week, bit 0 is Monday (0: every day)
 }
 
 const maxPlayoutItems = 5000
@@ -51,13 +56,27 @@ var errPlayoutItems = fmt.Errorf("a channel's list holds at most %d entries; add
 
 var errPlayoutSource = errors.New("invalid file or folder: only files and folders of the library roots can be played")
 
+var errPlayoutTime = errors.New("bad fixed time: give the time as 20:15 and the days of the week as 1 to 127")
+
 // expandItems turns the editor's items into the stored list (series -> episodes).
 func (h *Handler) expandItems(r *http.Request, in []playoutItemIn) ([]store.PlayoutItem, error) {
 	if len(in) > maxPlayoutItems {
 		return nil, errPlayoutItems
 	}
 	out := []store.PlayoutItem{}
-	for _, it := range in {
+	from := 0 // where the titles of the item before begin in out
+	timed := func(it playoutItemIn) {
+		for ; from < len(out); from++ {
+			out[from].At, out[from].Days = it.At, it.Days
+		}
+	}
+	for n, it := range in {
+		if n > 0 {
+			timed(in[n-1])
+		}
+		if _, err := timetable.ParseAt(it.At); it.At != "" && err != nil || it.Days < 0 || it.Days > 127 || it.At == "" && it.Days != 0 {
+			return nil, errPlayoutTime
+		}
 		if it.Folder != nil {
 			p := strings.TrimLeft(it.Folder.Prefix, "/")
 			if p != "" && !strings.HasSuffix(p, "/") {
@@ -95,10 +114,41 @@ func (h *Handler) expandItems(r *http.Request, in []playoutItemIn) ([]store.Play
 		}
 		out = append(out, store.PlayoutItem{ItemID: it.ItemID, EpisodeID: it.EpisodeID})
 	}
+	if len(in) > 0 {
+		timed(in[len(in)-1])
+	}
 	if len(out) > maxPlayoutItems {
 		return nil, errPlayoutItems // never a part of the list without a word
 	}
 	return out, nil
+}
+
+// oldServers refuses fixed times while a server of the channel has an agent
+// that cannot play them: the channel would go off air there.
+func (h *Handler) oldServers(w http.ResponseWriter, r *http.Request, items []store.PlayoutItem, servers []int) bool {
+	if !slices.ContainsFunc(items, func(it store.PlayoutItem) bool { return it.At != "" }) {
+		return false
+	}
+	names, err := store.OldPlayoutServers(r.Context(), h.st.Pool(), append([]int{}, servers...), timetable.Protocol)
+	if err != nil {
+		h.fail(w, r, err)
+		return true
+	}
+	if len(names) > 0 {
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.playout_old_server", "servers", strings.Join(names, ", "))
+		return true
+	}
+	return false
+}
+
+// timesZone is the time zone of the items' fixed times: the panel's.
+func (h *Handler) timesZone(items []store.PlayoutItem) string {
+	for _, it := range items {
+		if it.At != "" {
+			return h.tz().String()
+		}
+	}
+	return ""
 }
 
 var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
@@ -130,7 +180,7 @@ func (h *Handler) playoutView(r *http.Request, c store.PlayoutChannel, plan *sto
 	}
 	v := playoutView{PlayoutChannel: c, Encoding: "copy", Check: playout.Summarize(entries)}
 	now := time.Now()
-	slots := playout.Schedule(c.Epoch, entries, now, now.Add(30*24*time.Hour), upcoming)
+	slots := playout.Schedule(c.Epoch, c.Zone, entries, now, now.Add(30*24*time.Hour), upcoming)
 	if len(slots) > 0 {
 		v.Now = &slots[0]
 	}
@@ -275,6 +325,9 @@ func (h *Handler) createPlayout(w http.ResponseWriter, r *http.Request) {
 		h.playoutItemsFail(w, r, err)
 		return
 	}
+	if h.oldServers(w, r, items, in.ServerIDs) {
+		return
+	}
 	s, err := h.st.CreateStream(r.Context(), store.NewStream{
 		Name: in.Name, Slug: in.Slug, SourceURL: playout.SourcePrefix, StreamType: "live",
 		CategoryIDs: in.CategoryIDs, Category: map[bool]string{true: "24/7"}[len(in.CategoryIDs) == 0],
@@ -298,7 +351,7 @@ func (h *Handler) createPlayout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := h.st.SavePlayout(r.Context(), s.ID, items, true); err != nil {
+	if err := h.st.SavePlayout(r.Context(), s.ID, items, true, h.timesZone(items)); err != nil {
 		_ = h.st.DeleteStream(context.WithoutCancel(r.Context()), s.ID)
 		h.fail(w, r, err)
 		return
@@ -336,8 +389,16 @@ func (h *Handler) updatePlayout(w http.ResponseWriter, r *http.Request) {
 			h.playoutItemsFail(w, r, err)
 			return
 		}
+		servers, _, err := h.st.PlayoutServers(r.Context(), id)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		if h.oldServers(w, r, items, servers) {
+			return
+		}
 	}
-	if err := h.st.SavePlayout(r.Context(), id, items, in.Restart); err != nil {
+	if err := h.st.SavePlayout(r.Context(), id, items, in.Restart, h.timesZone(items)); err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -349,7 +410,7 @@ func (h *Handler) updatePlayout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) playoutItemsFail(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, errPlayoutSource) || errors.Is(err, errPlayoutItems) {
+	if errors.Is(err, errPlayoutSource) || errors.Is(err, errPlayoutItems) || errors.Is(err, errPlayoutTime) {
 		h.badRequest(w, r, err.Error())
 		return
 	}

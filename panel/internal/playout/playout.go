@@ -11,12 +11,14 @@ package playout
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/timetable"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -177,8 +179,9 @@ type Slot struct {
 func playable(e *store.PlayoutEntry) bool { return e.FileID != nil && e.Skip == "" }
 
 // Schedule returns the airings overlapping [from, to), at most max (0 = 20160).
-// Titles that do not play are left out.
-func Schedule(epoch time.Time, entries []store.PlayoutEntry, from, to time.Time, max int) []Slot {
+// Titles that do not play are left out. With fixed times it is the timetable
+// the servers play by, in the time zone zone.
+func Schedule(epoch time.Time, zone string, entries []store.PlayoutEntry, from, to time.Time, max int) []Slot {
 	var list []*store.PlayoutEntry
 	var cycle time.Duration
 	for i := range entries {
@@ -196,6 +199,18 @@ func Schedule(epoch time.Time, entries []store.PlayoutEntry, from, to time.Time,
 	if from.Before(epoch) {
 		from = epoch
 	}
+	if tab := table(epoch, zone, list); tab != nil {
+		var out []Slot
+		for t := from; t.Before(to) && len(out) < max; {
+			s, ok := tab.At(t)
+			if !ok {
+				break
+			}
+			out = append(out, Slot{Entry: list[s.Title], Start: s.Start, Stop: s.End})
+			t = s.End
+		}
+		return out
+	}
 	t := epoch.Add(from.Sub(epoch) / cycle * cycle) // start of the loop containing from
 	var out []Slot
 	for i := 0; t.Before(to) && len(out) < max; i = (i + 1) % len(list) {
@@ -206,6 +221,22 @@ func Schedule(epoch time.Time, entries []store.PlayoutEntry, from, to time.Time,
 		t = t.Add(d)
 	}
 	return out
+}
+
+// table is the timetable of list; nil: it has no fixed times.
+func table(epoch time.Time, zone string, list []*store.PlayoutEntry) *timetable.Table {
+	if !slices.ContainsFunc(list, func(e *store.PlayoutEntry) bool { return e.At != "" }) {
+		return nil
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil || zone == "" {
+		return nil
+	}
+	titles := make([]timetable.Title, len(list))
+	for i, e := range list {
+		titles[i] = timetable.Title{Dur: Duration(e), At: e.At, Days: uint8(e.Days)}
+	}
+	return timetable.New(epoch, loc, titles)
 }
 
 // ---- EPG -----------------------------------------------------------------------------
@@ -276,7 +307,7 @@ func (s *Service) programmes(ctx context.Context, ids []string, from, to time.Ti
 		if err != nil {
 			continue
 		}
-		for _, sl := range Schedule(ch.Epoch, entries, from, to, perChannel) {
+		for _, sl := range Schedule(ch.Epoch, ch.Zone, entries, from, to, perChannel) {
 			out = append(out, Programme(id, sl))
 		}
 	}

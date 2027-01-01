@@ -32,6 +32,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the fixed times of 24/7 channels on a server without zoneinfo
 
 	"github.com/IPTVOS/iptvos/internal/engine/agent"
 	"github.com/IPTVOS/iptvos/internal/engine/channel"

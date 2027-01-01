@@ -1048,7 +1048,7 @@ export interface SourceTracks {
 // ---- 24/7 channels (playout) ----------------------------------------------------------
 
 export interface PlayoutFolder { root_id: number; prefix: string; recursive: boolean }
-export interface PlayoutItemInput { item_id?: number; episode_id?: number | null; file_id?: number; folder?: PlayoutFolder }
+export interface PlayoutItemInput { item_id?: number; episode_id?: number | null; file_id?: number; folder?: PlayoutFolder; at?: string; days?: number }
 
 export interface PlayoutEntry {
   position: number;
@@ -1056,6 +1056,8 @@ export interface PlayoutEntry {
   episode_id: number | null;
   kind: 'movie' | 'series' | 'file';
   folder?: PlayoutFolder | null; // a file of this folder (one programme in the editor)
+  at: string;   // fixed time of day, "20:15" ('': none)
+  days: number; // its days of the week, bit 0 is Monday (0: every day)
   title: string;
   year: number | null;
   season?: number;
@@ -1094,6 +1096,7 @@ export interface PlayoutChannel {
   logo_url: string;
   enabled: boolean;
   epoch: string;
+  zone: string; // the time zone of its fixed times ('': none)
   updated_at: string;
   items: number;
   duration_ms: number;

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/timetable"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
 )
 
@@ -126,6 +127,10 @@ type schedule struct {
 	durs  []time.Duration
 	cycle time.Duration     // 0: no schedule
 	bad   map[int]time.Time // files that failed → the end of the slot they failed in
+	table *timetable.Table  // of a list with fixed times; else nil
+	fixed []bool            // with a table: the files that have one
+	// airing is, with a table, the end of the slot of the file that plays.
+	airing time.Time
 }
 
 // scheduleOf reads the list's schedule; without an epoch it has none.
@@ -146,12 +151,47 @@ func (r *Runner) scheduleOf(ctx context.Context, pl *source.Playout) *schedule {
 		s.durs[i] = d
 		s.cycle += d
 	}
+	if pl.Zone != "" {
+		zone, err := time.LoadLocation(pl.Zone)
+		if err != nil {
+			r.Log.Warn("playout: the fixed times are left out, unknown time zone", "zone", pl.Zone, "err", err)
+			return s
+		}
+		titles := make([]timetable.Title, len(pl.Files))
+		for i, f := range pl.Files {
+			titles[i] = timetable.Title{Dur: s.durs[i], At: f.At, Days: f.Days}
+		}
+		s.table = timetable.New(pl.Epoch, zone, titles)
+		s.fixed = make([]bool, len(pl.Files))
+		for i, f := range pl.Files {
+			s.fixed[i] = f.At != ""
+		}
+	}
 	return s
+}
+
+// room is how long file i may play from off on when its slot ends at end, as
+// a fixed time may cut it off; 0: to its end.
+func (s *schedule) room(i int, off time.Duration, t, end time.Time) time.Duration {
+	if left := end.Sub(t); s.table != nil && left > 0 && s.durs[i]-off > left+time.Second {
+		return left
+	}
+	return 0
 }
 
 // at is the file whose turn it is at t, the offset into it and the end of
 // its slot; false: the list has no schedule.
 func (s *schedule) at(t time.Time) (i int, off time.Duration, end time.Time, ok bool) {
+	if s.table != nil {
+		sl, ok := s.table.At(t)
+		if !ok { // before the epoch: this server's clock is behind the panel's
+			return 0, 0, time.Time{}, false
+		}
+		if off = t.Sub(sl.Start); off < 2*time.Second {
+			off = 0
+		}
+		return sl.Title, off, sl.End, ok
+	}
 	el := t.Sub(s.epoch)
 	if s.cycle <= 0 || el < 0 {
 		return 0, 0, time.Time{}, false
@@ -172,10 +212,15 @@ func (s *schedule) at(t time.Time) (i int, off time.Duration, end time.Time, ok 
 
 // slot is at for a list that is playing: the last bit of a slot (a quarter,
 // at most 30 s) is not worth a file of its own, there it is the next one's
-// turn already.
+// turn already. With fixed times a short slot is one of its own, in the guide
+// too: only what a joint may be off is passed over.
 func (s *schedule) slot(t time.Time) (i int, off time.Duration, end time.Time, ok bool) {
 	i, off, end, ok = s.at(t)
-	if ok && end.Sub(t) <= min(30*time.Second, s.durs[i]/4) {
+	rest := 30 * time.Second
+	if s.table != nil {
+		rest = 2 * time.Second
+	}
+	if ok && end.Sub(t) <= min(rest, s.durs[i]/4) {
 		i, _, end, ok = s.at(end)
 		off = 0
 	}
@@ -201,11 +246,14 @@ func (s *schedule) next(t time.Time, last int) (i int, off, limit time.Duration,
 	}
 	broken := func(i int) bool { b, ok := s.bad[i]; return ok && b.Equal(end) }
 	if !broken(i) {
-		return i, off, 0, true
+		s.airing = end
+		return i, off, s.room(i, off, t, end), true
 	}
-	for k := 1; k <= n; k++ {
-		if j := (last + k) % n; !broken(j) {
-			return j, 0, end.Sub(t), false
+	for _, fixed := range []bool{false, true} { // one with a fixed time of its own only when there is no other
+		for k := 1; k <= n; k++ {
+			if j := (last + k) % n; !broken(j) && (s.fixed != nil && s.fixed[j]) == fixed {
+				return j, 0, end.Sub(t), false
+			}
 		}
 	}
 	return (last + 1) % n, 0, end.Sub(t), false
@@ -217,8 +265,26 @@ func (s *schedule) next(t time.Time, last int) (i int, off, limit time.Duration,
 const maxLag = 10 * time.Second
 
 // follow is what plays from t on, after file last played to its end: the
-// next one, and when the list fell behind, what the schedule has now.
-func (s *schedule) follow(t time.Time, last int) (i int, off time.Duration) {
+// next one, and when the list fell behind, what the schedule has now. back:
+// as in next.
+func (s *schedule) follow(t time.Time, last int) (i int, off, limit time.Duration, back bool) {
+	if s.table != nil {
+		i, _, end, ok := s.slot(t)
+		if ok && i == last && end.Equal(s.airing) { // it is shorter than the list says
+			if end.Sub(t) > 10*time.Second { // others fill its time
+				s.bad[i] = end
+				return s.next(t, last)
+			}
+			t = end // hardly: the next one begins a little early
+		}
+		return s.next(t, last)
+	}
+	i, off = s.loop(t, last)
+	return i, off, 0, true
+}
+
+// loop is follow for a list without fixed times.
+func (s *schedule) loop(t time.Time, last int) (i int, off time.Duration) {
 	i = (last + 1) % len(s.durs)
 	el := t.Sub(s.epoch)
 	if s.cycle <= 0 || el < 0 {
@@ -268,9 +334,11 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 		return &source.Error{Kind: source.KindDead, Err: fmt.Errorf("no playable file: %w", firstErr)}
 	}
 	sched := r.scheduleOf(ctx, pl)
-	idx, inpoint, _, _ := sched.at(time.Now())
-	var limit time.Duration // of a file that fills a broken one's time
-	onTime := true          // false: a file failed, the list left its schedule
+	now := time.Now()
+	idx, inpoint, end, _ := sched.at(now)
+	sched.airing = end
+	limit := sched.room(idx, inpoint, now, end) // of a file a fixed time cuts off, or one that fills a broken one's time
+	onTime := true                              // false: a file failed, the list left its schedule
 	pace := &pacer{lead: r.Lead, sleep: sleepCtx}
 	played := false // a file of this session sent data: the next one is a joint
 	empty := 0      // files in a row without data
@@ -310,7 +378,7 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 			}
 		}
 		if onTime {
-			idx, inpoint = sched.follow(pace.due(), idx)
+			idx, inpoint, limit, onTime = sched.follow(pace.due(), idx)
 		} else {
 			idx, inpoint, limit, onTime = sched.next(pace.due(), idx)
 		}

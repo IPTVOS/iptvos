@@ -84,7 +84,10 @@ type api struct {
 }
 
 func (a api) fail(w http.ResponseWriter, r *http.Request, err error) {
+	var old oldServers
 	switch {
+	case errors.As(err, &old):
+		httpx.Error(w, r, a.b, http.StatusConflict, "error.playout_old_server", "servers", string(old))
 	case errors.Is(err, errNotFound):
 		httpx.Error(w, r, a.b, http.StatusNotFound, "error.not_found")
 	case errors.Is(err, errNoChannelServer):

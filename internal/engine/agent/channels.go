@@ -218,9 +218,9 @@ func fromUplink(list []uplink.Channel) []channel.Config {
 		for _, s := range c.Sources {
 			spec := source.Spec{URL: s.URL, Proxy: s.Proxy, UserAgent: s.UserAgent, Cookie: s.Cookie, Headers: s.Headers, HLSMaxBandwidth: s.HLSMaxBandwidth}
 			if p := s.Playout; p != nil {
-				spec.Playout = &source.Playout{Epoch: p.Epoch}
+				spec.Playout = &source.Playout{Epoch: p.Epoch, Zone: p.Zone}
 				for _, f := range p.Files {
-					spec.Playout.Files = append(spec.Playout.Files, source.PlayoutFile{VOD: f.VOD, Path: f.Path, DurationMS: f.DurationMS})
+					spec.Playout.Files = append(spec.Playout.Files, source.PlayoutFile{VOD: f.VOD, Path: f.Path, DurationMS: f.DurationMS, At: f.At, Days: f.Days})
 				}
 			}
 			cfg.Sources = append(cfg.Sources, spec)

@@ -19,7 +19,7 @@ func TestScheduleLoops(t *testing.T) {
 	entries := []store.PlayoutEntry{entry(1, 60_000), entry(2, 120_000), {ItemID: 9}, entry(3, 30_000)} // 3.5 min loop, item 9 has no file
 	// 10 minutes in: 10 - 7 (two loops) = 3 min -> item 3 (starts at 3:00), then the loop restarts.
 	from := epoch.Add(10 * time.Minute)
-	got := Schedule(epoch, entries, from, from.Add(2*time.Minute), 0)
+	got := Schedule(epoch, "", entries, from, from.Add(2*time.Minute), 0)
 	if len(got) < 3 {
 		t.Fatalf("got %d slots", len(got))
 	}
@@ -38,7 +38,7 @@ func TestScheduleMidProgramme(t *testing.T) {
 	epoch := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	entries := []store.PlayoutEntry{entry(1, 3_600_000), entry(2, 1_800_000)}
 	from := epoch.Add(45 * time.Minute)
-	got := Schedule(epoch, entries, from, from.Add(time.Minute), 1)
+	got := Schedule(epoch, "", entries, from, from.Add(time.Minute), 1)
 	if len(got) != 1 || got[0].Entry.ItemID != 1 || from.Sub(got[0].Start) != 45*time.Minute {
 		t.Fatalf("unexpected %+v", got)
 	}
@@ -53,7 +53,7 @@ func TestFallbackAndEmpty(t *testing.T) {
 	if Duration(&e) != fallbackDur {
 		t.Fatal("nothing known: the fallback")
 	}
-	if Schedule(time.Now(), []store.PlayoutEntry{{ItemID: 1}}, time.Now(), time.Now().Add(time.Hour), 0) != nil {
+	if Schedule(time.Now(), "", []store.PlayoutEntry{{ItemID: 1}}, time.Now(), time.Now().Add(time.Hour), 0) != nil {
 		t.Fatal("no playable items must give no schedule")
 	}
 }
@@ -87,7 +87,7 @@ func TestEvaluate(t *testing.T) {
 	if es[0].Check.AudioIndex != 0 || es[2].Check.AudioIndex != -1 {
 		t.Errorf("audio tracks %d %d", es[0].Check.AudioIndex, es[2].Check.AudioIndex)
 	}
-	if n := len(Schedule(time.Unix(0, 0), es, time.Unix(0, 0), time.Unix(240, 0), 0)); n != 4 {
+	if n := len(Schedule(time.Unix(0, 0), "", es, time.Unix(0, 0), time.Unix(240, 0), 0)); n != 4 {
 		t.Errorf("the schedule has the 4 titles that play, got %d", n)
 	}
 	if s := Summarize(es); s.OK != 2 || s.Warn != 2 || s.Skip != 2 || s.Reasons["codec"] != 1 {

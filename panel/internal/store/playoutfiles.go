@@ -21,10 +21,18 @@ type PlayoutFile struct {
 	Reason     string // why it is left out: no_file, other_server, codec, no_video ("" = it plays)
 }
 
+// PlayoutTime is a title's fixed time of day and days of the week (PlayoutEntry).
+type PlayoutTime struct {
+	At   string
+	Days int
+}
+
 // PlayoutPlan is what a custom channel plays. The servers' lists and the
 // guide are both made of it, so they cannot differ.
 type PlayoutPlan struct {
 	Epoch  time.Time
+	Zone   string              // the time zone of Times; "" without one
+	Times  map[int]PlayoutTime // the fixed times by position
 	Source int                 // the server that plays the files, 0 = none has one
 	Files  map[int]PlayoutFile // by position; every title of the list is in it
 	Order  []int               // the positions in order
@@ -70,23 +78,40 @@ type playoutCopy struct {
 // whatever is added.
 func PlayoutPlans(ctx context.Context, pool *pgxpool.Pool, streamID int64) (map[int64]*PlayoutPlan, error) {
 	out := map[int64]*PlayoutPlan{}
+	zones, times := map[int64]string{}, map[int64]map[int]PlayoutTime{}
 	epochs, playing, compare := map[int64]time.Time{}, map[int64]int{}, map[int64]bool{}
-	rows, err := pool.Query(ctx, `SELECT stream_id, epoch, COALESCE(playing_on, 0), codecs_from <= now() FROM playout_channels WHERE $1 = 0 OR stream_id = $1`, streamID)
+	rows, err := pool.Query(ctx, `SELECT stream_id, epoch, zone, COALESCE(playing_on, 0), codecs_from <= now() FROM playout_channels WHERE $1 = 0 OR stream_id = $1`, streamID)
 	if err != nil {
 		return nil, err
 	}
 	var id int64
 	var epoch time.Time
+	var zone string
 	var on int
 	var decided bool
-	if _, err := pgx.ForEachRow(rows, []any{&id, &epoch, &on, &decided}, func() error {
-		epochs[id], playing[id], compare[id] = epoch, on, decided
+	if _, err := pgx.ForEachRow(rows, []any{&id, &epoch, &zone, &on, &decided}, func() error {
+		epochs[id], zones[id], playing[id], compare[id] = epoch, zone, on, decided
 		return nil
 	}); err != nil {
 		return nil, err
 	}
 	if len(epochs) == 0 {
 		return out, nil
+	}
+	rows, err = pool.Query(ctx, `SELECT stream_id, position, at_time, days FROM playout_items WHERE at_time <> '' AND ($1 = 0 OR stream_id = $1)`, streamID)
+	if err != nil {
+		return nil, err
+	}
+	var at PlayoutTime
+	var place int
+	if _, err := pgx.ForEachRow(rows, []any{&id, &place, &at.At, &at.Days}, func() error {
+		if times[id] == nil {
+			times[id] = map[int]PlayoutTime{}
+		}
+		times[id][place] = at
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	servers, chosen := map[int64][]int{}, map[int64]int{}
 	rows, err = pool.Query(ctx, `SELECT s.stream_id, s.server_id, s.is_source FROM engine_channel_servers s JOIN playout_channels p USING (stream_id)
@@ -116,6 +141,9 @@ func PlayoutPlans(ctx context.Context, pool *pgxpool.Pool, streamID int64) (map[
 			p = p.On(playing[id])
 		}
 		p.Epoch = e
+		if p.Times = times[id]; len(p.Times) > 0 {
+			p.Zone = zones[id]
+		}
 		out[id] = p
 	}
 	return out, nil
@@ -166,6 +194,18 @@ func (s *Store) PlayoutServers(ctx context.Context, streamID int64) (servers []i
 		return nil
 	})
 	return servers, source, err
+}
+
+// OldPlayoutServers names the servers with an agent before protocol proto
+// among servers (none: every active one). One that never connected is not
+// known to be old.
+func OldPlayoutServers(ctx context.Context, pool *pgxpool.Pool, servers []int, proto int) ([]string, error) {
+	rows, err := pool.Query(ctx, `SELECT name FROM engine_servers WHERE status = 'active' AND protocol > 0 AND protocol < $2
+		AND (cardinality($1::int[]) = 0 OR id = ANY($1)) ORDER BY name`, servers, proto)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // rows are the files a plan names.
