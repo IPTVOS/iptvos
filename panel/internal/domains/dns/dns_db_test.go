@@ -3,6 +3,7 @@ package dns
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -268,5 +269,40 @@ func TestForeignRecordsStay(t *testing.T) {
 	f.must(f.RemoveDNS(f.ctx, two))
 	if len(a.records) != 3 {
 		t.Fatalf("a found record was deleted: %+v", a.records)
+	}
+}
+
+// TestZoneReaderTokenScopes: the Cloudflare check with no token, with a token
+// for other zones, and with a token that may only change DNS records – which
+// stays enough for the records and is no failed token.
+func TestZoneReaderTokenScopes(t *testing.T) {
+	a := &api{zones: []cloudflare.Zone{{ID: "z1", Name: "example.net"}}}
+	f := setup(t, a)
+	f.must(f.SetDNSToken(f.ctx, ""))
+	if _, err := f.ZoneReader(f.ctx).Findings(f.ctx, "tv.example.net"); !errors.Is(err, ErrNoDNS) {
+		t.Fatalf("without a token: %v", err)
+	}
+	f.must(f.SetDNSToken(f.ctx, "dns-only"))
+	a.refuse = func(r *http.Request) bool { return r.URL.Path != "/zones" && !strings.Contains(r.URL.Path, "/dns_records") }
+	z := f.ZoneReader(f.ctx)
+	if _, err := z.Findings(f.ctx, "tv.example.org"); !errors.Is(err, ErrNoZone) {
+		t.Fatalf("a name in a zone the token does not see: %v", err)
+	}
+	got, err := z.Findings(f.ctx, "tv.example.net")
+	if err != nil || len(got) != 1 || got[0].Key != "perm_missing" || got[0].Args["zone"] != "example.net" ||
+		got[0].Args["permissions"] != "Zone Settings Read, Bot Management Read, Cache Rules Read, Zone WAF Read" {
+		t.Fatalf("DNS-only token: %+v, %v", got, err)
+	}
+	if _, err := f.ApplyFix(f.ctx, "tv.example.net", "https_off"); !cloudflare.Denied(err) {
+		t.Fatalf("a fix with a DNS-only token: %v", err)
+	}
+	if _, err := f.ApplyFix(f.ctx, "tv.example.org", "https_off"); !errors.Is(err, ErrNoZone) {
+		t.Fatalf("a fix in a zone the token does not see: %v", err)
+	}
+	// reading the settings was refused; the records still work, and the token is not marked as broken
+	d := f.domain(0, "tv.example.net", true)
+	f.must(f.SyncDNS(f.ctx, d))
+	if st := f.DNSStatus(f.ctx); st.Error != "" || st.Problem != "" {
+		t.Fatalf("the token counts as broken: %+v", st)
 	}
 }

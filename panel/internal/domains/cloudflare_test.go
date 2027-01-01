@@ -28,6 +28,7 @@ type fakeCloudflare struct {
 	rocket     bool                   // Rocket Loader
 	email      bool                   // Email Address Obfuscation
 	acme       string                 // "" | "challenge": what happens to /.well-known/acme-challenge/
+	noVisitor  bool                   // the managed transform "Remove visitor IP headers"
 	stored     map[string]*httptest.ResponseRecorder
 }
 
@@ -68,7 +69,9 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	in.RemoteAddr = "127.0.0.1:40000" // the local proxy
 	in.TLS = nil
 	in.Header.Set("X-Forwarded-For", f.hop)
-	in.Header.Set("CF-Connecting-IP", "203.0.113.77")
+	if !f.noVisitor {
+		in.Header.Set("CF-Connecting-IP", "203.0.113.77")
+	}
 	proto := "http"
 	if r.TLS != nil && !f.flexible {
 		proto = "https"
@@ -135,6 +138,7 @@ func TestCheckCloudflare(t *testing.T) {
 		"cache everything, our headers count": {cf: fakeCloudflare{cache: "respect"}, wantOK: []string{"cache_ok"}},
 		"Rocket Loader":                       {cf: fakeCloudflare{rocket: true}, want: []string{"html_changed:what=rocket_loader"}, wantNot: []string{"pages_ok"}},
 		"e-mail obfuscation":                  {cf: fakeCloudflare{email: true}, want: []string{"html_changed:what=email_obfuscation"}},
+		"the visitor's address taken out":     {cf: fakeCloudflare{noVisitor: true}, want: []string{"no_visitor_ip"}},
 		"a network the panel does not know":   {cf: fakeCloudflare{hop: "198.41.128.1"}, want: []string{"networks_old"}},
 	} {
 		s := New(nil, "https://panel.example.com")

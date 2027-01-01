@@ -48,16 +48,42 @@ func (s *Service) zone(ctx context.Context, host string) (*cloudflare.Client, cl
 	return c, z, nil
 }
 
-// ZoneFindings reads the settings of host's zone that matter for a panel
-// behind Cloudflare. ErrNoDNS: no token; ErrNoZone: a token for other zones.
-func (s *Service) ZoneFindings(ctx context.Context, host string) ([]domains.Finding, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	c, z, err := s.zone(ctx, host)
-	if err != nil {
-		return nil, err
+// ZoneReader reads the settings of the zones of one Cloudflare check: the
+// token's zones are listed once and each zone is read once.
+type ZoneReader struct {
+	c     *cloudflare.Client
+	zones []cloudflare.Zone
+	err   error
+	read  map[string][]domains.Finding // by zone id
+}
+
+// ZoneReader starts a check's reading of zones.
+func (s *Service) ZoneReader(ctx context.Context) *ZoneReader {
+	z := &ZoneReader{read: map[string][]domains.Finding{}}
+	if z.c, z.err = s.client(ctx); z.err == nil {
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		z.zones, z.err = z.c.Zones(ctx)
 	}
-	return zoneFindings(ctx, c, z), nil
+	return z
+}
+
+// Findings reads the settings of host's zone that matter for a panel behind
+// Cloudflare. ErrNoDNS: no token; ErrNoZone: a token for other zones.
+func (z *ZoneReader) Findings(ctx context.Context, host string) ([]domains.Finding, error) {
+	if z.err != nil {
+		return nil, z.err
+	}
+	zone, ok := cloudflare.ZoneFor(z.zones, host)
+	if !ok {
+		return nil, ErrNoZone
+	}
+	if _, ok := z.read[zone.ID]; !ok {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		z.read[zone.ID] = zoneFindings(ctx, z.c, zone)
+	}
+	return z.read[zone.ID], nil
 }
 
 func zoneFindings(ctx context.Context, c *cloudflare.Client, z cloudflare.Zone) []domains.Finding {
@@ -176,7 +202,9 @@ func (s *Service) ApplyFix(ctx context.Context, host, id string) (domains.Fix, e
 	if err != nil {
 		return domains.Fix{}, err
 	}
-	return applyFix(ctx, c, z, id)
+	quiet := *c // a refused change says which permission is missing; the token for the records is not broken
+	quiet.Done = nil
+	return applyFix(ctx, &quiet, z, id)
 }
 
 // wrong are the values a fix replaces; any other value is left alone.

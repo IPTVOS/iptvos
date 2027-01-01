@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/sysmon"
 	"golang.org/x/sync/singleflight"
 )
@@ -35,6 +36,9 @@ const (
 // guideWait: how long a guide waits for its turn before the player is asked
 // to come back.
 var guideWait = time.Minute
+
+// edgeWait: how long a player behind Cloudflare waits for its guide at all.
+var edgeWait = httpx.EdgeWait
 
 // errGuideBusy: too many guides are made or sent now.
 var errGuideBusy = errors.New("too many guides are requested at once")

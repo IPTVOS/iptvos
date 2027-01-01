@@ -145,16 +145,17 @@ func TestStreamLinkProtection(t *testing.T) {
 		t.Fatal("a playlist loaded over IPv6")
 	}
 
-	// behind Cloudflare without Cloudflare mode the address is one of its
-	// servers and changes: links are not bound, and a bound link that arrives
-	// that way opens; everywhere else the binding holds
+	// a request from Cloudflare's networks that names no visitor (its header
+	// is taken out at the zone) has the address of one of its servers, which
+	// changes: links are not bound, and a bound link that arrives that way
+	// opens; everywhere else the binding holds
 	const edgeA, edgeB = "192.0.2.10", "192.0.2.200"
 	doms := domains.New(st, "")
 	doms.SetNetwork(func(ip string) bool { return strings.HasPrefix(ip, "192.0.2.") }, nil)
 	h.SetDomains(doms)
 	viaEdge, _ := playlist(edgeA)
 	if !opens(viaEdge, edgeB) || !opens(viaEdge, home) || !opens(link, edgeB) || opens(link, other) {
-		t.Fatal("behind Cloudflare without Cloudflare mode")
+		t.Fatal("from Cloudflare without a visitor's address")
 	}
 	et, _, _ := strings.Cut(strings.TrimPrefix(viaEdge, "/play/"), "/")
 	ep, err := h.links.Open(et)
@@ -163,15 +164,6 @@ func TestStreamLinkProtection(t *testing.T) {
 	}
 	if !h.linkOpens(ctx, ep, edgeA, time.Now()) || !h.linkOpens(ctx, ep, edgeB, time.Now().Add(61*time.Minute)) {
 		t.Fatal("what was opened in time may be opened again through another of its servers")
-	}
-	if _, err := set.Update(ctx, map[string]any{"cf_mode": true}); err != nil {
-		t.Fatal(err)
-	}
-	if opens(link, edgeB) {
-		t.Fatal("with Cloudflare mode the address is the viewer's own")
-	}
-	if _, err := set.Update(ctx, map[string]any{"cf_mode": false}); err != nil {
-		t.Fatal(err)
 	}
 
 	// the lifetime: 1 h; a link opened in time may be opened again (seeking, reconnects)

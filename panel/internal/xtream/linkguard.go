@@ -34,8 +34,9 @@ import (
 //   - a device with IPv4 and IPv6 may load the playlist over one and open a
 //     link over the other: the first address of the other kind that opens a
 //     link of the playlist belongs to it from then on;
-//   - behind Cloudflare without Cloudflare mode the panel sees Cloudflare's
-//     address, which changes: such a playlist is not bound (viaProxy);
+//   - a request from Cloudflare's networks that does not name its visitor
+//     has Cloudflare's address, which changes: such a playlist is not bound
+//     (viaProxy);
 //   - what was opened in time may be opened again for reopenFor after the end
 //     (seeking in a film, a reconnect of a running channel), also when the
 //     operator shortens the lifetime and the end comes at once.
@@ -66,10 +67,10 @@ func (h *Handler) playlistTokenAt(r *http.Request, u *store.User, now time.Time)
 	return t
 }
 
-// viaProxy: ip is one of Cloudflare's servers, not the viewer, because
-// Cloudflare mode is off. The next request may come from another one.
+// viaProxy: ip is one of Cloudflare's servers, not the viewer (Cloudflare
+// named none). The next request may come from another one.
 func (h *Handler) viaProxy(ip string) bool {
-	return !h.set.Get().CFMode && h.doms != nil && h.doms.Proxied(ip)
+	return h.doms != nil && h.doms.Proxied(ip)
 }
 
 // linkOpens tells whether a playlist's link may be opened from ip now. What

@@ -215,8 +215,11 @@ func (s *Service) CheckCloudflare(ctx context.Context, host string) []Finding {
 	default:
 		add(LevelOK, "ssl_ok")
 	}
-	if p.seen("edge") == "0" { // through Cloudflare, from a network the panel's list does not have
+	switch {
+	case p.seen("edge") == "0": // through Cloudflare, from a network the panel's list does not have
 		add(LevelWarn, "networks_old")
+	case s.proxied(p.seen("ip")): // Cloudflare did not say who asked (its header is taken out at the zone)
+		add(LevelBad, "no_visitor_ip")
 	}
 
 	// 2 · plain HTTP stays HTTP: old boxes and many apps cannot follow to HTTPS
