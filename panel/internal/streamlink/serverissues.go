@@ -360,7 +360,9 @@ func (e *Engine) issuesOf(s Server, l *lbLive, pc playSnap, now time.Time) []Ser
 
 	if fresh {
 		out = append(out, reportIssues(s, l.rep, e.serverNames())...)
-		out = append(out, e.load.issues(s.ID, now)...)
+		if s.Role != RoleMain { // the panel rates its own machine (admin/health.go)
+			out = append(out, e.load.issues(s.ID, now)...)
+		}
 		if is := l.clock.issue(); is != nil {
 			out = append(out, *is)
 		}

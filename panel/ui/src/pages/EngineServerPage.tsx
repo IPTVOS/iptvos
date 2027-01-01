@@ -227,7 +227,7 @@ function Overview({ s }: { s: EngineServer }) {
     refetchInterval: 60_000 });
   const points = hist.data?.points ?? [];
   const busy = s.connected && nicBusy(s);
-  const advice = loadAdvice(points, nicSpeed(s).mbps);
+  const advice = loadAdvice(points);
   const disks = sortDisks(s.host?.disks);
   const st = s.detail?.storage;
   const vod = vodUse(st);
@@ -241,9 +241,9 @@ function Overview({ s }: { s: EngineServer }) {
             <EmptyState icon={<Activity />} title={t('admin.srv_res_empty')}
               description={s.enrolled && s.protocol > 0 && s.protocol < 17 ? t('admin.srv_res_old', { n: s.protocol }) : t('admin.srv_res_empty_desc')} />
           ) : <Suspense fallback={<Skeleton className="h-72" />}><ServerCharts points={points} /></Suspense>}
-          {advice && <Alert tone={advice.tight ? 'warning' : 'info'}>
+          {advice && (advice.tight || !busy) && <Alert tone={advice.tight ? 'warning' : 'info'}>
             {t(advice.tight ? 'admin.srv_adv_tight' : 'admin.srv_adv_room', { what: t(`admin.srv_adv_${advice.what}`), pct: advice.pct, n: advice.viewers, time: dateTime(advice.at) })}
-            {advice.tight && ` ${t(`admin.srv_iss_${advice.what === 'net' ? 'nic' : advice.what}_busy_fix`)}`}
+            {advice.tight && ` ${t(`admin.srv_iss_${advice.what}_busy_fix`)}`}
           </Alert>}
           {busy && <p className="text-xs text-muted">{t('admin.srv_nic_busy', { pct: Math.round(nicPct(s) ?? 0), n: nicSpeed(s).mbps })}</p>}
         </CardBody>

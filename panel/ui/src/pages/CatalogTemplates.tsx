@@ -60,6 +60,7 @@ function TemplatesModal({ onClose }: { onClose: () => void }) {
   );
   const ofType = (type: string) => content.categories.map((c, i) => ({ c, i })).filter((x) => x.c.type === type)
     .map(({ c, i }) => ({ key: `c${i}`, name: c.name, there: hasCategory.has(categoryKey(c.type, c.name)), adult: c.adult }));
+  const saveOwn = () => save.mutate(name, { onSuccess: (x) => { setName(''); setPrefix(''); choose(`own-${x.id}`); toast(t('admin.saved')); }, onError: (e) => toast(e.message, 'error') });
 
   return (
     <FormModal onClose={onClose} width={720} title={t('admin.templates')} description={t('admin.tpl_sub')}
@@ -98,9 +99,9 @@ function TemplatesModal({ onClose }: { onClose: () => void }) {
       <section className="border-t border-border pt-5">
         <Field label={t('admin.tpl_save')} hint={t('admin.tpl_save_hint')}>{(id) => (
           <div className="flex gap-2">
-            <Input id={id} value={name} maxLength={100} placeholder={t('admin.tpl_save_name')} onChange={(e) => setName(e.target.value)} />
-            <Button icon={<Save />} disabled={!name.trim()} loading={save.isPending}
-              onClick={() => save.mutate(name, { onSuccess: (x) => { setName(''); setPrefix(''); choose(`own-${x.id}`); toast(t('admin.saved')); }, onError: (e) => toast(e.message, 'error') })}>{t('admin.save')}</Button>
+            <Input id={id} value={name} maxLength={100} placeholder={t('admin.tpl_save_name')} onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (name.trim() && !save.isPending) saveOwn(); } }} />{/* the modal is the form: Enter would create the categories */}
+            <Button icon={<Save />} disabled={!name.trim()} loading={save.isPending} onClick={saveOwn}>{t('admin.save')}</Button>
           </div>
         )}</Field>
       </section>

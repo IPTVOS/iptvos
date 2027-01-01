@@ -98,6 +98,16 @@ func TestLineHistory(t *testing.T) {
 	if len(list) > 0 && !list[0].StartedAt.Equal(start.Add(29*time.Minute)) {
 		t.Errorf("newest first: %v", list[0])
 	}
+	// a channel marked adult later is no longer shown
+	if _, err := pool.Exec(ctx, `INSERT INTO stream_categories (stream_id, category_id) VALUES ($1, $2)`, one, cat); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := st.LineHistory(ctx, line, 50); len(now) != len(list)-2 {
+		t.Errorf("%d entries after a channel was marked adult, %d before", len(now), len(list))
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM stream_categories WHERE stream_id = $1`, one); err != nil {
+		t.Fatal(err)
+	}
 	for _, lt := range store.LogTables {
 		if lt.Key == "watch_history" {
 			if _, err := st.PruneLog(ctx, lt, start.Add(20*time.Minute)); err != nil {

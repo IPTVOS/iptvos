@@ -102,6 +102,8 @@ func TestStaffPagesReachTheirRoutes(t *testing.T) {
 		{"lines", "/api/admin/categories", true, false},
 		{"vod", "/api/admin/categories", true, false},
 		{"channels", "/api/admin/start-passes/3", true, true},
+		{"channels", "/api/admin/catalog/templates/apply", true, true},
+		{"lines", "/api/admin/catalog/templates", false, false},
 		{"channels", "/api/admin/streams/12/picture", true, true},
 		{"servers", "/api/admin/streams/12/picture", false, false},
 		{"billing", "/api/admin/plans", true, true},
