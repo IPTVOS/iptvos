@@ -93,9 +93,7 @@ type Input struct {
 
 	ParentPins    map[string][]string // per server: the servers it should pull from, in order
 	Timeshift     bool                // the channel records
-	Thumbnail     bool                // the channel has previews
 	TimeshiftPins []string
-	ThumbnailPins []string
 
 	// Broken hops (HopHealth.Broken) are not used.
 	Broken map[Hop]bool
@@ -125,7 +123,6 @@ type Plan struct {
 	// is 1).
 	Depth     map[string]int
 	Timeshift string
-	Thumbnail string
 	// Detached servers need the channel but have no usable hop.
 	Detached []string
 	// ProviderConns is the number of provider connections the plan opens.
@@ -294,30 +291,25 @@ func (pl *planner) sortedUp() []string {
 	return ids
 }
 
-// roles places timeshift and thumbnail: the first usable pin, else the
-// online listed server with the least NIC use. They do not depend on the
-// source node.
+// roles places timeshift: the first usable pin, else the online listed
+// server with the least NIC use. It does not depend on the source node. The
+// live pictures are no role: they are made where the channel runs anyway.
 func (pl *planner) roles() {
-	pick := func(want bool, what string, pins []string) string {
-		if !want {
-			return ""
-		}
-		if id := pl.pinned(what, pins); id != "" {
-			return id
-		}
-		best := ""
+	if !pl.in.Timeshift {
+		return
+	}
+	best := pl.pinned("timeshift", pl.in.TimeshiftPins)
+	if best == "" {
 		for _, id := range pl.sortedUp() {
 			if best == "" || pl.nodes[id].NIC < pl.nodes[best].NIC {
 				best = id
 			}
 		}
-		if best == "" {
-			pl.warn("%s: nobody assigned to the channel is online", what)
-		}
-		return best
 	}
-	pl.plan.Timeshift = pick(pl.in.Timeshift, "timeshift", pl.in.TimeshiftPins)
-	pl.plan.Thumbnail = pick(pl.in.Thumbnail, "thumbnail", pl.in.ThumbnailPins)
+	if best == "" {
+		pl.warn("timeshift: nobody assigned to the channel is online")
+	}
+	pl.plan.Timeshift = best
 }
 
 // demand lists the online listed servers other than the source node that
@@ -325,7 +317,7 @@ func (pl *planner) roles() {
 func (pl *planner) demand() []string {
 	var out []string
 	for _, id := range pl.sortedUp() {
-		if id != pl.plan.Seed && (pl.nodes[id].Viewers > 0 || id == pl.plan.Timeshift || id == pl.plan.Thumbnail) {
+		if id != pl.plan.Seed && (pl.nodes[id].Viewers > 0 || id == pl.plan.Timeshift) {
 			out = append(out, id)
 		}
 	}
@@ -465,7 +457,7 @@ func (pl *planner) conflicts() {
 	if in.Source != "" {
 		seedPins = []string{in.Source}
 	}
-	roles := []role{{"source", plan.Seed, seedPins}, {"timeshift", plan.Timeshift, in.TimeshiftPins}, {"thumbnail", plan.Thumbnail, in.ThumbnailPins}}
+	roles := []role{{"source", plan.Seed, seedPins}, {"timeshift", plan.Timeshift, in.TimeshiftPins}}
 	for i := range roles {
 		for j := i + 1; j < len(roles); j++ {
 			a, b := roles[i], roles[j]

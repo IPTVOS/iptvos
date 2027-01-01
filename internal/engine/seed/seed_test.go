@@ -108,7 +108,7 @@ func check(t *testing.T, in Input, p *Plan) {
 		t.Fatalf("%d provider pullers, ProviderConns %d", pullers, p.ProviderConns)
 	}
 	for _, n := range listed {
-		if n.Up && (n.Viewers > 0 || n.ID == p.Timeshift || n.ID == p.Thumbnail) {
+		if n.Up && (n.Viewers > 0 || n.ID == p.Timeshift) {
 			if _, ok := p.Parent[n.ID]; !ok && !slices.Contains(p.Detached, n.ID) {
 				t.Fatalf("%s needs the channel but is neither in the plan nor detached", n.ID)
 			}
@@ -459,9 +459,9 @@ func TestBrokenHops(t *testing.T) {
 func TestRoles(t *testing.T) {
 	nodes := []Node{node("a", 5), node("b", 0), node("c", 0)}
 	nodes[0].NIC, nodes[1].NIC, nodes[2].NIC = 0.3, 0.1, 0.2
-	p := compute(t, Input{Order: ids(nodes), Nodes: nodes, Timeshift: true, Thumbnail: true})
-	if p.Timeshift != "b" || p.Thumbnail != "b" {
-		t.Fatalf("roles %s %s", p.Timeshift, p.Thumbnail)
+	p := compute(t, Input{Order: ids(nodes), Nodes: nodes, Timeshift: true})
+	if p.Timeshift != "b" {
+		t.Fatalf("timeshift %s", p.Timeshift)
 	}
 	if p.Parent["b"] != "a" {
 		t.Fatal("the role holder is not in the tree")
@@ -469,10 +469,10 @@ func TestRoles(t *testing.T) {
 	if hasWarning(p, "bandwidth conflict") {
 		t.Fatal("conflict warning without pins")
 	}
-	p = compute(t, Input{Order: ids(nodes), Nodes: nodes, Timeshift: true, Thumbnail: true,
-		Source: "c", TimeshiftPins: []string{"c"}, ThumbnailPins: []string{"a"}})
-	if p.Seed != "c" || p.Timeshift != "c" || p.Thumbnail != "a" || !hasWarning(p, "source and timeshift are both pinned to c") {
-		t.Fatalf("seed %s roles %s %s %v", p.Seed, p.Timeshift, p.Thumbnail, p.Warnings)
+	p = compute(t, Input{Order: ids(nodes), Nodes: nodes, Timeshift: true,
+		Source: "c", TimeshiftPins: []string{"c"}})
+	if p.Seed != "c" || p.Timeshift != "c" || !hasWarning(p, "source and timeshift are both pinned to c") {
+		t.Fatalf("seed %s timeshift %s %v", p.Seed, p.Timeshift, p.Warnings)
 	}
 	// a role pin outside the list is ignored
 	nodes = append(nodes, node("x", 0))
@@ -508,7 +508,7 @@ func TestDeterministicAndInvariantsOnRandomInputs(t *testing.T) {
 		r.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
 		pick := func() string { return fmt.Sprintf("s%d", r.IntN(n+1)) } // s<n> is unknown
 		in := Input{Channel: "x", Order: order, Nodes: nodes, ParentPins: map[string][]string{},
-			Broken: map[Hop]bool{}, Timeshift: r.IntN(2) == 0, Thumbnail: r.IntN(2) == 0,
+			Broken: map[Hop]bool{}, Timeshift: r.IntN(2) == 0,
 			Mode: []SourceMode{"", Single, Multi}[r.IntN(3)], MaxConn: r.IntN(5)}
 		if r.IntN(3) == 0 {
 			in.Source = pick()
