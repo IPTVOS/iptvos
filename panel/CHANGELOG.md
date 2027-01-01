@@ -1,8 +1,40 @@
 # Changelog
 
-## [Unreleased]
+## [2.0.6] - 2027-01-01
+
+Changing channels is instant, faulty movie files are found by themselves, the web player plays the next episode, and the dashboard says what waits for you.
+
+### Check after the update
+- **Update your stream servers** (**Servers → Update agent**): the faster start of channels and the check of movie files come with their new version.
+- **Playlist links change once.** Apps load the list again by themselves or on refresh; from then on a channel keeps its link.
+- **Webhooks without chosen events** now also get the new events for channels, servers and tickets. Choose the events under **Webhooks** if the receiver cannot use them.
+- **Rights of your staff:** notification channels and ticket settings are for the owner and admins, e-mail protection needs **Payments** and **Settings**.
+- **MAG lines:** the parental PIN of a box can now be set per line. Without one it stays 0000, so set it where a household needs it.
+
+### Added
+- **Web player, movies and series:** the speed can be chosen from 0.5× to 2× (catch-up too), at the end of an episode the next one starts after 10 seconds unless you cancel, also across seasons and in fullscreen, and a title's page shows **More like this** and its **Trailer**.
+- **Web player, live:** type a channel's number to go to it, go back to the last channel with **L**, and watch the programme on air **From the start** on channels with catch-up.
+- **Web player, keys:** keyboards, headsets and the lock screen show what plays and control it. **?** lists all shortcuts.
+- **Time to the first picture:** the **Processes** tab of a server shows for every channel how long it took when it was last started, and the middle value of all of them.
+- **Faulty movie and episode files are found and shown.** A film on your own servers has no second source, so each server now checks its files: missing, unreadable, changed, cut short by an incomplete download, without a picture, or damaged inside. The title, the poster, the new tab **Faulty file** and VOD OS show it, and an incident is raised. **Update your stream servers** for this.
+- **Replace file:** import a new file in the place of an old one. It takes the title over once it is ready, and the old file is deleted; posters, categories, favorites and where viewers stopped stay. **Delete file** and **Check again** are on the title's page, too.
+- Dashboard: **Last 24 hours** shows the most viewers, the peak bandwidth and the data sent, compared with the day before. **Waiting for you** lists provider accounts that expire or are full, orders, tickets, reports, lines due for renewal and requests; each entry opens its page.
+- Search (Ctrl K / ⌘ K): **Import M3U** and **New ticket**, restarting a channel (type `restart` and its name), movies and series, reseller accounts and single settings. With nothing typed it starts with the pages opened last.
+- Lines and Live Streams: **Views** keeps the current filters under a name, per account in your browser; open, rename and delete them there.
+- Lines: **Columns** chooses what the list shows; your browser remembers it.
+- MAG lines: every line can have its own **Parental PIN of the box** (4 digits, 0000 until one is set), by the team or the line's reseller.
+- **API v1: channels, bouquets, categories, movies and series.** `GET /channels` and `GET /titles` come in pages with search and filters; `/titles?updated_since=` tells what is new. Resellers get what their lines may contain, the team everything, with each channel's state and viewers. Source addresses, providers and servers are never in an answer.
+- **API v1: figures and servers.** `GET /stats`: lines, viewers and (for the team) channels by state; a reseller gets its own figures. `GET /servers` (team): state, viewers, load, bandwidth, version and problems of each stream server, without addresses.
+- **API v1: extend a line by days.** `POST /lines/{id}/extend` for the team and for resellers on an unlimited plan, as in the panel.
+- **Webhooks for channels, servers and tickets.** `channel.down` and `channel.up`, `server.down` and `server.up` go out with the panel's own alert, so a short drop sends nothing; only the team gets them. `ticket.created` and `ticket.answered` go to those who may read the ticket, without what was written. A webhook without chosen events gets the new ones too.
 
 ### Changed
+- **Web player:** titles you have begun are in a row of their own at the top of **Movies** and **Series**. A series leaves it after its last episode.
+- **The picture comes sooner when a channel is already being watched.** A player gets about a second of the channel at once instead of waiting for it to arrive. With HLS the first segment is ready sooner when the channel runs already. **Update your stream servers** for this.
+- **A channel whose main source is down opens at once.** When the main source delivered nothing just before, the next start begins with the backup, for 5 minutes after the failure. **Start** and **Restart** still try the main source first.
+- Rights follow the page: notification channels and ticket settings are for the owner and admins, the ticket numbers for the owner, e-mail protection asks for **Payments** and **Settings**, the ticket mailbox for **Settings**.
+- On a phone the connections of a line stay on one row, and **Columns** offers only the columns the window has room for.
+- **API rate limit headers.** Every answer to an API key has `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`; `Retry-After` of a 429 is the time really left instead of always 60 seconds.
 - **Changing channels is instant on a full line.** On a line with one connection the next channel takes the place of the last one at once, with HLS too; before, it was refused for up to half a minute. On a line with several connections the next channel starts at once as well, and what the other devices watch goes on. **Update your stream servers** for this.
 - **HLS starts up to 2 seconds sooner** and runs closer to live, on channels with a keyframe every 1 or 2 seconds: their segments are now 2 seconds long instead of 3 or 4.
 - On a line with one connection, a second device in the same home now takes over instead of being refused, as with movies. Devices at other addresses are refused as before.
@@ -20,6 +52,7 @@
 - **Tickets:** more than 50 tickets can be loaded, and a filter without a match says so and can be reset.
 
 ### Fixed
+- **Web player:** a programme still on air that is watched from catch-up goes on to its end instead of stopping where it was when opened.
 - **Changing channels when the provider has no connection left:** the next channel gets the connection of one nobody watches any more; on a line with one connection also that of the channel just left. Before, there was an error for up to a minute.
 - **A source that does not answer** no longer keeps viewers waiting for a second try: the backup source plays after 5 seconds instead of 10. A source that sends data but no picture is left for the backup source too, after 15 seconds.
 - **Several servers:** while a source pauses or changes, viewers on the other servers are no longer shown the last seconds again.
