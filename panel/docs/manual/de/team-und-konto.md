@@ -364,6 +364,12 @@ Die Ereignisse:
 | `order.paid` | eine Bestellung wurde bezahlt |
 | `order.pending` | eine manuelle Bestellung wartet auf Zahlung |
 | `customer.registered` | ein Kunde hat sich registriert |
+| `ticket.created` | ein Support-Ticket wurde eröffnet |
+| `ticket.answered` | ein Support-Ticket wurde beantwortet (nicht bei internen Notizen) |
+| `channel.down` | ein Kanal ist ausgefallen; einmal je Ausfall, zusammen mit dem Alarm, ein kurzer Aussetzer schickt also nichts |
+| `channel.up` | der Ausfall ist vorbei; `reason` sagt, wie: `playing` (er läuft wieder), `off` (gestoppt, abgeschaltet oder gelöscht) oder `quiet` (seit einem Tag kein neuer Fehler) |
+| `server.down` | ein Stream-Server antwortet nicht, zusammen mit dem Alarm |
+| `server.up` | der Stream-Server antwortet wieder oder wurde aus dem Panel entfernt |
 
 Jeder Aufruf trägt die Kopfzeilen `X-IPTVOS-Event`, `X-IPTVOS-Delivery` und
 `X-IPTVOS-Signature` (HMAC-SHA256 mit dem Secret). Antwortet dein Server nicht
@@ -390,8 +396,12 @@ Pro Webhook gibt es:
 
 Jedes Konto kann bis zu 20 Webhooks anlegen. Die Webhooks eines deaktivierten
 Kontos bekommen keine Ereignisse. Die Webhooks eines Resellers bekommen die
-Ereignisse seiner eigenen Lines und der Lines darunter; die Webhooks des Teams
-bekommen alle. Das Team sieht in dieser Karte auch die Webhooks der Reseller, die Rolle
+Ereignisse seiner eigenen Lines und der Lines darunter und der Tickets, die er
+lesen darf; die Webhooks des Teams bekommen alle. Die Kanal- und
+Server-Ereignisse sind nur für das Team und werden Resellern nicht angeboten.
+Ein Staff-Konto bekommt Kanal-, Server- und Ticket-Ereignisse nur mit dem Recht
+**Kanäle**, **Server** oder **Anfragen & Meldungen**. Ein Ticket-Ereignis enthält Betreff und
+Status, nicht das Geschriebene. Das Team sieht in dieser Karte auch die Webhooks der Reseller, die Rolle
 **Viewer** nicht.
 
 Die Karte lädt die Liste über den Bereich **Einstellungen**. Ein Mitarbeiter ohne

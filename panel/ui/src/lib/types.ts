@@ -32,6 +32,8 @@ export interface User {
   allow_vpn: boolean;
   /** #192: the stream server address its players get: by the player, always HTTPS (where the server has a certificate) or always HTTP. */
   play_scheme?: PlayScheme;
+  /** MAG lines: the parental PIN the box checks ('' = 0000). */
+  parent_pin?: string;
   sharing?: [number, number]; // IPs, countries in 24 h (over the limits)
   paused?: boolean; // an account above paused its lines, or its unlimited plan is suspended
   kind: 'line' | 'mag' | 'restream';
@@ -886,6 +888,9 @@ export interface VODItem {
   container: string;
 }
 
+/** What a home server found wrong with one of its files (streamlink/vodfault.go). */
+export type FileFault = 'missing' | 'unreadable' | 'changed' | 'short' | 'no_video' | 'damaged';
+
 export interface VODFile {
   id: number;
   root_id: number;
@@ -911,6 +916,10 @@ export interface VODFile {
   missing_since?: string; // the provider no longer lists it
   reused?: boolean; // the playlist gives the link to another title: it does not play
   source_name?: string; // its name in the playlist
+  fault?: FileFault; // a file on a stream server: what is wrong with it
+  fault_detail?: string;
+  fault_at?: string;
+  replacing?: 'queued' | 'importing' | 'failed'; // the file being imported in its place
   by_hand?: boolean; // the link was edited: it no longer follows the playlist's
   playlist_url?: string; // that one
   user_agent?: string;
@@ -1147,6 +1156,7 @@ export interface Title {
   provider?: string; // a provider's VOD stream: the provider's name
   servers: number[]; // where it plays from (#523): 0 = the main server
   missing: number; // the provider no longer lists it (a series: so many episodes)
+  faulty: number; // own files with something wrong
   provider_off: boolean; // its provider is switched off: it does not play
   updated_at: string; // when it last got something to watch
   no_match: boolean;
@@ -1170,7 +1180,7 @@ export interface TitlePlace { id: number; name: string; auto?: boolean }
 /** Where a title comes from: files on the servers (VOD OS), a remote library's URL, the XUI importer, or a provider's or a playlist's (M3U) VOD stream. */
 export type TitleSource = 'files' | 'remote' | 'xui' | 'provider' | 'm3u';
 
-export type TitleState = 'all' | 'missing' | 'nomatch' | 'empty';
+export type TitleState = 'all' | 'faulty' | 'missing' | 'nomatch' | 'empty';
 
 export interface TitleDetail {
   details: {

@@ -122,6 +122,11 @@ The `/` key jumps into the search box.
 Every filter is part of the page address. A bookmark on "Down" or "No EPG" opens
 the list filtered the same way later.
 
+**Views** keeps the filters, the search and the sorting under a name: choose
+**Save this view**, and later open it from the same menu. **Manage views** renames
+and deletes. Each account has its own views, up to 12 per list, in the browser
+where they were saved.
+
 ### Adjust the view
 
 - **Columns**: show and hide columns, **Default columns** brings back the
@@ -280,6 +285,10 @@ delivers nothing for 1.5 seconds while someone watches counts as stalled. While
 the channel runs on a backup, the server checks the main source every 5 minutes
 and switches back as soon as it delivers a picture, without breaking the
 running picture. Viewers stay connected through every switch.
+
+A channel that nobody watches stops. When its main source delivered nothing just
+before, its next start begins with the backup at once, for 5 minutes after the
+failure. **Start** and **Restart** try the main source first in any case.
 
 For that check the server needs a connection of its own at the main source's
 provider, beside the one of the running backup. When the provider has none free,

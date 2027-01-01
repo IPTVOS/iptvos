@@ -137,6 +137,7 @@ type Node struct {
 	pinRetry   map[string]pinRetry // pinned files that failed: their next try
 	noSubs     map[string]bool     // pinned files whose origins have no subtitle list (older servers): not asked again
 	ffmpeg     bool                // the import uses FFmpeg (not a test's fake)
+	check      *checker            // the library's files (nil without one)
 }
 
 // New sets up the node: import (with a library), cache (with a cache
@@ -178,11 +179,13 @@ func newNode(cfg Config, client *http.Client, log *slog.Logger, media ingest.Med
 		if enc == nil {
 			enc = variant.FFencoder{R: n.runner}
 		}
-		p, err := ingest.Open(ingest.Config{StateDir: cfg.StateDir, LibraryDir: cfg.Library, Profile: prof, Writable: cfg.Writable}, media, n.slots, n.log)
+		p, err := ingest.Open(ingest.Config{StateDir: cfg.StateDir, LibraryDir: cfg.Library, Profile: prof, Writable: cfg.Writable,
+			Faulty: func(id string) bool { return n.check.faulty(id) }}, media, n.slots, n.log)
 		if err != nil {
 			return nil, err
 		}
 		n.pipe = p
+		n.check = newChecker(n)
 		n.variants = &variant.Manager{Library: cfg.Library, Enc: enc, Slots: n.slots, Log: n.log, Writable: cfg.Writable}
 		if len(cfg.WatchFolders) > 0 {
 			iv, _ := time.ParseDuration(cfg.WatchInterval)
@@ -218,6 +221,10 @@ func (n *Node) Start() {
 			n.log.Error("vod: FFmpeg not found: the import waits", "err", err)
 		}
 		n.pipe.Start()
+	}
+	if n.check != nil {
+		n.wg.Add(1)
+		go func() { defer n.wg.Done(); n.check.run(ctx) }()
 	}
 	if n.watch != nil {
 		n.wg.Add(1)
@@ -520,6 +527,9 @@ func (n *Node) serveLocal(w http.ResponseWriter, r *http.Request, j ingest.Job, 
 	}
 	f, err := os.Open(p)
 	if err != nil {
+		if name == "" { // the file itself: say so soon, not at the next round
+			n.check.soon(j.ID, false)
+		}
 		http.NotFound(w, r)
 		return
 	}

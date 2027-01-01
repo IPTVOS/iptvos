@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/cache"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ingest"
 )
@@ -240,6 +241,10 @@ type Status struct {
 	Queue      []ingest.JobView // not ready: waiting, running, failed, duplicates (oldest first)
 	NoFFmpeg   bool             // the library's imports wait for FFmpeg
 	PinsTooBig []string         // pinned files larger than the cache (sorted)
+	// the library's files with something wrong (check.go)
+	Faults      []uplink.VODFault
+	FaultsMore  bool
+	LibraryGone bool
 }
 
 // Status returns the node's VOD status; at most max jobs of the queue.
@@ -257,6 +262,7 @@ func (n *Node) Status(max int) Status {
 	if n.ffmpeg {
 		st.NoFFmpeg = n.runner.Available() != nil
 	}
+	st.Faults, st.FaultsMore, st.LibraryGone = n.check.faults(maxFaults)
 	for _, j := range n.pipe.Queue().Jobs {
 		if j.Stage == ingest.StageReady || j.Stage == ingest.StageRemoved {
 			continue

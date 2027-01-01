@@ -133,6 +133,7 @@ func TestAlarmState(t *testing.T) {
 		{alert.Event{Incident: "rec/3/c1", Args: map[string]string{"state": "stopped: disk full"}}, "stopped"},
 		{alert.Event{Incident: "rec/3/c1", Args: map[string]string{"state": "failed: x"}}, "failed"},
 		{alert.Event{Incident: "vodpin/3"}, "too_big"},
+		{alert.Event{Incident: "vodfault/3"}, "faulty"},
 		{alert.Event{Incident: "delay/c1"}, "unavailable"},
 		{alert.Event{Incident: "norec/c1"}, "unavailable"},
 	} {

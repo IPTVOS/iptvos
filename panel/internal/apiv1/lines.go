@@ -49,6 +49,7 @@ func (a *API) registerLines(mux Router) {
 	mux.HandleFunc("POST /api/v1/lines/{id}/suspend", a.write(a.setStatus("disabled")))
 	mux.HandleFunc("POST /api/v1/lines/{id}/unsuspend", a.write(a.setStatus("active")))
 	mux.HandleFunc("POST /api/v1/lines/{id}/renew", a.write(a.renewLine))
+	mux.HandleFunc("POST /api/v1/lines/{id}/extend", a.write(a.extendLine))
 	mux.HandleFunc("POST /api/v1/lines/{id}/change-package", a.write(a.changePackage))
 	mux.HandleFunc("POST /api/v1/lines/{id}/password", a.write(a.setPassword))
 	mux.HandleFunc("GET /api/v1/lines/{id}/access", a.read(a.lineAccess))
@@ -470,7 +471,45 @@ func (a *API) renewLine(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "the line has no package: package_id is required")
 		return
 	}
-	answer, ok := a.panel(w, r, a.lines.Extend, http.MethodPost, u.ID, map[string]any{"package_id": *in.PackageID})
+	a.extended(w, r, u, map[string]any{"package_id": *in.PackageID})
+}
+
+// extendLine: {days}, any length without a package: the team, and accounts
+// on an unlimited plan (the panel's rule for them). Others pay per package:
+// renew.
+func (a *API) extendLine(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Days int `json:"days"`
+	}
+	if !a.Decode(w, r, &in) {
+		return
+	}
+	if in.Days < 1 || in.Days > 3660 {
+		a.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "days must be a number from 1 to 3660")
+		return
+	}
+	u, ok := a.line(w, r)
+	if !ok {
+		return
+	}
+	if u.Status == "banned" {
+		a.fail(w, r, http.StatusConflict, "error.line_banned")
+		return
+	}
+	if p := adminauth.PrincipalFrom(r.Context()); !p.IsStaff() {
+		plan, err := a.st.PlanAccess(r.Context(), p.ID(), false)
+		if err == nil && plan == nil {
+			a.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "only accounts on an unlimited plan extend by days; renew the line with a package")
+			return
+		} // an unpaid plan: the panel says so
+	}
+	a.extended(w, r, u, map[string]any{"days": in.Days})
+}
+
+// extended runs the panel's extension and answers the line and the credits
+// charged.
+func (a *API) extended(w http.ResponseWriter, r *http.Request, u *store.User, body map[string]any) {
+	answer, ok := a.panel(w, r, a.lines.Extend, http.MethodPost, u.ID, body)
 	if !ok {
 		return
 	}

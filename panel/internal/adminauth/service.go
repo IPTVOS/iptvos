@@ -142,6 +142,7 @@ type Principal struct {
 	Scopes     []string   // what the key may do (see scopes.go)
 	AllowedIPs []string   // the addresses the key works from (empty = any)
 	KeyExpires *time.Time // when the key stops working (nil = never)
+	rate       keyRate    // the key's requests left in this minute
 
 	// Impersonator is the account that signed in as Admin ("sign in as"), nil otherwise.
 	Impersonator *store.Admin
@@ -342,6 +343,18 @@ func (s *Service) Protect(minRole string, next http.HandlerFunc) http.HandlerFun
 	return s.protect(minRole, true, next)
 }
 
+// ProtectLead admits the owner and admins: pages whose rights no area gives
+// to staff accounts.
+func (s *Service) ProtectLead(next http.HandlerFunc) http.HandlerFunc {
+	return s.Protect("admin", func(w http.ResponseWriter, r *http.Request) {
+		if p := PrincipalFrom(r.Context()); p != nil && p.Role == "staff" {
+			httpx.Error(w, r, s.b, http.StatusForbidden, "error.insufficient_role")
+			return
+		}
+		next(w, r)
+	})
+}
+
 // protectSelf is for endpoints that act on the caller's own account: any
 // role (including resellers) may write (CSRF header still required).
 func (s *Service) protectSelf(next http.HandlerFunc) http.HandlerFunc {
@@ -361,6 +374,11 @@ func (s *Service) protect(minRole string, raiseWrites bool, next http.HandlerFun
 			switch {
 			case errors.Is(err, errRateLimited):
 				w.Header().Set("Retry-After", "60")
+				var over rateError
+				if errors.As(err, &over) {
+					over.headers(w.Header())
+					w.Header().Set("Retry-After", strconv.Itoa(over.seconds()))
+				}
 				httpx.Error(w, r, s.b, http.StatusTooManyRequests, "error.rate_limited")
 				return
 			case errors.Is(err, errKeyIP):
@@ -382,6 +400,7 @@ func (s *Service) protect(minRole string, raiseWrites bool, next http.HandlerFun
 			httpx.Error(w, r, s.b, http.StatusUnauthorized, "error.unauthorized")
 			return
 		}
+		p.rate.headers(w.Header())
 		write := r.Method != http.MethodGet && r.Method != http.MethodHead
 		// Header-authenticated callers (token, API key) cannot be CSRF victims.
 		if write && !p.APIKey && p.KeyID == 0 && r.Header.Get(csrfHeader) != "iptvos" {

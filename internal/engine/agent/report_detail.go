@@ -173,7 +173,8 @@ func (a *Agent) detailReport(rep *uplink.Report, now time.Time) {
 			continue
 		}
 		cs := uplink.ChannelState{ID: id, Viewers: st.Viewers, Source: st.ActiveSource, Sources: len(st.BreakerOpen),
-			WorkerPID: pids[id], LastFailure: st.LastFailure, Failures: st.Failures}
+			WorkerPID: pids[id], LastFailure: st.LastFailure, Failures: st.Failures,
+			FirstPictureMS: st.FirstPicture.Milliseconds()}
 		if st.LastFailure != "" {
 			cs.FailedSource = st.FailedSource
 		}

@@ -41,7 +41,7 @@ export interface EngineStates { channels: Record<string, EngineChannelView> }
 export interface ProcChannel {
   id: string; stream_id: number; name: string; state: Exclude<EngineChannelState, 'idle' | 'unknown'>; reason?: EngineReason;
   viewers: number; source: number; sources: number; uptime_s: number; restarts_24h: number; in_bps: number; out_bps: number;
-  worker_pid?: number; last_failure?: string;
+  worker_pid?: number; last_failure?: string; first_picture_ms?: number;
 }
 export interface ProcProcess { pid: number; kind: 'agent' | 'worker'; rss_bytes?: number; channels: number; sessions?: number }
 export interface ProcJob { id: string; name: string; kind?: string; stage: string; running?: boolean; error?: string; duplicate_of?: string }
@@ -62,6 +62,12 @@ export function countProcStates(rows: ProcChannel[]): Record<ProcFilter, number>
   const c: Record<ProcFilter, number> = { all: rows.length, running: 0, starting: 0, down: 0 };
   for (const r of rows) c[r.state]++;
   return c;
+}
+
+/** The middle of the channels' times to the first picture, in ms; null when fewer than three are known. */
+export function medianFirstPicture(rows: ProcChannel[]): number | null {
+  const ms = rows.map((c) => c.first_picture_ms ?? 0).filter((n) => n > 0).sort((a, b) => a - b);
+  return ms.length < 3 ? null : ms[Math.floor((ms.length - 1) / 2)];
 }
 
 /** The i18n key and arguments of the source in use: primary, a backup, none. */

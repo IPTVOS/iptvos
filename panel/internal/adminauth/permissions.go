@@ -41,6 +41,7 @@ var areaOfPrefix = map[string][]string{
 
 // areaOfPart: a part of a prefix (<prefix>/<next>) that belongs to other areas.
 var areaOfPart = map[string][]string{
+	"tickets/mailbox":       {"settings"},           // Settings › E-mail
 	"status-page/incidents": {"support", "servers"}, // the public updates; servers: only of incidents the status watch opened (admin/statuspage.go)
 }
 
@@ -56,6 +57,8 @@ var areaOfV1 = map[string][]string{
 	"ping": {"monitor"}, "credits": {"monitor"}, "lines": {"lines"}, "packages": {"lines"},
 	"whmcs-module": {"lines"}, "storefront": {"storefronts", "billing"}, "sso": {"lines"},
 	"resellers": {"accounts"}, "connections": {"connections"},
+	"channels": {"channels"}, "bouquets": {"channels", "lines"}, "categories": {"channels", "vod", "lines"},
+	"titles": {"vod"}, "stats": {"monitor"}, "servers": {"servers"},
 }
 
 // AreasOf returns the areas an admin API path belongs to (nil = none).

@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, CircleStop, Clapperboard, Import, MoreHorizontal, RotateCcw, Settings2, Trash2, Upload } from 'lucide-react';
+import { ArrowRightLeft, CircleStop, Clapperboard, Import, MoreHorizontal, Replace, RotateCcw, Settings2, Trash2, Upload } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
+import type { FileFault } from '../lib/types';
+import { faultText } from '../lib/fileFault';
 import { fmtBytes, fmtRelative, dateTime } from '../lib/format';
 import {
   Alert, Badge, Button, Card, CardHeader, DataTable, EmptyState, Field, FormModal, Input, Menu, Meter, Select,
@@ -20,12 +22,13 @@ interface VODFile {
   id: number; kind: 'movie' | 'series'; library_id: number | null; source: 'url' | 'path' | 'upload' | 'watch'; source_ref: string; name: string;
   home: number | null; home_name: string; mirrors: number[]; state: 'queued' | 'importing' | 'ready' | 'failed' | 'duplicate' | 'deleting';
   stage: string; error: string; size: number; title: string; item_id: number | null; created_at: string; ready_at: string | null;
+  fault: '' | FileFault; fault_detail?: string;
   move_to: number | null; move_name?: string; home_away?: string;
 }
 interface VODLibrary { id: number; name: string; kind: 'movie' | 'series' }
 interface VODServer {
   id: number; name: string; library: boolean; cache: boolean; capacity: number; free: number;
-  state: 'ok' | 'low_space' | 'no_library' | 'no_ffmpeg' | 'error'; error?: string; pins_too_big?: number; moves: boolean;
+  state: 'ok' | 'low_space' | 'library_gone' | 'no_library' | 'no_ffmpeg' | 'error'; error?: string; pins_too_big?: number; moves: boolean;
 }
 interface VODList { files: VODFile[]; libraries: VODLibrary[]; servers: VODServer[]; max_bytes: number; move_days: number }
 
@@ -44,7 +47,7 @@ const KEY = ['engine-vod'];
 function StateBadge({ f }: { f: VODFile }) {
   const { t } = useI18n();
   switch (f.state) {
-    case 'ready': return f.move_to ? <Badge tone="info" dot>{t('admin.evod_state_moving')}</Badge> : <Badge tone="success" dot>{t('admin.evod_state_ready')}</Badge>;
+    case 'ready': return f.fault ? <Badge tone="danger">{t('admin.t_state_faulty')}</Badge> : f.move_to ? <Badge tone="info" dot>{t('admin.evod_state_moving')}</Badge> : <Badge tone="success" dot>{t('admin.evod_state_ready')}</Badge>;
     case 'importing': return <Badge tone="info" dot>{t('admin.evod_state_importing')}</Badge>;
     case 'failed': return <Badge tone="danger">{t('admin.evod_state_failed')}</Badge>;
     case 'duplicate': return <Badge tone="neutral">{t('admin.evod_state_duplicate')}</Badge>;
@@ -72,7 +75,8 @@ function uploadFile(path: string, file: File, onProgress: (sent: number) => void
   });
 }
 
-function ImportModal({ data, onClose }: { data: VODList; onClose: () => void }) {
+/** Import a file as a new title, or in the place of a faulty one (replace: that file). */
+function ImportModal({ data, replace, onClose, onDone }: { data: VODList; replace?: { id: number; name: string }; onClose: () => void; onDone?: () => void }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const [library, setLibrary] = useState(String(data.libraries[0]?.id ?? ''));
@@ -84,28 +88,29 @@ function ImportModal({ data, onClose }: { data: VODList; onClose: () => void }) 
   const homes = data.servers.filter((s) => s.library);
   const tooBig = source === 'upload' && !!file && data.max_bytes > 0 && file.size > data.max_bytes;
   const submit = async () => {
-    const body = { library_id: Number(library), server_id: Number(server) };
+    const body = { library_id: Number(library), server_id: Number(server), replace: replace?.id ?? 0 };
     if (source === 'upload' && file) {
       setSent(0);
       try {
-        const q = new URLSearchParams({ library_id: library, server_id: server, name: file.name });
+        const q = new URLSearchParams({ library_id: library, server_id: server, name: file.name, replace: String(replace?.id ?? 0) });
         await uploadFile(`/api/admin/engine/vod/upload?${q}`, file, setSent);
       } finally { setSent(null); }
     } else {
       await api('POST', '/api/admin/engine/vod', source === 'url' ? { ...body, url: value.trim() } : { ...body, path: value.trim() });
     }
     await qc.invalidateQueries({ queryKey: KEY });
+    onDone?.();
     onClose();
   };
-  const ready = !!library && (source === 'upload' ? !!file && !tooBig : !!value.trim());
+  const ready = (!!library || !!replace) && (source === 'upload' ? !!file && !tooBig : !!value.trim());
   return (
-    <FormModal onClose={onClose} onSubmit={submit} title={t('admin.evod_import')} description={t('admin.evod_import_desc')}
-      submitLabel={t('admin.evod_import_submit')} submitDisabled={!ready || sent !== null} success={t('admin.evod_import_done')}>
-      <Field label={t('admin.evod_library')} hint={t('admin.evod_library_hint')}>
+    <FormModal onClose={onClose} onSubmit={submit} title={replace ? `${t('admin.vf_replace')}: ${replace.name}` : t('admin.evod_import')}
+      description={t(replace ? 'admin.vf_replace_desc' : 'admin.evod_import_desc')} submitLabel={t(replace ? 'admin.vf_replace_submit' : 'admin.evod_import_submit')} submitDisabled={!ready || sent !== null} success={t('admin.evod_import_done')}>
+      {!replace && <Field label={t('admin.evod_library')} hint={t('admin.evod_library_hint')}>
         {(id) => <Select id={id} value={library} onChange={(e) => setLibrary(e.target.value)}>
           {data.libraries.map((l) => <option key={l.id} value={l.id}>{l.name} · {t(l.kind === 'series' ? 'admin.evod_kind_series' : 'admin.evod_kind_movie')}</option>)}
         </Select>}
-      </Field>
+      </Field>}
       <Field label={t('admin.evod_server')} hint={t('admin.evod_server_hint')}>
         {(id) => <Select id={id} value={server} onChange={(e) => setServer(e.target.value)}>
           <option value="0">{t('admin.evod_server_auto')}</option>
@@ -138,6 +143,14 @@ function ImportModal({ data, onClose }: { data: VODList; onClose: () => void }) 
       </div>}
     </FormModal>
   );
+}
+
+/** A new file for a title whose file is faulty: imported first, then the old one is deleted (streamlink/vodfault.go). */
+export function ReplaceFileModal({ file, onClose, onDone }: { file: { id: number; name: string }; onClose: () => void; onDone?: () => void }) {
+  const toastError = useToastError();
+  const q = useQuery({ queryKey: KEY, queryFn: () => api<VODList>('GET', '/api/admin/engine/vod'), retry: false });
+  useEffect(() => { if (q.error) { toastError(q.error); onClose(); } }, [q.error]); // eslint-disable-line react-hooks/exhaustive-deps
+  return q.data ? <ImportModal data={q.data} replace={file} onClose={onClose} onDone={onDone} /> : null;
 }
 
 function SettingsModal({ maxBytes, moveDays, onClose }: { maxBytes: number; moveDays: number; onClose: () => void }) {
@@ -210,6 +223,7 @@ function serverProblems(s: VODServer, t: (k: string, a?: Record<string, string |
   switch (s.state) {
     case 'no_library': out.push({ text: t('admin.evod_srv_no_library', { server: s.name }) }); break;
     case 'low_space': out.push({ text: t('admin.evod_srv_low_space', { server: s.name, free: fmtBytes(s.free) }) }); break;
+    case 'library_gone': out.push({ text: t('admin.evod_srv_library_gone', { server: s.name }) }); break;
     case 'no_ffmpeg': out.push({ text: t('admin.evod_srv_no_ffmpeg', { server: s.name }) }); break;
     case 'error': out.push({ text: t('admin.evod_srv_error', { server: s.name }), detail: s.error }); break;
   }
@@ -227,6 +241,7 @@ export function EngineVODCard() {
   const q = useQuery({ queryKey: KEY, queryFn: () => api<VODList>('GET', '/api/admin/engine/vod'), refetchInterval: 5_000, retry: false });
   const [importing, setImporting] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [replacing, setReplacing] = useState<{ id: number; name: string } | null>(null);
   const [moving, setMoving] = useState<VODFile | null>(null);
   const errText = useErrText();
   const reload = () => qc.invalidateQueries({ queryKey: KEY });
@@ -255,6 +270,7 @@ export function EngineVODCard() {
       {f.state !== 'ready' && (f.error || f.stage) && <p className={cn('max-w-72 truncate text-xs', f.error ? 'text-danger' : 'text-muted')}
         title={f.error ? (errText(f.error) === f.error ? f.error : `${errText(f.error)} (${f.error})`) : f.stage}>
         {f.error ? errText(f.error) : t('admin.evod_stage', { stage: f.stage })}</p>}
+      {f.state === 'ready' && f.fault && <p className="max-w-72 text-xs whitespace-normal text-danger" title={f.fault_detail}>{faultText(f.fault, f.fault_detail, t)}</p>}
       {f.state === 'ready' && !f.item_id && <p className="text-xs text-muted">{f.library_id ? f.error : t('admin.evod_no_library')}</p>}
       {f.state === 'ready' && f.move_to && <p className="max-w-72 truncate text-xs text-muted" title={f.stage}>
         {t('admin.evod_move_to', { server: f.move_name || name(f.move_to), step: moveStep(f.stage, t) })}</p>}
@@ -271,6 +287,7 @@ export function EngineVODCard() {
     actionsColumn<VODFile>(t('admin.evod_actions'), (f) => canWrite && f.state !== 'deleting' ? (
       <Menu label={t('admin.evod_actions')} trigger={(p) => <Button size="icon-sm" variant="ghost" icon={<MoreHorizontal />} aria-label={t('admin.evod_actions')} {...p} />} items={[
         ...(f.state === 'failed' ? [{ label: t('admin.evod_retry'), icon: <RotateCcw />, onSelect: () => void retry(f) }] : []),
+        ...(f.state === 'ready' && f.item_id ? [{ label: t('admin.vf_replace'), icon: <Replace />, onSelect: () => setReplacing({ id: f.id, name: f.title || f.name }) }] : []),
         ...(f.state === 'ready' && !f.move_to && movable(f) ? [{ label: t('admin.evod_move_dots'), icon: <ArrowRightLeft />, onSelect: () => setMoving(f) }] : []),
         ...(f.state === 'ready' && f.move_to ? [{ label: t('admin.evod_move_stop'), icon: <CircleStop />, onSelect: () => void stopMove(f) }] : []),
         { label: t('admin.evod_delete_dots'), icon: <Trash2 />, danger: true, onSelect: () => void confirmAction({
@@ -299,6 +316,7 @@ export function EngineVODCard() {
       <DataTable rows={data?.files} loading={q.isLoading} columns={cols} rowKey={(f) => f.id}
         empty={<EmptyState icon={<Clapperboard />} title={t('admin.evod_empty')} description={t('admin.evod_empty_desc')} />} />
       {importing && data && <ImportModal data={data} onClose={() => setImporting(false)} />}
+      {replacing && <ReplaceFileModal file={replacing} onClose={() => setReplacing(null)} />}
       {settings && data && <SettingsModal maxBytes={data.max_bytes} moveDays={data.move_days} onClose={() => setSettings(false)} />}
       {moving && data && <MoveModal file={moving} data={data} onClose={() => setMoving(null)} />}
     </Card>

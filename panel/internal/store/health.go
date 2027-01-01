@@ -121,6 +121,28 @@ func (s *Store) DeletedOutages(ctx context.Context) (map[int64]string, error) {
 	return out, err
 }
 
+// OpenOutages returns the channels with an open outage and their names.
+func (s *Store) OpenOutages(ctx context.Context) (map[int64]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT s.id, s.name FROM stream_health h JOIN streams s ON s.id = h.stream_id WHERE h.down_since IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]string{}
+	var id int64
+	var name string
+	_, err = pgx.ForEachRow(rows, []any{&id, &name}, func() error { out[id] = name; return nil })
+	return out, err
+}
+
+// StreamsGone returns which of ids are no channels any more.
+func (s *Store) StreamsGone(ctx context.Context, ids []int64) ([]int64, error) {
+	rows, err := s.pool.Query(ctx, `SELECT i FROM unnest($1::bigint[]) i WHERE NOT EXISTS (SELECT 1 FROM streams s WHERE s.id = i)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
 // EndQuietOutages ends the outages without a failure for after.
 func (s *Store) EndQuietOutages(ctx context.Context, after time.Duration) ([]int64, error) {
 	return endOutages(ctx, s.pool, `fail_at < now() - $1::interval`, after)

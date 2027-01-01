@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, CalendarDays, Clapperboard, Copy, Download, Film, Inbox, LogOut, Megaphone, Radio, Users, X, UserRound } from 'lucide-react';
+import { CalendarClock, CalendarDays, Clapperboard, Copy, Download, Film, Inbox, Keyboard, LogOut, Megaphone, Radio, Users, X, UserRound } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { BrandMark } from '../components/BrandMark';
 import { useBrand, useBrandTitle } from '../lib/brand';
@@ -12,6 +12,8 @@ import { LiveView } from './LiveView';
 import { GuideView, type GuideIntent } from './GuideView';
 import { VodView, type ReportTarget } from './VodView';
 import { ReportDialog, RequestDialog } from './Dialogs';
+import { ShortcutHelp } from './ShortcutHelp';
+import { useShortcuts } from './shortcuts';
 import { LanguageMenu } from '../components/LanguageMenu';
 
 type View = 'live' | 'guide' | 'movie' | 'series';
@@ -59,6 +61,10 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
   const [view, setView] = useState<View>(() => (sessionStorage.getItem('iptvos.player.view') as View) || 'live');
   const [report, setReport] = useState<ReportTarget | null>(null);
   const [requests, setRequests] = useState(false);
+  const [keys, setKeys] = useState(false);
+  // in fullscreen only the picture is shown
+  const showKeys = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); setKeys(true); };
+  useShortcuts({ '?': showKeys });
   const [intent, setIntent] = useState<GuideIntent | null>(null);
   const [synced, setSynced] = useState(false);
   // Continue watching from other devices before the VOD views read it.
@@ -109,6 +115,7 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
             { label: t('ui.copy_m3u'), icon: <Copy />, onSelect: () => navigator.clipboard.writeText(xc.m3uURL(info.playlist_url_style)).then(() => toast(t('ui.copied'))) },
             { label: t('ui.download_m3u'), icon: <Download />, onSelect: () => { location.href = xc.m3uURL(info.playlist_url_style); } },
             'separator',
+            { label: t('ui.shortcuts'), icon: <Keyboard />, onSelect: showKeys },
             { label: t('ui.my_account'), icon: <UserRound />, onSelect: () => { location.href = '/account'; } },
             { label: t('ui.switch_account'), icon: <Users />, onSelect: onLogout },
             { label: t('ui.logout'), icon: <LogOut />, onSelect: onLogout },
@@ -128,6 +135,7 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
         {view === 'series' && <VodView key={synced ? 'series' : 'series-local'} xc={xc} adult={adult} kind="series" onReport={setReport} onRequest={() => setRequests(true)} />}
       </main>
       {report && <ReportDialog xc={xc} target={report} onClose={() => setReport(null)} />}
+      {keys && <ShortcutHelp onClose={() => setKeys(false)} />}
       {requests && <RequestDialog xc={xc} onClose={() => setRequests(false)} />}
     </div>
   );

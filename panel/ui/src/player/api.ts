@@ -22,7 +22,7 @@ export interface VodInfo {
 }
 export interface Episode { id: string; episode_num: number; title: string; container_extension: string; season: number; info?: { plot?: string; duration?: string; movie_image?: string; rating?: string } }
 export interface SeriesInfo {
-  info: { name: string; plot?: string; cover?: string; genre?: string; releaseDate?: string; rating?: string; cast?: string; backdrop_path?: string[] };
+  info: { name: string; plot?: string; cover?: string; genre?: string; releaseDate?: string; rating?: string; cast?: string; backdrop_path?: string[]; youtube_trailer?: string };
   seasons: { season_number: number; name: string; episode_count?: number }[];
   episodes: Record<string, Episode[]>;
 }

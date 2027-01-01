@@ -15,7 +15,7 @@ import (
 
 // API webhooks (team: all; resellers: their own, for their lines):
 //
-//	GET    /api/admin/webhooks                    list + available events
+//	GET    /api/admin/webhooks                    list + available events (of the caller's hooks, and of each hook's account)
 //	POST   /api/admin/webhooks                    {url, events, description, enabled} -> includes the secret once
 //	PUT    /api/admin/webhooks/{id}
 //	DELETE /api/admin/webhooks/{id}
@@ -61,7 +61,38 @@ func (h *Handler) listWebhooks(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"webhooks": list, "events": webhooks.Events})
+	type hookView struct {
+		store.Webhook
+		Offered []string `json:"offered"` // the events it may have: its account's
+	}
+	out := make([]hookView, 0, len(list))
+	offered := map[int64][]string{}
+	for _, hk := range list {
+		var id int64
+		if hk.AccountID != nil {
+			id = *hk.AccountID
+		}
+		if offered[id] == nil {
+			if offered[id], err = h.hookEvents(r, hk.AccountID); err != nil {
+				h.fail(w, r, err)
+				return
+			}
+		}
+		out = append(out, hookView{hk, offered[id]})
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"webhooks": out, "events": webhooks.EventsFor(principal(r).Admin)})
+}
+
+// hookEvents are the events the hooks of an account may have.
+func (h *Handler) hookEvents(r *http.Request, account *int64) ([]string, error) {
+	if account == nil {
+		return webhooks.EventsFor(nil), nil
+	}
+	a, err := h.st.AdminByID(r.Context(), *account)
+	if err != nil {
+		return nil, err
+	}
+	return webhooks.EventsFor(a), nil
 }
 
 // ownWebhook loads the hook in the path if the caller may manage it.
@@ -100,8 +131,16 @@ func (h *Handler) saveWebhook(w http.ResponseWriter, r *http.Request, cur *store
 		h.badRequest(w, r, "url must be an http(s) URL of a public server")
 		return
 	}
+	allowed := webhooks.EventsFor(principal(r).Admin)
+	if cur != nil { // the team may change a reseller's hook, not give it more
+		var err error
+		if allowed, err = h.hookEvents(r, cur.AccountID); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
 	for _, e := range in.Events {
-		if !slices.Contains(webhooks.Events, e) {
+		if !slices.Contains(allowed, e) {
 			h.badRequest(w, r, "unknown event: "+e)
 			return
 		}

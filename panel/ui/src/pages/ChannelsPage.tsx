@@ -4,9 +4,11 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-route
 import { rememberList } from '../lib/backToList';
 import {
   Antenna, Check, CirclePlay, Copy, Download, Eye, Film, Gauge, Images, Link2, Pencil, Plus, Radar, RefreshCcw, Repeat, Rows3, Rows4,
-  SlidersHorizontal, Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX,
+  Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX,
 } from 'lucide-react';
+import { readPref, writePref } from '../lib/browserPref';
 import { useI18n } from '../lib/i18n';
+import { SavedViews } from '../components/SavedViews';
 import { fmtDate, fmtKbps, fmtRelative, dateTime, fixed } from '../lib/format';
 import { failedStarts, startText, useStartOutcome, type ControlResult } from './StartReasons';
 import { useStreamHealth } from '../lib/queries';
@@ -28,7 +30,7 @@ import { restartLabel } from './StreamRestart';
 import { useCategories, useCheckStream, useDeleteStream, useProviders, useStats, useStreams } from '../lib/queries';
 import type { ChannelState, Stream } from '../lib/types';
 import {
-  Alert, Badge, Button, Card, Checkbox, DataTable, EmptyState, Kbd, Menu, PageHeader, RefreshButton, SearchInput, Segmented, Select, Toolbar,
+  Alert, Badge, Button, Card, ColumnsMenu, useHiddenColumns, DataTable, EmptyState, Kbd, Menu, PageHeader, RefreshButton, SearchInput, Segmented, Select, Toolbar,
   cn, useConfirm, useDeleteAction, useToast, type Column, type SortState } from '../components/ui';
 import { AutoAssignLogosDrawer } from './LogoLibraryCard';
 import { ProviderStreamPicker } from './ProviderStreamPicker';
@@ -74,17 +76,6 @@ function CategoryBadges({ ids, names, fallback }: { ids: number[]; names: Map<nu
 const LS_COLUMNS = 'streams.columns', LS_PAGE = 'streams.pageSize', LS_DENSITY = 'streams.density';
 const DEFAULT_HIDDEN = ['epg', 'catchup', 'restart', 'created'];
 const PAGE_SIZES = [25, 50, 100, 250, 500];
-const readLS = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
-const writeLS = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
-const removeLS = (k: string) => { try { localStorage.removeItem(k); } catch { /* private mode */ } };
-/** The columns this browser hid (null: nothing chosen yet – the default applies). */
-function readHidden(): Set<string> | null {
-  const raw = readLS(LS_COLUMNS);
-  if (raw) { try { const a = JSON.parse(raw); if (Array.isArray(a)) return new Set(a.filter((x) => typeof x === 'string')); } catch { /* fall through */ } }
-  return null;
-}
-const defaultHidden = () => new Set(DEFAULT_HIDDEN);
-
 /** Phone width (the table shows cards). */
 function useNarrowScreen() {
   const q = '(max-width: 639px)';
@@ -206,16 +197,13 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
   }, []);
 
   // ---- view preferences (this browser) ----
-  const [savedHidden, setSavedHidden] = useState<Set<string> | null>(readHidden);
-  const hidden = useMemo(() => savedHidden ?? defaultHidden(), [savedHidden]);
-  const toggleColumn = (key: string) => { const n = new Set(hidden); if (n.has(key)) n.delete(key); else n.add(key); writeLS(LS_COLUMNS, JSON.stringify([...n])); setSavedHidden(n); };
-  const resetColumns = () => { removeLS(LS_COLUMNS); setSavedHidden(null); };
-  const [density, setDensityState] = useState<'compact' | 'comfortable'>(() => (readLS(LS_DENSITY) === 'comfortable' ? 'comfortable' : 'compact'));
-  const setDensity = (d: 'compact' | 'comfortable') => { setDensityState(d); writeLS(LS_DENSITY, d); };
+  const cols = useHiddenColumns(LS_COLUMNS, DEFAULT_HIDDEN);
+  const [density, setDensityState] = useState<'compact' | 'comfortable'>(() => (readPref(LS_DENSITY) === 'comfortable' ? 'comfortable' : 'compact'));
+  const setDensity = (d: 'compact' | 'comfortable') => { setDensityState(d); writePref(LS_DENSITY, d); };
   const dense = density === 'compact';
   const narrow = useNarrowScreen(); // phone cards have room: labels instead of icons
-  const [pageSize, setPageSizeState] = useState(() => { const n = Number(readLS(LS_PAGE)); return PAGE_SIZES.includes(n) ? n : 50; });
-  const setPageSize = (n: number) => { setPageSizeState(n); writeLS(LS_PAGE, String(n)); };
+  const [pageSize, setPageSizeState] = useState(() => { const n = Number(readPref(LS_PAGE)); return PAGE_SIZES.includes(n) ? n : 50; });
+  const setPageSize = (n: number) => { setPageSizeState(n); writePref(LS_PAGE, String(n)); };
 
   // While a channel is starting, the health records are polled every 5 s (stats already are).
   const [polling, setPolling] = useState(false);
@@ -575,7 +563,8 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
             <SearchInput value={q} onChange={setQ} placeholder={t('admin.search_streams')} className="sm:w-full" />
             {!q && <span className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 sm:block"><Kbd>/</Kbd></span>}
           </div>
-          <ColumnsMenu columns={columns.filter((c) => c.key !== 'actions')} hidden={hidden} onToggle={toggleColumn} onReset={resetColumns} />
+          <SavedViews area={kind === 'vod' ? 'vod' : 'channels'} />
+          <ColumnsMenu columns={columns} state={cols} />
           <Segmented<'compact' | 'comfortable'> value={density} onChange={setDensity} size="sm" options={[
             { value: 'compact', label: <span title={t('admin.density_compact')} className="inline-flex"><Rows4 className="size-4" /><span className="sr-only">{t('admin.density_compact')}</span></span> },
             { value: 'comfortable', label: <span title={t('admin.density_comfortable')} className="inline-flex"><Rows3 className="size-4" /><span className="sr-only">{t('admin.density_comfortable')}</span></span> },
@@ -588,7 +577,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
           selection={canWrite ? rowSelection : undefined}
           rows={streams.data ? rows : undefined}
           columns={columns}
-          hiddenKeys={hidden}
+          hiddenKeys={cols.hidden}
           dense={dense}
           pageSize={pageSize}
           stickyHeader
@@ -633,39 +622,6 @@ function Chip({ label, value, sub, tone, active, title, onClick }: {
         {sub && <span className="text-[11px] text-muted">{sub}</span>}
       </span>
     </button>
-  );
-}
-
-/** "Columns" popover: a checkbox per column (the choice is kept in this browser). */
-function ColumnsMenu({ columns, hidden, onToggle, onReset }: { columns: Column<Stream>[]; hidden: Set<string>; onToggle: (k: string) => void; onReset: () => void }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
-  }, [open]);
-  const n = columns.filter((c) => hidden.has(c.key)).length;
-  return (
-    <div ref={box} className="relative">
-      <Button size="sm" variant="ghost" icon={<SlidersHorizontal />} aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)} title={t('admin.columns')}>
-        <span className="hidden md:inline">{t('admin.columns')}</span>{n > 0 && <span className="tabular text-xs text-muted">−{n}</span>}
-      </Button>
-      {open && (
-        <div role="group" aria-label={t('admin.columns')} className="animate-pop absolute right-0 z-30 mt-1 w-52 rounded-lg border border-border bg-surface p-2 shadow-pop">
-          <div className="space-y-1.5 px-1 py-1">
-            {columns.map((c) => <Checkbox key={c.key} checked={!hidden.has(c.key)} onChange={() => onToggle(c.key)} label={<span className="text-[13px]">{c.title ?? c.key}</span>} />)}
-          </div>
-          <div className="mt-1 border-t border-border pt-1">
-            <button type="button" onClick={onReset} className="w-full rounded-md px-2 py-1 text-left text-[13px] text-text-2 hover:bg-surface-3">{t('admin.columns_reset')}</button>
-          </div>
-        </div>
-      )}
-    </div>
   );
 }
 

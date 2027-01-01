@@ -288,7 +288,7 @@ type recAlarm struct {
 
 // recAlarms are the recording alarms (e.mu).
 type recAlarms struct {
-	// "disk/<lb>", "rec/<lb>/<ch>", "delay/<ch>", "norec/<ch>", "vodpin/<lb>"
+	// "disk/<lb>", "rec/<lb>/<ch>", "delay/<ch>", "norec/<ch>", "vodpin/<lb>", "vodfault/<lb>"
 	st        map[string]*recAlarm
 	fallbacks map[string]uint64 // "<lb>/<ch>": the delay fallbacks last reported
 }
@@ -340,6 +340,8 @@ func resolvedKey(key string) string {
 		return "notify.delay_restored"
 	case "vodpin":
 		return "notify.vod_pins_ok"
+	case "vodfault":
+		return "notify.vod_files_ok"
 	}
 	return "notify.record_server_back"
 }
@@ -362,7 +364,7 @@ func (e *Engine) readAlarms(ctx context.Context) {
 // (ResolveAfter -1), which the engine sends for those it knows of.
 func (e *Engine) loadAlarms(ctx context.Context) error {
 	rows, err := e.o.Pool.Query(ctx, `SELECT key, type, level, title_key, args, link FROM ops_incidents
-		WHERE state <> 'resolved' AND (key = $1 OR key ~ '^(disk|rec|delay|norec|vodpin)/')`, certIncident)
+		WHERE state <> 'resolved' AND (key = $1 OR key ~ '^(disk|rec|delay|norec|vodpin|vodfault)/')`, certIncident)
 	if err != nil {
 		return err
 	}
@@ -405,6 +407,8 @@ func alarmState(ev alert.Event) string {
 		}
 	case "vodpin":
 		return "too_big"
+	case "vodfault":
+		return "faulty"
 	}
 	return "unavailable"
 }
@@ -476,7 +480,7 @@ func (e *Engine) recordTick(now time.Time) {
 		if l == nil || l.repAt.IsZero() || now.Sub(l.repAt) > reportFresh {
 			// no fresh word from it: its alarms stay as they are
 			for k := range a.st {
-				if k == "disk/"+lbID(id) || k == "vodpin/"+lbID(id) || strings.HasPrefix(k, "rec/"+lbID(id)+"/") {
+				if k == "disk/"+lbID(id) || k == "vodpin/"+lbID(id) || k == "vodfault/"+lbID(id) || strings.HasPrefix(k, "rec/"+lbID(id)+"/") {
 					seen[k] = true
 				}
 			}
@@ -492,6 +496,17 @@ func (e *Engine) recordTick(now time.Time) {
 		set(pinKey, pins, after, func() alert.Event {
 			return alert.Event{Level: alert.LevelWarning, Key: "notify.vod_pins_too_big", Link: "/libraries",
 				Args: map[string]string{"server": srvName(id), "count": strconv.Itoa(len(l.rep.VOD.PinsTooBig))}}
+		})
+		// files of its library with something wrong (vodfault.go)
+		faulty := ""
+		if v := l.rep.VOD; v != nil && len(v.Faults) > 0 {
+			faulty = "faulty"
+		}
+		faultKey := "vodfault/" + lbID(id)
+		seen[faultKey] = true
+		set(faultKey, faulty, after, func() alert.Event {
+			return alert.Event{Level: alert.LevelWarning, Key: "notify.vod_files_faulty", Link: "/vod",
+				Args: map[string]string{"server": srvName(id), "count": strconv.Itoa(len(l.rep.VOD.Faults))}}
 		})
 		rec := l.rep.Record
 		disk := ""

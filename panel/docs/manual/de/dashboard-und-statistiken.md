@@ -90,7 +90,20 @@ Aus den Problemen im Banner eröffnet das Panel auch die **Vorfälle** (Kapitel
 [Vorfälle & Restream](./vorfaelle-und-restream.md)); hohe Netzwerkauslastung
 ist nur eine Warnung im Dashboard, ohne Vorfall.
 
-### 2.2 Die Kacheln
+### 2.2 Die letzten 24 Stunden, und was auf dich wartet
+
+- **Letzte 24 Stunden**: die meisten Zuschauer gleichzeitig mit dem Durchschnitt
+  und die höchste Bandbreite mit den gesendeten Daten, jeweils mit dem Verlauf
+  über den Tag. Die Prozentzahl vergleicht mit den 24 Stunden davor; sie
+  erscheint, sobald zwei volle Tage gezählt sind. **Statistiken** öffnet die Seite
+  mit den Diagrammen.
+- **Wartet auf dich**: Provider-Konten, die abgelaufen sind, in den nächsten 7
+  Tagen ablaufen oder alle Verbindungen nutzen, Bestellungen, die auf ihre
+  Zahlung warten, offene Tickets und Problemmeldungen, Lines zur Verlängerung und
+  Anfragen nach Filmen und Serien. Jeder Eintrag öffnet seine Seite. Du siehst
+  nur, was dein Konto öffnen darf; wartet nichts, fehlt die Karte.
+
+### 2.3 Die Kacheln
 
 Die meisten Zahlen laden alle 5 bis 15 Sekunden neu. Die ersten fünf kommen aus
 den Meldungen der Stream-Server:
@@ -117,7 +130,7 @@ aktualisiert werden sollte), **Zuschauer**, **Eingang**, **Ausgang**,
 die noch auf ihre Registrierung warten, stehen als eine Zeile darunter („1
 Server wartet auf Registrierung“).
 
-### 2.3 Die Karten darunter
+### 2.4 Die Karten darunter
 
 - **Meistgesehene Streams**: die Top 10 der **Letzte 7 Tage**, mit den Tabs
   **Live**, **Eigene Kanäle** und VOD (die beiden letzten nur, wenn es solche

@@ -513,6 +513,9 @@ type VODImport struct {
 	Retry  bool `json:"retry,omitempty"`
 	Forget bool `json:"forget,omitempty"`
 	Delete bool `json:"delete,omitempty"`
+	// Check checks library file Ref again at once (VODStatus.Checks says
+	// the node can).
+	Check bool `json:"check,omitempty"`
 }
 
 // VODStatus is a server's VOD part in its report: what it can do, its
@@ -535,6 +538,32 @@ type VODStatus struct {
 	// Moves: the library takes imports from another LB (VODImport.Origin),
 	// so Main may make it a file's new home.
 	Moves bool `json:"moves,omitempty"`
+	// Checks: the node checks its library's files (vod/check.go), so Faults
+	// is every file with something wrong, at most 500 (FaultsMore: there
+	// are others). LibraryGone: none of its files is there any more (a disk
+	// that is not mounted): the files are then not reported as missing.
+	Checks      bool       `json:"checks,omitempty"`
+	Faults      []VODFault `json:"faults,omitempty"`
+	FaultsMore  bool       `json:"faults_more,omitempty"`
+	LibraryGone bool       `json:"library_gone,omitempty"`
+}
+
+// Reasons of a VODFault; Main words them.
+const (
+	VODFaultMissing    = "missing"    // the file is not there any more
+	VODFaultUnreadable = "unreadable" // it cannot be read (Detail: the system's words)
+	VODFaultChanged    = "changed"    // not what was imported: another size or content
+	VODFaultShort      = "short"      // much shorter than its source said (Detail: "<seconds>/<seconds>")
+	VODFaultNoVideo    = "no_video"   // no picture in it
+	VODFaultDamaged    = "damaged"    // broken data inside (Detail: FFmpeg's words)
+)
+
+// VODFault is a file of a library with something wrong.
+type VODFault struct {
+	ID     string    `json:"id"`
+	Reason string    `json:"reason"`
+	Detail string    `json:"detail,omitempty"`
+	Since  time.Time `json:"since"`
 }
 
 // Import errors Main words itself: a VODImportState's Error starts with
@@ -792,6 +821,10 @@ type ChannelState struct {
 	// Protocol 16 (#131): what the output's bitstream shows (nil: no
 	// problem, or an agent before 16).
 	Quality *ChannelQuality `json:"quality,omitempty"`
+
+	// Protocol 27: how long the first picture took when the channel was
+	// started (0: none yet, a Direct Source, or an older agent).
+	FirstPictureMS int64 `json:"first_picture_ms,omitempty"`
 }
 
 // ChannelQuality is a running channel's quality problems (protocol 16),

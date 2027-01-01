@@ -28,6 +28,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/notify"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 )
 
 const (
@@ -44,7 +45,14 @@ type Service struct {
 
 	engine atomic.Pointer[RunningEngine] // the stream engine (#82); nil: nothing runs
 	qual   qualityTracker
+	hooks  atomic.Pointer[webhooks.Service] // nil: none
+
+	openLast map[int64]string // channels with an outage at the last look (Run)
 }
+
+// SetWebhooks sends channel.down and channel.up with the alarm and the
+// all-clear of an outage.
+func (s *Service) SetWebhooks(h *webhooks.Service) { s.hooks.Store(h) }
 
 // RunningEngine is the stream engine as the health sees it (package
 // streamlink): the running channels come from the stream servers' reports,
@@ -103,10 +111,37 @@ func (s *Service) endIdle(ctx context.Context) {
 		s.allClear(ctx, ids, "notify.stream_off", true)
 	}
 	if gone, err := s.st.DeletedOutages(ctx); err == nil {
-		for id, name := range gone {
-			s.notifyClear(id, name, "notify.stream_off", false)
+		for id, name := range gone { // only the incident: the webhook goes out once, below
+			s.notifyOnlyClear(id, name, "notify.stream_off", false)
 		}
 	}
+	s.hookDeleted(ctx)
+}
+
+// hookDeleted sends channel.up for the channels deleted during their outage:
+// those that had one at the last look and are no channels any more. (Their
+// health record went with them, and an incident exists only without reports.)
+func (s *Service) hookDeleted(ctx context.Context) {
+	open, err := s.st.OpenOutages(ctx)
+	if err != nil {
+		return
+	}
+	var ids []int64
+	for id := range s.openLast {
+		if _, still := open[id]; !still {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) > 0 {
+		gone, err := s.st.StreamsGone(ctx, ids)
+		if err != nil {
+			return // the next look compares with the same channels again
+		}
+		for _, id := range gone {
+			s.hooks.Load().ChannelUp(ctx, id, s.openLast[id], webhooks.ReasonOff)
+		}
+	}
+	s.openLast = open
 }
 
 // markRunningIDs records the running channels (→ their playing source) as
@@ -143,11 +178,22 @@ func (s *Service) allClear(ctx context.Context, ids []int64, key string, quiet b
 		if st, err := s.st.StreamByID(ctx, id); err == nil {
 			name = st.Name
 		}
-		s.notifyClear(id, name, key, quiet)
+		s.notifyClear(ctx, id, name, key, quiet)
 	}
 }
 
-func (s *Service) notifyClear(id int64, name, key string, quiet bool) {
+func (s *Service) notifyClear(ctx context.Context, id int64, name, key string, quiet bool) {
+	reason := webhooks.ReasonPlaying
+	if quiet {
+		reason = webhooks.ReasonQuiet
+	} else if key == "notify.stream_off" {
+		reason = webhooks.ReasonOff
+	}
+	s.hooks.Load().ChannelUp(ctx, id, name, reason)
+	s.notifyOnlyClear(id, name, key, quiet)
+}
+
+func (s *Service) notifyOnlyClear(id int64, name, key string, quiet bool) {
 	s.notify.Notify(notify.Event{Type: notify.TypeStream, Level: notify.LevelResolved, Key: key, Args: map[string]string{"stream": name},
 		Link: "/channels/" + strconv.FormatInt(id, 10), Incident: outageKey(id), Repeat: quiet})
 }
@@ -214,6 +260,9 @@ func (s *Service) notifyDown(ctx context.Context, id int64, repeat bool) {
 	st, err := s.st.StreamByID(ctx, id)
 	if err != nil {
 		return
+	}
+	if !repeat {
+		s.hooks.Load().ChannelDown(ctx, id, st.Name)
 	}
 	s.notify.Notify(notify.Event{Type: notify.TypeStream, Level: notify.LevelCritical, Key: "notify.streams_dead",
 		Args: map[string]string{"n": "1", "streams": st.Name}, Link: "/channels/" + strconv.FormatInt(id, 10),

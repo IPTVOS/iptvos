@@ -18,6 +18,11 @@ test('an untouched expiry, bouquet list, trial flag or connection count is never
   assert.deepEqual(linePatch(line, { ...lineFields(line), notes: 'new note' }), { notes: 'new note' });
 });
 
+test('the parental PIN of the box: sent when changed, empty is the default', () => {
+  assert.deepEqual(linePatch(line, { ...lineFields(line), parent_pin: '2468' }), { parent_pin: '2468' });
+  assert.deepEqual(linePatch({ ...line, parent_pin: '2468' }, { ...lineFields(line), parent_pin: '' }), { parent_pin: '' });
+});
+
 test('a changed date is the end of that day; no date means never', () => {
   assert.deepEqual(linePatch(line, { ...lineFields(line), exp: '2027-02-01' }), { exp_date: endOfDay('2027-02-01') });
   assert.equal(dateField(endOfDay('2027-02-01')), '2027-02-01');

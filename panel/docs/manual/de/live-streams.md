@@ -125,6 +125,11 @@ Die Taste `/` springt ins Suchfeld.
 Alle Filter stehen in der Adresse der Seite. Ein Lesezeichen auf
 „Ausgefallen“ oder „Kein EPG“ öffnet die Liste später genauso gefiltert.
 
+**Ansichten** merkt sich Filter, Suche und Sortierung unter einem Namen: Wähle
+**Diese Ansicht speichern** und öffne sie später im selben Menü. Mit **Ansichten
+verwalten** benennst du sie um oder löschst sie. Jedes Konto hat seine eigenen
+Ansichten, bis zu 12 je Liste, in dem Browser, in dem sie gespeichert wurden.
+
 ### Ansicht anpassen
 
 - **Spalten**: Spalten ein- und ausblenden, **Standardspalten** stellt den
@@ -286,6 +291,10 @@ Eine MPEG-TS-Quelle, die 1,5 Sekunden lang nichts liefert, während jemand
 schaut, gilt als hängend. Läuft der Kanal über ein Backup, prüft der Server alle 5 Minuten die
 Hauptquelle und wechselt zurück, sobald sie ein Bild liefert, ohne dass das
 laufende Bild abreißt. Die Zuschauer bleiben bei jedem Wechsel verbunden.
+
+Ein Kanal, den niemand schaut, stoppt. Hat seine Hauptquelle kurz zuvor nichts
+geliefert, beginnt sein nächster Start sofort mit dem Backup, bis 5 Minuten nach
+dem Ausfall. **Starten** und **Neu starten** versuchen immer zuerst die Hauptquelle.
 
 Für diese Prüfung braucht der Server eine eigene Verbindung beim Provider der
 Hauptquelle, neben der des laufenden Backups. Ist dort keine frei, läuft das

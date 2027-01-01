@@ -103,7 +103,7 @@ export const useTicketList = (f: ListFilter) => {
 };
 export const useTicketView = (id: number) =>
   useQuery({ queryKey: ['ticket', id], queryFn: () => api<TicketView>('GET', `/api/admin/tickets/${id}`), refetchInterval: 20_000 });
-export const useTicketMeta = () => useQuery({ queryKey: ['ticket-meta'], queryFn: () => api<TicketMeta>('GET', '/api/admin/tickets/meta'), staleTime: 60_000 });
+export const useTicketMeta = (enabled = true) => useQuery({ enabled, queryKey: ['ticket-meta'], queryFn: () => api<TicketMeta>('GET', '/api/admin/tickets/meta'), staleTime: 60_000 });
 export const useTicketCounts = (enabled = true) =>
   useQuery({ queryKey: ['ticket-counts'], queryFn: () => api<Badge>('GET', '/api/admin/tickets/counts'), refetchInterval: 60_000, enabled });
 export const useTicketStats = (days: number) =>

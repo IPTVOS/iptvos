@@ -189,6 +189,8 @@ failed, a certificate, a full disk, relays, its play port; "away" is its state, 
 
 - **One `DataTable`.** Sticky header (`stickyHeader`), the actions column last (`actionsColumn`, sticky on the right,
   no visible header).
+- **Views and columns.** At the end of a list's toolbar: **Views** (`components/SavedViews`) where the filters are in
+  the address, then **Columns** (`ColumnsMenu` with `useHiddenColumns`) where there are more columns than everybody needs.
 - **Fixed widths.** The table uses a fixed layout (`fixed`) and every column has a `width`; text that can grow (name,
   host) truncates and shows in full on hover. So neither a live value nor a search or filter moves a column.
 - **Figures.** A single number (ping, channels, uptime) is right-aligned in tabular figures; a metric with a mark

@@ -67,3 +67,10 @@ func (s *Store) SilentTitles(ctx context.Context, kind string) (missing, off int
 				WHERE o.item_id = f.item_id AND (o.provider_id IS NULL OR o.provider_id IN (SELECT id FROM providers WHERE enabled))))`, kind).Scan(&missing, &off)
 	return
 }
+
+// FaultyTitles counts the titles with a file of their own that is faulty (streamlink/vodfault.go).
+func (s *Store) FaultyTitles(ctx context.Context, kind string) (n int, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT count(DISTINCT i.id) FROM engine_vod_files f JOIN vod_items i ON i.id = f.item_id
+		JOIN vod_libraries l ON l.id = i.library_id WHERE f.state = 'ready' AND f.fault <> '' AND l.kind = $1 AND NOT l.adult`, kind).Scan(&n)
+	return
+}

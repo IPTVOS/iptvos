@@ -16,6 +16,7 @@ export { MetricCell } from './MetricCell';
 export { Skeleton, PageSkeleton } from './Skeleton';
 export { CreditInput, Field, FieldError, Input, MoneyInput, DateInput, NumberInput, Select, Switch, Segmented, Textarea, toDateInput } from './Form';
 export { DataTable, actionsColumn, useNarrow, type Column, type Selection, type SortState } from './DataTable';
+export { ColumnsMenu, useHiddenColumns } from './ColumnsMenu';
 export { ListKeysContext, plainKey, typing } from './ListKeys';
 export { BulkBar } from './BulkBar';
 export { Modal } from './Modal';

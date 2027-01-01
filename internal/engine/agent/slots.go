@@ -50,10 +50,16 @@ const slotLinger = 30 * time.Second
 const slotRefusedFor = 15 * time.Second
 
 // errSlotFull is a refused slot: every account of the provider is full.
-var errSlotFull = errors.New(errProviderFull)
+var errSlotFull error = busyError(errProviderFull)
 
 // errSlotUnavailable: Main did not answer the slot request.
-var errSlotUnavailable = errors.New("no provider connection: the panel did not answer")
+var errSlotUnavailable error = busyError("no provider connection: the panel did not answer")
+
+// busyError is a refused slot: the source itself was not read.
+type busyError string
+
+func (e busyError) Error() string      { return string(e) }
+func (busyError) Is(target error) bool { return target == channel.ErrBusy }
 
 type heldSlot struct {
 	playlist   bool // a title: a link of its playlist was read (titlePlaylist)

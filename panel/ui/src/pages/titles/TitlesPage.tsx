@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
+import { FileWarning,
   ArrowLeftRight, Check, ChevronLeft, ChevronRight, CircleAlert, Clapperboard, Eye, FolderTree, HardDrive, Inbox, LayoutGrid, Library, List, RefreshCw,
   Rows3, Server, Star, Trash2, Tv, Unlink, Unplug } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -86,6 +86,7 @@ export function Tile({ it, selected, onToggle, selecting }: { it: Title; selecte
           <div className="absolute top-1.5 right-1.5 flex flex-col items-end gap-1">
             <Watching n={it.viewers} overlay />
             {it.provider_off && <span className="rounded-full bg-danger p-1 text-white" title={t('admin.tt_provider_off_badge')}><Unplug className="size-3" /></span>}
+            {it.faulty > 0 && <span className="rounded-full bg-danger p-1 text-white" title={t('admin.t_state_faulty')}><FileWarning className="size-3" /></span>}
             {it.missing > 0 && <span className="rounded-full bg-warning p-1 text-white" title={t('admin.t_state_missing')}><Unlink className="size-3" /></span>}
             {it.no_match && <span className="rounded-full bg-danger p-1 text-white" title={t('admin.unmatched_titles_tab')}><CircleAlert className="size-3" /></span>}
             {it.requests > 0 && <span className="rounded-full bg-warning px-1.5 py-0.5 text-[10px] font-semibold text-white" title={t('admin.t_requests', { n: it.requests })}><Inbox className="inline size-3" /> {it.requests}</span>}
@@ -165,9 +166,10 @@ function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<s
                 <td className="py-2 pr-3">
                   <span className="flex flex-wrap items-center gap-1">
                     {it.provider_off && <Badge tone="danger">{t('admin.tt_provider_off_badge')}</Badge>}
+                    {it.faulty > 0 && <Badge tone="danger">{t('admin.t_state_faulty')}{series && ` · ${it.faulty}`}</Badge>}
                     {it.missing > 0 && <Badge tone="warning">{t('admin.t_state_missing')}{series && ` · ${it.missing}`}</Badge>}
                     {it.files === 0 && <Badge>{t('admin.t_state_empty')}</Badge>}
-                    {!it.provider_off && !it.missing && !it.no_match && it.files > 0 && <Badge tone="success" dot>{t('admin.in_library')}</Badge>}
+                    {!it.provider_off && !it.missing && !it.faulty && !it.no_match && it.files > 0 && <Badge tone="success" dot>{t('admin.in_library')}</Badge>}
                     {it.no_match && <Badge tone="danger">{t('admin.t_state_nomatch')}</Badge>}
                   </span>
                 </td>
@@ -230,7 +232,7 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
   const libraryId = Number(params.get('library')) || 0;
   const nodeId = Number(params.get('server')) || 0;
   const debounced = params.get('q') ?? '';
-  const states: TitleState[] = kind === 'series' ? ['all', 'empty', 'missing', 'nomatch'] : ['all', 'missing', 'nomatch'];
+  const states: TitleState[] = kind === 'series' ? ['all', 'empty', 'faulty', 'missing', 'nomatch'] : ['all', 'faulty', 'missing', 'nomatch'];
   const state = states.find((s) => s === params.get('state')) ?? 'all'; // an old link (?state=library) shows them all
   const res = params.get('res') ?? '';
   const source = (SOURCES as readonly string[]).includes(params.get('source') ?? '') ? params.get('source')! : ''; // an old link (?source=stream, =m3u) shows every source

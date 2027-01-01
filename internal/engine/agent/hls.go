@@ -192,10 +192,16 @@ func (h *hlsServer) output(id string) (*hlsOutput, error) {
 	opt.Dir = filepath.Join(h.dir, hlsDirName(id))
 	opt.Log = h.a.log.With("channel", id)
 	opt.FirstSeq = h.base
+	early := true // the output's first segments; one that goes on repeats nothing
 	if r, ok := h.resume[id]; ok {
+		early = false
 		opt.FirstSeq, opt.FirstDisc = r[0], r[1]
 	}
 	o := &hlsOutput{ch: ch, out: hls.Start(h.a.ctx, opt, func(ctx context.Context) (*buffer.Reader, error) {
+		if early {
+			early = false
+			return ch.TapEarly(ctx, h.a.StartWait)
+		}
 		return ch.Tap(ctx, h.a.StartWait)
 	})}
 	h.outs[id] = o

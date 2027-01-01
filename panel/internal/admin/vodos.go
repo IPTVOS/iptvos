@@ -68,7 +68,7 @@ func (h *Handler) vodOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	keep, broken, worst, level := 0, []string{}, 0, "ok"
 	for _, s := range servers {
-		if s.State == "error" || (s.Library && s.State == "no_ffmpeg") {
+		if s.State == "error" || s.State == "library_gone" || (s.Library && s.State == "no_ffmpeg") {
 			broken = append(broken, s.Name)
 		}
 		if !s.Library {
@@ -124,6 +124,9 @@ func (h *Handler) vodOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, kind := range []string{"movie", "series"} {
 		link := map[string]string{"movie": "/movies", "series": "/series"}[kind]
+		if n, err := h.st.FaultyTitles(ctx, kind); err == nil && n > 0 {
+			sugg = append(sugg, VODSuggestion{Key: "faulty_" + kind, Level: "warning", Count: n, Link: link + "?state=faulty"})
+		}
 		missing, off, err := h.st.SilentTitles(ctx, kind)
 		if err != nil {
 			continue

@@ -179,7 +179,7 @@ export function DataTable<T>({ rows, columns: allColumns, rowKey, loading, empty
   const sorted = useMemo(() => {
     const last = (list: T[]) => (pinLast && !server ? [...list.filter((r) => !pinLast(r)), ...list.filter(pinLast)] : list);
     if (!rows || !sort || server) return last(rows ?? []);
-    const col = columns.find((c) => c.key === sort.key);
+    const col = allColumns.find((c) => c.key === sort.key); // also by a hidden one
     if (!col?.sortValue) return last(rows);
     const get = col.sortValue;
     return last([...rows].sort((a, b) => {
@@ -187,7 +187,7 @@ export function DataTable<T>({ rows, columns: allColumns, rowKey, loading, empty
       const r = typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb), undefined, { numeric: true });
       return sort.dir === 'asc' ? r : -r;
     }));
-  }, [rows, sort, columns, server, pinLast]);
+  }, [rows, sort, allColumns, server, pinLast]);
 
   const pages = pageSize > 0 ? Math.max(1, Math.ceil(sorted.length / pageSize)) : 1;
   const current = Math.min(page, pages - 1);

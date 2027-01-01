@@ -73,6 +73,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   {s: 'mail', l: 'admin.mail_from', k: 'from'},
   {s: 'mail', l: 'admin.mail_test_title'},
   {s: 'mail', l: 'admin.mail_test_to'},
+  {s: 'mail', l: 'admin.mailfail_title'},
   {s: 'mail', l: 'admin.tk_mailbox'},
   {s: 'mail', l: 'admin.tk_mailbox_on'},
   {s: 'mail', l: 'admin.tk_mailbox_address'},

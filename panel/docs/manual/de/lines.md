@@ -41,6 +41,15 @@ Filtern kannst du nach:
 - Besitzer: **Alle Besitzer**, **Inhaber (Panel)** oder ein bestimmter Reseller,
 - **Suchen…**: Benutzername, Notizen, E-Mail des Kunden, MAC-Adresse.
 
+**Ansichten** merkt sich Filter und Suche unter einem Namen: Wähle
+**Diese Ansicht speichern** und öffne sie später im selben Menü. Mit **Ansichten
+verwalten** benennst du sie um oder löschst sie. Jedes Konto hat seine eigenen
+Ansichten, bis zu 12 je Liste, in dem Browser, in dem sie gespeichert wurden.
+
+**Spalten** blendet Spalten ein und aus; dein Browser merkt sich die Auswahl, und
+**Standardspalten** stellt den Anfang wieder her. Ein schmales Fenster zeigt weniger
+Spalten; auf dem Handy ist jede Line eine Karte.
+
 Der **Status** einer Line ist einer von:
 
 | Status | Bedeutung |
@@ -150,6 +159,26 @@ Gut zu wissen:
 - Bei sehr alten Lines kann „Passwort nicht verfügbar“ erscheinen. Lege dann im
   Formular ein neues Passwort fest, danach erscheinen die Links.
 
+### Der Web-Player
+
+Kunden können auch im Browser schauen, mit Benutzername und Passwort ihrer Line.
+Neben Live-Kanälen, TV-Guide, Filmen und Serien bietet er:
+
+- **Weiterschauen**: die angefangenen Titel, ganz oben unter **Filme** und
+  **Serien**. Die Positionen folgen der Line auf andere Geräte mit dem Web-Player.
+- **Wiedergabegeschwindigkeit** für Filme, Folgen und Catch-up, von 0,5× bis 2×.
+- **Nächste Folge**: Am Ende einer Folge startet nach 10 Sekunden die nächste,
+  auch über Staffeln hinweg. **Jetzt abspielen** überspringt das Warten,
+  **Abbrechen** beendet es.
+- **Ähnliche Titel** und, wenn es einen gibt, **Trailer** (öffnet YouTube in einem
+  neuen Tab) auf der Seite eines Titels. Filme und Serien für Erwachsene werden
+  nie neben anderen vorgeschlagen, und keine, solange sie gesperrt sind.
+- **Von Anfang an** für die laufende Sendung, bei Kanälen mit Catch-up.
+- **Kanalnummern**: Nummer tippen, der Kanal spielt nach einem Moment oder mit
+  Enter. **L** geht zurück zum letzten Kanal.
+- Tasten auf Tastatur, Headset und Sperrbildschirm: Wiedergabe, Pause, nächste
+  Folge oder nächster Kanal. **?** oder **Tastenkürzel** im Menü zeigt alle Tasten.
+
 ---
 
 ## 5. Sonderfälle: Testlines und MAG-Lines
@@ -192,6 +221,12 @@ Line eine neue, alle Boxen an der alten Adresse werden abgemeldet.
 Unter **Geräte** siehst du, ob die Box schon **gebunden** ist oder noch
 **wartet auf erste Anmeldung**. **Lösen** gibt die Bindung frei, z. B. wenn der
 Kunde eine neue Box hat.
+
+Manche Boxen und Portal-Apps fragen selbst nach einer Jugendschutz-PIN. Sie ist
+**0000**, bis du unter **Jugendschutz-PIN der Box** (Abschnitt **Inhalte für Erwachsene**
+im Formular) 4 Ziffern einträgst. An einer Box, die das anbietet, kann auch der
+Kunde die PIN ändern. Eine im Panel geänderte PIN bekommt die Box beim nächsten
+Start. Diese PIN ist unabhängig von der **PIN** für **Mit PIN sperren**.
 
 Emulatoren (Stb Emulator for Windows, StbEmu) und Apps mit Stalker-Portal
 (TiviMate, Formuler / MYTVOnline und andere) nutzen dieselbe Portal-URL und MAC.
@@ -347,7 +382,7 @@ Tiefe. Außerdem:
   wenn ein Reseller seine Auswahl ändert. Ein Paket ohne Bouquets lässt keine
   Wahl.
 - Ändern können Reseller: Benutzername, Passwort, Notizen, Sprache, Status
-  (**Aktiv** / **Deaktiviert**), Erwachseneninhalte mit PIN, die Grenzen unter
+  (**Aktiv** / **Deaktiviert**), Erwachseneninhalte mit PIN, die Jugendschutz-PIN einer Box, die Grenzen unter
   **Zugriff einschränken** und die **ISP-Sperre**.
 - Das Formular zeigt die Kosten und das Guthaben danach. Reicht das Guthaben
   nicht, lässt sich die Line nicht speichern.

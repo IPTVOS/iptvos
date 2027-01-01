@@ -108,6 +108,12 @@ func (r *Runner) FFmpegRun(ctx context.Context, args ...string) error {
 }
 
 func (r *Runner) run(ctx context.Context, bin string, args []string) ([]byte, error) {
+	var errb tailBuffer
+	return r.runTo(ctx, bin, args, &errb)
+}
+
+// runTo is run with the end of the error output left in errb.
+func (r *Runner) runTo(ctx context.Context, bin string, args []string, errb *tailBuffer) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -118,8 +124,7 @@ func (r *Runner) run(ctx context.Context, bin string, args []string) ([]byte, er
 	}
 	var out limitedBuffer
 	out.max = maxStdout
-	var errb tailBuffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
+	cmd.Stdout, cmd.Stderr = &out, errb
 	if err := cmd.Start(); err != nil {
 		return nil, &RunError{Program: bin, Err: err}
 	}

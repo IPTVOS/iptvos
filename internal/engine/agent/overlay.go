@@ -467,7 +467,7 @@ func (a *Agent) attachViewer(ctx context.Context, ch *channel.Channel, id string
 		rel = nil
 		a.log.Warn("visible fingerprint not ready: the channel without it", "channel", id, "line", line, "err", err)
 	}
-	rd, release, err := ch.Attach(ctx, a.StartWait)
+	rd, release, err := ch.AttachPlayer(ctx, a.StartWait)
 	if err != nil || rel == nil {
 		if rel != nil {
 			rel()
