@@ -80,7 +80,7 @@ func TestBoxMessageEvent(t *testing.T) {
 
 	m := p.send(box, "First line\nsecond", time.Hour)
 	p.send(box, "Another one", time.Hour)
-	p.empty(call, "type=watchdog&action=confirm_event&event_active_id=0") // only a poll takes a message
+	p.empty(call, "type=watchdog&action=other&event_active_id=0") // only a poll takes a message
 	var ev, in boxEvent
 	call(pollEvents, &ev)
 	if ev.Msgs != 1 || ev.ID != m.ID || ev.Event != "send_msg" || ev.NeedConfirm != 1 || ev.Reboot == nil || *ev.Reboot != 0 || ev.Msg != "First line\nsecond" {
@@ -93,7 +93,7 @@ func TestBoxMessageEvent(t *testing.T) {
 		t.Errorf("in data %+v, beside it %+v", in, ev)
 	}
 	p.empty(call, "type=watchdog&action=get_events&event_active_id=1") // the first is still on the screen
-	p.empty(call, "type=watchdog&action=confirm_event&event_active_id=1")
+	p.empty(call, "type=watchdog&action=other&event_active_id=1")
 	if call(pollEvents, &ev); ev.Msg != "Another one" {
 		t.Errorf("the second message: %+v", ev)
 	}
