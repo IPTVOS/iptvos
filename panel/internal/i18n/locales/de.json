@@ -4079,7 +4079,7 @@
   "admin.adv_custom_sid_hint": "Die Service-ID, über die Enigma2 und ähnliche Player den Programmführer zuordnen, z. B. 1:0:19:2B66:3F3:1:C00000:0:0:0. Leer: die Kanal-ID.",
   "admin.adv_transcode": "Transcoding-Profil",
   "admin.adv_transcode_to": "H.264, höchstens {p}",
-  "admin.adv_transcode_hint": "Der Server, der die Quelle liest, wandelt das Bild in H.264 und den Ton in AAC-Stereo um – für Player, die das Original nicht abspielen, oder für langsame Verbindungen. Das braucht viel Prozessorleistung: Fang mit einem Kanal an und beobachte die Last des Servers. Der Kanal startet etwas später. Dafür müssen deine Stream-Server aktualisiert sein.",
+  "admin.adv_transcode_hint": "Wandelt Bild und Ton (AAC-Stereo) um, für Player, die das Original nicht abspielen, oder für langsame Verbindungen. Braucht viel Prozessorleistung: Fang mit einem Kanal an. Aktualisiere dafür deine Stream-Server.",
   "admin.adv_transcode_direct": "Nicht mit Direkter Quelle oder Direktem Stream.",
   "admin.adv_catchup_off": "Die Aufnahme ist für diesen Kanal aus (Erweitert).",
   "admin.adv_restart_confirm_title": "{name} neu starten?",

@@ -4079,7 +4079,7 @@
   "admin.adv_custom_sid_hint": "L'identifiant de service par lequel Enigma2 et les lecteurs semblables relient le guide, p. ex. 1:0:19:2B66:3F3:1:C00000:0:0:0. Vide : l'identifiant de la chaîne.",
   "admin.adv_transcode": "Profil de transcodage",
   "admin.adv_transcode_to": "H.264, {p} au maximum",
-  "admin.adv_transcode_hint": "Le serveur qui lit la source convertit l'image en H.264 et le son en AAC stéréo, pour les lecteurs qui ne lisent pas l'original ou pour les connexions lentes. Cela demande beaucoup de processeur : commencez par une chaîne et surveillez la charge du serveur. La chaîne démarre un peu plus tard. Mettez à jour vos serveurs de diffusion pour cela.",
+  "admin.adv_transcode_hint": "Convertit l'image et le son (AAC stéréo) pour les lecteurs qui ne lisent pas l'original ou pour les connexions lentes. Demande beaucoup de processeur : commencez par une chaîne. Mettez à jour vos serveurs de diffusion pour cela.",
   "admin.adv_transcode_direct": "Impossible avec Source directe ou Flux direct.",
   "admin.adv_catchup_off": "L'enregistrement est désactivé pour cette chaîne (Avancé).",
   "admin.adv_restart_confirm_title": "Redémarrer {name} ?",
