@@ -4,7 +4,7 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-route
 import { rememberList } from '../lib/backToList';
 import {
   Antenna, Check, CirclePlay, Copy, Download, Eye, Film, Gauge, Images, Link2, Pencil, Plus, Radar, RefreshCcw, Repeat, Rows3, Rows4,
-  Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX,
+  Snowflake, Trash2, Tv, Fingerprint, RotateCw, Square, VolumeX, Cpu,
 } from 'lucide-react';
 import { readPref, writePref } from '../lib/browserPref';
 import { useI18n } from '../lib/i18n';
@@ -639,12 +639,13 @@ function Chip({ label, value, sub, tone, active, title, onClick }: {
 /** Quality problems as icons (nothing when the picture is fine); the tooltip explains. */
 function QualityIcons({ f }: { f: QualityFlags }) {
   const { t } = useI18n();
-  if (!f.frozen && !f.noAudio && !f.loops && !f.lowBitrate) return null;
+  if (!f.frozen && !f.noAudio && !f.loops && !f.lowBitrate && !f.slow) return null;
   return (
     <span className="inline-flex items-center gap-1">
       {f.frozen && <span className="text-danger" title={`${t('admin.st_frozen')} – ${t('admin.st_frozen_hint')}`}><Snowflake className="size-4" /></span>}
       {f.noAudio && <span className="text-warning" title={`${t('admin.st_no_audio')} – ${t('admin.st_no_audio_hint')}`}><VolumeX className="size-4" /></span>}
       {f.loops > 0 && <span className="text-warning" title={`${t('admin.st_looping', { n: f.loops })} – ${t('admin.st_looping_hint')}`}><Repeat className="size-4" /></span>}
+      {f.slow && <span className="text-danger" title={`${t('admin.st_transcode_slow')} – ${t('admin.st_transcode_slow_hint')}`}><Cpu className="size-4" /></span>}
       {f.lowBitrate && <span className="text-muted" title={`${t('admin.st_low_bitrate')} – ${t('admin.st_low_bitrate_hint')}`}><Gauge className="size-4" /></span>}
     </span>
   );

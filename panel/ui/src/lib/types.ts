@@ -112,6 +112,7 @@ export interface ChannelState {
   no_audio?: boolean;
   loops?: number; // timestamp resets in the last 10 min
   low_bitrate?: boolean;
+  transcode_slow?: boolean; // its server converts it more slowly than it plays
 }
 
 /** A running channel's quality problem (stream_quality; only channels with a problem have one). */
@@ -1264,12 +1265,13 @@ export interface ChannelOptions {
   auto_restart_time: string; // HH:MM, the stream server's local time
   llod: '' | 'v2' | 'v3';
   restart_on_edit: boolean;
+  transcode: '' | '1080p' | '720p' | '480p'; // H.264 and AAC, at most this high
 }
 
 /** The plan's defaults (store.DefaultChannelOptions). */
 export const DEFAULT_CHANNEL_OPTIONS: ChannelOptions = {
   gen_pts: true, native_frames: false, all_streams: false, allow_recording: true, direct_source: false, direct_stream: false,
-  fps_restart: true, fps_threshold: 85, custom_sid: '', probesize: 512000, auto_restart: false, auto_restart_time: '06:00', llod: '', restart_on_edit: false,
+  fps_restart: true, fps_threshold: 85, custom_sid: '', probesize: 512000, auto_restart: false, auto_restart_time: '06:00', llod: '', restart_on_edit: false, transcode: '',
 };
 
 /** A line's playback address (#192). */

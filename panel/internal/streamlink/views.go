@@ -200,6 +200,8 @@ type ChannelLive struct {
 	// Quality: what the servers' meters see in its output (protocol 16,
 	// #131), merged: a problem one server sees counts.
 	Quality uplink.ChannelQuality
+	// TranscodeSlow: a server converts it more slowly than it plays.
+	TranscodeSlow bool
 }
 
 // ServersUp tells whether a stream server is connected and reports.
@@ -268,6 +270,7 @@ func (e *Engine) LiveChannels() map[int64]ChannelLive {
 				c.Quality.Silent = c.Quality.Silent || q.Silent
 				c.Quality.Loops = max(c.Quality.Loops, q.Loops)
 			}
+			c.TranscodeSlow = c.TranscodeSlow || cs.TranscodeSlow
 			if cs.LastFailure != "" && (c.LastFailure == "" || seed) {
 				c.LastFailure = cs.LastFailure
 			}

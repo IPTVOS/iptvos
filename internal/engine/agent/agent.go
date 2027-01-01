@@ -156,8 +156,10 @@ type Agent struct {
 	rd     *source.Reader
 	pool   *worker.Pool  // nil when workers are disabled
 	ff     *ffsrc.Runner // the sources FFmpeg reads (sources.go)
-	adm    *admission.Controller
-	timing channel.Timing
+	// transcodeSlow: the sessions of a channel this server converts too slowly
+	transcodeSlow counts
+	adm           *admission.Controller
+	timing        channel.Timing
 	// failures: the sources that brought nothing, across the channels' runs
 	failures channel.Failures
 	// mainUp overrides whether Main is connected (tests of the relay's
@@ -458,9 +460,9 @@ func (a *Agent) channel(id string) (*channel.Channel, error) {
 	}
 	var c *channel.Channel
 	if tl, ok := a.ho.timeline(id); ok { // the same channel's output before an agent upgrade
-		c = a.failures.StartAt(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.sourceRunner(cfg.ID)), a.log, tl)
+		c = a.failures.StartAt(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.converted(cfg)), a.log, tl)
 	} else {
-		c = a.failures.Start(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.sourceRunner(cfg.ID)), a.log)
+		c = a.failures.Start(a.ctx, cfg, a.timing, a.relayRunner(cfg.ID, a.converted(cfg)), a.log)
 	}
 	a.running[id] = c
 	a.tab().starts[id].Add(1)

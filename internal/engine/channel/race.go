@@ -54,11 +54,12 @@ func (r *race) running() bool { return r.idx != 0 }
 // end: no race (any more) in this session.
 func (r *race) end() { *r = race{} }
 
-// races tells whether a session that begins now may have a race.
+// races tells whether a session that begins now may have a race. Not with a
+// conversion: its pictures come later than a race waits for.
 func (c *Channel) races() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.cfg.Race && !c.cfg.DirectSource && !c.cfg.DirectStream && c.cur == 0 && len(c.src) > 1
+	return c.cfg.Race && c.cfg.Transcode == "" && !c.cfg.DirectSource && !c.cfg.DirectStream && c.cur == 0 && len(c.src) > 1
 }
 
 // backupReady: the main source is being read, and the first backup may be.

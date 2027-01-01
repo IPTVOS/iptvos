@@ -198,6 +198,17 @@ func classify(st ts.Stream) *stream {
 	return s
 }
 
+// AudioPIDs are the PIDs of the audio streams of m.
+func AudioPIDs(m ts.PMT) []uint16 {
+	var out []uint16
+	for _, s := range m.Streams {
+		if st := classify(s); st != nil && st.kind == 'a' {
+			out = append(out, s.PID)
+		}
+	}
+	return out
+}
+
 func videoCodec(t uint8) string {
 	switch t {
 	case 0x01:
