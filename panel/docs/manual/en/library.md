@@ -83,6 +83,7 @@ The **Suggestions** card says what could be better, for example:
 
 - titles are not matched with TMDB,
 - the provider no longer lists a movie or episodes of a series (section 5.4),
+- a movie or an episode has a faulty file (section 4.6),
 - titles do not play because their provider is switched off,
 - movies have more than one file on your servers,
 - a disk is nearly full.
@@ -215,6 +216,8 @@ example:
 - "{server} has no VOD library yet. It gets one with its next agent update."
 - "The VOD disk of {server} is almost full ({free} free). New files go to
   servers with more room."
+- "No file of the library on {server} is there any more. Check whether its disk
+  is mounted; the files themselves are not marked as faulty."
 - "FFmpeg is missing on {server}, so its imports wait. Updating its agent
   installs it."
 - "No library with the source “URLs” yet. Add one under Libraries: the titles go
@@ -258,6 +261,7 @@ sent, with the reason.
 | **Queued** | Waiting for the import, or being downloaded. |
 | **Importing** | The home server checks and prepares the file. |
 | **Ready** | Playable and a title of its library. |
+| **Faulty file** | The file is there as a title, but something is wrong with it (see "Faulty files"). |
 | **Failed** | The reason is below, e.g. "The file is larger than the limit for imports." or "The server has no room for this file." |
 | **Duplicate** | The same file exists already; it is not imported again. |
 | **Moving** | The file moves to another server (see "Moving to another server"). |
@@ -266,10 +270,52 @@ sent, with the reason.
 The **File actions** menu:
 
 - **Import again** (when **Failed**),
+- **Replace file** (see "Faulty files" below),
 - **Move to another server…** and **Stop moving** (see "Moving to another server" below),
 - **Delete…**: "The title leaves its library and the file is deleted on its home
   server (when the server is away, once it is back)." The panel never takes a
   deleted file in again.
+
+#### Faulty files
+
+A movie on your own servers has no second source. So each home server checks its
+files by itself and the panel tells you when one is faulty:
+
+- every hour: is the file there, and as long as it was,
+- once a week: is its content still the one that was imported (its beginning and
+  its end),
+- once after the import: short parts all over the file are decoded.
+
+A file that a viewer could not be given is checked at once. The check never
+deletes anything and never stops a title from playing.
+
+| Shown | What to do |
+|---|---|
+| "The file is no longer on the server's disk." | Replace or delete it. |
+| "The server cannot read the file. Its disk may be failing." | Look at the server's disk first, then replace the file. |
+| "The file is not the one that was imported: its content has changed." | Replace it. |
+| "The file ends too early: it plays {got} of {want}." | The download was probably incomplete. Download it again from its source and replace it. |
+| "There is no picture in the file." | Replace it. |
+| "Parts of the file are damaged: picture or sound can freeze or break up." | Replace it. |
+
+You see it on the title's page, on the poster and in the list of the files. The
+tab **Faulty file** under **Movies** and **Series** shows all of them, VOD OS
+counts them, and a server with faulty files raises an incident.
+
+On the title's page, the file has these actions:
+
+- **Replace file**: choose a URL, a file on the server or an upload, as for an
+  import. "The new file is imported first. Once it is ready it takes over the
+  title, and the old file is deleted. Posters, categories, favorites and where
+  viewers stopped stay." The name of the new file does not matter.
+- **Delete file**: a movie or an episode without another file leaves the library.
+- **Check again**: the home server checks the file at once, e.g. after you put the
+  right file back.
+
+The decoding looks at samples. Damage between two of them is not noticed. When no
+file of a library is there any more, its disk is probably not mounted: the panel
+says so on the card and does not mark the files. Servers check their files after
+their next agent update.
 
 #### Settings
 
@@ -353,7 +399,8 @@ Integrations**.
 ### 5.1 The list
 
 - Switch the view between **Posters** and **Table**.
-- The tabs filter by state: **All**, **No longer listed** (section 5.4) and
+- The tabs filter by state: **All**, **Faulty file**
+  (section 4.6), **No longer listed** (section 5.4) and
   **Not matched**. For series also **No files**.
 - There is also the search, filters for source (with the number of titles
   of each), library and quality, and the sort order. **Unknown quality** finds
@@ -397,6 +444,9 @@ from**. Each has a play button. For a link the menu has:
   has in the playlist and follows the playlist again. **User agent** and
   **Referer** become the playlist's, too.
 - **Remove link…**: when the title has another link or file.
+
+For a file on your servers it has **Replace file**, **Check again** and **Delete
+file** (section 4.6, "Faulty files").
 
 **Plays from** names the servers. **Servers…** changes them for all links of the
 title: tick the servers, or none for Main (section 4.2).
@@ -458,21 +508,6 @@ with it:
   themselves.
 
 A series with a new episode moves up under "Recently added" in the apps.
-
----|---|
-| **Play** | Plays the file in the browser. If the browser cannot play the format, the players still can. |
-| **Library details** | Files and technical details of the library entry |
-
-Below:
-
-- **Files**: the files, with play.
-- **In the apps**: which categories and bouquets the title is in.
-- **Folder**: where the title's files are.
-
-### 5.3 Many titles at once
-
-When you select titles in the list, a bar appears with **Refresh metadata**:
-it fetches the information from TMDB again.
 
 ---
 
@@ -543,7 +578,8 @@ servers (section 4.6) or a playlist; a request for the title changes to **Availa
 it is in the library.
 
 **A movie does not play.**
-Open its page. **Provider off** means the provider is switched off under
+Open its page. **Faulty file** means something is wrong with the file on your
+server (section 4.6). **Provider off** means the provider is switched off under
 **Streams › Providers**; **No longer listed** means the provider took it out of
 its playlist. Otherwise look at **Plays from**: if the provider allows only
 certain IP addresses, the address of the chosen server must be one of them, and

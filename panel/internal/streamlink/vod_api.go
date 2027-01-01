@@ -39,6 +39,7 @@ func (e *Engine) registerVOD(mux *http.ServeMux, protect func(http.HandlerFunc) 
 	mux.HandleFunc("POST /api/admin/engine/vod", protect(a.vodImport))
 	mux.HandleFunc("POST /api/admin/engine/vod/upload", protect(a.vodUpload))
 	mux.HandleFunc("POST /api/admin/engine/vod/{id}/retry", protect(a.vodRetry))
+	mux.HandleFunc("POST /api/admin/engine/vod/{id}/check", protect(a.vodCheck))
 	mux.HandleFunc("DELETE /api/admin/engine/vod/{id}", protect(a.vodDelete))
 	mux.HandleFunc("POST /api/admin/engine/vod/{id}/move", protect(a.vodMove))
 	mux.HandleFunc("DELETE /api/admin/engine/vod/{id}/move", protect(a.vodMoveCancel))
@@ -93,13 +94,15 @@ type VODServerView struct {
 	Free     int64           `json:"free"`
 	Queue    []uplink.VODJob `json:"queue"`
 	// State in words for the card (#71): ok, low_space (less than
-	// vodLowSpace beyond the headroom), no_library (VOD without one, or an
+	// vodLowSpace beyond the headroom), library_gone (none of its files is
+	// there: its disk is not mounted), no_library (VOD without one, or an
 	// agent without VOD: it gets one with its next update), no_ffmpeg,
 	// error (VOD could not start: Error says why).
 	State      string `json:"state"`
 	Error      string `json:"error,omitempty"`
 	PinsTooBig int    `json:"pins_too_big,omitempty"`
-	Moves      bool   `json:"moves"` // can be a file's new home
+	Moves      bool   `json:"moves"`  // can be a file's new home
+	Checks     bool   `json:"checks"` // checks its files (vodfault.go)
 }
 
 // vodLowSpace: a library with less room than this (beyond the headroom)
@@ -120,6 +123,8 @@ func vodState(st *uplink.VODStatus) string {
 		return "error"
 	case !st.Library:
 		return "no_library"
+	case st.LibraryGone:
+		return "library_gone"
 	case st.NoFFmpeg:
 		return "no_ffmpeg"
 	case st.Capacity > 0 && st.Free-int64(float64(st.Capacity)*place.Headroom) < vodLowSpace:
@@ -146,6 +151,7 @@ func (e *Engine) VODServers() []VODServerView {
 		if st := s.st; st != nil {
 			v.Library, v.Cache, v.Capacity, v.Free, v.Error, v.PinsTooBig = st.Library, st.Cache, st.Capacity, st.Free, st.Error, len(st.PinsTooBig)
 			v.Moves = st.Library && st.Moves
+			v.Checks = st.Checks
 			if st.Queue != nil {
 				v.Queue = st.Queue
 			}
@@ -380,8 +386,10 @@ func (a api) vodImport(w http.ResponseWriter, r *http.Request) {
 		ServerID  uint32 `json:"server_id"`
 		URL       string `json:"url"`
 		Path      string `json:"path"`
+		Replace   int64  `json:"replace"` // the file whose title it takes over (the library is that file's)
 	}
-	if err := decode(r, &in); err != nil {
+	var err error
+	if err = decode(r, &in); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -403,6 +411,10 @@ func (a api) vodImport(w http.ResponseWriter, r *http.Request) {
 		f.Source, f.SourceRef, f.Name = "path", in.Path, path.Base(in.Path)
 	default:
 		a.fail(w, r, errBadVOD)
+		return
+	}
+	if f.Replaces, in.LibraryID, err = a.e.vodReplaceTarget(r.Context(), in.Replace, in.LibraryID); err != nil {
+		a.vodFail(w, r, err)
 		return
 	}
 	lib, home, err := a.e.vodTarget(r.Context(), in.LibraryID, in.ServerID, 0)
@@ -427,6 +439,7 @@ func (a api) vodUpload(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	libID, _ := strconv.Atoi(q.Get("library_id"))
 	srvID, _ := strconv.ParseUint(q.Get("server_id"), 10, 32)
+	replace, _ := strconv.ParseInt(q.Get("replace"), 10, 64)
 	name := strings.TrimSpace(path.Base(strings.ReplaceAll(q.Get("name"), "\\", "/")))
 	if name == "" || name == "." || name == "/" || len(name) > 200 {
 		a.fail(w, r, errBadVOD)
@@ -451,6 +464,11 @@ func (a api) vodUpload(w http.ResponseWriter, r *http.Request) {
 		a.vodFail(w, r, &vodError{http.StatusInsufficientStorage, "error.engine_vod_panel_space", []string{"free", gbText(int64(u.Free)), "size", gbText(size)}})
 		return
 	}
+	replaces, libID, err := a.e.vodReplaceTarget(r.Context(), replace, libID)
+	if err != nil {
+		a.vodFail(w, r, err)
+		return
+	}
 	lib, home, err := a.e.vodTarget(r.Context(), libID, uint32(srvID), max64(size, 0))
 	if err != nil {
 		a.vodFail(w, r, err)
@@ -458,7 +476,7 @@ func (a api) vodUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	// the row first (its id names the file), queued only once the file is here
 	f, err := a.e.d.addVOD(r.Context(), VODFile{Kind: lib.Kind, LibraryID: &lib.ID, Source: "upload", SourceRef: name, Name: name,
-		Home: home, State: vodQueued, Stage: "uploading"})
+		Home: home, State: vodQueued, Stage: "uploading", Replaces: replaces})
 	if err != nil {
 		a.fail(w, r, err)
 		return

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Check, ChevronDown, CircleAlert, Clock, ExternalLink, FileVideo, HardDrive, Languages as LanguagesIcon, Layers, Link2, ListVideo, Pencil, Play, RefreshCw, Server, Star, Trash2, Undo2 } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronDown, CircleAlert, Clock, ExternalLink, FileVideo, HardDrive, Languages as LanguagesIcon, Layers, Link2, ListVideo, Pencil, Play, RefreshCw, Replace, Server, Star, Trash2, Undo2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
@@ -9,8 +9,10 @@ import { fmtBytes, fmtDate, fixed } from '../../lib/format';
 import { useCategories, useLibraries, useRefreshItem, useSetItemCategory, useTMDBSearch, useTMDBStatus, useVODItem } from '../../lib/queries';
 import type { TitleDetail, VODEpisode, VODFile, VODItem } from '../../lib/types';
 import {
-  Alert, BackLink, Badge, Button, Card, CardBody, CardHeader, DangerModal, EmptyState, Menu, Modal, SearchInput, Select, Skeleton, Tabs, useConfirmAction, useToast,
+  Alert, BackLink, Badge, Button, Card, CardBody, CardHeader, DangerModal, EmptyState, Menu, Modal, SearchInput, Select, Skeleton, Tabs, cn, useConfirmAction, useToast,
   type MenuItem } from '../../components/ui';
+import { faultText } from '../../lib/fileFault';
+import { ReplaceFileModal } from '../EngineVODCard';
 import { useTitleServerNames } from '../ServerPicker';
 import { Poster, resLabel } from '../vod/Poster';
 import { EditLinkModal, LibraryModal, ServersModal, SplitModal } from './TitleDialogs';
@@ -111,7 +113,7 @@ function InApps({ item, categoryId, place }: { item: VODItem; categoryId: number
 const isOwn = (f: VODFile) => !!f.engine_id;
 
 /** One link or file of a title: what it is, where it plays from, and what can be done with it. */
-function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove }: { f: VODFile; last: boolean; onPlay: () => void; onEdit: () => void; onSame: () => void; onPlaylistLink: () => void; onRemove: () => void }) {
+function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove, onReplace, onCheck, onDelete }: { f: VODFile; last: boolean; onPlay: () => void; onEdit: () => void; onSame: () => void; onPlaylistLink: () => void; onRemove: () => void; onReplace: () => void; onCheck: () => void; onDelete: () => void }) {
   const { t, lang } = useI18n();
   const { canWrite } = useAuth();
   const names = useTitleServerNames();
@@ -128,6 +130,7 @@ function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove }
           {f.codec && <Badge>{f.codec}</Badge>}
           {f.hdr && <Badge>HDR</Badge>}
           {f.container && <Badge>{f.container.toUpperCase()}</Badge>}
+          {f.fault && <Badge tone="danger">{t('admin.t_state_faulty')}</Badge>}
           {f.provider_off && <Badge tone="danger">{t('admin.tt_provider_off_badge')}</Badge>}
           {f.by_hand && <span title={t('admin.tt_by_hand_hint')}><Badge>{t('admin.tt_by_hand')}</Badge></span>}
           {f.reused && <span title={t('admin.tt_reused_movie')}><Badge tone="danger">{t('admin.tt_reused')}</Badge></span>}
@@ -140,7 +143,23 @@ function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove }
           ...(f.by_hand ? [{ label: t('admin.tt_playlist_link'), icon: <Undo2 />, onSelect: onPlaylistLink }] : []),
           ...(last ? [] : ['separator' as const, { label: t('admin.tt_remove_link'), icon: <Trash2 />, danger: true, onSelect: onRemove }]),
         ]} />}
+        {canWrite && own && <Menu label={t('admin.actions')} items={[
+          { label: t('admin.vf_replace'), icon: <Replace />, onSelect: onReplace },
+          { label: t('admin.vf_check'), icon: <RefreshCw />, onSelect: onCheck },
+          'separator',
+          { label: t('admin.vf_delete'), icon: <Trash2 />, danger: true, onSelect: onDelete },
+        ]} />}
       </div>
+      {f.fault && (
+        <div className="mt-1.5 space-y-1.5">
+          <p className="text-danger" title={f.fault_detail}>{faultText(f.fault, f.fault_detail, t)} {f.fault_at && <span className="text-xs text-muted">{t('admin.vf_since', { date: fmtDate(f.fault_at, lang) })}</span>}</p>
+          {canWrite && !(f.replacing === 'queued' || f.replacing === 'importing') && <div className="flex flex-wrap gap-2">
+            <Button size="sm" icon={<Replace />} onClick={onReplace}>{t('admin.vf_replace')}</Button>
+            <Button size="sm" icon={<Trash2 />} onClick={onDelete}>{t('admin.vf_delete')}</Button>
+          </div>}
+        </div>
+      )}
+      {f.replacing && <p className={cn('mt-1 text-xs', f.replacing === 'failed' ? 'text-danger' : 'text-text-2')}>{t(f.replacing === 'failed' ? 'admin.vf_replacing_failed' : 'admin.vf_replacing')}</p>}
       {where && <code className="mt-1 block truncate text-xs text-text-2 select-all" title={where}>{where}</code>}
       <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
         <span>{t('admin.tt_plays_from')}: {own ? f.node_name || '–' : names(f.server_ids).join(', ')}</span>
@@ -230,6 +249,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
   const refresh = useRefreshItem();
   const [play, setPlay] = useState<{ episodeId?: number; fileId?: number; label: string } | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [replace, setReplace] = useState<{ id: number; name: string } | null>(null);
   const [edit, setEdit] = useState<VODFile | null>(null);
   if (q.isLoading) return <Skeleton className="h-96" />;
   if (q.isLoadingError) return <><BackLink to="/movies" /><Alert tone="danger" className="mt-3">{(q.error as Error).message}</Alert></>;
@@ -244,6 +264,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
   const links = files.filter((f) => !isOwn(f));
   const offProviders = [...new Set(files.filter((f) => f.provider_off).map((f) => f.provider ?? ''))];
   const missing = series ? episodes.filter((e) => e.missing && !e.reused).length : files.length > 0 && files.every((f) => f.missing_since) && !files.every((f) => f.reused) ? 1 : 0;
+  const faulty = files.filter((f) => f.fault).length;
   const reused = series ? episodes.filter((e) => e.reused).length : files.length > 0 && files.every((f) => f.reused) ? 1 : 0;
   const sourceRow = (f: VODFile) => (
     <SourceRow key={f.id} f={f} last={files.length < 2}
@@ -252,7 +273,15 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
       onSame={() => void api('PATCH', `/api/admin/vod/files/${f.id}`, { same_title: true }).then(() => { toast(t('admin.saved')); changed(); }, (e) => toast((e as Error).message, 'error'))}
       onPlaylistLink={() => void api('PATCH', `/api/admin/vod/files/${f.id}`, { playlist_link: true }).then(() => { toast(t('admin.saved')); changed(); }, (e) => toast((e as Error).message, 'error'))}
       onRemove={() => void confirm({ title: t('admin.tt_remove_link_title'), description: t('admin.tt_remove_link_desc'), confirmLabel: t('admin.tt_remove'), danger: true, success: t('admin.deleted'),
-        action: async () => { await api('DELETE', `/api/admin/vod/files/${f.id}`); changed(); } })} />
+        action: async () => { await api('DELETE', `/api/admin/vod/files/${f.id}`); changed(); } })}
+      onReplace={() => setReplace({ id: f.engine_id ?? 0, name: f.rel_path })}
+      onCheck={() => void api('POST', `/api/admin/engine/vod/${f.engine_id}/check`).then(() => { toast(t('admin.vf_checking')); setTimeout(changed, 15_000); }, (e) => toast((e as Error).message, 'error'))}
+      onDelete={() => void confirm({ title: t('admin.evod_delete_title', { name: f.rel_path }), description: t('admin.vf_delete_desc'), confirmLabel: t('admin.vf_delete'), danger: true, success: t('admin.deleted'),
+        action: async () => {
+          await api('DELETE', `/api/admin/engine/vod/${f.engine_id}`);
+          if (files.length < 2) navigate(list, { replace: true }); // the title went with its only file
+          changed();
+        } })} />
   );
   const loose = series ? files.filter((f) => !f.episode_id) : files;
   const menu: (MenuItem | 'separator')[] = [
@@ -279,6 +308,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
             <div className="flex flex-wrap items-center gap-2 text-[13px]">
               {files.some(isOwn) && <Badge tone="success"><HardDrive className="size-3" aria-hidden />{t('admin.t_src_files')}</Badge>}
               {links.length > 0 && <Badge>{t('admin.t_src_external')}</Badge>}
+              {faulty > 0 && <Badge tone="danger">{t('admin.t_state_faulty')}{series && ` · ${faulty}`}</Badge>}
               {missing > 0 && <Badge tone="warning">{t('admin.t_state_missing')}{series && ` · ${t('admin.n_episodes', { n: missing })}`}</Badge>}
               {item.rating > 0 && <Badge><Star className="size-3 fill-current text-warning" />{fixed(item.rating, 1)}</Badge>}
               {item.runtime > 0 && <Badge><Clock className="size-3" />{t('admin.runtime_min', { n: item.runtime })}</Badge>}
@@ -314,6 +344,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
 
       <div className="space-y-5">
         {offProviders.map((name) => <Alert key={name} tone="danger">{t('admin.tt_provider_off', { name })} <Link to="/providers" className="font-medium text-primary hover:underline">{t('admin.nav_providers')}</Link></Alert>)}
+        {faulty > 0 && <Alert tone="danger">{series ? t('admin.vf_title_series', { n: faulty }) : t('admin.vf_title_movie')}</Alert>}
         {reused > 0 && <Alert tone="danger">{series ? t('admin.tt_reused_series', { n: reused }) : t('admin.tt_reused_movie')}</Alert>}
         {missing > 0 && <Alert tone="warning">{series ? t('admin.tt_missing_series', { n: missing }) : t('admin.tt_missing_movie')}</Alert>}
         <div className="grid items-start gap-5 lg:grid-cols-3">
@@ -355,6 +386,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
         onClose={() => setDialog(null)} onConfirm={async () => { await api('DELETE', `/api/admin/vod/items/${id}`); navigate(list, { replace: true }); ['titles', 'titles-stats', 'vod-libraries'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); }}>
         <p className="text-sm text-text-2">{t('admin.tt_delete_desc')}</p>
       </DangerModal>}
+      {replace && <ReplaceFileModal file={replace} onDone={changed} onClose={() => setReplace(null)} />}
       {edit && <EditLinkModal file={edit} onDone={changed} onClose={() => setEdit(null)} />}
       {play && <PlayModal itemId={id} episodeId={play.episodeId} fileId={play.fileId} title={play.label} onClose={() => setPlay(null)} />}
     </>

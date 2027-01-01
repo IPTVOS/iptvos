@@ -69,6 +69,13 @@ type VODFile struct {
 	// Media: its picture, sound and subtitles, as its home node reported
 	// them (nil: not reported yet, vodmedia.go).
 	Media *mediainfo.Info `json:"media"`
+	// Fault: something is wrong with the file on its home server
+	// (uplink.VODFault*; "": nothing found), vodfault.go.
+	Fault       string     `json:"fault"`
+	FaultDetail string     `json:"fault_detail,omitempty"`
+	FaultAt     *time.Time `json:"fault_at,omitempty"`
+	// Replaces: the file whose title this one takes over once it is ready.
+	Replaces *int64 `json:"replaces"`
 }
 
 // Num is the title number the file plays under (0: no title yet).
@@ -87,7 +94,7 @@ func (f VODFile) ref() string { return strconv.FormatInt(f.ID, 10) }
 
 const vodCols = `id, kind, library_id, source, source_ref, name, home_lb, mirrors, file_id, state, stage, error, size, etag,
 	duration, needs_variant, hls, item_id, episode_id, created_at, ready_at, titled, move_to, left_copies,
-	move_stopped, move_auto, media`
+	move_stopped, move_auto, media, fault, fault_detail, fault_at, replaces`
 
 func scanVOD(row pgx.Row) (VODFile, error) {
 	var f VODFile
@@ -95,7 +102,8 @@ func scanVOD(row pgx.Row) (VODFile, error) {
 	var mirrors []int32
 	err := row.Scan(&f.ID, &f.Kind, &f.LibraryID, &f.Source, &f.SourceRef, &f.Name, &home, &mirrors, &f.FileID, &f.State, &f.Stage,
 		&f.Error, &f.Size, &f.ETag, &f.Duration, &f.NeedsVariant, &f.HLS, &f.ItemID, &f.EpisodeID, &f.CreatedAt, &f.ReadyAt, &f.Titled,
-		&moveTo, &f.Left, &f.MoveStopped, &f.MoveAuto, &f.Media)
+		&moveTo, &f.Left, &f.MoveStopped, &f.MoveAuto, &f.Media,
+		&f.Fault, &f.FaultDetail, &f.FaultAt, &f.Replaces)
 	if home != nil {
 		h := uint32(*home)
 		f.Home = &h
@@ -141,10 +149,10 @@ func (d db) vodFile(ctx context.Context, id int64) (VODFile, error) {
 
 func (d db) addVOD(ctx context.Context, f VODFile) (VODFile, error) {
 	return scanVOD(d.pool.QueryRow(ctx, `INSERT INTO engine_vod_files (kind, library_id, source, source_ref, name, home_lb, state, file_id,
-		size, etag, duration, needs_variant, hls, ready_at, stage)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING `+vodCols,
+		size, etag, duration, needs_variant, hls, ready_at, stage, replaces)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING `+vodCols,
 		f.Kind, f.LibraryID, f.Source, f.SourceRef, f.Name, i32p(f.Home), f.State, f.FileID, f.Size, f.ETag, f.Duration, f.NeedsVariant, f.HLS, f.ReadyAt,
-		f.Stage)) // an upload's "uploading": not sent to its home before it is here
+		f.Stage, f.Replaces)) // an upload's "uploading": not sent to its home before it is here
 }
 
 // saveVOD writes what the import changes of a file. A file being deleted
@@ -159,10 +167,10 @@ func (d db) saveVOD(ctx context.Context, f VODFile) error {
 	_, err := d.pool.Exec(ctx, `UPDATE engine_vod_files SET home_lb = $2, mirrors = $3, file_id = $4, state = $5, stage = $6, error = $7,
 		size = $8, etag = $9, duration = $10, needs_variant = $11, hls = $12,
 		item_id = (SELECT id FROM vod_items WHERE id = $13), episode_id = (SELECT id FROM vod_episodes WHERE id = $14), ready_at = $15, titled = $16,
-		move_to = $17, left_copies = $18, move_stopped = $19, move_auto = $20, name = $21, media = $22, updated_at = now()
+		move_to = $17, left_copies = $18, move_stopped = $19, move_auto = $20, name = $21, media = $22, fault = $23, fault_detail = $24, fault_at = $25, updated_at = now()
 		WHERE id = $1 AND (state NOT IN ('deleting', 'deleted') OR $5 IN ('deleting', 'deleted'))`, f.ID, i32p(f.Home), mirrors, f.FileID, f.State, f.Stage,
 		f.Error, f.Size, f.ETag, f.Duration, f.NeedsVariant, f.HLS, f.ItemID, f.EpisodeID, f.ReadyAt, f.Titled, i32p(f.MoveTo), nonNilStrings(f.Left),
-		f.MoveStopped, f.MoveAuto, f.Name, f.Media)
+		f.MoveStopped, f.MoveAuto, f.Name, f.Media, f.Fault, f.FaultDetail, f.FaultAt)
 	if err != nil || f.State != vodReady {
 		return err
 	}

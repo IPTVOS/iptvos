@@ -152,6 +152,8 @@ func (v *vodImporter) handle(reqs []uplink.VODImport) {
 			} else {
 				v.a.log.Info("vod: library file deleted", "file", r.Ref)
 			}
+		case r.Check:
+			v.a.vod.node.CheckFile(r.Ref)
 		case r.Forget:
 			if im := v.m[r.Ref]; im != nil {
 				if im.cancel != nil {
@@ -605,7 +607,7 @@ func (a *Agent) vodStatus() *uplink.VODStatus {
 	n := a.vod.node
 	st := n.Status(maxQueue)
 	out := &uplink.VODStatus{Library: st.Library, Cache: st.Cache, NoFFmpeg: st.NoFFmpeg, PinsTooBig: st.PinsTooBig,
-		Moves: a.vod.imp != nil}
+		Moves: a.vod.imp != nil, Checks: st.Library, Faults: st.Faults, FaultsMore: st.FaultsMore, LibraryGone: st.LibraryGone}
 	if dir := n.LibraryDir(); dir != "" {
 		if u, err := record.DiskUsage(dir); err == nil {
 			out.Capacity, out.Free = int64(u.Total), int64(u.Free)

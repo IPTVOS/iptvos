@@ -168,6 +168,8 @@ func (e *Engine) vodSend(id uint32, reqs []uplink.VODImport, now time.Time, forc
 			key = "forget:" + key
 		case r.Delete:
 			key = "delete:" + key
+		case r.Check:
+			key = "check:" + key
 		}
 		if at, ok := v.sent[id][key]; ok && !force && now.Sub(at) < vodResend {
 			continue
@@ -297,6 +299,7 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 			}
 		}
 	}
+	faults := vodFaults(srv)
 	mirrored := map[uint32]int{}
 	for _, f := range files {
 		for _, m := range f.Mirrors {
@@ -317,7 +320,10 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 				f.LibraryID = library(f.Kind) // a library of its kind made since
 			}
 			e.vodMoveTick(f, srv, rows, known, days, now)
-			e.vodReadyFile(ctx, f, srv, mirrored, now)
+			if f.Replaces == nil || f.Titled || e.vodReplace(ctx, f) {
+				e.vodReadyFile(ctx, f, srv, mirrored, now)
+			}
+			faults.note(f)
 			if p := media[f.ID]; p != nil && f.Media == nil {
 				f.Media = mediaOf(p)
 			}
@@ -529,7 +535,7 @@ func (e *Engine) vodRequest(f VODFile) uplink.VODImport {
 	e.vod.mu.Lock()
 	max := e.vod.maxBytes
 	e.vod.mu.Unlock()
-	r := uplink.VODImport{Ref: f.ref(), Kind: f.Kind, Name: f.Name, MaxBytes: max}
+	r := uplink.VODImport{Ref: f.ref(), Kind: f.Kind, Name: f.Name, MaxBytes: max, Largest: f.Replaces != nil}
 	switch f.Source {
 	case "path":
 		r.Path = f.SourceRef

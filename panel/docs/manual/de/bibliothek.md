@@ -86,6 +86,7 @@ Die Karte **Vorschläge** sagt, was besser ginge, z. B.:
 - Titel sind nicht mit TMDB zugeordnet,
 - der Provider führt einen Film oder Folgen einer Serie nicht mehr
   (Abschnitt 5.4),
+- ein Film oder eine Folge hat eine fehlerhafte Datei (Abschnitt 4.6),
 - Titel spielen nicht, weil ihr Provider ausgeschaltet ist,
 - Filme haben mehr als eine Datei auf deinen Servern,
 - eine Platte ist fast voll.
@@ -226,6 +227,8 @@ freien Platz jedes Heimservers. Hinweise erscheinen, wenn etwas fehlt, z. B.:
   Agent-Update.“
 - „Die VOD-Disk von {server} ist fast voll ({free} frei). Neue Dateien gehen auf
   Server mit mehr Platz.“
+- „Auf {server} ist keine Datei der Bibliothek mehr da. Prüfe, ob die Disk
+  eingehängt ist; die Dateien selbst werden nicht als fehlerhaft markiert.“
 - „Auf {server} fehlt FFmpeg, daher warten seine Importe. Ein Agent-Update
   installiert es.“
 - „Noch keine Bibliothek mit der Quelle „URLs“. Leg unter Bibliotheken
@@ -271,6 +274,7 @@ lehnt das Panel ab, bevor sie gesendet wird, und sagt warum.
 | **In der Warteschlange** | Wartet auf den Import oder wird gerade heruntergeladen. |
 | **Wird importiert** | Der Heimserver prüft und bereitet die Datei vor. |
 | **Fertig** | Spielbar und ein Titel ihrer Bibliothek. |
+| **Datei fehlerhaft** | Die Datei ist als Titel da, aber etwas stimmt nicht mit ihr (siehe „Fehlerhafte Dateien“). |
 | **Fehlgeschlagen** | Der Grund steht darunter, z. B. „Die Datei ist größer als die Grenze für Importe.“ oder „Der Server hat keinen Platz für diese Datei.“ |
 | **Duplikat** | Dieselbe Datei gibt es schon; sie wird nicht noch einmal importiert. |
 | **Wird verschoben** | Die Datei zieht auf einen anderen Server um (siehe „Auf einen anderen Server verschieben“). |
@@ -279,11 +283,56 @@ lehnt das Panel ab, bevor sie gesendet wird, und sagt warum.
 Das Menü **Dateiaktionen**:
 
 - **Erneut importieren** (bei **Fehlgeschlagen**),
+- **Datei ersetzen** (siehe „Fehlerhafte Dateien“),
 - **Auf einen anderen Server verschieben…** und **Verschieben stoppen**
   (siehe „Auf einen anderen Server verschieben“),
 - **Löschen…**: „Der Titel verlässt seine Bibliothek, und die Datei wird auf
   ihrem Heimserver gelöscht (ist der Server weg, sobald er zurück ist).“ Eine
   gelöschte Datei nimmt das Panel nicht noch einmal auf.
+
+#### Fehlerhafte Dateien
+
+Ein Film auf deinen eigenen Servern hat keine zweite Quelle. Deshalb prüft jeder
+Heimserver seine Dateien von selbst, und das Panel sagt dir, wenn eine fehlerhaft
+ist:
+
+- jede Stunde: ist die Datei da und so groß wie vorher,
+- einmal pro Woche: ist ihr Inhalt noch der importierte (Anfang und Ende),
+- einmal nach dem Import: kurze Stücke aus der ganzen Datei werden dekodiert.
+
+Eine Datei, die ein Zuschauer nicht bekommen konnte, wird sofort geprüft. Die
+Prüfung löscht nie etwas und hält keinen Titel vom Spielen ab.
+
+| Anzeige | Was tun |
+|---|---|
+| „Die Datei liegt nicht mehr auf der Disk des Servers.“ | Ersetzen oder löschen. |
+| „Der Server kann die Datei nicht lesen. Womöglich ist seine Disk defekt.“ | Sieh zuerst nach der Festplatte des Servers, dann ersetze die Datei. |
+| „Die Datei ist nicht mehr die importierte: Ihr Inhalt hat sich geändert.“ | Ersetzen. |
+| „Die Datei endet zu früh: Sie spielt {got} von {want}.“ | Vermutlich war der Download unvollständig. Lade sie neu aus ihrer Quelle und ersetze sie. |
+| „Die Datei enthält kein Bild.“ | Ersetzen. |
+| „Teile der Datei sind beschädigt: Bild oder Ton können stocken oder zerfallen.“ | Ersetzen. |
+
+Du siehst das auf der Seite des Titels, auf dem Poster und in der Liste der
+Dateien. Der Reiter **Datei fehlerhaft** unter **Filme** und **Serien** zeigt
+alle, VOD OS zählt sie, und ein Server mit fehlerhaften Dateien löst einen Vorfall
+aus.
+
+Auf der Seite des Titels hat die Datei diese Aktionen:
+
+- **Datei ersetzen**: Wähle eine URL, eine Datei auf dem Server oder einen Upload
+  wie bei einem Import. „Die neue Datei wird zuerst importiert. Sobald sie bereit
+  ist, übernimmt sie den Titel, und die alte Datei wird gelöscht. Poster,
+  Kategorien, Favoriten und die Stelle, an der Zuschauer aufgehört haben,
+  bleiben.“ Der Name der neuen Datei spielt keine Rolle.
+- **Datei löschen**: Ein Film oder eine Folge ohne weitere Datei verlässt die
+  Bibliothek.
+- **Erneut prüfen**: Der Heimserver prüft die Datei sofort, z. B. nachdem du die
+  richtige Datei zurückgelegt hast.
+
+Beim Dekodieren werden Stichproben geprüft. Ein Schaden zwischen zwei Stichproben
+fällt nicht auf. Ist gar keine Datei einer Bibliothek mehr da, ist wohl ihre Disk
+nicht eingehängt: Das Panel sagt das auf der Karte und markiert die Dateien nicht.
+Die Server prüfen ihre Dateien nach ihrem nächsten Agent-Update.
 
 #### Einstellungen
 
@@ -372,7 +421,8 @@ Integrationen** ein.
 ### 5.1 Die Liste
 
 - Die Ansicht wechselst du zwischen **Poster** und **Tabelle**.
-- Die Reiter filtern nach Zustand: **Alle**, **Nicht mehr gelistet** (Abschnitt
+- Die Reiter filtern nach Zustand: **Alle**, **Datei fehlerhaft**
+  (Abschnitt 4.6), **Nicht mehr gelistet** (Abschnitt
   5.4) und **Nicht zugeordnet**. Bei Serien zusätzlich **Ohne Dateien**.
 - Dazu kommen die Suche, Filter nach Quelle (mit der Zahl der Titel je
   Quelle), Bibliothek und Qualität und die Sortierung. **Unbekannte Qualität**
@@ -418,6 +468,9 @@ Jeder Eintrag lässt sich abspielen. Bei einem Link enthält das Menü:
   bekommt die Adresse, die er in der Playlist hat, und folgt ihr wieder.
   **User-Agent** und **Referer** sind dann ebenfalls die der Playlist.
 - **Link entfernen…**: wenn der Titel einen weiteren Link oder eine Datei hat.
+
+Bei einer Datei auf deinen Servern enthält es **Datei ersetzen**, **Erneut
+prüfen** und **Datei löschen** (Abschnitt 4.6, „Fehlerhafte Dateien“).
 
 **Spielt von** nennt die Server. **Server…** ändert sie für alle Links des
 Titels: Server anhaken, oder keinen für Main (Abschnitt 4.2).
@@ -485,21 +538,6 @@ damit:
 
 Eine Serie mit einer neuen Folge rückt in den Apps unter „Neu hinzugefügt“ nach
 oben.
-
----|---|
-| **Abspielen** | Spielt die Datei im Browser ab. Kann der Browser das Format nicht, können es die Player trotzdem. |
-| **Bibliotheksdetails** | Dateien und Technik des Eintrags in der Bibliothek |
-
-Darunter:
-
-- **Dateien**: die Dateien mit Abspielen.
-- **In den Apps**: in welchen Kategorien und Bouquets der Titel steht.
-- **Ordner**: wo die Dateien des Titels liegen.
-
-### 5.3 Viele Titel auf einmal
-
-Markierst du Titel in der Liste, erscheint eine Leiste mit **Metadaten
-aktualisieren**: Sie holt die Angaben neu von TMDB.
 
 ---
 
@@ -571,7 +609,8 @@ den Stream-Servern (Abschnitt 4.6) oder eine Playlist; eine Anfrage für den Tit
 **Verfügbar**, sobald er in der Bibliothek ist.
 
 **Ein Film spielt nicht.**
-Öffne seine Seite. **Provider aus** heißt: Der Provider ist unter **Streams ›
+Öffne seine Seite. **Datei fehlerhaft** heißt: Mit der Datei auf deinem Server
+stimmt etwas nicht (Abschnitt 4.6). **Provider aus** heißt: Der Provider ist unter **Streams ›
 Provider** ausgeschaltet. **Nicht mehr gelistet** heißt: Der Provider hat ihn aus
 seiner Playlist genommen. Sonst sieh unter **Spielt von** nach: Lässt der Provider
 nur bestimmte IP-Adressen zu, muss die Adresse des gewählten Servers dazugehören.

@@ -146,6 +146,9 @@ type Config struct {
 	// store's check when they share a disk); conform and derive wait while
 	// it is false. nil: always.
 	Writable func() bool
+	// Faulty says that an imported file is broken on this node's disk: its
+	// source may be imported again and is no duplicate of it. nil: none is.
+	Faulty func(id string) bool
 }
 
 // diskWait is how often a paused import checks the disk again.
@@ -290,7 +293,7 @@ func (p *Pipeline) AddWithSubs(path, kind string, subs []Subtitle) (Job, bool, e
 	for _, j := range p.jobs {
 		// a removed job's file may come again when it is asked for (#71);
 		// the Watch Folder asks Has first, so it never takes it back itself
-		if j.Source == abs && j.Size == st.Size() && j.ModTime.Equal(st.ModTime()) && j.Stage != StageRemoved {
+		if j.Source == abs && j.Size == st.Size() && j.ModTime.Equal(st.ModTime()) && j.Stage != StageRemoved && !p.faulty(j) {
 			return *j, false, nil
 		}
 	}
@@ -654,13 +657,17 @@ func (p *Pipeline) ready(j Job) {
 	}
 }
 
+func (p *Pipeline) faulty(j *Job) bool {
+	return j.Stage == StageReady && p.cfg.Faulty != nil && p.cfg.Faulty(j.ID)
+}
+
 // candidates are other live jobs with the same quick hash. Called with mu
 // held.
 func (p *Pipeline) candidates(j *Job) []*Job {
 	var out []*Job
 	for _, o := range p.jobs {
 		if o.ID == j.ID || o.QuickHash != j.QuickHash || o.Stage == StageFailed || o.Stage == StageDuplicate || o.Stage == StageHash ||
-			o.Stage == StageRemoved {
+			o.Stage == StageRemoved || p.faulty(o) {
 			continue
 		}
 		out = append(out, o)
