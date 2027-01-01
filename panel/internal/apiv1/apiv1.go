@@ -22,6 +22,7 @@
 //	DELETE /api/v1/lines/{id}                   delete (refund inside the refund window)
 //	POST   /api/v1/lines/{id}/suspend|unsuspend
 //	POST   /api/v1/lines/{id}/renew             {package_id?}
+//	POST   /api/v1/lines/{id}/extend            {days}: without a package (the team, unlimited plans)
 //	POST   /api/v1/lines/{id}/change-package    {package_id}: expiry kept, upgrade pro-rated
 //	POST   /api/v1/lines/{id}/password          {password?}
 //	GET    /api/v1/lines/{id}/access            M3U, Xtream, Enigma2, MAG portal
@@ -33,6 +34,9 @@
 //	PUT    /api/v1/storefront/external-urls     set them
 //	GET    /api/v1/lines/{id}/activity          the addresses a line was used from (connections.go)
 //	GET    /api/v1/connections?line_id=         live connections; DELETE /api/v1/connections/{id} ends one
+//	GET    /api/v1/channels, /bouquets, /categories, /titles   the content the account's lines may contain (catalog.go)
+//	GET    /api/v1/stats                        lines, viewers and (the team) channels (stats.go)
+//	GET    /api/v1/servers                      the stream servers and their load (the team; stats.go)
 //	GET    /api/v1/resellers …                  reseller accounts below the caller, their credits and prices (resellers.go)
 package apiv1
 
@@ -68,6 +72,7 @@ type API struct {
 	// moduleDir: where the release's WHMCS module lives (SetWHMCSModule).
 	moduleDir func() string
 	fronts    Storefronts // SetStorefronts
+	engine    Engine      // SetEngine (nil: no stream engine)
 }
 
 func New(guard *adminauth.Service, st *store.Store, b *i18n.Bundle, log *i18n.Logger, panelVersion string) *API {
@@ -87,7 +92,10 @@ func (a *API) Register(mux Router) {
 	mux.HandleFunc("GET /api/v1/credits", a.read(a.credits))
 	if a.lines != nil {
 		a.registerLines(mux)
+		mux.HandleFunc("GET /api/v1/stats", a.read(a.stats))
 	}
+	a.registerCatalog(mux)
+	mux.HandleFunc("GET /api/v1/servers", a.read(a.servers))
 	a.registerResellers(mux)
 	a.registerWHMCS(mux)
 }

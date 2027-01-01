@@ -33,6 +33,9 @@ func TestScopeFor(t *testing.T) {
 		{"POST", "/api/admin/webhooks", ScopeAccountAdmin},
 		{"POST", "/api/admin/accounts/3/credits", ScopeAccountAdmin},
 		{"POST", "/api/auth/me", ScopeAccountAdmin},
+		{"POST", "/api/v1/lines/12/extend", ScopeLinesWrite},
+		{"GET", "/api/v1/channels", ScopeAccountRead}, // more than a billing system needs
+		{"GET", "/api/v1/servers", ScopeAccountRead},
 		{"GET", "/api/v1/unknown", ScopeAccountRead},
 		{"GET", "/api/v1/whmcs-module/download", ScopeLinesRead},
 		{"GET", "/api/v1/storefront/external-urls", ScopeStorefront}, // read with the same scope

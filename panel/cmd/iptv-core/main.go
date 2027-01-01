@@ -599,6 +599,9 @@ func run() error {
 	// Reseller API v1: its line writes run through the panel's handlers.
 	apiV1 := apiv1.New(adminAuth, st, bundle, log, version)
 	apiV1.SetLines(adm.Lines())
+	if engine2 != nil {
+		apiV1.SetEngine(engine2) // the channels' states and the servers
+	}
 	apiV1.SetWHMCSModule(adm.WHMCSModuleDir) // the module's own updates come from its panel
 	apiV1.SetStorefronts(sfManage)           // the setup wizard's external-shop addresses
 

@@ -47,6 +47,7 @@ type env struct {
 	c       *cache.Cache
 	b       *i18n.Bundle
 	log     *i18n.Logger
+	api     *API
 }
 
 // prepare: a migrated, emptied database and the guard; no routes yet.

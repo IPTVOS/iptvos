@@ -673,6 +673,13 @@ func (s *Store) StreamsForUser(ctx context.Context, userID int64, streamType str
 		}
 		s.lists.rights.put(userID, gen, s.lists.ttl, rights)
 	}
+	return s.streamsWith(ctx, rights, streamType)
+}
+
+// streamsWith are the streams a line with rights sees (shared, not to be
+// changed).
+func (s *Store) streamsWith(ctx context.Context, rights lineRights, streamType string) ([]Stream, error) {
+	gen := s.lists.gen.Load()
 	key := listKey(rights, streamType)
 	if list, ok := s.lists.lists.get(key, gen); ok {
 		return list, nil

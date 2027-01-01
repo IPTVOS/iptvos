@@ -3,7 +3,7 @@
   "info": {
     "title": "IPTV OS Reseller API",
     "version": "1",
-    "description": "The versioned API for billing systems such as WHMCS. It acts as the account of its API key, with the account's role, its lines (its own and its sub-resellers') and its credits, exactly as the panel does: the same credit charges, plan limits, audit log and webhooks.\n\nThe contract is frozen for v1: request bodies may carry fields v1 does not know (they are ignored), errors carry a stable `code` (see `ErrorCode`), and anything incompatible comes as /api/v2. The `message` of an error is localized and may change.\n\nEvery write accepts an `Idempotency-Key` header. Its first successful answer is kept for 48 hours: the same key with the same request answers it again (header `Idempotent-Replayed: true`) without running or charging a second time; the same key with another request is 422 `idempotency_key_reused`; while the first request still runs it is 409 `idempotency_in_progress`. A failed request (4xx, 5xx) keeps nothing, so the retry runs. Keys belong to the account. The WHMCS module builds them as `whmcs:<serviceid>:<action>:<invoiceid or timestamp>`.\n\nLimits: 300 requests a minute per key (429 `rate_limited`). A key may be limited to scopes and to IP addresses.",
+    "description": "The versioned API for billing systems such as WHMCS. It acts as the account of its API key, with the account's role, its lines (its own and its sub-resellers') and its credits, exactly as the panel does: the same credit charges, plan limits, audit log and webhooks.\n\nThe contract is frozen for v1: request bodies may carry fields v1 does not know (they are ignored), errors carry a stable `code` (see `ErrorCode`), and anything incompatible comes as /api/v2. The `message` of an error is localized and may change.\n\nEvery write accepts an `Idempotency-Key` header. Its first successful answer is kept for 48 hours: the same key with the same request answers it again (header `Idempotent-Replayed: true`) without running or charging a second time; the same key with another request is 422 `idempotency_key_reused`; while the first request still runs it is 409 `idempotency_in_progress`. A failed request (4xx, 5xx) keeps nothing, so the retry runs. Keys belong to the account. The WHMCS module builds them as `whmcs:<serviceid>:<action>:<invoiceid or timestamp>`.\n\nLimits: 300 requests a minute per key (429 `rate_limited`); every answer tells where the key stands: `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` (seconds until the minute is over), and a 429 `Retry-After`. A key may be limited to scopes and to IP addresses.",
     "license": {
       "name": "MIT (this document)",
       "identifier": "MIT"
@@ -599,6 +599,82 @@
           "line_never_expires",
           "plan_overdue",
           "package_not_allowed"
+        ]
+      }
+    },
+    "/lines/{id}/extend": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/LineID"
+        }
+      ],
+      "post": {
+        "operationId": "extendLine",
+        "summary": "Extend a line by days",
+        "description": "Adds `days` to the expiry (counted from now when it passed) without a package and without a charge. For the team, and for resellers on an unlimited plan; for every other account 400 `bad_request`: it renews with a package (`renew`). A line without an expiry: 409 `line_never_expires`. Send the Idempotency-Key: a retry must not extend twice.",
+        "x-scope": "lines:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "days"
+                ],
+                "properties": {
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3660
+                  }
+                }
+              },
+              "example": {
+                "days": 30
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The extended line; `charged` is 0.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenewedLine"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/IdempotencyKeyReused"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "not_found",
+          "bad_request",
+          "line_banned",
+          "line_never_expires",
+          "plan_overdue",
+          "plan_line_limit"
         ]
       }
     },
@@ -1753,6 +1829,306 @@
         },
         "x-errors": [
           "not_found"
+        ]
+      }
+    },
+    "/channels": {
+      "get": {
+        "operationId": "listChannels",
+        "summary": "List and find live channels",
+        "description": "The live channels by id, a page at a time: `limit` channels (default 100, at most 500) after the channel id `after`; the next page starts after `next_after`. A reseller gets what its lines may contain: the bouquets of the packages it may sell and of its lines (its own and those of the accounts below it); the team gets everything. `state`, `viewers` and the filter `status` are for the team only. Source addresses, providers and servers are never part of an answer.",
+        "x-scope": "account:read",
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Only channels of this category."
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Part of the name, upper and lower case alike."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "on_air",
+                "starting",
+                "down",
+                "idle",
+                "stopped",
+                "disabled",
+                "unknown"
+              ]
+            },
+            "description": "The team only: channels in this state."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The `next_after` of the page before."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of channels (maybe none).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "bad_request",
+          "forbidden"
+        ]
+      }
+    },
+    "/bouquets": {
+      "get": {
+        "operationId": "listBouquets",
+        "summary": "List the bouquets",
+        "description": "A reseller gets what its lines may contain: the bouquets of the packages it may sell and of its lines (its own and those of the accounts below it); the team gets everything. In the panel's order.",
+        "x-scope": "account:read",
+        "responses": {
+          "200": {
+            "description": "The bouquets.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BouquetList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": []
+      }
+    },
+    "/categories": {
+      "get": {
+        "operationId": "listCategories",
+        "summary": "List the categories",
+        "description": "A reseller gets what its lines may contain: the bouquets of the packages it may sell and of its lines (its own and those of the accounts below it); the team gets everything. A reseller does not get categories without anything for its lines in them.",
+        "x-scope": "account:read",
+        "responses": {
+          "200": {
+            "description": "The categories, by type and in the panel's order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": []
+      }
+    },
+    "/titles": {
+      "get": {
+        "operationId": "listTitles",
+        "summary": "List and find movies and series",
+        "description": "The movies and series that can be played, by id, a page at a time (like `/channels`). A reseller gets what its lines may contain: the bouquets of the packages it may sell and of its lines (its own and those of the accounts below it); the team gets everything. To follow what is new, ask with `updated_since`.",
+        "x-scope": "account:read",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "movie",
+                "series"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Part of the title or the original title."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Only titles of this category."
+          },
+          {
+            "name": "updated_since",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "RFC 3339, e.g. 2026-11-28T12:00:00Z: titles added, or with something new to watch, at or after this time."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The `next_after` of the page before."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of titles (maybe none).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitlePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "bad_request"
+        ]
+      }
+    },
+    "/stats": {
+      "get": {
+        "operationId": "getStats",
+        "summary": "Figures of the moment",
+        "description": "Lines and viewers now: a reseller's own lines and those of the accounts below it, the team's figures for the whole panel. `channels` is for the team only.",
+        "x-scope": "account:read",
+        "responses": {
+          "200": {
+            "description": "The figures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stats"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": []
+      }
+    },
+    "/servers": {
+      "get": {
+        "operationId": "listServers",
+        "summary": "Stream servers and their load",
+        "description": "The team only (403 `forbidden` for resellers). Without addresses.",
+        "x-scope": "account:read",
+        "responses": {
+          "200": {
+            "description": "The servers; those that were removed are left out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "x-errors": [
+          "forbidden"
         ]
       }
     }
@@ -2957,6 +3333,567 @@
             }
           }
         }
+      },
+      "Channel": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "number",
+          "category_id",
+          "category",
+          "category_ids",
+          "epg_id",
+          "catchup_days",
+          "is_adult",
+          "state",
+          "viewers"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Its number in the apps, for a line with all of these channels; a line with fewer bouquets or an order of its own can count differently. null: no app gets the channel."
+          },
+          "category_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Its first category."
+          },
+          "category": {
+            "type": "string",
+            "description": "The name of that category."
+          },
+          "category_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "epg_id": {
+            "type": "string",
+            "description": "The id of its programme in the XMLTV guide."
+          },
+          "catchup_days": {
+            "type": "integer",
+            "description": "0: no catch-up."
+          },
+          "is_adult": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "on_air",
+              "starting",
+              "down",
+              "idle",
+              "stopped",
+              "disabled",
+              "unknown",
+              null
+            ],
+            "description": "The team only (null for resellers). `down`: should run but does not; `idle`: starts with the next viewer; `stopped`, `disabled`: by the team; `unknown`: no stream server could tell."
+          },
+          "viewers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The team only (null for resellers)."
+          }
+        }
+      },
+      "ChannelPage": {
+        "type": "object",
+        "required": [
+          "channels",
+          "next_after"
+        ],
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Channel"
+            }
+          },
+          "next_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Pass as `after` for the next page; null on the last one."
+          }
+        }
+      },
+      "Bouquet": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "channels",
+          "movies",
+          "series"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "channels": {
+            "type": "integer"
+          },
+          "movies": {
+            "type": "integer"
+          },
+          "series": {
+            "type": "integer"
+          }
+        }
+      },
+      "BouquetList": {
+        "type": "object",
+        "required": [
+          "bouquets"
+        ],
+        "properties": {
+          "bouquets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bouquet"
+            }
+          }
+        }
+      },
+      "Category": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type",
+          "is_adult",
+          "channels",
+          "titles"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "live",
+              "movie",
+              "series"
+            ]
+          },
+          "is_adult": {
+            "type": "boolean"
+          },
+          "channels": {
+            "type": "integer",
+            "description": "Channels in it, for this account."
+          },
+          "titles": {
+            "type": "integer",
+            "description": "Movies and series in it, for this account."
+          }
+        }
+      },
+      "CategoryList": {
+        "type": "object",
+        "required": [
+          "categories"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            }
+          }
+        }
+      },
+      "Title": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title",
+          "original_title",
+          "year",
+          "tmdb_id",
+          "rating",
+          "genres",
+          "episodes",
+          "is_adult",
+          "category_ids",
+          "added_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "series"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "original_title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tmdb_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "null: not matched."
+          },
+          "rating": {
+            "type": "number"
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "episodes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Series: the episodes that can be played; null for movies."
+          },
+          "is_adult": {
+            "type": "boolean"
+          },
+          "category_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it last got something to watch."
+          }
+        }
+      },
+      "TitlePage": {
+        "type": "object",
+        "required": [
+          "titles",
+          "next_after"
+        ],
+        "properties": {
+          "titles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Title"
+            }
+          },
+          "next_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Pass as `after` for the next page; null on the last one."
+          }
+        }
+      },
+      "Stats": {
+        "type": "object",
+        "required": [
+          "lines",
+          "viewers",
+          "channels",
+          "at"
+        ],
+        "properties": {
+          "lines": {
+            "type": "object",
+            "required": [
+              "total",
+              "active",
+              "trial",
+              "expired",
+              "suspended",
+              "online"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "active": {
+                "type": "integer"
+              },
+              "trial": {
+                "type": "integer",
+                "description": "Trial lines, whatever their state."
+              },
+              "expired": {
+                "type": "integer"
+              },
+              "suspended": {
+                "type": "integer",
+                "description": "Suspended or banned."
+              },
+              "online": {
+                "type": "integer",
+                "description": "Lines that watch now."
+              }
+            }
+          },
+          "viewers": {
+            "type": "integer",
+            "description": "Connections now."
+          },
+          "channels": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "total",
+              "on_air",
+              "starting",
+              "down",
+              "idle",
+              "stopped",
+              "disabled",
+              "unknown"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer"
+              },
+              "on_air": {
+                "type": "integer"
+              },
+              "starting": {
+                "type": "integer"
+              },
+              "down": {
+                "type": "integer",
+                "description": "Should run but do not."
+              },
+              "idle": {
+                "type": "integer"
+              },
+              "stopped": {
+                "type": "integer"
+              },
+              "disabled": {
+                "type": "integer"
+              },
+              "unknown": {
+                "type": "integer"
+              }
+            },
+            "description": "The team only (null for resellers): the live channels by state."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Server": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "role",
+          "state",
+          "online",
+          "viewers",
+          "channels",
+          "in_bps",
+          "out_bps",
+          "cpu_pct",
+          "mem_pct",
+          "disk_pct",
+          "limits",
+          "version",
+          "outdated",
+          "problems",
+          "last_report_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "up",
+              "draining",
+              "away",
+              "pending"
+            ]
+          },
+          "online": {
+            "type": "boolean",
+            "description": "`up` or `draining`."
+          },
+          "viewers": {
+            "type": "integer"
+          },
+          "channels": {
+            "type": "integer",
+            "description": "Channels running on it."
+          },
+          "in_bps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Live data from the sources, bits per second."
+          },
+          "out_bps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Live data to the viewers, bits per second."
+          },
+          "cpu_pct": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "mem_pct": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "disk_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Its fullest disk."
+          },
+          "limits": {
+            "type": "object",
+            "required": [
+              "viewers",
+              "mbps"
+            ],
+            "properties": {
+              "viewers": {
+                "type": "integer",
+                "description": "0: none."
+              },
+              "mbps": {
+                "type": "integer",
+                "description": "0: none."
+              }
+            }
+          },
+          "version": {
+            "type": "string"
+          },
+          "outdated": {
+            "type": "boolean",
+            "description": "Older than the panel."
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "level",
+                "since"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "warning",
+                    "critical"
+                  ]
+                },
+                "since": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "last_report_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ServerList": {
+        "type": "object",
+        "required": [
+          "servers"
+        ],
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Server"
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -3038,6 +3975,43 @@
               }
             }
           }
+        },
+        "headers": {
+          "X-RateLimit-Limit": {
+            "$ref": "#/components/headers/X-RateLimit-Limit"
+          },
+          "X-RateLimit-Remaining": {
+            "$ref": "#/components/headers/X-RateLimit-Remaining"
+          },
+          "X-RateLimit-Reset": {
+            "$ref": "#/components/headers/X-RateLimit-Reset"
+          },
+          "Retry-After": {
+            "description": "Seconds to wait.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    "headers": {
+      "X-RateLimit-Limit": {
+        "description": "Requests a minute for this key.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Remaining": {
+        "description": "Requests left in this minute.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "X-RateLimit-Reset": {
+        "description": "Seconds until the minute is over.",
+        "schema": {
+          "type": "integer"
         }
       }
     }
