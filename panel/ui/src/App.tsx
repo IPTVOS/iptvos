@@ -14,6 +14,7 @@ import { ChannelEditPage } from './pages/ChannelEditPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { BouquetsPage } from './pages/BouquetsPage';
 import { ConnectionsPage } from './pages/ConnectionsPage';
+import { RefusalsPage } from './pages/RefusalsPage';
 import { AccountPage } from './pages/AccountPage';
 import { ApiDocsPage, WhmcsPage } from './pages/ApiKeys';
 import { TicketsPage } from './pages/tickets/TicketsPage';
@@ -222,6 +223,7 @@ function Pages() {
         <Route path="incidents" element={<StaffOnly><IncidentsPage /></StaffOnly>} />
         <Route path="incidents/:id" element={<StaffOnly><IncidentPage /></StaffOnly>} />
         <Route path="connections" element={<ConnectionsPage />} />
+        <Route path="refusals" element={<StaffOnly><RefusalsPage /></StaffOnly>} />
         <Route path="restream" element={<Navigate to="/incidents?tab=restream" replace />} />
         <Route path="statistics" element={<StaffOnly><Suspense fallback={<Spinner />}><StatisticsPage /></Suspense></StaffOnly>} />
         <Route path="system" element={<Navigate to="/servers" replace />} />

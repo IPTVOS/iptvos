@@ -14,13 +14,14 @@ import (
 )
 
 // Security page: blocked IPs and networks, never-block lists, blocked user
-// agents and the temporary bans – each a list of its own.
+// agents (block_ua: a part of the user agent, block_ua_exact: the whole of
+// it) and the temporary bans – each a list of its own.
 //
 //	GET    /api/admin/security                   rules by kind + active bans + your IP
 //	POST   /api/admin/security/rules             {kind, values[], note, expires_hours} -> {added, skipped, invalid[]}
 //	PATCH  /api/admin/security/rules/{id}        {note, expires_hours} (0 = never, absent = unchanged)
 //	POST   /api/admin/security/rules/delete      {ids[]}
-//	POST   /api/admin/security/flush             {kind} – block_ip | block_asn | allow_ip | allow_asn | block_ua | bans
+//	POST   /api/admin/security/flush             {kind} – block_ip | block_asn | allow_ip | allow_asn | block_ua | block_ua_exact | bans
 //	DELETE /api/admin/security/bans/{ip}         lift a temporary ban
 func (h *Handler) registerSecurity(mux *http.ServeMux) {
 	view := func(f http.HandlerFunc) http.HandlerFunc { return h.guard.Protect("viewer", f) }
@@ -33,7 +34,7 @@ func (h *Handler) registerSecurity(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/admin/security/bans/{ip}", admin(h.unban))
 }
 
-var ruleKinds = map[string]bool{"block_ip": true, "block_asn": true, "allow_ip": true, "allow_asn": true, "block_ua": true}
+var ruleKinds = map[string]bool{"block_ip": true, "block_asn": true, "allow_ip": true, "allow_asn": true, "block_ua": true, "block_ua_exact": true}
 
 const maxRuleValues = 5000 // one import
 
@@ -89,7 +90,7 @@ func normRule(kind, v string) (string, bool) {
 			return "", false
 		}
 		return strconv.FormatInt(n, 10), true
-	case "block_ua":
+	case "block_ua", "block_ua_exact":
 		if v == "" || len(v) > 200 || strings.ContainsAny(v, "\n\r") {
 			return "", false
 		}
@@ -120,7 +121,7 @@ func (h *Handler) addRules(w http.ResponseWriter, r *http.Request) {
 	in.Note = strings.TrimSpace(in.Note)
 	switch {
 	case !ruleKinds[in.Kind]:
-		h.badRequest(w, r, "kind must be block_ip, block_asn, allow_ip, allow_asn or block_ua")
+		h.badRequest(w, r, "kind must be block_ip, block_asn, allow_ip, allow_asn, block_ua or block_ua_exact")
 		return
 	case len(in.Values) == 0 || len(in.Values) > maxRuleValues:
 		h.badRequest(w, r, "values: 1-"+strconv.Itoa(maxRuleValues))

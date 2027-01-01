@@ -9,6 +9,7 @@ import { Button, Card, CardBody, CardHeader, NumberInput, Switch, useConfirm, us
 const field: Record<string, keyof SettingsValues> = {
   audit: 'retain_audit_days', requests: 'retain_requests_days', reports: 'retain_reports_days',
   ip_history: 'retain_ip_history_days', watch_history: 'retain_watch_history_days', stats: 'retain_stats_days', stats_channels: 'retain_stats_days', stats_vod: 'retain_stats_days',
+  refusals: 'retain_refusals_days',
 };
 
 /** Settings tab: size of every log, how long it is kept, cleanup now / clear. */
@@ -72,7 +73,7 @@ export function DataSettings({ v, set, ro }: { v: SettingsValues; set: <K extend
               </div>
               <label className="flex items-center gap-2 text-[13px] text-text-2">
                 {t('admin.logs_keep')}
-                <NumberInput min={s.key === 'watch_history' ? 1 : 0} max={s.key === 'watch_history' ? 365 : 3650} value={v[k] as number} disabled={ro} style={{ width: '4.75rem' }}
+                <NumberInput min={s.key === 'watch_history' || s.key === 'refusals' ? 1 : 0} max={s.key === 'watch_history' || s.key === 'refusals' ? 365 : 3650} value={v[k] as number} disabled={ro} style={{ width: '4.75rem' }}
                   onChange={(n) => set(k)(n as never)} aria-label={t('admin.logs_keep')} />
                 {t('admin.days')}
               </label>
