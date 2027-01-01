@@ -13,21 +13,35 @@ import (
 
 // Watch progress for "continue watching" across devices:
 //
-//	GET  /api/line/progress                  {key: {pos, dur, at, work?}}
+//	GET  /api/line/progress                  {key: {pos, dur, at, work_key?, latest?}}
 //	POST /api/line/progress   key, pos, dur  (pos < 0 removes the entry)
 //
 // Keys are the player ids as before (movie:<stream id>, episode:<episode id>,
-// series:<series id>). A title that is a version of a work
-// (store/titleworks.go) also gets "work": "work:<id>" for a film or a series'
-// marker, "work:<id>:<season>:<episode>" for an episode – the same for every
-// version, so a player finds the position under whichever version it opens.
-// Of the entries with one work key only the newest is answered: a film
-// watched in two languages is one entry, with the newest position of either.
+// series:<series id>), and every key that was saved is answered. A title that
+// is a version of a work (store/titleworks.go) also gets
+//
+//	"work_key": "work:<id>"                      a film, or a series' marker
+//	"work_key": "work:<id>:<season>:<episode>"   an episode
+//
+// the same for every version. When a line has positions of several versions
+// of one work, each of those entries holds the newest position among the
+// versions the line may see (pos, dur, at), and "latest" names the key that
+// position was saved under: whichever version a player opens, it offers the
+// position the viewer stopped at, and a player that shows each work_key once
+// under "latest" has "continue watching" without doubles.
+//
+// A line whose lists name every work once (versions.go) gets only the
+// "latest" entry of such a work: its lists hold that version, and players
+// that do not know work_key show the film once as well.
+//
+// The work key is worked out when it is read, not stored: it is right after
+// titles were grouped, separated or a run was undone.
 var progressKeyRe = regexp.MustCompile(`^(movie|episode|series):[0-9]{1,15}$`)
 
 type progressEntry struct {
 	store.Progress
-	Work string `json:"work,omitempty"`
+	WorkKey string `json:"work_key,omitempty"`
+	Latest  string `json:"latest,omitempty"`
 }
 
 func (h *Handler) lineProgress(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -38,34 +52,41 @@ func (h *Handler) lineProgress(w http.ResponseWriter, r *http.Request, u *store.
 		return
 	}
 	out := make(map[string]progressEntry, len(rows))
-	type kept struct {
-		row     store.WorkProgress
-		checked bool // the line may (still) see its title
-	}
-	byWork := map[string]*kept{}
-	for _, p := range rows { // newest first
+	byWork := map[string][]int{} // work key → its rows, newest first
+	for i, p := range rows {     // newest first
 		e := progressEntry{Progress: p.Progress}
 		if p.Work != 0 {
-			e.Work = "work:" + strconv.FormatInt(p.Work, 10)
+			e.WorkKey = "work:" + strconv.FormatInt(p.Work, 10)
 			if p.Kind == "episode" {
-				e.Work += ":" + strconv.Itoa(p.Season) + ":" + strconv.Itoa(p.Number)
+				e.WorkKey += ":" + strconv.Itoa(p.Season) + ":" + strconv.Itoa(p.Number)
 			}
-			if k := byWork[e.Work]; k != nil {
-				// an older position of another version. The newer one stands, unless its
-				// title is no longer the line's to see and this one is.
-				if !k.checked {
-					k.checked = h.progressAccess(ctx, u, k.row)
-					if !k.checked && h.progressAccess(ctx, u, p) {
-						delete(out, k.row.Key)
-						k.row, k.checked = p, true
-						out[p.Key] = e
-					}
-				}
-				continue
-			}
-			byWork[e.Work] = &kept{row: p}
+			byWork[e.WorkKey] = append(byWork[e.WorkKey], i)
 		}
 		out[p.Key] = e
+	}
+	once := h.perWork(u)
+	for key, list := range byWork {
+		if len(list) < 2 {
+			continue
+		}
+		// the newest position of a version the line may (still) see
+		latest := -1
+		for _, i := range list {
+			if h.progressAccess(ctx, u, rows[i]) {
+				latest = i
+				break
+			}
+		}
+		if latest < 0 {
+			continue
+		}
+		for _, i := range list {
+			if once && i != latest {
+				delete(out, rows[i].Key)
+				continue
+			}
+			out[rows[i].Key] = progressEntry{Progress: rows[latest].Progress, WorkKey: key, Latest: rows[latest].Key}
+		}
 	}
 	httpx.JSON(w, http.StatusOK, out)
 }

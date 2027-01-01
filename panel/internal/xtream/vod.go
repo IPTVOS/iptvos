@@ -447,7 +447,7 @@ func (h *Handler) libraryVODInfo(w http.ResponseWriter, r *http.Request, u *stor
 		versions[i] = versionEntry(x, def, it.ID)
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
-		"work": workKey(it), "versions": versions,
+		"work_key": workKey(it), "versions": versions,
 		"info": map[string]any{
 			"tmdb_id": tmdbStr(it), "name": it.Title, "o_name": it.OriginalTitle, "cover_big": poster, "movie_image": poster,
 			"releasedate": dateStr(it), "youtube_trailer": it.Trailer, "director": it.Director, "actors": it.Actors, "cast": it.Actors,
@@ -618,7 +618,7 @@ func (h *Handler) seriesInfo(w http.ResponseWriter, r *http.Request, u *store.Us
 	}
 	info := h.seriesEntry(panelBase(r), 1, v, it, v.itemCat(it))
 	delete(info, "num")
-	httpx.JSON(w, http.StatusOK, map[string]any{"seasons": seasons, "info": info, "episodes": episodes, "work": workKey(it), "versions": versions})
+	httpx.JSON(w, http.StatusOK, map[string]any{"seasons": seasons, "info": info, "episodes": episodes, "work_key": workKey(it), "versions": versions})
 }
 
 // ---- playback -------------------------------------------------------------------------

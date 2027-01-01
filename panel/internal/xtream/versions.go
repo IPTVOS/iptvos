@@ -288,7 +288,7 @@ func workKey(it *store.VODItem) string {
 //
 // A film (get_vod_info):
 //
-//	"work": "work:12",                       // "" = the title is alone; the key of the film's watch position, see progress.go
+//	"work_key": "work:12",                   // "" = the title is alone; the key of the film's watch position, see progress.go
 //	"versions": [{
 //	    "stream_id": 2000000123,             // plays as /movie/<user>/<pass>/<stream_id>.<container_extension>, answers get_vod_info
 //	    "name": "Title (2020)",

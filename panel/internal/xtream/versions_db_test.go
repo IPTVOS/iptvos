@@ -82,7 +82,7 @@ func (r *workRig) listed(u *store.User) []int64 {
 }
 
 type versionsAnswer struct {
-	Work     string
+	Work     string `json:"work_key"`
 	Versions []struct {
 		StreamID  int64 `json:"stream_id"`
 		SeriesID  int64 `json:"series_id"`
@@ -403,14 +403,29 @@ func TestWorkProgress(t *testing.T) {
 	save(r.alone, 50, 20)
 	got := read(u)
 	work := "work:" + strconv.FormatInt(r.work, 10)
-	if len(got) != 2 || got[key(r.en)].Pos != 900 || got[key(r.en)].Work != work || got[key(r.alone)].Work != "" || got[key(r.alone)].Pos != 50 {
+	// every key stays; both versions offer the newest position and say where it is from
+	for _, id := range []int64{r.de, r.en} {
+		if e := got[key(id)]; e.Pos != 900 || e.WorkKey != work || e.Latest != key(r.en) {
+			t.Fatalf("progress of version %d: %+v", id, e)
+		}
+	}
+	if len(got) != 3 || got[key(r.alone)].WorkKey != "" || got[key(r.alone)].Latest != "" || got[key(r.alone)].Pos != 50 {
 		t.Fatalf("progress %+v", got)
 	}
-	// the newest is of a version the line no longer has: the other one is offered
+	// a line that lists every film once has one entry for it: the version watched last
+	one := *u
+	one.VODListing = "work"
+	if got := read(&one); len(got) != 2 || got[key(r.en)].Pos != 900 || got[key(r.en)].WorkKey != work {
+		t.Fatalf("progress of a line with one per title: %+v", got)
+	}
+	// the newest is of a version the line no longer has: the position of the one it has is offered
 	r.exec(`DELETE FROM user_bouquets WHERE user_id = $1`, u.ID)
 	r.exec(`INSERT INTO user_bouquets (user_id, bouquet_id) VALUES ($1, $2)`, u.ID, r.bouquetOf(r.libDE))
-	if got := read(u); len(got) != 2 || got[key(r.de)].Pos != 100 {
+	if got := read(u); len(got) != 3 || got[key(r.de)].Pos != 100 || got[key(r.de)].Latest != key(r.de) {
 		t.Fatalf("progress of a line that lost the English version: %+v", got)
+	}
+	if got := read(&one); len(got) != 2 || got[key(r.de)].Pos != 100 {
+		t.Fatalf("progress of a line with one per title that lost the English version: %+v", got)
 	}
 	// removing the entry removes the film, not one language of it
 	form := url.Values{"key": {key(r.de)}, "pos": {"-1"}}
