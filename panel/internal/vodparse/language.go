@@ -7,7 +7,7 @@ import (
 
 // Content languages (#516): the TMDB language a category's titles get their
 // metadata in. The admin offers the same list (LibrariesPage LANGUAGES).
-var Languages = []string{"de-DE", "en-US", "tr-TR", "fr-FR", "es-ES", "it-IT", "nl-NL", "pl-PL", "pt-PT", "ar-SA"}
+var Languages = []string{"de-DE", "en-US", "tr-TR", "fr-FR", "es-ES", "it-IT", "nl-NL", "pl-PL", "pt-PT", "ar-SA", "pt-BR", "es-MX", "fr-CA"}
 
 // ValidLanguage tells whether l is "" (none) or one of Languages.
 func ValidLanguage(l string) bool {
@@ -33,6 +33,7 @@ var langCodes = map[string]string{
 	"NL": "nl-NL", "NLD": "nl-NL", "DUT": "nl-NL",
 	"PL": "pl-PL", "POL": "pl-PL",
 	"PT": "pt-PT", "POR": "pt-PT",
+	"BR": "pt-BR", "BRA": "pt-BR", "MX": "es-MX", "MEX": "es-MX", // no tag for fr-CA: "CA" is Canada, in either language
 	"AR": "ar-SA", "ARA": "ar-SA", "ARB": "ar-SA",
 }
 

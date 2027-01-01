@@ -340,7 +340,7 @@ In der Zeile unter **Aktionen**:
 |---|---|
 | **Verlängern** | Abschnitt 6. |
 | **Paket wechseln…** | Ein anderes Paket, ohne zu verlängern (Abschnitt 6). |
-| **IP-Verlauf** | Von wo die Line genutzt wurde (Apps, Playlist, Streams): IP-Adresse, Client, zuletzt gesehen, Zugriffe. Oben die Zusammenfassung der letzten 24 Stunden. |
+| **IP-Verlauf** | Von wo die Line genutzt wurde (Apps, Playlist, Streams): IP-Adresse, Client, zuletzt gesehen, Zugriffe. Oben die Zusammenfassung der letzten 24 Stunden. Darunter **Zuletzt abgelehnt**: die letzten 20 Ablehnungen der letzten 7 Tage mit dem Grund (z. B. **zu viele Verbindungen**, **falsches Passwort**, **abgelaufen**), der IP-Adresse und dem Zeitpunkt. Reseller sehen das bei ihren eigenen Lines. |
 | **Als Kunde ansehen** | Öffnet den Kundenbereich so, wie der Kunde ihn sieht. |
 | **Fingerprint** (nur Team) | Blendet für etwa 30 Sekunden einen Text (z. B. den Benutzernamen) in das Bild des Kanals ein, den die Line gerade schaut. Taucht ein Restream auf, zeigt der Text, wer ihn weitergibt. |
 | **Löschen** | Playlists und laufende Streams funktionieren sofort nicht mehr. Das kann nicht rückgängig gemacht werden. |

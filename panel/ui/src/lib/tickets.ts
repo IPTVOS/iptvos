@@ -29,6 +29,8 @@ export interface TicketMessage {
 }
 export interface TicketEvent { id: number; at: string; actor_name: string; type: string; data: Record<string, unknown> }
 export interface Denial { at: string; reason: string; ip?: string }
+/** How a refusal of a line is marked: a mistake of the customer's, or a rule. */
+export const denialTone = (reason: string) => (reason === 'wrong_password' || reason === 'max_connections' ? 'warning' : 'danger');
 export interface LineIP { ip: string; country: string; user_agent: string; last_seen: string; hits: number }
 export interface LineContext {
   at: string;

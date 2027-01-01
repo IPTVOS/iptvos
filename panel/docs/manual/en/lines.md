@@ -328,7 +328,7 @@ In the row under **Actions**:
 |---|---|
 | **Extend** | Section 6. |
 | **Change package…** | Another package without extending (section 6). |
-| **IP history** | Where the line was used from (apps, playlist, streams): IP address, client, last seen, hits. At the top a summary of the last 24 hours. |
+| **IP history** | Where the line was used from (apps, playlist, streams): IP address, client, last seen, hits. At the top a summary of the last 24 hours. Below, **Refused lately**: the last 20 refusals of the last 7 days with the reason (e.g. **too many connections**, **wrong password**, **expired**), the IP address and the time. Resellers see it for their own lines. |
 | **View as customer** | Opens the customer area the way the customer sees it. |
 | **Fingerprint** (team only) | Shows a text (e.g. the username) for about 30 seconds in the picture of the channel the line is watching. If a restream turns up, the text shows who passes it on. |
 | **Delete** | Playlists and running streams stop working immediately. This cannot be undone. |

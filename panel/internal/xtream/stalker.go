@@ -696,6 +696,11 @@ func (h *Handler) stalkerITV(w http.ResponseWriter, r *http.Request, s *stalkerS
 		fav := h.stalkerFavs(r, s)
 		genre, search := r.Form.Get("genre"), strings.ToLower(strings.TrimSpace(r.Form.Get("search")))
 		favOnly := action == "get_all_fav_channels" || r.Form.Get("fav") == "1"
+		// A channel in several categories stands once in the list of all and in
+		// the favorites. get_all_channels keeps it per category: some boxes
+		// fetch that list once and filter it by tv_genre_id themselves.
+		once := action == "get_all_fav_channels" || action == "get_ordered_list" && (genre == "" || genre == "*")
+		seen := map[int64]bool{}
 		out := make([]placement, 0, len(placed))
 		for _, p := range placed {
 			if action != "get_all_channels" && genre != "" && genre != "*" && genre != strconv.Itoa(p.catID) {
@@ -706,6 +711,12 @@ func (h *Handler) stalkerITV(w http.ResponseWriter, r *http.Request, s *stalkerS
 			}
 			if search != "" && !strings.Contains(strings.ToLower(p.s.Name), search) {
 				continue
+			}
+			if once {
+				if seen[p.s.ID] {
+					continue
+				}
+				seen[p.s.ID] = true
 			}
 			out = append(out, p)
 		}

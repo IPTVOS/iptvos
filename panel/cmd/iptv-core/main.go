@@ -269,6 +269,7 @@ func run() error {
 	logoLib := logos.New(st, cfg.DataDir, log)
 	workers.Go("logo index", logoLib.EnsureIndex) // first start: load the logo index from GitHub
 	guide := epg.New(st, log)
+	guide.SetUploadDir(filepath.Join(cfg.DataDir, "epg"))
 	guide.SetAutoMap(func() bool { return set.Get().EPGAutoMap })
 	library := vod.New(st, box, log)
 	library.SetUses(uses)

@@ -83,8 +83,10 @@ der Inhaltssprache ihrer Kategorie (Kapitel
 Was dabei passiert:
 
 - Folgen kommen nach Serie und Staffel geordnet in die Serienbibliothek. Als
-  Folge erkennt das Panel Namen wie „S01E02“, „S1 E2“, „S01 EP02“ oder „Staffel 1
-  Folge 2“. Ein Film, den eine frühere Version aus so einem Eintrag gemacht hat,
+  Folge erkennt das Panel Namen wie „S01E02“, „S1 E2“, „S01 EP02“, „T01E02“,
+  „Staffel 1 Folge 2“ oder „1. Staffel 2. Folge“, in einer Seriengruppe auch
+  „1x02“ und „E02“ (Staffel 1). Ein Eintrag mit mehreren Folgen („S01E01E02“,
+  „S01E01-E02“) spielt bei jeder von ihnen. Ein Film, den eine frühere Version aus so einem Eintrag gemacht hat,
   wird zur Folge, wenn du die Gruppe erneut als Serien importierst.
   Gibt es noch keine Serienbibliothek, legt das Panel eine an („Series“). Die
   Serien landen in Serien-Kategorien mit dem Namen ihrer bisherigen

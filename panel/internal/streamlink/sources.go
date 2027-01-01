@@ -46,6 +46,15 @@ func sourceProtocol(s uplink.Source) int {
 	return 0
 }
 
+// agentURL is a source address as it goes to the servers: rtp:// as the
+// udp:// it is, which every agent reads (an older one refuses rtp://).
+func agentURL(u string) string {
+	if len(u) > 6 && strings.EqualFold(u[:6], "rtp://") {
+		return "udp://" + u[6:]
+	}
+	return u
+}
+
 // maxSources is how many sources a server takes per channel: the main one
 // and the ten backups the editor allows. Agents before backupsProtocol take
 // firstSources, refuse a channel with more and stop a channel whose list
@@ -83,7 +92,7 @@ func channelSources(c liveChannel, pl *uplink.Playout, provs map[int64]sourcePro
 			off = true
 			continue
 		}
-		s := uplink.Source{URL: u, UserAgent: p.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: id, Pool: id != 0 && pooled(id)}
+		s := uplink.Source{URL: agentURL(u), UserAgent: p.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: id, Pool: id != 0 && pooled(id)}
 		if v, err := url.Parse(u); err == nil && (v.Scheme == "http" || v.Scheme == "https") {
 			s.Proxy = p.Proxy
 		}
@@ -145,7 +154,7 @@ func firstChannelSources(c liveChannel, pooled func(int64) bool) chanSources {
 			continue
 		}
 		id := c.provider(i)
-		s := uplink.Source{URL: u, UserAgent: c.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: id, Pool: id != 0 && pooled(id)}
+		s := uplink.Source{URL: agentURL(u), UserAgent: c.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: id, Pool: id != 0 && pooled(id)}
 		if c.Referer != "" {
 			s.Headers = map[string]string{"Referer": c.Referer}
 		}

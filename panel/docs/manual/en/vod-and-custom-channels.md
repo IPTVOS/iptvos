@@ -80,8 +80,10 @@ descriptions from TMDB in the content language of their category (chapter
 What happens:
 
 - Episodes go to the series library, sorted by series and season. The panel
-  detects names such as "S01E02", "S1 E2", "S01 EP02" or "Season 1 Episode 2" as
-  episodes. A film that an earlier version made of such an entry becomes its
+  detects names such as "S01E02", "S1 E2", "S01 EP02", "T01E02" or "Season 1
+  Episode 2" as episodes, in a series group also "1x02" and "E02" (season 1).
+  An entry with several episodes ("S01E01E02", "S01E01-E02") plays for each of
+  them. A film that an earlier version made of such an entry becomes its
   episode when you import the group as series again.
   If there is no series library yet, the panel creates one ("Series"). The
   series land in series categories named like their previous VOD category and

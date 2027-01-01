@@ -8,13 +8,13 @@ func TestGroupLanguage(t *testing.T) {
 		"|TR| Filmler": "tr-TR", "TR Filmler": "tr-TR", "[EN] Movies": "en-US", "EN Movies": "en-US",
 		"UK | Drama": "en-US", "FR| Films": "fr-FR", "(IT) Film": "it-IT", "ARA | أفلام": "ar-SA",
 		"Movies": "", "Action": "", "De Niro": "", "It Follows": "", "TV Shows": "", "VOD": "",
-		"XX | Movies": "", "DE": "", "4K Movies": "", "": "",
+		"BR | Filmes": "pt-BR", "MX: Cine": "es-MX", "CA | Movies": "", "XX | Movies": "", "DE": "", "4K Movies": "", "": "",
 	} {
 		if got := GroupLanguage(name); got != want {
 			t.Errorf("GroupLanguage(%q) = %q, want %q", name, got, want)
 		}
 	}
-	if !ValidLanguage("") || !ValidLanguage("tr-TR") || ValidLanguage("xx-XX") || ValidLanguage("de") {
+	if !ValidLanguage("") || !ValidLanguage("tr-TR") || !ValidLanguage("pt-BR") || !ValidLanguage("es-MX") || !ValidLanguage("fr-CA") || ValidLanguage("xx-XX") || ValidLanguage("de") {
 		t.Fatal("ValidLanguage")
 	}
 }

@@ -591,3 +591,13 @@ func TestImportOtherScripts(t *testing.T) {
 		t.Errorf("channels: %+v %+v %+v", m[0], m[1], m[2])
 	}
 }
+
+// A file that was imported as a channel stays that channel now that its
+// ending makes the entry a film.
+func TestFileChannelStays(t *testing.T) {
+	entries := []store.ImportEntry{{Name: "Loop", Group: "Info", Type: "vod", URL: "https://example.com/loop.mp4"}}
+	m := matchExisting(entries, []store.Stream{{ID: 7, Name: "Loop", StreamType: "live", SourceURL: "https://example.com/loop.mp4"}}, 0)
+	if m[0] == nil || m[0].ID != 7 || m[0].By != "url" {
+		t.Fatalf("match %+v", m[0])
+	}
+}

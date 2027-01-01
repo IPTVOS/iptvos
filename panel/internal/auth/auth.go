@@ -202,8 +202,15 @@ func CheckAccount(u *store.User) error {
 	return nil
 }
 
-// Authenticate validates XC-style username/password credentials.
+// Authenticate is AuthenticateFrom for a caller that does not know the
+// client's address.
 func (s *Service) Authenticate(ctx context.Context, username, password string) (*store.User, error) {
+	return s.AuthenticateFrom(ctx, username, password, "")
+}
+
+// AuthenticateFrom validates XC-style username/password credentials. ip is
+// the client's address, kept with a refusal.
+func (s *Service) AuthenticateFrom(ctx context.Context, username, password, ip string) (*store.User, error) {
 	if username == "" || password == "" {
 		return nil, ErrMissingCredentials
 	}
@@ -221,13 +228,13 @@ func (s *Service) Authenticate(ctx context.Context, username, password string) (
 	fp := hex.EncodeToString(sum[:])
 	if !s.c.CredVerified(ctx, fp) {
 		if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) != nil {
-			s.deny(ctx, u, ErrInvalidCredentials, "")
+			s.deny(ctx, u, ErrInvalidCredentials, ip)
 			return nil, ErrInvalidCredentials
 		}
 		_ = s.c.MarkCredVerified(ctx, fp)
 	}
 	if err := CheckAccount(u); err != nil {
-		s.deny(ctx, u, err, "")
+		s.deny(ctx, u, err, ip)
 		return u, err
 	}
 	return u, nil
@@ -338,7 +345,15 @@ func denialReason(err error) string {
 	return ""
 }
 
-// deny remembers why a line was refused (tickets show it).
+// Refused remembers a refusal that was decided outside this package (the
+// connection limit, a link of a line that ran out). The same reason from the
+// same address counts once a minute.
+func (s *Service) Refused(ctx context.Context, u *store.User, err error, ip string) {
+	s.deny(ctx, u, err, ip)
+}
+
+// deny remembers why a line was refused (tickets and the line's IP history
+// show it).
 func (s *Service) deny(ctx context.Context, u *store.User, err error, ip string) {
 	if u == nil || s.c == nil {
 		return

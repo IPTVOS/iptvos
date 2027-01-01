@@ -12,7 +12,7 @@ import { useBackToList } from '../../lib/backToList';
 import { useAuth } from '../../lib/auth';
 import { fmtDate, fmtRelative } from '../../lib/format';
 import {
-  apiForm, fmtDuration, minutesLeft, useSavedReplies, useTicketMeta, useTicketMutation, useTicketRefresh, useTicketView, type LineContext, type Ticket, type TicketStatus, type TicketView,
+  apiForm, fmtDuration, minutesLeft, useSavedReplies, useTicketMeta, useTicketMutation, useTicketRefresh, useTicketView, type LineContext, type Ticket, type TicketStatus, type TicketView, denialTone,
 } from '../../lib/tickets';
 import { Stars, RateBox } from './Rating';
 import { Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, Checkbox, Field, Input, Select, Skeleton, Textarea, useLeaveGuard, useToast } from '../../components/ui';
@@ -242,8 +242,6 @@ function DetailsCard({ v, editable, patch }: { v: TicketView; editable: boolean;
     </Card>
   );
 }
-
-const denialTone = (r: string) => (r === 'wrong_password' || r === 'max_connections' ? 'warning' : 'danger');
 
 /** The line: state now, recent addresses, why it was refused, the channel. */
 function LineCard({ ctx, snapshot, ticket, actions }: { ctx: LineContext; snapshot?: LineContext; ticket: Ticket; actions: boolean }) {

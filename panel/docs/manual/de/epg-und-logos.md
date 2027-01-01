@@ -21,7 +21,7 @@ Im Menü findest du den EPG unter **Streams › EPG**, die Logo-Bibliothek unter
 
 | Begriff | Was es ist |
 |---|---|
-| **EPG-Quelle** | Eine XMLTV-Datei (`.xml` oder `.xml.gz`) im Internet, aus der das Panel das Programm vieler Sender holt. |
+| **EPG-Quelle** | Eine XMLTV-Datei (`.xml` oder `.xml.gz`) im Internet oder eine, die du hochlädst, aus der das Panel das Programm vieler Sender holt. |
 | **Guide-Kanal** | Ein Sender in einer EPG-Quelle, mit eigener ID, z. B. `MusterSport.de`. |
 | **EPG-Kanal-ID** (tvg-id) | Die ID des Guide-Kanals, die bei einem deiner Kanäle eingetragen ist. Darüber findet das Panel dessen Programm. |
 | **Priorität** | Entscheidet, welche Quelle gewinnt, wenn mehrere Quellen dieselbe ID kennen. Niedriger gewinnt. |
@@ -75,12 +75,16 @@ kostenpflichtigen Guide-Dienstes).
 Der erste Import läuft sofort im Hintergrund. Nach kurzer Zeit zeigt die Zeile
 unter **Daten**, wie viele Kanäle und Sendungen die Quelle hat.
 
+Hast du den Guide als Datei statt als Adresse? Dann wähle **Datei** und such sie aus.
+
 Die Felder im Überblick:
 
 | Feld | Wirkung |
 |---|---|
 | **Name** | Nur für dich, bis 100 Zeichen. |
+| **Von einer URL** / **Datei** | Woher der Guide kommt: von einer Adresse oder aus einer Datei, die du hochlädst. |
 | **XMLTV-URL** | Adresse der Datei, `http://` oder `https://`, unkomprimiert oder gzip. |
+| **XMLTV-Datei auswählen …** | Die Datei, unkomprimiert oder gzip, bis 256 MB. Andere Archive (`.xz`, `.zip`) musst du vorher entpacken. |
 | **Priorität** | 0 bis 1000, Vorgabe 100 (IPTV OS EPG: 200). Niedriger gewinnt (Abschnitt 3.1). |
 | **Aktualisieren alle** | 1 bis 168 Stunden, Vorgabe 12. |
 | **Zeitversatz** | Verschiebt alle Sendungen dieser Quelle, z. B. wenn der Guide in der falschen Zeitzone ist. Gilt sofort, ohne neuen Import. |
@@ -114,6 +118,11 @@ Gut zu wissen:
 - Änderst du die **XMLTV-URL** einer vorhandenen Quelle, holt das Panel die
   neue Datei erst beim nächsten planmäßigen Abruf. Willst du sie sofort,
   wähle **Jetzt importieren**.
+- Eine hochgeladene Datei behält das Panel und liest sie bei jeder Aktualisierung
+  neu. So kommen die späteren Tage eines langen Guides von selbst dazu. Ist ihr
+  Programm zu Ende, zeigt die Quelle einen Fehler: Öffne sie, wähle eine neue
+  Datei und speichere. Die neue ersetzt die alte und wird sofort importiert. Mit
+  der Quelle wird auch ihre Datei gelöscht.
 - Schlägt ein Import fehl, versucht das Panel es nach einer Stunde wieder. Das
   Dashboard meldet dann „EPG-Quelle … konnte nicht
   importiert werden“.
