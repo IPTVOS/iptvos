@@ -101,6 +101,7 @@ type Timing struct {
 	FPSWindow      time.Duration // 10 s: the window of the FPS drop detector (Options.FPSRestart)
 
 	qualityWindow time.Duration // QualityWindow (tests shorten it)
+	inputTick     time.Duration // the second of the input meters (tests shorten it)
 }
 
 func (t Timing) withDefaults() Timing {
@@ -175,7 +176,9 @@ type sourceState struct {
 	breakerOpens int
 	stalledAt    time.Time // its last stall after it had played
 	lastErr      string
-	poorAt       time.Time // when it was left because its picture stood still or its sound was gone (zero: no such thing since it last played well)
+	poorAt       time.Time // when it was left because its picture stood still, its sound was gone or its input was damaged (zero: no such thing since it last played well)
+	poorInput    bool      // … and it was its input
+	empties      int       // sessions in a row that were answered without any data (source.Empty)
 }
 
 // Status is a snapshot of a channel.
@@ -200,6 +203,7 @@ type Status struct {
 	LastFailedAt time.Time     // when it happened
 	FailedSource int           // the source of LastFailure (0 the primary)
 	FirstPicture time.Duration // from its start to the first picture a viewer can begin with; 0: none yet, or Direct Source
+	Input        Input         // what was wrong with the playing source's packets in the last minute (input.go)
 	Quarantined  bool          // its TLS sources run in a worker process of their own
 }
 
@@ -218,6 +222,7 @@ type Channel struct {
 	fps    *fpsMeter     // Options.FPSRestart (fps.go); nil: off
 	heard  bool          // the channel had sound once (run's goroutine, swap.go)
 	q      *qualityMeter // frozen picture, no audio, loops (quality.go)
+	in     inputMeter    // damaged input of the playing source (input.go; run's goroutine)
 
 	viewers  atomic.Int32
 	holds    atomic.Int32 // recorders: keep the channel running, not viewers
@@ -242,6 +247,7 @@ type Channel struct {
 	lastFail   string
 	lastFailAt time.Time
 	lastFailIx int
+	input      Input // the meter's last second
 
 	restart chan struct{} // Restart: the sources are read again
 	changed chan struct{} // SetSources: the source list changed
@@ -486,6 +492,7 @@ func (c *Channel) Status() Status {
 		Switches: c.switches.Load(), Failures: c.failures.Load(), Stalls: c.stalls.Load(),
 		FirstPicture: time.Duration(c.first.Load()),
 		Joints:       c.nstats.Joints, Dropped: c.nstats.Dropped, Keyframes: c.nstats.Keyframes, PMTVersion: c.nstats.PMTVersion,
+		Input: c.input,
 	}
 	select {
 	case <-c.done:
@@ -667,8 +674,16 @@ func (c *Channel) run(ctx context.Context) {
 		if idx == 0 { // read just now
 			c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
 		}
+		if source.Empty(res.err) && res.played == 0 {
+			st.empties++
+		} else {
+			st.empties = 0
+		}
 		switch {
-		case kind == source.KindDead:
+		case kind == source.KindDead, st.empties >= 2:
+			// refused; or answered without any data for the second time in
+			// a row, which is a refusal in the source's own words
+			st.empties = 0
 			c.openBreaker(idx)
 			next = idx + 1
 		default:
@@ -776,9 +791,10 @@ type sess struct {
 	ended  bool         // done was received
 	won    *atomic.Bool // the backup of a race: set once it plays (RaceLost)
 
-	data    atomic.Bool // it sent something
-	only    bool        // the channel has no other source
-	patient bool        // and it stalled a short while ago, after it had played
+	in      source.Counters // what its reader finds wrong with the packets
+	data    atomic.Bool     // it sent something
+	only    bool            // the channel has no other source
+	patient bool            // and it stalled a short while ago, after it had played
 }
 
 // finish records that done was received and releases the session's context.
@@ -809,7 +825,7 @@ func (c *Channel) open(ctx context.Context, idx int, beside bool) *sess {
 	cancel := func() { cause(nil) }
 	s := &sess{src: src, ev: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel, lose: func() { cause(ErrLostRace) }, start: time.Now(), only: only, patient: patient, won: won}
 	go func() {
-		err := c.rd.Run(sctx, spec, func() time.Duration { return c.stallTime(s) }, func(b []byte) {
+		err := c.rd.Run(source.WithCounters(sctx, &s.in), spec, func() time.Duration { return c.stallTime(s) }, func(b []byte) {
 			s.data.Store(true)
 			select {
 			case s.ev <- b:
@@ -875,6 +891,13 @@ func (c *Channel) write(b []byte) {
 	source.PutBatch(b)
 }
 
+// setInput publishes the input meter's second for Status.
+func (c *Channel) setInput(in Input) {
+	c.mu.Lock()
+	c.input = in
+	c.mu.Unlock()
+}
+
 func (c *Channel) flush() {
 	c.buf.Flush()
 	c.mu.Lock()
@@ -913,8 +936,13 @@ func (c *Channel) session(ctx context.Context) result {
 	if c.fps != nil {
 		c.fps.restart()
 	}
+	c.in.follow(&act.in)
+	c.setInput(Input{})
 	defer c.active.Store(-1) // it plays from its first data on: a source that fails before never counted as playing
 	var firstData time.Time
+	var candIn inputMeter
+	inTick := time.NewTicker(c.t.inputSecond())
+	defer inTick.Stop()
 
 	var sw swap
 	var cand *sess
@@ -948,6 +976,7 @@ func (c *Channel) session(ctx context.Context) result {
 			cctx = context.WithValue(ctx, startingKey{}, true)
 		}
 		cand, candIdx, candStart = c.open(cctx, idx, true), idx, false
+		candIn.follow(&cand.in)
 		sw.prev, sw.last = 0, 0
 		if sw.leaves || idx == 0 && c.mainWasPoor() {
 			sw.judge = newQualityMeter(false)
@@ -968,7 +997,11 @@ func (c *Channel) session(ctx context.Context) result {
 		if sw.leaves {
 			c.judgeEnd(&sw, nil)
 		} else {
-			c.primaryFailed(cand.src, "the picture stood still or the sound was gone")
+			why := "the picture stood still or the sound was gone"
+			if c.mainWasDamaged() {
+				why = whyInput
+			}
+			c.primaryFailed(cand.src, why)
 			c.log.Info("the primary source is still poor, staying")
 			waits = false
 		}
@@ -990,7 +1023,7 @@ func (c *Channel) session(ctx context.Context) result {
 		ok := from != to && to < len(c.cfg.Sources) && reflect.DeepEqual(c.cfg.Sources[to], cand.src)
 		if ok {
 			c.cur = to
-			c.src[to].fails, c.src[to].retried, c.src[to].poorAt = 0, false, time.Time{}
+			c.src[to].fails, c.src[to].retried, c.src[to].poorAt, c.src[to].poorInput = 0, false, time.Time{}, false
 			if sw.leaves {
 				c.leftPoor(from, sw.why)
 			}
@@ -1032,6 +1065,8 @@ func (c *Channel) session(ctx context.Context) result {
 		}
 		sw = swap{}
 		act = cand
+		c.in = candIn // what was counted beside the other source is its history
+		c.setInput(c.in.sum)
 		firstData = time.Time{}
 		if len(candQ) > 0 { // it sent data; without, it plays from its first (the act.ev case)
 			firstData = cand.start
@@ -1119,6 +1154,11 @@ func (c *Channel) session(ctx context.Context) result {
 				played = time.Since(firstData)
 			}
 			return result{err: err, played: played, took: time.Since(act.start), primary: waits}
+		case <-inTick.C:
+			c.setInput(c.in.tick())
+			if cand != nil {
+				candIn.tick()
+			}
 		case now := <-idleTick.C:
 			if c.idle() {
 				act.abandon()
@@ -1196,6 +1236,9 @@ func (c *Channel) session(ctx context.Context) result {
 					candQ, candBytes = sw.trim(candQ, candBytes)
 				}
 				good, ok := c.better(sw.judge)
+				if good && ok {
+					good, ok = c.cleaner(&candIn, sw.leaves && sw.why == whyInput, !sw.leaves && c.mainWasDamaged())
+				}
 				switch {
 				case candBytes > c.t.MaxBufferBytes, ok && !good:
 					notBetter()
