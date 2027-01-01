@@ -80,8 +80,8 @@ export function useSaveUser() {
 }
 
 export function useDeleteUser() {
-  const invalidate = useInvalidate('users', 'stats', 'connections');
-  const credits = useInvalidate('credit-log', 'me');
+  const invalidate = useInvalidate('users', 'stats', 'dashboard', 'connections');
+  const credits = useInvalidate('credit-log', 'me', 'accounts');
   return useMutation({
     mutationFn: (id: number) => api<{ refunded: number } | undefined>('DELETE', `/api/admin/lines/${id}`),
     onSuccess: () => { invalidate(); credits(); },
@@ -267,12 +267,12 @@ export function useSaveBouquet() {
 }
 
 export function useDeleteBouquet() {
-  const invalidate = useInvalidate('bouquets', 'users', 'categories');
+  const invalidate = useInvalidate('bouquets', 'bouquet', 'users', 'vod-libraries', 'categories', 'packages', 'restream-packages', 'setup');
   return useMutation({ mutationFn: (id: number) => api('DELETE', `/api/admin/bouquets/${id}`), onSuccess: invalidate });
 }
 
 export function useDeleteBouquets() {
-  const invalidate = useInvalidate('bouquets', 'users', 'categories');
+  const invalidate = useInvalidate('bouquets', 'bouquet', 'users', 'vod-libraries', 'categories', 'packages', 'restream-packages', 'setup');
   return useMutation({ mutationFn: (ids: number[]) => deleteEach(ids, (id) => `/api/admin/bouquets/${id}`), onSettled: invalidate });
 }
 
@@ -472,7 +472,7 @@ export const useLineAccess = (id: number | null) =>
   useQuery({ queryKey: ['line-access', id], queryFn: () => api<LineAccess>('GET', `/api/admin/lines/${id}/access`), enabled: !!id });
 
 export function useExtendLine() {
-  const invalidate = useInvalidate('users', 'dashboard', 'me');
+  const invalidate = useInvalidate('users', 'dashboard', 'me', 'credit-log', 'accounts');
   return useMutation({
     mutationFn: ({ id, body }: { id: number; body: { package_id?: number; days?: number } }) => api<User & { charged?: number }>('POST', `/api/admin/lines/${id}/extend`, body),
     onSuccess: invalidate,
@@ -620,7 +620,7 @@ export type ImportRequest = ImportSource & ImportDelivery & { mapping: ImportMap
   update_servers?: boolean; update_archive?: boolean; update_epg?: boolean }; // what updated live channels take over (else they keep their own)
 
 export function useImportRun(onPhase?: (p: ImportPhase) => void) {
-  const invalidate = useInvalidate('streams', 'categories', 'bouquets', 'stats', 'vod-libraries');
+  const invalidate = useInvalidate('streams', 'categories', 'bouquets', 'stats', 'vod-libraries', 'vod-items', 'titles');
   return useMutation({ mutationFn: (body: ImportRequest) => importJob<ImportResult>('run', body, onPhase), onSuccess: invalidate });
 }
 
