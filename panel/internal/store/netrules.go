@@ -6,7 +6,8 @@ import (
 )
 
 // NetRule is one security rule: kind block_ip | block_asn | allow_ip |
-// allow_asn | block_ua, its value (IP / CIDR, ASN number, user agent part).
+// allow_asn | block_ua | block_ua_exact, its value (IP / CIDR, ASN number,
+// a part of a user agent, a whole user agent).
 type NetRule struct {
 	ID        int64      `json:"id"`
 	Kind      string     `json:"kind"`
