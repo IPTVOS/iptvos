@@ -12,6 +12,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
+	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 )
 
 // Quick tools: maintenance in one click, each showing first how many things it
@@ -245,6 +246,7 @@ func (h *Handler) runTool(w http.ResponseWriter, r *http.Request) {
 		for _, id := range ids {
 			if u, err := h.st.DeleteUser(ctx, id); err == nil {
 				_ = h.c.InvalidateUser(ctx, u)
+				h.hooks.Publish(ctx, "line.deleted", u.OwnerID, webhooks.LineData(u))
 				done++
 			}
 		}
