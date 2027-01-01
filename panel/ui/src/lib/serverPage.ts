@@ -336,23 +336,26 @@ export function serverTotals(list: ListServer[]) {
 // ---- advice from the last day's load ---------------------------------------------------------------------------
 
 /** What the last day says about a server: how full its tightest resource was in the busiest 5 % of the minutes. */
-export interface LoadAdvice { tight: boolean; what: 'cpu' | 'mem' | 'net'; pct: number; at: string; viewers: number }
+export interface LoadAdvice { tight: boolean; what: 'cpu' | 'mem'; pct: number; at: string; viewers: number }
 
 /** From this share in the busiest 5 % of the minutes a server is tight. */
 const TIGHT = 85;
-/** Fewer minutes than an hour say nothing about a day. */
-const ENOUGH = 60;
+/** Fewer minutes than 20 hours say nothing about a day: its evening may be missing. */
+const ENOUGH = 20 * 60;
 
-/** mbps: its network card's speed (0: unknown, the network is left out). at: the minute with the most viewers. */
-export function loadAdvice(points: LoadPoint[], mbps: number): LoadAdvice | null {
+/**
+ * at: the minute with the most viewers. The network is left out: the charts'
+ * figures are the sum of all interfaces and count a bond, a bridge or a VLAN
+ * twice; its own line says when the card is full.
+ */
+export function loadAdvice(points: LoadPoint[]): LoadAdvice | null {
   if (points.length < ENOUGH) return null;
   const p95 = (v: (number | null | undefined)[]) => {
     const s = v.filter((x): x is number => x != null).sort((a, b) => a - b);
     return s.length < ENOUGH ? null : s[Math.floor(0.95 * (s.length - 1))];
   };
-  const net = (p: LoadPoint) => (mbps > 0 && (p.net_in != null || p.net_out != null) ? Math.max(p.net_in ?? 0, p.net_out ?? 0) / (mbps * 1e4) : null);
   const all: { what: LoadAdvice['what']; pct: number | null }[] = [
-    { what: 'cpu', pct: p95(points.map((p) => p.cpu)) }, { what: 'mem', pct: p95(points.map((p) => p.mem)) }, { what: 'net', pct: p95(points.map(net)) }];
+    { what: 'cpu', pct: p95(points.map((p) => p.cpu)) }, { what: 'mem', pct: p95(points.map((p) => p.mem)) }];
   const worst = all.filter((x): x is { what: LoadAdvice['what']; pct: number } => x.pct != null).sort((a, b) => b.pct - a.pct)[0];
   if (!worst) return null;
   const top = points.reduce((a, b) => (b.viewers > a.viewers ? b : a));

@@ -210,14 +210,13 @@ test('which viewers a server prefers', () => {
 });
 
 test('the advice from the last day: the tightest part in the busiest minutes, nothing without enough minutes', () => {
-  const day = (f) => Array.from({ length: 200 }, (_, i) => ({ t: new Date(Date.UTC(2027, 0, 1, 0, i)).toISOString(), cpu: 30, mem: 40, disk: 5, net_in: 1e6, net_out: 100e6, viewers: i === 70 ? 90 : 10, ...f(i) }));
-  assert.equal(loadAdvice(day(() => ({})).slice(0, 59), 1000), null);
-  assert.deepEqual(loadAdvice(day(() => ({})), 1000), { tight: false, what: 'mem', pct: 40, at: '2027-01-01T01:10:00.000Z', viewers: 90 });
+  const day = (f) => Array.from({ length: 1440 }, (_, i) => ({ t: new Date(Date.UTC(2027, 0, 1, 0, i)).toISOString(), cpu: 30, mem: 40, disk: 5, net_in: 1e6, net_out: 100e6, viewers: i === 70 ? 90 : 10, ...f(i) }));
+  assert.equal(loadAdvice(day(() => ({})).slice(0, 1199)), null);
+  assert.deepEqual(loadAdvice(day(() => ({}))), { tight: false, what: 'mem', pct: 40, at: '2027-01-01T01:10:00.000Z', viewers: 90 });
   // a few busy minutes are no reason; a tenth of the day is
-  assert.equal(loadAdvice(day((i) => (i < 5 ? { cpu: 99 } : {})), 1000).tight, false);
-  const busy = loadAdvice(day((i) => (i < 20 ? { cpu: 97 } : {})), 1000);
+  assert.equal(loadAdvice(day((i) => (i < 50 ? { cpu: 99 } : {}))).tight, false);
+  const busy = loadAdvice(day((i) => (i < 150 ? { cpu: 97 } : {})));
   assert.deepEqual([busy.tight, busy.what, busy.pct], [true, 'cpu', 97]);
-  // the network counts only when the card's speed is known
-  assert.equal(loadAdvice(day(() => ({ net_out: 900e6 })), 1000).what, 'net');
-  assert.equal(loadAdvice(day(() => ({ net_out: 900e6 })), 0).what, 'mem');
+  // the sum of all interfaces says nothing about the card
+  assert.equal(loadAdvice(day(() => ({ net_out: 9e9 }))).what, 'mem');
 });
