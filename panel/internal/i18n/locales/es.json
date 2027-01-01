@@ -9375,8 +9375,11 @@
   "admin.mr_title": "Reglas de coincidencia",
   "admin.mr_sub": "Una película o serie nueva con este título se busca en TMDB con otro título, o es el título de TMDB con el identificador que usted indique. Los títulos ya asociados se quedan como están.",
   "admin.mr_file_title": "Título del archivo o de la entrada de la lista",
-  "admin.mr_target": "Título de búsqueda o identificador de TMDB",
-  "admin.mr_target_hint": "Solo cifras: el identificador de TMDB. Cualquier otra cosa: el título que se busca.",
+  "admin.mr_file_hint": "Tal como figura en el nombre del archivo o en la lista. La etiqueta de idioma, el año y la calidad se leen como en la importación: una regla con año solo vale para el título de ese año.",
+  "admin.mr_target": "Buscar por",
+  "admin.mr_search_title": "Título de búsqueda",
+  "admin.mr_tmdb_id": "Identificador de TMDB",
+  "admin.mr_tmdb_id_invalid": "El identificador de TMDB es un número.",
   "admin.mr_kind": "Tipo",
   "admin.mr_add": "Añadir la regla",
   "admin.mr_search_as": "se busca como «{title}»",
@@ -9390,5 +9393,6 @@
   "error.picture_url": "La imagen debe ser una dirección http o https, o una imagen subida al panel.",
   "error.picture_invalid": "La imagen debe ser un PNG o JPEG de 16 a 4000 píxeles y de 4 MB como máximo.",
   "error.trailer_invalid": "El tráiler debe ser la dirección de un vídeo de YouTube o su clave.",
-  "error.match_rule_exists": "Ya existe una regla para este título."
+  "error.match_rule_exists": "Ya existe una regla para este título.",
+  "error.match_rule_title": "No se puede leer ningún título en este nombre."
 }

@@ -324,6 +324,10 @@ func (h *Handler) addMatchRule(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.match_rule_exists")
 		return
 	}
+	if errors.Is(err, store.ErrInvalid) { // nothing but tags, a year or punctuation
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.match_rule_title")
+		return
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return

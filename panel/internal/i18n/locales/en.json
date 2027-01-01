@@ -9375,8 +9375,11 @@
   "admin.mr_title": "Matching rules",
   "admin.mr_sub": "A new movie or series with this title is looked up on TMDB under another title, or is the TMDB title with the id you give. Titles that are matched already stay as they are.",
   "admin.mr_file_title": "Title of the file or playlist entry",
-  "admin.mr_target": "Search title or TMDB id",
-  "admin.mr_target_hint": "Only digits: the TMDB id. Anything else: the title to search for.",
+  "admin.mr_file_hint": "As it stands in the file name or the playlist. Language tag, year and quality are read as at the import: a rule with a year is for the title of that year only.",
+  "admin.mr_target": "Look it up by",
+  "admin.mr_search_title": "Search title",
+  "admin.mr_tmdb_id": "TMDB id",
+  "admin.mr_tmdb_id_invalid": "The TMDB id is a number.",
   "admin.mr_kind": "Kind",
   "admin.mr_add": "Add rule",
   "admin.mr_search_as": "searched as “{title}”",
@@ -9390,5 +9393,6 @@
   "error.picture_url": "The picture must be an http or https address, or a picture uploaded to the panel.",
   "error.picture_invalid": "The picture must be a PNG or JPEG image of 16 to 4000 pixels and at most 4 MB.",
   "error.trailer_invalid": "The trailer must be the address of a YouTube video or its key.",
-  "error.match_rule_exists": "There is already a rule for this title."
+  "error.match_rule_exists": "There is already a rule for this title.",
+  "error.match_rule_title": "No title can be read from this name."
 }

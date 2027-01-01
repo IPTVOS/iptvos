@@ -231,7 +231,7 @@ func (s *Service) fill(ctx context.Context, c *tmdb.Client, it store.PendingItem
 	id := it.TMDB
 	var err error
 	if id == 0 { // a title not matched yet: the operator's matching rule says what it is, or what to look for
-		if rule := s.st.MatchRuleFor(ctx, it.Kind, it.Title); rule != nil {
+		if rule := s.st.MatchRuleFor(ctx, it.Kind, it.Title, it.Year); rule != nil {
 			id = rule.TMDB
 			if rule.SearchTitle != "" {
 				it.Title, it.IMDB, it.TVDB = rule.SearchTitle, "", 0

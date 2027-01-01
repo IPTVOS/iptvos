@@ -9375,8 +9375,11 @@
   "admin.mr_title": "Zuordnungsregeln",
   "admin.mr_sub": "Ein neuer Film oder eine neue Serie mit diesem Titel wird bei TMDB unter einem anderen Titel gesucht oder ist der TMDB-Titel mit der angegebenen ID. Bereits zugeordnete Titel bleiben, wie sie sind.",
   "admin.mr_file_title": "Titel der Datei oder des Playlist-Eintrags",
-  "admin.mr_target": "Suchtitel oder TMDB-ID",
-  "admin.mr_target_hint": "Nur Ziffern: die TMDB-ID. Alles andere: der Titel, nach dem gesucht wird.",
+  "admin.mr_file_hint": "So, wie er im Dateinamen oder in der Playlist steht. Sprachkürzel, Jahr und Qualität werden wie beim Import gelesen: Eine Regel mit Jahr gilt nur für den Titel dieses Jahres.",
+  "admin.mr_target": "Suchen nach",
+  "admin.mr_search_title": "Suchtitel",
+  "admin.mr_tmdb_id": "TMDB-ID",
+  "admin.mr_tmdb_id_invalid": "Die TMDB-ID ist eine Zahl.",
   "admin.mr_kind": "Art",
   "admin.mr_add": "Regel hinzufügen",
   "admin.mr_search_as": "gesucht als „{title}“",
@@ -9390,5 +9393,6 @@
   "error.picture_url": "Das Bild muss eine http- oder https-Adresse oder ein im Panel hochgeladenes Bild sein.",
   "error.picture_invalid": "Das Bild muss ein PNG oder JPEG mit 16 bis 4000 Pixeln und höchstens 4 MB sein.",
   "error.trailer_invalid": "Der Trailer muss die Adresse eines YouTube-Videos oder sein Schlüssel sein.",
-  "error.match_rule_exists": "Für diesen Titel gibt es bereits eine Regel."
+  "error.match_rule_exists": "Für diesen Titel gibt es bereits eine Regel.",
+  "error.match_rule_title": "Aus diesem Namen lässt sich kein Titel lesen."
 }

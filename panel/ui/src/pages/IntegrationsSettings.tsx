@@ -9,7 +9,7 @@ import { fmtRelative } from '../lib/format';
 import { useSetTMDB, useTMDBStatus } from '../lib/queries';
 import type { MatchRule, SettingsValues } from '../lib/types';
 import { NumberField } from './NumberField';
-import { Badge, Button, Card, CardBody, CardGrid, CardHeader, Field, Input, PasswordInput, Select, Skeleton, buttonClass, useConfirm, useToast, type Accent } from '../components/ui';
+import { Badge, Button, Card, CardBody, CardGrid, CardHeader, Field, Input, PasswordInput, Segmented, Select, Skeleton, buttonClass, useConfirm, useToast, type Accent } from '../components/ui';
 
 type Key = 'mail' | 'ticket_mailbox' | 'tmdb' | 'cloudflare' | 'proxycheck' | '11pay' | 'notify';
 interface Integration { key: Key; state: 'ok' | 'off' | 'error'; count?: number; detail?: string; error?: string; problem?: string; error_at?: string; ok_at?: string }
@@ -150,15 +150,17 @@ function MatchRules() {
   const rules = useQuery({ queryKey: ['match-rules'], queryFn: () => api<MatchRule[]>('GET', '/api/admin/vod/match-rules'), enabled: can('vod', 'read') });
   const [kind, setKind] = useState<'movie' | 'series'>('movie');
   const [title, setTitle] = useState('');
+  const [by, setBy] = useState<'title' | 'id'>('title');
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
   if (!can('vod', 'read')) return null;
   const done = () => qc.invalidateQueries({ queryKey: ['match-rules'] });
   const add = async () => {
     const to = target.trim();
+    if (by === 'id' && !(/^\d{1,9}$/.test(to) && Number(to) > 0)) { toast(t('admin.mr_tmdb_id_invalid'), 'error'); return; }
     setBusy(true);
     try {
-      await api('POST', '/api/admin/vod/match-rules', { kind, title: title.trim(), ...(/^\d+$/.test(to) ? { tmdb_id: Number(to) } : { search_title: to }) });
+      await api('POST', '/api/admin/vod/match-rules', { kind, title: title.trim(), ...(by === 'id' ? { tmdb_id: Number(to) } : { search_title: to }) });
       setTitle(''); setTarget('');
       void done();
     } catch (e) { toast((e as Error).message, 'error'); }
@@ -185,8 +187,19 @@ function MatchRules() {
         </ul>
       )}
       {canWrite && <>
-        <Field label={t('admin.mr_file_title')}>{(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />}</Field>
-        <Field label={t('admin.mr_target')} hint={t('admin.mr_target_hint')}>{(id) => <Input id={id} value={target} onChange={(e) => setTarget(e.target.value)} maxLength={300} />}</Field>
+        <Field label={t('admin.mr_file_title')} hint={t('admin.mr_file_hint')}>{(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />}</Field>
+        <Field label={t('admin.mr_target')}>
+          {(id) => (
+            <div className="space-y-2">
+              <Segmented<'title' | 'id'> value={by} onChange={(v) => { setBy(v); setTarget(''); }} options={[
+                { value: 'title', label: t('admin.mr_search_title') },
+                { value: 'id', label: t('admin.mr_tmdb_id') },
+              ]} />
+              <Input id={id} value={target} onChange={(e) => setTarget(e.target.value)} maxLength={by === 'id' ? 9 : 300} inputMode={by === 'id' ? 'numeric' : undefined}
+                aria-label={t(by === 'id' ? 'admin.mr_tmdb_id' : 'admin.mr_search_title')} />
+            </div>
+          )}
+        </Field>
         <div className="flex items-center justify-end gap-2">
           <div className="w-36"><Select value={kind} onChange={(e) => setKind(e.target.value as 'movie' | 'series')} aria-label={t('admin.mr_kind')}>
             <option value="movie">{t('admin.movie')}</option>

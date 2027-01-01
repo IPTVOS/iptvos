@@ -110,6 +110,13 @@ func TestEditTitleDetails(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { _, _ = h.st.Pool().Exec(ctx, `DELETE FROM vod_match_rules WHERE title = $1`, "Rights "+sfx) })
+	// a rule's title is read as the import reads a name; one with nothing to read is refused in words
+	if w := jsonCall("admin", "POST", "/api/admin/vod/match-rules", `{"kind":"movie","title":"EN \u007c rights `+sfx+`","search_title":"1917"}`); w.Code != http.StatusConflict {
+		t.Errorf("the same title as a file name: %d %s", w.Code, w.Body)
+	}
+	if w := jsonCall("admin", "POST", "/api/admin/vod/match-rules", `{"kind":"movie","title":"( - )","search_title":"1917"}`); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "No title can be read") {
+		t.Errorf("a name without a title: %d %s", w.Code, w.Body)
+	}
 	it, err := h.st.ItemByID(ctx, res.ItemIDs[show.Ref()])
 	if err != nil || it.Overview != "Typed by hand." || len(it.OwnFields) != 1 {
 		t.Fatalf("after the edits: %+v %v", it, err)
@@ -162,4 +169,66 @@ func TestEditTitleDetails(t *testing.T) {
 		t.Error("the edit is not in the audit log")
 	}
 	t.Cleanup(func() { _, _ = h.st.Pool().Exec(ctx, `DELETE FROM audit_log WHERE actor LIKE '%' || $1`, sfx) })
+}
+
+// TestSplitTitleKeepsOwn: the title a language gets of its own keeps what the
+// operator typed and does not depend on the language, locked as before, and
+// the seasons' own details; title and plot are fetched in its language.
+func TestSplitTitleKeepsOwn(t *testing.T) {
+	r := newVODRig(t)
+	r.list("DE | Series $T ; North Pier S01 E01 ; http://one.example/series/u/p/$T1.mkv", "DE | Series $T ; North Pier S01 E02 ; http://one.example/series/u/p/$T2.mkv",
+		"DE | Series $T ; North Pier S01 E04 ; http://one.example/series/u/p/$T5.mkv", "EN | Series $T ; North Pier S01 E01 ; http://one.example/series/u/p/$T3.mkv",
+		"EN | Series $T ; North Pier S01 E03 ; http://one.example/series/u/p/$T4.mkv")
+	r.importAll(map[string]any{"as_series": true}, "DE | Series $T", "EN | Series $T")
+	// one title of both languages, as in TestSplitTitle
+	de, en := r.id(`SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '1.mkv'`, r.tag), r.id(`SELECT item_id FROM vod_files WHERE source_url LIKE '%' || $1 || '3.mkv'`, r.tag)
+	r.exec(`UPDATE vod_files f SET episode_id = o.id, item_id = $1 FROM vod_episodes e JOIN vod_episodes o ON o.item_id = $1 AND o.season = e.season AND o.episode = e.episode
+		WHERE f.episode_id = e.id AND e.item_id = $2`, de, en)
+	r.exec(`UPDATE vod_episodes SET item_id = $1 WHERE item_id = $2 AND EXISTS (SELECT 1 FROM vod_files f WHERE f.episode_id = vod_episodes.id)`, de, en)
+	r.exec(`UPDATE vod_files f SET item_id = $1 FROM vod_episodes e WHERE e.id = f.episode_id AND e.item_id = $1`, de)
+	r.exec(`DELETE FROM vod_items WHERE id = $1`, en)
+	r.exec(`UPDATE vod_items SET language = '', tmdb_id = 0 WHERE id = $1`, de)
+	found := store.ItemMetadata{TMDB: 78, Title: "Nordpier", Overview: "Gefundener Text.", Poster: "https://img.test/found.jpg", Genres: []string{"Drama"}, GenreIDs: []int{18}, Runtime: 45}
+	if err := r.st.SaveItemMetadata(r.ctx, de, found); err != nil {
+		t.Fatal(err)
+	}
+	p := func(s string) *string { return &s }
+	own := "/logos/own/titles/0123456789abcdef01234567.jpg"
+	if err := r.st.EditItem(r.ctx, de, store.ItemEdit{Title: p("Mein Nordpier"), Overview: p("Mein Text."), Poster: &own, Genres: &[]string{"Harbour"}, Country: p("Nowhere")}); err != nil {
+		t.Fatal(err)
+	}
+	first := r.id(`SELECT id FROM vod_episodes WHERE item_id = $1 AND season = 1 AND episode = 1`, de)
+	if err := r.st.EditEpisode(r.ctx, de, first, store.EpisodeEdit{Title: p("Erste Folge"), Still: &own}); err != nil {
+		t.Fatal(err)
+	}
+	third := r.id(`SELECT id FROM vod_episodes WHERE item_id = $1 AND season = 1 AND episode = 3`, de)
+	if err := r.st.EditEpisode(r.ctx, de, third, store.EpisodeEdit{Title: p("Dritte Folge"), AirDate: p("2020-02-03")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.SetSeason(r.ctx, de, store.Season{Season: 1, Name: "Spring", Poster: own}); err != nil {
+		t.Fatal(err)
+	}
+
+	made := r.call(r.splitTitle, "POST", "", de, nil, 200)["item_ids"].([]any)
+	other := int64(made[0].(float64))
+	const state = `SELECT language || ' | ' || array_to_string(ARRAY(SELECT unnest(own_fields) ORDER BY 1), ',') || ' | ' || title || ' | ' || overview || ' | ' || poster || ' | ' ||
+		array_to_string(genres, ',') || ' | ' || country || ' | ' || found::text FROM vod_items WHERE id = $2 AND $1 <> ''`
+	r.want("the kept title", r.q(state, de), `de-DE | country,genres,overview,poster,title | Mein Nordpier | Mein Text. | `+own+` | Harbour | Nowhere | {"title": "Nordpier", "genres": ["Drama"], "poster": "https://img.test/found.jpg", "overview": "Gefundener Text.", "genre_ids": [18]}`)
+	r.want("the new title", r.q(state, other), `en-US | country,genres,poster | Mein Nordpier |  | `+own+` | Harbour | Nowhere | {"genres": ["Drama"], "poster": "https://img.test/found.jpg", "genre_ids": [18]}`)
+	r.want("its season", r.q(`SELECT name || ' ' || poster FROM vod_seasons WHERE item_id = $2 AND $1 <> ''`, other), "Spring "+own)
+	r.want("its episodes", r.q(`SELECT episode || ' ' || array_to_string(own_fields, ',') || ' ' || still || ' ' || title FROM vod_episodes WHERE item_id = $2 AND $1 <> '' ORDER BY episode`, other),
+		"1 still "+own+" \n3 air_date  Dritte Folge")
+
+	// the fetch after the split, in the new title's language
+	if err := r.st.SaveItemMetadata(r.ctx, other, store.ItemMetadata{TMDB: 78, Title: "North Pier", Overview: "Found text.", Poster: "https://img.test/en.jpg", Genres: []string{"Drama"}, GenreIDs: []int{18}}); err != nil {
+		t.Fatal(err)
+	}
+	r.want("after its fetch", r.q(state, other), `en-US | country,genres,poster | North Pier | Found text. | `+own+` | Harbour | Nowhere | {"genres": ["Drama"], "poster": "https://img.test/en.jpg", "genre_ids": [18]}`)
+	aired := time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := r.st.SaveEpisodeMeta(r.ctx, other, []store.EpisodeMeta{{Season: 1, Episode: 1, Title: "Part one", Still: "https://img.test/e1.jpg"},
+		{Season: 1, Episode: 3, Title: "Part three", AirDate: &aired}}); err != nil {
+		t.Fatal(err)
+	}
+	r.want("its episodes after theirs", r.q(`SELECT title || ' ' || still || COALESCE(air_date::text, '') FROM vod_episodes WHERE item_id = $2 AND $1 <> '' ORDER BY episode`, other),
+		"Part one "+own+"\nPart three 2020-02-03")
 }

@@ -21,15 +21,17 @@ CREATE TABLE IF NOT EXISTS vod_seasons (
 );
 
 -- Matching rules: a new title called like this is looked up under another
--- title, or is this TMDB title. title_key is the title without case, accents
--- and punctuation (store.TitleKey).
+-- title, or is this TMDB title. title is what the operator typed (a file or
+-- playlist name); title_key and year are what the import reads from it
+-- (store.ruleKey; year 0: any).
 CREATE TABLE IF NOT EXISTS vod_match_rules (
     id           SERIAL PRIMARY KEY,
     kind         TEXT NOT NULL CHECK (kind IN ('movie', 'series')),
     title        TEXT NOT NULL,
     title_key    TEXT NOT NULL,
+    year         INT NOT NULL DEFAULT 0,
     search_title TEXT NOT NULL DEFAULT '',
     tmdb_id      INT NOT NULL DEFAULT 0,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (kind, title_key)
+    UNIQUE (kind, title_key, year)
 );

@@ -9375,8 +9375,11 @@
   "admin.mr_title": "Règles de correspondance",
   "admin.mr_sub": "Un nouveau film ou une nouvelle série portant ce titre est recherché sur TMDB sous un autre titre, ou correspond au titre TMDB dont vous indiquez l’identifiant. Les titres déjà associés restent tels quels.",
   "admin.mr_file_title": "Titre du fichier ou de l’entrée de la liste",
-  "admin.mr_target": "Titre de recherche ou identifiant TMDB",
-  "admin.mr_target_hint": "Uniquement des chiffres : l’identifiant TMDB. Tout le reste : le titre à rechercher.",
+  "admin.mr_file_hint": "Tel qu’il figure dans le nom du fichier ou dans la liste. Le code de langue, l’année et la qualité sont lus comme à l’importation : une règle avec une année ne vaut que pour le titre de cette année.",
+  "admin.mr_target": "Rechercher par",
+  "admin.mr_search_title": "Titre de recherche",
+  "admin.mr_tmdb_id": "Identifiant TMDB",
+  "admin.mr_tmdb_id_invalid": "L’identifiant TMDB est un nombre.",
   "admin.mr_kind": "Type",
   "admin.mr_add": "Ajouter la règle",
   "admin.mr_search_as": "recherché sous « {title} »",
@@ -9390,5 +9393,6 @@
   "error.picture_url": "L’image doit être une adresse http ou https, ou une image téléversée dans le panel.",
   "error.picture_invalid": "L’image doit être un PNG ou un JPEG de 16 à 4000 pixels et de 4 Mo au maximum.",
   "error.trailer_invalid": "La bande-annonce doit être l’adresse d’une vidéo YouTube ou sa clé.",
-  "error.match_rule_exists": "Il existe déjà une règle pour ce titre."
+  "error.match_rule_exists": "Il existe déjà une règle pour ce titre.",
+  "error.match_rule_title": "Aucun titre ne peut être lu dans ce nom."
 }

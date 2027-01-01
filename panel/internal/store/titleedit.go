@@ -3,8 +3,12 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
+	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Details edited by hand (migration 0314). A field the operator typed is
@@ -110,18 +114,56 @@ type edits struct {
 // set makes a field the operator's own with the value v. What the field had
 // until then was found: it is kept to be given back.
 func (e *edits) set(field string, v any) {
+	if sameJSON(e.cur[field], v) {
+		return // not changed: a found one stays found, the genres keep their ids
+	}
 	if !slices.Contains(e.own, field) {
-		if sameJSON(e.cur[field], v) {
-			return // not changed: it stays a found one
-		}
 		e.own = append(e.own, field)
-		if old := e.cur[field]; !emptyJSON(old) {
-			e.found[field] = old
-		} else {
-			delete(e.found, field)
+		e.keep(field)
+		if field == "genres" {
+			e.keep("genre_ids")
 		}
 	}
 	e.cur[field] = v
+	if field == "genres" { // other genres: the ids were the old ones'
+		e.cur["genre_ids"] = []int{}
+	}
+}
+
+// keep puts what a field has into found (nothing: no entry).
+func (e *edits) keep(field string) {
+	if old := e.cur[field]; !emptyJSON(old) {
+		e.found[field] = old
+	} else {
+		delete(e.found, field)
+	}
+}
+
+// fold takes over the own fields of a row that is merged into this one,
+// where this one has no own value: the value, and as the found one what this
+// row had, else what was found for the other.
+func (e *edits) fold(o *edits) {
+	for _, f := range o.own {
+		if slices.Contains(e.own, f) {
+			continue
+		}
+		e.own = append(e.own, f)
+		for _, k := range ownKeys(f) {
+			if emptyJSON(e.cur[k]) {
+				e.cur[k] = o.found[k]
+			}
+			e.keep(k)
+			e.cur[k] = o.cur[k]
+		}
+	}
+}
+
+// ownKeys: the values that go with an own field.
+func ownKeys(field string) []string {
+	if field == "genres" {
+		return []string{"genres", "genre_ids"}
+	}
+	return []string{field}
 }
 
 // release gives a field back: it has what was found again (nothing, when
@@ -132,8 +174,10 @@ func (e *edits) release(field string) {
 		return
 	}
 	e.own = slices.Delete(e.own, i, i+1)
-	e.cur[field] = e.found[field]
-	delete(e.found, field)
+	for _, k := range ownKeys(field) {
+		e.cur[k] = e.found[k]
+		delete(e.found, k)
+	}
 }
 
 func sameJSON(a, b any) bool {
@@ -190,6 +234,21 @@ func (e *edits) list(field string) []string {
 	return out
 }
 
+func (e *edits) ints(field string) []int {
+	out := []int{}
+	switch l := e.cur[field].(type) {
+	case []int:
+		out = append(out, l...)
+	case []any:
+		for _, v := range l {
+			if n, ok := v.(float64); ok {
+				out = append(out, int(n))
+			}
+		}
+	}
+	return out
+}
+
 func dayOf(t *time.Time) string {
 	if t == nil {
 		return ""
@@ -197,15 +256,8 @@ func dayOf(t *time.Time) string {
 	return t.Format(time.DateOnly)
 }
 
-// EditItem sets and gives back fields of a title in one step. The row is
-// locked meanwhile: a metadata fetch that ends at the same time writes
-// either before it (and is edited over) or after it (and keeps the edit).
-func (s *Store) EditItem(ctx context.Context, id int64, in ItemEdit) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
+// itemEdits reads a title's fields for an edit and locks the row.
+func itemEdits(ctx context.Context, tx pgx.Tx, id int64) (*edits, error) {
 	var (
 		title, overview, actors, director, country, trailer, poster, backdrop string
 		year                                                                  *int
@@ -216,11 +268,11 @@ func (s *Store) EditItem(ctx context.Context, id int64, in ItemEdit) error {
 		rating                                                                float32
 		js                                                                    []byte
 	)
-	e := edits{found: map[string]any{}}
+	e := &edits{found: map[string]any{}}
 	if err := tx.QueryRow(ctx, `SELECT title, year, release_date, overview, genres, genre_ids, actors, director, runtime, rating, country, trailer, poster, backdrop, own_fields, found
 		FROM vod_items WHERE id = $1 FOR UPDATE`, id).Scan(&title, &year, &released, &overview, &genres, &genreIDs, &actors, &director, &runtime, &rating,
 		&country, &trailer, &poster, &backdrop, &e.own, &js); err != nil {
-		return mapErr(err)
+		return nil, mapErr(err)
 	}
 	_ = json.Unmarshal(js, &e.found)
 	y := 0
@@ -230,9 +282,46 @@ func (s *Store) EditItem(ctx context.Context, id int64, in ItemEdit) error {
 	if genres == nil {
 		genres = []string{}
 	}
-	e.cur = map[string]any{"title": title, "year": y, "release_date": dayOf(released), "overview": overview, "genres": genres, "actors": actors, "director": director,
-		"runtime": runtime, "rating": rating, "country": country, "trailer": trailer, "poster": poster, "backdrop": backdrop}
-	hadGenres := slices.Contains(e.own, "genres")
+	if genreIDs == nil {
+		genreIDs = []int{}
+	}
+	e.cur = map[string]any{"title": title, "year": y, "release_date": dayOf(released), "overview": overview, "genres": genres, "genre_ids": genreIDs, "actors": actors,
+		"director": director, "runtime": runtime, "rating": rating, "country": country, "trailer": trailer, "poster": poster, "backdrop": backdrop}
+	return e, nil
+}
+
+// saveItem writes a title's fields back.
+func (e *edits) saveItem(ctx context.Context, tx pgx.Tx, id int64) error {
+	found, err := json.Marshal(e.found)
+	if err != nil {
+		return err
+	}
+	if e.own == nil {
+		e.own = []string{}
+	}
+	_, err = tx.Exec(ctx, `UPDATE vod_items SET title = $2, year = NULLIF($3::int, 0), release_date = $4, overview = $5, genres = $6, genre_ids = $7, actors = $8, director = $9,
+		runtime = $10, rating = $11, country = $12, trailer = $13, poster = $14, backdrop = $15, own_fields = $16, found = $17::jsonb, updated_at = now() WHERE id = $1`,
+		id, e.text("title"), int(e.number("year")), e.date("release_date"), e.text("overview"), e.list("genres"), e.ints("genre_ids"), e.text("actors"), e.text("director"),
+		int(e.number("runtime")), float32(e.number("rating")), e.text("country"), e.text("trailer"), e.text("poster"), e.text("backdrop"), e.own, string(found))
+	return mapErr(err)
+}
+
+// EditItem sets and gives back fields of a title in one step. The row is
+// locked meanwhile: a metadata fetch that ends at the same time writes
+// either before it (and is edited over) or after it (and keeps the edit).
+// The genres' TMDB ids go with them: the operator's own have none (the
+// automatic categories give known names theirs again), found ones theirs.
+func (s *Store) EditItem(ctx context.Context, id int64, in ItemEdit) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	e, err := itemEdits(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	title := e.text("title")
 	for _, f := range in.Release {
 		e.release(f)
 	}
@@ -251,46 +340,46 @@ func (s *Store) EditItem(ctx context.Context, id int64, in ItemEdit) error {
 			e.set(f.name, plain(f.v))
 		}
 	}
-	// the genres' TMDB ids go with them: the operator's own have none (the
-	// automatic categories give known names theirs again), found ones theirs
-	switch ownGenres := slices.Contains(e.own, "genres"); {
-	case ownGenres && !hadGenres:
-		e.found["genre_ids"] = genreIDs
-		genreIDs = []int{}
-	case ownGenres:
-		genreIDs = []int{}
-	case hadGenres:
-		genreIDs = []int{}
-		if l, ok := e.found["genre_ids"].([]any); ok {
-			for _, v := range l {
-				if n, ok := v.(float64); ok {
-					genreIDs = append(genreIDs, int(n))
-				}
-			}
-		}
-		delete(e.found, "genre_ids")
-	}
-	if genreIDs == nil {
-		genreIDs = []int{}
-	}
 	if e.text("title") == "" { // a title has a name: giving back one nothing was found for keeps it
 		e.cur["title"] = title
 	}
-	found, err := json.Marshal(e.found)
-	if err != nil {
+	if err := e.saveItem(ctx, tx, id); err != nil {
 		return err
 	}
-	if e.own == nil {
-		e.own = []string{}
-	}
-	_, err = tx.Exec(ctx, `UPDATE vod_items SET title = $2, year = NULLIF($3::int, 0), release_date = $4, overview = $5, genres = $6, genre_ids = $7, actors = $8, director = $9,
-		runtime = $10, rating = $11, country = $12, trailer = $13, poster = $14, backdrop = $15, own_fields = $16, found = $17::jsonb, updated_at = now() WHERE id = $1`,
-		id, e.text("title"), int(e.number("year")), e.date("release_date"), e.text("overview"), e.list("genres"), genreIDs, e.text("actors"), e.text("director"),
-		int(e.number("runtime")), float32(e.number("rating")), e.text("country"), e.text("trailer"), e.text("poster"), e.text("backdrop"), e.own, string(found))
-	if err != nil {
-		return mapErr(err)
-	}
 	return tx.Commit(ctx)
+}
+
+// foldItems gives the titles that stay (to) the own fields of the copies
+// merged into them (from), where they have none of their own.
+func foldItems(ctx context.Context, tx pgx.Tx, from, to []int64) error {
+	for i := range from {
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT cardinality(own_fields) FROM vod_items WHERE id = $1`, from[i]).Scan(&n); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return mapErr(err)
+		}
+		if n == 0 {
+			continue // nothing typed (or gone already)
+		}
+		a, b := from[i], to[i]
+		first, second := min(a, b), max(a, b) // always locked in the same order
+		x, err := itemEdits(ctx, tx, first)
+		if err != nil {
+			return err
+		}
+		y, err := itemEdits(ctx, tx, second)
+		if err != nil {
+			return err
+		}
+		src, dst := x, y
+		if first == b {
+			src, dst = y, x
+		}
+		dst.fold(src)
+		if err := dst.saveItem(ctx, tx, b); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // plain is what a pointer of an edit points to.
@@ -427,15 +516,23 @@ func (s *Store) MatchRules(ctx context.Context) ([]MatchRule, error) {
 	return out, rows.Err()
 }
 
+// ruleKey is a title as a rule knows it: what the import reads from a file
+// or playlist name ("DE | Quiet.Valley.2018.1080p.mkv" → quiet valley, 2018;
+// a series without its episode), without case, accents and punctuation.
+func ruleKey(kind, name string) (string, int) {
+	t, year := entryTitle(strings.TrimSpace(name), kind == "series")
+	return TitleKey(t), year
+}
+
 // SaveMatchRule adds a rule; one title has one rule per kind (ErrConflict).
-// A title without a letter or digit cannot be matched (ErrInvalid).
+// A name no title can be read from cannot be matched (ErrInvalid).
 func (s *Store) SaveMatchRule(ctx context.Context, m MatchRule) (MatchRule, error) {
-	key := TitleKey(m.Title)
+	key, year := ruleKey(m.Kind, m.Title)
 	if key == "" {
 		return m, ErrInvalid
 	}
-	err := s.pool.QueryRow(ctx, `INSERT INTO vod_match_rules (kind, title, title_key, search_title, tmdb_id) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-		m.Kind, m.Title, key, m.SearchTitle, m.TMDB).Scan(&m.ID)
+	err := s.pool.QueryRow(ctx, `INSERT INTO vod_match_rules (kind, title, title_key, year, search_title, tmdb_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+		m.Kind, m.Title, key, year, m.SearchTitle, m.TMDB).Scan(&m.ID)
 	return m, mapErr(err)
 }
 
@@ -450,11 +547,15 @@ func (s *Store) DeleteMatchRule(ctx context.Context, id int) error {
 	return nil
 }
 
-// MatchRuleFor: the rule for a new title of a kind (nil: none).
-func (s *Store) MatchRuleFor(ctx context.Context, kind, title string) *MatchRule {
+// MatchRuleFor: the rule for a new title of a kind (nil: none). A rule with
+// a year is for the title of that year, or one whose year is not known; one
+// for the year comes before one for any.
+func (s *Store) MatchRuleFor(ctx context.Context, kind, title string, year int) *MatchRule {
+	key, _ := ruleKey(kind, title)
 	var m MatchRule
-	err := s.pool.QueryRow(ctx, `SELECT id, kind, title, search_title, tmdb_id FROM vod_match_rules WHERE kind = $1 AND title_key = $2`,
-		kind, TitleKey(title)).Scan(&m.ID, &m.Kind, &m.Title, &m.SearchTitle, &m.TMDB)
+	err := s.pool.QueryRow(ctx, `SELECT id, kind, title, search_title, tmdb_id FROM vod_match_rules
+		WHERE kind = $1 AND title_key = ANY($2) AND (year = 0 OR $3 = 0 OR year = $3) ORDER BY year DESC, id LIMIT 1`,
+		kind, []string{key, TitleKey(title)}, year).Scan(&m.ID, &m.Kind, &m.Title, &m.SearchTitle, &m.TMDB)
 	if err != nil {
 		return nil
 	}
