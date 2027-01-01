@@ -53,7 +53,7 @@ dieselben Einträge als Tabs über der Seite.
 | | **Playlist & API** | Nachrichten an Kunden, Playlist-Links, Limits | 7 |
 | | **Set-Top-Boxen** | MAG-Portal und Box-Sicherheit | 10 |
 | | **Logos** | Logo-Bibliothek, Kapitel [EPG & Logos](./epg-und-logos.md) | – |
-| **Sicherheit** | **Schutz**, **Origin-Schutz**, **Gesperrte IPs**, **Gesperrte Netze**, **Nie sperren**, **User-Agents**, **Temporäre Sperren** | Kapitel [Sicherheit](./sicherheit.md) | – |
+| **Sicherheit** | **Schutz**, **Origin-Schutz**, **Länder**, **Gesperrte IPs**, **Gesperrte Netze**, **Nie sperren**, **User-Agents**, **Temporäre Sperren**, **Netze** | Kapitel [Sicherheit](./sicherheit.md) | – |
 | **Nachrichten** | **E-Mail** | Versand, Vorlagen, Ticket-Postfach | 8 |
 | | **Benachrichtigungen** | Telegram, E-Mail, Webhook, Kanalbericht | 9 |
 | **System** | **Status** | Panel, Hauptserver, Datenbank und Cache im Moment | 12 |
@@ -694,6 +694,7 @@ Stunden automatisch gelöscht.“
 | **Geschlossene Problemmeldungen** | 90 Tage |
 | **Wiedergabe-Verlauf der Lines** | 7 Tage, aus |
 | **IP-Verlauf der Lines** | 30 Tage |
+| **Abweisungen** | 30 Tage |
 | **Statistiken (Server)** | 400 Tage |
 | **Statistiken (Kanäle)** | 400 Tage |
 | **Statistiken (Filme und Serien)** | 400 Tage |
@@ -701,7 +702,8 @@ Stunden automatisch gelöscht.“
 Pro Zeile stehen Anzahl, Größe und der älteste Eintrag. Unter **Aufbewahren**
 stellst du 0 bis 3650 Tage ein; „0 Tage = für immer behalten.“ Die drei
 Statistik-Zeilen teilen sich einen Wert: Änderst du eine, ändern sich die anderen
-mit.
+mit. **Abweisungen** (Kapitel [Sicherheit](./sicherheit.md), Abschnitt 5.9) nimmt
+1 bis 365 Tage.
 
 **Wiedergabe-Verlauf der Lines** hat einen Schalter, **Aufzeichnen**, und ist
 zuerst aus. Ist er an, zeichnet das Panel auf, welchen Sender, Film oder welche

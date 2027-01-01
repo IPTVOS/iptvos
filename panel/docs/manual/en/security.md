@@ -47,11 +47,13 @@ address that you can bookmark:
 |---|---|---|
 | **Protection** | `/settings#protection` | ALTCHA, brute-force protection, sign-out after inactivity, account sharing, VPN block |
 | **Origin protection** | `/settings#origin` | Cloudflare, playlist links, leak check |
+| **Countries** | `/settings#countries` | one country rule for all lines |
 | **Blocked IPs** | `/settings#blocked-ips` | IPs and CIDR networks that are refused |
 | **Blocked networks** | `/settings#blocked-networks` | whole networks by their AS number |
 | **Never block** | `/settings#never-block` | exceptions that are never blocked |
 | **User agents** | `/settings#user-agents` | clients recognised by their user agent |
 | **Temporary bans** | `/settings#bans` | IPs the brute-force protection is blocking right now |
+| **Networks** | `/settings#networks` | the networks your lines came from |
 
 Next to each list is the number of entries in force. The old address
 `/settings#security` opens **Protection**. "Search settings…" at the top of the
@@ -320,14 +322,28 @@ does not check whether your own IP is inside the network.
 ### 5.3 Never block
 
 "IPs, networks and ASNs listed here are never blocked – not by the lists, bans,
-the brute-force protection or the VPN block." When adding, you choose the type:
+the brute-force protection, the VPN block or the country rule." When adding, you choose the type:
 IP / network or ASN. This is the place for, say, your office, your own servers
 or a partner who uses many lines from one address.
 
 ### 5.4 User agents
 
-"Clients whose user agent contains an entry are refused (not case-sensitive);
-&lt;empty&gt; blocks clients without one."
+"Clients whose user agent contains an entry, or is an entry of the type Exact as
+a whole, are refused (not case-sensitive); &lt;empty&gt; blocks clients without one."
+
+When adding, you choose the **Type**:
+
+- **Contains**: the entry is a part of the user agent. `curl/` refuses every
+  client whose user agent has `curl/` somewhere in it.
+- **Exact**: the entry is the whole user agent, as the client sends it. Use it
+  when a part would also catch players you want to keep.
+
+Each entry shows its type next to it. Entries from before this choice existed are
+**Contains** and work as before.
+
+Above the list is the switch **Refuse clients without a user agent**: "Apps and
+players send one; scripts often do not. Addresses on the Never block list are not
+refused." It is off at first. The entry `<empty>` does the same and keeps working.
 
 **Add recommended list** adds typical scripting tools, e.g. `curl/`, `wget`,
 `python-requests` and `<empty>`. Check first whether any of your customers uses a
@@ -365,6 +381,77 @@ removes everything.
 New entries take effect on all servers within about 30 seconds. Expired ones stay
 in the list marked **Expired** until you delete them; adding such an entry again
 puts it back into force.
+
+### 5.7 Countries
+
+"Where viewers may watch from, for every line. A line's own allowed countries
+and the Never block list win. Viewers whose country is unknown pass."
+
+Under **Rule** you choose:
+
+| Rule | Effect |
+|---|---|
+| **Off** | No country rule for the panel. |
+| **Allow only these** | Viewers from any other country are refused. |
+| **Block these** | Viewers from these countries are refused. |
+
+Under **Countries** you pick the countries. A rule without countries refuses
+nobody. The rule holds for everything a line uses: player API, playlists, EPG,
+live streams, movies, series, catch-up and the portal. A refused viewer sees the
+"blocked" status video; the refusal has the reason "country not allowed".
+
+Three things come before the rule:
+
+- A line with **Allowed countries** of its own (chapter [Lines](./lines.md))
+  follows only its own list.
+- IPs, networks and ASNs on **Never block** always pass.
+- A viewer whose country the panel cannot tell passes, and so does everybody
+  while the country database is not loaded.
+
+Before you save, the panel counts from the line IP history: "{refused} of
+{active} lines used in the last 7 days would have been refused." A line counts
+when one of its addresses would have been refused. Then press **Save**. Viewers who are
+watching at that moment keep their running connection; the rule applies from
+their next request.
+
+### 5.8 Networks your lines came from
+
+"The networks the most lines were used from in the last 30 days, from the line
+IP history." The table has the columns **Network** (name and AS number),
+**Lines** and **Refusals** (refused requests from this network in the same time).
+**Hosting** marks a data centre or hosting network by the panel's list; viewers
+at home rarely come from one. The table is worked out anew every five minutes.
+
+The menu at the end of a row has **Block** (adds the network to **Blocked
+networks**) and **Never block**. A network that is on one of the lists shows
+**Blocked** or **Never blocked**.
+
+The network of an address is known from the moment the network database is
+loaded. Addresses recorded before get their network in the background.
+
+### 5.9 Refusals
+
+**Monitor › Refusals** shows the requests the panel refused, over all lines: "a
+count per hour, reason, line and address". One row stands for all refused
+requests of one line from one address with one reason within an hour, so a flood
+of requests is one row with a high number under **Attempts**.
+
+- The tiles at the top count by reason; a click filters the table.
+- Filters: the search field ("Address, AS number or user name"), the reason and
+  the time (**Last hour**, **Last 24 hours**, **Last 7 days**, **Last 30 days**).
+- **Top addresses** and **Top networks** list where the most refused requests
+  came from in the chosen time.
+- The menu of a row has **Block IP**, **Never block** and **Open line**.
+
+What is counted: sign-ins, playlists, the portal and stream requests that the
+panel itself refuses. A user name that matches no line is counted as "unknown
+user name" without the name, and passwords are never kept. What a stream server
+refuses on its own (a viewer link that was used twice, ran out or came from
+another address) does not reach the panel and is not listed.
+
+Refusals are kept for 30 days (**Settings › Data & logs**, row **Refusals**). An
+hour holds at most 10,000 different rows; further ones are counted by their
+reason only. Resellers do not see this page.
 
 ### Example: stopping the scraper and the shared line
 
