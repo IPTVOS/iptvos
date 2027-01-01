@@ -130,6 +130,7 @@ type proc struct {
 	err    error // set before done closes
 	stderr tail
 	once   sync.Once
+	hard   bool // stop kills it at once; set before anything stops it
 }
 
 // start runs FFmpeg with args; its stdout is p.out.
@@ -242,6 +243,11 @@ func (p *proc) stop() {
 		select {
 		case <-p.done:
 		default:
+			if p.hard {
+				_ = syscall.Kill(-pid, syscall.SIGKILL)
+				<-p.done
+				break
+			}
 			_ = syscall.Kill(-pid, syscall.SIGTERM)
 			grace := p.r.Grace
 			if grace <= 0 {

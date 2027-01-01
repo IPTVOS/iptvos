@@ -156,8 +156,8 @@ type Agent struct {
 	rd     *source.Reader
 	pool   *worker.Pool  // nil when workers are disabled
 	ff     *ffsrc.Runner // the sources FFmpeg reads (sources.go)
-	// transcodeSlow: the channels (by id) this server converts too slowly
-	transcodeSlow sync.Map
+	// transcodeSlow: the sessions of a channel this server converts too slowly
+	transcodeSlow counts
 	adm           *admission.Controller
 	timing        channel.Timing
 	// failures: the sources that brought nothing, across the channels' runs

@@ -589,6 +589,7 @@ Gut zu wissen:
   (Abschnitt 3).
 - Der Kanal startet etwas später, weil sein Bild erst umgewandelt wird. Das
   Backup wird beim Start nicht früh geöffnet (**Backup früh öffnen**).
+- Eine **Schleife** wird bei einem umgewandelten Kanal nicht erkannt.
 - Ein kleineres Bild wird nicht vergrößert. Aus Halbbildern werden Vollbilder.
   HDR wird nicht umgerechnet: Die Farben wirken blass.
 - Untertitel und Videotext im Stream werden nicht weitergegeben. Mit

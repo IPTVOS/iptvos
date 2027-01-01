@@ -6,6 +6,7 @@ package agent
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
@@ -22,6 +23,29 @@ type sourceRunner struct {
 // sourceRunner is a channel's runner before the seed tree's relay.
 func (a *Agent) sourceRunner(id string) *sourceRunner {
 	return &sourceRunner{ff: a.ff, inner: a.pool.Runner(id, a.rd)}
+}
+
+// counts counts by channel id.
+type counts struct {
+	mu sync.Mutex
+	n  map[string]int
+}
+
+func (c *counts) add(id string, by int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.n == nil {
+		c.n = map[string]int{}
+	}
+	if c.n[id] += by; c.n[id] <= 0 {
+		delete(c.n, id)
+	}
+}
+
+func (c *counts) has(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n[id] > 0
 }
 
 // transcoder converts what a channel's source sends (Options.Transcode). Only
@@ -56,10 +80,10 @@ func (t *transcoder) Run(ctx context.Context, spec source.Spec, stall func() tim
 		}
 		behind = on
 		if on {
-			t.a.transcodeSlow.Store(t.id, true)
+			t.a.transcodeSlow.add(t.id, 1)
 			t.a.log.Warn("this server converts the channel more slowly than it plays", "channel", t.id)
 		} else {
-			t.a.transcodeSlow.Delete(t.id)
+			t.a.transcodeSlow.add(t.id, -1)
 		}
 	}
 	return t.a.ff.Transcode(ctx, t.profile, t.allAudio, slow, sink, func(ctx context.Context, sink func([]byte)) error {

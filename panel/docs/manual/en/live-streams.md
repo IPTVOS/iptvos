@@ -566,6 +566,7 @@ Good to know:
 - The channel starts a little later, because its picture has to be converted
   first. The backup is not opened early at the start (**Open the backup
   early**).
+- **Looping** is not recognised on a converted channel.
 - A smaller picture is not enlarged. Interlaced pictures become progressive.
   HDR is not converted: its colours look pale.
 - Subtitles and teletext in the stream are not passed on. With **Stream all codecs**

@@ -52,6 +52,7 @@ type codecWatch struct {
 	pat, pmt ts.Section
 	pid      int // of the PMT; 0: not known
 	codecs   string
+	streams  ts.PMT // the last table
 }
 
 // changed tells whether the codecs in b (whole packets) differ from before.
@@ -75,6 +76,7 @@ func (w *codecWatch) changed(b []byte) bool {
 			if !ok {
 				continue
 			}
+			w.streams = m
 			now := codecsOf(m)
 			if w.codecs != "" && now != w.codecs {
 				return true
