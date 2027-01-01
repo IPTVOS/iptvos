@@ -157,6 +157,7 @@ Er enthält:
 |---|---|---|
 | **M3U-Playlist** | Die Links **M3U Plus** und **M3U**, dazu **Herunterladen** (speichert `<benutzername>.m3u`). | Apps, die eine Playlist-URL oder -Datei erwarten. |
 | **Enigma2 (Dreambox, Vu+, Gigablue)** | **Installationsbefehl** und **Bouquet-Datei (userbouquet)**. | Den Befehl führt der Kunde einmal auf dem Receiver aus (Telnet / SSH). |
+| **Weitere Geräte** | **Gerät**, dann dessen **Link** mit **Herunterladen** oder dessen **Installationsbefehl**. | Sat-Receiver und ältere Geräte, siehe unten. |
 | **Xtream-Codes-Login** | **Server-URL**, Benutzername, Passwort. | Apps mit „Xtream Codes“ / „XC API“. |
 | QR-Code | Der M3U-Plus-Link als QR-Code. | Mit dem Handy scannen. |
 
@@ -166,6 +167,55 @@ Gut zu wissen:
 - Der Rolle **Betrachter** zeigt der Dialog weder Passwort noch Links.
 - Bei sehr alten Lines kann „Passwort nicht verfügbar“ erscheinen. Lege dann im
   Formular ein neues Passwort fest, danach erscheinen die Links.
+
+### Weitere Geräte
+
+„Kanallisten für Sat-Receiver und ältere Geräte.“ Wähle das **Gerät**; der Dialog
+zeigt dann den **Link** der Liste im Format dieses Geräts, **Herunterladen**
+(speichert die Datei unter dem Namen, den das Gerät erwartet) und eine Zeile dazu,
+wie die Liste auf das Gerät kommt. Bei einem Auto-Skript zeigt er stattdessen den
+**Installationsbefehl**, den der Kunde einmal auf dem Receiver ausführt (Telnet /
+SSH).
+
+| Gerät | Datei | `type=` |
+|---|---|---|
+| **Enigma2 OE 1.6** | `userbouquet.<server>.tv` | `enigma16` |
+| **Enigma2 OE 1.6 auto script** | Installationsbefehl | `enigma216_script` |
+| **GigaBlue** | `userbouquet.<server>.tv` | `gigablue` |
+| **Simple list** | `simple_<benutzername>.txt` | `simple` |
+| **Ariva** | `ariva_<benutzername>.txt` | `ariva` |
+| **Fortec 999 / Prifix 9400 / Starport** | `Royal.cfg` | `fps` |
+| **Geant / Starsat / Tiger / Qmax / Hyper / Royal** | `<benutzername>_list.txt` | `gst` |
+| **MediaStar / StarLive v4** | `tvlist.txt` | `mediastar` |
+| **Octagon** | `internettv.feed` | `octagon` |
+| **Octagon auto script** | Installationsbefehl | `octagon_script` |
+| **Revolution 60/60 / Sunplus** | `network_iptv.cfg` | `revosun` |
+| **Spark** | `webtv_usr.xml` | `spark` |
+| **StarLive v3 / StarSat HD6060 / AZclass** | `iptvlist.txt` | `starlivev3` |
+| **StarLive v5** | `channel.jason` | `starlivev5` |
+| **WebTV list** | `webtv list.txt` | `webtvlist` |
+| **Zorro** | `iptv.cfg` | `zorro` |
+
+Gut zu wissen:
+
+- Der Link enthält Benutzername und Passwort der Line. Die Adressen in der Datei
+  enthalten sie nicht, solange **Stream-Links in Playlists** auf einer der
+  verschlüsselten Arten steht; mit **Legacy (Benutzername/Passwort im Link)**
+  enthalten sie sie. Der Dialog sagt, welches von beiden gilt.
+- Die Adressen in diesen Dateien laufen nicht ab und sind an keine Verbindung
+  gebunden, auch nicht mit **Verschlüsselt, ablaufend**: Ein Receiver lädt seine
+  Liste einmal und behält sie. Sie enden, wenn sich das Passwort der Line ändert.
+- Die Dateien für Enigma2 enthalten nur Kanäle. Die anderen Listen enthalten, was
+  die M3U-Playlist enthält. Mit `key=` am Link schränkst du eine Liste ein, mit
+  einem oder mehreren von `live`, `movie` und `series`, durch Kommas getrennt, zum
+  Beispiel `?key=live`. Das kann nur einschränken: Ein unbekanntes Wort fügt nichts
+  hinzu.
+- Solange **M3U-Download erlauben (/playlist/… und get.php)** aus ist, antwortet
+  keiner dieser Links; der Dialog sagt dann „Der M3U-Download ist ausgeschaltet“.
+- Die Links einer App, die an einem anderen Panel eingerichtet wurde
+  (`get.php?…&type=…`), funktionieren mit denselben `type=`-Werten weiter.
+- Kunden finden **Weitere Geräte** in ihrem Kundenbereich auf der Seite der Line,
+  unter **M3U-Playlist**, solange der M3U-Download erlaubt ist.
 
 ### Der Web-Player
 

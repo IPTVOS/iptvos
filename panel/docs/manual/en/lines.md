@@ -153,6 +153,7 @@ Open it with a click on the line or with **Access** in the row. It contains:
 |---|---|---|
 | **M3U playlist** | The links **M3U Plus** and **M3U**, plus **Download** (saves `<username>.m3u`). | Apps that expect a playlist URL or file. |
 | **Enigma2 (Dreambox, Vu+, Gigablue)** | **Install command** and **Bouquet file (userbouquet)**. | The customer runs the command once on the receiver (Telnet / SSH). |
+| **More devices** | **Device**, then its **Link** with **Download**, or its **Install command**. | Satellite receivers and older devices, see below. |
 | **Xtream Codes login** | **Server URL**, username, password. | Apps with "Xtream Codes" / "XC API". |
 | QR code | The M3U Plus link as a QR code. | Scan it with a phone. |
 
@@ -162,6 +163,53 @@ Good to know:
 - For the **Viewer** role the dialog shows neither password nor links.
 - For very old lines you may see "Password not available". Set a new password
   in the form; the links then appear.
+
+### More devices
+
+"Channel lists for satellite receivers and older devices." Choose the **Device**;
+the dialog then shows the **Link** of the list in the format of that device,
+**Download** (saves the file under the name the device expects) and one line on how
+the list gets onto the device. For an auto script it shows the **Install command**
+instead, which the customer runs once on the receiver (Telnet / SSH).
+
+| Device | File | `type=` |
+|---|---|---|
+| **Enigma2 OE 1.6** | `userbouquet.<server>.tv` | `enigma16` |
+| **Enigma2 OE 1.6 auto script** | install command | `enigma216_script` |
+| **GigaBlue** | `userbouquet.<server>.tv` | `gigablue` |
+| **Simple list** | `simple_<username>.txt` | `simple` |
+| **Ariva** | `ariva_<username>.txt` | `ariva` |
+| **Fortec 999 / Prifix 9400 / Starport** | `Royal.cfg` | `fps` |
+| **Geant / Starsat / Tiger / Qmax / Hyper / Royal** | `<username>_list.txt` | `gst` |
+| **MediaStar / StarLive v4** | `tvlist.txt` | `mediastar` |
+| **Octagon** | `internettv.feed` | `octagon` |
+| **Octagon auto script** | install command | `octagon_script` |
+| **Revolution 60/60 / Sunplus** | `network_iptv.cfg` | `revosun` |
+| **Spark** | `webtv_usr.xml` | `spark` |
+| **StarLive v3 / StarSat HD6060 / AZclass** | `iptvlist.txt` | `starlivev3` |
+| **StarLive v5** | `channel.jason` | `starlivev5` |
+| **WebTV list** | `webtv list.txt` | `webtvlist` |
+| **Zorro** | `iptv.cfg` | `zorro` |
+
+Good to know:
+
+- The link contains the user name and password of the line. The addresses inside
+  the file do not while **Stream links in playlists** is one of the encrypted
+  choices; with **Legacy (username/password in the link)** they do. The dialog
+  says which of the two applies.
+- The addresses inside these files do not expire and are not bound to a
+  connection, also with **Encrypted, expiring**: a receiver loads its list once and
+  keeps it. They die when the password of the line changes.
+- The files for Enigma2 hold channels only. The other lists hold what the M3U
+  playlist holds. Add `key=` to a link to narrow a list, with one or more of
+  `live`, `movie` and `series`, separated by commas, for example `?key=live`. It
+  can only narrow: an unknown word adds nothing.
+- While **Allow M3U download (/playlist/… and get.php)** is off, none of these links
+  answers; the dialog then says "M3U download is switched off".
+- The links of an app that was set up on another panel (`get.php?…&type=…`) go on
+  working with the same `type=` values.
+- Customers find **More devices** in their customer area on the page of the line,
+  under **M3U playlist**, while M3U download is allowed.
 
 ### The web player
 
