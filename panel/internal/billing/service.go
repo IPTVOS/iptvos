@@ -439,7 +439,7 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 			method = "11pay"
 		}
 	}
-	if (method == "11pay" && !off.Pay11) || (method == "manual" && !off.Manual) || (method != "manual" && method != "11pay") {
+	if method != "manual" && method != "11pay" {
 		return nil, ErrMethod
 	}
 	// The reward balance is the operator's, in the base currency.
@@ -448,7 +448,10 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 		o.AmountCents -= o.RewardCents
 	}
 	if o.AmountCents == 0 {
-		method = "free"
+		method = "free" // nothing to pay: no method needed
+	}
+	if (method == "11pay" && !off.Pay11) || (method == "manual" && !off.Manual) {
+		return nil, ErrMethod
 	}
 	// Check the connection first: a payment that cannot start leaves no order.
 	var c gateway

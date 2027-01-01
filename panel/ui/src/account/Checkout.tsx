@@ -161,9 +161,10 @@ export function CheckoutPage() {
   const light = /^#[0-9a-fA-F]{6}$/.test(accent) ? `color-mix(in oklab, ${accent} 55%, white)` : '#7dd3fc';
   // Every discount of the order together (period, VOD add-on, coupon).
   const saved = -(quote.data?.items ?? []).filter((i) => i.cents < 0).reduce((a, i) => a + i.cents, 0);
-  const payLabel = t(method === 'manual' ? 'account.co_order_amount' : 'account.co_pay_amount', { amount: fmtMoney(total, cur, lang) });
-  const canPay = !!customer && !!quote.data && !quote.isError && macOK && !!method;
-  const blocker = !customer ? t('account.co_need_account') : !macOK ? t('account.co_need_mac') : !method ? t('account.co_need_method') : '';
+  const free = !!quote.data && !quote.isError && total === 0; // a coupon or the balance pays all of it: no payment method needed
+  const payLabel = t(free || method === 'manual' ? 'account.co_order_amount' : 'account.co_pay_amount', { amount: fmtMoney(total, cur, lang) });
+  const canPay = !!customer && !!quote.data && !quote.isError && macOK && (!!method || free);
+  const blocker = !customer ? t('account.co_need_account') : !macOK ? t('account.co_need_mac') : !method && !free ? t('account.co_need_method') : '';
   // Ordering by message (WhatsApp, Telegram): next to paying, or the only way this shop takes orders.
   const via = opt?.order_via;
   const viaOnly = via?.mode === 'only';
@@ -271,7 +272,7 @@ export function CheckoutPage() {
                   )}
                 </div>
               )}
-              {!s.pay11 && !s.manual && <Alert tone="warning">{t('account.co_no_payment')}</Alert>}
+              {!s.pay11 && !s.manual && !free && <Alert tone="warning">{t('account.co_no_payment')}</Alert>}
               <UseRewards rewards={s.storefront?.reseller ? undefined : session.data?.rewards} currency={s.currency ?? 'EUR'} value={useRw} onChange={setUseRw} />
               {!restream && s.coupons_active && !opt?.hide_coupon && (
                 couponOpen || coupon ? (
