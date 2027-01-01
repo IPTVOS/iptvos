@@ -456,7 +456,7 @@ Das Menü **Aktionen**:
 
 | Aktion | Wirkung |
 |---|---|
-| **Zuordnung korrigieren…** | Den richtigen Titel aus TMDB wählen. |
+| **Zuordnung korrigieren…** | Den richtigen Titel aus TMDB wählen. Suche nach dem Titel, gib die TMDB-Nummer ein oder füge den Link von themoviedb.org ein. |
 | **Metadaten neu laden** | Holt Poster und Texte neu von TMDB. |
 | **In andere Bibliothek verschieben…** | „Der Titel behält seine Links, Server und seine Kategorie. Automatische Kategorien und Bouquets richten sich nach der neuen Bibliothek.“ Erscheint, wenn es eine weitere Bibliothek derselben Art gibt. |
 | **Nach Sprache trennen…** | Siehe unten. Erscheint, wenn der Titel mehr als einen Link hat. |

@@ -1309,6 +1309,7 @@
   "admin.sort_year": "Año",
   "admin.tmdb_saved": "Clave de TMDB guardada. Cargando metadatos.",
   "admin.tmdb_search": "Buscar en TMDB …",
+  "admin.tmdb_search_id": "Título, número de TMDB o enlace de themoviedb.org …",
   "admin.tmdb_sub": "Los pósteres, descripciones, reparto y títulos de episodios provienen de TMDB. La clave API (v3) es gratuita en themoviedb.org.",
   "admin.tmdb_title": "Conectar TMDB",
   "admin.tmdb_remove": "Eliminar clave de TMDB",

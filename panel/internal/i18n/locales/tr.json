@@ -1309,6 +1309,7 @@
   "admin.sort_year": "Yıl",
   "admin.tmdb_saved": "TMDB anahtarı kaydedildi. Meta veriler yükleniyor.",
   "admin.tmdb_search": "TMDB'de ara …",
+  "admin.tmdb_search_id": "Başlık, TMDB numarası veya themoviedb.org bağlantısı …",
   "admin.tmdb_sub": "Posterler, açıklamalar, oyuncular ve bölüm adları TMDB'den gelir. API anahtarı (v3) themoviedb.org'da ücretsizdir.",
   "admin.tmdb_title": "TMDB'yi bağla",
   "admin.tmdb_remove": "TMDB anahtarını kaldır",

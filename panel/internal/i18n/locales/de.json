@@ -1309,6 +1309,7 @@
   "admin.sort_year": "Jahr",
   "admin.tmdb_saved": "TMDB-Key gespeichert. Metadaten werden geladen.",
   "admin.tmdb_search": "TMDB durchsuchen …",
+  "admin.tmdb_search_id": "Titel, TMDB-Nummer oder Link von themoviedb.org …",
   "admin.tmdb_sub": "Poster, Beschreibungen, Besetzung und Folgentitel kommen von TMDB. Der API-Key (v3) ist kostenlos auf themoviedb.org.",
   "admin.tmdb_title": "TMDB verbinden",
   "admin.tmdb_remove": "TMDB-Key entfernen",

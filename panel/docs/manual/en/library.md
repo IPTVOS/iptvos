@@ -433,7 +433,7 @@ The **Actions** menu:
 
 | Action | Effect |
 |---|---|
-| **Fix match…** | Pick the right title from TMDB. |
+| **Fix match…** | Pick the right title from TMDB. Search by title, or type the title's TMDB number or paste its link from themoviedb.org. |
 | **Reload metadata** | Fetches poster and texts from TMDB again. |
 | **Move to another library…** | "The title keeps its links, servers and category. Its automatic categories and bouquets become those of the new library." Appears when there is another library of the same kind. |
 | **Split by language…** | See below. Appears when the title has more than one link. |

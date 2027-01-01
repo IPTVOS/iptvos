@@ -31,7 +31,7 @@ function FixMatchDrawer({ item, language, onClose }: { item: VODItem; language: 
   };
   return (
     <Modal open onClose={onClose} width={620} title={t('admin.fix_match')} description={item.title} footer={<Button onClick={onClose}>{t('admin.cancel')}</Button>}>
-      <SearchInput value={q} onChange={setQ} placeholder={t('admin.tmdb_search')} className="w-full" />
+      <SearchInput value={q} onChange={setQ} placeholder={t('admin.tmdb_search_id')} className="w-full" />
       {search.isError && <Alert tone="danger">{(search.error as Error).message}</Alert>}
       {search.isLoading && <div className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-20" />)}</div>}
       {search.data?.length === 0 && <EmptyState title={t('admin.no_results')} />}

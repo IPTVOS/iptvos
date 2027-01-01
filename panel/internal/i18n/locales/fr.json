@@ -1309,6 +1309,7 @@
   "admin.sort_year": "Année",
   "admin.tmdb_saved": "Clé TMDB enregistrée. Chargement des métadonnées.",
   "admin.tmdb_search": "Rechercher sur TMDB …",
+  "admin.tmdb_search_id": "Titre, numéro TMDB ou lien themoviedb.org …",
   "admin.tmdb_sub": "Les affiches, descriptions, distributions et titres d'épisodes proviennent de TMDB. La clé API (v3) est gratuite sur themoviedb.org.",
   "admin.tmdb_title": "Connecter TMDB",
   "admin.tmdb_remove": "Supprimer la clé TMDB",
