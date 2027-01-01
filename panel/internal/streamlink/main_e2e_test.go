@@ -316,7 +316,11 @@ func TestNoServer(t *testing.T) {
 func TestMainCatchUpOneServer(t *testing.T) {
 	r, m := newMainRig(t, func(l *testLB, a *agent.Agent) {
 		a.RecordTuning = agent.RecordTuning{Minute: 100 * time.Millisecond, Retry: 100 * time.Millisecond,
-			Options: record.Options{ChunkSpan: 2 * time.Second, HoleMin: time.Second, MaxGOP: time.Second}}
+			Options: record.Options{ChunkSpan: 2 * time.Second, HoleMin: time.Second, MaxGOP: time.Second,
+				// not the real disk: with little room left nothing is recorded
+				Disk: record.DiskOptions{FloorBytes: 1, Usage: func(string) (record.Usage, error) {
+					return record.Usage{Total: 1 << 40, Free: 1 << 39}, nil
+				}}}}
 		if err := a.StartRecording(agent.RecordConfig{Dir: t.TempDir()}); err != nil {
 			t.Fatal(err)
 		}
