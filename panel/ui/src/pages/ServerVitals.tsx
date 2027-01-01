@@ -4,7 +4,7 @@ import { useI18n } from '../lib/i18n';
 import { fmtBytes, fmtUptime, formatLocale } from '../lib/format';
 import { fmtBps } from '../lib/engineStatus';
 import { PING, STALE_MS, compactBps, fmtPing, lastMinutes, level, linkSpeed, pct } from '../lib/viz';
-import { attentionOf, cardBusyBps, mainIP, markIssues, nicSpeed, resourceBars, sendingBps, serverHost, serverState, type LoadPoint, type ServerState } from '../lib/serverPage';
+import { attentionOf, cardBusyBps, mainIP, markIssues, nicSpeed, preferList, resourceBars, sendingBps, serverHost, serverState, type LoadPoint, type ServerState } from '../lib/serverPage';
 import type { EngineServer } from './EngineSettings';
 import { Badge, CapacityBar, MetricCell, RingGauge, Sparkline, StatusDot, UpDownChip, cn, type StatusTone } from '../components/ui';
 
@@ -53,6 +53,8 @@ export function ServerName({ s, dot = true, attention }: { s: EngineServer; dot?
   const whyText = words.length ? t('admin.srv2_attention', { list: words.join(', ') }) : '';
   const crit = errs.some((i) => i.level === 'critical');
   const st = serverState(s);
+  const prefers = preferList(s);
+  const prefersText = (list: string) => t(s.prefer_mode === 'only' ? 'admin.srv_pref_list_only' : 'admin.srv_pref_list_prefer', { list });
   return (
     <div className="flex min-w-0 items-center gap-3">
       {dot && <ServerDot s={s} />}
@@ -61,6 +63,7 @@ export function ServerName({ s, dot = true, attention }: { s: EngineServer; dot?
           {words.length > 0 && <span role="img" aria-label={whyText} title={whyText} className="shrink-0"><TriangleAlert aria-hidden className={cn('size-3.5', crit ? 'text-danger' : 'text-warning')} /></span>}</p>
         <p className="truncate text-xs text-muted">{s.connected ? (s.role === 'main' ? t('admin.srv_main_sub') : s.role === 'proxy' ? t('admin.srv_role_proxy') : t('admin.srv_role_lb'))
           : <span className={st === 'away' ? 'font-medium text-danger' : 'text-text-2'}>{word(s)}</span>}
+          {prefers && <> · <span title={prefersText(prefers.all)}>{prefersText(prefers.short)}</span></>}
           {host && host !== shownIP ? <> · <span className="tabular">{host}</span></> : null}</p>
       </div>
     </div>
