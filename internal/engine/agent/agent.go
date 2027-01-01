@@ -566,6 +566,7 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 	}
 	bp := readBufs.Get().(*[]byte)
 	defer readBufs.Put(bp)
+	skips := -1 // none reported yet: a new connection counts from 0
 	for {
 		n, err := rd.Read(ctx, *bp, a.GapClose)
 		if err != nil {
@@ -576,7 +577,10 @@ func (a *Agent) serveLive(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		a.lb.noteSkips(sid, rd.Skips)
+		if rd.Skips != skips {
+			skips = rd.Skips
+			a.lb.noteSkips(sid, skips)
+		}
 		if write((*bp)[:n]) != nil {
 			return
 		}

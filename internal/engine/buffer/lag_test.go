@@ -127,8 +127,7 @@ func TestLagLimits(t *testing.T) {
 			t.Fatalf("used %d, held %d and %d", spare.Used(), x.b.Held(), y.b.Held())
 		}
 	}
-	rel[0]()
-	x.run(2 * time.Second)
+	rel[0]() // at once, without another packet
 	if x.b.Held() != 0 {
 		t.Errorf("a reader that left still holds %d", x.b.Held())
 	}

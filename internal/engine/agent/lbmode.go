@@ -409,7 +409,7 @@ func (l *LB) addSent(sid string, n int64) {
 // noteSkips keeps how often an MPEG-TS viewer was too far behind and lost a
 // piece on its connection (the report's Skips).
 func (l *LB) noteSkips(sid string, n int) {
-	if l == nil || sid == "" || n <= 0 {
+	if l == nil || sid == "" {
 		return
 	}
 	l.skips.Store(sid, n)

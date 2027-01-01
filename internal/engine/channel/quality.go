@@ -104,6 +104,9 @@ type qualityMeter struct {
 
 	// the window
 	windows     int // ended since restart
+	winFrames   int // video frames in the last ended one
+	winCompared int // … and how many of them could be compared with the GOP before
+	wCompared   int
 	winFrom     time.Time
 	wFrames     int
 	wMatch      int
@@ -270,8 +273,11 @@ func (m *qualityMeter) endFrame(now time.Time) {
 		m.wOther++
 		m.wOtherBytes += int64(m.fsize)
 	}
-	if i := len(m.curGOP); i < len(m.prevGOP) && m.prevGOP[i] == h {
-		m.wMatch++
+	if i := len(m.curGOP); i < len(m.prevGOP) {
+		m.wCompared++
+		if m.prevGOP[i] == h {
+			m.wMatch++
+		}
 	}
 	if len(m.curGOP) < maxGOP {
 		m.curGOP = append(m.curGOP, h)
@@ -359,6 +365,7 @@ func (m *qualityMeter) tick(now time.Time) {
 	m.silent = m.silentRun >= silentWindows
 	m.mu.Unlock()
 	m.windows++
+	m.winFrames, m.winCompared, m.wCompared = m.wFrames, m.wCompared, 0
 	m.winFrom = now
 	m.wFrames, m.wMatch, m.wKeys, m.wKeyBytes, m.wOther, m.wOtherBytes = 0, 0, 0, 0, 0, 0
 	m.wAudioBytes, m.wAudio = 0, false
@@ -401,6 +408,7 @@ func (m *qualityMeter) restart() {
 	m.inFrame, m.haveDTS, m.deciding = false, false, false
 	m.prevGOP, m.curGOP = m.prevGOP[:0], m.curGOP[:0]
 	m.winFrom, m.windows = time.Time{}, 0
+	m.winFrames, m.winCompared, m.wCompared = 0, 0, 0
 	m.wFrames, m.wMatch, m.wKeys, m.wKeyBytes, m.wOther, m.wOtherBytes = 0, 0, 0, 0, 0, 0
 	m.wAudioBytes, m.wAudio, m.silentRun, m.loopHit = 0, false, 0, 0
 	m.firstVideo.Store(0)

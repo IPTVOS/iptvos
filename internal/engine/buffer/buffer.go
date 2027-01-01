@@ -362,8 +362,17 @@ func (r *Reader) Hold() (release func()) {
 	return func() {
 		b.mu.Lock()
 		delete(b.holding, r)
-		b.behindAt = time.Time{}
+		b.letGo()
 		b.mu.Unlock()
+	}
+}
+
+// letGo gives back what was kept for a reader that left or caught up, now
+// and not with the next packet: a source may be silent for long.
+func (b *Buffer) letGo() {
+	b.behindAt = time.Time{}
+	if b.held > 0 && !b.closed {
+		b.evict()
 	}
 }
 
@@ -476,6 +485,9 @@ func (r *Reader) read(ctx context.Context, dst []byte, idle time.Duration, marke
 			copy(dst[n:], (*r.b.pages[idx])[off:off+run*ts.PacketSize])
 			n += run * ts.PacketSize
 			r.seq += int64(run)
+		}
+		if r.b.held > 0 && r.seq == r.b.next {
+			r.b.letGo()
 		}
 		wait := r.b.notify
 		r.b.mu.Unlock()

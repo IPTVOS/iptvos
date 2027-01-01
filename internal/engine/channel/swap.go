@@ -51,25 +51,40 @@ func poorOf(q Quality, heard bool) string {
 	return ""
 }
 
-// better is the verdict on a judged source; ok is false while it is open.
+// better is the verdict on a judged source; ok is false while it is open. A
+// good one has shown a picture that moves (when the playing one has a picture
+// at all) and its sound. That it moves can only be told once most frames of a
+// window had a GOP before them to be compared with: a black picture looks
+// like any other until then.
 func (c *Channel) better(m *qualityMeter) (good, ok bool) {
 	if m.windows == 0 {
 		return false, false
 	}
 	now := time.Now()
-	sound := !c.heard || m.lastAudio.Load() != 0 && now.UnixNano()-m.lastAudio.Load() < int64(AudioGap)
-	return !m.quality(now).Frozen && sound, true
+	recent := func(at int64, gap time.Duration) bool { return at != 0 && now.UnixNano()-at < int64(gap) }
+	if m.quality(now).Frozen || c.heard && !recent(m.lastAudio.Load(), AudioGap) {
+		return false, true
+	}
+	if !c.q.hasVideo.Load() {
+		return true, true
+	}
+	if !m.hasVideo.Load() || m.winFrames < minFrames || !recent(m.lastVideo.Load(), 3*time.Second) {
+		return false, true
+	}
+	return true, float64(m.winCompared) >= 0.6*float64(m.winFrames)
 }
 
 // besidePoor is the next source to open beside a poor one (-1: every one was
-// tried).
+// tried). One that was poor itself not long ago is left out: two poor sources
+// never take turns.
 func (c *Channel) besidePoor(s *swap) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	n := len(c.src)
 	for s.off++; s.off < n; s.off++ {
-		if i := (c.cur + s.off) % n; !time.Now().Before(c.src[i].breakerUntil) {
-			return i
+		st := &c.src[(c.cur+s.off)%n]
+		if now := time.Now(); !now.Before(st.breakerUntil) && (st.poorAt.IsZero() || now.Sub(st.poorAt) >= c.t.PoorAgain) {
+			return (c.cur + s.off) % n
 		}
 	}
 	return -1
@@ -86,16 +101,28 @@ func (c *Channel) leavePoor() bool {
 func (c *Channel) mainWasPoor() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.cfg.LeavePoor && c.src[0].poor
+	return c.cfg.LeavePoor && !c.src[0].poorAt.IsZero()
 }
 
 // leftPoor notes why source idx was left (c.mu held).
 func (c *Channel) leftPoor(idx int, why string) {
 	st := &c.src[idx]
-	st.poor, st.lastErr = true, why
+	st.poorAt, st.lastErr = time.Now(), why
 	c.lastFail, c.lastFailAt, c.lastFailIx = why, time.Now(), idx
 	c.failures.Add(1)
 	c.mem.failed(c.cfg.ID, c.cfg.Sources[idx], why, time.Now())
+	c.mem.poor(c.cfg.ID, c.cfg.Sources[idx])
+}
+
+// plays forgets that the playing source was poor once it has played well for
+// a window.
+func (c *Channel) plays() {
+	if c.q.windows == 0 {
+		return
+	}
+	c.mu.Lock()
+	c.src[c.cur].poorAt = time.Time{}
+	c.mu.Unlock()
 }
 
 // trim keeps of a judged source's queue what begins at the start point before
@@ -120,5 +147,4 @@ func (c *Channel) judgeEnd(s *swap, err error) {
 	} else {
 		c.log.Info("the playing source is poor, and another one is no better: staying", "why", s.why, "err", err)
 	}
-	s.leaves, s.judge = false, nil
 }

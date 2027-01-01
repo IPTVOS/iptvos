@@ -84,7 +84,7 @@ type Timing struct {
 	RacePicture    time.Duration // 3 s: the same when it sends data without a picture
 	RaceGrace      time.Duration // 400 ms: the backup's picture waits so long for a main source that sends data
 	PoorFor        time.Duration // 20 s: how long the picture stands still or the sound is gone, after the 10 s it takes to see it, before another source is opened (Config.LeavePoor)
-	JudgeFor       time.Duration // 30 s: how long that source may take to show that it is better
+	JudgeFor       time.Duration // 45 s: how long that source may take to show that it is better (a picture with 10 s between its keyframes needs 20)
 	PoorAgain      time.Duration // 10 min: none was: how long until they are looked at again
 	PrimaryKeyWait time.Duration // 15 s: how long a returning primary may take to its first keyframe
 	Window         time.Duration // 1 s, buffer.New
@@ -120,7 +120,7 @@ func (t Timing) withDefaults() Timing {
 	d(&t.PrimaryRetry, 5*time.Minute)
 	d(&t.PrimaryKeyWait, 15*time.Second)
 	d(&t.PoorFor, 20*time.Second)
-	d(&t.JudgeFor, 30*time.Second)
+	d(&t.JudgeFor, 45*time.Second)
 	d(&t.PoorAgain, 10*time.Minute)
 	d(&t.RaceAfter, 1200*time.Millisecond)
 	d(&t.RacePicture, 3*time.Second)
@@ -175,7 +175,7 @@ type sourceState struct {
 	breakerOpens int
 	stalledAt    time.Time // its last stall after it had played
 	lastErr      string
-	poor         bool // left because its picture stood still or its sound was gone
+	poorAt       time.Time // when it was left because its picture stood still or its sound was gone (zero: no such thing since it last played well)
 }
 
 // Status is a snapshot of a channel.
@@ -759,7 +759,7 @@ func (c *Channel) reopen() {
 	c.cur = 0
 	for i := range c.src {
 		st := &c.src[i]
-		st.breakerUntil, st.fails, st.retried, st.poor = time.Time{}, 0, false, false
+		st.breakerUntil, st.fails, st.retried, st.poorAt = time.Time{}, 0, false, time.Time{}
 	}
 	c.mu.Unlock()
 	c.mem.Forget(c.cfg.ID)
@@ -943,7 +943,11 @@ func (c *Channel) session(ctx context.Context) result {
 	}
 	candStart := false // the batch being scanned has a start point
 	openCand := func(idx int) {
-		cand, candIdx, candStart = c.open(ctx, idx, true), idx, false
+		cctx := ctx
+		if rc.running() {
+			cctx = context.WithValue(ctx, startingKey{}, true)
+		}
+		cand, candIdx, candStart = c.open(cctx, idx, true), idx, false
 		sw.prev, sw.last = 0, 0
 		if sw.leaves || idx == 0 && c.mainWasPoor() {
 			sw.judge = newQualityMeter(false)
@@ -960,6 +964,17 @@ func (c *Channel) session(ctx context.Context) result {
 		})
 	}
 	defer dropCand()
+	notBetter := func() { // the judged source does not take over
+		if sw.leaves {
+			c.judgeEnd(&sw, nil)
+		} else {
+			c.primaryFailed(cand.src, "the picture stood still or the sound was gone")
+			c.log.Info("the primary source is still poor, staying")
+			waits = false
+		}
+		cand.lose()
+		dropCand()
+	}
 
 	retry := time.NewTimer(time.Until(c.primaryAt))
 	defer retry.Stop()
@@ -975,7 +990,7 @@ func (c *Channel) session(ctx context.Context) result {
 		ok := from != to && to < len(c.cfg.Sources) && reflect.DeepEqual(c.cfg.Sources[to], cand.src)
 		if ok {
 			c.cur = to
-			c.src[to].fails, c.src[to].retried, c.src[to].poor = 0, false, false
+			c.src[to].fails, c.src[to].retried, c.src[to].poorAt = 0, false, time.Time{}
 			if sw.leaves {
 				c.leftPoor(from, sw.why)
 			}
@@ -1133,6 +1148,7 @@ func (c *Channel) session(ctx context.Context) result {
 			switch {
 			case why == "":
 				sw.since = time.Time{}
+				c.plays()
 				if sw.leaves { // it is well again
 					dropCand()
 				}
@@ -1182,13 +1198,7 @@ func (c *Channel) session(ctx context.Context) result {
 				good, ok := c.better(sw.judge)
 				switch {
 				case candBytes > c.t.MaxBufferBytes, ok && !good:
-					if sw.leaves {
-						c.judgeEnd(&sw, nil)
-						cand.lose()
-					} else {
-						c.log.Info("the primary source is still poor, staying")
-					}
-					dropCand()
+					notBetter()
 				case ok && candKey:
 					takeOver()
 				}
@@ -1230,10 +1240,8 @@ func (c *Channel) session(ctx context.Context) result {
 				dropCand()
 				continue
 			}
-			if sw.leaves {
-				c.judgeEnd(&sw, nil)
-				cand.lose()
-				dropCand()
+			if sw.judge != nil {
+				notBetter()
 				continue
 			}
 			// no keyframe from the primary in PrimaryKeyWait: the playing

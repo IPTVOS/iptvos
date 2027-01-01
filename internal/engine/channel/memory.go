@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -31,6 +32,7 @@ type failedSource struct {
 	spec source.Spec
 	why  string
 	at   time.Time
+	poor bool // its picture stood still or its sound was gone (swap.go)
 }
 
 // Start begins a channel like the package's Start, with what f knows.
@@ -52,7 +54,23 @@ func (f *Failures) failed(id string, spec source.Spec, why string, at time.Time)
 	if f.m == nil {
 		f.m = map[string][]failedSource{}
 	}
-	f.m[id] = append(f.without(id, spec), failedSource{spec: spec, why: why, at: at})
+	poor := slices.ContainsFunc(f.m[id], func(x failedSource) bool { return x.poor && sameSpec(x.spec, spec) })
+	f.m[id] = append(f.without(id, spec), failedSource{spec: spec, why: why, at: at, poor: poor})
+}
+
+// poor marks a failure of the source as one of its picture or sound: it is
+// judged before it plays again.
+func (f *Failures) poor(id string, spec source.Spec) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.m[id] {
+		if sameSpec(f.m[id][i].spec, spec) {
+			f.m[id][i].poor = true
+		}
+	}
 }
 
 // works forgets a failure of the source: it plays.
@@ -122,6 +140,9 @@ func (c *Channel) recall() {
 			if now.Sub(x.at) < c.t.Remember && sameSpec(x.spec, spec) {
 				bad = true
 				c.src[i].lastErr = x.why
+				if x.poor {
+					c.src[i].poorAt = x.at
+				}
 				if i == 0 {
 					c.primaryAt = x.at.Add(c.t.Remember)
 				}
