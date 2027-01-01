@@ -122,7 +122,7 @@ state() {
   case "$s" in "old old old  old old") echo old ;; "backup backup backup backup  old") echo backup ;; *) echo "mixed: $s" ;; esac
 }
 leftovers() { # what must not stay: other databases, folders of the restore
-  find $T/db -type f ! -name iptv; ls -d "$APP"/.restore.* "$APP"/restore.before "$DATA"/restore.before 2>/dev/null
+  find $T/db -type f ! -name iptv ! -name iptv_check; ls -d "$APP"/.restore.* "$APP"/restore.before "$DATA"/restore.before 2>/dev/null
 }
 check() { # check WHAT WHOSE: that panel runs, whole, nothing else is left
   [ "$(state)" = "$2" ] || bad "$1: $(state), not $2: $out"

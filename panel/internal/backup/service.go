@@ -25,6 +25,7 @@ type Settings struct {
 	Hour       int    `json:"hour"`     // 0–23, the panel's time zone
 	Keep       int    `json:"keep"`     // automatic backups kept, 1–60
 	Passphrase string `json:"passphrase,omitempty"`
+	Check      bool   `json:"check,omitempty"` // once a week an automatic backup is tested (check.go)
 	// Since is when the schedule or the hour was set: a time before that was
 	// not missed.
 	Since time.Time `json:"since,omitzero"`
@@ -105,7 +106,9 @@ type Service struct {
 	now     func() time.Time
 	mu      sync.Mutex
 	running bool
-	tried   time.Time // the last automatic backup's start (Run only)
+	// the backup being tested ("": none); never beside a backup being made
+	checking string
+	tried    time.Time // the last automatic backup's start (Run only)
 
 	// the second place (remote.go)
 	dial     func(ctx context.Context, r Remote) (remoteTarget, error)
@@ -147,6 +150,7 @@ type Update struct {
 	Hour       *int    `json:"hour"`
 	Keep       *int    `json:"keep"`
 	Passphrase *string `json:"passphrase"`
+	Check      *bool   `json:"check"`
 }
 
 // SetSettings validates and stores a change.
@@ -181,6 +185,9 @@ func (s *Service) SetSettings(ctx context.Context, u Update) (Settings, error) {
 			return v, fmt.Errorf("the passphrase needs at least %d characters", MinPassphrase)
 		}
 		v.Passphrase = s.box.Seal(*u.Passphrase)
+	}
+	if u.Check != nil {
+		v.Check = *u.Check
 	}
 	if v.Schedule != "off" && v.Passphrase == "" {
 		return v, ErrNoPassphrase
@@ -322,7 +329,7 @@ func (s *Service) StartNamed(ctx context.Context, auto bool) (string, error) {
 		return "", err
 	}
 	s.mu.Lock()
-	if s.running {
+	if s.running || s.checking != "" {
 		s.mu.Unlock()
 		return "", ErrBusy
 	}
@@ -330,10 +337,17 @@ func (s *Service) StartNamed(ctx context.Context, auto bool) (string, error) {
 	name := s.nameFor(auto)
 	s.mu.Unlock()
 	go func() {
-		defer func() { s.mu.Lock(); s.running = false; s.mu.Unlock() }()
 		bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 6*time.Hour)
 		defer cancel()
-		s.make(bctx, name, pass, auto, v.Keep)
+		ok := s.make(bctx, name, pass, auto, v.Keep)
+		s.mu.Lock()
+		s.running = false
+		s.mu.Unlock()
+		if ok && auto && s.checkDue(bctx) {
+			if err := s.StartCheck(bctx, name, true); err != nil && !errors.Is(err, ErrBusy) {
+				s.log.Warn("log.backup_check_failed", "name", name, "error", err.Error())
+			}
+		}
 	}()
 	return name, nil
 }
@@ -377,8 +391,9 @@ func made(err error) bool {
 	return err == nil || errors.As(err, &unread)
 }
 
-// Make makes a backup now and waits for it (the background job's body).
-func (s *Service) make(ctx context.Context, name string, pass []byte, auto bool, keep int) {
+// Make makes a backup now and waits for it (the background job's
+// body) and tells whether it is there.
+func (s *Service) make(ctx context.Context, name string, pass []byte, auto bool, keep int) bool {
 	err := s.write(ctx, name, pass)
 	if made(err) {
 		s.log.Info("log.backup_made", "name", name)
@@ -388,6 +403,7 @@ func (s *Service) make(ctx context.Context, name string, pass []byte, auto bool,
 		defer s.kickRemote()
 	}
 	s.note(ctx, name, auto, err)
+	return made(err)
 }
 
 // note keeps how a backup went (Last).
@@ -506,6 +522,11 @@ func (s *Service) Run(ctx context.Context) {
 			if strings.HasPrefix(e.Name(), ".partial-") {
 				os.Remove(filepath.Join(s.dir, e.Name()))
 			}
+		}
+	}
+	if s.src.DatabaseURL != "" { // what a test left that a restart cut off
+		if err := s.clearCheckDB(ctx); err != nil && ctx.Err() == nil {
+			s.log.Warn("log.backup_check_left", "error", err.Error())
 		}
 	}
 	go s.runRemote(ctx)

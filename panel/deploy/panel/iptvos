@@ -1025,7 +1025,11 @@ cmd_render() {
   local rp
   rp="$(env_get REDIS_PASSWORD)"
   if "$PGBIN/pg_isready" -q -h 127.0.0.1 2>/dev/null; then
-    db_app || warn "could not set up the database role iptvos_app – the panel keeps the superuser login"
+    if db_app; then
+      db_check || warn "could not create the database for testing backups – the panel cannot test them"
+    else
+      warn "could not set up the database role iptvos_app – the panel keeps the superuser login"
+    fi
   fi
   umask 077
   # fixed settings of the panel next to .env (read after it, so they win)
@@ -1489,6 +1493,12 @@ DO $$ DECLARE r record; BEGIN
 END $$;
 SQL
   env_set DB_APP 1
+}
+# db_check: an empty database of its own next to the panel's, where the panel
+# tests its backups (Maintenance › Backups). Its role may not create one.
+db_check() {
+  [ "$(pg psql -d postgres -qtAc "SELECT count(*) FROM pg_database WHERE datname = 'iptv_check'")" = 0 ] || return 0
+  pg psql -d postgres -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE iptv_check OWNER iptvos_app" >/dev/null
 }
 db_url() {
   if [ "$(env_get DB_APP)" = 1 ] && [ -n "$(env_get DB_APP_PASSWORD)" ]; then

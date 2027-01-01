@@ -44,6 +44,9 @@ var defaultLogN byte = 16
 // changed: the two cannot be told apart).
 var ErrPassphrase = errors.New("wrong passphrase, or the backup file is damaged")
 
+// ErrDamaged: it opens, but not to its end.
+var ErrDamaged = errors.New("the backup file is damaged or cut off")
+
 // ErrFormat: not a backup file of the panel.
 var ErrFormat = errors.New("not an IPTV OS backup file")
 
@@ -210,7 +213,7 @@ func (d *decReader) next() error {
 		if d.n == 0 {
 			return ErrPassphrase
 		}
-		return errors.New("the backup file is damaged or cut off")
+		return ErrDamaged
 	}
 	d.n++
 	d.plain = plain

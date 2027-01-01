@@ -263,3 +263,38 @@ func TestAutomaticBackup(t *testing.T) {
 		t.Fatal("an automatic backup that cannot start is not reported")
 	}
 }
+
+// TestCheckDue: once a week, and again with the next backup after a failure.
+func TestCheckDue(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2027, 1, 10, 3, 0, 30, 0, time.UTC)
+	st := memStore{}
+	s := New(st, plainBox{}, t.TempDir(), Source{}, nil, nopLog{})
+	s.now = func() time.Time { return now }
+	if s.checkDue(ctx) {
+		t.Error("due while it is off")
+	}
+	if _, err := s.SetSettings(ctx, Update{Passphrase: ptr("a long passphrase"), Schedule: ptr("daily"), Check: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		last string
+		due  bool
+		why  string
+	}{
+		{"", true, ""},
+		{`{"at":"2027-01-09T03:10:00Z","ok":true,"auto":true}`, false, ""},
+		{`{"at":"2027-01-03T03:10:00Z","ok":true,"auto":true}`, true, ""}, // the same hour a week ago, and the minutes the test took
+		{`{"at":"2027-01-09T03:10:00Z","ok":false,"auto":true,"reason":"admin.bkt_reason_damaged"}`, true, "admin.bkt_reason_damaged"},
+		{`{"at":"2027-01-09T03:10:00Z","ok":false,"auto":false,"reason":"admin.bkt_reason_damaged"}`, true, ""},
+		{`{"at":"2027-02-09T03:10:00Z","ok":true,"auto":true}`, true, ""}, // the clock was ahead
+	} {
+		st[checkKey] = c.last
+		if got := s.checkDue(ctx); got != c.due {
+			t.Errorf("%s: due is %v", c.last, got)
+		}
+		if got := s.CheckProblem(ctx); got != c.why {
+			t.Errorf("%s: problem %q", c.last, got)
+		}
+	}
+}
