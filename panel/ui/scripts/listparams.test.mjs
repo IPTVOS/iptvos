@@ -3,7 +3,7 @@
 // what is written reads back the same, defaults stay out of the URL, the API gets it all.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { listApiQuery, readListParams, saveView, viewQuery, withListParam, withListSort, MAX_VIEWS } from '../src/lib/listParams.ts';
+import { listApiQuery, readListParams, parseViews, renameView, saveView, viewQuery, withListParam, withListSort, MAX_VIEWS } from '../src/lib/listParams.ts';
 
 const SEG = ['active', 'quiet'];
 const KEYS = ['panels'];
@@ -61,14 +61,20 @@ test('bad values in the URL count as unset', () => {
   assert.equal(read(new URLSearchParams('sort=email')).dir, 'asc');
 });
 
-test('saved views: the URL without the page, in a fixed order; at most five, a name replaces', () => {
+test('saved views: the URL without the page, in a fixed order; at most MAX_VIEWS, a name replaces', () => {
   assert.equal(viewQuery(new URLSearchParams('q=x&page=3&f=quiet')), 'f=quiet&q=x');
   assert.equal(viewQuery(new URLSearchParams('f=quiet&q=x')), viewQuery(new URLSearchParams('q=x&f=quiet')));
   let v = [];
-  for (let i = 1; i <= 6; i++) v = saveView(v, { name: `v${i}`, query: `q=${i}` });
+  for (let i = 1; i <= MAX_VIEWS + 1; i++) v = saveView(v, { name: `v${i}`, query: `q=${i}` });
   assert.equal(v.length, MAX_VIEWS);
-  assert.deepEqual(v.map((x) => x.name), ['v2', 'v3', 'v4', 'v5', 'v6']);
+  assert.equal(v[0].name, 'v2');
+  const names = v.map((x) => x.name);
   v = saveView(v, { name: 'v3', query: 'q=new' });
-  assert.deepEqual(v.map((x) => x.name), ['v2', 'v4', 'v5', 'v6', 'v3']);
-  assert.equal(v.at(-1).query, 'q=new');
+  assert.deepEqual(v.map((x) => x.name), names);
+  assert.equal(v[1].query, 'q=new');
+  assert.equal(renameView(v, 'v3', ' '), null);
+  assert.equal(renameView(v, 'v3', 'v4'), null);
+  assert.equal(renameView(v, 'v3', ' Due ')[1].name, 'Due');
+  assert.deepEqual(parseViews(JSON.stringify(v)), v);
+  for (const bad of [null, '', '{', '{"a":1}', '[null,{"name":1,"query":"q"},{"name":"","query":""}]']) assert.deepEqual(parseViews(bad), []);
 });

@@ -41,6 +41,15 @@ Filtern kannst du nach:
 - Besitzer: **Alle Besitzer**, **Inhaber (Panel)** oder ein bestimmter Reseller,
 - **Suchen…**: Benutzername, Notizen, E-Mail des Kunden, MAC-Adresse.
 
+**Ansichten** merkt sich Filter und Suche unter einem Namen: Wähle
+**Diese Ansicht speichern** und öffne sie später im selben Menü. Mit **Ansichten
+verwalten** benennst du sie um oder löschst sie. Jedes Konto hat seine eigenen
+Ansichten, bis zu 12 je Liste, in dem Browser, in dem sie gespeichert wurden.
+
+**Spalten** blendet Spalten ein und aus; dein Browser merkt sich die Auswahl, und
+**Standardspalten** stellt den Anfang wieder her. Auf dem Handy ist jede Line eine
+Karte mit denselben Spalten.
+
 Der **Status** einer Line ist einer von:
 
 | Status | Bedeutung |

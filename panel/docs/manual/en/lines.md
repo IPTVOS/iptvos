@@ -40,6 +40,15 @@ You can filter by:
 - owner: **All owners**, **Owner (panel)** or a specific reseller,
 - **Search…**: username, notes, customer e-mail, MAC address.
 
+**Views** keeps the filters and the search under a name: choose
+**Save this view**, and later open it from the same menu. **Manage views** renames
+and deletes. Each account has its own views, up to 12 per list, in the browser
+where they were saved.
+
+**Columns** shows and hides columns; your browser remembers the choice, and
+**Default columns** brings back the start. On a phone every line is a card with
+the same columns.
+
 The **Status** of a line is one of:
 
 | Status | Meaning |

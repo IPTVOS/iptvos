@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, KeyRound, Link2, Lock, Minus, MonitorPlay, Package as PackageIcon, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical } from 'lucide-react';
+import { SavedViews } from '../components/SavedViews';
 import { WhitelistEditor } from '../components/WhitelistEditor';
 import { TrialDrawer } from './TrialLines';
 import { api, ApiError, openCustomerArea } from '../lib/api';
@@ -23,7 +24,7 @@ import { StbDevicesSection, StbDeviceList } from './StbDevices';
 import { LineConnections } from './StreamViewers';
 import { LineBouquetOrder } from '../components/LineBouquetOrder';
 import {
-  Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, CopyField, DataTable, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, QRCode, RefreshButton,
+  Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, CopyField, ColumnsMenu, DataTable, useHiddenColumns, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, QRCode, RefreshButton,
   SearchInput, Segmented, Select, Skeleton, Switch, Toolbar, useConfirm, useToast, type Column, type Tone, MultiSelect, Textarea, cn, FormBar, useLeaveGuard,
 } from '../components/ui';
 import { bouquetHint } from '../lib/bouquets';
@@ -85,6 +86,7 @@ export function LinesPage() {
   const { f: filter, setF: setFilter, q, setQ } = list;
   const kind: KindFilter = list.filters.type === 'mag' || list.filters.type === 'line' ? list.filters.type : 'all';
   const owner = list.filters.owner ?? 'all';
+  const cols = useHiddenColumns('lines.columns');
   const [accessId, setAccessId] = useState<number | null>(null);
   const [connsOf, setConnsOf] = useState<User | null>(null); // the line's connections right now
   const [extending, setExtending] = useState<User | null>(null);
@@ -163,7 +165,7 @@ export function LinesPage() {
 
   const columns: Column<User>[] = [
     {
-      key: 'username', header: t('admin.col_username'), sortValue: (u) => u.username,
+      key: 'username', mobile: 'title', header: t('admin.col_username'), sortValue: (u) => u.username,
       cell: (u) => (
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -278,11 +280,14 @@ export function LinesPage() {
           )}
           <div className="flex-1" />
           <SearchInput value={q} onChange={setQ} placeholder={t('admin.search')} />
+          <SavedViews area="lines" />
+          <ColumnsMenu columns={columns} state={cols} />
         </Toolbar>
         <DataTable key={filter === 'due' ? 'due' : 'all'}
           selection={canWrite ? selection : undefined}
           rows={lines.data ? rows : undefined}
           columns={columns}
+          hiddenKeys={cols.hidden}
           rowKey={(u) => u.id}
           loading={lines.isLoading}
           defaultSort={{ key: filter === 'due' ? 'expires' : 'username', dir: 'asc' }}
