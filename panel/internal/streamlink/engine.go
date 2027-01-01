@@ -55,6 +55,7 @@ const (
 	settingBridge = "engine_bridge_minutes" // K-251: how long a server's viewers play on without the panel (0–10)
 	settingPoor   = "engine_leave_poor"     // "off": a source with a still picture or without its sound goes on playing
 	settingRace   = "engine_early_backup"   // "off": a channel's sources are always tried one after the other
+	settingPics   = "engine_live_pictures"  // "off": no live pictures of the channels (pictures.go)
 )
 
 // Options configure the engine.
@@ -229,6 +230,7 @@ type Engine struct {
 	bridge      int                  // minutes (settingBridge)
 	noRace      bool                 // settingRace is off
 	noPoor      bool                 // settingPoor is off
+	pics        picMain              // live pictures (pictures.go)
 	provOff     []ChannelRef         // live channels whose sources are all of disabled providers: they do not run (sources.go), but on agents before backupsProtocol
 	noServer    []int64              // live channels with no server in their list: they do not run (#188, plan.go)
 	snapshot    map[int64]lineInfo   // the lines of the last build
@@ -332,6 +334,7 @@ type lbLive struct {
 	routeHash       [32]byte
 	provHash        [32]byte                   // the provider shares last sent (providers.go)
 	proxyHash       [32]byte                   // its part in the proxy servers last sent (proxies.go)
+	picHash         [32]byte                   // the live pictures it was last asked for (pictures.go; zero: none)
 	carry           map[string]bool            // the channels it carries (its list and routes were sent)
 	routes          map[string]uplink.Route    // the routes last sent, by channel
 	overshares      map[string]time.Time       // seen overshares (outage/session) → when; agents before protocol 21
@@ -404,7 +407,7 @@ func New(o Options) (*Engine, error) {
 	}
 	e.bridge = int(uplink.DefaultBridge / time.Minute)
 	e.hub = &uplink.Hub{CA: keys.CA, Registry: registry{e}, OnReport: e.onReport, Ping: o.Ping, OnConnect: e.onConnect, OnSlot: e.onSlot, OnVODSource: e.onVODSource,
-		Hello: e.hello}
+		Hello: e.hello, OnPicture: e.onPicture}
 	e.enroll = &uplink.Enroller{CA: keys.CA, TokenKey: keys.Token.Public().(ed25519.PublicKey), Store: e.storeEnrollment}
 	return e, nil
 }
@@ -584,6 +587,10 @@ func (e *Engine) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	picsS, err := e.d.setting(ctx, settingPics, "on")
+	if err != nil {
+		return err
+	}
 	if err := e.d.ensureFirstAddresses(ctx); err != nil {
 		return err
 	}
@@ -653,6 +660,9 @@ func (e *Engine) refresh(ctx context.Context) error {
 	if off := poorS == "off"; e.noPoor != off {
 		e.noPoor, e.dirty = off, true
 	}
+	if off := picsS == "off"; e.pics.off != off {
+		e.pics.off, e.pics.at = off, time.Time{} // the next tick tells the servers and drops the pictures
+	}
 	if e.bridge != bridge {
 		e.bridge = bridge
 		e.policyChanged = true
@@ -698,7 +708,7 @@ func (e *Engine) tick(ctx context.Context) {
 		if !l.connected {
 			l.connected, fresh, l.upSince = true, true, now
 			// send everything again
-			l.chanHash, l.routeHash, l.provHash, l.proxyHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
+			l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
 			if !l.lostAt.IsZero() { // back after an outage: its sessions and shares may be over the limits
 				e.reconcileSoon(now)
 			}
@@ -729,6 +739,7 @@ func (e *Engine) tick(ctx context.Context) {
 	e.route(ctx)
 	e.proxyTick()
 	e.providerTick(now)
+	e.pictureTick(now)
 	e.fingerprintTick(ctx, now)
 	e.vodTick(ctx, now)
 	if e.alarmsRead {
@@ -815,7 +826,7 @@ func (e *Engine) onConnect(id uint32) {
 		l.noteDrop(now)
 	}
 	l.connected, l.upSince = true, now
-	l.chanHash, l.routeHash, l.provHash, l.proxyHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
+	l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
 	e.dirty = true
 	e.mu.Unlock()
 	e.vodConnected(id)
@@ -2186,6 +2197,8 @@ type Settings struct {
 	// LeavePoor: a channel whose picture stands still or whose sound is gone
 	// changes to the next source that is better, under the same condition.
 	LeavePoor bool `json:"leave_poor"`
+	// LivePictures: small pictures of the running channels (pictures.go).
+	LivePictures bool `json:"live_pictures"`
 }
 
 // SettingsIn changes settings; nil fields stay as they are.
@@ -2194,13 +2207,15 @@ type SettingsIn struct {
 	BridgeMinutes *int    `json:"bridge_minutes"`
 	EarlyBackup   *bool   `json:"early_backup"`
 	LeavePoor     *bool   `json:"leave_poor"`
+	LivePictures  *bool   `json:"live_pictures"`
 }
 
 // GetSettings returns the settings.
 func (e *Engine) GetSettings() Settings {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return Settings{Distribution: e.dist, LinkURL: e.mainURL, BridgeMinutes: e.bridge, EarlyBackup: !e.noRace, LeavePoor: !e.noPoor}
+	return Settings{Distribution: e.dist, LinkURL: e.mainURL, BridgeMinutes: e.bridge, EarlyBackup: !e.noRace, LeavePoor: !e.noPoor,
+		LivePictures: !e.pics.off}
 }
 
 // SetSettings changes the settings; a new bridge reaches every connected
@@ -2226,7 +2241,7 @@ func (e *Engine) SetSettings(ctx context.Context, in SettingsIn) error {
 			return err
 		}
 	}
-	for key, on := range map[string]*bool{settingRace: in.EarlyBackup, settingPoor: in.LeavePoor} {
+	for key, on := range map[string]*bool{settingRace: in.EarlyBackup, settingPoor: in.LeavePoor, settingPics: in.LivePictures} {
 		if on == nil {
 			continue
 		}

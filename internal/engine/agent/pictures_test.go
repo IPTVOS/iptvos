@@ -119,6 +119,16 @@ func TestPicturesOnlyOfRunningChannels(t *testing.T) {
 	if len(r.sent) != 4 || len(r.p.chs) != 0 {
 		t.Fatal("still after Main asked for none")
 	}
+	// asked again: at once, also when the two came between two steps
+	again := &uplink.Pictures{EverySeconds: 45, Channels: []string{"b"}}
+	r.p.ask(again)
+	r.step()
+	r.p.ask(nil)
+	r.p.ask(again)
+	r.step()
+	if len(r.sent) != 6 {
+		t.Fatalf("%d pictures", len(r.sent))
+	}
 }
 
 // One picture per step, the longest waiting first, and a pause after each so

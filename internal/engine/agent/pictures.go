@@ -47,6 +47,7 @@ type frameSource interface {
 // pictures is the scheduler. Its loop's state is used by run alone.
 type pictures struct {
 	asked atomic.Pointer[uplink.Pictures]
+	anew  atomic.Bool  // Main asked for none since the last step: it keeps no pictures either
 	cpu   atomic.Int64 // percent, as of the last report
 
 	tool   atomic.Bool
@@ -101,7 +102,12 @@ func newPictures(a *Agent) *pictures {
 }
 
 // ask takes Main's list.
-func (p *pictures) ask(m *uplink.Pictures) { p.asked.Store(m) }
+func (p *pictures) ask(m *uplink.Pictures) {
+	p.asked.Store(m)
+	if m == nil || len(m.Channels) == 0 {
+		p.anew.Store(true)
+	}
+}
 
 // available tells whether FFmpeg is there (the report).
 func (p *pictures) available(ffmpeg string) bool {
@@ -130,9 +136,11 @@ func (p *pictures) run(ctx context.Context) {
 // step makes at most one picture, the one that is due longest, and returns
 // how long the loop waits before the next.
 func (p *pictures) step(ctx context.Context) time.Duration {
+	if p.anew.Swap(false) {
+		clear(p.chs)
+	}
 	m := p.asked.Load()
 	if m == nil || len(m.Channels) == 0 {
-		clear(p.chs)
 		return picIdle
 	}
 	if !p.tool.Load() || p.cpu.Load() >= picBusyCPU || !p.ready() {

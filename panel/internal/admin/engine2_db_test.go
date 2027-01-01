@@ -33,6 +33,8 @@ type fakeEngine2 struct {
 	calls     []string
 	starts    []store.StartAttempt
 	stopCount int
+	pics      map[int64][]byte // live pictures
+	picsOff   bool
 }
 
 func (f *fakeEngine2) ServersUp() bool { return !f.away }
@@ -282,4 +284,16 @@ func TestEngineConnID(t *testing.T) {
 	if channelLayout(6) != "5.1" || channelLayout(3) != "3 channels" || codecName("vp9") != "VP9" {
 		t.Fatal("names")
 	}
+}
+
+func (f *fakeEngine2) LivePictures() (bool, map[int64]time.Time) {
+	at := map[int64]time.Time{}
+	for id := range f.pics {
+		at[id] = time.Now().Add(-12 * time.Second)
+	}
+	return !f.picsOff, at
+}
+func (f *fakeEngine2) LivePicture(id int64) ([]byte, time.Time, bool) {
+	b, ok := f.pics[id]
+	return b, time.Now().Add(-12 * time.Second), ok
 }
