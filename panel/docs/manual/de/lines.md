@@ -173,28 +173,28 @@ Gut zu wissen:
 „Kanallisten für Sat-Receiver und ältere Geräte.“ Wähle das **Gerät**; der Dialog
 zeigt dann den **Link** der Liste im Format dieses Geräts, **Herunterladen**
 (speichert die Datei unter dem Namen, den das Gerät erwartet) und eine Zeile dazu,
-wie die Liste auf das Gerät kommt. Bei einem Auto-Skript zeigt er stattdessen den
+wie die Liste auf das Gerät kommt. Bei einem Installationsskript zeigt er stattdessen den
 **Installationsbefehl**, den der Kunde einmal auf dem Receiver ausführt (Telnet /
 SSH).
 
 | Gerät | Datei | `type=` |
 |---|---|---|
-| **Enigma2 OE 1.6** | `userbouquet.<server>.tv` | `enigma16` |
-| **Enigma2 OE 1.6 auto script** | Installationsbefehl | `enigma216_script` |
+| **Enigma2, older images (OE 1.6)** | `userbouquet.<server>.tv` | `enigma16` |
+| **Enigma2, older images (OE 1.6), install script** | Installationsbefehl | `enigma216_script` |
 | **GigaBlue** | `userbouquet.<server>.tv` | `gigablue` |
-| **Simple list** | `simple_<benutzername>.txt` | `simple` |
 | **Ariva** | `ariva_<benutzername>.txt` | `ariva` |
-| **Fortec 999 / Prifix 9400 / Starport** | `Royal.cfg` | `fps` |
-| **Geant / Starsat / Tiger / Qmax / Hyper / Royal** | `<benutzername>_list.txt` | `gst` |
-| **MediaStar / StarLive v4** | `tvlist.txt` | `mediastar` |
+| **Fortec, Prifix, Starport** | `Royal.cfg` | `fps` |
+| **Geant, Hyper, Qmax, Royal, Starsat, Tiger** | `<benutzername>_list.txt` | `gst` |
+| **MediaStar, StarLive 4** | `tvlist.txt` | `mediastar` |
 | **Octagon** | `internettv.feed` | `octagon` |
-| **Octagon auto script** | Installationsbefehl | `octagon_script` |
-| **Revolution 60/60 / Sunplus** | `network_iptv.cfg` | `revosun` |
+| **Octagon, install script** | Installationsbefehl | `octagon_script` |
+| **Revolution, Sunplus** | `network_iptv.cfg` | `revosun` |
 | **Spark** | `webtv_usr.xml` | `spark` |
-| **StarLive v3 / StarSat HD6060 / AZclass** | `iptvlist.txt` | `starlivev3` |
-| **StarLive v5** | `channel.jason` | `starlivev5` |
-| **WebTV list** | `webtv list.txt` | `webtvlist` |
+| **StarLive 3, AZclass** | `iptvlist.txt` | `starlivev3` |
+| **StarLive 5** | `channel.jason` | `starlivev5` |
 | **Zorro** | `iptv.cfg` | `zorro` |
+| **Web TV list (name and address on two lines)** | `webtv list.txt` | `webtvlist` |
+| **Plain list (address, then name)** | `simple_<benutzername>.txt` | `simple` |
 
 Gut zu wissen:
 
@@ -202,11 +202,14 @@ Gut zu wissen:
   enthalten sie nicht, solange **Stream-Links in Playlists** auf einer der
   verschlüsselten Arten steht; mit **Legacy (Benutzername/Passwort im Link)**
   enthalten sie sie. Der Dialog sagt, welches von beiden gilt.
-- Die Adressen in diesen Dateien laufen nicht ab und sind an keine Verbindung
-  gebunden, auch nicht mit **Verschlüsselt, ablaufend**: Ein Receiver lädt seine
-  Liste einmal und behält sie. Sie enden, wenn sich das Passwort der Line ändert.
-- Die Dateien für Enigma2 enthalten nur Kanäle. Die anderen Listen enthalten, was
-  die M3U-Playlist enthält. Mit `key=` am Link schränkst du eine Liste ein, mit
+- Die Adressen der Kanäle in diesen Dateien laufen nicht ab und sind an keine
+  Verbindung gebunden, auch nicht mit **Verschlüsselt, ablaufend**: Ein Receiver
+  lädt seine Liste einmal und behält sie. Sie enden, wenn sich das Passwort der
+  Line ändert. Filme, VOD-Streams und Folgen bekommen dieselben Links wie in der
+  M3U-Playlist; mit **Verschlüsselt, ablaufend** muss der Receiver seine Liste
+  für sie also neu laden.
+- Die Dateien für Enigma2 und die Installationsskripte enthalten nur Kanäle. Die
+  anderen Listen enthalten, was die M3U-Playlist enthält. Mit `key=` am Link schränkst du eine Liste ein, mit
   einem oder mehreren von `live`, `movie` und `series`, durch Kommas getrennt, zum
   Beispiel `?key=live`. Das kann nur einschränken: Ein unbekanntes Wort fügt nichts
   hinzu.

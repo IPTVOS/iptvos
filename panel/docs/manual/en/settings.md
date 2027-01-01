@@ -428,7 +428,7 @@ The three kinds of **Stream links in playlists**:
 |---|---|---|
 | **Encrypted (recommended)** | `/play/<token>/m3u8` | No username or password in the link, cannot be guessed. Dies when the line password changes. |
 | **Legacy (username/password in the link)** | `/live/<user>/<password>/<id>.m3u8` | Readable by anyone who sees the playlist. Only for old players. |
-| **Encrypted, expiring** | `/play/<token>/m3u8` | Like the encrypted links, but they can only be opened for the **Playlist link lifetime** (chapter [Security](./security.md)). After that the player has to load the playlist again. |
+| **Encrypted, expiring** | `/play/<token>/m3u8` | Like the encrypted links, but they can only be opened for the **Playlist link lifetime** (chapter [Security](./security.md)). After that the player has to load the playlist again. Exception: the channels in the lists of receivers (**More devices**, Enigma2) keep links that neither expire nor are bound to a connection, because a receiver loads its list once. |
 
 Under **Playlist link style** you choose **New style (default)**
 (`/playlist/<user>/<password>/m3u_plus`) or **Legacy (get.php)**
@@ -446,7 +446,7 @@ another address that takes a line's user name and password."
 | **/panel_api.php** | off | "The line, the server and the whole catalogue in one answer, for old apps. Each request counts as a playlist download." The limit is **M3U downloads**. |
 | **/enigma2.php** | off | "Lists of channels and movies for Enigma2 plugins. Answers only while M3U download is allowed." |
 | **/epg/&lt;user&gt;/&lt;password&gt;** | off | "The EPG (xmltv.php) with the login in the address; with /gz at the end as a packed file." |
-| **/player_api/&lt;user&gt;/&lt;password&gt;/&lt;action&gt;** | off | "The Xtream Codes API (player_api.php) with the login in the address." |
+| **/player_api/&lt;user&gt;/&lt;password&gt;/&lt;action&gt;** | off | "The player API (player_api.php) with the login in the address." |
 
 All four are off after the installation and after the update: a panel that never
 had customers of another panel needs none of them. Under each switch you see how
@@ -458,7 +458,12 @@ customers still need, and later which ones you can switch off again.
 A request over one of these addresses is treated like one over the address it
 stands for: the same sign-in, bans, limits, adult content rules and restrictions
 of the line apply. While an address is off it answers "This address is switched
-off on this server."
+off on this server." to everybody, and a receiver that goes on asking there with
+an old password locks no line and gets no address banned.
+
+`epg` and `player_api` cannot be chosen as a new access code. A panel whose
+access code already is one of them keeps it, and it goes on opening the panel;
+the address of the same name then cannot be used on that panel.
 
 ---
 

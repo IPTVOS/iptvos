@@ -267,7 +267,9 @@ Good to know before you switch it on:
 - When you shorten the lifetime, playlists older than the new one have to be loaded
   again at once. What a customer opened in the last twelve hours goes on.
 - Otherwise not covered are apps that sign in with the user name (Xtream Codes API) and
-  Enigma2 bouquets: they do not use playlist links.
+  the channels in the lists of receivers (**More devices**, Enigma2 bouquets): a
+  receiver loads its list once, so their links stay. Movies and series in such a
+  list are covered.
 - With **Legacy (username/password in the link)** under **Playlist & API** the
   option has no effect; the page then says so.
 

@@ -169,27 +169,27 @@ Good to know:
 "Channel lists for satellite receivers and older devices." Choose the **Device**;
 the dialog then shows the **Link** of the list in the format of that device,
 **Download** (saves the file under the name the device expects) and one line on how
-the list gets onto the device. For an auto script it shows the **Install command**
+the list gets onto the device. For an install script it shows the **Install command**
 instead, which the customer runs once on the receiver (Telnet / SSH).
 
 | Device | File | `type=` |
 |---|---|---|
-| **Enigma2 OE 1.6** | `userbouquet.<server>.tv` | `enigma16` |
-| **Enigma2 OE 1.6 auto script** | install command | `enigma216_script` |
+| **Enigma2, older images (OE 1.6)** | `userbouquet.<server>.tv` | `enigma16` |
+| **Enigma2, older images (OE 1.6), install script** | install command | `enigma216_script` |
 | **GigaBlue** | `userbouquet.<server>.tv` | `gigablue` |
-| **Simple list** | `simple_<username>.txt` | `simple` |
 | **Ariva** | `ariva_<username>.txt` | `ariva` |
-| **Fortec 999 / Prifix 9400 / Starport** | `Royal.cfg` | `fps` |
-| **Geant / Starsat / Tiger / Qmax / Hyper / Royal** | `<username>_list.txt` | `gst` |
-| **MediaStar / StarLive v4** | `tvlist.txt` | `mediastar` |
+| **Fortec, Prifix, Starport** | `Royal.cfg` | `fps` |
+| **Geant, Hyper, Qmax, Royal, Starsat, Tiger** | `<username>_list.txt` | `gst` |
+| **MediaStar, StarLive 4** | `tvlist.txt` | `mediastar` |
 | **Octagon** | `internettv.feed` | `octagon` |
-| **Octagon auto script** | install command | `octagon_script` |
-| **Revolution 60/60 / Sunplus** | `network_iptv.cfg` | `revosun` |
+| **Octagon, install script** | install command | `octagon_script` |
+| **Revolution, Sunplus** | `network_iptv.cfg` | `revosun` |
 | **Spark** | `webtv_usr.xml` | `spark` |
-| **StarLive v3 / StarSat HD6060 / AZclass** | `iptvlist.txt` | `starlivev3` |
-| **StarLive v5** | `channel.jason` | `starlivev5` |
-| **WebTV list** | `webtv list.txt` | `webtvlist` |
+| **StarLive 3, AZclass** | `iptvlist.txt` | `starlivev3` |
+| **StarLive 5** | `channel.jason` | `starlivev5` |
 | **Zorro** | `iptv.cfg` | `zorro` |
+| **Web TV list (name and address on two lines)** | `webtv list.txt` | `webtvlist` |
+| **Plain list (address, then name)** | `simple_<username>.txt` | `simple` |
 
 Good to know:
 
@@ -197,11 +197,13 @@ Good to know:
   the file do not while **Stream links in playlists** is one of the encrypted
   choices; with **Legacy (username/password in the link)** they do. The dialog
   says which of the two applies.
-- The addresses inside these files do not expire and are not bound to a
-  connection, also with **Encrypted, expiring**: a receiver loads its list once and
-  keeps it. They die when the password of the line changes.
-- The files for Enigma2 hold channels only. The other lists hold what the M3U
-  playlist holds. Add `key=` to a link to narrow a list, with one or more of
+- The addresses of the channels inside these files do not expire and are not
+  bound to a connection, also with **Encrypted, expiring**: a receiver loads its
+  list once and keeps it. They die when the password of the line changes. Movies,
+  VOD streams and episodes get the same links as in the M3U playlist, so with
+  **Encrypted, expiring** the receiver has to load its list again for them.
+- The files for Enigma2 and the install scripts hold channels only. The other
+  lists hold what the M3U playlist holds. Add `key=` to a link to narrow a list, with one or more of
   `live`, `movie` and `series`, separated by commas, for example `?key=live`. It
   can only narrow: an unknown word adds nothing.
 - While **Allow M3U download (/playlist/… and get.php)** is off, none of these links
