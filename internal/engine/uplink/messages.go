@@ -547,6 +547,9 @@ type VODStatus struct {
 	Faults      []VODFault `json:"faults,omitempty"`
 	FaultsMore  bool       `json:"faults_more,omitempty"`
 	LibraryGone bool       `json:"library_gone,omitempty"`
+	// CatchupFirst: imports wait, because the catch-up recordings on the
+	// same disk are being deleted for space already.
+	CatchupFirst bool `json:"catchup_first,omitempty"`
 	// Checked: the files checked because Main asked (VODImport.Check), the
 	// newest last, at most 100 and since the node's start: Faults has the
 	// result of their check. nil: an older agent, which does not say so.

@@ -643,9 +643,9 @@ func TestPausedWhileDiskFull(t *testing.T) {
 	diskWait = 10 * time.Millisecond
 	defer func() { diskWait = old }()
 	dir := t.TempDir()
-	var writable atomic.Bool
+	var writable, catchup atomic.Bool
 	m := &fakeMedia{}
-	p, err := Open(Config{StateDir: filepath.Join(dir, "state"), LibraryDir: filepath.Join(dir, "lib"), Writable: writable.Load}, m, nil, nil)
+	p, err := Open(Config{StateDir: filepath.Join(dir, "state"), LibraryDir: filepath.Join(dir, "lib"), Writable: writable.Load, CatchupFirst: catchup.Load}, m, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -668,6 +668,21 @@ func TestPausedWhileDiskFull(t *testing.T) {
 	if p.Queue().Paused {
 		t.Fatal("still paused")
 	}
+	// the same while the recordings on that disk are being deleted for space
+	catchup.Store(true)
+	n := m.conforms.Load()
+	write(t, filepath.Join(dir, "b.mkv"), []byte("b"))
+	j, _, _ = p.Add(filepath.Join(dir, "b.mkv"), KindMovie)
+	for end := time.Now().Add(5 * time.Second); !p.Queue().Paused; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("not paused for catch-up")
+		}
+	}
+	if m.conforms.Load() != n {
+		t.Fatal("wrote while catch-up was being deleted")
+	}
+	catchup.Store(false)
+	waitStage(t, p, j.ID, StageReady)
 }
 
 // TestRemove: Main deletes a file: it and its duplicates become removed,

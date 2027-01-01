@@ -7811,6 +7811,7 @@
   "admin.evod_srv_no_library": "{server} sunucusunun henüz VOD kütüphanesi yok. Bir sonraki ajan güncellemesiyle alır.",
   "admin.evod_srv_low_space": "{server} VOD diski neredeyse dolu ({free} boş). Yeni dosyalar daha çok yeri olan sunuculara gider.",
   "admin.evod_srv_library_gone": "{server} sunucusundaki kütüphanenin diski yerinde değil. Disk geri gelene kadar orada hiçbir şey içe aktarılmaz ya da silinmez, dosyalar da hatalı olarak işaretlenmez. Diskin bağlı olup olmadığına bakın. Kütüphane boş olarak yeniden başlayacaksa nasıl yapılacağı el kitabında yazar.",
+  "admin.evod_srv_catchup_first": "{server} üzerindeki içe aktarmalar bekliyor: disk o kadar dolu ki catch-up kayıtları siliniyor ve bir içe aktarma daha fazlasına mal olur. Yer açın, daha az gün catch-up saklayın ya da kayıtları veya filmleri başka bir diske taşıyın.",
   "admin.evod_srv_no_ffmpeg": "{server} üzerinde FFmpeg yok, bu yüzden içe aktarmaları bekliyor. Ajanı güncellemek onu kurar.",
   "admin.evod_srv_error": "{server} üzerinde VOD başlatılamadı. Nedenini ajan günlüğü söyler.",
   "admin.evod_srv_pins": "Sabitlenmiş {count} dosya {server} VOD önbelleğinden büyük: ana sunucularından oynatılıyor.",

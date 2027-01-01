@@ -48,6 +48,9 @@ const (
 // downloadStall ends a download that brings no data for this long.
 var downloadStall = 2 * time.Minute
 
+// catchupWait is how often a waiting download looks again.
+var catchupWait = 5 * time.Second
+
 // Download limits (#71): the largest file without a limit from Main, and
 // the room a download needs: the file twice (the download and the imported
 // copy) and place.Headroom of the disk left free; while it runs the disk
@@ -320,6 +323,7 @@ func (v *vodImporter) watched(p string) (string, error) {
 }
 
 func (v *vodImporter) download(ctx context.Context, im *vodImp, src, dst string) {
+	v.waitCatchup(ctx, im.Ref)
 	err := v.fetch(ctx, im, src, dst)
 	if err != nil {
 		if gone := v.gone(); gone != nil {
@@ -353,6 +357,20 @@ func (v *vodImporter) download(ctx context.Context, im *vodImp, src, dst string)
 		v.a.log.Info("vod: import downloaded and queued", "ref", im.Ref, "job", im.Job)
 	}
 	v.save()
+}
+
+// waitCatchup holds a download while the disk it goes to is so full that
+// catch-up is being deleted (one that runs already ends).
+func (v *vodImporter) waitCatchup(ctx context.Context, ref string) {
+	for said := false; ctx.Err() == nil && v.a.vod.node.CatchupFirst(); said = true {
+		if !said {
+			v.a.log.Warn("vod: import download waits: it would push catch-up recordings off the disk", "ref", ref)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(catchupWait):
+		}
+	}
 }
 
 // fetch downloads src to dst; a URL on Main's link port goes with the link
@@ -640,7 +658,7 @@ func (a *Agent) vodStatus() *uplink.VODStatus {
 	n := a.vod.node
 	st := n.Status(maxQueue)
 	out := &uplink.VODStatus{Library: st.Library, Cache: st.Cache, NoFFmpeg: st.NoFFmpeg, PinsTooBig: st.PinsTooBig,
-		Moves: a.vod.imp != nil, Checks: st.Library, Faults: st.Faults, FaultsMore: st.FaultsMore, LibraryGone: st.LibraryGone, Checked: st.Checked}
+		Moves: a.vod.imp != nil, Checks: st.Library, Faults: st.Faults, FaultsMore: st.FaultsMore, LibraryGone: st.LibraryGone, CatchupFirst: n.CatchupFirst(), Checked: st.Checked}
 	if dir := n.LibraryDir(); dir != "" && !st.LibraryGone { // else it is the system disk's room
 		if u, err := record.DiskUsage(dir); err == nil {
 			out.Capacity, out.Free = int64(u.Total), int64(u.Free)

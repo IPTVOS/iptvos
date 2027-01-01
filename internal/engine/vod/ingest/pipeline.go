@@ -146,6 +146,9 @@ type Config struct {
 	// store's check when they share a disk); conform and derive wait while
 	// it is false. nil: always.
 	Writable func() bool
+	// CatchupFirst: the recordings on the same disk are being deleted for
+	// space; conform and derive wait, as with Writable. nil: never.
+	CatchupFirst func() bool
 	// Faulty says that an imported file is broken on this node's disk: its
 	// source may be imported again and is no duplicate of it. nil: none is.
 	Faulty func(id string) bool
@@ -524,7 +527,7 @@ type QueueView struct {
 	Counts map[Stage]int `json:"counts"`
 	Jobs   []JobView     `json:"jobs"` // oldest first
 	Slots  ffx.Usage     `json:"slots"`
-	Paused bool          `json:"paused,omitempty"` // the disk is full: conform and derive wait
+	Paused bool          `json:"paused,omitempty"` // the disk is full, or catch-up needs it: conform and derive wait
 }
 
 // Queue returns the visible queue.
@@ -869,13 +872,16 @@ func (p *Pipeline) dir(j *Job) string { return filepath.Join(p.cfg.LibraryDir, j
 
 // waitWritable holds a writing stage while the disk may not be written.
 func (p *Pipeline) waitWritable() error {
-	if p.cfg.Writable == nil {
-		return nil
-	}
-	for !p.cfg.Writable() {
+	for {
+		full, catchup := p.cfg.Writable != nil && !p.cfg.Writable(), p.cfg.CatchupFirst != nil && p.cfg.CatchupFirst()
+		if !full && !catchup {
+			break
+		}
 		p.mu.Lock()
-		if !p.paused {
+		if !p.paused && full {
 			p.log.Warn("vod import paused: the disk is full")
+		} else if !p.paused {
+			p.log.Warn("vod import paused: it would push catch-up recordings off the disk")
 		}
 		p.paused = true
 		p.mu.Unlock()

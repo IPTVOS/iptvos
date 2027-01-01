@@ -739,14 +739,22 @@ func (e *Engine) vodDeleteOn(ctx context.Context, f *VODFile, srv map[uint32]vod
 // twice on its home (the download and the imported copy) and the
 // headroom.
 func (e *Engine) vodPlaceHome(srv map[uint32]vodSrv, size int64) (uint32, error) {
-	var nodes []place.Node
+	var nodes, waiting []place.Node // waiting: catch-up needs the disk, imports wait there
 	for id, s := range srv {
 		if s.usable && s.st.Library && !s.st.LibraryGone {
-			nodes = append(nodes, place.Node{ID: lbID(id), Online: true, Capacity: s.st.Capacity, Free: s.st.Free})
+			n := place.Node{ID: lbID(id), Online: true, Capacity: s.st.Capacity, Free: s.st.Free}
+			if s.st.CatchupFirst {
+				waiting = append(waiting, n)
+			} else {
+				nodes = append(nodes, n)
+			}
 		}
 	}
 	size *= 2
 	p, err := place.Place(nodes, place.Request{Size: size})
+	if err != nil && len(waiting) > 0 {
+		p, err = place.Place(waiting, place.Request{Size: size})
+	}
 	if err != nil {
 		return 0, err
 	}

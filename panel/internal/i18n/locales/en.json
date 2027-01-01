@@ -7811,6 +7811,7 @@
   "admin.evod_srv_no_library": "{server} has no VOD library yet. It gets one with its next agent update.",
   "admin.evod_srv_low_space": "The VOD disk of {server} is almost full ({free} free). New files go to servers with more room.",
   "admin.evod_srv_library_gone": "The disk of the library on {server} is not there. Until it is back, nothing is imported or deleted there, and its files are not marked as faulty. Check whether the disk is mounted. If the library is meant to start empty, the manual says how (Library, “The disk is not there”).",
+  "admin.evod_srv_catchup_first": "Imports on {server} wait: its disk is so full that catch-up recordings are being deleted, and an import would cost more of them. Free up space, keep fewer days of catch-up, or move recordings or films to another disk.",
   "admin.evod_srv_no_ffmpeg": "FFmpeg is missing on {server}, so its imports wait. Updating its agent installs it.",
   "admin.evod_srv_error": "VOD could not start on {server}. Its agent log says why.",
   "admin.evod_srv_pins": "{count} pinned files are larger than the VOD cache of {server}: they play from their home server.",

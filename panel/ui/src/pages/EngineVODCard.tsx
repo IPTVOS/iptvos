@@ -28,7 +28,7 @@ interface VODFile {
 interface VODLibrary { id: number; name: string; kind: 'movie' | 'series' }
 interface VODServer {
   id: number; name: string; library: boolean; cache: boolean; capacity: number; free: number;
-  state: 'ok' | 'low_space' | 'library_gone' | 'no_library' | 'no_ffmpeg' | 'error'; error?: string; pins_too_big?: number; moves: boolean;
+  state: 'ok' | 'low_space' | 'catchup_first' | 'library_gone' | 'no_library' | 'no_ffmpeg' | 'error'; error?: string; pins_too_big?: number; moves: boolean;
 }
 interface VODList { files: VODFile[]; libraries: VODLibrary[]; servers: VODServer[]; max_bytes: number; move_days: number }
 
@@ -227,6 +227,7 @@ function serverProblems(s: VODServer, t: (k: string, a?: Record<string, string |
   switch (s.state) {
     case 'no_library': out.push({ text: t('admin.evod_srv_no_library', { server: s.name }) }); break;
     case 'low_space': out.push({ text: t('admin.evod_srv_low_space', { server: s.name, free: fmtBytes(s.free) }) }); break;
+    case 'catchup_first': out.push({ text: t('admin.evod_srv_catchup_first', { server: s.name }) }); break;
     case 'library_gone': out.push({ text: t('admin.evod_srv_library_gone', { server: s.name }) }); break;
     case 'no_ffmpeg': out.push({ text: t('admin.evod_srv_no_ffmpeg', { server: s.name }) }); break;
     case 'error': out.push({ text: t('admin.evod_srv_error', { server: s.name }), detail: s.error }); break;

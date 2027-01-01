@@ -138,7 +138,7 @@ func vodHomeLost(f VODFile, rows map[uint32]vodServerAway, days int, now time.Ti
 
 // vodCanHome: a server that can be a file's new home now.
 func vodCanHome(s vodSrv, size int64) bool {
-	if !s.usable || s.st == nil || !s.st.Library || !s.st.Moves || s.st.LibraryGone {
+	if !s.usable || s.st == nil || !s.st.Library || !s.st.Moves || s.st.LibraryGone || s.st.CatchupFirst {
 		return false
 	}
 	return s.st.Capacity <= 0 || s.st.Free-2*size >= int64(float64(s.st.Capacity)*place.Headroom)

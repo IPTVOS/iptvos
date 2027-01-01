@@ -24,8 +24,9 @@
 // Disk rules: at WarnPct used a warning (status and metrics); at PrunePct, or
 // with less than FloorBytes free, the oldest chunks go regardless of age; at
 // StopPct, or below the floor with nothing left to delete, recording stops
-// (Writable is false; imports must check it too). Only the recording
-// directory is touched.
+// (Writable is false; imports must check it too). Imports to the same disk
+// wait from the prune level on (CatchupFirst): they would push recordings
+// out. Only the recording directory is touched.
 package record
 
 import (
@@ -170,6 +171,7 @@ type Store struct {
 	pruned   uint64
 	expired  uint64
 	futile   futile
+	first    bool // CatchupFirst
 }
 
 // futile: deleting a chunk freed nothing (something else fills the disk, a
@@ -300,6 +302,29 @@ func (s *Store) Writable() bool {
 	return s.level < LevelStop
 }
 
+// CatchupFirst reports that whatever else is written to this disk now costs
+// catch-up: its recordings are being deleted for space. Imports wait then. It
+// stays so until there is clearly room again (importRoom), or no recording
+// is left to lose.
+func (s *Store) CatchupFirst() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.first
+}
+
+// importRoom is how far below the prune level and above the floor the disk
+// must be for imports to go on, in percent of it.
+const importRoom = 2
+
+func (s *Store) recorded() bool {
+	for _, a := range s.list() {
+		if _, ok := a.oldest(); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // Disk returns the last disk check.
 func (s *Store) Disk() DiskStatus {
 	s.mu.Lock()
@@ -356,8 +381,9 @@ func (s *Store) Check() Level {
 	u, err := o.Usage(s.dir)
 	pressed := func(u Usage) bool { return u.UsedPct() >= o.PrunePct || u.Free < o.FloorBytes }
 	s.mu.Lock()
-	stuck := s.futile
+	stuck, first := s.futile, s.first
 	s.mu.Unlock()
+	first = first || err == nil && pressed(u)
 	if err == nil && (!pressed(u) || u.Free > stuck.free) {
 		stuck = futile{}
 	}
@@ -392,12 +418,15 @@ func (s *Store) Check() Level {
 			lvl = LevelWarn
 		}
 	}
+	if err == nil && u.UsedPct() < o.PrunePct-importRoom && u.Free >= o.FloorBytes+u.Total/100*importRoom || !s.recorded() {
+		first = false
+	}
 	st.Level = lvl.String()
 	s.mu.Lock()
 	if lvl != s.level {
 		s.opt.Log.Warn("record: disk level", "dir", s.dir, "level", lvl.String(), "used_pct", st.UsedPct, "free", st.Free)
 	}
-	s.level, s.last, s.futile = lvl, st, stuck
+	s.level, s.last, s.futile, s.first = lvl, st, stuck, first
 	s.mu.Unlock()
 	return lvl
 }

@@ -70,6 +70,9 @@ type Config struct {
 	// Writable says whether imports and variants may write now (the
 	// recording store's disk check); nil: always.
 	Writable func() bool `json:"-"`
+	// CatchupFirst says that recordings on the library's disk are being
+	// deleted for space: imports and variants wait; nil: never.
+	CatchupFirst func() bool `json:"-"`
 	// Media replaces FFmpeg in the import (tests); nil: FFmpeg.
 	Media ingest.Media `json:"-"`
 	// KeepDir is where the node remembers its library (library.go), on
@@ -215,14 +218,14 @@ func newNode(cfg Config, client *http.Client, log *slog.Logger, media ingest.Med
 			enc = variant.FFencoder{R: n.runner}
 		}
 		p, err := ingest.Open(ingest.Config{StateDir: cfg.StateDir, LibraryDir: cfg.Library, Profile: prof, Writable: cfg.Writable,
-			Hold: true, Away: n.present, Faulty: func(id string) bool { return n.check.faulty(id) }}, media, n.slots, n.log)
+			CatchupFirst: cfg.CatchupFirst, Hold: true, Away: n.present, Faulty: func(id string) bool { return n.check.faulty(id) }}, media, n.slots, n.log)
 		if err != nil {
 			return nil, err
 		}
 		n.pipe = p
 		n.lib = newLibrary(cfg, n.log)
 		n.check = newChecker(n)
-		n.variants = &variant.Manager{Library: cfg.Library, Enc: enc, Slots: n.slots, Log: n.log, Writable: cfg.Writable}
+		n.variants = &variant.Manager{Library: cfg.Library, Enc: enc, Slots: n.slots, Log: n.log, Writable: n.writable}
 		if len(cfg.WatchFolders) > 0 {
 			iv, _ := time.ParseDuration(cfg.WatchInterval)
 			n.watch = &ingest.Watcher{Folders: cfg.WatchFolders, Interval: iv, Known: p.Has, Log: n.log,
@@ -244,6 +247,13 @@ func newNode(cfg Config, client *http.Client, log *slog.Logger, media ingest.Med
 	}
 	return n, nil
 }
+
+func (n *Node) writable() bool {
+	return (n.cfg.Writable == nil || n.cfg.Writable()) && !n.CatchupFirst()
+}
+
+// CatchupFirst: imports wait because catch-up needs the disk.
+func (n *Node) CatchupFirst() bool { return n.cfg.CatchupFirst != nil && n.cfg.CatchupFirst() }
 
 // readyJobs are the files a library should have, from its state directory.
 func readyJobs(stateDir string, log *slog.Logger) []ingest.Job {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/record"
@@ -143,4 +144,31 @@ func TestVODLibraryGone(t *testing.T) {
 	if _, err := os.Stat(root); !os.IsNotExist(err) {
 		t.Fatalf("made on the mount point: %v", err)
 	}
+}
+
+// A download waits while recordings on the same disk are deleted for space,
+// and can be given up meanwhile.
+func TestVODDownloadWaitsForCatchup(t *testing.T) {
+	old := catchupWait
+	catchupWait = 5 * time.Millisecond
+	defer func() { catchupWait = old }()
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { asked.Add(1); w.Write([]byte("film")) }))
+	defer srv.Close()
+	dir := t.TempDir()
+	a := New(Config{}, channel.Timing{}, nil)
+	defer a.Close()
+	var first atomic.Bool
+	first.Store(true)
+	if err := a.EnableVOD(vod.Config{Library: dir + "/lib", StateDir: dir + "/state", CatchupFirst: first.Load}); err != nil {
+		t.Fatal(err)
+	}
+	a.vod.imp.handle([]uplink.VODImport{{Ref: "1", Kind: ingest.KindMovie, URL: srv.URL + "/a.mkv"}, {Ref: "2", Kind: ingest.KindMovie, URL: srv.URL + "/b.mkv"}})
+	time.Sleep(50 * time.Millisecond)
+	if st := a.vodStatus(); asked.Load() != 0 || !st.CatchupFirst || len(st.Imports) != 2 {
+		t.Fatalf("%d downloads, %+v", asked.Load(), st)
+	}
+	a.vod.imp.handle([]uplink.VODImport{{Ref: "2", Forget: true}})
+	first.Store(false)
+	waitUntil(t, "the download", 5*time.Second, func() bool { return asked.Load() == 1 && a.vodStatus().Imports[0].State != impDownloading })
 }

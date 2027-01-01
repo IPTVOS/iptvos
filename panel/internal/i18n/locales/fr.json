@@ -7811,6 +7811,7 @@
   "admin.evod_srv_no_library": "{server} n’a pas encore de bibliothèque VOD. Il en reçoit une à la prochaine mise à jour de son agent.",
   "admin.evod_srv_low_space": "Le disque VOD de {server} est presque plein ({free} libres). Les nouveaux fichiers vont sur des serveurs avec plus de place.",
   "admin.evod_srv_library_gone": "Le disque de la bibliothèque sur {server} n’est pas là. Tant qu’il n’est pas revenu, rien n’y est importé ni supprimé, et ses fichiers ne sont pas marqués comme défectueux. Vérifiez que le disque est monté. Si la bibliothèque doit repartir de zéro, le manuel explique comment faire.",
+  "admin.evod_srv_catchup_first": "Les imports sur {server} attendent : son disque est si plein que des enregistrements de catch-up sont supprimés, et un import en coûterait d’autres. Libérez de la place, gardez moins de jours de catch-up ou déplacez les enregistrements ou les films sur un autre disque.",
   "admin.evod_srv_no_ffmpeg": "FFmpeg manque sur {server}, ses imports attendent donc. Mettre à jour son agent l’installe.",
   "admin.evod_srv_error": "La VOD n’a pas pu démarrer sur {server}. Le journal de son agent dit pourquoi.",
   "admin.evod_srv_pins": "{count} fichiers épinglés dépassent le cache VOD de {server} : ils sont lus depuis leur serveur d’origine.",

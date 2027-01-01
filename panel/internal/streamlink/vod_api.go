@@ -96,7 +96,8 @@ type VODServerView struct {
 	Free     int64           `json:"free"`
 	Queue    []uplink.VODJob `json:"queue"`
 	// State in words for the card (#71): ok, low_space (less than
-	// vodLowSpace beyond the headroom), library_gone (none of its files is
+	// vodLowSpace beyond the headroom), catchup_first (imports wait: they
+	// would push recordings off the disk), library_gone (none of its files is
 	// there: its disk is not mounted, nothing is imported or deleted), no_library (VOD without one, or an
 	// agent without VOD: it gets one with its next update), no_ffmpeg,
 	// error (VOD could not start: Error says why).
@@ -129,6 +130,8 @@ func vodState(st *uplink.VODStatus) string {
 		return "library_gone"
 	case st.NoFFmpeg:
 		return "no_ffmpeg"
+	case st.CatchupFirst:
+		return "catchup_first"
 	case st.Capacity > 0 && st.Free-int64(float64(st.Capacity)*place.Headroom) < vodLowSpace:
 		return "low_space"
 	}
