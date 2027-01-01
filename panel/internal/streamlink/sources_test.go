@@ -296,3 +296,22 @@ func TestFirstAgentsKeepDisabled(t *testing.T) {
 		t.Fatalf("both servers updated: plan %+v", cp.plan)
 	}
 }
+
+func TestMayRace(t *testing.T) {
+	provs := map[int64]sourceProvider{1: {MaxConn: 1}, 2: {}}
+	src := func(list ...uplink.Source) uplink.Channel { return uplink.Channel{Sources: list} }
+	pooled, known, free, none := uplink.Source{Provider: 1, Pool: true}, uplink.Source{Provider: 1}, uplink.Source{Provider: 2}, uplink.Source{}
+	direct := src(free, none)
+	direct.DirectSource = true
+	for name, c := range map[string]struct {
+		ch   uplink.Channel
+		want bool
+	}{
+		"pooled": {src(pooled, pooled), true}, "no limit": {src(free, none), true}, "one source": {src(free), false},
+		"a limit nobody enforces": {src(free, known), false}, "of a later backup": {src(free, none, known), true}, "direct": {direct, false},
+	} {
+		if got := mayRace(c.ch, provs); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

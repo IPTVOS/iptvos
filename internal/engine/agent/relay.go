@@ -439,6 +439,9 @@ func (rr *relayRunner) Run(ctx context.Context, spec source.Spec, stall func() t
 	tries := 0
 	for {
 		_, up, changed := r.snapshot(rr.id)
+		if up != nil && channel.Racing(ctx) { // the parent has the channel's sources, and one relay is enough
+			return &source.Error{Kind: source.KindTransient, Err: channel.ErrNoConnection}
+		}
 		fell := up != nil && r.fallBack(rr.id, changed, rr.a.mainConnected)
 		if fell {
 			rr.a.log.Warn("relay: the parent cannot be reached; reading the provider until the next plan", "channel", rr.id, "parent", up.LB)
@@ -472,7 +475,9 @@ func (rr *relayRunner) Run(ctx context.Context, spec source.Spec, stall func() t
 			release, _ := rr.a.prov.take(rr.a.tab().configs[rr.id].ProviderOf(spec), false, false)
 			err = scrubSlot(rr.inner.Run(sctx, open, stall, func(b []byte) { got = true; sink(b) }), open.URL, spec.URL)
 			release()
-			freeSlot(false) // a session's end (a restart, a switch) keeps it: the channel's stop gives it back (slotsChannelEnded)
+			// a session's end (a restart, a switch) keeps it: the channel's stop
+			// gives it back (slotsChannelEnded); the loser of a race at once
+			freeSlot(errors.Is(context.Cause(ctx), channel.ErrLostRace))
 		} else {
 			err = rr.pull(sctx, *up, changed, func() time.Duration { return stall() + parentPause }, func(b []byte) { got = true; sink(b) })
 		}

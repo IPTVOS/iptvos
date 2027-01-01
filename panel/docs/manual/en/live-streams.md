@@ -284,7 +284,10 @@ it tries the same source once more, then the next one. An MPEG-TS source that
 delivers nothing for 1.5 seconds while someone watches counts as stalled. Some
 providers send several seconds at once and then pause: such a pause is no fault
 as long as what came before still plays. For its first data a source has
-4 seconds, or 10 when the channel has no other. While
+4 seconds, or 10 when the channel has no other. When a channel starts and its
+main source sends nothing for 1.2 seconds, the first backup is opened beside it
+and the first picture plays (**Settings › Streaming › Open the backup early**;
+only with a free connection at the provider). While
 the channel runs on a backup, the server checks the main source every 5 minutes
 and switches back as soon as it delivers a picture, without breaking the
 running picture. Viewers stay connected through every switch.

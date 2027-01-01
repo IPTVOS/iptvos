@@ -7684,6 +7684,8 @@
   "admin.es_distribution_hint": "How new viewers are spread over the servers of a channel.",
   "admin.es_bridge": "Viewers without the panel",
   "admin.es_bridge_hint": "A load balancer that loses the panel lets nobody new in. Viewers who are watching keep playing this long, so a restart or an update of the panel does not drop them; then they end. 0 ends them at once.",
+  "admin.es_early": "Open the backup early",
+  "admin.es_early_hint": "When a channel starts and its main source sends nothing for 1.2 seconds, the first backup is opened beside it; whichever has a picture first plays. Only when the provider has a free connection for it.",
   "admin.reach_title": "Reach watch",
   "admin.reach_sub": "Warns when viewers of one country or network suddenly stop reaching a stream server while the others still do – for example when a provider blocks its address by mistake.",
   "admin.reach_on": "Watch the servers' reach",

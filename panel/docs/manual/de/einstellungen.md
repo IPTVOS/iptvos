@@ -311,6 +311,7 @@ solange die Stream-Engine 2.0 auf deinem Panel läuft (Kapitel
 |---|---|
 | **Zuschauerverteilung** | **Nach freier Kapazität** oder **Der Reihe nach** (Kapitel [Server](./server.md), Abschnitt 7). Gilt für jeden Kanal, der keine eigene hat. |
 | **Zuschauer ohne das Panel** | **Sofort beenden (0)** oder 1 bis 10 Minuten, Vorgabe **5 Min.** „Ein Load Balancer, der das Panel verliert, lässt niemanden Neuen herein. Wer gerade schaut, sieht so lange weiter, damit ein Neustart oder Update des Panels niemanden trennt; danach endet die Wiedergabe. 0 beendet sie sofort.“ |
+| **Backup früh öffnen** | Schalter, an. „Startet ein Kanal und seine Hauptquelle sendet 1,2 Sekunden lang nichts, wird das erste Backup daneben geöffnet; wer zuerst ein Bild hat, läuft. Nur wenn beim Anbieter dafür eine Verbindung frei ist.“ |
 
 **Speichern** fragt „Zuschauerverteilung ändern?“: „Neue Zuschauer
 folgen sofort der neuen Einstellung; laufende Zuschauer werden nicht

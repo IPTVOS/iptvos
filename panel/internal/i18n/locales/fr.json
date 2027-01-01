@@ -7684,6 +7684,8 @@
   "admin.es_distribution_hint": "Comment les nouveaux spectateurs sont répartis entre les serveurs d'une chaîne.",
   "admin.es_bridge": "Spectateurs sans le panneau",
   "admin.es_bridge_hint": "Un équilibreur de charge qui perd le panneau ne laisse entrer personne de nouveau. Les spectateurs en cours continuent aussi longtemps, pour qu'un redémarrage ou une mise à jour du panneau ne les coupe pas ; ensuite la lecture s'arrête. 0 l'arrête aussitôt.",
+  "admin.es_early": "Ouvrir la source de secours plus tôt",
+  "admin.es_early_hint": "Quand une chaîne démarre et que sa source principale n'envoie rien pendant 1,2 seconde, la première source de secours est ouverte en parallèle ; la première à donner une image est lue. Seulement si le fournisseur a une connexion libre pour cela.",
   "admin.reach_title": "Surveillance de l’accès",
   "admin.reach_sub": "Avertit lorsque les spectateurs d’un pays ou d’un réseau n’atteignent soudain plus un serveur de flux alors que les autres y parviennent encore – par exemple quand un fournisseur bloque son adresse par erreur.",
   "admin.reach_on": "Surveiller l’accès aux serveurs",

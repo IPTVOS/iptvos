@@ -313,6 +313,11 @@ type Channel struct {
 	// Fingerprint (protocol 11, #108): every viewer's output carries the
 	// invisible mark of its line (signed with Fingerprint.Key).
 	Fingerprint bool `json:"fingerprint,omitempty"`
+
+	// Race: when the main source sends nothing at a start, the first backup
+	// is opened beside it. Main sets it only where a second connection
+	// breaks no provider's limit; an older agent leaves it alone.
+	Race bool `json:"race,omitempty"`
 }
 
 // Source is one of a channel's sources, in order (the first is the primary).

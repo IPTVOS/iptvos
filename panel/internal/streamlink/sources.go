@@ -107,6 +107,22 @@ func channelSources(c liveChannel, pl *uplink.Playout, provs map[int64]sourcePro
 	return out, rows, off && len(out) == 0
 }
 
+// mayRace tells whether a server may open the first backup of ch beside its
+// main source when that one is slow to start: not when a provider has a limit
+// that the panel does not enforce, as then nobody knows whether a second
+// connection is free. An enforced one is asked for (pool.go).
+func mayRace(ch uplink.Channel, provs map[int64]sourceProvider) bool {
+	if len(ch.Sources) < 2 || ch.DirectSource || ch.DirectStream {
+		return false
+	}
+	for _, s := range ch.Sources[:2] {
+		if s.Playout != nil || !s.Pool && provs[s.Provider].MaxConn > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // chanSources is a channel's source list and the sources' places in the
 // channel's own list (nil: the same).
 type chanSources struct {

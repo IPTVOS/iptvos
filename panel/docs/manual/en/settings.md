@@ -303,6 +303,7 @@ The cards **Stream servers** and **Play certificate** only appear while the
 |---|---|
 | **Viewer distribution** | **By free capacity** or **In turn** (chapter [Servers](./servers.md), section 7). Applies to every channel that has none of its own. |
 | **Viewers without the panel** | **End at once (0)** or 1 to 10 minutes, default **5 min**. "A load balancer that loses the panel lets nobody new in. Viewers who are watching keep playing this long, so a restart or an update of the panel does not drop them; then they end. 0 ends them at once." |
+| **Open the backup early** | Switch, on. "When a channel starts and its main source sends nothing for 1.2 seconds, the first backup is opened beside it; whichever has a picture first plays. Only when the provider has a free connection for it." |
 
 **Save** asks "Change the viewer distribution?": "New viewers follow the new
 setting at once; viewers already watching are not moved." A new value of

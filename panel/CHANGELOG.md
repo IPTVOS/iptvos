@@ -8,6 +8,8 @@
 ### Added
 - **Renewal reminders for test lines** can be set: from which length on a test gets the e-mail (24 hours unless you change it), all or none. A test is reminded once half of its time is over, not right after it began.
 
+- **Open the backup early** (**Settings › Streaming**, on): when a channel starts and its main source sends nothing for 1.2 seconds, the first backup is opened beside it, and whichever has a picture first plays. Only when the provider has a free connection for it; providers with a limit you do not have enforced are left out. **Update your stream servers** for this.
+
 ### Changed
 - **Free trials** of a reseller's storefront keep to the reseller's limits for test lines, and are not offered when it may make none. Trials of your own storefronts have no limit, as before.
 - **Replace file:** the new file is checked before it takes over. If something is wrong with it too, the old file stays, and you choose: delete the new one or use it all the same. **Update your stream servers** for it.
@@ -20,6 +22,7 @@
 - HLS sources whose playlist names a far too long segment length lose no more pieces.
 - **Two people on one line who change channels at the same moment** no longer end each other's channel, when their players differ.
 - **Restarting the panel** (an update, for example) while somebody changes channels no longer ends the channel they went to.
+- **24/7 channels keep to their guide:** a channel that fell more than 10 seconds behind catches up at the next title.
 - A change of the server's clock no longer stops channels too early or keeps them running without viewers.
 
 ## [2.0.6] - 2027-01-01

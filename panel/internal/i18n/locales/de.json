@@ -7684,6 +7684,8 @@
   "admin.es_distribution_hint": "Wie neue Zuschauer auf die Server eines Kanals verteilt werden.",
   "admin.es_bridge": "Zuschauer ohne das Panel",
   "admin.es_bridge_hint": "Ein Load Balancer, der das Panel verliert, lässt niemanden Neuen herein. Wer gerade schaut, sieht so lange weiter, damit ein Neustart oder Update des Panels niemanden trennt; danach endet die Wiedergabe. 0 beendet sie sofort.",
+  "admin.es_early": "Backup früh öffnen",
+  "admin.es_early_hint": "Startet ein Kanal und seine Hauptquelle sendet 1,2 Sekunden lang nichts, wird das erste Backup daneben geöffnet; wer zuerst ein Bild hat, läuft. Nur wenn beim Anbieter dafür eine Verbindung frei ist.",
   "admin.reach_title": "Erreichbarkeit beobachten",
   "admin.reach_sub": "Warnt, wenn Zuschauer eines Landes oder Netzes einen Stream-Server plötzlich nicht mehr erreichen, während die anderen es noch tun – etwa wenn ein Anbieter seine Adresse versehentlich sperrt.",
   "admin.reach_on": "Erreichbarkeit der Server beobachten",

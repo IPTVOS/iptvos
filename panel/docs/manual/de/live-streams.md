@@ -291,7 +291,10 @@ Eine MPEG-TS-Quelle, die 1,5 Sekunden lang nichts liefert, während jemand
 schaut, gilt als hängend. Manche Anbieter senden mehrere Sekunden auf einmal
 und machen dann eine Pause: Sie ist kein Fehler, solange das Gesendete noch
 läuft. Für die ersten Daten hat eine Quelle 4 Sekunden, ohne weitere Quelle im
-Kanal 10. Läuft der Kanal über ein Backup, prüft der Server alle 5 Minuten die
+Kanal 10. Startet ein Kanal und seine Hauptquelle sendet 1,2 Sekunden lang
+nichts, wird das erste Backup daneben geöffnet, und das erste Bild läuft
+(**Einstellungen › Streaming › Backup früh öffnen**; nur mit einer freien
+Verbindung beim Anbieter). Läuft der Kanal über ein Backup, prüft der Server alle 5 Minuten die
 Hauptquelle und wechselt zurück, sobald sie ein Bild liefert, ohne dass das
 laufende Bild abreißt. Die Zuschauer bleiben bei jedem Wechsel verbunden.
 
