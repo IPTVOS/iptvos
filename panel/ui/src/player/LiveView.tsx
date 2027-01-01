@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Clock, Flag, Heart, History, LayoutList, Lock, LockOpen, Play, Radio, Star } from 'lucide-react';
+import { Clock, Flag, Heart, History, LayoutList, Lock, LockOpen, Play, Radio, RotateCcw, Star } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
-import { SearchInput, cn } from '../components/ui';
+import { Button, SearchInput, cn } from '../components/ui';
 import { oncePerChannel, prefs, type EPGEntry, type LiveStream, type XC } from './api';
 import { Video, type Source, type VideoHandle } from './Video';
 import { nowAndNext } from './epg';
@@ -10,6 +10,7 @@ import { useShortcuts } from './shortcuts';
 import { PinDialog, RelockButton } from './Dialogs';
 import { adultCategories, isAdult, type AdultLock } from './adult';
 import type { GuideIntent } from './GuideView';
+import { channelByNumber, lastChannel } from './titles';
 
 const ROW = 52;
 
@@ -90,7 +91,7 @@ function ArchiveList({ xc, stream, playing, onPlay }: { xc: XC; stream: LiveStre
   );
 }
 
-function EPGPanel({ xc, stream }: { xc: XC; stream: LiveStream }) {
+function EPGPanel({ xc, stream, playing, onPlay }: { xc: XC; stream: LiveStream; playing: string | null; onPlay: (e: EPGEntry) => void }) {
   const { t, lang } = useI18n();
   const epg = useQuery({ queryKey: ['epg', stream.stream_id], queryFn: () => xc.shortEPG(stream.stream_id, 5), staleTime: 60_000, refetchInterval: 60_000 });
   const [now, setNow] = useState(() => Date.now() / 1000);
@@ -106,6 +107,7 @@ function EPGPanel({ xc, stream }: { xc: XC; stream: LiveStream }) {
         {cur ? <>
           <div className="font-semibold text-text">{cur.title}</div>
           <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface-3"><div className="h-full bg-primary" style={{ width: `${p}%` }} /></div>
+          {cur.has_archive === 1 && playing !== cur.start_timestamp && <Button size="sm" className="mt-3" icon={<RotateCcw />} onClick={() => onPlay(cur)}>{t('ui.from_start')}</Button>}
           {cur.description && <p className="mt-2 line-clamp-3 text-[13px] text-text-2">{cur.description}</p>}
         </> : <p className="text-[13px] text-muted">{t('ui.no_epg')}</p>}
       </div>
@@ -137,7 +139,7 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
   const [favs, setFavs] = useState<number[]>(() => store.get('fav.live', []));
   const [recent, setRecent] = useState<number[]>(() => store.get('recent.live', []));
   const [current, setCurrent] = useState<LiveStream | null>(null);
-  const [catchup, setCatchup] = useState<(Source & { key: string }) | null>(null);
+  const [catchup, setCatchup] = useState<(Source & { key: string; /** it was still on air when it was opened */ onAir: boolean }) | null>(null);
   const player = useRef<VideoHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -172,6 +174,11 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
     store.set('recent.live', r);
     store.set('live.last', s.stream_id);
   };
+  /** Plays a programme of the catch-up. One still on air goes on to its end: the recording grows while it is watched. */
+  const playPast = (s: LiveStream, e: Pick<EPGEntry, 'title' | 'start_timestamp' | 'stop_timestamp'>) => setCatchup({
+    key: e.start_timestamp, live: false, title: e.title, subtitle: clean(s.name), image: s.stream_icon, onAir: Number(e.stop_timestamp) > Date.now() / 1000,
+    url: xc.timeshiftURL(s.stream_id, Number(e.start_timestamp), Number(e.stop_timestamp)),
+  });
   // Opened from the TV guide: play the channel or the archived programme.
   useEffect(() => {
     if (!intent) return;
@@ -179,7 +186,7 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
     play(intent.stream);
     if (intent.catchup) {
       const c = intent.catchup;
-      setCatchup({ key: String(c.start), live: false, title: c.title, subtitle: clean(intent.stream.name), url: xc.timeshiftURL(intent.stream.stream_id, c.start, c.stop) });
+      playPast(intent.stream, { title: c.title, start_timestamp: String(c.start), stop_timestamp: String(c.stop) });
     }
   }, [intent]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -194,7 +201,30 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
     const i = activeIndex < 0 ? 0 : (activeIndex + d + list.length) % list.length;
     play(list[i]);
   };
+  // Digits choose a channel by its number, after a moment or with Enter.
+  const [digits, setDigits] = useState('');
+  const typed = digits ? channelByNumber(streams.data ?? [], digits) : undefined;
+  const goTo = (s: LiveStream) => {
+    if (!list.some((x) => x.stream_id === s.stream_id)) { setCat('all'); setQ(''); } // up and down go on from it
+    if (s.stream_id !== current?.stream_id || catchup) play(s);
+  };
+  const goNumber = () => { setDigits(''); if (typed) goTo(typed); };
+  const go = useRef(goNumber);
+  go.current = goNumber;
+  useEffect(() => {
+    if (!digits) return;
+    const id = setTimeout(() => go.current(), 1500);
+    return () => clearTimeout(id);
+  }, [digits]);
+  const goLast = () => { const s = lastChannel(recent, current?.stream_id, byId); if (s) goTo(s); };
   useShortcuts({
+    ...Object.fromEntries([...'0123456789'].map((d) => [d, () => setDigits((x) => (x + d).replace(/^0+/, '').slice(0, 5))])),
+    ...(digits ? { Enter: goNumber, Escape: () => setDigits(''), Backspace: () => setDigits((x) => x.slice(0, -1)) } : { Backspace: goLast }),
+    l: goLast,
+    ...(catchup && {
+      ' ': () => player.current?.togglePlay(), k: () => player.current?.togglePlay(), ArrowLeft: () => player.current?.seek(-10), ArrowRight: () => player.current?.seek(10),
+      '<': () => player.current?.speed(-1), '>': () => player.current?.speed(1),
+    }),
     ArrowUp: () => zap(-1), ArrowDown: () => zap(1), PageUp: () => zap(-1), PageDown: () => zap(1),
     f: () => player.current?.toggleFullscreen(), m: () => player.current?.toggleMute(), i: () => player.current?.toggleStats(),
     '/': () => searchRef.current?.focus(),
@@ -229,7 +259,15 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
       {/* player + EPG (top on mobile) */}
       <section className="order-first flex min-w-0 flex-col gap-3 p-3 lg:order-last lg:flex-1 lg:overflow-y-auto lg:p-4">
         <Video ref={player} className="shrink-0 rounded-lg" tracks={null}
-          src={catchup ?? (current ? { url: xc.liveURL(current.stream_id), live: true, title: clean(current.name), subtitle: cats.data?.find((c) => c.category_id === current.category_id)?.category_name } : null)} />
+          onNext={catchup || !list.length ? undefined : () => zap(1)} onPrev={catchup || !list.length ? undefined : () => zap(-1)}
+          onEnded={() => { if (catchup?.onAir) setCatchup(null); }}
+          overlay={digits && (
+            <div role="status" className="absolute top-4 left-4 z-10 max-w-[80%] rounded-lg bg-black/85 px-4 py-2.5 text-white">
+              <div className="text-2xl font-semibold tabular">{digits}</div>
+              <div className="truncate text-sm text-white/80">{typed ? clean(typed.name) : t('ui.no_such_channel')}</div>
+            </div>
+          )}
+          src={catchup ?? (current ? { url: xc.liveURL(current.stream_id), live: true, title: clean(current.name), image: current.stream_icon, subtitle: cats.data?.find((c) => c.category_id === current.category_id)?.category_name } : null)} />
         {current && (
           <div className="rounded-lg border border-border bg-surface p-4">
             <div className="mb-3 flex items-center gap-3">
@@ -243,12 +281,9 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
                 <Radio className="size-3.5" />{t('ui.back_to_live')}
               </button>
             )}
-            <EPGPanel xc={xc} stream={current} />
+            <EPGPanel xc={xc} stream={current} playing={catchup?.key ?? null} onPlay={(e) => playPast(current, e)} />
             {current.tv_archive === 1 && (
-              <ArchiveList xc={xc} stream={current} playing={catchup?.key ?? null} onPlay={(e) => setCatchup({
-                key: e.start_timestamp, live: false, title: e.title, subtitle: clean(current.name),
-                url: xc.timeshiftURL(current.stream_id, Number(e.start_timestamp), Math.min(Number(e.stop_timestamp), Date.now() / 1000)),
-              })} />
+              <ArchiveList xc={xc} stream={current} playing={catchup?.key ?? null} onPlay={(e) => playPast(current, e)} />
             )}
           </div>
         )}
