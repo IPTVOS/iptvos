@@ -17,6 +17,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ingest"
 )
 
 // TestVODDownloadLimits (#71): a download larger than Main's limit (by its
@@ -117,5 +118,29 @@ func TestVODOffReported(t *testing.T) {
 	a.vodReport(&rep)
 	if rep.VOD == nil || !rep.VOD.Library || rep.VOD.Error != "" || !rep.VOD.NoFFmpeg {
 		t.Fatalf("report %+v", rep.VOD)
+	}
+}
+
+// A server restarted while its library's disk is not mounted: VOD is on, the
+// report says the library is gone, an import is refused in words Main knows,
+// and neither the disk's directories nor its free space are made up.
+func TestVODLibraryGone(t *testing.T) {
+	dir := t.TempDir()
+	keep, root := filepath.Join(dir, "agent"), filepath.Join(dir, "disk", "iptvos-vod")
+	os.MkdirAll(keep, 0o750)
+	os.WriteFile(filepath.Join(keep, "vod-library.json"), []byte(`{"library": "`+root+`/library", "id": "ab"}`), 0o640)
+	a := New(Config{}, channel.Timing{}, nil)
+	defer a.Close()
+	if err := a.EnableVOD(vod.Config{Library: root + "/library", StateDir: root + "/state", KeepDir: keep}); err != nil {
+		t.Fatal(err)
+	}
+	a.vod.imp.handle([]uplink.VODImport{{Ref: "1", Kind: ingest.KindMovie, URL: "http://127.0.0.1:9/f.mkv"}, {Ref: "0011", Delete: true}})
+	st := a.vodStatus()
+	if !st.Library || !st.LibraryGone || st.Capacity != 0 || len(st.Imports) != 1 ||
+		st.Imports[0].State != impFailed || !strings.HasPrefix(st.Imports[0].Error, uplink.VODErrGone+": ") {
+		t.Fatalf("report %+v", st)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatalf("made on the mount point: %v", err)
 	}
 }

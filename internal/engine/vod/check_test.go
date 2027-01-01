@@ -50,6 +50,12 @@ func add(t *testing.T, n *Node, name string, body []byte) ingest.Job {
 	}
 }
 
+func reread(n *Node) *checker {
+	c := newChecker(n)
+	c.load()
+	return c
+}
+
 func TestCheckFile(t *testing.T) {
 	body := film()
 	n, j := home(t, "film.mkv", body, nil)
@@ -96,12 +102,13 @@ func TestCheckFile(t *testing.T) {
 	}
 
 	// known again after a restart
-	if again := newChecker(n); again.m[j.ID].Reason != uplink.VODFaultMissing {
+	if again := reread(n); again.m[j.ID].Reason != uplink.VODFaultMissing {
 		t.Fatalf("after a restart: %+v", again.m)
 	}
 
-	// every file gone: the disk, not the files
-	os.Rename(c.path(other.ID), c.path(other.ID)+".away")
+	// the library gone: the disk, not the files
+	lib := n.cfg.Library
+	os.Rename(lib, lib+".away")
 	c.look()
 	if _, _, gone := c.faults(10); !gone {
 		t.Fatal("an empty library is not noticed")
@@ -109,7 +116,7 @@ func TestCheckFile(t *testing.T) {
 	if _, _, ok := c.next(); ok {
 		t.Fatal("files are checked without their disk")
 	}
-	os.Rename(c.path(other.ID)+".away", c.path(other.ID))
+	os.Rename(lib+".away", lib)
 	os.WriteFile(p, body, 0o640)
 	c.look()
 	wantFault(t, n, j.ID, "")

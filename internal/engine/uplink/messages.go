@@ -540,8 +540,9 @@ type VODStatus struct {
 	Moves bool `json:"moves,omitempty"`
 	// Checks: the node checks its library's files (vod/check.go), so Faults
 	// is every file with something wrong, at most 500 (FaultsMore: there
-	// are others). LibraryGone: none of its files is there any more (a disk
-	// that is not mounted): the files are then not reported as missing.
+	// are others). LibraryGone: the library's disk is away (not mounted, or
+	// it answers with errors): its files are then not reported as missing,
+	// and nothing is imported or deleted until it is back.
 	Checks      bool       `json:"checks,omitempty"`
 	Faults      []VODFault `json:"faults,omitempty"`
 	FaultsMore  bool       `json:"faults_more,omitempty"`
@@ -573,8 +574,9 @@ type VODFault struct {
 // Import errors Main words itself: a VODImportState's Error starts with
 // one, then ": " and the detail (#71).
 const (
-	VODErrTooBig  = "too_big"  // larger than MaxBytes (or the node's own limit)
-	VODErrNoSpace = "no_space" // the node's disk has no room for it
+	VODErrTooBig  = "too_big"      // larger than MaxBytes (or the node's own limit)
+	VODErrNoSpace = "no_space"     // the node's disk has no room for it
+	VODErrGone    = "library_gone" // the library's disk is away
 )
 
 // VODJob is a file in a node's import queue.

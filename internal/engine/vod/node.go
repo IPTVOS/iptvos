@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/vod/cache"
@@ -71,6 +72,10 @@ type Config struct {
 	Writable func() bool `json:"-"`
 	// Media replaces FFmpeg in the import (tests); nil: FFmpeg.
 	Media ingest.Media `json:"-"`
+	// KeepDir is where the node remembers its library (library.go), on
+	// another disk than the library's: the agent's state directory. "":
+	// StateDir.
+	KeepDir string `json:"-"`
 }
 
 // Validate checks the config.
@@ -117,8 +122,9 @@ type Node struct {
 	pipe     *ingest.Pipeline // nil without a library
 	watch    *ingest.Watcher
 	variants *variant.Manager
-	store    *cache.Store // nil without a cache
-	puller   *cache.Puller
+	lib      *library
+	pull     atomic.Pointer[puller] // nil without a cache
+	client   *http.Client
 	runner   *ffx.Runner
 	slots    *ffx.Slots
 
@@ -138,6 +144,35 @@ type Node struct {
 	noSubs     map[string]bool     // pinned files whose origins have no subtitle list (older servers): not asked again
 	ffmpeg     bool                // the import uses FFmpeg (not a test's fake)
 	check      *checker            // the library's files (nil without one)
+	onLoad     func()              // the library is back (OnLoad)
+	clientFor  func(cache.Origin) *http.Client
+}
+
+// puller is the cache and what fills it.
+type puller struct {
+	store *cache.Store
+	*cache.Puller
+}
+
+func (n *Node) store() *cache.Store {
+	if p := n.pull.Load(); p != nil {
+		return p.store
+	}
+	return nil
+}
+
+// openCache opens the cache, unless it is open or there is none.
+func (n *Node) openCache() error {
+	if n.cfg.Cache == nil || n.pull.Load() != nil {
+		return nil
+	}
+	s, err := cache.Open(*n.cfg.Cache, n.log)
+	if err != nil {
+		return err
+	}
+	n.pull.Store(&puller{s, &cache.Puller{Store: s, Client: n.client, ClientFor: n.clientFor, Log: n.log, RetryAfter: n.cfg.RetryAfter, OnAlarm: n.alarm}})
+	n.setPins()
+	return nil
 }
 
 // New sets up the node: import (with a library), cache (with a cache
@@ -155,7 +190,7 @@ func newNode(cfg Config, client *http.Client, log *slog.Logger, media ingest.Med
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	n := &Node{cfg: cfg, log: log.With("part", "vod"), byNum: map[uint64]File{}, byID: map[string]File{}, lines: map[uint64]variant.Mode{},
+	n := &Node{cfg: cfg, client: client, log: log.With("part", "vod"), byNum: map[uint64]File{}, byID: map[string]File{}, lines: map[uint64]variant.Mode{},
 		prefetch: make(chan struct{}, 1), fetching: map[string]bool{}, pinsTooBig: map[string]bool{}, pinRetry: map[string]pinRetry{},
 		noSubs: map[string]bool{}}
 	total, vcap := cfg.FFmpegSlots, cfg.VariantSlots
@@ -180,11 +215,12 @@ func newNode(cfg Config, client *http.Client, log *slog.Logger, media ingest.Med
 			enc = variant.FFencoder{R: n.runner}
 		}
 		p, err := ingest.Open(ingest.Config{StateDir: cfg.StateDir, LibraryDir: cfg.Library, Profile: prof, Writable: cfg.Writable,
-			Faulty: func(id string) bool { return n.check.faulty(id) }}, media, n.slots, n.log)
+			Hold: true, Away: n.present, Faulty: func(id string) bool { return n.check.faulty(id) }}, media, n.slots, n.log)
 		if err != nil {
 			return nil, err
 		}
 		n.pipe = p
+		n.lib = newLibrary(cfg, n.log)
 		n.check = newChecker(n)
 		n.variants = &variant.Manager{Library: cfg.Library, Enc: enc, Slots: n.slots, Log: n.log, Writable: cfg.Writable}
 		if len(cfg.WatchFolders) > 0 {
@@ -193,22 +229,42 @@ func newNode(cfg Config, client *http.Client, log *slog.Logger, media ingest.Med
 				Add: func(path, kind string) error { _, _, err := p.Add(path, kind); return err }}
 		}
 	}
-	if cfg.Cache != nil {
-		s, err := cache.Open(*cfg.Cache, n.log)
-		if err != nil {
+	if n.pipe != nil {
+		if err := n.lib.look(readyJobs(cfg.StateDir, n.log)); err != nil {
+			n.check.away(err)
+		} else if err := n.load(); err != nil {
 			return nil, err
 		}
-		n.store = s
-		n.puller = &cache.Puller{Store: s, Client: client, Log: n.log, RetryAfter: cfg.RetryAfter, OnAlarm: n.alarm}
+	}
+	// a cache beside a library that is away waits for the same disk
+	if n.pipe == nil || n.pipe.Loaded() || !n.cacheBeside() {
+		if err := n.openCache(); err != nil {
+			return nil, err
+		}
 	}
 	return n, nil
+}
+
+// readyJobs are the files a library should have, from its state directory.
+func readyJobs(stateDir string, log *slog.Logger) []ingest.Job {
+	list, _ := ingest.ReadJobs(stateDir, log)
+	return slices.DeleteFunc(list, func(j ingest.Job) bool { return j.Stage != ingest.StageReady || j.Output == nil })
+}
+
+func (n *Node) cacheBeside() bool {
+	if n.cfg.Cache == nil {
+		return false
+	}
+	root := filepath.Dir(filepath.Clean(n.cfg.Library))
+	return under(filepath.Clean(n.cfg.Cache.Hot.Dir), root) || n.cfg.Cache.Cold != nil && under(filepath.Clean(n.cfg.Cache.Cold.Dir), root)
 }
 
 // SetClientFor sets how origin requests pick their client (per origin,
 // at request time). Call it before serving.
 func (n *Node) SetClientFor(f func(cache.Origin) *http.Client) {
-	if n.puller != nil {
-		n.puller.ClientFor = f
+	n.clientFor = f
+	if p := n.pull.Load(); p != nil {
+		p.ClientFor = f
 	}
 }
 
@@ -230,7 +286,7 @@ func (n *Node) Start() {
 		n.wg.Add(1)
 		go func() { defer n.wg.Done(); n.watch.Run(ctx) }()
 	}
-	if n.puller != nil {
+	if n.cfg.Cache != nil {
 		n.wg.Add(1)
 		go func() { defer n.wg.Done(); n.prefetchLoop(ctx) }()
 	}
@@ -246,8 +302,8 @@ func (n *Node) Close() {
 		n.pipe.Close()
 		n.variants.Close()
 	}
-	if n.puller != nil {
-		n.puller.Close()
+	if p := n.pull.Load(); p != nil {
+		p.Close()
 	}
 }
 
@@ -276,6 +332,16 @@ func (n *Node) SetCatalog(files []File, removed []string, full bool) {
 			n.byNum[f.Num] = f
 		}
 	}
+	n.mu.Unlock()
+	n.setPins()
+}
+
+func (n *Node) setPins() {
+	s := n.store()
+	if s == nil {
+		return
+	}
+	n.mu.Lock()
 	var pins []string
 	for id, f := range n.byID {
 		if f.Pinned {
@@ -283,12 +349,10 @@ func (n *Node) SetCatalog(files []File, removed []string, full bool) {
 		}
 	}
 	n.mu.Unlock()
-	if n.store != nil {
-		n.store.SetPins(pins)
-		select { // a mirror fills its cache with its pinned files
-		case n.prefetch <- struct{}{}:
-		default:
-		}
+	s.SetPins(pins)
+	select { // a mirror fills its cache with its pinned files
+	case n.prefetch <- struct{}{}:
+	default:
 	}
 }
 
@@ -460,7 +524,7 @@ func (n *Node) Serve(w http.ResponseWriter, r *http.Request, f File, name string
 		n.serveLocal(w, r, j, key, query, true)
 		return
 	}
-	if n.puller == nil {
+	if n.pull.Load() == nil {
 		n.unavailable(w, key, errors.New("not in the library and no cache"))
 		return
 	}
@@ -468,7 +532,7 @@ func (n *Node) Serve(w http.ResponseWriter, r *http.Request, f File, name string
 		n.serveRewritten(w, r, key, f.Origins, want, query)
 		return
 	}
-	n.puller.ServeHTTP(w, r, key, f.Origins, want)
+	n.pull.Load().ServeHTTP(w, r, key, f.Origins, want)
 }
 
 // ServeOrigin answers another node (a mirror or an LB filling its cache):
@@ -483,12 +547,12 @@ func (n *Node) ServeOrigin(w http.ResponseWriter, r *http.Request, key string) {
 		n.serveLocal(w, r, j, key, "", false)
 		return
 	}
-	if n.store != nil {
+	if n.store() != nil {
 		if name == SubsList && n.subsMissing(id) {
 			http.NotFound(w, r) // a list without all its subtitles here: none (the copy goes on without them)
 			return
 		}
-		if f, m, ok := n.store.Open(key); ok {
+		if f, m, ok := n.store().Open(key); ok {
 			defer f.Close()
 			cache.Serve(w, r, f, m)
 			return
@@ -557,7 +621,7 @@ const maxPlaylist = 8 << 20
 // serveRewritten fills the cache with a small text file at once and
 // serves it with the session in its links.
 func (n *Node) serveRewritten(w http.ResponseWriter, r *http.Request, key string, origins []cache.Origin, want cache.Want, query string) {
-	f, m, err := n.puller.Get(r.Context(), key, origins, want)
+	f, m, err := n.pull.Load().Get(r.Context(), key, origins, want)
 	if err != nil {
 		var ue *cache.UnavailableError
 		if errors.As(err, &ue) && ue.Preparing {
@@ -757,10 +821,10 @@ func (n *Node) View() View {
 		q := n.pipe.Queue()
 		v.Queue = &q
 	}
-	if n.store != nil {
-		c := n.store.View()
+	if n.store() != nil {
+		c := n.store().View()
 		v.Cache = &c
-		v.Alarms = n.puller.Alarms()
+		v.Alarms = n.pull.Load().Alarms()
 	}
 	n.mu.Lock()
 	v.Files = len(n.byID)

@@ -99,17 +99,32 @@ var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 func newVODImporter(a *Agent, pipe *ingest.Pipeline, stateDir string) (*vodImporter, error) {
 	v := &vodImporter{a: a, pipe: pipe, dir: filepath.Join(stateDir, "incoming"), file: filepath.Join(stateDir, "imports.json"),
 		m: map[string]*vodImp{}}
+	if !a.vod.node.Loaded() { // its disk is away: once it is back
+		a.vod.node.OnLoad(func() {
+			if err := v.load(); err != nil {
+				a.log.Error("vod: import requests not loaded", "err", err)
+			}
+		})
+		return v, nil
+	}
+	return v, v.load()
+}
+
+// load reads the requests of an earlier run and resumes them.
+func (v *vodImporter) load() error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	if err := os.MkdirAll(v.dir, 0o750); err != nil {
-		return nil, err
+		return err
 	}
 	b, err := os.ReadFile(v.file)
 	if err != nil && !os.IsNotExist(err) {
-		return nil, err
+		return err
 	}
 	if len(b) > 0 {
 		var list []*vodImp
 		if err := json.Unmarshal(b, &list); err != nil {
-			a.log.Warn("vod: import requests unreadable, dropped", "err", err)
+			v.a.log.Warn("vod: import requests unreadable, dropped", "err", err)
 		}
 		for _, im := range list {
 			v.m[im.Ref] = im
@@ -120,7 +135,16 @@ func newVODImporter(a *Agent, pipe *ingest.Pipeline, stateDir string) (*vodImpor
 			v.start(im)
 		}
 	}
-	return v, nil
+	return nil
+}
+
+// gone is the error of a request while the library's disk is away (nil: it
+// is there).
+func (v *vodImporter) gone() error {
+	if err := v.a.vod.node.LibraryGone(); err != nil {
+		return fmt.Errorf("%s: %w", uplink.VODErrGone, err)
+	}
+	return nil
 }
 
 // save writes the requests (v.mu held).
@@ -199,6 +223,10 @@ func (v *vodImporter) handle(reqs []uplink.VODImport) {
 func (v *vodImporter) start(im *vodImp) {
 	if im.Kind != ingest.KindMovie && im.Kind != ingest.KindSeries {
 		im.State, im.Error = impFailed, "kind must be movie or series"
+		return
+	}
+	if err := v.gone(); err != nil {
+		im.State, im.Error = impFailed, err.Error()
 		return
 	}
 	if im.Path != "" {
@@ -293,6 +321,11 @@ func (v *vodImporter) watched(p string) (string, error) {
 
 func (v *vodImporter) download(ctx context.Context, im *vodImp, src, dst string) {
 	err := v.fetch(ctx, im, src, dst)
+	if err != nil {
+		if gone := v.gone(); gone != nil {
+			err = gone
+		}
+	}
 	var subs []ingest.Subtitle
 	if err == nil && im.Origin != 0 {
 		subs, err = v.fetchSubs(ctx, im, src, subsDir(dst))
@@ -608,7 +641,7 @@ func (a *Agent) vodStatus() *uplink.VODStatus {
 	st := n.Status(maxQueue)
 	out := &uplink.VODStatus{Library: st.Library, Cache: st.Cache, NoFFmpeg: st.NoFFmpeg, PinsTooBig: st.PinsTooBig,
 		Moves: a.vod.imp != nil, Checks: st.Library, Faults: st.Faults, FaultsMore: st.FaultsMore, LibraryGone: st.LibraryGone, Checked: st.Checked}
-	if dir := n.LibraryDir(); dir != "" {
+	if dir := n.LibraryDir(); dir != "" && !st.LibraryGone { // else it is the system disk's room
 		if u, err := record.DiskUsage(dir); err == nil {
 			out.Capacity, out.Free = int64(u.Total), int64(u.Free)
 		}

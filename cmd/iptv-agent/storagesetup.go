@@ -116,6 +116,11 @@ func storageSetup(confPath, stateDir, root, owner string, disk vod.DiskFunc, out
 		uid, _ = strconv.Atoi(u.Uid)
 		gid, _ = strconv.Atoi(u.Gid)
 	}
+	// a library known before whose disk is not mounted now: its directories
+	// are on that disk, and making them on the mount point would fill the
+	// system disk. They stay listed (the service may write there once it is back)
+	away := vod.LibraryAway(lib.VOD, stateDir)
+	beside := filepath.Dir(filepath.Clean(lib.VOD.Library))
 	// absolute paths, cleaned (a relative one set by hand is the agent's to
 	// refuse); a path the unit file or the installers' line-by-line reading
 	// would take apart is refused. The directories first: a config naming
@@ -131,8 +136,10 @@ func storageSetup(confPath, stateDir, root, owner string, disk vod.DiskFunc, out
 		if d = filepath.Clean(d); slices.Contains(made, d) {
 			continue
 		}
-		if err := safeMkdir(d, uid, gid); err != nil {
-			return err
+		if !away || !strings.HasPrefix(d, beside+"/") {
+			if err := safeMkdir(d, uid, gid); err != nil {
+				return err
+			}
 		}
 		made = append(made, d)
 	}
