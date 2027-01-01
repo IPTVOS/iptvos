@@ -3,4 +3,5 @@
 export const LANGUAGES = [
   ['de-DE', 'Deutsch'], ['en-US', 'English'], ['tr-TR', 'Türkçe'], ['fr-FR', 'Français'], ['es-ES', 'Español'], ['it-IT', 'Italiano'],
   ['nl-NL', 'Nederlands'], ['pl-PL', 'Polski'], ['pt-PT', 'Português'], ['ar-SA', 'العربية'],
+  ['pt-BR', 'Português (Brasil)'], ['es-MX', 'Español (México)'], ['fr-CA', 'Français (Canada)'],
 ] as const;
