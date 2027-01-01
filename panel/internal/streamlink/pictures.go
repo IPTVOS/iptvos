@@ -25,7 +25,7 @@ const (
 	picEvery    = 45 * time.Second // between two pictures of a channel
 	picAssign   = 3 * time.Second  // how often the servers' lists are made anew
 	picAfterRun = 5 * time.Minute  // a picture stays this long after its channel last ran
-	picMaxAge   = 20 * time.Minute // and is dropped when no new one came for this long
+	picMaxAge   = time.Hour        // and is dropped when no new one came for this long (a small server with very many channels takes half an hour for a round)
 	picMemory   = 64 << 20         // bytes of all pictures; the oldest go first
 )
 
@@ -79,18 +79,19 @@ func (e *Engine) pictureTick(now time.Time) {
 			h = sha256.Sum256(b)
 		}
 		if l.picHash != h {
+			l.picHash = h // before sending: a reconnect meanwhile clears it again
 			sends = append(sends, send{id, lists[id], h})
 		}
 	}
 	e.mu.Unlock()
 	for _, s := range sends {
-		if !e.hub.Send(s.id, uplink.Message{Type: uplink.MsgPictures, Pictures: &uplink.Pictures{
+		if e.hub.Send(s.id, uplink.Message{Type: uplink.MsgPictures, Pictures: &uplink.Pictures{
 			EverySeconds: int(picEvery / time.Second), Channels: s.list}}) {
 			continue
 		}
 		e.mu.Lock()
-		if l := e.live[s.id]; l != nil {
-			l.picHash = s.h
+		if l := e.live[s.id]; l != nil && l.picHash == s.h {
+			l.picHash = sha256.Sum256(nil) // not sent: again at the next round
 		}
 		e.mu.Unlock()
 	}

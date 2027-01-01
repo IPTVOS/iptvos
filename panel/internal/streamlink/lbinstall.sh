@@ -296,6 +296,7 @@ Group=iptvos
 ExecStart=$BIN/iptv-agent -config $CONF
 ExecReload=/bin/kill -HUP \$MAINPID
 KillMode=process
+OOMPolicy=continue
 RuntimeDirectory=iptvos-agent
 RuntimeDirectoryMode=0750
 RuntimeDirectoryPreserve=yes

@@ -7727,7 +7727,7 @@
   "admin.es_poor": "Görüntü donunca kaynağı değiştir",
   "admin.es_poor_hint": "Açık bir kanalın görüntüsü yaklaşık yarım dakika donarsa ya da sesi kaybolursa sıradaki kaynak yanında açılır. Yalnızca görüntüsü hareketliyse ve sesi varsa onun yerine geçer. Yalnızca sağlayıcıda bunun için boş bağlantı varsa.",
   "admin.es_pictures": "Canlı görüntüler",
-  "admin.es_pictures_hint": "Canlı yayın listesinde ve kanal düzenleyicide çalışan her kanalın küçük bir durağan görüntüsünü gösterir; yaklaşık 45 saniyede bir yenilenir. Görüntü, sunucunun zaten oynattığı yayından alınır: bunun için sağlayıcı bağlantısı açılmaz, kanal başlatılmaz. Yetişkin kanallarında ve dağıtımı “Doğrudan yayın” olan kanallarda yoktur.",
+  "admin.es_pictures_hint": "Canlı yayın listesinde ve kanal düzenleyicide çalışan her kanalın küçük bir durağan görüntüsünü gösterir; yaklaşık 45 saniyede bir, çok kanallı sunucularda daha seyrek yenilenir. Görüntü, sunucunun zaten oynattığı yayından alınır: bunun için sağlayıcı bağlantısı açılmaz, kanal başlatılmaz. Yetişkin kanallarında ve dağıtımı “Doğrudan yayın” olan kanallarda yoktur.",
   "admin.reach_title": "Erişim takibi",
   "admin.reach_sub": "Bir ülkenin ya da ağın izleyicileri, diğerleri ulaşmaya devam ederken bir yayın sunucusuna aniden ulaşamaz olursa uyarır; örneğin bir sağlayıcı adresini yanlışlıkla engellediğinde.",
   "admin.reach_on": "Sunucuların erişimini takip et",

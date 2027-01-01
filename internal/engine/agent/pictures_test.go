@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/ffsrc"
 	"github.com/IPTVOS/iptvos/internal/engine/picture"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx/ffxtest"
@@ -23,9 +24,13 @@ type fakeRun struct {
 	n    byte
 	same bool
 	err  error
+	half bool // a keyframe alone is one field
 }
 
-func (f *fakeRun) Keyframe() ([]byte, error) {
+func (f *fakeRun) Keyframe(fields bool) ([]byte, error) {
+	if f.half && !fields {
+		return []byte("half"), f.err
+	}
 	if !f.same {
 		f.n++
 	}
@@ -64,9 +69,12 @@ func newPicRig(t *testing.T, channels ...string) *picRig {
 			}
 			return nil
 		},
-		decode: func(context.Context, []byte) ([]byte, error) {
+		decode: func(_ context.Context, frame []byte) ([]byte, error) {
 			r.tried++
 			r.now = r.now.Add(r.took)
+			if string(frame) == "half" { // FFmpeg ends well and writes nothing
+				return nil, nil
+			}
 			return jpg, nil
 		},
 		send: func(_ context.Context, ch string, _ []byte) error {
@@ -301,5 +309,35 @@ func TestPictureDecodeWithFFmpeg(t *testing.T) {
 	hang := []string{"-loglevel", "error", "-re", "-f", "lavfi", "-i", "testsrc2=rate=1", "-f", "null", "-"}
 	if _, err := r.a.ff.Convert(ctx, hang, nil, 100); !errors.Is(err, context.DeadlineExceeded) || time.Since(begin) > 5*time.Second {
 		t.Errorf("after %v: %v", time.Since(begin), err)
+	}
+}
+
+// Interlaced video that sends each field on its own: the keyframe alone gives
+// no picture, with the field after it there is one, and from then on it is
+// taken together at once.
+func TestPicturesOfSingleFields(t *testing.T) {
+	r := newPicRig(t, "c1")
+	r.runs["c1"] = &fakeRun{half: true}
+	r.step()
+	if len(r.sent) != 1 || r.tried != 2 {
+		t.Fatalf("sent %v in %d tries", r.sent, r.tried)
+	}
+	r.after(46 * time.Second)
+	if len(r.sent) != 2 || r.tried != 3 {
+		t.Fatalf("sent %v in %d tries", r.sent, r.tried)
+	}
+}
+
+// The FFmpeg processes are noted beside the workers' runtime directory: an
+// installed agent may write nowhere else.
+func TestFFmpegRuntimeDir(t *testing.T) {
+	for _, c := range []struct{ workers, own, want string }{
+		{"/run/iptvos-agent/workers", "", "/run/iptvos-agent/ffmpeg"},
+		{"/run/iptvos-agent/workers", "/elsewhere", "/elsewhere"},
+		{"", "", ffsrc.DefaultRuntimeDir},
+	} {
+		if got := ffmpegDir(c.own, c.workers); got != c.want {
+			t.Errorf("%+v: %s", c, got)
+		}
 	}
 }

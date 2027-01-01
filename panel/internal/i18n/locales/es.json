@@ -7727,7 +7727,7 @@
   "admin.es_poor": "Cambiar de fuente si la imagen se congela",
   "admin.es_poor_hint": "Si la imagen de un canal en marcha se congela o falta el sonido durante medio minuto aproximadamente, se abre a la vez la fuente siguiente. Solo toma el relevo si su imagen se mueve y tiene sonido. Solo si el proveedor tiene una conexión libre para ello.",
   "admin.es_pictures": "Imágenes en directo",
-  "admin.es_pictures_hint": "Muestra una pequeña imagen fija de cada canal en marcha en la lista de streams en directo y en el editor del canal, renovada cada 45 segundos aproximadamente. Se obtiene de lo que el servidor ya reproduce: no se abre ninguna conexión con el proveedor ni se inicia ningún canal para ello. Los canales para adultos y los de entrega «Emisión directa» no tienen.",
+  "admin.es_pictures_hint": "Muestra una pequeña imagen fija de cada canal en marcha en la lista de streams en directo y en el editor del canal, renovada cada 45 segundos aproximadamente, con menos frecuencia en un servidor con muchos canales. Se obtiene de lo que el servidor ya reproduce: no se abre ninguna conexión con el proveedor ni se inicia ningún canal para ello. Los canales para adultos y los de entrega «Emisión directa» no tienen.",
   "admin.reach_title": "Vigilancia del acceso",
   "admin.reach_sub": "Avisa cuando los espectadores de un país o una red dejan de llegar de repente a un servidor de streaming mientras los demás siguen llegando, por ejemplo cuando un proveedor bloquea su dirección por error.",
   "admin.reach_on": "Vigilar el acceso a los servidores",

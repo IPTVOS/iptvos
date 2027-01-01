@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
 )
 
 // Filter is an FFmpeg that reads MPEG-TS on its stdin and writes MPEG-TS on
@@ -18,7 +20,7 @@ type Filter struct{ p *proc }
 // StartFilter starts FFmpeg with args (they must read pipe:0 and write
 // pipe:1).
 func (r *Runner) StartFilter(args []string) (*Filter, error) {
-	p, err := r.startIO(args, true, 0)
+	p, err := r.startIO(args, true, 0, r.RlimitAS)
 	if err != nil {
 		return nil, err
 	}
@@ -48,15 +50,21 @@ func (f *Filter) Pid() int { return f.p.cmd.Process.Pid }
 
 // Convert runs FFmpeg once over in (args read pipe:0 and write pipe:1) at a
 // low priority and returns its output, at most max bytes. It runs under the
-// same rules as a Filter and is stopped when ctx ends.
+// same rules as a Filter, in less memory (convertMem), and is stopped when ctx
+// ends. Should the server run out of memory, it goes before anything else.
 func (r *Runner) Convert(ctx context.Context, args []string, in []byte, max int) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	p, err := r.startIO(args, true, lowPriority)
+	as := r.RlimitAS
+	if as > convertMem {
+		as = convertMem
+	}
+	p, err := r.startIO(args, true, lowPriority, as)
 	if err != nil {
 		return nil, err
 	}
+	ffx.FirstToGo(p.cmd.Process.Pid)
 	stopped := context.AfterFunc(ctx, p.stop)
 	defer p.stop()
 	defer stopped()
@@ -90,3 +98,7 @@ func (r *Runner) Convert(ctx context.Context, args []string, in []byte, max int)
 // lowPriority is the nice value of a Convert: everything else on the server
 // goes first.
 const lowPriority = 19
+
+// convertMem is the address space of a Convert: a 4K HEVC frame takes less than
+// 512 MB, a stream made to fill the memory gets no more than this.
+const convertMem = 768 << 20

@@ -98,8 +98,9 @@ at it for its age. Hide the pictures under **Columns › Picture**. The channel 
 
 One of the servers that run the channel makes the picture from what it is
 already playing, about every 45 seconds. No provider connection is opened and no
-channel is started for it. When a server is very busy, pictures wait and get
-older. The panel keeps the newest picture of each channel only and drops it
+channel is started for it. Pictures take little of a server's time: with many
+channels on it, or when it is very busy, they are renewed less often (with 500
+channels on two cores about every eight minutes). The panel keeps the newest picture of each channel only and drops it
 about five minutes after the channel stopped running.
 
 There is no picture ("No live picture") while a channel is not running, for

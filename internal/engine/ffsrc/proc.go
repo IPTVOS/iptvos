@@ -36,7 +36,7 @@ type Config struct {
 	FFmpeg      string `json:"ffmpeg,omitempty"`       // path; default "ffmpeg" from PATH
 	FFprobe     string `json:"ffprobe,omitempty"`      // path; default "ffprobe" from PATH
 	RlimitASMB  int    `json:"rlimit_as_mb,omitempty"` // address-space limit per FFmpeg (Linux); default 2048, -1 none
-	RuntimeDir  string `json:"runtime_dir,omitempty"`  // pid files; default /run/iptvos/ffmpeg
+	RuntimeDir  string `json:"runtime_dir,omitempty"`  // pid files; default: beside the workers' runtime directory, else /run/iptvos/ffmpeg
 	PlayoutRoot string `json:"playout_root,omitempty"` // playout files given by path live under it; empty: none allowed
 }
 
@@ -67,6 +67,8 @@ type Runner struct {
 	media  map[string]mediaInfo // probes by path, size and mtime
 	live   map[*proc]struct{}   // running FFmpeg processes (StopAll)
 	closed bool                 // StopAll ran: no new FFmpeg
+
+	limitWarn, fileWarn sync.Once // said once, not for every FFmpeg
 }
 
 // New applies the config's defaults.
@@ -131,11 +133,12 @@ type proc struct {
 }
 
 // start runs FFmpeg with args; its stdout is p.out.
-func (r *Runner) start(args []string) (*proc, error) { return r.startIO(args, false, 0) }
+func (r *Runner) start(args []string) (*proc, error) { return r.startIO(args, false, 0, r.RlimitAS) }
 
 // startIO runs FFmpeg with args; its stdout is p.out and, with stdin, its
-// stdin p.in. nice lowers its priority (0: unchanged).
-func (r *Runner) startIO(args []string, stdin bool, nice int) (*proc, error) {
+// stdin p.in. nice lowers its priority (0: unchanged), as is its address-space
+// limit in bytes (0: none).
+func (r *Runner) startIO(args []string, stdin bool, nice int, as uint64) (*proc, error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -180,8 +183,8 @@ func (r *Runner) startIO(args []string, stdin bool, nice int) (*proc, error) {
 	}
 	pid := cmd.Process.Pid
 	// right after the start, before FFmpeg opened its input (ffx.Limit)
-	if err := ffx.Limit(pid, r.RlimitAS, nice); err != nil {
-		r.Log.Warn("ffmpeg: limits not applied", "err", err)
+	if err := ffx.Limit(pid, as, nice); err != nil {
+		r.limitWarn.Do(func() { r.Log.Warn("ffmpeg: limits not applied", "err", err) })
 	}
 	r.procs.Add(1)
 	r.mu.Lock()
@@ -192,7 +195,9 @@ func (r *Runner) startIO(args []string, stdin bool, nice int) (*proc, error) {
 		file = filepath.Join(r.Dir, strconv.Itoa(pid))
 		b, _ := json.Marshal(pidFile{Owner: os.Getpid(), Args: cmd.Args})
 		if err := os.MkdirAll(r.Dir, 0o700); err != nil || os.WriteFile(file, b, 0o600) != nil {
-			r.Log.Warn("ffmpeg: pid file not written; a crash of the agent would leave this FFmpeg", "dir", r.Dir)
+			r.fileWarn.Do(func() {
+				r.Log.Warn("ffmpeg: pid file not written; a crash of the agent would leave this FFmpeg", "dir", r.Dir)
+			})
 			file = ""
 		}
 	}

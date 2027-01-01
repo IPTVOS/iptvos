@@ -102,8 +102,10 @@ unter **Status**.
 
 Einer der Server, auf denen der Kanal läuft, macht das Bild aus dem, was er
 ohnehin gerade abspielt, etwa alle 45 Sekunden. Dafür wird keine
-Provider-Verbindung geöffnet und kein Kanal gestartet. Ist ein Server stark
-ausgelastet, warten die Bilder und werden älter. Das Panel behält von jedem
+Provider-Verbindung geöffnet und kein Kanal gestartet. Bilder bekommen nur wenig
+Rechenzeit: Mit vielen Kanälen auf einem Server, oder wenn er stark ausgelastet
+ist, werden sie seltener erneuert (bei 500 Kanälen auf zwei Kernen etwa alle acht
+Minuten). Das Panel behält von jedem
 Kanal nur das neueste Bild und verwirft es etwa fünf Minuten, nachdem der Kanal
 zuletzt lief.
 

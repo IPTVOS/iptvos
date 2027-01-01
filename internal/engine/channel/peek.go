@@ -40,15 +40,16 @@ const keyframeChunk = 348 * ts.PacketSize
 // Keyframe copies the newest complete keyframe of the output (MPEG-TS with
 // tables of its own). Like Peek it is no viewer: it does not keep the channel
 // running, holds nothing in the buffer and waits for nothing. While the
-// newest keyframe is still coming in, it is the one before it.
-func (c *Channel) Keyframe() ([]byte, error) {
+// newest keyframe is still coming in, it is the one before it. fields: with the
+// access unit after it (picture.Cutter.Fields).
+func (c *Channel) Keyframe(fields bool) ([]byte, error) {
 	chunk := make([]byte, keyframeChunk)
 	for back := 0; ; back++ {
 		r, ok := c.buf.NewReaderBack(back)
 		if !ok {
 			return nil, ErrNoKeyframe
 		}
-		var cut pic.Cutter
+		cut := pic.Cutter{Fields: fields}
 		for {
 			// a cancelled context: what is there is read, nothing is waited for
 			n, err := r.Read(noWait, chunk, time.Second)

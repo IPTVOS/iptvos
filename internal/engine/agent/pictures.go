@@ -41,7 +41,7 @@ const (
 
 // frameSource is a running channel as the pictures need it.
 type frameSource interface {
-	Keyframe() ([]byte, error)
+	Keyframe(fields bool) ([]byte, error)
 }
 
 // pictures is the scheduler. Its loop's state is used by run alone.
@@ -71,6 +71,9 @@ type picChannel struct {
 	due   time.Time
 	fails int    // in a row
 	sum   uint64 // the frame sent last
+	// fields: a keyframe alone is half a picture here (interlaced video that
+	// sends each field on its own)
+	fields bool
 }
 
 func newPictures(a *Agent) *pictures {
@@ -184,7 +187,7 @@ func (p *pictures) step(ctx context.Context) time.Duration {
 
 // make makes and sends one picture of a channel.
 func (p *pictures) make(ctx context.Context, id string, c *picChannel) error {
-	frame, err := c.run.Keyframe()
+	frame, err := c.run.Keyframe(c.fields)
 	if err != nil {
 		return err
 	}
@@ -194,11 +197,19 @@ func (p *pictures) make(ctx context.Context, id string, c *picChannel) error {
 	}
 	dctx, cancel := context.WithTimeout(ctx, picTimeout)
 	defer cancel()
-	jpg, err := p.decode(dctx, frame)
-	if err != nil {
-		return err
+	jpg, err := p.picture(dctx, frame)
+	if err != nil && !c.fields && dctx.Err() == nil {
+		both, ferr := c.run.Keyframe(true)
+		if ferr != nil {
+			return err
+		}
+		if jpg, ferr = p.picture(dctx, both); ferr != nil {
+			return err
+		}
+		c.fields, err = true, nil
+		sum = 0 // the next one is compared with both fields
 	}
-	if err := picture.Check(jpg); err != nil {
+	if err != nil {
 		return err
 	}
 	if err := p.send(ctx, id, jpg); err != nil {
@@ -206,4 +217,13 @@ func (p *pictures) make(ctx context.Context, id string, c *picChannel) error {
 	}
 	c.sum = sum
 	return nil
+}
+
+// picture decodes one frame; what comes out is a picture as the panel takes it.
+func (p *pictures) picture(ctx context.Context, frame []byte) ([]byte, error) {
+	jpg, err := p.decode(ctx, frame)
+	if err != nil {
+		return nil, err
+	}
+	return jpg, picture.Check(jpg)
 }

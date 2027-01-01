@@ -17,12 +17,13 @@ import (
 
 // Limits. Agent and panel both keep to them.
 const (
-	Width    = 320      // a 16:9 picture is Width × Height; another shape fits into it
-	Height   = 180      //
-	MaxBytes = 64 << 10 // the largest JPEG taken
-	MaxFrame = 6 << 20  // the largest keyframe decoded (as MPEG-TS)
-	maxHead  = 64 << 10 // a picture's first bytes that must tell whether it is a keyframe
-	maxScan  = 12 << 20 // how much output is looked through for one keyframe
+	Width     = 320         // a 16:9 picture is Width × Height; another shape fits into it
+	Height    = 180         //
+	MaxBytes  = 64 << 10    // the largest JPEG taken
+	MaxFrame  = 6 << 20     // the largest keyframe decoded (as MPEG-TS)
+	MaxPixels = 8192 * 4320 // the largest picture decoded
+	maxHead   = 64 << 10    // a picture's first bytes that must tell whether it is a keyframe
+	maxScan   = 12 << 20    // how much output is looked through for one keyframe
 )
 
 // Errors of a Cutter.
@@ -51,6 +52,11 @@ type Cutter struct {
 	decided  bool
 	scanned  int
 	complete bool
+
+	// Fields: the access unit after the keyframe's start belongs to it too
+	// (interlaced video that sends each field on its own).
+	Fields bool
+	second bool
 }
 
 // Write takes whole packets; done: Frame has the keyframe (the rest of b was
@@ -102,6 +108,11 @@ func (c *Cutter) packet(p []byte) error {
 		return ErrScrambled
 	}
 	if ts.PUSI(p) {
+		if c.in && c.decided && c.Fields && !c.second {
+			c.second = true
+			c.frame = append(c.frame, p...)
+			return nil
+		}
 		if c.in && c.decided { // the next access unit: the keyframe is whole
 			c.complete = true
 			return nil
@@ -156,6 +167,7 @@ func Args() []string {
 	wide := "gte(dar," + w + "/" + h + ")"
 	return []string{"-hide_banner", "-nostdin", "-loglevel", "error",
 		"-threads", "1", "-flags", "+output_corrupt", "-protocol_whitelist", "pipe",
+		"-max_pixels", strconv.Itoa(MaxPixels),
 		"-f", "mpegts", "-i", "pipe:0",
 		"-map", "0:v:0", "-frames:v", "1", "-filter_threads", "1",
 		"-vf", "scale=w='if(" + wide + "," + w + ",max(2,trunc(" + h + "*dar/2)*2))':h='if(" + wide + ",max(2,trunc(" + w + "/dar/2)*2)," + h + ")':flags=area,setsar=1",

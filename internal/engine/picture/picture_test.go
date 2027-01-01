@@ -241,3 +241,19 @@ func TestShapesWithFFmpeg(t *testing.T) {
 		})
 	}
 }
+
+// With Fields the access unit after the keyframe's start is part of it.
+func TestCutterTakesBothFields(t *testing.T) {
+	g := &tstest.Gen{KeySize: 9000}
+	key, second := g.Next(), g.Next()
+	c := Cutter{Fields: true}
+	if done, err := c.Write(append(bytes.Clone(key), second...)); done || err != nil {
+		t.Fatalf("the second field may still come in: %v %v", done, err)
+	}
+	if done, err := c.Write(g.Next()); !done || err != nil {
+		t.Fatalf("%v %v", done, err)
+	}
+	if got, want := videoPackets(c.Frame(), g.VideoPID), videoPackets(key, g.VideoPID)+videoPackets(second, g.VideoPID); got != want {
+		t.Fatalf("%d video packets, want %d", got, want)
+	}
+}

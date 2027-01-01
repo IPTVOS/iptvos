@@ -50,7 +50,7 @@ function PictureBox({ id, shot, className, title, iconClassName }: { id: number;
     <span className={cn('flex aspect-video shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-3 text-muted', className)} title={title}>
       {shot && broken !== shot.v
         // the browser shows the last picture until the next one is there
-        ? <img src={pictureURL(id, shot.v)} alt={title} decoding="async" onError={() => setBroken(shot.v)} className="size-full object-contain" />
+        ? <img src={pictureURL(id, shot.v)} alt={title} decoding="async" loading="lazy" onError={() => setBroken(shot.v)} className="size-full object-contain" />
         : <Tv className={iconClassName} role="img" aria-label={title} />}
     </span>
   );

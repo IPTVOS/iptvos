@@ -7727,7 +7727,7 @@
   "admin.es_poor": "Changer de source quand l'image se fige",
   "admin.es_poor_hint": "Quand l'image d'une chaîne en cours se fige ou que le son manque pendant environ une demi-minute, la source suivante est ouverte en parallèle. Elle ne prend le relais que si son image bouge et qu'elle a du son. Seulement si le fournisseur a une connexion libre pour cela.",
   "admin.es_pictures": "Images en direct",
-  "admin.es_pictures_hint": "Affiche une petite image fixe de chaque chaîne en cours dans la liste des flux en direct et dans l'éditeur de chaîne, renouvelée environ toutes les 45 secondes. Elle est tirée de ce que le serveur lit déjà : aucune connexion fournisseur n'est ouverte et aucune chaîne n'est démarrée pour cela. Les chaînes pour adultes et celles en « Flux direct » n'en ont pas.",
+  "admin.es_pictures_hint": "Affiche une petite image fixe de chaque chaîne en cours dans la liste des flux en direct et dans l'éditeur de chaîne, renouvelée environ toutes les 45 secondes, moins souvent sur un serveur avec beaucoup de chaînes. Elle est tirée de ce que le serveur lit déjà : aucune connexion fournisseur n'est ouverte et aucune chaîne n'est démarrée pour cela. Les chaînes pour adultes et celles en « Flux direct » n'en ont pas.",
   "admin.reach_title": "Surveillance de l’accès",
   "admin.reach_sub": "Avertit lorsque les spectateurs d’un pays ou d’un réseau n’atteignent soudain plus un serveur de flux alors que les autres y parviennent encore – par exemple quand un fournisseur bloque son adresse par erreur.",
   "admin.reach_on": "Surveiller l’accès aux serveurs",
