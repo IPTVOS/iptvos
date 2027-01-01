@@ -189,7 +189,7 @@ type DayCount struct {
 	Spent credit.Amount `json:"credits"`
 }
 
-// BusinessDays counts new lines and the resellers' credits spent on lines per
+// BusinessDays counts new lines and the credits the resellers used (usedReasons) per
 // calendar day in tz. Each table is read once: the page covers 90 days, and a
 // big panel has a credit log of hundreds of thousands of rows.
 func (s *Store) BusinessDays(ctx context.Context, sinceDay time.Time, tz string) ([]DayCount, error) {
@@ -199,7 +199,7 @@ func (s *Store) BusinessDays(ctx context.Context, sinceDay time.Time, tz string)
 			SELECT (created_at AT TIME ZONE $2)::date AS d, count(*) AS n FROM users WHERE created_at >= $1 GROUP BY 1
 		), spent AS (
 			SELECT (created_at AT TIME ZONE $2)::date AS d, -sum(delta) AS n FROM credit_log
-			WHERE created_at >= $1 AND account_id IS NOT NULL AND reason IN ('line_create', 'line_extend', 'line_package', 'line_refund') GROUP BY 1
+			WHERE created_at >= $1 AND account_id IS NOT NULL AND reason IN `+usedReasons+` GROUP BY 1
 		)
 		SELECT to_char(d, 'YYYY-MM-DD'), COALESCE(made.n, 0)::int, COALESCE(spent.n, 0)::bigint
 		FROM days LEFT JOIN made USING (d) LEFT JOIN spent USING (d) ORDER BY d`, sinceDay, tz)

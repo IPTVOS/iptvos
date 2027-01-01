@@ -7,6 +7,11 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
 )
 
+// usedReasons are the bookings that count as "credits used", on every page:
+// lines made, extended and moved to another package, less what came back, and
+// the fees of unlimited plans.
+const usedReasons = `('line_create', 'line_extend', 'line_package', 'line_refund', 'plan_fee')`
+
 // ResellerReport sums up one reseller account over a period.
 type ResellerReport struct {
 	AccountID     int64         `json:"account_id"`
@@ -16,7 +21,7 @@ type ResellerReport struct {
 	ParentID      *int64        `json:"parent_id"`
 	Balance       credit.Amount `json:"balance"`        // credits now
 	CreditsIn     credit.Amount `json:"credits_in"`     // top-ups, purchases, transfers received
-	CreditsUsed   credit.Amount `json:"credits_used"`   // spent on lines (create + extend)
+	CreditsUsed   credit.Amount `json:"credits_used"`   // spent on lines and plans (usedReasons)
 	CreditsOut    credit.Amount `json:"credits_out"`    // passed on to sub-resellers
 	LinesCreated  int           `json:"lines_created"`  // in the period (charged creations)
 	LinesExtended int           `json:"lines_extended"` // in the period (charged extensions)
@@ -32,7 +37,7 @@ func (s *Store) ResellerReports(ctx context.Context, scope []int64, from, to tim
 	rows, err := s.pool.Query(ctx, `
 		SELECT a.id, a.username, a.role, COALESCE((SELECT g.name FROM reseller_groups g WHERE g.id = a.group_id), ''), a.parent_id, a.credits,
 		  COALESCE(SUM(l.delta) FILTER (WHERE l.delta > 0 AND l.reason IN ('topup', 'purchase', 'transfer_in')), 0),
-		  COALESCE(-SUM(l.delta) FILTER (WHERE l.reason IN ('line_create', 'line_extend', 'line_package', 'line_refund', 'plan_fee')), 0),
+		  COALESCE(-SUM(l.delta) FILTER (WHERE l.reason IN `+usedReasons+`), 0),
 		  COALESCE(-SUM(l.delta) FILTER (WHERE l.reason IN ('transfer_out', 'sale') AND NOT `+takenBack+`), 0),
 		  COUNT(l.id) FILTER (WHERE l.reason = 'line_create'),
 		  COUNT(l.id) FILTER (WHERE l.reason = 'line_extend'),
@@ -74,7 +79,7 @@ func (s *Store) CreditMonths(ctx context.Context, scope []int64, n int, tz strin
 	rows, err := s.pool.Query(ctx, `
 		SELECT to_char(m, 'YYYY-MM'),
 		  COALESCE(SUM(l.delta) FILTER (WHERE l.delta > 0 AND l.reason IN ('topup', 'purchase', 'transfer_in')), 0),
-		  COALESCE(-SUM(l.delta) FILTER (WHERE l.reason IN ('line_create', 'line_extend', 'line_package', 'line_refund', 'plan_fee')), 0),
+		  COALESCE(-SUM(l.delta) FILTER (WHERE l.reason IN `+usedReasons+`), 0),
 		  COUNT(l.id) FILTER (WHERE l.reason = 'line_create')
 		FROM generate_series(date_trunc('month', now() AT TIME ZONE $3) - make_interval(months => $2 - 1), date_trunc('month', now() AT TIME ZONE $3), interval '1 month') AS m
 		LEFT JOIN credit_log l ON l.created_at >= m AT TIME ZONE $3 AND l.created_at < (m + interval '1 month') AT TIME ZONE $3
