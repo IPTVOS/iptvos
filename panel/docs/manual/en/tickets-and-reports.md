@@ -143,7 +143,8 @@ reply …** you add a ready-made answer.
 Under **Status after sending** you choose what happens next. The default is
 **Waiting for reply**; you can also resolve the ticket right away, leave it open
 or close it. **Send** sends the answer, **Add note** saves the note. Ctrl +
-Enter sends as well.
+Enter sends as well. If you leave the ticket with text not sent, the panel asks
+"Leave without saving?"; customers are asked the same in their area.
 
 On the right, in **Details**, you change **Status**, **Priority**,
 **Category**, for the team also **Assigned to**, and tags. It also shows

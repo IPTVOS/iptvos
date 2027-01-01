@@ -150,7 +150,8 @@ Musterdetektive“ zeigen.
    - **Kategorien**: leer lassen ergibt die Kategorie „24/7“.
    - **Bouquets**: Lines sehen den Kanal über diese Bouquets.
 3. Unter **Programm** auf **Titel hinzufügen**, Bibliothek wählen und suchen.
-   Filme fügst du mit **Hinzufügen** einzeln hinzu. Bei Serien öffnest du
+   **Mehr anzeigen** am Ende der Liste lädt weitere Titel. Filme fügst
+   du mit **Hinzufügen** einzeln hinzu. Bei Serien öffnest du
    **Episoden** und wählst **Alle Episoden hinzufügen** oder eine einzelne
    Staffel.
 4. **Erstellen**.

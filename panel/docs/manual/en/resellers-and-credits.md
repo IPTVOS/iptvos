@@ -263,7 +263,8 @@ then says "Below what {name} pays: each line loses {n} credits", and saving
 still works.
 
 **Save** stores group, own values and prices together; **Discard** drops the
-changes. The team and the account directly above change this page; accounts
+changes. If you leave the page with unsaved changes, the panel asks first.
+The team and the account directly above change this page; accounts
 further above only read it ("Only {name} and the team change this account's
 permissions and prices; you see them as they are.").
 

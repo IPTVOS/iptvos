@@ -477,7 +477,8 @@ editor:
 3. Insert placeholders such as the customer's name with a click.
 4. The **Preview (example values)** shows the e-mail on desktop and phone.
 5. **Send me a test** sends it to you, **Save** applies it, **Back to the
-   default** discards your version.
+   default** discards your version. If you choose another language or close the
+   editor before saving, the panel asks "Leave without saving?".
 
 Logo and colour of the e-mails come from the **Own portal for MAG and Smart STB**
 card in the **Set-top boxes** section (section 10.1), not from the logo in the

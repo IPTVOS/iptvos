@@ -274,7 +274,8 @@ was {name} zahlt: Jede Line kostet {n} Credits Verlust“, und Speichern geht
 trotzdem.
 
 **Speichern** sichert Gruppe, eigene Werte und Preise zusammen; **Verwerfen**
-verwirft die Änderungen. Diese Seite ändern das Team und das Konto direkt
+verwirft die Änderungen. Verlässt du die Seite mit ungespeicherten Änderungen,
+fragt das Panel nach. Diese Seite ändern das Team und das Konto direkt
 darüber; Konten weiter oben lesen sie nur („Nur {name} und das Team ändern
 Berechtigungen und Preise dieses Kontos; du siehst sie, wie sie sind.“).
 

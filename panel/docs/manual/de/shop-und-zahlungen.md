@@ -680,7 +680,7 @@ Ein Klick auf einen Kunden öffnet seine Übersicht:
 | **Lines** | Seine Lines. **Line hinzufügen** hängt eine Line per Benutzername an, **Aus dem Konto entfernen** löst sie. |
 | **Prämien** | Guthaben und Verlauf, **Guthaben anpassen**. |
 | **Bestellungen & Rechnungen** | Seine Bestellungen mit Status. |
-| **Notizen** | „Nur im Panel sichtbar.“ |
+| **Notizen** | „Nur im Panel sichtbar.“ Gespeichert, sobald du das Feld verlässt oder das Fenster schließt. |
 
 Dazu **Neues Passwort für den Kunden** und **Als Kunde ansehen**: Das öffnet den
 Kundenbereich so, wie der Kunde ihn sieht, eine Stunde lang und nur zum
@@ -714,7 +714,8 @@ Die Zustimmung kann nur der Kunde selbst geben.
    - **Registriert, noch keine Line**
 
    Dazu optional eine Sprache. Das Panel zeigt die Zahl der Empfänger und wie
-   viele es überspringt.
+   viele es überspringt. Konnte die Zahl nicht gelesen werden, fragt **Erneut
+   versuchen** noch einmal nach; bis dahin lässt sich der Newsletter nicht senden.
 4. **Test an mich** schickt ihn an deine eigene Adresse.
 5. **Senden** oder Datum wählen und **Planen** (bis 6 Monate im Voraus).
    **Entwurf speichern** hebt ihn auf.

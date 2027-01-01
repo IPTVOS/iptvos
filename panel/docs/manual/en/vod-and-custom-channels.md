@@ -144,7 +144,8 @@ series "Die Musterdetektive".
      entered.
    - **Categories**: left empty, the channel goes to the category "24/7".
    - **Bouquets**: lines see the channel through these bouquets.
-3. Under **Programme**, click **Add titles**, choose a library and search. Add
+3. Under **Programme**, click **Add titles**, choose a library and search.
+   **Show more** at the end of the list loads further titles. Add
    movies one by one with **Add**. For series, open **Episodes** and choose
    **Add all episodes** or a single season.
 4. **Create**.

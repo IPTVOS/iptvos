@@ -143,7 +143,9 @@ Unten im Ticket schreibst du im Tab **Antworten** an den Anfragenden oder im Tab
 Unter **Status nach dem Senden** wählst du, wie es weitergeht. Vorgabe ist
 **Wartet auf Antwort**; du kannst das Ticket auch gleich lösen, offen lassen
 oder schließen. **Senden** schickt die Antwort, **Notiz hinzufügen** speichert
-die Notiz. Strg + Enter sendet ebenfalls.
+die Notiz. Strg + Enter sendet ebenfalls. Verlässt du das Ticket mit nicht
+gesendetem Text, fragt das Panel „Ohne Speichern verlassen?“; auch Kunden werden
+in ihrem Bereich gefragt.
 
 Rechts in **Details** änderst du **Status**, **Priorität**, **Kategorie**, im
 Team auch **Zugewiesen an**, und Tags. Dort stehen außerdem Kunde, E-Mail,
