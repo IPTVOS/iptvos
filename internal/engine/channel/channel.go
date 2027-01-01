@@ -102,6 +102,7 @@ type Timing struct {
 
 	qualityWindow time.Duration // QualityWindow (tests shorten it)
 	inputTick     time.Duration // the second of the input meters (tests shorten it)
+	inputGuard    *inputGuard   // nil: the one of this process (tests have their own)
 }
 
 func (t Timing) withDefaults() Timing {
@@ -680,10 +681,7 @@ func (c *Channel) run(ctx context.Context) {
 			st.empties = 0
 		}
 		switch {
-		case kind == source.KindDead, st.empties >= 2:
-			// refused; or answered without any data for the second time in
-			// a row, which is a refusal in the source's own words
-			st.empties = 0
+		case kind == source.KindDead:
 			c.openBreaker(idx)
 			next = idx + 1
 		default:
@@ -694,6 +692,12 @@ func (c *Channel) run(ctx context.Context) {
 			switch {
 			case st.fails >= c.t.FailStreak && time.Since(st.streakStart) >= c.t.BreakerAfter:
 				c.openBreaker(idx)
+				next = idx + 1
+			case st.empties >= 2:
+				// answered without any data for the second time in a row:
+				// the next source, whatever was tried before. Its breaker
+				// follows the rule of every failure
+				st.empties, st.retried = 0, false
 				next = idx + 1
 			case !st.retried && !(n > 1 && res.played == 0 && res.took >= slowFailure):
 				st.retried = true // the same source once more, at once
@@ -938,6 +942,14 @@ func (c *Channel) session(ctx context.Context) result {
 	}
 	c.in.follow(&act.in)
 	c.setInput(Input{})
+	c.guard().plays(c, 1)
+	defer c.guard().plays(c, -1)
+	held := false // this session reads a source beside a damaged one (inputGuard)
+	defer func() {
+		if held {
+			c.guard().done()
+		}
+	}()
 	defer c.active.Store(-1) // it plays from its first data on: a source that fails before never counted as playing
 	var firstData time.Time
 	var candIn inputMeter
@@ -964,6 +976,10 @@ func (c *Channel) session(ctx context.Context) result {
 			cand.abandon()
 		}
 		sw.leaves, sw.judge = false, nil
+		if held {
+			held = false
+			c.guard().done()
+		}
 		for _, b := range candQ {
 			source.PutBatch(b)
 		}
@@ -1064,6 +1080,10 @@ func (c *Channel) session(ctx context.Context) result {
 			c.log.Info("primary source back", "from", from)
 		}
 		sw = swap{}
+		if held {
+			held = false
+			c.guard().done()
+		}
 		act = cand
 		c.in = candIn // what was counted beside the other source is its history
 		c.setInput(c.in.sum)
@@ -1155,7 +1175,10 @@ func (c *Channel) session(ctx context.Context) result {
 			}
 			return result{err: err, played: played, took: time.Since(act.start), primary: waits}
 		case <-inTick.C:
-			c.setInput(c.in.tick())
+			in := c.in.tick()
+			c.guard().tell(c, c.in.poor())
+			in.Server = in.Damaged() && c.guard().server()
+			c.setInput(in)
 			if cand != nil {
 				candIn.tick()
 			}
@@ -1195,12 +1218,22 @@ func (c *Channel) session(ctx context.Context) result {
 			case sw.since.IsZero():
 				sw.since, sw.off = now, 0
 			case cand == nil && now.Sub(sw.since) >= c.t.PoorFor && !now.Before(sw.next):
+				if why == whyInput {
+					if !c.guard().open() {
+						continue // enough channels of this server read a second source now: later
+					}
+					held = true
+				}
 				if idx := c.besidePoor(&sw); idx >= 0 {
 					sw.leaves, sw.why = true, why
 					c.log.Info("the playing source is poor: another one is opened beside it", "why", why, "source", idx)
 					openCand(idx)
 				} else {
 					sw.off, sw.next = 0, now.Add(c.t.PoorAgain)
+					if held {
+						held = false
+						c.guard().done()
+					}
 				}
 			}
 		case <-retry.C:

@@ -40,7 +40,7 @@ func (c *Channel) poor(now time.Time) string {
 	if why := poorOf(q, c.heard); why != "" {
 		return why
 	}
-	if c.in.sum.Seconds >= InputPoor {
+	if c.in.poor() && !c.guard().server() {
 		return whyInput
 	}
 	return ""

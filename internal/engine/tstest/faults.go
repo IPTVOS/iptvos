@@ -114,6 +114,9 @@ func Damage(mode string, frame []byte) []byte {
 		out := append([]byte(nil), frame...)
 		out[mid] = 0
 		return out
+	case "lose": // a packet is missing, whole (what a lost datagram does)
+		out := append([]byte(nil), frame[:mid]...)
+		return append(out, frame[mid+ts.PacketSize:]...)
 	}
 	return frame
 }
