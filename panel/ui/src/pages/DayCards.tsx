@@ -32,7 +32,7 @@ export function DayCards() {
         <Card className="h-full">
           <CardHeader icon={<ChartLine />} title={t('admin.day_title')} description={t(prev ? 'admin.day_sub' : 'admin.day_sub_first')}
             actions={<Link to="/statistics" className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">{t('admin.nav_statistics')}<ArrowRight className="size-3.5" /></Link>} />
-          <CardBody className="grid gap-4 sm:grid-cols-2">
+          <CardBody className={cn('grid gap-4', waiting.length === 0 && 'sm:grid-cols-2')}>
             <Figure label={t('admin.stats_peak_viewers')} value={tot.peak_viewers.toLocaleString(formatLocale())} change={changePct(tot.peak_viewers, prev?.peak_viewers)}
               sub={t('admin.day_avg', { n: Math.round(tot.avg_viewers).toLocaleString(formatLocale()) })}
               chart={<Sparkline values={series.viewers} width={120} height={40} minutesAgo={ago} summary={`${t('admin.stats_viewers')}, ${t('admin.day_title')}`} />} />
@@ -70,7 +70,7 @@ function Figure({ label, value, change, sub, chart }: { label: string; value: st
       <div className="min-w-0 space-y-1">
         <p className="text-[13px] text-text-2">{label}</p>
         <p className="tabular flex flex-wrap items-baseline gap-x-2 text-xl font-semibold text-text">{value}
-          {change !== null && <span className="text-xs font-medium text-text-2" title={t('admin.day_change_hint')}>{change > 0 ? '+' : change < 0 ? '−' : '±'}{Math.abs(change).toLocaleString(formatLocale())} %</span>}
+          {change !== null && <span className="text-xs font-medium whitespace-nowrap text-text-2" title={t('admin.day_change_hint')}>{change > 0 ? '+' : change < 0 ? '−' : '±'}{Math.abs(change).toLocaleString(formatLocale())} %</span>}
         </p>
         <p className="tabular text-xs text-muted">{sub}</p>
       </div>

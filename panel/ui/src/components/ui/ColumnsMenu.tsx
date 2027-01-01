@@ -21,7 +21,10 @@ export function useHiddenColumns(key: string, defaults: readonly string[] = []) 
   };
 }
 
-/** "Columns" of a list's Toolbar: a checkbox per column. The title column and the actions always show. */
+const BREAKPOINT = { sm: 640, md: 768, lg: 1024, xl: 1280, '2xl': 1536 };
+
+/** "Columns" of a list's Toolbar: a checkbox per column. The title column and the actions always
+ *  show; a column this window is too narrow for is not offered. */
 export function ColumnsMenu<T>({ columns, state }: { columns: Column<T>[]; state: ReturnType<typeof useHiddenColumns> }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -34,7 +37,7 @@ export function ColumnsMenu<T>({ columns, state }: { columns: Column<T>[]; state
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
   }, [open]);
-  const choices = columns.filter((c) => c.key !== 'actions' && c.mobile !== 'title');
+  const choices = columns.filter((c) => c.key !== 'actions' && c.mobile !== 'title' && (!c.hideBelow || window.innerWidth >= BREAKPOINT[c.hideBelow]));
   const n = choices.filter((c) => state.hidden.has(c.key)).length;
   return (
     <div ref={box} className="relative">

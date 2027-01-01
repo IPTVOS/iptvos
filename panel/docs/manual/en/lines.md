@@ -46,8 +46,8 @@ and deletes. Each account has its own views, up to 12 per list, in the browser
 where they were saved.
 
 **Columns** shows and hides columns; your browser remembers the choice, and
-**Default columns** brings back the start. On a phone every line is a card with
-the same columns.
+**Default columns** brings back the start. A narrow window shows fewer
+columns; on a phone every line is a card.
 
 The **Status** of a line is one of:
 

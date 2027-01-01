@@ -47,8 +47,8 @@ verwalten** benennst du sie um oder löschst sie. Jedes Konto hat seine eigenen
 Ansichten, bis zu 12 je Liste, in dem Browser, in dem sie gespeichert wurden.
 
 **Spalten** blendet Spalten ein und aus; dein Browser merkt sich die Auswahl, und
-**Standardspalten** stellt den Anfang wieder her. Auf dem Handy ist jede Line eine
-Karte mit denselben Spalten.
+**Standardspalten** stellt den Anfang wieder her. Ein schmales Fenster zeigt weniger
+Spalten; auf dem Handy ist jede Line eine Karte.
 
 Der **Status** einer Line ist einer von:
 
