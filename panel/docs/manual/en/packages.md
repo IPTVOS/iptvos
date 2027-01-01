@@ -114,7 +114,22 @@ Tick the bouquets that lines from this package get, e.g. `Germany`. Without a
 bouquet: "No bouquet selected: lines get every channel." More in the chapter
 [Bouquets & Categories](./bouquets-and-categories.md).
 
-### Step 6 – Create
+### Step 6 – Line defaults
+
+The card **Line defaults** holds what a line made with this package starts
+with. All of it is optional.
+
+| Field | Effect |
+|---|---|
+| **Line types** | **All**, **Lines** or **MAG lines**: which kind of line the package is for. With **Lines** no MAG line can be made with it, with **MAG lines** no line with a user name and password. |
+| **Allowed countries** | The countries a new line may be used from. Empty = **Any country**. A line's own countries win over the panel's country rule (**Settings › Countries**). |
+| **Allowed apps (user agent)** | One per line, part of the user agent. |
+| **ISP lock** | A line only works from the internet provider it is first used from. |
+| **Allow VPN** | Exempt from the VPN / proxy block in the settings. |
+
+What the fields do on a line: chapter [Lines](./lines.md), section 7.
+
+### Step 7 – Create
 
 At the bottom the panel shows a summary (duration · connections · credits ·
 price · bouquets). Click **Create**.
@@ -158,6 +173,11 @@ set its own limits (**Test lines per day**, **Running test lines at most**).
 | **Extending with the package** | The duration is added; the package's connections and bouquets are applied again (bouquets only if the package has any). A bigger package also costs the difference for the time left. |
 | **Changing the package of a line** | Connections and bouquets of the new package, the expiry stays (chapter [Lines](./lines.md), section 6). |
 
+Every new line also starts with the package's **Line defaults**, however it is
+made: by the team, by a reseller, in the shop, as a test line, as an activation
+code or over the API. Lines brought in by an import keep the values they come
+with.
+
 ### Changing a package
 
 Changes apply to **future** lines and extensions. Existing lines keep their
@@ -170,6 +190,25 @@ left without any takes what the package has. The form says so above the list.
 A bouquet for every package at once: **Streams › Bouquets › New bouquet** with
 **Add to all packages** (see the chapter
 [Bouquets & Categories](./bouquets-and-categories.md), section 4).
+
+### Line defaults and existing lines
+
+The panel remembers for each line which of the four values (**Allowed
+countries**, **Allowed apps (user agent)**, **ISP lock**, **Allow VPN**) it still
+has from its package and which were set on the line itself.
+
+- **Extending with the same package** changes none of them.
+- **Another package** (by extending or by **Change package…**) gives the line
+  the new package's defaults, but only for the values it still had from the old
+  package. A value set on the line itself stays.
+- **Changing the defaults of a package** leaves the lines it already has as they
+  are. To bring them along, click **Apply to its lines…** in the card **Line
+  defaults** (save the package first). The window says how many lines change and
+  how many keep a value set on the line itself; then **Apply to {n}**.
+
+Lines from before this feature: a value that was set (countries, apps, ISP lock
+on, VPN allowed) counts as set on the line itself; an empty or switched-off one
+follows the package.
 
 ### Deleting a package
 

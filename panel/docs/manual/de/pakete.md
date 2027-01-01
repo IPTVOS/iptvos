@@ -118,7 +118,22 @@ Hake die Bouquets an, die Lines aus diesem Paket bekommen, z. B. `Deutschland`.
 Ohne Bouquet gilt: „Kein Bouquet ausgewählt: Lines erhalten alle Kanäle.“
 Mehr dazu im Kapitel [Bouquets & Kategorien](./bouquets-und-kategorien.md).
 
-### Schritt 6 – Erstellen
+### Schritt 6 – Vorgaben für Lines
+
+Die Karte **Vorgaben für Lines** enthält, womit eine Line dieses Pakets beginnt.
+Alles darin ist optional.
+
+| Feld | Wirkung |
+|---|---|
+| **Line-Arten** | **Alle**, **Lines** oder **MAG-Lines**: für welche Art von Line das Paket gedacht ist. Mit **Lines** lässt sich damit keine MAG-Line anlegen, mit **MAG-Lines** keine Line mit Benutzername und Passwort. |
+| **Erlaubte Länder** | Die Länder, aus denen eine neue Line genutzt werden darf. Leer = **Alle Länder**. Die eigenen Länder einer Line gehen der Länderregel des Panels (**Einstellungen › Länder**) vor. |
+| **Erlaubte Apps (User-Agent)** | Einer pro Zeile, ein Teil des User-Agents. |
+| **ISP-Sperre** | Eine Line funktioniert nur über den Internetanbieter, über den sie zuerst genutzt wird. |
+| **VPN erlauben** | Von der VPN-/Proxy-Sperre in den Einstellungen ausgenommen. |
+
+Was die Felder an einer Line bewirken: Kapitel [Lines](./lines.md), Abschnitt 7.
+
+### Schritt 7 – Erstellen
 
 Unten zeigt das Panel eine Zusammenfassung (Laufzeit · Verbindungen · Credits ·
 Preis · Bouquets). Klicke **Erstellen**.
@@ -164,6 +179,11 @@ Konto auf seiner Seite **Berechtigungen & Preise** kann eigene Grenzen setzen
 | **Verlängern mit dem Paket** | Laufzeit kommt dazu; Verbindungen und Bouquets des Pakets werden erneut übernommen (Bouquets nur, wenn das Paket welche hat). Ein größeres Paket kostet zusätzlich die Differenz für die Restzeit. |
 | **Paket einer Line wechseln** | Verbindungen und Bouquets des neuen Pakets, der Ablauf bleibt (Kapitel [Lines](./lines.md), Abschnitt 6). |
 
+Jede neue Line beginnt außerdem mit den **Vorgaben für Lines** des Pakets, egal
+wie sie entsteht: durch das Team, durch einen Reseller, im Shop, als Testline,
+als Aktivierungscode oder über die API. Lines aus einem Import behalten die
+Werte, die sie mitbringen.
+
 ### Ein Paket ändern
 
 Änderungen gelten für **künftige** Lines und Verlängerungen. Bestehende Lines
@@ -177,6 +197,26 @@ des Pakets. Das Formular sagt es über der Liste.
 Ein Bouquet für alle Pakete auf einmal: **Streams › Bouquets › Neues Bouquet**
 mit **Zu allen Paketen hinzufügen** (siehe Kapitel
 [Bouquets & Kategorien](./bouquets-und-kategorien.md), Abschnitt 4).
+
+### Vorgaben und bestehende Lines
+
+Das Panel merkt sich für jede Line, welche der vier Werte (**Erlaubte Länder**,
+**Erlaubte Apps (User-Agent)**, **ISP-Sperre**, **VPN erlauben**) sie noch aus
+ihrem Paket hat und welche an der Line selbst gesetzt wurden.
+
+- **Verlängern mit demselben Paket** ändert keinen davon.
+- **Ein anderes Paket** (beim Verlängern oder über **Paket wechseln…**) gibt der
+  Line die Vorgaben des neuen Pakets, aber nur für die Werte, die sie noch aus
+  dem alten Paket hatte. Ein an der Line selbst gesetzter Wert bleibt.
+- **Die Vorgaben eines Pakets ändern** lässt die Lines, die es schon hat, wie
+  sie sind. Um sie mitzunehmen, klicke in der Karte **Vorgaben für Lines** auf
+  **Auf seine Lines anwenden…** (speichere das Paket vorher). Das Fenster sagt,
+  wie viele Lines sich ändern und wie viele einen an der Line selbst gesetzten
+  Wert behalten; danach **Auf {n} anwenden**.
+
+Lines aus der Zeit vor dieser Funktion: Ein gesetzter Wert (Länder, Apps,
+ISP-Sperre an, VPN erlaubt) gilt als an der Line selbst gesetzt; ein leerer oder
+ausgeschalteter folgt dem Paket.
 
 ### Ein Paket löschen
 

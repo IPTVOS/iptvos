@@ -311,6 +311,9 @@ das Laden der Kanalliste und des TV-Programms nicht.
    fest 1: Eine MAG-Line ist eine Box.
 4. **Erstellen**.
 
+Pakete, deren **Line-Arten** auf **Lines** steht, werden für eine MAG-Line nicht
+angeboten, die für **MAG-Lines** nicht für eine normale Line.
+
 Benutzername und Passwort erzeugt das Panel selbst. Der Dialog **Zugriff** zeigt
 statt Playlist-Links die **Portal-URL dieser Line**. Diese Adresse trägt der Kunde
 als „Portal 1“ auf der Box ein (Einstellungen › Server › Portale) oder in Smart
@@ -331,6 +334,32 @@ Emulatoren (Stb Emulator for Windows, StbEmu) und Apps mit Stalker-Portal
 (TiviMate, Formuler / MYTVOnline und andere) nutzen dieselbe Portal-URL und MAC.
 Einrichtung und Fehlersuche: Abschnitt „Emulatoren und ältere Boxen“ im Kapitel
 [Einstellungen](./einstellungen.md) (10.1).
+
+### Eine Line in eine MAG-Line umwandeln und zurück
+
+**Aktionen › In MAG-Line umwandeln…** in der Liste oder der gleichnamige Knopf
+oben im Formular. Die Line bleibt dieselbe Line: Paket, Ablauf, Bouquets,
+Besitzer, Kunde und Verlauf bleiben erhalten. Das Fenster nennt zuerst, **Was
+danach nicht mehr funktioniert**, und wie viele offene Sitzungen enden:
+
+- **In MAG-Line umwandeln…** fragt nach der **MAC-Adresse** der Box; eine MAC,
+  die eine andere Line hat, wird abgelehnt. Benutzername und Passwort
+  funktionieren nicht mehr und damit jede Playlist und jede App, die sie nutzt.
+  **Max. Verbindungen** wird 1: Eine MAG-Line ist eine Box.
+- **In Line umwandeln…** entfernt die Box, ihre Portal-URL und ihre
+  Jugendschutz-PIN. Die Line bekommt einen neuen Benutzernamen und ein neues
+  Passwort, die der Dialog **Zugriff** gleich danach zeigt. Ihre Verbindungen
+  sind wieder die ihres Pakets.
+
+Es wird nichts berechnet und nichts erstattet. Wo Geld verloren ginge, lehnt
+das Panel ab: Eine Line mit Zusatzverbindungen kann keine MAG-Line werden, weil
+eine MAG-Line eine Verbindung hat, und eine Restream-Line lässt sich gar nicht
+umwandeln.
+
+Ist das Paket der Line nur für die andere Art gedacht (**Line-Arten** des
+Pakets), muss das Team **Line trotzdem umwandeln** anhaken. Reseller können
+eigene Lines nur umwandeln, wenn das Paket für **Alle** Line-Arten ist. Die
+Umwandlung steht im **Audit-Log**.
 
 ---
 
@@ -381,7 +410,9 @@ nutzen.
 
 **Aktionen › Paket wechseln…** in der Liste oder **Paket wechseln…** in der Karte
 **Paket** des Formulars. Die Line bekommt sofort die Verbindungen und Bouquets des
-neuen Pakets, ihr Ablauf bleibt. Das Fenster zeigt den Preis, bevor du
+neuen Pakets, ihr Ablauf bleibt. Von den Vorgaben des Pakets übernimmt sie die,
+für die sie keinen eigenen Wert hat (Kapitel [Pakete](./pakete.md),
+Abschnitt 5). Das Fenster zeigt den Preis, bevor du
 bestätigst: Ein größeres Paket kostet Reseller die Differenz für die Restzeit, ein
 kleineres kostet nichts, und es wird nichts erstattet. Änderungen durch das Team
 sind kostenlos. Testlines haben diese Aktion nicht: Sie wechseln das Paket beim
@@ -406,7 +437,16 @@ Unter **IP-, Länder- und App-Grenzen**:
 | **Erlaubte Länder** | Länder anhand der IP-Adresse. Leer = **Alle Länder**. |
 | **Erlaubte Apps (User-Agent)** | Einer pro Zeile, ein Teil des User-Agents, Groß-/Kleinschreibung egal (z. B. `TiviMate`). Nicht bei MAG-Lines. |
 
-Pro Liste sind höchstens 50 Einträge erlaubt.
+Pro Liste sind höchstens 50 Einträge erlaubt. Die eigenen Länder einer Line
+gehen der Länderregel des Panels (**Einstellungen › Länder**) vor.
+
+Eine neue Line beginnt mit den **Vorgaben für Lines** ihres Pakets: **Erlaubte
+Länder**, **Erlaubte Apps (User-Agent)**, **ISP-Sperre** und **VPN erlauben**.
+Das Formular trägt sie ein, sobald du das Paket wählst, und du änderst, was
+diese Line anders haben soll. Bei einer bestehenden Line nennt die Karte, was
+noch „Aus dem Paket, nicht an dieser Line selbst gesetzt“ ist. Sobald du der
+Line einen anderen Wert gibst, ist er ihr eigener, und ein späterer Paketwechsel
+lässt ihn unberührt (Kapitel [Pakete](./pakete.md), Abschnitt 5).
 
 Außerdem:
 
@@ -481,7 +521,7 @@ verschwinden die Einträge.
 ### Viele Lines auf einmal
 
 Markiere Lines in der Liste. In der Leiste erscheinen **Aktivieren**,
-**Deaktivieren**, **Verlängern**, **18+**, **Nachricht senden** und **Löschen**, für das Team außerdem
+**Deaktivieren**, **Verlängern**, **Zugriff einschränken**, **18+**, **Nachricht senden** und **Löschen**, für das Team außerdem
 **Verbindungen**, **Ablaufdatum**, **Bouquets** und **Besitzer** (Lines zu einem
 Reseller verschieben). Jede Aktion fragt nach und endet mit **Auf {n} anwenden**.
 Beim **Löschen** gehen Credits wie beim einzelnen Löschen innerhalb der
@@ -496,6 +536,14 @@ doppelt geändert.
 
 **Nachricht senden** erreicht nur Lines mit Set-Top-Box. Die anderen werden
 übersprungen, das Ergebnis zählt sie.
+
+**Zugriff einschränken** setzt **Erlaubte Länder**, **Erlaubte IPs / Netze**,
+**Erlaubte Apps (User-Agent)**, **ISP-Sperre** und, für das Team, **VPN
+erlauben** für alle ausgewählten Lines. Jedes Feld steht auf **Unverändert
+lassen**, bis du es änderst. Das Fenster zählt, wie viele Lines sich ändern,
+bevor du anwendest (Kapitel
+[Massenbearbeitung und Werkzeuge](./massenbearbeitung-und-werkzeuge.md),
+Abschnitt 4).
 
 Für noch größere Änderungen gibt es **Kunden & Verkauf › Massenbearbeitung**.
 
