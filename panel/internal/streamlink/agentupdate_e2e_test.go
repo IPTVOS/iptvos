@@ -3,6 +3,7 @@ package streamlink
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -226,4 +227,124 @@ func TestRolloutRetriesWhenMainLacksTheRelease(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// A release that fails on the first server does not reach the next one; once
+// a server runs it (updated by hand), the rollout goes on.
+func TestRolloutStopsAtAFailure(t *testing.T) {
+	r := newRig(t, func(o *Options) {
+		o.Version = "2.1.0"
+		o.UpdateDelay, o.UpdateEvery, o.UpdateTimeout = 2*time.Second, 200*time.Millisecond, 20*time.Second
+	})
+	r.lbVersion, r.lbUpdater = "2.0.0", true
+	lbs := map[string]*testLB{}
+	var fails, asked atomic.Int32
+	var broken atomic.Value
+	for _, name := range []string{"lb-1", "lb-2", "lb-3"} {
+		lb := r.addServer(name)
+		lbs[name] = lb
+		fakeUpdater(t, lb, func(v string) {
+			asked.Add(1)
+			if fails.Add(1) == 1 {
+				broken.Store(name)
+				time.Sleep(updateQuiet + 200*time.Millisecond)
+				writeResult(t, lb, "failed "+v+" 1 the new agent did not start")
+				return
+			}
+			lb.kill()
+			lb.version = v
+			lb.restart()
+			writeResult(t, lb, "done "+v+" updated")
+		})
+	}
+	states := func() map[string]string {
+		ro, err := r.e.AgentRollout(r.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]string{}
+		for _, u := range ro.Updates {
+			m[u.Name] = u.State + "/" + u.Reason
+		}
+		return m
+	}
+	count := func(state string) (n int) {
+		for _, s := range states() {
+			if s == state {
+				n++
+			}
+		}
+		return n
+	}
+	waitUntil(t, "one failed, two held", 30*time.Second, func() bool {
+		return count(UpdFailed+"/"+ReasonUpdateFailed) == 1 && count(UpdSkipped+"/"+ReasonHeld) == 2
+	})
+	time.Sleep(time.Second)
+	if n := asked.Load(); n != 1 {
+		t.Fatalf("%d servers were asked", n)
+	}
+	held := ""
+	for name, s := range states() {
+		if s == UpdSkipped+"/"+ReasonHeld {
+			held = name
+		}
+	}
+	var is *ServerIssue
+	for _, x := range r.servers()[lbs[held].id].Issues {
+		if x.Kind == IssueUpdateNeeded {
+			is = &x
+		}
+	}
+	if is == nil || is.Reason != ReasonHeld {
+		t.Fatalf("a held server says %+v", is)
+	}
+	// the failed one is updated by hand
+	lb := lbs[broken.Load().(string)]
+	lb.kill()
+	lb.version = "2.1.0"
+	lb.restart()
+	waitUntil(t, "the rest follows", 40*time.Second, func() bool { return count(UpdUpdated+"/") == 3 })
+}
+
+// An agent that comes up on the new version, reports and dies is a failure,
+// and stays one: the next server is not asked.
+func TestRolloutStopsWhenTheNewAgentDies(t *testing.T) {
+	r := newRig(t, func(o *Options) {
+		o.Version = "2.1.0"
+		o.UpdateDelay, o.UpdateEvery, o.UpdateTimeout = 2*time.Second, 200*time.Millisecond, 20*time.Second
+	})
+	r.lbVersion, r.lbUpdater = "2.0.0", true
+	var asked atomic.Int32
+	for _, name := range []string{"lb-1", "lb-2"} {
+		lb := r.addServer(name)
+		fakeUpdater(t, lb, func(v string) {
+			asked.Add(1)
+			lb.kill()
+			lb.version = v
+			lb.restart()
+			waitUntil(t, "its first report", 10*time.Second, func() bool {
+				n, _ := r.e.lbOne(lb.id)
+				return n.rep.AgentVersion == v
+			})
+			lb.kill()
+		})
+	}
+	states := func() string {
+		ro, err := r.e.AgentRollout(r.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var l []string
+		for _, u := range ro.Updates {
+			l = append(l, u.State+"/"+u.Reason)
+		}
+		sort.Strings(l)
+		return strings.Join(l, " ")
+	}
+	want := UpdFailed + "/" + ReasonTimeout + " " + UpdSkipped + "/" + ReasonHeld
+	waitUntil(t, "one failed, one held", 40*time.Second, func() bool { return states() == want })
+	time.Sleep(2 * time.Second)
+	if s := states(); s != want || asked.Load() != 1 {
+		t.Fatalf("%d asked, %s", asked.Load(), s)
+	}
 }

@@ -200,7 +200,9 @@ So verhält es sich:
 > (**Bouquets › Hinzufügen**, siehe Abschnitt 4).
 
 **Reseller** wählen beim Anlegen einer Line nur das Paket. Die Bouquets kommen
-aus dem Paket, Reseller können sie nicht einzeln ändern.
+aus dem Paket. Einzelne davon können sie für eine Line abwählen und wieder
+anwählen, aber nie eines hinzufügen, das das Paket nicht hat (Kapitel
+[Lines](./lines.md), Abschnitt 9).
 
 ---
 

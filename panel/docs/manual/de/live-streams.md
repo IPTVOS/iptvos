@@ -92,6 +92,29 @@ der Mauszeiger darüber fährt:
 **Quellserver** zeigt, welcher Server die Quelle des Kanals gerade holt. Sie
 erscheint auf breiten Bildschirmen (ab 1536 Pixel).
 
+### Live-Bilder
+
+Die Spalte **Bild** zeigt ein kleines Standbild jedes laufenden Kanals und sein
+Alter; so siehst du auf einen Blick, was läuft. Hat die Liste keinen Platz für die
+Spalte, steht das Bild neben dem Kanalnamen anstelle des Logos; zeig darauf, um
+sein Alter zu sehen. Unter **Spalten › Bild** blendest du die Bilder aus. Der Kanal-Editor zeigt dasselbe Bild größer
+unter **Status**.
+
+Einer der Server, auf denen der Kanal läuft, macht das Bild aus dem, was er
+ohnehin gerade abspielt, etwa alle 45 Sekunden. Dafür wird keine
+Provider-Verbindung geöffnet und kein Kanal gestartet. Bilder bekommen nur wenig
+Rechenzeit: Mit vielen Kanälen auf einem Server, oder wenn er stark ausgelastet
+ist, werden sie seltener erneuert (bei 500 Kanälen auf zwei Kernen etwa alle acht
+Minuten). Das Panel behält von jedem
+Kanal nur das neueste Bild und verwirft es etwa fünf Minuten, nachdem der Kanal
+zuletzt lief.
+
+Kein Bild („Kein Live-Bild“) gibt es, solange ein Kanal nicht läuft, bei
+Erwachsenenkanälen, bei Kanälen mit der Auslieferung **Direkter Stream** (die
+Server reichen nur die Daten weiter), bei verschlüsseltem Video und wenn auf dem
+Server FFmpeg fehlt. Alle Bilder schaltest du unter **Einstellungen › Streaming ›
+Live-Bilder** ab.
+
 ### Qualitätsprobleme
 
 Die Spalte **Qualität** zeigt Symbole, sobald ein laufender Kanal auffällt:
@@ -557,13 +580,13 @@ offen, wenn hier etwas nicht auf der Vorgabe steht:
 |---|---|
 | **Zuschauerverteilung** | **Wie unter Einstellungen › Streaming**, **Nach freier Kapazität** oder **Der Reihe nach** (Kapitel [Server](./server.md), Abschnitt 7). |
 | **Timeshift-Server** | Wo Catch-up aufgenommen wird (Abschnitt 5.6): **Automatisch** oder ein angehakter Server. |
-| **Vorschaubild-Server** | **Automatisch** oder ein angehakter Server. |
+| **Vorschaubild-Server** | Welcher Server das Live-Bild des Kanals macht (Abschnitt 3), solange der Kanal auf ihm läuft: **Automatisch** oder ein angehakter Server. Läuft der Kanal nur auf anderen Servern, macht es einer von ihnen. Für das Bild wird der Kanal nie gestartet. |
 
 ### 5.8 Status und Info
 
 Bei einem vorhandenen Kanal zeigt die rechte Spalte:
 
-- **Status**: Zuschauer, Laufzeit, Video- und Tonwerte, Traffic, Qualität,
+- **Status**: das Live-Bild (Abschnitt 3), Zuschauer, Laufzeit, Video- und Tonwerte, Traffic, Qualität,
   **Ausfälle**, warum der letzte Start auf welchem Server fehlschlug, und
   **Vorschau ansehen**.
 - **Info**: ID (`stream_id`), Erstellt, Provider und die **Wiedergabe-URLs

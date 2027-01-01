@@ -197,7 +197,8 @@ This is how it behaves:
 > (**Bouquets › Add**, see section 4).
 
 **Resellers** only choose the package when they create a line. The bouquets come
-from the package; resellers cannot change them one by one.
+from the package. They can untick some of them for a line and tick them again, but
+never add one the package does not have (chapter [Lines](./lines.md), section 9).
 
 ---
 

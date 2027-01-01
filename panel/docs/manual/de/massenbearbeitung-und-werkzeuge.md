@@ -160,6 +160,7 @@ es bliebe kein Server.“ dazu.
 | **Ablaufdatum** | „Jede ausgewählte Line läuft am Ende dieses Tages ab.“ |
 | **Bouquets** | **Hinzufügen**, **Entfernen** oder **Ersetzen**. |
 | **18+** | **Anzeigen**, **Mit PIN sperren** oder **Komplett ausblenden**. |
+| **Nachricht senden** | Eine Nachricht auf den Bildschirm der Set-Top-Boxen. Lines ohne Box werden übersprungen und gezählt. |
 | **Besitzer** | Verschiebt die Lines zu einem Reseller. |
 | **Löschen** | Entfernt Lines und Verbindungen endgültig. Credits, die innerhalb der Erstattungsfrist berechnet wurden, gehen zurück auf das Konto. |
 

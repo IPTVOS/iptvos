@@ -110,6 +110,10 @@ body.playing .preview { background: transparent; }
 .dialog .mac { margin-top: 14px; font-size: 28px; font-weight: 700; color: var(--text); letter-spacing: 2px; }
 .dialog .pin { margin-top: 16px; font-size: 40px; letter-spacing: 16px; color: var(--accent); }
 .dialog .err { margin-top: 12px; color: #f87171; }
+#message .dialog { top: 180px; background: #202838; border: 3px solid var(--accent); }
+#message .dialog p { max-height: 300px; overflow: hidden; color: var(--text); white-space: pre-wrap; word-wrap: break-word; }
+#message .btns { margin-top: 18px; }
+#message .btn { margin-right: 0; }
 #toast { position: absolute; left: 50%; top: 30px; width: 600px; margin-left: -300px; padding: 12px 18px; border-radius: 10px; background: var(--panel-2); text-align: center; font-size: 17px; display: none; }
 .spinner { position: absolute; left: 610px; top: 330px; width: 60px; height: 60px; border-radius: 50%; border: 6px solid var(--panel-2); border-top-color: var(--accent); -webkit-animation: spin 1s linear infinite; animation: spin 1s linear infinite; }
 @-webkit-keyframes spin { to { -webkit-transform: rotate(360deg); } }

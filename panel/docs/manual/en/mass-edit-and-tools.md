@@ -156,6 +156,7 @@ or no server would be left."
 | **Expiry date** | "Every selected line expires at the end of this day." |
 | **Bouquets** | **Add**, **Remove** or **Replace**. |
 | **18+** | **Show**, **Lock with PIN** or **Hide completely**. |
+| **Send message** | A message on the screen of the set-top boxes. Lines without a box are passed over and counted. |
 | **Owner** | Moves the lines to a reseller. |
 | **Delete** | Removes lines and connections for good. Credits charged within the refund window go back to the account. |
 

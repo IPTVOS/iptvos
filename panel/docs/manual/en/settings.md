@@ -305,9 +305,11 @@ The cards **Stream servers** and **Play certificate** only appear while the
 | **Viewers without the panel** | **End at once (0)** or 1 to 10 minutes, default **5 min**. "A load balancer that loses the panel lets nobody new in. Viewers who are watching keep playing this long, so a restart or an update of the panel does not drop them; then they end. 0 ends them at once." |
 | **Open the backup early** | Switch, on. "When a channel starts and its main source sends nothing for 1.2 seconds, the first backup is opened beside it; whichever has a picture first plays. Only when the provider has a free connection for it." |
 | **Change source when the picture freezes** | Switch, on. "When the picture of a running channel stands still or its sound is gone for about half a minute, the next source is opened beside it. It takes over only when its picture moves and it has sound. Only when the provider has a free connection for it." |
+| **Live pictures** | Switch, on. "Shows a small still picture of every running channel in the live streams list and the channel editor, renewed about every 45 seconds, less often on a server with many channels. It is made from what the server is already playing: no provider connection is opened and no channel is started for it. Adult channels and channels delivered as Direct stream have none." More in chapter [Live Streams](./live-streams.md), section 3. |
 
 **Save** asks "Change the viewer distribution?": "New viewers follow the new
-setting at once; viewers already watching are not moved." A new value of
+setting at once; viewers already watching are not moved." There is no
+question when you only changed **Live pictures**. A new value of
 **Viewers without the panel** reaches the load balancers within a second.
 There are no default servers: every live channel names its own (chapter
 [Live Streams](./live-streams.md), section 5.7).
@@ -383,13 +385,19 @@ The standard videos speak English, German and Turkish.
 
 ### 7.1 Messages to customers
 
-"Shown by IPTV apps (account info / message) and as a banner in the web player."
+"Shown by IPTV apps (account info / message), as a banner in the web player and
+once per text on the screen of set-top boxes."
 
 | Field | Default | Meaning |
 |---|---|---|
 | **Message to all lines** | empty | E.g. maintenance or new channels, up to 500 characters. Empty = no message. |
 | **Expiry notice** | 7 days | Lines see a notice this many days before they expire. 0 = off. |
 | **E-mail resellers about expiring lines** | on | "Daily at 09:00, each reseller gets the list of their lines within the notice period (needs SMTP)." If the panel was off then, later that day, until 20:00 |
+
+A set-top box shows the **Message to all lines** and the expiry notice once each,
+the expiry notice in the language of the line. Only a changed text or a new expiry
+date appears again. A message to certain boxes only: chapter
+[Lines](./lines.md), "Message to the box".
 
 **Send reseller reminders now** sends these e-mails at once, even when the switch
 is off.

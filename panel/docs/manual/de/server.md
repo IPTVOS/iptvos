@@ -125,6 +125,7 @@ von selbst, wenn der Fehler vorbei ist. Nichts steht nur in einer Logdatei.
 | **Wiedergabeport {Adresse} vom Panel aus nicht erreichbar** | Das Panel prüft alle zwei Minuten von außen, ob es den Wiedergabeport des Servers erreicht; zweimal hintereinander nicht. | Port in der Firewall des Servers und des Anbieters öffnen; die Wiedergabeadresse prüfen. |
 | **Hohe Netzwerkauslastung: {n} % seiner Netzwerkkarte mit {speed} Mbit/s** | Der Server sendet oder empfängt 95 % seiner **Geschwindigkeit der Netzwerkkarte** oder mehr (Warnung auf seiner Seite und im Dashboard, kein Vorfall). Neue Zuschauer kommen weiter herein. | Die Quelle einiger Kanäle auf einen anderen Server legen, einen Server hinzufügen oder beim Anbieter einen schnelleren Port anfragen. |
 | **Die Verbindung zum Panel ist in der letzten Stunde {n}-mal abgebrochen** | Die Verbindung des Servers zum Panel ist innerhalb einer Stunde dreimal oder öfter abgebrochen (Warnung). | Das Netz zwischen Server und Panel prüfen (Paketverlust, eine Firewall, die ruhende Verbindungen schließt, die Statusseite des Anbieters). Ohne das Panel nimmt der Server keine neuen Zuschauer an. |
+| **Uhr weicht um {n} Sekunden ab** | Die Uhr des Servers unterscheidet sich über seine letzten zehn Meldungen von der des Panels: 1,5 Sekunden nach oder 5 Sekunden vor (kritisch ab 2 Sekunden nach oder 20 vor). Zuschauer werden dann abgewiesen, obwohl der Kanal läuft. | `timedatectl set-ntp true` auf dem Server. Zeigen es mehrere Server, die Uhr des Panel-Servers prüfen. |
 
 Lässt sich das Zertifikat einer Wiedergabe-Domain nicht erneuern, bleibt das ein
 Vorfall für alle Server („Das Wiedergabe-Zertifikat für … konnte nicht erneuert
@@ -640,6 +641,7 @@ auf den Stream-Servern** unten auf der Seite **Bibliotheken**
   | „Die Aktualisierung würde seine Zuschauer neu verbinden lassen“ | Das Update braucht einen Neustart des Agenten (neuer Speicher). Nimm **Agent aktualisieren…** zu einer ruhigen Stunde. |
   | „Er war nicht verbunden“ | Er wird aktualisiert, sobald er zurück ist. |
   | „Die Aktualisierung auf dem Server ist fehlgeschlagen“ / „nicht innerhalb von 15 Minuten geantwortet“ | Lies die Meldung auf seiner Seite, behebe die Ursache, dann **Agent aktualisieren…**. |
+  | „Das Update ist zuerst auf einem anderen Server fehlgeschlagen“ | Nach einem Fehlschlag warten die übrigen, damit eine Version, die auf einem Server nicht läuft, nicht zum nächsten kommt. Es geht von selbst weiter, sobald mindestens so viele Server die neue Version haben, wie fehlgeschlagen sind: Bring den fehlgeschlagenen in Ordnung oder nimm **Agent aktualisieren…** auf einem Server. |
   | „Automatische Agent-Aktualisierungen sind aus“ | Schalte sie unter **Wartung › Updates** ein oder aktualisiere von Hand. |
 
   Ein Load Balancer, der fehlschlägt, berührt nie das Panel oder Main. **Wartung

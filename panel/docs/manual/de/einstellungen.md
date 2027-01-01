@@ -313,12 +313,14 @@ solange die Stream-Engine 2.0 auf deinem Panel läuft (Kapitel
 | **Zuschauer ohne das Panel** | **Sofort beenden (0)** oder 1 bis 10 Minuten, Vorgabe **5 Min.** „Ein Load Balancer, der das Panel verliert, lässt niemanden Neuen herein. Wer gerade schaut, sieht so lange weiter, damit ein Neustart oder Update des Panels niemanden trennt; danach endet die Wiedergabe. 0 beendet sie sofort.“ |
 | **Backup früh öffnen** | Schalter, an. „Startet ein Kanal und seine Hauptquelle sendet 1,2 Sekunden lang nichts, wird das erste Backup daneben geöffnet; wer zuerst ein Bild hat, läuft. Nur wenn beim Anbieter dafür eine Verbindung frei ist.“ |
 | **Quelle wechseln, wenn das Bild steht** | Schalter, an. „Steht bei einem laufenden Kanal etwa eine halbe Minute lang das Bild oder fehlt der Ton, wird die nächste Quelle daneben geöffnet. Sie übernimmt nur, wenn sich ihr Bild bewegt und sie Ton hat. Nur wenn beim Anbieter dafür eine Verbindung frei ist.“ |
+| **Live-Bilder** | Schalter, an. „Zeigt in der Liste der Live-Streams und im Kanal-Editor ein kleines Standbild jedes laufenden Kanals, etwa alle 45 Sekunden neu, auf einem Server mit vielen Kanälen seltener. Es entsteht aus dem, was der Server ohnehin gerade abspielt: Dafür wird keine Provider-Verbindung geöffnet und kein Kanal gestartet. Erwachsenenkanäle und Kanäle mit der Auslieferung ‚Direkter Stream‘ haben keins.“ Mehr dazu in Kapitel [Live-Streams](./live-streams.md), Abschnitt 3. |
 
 **Speichern** fragt „Zuschauerverteilung ändern?“: „Neue Zuschauer
 folgen sofort der neuen Einstellung; laufende Zuschauer werden nicht
-verschoben.“ Ein neuer Wert für **Zuschauer ohne das Panel** erreicht die Load
-Balancer innerhalb einer Sekunde. Standardserver gibt es nicht: Jeder Live-Kanal
-nennt seine eigenen (Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.7).
+verschoben.“ Hast du nur **Live-Bilder** geändert, kommt keine Frage. Ein neuer
+Wert für **Zuschauer ohne das Panel** erreicht die Load Balancer innerhalb einer
+Sekunde. Standardserver gibt es nicht: Jeder Live-Kanal nennt seine eigenen
+(Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.7).
 
 ### 6.2 Ausgabeformate
 
@@ -393,14 +395,19 @@ MB. Die Standard-Videos sprechen Englisch, Deutsch und Türkisch.
 
 ### 7.1 Nachrichten an Kunden
 
-„Wird von IPTV-Apps angezeigt (Kontoinfo / Nachricht) und als Banner im
-Web-Player.“
+„Wird von IPTV-Apps angezeigt (Kontoinfo / Nachricht), als Banner im Web-Player
+und je Text einmal auf dem Bildschirm von Set-Top-Boxen.“
 
 | Feld | Vorgabe | Bedeutung |
 |---|---|---|
 | **Nachricht an alle Lines** | leer | Z. B. Wartung oder neue Kanäle, bis zu 500 Zeichen. Leer = keine Nachricht. |
 | **Ablaufhinweis** | 7 Tage | So viele Tage vor dem Ablauf sehen Lines einen Hinweis. 0 = aus. |
 | **Reseller per E-Mail über ablaufende Lines informieren** | an | „Täglich um 09:00 bekommt jeder Reseller die Liste seiner Lines im Hinweiszeitraum (benötigt SMTP).“ War das Panel da aus, später am selben Tag, bis 20:00 |
+
+Eine Set-Top-Box zeigt die **Nachricht an alle Lines** und den Ablaufhinweis je
+einmal, den Ablaufhinweis in der Sprache der Line. Erst ein geänderter Text oder
+ein neues Ablaufdatum erscheint wieder. Eine Nachricht nur an bestimmte Boxen:
+Kapitel [Lines](./lines.md), „Nachricht an die Box“.
 
 **Reseller-Erinnerungen jetzt senden** schickt diese E-Mails sofort, auch wenn der
 Schalter aus ist.

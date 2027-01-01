@@ -716,22 +716,25 @@ func (s *Store) SearchEPGChannels(ctx context.Context, q string, limit int) ([]E
 }
 
 // Programmes returns the listings of the given channel ids between from and
-// to, each channel taken from its best (lowest priority) enabled source.
+// to, each channel taken from its best (lowest priority) enabled source and,
+// after that one's last programme, from the next.
 func (s *Store) Programmes(ctx context.Context, channelIDs []string, from, to time.Time, perChannel int) ([]EPGProgramme, error) {
 	if len(channelIDs) == 0 {
 		return nil, nil
 	}
 	rows, err := s.pool.Query(ctx, `
 		WITH best AS (
-			SELECT DISTINCT ON (c.channel_id) c.channel_id, c.source_id, make_interval(mins => s.time_offset) AS shift
-			FROM epg_channels c JOIN epg_sources s ON s.id = c.source_id AND s.enabled
-			WHERE c.channel_id = ANY($1)
-			ORDER BY c.channel_id, s.priority, s.id
+			SELECT n AS channel_id, source_id, shift, `+guideFrom+`
+			FROM (SELECT c.channel_id AS n, c.source_id, s.priority, make_interval(mins => s.time_offset) AS shift,
+					(SELECT max(stop) FROM (SELECT p.stop FROM epg_programmes p WHERE p.source_id = c.source_id AND p.channel_id = c.channel_id ORDER BY p.start DESC LIMIT 10) l)
+						+ make_interval(mins => s.time_offset) AS until
+				FROM epg_channels c JOIN epg_sources s ON s.id = c.source_id AND s.enabled
+				WHERE c.channel_id = ANY($1)) x
 		), ranked AS (
-			SELECT p.channel_id, p.start + b.shift AS start, p.stop + b.shift AS stop, p.title, p.sub_title, p.description, p.category,
-			       row_number() OVER (PARTITION BY p.channel_id ORDER BY p.start) AS n
+			SELECT p.channel_id, greatest(p.start + b.shift, b.from_) AS start, p.stop + b.shift AS stop, p.title, p.sub_title, p.description, p.category,
+			       row_number() OVER (PARTITION BY p.channel_id ORDER BY greatest(p.start + b.shift, b.from_)) AS n
 			FROM epg_programmes p JOIN best b ON b.source_id = p.source_id AND b.channel_id = p.channel_id
-			WHERE p.stop + b.shift > $2 AND p.start + b.shift < $3
+			WHERE p.stop + b.shift > greatest($2, b.from_) AND p.start + b.shift < $3
 		)
 		SELECT channel_id, start, stop, title, sub_title, description, category FROM ranked
 		WHERE $4 = 0 OR n <= $4 ORDER BY channel_id, start`, channelIDs, from, to, perChannel)

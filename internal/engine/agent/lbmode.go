@@ -153,7 +153,10 @@ func (a *Agent) EnableLB(o LBOptions) (*LB, error) {
 	// have started over too: a Redis without its data), so the fencing
 	// tokens seen on the earlier stream do not hold its new routes back
 	l.client = &uplink.Client{ID: id, OnMessage: l.onMessage, Report: l.report, ReportEvery: o.ReportEvery, Silence: o.Silence, Log: l.log,
-		OnStream: a.resetRouteTokens}
+		OnStream: func() {
+			a.resetRouteTokens()
+			a.pics.ask(nil) // this Main says which pictures it wants
+		}}
 	a.lb = l
 	return l, nil
 }
@@ -161,6 +164,7 @@ func (a *Agent) EnableLB(o LBOptions) (*LB, error) {
 // Run keeps the link to Main and applies the policy until ctx ends.
 func (l *LB) Run(ctx context.Context) {
 	go l.client.Run(ctx)
+	go l.a.pics.run(ctx)
 	t := time.NewTicker(l.tick)
 	defer t.Stop()
 	for {
@@ -367,6 +371,8 @@ func (l *LB) onMessage(m uplink.Message) {
 		l.a.ApplyProviders(m.Providers)
 	case uplink.MsgFingerprint:
 		l.applyFingerprint(m.Fingerprint)
+	case uplink.MsgPictures:
+		l.a.pics.ask(m.Pictures)
 	case uplink.MsgAgentRestart:
 		l.restart()
 	case uplink.MsgAgentUpdate:
@@ -639,6 +645,10 @@ func (l *LB) report() uplink.Report {
 	rep.Slots = l.a.slotReport()
 	rep.Overlays = l.a.ov.states()
 	rep.Host = l.load.sample(time.Now())
+	if rep.Host != nil {
+		l.a.pics.cpu.Store(int64(rep.Host.CPUPct))
+	}
+	rep.Pictures = l.a.pics.available(l.a.ff.FFmpeg)
 	l.updateReport(&rep)
 	for _, leaf := range l.certs.Named() {
 		if ci := certInfo(leaf); ci != nil {

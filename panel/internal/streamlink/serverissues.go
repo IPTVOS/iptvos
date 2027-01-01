@@ -12,7 +12,8 @@ package streamlink
 // its certificate failed or running out (the play domain's, or the one for
 // its address, ipcert.go), a full disk, a busy network card, channels whose
 // sources fail there, relays to its parent server that do not connect, and its play port not
-// reachable from the panel (checked every two minutes from outside).
+// reachable from the panel (checked every two minutes from outside), and its
+// clock (clock.go).
 
 import (
 	"context"
@@ -357,6 +358,9 @@ func (e *Engine) issuesOf(s Server, l *lbLive, pc playSnap, now time.Time) []Ser
 
 	if fresh {
 		out = append(out, reportIssues(s, l.rep, e.serverNames())...)
+		if is := l.clock.issue(); is != nil {
+			out = append(out, *is)
+		}
 	}
 
 	// a link that keeps dropping (#188)

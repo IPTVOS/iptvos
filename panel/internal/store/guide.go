@@ -35,14 +35,23 @@ func (s *Store) ReadGuide(ctx context.Context, f func(*GuideSnapshot) error) err
 	})
 }
 
-// guideBest: each window (n = its place) with its best source, as Programmes
-// chooses it: the enabled one with the lowest priority number that has the id.
+// guideBest: each window (n = its place) with the sources that list it, as
+// Programmes chooses them too: the enabled one with the lowest priority number
+// that has the id, and after its last programme (from_) the next one. Two
+// sources are never mixed over the same time.
 const guideBest = `WITH best AS (
-		SELECT DISTINCT ON (w.n) w.n, w.id, w.lo, w.hi, c.source_id, make_interval(mins => s.time_offset) AS shift
-		FROM unnest($1::text[], $2::timestamptz[], $3::timestamptz[]) WITH ORDINALITY AS w(id, lo, hi, n)
-		JOIN epg_channels c ON c.channel_id = w.id JOIN epg_sources s ON s.id = c.source_id AND s.enabled
-		ORDER BY w.n, s.priority, s.id
+		SELECT n, id, lo, hi, source_id, shift, ` + guideFrom + `
+		FROM (SELECT w.n, w.id, w.lo, w.hi, c.source_id, s.priority, make_interval(mins => s.time_offset) AS shift,
+				(SELECT max(stop) FROM (SELECT p.stop FROM epg_programmes p WHERE p.source_id = c.source_id AND p.channel_id = c.channel_id ORDER BY p.start DESC LIMIT 10) l)
+					+ make_interval(mins => s.time_offset) AS until
+			FROM unnest($1::text[], $2::timestamptz[], $3::timestamptz[]) WITH ORDINALITY AS w(id, lo, hi, n)
+			JOIN epg_channels c ON c.channel_id = w.id JOIN epg_sources s ON s.id = c.source_id AND s.enabled) x
 	)`
+
+// guideFrom is where a source of x takes over within its window n: the end of
+// what the sources before it list.
+const guideFrom = `COALESCE(max(until) OVER (PARTITION BY n ORDER BY priority, source_id
+			ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), '-infinity') AS from_`
 
 func guideArgs(ws []EPGWindow) []any {
 	ids, lo, hi := make([]string, len(ws)), make([]time.Time, len(ws)), make([]time.Time, len(ws))
@@ -55,7 +64,7 @@ func guideArgs(ws []EPGWindow) []any {
 // Listed tells which windows have a programme.
 func (g *GuideSnapshot) Listed(ctx context.Context, ws []EPGWindow) ([]bool, error) {
 	rows, err := g.tx.Query(ctx, guideBest+` SELECT b.n FROM best b WHERE EXISTS (SELECT 1 FROM epg_programmes p
-		WHERE p.source_id = b.source_id AND p.channel_id = b.id AND p.stop + b.shift > b.lo AND p.start + b.shift < b.hi)`, guideArgs(ws)...)
+		WHERE p.source_id = b.source_id AND p.channel_id = b.id AND p.stop + b.shift > greatest(b.lo, b.from_) AND p.start + b.shift < b.hi)`, guideArgs(ws)...)
 	if err != nil {
 		return nil, err
 	}
@@ -74,9 +83,9 @@ const guideBatch = 100
 func (g *GuideSnapshot) Each(ctx context.Context, ws []EPGWindow, f func(i int, p *EPGProgramme) error) error {
 	for at := 0; at < len(ws); at += guideBatch {
 		part := ws[at:min(at+guideBatch, len(ws))]
-		rows, err := g.tx.Query(ctx, guideBest+` SELECT b.n, p.start + b.shift, p.stop + b.shift, p.title, p.sub_title, p.description, p.category
-			FROM best b JOIN epg_programmes p ON p.source_id = b.source_id AND p.channel_id = b.id AND p.stop + b.shift > b.lo AND p.start + b.shift < b.hi
-			ORDER BY b.n, p.start`, guideArgs(part)...)
+		rows, err := g.tx.Query(ctx, guideBest+` SELECT b.n, greatest(p.start + b.shift, b.from_), p.stop + b.shift, p.title, p.sub_title, p.description, p.category
+			FROM best b JOIN epg_programmes p ON p.source_id = b.source_id AND p.channel_id = b.id AND p.stop + b.shift > greatest(b.lo, b.from_) AND p.start + b.shift < b.hi
+			ORDER BY b.n, 2`, guideArgs(part)...)
 		if err != nil {
 			return err
 		}

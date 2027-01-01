@@ -22,7 +22,8 @@ let session = 'tok', clock = 0, timers = [], seq = 0, key;
 const every = [];
 const setTimeout = (f, ms) => { timers.push({ id: ++seq, at: clock + (ms || 0), f }); return seq; };
 const clearTimeout = (id) => { timers = timers.filter((t) => t.id !== id); };
-const pass = (ms) => { // moves the clock, timers in their order
+const pass = (ms) => { // moves the clock, timers in their order; then what runs every minute, for a scenario with messages
+  if (sc.messages && ms === 60000) for (const e of every) if (e.ms === ms) e.f();
   const end = clock + ms;
   for (;;) {
     timers.sort((a, b) => a.at - b.at);
@@ -34,7 +35,7 @@ const pass = (ms) => { // moves the clock, timers in their order
 const answer = (url, body) => {
   const q = new URL(url, 'http://tv.example').searchParams;
   if (url.includes('/stb/api/login')) return [200, { username: 'u', password: 'p', token: session }];
-  if (url.includes('/stb/api/ping')) return q.get('password') === session ? [200, {}] : [401, { error: { code: 'error.stb_session', message: 'signed out' } }];
+  if (url.includes('/stb/api/ping')) return q.get('password') === session ? [200, q.get('messages') === '1' && (sc.messages || []).length ? { message: { id: 1, text: sc.messages.shift() } } : {}] : [401, { error: { code: 'error.stb_session', message: 'signed out' } }];
   if (url.includes('/api/line/progress')) return [200, sc.progress || {}];
   if (url.includes('adult/unlock')) {
     const pin = new URLSearchParams(body).get('pin'); log.sent.push(pin);
@@ -65,7 +66,7 @@ const RealDate = Date, start = Date.now(); // the page's clock goes with the scr
 const PageDate = function (...a) { return a.length ? new RealDate(...a) : new RealDate(start + clock); };
 PageDate.now = () => start + clock;
 const ctx = { window: win, document: doc, navigator: { language: 'en' }, location: { search: '?mac=00:1A:79:00:00:01', pathname: '/c/', protocol: 'http:', host: 'tv.example' },
-  XMLHttpRequest: XHR, setInterval() {}, clearInterval() {}, setTimeout, clearTimeout, escape, Date: PageDate, JSON, Math, String, Number, Array, Object, RegExp, isFinite, parseInt, encodeURIComponent, decodeURIComponent };
+  XMLHttpRequest: XHR, setInterval(f, ms) { every.push({ ms, f }); }, clearInterval() {}, setTimeout, clearTimeout, escape, Date: PageDate, JSON, Math, String, Number, Array, Object, RegExp, isFinite, parseInt, encodeURIComponent, decodeURIComponent };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
 const K = { left: 37, up: 38, right: 39, down: 40, ok: 13, back: 8, green: 113, yellow: 114, play: 82 };
@@ -75,6 +76,7 @@ for (const s of sc.steps) {
   else if (s.startsWith('event ')) win.stbEvent.onEvent(s.slice(6));
   else if (s === 'expire') session = 'new'; // the panel ended the session
   else if (s === 'look') out.push(el('app').innerHTML + ' ' + ['grid', 'chans', 'arch'].map((i) => el(i).innerHTML).join(' '));
+  else if (s === 'message') out.push(el('message').innerHTML);
   else for (const c of s.split(' ')) key({ keyCode: K[c] || c.charCodeAt(0), preventDefault() {} });
 }
 console.log(JSON.stringify({ played: log.played, sent: log.sent, looks: out }));

@@ -34,6 +34,7 @@ import {
   cn, useConfirm, useDeleteAction, useToast, type Column, type SortState } from '../components/ui';
 import { useCopy } from '../components/useCopy';
 import { AutoAssignLogosDrawer } from './LogoLibraryCard';
+import { LivePictureCell, LivePictureLogo, useLivePictures, useRoomForPictures } from '../components/LivePicture';
 import { ProviderStreamPicker } from './ProviderStreamPicker';
 
 // ---- filters (all of them live in the URL: ?state=down&cat=3&prov=2&issue=frozen&q=trt&sort=viewers:desc) ----
@@ -98,6 +99,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
   const streams = useStreams();
   const cats = useCategories();
   const stats = useStats();
+  const pics = useLivePictures(kind === 'live'); // a still picture of each running channel (Settings › Streaming)
   const engineSources = useEngineSources(); // the 2.0 engine: the server holding each channel's source
   const [preview, setPreview] = useState<Stream | null>(null);
   const { canWrite, isStaff } = useAuth();
@@ -350,6 +352,10 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
   act.current = { remove, stopStream, restartStream, checkSource, copyText, setPreview, setFpOf, setWatching, setReplaceOf, start: (s: Stream) => control.mutate({ s, action: 'start' }) };
   const openEditor = useCallback((s: Stream) => nav(`/channels/${s.id}`), [nav]);
 
+  // without room for the picture column the picture stands in the logo's place
+  const { box: tableBox, room } = useRoomForPictures(`${density}|${[...cols.hidden].sort().join()}`);
+  const inName = kind === 'live' && pics.on !== false && !room && !cols.hidden.has('picture');
+
   const columns = useMemo<Column<Stream>[]>(() => {
     const vod = kind === 'vod';
     const muted = <span className="text-muted">–</span>;
@@ -362,7 +368,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
         key: 'name', header: t('admin.col_channel'), title: t('admin.col_channel'), mobile: 'title', sortValue: (s) => s.name,
         cell: (s) => (
           <div className="flex min-w-0 items-center gap-2.5" title={`${s.name}\n${s.stream_slug}`}>
-            <Logo url={s.logo_url} size={dense ? 24 : 28} />
+            {inName ? <LivePictureLogo id={s.id} shot={pics.pictures?.[s.id]} adult={s.is_adult} logo={<Logo url={s.logo_url} size={dense ? 24 : 28} />} /> : <Logo url={s.logo_url} size={dense ? 24 : 28} />}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="max-w-44 truncate font-medium text-text lg:max-w-52 2xl:max-w-80">{s.name}</span>
@@ -373,6 +379,10 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
             </div>
           </div>
         ),
+      },
+      !vod && pics.on !== false && {
+        key: 'picture', header: t('admin.col_picture'), title: t('admin.col_picture'), width: 'w-28',
+        cell: (s) => <LivePictureCell id={s.id} shot={pics.pictures?.[s.id]} adult={s.is_adult} phone={narrow} />,
       },
       {
         key: 'category', header: t('admin.col_category'), title: t('admin.col_category'), hideBelow: 'md', sortValue: (s) => catNames.get(s.category_ids[0]) ?? '',
@@ -470,7 +480,9 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       },
     ];
     return cols.filter((c): c is Column<Stream> => !!c).map((c) => (dense || c.key === 'actions' ? c : { ...c, className: cn(c.className, 'px-3!') }));
-  }, [t, lang, kind, dense, narrow, live, health.data, statusOf, facts, catNames, providerName, serverName, canWrite, isStaff, ctlBusy, openEditor, engineSources, v2]);
+  }, [t, lang, kind, dense, narrow, live, health.data, statusOf, facts, catNames, providerName, serverName, canWrite, isStaff, ctlBusy, openEditor, engineSources, v2, pics.on, pics.pictures, inName]);
+
+  const hiddenKeys = useMemo(() => (room ? cols.hidden : new Set([...cols.hidden, 'picture'])), [room, cols.hidden]);
 
   const visibleCats = (cats.data ?? []).filter((c) => c.category_type === kind);
   const count = (f: StateFilter) => (f === 'all' ? summary.total : f === 'online' ? summary.online + summary.starting : f === 'ready' ? all.filter((s) => statusOf(s) === 'ready').length : f === 'down' ? summary.down : f === 'problems' ? summary.problems : f === 'stopped' ? summary.stopped : summary.disabled);
@@ -572,11 +584,11 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
             {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} / {t('admin.page_short')}</option>)}
           </Select>
         </Toolbar>
-        <DataTable
+        <div ref={tableBox}><DataTable
           selection={canWrite ? rowSelection : undefined}
           rows={streams.data ? rows : undefined}
           columns={columns}
-          hiddenKeys={cols.hidden}
+          hiddenKeys={hiddenKeys}
           dense={dense}
           pageSize={pageSize}
           stickyHeader
@@ -594,7 +606,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
                 : <EmptyState icon={<Tv />} title={t('admin.empty_streams')} description={t('admin.streams_sub')}
                     action={canWrite && <Button variant="primary" icon={<Download />} onClick={() => nav('/import')}>{t('admin.import_m3u')}</Button>} />
           }
-        />
+        /></div>
       </Card>
       {assigningLogos && <AutoAssignLogosDrawer onClose={() => setAssigningLogos(false)} />}
       {preview && <PreviewDrawer stream={preview} onClose={() => setPreview(null)} />}

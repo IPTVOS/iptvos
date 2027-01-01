@@ -63,6 +63,19 @@ func (c Config) AdminSocketPath() string {
 	return filepath.Join(dir, "admin.sock")
 }
 
+// ffmpegDir is where the FFmpeg processes are noted: own, else beside the
+// workers' runtime directory (an installed agent may write nowhere else in
+// /run), else the default.
+func ffmpegDir(own, workers string) string {
+	switch {
+	case own != "":
+		return own
+	case workers != "":
+		return filepath.Join(filepath.Dir(workers), "ffmpeg")
+	}
+	return ffsrc.DefaultRuntimeDir
+}
+
 // LoadConfig reads a JSON config file.
 func LoadConfig(path string) (Config, error) {
 	var c Config
@@ -180,6 +193,7 @@ type Agent struct {
 	slots        slotState                // provider connections from Main's account pool (slots.go)
 	direct       directState              // Direct Stream viewers per channel (direct.go)
 	ov           *overlayMgr              // visible fingerprints (overlay.go)
+	pics         *pictures                // live pictures (pictures.go)
 	fpMarks      atomic.Uint64            // invisible marks written (fingerprint.go)
 
 	mu      sync.Mutex
@@ -213,12 +227,14 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 		a.pool = worker.NewPool(cfg.Workers, log)
 		a.rd.HLSTLSInWorker = true // an HLS playlist over HTTP that leads to HTTPS: the workers read it
 	}
+	cfg.FFmpeg.RuntimeDir = ffmpegDir(cfg.FFmpeg.RuntimeDir, cfg.Workers.RuntimeDir)
 	a.ff = ffsrc.New(cfg.FFmpeg, log)
 	a.ff.Library = a.libraryFile
 	a.chans.Store(newChanTable(cfg.Channels, nil))
 	a.HLSSession, a.HLSReadyWait = 60*time.Second, 20*time.Second
 	a.hls = newHLSServer(a, cfg.HLS)
 	a.ov = newOverlayMgr(a, cfg.Fingerprint)
+	a.pics = newPictures(a)
 	go a.autoRestartLoop()
 	return a
 }
