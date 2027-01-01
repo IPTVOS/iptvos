@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -236,4 +237,56 @@ func TestMailCustomerName(t *testing.T) {
 			t.Errorf("%s: %q", key, got[key])
 		}
 	}
+}
+
+// TestReminderAgain: one reminder per step, one only for a line that comes
+// into several at once, and none twice for what was sent before the steps.
+func TestReminderAgain(t *testing.T) {
+	e := newSales(t)
+	box := e.mails()
+	e.exec(`UPDATE customers SET email_verified = true WHERE id = $1`, e.c.ID)
+	set, err := e.s.SaveSetup(e.ctx, SetupInput{ReminderDays: 7, ReminderAgain: []int{1, 3, 3, 14}})
+	if err != nil || !slices.Equal(set.ReminderAgain, []int{3, 1}) {
+		t.Fatal(set, err)
+	}
+	if set, err = e.s.SaveSetup(e.ctx, SetupInput{ReminderDays: 7}); err != nil || !slices.Equal(set.ReminderAgain, []int{3, 1}) {
+		t.Fatal("not sent, not kept:", set, err)
+	}
+	if _, err := e.s.SaveSetup(e.ctx, SetupInput{ReminderDays: 7, ReminderAgain: []int{0}}); err == nil {
+		t.Error("0 days taken")
+	}
+	t.Cleanup(func() { e.exec(`UPDATE billing_config SET reminder_days = 3, reminder_again = '{}' WHERE id = 1`) })
+	pkg := e.pkg("Month", 30, 1, 1000, 0)
+	l := e.line("againline", pkg, 1, inDays(6))
+	count := func(want int, what string) {
+		t.Helper()
+		e.s.sendReminders(e.ctx)
+		e.s.sendReminders(e.ctx)
+		n := 0
+		for _, m := range box.to(e.c.Email) {
+			if strings.Contains(m, l.Username) {
+				n++
+			}
+		}
+		if n != want {
+			t.Errorf("%s: %d reminders, want %d", what, n, want)
+		}
+	}
+	// days pass: the expiry comes nearer, and what was sent lies further back
+	pass := func(days int) {
+		e.exec(`UPDATE renewal_reminders SET exp_date = exp_date - make_interval(days => $2), sent_at = sent_at - make_interval(days => $2) WHERE user_id = $1`, l.ID, days)
+		e.exec(`UPDATE users SET exp_date = exp_date - make_interval(days => $2) WHERE id = $1`, l.ID, days)
+	}
+	count(1, "6 days left")
+	pass(2)
+	count(1, "4 days left")
+	pass(2)
+	count(2, "2 days left")
+	pass(1)
+	e.exec(`UPDATE users SET exp_date = exp_date - interval '1 hour' WHERE id = $1`, l.ID)
+	e.exec(`UPDATE renewal_reminders SET exp_date = exp_date - interval '1 hour', sent_at = sent_at - interval '1 hour' WHERE user_id = $1`, l.ID)
+	count(3, "under a day left")
+	late := inDays(1).Add(-time.Hour)
+	l = e.line("lateline", pkg, 1, &late)
+	count(1, "inside every step at once")
 }

@@ -3691,6 +3691,7 @@
   "admin.reminder_sub": "Correo a los clientes (cuentas de cliente de sus propias líneas) antes de que venza una línea, con un enlace para renovar.",
   "admin.reminder_days": "Enviar",
   "admin.reminder_n_days": "{n} día(s) antes del vencimiento",
+  "admin.reminder_again": "Y otra vez",
   "admin.reminder_trials": "Líneas de prueba",
   "admin.reminder_trials_hint": "Cuando ha pasado la mitad de su duración. Las pruebas más cortas no reciben correo.",
   "admin.reminder_trials_none": "Sin correo",

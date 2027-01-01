@@ -3691,6 +3691,7 @@
   "admin.reminder_sub": "Bir hat sona ermeden önce müşterilere (kendi hatlarınızın müşteri hesapları) yenileme bağlantılı e-posta.",
   "admin.reminder_days": "Gönder",
   "admin.reminder_n_days": "bitişten {n} gün önce",
+  "admin.reminder_again": "Bir daha",
   "admin.reminder_trials": "Test hatları",
   "admin.reminder_trials_hint": "Sürelerinin yarısı dolunca gönderilir. Daha kısa testlere e-posta gitmez.",
   "admin.reminder_trials_none": "E-posta gitmesin",

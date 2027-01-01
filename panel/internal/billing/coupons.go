@@ -185,13 +185,13 @@ func (s *Service) CancelOwn(ctx context.Context, o *store.Order) error {
 // ---- renewal reminders --------------------------------------------------------------------
 
 // sendReminders mails customers whose lines expire within the configured
-// days, with a link to renew (once per line and expiry date).
+// days, with a link to renew (once per line, expiry date and step).
 func (s *Service) sendReminders(ctx context.Context) {
 	cfg, err := s.st.BillingConfig(ctx)
 	if err != nil || cfg.ReminderDays <= 0 || s.mail == nil || !s.mail.Enabled() {
 		return
 	}
-	list, err := s.st.LinesToRemind(ctx, cfg.ReminderDays, cfg.ReminderTrialHours)
+	list, err := s.st.LinesToRemind(ctx, append([]int{cfg.ReminderDays}, cfg.ReminderAgain...), cfg.ReminderTrialHours)
 	if err != nil {
 		return
 	}

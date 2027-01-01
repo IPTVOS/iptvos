@@ -5,6 +5,8 @@
 ### Added
 - **Your own channel logos:** **Choose or upload a logo** in the channel editor and for custom channels takes a PNG or JPEG. The panel makes large pictures smaller and serves them from your server.
 - **Prometheus:** `GET /api/admin/engine/metrics` gives the state and load of all stream servers and the running channels, read with an API key. The stream servers open no port for it.
+- **Renewal reminders in several steps:** besides the first e-mail, **And again** sends further ones 7, 3 or 1 day before the expiry. Reminders sent before the update count, so nobody gets one twice.
+- **Webhook `line.expiring`:** sent 7, 3 and 1 day before a line expires, with `days_left`, also for your resellers' own lines. Webhooks without chosen events get it too.
 
 ## [2.0.7] - 2027-01-01
 

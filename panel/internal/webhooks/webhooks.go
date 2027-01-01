@@ -332,7 +332,7 @@ func ValidURL(raw string) bool {
 
 // ---- expired lines ------------------------------------------------------------------------
 
-// RunExpiry emits line.expired for lines whose expiry passed (checked every
+// RunExpiry emits line.expiring and line.expired (expiry.go; checked every
 // 5 minutes; how far each hook got survives restarts, expiry.go).
 func (s *Service) RunExpiry(ctx context.Context) {
 	t := time.NewTicker(5 * time.Minute)
@@ -343,7 +343,7 @@ func (s *Service) RunExpiry(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		s.expiredRound(ctx)
+		s.expiryRound(ctx)
 	}
 }
 

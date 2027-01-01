@@ -3,8 +3,10 @@ package webhooks
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -238,7 +240,7 @@ func TestExpiredOnce(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	seen := map[string]int{}
 	for range 4 {
-		e.s.expiredRound(e.ctx)
+		e.s.expiryRound(e.ctx)
 		for _, j := range e.take() {
 			seen[lineOf(t, j).Username]++
 		}
@@ -276,7 +278,7 @@ func TestExpiredWaitsForRoom(t *testing.T) {
 	}
 	seen := map[int64]map[int64]int{full.ID: {}, free.ID: {}}
 	for round := range 3 {
-		e.s.expiredRound(e.ctx)
+		e.s.expiryRound(e.ctx)
 		for _, j := range e.take() {
 			if j.ev.Name == "line.expired" {
 				seen[j.hook.ID][lineOf(t, j).ID]++
@@ -392,5 +394,50 @@ func TestNoRetryForADisabledAccount(t *testing.T) {
 	time.Sleep(700 * time.Millisecond)
 	if got.count() != 1 {
 		t.Errorf("%d attempts after the account was disabled", got.count()-1)
+	}
+}
+
+// TestExpiring: a line is named 7, 3 and 1 day before its expiry, once each,
+// and not when it is off or was inside the days already.
+func TestExpiring(t *testing.T) {
+	e := newHookEnv(t)
+	e.hook(t, nil, "https://hooks.example.test/x")
+	if _, err := e.pool.Exec(e.ctx, `DELETE FROM users WHERE username LIKE 'wh-exp-%'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range expiryWatches() { // the last round was an hour ago
+		at := time.Now().Add(time.Duration(w.days)*day - time.Hour)
+		if err := e.st.SetSetting(e.ctx, w.scan, at.UTC().Format(time.RFC3339Nano)); err != nil {
+			t.Fatal(err)
+		}
+		_ = e.st.SetSetting(e.ctx, w.behind, "")
+	}
+	if _, err := e.pool.Exec(e.ctx, `INSERT INTO users (username, password, status, exp_date) VALUES
+		('wh-exp-7', 'x', 'active', now() + interval '7 days' - interval '1 minute'), ('wh-exp-3', 'x', 'active', now() + interval '3 days' - interval '1 minute'),
+		('wh-exp-1', 'x', 'active', now() + interval '1 day' - interval '1 minute'), ('wh-exp-off', 'x', 'disabled', now() + interval '3 days' - interval '1 minute'),
+		('wh-exp-5', 'x', 'active', now() + interval '5 days'), ('wh-exp-8', 'x', 'active', now() + interval '8 days')`); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for range 3 {
+		e.s.expiryRound(e.ctx)
+		for _, j := range e.take() {
+			var b struct {
+				Data struct {
+					Username string `json:"username"`
+					DaysLeft int    `json:"days_left"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(j.body, &b); err != nil {
+				t.Fatal(err)
+			}
+			if j.ev.Name == "line.expiring" && strings.HasPrefix(b.Data.Username, "wh-exp-") {
+				got[fmt.Sprint(b.Data.Username, " ", b.Data.DaysLeft)]++
+			}
+		}
+	}
+	want := map[string]int{"wh-exp-7 7": 1, "wh-exp-3 3": 1, "wh-exp-1 1": 1}
+	if !maps.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
 	}
 }

@@ -115,7 +115,7 @@ func TestRemindTestLines(t *testing.T) {
 	for hours, want := range map[int][]string{
 		24: {"paying", "t24", "t72"}, 48: {"paying", "t72"}, 0: {"paying", "t24", "t6", "t72"}, -1: {"paying"},
 	} {
-		list, err := e.s.st.LinesToRemind(e.ctx, 3, hours)
+		list, err := e.s.st.LinesToRemind(e.ctx, []int{3}, hours)
 		if err != nil {
 			t.Fatal(err)
 		}

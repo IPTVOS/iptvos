@@ -116,7 +116,9 @@ Währungen eingeschlossen.
 Weitere Karten auf demselben Tab:
 
 - **Verlängerungserinnerungen**: E-Mail an deine Kunden 1–30 Tage vor Ablauf,
-  mit Link zum Verlängern. Braucht die E-Mail-Einrichtung. **Testlines** legt
+  mit Link zum Verlängern. Braucht die E-Mail-Einrichtung. **Und noch einmal**
+  schickt weitere E-Mails 7, 3 oder 1 Tag vorher; jede geht einmal hinaus, und
+  eine Line, die ihrem Ende schon näher ist, bekommt nur die letzte. **Testlines** legt
   fest, ab welcher Laufzeit auch Tests sie bekommen (Standard: **Ab 24
   Stunden**), oder **Alle Testlines** oder **Keine E-Mail**. Ein Test wird
   erinnert, sobald die Hälfte seiner Laufzeit vorbei ist.

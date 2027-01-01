@@ -111,20 +111,24 @@ type ReminderLine struct {
 	Lang     string
 }
 
-// LinesToRemind returns lines of customer accounts that expire within days
-// and were not reminded for this expiry date yet. A test line counts when it
+// LinesToRemind returns lines of customer accounts that are due a reminder of
+// this expiry date: days lists how long before it there is one. A line that
+// comes into several steps at once, or missed one, is due one reminder only:
+// it is due when none was sent since the latest step began. A test line counts when it
 // runs at least trialHours (0 = any, -1 = none), and not before half of its
 // time is over: a day's test would hear of its end right after it began.
-func (s *Store) LinesToRemind(ctx context.Context, days, trialHours int) ([]ReminderLine, error) {
+func (s *Store) LinesToRemind(ctx context.Context, days []int, trialHours int) ([]ReminderLine, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id, u.username, u.exp_date, c.name, c.email, c.lang
 		FROM users u JOIN customers c ON c.id = u.customer_id
+		CROSS JOIN LATERAL (SELECT min(d) AS days FROM unnest($1::int[]) d WHERE u.exp_date < now() + make_interval(days => d)) step
 		WHERE u.owner_id IS NULL AND u.status = 'active' AND c.status = 'active' AND c.email_verified
-		  AND u.exp_date > now() AND u.exp_date < now() + make_interval(days => $1)
+		  AND u.exp_date > now() AND step.days IS NOT NULL
 		  AND (NOT u.is_trial OR ($2 >= 0 AND now() >= u.created_at + (u.exp_date - u.created_at) / 2
 		       -- its end is set a moment before the line is saved
 		       AND u.exp_date - u.created_at >= make_interval(hours => $2) - interval '5 minutes'))
-		  AND NOT EXISTS (SELECT 1 FROM renewal_reminders rr WHERE rr.user_id = u.id AND rr.exp_date = u.exp_date)
+		  AND NOT EXISTS (SELECT 1 FROM renewal_reminders rr WHERE rr.user_id = u.id AND rr.exp_date = u.exp_date
+		       AND rr.sent_at >= u.exp_date - make_interval(days => step.days))
 		ORDER BY u.exp_date LIMIT 500`, days, trialHours)
 	if err != nil {
 		return nil, err
@@ -143,6 +147,7 @@ func (s *Store) LinesToRemind(ctx context.Context, days, trialHours int) ([]Remi
 
 // MarkReminded records a sent reminder.
 func (s *Store) MarkReminded(ctx context.Context, userID int64, exp time.Time) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO renewal_reminders (user_id, exp_date) VALUES ($1, $2) ON CONFLICT DO NOTHING`, userID, exp)
+	_, err := s.pool.Exec(ctx, `INSERT INTO renewal_reminders (user_id, exp_date) VALUES ($1, $2)
+		ON CONFLICT (user_id, exp_date) DO UPDATE SET sent_at = now()`, userID, exp)
 	return err
 }

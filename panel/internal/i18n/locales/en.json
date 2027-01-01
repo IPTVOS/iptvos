@@ -3691,6 +3691,7 @@
   "admin.reminder_sub": "E-mail to customers (customer accounts of your own lines) before a line expires, with a link to renew.",
   "admin.reminder_days": "Send",
   "admin.reminder_n_days": "{n} day(s) before expiry",
+  "admin.reminder_again": "And again",
   "admin.reminder_trials": "Test lines",
   "admin.reminder_trials_hint": "Once half of their time is over. Shorter tests get no e-mail.",
   "admin.reminder_trials_none": "No e-mail",

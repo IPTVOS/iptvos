@@ -3691,6 +3691,7 @@
   "admin.reminder_sub": "E-Mail an Kunden (Kundenkonten deiner eigenen Lines), bevor eine Line abläuft, mit einem Link zum Verlängern.",
   "admin.reminder_days": "Senden",
   "admin.reminder_n_days": "{n} Tag(e) vor Ablauf",
+  "admin.reminder_again": "Und noch einmal",
   "admin.reminder_trials": "Testlines",
   "admin.reminder_trials_hint": "Sobald die Hälfte ihrer Laufzeit vorbei ist. Kürzere Tests bekommen keine E-Mail.",
   "admin.reminder_trials_none": "Keine E-Mail",

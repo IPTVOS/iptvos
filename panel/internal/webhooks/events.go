@@ -12,7 +12,7 @@ import (
 
 // Events the API emits.
 var Events = []string{
-	"line.created", "line.updated", "line.extended", "line.deleted", "line.expired",
+	"line.created", "line.updated", "line.extended", "line.deleted", "line.expiring", "line.expired",
 	"line.suspended", "line.unsuspended", "credits.low",
 	"order.paid", "order.pending", "customer.registered",
 	"ticket.created", "ticket.answered",
