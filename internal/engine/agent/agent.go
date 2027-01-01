@@ -187,6 +187,7 @@ type Agent struct {
 	chans        atomic.Pointer[chanTable] // the channels: from the config, in LB mode Main's list (channels.go)
 	// RecordTuning is the recording's timing (StartRecording; tests shorten it).
 	RecordTuning RecordTuning
+	pushP        atomic.Pointer[pusher]   // channels sent to other platforms (push.go)
 	recP         atomic.Pointer[recorder] // the recording (timeshift.go); swapped after a failed upgrade
 	meter        meter                    // the reports' channel detail (report_detail.go)
 	prov         providerState            // provider connections and Main's shares (providers.go)
@@ -303,6 +304,7 @@ func (a *Agent) StopWorkers() { a.pool.Shutdown() }
 // stay up for the next agent (see Resume); StopWorkers ends them.
 func (a *Agent) Close() {
 	a.pool.Detach()
+	a.pushP.Load().close()
 	a.recr().close()
 	a.cancel()
 	a.mu.Lock()

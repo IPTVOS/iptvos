@@ -338,6 +338,33 @@ type Channel struct {
 	// is left for a better one. Main sets it under the same conditions, for
 	// all of the channel's sources.
 	LeavePoor bool `json:"leave_poor,omitempty"`
+
+	// Push (protocol 28): other platforms the server sends the channel to.
+	// Main names them only on the channel's source server.
+	Push []PushTarget `json:"push,omitempty"`
+}
+
+// PushTarget is a place a channel is sent to.
+type PushTarget struct {
+	ID  int64  `json:"id"`
+	URL string `json:"url"` // rtmp, rtmps or srt, with the stream key
+}
+
+// States of a push (PushState.State).
+const (
+	PushStarting = "starting"
+	PushSending  = "sending"
+	PushFailed   = "failed" // Error says why; it is tried again
+)
+
+// PushState is how a push does.
+type PushState struct {
+	ID      int64     `json:"id"`
+	Channel string    `json:"channel"`
+	State   string    `json:"state"`
+	Since   time.Time `json:"since"`
+	Error   string    `json:"error,omitempty"` // without the stream key
+	Bytes   int64     `json:"bytes,omitempty"` // sent since it was set up here
 }
 
 // Source is one of a channel's sources, in order (the first is the primary).
@@ -704,6 +731,7 @@ type Report struct {
 	Relays          []RelayHop      `json:"relays,omitempty"`    // protocol 4: this LB's hops to its parents
 	VOD             *VODStatus      `json:"vod,omitempty"`       // nil: VOD is off on this server
 	Record          *RecordReport   `json:"record,omitempty"`    // protocol 5: the recording disk and recorders (nil: nothing recorded here)
+	Pushes          []PushState     `json:"pushes,omitempty"`    // protocol 28
 	// Proxied: the agent serves viewers behind a reverse proxy on its
 	// server (main.proxy_listen: Caddy on the panel's own server, #69), so
 	// Main sends it viewers at the panel's address. Additive.

@@ -65,8 +65,18 @@ type Config struct {
 	// (LB mode, #108; the agent's business, not the channel's).
 	Fingerprint bool `json:"fingerprint,omitempty"`
 
+	// Push: other platforms the channel is sent to from here (the agent's
+	// business, not the channel's).
+	Push []PushTarget `json:"push,omitempty"`
+
 	record.Settings // recording, catch-up and Minute Delay (phase 5)
 	Options         // the settings of plan §8 (#102, options.go)
+}
+
+// PushTarget is a place a channel is sent to (uplink.PushTarget).
+type PushTarget struct {
+	ID  int64  `json:"id"`
+	URL string `json:"url"`
 }
 
 // Timing holds the channel's rules; zero fields take the plan's defaults.

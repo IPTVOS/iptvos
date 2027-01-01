@@ -367,6 +367,7 @@ func startRecording(a *agent.Agent, cfg agent.Config, log *slog.Logger) error {
 	if err := a.StartRecording(cfg.Record); err != nil {
 		return fmt.Errorf("recording: %w", err)
 	}
+	a.StartPushes()
 	if cfg.VOD != nil {
 		if cfg.Main != nil {
 			cfg.VOD.KeepDir = cfg.Main.StateDir // the library's disk may be away, this one is not

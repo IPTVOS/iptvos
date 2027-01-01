@@ -640,6 +640,7 @@ func (l *LB) report() uplink.Report {
 	l.a.drainReport(&rep)
 	rep.Relays = l.a.relayHops()
 	rep.Record = l.a.recordReport()
+	rep.Pushes = l.a.pushReport()
 	l.a.detailReport(&rep, time.Now())
 	rep.Providers = l.a.providerReport()
 	rep.Slots = l.a.slotReport()

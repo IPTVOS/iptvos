@@ -90,7 +90,8 @@ import "time"
 // report shows yet, and takes the provider connection of a channel nobody
 // watches. An older agent gets neither.
 // Version 28 adds VODImport.Record: a part of a channel's recording becomes a
-// library file. Main asks only agents of 28 for it.
+// library file. Channel.Push and Report.Pushes: channels sent on to other
+// platforms. Main asks only agents of 28 for either.
 const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,
