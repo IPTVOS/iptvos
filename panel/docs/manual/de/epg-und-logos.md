@@ -329,7 +329,7 @@ von GitHub.
 
 Im Kanal-Editor unter **Logo & Darstellung**:
 
-1. Klicke auf **Aus Logo-Bibliothek wählen**.
+1. Klicke auf **Logo wählen oder hochladen**.
 2. Oben stehen bis zu 12 **Vorschläge für „…“** passend zum Kanalnamen. Findest du
    dort nichts, suche unter **Logos suchen…** und grenze mit dem Land ein
    (**Alle Länder**).

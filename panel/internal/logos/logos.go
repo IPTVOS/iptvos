@@ -74,6 +74,9 @@ func New(st *store.Store, dataDir string, log *i18n.Logger) *Library {
 func (l *Library) countCache() {
 	var n, b int64
 	_ = filepath.WalkDir(l.dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() == ownDir {
+			return fs.SkipDir // not the library's
+		}
 		if err == nil && !d.IsDir() && !strings.HasSuffix(d.Name(), ".tmp") {
 			n++
 			if info, err := d.Info(); err == nil {

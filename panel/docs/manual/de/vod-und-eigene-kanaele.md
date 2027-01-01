@@ -148,7 +148,7 @@ Musterdetektive“ zeigen.
 1. Öffne **Streams › Eigene Kanäle** und klicke auf **Neuer 24/7-Kanal**.
 2. Unter **Kanal**:
    - **Name**: „Musterdetektive 24/7“.
-   - **Logo wählen**: aus der Logo-Bibliothek (Kapitel
+   - **Logo wählen**: aus der Logo-Bibliothek oder ein eigenes Bild (Kapitel
      [EPG und Logos](./epg-und-logos.md)). Erst möglich, wenn ein Name
      eingetragen ist.
    - **Kategorien**: leer lassen ergibt die Kategorie „24/7“.

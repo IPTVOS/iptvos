@@ -314,7 +314,7 @@ apps of your customers and resellers do not load it from GitHub.
 
 In the channel editor under **Logo & display**:
 
-1. Click **Choose from logo library**.
+1. Click **Choose or upload a logo**.
 2. At the top are up to 12 **Suggestions for "…"** that fit the channel name. If
    none fits, search under **Search logos…** and narrow it down by country
    (**All countries**).

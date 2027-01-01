@@ -143,7 +143,7 @@ series "Die Musterdetektive".
 1. Open **Streams › Custom Channels** and click **New 24/7 channel**.
 2. Under **Channel**:
    - **Name**: "Musterdetektive 24/7".
-   - **Choose logo**: from the logo library (chapter
+   - **Choose logo**: from the logo library, or a picture of your own (chapter
      [EPG and Logos](./epg-and-logos.md)). Only possible once a name is
      entered.
    - **Categories**: left empty, the channel goes to the category "24/7".

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **Your own channel logos:** **Choose or upload a logo** in the channel editor and for custom channels takes a PNG or JPEG. The panel makes large pictures smaller and serves them from your server.
+
 ## [2.0.7] - 2027-01-01
 
 Channels with a slow or uneven source start and stay on, long lists open at once, faulty files can be dealt with together, and a disk that is not mounted no longer costs films or recordings.

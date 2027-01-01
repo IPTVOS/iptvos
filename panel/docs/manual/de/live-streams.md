@@ -375,8 +375,8 @@ Kanal ausgeschaltet). Wie oft das Panel die Namen prüft (Vorgabe: stündlich), 
 
 ### 5.2 Details
 
-Der Block ganz oben. Ein Klick auf das Logo öffnet **Aus Logo-Bibliothek
-wählen**.
+Der Block ganz oben. Ein Klick auf das Logo öffnet **Logo wählen oder
+hochladen**.
 
 | Feld | Wirkung |
 |---|---|
@@ -410,8 +410,10 @@ EPG-Quellen selbst legst du unter **Streams › EPG** an (Kapitel
 
 ### 5.5 Logo & Darstellung
 
-**Aus Logo-Bibliothek wählen** oder eine **Logo-URL** eintragen. Das Logo
-zeigen die Apps in der Kanalliste. Viele Kanäle auf einmal versorgst du in der
+**Logo wählen oder hochladen** oder eine **Logo-URL** eintragen. **Eigenes
+hochladen** nimmt ein PNG oder JPEG bis 4 MB an; das Panel speichert es,
+verkleinert es auf höchstens 512 Pixel Breite oder Höhe und liefert es von
+deinem Server aus. Das Logo zeigen die Apps in der Kanalliste. Viele Kanäle auf einmal versorgst du in der
 Liste mit **Logos zuweisen**.
 
 ### 5.6 Catch-up

@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -21,6 +22,7 @@ import (
 
 //	GET  /logos/<path>                         public: library logo (downloaded on first use)
 //	GET  /api/admin/logos?q=&country=&page=    browse the library
+//	POST /api/admin/logos                      upload a logo of one's own → {url}
 //	GET  /api/admin/logos/suggest?name=        best logos for a channel name
 //	GET  /api/admin/logos/status               index size, cache, download job
 //	POST /api/admin/logos/sync                 reload the index from GitHub
@@ -40,6 +42,7 @@ func (h *Handler) registerMedia(mux *http.ServeMux) {
 		mux.Handle("GET /logos/"+p, h.logos)
 	}
 	mux.HandleFunc("GET /api/admin/logos", h.protect(h.searchLogos))
+	mux.HandleFunc("POST /api/admin/logos", h.protect(h.uploadLogo))
 	mux.HandleFunc("GET /api/admin/logos/suggest", h.protect(h.suggestLogos))
 	mux.HandleFunc("GET /api/admin/logos/status", h.protect(h.logoStatus))
 	mux.HandleFunc("POST /api/admin/logos/sync", h.protect(h.syncLogos))
@@ -59,6 +62,26 @@ func (h *Handler) registerMedia(mux *http.ServeMux) {
 }
 
 // ---- logos -------------------------------------------------------------------------
+
+// uploadLogo: POST /api/admin/logos (PNG / JPEG body) → {"url"}, a channel
+// logo of one's own. It is used once a channel is saved with it.
+func (h *Handler) uploadLogo(w http.ResponseWriter, r *http.Request) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, logos.MaxUpload))
+	if err != nil {
+		h.badRequest(w, r, logos.ErrImage.Error())
+		return
+	}
+	u, err := h.logos.SaveOwn(data)
+	if errors.Is(err, logos.ErrImage) {
+		h.badRequest(w, r, err.Error())
+		return
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, map[string]string{"url": u})
+}
 
 func (h *Handler) searchLogos(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
