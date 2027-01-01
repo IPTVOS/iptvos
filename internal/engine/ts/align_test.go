@@ -252,8 +252,8 @@ func TestAlignAllocatesNothing(t *testing.T) {
 	}
 }
 
-// alignOnce is how the readers aligned before: the grid was looked for at
-// the start of a read only (the baseline of the benchmark).
+// alignOnce looks for the grid at the start of a read only: the baseline of
+// the benchmark, what checking every packet costs.
 func alignOnce(buf []byte) (pkts []byte, used int) {
 	have, start := len(buf), 0
 	for start < have && !(buf[start] == SyncByte && (start+PacketSize >= have || buf[start+PacketSize] == SyncByte)) {
