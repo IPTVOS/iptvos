@@ -16,7 +16,7 @@ func (s *Store) StartLines(ctx context.Context, ids []int64) ([]User, error) {
 		return nil, nil
 	}
 	rows, err := s.pool.Query(ctx, `
-		UPDATE users SET exp_date = now() + make_interval(hours => start_hours), start_hours = NULL, started_at = now()
+		UPDATE users SET exp_date = now() + make_interval(hours => start_hours), start_hours = NULL, started_at = now(), first_used_at = COALESCE(first_used_at, now())
 		 WHERE id = ANY($1) AND start_hours IS NOT NULL AND exp_date > now()
 		RETURNING `+userCols, ids)
 	if err != nil {

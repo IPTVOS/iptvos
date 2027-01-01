@@ -288,8 +288,9 @@ func (w *xuiWriter) lines(ctx context.Context) error {
 		if err != nil {
 			return mapErr(err)
 		}
-		// the ISP lock is the line's own unless it is what its package gives (linerules.go)
-		if _, err := w.tx.Exec(ctx, `UPDATE users SET created_at = COALESCE($2, created_at), isp_lock = $3, isp_asn = $4, isp_name = $5,
+		// the ISP lock is the line's own unless it is what its package gives (linerules.go); how the line
+		// was used before is not known here: the deleting tools leave it (linetools.go)
+		if _, err := w.tx.Exec(ctx, `UPDATE users SET created_at = COALESCE($2, created_at), isp_lock = $3, isp_asn = $4, isp_name = $5, use_tracked = false, trial_until = NULL,
 			package_rules = array_remove(package_rules, 'isp_lock') || CASE WHEN $3 = COALESCE((SELECT p.isp_lock FROM packages p WHERE p.id = users.package_id), false)
 				THEN ARRAY['isp_lock'] ELSE '{}'::text[] END
 			WHERE id = $1`,

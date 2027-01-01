@@ -255,7 +255,10 @@ For prospects there is the **Test line** button:
 
 The dialog also shows how many test lines of the last 30 days became paying
 lines. A test line becomes a paying line as soon as you **extend** it with a
-normal package.
+normal package. It also stops being a test line when its end is moved beyond
+the trial in any other way: **Extend** by days without a package, or a new
+**Expires** date. The tools that delete test lines (**Maintenance › Tools**)
+never take such a line.
 
 Resellers have limits: at most **Test lines per day** (default 5) and
 **Running at the same time** (default 20). You set the defaults under

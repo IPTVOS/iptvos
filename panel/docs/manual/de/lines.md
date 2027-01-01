@@ -265,7 +265,10 @@ Für Interessenten gibt es den Button **Testline**:
 
 Der Dialog zeigt auch, wie viele Testlines der letzten 30 Tage zu zahlenden
 Lines wurden. Eine Testline wird zur zahlenden Line, sobald du sie mit einem
-normalen Paket **verlängerst**.
+normalen Paket **verlängerst**. Sie ist auch dann keine Testline mehr, wenn ihr
+Ende auf anderem Weg über den Test hinaus verschoben wird: **Verlängern** um
+Tage ohne Paket oder ein neues Datum unter **Läuft ab**. Die Werkzeuge, die
+Testlines löschen (**Wartung › Werkzeuge**), nehmen eine solche Line nie.
 
 Für Reseller gelten Grenzen: höchstens **Testlines pro Tag** (Standard 5) und
 **Gleichzeitig laufend** (Standard 20). Die Standardwerte stellst du unter

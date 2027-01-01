@@ -89,6 +89,7 @@ sich **Keine Antwort vom Panel**: Die ganze Auswahl ist unklar und wird aufgehob
 | Kategorie | **Alle Kategorien** oder eine Kategorie des gewählten Typs |
 | Provider | **Alle Provider**, **Eigene Quellen (kein Provider)** oder ein Provider |
 | Status | **Alle**, **An**, **Deaktiviert** |
+| Server | **Alle Server**, ein Stream-Server (die Live-Kanäle, in deren Serverliste er steht) oder **Kein Server**. Nur solange die Stream-Engine 2.0 läuft. |
 | Suche | **Name enthält** und **Quell-URL enthält** |
 
 ### Aktionen
@@ -101,7 +102,7 @@ sich **Keine Antwort vom Panel**: Die ganze Auswahl ist unklar und wird aufgehob
 | **Kategorien** | **Hinzufügen**, **Entfernen** oder **Ersetzen**. Die erste Kategorie ist die Hauptkategorie. |
 | **Bouquets** | **Hinzufügen** oder **Entfernen**. Das betrifft nur Bouquets, in denen der Kanal einzeln steht, nicht die Bouquets seiner Kategorie. |
 | **Server** | „Stream-Server der ausgewählten Live-Kanäle wählen“. Nur solange die Stream-Engine 2.0 läuft. Siehe unten. |
-| **Mehr** | **Provider**, **Titel-Abgleich**, **Zeitversatz**, **Automatischer Neustart**, **Catch-up (TV-Archiv)** (wie viele Tage; ein Kanal, dessen Aufnahme unter **Erweitert** aus ist, bleibt, wie er ist, und wird genannt), **User-Agent der Hauptquelle**, **Referer der Hauptquelle** (leer = User-Agent des Providers, kein Referer). Die letzten drei gelten nur für Live-Kanäle mit eigener Quelle. |
+| **Mehr** | **Provider**, **Titel-Abgleich**, **Zeitversatz**, **Automatischer Neustart**, **Catch-up (TV-Archiv)** (wie viele Tage; ein Kanal, dessen Aufnahme unter **Erweitert** aus ist, bleibt, wie er ist, und wird genannt), **User-Agent der Hauptquelle**, **Referer der Hauptquelle** (leer = User-Agent des Providers, kein Referer), **Erweiterte Optionen** (siehe unten; nur solange die Stream-Engine 2.0 läuft). Die letzten vier gelten nur für Live-Kanäle mit eigener Quelle. |
 | **Löschen** | Entfernt die Kanäle endgültig aus allen Bouquets und Kategorien. |
 
 ### Server
@@ -128,6 +129,45 @@ Abschnitt 5.7). Derselbe Knopf steht in der Aktionsleiste von **Live-Streams**.
 Das Ergebnis: „Server bei {changed} Kanälen geändert; {unchanged} waren schon
 so.“ Wurden manche übersprungen, kommt „{n} unverändert: keine Live-Kanäle, oder
 es bliebe kein Server.“ dazu.
+
+### Erweiterte Optionen
+
+**Mehr › Erweiterte Optionen** setzt die Optionen der Karte **Erweitert** des
+Kanal-Editors für die ganze Auswahl: **Auslieferung**, **Transcoding-Profil**,
+**Alle Codecs streamen**, **Aufnahme erlauben**, **Minute Delay** mit **Wenn die
+Aufnahme nicht verfügbar ist**, **Dauerhaft laufen lassen**, **Neustart bei
+FPS-Abfall**, **FPS-Schwellwert**, **Low Latency On-Demand**, **Probe-Größe**,
+**PTS erzeugen**, **Native Frames**, **Automatischer Neustart** und **Neustart beim
+Bearbeiten** (Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.6). Die
+**Eigene Kanal-SID** gehört zu einem einzelnen Kanal und fehlt hier.
+
+„Jede Option bleibt, wie der jeweilige Kanal sie hat, bis du sie hier änderst“:
+Jedes Feld steht auf **Unverändert lassen**, bis du etwas anderes wählst.
+Angewendet wird nur, was du geändert hast.
+
+Unter den Feldern zählt das Panel, bevor etwas geändert wird: „{n} von {total}
+Kanälen werden geändert.“ und gegebenenfalls „{n} haben diese Optionen schon.“
+Kanäle, die die Änderung nicht übernehmen können, stehen mit dem Grund unter
+„{n} können die Änderung nicht übernehmen und bleiben, wie sie sind:“, zum
+Beispiel ein VOD-Stream oder eigener Kanal („Nur für Live-Kanäle mit eigener
+Quelle.“) oder ein Kanal ohne Catch-up, wenn du ein **Minute Delay** setzt. Auf
+der Schaltfläche steht **Auf {n} anwenden** mit der Zahl der Kanäle, die sich
+ändern.
+
+Es gelten dieselben Regeln wie im Kanal-Editor, für jeden Kanal einzeln:
+**Direkte Quelle** und **Direkter Stream** schalten Transcoding, Aufnahme und
+Catch-up aus, **Direkter Stream** auch **Dauerhaft laufen lassen**. Ein Kanal,
+der schon alles so hat, bleibt unberührt und wird gezählt („{n} waren schon
+so.“).
+
+Ein Kanal, der eine gewünschte Option nicht haben kann, wird gar nicht geändert
+und mit dem Grund genannt: ein Transcoding-Profil für einen Kanal mit **Direkte
+Quelle** oder **Direkter Stream**, **Dauerhaft laufen lassen** für einen
+**Direkten Stream**, Uhrzeiten für einen Kanal, der nicht dauerhaft läuft. Ein
+Kanal, den jemand anderes ändert, während die Massenbearbeitung läuft, wird
+nicht überschrieben; er steht als fehlgeschlagen in der Liste mit „Das wurde
+inzwischen von jemand anderem geändert.“; führe die Massenbearbeitung für ihn
+erneut aus.
 
 > **Für VOD-Streams nimm die Seite VOD-Streams (Schaltfläche oben auf Bibliothek › Filme).** Der Tab **Streams**
 > zeigt immer die Aktionen für Live-Kanäle: **Kategorien** bietet dort nur
@@ -301,7 +341,11 @@ aufgehoben.
 „Wartung mit einem Klick – jedes Werkzeug zeigt vorher, was es betrifft.“
 Jedes Werkzeug hat ein Kennzeichen „{n} betroffen“ und den Button
 **Ausführen**. Bei 0 ist der Button gesperrt, bei Werkzeugen, die löschen oder
-abschalten, ist er rot. Die Zahlen werden alle 30 Sekunden neu geladen.
+abschalten, ist er rot. Die Zahlen werden alle 30 Sekunden neu geladen; die der
+Werkzeuge, die Lines löschen, werden höchstens einmal pro Minute gezählt („wird
+gezählt …“, bis die erste Zahl da ist). Eine Zahl, die sich nicht ermitteln
+ließ, steht als „konnte nicht gezählt werden“ da, nie als 0, und das Werkzeug
+lässt sich dann nicht ausführen.
 
 ### Vor dem Lauf: die Vorschau
 
@@ -311,9 +355,9 @@ Ausführen ändert nur, was hier steht:“
 
 | Werkzeug | Die Liste zeigt |
 |---|---|
-| **Ausgefallene Kanäle neu starten**, **Problem-Quellen prüfen**, **Doppelte Kanäle deaktivieren** | Kanäle mit ihrer Kategorie |
+| **Ausgefallene Kanäle neu starten**, **Kanäle ohne Ton oder Bild neu starten**, **Problem-Quellen prüfen**, **Doppelte Kanäle deaktivieren** | Kanäle mit ihrer Kategorie |
 | **Leere Live-Kategorien löschen** | Kategorien |
-| **Abgelaufene Lines löschen**, **Abgelaufene Test-Lines löschen**, **Abgelaufene und gesperrte Lines trennen**, **ISP-Sperren zurücksetzen** | Lines mit ihrem Ablaufdatum |
+| **Abgelaufene Lines löschen**, **Abgelaufene Test-Lines löschen**, **Test-Lines löschen**, **Nie benutzte Lines löschen**, **Abgelaufene und gesperrte Lines trennen**, **ISP-Sperren zurücksetzen** | Lines mit ihrem Ablaufdatum |
 | **EPG jetzt aktualisieren** | EPG-Quellen |
 | **Temporäre IP-Sperren aufheben** | gesperrte IPs mit dem Grund |
 
@@ -324,11 +368,18 @@ das aus, was in der Liste stand, und davon nur für das, was noch betroffen ist:
 Eine Line, die inzwischen verlängert wurde, wird nicht gelöscht.
 **Abbrechen** schließt das Fenster ohne Lauf.
 
-- **Ausgefallene Kanäle neu starten** erledigt höchstens 50 pro Lauf,
-  **Problem-Quellen prüfen** höchstens 30. Sind es mehr, steht im Fenster „Ein
+- **Ausgefallene Kanäle neu starten** und **Kanäle ohne Ton oder Bild neu
+  starten** erledigen höchstens 50 pro Lauf, **Problem-Quellen prüfen**
+  höchstens 30. Sind es mehr, steht im Fenster „Ein
   Durchlauf erledigt höchstens {n}; für den Rest erneut ausführen.“
 - Das Fenster listet höchstens 500 Einträge. Darunter steht „… und {n} weitere
   (Ausführen betrifft sie auch).“
+- Die Werkzeuge, die Lines löschen, nehmen nichts, was nicht auf der Liste
+  stand: „‚Ausführen‘ löscht nur Lines, die beim Erstellen dieser Liste darauf
+  standen und die Bedingungen noch erfüllen.“ Eine Line, die benutzt, bezahlt
+  oder verlängert wurde, nachdem du das Fenster geöffnet hast, bleibt. Eine
+  Liste, die älter als eine Stunde ist, wird abgelehnt: Öffne das Werkzeug
+  erneut.
 - **Temporäre IP-Sperren aufheben** hebt immer alle Sperren auf, die beim Lauf
   gelten.
 - **Fehlende TMDB-Daten laden** kann seine Titel nicht vorher auflisten: „Dieses
@@ -339,7 +390,8 @@ Eine Line, die inzwischen verlängert wurde, wird nicht gelöscht.
 
 | Werkzeug | Was es tut |
 |---|---|
-| **Ausgefallene Kanäle neu starten** | Startet aktive Live-Kanäle mit Catch-up, die nicht laufen. Höchstens 50 pro Lauf; sind es mehr, führst du es erneut aus. |
+| **Ausgefallene Kanäle neu starten** | Startet aktive Live-Kanäle mit Catch-up oder **Dauerhaft laufen lassen**, die nicht laufen. Höchstens 50 pro Lauf; sind es mehr, führst du es erneut aus. |
+| **Kanäle ohne Ton oder Bild neu starten** | Startet laufende Kanäle neu, deren Bild steht oder deren Ton fehlt oder stumm ist (die Zustände **Standbild** und **Kein Ton** der Kanalliste). Höchstens 50 pro Lauf. |
 | **Problem-Quellen prüfen** | Prüft die Quelle von Kanälen, die als nicht funktionierend markiert sind, höchstens 30 pro Lauf. Jede Prüfung belegt kurz eine Provider-Verbindung. |
 | **Doppelte Kanäle deaktivieren** | Streams mit derselben Quelle wie ein älterer Stream werden deaktiviert, der älteste bleibt. Das gilt auch für VOD-Streams. |
 | **Leere Live-Kategorien löschen** | Löscht Live-Kategorien ohne Kanal, auch wenn sie in einem Bouquet stehen. Eine Kategorie mit nur deaktivierten Kanälen gilt nicht als leer. |
@@ -349,7 +401,9 @@ Eine Line, die inzwischen verlängert wurde, wird nicht gelöscht.
 | Werkzeug | Was es tut |
 |---|---|
 | **Abgelaufene Lines löschen** | Löscht Lines, die vor mehr als N Tagen abgelaufen sind. N wählst du daneben: 7, 30 (Vorgabe), 90, 180 oder 365 Tage. Ohne Gutschrift. |
-| **Abgelaufene Test-Lines löschen** | Löscht alle abgelaufenen Testlines, egal wie lange her. |
+| **Abgelaufene Test-Lines löschen** | Löscht alle abgelaufenen Testlines, egal wie lange her. Eine Testline mit Bestellung oder Abrechnungs-ID bleibt. Eine verlängerte Testline ist eine normale Line und bleibt ebenfalls (siehe unten). |
+| **Test-Lines löschen** | Löscht Test-Lines, abgelaufen oder nicht: nur solche aus einem Testpaket, deren Ende nie über den Test hinaus verschoben wurde. Lines mit Bestellung, Credit-Buchung oder Abrechnungs-ID, importierte Lines und Lines, auf denen gerade jemand schaut, bleiben. |
+| **Nie benutzte Lines löschen** | Löscht Lines, die vor mehr als N Tagen angelegt und nie benutzt wurden: keine Verbindung, nichts geschaut, nie eine Box oder App gesehen. N wählst du daneben, mindestens 7 Tage. Lines aus der Zeit, bevor dieses Panel die erste Nutzung festhielt (das Update auf 2.1.0), und importierte Lines werden nie erfasst. Lines mit Bestellung, Credit-Buchung oder Abrechnungs-ID bleiben, ebenso Lines, die bei der ersten Nutzung starten (Aktivierungscodes). Von den Lines eines Resellers werden nur unberührte Test-Lines erfasst. |
 | **Abgelaufene und gesperrte Lines trennen** | Trennt Lines, die abgelaufen, deaktiviert oder gesperrt, aber noch verbunden sind. |
 | **ISP-Sperren zurücksetzen** | Lines mit ISP-Sperre binden sich bei der nächsten Nutzung neu an den Internetanbieter, z. B. nach einem Anbieterwechsel der Kunden. |
 
@@ -367,6 +421,27 @@ Eine Line, die inzwischen verlängert wurde, wird nicht gelöscht.
 | **Temporäre IP-Sperren aufheben** | IPs, die wegen Fehlversuchen oder zu vieler Anfragen gesperrt sind, können sich sofort wieder verbinden, auch auf den Load Balancern. |
 
 Jeder Lauf steht im Protokoll, mit Werkzeug, Anzahl und wer es ausgeführt hat.
+Bei den Werkzeugen, die Lines löschen, nennt ein Protokolleintrag „Werkzeuge ·
+Lines gelöscht“ zusätzlich die Lines (die ersten 200 mit ID und Benutzername und
+wie viele weitere).
+
+**Was diese Werkzeuge nie nehmen.** Im Zweifel bleibt eine Line:
+
+- **Eine verlängerte Testline ist eine normale Line.** Sobald das Ende einer
+  Testline über ihren Test hinaus verschoben wird (**Verlängern** um Tage, ein
+  neues Datum unter **Läuft ab**, die API), ist sie keine Testline mehr, mit
+  oder ohne Paket. Sie bekommt dann Ablauf-Erinnerungen wie jede Line, zählt im
+  Testline-Dialog als Test, der zur zahlenden Line wurde, und zählt nicht mehr
+  zu den **Laufenden Testlines** eines Resellers. Kein Werkzeug für Testlines
+  fasst sie an.
+- **Lines, die ein anderes System verkauft hat** (eine Abrechnungs-ID, zum
+  Beispiel aus WHMCS), und **importierte Lines** werden von **Test-Lines
+  löschen** und **Nie benutzte Lines löschen** nie erfasst.
+- **Nie benutzte Lines löschen** richtet sich nach der ersten Nutzung, die das
+  Panel seit dem Update auf 2.1.0 für jede Line festhält: eine Adresse, ein
+  Stream-Server, der die Line als schauend meldet, eine Portal-App, ein
+  Aktivierungscode, der startet. Für Lines aus der Zeit davor weiß es niemand
+  sicher, deshalb werden sie nie erfasst.
 
 > **Tipp:** **EPG jetzt aktualisieren** meldet „Erledigt“, sobald der Lauf
 > gestartet ist. Fertig ist es erst einige Zeit später.
@@ -378,7 +453,7 @@ Jeder Lauf steht im Protokoll, mit Werkzeug, Anzahl und wer es ausgeführt hat.
 | Seite | Inhaber, Admin | Mitarbeiter | Betrachter |
 |---|---|---|---|
 | **Massenbearbeitung** | alle Tabs | die Tabs, für deren Bereich (**Kanäle**, **Lines & Pakete**, **Reseller**) sie Schreibrecht haben; **Link prüfen** mit Schreibrecht für **Lines & Pakete** | keine Änderungen |
-| **Werkzeuge** | alles | mit Berechtigung **Einstellungen**: lesen = Liste sehen, schreiben = ausführen | kein Zugriff |
+| **Werkzeuge** | alles | mit Berechtigung **Einstellungen**: lesen = Liste sehen, schreiben = ausführen. Die Werkzeuge, die Lines löschen, brauchen zusätzlich Schreibrecht für **Lines & Pakete**; ohne es steht am Werkzeug „Dein Konto darf keine Lines bearbeiten und kann dieses Werkzeug daher nicht ausführen.“ | kein Zugriff |
 
 Reseller haben beide Seiten nicht. Die Aktionsleiste für Lines sehen sie aber in
 ihrer eigenen Liste **Lines**, nur für ihre eigenen Lines und ohne die

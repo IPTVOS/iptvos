@@ -8,6 +8,7 @@ package stats
 import (
 	"context"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -35,6 +36,8 @@ type Service struct {
 	history func() bool
 
 	engine atomic.Pointer[StatEngine] // the stream engine (engine.go); nil: no viewers
+
+	used sync.Map // line id → struct{}: its first use is on record (engine.go, markUsed)
 }
 
 func New(st *store.Store, c *cache.Cache, sys *sysmon.Monitor, log *i18n.Logger, tz func() *time.Location) *Service {

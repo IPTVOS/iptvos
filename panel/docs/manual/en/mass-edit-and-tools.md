@@ -86,6 +86,7 @@ selection is unclear and is cleared.
 | Category | **All categories** or a category of the chosen type |
 | Provider | **All providers**, **Own sources (no provider)** or one provider |
 | Status | **All**, **On**, **Disabled** |
+| Server | **All servers**, one stream server (the live channels whose server list names it) or **No server**. Only while the 2.0 stream engine runs. |
 | Search | **Name contains** and **Source URL contains** |
 
 ### Actions
@@ -98,7 +99,7 @@ selection is unclear and is cleared.
 | **Categories** | **Add**, **Remove** or **Replace**. The first category is the main one. |
 | **Bouquets** | **Add** or **Remove**. This only touches bouquets the channel is in on its own, not the bouquets of its category. |
 | **Servers** | "Choose the stream servers of the selected live channels". Only while the 2.0 stream engine runs. See below. |
-| **More** | **Provider**, **Title sync**, **Time offset**, **Auto restart**, **Catch-up (TV archive)** (the days to keep; a channel whose recording is off under **Advanced** is left as it is and named), **User agent of the main source**, **Referer of the main source** (empty = the provider's user agent, no referer). The last three are only for live channels with a source of their own. |
+| **More** | **Provider**, **Title sync**, **Time offset**, **Auto restart**, **Catch-up (TV archive)** (the days to keep; a channel whose recording is off under **Advanced** is left as it is and named), **User agent of the main source**, **Referer of the main source** (empty = the provider's user agent, no referer), **Advanced options** (see below; only while the 2.0 stream engine runs). The last four are only for live channels with a source of their own. |
 | **Delete** | Removes the channels for good from every bouquet and category. |
 
 ### Servers
@@ -124,6 +125,41 @@ section 5.7). The same button is in the action bar of **Live Streams**.
 The result: "Servers changed on {changed} channels; {unchanged} were already
 so." When some were skipped it adds "{n} left as they are: not live channels,
 or no server would be left."
+
+### Advanced options
+
+**More › Advanced options** sets the options of the channel editor's **Advanced**
+card for the whole selection: **Delivery**, **Transcoding profile**, **Stream all
+codecs**, **Allow recording**, **Minute Delay** with **If the recording is
+unavailable**, **Keep running**, **Restart on FPS drop**, **FPS threshold**, **Low
+latency on demand**, **Probe size**, **Generate PTS**, **Native frames**,
+**Auto-restart** and **Restart on edit** (chapter
+[Live Streams](./live-streams.md), section 5.6). The **Custom channel SID**
+belongs to one channel and is not there.
+
+"Every option stays as each channel has it until you change it here": each
+field reads **Leave as is** until you choose something else. Only what you
+changed is applied.
+
+Below the fields the panel counts before anything is changed: "{n} of {total}
+channels will change." and, if so, "{n} have these options already." Channels
+that cannot take the change are named with the reason under "{n} cannot take
+the change and stay as they are:", for example a VOD stream or custom channel
+("Only for live channels with a source of their own.") or a channel without
+catch-up when you set a **Minute Delay**. The button reads **Apply to {n}**
+with the number of channels that change.
+
+The same rules hold as in the channel editor, for every channel by itself:
+**Direct source** and **Direct stream** switch off transcoding, recording and
+catch-up, **Direct stream** also **Keep running**. A channel that already has
+everything is left alone and counted ("{n} were like this already.").
+
+A channel that cannot have an option you asked for is not changed at all and is
+named with the reason: a transcoding profile for a channel with **Direct
+source** or **Direct stream**, **Keep running** for a **Direct stream**, hours
+for a channel that is not kept running. A channel somebody else changes while
+the mass edit runs is not written over; it is listed as failed with "Somebody
+else changed this in the meantime."; run the mass edit for it again.
 
 > **For VOD streams use the VOD Streams page (button at the top of Library › Movies).** The **Streams** tab
 > always shows the actions for live channels: **Categories** only offers live
@@ -292,7 +328,10 @@ selected; if you close it earlier, the selection is cleared.
 "Maintenance in one click – each tool shows first how much it touches." Every
 tool has a badge "{n} affected" and the button **Run**. At 0 the button is
 locked; for tools that delete or switch off, it is red. The numbers reload every
-30 seconds.
+30 seconds; those of the tools that delete lines are counted at most once a
+minute ("counting…" until the first count is there). A number that could not be
+worked out shows as "could not be counted", never as 0, and the tool cannot
+run then.
 
 ### Before the run: the preview
 
@@ -302,9 +341,9 @@ here:"
 
 | Tool | The list shows |
 |---|---|
-| **Restart down channels**, **Check problem sources**, **Deactivate duplicate channels** | channels with their category |
+| **Restart down channels**, **Restart channels without sound or picture**, **Check problem sources**, **Deactivate duplicate channels** | channels with their category |
 | **Delete empty live categories** | categories |
-| **Delete expired lines**, **Delete expired test lines**, **Disconnect expired and blocked lines**, **Reset ISP locks** | lines with their expiry date |
+| **Delete expired lines**, **Delete expired test lines**, **Delete test lines**, **Delete lines never used**, **Disconnect expired and blocked lines**, **Reset ISP locks** | lines with their expiry date |
 | **Update EPG now** | EPG sources |
 | **Lift temporary IP bans** | banned IPs with the reason |
 
@@ -315,11 +354,16 @@ was listed, and of that only on what is still a target: a line that was
 extended in the meantime is not deleted. **Cancel** closes the window without a
 run.
 
-- **Restart down channels** handles at most 50 per run, **Check problem
-  sources** at most 30. If there are more, the window says "One run handles at
+- **Restart down channels** and **Restart channels without sound or picture**
+  handle at most 50 per run, **Check problem sources** at most 30. If there are more, the window says "One run handles at
   most {n}; run it again for the rest."
 - The window lists at most 500 entries. Below that: "… and {n} more (Run covers
   them too)."
+- The tools that delete lines take nothing that was not on the list: "Run
+  deletes only lines that were on this list when it was made, and only those
+  that still qualify." A line that was used, paid for or extended after you
+  opened the window stays. A list older than an hour is refused: open the tool
+  again.
 - **Lift temporary IP bans** always lifts every ban that is in force when it
   runs.
 - **Fetch missing TMDB data** cannot list its titles in advance: "This tool
@@ -330,7 +374,8 @@ run.
 
 | Tool | What it does |
 |---|---|
-| **Restart down channels** | Starts active live channels with catch-up that are not running. At most 50 per run; if there are more, run it again. |
+| **Restart down channels** | Starts active live channels with catch-up or **Keep running** that are not running. At most 50 per run; if there are more, run it again. |
+| **Restart channels without sound or picture** | Restarts running channels whose picture stands still, or whose sound is missing or silent (the states **Frozen picture** and **No audio** of the channel list). At most 50 per run. |
 | **Check problem sources** | Checks the source of channels marked as not working, at most 30 per run. Each check briefly uses a provider connection. |
 | **Deactivate duplicate channels** | Streams with the same source as an older stream are deactivated, the oldest stays. This includes VOD streams. |
 | **Delete empty live categories** | Deletes live categories without a channel, even if they are in a bouquet. A category with only deactivated channels does not count as empty. |
@@ -340,7 +385,9 @@ run.
 | Tool | What it does |
 |---|---|
 | **Delete expired lines** | Deletes lines that expired more than N days ago. You choose N next to it: 7, 30 (default), 90, 180 or 365 days. No refund. |
-| **Delete expired test lines** | Deletes every expired test line, however long ago. |
+| **Delete expired test lines** | Deletes every expired test line, however long ago. A test line with an order or a billing ID stays. A test line that was extended is a normal line and stays too (see below). |
+| **Delete test lines** | Deletes test lines, expired or not: only those made from a trial package whose end was never moved beyond the trial. Lines with an order, credits or a billing ID behind them, imported lines and lines somebody is watching on stay. |
+| **Delete lines never used** | Deletes lines created more than N days ago that were never used: no connection, nothing watched, no box or app ever seen. You choose N next to it, 7 days at least. Lines from before this panel began to note the first use (the update to 2.1.0) and imported lines are never taken. Lines with an order, credits or a billing ID behind them stay, and so do lines that start on first use (activation codes). Of a reseller's lines only untouched test lines are taken. |
 | **Disconnect expired and blocked lines** | Disconnects lines that are expired, disabled or banned but still connected. |
 | **Reset ISP locks** | Lines with an ISP lock bind to the internet provider of their next use again, e.g. after customers changed provider. |
 
@@ -357,7 +404,25 @@ run.
 |---|---|
 | **Lift temporary IP bans** | IPs banned for failed logins or too many requests can connect again at once, on the load balancers too. |
 
-Every run is written to the log, with the tool, the number and who ran it.
+Every run is written to the log, with the tool, the number and who ran it. For
+the tools that delete lines a log entry "Tools · lines deleted" also
+names the lines (the first 200 with ID and username, and how many more).
+
+**What these tools never take.** In doubt a line stays:
+
+- **A test line that was extended is a normal line.** As soon as a test line's
+  end moves beyond its trial (**Extend** by days, a new **Expires** date, the
+  API), it stops being a test line, with or without a package. It then gets
+  expiry reminders like any line, counts as a test that became a paying line in
+  the test line dialog, and no longer counts against a reseller's **Running
+  test lines**. No tool for test lines touches it.
+- **Lines another system sold** (a billing ID, for example from WHMCS) and
+  **imported lines** are never taken by **Delete test lines** and **Delete
+  lines never used**.
+- **Delete lines never used** goes by the first use the panel notes for every
+  line since the update to 2.1.0: an address, a stream server that reports the
+  line watching, a portal app, an activation code that starts. For lines made
+  before that update nobody knows for sure, so they are never taken.
 
 > **Tip:** **Update EPG now** reports "Done" as soon as the run has started. It
 > finishes some time later.
@@ -369,7 +434,7 @@ Every run is written to the log, with the tool, the number and who ran it.
 | Page | Owner, admin | Staff | Viewer |
 |---|---|---|---|
 | **Mass Edit** | all tabs | the tabs for whose area (**Channels**, **Lines & packages**, **Resellers**) they have write access; **Check link** with write access to **Lines & packages** | no changes |
-| **Tools** | everything | with the **Settings** right: read = see the list, write = run | no access |
+| **Tools** | everything | with the **Settings** right: read = see the list, write = run. The tools that delete lines also need write access to **Lines & packages**; without it the tool says "Your account may not edit lines, so it cannot run this tool." | no access |
 
 Resellers have neither page. They do get the line action bar in their own
 **Lines** list, for their own lines only and without the team actions
