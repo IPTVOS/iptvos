@@ -78,7 +78,21 @@ const (
 	// The message is whole. An agent before it ignores the message: Main
 	// sends viewers through a proxy only to servers of protocol 23.
 	MsgProxy = "proxy"
+	// MsgPictures carries Pictures: the running channels this server makes
+	// live pictures of (POST /lb/v1/picture). The message is whole; nil or
+	// without channels: none. Additive, no protocol version: Main sends it
+	// only to agents whose report says Pictures, and an agent sends pictures
+	// only once it was asked.
+	MsgPictures = "pictures"
 )
+
+// Pictures is what Main asks of one server (MsgPictures). A channel is in the
+// list of one server only. The list starts nothing: a channel that does not
+// run there, or has no frame to decode, gives no picture.
+type Pictures struct {
+	EverySeconds int      `json:"every_s"`  // the time between two pictures of a channel
+	Channels     []string `json:"channels"` // the agent's channel ids
+}
 
 // ViewerHeader carries the viewer's address from a proxy server to the
 // stream server behind it (#191). A stream server reads it only on a
@@ -131,6 +145,8 @@ type Message struct {
 	CertName string `json:"cert_name,omitempty"`
 
 	Proxy *ProxyConfig `json:"proxy,omitempty"` // MsgProxy
+
+	Pictures *Pictures `json:"pictures,omitempty"` // MsgPictures
 
 	Moved *MainMoved `json:"moved,omitempty"` // MsgMainMoved (protocol 24, #147; moved.go)
 }
@@ -711,6 +727,9 @@ type Report struct {
 	// not a proxy).
 	NamedCerts []CertInfo   `json:"named_certs,omitempty"`
 	Proxy      *ProxyReport `json:"proxy,omitempty"`
+	// Pictures: the agent can make live pictures (MsgPictures): it knows the
+	// message and its FFmpeg is there. Additive.
+	Pictures bool `json:"pictures,omitempty"`
 }
 
 // Update states of an agent (UpdateStatus.State).

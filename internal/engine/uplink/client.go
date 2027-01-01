@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -340,4 +341,29 @@ func (c *Client) VODSource(ctx context.Context, req VODSourceRequest) (VODSource
 		return src, errors.New("title source: bad answer")
 	}
 	return src, nil
+}
+
+// ErrPictureRefused: Main did not take a picture (it no longer asks for it).
+var ErrPictureRefused = errors.New("picture refused")
+
+// Picture sends Main the newest live picture of a channel (a JPEG), which
+// Main asked for (MsgPictures).
+func (c *Client) Picture(ctx context.Context, channel string, jpeg []byte) error {
+	c.init()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.MainURL()+"/lb/v1/picture?channel="+url.QueryEscape(channel), bytes.NewReader(jpeg))
+	if err != nil {
+		return err
+	}
+	hr.Header.Set("Content-Type", "image/jpeg")
+	resp, err := c.http.Do(hr)
+	if err != nil {
+		return errors.New("picture: main not reachable")
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("%w: HTTP %d", ErrPictureRefused, resp.StatusCode)
+	}
+	return nil
 }

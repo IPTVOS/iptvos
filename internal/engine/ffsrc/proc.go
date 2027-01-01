@@ -131,11 +131,11 @@ type proc struct {
 }
 
 // start runs FFmpeg with args; its stdout is p.out.
-func (r *Runner) start(args []string) (*proc, error) { return r.startIO(args, false) }
+func (r *Runner) start(args []string) (*proc, error) { return r.startIO(args, false, 0) }
 
 // startIO runs FFmpeg with args; its stdout is p.out and, with stdin, its
-// stdin p.in.
-func (r *Runner) startIO(args []string, stdin bool) (*proc, error) {
+// stdin p.in. nice lowers its priority (0: unchanged).
+func (r *Runner) startIO(args []string, stdin bool, nice int) (*proc, error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -180,7 +180,7 @@ func (r *Runner) startIO(args []string, stdin bool) (*proc, error) {
 	}
 	pid := cmd.Process.Pid
 	// right after the start, before FFmpeg opened its input (ffx.Limit)
-	if err := ffx.Limit(pid, r.RlimitAS, 0); err != nil {
+	if err := ffx.Limit(pid, r.RlimitAS, nice); err != nil {
 		r.Log.Warn("ffmpeg: limits not applied", "err", err)
 	}
 	r.procs.Add(1)

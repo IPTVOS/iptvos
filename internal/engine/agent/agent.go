@@ -180,6 +180,7 @@ type Agent struct {
 	slots        slotState                // provider connections from Main's account pool (slots.go)
 	direct       directState              // Direct Stream viewers per channel (direct.go)
 	ov           *overlayMgr              // visible fingerprints (overlay.go)
+	pics         *pictures                // live pictures (pictures.go)
 	fpMarks      atomic.Uint64            // invisible marks written (fingerprint.go)
 
 	mu      sync.Mutex
@@ -219,6 +220,7 @@ func New(cfg Config, t channel.Timing, log *slog.Logger) *Agent {
 	a.HLSSession, a.HLSReadyWait = 60*time.Second, 20*time.Second
 	a.hls = newHLSServer(a, cfg.HLS)
 	a.ov = newOverlayMgr(a, cfg.Fingerprint)
+	a.pics = newPictures(a)
 	go a.autoRestartLoop()
 	return a
 }
