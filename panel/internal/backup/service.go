@@ -108,6 +108,7 @@ type Service struct {
 	running bool
 	// the backup being tested ("": none); never beside a backup being made
 	checking string
+	clearing bool      // what a cut-off test left is being removed (Run)
 	tried    time.Time // the last automatic backup's start (Run only)
 
 	// the second place (remote.go)
@@ -329,7 +330,7 @@ func (s *Service) StartNamed(ctx context.Context, auto bool) (string, error) {
 		return "", err
 	}
 	s.mu.Lock()
-	if s.running || s.checking != "" {
+	if s.busy() {
 		s.mu.Unlock()
 		return "", ErrBusy
 	}
@@ -525,9 +526,15 @@ func (s *Service) Run(ctx context.Context) {
 		}
 	}
 	if s.src.DatabaseURL != "" { // what a test left that a restart cut off
+		s.mu.Lock()
+		s.clearing = true
+		s.mu.Unlock()
 		if err := s.clearCheckDB(ctx); err != nil && ctx.Err() == nil {
 			s.log.Warn("log.backup_check_left", "error", err.Error())
 		}
+		s.mu.Lock()
+		s.clearing = false
+		s.mu.Unlock()
 	}
 	go s.runRemote(ctx)
 	t := time.NewTicker(time.Minute)

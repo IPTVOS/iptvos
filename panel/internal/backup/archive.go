@@ -361,7 +361,7 @@ func (e *entryReader) Read(p []byte) (int, error) {
 		}
 		var b [4]byte
 		if _, err := io.ReadFull(e.r, b[:]); err != nil {
-			return 0, io.ErrUnexpectedEOF
+			return 0, readErr(err)
 		}
 		e.left = binary.BigEndian.Uint32(b[:])
 		if e.left == 0 {
@@ -375,7 +375,7 @@ func (e *entryReader) Read(p []byte) (int, error) {
 	k, err := e.r.Read(p)
 	e.left -= uint32(k)
 	if err == io.EOF {
-		err = io.ErrUnexpectedEOF
+		err = ErrDamaged
 	}
 	return k, err
 }

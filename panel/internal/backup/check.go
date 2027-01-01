@@ -23,6 +23,7 @@ import (
 
 const (
 	checkKey    = "backup_check"
+	checkAuto   = "backup_check_auto" // the last one by itself: one by hand does not stand in for it
 	checkSuffix = "_check"
 	// the weekly test follows an automatic backup: a little less than a week,
 	// so the same hour next week counts
@@ -31,7 +32,7 @@ const (
 
 // Check is how the last restore test went.
 type Check struct {
-	At   time.Time `json:"at"`
+	At   time.Time `json:"at"` // when it began
 	OK   bool      `json:"ok"`
 	Auto bool      `json:"auto"`
 	Name string    `json:"name"`
@@ -74,9 +75,20 @@ func (s *Service) Checking() string {
 	return s.checking
 }
 
+// Busy tells whether a backup is being made or tested.
+func (s *Service) Busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.busy()
+}
+
+func (s *Service) busy() bool { return s.running || s.checking != "" || s.clearing } // s.mu held
+
 // LastCheck is how the last restore test went (nil: none yet).
-func (s *Service) LastCheck(ctx context.Context) *Check {
-	raw, err := s.st.Setting(ctx, checkKey, "")
+func (s *Service) LastCheck(ctx context.Context) *Check { return s.readCheck(ctx, checkKey) }
+
+func (s *Service) readCheck(ctx context.Context, key string) *Check {
+	raw, err := s.st.Setting(ctx, key, "")
 	if err != nil || raw == "" {
 		return nil
 	}
@@ -94,7 +106,7 @@ func (s *Service) CheckProblem(ctx context.Context) string {
 	if v, err := s.Settings(ctx); err != nil || !v.Check || v.Schedule == "off" {
 		return ""
 	}
-	if c := s.LastCheck(ctx); c != nil && !c.OK && c.Auto {
+	if c := s.readCheck(ctx, checkAuto); c != nil && !c.OK {
 		return c.Reason
 	}
 	return ""
@@ -119,7 +131,7 @@ func (s *Service) StartCheck(ctx context.Context, name string, auto bool) error 
 		return err
 	}
 	s.mu.Lock()
-	if s.running || s.checking != "" {
+	if s.busy() {
 		s.mu.Unlock()
 		f.Close()
 		return ErrBusy
@@ -134,7 +146,7 @@ func (s *Service) StartCheck(ctx context.Context, name string, auto bool) error 
 		began := s.now()
 		c := Check{Name: name, Auto: auto}
 		err := s.check(cctx, f, pass, &c)
-		c.At, c.OK = s.now().UTC(), err == nil
+		c.At, c.OK = began.UTC(), err == nil
 		c.Seconds = int64(s.now().Sub(began).Seconds())
 		if err != nil {
 			c.Reason, c.Error = checkOther, err.Error()
@@ -147,8 +159,14 @@ func (s *Service) StartCheck(ctx context.Context, name string, auto bool) error 
 			s.log.Info("log.backup_check_ok", "name", name, "lines", strconv.FormatInt(c.Lines, 10), "channels", strconv.FormatInt(c.Channels, 10))
 		}
 		b, _ := json.Marshal(c)
-		if err := s.st.SetSetting(context.WithoutCancel(ctx), checkKey, string(b)); err != nil {
-			s.log.Warn("log.backup_check_failed", "name", name, "error", err.Error())
+		keys := []string{checkKey}
+		if auto {
+			keys = append(keys, checkAuto)
+		}
+		for _, k := range keys {
+			if err := s.st.SetSetting(context.WithoutCancel(ctx), k, string(b)); err != nil {
+				s.log.Warn("log.backup_check_failed", "name", name, "error", err.Error())
+			}
 		}
 	}()
 	return nil
@@ -295,7 +313,7 @@ func (s *Service) checkDue(ctx context.Context) bool {
 	if err != nil || !v.Check {
 		return false
 	}
-	c := s.LastCheck(ctx)
+	c := s.readCheck(ctx, checkAuto)
 	// a failed one is tried again with the next automatic backup
 	return c == nil || !c.OK || c.At.After(s.now()) || s.now().Sub(c.At) >= checkEvery
 }

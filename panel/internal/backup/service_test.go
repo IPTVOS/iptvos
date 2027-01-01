@@ -264,13 +264,15 @@ func TestAutomaticBackup(t *testing.T) {
 	}
 }
 
-// TestCheckDue: once a week, and again with the next backup after a failure.
+// TestCheckDue: once a week, and again with the next backup after a failure; one
+// made by hand since changes nothing.
 func TestCheckDue(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2027, 1, 10, 3, 0, 30, 0, time.UTC)
 	st := memStore{}
 	s := New(st, plainBox{}, t.TempDir(), Source{}, nil, nopLog{})
 	s.now = func() time.Time { return now }
+	st[checkKey] = `{"at":"2027-01-10T02:00:00Z","ok":true,"auto":false}`
 	if s.checkDue(ctx) {
 		t.Error("due while it is off")
 	}
@@ -286,10 +288,9 @@ func TestCheckDue(t *testing.T) {
 		{`{"at":"2027-01-09T03:10:00Z","ok":true,"auto":true}`, false, ""},
 		{`{"at":"2027-01-03T03:10:00Z","ok":true,"auto":true}`, true, ""}, // the same hour a week ago, and the minutes the test took
 		{`{"at":"2027-01-09T03:10:00Z","ok":false,"auto":true,"reason":"admin.bkt_reason_damaged"}`, true, "admin.bkt_reason_damaged"},
-		{`{"at":"2027-01-09T03:10:00Z","ok":false,"auto":false,"reason":"admin.bkt_reason_damaged"}`, true, ""},
 		{`{"at":"2027-02-09T03:10:00Z","ok":true,"auto":true}`, true, ""}, // the clock was ahead
 	} {
-		st[checkKey] = c.last
+		st[checkAuto] = c.last
 		if got := s.checkDue(ctx); got != c.due {
 			t.Errorf("%s: due is %v", c.last, got)
 		}
