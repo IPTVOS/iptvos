@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, Check, ChevronDown, CircleAlert, Clock, ExternalLink, FileVideo, HardDrive, Languages as LanguagesIcon, Layers, Link2, ListVideo, Pencil, Play, RefreshCw, Replace, Server, Star, Trash2, Undo2 } from 'lucide-react';
@@ -12,7 +12,7 @@ import {
   Alert, BackLink, Badge, Button, Card, CardBody, CardHeader, DangerModal, EmptyState, Menu, Modal, SearchInput, Select, Skeleton, Tabs, cn, useConfirmAction, useToast,
   type MenuItem } from '../../components/ui';
 import { listAddress } from '../../lib/backToList';
-import { faultText } from '../../lib/fileFault';
+import { faultText, faultWatch, unanswered, type FaultWatch } from '../../lib/fileFault';
 import { ReplaceFileModal } from '../EngineVODCard';
 import { useTitleServerNames } from '../ServerPicker';
 import { Poster, resLabel } from '../vod/Poster';
@@ -258,6 +258,20 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [replace, setReplace] = useState<{ id: number; name: string } | null>(null);
   const [edit, setEdit] = useState<VODFile | null>(null);
+  // files being checked: looked at until the server's answer differs, or for two minutes
+  const [watch, setWatch] = useState<FaultWatch[]>([]);
+  const changed = useCallback(() => ['vod-item', 'title-detail', 'titles', 'titles-stats', 'vod-libraries', 'vod-overview'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })), [qc]);
+  const watching = watch.length > 0;
+  useEffect(() => {
+    if (!watching) return;
+    const h = setInterval(() => { setWatch((w) => w.filter((x) => x.until > Date.now())); void qc.invalidateQueries({ queryKey: ['vod-item', id] }); }, 5_000);
+    return () => clearInterval(h);
+  }, [watching, id, qc]);
+  useEffect(() => {
+    if (!q.data || !watching) return;
+    const open = unanswered(watch, q.data.files);
+    if (open.length < watch.length) { setWatch(open); changed(); }
+  }, [q.data, watch, watching, changed]);
   if (q.isLoading) return <Skeleton className="h-96" />;
   if (q.isLoadingError) return <><BackLink to="/movies" /><Alert tone="danger" className="mt-3">{(q.error as Error).message}</Alert></>;
   if (!q.data) return <EmptyState title={t('admin.not_found')} />;
@@ -267,7 +281,6 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
   if (kind !== item.kind) return <Navigate to={titlePath(item.kind, id)} replace />; // /vod/<id>, or the other kind's address
   const lib = libs.data?.find((l) => l.id === item.library_id);
   const list = listAddress(path, lib ? `${path}?library=${lib.id}` : path); // as it was left
-  const changed = () => ['vod-item', 'title-detail', 'titles', 'titles-stats', 'vod-libraries', 'vod-overview'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const saved = async (work: Promise<unknown>) => { await work; toast(t('admin.saved')); changed(); };
   const links = files.filter((f) => !isOwn(f));
   const offProviders = [...new Set(files.filter((f) => f.provider_off).map((f) => f.provider ?? ''))];
@@ -283,7 +296,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
       onRemove={() => void confirm({ title: t('admin.tt_remove_link_title'), description: t('admin.tt_remove_link_desc'), confirmLabel: t('admin.tt_remove'), danger: true, success: t('admin.deleted'),
         action: async () => { await api('DELETE', `/api/admin/vod/files/${f.id}`); changed(); } })}
       onReplace={() => setReplace({ id: f.engine_id ?? 0, name: f.rel_path })}
-      onCheck={() => void api('POST', `/api/admin/engine/vod/${f.engine_id}/check`).then(() => { toast(t('admin.vf_checking')); setTimeout(changed, 15_000); }, (e) => toast((e as Error).message, 'error'))}
+      onCheck={() => void api('POST', `/api/admin/engine/vod/${f.engine_id}/check`).then(() => { toast(t('admin.vf_checking')); setWatch((w) => [...w.filter((x) => x.id !== f.engine_id), faultWatch(f)]); }, (e) => toast((e as Error).message, 'error'))}
       onDelete={() => void confirm({ title: t('admin.evod_delete_title', { name: f.rel_path }), description: t('admin.vf_delete_desc'), confirmLabel: t('admin.vf_delete'), danger: true, success: t('admin.deleted'),
         action: async () => {
           await api('DELETE', `/api/admin/engine/vod/${f.engine_id}`);
