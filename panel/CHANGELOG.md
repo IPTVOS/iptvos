@@ -10,6 +10,7 @@
 
 ### Changed
 - **Free trials** of a reseller's storefront keep to the reseller's limits for test lines, and are not offered when it may make none. Trials of your own storefronts have no limit, as before.
+- **Replace file:** the new file is checked before it takes over. If something is wrong with it too, the old file stays, and you choose: delete the new one or use it all the same. **Update your stream servers** for it.
 - **Parental PIN of a box:** shown only to who may change the line. The **Viewer** role and read-only API keys see that one is set.
 
 ## [2.0.6] - 2027-01-01

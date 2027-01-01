@@ -921,7 +921,8 @@ export interface VODFile {
   fault?: FileFault; // a file on a stream server: what is wrong with it
   fault_detail?: string;
   fault_at?: string;
-  replacing?: 'queued' | 'importing' | 'failed'; // the file being imported in its place
+  replacing?: 'queued' | 'importing' | 'checking' | 'faulty' | 'failed'; // the file being imported in its place
+  replacing_id?: number;
   by_hand?: boolean; // the link was edited: it no longer follows the playlist's
   playlist_url?: string; // that one
   user_agent?: string;

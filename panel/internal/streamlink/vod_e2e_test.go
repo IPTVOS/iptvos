@@ -72,6 +72,9 @@ func pinnedSource(ctx context.Context, src string) (string, func() ([]byte, erro
 // the subtitles that came with a copy (Job.Subs) are taken as they are.
 func (m fakeMedia) Derive(ctx context.Context, j ingest.Job, _, dir string, out *ingest.Output) error {
 	p, _ := m.Probe(ctx, "")
+	if strings.Contains(filepath.Base(j.Source), "Nopicture") {
+		p.Streams = p.Streams[1:] // the library check finds no video in it
+	}
 	out.Probe = &p
 	subs := map[string][]byte{}
 	if strings.Contains(filepath.Base(j.Source), "Subtitled") && len(j.Subs) == 0 {

@@ -324,6 +324,9 @@ Auf der Seite des Titels hat die Datei diese Aktionen:
   ist, übernimmt sie den Titel, und die alte Datei wird gelöscht. Poster,
   Kategorien, Favoriten und die Stelle, an der Zuschauer aufgehört haben,
   bleiben.“ Der Name der neuen Datei spielt keine Rolle.
+  Bevor sie übernimmt, prüft der Server auch die neue Datei. Stimmt etwas nicht
+  mit ihr, bleibt die alte: **Neue Datei löschen** und eine andere importieren,
+  oder sie mit **Neue Datei verwenden** trotzdem nehmen.
 - **Datei löschen**: Ein Film oder eine Folge ohne weitere Datei verlässt die
   Bibliothek.
 - **Erneut prüfen**: Der Heimserver prüft die Datei sofort, z. B. nachdem du die

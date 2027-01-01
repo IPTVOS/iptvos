@@ -546,6 +546,10 @@ type VODStatus struct {
 	Faults      []VODFault `json:"faults,omitempty"`
 	FaultsMore  bool       `json:"faults_more,omitempty"`
 	LibraryGone bool       `json:"library_gone,omitempty"`
+	// Checked: the files checked because Main asked (VODImport.Check), the
+	// newest last, at most 100 and since the node's start: Faults has the
+	// result of their check. nil: an older agent, which does not say so.
+	Checked []string `json:"checked"`
 }
 
 // Reasons of a VODFault; Main words them.

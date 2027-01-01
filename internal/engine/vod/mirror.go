@@ -245,6 +245,7 @@ type Status struct {
 	Faults      []uplink.VODFault
 	FaultsMore  bool
 	LibraryGone bool
+	Checked     []string
 }
 
 // Status returns the node's VOD status; at most max jobs of the queue.
@@ -262,6 +263,7 @@ func (n *Node) Status(max int) Status {
 	if n.ffmpeg {
 		st.NoFFmpeg = n.runner.Available() != nil
 	}
+	st.Checked = n.check.checked() // before the faults: these have the results then
 	st.Faults, st.FaultsMore, st.LibraryGone = n.check.faults(maxFaults)
 	for _, j := range n.pipe.Queue().Jobs {
 		if j.Stage == ingest.StageReady || j.Stage == ingest.StageRemoved {

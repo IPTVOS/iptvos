@@ -607,7 +607,7 @@ func (a *Agent) vodStatus() *uplink.VODStatus {
 	n := a.vod.node
 	st := n.Status(maxQueue)
 	out := &uplink.VODStatus{Library: st.Library, Cache: st.Cache, NoFFmpeg: st.NoFFmpeg, PinsTooBig: st.PinsTooBig,
-		Moves: a.vod.imp != nil, Checks: st.Library, Faults: st.Faults, FaultsMore: st.FaultsMore, LibraryGone: st.LibraryGone}
+		Moves: a.vod.imp != nil, Checks: st.Library, Faults: st.Faults, FaultsMore: st.FaultsMore, LibraryGone: st.LibraryGone, Checked: st.Checked}
 	if dir := n.LibraryDir(); dir != "" {
 		if u, err := record.DiskUsage(dir); err == nil {
 			out.Capacity, out.Free = int64(u.Total), int64(u.Free)

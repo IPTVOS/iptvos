@@ -205,3 +205,27 @@ func TestCheckTurns(t *testing.T) {
 	}
 	wantFault(t, n, other.ID, "")
 }
+
+// TestCheckTold: what Main asked about is named once it was checked, the
+// newest last; a round's own checks are not.
+func TestCheckTold(t *testing.T) {
+	n, j := home(t, "film.mkv", film(), nil)
+	c := n.check
+	c.one(context.Background(), j.ID, false)
+	if got := n.Status(10).Checked; got == nil || len(got) != 0 {
+		t.Fatalf("before Main asked: %v", got)
+	}
+	for i := range maxChecked + 5 {
+		c.told(string(rune('a' + i%26)))
+	}
+	c.told(j.ID)
+	c.told(j.ID)
+	if got := n.Status(10).Checked; len(got) != 27 || got[26] != j.ID {
+		t.Fatalf("checked %v", got)
+	}
+	c.gone = true
+	c.told("away")
+	if got := n.Status(10).Checked; len(got) != 27 {
+		t.Fatalf("checked without its disk: %v", got)
+	}
+}

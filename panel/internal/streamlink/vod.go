@@ -74,6 +74,9 @@ type vodMain struct {
 	// uploads coming in now (vodUpload); a row "uploading" that is not
 	// here was cut off (a panel restart): it fails (#71)
 	uploading map[int64]bool
+	// new files to put in an old one's place although something is wrong
+	// with them (vodUse)
+	useAnyway map[int64]bool
 	maxBytes  int64 // the largest file (setting engine_vod_max_gb), loaded with the files
 	// the admin's move requests (vod_move.go), applied by the next tick; the
 	// failed copies of a move (another origin next time)
@@ -93,7 +96,7 @@ func (v *vodMain) init() {
 		v.retryAt, v.uploading, v.retryPending = map[int64]time.Time{}, map[int64]bool{}, map[int64]time.Time{}
 		v.moves, v.moveTries = map[int64]vodMoveReq{}, map[int64]int{}
 		v.failAt, v.finished, v.started = map[int64]time.Time{}, map[int64]bool{}, time.Now()
-		v.expanded = map[int64]bool{}
+		v.expanded, v.useAnyway = map[int64]bool{}, map[int64]bool{}
 	}
 }
 
@@ -320,10 +323,10 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 				f.LibraryID = library(f.Kind) // a library of its kind made since
 			}
 			e.vodMoveTick(f, srv, rows, known, days, now)
-			if f.Replaces == nil || f.Titled || e.vodReplace(ctx, f) {
+			faults.note(f)
+			if f.Replaces == nil || f.Titled || e.vodMayReplace(f, files, srv, now) && e.vodReplace(ctx, f) {
 				e.vodReadyFile(ctx, f, srv, mirrored, now)
 			}
-			faults.note(f)
 			if p := media[f.ID]; p != nil && f.Media == nil {
 				f.Media = mediaOf(p)
 			}

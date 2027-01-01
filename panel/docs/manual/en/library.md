@@ -308,6 +308,9 @@ On the title's page, the file has these actions:
   import. "The new file is imported first. Once it is ready it takes over the
   title, and the old file is deleted. Posters, categories, favorites and where
   viewers stopped stay." The name of the new file does not matter.
+  Before it takes over, its server checks the new file too. If something is wrong
+  with it, the old file stays: **Delete the new file** and import another one, or
+  take it all the same with **Use the new file**.
 - **Delete file**: a movie or an episode without another file leaves the library.
 - **Check again**: the home server checks the file at once, e.g. after you put the
   right file back.

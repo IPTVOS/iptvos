@@ -113,7 +113,9 @@ function InApps({ item, categoryId, place }: { item: VODItem; categoryId: number
 const isOwn = (f: VODFile) => !!f.engine_id;
 
 /** One link or file of a title: what it is, where it plays from, and what can be done with it. */
-function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove, onReplace, onCheck, onDelete }: { f: VODFile; last: boolean; onPlay: () => void; onEdit: () => void; onSame: () => void; onPlaylistLink: () => void; onRemove: () => void; onReplace: () => void; onCheck: () => void; onDelete: () => void }) {
+const REPLACING: Record<string, string> = { checking: 'admin.vf_replacing_check', faulty: 'admin.vf_replacing_faulty', failed: 'admin.vf_replacing_failed' };
+
+function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove, onReplace, onCheck, onDelete, onUseNew, onDeleteNew }: { f: VODFile; last: boolean; onPlay: () => void; onEdit: () => void; onSame: () => void; onPlaylistLink: () => void; onRemove: () => void; onReplace: () => void; onCheck: () => void; onDelete: () => void; onUseNew: () => void; onDeleteNew: () => void }) {
   const { t, lang } = useI18n();
   const { canWrite } = useAuth();
   const names = useTitleServerNames();
@@ -153,13 +155,17 @@ function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove, 
       {f.fault && (
         <div className="mt-2 mb-2 space-y-2">
           <p className="text-danger" title={f.fault_detail}>{faultText(f.fault, f.fault_detail, t)} {f.fault_at && <span className="text-xs text-muted">{t('admin.vf_since', { date: fmtDate(f.fault_at, lang) })}</span>}</p>
-          {canWrite && !(f.replacing === 'queued' || f.replacing === 'importing') && <div className="flex flex-wrap gap-2">
+          {canWrite && (!f.replacing || f.replacing === 'failed') && <div className="flex flex-wrap gap-2">
             <Button size="sm" icon={<Replace />} onClick={onReplace}>{t('admin.vf_replace')}</Button>
             <Button size="sm" icon={<Trash2 />} onClick={onDelete}>{t('admin.vf_delete')}</Button>
           </div>}
         </div>
       )}
-      {f.replacing && <p className={cn('mt-1 text-xs', f.replacing === 'failed' ? 'text-danger' : 'text-text-2')}>{t(f.replacing === 'failed' ? 'admin.vf_replacing_failed' : 'admin.vf_replacing')}</p>}
+      {f.replacing && <p className={cn('mt-1 text-xs', f.replacing === 'failed' || f.replacing === 'faulty' ? 'text-danger' : 'text-text-2')}>{t(REPLACING[f.replacing] ?? 'admin.vf_replacing')}</p>}
+      {canWrite && f.replacing === 'faulty' && <div className="mt-2 mb-2 flex flex-wrap gap-2">
+        <Button size="sm" icon={<Check />} onClick={onUseNew}>{t('admin.vf_use_new')}</Button>
+        <Button size="sm" icon={<Trash2 />} onClick={onDeleteNew}>{t('admin.vf_delete_new')}</Button>
+      </div>}
       {where && <code className="mt-1 block truncate text-xs text-text-2 select-all" title={where}>{where}</code>}
       <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted">
         <span>{t('admin.tt_plays_from')}: {own ? f.node_name || '–' : names(f.server_ids).join(', ')}</span>
@@ -281,7 +287,11 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
           await api('DELETE', `/api/admin/engine/vod/${f.engine_id}`);
           if (files.length < 2) navigate(list, { replace: true }); // the title went with its only file
           changed();
-        } })} />
+        } })}
+      onUseNew={() => void confirm({ title: t('admin.vf_use_new'), description: t('admin.vf_use_new_desc'), confirmLabel: t('admin.vf_use_new'), success: t('admin.saved'),
+        action: async () => { await api('POST', `/api/admin/engine/vod/${f.replacing_id}/use`); setTimeout(changed, 5_000); } })}
+      onDeleteNew={() => void confirm({ title: t('admin.vf_delete_new'), description: t('admin.vf_delete_new_desc'), confirmLabel: t('admin.vf_delete_new'), danger: true, success: t('admin.deleted'),
+        action: async () => { await api('DELETE', `/api/admin/engine/vod/${f.replacing_id}`); changed(); } })} />
   );
   const loose = series ? files.filter((f) => !f.episode_id) : files;
   const menu: (MenuItem | 'separator')[] = [

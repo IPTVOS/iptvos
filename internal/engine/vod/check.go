@@ -40,6 +40,7 @@ const (
 	checkAgain = 100         // unreadable files looked at again every hour
 	checkSave  = time.Minute // how often checks that found nothing new are written
 	maxFaults  = 500
+	maxChecked = 100
 )
 
 // A file is short when it misses more than 5 % and a minute of its source.
@@ -67,6 +68,7 @@ type checker struct {
 	mu   sync.Mutex
 	m    map[string]checkState
 	ask  map[string]bool // files to check now; true: decode parts again
+	done []string        // files checked because they were asked for, the newest last
 	gone bool
 	wake chan struct{}
 
@@ -75,7 +77,7 @@ type checker struct {
 }
 
 func newChecker(n *Node) *checker {
-	c := &checker{n: n, file: filepath.Join(n.cfg.StateDir, "checks.json"), now: time.Now, m: map[string]checkState{}, ask: map[string]bool{},
+	c := &checker{n: n, file: filepath.Join(n.cfg.StateDir, "checks.json"), now: time.Now, m: map[string]checkState{}, ask: map[string]bool{}, done: []string{},
 		wake: make(chan struct{}, 1), damage: n.runner.Damaged,
 		decode: func() bool { return n.ffmpeg && n.runner.Available() == nil }}
 	b, err := os.ReadFile(c.file)
@@ -129,6 +131,9 @@ func (c *checker) run(ctx context.Context) {
 		if id, sample, ok := c.next(); ok {
 			start := time.Now()
 			c.one(ctx, id, sample)
+			if sample && ctx.Err() == nil {
+				c.told(id)
+			}
 			pause = max(checkPause, time.Since(start))
 			if c.asked() {
 				pause = 0
@@ -137,6 +142,24 @@ func (c *checker) run(ctx context.Context) {
 		c.flush(checkSave)
 		wait.Reset(pause)
 	}
+}
+
+// told notes that a file Main asked about was checked: what faults says of it
+// from now on is the answer. Not while the library's disk is away.
+func (c *checker) told(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gone {
+		return
+	}
+	c.done = append(slices.DeleteFunc(c.done, func(d string) bool { return d == id }), id)
+	c.done = c.done[max(0, len(c.done)-maxChecked):]
+}
+
+func (c *checker) checked() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string{}, c.done...)
 }
 
 // again has the files checked now that could not be read.

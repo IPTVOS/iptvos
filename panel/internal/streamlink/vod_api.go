@@ -27,6 +27,7 @@ import (
 //	POST   /api/admin/engine/vod                  {library_id, server_id (0: chosen), url | path}: import a file
 //	POST   /api/admin/engine/vod/upload           ?library_id=&server_id=&name=, the file as the body
 //	POST   /api/admin/engine/vod/{id}/retry       a failed import again
+//	POST   /api/admin/engine/vod/{id}/use         a new file takes the old one's place although it is faulty (vodfault.go)
 //	DELETE /api/admin/engine/vod/{id}             the file, its title and its copy on the home node
 //	POST   /api/admin/engine/vod/{id}/move        {server_id (0: chosen)}: a new home for a ready file (vod_move.go)
 //	DELETE /api/admin/engine/vod/{id}/move        the move stops
@@ -40,6 +41,7 @@ func (e *Engine) registerVOD(mux *http.ServeMux, protect func(http.HandlerFunc) 
 	mux.HandleFunc("POST /api/admin/engine/vod/upload", protect(a.vodUpload))
 	mux.HandleFunc("POST /api/admin/engine/vod/{id}/retry", protect(a.vodRetry))
 	mux.HandleFunc("POST /api/admin/engine/vod/{id}/check", protect(a.vodCheck))
+	mux.HandleFunc("POST /api/admin/engine/vod/{id}/use", protect(a.vodUse))
 	mux.HandleFunc("DELETE /api/admin/engine/vod/{id}", protect(a.vodDelete))
 	mux.HandleFunc("POST /api/admin/engine/vod/{id}/move", protect(a.vodMove))
 	mux.HandleFunc("DELETE /api/admin/engine/vod/{id}/move", protect(a.vodMoveCancel))
