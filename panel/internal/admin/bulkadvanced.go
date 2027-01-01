@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
@@ -27,7 +28,10 @@ import (
 // channel holds here (a direct source has no transcoding and no catch-up, a
 // Direct Stream is not kept running, …). The Minute Delay goes the way of the
 // channel editor too (streamlink.SetDelay). Only live channels with a source
-// of their own; a channel that has all of it already is left alone.
+// of their own; a channel that has all of it already is left alone, and one
+// that cannot have an option that was asked for is refused with the reason.
+// Each channel's options are saved only if they are still what this read
+// (engine_options_was): another change in between is not written over.
 
 // bulkAdvancedKeys are the options a mass edit may set: all but the custom
 // SID, which names one channel.
@@ -55,9 +59,12 @@ func advancedOf(in *bulkIn) (advancedChange, error) {
 	if len(c.Options) == 0 && c.Delay == nil && c.Fallback == nil {
 		return c, errors.New("advanced, minute_delay or delay_fallback is required")
 	}
-	for k := range c.Options {
+	for k, v := range c.Options {
 		if !bulkAdvancedKeys[k] {
 			return c, errors.New("advanced: unknown option " + k)
+		}
+		if strings.TrimSpace(string(v)) == "null" { // not "leave it": an option has a value or is not named
+			return c, errors.New("advanced: " + k + " is null; name an option only with the value to set")
 		}
 	}
 	if c.Delay != nil && *c.Delay < 0 || c.Fallback != nil && *c.Fallback != "live" && *c.Fallback != "stop" {
@@ -94,9 +101,44 @@ func (c advancedChange) options(cur store.ChannelOptions) (store.ChannelOptions,
 	return next, err
 }
 
+// notTaken is the first of the asked options that next, the channel's options
+// after the check, does not hold as asked: the channel cannot have it
+// (Clean drops what does not go together: no transcoding of a direct source,
+// no keeping a Direct Stream running, no hours without keeping it running).
+func (c advancedChange) notTaken(next store.ChannelOptions) string {
+	raw, err := json.Marshal(next)
+	if err != nil {
+		return ""
+	}
+	have := map[string]any{}
+	if json.Unmarshal(raw, &have) != nil {
+		return ""
+	}
+	keys := make([]string, 0, len(c.Options))
+	for k := range c.Options {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		var want any
+		if json.Unmarshal(c.Options[k], &want) != nil {
+			continue
+		}
+		got := have[k]
+		if got == nil { // left out of the JSON: its zero value
+			got = reflect.Zero(reflect.TypeOf(want)).Interface()
+		}
+		if !reflect.DeepEqual(got, want) {
+			return k
+		}
+	}
+	return ""
+}
+
 // advancedPlan is what the change does to one channel.
 type advancedPlan struct {
 	Options  *store.ChannelOptions // nil: they stay
+	Was      store.ChannelOptions  // as they were read: saved only if they still are
 	Delay    bool                  // its Minute Delay changes
 	Minutes  int
 	Fallback string
@@ -108,23 +150,51 @@ func (p advancedPlan) changes() bool { return p.Options != nil || p.Delay }
 const (
 	advNotSourced = "error.bulk_sourced_only"
 	advNoCatchup  = "error.bulk_delay_needs_catchup"
+	// an option the channel cannot have, by the option
+	advNoTranscode = "error.bulk_direct_no_transcode"
+	advNoKeep      = "error.bulk_direct_no_keep"
+	advNoKeepTimes = "error.bulk_keep_times_need_keep"
+	advNotTaken    = "error.bulk_option_not_taken" // {option}
 )
 
-// plan is what c does to channel s; code: why it cannot (an i18n key, or
-// "" with err for options the channel cannot have).
+// advNotTakenCode is why the channel cannot have option k.
+func advNotTakenCode(k string) string {
+	switch k {
+	case "transcode":
+		return advNoTranscode
+	case "keep_running":
+		return advNoKeep
+	case "keep_from", "keep_to":
+		return advNoKeepTimes
+	}
+	return advNotTaken
+}
+
+// plan is what c does to channel s; code: why it cannot (an i18n key; option:
+// the option it is about, for advNotTaken), or "" with err for options no
+// channel can have.
 func (c advancedChange) plan(s store.ChannelSettings) (p advancedPlan, code string, err error) {
+	p, code, _, err = c.planOf(s)
+	return p, code, err
+}
+
+func (c advancedChange) planOf(s store.ChannelSettings) (p advancedPlan, code, option string, err error) {
 	if s.StreamType != "live" || strings.HasPrefix(s.SourceURL, playout.SourcePrefix) {
-		return p, advNotSourced, nil
+		return p, advNotSourced, "", nil
 	}
 	next, err := c.options(s.Options)
 	if err == nil {
 		err = next.Clean()
 	}
 	if err != nil {
-		return p, "", err
+		return p, "", "", err
+	}
+	// asked for and not possible on this channel is a refusal with its reason, never "has it already"
+	if k := c.notTaken(next); k != "" {
+		return p, advNotTakenCode(k), k, nil
 	}
 	if next != s.Options {
-		p.Options = &next
+		p.Options, p.Was = &next, s.Options
 	}
 	p.Minutes, p.Fallback = s.MinuteDelay, s.Fallback
 	if c.Delay != nil {
@@ -142,12 +212,12 @@ func (c advancedChange) plan(s store.ChannelSettings) (p advancedPlan, code stri
 			if c.Delay == nil { // only the fallback was asked for: the delay it has stays the engine's business
 				p.Minutes = s.MinuteDelay
 			} else {
-				return p, advNoCatchup, nil
+				return p, advNoCatchup, "", nil
 			}
 		}
 		p.Delay = p.Minutes != s.MinuteDelay || p.Fallback != s.Fallback
 	}
-	return p, "", nil
+	return p, "", "", nil
 }
 
 // bulkAdvanced applies the change to the channels ids.
@@ -161,10 +231,10 @@ func (h *Handler) bulkAdvanced(r *http.Request, in *bulkIn, c advancedChange) (b
 	plans := map[int64]advancedPlan{}
 	var patch []int64
 	for _, s := range rows {
-		p, code, err := c.plan(s)
+		p, code, option, err := c.planOf(s)
 		switch {
 		case code != "":
-			res.Failed = append(res.Failed, bulkFail{ID: s.ID, Status: http.StatusConflict, Message: h.b.T(lang, code), code: code})
+			res.Failed = append(res.Failed, bulkFail{ID: s.ID, Status: http.StatusConflict, Message: h.b.T(lang, code, "option", option), code: code})
 		case err != nil:
 			res.Failed = append(res.Failed, bulkFail{ID: s.ID, Status: http.StatusBadRequest, Message: err.Error()})
 		case !p.changes():
@@ -191,7 +261,7 @@ func (h *Handler) bulkAdvanced(r *http.Request, in *bulkIn, c advancedChange) (b
 	failed := map[int64]bool{}
 	if len(patch) > 0 {
 		saved := h.each(r, patch, http.MethodPatch, h.updateStream, func(id int64) (any, error) {
-			return map[string]any{"engine_options": plans[id].Options}, nil
+			return map[string]any{"engine_options": plans[id].Options, "engine_options_was": plans[id].Was}, nil
 		})
 		res.Failed = append(res.Failed, saved.Failed...)
 		res.UnclearIDs = append(res.UnclearIDs, saved.UnclearIDs...)
@@ -283,10 +353,10 @@ func (h *Handler) previewBulkStreams(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, s := range rows {
-			p, code, err := c.plan(s)
+			p, code, option, err := c.planOf(s)
 			switch {
 			case code != "":
-				refuse(s, h.b.T(lang, code))
+				refuse(s, h.b.T(lang, code, "option", option))
 			case err != nil:
 				refuse(s, err.Error())
 			case p.changes():

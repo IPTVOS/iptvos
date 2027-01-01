@@ -3,11 +3,13 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +38,8 @@ func TestAdvancedChange(t *testing.T) {
 		}
 		return s
 	}
-	for _, bad := range []string{`{"custom_sid":"1"}`, `{"nosuch":true}`, `{"gen_pts":"yes"}`, `{"probesize":"big"}`} {
+	// null is not "leave it": an option is named with its value or not at all
+	for _, bad := range []string{`{"custom_sid":"1"}`, `{"nosuch":true}`, `{"gen_pts":"yes"}`, `{"probesize":"big"}`, `{"transcode":null}`, `{"gen_pts":true,"keep_running": null}`} {
 		if _, err := advancedOf(&bulkIn{Advanced: raw(bad)}); err == nil {
 			t.Errorf("%s passed", bad)
 		}
@@ -57,10 +60,33 @@ func TestAdvancedChange(t *testing.T) {
 	if p, _, _ := c.plan(live(func(s *store.ChannelSettings) { s.Options.Transcode, s.Options.GenPTS = "720p", false })); p.changes() {
 		t.Fatalf("nothing to change: %+v", p)
 	}
-	// a direct source has no transcoding: the rule of one channel holds, only Generate PTS changes
-	p, _, err = c.plan(live(func(s *store.ChannelSettings) { s.Options.DirectSource = true }))
-	if err != nil || p.Options == nil || p.Options.Transcode != "" || p.Options.GenPTS {
-		t.Fatalf("a direct source: %+v %v", p.Options, err)
+	// a direct source has no transcoding: it is refused with that reason, not counted as "has it
+	// already", and nothing of the change is made on it
+	p, code, err = c.plan(live(func(s *store.ChannelSettings) { s.Options.DirectSource = true }))
+	if err != nil || code != advNoTranscode || p.changes() {
+		t.Fatalf("a direct source: %+v %q %v", p, code, err)
+	}
+	// asked to have none: that it has
+	c0, _ := advancedOf(&bulkIn{Advanced: raw(`{"transcode":""}`)})
+	if p, code, _ := c0.plan(live(func(s *store.ChannelSettings) { s.Options.DirectSource = true })); code != "" || p.changes() {
+		t.Fatalf("no transcoding for a direct source: %+v %q", p, code)
+	}
+	// a Direct Stream cannot be kept running; hours need the channel to be kept running
+	c0, _ = advancedOf(&bulkIn{Advanced: raw(`{"keep_running":true}`)})
+	if p, code, _ := c0.plan(live(func(s *store.ChannelSettings) { s.Options.DirectStream = true })); code != advNoKeep || p.changes() {
+		t.Fatalf("keeping a Direct Stream running: %+v %q", p, code)
+	}
+	c0, _ = advancedOf(&bulkIn{Advanced: raw(`{"keep_from":"18:00","keep_to":"01:00"}`)})
+	if _, code, _ := c0.plan(live(nil)); code != advNoKeepTimes {
+		t.Fatalf("hours for a channel that is not kept running: %q", code)
+	}
+	if p, code, _ := c0.plan(live(func(s *store.ChannelSettings) { s.Options.KeepRunning = true })); code != "" || p.Options == nil || p.Options.KeepFrom != "18:00" {
+		t.Fatalf("hours for a channel that is kept running: %+v %q", p.Options, code)
+	}
+	// any other option a channel does not hold as asked names the option
+	c0, _ = advancedOf(&bulkIn{Advanced: raw(`{"fps_threshold":70}`)})
+	if p, code, _ := c0.plan(live(nil)); code != "" || p.Options == nil || p.Options.FPSThreshold != 70 {
+		t.Fatalf("a threshold: %+v %q", p.Options, code)
 	}
 	// a title and a channel made of files are not for this
 	for _, s := range []store.ChannelSettings{live(func(s *store.ChannelSettings) { s.StreamType = "vod" }), live(func(s *store.ChannelSettings) { s.SourceURL = "playout:1" })} {
@@ -187,31 +213,51 @@ func TestBulkAdvanced(t *testing.T) {
 	// the preview says what would change, and changes nothing
 	body := `"action":"advanced","advanced":{"transcode":"720p","keep_running":true,"keep_from":"18:00","keep_to":"01:00"}`
 	var pre advancedPreview
-	if code := call(h.previewBulkStreams, body, &pre); code != http.StatusOK || pre.Change != 3 || pre.Unchanged != 0 || pre.RefusedCount != 1 ||
-		len(pre.Refused) != 1 || pre.Refused[0].ID != vod || pre.Refused[0].Name != "Title bulkadv4" || pre.Refused[0].Message == "" {
+	// the direct source cannot be transcoded: refused by name with that reason, like the title
+	if code := call(h.previewBulkStreams, body, &pre); code != http.StatusOK || pre.Change != 2 || pre.Unchanged != 0 || pre.RefusedCount != 2 ||
+		len(pre.Refused) != 2 || pre.Refused[0].ID != direct || pre.Refused[0].Message != h.b.T("en", advNoTranscode) ||
+		pre.Refused[1].ID != vod || pre.Refused[1].Name != "Title bulkadv4" || pre.Refused[1].Message == "" {
 		t.Fatalf("preview: %d %+v", code, pre)
 	}
 	if opts(plain) != store.DefaultChannelOptions() {
 		t.Fatal("the preview changed a channel")
 	}
 	var res bulkResult
-	if code := call(h.bulkStreams, body, &res); code != http.StatusOK || res.OK != 3 || res.Unchanged != 0 || len(res.Failed) != 1 || res.Failed[0].ID != vod {
+	if code := call(h.bulkStreams, body, &res); code != http.StatusOK || res.OK != 2 || res.Unchanged != 0 || len(res.Failed) != 2 || res.Failed[0].ID != direct || res.Failed[1].ID != vod {
 		t.Fatalf("advanced: %d %+v", code, res)
 	}
 	if o := opts(plain); o.Transcode != "720p" || !o.KeepRunning || o.KeepFrom != "18:00" || o.KeepTo != "01:00" || !o.GenPTS {
 		t.Fatalf("a plain channel: %+v", o)
 	}
-	// the direct source keeps what is its own, gets no transcoding and is kept running
-	if o := opts(direct); o.Transcode != "" || !o.DirectSource || o.Probesize != 4096 || !o.KeepRunning {
+	// the refused direct source is as it was: no half of the change
+	if o := opts(direct); o.Transcode != "" || !o.DirectSource || o.Probesize != 4096 || o.KeepRunning {
 		t.Fatalf("a direct source: %+v", o)
 	}
-	// again: every channel has it
-	if code := call(h.previewBulkStreams, body, &pre); code != http.StatusOK || pre.Change != 0 || pre.Unchanged != 3 || pre.RefusedCount != 1 {
+	// again: the two have it, the refused stay refused
+	if code := call(h.previewBulkStreams, body, &pre); code != http.StatusOK || pre.Change != 0 || pre.Unchanged != 2 || pre.RefusedCount != 2 {
 		t.Fatalf("preview of the same: %d %+v", code, pre)
 	}
 	res = bulkResult{}
-	if code := call(h.bulkStreams, body, &res); code != http.StatusOK || res.OK != 0 || res.Unchanged != 3 || len(res.Failed) != 1 {
+	if code := call(h.bulkStreams, body, &res); code != http.StatusOK || res.OK != 0 || res.Unchanged != 2 || len(res.Failed) != 2 {
 		t.Fatalf("the same again: %d %+v", code, res)
+	}
+
+	// a channel's options are saved only while they are what was read: another change in between stays
+	was, next := store.DefaultChannelOptions(), opts(plain)
+	next.Probesize = 8192
+	if _, err := st.UpdateStream(ctx, plain, store.StreamPatch{EngineOptions: &next, EngineOptionsWas: &was}); !errors.Is(err, store.ErrChangedMeanwhile) {
+		t.Fatalf("options changed since they were read: %v", err)
+	}
+	patch, _ := json.Marshal(map[string]any{"engine_options": next, "engine_options_was": was})
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPatch, "/api/admin/streams/1", strings.NewReader(string(patch)))
+	req.SetPathValue("id", strconv.FormatInt(plain, 10))
+	if h.updateStream(rr, req); rr.Code != http.StatusConflict || opts(plain).Probesize == 8192 {
+		t.Fatalf("a PATCH with stale options: %d %s", rr.Code, rr.Body)
+	}
+	was = opts(plain)
+	if _, err := st.UpdateStream(ctx, plain, store.StreamPatch{EngineOptions: &next, EngineOptionsWas: &was}); err != nil || opts(plain).Probesize != 8192 {
+		t.Fatalf("options as they were read: %v", err)
 	}
 
 	// Minute Delay: the engine's rules, one replan for all; switching the recording off ends the catch-up
@@ -240,9 +286,9 @@ func TestBulkAdvanced(t *testing.T) {
 			t.Errorf("preview of %s: %d", bad, code)
 		}
 	}
-	// a value the channels refuse one by one; the direct source, which has no transcoding, is left alone
+	// a value the channels refuse one by one, the direct source too
 	res = bulkResult{}
-	if code := call(h.bulkStreams, `"action":"advanced","advanced":{"transcode":"4k"}`, &res); code != http.StatusOK || res.OK != 0 || res.Unchanged != 1 || len(res.Failed) != 3 {
+	if code := call(h.bulkStreams, `"action":"advanced","advanced":{"transcode":"4k"}`, &res); code != http.StatusOK || res.OK != 0 || res.Unchanged != 0 || len(res.Failed) != 4 {
 		t.Fatalf("an unknown profile: %d %+v", code, res)
 	}
 
