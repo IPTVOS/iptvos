@@ -228,6 +228,10 @@ type Engine struct {
 	revoked     map[uint64]time.Time // revocations of the last 60 min: sent again to a server that connects
 	closing     map[string]time.Time // sessions a reconcile closes: until when it is not asked again
 	reconcileAt time.Time
+	// closeFrom: until then after the start no session over a limit is
+	// closed. The panel does not know who was just changing channels; by then
+	// the reports show what was left.
+	closeFrom time.Time
 	// policyChanged: the bridge changed; the main loop sends it to every
 	// connected server (sendPolicy)
 	policyChanged bool
@@ -342,6 +346,7 @@ type issued struct {
 	probe  bool // for a request that only asked (HEAD): its play may never come
 	// archive: for the channel's recording (catch-up)
 	archive bool
+	agent   string // the player that asked (takePlace)
 }
 
 // probePending is how long such a token counts as a connection on its way.
@@ -468,6 +473,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	}()
 	e.mu.Lock()
 	e.reconcileAt = time.Now().Add(reportFresh + e.lag) // the panel was away from every server
+	e.closeFrom = time.Now().Add(zapGrace + e.lag)
 	e.mu.Unlock()
 	if err := e.loadPlayCert(ctx); err != nil {
 		e.log.Error("play certificate not loaded", "err", err)
@@ -1410,7 +1416,13 @@ func (e *Engine) reconcile(now time.Time) {
 			e.zaps[w].barred = now.Add(zapBar)
 		}
 	}
-	closes = append(closes, access.Reconcile(filtered, maxConn, now)...)
+	if now.Before(e.closeFrom) {
+		if e.reconcileAt.IsZero() || e.closeFrom.Before(e.reconcileAt) {
+			e.reconcileAt = e.closeFrom
+		}
+	} else {
+		closes = append(closes, access.Reconcile(filtered, maxConn, now)...)
+	}
 	byLB := map[uint32][]uplink.SessionClose{}
 	for id, old := range replacements {
 		for sid := range old {
@@ -1513,7 +1525,7 @@ func (e *Engine) playURL(ctx context.Context, lineID int64, maxConn int, ip stri
 		return "", false, ErrNoServer
 	}
 	if !playscheme.IsProbe(ctx) {
-		e.takePlace(lineID, free, netip.MustParseAddr(ip).Unmap(), ch, now)
+		e.takePlace(lineID, free, netip.MustParseAddr(ip).Unmap(), ch, playscheme.Agent(ctx), now)
 	}
 	return base + "/live/" + strconv.FormatInt(ch, 10) + ext + "?t=" + url.QueryEscape(tok), false, nil
 }
@@ -1707,11 +1719,12 @@ type screenUse struct {
 	quiet  bool      // and that was long ago when the server reported
 	active int       // sessions that are read
 	refs   []sessionRef
+	agent  string // the player of its newest session
 }
 
 func (u *screenUse) add(lb uint32, s uplink.ReportSession) {
 	if s.Started.After(u.since) {
-		u.since = s.Started
+		u.since, u.agent = s.Started, s.UserAgent
 	}
 	if !s.Idle {
 		u.active++

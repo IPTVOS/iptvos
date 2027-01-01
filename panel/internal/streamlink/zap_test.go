@@ -2,6 +2,7 @@ package streamlink
 
 import (
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -28,14 +29,16 @@ func newZapper(t *testing.T, limit int) *zapper {
 var zapHome = netip.MustParseAddr("192.0.2.1")
 
 // ask is a request for channel ch at the time z.now.
-func (z *zapper) ask(ch int64) bool {
+func (z *zapper) ask(ch int64) bool { return z.askBy("", ch) }
+
+func (z *zapper) askBy(agent string, ch int64) bool {
 	if limited, _ := z.e.overLimit(1, zapHome, ch, z.max, z.now); limited {
 		z.e.zapRefused(lineAt{1, zapHome}, uint64(ch), z.now)
 		return false
 	}
 	z.next++
 	z.e.tokens = append(z.e.tokens, issued{nonce: z.next, line: 1, ch: uint64(ch), lb: 5, ip: zapHome, at: z.now})
-	z.e.takePlace(1, z.max, zapHome, ch, z.now)
+	z.e.takePlace(1, z.max, zapHome, ch, agent, z.now)
 	return true
 }
 
@@ -127,6 +130,43 @@ func TestZapWithSeveralConnections(t *testing.T) {
 	z.plays(map[uint64]time.Duration{1: 21 * time.Second, 2: 5 * time.Second, 6: time.Second})
 	if !z.ask(7) || !z.ended("1") || z.ended("2") || z.ended("6") {
 		t.Fatal("the quiet one stays")
+	}
+}
+
+// Two devices behind one address change channels at the same time: each ends
+// what it left itself, not what the other one just opened.
+func TestZapOfTwoDevicesAtOnce(t *testing.T) {
+	z := newZapper(t, 2)
+	z.plays(map[uint64]time.Duration{1: time.Second, 2: time.Second})
+	for i, ch := range []int64{3, 4, 5, 6, 7} {
+		z.now = z.now.Add(700 * time.Millisecond)
+		if !z.askBy([]string{"tv", "phone"}[i%2], ch) {
+			t.Fatal("refused", ch)
+		}
+		other := uint64(ch - 1) // the other device's
+		if other > 2 && !slices.ContainsFunc(z.e.tokens, func(i issued) bool { return i.ch == other }) {
+			t.Fatalf("channel %d ended %d of the other device", ch, other)
+		}
+	}
+}
+
+// Nobody is closed before the reports after the panel's start can show who
+// was just changing channels.
+func TestReconcileWaitsAfterTheStart(t *testing.T) {
+	z := newZapper(t, 2)
+	z.e.closeFrom = z.now.Add(zapGrace)
+	z.e.hub = &uplink.Hub{}
+	watch := map[uint64]time.Duration{1: time.Second, 2: time.Second, 3: time.Second}
+	z.plays(watch)
+	z.e.reconcile(z.now)
+	if len(z.e.closing) != 0 || !z.e.reconcileAt.Equal(z.e.closeFrom) {
+		t.Fatal("closed at once", z.e.closing)
+	}
+	z.now = z.e.closeFrom
+	z.plays(watch)
+	z.e.reconcile(z.now)
+	if len(z.e.closing) != 1 {
+		t.Fatal("one device too many goes on", z.e.closing)
 	}
 }
 
@@ -355,7 +395,7 @@ func TestZapGracesAtTwoAddresses(t *testing.T) {
 		if limited, _ := z.e.overLimit(1, away, 4, 2, z.now); limited {
 			t.Fatal("the other address is refused")
 		}
-		z.e.takePlace(1, 2, away, 4, z.now)
+		z.e.takePlace(1, 2, away, 4, "", z.now)
 		z.now = z.now.Add(6 * time.Second)
 		if now := map[uint64]time.Duration{1: 0, 2: 5 * time.Second, 3: 0}; reported {
 			now[4] = 0
@@ -397,7 +437,7 @@ func TestFreeableConnection(t *testing.T) {
 	z.plays(map[uint64]time.Duration{2: time.Second})
 	l.rep.ChannelStates = []uplink.ChannelState{{ID: "c1", Viewers: 1}, {ID: "c2", Viewers: 1}}
 	free := func() []idleChannel {
-		old, ok := e.leaves(lineAt{1, zapHome}, 1, 3, z.now)
+		old, ok := e.leaves(lineAt{1, zapHome}, 1, 3, "", z.now)
 		if !ok {
 			t.Fatal("no place")
 		}

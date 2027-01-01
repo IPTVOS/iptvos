@@ -18,6 +18,8 @@
 - **Sources that need a few seconds to their first picture** start, instead of being given up after 1.5 seconds.
 - Sources that send much faster than real time are slowed to real time instead of being passed on to every viewer at that speed.
 - HLS sources whose playlist names a far too long segment length lose no more pieces.
+- **Two people on one line who change channels at the same moment** no longer end each other's channel, when their players differ.
+- **Restarting the panel** (an update, for example) while somebody changes channels no longer ends the channel they went to.
 - A change of the server's clock no longer stops channels too early or keeps them running without viewers.
 
 ## [2.0.6] - 2027-01-01

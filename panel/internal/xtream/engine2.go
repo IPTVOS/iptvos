@@ -106,5 +106,6 @@ func playCtx(r *http.Request, u *store.User) context.Context {
 	if r.Method == http.MethodHead {
 		ctx = playscheme.Probe(ctx)
 	}
+	ctx = playscheme.WithAgent(ctx, r.UserAgent())
 	return playscheme.With(ctx, u.PlayScheme, playscheme.Classify(r, httpx.Scheme(r) == "https", isSTB(r)))
 }
