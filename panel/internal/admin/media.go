@@ -175,7 +175,7 @@ func (h *Handler) autoAssignLogos(w http.ResponseWriter, r *http.Request) {
 		// Logos linked straight to the GitHub library are served from the panel instead.
 		if p, ok := strings.CutPrefix(s.Logo, logos.RawBase); ok {
 			if exists, _ := h.st.LogoExists(r.Context(), p); exists {
-				changes[s.ID] = logos.URLPrefix + p
+				changes[s.ID] = logos.URL(p)
 				res.Matched++
 				res.Rehosted++
 				continue
@@ -189,7 +189,7 @@ func (h *Handler) autoAssignLogos(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue
 		}
-		u := logos.URLPrefix + lg.Path
+		u := logos.URL(lg.Path)
 		changes[s.ID] = u
 		res.Matched++
 		if len(res.Samples) < 40 {

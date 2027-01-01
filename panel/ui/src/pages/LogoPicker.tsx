@@ -7,7 +7,7 @@ import type { LibraryLogo } from '../lib/types';
 import { Alert, Button, Modal, EmptyState, SearchInput, Select, cn } from '../components/ui';
 import { formatLocale } from '../lib/format';
 
-export const libraryURL = (l: LibraryLogo) => `/logos/${l.path}`;
+export const libraryURL = (l: LibraryLogo) => `/logos/${l.path.split('/').map(encodeURIComponent).join('/')}`;
 
 function Tile({ logo, selected, onPick }: { logo: LibraryLogo; selected: boolean; onPick: () => void }) {
   const [broken, setBroken] = useState(false);

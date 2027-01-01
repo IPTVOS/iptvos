@@ -65,3 +65,22 @@ func TestSaveOwn(t *testing.T) {
 		t.Error(fi.Mode(), err)
 	}
 }
+
+func TestLogoURL(t *testing.T) {
+	l := &Library{dir: t.TempDir()}
+	for p, want := range map[string]string{"countries/x/100%-demo.png": "/logos/countries/x/100%25-demo.png", "countries/x/a-b.png": "/logos/countries/x/a-b.png"} {
+		dst := filepath.Join(l.dir, p)
+		_ = os.MkdirAll(filepath.Dir(dst), 0o755)
+		if err := os.WriteFile(dst, []byte("png"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := URL(p); got != want {
+			t.Errorf("%s, want %s", got, want)
+		}
+		w := httptest.NewRecorder()
+		l.ServeHTTP(w, httptest.NewRequest("GET", URL(p), nil))
+		if w.Code != 200 {
+			t.Errorf("%s: %d", p, w.Code)
+		}
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -40,6 +41,9 @@ const RawBase = "https://raw.githubusercontent.com/tv-logo/tv-logos/main/"
 // URLPrefix is where logos are served; stream logo URLs use it as a relative
 // URL and the player APIs turn it into an absolute one.
 const URLPrefix = "/logos/"
+
+// URL is the address of a library logo; a name may hold a percent sign.
+func URL(p string) string { return URLPrefix + (&url.URL{Path: p}).EscapedPath() }
 
 type Job struct {
 	Running   bool      `json:"running"`

@@ -8,6 +8,9 @@
 - **Renewal reminders in several steps:** besides the first e-mail, **And again** sends further ones 7, 3 or 1 day before the expiry. Reminders sent before the update count, so nobody gets one twice.
 - **Webhook `line.expiring`:** sent 7, 3 and 1 day before a line expires, with `days_left`, also for your resellers' own lines. Webhooks without chosen events get it too.
 
+### Fixed
+- **Logo library:** logos with a percent sign in their name can be used.
+
 ## [2.0.7] - 2027-01-01
 
 Channels with a slow or uneven source start and stay on, long lists open at once, faulty files can be dealt with together, and a disk that is not mounted no longer costs films or recordings.
