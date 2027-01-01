@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 )
 
@@ -280,5 +282,37 @@ func TestWorkerProcessGroupAndLimit(t *testing.T) {
 		if !strings.Contains(string(b), strconv.Itoa(1500<<20)) {
 			t.Fatalf("address-space limit not set:\n%s", b)
 		}
+	}
+}
+
+// TestCountsAndEmptyAnswerCrossTheWorker: what a worker's reader finds
+// wrong with a source's packets reaches the session's counters in the agent
+// (and never the stream), and an answer without data is told as one.
+func TestCountsAndEmptyAnswerCrossTheWorker(t *testing.T) {
+	mux := http.NewServeMux()
+	(&tstest.Faults{Every: 10, Pace: 4 * time.Millisecond}).Register(mux)
+	src := newTLSSource(t, mux)
+	p := testPool(t, Config{CAFile: src.caFile})
+	var in source.Counters
+	var c collector
+	ctx, cancel := context.WithCancel(source.WithCounters(context.Background(), &in))
+	done := run(p, ctx, "ch1", source.Spec{URL: src.URL + "/flip/1.ts"}, &c)
+	waitFor(t, 10*time.Second, "counts", func() bool { f := in.Load(); return f.Dropped >= 5 && f.Lost >= 5 })
+	cancel()
+	if err := <-done; source.KindOf(err) != source.KindStopped {
+		t.Fatalf("stop: %v", err)
+	}
+	got := c.bytes()
+	for i := 0; i+ts.PacketSize <= len(got); i += ts.PacketSize {
+		if _, mark := source.IsInputMark(got[i:]); mark || got[i] != ts.SyncByte {
+			t.Fatalf("packet %d of the stream is a counts packet or broken", i/ts.PacketSize)
+		}
+	}
+	if f := in.Load(); f.Realigned != 0 || f.Flagged != 0 {
+		t.Fatalf("counted %+v", f)
+	}
+	err := p.Run(context.Background(), "ch2", source.Spec{URL: src.URL + "/empty/1.ts"}, stallOf(time.Second), c.sink)
+	if !source.Empty(err) {
+		t.Fatalf("an empty answer through a worker: %v", err)
 	}
 }

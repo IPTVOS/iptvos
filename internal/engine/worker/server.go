@@ -17,6 +17,7 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/logsafe"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
+	"github.com/IPTVOS/iptvos/internal/engine/ts"
 )
 
 // File names in a worker's directory.
@@ -418,37 +419,49 @@ func (ws *wsession) run() {
 	case <-ws.started:
 		wdone := make(chan struct{})
 		go ws.write(wdone)
-		err = s.Reader.Run(ws.ctx, ws.spec, func() time.Duration { return time.Duration(ws.stall.Load()) * time.Millisecond },
+		push := func(b []byte) {
+			if ws.conn() == nil {
+				ws.dropped.Add(1)
+				source.PutBatch(b)
+				return
+			}
+			qb := qbatch{b, ws.gen.Load()}
+			select {
+			case ws.q <- qb:
+				return
+			default:
+			}
+			// one read of a keyframe's burst is more batches than the
+			// queue holds: wait for the writer a little (the source's TCP
+			// window holds the rest) before dropping, which would cut the
+			// keyframe
+			t := time.NewTimer(queueWait)
+			defer t.Stop()
+			select {
+			case ws.q <- qb:
+			case <-t.C:
+				ws.dropped.Add(1)
+				source.PutBatch(b)
+			case <-ws.ctx.Done():
+				ws.dropped.Add(1)
+				source.PutBatch(b)
+			}
+		}
+		// what the reader finds wrong with the source's packets follows the
+		// data as a packet of its own (source.InputMark): the counts since
+		// the last one, so an agent that attaches later starts at nothing
+		var in source.Counters
+		var told ts.Faults
+		err = s.Reader.Run(source.WithCounters(ws.ctx, &in), ws.spec, func() time.Duration { return time.Duration(ws.stall.Load()) * time.Millisecond },
 			func(b []byte) {
 				if len(b) == 0 { // a joint: a packet on the byte stream (source.JoinMark)
 					source.PutBatch(b)
 					b = source.JoinMark()
 				}
-				if ws.conn() == nil {
-					ws.dropped.Add(1)
-					source.PutBatch(b)
-					return
-				}
-				qb := qbatch{b, ws.gen.Load()}
-				select {
-				case ws.q <- qb:
-					return
-				default:
-				}
-				// one read of a keyframe's burst is more batches than the
-				// queue holds: wait for the writer a little (the source's TCP
-				// window holds the rest) before dropping, which would cut the
-				// keyframe
-				t := time.NewTimer(queueWait)
-				defer t.Stop()
-				select {
-				case ws.q <- qb:
-				case <-t.C:
-					ws.dropped.Add(1)
-					source.PutBatch(b)
-				case <-ws.ctx.Done():
-					ws.dropped.Add(1)
-					source.PutBatch(b)
+				push(b)
+				if f := in.Load(); f != told {
+					push(source.InputMark(f.Sub(told)))
+					told = f
 				}
 			})
 		close(ws.q)
