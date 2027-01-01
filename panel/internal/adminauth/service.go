@@ -65,6 +65,8 @@ type Service struct {
 	// linesPaused: called after an account's lines were paused or resumed
 	// (SetLinesPausedHook; the plans service reloads the paused accounts).
 	linesPaused func(ctx context.Context)
+	// readOnly: the reseller panel takes no changes now (resellergates.go).
+	readOnly func() bool
 }
 
 // SetLinesPausedHook sets what runs after Pause / Resume all lines.
@@ -440,6 +442,9 @@ func (s *Service) protect(minRole string, raiseWrites bool, next http.HandlerFun
 		}
 		if p.Admin != nil {
 			r = r.WithContext(i18n.WithLang(r.Context(), s.b.ForRequest(r, p.Admin.Lang)))
+		}
+		if !s.resellerMay(w, r, p, write) {
+			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, p))
 		if write {

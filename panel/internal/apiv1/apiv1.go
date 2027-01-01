@@ -230,9 +230,16 @@ func (a *API) packages(w http.ResponseWriter, r *http.Request) {
 // not billed in credits) and its credits.low threshold (0 = off).
 func (a *API) credits(w http.ResponseWriter, r *http.Request) {
 	p := adminauth.PrincipalFrom(r.Context())
-	out := map[string]any{"credits": nil, "credits_low_at": 0}
+	out := map[string]any{"credits": nil, "credits_low_at": 0, "sub_reseller_fee": 0, "trial_min_credits": 0}
 	if p.Admin != nil && store.IsResellerRole(p.Admin.Role) {
 		out["credits"], out["credits_low_at"] = p.Admin.Credits, p.Admin.CreditsLowAt
+		// what its permissions ask: the fee POST /resellers books, the balance a trial line needs
+		rights, err := a.guard.Rights(r.Context(), p)
+		if err != nil {
+			a.internal(w, r, err)
+			return
+		}
+		out["sub_reseller_fee"], out["trial_min_credits"] = rights.SubFee, rights.TrialMinCredits
 	}
 	httpx.JSON(w, http.StatusOK, out)
 }

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -23,6 +24,10 @@ type trialQuota struct {
 	UsedToday int  `json:"used_today"`
 	MaxActive int  `json:"max_active"` // 0 = no cap
 	Active    int  `json:"active"`
+	// MinCredits: the balance the account needs to make test lines (0 =
+	// none); Short: it has fewer.
+	MinCredits credit.Amount `json:"min_credits"`
+	Short      bool          `json:"short"`
 }
 
 func (h *Handler) dayStart() time.Time {
@@ -44,7 +49,8 @@ func (h *Handler) quota(r *http.Request, accountID int64) (trialQuota, error) {
 	if err != nil {
 		return trialQuota{}, err
 	}
-	q := trialQuota{Enabled: rights.TrialsPerDay > 0, PerDay: rights.TrialsPerDay, MaxActive: rights.TrialsMaxActive}
+	q := trialQuota{Enabled: rights.TrialsPerDay > 0, PerDay: rights.TrialsPerDay, MaxActive: rights.TrialsMaxActive,
+		MinCredits: rights.TrialMinCredits, Short: a.Credits < rights.TrialMinCredits}
 	q.UsedToday, q.Active, err = h.st.TrialUsage(r.Context(), accountID, h.dayStart())
 	return q, err
 }
@@ -59,6 +65,8 @@ func (h *Handler) trialAllowed(w http.ResponseWriter, r *http.Request, accountID
 	switch {
 	case !q.Enabled || q.PerDay == 0:
 		httpx.Error(w, r, h.b, http.StatusForbidden, "error.trials_off")
+	case q.Short:
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.trial_min_credits", "n", q.MinCredits.String())
 	case q.UsedToday >= q.PerDay:
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.trial_day_limit", "n", strconv.Itoa(q.PerDay))
 	case q.MaxActive > 0 && q.Active >= q.MaxActive:

@@ -76,6 +76,10 @@ func prepare(t *testing.T) *env {
 	if _, err := pool.Exec(ctx, `DELETE FROM settings WHERE key IN ('reseller_api', 'panel_url')`); err != nil {
 		t.Fatal(err)
 	}
+	// a window a broken run left running must not keep this run's resellers read only
+	if _, err := pool.Exec(ctx, `DELETE FROM status_maintenance`); err != nil {
+		t.Fatal(err)
+	}
 	b, err := i18n.Load("en")
 	if err != nil {
 		t.Fatal(err)

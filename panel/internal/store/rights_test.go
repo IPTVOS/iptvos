@@ -31,7 +31,7 @@ func TestResolveRights(t *testing.T) {
 	// the top: its group, with the defaults
 	got := ResolveRights([]RightsLevel{{Group: master}}, d)
 	want := Effective{CreateSubs: true, SubGroups: []int{2}, AllPackages: true, Packages: []int{}, TrialsPerDay: 5, TrialsMaxActive: 20,
-		Brand: true, API: true, DeleteLines: true}
+		Brand: true, API: true, DeleteLines: true, SeePasswords: true, EditRestrictions: true}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("top %+v", got)
 	}
@@ -42,7 +42,7 @@ func TestResolveRights(t *testing.T) {
 	mid := RightsLevel{Group: reseller, Override: raw(t, map[string]any{"packages": []int{2, 3, 4}, "trials_per_day": 9, "trials_max_active": 0, "api": true})}
 	got = ResolveRights([]RightsLevel{top, mid}, d)
 	want = Effective{CreateSubs: true, SubGroups: []int{3}, AllPackages: false, Packages: []int{2, 3}, TrialsPerDay: 2, TrialsMaxActive: 20,
-		Brand: true, API: false, DeleteLines: true}
+		Brand: true, API: false, DeleteLines: true, SeePasswords: true, EditRestrictions: true}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("mid %+v", got)
 	}
@@ -52,7 +52,7 @@ func TestResolveRights(t *testing.T) {
 	low := RightsLevel{Group: sub, Override: raw(t, map[string]any{"create_subs": true, "sub_groups": []int{3}, "trials_max_active": 3})}
 	got = ResolveRights([]RightsLevel{top, mid, low}, d)
 	want = Effective{CreateSubs: true, SubGroups: []int{3}, AllPackages: false, Packages: []int{2, 3}, TrialsPerDay: 2, TrialsMaxActive: 3,
-		Brand: false, API: false, DeleteLines: true}
+		Brand: false, API: false, DeleteLines: true, SeePasswords: true, EditRestrictions: true}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("low %+v", got)
 	}
@@ -106,5 +106,46 @@ func TestCheckRights(t *testing.T) {
 		if msg := CheckRights(raw(t, c.in), true); (msg == "") != c.ok {
 			t.Errorf("%v: %q", c.in, msg)
 		}
+	}
+}
+
+// TestResolveRightsMore: the rights of 2.1. A group that never heard of
+// them leaves things as they were; down the tree a permission can only be
+// lost, a duty only added, and of two amounts the higher one counts.
+func TestResolveRightsMore(t *testing.T) {
+	d := TrialDefaults{PerDay: 5, MaxActive: 20}
+	old := raw(t, map[string]any{"create_subs": true, "sub_groups": []int{2}, "packages": []int{}})
+	got := ResolveRights([]RightsLevel{{Group: old}}, d)
+	if !got.SeePasswords || !got.EditRestrictions || got.Require2FA || got.TrialMinCredits != 0 || got.SubFee != 0 {
+		t.Fatalf("a group from before: %+v", got)
+	}
+	strict := raw(t, map[string]any{"see_passwords": false, "edit_restrictions": false, "require_2fa": true, "trial_min_credits": 10, "sub_fee": 2.5})
+	loose := raw(t, map[string]any{"see_passwords": true, "edit_restrictions": true, "require_2fa": false, "trial_min_credits": 3, "sub_fee": 1})
+	for name, chain := range map[string][]RightsLevel{
+		"strict above":                     {{Group: strict}, {Group: loose}},
+		"strict below":                     {{Group: loose}, {Group: strict}},
+		"an override below cannot undo it": {{Group: strict}, {Group: old, Override: loose}},
+	} {
+		got := ResolveRights(chain, d)
+		if got.SeePasswords || got.EditRestrictions || !got.Require2FA || got.TrialMinCredits != 100 || got.SubFee != 25 {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	// an override on the account itself wins over its group
+	got = ResolveRights([]RightsLevel{{Group: strict, Override: loose}}, d)
+	if !got.SeePasswords || !got.EditRestrictions || got.Require2FA || got.TrialMinCredits != 30 || got.SubFee != 10 {
+		t.Errorf("own override: %+v", got)
+	}
+	// the team has every permission and owes nothing
+	if a := AllRights(d); !a.SeePasswords || !a.EditRestrictions || a.Require2FA || a.TrialMinCredits != 0 || a.SubFee != 0 {
+		t.Errorf("team: %+v", a)
+	}
+	for _, bad := range []map[string]any{{"sub_fee": -1}, {"trial_min_credits": 2000000}, {"sub_fee": 0.25}, {"require_2fa": "yes"}, {"see_passwords": 1}} {
+		if CheckRights(raw(t, bad), false) == "" {
+			t.Errorf("%v was accepted", bad)
+		}
+	}
+	if msg := CheckRights(strict, false); msg != "" {
+		t.Errorf("valid rights refused: %s", msg)
 	}
 }

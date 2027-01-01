@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
@@ -26,6 +27,8 @@ import (
 //	PUT    /api/admin/accounts/{id}/permissions  {group_id?, override?} (team or the account directly above)
 //	GET    /api/admin/accounts/{id}/prices       {prices: {package id: credits}, packages: [...], can_edit} (whoever sees the account)
 //	PUT    /api/admin/accounts/{id}/prices       replace them (team or the account directly above)
+//	PUT    /api/admin/accounts/{id}/parent       {parent_id}: move one account (team)
+//	POST   /api/admin/accounts/move              {ids, parent_id, dry_run}: move several, or show what would happen (team)
 func (s *Service) registerResellerGroups(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/reseller-groups", s.Protect("viewer", s.listGroups))
 	mux.HandleFunc("POST /api/admin/reseller-groups", s.Protect("viewer", s.createGroup))
@@ -35,6 +38,7 @@ func (s *Service) registerResellerGroups(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/accounts/{id}/permissions", s.ProtectAny(s.accountRights))
 	mux.HandleFunc("PUT /api/admin/accounts/{id}/permissions", s.ProtectAny(s.setAccountRights))
 	mux.HandleFunc("PUT /api/admin/accounts/{id}/parent", s.ProtectAny(s.moveAccount))
+	mux.HandleFunc("POST /api/admin/accounts/move", s.ProtectAny(s.moveAccounts))
 	mux.HandleFunc("GET /api/admin/accounts/{id}/prices", s.ProtectAny(s.accountPrices))
 	mux.HandleFunc("PUT /api/admin/accounts/{id}/prices", s.ProtectAny(s.setAccountPrices))
 }
@@ -130,13 +134,19 @@ func (s *Service) listGroups(w http.ResponseWriter, r *http.Request) {
 
 var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
-// groupInput reads and checks a group (writes the refusal itself).
-func (s *Service) groupInput(w http.ResponseWriter, r *http.Request) (store.GroupInput, bool) {
+// groupInput reads and checks a group (writes the refusal itself). cur is
+// the group as it is (nil: a new one): a caller that sends no notice keeps it.
+func (s *Service) groupInput(w http.ResponseWriter, r *http.Request, cur *store.ResellerGroup) (store.GroupInput, bool) {
 	var in struct {
 		Name   string                     `json:"name"`
 		Sort   int                        `json:"sort"`
 		Color  string                     `json:"color"`
 		Rights map[string]json.RawMessage `json:"permissions"`
+		// The notice the group's accounts read in their panel ("" = none),
+		// until a time (null: until it is taken away), dismissable unless false.
+		Notice            *string    `json:"notice"`
+		NoticeUntil       *time.Time `json:"notice_until"`
+		NoticeDismissable *bool      `json:"notice_dismissable"`
 	}
 	if !decode(w, r, &in) {
 		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "invalid JSON")
@@ -157,8 +167,25 @@ func (s *Service) groupInput(w http.ResponseWriter, r *http.Request) (store.Grou
 	if !s.checkRights(w, r, in.Rights) {
 		return store.GroupInput{}, false
 	}
-	return store.GroupInput{Name: in.Name, Sort: in.Sort, Color: in.Color, Rights: in.Rights}, true
+	out := store.GroupInput{Name: in.Name, Sort: in.Sort, Color: in.Color, Rights: in.Rights, NoticeDismissable: true}
+	switch {
+	case in.Notice != nil:
+		out.Notice = strings.TrimSpace(*in.Notice)
+		if utf8.RuneCountInString(out.Notice) > maxNotice {
+			s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "notice: up to "+strconv.Itoa(maxNotice)+" characters")
+			return store.GroupInput{}, false
+		}
+		if out.Notice != "" {
+			out.NoticeUntil, out.NoticeDismissable = in.NoticeUntil, in.NoticeDismissable == nil || *in.NoticeDismissable
+		}
+	case cur != nil:
+		out.Notice, out.NoticeUntil, out.NoticeDismissable = cur.Notice, cur.NoticeUntil, cur.NoticeDismissable
+	}
+	return out, true
 }
+
+// maxNotice is the longest notice of a group, in characters.
+const maxNotice = 1000
 
 // checkRights validates rights (all keys optional) and that the groups and
 // packages they name exist.
@@ -195,7 +222,7 @@ func (s *Service) checkRights(w http.ResponseWriter, r *http.Request, in map[str
 }
 
 func (s *Service) createGroup(w http.ResponseWriter, r *http.Request) {
-	in, ok := s.groupInput(w, r)
+	in, ok := s.groupInput(w, r, nil)
 	if !ok {
 		return
 	}
@@ -223,7 +250,16 @@ func (s *Service) updateGroup(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "id")
 		return
 	}
-	in, ok := s.groupInput(w, r)
+	cur, err := s.st.ResellerGroupByID(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		s.fail(w, r, http.StatusNotFound, "error.not_found")
+		return
+	}
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	in, ok := s.groupInput(w, r, cur)
 	if !ok {
 		return
 	}
@@ -515,6 +551,71 @@ func (s *Service) moveAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, view(p, updated))
+}
+
+// maxMove is how many accounts one call moves.
+const maxMove = 500
+
+// moveAccounts: POST …/accounts/move {ids, parent_id, dry_run} – several
+// accounts under parent_id (null: the top) in one transaction, each by the
+// rules of the single move (store.MoveAccounts). An account that may not
+// move stays and says why; with dry_run nothing changes and the answer is
+// the preview.
+func (s *Service) moveAccounts(w http.ResponseWriter, r *http.Request) {
+	p := PrincipalFrom(r.Context())
+	if !p.IsStaff() {
+		s.fail(w, r, http.StatusForbidden, "error.insufficient_role")
+		return
+	}
+	var in struct {
+		IDs      []int64         `json:"ids"`
+		ParentID json.RawMessage `json:"parent_id"`
+		DryRun   bool            `json:"dry_run"`
+	}
+	var parent *int64
+	if !decode(w, r, &in) || in.ParentID == nil || json.Unmarshal(in.ParentID, &parent) != nil {
+		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "parent_id: an account or null")
+		return
+	}
+	slices.Sort(in.IDs) // one order for every call: two of them never wait for each other
+	in.IDs = slices.Compact(in.IDs)
+	if len(in.IDs) == 0 || len(in.IDs) > maxMove {
+		s.fail(w, r, http.StatusBadRequest, "error.bad_request", "detail", "ids: 1 to "+strconv.Itoa(maxMove)+" accounts")
+		return
+	}
+	ctx, above := r.Context(), "–"
+	if parent != nil {
+		up, err := s.st.AdminByID(ctx, *parent)
+		if err != nil || !store.IsResellerRole(up.Role) {
+			s.fail(w, r, http.StatusBadRequest, "error.parent_required")
+			return
+		}
+		above = up.Username
+	}
+	list, err := s.st.MoveAccounts(ctx, in.IDs, parent, in.DryRun)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	moved := 0
+	for _, m := range list {
+		if m.Refused != "" {
+			continue
+		}
+		moved++
+		if !in.DryRun {
+			s.log.Info("log.account_moved", "user", m.Username, "parent", above, "by", inviterName(p))
+		}
+	}
+	if moved > 0 && !in.DryRun {
+		if s.brands != nil {
+			s.brands.Invalidate() // brand and domain come from above
+		}
+		if s.linesPaused != nil {
+			s.linesPaused(ctx) // so do a pause and a suspended plan
+		}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"accounts": list, "moved": moved, "refused": len(list) - moved, "dry_run": in.DryRun})
 }
 
 // ---- prices (K-245) ------------------------------------------------------------
