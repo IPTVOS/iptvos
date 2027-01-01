@@ -17,6 +17,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"github.com/IPTVOS/iptvos/internal/engine/pace"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/clientip"
 	"io"
@@ -73,6 +74,10 @@ type Handler struct {
 	// their providers want to be asked (nil: the address alone)
 	relay  *vodremote.Relay
 	titles TitleSources
+	// pace sends the titles the panel passes on at about watching speed;
+	// fetches counts what the lines fetch of them (vodrelay.go)
+	pace    pace.Set
+	fetches Fetches
 }
 
 // SetStatusClips plays a video instead of an error when a line may not watch.

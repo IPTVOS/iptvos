@@ -172,3 +172,61 @@ func (f fixedSource) TitleSource(_ context.Context, rawURL string, req store.Sou
 	}
 	return s, nil
 }
+
+// A title the panel passes on goes out on the viewer's budget when the
+// engine's setting says so, a restream line's never; what goes out is
+// counted with the size its source said.
+func TestRelayPacesAndCounts(t *testing.T) {
+	body := strings.Repeat("0123456789", 1000)
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		http.ServeContent(w, r, "a.mp4", time.Now(), strings.NewReader(body))
+	}))
+	defer src.Close()
+	h := relayTest(t, vodremote.Source{Private: true})
+	pacer := &fakePacer{}
+	h.engine2 = pacer
+	var count fakeFetches
+	h.SetFetches(&count)
+	play := func(u *store.User, rng string) *httptest.ResponseRecorder {
+		w, r := httptest.NewRecorder(), httptest.NewRequest("GET", "/vodrelay/x/video.mp4", nil)
+		if rng != "" {
+			r.Header.Set("Range", rng)
+		}
+		f := &store.PlayFile{ItemID: 5, DurationMS: 60_000}
+		h.relayTitle(h.film(r, w, u, f, 5, 0), r, "1/5", src.URL+"/a.mp4", store.SourceRequest{}, 0, titleViewer{line: u.ID, title: 5}, "", nil)
+		return w
+	}
+	viewer, reseller := &store.User{ID: 4}, &store.User{ID: 6, Kind: "restream"}
+	if w := play(viewer, ""); w.Code != 200 || w.Body.String() != body || h.pace.Len() != 0 {
+		t.Fatalf("without a pace: %d, %d bytes, %d budgets", w.Code, w.Body.Len(), h.pace.Len())
+	}
+	if count != (fakeFetches{line: 4, item: 5, n: 10000, size: 10000}) {
+		t.Fatalf("counted %+v", count)
+	}
+	pacer.n = 4
+	if w := play(viewer, "bytes=2000-2999"); w.Code != http.StatusPartialContent || w.Body.String() != body[2000:3000] || h.pace.Len() != 1 {
+		t.Fatalf("paced: %d, %d bytes, %d budgets", w.Code, w.Body.Len(), h.pace.Len())
+	}
+	play(viewer, "bytes=0-99") // the same viewer and title: the same budget
+	if count.n != 11100 || count.size != 10000 || h.pace.Len() != 1 {
+		t.Fatalf("counted %+v on %d budgets", count, h.pace.Len())
+	}
+	if w := play(reseller, ""); w.Body.String() != body || h.pace.Len() != 1 {
+		t.Fatalf("a restream line is paced: %d budgets", h.pace.Len())
+	}
+}
+
+type fakePacer struct {
+	StreamEngine
+	n int
+}
+
+func (f *fakePacer) VODPace() int { return f.n }
+
+type fakeFetches struct{ line, item, episode, n, size int64 }
+
+func (f *fakeFetches) Add(line, item, episode, n, size int64) {
+	f.line, f.item, f.episode, f.size = line, item, episode, size
+	f.n += n
+}
