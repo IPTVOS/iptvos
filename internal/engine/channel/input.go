@@ -112,7 +112,7 @@ func (c *Channel) cleaner(cand *inputMeter, damaged, wasDamaged bool) (good, ok 
 	return cand.sum.Seconds < InputMarked || cand.sum.Seconds*InputWindow < InputPoor*cand.n, true
 }
 
-// inputTick is how long the meters' second lasts (tests shorten it).
+// inputSecond is how long the meters' second lasts (tests shorten it).
 func (t Timing) inputSecond() time.Duration {
 	if t.inputTick > 0 {
 		return t.inputTick

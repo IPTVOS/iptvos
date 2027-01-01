@@ -62,8 +62,8 @@ func (c *counting) tell() {
 
 // A worker process reads the source, so its counts cross the data socket
 // like a joint does (join.go): as a null packet with a fixed start, followed
-// by the four counts since the session began. An agent that does not know it
-// passes on a null packet.
+// by the four counts since the last such packet. An agent that does not know
+// it passes on a null packet.
 var inputMark = []byte{ts.SyncByte, 0x1F, 0xFF, 0x10, 'I', 'P', 'T', 'V', 'O', 'S', '-', 'I', 'N', 'P', 'U', 'T', '-', '1'}
 
 // InputMark returns a batch holding the counts packet.
