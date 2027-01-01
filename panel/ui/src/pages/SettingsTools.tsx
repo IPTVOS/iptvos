@@ -7,6 +7,7 @@ import { useI18n } from '../lib/i18n';
 import { fmtBytes, fmtRelative, fixed } from '../lib/format';
 import type { SettingsValues } from '../lib/types';
 import { SETTINGS_INDEX } from './settingsIndex';
+import { findSettings, type SettingHit } from './settingsSections';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, Skeleton, cn, useToast } from '../components/ui';
 
 type Vals = Record<string, unknown>;
@@ -55,27 +56,8 @@ export function SettingsSearch({ sections, sectionLabel, onPick }: { sections: s
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const hits = useMemo(() => {
-    const n = q.trim().toLowerCase();
-    if (n.length < 2) return [];
-    const seen = new Set<string>();
-    const out: { s: string; l: string; label: string }[] = [];
-    for (const s of sections) { // a section by its name: open it
-      const label = sectionLabel(s);
-      if (label.toLowerCase().includes(n)) { out.push({ s, l: '', label }); seen.add(s + label); }
-    }
-    for (const e of SETTINGS_INDEX) {
-      if (!sections.includes(e.s)) continue; // a section this account does not see (Logos without channel rights)
-      const label = t(e.l);
-      const hay = `${label} ${e.k ?? ''} ${sectionLabel(e.s)}`.toLowerCase();
-      if (!hay.includes(n) || seen.has(e.s + label)) continue;
-      seen.add(e.s + label);
-      out.push({ s: e.s, l: e.l, label });
-      if (out.length >= 12) break;
-    }
-    return out;
-  }, [q, t, sectionLabel, sections]);
-  const pick = (h: { s: string; l: string; label: string }) => { onPick(h.s, h.l ? h.label : ''); setQ(''); setOpen(false); };
+  const hits = useMemo(() => findSettings(q, sections, sectionLabel, t), [q, t, sectionLabel, sections]);
+  const pick = (h: SettingHit) => { onPick(h.s, h.l ? h.label : ''); setQ(''); setOpen(false); };
   return (
     <div ref={box} className="relative w-full sm:w-80" onBlur={(e) => { if (!box.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
       <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />

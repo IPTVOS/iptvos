@@ -163,13 +163,18 @@ The badges are shown next to the entry in the menu.
 ### Search
 
 At the top of every page there is **Search…**, or press **Ctrl K** (Mac: **⌘ K**).
-The search finds:
+With nothing typed it lists what you **Opened last**, the actions and the pages.
+The search finds what your account may open:
 
 - **Pages** of the menu,
-- **Actions** such as **New line**, **New channel** or
-  **Toggle light / dark theme**,
+- **Actions** such as **New line**, **New channel**, **Import M3U**,
+  **New ticket** or **Toggle light / dark theme**,
 - **Lines** by username,
-- **Channels** by name.
+- **Channels** by name, each also with **Restart: …**. Or type `restart` and the
+  name. When somebody is watching, the panel asks first,
+- **Movies and series** by title,
+- **Accounts** of resellers by name or company,
+- **Settings**: a section or a single setting; the page opens at it.
 
 Use ↑ ↓ to choose, ↵ to open and Esc to close.
 

@@ -29,6 +29,7 @@ import { StatusPageSettings } from './StatusPageSettings';
 import { AccountLinkSettings } from './AccountLink';
 import { ResellerGroupsSettings } from './resellers/ResellerGroupsSettings';
 import { useResellerGroups } from '../lib/resellers';
+import { useSettingsSections } from './settingsSections';
 import { ChangedSettings, SettingsSearch, SettingsTransfer, SystemStatus, flashLabel, pageKeys } from './SettingsTools';
 import {
   Alert, Button, Card, CardBody, CardGrid, CardHeader, Field, PageHeader, Skeleton, Switch, Textarea, useToast,
@@ -68,6 +69,8 @@ export function SettingsPage() {
   // the logo library is part of the channels (its API too): shown with their right
   const logosOK = can('channels', 'read');
   const shopOK = can('billing', 'read');
+  const sections = useSettingsSections();
+  const sectionLabel = sections.label;
   const settings = useSettings();
   const save = useSaveSettings();
   const sendExpiry = useSendExpiryMails();
@@ -84,6 +87,10 @@ export function SettingsPage() {
   // Integrations › Configure, Changed › its section, the search: a section of this page.
   const go = (to: string) => { setSection(toSection(to)); window.scrollTo({ top: 0 }); };
   const jump = (to: string, label: string) => { go(to); if (label) setTimeout(() => flashLabel(label), 250); };
+  // a setting found with Ctrl/⌘ K: its label comes with the link
+  const found = (loc.state as { setting?: string } | null)?.setting;
+  const loaded = !!settings.data;
+  useEffect(() => { if (!found || !loaded) return; const id = setTimeout(() => flashLabel(found), 250); return () => clearTimeout(id); }, [found, loaded, loc.key]);
 
   const patch = settings.data ? changes(settings.data.values, edits) : {};
   const dirtyKeys = Object.keys(patch) as (keyof SettingsValues)[];
@@ -99,15 +106,6 @@ export function SettingsPage() {
   const set = <K extends keyof SettingsValues>(k: K) => (val: SettingsValues[K]) => setEdits((s) => changes(saved, { ...s, [k]: val } as Partial<SettingsValues>));
   const info = settings.data.info;
   const defs = settings.data.defaults as unknown as Record<string, unknown>;
-  const sectionLabels: Record<string, string> = {
-    general: t('admin.settings_general'), 'status-page': t('admin.set_status_page'), account: t('admin.hql_nav'), 'reseller-groups': t('admin.reseller_groups'), shop: t('admin.nav_shop_settings'), domains: t('admin.settings_tab_domains'), integrations: t('admin.settings_tab_integrations'),
-    streaming: t('admin.settings_tab_streaming'), playlist: t('admin.settings_tab_playlist'), stb: t('admin.settings_tab_stb'), logos: t('admin.settings_tab_logos'),
-    protection: t('admin.sec_group_protection'), origin: t('admin.or_nav'), 'blocked-ips': t('admin.sec_tab_ips'), 'blocked-networks': t('admin.sec_tab_asns'),
-    'never-block': t('admin.sec_tab_allow'), 'user-agents': t('admin.sec_tab_uas'), bans: t('admin.sec_tab_bans'),
-    mail: t('admin.settings_tab_mail'), notify: t('admin.settings_tab_notify'), system: t('admin.set_system'), data: t('admin.settings_tab_data'),
-    changed: t('admin.set_changed'), transfer: t('admin.set_transfer'),
-  };
-  const sectionLabel = (x: string) => sectionLabels[x] ?? x;
   const changedCount = pageKeys(settings.data.keys ?? []).filter((k) => k in defs && JSON.stringify(v[k as keyof SettingsValues] ?? null) !== JSON.stringify(defs[k] ?? null)).length;
   const ro = !canWrite;
 
@@ -123,7 +121,7 @@ export function SettingsPage() {
   return (
     <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <PageHeader title={t('admin.nav_settings')} description={t('admin.settings_sub')}
-        actions={<SettingsSearch sections={Object.keys(sectionLabels).filter((x) => (x !== 'logos' || logosOK) && (x !== 'shop' || shopOK) && (x !== 'account' || isOwner))} sectionLabel={sectionLabel} onPick={jump} />} />
+        actions={<SettingsSearch sections={sections.shown} sectionLabel={sectionLabel} onPick={jump} />} />
       {error && <Alert tone="danger" className="mb-4">{error}</Alert>}
 
       <SubNav<Section> heading value={section} onChange={setSection} label={t('admin.nav_settings')} groups={[
