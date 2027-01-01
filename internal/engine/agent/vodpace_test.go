@@ -65,14 +65,28 @@ func TestVODPace(t *testing.T) {
 	if resp, _ := get(t, noRedirect, open(3), "Range", "bytes=0-99999"); resp.StatusCode != http.StatusPartialContent || budgets() != 1 {
 		t.Fatalf("a new session got a budget of its own: %d", budgets())
 	}
+	// a viewer that takes nothing: its answer ends after the write timeout, paced or not
+	r.a.WriteTimeout = 300 * time.Millisecond
+	stalled, err := http.Get(open(5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stalled.Body.Close()
+	waitUntil(t, "the stalled viewer's answer ended", 10*time.Second, func() bool {
+		r.a.vodConns.mu.Lock()
+		defer r.a.vodConns.mu.Unlock()
+		return len(r.a.vodConns.conns) == 0
+	})
+	r.a.WriteTimeout = 30 * time.Second
+	budgetsBefore := budgets()
 	fetch(open(8)) // a line Main named free
 	fetch(open(0)) // a staff preview
-	if budgets() != 1 {
+	if budgets() != budgetsBefore {
 		t.Fatalf("a free line or a preview is paced: %d budgets", budgets())
 	}
 	r.lb.onMessage(uplink.Message{Type: uplink.MsgPolicy, VODPace: &uplink.VODPace{}})
 	fetch(open(4))
-	if budgets() != 1 {
+	if budgets() != budgetsBefore {
 		t.Fatalf("paced after Main switched it off: %d budgets", budgets())
 	}
 }

@@ -1,7 +1,9 @@
 package pace
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -219,5 +221,46 @@ func TestWriter(t *testing.T) {
 	}
 	if err == nil || time.Since(start) > time.Second {
 		t.Fatalf("the wait did not end with the request: %v after %v", err, time.Since(start))
+	}
+}
+
+// Over TLS and HTTP/2 a paced answer arrives whole, Range requests included.
+func TestWriterOverHTTP2(t *testing.T) {
+	var s Set
+	data := make([]byte, 34*mib)
+	for i := range data {
+		data[i] = byte(i >> 12)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// an hour of film in 34 MiB: 32 MiB at once, then ten times 2 Mbit/s
+		pw := s.Writer(r.Context(), w, "viewer", Title{Multiple: 10, Size: int64(len(data)), DurationMS: 3600_000})
+		http.ServeContent(pw, r, "film.mp4", time.Unix(1, 0), bytes.NewReader(data))
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	start := time.Now()
+	resp, err := srv.Client().Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil || resp.ProtoMajor != 2 || !bytes.Equal(got, data) {
+		t.Fatalf("HTTP/%d: %d bytes, %v", resp.ProtoMajor, len(got), err)
+	}
+	if d := time.Since(start); d < 500*time.Millisecond {
+		t.Fatalf("2 MiB over the start at 2.5 MB/s came in %v", d)
+	}
+	req, _ := http.NewRequest("GET", srv.URL, nil)
+	req.Header.Set("Range", "bytes=1048576-1049599")
+	resp, err = srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent || !bytes.Equal(got, data[1048576:1049600]) {
+		t.Fatalf("a short range: %d, %d bytes", resp.StatusCode, len(got))
 	}
 }
