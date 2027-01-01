@@ -22,6 +22,7 @@ type Stream struct {
 	SampleRate int     `json:"sample_rate,omitempty"`
 	Language   string  `json:"language,omitempty"`
 	Default    bool    `json:"default,omitempty"`
+	Forced     bool    `json:"forced,omitempty"`  // a subtitle file next to the source that says so
 	Picture    bool    `json:"picture,omitempty"` // an attached picture (cover art), not a video
 	BitRate    int64   `json:"bit_rate,omitempty"`
 	FrameRate  float64 `json:"frame_rate,omitempty"`

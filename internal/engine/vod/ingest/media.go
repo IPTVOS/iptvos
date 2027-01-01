@@ -71,9 +71,13 @@ func (m *FFmedia) Derive(ctx context.Context, j Job, mp4, dir string, out *Outpu
 	os.Remove(filepath.Join(dir, "poster.jpg"))
 	os.Remove(filepath.Join(dir, "trick.vtt"))
 
-	if m.Make.Subtitles && j.Probe != nil {
+	if m.Make.Subtitles {
 		n := 0
-		for _, s := range j.Probe.Of("subtitle") {
+		var inside []ffx.Stream
+		if j.Probe != nil {
+			inside = j.Probe.Of("subtitle")
+		}
+		for _, s := range inside {
 			if !textSubs[s.Codec] {
 				out.Skipped = append(out.Skipped, fmt.Sprintf("subtitle %d: %s is a picture format", s.Index, s.Codec))
 				continue
@@ -95,6 +99,26 @@ func (m *FFmedia) Derive(ctx context.Context, j Job, mp4, dir string, out *Outpu
 			out.Subtitles = append(out.Subtitles, Subtitle{File: name, Language: lang, Codec: s.Codec})
 			n++
 		}
+		add := func(b []byte, s Subtitle) error {
+			if n == 0 {
+				if err := os.MkdirAll(filepath.Join(dir, "subs"), 0o750); err != nil {
+					return err
+				}
+			}
+			if !safeLang.MatchString(s.Language) {
+				s.Language = "und"
+			}
+			s.File = "subs/" + strconv.Itoa(n) + "-" + strings.ToLower(s.Language) + ".vtt"
+			if err := writeAtomic(filepath.Join(dir, s.File), b); err != nil {
+				return err
+			}
+			if s.Codec == "" {
+				s.Codec = "webvtt"
+			}
+			out.Subtitles = append(out.Subtitles, s)
+			n++
+			return nil
+		}
 		for _, s := range j.Subs { // WebVTT files that came with the source (a copy from another server)
 			b, err := os.ReadFile(s.File)
 			if err != nil {
@@ -104,25 +128,18 @@ func (m *FFmedia) Derive(ctx context.Context, j Job, mp4, dir string, out *Outpu
 				out.Skipped = append(out.Skipped, fmt.Sprintf("subtitle %s: not WebVTT", filepath.Base(s.File)))
 				continue
 			}
-			if n == 0 {
-				if err := os.MkdirAll(filepath.Join(dir, "subs"), 0o750); err != nil {
-					return err
-				}
-			}
-			lang := s.Language
-			if !safeLang.MatchString(lang) {
-				lang = "und"
-			}
-			name := "subs/" + strconv.Itoa(n) + "-" + strings.ToLower(lang) + ".vtt"
-			if err := writeAtomic(filepath.Join(dir, name), b); err != nil {
+			if err := add(b, s); err != nil {
 				return err
 			}
-			codec := s.Codec
-			if codec == "" {
-				codec = "webvtt"
+		}
+		for _, s := range j.Sidecars { // files next to the source: one that cannot be read does not stop the import
+			if s.Err != nil {
+				out.Skipped = append(out.Skipped, fmt.Sprintf("subtitle %s: %v", s.Name, s.Err))
+				continue
 			}
-			out.Subtitles = append(out.Subtitles, Subtitle{File: name, Language: lang, Codec: codec})
-			n++
+			if err := add(s.VTT, Subtitle{Language: s.Language, Codec: s.Codec, Forced: s.Forced}); err != nil {
+				return err
+			}
 		}
 	}
 	if m.Make.Poster {
@@ -183,6 +200,7 @@ func (m *FFmedia) Derive(ctx context.Context, j Job, mp4, dir string, out *Outpu
 type subRendition struct {
 	playlist, lang string
 	n              int
+	forced         bool
 }
 
 // subtitleRenditions makes the subtitles (subs/*.vtt, made once above)
@@ -237,7 +255,7 @@ func (m *FFmedia) subtitleRenditions(ctx context.Context, dir, mp4, segType stri
 		if err := writeAtomic(filepath.Join(hls, name+".m3u8"), []byte(pl)); err != nil {
 			return nil, err
 		}
-		list = append(list, subRendition{playlist: name + ".m3u8", lang: sub.Language, n: i})
+		list = append(list, subRendition{playlist: name + ".m3u8", lang: sub.Language, n: i, forced: sub.Forced})
 	}
 	return list, nil
 }
@@ -383,12 +401,19 @@ func writeMaster(path string, out *Output, v ffx.Stream, hasVideo bool, trick *t
 	}
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n")
+	used := map[string]int{} // a player tells them apart by their names
 	for _, s := range subs {
 		name, lang := s.lang, ""
 		if s.lang != "" && s.lang != "und" {
 			lang = fmt.Sprintf(",LANGUAGE=%q", s.lang)
 		} else {
 			name = fmt.Sprintf("Subtitles %d", s.n+1)
+		}
+		if s.forced {
+			name, lang = name+" (forced)", lang+",FORCED=YES"
+		}
+		if used[name]++; used[name] > 1 {
+			name = fmt.Sprintf("%s %d", name, used[name])
 		}
 		fmt.Fprintf(&b, "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=%q%s,DEFAULT=NO,AUTOSELECT=YES,URI=%q\n", name, lang, s.playlist)
 	}
