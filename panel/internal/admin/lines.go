@@ -117,8 +117,9 @@ type lineView struct {
 	ISPASN            int64      `json:"isp_asn"`
 	ISPName           string     `json:"isp_name"`
 	AllowVPN          bool       `json:"allow_vpn"`
-	PlayScheme        string     `json:"play_scheme"`  // #192: auto | https | http
-	ParentPin         string     `json:"parent_pin"`   // MAG lines: the box's parental PIN ("" = 0000)
+	PlayScheme        string     `json:"play_scheme"` // #192: auto | https | http
+	ParentPin         *string    `json:"parent_pin"`  // MAG lines: the box's parental PIN ("" = 0000); null for who may not change it (seesPins)
+	ParentPinSet      bool       `json:"parent_pin_set"`
 	ExternalRef       string     `json:"external_ref"` // the billing system's id (WHMCS service id)
 	// Paused: the line does not play because an account above paused its
 	// lines or its unlimited plan is suspended (auth.SuspendedOwner).
@@ -138,15 +139,25 @@ func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 		AdultMode: u.AdultMode, AdultPinSet: u.AdultPinHash != "",
 		AllowedIPs: nonNil(u.AllowedIPs), AllowedCountries: nonNil(u.AllowedCountries), AllowedUAs: nonNil(u.AllowedUAs),
 		Kind: u.Kind, MACs: []string{}, CustomerID: u.CustomerID,
-		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPin: u.ParentPin,
+		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPinSet: u.ParentPin != "",
 		ExternalRef: u.ExternalRef,
 		Paused:      u.OwnerID != nil && auth.SuspendedOwner != nil && auth.SuspendedOwner(*u.OwnerID),
 	}
 }
 
+// seesPins: may the caller read the parental PINs of boxes? Like line
+// passwords not the viewer role, nor an account or key that only reads lines.
+func seesPins(r *http.Request) bool {
+	p := principal(r)
+	return canSeeSources(r) && p.Writes("lines") && p.KeyMay(adminauth.ScopeLinesWrite)
+}
+
 func (h *Handler) viewOne(r *http.Request, u *store.User) lineView {
 	ids, _ := h.st.LineBouquetIDs(r.Context(), u.ID)
 	v := h.view(u, ids, h.auth.ActiveConnections(r.Context(), u.ID))
+	if seesPins(r) {
+		v.ParentPin = &u.ParentPin
+	}
 	if principal(r).IsStaff() {
 		an, _ := h.st.LineAdminNotes(r.Context(), []int64{u.ID})
 		n := an[u.ID]
@@ -234,6 +245,7 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	active := h.activeCounts(r.Context())
+	pins := seesPins(r)
 	out := make([]lineView, 0, len(users))
 	spreads := h.sharingSpreads(r.Context())
 	var adminNotes, vodModes map[int64]string // the team's notes, the VOD modes: staff only
@@ -249,6 +261,9 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range users {
 		v := h.view(&users[i], bouquets[users[i].ID], active[users[i].ID])
+		if pins {
+			v.ParentPin = &users[i].ParentPin
+		}
 		if adminNotes != nil {
 			n := adminNotes[users[i].ID]
 			v.AdminNotes = &n

@@ -72,6 +72,12 @@ func hasScope(scopes []string, need string) bool {
 	return need == "" || slices.Contains(scopes, need) || (need == ScopeAccountRead && slices.Contains(scopes, ScopeAccountAdmin))
 }
 
+// KeyMay reports whether a request made with a personal API key has a scope;
+// true when it was not made with one.
+func (p *Principal) KeyMay(scope string) bool {
+	return p.KeyID == 0 || hasScope(p.Scopes, scope)
+}
+
 // scopeFor is the scope a key needs for a request ("" = every key: who am I).
 func scopeFor(method, path string) string {
 	read := method == http.MethodGet || method == http.MethodHead
