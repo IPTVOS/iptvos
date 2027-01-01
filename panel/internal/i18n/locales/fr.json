@@ -2512,7 +2512,7 @@
   "ui.devices_hint_script": "Exécuter la commande une fois sur le récepteur (telnet / SSH). Elle installe la liste des chaînes ; l'exécuter à nouveau pour mettre la liste à jour.",
   "ui.devices_secret": "Le lien contient le nom d'utilisateur et le mot de passe de cette ligne. Les adresses à l'intérieur du fichier sont chiffrées et ne les contiennent pas.",
   "ui.devices_secret_plain": "Le lien et chaque adresse à l'intérieur du fichier contiennent le nom d'utilisateur et le mot de passe de cette ligne.",
-  "ui.devices_off": "Le téléchargement M3U est désactivé (Paramètres › Sécurité des playlists et de l'API) : ces liens ne répondent rien.",
+  "ui.devices_off": "Le téléchargement M3U est désactivé (Paramètres › Playlist et API) : ces liens ne répondent rien.",
   "admin.role_staff": "Personnel",
   "admin.role_staff_desc": "Membre de l’équipe avec des permissions que vous choisissez par domaine (p. ex. support : lignes et demandes uniquement).",
   "admin.perm_title": "Permissions",

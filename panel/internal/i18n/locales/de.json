@@ -2512,7 +2512,7 @@
   "ui.devices_hint_script": "Den Befehl einmal auf dem Receiver ausführen (Telnet / SSH). Er installiert die Kanalliste; zum Aktualisieren erneut ausführen.",
   "ui.devices_secret": "Der Link enthält Benutzername und Passwort dieser Line. Die Adressen in der Datei sind verschlüsselt und enthalten sie nicht.",
   "ui.devices_secret_plain": "Der Link und jede Adresse in der Datei enthalten Benutzername und Passwort dieser Line.",
-  "ui.devices_off": "Der M3U-Download ist ausgeschaltet (Einstellungen › Playlist- & API-Sicherheit): Diese Links liefern nichts.",
+  "ui.devices_off": "Der M3U-Download ist ausgeschaltet (Einstellungen › Playlist & API): Diese Links liefern nichts.",
   "admin.role_staff": "Mitarbeiter",
   "admin.role_staff_desc": "Teammitglied mit Berechtigungen, die du pro Bereich festlegst (z. B. Support: nur Lines und Anfragen).",
   "admin.perm_title": "Berechtigungen",

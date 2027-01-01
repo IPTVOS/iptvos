@@ -572,7 +572,13 @@ export interface LineAccess {
   player_api?: string;
   enigma2?: string;
   enigma2_script?: string;
+  playlist_enabled?: boolean; // false: M3U download is off, no list is answered
+  links_plain?: boolean; // the addresses inside a list carry the login (playlist links "legacy")
+  devices?: DeviceLink[]; // "More devices": the lists of receivers
 }
+
+/** A receiver's list format with a line's address of it (hint: how it gets onto the device). */
+export interface DeviceLink { key: string; name: string; hint: 'file' | 'bouquet' | 'script'; file: string; url: string }
 
 export interface Provider {
   id: number;
@@ -719,6 +725,10 @@ export interface SettingsValues {
   customer_idle_timeout_min: number;
   api_per_minute: number;
   playlist_per_hour: number;
+  legacy_panel_api: boolean;
+  legacy_enigma2: boolean;
+  legacy_epg_path: boolean;
+  legacy_player_path: boolean;
   requests_enabled: boolean;
   requests_per_day: number;
   auto_update_agents: boolean;

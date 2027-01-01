@@ -2512,7 +2512,7 @@
   "ui.devices_hint_script": "Run the command once on the receiver (telnet / SSH). It installs the channel list; run it again to update the list.",
   "ui.devices_secret": "The link contains the user name and password of this line. The addresses inside the file are encrypted and do not.",
   "ui.devices_secret_plain": "The link and every address inside the file contain the user name and password of this line.",
-  "ui.devices_off": "M3U download is switched off (Settings › Playlist & API security): these links answer nothing.",
+  "ui.devices_off": "M3U download is switched off (Settings › Playlist & API): these links answer nothing.",
   "admin.role_staff": "Staff",
   "admin.role_staff_desc": "Team member with permissions you choose per area (e.g. support: lines and requests only).",
   "admin.perm_title": "Permissions",

@@ -2512,7 +2512,7 @@
   "ui.devices_hint_script": "Komutu alıcıda bir kez çalıştırın (telnet / SSH). Kanal listesini kurar; listeyi güncellemek için tekrar çalıştırın.",
   "ui.devices_secret": "Bağlantı bu hattın kullanıcı adını ve şifresini içerir. Dosyanın içindeki adresler şifrelidir ve bunları içermez.",
   "ui.devices_secret_plain": "Bağlantı ve dosyanın içindeki her adres bu hattın kullanıcı adını ve şifresini içerir.",
-  "ui.devices_off": "M3U indirme kapalı (Ayarlar › Playlist ve API güvenliği): bu bağlantılar yanıt vermez.",
+  "ui.devices_off": "M3U indirme kapalı (Ayarlar › Playlist ve API): bu bağlantılar yanıt vermez.",
   "admin.role_staff": "Personel",
   "admin.role_staff_desc": "Alan başına seçtiğiniz izinlere sahip ekip üyesi (ör. destek: yalnızca hatlar ve talepler).",
   "admin.perm_title": "İzinler",
