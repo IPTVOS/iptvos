@@ -164,12 +164,13 @@ configured**) and a **Configure** button that takes you to where you set it up:
 | **E-mail sending** | **E-mail** (section 8) |
 | **Ticket mailbox** | **E-mail**, chapter [Tickets & problem reports](./tickets-and-reports.md) |
 | **TMDB** | right on the card (below) |
+| **OpenSubtitles** | right on the card (below) |
 | **Cloudflare** | **Domains** (section 5.2) |
 | **proxycheck.io** | **Security › Protection**, chapter [Security](./security.md) |
 | **11Pay payments (Beta)** | **Shop**, chapter [Shop, payments & newsletter](./shop-and-payments.md) |
 | **Notification channels** | **Notifications** (section 9) |
 
-For e-mail, TMDB, Cloudflare and proxycheck.io the card also says when the
+For e-mail, TMDB, OpenSubtitles, Cloudflare and proxycheck.io the card also says when the
 service worked last or, when the last use failed, the error and since when. For
 Cloudflare it names what the token lacks, for example the permission Zone › DNS ›
 Edit; for e-mail whether the server cannot be reached, does not encrypt, refuses
@@ -198,6 +199,52 @@ for instead (it may be a number, like `1917`), or **TMDB id** and enter the
 number of the right title. Choose **Movie** or **Series** and click **Add
 rule**. A name with no title in it is refused. A rule is used when a new title
 is matched; titles that are matched already stay as they are.
+
+**OpenSubtitles** supplies subtitles for movies and episodes (chapter
+[Library](./library.md), section 5.2). The panel uses your own account at
+opensubtitles.com; without one the card stays **Not configured** and nothing is
+asked of the service.
+
+How you get the key and the account:
+
+1. Create an account at opensubtitles.com and confirm its e-mail address.
+2. Signed in there, open **API consumers** in your profile menu and create a
+   consumer. It shows an API key.
+3. In the panel click **Configure** on the card and enter the **API key**, the
+   **User name** and the **Password** of that account. **Save** signs in once to
+   check them.
+
+Key and password are stored encrypted and never shown again; to replace one,
+fill only that field. **Test** signs in anew and reads what the account may
+download. **Remove** in the window forgets key and account; subtitles that are
+already there stay.
+
+The card shows the **Account**, under **Downloads** how many of the account's
+downloads in 24 hours are left and when it is full again, the **Languages
+wanted** and what the panel fetches **By itself**. How many downloads an account
+has is decided by OpenSubtitles (a free account has few, a VIP account many);
+the panel reads the number from the account and never goes past it. Searching
+costs no download. Every subtitle is downloaded once and stored on your server;
+viewers never cause a download.
+
+In the window:
+
+| Field | Default | What it does |
+|---|---|---|
+| **Languages wanted** | none | At most 8, in order: the first is fetched first. **Add a language …** adds one, the arrows change the order. |
+| **Fetch missing subtitles by itself** | off | "New movies and episodes on your stream servers get the subtitles they lack in the wanted languages. Titles that are already there are left alone; viewers never cause a download." |
+| **Libraries** | none | "Only new titles of these libraries." |
+| **Downloads per day by itself** | 0 | "0 = half of what the account may download in 24 hours." |
+| **Kept for use by hand** | 0 | "The panel stops fetching by itself when only this many downloads are left. 0 = a tenth of the account's downloads, at least 5." |
+| **Machine translations too** | off | "Off: subtitles marked as machine-translated are never fetched by itself." |
+
+By itself the panel searches by the title's TMDB or IMDb number and takes the
+best file it finds for a language: uploads of trusted uploaders first, then the
+most downloaded. A title without such a number is not searched.
+When the account has no downloads left, it waits until the limit is back. A
+title nothing was found for is asked about again after one day, then after 3,
+7, 14 and every 30 days. Titles of adult libraries are never sent to the
+service.
 
 ---
 

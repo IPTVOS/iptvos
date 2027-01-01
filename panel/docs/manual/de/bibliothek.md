@@ -452,6 +452,9 @@ einer anderen Kodierung wird nach der Sprache in ihrem Namen umgewandelt.
 Dateien über 2 MB, solche ohne lesbare Zeiten und mehr als 32 je Film bleiben
 weg; der Film wird trotzdem importiert.
 
+Untertitel lassen sich einem Titel auch **nach** dem Import hinzufügen, per
+Upload oder von OpenSubtitles: Abschnitt 5.2, „Untertitel“.
+
 ---
 
 ## 5. Filme und Serien
@@ -544,6 +547,46 @@ prüfen** und **Datei löschen** (Abschnitt 4.6, „Fehlerhafte Dateien“).
 
 **Spielt von** nennt die Server. **Server…** ändert sie für alle Links des
 Titels: Server anhaken, oder keinen für Main (Abschnitt 4.2).
+
+**Untertitel** listet die Untertitel eines Films; bei einer Serie öffnet die
+Schaltfläche mit dem Untertitel-Symbol neben einer Episode dieselbe Liste für
+diese Episode. Ein Untertitel, der mit der Datei kam (in ihr oder beim Import
+als Datei daneben), zeigt **Aus der Datei** und lässt sich hier nicht ändern.
+Die hinzugefügten zeigen **Hochgeladen** oder **OpenSubtitles**; ein Titel hat
+je Sprache höchstens einen hinzugefügten Untertitel, ein neuer ersetzt ihn.
+
+- **Hochladen**: eine `.srt`- oder `.vtt`-Datei mit höchstens 2 MB, mit ihrer
+  **Sprache**; hak **Nur die fremdsprachigen Stellen (erzwungen)** oder **Für
+  Hörgeschädigte** an, wenn sie das ist. Das Panel liest UTF-8, UTF-16 und den
+  älteren Zeichensatz der Sprache, behält fett, kursiv und unterstrichen und
+  entfernt jedes andere Markup. Archive, HTML-Seiten und Dateien ohne lesbare
+  Zeiten werden mit dem Grund abgelehnt.
+- **Untertitel suchen**: braucht das OpenSubtitles-Konto (Kapitel
+  [Einstellungen](./einstellungen.md), Abschnitt 4) und einen Titel mit TMDB-
+  oder IMDb-Nummer. Wähle die **Sprache**; die Liste zeigt zu jeder Datei den
+  Release-Namen, ihre Downloads und die Marken
+  **Vertrauenswürdiger Uploader**, **Für Hörgeschädigte**, **Erzwungen** und
+  **Maschinell übersetzt** (diese nur mit **Auch maschinelle Übersetzungen**).
+  Suchen kostet nichts; **Nehmen** verbraucht einen Download deines Kontos. Das
+  Fenster sagt, wie viele übrig sind.
+- Im Menü eines Untertitels: **Durch Datei ersetzen**, **Anderen suchen** und
+  **Löschen**.
+- Bei einer Serie hat die Karte **Fehlende Untertitel holen**: Wähle die
+  **Staffel**, und jede ihrer Episoden ohne Untertitel in einer der gewünschten
+  Sprachen bekommt einen, eine nach der anderen, soweit die Downloads des
+  Kontos reichen. Was noch nicht zu finden war, wird später wieder angefragt.
+
+Wie ein hinzugefügter Untertitel zu den Zuschauern kommt:
+
+| Der Titel spielt von | Was passiert |
+|---|---|
+| einer Datei auf deinen Stream-Servern | Die Datei bekommt den Untertitel innerhalb von etwa einer Minute, auf ihrem Server und auf jedem Server mit einer Kopie; der Film wird nicht neu konvertiert. Er bleibt bei **Datei ersetzen** und geht, wenn du ihn löschst. Player zeigen ihn, wenn sie den Film als HLS (`.m3u8`) abspielen, wie die Untertitel aus dem Import. Die reine Dateiadresse (`.mp4`) trägt keine Untertitel. |
+| einem Link eines Providers | „Dieser Titel spielt von einem Link, nicht von einer Datei auf deinen Stream-Servern. Hinzugefügte Untertitel erscheinen nur im Web-Player; Apps und andere Player bekommen den Link, wie er ist, ohne sie.“ Für solche Titel holt das Panel von selbst nichts. |
+
+Steht auf der Karte **Aktualisiere diesen Stream-Server**, läuft dieser Server
+mit einer älteren Version; aktualisiere ihn (Kapitel [Server](./server.md)),
+dann folgen die Untertitel. Titel aus Erwachsenen-Bibliotheken bekommen hier
+keine Untertitel.
 
 **In den Apps** zeigt die Kategorien und Bouquets. Unter **Kategorie in den
 Apps** ordnest du den Titel von Hand einer Kategorie zu; **Automatisch (Genre)**
@@ -701,7 +744,7 @@ nichts.
 | Rolle | Bibliothek |
 |---|---|
 | **Owner**, **Admin** | alles |
-| **Mitarbeiter** | nach der Berechtigung für **Filme & Serien**: lesen oder auch ändern; dazu gehört, die Datei eines Titels zu prüfen und zu löschen. Dateien importieren und ersetzen braucht die Berechtigung für **Server**. **Anfragen** hängen an der Berechtigung **Anfragen & Meldungen**. |
+| **Mitarbeiter** | nach der Berechtigung für **Filme & Serien**: lesen oder auch ändern; dazu gehört, die Datei eines Titels zu prüfen und zu löschen und seine Untertitel hinzuzufügen oder zu löschen. Dateien importieren und ersetzen braucht die Berechtigung für **Server**. **Anfragen** hängen an der Berechtigung **Anfragen & Meldungen**. |
 | **Betrachter** | alles sehen, nichts ändern. |
 | **Reseller** | nur **Anfragen**: eigene Anfragen stellen und sehen (Kapitel [Das Reseller-Panel](./reseller-panel.md)) |
 

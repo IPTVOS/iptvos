@@ -427,6 +427,9 @@ encoding is converted by the language in its name. Files over 2 MB, ones without
 readable times and more than 32 per movie are left out; the movie is imported
 all the same.
 
+Subtitles can also be added to a title **after** its import, by upload or from
+OpenSubtitles: section 5.2, "Subtitles".
+
 ---
 
 ## 5. Movies and series
@@ -516,6 +519,44 @@ file** (section 4.6, "Faulty files").
 
 **Plays from** names the servers. **Servers…** changes them for all links of the
 title: tick the servers, or none for Main (section 4.2).
+
+**Subtitles** lists the subtitles of a movie; for a series, the button with the
+subtitle symbol next to an episode opens the same list for that episode. A
+subtitle that came with the file (in it, or as a file beside it at the import)
+shows **From the file** and cannot be changed here. The ones you add show
+**Uploaded** or **OpenSubtitles**; a title has at most one added subtitle per
+language, a new one replaces it.
+
+- **Upload**: a `.srt` or `.vtt` file of at most 2 MB, with its **Language**;
+  tick **Only the foreign-language parts (forced)** or **For the hearing
+  impaired** where that is what it is. The panel reads UTF-8, UTF-16 and the
+  older character set of the language, keeps bold, italic and underlined and
+  removes every other markup. Archives, HTML pages and files without readable
+  times are refused with the reason.
+- **Search subtitles**: needs the OpenSubtitles account (chapter
+  [Settings](./settings.md), section 4) and a title with a TMDB or IMDb number.
+  Choose the **Language**; the list shows each file's release name, its
+  downloads and the marks **Trusted uploader**, **Hearing
+  impaired**, **Forced** and **Machine-translated** (those only with **Machine
+  translations too**). Searching costs nothing; **Take** uses one download of
+  your account. The window says how many are left.
+- In a subtitle's menu: **Replace with a file**, **Search another** and
+  **Delete**.
+- For a series the card has **Get missing subtitles**: choose the **Season**,
+  and every episode of it that has no subtitle in one of the wanted languages
+  gets one, one after the other, as far as the account's downloads go. What
+  could not be found yet is asked about again later.
+
+How an added subtitle reaches the viewers:
+
+| The title plays from | What happens |
+|---|---|
+| a file on your stream servers | The file gets the subtitle within about a minute, on its server and on every server that holds a copy; the film is not converted again. It stays when you **Replace file** and goes when you delete it. Players show it when they play the movie as HLS (`.m3u8`), like the subtitles from the import. The plain file address (`.mp4`) carries no subtitles. |
+| a link of a provider | "This title plays from a link, not from a file on your stream servers. Added subtitles show in the web player only; apps and other players get the link as it is, without them." The panel fetches nothing for such titles by itself. |
+
+If the card says **Update this stream server**, that server runs an older
+version; update it (chapter [Servers](./servers.md)) and the subtitles follow.
+Titles of adult libraries get no subtitles here.
 
 **In the apps** shows the categories and bouquets. Under **Category in the apps**
 you place the title in a category by hand; **Automatic (genre)** follows the
@@ -660,7 +701,7 @@ category setting) or **manual**. The page changes nothing.
 | Role | Library |
 |---|---|
 | **Owner**, **Admin** | everything |
-| **Staff** | by the **Movies & series** right: read, or change too; that includes checking and deleting a title's file. Importing and replacing files takes the **Servers** right. **Requests** depend on the **Requests & reports** right. |
+| **Staff** | by the **Movies & series** right: read, or change too; that includes checking and deleting a title's file and adding or deleting its subtitles. Importing and replacing files takes the **Servers** right. **Requests** depend on the **Requests & reports** right. |
 | **Viewer** | sees everything, changes nothing. |
 | **Reseller** | only **Requests**: make and see their own requests (chapter [The reseller panel](./reseller-panel.md)) |
 
