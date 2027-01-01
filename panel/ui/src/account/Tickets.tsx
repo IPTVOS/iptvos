@@ -92,9 +92,11 @@ function NewTicketForm() {
   const [email, setEmail] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   useEffect(() => { if (meta && !line && meta.lines.length > 0) setLine(meta.lines[0].id); }, [meta, line]);
+  const [search, setSearch] = useState(''); // what is asked for: the typing, a moment later
+  useEffect(() => { const h = setTimeout(() => setSearch(chQ.trim()), 300); return () => clearTimeout(h); }, [chQ]);
   const channels = useQuery({
-    queryKey: ['acc-ticket-channels', line, chQ], enabled: !!line && !!cat?.needs_channel,
-    queryFn: () => api<{ id: number; name: string }[]>('GET', `/api/account/tickets/channels?line_id=${line}&q=${encodeURIComponent(chQ)}`),
+    queryKey: ['acc-ticket-channels', line, search], enabled: !!line && !!cat?.needs_channel,
+    queryFn: () => api<{ id: number; name: string }[]>('GET', `/api/account/tickets/channels?line_id=${line}&q=${encodeURIComponent(search)}`),
   });
   const create = useMutation({
     mutationFn: () => apiForm<{ id: number }>('POST', '/api/account/tickets', {
@@ -121,7 +123,7 @@ function NewTicketForm() {
           {meta.lines.length > 1 && (
             <Field label={t('account.tk_which_line')}>
               {(id) => (
-                <Select id={id} value={line ?? ''} onChange={(e) => setLine(Number(e.target.value))}>
+                <Select id={id} value={line ?? ''} onChange={(e) => { setLine(Number(e.target.value)); setChannel(null); }}>
                   {meta.lines.map((l) => <option key={l.id} value={l.id}>{l.username}</option>)}
                 </Select>
               )}
