@@ -85,6 +85,9 @@ func Decide(p Probe, prof Profile) (Plan, error) {
 		if !slices.Contains(codecs, a.Codec) {
 			sp.Copy, sp.To, sp.Reason = false, "aac", "audio codec "+orUnknown(a.Codec)
 		}
+		if sp.Copy && a.Varies { // MP4 states them once, for the whole file
+			sp.Copy, sp.To, sp.Channels, sp.Reason = false, "aac", min(a.Channels, 6), "channels or sample rate change"
+		}
 		max := prof.MaxAudioChannels
 		if max == 0 && !sp.Copy {
 			max = 6 // AAC in MP4: at most 5.1 for players

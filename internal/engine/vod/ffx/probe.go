@@ -25,6 +25,8 @@ type Stream struct {
 	Picture    bool    `json:"picture,omitempty"` // an attached picture (cover art), not a video
 	BitRate    int64   `json:"bit_rate,omitempty"`
 	FrameRate  float64 `json:"frame_rate,omitempty"`
+	// Varies: its channels or sample rate change inside the file (aac.go)
+	Varies bool `json:"varies,omitempty"`
 }
 
 // Probe is what FFprobe found in a file.
