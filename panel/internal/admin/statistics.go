@@ -12,7 +12,8 @@ import (
 // GET /api/admin/statistics?range=24h|7d|30d|90d
 //
 // Series per server (bucketed), totals of the period, top channels and new
-// lines / credits per day.
+// lines / credits per day. 24h also carries the totals of the day before
+// ("previous", null while it was not counted whole).
 
 var statRanges = map[string]struct {
 	span, bucket time.Duration
@@ -36,7 +37,8 @@ func (h *Handler) statistics(w http.ResponseWriter, r *http.Request) {
 		key, rg = "24h", statRanges["24h"]
 	}
 	ctx := r.Context()
-	since := time.Now().Add(-rg.span)
+	end := time.Now()
+	since := end.Add(-rg.span)
 	series, names, err := h.st.StatSeries(ctx, since, rg.bucket)
 	if err != nil {
 		h.fail(w, r, err)
@@ -52,10 +54,17 @@ func (h *Handler) statistics(w http.ResponseWriter, r *http.Request) {
 		}
 		return servers[i].Name < servers[j].Name
 	})
-	totals, err := h.st.StatTotals(ctx, since)
+	totals, err := h.st.StatTotals(ctx, since, end.Add(time.Minute)) // a sample's time is rounded: the newest counts
 	if err != nil {
 		h.fail(w, r, err)
 		return
+	}
+	var previous *store.StatTotals
+	if key == "24h" {
+		if previous, err = h.st.StatDayBefore(ctx, since); err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	}
 	tz := h.tz()
 	now := time.Now().In(tz)
@@ -82,6 +91,6 @@ func (h *Handler) statistics(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
 		"range": key, "bucket_sec": int(rg.bucket.Seconds()), "since": since,
-		"servers": servers, "totals": totals, "top_channels": top, "days": business,
+		"servers": servers, "totals": totals, "previous": previous, "top_channels": top, "days": business,
 	})
 }

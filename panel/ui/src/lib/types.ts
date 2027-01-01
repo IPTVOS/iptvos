@@ -32,6 +32,8 @@ export interface User {
   allow_vpn: boolean;
   /** #192: the stream server address its players get: by the player, always HTTPS (where the server has a certificate) or always HTTP. */
   play_scheme?: PlayScheme;
+  /** MAG lines: the parental PIN the box checks ('' = 0000). */
+  parent_pin?: string;
   sharing?: [number, number]; // IPs, countries in 24 h (over the limits)
   paused?: boolean; // an account above paused its lines, or its unlimited plan is suspended
   kind: 'line' | 'mag' | 'restream';

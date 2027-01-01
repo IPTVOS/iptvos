@@ -205,7 +205,7 @@ export function Meter({ value, max, label, className, tone }: {
   return (
     <div className={cn('flex items-center gap-2.5', className)}>
       <UsageBar value={value} max={max} unlimitedFill={20} className="w-16" tone={tone} />
-      <span className="tabular text-[13px] text-text-2">{label}</span>
+      <span className="tabular text-[13px] whitespace-nowrap text-text-2">{label}</span>
     </div>
   );
 }

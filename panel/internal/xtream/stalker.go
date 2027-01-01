@@ -296,9 +296,41 @@ func (h *Handler) stalkerSTB(w http.ResponseWriter, r *http.Request, s *stalkerS
 		stalkerJSON(w, map[string]any{"data": []any{}, "additional_services_on": "1", "msgs": 0})
 	case "get_storages":
 		stalkerJSON(w, []any{})
-	default: // log, set_last_id, set_parent_password …
+	case "set_parent_password":
+		stalkerJSON(w, h.stalkerParentPin(r, s))
+	default: // log, set_last_id …
 		stalkerJSON(w, true)
 	}
+}
+
+// parentPin is the parental PIN the box checks by itself.
+func parentPin(u *store.User) string {
+	if u == nil || u.ParentPin == "" {
+		return "0000"
+	}
+	return u.ParentPin
+}
+
+// stalkerParentPin stores the PIN chosen on the box; false = not stored. The
+// new PIN is "pass" (repeated in "repeat_pass"), or "parent_password" alone.
+func (h *Handler) stalkerParentPin(r *http.Request, s *stalkerSession) bool {
+	if s.u == nil || s.err != nil || s.u.Kind != "mag" {
+		return false
+	}
+	pin := r.Form.Get("pass")
+	if pin == "" {
+		pin = r.Form.Get("parent_password")
+	}
+	if again := r.Form.Get("repeat_pass"); again != "" && again != pin || !auth.ValidParentPin(pin) {
+		return false
+	}
+	u, err := h.sink.SetParentPin(r.Context(), s.u.ID, pin)
+	if err != nil {
+		h.log.Error("log.request_failed", "method", r.Method, "path", r.URL.Path, "error", err.Error())
+		return false
+	}
+	_ = h.c.DropUser(r.Context(), u)
+	return true
 }
 
 // stalkerSignIn is what the client reports about its device in get_profile.
@@ -434,7 +466,7 @@ func (h *Handler) stalkerProfileOf(r *http.Request, s *stalkerSession, status in
 	}
 	stbType := store.CutUTF8(strings.TrimSpace(r.Form.Get("stb_type")), 64)
 	return map[string]any{
-		"id": id, "name": name, "sname": "", "pass": "", "parent_password": "0000",
+		"id": id, "name": name, "sname": "", "pass": "", "parent_password": parentPin(s.u),
 		"bright": 50, "contrast": 50, "saturation": 50, "video_out": "hdmi", "volume": 100,
 		"playback_buffer_bytes": 0, "playback_buffer_size": 0, "audio_out": 0,
 		"mac": mac, "ip": httpx.ClientIP(r), "ls": "", "version": "IPTVOS", "lang": i18n.LangFrom(r.Context()), "locale": "en_GB.utf8",

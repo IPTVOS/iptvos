@@ -125,6 +125,11 @@ Die Taste `/` springt ins Suchfeld.
 Alle Filter stehen in der Adresse der Seite. Ein Lesezeichen auf
 „Ausgefallen“ oder „Kein EPG“ öffnet die Liste später genauso gefiltert.
 
+**Ansichten** merkt sich Filter, Suche und Sortierung unter einem Namen: Wähle
+**Diese Ansicht speichern** und öffne sie später im selben Menü. Mit **Ansichten
+verwalten** benennst du sie um oder löschst sie. Jedes Konto hat seine eigenen
+Ansichten, bis zu 12 je Liste, in dem Browser, in dem sie gespeichert wurden.
+
 ### Ansicht anpassen
 
 - **Spalten**: Spalten ein- und ausblenden, **Standardspalten** stellt den

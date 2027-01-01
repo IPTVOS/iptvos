@@ -88,10 +88,26 @@ export function viewQuery(sp: URLSearchParams): string {
 }
 
 export interface SavedView { name: string; query: string }
-export const MAX_VIEWS = 5;
+export const MAX_VIEWS = 12;
 
-/** The list of views after saving one: a name already there is replaced, at most MAX_VIEWS (the oldest go). */
+/** The views as the browser stored them; anything else counts as none. */
+export function parseViews(raw: string | null): SavedView[] {
+  if (!raw) return [];
+  try {
+    const a: unknown = JSON.parse(raw);
+    return Array.isArray(a) ? a.filter((v) => v && typeof v.name === 'string' && v.name && typeof v.query === 'string').map((v) => ({ name: v.name, query: v.query })) : [];
+  } catch { return []; }
+}
+
+/** The views after renaming one; null when the new name is empty or taken. */
+export function renameView(views: SavedView[], from: string, to: string): SavedView[] | null {
+  const name = to.trim();
+  if (!name || (name !== from && views.some((v) => v.name === name))) return null;
+  return views.map((v) => (v.name === from ? { ...v, name } : v));
+}
+
+/** The list of views after saving one: a name already there is replaced in its place, at most MAX_VIEWS (the oldest go). */
 export function saveView(views: SavedView[], v: SavedView): SavedView[] {
-  const rest = views.filter((x) => x.name !== v.name);
-  return [...rest, v].slice(-MAX_VIEWS);
+  if (views.some((x) => x.name === v.name)) return views.map((x) => (x.name === v.name ? v : x));
+  return [...views, v].slice(-MAX_VIEWS);
 }

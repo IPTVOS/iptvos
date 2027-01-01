@@ -18,13 +18,23 @@ import (
 func (h *Handler) SetEmailGuard(g *emailblock.Guard) { h.emailGuard = g }
 
 func (h *Handler) registerEmailGuard(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/admin/email-guard", h.guard.Protect("admin", h.emailGuardState))
-	mux.HandleFunc("PUT /api/admin/email-guard/config", h.guard.Protect("admin", h.emailGuardConfig))
-	mux.HandleFunc("GET /api/admin/email-guard/check", h.guard.Protect("admin", h.emailGuardCheck))
-	mux.HandleFunc("POST /api/admin/email-guard/sync", h.guard.Protect("admin", h.emailGuardSync))
-	mux.HandleFunc("PUT /api/admin/email-guard/rules", h.guard.Protect("admin", h.emailGuardRule))
-	mux.HandleFunc("DELETE /api/admin/email-guard/rules/{domain}", h.guard.Protect("admin", h.emailGuardRuleDelete))
-	mux.HandleFunc("PUT /api/admin/email-guard/sources", h.guard.Protect("admin", h.emailGuardSources))
+	// a tab of the shop's settings: with the Payments right beside Settings
+	p := func(next http.HandlerFunc) http.HandlerFunc {
+		return h.guard.Protect("admin", func(w http.ResponseWriter, r *http.Request) {
+			if !principal(r).Sees("billing") {
+				httpx.Error(w, r, h.b, http.StatusForbidden, "error.insufficient_role")
+				return
+			}
+			next(w, r)
+		})
+	}
+	mux.HandleFunc("GET /api/admin/email-guard", p(h.emailGuardState))
+	mux.HandleFunc("PUT /api/admin/email-guard/config", p(h.emailGuardConfig))
+	mux.HandleFunc("GET /api/admin/email-guard/check", p(h.emailGuardCheck))
+	mux.HandleFunc("POST /api/admin/email-guard/sync", p(h.emailGuardSync))
+	mux.HandleFunc("PUT /api/admin/email-guard/rules", p(h.emailGuardRule))
+	mux.HandleFunc("DELETE /api/admin/email-guard/rules/{domain}", p(h.emailGuardRuleDelete))
+	mux.HandleFunc("PUT /api/admin/email-guard/sources", p(h.emailGuardSources))
 }
 
 func (h *Handler) emailGuardReady(w http.ResponseWriter, r *http.Request) bool {

@@ -168,13 +168,19 @@ Die Kennzeichen stehen im Menü neben dem Eintrag.
 ### Suche
 
 Oben auf jeder Seite steht **Suchen…**, oder du drückst **Strg K** (Mac: **⌘ K**).
-Die Suche findet:
+Ohne Eingabe stehen dort **Zuletzt geöffnet**, die Aktionen und die Seiten. Die
+Suche findet, was dein Konto öffnen darf:
 
 - **Seiten** des Menüs,
-- **Aktionen** wie **Neue Line**, **Neuer Kanal** oder
-  **Helles / dunkles Design umschalten**,
+- **Aktionen** wie **Neue Line**, **Neuer Kanal**, **M3U importieren**,
+  **Neues Ticket** oder **Helles / dunkles Design umschalten**,
 - **Lines** nach Benutzername,
-- **Kanäle** nach Name.
+- **Kanäle** nach Name, jeweils auch mit **Neu starten: …**. Oder tippe
+  `neu starten` und den Namen. Schaut gerade jemand, fragt das Panel zuerst,
+- **Filme und Serien** nach Titel,
+- **Konten** von Resellern nach Name oder Firma,
+- **Einstellungen**: einen Abschnitt oder eine einzelne Einstellung; die Seite
+  öffnet sich an der Stelle.
 
 Mit ↑ ↓ wählst du aus, ↵ öffnet, Esc schließt.
 

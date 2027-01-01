@@ -94,6 +94,10 @@ func (h *Handler) patchSettings(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusForbidden, "error.insufficient_role")
 		return
 	}
+	if p := principal(r); !p.APIKey && p.Role != "owner" && h.ticketNumbersChange(patch) {
+		httpx.Error(w, r, h.b, http.StatusForbidden, "error.insufficient_role")
+		return
+	}
 	if ch {
 		to, _ := patch["update_channel"].(string)
 		if to != h.set.Get().UpdateChannel && !updates.ValidChannel(to) {
@@ -124,6 +128,21 @@ func (h *Handler) patchSettings(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(keys)
 	h.log.Info("log.settings_changed", "keys", strings.Join(keys, ", "), "by", h.guard.PrincipalName(r))
 	httpx.JSON(w, http.StatusOK, h.settingsBody(r))
+}
+
+// ticketNumbersChange: the patch gives a number of Tickets › Settings another
+// value (an import sends all settings). Those numbers are the owner's.
+func (h *Handler) ticketNumbersChange(patch map[string]any) bool {
+	v := h.set.Get()
+	for k, cur := range map[string]int{
+		"tickets_autoclose_days": v.TicketsAutoCloseDays, "tickets_reopen_days": v.TicketsReopenDays,
+		"tickets_per_day": v.TicketsPerDay, "tickets_file_mb": v.TicketsFileMB,
+	} {
+		if to, ok := patch[k]; ok && to != float64(cur) {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Handler) unban(w http.ResponseWriter, r *http.Request) {

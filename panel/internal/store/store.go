@@ -65,6 +65,8 @@ type User struct {
 	// PlayScheme (#192): the playback address its players get – auto (by
 	// the player), https or http (package playscheme).
 	PlayScheme string `json:"play_scheme"`
+	// ParentPin: the parental PIN a MAG line's box gets ("" = 0000).
+	ParentPin string `json:"parent_pin"`
 }
 
 type Stream struct {
@@ -182,7 +184,7 @@ const userCols = `id, username, password, status, exp_date, max_connections,
 	active_connections, lang_preference, is_trial, created_at, owner_id, password_enc, package_id, notes,
 	adult_mode, adult_pin_hash, allowed_ips, allowed_countries, allowed_uas, kind, customer_id,
 	isp_lock, isp_asn, isp_name, allow_vpn, restream_package_id, extra_connections, COALESCE(portal_token, ''), external_ref, COALESCE(updated_at, created_at),
-	play_scheme`
+	play_scheme, parent_pin`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
@@ -190,7 +192,7 @@ func scanUser(row pgx.Row) (*User, error) {
 		&u.MaxConnections, &u.ActiveConnections, &u.LangPreference, &u.IsTrial, &u.CreatedAt,
 		&u.OwnerID, &u.PasswordEnc, &u.PackageID, &u.Notes, &u.AdultMode, &u.AdultPinHash, &u.AllowedIPs, &u.AllowedCountries, &u.AllowedUAs, &u.Kind, &u.CustomerID,
 		&u.ISPLock, &u.ISPASN, &u.ISPName, &u.AllowVPN, &u.RestreamPackageID, &u.ExtraConnections, &u.PortalToken, &u.ExternalRef, &u.UpdatedAt,
-		&u.PlayScheme)
+		&u.PlayScheme, &u.ParentPin)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -893,6 +895,7 @@ type UserPatch struct {
 	AdminNotes       *string // the team's notes (staff only)
 	VODMode          *string // auto | direct | variant (staff only; LineVODMode)
 	PlayScheme       *string // auto | https | http (#192)
+	ParentPin        *string // MAG lines: the box's parental PIN ("" = 0000)
 	BouquetIDs       *[]int  // the line's bouquets, saved together with the rest
 }
 
@@ -945,13 +948,14 @@ func updateUser(ctx context.Context, q interface {
 			admin_notes     = COALESCE($25, admin_notes),
 			vod_mode        = COALESCE($26, vod_mode),
 			play_scheme     = COALESCE($27, play_scheme),
+			parent_pin      = COALESCE($28, parent_pin),
 			updated_at      = now()
 		WHERE id = $1
 		RETURNING `+userCols,
 		id, p.PasswordHash, p.Status, p.SetExpDate, p.ExpDate, p.MaxConnections, p.LangPreference, p.IsTrial,
 		p.PasswordEnc, p.Notes, p.OwnerID, p.AdultMode, p.AdultPinHash, p.AllowedIPs, p.AllowedCountries, p.AllowedUAs,
 		p.ISPLock, p.ResetISP, p.AllowVPN, p.SetOwner, p.SetCustomer, p.CustomerID, p.Username, p.ExternalRef, p.AdminNotes, p.VODMode,
-		p.PlayScheme))
+		p.PlayScheme, p.ParentPin))
 }
 
 // VODModes: how a line's devices get movies and series on the 2.0 stream
@@ -1204,4 +1208,30 @@ func (s *Store) SetupCounts(ctx context.Context) (SetupCounts, error) {
 		EXISTS (SELECT 1 FROM stat_samples WHERE viewers > 0 OR lines > 0 OR vod > 0) OR EXISTS (SELECT 1 FROM stat_channels WHERE viewer_minutes > 0 OR peak > 0)`).
 		Scan(&c.Channels, &c.Packages, &c.Lines, &c.Nodes, &c.VOD, &c.Categories, &c.Bouquets, &c.Providers, &c.Played)
 	return c, err
+}
+
+// LinesDue counts the lines to be renewed, as the list's filter does: no
+// trial, neither disabled nor banned, ending within d or ended in the last d;
+// a running line whose owner's lines are paused is left out.
+func (s *Store) LinesDue(ctx context.Context, d time.Duration, paused func(owner int64) bool) (int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT COALESCE(owner_id, 0), count(*) FILTER (WHERE exp_date > now()), count(*) FILTER (WHERE exp_date <= now())
+		FROM users WHERE NOT is_trial AND status NOT IN ('disabled', 'banned') AND exp_date > now() - $1::interval AND exp_date < now() + $1::interval
+		GROUP BY 1`, d)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var owner int64
+		var running, ended int
+		if err := rows.Scan(&owner, &running, &ended); err != nil {
+			return 0, err
+		}
+		n += ended
+		if owner == 0 || paused == nil || !paused(owner) {
+			n += running
+		}
+	}
+	return n, rows.Err()
 }

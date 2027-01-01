@@ -25,15 +25,16 @@ import (
 //	GET  /api/admin/tickets/quality?days=30                    SLA and satisfaction of the tickets the caller handles
 func (h *Handler) registerTickets2(mux *http.ServeMux) {
 	anyone, team := h.guard.ProtectAny, func(f http.HandlerFunc) http.HandlerFunc { return h.guard.Protect("admin", f) }
+	lead := h.guard.ProtectLead // the tab Settings
 	mux.HandleFunc("GET /api/admin/tickets/sla", anyone(h.listSLA))
-	mux.HandleFunc("POST /api/admin/tickets/sla", team(func(w http.ResponseWriter, r *http.Request) { h.saveSLA(w, r, 0) }))
-	mux.HandleFunc("PUT /api/admin/tickets/sla/{id}", team(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/admin/tickets/sla", lead(func(w http.ResponseWriter, r *http.Request) { h.saveSLA(w, r, 0) }))
+	mux.HandleFunc("PUT /api/admin/tickets/sla/{id}", lead(func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.Atoi(r.PathValue("id"))
 		h.saveSLA(w, r, id)
 	}))
-	mux.HandleFunc("DELETE /api/admin/tickets/sla/{id}", team(h.deleteSLA))
+	mux.HandleFunc("DELETE /api/admin/tickets/sla/{id}", lead(h.deleteSLA))
 	mux.HandleFunc("GET /api/admin/tickets/hours", anyone(h.getHours))
-	mux.HandleFunc("PUT /api/admin/tickets/hours", team(h.putHours))
+	mux.HandleFunc("PUT /api/admin/tickets/hours", lead(h.putHours))
 	mux.HandleFunc("GET /api/admin/tickets/rules", anyone(h.listRules))
 	mux.HandleFunc("POST /api/admin/tickets/rules", anyone(func(w http.ResponseWriter, r *http.Request) { h.saveRule(w, r, 0) }))
 	mux.HandleFunc("PUT /api/admin/tickets/rules/{id}", anyone(func(w http.ResponseWriter, r *http.Request) {

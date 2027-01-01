@@ -122,6 +122,11 @@ The `/` key jumps into the search box.
 Every filter is part of the page address. A bookmark on "Down" or "No EPG" opens
 the list filtered the same way later.
 
+**Views** keeps the filters, the search and the sorting under a name: choose
+**Save this view**, and later open it from the same menu. **Manage views** renames
+and deletes. Each account has its own views, up to 12 per list, in the browser
+where they were saved.
+
 ### Adjust the view
 
 - **Columns**: show and hide columns, **Default columns** brings back the

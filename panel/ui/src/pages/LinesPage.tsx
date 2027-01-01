@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, KeyRound, Link2, Lock, Minus, MonitorPlay, Package as PackageIcon, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical } from 'lucide-react';
+import { SavedViews } from '../components/SavedViews';
 import { WhitelistEditor } from '../components/WhitelistEditor';
 import { TrialDrawer } from './TrialLines';
 import { api, ApiError, openCustomerArea } from '../lib/api';
@@ -23,7 +24,7 @@ import { StbDevicesSection, StbDeviceList } from './StbDevices';
 import { LineConnections } from './StreamViewers';
 import { LineBouquetOrder } from '../components/LineBouquetOrder';
 import {
-  Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, CopyField, DataTable, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, QRCode, RefreshButton,
+  Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, CopyField, ColumnsMenu, DataTable, useHiddenColumns, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, QRCode, RefreshButton,
   SearchInput, Segmented, Select, Skeleton, Switch, Toolbar, useConfirm, useToast, type Column, type Tone, MultiSelect, Textarea, cn, FormBar, useLeaveGuard,
 } from '../components/ui';
 import { bouquetHint } from '../lib/bouquets';
@@ -85,6 +86,7 @@ export function LinesPage() {
   const { f: filter, setF: setFilter, q, setQ } = list;
   const kind: KindFilter = list.filters.type === 'mag' || list.filters.type === 'line' ? list.filters.type : 'all';
   const owner = list.filters.owner ?? 'all';
+  const cols = useHiddenColumns('lines.columns');
   const [accessId, setAccessId] = useState<number | null>(null);
   const [connsOf, setConnsOf] = useState<User | null>(null); // the line's connections right now
   const [extending, setExtending] = useState<User | null>(null);
@@ -163,7 +165,7 @@ export function LinesPage() {
 
   const columns: Column<User>[] = [
     {
-      key: 'username', header: t('admin.col_username'), sortValue: (u) => u.username,
+      key: 'username', mobile: 'title', header: t('admin.col_username'), sortValue: (u) => u.username,
       cell: (u) => (
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -278,11 +280,14 @@ export function LinesPage() {
           )}
           <div className="flex-1" />
           <SearchInput value={q} onChange={setQ} placeholder={t('admin.search')} />
+          <SavedViews area="lines" />
+          <ColumnsMenu columns={columns} state={cols} />
         </Toolbar>
         <DataTable key={filter === 'due' ? 'due' : 'all'}
           selection={canWrite ? selection : undefined}
           rows={lines.data ? rows : undefined}
           columns={columns}
+          hiddenKeys={cols.hidden}
           rowKey={(u) => u.id}
           loading={lines.isLoading}
           defaultSort={{ key: filter === 'due' ? 'expires' : 'username', dir: 'asc' }}
@@ -545,6 +550,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
   const [adultMode, setAdultMode] = useState<string>(line?.adult_mode ?? '');
   const [adultPin, setAdultPin] = useState('');
   const [pinRemoved, setPinRemoved] = useState(false);
+  const [parentPin, setParentPin] = useState(line?.parent_pin ?? '');
   const [ips, setIps] = useState((line?.allowed_ips ?? []).join('\n'));
   const [countries, setCountries] = useState<string[]>(line?.allowed_countries ?? []);
   const [uas, setUas] = useState((line?.allowed_uas ?? []).join('\n'));
@@ -596,7 +602,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
   if (line) {
     Object.assign(patch, linePatch(line, {
       ...lineFields(line), username: mag ? line.username : typedName, notes, status, lang_preference: userLang, adult_mode: adultMode,
-      allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: listOf(uas), isp_lock: ispLock, allow_vpn: allowVpn, play_scheme: playScheme,
+      allowed_ips: listOf(ips), allowed_countries: countries, allowed_uas: listOf(uas), isp_lock: ispLock, allow_vpn: allowVpn, play_scheme: playScheme, parent_pin: parentPin,
       ...(isStaff ? { admin_notes: adminNotes.trim(), vod_mode: vodMode, max_connections: mag ? line.max_connections : maxConn, exp, is_trial: trial, bouquet_ids: bouquetIds, owner: ownerKey } : {}),
     }));
     if (password && !mag) patch.password = password;
@@ -608,7 +614,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
   const dirty = !edit || macsTouched || Object.keys(patch).length > 0;
   // a new line counts as changed once something was entered: not by its generated name and password,
   // its default package and dates
-  const entered = (typedName !== '' && typedName !== generated) || !!(notes || adminNotes || macs || adultPin || adultMode || ips.trim() || uas.trim())
+  const entered = (typedName !== '' && typedName !== generated) || !!(notes || adminNotes || macs || adultPin || parentPin || adultMode || ips.trim() || uas.trim())
     || countries.length > 0 || pickedPkg || status !== 'active' || ispLock || allowVpn || trial || bouquetIds.length > 0 || pickedBq !== null || ownerKey !== ''
     || maxConn !== 1 || exp !== addMonths(1) || vodMode !== 'auto' || playScheme !== 'auto';
   const leave = useLeaveGuard(edit ? dirty : entered);
@@ -619,6 +625,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
     if (mag && macList.length === 0 && (!edit || macsTouched)) { setError(t('admin.mag_need_mac')); return; }
     if (!mag && nameError) { setError(nameError); return; }
     if (adultPin && !/^[0-9]{4,8}$/.test(adultPin)) { setError(t('error.adult_pin_format')); return; }
+    if (parentPin && !/^[0-9]{4}$/.test(parentPin)) { setError(t('admin.parent_pin_format')); return; }
     if (!isStaff && pkgBq.length > 0 && resellerBq.length === 0) { setError(t('error.line_bouquet_required')); return; }
     const body: UserInput = edit ? patch : { notes, lang_preference: userLang };
     if (!edit) {
@@ -634,6 +641,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
       if (playScheme !== 'auto') body.play_scheme = playScheme;
       if (adultMode) body.adult_mode = adultMode;
       if (adultPin) body.adult_pin = adultPin;
+      if (mag && parentPin) body.parent_pin = parentPin;
       // Unlimited plan: any expiry (without a change the package's duration).
       if (unlimited && expTouched && exp) body.exp_date = endOfDay(exp);
       if (!isStaff && pkgBq.length > 0) body.bouquet_ids = resellerBq;
@@ -807,6 +815,12 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
                 )}
               </div>
             )}
+          </Field>
+        )}
+        {mag && (
+          <Field label={t('admin.parent_pin')} hint={t('admin.parent_pin_hint')}>
+            {(id) => <Input id={id} value={parentPin} inputMode="numeric" maxLength={4} autoComplete="off" placeholder="0000" className="font-mono tracking-widest"
+              onChange={(e) => setParentPin(e.target.value.replace(/[^0-9]/g, ''))} />}
           </Field>
         )}
       </CardBody></Card>
