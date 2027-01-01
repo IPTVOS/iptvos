@@ -10,6 +10,7 @@ import { Video, type Source, type VideoHandle } from './Video';
 import { useShortcuts } from './shortcuts';
 import { PinDialog, RelockButton } from './Dialogs';
 import { adultCategories, isAdult, type AdultLock } from './adult';
+import { LoadError } from './LoadError';
 import { PlayerFooter } from './Footer';
 import { NextCard } from './NextCard';
 import { begunTitles, episodeAfter, similarTitles, trailerURL } from './titles';
@@ -144,7 +145,8 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3 lg:p-4">
         {items.isLoading && <p className="text-sm text-muted">{t('ui.loading')}</p>}
-        {!items.isLoading && list.length === 0 && (
+        <LoadError list className="mb-3" queries={[items, cats]} />
+        {items.data && list.length === 0 && (
           <div className="mx-auto max-w-sm py-12 text-center">
             <p className="text-sm text-muted">{q ? t('ui.nothing_found', { q }) : t('ui.no_streams')}</p>
             <Button className="mt-3" onClick={onRequest}>{t('ui.request_title')}</Button>
@@ -273,6 +275,7 @@ function Detail({ xc, kind, card, titles, favs, onOpen, onBack, onFav, onReport,
                   {info?.genre && <span>{info.genre}</span>}
                   {kind === 'movie' && movie.data?.info.duration && <span>{movie.data.info.duration}</span>}
                 </div>
+                <LoadError queries={[kind === 'movie' ? movie : series]} />
                 {plot && <p className="max-w-2xl text-sm leading-relaxed text-text-2">{plot}</p>}
                 {info?.cast && <p className="text-xs text-muted"><span className="font-medium text-text-2">{t('ui.cast')}:</span> {info.cast}</p>}
                 {kind === 'movie' && movie.data?.info.director && <p className="text-xs text-muted"><span className="font-medium text-text-2">{t('ui.director')}:</span> {movie.data.info.director}</p>}

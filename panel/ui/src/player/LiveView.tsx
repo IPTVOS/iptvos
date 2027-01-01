@@ -10,6 +10,7 @@ import { useShortcuts } from './shortcuts';
 import { PinDialog, RelockButton } from './Dialogs';
 import { adultCategories, isAdult, type AdultLock } from './adult';
 import type { GuideIntent } from './GuideView';
+import { LoadError } from './LoadError';
 import { channelByNumber, lastChannel } from './titles';
 
 const ROW = 52;
@@ -303,7 +304,8 @@ export function LiveView({ xc, onReport, adult, intent, onIntent }: { xc: XC; on
           <SearchInput value={q} onChange={setQ} placeholder={t('ui.search_channels')} className="w-full" />
         </div>
         {streams.isLoading && <p className="p-4 text-sm text-muted">{t('ui.loading')}</p>}
-        {!streams.isLoading && list.length === 0 && <p className="p-4 text-sm text-muted">{cat === 'fav' ? t('ui.no_favorites') : t('ui.no_streams')}</p>}
+        <LoadError list className="m-2" queries={[all, cats]} />
+        {streams.data && list.length === 0 && <p className="p-4 text-sm text-muted">{cat === 'fav' ? t('ui.no_favorites') : t('ui.no_streams')}</p>}
         <VirtualList items={list} active={activeIndex} keyOf={(s) => s.stream_id} row={(s) => (
           <button type="button" onClick={() => play(s)}
             className={cn('flex h-full w-full items-center gap-3 px-3 text-left', current?.stream_id === s.stream_id ? 'bg-primary text-white' : 'hover:bg-surface-2')}>
