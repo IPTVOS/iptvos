@@ -45,14 +45,14 @@ func TestSubtitleVTT(t *testing.T) {
 	}
 
 	for name, in := range map[string]string{
-		"a ZIP archive":    "PK\x03\x04\x14\x00",
-		"a RAR archive":    "Rar!\x1a\x07",
-		"a gzip archive":   "\x1f\x8b\x08",
-		"an HTML page":     "<!doctype html><html><body>sign in</body></html>",
-		"an ASS/SSA file":  "\ufeff[Script Info]\nTitle: x\n",
-		"not a text file":  "1\n00:00:01,000 --> 00:00:02,000\nx\x00y\n",
-		"no subtitles":     "just a text\nwithout times\n",
-		"larger than 2 MB": strings.Repeat("x", MaxSubtitleBytes+1),
+		"a ZIP archive":   "PK\x03\x04\x14\x00",
+		"a RAR archive":   "Rar!\x1a\x07",
+		"a gzip archive":  "\x1f\x8b\x08",
+		"an HTML page":    "<!doctype html><html><body>sign in</body></html>",
+		"an ASS/SSA file": "\ufeff[Script Info]\nTitle: x\n",
+		"not a text file": "1\n00:00:01,000 --> 00:00:02,000\nx\x00y\n",
+		"no subtitles":    "just a text\nwithout times\n",
+		"more than 2 MB":  strings.Repeat("x", MaxSubtitleBytes+1),
 	} {
 		if _, err := SubtitleVTT([]byte(in), "eng"); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s: %v", name, err)

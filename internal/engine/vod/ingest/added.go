@@ -37,10 +37,22 @@ var addedKey = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 var ErrNotReady = errors.New("ingest: no ready file with this id")
 
 // archives and other formats that are no subtitle text, by how they begin.
-var notText = []struct{ magic, what string }{
-	{"PK\x03\x04", "a ZIP archive"}, {"Rar!", "a RAR archive"}, {"\x1f\x8b", "a gzip archive"}, {"7z\xbc\xaf", "a 7z archive"},
-	{"\x1aE\xdf\xa3", "a video file"}, {"%PDF", "a PDF"}, {"<?xml", "an XML file"}, {"<!DOCTYPE", "an HTML page"}, {"<html", "an HTML page"},
-	{"[Script Info]", "an ASS/SSA file"},
+// Why SubtitleVTT refuses a file (errors.Is); every other error: no
+// subtitles could be read from it.
+var (
+	ErrSubtitleLarge   = errors.New("larger than a subtitle file may be")
+	ErrSubtitleArchive = errors.New("an archive")
+	ErrSubtitleKind    = errors.New("not a subtitle file (.srt or .vtt)")
+)
+
+var notText = []struct {
+	magic, what string
+	is          error
+}{
+	{"PK\x03\x04", "a ZIP archive", ErrSubtitleArchive}, {"Rar!", "a RAR archive", ErrSubtitleArchive}, {"\x1f\x8b", "a gzip archive", ErrSubtitleArchive},
+	{"7z\xbc\xaf", "a 7z archive", ErrSubtitleArchive}, {"\x1aE\xdf\xa3", "a video file", ErrSubtitleKind}, {"%PDF", "a PDF", ErrSubtitleKind},
+	{"<?xml", "an XML file", ErrSubtitleKind}, {"<!DOCTYPE", "an HTML page", ErrSubtitleKind}, {"<html", "an HTML page", ErrSubtitleKind},
+	{"[Script Info]", "an ASS/SSA file", ErrSubtitleKind},
 }
 
 var (
@@ -55,12 +67,12 @@ var (
 // error says why a file is refused.
 func SubtitleVTT(b []byte, lang string) ([]byte, error) {
 	if len(b) > MaxSubtitleBytes {
-		return nil, fmt.Errorf("larger than %d MB", MaxSubtitleBytes>>20)
+		return nil, fmt.Errorf("%w: more than %d MB", ErrSubtitleLarge, MaxSubtitleBytes>>20)
 	}
 	head := bytes.TrimLeft(bytes.TrimPrefix(b, []byte("\ufeff")), " \t\r\n")
 	for _, n := range notText {
 		if len(head) >= len(n.magic) && strings.EqualFold(string(head[:len(n.magic)]), n.magic) {
-			return nil, fmt.Errorf("%s, not a subtitle file (.srt or .vtt)", n.what)
+			return nil, fmt.Errorf("%s: %w", n.what, n.is)
 		}
 	}
 	text, err := subtitleText(b, lang)
