@@ -205,7 +205,7 @@ function ChangePasswordDrawer({ onClose }: { onClose: () => void }) {
   );
 }
 
-function TotpDrawer({ onClose, onCodes }: { onClose: () => void; onCodes: (c: string[]) => void }) {
+export function TotpDrawer({ onClose, onCodes }: { onClose: () => void; onCodes: (c: string[]) => void }) {
   const { t } = useI18n();
   const account = useAccount();
   const toast = useToast();
@@ -294,7 +294,7 @@ function PasswordPromptDrawer({ mode, onClose, onCodes }: { mode: 'disable' | 'c
   );
 }
 
-function RecoveryCodesDrawer({ codes, onClose }: { codes: string[]; onClose: () => void }) {
+export function RecoveryCodesDrawer({ codes, onClose }: { codes: string[]; onClose: () => void }) {
   const { t } = useI18n();
   const text = codes.join('\n');
   const copy = useCopy();

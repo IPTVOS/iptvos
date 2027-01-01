@@ -6,7 +6,7 @@ import { useAuth } from '../../lib/auth';
 import { useI18n } from '../../lib/i18n';
 import { useAccounts, useCreatableGroups } from '../../lib/queries';
 import {
-  groupPermissions, useAccountPermissions, useAccountPrices, useSaveAccountRights, type AccountPermissions, type PermissionKey, type PermissionValues,
+  PERMISSION_KEYS, groupPermissions, useAccountPermissions, useAccountPrices, useSaveAccountRights, type AccountPermissions, type PermissionKey, type PermissionValues,
 } from '../../lib/resellers';
 import {
   Alert, BackLink, Badge, Card, CardBody, CardHeader, DataTable, EmptyState, FormBar, Input, PageHeader, Segmented, Select, Skeleton, useLeaveGuard, useToast, type Column,
@@ -14,7 +14,7 @@ import {
 import { PermissionInput, effectiveText, sameEffective, valueText } from './permissionFields';
 import type { PriceRow } from '../../lib/resellers';
 
-const ROWS: PermissionKey[] = ['create_subs', 'sub_groups', 'packages', 'trials_per_day', 'trials_max_active', 'brand', 'api', 'delete_lines'];
+const ROWS: PermissionKey[] = PERMISSION_KEYS;
 
 /** Where an account's Permissions & Prices are: /resellers/:id for the team, /accounts/:id for a reseller. */
 export const accountRightsPath = (id: number, isStaff: boolean) => (isStaff ? `/resellers/${id}` : `/accounts/${id}`);

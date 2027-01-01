@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { ArrowLeft, KeyRound, Mail, UserPlus } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
+import { subCredits } from '../lib/credits';
 import { useAccounts, useCreatableGroups, useCreateAccount, type AccountInput } from '../lib/queries';
 import { isResellerRole, type Role } from '../lib/types';
 import { treeLabel, treeOrder } from '../lib/accountChoices';
@@ -63,7 +64,10 @@ export function AccountNewPage({ scope }: { scope: AccountScope }) {
   const canSetDNS = isStaff && resellerRole && !parent;
   const parentName = (isStaff ? everyone.find((a) => a.id === parent)?.username : me?.username) ?? '';
   const invite = access === 'invite';
-  const ready = !!username.trim() && !!email.trim() && (invite || password.length >= 10) && (!resellerRole || group > 0);
+  // a reseller pays its group's fee for the account (permission "sub_fee"): shown before, charged with the creation
+  const fee = isStaff ? 0 : me?.reseller_permissions?.sub_fee ?? 0;
+  const short = fee > (me?.credits ?? 0);
+  const ready = !!username.trim() && !!email.trim() && (invite || password.length >= 10) && (!resellerRole || group > 0) && !short;
 
   if (!canWrite || (team && !isOwner)) return <Alert tone="warning">{t('error.insufficient_role')}</Alert>;
   if (accounts.isLoading || (!team && groups.isLoading)) return <Skeleton className="h-96" />;
@@ -93,6 +97,7 @@ export function AccountNewPage({ scope }: { scope: AccountScope }) {
       </Link>
       <PageHeader icon={<UserPlus />} title={title} description={team ? t('admin.team_sub') : isStaff ? t('admin.resellers_sub') : t('admin.subresellers_sub')} />
       {error && <Alert tone="danger" className="mb-4">{error}</Alert>}
+      {fee > 0 && <Alert tone={short ? 'danger' : 'info'} className="mb-4">{short ? t('error.sub_fee_credits', { n: fee }) : t('admin.sub_fee_notice', { n: fee, after: subCredits(me?.credits ?? 0, fee) })}</Alert>}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="space-y-4">
           <Card><CardHeader title={t('admin.acct_section_account')} /><CardBody className="space-y-5">

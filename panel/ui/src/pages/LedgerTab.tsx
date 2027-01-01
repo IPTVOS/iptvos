@@ -9,7 +9,7 @@ import type { CreditReason, LedgerCheck, LedgerRow, LedgerSummary } from '../lib
 import { creditReason } from './AccountsPage';
 import { Alert, Badge, Button, Card, CardBody, CardGrid, DataTable, EmptyState, SearchInput, Select, StatCard, Toolbar, useToast, type Column } from '../components/ui';
 
-const REASONS: CreditReason[] = ['purchase', 'sale', 'topup', 'adjust', 'transfer_in', 'transfer_out', 'line_create', 'line_extend', 'line_package', 'line_refund', 'plan_fee', 'account_closed', 'opening'];
+const REASONS: CreditReason[] = ['purchase', 'sale', 'topup', 'adjust', 'transfer_in', 'transfer_out', 'line_create', 'line_extend', 'line_package', 'line_refund', 'plan_fee', 'sub_fee', 'account_closed', 'opening'];
 
 const PAGE = 500;
 

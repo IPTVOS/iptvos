@@ -49,8 +49,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const status = useQuery({ queryKey: ['auth-status'], queryFn: () => api<AuthStatus>('GET', '/api/auth/status'), staleTime: 60_000 });
   const me = useQuery({
     queryKey: ['me'],
-    queryFn: () => api<{ admin: Admin; impersonator?: Impersonator; idle?: IdleInfo; api_enabled?: boolean; reseller_permissions?: ResellerPermissions }>('GET', '/api/auth/me', undefined, { silent401: true })
-      .then((r) => { qc.setQueryData(['impersonator'], r.impersonator ?? null); qc.setQueryData(['idle'], r.idle ?? null); qc.setQueryData(['api-enabled'], r.api_enabled ?? true); return r.admin && { ...r.admin, reseller_permissions: r.reseller_permissions }; })
+    queryFn: () => api<{ admin: Admin; impersonator?: Impersonator; idle?: IdleInfo; api_enabled?: boolean; reseller_permissions?: ResellerPermissions; two_factor_setup?: boolean }>('GET', '/api/auth/me', undefined, { silent401: true })
+      .then((r) => { qc.setQueryData(['impersonator'], r.impersonator ?? null); qc.setQueryData(['idle'], r.idle ?? null); qc.setQueryData(['api-enabled'], r.api_enabled ?? true); return r.admin && { ...r.admin, reseller_permissions: r.reseller_permissions, two_factor_setup: r.two_factor_setup }; })
       .catch(() => null),
     staleTime: 30_000,
   });
