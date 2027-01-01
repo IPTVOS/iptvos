@@ -89,7 +89,9 @@ import "time"
 // `yield`: Main tells sooner which channel a viewer left, ends a session no
 // report shows yet, and takes the provider connection of a channel nobody
 // watches. An older agent gets neither.
-const ProtocolVersion = 27
+// Version 28 adds VODImport.Record: a part of a channel's recording becomes a
+// library file. Main asks only agents of 28 for it.
+const ProtocolVersion = 28
 
 // SetLastContact carries the last contact with Main over an agent upgrade,
 // so the new process applies the same rule for Main being away (and is not
