@@ -123,6 +123,7 @@ file.
 | **Play port {address} not reachable from the panel** | The panel checks every two minutes from outside whether it reaches the server's play port; two failures in a row. | Open the port in the server's and the provider's firewall; check the play address. |
 | **High network usage: {n} % of its {speed} Mbit/s network card** | The server sends or receives 95 % of its **Network card speed** or more (warning on its page and the dashboard, no incident). New viewers still come in. | Move some channels' source to another server, add a server, or ask your provider for a faster port. |
 | **The link to the panel dropped {n} times in the last hour** | The server's connection to the panel broke three times or more within an hour (warning). | Check the network between the server and the panel (packet loss, a firewall that closes idle connections, the provider's status page). Without the panel the server takes no new viewers. |
+| **Clock off by {n} seconds** | The server's clock differs from the panel's over its last ten reports: behind by 1.5 seconds or ahead by 5 (critical from 2 seconds behind or 20 ahead). Viewers are then turned away with a working channel. | `timedatectl set-ntp true` on the server. When several servers show it, check the clock of the panel's own server. |
 
 A play domain's certificate that cannot be renewed stays one incident for all
 servers ("The play certificate for … could not be renewed"), not one per server.
@@ -601,6 +602,7 @@ Libraries**): chapter [Library](./library.md), section 4.6.
   | "Updating it would make its viewers reconnect" | The update needs a restart of the agent (new storage). Use **Update agent…** at a quiet hour. |
   | "It was not connected" | It is updated when it is back. |
   | "The update on the server failed" / "did not answer within 15 minutes" | Read the message on its page, fix the cause, then **Update agent…**. |
+  | "The update failed on another server first" | After a failure the rollout waits, so a version that does not work on one server does not reach the next. It goes on by itself once at least as many servers run the new version as failed: fix the failed one, or use **Update agent…** on one server. |
   | "Automatic agent updates are off" | Switch them on in **Maintenance › Updates**, or update by hand. |
 
   A load balancer that fails never touches the panel or Main. **Maintenance ›

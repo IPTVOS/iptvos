@@ -206,12 +206,12 @@ export interface ListServer extends LoadOf {
 
 /** What the panel sees wrong with a server (panel/internal/streamlink/serverissues.go). */
 export type IssueKind = 'away' | 'update_needed' | 'update_failed' | 'cert_failed' | 'cert_expiring' | 'disk_full' | 'sources_down'
-  | 'relay_unreachable' | 'port_unreachable' | 'link_flaps' | 'address_failed' | 'proxy_unreachable' | 'nic_busy';
+  | 'relay_unreachable' | 'port_unreachable' | 'link_flaps' | 'address_failed' | 'proxy_unreachable' | 'nic_busy' | 'clock_off';
 export const ISSUE_KINDS: IssueKind[] = ['away', 'update_needed', 'update_failed', 'cert_failed', 'cert_expiring', 'disk_full', 'sources_down',
-  'relay_unreachable', 'port_unreachable', 'link_flaps', 'address_failed', 'proxy_unreachable', 'nic_busy'];
+  'relay_unreachable', 'port_unreachable', 'link_flaps', 'address_failed', 'proxy_unreachable', 'nic_busy', 'clock_off'];
 /** Why a load balancer keeps its version (agentupdate.go); "main": the panel's own server. */
-export type UpdateReason = 'auto_off' | 'away' | 'no_updater' | 'would_interrupt' | 'failed' | 'timeout' | 'busy' | 'main' | 'not_kept';
-export const UPDATE_REASONS: UpdateReason[] = ['auto_off', 'away', 'no_updater', 'would_interrupt', 'failed', 'timeout', 'busy', 'main', 'not_kept'];
+export type UpdateReason = 'auto_off' | 'away' | 'no_updater' | 'would_interrupt' | 'failed' | 'timeout' | 'busy' | 'main' | 'not_kept' | 'held';
+export const UPDATE_REASONS: UpdateReason[] = ['auto_off', 'away', 'no_updater', 'would_interrupt', 'failed', 'timeout', 'busy', 'main', 'not_kept', 'held'];
 
 export interface ServerIssue {
   kind: IssueKind; level: 'warning' | 'critical'; since?: string; reason?: UpdateReason; detail?: string; args?: Record<string, string>;

@@ -341,6 +341,7 @@ type lbLive struct {
 	parkedOf        map[uint64]map[string]bool // line → its sessions in parked
 	parkedSwept     time.Time
 	tracks          map[string]*chanTrack // its channels as the last report showed them (starts.go)
+	clock           clockWatch            // its clock against the panel's (clock.go)
 }
 
 type issued struct {
@@ -913,6 +914,7 @@ func (e *Engine) onReport(rep uplink.Report) {
 	}
 	rep.Viewers = reportViewers(rep)
 	l.rep, l.repAt = rep, now
+	l.clock.seen(rep.At, now)
 	e.reachSeen(rep.LB, rep.Sessions, now) // sessions that started lately (reach.go, #193)
 	e.slotReport(rep.LB, rep, now)
 	e.hopReport(rep.LB, rep.Relays)

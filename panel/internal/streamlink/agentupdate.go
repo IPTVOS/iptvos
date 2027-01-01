@@ -14,7 +14,9 @@ package streamlink
 // existed), whose update would interrupt playback, or whose update failed
 // keeps its version and shows "Update needed" with the reason; Servers ›
 // Update agent (over SSH, install.go) stays the manual way. A failed load
-// balancer never touches Main. Away servers are updated when they are back;
+// balancer never touches Main, and it stops the rollout while more servers
+// failed than run the version (held): a release that does not work on the
+// first server does not reach the next one. Away servers are updated when they are back;
 // a failed one is not tried again for the same version.
 //
 // The state is in memory: after a restart of the panel the rollout starts
@@ -41,7 +43,8 @@ const (
 	updateEvery   = time.Minute      // a round: servers that came back, a new version
 	updateTimeout = 15 * time.Minute // one server: download, install, handover
 	updatePoll    = 2 * time.Second
-	updateQuiet   = 5 * time.Second // a failure reported this soon after the request is an old one
+	updateSettle  = 15 * time.Second // the new agent stays connected this long before the next server's turn
+	updateQuiet   = 5 * time.Second  // a failure reported this soon after the request is an old one
 )
 
 // States of a load balancer in the rollout (AgentUpdate.State).
@@ -65,6 +68,7 @@ const (
 	ReasonTooOld         = "too_old"         // its protocol is before ViewerProtocol: it serves nothing until updated (K-251)
 	ReasonProxyTooOld    = "proxy_too_old"   // a proxy server, or a stream server with proxies, before ProxyProtocol (#191)
 	ReasonNotKept        = "not_kept"        // Main does not keep the release (yet): tried again in a later round
+	ReasonHeld           = "held"            // the update failed on another server first: it waits until one works
 )
 
 // notPublishedCode is the updater's exit code when Main answered 404 for a
@@ -248,11 +252,12 @@ func (e *Engine) agentUpdateRound(ctx context.Context) {
 		}
 		return
 	}
-	auto := e.autoUpdate()
+	auto, held := e.autoUpdate(), e.rolloutHeld(target)
 	u := &e.upd
 	u.mu.Lock()
 	if u.target != target { // a new version: a new rollout
 		u.target, u.started, u.order, u.rec = target, time.Time{}, nil, map[uint32]*AgentUpdate{}
+		held = false
 	}
 	if u.running {
 		u.mu.Unlock()
@@ -283,6 +288,8 @@ func (e *Engine) agentUpdateRound(ctx context.Context) {
 			reason = ReasonNoUpdater
 		case e.installBusy(n.s.SSHHost):
 			reason = ReasonBusy
+		case held:
+			reason = ReasonHeld
 		}
 		if reason != "" {
 			if r.State != UpdSkipped || r.Reason != reason {
@@ -312,8 +319,44 @@ func (e *Engine) agentUpdateRound(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if e.rolloutHeld(target) {
+			u.set(id, UpdSkipped, ReasonHeld, "")
+			continue
+		}
 		e.updateOne(ctx, id, target)
 	}
+}
+
+// rolloutHeld tells whether the rollout stands still: the update failed on
+// more servers than run the version. Updating one of them by hand lets it go
+// on (a round looks every updateEvery). A server that only refused (its
+// viewers would reconnect) or that Main has no release for is no failure.
+func (e *Engine) rolloutHeld(target string) bool {
+	e.mu.Lock()
+	current := 0
+	for id, s := range e.servers {
+		if (s.Role != RoleLB && s.Role != RoleProxy) || s.Status != StatusActive {
+			continue
+		}
+		v := s.AgentVersion
+		if l := e.live[id]; l != nil && !l.repAt.IsZero() && l.rep.AgentVersion != "" {
+			v = l.rep.AgentVersion
+		}
+		if v != "" && !versionLess(v, target) {
+			current++
+		}
+	}
+	active := func(id uint32) bool { s, ok := e.servers[id]; return ok && s.Status == StatusActive }
+	e.upd.mu.Lock()
+	failed := 0
+	for id, r := range e.upd.rec {
+		if r.State == UpdFailed && (r.Reason == ReasonUpdateFailed || r.Reason == ReasonTimeout) && active(id) {
+			failed++
+		}
+	}
+	e.upd.mu.Unlock()
+	e.mu.Unlock()
+	return failed > current
 }
 
 // updateOne asks one load balancer to update and waits for the outcome.
@@ -346,6 +389,8 @@ func (e *Engine) updateOne(ctx context.Context, id uint32, target string) {
 	defer deadline.Stop()
 	poll := time.NewTicker(min(updatePoll, timeout/4))
 	defer poll.Stop()
+	settle := min(updateSettle, timeout/20)
+	var upAt time.Time // since when the new agent is here without a break
 	for {
 		select {
 		case <-ctx.Done():
@@ -361,10 +406,20 @@ func (e *Engine) updateOne(ctx context.Context, id uint32, target string) {
 			u.set(id, UpdSkipped, ReasonAway, "")
 			return
 		}
+		if !n.fresh {
+			upAt = time.Time{}
+		}
 		if !n.repAt.After(sent) {
 			continue
 		}
 		if v := n.rep.AgentVersion; v != "" && !versionLess(v, target) {
+			// an agent that starts and dies again is no success
+			if upAt.IsZero() && n.fresh {
+				upAt = time.Now()
+			}
+			if upAt.IsZero() || time.Since(upAt) < settle {
+				continue
+			}
 			u.set(id, UpdUpdated, "", "")
 			e.log.Info("agent updated", "lb", id, "server", n.s.Name, "version", v)
 			return
@@ -464,6 +519,7 @@ var reasonText = map[string]string{
 	ReasonTimeout:        "no answer within 15 minutes",
 	ReasonBusy:           "an update over SSH runs",
 	ReasonNotKept:        "Main does not keep this release for load balancers yet (sudo iptvos release-keep on Main); tried again in a minute",
+	ReasonHeld:           "the update failed on another server; it waits until one server runs it (press Update agent on a server page to go on)",
 }
 
 // LogLines are the rollout's lines for the update's terminal, in the host

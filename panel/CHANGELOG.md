@@ -20,6 +20,8 @@ Channels with a slow or uneven source start and stay on, long lists open at once
 - **HLS sources with fMP4 (CMAF) or audio-only segments** play: H.264 or HEVC with AAC, AC-3, E-AC-3 or MP3, and `.aac` segments, also as a separate audio track, without FFmpeg. Sources encrypted with SAMPLE-AES or DRM are still refused, with the reason. **Update your stream servers** for this.
 - **Preferred viewers** of a stream server (its page, **Settings**): choose by country or internet provider (AS number) which viewers a server is for. **Prefer** sends them there first while it has room, **Only** keeps everyone else off it. Applies to channels, movies and episodes; catch-up and Minute Delay play from the server that recorded them. Servers without a rule work as before.
 - **Connections** shows how often a viewer's own connection was too slow and the picture jumped ahead, so you can tell a viewer's slow connection from a faulty channel. **Update your stream servers** for this.
+- **Server clock:** the panel compares each stream server's clock with its own and warns, with what to do, when it is off. A wrong clock turns viewers away although the channel works.
+- **EPG:** a channel's guide goes on with the next source after the last programme of the first one, or when the first lists nothing for it.
 - **Web player:** a title can be requested in all five languages; the player's own is chosen first when the panel has a library in it.
 - **Custom channels:** **Add titles** has **Show more**, so every title of a library can be reached.
 - **Unsaved text:** the panel asks before you leave an unsent ticket answer or escalation, a changed storefront post, **Permissions & Prices** or the e-mail template editor. Customers are asked in their area too.
@@ -34,6 +36,7 @@ Channels with a slow or uneven source start and stay on, long lists open at once
 - **Movies and Series:** select titles with a faulty file and check their files again or delete them together. Before deleting, the panel says how many files go and how many titles leave the library. Files on a server that is not connected stay.
 
 ### Changed
+- **Updates of the stream servers** stop at a failure: when the new version does not work on one server, the others wait until a server runs it, and a server counts as updated only once its new agent has stayed connected.
 - **Free trials** of a reseller's storefront keep to the reseller's limits for test lines, and are not offered when it may make none. Trials of your own storefronts have no limit, as before.
 - **Replace file:** the new file is checked before it takes over. If something is wrong with it too, the old file stays, and you choose: delete the new one or use it all the same. **Update your stream servers** for it.
 - **Parental PIN of a box:** shown only to who may change the line. The **Viewer** role and read-only API keys see that one is set.
