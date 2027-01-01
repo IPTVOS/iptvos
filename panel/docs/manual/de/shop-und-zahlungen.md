@@ -666,7 +666,9 @@ für denselben Zeitraum sowie seine Hero-Tests seit ihrem Beginn.
 ## 10. Kunden
 
 **Kunden & Verkauf › Kunden** zeigt die Kundenkonten des Kundenbereichs:
-Name, Lines, **Bezahlt**, **Kunde seit**, **Letzte Anmeldung**. Kunden legen ihr
+Name, Lines, **Bezahlt**, **Kunde seit**, **Letzte Anmeldung**. **Suchen…**
+sucht in E-Mail, Name und Notizen aller Kunden, und ein Klick auf eine
+Spaltenüberschrift sortiert sie alle. Kunden legen ihr
 Konto meist selbst im Shop oder Kundenbereich an. Mit **Neuer Kunde** legst du
 eines selbst an: E-Mail, Name, Sprache und entweder **Einladung senden** (Link
 zum Festlegen des Passworts, 72 Stunden gültig) oder **Passwort festlegen**.

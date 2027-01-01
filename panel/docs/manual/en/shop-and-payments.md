@@ -635,8 +635,9 @@ hero tests since they began.
 ## 10. Customers
 
 **Customers & sales › Customers** lists the customer accounts of the customer
-area: name, lines, **Paid**, **Customer since**, **Last sign-in**. Customers
-usually create their account themselves in the shop or the customer area.
+area: name, lines, **Paid**, **Customer since**, **Last sign-in**. **Search…**
+looks in the e-mail, the name and the notes of all customers, and a click on a
+column header sorts all of them. Customers usually create their account themselves in the shop or the customer area.
 With **New customer** you create one yourself: e-mail, name, language and
 either **Send invitation** (a link to set the password, valid 72 hours) or
 **Set password**.

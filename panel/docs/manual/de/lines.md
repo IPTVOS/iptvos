@@ -107,8 +107,10 @@ Im Bereich **Abonnement**:
   das Datum änderst; das Formular zeigt sie unter dem Feld.
 - **Max. Verbindungen**: `2`. 0 = unbegrenzt.
 - **Testkonto**: aus.
-- **Besitzer**: **Inhaber (Panel)**, ein Reseller oder ein Kundenkonto. Gehört
-  die Line einem Reseller, nutzen ihre Playlist-Links dessen DNS.
+- **Besitzer**: **Inhaber (Panel)**, ein Reseller oder ein Kundenkonto. Für
+  einen Kunden wählst du **Ein Kunde …** und tippst darunter im Feld **Kunde**
+  mindestens zwei Buchstaben der E-Mail oder des Namens ein. Gehört die Line
+  einem Reseller, nutzen ihre Playlist-Links dessen DNS.
 - **Filme und Serien auf den Stream-Servern**: **Automatisch** lassen. Für
   ältere Set-Top-Boxen gibt es **Eine Kopie für ältere Geräte** (Kapitel
   [Bibliothek](./bibliothek.md), Abschnitt 4.6).

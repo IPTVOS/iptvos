@@ -14,7 +14,7 @@ import { LineFingerprint } from './Fingerprint';
 import { BulkActions } from './BulkActions';
 import { useAuth } from '../lib/auth';
 import { useBackToList } from '../lib/backToList';
-import { contains, useListParams, useSelection } from '../lib/listState';
+import { contains, useListParams, useSelection, type Paged } from '../lib/listState';
 import {
   useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, useLine, useLineQuote, usePackages, useSaveUser, useUsers, type UserInput, useLineIPs, useLineDevices, useSetLineDevices, useRotatePortalToken
 } from '../lib/queries';
@@ -25,7 +25,7 @@ import { LineConnections } from './StreamViewers';
 import { LineBouquetOrder } from '../components/LineBouquetOrder';
 import {
   Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, CopyField, ColumnsMenu, DataTable, useHiddenColumns, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, QRCode, RefreshButton,
-  SearchInput, Segmented, Select, Skeleton, Switch, Toolbar, useConfirm, useToast, type Column, type Tone, MultiSelect, Textarea, cn, FormBar, useLeaveGuard,
+  SearchInput, Segmented, Select, Skeleton, Switch, Toolbar, useConfirm, useToast, type Column, type Tone, MultiSelect, Textarea, cn, ComboBox, FormBar, useLeaveGuard,
 } from '../components/ui';
 import { bouquetHint } from '../lib/bouquets';
 
@@ -475,6 +475,11 @@ function magName(username: string, mac: string): string {
   return /^mag[0-9a-f]{12}$/.test(username) && /^[0-9a-f]{12}$/.test(hex) ? `mag${hex}` : username;
 }
 
+interface OwnerCustomer { id: number; email: string; name: string }
+
+const searchCustomers = (q: string) =>
+  api<Paged<OwnerCustomer>>('GET', `/api/admin/customers?${new URLSearchParams({ page: '1', per_page: '25', sort: 'email', dir: 'asc', q })}`).then((r) => r.items);
+
 /** line: as it was when the page opened; the form is compared with it (lib/linePatch.ts). */
 function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void; onPackage?: () => void }) {
   const { t, lang, supported, languageName } = useI18n();
@@ -544,9 +549,9 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
   const [bouquetIds, setBouquetIds] = useState<number[]>(line?.bouquet_ids ?? []);
   // its last bouquet taken away: allowed, but the line then sees everything
   const bouquetsCleared = isStaff && edit && (line?.bouquet_ids?.length ?? 0) > 0 && bouquetIds.length === 0;
-  // Owner: a reseller ("r:<id>"), a customer ("c:<id>") or "" = the operator (the panel owner).
+  // Owner: a reseller ("r:<id>"), a customer ("c:<id>"; "c:" = not chosen yet) or "" = the operator (the panel owner).
   const [ownerKey, setOwnerKey] = useState<string>(ownerKeyOf(line));
-  const customers = useQuery({ queryKey: ['customers'], queryFn: () => api<{ id: number; email: string; name: string }[]>('GET', '/api/admin/customers'), enabled: isStaff });
+  const [customer, setCustomer] = useState<OwnerCustomer | null>(line?.customer_id ? { id: line.customer_id, email: line.customer_email, name: '' } : null);
   const [adultMode, setAdultMode] = useState<string>(line?.adult_mode ?? '');
   const [adultPin, setAdultPin] = useState('');
   const [pinRemoved, setPinRemoved] = useState(false);
@@ -627,6 +632,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
     if (adultPin && !/^[0-9]{4,8}$/.test(adultPin)) { setError(t('error.adult_pin_format')); return; }
     if (parentPin && !/^[0-9]{4}$/.test(parentPin)) { setError(t('admin.parent_pin_format')); return; }
     if (!isStaff && pkgBq.length > 0 && resellerBq.length === 0) { setError(t('error.line_bouquet_required')); return; }
+    if (isStaff && ownerKey === 'c:') { setError(t('admin.owner_customer_need')); return; }
     const body: UserInput = edit ? patch : { notes, lang_preference: userLang };
     if (!edit) {
       if (password && !mag) body.password = password;
@@ -767,21 +773,27 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
           <Switch checked={trial} onChange={setTrial} label={t('admin.f_trial')} description={t('admin.trial_desc')} />
           <Field label={t('admin.col_owner')} hint={t('admin.owner_hint')}>
             {(id) => (
-              <Select id={id} value={ownerKey} onChange={(e) => setOwnerKey(e.target.value)}>
+              <Select id={id} value={ownerKey.startsWith('c:') ? 'c:' : ownerKey} onChange={(e) => setOwnerKey(e.target.value === 'c:' && customer ? `c:${customer.id}` : e.target.value)}>
                 <option value="">{t('admin.owner_operator')}</option>
                 {ownerChoices.length > 0 && (
                   <optgroup label={t('admin.nav_resellers')}>
                     {ownerChoices.map((a) => <option key={a.id} value={`r:${a.id}`}>{a.username} · {t(`admin.role_${a.role}`)}</option>)}
                   </optgroup>
                 )}
-                {(customers.data ?? []).length > 0 && (
-                  <optgroup label={t('admin.nav_customers')}>
-                    {(customers.data ?? []).map((c) => <option key={c.id} value={`c:${c.id}`}>{c.name ? `${c.name} · ${c.email}` : c.email}</option>)}
-                  </optgroup>
-                )}
+                <option value="c:">{t('admin.owner_customer')}</option>
               </Select>
             )}
           </Field>
+          {ownerKey.startsWith('c:') && (
+            <Field label={t('admin.customer')} required>
+              {(id) => (
+                <ComboBox<OwnerCustomer> id={id} value={customer} onChange={(c) => { setCustomer(c); setOwnerKey(c ? `c:${c.id}` : 'c:'); }} search={searchCustomers}
+                  getKey={(c) => c.id} getLabel={(c) => (c.name ? `${c.name} · ${c.email}` : c.email)}
+                  placeholder={t('admin.owner_customer_ph')} minCharsLabel={t('admin.tk_channel_min', { n: 2 })} emptyLabel={t('admin.owner_customer_none')}
+                  loadingLabel={t('admin.tk_channel_searching')} errorLabel={t('admin.tk_channel_failed')} clearLabel={t('admin.owner_customer_clear')} />
+              )}
+            </Field>
+          )}
           <Field label={t('admin.line_vod_mode')} hint={t(`admin.line_vod_mode_${vodMode}_hint`)}>
             {(id) => (
               <Select id={id} value={vodMode} onChange={(e) => setVodMode(e.target.value)}>
