@@ -522,6 +522,25 @@ type VODFile struct {
 	// subtitles yet; its home node reports them (Report.VODMedia).
 	WantMedia bool        `json:"want_media,omitempty"`
 	Origins   []VODOrigin `json:"origins"` // home node first, then mirrors
+	// SubsRev (protocol 28) names the set of subtitles Main added to the file
+	// after its import ("": none); SubsURL is where its home node reads them
+	// (VODSubs, Main's link port with the link certificate).
+	SubsRev string `json:"subs_rev,omitempty"`
+	SubsURL string `json:"subs_url,omitempty"`
+}
+
+// VODSubs are the subtitles Main added to a file (VODFile.SubsURL).
+type VODSubs struct {
+	Rev       string   `json:"rev"`
+	Subtitles []VODSub `json:"subtitles"`
+}
+
+// VODSub is one of them, as WebVTT. Key names its files on the servers.
+type VODSub struct {
+	Key      string `json:"key"`
+	Language string `json:"language,omitempty"` // ISO 639-2
+	Forced   bool   `json:"forced,omitempty"`
+	VTT      string `json:"vtt"`
 }
 
 // VODOrigin is a node that holds a file, reached over the LBs' mutual TLS.

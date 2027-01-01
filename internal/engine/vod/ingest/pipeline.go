@@ -68,6 +68,8 @@ type Subtitle struct {
 	Language string `json:"language,omitempty"`
 	Codec    string `json:"codec"`
 	Forced   bool   `json:"forced,omitempty"` // only what is foreign in the film
+	// Added: Main gave it to the file later (added.go); its key.
+	Added string `json:"added,omitempty"`
 }
 
 // Output is what an imported file became, under the library directory.
@@ -83,7 +85,8 @@ type Output struct {
 	Trickplay    bool       `json:"trickplay,omitempty"`
 	Poster       bool       `json:"poster,omitempty"`
 	Subtitles    []Subtitle `json:"subtitles,omitempty"`
-	Skipped      []string   `json:"skipped,omitempty"` // what was not made, and why
+	SubsRev      string     `json:"subs_rev,omitempty"` // the set of added subtitles it has (SetAdded)
+	Skipped      []string   `json:"skipped,omitempty"`  // what was not made, and why
 }
 
 // Job is one file in the import.
@@ -185,6 +188,8 @@ type Pipeline struct {
 	paused  bool                 // waiting for Writable
 	loaded  bool
 	closed  bool
+
+	addedMu sync.Mutex // SetAdded, one at a time
 }
 
 var workStages = []Stage{StageHash, StageVerify, StageProbe, StageConform, StageDerive}
