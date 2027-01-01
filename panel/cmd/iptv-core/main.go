@@ -583,7 +583,8 @@ func run() error {
 		health.SetEngine(engine2)
 		engine2.SetHealth(health)
 		usage.SetEngine(engine2)
-		engine2.SetVODFetch(fetches.Observe) // the titles the stream servers send
+		// what the lines fetch of the titles the stream servers send
+		engine2.SetVODFetch(fetches.Observe)
 		engine2.SetPanelConnections(func(ctx context.Context, line int64, ip string) int { // titles the panel passes on
 			n, _ := c.ConnectionsElsewhere(ctx, line, ip)
 			return n
