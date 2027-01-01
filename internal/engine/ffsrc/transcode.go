@@ -54,10 +54,6 @@ const (
 	soundWait = 1500 * time.Millisecond
 )
 
-// slowAfter: packets wait for FFmpeg all the time for so long: the server does
-// not convert the channel as fast as it plays. Tests shorten it.
-var slowAfter = 30 * time.Second
-
 // transcodeArgs are FFmpeg's arguments. A viewer waits for the first picture:
 // the input is looked at for half a second, not five, and the encoder holds few
 // frames back (sliced threads, a short lookahead), at the same bit rate.
@@ -251,7 +247,7 @@ func (r *Runner) Transcode(ctx context.Context, p Profile, allAudio bool, slow f
 				if len(queue) == 0 {
 					caughtUp = time.Now()
 				}
-				if b := time.Since(caughtUp) > slowAfter; b != behind && slow != nil {
+				if b := time.Since(caughtUp) > r.slowAfter; b != behind && slow != nil {
 					behind = b
 					slow(b)
 				}

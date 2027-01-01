@@ -206,10 +206,8 @@ func TestTranscodeEnds(t *testing.T) {
 // TestTranscodeSlow: an FFmpeg that takes packets more slowly than they come
 // is told, and that it is over at the session's end.
 func TestTranscodeSlow(t *testing.T) {
-	old := slowAfter
-	slowAfter = 300 * time.Millisecond
-	defer func() { slowAfter = old }()
 	r := testRunner(t)
+	r.slowAfter = 300 * time.Millisecond
 	r.FFmpeg = fakeFFmpeg(t, "while dd bs=65536 count=1 2>/dev/null; do sleep 0.05; done")
 	r.Grace = 200 * time.Millisecond
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
@@ -280,12 +278,10 @@ func TestTranscodeNoPicture(t *testing.T) {
 // TestTranscodeSlowOver: the word "too slow" is taken back when the stream
 // becomes an easier one.
 func TestTranscodeSlowOver(t *testing.T) {
-	old := slowAfter
-	slowAfter = 300 * time.Millisecond
-	defer func() { slowAfter = old }()
 	r := testRunner(t)
+	r.slowAfter = 300 * time.Millisecond
 	once := filepath.Join(t.TempDir(), "once")
-	r.FFmpeg = fakeFFmpeg(t, "if [ ! -e "+once+" ]; then touch "+once+"; while dd bs=65536 count=1 2>/dev/null; do sleep 0.02; done; else exec cat; fi")
+	r.FFmpeg = fakeFFmpeg(t, "if [ ! -e "+once+" ]; then touch "+once+"; while [ $(dd bs=65536 count=1 2>/dev/null | wc -c) -gt 0 ]; do sleep 0.02; done; else exec cat; fi")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	began := time.Now()
