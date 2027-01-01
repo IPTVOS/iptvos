@@ -173,7 +173,7 @@ Every field of the window is on **Leave as is**; only what you change is set.
 |---|---|
 | **Allowed countries** | **Set to…** with the countries, or **Any country**. |
 | **Allowed IPs / networks** | **Set to…** with one address or network per line, or **Any address**. |
-| **Allowed apps (user agent)** | **Set to…** with one per line, or **Any app**. |
+| **Allowed apps (user agent)** | **Set to…** with one per line, or **Any app**. MAG lines in the selection are left without apps. |
 | **ISP lock** | **On**, **Off**, or **Reset the provider**: locked lines forget their provider, and the next use locks them again. |
 | **Allow VPN** (team only) | **On** or **Off**. |
 

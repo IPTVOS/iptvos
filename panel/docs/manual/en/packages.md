@@ -121,9 +121,9 @@ with. All of it is optional.
 
 | Field | Effect |
 |---|---|
-| **Line types** | **All**, **Lines** or **MAG lines**: which kind of line the package is for. With **Lines** no MAG line can be made with it, with **MAG lines** no line with a user name and password. |
+| **Line types** | **All**, **Lines** or **MAG lines**: which kind of line the package is for. With **Lines** no MAG line can be made with it, with **MAG lines** no line with a user name and password. A line of the other kind cannot move to the package either; a line that already has it can always be extended with it. The shop offers such a package without the choice of device. |
 | **Allowed countries** | The countries a new line may be used from. Empty = **Any country**. A line's own countries win over the panel's country rule (**Settings › Countries**). |
-| **Allowed apps (user agent)** | One per line, part of the user agent. |
+| **Allowed apps (user agent)** | One per line, part of the user agent. MAG lines take none of them: a box is not an app. |
 | **ISP lock** | A line only works from the internet provider it is first used from. |
 | **Allow VPN** | Exempt from the VPN / proxy block in the settings. |
 

@@ -125,9 +125,9 @@ Alles darin ist optional.
 
 | Feld | Wirkung |
 |---|---|
-| **Line-Arten** | **Alle**, **Lines** oder **MAG-Lines**: für welche Art von Line das Paket gedacht ist. Mit **Lines** lässt sich damit keine MAG-Line anlegen, mit **MAG-Lines** keine Line mit Benutzername und Passwort. |
+| **Line-Arten** | **Alle**, **Lines** oder **MAG-Lines**: für welche Art von Line das Paket gedacht ist. Mit **Lines** lässt sich damit keine MAG-Line anlegen, mit **MAG-Lines** keine Line mit Benutzername und Passwort. Eine Line der anderen Art kann auch nicht in das Paket wechseln; eine Line, die es schon hat, lässt sich immer damit verlängern. Der Shop bietet ein solches Paket ohne die Gerätewahl an. |
 | **Erlaubte Länder** | Die Länder, aus denen eine neue Line genutzt werden darf. Leer = **Alle Länder**. Die eigenen Länder einer Line gehen der Länderregel des Panels (**Einstellungen › Länder**) vor. |
-| **Erlaubte Apps (User-Agent)** | Einer pro Zeile, ein Teil des User-Agents. |
+| **Erlaubte Apps (User-Agent)** | Einer pro Zeile, ein Teil des User-Agents. MAG-Lines übernehmen sie nicht: Eine Box ist keine App. |
 | **ISP-Sperre** | Eine Line funktioniert nur über den Internetanbieter, über den sie zuerst genutzt wird. |
 | **VPN erlauben** | Von der VPN-/Proxy-Sperre in den Einstellungen ausgenommen. |
 

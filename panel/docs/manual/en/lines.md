@@ -331,15 +331,19 @@ stops working** and how many open sessions end:
 
 - **Turn into a MAG line…** asks for the **MAC address** of the box; a MAC that
   another line has is refused. The user name and the password stop working, and
-  with them every playlist and app that uses them. **Max connections** becomes
-  1: a MAG line is one box.
-- **Turn into a line…** removes the box, its portal URL and its parental PIN.
-  The line gets a new user name and a new password, which the **Access** dialog
-  shows right after. Its connections are again those of its package.
+  with them every playlist and app that uses them. Apps paired with the line are
+  signed out, and its allowed apps are cleared: a box is not an app. **Max
+  connections** becomes 1: a MAG line is one box.
+- **Turn into a line…** removes the box and its binding to the line, its portal
+  URL and its parental PIN. The line gets a new user name and a new password,
+  which the **Access** dialog shows right after. Its connections are again those
+  of its package, and it takes the package's allowed apps.
 
 Nothing is charged and nothing is paid back. The panel refuses where money
 would be lost: a line with extra connections cannot become a MAG line, because
-a MAG line has one connection, and a restream line cannot be changed at all.
+a MAG line has one connection; neither can a line while an open order buys extra
+connections for it (cancel the order first); and a restream line cannot be
+changed at all.
 
 If the line's package is for the other kind only (**Line types** of the
 package), the team has to tick **Change the line anyway**. Resellers can change

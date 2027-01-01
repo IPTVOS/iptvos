@@ -345,16 +345,20 @@ danach nicht mehr funktioniert**, und wie viele offene Sitzungen enden:
 - **In MAG-Line umwandeln…** fragt nach der **MAC-Adresse** der Box; eine MAC,
   die eine andere Line hat, wird abgelehnt. Benutzername und Passwort
   funktionieren nicht mehr und damit jede Playlist und jede App, die sie nutzt.
-  **Max. Verbindungen** wird 1: Eine MAG-Line ist eine Box.
-- **In Line umwandeln…** entfernt die Box, ihre Portal-URL und ihre
-  Jugendschutz-PIN. Die Line bekommt einen neuen Benutzernamen und ein neues
-  Passwort, die der Dialog **Zugriff** gleich danach zeigt. Ihre Verbindungen
-  sind wieder die ihres Pakets.
+  Mit der Line gekoppelte Apps werden abgemeldet, und ihre erlaubten Apps werden
+  geleert: Eine Box ist keine App. **Max. Verbindungen** wird 1: Eine MAG-Line
+  ist eine Box.
+- **In Line umwandeln…** entfernt die Box und ihre Bindung an die Line, ihre
+  Portal-URL und ihre Jugendschutz-PIN. Die Line bekommt einen neuen
+  Benutzernamen und ein neues Passwort, die der Dialog **Zugriff** gleich danach
+  zeigt. Ihre Verbindungen sind wieder die ihres Pakets, und sie übernimmt die
+  erlaubten Apps des Pakets.
 
 Es wird nichts berechnet und nichts erstattet. Wo Geld verloren ginge, lehnt
 das Panel ab: Eine Line mit Zusatzverbindungen kann keine MAG-Line werden, weil
-eine MAG-Line eine Verbindung hat, und eine Restream-Line lässt sich gar nicht
-umwandeln.
+eine MAG-Line eine Verbindung hat; ebenso wenig eine Line, für die eine offene
+Bestellung Zusatzverbindungen kauft (storniere zuerst die Bestellung); und eine
+Restream-Line lässt sich gar nicht umwandeln.
 
 Ist das Paket der Line nur für die andere Art gedacht (**Line-Arten** des
 Pakets), muss das Team **Line trotzdem umwandeln** anhaken. Reseller können

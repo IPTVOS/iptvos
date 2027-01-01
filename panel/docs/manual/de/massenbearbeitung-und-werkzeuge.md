@@ -178,7 +178,7 @@ du änderst.
 |---|---|
 | **Erlaubte Länder** | **Setzen auf…** mit den Ländern oder **Alle Länder**. |
 | **Erlaubte IPs / Netze** | **Setzen auf…** mit einer Adresse oder einem Netz pro Zeile oder **Jede Adresse**. |
-| **Erlaubte Apps (User-Agent)** | **Setzen auf…** mit einem pro Zeile oder **Jede App**. |
+| **Erlaubte Apps (User-Agent)** | **Setzen auf…** mit einem pro Zeile oder **Jede App**. MAG-Lines in der Auswahl bleiben ohne Apps. |
 | **ISP-Sperre** | **An**, **Aus** oder **Anbieter zurücksetzen**: Gesperrte Lines vergessen ihren Anbieter, die nächste Nutzung sperrt sie neu. |
 | **VPN erlauben** (nur Team) | **An** oder **Aus**. |
 
