@@ -3,6 +3,8 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -106,5 +108,75 @@ func TestCheckGuide(t *testing.T) {
 		if got := s.CheckGuide(context.Background(), &u, c.ip, "curl"); !errors.Is(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// fakePanel is the panel's country rule: allow only DE, never block 9.9.9.1.
+type fakePanel struct{ on bool }
+
+func (p fakePanel) CountryRule() bool            { return p.on }
+func (p fakePanel) CountryRefused(c string) bool { return c != "DE" }
+func (p fakePanel) Allowed(ip string) bool       { return ip == "9.9.9.1" }
+
+// The panel's country rule holds for every line without countries of its
+// own; the line's list and the never-block list win, an unknown country passes.
+func TestPanelCountryRule(t *testing.T) {
+	geo := fakeGeo{"1.2.3.4": "DE", "9.9.9.9": "US", "9.9.9.1": "US"}
+	s := &Service{geo: geo}
+	s.SetPanelRule(fakePanel{on: true})
+	for _, c := range []struct {
+		name string
+		u    store.User
+		ip   string
+		want error
+	}{
+		{"allowed country", store.User{}, "1.2.3.4", nil},
+		{"other country", store.User{}, "9.9.9.9", ErrCountryNotAllowed},
+		{"unknown country passes", store.User{}, "192.168.1.5", nil},
+		{"never block wins", store.User{}, "9.9.9.1", nil},
+		{"the line's own countries win", store.User{AllowedCountries: []string{"US"}}, "9.9.9.9", nil},
+		{"the line's own countries win, also to refuse", store.User{AllowedCountries: []string{"US"}}, "1.2.3.4", ErrCountryNotAllowed},
+	} {
+		for name, check := range map[string]func(context.Context, *store.User, string, string) error{
+			"use": s.CheckClient, "playlist": s.CheckFetch, "guide": s.CheckGuide,
+		} {
+			u := c.u
+			if got := check(context.Background(), &u, c.ip, ""); !errors.Is(got, c.want) {
+				t.Errorf("%s (%s): %v, want %v", c.name, name, got, c.want)
+			}
+		}
+	}
+	if denialReason(ErrCountryNotAllowed) != "country" {
+		t.Error("the refusal's reason is country")
+	}
+	s.SetPanelRule(fakePanel{})
+	if err := s.CheckClient(context.Background(), &store.User{}, "9.9.9.9", ""); err != nil {
+		t.Errorf("rule off: %v", err)
+	}
+	none := &Service{} // no GeoIP database: everybody passes
+	none.SetPanelRule(fakePanel{on: true})
+	if err := none.CheckClient(context.Background(), &store.User{}, "9.9.9.9", ""); err != nil {
+		t.Errorf("without the database: %v", err)
+	}
+}
+
+type fakeRefusals []string
+
+func (f *fakeRefusals) Add(reason string, line int64, ip string) {
+	*f = append(*f, fmt.Sprintf("%s %d %s", reason, line, ip))
+}
+
+// Every refusal of a line is counted with its reason, line and address.
+func TestRefusalsAreCounted(t *testing.T) {
+	var log fakeRefusals
+	s := &Service{geo: fakeGeo{"9.9.9.9": "US"}}
+	s.SetRefusalLog(&log)
+	u := store.User{ID: 7, AllowedCountries: []string{"DE"}}
+	_ = s.CheckClient(context.Background(), &u, "9.9.9.9", "")
+	s.Refused(context.Background(), &u, ErrMaxConnections, "9.9.9.9")
+	s.RefusedRequest("ip_blocked", "9.9.9.8")
+	_ = s.CheckGuide(context.Background(), &u, "9.9.9.9", "") // a guide fetch stores nothing
+	if got := strings.Join(log, "; "); got != "country 7 9.9.9.9; max_connections 7 9.9.9.9; ip_blocked 0 9.9.9.8" {
+		t.Errorf("counted: %s", got)
 	}
 }

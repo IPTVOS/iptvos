@@ -91,6 +91,8 @@ type Service struct {
 	c        *cache.Cache
 	geo      Countries
 	net      NetworkGuard
+	panel    PanelRule
+	refusals RefusalLog
 	obs      Observer
 	sink     edge.Sink // ISP locks, connection counts
 	previews *secure.Previews
@@ -217,6 +219,7 @@ func (s *Service) AuthenticateFrom(ctx context.Context, username, password, ip s
 	u, err := s.userByName(ctx, username)
 	if errors.Is(err, store.ErrNotFound) {
 		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+		s.RefusedRequest("unknown_line", ip) // counted without the name: it may be a password in the wrong field
 		return nil, ErrInvalidCredentials
 	}
 	if err != nil {
@@ -352,13 +355,33 @@ func (s *Service) Refused(ctx context.Context, u *store.User, err error, ip stri
 	s.deny(ctx, u, err, ip)
 }
 
-// deny remembers why a line was refused (tickets and the line's IP history
-// show it).
+// RefusalLog counts refused requests for Monitor › Refusals (line 0: none).
+type RefusalLog interface {
+	Add(reason string, line int64, ip string)
+}
+
+// SetRefusalLog counts every refusal over all lines (nil = none).
+func (s *Service) SetRefusalLog(l RefusalLog) { s.refusals = l }
+
+// RefusedRequest counts a refusal that belongs to no line: an unknown user
+// name, an address or a client refused before any sign-in.
+func (s *Service) RefusedRequest(reason, ip string) {
+	if s.refusals != nil {
+		s.refusals.Add(reason, 0, ip)
+	}
+}
+
+// deny remembers why a line was refused: the line's last refusals (tickets
+// and its IP history show them) and the count over all lines.
 func (s *Service) deny(ctx context.Context, u *store.User, err error, ip string) {
-	if u == nil || s.c == nil {
+	r := denialReason(err)
+	if u == nil || r == "" {
 		return
 	}
-	if r := denialReason(err); r != "" {
+	if s.refusals != nil {
+		s.refusals.Add(r, u.ID, ip)
+	}
+	if s.c != nil {
 		s.c.RecordDenial(context.WithoutCancel(ctx), u.ID, r, ip)
 	}
 }

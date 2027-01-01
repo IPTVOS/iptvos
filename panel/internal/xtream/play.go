@@ -128,11 +128,12 @@ func (h *Handler) playRedirect(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = auth.CheckAccount(u)
 	}
-	if err == nil {
-		err = h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
-	}
 	if err != nil {
 		h.auth.Refused(r.Context(), u, err, httpx.ClientIP(r))
+	} else {
+		err = h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent()) // remembers its own refusals
+	}
+	if err != nil {
 		h.playError(w, r, err)
 		return
 	}

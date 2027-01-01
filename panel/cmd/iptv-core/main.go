@@ -54,6 +54,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/plans"
 	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/provider"
+	"github.com/IPTVOS/iptvos/panel/internal/refusals"
 	"github.com/IPTVOS/iptvos/panel/internal/requests"
 	"github.com/IPTVOS/iptvos/panel/internal/restream"
 	"github.com/IPTVOS/iptvos/panel/internal/retention"
@@ -285,6 +286,11 @@ func run() error {
 	workers.Go("geoip", geo.Run)
 	set.SetASNLookup(func(ip string) int64 { asn, _ := geo.ASN(ip); return int64(asn) }) // blocked / never-block networks
 	authSvc.SetCountries(geo)
+	authSvc.SetPanelRule(set) // Security › Countries: the rule for every line without countries of its own
+	// What was refused, over all lines (Monitor › Refusals): counts per hour, written in batches.
+	refused := refusals.New(st, geo, log)
+	workers.Go("refusals", refused.Run)
+	authSvc.SetRefusalLog(refused)
 	// Providers of client IPs: ISP lock and VPN / proxy / data centre block.
 	nets := netguard.New(geo, set, st, c, box)
 	nets.SetUses(uses)
@@ -309,7 +315,8 @@ func run() error {
 		})
 	})
 	lines := linewatch.New(st, c, set, geo, alerts, log)
-	authSvc.SetObserver(lines) // IP history, account sharing
+	authSvc.SetObserver(lines)                     // IP history, account sharing
+	workers.Go("line networks", lines.RunNetworks) // the networks of addresses stored before they were kept
 	xc := xtream.New(cfg, bundle, log, authSvc, st, c, set, library.Catalog, play)
 	acc := account.New(xc, cfg, bundle, log, authSvc, st, c, set) // customer area and shop
 	acc.SetRequests(reqs)

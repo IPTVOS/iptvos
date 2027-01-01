@@ -18,6 +18,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/refusals"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -419,6 +420,7 @@ func (h *Handler) stbDeny(w http.ResponseWriter, r *http.Request, mac, logKey st
 func (h *Handler) stbCountFail(r *http.Request, mac, logKey string) bool {
 	ctx, ip := r.Context(), httpx.ClientIP(r)
 	h.log.Info(logKey, "mac", mac, "ip", ip)
+	h.auth.RefusedRequest(refusals.Box, ip)
 	h.failedLogin(r, "mac:"+mac)
 	if !h.set.Allowed(ip) {
 		if n, err := h.c.Hit(ctx, "bfstb:"+clientip.RateKey(ip), time.Hour); err == nil && n >= stbFailMax {

@@ -116,11 +116,12 @@ func (h *Handler) vodRelay(w http.ResponseWriter, r *http.Request) {
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.link_reload")
 		return
 	}
-	if err = auth.CheckAccount(u); err == nil {
-		err = h.auth.CheckClient(ctx, u, httpx.ClientIP(r), r.UserAgent())
+	if err = auth.CheckAccount(u); err != nil {
+		h.auth.Refused(ctx, u, err, httpx.ClientIP(r))
+	} else {
+		err = h.auth.CheckClient(ctx, u, httpx.ClientIP(r), r.UserAgent()) // remembers its own refusals
 	}
 	if err != nil {
-		h.auth.Refused(ctx, u, err, httpx.ClientIP(r))
 		h.playError(w, r, err)
 		return
 	}

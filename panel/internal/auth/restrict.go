@@ -50,6 +50,18 @@ func (s *Service) Observe(ctx context.Context, u *store.User, ip, ua string) {
 // SetCountries enables country rules (nil = country rules are not enforced).
 func (s *Service) SetCountries(c Countries) { s.geo = c }
 
+// PanelRule is the panel's own country rule (Security › Countries) and its
+// never-block list (settings.Service).
+type PanelRule interface {
+	CountryRule() bool // whether the rule is on
+	CountryRefused(country string) bool
+	Allowed(ip string) bool // never blocked
+}
+
+// SetPanelRule applies the panel's country rule to every line without
+// countries of its own (nil = none).
+func (s *Service) SetPanelRule(p PanelRule) { s.panel = p }
+
 // CheckClient applies the line's access rules to a client. ua "" skips the
 // user agent rule (the stream server does not see it). Without a GeoIP
 // database country rules are not enforced, and private / unknown addresses
@@ -79,11 +91,23 @@ func (s *Service) CheckGuide(_ context.Context, u *store.User, ip, _ string) err
 	return s.checkCountry(u, ip)
 }
 
+// checkCountry applies the line's countries, or else the panel's country
+// rule (a line's own list wins, and so does the never-block list). An
+// unknown country passes, as does everybody without the GeoIP database.
 func (s *Service) checkCountry(u *store.User, ip string) error {
-	if len(u.AllowedCountries) > 0 && s.geo != nil && s.geo.Ready() {
-		if c := s.geo.Country(ip); c != "" && !containsFold(u.AllowedCountries, c) {
+	own := len(u.AllowedCountries) > 0
+	if s.geo == nil || !s.geo.Ready() || (!own && (s.panel == nil || !s.panel.CountryRule())) {
+		return nil
+	}
+	c := s.geo.Country(ip)
+	switch {
+	case c == "":
+	case own:
+		if !containsFold(u.AllowedCountries, c) {
 			return ErrCountryNotAllowed
 		}
+	case s.panel.CountryRefused(c) && !s.panel.Allowed(ip):
+		return ErrCountryNotAllowed
 	}
 	return nil
 }
