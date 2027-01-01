@@ -89,6 +89,25 @@ numbers above the list use the same status. **Down** comes with its reason; with
 server** shows which server reads the channel's source right now. It
 appears on wide screens (from 1536 pixels).
 
+### Live pictures
+
+The **Picture** column shows a small still picture of every running channel and
+its age, so you see at a glance what is on. It appears where the list has room
+for it, and always on a phone. If it is missing, use **Compact rows**, fold the
+side menu or hide another column under **Columns**; there you can hide the
+pictures too. The channel editor shows the same picture larger under **Status**.
+
+One of the servers that run the channel makes the picture from what it is
+already playing, about every 45 seconds. No provider connection is opened and no
+channel is started for it. When a server is very busy, pictures wait and get
+older. The panel keeps the newest picture of each channel only and drops it
+about five minutes after the channel stopped running.
+
+There is no picture ("No live picture") while a channel is not running, for
+adult channels, for channels delivered as **Direct stream** (the servers only pass
+their bytes on), for encrypted video, and when FFmpeg is missing on the server.
+To turn all pictures off, switch off **Settings › Streaming › Live pictures**.
+
 ### Quality problems
 
 The **Quality** column shows icons as soon as a running channel stands out:
@@ -539,13 +558,13 @@ not at its default:
 |---|---|
 | **Viewer distribution** | **As in Settings › Streaming**, **By free capacity** or **In turn** (chapter [Servers](./servers.md), section 7). |
 | **Timeshift server** | Where catch-up is recorded (section 5.6): **Automatic** or a ticked server. |
-| **Thumbnail server** | **Automatic** or a ticked server. |
+| **Thumbnail server** | Which server makes the channel's live picture (section 3) while it runs the channel: **Automatic** or a ticked server. If the channel runs on other servers only, one of those makes it. The channel is never started for the picture. |
 
 ### 5.8 Status and info
 
 For an existing channel the right column shows:
 
-- **Status**: viewers, uptime, video and audio values, traffic, quality,
+- **Status**: the live picture (section 3), viewers, uptime, video and audio values, traffic, quality,
   **Dropouts**, why the last start failed on which server, and
   **Watch preview**.
 - **Info**: ID (`stream_id`), created, provider and the channel's

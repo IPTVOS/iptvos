@@ -2,8 +2,10 @@ package channel
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	pic "github.com/IPTVOS/iptvos/internal/engine/picture"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 )
 
@@ -27,3 +29,45 @@ func (c *Channel) Peek(max int) []byte {
 	}
 	return out[:n]
 }
+
+// ErrNoKeyframe: the buffer holds no complete keyframe now.
+var ErrNoKeyframe = errors.New("no complete keyframe in the buffer")
+
+// keyframeChunk is how much of the buffer is copied at a time: the writer
+// and the viewers wait for one such copy at most.
+const keyframeChunk = 348 * ts.PacketSize
+
+// Keyframe copies the newest complete keyframe of the output (MPEG-TS with
+// tables of its own). Like Peek it is no viewer: it does not keep the channel
+// running, holds nothing in the buffer and waits for nothing. While the
+// newest keyframe is still coming in, it is the one before it.
+func (c *Channel) Keyframe() ([]byte, error) {
+	chunk := make([]byte, keyframeChunk)
+	for back := 0; ; back++ {
+		r, ok := c.buf.NewReaderBack(back)
+		if !ok {
+			return nil, ErrNoKeyframe
+		}
+		var cut pic.Cutter
+		for {
+			// a cancelled context: what is there is read, nothing is waited for
+			n, err := r.Read(noWait, chunk, time.Second)
+			if err != nil || r.Skips > 0 {
+				break
+			}
+			done, err := cut.Write(chunk[:n])
+			if err != nil {
+				return nil, err
+			}
+			if done {
+				return cut.Frame(), nil
+			}
+		}
+	}
+}
+
+var noWait = func() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
+}()

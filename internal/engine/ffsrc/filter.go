@@ -1,6 +1,9 @@
 package ffsrc
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"time"
 )
@@ -15,7 +18,7 @@ type Filter struct{ p *proc }
 // StartFilter starts FFmpeg with args (they must read pipe:0 and write
 // pipe:1).
 func (r *Runner) StartFilter(args []string) (*Filter, error) {
-	p, err := r.startIO(args, true)
+	p, err := r.startIO(args, true, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -42,3 +45,48 @@ func (f *Filter) Err() string { return f.p.stderr.String() }
 
 // Pid is FFmpeg's process id.
 func (f *Filter) Pid() int { return f.p.cmd.Process.Pid }
+
+// Convert runs FFmpeg once over in (args read pipe:0 and write pipe:1) at a
+// low priority and returns its output, at most max bytes. It runs under the
+// same rules as a Filter and is stopped when ctx ends.
+func (r *Runner) Convert(ctx context.Context, args []string, in []byte, max int) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	p, err := r.startIO(args, true, lowPriority)
+	if err != nil {
+		return nil, err
+	}
+	stopped := context.AfterFunc(ctx, p.stop)
+	defer p.stop()
+	defer stopped()
+	go func() {
+		_, _ = p.in.Write(in) // FFmpeg may have enough before the end
+		p.in.Close()
+	}()
+	out, err := io.ReadAll(io.LimitReader(p.out, int64(max)+1))
+	switch {
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case err != nil:
+		return nil, err
+	case len(out) > max:
+		return nil, fmt.Errorf("more than %d bytes", max)
+	}
+	select {
+	case <-p.done:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if p.err != nil {
+		if s := p.stderr.String(); s != "" {
+			return nil, errors.New(s)
+		}
+		return nil, p.err
+	}
+	return out, nil
+}
+
+// lowPriority is the nice value of a Convert: everything else on the server
+// goes first.
+const lowPriority = 19

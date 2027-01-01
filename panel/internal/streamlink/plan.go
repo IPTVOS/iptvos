@@ -255,7 +255,7 @@ func (e *Engine) route(ctx context.Context) {
 		info := chans[ch]
 		conf := confs[info.ID]
 		in := seed.Input{Channel: ch, Mode: conf.Mode, MaxConn: info.MaxConn, Broken: broken[ch],
-			Timeshift: info.Timeshift || conf.Timeshift != 0, Thumbnail: conf.Thumbnail != 0, ParentPins: map[string][]string{}}
+			Timeshift: info.Timeshift || conf.Timeshift != 0, ParentPins: map[string][]string{}}
 		// only servers of these protocols can carry it (sources.go)
 		need, needFirst := needProtocol(lc), needProtocol(asFirst(lc, chanFirst))
 		var order []uint32
@@ -295,9 +295,6 @@ func (e *Engine) route(ctx context.Context) {
 		}
 		if conf.Timeshift != 0 {
 			in.TimeshiftPins = []string{lbID(conf.Timeshift)}
-		}
-		if conf.Thumbnail != 0 {
-			in.ThumbnailPins = []string{lbID(conf.Thumbnail)}
 		}
 		for _, id := range order {
 			in.Order = append(in.Order, lbID(id))
@@ -691,7 +688,7 @@ type ChannelPlan struct {
 	Detached []uint32          `json:"detached"`
 	Roles    struct {
 		Timeshift uint32 `json:"timeshift"`
-		Thumbnail uint32 `json:"thumbnail"`
+		Thumbnail uint32 `json:"thumbnail"` // makes its live picture now (0: none; pictures.go)
 	} `json:"roles"`
 	ProviderConns int `json:"provider_conns"`
 	// Fallback: servers cut off from the tree that read the provider
@@ -729,7 +726,7 @@ func (e *Engine) Plans() map[int64]ChannelPlan {
 		for _, d := range p.Detached {
 			v.Detached = append(v.Detached, uint32(lbNum(d)))
 		}
-		v.Roles.Timeshift, v.Roles.Thumbnail = uint32(lbNum(p.Timeshift)), uint32(lbNum(p.Thumbnail))
+		v.Roles.Timeshift, v.Roles.Thumbnail = uint32(lbNum(p.Timeshift)), e.pics.assigned[ch]
 		if v.Warnings == nil {
 			v.Warnings = []string{}
 		}

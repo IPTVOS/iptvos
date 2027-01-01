@@ -313,12 +313,14 @@ solange die Stream-Engine 2.0 auf deinem Panel läuft (Kapitel
 | **Zuschauer ohne das Panel** | **Sofort beenden (0)** oder 1 bis 10 Minuten, Vorgabe **5 Min.** „Ein Load Balancer, der das Panel verliert, lässt niemanden Neuen herein. Wer gerade schaut, sieht so lange weiter, damit ein Neustart oder Update des Panels niemanden trennt; danach endet die Wiedergabe. 0 beendet sie sofort.“ |
 | **Backup früh öffnen** | Schalter, an. „Startet ein Kanal und seine Hauptquelle sendet 1,2 Sekunden lang nichts, wird das erste Backup daneben geöffnet; wer zuerst ein Bild hat, läuft. Nur wenn beim Anbieter dafür eine Verbindung frei ist.“ |
 | **Quelle wechseln, wenn das Bild steht** | Schalter, an. „Steht bei einem laufenden Kanal etwa eine halbe Minute lang das Bild oder fehlt der Ton, wird die nächste Quelle daneben geöffnet. Sie übernimmt nur, wenn sich ihr Bild bewegt und sie Ton hat. Nur wenn beim Anbieter dafür eine Verbindung frei ist.“ |
+| **Live-Bilder** | Schalter, an. „Zeigt in der Liste der Live-Streams und im Kanal-Editor ein kleines Standbild jedes laufenden Kanals, etwa alle 45 Sekunden neu. Es entsteht aus dem, was der Server ohnehin gerade abspielt: Dafür wird keine Provider-Verbindung geöffnet und kein Kanal gestartet. Erwachsenenkanäle und Kanäle mit der Auslieferung ‚Direkter Stream‘ haben keins.“ Mehr dazu in Kapitel [Live-Streams](./live-streams.md), Abschnitt 3. |
 
 **Speichern** fragt „Zuschauerverteilung ändern?“: „Neue Zuschauer
 folgen sofort der neuen Einstellung; laufende Zuschauer werden nicht
-verschoben.“ Ein neuer Wert für **Zuschauer ohne das Panel** erreicht die Load
-Balancer innerhalb einer Sekunde. Standardserver gibt es nicht: Jeder Live-Kanal
-nennt seine eigenen (Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.7).
+verschoben.“ Hast du nur **Live-Bilder** geändert, kommt keine Frage. Ein neuer
+Wert für **Zuschauer ohne das Panel** erreicht die Load Balancer innerhalb einer
+Sekunde. Standardserver gibt es nicht: Jeder Live-Kanal nennt seine eigenen
+(Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.7).
 
 ### 6.2 Ausgabeformate
 

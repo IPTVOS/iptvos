@@ -285,8 +285,8 @@ export function ChannelEngineServers({ streamId, canWrite, handle, onDirty }: {
   const set = (patch: Partial<Config>) => setCfg({ ...cfg, ...patch });
   const ok = new Set(servers.map((s) => s.id));
   const setRows = (next: TreeRow[]) => setCfg(normalise({ ...cfg, servers: next.map((r) => ({ id: r.id, parent: r.parent, is_source: false })) }, ok));
-  const serverSelect = (label: string, value: number, onChange: (v: number) => void, auto: string) => (
-    <Field label={label}>
+  const serverSelect = (label: string, value: number, onChange: (v: number) => void, auto: string, hint?: string) => (
+    <Field label={label} hint={hint}>
       {(id) => <Select id={id} value={String(value)} disabled={!canWrite || rows.length === 0} onChange={(e) => onChange(Number(e.target.value))}>
         <option value="0">{auto}</option>
         {rows.map((r) => <option key={r.id} value={r.id}>{name(r.id)}</option>)}
@@ -325,7 +325,7 @@ export function ChannelEngineServers({ streamId, canWrite, handle, onDirty }: {
                 </Select>}
               </Field>
               {serverSelect(t('admin.cs_timeshift'), cfg.timeshift_server, (v) => set({ timeshift_server: v }), t('admin.cs_role_auto'))}
-              {serverSelect(t('admin.cs_thumbnail'), cfg.thumbnail_server, (v) => set({ thumbnail_server: v }), t('admin.cs_role_auto'))}
+              {serverSelect(t('admin.cs_thumbnail'), cfg.thumbnail_server, (v) => set({ thumbnail_server: v }), t('admin.cs_role_auto'), t('admin.cs_thumbnail_hint'))}
             </div>
           )}
         </div>

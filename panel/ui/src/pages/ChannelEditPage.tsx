@@ -7,6 +7,7 @@ import {
   Trash2, Video, Volume2, X,
 } from 'lucide-react';
 import { FingerprintModal } from './Fingerprint';
+import { LivePictureCard } from '../components/LivePicture';
 import { api } from '../lib/api';
 import { oneAtATime } from '../lib/once';
 import { createOnce, type CreatedChannel } from '../lib/createOnce';
@@ -722,6 +723,7 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
             <Card>
               <CardHeader icon={<Activity />} title={t('admin.col_status')} actions={stream!.enabled ? <Button size="sm" variant="ghost" icon={<Fingerprint />} onClick={() => setFpOpen(true)}>{t('admin.fp_short')}</Button> : undefined} />
               <CardBody className="space-y-4">
+                {stream!.stream_type === 'live' && <LivePictureCard id={stream!.id} adult={stream!.is_adult} />}
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
                   <Row label={t('admin.col_status')}><ChannelStatusBadge status={status} dead={healthRec?.status === 'dead'} /></Row>
                   <Row label={t('admin.col_viewers')}>{viewers}</Row>

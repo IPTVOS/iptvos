@@ -33,6 +33,10 @@ type StreamEngine interface {
 	// PreviewURL: the channel's HLS address on a stream server for the
 	// staff preview (no line, no limit).
 	PreviewURL(ctx context.Context, ip string, ch int64) (string, error)
+	// LivePictures: whether they are on and when each channel's newest came;
+	// LivePicture: that picture, a JPEG.
+	LivePictures() (on bool, at map[int64]time.Time)
+	LivePicture(id int64) (jpeg []byte, at time.Time, ok bool)
 	// VODPlayURL: a library title on its stream server (found false: the
 	// panel passes it on).
 	VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip string, itemID, episodeID int64, hls bool) (dest string, limited, found bool, err error)

@@ -387,6 +387,19 @@ func (b *Buffer) NewReader() (*Reader, bool) {
 	return &Reader{b: b, seq: b.starts[len(b.starts)-1].seq}, true
 }
 
+// NewReaderBack returns a reader back start points before the newest one;
+// ok is false when the buffer does not hold that many. It is for a look at
+// the output that holds nothing (a picture of the channel): Skips tells when
+// what it read was dropped meanwhile.
+func (b *Buffer) NewReaderBack(back int) (*Reader, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if back < 0 || back >= len(b.starts) || b.closed {
+		return nil, false
+	}
+	return &Reader{b: b, seq: b.starts[len(b.starts)-1-back].seq}, true
+}
+
 // Limits of NewEarlyReader.
 const (
 	earlyBehind = 5 * time.Second  // never starts further behind than this

@@ -18,6 +18,8 @@ import (
 //
 //	POST /api/admin/streams/{id}/preview   short-lived HLS URL on a stream server to watch a channel in the panel
 //	GET  /api/admin/streams/{id}/live      live state: tracks, bitrate, resolution, viewers, the source's streams
+//	GET  /api/admin/streams/pictures       which channels have a live picture, and how old it is
+//	GET  /api/admin/streams/{id}/picture   the newest live picture of a channel (JPEG)
 
 const previewTTL = 2 * time.Hour
 
@@ -25,6 +27,8 @@ func (h *Handler) registerPreview(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/admin/streams/{id}/preview", h.protect(h.previewStream))
 	mux.HandleFunc("GET /api/admin/streams/{id}/preview-file/{token}/{file}", h.protect(h.previewFile))
 	mux.HandleFunc("GET /api/admin/streams/{id}/live", h.protect(h.streamLive))
+	mux.HandleFunc("GET /api/admin/streams/pictures", h.protect(h.livePictures))
+	mux.HandleFunc("GET /api/admin/streams/{id}/picture", h.protect(h.livePicture))
 }
 
 func (h *Handler) previewStream(w http.ResponseWriter, r *http.Request) {
@@ -137,4 +141,48 @@ func (h *Handler) streamLive(w http.ResponseWriter, r *http.Request) {
 		out.LastError = hl.LastError
 	}
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+// livePictures serves GET /api/admin/streams/pictures. v changes with the
+// picture; age is counted here, so the browser's clock does not matter.
+func (h *Handler) livePictures(w http.ResponseWriter, _ *http.Request) {
+	type pic struct {
+		V   int64 `json:"v"`
+		Age int64 `json:"age"` // seconds
+	}
+	out := struct {
+		On       bool          `json:"on"`
+		Pictures map[int64]pic `json:"pictures"`
+	}{Pictures: map[int64]pic{}}
+	if h.engine2 != nil {
+		on, at := h.engine2.LivePictures()
+		out.On = on
+		for id, t := range at {
+			out.Pictures[id] = pic{V: t.UnixMilli(), Age: max(0, int64(time.Since(t)/time.Second))}
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+// livePicture serves GET /api/admin/streams/{id}/picture: 404 when the channel
+// has none. Its time is in Last-Modified.
+func (h *Handler) livePicture(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	id, ok := pathID(r)
+	if !ok || h.engine2 == nil {
+		h.fail(w, r, store.ErrNotFound)
+		return
+	}
+	b, at, ok := h.engine2.LivePicture(id)
+	if !ok {
+		h.fail(w, r, store.ErrNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("Last-Modified", at.UTC().Format(http.TimeFormat))
+	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+	_, _ = w.Write(b)
 }
