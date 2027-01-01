@@ -216,8 +216,12 @@ example:
 - "{server} has no VOD library yet. It gets one with its next agent update."
 - "The VOD disk of {server} is almost full ({free} free). New files go to
   servers with more room."
-- "No file of the library on {server} is there any more. Check whether its disk
-  is mounted; the files themselves are not marked as faulty."
+- "The disk of the library on {server} is not there. …" (section "The disk is
+  not there" below)
+- "Imports on {server} wait: its disk is so full that catch-up recordings are
+  being deleted, …": recordings and films share a disk. An import would cost
+  more catch-up, so imports and downloads go on once there is room again. New
+  files go to another server that has room.
 - "FFmpeg is missing on {server}, so its imports wait. Updating its agent
   installs it."
 - "No library with the source “URLs” yet. Add one under Libraries: the titles go
@@ -315,10 +319,46 @@ On the title's page, the file has these actions:
 - **Check again**: the home server checks the file at once, e.g. after you put the
   right file back.
 
-The decoding looks at samples. Damage between two of them is not noticed. When no
-file of a library is there any more, its disk is probably not mounted: the panel
-says so on the card and does not mark the files. Servers check their files after
-their next agent update.
+For many titles at once, select them in the tab **Faulty file** (section 5.3).
+
+**Check again** and **Delete file** take the right for **Movies & series**.
+**Replace file** is an import and takes the right for the servers.
+
+The decoding looks at samples. Damage between two of them is not noticed. A file
+that is shorter than its source stated is judged by its picture and sound;
+subtitles that go on longer do not count. Servers check their files after their
+next agent update.
+
+#### The disk is not there
+
+Each library has a small hidden file, `.iptvos-library`, by which its server
+knows the disk. When a disk is not mounted, after a restart for example, the
+server sees that the library is missing. Until the disk is back:
+
+- its files are not marked as faulty,
+- nothing is imported there and nothing is deleted; running imports wait,
+- the card names the server.
+
+What to do: mount the disk again. Within a minute the server notices, goes on with
+its imports and checks the files that were marked before. If the card still names the
+server after a few minutes, restart its agent: `systemctl restart iptvos-agent`.
+
+Moved or restored the library? Copy the whole folder, with the hidden file.
+Without that file the server still takes the folder as its library when most of
+its files are there.
+
+Is the disk lost, and the library is to start empty? Run this on the server, with
+the library's folder (`<disk>/iptvos-vod/library`, or
+`/var/lib/iptvos/agent/vod/library`):
+
+```bash
+mkdir -p <disk>/iptvos-vod/library
+touch <disk>/iptvos-vod/library/.iptvos-library
+chown -R iptvos: <disk>/iptvos-vod
+```
+
+An empty file of that name says: this is the library now. The files that were lost
+are then marked as faulty, and you can delete or replace them.
 
 #### Settings
 
@@ -475,7 +515,11 @@ When you select titles in the list, a bar appears:
 | **Category…** | Sets the category in the apps, or back to **Automatic (genre)**. |
 | **Servers…** | Sets the servers the links play from; none = Main. Titles with only files of your own are left out, and the panel says how many. |
 | **Library…** | Moves the titles to another library of the same kind. |
+| **Check files again** | Only with faulty files in the selection; the number says how many. Their home servers check them at once. |
+| **Delete faulty files** | Also only then. Deletes these files from the servers' disks, after a question that says how many files go and how many titles leave the library with them. Healthy files and links stay, and so does a file that is being replaced. |
 | **Delete…** | Deletes the titles and their links. Files on your stream servers stay there. |
+
+Titles an action failed for stay selected, and the panel says why.
 
 ### 5.4 When the provider changes something
 
@@ -560,7 +604,7 @@ category setting) or **manual**. The page changes nothing.
 | Role | Library |
 |---|---|
 | **Owner**, **Admin** | everything |
-| **Staff** | by the **Movies & series** right: read, or change too. **Requests** depend on the **Requests & reports** right. |
+| **Staff** | by the **Movies & series** right: read, or change too; that includes checking and deleting a title's file. Importing and replacing files takes the **Servers** right. **Requests** depend on the **Requests & reports** right. |
 | **Viewer** | sees everything, changes nothing. |
 | **Reseller** | only **Requests**: make and see their own requests (chapter [The reseller panel](./reseller-panel.md)) |
 

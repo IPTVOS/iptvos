@@ -419,7 +419,7 @@ What you should know:
 | Used | What happens | Message |
 |---|---|---|
 | from 85 % | Warning | "The recording disk of {server} is {used} % full ({free} GB free)." |
-| from 92 % or less than 5 GB free | The oldest recordings, of any channel, are deleted until there is room again | "… the oldest catch-up is being deleted." |
+| from 92 % or less than 5 GB free | The oldest recordings, of any channel, are deleted until there is room again. Imports of films to the same disk wait meanwhile. If deleting frees nothing, because something else fills the disk, it pauses | "… the oldest catch-up is being deleted." |
 | from 97 % | Recording stops; it goes on once there is room. Live viewers keep watching. | "The recording disk of {server} is full …: recording has stopped." |
 
 These messages go to your notifications (chapter [Settings](./settings.md)),
