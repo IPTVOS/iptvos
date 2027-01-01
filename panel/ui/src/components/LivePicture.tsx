@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Tv } from 'lucide-react';
 import { api } from '../lib/api';
@@ -60,6 +60,14 @@ function useTitle(shot: Shot, adult: boolean) {
   const { t, lang } = useI18n();
   if (shot) return t('admin.pic_title', { age: fmtRelative(new Date(Date.now() - shot.age * 1000).toISOString(), lang) });
   return t(adult ? 'admin.pic_adult' : 'admin.pic_none');
+}
+
+/** In the logo's place, where a list has no room for the column: the picture, or else the logo in a box as wide. */
+export function LivePictureLogo({ id, shot, adult, logo }: { id: number; shot: Shot; adult: boolean; logo: ReactNode }) {
+  const title = useTitle(shot, adult);
+  return shot
+    ? <PictureBox id={id} shot={shot} title={title} className="w-12" iconClassName="size-3.5" />
+    : <span className="flex w-12 shrink-0 justify-center">{logo}</span>;
 }
 
 /** A list's cell: the picture (larger on a phone's card) and its age, both in a place of fixed width. */

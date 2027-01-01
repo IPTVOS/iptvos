@@ -34,7 +34,7 @@ import {
   cn, useConfirm, useDeleteAction, useToast, type Column, type SortState } from '../components/ui';
 import { useCopy } from '../components/useCopy';
 import { AutoAssignLogosDrawer } from './LogoLibraryCard';
-import { LivePictureCell, useLivePictures, useRoomForPictures } from '../components/LivePicture';
+import { LivePictureCell, LivePictureLogo, useLivePictures, useRoomForPictures } from '../components/LivePicture';
 import { ProviderStreamPicker } from './ProviderStreamPicker';
 
 // ---- filters (all of them live in the URL: ?state=down&cat=3&prov=2&issue=frozen&q=trt&sort=viewers:desc) ----
@@ -352,6 +352,10 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
   act.current = { remove, stopStream, restartStream, checkSource, copyText, setPreview, setFpOf, setWatching, setReplaceOf, start: (s: Stream) => control.mutate({ s, action: 'start' }) };
   const openEditor = useCallback((s: Stream) => nav(`/channels/${s.id}`), [nav]);
 
+  // without room for the picture column the picture stands in the logo's place
+  const { box: tableBox, room } = useRoomForPictures(`${density}|${[...cols.hidden].sort().join()}`);
+  const inName = kind === 'live' && pics.on !== false && !room && !cols.hidden.has('picture');
+
   const columns = useMemo<Column<Stream>[]>(() => {
     const vod = kind === 'vod';
     const muted = <span className="text-muted">–</span>;
@@ -364,7 +368,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
         key: 'name', header: t('admin.col_channel'), title: t('admin.col_channel'), mobile: 'title', sortValue: (s) => s.name,
         cell: (s) => (
           <div className="flex min-w-0 items-center gap-2.5" title={`${s.name}\n${s.stream_slug}`}>
-            <Logo url={s.logo_url} size={dense ? 24 : 28} />
+            {inName ? <LivePictureLogo id={s.id} shot={pics.pictures?.[s.id]} adult={s.is_adult} logo={<Logo url={s.logo_url} size={dense ? 24 : 28} />} /> : <Logo url={s.logo_url} size={dense ? 24 : 28} />}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="max-w-44 truncate font-medium text-text lg:max-w-52 2xl:max-w-80">{s.name}</span>
@@ -476,10 +480,8 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
       },
     ];
     return cols.filter((c): c is Column<Stream> => !!c).map((c) => (dense || c.key === 'actions' ? c : { ...c, className: cn(c.className, 'px-3!') }));
-  }, [t, lang, kind, dense, narrow, live, health.data, statusOf, facts, catNames, providerName, serverName, canWrite, isStaff, ctlBusy, openEditor, engineSources, v2, pics.on, pics.pictures]);
+  }, [t, lang, kind, dense, narrow, live, health.data, statusOf, facts, catNames, providerName, serverName, canWrite, isStaff, ctlBusy, openEditor, engineSources, v2, pics.on, pics.pictures, inName]);
 
-  // the picture column steps back where the table has no room for it
-  const { box: tableBox, room } = useRoomForPictures(`${density}|${[...cols.hidden].sort().join()}`);
   const hiddenKeys = useMemo(() => (room ? cols.hidden : new Set([...cols.hidden, 'picture'])), [room, cols.hidden]);
 
   const visibleCats = (cats.data ?? []).filter((c) => c.category_type === kind);
@@ -573,7 +575,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
             {!q && <span className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 sm:block"><Kbd>/</Kbd></span>}
           </div>
           <SavedViews area={kind === 'vod' ? 'vod' : 'channels'} />
-          <ColumnsMenu columns={room ? columns : columns.filter((c) => c.key !== 'picture')} state={cols} />
+          <ColumnsMenu columns={columns} state={cols} />
           <Segmented<'compact' | 'comfortable'> value={density} onChange={setDensity} size="sm" options={[
             { value: 'compact', label: <span title={t('admin.density_compact')} className="inline-flex"><Rows4 className="size-4" /><span className="sr-only">{t('admin.density_compact')}</span></span> },
             { value: 'comfortable', label: <span title={t('admin.density_comfortable')} className="inline-flex"><Rows3 className="size-4" /><span className="sr-only">{t('admin.density_comfortable')}</span></span> },

@@ -92,10 +92,9 @@ appears on wide screens (from 1536 pixels).
 ### Live pictures
 
 The **Picture** column shows a small still picture of every running channel and
-its age, so you see at a glance what is on. It appears where the list has room
-for it, and always on a phone. If it is missing, use **Compact rows**, fold the
-side menu or hide another column under **Columns**; there you can hide the
-pictures too. The channel editor shows the same picture larger under **Status**.
+its age, so you see at a glance what is on. Where the list has no room for the
+column, the picture stands beside the channel's name in place of the logo; point
+at it for its age. Hide the pictures under **Columns › Picture**. The channel editor shows the same picture larger under **Status**.
 
 One of the servers that run the channel makes the picture from what it is
 already playing, about every 45 seconds. No provider connection is opened and no

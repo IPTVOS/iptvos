@@ -95,10 +95,9 @@ erscheint auf breiten Bildschirmen (ab 1536 Pixel).
 ### Live-Bilder
 
 Die Spalte **Bild** zeigt ein kleines Standbild jedes laufenden Kanals und sein
-Alter; so siehst du auf einen Blick, was läuft. Sie erscheint, wo die Liste Platz
-dafür hat, und immer auf dem Handy. Fehlt sie, nimm **Kompakte Zeilen**, klapp
-das Seitenmenü ein oder blende unter **Spalten** eine andere Spalte aus; dort
-kannst du auch die Bilder ausblenden. Der Kanal-Editor zeigt dasselbe Bild größer
+Alter; so siehst du auf einen Blick, was läuft. Hat die Liste keinen Platz für die
+Spalte, steht das Bild neben dem Kanalnamen anstelle des Logos; zeig darauf, um
+sein Alter zu sehen. Unter **Spalten › Bild** blendest du die Bilder aus. Der Kanal-Editor zeigt dasselbe Bild größer
 unter **Status**.
 
 Einer der Server, auf denen der Kanal läuft, macht das Bild aus dem, was er
