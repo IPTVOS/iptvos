@@ -480,8 +480,11 @@ title of your library, like an imported file.
 The server that made the recording copies the part and imports it, so it needs a
 library and room for the part twice while it works. The title appears once it is
 ready; how far it is stands under **Libraries**, in the list of files on the
-stream servers, with **from a recording**. Gaps in the recording are missing in the title too. The
-original recording stays until it expires. If the button is greyed out, the line
+stream servers, with **from a recording**. Gaps in the recording are missing in the title too:
+the minutes stand behind the programme, and a part with more than a tenth missing
+cannot be kept. If its start is deleted before the copy is made, the import fails
+rather than keep half a programme. Every kept film is a title of its own, even
+with the same name. The original recording stays until it expires. If the button is greyed out, the line
 below says why. Make sure you may keep the programme and offer it again: a right
 to catch-up is often limited to a few days.
 

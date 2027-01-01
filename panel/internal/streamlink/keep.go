@@ -1,6 +1,7 @@
 package streamlink
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -25,9 +26,13 @@ const (
 	// maxKeep is the longest part: a film with its breaks, a match, a night's
 	// concert. Longer ones are a slip of the date.
 	maxKeep = 12 * time.Hour
+	// keepGap: no more than this part of a programme may be missing in the
+	// recording (1/keepGap; the agent checks the same, wholePart).
+	keepGap = 10
 )
 
-// keptSpan is what a server holds of a channel's recording.
+// keptSpan is what a server holds of a channel's recording, from its first
+// to its last picture.
 type keptSpan struct {
 	Server uint32    `json:"server"`
 	Name   string    `json:"name"`
@@ -36,6 +41,21 @@ type keptSpan struct {
 	// Why the server cannot keep a part of it: "" (it can), "update" (its
 	// agent is too old) or "library" (it has no library, or its disk is away).
 	Why string `json:"why"`
+	// Missing is how many seconds the gaps in between last.
+	Missing int64 `json:"missing"`
+
+	pieces [][2]int64 // unix ms, without the gaps
+}
+
+// missing is how much of [from, to) s does not hold; false: too much to keep
+// it, or its start or end is outside s.
+func (s keptSpan) missing(from, to time.Time) (time.Duration, bool) {
+	a, b := from.UnixMilli(), to.UnixMilli()
+	gap := b - a
+	for _, p := range s.pieces {
+		gap -= max(0, min(p[1], b)-max(p[0], a))
+	}
+	return time.Duration(gap) * time.Millisecond, !s.From.After(from) && !s.To.Before(to) && gap <= (b-a)/keepGap
 }
 
 // keptSpans lists the recordings of channel ch on the connected servers,
@@ -47,24 +67,33 @@ func (e *Engine) keptSpans(ch string, now time.Time) []keptSpan {
 		if !l.connected || l.repAt.IsZero() || now.Sub(l.repAt) > reportFresh || l.rep.Record == nil {
 			continue
 		}
-		for _, x := range l.rep.Record.Archives {
-			if x.Channel != ch || x.Last <= x.First {
-				continue
+		s := keptSpan{Server: id, Name: e.servers[id].Name}
+		for _, x := range l.rep.Record.Archives { // oldest first, a new one after every gap of a minute
+			if x.Channel == ch && x.Last > x.First {
+				s.pieces = append(s.pieces, [2]int64{x.First, x.Last})
 			}
-			s := keptSpan{Server: id, Name: e.servers[id].Name, From: time.UnixMilli(x.First), To: time.UnixMilli(x.Last)}
-			switch {
-			case l.rep.Protocol < keepProtocol:
-				s.Why = "update"
-			case l.rep.VOD == nil || !l.rep.VOD.Library || l.rep.VOD.LibraryGone:
-				s.Why = "library"
-			}
-			i := 0
-			for i < len(out) && !keptBefore(s, out[i]) {
-				i++
-			}
-			out = append(out[:i], append([]keptSpan{s}, out[i:]...)...)
 		}
+		if len(s.pieces) == 0 {
+			continue
+		}
+		slices.SortFunc(s.pieces, func(a, b [2]int64) int { return cmp.Compare(a[0], b[0]) })
+		s.From, s.To = time.UnixMilli(s.pieces[0][0]), time.UnixMilli(s.pieces[len(s.pieces)-1][1])
+		gap, _ := s.missing(s.From, s.To)
+		s.Missing = int64(max(gap, 0) / time.Second)
+		switch {
+		case l.rep.Protocol < keepProtocol:
+			s.Why = "update"
+		case l.rep.VOD == nil || !l.rep.VOD.Library || l.rep.VOD.LibraryGone:
+			s.Why = "library"
+		}
+		out = append(out, s)
 	}
+	slices.SortFunc(out, func(a, b keptSpan) int {
+		if keptBefore(a, b) {
+			return -1
+		}
+		return 1
+	})
 	return out
 }
 
@@ -78,12 +107,25 @@ func keptBefore(a, b keptSpan) bool {
 	return a.Server < b.Server
 }
 
+// keptIn is the span of spans that can keep [from, to) with the least missing;
+// -1: none.
+func keptIn(spans []keptSpan, from, to time.Time) (best int, gap time.Duration) {
+	best = -1
+	for i, s := range spans {
+		if g, ok := s.missing(from, to); ok && s.Why == "" && (best < 0 || g < gap) {
+			best, gap = i, g
+		}
+	}
+	return best, gap
+}
+
 // keptProgramme is a programme a server holds from its start to its end.
 type keptProgramme struct {
 	Title    string    `json:"title"`
 	SubTitle string    `json:"sub_title"`
 	Start    time.Time `json:"start"`
 	Stop     time.Time `json:"stop"`
+	Missing  int64     `json:"missing"` // seconds, in gaps of the recording
 }
 
 // keptProgrammes lists the programmes of channel id in spans, the last first.
@@ -119,7 +161,8 @@ func (e *Engine) keptProgrammes(ctx context.Context, id int64, spans []keptSpan)
 	}
 	for _, p := range slices.Backward(list) {
 		k := keptProgramme{Title: p.Title, SubTitle: p.SubTitle, Start: p.Start.Add(shift), Stop: p.Stop.Add(shift)}
-		if slices.ContainsFunc(spans, func(s keptSpan) bool { return s.Why == "" && !s.From.After(k.Start) && !s.To.Before(k.Stop) }) {
+		if i, gap := keptIn(spans, k.Start, k.Stop); i >= 0 {
+			k.Missing = int64(max(gap, 0) / time.Second)
 			out = append(out, k)
 		}
 	}
@@ -185,7 +228,12 @@ func (a api) keep(w http.ResponseWriter, r *http.Request) {
 		a.vodFail(w, r, err)
 		return
 	}
-	ref, _ := json.Marshal(uplink.VODRecord{Channel: chanID(id), Num: uint64(id), From: in.From.UnixMilli(), To: in.To.UnixMilli()})
+	kept := keptRef{VODRecord: uplink.VODRecord{Channel: chanID(id), Num: uint64(id), From: in.From.UnixMilli(), To: in.To.UnixMilli()},
+		Title: strings.Join(strings.Fields(in.Title), " "), Year: in.Year}
+	if lib.Kind == "series" {
+		kept.Season, kept.Episode = in.Season, in.Episode
+	}
+	ref, _ := json.Marshal(kept)
 	out, err := a.e.d.addVOD(r.Context(), VODFile{State: vodQueued, Source: "record", SourceRef: string(ref), Name: name, Kind: lib.Kind, LibraryID: &lib.ID, Home: &home})
 	if err != nil {
 		a.fail(w, r, err)
@@ -215,13 +263,15 @@ func (e *Engine) keepServer(ch int64, from, to, now time.Time) (uint32, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var no error = &vodError{http.StatusConflict, "error.engine_keep_gone", nil}
-	for _, s := range e.keptSpans(chanID(ch), now) {
-		if s.From.After(from) || s.To.Before(to) {
+	spans := e.keptSpans(chanID(ch), now)
+	if i, _ := keptIn(spans, from, to); i >= 0 {
+		return spans[i].Server, nil
+	}
+	for _, s := range spans {
+		if _, ok := s.missing(from, to); !ok || s.Why == "" {
 			continue
 		}
 		switch s.Why {
-		case "":
-			return s.Server, nil
 		case "update":
 			no = &vodError{http.StatusConflict, "error.engine_keep_update", []string{"server", s.Name}}
 		default:
@@ -231,8 +281,33 @@ func (e *Engine) keepServer(ch int64, from, to, now time.Time) (uint32, error) {
 	return 0, no
 }
 
-// keepName is the file name the title is read from, as for every other file
-// (vodTitle); false: no title, or an episode without its numbers.
+// keptRef is a kept part's source_ref: what the server copies, and the title
+// as it was entered. Its name says the same, but reading a name back may not
+// ("CSI: Miami" looks like a language tag and a title).
+type keptRef struct {
+	uplink.VODRecord
+	Title   string `json:"title"`
+	Year    int    `json:"year,omitempty"`
+	Season  int    `json:"season,omitempty"`
+	Episode int    `json:"episode,omitempty"`
+}
+
+// title is f's title for its library. Every kept film is a title of its own:
+// two broadcasts may have the same name.
+func (k keptRef) title(f *VODFile, file store.RemoteEpisode) store.RemoteTitle {
+	t := store.RemoteTitle{Title: k.Title, Year: k.Year}
+	t.Key = store.RemoteKey(t.Title, t.Year)
+	if f.Kind == "series" {
+		file.Season, file.Episode = k.Season, k.Episode
+		t.Episodes = []store.RemoteEpisode{file}
+		return t
+	}
+	t.Key += fmt.Sprintf(" #%d", f.ID)
+	t.URL, t.Container, t.Runtime = file.URL, file.Container, file.Runtime
+	return t
+}
+
+// keepName is the name of the file in the list; false: no title, or an episode without its numbers.
 func keepName(title string, year, season, episode int, series bool) (string, bool) {
 	title = strings.Join(strings.Fields(strings.NewReplacer("/", " ", "\\", " ", "\x00", "").Replace(title)), " ")
 	if title == "" || len([]rune(title)) > 200 || year != 0 && (year < 1900 || year > 2100) {

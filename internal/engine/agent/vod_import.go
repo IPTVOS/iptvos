@@ -394,6 +394,29 @@ func (v *vodImporter) waitCatchup(ctx context.Context, ref string) {
 // errNothingRecorded: the recording has nothing of the wanted time (any more).
 var errNothingRecorded = errors.New("nothing of this time is recorded on the server")
 
+// errPartDeleted: the start of the wanted time went with the oldest recordings.
+var errPartDeleted = errors.New("the start of this time has been deleted from the recording")
+
+// wholePart tells whether recs are the wanted part: what is recorded of it
+// now still begins with it (the oldest recordings are deleted first, also
+// while the copy waits for the disk), and no more than a tenth is missing
+// (Main's rule too, keepGap). first is the oldest the recording has.
+func wholePart(first int64, recs []record.Rec, from, to int64) error {
+	if len(recs) == 0 {
+		return errNothingRecorded
+	} else if first > from {
+		return errPartDeleted
+	}
+	var have int64
+	for _, r := range recs {
+		have += max(0, min(r.End(), to)-max(r.Start, from))
+	}
+	if missing := to - from - have; missing > (to-from)/10 {
+		return fmt.Errorf("%d minutes of this time are not recorded", (missing+59_999)/60_000)
+	}
+	return nil
+}
+
 // keep copies a part of a recording to dst. The oldest recordings may be
 // deleted meanwhile: then the copy fails rather than begin in the middle.
 func (v *vodImporter) keep(ctx context.Context, im *vodImp, dst string) error {
@@ -406,6 +429,10 @@ func (v *vodImporter) keep(ctx context.Context, im *vodImp, dst string) error {
 	}
 	recs, err := arch.Range(im.Record.From, im.Record.To)
 	if err != nil {
+		return err
+	}
+	first, _, _ := arch.Span() // after Range: deletions go on
+	if err := wholePart(first, recs, im.Record.From, im.Record.To); err != nil {
 		return err
 	}
 	var size int64
