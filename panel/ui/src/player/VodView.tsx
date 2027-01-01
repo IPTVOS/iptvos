@@ -183,7 +183,8 @@ function Detail({ xc, kind, card, titles, favs, onOpen, onBack, onFav, onReport,
   const similar = useMemo(() => similarTitles(card, titles), [card, titles]);
   useShortcuts({
     f: () => player.current?.toggleFullscreen(), i: () => player.current?.toggleStats(), m: () => player.current?.toggleMute(),
-    ...(src && {
+    ...(src && ended && { n: () => playNext() }), // the card's buttons take Space and Enter themselves
+    ...(src && !ended && {
       ' ': () => player.current?.togglePlay(), k: () => player.current?.togglePlay(), ArrowLeft: () => player.current?.seek(-10), ArrowRight: () => player.current?.seek(10),
       '<': () => player.current?.speed(-1), '>': () => player.current?.speed(1), n: () => playNext(),
     }),

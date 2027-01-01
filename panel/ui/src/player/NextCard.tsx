@@ -19,6 +19,16 @@ export function NextCard({ title, image, onPlay, onCancel }: { title: string; im
     }, 250);
     return () => clearInterval(id);
   }, []);
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // the browser's own fullscreen shows the video alone: leave it, or nobody sees the card
+    if (document.fullscreenElement instanceof HTMLVideoElement) void document.exitFullscreen().catch(() => {});
+    for (const v of document.querySelectorAll<HTMLVideoElement & { webkitDisplayingFullscreen?: boolean; webkitExitFullscreen?: () => void }>('video')) {
+      if (v.webkitDisplayingFullscreen) v.webkitExitFullscreen?.();
+    }
+    // somebody may be writing in a dialog, e.g. a problem report
+    if (!document.querySelector('[role="dialog"], [role="alertdialog"]')) first.current?.focus();
+  }, []);
   const button = 'flex h-9 items-center gap-1.5 rounded-md px-3.5 text-sm font-medium [&_svg]:size-4';
   return (
     <div role="group" aria-label={t('ui.next_episode')} className="absolute inset-0 z-10 flex items-center justify-center bg-black/80 p-4 text-white">
@@ -30,7 +40,7 @@ export function NextCard({ title, image, onPlay, onCancel }: { title: string; im
             <div className="truncate font-semibold">{title}</div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" autoFocus onClick={onPlay} className={`${button} bg-white text-black hover:bg-white/85`}><Play />{t('ui.play_now')}</button>
+            <button type="button" ref={first} onClick={onPlay} className={`${button} bg-white text-black hover:bg-white/85`}><Play />{t('ui.play_now')}</button>
             <button type="button" onClick={onCancel} className={`${button} bg-white/15 hover:bg-white/25`}>{t('admin.cancel')}</button>
           </div>
         </div>
