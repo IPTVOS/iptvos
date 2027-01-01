@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CloudUpload, DatabaseBackup, Download, KeyRound, Save, Server, Trash2 } from 'lucide-react';
+import { CloudUpload, DatabaseBackup, Download, FlaskConical, KeyRound, Save, Server, Trash2 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { dateTime, fmtBytes, fmtRelative } from '../lib/format';
 import {
   Alert, Badge, Button, Card, CardBody, CardHeader, CopyField, DataTable, EmptyState, Field, Input, Menu, NumberInput, PageHeader, PasswordInput, Select,
-  Skeleton, Textarea, actionsColumn, errorMessage, useConfirm, useDeleteAction, useToast, type Column,
+  Skeleton, Switch, Textarea, actionsColumn, errorMessage, useConfirm, useDeleteAction, useToast, type Column,
 } from '../components/ui';
 
 // The panel's Backups page (owner): its own encrypted backups, kept on this
@@ -20,9 +20,13 @@ const BASE = '/api/admin/backups';
 const KEY = ['backups'];
 
 interface BackupFile { name: string; size: number; created_at: string; auto: boolean }
-interface BackupSettings { schedule: 'off' | 'daily' | 'weekly'; hour: number; keep: number; has_passphrase: boolean }
+interface BackupSettings { schedule: 'off' | 'daily' | 'weekly'; hour: number; keep: number; has_passphrase: boolean; check: boolean }
+interface BackupCheck {
+  at: string; ok: boolean; name: string; reason?: string; error?: string; accounts: number; lines: number; channels: number; files: number;
+}
 interface BackupsAnswer {
   settings: BackupSettings; backups: BackupFile[]; running: boolean; dir: string;
+  checking: string; last_check?: BackupCheck | null;
   last?: { at: string; ok: boolean; auto: boolean; name?: string; error?: string; missing?: number; missing_first?: string } | null;
   remote: Remote; remote_running: boolean;
   remote_state: { files: BackupFile[] | null; at?: string; name?: string; error?: string };
@@ -48,7 +52,7 @@ export function BackupsPage() {
 function useBackups() {
   return useQuery({
     queryKey: KEY, queryFn: () => api<BackupsAnswer>('GET', BASE),
-    refetchInterval: (q) => (q.state.data?.running || q.state.data?.remote_running ? 3000 : 60_000),
+    refetchInterval: (q) => (q.state.data?.running || q.state.data?.checking || q.state.data?.remote_running ? 3000 : 60_000),
   });
 }
 
@@ -64,7 +68,7 @@ function BackupNowButton() {
   });
   if (!d) return null;
   return (
-    <Button variant="primary" icon={<DatabaseBackup />} loading={now.isPending || d.running} disabled={!d.settings.has_passphrase}
+    <Button variant="primary" icon={<DatabaseBackup />} loading={now.isPending || d.running} disabled={!d.settings.has_passphrase || !!d.checking}
       title={d.settings.has_passphrase ? undefined : t('admin.bks_need_pass')} onClick={() => now.mutate()}>
       {t('admin.bks_now')}
     </Button>
@@ -95,6 +99,21 @@ function BackupsBody() {
   );
 }
 
+/** How the last restore test went. */
+function CheckResult({ c }: { c: BackupCheck }) {
+  const { t, lang } = useI18n();
+  const when = fmtRelative(c.at, lang);
+  if (c.ok) {
+    return <Alert tone="success"><span className="[overflow-wrap:anywhere]">{t('admin.bkt_ok', { when, name: c.name, accounts: c.accounts, lines: c.lines, channels: c.channels, files: c.files })}</span></Alert>;
+  }
+  return (
+    <Alert tone="danger">
+      <span className="[overflow-wrap:anywhere]">{t('admin.bkt_failed', { when, name: c.name, reason: t(c.reason ?? 'admin.bkt_reason_other') })}</span>
+      {c.error && <span className="mt-1 block text-xs [overflow-wrap:anywhere]">{t('admin.bkt_detail', { error: c.error })}</span>}
+    </Alert>
+  );
+}
+
 /** The passphrase, the schedule and how many automatic backups stay. */
 function SettingsCard({ s }: { s: BackupSettings }) {
   const { t } = useI18n();
@@ -103,16 +122,17 @@ function SettingsCard({ s }: { s: BackupSettings }) {
   const [schedule, setSchedule] = useState(s.schedule);
   const [hour, setHour] = useState(s.hour);
   const [keep, setKeep] = useState(s.keep);
+  const [check, setCheck] = useState(s.check);
   const [pass, setPass] = useState('');
   const [changing, setChanging] = useState(!s.has_passphrase);
-  useEffect(() => { setSchedule(s.schedule); setHour(s.hour); setKeep(s.keep); setChanging(!s.has_passphrase); }, [s.schedule, s.hour, s.keep, s.has_passphrase]);
+  useEffect(() => { setSchedule(s.schedule); setHour(s.hour); setKeep(s.keep); setCheck(s.check); setChanging(!s.has_passphrase); }, [s.schedule, s.hour, s.keep, s.check, s.has_passphrase]);
   const save = useMutation({
-    mutationFn: () => api('PUT', `${BASE}/settings`, { schedule, hour, keep, ...(pass ? { passphrase: pass } : {}) }),
+    mutationFn: () => api('PUT', `${BASE}/settings`, { schedule, hour, keep, check, ...(pass ? { passphrase: pass } : {}) }),
     onSuccess: () => { setPass(''); toast(t('admin.bks_saved')); qc.invalidateQueries({ queryKey: KEY }); },
     onError: (e) => toast(errorMessage(e), 'error'),
   });
   const passShort = pass !== '' && [...pass].length < 12;
-  const dirty = schedule !== s.schedule || hour !== s.hour || keep !== s.keep || pass !== '';
+  const dirty = schedule !== s.schedule || hour !== s.hour || keep !== s.keep || check !== s.check || pass !== '';
   return (
     <Card>
       <CardHeader icon={<KeyRound />} accent="violet" title={t('admin.bks_settings')} description={t('admin.bks_settings_desc')} />
@@ -149,6 +169,7 @@ function SettingsCard({ s }: { s: BackupSettings }) {
               {(id) => <NumberInput id={id} min={1} max={60} value={keep} disabled={schedule === 'off'} onChange={setKeep} fallback={1} integer />}
             </Field>
           </div>
+          <Switch checked={check && schedule !== 'off'} onChange={setCheck} disabled={schedule === 'off'} label={t('admin.bkt_weekly')} description={t('admin.bkt_weekly_desc')} />
           <div className="flex justify-end">
             <Button type="submit" variant="primary" icon={<Save />} loading={save.isPending} disabled={!dirty || passShort || (schedule !== 'off' && !s.has_passphrase && !pass)}>{t('admin.save')}</Button>
           </div>
@@ -280,11 +301,17 @@ function RemoteCard({ d }: { d: BackupsAnswer }) {
   );
 }
 
-/** The backups on this server: download or delete. */
+/** The backups on this server: test, download or delete. */
 function Copies({ d }: { d: BackupsAnswer }) {
   const { t, lang } = useI18n();
   const qc = useQueryClient();
   const del = useDeleteAction();
+  const toast = useToast();
+  const test = useMutation({
+    mutationFn: (name: string) => api('POST', `${BASE}/${encodeURIComponent(name)}/check`),
+    onSuccess: () => { toast(t('admin.bkt_started')); qc.invalidateQueries({ queryKey: KEY }); },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
   const copied = new Set((d.remote_state.files ?? []).map((b) => b.name));
   const cols: Column<BackupFile>[] = [
     { key: 'name', header: t('admin.bks_col_name'), cell: (b) => <span className="break-all font-mono text-xs">{b.name}</span> },
@@ -294,6 +321,7 @@ function Copies({ d }: { d: BackupsAnswer }) {
     { key: 'size', header: t('admin.bks_col_size'), align: 'right', sortValue: (b) => b.size, cell: (b) => <span className="tabular">{fmtBytes(b.size)}</span> },
     actionsColumn(t('admin.actions'), (b) => (
       <Menu label={t('admin.actions')} items={[
+        ...(d.running || d.checking || !d.settings.has_passphrase ? [] : [{ label: t('admin.bkt_test'), icon: <FlaskConical />, onSelect: () => test.mutate(b.name) }]),
         { label: t('admin.download'), icon: <Download />, onSelect: () => { location.href = `${BASE}/${encodeURIComponent(b.name)}/download`; } },
         {
           label: t('admin.delete'), icon: <Trash2 />, danger: true,
@@ -308,6 +336,9 @@ function Copies({ d }: { d: BackupsAnswer }) {
   return (
     <Card>
       <CardHeader icon={<Server />} accent="blue" title={t('admin.bks_list')} description={<span className="[overflow-wrap:anywhere]">{t('admin.bks_list_desc', { dir: d.dir })}</span>} />
+      {(d.checking || d.last_check) && <div className="border-b border-border p-5">
+        {d.checking ? <Alert tone="info">{t('admin.bkt_running', { name: d.checking })}</Alert> : d.last_check && <CheckResult c={d.last_check} />}
+      </div>}
       {d.backups.length === 0
         ? <CardBody><EmptyState icon={<DatabaseBackup />} title={t('admin.bks_none')} description={t('admin.bks_none_hint')} /></CardBody>
         : <DataTable rows={d.backups} columns={cols} rowKey={(b) => b.name} />}

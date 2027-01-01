@@ -112,7 +112,7 @@ func (h *Handler) moveGet(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			out["has_passphrase"] = v.Passphrase != ""
 		}
-		out["backup_running"] = h.backups.Running()
+		out["backup_running"] = h.backups.Busy()
 		out["backup_dir"] = h.backups.Dir()
 		if rec != nil && rec.Backup != "" {
 			if files, err := h.backups.List(); err == nil {
@@ -192,7 +192,7 @@ func (h *Handler) movePrepare(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.move_passphrase_wrong")
 		return
 	}
-	if h.backups.Running() {
+	if h.backups.Busy() {
 		httpx.Error(w, r, h.b, http.StatusConflict, "error.backup_running")
 		return
 	}

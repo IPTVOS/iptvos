@@ -159,6 +159,25 @@ Per row:
 In the example you click **Back up now** before the big change and then
 **Download**.
 
+#### Test the restore {#test-restore}
+
+A backup is worth something only if it can be restored. **Test restore** in a
+backup's **Actions** menu tries it: the panel opens the file with the passphrase set
+now, restores it into a separate, empty database on this server, counts accounts,
+lines, channels and files, and deletes everything there again. Your panel keeps
+running and nothing in it changes. The result stands above the list.
+
+With **Test the restore once a week** under **Backup settings** the panel does this
+by itself after an automatic backup. When that test fails, the **Dashboard** and the
+notifications report it, and the panel tests the next automatic backup again.
+
+- The test needs as much free disk space as the database takes, a quarter more, and
+  what a backup leaves free (section 2.3). While it runs, no backup is made.
+- It tests the file on this server, not its copy in the second place, and not whether
+  you still know the passphrase: keep that written down.
+- "The passphrase set now does not open it" for an old backup: it needs the passphrase
+  it was made with. Newer ones can still be fine.
+
 ### 2.6 Restore on a new server
 
 The box **Restore on a new server** on the page says how: copy the backup file
