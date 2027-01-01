@@ -147,6 +147,37 @@ a free connection to go on.
 **Files of your own** play from the server that has them, or from one with a VOD
 cache (section 4.6).
 
+**How fast a title is sent** is set for the whole panel under **Settings ›
+Streaming › Delivery speed of movies and episodes** (chapter
+[Settings](./settings.md), section 6.1). With **As fast as the player reads** a
+player that asks for a whole file gets it as fast as the network allows. With a
+multiple of the bitrate:
+
+- The first minute of a film goes out at once, so it starts and the player fills
+  its buffer as before. After a pause the player again gets up to a minute at
+  once.
+- After that the film comes at the chosen multiple of its own bitrate. A player
+  that plays reads less than that and notices nothing. A two-hour film at
+  **5 × the bitrate** takes about 24 minutes to fetch whole.
+- A seek gets 20 seconds of film at once. Three seeks in a row do, then one more
+  every 30 seconds; the others come at the multiple.
+- Short answers are never held back: the index at the end of a file, playlists,
+  subtitles and pictures.
+- The speed belongs to the viewer of a title, which is the line at its address.
+  A player that opens several connections, or asks for the title again, does not
+  get more.
+
+A film under 2 Mbit/s is sent like one of 2 Mbit/s. A title whose length or size
+the panel does not know, and a provider's title that plays as HLS, is sent at the
+multiple of 16 Mbit/s.
+
+Never slowed: the preview in the panel, lines of the restream kind, and copies of
+files between your stream servers. A stream server with an older agent sends as
+fast as the player reads until you update it (chapter [Servers](./servers.md)).
+A line that fetches far more of the library than it can watch shows up under
+**Restream suspects** (chapter [Incidents & restream](./incidents-and-restream.md),
+section 3.1).
+
 ### 4.3 Which lines see a library
 
 The same rule applies as for channels (chapter

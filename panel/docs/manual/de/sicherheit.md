@@ -593,6 +593,16 @@ Adresse von Cloudflare. Schalte ihn ein und führe den **Leak-Check** aus.
 **Ein Kunde nutzt bewusst ein VPN. Wie lasse ich ihn durch?**
 Schalte an seiner Line **VPN erlauben** ein (Kapitel [Lines](./lines.md)).
 
+**Kann jemand mit einer Line meine ganze Bibliothek kopieren?**
+Zwei Dinge stehen dagegen. **Einstellungen › Streaming › Auslieferungstempo von
+Filmen und Folgen** sendet einen Film mit einem Vielfachen seiner Bitrate statt so
+schnell, wie das Netz es hergibt (Kapitel [Bibliothek](./bibliothek.md),
+Abschnitt 4.2). Und eine Line, die viele Titel fast vollständig in weit weniger
+Zeit abholt, als das Ansehen dauert, steht im **Restream-Verdacht** mit dem Grund
+**Kopiert die Bibliothek** (Kapitel
+[Vorfälle & Restream](./vorfaelle-und-restream.md), Abschnitt 3.1). Gesperrt wird
+nichts von selbst.
+
 **Eine weitergegebene Playlist funktioniert noch.**
 Prüfe, ob **Playlist-Links an die Adresse des Zuschauers binden** an ist. Es gilt
 für Playlists, die danach geladen werden. Apps, die sich mit dem Benutzernamen

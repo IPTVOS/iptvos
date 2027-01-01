@@ -329,12 +329,15 @@ solange die Stream-Engine 2.0 auf deinem Panel läuft (Kapitel
 | **Backup früh öffnen** | Schalter, an. „Startet ein Kanal und seine Hauptquelle sendet 1,2 Sekunden lang nichts, wird das erste Backup daneben geöffnet; wer zuerst ein Bild hat, läuft. Nur wenn beim Anbieter dafür eine Verbindung frei ist.“ |
 | **Quelle wechseln, wenn das Bild steht** | Schalter, an. „Steht bei einem laufenden Kanal etwa eine halbe Minute lang das Bild oder fehlt der Ton, wird die nächste Quelle daneben geöffnet. Sie übernimmt nur, wenn sich ihr Bild bewegt und sie Ton hat. Nur wenn beim Anbieter dafür eine Verbindung frei ist.“ |
 | **Live-Bilder** | Schalter, an. „Zeigt in der Liste der Live-Streams und im Kanal-Editor ein kleines Standbild jedes laufenden Kanals, etwa alle 45 Sekunden neu, auf einem Server mit vielen Kanälen seltener. Es entsteht aus dem, was der Server ohnehin gerade abspielt: Dafür wird keine Provider-Verbindung geöffnet und kein Kanal gestartet. Erwachsenenkanäle und Kanäle mit der Auslieferung ‚Direkter Stream‘ haben keins.“ Mehr dazu in Kapitel [Live-Streams](./live-streams.md), Abschnitt 3. |
+| **Auslieferungstempo von Filmen und Folgen** | **So schnell, wie der Player liest**, **3 × Bitrate**, **5 × Bitrate** oder **8 × Bitrate**. Ein neues Panel beginnt mit **5 × Bitrate**; ein Panel, das schon Lines hatte, als diese Einstellung kam, bleibt bei **So schnell, wie der Player liest**, bis du es änderst. „Ein Film startet sofort: Seine erste Minute geht so schnell raus, wie der Player liest, nach einem Sprung ebenso. Danach wird er mit diesem Vielfachen seiner eigenen Bitrate gesendet, pro Zuschauer, egal wie viele Verbindungen der Player öffnet. Player merken davon nichts; ein Programm, das ganze Dateien abholt, braucht für jeden Film einen Teil seiner Laufzeit, und die Netzwerkleitung der Server bleibt für die Zuschauer frei. Nie gebremst werden: Vorschauen im Panel, Restream-Lines und Kopien zwischen deinen eigenen Servern.“ Mehr in Kapitel [Bibliothek](./bibliothek.md), Abschnitt 4.2. |
 
 **Speichern** fragt „Zuschauerverteilung ändern?“: „Neue Zuschauer
 folgen sofort der neuen Einstellung; laufende Zuschauer werden nicht
-verschoben.“ Hast du nur **Live-Bilder** geändert, kommt keine Frage. Ein neuer
-Wert für **Zuschauer ohne das Panel** erreicht die Load Balancer innerhalb einer
-Sekunde. Standardserver gibt es nicht: Jeder Live-Kanal nennt seine eigenen
+verschoben.“ Hast du nur **Live-Bilder** oder das **Auslieferungstempo von
+Filmen und Folgen** geändert, kommt keine Frage. Ein neuer Wert für **Zuschauer
+ohne das Panel** oder für das Auslieferungstempo erreicht die Load Balancer
+innerhalb einer Sekunde; das Tempo gilt für jede Anfrage, die ein Player danach
+stellt. Standardserver gibt es nicht: Jeder Live-Kanal nennt seine eigenen
 (Kapitel [Live-Streams](./live-streams.md), Abschnitt 5.7).
 
 ### 6.2 Ausgabeformate

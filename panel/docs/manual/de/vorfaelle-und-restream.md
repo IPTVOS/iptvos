@@ -191,6 +191,7 @@ deshalb schon allein dafür gemeldet.
 | Grund | Punkte | Wann |
 |---|---|---|
 | **Ein Stream rund um die Uhr** | +60 | Derselbe Kanal, Film oder dieselbe Folge an 2 der letzten 3 Tage 20 Stunden oder mehr abgespielt (heute zählt mit). Im Detail stehen der Stream und sein längster Tag. |
+| **Kopiert die Bibliothek** | +60 | Die Line hat in den letzten 24 Stunden 10 oder mehr Filme oder Folgen fast vollständig abgeholt, mindestens 10 Stunden Film, und das in weniger als der Hälfte der Zeit, die ihre Verbindungen zum Abspielen brauchen. Im Detail steht zum Beispiel „41 Titel, 63 h Film in 5 h abgeholt“. |
 | **Serveradresse** | +40 | Mindestens eine Adresse gehört zu einem Rechenzentrum oder Hoster. |
 | **Streaming-Tool als Player** | +30 | Der Player meldet sich als Werkzeug, z. B. FFmpeg, curl, wget, Streamlink oder ein Restream-Programm. |
 | **FFmpeg-basierter Player** | +10 | Der Player beginnt mit `Lavf/` (nur, wenn kein Werkzeug erkannt wurde). |
@@ -199,6 +200,28 @@ deshalb schon allein dafür gemeldet.
 | **Mehrere Länder** | +10 | 2 oder mehr Länder |
 
 Mehr als 100 Punkte gibt es nicht.
+
+**Kopiert die Bibliothek** beruht auf einer zweiten Regel: Was die Verbindungen
+einer Line in einer Stunde zeigen können, ist je eine Stunde Film. Das Panel
+zählt, wie viel von jedem Film und jeder Folge an eine Line gesendet wurde, auf
+den Stream-Servern und auf Main, und behält die Zahlen einen Tag.
+
+- Ein Titel zählt, sobald 32 MiB von ihm rausgegangen sind, und gilt ab 80 %
+  seiner Datei als fast vollständig abgeholt. Eine Box, die für ihre Vorschau den
+  Anfang vieler Filme lädt, und ein Zuschauer, der in einen Film hineinschaut,
+  hinterlassen keine Spur.
+- Die Zeit läuft vom Beginn des ersten dieser Titel bis zum Ende des letzten und
+  beträgt mindestens eine Stunde. Die Verbindungen der Line sind ihre **Max.
+  Verbindungen**; eine Line ohne Limit zählt als 8.
+- Eine Familie auf vier Verbindungen, ein Serienmarathon, Abspielen mit doppelter
+  Geschwindigkeit und ein Player, der neu startet, bleiben unter der Regel.
+- Ein Titel, dessen Länge das Panel nicht kennt, und ein Titel eines Providers,
+  der als HLS spielt, werden nicht gezählt.
+
+Ist ein **Auslieferungstempo von Filmen und Folgen** eingestellt (Kapitel
+[Einstellungen](./einstellungen.md), Abschnitt 6.1), dauert eine Kopie viel
+länger, und die Regel findet sie trotzdem: Das langsamste Tempo, das du wählen
+kannst, ist das Dreifache der Bitrate.
 
 - Ab **30 Punkten** steht eine Line in der Liste, gelb.
 - Ab **60 Punkten** ist sie rot, und das Team bekommt eine Benachrichtigung

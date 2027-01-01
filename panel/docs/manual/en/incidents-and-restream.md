@@ -182,6 +182,7 @@ this alone.
 | Reason | Points | When |
 |---|---|---|
 | **One stream around the clock** | +60 | The same channel, movie or episode played 20 hours or more on 2 of the last 3 days (today counts). The detail shows the stream and its longest day. |
+| **Copies the library** | +60 | In the last 24 hours the line fetched 10 or more movies or episodes nearly whole, at least 10 hours of film, in less than half the time its connections need to play them. The detail reads, for example, "Fetched 41 titles, 63 h of film, in 5 h". |
 | **Server address** | +40 | At least one address belongs to a data centre or hoster. |
 | **Streaming tool as player** | +30 | The player reports itself as a tool, e.g. FFmpeg, curl, wget, Streamlink or a restream program. |
 | **FFmpeg-based player** | +10 | The player starts with `Lavf/` (only when no tool was found). |
@@ -190,6 +191,26 @@ this alone.
 | **Several countries** | +10 | 2 or more countries |
 
 The score never goes above 100.
+
+**Copies the library** rests on a second rule: what a line's connections can
+show in an hour is an hour of film each. The panel counts how much of every movie
+and episode a line was sent, on the stream servers and on Main, and keeps the
+count for a day.
+
+- A title counts once 32 MiB of it went out, and as fetched nearly whole from
+  80 % of its file on. A box that loads the beginning of many films for its
+  previews, and a viewer who looks into a film, leave no trace.
+- The time runs from the start of the first of these titles to the end of the
+  last, and is at least an hour. The line's connections are its **Max
+  connections**; a line without a limit counts as 8.
+- A family on four connections, a series marathon, watching at double speed and
+  a player that starts again stay below the rule.
+- A title whose length the panel does not know, and a provider's title that plays
+  as HLS, are not counted.
+
+With **Delivery speed of movies and episodes** set (chapter
+[Settings](./settings.md), section 6.1) a copy takes far longer, and the rule
+still finds it: the slowest speed you can choose is three times the bitrate.
 
 - From **30 points** a line is listed, in amber.
 - From **60 points** it is red and the team gets a notification ("{n} line(s)

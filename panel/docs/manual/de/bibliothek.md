@@ -155,6 +155,38 @@ gibt seinen Platz also ab und braucht zum Weiterspielen eine freie Verbindung.
 **Eigene Dateien** spielen von dem Server, der sie hat, oder von einem mit
 VOD-Cache (Abschnitt 4.6).
 
+**Wie schnell ein Titel gesendet wird**, legst du für das ganze Panel unter
+**Einstellungen › Streaming › Auslieferungstempo von Filmen und Folgen** fest
+(Kapitel [Einstellungen](./einstellungen.md), Abschnitt 6.1). Mit **So schnell,
+wie der Player liest** bekommt ein Player, der eine ganze Datei anfordert, sie so
+schnell, wie das Netz es hergibt. Mit einem Vielfachen der Bitrate:
+
+- Die erste Minute eines Films geht sofort raus: Er startet, und der Player füllt
+  seinen Puffer wie bisher. Nach einer Pause bekommt der Player wieder bis zu
+  einer Minute auf einmal.
+- Danach kommt der Film mit dem gewählten Vielfachen seiner eigenen Bitrate. Ein
+  Player, der abspielt, liest weniger und merkt nichts. Einen Zwei-Stunden-Film
+  ganz abzuholen dauert bei **5 × Bitrate** etwa 24 Minuten.
+- Ein Sprung bekommt 20 Sekunden Film auf einmal. Das gilt für drei Sprünge
+  hintereinander, danach für einen weiteren alle 30 Sekunden; die übrigen kommen
+  mit dem Vielfachen.
+- Kurze Antworten werden nie gebremst: der Index am Ende einer Datei, Playlists,
+  Untertitel und Bilder.
+- Das Tempo gehört zum Zuschauer eines Titels, das ist die Line an ihrer Adresse.
+  Ein Player, der mehrere Verbindungen öffnet oder den Titel noch einmal
+  anfordert, bekommt nicht mehr.
+
+Ein Film unter 2 Mbit/s wird wie einer mit 2 Mbit/s gesendet. Ein Titel, dessen
+Länge oder Größe das Panel nicht kennt, und ein Titel eines Providers, der als HLS
+spielt, wird mit dem Vielfachen von 16 Mbit/s gesendet.
+
+Nie gebremst werden die Vorschau im Panel, Lines der Art Restream und Kopien von
+Dateien zwischen deinen Stream-Servern. Ein Stream-Server mit älterem Agenten
+sendet so schnell, wie der Player liest, bis du ihn aktualisierst (Kapitel
+[Server](./server.md)). Eine Line, die weit mehr aus der Bibliothek abholt, als
+sie ansehen kann, steht im **Restream-Verdacht** (Kapitel
+[Vorfälle & Restream](./vorfaelle-und-restream.md), Abschnitt 3.1).
+
 ### 4.3 Welche Lines eine Bibliothek sehen
 
 Es gilt dieselbe Regel wie bei Kanälen (Kapitel
