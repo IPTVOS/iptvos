@@ -1,0 +1,66 @@
+package billing
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/storefront"
+)
+
+// TestSoldLinesTakePackageRules: a line bought in the shop, a free trial and
+// a renewal with another package take the package's access rules; a renewal
+// with the line's own package changes nothing; a package for the other kind
+// of line is not offered.
+func TestSoldLinesTakePackageRules(t *testing.T) {
+	e := newSales(t)
+	rules := func(id int, countries string, lock bool, kinds string) {
+		e.exec(`UPDATE packages SET allowed_countries = $2::text[], isp_lock = $3, line_kinds = $4 WHERE id = $1`, id, countries, lock, kinds)
+	}
+	want := func(what string, u *store.User, countries []string, lock bool) {
+		t.Helper()
+		if !slices.Equal(u.AllowedCountries, countries) || u.ISPLock != lock || len(u.PackageRules) != len(store.RuleKeys) {
+			t.Errorf("%s: countries %v, lock %v, from the package %v; want %v, %v, all", what, u.AllowedCountries, u.ISPLock, u.PackageRules, countries, lock)
+		}
+	}
+	home := e.pkg("Home", 30, 1, 1000, 0)
+	world := e.pkg("World", 30, 1, 2000, 0)
+	rules(home, "{DE,AT}", true, "line")
+	rules(world, "{}", false, "all")
+
+	// bought in the shop
+	o, err := e.s.ShopOrder(e.ctx, e.c, CheckoutRequest{Kind: "line", PackageID: home}, Pay{Method: "manual"}, "", "198.51.100.9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bought := e.confirm(o)
+	want("bought", e.user(*bought.UserID), []string{"DE", "AT"}, true)
+	// the package's defaults change; a renewal with it leaves the line alone
+	rules(home, "{DE}", true, "line")
+	e.confirm(e.renew(e.user(*bought.UserID), CheckoutRequest{PackageID: home}))
+	want("renewed with its package", e.user(*bought.UserID), []string{"DE", "AT"}, true)
+	// a renewal with another package takes that one's
+	e.confirm(e.renew(e.user(*bought.UserID), CheckoutRequest{PackageID: world}))
+	want("renewed with another package", e.user(*bought.UserID), []string{}, false)
+
+	// a package for lines only sells no MAG box
+	if _, err := e.s.ShopOrder(e.ctx, e.c, CheckoutRequest{Kind: "mag", MAC: "00:1A:79:10:20:30", PackageID: home}, Pay{Method: "manual"}, "", "198.51.100.9"); !errors.Is(err, ErrNotOffered) {
+		t.Errorf("a MAG box with a package for lines: %v", err)
+	}
+
+	// the free trial
+	trial := e.pkg("Test", 1, 1, 0, 0)
+	e.exec(`UPDATE packages SET is_trial = true, allowed_countries = '{FR}', isp_lock = true, line_kinds = 'line' WHERE id = $1`, trial)
+	f := externalFront()
+	f.TrialPackageIDs = []int{trial}
+	ctx := storefront.With(e.ctx, f)
+	if _, err := e.s.Trial(ctx, e.c, "mag", "00:1A:79:10:20:31", "198.51.100.61", 0); !errors.Is(err, ErrNotOffered) {
+		t.Errorf("a MAG trial with a package for lines: %v", err)
+	}
+	u, err := e.s.Trial(ctx, e.c, "line", "", "198.51.100.61", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want("trial", e.user(u.ID), []string{"FR"}, true)
+}
