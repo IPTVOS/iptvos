@@ -7,6 +7,7 @@ package source
 //   - both renditions share one timeline (RFC 8216 4.3.4.2.1), so the
 //     packets are interleaved by the DTS of their PES and no timestamp is
 //     changed: the audio stays where the packager put it
+//   - the audio's PCR is left out: the program keeps the video's
 //   - the video's PAT and PMT go out with the audio's elementary streams
 //     added to the PMT (the audio's own PAT and PMT are dropped); an audio
 //     PID that the video program uses already is moved
@@ -297,7 +298,29 @@ func (m *hlsMux) passAudio(p []byte) bool {
 	if out == 0 {
 		return true // the video program is not known yet
 	}
+	if !dropPCR(p) {
+		return true
+	}
 	return m.put(p, &out)
+}
+
+// dropPCR takes the PCR out of an audio packet: the program's PCR is the
+// video's, and a second one a little beside it reads as going back. false:
+// nothing else is in the packet.
+func dropPCR(p []byte) bool {
+	if _, ok := ts.PCR(p); !ok {
+		return true
+	}
+	if !ts.HasPayload(p) {
+		return false
+	}
+	if p[5]&0x0F == 0 { // only stuffing follows the PCR
+		p[5] &^= 0x10
+		for i := 6; i < 12; i++ {
+			p[i] = 0xFF
+		}
+	}
+	return true
 }
 
 // audioPacket reads the audio's PSI; isES: p is one of its elementary

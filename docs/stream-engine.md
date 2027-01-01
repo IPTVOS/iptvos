@@ -934,22 +934,46 @@ there (remembered for an hour). Without workers (`workers.disabled`) the agent r
   picture up). A joint on one track waits for the other's (a restarted packager cuts both): the channel gets one
   joint when both reached theirs, or when the other ran a target duration past the point where the first
   stopped. When the audio playlist ends the video goes on alone. A rendition in the variant's own segments (no
-  URI) needs nothing. Packed audio (`.aac`, `.mp3`, `.ac3`, `.ec3` segments, or data that starts with ID3) and
-  fMP4 renditions are refused as dead with the reason ("audio rendition: packed audio segments … are not
-  supported"). Language choice is not offered: the default rendition plays.
+  URI) needs nothing. Video and audio may have different segment formats (below). The audio's own PCR is
+  left out. Language choice is not offered: the default rendition plays.
 - **Start and reloads:** three segments before the live edge (an ended playlist from its start). The media
   playlist is reloaded after the target duration when it changed; after an unchanged reload, after half
   the target duration with viewers (the channel's stall time below 2 s), after all of it without. Relative URIs
   resolve against the address that answered (after redirects); reloads go to the configured URL again.
-- **Segments:** one after another over keep-alive connections (a transport of its own, at most eight idle per host),
-  MPEG-TS only. `EXT-X-BYTERANGE` is sent as a Range request. AES-128 (`EXT-X-KEY`, the IV from the tag or the media
+- **Segments:** one after another over keep-alive connections (a transport of its own, at most eight idle per host).
+  `EXT-X-BYTERANGE` is sent as a Range request. AES-128 (`EXT-X-KEY`, the IV from the tag or the media
   sequence number) is decrypted as the data comes; keys are fetched with the source's headers and kept per URI.
-  fMP4/CMAF (`EXT-X-MAP`, `.m4s`/`.mp4` segments, or segment data that starts with an MP4 box), `SAMPLE-AES` and
-  packed audio (raw AAC/MP3 with ID3) are refused as dead, with the reason in the status page's error.
+  MPEG-TS goes on as it is; fMP4/CMAF and packed audio are written as MPEG-TS first. The format is told by a
+  segment's first bytes, not by its extension or Content-Type. `SAMPLE-AES` and common encryption (DRM) are refused
+  as dead, with the reason in the status page's error.
+- **fMP4/CMAF** (`hls_remux.go`; the parser is `internal/engine/fmp4`, the muxer the RTSP reader's): H.264
+  (`avc1`, `avc3`) and HEVC (`hvc1`, `hev1`), AAC, AC-3, E-AC-3 and MP3, one video and up to eight audio tracks per
+  file, no FFmpeg. Every access unit gets a delimiter, a keyframe the parameter sets of the sample entry unless it
+  has its own; AAC gets ADTS headers, one frame per PES. Times are `tfdt` (without one, on from the last fragment)
+  plus the composition offset and the edit list (the empty edits at its start and the first edit with media), modulo
+  2^33 at 90 kHz, so video and audio renditions stay as far apart as the packager put them, also with times since
+  1970. With signed composition offsets (`trun` version 1) the DTS of the video go back by the most a picture is
+  shown before its decode time; the first segment is read whole to know it. The tracks of a file are interleaved by
+  DTS, also over several `moof` of a segment. `EXT-X-MAP` may be a byte range and may change; a joint reads it again.
+  With AES-128 it is decrypted only when it is no MP4 as it is (FFmpeg leaves it in the clear). A segment with its
+  own `moov` needs no `EXT-X-MAP`. Another codec, or AAC that ADTS cannot express, is dead with the reason, also when
+  only the sound is concerned: a channel never goes silent without a word. Subtitle and metadata tracks are left out.
+  Damaged or cut segments are asked for once more, as any segment.
+- **Packed audio** (RFC 8216 3.4): ADTS AAC, MP3, AC-3 and E-AC-3, as the only track or as an audio rendition. A
+  segment's time is its ID3 timestamp (`com.apple.streaming.transportStreamTimestamp`); less than a frame beside the
+  end of the last segment it counts as rounded and the audio goes on without a seam. Without a timestamp a segment
+  goes on from the last one. The first one of a rendition then starts at the video's first picture, moved by how far
+  the two playlists put their first segments apart (from the playlists' starts when both are ended or begin at the
+  same media sequence number, else from their live edges): in sync only as far as the playlists are. After a
+  discontinuity it starts with the video's first picture after it.
+- **Limits of untrusted input:** `moov` 4 MB, `moof` 8 MB, 64 MB from a `moof` to the end of its samples, 20,000
+  samples per `moof` that may not share bytes, 32 tracks, 16 kB of parameter sets, ID3 tags 1 MB. Memory is
+  allocated as bytes arrive, never by a size a file names.
 - **Output pacing:** the packets go out in real time by the PCR (at most 1 s ahead; a PCR jump or a stream that
   fell more than a second behind starts the timing again), so a segment is not one burst (the HLS output would
   otherwise start slate between segments); up to 2 MB are read ahead, which bridges the next segment's request.
-  The packet-gap stall rule of TS sources is not used.
+  The packet-gap stall rule of TS sources is not used. An fMP4 or packed audio session whose first PCR would lie
+  within 10 s before the 33-bit wrap (a timeline that starts at 0) goes out 10 s later as a whole.
 - **Joints:** `EXT-X-DISCONTINUITY`, segments that left the playlist before they were read (the reader fell
   behind) and a media sequence that went back (a restarted packager: the playlist starts before the last one's
   start or ends before its end) hand the channel an empty batch, which it joins like a new session (normalizer
@@ -981,7 +1005,7 @@ there (remembered for an hour). Without workers (`workers.disabled`) the agent r
 in Docker and on CI): playlist parsing (variants, keys with IV, byte ranges, refusals); live window read in real
 time from three segments before the edge, with the source's headers, a redirect and a cookie the server set; the
 stall rule (with viewers after about 1.5 target durations, without about 2) and the retry without repeated data;
-segment 404 a stall after two requests, key 404 dead, fMP4 dead; a discontinuity and a reader that fell behind each
+segment 404 a stall after two requests, key 404 dead; a discontinuity and a reader that fell behind each
 one joint; an HTTPS HLS source in a worker with its joint carried to the agent. With FFmpeg-made HLS (H.264 with
 B-frames, AAC, 1 s segments) through a channel, every viewer output decoded with `ffmpeg -xerror`: AES-128
 encrypted by FFmpeg, a discontinuity to another timeline, the variant choice (highest, and `hls_max_bandwidth`), a
@@ -999,7 +1023,7 @@ providers' HLS, LL-HLS playlists (read as plain HLS), long runs, key rotation by
 **Verified for #92:** FFmpeg-made HLS with the audio in a separate rendition (`-var_stream_map` with an audio group,
 FFmpeg's own master playlist) served live through a channel: 0 decode errors, every white flash of the picture with
 its beep within one frame (measured 0 ms), and again with a restart in both renditions (one joint); rendition choice
-(DEFAULT, first, in-band, none), packed audio and fMP4 renditions refused; a small sequence reset (back onto numbers
+(DEFAULT, first, in-band, none); a small sequence reset (back onto numbers
 seen before, or a few numbers behind the last) joined without a stall, an older playlist copy not joined, a longer
 DVR window not taken for a restart; `ErrNeedsWorker` for a variant, a segment and a redirect to HTTPS, and the worker
 runner reading a mixed playlist; `hls_max_bandwidth` per source through the store into the channels message
@@ -1008,6 +1032,18 @@ runner reading a mixed playlist; `hls_max_bandwidth` per source through the stor
 back each one joint with no stall, the backup's HTTPS segments read by a worker 5.9 s after the freeze, the MPEG-TS
 recording clean; the HLS recording had 3 audio decode errors where the HLS output's slate ends (its timeline goes
 back behind a discontinuity at the slate's end; not an HLS source problem, not fixed here).
+
+**Verified for fMP4/CMAF and packed audio** (`hls_cmaf_ffmpeg_test.go`, FFmpeg 4.4 natively on macOS): clips with
+one white flash and one beep a second, cut from FFmpeg's fragmented MP4 and served live through a channel; every
+viewer output decoded with `ffmpeg -xerror` without an error and, unless noted, 0 ms between flash and beep: H.264
+with B-frames and AAC in one file; the same with negative composition offsets; AES-128; a discontinuity to another
+picture size and initialization section; video and audio as separate fMP4 renditions, also with a restart in both
+(one joint; the one beep at the joint 19 ms off) and with decode times since 1970; an fMP4 video with a packed AAC
+rendition, with ID3 timestamps and without (21 ms, the encoder's priming frame, which nothing names then); HEVC as
+`hvc1` and `hev1`; AC-3, E-AC-3 and MP3; packed AAC alone over a discontinuity. What FFmpeg's own HLS muxer writes
+as fMP4 decodes without an error; 4.4 leaves out the audio's edit list, and the 59 ms that puts between picture and
+sound are in the file. Two fuzz tests (`FuzzParse` in `fmp4`, `FuzzRemux` in `source`). Not verified: real providers'
+CMAF, other packagers, Dolby Vision entries (`dvh1`, refused), long runs.
 
 ## Fingerprint (`internal/engine/fpmark`, `agent/fingerprint.go`, `agent/overlay.go`, #108)
 

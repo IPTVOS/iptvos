@@ -49,25 +49,19 @@ v/min.m3u8
 	if vs[3].audio != nil {
 		t.Fatalf("no group: %+v", vs[3].audio)
 	}
-
-	_, m, err = parsePlaylist([]byte("#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nseg0.aac\n"), base)
-	if err != nil || !strings.Contains(m.refuse, "packed audio") {
-		t.Fatalf("packed audio segments: %v %q", err, m.refuse)
-	}
 }
 
-// TestHLSAudioRenditionRefused: an audio rendition with packed audio or
-// fMP4 segments ends the session as dead with the reason, before any
-// segment is read.
+// TestHLSAudioRenditionRefused: an audio rendition that is encrypted for
+// DRM, by its playlist or by its initialization section, ends the session
+// as dead with the reason.
 func TestHLSAudioRenditionRefused(t *testing.T) {
 	t.Parallel()
 	g := &tstest.Gen{}
 	seg := g.Frames(25)
 	for _, c := range []struct{ name, audio, want string }{
-		{"packed", "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\na0.aac\n", "packed audio"},
-		{"fmp4", "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1,\na0.m4s\n", "fMP4"},
+		{"sample-aes", "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"k\"\n#EXTINF:1,\na0.aac\n", "SAMPLE-AES"},
+		{"cenc", "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1,\na0.m4s\n", "DRM"},
 	} {
-		var segHits atomic.Int64
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/master.m3u8":
@@ -76,15 +70,18 @@ func TestHLSAudioRenditionRefused(t *testing.T) {
 				io.WriteString(w, c.audio)
 			case "/video.m3u8":
 				io.WriteString(w, "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nv0.ts\n")
+			case "/init.mp4":
+				w.Write(tstest.InitMP4(tstest.MP4Track{ID: 1, Scale: 48000, Entry: tstest.Box("enca", make([]byte, 28))}))
+			case "/a0.m4s":
+				w.Write(avSeg(0))
 			default:
-				segHits.Add(1)
 				w.Write(seg)
 			}
 		}))
 		_, err, _ := runHLSFor(t, nil, Spec{URL: srv.URL + "/master.m3u8"}, 5*time.Second, 3*time.Second)
 		srv.Close()
-		if KindOf(err) != KindDead || !strings.Contains(err.Error(), "audio rendition") || !strings.Contains(err.Error(), c.want) || segHits.Load() != 0 {
-			t.Errorf("%s: ended %v after %d segment requests", c.name, err, segHits.Load())
+		if KindOf(err) != KindDead || !strings.Contains(err.Error(), "audio rendition") || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: ended %v", c.name, err)
 		}
 	}
 }

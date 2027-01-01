@@ -260,7 +260,7 @@ connection for a few seconds.
 | Source | Example | Note |
 |---|---|---|
 | MPEG-TS over HTTP(S) | `http://source.example.com/live/123.ts` | The usual case. |
-| HLS | `https://source.example.com/live/123.m3u8` | For a master playlist the server takes the variant with the highest bandwidth, or the highest up to **Max. HLS bandwidth** (below). A separate audio track of the playlist is read along, AES-128 is decrypted. Not read: fMP4/CMAF segments, SAMPLE-AES and audio-only segments; the source then counts as down, with the reason. |
+| HLS | `https://source.example.com/live/123.m3u8` | For a master playlist the server takes the variant with the highest bandwidth, or the highest up to **Max. HLS bandwidth** (below). A separate audio track of the playlist is read along, AES-128 is decrypted. The segments may be MPEG-TS, fMP4/CMAF (H.264 or HEVC with AAC, AC-3, E-AC-3 or MP3) or audio-only segments (such as `.aac`). Not read: segments encrypted with SAMPLE-AES or DRM, and other codecs in fMP4; the source then counts as down, with the reason. |
 | UDP, RTP | `udp://239.1.1.1:5000`, `rtp://239.1.1.1:5000` | Multicast or unicast, plain or in RTP with either address. The address must be an IP; `?iface=eth1` picks the network card for multicast. |
 | RTSP, RTSPS | `rtsp://camera.example.com/stream` | The first video (H.264 or H.265) and the first audio track. |
 | RTMP(S), SRT, files over HTTP(S) | `srt://source.example.com:9000` | Through FFmpeg, only repackaged, never re-encoded. Files end in `.mp4`, `.m4v`, `.mov` or `.flv` and play in real time. |

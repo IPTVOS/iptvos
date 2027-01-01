@@ -265,7 +265,7 @@ jeder Scan belegt für ein paar Sekunden eine Provider-Verbindung.
 | Quelle | Beispiel | Hinweis |
 |---|---|---|
 | MPEG-TS über HTTP(S) | `http://quelle.example.com/live/123.ts` | Der Normalfall. |
-| HLS | `https://quelle.example.com/live/123.m3u8` | Bei einer Master-Playlist nimmt der Server die Variante mit der höchsten Bandbreite, oder die höchste bis **Max. HLS-Bandbreite** (unten). Eine eigene Tonspur der Playlist wird mitgelesen, AES-128 wird entschlüsselt. Nicht gelesen werden fMP4/CMAF-Segmente, SAMPLE-AES und reine Audio-Segmente: Die Quelle gilt dann als ausgefallen, mit dem Grund. |
+| HLS | `https://quelle.example.com/live/123.m3u8` | Bei einer Master-Playlist nimmt der Server die Variante mit der höchsten Bandbreite, oder die höchste bis **Max. HLS-Bandbreite** (unten). Eine eigene Tonspur der Playlist wird mitgelesen, AES-128 wird entschlüsselt. Die Segmente dürfen MPEG-TS, fMP4/CMAF (H.264 oder HEVC mit AAC, AC-3, E-AC-3 oder MP3) oder reine Audio-Segmente (z. B. `.aac`) sein. Nicht gelesen werden mit SAMPLE-AES oder DRM verschlüsselte Segmente und andere Codecs in fMP4: Die Quelle gilt dann als ausgefallen, mit dem Grund. |
 | UDP, RTP | `udp://239.1.1.1:5000`, `rtp://239.1.1.1:5000` | Multicast oder Unicast, bei beiden Adressen pur oder in RTP. Die Adresse muss eine IP sein; `?iface=eth1` wählt die Netzwerkkarte für Multicast. |
 | RTSP, RTSPS | `rtsp://kamera.example.com/stream` | Erste Video- (H.264 oder H.265) und erste Tonspur. |
 | RTMP(S), SRT, Dateien über HTTP(S) | `srt://quelle.example.com:9000` | Über FFmpeg, nur umverpackt, nie neu codiert. Dateien enden auf `.mp4`, `.m4v`, `.mov` oder `.flv` und laufen in Echtzeit. |
