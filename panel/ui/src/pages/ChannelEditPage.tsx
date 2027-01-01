@@ -732,17 +732,19 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                   {live?.online && live.since && <Row label={t('admin.since')}>{fmtRelative(live.since, lang)}</Row>}
                   <LiveRows live={liveData.data} />
                   {live?.online && <Row label={t('admin.traffic')}>↓ {fmtBytes(live.bytes_in)} · ↑ {fmtBytes(live.bytes_out)}</Row>}
-                  {(quality.frozen || quality.noAudio || quality.loops > 0 || quality.lowBitrate || quality.slow) && (
+                  {(quality.frozen || quality.noAudio || quality.loops > 0 || quality.lowBitrate || quality.slow || quality.input) && (
                     <Row label={t('admin.ed_quality')}>
                       <span className="flex flex-wrap gap-1">
                         {quality.frozen && <Badge tone="danger">{t('admin.st_frozen')}</Badge>}
                         {quality.noAudio && <Badge tone="warning">{t('admin.st_no_audio')}</Badge>}
                         {quality.loops > 0 && <Badge tone="warning">{t('admin.st_looping', { n: quality.loops })}</Badge>}
                         {quality.slow && <span title={t('admin.st_transcode_slow_hint')}><Badge tone="danger">{t('admin.st_transcode_slow')}</Badge></span>}
+                        {quality.input && <span title={t('admin.st_input_damaged_hint', { s: quality.input.seconds })}><Badge tone="warning">{t('admin.st_input_damaged_n', { s: quality.input.seconds })}</Badge></span>}
                         {quality.lowBitrate && <Badge tone="neutral">{t('admin.st_low_bitrate')}</Badge>}
                       </span>
                     </Row>
                   )}
+                  {quality.input && <Row label={t('admin.ed_input')}>{t('admin.ed_input_counts', { ...quality.input })}</Row>}
                   {health.data && (health.data.recent.get(stream!.id) ?? 0) > 0 && (
                     <Row label={t('admin.ed_dropouts')}><Badge tone={(health.data.recent.get(stream!.id) ?? 0) >= health.data.threshold ? 'warning' : 'neutral'}>{t('admin.st_dropouts', { n: health.data.recent.get(stream!.id) ?? 0, h: health.data.hours })}</Badge></Row>
                   )}

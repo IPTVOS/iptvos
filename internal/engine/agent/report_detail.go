@@ -195,6 +195,9 @@ func (a *Agent) detailReport(rep *uplink.Report, now time.Time) {
 			if q := c.Quality(); q != (channel.Quality{}) {
 				cs.Quality = &uplink.ChannelQuality{Frozen: q.Frozen, NoAudio: q.NoAudio, Silent: q.Silent, Loops: q.Loops}
 			}
+			if in := st.Input; in.Damaged() {
+				cs.Input = &uplink.ChannelInput{Seconds: in.Seconds, Lost: in.Lost, Dropped: in.Dropped, Flagged: in.Flagged, Realigned: in.Realigned}
+			}
 		}
 		cs.LastFailure = redactURLs(cs.LastFailure)
 		if !st.Since.IsZero() {
