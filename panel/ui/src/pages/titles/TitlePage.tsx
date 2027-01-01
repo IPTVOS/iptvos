@@ -116,7 +116,7 @@ const isOwn = (f: VODFile) => !!f.engine_id;
 /** One link or file of a title: what it is, where it plays from, and what can be done with it. */
 const REPLACING: Record<string, string> = { checking: 'admin.vf_replacing_check', faulty: 'admin.vf_replacing_faulty', failed: 'admin.vf_replacing_failed' };
 
-function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove, onReplace, onCheck, onDelete, onUseNew, onDeleteNew }: { f: VODFile; last: boolean; onPlay: () => void; onEdit: () => void; onSame: () => void; onPlaylistLink: () => void; onRemove: () => void; onReplace: () => void; onCheck: () => void; onDelete: () => void; onUseNew: () => void; onDeleteNew: () => void }) {
+function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove, onReplace, onCheck, onDelete, onUseNew, onDeleteNew }: { f: VODFile; last: boolean; onPlay: () => void; onEdit: () => void; onSame: () => void; onPlaylistLink: () => void; onRemove: () => void; /** none: importing takes the right for the servers */ onReplace?: () => void; onCheck: () => void; onDelete: () => void; onUseNew: () => void; onDeleteNew: () => void }) {
   const { t, lang } = useI18n();
   const { canWrite } = useAuth();
   const names = useTitleServerNames();
@@ -147,7 +147,7 @@ function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove, 
           ...(last ? [] : ['separator' as const, { label: t('admin.tt_remove_link'), icon: <Trash2 />, danger: true, onSelect: onRemove }]),
         ]} />}
         {canWrite && own && <Menu label={t('admin.actions')} items={[
-          { label: t('admin.vf_replace'), icon: <Replace />, onSelect: onReplace },
+          ...(onReplace ? [{ label: t('admin.vf_replace'), icon: <Replace />, onSelect: onReplace }] : []),
           { label: t('admin.vf_check'), icon: <RefreshCw />, onSelect: onCheck },
           'separator',
           { label: t('admin.vf_delete'), icon: <Trash2 />, danger: true, onSelect: onDelete },
@@ -157,7 +157,7 @@ function SourceRow({ f, last, onPlay, onEdit, onSame, onPlaylistLink, onRemove, 
         <div className="mt-2 mb-2 space-y-2">
           <p className="text-danger" title={f.fault_detail}>{faultText(f.fault, f.fault_detail, t)} {f.fault_at && <span className="text-xs text-muted">{t('admin.vf_since', { date: fmtDate(f.fault_at, lang) })}</span>}</p>
           {canWrite && (!f.replacing || f.replacing === 'failed') && <div className="flex flex-wrap gap-2">
-            <Button size="sm" icon={<Replace />} onClick={onReplace}>{t('admin.vf_replace')}</Button>
+            {onReplace && <Button size="sm" icon={<Replace />} onClick={onReplace}>{t('admin.vf_replace')}</Button>}
             <Button size="sm" icon={<Trash2 />} onClick={onDelete}>{t('admin.vf_delete')}</Button>
           </div>}
         </div>
@@ -243,7 +243,7 @@ type Dialog = 'match' | 'servers' | 'library' | 'split' | 'delete';
 export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
   const id = Number(useParams().id);
   const { t, lang } = useI18n();
-  const { canWrite } = useAuth();
+  const { canWrite, can } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const confirm = useConfirmAction();
@@ -295,7 +295,7 @@ export function TitlePage({ kind }: { kind?: 'movie' | 'series' }) {
       onPlaylistLink={() => void api('PATCH', `/api/admin/vod/files/${f.id}`, { playlist_link: true }).then(() => { toast(t('admin.saved')); changed(); }, (e) => toast((e as Error).message, 'error'))}
       onRemove={() => void confirm({ title: t('admin.tt_remove_link_title'), description: t('admin.tt_remove_link_desc'), confirmLabel: t('admin.tt_remove'), danger: true, success: t('admin.deleted'),
         action: async () => { await api('DELETE', `/api/admin/vod/files/${f.id}`); changed(); } })}
-      onReplace={() => setReplace({ id: f.engine_id ?? 0, name: f.rel_path })}
+      onReplace={can('servers', 'write') ? () => setReplace({ id: f.engine_id ?? 0, name: f.rel_path }) : undefined}
       onCheck={() => void api('POST', `/api/admin/engine/vod/${f.engine_id}/check`).then(() => { toast(t('admin.vf_checking')); setWatch((w) => [...w.filter((x) => x.id !== f.engine_id), faultWatch(f)]); }, (e) => toast((e as Error).message, 'error'))}
       onDelete={() => void confirm({ title: t('admin.evod_delete_title', { name: f.rel_path }), description: t('admin.vf_delete_desc'), confirmLabel: t('admin.vf_delete'), danger: true, success: t('admin.deleted'),
         action: async () => {

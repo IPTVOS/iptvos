@@ -16,6 +16,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/record"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/place"
+	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 )
@@ -612,6 +613,11 @@ func (a api) vodDelete(w http.ResponseWriter, r *http.Request) {
 	f, err := a.e.d.vodFile(ctx, id)
 	if err != nil {
 		a.fail(w, r, err)
+		return
+	}
+	// the right for movies and series covers their files, not the imports on the way
+	if p := adminauth.PrincipalFrom(ctx); p != nil && f.State != vodReady && !p.Writes("servers") {
+		httpx.Error(w, r, a.b, http.StatusForbidden, "error.insufficient_role")
 		return
 	}
 	if f.State == vodReady && f.Home != nil {

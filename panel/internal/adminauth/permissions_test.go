@@ -115,6 +115,24 @@ func TestStaffPagesReachTheirRoutes(t *testing.T) {
 		{"support", "/api/admin/status-page", false, false},
 		{"servers", "/api/admin/maintenance", true, true}, // the tab of Incidents
 		{"support", "/api/admin/bouquets", false, false},
+		// a title's file: by the title's right or the servers'; the library's imports, moves and settings by the servers' only
+		{"vod", "/api/admin/engine/vod/12", true, true},
+		{"vod", "/api/admin/engine/vod/12/check", true, true},
+		{"vod", "/api/admin/engine/vod/12/use", true, true},
+		{"vod", "/api/admin/titles/bulk", true, true},
+		{"vod", "/api/admin/titles/bulk/preview", true, true},
+		{"servers", "/api/admin/engine/vod/12", true, true},
+		{"servers", "/api/admin/engine/vod/12/check", true, true},
+		{"servers", "/api/admin/titles/bulk", false, false},
+		{"channels", "/api/admin/engine/vod/12", false, false},
+		{"vod", "/api/admin/engine/vod", false, false},
+		{"vod", "/api/admin/engine/vod/", false, false},
+		{"vod", "/api/admin/engine/vod/upload", false, false},
+		{"vod", "/api/admin/engine/vod/settings", false, false},
+		{"vod", "/api/admin/engine/vod/12/move", false, false},
+		{"vod", "/api/admin/engine/vod/12/retry", false, false},
+		{"vod", "/api/admin/engine/vod/12/check/x", false, false},
+		{"vod", "/api/admin/engine/servers/12", false, false},
 		{"lines", "/api/admin/plans", false, false},
 	}
 	for _, c := range cases {

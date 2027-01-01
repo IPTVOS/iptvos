@@ -14,6 +14,8 @@ import (
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod"
+	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // TestVODFaultyBulk: the faulty files of many titles checked again and
@@ -195,5 +197,31 @@ func TestVODFaultyBulkAway(t *testing.T) {
 	}
 	if res, err := r.e.DeleteFaultyVOD(r.ctx, []int64{item}, false); err != nil || res.Done != 1 {
 		t.Fatalf("delete: %+v %v", res, err)
+	}
+}
+
+// TestVODDeleteRight: an account with the right for movies and series, and
+// not the servers, deletes a title's file but no import on its way.
+func TestVODDeleteRight(t *testing.T) {
+	r := newRig(t)
+	tag := fmt.Sprintf("right %d", time.Now().UnixNano()%1e9)
+	t.Cleanup(func() {
+		_, _ = r.st.Pool().Exec(context.Background(), `DELETE FROM engine_vod_files WHERE name = $1`, tag)
+	})
+	for _, c := range []struct {
+		state, area string
+		want        int
+	}{{"ready", "vod", http.StatusNoContent}, {"queued", "vod", http.StatusForbidden}, {"queued", "servers", http.StatusNoContent}} {
+		var id int64
+		if err := r.st.Pool().QueryRow(r.ctx, `INSERT INTO engine_vod_files (kind, source, source_ref, name, state) VALUES ('movie', 'url', '', $1, $2) RETURNING id`, tag, c.state).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("DELETE", fmt.Sprintf("/api/admin/engine/vod/%d", id), nil)
+		req = req.WithContext(adminauth.WithPrincipal(req.Context(), &adminauth.Principal{Role: "staff", Admin: &store.Admin{Permissions: map[string]string{c.area: "write"}}}))
+		w := httptest.NewRecorder()
+		r.api.ServeHTTP(w, req)
+		if w.Code != c.want {
+			t.Errorf("%s with the right %s: %d, want %d", c.state, c.area, w.Code, c.want)
+		}
 	}
 }
