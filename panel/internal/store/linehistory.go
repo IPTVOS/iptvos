@@ -35,7 +35,11 @@ func (s *Store) AddLineHistory(ctx context.Context, now time.Time, list []Watche
 			    OR (x.stream = 0 AND x.item > 0 AND NOT EXISTS (SELECT 1 FROM vod_items i JOIN vod_libraries l ON l.id = i.library_id
 			                                                     WHERE i.id = x.item AND l.adult)
 			        AND NOT EXISTS (SELECT 1 FROM vod_item_categories ic JOIN categories c ON c.id = ic.category_id
-			                         WHERE ic.item_id = x.item AND c.is_adult))
+			                         WHERE ic.item_id = x.item AND c.is_adult)
+			        -- an automatic category marked adult by hand: its genre's titles, for other rules the library's
+			        AND NOT EXISTS (SELECT 1 FROM vod_items i JOIN categories c ON (c.auto_rule->>'library')::int = i.library_id
+			                         WHERE i.id = x.item AND c.is_adult
+			                           AND (c.auto_rule->>'type' <> 'genre' OR (c.auto_rule->>'genre')::int = ANY (i.genre_ids))))
 		), longer AS (
 			UPDATE line_history h SET last_seen = $5::timestamptz FROM seen
 			 WHERE h.user_id = seen.line AND h.stream_id = seen.stream AND h.item_id = seen.item AND h.episode_id = seen.episode

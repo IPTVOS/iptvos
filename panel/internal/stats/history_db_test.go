@@ -60,6 +60,9 @@ func TestLineHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	byGenre := id(`INSERT INTO vod_items (library_id, kind, folder, title, genre_ids) VALUES ($1, 'series', $2, 'Hidden too', '{7,9}')`, lib, "genre-"+tag)
+	id(`INSERT INTO categories (name, category_type, is_adult, auto_rule) VALUES ($1, 'series', true, jsonb_build_object('library', $2::int, 'type', 'genre', 'genre', 9))`, "hist-genre-"+tag, lib)
+
 	start := time.Now().Add(-time.Hour).Truncate(time.Second)
 	minute := func(n int, vod []cache.VODSession, channels ...int64) {
 		t.Helper()
@@ -75,7 +78,7 @@ func TestLineHistory(t *testing.T) {
 		minute(n, nil, one, adult)
 	}
 	minute(12, nil, one) // a missed minute is no pause
-	minute(13, []cache.VODSession{{UserID: line, ItemID: series, EpisodeID: episode}, {UserID: line, ItemID: hidden}}, two)
+	minute(13, []cache.VODSession{{UserID: line, ItemID: series, EpisodeID: episode}, {UserID: line, ItemID: hidden}, {UserID: line, ItemID: byGenre}}, two)
 	minute(30, nil, one)
 	if _, err := pool.Exec(ctx, `DELETE FROM streams WHERE id = $1`, two); err != nil {
 		t.Fatal(err)
