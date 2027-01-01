@@ -41,9 +41,9 @@ func TestEdgeClientIP(t *testing.T) {
 	if got := ClientIP(r); got != "203.0.113.10" {
 		t.Fatalf("forged XFF: %s", got)
 	}
-	// Edge mode off: the Cloudflare hop is the client.
+	// No networks known: the Cloudflare hop is the client.
 	SetEdgeNetworks(nil)
 	if got := ClientIP(r); got != "173.245.48.10" {
-		t.Fatalf("edge off: %s", got)
+		t.Fatalf("no networks: %s", got)
 	}
 }

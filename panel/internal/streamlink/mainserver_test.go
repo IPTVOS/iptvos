@@ -1,7 +1,6 @@
 package streamlink
 
 import (
-	"net/netip"
 	"reflect"
 	"testing"
 
@@ -22,12 +21,12 @@ func TestMainDefaults(t *testing.T) {
 	if s := e.withDefaults(main); s.PlayURL != "https://panel.example.test" {
 		t.Fatalf("proxied: %+v", s)
 	}
-	clientip.SetEdgeNetworks([]netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")})
-	t.Cleanup(func() { clientip.SetEdgeNetworks(nil) })
+	clientip.SetEdgeMode(true)
+	t.Cleanup(func() { clientip.SetEdgeMode(false) })
 	if s := e.withDefaults(main); s.PlayURL != "" {
 		t.Fatalf("behind a CDN: %+v", s)
 	}
-	clientip.SetEdgeNetworks(nil)
+	clientip.SetEdgeMode(false)
 	set := main
 	set.PlayURL, set.RelayAddr = "https://play.example.test", "203.0.113.5:9000"
 	if s := e.withDefaults(set); !reflect.DeepEqual(s, set) {

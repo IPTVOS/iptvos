@@ -76,14 +76,14 @@ func (s *Service) Ranges() ([]netip.Prefix, time.Time) {
 	return append([]netip.Prefix(nil), s.ranges...), s.updated
 }
 
-// apply turns the Cloudflare mode on or off.
+// apply tells the request handling Cloudflare's networks and whether the
+// Cloudflare mode is on. The networks are known either way: a visitor who
+// comes through Cloudflare is told apart from the next one also while the
+// mode is off (clientip).
 func (s *Service) apply(v *settings.Values) {
-	if v.CFMode {
-		r, _ := s.Ranges()
-		httpx.SetEdgeNetworks(r)
-	} else {
-		httpx.SetEdgeNetworks(nil)
-	}
+	r, _ := s.Ranges()
+	httpx.SetEdgeNetworks(r)
+	httpx.SetEdgeMode(v.CFMode)
 }
 
 // refresh downloads Cloudflare's current networks.

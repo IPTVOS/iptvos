@@ -51,6 +51,7 @@ func Middleware(b *i18n.Bundle, log *i18n.Logger, next http.Handler) http.Handle
 		start := time.Now()
 		r = r.WithContext(i18n.WithLang(r.Context(), b.ForRequest(r, "")))
 		rec := &statusRecorder{ResponseWriter: w, status: 200}
+		clientip.Note(r)
 		defer func() {
 			if p := recover(); p != nil {
 				if p == http.ErrAbortHandler { // the handler breaks its answer off on purpose
@@ -63,22 +64,45 @@ func Middleware(b *i18n.Bundle, log *i18n.Logger, next http.Handler) http.Handle
 				"status", strconv.Itoa(rec.status), "duration", time.Since(start).String())
 		}()
 		next.ServeHTTP(rec, r)
+		rec.private() // an empty answer: the header goes out after the handler
 	})
 }
 
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
+	wrote  bool // the header is out (or about to be)
+}
+
+// private keeps an answer that names no caching of its own out of every
+// shared cache. A CDN told to cache everything keeps an answer without
+// Cache-Control for hours and hands it to the next visitor: a line's
+// playlist, an API answer, a redirect with a viewer's token in it. Files that
+// may be cached say so themselves.
+func (s *statusRecorder) private() {
+	if !s.wrote {
+		s.wrote = true
+		if h := s.Header(); h.Get("Cache-Control") == "" {
+			h.Set("Cache-Control", "no-store")
+		}
+	}
 }
 
 func (s *statusRecorder) WriteHeader(code int) {
+	s.private()
 	s.status = code
 	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusRecorder) Write(p []byte) (int, error) {
+	s.private()
+	return s.ResponseWriter.Write(p)
 }
 
 // Flush and Unwrap let streaming handlers (http.Flusher, http.ResponseController
 // write deadlines) reach the real writer through the recorder.
 func (s *statusRecorder) Flush() {
+	s.private()
 	if f, ok := s.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
@@ -122,8 +146,16 @@ func IsHTTPS(r *http.Request) bool { return clientip.IsHTTPS(r) }
 // Scheme is "https" or "http" as seen by the client.
 func Scheme(r *http.Request) string { return clientip.Scheme(r) }
 
-// SetEdgeNetworks sets the networks of the CDN in front (nil / empty = off).
+// SetEdgeNetworks sets the networks of the CDN (nil / empty = none known).
 func SetEdgeNetworks(list []netip.Prefix) { clientip.SetEdgeNetworks(list) }
 
-// ViaEdge reports whether the request came through the CDN in front.
+// SetEdgeMode says whether the operator runs the panel behind the CDN.
+func SetEdgeMode(on bool) { clientip.SetEdgeMode(on) }
+
+// EdgeWait is how long an answer may take to begin behind the CDN: Cloudflare
+// gives up after 125 seconds (error 524), so what takes longer is cut short
+// before that and the client asked to come back.
+const EdgeWait = 100 * time.Second
+
+// ViaEdge reports whether the request came through the CDN.
 func ViaEdge(r *http.Request) bool { return clientip.ViaEdge(r) }
