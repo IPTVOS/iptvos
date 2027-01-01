@@ -9511,7 +9511,7 @@
   "log.title_pictures_swept": "Cleanup: {files} uploaded title pictures that no title shows any more were removed",
   "admin.adv_group_keep": "Running",
   "admin.adv_keep_running": "Keep running",
-  "admin.adv_keep_running_hint": "The channel runs without viewers too, so the first viewer gets the picture at once. It holds one provider connection all the time. When a provider's connections run out, a channel somebody watches comes first.",
+  "admin.adv_keep_running_hint": "The channel runs without viewers too, so the first viewer gets the picture at once. It holds one provider connection all the time. When a provider's connections run out, a channel somebody watches comes first. Not on a provider that has a connection limit while \"Enforce the connection limit\" is off: the panel cannot free a connection there, so the channel starts with its first viewer.",
   "admin.adv_keep_running_direct": "Not with Direct stream: there every viewer has a provider connection of their own.",
   "admin.adv_keep_when": "When",
   "admin.adv_keep_all_day": "All day",

@@ -9511,7 +9511,7 @@
   "log.title_pictures_swept": "Temizlik: artık hiçbir başlığın göstermediği {files} yüklenmiş başlık görseli kaldırıldı",
   "admin.adv_group_keep": "Çalışma",
   "admin.adv_keep_running": "Sürekli çalıştır",
-  "admin.adv_keep_running_hint": "Kanal izleyici olmadan da çalışır; ilk izleyici görüntüyü hemen alır. Sürekli olarak bir sağlayıcı bağlantısı tutar. Sağlayıcının bağlantıları tükenirse, izlenen kanal önce gelir.",
+  "admin.adv_keep_running_hint": "Kanal izleyici olmadan da çalışır; ilk izleyici görüntüyü hemen alır. Sürekli olarak bir sağlayıcı bağlantısı tutar. Sağlayıcının bağlantıları tükenirse, izlenen kanal önce gelir. Bağlantı limiti olup \"Bağlantı limitini uygula\" kapalı olan sağlayıcıda geçerli değildir: panel orada bağlantı boşaltamaz, kanal ilk izleyicisiyle başlar.",
   "admin.adv_keep_running_direct": "Doğrudan yayınla olmaz: orada her izleyicinin kendi sağlayıcı bağlantısı vardır.",
   "admin.adv_keep_when": "Ne zaman",
   "admin.adv_keep_all_day": "Bütün gün",

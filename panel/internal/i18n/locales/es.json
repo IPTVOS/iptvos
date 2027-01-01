@@ -9511,7 +9511,7 @@
   "log.title_pictures_swept": "Limpieza: se han eliminado {files} imágenes de títulos subidas que ya no muestra ningún título",
   "admin.adv_group_keep": "Funcionamiento",
   "admin.adv_keep_running": "Mantener en ejecución",
-  "admin.adv_keep_running_hint": "El canal funciona también sin espectadores: el primero recibe la imagen al instante. Ocupa una conexión del proveedor todo el tiempo. Cuando se agotan las conexiones de un proveedor, tiene prioridad un canal que alguien está viendo.",
+  "admin.adv_keep_running_hint": "El canal funciona también sin espectadores: el primero recibe la imagen al instante. Ocupa una conexión del proveedor todo el tiempo. Cuando se agotan las conexiones de un proveedor, tiene prioridad un canal que alguien está viendo. No con un proveedor que tiene un límite de conexiones y «Aplicar el límite de conexiones» desactivado: allí el panel no puede liberar una conexión, así que el canal se inicia con su primer espectador.",
   "admin.adv_keep_running_direct": "No con Emisión directa: allí cada espectador tiene su propia conexión con el proveedor.",
   "admin.adv_keep_when": "Cuándo",
   "admin.adv_keep_all_day": "Todo el día",

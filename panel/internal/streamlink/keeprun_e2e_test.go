@@ -36,11 +36,17 @@ func TestKeepRunningOnAServer(t *testing.T) {
 		return id
 	}
 	kept, other := channel("kept", `{"keep_running":true}`), channel("other", `{}`)
+	// a provider with a limit the panel does not hand out: its channel is not kept running
+	loose := exec(`INSERT INTO providers (name, url_enc, max_connections, enforce_limit) VALUES ($1, '', 3, false) RETURNING id`, fmt.Sprintf("kl%d", stamp))
+	t.Cleanup(func() { _, _ = r.st.Pool().Exec(context.Background(), `DELETE FROM providers WHERE id = $1`, loose) })
+	notKept := exec(`INSERT INTO streams (name, stream_slug, source_url, provider_id, engine_options) VALUES ($1, $1, $2, $3, '{"keep_running":true}') RETURNING id`,
+		fmt.Sprintf("keep-loose-%d", stamp), src.URL+"/loose", loose)
+	t.Cleanup(func() { _, _ = r.st.Pool().Exec(context.Background(), `DELETE FROM streams WHERE id = $1`, notKept) })
 	lb := r.addServer("keep")
 	runs := func(id int64) bool { return r.e.LiveChannels()[id].Online }
 	waitUntil(t, "the kept channel runs without a viewer", 20*time.Second, func() bool { return runs(kept) })
-	if !r.e.KeptRunning()[kept] || r.e.KeptRunning()[other] {
-		t.Fatalf("kept running: %v", r.e.KeptRunning())
+	if !r.e.KeptRunning()[kept] || r.e.KeptRunning()[other] || r.e.KeptRunning()[notKept] || runs(notKept) {
+		t.Fatalf("kept running: %v (the channel of a provider whose limit is not handed out: %d, runs %v)", r.e.KeptRunning(), notKept, runs(notKept))
 	}
 	if c := lb.a.Status(); c.Viewers != 0 {
 		t.Fatalf("viewers: %d", c.Viewers)

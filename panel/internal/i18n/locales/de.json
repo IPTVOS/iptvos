@@ -9511,7 +9511,7 @@
   "log.title_pictures_swept": "Bereinigung: {files} hochgeladene Titelbilder entfernt, die kein Titel mehr zeigt",
   "admin.adv_group_keep": "Betrieb",
   "admin.adv_keep_running": "Dauerhaft laufen lassen",
-  "admin.adv_keep_running_hint": "Der Kanal läuft auch ohne Zuschauer, der erste Zuschauer bekommt das Bild also sofort. Er belegt die ganze Zeit eine Provider-Verbindung. Gehen einem Provider die Verbindungen aus, hat ein Kanal Vorrang, den jemand schaut.",
+  "admin.adv_keep_running_hint": "Der Kanal läuft auch ohne Zuschauer, der erste Zuschauer bekommt das Bild also sofort. Er belegt die ganze Zeit eine Provider-Verbindung. Gehen einem Provider die Verbindungen aus, hat ein Kanal Vorrang, den jemand schaut. Nicht bei einem Provider mit Verbindungslimit, bei dem „Verbindungslimit durchsetzen“ aus ist: Dort kann das Panel keine Verbindung freimachen, der Kanal startet mit seinem ersten Zuschauer.",
   "admin.adv_keep_running_direct": "Nicht mit Direktem Stream: Dort hat jeder Zuschauer eine eigene Provider-Verbindung.",
   "admin.adv_keep_when": "Wann",
   "admin.adv_keep_all_day": "Den ganzen Tag",

@@ -448,7 +448,8 @@ func (e *Engine) route(ctx context.Context) {
 	var sends []send
 	e.mu.Lock()
 	pushes := e.planPushes(plans, orders, carry, up, now)
-	kept := e.keptNow(list, chans, now)
+	// kept: the channels to keep running now; keeping: those a server gets the order for
+	kept, keeping := e.keptNow(list, chans, now), map[string]bool{}
 	keeper := func(ch string) uint32 { // the source server, while no plan is in force the one before
 		if id, ok := sources[ch]; ok {
 			return id
@@ -484,7 +485,9 @@ func (e *Engine) route(ctx context.Context) {
 					lc = withRecording(lc, chans[lc.ID].Rec)
 				}
 				// only the source server keeps it running (keeprun.go)
-				lc.KeepRunning = kept[lc.ID] && keeper(lc.ID) == id && l.rep.Protocol >= keepRunProtocol
+				if lc.KeepRunning = kept[lc.ID] && keeper(lc.ID) == id && keepsOn(l); lc.KeepRunning {
+					keeping[lc.ID] = true
+				}
 				cl = append(cl, lc)
 			}
 		}
@@ -496,7 +499,7 @@ func (e *Engine) route(ctx context.Context) {
 		}
 	}
 	e.orders, e.dists, e.sources, e.planView, e.fellBack = orders, dists, sources, plans, fellBack
-	e.kept = kept
+	e.kept = keeping
 	e.noServer = noServer
 	e.mu.Unlock()
 	sort.Slice(sends, func(i, j int) bool { return sends[i].id < sends[j].id })

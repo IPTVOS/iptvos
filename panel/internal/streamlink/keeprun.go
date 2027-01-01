@@ -20,6 +20,17 @@ import (
 // (zap.go: the yield ends the server's hold). It is started again once the
 // provider has a connection to spare. Stop, a disabled channel and a Direct
 // Stream are not kept running: they are not in the list, or have no channel.
+//
+// A provider with a connection limit that the panel does not hand out
+// (max_connections without enforce_limit: no pool) gives Main nothing to
+// count and nothing to take back: a channel kept running there would hold a
+// connection a viewer's channel may need, and nobody could free it. Such a
+// channel is not kept running; the channel editor says so.
+//
+// Engine.kept is the channels a server really has the order for: the source
+// server is connected and its agent knows Channel.KeepRunning. Only those
+// count as "runs all the time" (the dashboard's Down, Tools › Restart
+// channels that are down): an older agent never starts them without a viewer.
 
 // keepRunProtocol is the first agent protocol that keeps a channel running.
 const keepRunProtocol = 28
@@ -37,7 +48,12 @@ func (e *Engine) keptNow(list []uplink.Channel, chans map[string]liveChannel, no
 		if len(lc.Sources) == 0 || !chans[lc.ID].Opts.KeepsAt(at) {
 			continue
 		}
-		if src := lc.Sources[0]; src.Pool && e.pools[src.Provider] != nil {
+		src := lc.Sources[0]
+		pooled := src.Pool && e.pools[src.Provider] != nil
+		if !pooled && chans[lc.ID].MaxConn > 0 { // a limit nobody counts: the viewers' channels have it to themselves
+			continue
+		}
+		if pooled {
 			if holding == nil {
 				holding = map[string]bool{}
 				for _, s := range e.slots {
@@ -61,6 +77,13 @@ func (e *Engine) keptNow(list []uplink.Channel, chans map[string]liveChannel, no
 		out[lc.ID] = true
 	}
 	return out
+}
+
+// keepsOn tells whether server l can be told to keep a channel running: it
+// is connected and its agent knows the order. On an older agent the channel
+// starts with its first viewer, as before, and is not counted as kept.
+func keepsOn(l *lbLive) bool {
+	return l != nil && l.connected && l.rep.Protocol >= keepRunProtocol
 }
 
 // poolRoom is how many connections provider prov has free (e.mu held).

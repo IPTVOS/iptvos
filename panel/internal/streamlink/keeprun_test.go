@@ -69,9 +69,31 @@ func TestKeptNow(t *testing.T) {
 	e.slots[slotKey{5, "c3/1"}] = &poolSlot{ch: "c3", prov: 1, at: now}
 	e.slots[slotKey{5, "c9/1"}] = &poolSlot{ch: "c9", prov: 1, acct: 7, at: now}
 	want("2027-01-15 19:00")
-	// a provider without a limit the panel enforces refuses nothing
+	// a provider without a limit refuses nothing
 	e.pools = map[int64]*provPool{}
 	want("2027-01-15 19:00", "c1", "c2")
+	// a provider with a limit the panel does not hand out: nobody counts its connections and
+	// nobody could take one back for a viewer, so nothing is kept running there
+	loose := keep("", "")
+	loose.MaxConn = 2
+	e.chanInfo["c1"] = loose
+	want("2027-01-15 19:00", "c2")
+
+	// only a connected server whose agent knows the order keeps a channel: on an older one
+	// the channel is not counted as kept (no "Down", no restart by the tools)
+	for _, c := range []struct {
+		l    *lbLive
+		want bool
+	}{
+		{nil, false},
+		{&lbLive{connected: true, rep: uplink.Report{Protocol: keepRunProtocol - 1}}, false},
+		{&lbLive{connected: false, rep: uplink.Report{Protocol: keepRunProtocol}}, false},
+		{&lbLive{connected: true, rep: uplink.Report{Protocol: keepRunProtocol}}, true},
+	} {
+		if got := keepsOn(c.l); got != c.want {
+			t.Errorf("keepsOn(%+v) = %v, want %v", c.l, got, c.want)
+		}
+	}
 
 	// a channel that is only kept running is one nobody watches: the viewer
 	// of another channel of the provider gets its connection

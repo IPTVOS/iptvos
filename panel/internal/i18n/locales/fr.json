@@ -9511,7 +9511,7 @@
   "log.title_pictures_swept": "Nettoyage : {files} images de titres téléversées qu’aucun titre n’affiche plus ont été supprimées",
   "admin.adv_group_keep": "Fonctionnement",
   "admin.adv_keep_running": "Garder en marche",
-  "admin.adv_keep_running_hint": "La chaîne tourne aussi sans spectateur : le premier spectateur a l’image tout de suite. Elle occupe en permanence une connexion du fournisseur. Quand les connexions d’un fournisseur sont épuisées, une chaîne regardée passe d’abord.",
+  "admin.adv_keep_running_hint": "La chaîne tourne aussi sans spectateur : le premier spectateur a l’image tout de suite. Elle occupe en permanence une connexion du fournisseur. Quand les connexions d’un fournisseur sont épuisées, une chaîne regardée passe d’abord. Pas chez un fournisseur qui a une limite de connexions alors que « Appliquer la limite de connexions » est désactivé : le panel ne peut pas y libérer de connexion, la chaîne démarre donc avec son premier spectateur.",
   "admin.adv_keep_running_direct": "Pas avec Flux direct : chaque spectateur y a sa propre connexion au fournisseur.",
   "admin.adv_keep_when": "Quand",
   "admin.adv_keep_all_day": "Toute la journée",
