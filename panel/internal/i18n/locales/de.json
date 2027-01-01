@@ -4903,6 +4903,7 @@
   "notify.push_failed": "{channel} wird nicht an {name} gesendet: {error}",
   "notify.push_no_server": "{channel} wird nicht an {name} gesendet: Keiner seiner Stream-Server kann gerade senden (offline, oder der Agent ist zu alt).",
   "notify.push_ok": "{channel} wird wieder an {name} gesendet.",
+  "notify.push_off": "{channel} soll nicht mehr an {name} gesendet werden.",
   "notify.delay_no_server_live": "Der Timeshift-Server von {channel} ist nicht erreichbar: Zuschauer sehen den Kanal live, ohne Minute Delay.",
   "notify.delay_no_server_stop": "Der Timeshift-Server von {channel} ist nicht erreichbar: Der versetzte Kanal ist angehalten.",
   "notify.delay_restored": "{channel} läuft wieder mit seinem Minute Delay.",

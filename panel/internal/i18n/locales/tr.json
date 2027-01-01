@@ -4903,6 +4903,7 @@
   "notify.push_failed": "{channel}, {name} platformuna gönderilemiyor: {error}",
   "notify.push_no_server": "{channel}, {name} platformuna gönderilmiyor: yayın sunucularından hiçbiri şu an gönderemiyor (çevrimdışı ya da ajan çok eski).",
   "notify.push_ok": "{channel} yeniden {name} platformuna gönderiliyor.",
+  "notify.push_off": "{channel} artık {name} platformuna gönderilmeyecek.",
   "notify.delay_no_server_live": "{channel} kanalının timeshift sunucusuna ulaşılamıyor: izleyiciler kanalı Minute Delay olmadan canlı izliyor.",
   "notify.delay_no_server_stop": "{channel} kanalının timeshift sunucusuna ulaşılamıyor: gecikmeli kanal durduruldu.",
   "notify.delay_restored": "{channel} yeniden Minute Delay ile oynatılıyor.",

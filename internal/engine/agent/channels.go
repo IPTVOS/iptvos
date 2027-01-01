@@ -163,7 +163,6 @@ func (a *Agent) ApplyChannels(list []channel.Config) int {
 		a.log.Info("channels stopped by Main's list (removed or changed)", "count", len(stop))
 	}
 	a.syncRecording()
-	a.pushP.Load().sync()
 	return len(ok)
 }
 
@@ -179,7 +178,6 @@ func sameStream(x, y channel.Config) bool {
 	x.Fingerprint, y.Fingerprint = false, false
 	x.Race, y.Race = false, false
 	x.LeavePoor, y.LeavePoor = false, false
-	x.Push, y.Push = nil, nil
 	if x.Direct() && y.Direct() && sameDirect(x, y) { // they read the first source only
 		x.Sources, y.Sources = nil, nil
 	}
@@ -217,9 +215,6 @@ func fromUplink(list []uplink.Channel) []channel.Config {
 			Options: channel.Options{GenPTS: c.GenPTS, NativeFrames: c.NativeFrames, Probesize: c.Probesize, LLOD: c.LLOD,
 				DirectSource: c.DirectSource, DirectStream: c.DirectStream, FPSRestart: c.FPSRestart, FPSThreshold: c.FPSThreshold,
 				AutoRestart: c.AutoRestart, RestartOnEdit: c.RestartOnEdit}}
-		for _, t := range c.Push {
-			cfg.Push = append(cfg.Push, channel.PushTarget{ID: t.ID, URL: t.URL})
-		}
 		for _, s := range c.Sources {
 			spec := source.Spec{URL: s.URL, Proxy: s.Proxy, UserAgent: s.UserAgent, Cookie: s.Cookie, Headers: s.Headers, HLSMaxBandwidth: s.HLSMaxBandwidth}
 			if p := s.Playout; p != nil {

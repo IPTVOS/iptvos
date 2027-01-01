@@ -4903,6 +4903,7 @@
   "notify.push_failed": "{channel} n'est pas envoyée vers {name} : {error}",
   "notify.push_no_server": "{channel} n'est pas envoyée vers {name} : aucun de ses serveurs de diffusion ne peut l'envoyer (hors ligne, ou agent trop ancien).",
   "notify.push_ok": "{channel} est de nouveau envoyée vers {name}.",
+  "notify.push_off": "{channel} ne doit plus être envoyée vers {name}.",
   "notify.delay_no_server_live": "Le serveur timeshift de {channel} est injoignable : les spectateurs la regardent en direct, sans le Minute Delay.",
   "notify.delay_no_server_stop": "Le serveur timeshift de {channel} est injoignable : la chaîne en différé est arrêtée.",
   "notify.delay_restored": "{channel} est de nouveau diffusée avec son Minute Delay.",

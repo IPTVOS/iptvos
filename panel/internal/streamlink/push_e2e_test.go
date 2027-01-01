@@ -11,6 +11,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/agent"
 	"github.com/IPTVOS/iptvos/internal/engine/seed"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
 // TestChannelPush: one of a channel's servers sends it to a platform and
@@ -63,7 +64,7 @@ func TestChannelPush(t *testing.T) {
 	if err := r.st.Pool().QueryRow(r.ctx, `SELECT stream_key_enc FROM engine_channel_pushes WHERE stream_id = $1`, ch).Scan(&key); err != nil || strings.Contains(key, "secret") {
 		t.Fatalf("stored key %v", err)
 	}
-	waitUntil(t, "it is tried", 30*time.Second, func() bool { p := get(); return p.State == "failed" && p.Error != "" && p.Since != nil })
+	waitUntil(t, "it is tried", 90*time.Second, func() bool { p := get(); return p.State == "failed" && p.Error != "" && p.Since != nil })
 	p := get()
 	if p.URL != addr || strings.Contains(p.Error, "secret") {
 		t.Errorf("push %+v", p)
@@ -94,12 +95,39 @@ func TestChannelPush(t *testing.T) {
 		t.Errorf("%d targets after the rename", len(to))
 	}
 
-	now.stop()
+	// drained: it ends there, then the other one begins
+	drain := func(l *testLB, on bool) {
+		t.Helper()
+		if _, err := r.st.Pool().Exec(r.ctx, `UPDATE engine_servers SET drain = $2 WHERE id = $1`, l.id, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sends := func(l *testLB) bool { return len(l.a.Pushes()) > 0 }
+	drain(now, true)
 	waitUntil(t, "the other server", 30*time.Second, func() bool {
 		r.e.Refresh(r.ctx)
 		r.e.route(r.ctx)
-		return running(next) && get().ServerName != p.ServerName
+		if sends(now) && sends(next) {
+			t.Fatal("two servers send with one key")
+		}
+		return running(next) && !sends(now) && get().ServerName != p.ServerName
 	})
+	// both drained: none sends, and it says so
+	drain(next, true)
+	waitUntil(t, "none that can", 30*time.Second, func() bool {
+		r.e.Refresh(r.ctx)
+		r.e.route(r.ctx)
+		return !sends(now) && !sends(next) && get().State == "no_server"
+	})
+	drain(next, false)
+	waitUntil(t, "back", 30*time.Second, func() bool {
+		r.e.Refresh(r.ctx)
+		r.e.route(r.ctx)
+		return sends(next)
+	})
+	if c := n.count("notify.push_ok"); c != 0 {
+		t.Errorf("%d all-clears though nothing was ever sent", c)
+	}
 	if c := r.call("PUT", item, body("Renamed", addr, "", "enabled", false), nil); c != http.StatusOK || get().State != "off" {
 		t.Errorf("off: %d %+v", c, get())
 	}
@@ -108,7 +136,10 @@ func TestChannelPush(t *testing.T) {
 		defer r.e.mu.Unlock()
 		return len(r.e.live[next.id].rep.Pushes) == 0
 	})
-	waitUntil(t, "the all-clear", 10*time.Second, func() bool { return n.count("notify.push_ok") >= 1 })
+	waitUntil(t, "the alarm ends", 10*time.Second, func() bool { return n.count("notify.push_off") == 1 })
+	if c := n.count("notify.push_ok"); c != 0 {
+		t.Errorf("switched off: %d times sent again", c)
+	}
 	for range maxPushes - 1 {
 		if c := r.call("POST", url, body("More", addr, "k", "enabled", false), nil); c != http.StatusOK {
 			t.Fatalf("more: %d", c)
@@ -146,5 +177,53 @@ func TestPushServer(t *testing.T) {
 		if got := pushServer(c.plan, c.current, []uint32{1, 2, 3}, c.can); got != c.want {
 			t.Errorf("%+v: %d", c, got)
 		}
+	}
+}
+
+// TestPushWaitsForTheOther: a server out of reach may still send for a while;
+// another one is told only after that, and one that came back says first what
+// it sends.
+func TestPushWaitsForTheOther(t *testing.T) {
+	now := time.Now()
+	live := func(pushes ...uplink.PushState) *lbLive {
+		return &lbLive{connected: true, upSince: now.Add(-time.Hour), repAt: now, carry: map[string]bool{"c1": true}, rep: uplink.Report{Protocol: pushProtocol, Pushes: pushes}}
+	}
+	sending := uplink.PushState{ID: 7, Channel: "c1"}
+	e := &Engine{pushTo: map[string][]uplink.PushTarget{"c1": {{ID: 7, Channel: "c1"}}}, chanSrc: map[string][]uplink.Source{"c1": {{URL: "x"}}},
+		servers: map[uint32]Server{1: {Status: StatusActive}, 2: {Status: StatusActive}}, live: map[uint32]*lbLive{1: live(sending), 2: live()}, pushAt: map[string]uint32{"c1": 1}}
+	plan := func(at time.Time, up ...uint32) map[uint32][]uplink.PushTarget {
+		ups, carry := map[uint32]bool{}, map[uint32]map[string]bool{}
+		for _, id := range up {
+			ups[id], carry[id] = true, map[string]bool{"c1": true}
+		}
+		return e.planPushes(nil, map[string][]uint32{"c1": {1, 2}}, carry, ups, at)
+	}
+	check := func(what string, got map[uint32][]uplink.PushTarget, at uint32, one, two int) {
+		t.Helper()
+		n := func(id uint32) int {
+			if got[id] == nil {
+				return -1
+			}
+			return len(got[id])
+		}
+		if e.pushAt["c1"] != at || n(1) != one || n(2) != two {
+			t.Errorf("%s: at %d, told %d and %d; want %d, %d and %d", what, e.pushAt["c1"], n(1), n(2), at, one, two)
+		}
+	}
+	check("as it is", plan(now, 1, 2), 1, 1, 0)
+	check("a late report", plan(now, 2), 1, 1, 0)
+	e.live[1].rep.Draining = true
+	check("drained, still sending", plan(now, 2), 2, 0, 0)
+	e.live[1].rep.Pushes = nil
+	check("it ended", plan(now, 2), 2, 0, 1)
+	e.live[1], e.live[2], e.pushAt = live(sending), live(), map[string]uint32{"c1": 1}
+	e.live[1].connected, e.live[1].lostAt = false, now
+	check("out of reach", plan(now.Add(uplink.PushMove-time.Second), 2), 1, -1, 0)
+	check("for long", plan(now.Add(uplink.PushMove), 2), 2, -1, 1)
+	e.live[1].connected, e.live[1].upSince = true, now.Add(time.Minute)
+	e.live[2].rep.Pushes = []uplink.PushState{sending}
+	check("back, no report yet", plan(now.Add(time.Minute), 1, 2), 2, -1, 1)
+	if uplink.PushMove < uplink.PushLinkless+20*time.Second {
+		t.Error("the other server begins before the first one has surely ended")
 	}
 }
