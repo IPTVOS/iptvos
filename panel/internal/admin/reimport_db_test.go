@@ -21,6 +21,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/db"
 	"github.com/IPTVOS/iptvos/panel/internal/provider"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
+	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/vod"
 	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
@@ -68,6 +69,7 @@ func newVODRig(t *testing.T) *vodRig {
 	r.st, r.c = store.New(pool), c
 	r.prov = provider.New(r.st, box, c, r.log)
 	r.vod = vod.New(r.st, box, r.log)
+	r.set = settings.New(r.st)
 	r.relay = vodremote.New([]byte("rig"))
 	r.playlist.Store("#EXTM3U\n")
 	private := webhooks.AllowPrivateSources

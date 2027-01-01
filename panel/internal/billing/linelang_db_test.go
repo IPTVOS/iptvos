@@ -11,6 +11,7 @@ import (
 func TestBoughtLineSpeaksTheBuyersLanguage(t *testing.T) {
 	e := newSales(t)
 	pkg := e.pkg("Any", 30, 1, 1000, 0)
+	t.Cleanup(func() { e.exec(`DELETE FROM restream_packages WHERE name = 'Relay'`) })
 	for lang, want := range map[string]string{"de": "de", "": "en", "xx": "en"} {
 		e.exec(`UPDATE customers SET lang = $2 WHERE id = $1`, e.c.ID, lang)
 		for _, kind := range []string{"line", "restream"} {
