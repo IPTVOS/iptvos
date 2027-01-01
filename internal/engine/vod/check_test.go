@@ -170,3 +170,38 @@ func TestShort(t *testing.T) {
 		}
 	}
 }
+
+// A file with a fault has its turn once, then the others; one that could not
+// be read is looked at again within the hour.
+func TestCheckTurns(t *testing.T) {
+	body := film()
+	n, j := home(t, "film.mkv", body, nil)
+	other := add(t, n, "other.mkv", append([]byte("another film"), body...))
+	c, ctx := n.check, context.Background()
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	c.decode = func() bool { return true }
+	c.damage = func(context.Context, string, float64) (string, error) { return "", nil }
+	os.WriteFile(c.path(j.ID), append([]byte{^body[0]}, body[1:]...), 0o640)
+	seen := map[string]int{}
+	for range 20 {
+		if id, s, ok := c.next(); ok {
+			seen[id]++
+			c.one(ctx, id, s)
+			now = now.Add(time.Second)
+		}
+	}
+	if seen[j.ID] != 1 || seen[other.ID] != 1 {
+		t.Fatalf("checked %v, want each once", seen)
+	}
+	wantFault(t, n, j.ID, uplink.VODFaultChanged)
+
+	c.set(other, c.m[other.ID], uplink.VODFaultUnreadable, "input/output error")
+	c.again()
+	if id, s, ok := c.next(); !ok || id != other.ID {
+		t.Fatal("a file that could not be read is not looked at again")
+	} else {
+		c.one(ctx, id, s)
+	}
+	wantFault(t, n, other.ID, "")
+}

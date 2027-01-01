@@ -249,7 +249,7 @@ func TestEarlyReader(t *testing.T) {
 	if _, err := r.Read(context.Background(), dst, time.Second); err != nil || seqOf(dst) != 0 || r.Skips != 0 {
 		t.Fatalf("the early reader lost its GOP: first %d, skips %d, %v", seqOf(dst), r.Skips, err)
 	}
-	c.t = c.t.Add(3 * time.Second)
+	c.t = c.t.Add(earlyCatch)
 	gop(1)
 	gop(150)
 	if b.first < 200 {
@@ -259,5 +259,43 @@ func TestEarlyReader(t *testing.T) {
 	gop(10)
 	if j, _ := b.NewEarlyReader(); j.seq != b.starts[len(b.starts)-1].seq {
 		t.Fatalf("starts before a joint")
+	}
+}
+
+// A client a little faster than the channel catches up without a skip, and the
+// buffer then shrinks to what it held before.
+func TestEarlyReaderSlowClient(t *testing.T) {
+	for _, speed := range []float64{1.15, 1.3, 2} {
+		c := &clock{t: time.Unix(1000, 0)}
+		b := New(time.Second, 1<<30)
+		b.now = c.now
+		seq := 0
+		tick := func() { // a packet every 10 ms, a GOP of 4 s
+			b.Append(pkt(seq), seq%400 == 0)
+			seq++
+			c.t = c.t.Add(10 * time.Millisecond)
+		}
+		for seq < 1280 {
+			tick()
+		}
+		r, ok := b.NewEarlyReader()
+		if !ok || r.seq != 800 {
+			t.Fatalf("starts at %d, want 800", r.seq)
+		}
+		dst, due := make([]byte, ts.PacketSize), 0.0
+		for range 4500 {
+			tick()
+			for due += speed; due >= 1 && r.seq < b.next; due-- {
+				if _, err := r.Read(context.Background(), dst, time.Second); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if r.Skips != 0 {
+			t.Errorf("at %.2fx: %d skips", speed, r.Skips)
+		}
+		if held := b.next - b.first; held > 500 {
+			t.Errorf("at %.2fx: %d packets are still held", speed, held)
+		}
 	}
 }

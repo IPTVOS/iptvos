@@ -29,12 +29,16 @@ import (
 //     and last 4 MB), one file a second at most;
 //   - once after the import: short parts decoded (ffx.Damaged), in an import
 //     slot and never more than half the time;
-//   - at once: a file a viewer could not be given, and one Main asks about.
+//   - at once: a file a viewer could not be given, and one Main asks about;
+//   - every hour again: a file that could not be read (a disk or a mount may
+//     have failed for a moment).
 const (
 	checkLook  = time.Hour
 	checkEvery = 7 * 24 * time.Hour
 	checkPause = time.Second
 	checkStart = time.Minute // after the start: viewers and the import first
+	checkAgain = 100         // unreadable files looked at again every hour
+	checkSave  = time.Minute // how often checks that found nothing new are written
 	maxFaults  = 500
 )
 
@@ -65,6 +69,9 @@ type checker struct {
 	ask  map[string]bool // files to check now; true: decode parts again
 	gone bool
 	wake chan struct{}
+
+	dirty bool // m has more than the file says
+	saved time.Time
 }
 
 func newChecker(n *Node) *checker {
@@ -108,12 +115,14 @@ func (c *checker) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			c.flush(0)
 			return
 		case <-wait.C:
 		case <-c.wake:
 		}
 		if c.now().Sub(looked) >= checkLook {
 			c.look()
+			c.again()
 			looked = c.now()
 		}
 		pause := time.Minute
@@ -125,7 +134,30 @@ func (c *checker) run(ctx context.Context) {
 				pause = 0
 			}
 		}
+		c.flush(checkSave)
 		wait.Reset(pause)
+	}
+}
+
+// again has the files checked now that could not be read.
+func (c *checker) again() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	left := checkAgain
+	for id, s := range c.m {
+		if s.Reason == uplink.VODFaultUnreadable && left > 0 {
+			c.ask[id] = c.ask[id]
+			left--
+		}
+	}
+}
+
+// flush writes the checks when the last time is at least after ago.
+func (c *checker) flush(after time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.dirty && c.now().Sub(c.saved) >= after {
+		c.save()
 	}
 }
 
@@ -155,7 +187,7 @@ func (c *checker) next() (id string, sample, ok bool) {
 			continue // look sees it come back
 		}
 		due := s.At
-		if !s.Sampled && decode {
+		if !s.Sampled && s.Reason == "" && decode { // one with a fault has its turn in a week: it must not keep the others waiting
 			due = time.Time{}
 		}
 		if c.now().Sub(due) >= checkEvery && (!ok || due.Before(at)) {
@@ -200,7 +232,7 @@ func (c *checker) look() {
 			changed = c.set(j, s, uplink.VODFaultMissing, "") || changed
 		case size[j.ID] != "":
 			changed = c.set(j, s, uplink.VODFaultChanged, size[j.ID]) || changed
-		case s.Reason == uplink.VODFaultMissing: // back: its content is checked next
+		case s.Reason == uplink.VODFaultMissing, s.Reason == uplink.VODFaultChanged && s.Detail != "": // back, or of its size again: its content is checked next
 			c.m[j.ID], changed = checkState{}, true
 		}
 	}
@@ -246,8 +278,11 @@ func (c *checker) one(ctx context.Context, id string, sample bool) {
 		return
 	}
 	c.mu.Lock()
-	s := c.m[id]
+	s, away := c.m[id], c.gone
 	c.mu.Unlock()
+	if away {
+		c.look() // the disk may be back
+	}
 	reason, detail := c.content(j)
 	if ctx.Err() != nil {
 		return
@@ -269,7 +304,7 @@ func (c *checker) one(ctx context.Context, id string, sample bool) {
 	} else if reason == "" && s.Reason == uplink.VODFaultDamaged {
 		reason, detail = s.Reason, s.Detail // found by decoding: only that clears it
 	}
-	if reason == uplink.VODFaultMissing || reason == uplink.VODFaultUnreadable {
+	if (reason == uplink.VODFaultMissing || reason == uplink.VODFaultUnreadable) && !c.anyThere() {
 		c.look() // all of them gone is the disk's fault, not the file's
 	}
 	if _, ok := c.n.local(id); !ok {
@@ -283,8 +318,19 @@ func (c *checker) one(ctx context.Context, id string, sample bool) {
 	s.At = c.now().UTC()
 	cur := c.m[id]
 	s.Reason, s.Detail, s.Since = cur.Reason, cur.Detail, cur.Since
-	c.set(j, s, reason, detail)
-	c.save()
+	if c.dirty = true; c.set(j, s, reason, detail) {
+		c.save()
+	}
+}
+
+// anyThere: a file of the library is on the disk.
+func (c *checker) anyThere() bool {
+	for _, j := range c.n.pipe.Ready() {
+		if _, err := os.Stat(c.path(j.ID)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // content compares a file with what was imported.
@@ -351,6 +397,7 @@ func (c *checker) save() {
 	if err != nil {
 		c.n.log.Warn("vod: file checks not saved", "err", err)
 	}
+	c.dirty, c.saved = false, c.now()
 }
 
 // faulty: something is wrong with the file (the import asks, holding its

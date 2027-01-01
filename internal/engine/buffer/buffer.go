@@ -47,7 +47,10 @@ type Buffer struct {
 	window   time.Duration
 	maxBytes int
 	holdMore bool // HoldUntilStart
-	now      func() time.Time
+
+	earlyLag   time.Duration // how far behind early readers began
+	earlyUntil time.Time     // until then a reader that far behind is not cut off
+	now        func() time.Time
 }
 
 // New returns a buffer that keeps the newest GOP, the GOP before it for
@@ -118,10 +121,15 @@ func (b *Buffer) evict() {
 	if keep > 0 && b.now().Sub(b.starts[keep].at) <= b.window {
 		keep--
 	}
-	for i := range b.starts[:keep] { // an early reader that began there has not caught up yet
-		if b.now().Before(b.starts[i].until) {
-			keep = i
-			break
+	if now := b.now(); now.Before(b.earlyUntil) { // early readers that have not caught up yet
+		for keep > 0 && now.Sub(b.starts[keep].at) < b.earlyLag {
+			keep--
+		}
+		for i := range b.starts[:keep] { // one that began there may still be connecting
+			if now.Before(b.starts[i].until) {
+				keep = i
+				break
+			}
 		}
 	}
 	for keep < len(b.starts)-1 && int(b.next-b.starts[keep].seq)*ts.PacketSize > b.maxBytes {
@@ -251,15 +259,16 @@ func (b *Buffer) NewReader() (*Reader, bool) {
 
 // Limits of NewEarlyReader.
 const (
-	earlyBehind = 5 * time.Second // never starts further behind than this
-	earlyCatch  = 5 * time.Second // how long it may take to catch up
+	earlyBehind = 5 * time.Second  // never starts further behind than this
+	earlyCatch  = 30 * time.Second // how long it may take to catch up
 )
 
 // NewEarlyReader is NewReader for a player that starts: while the newest
 // start point is younger than the window, the reader begins at the one
 // before it. The player gets that GOP at once and can show a picture, where
 // it would wait for its own buffer to fill at the speed of the channel. What
-// it reads is kept until it had the time to catch up. It never begins before
+// it reads is kept until it had the time to catch up: for a while the buffer
+// reaches back as far as the reader began, within the byte limit. It never begins before
 // a joint, nor more than earlyBehind behind.
 func (b *Buffer) NewEarlyReader() (*Reader, bool) {
 	b.mu.Lock()
@@ -271,7 +280,11 @@ func (b *Buffer) NewEarlyReader() (*Reader, bool) {
 	at, now := b.starts[n-1], b.now()
 	if n > 1 && !at.joint && now.Sub(at.at) < b.window {
 		if prev := &b.starts[n-2]; now.Sub(prev.at) <= earlyBehind {
-			prev.until = now.Add(earlyCatch)
+			if lag := now.Sub(prev.at); lag > b.earlyLag || !now.Before(b.earlyUntil) {
+				b.earlyLag = lag
+			}
+			b.earlyUntil = now.Add(earlyCatch)
+			prev.until = now.Add(earlyBehind)
 			at = *prev
 		}
 	}

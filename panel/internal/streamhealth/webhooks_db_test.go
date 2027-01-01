@@ -50,6 +50,17 @@ func TestOutageWebhooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.endIdle(ctx)
+	// deleted during its outage: told once
+	if _, err := pool.Exec(ctx, `UPDATE streams SET stopped_at = NULL WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	s.SourceFailures(id, 0, 1, false, true)
+	s.endIdle(ctx)
+	if _, err := pool.Exec(ctx, `DELETE FROM streams WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	s.endIdle(ctx)
+	s.endIdle(ctx)
 
 	rows, err := pool.Query(ctx, `SELECT event, body FROM webhook_outbox WHERE webhook_id = $1 ORDER BY id`, hk.ID)
 	if err != nil {
@@ -73,7 +84,7 @@ func TestOutageWebhooks(t *testing.T) {
 		}
 		got = append(got, ev+" "+v.Data.Reason)
 	}
-	if want := []string{"channel.down ", "channel.up playing", "channel.down ", "channel.up off"}; !slices.Equal(got, want) {
+	if want := []string{"channel.down ", "channel.up playing", "channel.down ", "channel.up off", "channel.down ", "channel.up off"}; !slices.Equal(got, want) {
 		t.Errorf("events = %v, want %v", got, want)
 	}
 }
