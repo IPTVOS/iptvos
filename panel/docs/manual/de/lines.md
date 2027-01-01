@@ -176,8 +176,16 @@ Neben Live-Kanälen, TV-Guide, Filmen und Serien bietet er:
 - **Von Anfang an** für die laufende Sendung, bei Kanälen mit Catch-up.
 - **Kanalnummern**: Nummer tippen, der Kanal spielt nach einem Moment oder mit
   Enter. **L** geht zurück zum letzten Kanal.
+- **Pause** bei einem Live-Kanal mit der Leertaste oder **K**. Die Abspieltaste über
+  dem Bild oder dieselbe Taste setzt mit dem fort, was gerade läuft.
+- **Titel anfragen**: Der Kunde sucht in einer der fünf Sprachen des Panels;
+  vorgewählt ist die Sprache des Players.
 - Tasten auf Tastatur, Headset und Sperrbildschirm: Wiedergabe, Pause, nächste
   Folge oder nächster Kanal. **?** oder **Tastenkürzel** im Menü zeigt alle Tasten.
+
+War die Verbindung weg, spielt der Player von selbst weiter, sobald sie wieder da
+ist. Eine Liste, die nicht geladen werden konnte, sagt das und bietet **Erneut
+versuchen** an.
 
 ---
 

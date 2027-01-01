@@ -171,8 +171,15 @@ line. Besides live channels, TV guide, movies and series it offers:
 - **From the start** for the programme on air, on channels with catch-up.
 - **Channel numbers**: type the number, the channel plays after a moment or with
   Enter. **L** goes back to the last channel.
+- **Pause** on a live channel with the space bar or **K**. The play button over the
+  picture, or the same key, goes on with what is on air now.
+- **Request a title**: the customer searches in one of the five languages of the
+  panel; the language of the player is chosen at first.
 - Keys on the keyboard, headset and lock screen: play, pause, next episode or
   channel. **?** or **Keyboard shortcuts** in the menu lists all keys.
+
+When the connection was gone, the player goes on by itself once it is back. A list
+that could not be loaded says so and offers **Try again**.
 
 ---
 
