@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight, CircleCheck, CircleSlash, Clock, FileVideo, Film, FolderOpen, Images, ListVideo, Loader2, Play, Plus, ScanSearch, Settings2, Shuffle, Trash2, Tv, TriangleAlert } from 'lucide-react';
 import { ServerPicker } from '../ServerPicker';
 import { useI18n } from '../../lib/i18n';
 import { useAuth } from '../../lib/auth';
 import { api } from '../../lib/api';
-import { useBouquets, useCategories, useLibraries, usePlayout, useSavePlayout, useVODItems } from '../../lib/queries';
+import { useBouquets, useCategories, useLibraries, usePlayout, useSavePlayout, useVODItemPages } from '../../lib/queries';
 import type { MediaInfo, PlayoutCheck, PlayoutEntry, PlayoutFolder, PlayoutItemInput, PlayoutPreview, VODEpisode, VODItem } from '../../lib/types';
 import {
   Alert, Button, Card, CardBody, CardHeader, Modal, EmptyState, Field, Input, MultiSelect, PageHeader, SearchInput, Select, Skeleton, Switch, cn, errorMessage, useToast, FormBar, useLeaveGuard } from '../../components/ui';
@@ -112,7 +112,8 @@ function AddDrawer({ onAdd, onClose }: { onAdd: (rows: Row[]) => void; onClose: 
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
   useEffect(() => { const h = setTimeout(() => setDebounced(q), 250); return () => clearTimeout(h); }, [q]);
-  const items = useVODItems({ library_id: lib, q: debounced, filter: '', sort: 'title', page: 1 });
+  const items = useVODItemPages(lib, debounced);
+  const found = items.data?.pages.flatMap((p) => p.items);
   const [open, setOpen] = useState<{ item: VODItem; episodes: VODEpisode[] } | null>(null);
   const [busy, setBusy] = useState(0);
 
@@ -162,8 +163,8 @@ function AddDrawer({ onAdd, onClose }: { onAdd: (rows: Row[]) => void; onClose: 
         </div>
       ) : (
         <div className="divide-y divide-border">
-          {items.data?.items.length === 0 && <p className="py-4 text-sm text-muted">{t('admin.no_results')}</p>}
-          {(items.data?.items ?? []).map((it) => (
+          {found?.length === 0 && <p className="py-4 text-sm text-muted">{t('admin.no_results')}</p>}
+          {(found ?? []).map((it) => (
             <div key={it.id} className="flex items-center gap-3 py-2">
               <Poster item={it} className="w-9 shrink-0" />
               <div className="min-w-0 flex-1">
@@ -176,6 +177,9 @@ function AddDrawer({ onAdd, onClose }: { onAdd: (rows: Row[]) => void; onClose: 
                   onClick={async () => setOpen({ item: it, episodes: await episodesOf(it) })}>{t('admin.playout_episodes')}</Button>}
             </div>
           ))}
+          {items.hasNextPage && (
+            <div className="flex justify-center pt-4"><Button loading={items.isFetchingNextPage} onClick={() => void items.fetchNextPage()}>{t('ui.show_more')}</Button></div>
+          )}
         </div>
       )}
     </Modal>
@@ -258,7 +262,8 @@ export function PlayoutEditPage() {
   const check = edited ? checked : ch?.check;
   const why = (list: Row[]) => [...new Set(list.filter((r) => r.status === 'skip').flatMap((r) => r.reasons))].map((r) => t(`admin.check_${r}`)).join(' · ');
 
-  const change = (next: Row[]) => { setRows(next); setDirtyItems(true); };
+  const edits = useRef(0);
+  const change = (next: Row[]) => { edits.current++; setRows(next); setDirtyItems(true); };
   const moveGroup = (i: number, d: number) => {
     const g = [...groups];
     const j = i + d;
@@ -277,17 +282,18 @@ export function PlayoutEditPage() {
   const submit = async () => {
     setError('');
     const items = toItems(groups);
+    const sent = edits.current; // changed again while it is saved: that is still to be saved
     try {
       if (isNew) {
         if (!name.trim()) { setError(t('admin.playout_name_required')); return; }
         if (!items.length) { setError(t('admin.playout_items_required')); return; }
         const r = await save.mutateAsync({ create: { name: name.trim(), logo_url: logo, category_ids: catIds, bouquet_ids: bqIds, items, server_ids: serverIds } });
-        setDirtyItems(false); // the page stays, with the channel as saved
+        setDirtyItems(edits.current !== sent); // the page stays, with the channel as saved
         toast(t('admin.playout_created'));
         leave(() => nav(`/playout/${r.stream_id}`, { replace: true }));
       } else {
         const r = await save.mutateAsync({ id: id!, update: { items, restart } });
-        setDirtyItems(false); // the saved programme comes back from the panel (durations, positions)
+        if (edits.current === sent) setDirtyItems(false); // the saved programme comes back from the panel (durations, positions)
         toast(r.restarted ? t('admin.playout_saved_restarted') : t('admin.saved'));
       }
     } catch (e) { setError((e as Error).message); }

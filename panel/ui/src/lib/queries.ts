@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './api';
 import { useAuth } from './auth';
 import type { StoreModule, StorePageData } from './store';
@@ -932,15 +932,13 @@ export function useLibraryAction() {
 
 
 
-export interface ItemQuery { library_id: number; q: string; filter: string; sort: string; page: number }
-
-export const useVODItems = (f: ItemQuery) =>
-  useQuery({
-    queryKey: ['vod-items', f],
-    queryFn: () => api<{ items: VODItem[]; total: number; per_page: number }>('GET',
-      `/api/admin/vod/items?${new URLSearchParams({ library_id: String(f.library_id), q: f.q, filter: f.filter, sort: f.sort, page: String(f.page) })}`),
-    enabled: f.library_id > 0,
-    placeholderData: (prev) => prev,
+/** The titles of a library by name, one page after the other (to pick from). */
+export const useVODItemPages = (library: number, q: string) =>
+  useInfiniteQuery({
+    queryKey: ['vod-items', 'pages', library, q], enabled: library > 0, initialPageParam: 1, placeholderData: keepPreviousData,
+    queryFn: ({ pageParam }) => api<{ items: VODItem[]; total: number; per_page: number }>('GET',
+      `/api/admin/vod/items?${new URLSearchParams({ library_id: String(library), q, filter: '', sort: 'title', page: String(pageParam) })}`),
+    getNextPageParam: (last, _, page) => (page * last.per_page < last.total ? page + 1 : undefined),
   });
 
 /** `poll` false (no TMDB key): metadata will not arrive, so the item is not re-fetched every 5 s. */
