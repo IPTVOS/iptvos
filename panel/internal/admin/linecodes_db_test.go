@@ -2,10 +2,12 @@ package admin
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/panel/internal/adminauth"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/credit"
 	"github.com/IPTVOS/iptvos/panel/internal/plans"
@@ -87,6 +89,13 @@ func TestLineCodes(t *testing.T) {
 	}
 	if p, l, m, u := due(); p+l+m != 0 || u != 3 {
 		t.Errorf("unused codes: %d due, %d ending, %d mailed, %d unused", p, l, m, u)
+	}
+	r := httptest.NewRequest("GET", "/api/admin/lines?state=unused", nil)
+	r = r.WithContext(adminauth.WithPrincipal(r.Context(), &adminauth.Principal{Admin: res, Role: res.Role}))
+	if q, ok := lineQuery(r, own); !ok {
+		t.Error("the list knows no unused codes")
+	} else if _, total, _, err := e.st.LinePage(e.ctx, q); err != nil || total != 3 {
+		t.Errorf("the list of unused codes: %d, %v", total, err)
 	}
 	// extended before its first use: more time, no end yet
 	var v lineView
