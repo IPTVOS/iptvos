@@ -650,3 +650,34 @@ func TestOpenSkipsStrayDirectoriesAndChecksThresholds(t *testing.T) {
 		t.Fatal("stop below prune accepted")
 	}
 }
+
+// Deleting that frees nothing does not go on chunk by chunk with every
+// check; it goes on at once when the space comes late.
+func TestPruneFreesNothing(t *testing.T) {
+	r := newRig(t)
+	f := r.feeder("news")
+	f.seconds(300)
+	f.close()
+	chunks := func() int { return r.s.Lookup("news").Status().Chunks }
+	all := chunks()
+	if all < 20 {
+		t.Fatalf("%d chunks", all)
+	}
+	free := uint64(40)
+	r.s.opt.Disk.FloorBytes = 1
+	r.s.opt.Disk.Usage = func(string) (Usage, error) { return Usage{Total: 1000, Free: free}, nil }
+	for range 360 { // an hour of checks
+		r.s.Check()
+		r.clk.Add(10 * time.Second)
+	}
+	if left := chunks(); left < all-3 || left == all {
+		t.Fatalf("%d chunks, %d left after an hour", all, left)
+	}
+	// the space of the last one shows up late: the next goes at once
+	left := chunks()
+	free = 50
+	r.s.Check()
+	if chunks() != left-1 {
+		t.Fatalf("%d chunks, want %d", chunks(), left-1)
+	}
+}

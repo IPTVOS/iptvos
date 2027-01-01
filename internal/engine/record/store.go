@@ -169,7 +169,22 @@ type Store struct {
 	last     DiskStatus
 	pruned   uint64
 	expired  uint64
+	futile   futile
 }
+
+// futile: deleting a chunk freed nothing (something else fills the disk, a
+// snapshot or an open file keeps the space): the next one waits, longer each
+// time, or until there is more free space after all.
+type futile struct {
+	free  uint64 // after that deletion
+	wait  time.Duration
+	until time.Time
+}
+
+const (
+	futileWait    = 10 * time.Minute
+	futileMaxWait = 6 * time.Hour
+)
 
 // Open opens (and repairs) every archive in dir.
 func Open(dir string, opt Options) (*Store, error) {
@@ -340,17 +355,25 @@ func (s *Store) Check() Level {
 	o := s.opt.Disk
 	u, err := o.Usage(s.dir)
 	pressed := func(u Usage) bool { return u.UsedPct() >= o.PrunePct || u.Free < o.FloorBytes }
-	for err == nil && pressed(u) {
+	s.mu.Lock()
+	stuck := s.futile
+	s.mu.Unlock()
+	if err == nil && (!pressed(u) || u.Free > stuck.free) {
+		stuck = futile{}
+	}
+	for err == nil && pressed(u) && !s.opt.Now().Before(stuck.until) {
 		if !s.dropOldest() {
 			break
 		}
 		prev := u.Free
 		if u, err = o.Usage(s.dir); err == nil && u.Free <= prev {
-			// deleting frees nothing (something else fills the disk, or the
-			// files are still open): do not wipe every archive in one go
-			s.opt.Log.Warn("ALARM record: deleting catch-up frees no space", "dir", s.dir, "used_pct", u.UsedPct())
+			// do not wipe every archive for nothing
+			stuck.wait = min(max(2*stuck.wait, futileWait), futileMaxWait)
+			stuck.free, stuck.until = u.Free, s.opt.Now().Add(stuck.wait)
+			s.opt.Log.Warn("ALARM record: deleting catch-up frees no space", "dir", s.dir, "used_pct", u.UsedPct(), "next_try_in", stuck.wait.String())
 			break
 		}
+		stuck = futile{}
 	}
 	st := DiskStatus{Dir: s.dir, WarnPct: o.WarnPct, PrunePct: o.PrunePct, StopPct: o.StopPct, Floor: o.FloorBytes,
 		CheckedAt: s.opt.Now()}
@@ -374,7 +397,7 @@ func (s *Store) Check() Level {
 	if lvl != s.level {
 		s.opt.Log.Warn("record: disk level", "dir", s.dir, "level", lvl.String(), "used_pct", st.UsedPct, "free", st.Free)
 	}
-	s.level, s.last = lvl, st
+	s.level, s.last, s.futile = lvl, st, stuck
 	s.mu.Unlock()
 	return lvl
 }
