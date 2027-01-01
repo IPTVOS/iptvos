@@ -15,16 +15,41 @@ import (
 // that is only kept running gives its provider connection to a viewer's
 // channel: Main's yield (control.go) ends the hold, and the channel is left
 // alone for keepYield before it is started again.
+//
+// The kept channels do not start at the same moment: a list with hundreds of
+// them (a bulk edit, a window that begins, a server that comes back) would
+// open that many provider connections and ingests at once. They take turns,
+// one every keepEvery, each channel once (it has one goroutine); a channel
+// that runs already (a viewer has it) needs no turn. A viewer's start does
+// not go through the turns and never waits behind them.
 
 const (
-	keepRetry = 5 * time.Second  // after a failed start or a stop
-	keepYield = 30 * time.Second // after it gave its connection away
+	keepRetry    = 5 * time.Second        // after a failed start or a stop
+	keepYield    = 30 * time.Second       // after it gave its connection away
+	keepEvery    = 200 * time.Millisecond // between two starts: five a second
+	keepRetryMax = time.Minute            // between two tries of a channel the server has no room for
 )
 
 type keeper struct {
 	mu           sync.Mutex
 	on           map[string]*kept
-	retry, yield time.Duration // 0: keepRetry, keepYield (tests shorten them)
+	next         time.Time                     // the next free turn to start one
+	retry, yield time.Duration                 // 0: keepRetry, keepYield (tests shorten them)
+	every        time.Duration                 // 0: keepEvery
+	started      func(id string, at time.Time) // tests: a turn was taken
+}
+
+// turn reserves the next turn to start a kept channel and says how long it
+// is away.
+func (k *keeper) turn(now time.Time) time.Duration {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	at := k.next
+	if at.Before(now) {
+		at = now
+	}
+	k.next = at.Add(cmp.Or(k.every, keepEvery))
+	return at.Sub(now)
 }
 
 // kept is one channel that is kept running.
@@ -75,6 +100,7 @@ func (a *Agent) keepRunning(ctx context.Context, id string, x *kept) {
 		}
 	}
 	retry := cmp.Or(a.keep.retry, keepRetry)
+	fails := 0 // starts refused in a row
 	for ctx.Err() == nil {
 		x.mu.Lock()
 		wait := time.Until(x.until)
@@ -91,13 +117,25 @@ func (a *Agent) keepRunning(ctx context.Context, id string, x *kept) {
 			}
 			continue
 		}
+		if a.runningChannel(id) == nil { // it would start: in its turn
+			if d := a.keep.turn(time.Now()); d > 0 && !pause(d) {
+				return
+			}
+			if f := a.keep.started; f != nil {
+				f(id, time.Now())
+			}
+		}
 		ch, err := a.channel(id)
-		if err != nil {
-			if !pause(retry) {
+		if err != nil { // no room on the server, say: asked again ever more rarely, up to keepRetryMax apart
+			if fails < 6 {
+				fails++
+			}
+			if !pause(min(retry<<(fails-1), max(keepRetryMax, retry))) {
 				return
 			}
 			continue
 		}
+		fails = 0
 		if !x.hold(ch) {
 			continue
 		}

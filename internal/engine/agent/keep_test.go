@@ -1,10 +1,14 @@
 package agent
 
 import (
+	"fmt"
 	"net/http/httptest"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/IPTVOS/iptvos/internal/engine/admission"
 	"github.com/IPTVOS/iptvos/internal/engine/tstest"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
@@ -64,5 +68,100 @@ func TestLBKeepRunning(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if running() {
 		t.Fatal("a channel that is not kept was started again")
+	}
+}
+
+// TestLBKeepRunningTakesTurns: 500 channels to keep running do not start at
+// the same moment. They take turns, each starts once, and a viewer's start
+// does not wait behind them: neither that of another channel nor that of a
+// kept channel whose turn is far away.
+func TestLBKeepRunningTakesTurns(t *testing.T) {
+	const n, every = 500, 8 * time.Millisecond
+	var mu sync.Mutex
+	starts := map[string][]time.Time{}
+	// the source first: it is closed last, after the agent that reads it 501 times
+	src := httptest.NewServer(tstest.Serve(&tstest.Gen{FPS: 25, ADTS: true}, -1, 40*time.Millisecond))
+	t.Cleanup(src.Close)
+	m := newTestMain(t)
+	r := newLBRig(t, m, 9, uplink.Policy{}, func(a *Agent) {
+		a.keep.retry, a.keep.every = 50*time.Millisecond, every
+		a.adm = admission.New(admission.Budget{}) // the rig's buffer budget is for a handful of channels
+		a.keep.started = func(id string, at time.Time) {
+			mu.Lock()
+			starts[id] = append(starts[id], at)
+			mu.Unlock()
+		}
+	})
+	waitUntil(t, "connected", 5*time.Second, connected(r))
+	list := []uplink.Channel{{ID: "c9000", Num: 9000, Sources: []uplink.Source{{URL: src.URL}}}} // a viewer's channel
+	for i := 1; i <= n; i++ {
+		list = append(list, uplink.Channel{ID: fmt.Sprintf("c%d", i), Num: uint64(i), KeepRunning: true, Sources: []uplink.Source{{URL: src.URL}}})
+	}
+	began := time.Now()
+	if !m.hub.Send(9, uplink.Message{Type: uplink.MsgChannels, Channels: list}) {
+		t.Fatal("not sent")
+	}
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(starts)
+	}
+	waitUntil(t, "the first kept channels started", 5*time.Second, func() bool { return count() >= 20 })
+	if c := count(); c > n/2 {
+		t.Fatalf("%d of %d channels started within %v: they do not take turns", c, n, time.Since(began))
+	}
+	// a viewer comes while most of them still wait for their turn
+	late := ""
+	mu.Lock()
+	for i := n; i > 0 && late == ""; i-- {
+		if id := fmt.Sprintf("c%d", i); starts[id] == nil {
+			late = id
+		}
+	}
+	mu.Unlock()
+	for _, id := range []string{"c9000", late} {
+		at := time.Now()
+		if _, err := r.a.channel(id); err != nil {
+			t.Fatalf("a viewer's start of %s: %v", id, err)
+		}
+		if d := time.Since(at); d > 500*time.Millisecond {
+			t.Fatalf("a viewer's start of %s waited %v behind the kept channels", id, d)
+		}
+	}
+	waitUntil(t, "every kept channel runs", 60*time.Second, func() bool {
+		running := 0
+		for _, c := range r.a.Status().Channels {
+			if c.Running && c.ID != "c9000" {
+				running++
+			}
+		}
+		return running == n
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	var all []time.Time
+	for id, at := range starts {
+		if len(at) != 1 {
+			t.Errorf("%s took %d turns, want one", id, len(at))
+		}
+		all = append(all, at...)
+	}
+	if len(starts[late]) != 0 && r.a.runningChannel(late) == nil {
+		t.Errorf("%s, which a viewer started, does not run", late)
+	}
+	slices.SortFunc(all, func(a, b time.Time) int { return a.Compare(b) })
+	// the turns are every apart: the whole takes about n turns, and no tenth of a second holds many more than its share
+	if span := all[len(all)-1].Sub(all[0]); span < time.Duration(len(all)-1)*every*9/10 {
+		t.Errorf("%d starts within %v, want at least %v", len(all), span, time.Duration(len(all)-1)*every*9/10)
+	}
+	share := int(100*time.Millisecond/every) + 1
+	for i := range all {
+		j := i
+		for j < len(all) && all[j].Sub(all[i]) < 100*time.Millisecond {
+			j++
+		}
+		if j-i > 2*share {
+			t.Fatalf("%d starts within 100 ms, want at most about %d", j-i, share)
+		}
 	}
 }
