@@ -787,6 +787,10 @@ export interface SettingsValues {
   retain_ip_history_days: number;
   watch_history: boolean;
   retain_watch_history_days: number;
+  retain_refusals_days: number;
+  ua_refuse_empty: boolean;
+  country_mode: 'off' | 'allow' | 'block';
+  country_list: string; // ISO codes, "AT,DE"
   retain_stats_days: number;
   share_max_ips: number;
   share_max_countries: number;

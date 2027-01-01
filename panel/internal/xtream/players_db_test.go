@@ -177,6 +177,19 @@ func (p *playerPanel) line(kind, password string, channels ...int64) *store.User
 	return u
 }
 
+// doUA is a GET or HEAD with this User-Agent ("": none).
+func (p *playerPanel) doUA(method, target, ua string) *httptest.ResponseRecorder {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	r := httptest.NewRequestWithContext(ctx, method, target, nil)
+	if ua != "" {
+		r.Header.Set("User-Agent", ua)
+	}
+	w := httptest.NewRecorder()
+	p.mux.ServeHTTP(w, r)
+	return w
+}
+
 func (p *playerPanel) do(method, target string, body url.Values) *httptest.ResponseRecorder {
 	var rd io.Reader
 	if body != nil {

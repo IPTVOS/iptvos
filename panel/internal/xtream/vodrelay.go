@@ -11,6 +11,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/auth"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/refusals"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
@@ -99,12 +100,14 @@ func (h *Handler) vodRelay(w http.ResponseWriter, r *http.Request) {
 	t, err := h.links.Open(r.PathValue("token"))
 	if err != nil || (t.Kind != secure.PlayMovie && t.Kind != secure.PlaySeries) {
 		h.failedLogin(r, "play")
+		h.auth.RefusedRequest(refusals.BadLink, httpx.ClientIP(r)) // the link itself is not kept
 		httpx.Text(w, r, h.b, http.StatusNotFound, "error.stream_not_found")
 		return
 	}
 	ctx := r.Context()
 	u, err := h.auth.UserByID(ctx, t.LineID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && secure.PasswordFingerprint(u.PasswordHash) != t.PassFP) {
+		h.auth.RefusedRequest(refusals.BadLink, httpx.ClientIP(r))
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.link_expired")
 		return
 	}
@@ -113,14 +116,16 @@ func (h *Handler) vodRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.linkOpens(ctx, t, httpx.ClientIP(r), time.Now()) {
+		h.auth.RefusedLine(refusals.BadLink, u, httpx.ClientIP(r))
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.link_reload")
 		return
 	}
-	if err = auth.CheckAccount(u); err == nil {
-		err = h.auth.CheckClient(ctx, u, httpx.ClientIP(r), r.UserAgent())
+	if err = auth.CheckAccount(u); err != nil {
+		h.auth.Refused(ctx, u, err, httpx.ClientIP(r))
+	} else {
+		err = h.auth.CheckClient(ctx, u, httpx.ClientIP(r), r.UserAgent()) // remembers its own refusals
 	}
 	if err != nil {
-		h.auth.Refused(ctx, u, err, httpx.ClientIP(r))
 		h.playError(w, r, err)
 		return
 	}

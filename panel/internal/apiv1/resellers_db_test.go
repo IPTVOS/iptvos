@@ -196,7 +196,7 @@ func TestConnectionsAndActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.st.TouchLineIP(e.ctx, u.ID, "198.51.100.7", "DE", "TestPlayer/1.0"); err != nil {
+	if err := e.st.TouchLineIP(e.ctx, u.ID, "198.51.100.7", "DE", "TestPlayer/1.0", nil); err != nil {
 		t.Fatal(err)
 	}
 	act := e.ok(call{method: "GET", path: fmt.Sprintf("/api/v1/lines/%d/activity", u.ID), key: mk}, 200)

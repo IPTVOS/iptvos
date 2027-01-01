@@ -78,7 +78,7 @@ func (h *Handler) legacy(name string, login func(*http.Request) (string, string)
 
 // countQuietly counts a request over an address that is off, if a line that
 // may use the panel sent it. Nothing else follows from the request: no failed
-// login is counted, no line locked, no address banned, nothing kept on the
+// login or refusal is counted, no line locked, no address banned, nothing kept on the
 // line. The check runs after the answer is decided and beside it, so neither
 // the answer nor its time says whether the login was right. Only a few run at
 // once; a request that finds them busy is not counted.
@@ -97,7 +97,7 @@ func (h *Handler) countQuietly(r *http.Request, name, username, password string)
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		u, ok := h.auth.Peek(ctx, username, password)
-		if !ok || u.Kind == "mag" || auth.CheckAccount(u) != nil || h.auth.CheckGuide(ctx, u, ip, "") != nil {
+		if !ok || u.Kind == "mag" || auth.CheckAccount(u) != nil || h.auth.LookGuide(u, ip) != nil {
 			return
 		}
 		h.c.CountUse(ctx, settings.LegacyCounter(name), time.Now())

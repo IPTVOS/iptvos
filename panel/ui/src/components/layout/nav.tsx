@@ -1,7 +1,7 @@
 import { useCallback, type ReactNode } from 'react';
 import {
   Activity, ArrowUpDown, Boxes, Briefcase, Cable, CalendarClock, ChartLine, Clapperboard, Coins, Store, Contact, Flag, FolderTree, HardDrive, History, Inbox,
-  ArrowRightLeft, BarChart3, DatabaseBackup, PackageCheck, Puzzle, Eye, LayoutTemplate, FileBarChart, LayoutDashboard, Layers, Megaphone, Library, LifeBuoy, MonitorPlay, Package, Receipt, Server, Settings, ShoppingBag, Siren, Sparkles, Truck, Tv, UserCog, Users, Wrench } from 'lucide-react';
+  ArrowRightLeft, BarChart3, DatabaseBackup, PackageCheck, Puzzle, Eye, LayoutTemplate, FileBarChart, LayoutDashboard, Layers, Megaphone, Library, LifeBuoy, MonitorPlay, Package, Receipt, Server, Settings, ShieldX, ShoppingBag, Siren, Sparkles, Truck, Tv, UserCog, Users, Wrench } from 'lucide-react';
 import type { Accent } from '../ui';
 import { useAuth } from '../../lib/auth';
 import { isResellerRole } from '../../lib/types';
@@ -52,6 +52,8 @@ export const staffNav: NavSection[] = [
       // like a restream (a tab: /incidents?tab=restream)
       { beta: true, to: '/incidents', icon: <Siren />, label: 'admin.nav_incidents', count: 'incidents' },
       { to: '/connections', icon: <Activity />, label: 'admin.nav_connections', count: 'connections' },
+      // what the panel refused over all lines: wrong sign-ins, blocked addresses, the security rules
+      { to: '/refusals', icon: <ShieldX />, label: 'admin.nav_refusals' },
       { to: '/statistics', icon: <ChartLine />, label: 'admin.nav_statistics' },
     ],
   },
