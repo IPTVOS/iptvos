@@ -184,17 +184,19 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 		if err := tx.QueryRow(ctx, `INSERT INTO vod_items (library_id, kind, folder, title, original_title, year, tmdb_id, imdb_id, overview, poster, backdrop, genres, rating, runtime, release_date, actors, director, trailer, language)
 			VALUES ($1, $2, $3, $4, $5, NULLIF($6, 0), NULLIF($7, 0), $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 			ON CONFLICT (library_id, folder) DO UPDATE SET updated_at = now(),
-				title = CASE WHEN vod_items.metadata_at IS NULL AND cardinality(vod_items.genre_ids) = 0 THEN EXCLUDED.title ELSE vod_items.title END,
+				title = `+own("vod_items", "title", `CASE WHEN vod_items.metadata_at IS NULL AND cardinality(vod_items.genre_ids) = 0 THEN EXCLUDED.title ELSE vod_items.title END`)+`,
 				original_title = COALESCE(NULLIF(vod_items.original_title, ''), EXCLUDED.original_title),
-				year = COALESCE(vod_items.year, EXCLUDED.year), tmdb_id = COALESCE(vod_items.tmdb_id, EXCLUDED.tmdb_id),
-				imdb_id = COALESCE(NULLIF(vod_items.imdb_id, ''), EXCLUDED.imdb_id), overview = COALESCE(NULLIF(vod_items.overview, ''), EXCLUDED.overview),
-				poster = COALESCE(NULLIF(vod_items.poster, ''), EXCLUDED.poster), backdrop = COALESCE(NULLIF(vod_items.backdrop, ''), EXCLUDED.backdrop),
-				genres = CASE WHEN cardinality(vod_items.genres) = 0 THEN EXCLUDED.genres ELSE vod_items.genres END,
-				rating = CASE WHEN vod_items.rating = 0 THEN EXCLUDED.rating ELSE vod_items.rating END,
-				runtime = CASE WHEN vod_items.runtime = 0 THEN EXCLUDED.runtime ELSE vod_items.runtime END,
-				release_date = COALESCE(vod_items.release_date, EXCLUDED.release_date),
-				actors = COALESCE(NULLIF(vod_items.actors, ''), EXCLUDED.actors), director = COALESCE(NULLIF(vod_items.director, ''), EXCLUDED.director),
-				trailer = COALESCE(NULLIF(vod_items.trailer, ''), EXCLUDED.trailer),
+				year = `+own("vod_items", "year", `COALESCE(vod_items.year, EXCLUDED.year)`)+`, tmdb_id = COALESCE(vod_items.tmdb_id, EXCLUDED.tmdb_id),
+				imdb_id = COALESCE(NULLIF(vod_items.imdb_id, ''), EXCLUDED.imdb_id), overview = `+own("vod_items", "overview", `COALESCE(NULLIF(vod_items.overview, ''), EXCLUDED.overview)`)+`,
+				poster = `+own("vod_items", "poster", `COALESCE(NULLIF(vod_items.poster, ''), EXCLUDED.poster)`)+`,
+				backdrop = `+own("vod_items", "backdrop", `COALESCE(NULLIF(vod_items.backdrop, ''), EXCLUDED.backdrop)`)+`,
+				genres = `+own("vod_items", "genres", `CASE WHEN cardinality(vod_items.genres) = 0 THEN EXCLUDED.genres ELSE vod_items.genres END`)+`,
+				rating = `+own("vod_items", "rating", `CASE WHEN vod_items.rating = 0 THEN EXCLUDED.rating ELSE vod_items.rating END`)+`,
+				runtime = `+own("vod_items", "runtime", `CASE WHEN vod_items.runtime = 0 THEN EXCLUDED.runtime ELSE vod_items.runtime END`)+`,
+				release_date = `+own("vod_items", "release_date", `COALESCE(vod_items.release_date, EXCLUDED.release_date)`)+`,
+				actors = `+own("vod_items", "actors", `COALESCE(NULLIF(vod_items.actors, ''), EXCLUDED.actors)`)+`,
+				director = `+own("vod_items", "director", `COALESCE(NULLIF(vod_items.director, ''), EXCLUDED.director)`)+`,
+				trailer = `+own("vod_items", "trailer", `COALESCE(NULLIF(vod_items.trailer, ''), EXCLUDED.trailer)`)+`,
 				language = COALESCE(NULLIF(vod_items.language, ''), EXCLUDED.language)
 			RETURNING id, (xmax = 0)`,
 			lib, kind, key, strings.TrimSpace(t.Title), t.OriginalTitle, t.Year, t.TMDB, t.IMDB, t.Overview, t.Poster, t.Backdrop, genres, t.Rating, t.Runtime, t.ReleaseDate, t.Actors, t.Director, t.Trailer, t.Language).
@@ -226,8 +228,10 @@ func upsertRemoteTitles(ctx context.Context, tx pgx.Tx, libraryID int, kind stri
 			if err := tx.QueryRow(ctx, `INSERT INTO vod_episodes (item_id, season, episode, title, overview, air_date, still, runtime)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 				ON CONFLICT (item_id, season, episode) DO UPDATE SET
-					title = COALESCE(NULLIF(vod_episodes.title, ''), EXCLUDED.title), overview = COALESCE(NULLIF(vod_episodes.overview, ''), EXCLUDED.overview),
-					air_date = COALESCE(vod_episodes.air_date, EXCLUDED.air_date), still = COALESCE(NULLIF(vod_episodes.still, ''), EXCLUDED.still),
+					title = `+own("vod_episodes", "title", `COALESCE(NULLIF(vod_episodes.title, ''), EXCLUDED.title)`)+`,
+					overview = `+own("vod_episodes", "overview", `COALESCE(NULLIF(vod_episodes.overview, ''), EXCLUDED.overview)`)+`,
+					air_date = `+own("vod_episodes", "air_date", `COALESCE(vod_episodes.air_date, EXCLUDED.air_date)`)+`,
+					still = `+own("vod_episodes", "still", `COALESCE(NULLIF(vod_episodes.still, ''), EXCLUDED.still)`)+`,
 					runtime = CASE WHEN vod_episodes.runtime = 0 THEN EXCLUDED.runtime ELSE vod_episodes.runtime END
 				RETURNING id, (xmax = 0)`, itemID, e.Season, e.Episode, e.Title, e.Overview, e.AirDate, e.Still, e.Runtime).Scan(&epID, &newEp); err != nil {
 				return nil, mapErr(err)

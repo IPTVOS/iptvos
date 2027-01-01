@@ -246,7 +246,16 @@ func (h *Handler) getItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cat, _ := h.st.ItemCategory(r.Context(), id) // manual category (nil: automatic genre category)
-	httpx.JSON(w, http.StatusOK, map[string]any{"item": it, "files": files, "episodes": eps, "category_id": cat})
+	// edited by hand (titleedit.go): what was found for the operator's own fields, the seasons' own
+	// details, and the language the texts are in
+	own, _ := h.st.ItemOwn(r.Context(), id)
+	seasons, _ := h.st.ItemSeasonDetails(r.Context(), id)
+	seasonList := make([]store.Season, 0, len(seasons))
+	for _, s := range seasons {
+		seasonList = append(seasonList, s)
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"item": it, "files": files, "episodes": eps, "category_id": cat,
+		"found": own.Found, "seasons": seasonList, "language": h.st.ItemLanguage(r.Context(), id)})
 }
 
 func (h *Handler) refreshItem(w http.ResponseWriter, r *http.Request) {

@@ -192,6 +192,21 @@ Titel nach so vielen Tagen neu; ist es aus, bekommt ein Titel seine Metadaten
 einmal, und die Schaltfläche **TMDB** auf **Bibliothek › Filme** und **Serien**
 holt sie von Hand neu.
 
+**Zuordnungsregeln** helfen, wenn eine Datei oder ein Playlist-Eintrag einen
+Titel hat, den TMDB nicht findet. Trag den **Titel der Datei oder des
+Playlist-Eintrags** so ein, wie er im Dateinamen oder in der Playlist steht: Das
+Panel liest ihn wie beim Import, `Quiet Valley (2018)`,
+`Quiet.Valley.2018.1080p.mkv` und `DE | Quiet Valley (2018)` sind also dieselbe
+Regel, und bei einer Serie genügt der Name einer ihrer Folgen. Eine Regel mit
+Jahr gilt nur für den Titel dieses Jahres, ohne Jahr für jedes. Groß- und
+Kleinschreibung, Akzente und Satzzeichen spielen keine Rolle. Wähle unter
+**Suchen nach** entweder **Suchtitel** und trag den Titel ein, nach dem
+stattdessen gesucht wird (er darf eine Zahl sein, etwa `1917`), oder **TMDB-ID**
+und trag die Nummer des richtigen Titels ein. Wähle **Film** oder **Serien** und
+klick **Regel hinzufügen**. Ein Name, in dem kein Titel steht, wird abgelehnt.
+Eine Regel wirkt, wenn ein neuer Titel zugeordnet wird; bereits zugeordnete
+Titel bleiben, wie sie sind.
+
 ---
 
 ## 5. Domains
