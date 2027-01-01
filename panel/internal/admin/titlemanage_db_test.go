@@ -158,6 +158,9 @@ func TestTitlesBulk(t *testing.T) {
 		if int(out["done"].(float64)) != done || int(out["failed"].(float64)) != failed || int(out["skipped"].(float64)) != skipped {
 			t.Fatalf("%s: %v, want %d done, %d failed, %d skipped", action, out, done, failed, skipped)
 		}
+		if left := out["failed_keys"].([]any); len(left) != failed || failed == 1 && left[0] != keys[0] {
+			t.Fatalf("%s: failed titles %v", action, left)
+		}
 	}
 	cat, err := r.st.CreateCategory(r.ctx, "Mine "+r.tag, "vod", nil, false, "")
 	if err != nil {

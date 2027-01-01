@@ -16,6 +16,7 @@ import {
 import { useTitleServerNames } from '../ServerPicker';
 import { Poster, resLabel } from '../vod/Poster';
 import { CategoryModal, LibraryModal, ServersModal } from './TitleDialogs';
+import { runTitleBulk, type TitleBulkResult } from '../../lib/titleBulk';
 import { titlePath } from './TitlePage';
 import { VodGaps } from './VodOsPage';
 import { CategoryLine, Languages, PlayButton, PlayModal, streamLine } from './TitlePlaces';
@@ -186,23 +187,18 @@ function TableView({ rows, sel, toggle, toggleAll }: { rows: Title[]; sel: Set<s
 }
 
 type BulkAction = 'refresh' | 'category' | 'library' | 'servers' | 'delete';
-type BulkResult = { done: number; failed: number; skipped: number; errors: string[] };
 
 /** One action on the selected titles. */
-function BulkDialog({ kind, titles, action, onClose, onDone }: { kind: 'movie' | 'series'; titles: Title[]; action: BulkAction; onClose: () => void; onDone: () => void }) {
+function BulkDialog({ kind, titles, action, onClose, onDone }: { kind: 'movie' | 'series'; titles: Title[]; action: BulkAction; onClose: () => void; /** left: the keys it was not done for */ onDone: (left: string[]) => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const n = titles.length;
   const label = t('admin.t_bulk_selected', { n });
   const run = async (args: Record<string, unknown> = {}) => {
-    const sum: BulkResult = { done: 0, failed: 0, skipped: 0, errors: [] };
-    for (let i = 0; i < n; i += 500) { // the server takes 1000 at a time
-      const r = await api<BulkResult>('POST', '/api/admin/titles/bulk', { kind, keys: titles.slice(i, i + 500).map((x) => x.key), action, ...args });
-      sum.done += r.done; sum.failed += r.failed; sum.skipped += r.skipped; sum.errors.push(...r.errors);
-    }
+    const sum = await runTitleBulk((keys) => api<TitleBulkResult>('POST', '/api/admin/titles/bulk', { kind, keys, action, ...args }), titles.map((x) => x.key));
     toast(sum.failed ? t('admin.t_bulk_partial', { done: sum.done, failed: sum.failed, error: sum.errors[0] ?? '' })
       : sum.skipped ? t('admin.t_bulk_skipped', { done: sum.done, skipped: sum.skipped }) : t('admin.t_bulk_done', { n: sum.done }), sum.failed ? 'error' : 'success');
-    onDone();
+    onDone(sum.left);
   };
   switch (action) {
     case 'category': return <CategoryModal kind={kind} title={label} onClose={onClose} onSave={(id) => run({ category_id: id })} />;
@@ -284,7 +280,8 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
     for (const r of pickable) { if (all) n.delete(r.key); else n.set(r.key, r); }
     return n;
   });
-  const done = () => { setSel(new Map()); ['titles', 'titles-stats', 'vod-libraries'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); };
+  // what an action was not done for stays selected
+  const done = (left: string[]) => { setSel((m) => new Map([...m].filter(([k]) => left.includes(k)))); ['titles', 'titles-stats', 'vod-libraries'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); };
   const noTitles = <EmptyState icon={<Library />} title={t(own.length > 0 ? 'admin.t_empty_title' : kind === 'movie' ? 'admin.t_no_movie_library' : 'admin.t_no_series_library')} description={t('admin.t_empty_import')}
     action={<div className="flex flex-wrap justify-center gap-2"><Link to="/import" className={buttonClass({ variant: 'primary' })}>{t('admin.import_m3u')}</Link>
       <Link to="/libraries" className={buttonClass({ variant: 'secondary' })}>{t('admin.nav_libraries')}</Link></div>} />;

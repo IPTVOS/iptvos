@@ -22,9 +22,9 @@ import (
 //	GET  /api/admin/titles?kind=&library_id=&q=&state=&source=&sort=&page=   {titles, total, per_page, counts}
 //	GET  /api/admin/titles/detail?item_id=  (or library_id=&tmdb_id=)  {details, item_id, library, place}
 //	GET  /api/admin/titles/stats?kind=&library_id=&node_id=           the numbers above the list
-//	POST /api/admin/titles/bulk {kind, keys, action, …}               {done, failed, skipped, errors}
+//	POST /api/admin/titles/bulk {kind, keys, action, …}               {done, failed, skipped, errors, failed_keys}
 //	     action: refresh | category {category_id} | library {library_id} | servers {server_ids} | delete
-//	     check_files | delete_files (the faulty files; also failed_keys, files, titles_removed)
+//	     check_files | delete_files (the faulty files; also files, titles_removed)
 //	POST /api/admin/titles/bulk/preview {kind, keys, action: delete_files}   the same answer, nothing done
 func (h *Handler) registerTitles(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/admin/titles", h.protect(h.listTitles))
@@ -256,11 +256,12 @@ func (h *Handler) bulkTitles(w http.ResponseWriter, r *http.Request, preview boo
 		return
 	}
 	done, failed := 0, 0
-	errs := []string{}
+	errs, failedKeys := []string{}, []string{}
 	each := func(f func(item int64) error) {
 		for _, item := range items {
 			if err := f(item); err != nil {
 				failed++
+				failedKeys = append(failedKeys, keyOf[item])
 				if len(errs) < 20 {
 					errs = append(errs, h.titleError(r, err))
 				}
@@ -303,7 +304,7 @@ func (h *Handler) bulkTitles(w http.ResponseWriter, r *http.Request, preview boo
 	}
 	h.vod.Invalidate()
 	h.log.Info("log.titles_bulk", "action", in.Action, "n", strconv.Itoa(done), "by", h.guard.PrincipalName(r))
-	httpx.JSON(w, http.StatusOK, map[string]any{"done": done, "failed": failed, "skipped": skipped, "errors": errs})
+	httpx.JSON(w, http.StatusOK, map[string]any{"done": done, "failed": failed, "skipped": skipped, "errors": errs, "failed_keys": failedKeys})
 }
 
 // bulkFaulty checks or deletes the titles' faulty files.
