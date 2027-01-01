@@ -9394,5 +9394,6 @@
   "error.picture_invalid": "La imagen debe ser un PNG o JPEG de 16 a 4000 píxeles y de 4 MB como máximo.",
   "error.trailer_invalid": "El tráiler debe ser la dirección de un vídeo de YouTube o su clave.",
   "error.match_rule_exists": "Ya existe una regla para este título.",
-  "error.match_rule_title": "No se puede leer ningún título en este nombre."
+  "error.match_rule_title": "No se puede leer ningún título en este nombre.",
+  "log.title_pictures_swept": "Limpieza: se han eliminado {files} imágenes de títulos subidas que ya no muestra ningún título"
 }

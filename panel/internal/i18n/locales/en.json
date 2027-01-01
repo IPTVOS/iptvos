@@ -9394,5 +9394,6 @@
   "error.picture_invalid": "The picture must be a PNG or JPEG image of 16 to 4000 pixels and at most 4 MB.",
   "error.trailer_invalid": "The trailer must be the address of a YouTube video or its key.",
   "error.match_rule_exists": "There is already a rule for this title.",
-  "error.match_rule_title": "No title can be read from this name."
+  "error.match_rule_title": "No title can be read from this name.",
+  "log.title_pictures_swept": "Cleanup: {files} uploaded title pictures that no title shows any more were removed"
 }

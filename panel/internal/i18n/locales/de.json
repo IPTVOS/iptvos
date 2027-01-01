@@ -9394,5 +9394,6 @@
   "error.picture_invalid": "Das Bild muss ein PNG oder JPEG mit 16 bis 4000 Pixeln und höchstens 4 MB sein.",
   "error.trailer_invalid": "Der Trailer muss die Adresse eines YouTube-Videos oder sein Schlüssel sein.",
   "error.match_rule_exists": "Für diesen Titel gibt es bereits eine Regel.",
-  "error.match_rule_title": "Aus diesem Namen lässt sich kein Titel lesen."
+  "error.match_rule_title": "Aus diesem Namen lässt sich kein Titel lesen.",
+  "log.title_pictures_swept": "Bereinigung: {files} hochgeladene Titelbilder entfernt, die kein Titel mehr zeigt"
 }

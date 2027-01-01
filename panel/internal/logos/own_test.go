@@ -3,6 +3,7 @@ package logos
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"image"
 	"image/color"
@@ -16,6 +17,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/IPTVOS/iptvos/panel/internal/db"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 func TestSaveOwn(t *testing.T) {
@@ -110,3 +115,126 @@ func TestLogoURL(t *testing.T) {
 type roundTrip func(*http.Request) *http.Response
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }
+
+// TestSweepTitlePictures: an uploaded title picture goes when it is older
+// than a day and no title, season or episode shows it or holds it as the
+// found value; nothing else in the data directory is touched.
+func TestSweepTitlePictures(t *testing.T) {
+	url := os.Getenv("IPTVOS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("IPTVOS_TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, db.PoolOptions{URL: url, MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(pool)
+	l := &Library{st: st, dir: t.TempDir()}
+	if n, err := l.SweepTitlePictures(ctx); n != 0 || err != nil {
+		t.Fatal("no directory yet:", n, err)
+	}
+	name, kind, remote := "Sweep "+t.Name(), "series", "remote"
+	lib, err := st.SaveLibrary(ctx, 0, store.LibraryInput{Name: &name, Kind: &kind, Source: &remote})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DeleteLibrary(ctx, lib.ID) })
+	show := store.RemoteTitle{Key: "sweep:1", Title: "Harbour Nights", Episodes: []store.RemoteEpisode{{Season: 1, Episode: 1, URL: "http://files.test/sweep1.mkv"}}}
+	res, err := st.UpsertRemoteTitles(ctx, lib.ID, []store.RemoteTitle{show})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.ItemIDs[show.Ref()]
+	eps, err := st.ItemEpisodes(ctx, id)
+	if err != nil || len(eps) != 1 {
+		t.Fatal(eps, err)
+	}
+
+	dir := filepath.Join(l.dir, "own", "titles")
+	old := time.Now().Add(-25 * time.Hour)
+	file := func(base, name string, at time.Time) string {
+		p := filepath.Join(base, name)
+		if err := os.MkdirAll(base, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	names := map[string]string{}
+	for _, n := range []string{"poster", "backdrop", "found", "still", "stillfound", "season", "unused", "fresh"} {
+		names[n] = hex.EncodeToString([]byte(n + "............")[:12]) + ".jpg"
+		at := old
+		if n == "fresh" {
+			at = time.Now().Add(-time.Hour) // uploaded, its form not saved yet
+		}
+		file(dir, names[n], at)
+	}
+	u := func(n string) *string { s := URLPrefix + "own/titles/" + names[n]; return &s }
+	// the poster: first one of the operator's, then another: the first is the found value no more, "found" is
+	if err := st.SaveItemMetadata(ctx, id, store.ItemMetadata{TMDB: 900051, Title: "Harbour Nights", Poster: *u("found")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EditItem(ctx, id, store.ItemEdit{Poster: u("poster"), Backdrop: u("backdrop")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveEpisodeMeta(ctx, id, []store.EpisodeMeta{{Season: 1, Episode: 1, Still: *u("stillfound")}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EditEpisode(ctx, id, eps[0].ID, store.EpisodeEdit{Still: u("still")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSeason(ctx, id, store.Season{Season: 1, Poster: *u("season")}); err != nil {
+		t.Fatal(err)
+	}
+	// what is not the sweep's: a channel logo, a directory, a file behind a link, a link
+	logo := file(filepath.Join(l.dir, "own", "channels"), "aaaaaaaaaaaaaaaaaaaaaaaa.png", old)
+	deep := file(filepath.Join(dir, "deeper"), "bbbbbbbbbbbbbbbbbbbbbbbb.jpg", old)
+	outside := file(t.TempDir(), "cccccccccccccccccccccccc.jpg", old)
+	if err := os.Symlink(outside, filepath.Join(dir, "dddddddddddddddddddddddd.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(dir, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	other := file(dir, "notes.txt", old)
+	stale := file(dir, "123.tmp", old)
+
+	n, err := l.SweepTitlePictures(ctx)
+	if err != nil || n != 2 {
+		t.Fatal("removed:", n, err)
+	}
+	for what, p := range map[string]string{"unused": filepath.Join(dir, names["unused"]), "a write that never ended": stale} {
+		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Error(what, "is still there")
+		}
+	}
+	for _, p := range append([]string{logo, deep, outside, other, filepath.Join(dir, "dddddddddddddddddddddddd.jpg"), filepath.Join(dir, "linked")},
+		filepath.Join(dir, names["poster"]), filepath.Join(dir, names["backdrop"]), filepath.Join(dir, names["found"]), filepath.Join(dir, names["still"]),
+		filepath.Join(dir, names["stillfound"]), filepath.Join(dir, names["season"]), filepath.Join(dir, names["fresh"])) {
+		if _, err := os.Lstat(p); err != nil {
+			t.Error("gone:", p)
+		}
+	}
+	// the title goes: its pictures with the next sweep; an upload of the same picture again counts as new
+	if err := st.DeleteLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	_ = os.Chtimes(filepath.Join(dir, names["poster"]), now, now)
+	if n, err := l.SweepTitlePictures(ctx); err != nil || n != 5 {
+		t.Fatal("after the title is deleted:", n, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, names["poster"])); err != nil {
+		t.Error("the fresh one went")
+	}
+}

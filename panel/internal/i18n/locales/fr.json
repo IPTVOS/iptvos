@@ -9394,5 +9394,6 @@
   "error.picture_invalid": "L’image doit être un PNG ou un JPEG de 16 à 4000 pixels et de 4 Mo au maximum.",
   "error.trailer_invalid": "La bande-annonce doit être l’adresse d’une vidéo YouTube ou sa clé.",
   "error.match_rule_exists": "Il existe déjà une règle pour ce titre.",
-  "error.match_rule_title": "Aucun titre ne peut être lu dans ce nom."
+  "error.match_rule_title": "Aucun titre ne peut être lu dans ce nom.",
+  "log.title_pictures_swept": "Nettoyage : {files} images de titres téléversées qu’aucun titre n’affiche plus ont été supprimées"
 }

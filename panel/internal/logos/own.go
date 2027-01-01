@@ -2,6 +2,7 @@ package logos
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -10,6 +11,9 @@ import (
 	"image/png"
 	"os"
 	"path"
+	"path/filepath"
+	"strings"
+	"time"
 
 	"golang.org/x/image/draw"
 )
@@ -75,6 +79,8 @@ func (l *Library) saveOwn(data []byte, sub string, pixels int, photo bool) (stri
 	p := path.Join(ownDir, sub, hex.EncodeToString(sum[:12])+ext)
 	dst := l.localPath(p)
 	if _, err := os.Stat(dst); err == nil {
+		now := time.Now() // uploaded again: as new for SweepTitlePictures
+		_ = os.Chtimes(dst, now, now)
 		return URLPrefix + p, nil
 	}
 	dir := path.Dir(dst)
@@ -95,4 +101,52 @@ func (l *Library) saveOwn(data []byte, sub string, pixels int, photo bool) (stri
 		return "", err
 	}
 	return URLPrefix + p, nil
+}
+
+// titlePictureAge: an uploaded picture no title shows stays this long, so one
+// that is uploaded in an open form and not saved yet is not taken away.
+const titlePictureAge = 24 * time.Hour
+
+// SweepTitlePictures removes the uploaded title pictures (own/titles) that no
+// title, season or episode shows or holds as a found value and that are
+// older than a day. Only plain files of that one directory: nothing below
+// it, no link is followed, and the channels' logos stay as they are.
+func (l *Library) SweepTitlePictures(ctx context.Context) (int, error) {
+	dir := l.localPath(path.Join(ownDir, "titles"))
+	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() { // none yet, or not a directory of ours
+		return 0, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, err
+	}
+	before := time.Now().Add(-titlePictureAge)
+	var old []string
+	for _, e := range entries {
+		fi, err := e.Info() // of the entry itself, as Lstat
+		if err != nil || !fi.Mode().IsRegular() || fi.ModTime().After(before) {
+			continue
+		}
+		if n := e.Name(); strings.HasSuffix(n, ".jpg") || strings.HasSuffix(n, ".tmp") { // .tmp: a write that never ended
+			old = append(old, n)
+		}
+	}
+	if len(old) == 0 {
+		return 0, nil
+	}
+	// asked after the listing: a picture saved to a title meanwhile is in it
+	used, err := l.st.TitlePicturesInUse(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, name := range old {
+		if used[name] {
+			continue
+		}
+		if os.Remove(filepath.Join(dir, name)) == nil {
+			n++
+		}
+	}
+	return n, nil
 }

@@ -9394,5 +9394,6 @@
   "error.picture_invalid": "Görsel 16 ile 4000 piksel arasında ve en fazla 4 MB boyutunda bir PNG veya JPEG olmalıdır.",
   "error.trailer_invalid": "Fragman bir YouTube videosunun adresi veya anahtarı olmalıdır.",
   "error.match_rule_exists": "Bu başlık için zaten bir kural var.",
-  "error.match_rule_title": "Bu addan bir başlık okunamıyor."
+  "error.match_rule_title": "Bu addan bir başlık okunamıyor.",
+  "log.title_pictures_swept": "Temizlik: artık hiçbir başlığın göstermediği {files} yüklenmiş başlık görseli kaldırıldı"
 }
