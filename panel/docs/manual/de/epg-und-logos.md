@@ -137,11 +137,14 @@ EPG-Kanal-ID und nutzen eine andere Quelle, wenn eine sie kennt.
 Du kannst beliebig viele Quellen anlegen, z. B. einen kostenpflichtigen Guide
 mit Priorität 1 und einen kostenlosen mit 100. Kennen mehrere Quellen dieselbe
 EPG-Kanal-ID, kommt das ganze Programm dieses Senders aus der Quelle mit der
-niedrigsten Zahl. Die Programme zweier Quellen werden nicht gemischt.
-Bei gleicher Zahl gewinnt die Quelle, die zuerst angelegt wurde.
+niedrigsten Zahl. Nach deren letzter Sendung, oder wenn sie für den Sender nichts
+hat, geht es mit der nächsten Quelle weiter, die die ID kennt. Für dieselbe Zeit
+werden zwei Quellen nie gemischt: Eine Lücke zwischen zwei Sendungen der ersten
+Quelle bleibt. Bei gleicher Zahl gewinnt die Quelle, die zuerst angelegt wurde.
 
 IPTV OS EPG wird mit Priorität 200 angelegt, also nach deinen eigenen Quellen: Es
-füllt die Kanäle, die deine Quellen nicht kennen, und ändert sonst nichts. Soll es
+füllt die Kanäle, die deine Quellen nicht kennen, macht weiter, wo deren Programm
+endet, und ändert sonst nichts. Soll es
 vorgehen, gib seiner Quelle eine niedrigere Zahl als deinen eigenen, z. B. 50.
 Vor 2.0.4 angelegte IPTV-OS-EPG-Quellen behalten ihre Zahl (100).
 
@@ -240,7 +243,8 @@ So ordnet das Panel zu:
   (`sport1.fr` → fr). Nach einem Import bekommt so ein Kanal nie den Guide eines
   anderen Landes.
 - UHD- und 4K-Kanäle bleiben getrennt von der HD-Fassung.
-- Kennen mehrere Quellen den Sender, gewinnt die mit der niedrigsten Priorität.
+- Kennen mehrere Quellen den Sender, gewinnt die mit der niedrigsten Priorität;
+  die nächste macht nach ihrer letzten Sendung weiter.
 
 > **Hinweis:** Eine ID, die du selbst im Kanal-Editor gewählt hast, bleibt. Bei IDs
 > von vor 2.0.4 weiß das Panel nicht, wer sie gesetzt hat: Sieh dir die Beispiele

@@ -127,11 +127,14 @@ ID and use another source if one knows it.
 You can add as many sources as you like, e.g. a paid guide with priority 1 and
 a free one with 100. When several sources know the same EPG channel ID, the
 whole programme of that channel comes from the source with the lowest number.
-The programmes of two sources are not mixed. With the same
-number, the source added first wins.
+After its last programme, or when it lists nothing for the channel, the guide
+goes on with the next source that knows the ID. Two sources are never mixed over
+the same time: a hole between two programmes of the first source stays. With the
+same number, the source added first wins.
 
 IPTV OS EPG is added with priority 200, after your own sources: it fills the
-channels your sources do not know and changes nothing else. If it should come
+channels your sources do not know, goes on where their programmes end and
+changes nothing else. If it should come
 first, give its source a lower number than your own, e.g. 50. IPTV OS EPG sources
 added before 2.0.4 keep their number (100).
 
@@ -227,7 +230,8 @@ How the panel matches:
   (`sport1.fr` → fr). After an import the panel never gives such a channel the
   guide of another country.
 - UHD and 4K channels stay separate from the HD version.
-- If several sources know the channel, the one with the lowest priority wins.
+- If several sources know the channel, the one with the lowest priority wins;
+  the next one goes on after its last programme.
 
 > **Note:** An id you chose yourself in the channel editor stays as it is. For ids
 > set before 2.0.4 the panel cannot tell who set them: check the examples in the
