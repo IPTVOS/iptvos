@@ -98,43 +98,6 @@ func (s *Store) EndedLines(ctx context.Context, t time.Time, trials bool) ([]int
 	return s.streamIDs(ctx, `SELECT id FROM users WHERE `+lineEnded+` AND exp_date < $1 AND (is_trial OR NOT $2) ORDER BY id`, t, trials)
 }
 
-// linePaid: money or credits stand behind the line (a paid order, or a
-// movement in the credit ledger). The tools that delete lines by themselves
-// leave such a line to a person: deleting it is a decision about a customer.
-const linePaid = `(EXISTS (SELECT 1 FROM credit_log l WHERE l.line_id = users.id AND l.delta <> 0)
-	OR EXISTS (SELECT 1 FROM orders o WHERE (o.user_id = users.id OR o.addon_user_id = users.id) AND o.status = 'paid'))`
-
-// TestLines are the test lines, running or ended, that nobody paid for.
-func (s *Store) TestLines(ctx context.Context) ([]int64, error) {
-	return s.streamIDs(ctx, `SELECT id FROM users WHERE is_trial AND NOT `+linePaid+` ORDER BY id`)
-}
-
-// UnusedLines are the lines made before t that were never used: no first
-// use on record (users.first_used_at, kept for good since migration 0315),
-// no address in their history, nothing watched, no box or app that was seen.
-// A line made before that migration and before since is left out (since
-// zero: none is): the history of its addresses has run out, so nobody knows.
-// Lines that nobody paid for only, and not those that wait for their first
-// use (start_hours).
-func (s *Store) UnusedLines(ctx context.Context, t, since time.Time) ([]int64, error) {
-	return s.streamIDs(ctx, `SELECT id FROM users WHERE created_at < $1 AND first_used_at IS NULL
-		AND ($2::timestamptz IS NULL OR created_at >= $2
-			OR created_at >= (SELECT min(applied_at) FROM schema_migrations WHERE version LIKE '0315%'))
-		AND start_hours IS NULL AND active_connections = 0 AND NOT `+linePaid+`
-		AND NOT EXISTS (SELECT 1 FROM line_ips i WHERE i.user_id = users.id)
-		AND NOT EXISTS (SELECT 1 FROM line_history w WHERE w.user_id = users.id)
-		AND NOT EXISTS (SELECT 1 FROM stb_devices d WHERE d.user_id = users.id AND d.last_seen_at IS NOT NULL)
-		AND NOT EXISTS (SELECT 1 FROM app_devices a WHERE a.user_id = users.id AND a.last_seen_at IS NOT NULL)
-		ORDER BY id`, t, nullTime(since))
-}
-
-func nullTime(t time.Time) *time.Time {
-	if t.IsZero() {
-		return nil
-	}
-	return &t
-}
-
 // ISPLockedLines are the lines locked to a provider by now.
 func (s *Store) ISPLockedLines(ctx context.Context) ([]int64, error) {
 	return s.streamIDs(ctx, `SELECT id FROM users WHERE isp_lock AND isp_asn <> 0 ORDER BY id`)
