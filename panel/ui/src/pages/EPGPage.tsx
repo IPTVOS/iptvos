@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { CalendarClock, CircleAlert, Clock, Link2, Pencil, RefreshCw, Trash2, Wand2 } from 'lucide-react';
+import { CalendarClock, CircleAlert, Clock, Link2, Pencil, RefreshCw, Trash2, Upload, Wand2 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { fmtRelative, formatLocale } from '../lib/format';
+import { uploadFile } from '../lib/upload';
 import { useDeleteEPGSource, useEPGAutoMap, useEPGSources, useRefreshEPGSource, useSaveEPGSource, type EPGSourceInput } from '../lib/queries';
 import type { EPGMapResult, EPGSource } from '../lib/types';
 import { OffsetSelect } from './EPGPicker';
 import {
   Alert, Badge, Button, Card, DataTable, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, StatCard, Switch,
-  FormModal, useDeleteAction, useToast, type Column,
+  FormModal, Segmented, cn, useDeleteAction, useToast, type Column,
 } from '../components/ui';
 import { useNewParam } from '../lib/useNewParam';
 import { EPGShowcase, iptvosCode, iptvosLabel } from './EPGShowcase';
@@ -56,6 +57,7 @@ export function EPGPage() {
         <div className="min-w-0">
           <div className="flex items-center gap-2"><span className="font-medium">{s.name}</span>{!s.enabled && <Badge>{t('admin.disabled_flag')}</Badge>}</div>
           {iptvosCode(s.url) ? <span className="block text-xs text-muted">{iptvosLabel(t, iptvosCode(s.url), lang)}</span>
+            : uploadName(s.url) ? <span className="block max-w-96 truncate text-xs text-muted">{t('admin.epg_from_file')}: {uploadName(s.url)}</span>
             : <code className="block max-w-96 truncate text-xs text-muted">{s.url}</code>}
         </div>
       ),
@@ -123,27 +125,46 @@ export function EPGPage() {
   );
 }
 
+/** The file name of a source made of an uploaded guide ("upload:<id>/<name>"). */
+const uploadName = (url: string) => (url.startsWith('upload:') ? url.slice(url.indexOf('/') + 1) : '');
+
 function SourceDrawer({ source, onClose }: { source?: EPGSource; onClose: () => void }) {
   const { t } = useI18n();
   const save = useSaveEPGSource();
   const [name, setName] = useState(source?.name ?? '');
-  const [url, setUrl] = useState(source?.url ?? '');
+  const stored = uploadName(source?.url ?? '');
+  const [from, setFrom] = useState<'url' | 'file'>(stored ? 'file' : 'url');
+  const [url, setUrl] = useState(stored ? '' : source?.url ?? '');
+  const [file, setFile] = useState<File | null>(null);
   const [priority, setPriority] = useState(source?.priority ?? 100);
   const [hours, setHours] = useState(source?.refresh_hours ?? 12);
   const [offset, setOffset] = useState(source?.time_offset ?? 0);
   const [enabled, setEnabled] = useState(source?.enabled ?? true);
 
   const submit = async () => {
-    if (!name.trim() || !url.trim()) throw new Error(t('admin.required'));
-    const body: EPGSourceInput = { name: name.trim(), url: url.trim(), priority, refresh_hours: hours, time_offset: offset, enabled };
+    if (!name.trim() || (from === 'url' ? !url.trim() : !file && !stored)) throw new Error(t('admin.required'));
+    const address = from === 'url' ? url.trim() : file ? (await uploadFile<{ url: string }>(`/api/admin/epg/upload?${new URLSearchParams({ name: file.name })}`, file)).url : source!.url;
+    const body: EPGSourceInput = { name: name.trim(), url: address, priority, refresh_hours: hours, time_offset: offset, enabled };
     await save.mutateAsync({ id: source?.id, body });
   };
   return (
     <FormModal onClose={onClose} onSubmit={submit} saving={save.isPending} success={source ? undefined : t('admin.epg_source_added')} width={540} title={source ? source.name : t('admin.epg_add_source')} description={t('admin.epg_source_sub')}>
       <Field label={t('admin.col_name')} required>{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />}</Field>
-      <Field label={t('admin.epg_url')} required hint={t('admin.epg_url_hint')}>
-        {(id) => <Input id={id} type="url" value={url} onChange={(e) => setUrl(e.target.value)} className="font-mono text-[13px]" placeholder="https://…/guide.xml.gz" />}
-      </Field>
+      <Segmented<'url' | 'file'> value={from} onChange={setFrom} options={[{ value: 'url', label: t('admin.epg_from_url') }, { value: 'file', label: t('admin.epg_from_file') }]} />
+      {from === 'url' ? (
+        <Field label={t('admin.epg_url')} required hint={t('admin.epg_url_hint')}>
+          {(id) => <Input id={id} type="url" value={url} onChange={(e) => setUrl(e.target.value)} className="font-mono text-[13px]" placeholder="https://…/guide.xml.gz" />}
+        </Field>
+      ) : (
+        <div className="space-y-2">
+          <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-3 text-[13px] hover:bg-surface-2 focus-within:ring-2 focus-within:ring-[var(--primary)]">
+            <Upload className="size-4 shrink-0 text-muted" />
+            <span className={cn('truncate', file || stored ? 'text-text' : 'text-muted')}>{file?.name ?? (stored || t('admin.epg_file_pick'))}</span>
+            <input type="file" accept=".xml,.xmltv,.gz,application/xml,text/xml,application/gzip" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
+          <p className="text-xs text-muted">{t('admin.epg_file_hint')}</p>
+        </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t('admin.priority')} hint={t('admin.priority_hint')}>
           {(id) => <NumberInput id={id} min={0} max={1000} value={priority} onChange={(v) => setPriority(v)} className="tabular" />}

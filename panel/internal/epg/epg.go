@@ -47,6 +47,7 @@ type Service struct {
 	mu     sync.Mutex
 	busy   map[int]bool
 
+	uploads   string           // the folder of uploaded guides (upload.go)
 	autoMapOn func() bool      // map channels without EPG id after imports
 	iptvos    iptvosState      // IPTV OS EPG (iptvos.go)
 	partial   map[int][]string // source id -> the countries its last pack import had to leave out (packs.go)
@@ -161,6 +162,10 @@ func Reason(msg string) (string, []string) {
 		return "error.epg_not_linked", nil
 	case msg == ErrIPTVOSOff.Error():
 		return "error.epg_iptvos_off", nil
+	case msg == ErrUploadGone.Error():
+		return "error.epg_upload_gone", nil
+	case msg == ErrNotGuide.Error():
+		return "error.epg_not_xmltv", nil
 	case has(ErrNoChannels.Error()):
 		return "error.epg_no_channels", nil
 	case has(ErrNoProgrammes.Error()):
@@ -367,6 +372,9 @@ func (b *bodyReader) Read(p []byte) (int, error) {
 // (ParseEach says what emit gets). Parts may have been handed over when it
 // fails: the download broke off, the guide is too large, or emit failed.
 func (s *Service) fetch(ctx context.Context, url string, emit func([]store.EPGChannel, []store.EPGProgramme) error) (read Parsed, err error) {
+	if IsUpload(url) {
+		return s.readUpload(url, emit)
+	}
 	cc, iptvos := IPTVOSCountry(url)
 	if iptvos && IsPack(cc) {
 		return read, errors.New("a pack of IPTV OS EPG is imported country by country") // Import does (packs.go)

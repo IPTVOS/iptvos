@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRightLeft, CircleStop, Clapperboard, Import, MoreHorizontal, Replace, RotateCcw, Settings2, Trash2, Upload } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { uploadFile } from '../lib/upload';
 import { useI18n } from '../lib/i18n';
 import type { FileFault } from '../lib/types';
 import { faultText } from '../lib/fileFault';
@@ -54,25 +55,6 @@ function StateBadge({ f }: { f: VODFile }) {
     case 'deleting': return <Badge tone="neutral">{t('admin.evod_state_deleting')}</Badge>;
     default: return <Badge tone="warning">{t('admin.evod_state_queued')}</Badge>;
   }
-}
-
-/** Sends a file as the request body with progress (fetch has no upload progress). */
-function uploadFile(path: string, file: File, onProgress: (sent: number) => void): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', path);
-    xhr.withCredentials = true;
-    xhr.setRequestHeader('X-Requested-With', 'iptvos');
-    xhr.upload.onprogress = (e) => onProgress(e.loaded);
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) { resolve(); return; }
-      let msg = '';
-      try { msg = JSON.parse(xhr.responseText)?.error?.message ?? ''; } catch { /* not JSON */ }
-      reject(new Error(msg || xhr.statusText || `HTTP ${xhr.status}`));
-    };
-    xhr.onerror = () => reject(new Error('network error'));
-    xhr.send(file);
-  });
 }
 
 /** Import a file as a new title, or in the place of a faulty one (replace: that file). */
