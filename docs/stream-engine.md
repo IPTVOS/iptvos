@@ -1098,7 +1098,7 @@ all the time may lose few each time.
 |---|---|
 | 0 | Nothing. A healthy source has none: the readers count only what is certain |
 | 1 or 2 | Nothing. One hiccup is one errored second, two when it falls on the turn of a second |
-| 3 or more | The input counts as damaged: `ChannelState.Input` (protocol 28, additive: the errored seconds and the four counts of the last minute) goes with the report, and the panel shows **Damaged input** at the channel with the numbers. An agent that does not count sends none |
+| 3 or more | The input counts as damaged: `ChannelState.Input` (protocol 28, additive: the errored seconds and the four counts of the last minute) goes with the report, and the panel shows **Damaged input** at the channel with the numbers. An agent that does not count sends none. The agent's own status page and `status.json` (`input`) show the meter from the first errored second |
 | 10 or more (one second in six), for 20 s | With `Config.LeavePoor` the source is poor like one with a frozen picture: the next source is opened beside it, with a free provider connection only |
 
 A source is never left for one that is no better, and two sources never take turns: the one beside a damaged
