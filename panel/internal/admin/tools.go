@@ -41,10 +41,13 @@ const toolDays = 30
 var toolOrder = []toolView{
 	{Key: "restart_down", Group: "channels"},
 	{Key: "check_problems", Group: "channels"},
+	{Key: "restart_no_av", Group: "channels"},
 	{Key: "disable_duplicates", Group: "channels"},
 	{Key: "delete_empty_categories", Group: "channels"},
 	{Key: "delete_expired_lines", Group: "lines", Days: true},
 	{Key: "delete_expired_trials", Group: "lines"},
+	{Key: "delete_test_lines", Group: "lines"},
+	{Key: "delete_unused_lines", Group: "lines", Days: true},
 	{Key: "kick_inactive_lines", Group: "lines"},
 	{Key: "reset_isp_locks", Group: "lines"},
 	{Key: "refresh_epg", Group: "library"},
@@ -72,20 +75,23 @@ func (h *Handler) listTools(w http.ResponseWriter, r *http.Request) {
 // toolTargets lists what a tool would touch (ids), or only a count (-1: unknown).
 func (h *Handler) toolTargets(ctx context.Context, key string, days int) ([]int64, int) {
 	switch key {
-	case "restart_down", "check_problems":
+	case "restart_down", "check_problems", "restart_no_av":
 		channels, err := h.st.ChannelsToRun(ctx) // stopped from the panel: they stay down until Start
 		if err != nil {
 			return []int64{}, 0
 		}
 		var live map[int64]streamlink.ChannelLive
+		var kept map[int64]bool
 		if h.engine2 != nil { // the stream servers' reports (#82)
-			live = h.engine2.LiveChannels()
+			live, kept = h.engine2.LiveChannels(), h.engine2.KeptRunning()
 		}
 		ids := []int64{}
 		for _, c := range channels {
 			running := live[c.ID].Online
 			switch {
-			case key == "restart_down" && c.ArchiveDays > 0 && !running: // catch-up runs all the time
+			case key == "restart_down" && (c.ArchiveDays > 0 || kept[c.ID]) && !running: // catch-up and "Keep running" run all the time
+				ids = append(ids, c.ID)
+			case key == "restart_no_av" && running && noSoundOrPicture(live[c.ID]):
 				ids = append(ids, c.ID)
 			case key == "check_problems" && !running && (c.Health == "failing" || c.Health == "dead"):
 				ids = append(ids, c.ID)
@@ -110,10 +116,21 @@ func (h *Handler) toolTargets(ctx context.Context, key string, days int) ([]int6
 			}
 		}
 		return ids, 0
-	case "delete_expired_lines", "delete_expired_trials", "reset_isp_locks":
+	case "delete_expired_lines", "delete_expired_trials", "reset_isp_locks", "delete_test_lines", "delete_unused_lines":
 		var ids []int64
 		var err error
 		switch key {
+		case "delete_test_lines":
+			ids, err = h.st.TestLines(ctx)
+		case "delete_unused_lines":
+			var since time.Time // older lines: their addresses are no longer kept, so nobody knows
+			if keep := h.set.Get().RetainIPHistoryDays; keep > 0 {
+				since = time.Now().AddDate(0, 0, -keep)
+			}
+			ids, err = h.st.UnusedLines(ctx, time.Now().AddDate(0, 0, -days), since)
+			if err == nil { // and nobody watches on it now
+				ids = h.notWatching(ctx, ids)
+			}
 		case "delete_expired_lines":
 			ids, err = h.st.EndedLines(ctx, time.Now().AddDate(0, 0, -days), false)
 		case "delete_expired_trials":
@@ -206,6 +223,17 @@ func (h *Handler) runTool(w http.ResponseWriter, r *http.Request) {
 	}
 	done := 0
 	switch key {
+	case "restart_no_av":
+		if len(ids) > maxBulkStart { // every restart opens the source anew
+			ids = ids[:maxBulkStart]
+		}
+		for _, id := range ids {
+			if s, err := h.st.StreamByID(ctx, id); err == nil {
+				if ran, err := h.restartPath(ctx, "live/"+s.Slug); err == nil && ran {
+					done++
+				}
+			}
+		}
 	case "restart_down":
 		if len(ids) > maxBulkStart {
 			ids = ids[:maxBulkStart]
@@ -239,7 +267,7 @@ func (h *Handler) runTool(w http.ResponseWriter, r *http.Request) {
 				done++
 			}
 		}
-	case "delete_expired_lines", "delete_expired_trials":
+	case "delete_expired_lines", "delete_expired_trials", "delete_test_lines", "delete_unused_lines":
 		for _, id := range ids {
 			if u, err := h.st.DeleteUser(ctx, id); err == nil {
 				_ = h.c.InvalidateUser(ctx, u)
@@ -340,7 +368,7 @@ func (h *Handler) previewTool(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	switch key {
-	case "restart_down", "check_problems", "disable_duplicates":
+	case "restart_down", "check_problems", "disable_duplicates", "restart_no_av":
 		if streams, err := h.st.StreamsOf(ctx, ids, toolPreviewMax); err == nil {
 			for _, s := range streams {
 				add(toolItem{ID: s.ID, Name: s.Name, Detail: s.Category, Link: "/channels/" + strconv.FormatInt(s.ID, 10)})
@@ -354,7 +382,7 @@ func (h *Handler) previewTool(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-	case "delete_expired_lines", "delete_expired_trials", "reset_isp_locks", "kick_inactive_lines":
+	case "delete_expired_lines", "delete_expired_trials", "reset_isp_locks", "kick_inactive_lines", "delete_test_lines", "delete_unused_lines":
 		if users, err := h.st.LinesOf(ctx, nil, ids[:min(len(ids), toolPreviewMax)]); err == nil {
 			for _, u := range users {
 				it := toolItem{ID: u.ID, Name: u.Username, Link: "/lines/" + strconv.FormatInt(u.ID, 10) + "/edit"}
@@ -385,10 +413,25 @@ func (h *Handler) previewTool(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"items": items, "total": total}
 	switch key { // one run handles at most this many (the next run the rest)
-	case "restart_down":
+	case "restart_down", "restart_no_av":
 		out["limit"] = maxBulkStart
 	case "check_problems":
 		out["limit"] = 30
 	}
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+// noSoundOrPicture: the servers' meters see a picture that stands still, no
+// sound, or sound that is silence in a running channel.
+func noSoundOrPicture(c streamlink.ChannelLive) bool {
+	return c.Quality.Frozen || c.Quality.NoAudio || c.Quality.Silent
+}
+
+// notWatching are those of the lines ids nobody watches on now.
+func (h *Handler) notWatching(ctx context.Context, ids []int64) []int64 {
+	conns, err := h.auth.AllActiveConnections(ctx) // the stream servers' viewers too
+	if err != nil {
+		return []int64{} // not known: nothing is deleted
+	}
+	return slices.DeleteFunc(ids, func(id int64) bool { return conns[id] > 0 })
 }

@@ -9383,5 +9383,13 @@
   "admin.srv_move_why_files": "seine Dateien liegen auf diesem Server",
   "admin.srv_move_why_update": "der Agent des anderen Servers ist zu alt für seine Quelle",
   "admin.srv_move_go": "{n} verschieben",
-  "admin.srv_move_done": "{n} Kanal/Kanäle nach {name} verschoben."
+  "admin.srv_move_done": "{n} Kanal/Kanäle nach {name} verschoben.",
+  "admin.tool_restart_no_av": "Kanäle ohne Ton oder Bild neu starten",
+  "admin.tool_restart_no_av_desc": "Laufende Kanäle, deren Bild steht oder deren Ton fehlt oder stumm ist, werden neu gestartet (höchstens 50 auf einmal).",
+  "admin.tool_delete_test_lines": "Test-Lines löschen",
+  "admin.tool_delete_test_lines_desc": "Alle Test-Lines werden gelöscht, abgelaufen oder nicht. Test-Lines, für die bezahlt wurde oder die eine Credit-Historie haben, bleiben.",
+  "admin.tool_delete_unused_lines": "Nie benutzte Lines löschen",
+  "admin.tool_delete_unused_lines_desc": "Lines, die vor mehr als {days} Tagen angelegt und nie benutzt wurden, werden gelöscht. Lines, für die bezahlt wurde oder die eine Credit-Historie haben, bleiben – ebenso Lines, die bei der ersten Nutzung starten. Eine Line, die angelegt wurde, bevor das Panel die erste Nutzung festhielt, wird nur erfasst, solange der Verbindungsverlauf sie noch abdeckt.",
+  "admin.tool_days_created": "Angelegt vor mindestens",
+  "admin.tool_days_created_n": "angelegt vor > {n} Tagen"
 }

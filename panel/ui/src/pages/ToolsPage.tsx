@@ -17,7 +17,8 @@ const groups = [
 ] as const;
 
 // tools that delete or throw out: asked with a red button
-const destructive = new Set(['delete_expired_lines', 'delete_expired_trials', 'delete_empty_categories', 'disable_duplicates', 'kick_inactive_lines']);
+const destructive = new Set(['delete_expired_lines', 'delete_expired_trials', 'delete_empty_categories', 'disable_duplicates', 'kick_inactive_lines',
+  'delete_test_lines', 'delete_unused_lines']);
 
 /** Settings › Tools: maintenance in one click, each with how many things it touches. */
 export function ToolsPage() {
@@ -56,8 +57,8 @@ export function ToolsPage() {
                       </div>
                       <p className="mt-0.5 text-xs text-text-2">{t(`admin.tool_${tool.key}_desc`, { days })}</p>
                       {tool.days && (
-                        <Select value={days} onChange={(e) => setDays(Number(e.target.value))} className="mt-2 w-48!" aria-label={t('admin.tool_days')}>
-                          {[7, 30, 90, 180, 365].map((d) => <option key={d} value={d}>{t('admin.tool_days_n', { n: d })}</option>)}
+                        <Select value={days} onChange={(e) => setDays(Number(e.target.value))} className="mt-2 w-48!" aria-label={t(tool.key === 'delete_unused_lines' ? 'admin.tool_days_created' : 'admin.tool_days')}>
+                          {[7, 30, 90, 180, 365].map((d) => <option key={d} value={d}>{t(tool.key === 'delete_unused_lines' ? 'admin.tool_days_created_n' : 'admin.tool_days_n', { n: d })}</option>)}
                         </Select>
                       )}
                     </div>

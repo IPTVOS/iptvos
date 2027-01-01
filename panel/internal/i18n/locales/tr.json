@@ -9383,5 +9383,13 @@
   "admin.srv_move_why_files": "dosyaları bu sunucuda",
   "admin.srv_move_why_update": "diğer sunucunun ajanı bu kaynağı okuyamayacak kadar eski",
   "admin.srv_move_go": "{n} kanalı taşı",
-  "admin.srv_move_done": "{n} kanal {name} sunucusuna taşındı."
+  "admin.srv_move_done": "{n} kanal {name} sunucusuna taşındı.",
+  "admin.tool_restart_no_av": "Sesi veya görüntüsü olmayan kanalları yeniden başlat",
+  "admin.tool_restart_no_av_desc": "Görüntüsü donmuş, sesi olmayan veya sesi sessiz olan çalışan kanallar yeniden başlatılır (bir seferde en fazla 50).",
+  "admin.tool_delete_test_lines": "Test hatlarını sil",
+  "admin.tool_delete_test_lines_desc": "Süresi dolmuş olsun olmasın tüm test hatları silinir. Ödemesi yapılmış veya kredi geçmişi olan test hatları kalır.",
+  "admin.tool_delete_unused_lines": "Hiç kullanılmamış hatları sil",
+  "admin.tool_delete_unused_lines_desc": "{days} günden önce oluşturulmuş ve hiç kullanılmamış hatlar silinir. Ödemesi yapılmış veya kredi geçmişi olan hatlar kalır; ilk kullanımda başlayan hatlar da kalır. Panel ilk kullanımı kaydetmeye başlamadan önce oluşturulmuş bir hat, yalnızca bağlantı geçmişi onu hâlâ kapsıyorsa silinir.",
+  "admin.tool_days_created": "En az şu süre önce oluşturulmuş",
+  "admin.tool_days_created_n": "oluşturulalı > {n} gün"
 }

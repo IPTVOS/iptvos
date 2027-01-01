@@ -9383,5 +9383,13 @@
   "admin.srv_move_why_files": "sus archivos están en este servidor",
   "admin.srv_move_why_update": "el agente del otro servidor es demasiado antiguo para su fuente",
   "admin.srv_move_go": "Mover {n}",
-  "admin.srv_move_done": "{n} canal(es) movidos a {name}."
+  "admin.srv_move_done": "{n} canal(es) movidos a {name}.",
+  "admin.tool_restart_no_av": "Reiniciar canales sin sonido o sin imagen",
+  "admin.tool_restart_no_av_desc": "Los canales en ejecución cuya imagen está congelada, o cuyo sonido falta o está en silencio, se reinician (como máximo 50 a la vez).",
+  "admin.tool_delete_test_lines": "Eliminar líneas de prueba",
+  "admin.tool_delete_test_lines_desc": "Se eliminan todas las líneas de prueba, vencidas o no. Las que se pagaron o tienen historial de créditos se conservan.",
+  "admin.tool_delete_unused_lines": "Eliminar líneas nunca usadas",
+  "admin.tool_delete_unused_lines_desc": "Se eliminan las líneas creadas hace más de {days} días que nunca se usaron. Las líneas pagadas o con historial de créditos se conservan, igual que las que empiezan con el primer uso. Una línea creada antes de que el panel registrara el primer uso solo se incluye mientras el historial de conexiones aún la cubra.",
+  "admin.tool_days_created": "Creadas hace al menos",
+  "admin.tool_days_created_n": "creadas hace > {n} días"
 }

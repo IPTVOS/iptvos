@@ -15,9 +15,11 @@ type LineIP struct {
 	Hits      int       `json:"hits"`
 }
 
-// TouchLineIP records that a line was used from ip.
+// TouchLineIP records that a line was used from ip; the first time ever is
+// kept on the line itself (users.first_used_at), which outlives this history.
 func (s *Store) TouchLineIP(ctx context.Context, userID int64, ip, country, ua string) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO line_ips (user_id, ip, country, user_agent) VALUES ($1, $2, $3, $4)
+	_, err := s.pool.Exec(ctx, `WITH first AS (UPDATE users SET first_used_at = now() WHERE id = $1 AND first_used_at IS NULL)
+		INSERT INTO line_ips (user_id, ip, country, user_agent) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (user_id, ip) DO UPDATE SET last_seen = now(), hits = line_ips.hits + 1,
 			country = CASE WHEN EXCLUDED.country <> '' THEN EXCLUDED.country ELSE line_ips.country END,
 			user_agent = CASE WHEN EXCLUDED.user_agent <> '' THEN EXCLUDED.user_agent ELSE line_ips.user_agent END`,

@@ -9383,5 +9383,13 @@
   "admin.srv_move_why_files": "its files are on this server",
   "admin.srv_move_why_update": "the other server's agent is too old for its source",
   "admin.srv_move_go": "Move {n}",
-  "admin.srv_move_done": "{n} channel(s) moved to {name}."
+  "admin.srv_move_done": "{n} channel(s) moved to {name}.",
+  "admin.tool_restart_no_av": "Restart channels without sound or picture",
+  "admin.tool_restart_no_av_desc": "Running channels whose picture stands still, or whose sound is missing or silent, are restarted (at most 50 at once).",
+  "admin.tool_delete_test_lines": "Delete test lines",
+  "admin.tool_delete_test_lines_desc": "All test lines are deleted, expired or not. Test lines that were paid for or have a credit history stay.",
+  "admin.tool_delete_unused_lines": "Delete lines never used",
+  "admin.tool_delete_unused_lines_desc": "Lines created more than {days} days ago that were never used are deleted. Lines that were paid for or have a credit history stay, and so do lines that start on first use. A line made before the panel began to note the first use is taken only while the connection history still covers it.",
+  "admin.tool_days_created": "Created at least",
+  "admin.tool_days_created_n": "created > {n} days ago"
 }

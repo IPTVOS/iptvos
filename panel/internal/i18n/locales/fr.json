@@ -9383,5 +9383,13 @@
   "admin.srv_move_why_files": "ses fichiers sont sur ce serveur",
   "admin.srv_move_why_update": "l’agent de l’autre serveur est trop ancien pour sa source",
   "admin.srv_move_go": "Déplacer {n}",
-  "admin.srv_move_done": "{n} chaîne(s) déplacées vers {name}."
+  "admin.srv_move_done": "{n} chaîne(s) déplacées vers {name}.",
+  "admin.tool_restart_no_av": "Redémarrer les chaînes sans son ou sans image",
+  "admin.tool_restart_no_av_desc": "Les chaînes en cours dont l’image est figée, ou dont le son manque ou est muet, sont redémarrées (50 au maximum à la fois).",
+  "admin.tool_delete_test_lines": "Supprimer les lignes d’essai",
+  "admin.tool_delete_test_lines_desc": "Toutes les lignes d’essai sont supprimées, expirées ou non. Celles qui ont été payées ou qui ont un historique de crédits restent.",
+  "admin.tool_delete_unused_lines": "Supprimer les lignes jamais utilisées",
+  "admin.tool_delete_unused_lines_desc": "Les lignes créées il y a plus de {days} jours et jamais utilisées sont supprimées. Les lignes payées ou ayant un historique de crédits restent, de même que celles qui démarrent à la première utilisation. Une ligne créée avant que le panel ne note la première utilisation n’est prise que tant que l’historique de connexions la couvre encore.",
+  "admin.tool_days_created": "Créées depuis au moins",
+  "admin.tool_days_created_n": "créées depuis > {n} jours"
 }
