@@ -18,6 +18,7 @@ import (
 
 const (
 	tick          = 10 * time.Minute
+	retryAfter    = 30 * time.Minute // after a failed download
 	historyMaxAge = 365 * 24 * time.Hour
 )
 
@@ -38,15 +39,35 @@ type Service struct {
 	log    *i18n.Logger
 	notify *notify.Service
 
-	mu   sync.Mutex
-	last map[int64]time.Time // last sync per provider
+	mu    sync.Mutex
+	last  map[int64]time.Time // last completed sync per provider
+	tried map[int64]time.Time // last failed one
 }
 
 func New(st *store.Store, prov *provider.Service, set *settings.Service, log *i18n.Logger) *Service {
-	return &Service{st: st, prov: prov, set: set, log: log, last: map[int64]time.Time{}}
+	return &Service{st: st, prov: prov, set: set, log: log, last: map[int64]time.Time{}, tried: map[int64]time.Time{}}
 }
 
 func (s *Service) SetNotifier(n *notify.Service) { s.notify = n }
+
+// due: the provider's interval is over, and retryAfter since a failure.
+func (s *Service) due(id int64, every time.Duration, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return now.Sub(s.last[id]) >= every && now.Sub(s.tried[id]) >= retryAfter
+}
+
+// ran notes how a sync of the provider ended.
+func (s *Service) ran(id int64, ok bool, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ok {
+		s.last[id] = now
+		delete(s.tried, id)
+	} else {
+		s.tried[id] = now
+	}
+}
 
 // Run syncs every provider with title-synced channels every TitleSyncHours.
 func (s *Service) Run(ctx context.Context) {
@@ -68,10 +89,7 @@ func (s *Service) Run(ctx context.Context) {
 			continue
 		}
 		for _, id := range ids {
-			s.mu.Lock()
-			due := time.Since(s.last[id]) >= time.Duration(hours)*time.Hour
-			s.mu.Unlock()
-			if !due {
+			if !s.due(id, time.Duration(hours)*time.Hour, time.Now()) {
 				continue
 			}
 			if _, err := s.Sync(ctx, id); err != nil && !errors.Is(err, ErrProviderOff) {
@@ -84,6 +102,14 @@ func (s *Service) Run(ctx context.Context) {
 // Sync downloads the provider's playlist (no stream connection) and renames
 // its title-synced channels whose name changed there.
 func (s *Service) Sync(ctx context.Context, providerID int64) (*Result, error) {
+	res, err := s.sync(ctx, providerID)
+	if !errors.Is(err, ErrProviderOff) {
+		s.ran(providerID, err == nil, time.Now())
+	}
+	return res, err
+}
+
+func (s *Service) sync(ctx context.Context, providerID int64) (*Result, error) {
 	p, err := s.st.ProviderByID(ctx, providerID)
 	if err != nil {
 		return nil, err
@@ -91,9 +117,6 @@ func (s *Service) Sync(ctx context.Context, providerID int64) (*Result, error) {
 	if !p.Enabled {
 		return nil, ErrProviderOff
 	}
-	s.mu.Lock()
-	s.last[providerID] = time.Now()
-	s.mu.Unlock()
 	pl, err := s.prov.Playlist(ctx, p, true)
 	if err != nil {
 		return nil, err
