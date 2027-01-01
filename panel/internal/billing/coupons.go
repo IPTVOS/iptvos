@@ -191,7 +191,7 @@ func (s *Service) sendReminders(ctx context.Context) {
 	if err != nil || cfg.ReminderDays <= 0 || s.mail == nil || !s.mail.Enabled() {
 		return
 	}
-	list, err := s.st.LinesToRemind(ctx, cfg.ReminderDays)
+	list, err := s.st.LinesToRemind(ctx, cfg.ReminderDays, cfg.ReminderTrialHours)
 	if err != nil {
 		return
 	}

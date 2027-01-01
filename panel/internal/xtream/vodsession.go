@@ -40,6 +40,7 @@ func (h *Handler) vodSession(r *http.Request, u *store.User, itemID, episodeID i
 	limit := u.MaxConnections
 	if le, ok := h.engine2.(LineEngine); ok && limit > 0 && u.Kind != "restream" { // the line's other devices on the stream servers
 		if limit -= le.LineConnectionsElsewhere(u.ID, ip); limit <= 0 {
+			h.auth.Refused(ctx, u, auth.ErrMaxConnections, ip)
 			return "", auth.ErrMaxConnections
 		}
 	}
@@ -48,6 +49,7 @@ func (h *Handler) vodSession(r *http.Request, u *store.User, itemID, episodeID i
 		return "", nil
 	}
 	if !ok {
+		h.auth.Refused(ctx, u, auth.ErrMaxConnections, ip)
 		return "", auth.ErrMaxConnections
 	}
 	if err := h.c.StartVODSession(ctx, s); err != nil {

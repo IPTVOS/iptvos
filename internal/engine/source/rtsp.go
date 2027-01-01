@@ -134,7 +134,7 @@ func (r *Reader) runRTSP(ctx context.Context, spec Spec, stall func() time.Durat
 	if _, err := c.Play(nil); err != nil {
 		return fail(err)
 	}
-	now := time.Now().UnixNano()
+	now := sinceStart(time.Now())
 	last.Store(now)
 	m.out.sent.Store(now)
 	go func() {
@@ -148,11 +148,11 @@ func (r *Reader) runRTSP(ctx context.Context, spec Spec, stall func() time.Durat
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if time.Since(time.Unix(0, last.Load())) > stall() {
+				if sinceStart(time.Now())-last.Load() > int64(stall()) {
 					cancel(errStall)
 					return
 				}
-				if time.Since(time.Unix(0, m.out.sent.Load())) > RTSPNoOutput {
+				if sinceStart(time.Now())-m.out.sent.Load() > int64(RTSPNoOutput) {
 					cancel(errNoOutput)
 					return
 				}
@@ -353,7 +353,13 @@ func (m *rtspMux) close() {
 	m.mu.Unlock()
 }
 
-func (m *rtspMux) touch() { m.last.Store(time.Now().UnixNano()) }
+// started gives the stall times a clock that a step of the server's time
+// does not move.
+var started = time.Now()
+
+func sinceStart(t time.Time) int64 { return int64(t.Sub(started)) }
+
+func (m *rtspMux) touch() { m.last.Store(sinceStart(time.Now())) }
 
 // pts converts a decoded RTP time (clock rate units) to 90 kHz.
 func pts90(v int64, rate int) int64 {
@@ -551,7 +557,7 @@ func (m *rtspMux) onAudio(pkt *rtp.Packet) {
 type tsOut struct {
 	n      int
 	sink   func([]byte)
-	sent   atomic.Int64 // unix nanos of the last batch handed to sink
+	sent   atomic.Int64 // sinceStart of the last batch handed to sink
 	b      []byte
 	seen   int // bytes of b already inspected
 	at     time.Time
@@ -600,7 +606,7 @@ func (o *tsOut) send() {
 	if len(o.b) > 0 {
 		o.sink(o.b)
 		o.at = time.Now()
-		o.sent.Store(o.at.UnixNano())
+		o.sent.Store(sinceStart(o.at))
 	} else if o.b != nil {
 		PutBatch(o.b)
 	}

@@ -48,6 +48,7 @@ func (h *Handler) registerMedia(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/admin/epg/sources", h.protect(h.listEPGSources))
 	mux.HandleFunc("POST /api/admin/epg/sources", h.protect(h.createEPGSource))
+	mux.HandleFunc("POST /api/admin/epg/upload", h.protect(h.uploadEPG)) // an XMLTV file for a source
 	mux.HandleFunc("PATCH /api/admin/epg/sources/{id}", h.protect(h.updateEPGSource))
 	mux.HandleFunc("DELETE /api/admin/epg/sources/{id}", h.protect(h.deleteEPGSource))
 	mux.HandleFunc("POST /api/admin/epg/sources/{id}/refresh", h.protect(h.refreshEPGSource))
@@ -224,6 +225,22 @@ type epgSourceInput struct {
 	TimeOffset   *int    `json:"time_offset"` // minutes
 }
 
+// uploadEPG takes an XMLTV file (the request's body, plain or gzip; ?name= is
+// its file name) and answers the address a source is made with or changed to.
+func (h *Handler) uploadEPG(w http.ResponseWriter, r *http.Request) {
+	u, err := h.epg.Upload(r.Context(), r.URL.Query().Get("name"), http.MaxBytesReader(w, r.Body, epg.MaxUpload+1))
+	switch {
+	case errors.Is(err, epg.ErrTooLarge):
+		httpx.Error(w, r, h.b, http.StatusRequestEntityTooLarge, "error.epg_too_large")
+	case errors.Is(err, epg.ErrNotGuide):
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.epg_not_xmltv")
+	case err != nil:
+		h.fail(w, r, err)
+	default:
+		httpx.JSON(w, http.StatusOK, map[string]string{"url": u})
+	}
+}
+
 func (in epgSourceInput) toStore(create bool) (store.EPGSourceInput, string) {
 	out := store.EPGSourceInput{Enabled: in.Enabled, Priority: in.Priority, RefreshHours: in.RefreshHours, TimeOffset: in.TimeOffset}
 	if in.TimeOffset != nil && (*in.TimeOffset < -1440 || *in.TimeOffset > 1440) {
@@ -241,7 +258,7 @@ func (in epgSourceInput) toStore(create bool) (store.EPGSourceInput, string) {
 	if in.URL != nil {
 		u := strings.TrimSpace(*in.URL)
 		p, err := url.Parse(u)
-		if _, ok := epg.IPTVOSCountry(u); !ok && (err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "") { // or IPTV OS EPG: iptvos-epg:<country or pack>
+		if _, ok := epg.IPTVOSCountry(u); !ok && !epg.IsUpload(u) && (err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "") { // or IPTV OS EPG: iptvos-epg:<country or pack>
 			return out, "url must be an http(s) XMLTV URL"
 		}
 		out.URL = &u
@@ -269,6 +286,10 @@ func (h *Handler) createEPGSource(w http.ResponseWriter, r *http.Request) {
 	si, msg := in.toStore(true)
 	if msg != "" {
 		h.badRequest(w, r, msg)
+		return
+	}
+	if si.URL != nil && epg.IsUpload(*si.URL) && !h.epg.HasUpload(*si.URL) {
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.epg_upload_gone")
 		return
 	}
 	src, err := h.st.CreateEPGSource(r.Context(), si)
@@ -302,10 +323,26 @@ func (h *Handler) updateEPGSource(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, msg)
 		return
 	}
+	old, err := h.st.EPGSourceByID(r.Context(), id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	changed := si.URL != nil && *si.URL != old.URL
+	if changed && epg.IsUpload(*si.URL) && !h.epg.HasUpload(*si.URL) {
+		httpx.Error(w, r, h.b, http.StatusBadRequest, "error.epg_upload_gone")
+		return
+	}
 	src, err := h.st.UpdateEPGSource(r.Context(), id, si)
 	if err != nil {
 		h.fail(w, r, err)
 		return
+	}
+	if changed {
+		h.epg.DropUpload(r.Context(), old.URL)
+	}
+	if changed && epg.IsUpload(src.URL) && src.Enabled { // a new file is read at once
+		go h.epg.ImportUpload(context.Background(), *src)
 	}
 	httpx.JSON(w, http.StatusOK, src)
 }
@@ -316,10 +353,15 @@ func (h *Handler) deleteEPGSource(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, store.ErrNotFound)
 		return
 	}
-	if err := h.st.DeleteEPGSource(r.Context(), id); err != nil {
+	old, err := h.st.EPGSourceByID(r.Context(), id)
+	if err == nil {
+		err = h.st.DeleteEPGSource(r.Context(), id)
+	}
+	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
+	h.epg.DropUpload(r.Context(), old.URL)
 	w.WriteHeader(http.StatusNoContent)
 }
 

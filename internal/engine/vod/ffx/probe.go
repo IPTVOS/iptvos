@@ -25,6 +25,10 @@ type Stream struct {
 	Picture    bool    `json:"picture,omitempty"` // an attached picture (cover art), not a video
 	BitRate    int64   `json:"bit_rate,omitempty"`
 	FrameRate  float64 `json:"frame_rate,omitempty"`
+	// Varies: its channels or sample rate change inside the file (aac.go)
+	Varies bool `json:"varies,omitempty"`
+	// Duration in seconds, 0: the file does not state it per stream
+	Duration float64 `json:"duration,omitempty"`
 }
 
 // Probe is what FFprobe found in a file.
@@ -89,6 +93,7 @@ type rawProbe struct {
 		SampleRate  string            `json:"sample_rate"`
 		BitRate     string            `json:"bit_rate"`
 		AvgFrame    string            `json:"avg_frame_rate"`
+		Duration    string            `json:"duration"`
 		Tags        map[string]string `json:"tags"`
 		Disposition map[string]int    `json:"disposition"`
 	} `json:"streams"`
@@ -115,6 +120,13 @@ func ParseProbe(b []byte) (Probe, error) {
 		st.SampleRate, _ = strconv.Atoi(s.SampleRate)
 		st.BitRate, _ = strconv.ParseInt(s.BitRate, 10, 64)
 		st.FrameRate = rate(s.AvgFrame)
+		if st.Duration, _ = strconv.ParseFloat(s.Duration, 64); st.Duration <= 0 {
+			for k, v := range s.Tags { // Matroska: DURATION, or DURATION-eng
+				if strings.HasPrefix(strings.ToUpper(k), "DURATION") {
+					st.Duration = clock(v)
+				}
+			}
+		}
 		if (st.Type == "video" && !st.Picture) || st.Type == "audio" {
 			media = true
 		}
@@ -124,6 +136,40 @@ func ParseProbe(b []byte) (Probe, error) {
 		return p, ErrNoMedia
 	}
 	return p, nil
+}
+
+// clock reads "01:52:03.250000000".
+func clock(s string) float64 {
+	f := strings.Split(s, ":")
+	if len(f) != 3 {
+		return 0
+	}
+	h, err1 := strconv.Atoi(f[0])
+	m, err2 := strconv.Atoi(f[1])
+	sec, err3 := strconv.ParseFloat(f[2], 64)
+	if err1 != nil || err2 != nil || err3 != nil {
+		return 0
+	}
+	return float64(h*3600+m*60) + sec
+}
+
+// Length is how long picture and sound last: the longest of their streams.
+// The file's own duration counts its subtitles too, and those may end long
+// after the film. 0: with subtitles in it the file does not tell.
+func (p Probe) Length() float64 {
+	longest := 0.0
+	for _, s := range p.Streams {
+		if s.Type == "audio" || s.Type == "video" && !s.Picture {
+			longest = max(longest, s.Duration)
+		}
+	}
+	if longest == 0 && len(p.Of("subtitle")) == 0 {
+		return p.Duration
+	}
+	if p.Duration > 0 { // a tag may be from before the file was cut
+		longest = min(longest, p.Duration)
+	}
+	return longest
 }
 
 func rate(s string) float64 {

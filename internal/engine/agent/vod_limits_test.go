@@ -11,12 +11,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
 	"github.com/IPTVOS/iptvos/internal/engine/record"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod"
 	"github.com/IPTVOS/iptvos/internal/engine/vod/ffx"
+	"github.com/IPTVOS/iptvos/internal/engine/vod/ingest"
 )
 
 // TestVODDownloadLimits (#71): a download larger than Main's limit (by its
@@ -117,5 +119,89 @@ func TestVODOffReported(t *testing.T) {
 	a.vodReport(&rep)
 	if rep.VOD == nil || !rep.VOD.Library || rep.VOD.Error != "" || !rep.VOD.NoFFmpeg {
 		t.Fatalf("report %+v", rep.VOD)
+	}
+}
+
+// A server restarted while its library's disk is not mounted: VOD is on, the
+// report says the library is gone, an import is refused in words Main knows,
+// and neither the disk's directories nor its free space are made up.
+func TestVODLibraryGone(t *testing.T) {
+	dir := t.TempDir()
+	keep, root := filepath.Join(dir, "agent"), filepath.Join(dir, "disk", "iptvos-vod")
+	os.MkdirAll(keep, 0o750)
+	os.WriteFile(filepath.Join(keep, "vod-library.json"), []byte(`{"library": "`+root+`/library", "id": "ab"}`), 0o640)
+	a := New(Config{}, channel.Timing{}, nil)
+	defer a.Close()
+	if err := a.EnableVOD(vod.Config{Library: root + "/library", StateDir: root + "/state", KeepDir: keep}); err != nil {
+		t.Fatal(err)
+	}
+	a.vod.imp.handle([]uplink.VODImport{{Ref: "1", Kind: ingest.KindMovie, URL: "http://127.0.0.1:9/f.mkv"}, {Ref: "0011", Delete: true}})
+	st := a.vodStatus()
+	if !st.Library || !st.LibraryGone || st.Capacity != 0 || len(st.Imports) != 1 ||
+		st.Imports[0].State != impFailed || !strings.HasPrefix(st.Imports[0].Error, uplink.VODErrGone+": ") {
+		t.Fatalf("report %+v", st)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatalf("made on the mount point: %v", err)
+	}
+}
+
+// A download waits while recordings on the same disk are deleted for space,
+// and can be given up meanwhile.
+func TestVODDownloadWaitsForCatchup(t *testing.T) {
+	old := catchupWait
+	catchupWait = 5 * time.Millisecond
+	defer func() { catchupWait = old }()
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { asked.Add(1); w.Write([]byte("film")) }))
+	defer srv.Close()
+	dir := t.TempDir()
+	a := New(Config{}, channel.Timing{}, nil)
+	defer a.Close()
+	var first atomic.Bool
+	first.Store(true)
+	if err := a.EnableVOD(vod.Config{Library: dir + "/lib", StateDir: dir + "/state", CatchupFirst: first.Load}); err != nil {
+		t.Fatal(err)
+	}
+	a.vod.imp.handle([]uplink.VODImport{{Ref: "1", Kind: ingest.KindMovie, URL: srv.URL + "/a.mkv"}, {Ref: "2", Kind: ingest.KindMovie, URL: srv.URL + "/b.mkv"}})
+	time.Sleep(50 * time.Millisecond)
+	if st := a.vodStatus(); asked.Load() != 0 || !st.CatchupFirst || len(st.Imports) != 2 {
+		t.Fatalf("%d downloads, %+v", asked.Load(), st)
+	}
+	a.vod.imp.handle([]uplink.VODImport{{Ref: "2", Forget: true}})
+	first.Store(false)
+	waitUntil(t, "the download", 5*time.Second, func() bool { return asked.Load() == 1 && a.vodStatus().Imports[0].State != impDownloading })
+}
+
+// While the library's disk is away a request that has an import job is not
+// forgotten: the job could not be deleted with it.
+func TestVODForgetWhileAway(t *testing.T) {
+	dir := t.TempDir()
+	keep, root := filepath.Join(dir, "agent"), filepath.Join(dir, "disk")
+	os.MkdirAll(keep, 0o750)
+	a := New(Config{}, channel.Timing{}, nil)
+	defer a.Close()
+	if err := a.EnableVOD(vod.Config{Library: root + "/library", StateDir: root + "/state", KeepDir: keep}); err != nil {
+		t.Fatal(err)
+	}
+	imp := a.vod.imp
+	imp.mu.Lock()
+	imp.m["move-1"] = &vodImp{Ref: "move-1", Kind: ingest.KindMovie, State: impQueued, Job: "0011"}
+	imp.mu.Unlock()
+	forget := []uplink.VODImport{{Ref: "move-1", Forget: true}}
+	left := func() int { imp.mu.Lock(); defer imp.mu.Unlock(); return len(imp.m) }
+	os.WriteFile(filepath.Join(keep, "vod-library.json"), []byte(`{"library": "`+root+`/library", "id": "ab"}`), 0o640)
+	lib := filepath.Join(root, "library")
+	os.Rename(lib, lib+".away")
+	os.WriteFile(lib, nil, 0o640) // its marker gives an error
+	imp.handle(forget)
+	if left() != 1 {
+		t.Fatal("forgotten while its job stays")
+	}
+	os.Remove(lib)
+	os.Rename(lib+".away", lib)
+	imp.handle(forget)
+	if left() != 0 {
+		t.Fatal("not forgotten")
 	}
 }

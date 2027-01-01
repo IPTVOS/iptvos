@@ -53,7 +53,7 @@ type titleViewer struct {
 // SetTitleSources plugs in the providers.
 func (h *Handler) SetTitleSources(t TitleSources) { h.titles = t }
 
-func (h *Handler) registerRelay(mux *http.ServeMux) {
+func (h *Handler) registerRelay(mux playerMux) {
 	mux.HandleFunc("GET /vodrelay/{token}", h.vodRelay)
 	mux.HandleFunc("HEAD /vodrelay/{token}", h.vodRelay)
 	mux.HandleFunc("GET /vodrelay/{token}/{file}", h.vodRelay)
@@ -120,6 +120,7 @@ func (h *Handler) vodRelay(w http.ResponseWriter, r *http.Request) {
 		err = h.auth.CheckClient(ctx, u, httpx.ClientIP(r), r.UserAgent())
 	}
 	if err != nil {
+		h.auth.Refused(ctx, u, err, httpx.ClientIP(r))
 		h.playError(w, r, err)
 		return
 	}

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Monitor, RotateCcw, Save, Send, Smartphone } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
-import { Alert, Badge, Button, Card, CardBody, CardGrid, CardHeader, Field, Input, Modal, Segmented, Select, Textarea, useConfirm, useToast } from '../ui';
+import { Alert, Badge, Button, Card, CardBody, CardGrid, CardHeader, Field, Input, Modal, Segmented, Select, Textarea, useAskLeave, useConfirm, useToast } from '../ui';
 
 // E-mail templates (internal/mailkit) – shared by the panel's CMS (the customer
 // e-mails, admin/mailtemplates.go) and the vendor (its customer e-mails,
@@ -84,21 +84,29 @@ function Editor({ base, def, langs, onClose }: { base: string; def: Def; langs: 
   const [lang, setLang] = useState(langs.includes(uiLang) ? uiLang : langs[0]);
   const q = useQuery({ queryKey: ['mail-template', base, def.key, lang], queryFn: () => api<One>('GET', `${base}/${def.key}/${lang}`) });
   const [c, setC] = useState<Content | null>(null);
+  const shown = useRef(c);
+  shown.current = c;
+  const [dirty, setDirty] = useState(false); // typed and not saved
+  const change = (v: Content) => { setC(v); setDirty(true); };
+  const ask = useAskLeave();
+  /** Another language, or closing: what was typed is not given up without a question. */
+  const leave = async (go: () => void) => { if (!dirty || await ask()) { setDirty(false); go(); } };
   const [focus, setFocus] = useState<'subject' | 'body' | 'button'>('body');
   const [html, setHtml] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [width, setWidth] = useState<'desktop' | 'mobile'>('desktop');
   const body = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { if (q.data) setC(q.data.content); }, [q.data]);
+  useEffect(() => { if (q.data && !dirty) setC(q.data.content); }, [q.data, dirty]);
   // the live preview, a moment after typing
   useEffect(() => {
     if (!c) return;
+    let current = true; // a slow answer does not replace a later one
     const id = setTimeout(() => {
       api<{ html: string }>('POST', `${base}/${def.key}/${lang}/preview`, c)
-        .then((r) => { setHtml(r.html); setErr(''); }, (e) => setErr(e instanceof ApiError ? e.message : String(e)));
+        .then((r) => { if (current) { setHtml(r.html); setErr(''); } }, (e) => { if (current) setErr(e instanceof ApiError ? e.message : String(e)); });
     }, 350);
-    return () => clearTimeout(id);
+    return () => { current = false; clearTimeout(id); };
   }, [c, base, def.key, lang]);
   const insert = (name: string) => {
     if (!c) return;
@@ -106,20 +114,22 @@ function Editor({ base, def, langs, onClose }: { base: string; def: Def; langs: 
     if (focus === 'body' && body.current) {
       const el = body.current;
       const s = el.selectionStart ?? c.body.length, e = el.selectionEnd ?? s;
-      setC({ ...c, body: c.body.slice(0, s) + tag + c.body.slice(e) });
+      change({ ...c, body: c.body.slice(0, s) + tag + c.body.slice(e) });
       requestAnimationFrame(() => { el.focus(); el.setSelectionRange(s + tag.length, s + tag.length); });
-    } else setC({ ...c, [focus]: c[focus] + tag });
+    } else change({ ...c, [focus]: c[focus] + tag });
   };
   const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } catch (e) { setErr(e instanceof ApiError ? e.message : String(e)); } finally { setBusy(false); } };
   const save = () => run(async () => {
     await api('PUT', `${base}/${def.key}/${lang}`, c);
+    qc.setQueryData<One>(['mail-template', base, def.key, lang], (x) => x && c ? { ...x, content: c, custom: true } : x);
+    if (shown.current === c) setDirty(false); // typed meanwhile: not saved yet
     qc.invalidateQueries({ queryKey: ['mail-templates', base] }); qc.invalidateQueries({ queryKey: ['mail-template', base, def.key, lang] }); qc.invalidateQueries({ queryKey: ['mail-template-preview', base] });
     toast(t('admin.saved'));
   });
   const reset = () => run(async () => {
     if (!(await confirm({ title: t('admin.mt_reset'), description: t('admin.mt_reset_text'), confirmLabel: t('admin.mt_reset'), cancelLabel: t('admin.cancel') }))) return;
     await api('DELETE', `${base}/${def.key}/${lang}`);
-    qc.invalidateQueries({ queryKey: ['mail-templates', base] }); qc.invalidateQueries({ queryKey: ['mail-template-preview', base] }); await q.refetch();
+    qc.invalidateQueries({ queryKey: ['mail-templates', base] }); qc.invalidateQueries({ queryKey: ['mail-template-preview', base] }); await q.refetch(); setDirty(false);
   });
   const test = () => run(async () => {
     const r = await api<{ ok: boolean; error?: string; to?: string }>('POST', `${base}/${def.key}/${lang}/test`, c);
@@ -127,7 +137,7 @@ function Editor({ base, def, langs, onClose }: { base: string; def: Def; langs: 
     toast(t('admin.mt_test_sent', { to: r.to ?? '' }));
   });
   return (
-    <Modal open onClose={onClose} width={1100} title={title(def)} description={text(def)}
+    <Modal open onClose={() => void leave(onClose)} width={1100} title={title(def)} description={text(def)}
       footer={<>
         {q.data?.custom && <Button variant="ghost" icon={<RotateCcw />} onClick={reset} className="mr-auto">{t('admin.mt_reset')}</Button>}
         <Button icon={<Send />} loading={busy} onClick={test}>{t('admin.mt_test')}</Button>
@@ -138,13 +148,13 @@ function Editor({ base, def, langs, onClose }: { base: string; def: Def; langs: 
           <div className="space-y-4">
             {err && <Alert tone="danger">{err}</Alert>}
             <Field label={t('admin.mt_lang')}>{(id) => (
-              <Select id={id} value={lang} onChange={(e) => { setC(null); setLang(e.target.value); }}>
+              <Select id={id} value={lang} onChange={(e) => { const l = e.target.value; void leave(() => { setC(null); setLang(l); }); }}>
                 {langs.map((l) => <option key={l} value={l}>{languageName(l)}{def.changed.includes(l) ? ' •' : ''}</option>)}
               </Select>)}</Field>
-            <Field label={t('admin.mt_subject')}>{(id) => <Input id={id} value={c.subject} onFocus={() => setFocus('subject')} onChange={(e) => setC({ ...c, subject: e.target.value })} />}</Field>
+            <Field label={t('admin.mt_subject')}>{(id) => <Input id={id} value={c.subject} onFocus={() => setFocus('subject')} onChange={(e) => change({ ...c, subject: e.target.value })} />}</Field>
             <Field label={t('admin.mt_body')} hint={t('admin.mt_body_hint')}>{(id) => (
-              <Textarea id={id} rows={12} value={c.body} onFocus={(e) => { setFocus('body'); body.current = e.currentTarget; }} onChange={(e) => setC({ ...c, body: e.target.value })} className="font-mono text-[13px]" />)}</Field>
-            <Field label={t('admin.mt_button')} hint={t('admin.mt_button_hint')}>{(id) => <Input id={id} value={c.button} onFocus={() => setFocus('button')} onChange={(e) => setC({ ...c, button: e.target.value })} />}</Field>
+              <Textarea id={id} rows={12} value={c.body} onFocus={(e) => { setFocus('body'); body.current = e.currentTarget; }} onChange={(e) => change({ ...c, body: e.target.value })} className="font-mono text-[13px]" />)}</Field>
+            <Field label={t('admin.mt_button')} hint={t('admin.mt_button_hint')}>{(id) => <Input id={id} value={c.button} onFocus={() => setFocus('button')} onChange={(e) => change({ ...c, button: e.target.value })} />}</Field>
             <div>
               <p className="mb-1.5 text-xs font-medium text-text-2">{t('admin.mt_placeholders')}</p>
               <div className="flex flex-wrap gap-1.5">

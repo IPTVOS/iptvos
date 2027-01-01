@@ -83,8 +83,10 @@ der Inhaltssprache ihrer Kategorie (Kapitel
 Was dabei passiert:
 
 - Folgen kommen nach Serie und Staffel geordnet in die Serienbibliothek. Als
-  Folge erkennt das Panel Namen wie „S01E02“, „S1 E2“, „S01 EP02“ oder „Staffel 1
-  Folge 2“. Ein Film, den eine frühere Version aus so einem Eintrag gemacht hat,
+  Folge erkennt das Panel Namen wie „S01E02“, „S1 E2“, „S01 EP02“, „T01E02“,
+  „Staffel 1 Folge 2“ oder „1. Staffel 2. Folge“, in einer Seriengruppe auch
+  „1x02“ und „E02“ (Staffel 1). Ein Eintrag mit mehreren Folgen („S01E01E02“,
+  „S01E01-E02“) spielt bei jeder von ihnen. Ein Film, den eine frühere Version aus so einem Eintrag gemacht hat,
   wird zur Folge, wenn du die Gruppe erneut als Serien importierst.
   Gibt es noch keine Serienbibliothek, legt das Panel eine an („Series“). Die
   Serien landen in Serien-Kategorien mit dem Namen ihrer bisherigen
@@ -111,7 +113,9 @@ Was dabei passiert:
   und zählen trotzdem unter **Bibliothek › Filme**; die Schaltfläche
   **VOD-Streams** dort öffnet sie.
 
-Findet TMDB zu einem Titel nichts, bekommt er das Abzeichen **Nicht zugeordnet**. Das
+Findet TMDB zu einem Titel nichts, bekommt er das Abzeichen **Nicht zugeordnet**. Das gilt
+auch, wenn TMDB nur Filme nennt, die weder zum Titel noch zum Jahr passen (ein
+Jahr Abweichung ist erlaubt). Das
 Menü zeigt neben **Filme** und **Serien**, wie viele es sind, und die Liste zeigt
 einen Hinweis mit **Anzeigen**. Nur diese Titel brauchen Handarbeit: einen
 öffnen und den richtigen Titel wählen (Kapitel [Bibliothek](./bibliothek.md)).
@@ -150,7 +154,8 @@ Musterdetektive“ zeigen.
    - **Kategorien**: leer lassen ergibt die Kategorie „24/7“.
    - **Bouquets**: Lines sehen den Kanal über diese Bouquets.
 3. Unter **Programm** auf **Titel hinzufügen**, Bibliothek wählen und suchen.
-   Filme fügst du mit **Hinzufügen** einzeln hinzu. Bei Serien öffnest du
+   **Mehr anzeigen** am Ende der Liste lädt weitere Titel. Filme fügst
+   du mit **Hinzufügen** einzeln hinzu. Bei Serien öffnest du
    **Episoden** und wählst **Alle Episoden hinzufügen** oder eine einzelne
    Staffel.
 4. **Erstellen**.

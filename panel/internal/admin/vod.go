@@ -310,7 +310,7 @@ func (h *Handler) tmdbSearch(w http.ResponseWriter, r *http.Request) {
 	if lang == "" {
 		lang = h.metadataLanguage(r.Context(), q.Get("kind"), "en-US")
 	}
-	res, err := c.Search(r.Context(), strings.TrimSpace(q.Get("q")), year, q.Get("kind") == "series", lang)
+	res, err := c.Lookup(r.Context(), strings.TrimSpace(q.Get("q")), year, q.Get("kind") == "series", lang)
 	if err != nil {
 		httpx.Error(w, r, h.b, http.StatusBadGateway, "error.tmdb_unreachable", "detail", err.Error())
 		return

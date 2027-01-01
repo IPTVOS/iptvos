@@ -286,12 +286,12 @@ function PackDrawer({ pack, currency, sell, onClose }: { pack?: CreditPack; curr
 
 type SetupForm = {
   currency: string; credits_enabled: boolean; renew_enabled: boolean; shop_enabled: boolean; signup_enabled: boolean;
-  shop_info: string; manual_enabled: boolean; manual_info: string; reminder_days: number; restream_enabled: boolean;
+  shop_info: string; manual_enabled: boolean; manual_info: string; reminder_days: number; reminder_trial_hours: number; restream_enabled: boolean;
   seller_shop: boolean;
 };
 const setupForm = (s: BillingSetup): SetupForm => ({
   currency: s.currency, credits_enabled: s.credits_enabled, renew_enabled: s.renew_enabled, shop_enabled: s.shop_enabled,
-  signup_enabled: s.signup_enabled, shop_info: s.shop_info, manual_enabled: s.manual_enabled, manual_info: s.manual_info, reminder_days: s.reminder_days,
+  signup_enabled: s.signup_enabled, shop_info: s.shop_info, manual_enabled: s.manual_enabled, manual_info: s.manual_info, reminder_days: s.reminder_days, reminder_trial_hours: s.reminder_trial_hours ?? 24,
   restream_enabled: !!s.restream_enabled, seller_shop: !!s.seller_shop,
 });
 
@@ -372,7 +372,7 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
       {!sell && <>
       <Card>
         <CardHeader icon={<BellRing />} accent="violet" title={t('admin.reminder_title')} description={t('admin.reminder_sub')} />
-        <CardBody>
+        <CardBody className="space-y-4">
           <Field label={t('admin.reminder_days')}>
             {(id) => (
               <Select id={id} value={form.reminder_days} disabled={!canWrite} onChange={(e) => set('reminder_days')(Number(e.target.value))}>
@@ -381,6 +381,18 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
               </Select>
             )}
           </Field>
+          {form.reminder_days > 0 && (
+            <Field label={t('admin.reminder_trials')} hint={t('admin.reminder_trials_hint')}>
+              {(id) => (
+                <Select id={id} value={form.reminder_trial_hours} disabled={!canWrite} onChange={(e) => set('reminder_trial_hours')(Number(e.target.value))}>
+                  <option value={-1}>{t('admin.reminder_trials_none')}</option>
+                  <option value={0}>{t('admin.reminder_trials_all')}</option>
+                  {[...new Set([12, 24, 48, 72, 168, form.reminder_trial_hours])].filter((h) => h > 0).sort((a, b) => a - b)
+                    .map((h) => <option key={h} value={h}>{t('admin.reminder_trials_n', { n: h })}</option>)}
+                </Select>
+              )}
+            </Field>
+          )}
         </CardBody>
       </Card>
       <Card>

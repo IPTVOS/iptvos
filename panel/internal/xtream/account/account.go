@@ -357,7 +357,7 @@ func (h *Handler) lineByLogin(r *http.Request, in credentials) (*store.User, err
 	if lockedLogin(in, func(name string) bool { return h.xc.LineLocked(r, name) }) {
 		return nil, errLineLocked
 	}
-	u, err := h.auth.Authenticate(r.Context(), strings.TrimSpace(in.Username), in.Password)
+	u, err := h.auth.AuthenticateFrom(r.Context(), strings.TrimSpace(in.Username), in.Password, httpx.ClientIP(r))
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrMissingCredentials):
 		return nil, nil

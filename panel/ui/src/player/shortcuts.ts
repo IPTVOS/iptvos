@@ -10,6 +10,7 @@ export function useShortcuts(map: Record<string, () => void>) {
       const el = e.target as HTMLElement;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (keyIsTaken(el)) return;
+      if (e.key === ' ' && el.matches?.('button:focus-visible, a:focus-visible, [role=button]:focus-visible')) return; // the key of a button reached by keyboard
       const fn = ref.current[e.key] ?? ref.current[e.key.toLowerCase()];
       if (fn) { e.preventDefault(); fn(); }
     };

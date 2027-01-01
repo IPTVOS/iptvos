@@ -1,5 +1,90 @@
 # Changelog
 
+## [Unreleased]
+
+## [2.0.7] - 2027-01-01
+
+Channels with a slow or uneven source start and stay on, long lists open at once, faulty files can be dealt with together, and a disk that is not mounted no longer costs films or recordings.
+
+### Check after the update
+- **Free trials in a reseller's storefront count towards the reseller's test lines**: per day and at the same time, as set for the account, its group or under **Settings › General** (5 a day and 20 at the same time unless you changed it). Raise the numbers where a shop hands out more.
+- **Update your stream servers** (**Servers → Update agent**): several of the fixes below come with their new version.
+- **Figures of your resellers** rise where lines are created or extended without a charge, and credits used rise where unlimited plans are charged: both were left out before.
+- **11Pay:** orders open for more than 30 days are checked once more and closed within about an hour.
+- **Films imported earlier whose sound broke off** after a change between stereo and surround have to be imported again (**Replace file**).
+
+### Added
+- **Renewal reminders for test lines** can be set: from which length on a test gets the e-mail (24 hours unless you change it), all or none. A test is reminded once half of its time is over, not right after it began.
+- **Open the backup early** (**Settings › Streaming**, on): when a channel starts and its main source sends nothing for 1.2 seconds, the first backup is opened beside it, and whichever has a picture first plays. Only when the provider has a free connection for it; providers with a limit you do not have enforced are left out. **Update your stream servers** for this.
+- **Web player:** a title can be requested in all five languages; the player's own is chosen first when the panel has a library in it.
+- **Custom channels:** **Add titles** has **Show more**, so every title of a library can be reached.
+- **Unsaved text:** the panel asks before you leave an unsent ticket answer or escalation, a changed storefront post, **Permissions & Prices** or the e-mail template editor. Customers are asked in their area too.
+- **IP history of a line:** **Refused lately** shows why a line was turned away, with time and address, now also when it had reached its connections. Resellers see it for their own lines.
+- **EPG from a file:** an XMLTV source of your own can be a file you upload (plain or gzip, up to 256 MB). The panel keeps it and reads it again at every refresh; a new file replaces it and is imported at once.
+- **Fix match** takes a title's TMDB number or its themoviedb.org link.
+- **Sources:** `rtp://` is read like `udp://`.
+- **Content languages:** Portuguese (Brazil), Spanish (Mexico) and French (Canada).
+- **Web players on other websites** can play your lines: the player addresses allow requests from any origin.
+- **Search (Ctrl K / ⌘ K)** also finds lines by MAC address, notes and the customer's e-mail.
+- **Customers:** the list has pages, and its search and sorting cover all accounts. `GET /api/admin/customers` takes `page`, `per_page`, `q`, `sort` and `dir`; without `page` it answers as before.
+- **Movies and Series:** select titles with a faulty file and check their files again or delete them together. Before deleting, the panel says how many files go and how many titles leave the library. Files on a server that is not connected stay.
+
+### Changed
+- **Free trials** of a reseller's storefront keep to the reseller's limits for test lines, and are not offered when it may make none. Trials of your own storefronts have no limit, as before.
+- **Replace file:** the new file is checked before it takes over. If something is wrong with it too, the old file stays, and you choose: delete the new one or use it all the same. **Update your stream servers** for it.
+- **Parental PIN of a box:** shown only to who may change the line. The **Viewer** role and read-only API keys see that one is set.
+- **Web player:** lists and details that could not be loaded say so and offer **Try again**; recently watched channels keep their order while the list is open.
+- **Newsletter:** while the number of recipients is loading or could not be read, the page says so instead of showing 0.
+- **Lines:** the list, its search and its counts are loaded a page at a time, so it opens at once on panels with many thousand lines. **Select all** selects every line the filters match.
+- **Playlists:** entries ending in `.mkv`, `.mp4`, `.avi` or `.m4v` are imported as films, unless the playlist calls them a channel. Channels already made from such files stay channels. A group's remembered choices may have to be made once more at the next import.
+- **Owner of a line:** for a customer choose **A customer …**, then search by e-mail or name.
+- **Reseller reports** also count lines created and extended without a charge, test lines included. This counts from this update on.
+- **TMDB:** a title is only matched when its name is similar or its year is at most one year off. Otherwise it stays without a match, where you can choose one. Titles already matched stay as they are.
+- **11Pay:** an order still open after 72 hours is checked every hour. After 30 days without a payment it is closed, and its coupon and reward balance are free again.
+- **Dashboard, tools, live connections** and the API's statistics no longer load every line to count them.
+- **Imports** wait while catch-up recordings on the same disk are deleted for space; new files go to another server that has room. **Update your stream servers** for this.
+- **Staff with the right for movies and series** can check and delete a title's file and use its new file. Importing and replacing files still takes the right for the servers.
+
+### Fixed
+- **Channels that broke off every few seconds** although the source was fine: sources that send several seconds at once and then pause are played through. Before, each pause counted as a failure and the source was opened again and again. **Update your stream servers** for this and the next three points.
+- **Sources that need a few seconds to their first picture** start, instead of being given up after 1.5 seconds.
+- Sources that send much faster than real time are slowed to real time instead of being passed on to every viewer at that speed.
+- HLS sources whose playlist names a far too long segment length lose no more pieces.
+- **Two people on one line who change channels at the same moment** no longer end each other's channel, when their players differ.
+- **Restarting the panel** (an update, for example) while somebody changes channels no longer ends the channel they went to.
+- **24/7 channels keep to their guide:** a channel that fell more than 10 seconds behind catches up at the next title. **Update your stream servers** for this.
+- A change of the server's clock no longer stops channels too early, keeps them running without viewers or deletes their catch-up. **Update your stream servers** for this.
+- **Web player:** a paused live channel can be started again, and a film asked for again plays. Playback stopped by a lost connection starts again when the connection is back. On an iPhone, films continue where you stopped. The counts of favourites and recently watched leave out removed and locked titles.
+- **Newsletter:** a draft opens with its last saved text, and text typed during a save is no longer lost.
+- **Checkout:** the pay button waits for the price of the chosen plan and coupon, so a coupon just applied is always in the order. Orders by message show the price in the usual format.
+- **Renewal:** checking a coupon no longer changes the payment method.
+- **Mass edit:** **Replace URL** applies exactly what the preview showed.
+- **Tickets:** the line beside a ticket shows its new state after an action. In a customer's new ticket, choosing another line clears the chosen channel.
+- **Customers:** notes are also saved when the window is closed with Escape.
+- **Custom channels:** changes made while the programme is being saved are kept.
+- **E-mail templates:** the preview always shows the latest text.
+- **Lists:** deleting a bouquet, deleting or extending a line and an import update every list they affect.
+- **Copy buttons** work on a panel opened over plain HTTP.
+- **Two episodes in one file** (`S01E01E02`): the file plays for both.
+- **Episode names** such as `T01E05`, "2. Staffel 5. Folge" and, in series groups, `Show E05` are recognised; a TMDB tag in a series' name is used.
+- **Playlists:** groups given by `#EXTGRP` and values in single quotes are read.
+- **MAG boxes:** a channel in several categories stands once in the list of all channels and in the favorites.
+- **Customers** beyond the newest 5,000 can be found and chosen as a line's owner, and a ticket can name a channel beyond the first 5,000.
+- **The daily channel report** keeps its day until it is sent: when the mail server refuses it or the panel restarts, it is tried again every 30 minutes.
+- **Webhooks:** lines deleted by a cleanup tool send `line.deleted`; lines disabled for account sharing send `line.updated` and `line.suspended`.
+- **Title sync** tries a failed download again after 30 minutes.
+- **Credits used** are the same on every page, the fee of an unlimited plan included.
+- **VOD overview:** titles are counted on their day in the panel's time zone.
+- **Lines bought in the shop** have the customer's language.
+- **New lines** are saved together with their PIN, network rules and VOD mode, or not at all.
+- **Referral rewards** go to the order that was paid first.
+- **Orders with nothing to pay** need no payment method.
+- **A library whose disk is not mounted** is noticed, also with a single title or after a restart. Nothing is imported or deleted there until it is back; then its marked files are checked at once. **Update your stream servers** for this and the next three points.
+- **Imported films whose sound changes between stereo and surround** keep their sound.
+- **A film is no longer called too short** because its subtitles run longer.
+- When something else fills the recording disk, the stream server no longer deletes all catch-up.
+- **Movies and Series:** "back" keeps search, filters and page; the numbers on the tabs follow the filters; titles an action failed for stay selected; no empty page after deleting; titles can be selected on touch screens; **Check again** shows its result by itself.
+
 ## [2.0.6] - 2027-01-01
 
 Changing channels is instant, faulty movie files are found by themselves, the web player plays the next episode, and the dashboard says what waits for you.

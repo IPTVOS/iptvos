@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/IPTVOS/iptvos/panel/internal/vodparse"
 )
 
 // Remote titles (migration 0124): a library with source 'remote' holds
@@ -98,6 +100,20 @@ type RemoteResult struct {
 	ItemIDs map[string]int64 `json:"-"`
 	// EpisodeIDs: the episode of each RemoteEpisode by its Key (episodes with a Key only).
 	EpisodeIDs map[string]int64 `json:"-"`
+}
+
+// EpisodesIn makes the library episodes of one file: a file of several
+// ("S01E01E02") plays for each of them. e holds what they share; its title
+// and its Key go to the first.
+func EpisodesIn(ep vodparse.Episode, e RemoteEpisode) []RemoteEpisode {
+	e.Season = ep.Season
+	var out []RemoteEpisode
+	for _, n := range ep.Numbers() {
+		e.Episode = n
+		out = append(out, e)
+		e.Title, e.Key = "", ""
+	}
+	return out
 }
 
 // ErrNotRemote: the library holds scanned files, not URLs.

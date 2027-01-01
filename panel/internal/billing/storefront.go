@@ -223,7 +223,10 @@ func (s *Service) offerIn(ctx context.Context, f *store.Storefront) Offer {
 		o.ShopEnabled = allOut || cfg.SellerShop
 		o.RenewEnabled = paid && cfg.SellerShop
 	}
-	o.Trial = len(f.TrialPackageIDs) > 0
+	if len(f.TrialPackageIDs) > 0 {
+		rights, err := s.trialRights(ctx, *f.OwnerID)
+		o.Trial = err == nil && rights.TrialsPerDay > 0 // it may make test lines at all
+	}
 	if list, err := s.st.ListCouponsOf(ctx, f.OwnerID); err == nil {
 		for _, c := range list {
 			if c.Enabled {
@@ -237,13 +240,19 @@ func (s *Service) offerIn(ctx context.Context, f *store.Storefront) Offer {
 
 // TrialPackages are the free trials a storefront offers: the ones picked
 // for it (Storefronts › Offer). None when the storefront's trials are asked
-// for in another shop, and none without a storefront.
+// for in another shop, none without a storefront, and none of a reseller
+// that may make no test lines.
 func (s *Service) TrialPackages(ctx context.Context, f *store.Storefront) []*store.Package {
 	if e := s.ExternalIn(ctx, f); e != nil && !e.TrialsHere() {
 		return nil
 	}
 	if f == nil {
 		return nil
+	}
+	if f.OwnerID != nil {
+		if rights, err := s.trialRights(ctx, *f.OwnerID); err != nil || rights.TrialsPerDay <= 0 {
+			return nil // it may make no test lines
+		}
 	}
 	var out []*store.Package
 	for _, id := range f.TrialPackageIDs {

@@ -166,6 +166,8 @@ type SearchResult struct {
 	ID       int     `json:"id"`
 	Title    string  `json:"title"`
 	Name     string  `json:"name"`
+	OrigT    string  `json:"original_title"`
+	OrigN    string  `json:"original_name"`
 	Date     string  `json:"release_date"`
 	AirDate  string  `json:"first_air_date"`
 	Poster   string  `json:"poster_path"`
@@ -183,6 +185,14 @@ func (r SearchResult) DisplayTitle() string {
 		return r.Title
 	}
 	return r.Name
+}
+
+// OriginalTitle: the title in the language it was made in.
+func (r SearchResult) OriginalTitle() string {
+	if r.OrigT != "" {
+		return r.OrigT
+	}
+	return r.OrigN
 }
 
 func (r SearchResult) Year() int {

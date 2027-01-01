@@ -119,6 +119,17 @@ func Probe(ctx context.Context) context.Context { return context.WithValue(ctx, 
 // IsProbe tells whether ctx is of such a request.
 func IsProbe(ctx context.Context) bool { v, _ := ctx.Value(probeKey{}).(bool); return v }
 
+type agentKey struct{}
+
+// WithAgent notes the User-Agent of the player that asks: it tells two
+// devices behind one address apart.
+func WithAgent(ctx context.Context, agent string) context.Context {
+	return context.WithValue(ctx, agentKey{}, agent)
+}
+
+// Agent is what WithAgent noted.
+func Agent(ctx context.Context) string { v, _ := ctx.Value(agentKey{}).(string); return v }
+
 type noWaitKey struct{}
 
 // NoWait marks a request with another way to play behind it: a line that is

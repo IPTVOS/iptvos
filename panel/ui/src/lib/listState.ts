@@ -75,15 +75,15 @@ export function useListParams<F extends string>(filters: readonly F[], opts: Lis
 export interface Paged<T> { items: T[]; page: number; per_page: number; total: number; counts?: Record<string, number> }
 
 /**
- * Fetches one page of a server-paged list: `GET path?<query>`. While the next page loads the
+ * Fetches one page of a server-paged list: `GET path?<query>`, again every `every` ms. While the next page loads the
  * current one stays (no blank table); `rows` is undefined only before the first answer, which
  * is when DataTable shows its skeleton.
  *   const l = useListParams(FILTERS, { sort: 'since', dir: 'desc' });
  *   const list = usePagedQuery<Customer>('s-customers', '/api/staff/customers', l.api({ activity: l.f }));
  */
-export function usePagedQuery<T>(key: string, path: string, query: URLSearchParams) {
+export function usePagedQuery<T>(key: string, path: string, query: URLSearchParams, every?: number) {
   const qs = query.toString();
-  const res = useQuery({ queryKey: [key, qs], queryFn: () => api<Paged<T>>('GET', `${path}?${qs}`), placeholderData: keepPreviousData });
+  const res = useQuery({ queryKey: [key, qs], queryFn: () => api<Paged<T>>('GET', `${path}?${qs}`), placeholderData: keepPreviousData, refetchInterval: every ?? false });
   return { ...res, rows: res.data?.items, total: res.data?.total ?? 0, counts: res.data?.counts, csv: `${path}?${exportQuery(query)}`, busy: res.isFetching && res.isPlaceholderData };
 }
 

@@ -132,6 +132,31 @@ func TestTitles(t *testing.T) {
 		counts["source:external"] != 5 || counts["library"] != 5 || counts["empty"] != 0 {
 		t.Fatalf("unified counts %v %v", counts, err)
 	}
+	// the counts are what each choice shows with the other filters as they are
+	exec(`UPDATE vod_files SET resolution = 1080 WHERE item_id = $1`, rItem)
+	for _, f := range []TitleQuery{{Res: "1080"}, {Res: "unknown"}, {Res: "1080", State: "nomatch"}, {Source: SourceStream, Res: "unknown"}} {
+		f.Kind, f.Q, f.Limit = u.Kind, u.Q, u.Limit
+		counts, err := s.TitleCounts(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown := func(what string, f TitleQuery) {
+			t.Helper()
+			if _, total, err := s.Titles(ctx, f); err != nil || total != counts[what] {
+				t.Errorf("%+v: %s says %d, the list has %d (%v)", f, what, counts[what], total, err)
+			}
+		}
+		for _, state := range []string{"all", "empty", "nomatch", "missing", "faulty"} {
+			g := f
+			g.State = state
+			shown(state, g)
+		}
+		for _, src := range []string{SourceFiles, SourceRemote, SourceStream, SourceExternal} {
+			g := f
+			g.Source = src
+			shown("source:"+src, g)
+		}
+	}
 	// one number everywhere: the library titles and the VOD streams (not the adult one)
 	if st, err := s.TitleStats(ctx, TitleQuery{Kind: "movie", Q: "Unify"}); err != nil || st.InLibrary != 5 || st.Files != 2 {
 		t.Fatalf("stats with the streams: %+v %v", st, err)

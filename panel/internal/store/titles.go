@@ -139,8 +139,10 @@ func sourceWhere(q TitleQuery) string {
 func titleWhere(q TitleQuery) string { return titleScope + titleFilter(q) }
 
 // titleFilter: what the query asks for beyond titleScope.
-func titleFilter(q TitleQuery) string {
-	where := sourceWhere(q)
+func titleFilter(q TitleQuery) string { return sourceWhere(q) + stateWhere(q) + resWhere(q) }
+
+func stateWhere(q TitleQuery) string {
+	where := ""
 	switch q.State {
 	case "library":
 		where += ` AND (t.item_id IS NOT NULL OR t.stream_id IS NOT NULL)`
@@ -153,6 +155,11 @@ func titleFilter(q TitleQuery) string {
 	case "faulty":
 		where += ` AND t.faulty > 0`
 	}
+	return where
+}
+
+func resWhere(q TitleQuery) string {
+	where := ""
 	switch q.Res {
 	case "2160":
 		where += ` AND t.res >= 2160`
@@ -169,7 +176,8 @@ func titleFilter(q TitleQuery) string {
 }
 
 // TitleCounts: how many titles each state filter holds (the filter chips),
-// and each source ("source:<name>", counted without the source filter).
+// and each source ("source:<name>"): what the list shows once it is chosen,
+// with the other filters as they are.
 func (s *Store) TitleCounts(ctx context.Context, q TitleQuery) (map[string]int, error) {
 	_, counts, err := s.titleCounts(ctx, q)
 	return counts, err
@@ -182,9 +190,12 @@ func (s *Store) titleCounts(ctx context.Context, q TitleQuery) (total int, count
 		{"source:" + SourceProvider, `t.source = 'provider'`}, {"source:" + SourceM3U, `t.source = 'm3u'`}, {"source:" + SourceStream, `t.stream_id IS NOT NULL`},
 		{"source:" + SourceExternal, `t.source <> 'files'`},
 	}
+	for i := range filters {
+		filters[i].where += stateWhere(q) + resWhere(q)
+	}
 	for _, x := range []struct{ key, where string }{{"all", `true`}, {"library", `(t.item_id IS NOT NULL OR t.stream_id IS NOT NULL)`},
 		{"nomatch", `t.no_match`}, {"empty", `t.files = 0`}, {"missing", `t.missing > 0`}, {"faulty", `t.faulty > 0`}} {
-		filters = append(filters, struct{ key, where string }{x.key, x.where + sourceWhere(q)})
+		filters = append(filters, struct{ key, where string }{x.key, x.where + sourceWhere(q) + resWhere(q)})
 	}
 	sql := titlesBase + `SELECT count(*) FILTER (WHERE true` + titleFilter(q) + `)`
 	n := make([]int, len(filters))

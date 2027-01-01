@@ -313,6 +313,11 @@ type Channel struct {
 	// Fingerprint (protocol 11, #108): every viewer's output carries the
 	// invisible mark of its line (signed with Fingerprint.Key).
 	Fingerprint bool `json:"fingerprint,omitempty"`
+
+	// Race: when the main source sends nothing at a start, the first backup
+	// is opened beside it. Main sets it only where a second connection
+	// breaks no provider's limit; an older agent leaves it alone.
+	Race bool `json:"race,omitempty"`
 }
 
 // Source is one of a channel's sources, in order (the first is the primary).
@@ -540,12 +545,20 @@ type VODStatus struct {
 	Moves bool `json:"moves,omitempty"`
 	// Checks: the node checks its library's files (vod/check.go), so Faults
 	// is every file with something wrong, at most 500 (FaultsMore: there
-	// are others). LibraryGone: none of its files is there any more (a disk
-	// that is not mounted): the files are then not reported as missing.
+	// are others). LibraryGone: the library's disk is away (not mounted, or
+	// it answers with errors): its files are then not reported as missing,
+	// and nothing is imported or deleted until it is back.
 	Checks      bool       `json:"checks,omitempty"`
 	Faults      []VODFault `json:"faults,omitempty"`
 	FaultsMore  bool       `json:"faults_more,omitempty"`
 	LibraryGone bool       `json:"library_gone,omitempty"`
+	// CatchupFirst: imports wait, because the catch-up recordings on the
+	// same disk are being deleted for space already.
+	CatchupFirst bool `json:"catchup_first,omitempty"`
+	// Checked: the files checked because Main asked (VODImport.Check), the
+	// newest last, at most 100 and since the node's start: Faults has the
+	// result of their check. nil: an older agent, which does not say so.
+	Checked []string `json:"checked"`
 }
 
 // Reasons of a VODFault; Main words them.
@@ -569,8 +582,9 @@ type VODFault struct {
 // Import errors Main words itself: a VODImportState's Error starts with
 // one, then ": " and the detail (#71).
 const (
-	VODErrTooBig  = "too_big"  // larger than MaxBytes (or the node's own limit)
-	VODErrNoSpace = "no_space" // the node's disk has no room for it
+	VODErrTooBig  = "too_big"      // larger than MaxBytes (or the node's own limit)
+	VODErrNoSpace = "no_space"     // the node's disk has no room for it
+	VODErrGone    = "library_gone" // the library's disk is away
 )
 
 // VODJob is a file in a node's import queue.

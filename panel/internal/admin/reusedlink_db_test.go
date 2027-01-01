@@ -187,11 +187,13 @@ func TestTranslatedListPlaysOn(t *testing.T) {
 var words40 = strings.Fields(`amber birch cedar delta ember fjord grove heath inlet jetty knoll larch maple north ocean pearl quartz river slate thorn
 	umber vale willow xenon yarrow zephyr acorn basalt cobalt dune estuary fern gale harbor island juniper kelp lagoon meadow nettle`)
 
-// Films of a group whose links do not look like films are listed all the same.
+// Films of a group whose links do not look like films are listed all the same:
+// two are told by their ending, the third comes as a channel and is taken as a film.
 func TestPlainLinksStayListed(t *testing.T) {
 	r := newVODRig(t)
 	r.list("Films $T ; Quiet Valley (2018) ; http://one.example/films/$T1.mp4", "Films $T ; Harbour Lights (2020) ; http://one.example/films/$T2.mkv", "Films $T ; Winter Ferry (2020) ; http://one.example/films/$T3")
 	r.reload()
+	r.importAll(nil, "Films $T")
 	r.importAll(map[string]any{"type": "live", "target_type": "vod"}, "Films $T")
 	for range 3 {
 		r.reload()

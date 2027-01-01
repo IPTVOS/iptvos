@@ -80,8 +80,10 @@ descriptions from TMDB in the content language of their category (chapter
 What happens:
 
 - Episodes go to the series library, sorted by series and season. The panel
-  detects names such as "S01E02", "S1 E2", "S01 EP02" or "Season 1 Episode 2" as
-  episodes. A film that an earlier version made of such an entry becomes its
+  detects names such as "S01E02", "S1 E2", "S01 EP02", "T01E02" or "Season 1
+  Episode 2" as episodes, in a series group also "1x02" and "E02" (season 1).
+  An entry with several episodes ("S01E01E02", "S01E01-E02") plays for each of
+  them. A film that an earlier version made of such an entry becomes its
   episode when you import the group as series again.
   If there is no series library yet, the panel creates one ("Series"). The
   series land in series categories named like their previous VOD category and
@@ -107,6 +109,8 @@ What happens:
   **Library › Movies**; the **VOD Streams** button there opens them.
 
 When TMDB finds nothing for a title, the title gets the **Not matched** badge.
+The same happens when TMDB only answers with films that fit neither the title
+nor the year (one year off is fine).
 The menu shows how many there are next to **Movies** and **Series**, and the
 list shows a notice with **Show them**. Only these titles need a hand: open one
 and pick the right title (chapter [Library](./library.md)).
@@ -144,7 +148,8 @@ series "Die Musterdetektive".
      entered.
    - **Categories**: left empty, the channel goes to the category "24/7".
    - **Bouquets**: lines see the channel through these bouquets.
-3. Under **Programme**, click **Add titles**, choose a library and search. Add
+3. Under **Programme**, click **Add titles**, choose a library and search.
+   **Show more** at the end of the list loads further titles. Add
    movies one by one with **Add**. For series, open **Episodes** and choose
    **Add all episodes** or a single season.
 4. **Create**.

@@ -250,8 +250,8 @@ channel at "Second Provider" is the spare.
    resolution, video, audio and bitrate, or the error, under **Stream info**.
    **Sort by quality** moves the best working source to the top.
 
-Allowed are addresses with `http(s)://`, `rtsp(s)://`, `rtmp(s)://`, `srt://`
-and `udp://`. An address the stream servers cannot read is refused on saving,
+Allowed are addresses with `http(s)://`, `rtsp(s)://`, `rtmp(s)://`, `srt://`,
+`udp://` and `rtp://`. An address the stream servers cannot read is refused on saving,
 with the reason. Only saved rows can be scanned; every scan uses a provider
 connection for a few seconds.
 
@@ -261,7 +261,7 @@ connection for a few seconds.
 |---|---|---|
 | MPEG-TS over HTTP(S) | `http://source.example.com/live/123.ts` | The usual case. |
 | HLS | `https://source.example.com/live/123.m3u8` | For a master playlist the server takes the variant with the highest bandwidth, or the highest up to **Max. HLS bandwidth** (below). A separate audio track of the playlist is read along, AES-128 is decrypted. Not read: fMP4/CMAF segments, SAMPLE-AES and audio-only segments; the source then counts as down, with the reason. |
-| UDP | `udp://239.1.1.1:5000` | Multicast or unicast, also in RTP. The address must be an IP; `?iface=eth1` picks the network card for multicast. |
+| UDP, RTP | `udp://239.1.1.1:5000`, `rtp://239.1.1.1:5000` | Multicast or unicast, plain or in RTP with either address. The address must be an IP; `?iface=eth1` picks the network card for multicast. |
 | RTSP, RTSPS | `rtsp://camera.example.com/stream` | The first video (H.264 or H.265) and the first audio track. |
 | RTMP(S), SRT, files over HTTP(S) | `srt://source.example.com:9000` | Through FFmpeg, only repackaged, never re-encoded. Files end in `.mp4`, `.m4v`, `.mov` or `.flv` and play in real time. |
 
@@ -281,7 +281,13 @@ is marked **Active**. The channel goes back to the main source by itself.
 In detail: when a source answers "not
 found" (404 or 410), the channel moves to the next row at once; on other errors
 it tries the same source once more, then the next one. An MPEG-TS source that
-delivers nothing for 1.5 seconds while someone watches counts as stalled. While
+delivers nothing for 1.5 seconds while someone watches counts as stalled. Some
+providers send several seconds at once and then pause: such a pause is no fault
+as long as what came before still plays. For its first data a source has
+4 seconds, or 10 when the channel has no other. When a channel starts and its
+main source sends nothing for 1.2 seconds, the first backup is opened beside it
+and the first picture plays (**Settings › Streaming › Open the backup early**;
+only with a free connection at the provider). While
 the channel runs on a backup, the server checks the main source every 5 minutes
 and switches back as soon as it delivers a picture, without breaking the
 running picture. Viewers stay connected through every switch.
@@ -419,7 +425,7 @@ What you should know:
 | Used | What happens | Message |
 |---|---|---|
 | from 85 % | Warning | "The recording disk of {server} is {used} % full ({free} GB free)." |
-| from 92 % or less than 5 GB free | The oldest recordings, of any channel, are deleted until there is room again | "… the oldest catch-up is being deleted." |
+| from 92 % or less than 5 GB free | The oldest recordings, of any channel, are deleted until there is room again. Imports of films to the same disk wait meanwhile. If deleting frees nothing, because something else fills the disk, it pauses | "… the oldest catch-up is being deleted." |
 | from 97 % | Recording stops; it goes on once there is room. Live viewers keep watching. | "The recording disk of {server} is full …: recording has stopped." |
 
 These messages go to your notifications (chapter [Settings](./settings.md)),

@@ -242,6 +242,7 @@ func (h *Handler) stbAuthorize(r *http.Request, in stbSignIn) (*store.User, *sto
 		h.log.Info("log.stb_bound", "mac", in.mac, "user", u.Username, "serial", in.serial, "ip", ip)
 	}
 	if err := auth.CheckAccount(u); err != nil {
+		h.auth.Refused(ctx, u, err, ip)
 		return u, dev, err
 	}
 	if err := h.auth.CheckClient(ctx, u, ip, ""); err != nil {
@@ -505,6 +506,7 @@ func (h *Handler) stbSessionByToken(r *http.Request, tok string) (*store.User, i
 		_ = h.c.KVExpire(ctx, dkey, ttl)
 	}
 	if err := auth.CheckAccount(u); err != nil {
+		h.auth.Refused(ctx, u, err, ip)
 		return u, devID, app, err
 	}
 	return u, devID, app, nil

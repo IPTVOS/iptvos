@@ -134,7 +134,7 @@ func (s *Store) MoveFilmsToEpisodes(ctx context.Context, libraryID int, urls []s
 	if _, err := pgx.ForEachRow(rows, []any{&item, &file, &url, &title, &name}, func() error {
 		to := eps[url]
 		for _, n := range []string{title, name} {
-			if ep, ok := vodparse.EpisodeName(n); ok && number[to[1]] == [2]int{ep.Season, ep.Episode} {
+			if ep, ok := vodparse.EpisodeName(n); ok && number[to[1]][0] == ep.Season && slices.Contains(ep.Numbers(), number[to[1]][1]) {
 				films, files, series, episodes = append(films, item), append(files, file), append(series, to[0]), append(episodes, to[1])
 				break
 			}

@@ -1,6 +1,6 @@
 import { isResellerRole } from '../lib/types';
 import { parseCredits } from '../lib/credits';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Ban, Cable, CheckCircle2, Coins, Link2, Replace, Search, Trash2, Tv, Users, ListChecks } from 'lucide-react';
@@ -17,6 +17,7 @@ import {
   Alert, Badge, BulkBar, Button, Card, CardBody, CardGrid, CardHeader, Checkbox, DataTable, Field, Input, PageHeader, SearchInput, Select, Tabs, Toolbar,
   useConfirm, useToast, type Column,
 } from '../components/ui';
+import { MatchBar } from '../components/MatchBar';
 
 type Tab = 'streams' | 'lines' | 'resellers' | 'replace' | 'links';
 
@@ -117,22 +118,11 @@ function StreamsTab() {
   );
 }
 
-function MatchBar({ n, selected, onAll, onNone }: { n: number; selected: number; onAll: () => void; onNone: () => void }) {
-  const { t, lang } = useI18n();
-  return (
-    <div className="flex flex-wrap items-center gap-3 border-b border-border bg-surface-2 px-5 py-2 text-[13px]">
-      <span className="text-text-2">{t('admin.mass_matches', { n: n.toLocaleString(lang) })}</span>
-      <Button size="sm" variant="ghost" onClick={onAll} disabled={n === 0}>{t('admin.mass_select_all', { n: n.toLocaleString(lang) })}</Button>
-      {selected > 0 && <Button size="sm" variant="ghost" onClick={onNone}>{t('admin.mass_select_none')}</Button>}
-    </div>
-  );
-}
-
 // ---- lines ------------------------------------------------------------------------------
 
 function LinesTab() {
   const { t, lang } = useI18n();
-  const lines = useUsers();
+  const lines = useUsers({ live: false });
   const packages = usePackages();
   const accounts = useAccounts();
   const [status, setStatus] = useState('all');
@@ -274,6 +264,7 @@ function ResellersTab() {
 
 // ---- replace source URLs -------------------------------------------------------------------
 
+interface ReplaceRequest { find: string; replace: string; stream_type: string; category_id: number; backups: boolean; ignore_case: boolean; provider_id?: number }
 interface ReplaceResult { streams: number; backups: number; applied: boolean; restarted: number; samples: { stream_id: number; name: string; before: string; after: string; backup: boolean }[] }
 
 function ReplaceTab() {
@@ -285,22 +276,29 @@ function ReplaceTab() {
   const cats = useCategories();
   const [f, setF] = useState({ find: '', replace: '', provider: '', type: '', category: 0, backups: true, ignoreCase: false, restart: false });
   const [result, setResult] = useState<ReplaceResult | null>(null);
-  const body = (apply: boolean) => ({
-    find: f.find, replace: f.replace, stream_type: f.type, category_id: f.category, backups: f.backups, ignore_case: f.ignoreCase,
-    apply, restart: apply && f.restart, ...(f.provider !== '' ? { provider_id: Number(f.provider) } : {}),
-  });
+  // What the preview was asked for: that is what is applied. A change of the form takes it back, and a preview still on its way with it.
+  const asked = useRef<ReplaceRequest | null>(null);
   const run = useMutation({
-    mutationFn: (apply: boolean) => api<ReplaceResult>('POST', '/api/admin/streams/replace-url', body(apply)),
-    onSuccess: (r) => {
-      setResult(r);
+    mutationFn: ({ req, apply }: { req: ReplaceRequest; apply: boolean }) => api<ReplaceResult>('POST', '/api/admin/streams/replace-url', { ...req, apply, restart: apply && f.restart }),
+    onSuccess: (r, { req }) => {
+      if (r.applied || asked.current === req) setResult(r);
       if (r.applied) { qc.invalidateQueries({ queryKey: ['streams'] }); toast(t('admin.replace_done', { n: r.streams + r.backups })); }
     },
   });
-  const apply = async () => {
-    if (!result) return;
-    if (await confirm({ title: t('admin.replace_confirm_title'), description: t('admin.replace_confirm', { n: result.streams + result.backups, find: f.find, replace: f.replace }), confirmLabel: t('admin.replace_apply'), cancelLabel: t('admin.cancel'), danger: true })) run.mutate(true);
+  const preview = () => {
+    const req = {
+      find: f.find, replace: f.replace, stream_type: f.type, category_id: f.category, backups: f.backups, ignore_case: f.ignoreCase,
+      ...(f.provider !== '' ? { provider_id: Number(f.provider) } : {}),
+    };
+    asked.current = req;
+    run.mutate({ req, apply: false });
   };
-  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => { setF((x) => ({ ...x, [k]: v })); setResult(null); };
+  const apply = async () => {
+    const req = asked.current;
+    if (!result || !req) return;
+    if (await confirm({ title: t('admin.replace_confirm_title'), description: t('admin.replace_confirm', { n: result.streams + result.backups, find: req.find, replace: req.replace }), confirmLabel: t('admin.replace_apply'), cancelLabel: t('admin.cancel'), danger: true })) run.mutate({ req, apply: true });
+  };
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => { setF((x) => ({ ...x, [k]: v })); setResult(null); asked.current = null; };
   return (
     <CardGrid>
       <Card>
@@ -339,7 +337,7 @@ function ReplaceTab() {
           </div>
           {run.error && <Alert tone="danger">{(run.error as Error).message}</Alert>}
           <div className="flex flex-wrap gap-2">
-            <Button icon={<Search />} loading={run.isPending && !result} disabled={!f.find} onClick={() => run.mutate(false)}>{t('admin.replace_preview')}</Button>
+            <Button icon={<Search />} loading={run.isPending && !result} disabled={!f.find} onClick={preview}>{t('admin.replace_preview')}</Button>
             <Button variant="primary" icon={<Replace />} loading={run.isPending && !!result} disabled={!result || result.applied || result.streams + result.backups === 0} onClick={apply}>{t('admin.replace_apply')}</Button>
           </div>
         </CardBody>

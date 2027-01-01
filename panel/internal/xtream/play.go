@@ -26,7 +26,7 @@ import (
 //
 //	GET /playlist/{username}/{password}/{type}   XUI form of get.php (type m3u_plus, m3u, enigma2 …)
 
-func (h *Handler) registerPlay(mux *http.ServeMux) {
+func (h *Handler) registerPlay(mux playerMux) {
 	mux.HandleFunc("GET /play/{token}", h.playRedirect)
 	mux.HandleFunc("GET /play/{token}/{ext}", h.playRedirect)
 	mux.HandleFunc("GET /xmltv/{token}", h.xmltvToken)
@@ -132,6 +132,7 @@ func (h *Handler) playRedirect(w http.ResponseWriter, r *http.Request) {
 		err = h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
 	}
 	if err != nil {
+		h.auth.Refused(r.Context(), u, err, httpx.ClientIP(r))
 		h.playError(w, r, err)
 		return
 	}

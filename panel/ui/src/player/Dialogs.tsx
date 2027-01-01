@@ -69,12 +69,15 @@ export function PinDialog({ xc, pinSet, onUnlock, onClose }: { xc: XC; pinSet: b
 const statusTone: Record<string, Tone> = { pending: 'warning', approved: 'info', declined: 'danger', available: 'success' };
 
 export function RequestDialog({ xc, onClose }: { xc: XC; onClose: () => void }) {
-  const { t, lang } = useI18n();
+  const { t, lang, supported, languageName } = useI18n();
   const toast = useToast();
   const qc = useQueryClient();
   const [tab, setTab] = useState<'new' | 'mine'>('new');
   const [kind, setKind] = useState<'movie' | 'series'>('movie');
-  const [language, setLanguage] = useState(lang === 'en' ? 'en' : 'de');
+  const [chosen, setLanguage] = useState('');
+  const has = useQuery({ queryKey: ['line-request-languages', kind], queryFn: () => xc.requestLanguages(kind), retry: false, staleTime: 10 * 60_000 }).data;
+  // the player's language, or one the panel has a library in
+  const language = chosen || (!has?.length || has.includes(lang) ? lang : has[0]);
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
   useEffect(() => { const h = setTimeout(() => setDebounced(q.trim()), 350); return () => clearTimeout(h); }, [q]);
@@ -98,13 +101,17 @@ export function RequestDialog({ xc, onClose }: { xc: XC; onClose: () => void }) 
         <>
           {send.isError && <Alert tone="danger">{(send.error as Error).message}</Alert>}
           {hits.isError && <Alert tone="danger">{(hits.error as Error).message}</Alert>}
-          <div className="flex flex-wrap gap-2">
+          <div>
             <Segmented value={kind} onChange={(v) => { setKind(v); setPicked(null); if (source.startsWith('new')) setSource('trending'); }} options={[{ value: 'movie', label: t('ui.movies') }, { value: 'series', label: t('ui.series') }]} />
-            <Segmented value={language} onChange={(v) => { setLanguage(v); setPicked(null); }} options={[{ value: 'de', label: 'Deutsch' }, { value: 'en', label: 'English' }]} />
           </div>
           {!picked ? (
             <>
-              <SearchInput value={q} onChange={setQ} placeholder={t('admin.tmdb_search')} className="w-full" />
+              <div className="flex gap-2">
+                <SearchInput value={q} onChange={setQ} placeholder={t('admin.tmdb_search')} className="min-w-0 flex-1" />
+                <Select value={language} onChange={(e) => setLanguage(e.target.value)} className="w-40!" aria-label={t('ui.language')}>
+                  {supported.map((l) => <option key={l} value={l}>{languageName(l)}</option>)}
+                </Select>
+              </div>
               {debounced.length < 2 && (
                 <>
                   <Segmented size="sm" value={source} onChange={setSource} options={[

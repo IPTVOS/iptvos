@@ -104,6 +104,7 @@ type previewEntry struct {
 
 // dupMatch is the existing channel a playlist entry duplicates.
 type dupMatch struct {
+	live     bool   // a channel, not a VOD stream
 	ID       int64  `json:"id"`
 	Name     string `json:"name"`
 	By       string `json:"by"` // url | stream | tvg | name
@@ -283,6 +284,7 @@ func matchExisting(entries []store.ImportEntry, existing []store.Stream, provide
 	streamCount := map[tk]int{}
 	for _, e := range entries {
 		incoming[tk{e.Type, e.URL}] = true
+		incoming[tk{"live", e.URL}] = true // a file imported as a channel before films were told by their ending
 		if k := streamKey(e.URL); k != "" {
 			streamCount[tk{e.Type, k}]++
 		}
@@ -320,7 +322,7 @@ func matchExisting(entries []store.ImportEntry, existing []store.Stream, provide
 	taken := map[int64]bool{}
 	country := map[int64]string{} // a matched live channel's, from its name, else from its first entry that names one
 	match := func(e store.ImportEntry, s *store.Stream, by string) *dupMatch {
-		m := &dupMatch{ID: s.ID, Name: s.Name, By: by, Category: s.CategoryName, Taken: taken[s.ID]}
+		m := &dupMatch{live: s.StreamType == "live", ID: s.ID, Name: s.Name, By: by, Category: s.CategoryName, Taken: taken[s.ID]}
 		if s.StreamType == "live" {
 			if country[s.ID] == "" {
 				country[s.ID], _ = names.Split(s.Name)
@@ -354,7 +356,11 @@ func matchExisting(entries []store.ImportEntry, existing []store.Stream, provide
 		return best
 	}
 	for i, e := range entries {
-		if s := byURL[tk{e.Type, e.URL}]; s != nil {
+		s := byURL[tk{e.Type, e.URL}]
+		if s == nil && e.Type == "vod" {
+			s = byURL[tk{"live", e.URL}] // the channel made of this file stays one
+		}
+		if s != nil {
 			out[i] = match(e, s, "url")
 		}
 	}
@@ -932,9 +938,9 @@ func planImport(entries []store.ImportEntry, matches []*dupMatch, targets map[gk
 				if st.title.Poster == "" && validLogo(e.Logo) {
 					st.title.Poster = e.Logo
 				}
-				st.title.Episodes = append(st.title.Episodes, store.RemoteEpisode{Season: ep.Season, Episode: ep.Episode, Title: ep.Title, URL: e.URL, SourceName: e.Name,
-					Request: store.SourceRequest{UserAgent: e.UserAgent, Referer: e.Referer}})
-				if m != nil && (m.By == "url" || m.By == "stream") {
+				st.title.Episodes = append(st.title.Episodes, store.EpisodesIn(ep, store.RemoteEpisode{Title: ep.Title, URL: e.URL, SourceName: e.Name,
+					Request: store.SourceRequest{UserAgent: e.UserAgent, Referer: e.Referer}})...)
+				if m != nil && !m.live && (m.By == "url" || m.By == "stream") {
 					p.moved[e.URL] = append(p.moved[e.URL], m.ID) // imported before as a film: the episode replaces it
 				}
 				continue

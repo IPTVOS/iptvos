@@ -106,6 +106,12 @@ Choose at the top:
 Letters that are not in UTF-8 are read as Windows-1252, the encoding of older
 Western European playlists.
 
+A group comes from `group-title` or, without it, from an `#EXTGRP` line.
+Movies are entries with `/movie/` or `/series/` in the address, with
+`tvg-type="movie"` or `"series"`, or whose address ends in `.mkv`, `.mp4`,
+`.avi` or `.m4v` (not with `tvg-type="live"`). Everything else, `.ts` included,
+is a channel.
+
 Click **Load preview**. A large playlist can take several minutes. Afterwards
 the panel shows notes where needed:
 

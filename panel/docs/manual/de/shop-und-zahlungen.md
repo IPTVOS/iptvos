@@ -116,7 +116,10 @@ Währungen eingeschlossen.
 Weitere Karten auf demselben Tab:
 
 - **Verlängerungserinnerungen**: E-Mail an deine Kunden 1–30 Tage vor Ablauf,
-  mit Link zum Verlängern. Braucht die E-Mail-Einrichtung.
+  mit Link zum Verlängern. Braucht die E-Mail-Einrichtung. **Testlines** legt
+  fest, ab welcher Laufzeit auch Tests sie bekommen (Standard: **Ab 24
+  Stunden**), oder **Alle Testlines** oder **Keine E-Mail**. Ein Test wird
+  erinnert, sobald die Hälfte seiner Laufzeit vorbei ist.
 - **Restream-Pakete**: **Restream-Pakete verkaufen**. Die Pakete und ihr
   Rabatt pro Zeitraum liegen unter **Pakete › Restream-Pakete**; welche ein
   Shop verkauft, für welche Zeiträume und zu welchem Preis, in seinem Tab
@@ -517,7 +520,7 @@ Zahlungsart.
 | **Bezahlt** | Ausgeliefert. |
 | **Nur {v} bezahlt – nicht geliefert** | Zu wenig bezahlt. Nichts wurde ausgeliefert. |
 | **{v} bezahlt – mehr als bestellt** | Ausgeliefert wie bestellt; das Panel meldet die Überzahlung. |
-| **Abgelaufen** | Die 11Pay-Rechnung ist abgelaufen. |
+| **Abgelaufen** | Die 11Pay-Rechnung ist abgelaufen, oder 11Pay hat 30 Tage lang keine Zahlung gemeldet. |
 | **Fehlgeschlagen** | Die Auslieferung ging schief; der Grund steht unter der Beschreibung. |
 | **Geschlossen** | Eine manuelle Bestellung, die storniert oder nicht innerhalb von 7 Tagen bezahlt wurde. |
 | **Ungültig** | Eine Online-Zahlung, die ohne gültige Zahlung endete. |
@@ -663,7 +666,9 @@ für denselben Zeitraum sowie seine Hero-Tests seit ihrem Beginn.
 ## 10. Kunden
 
 **Kunden & Verkauf › Kunden** zeigt die Kundenkonten des Kundenbereichs:
-Name, Lines, **Bezahlt**, **Kunde seit**, **Letzte Anmeldung**. Kunden legen ihr
+Name, Lines, **Bezahlt**, **Kunde seit**, **Letzte Anmeldung**. **Suchen…**
+sucht in E-Mail, Name und Notizen aller Kunden, und ein Klick auf eine
+Spaltenüberschrift sortiert sie alle. Kunden legen ihr
 Konto meist selbst im Shop oder Kundenbereich an. Mit **Neuer Kunde** legst du
 eines selbst an: E-Mail, Name, Sprache und entweder **Einladung senden** (Link
 zum Festlegen des Passworts, 72 Stunden gültig) oder **Passwort festlegen**.
@@ -677,7 +682,7 @@ Ein Klick auf einen Kunden öffnet seine Übersicht:
 | **Lines** | Seine Lines. **Line hinzufügen** hängt eine Line per Benutzername an, **Aus dem Konto entfernen** löst sie. |
 | **Prämien** | Guthaben und Verlauf, **Guthaben anpassen**. |
 | **Bestellungen & Rechnungen** | Seine Bestellungen mit Status. |
-| **Notizen** | „Nur im Panel sichtbar.“ |
+| **Notizen** | „Nur im Panel sichtbar.“ Gespeichert, sobald du das Feld verlässt oder das Fenster schließt. |
 
 Dazu **Neues Passwort für den Kunden** und **Als Kunde ansehen**: Das öffnet den
 Kundenbereich so, wie der Kunde ihn sieht, eine Stunde lang und nur zum
@@ -711,7 +716,8 @@ Die Zustimmung kann nur der Kunde selbst geben.
    - **Registriert, noch keine Line**
 
    Dazu optional eine Sprache. Das Panel zeigt die Zahl der Empfänger und wie
-   viele es überspringt.
+   viele es überspringt. Konnte die Zahl nicht gelesen werden, fragt **Erneut
+   versuchen** noch einmal nach; bis dahin lässt sich der Newsletter nicht senden.
 4. **Test an mich** schickt ihn an deine eigene Adresse.
 5. **Senden** oder Datum wählen und **Planen** (bis 6 Monate im Voraus).
    **Entwurf speichern** hebt ihn auf.

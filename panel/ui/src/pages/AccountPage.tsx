@@ -19,6 +19,7 @@ import {
   Alert, Avatar, Badge, Button, Card, CardActions, CardBody, CardHeader, CodeInput, Modal, Field, Input, PageHeader, PasswordInput, QRCode, Select,
   useConfirm, useToast,
 } from '../components/ui';
+import { useCopy } from '../components/useCopy';
 
 export function AccountPage() {
   const { t, lang, supported, languageName, setLang } = useI18n();
@@ -295,11 +296,8 @@ function PasswordPromptDrawer({ mode, onClose, onCodes }: { mode: 'disable' | 'c
 
 function RecoveryCodesDrawer({ codes, onClose }: { codes: string[]; onClose: () => void }) {
   const { t } = useI18n();
-  const toast = useToast();
   const text = codes.join('\n');
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(text); toast(t('admin.copied')); } catch { toast(t('admin.copy_failed'), 'error'); }
-  };
+  const copy = useCopy();
   const download = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([`IPTVOS recovery codes\n\n${text}\n`], { type: 'text/plain' }));
@@ -315,7 +313,7 @@ function RecoveryCodesDrawer({ codes, onClose }: { codes: string[]; onClose: () 
         {codes.map((c) => <span key={c} className="tabular select-all">{c}</span>)}
       </div>
       <div className="flex gap-2">
-        <Button icon={<Copy />} onClick={copy}>{t('admin.copy')}</Button>
+        <Button icon={<Copy />} onClick={() => copy(text)}>{t('admin.copy')}</Button>
         <Button icon={<Download />} onClick={download}>{t('admin.download')}</Button>
       </div>
     </Modal>

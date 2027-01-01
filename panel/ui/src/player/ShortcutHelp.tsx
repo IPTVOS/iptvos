@@ -2,8 +2,8 @@ import { useI18n } from '../lib/i18n';
 import { Button, Modal } from '../components/ui';
 
 const LIVE: [string, string][] = [['↑ ↓', 'key_zap'], ['0–9', 'key_number'], ['L', 'key_last'], ['/', 'key_search']];
-const FILM: [string, string][] = [['␣', 'key_play'], ['← →', 'key_seek'], ['< >', 'key_speed'], ['N', 'key_next'], ['Esc', 'key_back']];
-const BOTH: [string, string][] = [['F', 'key_fullscreen'], ['M', 'key_mute'], ['I', 'key_stats'], ['?', 'key_help']];
+const FILM: [string, string][] = [['← →', 'key_seek'], ['< >', 'key_speed'], ['N', 'key_next'], ['Esc', 'key_back']];
+const BOTH: [string, string][] = [['␣', 'key_play'], ['F', 'key_fullscreen'], ['M', 'key_mute'], ['I', 'key_stats'], ['?', 'key_help']];
 
 /** The player's keys, opened with "?" or from the menu. */
 export function ShortcutHelp({ onClose }: { onClose: () => void }) {

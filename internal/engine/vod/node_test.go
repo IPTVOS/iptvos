@@ -177,8 +177,8 @@ func TestHomeAndLB(t *testing.T) {
 	if resp.StatusCode != 206 || !bytes.Equal(b, body[60000:]) || resp.Header.Get("ETag") != j.Output.ETag {
 		t.Fatalf("lb: %d %v", resp.StatusCode, resp.Header)
 	}
-	l.puller.Wait()
-	if m, ok := l.store.Has(j.ID); !ok || m.ETag != j.Output.ETag {
+	l.pull.Load().Wait()
+	if m, ok := l.store().Has(j.ID); !ok || m.ETag != j.Output.ETag {
 		t.Fatal("not cached")
 	}
 	resp, b = serve(t, l, lf, "hls/index.m3u8", 0, "s=abc", "")
@@ -189,7 +189,7 @@ func TestHomeAndLB(t *testing.T) {
 	if resp.StatusCode != 200 || string(b) != "segment bytes" {
 		t.Fatalf("segment via lb: %d %s", resp.StatusCode, b)
 	}
-	l.puller.Wait()
+	l.pull.Load().Wait()
 	origin.Close() // from now on only the cache
 	if resp, b = serve(t, l, lf, "hls/index.m3u8", 0, "s=other", ""); resp.StatusCode != 200 || !strings.Contains(string(b), "seg00000.ts?s=other") {
 		t.Fatalf("cached playlist: %d %s", resp.StatusCode, b)

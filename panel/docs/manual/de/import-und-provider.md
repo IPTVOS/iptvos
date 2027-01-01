@@ -108,6 +108,12 @@ Wähle oben:
 Zeichen, die nicht in UTF-8 vorliegen, liest das Panel als Windows-1252, die
 Kodierung älterer westeuropäischer Playlists.
 
+Die Gruppe kommt aus `group-title` oder, wenn das fehlt, aus einer Zeile
+`#EXTGRP`. Filme sind Einträge mit `/movie/` oder `/series/` in der Adresse, mit
+`tvg-type="movie"` oder `"series"`, oder deren Adresse auf `.mkv`, `.mp4`,
+`.avi` oder `.m4v` endet (nicht bei `tvg-type="live"`). Alles andere, auch
+`.ts`, ist ein Kanal.
+
 Klicke **Vorschau laden**. Eine große Playlist kann einige Minuten dauern. Danach
 zeigt das Panel Hinweise, wenn nötig:
 

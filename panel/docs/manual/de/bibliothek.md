@@ -227,8 +227,12 @@ freien Platz jedes Heimservers. Hinweise erscheinen, wenn etwas fehlt, z. B.:
   Agent-Update.“
 - „Die VOD-Disk von {server} ist fast voll ({free} frei). Neue Dateien gehen auf
   Server mit mehr Platz.“
-- „Auf {server} ist keine Datei der Bibliothek mehr da. Prüfe, ob die Disk
-  eingehängt ist; die Dateien selbst werden nicht als fehlerhaft markiert.“
+- „Die Disk der Bibliothek auf {server} ist nicht da. …“ (Abschnitt „Die Disk
+  ist nicht da“ weiter unten)
+- „Importe auf {server} warten: Die Disk ist so voll, dass Catch-up-Aufnahmen
+  gelöscht werden, …“: Aufnahmen und Filme teilen sich eine Disk. Ein Import
+  würde weiteres Catch-up kosten, darum gehen Importe und Downloads erst weiter,
+  wenn wieder Platz ist. Neue Dateien gehen auf einen anderen Server mit Platz.
 - „Auf {server} fehlt FFmpeg, daher warten seine Importe. Ein Agent-Update
   installiert es.“
 - „Noch keine Bibliothek mit der Quelle „URLs“. Leg unter Bibliotheken
@@ -239,7 +243,10 @@ freien Platz jedes Heimservers. Hinweise erscheinen, wenn etwas fehlt, z. B.:
 1. **Datei importieren**.
 2. **Bibliothek**: eine Bibliothek mit der Quelle „URLs“ für Filme oder
    Serien. Seriendateien brauchen Staffel und Folge im Namen, z. B.
-   `Muster Serie S01E02.mkv`.
+   `Muster Serie S01E02.mkv`. `Muster Serie E02.mkv` ist Staffel 1. Eine Datei
+   mit zwei Folgen (`Muster Serie S01E01E02.mkv`) spielt bei beiden. Mit
+   `{tmdb-12345}` im Namen nimmt das Panel genau diesen Titel aus TMDB, bei
+   Filmen und Serien.
 3. **Heimserver**: **Automatisch** (der Server mit VOD-Bibliothek und dem
    meisten freien Platz) oder ein bestimmter Server.
 4. **Quelle**:
@@ -324,15 +331,60 @@ Auf der Seite des Titels hat die Datei diese Aktionen:
   ist, übernimmt sie den Titel, und die alte Datei wird gelöscht. Poster,
   Kategorien, Favoriten und die Stelle, an der Zuschauer aufgehört haben,
   bleiben.“ Der Name der neuen Datei spielt keine Rolle.
+  Bevor sie übernimmt, prüft der Server auch die neue Datei. Stimmt etwas nicht
+  mit ihr, bleibt die alte: **Neue Datei löschen** und eine andere importieren,
+  oder sie mit **Neue Datei verwenden** trotzdem nehmen.
 - **Datei löschen**: Ein Film oder eine Folge ohne weitere Datei verlässt die
   Bibliothek.
 - **Erneut prüfen**: Der Heimserver prüft die Datei sofort, z. B. nachdem du die
   richtige Datei zurückgelegt hast.
 
+Für viele Titel auf einmal markierst du sie im Reiter **Datei fehlerhaft**
+(Abschnitt 5.3).
+
+**Erneut prüfen** und **Datei löschen** brauchen die Berechtigung für **Filme &
+Serien**. **Datei ersetzen** ist ein Import und braucht die Berechtigung für die
+Server.
+
 Beim Dekodieren werden Stichproben geprüft. Ein Schaden zwischen zwei Stichproben
-fällt nicht auf. Ist gar keine Datei einer Bibliothek mehr da, ist wohl ihre Disk
-nicht eingehängt: Das Panel sagt das auf der Karte und markiert die Dateien nicht.
-Die Server prüfen ihre Dateien nach ihrem nächsten Agent-Update.
+fällt nicht auf. Ob eine Datei kürzer ist, als ihre Quelle angab, entscheiden Bild
+und Ton; Untertitel, die länger laufen, zählen nicht. Die Server prüfen ihre
+Dateien nach ihrem nächsten Agent-Update.
+
+#### Die Disk ist nicht da
+
+Jede Bibliothek hat eine kleine versteckte Datei, `.iptvos-library`, an der ihr
+Server die Disk erkennt. Ist eine Disk nicht eingehängt, z. B. nach einem
+Neustart, sieht der Server, dass die Bibliothek fehlt. Bis die Disk zurück ist:
+
+- werden ihre Dateien nicht als fehlerhaft markiert,
+- wird dort nichts importiert und nichts gelöscht; laufende Importe warten,
+- nennt die Karte den Server.
+
+Was tun: Häng die Disk wieder ein. Innerhalb einer Minute merkt der Server das,
+macht mit seinen Importen weiter und prüft die vorher markierten Dateien. Nennt die
+Karte den Server nach ein paar Minuten noch immer, starte seinen Agent neu:
+`systemctl restart iptvos-agent`.
+
+Bibliothek umgezogen oder wiederhergestellt? Kopiere den ganzen Ordner samt der
+versteckten Datei. Ohne sie nimmt der Server den Ordner trotzdem als seine
+Bibliothek, wenn die meisten Dateien da sind.
+
+Ist die Disk verloren und soll die Bibliothek leer neu beginnen? Führ das auf dem
+Server aus, mit dem Ordner der Bibliothek (`<disk>/iptvos-vod/library` oder
+`/var/lib/iptvos/agent/vod/library`):
+
+```bash
+mkdir -p <disk>/iptvos-vod/library
+touch <disk>/iptvos-vod/library/.iptvos-library
+chown -R iptvos: <disk>/iptvos-vod
+```
+
+Eine leere Datei mit diesem Namen heißt: Das ist jetzt die Bibliothek. Die
+verlorenen Dateien werden dann als fehlerhaft markiert, und du kannst sie löschen
+oder ersetzen. Lagen auch die eigenen Daten des Agenten (`state`, neben der
+Bibliothek) auf der verlorenen Platte, kennt der Server die Dateien nicht mehr:
+Dann werden sie nicht markiert. Lösche diese Titel und importiere sie neu.
 
 #### Einstellungen
 
@@ -450,7 +502,7 @@ Das Menü **Aktionen**:
 
 | Aktion | Wirkung |
 |---|---|
-| **Zuordnung korrigieren…** | Den richtigen Titel aus TMDB wählen. |
+| **Zuordnung korrigieren…** | Den richtigen Titel aus TMDB wählen. Suche nach dem Titel, gib die TMDB-Nummer ein oder füge den Link von themoviedb.org ein. |
 | **Metadaten neu laden** | Holt Poster und Texte neu von TMDB. |
 | **In andere Bibliothek verschieben…** | „Der Titel behält seine Links, Server und seine Kategorie. Automatische Kategorien und Bouquets richten sich nach der neuen Bibliothek.“ Erscheint, wenn es eine weitere Bibliothek derselben Art gibt. |
 | **Nach Sprache trennen…** | Siehe unten. Erscheint, wenn der Titel mehr als einen Link hat. |
@@ -498,7 +550,12 @@ Markierst du Titel in der Liste, erscheint eine Leiste:
 | **Kategorie…** | Setzt die Kategorie in den Apps, oder zurück auf **Automatisch (Genre)**. |
 | **Server…** | Setzt die Server, von denen die Links spielen; keiner = Main. Titel mit nur eigenen Dateien bleiben unverändert, und das Panel nennt ihre Zahl. |
 | **Bibliothek…** | Verschiebt die Titel in eine andere Bibliothek derselben Art. |
+| **Dateien erneut prüfen** | Nur mit fehlerhaften Dateien in der Auswahl; die Zahl sagt, wie viele. Ihre Heimserver prüfen sie sofort. |
+| **Fehlerhafte Dateien löschen** | Ebenfalls nur dann. Löscht diese Dateien von den Disks der Server, nach einer Frage, die nennt, wie viele Dateien gelöscht werden und wie viele Titel damit die Bibliothek verlassen. Intakte Dateien und Links bleiben, ebenso eine Datei, die gerade ersetzt wird. |
 | **Löschen…** | Löscht die Titel und ihre Links. Dateien auf deinen Stream-Servern bleiben dort. |
+
+Titel, bei denen eine Aktion nicht gelang, bleiben markiert, und das Panel nennt den
+Grund.
 
 ### 5.4 Wenn der Provider etwas ändert
 
@@ -588,7 +645,7 @@ nichts.
 | Rolle | Bibliothek |
 |---|---|
 | **Owner**, **Admin** | alles |
-| **Mitarbeiter** | nach der Berechtigung für **Filme & Serien**: lesen oder auch ändern. **Anfragen** hängen an der Berechtigung **Anfragen & Meldungen**. |
+| **Mitarbeiter** | nach der Berechtigung für **Filme & Serien**: lesen oder auch ändern; dazu gehört, die Datei eines Titels zu prüfen und zu löschen. Dateien importieren und ersetzen braucht die Berechtigung für **Server**. **Anfragen** hängen an der Berechtigung **Anfragen & Meldungen**. |
 | **Betrachter** | alles sehen, nichts ändern. |
 | **Reseller** | nur **Anfragen**: eigene Anfragen stellen und sehen (Kapitel [Das Reseller-Panel](./reseller-panel.md)) |
 

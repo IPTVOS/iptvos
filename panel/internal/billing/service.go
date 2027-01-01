@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -82,6 +83,8 @@ type Service struct {
 	// emailCheck: is a customer's e-mail fit for a free trial (the panel's own
 	// throwaway-address lists; nil: no check)
 	emailCheck func(ctx context.Context, email string) error
+	trialMu    sync.Mutex  // a reseller's trial limits: counted and used by one at a time
+	oldCheck   atomic.Bool // checkOld runs
 }
 
 // SetEmailCheck: free trials only for e-mail addresses this accepts.
@@ -262,6 +265,8 @@ type SetupInput struct {
 	ManualEnabled  bool   `json:"manual_enabled"`
 	ManualInfo     string `json:"manual_info"`
 	ReminderDays   int    `json:"reminder_days"`
+	// Test lines that run at least this long are reminded too (0 = all, -1 = none; nil = unchanged).
+	ReminderTrialHours *int `json:"reminder_trial_hours"`
 	// Restream packages (operator only): on sale (the discount per period is each package's).
 	RestreamEnabled bool `json:"restream_enabled"`
 	// Shop page texts (operator only): headline, subline, trust points (one per line), FAQ.
@@ -315,6 +320,12 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 		return nil, &InputError{"reminder_days must be 0-30"}
 	}
 	cfg.ReminderDays = in.ReminderDays
+	if h := in.ReminderTrialHours; h != nil {
+		if *h < -1 || *h > 8760 {
+			return nil, &InputError{"reminder_trial_hours must be -1 to 8760"}
+		}
+		cfg.ReminderTrialHours = *h
+	}
 	if seller != nil && in.SellerShop != nil {
 		cfg.SellerShop = *in.SellerShop
 	}
@@ -431,7 +442,7 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 			method = "11pay"
 		}
 	}
-	if (method == "11pay" && !off.Pay11) || (method == "manual" && !off.Manual) || (method != "manual" && method != "11pay") {
+	if method != "manual" && method != "11pay" {
 		return nil, ErrMethod
 	}
 	// The reward balance is the operator's, in the base currency.
@@ -440,7 +451,10 @@ func (s *Service) open(ctx context.Context, o *store.Order, scope string, pay Pa
 		o.AmountCents -= o.RewardCents
 	}
 	if o.AmountCents == 0 {
-		method = "free"
+		method = "free" // nothing to pay: no method needed
+	}
+	if (method == "11pay" && !off.Pay11) || (method == "manual" && !off.Manual) {
+		return nil, ErrMethod
 	}
 	// Check the connection first: a payment that cannot start leaves no order.
 	var c gateway
@@ -629,6 +643,17 @@ const (
 	passChars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 )
 
+// lineLang is the language of an order's new line: the customer's, else the
+// panel's default.
+func (s *Service) lineLang(ctx context.Context, o *store.Order) string {
+	if o.CustomerID != nil {
+		if c, err := s.st.CustomerByID(ctx, *o.CustomerID); err == nil {
+			return s.b.Resolve(c.Lang)
+		}
+	}
+	return s.b.Default()
+}
+
 // newLine builds the line of a shop order.
 func (s *Service) newLine(ctx context.Context, o *store.Order) (*store.NewUser, error) {
 	if o.LineKind == "restream" {
@@ -663,7 +688,7 @@ func (s *Service) newLine(ctx context.Context, o *store.Order) (*store.NewUser, 
 	}
 	nu := &store.NewUser{
 		Username: randomString(10, userChars), PasswordHash: hash, PasswordEnc: s.box.Seal(pw), Status: "active",
-		ExpDate: &exp, MaxConnections: conns, ExtraConnections: o.ExtraConnections, LangPreference: s.b.Default(), PackageID: &pkg.ID,
+		ExpDate: &exp, MaxConnections: conns, ExtraConnections: o.ExtraConnections, LangPreference: s.lineLang(ctx, o), PackageID: &pkg.ID,
 		Notes: note, AdultMode: s.set.Get().DefaultAdultMode, BouquetIDs: pkg.BouquetIDs, Kind: o.LineKind,
 		CustomerID: o.CustomerID,
 	}
@@ -831,6 +856,42 @@ func (s *Service) publishLines(ctx context.Context, o *store.Order, u *store.Use
 	}
 }
 
+// 11Pay orders are checked every minute while they are new, every hour while
+// they stay open after that, and closed in the end: what they hold (a coupon,
+// reward balance) is free again. A payment that arrives later still counts:
+// 11Pay reports it.
+const (
+	freshOrders = 72 * time.Hour
+	openOrders  = 30 * 24 * time.Hour
+	giveUp      = openOrders + 7*24*time.Hour // also when 11Pay does not answer
+)
+
+func (s *Service) checkOld(ctx context.Context, check func(context.Context, *store.Order) error) {
+	now := time.Now()
+	list, err := s.st.OldPendingOrders(ctx, now.Add(-freshOrders))
+	if err != nil {
+		return
+	}
+	for i := range list {
+		o := &list[i]
+		err := check(ctx, o)
+		if ctx.Err() != nil {
+			return
+		}
+		gone := errors.Is(err, ErrNotConfigured) // its connection is not there any more
+		if err != nil && !gone {
+			s.log.Warn("log.billing_check_failed", "order", o.Ref, "error", err.Error())
+		}
+		age := now.Sub(o.CreatedAt)
+		if age < openOrders || err != nil && !gone && age < giveUp {
+			continue
+		}
+		if cur, err := s.st.OrderByID(ctx, o.ID); err == nil && cur.Status == "pending" {
+			_ = s.closeOrder(ctx, cur, "expired", "not paid within 30 days")
+		}
+	}
+}
+
 // Run checks pending orders every minute (payments arrive also when a
 // webhook was missed or there is none).
 func (s *Service) Run(ctx context.Context) {
@@ -848,6 +909,12 @@ func (s *Service) Run(ctx context.Context) {
 			if err := s.closeUnpaidManual(ctx); err != nil && ctx.Err() == nil {
 				s.log.Warn("log.request_failed", "method", "", "path", "unpaid manual orders", "error", err.Error())
 			}
+			if s.oldCheck.CompareAndSwap(false, true) { // beside the loop: many old orders do not hold up new ones
+				go func() {
+					defer s.oldCheck.Store(false)
+					s.checkOld(ctx, s.check)
+				}()
+			}
 			s.sendReminders(ctx)
 			s.recoverCheckouts(ctx)
 			if cfg := s.Rewards(ctx); cfg.Enabled && cfg.ExpireDays > 0 {
@@ -861,7 +928,7 @@ func (s *Service) Run(ctx context.Context) {
 		if err := s.st.RecoverInvoiceStarts(ctx); err != nil {
 			s.log.Warn("log.billing_invoice_failed", "order", "pending", "error", err.Error())
 		}
-		list, err := s.st.PendingOrders(ctx, time.Now().Add(-72*time.Hour))
+		list, err := s.st.PendingOrders(ctx, time.Now().Add(-freshOrders))
 		if err != nil {
 			continue
 		}

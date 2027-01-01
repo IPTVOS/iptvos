@@ -274,7 +274,8 @@ was {name} zahlt: Jede Line kostet {n} Credits Verlust“, und Speichern geht
 trotzdem.
 
 **Speichern** sichert Gruppe, eigene Werte und Preise zusammen; **Verwerfen**
-verwirft die Änderungen. Diese Seite ändern das Team und das Konto direkt
+verwirft die Änderungen. Verlässt du die Seite mit ungespeicherten Änderungen,
+fragt das Panel nach. Diese Seite ändern das Team und das Konto direkt
 darüber; Konten weiter oben lesen sie nur („Nur {name} und das Team ändern
 Berechtigungen und Preise dieses Kontos; du siehst sie, wie sie sind.“).
 
@@ -419,6 +420,7 @@ So werden die Zahlen gezählt:
 |---|---|
 | **Credits erhalten** | Von dir gebucht, gekauft und vom Konto darüber übertragen. |
 | **Credits verbraucht** | Für Lines und Unlimited-Plan ausgegeben, abzüglich Erstattungen. |
+| **Lines erstellt**, **Verlängert** | Was das Konto selbst erstellt und verlängert hat (Testlines eingeschlossen), auch ohne Credits: im Unlimited-Plan oder mit einem Paket für 0 Credits. Lines ohne Abbuchung zählen ab Version 2.0.7. |
 | **An Sub-Reseller** | An Konten darunter übertragen oder verkauft. |
 | **Bezahlt (Pakete)** | Bezahlte Shop-Bestellungen im Zeitraum. Geldbeträge, die du beim Buchen von Hand einträgst, zählen hier nicht. Verschiedene Währungen stehen nebeneinander und werden nicht zusammengezählt. |
 

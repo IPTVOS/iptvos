@@ -33,6 +33,46 @@ func TestDailyCount(t *testing.T) {
 	}
 }
 
+// TestDailyPutBack: a day whose report did not go out is counted on with what
+// happened since, the downtime without a gap or an overlap.
+func TestDailyPutBack(t *testing.T) {
+	s := &Service{dg: &digest{chans: map[string]*chanStat{}, listed: map[string]bool{}}}
+	now := time.Now()
+	g := s.dg
+	g.daySince = now.Add(-5 * time.Hour)
+	g.dayCount("/channels/1", "A", "down", false, now.Add(-4*time.Hour))
+	g.dayCount("/channels/2", "B", "frozen", false, now.Add(-4*time.Hour))
+	_, taken := g.takeDay(now.Add(-2 * time.Hour))
+	g.dayCount("/channels/1", "A", "down", true, now.Add(-time.Hour)) // back while the mail server was asked
+	g.dayCount("/channels/2", "B", "frozen", false, now.Add(-time.Hour))
+	g.putBack(taken)
+	lines, again := g.takeDay(now)
+	if !again.since.Equal(now.Add(-5 * time.Hour)) {
+		t.Errorf("since %s", again.since)
+	}
+	if len(lines) != 2 || lines[0].Name != "A" || lines[0].DownNow || lines[0].Downtime != 3*time.Hour || lines[0].Downs != 1 || lines[0].Hits != 1 ||
+		lines[1].Hits != 2 || lines[1].Kinds["frozen"] != 2 {
+		t.Fatalf("%+v", lines)
+	}
+}
+
+// TestDailyDue: the report goes out once a day from 09:00 on, also when the
+// panel was off at that time.
+func TestDailyDue(t *testing.T) {
+	at := func(day, hour int) time.Time { return time.Date(2026, 11, day, hour, 0, 0, 0, time.UTC) }
+	for _, c := range []struct {
+		since, now time.Time
+		want       bool
+	}{
+		{at(1, 9), at(1, 10), false}, {at(1, 9), at(2, 8), false}, {at(1, 9), at(2, 9), true}, {at(1, 9), at(2, 15), true},
+		{at(2, 3), at(2, 9), true}, {at(2, 10), at(2, 11), false}, {at(1, 9), at(4, 8), false}, {at(1, 9), at(4, 9), true},
+	} {
+		if got := dailyDue(c.since, c.now); got != c.want {
+			t.Errorf("since %s, now %s: %v", c.since, c.now, got)
+		}
+	}
+}
+
 func TestEmailDaily(t *testing.T) {
 	ch := Event{Type: TypeStream, Key: "notify.stream_frozen", Link: "/channels/1", Args: map[string]string{"stream": "A"}}
 	for _, ev := range []Event{ch, {Type: TypeStream, Key: "notify.stream_digest"}, {Type: TypeStream, Key: "notify.stream_digest_ok"}} {

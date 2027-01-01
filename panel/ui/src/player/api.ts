@@ -101,6 +101,7 @@ export class XC {
     this.line<LookupHit[]>('GET', `lookup?q=${enc(q)}&kind=${kind}&language=${language}`);
   suggest = (kind: string, language: string, source: 'trending' | 'new' | 'new_shows' | 'new_seasons' | 'popular') =>
     this.line<(LookupHit & { rating?: number })[]>('GET', `suggest?kind=${kind}&language=${language}&source=${source}`);
+  requestLanguages = (kind: string) => this.line<string[]>('GET', `requests/languages?kind=${kind}`);
   myRequests = () => this.line<LineRequest[]>('GET', 'requests');
   request = (kind: string, tmdb_id: number, language: string, note: string) => this.line('POST', 'requests', { kind, tmdb_id, language, note });
   guide = (ids: number[], from: number, to: number) =>

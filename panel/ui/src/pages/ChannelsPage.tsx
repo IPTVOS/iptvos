@@ -32,6 +32,7 @@ import type { ChannelState, Stream } from '../lib/types';
 import {
   Alert, Badge, Button, Card, ColumnsMenu, useHiddenColumns, DataTable, EmptyState, Kbd, Menu, PageHeader, RefreshButton, SearchInput, Segmented, Select, Toolbar,
   cn, useConfirm, useDeleteAction, useToast, type Column, type SortState } from '../components/ui';
+import { useCopy } from '../components/useCopy';
 import { AutoAssignLogosDrawer } from './LogoLibraryCard';
 import { ProviderStreamPicker } from './ProviderStreamPicker';
 
@@ -332,9 +333,7 @@ export function ChannelsPage({ kind = 'live' }: { kind?: 'live' | 'vod' }) {
     } catch (e) { toast((e as Error).message, 'error'); }
     qc.invalidateQueries({ queryKey: ['stream-health'] });
   };
-  const copyText = async (text: string) => {
-    try { await navigator.clipboard.writeText(text); toast(t('admin.copied')); } catch { toast(t('admin.copy_failed'), 'error'); }
-  };
+  const copyText = useCopy();
   // The memoised columns call the latest handlers through a ref (they close over live data).
   // Replace the main source from the provider catalogues (list shortcut; saved right away).
   const replaceSource = useMutation({

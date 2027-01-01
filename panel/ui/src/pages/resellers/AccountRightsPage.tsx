@@ -9,7 +9,7 @@ import {
   groupPermissions, useAccountPermissions, useAccountPrices, useSaveAccountRights, type AccountPermissions, type PermissionKey, type PermissionValues,
 } from '../../lib/resellers';
 import {
-  Alert, BackLink, Badge, Card, CardBody, CardHeader, DataTable, EmptyState, FormBar, Input, PageHeader, Segmented, Select, Skeleton, useToast, type Column,
+  Alert, BackLink, Badge, Card, CardBody, CardHeader, DataTable, EmptyState, FormBar, Input, PageHeader, Segmented, Select, Skeleton, useLeaveGuard, useToast, type Column,
 } from '../../components/ui';
 import { PermissionInput, effectiveText, sameEffective, valueText } from './permissionFields';
 import type { PriceRow } from '../../lib/resellers';
@@ -49,20 +49,22 @@ export function AccountRightsPage() {
   const parent = account?.parent_id ? accounts.data?.find((a) => a.id === account.parent_id) ?? (me?.id === account.parent_id ? me : undefined) : undefined;
   const d = perms.data;
 
+  const savedOverride = d?.override ?? {};
+  const cur = override ?? savedOverride;
+  const group = groupId ?? d?.group_id ?? 0;
+  const savedPrices = Object.fromEntries((prices.data?.packages ?? []).map((p) => [p.id, p.credits == null ? '' : String(p.credits)]));
+  const pt = priceText ?? savedPrices;
+  const rightsDirty = !!d && (group !== (d.group_id ?? 0) || JSON.stringify(sortKeys(cur)) !== JSON.stringify(sortKeys(savedOverride)));
+  const pricesDirty = (prices.data?.packages ?? []).some((p) => (pt[p.id] ?? '') !== savedPrices[p.id]);
+  const dirty = rightsDirty || pricesDirty;
+  useLeaveGuard(dirty);
+
   if (perms.isLoadingError || (accounts.data && !account)) {
     return <><BackLink to={listPath} className="mb-3" /><Alert tone="danger">{perms.isLoadingError ? (perms.error as Error).message : t('error.not_found')}</Alert></>;
   }
   if (!d || !account || !prices.data) return <><BackLink to={listPath} className="mb-3" /><Skeleton className="h-96" /></>;
 
   const canEdit = d.can_edit;
-  const savedOverride = d.override ?? {};
-  const cur = override ?? savedOverride;
-  const group = groupId ?? d.group_id ?? 0;
-  const savedPrices = Object.fromEntries(prices.data.packages.map((p) => [p.id, p.credits == null ? '' : String(p.credits)]));
-  const pt = priceText ?? savedPrices;
-  const rightsDirty = group !== (d.group_id ?? 0) || JSON.stringify(sortKeys(cur)) !== JSON.stringify(sortKeys(savedOverride));
-  const pricesDirty = prices.data.packages.some((p) => (pt[p.id] ?? '') !== savedPrices[p.id]);
-  const dirty = rightsDirty || pricesDirty;
   const parentName = parent?.username ?? (account.parent_id ? t('admin.parent_account') : '');
 
   const submit = async () => {

@@ -74,6 +74,9 @@ type vodMain struct {
 	// uploads coming in now (vodUpload); a row "uploading" that is not
 	// here was cut off (a panel restart): it fails (#71)
 	uploading map[int64]bool
+	// new files to put in an old one's place although something is wrong
+	// with them (vodUse)
+	useAnyway map[int64]bool
 	maxBytes  int64 // the largest file (setting engine_vod_max_gb), loaded with the files
 	// the admin's move requests (vod_move.go), applied by the next tick; the
 	// failed copies of a move (another origin next time)
@@ -93,7 +96,7 @@ func (v *vodMain) init() {
 		v.retryAt, v.uploading, v.retryPending = map[int64]time.Time{}, map[int64]bool{}, map[int64]time.Time{}
 		v.moves, v.moveTries = map[int64]vodMoveReq{}, map[int64]int{}
 		v.failAt, v.finished, v.started = map[int64]time.Time{}, map[int64]bool{}, time.Now()
-		v.expanded = map[int64]bool{}
+		v.expanded, v.useAnyway = map[int64]bool{}, map[int64]bool{}
 	}
 }
 
@@ -104,6 +107,9 @@ const (
 	vodErrNoLibrary = "no_library" // the home server has no VOD library
 	vodErrUploadCut = "upload_cut" // the upload did not finish (a panel restart)
 )
+
+// vodStageGone: the home server's library is away (VODStatus.LibraryGone).
+const vodStageGone = "waiting for the library's disk"
 
 // vodSrv is a server as the VOD part sees it.
 type vodSrv struct {
@@ -320,10 +326,10 @@ func (e *Engine) vodTick(ctx context.Context, now time.Time) {
 				f.LibraryID = library(f.Kind) // a library of its kind made since
 			}
 			e.vodMoveTick(f, srv, rows, known, days, now)
-			if f.Replaces == nil || f.Titled || e.vodReplace(ctx, f) {
+			faults.note(f)
+			if f.Replaces == nil || f.Titled || e.vodMayReplace(f, files, srv, now) && e.vodReplace(ctx, f) {
 				e.vodReadyFile(ctx, f, srv, mirrored, now)
 			}
-			faults.note(f)
 			if p := media[f.ID]; p != nil && f.Media == nil {
 				f.Media = mediaOf(p)
 			}
@@ -384,6 +390,10 @@ func (e *Engine) vodFollow(ctx context.Context, f *VODFile, srv map[uint32]vodSr
 	s := srv[*f.Home]
 	if !s.connected || s.st == nil {
 		f.Stage = "waiting for the server"
+		return
+	}
+	if s.st.LibraryGone {
+		f.Stage = vodStageGone
 		return
 	}
 	e.vod.mu.Lock()
@@ -615,7 +625,8 @@ type vodNameError string
 func (e vodNameError) Error() string { return string(e) }
 
 // vodTitle makes a ready file a title of its library: a movie, or an
-// episode of a series (the season and episode from the file name). Its
+// episode of a series (the season and episode from the file name; a file of
+// two episodes plays for both). Its
 // metadata (TMDB) is fetched as for every remote title.
 func (e *Engine) vodTitle(ctx context.Context, f *VODFile) error {
 	st := store.New(e.o.Pool)
@@ -628,8 +639,8 @@ func (e *Engine) vodTitle(ctx context.Context, f *VODFile) error {
 		if !ok {
 			return vodNameError("no season and episode in the file name")
 		}
-		t = store.RemoteTitle{Title: ep.Show, Year: ep.Year,
-			Episodes: []store.RemoteEpisode{{Season: ep.Season, Episode: ep.Episode, URL: src, Container: "mp4", Runtime: runtime, Key: "ep"}}}
+		t = store.RemoteTitle{Title: ep.Show, Year: ep.Year, TMDB: vodparse.Parse(f.Name, false).TMDB,
+			Episodes: store.EpisodesIn(ep, store.RemoteEpisode{URL: src, Container: "mp4", Runtime: runtime, Key: "ep"})}
 	} else {
 		info := vodparse.Parse(f.Name, false)
 		title, year := info.Title, info.Year
@@ -681,7 +692,7 @@ func (e *Engine) vodDeleteOn(ctx context.Context, f *VODFile, srv map[uint32]vod
 		return
 	}
 	s := srv[*f.Home]
-	if !s.connected || s.st == nil {
+	if !s.connected || s.st == nil || s.st.LibraryGone {
 		return // when it is back
 	}
 	var jobs []string
@@ -729,14 +740,22 @@ func (e *Engine) vodDeleteOn(ctx context.Context, f *VODFile, srv map[uint32]vod
 // twice on its home (the download and the imported copy) and the
 // headroom.
 func (e *Engine) vodPlaceHome(srv map[uint32]vodSrv, size int64) (uint32, error) {
-	var nodes []place.Node
+	var nodes, waiting []place.Node // waiting: catch-up needs the disk, imports wait there
 	for id, s := range srv {
-		if s.usable && s.st.Library {
-			nodes = append(nodes, place.Node{ID: lbID(id), Online: true, Capacity: s.st.Capacity, Free: s.st.Free})
+		if s.usable && s.st.Library && !s.st.LibraryGone {
+			n := place.Node{ID: lbID(id), Online: true, Capacity: s.st.Capacity, Free: s.st.Free}
+			if s.st.CatchupFirst {
+				waiting = append(waiting, n)
+			} else {
+				nodes = append(nodes, n)
+			}
 		}
 	}
 	size *= 2
 	p, err := place.Place(nodes, place.Request{Size: size})
+	if err != nil && len(waiting) > 0 {
+		p, err = place.Place(waiting, place.Request{Size: size})
+	}
 	if err != nil {
 		return 0, err
 	}

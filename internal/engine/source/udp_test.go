@@ -19,6 +19,7 @@ func TestValidateSchemes(t *testing.T) {
 		{URL: "rtmp://h/app/key"}, {URL: "rtmps://h:443/app/key"}, {URL: "srt://h:9000?streamid=x"},
 		{URL: "udp://239.1.1.1:5000"}, {URL: "udp://@239.1.1.1:5000?iface=eth1"}, {URL: "udp://:5000"},
 		{URL: "udp://0.0.0.0:5000"}, {URL: "udp://10.0.0.5:5000"}, {URL: "udp://[ff15::1]:5000"},
+		{URL: "rtp://239.1.1.1:5000"}, {URL: "rtp://@239.1.1.1:5000?iface=eth1"},
 		{URL: "udp://@239.1.1.1:5000?pkt_size=1316&fifo_size=1000000&overrun_nonfatal=1&localaddr=10.0.0.1"},
 		{URL: "rtmp://h/app/key", UserAgent: "ignored but checked"},
 		{URL: "playout:", Playout: &Playout{Files: []PlayoutFile{{VOD: "ab12-c_d"}, {Path: "shows/a b.mp4", DurationMS: 1000}}}},
@@ -30,6 +31,7 @@ func TestValidateSchemes(t *testing.T) {
 	}
 	bad := []Spec{
 		{URL: "ftp://h/x"}, {URL: "file:///etc/passwd"}, {URL: "rtmp:///x"}, {URL: "srt://h"}, {URL: "pipe:1"},
+		{URL: "rtp://example.com:5000"}, {URL: "rtp://239.1.1.1"},
 		{URL: "udp://example.com:5000"}, {URL: "udp://239.1.1.1"}, {URL: "udp://239.1.1.1:0"}, {URL: "udp://239.1.1.1:70000"},
 		{URL: "udp://239.1.1.1:5000?foo=1"}, {URL: "udp://10.0.0.5:5000?iface=eth0"},
 		{URL: "udp://10.0.0.5:5000?localaddr=10.0.0.5"}, {URL: "udp://239.1.1.1:5000?localaddr=eth0"},
@@ -54,7 +56,7 @@ func TestValidateSchemes(t *testing.T) {
 	}
 	via := map[string]bool{"rtmp://h/a": true, "rtmps://h/a": true, "srt://h:1": true, "http://h/a.MP4": true,
 		"https://h/a.flv?x=1": true, "http://h/a.mov": true, "http://h/a.ts": false, "https://h/live": false,
-		"udp://:1": false, "rtsp://h/a.mp4": false, "playout:": true}
+		"udp://:1": false, "rtp://:1": false, "rtsp://h/a.mp4": false, "playout:": true}
 	for u, want := range via {
 		if ViaFFmpeg(Spec{URL: u}) != want {
 			t.Errorf("ViaFFmpeg(%s) != %v", u, want)
@@ -104,13 +106,13 @@ func freeUDPPort(t *testing.T) int {
 
 func TestUDPUnicastAndRTP(t *testing.T) {
 	for _, rtp := range []bool{false, true} {
-		port := freeUDPPort(t)
+		port, scheme := freeUDPPort(t), map[bool]string{false: "udp", true: "rtp"}[rtp]
 		var stop atomic.Bool
 		ctx, cancel := context.WithCancel(context.Background())
 		var got atomic.Int64
 		done := make(chan error, 1)
 		go func() {
-			done <- NewReader().Run(ctx, Spec{URL: "udp://127.0.0.1:" + strconv.Itoa(port)}, func() time.Duration { return time.Second },
+			done <- NewReader().Run(ctx, Spec{URL: scheme + "://127.0.0.1:" + strconv.Itoa(port)}, func() time.Duration { return time.Second },
 				func(b []byte) {
 					for i := 0; i < len(b); i += ts.PacketSize {
 						if b[i] != ts.SyncByte {

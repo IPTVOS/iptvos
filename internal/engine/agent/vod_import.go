@@ -48,6 +48,9 @@ const (
 // downloadStall ends a download that brings no data for this long.
 var downloadStall = 2 * time.Minute
 
+// catchupWait is how often a waiting download looks again.
+var catchupWait = 5 * time.Second
+
 // Download limits (#71): the largest file without a limit from Main, and
 // the room a download needs: the file twice (the download and the imported
 // copy) and place.Headroom of the disk left free; while it runs the disk
@@ -91,6 +94,7 @@ type vodImporter struct {
 
 	mu sync.Mutex
 	m  map[string]*vodImp
+	in bool // the requests of the earlier run are in m (load)
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -99,32 +103,60 @@ var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 func newVODImporter(a *Agent, pipe *ingest.Pipeline, stateDir string) (*vodImporter, error) {
 	v := &vodImporter{a: a, pipe: pipe, dir: filepath.Join(stateDir, "incoming"), file: filepath.Join(stateDir, "imports.json"),
 		m: map[string]*vodImp{}}
+	if !a.vod.node.Loaded() { // its disk is away: once it is back
+		a.vod.node.OnLoad(func() {
+			if err := v.load(); err != nil {
+				a.log.Error("vod: import requests not loaded", "err", err)
+			}
+		})
+		return v, nil
+	}
+	return v, v.load()
+}
+
+// load reads the requests of an earlier run and resumes them.
+func (v *vodImporter) load() error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	if err := os.MkdirAll(v.dir, 0o750); err != nil {
-		return nil, err
+		return err
 	}
 	b, err := os.ReadFile(v.file)
 	if err != nil && !os.IsNotExist(err) {
-		return nil, err
+		return err
 	}
 	if len(b) > 0 {
 		var list []*vodImp
 		if err := json.Unmarshal(b, &list); err != nil {
-			a.log.Warn("vod: import requests unreadable, dropped", "err", err)
+			v.a.log.Warn("vod: import requests unreadable, dropped", "err", err)
 		}
 		for _, im := range list {
 			v.m[im.Ref] = im
 		}
 	}
+	v.in = true
 	for _, im := range v.m {
 		if im.State == impDownloading { // cut off: start over
 			v.start(im)
 		}
 	}
-	return v, nil
+	return nil
+}
+
+// gone is the error of a request while the library's disk is away (nil: it
+// is there).
+func (v *vodImporter) gone() error {
+	if err := v.a.vod.node.LibraryGone(); err != nil {
+		return fmt.Errorf("%s: %w", uplink.VODErrGone, err)
+	}
+	return nil
 }
 
 // save writes the requests (v.mu held).
 func (v *vodImporter) save() {
+	if !v.in { // the library's disk is away since the start: the file has more
+		return
+	}
 	list := make([]*vodImp, 0, len(v.m))
 	for _, im := range v.m {
 		list = append(list, im)
@@ -156,6 +188,9 @@ func (v *vodImporter) handle(reqs []uplink.VODImport) {
 			v.a.vod.node.CheckFile(r.Ref)
 		case r.Forget:
 			if im := v.m[r.Ref]; im != nil {
+				if im.Job != "" && v.gone() != nil {
+					continue // its job cannot be deleted now and would look like a Watch Folder's file; Main asks again
+				}
 				if im.cancel != nil {
 					im.cancel()
 				}
@@ -199,6 +234,10 @@ func (v *vodImporter) handle(reqs []uplink.VODImport) {
 func (v *vodImporter) start(im *vodImp) {
 	if im.Kind != ingest.KindMovie && im.Kind != ingest.KindSeries {
 		im.State, im.Error = impFailed, "kind must be movie or series"
+		return
+	}
+	if err := v.gone(); err != nil {
+		im.State, im.Error = impFailed, err.Error()
 		return
 	}
 	if im.Path != "" {
@@ -292,7 +331,13 @@ func (v *vodImporter) watched(p string) (string, error) {
 }
 
 func (v *vodImporter) download(ctx context.Context, im *vodImp, src, dst string) {
+	v.waitCatchup(ctx, im.Ref)
 	err := v.fetch(ctx, im, src, dst)
+	if err != nil {
+		if gone := v.gone(); gone != nil {
+			err = gone
+		}
+	}
 	var subs []ingest.Subtitle
 	if err == nil && im.Origin != 0 {
 		subs, err = v.fetchSubs(ctx, im, src, subsDir(dst))
@@ -320,6 +365,20 @@ func (v *vodImporter) download(ctx context.Context, im *vodImp, src, dst string)
 		v.a.log.Info("vod: import downloaded and queued", "ref", im.Ref, "job", im.Job)
 	}
 	v.save()
+}
+
+// waitCatchup holds a download while the disk it goes to is so full that
+// catch-up is being deleted (one that runs already ends).
+func (v *vodImporter) waitCatchup(ctx context.Context, ref string) {
+	for said := false; ctx.Err() == nil && v.a.vod.node.CatchupFirst(); said = true {
+		if !said {
+			v.a.log.Warn("vod: import download waits: it would push catch-up recordings off the disk", "ref", ref)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(catchupWait):
+		}
+	}
 }
 
 // fetch downloads src to dst; a URL on Main's link port goes with the link
@@ -607,8 +666,8 @@ func (a *Agent) vodStatus() *uplink.VODStatus {
 	n := a.vod.node
 	st := n.Status(maxQueue)
 	out := &uplink.VODStatus{Library: st.Library, Cache: st.Cache, NoFFmpeg: st.NoFFmpeg, PinsTooBig: st.PinsTooBig,
-		Moves: a.vod.imp != nil, Checks: st.Library, Faults: st.Faults, FaultsMore: st.FaultsMore, LibraryGone: st.LibraryGone}
-	if dir := n.LibraryDir(); dir != "" {
+		Moves: a.vod.imp != nil, Checks: st.Library, Faults: st.Faults, FaultsMore: st.FaultsMore, LibraryGone: st.LibraryGone, CatchupFirst: n.CatchupFirst(), Checked: st.Checked}
+	if dir := n.LibraryDir(); dir != "" && !st.LibraryGone { // else it is the system disk's room
 		if u, err := record.DiskUsage(dir); err == nil {
 			out.Capacity, out.Free = int64(u.Total), int64(u.Free)
 		}

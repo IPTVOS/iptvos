@@ -72,6 +72,9 @@ func pinnedSource(ctx context.Context, src string) (string, func() ([]byte, erro
 // the subtitles that came with a copy (Job.Subs) are taken as they are.
 func (m fakeMedia) Derive(ctx context.Context, j ingest.Job, _, dir string, out *ingest.Output) error {
 	p, _ := m.Probe(ctx, "")
+	if strings.Contains(filepath.Base(j.Source), "Nopicture") {
+		p.Streams = p.Streams[1:] // the library check finds no video in it
+	}
 	out.Probe = &p
 	subs := map[string][]byte{}
 	if strings.Contains(filepath.Base(j.Source), "Subtitled") && len(j.Subs) == 0 {
@@ -381,9 +384,10 @@ func TestVODPanelAsMain(t *testing.T) {
 	if code, _ := r.panelVOD(u.Username, "secret-vod", sid, "192.0.2.9"); code != http.StatusForbidden {
 		t.Fatalf("a second address: %d", code)
 	}
-	if code, _ := r.panelVOD(u.Username, "secret-vod", sid, "127.0.0.1"); code != http.StatusFound {
-		t.Fatalf("a reconnect: %d", code)
-	}
+	waitUntil(t, "a reconnect", 10*time.Second, func() bool { // the last report may still show the three requests before as running
+		code, _ := r.panelVOD(u.Username, "secret-vod", sid, "127.0.0.1")
+		return code == http.StatusFound
+	})
 
 	// an upload: the home node fetches it from the link port
 	req := httptest.NewRequest("POST", fmt.Sprintf("/api/admin/engine/vod/upload?library_id=%d&name=Upload.Film.2021.mp4", lib), bytes.NewReader(upload))

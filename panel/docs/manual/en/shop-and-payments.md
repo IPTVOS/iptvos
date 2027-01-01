@@ -116,7 +116,9 @@ the currencies too.
 More cards on the same tab:
 
 - **Renewal reminders**: an e-mail to your customers 1–30 days before expiry,
-  with a link to renew. Needs the e-mail setup.
+  with a link to renew. Needs the e-mail setup. **Test lines** sets from which
+  length on tests get it too (default: **From 24 hours**), or **All test
+  lines** or **No e-mail**. A test is reminded once half of its time is over.
 - **Restream packages**: **Sell restream packages**. The packages and their
   discount per period are under **Packages › Restream packages**; which ones a
   storefront sells, for which periods and at what price, on its **Offer** tab
@@ -495,7 +497,7 @@ method.
 | **Paid** | Delivered. |
 | **Only {v} paid – not delivered** | Too little paid. Nothing was delivered. |
 | **Paid {v} – more than ordered** | Delivered as ordered; the panel reports the overpayment. |
-| **Expired** | The 11Pay invoice expired. |
+| **Expired** | The 11Pay invoice expired, or 11Pay reported no payment within 30 days. |
 | **Failed** | Delivery went wrong; the reason is under the description. |
 | **Closed** | A manual order that was cancelled or not paid within 7 days. |
 | **Invalid** | An online payment that ended without a valid payment. |
@@ -633,8 +635,9 @@ hero tests since they began.
 ## 10. Customers
 
 **Customers & sales › Customers** lists the customer accounts of the customer
-area: name, lines, **Paid**, **Customer since**, **Last sign-in**. Customers
-usually create their account themselves in the shop or the customer area.
+area: name, lines, **Paid**, **Customer since**, **Last sign-in**. **Search…**
+looks in the e-mail, the name and the notes of all customers, and a click on a
+column header sorts all of them. Customers usually create their account themselves in the shop or the customer area.
 With **New customer** you create one yourself: e-mail, name, language and
 either **Send invitation** (a link to set the password, valid 72 hours) or
 **Set password**.
@@ -648,7 +651,7 @@ A click on a customer opens their overview:
 | **Lines** | Their lines. **Add line** attaches a line by username, **Take out of the account** detaches it. |
 | **Rewards** | Balance and history, **Adjust balance**. |
 | **Orders & invoices** | Their orders with status. |
-| **Notes** | "Only visible in the panel." |
+| **Notes** | "Only visible in the panel." Saved when you leave the field or close the window. |
 
 Plus **New password for the customer** and **View as customer**: this opens
 the customer area as the customer sees it, for one hour and view only.
@@ -680,7 +683,8 @@ consent.
    - **Signed up, no line yet**
 
    Optionally a language as well. The panel shows the number of recipients
-   and how many it skips.
+   and how many it skips. If the number could not be read, **Try again** asks
+   for it once more; until then the newsletter cannot be sent.
 4. **Test to me** sends it to your own address.
 5. **Send**, or pick a date and **Schedule** (up to 6 months ahead). **Save
    draft** keeps it.

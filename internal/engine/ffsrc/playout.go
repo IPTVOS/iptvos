@@ -211,6 +211,36 @@ func (s *schedule) next(t time.Time, last int) (i int, off, limit time.Duration,
 	return (last + 1) % n, 0, end.Sub(t), false
 }
 
+// maxLag is how far a list may fall behind its schedule (and the guide)
+// before a joint catches up: every joint and every hold-up of the disk adds
+// a little.
+const maxLag = 10 * time.Second
+
+// follow is what plays from t on, after file last played to its end: the
+// next one, and when the list fell behind, what the schedule has now.
+func (s *schedule) follow(t time.Time, last int) (i int, off time.Duration) {
+	i = (last + 1) % len(s.durs)
+	el := t.Sub(s.epoch)
+	if s.cycle <= 0 || el < 0 {
+		return i, 0
+	}
+	lag := el % s.cycle
+	for _, d := range s.durs[:i] {
+		lag -= d
+	}
+	if lag < 0 {
+		lag += s.cycle
+	}
+	if lag <= maxLag || s.cycle-lag <= min(s.cycle/2, 10*time.Minute) { // on time, or ahead of it
+		return i, 0
+	}
+	// well into the file that just ended: it is shorter than the list says
+	if j, off, _, ok := s.slot(t); ok && (j != last || off < min(s.durs[j]/2, 10*time.Minute)) {
+		return j, off
+	}
+	return i, 0
+}
+
 // runPlayout plays the list until ctx ends or a whole round of files
 // brought no data.
 func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func() time.Duration, sink func([]byte)) error {
@@ -280,7 +310,7 @@ func (r *Runner) runPlayout(ctx context.Context, pl *source.Playout, stall func(
 			}
 		}
 		if onTime {
-			idx = (idx + 1) % n
+			idx, inpoint = sched.follow(pace.due(), idx)
 		} else {
 			idx, inpoint, limit, onTime = sched.next(pace.due(), idx)
 		}

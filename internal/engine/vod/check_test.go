@@ -50,6 +50,12 @@ func add(t *testing.T, n *Node, name string, body []byte) ingest.Job {
 	}
 }
 
+func reread(n *Node) *checker {
+	c := newChecker(n)
+	c.load()
+	return c
+}
+
 func TestCheckFile(t *testing.T) {
 	body := film()
 	n, j := home(t, "film.mkv", body, nil)
@@ -96,12 +102,13 @@ func TestCheckFile(t *testing.T) {
 	}
 
 	// known again after a restart
-	if again := newChecker(n); again.m[j.ID].Reason != uplink.VODFaultMissing {
+	if again := reread(n); again.m[j.ID].Reason != uplink.VODFaultMissing {
 		t.Fatalf("after a restart: %+v", again.m)
 	}
 
-	// every file gone: the disk, not the files
-	os.Rename(c.path(other.ID), c.path(other.ID)+".away")
+	// the library gone: the disk, not the files
+	lib := n.cfg.Library
+	os.Rename(lib, lib+".away")
 	c.look()
 	if _, _, gone := c.faults(10); !gone {
 		t.Fatal("an empty library is not noticed")
@@ -109,7 +116,7 @@ func TestCheckFile(t *testing.T) {
 	if _, _, ok := c.next(); ok {
 		t.Fatal("files are checked without their disk")
 	}
-	os.Rename(c.path(other.ID)+".away", c.path(other.ID))
+	os.Rename(lib+".away", lib)
 	os.WriteFile(p, body, 0o640)
 	c.look()
 	wantFault(t, n, j.ID, "")
@@ -171,6 +178,24 @@ func TestShort(t *testing.T) {
 	}
 }
 
+// The last subtitle of a film may come long after its end.
+func TestShortSubtitles(t *testing.T) {
+	src := func(film float64) *ffx.Probe {
+		return &ffx.Probe{Format: "matroska,webm", Duration: max(film, 455), Streams: []ffx.Stream{{Type: "video", Duration: film},
+			{Type: "audio", Duration: film}, {Type: "subtitle", Duration: 455}}}
+	}
+	out := &ingest.Output{Probe: &ffx.Probe{Format: "mov,mp4,m4a,3gp,3g2,mj2", Duration: 300}}
+	if got, want, ok := short(ingest.Job{Probe: src(300), Output: out}); ok {
+		t.Errorf("whole film: %v/%v", got, want)
+	}
+	if _, _, ok := short(ingest.Job{Probe: src(0), Output: out}); ok {
+		t.Error("the film's length is not stated")
+	}
+	if got, want, ok := short(ingest.Job{Probe: src(1000), Output: out}); !ok || got != 300 || want != 1000 {
+		t.Errorf("cut film: %v/%v %v", got, want, ok)
+	}
+}
+
 // A file with a fault has its turn once, then the others; one that could not
 // be read is looked at again within the hour.
 func TestCheckTurns(t *testing.T) {
@@ -204,4 +229,28 @@ func TestCheckTurns(t *testing.T) {
 		c.one(ctx, id, s)
 	}
 	wantFault(t, n, other.ID, "")
+}
+
+// TestCheckTold: what Main asked about is named once it was checked, the
+// newest last; a round's own checks are not.
+func TestCheckTold(t *testing.T) {
+	n, j := home(t, "film.mkv", film(), nil)
+	c := n.check
+	c.one(context.Background(), j.ID, false)
+	if got := n.Status(10).Checked; got == nil || len(got) != 0 {
+		t.Fatalf("before Main asked: %v", got)
+	}
+	for i := range maxChecked + 5 {
+		c.told(string(rune('a' + i%26)))
+	}
+	c.told(j.ID)
+	c.told(j.ID)
+	if got := n.Status(10).Checked; len(got) != 27 || got[26] != j.ID {
+		t.Fatalf("checked %v", got)
+	}
+	c.gone = true
+	c.told("away")
+	if got := n.Status(10).Checked; len(got) != 27 {
+		t.Fatalf("checked without its disk: %v", got)
+	}
 }

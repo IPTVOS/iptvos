@@ -55,6 +55,9 @@ type Config struct {
 	// provider connection from Main's account pool (LB mode, #119): the
 	// agent asks Main for a slot and opens the URL Main gives.
 	Pools []bool `json:"pools,omitempty"`
+	// Race: when the main source sends nothing at a start, the first backup
+	// is opened beside it, and the first picture wins (race.go).
+	Race bool `json:"race,omitempty"`
 	// Fingerprint: every viewer's output carries its line's invisible mark
 	// (LB mode, #108; the agent's business, not the channel's).
 	Fingerprint bool `json:"fingerprint,omitempty"`
@@ -68,9 +71,15 @@ type Timing struct {
 	IdleStop       time.Duration // 60 s
 	StallWarm      time.Duration // 1.5 s, with viewers
 	StallNormal    time.Duration // 2.5 s
+	FirstData      time.Duration // 4 s: how long a connected source may take to its first data when another one waits
+	FirstDataOnly  time.Duration // 10 s: the same for the channel's only source: nothing is gained by leaving it
+	StallPatient   time.Duration // 8 s: the stall time of an only source that stalled after it played (for Remember)
 	BreakerFirst   time.Duration // 30 min
 	BreakerNext    time.Duration // 60 min
 	PrimaryRetry   time.Duration // 5 min
+	RaceAfter      time.Duration // 1.2 s: the main source sent nothing for so long after its connect: the backup is opened beside it (Config.Race)
+	RacePicture    time.Duration // 3 s: the same when it sends data without a picture
+	RaceGrace      time.Duration // 400 ms: the backup's picture waits so long for a main source that sends data
 	PrimaryKeyWait time.Duration // 15 s: how long a returning primary may take to its first keyframe
 	Window         time.Duration // 1 s, buffer.New
 	MaxBufferBytes int           // 32 MB
@@ -93,10 +102,16 @@ func (t Timing) withDefaults() Timing {
 	d(&t.IdleStop, 60*time.Second)
 	d(&t.StallWarm, 1500*time.Millisecond)
 	d(&t.StallNormal, 2500*time.Millisecond)
+	d(&t.FirstData, 4*time.Second)
+	d(&t.FirstDataOnly, 10*time.Second)
+	d(&t.StallPatient, 8*time.Second)
 	d(&t.BreakerFirst, 30*time.Minute)
 	d(&t.BreakerNext, 60*time.Minute)
 	d(&t.PrimaryRetry, 5*time.Minute)
 	d(&t.PrimaryKeyWait, 15*time.Second)
+	d(&t.RaceAfter, 1200*time.Millisecond)
+	d(&t.RacePicture, 3*time.Second)
+	d(&t.RaceGrace, 400*time.Millisecond)
 	d(&t.Window, time.Second)
 	d(&t.MinPlay, 10*time.Second)
 	d(&t.BreakerAfter, 2*time.Minute)
@@ -141,6 +156,7 @@ type sourceState struct {
 	retried      bool
 	breakerUntil time.Time
 	breakerOpens int
+	stalledAt    time.Time // its last stall after it had played
 	lastErr      string
 }
 
@@ -275,7 +291,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 		c.shape = n
 	}
 	c.active.Store(-1)
-	c.lastLeft.Store(time.Now().UnixNano())
+	c.left()
 	ctx, c.cancel = context.WithCancel(ctx)
 	c.recall()
 	go c.run(ctx)
@@ -332,6 +348,7 @@ func (c *Channel) setSources(cfg Config, relayed bool) bool {
 	}
 	c.orig.Sources, c.orig.Providers, c.orig.Pools = cfg.Sources, cfg.Providers, cfg.Pools
 	c.cfg.Providers, c.cfg.Pools = cfg.Providers, cfg.Pools
+	c.cfg.Race, c.orig.Race = cfg.Race, cfg.Race // from the next session on
 	if reflect.DeepEqual(list, old) {
 		return true
 	}
@@ -409,7 +426,7 @@ func (c *Channel) attach(ctx context.Context, wait time.Duration, newReader func
 	c.viewers.Add(1)
 	release := sync.OnceFunc(func() {
 		if c.viewers.Add(-1) == 0 {
-			c.lastLeft.Store(time.Now().UnixNano())
+			c.left()
 		}
 	})
 	timer := time.NewTimer(wait)
@@ -461,7 +478,18 @@ func (c *Channel) Status() Status {
 	return s
 }
 
-func (c *Channel) stallTime() time.Duration {
+// stallTime is how long a session's source may send nothing. The reader adds
+// what the source sent ahead (source.quiet).
+func (c *Channel) stallTime(s *sess) time.Duration {
+	if !s.data.Load() {
+		if s.only {
+			return c.t.FirstDataOnly
+		}
+		return c.t.FirstData
+	}
+	if s.patient {
+		return c.t.StallPatient
+	}
 	if c.viewers.Load() > 0 {
 		return c.t.StallWarm
 	}
@@ -472,7 +500,7 @@ func (c *Channel) stallTime() time.Duration {
 func (c *Channel) Unwatched() bool { return c.viewers.Load() == 0 && c.holds.Load() == 0 }
 
 func (c *Channel) idle() bool {
-	return c.Unwatched() && time.Since(time.Unix(0, c.lastLeft.Load())) >= c.t.IdleStop
+	return c.Unwatched() && time.Since(epoch)-time.Duration(c.lastLeft.Load()) >= c.t.IdleStop
 }
 
 // pick makes the first source from the current one on (wrapping) whose
@@ -598,6 +626,9 @@ func (c *Channel) run(ctx context.Context) {
 		idx, n := c.cur, len(c.src)
 		st := &c.src[idx]
 		st.lastErr = res.err.Error()
+		if kind == source.KindStall && res.played > 0 {
+			st.stalledAt = time.Now()
+		}
 		c.lastFail, c.lastFailAt, c.lastFailIx = st.lastErr, time.Now(), idx
 		if res.played >= c.t.MinPlay && !res.fpsDrop {
 			st.fails, st.retried, st.breakerOpens = 0, false, 0
@@ -714,8 +745,14 @@ type sess struct {
 	ev     chan []byte
 	done   chan error
 	cancel context.CancelFunc
+	lose   func() // cancel, and its provider connection is free at once (ErrLostRace)
 	start  time.Time
-	ended  bool // done was received
+	ended  bool         // done was received
+	won    *atomic.Bool // the backup of a race: set once it plays (RaceLost)
+
+	data    atomic.Bool // it sent something
+	only    bool        // the channel has no other source
+	patient bool        // and it stalled a short while ago, after it had played
 }
 
 // finish records that done was received and releases the session's context.
@@ -724,20 +761,30 @@ func (s *sess) finish() {
 	s.cancel()
 }
 
-// open reads the current source, or the primary beside it (returning).
-func (c *Channel) open(ctx context.Context, returning bool) *sess {
+// open reads the current source; beside: source idx next to it (the
+// primary that comes back, or a backup in a race).
+func (c *Channel) open(ctx context.Context, idx int, beside bool) *sess {
+	var won *atomic.Bool
 	c.mu.Lock()
-	idx := c.cur
-	if returning {
-		idx = 0
+	if !beside {
+		idx = c.cur
+	} else {
 		ctx = context.WithValue(ctx, returningKey{}, true)
+		if idx != 0 {
+			won = new(atomic.Bool)
+			ctx = context.WithValue(ctx, racingKey{}, won)
+		}
 	}
 	src, spec := c.cfg.Sources[idx], c.cfg.SourceSpec(idx)
+	only := len(c.cfg.Sources) == 1
+	patient := only && time.Since(c.src[idx].stalledAt) < c.t.Remember
 	c.mu.Unlock()
-	sctx, cancel := context.WithCancel(ctx)
-	s := &sess{src: src, ev: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel, start: time.Now()}
+	sctx, cause := context.WithCancelCause(ctx)
+	cancel := func() { cause(nil) }
+	s := &sess{src: src, ev: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel, lose: func() { cause(ErrLostRace) }, start: time.Now(), only: only, patient: patient, won: won}
 	go func() {
-		err := c.rd.Run(sctx, spec, c.stallTime, func(b []byte) {
+		err := c.rd.Run(sctx, spec, func() time.Duration { return c.stallTime(s) }, func(b []byte) {
+			s.data.Store(true)
 			select {
 			case s.ev <- b:
 			case <-sctx.Done():
@@ -830,7 +877,7 @@ func (c *Channel) drain(s *sess) {
 // goes idle. While a lower source plays, the primary is tried in the background
 // and takes over at its first keyframe (given up after PrimaryKeyWait).
 func (c *Channel) session(ctx context.Context) result {
-	act := c.open(ctx, false)
+	act := c.open(ctx, 0, false)
 	if c.primaryAt.IsZero() {
 		c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
 	}
@@ -849,6 +896,9 @@ func (c *Channel) session(ctx context.Context) result {
 	var candKey bool
 	var candScan *norm.Normalizer
 	var switchAt <-chan time.Time
+	rc := race{on: c.races()}
+	raceT := time.NewTimer(c.t.RaceAfter)
+	defer raceT.Stop()
 	waits := false // the primary's last attempt found no provider connection
 	dropCand := func() {
 		if cand != nil {
@@ -858,6 +908,14 @@ func (c *Channel) session(ctx context.Context) result {
 			source.PutBatch(b)
 		}
 		cand, candQ, candBytes, candKey, switchAt = nil, nil, 0, false, nil
+	}
+	openCand := func(idx int) {
+		cand = c.open(ctx, idx, true)
+		candScan = norm.New(norm.Options{}, func(_ []byte, start bool) {
+			if start {
+				candKey = true
+			}
+		})
 	}
 	defer dropCand()
 
@@ -871,16 +929,24 @@ func (c *Channel) session(ctx context.Context) result {
 	takeOver := func() bool {
 		c.mu.Lock()
 		from := c.cur
-		ok := from != 0 && reflect.DeepEqual(c.cfg.Sources[0], cand.src)
+		to := rc.idx // 0: the primary
+		ok := from != to && to < len(c.cfg.Sources) && reflect.DeepEqual(c.cfg.Sources[to], cand.src)
 		if ok {
-			c.cur = 0
-			c.src[0].fails, c.src[0].retried = 0, false
+			c.cur = to
+			c.src[to].fails, c.src[to].retried = 0, false
 			c.active.Store(-1)
 		}
 		c.mu.Unlock()
 		if !ok {
 			dropCand()
+			rc.end()
 			return false
+		}
+		if rc.running() {
+			cand.won.Store(true)
+			act.lose()
+			c.primaryAt = time.Now().Add(c.t.PrimaryRetry)
+			retry.Reset(c.t.PrimaryRetry)
 		}
 		act.abandon()
 		c.shape.NewSession()
@@ -894,7 +960,12 @@ func (c *Channel) session(ctx context.Context) result {
 		}
 		c.flush()
 		c.switches.Add(1)
-		c.log.Info("primary source back", "from", from)
+		if rc.running() {
+			c.log.Info("the backup's picture came first", "from", from, "to", to)
+			rc.end()
+		} else {
+			c.log.Info("primary source back", "from", from)
+		}
 		act = cand
 		firstData = time.Time{}
 		if len(candQ) > 0 { // it sent data; without, it plays from its first (the act.ev case)
@@ -921,10 +992,11 @@ func (c *Channel) session(ctx context.Context) result {
 			return result{restart: true}
 		case <-c.changed: // another primary, or the playing source is the primary now
 			c.mu.Lock()
-			keep := cand != nil && c.cur != 0 && reflect.DeepEqual(c.cfg.Sources[0], cand.src)
+			keep := cand != nil && !rc.running() && c.cur != 0 && reflect.DeepEqual(c.cfg.Sources[0], cand.src)
 			c.mu.Unlock()
 			if !keep {
 				dropCand()
+				rc.end()
 			}
 			waits = false
 		case b := <-act.ev:
@@ -935,12 +1007,44 @@ func (c *Channel) session(ctx context.Context) result {
 			c.write(b)
 			c.drain(act)
 			c.flush()
+			if c.starts > 0 {
+				if rc.running() { // the main source has its picture: it plays
+					cand.lose()
+					dropCand()
+				}
+				rc.end()
+			}
+		case <-raceT.C:
+			if !rc.on || rc.running() || cand != nil {
+				continue
+			}
+			if !firstData.IsZero() && !rc.late { // it sends data: some more time for the picture
+				rc.late = true
+				raceT.Reset(c.t.RacePicture - c.t.RaceAfter)
+				continue
+			}
+			if c.viewers.Load() == 0 && c.holds.Load() == 0 || !c.backupReady() {
+				rc.end()
+				continue
+			}
+			rc.idx = 1
+			c.log.Info("the main source is slow to start: the backup is opened beside it")
+			openCand(rc.idx)
+		case <-rc.won:
+			rc.won = nil
+			if rc.running() && candKey {
+				c.slowStart(act.src)
+				takeOver()
+			}
 		case err := <-act.done:
 			act.finish()
 			c.drain(act)
 			c.flush()
 			if cand != nil { // the primary is already connecting: let it take over now
-				c.log.Info("source ended while the primary was coming back", "err", err)
+				if rc.running() {
+					c.startFailed(err)
+				}
+				c.log.Info("source ended while another one was being opened", "err", err)
 				if takeOver() {
 					continue
 				}
@@ -978,12 +1082,7 @@ func (c *Channel) session(ctx context.Context) result {
 			if cand != nil || !c.primaryDue() {
 				continue
 			}
-			cand = c.open(ctx, true)
-			candScan = norm.New(norm.Options{}, func(_ []byte, start bool) {
-				if start {
-					candKey = true
-				}
-			})
+			openCand(0)
 		case b := <-candEv:
 			candQ = append(candQ, b)
 			candBytes += len(b)
@@ -999,11 +1098,24 @@ func (c *Channel) session(ctx context.Context) result {
 				source.PutBatch(candQ[0])
 				candQ = candQ[1:]
 			}
-			if candKey {
+			switch {
+			case !candKey || rc.won != nil:
+			case !rc.running():
 				takeOver()
+			case firstData.IsZero():
+				c.slowStart(act.src)
+				takeOver()
+			default: // the main source sends data: its picture may be there any moment
+				rc.won = time.After(c.t.RaceGrace)
 			}
 		case err := <-candDone:
 			cand.finish()
+			if rc.running() {
+				c.log.Info("the backup brought nothing beside the main source", "err", err)
+				rc.end()
+				dropCand()
+				continue
+			}
 			if waits = errors.Is(err, ErrNoConnection); waits {
 				c.log.Info("primary source not tried: the provider has no free connection beside the playing source")
 			} else {
@@ -1012,6 +1124,11 @@ func (c *Channel) session(ctx context.Context) result {
 			}
 			dropCand()
 		case <-switchAt:
+			if rc.running() {
+				rc.end()
+				dropCand()
+				continue
+			}
 			// no keyframe from the primary in PrimaryKeyWait: the playing
 			// source is healthy, so it stays; the primary is tried again later
 			c.primaryFailed(cand.src, "no keyframe within the switch wait")

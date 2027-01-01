@@ -2,7 +2,7 @@
 // The web player's own decisions: speeds, the next episode, similar titles, what was begun, trailers, channel numbers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { begunTitles, channelByNumber, episodeAfter, lastChannel, similarTitles, stepSpeed, trailerURL } from '../src/player/titles.ts';
+import { begunTitles, channelByNumber, episodeAfter, keepPlaces, lastChannel, similarTitles, stepSpeed, trailerURL } from '../src/player/titles.ts';
 
 test('the speed moves a step and stays within its ends', () => {
   assert.equal(stepSpeed(1, 1), 1.25);
@@ -58,4 +58,9 @@ test('channels by number and the one before', () => {
   assert.equal(lastChannel([8, 9, 7], 8, byId), a); // 9 is gone or locked
   assert.equal(lastChannel([8], undefined, byId), b);
   assert.equal(lastChannel([8], 8, byId), undefined);
+});
+
+test('the recently watched keep their places while their list is open', () => {
+  assert.deepEqual(keepPlaces([4, 3, 2, 1], [3, 4, 2, 1]), [4, 3, 2, 1]); // 3 was played from the list
+  assert.deepEqual(keepPlaces([4, 3], [9, 4, 3]), [9, 4, 3]); // 9 came from elsewhere
 });

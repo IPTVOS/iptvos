@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -33,6 +34,10 @@ import (
 // extend them through packages, paying with credits.
 //
 //	GET    /api/admin/lines                 list (scoped)
+//	                                        ?page=&per_page=&q=&sort=&dir=&state=&type=&owner=: {items, page, per_page, total, counts};
+//	                                        state: due | active | expired | disabled, type: line | mag, owner: an account's id | none,
+//	                                        sort: username | status | expires | conns | owner
+//	GET    /api/admin/lines/ids             {ids}: every line of the same filter
 //	POST   /api/admin/lines                 create (resellers: package required, credits charged);
 //	                                        {kind: "mag", macs: [...]} creates a MAG line (boxes only)
 //	PATCH  /api/admin/lines/{id}            update
@@ -56,6 +61,7 @@ func (h *Handler) registerLines(mux *http.ServeMux) {
 		mux.HandleFunc("DELETE "+base+"/{id}", h.guard.ProtectAny(h.deleteLine))
 		mux.HandleFunc("GET "+base+"/{id}/refund", h.guard.ProtectAny(h.lineRefund))
 	}
+	mux.HandleFunc("GET /api/admin/lines/ids", h.guard.ProtectAny(h.lineIDs))
 	mux.HandleFunc("GET /api/admin/lines/username", h.guard.ProtectAny(h.lineUsername))
 	mux.HandleFunc("POST /api/admin/lines/{id}/extend", h.guard.ProtectAny(h.extendLine))
 	mux.HandleFunc("POST /api/admin/lines/{id}/package", h.guard.ProtectAny(h.changeLinePackage))
@@ -117,8 +123,9 @@ type lineView struct {
 	ISPASN            int64      `json:"isp_asn"`
 	ISPName           string     `json:"isp_name"`
 	AllowVPN          bool       `json:"allow_vpn"`
-	PlayScheme        string     `json:"play_scheme"`  // #192: auto | https | http
-	ParentPin         string     `json:"parent_pin"`   // MAG lines: the box's parental PIN ("" = 0000)
+	PlayScheme        string     `json:"play_scheme"` // #192: auto | https | http
+	ParentPin         *string    `json:"parent_pin"`  // MAG lines: the box's parental PIN ("" = 0000); null for who may not change it (seesPins)
+	ParentPinSet      bool       `json:"parent_pin_set"`
 	ExternalRef       string     `json:"external_ref"` // the billing system's id (WHMCS service id)
 	// Paused: the line does not play because an account above paused its
 	// lines or its unlimited plan is suspended (auth.SuspendedOwner).
@@ -138,15 +145,25 @@ func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 		AdultMode: u.AdultMode, AdultPinSet: u.AdultPinHash != "",
 		AllowedIPs: nonNil(u.AllowedIPs), AllowedCountries: nonNil(u.AllowedCountries), AllowedUAs: nonNil(u.AllowedUAs),
 		Kind: u.Kind, MACs: []string{}, CustomerID: u.CustomerID,
-		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPin: u.ParentPin,
+		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPinSet: u.ParentPin != "",
 		ExternalRef: u.ExternalRef,
 		Paused:      u.OwnerID != nil && auth.SuspendedOwner != nil && auth.SuspendedOwner(*u.OwnerID),
 	}
 }
 
+// seesPins: may the caller read the parental PINs of boxes? Like line
+// passwords not the viewer role, nor an account or key that only reads lines.
+func seesPins(r *http.Request) bool {
+	p := principal(r)
+	return canSeeSources(r) && p.Writes("lines") && p.KeyMay(adminauth.ScopeLinesWrite)
+}
+
 func (h *Handler) viewOne(r *http.Request, u *store.User) lineView {
 	ids, _ := h.st.LineBouquetIDs(r.Context(), u.ID)
 	v := h.view(u, ids, h.auth.ActiveConnections(r.Context(), u.ID))
+	if seesPins(r) {
+		v.ParentPin = &u.ParentPin
+	}
 	if principal(r).IsStaff() {
 		an, _ := h.st.LineAdminNotes(r.Context(), []int64{u.ID})
 		n := an[u.ID]
@@ -213,6 +230,10 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	if r.URL.Query().Has("page") {
+		h.linePage(w, r, scope)
+		return
+	}
 	users, err := h.st.ListUsers(r.Context(), scope)
 	if err != nil {
 		h.fail(w, r, err)
@@ -234,6 +255,7 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	active := h.activeCounts(r.Context())
+	pins := seesPins(r)
 	out := make([]lineView, 0, len(users))
 	spreads := h.sharingSpreads(r.Context())
 	var adminNotes, vodModes map[int64]string // the team's notes, the VOD modes: staff only
@@ -249,6 +271,9 @@ func (h *Handler) listLines(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range users {
 		v := h.view(&users[i], bouquets[users[i].ID], active[users[i].ID])
+		if pins {
+			v.ParentPin = &users[i].ParentPin
+		}
 		if adminNotes != nil {
 			n := adminNotes[users[i].ID]
 			v.AdminNotes = &n
@@ -323,7 +348,7 @@ func (h *Handler) lineIPs(w http.ResponseWriter, r *http.Request) {
 	}
 	ips, countries, _ := h.st.LineSpread(r.Context(), u.ID, time.Now().Add(-24*time.Hour))
 	v := h.set.Get()
-	httpx.JSON(w, http.StatusOK, map[string]any{"ips": list, "day_ips": ips, "day_countries": countries,
+	httpx.JSON(w, http.StatusOK, map[string]any{"ips": list, "denials": h.c.Denials(r.Context(), u.ID), "day_ips": ips, "day_countries": countries,
 		"max_ips": v.ShareMaxIPs, "max_countries": v.ShareMaxCountries})
 }
 
@@ -400,16 +425,21 @@ const linePasswordRule = "password must be 4-72 characters (letters such as ü c
 
 // chargeFor is what the acting reseller account pays for a line of pkg: its
 // price (set by the account above it, else the package's credits; K-245).
-func (h *Handler) chargeFor(r *http.Request, p *adminauth.Principal, pkg *store.Package, reason string) (*store.LineCharge, error) {
-	if p.IsStaff() || pkg == nil {
+// Free on an unlimited plan; the team pays nothing (nil).
+func (h *Handler) chargeFor(r *http.Request, p *adminauth.Principal, pkg *store.Package, onPlan bool, reason string) (*store.LineCharge, error) {
+	if p.IsStaff() {
 		return nil, nil
 	}
-	credits, err := h.st.PriceFor(r.Context(), p.ID(), pkg)
-	if err != nil || credits == 0 {
-		return nil, err
-	}
 	actor := p.ID()
-	return &store.LineCharge{AccountID: p.ID(), Credits: credits, Reason: reason, ActorID: &actor}, nil
+	c := &store.LineCharge{AccountID: p.ID(), Reason: reason, ActorID: &actor}
+	if pkg != nil && !onPlan {
+		var err error
+		if c.Credits, err = h.st.PriceFor(r.Context(), p.ID(), pkg); err != nil {
+			return nil, err
+		}
+	}
+	c.Free = c.Credits <= 0
+	return c, nil
 }
 
 func (h *Handler) loadPackage(w http.ResponseWriter, r *http.Request, id *int, p *adminauth.Principal) (*store.Package, bool) {
@@ -690,13 +720,28 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nu.PasswordHash = hash
-	charge, err := h.chargeFor(r, p, pkg, "line_create")
+	if in.AdultPin != "" || in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" {
+		also := store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, PlayScheme: in.PlayScheme}
+		if in.AdultPin != "" {
+			ph, err := auth.HashPassword(in.AdultPin)
+			if err != nil {
+				h.fail(w, r, err)
+				return
+			}
+			also.AdultPinHash = &ph
+		}
+		if in.ParentPin != "" {
+			also.ParentPin = &in.ParentPin
+		}
+		if in.VODMode != "" {
+			also.VODMode = &in.VODMode
+		}
+		nu.Also = &also // with the line and its charge: all or nothing
+	}
+	charge, err := h.chargeFor(r, p, pkg, plan != nil, "line_create")
 	if err != nil {
 		h.fail(w, r, err)
 		return
-	}
-	if plan != nil {
-		charge = nil
 	}
 	u, err := h.st.CreateUser(r.Context(), nu, charge)
 	// A box of another line: its MAC (or the login made from it) is taken.
@@ -708,28 +753,6 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.failCredits(w, r, err)
 		return
-	}
-	if in.AdultPin != "" {
-		if ph, err := auth.HashPassword(in.AdultPin); err == nil {
-			if nu2, err := h.st.UpdateUser(r.Context(), u.ID, store.UserPatch{AdultPinHash: &ph}); err == nil {
-				u = nu2
-			}
-		}
-	}
-	if in.ISPLock != nil || in.AllowVPN != nil || in.VODMode != "" || in.PlayScheme != nil || in.ParentPin != "" {
-		var mode, pin *string
-		if in.ParentPin != "" {
-			pin = &in.ParentPin
-		}
-		if in.VODMode != "" {
-			mode = &in.VODMode
-		}
-		nu2, err := h.st.UpdateUser(r.Context(), u.ID, store.UserPatch{ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, VODMode: mode, PlayScheme: in.PlayScheme, ParentPin: pin})
-		if err != nil {
-			h.fail(w, r, err)
-			return
-		}
-		u = nu2
 	}
 	h.creditsCharged(r.Context(), charge)
 	h.hooks.Publish(r.Context(), "line.created", u.OwnerID, webhooks.LineData(u))
@@ -1070,13 +1093,10 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "days must be 1-3660")
 		return
 	}
-	charge, err := h.chargeFor(r, p, pkg, "line_extend")
+	charge, err := h.chargeFor(r, p, pkg, plan != nil, "line_extend")
 	if err != nil {
 		h.fail(w, r, err)
 		return
-	}
-	if plan != nil {
-		charge = nil
 	}
 	u, err := h.st.ExtendUser(r.Context(), u0.ID, days, pkg, charge)
 	if err != nil {
@@ -1437,7 +1457,18 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	users, err := h.st.ListUsers(r.Context(), scope)
+	counts, err := h.st.CountLines(r.Context(), scope, auth.SuspendedOwner)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	ending, err := h.st.LinesEnding(r.Context(), scope, time.Now().Add(7*24*time.Hour), auth.SuspendedOwner)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	open := h.activeCounts(r.Context())
+	watching, err := h.st.RunningLines(r.Context(), scope, slices.Collect(maps.Keys(open)), auth.SuspendedOwner)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -1456,52 +1487,41 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	if p.Admin != nil {
 		d.Credits = p.Admin.Credits
 	}
-	open := h.activeCounts(r.Context())
-	soon := time.Now().Add(7 * 24 * time.Hour)
-	for i := range users {
-		u := &users[i]
-		d.Total++
-		if u.IsTrial {
-			d.Trial++
-		}
-		switch err := auth.CheckAccount(u); {
-		case err == nil:
-			d.Active++
-			d.Online += open[u.ID]
-			if u.ExpDate != nil && u.ExpDate.Before(soon) {
-				d.Expiring = append(d.Expiring, expiringLine{u.ID, u.Username, *u.ExpDate})
-			}
-		case errors.Is(err, auth.ErrExpired):
-			d.Expired++
-		default:
-			d.Disabled++
-		}
+	d.Total, d.Active, d.Expired, d.Disabled, d.Trial = counts.Total, counts.Active, counts.Expired, counts.Off, counts.Trial
+	for _, l := range watching {
+		d.Online += open[l.ID]
+	}
+	d.Expiring = []expiringLine{}
+	for _, l := range ending {
+		d.Expiring = append(d.Expiring, expiringLine{l.ID, l.Username, *l.ExpDate})
 	}
 	if store.IsResellerRole(p.Role) {
 		kids, _ := h.st.SubtreeIDs(r.Context(), p.ID())
 		d.SubAccounts = len(kids)
 	}
-	if d.Expiring == nil {
-		d.Expiring = []expiringLine{}
-	}
 	httpx.JSON(w, http.StatusOK, d)
 }
 
-// allowedLineIDs is the set of line ids in the caller's scope (nil = all).
-func (h *Handler) allowedLineIDs(r *http.Request) (map[int64]bool, error) {
+// allowedLineIDs is the set of those lines of the connections that are in the
+// caller's scope (nil = all).
+func (h *Handler) allowedLineIDs(r *http.Request, conns []connectionView) (map[int64]bool, error) {
 	scope, err := h.guard.Scope(r.Context(), principal(r))
 	if err != nil || scope == nil {
 		return nil, err
 	}
-	users, err := h.st.ListUsers(r.Context(), scope)
+	ids := make([]int64, 0, len(conns))
+	for _, c := range conns {
+		ids = append(ids, c.UserID)
+	}
+	lines, err := h.st.LinesOf(r.Context(), scope, ids)
 	if err != nil {
 		return nil, err
 	}
-	ids := make(map[int64]bool, len(users))
-	for _, u := range users {
-		ids[u.ID] = true
+	allowed := make(map[int64]bool, len(lines))
+	for _, l := range lines {
+		allowed[l.ID] = true
 	}
-	return ids, nil
+	return allowed, nil
 }
 
 // Restrictions are the optional access rules of a line (nil = unchanged,

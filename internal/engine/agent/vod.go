@@ -23,9 +23,11 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/access"
@@ -118,7 +120,9 @@ type vodConn struct{ cancel func() }
 // says why (VODStatus.Error), so Main can show it.
 func (a *Agent) EnableVOD(cfg vod.Config) error {
 	if a.recr() != nil && a.recr().store != nil && cfg.Writable == nil {
-		cfg.Writable = a.recr().store.Writable
+		st := a.recr().store
+		cfg.Writable = st.Writable
+		cfg.CatchupFirst = func() bool { return st.CatchupFirst() && sameDisk(st.Disk().Dir, cfg.Library) }
 	}
 	a.vodErr = ""
 	n, err := vod.New(cfg, nil, a.log)
@@ -146,6 +150,18 @@ func (a *Agent) EnableVOD(cfg vod.Config) error {
 	})
 	n.Start()
 	return nil
+}
+
+// sameDisk: both directories take their room from one file system.
+func sameDisk(a, b string) bool {
+	x, err1 := os.Stat(a)
+	y, err2 := os.Stat(b)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	p, ok1 := x.Sys().(*syscall.Stat_t)
+	q, ok2 := y.Sys().(*syscall.Stat_t)
+	return ok1 && ok2 && p.Dev == q.Dev
 }
 
 // VOD is the agent's VOD node (nil when VOD is off).

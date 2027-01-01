@@ -64,7 +64,7 @@ func TestBusinessDays(t *testing.T) {
 		var lines int
 		var spent int64
 		if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM users WHERE to_char(created_at AT TIME ZONE 'Europe/Berlin', 'YYYY-MM-DD') = $1),
-			(SELECT COALESCE(-sum(delta), 0)::bigint FROM credit_log WHERE account_id IS NOT NULL AND reason LIKE 'line\_%' AND to_char(created_at AT TIME ZONE 'Europe/Berlin', 'YYYY-MM-DD') = $1)`, d.Day).Scan(&lines, &spent); err != nil {
+			(SELECT COALESCE(-sum(delta), 0)::bigint FROM credit_log WHERE account_id IS NOT NULL AND (reason LIKE 'line\_%' OR reason = 'plan_fee') AND to_char(created_at AT TIME ZONE 'Europe/Berlin', 'YYYY-MM-DD') = $1)`, d.Day).Scan(&lines, &spent); err != nil {
 			t.Fatal(err)
 		}
 		if d.Lines != lines || int64(d.Spent) != spent {

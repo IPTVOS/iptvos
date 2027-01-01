@@ -54,6 +54,11 @@ type Requester struct {
 	Name string
 }
 
+// HasLibrary: can a title of kind be requested in lang?
+func (s *Service) HasLibrary(ctx context.Context, kind, lang string) (bool, error) {
+	return s.st.HasLibraryIn(ctx, kind, lang)
+}
+
 // Create files a request; it waits for the owner or an admin.
 func (s *Service) Create(ctx context.Context, by Requester, kind string, tmdbID int, lang, note string) (*store.Request, error) {
 	v := s.set.Get()

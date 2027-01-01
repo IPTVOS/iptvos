@@ -119,7 +119,8 @@ export function CheckoutPage() {
     queryFn: () => api<CheckoutPrice>('POST', '/api/shop/quote', req),
     enabled: !!req, placeholderData: keepPreviousData, retry: false,
   });
-  const couponBad = !!coupon && quote.data && !quote.isPlaceholderData && !quote.data.coupon_valid;
+  const priced = !!quote.data && !quote.isPlaceholderData; // while another choice is priced, the old price is no longer what will be charged
+  const couponBad = !!coupon && priced && !quote.data?.coupon_valid;
 
   const order = useMutation({
     mutationFn: () => api<CustomerOrder>('POST', '/api/shop/order', { ...req, mac: device === 'mag' && !restream ? mac : undefined, coupon: quote.data?.coupon_valid ? coupon : undefined, method }),
@@ -161,13 +162,15 @@ export function CheckoutPage() {
   const light = /^#[0-9a-fA-F]{6}$/.test(accent) ? `color-mix(in oklab, ${accent} 55%, white)` : '#7dd3fc';
   // Every discount of the order together (period, VOD add-on, coupon).
   const saved = -(quote.data?.items ?? []).filter((i) => i.cents < 0).reduce((a, i) => a + i.cents, 0);
-  const payLabel = t(method === 'manual' ? 'account.co_order_amount' : 'account.co_pay_amount', { amount: fmtMoney(total, cur, lang) });
-  const canPay = !!customer && !!quote.data && !quote.isError && macOK && !!method;
-  const blocker = !customer ? t('account.co_need_account') : !macOK ? t('account.co_need_mac') : !method ? t('account.co_need_method') : '';
+  const free = priced && !quote.isError && total === 0; // a coupon or the balance pays all of it: no payment method needed
+  const payLabel = quote.isPlaceholderData ? t('account.co_pay_short')
+    : t(free || method === 'manual' ? 'account.co_order_amount' : 'account.co_pay_amount', { amount: fmtMoney(total, cur, lang) });
+  const canPay = !!customer && priced && !quote.isError && macOK && (!!method || free);
+  const blocker = !customer ? t('account.co_need_account') : !macOK ? t('account.co_need_mac') : !method && !free ? t('account.co_need_method') : '';
   // Ordering by message (WhatsApp, Telegram): next to paying, or the only way this shop takes orders.
   const via = opt?.order_via;
   const viaOnly = via?.mode === 'only';
-  const viaText = t('account.sf_order_msg', { plan: plan.name, price: ((quote.data ? total : plan.price_cents) / 100).toFixed(2), currency: cur });
+  const viaText = t('account.sf_order_msg', { plan: plan.name, price: fmtMoney(priced ? total : plan.price_cents, cur, lang) });
   const legal = { terms: s.storefront?.legal.terms_url || opt?.legal.terms_url, privacy: s.storefront?.legal.privacy_url || opt?.legal.privacy_url, imprint: s.storefront?.legal.imprint_url };
   let step = 0;
   const extraOffered = !restream && (plan.extra_conn_cents ?? 0) > 0 && (plan.extra_conn_max ?? 0) > 0;
@@ -271,7 +274,7 @@ export function CheckoutPage() {
                   )}
                 </div>
               )}
-              {!s.pay11 && !s.manual && <Alert tone="warning">{t('account.co_no_payment')}</Alert>}
+              {!s.pay11 && !s.manual && !free && <Alert tone="warning">{t('account.co_no_payment')}</Alert>}
               <UseRewards rewards={s.storefront?.reseller ? undefined : session.data?.rewards} currency={s.currency ?? 'EUR'} value={useRw} onChange={setUseRw} />
               {!restream && s.coupons_active && !opt?.hide_coupon && (
                 couponOpen || coupon ? (
@@ -315,7 +318,7 @@ export function CheckoutPage() {
             </div>
             <div className="space-y-4 px-6 py-5">
               {quote.isError && <Alert tone="danger">{(quote.error as Error).message}</Alert>}
-              <ul className="space-y-2.5 text-sm">
+              <ul className={cn('space-y-2.5 text-sm', quote.isPlaceholderData && 'opacity-50')} aria-busy={quote.isPlaceholderData}>
                 {(quote.data?.items ?? []).map((it, i) => (
                   <li key={i} className="flex items-start justify-between gap-3">
                     <span className={cn(it.cents < 0 ? 'text-success' : 'text-text-2')}>{itemLabel(it, t, lang)}</span>
@@ -324,7 +327,7 @@ export function CheckoutPage() {
                 ))}
               </ul>
               {saved > 0 && (
-                <div className="flex items-center justify-between gap-3 rounded-lg bg-success-soft px-3 py-2 text-sm font-semibold text-success">
+                <div className={cn('flex items-center justify-between gap-3 rounded-lg bg-success-soft px-3 py-2 text-sm font-semibold text-success', quote.isPlaceholderData && 'opacity-50')}>
                   <span className="flex items-center gap-1.5"><BadgePercent className="size-4" />{t('account.co_total_saved')}</span>
                   <span className="tabular">{fmtMoney(saved, cur, lang)}</span>
                 </div>
@@ -337,7 +340,7 @@ export function CheckoutPage() {
                       : quote.data?.months ? t(quote.data.months === 1 ? 'account.co_runtime_month' : 'account.co_runtime_months', { n: quote.data.months }) : ''}
                   </div>
                 </div>
-                <span className="text-4xl font-bold tracking-tight text-text tabular">{fmtMoney(total, cur, lang)}</span>
+                {quote.isPlaceholderData ? <Skeleton className="h-10 w-28" /> : <span className="text-4xl font-bold tracking-tight text-text tabular">{fmtMoney(total, cur, lang)}</span>}
               </div>
               {order.error && <Alert tone="danger">{(order.error as Error).message}</Alert>}
               {viaOnly && via ? <OrderVia via={via} text={viaText} primary /> : <>
@@ -368,8 +371,8 @@ export function CheckoutPage() {
         <div className="mx-auto flex max-w-6xl items-center gap-3">
           <div className="min-w-0 flex-1">
             <div className="text-xs text-muted">{t('account.co_pay_now')}</div>
-            <div className="text-xl font-bold text-text tabular">{fmtMoney(total, cur, lang)}
-              {saved > 0 && <span className="ml-2 text-xs font-semibold text-success">−{fmtMoney(saved, cur, lang)}</span>}</div>
+            <div className="text-xl font-bold text-text tabular">{quote.isPlaceholderData ? '…' : fmtMoney(total, cur, lang)}
+              {saved > 0 && !quote.isPlaceholderData && <span className="ml-2 text-xs font-semibold text-success">−{fmtMoney(saved, cur, lang)}</span>}</div>
             {blocker && !viaOnly && <div className="truncate text-xs text-muted">{blocker}</div>}
           </div>
           {viaOnly && via ? (

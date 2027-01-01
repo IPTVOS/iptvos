@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlarmClock, ArrowUpRight, FileText, Lock, Mail, MessageSquareText, Paperclip, PauseCircle, Send, ShieldCheck, StickyNote, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
@@ -116,15 +116,17 @@ export function FilePicker({ files, onChange, prefix = 'admin' }: { files: File[
 }
 
 /** Answer box of the panel: reply or internal note, saved replies, files, status after sending. */
-export function Composer({ canNote, onSend, sending, replies, vars, defaultStatus = 'pending', statuses, placeholder, toolbar }: {
+export function Composer({ canNote, onSend, sending, replies, vars, defaultStatus = 'pending', statuses, placeholder, toolbar, onDirty }: {
   canNote: boolean; onSend: (v: { body: string; note: boolean; status: string; files: File[] }) => Promise<unknown>; sending: boolean;
-  replies?: SavedReply[]; vars?: Record<string, string>; defaultStatus?: string; statuses?: TicketStatus[]; placeholder?: string; toolbar?: ReactNode;
+  replies?: SavedReply[]; vars?: Record<string, string>; defaultStatus?: string; statuses?: TicketStatus[]; placeholder?: string; toolbar?: ReactNode; /** there is something written that is not sent */ onDirty?: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
   const [body, setBody] = useState('');
   const [note, setNote] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [status, setStatus] = useState(defaultStatus);
+  const dirty = !!body.trim() || files.length > 0;
+  useEffect(() => { onDirty?.(dirty); }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const running = useRef(false); // Ctrl+Enter pressed twice sends once
   const send = async () => {
     if (!body.trim() || running.current) return;

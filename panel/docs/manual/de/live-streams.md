@@ -255,8 +255,8 @@ gibt es denselben Sender beim „Zweit-Provider“.
    zeigt in **Stream-Info** Auflösung, Video, Ton und Bitrate oder den Fehler.
    **Nach Qualität sortieren** setzt die beste funktionierende Quelle nach oben.
 
-Erlaubt sind Adressen mit `http(s)://`, `rtsp(s)://`, `rtmp(s)://`, `srt://`
-und `udp://`. Eine Adresse, die die Stream-Server nicht lesen können, lehnt das
+Erlaubt sind Adressen mit `http(s)://`, `rtsp(s)://`, `rtmp(s)://`, `srt://`,
+`udp://` und `rtp://`. Eine Adresse, die die Stream-Server nicht lesen können, lehnt das
 Panel beim Speichern mit dem Grund ab. Gescannt werden nur gespeicherte Zeilen;
 jeder Scan belegt für ein paar Sekunden eine Provider-Verbindung.
 
@@ -266,7 +266,7 @@ jeder Scan belegt für ein paar Sekunden eine Provider-Verbindung.
 |---|---|---|
 | MPEG-TS über HTTP(S) | `http://quelle.example.com/live/123.ts` | Der Normalfall. |
 | HLS | `https://quelle.example.com/live/123.m3u8` | Bei einer Master-Playlist nimmt der Server die Variante mit der höchsten Bandbreite, oder die höchste bis **Max. HLS-Bandbreite** (unten). Eine eigene Tonspur der Playlist wird mitgelesen, AES-128 wird entschlüsselt. Nicht gelesen werden fMP4/CMAF-Segmente, SAMPLE-AES und reine Audio-Segmente: Die Quelle gilt dann als ausgefallen, mit dem Grund. |
-| UDP | `udp://239.1.1.1:5000` | Multicast oder Unicast, auch in RTP. Die Adresse muss eine IP sein; `?iface=eth1` wählt die Netzwerkkarte für Multicast. |
+| UDP, RTP | `udp://239.1.1.1:5000`, `rtp://239.1.1.1:5000` | Multicast oder Unicast, bei beiden Adressen pur oder in RTP. Die Adresse muss eine IP sein; `?iface=eth1` wählt die Netzwerkkarte für Multicast. |
 | RTSP, RTSPS | `rtsp://kamera.example.com/stream` | Erste Video- (H.264 oder H.265) und erste Tonspur. |
 | RTMP(S), SRT, Dateien über HTTP(S) | `srt://quelle.example.com:9000` | Über FFmpeg, nur umverpackt, nie neu codiert. Dateien enden auf `.mp4`, `.m4v`, `.mov` oder `.flv` und laufen in Echtzeit. |
 
@@ -288,7 +288,13 @@ Im Einzelnen: Antwortet eine Quelle mit
 „nicht gefunden“ (404 oder 410), geht der Kanal sofort zur nächsten Zeile; bei
 anderen Fehlern versucht er dieselbe Quelle noch einmal, dann die nächste.
 Eine MPEG-TS-Quelle, die 1,5 Sekunden lang nichts liefert, während jemand
-schaut, gilt als hängend. Läuft der Kanal über ein Backup, prüft der Server alle 5 Minuten die
+schaut, gilt als hängend. Manche Anbieter senden mehrere Sekunden auf einmal
+und machen dann eine Pause: Sie ist kein Fehler, solange das Gesendete noch
+läuft. Für die ersten Daten hat eine Quelle 4 Sekunden, ohne weitere Quelle im
+Kanal 10. Startet ein Kanal und seine Hauptquelle sendet 1,2 Sekunden lang
+nichts, wird das erste Backup daneben geöffnet, und das erste Bild läuft
+(**Einstellungen › Streaming › Backup früh öffnen**; nur mit einer freien
+Verbindung beim Anbieter). Läuft der Kanal über ein Backup, prüft der Server alle 5 Minuten die
 Hauptquelle und wechselt zurück, sobald sie ein Bild liefert, ohne dass das
 laufende Bild abreißt. Die Zuschauer bleiben bei jedem Wechsel verbunden.
 
@@ -431,7 +437,7 @@ Was du wissen solltest:
 | Belegt | Was passiert | Meldung |
 |---|---|---|
 | ab 85 % | Warnung | „Die Aufnahme-Disk von {server} ist zu {used} % voll ({free} GB frei).“ |
-| ab 92 % oder weniger als 5 GB frei | Die ältesten Aufnahmen, egal welches Kanals, werden gelöscht, bis wieder Platz ist | „… Das älteste Catch-up wird gelöscht.“ |
+| ab 92 % oder weniger als 5 GB frei | Die ältesten Aufnahmen, egal welches Kanals, werden gelöscht, bis wieder Platz ist. Importe von Filmen auf dieselbe Disk warten so lange. Bringt das Löschen nichts, weil etwas anderes die Disk füllt, setzt es aus | „… Das älteste Catch-up wird gelöscht.“ |
 | ab 97 % | Die Aufnahme hält an; sie geht weiter, sobald wieder Platz ist. Live-Zuschauer schauen weiter. | „Die Aufnahme-Disk von {server} ist voll …: Die Aufnahme ist angehalten.“ |
 
 Diese Meldungen gehen an deine Benachrichtigungen (Kapitel

@@ -228,7 +228,7 @@ func (h *Handler) listConnections(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusBadGateway, "error.stream_server_unavailable")
 		return
 	}
-	allowed, err := h.allowedLineIDs(r)
+	allowed, err := h.allowedLineIDs(r, conns)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -252,7 +252,7 @@ func (h *Handler) kickConnection(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, h.b, http.StatusBadGateway, "error.stream_server_unavailable")
 		return
 	}
-	allowed, err := h.allowedLineIDs(r)
+	allowed, err := h.allowedLineIDs(r, conns)
 	if err != nil {
 		h.fail(w, r, err)
 		return

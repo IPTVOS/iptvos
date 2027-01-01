@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Contact, Eye, Gift, Plus, Trash2, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, openCustomerArea } from '../lib/api';
 import { PANEL } from '../lib/panel';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
-import { useTextFilter } from '../lib/listState';
+import { useListParams, usePagedQuery } from '../lib/listState';
 import { fmtDate, fmtRelative, isExpired } from '../lib/format';
 import { fmtMoney, fmtMoneySums, type MoneySum } from '../lib/money';
 import { useBillingSetup } from '../lib/queries';
+import { useDebounced } from './import/plan';
 import type { Order, User } from '../lib/types';
 import {
   Alert, Badge, Button, Card, CopyField, DataTable, Modal, EmptyState, Field, Input, MoneyInput, PageHeader, RefreshButton, SearchInput, Segmented, Select, Switch, Textarea, Toolbar,
@@ -31,21 +32,23 @@ interface Customer {
   order_count: number;
 }
 
-/** Customer accounts of the customer area: their lines and payments. */
-const customerText = (c: Customer) => `${c.email} ${c.name} ${c.notes}`;
+const NO_FILTERS = [] as const;
 
+/** Customer accounts of the customer area: their lines and payments; paged, searched and sorted by the panel. */
 export function CustomersPage() {
   const { t, lang } = useI18n();
   const { canWrite } = useAuth();
   const [creating, setCreating] = useState(false);
   const currency = useBillingSetup().data?.currency ?? 'EUR';
-  const list = useQuery({ queryKey: ['customers'], queryFn: () => api<Customer[]>('GET', '/api/admin/customers') });
-  const [q, setQ] = useState('');
+  const l = useListParams(NO_FILTERS, { sort: 'created', dir: 'desc' });
+  const q = useDebounced(l.q.trim(), 250);
+  const query = l.api();
+  if (q) query.set('q', q); else query.delete('q');
+  const list = usePagedQuery<Customer>('customers', '/api/admin/customers', query);
   const [open, setOpen] = useState<number | null>(null);
-  const rows = useTextFilter(list.data, q, customerText);
   const columns: Column<Customer>[] = [
     {
-      key: 'email', header: t('admin.customer'), sortValue: (c) => c.email,
+      key: 'email', header: t('admin.customer'), sortable: true,
       cell: (c) => (
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -57,20 +60,23 @@ export function CustomersPage() {
         </div>
       ),
     },
-    { key: 'lines', header: t('admin.nav_lines'), align: 'right', sortValue: (c) => c.line_count, cell: (c) => <span className="tabular">{c.line_count}</span> },
-    { key: 'paid', header: t('admin.customer_paid'), align: 'right', sortValue: (c) => c.paid_cents, cell: (c) => <span className="tabular">{fmtMoneySums(c.paid, lang) || '–'}</span> },
-    { key: 'created', header: t('admin.customer_since'), hideBelow: 'md', sortValue: (c) => c.created_at, cell: (c) => <span className="text-text-2">{fmtDate(c.created_at, lang)}</span> },
-    { key: 'login', header: t('admin.customer_last_login'), hideBelow: 'lg', sortValue: (c) => c.last_login_at ?? '', cell: (c) => <span className="text-text-2">{c.last_login_at ? fmtRelative(c.last_login_at, lang) : '–'}</span> },
+    { key: 'lines', header: t('admin.nav_lines'), align: 'right', sortable: true, cell: (c) => <span className="tabular">{c.line_count}</span> },
+    { key: 'paid', header: t('admin.customer_paid'), align: 'right', sortable: true, cell: (c) => <span className="tabular">{fmtMoneySums(c.paid, lang) || '–'}</span> },
+    { key: 'created', header: t('admin.customer_since'), hideBelow: 'md', sortable: true, cell: (c) => <span className="text-text-2">{fmtDate(c.created_at, lang)}</span> },
+    { key: 'login', header: t('admin.customer_last_login'), hideBelow: 'lg', sortable: true, cell: (c) => <span className="text-text-2">{c.last_login_at ? fmtRelative(c.last_login_at, lang) : '–'}</span> },
   ];
   return (
     <>
       <PageHeader title={t('admin.nav_customers')} description={t('admin.customers_sub')}
         actions={<><RefreshButton keys={['customers']} />{canWrite && <Button variant="primary" icon={<Plus />} onClick={() => setCreating(true)}>{t('admin.new_customer')}</Button>}</>} />
       <Card>
-        <Toolbar><div className="flex-1" /><SearchInput value={q} onChange={setQ} placeholder={t('admin.search')} /></Toolbar>
-        <DataTable rows={list.data ? rows : undefined} columns={columns} rowKey={(c) => c.id} loading={list.isLoading}
-          defaultSort={{ key: 'created', dir: 'desc' }} onRowClick={(c) => setOpen(c.id)}
-          empty={<EmptyState icon={<Contact />} title={t('admin.no_customers')} description={t('admin.no_customers_desc')} />} />
+        <Toolbar><div className="flex-1" /><SearchInput value={l.q} onChange={l.setQ} placeholder={t('admin.search')} /></Toolbar>
+        {list.isError && <Alert tone="danger" className="m-4">{(list.error as Error).message}</Alert>}
+        <DataTable rows={list.rows} columns={columns} rowKey={(c) => c.id} loading={list.isLoading} busy={list.busy}
+          sort={l.sort} onSortChange={l.setSort} onRowClick={(c) => setOpen(c.id)}
+          server={{ page: list.data?.page ?? l.page, perPage: l.perPage, total: list.total, onPage: l.setPage, onPerPage: l.setPerPage }}
+          empty={q ? <EmptyState icon={<Contact />} title={t('admin.no_results')} />
+            : <EmptyState icon={<Contact />} title={t('admin.no_customers')} description={t('admin.no_customers_desc')} />} />
       </Card>
       {open && <CustomerDrawer id={open} currency={currency} onClose={() => setOpen(null)} />}
       {creating && <NewCustomerDrawer onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); setOpen(id); }} />}
@@ -134,6 +140,22 @@ function CustomerDrawer({ id, currency, onClose }: { id: number; currency: strin
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [notes, setNotes] = useState<string | null>(null);
+  // The notes are saved when the field is left and when the window closes: Escape leaves no field.
+  const savingNotes = useRef<{ notes: string; done: Promise<unknown> } | null>(null);
+  const saveNotes = async () => {
+    if (notes === null || notes === detail.data?.customer.notes) return;
+    if (savingNotes.current?.notes !== notes) {
+      const done = patch.mutateAsync({ notes }).finally(() => { savingNotes.current = null; });
+      savingNotes.current = { notes, done };
+    }
+    await savingNotes.current!.done;
+  };
+  // not saved: the window stays and says why; closing it once more leaves the text
+  const unsaved = useRef<string | null>(null);
+  const close = () => {
+    if (notes !== null && unsaved.current === notes) { onClose(); return; }
+    saveNotes().then(onClose, () => { unsaved.current = notes; });
+  };
   const d = detail.data;
   const c = d?.customer;
   const unlink = async (l: User) => {
@@ -144,10 +166,10 @@ function CustomerDrawer({ id, currency, onClose }: { id: number; currency: strin
   };
   const err = patch.error ?? addLine.error ?? removeLine.error ?? del.error;
   return (
-    <Modal open onClose={onClose} width={620} title={c?.email ?? '…'} description={c?.name || t('admin.customers_sub')}
+    <Modal open onClose={close} width={620} title={c?.email ?? '…'} description={c?.name || t('admin.customers_sub')}
       footer={<>{canWrite && <Button variant="danger-ghost" icon={<Trash2 />} onClick={remove} loading={del.isPending} className="mr-auto">{t('admin.delete')}</Button>}
         <Button icon={<Eye />} onClick={() => openCustomerArea(`/api/admin/customers/${id}/view-as`).catch((e) => toast((e as Error).message, 'error'))}>{t('admin.view_as_customer')}</Button>
-        <Button variant="primary" onClick={onClose}>{t('admin.done')}</Button></>}>
+        <Button variant="primary" onClick={close}>{t('admin.done')}</Button></>}>
       {err && <Alert tone="danger">{(err as Error).message}</Alert>}
       {c && <>
         <div className="grid grid-cols-2 gap-3 text-sm">
@@ -200,7 +222,7 @@ function CustomerDrawer({ id, currency, onClose }: { id: number; currency: strin
         {canWrite && (
           <section className="space-y-4 border-t border-border pt-5">
             <Field label={t('admin.notes')} hint={t('admin.notes_hint')}>
-              {(fid) => <Textarea id={fid} rows={2} value={notes ?? c.notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== null && notes !== c.notes && patch.mutate({ notes })} />}
+              {(fid) => <Textarea id={fid} rows={2} value={notes ?? c.notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => { saveNotes().catch(() => {}); }} />}
             </Field>
             <Field label={t('admin.customer_set_password')} hint={t('admin.customer_set_password_hint')}>
               {(fid) => (

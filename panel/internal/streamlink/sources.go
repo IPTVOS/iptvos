@@ -46,6 +46,15 @@ func sourceProtocol(s uplink.Source) int {
 	return 0
 }
 
+// agentURL is a source address as it goes to the servers: rtp:// as the
+// udp:// it is, which every agent reads (an older one refuses rtp://).
+func agentURL(u string) string {
+	if len(u) > 6 && strings.EqualFold(u[:6], "rtp://") {
+		return "udp://" + u[6:]
+	}
+	return u
+}
+
 // maxSources is how many sources a server takes per channel: the main one
 // and the ten backups the editor allows. Agents before backupsProtocol take
 // firstSources, refuse a channel with more and stop a channel whose list
@@ -83,7 +92,7 @@ func channelSources(c liveChannel, pl *uplink.Playout, provs map[int64]sourcePro
 			off = true
 			continue
 		}
-		s := uplink.Source{URL: u, UserAgent: p.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: id, Pool: id != 0 && pooled(id)}
+		s := uplink.Source{URL: agentURL(u), UserAgent: p.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: id, Pool: id != 0 && pooled(id)}
 		if v, err := url.Parse(u); err == nil && (v.Scheme == "http" || v.Scheme == "https") {
 			s.Proxy = p.Proxy
 		}
@@ -105,6 +114,22 @@ func channelSources(c liveChannel, pl *uplink.Playout, provs map[int64]sourcePro
 		rows = nil
 	}
 	return out, rows, off && len(out) == 0
+}
+
+// mayRace tells whether a server may open the first backup of ch beside its
+// main source when that one is slow to start: not when a provider has a limit
+// that the panel does not enforce, as then nobody knows whether a second
+// connection is free. An enforced one is asked for (pool.go).
+func mayRace(ch uplink.Channel, provs map[int64]sourceProvider) bool {
+	if len(ch.Sources) < 2 || ch.DirectSource || ch.DirectStream {
+		return false
+	}
+	for _, s := range ch.Sources[:2] {
+		if s.Playout != nil || !s.Pool && provs[s.Provider].MaxConn > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // chanSources is a channel's source list and the sources' places in the
@@ -129,7 +154,7 @@ func firstChannelSources(c liveChannel, pooled func(int64) bool) chanSources {
 			continue
 		}
 		id := c.provider(i)
-		s := uplink.Source{URL: u, UserAgent: c.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: id, Pool: id != 0 && pooled(id)}
+		s := uplink.Source{URL: agentURL(u), UserAgent: c.UA, HLSMaxBandwidth: c.maxBandwidth(i), Provider: id, Pool: id != 0 && pooled(id)}
 		if c.Referer != "" {
 			s.Headers = map[string]string{"Referer": c.Referer}
 		}

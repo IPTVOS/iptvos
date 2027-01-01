@@ -49,6 +49,13 @@ var (
 	looseYear = regexp.MustCompile(`[ ._(\[]((?:19|20)\d{2})[ ._)\]]`)
 	boxedYear = regexp.MustCompile(`\s*\[((?:19|20)\d{2})\]`)
 	seRe      = regexp.MustCompile(`(?i)\bS(\d{1,3})(?:[ ._-]?| - )E(?:P[ ._-]?)?(\d{1,4})`) // S01E02, S01 EP02, S01 - E02
+	tRe       = regexp.MustCompile(`(?i)\bT(\d{1,2})[ ._-]?E(\d{1,3})\b`)                    // T01E05 (temporada)
+	// "2. Staffel 5. Folge"; with spaces only: "Babylon.5.Staffel.1.Folge.7" is season 1
+	ordinalRe = regexp.MustCompile(`(?i)\b(\d{1,3})\. ?staffel[ ,-]+(\d{1,4})\. ?folge\b`)
+	// "Show E05": an episode without a season (the first one)
+	bareRe    = regexp.MustCompile(`[ ._-]EP?[ ._]?(\d{2,3})\b`)
+	seasonish = regexp.MustCompile(`(?i)season|staffel|saison|sezon|temporada|stagione|\b[ST]\d{1,3}\b`)
+	andRe     = regexp.MustCompile(`(?i)^(?:[ ._]*[-+&]?[ ._]*E(?:P[ ._]?)?(\d{1,4})|-(\d{2,3}))`) // the next episode of the same file
 	xRe       = regexp.MustCompile(`(?i)\b(\d{1,2})x(\d{2,3})\b`)
 	// "Season 1 Episode 2", "Staffel 1 Folge 2", "Sezon 1 Bölüm 2", "1. Sezon 2. Bölüm"
 	wordRe    = regexp.MustCompile(`(?i)(?:\b(?:season|staffel|saison|sezon|temporada|stagione)[ ._-]*(\d{1,3})|\b(\d{1,3})\.?[ ._-]*sezon)[ ._,-]*(?:\b(?:episode|episodio|folge|bölüm|bolum|capitulo|capítulo|ep\.?)[ ._-]*(\d{1,4})|\b(\d{1,4})\.?[ ._-]*b[öo]l[üu]m|(?:é|e)pisode[ ._-]*(\d{1,4}))`)
@@ -218,14 +225,59 @@ type Episode struct {
 	Year    int
 	Season  int
 	Episode int
+	Last    int    // the last episode in the file ("S01E01E02" = 2); 0 = Episode is the only one
 	Title   string // the episode's own title after the marker ("" = none)
-	// Loose: the marker was "1x02" – a film title may have one too ("Show 2x04" is
+	// Loose: the marker was "1x02" or a bare "E05" – a film title may have one too ("Show 2x04" is
 	// a series, "Mission 1x10" may not be), so it needs another sign of a series.
 	Loose bool
 }
 
+// Numbers are the episodes in the file: one, or "S01E01E02" and
+// "S01E01-E03" all from the first to the last.
+func (ep Episode) Numbers() []int {
+	out := []int{ep.Episode}
+	for n := ep.Episode + 1; n <= ep.Last; n++ {
+		out = append(out, n)
+	}
+	return out
+}
+
+// maxPerFile: more episodes in one file are another number ("S01E01-720").
+const maxPerFile = 10
+
+// lastEpisode reads what follows an episode's marker: "E02", "-E02", "-02"
+// say that the file goes on to that episode. It returns the last one (0 =
+// only the first) and the length of what it read.
+func lastEpisode(rest string, first int) (last, length int) {
+	prev := first
+	for {
+		m := andRe.FindStringSubmatchIndex(rest[length:])
+		if m == nil {
+			return last, length
+		}
+		n, end := firstNum(rest[length:], m[2:6]), length+m[1]
+		if n <= prev || n-first >= maxPerFile || !markerEnds(rest[end:]) {
+			return last, length
+		}
+		last, prev, length = n, n, end
+	}
+}
+
+// markerEnds: the number before s is over, or the next episode follows at once ("E02E03").
+func markerEnds(s string) bool {
+	if s == "" {
+		return true
+	}
+	c := s[0] | 0x20
+	if c == 'e' && len(s) > 1 && s[1] >= '0' && s[1] <= '9' {
+		return true
+	}
+	return !(c >= 'a' && c <= 'z' || s[0] >= '0' && s[0] <= '9')
+}
+
 // EpisodeName reads a playlist entry's name such as "EN - Show (2019) S01 E02",
-// "Show 1x02 - Pilot" or "Show Sezon 1 Bölüm 2"; ok is false without a
+// "Show 1x02 - Pilot", "Show T01E05", "Show 2. Staffel 5. Folge" or "Show E05"
+// (season 1); ok is false without a
 // season/episode marker or a series name before it.
 func EpisodeName(name string) (Episode, bool) {
 	var ep Episode
@@ -233,6 +285,10 @@ func EpisodeName(name string) (Episode, bool) {
 	switch {
 	case seRe.MatchString(name):
 		loc := seRe.FindStringSubmatchIndex(name)
+		ep.Season, ep.Episode = num(name, loc[2], loc[3]), num(name, loc[4], loc[5])
+		start, end = loc[0], loc[1]
+	case ordinalRe.MatchString(name):
+		loc := ordinalRe.FindStringSubmatchIndex(name)
 		ep.Season, ep.Episode = num(name, loc[2], loc[3]), num(name, loc[4], loc[5])
 		start, end = loc[0], loc[1]
 	case wordRe.MatchString(name):
@@ -245,9 +301,20 @@ func EpisodeName(name string) (Episode, bool) {
 		ep.Season, ep.Episode = num(name, loc[2], loc[3]), num(name, loc[4], loc[5])
 		start, end = loc[0], loc[1]
 		ep.Loose = true
+	case tRe.MatchString(name):
+		loc := tRe.FindStringSubmatchIndex(name)
+		ep.Season, ep.Episode = num(name, loc[2], loc[3]), num(name, loc[4], loc[5])
+		start, end = loc[0], loc[1]
+	case bareRe.MatchString(name) && !seasonish.MatchString(name):
+		loc := bareRe.FindStringSubmatchIndex(name)
+		ep.Season, ep.Episode = 1, num(name, loc[2], loc[3])
+		start, end = loc[0], loc[1]
+		ep.Loose = true
 	default:
 		return Episode{}, false
 	}
+	last, n := lastEpisode(name[end:], ep.Episode)
+	ep.Last, end = last, end+n
 	show := strings.Trim(name[:start], " -._|:")
 	show = langPrefix.ReplaceAllString(show, "")
 	if !strings.Contains(show, " ") {

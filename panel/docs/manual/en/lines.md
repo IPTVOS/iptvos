@@ -40,6 +40,10 @@ You can filter by:
 - owner: **All owners**, **Owner (panel)** or a specific reseller,
 - **Search…**: username, notes, customer e-mail, MAC address.
 
+The list loads one page at a time; the search, the filters and the sorting cover all
+lines. The checkbox in the table's head selects the lines of the page. If the filters
+match more, **Select all …** then appears above the table and selects every one of them.
+
 **Views** keeps the filters and the search under a name: choose
 **Save this view**, and later open it from the same menu. **Manage views** renames
 and deletes. Each account has its own views, up to 12 per list, in the browser
@@ -104,8 +108,10 @@ In the **Subscription** card:
   change the date; the form shows it below the field.
 - **Max connections**: `2`. 0 = unlimited.
 - **Trial account**: off.
-- **Owner**: **Owner (panel)**, a reseller or a customer account. If the line
-  belongs to a reseller, its playlist links use the reseller's DNS.
+- **Owner**: **Owner (panel)**, a reseller or a customer account. For a
+  customer choose **A customer …** and type at least two letters of the e-mail
+  or name in the **Customer** field below. If the line belongs to a reseller,
+  its playlist links use the reseller's DNS.
 - **Movies and series on the stream servers**: leave it on **Automatic**. For
   older set-top boxes there is **A copy for older devices** (chapter
   [Library](./library.md), section 4.6).
@@ -171,8 +177,15 @@ line. Besides live channels, TV guide, movies and series it offers:
 - **From the start** for the programme on air, on channels with catch-up.
 - **Channel numbers**: type the number, the channel plays after a moment or with
   Enter. **L** goes back to the last channel.
+- **Pause** on a live channel with the space bar or **K**. The play button over the
+  picture, or the same key, goes on with what is on air now.
+- **Request a title**: the customer searches in one of the five languages of the
+  panel; the language of the player is chosen at first.
 - Keys on the keyboard, headset and lock screen: play, pause, next episode or
   channel. **?** or **Keyboard shortcuts** in the menu lists all keys.
+
+When the connection was gone, the player goes on by itself once it is back. A list
+that could not be loaded says so and offers **Try again**.
 
 ---
 
@@ -195,7 +208,8 @@ normal package.
 Resellers have limits: at most **Test lines per day** (default 5) and
 **Running at the same time** (default 20). You set the defaults under
 **Settings › General**, per reseller group or per account under **Permissions &
-Prices**. The team has no limits.
+Prices**. The team has no limits. Free trials taken in a reseller's storefront
+count towards that reseller's numbers; with 0 a day the storefront offers none.
 
 ### MAG line
 
@@ -318,7 +332,7 @@ In the row under **Actions**:
 |---|---|
 | **Extend** | Section 6. |
 | **Change package…** | Another package without extending (section 6). |
-| **IP history** | Where the line was used from (apps, playlist, streams): IP address, client, last seen, hits. At the top a summary of the last 24 hours. |
+| **IP history** | Where the line was used from (apps, playlist, streams): IP address, client, last seen, hits. At the top a summary of the last 24 hours. Below, **Refused lately**: the last 20 refusals of the last 7 days with the reason (e.g. **too many connections**, **wrong password**, **expired**), the IP address and the time. Resellers see it for their own lines. |
 | **View as customer** | Opens the customer area the way the customer sees it. |
 | **Fingerprint** (team only) | Shows a text (e.g. the username) for about 30 seconds in the picture of the channel the line is watching. If a restream turns up, the text shows who passes it on. |
 | **Delete** | Playlists and running streams stop working immediately. This cannot be undone. |

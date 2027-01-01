@@ -3,6 +3,7 @@ package streamlink
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
@@ -87,13 +88,69 @@ func (e *Engine) vodReplaceTarget(ctx context.Context, id int64, library int) (*
 		return nil, 0, errCancelled
 	}
 	var busy bool
-	if err := e.o.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM engine_vod_files WHERE replaces = $1 AND state IN ('queued', 'importing'))`, id).Scan(&busy); err != nil {
+	if err := e.o.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM engine_vod_files WHERE replaces = $1 AND (state IN ('queued', 'importing') OR state = 'ready' AND NOT titled))`, id).Scan(&busy); err != nil {
 		return nil, 0, err
 	}
 	if busy {
 		return nil, 0, &vodError{http.StatusConflict, "error.engine_vod_replacing", nil}
 	}
 	return &id, *old.LibraryID, nil
+}
+
+// vodMayReplace reports whether a ready file may take the old one's place: once
+// its home server has checked it and found nothing wrong, or the operator uses
+// it anyway (vodUse). Else the old file stays and the new one waits beside it.
+// An agent that does not say what it checked (older) has no word in it.
+func (e *Engine) vodMayReplace(f *VODFile, files []VODFile, srv map[uint32]vodSrv, now time.Time) bool {
+	if !slices.ContainsFunc(files, func(old VODFile) bool { return old.ID == *f.Replaces && old.State == vodReady }) {
+		return true // nothing to keep: it gets its own title
+	}
+	e.vod.mu.Lock()
+	use := e.vod.useAnyway[f.ID]
+	e.vod.mu.Unlock()
+	if use {
+		return true
+	}
+	if f.Home == nil || f.FileID == nil {
+		return false
+	}
+	s := srv[*f.Home]
+	switch {
+	case !s.connected || s.st == nil || f.Fault != "":
+		return false
+	case !s.st.Checks || s.st.Checked == nil:
+		return true
+	case s.st.LibraryGone:
+		return false
+	case slices.Contains(s.st.Checked, *f.FileID):
+		return true // a fault just found is among the newest, which the report always has
+	}
+	e.vodSend(*f.Home, []uplink.VODImport{{Ref: *f.FileID, Check: true}}, now, false)
+	return false
+}
+
+// vodUse puts a new file in the old one's place although something is wrong
+// with it, or before it was checked.
+func (a api) vodUse(w http.ResponseWriter, r *http.Request) {
+	id, err := vodID(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	f, err := a.e.d.vodFile(r.Context(), id)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if f.State != vodReady || f.Replaces == nil || f.Titled {
+		a.fail(w, r, errCancelled)
+		return
+	}
+	a.e.vod.mu.Lock()
+	a.e.vod.init()
+	a.e.vod.useAnyway[id] = true // the next tick does it
+	a.e.vod.mu.Unlock()
+	w.WriteHeader(http.StatusAccepted)
 }
 
 // vodReplace gives a ready file the title of the one it replaces, and
@@ -112,6 +169,9 @@ func (e *Engine) vodReplace(ctx context.Context, f *VODFile) bool {
 	if done {
 		e.log.Info("VOD file replaced", "old", *f.Replaces, "new", f.ID, "item", *f.ItemID)
 	}
+	e.vod.mu.Lock()
+	delete(e.vod.useAnyway, f.ID)
+	e.vod.mu.Unlock()
 	return true
 }
 

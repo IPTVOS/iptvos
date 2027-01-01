@@ -101,11 +101,12 @@ type room struct {
 // after its last request. When it is in the way the new one takes its place
 // (roomFor); old names the sessions to end then (replaceSessions).
 func (e *Engine) overLimit(ln uint64, addr netip.Addr, ch int64, maxConn int, now time.Time) (limited bool, old []sessionRef) {
-	r := e.roomFor(ln, addr, ch, maxConn, now)
+	r := e.roomFor(ln, addr, ch, maxConn, "", now)
 	return r.limited, r.old
 }
 
-func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, now time.Time) room {
+// agent: the player that asks; "": not known.
+func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, agent string, now time.Time) room {
 	if maxConn <= 0 {
 		return room{}
 	}
@@ -175,8 +176,16 @@ func (e *Engine) roomFor(ln uint64, addr netip.Addr, ch int64, maxConn int, now 
 			}
 		}
 	}
-	// a viewer who goes on and on: what was opened last is what was left
-	sort.Slice(list, func(i, j int) bool { return list[i].since.After(list[j].since) })
+	// a viewer who goes on and on: what was opened last is what was left, and
+	// before that what this player opened last (another device behind the
+	// address may be changing channels, too)
+	own := func(p *played) bool { return agent != "" && p.agent == agent && now.Sub(p.since) < zapGrace }
+	sort.Slice(list, func(i, j int) bool {
+		if a, b := own(list[i]), own(list[j]); a != b {
+			return a
+		}
+		return list[i].since.After(list[j].since)
+	})
 	for _, p := range slices.Clone(list) {
 		if total < maxConn+zapOver {
 			break
@@ -212,7 +221,7 @@ func withTokens(before []*screenUse, coming []issued) []*played {
 		}
 		p.active = max(p.active, 1)
 		if t.at.After(p.since) {
-			p.since = t.at
+			p.since, p.agent = t.at, t.agent
 		}
 		if p.asked || !p.seen.IsZero() && t.at.After(p.seen) {
 			p.seen = t.at
@@ -225,9 +234,15 @@ func withTokens(before []*screenUse, coming []issued) []*played {
 
 // takePlace gives a viewer who got a token for channel ch the place roomFor
 // found (e.mu held).
-func (e *Engine) takePlace(line int64, maxConn int, addr netip.Addr, ch int64, now time.Time) {
+func (e *Engine) takePlace(line int64, maxConn int, addr netip.Addr, ch int64, agent string, now time.Time) {
 	w := lineAt{uint64(line), addr}
-	r := e.roomFor(w.line, addr, ch, maxConn, now)
+	for i := len(e.tokens) - 1; i >= 0; i-- {
+		if t := &e.tokens[i]; t.line == w.line && t.ch == uint64(ch) && t.ip == addr {
+			t.agent = agent
+			break
+		}
+	}
+	r := e.roomFor(w.line, addr, ch, maxConn, agent, now)
 	e.replaceSessions(r.old, now)
 	if !r.over { // everything counted, the line is within its limit
 		if z := e.zaps[w]; z != nil {
@@ -371,12 +386,12 @@ func (e *Engine) untilProvider(ctx context.Context, line int64, maxConn int, ip 
 	w := lineAt{uint64(line), addr.Unmap()}
 	e.mu.Lock()
 	now := time.Now()
-	old, ok := e.leaves(w, free, ch, now)
+	old, ok := e.leaves(w, free, ch, playscheme.Agent(ctx), now)
 	if !ok || len(e.freeable(ch, old, now)) == 0 && !old.direct || e.waiting[w] >= limitWaiters {
 		e.mu.Unlock()
 		return
 	}
-	e.takePlace(line, free, w.ip, ch, now)
+	e.takePlace(line, free, w.ip, ch, playscheme.Agent(ctx), now)
 	if e.waiting == nil {
 		e.waiting = map[lineAt]int{}
 	}
@@ -441,9 +456,9 @@ type leaving struct {
 
 // leaves is what the viewer leaves for channel ch. False: the line has no
 // place for it (e.mu held).
-func (e *Engine) leaves(w lineAt, maxConn int, ch int64, now time.Time) (leaving, bool) {
+func (e *Engine) leaves(w lineAt, maxConn int, ch int64, agent string, now time.Time) (leaving, bool) {
 	out := leaving{reported: map[channelAt]int{}, asked: map[channelAt]bool{}}
-	r := e.roomFor(w.line, w.ip, ch, maxConn, now)
+	r := e.roomFor(w.line, w.ip, ch, maxConn, agent, now)
 	if r.limited || e.hub == nil {
 		return out, false
 	}

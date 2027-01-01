@@ -6,7 +6,7 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import type { EngineCertificate } from './EngineCertificateCard';
 import type { CertView, HostLoad, ServerDetail, ServerIP, ServerIssue } from '../lib/serverPage';
-import { Button, Card, CardActions, CardBody, CardHeader, Field, Select, useConfirmAction } from '../components/ui';
+import { Button, Card, CardActions, CardBody, CardHeader, Field, Select, Switch, useConfirmAction } from '../components/ui';
 
 // The stream servers' settings (#143, K-227): the viewer distribution, the
 // bridge without the panel (K-251) and the play certificate. They sat folded on the Servers page; they live in
@@ -35,6 +35,7 @@ export type { HostLoad };
 export interface EngineSettingsValues {
   distribution: 'weighted' | 'strict_rr'; link_url: string;
   bridge_minutes: number; // K-251: running viewers play on this long once a load balancer loses the panel (0–10)
+  early_backup: boolean; // a main source that sends nothing at a start: the backup is opened beside it
 }
 export interface EngineOverview { settings: EngineSettingsValues; servers: EngineServer[]; certificate?: EngineCertificate; protocol: number }
 
@@ -56,17 +57,19 @@ export function DistributionCard({ s }: { s: EngineSettingsValues }) {
   const qc = useQueryClient();
   const [dist, setDist] = useState(s.distribution);
   const [bridge, setBridge] = useState(s.bridge_minutes);
+  const [early, setEarly] = useState(s.early_backup);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { setEarly(s.early_backup); }, [s.early_backup]);
   useEffect(() => { setDist(s.distribution); }, [s.distribution]);
   useEffect(() => { setBridge(s.bridge_minutes); }, [s.bridge_minutes]);
-  const changed = dist !== s.distribution || bridge !== s.bridge_minutes;
+  const changed = dist !== s.distribution || bridge !== s.bridge_minutes || early !== s.early_backup;
   const confirmAction = useConfirmAction();
   const save = () => confirmAction({
     title: t('admin.es_settings_save'), description: t('admin.es_settings_save_desc'),
     action: async () => {
       setBusy(true);
       try {
-        await api('PUT', '/api/admin/engine/settings', { distribution: dist, bridge_minutes: bridge });
+        await api('PUT', '/api/admin/engine/settings', { distribution: dist, bridge_minutes: bridge, early_backup: early });
         await qc.invalidateQueries({ queryKey: ENGINE_KEY });
       }
       finally { setBusy(false); }
@@ -87,6 +90,7 @@ export function DistributionCard({ s }: { s: EngineSettingsValues }) {
             {BRIDGE_MINUTES.map((n) => <option key={n} value={n}>{n === 0 ? t('admin.es_bridge_now') : t('admin.es_bridge_min', { n })}</option>)}
           </Select>}
         </Field>
+        <Switch checked={early} onChange={setEarly} disabled={!canWrite} label={t('admin.es_early')} description={t('admin.es_early_hint')} />
       </CardBody>
       {canWrite && <CardActions><Button variant="primary" disabled={!changed} loading={busy} onClick={save}>{t('admin.save')}</Button></CardActions>}
     </Card>

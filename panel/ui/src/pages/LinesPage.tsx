@@ -7,6 +7,7 @@ import { SavedViews } from '../components/SavedViews';
 import { WhitelistEditor } from '../components/WhitelistEditor';
 import { TrialDrawer } from './TrialLines';
 import { api, ApiError, openCustomerArea } from '../lib/api';
+import { denialTone } from '../lib/tickets';
 import { dateField, endOfDay, lineFields, linePatch, ownerInput, ownerKeyOf } from '../lib/linePatch';
 import { ChangePackageModal, LinePrice, packageLabel, quoteReady } from './LinePrice';
 import { useI18n } from '../lib/i18n';
@@ -14,9 +15,11 @@ import { LineFingerprint } from './Fingerprint';
 import { BulkActions } from './BulkActions';
 import { useAuth } from '../lib/auth';
 import { useBackToList } from '../lib/backToList';
-import { contains, useListParams, useSelection } from '../lib/listState';
+import { useListParams, usePagedQuery, useSelection, type Paged } from '../lib/listState';
+import { useDebounced } from './import/plan';
+import { MatchBar } from '../components/MatchBar';
 import {
-  useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, useLine, useLineQuote, usePackages, useSaveUser, useUsers, type UserInput, useLineIPs, useLineDevices, useSetLineDevices, useRotatePortalToken
+  useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, useLine, useLineQuote, usePackages, useSaveUser, type UserInput, useLineIPs, useLineDevices, useSetLineDevices, useRotatePortalToken
 } from '../lib/queries';
 import { dateTime, fmtDate, fmtRelative, isExpired } from '../lib/format';
 import { COUNTRY_CODES, countryName, flag } from '../lib/countries';
@@ -25,7 +28,7 @@ import { LineConnections } from './StreamViewers';
 import { LineBouquetOrder } from '../components/LineBouquetOrder';
 import {
   Alert, Badge, Button, buttonClass, Card, CardBody, CardHeader, CheckList, CopyField, ColumnsMenu, DataTable, useHiddenColumns, actionsColumn, Modal, EmptyState, Field, Input, NumberInput, Menu, Meter, PageHeader, QRCode, RefreshButton,
-  SearchInput, Segmented, Select, Skeleton, Switch, Toolbar, useConfirm, useToast, type Column, type Tone, MultiSelect, Textarea, cn, FormBar, useLeaveGuard,
+  SearchInput, Segmented, Select, Skeleton, Switch, Toolbar, useConfirm, useToast, type Column, type Tone, MultiSelect, Textarea, cn, ComboBox, FormBar, useLeaveGuard,
 } from '../components/ui';
 import { bouquetHint } from '../lib/bouquets';
 
@@ -43,8 +46,6 @@ function lineState(u: User): { key: Filter; tone: Tone; label: string } {
 }
 
 /** The time of day matters: ended or ends within two days. */
-/** To be renewed: not a trial, not disabled, ends within 7 days or ended in the last 7. */
-const isDue = (u: User) => !u.is_trial && !!u.exp_date && lineState(u).key !== 'disabled' && Math.abs(new Date(u.exp_date).getTime() - Date.now()) < 7 * 86_400_000;
 const endsSoon = (iso: string) => Math.abs(new Date(iso).getTime() - Date.now()) < 2 * 86_400_000;
 
 /** The server's rules: a trial changes its package on renewal, a restream line has restream packages, a ban is the team's. */
@@ -72,7 +73,6 @@ const addMonths = (n: number) => { const d = new Date(); d.setMonth(d.getMonth()
 export function LinesPage() {
   const { t, lang } = useI18n();
   const { canWrite, isStaff, admin } = useAuth();
-  const lines = useUsers();
   const bouquets = useBouquets();
   const packages = usePackages();
   const accounts = useAccounts(isStaff);
@@ -82,10 +82,15 @@ export function LinesPage() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
-  const list = useListParams<Filter>(FILTERS, { keys: LIST_KEYS }); // in the URL: Back from a line's page finds the list as it was
+  // in the URL: Back from a line's page finds the list as it was
+  const list = useListParams<Filter>(FILTERS, { keys: LIST_KEYS, sort: params.get('f') === 'due' ? 'expires' : 'username' });
   const { f: filter, setF: setFilter, q, setQ } = list;
   const kind: KindFilter = list.filters.type === 'mag' || list.filters.type === 'line' ? list.filters.type : 'all';
   const owner = list.filters.owner ?? 'all';
+  const wanted = useDebounced(q.trim(), 250);
+  const query = list.api({ state: filter });
+  if (wanted) query.set('q', wanted); else query.delete('q');
+  const lines = usePagedQuery<User>('users', '/api/admin/lines', query, 15_000);
   const cols = useHiddenColumns('lines.columns');
   const [accessId, setAccessId] = useState<number | null>(null);
   const [connsOf, setConnsOf] = useState<User | null>(null); // the line's connections right now
@@ -111,30 +116,24 @@ export function LinesPage() {
   }, [editId, creating, accessParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const u = extendParam && lines.data?.find((l) => l.id === extendParam);
-    if (!extendParam || !lines.data) return;
-    if (u && canWrite) setExtending(u);
+    if (!extendParam) return;
+    // the line may be on another page; one that is gone just opens the list
+    if (canWrite) api<User>('GET', `/api/admin/lines/${extendParam}`).then(setExtending, (e) => { if (!(e instanceof ApiError && e.status === 404)) toast((e as Error).message, 'error'); });
     setParams((p) => { p.delete('extend'); if (p.get('filter') === 'due') { p.delete('filter'); p.set('f', 'due'); } return p; }, { replace: true }); // both in one step: a second one would undo the first
-  }, [extendParam, lines.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [extendParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dueParam = params.get('filter') === 'due'; // the notification's link, also while this page is open
   useEffect(() => {
-    if (!dueParam || (extendParam && lines.data)) return;
+    if (!dueParam || extendParam) return;
     setParams((p) => { p.delete('filter'); p.set('f', 'due'); return p; }, { replace: true });
-  }, [dueParam, extendParam, lines.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dueParam, extendParam]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const counts = useMemo(() => {
-    const c = { all: 0, due: 0, active: 0, expired: 0, disabled: 0, line: 0, mag: 0 };
-    for (const u of lines.data ?? []) { c.all++; c[lineState(u).key]++; if (isDue(u)) c.due++; c[u.kind === 'mag' ? 'mag' : 'line']++; }
-    return c;
-  }, [lines.data]);
-
-  const { selection, ids: selectedIds, clear: clearSelection, select } = useSelection();
-  const rows = useMemo(() => (lines.data ?? []).filter((u) =>
-    (filter === 'all' || (filter === 'due' ? isDue(u) : lineState(u).key === filter)) &&
-    (kind === 'all' || (u.kind === 'mag' ? 'mag' : 'line') === kind) &&
-    (owner === 'all' || (owner === 'none' ? u.owner_id === null : String(u.owner_id) === owner)) &&
-    (contains(`${u.username} ${u.notes} ${u.admin_notes ?? ''} ${u.customer_email ?? ''} ${(u.macs ?? []).join(' ')}`, q))), [lines.data, q, filter, kind, owner]);
+  const counts = lines.counts;
+  const { selection, ids: selectedIds, clear: clearSelection, select, count: selectedCount } = useSelection();
+  // every line of the filter, also of the pages not shown
+  const selectAll = () => api<{ ids: number[] }>('GET', `/api/admin/lines/ids?${query}`).then((r) => select(r.ids), (e) => toast((e as Error).message, 'error'));
+  const accessRow = lines.rows?.find((u) => u.id === accessId);
+  const accessLine = useLine(accessId && !accessRow ? String(accessId) : undefined);
 
   const remove = async (u: User) => {
     // Credits of the last minutes (refund window) come back on delete.
@@ -165,7 +164,7 @@ export function LinesPage() {
 
   const columns: Column<User>[] = [
     {
-      key: 'username', mobile: 'title', header: t('admin.col_username'), sortValue: (u) => u.username,
+      key: 'username', mobile: 'title', header: t('admin.col_username'), sortable: true,
       cell: (u) => (
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -182,9 +181,9 @@ export function LinesPage() {
         </div>
       ),
     },
-    { key: 'status', header: t('admin.col_status'), sortValue: (u) => lineState(u).key, cell: (u) => { const s = lineState(u); return <Badge tone={s.tone} dot>{t(s.label)}</Badge>; } },
+    { key: 'status', header: t('admin.col_status'), sortable: true, cell: (u) => { const s = lineState(u); return <Badge tone={s.tone} dot>{t(s.label)}</Badge>; } },
     {
-      key: 'expires', header: t('admin.col_expires'), sortValue: (u) => (u.exp_date ? new Date(u.exp_date).getTime() : Number.MAX_SAFE_INTEGER),
+      key: 'expires', header: t('admin.col_expires'), sortable: true,
       cell: (u) => u.exp_date ? (
         <div>
           <div className="text-text" title={dateTime(u.exp_date)}>{u.is_trial || endsSoon(u.exp_date) ? dateTime(u.exp_date) : fmtDate(u.exp_date, lang)}</div>
@@ -193,7 +192,7 @@ export function LinesPage() {
       ) : <span className="text-text-2">{t('admin.never')}</span>,
     },
     {
-      key: 'conns', header: t('admin.col_connections'), sortValue: (u) => u.active_connections,
+      key: 'conns', header: t('admin.col_connections'), sortable: true,
       // click: what the line watches right now (channel / title, address, app, since)
       cell: (u) => (
         <button type="button" className="block w-full rounded text-left hover:bg-surface-2" title={t('admin.line_conns_open')}
@@ -210,7 +209,7 @@ export function LinesPage() {
           : <span title={u.bouquet_ids.map((id) => bouquetName.get(id) ?? '#' + id).join(', ')}><Badge tone="info">{t(u.bouquet_ids.length === 1 ? 'admin.pkg_bouquets_count_one' : 'admin.pkg_bouquets_count', { n: u.bouquet_ids.length })}</Badge></span>,
     },
     ...(isStaff ? [{
-      key: 'owner', header: t('admin.col_owner'), hideBelow: 'lg' as const, sortValue: (u: User) => u.customer_email || (accountName.get(u.owner_id ?? 0) ?? ''),
+      key: 'owner', header: t('admin.col_owner'), hideBelow: 'lg' as const, sortable: true,
       cell: (u: User) => u.customer_email
         ? <span className="inline-flex max-w-40 items-center gap-1.5 text-text-2" title={u.customer_email}><Badge tone="info">{t('admin.customer')}</Badge><span className="truncate">{u.customer_email}</span></span>
         : u.owner_id ? <span className="inline-flex max-w-40 items-center gap-1.5 text-text-2"><Badge>{t('admin.reseller')}</Badge><span className="truncate">{accountName.get(u.owner_id) ?? '#' + u.owner_id}</span></span>
@@ -258,16 +257,16 @@ export function LinesPage() {
       <Card>
         <Toolbar>
           <Segmented<Filter> value={filter} onChange={setFilter} size="sm" options={[
-            { value: 'all', label: t('admin.filter_all'), count: counts.all },
-            { value: 'due', label: t('admin.filter_due'), count: counts.due },
-            { value: 'active', label: t('admin.status_active'), count: counts.active },
-            { value: 'expired', label: t('admin.status_expired'), count: counts.expired },
-            { value: 'disabled', label: t('admin.filter_disabled'), count: counts.disabled },
+            { value: 'all', label: t('admin.filter_all'), count: counts?.all },
+            { value: 'due', label: t('admin.filter_due'), count: counts?.due },
+            { value: 'active', label: t('admin.status_active'), count: counts?.active },
+            { value: 'expired', label: t('admin.status_expired'), count: counts?.expired },
+            { value: 'disabled', label: t('admin.filter_disabled'), count: counts?.disabled },
           ]} />
           <Segmented<KindFilter> value={kind} onChange={(k) => list.set('type', k)} size="sm" options={[
             { value: 'all', label: t('admin.kind_all') },
-            { value: 'line', label: t('admin.kind_line'), count: counts.line },
-            { value: 'mag', label: 'MAG', count: counts.mag },
+            { value: 'line', label: t('admin.kind_line'), count: counts?.line },
+            { value: 'mag', label: 'MAG', count: counts?.mag },
           ]} />
           {isStaff && resellerOptions.length > 0 && (
             <div className="w-full sm:w-56">
@@ -283,14 +282,18 @@ export function LinesPage() {
           <SavedViews area="lines" />
           <ColumnsMenu columns={columns} state={cols} />
         </Toolbar>
-        <DataTable key={filter === 'due' ? 'due' : 'all'}
+        {lines.isError && <Alert tone="danger" className="m-4">{(lines.error as Error).message}</Alert>}
+        {canWrite && selectedCount > 0 && lines.total > (lines.rows?.length ?? 0) && <MatchBar n={lines.total} selected={selectedCount} onAll={selectAll} onNone={clearSelection} />}
+        <DataTable
           selection={canWrite ? selection : undefined}
-          rows={lines.data ? rows : undefined}
+          rows={lines.rows}
           columns={columns}
           hiddenKeys={cols.hidden}
           rowKey={(u) => u.id}
           loading={lines.isLoading}
-          defaultSort={{ key: filter === 'due' ? 'expires' : 'username', dir: 'asc' }}
+          busy={lines.busy}
+          sort={list.sort} onSortChange={list.setSort}
+          server={{ page: lines.data?.page ?? list.page, perPage: list.perPage, total: lines.total, onPage: list.setPage, onPerPage: list.setPerPage }}
           onRowClick={(u) => setAccessId(u.id)}
           empty={
             q || filter !== 'all' || kind !== 'all' || owner !== 'all'
@@ -300,7 +303,7 @@ export function LinesPage() {
           }
         />
       </Card>
-      {accessId && <AccessDrawer id={accessId} line={lines.data?.find((u) => u.id === accessId)} onClose={() => setAccessId(null)} />}
+      {accessId && <AccessDrawer id={accessId} line={accessRow ?? accessLine.data} onClose={() => setAccessId(null)} />}
       {connsOf && <LineConnections line={connsOf} onClose={() => setConnsOf(null)} />}
       {extending && <ExtendDrawer line={extending} onClose={() => setExtending(null)} />}
       {changing && <ChangePackageModal line={changing} onClose={() => setChanging(null)} />}
@@ -475,6 +478,11 @@ function magName(username: string, mac: string): string {
   return /^mag[0-9a-f]{12}$/.test(username) && /^[0-9a-f]{12}$/.test(hex) ? `mag${hex}` : username;
 }
 
+interface OwnerCustomer { id: number; email: string; name: string }
+
+const searchCustomers = (q: string) =>
+  api<Paged<OwnerCustomer>>('GET', `/api/admin/customers?${new URLSearchParams({ page: '1', per_page: '25', sort: 'email', dir: 'asc', q })}`).then((r) => r.items);
+
 /** line: as it was when the page opened; the form is compared with it (lib/linePatch.ts). */
 function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { line?: User; kind: 'line' | 'mag'; onClose: () => void; onCreated: (id: number) => void; onAccess?: () => void; onPackage?: () => void }) {
   const { t, lang, supported, languageName } = useI18n();
@@ -544,9 +552,9 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
   const [bouquetIds, setBouquetIds] = useState<number[]>(line?.bouquet_ids ?? []);
   // its last bouquet taken away: allowed, but the line then sees everything
   const bouquetsCleared = isStaff && edit && (line?.bouquet_ids?.length ?? 0) > 0 && bouquetIds.length === 0;
-  // Owner: a reseller ("r:<id>"), a customer ("c:<id>") or "" = the operator (the panel owner).
+  // Owner: a reseller ("r:<id>"), a customer ("c:<id>"; "c:" = not chosen yet) or "" = the operator (the panel owner).
   const [ownerKey, setOwnerKey] = useState<string>(ownerKeyOf(line));
-  const customers = useQuery({ queryKey: ['customers'], queryFn: () => api<{ id: number; email: string; name: string }[]>('GET', '/api/admin/customers'), enabled: isStaff });
+  const [customer, setCustomer] = useState<OwnerCustomer | null>(line?.customer_id ? { id: line.customer_id, email: line.customer_email, name: '' } : null);
   const [adultMode, setAdultMode] = useState<string>(line?.adult_mode ?? '');
   const [adultPin, setAdultPin] = useState('');
   const [pinRemoved, setPinRemoved] = useState(false);
@@ -627,6 +635,7 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
     if (adultPin && !/^[0-9]{4,8}$/.test(adultPin)) { setError(t('error.adult_pin_format')); return; }
     if (parentPin && !/^[0-9]{4}$/.test(parentPin)) { setError(t('admin.parent_pin_format')); return; }
     if (!isStaff && pkgBq.length > 0 && resellerBq.length === 0) { setError(t('error.line_bouquet_required')); return; }
+    if (isStaff && ownerKey === 'c:') { setError(t('admin.owner_customer_need')); return; }
     const body: UserInput = edit ? patch : { notes, lang_preference: userLang };
     if (!edit) {
       if (password && !mag) body.password = password;
@@ -767,21 +776,27 @@ function LineForm({ line, kind, onClose, onCreated, onAccess, onPackage }: { lin
           <Switch checked={trial} onChange={setTrial} label={t('admin.f_trial')} description={t('admin.trial_desc')} />
           <Field label={t('admin.col_owner')} hint={t('admin.owner_hint')}>
             {(id) => (
-              <Select id={id} value={ownerKey} onChange={(e) => setOwnerKey(e.target.value)}>
+              <Select id={id} value={ownerKey.startsWith('c:') ? 'c:' : ownerKey} onChange={(e) => setOwnerKey(e.target.value === 'c:' && customer ? `c:${customer.id}` : e.target.value)}>
                 <option value="">{t('admin.owner_operator')}</option>
                 {ownerChoices.length > 0 && (
                   <optgroup label={t('admin.nav_resellers')}>
                     {ownerChoices.map((a) => <option key={a.id} value={`r:${a.id}`}>{a.username} · {t(`admin.role_${a.role}`)}</option>)}
                   </optgroup>
                 )}
-                {(customers.data ?? []).length > 0 && (
-                  <optgroup label={t('admin.nav_customers')}>
-                    {(customers.data ?? []).map((c) => <option key={c.id} value={`c:${c.id}`}>{c.name ? `${c.name} · ${c.email}` : c.email}</option>)}
-                  </optgroup>
-                )}
+                <option value="c:">{t('admin.owner_customer')}</option>
               </Select>
             )}
           </Field>
+          {ownerKey.startsWith('c:') && (
+            <Field label={t('admin.customer')} required>
+              {(id) => (
+                <ComboBox<OwnerCustomer> id={id} value={customer} onChange={(c) => { setCustomer(c); setOwnerKey(c ? `c:${c.id}` : 'c:'); }} search={searchCustomers}
+                  getKey={(c) => c.id} getLabel={(c) => (c.name ? `${c.name} · ${c.email}` : c.email)}
+                  placeholder={t('admin.owner_customer_ph')} minCharsLabel={t('admin.tk_channel_min', { n: 2 })} emptyLabel={t('admin.owner_customer_none')}
+                  loadingLabel={t('admin.tk_channel_searching')} errorLabel={t('admin.tk_channel_failed')} clearLabel={t('admin.owner_customer_clear')} />
+              )}
+            </Field>
+          )}
           <Field label={t('admin.line_vod_mode')} hint={t(`admin.line_vod_mode_${vodMode}_hint`)}>
             {(id) => (
               <Select id={id} value={vodMode} onChange={(e) => setVodMode(e.target.value)}>
@@ -967,6 +982,29 @@ function IPHistoryDrawer({ line, onClose }: { line: User; onClose: () => void })
             </table>
           </div>
         )}
+        <section className="space-y-3 border-t border-border pt-5">
+          <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{t('admin.tk_denials')}</h3>
+          {d.denials.length === 0 ? <p className="text-[13px] text-muted">{t('admin.ip_refused_empty')}</p> : (
+            <div className="relative overflow-x-auto">
+              <table className="w-full text-[13px]">
+                <thead><tr className="border-b border-border text-left text-xs text-muted">
+                  <th className="py-2 pr-3 font-medium">{t('admin.ip_refused_reason')}</th>
+                  <th className="py-2 pr-3 font-medium">{t('admin.col_ip')}</th>
+                  <th className="py-2 font-medium">{t('admin.ip_refused_when')}</th>
+                </tr></thead>
+                <tbody>
+                  {d.denials.map((x, i) => (
+                    <tr key={i} className="border-b border-border last:border-0">
+                      <td className="py-2 pr-3"><Badge tone={denialTone(x.reason)}>{t(`admin.tk_deny_${x.reason}`)}</Badge></td>
+                      <td className="py-2 pr-3 font-mono tabular">{x.ip || '–'}</td>
+                      <td className="py-2 text-text-2" title={dateTime(x.at)}>{fmtRelative(x.at, lang)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </>}
     </Modal>
   );

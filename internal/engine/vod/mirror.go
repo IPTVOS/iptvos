@@ -49,7 +49,7 @@ func (n *Node) prefetchLoop(ctx context.Context) {
 				continue
 			}
 			if !n.cached(f) {
-				fh, _, err := n.puller.Get(ctx, f.ID, f.Origins, cache.Want{ETag: f.ETag, ContentType: "video/mp4"})
+				fh, _, err := n.pull.Load().Get(ctx, f.ID, f.Origins, cache.Want{ETag: f.ETag, ContentType: "video/mp4"})
 				if err != nil {
 					wait := n.pinFailed(f.ID)
 					n.log.Warn("vod: pinned file not fetched", "file", f.ID, "err", err, "next_try_in", wait.String())
@@ -75,7 +75,7 @@ func (n *Node) prefetchLoop(ctx context.Context) {
 // not fetched, an alarm goes out once and the status lists it (#71); one
 // that failed waits for its next try.
 func (n *Node) pinDue(f File) bool {
-	limit := n.store.HotMax()
+	limit := n.store().HotMax()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if f.Size > limit {
@@ -112,7 +112,7 @@ func (n *Node) pinFailed(id string) time.Duration {
 
 // cached: the file itself is in the cache with its ETag.
 func (n *Node) cached(f File) bool {
-	m, ok := n.store.Has(f.ID)
+	m, ok := n.store().Has(f.ID)
 	return ok && (f.ETag == "" || m.ETag == f.ETag)
 }
 
@@ -121,7 +121,7 @@ const maxSubsList = 1 << 20
 
 // cachedSubs is a file's subtitle list in the cache.
 func (n *Node) cachedSubs(id string) (SubList, bool) {
-	fh, _, ok := n.store.Open(id + "/" + SubsList)
+	fh, _, ok := n.store().Open(id + "/" + SubsList)
 	if !ok {
 		return SubList{}, false
 	}
@@ -147,7 +147,7 @@ func (n *Node) subsMissing(id string) bool {
 		return true
 	}
 	for _, s := range l.Subtitles {
-		if _, ok := n.store.Has(id + "/" + s.Name); s.Valid() && !ok {
+		if _, ok := n.store().Has(id + "/" + s.Name); s.Valid() && !ok {
 			return true
 		}
 	}
@@ -161,7 +161,7 @@ func (n *Node) prefetchSubs(ctx context.Context, f File) error {
 	if !n.subsMissing(f.ID) {
 		return nil
 	}
-	fh, _, err := n.puller.Get(ctx, f.ID+"/"+SubsList, f.Origins, cache.Want{ContentType: "application/json", Quiet: true})
+	fh, _, err := n.pull.Load().Get(ctx, f.ID+"/"+SubsList, f.Origins, cache.Want{ContentType: "application/json", Quiet: true})
 	if cache.NotOnAnyOrigin(err) { // every origin is there and has none (older servers): not asked again
 		n.mu.Lock()
 		n.noSubs[f.ID] = true
@@ -174,14 +174,14 @@ func (n *Node) prefetchSubs(ctx context.Context, f File) error {
 	fh.Close()
 	l, ok := n.cachedSubs(f.ID)
 	if !ok {
-		n.store.Remove(f.ID + "/" + SubsList)
+		n.store().Remove(f.ID + "/" + SubsList)
 		return errors.New("the subtitle list is unreadable")
 	}
 	for _, s := range l.Subtitles {
 		if !s.Valid() {
 			continue
 		}
-		fh, _, err := n.puller.Get(ctx, f.ID+"/"+s.Name, f.Origins, cache.Want{ContentType: contentType(s.Name), Quiet: true})
+		fh, _, err := n.pull.Load().Get(ctx, f.ID+"/"+s.Name, f.Origins, cache.Want{ContentType: contentType(s.Name), Quiet: true})
 		if err != nil {
 			return err
 		}
@@ -193,6 +193,9 @@ func (n *Node) prefetchSubs(ctx context.Context, f File) error {
 // missingPins are the pinned files that are neither in the library nor
 // cached with their ETag.
 func (n *Node) missingPins() []File {
+	if n.store() == nil {
+		return nil // it waits for its disk (openCache)
+	}
 	n.mu.Lock()
 	var pinned []File
 	for _, f := range n.byID {
@@ -245,11 +248,12 @@ type Status struct {
 	Faults      []uplink.VODFault
 	FaultsMore  bool
 	LibraryGone bool
+	Checked     []string
 }
 
 // Status returns the node's VOD status; at most max jobs of the queue.
 func (n *Node) Status(max int) Status {
-	st := Status{Library: n.pipe != nil, Cache: n.store != nil}
+	st := Status{Library: n.pipe != nil, Cache: n.store() != nil}
 	n.mu.Lock()
 	for id := range n.pinsTooBig {
 		st.PinsTooBig = append(st.PinsTooBig, id)
@@ -262,6 +266,7 @@ func (n *Node) Status(max int) Status {
 	if n.ffmpeg {
 		st.NoFFmpeg = n.runner.Available() != nil
 	}
+	st.Checked = n.check.checked() // before the faults: these have the results then
 	st.Faults, st.FaultsMore, st.LibraryGone = n.check.faults(maxFaults)
 	for _, j := range n.pipe.Queue().Jobs {
 		if j.Stage == ingest.StageReady || j.Stage == ingest.StageRemoved {

@@ -96,7 +96,7 @@ const MaxBackupSources = 10
 
 // SourceSchemes are the stream source protocols (same rule as hand-edited
 // channels in admin).
-var SourceSchemes = map[string]bool{"http": true, "https": true, "rtsp": true, "rtsps": true, "rtmp": true, "rtmps": true, "srt": true, "udp": true}
+var SourceSchemes = map[string]bool{"http": true, "https": true, "rtsp": true, "rtsps": true, "rtmp": true, "rtmps": true, "srt": true, "udp": true, "rtp": true}
 
 // ValidSourceURL reports whether raw may be a stream source (no file:,
 // pipe: or other ffmpeg protocols from a playlist).
@@ -105,12 +105,12 @@ func ValidSourceURL(raw string) bool { return SourceURLError(raw) == nil }
 // SourceURLError says why raw cannot be a stream source: the 2.0 stream
 // engine's own rule (source.Spec.Validate), so the editor and the importers
 // accept exactly the sources the engine reads: http(s) (MPEG-TS, HLS
-// playlists, or MP4, MOV and FLV files), rtsp(s), rtmp(s), srt (host and port) and udp (an IP
+// playlists, or MP4, MOV and FLV files), rtsp(s), rtmp(s), srt (host and port), udp and rtp (an IP
 // address and a port; ?iface= for a multicast group).
 func SourceURLError(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || !SourceSchemes[strings.ToLower(u.Scheme)] {
-		return fmt.Errorf("source url must be an absolute http(s), rtsp(s), rtmp(s), srt or udp URL")
+		return fmt.Errorf("source url must be an absolute http(s), rtsp(s), rtmp(s), srt, udp or rtp URL")
 	}
 	if err := (source.Spec{URL: raw}).Validate(); err != nil {
 		return fmt.Errorf("source url: %w", err)

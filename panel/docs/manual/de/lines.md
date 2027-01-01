@@ -41,6 +41,10 @@ Filtern kannst du nach:
 - Besitzer: **Alle Besitzer**, **Inhaber (Panel)** oder ein bestimmter Reseller,
 - **Suchen…**: Benutzername, Notizen, E-Mail des Kunden, MAC-Adresse.
 
+Die Liste lädt immer nur eine Seite; Suche, Filter und Sortierung gelten für alle
+Lines. Das Kästchen im Tabellenkopf markiert die Lines der Seite. Passen mehr zum
+Filter, erscheint dann **Alle … auswählen** über der Tabelle und markiert alle.
+
 **Ansichten** merkt sich Filter und Suche unter einem Namen: Wähle
 **Diese Ansicht speichern** und öffne sie später im selben Menü. Mit **Ansichten
 verwalten** benennst du sie um oder löschst sie. Jedes Konto hat seine eigenen
@@ -107,8 +111,10 @@ Im Bereich **Abonnement**:
   das Datum änderst; das Formular zeigt sie unter dem Feld.
 - **Max. Verbindungen**: `2`. 0 = unbegrenzt.
 - **Testkonto**: aus.
-- **Besitzer**: **Inhaber (Panel)**, ein Reseller oder ein Kundenkonto. Gehört
-  die Line einem Reseller, nutzen ihre Playlist-Links dessen DNS.
+- **Besitzer**: **Inhaber (Panel)**, ein Reseller oder ein Kundenkonto. Für
+  einen Kunden wählst du **Ein Kunde …** und tippst darunter im Feld **Kunde**
+  mindestens zwei Buchstaben der E-Mail oder des Namens ein. Gehört die Line
+  einem Reseller, nutzen ihre Playlist-Links dessen DNS.
 - **Filme und Serien auf den Stream-Servern**: **Automatisch** lassen. Für
   ältere Set-Top-Boxen gibt es **Eine Kopie für ältere Geräte** (Kapitel
   [Bibliothek](./bibliothek.md), Abschnitt 4.6).
@@ -176,8 +182,16 @@ Neben Live-Kanälen, TV-Guide, Filmen und Serien bietet er:
 - **Von Anfang an** für die laufende Sendung, bei Kanälen mit Catch-up.
 - **Kanalnummern**: Nummer tippen, der Kanal spielt nach einem Moment oder mit
   Enter. **L** geht zurück zum letzten Kanal.
+- **Pause** bei einem Live-Kanal mit der Leertaste oder **K**. Die Abspieltaste über
+  dem Bild oder dieselbe Taste setzt mit dem fort, was gerade läuft.
+- **Titel anfragen**: Der Kunde sucht in einer der fünf Sprachen des Panels;
+  vorgewählt ist die Sprache des Players.
 - Tasten auf Tastatur, Headset und Sperrbildschirm: Wiedergabe, Pause, nächste
   Folge oder nächster Kanal. **?** oder **Tastenkürzel** im Menü zeigt alle Tasten.
+
+War die Verbindung weg, spielt der Player von selbst weiter, sobald sie wieder da
+ist. Eine Liste, die nicht geladen werden konnte, sagt das und bietet **Erneut
+versuchen** an.
 
 ---
 
@@ -201,7 +215,9 @@ normalen Paket **verlängerst**.
 Für Reseller gelten Grenzen: höchstens **Testlines pro Tag** (Standard 5) und
 **Gleichzeitig laufend** (Standard 20). Die Standardwerte stellst du unter
 **Einstellungen › Allgemein** ein, pro Reseller-Gruppe oder pro Konto unter
-**Berechtigungen & Preise**. Für das Team gibt es keine Grenzen.
+**Berechtigungen & Preise**. Für das Team gibt es keine Grenzen. Kostenlose
+Tests aus dem Shop eines Resellers zählen zu dessen Zahlen; bei 0 pro Tag bietet
+der Shop keine an.
 
 ### MAG-Line
 
@@ -328,7 +344,7 @@ In der Zeile unter **Aktionen**:
 |---|---|
 | **Verlängern** | Abschnitt 6. |
 | **Paket wechseln…** | Ein anderes Paket, ohne zu verlängern (Abschnitt 6). |
-| **IP-Verlauf** | Von wo die Line genutzt wurde (Apps, Playlist, Streams): IP-Adresse, Client, zuletzt gesehen, Zugriffe. Oben die Zusammenfassung der letzten 24 Stunden. |
+| **IP-Verlauf** | Von wo die Line genutzt wurde (Apps, Playlist, Streams): IP-Adresse, Client, zuletzt gesehen, Zugriffe. Oben die Zusammenfassung der letzten 24 Stunden. Darunter **Zuletzt abgelehnt**: die letzten 20 Ablehnungen der letzten 7 Tage mit dem Grund (z. B. **zu viele Verbindungen**, **falsches Passwort**, **abgelaufen**), der IP-Adresse und dem Zeitpunkt. Reseller sehen das bei ihren eigenen Lines. |
 | **Als Kunde ansehen** | Öffnet den Kundenbereich so, wie der Kunde ihn sieht. |
 | **Fingerprint** (nur Team) | Blendet für etwa 30 Sekunden einen Text (z. B. den Benutzernamen) in das Bild des Kanals ein, den die Line gerade schaut. Taucht ein Restream auf, zeigt der Text, wer ihn weitergibt. |
 | **Löschen** | Playlists und laufende Streams funktionieren sofort nicht mehr. Das kann nicht rückgängig gemacht werden. |

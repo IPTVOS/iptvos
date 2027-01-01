@@ -198,12 +198,24 @@ func (d db) dropVODTitle(ctx context.Context, f VODFile) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `DELETE FROM vod_files WHERE root_id IS NULL AND source_url = $1`, vodSourceURL(f.ID)); err != nil {
+	if err := dropVODTitleIn(ctx, tx, f); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func dropVODTitleIn(ctx context.Context, tx pgx.Tx, f VODFile) error {
+	rows, err := tx.Query(ctx, `DELETE FROM vod_files WHERE root_id IS NULL AND source_url = $1 RETURNING COALESCE(episode_id, 0)`, vodSourceURL(f.ID))
+	if err != nil {
+		return err
+	}
+	episodes, err := pgx.CollectRows(rows, pgx.RowTo[int64]) // a file of two episodes: both
+	if err != nil {
 		return err
 	}
 	if f.EpisodeID != nil {
-		if _, err := tx.Exec(ctx, `DELETE FROM vod_episodes e WHERE e.id = $1 AND NOT EXISTS (SELECT 1 FROM vod_files x WHERE x.episode_id = e.id)`,
-			*f.EpisodeID); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM vod_episodes e WHERE e.id = ANY($1) AND NOT EXISTS (SELECT 1 FROM vod_files x WHERE x.episode_id = e.id)`,
+			append(episodes, *f.EpisodeID)); err != nil {
 			return err
 		}
 	}
@@ -213,12 +225,24 @@ func (d db) dropVODTitle(ctx context.Context, f VODFile) error {
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
-// vodTitles names the files' titles ("Show · S01E02" for an episode).
+// vodFirstEpisode is the episode a stream server file with episode id plays
+// under, when id is a further one in that file (0: none).
+func (d db) vodFirstEpisode(ctx context.Context, id int64) (int64, error) {
+	var first int64
+	err := d.pool.QueryRow(ctx, `SELECT COALESCE((SELECT f.episode_id FROM vod_files v JOIN engine_vod_files f ON f.item_id = v.item_id AND v.source_url = 'engine://' || f.id
+		WHERE v.episode_id = $1 AND v.root_id IS NULL AND f.episode_id <> $1 AND f.state = 'ready' ORDER BY f.ready_at DESC NULLS LAST LIMIT 1), 0)`, id).Scan(&first)
+	return first, err
+}
+
+// vodTitles names the files' titles ("Show · S01E02" for an episode,
+// "Show · S01E02–E03" for a file of two).
 func (d db) vodTitles(ctx context.Context) (map[int64]string, error) {
-	rows, err := d.pool.Query(ctx, `SELECT f.id, i.title, e.season, e.episode FROM engine_vod_files f
+	rows, err := d.pool.Query(ctx, `SELECT f.id, i.title, e.season, e.episode,
+			(SELECT max(x.episode) FROM vod_files v JOIN vod_episodes x ON x.id = v.episode_id WHERE v.item_id = f.item_id AND v.root_id IS NULL AND v.source_url = 'engine://' || f.id)
+		FROM engine_vod_files f
 		JOIN vod_items i ON i.id = f.item_id LEFT JOIN vod_episodes e ON e.id = f.episode_id`)
 	if err != nil {
 		return nil, err
@@ -228,12 +252,15 @@ func (d db) vodTitles(ctx context.Context) (map[int64]string, error) {
 	for rows.Next() {
 		var id int64
 		var title string
-		var season, episode *int
-		if err := rows.Scan(&id, &title, &season, &episode); err != nil {
+		var season, episode, last *int
+		if err := rows.Scan(&id, &title, &season, &episode, &last); err != nil {
 			return nil, err
 		}
 		if season != nil && episode != nil {
 			title += fmt.Sprintf(" · S%02dE%02d", *season, *episode)
+			if last != nil && *last > *episode {
+				title += fmt.Sprintf("–E%02d", *last)
+			}
 		}
 		out[id] = title
 	}

@@ -35,7 +35,7 @@ func TestVODFaultyFile(t *testing.T) {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM vod_libraries WHERE id = $1`, lib)
 	})
 	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		seed := map[string]int{"/Test.Film.2020.mkv": 7, "/Other.Name.mkv": 11, "/Second.Film.2021.mkv": 13}[req.URL.Path]
+		seed := map[string]int{"/Test.Film.2020.mkv": 7, "/Other.Name.mkv": 11, "/Second.Film.2021.mkv": 13, "/Nopicture.One.mkv": 17, "/Nopicture.Two.mkv": 19}[req.URL.Path]
 		if seed == 0 {
 			http.NotFound(w, req)
 			return
@@ -93,6 +93,76 @@ func TestVODFaultyFile(t *testing.T) {
 	os.WriteFile(path(film), good[:len(good)/2], 0o640)
 	check(film)
 	fault(film, uplink.VODFaultChanged)
+
+	// a new file with something wrong does not: the old one stays until the
+	// new one is deleted, or used all the same
+	bad := func(name string) vodFileView {
+		t.Helper()
+		var f VODFile
+		if c := r.call("POST", "/api/admin/engine/vod", map[string]any{"replace": film.ID, "url": src.URL + name}, &f); c != http.StatusCreated {
+			t.Fatalf("import: %d", c)
+		}
+		waitUntil(t, "the new file found faulty", 20*time.Second, func() bool {
+			files, err := r.st.ItemFiles(r.ctx, *film.ItemID)
+			return err == nil && len(files) == 1 && files[0].EngineID == film.ID && files[0].Replacing == "faulty" && files[0].ReplacingID == f.ID
+		})
+		return r.vodFile(f.ID)
+	}
+	first := bad("/Nopicture.One.mkv")
+	if first.Fault != uplink.VODFaultNoVideo || first.ItemID != nil || r.vodFile(film.ID).State != vodReady {
+		t.Fatalf("the faulty new file: %+v", first)
+	}
+	if c := r.call("POST", "/api/admin/engine/vod", map[string]any{"replace": film.ID, "url": src.URL + "/Other.Name.mkv"}, nil); c != http.StatusConflict {
+		t.Fatalf("a second new file beside it: %d", c)
+	}
+	if c := r.call("DELETE", fmt.Sprintf("/api/admin/engine/vod/%d", first.ID), nil, nil); c != http.StatusNoContent {
+		t.Fatalf("delete the new file: %d", c)
+	}
+	used := bad("/Nopicture.Two.mkv")
+	if c := r.call("POST", fmt.Sprintf("/api/admin/engine/vod/%d/use", used.ID), nil, nil); c != http.StatusAccepted {
+		t.Fatalf("use: %d", c)
+	}
+	waitUntil(t, "the new file used", 10*time.Second, func() bool {
+		v := r.vodFile(used.ID)
+		return v.ItemID != nil && *v.ItemID == *film.ItemID
+	})
+	if c := r.call("POST", fmt.Sprintf("/api/admin/engine/vod/%d/use", used.ID), nil, nil); c != http.StatusConflict {
+		t.Fatalf("used twice: %d", c)
+	}
+	film = r.vodFile(used.ID)
+
+	// the library's disk away: no import to it and no delete from it, in words,
+	// and its files are not marked
+	gone := func(want bool) {
+		t.Helper()
+		waitUntil(t, fmt.Sprintf("library gone %v", want), 10*time.Second, func() bool {
+			check(second) // the node looks when it is asked
+			for _, s := range r.e.VODServers() {
+				if s.ID == home.id {
+					return (s.State == "library_gone") == want
+				}
+			}
+			return false
+		})
+	}
+	home.a.VOD().LibraryGone() // writes the marker, as the node does every minute
+	if err := os.Rename(cfg.Library, cfg.Library+".away"); err != nil {
+		t.Fatal(err)
+	}
+	gone(true)
+	if c := r.call("DELETE", fmt.Sprintf("/api/admin/engine/vod/%d", film.ID), nil, nil); c != http.StatusConflict {
+		t.Fatalf("delete without the disk: %d", c)
+	}
+	if c := r.call("POST", "/api/admin/engine/vod", map[string]any{"library_id": lib, "server_id": home.id, "url": src.URL + "/Other.Name.mkv"}, nil); c != http.StatusConflict {
+		t.Fatalf("import without the disk: %d", c)
+	}
+	if v := r.vodFile(second.ID); v.Fault != "" || v.State != vodReady {
+		t.Fatalf("its files: %+v", v)
+	}
+	if err := os.Rename(cfg.Library+".away", cfg.Library); err != nil {
+		t.Fatal(err)
+	}
+	gone(false)
 
 	// a new file, whatever its name, takes the title over; the old one goes
 	repl := imp(map[string]any{"replace": film.ID, "url": src.URL + "/Other.Name.mkv"})

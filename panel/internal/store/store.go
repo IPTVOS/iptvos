@@ -352,6 +352,9 @@ type NewUser struct {
 	ExtraConnections int
 	// ExternalRef: the billing system's id of the line ("" = none).
 	ExternalRef string
+	// Also: what else the line is made with (network rules, PINs, VOD mode …),
+	// written in the same transaction (nil = nothing).
+	Also *UserPatch
 }
 
 // LineCharge bills a line action to a reseller (nil = free, staff action).
@@ -363,6 +366,9 @@ type LineCharge struct {
 	// Upgrade is the part of Credits that pays a bigger package for the time
 	// the line still has (set by ExtendUser); the ledger shows it on its own.
 	Upgrade credit.Amount
+	// Free: nothing is charged (unlimited plan, package at 0 credits), not for
+	// a bigger package either; the action counts in the reseller reports.
+	Free bool
 	// Balance is set by the store: the account's balance after the charge
 	// (only when Credits > 0 were booked).
 	Balance credit.Amount
@@ -408,6 +414,11 @@ func createUserTx(ctx context.Context, tx pgx.Tx, in NewUser, charge *LineCharge
 			return nil, err
 		}
 	}
+	if in.Also != nil {
+		if u, err = updateUser(ctx, tx, u.ID, *in.Also); err != nil {
+			return nil, err
+		}
+	}
 	if err := insertDevices(ctx, tx, u.ID, in.MACs); err != nil {
 		return nil, err
 	}
@@ -433,7 +444,7 @@ func (s *Store) ExtendUser(ctx context.Context, id int64, days int, pkg *Package
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	if charge != nil && pkg != nil {
+	if charge != nil && !charge.Free && pkg != nil {
 		t, err := oneTerm(ctx, tx, id, pkg, charge.AccountID)
 		if err != nil {
 			return nil, err
@@ -505,8 +516,12 @@ func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Packa
 }
 
 // book takes the charge from its account (nil or 0 credits: nothing) and
-// keeps the new balance.
+// keeps the new balance. A free one is noted for the reports.
 func (c *LineCharge) book(ctx context.Context, tx pgx.Tx, lineID int64) error {
+	if c != nil && c.Free {
+		_, err := tx.Exec(ctx, `INSERT INTO free_line_actions (account_id, action) VALUES ($1, $2)`, c.AccountID, c.Reason)
+		return err
+	}
 	if c == nil || c.Credits <= 0 {
 		return nil
 	}

@@ -33,7 +33,8 @@ export interface User {
   /** #192: the stream server address its players get: by the player, always HTTPS (where the server has a certificate) or always HTTP. */
   play_scheme?: PlayScheme;
   /** MAG lines: the parental PIN the box checks ('' = 0000). */
-  parent_pin?: string;
+  parent_pin?: string | null; // null: hidden from who may not change it
+  parent_pin_set?: boolean;
   sharing?: [number, number]; // IPs, countries in 24 h (over the limits)
   paused?: boolean; // an account above paused its lines, or its unlimited plan is suspended
   kind: 'line' | 'mag' | 'restream';
@@ -449,6 +450,7 @@ export interface BillingSetup {
   manual_enabled: boolean;
   manual_info: string;
   reminder_days: number;
+  reminder_trial_hours: number;
   restream_enabled?: boolean;
   shop_headline?: string;
   shop_subline?: string;
@@ -919,7 +921,8 @@ export interface VODFile {
   fault?: FileFault; // a file on a stream server: what is wrong with it
   fault_detail?: string;
   fault_at?: string;
-  replacing?: 'queued' | 'importing' | 'failed'; // the file being imported in its place
+  replacing?: 'queued' | 'importing' | 'checking' | 'faulty' | 'failed'; // the file being imported in its place
+  replacing_id?: number;
   by_hand?: boolean; // the link was edited: it no longer follows the playlist's
   playlist_url?: string; // that one
   user_agent?: string;

@@ -14,6 +14,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
+	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 )
 
 const (
@@ -32,11 +33,15 @@ type Service struct {
 	geo    Countries
 	notify alert.Notifier
 	log    *i18n.Logger
+	hooks  *webhooks.Service // line.updated, line.suspended (nil: none)
 }
 
 func New(st *store.Store, c *cache.Cache, set *settings.Service, geo Countries, n alert.Notifier, log *i18n.Logger) *Service {
 	return &Service{st: st, c: c, set: set, geo: geo, notify: n, log: log}
 }
+
+// SetWebhooks sends the events of a line disabled here. Set before the first use.
+func (s *Service) SetWebhooks(h *webhooks.Service) { s.hooks = h }
 
 // Seen records a use of line u from ip (ua may be empty). Cheap on the hot
 // path: only the first use per IP within touchEvery reaches the database.
@@ -84,6 +89,8 @@ func (s *Service) check(ctx context.Context, u *store.User) {
 		st := "disabled"
 		if nu, err := s.st.UpdateUser(ctx, u.ID, store.UserPatch{Status: &st}); err == nil {
 			_ = s.c.InvalidateUser(ctx, nu) // running streams are stopped by the session monitor
+			s.hooks.Publish(ctx, "line.updated", nu.OwnerID, webhooks.LineData(nu))
+			s.hooks.Publish(ctx, "line.suspended", nu.OwnerID, webhooks.LineData(nu))
 		} else {
 			disable = false
 		}

@@ -414,3 +414,35 @@ func TestParseWindows1252(t *testing.T) {
 		t.Errorf("%+v", e)
 	}
 }
+
+// Lists of other tools: the group in a line of its own, values in single
+// quotes, films known by their file's ending only.
+func TestParseOtherLists(t *testing.T) {
+	in := strings.Join([]string{
+		`#EXTM3U x-tvg-url='http://guide.example.com/a.xml'`,
+		`#EXTINF:-1,One`, `#EXTGRP:News`, "https://example.com/u/p/1",
+		`#EXTGRP:Sports`, `#EXTINF:-1,Two`, "https://example.com/u/p/2",
+		`#EXTINF:-1,Three`, "https://example.com/u/p/3", // the group was the entry's before
+		`#EXTINF:-1 group-title="Own",Four`, `#EXTGRP:Other`, "https://example.com/u/p/4",
+		`#EXTINF:-1 tvg-id='five.de' group-title='Children's, all',Five's, the name`, "https://example.com/u/p/5.ts",
+		`#EXTINF:-1 tvg-logo=',Six`, "https://example.com/u/p/6.m3u8",
+		`#EXTINF:-1 group-title="Films",Seven (2020)`, "https://example.com/files/seven.MKV?token=a",
+		`#EXTINF:-1 tvg-type="live" group-title="Films",Eight`, "https://example.com/files/eight.mp4",
+	}, "\n")
+	res, err := Parse(strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range res.Entries {
+		got = append(got, e.Name+"/"+e.Group+"/"+e.Type+"/"+e.TvgID)
+	}
+	want := []string{"One/News/live/", "Two/Sports/live/", "Three/Uncategorized/live/", "Four/Own/live/",
+		"Five's, the name/Children's, all/live/five.de", "Six/Uncategorized/live/", "Seven (2020)/Films/vod/", "Eight/Films/live/"}
+	if !slices.Equal(got, want) {
+		t.Errorf("\n got  %q\n want %q", got, want)
+	}
+	if !slices.Equal(res.EPGURLs, []string{"http://guide.example.com/a.xml"}) {
+		t.Errorf("guides %q", res.EPGURLs)
+	}
+}

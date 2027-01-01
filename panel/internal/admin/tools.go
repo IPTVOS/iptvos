@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
+	"github.com/IPTVOS/iptvos/panel/internal/webhooks"
 )
 
 // Quick tools: maintenance in one click, each showing first how many things it
@@ -73,7 +73,7 @@ func (h *Handler) listTools(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) toolTargets(ctx context.Context, key string, days int) ([]int64, int) {
 	switch key {
 	case "restart_down", "check_problems":
-		streams, err := h.st.ListStreams(ctx)
+		channels, err := h.st.ChannelsToRun(ctx) // stopped from the panel: they stay down until Start
 		if err != nil {
 			return []int64{}, 0
 		}
@@ -81,25 +81,14 @@ func (h *Handler) toolTargets(ctx context.Context, key string, days int) ([]int6
 		if h.engine2 != nil { // the stream servers' reports (#82)
 			live = h.engine2.LiveChannels()
 		}
-		recs := map[int64]string{}
-		if key == "check_problems" {
-			if hs, err := h.st.ListStreamHealth(ctx); err == nil {
-				for _, x := range hs {
-					recs[x.StreamID] = x.Status
-				}
-			}
-		}
 		ids := []int64{}
-		for _, s := range streams {
-			if !s.Enabled || s.StreamType != "live" || s.StoppedAt != nil {
-				continue // stopped from the panel: they stay down until Start
-			}
-			running := live[s.ID].Online
+		for _, c := range channels {
+			running := live[c.ID].Online
 			switch {
-			case key == "restart_down" && s.ArchiveDays > 0 && !running: // catch-up runs all the time
-				ids = append(ids, s.ID)
-			case key == "check_problems" && !running && (recs[s.ID] == "failing" || recs[s.ID] == "dead"):
-				ids = append(ids, s.ID)
+			case key == "restart_down" && c.ArchiveDays > 0 && !running: // catch-up runs all the time
+				ids = append(ids, c.ID)
+			case key == "check_problems" && !running && (c.Health == "failing" || c.Health == "dead"):
+				ids = append(ids, c.ID)
 			}
 		}
 		return ids, 0
@@ -121,36 +110,45 @@ func (h *Handler) toolTargets(ctx context.Context, key string, days int) ([]int6
 			}
 		}
 		return ids, 0
-	case "delete_expired_lines", "delete_expired_trials", "reset_isp_locks", "kick_inactive_lines":
-		users, err := h.st.ListUsers(ctx, nil)
+	case "delete_expired_lines", "delete_expired_trials", "reset_isp_locks":
+		var ids []int64
+		var err error
+		switch key {
+		case "delete_expired_lines":
+			ids, err = h.st.EndedLines(ctx, time.Now().AddDate(0, 0, -days), false)
+		case "delete_expired_trials":
+			ids, err = h.st.EndedLines(ctx, time.Now(), true)
+		default:
+			ids, err = h.st.ISPLockedLines(ctx)
+		}
+		if err != nil || ids == nil {
+			return []int64{}, 0
+		}
+		return ids, 0
+	case "kick_inactive_lines":
+		conns, _ := h.auth.AllActiveConnections(ctx) // the stream servers' viewers too
+		watching := make([]int64, 0, len(conns))
+		for id, n := range conns {
+			if n > 0 {
+				watching = append(watching, id)
+			}
+		}
+		lines, err := h.st.LinesOf(ctx, nil, watching)
 		if err != nil {
 			return []int64{}, 0
 		}
-		var conns map[int64]int
-		if key == "kick_inactive_lines" {
-			conns, _ = h.auth.AllActiveConnections(ctx) // the stream servers' viewers too
+		runs, err := h.st.RunningLines(ctx, nil, watching, auth.SuspendedOwner)
+		if err != nil {
+			return []int64{}, 0
 		}
-		cut := time.Now().AddDate(0, 0, -days)
+		mayWatch := map[int64]bool{}
+		for _, l := range runs {
+			mayWatch[l.ID] = true
+		}
 		ids := []int64{}
-		for _, u := range users {
-			expired := errors.Is(auth.CheckAccount(&u), auth.ErrExpired)
-			switch key {
-			case "delete_expired_lines":
-				if expired && u.ExpDate != nil && u.ExpDate.Before(cut) {
-					ids = append(ids, u.ID)
-				}
-			case "delete_expired_trials":
-				if expired && u.IsTrial {
-					ids = append(ids, u.ID)
-				}
-			case "reset_isp_locks":
-				if u.ISPLock && u.ISPASN != 0 {
-					ids = append(ids, u.ID)
-				}
-			case "kick_inactive_lines":
-				if conns[u.ID] > 0 && auth.CheckAccount(&u) != nil {
-					ids = append(ids, u.ID)
-				}
+		for _, l := range lines {
+			if !mayWatch[l.ID] {
+				ids = append(ids, l.ID)
 			}
 		}
 		return ids, 0
@@ -245,6 +243,7 @@ func (h *Handler) runTool(w http.ResponseWriter, r *http.Request) {
 		for _, id := range ids {
 			if u, err := h.st.DeleteUser(ctx, id); err == nil {
 				_ = h.c.InvalidateUser(ctx, u)
+				h.hooks.Publish(ctx, "line.deleted", u.OwnerID, webhooks.LineData(u))
 				done++
 			}
 		}
@@ -342,11 +341,9 @@ func (h *Handler) previewTool(w http.ResponseWriter, r *http.Request) {
 	}
 	switch key {
 	case "restart_down", "check_problems", "disable_duplicates":
-		if streams, err := h.st.ListStreams(ctx); err == nil {
+		if streams, err := h.st.StreamsOf(ctx, ids, toolPreviewMax); err == nil {
 			for _, s := range streams {
-				if want[s.ID] {
-					add(toolItem{ID: s.ID, Name: s.Name, Detail: s.CategoryName, Link: "/channels/" + strconv.FormatInt(s.ID, 10)})
-				}
+				add(toolItem{ID: s.ID, Name: s.Name, Detail: s.Category, Link: "/channels/" + strconv.FormatInt(s.ID, 10)})
 			}
 		}
 	case "delete_empty_categories":
@@ -358,11 +355,8 @@ func (h *Handler) previewTool(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case "delete_expired_lines", "delete_expired_trials", "reset_isp_locks", "kick_inactive_lines":
-		if users, err := h.st.ListUsers(ctx, nil); err == nil {
+		if users, err := h.st.LinesOf(ctx, nil, ids[:min(len(ids), toolPreviewMax)]); err == nil {
 			for _, u := range users {
-				if !want[u.ID] {
-					continue
-				}
 				it := toolItem{ID: u.ID, Name: u.Username, Link: "/lines/" + strconv.FormatInt(u.ID, 10) + "/edit"}
 				if u.ExpDate != nil {
 					it.Detail = u.ExpDate.Format("2006-01-02")

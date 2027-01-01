@@ -18,12 +18,14 @@ import (
 //	GET  /api/line/lookup?q=&kind=movie|series&language=de   TMDB search with availability
 //	GET  /api/line/suggest?kind=&language=&source=trending|new|new_shows|new_seasons|popular   TMDB lists with availability
 //	GET  /api/line/requests                                  own requests
+//	GET  /api/line/requests/languages?kind=movie|series      the languages a title can be requested in
 //	POST /api/line/requests   kind, tmdb_id, language, note
 //	POST /api/line/reports    target (channel | movie | series | episode), id (XC stream / series id), reason, message
 func (h *Handler) registerLineRequests(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/line/lookup", h.lineAPI(h.lineLookup))
 	mux.HandleFunc("GET /api/line/suggest", h.lineAPI(h.lineSuggest))
 	mux.HandleFunc("GET /api/line/requests", h.lineAPI(h.lineRequests))
+	mux.HandleFunc("GET /api/line/requests/languages", h.lineAPI(h.lineRequestLanguages))
 	mux.HandleFunc("POST /api/line/requests", h.lineAPI(h.lineCreateRequest))
 	mux.HandleFunc("POST /api/line/reports", h.lineAPI(h.lineReport))
 }
@@ -57,6 +59,25 @@ func (h *Handler) lineError(w http.ResponseWriter, r *http.Request, err error) {
 		}
 	}
 	h.authError(w, r, err)
+}
+
+func (h *Handler) lineRequestLanguages(w http.ResponseWriter, r *http.Request, _ *store.User) {
+	kind := r.Form.Get("kind")
+	if kind != "series" {
+		kind = "movie"
+	}
+	out := []string{}
+	for _, lang := range h.b.Supported() {
+		ok, err := h.req.HasLibrary(r.Context(), kind, lang)
+		if err != nil {
+			h.lineError(w, r, err)
+			return
+		}
+		if ok {
+			out = append(out, lang)
+		}
+	}
+	httpx.JSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) lineLookup(w http.ResponseWriter, r *http.Request, _ *store.User) {

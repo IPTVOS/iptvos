@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 import { Clapperboard, CornerDownLeft, Download, History, Moon, Plus, RotateCw, Search, Settings, ShieldAlert, Sun, Tv, User, Users } from 'lucide-react';
@@ -12,7 +12,7 @@ import { readPref, writePref } from '../../lib/browserPref';
 import { viewersOf } from '../../lib/channelStatus';
 import type { EngineStates } from '../../lib/engineStatus';
 import { addRecent, MAX_RECENT, parseRecent, restartQuery } from '../../lib/palette';
-import { useAccounts, useSearchTitles, useStreams, useUsers } from '../../lib/queries';
+import { useAccounts, searchLines, useSearchTitles, useStreams } from '../../lib/queries';
 import { useTicketMeta } from '../../lib/tickets';
 import { isResellerRole, type Stream } from '../../lib/types';
 import { accountRightsPath } from '../../pages/resellers/AccountRightsPage';
@@ -81,10 +81,10 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const [q, setQ] = useState('');
   // lines and channels load once something is searched, not with every page
   const searching = open && q.trim() !== '';
-  const users = useUsers({ enabled: searching && canSee('/lines'), live: false });
   const streams = useStreams(isStaff && searching && canSee('/channels'));
   const accounts = useAccounts(searching && canSee(isStaff ? '/resellers' : '/accounts') && (isStaff || hasSubs));
   const titleQ = useSettled(q.trim());
+  const users = useQuery({ queryKey: ['users', 'search', titleQ], queryFn: () => searchLines(titleQ, 6), enabled: searching && titleQ !== '' && canSee('/lines'), placeholderData: keepPreviousData });
   const titlesOn = isStaff && searching && titleQ.length >= 2 && canSee('/movies');
   const movies = useSearchTitles('movie', titleQ, titlesOn);
   const series = useSearchTitles('series', titleQ, titlesOn);
@@ -152,8 +152,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const live = (c: Stream) => c.stream_type === 'live' && c.enabled;
     const wanted = mayRestart ? restartQuery(q, t('admin.ctl_restart')) : null;
     if (wanted) return channel(wanted).filter(live).slice(0, 8).map(restartItem);
-    const userItems: Item[] = (users.data ?? []).filter((u) => match(u.username)).slice(0, 6).map((u) => ({
-      id: `u-${u.id}`, group: t('admin.cmd_lines'), label: u.username, icon: <User />, run: open_(`/lines/${u.id}/edit`, u.username),
+    const userItems: Item[] = (titleQ === q.trim() && !users.isPlaceholderData ? users.data ?? [] : []).map((u) => ({
+      id: `u-${u.id}`, group: t('admin.cmd_lines'), label: u.username, hint: u.macs[0] || u.customer_email || undefined, icon: <User />, run: open_(`/lines/${u.id}/edit`, u.username),
     }));
     const found = channel(needle).slice(0, 6);
     const chanItems: Item[] = [
@@ -171,7 +171,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       id: `s-${h.s}-${h.l}`, group: t('admin.nav_settings'), label: h.label, hint: h.l ? sections.label(h.s) : undefined, icon: <Settings />, run: go(`/settings#${h.s}`, h.l ? { setting: h.label } : undefined),
     })) : [];
     return [...pages.filter((i) => match(i.label)), ...actions.filter((i) => match(i.label)), ...userItems, ...chanItems, ...titleItems, ...accountItems, ...settingItems];
-  }, [q, t, nav, onClose, users.data, streams.data, accounts.data, movies.data, series.data, titlesOn, ticketMeta.data, sections, recent, restart, resolved, setPref, isStaff, can, canSee, visible, admin]);
+  }, [q, t, nav, onClose, users.data, users.isPlaceholderData, titleQ, streams.data, accounts.data, movies.data, series.data, titlesOn, ticketMeta.data, sections, recent, restart, resolved, setPref, isStaff, can, canSee, visible, admin]);
 
   useEffect(() => { setActive(0); }, [q]);
   useEffect(() => {

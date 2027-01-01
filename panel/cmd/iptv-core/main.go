@@ -269,6 +269,7 @@ func run() error {
 	logoLib := logos.New(st, cfg.DataDir, log)
 	workers.Go("logo index", logoLib.EnsureIndex) // first start: load the logo index from GitHub
 	guide := epg.New(st, log)
+	guide.SetUploadDir(filepath.Join(cfg.DataDir, "epg"))
 	guide.SetAutoMap(func() bool { return set.Get().EPGAutoMap })
 	library := vod.New(st, box, log)
 	library.SetUses(uses)
@@ -521,6 +522,7 @@ func run() error {
 	acc.SetWebhooks(apiHooks)
 	bill.SetWebhooks(apiHooks)
 	health.SetWebhooks(apiHooks)
+	lines.SetWebhooks(apiHooks)
 	alerts.OnHealth(apiHooks.Health) // the stream servers
 	alerts.SetPanelURL(func() string { return set.Get().PanelURL })
 	alerts.SetPanelPaths(func() (string, string) { v := set.Get(); return v.AdminPath, v.ResellerPath })

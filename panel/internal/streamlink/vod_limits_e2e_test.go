@@ -236,10 +236,35 @@ func TestVODState(t *testing.T) {
 		{&uplink.VODStatus{Library: true, NoFFmpeg: true, Capacity: 1000 * gb, Free: 500 * gb}, "no_ffmpeg"},
 		{&uplink.VODStatus{Library: true, Capacity: 1000 * gb, Free: 59 * gb}, "low_space"}, // 50 GB headroom
 		{&uplink.VODStatus{Library: true, Capacity: 1000 * gb, Free: 61 * gb}, "ok"},
+		{&uplink.VODStatus{Library: true, CatchupFirst: true, Capacity: 1000 * gb, Free: 70 * gb}, "catchup_first"},
+		{&uplink.VODStatus{Library: true, LibraryGone: true, CatchupFirst: true}, "library_gone"},
 		{&uplink.VODStatus{Library: true}, "ok"}, // the disk not measured: not "almost full"
 	} {
 		if got := vodState(c.st); got != c.want {
 			t.Errorf("%+v: %s, want %s", c.st, got, c.want)
 		}
+	}
+}
+
+// TestVODPlaceCatchup: a file goes to a server whose imports do not wait for
+// its catch-up, never to one whose library's disk is away.
+func TestVODPlaceCatchup(t *testing.T) {
+	const gb = 1 << 30
+	at := func(free int64, st uplink.VODStatus) vodSrv {
+		st.Library, st.Capacity, st.Free = true, 1000*gb, free*gb
+		return vodSrv{usable: true, connected: true, st: &st}
+	}
+	e := &Engine{}
+	srv := map[uint32]vodSrv{1: at(300, uplink.VODStatus{CatchupFirst: true}), 2: at(200, uplink.VODStatus{}), 3: at(900, uplink.VODStatus{LibraryGone: true})}
+	if home, err := e.vodPlaceHome(srv, gb); err != nil || home != 2 {
+		t.Fatalf("%d %v", home, err)
+	}
+	delete(srv, 2)
+	if home, err := e.vodPlaceHome(srv, gb); err != nil || home != 1 {
+		t.Fatalf("it waits there: %d %v", home, err)
+	}
+	delete(srv, 1)
+	if home, err := e.vodPlaceHome(srv, gb); err == nil {
+		t.Fatalf("placed on %d", home)
 	}
 }

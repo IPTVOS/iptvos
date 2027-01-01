@@ -20,7 +20,7 @@ In the menu you find the EPG under **Streams › EPG** and the logo library unde
 
 | Term | What it is |
 |---|---|
-| **EPG source** | An XMLTV file (`.xml` or `.xml.gz`) on the internet the panel reads the programmes of many channels from. |
+| **EPG source** | An XMLTV file (`.xml` or `.xml.gz`) on the internet, or one you upload, the panel reads the programmes of many channels from. |
 | **Guide channel** | A channel inside an EPG source, with its own id, e.g. `MusterSport.de`. |
 | **EPG channel ID** (tvg-id) | The id of the guide channel that is set on one of your channels. The panel finds that channel's programme through it. |
 | **Priority** | Decides which source wins when several sources know the same id. Lower wins. |
@@ -70,12 +70,16 @@ gives you).
 The first import starts right away in the background. After a short while the
 row shows under **Data** how many channels and programmes the source has.
 
+Do you have the guide as a file instead of an address? Choose **File** and pick it.
+
 The fields at a glance:
 
 | Field | Effect |
 |---|---|
 | **Name** | Just for you, up to 100 characters. |
+| **From a URL** / **File** | Where the guide comes from: an address, or a file you upload. |
 | **XMLTV URL** | Address of the file, `http://` or `https://`, plain or gzip. |
+| **Choose an XMLTV file …** | The file, plain or gzip, up to 256 MB. Other archives (`.xz`, `.zip`) have to be unpacked first. |
 | **Priority** | 0 to 1000, default 100 (IPTV OS EPG: 200). Lower wins (section 3.1). |
 | **Refresh every** | 1 to 168 hours, default 12. |
 | **Time offset** | Shifts every listing of this source, e.g. when the guide is in the wrong time zone. Applies immediately, without a new import. |
@@ -106,6 +110,10 @@ Good to know:
 - If you change the **XMLTV URL** of an existing source, the panel only fetches
   the new file at the next scheduled refresh. To get it now, choose **Import
   now**.
+- The panel keeps an uploaded file and reads it again at every refresh, so the later
+  days of a long guide come in by themselves. When its programmes end, the
+  source shows an error: open it, choose a new file and save. The new file
+  replaces the old one and is imported right away. The file is deleted with the source.
 - If an import fails, the panel tries again after an hour. The
   dashboard then reports "EPG source … could not be imported".
 - To refresh all sources at once, use **Update EPG now** under **Maintenance ›
