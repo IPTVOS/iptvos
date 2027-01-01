@@ -1,5 +1,5 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { fixed } from '../lib/format';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
+import { fixed, formatLocale } from '../lib/format';
 import type Hls from 'hls.js';
 import { Check, Info, Languages, Loader2, Maximize, Minimize, PictureInPicture2, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { toggleFullscreen } from '../lib/fullscreen';
@@ -8,10 +8,11 @@ import { trackBitrate } from '../lib/hlsRate';
 import { cn } from '../components/ui';
 import type { PlayTracks } from './api';
 import { Retries } from './retries';
+import { SPEEDS, stepSpeed } from './titles';
 
 /** hls: the film's HLS address, when url is a plain file (used when tracks.hls says there is one). */
-export interface Source { url: string; hls?: string; live: boolean; title: string; subtitle?: string; startAt?: number }
-export interface VideoHandle { toggleFullscreen(): void; toggleMute(): void; togglePlay(): void; seek(delta: number): void; toggleStats(): void }
+export interface Source { url: string; hls?: string; live: boolean; title: string; subtitle?: string; startAt?: number; /** poster or logo, for the lock screen */ image?: string }
+export interface VideoHandle { toggleFullscreen(): void; toggleMute(): void; togglePlay(): void; seek(delta: number): void; toggleStats(): void; speed(dir: 1 | -1): void }
 
 const fmtTime = (s: number) => {
   if (!isFinite(s)) return '';
@@ -24,6 +25,10 @@ const BIBLIO: Record<string, string> = { ger: 'de', fre: 'fr', dut: 'nl', chi: '
 type Prefs = { audio?: string; sub?: string };
 const PREFS = 'iptvos.player.langs';
 const readPrefs = (): Prefs => { try { return JSON.parse(localStorage.getItem(PREFS) ?? '{}'); } catch { return {}; } };
+// The speed of films and catch-up lasts for the browser tab.
+const SPEED = 'iptvos.player.speed';
+const readSpeed = () => { try { const n = Number(sessionStorage.getItem(SPEED)); return SPEEDS.includes(n) ? n : 1; } catch { return 1; } };
+const saveSpeed = (n: number) => { try { sessionStorage.setItem(SPEED, String(n)); } catch { /* ignore */ } };
 const savePrefs = (p: Prefs) => { try { localStorage.setItem(PREFS, JSON.stringify({ ...readPrefs(), ...p })); } catch { /* ignore */ } };
 
 /** An audio or subtitle track the film's HLS offers (index: hls.js's). */
@@ -37,10 +42,13 @@ const isHLS = (u: string) => /\.m3u8($|\?)/i.test(u);
  * HLS brings the audio tracks and subtitles to choose from; a plain file
  * plays with the track the browser takes. Reports the position for resume.
  *
+ * overlay: drawn over the picture, in fullscreen too. onNext, onPrev: the next
+ * and previous keys of a keyboard, headset or lock screen.
+ *
  * tracks: what the file has (undefined = still loading, null = unknown).
  */
-export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: PlayTracks | null; onTime?: (pos: number, dur: number) => void; onEnded?: () => void; className?: string }>(
-  function Video({ src, tracks, onTime, onEnded, className }, ref) {
+export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: PlayTracks | null; onTime?: (pos: number, dur: number) => void; onEnded?: () => void; onPlaying?: () => void; onNext?: () => void; onPrev?: () => void; overlay?: ReactNode; className?: string }>(
+  function Video({ src, tracks, onTime, onEnded, onPlaying, onNext, onPrev, overlay, className }, ref) {
     const { t, languageName } = useI18n();
     const box = useRef<HTMLDivElement>(null);
     const video = useRef<HTMLVideoElement>(null);
@@ -57,7 +65,8 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
     const [ui, setUi] = useState(true);
     const hideTimer = useRef<number>(0);
     const at = useRef({ url: '', pos: 0 }); // where the film is (a retry goes on there)
-    const [menu, setMenu] = useState(false);
+    const [menu, setMenu] = useState<'tracks' | 'speed' | null>(null);
+    const [speed, setSpeed] = useState(readSpeed);
     const [sub, setSub] = useState(-1);
     const [audio, setAudio] = useState(-1);
     const [lists, setLists] = useState<{ audio: Track[]; subs: Track[] }>({ audio: [], subs: [] });
@@ -69,14 +78,45 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       if (v && src && !src.live) v.currentTime = Math.max(0, Math.min(pos, (total() || Infinity) - 1));
     };
 
+    const chooseSpeed = (n: number) => { setSpeed(n); saveSpeed(n); };
+    // A new source sets the speed back to the default one, so both are set. Live plays as it comes.
+    const applySpeed = () => { const v = video.current; if (v) v.defaultPlaybackRate = v.playbackRate = !src || src.live ? 1 : speed; };
+    useEffect(applySpeed, [speed, src?.url, src?.live]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => setMenu(null), [src?.url]);
+
     useImperativeHandle(ref, () => ({
       toggleFullscreen: () => toggleFullscreen(box.current, video.current),
       toggleMute: () => setMuted((m) => !m),
       togglePlay: () => { const v = video.current; if (v) (v.paused ? v.play() : v.pause()); },
       seek: (d) => seekTo(now() + d),
       toggleStats: () => setStats((s) => !s),
+      speed: (dir) => { if (src && !src.live) { chooseSpeed(stepSpeed(speed, dir)); wake(); } },
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }), [src?.live, src?.url, tracks]);
+    }), [src?.live, src?.url, tracks, speed]);
+
+    // What plays, for the lock screen, media keys and headsets.
+    const skip = useRef({ onNext, onPrev, seekTo });
+    skip.current = { onNext, onPrev, seekTo };
+    const canNext = !!onNext, canPrev = !!onPrev;
+    useEffect(() => {
+      const ms = navigator.mediaSession;
+      if (!ms || !src || typeof MediaMetadata === 'undefined') return;
+      let artwork: MediaImage[] = [];
+      try { if (src.image) artwork = [{ src: new URL(src.image, location.href).href }]; } catch { /* no picture */ }
+      ms.metadata = new MediaMetadata({ title: src.title, artist: src.subtitle ?? '', artwork });
+      const act: [MediaSessionAction, MediaSessionActionHandler | null][] = [
+        ['play', () => { video.current?.play().catch(() => {}); }],
+        ['pause', () => video.current?.pause()],
+        ['seekbackward', src.live ? null : (d) => skip.current.seekTo(now() - (d.seekOffset || 10))],
+        ['seekforward', src.live ? null : (d) => skip.current.seekTo(now() + (d.seekOffset || 10))],
+        ['seekto', src.live ? null : (d) => { if (d.seekTime != null) skip.current.seekTo(d.seekTime); }],
+        ['nexttrack', canNext ? () => skip.current.onNext?.() : null],
+        ['previoustrack', canPrev ? () => skip.current.onPrev?.() : null],
+      ];
+      const set = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => { try { ms.setActionHandler(a, h); } catch { /* an action this browser does not know */ } };
+      for (const [a, h] of act) set(a, h);
+      return () => { for (const [a] of act) set(a, null); ms.metadata = null; try { ms.setPositionState?.(); } catch { /* ignore */ } };
+    }, [src?.url, src?.title, src?.subtitle, src?.image, src?.live, canNext, canPrev]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => { try { localStorage.setItem('iptvos.player.muted', muted ? '1' : '0'); } catch { /* ignore */ } }, [muted]);
     useEffect(() => {
@@ -196,12 +236,12 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
 
     const chooseAudio = (a: Track) => {
       savePrefs({ audio: a.lang });
-      setMenu(false);
+      setMenu(null);
       if (hls.current) hls.current.audioTrack = a.index;
     };
     const chooseSub = (x: Track | null) => {
       savePrefs({ sub: x?.lang ?? '' });
-      setMenu(false);
+      setMenu(null);
       setSub(x ? x.index : -1);
       if (hls.current) { hls.current.subtitleDisplay = !!x; hls.current.subtitleTrack = x ? x.index : -1; }
     };
@@ -224,6 +264,10 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
           buffer: v.buffered.length ? Math.max(0, v.buffered.end(v.buffered.length - 1) - v.currentTime) : 0,
           dropped: q?.droppedVideoFrames ?? 0,
         });
+        const end = total();
+        if (!src.live && end > 0 && isFinite(end)) {
+          try { navigator.mediaSession?.setPositionState?.({ duration: end, position: Math.min(now(), end), playbackRate: v.playbackRate || 1 }); } catch { /* ignore */ }
+        }
         if (!src.live && !v.paused && onTime) onTime(now(), total());
       }, 2000);
       return () => clearInterval(id);
@@ -240,7 +284,9 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
       <div ref={box} onMouseMove={wake} onTouchStart={wake}
         className={cn('group relative overflow-hidden bg-black', full ? 'h-screen w-screen' : 'aspect-video w-full', !ui && state === 'playing' && 'cursor-none', className)}>
         <video ref={video} className="size-full" muted={muted} playsInline controls={!!src && !src.live}
-          onPlaying={() => setState('playing')}
+          controlsList="nofullscreen" /* the button above takes what lies over the picture along */
+          onLoadedMetadata={applySpeed}
+          onPlaying={() => { setState('playing'); onPlaying?.(); }}
           onTimeUpdate={(e) => {
             if (e.currentTarget.currentTime <= 0) return;
             live.current?.at(e.currentTarget.currentTime);
@@ -285,7 +331,8 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
               </div>
               <div className="pointer-events-auto flex gap-1">
                 {src.live && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-bold tracking-wide text-white">LIVE</span>}
-                {choice && <CtlButton label={t('ui.languages')} onClick={() => setMenu((m) => !m)}><Languages /></CtlButton>}
+                {choice && <CtlButton label={t('ui.languages')} onClick={() => setMenu((m) => (m === 'tracks' ? null : 'tracks'))}><Languages /></CtlButton>}
+                {!src.live && <CtlButton label={t('ui.speed')} expanded={menu === 'speed'} onClick={() => setMenu((m) => (m === 'speed' ? null : 'speed'))}><span className="text-xs font-semibold tabular">{speedText(speed)}</span></CtlButton>}
                 <CtlButton label={t('ui.stats')} onClick={() => setStats((s) => !s)}><Info /></CtlButton>
                 {src.live && <CtlButton label={muted ? t('ui.unmute') : t('ui.mute')} onClick={() => setMuted((m) => !m)}>{muted ? <VolumeX /> : <Volume2 />}</CtlButton>}
                 {'pictureInPictureEnabled' in document && <CtlButton label="PiP" onClick={() => video.current?.requestPictureInPicture?.().catch(() => {})}><PictureInPicture2 /></CtlButton>}
@@ -294,7 +341,13 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
             </div>
           </div>
         )}
-        {src && menu && choice && (
+        {src && !src.live && menu === 'speed' && (
+          <div className="absolute right-3 top-14 z-10 max-h-[70%] w-40 overflow-y-auto rounded-lg bg-black/85 p-2 text-sm text-white shadow-pop">
+            <div className="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-white/50">{t('ui.speed')}</div>
+            {SPEEDS.map((n) => <MenuRow key={n} on={speed === n} onClick={() => { chooseSpeed(n); setMenu(null); }} label={speedText(n)} />)}
+          </div>
+        )}
+        {src && menu === 'tracks' && choice && (
           <div className="absolute right-3 top-14 z-10 max-h-[70%] w-64 overflow-y-auto rounded-lg bg-black/85 p-2 text-sm text-white shadow-pop">
             {lists.audio.length > 1 && <>
               <div className="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-white/50">{t('ui.audio')}</div>
@@ -317,10 +370,13 @@ export const Video = forwardRef<VideoHandle, { src: Source | null; tracks?: Play
             {!src.live && video.current && <><dt className="text-white/50">{t('ui.position')}</dt><dd>{fmtTime(now())} / {fmtTime(total())}</dd></>}
           </dl>
         )}
+        {overlay}
       </div>
     );
   },
 );
+
+const speedText = (n: number) => `${n.toLocaleString(formatLocale())}×`;
 
 function MenuRow({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
   return (
@@ -331,9 +387,9 @@ function MenuRow({ on, label, onClick }: { on: boolean; label: string; onClick: 
   );
 }
 
-function CtlButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function CtlButton({ label, onClick, expanded, children }: { label: string; onClick: () => void; expanded?: boolean; children: ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} onClick={onClick}
-      className="flex size-8 items-center justify-center rounded-md bg-black/40 text-white hover:bg-white/20 [&_svg]:size-4">{children}</button>
+    <button type="button" aria-label={label} title={label} aria-expanded={expanded} onClick={onClick}
+      className="flex h-8 min-w-8 px-1 items-center justify-center rounded-md bg-black/40 text-white hover:bg-white/20 [&_svg]:size-4">{children}</button>
   );
 }

@@ -81,7 +81,7 @@ export function GuideView({ xc, adult, onOpen }: { xc: XC; adult: AdultLock; onO
 
   const open = (s: LiveStream, p: GuideProg) => {
     if (p.start <= now && p.stop > now) onOpen({ stream: s });
-    else if (p.archive) onOpen({ stream: s, catchup: { start: p.start, stop: Math.min(p.stop, now), title: p.title } });
+    else if (p.archive) onOpen({ stream: s, catchup: { start: p.start, stop: p.stop, title: p.title } });
     else setDetail({ s, p });
   };
 

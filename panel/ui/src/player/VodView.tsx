@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fixed } from '../lib/format';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Check, Flag, Heart, Play, RotateCcw, Star } from 'lucide-react';
+import { ArrowLeft, Check, Clapperboard, Flag, Heart, Play, RotateCcw, Star } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
-import { Button, SearchInput, cn } from '../components/ui';
+import { Button, SearchInput, buttonClass, cn } from '../components/ui';
 import { prefs, type Episode, type Series, type VodStream, type XC, syncResume } from './api';
 import { IconToggle } from './LiveView';
 import { Video, type Source, type VideoHandle } from './Video';
@@ -11,9 +11,11 @@ import { useShortcuts } from './shortcuts';
 import { PinDialog, RelockButton } from './Dialogs';
 import { adultCategories, isAdult, type AdultLock } from './adult';
 import { PlayerFooter } from './Footer';
+import { NextCard } from './NextCard';
+import { begunTitles, episodeAfter, similarTitles, trailerURL } from './titles';
 
 type Kind = 'movie' | 'series';
-interface Card { id: number; title: string; year: string; poster: string; rating: number; categories: string[]; added: number; is_adult?: string }
+interface Card { id: number; title: string; year: string; poster: string; rating: number; categories: string[]; genres: string[]; added: number; is_adult?: string }
 
 /** Every category of a title: category_ids (library titles are in several), else its one category_id. */
 const catsOf = (x: VodStream | Series) => (x.category_ids?.length ? x.category_ids.map(String) : [x.category_id]);
@@ -23,8 +25,35 @@ export type ReportTarget = { kind: 'channel' | 'movie' | 'series' | 'episode'; i
 const PAGE = 60;
 
 const toCard = (k: Kind, x: VodStream | Series): Card => k === 'movie'
-  ? { id: (x as VodStream).stream_id, title: (x as VodStream).title || x.name.replace(/\s*\(\d{4}\)$/, ''), year: (x as VodStream).year || (x.name.match(/\((\d{4})\)$/)?.[1] ?? ''), poster: (x as VodStream).stream_icon, rating: Number(x.rating) || 0, categories: catsOf(x), added: Number((x as VodStream).added) || 0, is_adult: x.is_adult }
-  : { id: (x as Series).series_id, title: x.name.replace(/\s*\(\d{4}\)$/, ''), year: x.name.match(/\((\d{4})\)$/)?.[1] ?? ((x as Series).releaseDate ?? '').slice(0, 4), poster: (x as Series).cover, rating: Number(x.rating) || 0, categories: catsOf(x), added: Number((x as Series).last_modified) || 0, is_adult: x.is_adult };
+  ? { id: (x as VodStream).stream_id, title: (x as VodStream).title || x.name.replace(/\s*\(\d{4}\)$/, ''), year: (x as VodStream).year || (x.name.match(/\((\d{4})\)$/)?.[1] ?? ''), poster: (x as VodStream).stream_icon, rating: Number(x.rating) || 0, categories: catsOf(x), genres: [], added: Number((x as VodStream).added) || 0, is_adult: x.is_adult }
+  : { id: (x as Series).series_id, title: x.name.replace(/\s*\(\d{4}\)$/, ''), year: x.name.match(/\((\d{4})\)$/)?.[1] ?? ((x as Series).releaseDate ?? '').slice(0, 4), poster: (x as Series).cover, rating: Number(x.rating) || 0, categories: catsOf(x), genres: ((x as Series).genre ?? '').split(/[,/]/).map((g) => g.trim()).filter(Boolean), added: Number((x as Series).last_modified) || 0, is_adult: x.is_adult };
+
+/** A title in a grid or a row: poster with rating, favourite and how far it was watched. */
+function TitleCard({ c, resume, fav, onOpen, className }: { c: Card; resume?: Resume; fav: boolean; onOpen: () => void; className?: string }) {
+  return (
+    <button type="button" onClick={onOpen} className={cn('group text-left', className)}>
+      <div className="relative">
+        <Poster src={c.poster} title={c.title} className="transition-transform group-hover:scale-[1.03] group-focus-visible:ring-2 group-focus-visible:ring-primary" />
+        {c.rating > 0 && <span className="absolute top-1.5 left-1.5 flex items-center gap-0.5 rounded bg-black/70 px-1 py-0.5 text-[11px] font-semibold text-white"><Star className="size-3 fill-warning text-warning" />{fixed(c.rating, 1)}</span>}
+        {fav && <Heart className="absolute top-1.5 right-1.5 size-4 fill-danger text-danger drop-shadow" />}
+        {resume && resume.dur > 0 && <div className="absolute inset-x-1.5 bottom-1.5 h-1 overflow-hidden rounded-full bg-black/60"><div className="h-full bg-primary" style={{ width: `${(100 * resume.pos) / resume.dur}%` }} /></div>}
+      </div>
+      <div className="mt-1.5 truncate text-[13px] font-medium text-text">{c.title}</div>
+      <div className="text-xs text-muted">{c.year}</div>
+    </button>
+  );
+}
+
+/** One line of titles that scrolls sideways. */
+function TitleRow({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h2 className="mb-2 text-sm font-semibold text-text">{title}</h2>
+      <div className="-m-1 flex gap-3 overflow-x-auto p-1 pb-2 lg:gap-4">{children}</div>
+    </section>
+  );
+}
+const IN_ROW = 'w-32 shrink-0 lg:w-36';
 
 function Poster({ src, title, className }: { src: string; title: string; className?: string }) {
   const [broken, setBroken] = useState(false);
@@ -55,7 +84,7 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
   const [sort, setSort] = useState<'added' | 'title' | 'rating' | 'year'>('added');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(PAGE);
-  const [open, setOpen] = useState<Card | null>(null);
+  const [open, setOpen] = useState<Card[]>([]); // the title shown, the ones it was opened from below it
   const [favs, setFavs] = useState<number[]>(() => store.get(`fav.${kind}`, []));
   const resume = store.get<Record<string, Resume>>('resume', {});
 
@@ -89,7 +118,13 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
     store.set(`fav.${kind}`, f);
   };
 
-  if (open) return <Detail xc={xc} kind={kind} card={open} onBack={() => setOpen(null)} fav={favs.includes(open.id)} onFav={() => toggleFav(open.id)} onReport={onReport} onRequest={onRequest} />;
+  const begun = useMemo(() => (cat === 'all' && !q.trim() ? begunTitles(kind, shown, resume) : []), [cat, q, kind, shown, open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const title = open.at(-1);
+  if (title) {
+    return <Detail key={title.id} xc={xc} kind={kind} card={title} titles={shown} favs={favs} onOpen={(c) => setOpen((o) => [...o, c])} onBack={() => setOpen((o) => o.slice(0, -1))}
+      onFav={() => toggleFav(title.id)} onReport={onReport} onRequest={onRequest} />;
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -115,22 +150,16 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
             <Button className="mt-3" onClick={onRequest}>{t('ui.request_title')}</Button>
           </div>
         )}
+        {begun.length > 0 && (
+          <div className="mb-2">
+            <TitleRow title={t('ui.continue_watching')}>
+              {begun.map((c) => <TitleCard key={c.id} c={c} resume={resume[`${kind}:${c.id}`]} fav={favs.includes(c.id)} onOpen={() => setOpen([c])} className={IN_ROW} />)}
+            </TitleRow>
+            <h2 className="mt-4 text-sm font-semibold text-text">{t(kind === 'movie' ? 'ui.movies' : 'ui.series')}</h2>
+          </div>
+        )}
         <div className="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-3 lg:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] lg:gap-4">
-          {list.slice(0, limit).map((c) => {
-            const r = resume[`${kind}:${c.id}`];
-            return (
-              <button key={c.id} type="button" onClick={() => setOpen(c)} className="group text-left">
-                <div className="relative">
-                  <Poster src={c.poster} title={c.title} className="transition-transform group-hover:scale-[1.03] group-focus-visible:ring-2 group-focus-visible:ring-primary" />
-                  {c.rating > 0 && <span className="absolute top-1.5 left-1.5 flex items-center gap-0.5 rounded bg-black/70 px-1 py-0.5 text-[11px] font-semibold text-white"><Star className="size-3 fill-warning text-warning" />{fixed(c.rating, 1)}</span>}
-                  {favs.includes(c.id) && <Heart className="absolute top-1.5 right-1.5 size-4 fill-danger text-danger drop-shadow" />}
-                  {r && r.dur > 0 && <div className="absolute inset-x-1.5 bottom-1.5 h-1 overflow-hidden rounded-full bg-black/60"><div className="h-full bg-primary" style={{ width: `${(100 * r.pos) / r.dur}%` }} /></div>}
-                </div>
-                <div className="mt-1.5 truncate text-[13px] font-medium text-text">{c.title}</div>
-                <div className="text-xs text-muted">{c.year}</div>
-              </button>
-            );
-          })}
+          {list.slice(0, limit).map((c) => <TitleCard key={c.id} c={c} resume={resume[`${kind}:${c.id}`]} fav={favs.includes(c.id)} onOpen={() => setOpen([c])} />)}
         </div>
         {limit < list.length && <div ref={sentinel} className="h-10" />}
         {!items.isLoading && limit >= list.length && <div className="-mx-3 -mb-3 mt-auto pt-8 lg:-mx-4 lg:-mb-4"><PlayerFooter onRequest={onRequest} /></div>}
@@ -140,7 +169,7 @@ export function VodView({ xc, kind, adult, onReport, onRequest }: { xc: XC; kind
   );
 }
 
-function Detail({ xc, kind, card, onBack, fav, onFav, onReport, onRequest }: { xc: XC; kind: Kind; card: Card; onBack: () => void; fav: boolean; onFav: () => void; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
+function Detail({ xc, kind, card, titles, favs, onOpen, onBack, onFav, onReport, onRequest }: { xc: XC; kind: Kind; card: Card; /** the titles this viewer may see now */ titles: Card[]; favs: number[]; onOpen: (c: Card) => void; onBack: () => void; onFav: () => void; onReport: (t: ReportTarget) => void; onRequest: () => void }) {
   const { t } = useI18n();
   const store = useMemo(() => prefs(xc.acc), [xc]);
   const movie = useQuery({ queryKey: ['vod-info', card.id], queryFn: () => xc.vodInfo(card.id), enabled: kind === 'movie' });
@@ -149,12 +178,20 @@ function Detail({ xc, kind, card, onBack, fav, onFav, onReport, onRequest }: { x
   const [season, setSeason] = useState<string>('');
   const [resume, setResume] = useState<Record<string, Resume>>(() => store.get('resume', {}));
   const player = useRef<VideoHandle>(null);
+  const [ended, setEnded] = useState(false); // an episode is over and another one follows
+  useEffect(() => setEnded(false), [src]);
+  const similar = useMemo(() => similarTitles(card, titles), [card, titles]);
   useShortcuts({
-    f: () => player.current?.toggleFullscreen(), i: () => player.current?.toggleStats(), ' ': () => player.current?.togglePlay(), k: () => player.current?.togglePlay(),
-    ArrowLeft: () => player.current?.seek(-10), ArrowRight: () => player.current?.seek(10), Escape: () => (src ? setSrc(null) : onBack()),
+    f: () => player.current?.toggleFullscreen(), i: () => player.current?.toggleStats(), m: () => player.current?.toggleMute(),
+    ...(src && {
+      ' ': () => player.current?.togglePlay(), k: () => player.current?.togglePlay(), ArrowLeft: () => player.current?.seek(-10), ArrowRight: () => player.current?.seek(10),
+      '<': () => player.current?.speed(-1), '>': () => player.current?.speed(1), n: () => playNext(),
+    }),
+    Escape: () => (ended ? setEnded(false) : src ? setSrc(null) : onBack()),
   });
 
   const info = kind === 'movie' ? movie.data?.info : series.data?.info;
+  const trailer = trailerURL(info?.youtube_trailer);
   const backdrop = info?.backdrop_path?.[0];
   const seasons = Object.keys(series.data?.episodes ?? {}).sort((a, b) => Number(a) - Number(b));
   const curSeason = season || seasons[0] || '';
@@ -178,19 +215,27 @@ function Detail({ xc, kind, card, onBack, fav, onFav, onReport, onRequest }: { x
   const playMovie = (fromStart = false) => {
     const md = movie.data?.movie_data;
     const key = `movie:${card.id}`;
-    setSrc({ key, url: xc.movieURL(card.id, md?.container_extension ?? 'mkv'), hls: xc.movieURL(card.id, 'm3u8'), live: false, title: card.title, subtitle: card.year, startAt: fromStart ? 0 : resume[key]?.pos });
+    setSrc({ key, url: xc.movieURL(card.id, md?.container_extension ?? 'mkv'), hls: xc.movieURL(card.id, 'm3u8'), live: false, title: card.title, subtitle: card.year, image: card.poster, startAt: fromStart ? 0 : resume[key]?.pos });
   };
   const playEpisode = (ep: Episode, fromStart = false) => {
     const key = `episode:${ep.id}`;
-    setSrc({ key, ep, url: xc.episodeURL(ep.id, ep.container_extension), hls: xc.episodeURL(ep.id, 'm3u8'), live: false, title: card.title, subtitle: `S${String(ep.season).padStart(2, '0')}E${String(ep.episode_num).padStart(2, '0')} · ${ep.title}`, startAt: fromStart ? 0 : resume[key]?.pos });
+    setSrc({ key, ep, url: xc.episodeURL(ep.id, ep.container_extension), hls: xc.episodeURL(ep.id, 'm3u8'), live: false, title: card.title, subtitle: `S${String(ep.season).padStart(2, '0')}E${String(ep.episode_num).padStart(2, '0')} · ${ep.title}`, image: card.poster, startAt: fromStart ? 0 : resume[key]?.pos });
     // Mark the series as "continue watching".
     saveResume(`series:${card.id}`, 31, 0);
   };
-  const nextEpisode = () => {
-    if (!src?.ep) return;
-    const all = seasons.flatMap((s) => series.data?.episodes?.[s] ?? []);
-    const i = all.findIndex((e) => e.id === src.ep!.id);
-    if (i >= 0 && i + 1 < all.length) { setSeason(String(all[i + 1].season)); playEpisode(all[i + 1], true); }
+  const next = src?.ep && episodeAfter(series.data?.episodes, src.ep.id);
+  const playNext = () => { if (next) { setSeason(String(next.season)); playEpisode(next, true); } };
+  const onEnded = () => {
+    if (next) setEnded(true);
+    else if (src?.ep) { // the last episode: the series is no longer one to go on with
+      const all = store.get<Record<string, Resume>>('resume', {});
+      const key = `series:${card.id}`;
+      if (!all[key]) return;
+      delete all[key];
+      store.set('resume', all);
+      setResume(all);
+      syncResume(xc, key, null);
+    }
   };
   const movieResume = resume[`movie:${card.id}`];
   // What the file has: the player takes its HLS when there is one.
@@ -201,10 +246,11 @@ function Detail({ xc, kind, card, onBack, fav, onFav, onReport, onRequest }: { x
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {src && (
         <div className="bg-black">
-          <Video ref={player} src={src} tracks={tracks.isError ? null : tracks.data} onTime={(p, d) => saveResume(src.key, p, d)} onEnded={nextEpisode} className="mx-auto max-h-[78vh]" />
+          <Video ref={player} src={src} tracks={tracks.isError ? null : tracks.data} onTime={(p, d) => saveResume(src.key, p, d)} onEnded={onEnded} onPlaying={() => setEnded(false)} onNext={next && playNext}
+            overlay={ended && next && <NextCard title={`${next.episode_num}. ${next.title}`} image={next.info?.movie_image} onPlay={playNext} onCancel={() => setEnded(false)} />} className="mx-auto max-h-[78vh]" />
           <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-2 px-3 py-2">
             <Button size="sm" variant="ghost" icon={<ArrowLeft />} onClick={() => setSrc(null)} className="text-white hover:bg-white/10">{t('ui.back')}</Button>
-            {src.ep && <Button size="sm" variant="ghost" onClick={nextEpisode} className="text-white hover:bg-white/10">{t('ui.next_episode')} →</Button>}
+            {next && <Button size="sm" variant="ghost" onClick={playNext} className="text-white hover:bg-white/10">{t('ui.next_episode')} →</Button>}
             <span className="ml-auto" />
             <Button size="sm" variant="ghost" icon={<Flag />} className="text-white hover:bg-white/10"
               onClick={() => onReport(src.ep ? { kind: 'episode', id: Number(src.ep.id), name: `${card.title} ${src.subtitle}` } : { kind: 'movie', id: card.id, name: card.title })}>{t('ui.report_problem')}</Button>
@@ -232,7 +278,8 @@ function Detail({ xc, kind, card, onBack, fav, onFav, onReport, onRequest }: { x
                   {kind === 'movie' && (movieResume
                     ? <><Button variant="primary" icon={<Play />} onClick={() => playMovie()}>{t('ui.resume_at', { time: fmtMin(movieResume.pos) })}</Button><Button icon={<RotateCcw />} onClick={() => playMovie(true)}>{t('ui.from_start')}</Button></>
                     : <Button variant="primary" icon={<Play />} loading={movie.isLoading} onClick={() => playMovie()}>{t('ui.play')}</Button>)}
-                  <IconToggle on={fav} label={t('ui.favorite')} onClick={onFav}><Heart /></IconToggle>
+                  {trailer && <a href={trailer} target="_blank" rel="noopener noreferrer" className={buttonClass()}><Clapperboard className="size-4" />{t('ui.trailer')}</a>}
+                  <IconToggle on={favs.includes(card.id)} label={t('ui.favorite')} onClick={onFav}><Heart /></IconToggle>
                   <IconToggle label={t('ui.report_problem')} onClick={() => onReport({ kind: kind === 'movie' ? 'movie' : 'series', id: card.id, name: card.title })}><Flag /></IconToggle>
                 </div>
               </div>
@@ -269,6 +316,13 @@ function Detail({ xc, kind, card, onBack, fav, onFav, onReport, onRequest }: { x
                     );
                   })}
                 </ul>
+              </div>
+            )}
+            {similar.length > 0 && (
+              <div className="mt-6">
+                <TitleRow title={t('ui.similar')}>
+                  {similar.map((c) => <TitleCard key={c.id} c={c} resume={resume[`${kind}:${c.id}`]} fav={favs.includes(c.id)} onOpen={() => onOpen(c)} className={IN_ROW} />)}
+                </TitleRow>
               </div>
             )}
           </div>

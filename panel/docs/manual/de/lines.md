@@ -150,6 +150,26 @@ Gut zu wissen:
 - Bei sehr alten Lines kann „Passwort nicht verfügbar“ erscheinen. Lege dann im
   Formular ein neues Passwort fest, danach erscheinen die Links.
 
+### Der Web-Player
+
+Kunden können auch im Browser schauen, mit Benutzername und Passwort ihrer Line.
+Neben Live-Kanälen, TV-Guide, Filmen und Serien bietet er:
+
+- **Weiterschauen**: die angefangenen Titel, ganz oben unter **Filme** und
+  **Serien**. Die Positionen folgen der Line auf andere Geräte mit dem Web-Player.
+- **Wiedergabegeschwindigkeit** für Filme, Folgen und Catch-up, von 0,5× bis 2×.
+- **Nächste Folge**: Am Ende einer Folge startet nach 10 Sekunden die nächste,
+  auch über Staffeln hinweg. **Jetzt abspielen** überspringt das Warten,
+  **Abbrechen** beendet es.
+- **Ähnliche Titel** und, wenn es einen gibt, **Trailer** (öffnet YouTube in einem
+  neuen Tab) auf der Seite eines Titels. Filme und Serien für Erwachsene werden
+  nie neben anderen vorgeschlagen, und keine, solange sie gesperrt sind.
+- **Von Anfang an** für die laufende Sendung, bei Kanälen mit Catch-up.
+- **Kanalnummern**: Nummer tippen, der Kanal spielt nach einem Moment oder mit
+  Enter. **L** geht zurück zum letzten Kanal.
+- Tasten auf Tastatur, Headset und Sperrbildschirm: Wiedergabe, Pause, nächste
+  Folge oder nächster Kanal. **?** oder **Tastenkürzel** im Menü zeigt alle Tasten.
+
 ---
 
 ## 5. Sonderfälle: Testlines und MAG-Lines
