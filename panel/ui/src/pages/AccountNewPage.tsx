@@ -4,7 +4,8 @@ import { ArrowLeft, KeyRound, Mail, UserPlus } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { useAccounts, useCreatableGroups, useCreateAccount, type AccountInput } from '../lib/queries';
-import { isResellerRole, type Admin, type Role } from '../lib/types';
+import { isResellerRole, type Role } from '../lib/types';
+import { treeLabel, treeOrder } from '../lib/accountChoices';
 import { useAccountPermissions } from '../lib/resellers';
 import { AREAS, type Permission } from '../lib/permissions';
 import {
@@ -105,7 +106,7 @@ export function AccountNewPage({ scope }: { scope: AccountScope }) {
                 {(id) => (
                   <Select id={id} value={parent} onChange={(e) => setParentId(Number(e.target.value))}>
                     <option value={0}>{t('admin.parent_none')}</option>
-                    {parentChoices.map(([a, depth]) => <option key={a.id} value={a.id}>{'\u00a0\u00a0'.repeat(depth)}{depth ? '└ ' : ''}{a.username}{a.company ? ` · ${a.company}` : ''}{a.group_name ? ` (${a.group_name})` : ''}</option>)}
+                    {parentChoices.map(([a, depth]) => <option key={a.id} value={a.id}>{treeLabel(a, depth)}</option>)}
                   </Select>
                 )}
               </Field>
@@ -191,24 +192,6 @@ export function AccountNewPage({ scope }: { scope: AccountScope }) {
 }
 
 const resellerRoleOf = (r: Role) => isResellerRole(r);
-
-/** Accounts in tree order (each below its parent, siblings by name), with their depth. */
-function treeOrder(list: Admin[]): [Admin, number][] {
-  const ids = new Set(list.map((a) => a.id));
-  const kids = new Map<number, Admin[]>();
-  const roots: Admin[] = [];
-  for (const a of list) {
-    if (a.parent_id && ids.has(a.parent_id)) kids.set(a.parent_id, [...(kids.get(a.parent_id) ?? []), a]);
-    else roots.push(a);
-  }
-  const out: [Admin, number][] = [];
-  const walk = (a: Admin, d: number) => {
-    out.push([a, d]);
-    for (const c of (kids.get(a.id) ?? []).sort((x, y) => x.username.localeCompare(y.username))) walk(c, d + 1);
-  };
-  for (const a of roots.sort((x, y) => x.username.localeCompare(y.username))) walk(a, 0);
-  return out;
-}
 
 /** The list pages' “New …” button leads here. */
 export const newAccountPath = (team: boolean, isStaff: boolean) => (team ? '/team/new' : isStaff ? '/resellers/new' : '/accounts/new');
