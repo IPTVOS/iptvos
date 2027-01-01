@@ -1,6 +1,7 @@
 import { CoreCredit } from '../CoreCredit';
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { MaintenanceStrip } from '../status/Maintenance';
+import { GroupNoticeStrip } from '../status/GroupNotice';
 import { PANEL } from '../../lib/panel';
 import { IdleGuard } from '../IdleGuard';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -383,7 +384,8 @@ export function AppShell() {
           <div className="mx-auto w-full max-w-[1600px] px-4 py-6 lg:px-8 lg:py-8">
             <MovedStrip />
             {!loc.pathname.endsWith('/maintenance') && <UpdateStrip />}
-            <MaintenanceStrip className="mb-5" />
+            <MaintenanceStrip className="mb-5" reseller={isReseller} />
+            {isReseller && <GroupNoticeStrip className="mb-5" />}
             <PageMetaContext.Provider value={pageMeta}>
               {groupTabs && (
                 <Tabs<string> value={groupTabs.value} onChange={(to) => nav(to)} className="mb-5"
