@@ -732,12 +732,13 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
                   {live?.online && live.since && <Row label={t('admin.since')}>{fmtRelative(live.since, lang)}</Row>}
                   <LiveRows live={liveData.data} />
                   {live?.online && <Row label={t('admin.traffic')}>↓ {fmtBytes(live.bytes_in)} · ↑ {fmtBytes(live.bytes_out)}</Row>}
-                  {(quality.frozen || quality.noAudio || quality.loops > 0 || quality.lowBitrate) && (
+                  {(quality.frozen || quality.noAudio || quality.loops > 0 || quality.lowBitrate || quality.slow) && (
                     <Row label={t('admin.ed_quality')}>
                       <span className="flex flex-wrap gap-1">
                         {quality.frozen && <Badge tone="danger">{t('admin.st_frozen')}</Badge>}
                         {quality.noAudio && <Badge tone="warning">{t('admin.st_no_audio')}</Badge>}
                         {quality.loops > 0 && <Badge tone="warning">{t('admin.st_looping', { n: quality.loops })}</Badge>}
+                        {quality.slow && <span title={t('admin.st_transcode_slow_hint')}><Badge tone="danger">{t('admin.st_transcode_slow')}</Badge></span>}
                         {quality.lowBitrate && <Badge tone="neutral">{t('admin.st_low_bitrate')}</Badge>}
                       </span>
                     </Row>

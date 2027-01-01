@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/norm"
+	"github.com/IPTVOS/iptvos/internal/engine/probe"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
 )
@@ -17,8 +18,8 @@ import (
 // channel gets them. The picture becomes H.264 (at most as high as the
 // profile says, progressive, 8 bit, a keyframe every two seconds), the sound
 // AAC stereo: what every player takes. A normalizer in front of FFmpeg gives
-// it one continuous stream, whatever the source does; when its codecs change,
-// another FFmpeg goes on.
+// it one continuous stream, whatever the source does; when its codecs or the
+// size of its picture change, another FFmpeg goes on.
 
 // A Profile is what a channel is converted to.
 type Profile struct {
@@ -78,7 +79,7 @@ func (r *Runner) Transcode(ctx context.Context, p Profile, allAudio bool, slow f
 	defer cancel()
 	type chunk struct {
 		b     []byte
-		fresh bool // the codecs are others from here on
+		fresh bool // the codecs or the picture's size are others from here on
 	}
 	queue := make(chan chunk, transcodeQueue)
 	put := func(c chunk) {
@@ -94,15 +95,22 @@ func (r *Runner) Transcode(ctx context.Context, p Profile, allAudio bool, slow f
 	go func() {
 		defer close(queue)
 		var watch codecWatch
+		var width, height int
 		cur, starts := source.GetBatch(batchPackets), false
 		flush := func() {
 			if len(cur) == 0 {
 				return
 			}
 			c := chunk{b: cur}
-			if starts && watch.changed(cur) {
-				c.fresh, watch = true, codecWatch{}
-				watch.changed(cur)
+			if starts {
+				if watch.changed(cur) {
+					c.fresh, watch = true, codecWatch{}
+					watch.changed(cur)
+				}
+				if v := probe.Probe(cur).Video; v != nil && v.Width > 0 {
+					c.fresh = c.fresh || width > 0 && (v.Width != width || v.Height != height)
+					width, height = v.Width, v.Height
+				}
 			}
 			put(c)
 			cur, starts = source.GetBatch(batchPackets), false

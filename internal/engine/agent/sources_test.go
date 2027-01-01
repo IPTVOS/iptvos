@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/channel"
+	"github.com/IPTVOS/iptvos/internal/engine/probe"
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 )
 
@@ -91,6 +92,31 @@ func TestPlayoutChannelServed(t *testing.T) {
 	}
 	if !counted {
 		t.Fatal("metrics: no running FFmpeg counted")
+	}
+
+	// the same channel converted: its picture is the profile's, and stopping it
+	// leaves no FFmpeg behind
+	c2 := c
+	c2.Channels = []channel.Config{c.Channels[0]}
+	c2.Channels[0].Transcode = "480p"
+	c2.FFmpeg.RuntimeDir = t.TempDir()
+	a2 := New(c2, channel.Timing{}, nil)
+	srv2 := httptest.NewServer(a2.Handler())
+	defer srv2.Close()
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel2()
+	req, _ = http.NewRequestWithContext(ctx2, http.MethodGet, srv2.URL+"/live/p.ts", nil)
+	if resp, err = http.DefaultClient.Do(req); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if r := probe.Probe(b); r.Video == nil || r.Video.Codec != "h264" || r.Video.Profile != "High" || r.Video.Height != 240 || len(r.Audio) != 1 || r.Audio[0].Channels != 2 {
+		t.Errorf("converted: %d bytes, %+v %+v", len(b), r.Video, r.Audio)
+	}
+	a2.Close()
+	if n := a2.ff.Procs(); n != 0 {
+		t.Errorf("%d FFmpeg left", n)
 	}
 
 	// FFmpeg missing: the agent refuses a config that needs it

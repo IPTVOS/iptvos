@@ -117,10 +117,11 @@ The **Quality** column shows icons as soon as a running channel stands out:
 | **Frozen picture** | The picture has not changed for a while. |
 | **No audio** | The source sends no audio, or only silence. |
 | **Looping** | The same content repeats instead of the live programme. |
+| **Transcoding too slow** | The server converts the channel more slowly than it plays (section 5.6, Transcoding). Choose a lower profile, turn transcoding off for other channels or use a faster server. |
 | **Low bitrate** | The source sends less than 200 kbit/s, too little for a picture. Only a hint. |
 
-Frozen picture, no audio and looping count as **Problems**, together with
-channels that are down and sources with problems. In every case: check the
+Frozen picture, no audio, looping and too slow transcoding count as **Problems**, together with
+channels that are down and sources with problems. For the picture and the sound: check the
 source or use another one (section 5.1).
 
 ### Filter and search
@@ -542,6 +543,38 @@ and another when it has worked again for two minutes.
 - The stream servers need the current agent (**Servers → Update agent**).
 
 Send only what you have the rights for: platforms block accounts quickly.
+
+#### Transcoding
+
+Normally your servers pass picture and sound on as they come. With a
+**Transcoding profile** (card **Advanced**, **Output**) the server that
+reads the source converts the channel: the picture to H.264, at most **1080p**,
+**720p** or **480p** high, the sound to AAC stereo. This helps when
+
+- a source sends HEVC (H.265), 4K, MPEG-2 or a sound format that some of your
+  viewers' devices do not play,
+- viewers have a slow connection and a smaller picture serves them better.
+
+Good to know:
+
+- Transcoding takes **a lot of processor**, unlike everything else the stream
+  servers do. Start with one channel, watch it and look at the load on the
+  server's page before you turn on more. Only the channel's source server
+  converts; the servers below it pass the result on.
+- When the server cannot keep up, the channel shows **Transcoding too slow**
+  (section 3).
+- The channel starts a little later, because its picture has to be converted
+  first. The backup is not opened early at the start (**Open the backup
+  early**).
+- A smaller picture is not enlarged. Interlaced pictures become progressive.
+  HDR is not converted: its colours look pale.
+- Subtitles and teletext in the stream are not passed on. With **Stream all codecs**
+  every audio track is converted, otherwise the first.
+- Everyone gets the converted channel, also catch-up. A change applies when the
+  channel next starts, or at once with **Restart on edit**.
+- Not with **Direct source** or **Direct stream**.
+- Update your stream servers for this (**Servers → Update agent**); an older
+  agent passes the channel on as it is.
 
 ### 5.7 Servers
 

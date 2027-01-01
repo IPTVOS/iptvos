@@ -88,7 +88,7 @@ func TestTranscode(t *testing.T) {
 		{"scaled", [][]byte{big}, "h264 854 480 yuv420p progressive | aac 2", 0, 6},
 		{"interlaced, surround", [][]byte{interlaced}, "h264 600 480 yuv420p progressive | aac 2", 0, 6},
 		{"10 bit, small", [][]byte{tenBit}, "h264 640 360 yuv420p progressive | aac 2", 0, 6},
-		{"another size", [][]byte{small, big, small}, "h264 320 180 yuv420p progressive | aac 2", -1, 18},
+		{"another size", [][]byte{small, big, small}, "h264 320 180 yuv420p progressive | aac 2", 2, 18},
 		{"another codec", [][]byte{big, tenBit}, "h264 854 480 yuv420p progressive | aac 2", 1, 12},
 		{"radio", [][]byte{radio}, " | aac 2", 0, 6},
 	} {
@@ -111,7 +111,7 @@ func TestTranscode(t *testing.T) {
 			if got := probeOut(t, parts[0]); got != c.want {
 				t.Errorf("got  %q\nwant %q", got, c.want)
 			}
-			if c.joints >= 0 && joints != c.joints {
+			if joints != c.joints {
 				t.Errorf("%d joints, want %d", joints, c.joints)
 			}
 			if r.Procs() != 0 {

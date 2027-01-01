@@ -47,6 +47,10 @@ type Options struct {
 	// once (its viewers reconnect). Off: it keeps playing with its settings
 	// until it next starts; a change of its sources always applies at once.
 	RestartOnEdit bool `json:"restart_on_edit,omitempty"`
+	// Transcode: the source's picture and sound are converted before the
+	// channel gets them, by this profile (ffsrc.Profiles; "": passed as they
+	// are). Not with DirectSource and DirectStream.
+	Transcode string `json:"transcode,omitempty"`
 }
 
 // LLOD modes.
@@ -69,6 +73,9 @@ func (o Options) Check() error {
 		return fmt.Errorf("probesize %d: 0 to %d", o.Probesize, source.MaxProbesize)
 	case o.DirectSource && o.DirectStream:
 		return errors.New("direct_source and direct_stream exclude each other")
+	}
+	if o.Transcode != "" && o.Direct() {
+		return errors.New("transcode and direct_source or direct_stream exclude each other")
 	}
 	if o.AutoRestart != "" {
 		if _, _, ok := Clock(o.AutoRestart); !ok {

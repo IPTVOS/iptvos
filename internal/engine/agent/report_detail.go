@@ -190,6 +190,7 @@ func (a *Agent) detailReport(rep *uplink.Report, now time.Time) {
 			cs.Tracks = p.tracks
 		}
 		cs.State, cs.Reason = channelState(st, now)
+		_, cs.TranscodeSlow = a.transcodeSlow.Load(id)
 		if cs.State == uplink.ChannelRunning {
 			if q := c.Quality(); q != (channel.Quality{}) {
 				cs.Quality = &uplink.ChannelQuality{Frozen: q.Frozen, NoAudio: q.NoAudio, Silent: q.Silent, Loops: q.Loops}
