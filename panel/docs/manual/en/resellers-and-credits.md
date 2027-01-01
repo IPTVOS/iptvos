@@ -405,6 +405,7 @@ This is how the figures are counted:
 |---|---|
 | **Credits received** | Booked by you, bought, and transferred from the account above. |
 | **Credits used** | Spent on lines and unlimited plans, minus refunds. |
+| **Lines created**, **Extended** | What the account itself created and extended (test lines included), also without credits: on an unlimited plan or with a package at 0 credits. Lines without a charge count from version 2.0.7 on. |
 | **To sub-resellers** | Transferred or sold to accounts below. |
 | **Paid (packs)** | Paid shop orders in the period. Amounts of money you enter by hand when booking do not count here. Different currencies stand side by side; they are not added up. |
 

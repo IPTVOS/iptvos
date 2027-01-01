@@ -415,16 +415,21 @@ const linePasswordRule = "password must be 4-72 characters (letters such as ü c
 
 // chargeFor is what the acting reseller account pays for a line of pkg: its
 // price (set by the account above it, else the package's credits; K-245).
-func (h *Handler) chargeFor(r *http.Request, p *adminauth.Principal, pkg *store.Package, reason string) (*store.LineCharge, error) {
-	if p.IsStaff() || pkg == nil {
+// Free on an unlimited plan; the team pays nothing (nil).
+func (h *Handler) chargeFor(r *http.Request, p *adminauth.Principal, pkg *store.Package, onPlan bool, reason string) (*store.LineCharge, error) {
+	if p.IsStaff() {
 		return nil, nil
 	}
-	credits, err := h.st.PriceFor(r.Context(), p.ID(), pkg)
-	if err != nil || credits == 0 {
-		return nil, err
-	}
 	actor := p.ID()
-	return &store.LineCharge{AccountID: p.ID(), Credits: credits, Reason: reason, ActorID: &actor}, nil
+	c := &store.LineCharge{AccountID: p.ID(), Reason: reason, ActorID: &actor}
+	if pkg != nil && !onPlan {
+		var err error
+		if c.Credits, err = h.st.PriceFor(r.Context(), p.ID(), pkg); err != nil {
+			return nil, err
+		}
+	}
+	c.Free = c.Credits <= 0
+	return c, nil
 }
 
 func (h *Handler) loadPackage(w http.ResponseWriter, r *http.Request, id *int, p *adminauth.Principal) (*store.Package, bool) {
@@ -723,13 +728,10 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 		}
 		nu.Also = &also // with the line and its charge: all or nothing
 	}
-	charge, err := h.chargeFor(r, p, pkg, "line_create")
+	charge, err := h.chargeFor(r, p, pkg, plan != nil, "line_create")
 	if err != nil {
 		h.fail(w, r, err)
 		return
-	}
-	if plan != nil {
-		charge = nil
 	}
 	u, err := h.st.CreateUser(r.Context(), nu, charge)
 	// A box of another line: its MAC (or the login made from it) is taken.
@@ -1081,13 +1083,10 @@ func (h *Handler) extendLine(w http.ResponseWriter, r *http.Request) {
 		h.badRequest(w, r, "days must be 1-3660")
 		return
 	}
-	charge, err := h.chargeFor(r, p, pkg, "line_extend")
+	charge, err := h.chargeFor(r, p, pkg, plan != nil, "line_extend")
 	if err != nil {
 		h.fail(w, r, err)
 		return
-	}
-	if plan != nil {
-		charge = nil
 	}
 	u, err := h.st.ExtendUser(r.Context(), u0.ID, days, pkg, charge)
 	if err != nil {

@@ -366,6 +366,9 @@ type LineCharge struct {
 	// Upgrade is the part of Credits that pays a bigger package for the time
 	// the line still has (set by ExtendUser); the ledger shows it on its own.
 	Upgrade credit.Amount
+	// Free: nothing is charged (unlimited plan, package at 0 credits), not for
+	// a bigger package either; the action counts in the reseller reports.
+	Free bool
 	// Balance is set by the store: the account's balance after the charge
 	// (only when Credits > 0 were booked).
 	Balance credit.Amount
@@ -441,7 +444,7 @@ func (s *Store) ExtendUser(ctx context.Context, id int64, days int, pkg *Package
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	if charge != nil && pkg != nil {
+	if charge != nil && !charge.Free && pkg != nil {
 		t, err := oneTerm(ctx, tx, id, pkg, charge.AccountID)
 		if err != nil {
 			return nil, err
@@ -513,8 +516,12 @@ func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Packa
 }
 
 // book takes the charge from its account (nil or 0 credits: nothing) and
-// keeps the new balance.
+// keeps the new balance. A free one is noted for the reports.
 func (c *LineCharge) book(ctx context.Context, tx pgx.Tx, lineID int64) error {
+	if c != nil && c.Free {
+		_, err := tx.Exec(ctx, `INSERT INTO free_line_actions (account_id, action) VALUES ($1, $2)`, c.AccountID, c.Reason)
+		return err
+	}
 	if c == nil || c.Credits <= 0 {
 		return nil
 	}

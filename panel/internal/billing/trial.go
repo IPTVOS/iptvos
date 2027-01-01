@@ -79,9 +79,7 @@ func (s *Service) Trial(ctx context.Context, c *store.Customer, kind, mac, ip st
 			return nil, ErrNotOffered
 		}
 		owner = f.OwnerID
-		if credits > 0 {
-			charge = &store.LineCharge{AccountID: *f.OwnerID, Credits: credits, Reason: "line_create"}
-		}
+		charge = &store.LineCharge{AccountID: *f.OwnerID, Credits: credits, Reason: "line_create", Free: credits <= 0}
 	}
 	if kind == "mag" && mac == "" {
 		return nil, &InputError{"MAC address required"}

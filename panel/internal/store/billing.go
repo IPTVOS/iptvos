@@ -753,9 +753,7 @@ func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 				return nil, nil, ErrNotFound // the selling account was deleted
 			}
 			credits := o.Credits - o.UpgradeCredits + upgrade.credits
-			if credits > 0 {
-				charge = &LineCharge{AccountID: *o.SellerID, Credits: credits, Upgrade: upgrade.credits, Reason: "line_extend"}
-			}
+			charge = &LineCharge{AccountID: *o.SellerID, Credits: credits, Upgrade: upgrade.credits, Reason: "line_extend", Free: credits <= 0}
 			if credits != o.Credits {
 				if _, err := tx.Exec(ctx, `UPDATE orders SET credits = $2, upgrade_credits = $3 WHERE id = $1`, id, credits, upgrade.credits); err != nil {
 					return nil, nil, err
@@ -807,9 +805,7 @@ func (s *Store) fulfilOrder(ctx context.Context, id int64, nu *NewUser, paidCent
 				return nil, nil, ErrNotFound // the selling account was deleted
 			}
 			nu.OwnerID = o.SellerID
-			if o.Credits > 0 {
-				charge = &LineCharge{AccountID: *o.SellerID, Credits: o.Credits, Reason: "line_create"}
-			}
+			charge = &LineCharge{AccountID: *o.SellerID, Credits: o.Credits, Reason: "line_create", Free: o.Credits <= 0}
 		}
 		if u, err = createUserTx(ctx, tx, *nu, charge); err != nil {
 			return nil, nil, err
