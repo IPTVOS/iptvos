@@ -9341,5 +9341,16 @@
   "admin.status_unused": "Sin usar",
   "admin.audit_verb_codes": "códigos de activación creados",
   "admin.codes_edit_hint": "Nadie ha usado aún este código: {time}. Este es el último día para usarlo; una fecha nueva lo convierte en una línea normal.",
-  "error.codes_no_trial": "Los códigos de activación necesitan un paquete que no sea de prueba."
+  "error.codes_no_trial": "Los códigos de activación necesitan un paquete que no sea de prueba.",
+  "admin.adv_group_keep": "Funcionamiento",
+  "admin.adv_keep_running": "Mantener en ejecución",
+  "admin.adv_keep_running_hint": "El canal funciona también sin espectadores: el primero recibe la imagen al instante. Ocupa una conexión del proveedor todo el tiempo. Cuando se agotan las conexiones de un proveedor, tiene prioridad un canal que alguien está viendo.",
+  "admin.adv_keep_running_direct": "No con Emisión directa: allí cada espectador tiene su propia conexión con el proveedor.",
+  "admin.adv_keep_when": "Cuándo",
+  "admin.adv_keep_all_day": "Todo el día",
+  "admin.adv_keep_between": "Entre dos horas",
+  "admin.adv_keep_times_hint": "Todos los días, en la zona horaria del panel. El final puede ser después de medianoche.",
+  "admin.adv_keep_times_same": "El inicio y el final deben ser distintos.",
+  "admin.adv_keep_from": "Desde",
+  "admin.adv_keep_to": "Hasta"
 }

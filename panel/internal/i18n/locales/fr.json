@@ -9341,5 +9341,16 @@
   "admin.status_unused": "Pas encore utilisé",
   "admin.audit_verb_codes": "codes d’activation créés",
   "admin.codes_edit_hint": "Personne n’a encore utilisé ce code : {time}. Ceci est le dernier jour pour l’utiliser ; une nouvelle date en fait une ligne ordinaire.",
-  "error.codes_no_trial": "Les codes d’activation nécessitent un forfait qui n’est pas un essai."
+  "error.codes_no_trial": "Les codes d’activation nécessitent un forfait qui n’est pas un essai.",
+  "admin.adv_group_keep": "Fonctionnement",
+  "admin.adv_keep_running": "Garder en marche",
+  "admin.adv_keep_running_hint": "La chaîne tourne aussi sans spectateur : le premier spectateur a l’image tout de suite. Elle occupe en permanence une connexion du fournisseur. Quand les connexions d’un fournisseur sont épuisées, une chaîne regardée passe d’abord.",
+  "admin.adv_keep_running_direct": "Pas avec Flux direct : chaque spectateur y a sa propre connexion au fournisseur.",
+  "admin.adv_keep_when": "Quand",
+  "admin.adv_keep_all_day": "Toute la journée",
+  "admin.adv_keep_between": "Entre deux heures",
+  "admin.adv_keep_times_hint": "Chaque jour, dans le fuseau horaire du panel. La fin peut se situer après minuit.",
+  "admin.adv_keep_times_same": "Le début et la fin doivent être différents.",
+  "admin.adv_keep_from": "De",
+  "admin.adv_keep_to": "À"
 }

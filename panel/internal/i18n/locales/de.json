@@ -9341,5 +9341,16 @@
   "admin.status_unused": "Nicht eingelöst",
   "admin.audit_verb_codes": "Aktivierungscodes erstellt",
   "admin.codes_edit_hint": "Diesen Code hat noch niemand abgespielt: {time}. Das hier ist der letzte Tag zum Einlösen; ein neues Datum macht daraus eine normale Line.",
-  "error.codes_no_trial": "Aktivierungscodes brauchen ein Paket, das kein Testpaket ist."
+  "error.codes_no_trial": "Aktivierungscodes brauchen ein Paket, das kein Testpaket ist.",
+  "admin.adv_group_keep": "Betrieb",
+  "admin.adv_keep_running": "Dauerhaft laufen lassen",
+  "admin.adv_keep_running_hint": "Der Kanal läuft auch ohne Zuschauer, der erste Zuschauer bekommt das Bild also sofort. Er belegt die ganze Zeit eine Provider-Verbindung. Gehen einem Provider die Verbindungen aus, hat ein Kanal Vorrang, den jemand schaut.",
+  "admin.adv_keep_running_direct": "Nicht mit Direktem Stream: Dort hat jeder Zuschauer eine eigene Provider-Verbindung.",
+  "admin.adv_keep_when": "Wann",
+  "admin.adv_keep_all_day": "Den ganzen Tag",
+  "admin.adv_keep_between": "Zwischen zwei Uhrzeiten",
+  "admin.adv_keep_times_hint": "Jeden Tag, in der Zeitzone des Panels. Das Ende darf nach Mitternacht liegen.",
+  "admin.adv_keep_times_same": "Beginn und Ende müssen verschieden sein.",
+  "admin.adv_keep_from": "Von",
+  "admin.adv_keep_to": "Bis"
 }

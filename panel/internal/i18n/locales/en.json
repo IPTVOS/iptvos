@@ -9341,5 +9341,16 @@
   "admin.status_unused": "Not used yet",
   "admin.audit_verb_codes": "activation codes created",
   "admin.codes_edit_hint": "Nobody has played this code yet: {time}. This is the last day to use it; a new date makes it an ordinary line.",
-  "error.codes_no_trial": "Activation codes need a package that is not a trial package."
+  "error.codes_no_trial": "Activation codes need a package that is not a trial package.",
+  "admin.adv_group_keep": "Running",
+  "admin.adv_keep_running": "Keep running",
+  "admin.adv_keep_running_hint": "The channel runs without viewers too, so the first viewer gets the picture at once. It holds one provider connection all the time. When a provider's connections run out, a channel somebody watches comes first.",
+  "admin.adv_keep_running_direct": "Not with Direct stream: there every viewer has a provider connection of their own.",
+  "admin.adv_keep_when": "When",
+  "admin.adv_keep_all_day": "All day",
+  "admin.adv_keep_between": "Between two times",
+  "admin.adv_keep_times_hint": "Every day, in the panel's time zone. The end may lie after midnight.",
+  "admin.adv_keep_times_same": "Start and end must differ.",
+  "admin.adv_keep_from": "From",
+  "admin.adv_keep_to": "Until"
 }

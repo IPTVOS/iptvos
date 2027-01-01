@@ -9341,5 +9341,16 @@
   "admin.status_unused": "Kullanılmadı",
   "admin.audit_verb_codes": "aktivasyon kodları oluşturuldu",
   "admin.codes_edit_hint": "Bu kodu henüz kimse oynatmadı: {time}. Bu tarih son kullanım günüdür; yeni bir tarih onu olağan bir hatta çevirir.",
-  "error.codes_no_trial": "Aktivasyon kodları için deneme paketi olmayan bir paket gerekir."
+  "error.codes_no_trial": "Aktivasyon kodları için deneme paketi olmayan bir paket gerekir.",
+  "admin.adv_group_keep": "Çalışma",
+  "admin.adv_keep_running": "Sürekli çalıştır",
+  "admin.adv_keep_running_hint": "Kanal izleyici olmadan da çalışır; ilk izleyici görüntüyü hemen alır. Sürekli olarak bir sağlayıcı bağlantısı tutar. Sağlayıcının bağlantıları tükenirse, izlenen kanal önce gelir.",
+  "admin.adv_keep_running_direct": "Doğrudan yayınla olmaz: orada her izleyicinin kendi sağlayıcı bağlantısı vardır.",
+  "admin.adv_keep_when": "Ne zaman",
+  "admin.adv_keep_all_day": "Bütün gün",
+  "admin.adv_keep_between": "İki saat arasında",
+  "admin.adv_keep_times_hint": "Her gün, panelin saat diliminde. Bitiş gece yarısından sonra olabilir.",
+  "admin.adv_keep_times_same": "Başlangıç ve bitiş farklı olmalıdır.",
+  "admin.adv_keep_from": "Başlangıç",
+  "admin.adv_keep_to": "Bitiş"
 }
