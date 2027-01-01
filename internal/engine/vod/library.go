@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -26,6 +27,8 @@ import (
 //
 //   - marker and id agree: the library is there, whatever its files say;
 //   - the marker is missing or cannot be read: it is away;
+//   - a marker written again gets a new id, and the old one counts no more:
+//     it may lie on the mount point, written while the disk was away;
 //   - a library from before the marker has none: it goes by its files, and
 //     gets the marker once more than half of them are there;
 //   - a library that was moved (another path) or copied without the marker
@@ -42,20 +45,20 @@ const keptName = "vod-library.json"
 type kept struct {
 	Library string `json:"library"`
 	ID      string `json:"id"`
+	// Old: ids a newer marker took the place of (library.look)
+	Old []string `json:"old,omitempty"`
 }
 
 // readKept is the id the agent knows its library by, "" when it knows none
 // at that path.
-func readKept(keepDir, library string) string {
+func readKept(keepDir, library string) string { return readRecord(keepDir, library).ID }
+
+func readRecord(keepDir, library string) (k kept) {
 	b, err := os.ReadFile(filepath.Join(keepDir, keptName))
-	if err != nil {
-		return ""
+	if err != nil || json.Unmarshal(b, &k) != nil || filepath.Clean(k.Library) != filepath.Clean(library) {
+		return kept{}
 	}
-	var k kept
-	if json.Unmarshal(b, &k) != nil || filepath.Clean(k.Library) != filepath.Clean(library) {
-		return ""
-	}
-	return k.ID
+	return k
 }
 
 // LibraryAway reports whether the config's library was there before and its
@@ -80,7 +83,8 @@ type library struct {
 
 	mu     sync.Mutex
 	id     string
-	warned bool // the marker could not be written: said once
+	old    []string // as kept.Old
+	warned bool     // the marker could not be written: said once
 }
 
 func newLibrary(cfg Config, log *slog.Logger) *library {
@@ -88,7 +92,8 @@ func newLibrary(cfg Config, log *slog.Logger) *library {
 	if l.keep == "" {
 		l.keep = cfg.StateDir
 	}
-	l.id = readKept(l.keep, l.dir)
+	k := readRecord(l.keep, l.dir)
+	l.id, l.old = k.ID, k.Old
 	return l
 }
 
@@ -105,6 +110,8 @@ func (l *library) look(ready []ingest.Job) error {
 		return nil
 	case err == nil && id == l.id:
 		return nil
+	case err == nil && slices.Contains(l.old, id):
+		return &errAway{"not mounted"}
 	case err == nil:
 		if l.id != "" && len(ready) > 0 && l.have(ready) == 0 {
 			return &errAway{"another library is at its place"}
@@ -124,7 +131,11 @@ func (l *library) look(ready []ingest.Job) error {
 		if !most { // one file may be an import that ended on the empty mount point
 			return &errAway{"not mounted"}
 		}
-		l.mark(l.id)
+		old := l.old
+		l.old = append(slices.Clone(old), l.id)
+		if !l.mark(newMark()) {
+			l.old = old
+		}
 		return nil
 	}
 	switch {
@@ -159,20 +170,21 @@ func newMark() string {
 }
 
 // mark writes the marker into the library and remembers it (l.mu held).
-func (l *library) mark(id string) {
+func (l *library) mark(id string) bool {
 	if err := replaceFile(filepath.Join(l.dir, MarkerName), []byte(id+"\n")); err != nil {
 		if !l.warned {
 			l.warned = true
 			l.log.Warn("vod: the library's marker not written", "library", l.dir, "err", err)
 		}
-		return
+		return false
 	}
 	l.remember(id)
+	return true
 }
 
 func (l *library) remember(id string) {
 	l.id = id
-	b, _ := json.Marshal(kept{Library: l.dir, ID: id})
+	b, _ := json.Marshal(kept{Library: l.dir, ID: id, Old: l.old})
 	if err := replaceFile(filepath.Join(l.keep, keptName), b); err != nil {
 		l.log.Warn("vod: the library's id not kept", "err", err)
 	}

@@ -429,7 +429,7 @@ func (e *Engine) vodMoveCleanup(files []VODFile, srv map[uint32]vodSrv, known ma
 	}
 	e.vod.mu.Unlock()
 	for id, s := range srv {
-		if !s.connected || s.st == nil {
+		if !s.connected || s.st == nil || s.st.LibraryGone {
 			continue
 		}
 		var reqs []uplink.VODImport

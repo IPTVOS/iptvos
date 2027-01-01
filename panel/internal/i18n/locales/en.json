@@ -225,6 +225,7 @@
   "error.engine_vod_replacing": "A new file is already being imported in this one's place.",
   "error.engine_vod_no_check": "The file's home server cannot check it now: it is away or needs an update.",
   "error.engine_vod_no_check_on": "{server} cannot check files now: it is not connected or needs an update.",
+  "error.engine_vod_not_connected": "{server} is not connected: its files may be fine once it is back, so they are not deleted together now.",
   "error.engine_vod_library_gone": "The disk of the library on {server} is not there: until it is back, nothing can be imported or deleted there. Check whether it is mounted.",
   "error.bouquet_in_use": "This bouquet is the only bouquet of {lines} line(s) and {packages} package(s). Without it they would see every channel – give them another bouquet first.",
   "error.internal": "Internal server error.",

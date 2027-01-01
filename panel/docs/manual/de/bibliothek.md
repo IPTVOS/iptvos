@@ -382,7 +382,9 @@ chown -R iptvos: <disk>/iptvos-vod
 
 Eine leere Datei mit diesem Namen heißt: Das ist jetzt die Bibliothek. Die
 verlorenen Dateien werden dann als fehlerhaft markiert, und du kannst sie löschen
-oder ersetzen.
+oder ersetzen. Lagen auch die eigenen Daten des Agenten (`state`, neben der
+Bibliothek) auf der verlorenen Platte, kennt der Server die Dateien nicht mehr:
+Dann werden sie nicht markiert. Lösche diese Titel und importiere sie neu.
 
 #### Einstellungen
 

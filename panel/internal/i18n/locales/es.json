@@ -225,6 +225,7 @@
   "error.engine_vod_replacing": "Ya se está importando un archivo nuevo en lugar de este.",
   "error.engine_vod_no_check": "El servidor de origen del archivo no puede comprobarlo ahora: no está conectado o necesita una actualización.",
   "error.engine_vod_no_check_on": "{server} no puede comprobar archivos ahora: no está conectado o necesita una actualización.",
+  "error.engine_vod_not_connected": "{server} no está conectado: puede que sus archivos estén bien cuando vuelva, por eso ahora no se eliminan en conjunto.",
   "error.engine_vod_library_gone": "El disco de la biblioteca en {server} no está: hasta que vuelva, allí no se puede importar ni eliminar nada. Compruebe que esté montado.",
   "error.bouquet_in_use": "Este bouquet es el único bouquet de {lines} línea(s) y {packages} paquete(s). Sin él verían todos los canales; asígneles primero otro bouquet.",
   "error.internal": "Error interno del servidor.",

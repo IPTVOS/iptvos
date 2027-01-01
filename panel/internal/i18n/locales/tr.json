@@ -225,6 +225,7 @@
   "error.engine_vod_replacing": "Bu dosyanın yerine zaten yeni bir dosya aktarılıyor.",
   "error.engine_vod_no_check": "Dosyanın ev sunucusu şu an denetleyemiyor: bağlı değil ya da güncellenmesi gerekiyor.",
   "error.engine_vod_no_check_on": "{server} şu anda dosya denetleyemiyor: bağlı değil ya da güncellenmesi gerekiyor.",
+  "error.engine_vod_not_connected": "{server} bağlı değil: geri geldiğinde dosyaları sağlam olabilir, bu yüzden şimdi topluca silinmiyor.",
   "error.engine_vod_library_gone": "{server} sunucusundaki kütüphanenin diski yerinde değil: geri gelene kadar orada hiçbir şey içe aktarılamaz ya da silinemez. Bağlı olup olmadığına bakın.",
   "error.bouquet_in_use": "Bu buket {lines} hattın ve {packages} paketin tek buketi. Onsuz tüm kanalları görürler – önce onlara başka bir buket atayın.",
   "error.internal": "Sunucu hatası.",

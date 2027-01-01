@@ -94,6 +94,7 @@ type vodImporter struct {
 
 	mu sync.Mutex
 	m  map[string]*vodImp
+	in bool // the requests of the earlier run are in m (load)
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -133,6 +134,7 @@ func (v *vodImporter) load() error {
 			v.m[im.Ref] = im
 		}
 	}
+	v.in = true
 	for _, im := range v.m {
 		if im.State == impDownloading { // cut off: start over
 			v.start(im)
@@ -152,6 +154,9 @@ func (v *vodImporter) gone() error {
 
 // save writes the requests (v.mu held).
 func (v *vodImporter) save() {
+	if !v.in { // the library's disk is away since the start: the file has more
+		return
+	}
 	list := make([]*vodImp, 0, len(v.m))
 	for _, im := range v.m {
 		list = append(list, im)
@@ -183,6 +188,9 @@ func (v *vodImporter) handle(reqs []uplink.VODImport) {
 			v.a.vod.node.CheckFile(r.Ref)
 		case r.Forget:
 			if im := v.m[r.Ref]; im != nil {
+				if im.Job != "" && v.gone() != nil {
+					continue // its job cannot be deleted now and would look like a Watch Folder's file; Main asks again
+				}
 				if im.cancel != nil {
 					im.cancel()
 				}

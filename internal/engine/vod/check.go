@@ -142,7 +142,7 @@ func (c *checker) see() bool {
 	if err == nil && !loaded {
 		err = c.n.load()
 	}
-	if dead := c.deadErr(); err == nil && dead != nil && !c.anyThere() {
+	if dead := c.deadErr(); err == nil && dead != nil && !c.answers() {
 		err = dead
 	}
 	if err != nil {
@@ -450,6 +450,20 @@ func (c *checker) anyThere() bool {
 		}
 	}
 	return false
+}
+
+// answers: a file of the library is on the disk, or the disk says of every
+// one that it is not (no errors any more).
+func (c *checker) answers() bool {
+	bad := false
+	for _, j := range c.n.pipe.Ready() {
+		_, err := os.Stat(c.path(j.ID))
+		if err == nil {
+			return true
+		}
+		bad = bad || !errors.Is(err, fs.ErrNotExist)
+	}
+	return !bad
 }
 
 // content compares a file with what was imported.

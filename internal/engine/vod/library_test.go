@@ -2,6 +2,7 @@ package vod
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -304,4 +305,66 @@ func (g gated) Conform(ctx context.Context, src string, pl ffx.Plan, pr ffx.Prof
 	<-g.gate
 	os.MkdirAll(filepath.Dir(dst), 0o750)
 	return g.fakeMedia.Conform(ctx, src, pl, pr, dst)
+}
+
+// A marker that came onto the mount point while the disk was away does not
+// pass for the library later: the disk's own gets another id.
+func TestMarkerOnMountPoint(t *testing.T) {
+	cfg, disk := layout(t)
+	n := open(t, cfg)
+	j := add(t, n, "film.mkv", film())
+	n.Close()
+	os.Remove(filepath.Join(cfg.Library, MarkerName)) // from before the marker
+	os.Remove(filepath.Join(cfg.KeepDir, keptName))
+	mount := unmount(t, disk)
+
+	os.MkdirAll(cfg.Library, 0o750)
+	m := open(t, cfg) // the first start with the marker, unmounted
+	add(t, m, "other.mkv", []byte("something else"))
+	m.Close()
+	m.check.look()
+	id := readKept(cfg.KeepDir, cfg.Library)
+	if id == "" {
+		t.Fatal("no marker")
+	}
+	point := disk + ".point"
+	if err := os.Rename(disk, point); err != nil {
+		t.Fatal(err)
+	}
+	os.Mkdir(disk, 0o750)
+	mount()
+
+	n = open(t, cfg)
+	n.check.look()
+	if _, ok := n.LocalFile(j.ID); gone(n) || !ok {
+		t.Fatal("mounted: not there")
+	}
+	if now := readKept(cfg.KeepDir, cfg.Library); now == "" || now == id {
+		t.Fatalf("the id %q stays", now)
+	}
+	n.Close()
+	if err := os.Rename(disk, disk+".real"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(point, disk); err != nil {
+		t.Fatal(err)
+	}
+	if n = open(t, cfg); n.LibraryGone() == nil {
+		t.Fatal("the mount point passes for the library")
+	}
+	n.Close()
+}
+
+// All files gone from a disk that gave errors before: the files are
+// missing, the disk is there.
+func TestDeadDiskAnswersAgain(t *testing.T) {
+	n, j := home(t, "film.mkv", film(), nil)
+	n.check.look()
+	n.check.mu.Lock()
+	n.check.dead = errors.New("input/output error")
+	n.check.mu.Unlock()
+	os.RemoveAll(filepath.Join(n.cfg.Library, j.ID))
+	if n.check.see() {
+		t.Fatal("still away")
+	}
 }

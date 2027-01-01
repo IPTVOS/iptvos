@@ -361,7 +361,9 @@ chown -R iptvos: <disk>/iptvos-vod
 ```
 
 An empty file of that name says: this is the library now. The files that were lost
-are then marked as faulty, and you can delete or replace them.
+are then marked as faulty, and you can delete or replace them. If the agent's own data
+(`state`, beside the library) was on the lost disk too, the server no longer knows
+them: they are not marked. Delete those titles and import them again.
 
 #### Settings
 

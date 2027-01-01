@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [2.0.7] - 2027-01-01
+
+Channels with a slow or uneven source start and stay on, long lists open at once, faulty files can be dealt with together, and a disk that is not mounted no longer costs films or recordings.
+
 ### Check after the update
 - **Free trials in a reseller's storefront count towards the reseller's test lines**: per day and at the same time, as set for the account, its group or under **Settings › General** (5 a day and 20 at the same time unless you changed it). Raise the numbers where a shop hands out more.
 - **Update your stream servers** (**Servers → Update agent**): several of the fixes below come with their new version.
@@ -23,7 +27,7 @@
 - **Web players on other websites** can play your lines: the player addresses allow requests from any origin.
 - **Search (Ctrl K / ⌘ K)** also finds lines by MAC address, notes and the customer's e-mail.
 - **Customers:** the list has pages, and its search and sorting cover all accounts. `GET /api/admin/customers` takes `page`, `per_page`, `q`, `sort` and `dir`; without `page` it answers as before.
-- **Movies and Series:** select titles with a faulty file and check their files again or delete them together. Before deleting, the panel says how many files go and how many titles leave the library.
+- **Movies and Series:** select titles with a faulty file and check their files again or delete them together. Before deleting, the panel says how many files go and how many titles leave the library. Files on a server that is not connected stay.
 
 ### Changed
 - **Free trials** of a reseller's storefront keep to the reseller's limits for test lines, and are not offered when it may make none. Trials of your own storefronts have no limit, as before.

@@ -84,7 +84,8 @@ func TestVODFaultyBulk(t *testing.T) {
 	exec(`INSERT INTO vod_files (item_id, source_url, rel_path, size, mtime, added_at) VALUES ($1, 'http://192.0.2.1/second.mkv', 'second.mkv', 0, 0, now())`, items[1])
 
 	// the first stands for two episodes, as a file named S01E01E02 does
-	exec(`INSERT INTO vod_files (item_id, source_url, rel_path, size, mtime, added_at) VALUES ($1, $2, '', 0, 0, now())`, items[0], vodSourceURL(films[0].ID))
+	episode := id(`INSERT INTO vod_episodes (item_id, season, episode) VALUES ($1, 1, 2) RETURNING id`, items[0])
+	exec(`INSERT INTO vod_files (item_id, episode_id, source_url, rel_path, size, mtime, added_at) VALUES ($1, $2, $3, '', 0, 0, now())`, items[0], episode, vodSourceURL(films[0].ID))
 
 	same := func(what string, got VODFaultyResult, err error, files, done, removed, skipped, failed int) {
 		t.Helper()
@@ -164,8 +165,8 @@ func TestVODFaultyBulk(t *testing.T) {
 	}
 }
 
-// TestVODFaultyBulkAway: a server that is not connected is named; a delete
-// is kept for it, as with a single file.
+// TestVODFaultyBulkAway: a server that is not connected is named, and its
+// files stay: they may be fine when it is back.
 func TestVODFaultyBulkAway(t *testing.T) {
 	r := newRig(t)
 	pool := r.st.Pool()
@@ -198,8 +199,11 @@ func TestVODFaultyBulkAway(t *testing.T) {
 	if err != nil || res.Done != 0 || !errors.As(res.Failed[item], &ve) || ve.key != "error.engine_vod_no_check_on" {
 		t.Fatalf("check: %+v %v", res, err)
 	}
-	if res, err := r.e.DeleteFaultyVOD(r.ctx, []int64{item}, false); err != nil || res.Done != 1 {
-		t.Fatalf("delete: %+v %v", res, err)
+	for _, preview := range []bool{true, false} {
+		res, err := r.e.DeleteFaultyVOD(r.ctx, []int64{item}, preview)
+		if err != nil || res.Done != 0 || res.Files != 0 || !errors.As(res.Failed[item], &ve) || ve.key != "error.engine_vod_not_connected" {
+			t.Fatalf("delete (preview %v): %+v %v", preview, res, err)
+		}
 	}
 }
 

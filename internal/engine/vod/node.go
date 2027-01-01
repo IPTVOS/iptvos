@@ -248,9 +248,9 @@ func newNode(cfg Config, client *http.Client, log *slog.Logger, media ingest.Med
 	return n, nil
 }
 
-func (n *Node) writable() bool {
-	return (n.cfg.Writable == nil || n.cfg.Writable()) && !n.CatchupFirst()
-}
+// writable: the disk has room. A variant is made for a viewer who waits for
+// it, so unlike an import it does not wait for catch-up's disk space.
+func (n *Node) writable() bool { return n.cfg.Writable == nil || n.cfg.Writable() }
 
 // CatchupFirst: imports wait because catch-up needs the disk.
 func (n *Node) CatchupFirst() bool { return n.cfg.CatchupFirst != nil && n.cfg.CatchupFirst() }

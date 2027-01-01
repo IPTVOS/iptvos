@@ -172,3 +172,36 @@ func TestVODDownloadWaitsForCatchup(t *testing.T) {
 	first.Store(false)
 	waitUntil(t, "the download", 5*time.Second, func() bool { return asked.Load() == 1 && a.vodStatus().Imports[0].State != impDownloading })
 }
+
+// While the library's disk is away a request that has an import job is not
+// forgotten: the job could not be deleted with it.
+func TestVODForgetWhileAway(t *testing.T) {
+	dir := t.TempDir()
+	keep, root := filepath.Join(dir, "agent"), filepath.Join(dir, "disk")
+	os.MkdirAll(keep, 0o750)
+	a := New(Config{}, channel.Timing{}, nil)
+	defer a.Close()
+	if err := a.EnableVOD(vod.Config{Library: root + "/library", StateDir: root + "/state", KeepDir: keep}); err != nil {
+		t.Fatal(err)
+	}
+	imp := a.vod.imp
+	imp.mu.Lock()
+	imp.m["move-1"] = &vodImp{Ref: "move-1", Kind: ingest.KindMovie, State: impQueued, Job: "0011"}
+	imp.mu.Unlock()
+	forget := []uplink.VODImport{{Ref: "move-1", Forget: true}}
+	left := func() int { imp.mu.Lock(); defer imp.mu.Unlock(); return len(imp.m) }
+	os.WriteFile(filepath.Join(keep, "vod-library.json"), []byte(`{"library": "`+root+`/library", "id": "ab"}`), 0o640)
+	lib := filepath.Join(root, "library")
+	os.Rename(lib, lib+".away")
+	os.WriteFile(lib, nil, 0o640) // its marker gives an error
+	imp.handle(forget)
+	if left() != 1 {
+		t.Fatal("forgotten while its job stays")
+	}
+	os.Remove(lib)
+	os.Rename(lib+".away", lib)
+	imp.handle(forget)
+	if left() != 0 {
+		t.Fatal("not forgotten")
+	}
+}

@@ -122,6 +122,12 @@ func (e *Engine) vodNoCheck(server uint32) error {
 	return &vodError{http.StatusConflict, "error.engine_vod_no_check_on", []string{"server", e.servers[server].Name}}
 }
 
+func (e *Engine) vodNotConnected(server uint32) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return &vodError{http.StatusConflict, "error.engine_vod_not_connected", []string{"server", e.servers[server].Name}}
+}
+
 // DeleteFaultyVOD deletes the titles' faulty files, and a title with nothing
 // else to play. preview: only counts them. The fault is looked at again in
 // the delete itself: a file found healthy meanwhile stays.
@@ -134,7 +140,10 @@ func (e *Engine) DeleteFaultyVOD(ctx context.Context, items []int64, preview boo
 	for item, files := range by {
 		var ids []int64
 		for _, f := range files {
-			if s := srv[f.home]; s.st != nil && s.st.LibraryGone {
+			if s := srv[f.home]; f.home != 0 && (!s.connected || s.st == nil) {
+				res.Failed[item] = e.vodNotConnected(f.home) // what was wrong may be over when it is back
+				continue
+			} else if s.st != nil && s.st.LibraryGone {
 				res.Failed[item] = e.vodGone(f.home) // the file would stay on its disk
 				continue
 			}

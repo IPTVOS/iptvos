@@ -909,6 +909,9 @@ func (p *Pipeline) conform(j *Job) error {
 		return err
 	}
 	defer rel()
+	if err := p.away(); err != nil { // the wait was long enough for the disk to go
+		return err
+	}
 	dir := p.dir(j)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
@@ -948,6 +951,9 @@ func (p *Pipeline) derive(j *Job) error {
 		return err
 	}
 	defer rel()
+	if err := p.away(); err != nil { // the wait was long enough for the disk to go
+		return err
+	}
 	dir := p.dir(j)
 	mp4 := filepath.Join(dir, "vod.mp4")
 	out := &Output{Dir: dir}
