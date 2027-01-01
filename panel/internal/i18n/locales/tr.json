@@ -582,7 +582,7 @@
   "admin.saved_codes": "Kaydettim",
   "admin.copy": "Kopyala",
   "admin.copied": "Panoya kopyalandı.",
-  "admin.copy_failed": "Kopyalanamadı. Kodları elle seçin.",
+  "admin.copy_failed": "Kopyalanamadı. Metni seçip kendiniz kopyalayın.",
   "admin.download": "İndir",
   "admin.disable": "Kapat",
   "admin.confirm": "Onayla",

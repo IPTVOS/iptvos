@@ -4,7 +4,8 @@ import { CalendarClock, CalendarDays, Clapperboard, Copy, Download, Film, Inbox,
 import { useI18n } from '../lib/i18n';
 import { BrandMark } from '../components/BrandMark';
 import { useBrand, useBrandTitle } from '../lib/brand';
-import { Menu, cn, useToast } from '../components/ui';
+import { Menu, cn } from '../components/ui';
+import { useCopy } from '../components/useCopy';
 import { XC, currentSession, pullResume, saveAccount, setSession, type Account, type UserInfo } from './api';
 import { Login, Refused, panelSays, signIn } from './Login';
 import { useAdultLock } from './adult';
@@ -55,7 +56,7 @@ export function PlayerApp() {
 
 function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout: () => void }) {
   const { t, lang } = useI18n();
-  const toast = useToast();
+  const copy = useCopy();
   const xc = useMemo(() => new XC(acc), [acc]);
   const adult = useAdultLock(xc, info);
   const [view, setView] = useState<View>(() => (sessionStorage.getItem('iptvos.player.view') as View) || 'live');
@@ -112,7 +113,7 @@ function Shell({ acc, info, onLogout }: { acc: Account; info: UserInfo; onLogout
           items={[
             { label: <span className="block text-xs text-muted">{t('ui.expires')}: <b className="text-text">{exp}</b><br />{t('ui.connections')}: <b className="text-text">{info.active_cons} / {info.max_connections === '0' ? '∞' : info.max_connections}</b></span>, onSelect: () => {} },
             'separator',
-            { label: t('ui.copy_m3u'), icon: <Copy />, onSelect: () => navigator.clipboard.writeText(xc.m3uURL(info.playlist_url_style)).then(() => toast(t('ui.copied'))) },
+            { label: t('ui.copy_m3u'), icon: <Copy />, onSelect: () => copy(xc.m3uURL(info.playlist_url_style)) },
             { label: t('ui.download_m3u'), icon: <Download />, onSelect: () => { location.href = xc.m3uURL(info.playlist_url_style); } },
             'separator',
             { label: t('ui.shortcuts'), icon: <Keyboard />, onSelect: showKeys },

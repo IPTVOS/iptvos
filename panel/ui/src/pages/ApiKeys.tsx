@@ -8,6 +8,7 @@ import { useAuth } from '../lib/auth';
 import { fmtBytes, fmtDate, fmtRelative } from '../lib/format';
 import { useApiKeys, useCreateApiKey, useDeleteApiKey, useUpdateApiKey, useWhmcsModule, type ApiKey, type ApiScope } from '../lib/queries';
 import { Alert, Badge, Button, Card, CardBody, CardGrid, CardHeader, Checkbox, Modal, PageHeader, Field, Input, Segmented, Select, Skeleton, Textarea, useConfirm, useToast, EmptyState } from '../components/ui';
+import { useCopy } from '../components/useCopy';
 import { NumberField } from './NumberField';
 
 const SCOPES: ApiScope[] = ['lines:read', 'lines:write', 'packages:read', 'credits:read', 'account:read', 'account:admin', 'storefront:write', 'panel:login'];
@@ -148,7 +149,7 @@ export function WhmcsPage() {
 /** The WHMCS module that comes with this panel: unpacked into WHMCS, it provisions lines with a "WHMCS / provisioning" key. */
 function WhmcsModuleDownload() {
   const { t } = useI18n();
-  const toast = useToast();
+  const copy = useCopy();
   const mod = useWhmcsModule().data;
   if (!mod || mod.offered === false) return null; // before the module's release: nothing about it
   return (
@@ -162,7 +163,7 @@ function WhmcsModuleDownload() {
           <span className="text-xs text-muted">{t('admin.whmcs_module_file', { file: mod.file ?? '', version: mod.version ?? '', size: fmtBytes(mod.size) })}</span>
           {mod.sha256 && (
             <button type="button" className="font-mono text-xs text-muted hover:text-text" title={t('admin.copy')}
-              onClick={() => navigator.clipboard.writeText(mod.sha256!).then(() => toast(t('admin.copied')))}>SHA-256 {mod.sha256.slice(0, 12)}…</button>
+              onClick={() => copy(mod.sha256!)}>SHA-256 {mod.sha256.slice(0, 12)}…</button>
           )}
         </div>
       ) : <p className="text-[13px] text-muted">{t('admin.whmcs_module_none')}</p>}
@@ -293,13 +294,13 @@ function EditDrawer({ apiKey, onClose }: { apiKey: ApiKey; onClose: () => void }
 
 function ShownDrawer({ apiKey, onClose }: { apiKey: string; onClose: () => void }) {
   const { t } = useI18n();
-  const toast = useToast();
+  const copy = useCopy();
   return (
     <Modal open onClose={onClose} width={560} title={t('admin.apikey_created')} footer={<Button variant="primary" onClick={onClose}>{t('admin.done')}</Button>}>
       <Alert tone="warning">{t('admin.apikey_once')}</Alert>
       <div className="flex gap-2">
         <code className="min-w-0 flex-1 rounded-md border border-border bg-surface-2 px-3 py-2 font-mono text-[13px] break-all select-all">{apiKey}</code>
-        <Button icon={<Copy />} onClick={() => navigator.clipboard.writeText(apiKey).then(() => toast(t('admin.copied')))}>{t('admin.copy')}</Button>
+        <Button icon={<Copy />} onClick={() => copy(apiKey)}>{t('admin.copy')}</Button>
       </div>
     </Modal>
   );
@@ -338,7 +339,7 @@ const methodTone: Record<string, 'success' | 'info' | 'warning' | 'danger'> = { 
 export function ApiDocsPage() {
   const { t } = useI18n();
   const { isStaff } = useAuth();
-  const toast = useToast();
+  const copy = useCopy();
   const base = location.origin;
   const curl = (e: (typeof ENDPOINTS)[number]) =>
     `curl -X ${e.method} ${base}${e.path.replace('{id}', '12')} \\\n  -H "Authorization: Bearer ipk_…"` + (e.body ? ` \\\n  -H "Content-Type: application/json" \\\n  -d '${e.body}'` : '');
@@ -370,7 +371,7 @@ export function ApiDocsPage() {
             <div className="relative">
               <pre className="overflow-x-auto rounded-md border border-border bg-surface-2 p-3 pr-12 font-mono text-xs text-text">{curl(e)}</pre>
               <Button size="icon-sm" variant="ghost" icon={<Copy />} className="absolute top-1.5 right-1.5" aria-label={t('admin.copy')}
-                onClick={() => navigator.clipboard.writeText(curl(e)).then(() => toast(t('admin.copied')))} />
+                onClick={() => copy(curl(e))} />
             </div>
           </CardBody>
         </Card>
@@ -384,7 +385,7 @@ export function ApiDocsPage() {
           <div className="relative">
             <pre className="overflow-x-auto rounded-md border border-border bg-surface-2 p-3 pr-12 font-mono text-xs text-text">{VERIFY}</pre>
             <Button size="icon-sm" variant="ghost" icon={<Copy />} className="absolute top-1.5 right-1.5" aria-label={t('admin.copy')}
-              onClick={() => navigator.clipboard.writeText(VERIFY).then(() => toast(t('admin.copied')))} />
+              onClick={() => copy(VERIFY)} />
           </div>
         </CardBody>
       </Card>
@@ -417,7 +418,7 @@ const METHODS = ['get', 'post', 'patch', 'put', 'delete'];
 /** Reseller API v1: the reference, read from the contract (/api/v1/openapi.json). */
 function ResellerAPIv1() {
   const { t } = useI18n();
-  const toast = useToast();
+  const copy = useCopy();
   const doc = useQuery({ queryKey: ['openapi-v1'], queryFn: () => fetch('/api/v1/openapi.json').then((r) => r.ok ? r.json() as Promise<OpenAPIDoc> : Promise.reject(new Error(r.statusText))), staleTime: Infinity });
   const base = location.origin + '/api/v1';
   const ops = Object.entries(doc.data?.paths ?? {}).flatMap(([path, item]) =>
@@ -472,7 +473,7 @@ function ResellerAPIv1() {
                   <div className="relative">
                     <pre className="overflow-x-auto rounded-md border border-border bg-surface-2 p-3 pr-12 font-mono text-xs text-text">{cmd}</pre>
                     <Button size="icon-sm" variant="ghost" icon={<Copy />} className="absolute top-1.5 right-1.5" aria-label={t('admin.copy')}
-                      onClick={() => navigator.clipboard.writeText(cmd).then(() => toast(t('admin.copied')))} />
+                      onClick={() => copy(cmd)} />
                   </div>
                 </CardBody>
               </Card>

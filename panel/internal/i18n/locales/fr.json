@@ -582,7 +582,7 @@
   "admin.saved_codes": "Je les ai enregistrés",
   "admin.copy": "Copier",
   "admin.copied": "Copié dans le presse-papiers.",
-  "admin.copy_failed": "Copie impossible. Sélectionnez les codes manuellement.",
+  "admin.copy_failed": "Copie impossible. Sélectionnez le texte et copiez-le vous-même.",
   "admin.download": "Télécharger",
   "admin.disable": "Désactiver",
   "admin.confirm": "Confirmer",
