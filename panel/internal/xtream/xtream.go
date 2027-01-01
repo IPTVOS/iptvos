@@ -17,7 +17,6 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
-	"fmt"
 	"github.com/IPTVOS/iptvos/internal/engine/vodremote"
 	"github.com/IPTVOS/iptvos/panel/internal/clientip"
 	"io"
@@ -38,6 +37,7 @@ import (
 	"github.com/IPTVOS/iptvos/panel/internal/edge"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/i18n"
+	"github.com/IPTVOS/iptvos/panel/internal/listformat"
 	"github.com/IPTVOS/iptvos/panel/internal/playout"
 	"github.com/IPTVOS/iptvos/panel/internal/secure"
 	"github.com/IPTVOS/iptvos/panel/internal/settings"
@@ -357,40 +357,28 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 	cats, _ := h.st.CachedCategories(r.Context())
 	ord, _ := h.st.OrderingFor(r.Context(), u.ID)
 	placed := place(streams, cats, ord)
-	if typ := q.Get("type"); typ == "enigma2" || typ == "dreambox" || typ == "enigma22_script" {
-		live := placed[:0:0]
-		for _, p := range placed {
-			if p.s.StreamType == "live" {
-				live = append(live, p)
-			}
-		}
-		bouquet := enigmaBouquet(h.serverName(), func(s store.Stream) string {
-			return h.permanentLink(r, u, q.Get("username"), q.Get("password"), s)
-		}, live)
-		w.Header().Set("Cache-Control", "no-store")
-		file := e2File(h.serverName())
-		if typ == "enigma22_script" {
-			w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
-			w.Header().Set("Content-Disposition", `attachment; filename="iptvos-enigma2.sh"`)
-			_, _ = w.Write([]byte(enigmaScript(file, bouquet)))
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="`+file+`"`)
-		_, _ = w.Write([]byte(bouquet))
-		return
+	f, _ := listformat.Lookup(q.Get("type")) // a type nobody knows is M3U Plus, like XC
+	want := kindsOf(q.Get("key"), f.Channels())
+	m3u := f.Key == "m3u" || f.Key == "m3u_plus"
+	// A player loads its playlist again and again, so its links may expire and
+	// be bound (linkguard.go). A receiver keeps its list for months: its links
+	// stay good as long as the line's password.
+	token := secure.PlayToken{LineID: u.ID, PassFP: secure.PasswordFingerprint(u.PasswordHash)}
+	if m3u {
+		token = h.playlistToken(r, u)
 	}
-	token := h.playlistToken(r, u)
-
-	plus := q.Get("type") != "m3u" // m3u_plus is the default, like XC
 	base := panelBase(r)
 	var lib []m3uLibEntry
-	if v.PlaylistLibrary {
+	if v.PlaylistLibrary && (want.movie || want.series) {
 		lib = h.libraryM3U(r, u)
 	}
+	vars := listformat.Vars{Server: h.serverName(), User: u.Username}
+	if f.Key == "m3u_plus" {
+		vars.Guide = h.guideLink(r, u, q.Get("username"), q.Get("password"))
+	}
 	// written as it goes: with the library a playlist can hold hundreds of thousands of lines
-	w.Header().Set("Content-Type", "audio/x-mpegurl; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="playlist.m3u"`)
+	w.Header().Set("Content-Type", f.Mime)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+f.FileName(vars)+`"`)
 	w.Header().Set("Cache-Control", "no-store")
 	var body io.Writer = w
 	w.Header().Add("Vary", "Accept-Encoding")
@@ -402,37 +390,66 @@ func (h *Handler) getPlaylist(w http.ResponseWriter, r *http.Request) {
 	}
 	sb := bufio.NewWriterSize(body, 64<<10)
 	defer sb.Flush()
-	if plus {
-		// Players pick up the guide automatically from the header.
-		epgURL := h.guideLink(r, u, q.Get("username"), q.Get("password"))
-		fmt.Fprintf(sb, "#EXTM3U url-tvg=\"%s\" x-tvg-url=\"%s\"\n", m3uAttr(epgURL), m3uAttr(epgURL))
-	} else {
-		sb.WriteString("#EXTM3U\n")
-	}
-	num := 0 // the library's titles are numbered after the highest channel number
-	for _, p := range placed {
-		s := p.s
-		num = max(num, p.num)
-		if plus {
-			fmt.Fprintf(sb, "#EXTINF:-1 tvg-chno=\"%d\" tvg-id=\"%s\" tvg-name=\"%s\" tvg-logo=\"%s\" group-title=\"%s\"%s,%s\n",
-				p.num, m3uAttr(s.EPGKey()), m3uAttr(s.Name), m3uAttr(logo(base, s.LogoURL)), m3uAttr(p.catName), m3uCatchup(*s), m3uName(s.Name))
-		} else {
-			fmt.Fprintf(sb, "#EXTINF:-1,%s\n", m3uName(s.Name))
+	f.Render(sb, vars, func(yield func(*listformat.Item)) {
+		num := 0 // the library's titles are numbered after the highest channel number
+		for _, p := range placed {
+			s := p.s
+			num = max(num, p.num)
+			if !want.stream(s.StreamType) {
+				continue
+			}
+			it := listformat.Item{Name: s.Name, Group: p.catName, Num: p.num, Logo: logo(base, s.LogoURL),
+				URL: h.streamLink(r, u, q.Get("username"), q.Get("password"), *s, token)}
+			if m3u {
+				it.EPG, it.Extra = s.EPGKey(), m3uCatchup(*s)
+			} else {
+				it.Ref = e2Ref(*s)
+			}
+			yield(&it)
 		}
-		sb.WriteString(h.streamLink(r, u, q.Get("username"), q.Get("password"), *s, token))
-		sb.WriteByte('\n')
-	}
-	for _, e := range lib {
-		num++
-		if plus {
-			fmt.Fprintf(sb, "#EXTINF:-1 tvg-chno=\"%d\" tvg-id=\"\" tvg-name=\"%s\" tvg-logo=\"%s\" group-title=\"%s\",%s\n",
-				num, m3uAttr(e.name), m3uAttr(logo(base, e.logo)), m3uAttr(e.group), m3uName(e.name))
-		} else {
-			fmt.Fprintf(sb, "#EXTINF:-1,%s\n", m3uName(e.name))
+		for _, e := range lib {
+			num++
+			if (e.kind == secure.PlaySeries && !want.series) || (e.kind != secure.PlaySeries && !want.movie) {
+				continue
+			}
+			yield(&listformat.Item{Name: e.name, Group: e.group, Num: num, Logo: logo(base, e.logo),
+				URL: h.libraryLink(base, q.Get("username"), q.Get("password"), e, token)})
 		}
-		sb.WriteString(h.libraryLink(base, q.Get("username"), q.Get("password"), e, token))
-		sb.WriteByte('\n')
+	})
+}
+
+// listKinds is what a list holds: key= of get.php names it, comma separated
+// (live, movie, series), so a receiver with little memory can ask for the
+// channels alone. Without key= it is everything the format takes.
+type listKinds struct{ live, movie, series bool }
+
+func kindsOf(key string, channelsOnly bool) listKinds {
+	k := listKinds{live: true, movie: true, series: true}
+	if key != "" {
+		k = listKinds{} // a word nobody knows adds nothing
+		for _, word := range strings.Split(key, ",") {
+			switch strings.TrimSpace(word) {
+			case "live", "created_live":
+				k.live = true
+			case "movie":
+				k.movie = true
+			case "series":
+				k.series = true
+			}
+		}
 	}
+	if channelsOnly {
+		k.movie, k.series = false, false
+	}
+	return k
+}
+
+// stream: whether a stream of this type is listed (live | vod).
+func (k listKinds) stream(streamType string) bool {
+	if streamType == "vod" {
+		return k.movie
+	}
+	return k.live
 }
 
 // ---- stream redirects ------------------------------------------------------
@@ -960,24 +977,3 @@ func shiftOf(r *http.Request, now time.Time) (start time.Time, minutes int, ok b
 	// "shift" names no end: it plays on up to now
 	return time.Unix(utc, 0), int(min((now.Unix()-utc)/60, maxShiftMinutes)), true
 }
-
-// m3uName is a name as it may appear after the comma of #EXTINF: one line,
-// no control characters (a name could otherwise add entries to the playlist).
-func m3uName(s string) string {
-	if strings.IndexFunc(s, m3uBad) < 0 {
-		return s
-	}
-	return strings.Map(func(c rune) rune {
-		if m3uBad(c) {
-			return ' '
-		}
-		return c
-	}, s)
-}
-
-// m3uAttr is a value inside the double quotes of an #EXTINF attribute.
-func m3uAttr(s string) string {
-	return strings.ReplaceAll(m3uName(s), "\"", "'")
-}
-
-func m3uBad(c rune) bool { return c < 0x20 || c == 0x7f || c == 0x2028 || c == 0x2029 || c == 0x85 }
