@@ -26,7 +26,8 @@ import (
 // /c/ when the per-line portal is off) and sign in with their MAC address:
 //
 //	POST /s/<token>/stb/api/login   mac, sn, model, device_id   (also /stb/api/login)
-//	GET  /stb/api/ping              username, password=<session>   (every minute)
+//	GET  /stb/api/ping              username, password=<session>   (every minute);
+//	                                messages=1: a message for the screen comes back (boxmessages.go)
 //
 // The box never gets a password. It gets a session token that the portal
 // uses in place of the password on player_api.php, the line API and the
@@ -531,9 +532,17 @@ func (h *Handler) stbPing(w http.ResponseWriter, r *http.Request) {
 		httpx.Text(w, r, h.b, http.StatusUnauthorized, "error.stb_session")
 		return
 	}
-	if _, r, err := h.authenticate(r, q.Get("username"), q.Get("password")); err != nil {
+	u, r, err := h.authenticate(r, q.Get("username"), q.Get("password"))
+	if err != nil {
 		h.authError(w, r, err)
 		return
+	}
+	// a page loaded before it knew messages does not ask for them: none is lost on it
+	if q.Get("messages") == "1" {
+		if m := h.nextBoxMessage(r, u); m != nil {
+			httpx.JSON(w, http.StatusOK, map[string]any{"message": m})
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -174,7 +174,7 @@ func (h *Handler) stalker(w http.ResponseWriter, r *http.Request) {
 		h.stalkerSTB(w, r, s, action)
 		return
 	case "watchdog":
-		stalkerJSON(w, map[string]any{"data": []any{}, "additional_services_on": "1", "msgs": 0})
+		h.stalkerEvents(w, r, s, action)
 		return
 	}
 	if s.u == nil || s.err != nil {
@@ -293,7 +293,7 @@ func (h *Handler) stalkerSTB(w http.ResponseWriter, r *http.Request, s *stalkerS
 			"disabled_modules": []string{"karaoke", "audioclub", "radio", "anec", "game", "weather", "downloads", "records", "remote_pvr", "cities_list", "vclub_adv", "course", "ex", "tvcost", "mediaplayer"},
 		})
 	case "get_events":
-		stalkerJSON(w, map[string]any{"data": []any{}, "additional_services_on": "1", "msgs": 0})
+		h.stalkerEvents(w, r, s, action)
 	case "get_storages":
 		stalkerJSON(w, []any{})
 	case "set_parent_password":

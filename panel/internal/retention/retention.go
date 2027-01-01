@@ -73,6 +73,10 @@ func (s *Service) Prune(ctx context.Context) (map[string]int64, error) {
 	if err := s.st.PruneMailFailures(ctx); err != nil && firstErr == nil {
 		firstErr = err
 	}
+	// Messages on set-top boxes stay listed for 30 days.
+	if err := s.st.PruneBoxMessages(ctx, v.BroadcastMessage); err != nil && firstErr == nil {
+		firstErr = err
+	}
 	s.mu.Lock()
 	s.lastRun, s.last = time.Now(), out
 	s.mu.Unlock()
