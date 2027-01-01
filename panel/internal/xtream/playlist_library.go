@@ -146,7 +146,7 @@ func (h *Handler) libraryM3U(r *http.Request, u *store.User) []m3uLibEntry {
 	lc := h.libCats(ctx, u)
 	movies, series := libraryViews(ctx, h.st, h.vod, libs, lc, "movie"), libraryViews(ctx, h.st, h.vod, libs, lc, "series")
 	if h.perWork(u) {
-		p := h.versionPref(ctx, u, "")
+		p := h.versionPref(ctx, u)
 		onePerWork(movies, p)
 		onePerWork(series, p)
 	}

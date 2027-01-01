@@ -66,13 +66,20 @@ type versionPref struct {
 	works  *store.WorkIndex  // the works with several versions and their primary ones
 }
 
-// versionPref reads a line's preferences; catLang is the language of the
-// category a title was opened from ("" = none).
-func (h *Handler) versionPref(ctx context.Context, u *store.User, catLang string) *versionPref {
-	p := &versionPref{chosen: map[int64][]int64{}}
+// versionPref reads a line's preferences for its lists, with the index of
+// every work that has several versions.
+func (h *Handler) versionPref(ctx context.Context, u *store.User) *versionPref {
+	var works *store.WorkIndex
 	if h.vod != nil {
-		p.works, _ = h.vod.Works(ctx)
+		works, _ = h.vod.Works(ctx)
 	}
+	return h.versionPrefOf(ctx, u, "", works)
+}
+
+// versionPrefOf reads a line's preferences among the works of an index;
+// catLang is the language of the category a title was opened from ("" = none).
+func (h *Handler) versionPrefOf(ctx context.Context, u *store.User, catLang string, works *store.WorkIndex) *versionPref {
+	p := &versionPref{chosen: map[int64][]int64{}, works: works}
 	if p.works == nil {
 		p.works = &store.WorkIndex{}
 	}
@@ -231,7 +238,11 @@ func (h *Handler) lineVersions(ctx context.Context, u *store.User, it *store.VOD
 		return []lineVersion{self}, it.ID
 	}
 	var vs []version
+	one := &store.WorkIndex{Primary: map[int64]int64{}} // this work alone: a title's info never reads the whole index
 	for _, m := range members {
+		if m.Primary {
+			one.Primary[it.WorkID] = m.ID
+		}
 		x := self
 		if m.ID != it.ID {
 			o, ov, ok := h.lineTitle(ctx, u, m.ID, 0)
@@ -243,7 +254,7 @@ func (h *Handler) lineVersions(ctx context.Context, u *store.User, it *store.VOD
 		out = append(out, x)
 		vs = append(vs, version{x.it, x.langs})
 	}
-	def = h.versionPref(ctx, u, catLang).pick(it.WorkID, vs).ID
+	def = h.versionPrefOf(ctx, u, catLang, one).pick(it.WorkID, vs).ID
 	sort.SliceStable(out, func(i, j int) bool { return out[i].it.ID == def && out[j].it.ID != def })
 	return out, def
 }

@@ -116,7 +116,7 @@ func (h *Handler) libraries(ctx context.Context, u *store.User, kind string) []l
 	}
 	views := libraryViews(ctx, h.st, h.vod, libs, h.libCats(ctx, u), kind)
 	if h.perWork(u) {
-		onePerWork(views, h.versionPref(ctx, u, ""))
+		onePerWork(views, h.versionPref(ctx, u))
 	}
 	return views
 }
