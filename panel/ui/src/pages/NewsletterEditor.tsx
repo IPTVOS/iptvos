@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -67,7 +67,7 @@ function Editor({ n, state }: { n: Newsletter | null; state: ListState }) {
   const [at, setAt] = useState('');
   const [saveTpl, setSaveTpl] = useState(false);
   const count = useQuery({ queryKey: ['nl-audience', f.lang, f.audience], queryFn: () => api<{ count: number; skipped?: number }>('GET', `/api/admin/newsletters/audience?lang=${f.lang}&audience=${f.audience}`) });
-  const audience = count.data?.count ?? 0;
+  const audience = count.data?.count;
   const leave = useLeaveGuard(!saved);
   const ready = !!f.subject.trim() && !!f.body.trim();
   // a copy of an earlier newsletter (?from=<id>)
@@ -79,15 +79,27 @@ function Editor({ n, state }: { n: Newsletter | null; state: ListState }) {
   }, [src.data]);
   const change = (v: Partial<Form>) => { setF((x) => ({ ...x, ...v })); setSaved(false); };
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(''); try { await fn(); } catch (e) { setErr(e instanceof ApiError ? e.message : String(e)); } finally { setBusy(false); } };
+  const shown = useRef(f); // what the page shows now
+  shown.current = f;
+  const onPanel = useRef(id);
+  const written = useRef<Form | null>(null); // what the panel has of it
   const save = async () => {
-    const r = await api<Newsletter>(id ? 'PUT' : 'POST', id ? `/api/admin/newsletters/${id}` : '/api/admin/newsletters', f);
-    setSaved(true); qc.invalidateQueries({ queryKey: ['newsletters'] });
+    const sent = shown.current, nid = onPanel.current;
+    const r = await api<Newsletter>(nid ? 'PUT' : 'POST', nid ? `/api/admin/newsletters/${nid}` : '/api/admin/newsletters', sent);
+    written.current = sent;
+    onPanel.current = r.id;
     setId(r.id);
+    if (shown.current === sent) setSaved(true); // typed meanwhile: not saved yet
+    qc.setQueryData<One>(['newsletter', r.id], (x) => x && { ...x, newsletter: { ...x.newsletter, ...sent } }); // it is opened again from here
+    qc.invalidateQueries({ queryKey: ['newsletters'] });
+    qc.invalidateQueries({ queryKey: ['newsletter', r.id] });
     return r.id;
   };
+  /** Saves until the panel has what the page shows: that is what goes out. */
+  const saveAll = async () => { let nid = await save(); while (written.current !== shown.current) nid = await save(); return nid; };
   // A new one gets its own address when the action is through, not before: that opens another editor, and
   // an error of the action would be shown in the one that is gone.
-  const settle = (nid: number) => { if (!n) leave(() => nav(`/newsletter/${nid}`, { replace: true })); };
+  const settle = (nid: number) => { if (!n && written.current === shown.current) leave(() => nav(`/newsletter/${nid}`, { replace: true })); };
   const test = () => run(async () => {
     const nid = await save();
     const r = await api<{ ok: boolean; error?: string; to?: string }>('POST', `/api/admin/newsletters/${nid}/test`);
@@ -95,15 +107,15 @@ function Editor({ n, state }: { n: Newsletter | null; state: ListState }) {
     toast(t('admin.nl_test_sent', { to: r.to ?? '' })); settle(nid);
   });
   const send = () => run(async () => {
-    const msg = t('admin.nl_send_confirm_own', { n: audience });
+    const msg = t('admin.nl_send_confirm_own', { n: audience ?? 0 });
     if (!(await confirm({ title: t('admin.nl_send_confirm_title'), description: msg, confirmLabel: t('admin.nl_send'), cancelLabel: t('admin.cancel') }))) return;
-    const nid = await save();
+    const nid = await saveAll();
     await api('POST', `/api/admin/newsletters/${nid}/send`);
     qc.invalidateQueries({ queryKey: ['newsletters'] }); qc.invalidateQueries({ queryKey: ['newsletter', nid] });
-    toast(t('admin.nlx_sending')); settle(nid);
+    toast(t('admin.nlx_sending')); if (!n) leave(() => nav(`/newsletter/${nid}`, { replace: true }));
   });
   const schedule = () => run(async () => {
-    const nid = await save();
+    const nid = await saveAll();
     await api('POST', `/api/admin/newsletters/${nid}/schedule`, { at: new Date(at).toISOString() });
     qc.invalidateQueries({ queryKey: ['newsletters'] }); qc.invalidateQueries({ queryKey: ['newsletter', nid] });
     toast(t('admin.nl_scheduled', { when: dateTime(at) })); leave(() => nav('/newsletter'));
@@ -159,17 +171,19 @@ function Editor({ n, state }: { n: Newsletter | null; state: ListState }) {
                   <option value="">{t('admin.nl_lang_all')}</option>
                   {state.langs.map((l) => <option key={l} value={l}>{languageName(l)}</option>)}
                 </Select>
-                <p className="text-2xl font-semibold tabular-nums text-text">{audience.toLocaleString(formatLocale())}<span className="ml-1.5 text-sm font-normal text-text-2">{t('admin.nlx_recipients')}</span></p>
+                {count.isLoadingError ? (
+                  <Alert tone="danger" action={<Button size="sm" loading={count.isFetching} onClick={() => void count.refetch()}>{t('ui.retry')}</Button>}>{t('admin.nlx_count_failed')}</Alert>
+                ) : <p className="text-2xl font-semibold tabular-nums text-text" aria-busy={audience === undefined}>{audience === undefined ? '…' : audience.toLocaleString(formatLocale())}<span className="ml-1.5 text-sm font-normal text-text-2">{t('admin.nlx_recipients')}</span></p>}
                 {!!count.data?.skipped && <p className="-mt-2 text-xs text-text-2">{t('admin.nlx_skipped', { n: count.data.skipped.toLocaleString(formatLocale()) })}</p>}
                 <Switch checked={f.track} onChange={(v) => change({ track: v })} label={t('admin.nl_track')} description={t('admin.nl_track_hint')} />
               </CardBody>
             </Card>
             <SendingCard state={state} audience={audience} />
             <Card><CardBody className="space-y-3">
-              <Button variant="primary" className="w-full justify-center" icon={<Megaphone />} loading={busy} disabled={!ready || audience === 0} onClick={send}>{t('admin.nl_send')}</Button>
+              <Button variant="primary" className="w-full justify-center" icon={<Megaphone />} loading={busy} disabled={!ready || !audience} onClick={send}>{t('admin.nl_send')}</Button>
               <div className="flex gap-2">
                 <Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} aria-label={t('admin.nl_schedule_at')} className="min-w-0 flex-1" />
-                <Button icon={<CalendarClock />} disabled={!ready || audience === 0 || !at} loading={busy} onClick={schedule}>{t('admin.nl_schedule')}</Button>
+                <Button icon={<CalendarClock />} disabled={!ready || !audience || !at} loading={busy} onClick={schedule}>{t('admin.nl_schedule')}</Button>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <Button icon={<Save />} loading={busy} disabled={!ready} onClick={() => run(async () => { const nid = await save(); toast(t('admin.saved')); settle(nid); })}>{t('admin.nl_save')}</Button>
@@ -193,8 +207,9 @@ function Preview({ f }: { f: Form }) {
   const [subject, setSubject] = useState('');
   useEffect(() => {
     if (!f.subject.trim() || !f.body.trim()) return;
-    const tm = setTimeout(() => { api<{ html: string; subject: string }>('POST', '/api/admin/newsletters/preview', f).then((r) => { setHtml(r.html); setSubject(r.subject); }, () => {}); }, 200);
-    return () => clearTimeout(tm);
+    let current = true; // a slow answer does not replace a later one
+    const tm = setTimeout(() => { api<{ html: string; subject: string }>('POST', '/api/admin/newsletters/preview', f).then((r) => { if (!current) return; setHtml(r.html); setSubject(r.subject); }, () => {}); }, 200);
+    return () => { current = false; clearTimeout(tm); };
   }, [f]);
   return (
     <Card className="overflow-hidden">

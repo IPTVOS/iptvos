@@ -5921,6 +5921,7 @@
   "admin.nlx_tpl_saved": "Modèle enregistré",
   "admin.nlx_tpl_delete": "Supprimer le modèle",
   "admin.nlx_recipients": "destinataires",
+  "admin.nlx_count_failed": "Le nombre de destinataires n’a pas pu être lu. La newsletter peut partir dès qu’il est connu.",
   "admin.nlx_sending": "La newsletter part",
   "admin.nlx_test_short": "Test à moi",
   "admin.nlx_gallery": "Choisissez un départ",

@@ -5921,6 +5921,7 @@
   "admin.nlx_tpl_saved": "Plantilla guardada",
   "admin.nlx_tpl_delete": "Eliminar plantilla",
   "admin.nlx_recipients": "destinatarios",
+  "admin.nlx_count_failed": "No se pudo leer el número de destinatarios. El boletín se puede enviar en cuanto se conozca.",
   "admin.nlx_sending": "El boletín se está enviando",
   "admin.nlx_test_short": "Prueba a mí",
   "admin.nlx_gallery": "Elija un comienzo",

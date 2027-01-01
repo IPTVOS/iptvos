@@ -5921,6 +5921,7 @@
   "admin.nlx_tpl_saved": "Şablon kaydedildi",
   "admin.nlx_tpl_delete": "Şablonu sil",
   "admin.nlx_recipients": "alıcı",
+  "admin.nlx_count_failed": "Alıcı sayısı okunamadı. Sayı belli olunca bülten gönderilebilir.",
   "admin.nlx_sending": "Bülten gönderiliyor",
   "admin.nlx_test_short": "Bana test",
   "admin.nlx_gallery": "Bir başlangıç seçin",

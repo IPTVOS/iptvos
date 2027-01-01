@@ -5921,6 +5921,7 @@
   "admin.nlx_tpl_saved": "Vorlage gespeichert",
   "admin.nlx_tpl_delete": "Vorlage löschen",
   "admin.nlx_recipients": "Empfänger",
+  "admin.nlx_count_failed": "Die Zahl der Empfänger konnte nicht gelesen werden. Der Newsletter kann verschickt werden, sobald sie bekannt ist.",
   "admin.nlx_sending": "Der Newsletter wird versendet",
   "admin.nlx_test_short": "Test an mich",
   "admin.nlx_gallery": "Wähle einen Start",

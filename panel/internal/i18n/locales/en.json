@@ -5921,6 +5921,7 @@
   "admin.nlx_tpl_saved": "Template saved",
   "admin.nlx_tpl_delete": "Delete template",
   "admin.nlx_recipients": "recipients",
+  "admin.nlx_count_failed": "The number of recipients could not be read. The newsletter can be sent once it is known.",
   "admin.nlx_sending": "The newsletter is going out",
   "admin.nlx_test_short": "Test to me",
   "admin.nlx_gallery": "Choose a start",
