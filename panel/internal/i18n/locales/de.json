@@ -9352,5 +9352,18 @@
   "admin.adv_keep_times_hint": "Jeden Tag, in der Zeitzone des Panels. Das Ende darf nach Mitternacht liegen.",
   "admin.adv_keep_times_same": "Beginn und Ende müssen verschieden sein.",
   "admin.adv_keep_from": "Von",
-  "admin.adv_keep_to": "Bis"
+  "admin.adv_keep_to": "Bis",
+  "error.bulk_delay_needs_catchup": "Minute Delay braucht Catch-up auf diesem Kanal und muss kürzer sein als dessen Aufnahme.",
+  "admin.bulk_adv_title": "Erweiterte Optionen",
+  "admin.bulk_adv_desc": "Jede Option bleibt, wie der jeweilige Kanal sie hat, bis du sie hier änderst.",
+  "admin.bulk_adv_leave": "Unverändert lassen",
+  "admin.bulk_adv_set": "Setzen auf",
+  "admin.bulk_adv_delay_hint": "Nur für Kanäle mit Catch-up; die Verzögerung muss kürzer sein als deren Aufnahme.",
+  "admin.bulk_adv_untouched": "Noch ist nichts geändert.",
+  "admin.bulk_adv_counting": "Kanäle werden gezählt …",
+  "admin.bulk_adv_change": "{n} von {total} Kanälen werden geändert.",
+  "admin.bulk_adv_unchanged": "{n} haben diese Optionen schon.",
+  "admin.bulk_adv_refused": "{n} können die Änderung nicht übernehmen und bleiben, wie sie sind:",
+  "admin.bulk_adv_refused_more": "… und {n} weitere.",
+  "admin.bulk_unchanged": "{n} waren schon so."
 }

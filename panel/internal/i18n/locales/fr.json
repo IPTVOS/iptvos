@@ -9352,5 +9352,18 @@
   "admin.adv_keep_times_hint": "Chaque jour, dans le fuseau horaire du panel. La fin peut se situer après minuit.",
   "admin.adv_keep_times_same": "Le début et la fin doivent être différents.",
   "admin.adv_keep_from": "De",
-  "admin.adv_keep_to": "À"
+  "admin.adv_keep_to": "À",
+  "error.bulk_delay_needs_catchup": "Minute Delay exige le catch-up sur cette chaîne et doit être plus court que son enregistrement.",
+  "admin.bulk_adv_title": "Options avancées",
+  "admin.bulk_adv_desc": "Chaque option reste telle que chaque chaîne l’a, tant que vous ne la modifiez pas ici.",
+  "admin.bulk_adv_leave": "Laisser tel quel",
+  "admin.bulk_adv_set": "Régler sur",
+  "admin.bulk_adv_delay_hint": "Uniquement pour les chaînes avec catch-up ; le retard doit être plus court que leur enregistrement.",
+  "admin.bulk_adv_untouched": "Rien n’est encore modifié.",
+  "admin.bulk_adv_counting": "Décompte des chaînes…",
+  "admin.bulk_adv_change": "{n} chaînes sur {total} seront modifiées.",
+  "admin.bulk_adv_unchanged": "{n} ont déjà ces options.",
+  "admin.bulk_adv_refused": "{n} ne peuvent pas recevoir la modification et restent telles quelles :",
+  "admin.bulk_adv_refused_more": "… et {n} autres.",
+  "admin.bulk_unchanged": "{n} l’étaient déjà."
 }

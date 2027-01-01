@@ -9352,5 +9352,18 @@
   "admin.adv_keep_times_hint": "Her gün, panelin saat diliminde. Bitiş gece yarısından sonra olabilir.",
   "admin.adv_keep_times_same": "Başlangıç ve bitiş farklı olmalıdır.",
   "admin.adv_keep_from": "Başlangıç",
-  "admin.adv_keep_to": "Bitiş"
+  "admin.adv_keep_to": "Bitiş",
+  "error.bulk_delay_needs_catchup": "Minute Delay için bu kanalda geri izleme gerekir ve gecikme kayıttan kısa olmalıdır.",
+  "admin.bulk_adv_title": "Gelişmiş seçenekler",
+  "admin.bulk_adv_desc": "Burada değiştirmediğiniz her seçenek, her kanalda olduğu gibi kalır.",
+  "admin.bulk_adv_leave": "Olduğu gibi bırak",
+  "admin.bulk_adv_set": "Şuna ayarla",
+  "admin.bulk_adv_delay_hint": "Yalnızca geri izlemesi olan kanallar için; gecikme kayıttan kısa olmalıdır.",
+  "admin.bulk_adv_untouched": "Henüz hiçbir şey değiştirilmedi.",
+  "admin.bulk_adv_counting": "Kanallar sayılıyor…",
+  "admin.bulk_adv_change": "{total} kanaldan {n} tanesi değişecek.",
+  "admin.bulk_adv_unchanged": "{n} kanalda bu seçenekler zaten böyle.",
+  "admin.bulk_adv_refused": "{n} kanal bu değişikliği alamıyor ve olduğu gibi kalıyor:",
+  "admin.bulk_adv_refused_more": "… ve {n} kanal daha.",
+  "admin.bulk_unchanged": "{n} tanesi zaten böyleydi."
 }

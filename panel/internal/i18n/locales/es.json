@@ -9352,5 +9352,18 @@
   "admin.adv_keep_times_hint": "Todos los días, en la zona horaria del panel. El final puede ser después de medianoche.",
   "admin.adv_keep_times_same": "El inicio y el final deben ser distintos.",
   "admin.adv_keep_from": "Desde",
-  "admin.adv_keep_to": "Hasta"
+  "admin.adv_keep_to": "Hasta",
+  "error.bulk_delay_needs_catchup": "Minute Delay necesita catch-up en este canal y debe ser más corto que su grabación.",
+  "admin.bulk_adv_title": "Opciones avanzadas",
+  "admin.bulk_adv_desc": "Cada opción queda como la tiene cada canal hasta que la cambie aquí.",
+  "admin.bulk_adv_leave": "Dejar como está",
+  "admin.bulk_adv_set": "Fijar en",
+  "admin.bulk_adv_delay_hint": "Solo para canales con catch-up; el retraso debe ser más corto que su grabación.",
+  "admin.bulk_adv_untouched": "Todavía no se ha cambiado nada.",
+  "admin.bulk_adv_counting": "Contando los canales…",
+  "admin.bulk_adv_change": "Cambiarán {n} de {total} canales.",
+  "admin.bulk_adv_unchanged": "{n} ya tienen estas opciones.",
+  "admin.bulk_adv_refused": "{n} no admiten el cambio y quedan como están:",
+  "admin.bulk_adv_refused_more": "… y {n} más.",
+  "admin.bulk_unchanged": "{n} ya estaban así."
 }

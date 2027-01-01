@@ -9352,5 +9352,18 @@
   "admin.adv_keep_times_hint": "Every day, in the panel's time zone. The end may lie after midnight.",
   "admin.adv_keep_times_same": "Start and end must differ.",
   "admin.adv_keep_from": "From",
-  "admin.adv_keep_to": "Until"
+  "admin.adv_keep_to": "Until",
+  "error.bulk_delay_needs_catchup": "Minute Delay needs catch-up on this channel and must be shorter than its recording.",
+  "admin.bulk_adv_title": "Advanced options",
+  "admin.bulk_adv_desc": "Every option stays as each channel has it until you change it here.",
+  "admin.bulk_adv_leave": "Leave as is",
+  "admin.bulk_adv_set": "Set to",
+  "admin.bulk_adv_delay_hint": "Only for channels with catch-up; the delay must be shorter than their recording.",
+  "admin.bulk_adv_untouched": "Nothing is changed yet.",
+  "admin.bulk_adv_counting": "Counting the channels…",
+  "admin.bulk_adv_change": "{n} of {total} channels will change.",
+  "admin.bulk_adv_unchanged": "{n} have these options already.",
+  "admin.bulk_adv_refused": "{n} cannot take the change and stay as they are:",
+  "admin.bulk_adv_refused_more": "… and {n} more.",
+  "admin.bulk_unchanged": "{n} were like this already."
 }

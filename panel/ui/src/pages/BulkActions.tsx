@@ -1,6 +1,6 @@
 import { isResellerRole } from '../lib/types';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MessageSquare, MonitorSmartphone } from 'lucide-react';
+import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MessageSquare, MonitorSmartphone, SlidersHorizontal } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { BULK_SYNC_MAX, OWN_PACKAGE, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
@@ -11,6 +11,7 @@ import { startText } from './StartReasons';
 import { ServerTree, useEngineServers, type EngineServer } from './ChannelEngineServers';
 import { normaliseTree, type SourceMode, type TreeRow } from '../lib/serverTree';
 import { ARCHIVE_DAYS } from './ChannelAdvanced';
+import { BulkAdvancedDialog } from './BulkAdvanced';
 import { OffsetSelect } from './EPGPicker';
 import { RESTART_OFF, RestartScheduleFields } from './StreamRestart';
 import type { Package, RestartSchedule } from '../lib/types';
@@ -27,7 +28,7 @@ function useResult(kind: Kind, onFailed: (r: BulkResult) => void) {
   const toast = useToast();
   return (r: BulkResult) => {
     const never = r.never_expires ? ' ' + t('admin.bulk_never_expires', { n: r.never_expires }) : '';
-    const noBox = r.no_box ? ' ' + t('admin.bulk_no_box', { n: r.no_box }) : '';
+    const noBox = (r.no_box ? ' ' + t('admin.bulk_no_box', { n: r.no_box }) : '') + (r.unchanged ? ' ' + t('admin.bulk_unchanged', { n: r.unchanged }) : '');
     const unclear = r.unclear_ids?.length ? ' ' + t(`admin.bulk_unclear_${kind}`, { n: r.unclear_ids.length }) : '';
     if (r.failed.length === 0 && !unclear) toast(t('admin.bulk_done', { n: r.ok }) + never + noBox);
     else {
@@ -113,6 +114,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
   const [dialog, setDialogState] = useState<Dialog>(null);
   const [blocked, setBlocked] = useState(false); // the dialog cannot be confirmed yet (its price is unknown or too high)
   const setDialog = (d: Dialog) => { setBlocked(false); setDialogState(d); };
+  const [advanced, setAdvanced] = useState(false); // the Advanced options window (BulkAdvanced.tsx)
   const ownJob = useRef(''); // the job started here with the selection of now
   const startedHere = useRef('');
   const cats = useCategories();
@@ -342,6 +344,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
                   { label: t('admin.archive_title'), icon: <History />, onSelect: () => valueDialog(t('admin.archive_title'), (set) => <ArchiveBody set={set} />, 'archive_days') },
                   { label: t('admin.source_user_agent'), icon: <MonitorSmartphone />, onSelect: () => valueDialog(t('admin.source_user_agent'), (set) => <HeaderBody set={set} field="source_user_agent" />, 'user_agent') },
                   { label: t('admin.source_referer'), icon: <Link2 />, onSelect: () => valueDialog(t('admin.source_referer'), (set) => <HeaderBody set={set} field="source_referer" />, 'referer') },
+                  ...(isStaff && engineServers ? [{ label: t('admin.bulk_adv_title'), icon: <SlidersHorizontal />, onSelect: () => setAdvanced(true) }] : []),
                 ]} />
             </>
           );
@@ -361,6 +364,8 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
         <Act icon={<Trash2 />} danger onClick={remove}>{t('admin.delete')}</Act>
       </BulkBar>
       {dialog && <ParamDrawer d={dialog} count={ids.length} busy={bulk.isPending || starting} blocked={blocked} onClose={() => setDialog(null)} onError={failedRun} />}
+      {advanced && <BulkAdvancedDialog ids={ids} busy={bulk.isPending || starting} onClose={() => setAdvanced(false)}
+        onApply={(extra) => run('advanced', extra).then(() => setAdvanced(false), failedRun)} />}
       {failed && <FailedDrawer r={failed} kind={kind} kept={failedKept} onClose={() => setFailed(null)} />}
       {job && <BulkJobModal kind={kind} id={job} kept={startedHere.current === job} onFinished={jobFinished} onClose={() => {
         // a job that goes on has taken the selection with it: a second click must not do it all again
