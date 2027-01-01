@@ -203,41 +203,121 @@ Ausnahmen:
 Shop, Logins und Streams still. Stell das Panel hinter Cloudflare, lass nur
 Cloudflare und deine Load Balancer durch die Firewall und binde Stream-Links an den
 Zuschauer. Streams laufen weiterhin direkt von den Load Balancern (keine doppelte
-Bandbreite).“
+Bandbreite). Nichts davon ist nötig: Das Panel läuft auch ganz ohne Cloudflare.“
 
 Jede Karte hat ein **Was ist das?** mit „Was es macht“, „Was es bringt“ und
 „Empfohlen“.
 
 ### 4.1 Cloudflare vor dem Panel
 
-Ein Kennzeichen zeigt, ob du die Seite gerade über Cloudflare oder direkt
-aufrufst.
+Der Hauptserver kann hinter dem Proxy von Cloudflare laufen, muss es aber nicht.
+Ohne Cloudflare funktioniert alles wie bisher; auf dieser Seite muss dann nichts
+eingeschaltet werden. Streamserver laufen nie hinter Cloudflare: Ihre Einträge
+bleiben auf „DNS only“.
 
-- **Cloudflare-Modus** (Vorgabe aus): „Die von Cloudflare gemeldete
-  Besucheradresse (CF-Connecting-IP) verwenden – nur aus den Netzen von Cloudflare
-  akzeptiert.“
+**Wie das Panel die Adresse des Besuchers erfährt.** Cloudflare meldet sie in
+einem Header (CF-Connecting-IP). Das Panel glaubt diesem Header nur, wenn die
+Anfrage wirklich aus einem der Netze von Cloudflare kommt, über IPv4 oder IPv6 –
+und zwar egal, ob der **Cloudflare-Modus** an oder aus ist. Von jeder anderen
+Adresse zählt der Header nicht; niemand kann damit eine Adresse fälschen.
+Sperren, Verbindungslimits, Länderregeln und gebundene Playlist-Links treffen
+deshalb einen Besucher und nicht alle hinter Cloudflare, auch an dem Tag, an dem
+du eine Domain hinter Cloudflare stellst und den Modus noch nicht umgeschaltet
+hast.
+
+Ein Kennzeichen auf der Karte zeigt, ob du die Seite gerade über Cloudflare oder
+direkt aufrufst.
+
+- **Cloudflare-Modus** (Vorgabe aus): „Main läuft hinter Cloudflare: Die Liste
+  der Netze wird täglich erneuert, und das Panel meldet, wenn der Modus nicht zu
+  den Anfragen passt.“ Ist der Modus aus, nutzt das Panel seine eingebaute Liste
+  und fragt Cloudflare nicht an.
 - Darunter steht, welche Adresse das Panel von dir sieht und wie viele
-  Cloudflare-Netze es kennt. Die Liste ist eingebaut und wird, solange der Modus an
-  ist, täglich bei Cloudflare aktualisiert.
+  Cloudflare-Netze es kennt.
 
-**So richtest du es ein**:
+**Das Panel merkt es von selbst.** Zwei Hinweise erscheinen auf dieser Seite und
+bei den Hinweisen zum Zustand auf dem Dashboard:
 
-1. „Füge deine Domain bei Cloudflare hinzu (Free-Plan) und richte ihre Einträge
-   auf den Hauptserver.“
-2. „Stell die Einträge für Panel, Login-DNS und Shop auf "Proxied" (orange Wolke);
-   Auslieferungs-Domains bleiben auf "DNS only".“
-3. „SSL/TLS-Modus "Full (strict)" – der Server behält sein eigenes Zertifikat.“
-4. „Schalte hier den Cloudflare-Modus ein und führe unten den Leak-Check aus.“
+| Hinweis | Was er bedeutet | Was du tust |
+|---|---|---|
+| **Besucher kommen über Cloudflare, aber der Cloudflare-Modus ist aus** | Anfragen kommen aus den Netzen von Cloudflare. | **Cloudflare-Modus einschalten** im Hinweis: ein Klick. |
+| **Der Cloudflare-Modus ist an, aber niemand kommt über Cloudflare** | Von den letzten Anfragen kam keine über Cloudflare. | Den Eintrag bei Cloudflare auf „Proxied“ stellen oder **Cloudflare-Modus ausschalten**. |
+
+**Main hinter Cloudflare, Schritt für Schritt.** Die Karte zeigt sieben Schritte.
+Jeder zeigt von selbst, ob er **Erledigt**, **Offen** oder **Optional** ist oder
+einen **Fehler** hat:
+
+| Schritt | Erledigt, wenn |
+|---|---|
+| **Domain bei Cloudflare** | Ein Name des Panels die Nameserver von Cloudflare nutzt. |
+| **Einträge** | Ein Name von Main „Proxied“ ist und kein Name eines Streamservers. |
+| **SSL/TLS-Modus** | Die Cloudflare-Prüfung die Verschlüsselung in Ordnung fand. Stell „Full (strict)“ ein, nie „Flexible“. |
+| **API-Token** | Unter **Einstellungen › Domains** ein Token verbunden ist. Optional. |
+| **Cloudflare-Modus** | Der Modus an ist. |
+| **Cloudflare-Prüfung** | Die letzte Prüfung aller Domains keinen schweren Fehler fand. |
+| **Leak-Check** | Der Leak-Check (4.3) gelaufen ist und nichts zu warnen fand. |
+
+#### Cloudflare-Prüfung
+
+**Cloudflare prüfen** fragt jede Domain des Panels über Cloudflare so, wie
+Browser, Apps und Boxen es tun, und liest die Einstellungen der Zone, wenn der
+API-Token es darf. Sie ändert nichts. Dieselbe Prüfung für eine einzelne Domain
+findest du unter **Einstellungen › Domains**, **Aktionen**, **Cloudflare prüfen**.
+Zu jedem Fehler steht da, was falsch ist, was er für Kunden bedeutet (**Für
+Kunden**) und die Stelle bei Cloudflare, an der du ihn änderst (**Wo du es
+änderst**):
+
+| Fehler | Für Kunden | Wo bei Cloudflare |
+|---|---|---|
+| SSL/TLS-Modus Flexible (oder Off) | Umleitungsschleife im Browser, Anmeldungen abgelehnt | SSL/TLS › Overview › Configure: Full (strict) |
+| Kein gültiges Zertifikat von diesem Server (Fehler 525, 526) | Fehlerseite von Cloudflare über HTTPS | Eintrag auf „DNS only“, bis **Domains** das Zertifikat zeigt, dann wieder „Proxied“ |
+| Cloudflare hat kein Zertifikat für den Namen | Verbindung über HTTPS abgelehnt | SSL/TLS › Edge Certificates |
+| Cloudflare erreicht diesen Server nicht (Fehler 520 bis 530) | Panel, Shop und Player-API aus | Der Eintrag und die Firewall des Servers, Port 80 und 443 |
+| Always Use HTTPS | Alte Set-Top-Boxen und viele Apps bleiben stehen | SSL/TLS › Edge Certificates › Always Use HTTPS: aus |
+| Einfaches HTTP antwortet nicht | Boxen und Apps mit http:// verbinden sich nicht | Port 80 in der Firewall, Regeln bei Cloudflare |
+| Die Zertifikatsprüfung wird umgeleitet oder geprüft | Das Zertifikat dieses Servers erneuert sich vielleicht nicht | Security › Security rules, Rules › Redirect Rules |
+| Besucherprüfung oder Sperre vor Player-API, Playlist, Guide oder Portal | Apps und Boxen bekommen keine Playlist, keinen Guide, keine Anmeldung | Security › Settings › Bot traffic: Bot Fight Mode aus; Security › Security rules |
+| Antworten aus dem Cache von Cloudflare | Alte Playlists, abgelaufene Links, die Antwort eines anderen Kunden | Caching › Cache Rules |
+| Cloudflare verändert die Seiten (Rocket Loader) | Panel, Kundenbereich oder Shop bleiben leer | Speed › Settings › Content Optimization |
+| Cloudflare gibt die Adresse des Besuchers nicht weiter | Sperren und Limits treffen die Falschen | Rules › Settings › Managed Transforms |
+| Under Attack Mode | Apps und Boxen kommen an der Prüfseite nicht vorbei | Overview der Zone › Quick Actions |
+| Der Name eines Streamservers läuft über den Proxy | Die Bedingungen von Cloudflare erlauben kein Video über den Proxy; die Zone kann eingeschränkt werden | DNS › Records: „DNS only“ |
+| Main liefert Kanäle unter einem Namen mit Proxy aus | Dasselbe | Streamserver für die Kanäle oder eine Wiedergabe-Adresse auf „DNS only“ |
+
+Den Cache-Fehler belegt das Panel mit zwei Anfragen an dieselbe Adresse und den
+Antwort-Headern von Cloudflare selbst. Seine eigenen Antworten tragen `no-store`,
+wo immer sie Daten einer Line oder eine Anmeldung enthalten; mit den
+Standardeinstellungen von Cloudflare landet keine davon im Cache.
+
+**Beheben…** erscheint dort, wo der API-Token die Einstellung ändern darf
+(Verschlüsselungsmodus, Always Use HTTPS, Rocket Loader, Under Attack Mode, Bot
+Fight Mode). Das Panel zeigt zuerst die Zone, die Einstellung und den alten und
+neuen Wert; erst nach **Ändern** ändert es genau diese eine Einstellung und
+schreibt sie ins Audit-Log. Es ändert nie etwas von selbst und fasst sonst nichts
+in der Zone an. Das kann nur der Inhaber. Fehlt die Berechtigung, nennt die
+Prüfung sie, und du änderst die Einstellung von Hand; die Berechtigungen stehen
+im Kapitel [Einstellungen](./einstellungen.md), Abschnitt 5.2.
+
+Zwei Grenzen von Cloudflare, die die Prüfung nicht testen kann:
+
+- **Zeit.** Cloudflare beendet eine Anfrage, die nach etwa zwei Minuten noch
+  keine Antwort hat (Fehler 524). Das Panel erledigt lange Aufgaben im
+  Hintergrund. Eine Guide-Datei, die noch gebaut wird, antwortet Apps mit „in
+  einer Minute noch einmal“, statt sie warten zu lassen.
+- **Uploads.** Im Free- und Pro-Plan lehnt Cloudflare Uploads über 100 MB ab.
+  Öffnest du das Panel über Cloudflare, sagt es das, bevor eine größere Datei
+  gesendet wird (Guide-Datei, Aufnahme für den Fingerprint, Backup für einen
+  Import, Film). Öffne das Panel für so eine Datei über eine Adresse, die nicht
+  über Cloudflare läuft, oder gib die Datei als URL an, wo die Seite das
+  anbietet.
 
 > **Achtung:** Die Wiedergabe-Domain der Stream-Server, über die das Video
 > läuft, nie über Cloudflare leiten (Kapitel [Einstellungen](./einstellungen.md),
-> Abschnitt 6.3). Und: Laufen deine Domains über Cloudflare, aber der
-> Cloudflare-Modus ist aus, sieht das Panel alle Besucher mit einer
-> Cloudflare-Adresse. Sperren und Limits treffen dann die falschen.
+> Abschnitt 6.3).
 
-Die Firewall des Hauptservers stellt das Panel nicht für dich ein. Dass nur
-Cloudflare und deine Load Balancer durchkommen, richtest du beim Hoster oder auf
-dem Server selbst ein.
+Das Panel richtet die Firewall des Hauptservers nicht für dich ein. Nur
+Cloudflare und deine Load Balancer durchzulassen, stellst du bei deinem Hoster
+oder auf dem Server selbst ein.
 
 ### 4.2 Playlist-Links an den Zuschauer gebunden
 
@@ -260,10 +340,9 @@ Gut zu wissen, bevor du es einschaltest:
   Kunden schon haben, funktionieren, bis ihre App sie neu lädt.
 - Bei IPv6 zählt das ganze Heimnetz (/64) als eine Adresse. Ein Gerät mit IPv4 und
   IPv6 spielt über beide.
-- Hinter Cloudflare braucht es den **Cloudflare-Modus** (4.1). Ohne ihn sieht das
-  Panel statt der Adresse des Zuschauers eine von Cloudflare: Links werden dann
-  nicht gebunden, nur die Gültigkeit zählt. Öffnest du die Seite über Cloudflare,
-  steht es dort.
+- Hinter Cloudflare funktioniert es von selbst (4.1). Nur wenn Cloudflare die
+  Adresse des Zuschauers nicht weitergibt, werden Links nicht gebunden; dann
+  zählt nur die Gültigkeit, und die Cloudflare-Prüfung nennt den Fehler.
 - Hinter einem anderen Proxy oder CDN als Cloudflare lass es aus: Dort sieht das
   Panel die Adresse des Proxys, und wenn sie wechselt, werden Kunden abgewiesen.
 - Wechselt ein Kunde den Anschluss, etwa von zu Hause ins Mobilfunknetz, muss die
@@ -303,8 +382,7 @@ Mögliche Ergebnisse und was du tust:
 | {host} hat keinen DNS-Eintrag | Den Eintrag anlegen oder die Domain entfernen. |
 | {host} zeigt auf eine andere Adresse | Prüfen, ob die Adresse stimmt. Ist es eine Adresse des Hauptservers, die das Panel nicht kennt, sie unter **IP des Hauptservers** eintragen. |
 | Live-Kanäle haben den Hauptserver in ihrer Serverliste | Diesen Kanälen nur Load Balancer geben (Kanal, Abschnitt **Server**). |
-| Domains laufen über Cloudflare, aber der Cloudflare-Modus ist aus | Den **Cloudflare-Modus** einschalten. |
-| Playlist-Links sollen gebunden sein, über Cloudflare geladene Playlists sind es aber nicht | Den **Cloudflare-Modus** einschalten; ohne ihn sieht das Panel die Adressen der Zuschauer nicht. |
+| Domains laufen über Cloudflare, aber der Cloudflare-Modus ist aus | Den **Cloudflare-Modus** einschalten: Die Liste der Netze von Cloudflare wird dann täglich erneuert. |
 | Playlist-Links sind nicht an die Adresse des Zuschauers gebunden | Wenn Playlists weitergegeben werden: **Playlist-Links an die Adresse des Zuschauers binden** einschalten. |
 
 Der Check sieht sich deine Domains, das Reseller-DNS, die öffentliche URL und die
@@ -549,7 +627,7 @@ Diese Liste stützt sich auf die Empfehlungen, die das Panel selbst gibt:
 - [ ] Unter **Zugangscodes** einen eigenen Code für das **Admin-Panel** wählen und
       ihn geheim halten.
 - [ ] Panel-, Login- und Shop-Domains über Cloudflare leiten (Free-Plan reicht),
-      dann den **Cloudflare-Modus** einschalten.
+      dann den **Cloudflare-Modus** einschalten und **Cloudflare prüfen** starten.
 - [ ] Werden Playlists weitergegeben: **Playlist-Links an die Adresse des
       Zuschauers binden** einschalten (Abschnitt 4.2).
 - [ ] Nach jeder Änderung an Domains, Cloudflare oder Load Balancern den
@@ -587,8 +665,10 @@ Das Admin-Panel sperren die Listen nicht, du kommst also weiter hinein. Lösche 
 Eintrag oder trag deine IP unter **Nie sperren** ein.
 
 **Seit Cloudflare werden plötzlich viele Kunden gleichzeitig gesperrt.**
-Der **Cloudflare-Modus** ist vermutlich aus. Dann sieht das Panel für alle die
-Adresse von Cloudflare. Schalte ihn ein und führe den **Leak-Check** aus.
+Starte **Cloudflare prüfen** unter **Origin-Schutz**. Entweder gibt Cloudflare
+die Adresse des Besuchers nicht weiter, oder die Anfrage kam über ein Netz von
+Cloudflare, das das Panel noch nicht kennt: Schalte den **Cloudflare-Modus** ein,
+er erneuert die Liste täglich.
 
 **Ein Kunde nutzt bewusst ein VPN. Wie lasse ich ihn durch?**
 Schalte an seiner Line **VPN erlauben** ein (Kapitel [Lines](./lines.md)).

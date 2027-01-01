@@ -198,34 +198,113 @@ Exceptions:
 "Whoever knows the main server's address can attack it – then panel, shop,
 logins and streams stop. Put the panel behind Cloudflare, let only Cloudflare and
 your load balancers through the firewall, and bind stream links to the viewer.
-Streams keep running directly from the load balancers (no double bandwidth)."
+Streams keep running directly from the load balancers (no double bandwidth).
+None of this is required: the panel works fully without Cloudflare."
 
 Each card has a "What is this?" tip with what it does, what it brings and what
 is recommended.
 
 ### 4.1 Cloudflare in front of the panel
 
-A badge shows whether you are reaching the page through Cloudflare or directly.
+The main server can run behind Cloudflare's proxy, but it does not have to.
+Without Cloudflare everything works as it is; nothing on this page needs to be
+switched on. Stream servers never run behind Cloudflare: their records stay
+"DNS only".
 
-- **Cloudflare mode** (off by default): "Use the visitor's address Cloudflare
-  reports (CF-Connecting-IP), believed only from Cloudflare's networks."
+**How the panel learns the visitor's address.** Cloudflare reports it in a
+header (CF-Connecting-IP). The panel believes that header only when the request
+really comes from one of Cloudflare's networks, over IPv4 or IPv6, and it does so
+whether the **Cloudflare mode** is on or off. From any other address the header
+counts for nothing, so nobody can fake an address with it. Bans, connection
+limits, country rules and bound playlist links therefore hit one visitor and not
+everyone behind Cloudflare, also on the day you put a domain behind Cloudflare
+and have not switched the mode yet.
+
+A badge on the card shows whether you are reaching the page through Cloudflare
+or directly.
+
+- **Cloudflare mode** (off by default): "Main runs behind Cloudflare: the list of
+  its networks is renewed daily, and the panel tells you when the mode does not
+  fit the requests it gets." With the mode off the panel uses its built-in list
+  and makes no request to Cloudflare.
 - Below it the card shows which address the panel sees for you and how many
-  Cloudflare networks it knows. The list is built in and, while the mode is on,
-  refreshed from Cloudflare every day.
+  Cloudflare networks it knows.
 
-**How to set it up**:
+**The panel notices it by itself.** Two notices appear on this page and among
+the health notices on the dashboard:
 
-1. "Add your domain to Cloudflare (free plan) and point its records to the main
-   server."
-2. "Switch panel, login DNS and shop records to "Proxied" (orange cloud); leave
-   delivery domains "DNS only"."
-3. "SSL/TLS mode "Full (strict)" – the server keeps its own certificate."
-4. "Turn on the Cloudflare mode here and run the leak check below."
+| Notice | What it means | What to do |
+|---|---|---|
+| **Visitors come through Cloudflare, but the Cloudflare mode is off** | Requests arrive from Cloudflare's networks. | **Switch on Cloudflare mode** in the notice: one click. |
+| **The Cloudflare mode is on, but nobody comes through Cloudflare** | None of the last requests came through Cloudflare. | Set the record to "Proxied" at Cloudflare, or **Switch off Cloudflare mode**. |
+
+**Main behind Cloudflare, step by step.** The card lists seven steps. Each shows
+by itself whether it is **Done**, **Open**, **Optional** or has a **Fault**:
+
+| Step | Done when |
+|---|---|
+| **Domain at Cloudflare** | A name of the panel uses Cloudflare's name servers. |
+| **Records** | A name of Main is "Proxied" and no stream server's name is. |
+| **SSL/TLS mode** | The Cloudflare check found the encryption in order. Set "Full (strict)", never "Flexible". |
+| **API token** | A token is connected under **Settings › Domains**. Optional. |
+| **Cloudflare mode** | The mode is on. |
+| **Cloudflare check** | The last check of all domains found no serious fault. |
+| **Leak check** | The leak check (4.3) ran and found nothing to warn about. |
+
+#### Cloudflare check
+
+**Check Cloudflare** asks every domain of the panel through Cloudflare the way
+browsers, apps and boxes do, and reads the zone's settings when the API token may.
+It changes nothing. The same check for one domain is under **Settings › Domains**,
+**Actions**, **Check Cloudflare**. For each fault it says what is wrong, what it
+does to customers (**For customers**) and the place at Cloudflare to change it
+(**Where to change it**):
+
+| Fault | For customers | Where at Cloudflare |
+|---|---|---|
+| SSL/TLS mode Flexible (or Off) | Redirect loop in the browser, sign-ins refused | SSL/TLS › Overview › Configure: Full (strict) |
+| No valid certificate from this server (error 525, 526) | Cloudflare's error page over HTTPS | Record "DNS only" until **Domains** shows the certificate, then "Proxied" again |
+| Cloudflare has no certificate for the name | Connection refused over HTTPS | SSL/TLS › Edge Certificates |
+| Cloudflare does not reach this server (error 520 to 530) | Panel, shop and player API down | The record and the server's firewall, ports 80 and 443 |
+| Always Use HTTPS | Old set-top boxes and many apps stop | SSL/TLS › Edge Certificates › Always Use HTTPS: off |
+| Plain HTTP does not answer | Boxes and apps set up with http:// cannot connect | Port 80 at the firewall, rules at Cloudflare |
+| The certificate check is redirected or challenged | This server's certificate may not renew | Security › Security rules, Rules › Redirect Rules |
+| A visitor check or block in front of player API, playlist, guide or portal | Apps and boxes get no playlist, no guide, no sign-in | Security › Settings › Bot traffic: Bot Fight Mode off; Security › Security rules |
+| Answers from Cloudflare's cache | Old playlists, expired links, another customer's answer | Caching › Cache Rules |
+| Cloudflare rewrites the pages (Rocket Loader) | Panel, customer area or shop stay blank | Speed › Settings › Content Optimization |
+| Cloudflare does not pass on the visitor's address | Bans and limits hit the wrong people | Rules › Settings › Managed Transforms |
+| Under Attack Mode | Apps and boxes cannot pass the check page | The zone's Overview › Quick Actions |
+| A stream server's name runs through the proxy | Cloudflare's terms do not allow video through its proxy; it may limit the zone | DNS › Records: "DNS only" |
+| Main serves channels under a proxied name | The same | Stream servers for the channels, or a play address that is "DNS only" |
+
+The panel proves the cache fault with two requests for the same address and
+Cloudflare's own answer headers. Its own answers carry `no-store` wherever they
+hold a line's data or a sign-in, so Cloudflare's default settings cache none of
+them.
+
+**Fix it…** appears where the API token may change the setting (encryption
+mode, Always Use HTTPS, Rocket Loader, Under Attack Mode, Bot Fight Mode). The
+panel shows the zone, the setting and the old and new value first; only after
+**Change it** it changes that one setting and writes it to the audit log. It
+never changes anything by itself and touches nothing else in the zone. Only the
+owner can do this. Without the permission the check names it, and you change the
+setting by hand; the permissions are in chapter [Settings](./settings.md),
+section 5.2.
+
+Two limits of Cloudflare the check cannot test:
+
+- **Time.** Cloudflare ends a request that gets no answer within about two
+  minutes (error 524). The panel answers long jobs in the background. A guide
+  file that is still being built answers apps with "try again in a minute"
+  instead of letting them wait.
+- **Uploads.** On the Free and Pro plans Cloudflare refuses uploads above
+  100 MB. When you open the panel through Cloudflare, it says so before a larger
+  file is sent (guide file, recording for the fingerprint, backup for an import,
+  film). Open the panel on an address that does not run through Cloudflare for
+  such a file, or give the file as a URL where the page offers that.
 
 > **Caution:** never route the play domain of the stream servers, which carries
-> the video, through Cloudflare (chapter [Settings](./settings.md), section 6.3). And: if your domains run through Cloudflare but the Cloudflare mode
-> is off, the panel sees every visitor with a Cloudflare address. Bans and limits
-> then hit the wrong addresses.
+> the video, through Cloudflare (chapter [Settings](./settings.md), section 6.3).
 
 The panel does not set up the main server's firewall for you. Letting only
 Cloudflare and your load balancers through is something you configure at your
@@ -252,9 +331,9 @@ Good to know before you switch it on:
   already have keep working until their app loads them again.
 - With IPv6, the whole home network (/64) counts as one address. A device with
   IPv4 and IPv6 plays over both.
-- Behind Cloudflare it needs **Cloudflare mode** (4.1). Without it the panel sees
-  Cloudflare's address instead of the viewer's: links are then not bound, only
-  the lifetime counts. When you open the page through Cloudflare, it says so.
+- Behind Cloudflare it works by itself (4.1). Only when Cloudflare does not pass
+  on the viewer's address are links not bound; then only the lifetime counts,
+  and the Cloudflare check names the fault.
 - Behind another proxy or CDN that is not Cloudflare, leave it off: the panel sees
   the proxy's address there, and when that changes, customers are refused.
 - When a customer changes the connection, for example from home to mobile, the
@@ -293,8 +372,7 @@ Possible results and what to do:
 | {host} has no DNS record | Create the record or remove the domain. |
 | {host} points to another address | Check whether the address is right. If it is an address of the main server the panel does not know, enter it under **Main server IP**. |
 | Live channels have the main server in their server list | Give these channels only load balancers (channel, section **Servers**). |
-| Domains run through Cloudflare but the Cloudflare mode is off | Turn on the **Cloudflare mode**. |
-| Playlist links should be bound, but playlists loaded through Cloudflare are not | Turn on the **Cloudflare mode**; without it the panel does not see the viewers' addresses. |
+| Domains run through Cloudflare but the Cloudflare mode is off | Turn on the **Cloudflare mode**: the list of Cloudflare's networks is then renewed daily. |
 | Playlist links are not bound to the viewer's address | If playlists are passed on: turn on **Bind playlist links to the viewer's address**. |
 
 The check looks at your domains, the resellers' DNS, the public URL and the
@@ -525,7 +603,7 @@ This list is based on the recommendations the panel gives itself:
 - [ ] Under **Access codes**, choose your own code for the **Admin panel** and
       keep it secret.
 - [ ] Route panel, login and shop domains through Cloudflare (the free plan is
-      enough), then turn on the **Cloudflare mode**.
+      enough), then turn on the **Cloudflare mode** and run **Check Cloudflare**.
 - [ ] If playlists are passed on, turn on **Bind playlist links to the viewer's
       address** (section 4.2).
 - [ ] Run the **Leak check** after every change to domains, Cloudflare or load
@@ -563,8 +641,10 @@ The lists don't block the admin panel, so you can still get in. Delete the entry
 or add your IP under **Never block**.
 
 **Since Cloudflare, lots of customers get blocked at once.**
-The **Cloudflare mode** is probably off. The panel then sees Cloudflare's address
-for everyone. Turn it on and run the **Leak check**.
+Run **Check Cloudflare** under **Origin protection**. Either Cloudflare does not
+pass on the visitor's address, or the request came through a network of
+Cloudflare's the panel does not know yet: turn on the **Cloudflare mode**, which
+renews the list every day.
 
 **A customer uses a VPN on purpose. How do I let them through?**
 Turn on **Allow VPN** on their line (chapter [Lines](./lines.md)).
