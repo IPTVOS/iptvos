@@ -811,7 +811,7 @@ Which part reads a source is decided by its URL (`source.ViaFFmpeg`, `worker.Use
 
 | Source | Read by |
 |---|---|
-| `http://…` MPEG-TS or HLS (`.m3u8`), `udp://…` | the agent itself |
+| `http://…` MPEG-TS or HLS (`.m3u8`), `udp://…`, `rtp://…` | the agent itself |
 | `https://…` MPEG-TS or HLS (`.m3u8`), `rtsp://`, `rtsps://` | a worker process (phase 2a) |
 | `rtmp://`, `rtmps://`, `srt://host:port`, `http(s)://…` ending in `.mp4`, `.m4v`, `.mov` or `.flv`, `playout:` | FFmpeg (`ffsrc`) |
 
@@ -819,7 +819,8 @@ The panel's source editor and importers use the same rule (`source.Spec.Validate
 so they take exactly what the engine reads and say why they refuse the rest. HLS sources: next section.
 
 **UDP** (`udp.go`): MPEG-TS in UDP datagrams, multicast or unicast, plain or in RTP (payload type 33: the RTP
-header is removed). `udp://239.1.1.1:5000` joins the group on the system's interface, `udp://@239.1.1.1:5000?iface=eth1`
+header is removed). `rtp://` is the same reader; the panel sends it to the servers as `udp://`, which older agents read
+too. `udp://239.1.1.1:5000` joins the group on the system's interface, `udp://@239.1.1.1:5000?iface=eth1`
 on eth1 ('@' is optional); `udp://:5000` or `udp://0.0.0.0:5000` listens on every local address, `udp://10.0.0.5:5000`
 on that one. The host must be an IP address. Options: `iface` or `localaddr` (the interface by its address, FFmpeg's
 name), both for a multicast group only; FFmpeg's socket options that imported playlists carry (`pkt_size`,

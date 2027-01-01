@@ -186,7 +186,7 @@ func (s Spec) Validate() error {
 		if u.Hostname() == "" || u.Port() == "" {
 			return fmt.Errorf("an srt:// source needs host and port")
 		}
-	case "udp":
+	case "udp", "rtp":
 		_, err := parseUDP(u)
 		return err
 	default:
@@ -195,7 +195,7 @@ func (s Spec) Validate() error {
 	return nil
 }
 
-var errBadURL = errors.New("source url must be http(s), rtsp(s), rtmp(s), srt or udp with a host")
+var errBadURL = errors.New("source url must be http(s), rtsp(s), rtmp(s), srt, udp or rtp with a host")
 
 // ffmpegExt are the paths of HTTP(S) sources that are files, not MPEG-TS:
 // FFmpeg reads them.

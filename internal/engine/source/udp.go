@@ -21,14 +21,15 @@ import (
 //	udp://@239.1.1.1:5000?iface=eth1 the same on interface eth1 ('@' is optional)
 //	udp://:5000, udp://0.0.0.0:5000  unicast to any local address, port 5000
 //	udp://10.0.0.5:5000              unicast to that local address
+//	rtp://239.1.1.1:5000             the same as udp:// (either may carry RTP)
 //
 // The host is an IP address (no DNS name: a name has no place in a listen
 // address); the only option is iface (a multicast group's interface).
 
-// IsUDP tells whether a source URL is udp://.
+// IsUDP tells whether a source URL is udp:// or rtp://.
 func IsUDP(rawURL string) bool {
 	i := strings.Index(rawURL, "://")
-	return i > 0 && strings.EqualFold(rawURL[:i], "udp")
+	return i > 0 && (strings.EqualFold(rawURL[:i], "udp") || strings.EqualFold(rawURL[:i], "rtp"))
 }
 
 type udpAddr struct {

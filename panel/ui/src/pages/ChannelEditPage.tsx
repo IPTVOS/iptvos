@@ -114,7 +114,7 @@ const fromStream = (s?: Stream, defType: 'live' | 'vod' = 'live'): Form => ({
 });
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const URL_RE = /^(https?|rtsps?|rtmps?|srt|udp):\/\/\S+$/i;
+const URL_RE = /^(https?|rtsps?|rtmps?|srt|udp|rtp):\/\/\S+$/i;
 const STARTING_MS = 60_000;
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 

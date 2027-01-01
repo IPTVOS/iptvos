@@ -13,3 +13,14 @@ func TestSourcesOfAProxiedProvider(t *testing.T) {
 		t.Fatalf("proxies: %+v", list)
 	}
 }
+
+// rtp:// goes to the servers as the udp:// every agent reads.
+func TestRTPSourceGoesAsUDP(t *testing.T) {
+	c := liveChannel{Source: "rtp://239.0.0.1:1234", Backups: []string{"RTP://@239.0.0.2:1234?iface=eth1"}}
+	list, _, _ := channelSources(c, nil, nil, func(int64) bool { return false })
+	for _, l := range [][]string{{list[0].URL, list[1].URL}, {firstChannelSources(c, func(int64) bool { return false }).list[0].URL, list[1].URL}} {
+		if l[0] != "udp://239.0.0.1:1234" || l[1] != "udp://@239.0.0.2:1234?iface=eth1" {
+			t.Fatalf("sources %q", l)
+		}
+	}
+}
