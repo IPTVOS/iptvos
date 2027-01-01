@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Landmark, TicketPercent } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
@@ -16,24 +16,28 @@ export function PayOptions({ pay11, manual, coupons, scope, packageId, check, cu
   pay11: boolean; manual: boolean; coupons: boolean; scope: 'renew' | 'shop'; packageId: number; currency: string;
   /** prices the whole order with a code; without it the package alone */
   check?: (code: string) => Promise<{ valid: boolean; total_cents: number }>;
-  value: PayChoice; onChange: (v: PayChoice) => void;
+  value: PayChoice; onChange: Dispatch<SetStateAction<PayChoice>>;
 }) {
   const { t, lang } = useI18n();
   const [code, setCode] = useState('');
   const [state, setState] = useState<'idle' | 'ok' | 'bad'>('idle');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const asked = useRef(0); // an answer for a code that is no longer in the field is dropped
   const apply = async () => {
+    const n = ++asked.current;
     setBusy(true); setErr('');
     try {
       const q = check ? await check(code) : await api<Quote>('POST', '/api/account/quote', { code, scope, package_id: packageId });
+      if (n !== asked.current) return;
       setState(q.valid ? 'ok' : 'bad');
-      onChange({ ...value, coupon: q.valid ? code : '', total: q.valid ? q.total_cents : undefined });
+      onChange((v) => ({ ...v, coupon: q.valid ? code : '', total: q.valid ? q.total_cents : undefined }));
     } catch (e) {
+      if (n !== asked.current) return;
       // a failed check is no valid coupon
       setState('bad'); setErr((e as Error).message);
-      onChange({ ...value, coupon: '', total: undefined });
-    } finally { setBusy(false); }
+      onChange((v) => ({ ...v, coupon: '', total: undefined }));
+    } finally { if (n === asked.current) setBusy(false); }
   };
   const multiple = pay11 && manual;
   if (!coupons && !multiple) return null;
@@ -41,7 +45,7 @@ export function PayOptions({ pay11, manual, coupons, scope, packageId, check, cu
     <div className="space-y-3">
       {multiple && (
         <Field label={t('account.pay_method')}>
-          {() => <Segmented value={value.method} onChange={(m) => onChange({ ...value, method: m })} options={[
+          {() => <Segmented value={value.method} onChange={(m) => onChange((v) => ({ ...v, method: m }))} options={[
             { value: '11pay' as const, label: '11Pay' },
             { value: 'manual' as const, label: <span className="flex items-center gap-1.5"><Landmark className="size-4" />{t('account.pay_method_manual')}</span> },
           ]} />}
@@ -51,7 +55,7 @@ export function PayOptions({ pay11, manual, coupons, scope, packageId, check, cu
         <Field label={t('account.coupon')} hint={state === 'ok' && value.total !== undefined ? t('account.coupon_ok', { total: fmtMoney(value.total, currency, lang) }) : state === 'bad' ? err || t('account.coupon_bad') : undefined}>
           {(id) => (
             <div className="flex gap-2">
-              <Input id={id} value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); setState('idle'); setErr(''); onChange({ ...value, coupon: '', total: undefined }); }}
+              <Input id={id} value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); asked.current++; setBusy(false); setState('idle'); setErr(''); onChange((v) => ({ ...v, coupon: '', total: undefined })); }}
                 className="w-48 font-mono uppercase" placeholder={t('account.coupon_ph')} aria-invalid={state === 'bad'} />
               <Button icon={<TicketPercent />} loading={busy} disabled={!code.trim()} onClick={apply}>{t('account.coupon_apply')}</Button>
             </div>
