@@ -277,7 +277,8 @@ func run() error {
 	workers.Go("auto categories", library.RunAutoCategories)                                          // the libraries' automatic categories
 	workers.Go("metadata", library.RunMetadata)                                                       // TMDB metadata for new titles
 	cleanup := retention.New(st, set, log)
-	workers.Go("retention", cleanup.Run) // keeps audit and credit history within the retention
+	cleanup.SetSweep(logoLib.SweepTitlePictures) // uploaded title pictures nothing shows any more
+	workers.Go("retention", cleanup.Run)         // keeps audit and credit history within the retention
 	reqs := requests.New(st, set, library, log)
 
 	// Countries of client IPs (line country rules, connection list).

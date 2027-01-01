@@ -903,6 +903,9 @@ export interface VODItem {
   actors: string;
   director: string;
   trailer: string;
+  country: string;
+  /** typed by hand: a reload, refresh or fixed match keeps them */
+  own_fields: string[];
   metadata_at: string | null;
   metadata_error: string;
   added_at: string;
@@ -952,7 +955,13 @@ export interface VODFile {
   referer?: string;
 }
 
-export interface VODEpisode { id: number; season: number; episode: number; title: string; overview: string; air_date: string | null; still: string; runtime: number; container: string; files: number; missing?: boolean; reused?: boolean }
+export interface VODEpisode { id: number; season: number; episode: number; title: string; overview: string; air_date: string | null; still: string; runtime: number; container: string; files: number; missing?: boolean; reused?: boolean; own_fields?: string[]; found?: Record<string, unknown> }
+
+/** A season's own name, text and poster ('' = none). */
+export interface VODSeason { season: number; name: string; overview: string; poster: string }
+
+/** A matching rule: a new title called `title` is looked up as `search_title`, or is the TMDB title `tmdb_id`. */
+export interface MatchRule { id: number; kind: 'movie' | 'series'; title: string; search_title: string; tmdb_id: number }
 
 export interface TMDBHit { id: number; title: string; year: number; poster: string; overview: string }
 

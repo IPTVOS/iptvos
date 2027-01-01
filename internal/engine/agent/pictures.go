@@ -15,6 +15,7 @@ package agent
 // has no picture.
 
 import (
+	"cmp"
 	"context"
 	"hash/maphash"
 	"os/exec"
@@ -60,6 +61,7 @@ type pictures struct {
 	fail    func(channel string, tries int, err error)                  // a channel gave no picture
 	now     func() time.Time
 	cores   int
+	busy    int64 // percent of CPU: from here on nothing is made (0 = picBusyCPU)
 
 	seed maphash.Seed
 	chs  map[string]*picChannel
@@ -146,7 +148,7 @@ func (p *pictures) step(ctx context.Context) time.Duration {
 	if m == nil || len(m.Channels) == 0 {
 		return picIdle
 	}
-	if !p.tool.Load() || p.cpu.Load() >= picBusyCPU || !p.ready() {
+	if !p.tool.Load() || p.cpu.Load() >= cmp.Or(p.busy, picBusyCPU) || !p.ready() {
 		return picIdle
 	}
 	begin := p.now()

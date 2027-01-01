@@ -18,7 +18,10 @@ type Service struct {
 	set *settings.Service
 	log *i18n.Logger
 
+	sweep func(context.Context) (int, error) // files no row refers to any more (SetSweep)
+
 	mu      sync.Mutex
+	swept   time.Time // the last sweep
 	lastRun time.Time
 	last    map[string]int64 // rows deleted per table in the last run
 }
@@ -26,6 +29,10 @@ type Service struct {
 func New(st *store.Store, set *settings.Service, log *i18n.Logger) *Service {
 	return &Service{st: st, set: set, log: log, last: map[string]int64{}}
 }
+
+// SetSweep gives the cleanup the files to remove once a day: uploaded title
+// pictures no title shows any more. It returns how many it removed.
+func (s *Service) SetSweep(fn func(context.Context) (int, error)) { s.sweep = fn }
 
 // Run cleans up shortly after start and then every 6 hours.
 func (s *Service) Run(ctx context.Context) {
@@ -77,10 +84,36 @@ func (s *Service) Prune(ctx context.Context) (map[string]int64, error) {
 	if err := s.st.PruneBoxMessages(ctx, v.BroadcastMessage); err != nil && firstErr == nil {
 		firstErr = err
 	}
+	// Uploaded pictures nothing shows any more, once a day.
+	if err := s.runSweep(ctx); err != nil && firstErr == nil {
+		firstErr = err
+	}
 	s.mu.Lock()
 	s.lastRun, s.last = time.Now(), out
 	s.mu.Unlock()
 	return out, firstErr
+}
+
+// runSweep runs the sweep when the last one is a day ago; one that failed
+// is tried again with the next cleanup.
+func (s *Service) runSweep(ctx context.Context) error {
+	s.mu.Lock()
+	due := s.sweep != nil && time.Since(s.swept) >= 24*time.Hour
+	s.mu.Unlock()
+	if !due {
+		return nil
+	}
+	n, err := s.sweep(ctx)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.swept = time.Now()
+	s.mu.Unlock()
+	if n > 0 {
+		s.log.Info("log.title_pictures_swept", "files", strconv.Itoa(n))
+	}
+	return nil
 }
 
 // Clear empties one log table completely.
