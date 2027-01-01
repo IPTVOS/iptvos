@@ -36,7 +36,7 @@ type VODFile struct {
 	ID           int64      `json:"id"`
 	Kind         string     `json:"kind"`
 	LibraryID    *int       `json:"library_id"`
-	Source       string     `json:"source"` // url | path | upload | watch
+	Source       string     `json:"source"` // url | path | upload | watch | record (a part of a recording, keep.go)
 	SourceRef    string     `json:"source_ref"`
 	Name         string     `json:"name"`
 	Home         *uint32    `json:"home"`

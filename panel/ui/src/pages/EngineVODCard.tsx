@@ -20,7 +20,7 @@ import {
 // itself once its home has been away for the days in the settings.
 
 interface VODFile {
-  id: number; kind: 'movie' | 'series'; library_id: number | null; source: 'url' | 'path' | 'upload' | 'watch'; source_ref: string; name: string;
+  id: number; kind: 'movie' | 'series'; library_id: number | null; source: 'url' | 'path' | 'upload' | 'watch' | 'record'; source_ref: string; name: string;
   home: number | null; home_name: string; mirrors: number[]; state: 'queued' | 'importing' | 'ready' | 'failed' | 'duplicate' | 'deleting';
   stage: string; error: string; size: number; title: string; item_id: number | null; created_at: string; ready_at: string | null;
   fault: '' | FileFault; fault_detail?: string;

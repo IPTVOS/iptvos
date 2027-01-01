@@ -59,6 +59,32 @@ func TestKeepProgramme(t *testing.T) {
 	if s.Server != lb.id || s.Name != "keeper" || s.Why != "" {
 		t.Fatalf("span %+v", s)
 	}
+	// the guide's programmes the recording holds whole, moved by the channel's offset
+	var epg int64
+	guide := fmt.Sprintf("keep.%d", ch)
+	if err := pool.QueryRow(r.ctx, `INSERT INTO epg_sources (name, url) VALUES ($1, 'http://guide.example.test/x.xml') RETURNING id`, guide).Scan(&epg); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM epg_sources WHERE id = $1`, epg) })
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{{`UPDATE streams SET epg_channel_id = $1, epg_offset = 60 WHERE id = $2`, []any{guide, ch}},
+		{`INSERT INTO epg_channels (source_id, channel_id, name) VALUES ($1, $2, 'x')`, []any{epg, guide}},
+		{`INSERT INTO epg_programmes (source_id, channel_id, start, stop, title) VALUES ($1, $2, $3::timestamptz - interval '1 hour', $4::timestamptz - interval '1 hour', 'Whole'),
+			($1, $2, $3::timestamptz - interval '3 hours', $3::timestamptz - interval '1 hour', 'Before')`, []any{epg, guide, s.From.Add(time.Second), s.From.Add(2 * time.Second)}}} {
+		if _, err := pool.Exec(r.ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var list struct {
+		Programmes []keptProgramme
+		Libraries  []vodLibrary
+	}
+	if c := r.call("GET", url, nil, &list); c != http.StatusOK || len(list.Programmes) != 1 || list.Programmes[0].Title != "Whole" ||
+		!list.Programmes[0].Start.Equal(s.From.Add(time.Second)) || len(list.Libraries) < 2 {
+		t.Fatalf("list: %d %+v", c, list)
+	}
 	part := func(lib int, from, to time.Time, more map[string]any) map[string]any {
 		m := map[string]any{"library_id": lib, "from": from, "to": to, "title": "A Night: Part 1/2", "year": 2026}
 		for k, v := range more {

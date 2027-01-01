@@ -271,7 +271,7 @@ lehnt das Panel ab, bevor sie gesendet wird, und sagt warum.
 
 | Spalte | Inhalt |
 |---|---|
-| **Titel** | Titel oder Dateiname, darunter woher sie kommt: **von einer URL**, **vom Server**, **hochgeladen** oder **Watch Folder** |
+| **Titel** | Titel oder Dateiname, darunter woher sie kommt: **von einer URL**, **vom Server**, **hochgeladen**, **Watch Folder** oder **aus einer Aufnahme** |
 | **Status** | Siehe unten; darunter der Schritt („Schritt: …“) oder der Fehler |
 | **Server** | Der Heimserver, „Weg, zuletzt gesehen {time}“, wenn er nicht erreichbar ist, und „Spiegel: {names}“ |
 | **Größe**, **Hinzugefügt** | |

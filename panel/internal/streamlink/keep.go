@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
 // Keeping a programme: a part of a channel's catch-up recording becomes a
@@ -76,7 +78,56 @@ func keptBefore(a, b keptSpan) bool {
 	return a.Server < b.Server
 }
 
-// keepList answers what of a channel's recording is there.
+// keptProgramme is a programme a server holds from its start to its end.
+type keptProgramme struct {
+	Title    string    `json:"title"`
+	SubTitle string    `json:"sub_title"`
+	Start    time.Time `json:"start"`
+	Stop     time.Time `json:"stop"`
+}
+
+// keptProgrammes lists the programmes of channel id in spans, the last first.
+func (e *Engine) keptProgrammes(ctx context.Context, id int64, spans []keptSpan) ([]keptProgramme, error) {
+	out := []keptProgramme{}
+	var from, to time.Time
+	for _, s := range spans {
+		if s.Why != "" {
+			continue
+		}
+		if from.IsZero() || s.From.Before(from) {
+			from = s.From
+		}
+		if s.To.After(to) {
+			to = s.To
+		}
+	}
+	if from.IsZero() {
+		return out, nil
+	}
+	var guide string
+	var offset int
+	if err := e.o.Pool.QueryRow(ctx, `SELECT COALESCE(epg_channel_id, ''), epg_offset FROM streams WHERE id = $1`, id).Scan(&guide, &offset); err != nil {
+		return out, err
+	}
+	if guide == "" {
+		return out, nil
+	}
+	shift := time.Duration(offset) * time.Minute
+	list, err := store.New(e.o.Pool).Programmes(ctx, []string{guide}, from.Add(-shift), to.Add(-shift), 0)
+	if err != nil {
+		return out, err
+	}
+	for _, p := range slices.Backward(list) {
+		k := keptProgramme{Title: p.Title, SubTitle: p.SubTitle, Start: p.Start.Add(shift), Stop: p.Stop.Add(shift)}
+		if slices.ContainsFunc(spans, func(s keptSpan) bool { return s.Why == "" && !s.From.After(k.Start) && !s.To.Before(k.Stop) }) {
+			out = append(out, k)
+		}
+	}
+	return out, nil
+}
+
+// keepList answers what of a channel's recording is there, the programmes in
+// it and the libraries one can go to.
 func (a api) keepList(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
@@ -84,9 +135,19 @@ func (a api) keepList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.e.mu.Lock()
-	out := a.e.keptSpans(chanID(id), time.Now())
+	spans := a.e.keptSpans(chanID(id), time.Now())
 	a.e.mu.Unlock()
-	httpx.JSON(w, http.StatusOK, map[string]any{"spans": out})
+	libs, err := a.e.d.vodLibraries(r.Context())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	programmes, err := a.e.keptProgrammes(r.Context(), id, spans)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"spans": spans, "programmes": programmes, "libraries": libs})
 }
 
 // keep makes a part of a channel's recording a title of a library.

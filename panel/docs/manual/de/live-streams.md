@@ -480,6 +480,31 @@ Diese Meldungen gehen an deine Benachrichtigungen (Kapitel
 anhält, und wieder, wenn er vorbei ist. Dasselbe gilt für einen Kanal, der
 nicht aufgenommen wird.
 
+#### Sendung behalten
+
+Eine Aufnahme wird nach den eingestellten Tagen gelöscht. Soll eine Sendung auf
+Dauer bleiben, klicke in der Karte **Catch-up** auf **Sendung behalten**: Ein Teil
+der Aufnahme wird ein Titel deiner Bibliothek, wie eine importierte Datei.
+
+1. Wähle unter **Sendung** eine, die die Aufnahme von Anfang bis Ende enthält,
+   oder lass **Zeit selbst wählen** stehen und trage **Von** und **Bis** ein
+   (höchstens 12 Stunden). Sendungen beginnen oft später oder dauern länger: Lass
+   davor und danach ein paar Minuten Platz.
+2. Wähle die **Bibliothek**. Angeboten werden nur Bibliotheken mit der Quelle
+   „URLs“.
+3. Prüfe den **Titel**; mit dem **Jahr** finden sich die richtigen Angaben bei
+   TMDB. In einer Bibliothek für Serien trägst du auch **Staffel** und **Folge**
+   ein.
+4. Klicke auf **Behalten**.
+
+Der Server, der aufgenommen hat, kopiert den Teil und importiert ihn. Er braucht
+also eine Bibliothek und währenddessen zweimal Platz für den Teil. Der Titel
+erscheint, sobald er fertig ist; wie weit er ist, steht unter **Bibliotheken** in
+der Liste der Dateien auf den Stream-Servern, mit **aus einer Aufnahme**. Lücken der Aufnahme
+fehlen auch im Titel. Die Aufnahme selbst bleibt, bis sie abläuft. Ist der Knopf
+ausgegraut, steht darunter, warum. Prüfe, ob du die Sendung behalten und wieder
+anbieten darfst: Ein Recht auf Catch-up gilt oft nur für ein paar Tage.
+
 #### Minute Delay
 
 Mit **Minute Delay** läuft der Kanal live so viele Minuten versetzt, aus der

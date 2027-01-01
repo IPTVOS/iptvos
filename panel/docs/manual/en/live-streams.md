@@ -462,6 +462,29 @@ These messages go to your notifications (chapter [Settings](./settings.md)),
 each once when the state lasts 30 seconds, and again when it is over. The same
 goes for a channel that is not being recorded.
 
+#### Keep a programme
+
+A recording is deleted after the set days. To keep a programme for good, click
+**Keep a programme** in the **Catch-up** card: a part of the recording becomes a
+title of your library, like an imported file.
+
+1. Under **Programme** choose one the recording holds from start to end, or
+   leave **Choose the time yourself** and enter **From** and **To** (at most 12
+   hours). Programmes often start late or run over: leave a few minutes before
+   and after.
+2. Choose the **Library**. Only libraries with the source “URLs” are offered.
+3. Check the **Title**; with the **Year** the right details are found on TMDB. In
+   a library of series, enter **Season** and **Episode** too.
+4. Click **Keep**.
+
+The server that made the recording copies the part and imports it, so it needs a
+library and room for the part twice while it works. The title appears once it is
+ready; how far it is stands under **Libraries**, in the list of files on the
+stream servers, with **from a recording**. Gaps in the recording are missing in the title too. The
+original recording stays until it expires. If the button is greyed out, the line
+below says why. Make sure you may keep the programme and offer it again: a right
+to catch-up is often limited to a few days.
+
 #### Minute Delay
 
 With **Minute Delay** the channel plays live this many minutes behind, from the
