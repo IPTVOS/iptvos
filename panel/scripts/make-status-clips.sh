@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the standard status clips (internal/statusclip/clips/*.ts): what a
 # player shows instead of an error when a line expired, is blocked, has too
-# many devices, is not allowed here, or the channel is offline.
+# many devices, is not allowed here, the channel is offline, or maintenance runs.
+# ONLY=<kind> makes one of them.
 #
 # Needs ffmpeg with drawtext and the DejaVu fonts, e.g. inside a load balancer:
 #   docker compose exec -T vm-lb1 bash -s < scripts/make-status-clips.sh
@@ -21,11 +22,13 @@ clips=(
   "limit|#f59e0b|Too many devices at once|Stop playback on another device, or add more screens.|Zu viele Geräte gleichzeitig|Beenden Sie die Wiedergabe auf einem anderen Gerät oder buchen Sie weitere Bildschirme.|Aynı anda çok fazla cihaz|Başka bir cihazda oynatmayı durdurun veya ekran ekleyin."
   "blocked|#ef4444|Not available here|Your line cannot be used from this connection or with this app.|Hier nicht verfügbar|Ihre Line kann über diese Verbindung oder mit dieser App nicht genutzt werden.|Burada kullanılamaz|Hattınız bu bağlantıdan veya bu uygulamayla kullanılamaz."
   "offline|#3b82f6|This channel is currently offline|We are working on it – please try again in a few minutes.|Dieser Kanal ist gerade nicht verfügbar|Wir arbeiten daran – bitte versuchen Sie es in ein paar Minuten erneut.|Bu kanal şu anda yayında değil|Üzerinde çalışıyoruz – lütfen birkaç dakika sonra tekrar deneyin."
+  "maintenance|#3b82f6|Maintenance in progress|We will be back soon – the channel starts again by itself.|Wartungsarbeiten|Wir sind bald zurück – der Kanal startet dann von selbst wieder.|Bakım çalışması|Kısa süre sonra döneceğiz – kanal kendiliğinden yeniden başlar."
 )
 
 tmp=$(mktemp -d)
 for c in "${clips[@]}"; do
   IFS='|' read -r kind accent t1 s1 t2 s2 t3 s3 <<<"$c"
+  [ -z "${ONLY:-}" ] || [ "$ONLY" = "$kind" ] || continue
   # texts through files: no escaping of quotes, colons or umlauts
   printf '%s' "$t1" >"$tmp/t1"; printf '%s' "$s1" >"$tmp/s1"
   printf '%s' "$t2" >"$tmp/t2"; printf '%s' "$s2" >"$tmp/s2"

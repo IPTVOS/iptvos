@@ -3879,6 +3879,8 @@
   "admin.sc_blocked_when": "Hat için IP, ülke, VPN, internet sağlayıcısı veya uygulama izinli değil.",
   "admin.sc_offline": "Kanal çevrimdışı",
   "admin.sc_offline_when": "Kanalın tüm kaynakları çöktü veya başlamıyor.",
+  "admin.sc_maintenance": "Bakım",
+  "admin.sc_maintenance_when": "Canlı kanalların veya yayın sunucularının duyurulan bakımı sırasında bir kanal oynamadığında.",
   "admin.sc_own": "Kendi videon",
   "admin.sc_standard": "Standart",
   "admin.sc_uploaded_at": "yüklendi {when}",

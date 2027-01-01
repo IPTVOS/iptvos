@@ -71,7 +71,7 @@ func TestServeHead(t *testing.T) {
 	defer cancel()
 	go func() {
 		w := httptest.NewRecorder()
-		s.Serve(w, httptest.NewRequestWithContext(ctx, "HEAD", "/live/u/p/1.ts", nil), Expired, false)
+		s.Serve(w, httptest.NewRequestWithContext(ctx, "HEAD", "/live/u/p/1.ts", nil), Expired, false, nil)
 		done <- w
 	}()
 	select {

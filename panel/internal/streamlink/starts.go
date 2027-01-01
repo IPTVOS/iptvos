@@ -41,9 +41,10 @@ func (e *Engine) SetHealth(h HealthSink) {
 type chanTrack struct {
 	uptime   int64
 	failures uint64
-	outcome  byte // 0 nothing noted yet, 'o' running noted, 'f' down noted
-	plays    bool // a source plays
-	down     bool // every source rests
+	outcome  byte      // 0 nothing noted yet, 'o' running noted, 'f' down noted
+	plays    bool      // a source plays
+	down     bool      // every source rests
+	out      time.Time // since when no source plays (zero: one does, or it just starts)
 }
 
 type trackKey struct {
@@ -101,6 +102,11 @@ func (e *Engine) trackReport(id uint32, l *lbLive, rep uplink.Report, now time.T
 		t.uptime = cs.UptimeSeconds
 		played, wasDown := t.plays, t.down
 		t.plays = cs.State == uplink.ChannelRunning
+		if cs.State != uplink.ChannelDown {
+			t.out = time.Time{}
+		} else if t.out.IsZero() {
+			t.out = now
+		}
 		t.down = cs.State == uplink.ChannelDown && cs.Reason == uplink.ReasonBreakerOpen
 		var fail *failEvent
 		if n := cs.Failures - t.failures; !baseline && cs.Failures > t.failures {
@@ -324,4 +330,28 @@ func failureReason(msg string) string {
 		return store.StartDemuxFailed
 	}
 	return store.StartIngestFailed
+}
+
+// outAfter is how long a channel's sources have failed before its new
+// viewers see a clip instead of waiting for it.
+const outAfter = 20 * time.Second
+
+// ChannelOut: channel id is started, but no source of it has played for a
+// while on any server. The servers go on trying; a channel nobody waits for
+// stops, is no longer out then, and its next viewer starts it again.
+func (e *Engine) ChannelOut(id int64) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now, key, out := time.Now(), chanID(id), false
+	for _, l := range e.live {
+		t := l.tracks[key]
+		if t == nil || !l.connected || now.Sub(l.repAt) > reportFresh {
+			continue
+		}
+		if t.out.IsZero() || now.Sub(t.out) < outAfter {
+			return false // it plays there, or may in a moment
+		}
+		out = true
+	}
+	return out
 }

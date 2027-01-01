@@ -3879,6 +3879,8 @@
   "admin.sc_blocked_when": "IP, pays, VPN, fournisseur d’accès ou application non autorisés pour la ligne.",
   "admin.sc_offline": "Chaîne hors ligne",
   "admin.sc_offline_when": "Toutes les sources de la chaîne sont en panne, ou elle ne démarre pas.",
+  "admin.sc_maintenance": "Maintenance",
+  "admin.sc_maintenance_when": "Pendant une maintenance annoncée des chaînes en direct ou des serveurs de streaming, quand une chaîne n’est pas lue.",
   "admin.sc_own": "Vidéo personnelle",
   "admin.sc_standard": "Standard",
   "admin.sc_uploaded_at": "téléversée {when}",

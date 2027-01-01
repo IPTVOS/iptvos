@@ -3879,6 +3879,8 @@
   "admin.sc_blocked_when": "IP, country, VPN, internet provider or app not allowed for the line.",
   "admin.sc_offline": "Channel offline",
   "admin.sc_offline_when": "All sources of the channel are down, or it does not start.",
+  "admin.sc_maintenance": "Maintenance",
+  "admin.sc_maintenance_when": "During announced maintenance of the live channels or stream servers, when a channel does not play.",
   "admin.sc_own": "Own video",
   "admin.sc_standard": "Standard",
   "admin.sc_uploaded_at": "uploaded {when}",
