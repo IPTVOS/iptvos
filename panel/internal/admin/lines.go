@@ -74,6 +74,7 @@ func (h *Handler) registerLines(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/admin/lines/{id}/portal-token/rotate", h.guard.ProtectAny(h.rotatePortalToken))
 	mux.HandleFunc("POST /api/admin/lines/{id}/view-as", h.guard.ProtectAny(h.viewAsLine))
 	mux.HandleFunc("GET /api/admin/lines/{id}/ips", h.guard.ProtectAny(h.lineIPs))
+	mux.HandleFunc("GET /api/admin/lines/{id}/history", h.guard.ProtectAny(h.lineHistory))
 	mux.HandleFunc("GET /api/admin/lines/{id}/whitelist", h.guard.ProtectAny(h.lineWhitelist))
 	mux.HandleFunc("PUT /api/admin/lines/{id}/whitelist", h.guard.ProtectAny(h.setLineWhitelist))
 	mux.HandleFunc("POST /api/admin/lines/decode-link", h.guard.ProtectAny(h.decodeLink))
@@ -352,6 +353,22 @@ func (h *Handler) lineIPs(w http.ResponseWriter, r *http.Request) {
 	v := h.set.Get()
 	httpx.JSON(w, http.StatusOK, map[string]any{"ips": list, "denials": h.c.Denials(r.Context(), u.ID), "day_ips": ips, "day_countries": countries,
 		"max_ips": v.ShareMaxIPs, "max_countries": v.ShareMaxCountries})
+}
+
+// lineHistory: GET …/lines/{id}/history, what the line watched (newest
+// first); on: whether it is being kept, for how many days.
+func (h *Handler) lineHistory(w http.ResponseWriter, r *http.Request) {
+	u, _, ok := h.scopedLine(w, r)
+	if !ok {
+		return
+	}
+	list, err := h.st.LineHistory(r.Context(), u.ID, 300)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	v := h.set.Get()
+	httpx.JSON(w, http.StatusOK, map[string]any{"on": v.WatchHistory, "days": v.RetainWatchHistoryDays, "entries": list})
 }
 
 // ---- create / update / delete ------------------------------------------------------

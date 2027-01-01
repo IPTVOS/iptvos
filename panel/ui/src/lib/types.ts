@@ -752,6 +752,8 @@ export interface SettingsValues {
   retain_requests_days: number;
   retain_reports_days: number;
   retain_ip_history_days: number;
+  watch_history: boolean;
+  retain_watch_history_days: number;
   retain_stats_days: number;
   share_max_ips: number;
   share_max_countries: number;

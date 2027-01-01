@@ -31,6 +31,9 @@ type Service struct {
 
 	vodMinutes, vodPeaks map[int64]int // watch minutes / peak per title in the current window
 
+	// history: whether what each line watches is kept (the setting; nil: no)
+	history func() bool
+
 	engine atomic.Pointer[StatEngine] // the stream engine (engine.go); nil: no viewers
 }
 
@@ -40,6 +43,9 @@ func New(st *store.Store, c *cache.Cache, sys *sysmon.Monitor, log *i18n.Logger,
 	}
 	return &Service{st: st, c: c, sys: sys, log: log, tz: tz}
 }
+
+// SetHistory says whether what the lines watch is kept.
+func (s *Service) SetHistory(on func() bool) { s.history = on }
 
 // mainServerHost is the Main server's host this minute: the panel's own machine.
 func (s *Service) mainServerHost() sysmon.HostStats {

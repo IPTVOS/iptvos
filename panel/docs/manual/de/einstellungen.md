@@ -692,6 +692,7 @@ Stunden automatisch gelöscht.“
 | **Audit-Log** | 90 Tage |
 | **Erledigte Anfragen** | 180 Tage |
 | **Geschlossene Problemmeldungen** | 90 Tage |
+| **Wiedergabe-Verlauf der Lines** | 7 Tage, aus |
 | **IP-Verlauf der Lines** | 30 Tage |
 | **Statistiken (Server)** | 400 Tage |
 | **Statistiken (Kanäle)** | 400 Tage |
@@ -701,6 +702,16 @@ Pro Zeile stehen Anzahl, Größe und der älteste Eintrag. Unter **Aufbewahren**
 stellst du 0 bis 3650 Tage ein; „0 Tage = für immer behalten.“ Die drei
 Statistik-Zeilen teilen sich einen Wert: Änderst du eine, ändern sich die anderen
 mit.
+
+**Wiedergabe-Verlauf der Lines** hat einen Schalter, **Aufzeichnen**, und ist
+zuerst aus. Ist er an, zeichnet das Panel auf, welchen Sender, Film oder welche
+Folge jede Line sieht, wann es begann und wie lange. IP-Adressen stehen nicht
+darin, ebenso keine Sender aus Kategorien für Erwachsene und keine Titel aus
+Bibliotheken für Erwachsene oder mit so einer zugewiesenen Kategorie. Du stellst 1 bis 365 Tage ein. Du
+findest ihn im Menü **Aktionen** der Line. Schaltest du ihn aus, kommt nichts
+Neues dazu; was da ist, verschwindet nach den eingestellten Tagen oder sofort mit
+**Dieses Log leeren**. Was deine Kunden sehen, sind personenbezogene Daten:
+Zeichne es nur auf, wenn du es brauchst und darfst, und sage es ihnen.
 
 - **Jetzt bereinigen** löscht sofort alles, was älter als eingestellt ist.
 - **Dieses Log leeren** (nur Inhaber) löscht ein Log komplett.

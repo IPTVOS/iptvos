@@ -1152,6 +1152,11 @@ export function useSendBoxMessage() {
 export const useLineIPs = (id: number | null) =>
   useQuery({ queryKey: ['line-ips', id], queryFn: () => api<{ ips: LineIP[]; denials: Denial[]; day_ips: number; day_countries: number; max_ips: number; max_countries: number }>('GET', `/api/admin/lines/${id}/ips`), enabled: !!id });
 
+/** Something a line watched ("" as the name: deleted since). */
+export interface WatchEntry { kind: 'live' | 'movie' | 'episode'; id: number; name: string; season?: number; episode?: number; started_at: string; last_seen: string; minutes: number }
+export const useLineHistory = (id: number) =>
+  useQuery({ queryKey: ['line-history', id], queryFn: () => api<{ on: boolean; days: number; entries: WatchEntry[] }>('GET', `/api/admin/lines/${id}/history`) });
+
 // ---- statistics ----------------------------------------------------------------------------
 
 export type StatRange = '24h' | '7d' | '30d' | '90d';

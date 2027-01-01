@@ -316,6 +316,7 @@ const ENDPOINTS: { method: string; path: string; key: string; body?: string; sta
   { method: 'PATCH', path: '/api/admin/lines/{id}', key: 'update', body: '{"status":"disabled"}' },
   { method: 'GET', path: '/api/admin/lines/{id}/access', key: 'access' },
   { method: 'GET', path: '/api/admin/lines/{id}/ips', key: 'ips' },
+  { method: 'GET', path: '/api/admin/lines/{id}/history', key: 'history' },
   { method: 'DELETE', path: '/api/admin/lines/{id}', key: 'delete' },
   { method: 'POST', path: '/api/admin/lines/bulk', key: 'bulk', body: '{"ids":[12,13],"action":"extend","package_id":1}' },
   { method: 'POST', path: '/api/admin/webhooks', key: 'webhook', body: '{"url":"https://shop.example.com/iptvos","events":["line.created","line.expired"]}' },

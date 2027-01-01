@@ -7,6 +7,7 @@
 - **Prometheus:** `GET /api/admin/engine/metrics` gives the state and load of all stream servers and the running channels, read with an API key. The stream servers open no port for it.
 - **Renewal reminders in several steps:** besides the first e-mail, **And again** sends further ones 7, 3 or 1 day before the expiry. Reminders sent before the update count, so nobody gets one twice.
 - **Webhook `line.expiring`:** sent 7, 3 and 1 day before a line expires, with `days_left`, also for your resellers' own lines; not in the first half of a line's time. Webhooks without chosen events get it too.
+- **Watch history of a line:** the line's **Actions** menu shows which channels, movies and episodes it watched, when and for how long. Off until you turn on **Record** under **Settings › Data & logs**; kept for 7 days unless you change it, without IP addresses and adult content.
 - **Maintenance video:** while announced maintenance runs, viewers of a channel that does not play see a short video about it (**Settings → Streaming → Status videos**).
 
 ### Fixed
