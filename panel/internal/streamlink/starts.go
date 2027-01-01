@@ -121,12 +121,12 @@ func (e *Engine) trackReport(id uint32, l *lbLive, rep uplink.Report, now time.T
 		} else if t.down && !wasDown { // the report before it had its last failure already
 			fail = &failEvent{stream: stream, source: cs.FailedSource}
 		}
-		if fail != nil {
+		if fail != nil && !e.checkingIdle(cs, now) {
 			fail.plays = e.playsAnywhere(cs.ID, now)
 			fail.down = t.down && !fail.plays
 			e.noteFail(*fail)
 		}
-		if t.plays && !played && !baseline {
+		if t.plays && !played && !baseline && !e.checkingIdle(cs, now) {
 			e.noteFail(failEvent{stream: stream, source: cs.Source, plays: true})
 		}
 		if baseline {

@@ -72,7 +72,7 @@ func (s *Store) HealthOK(ctx context.Context, ids []int64, status string, checke
 		SELECT id, $2, 0, now(), CASE WHEN $3 THEN now() END FROM streams WHERE id = ANY($1) -- one may be deleted meanwhile
 		ON CONFLICT (stream_id) DO UPDATE SET status = $2, fails = 0, ok_at = now(),
 			checked_at = CASE WHEN $3 THEN now() ELSE stream_health.checked_at END,
-			last_error = CASE WHEN $2 = 'ok' THEN '' ELSE stream_health.last_error END`, ids, status, checked)
+			last_error = CASE WHEN $2 = 'ok' THEN '' ELSE stream_health.last_error END, check_failed_at = NULL`, ids, status, checked)
 	if err != nil {
 		return nil, err
 	}
@@ -159,13 +159,16 @@ func endOutages(ctx context.Context, q interface {
 }
 
 // HealthFailed records n failures and returns the new record. A channel is
-// dead after deadAfter failures in a row (0: now), failing before.
+// dead after deadAfter failures in a row (0: now), failing before. A check
+// that fails during an outage is no new failure of it: the outage ends, and
+// the next one alarms, by what the channel's viewers meet.
 func (s *Store) HealthFailed(ctx context.Context, id int64, msg string, checked bool, n, deadAfter int) (*StreamHealth, error) {
 	var h StreamHealth
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO stream_health (stream_id, status, fails, fail_at, checked_at, last_error)
 		VALUES ($1, CASE WHEN $5::int >= $4 THEN 'dead' ELSE 'failing' END, $5, now(), CASE WHEN $3 THEN now() END, $2)
-		ON CONFLICT (stream_id) DO UPDATE SET fails = stream_health.fails + $5, fail_at = now(), last_error = $2,
+		ON CONFLICT (stream_id) DO UPDATE SET fails = stream_health.fails + $5,
+			fail_at = CASE WHEN $3 AND stream_health.down_since IS NOT NULL THEN stream_health.fail_at ELSE now() END, last_error = $2,
 			checked_at = CASE WHEN $3 THEN now() ELSE stream_health.checked_at END,
 			status = CASE WHEN stream_health.fails + $5 >= $4 THEN 'dead' ELSE 'failing' END
 		RETURNING stream_id, status, fails, checked_at, ok_at, fail_at, last_error, auto_disabled`, id, msg, checked, deadAfter, n).

@@ -170,6 +170,9 @@ type Values struct {
 	// A channel with this many failures within the window counts as unstable.
 	HealthWindowHours   int `json:"health_window_hours"`
 	HealthUnstableFails int `json:"health_unstable_fails"`
+	// HealthCheckHours: a channel that neither played nor was checked for so
+	// many hours is started briefly to see whether it works (0: never).
+	HealthCheckHours int `json:"health_check_hours"`
 
 	// Live delivery defaults (each channel can override them):
 	// StreamTSOutput: what an app asking for .ts gets – "ts" (one MPEG-TS
@@ -501,6 +504,7 @@ var fields = map[string]struct {
 	"vpn_detection":             {k: kText},
 	"vpn_block_asns":            {k: kText},
 	"stream_check_seconds":      {kInt, 5, 60},
+	"health_check_hours":        {kInt, 0, 168},
 	"credit_refund_minutes":     {kInt, 0, 1440},
 	"plan_grace_days":           {kInt, 0, 30},
 	"tmdb_rate":                 {kInt, 1, 40},
@@ -720,6 +724,7 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	i("title_sync_hours", &v.TitleSyncHours)
 	i("health_window_hours", &v.HealthWindowHours)
 	i("health_unstable_fails", &v.HealthUnstableFails)
+	i("health_check_hours", &v.HealthCheckHours)
 	t("stream_ts_output", &v.StreamTSOutput)
 	t("stream_hls_mode", &v.StreamHLSMode)
 	t("mag_portal_host", &v.MagPortalHost)

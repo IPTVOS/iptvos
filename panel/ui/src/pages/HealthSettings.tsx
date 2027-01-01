@@ -1,9 +1,9 @@
 import { HeartPulse } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import type { SettingsValues } from '../lib/types';
-import { Alert, Card, CardBody, CardHeader, Field, NumberInput, Select } from '../components/ui';
+import { Card, CardBody, CardHeader, Field, NumberInput, Select } from '../components/ui';
 
-/** Settings › Streaming: passive stream health and the manual check. */
+/** Settings › Streaming: stream health, the check of channels nobody watches and the manual one. */
 export function HealthSettings({ v, set, ro }: { v: SettingsValues; set: <K extends keyof SettingsValues>(k: K) => (val: SettingsValues[K]) => void; ro: boolean }) {
   const { t } = useI18n();
   return (
@@ -30,7 +30,15 @@ export function HealthSettings({ v, set, ro }: { v: SettingsValues; set: <K exte
             </Select>
           )}
         </Field>
-        <Alert tone="info">{t('admin.health_passive')}</Alert>
+        <Field label={t('admin.health_check')} hint={t('admin.health_check_hint')}>
+          {(id) => (
+            <Select id={id} value={v.health_check_hours} disabled={ro} onChange={(e) => set('health_check_hours')(Number(e.target.value))}>
+              <option value={0}>{t('admin.health_off')}</option>
+              {[6, 12, 24].map((h) => <option key={h} value={h}>{t('admin.health_check_hours', { n: h })}</option>)}
+              {[2, 7].map((d) => <option key={d} value={d * 24}>{t('admin.health_check_days', { n: d })}</option>)}
+            </Select>
+          )}
+        </Field>
       </CardBody>
     </Card>
   );
