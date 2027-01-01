@@ -217,8 +217,20 @@ Ein Startguthaben gibt es im Formular nicht. Credits buchst du danach
 
 In der Praxis legt meist `muster-media` sein Konto `kanalwerk` selbst im
 Reseller-Panel an (**Sub-Reseller › Neuer Sub-Reseller**), in einer seiner
-Sub-Reseller-Gruppen. Du musst das nicht für ihn tun. Unter welches Konto ein
-Konto gehört, steht beim Anlegen fest; verschieben lässt es sich später nicht.
+Sub-Reseller-Gruppen. Du musst das nicht für ihn tun.
+
+### Ein Konto verschieben
+
+**Aktionen › Verschieben** legt einen Reseller unter ein anderes Konto oder auf
+die oberste Ebene (**Keines (oberste Ebene)**). Das kann nur das Team. Die Konten
+darunter, seine Lines und seine Credits ziehen mit um, die Gruppe bleibt.
+
+- Die für das Konto gesetzten Preise werden gelöscht. Es zahlt die Credits des
+  Pakets, bis du oder das neue übergeordnete Konto neue Preise setzt.
+- Berechtigungen, Marke und DNS, die von oben kommen, ändern sich sofort, ebenso
+  eine Pause aller Lines.
+- Ein Konto mit eigenem Unlimited-Plan bleibt auf der obersten Ebene. Beende
+  zuerst den Plan. Unter einem Konto mit Plan kosten seine Lines keine Credits.
 
 ### Reseller, die sich selbst registrieren
 
