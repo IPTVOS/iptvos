@@ -21,6 +21,7 @@ import { useServerActions } from './EngineServersPage';
 import { IPLine } from './ServerParts';
 import { CertificateCard, ServerIssueList } from './ServerIssues';
 import { AddressesTab } from './ServerAddresses';
+import { PreferCard } from './ServerPrefer';
 import { ServerVitalsRow, stateTone, useStateWord } from './ServerVitals';
 import {
   Alert, BackLink, Badge, Button, Card, CardBody, CardFooter, CardHeader, DataTable, EmptyState, EntityHeader, Field, Input,
@@ -342,6 +343,7 @@ function SettingsTab({ s, onInstall }: { s: EngineServer; onInstall: () => void 
   };
   const ro = !canWrite || s.status === 'cancelled';
   return (
+    <div className="space-y-5">
     <Row
       main={<Card className="h-full">
         <form onSubmit={(e) => { e.preventDefault(); if (dirty && valid) void save(); }}>
@@ -406,6 +408,8 @@ function SettingsTab({ s, onInstall }: { s: EngineServer; onInstall: () => void 
           </CardBody>
         </Card>
       </>} />
+    {s.role !== 'proxy' && <PreferCard s={s} />}
+    </div>
   );
 }
 

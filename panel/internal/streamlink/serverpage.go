@@ -97,11 +97,15 @@ type ServerDetail struct {
 	PointTo     []string      `json:"point_to"`
 	// Main only (maindomains.go): its viewers' address while its list is
 	// empty, the panel's own address, whether Caddy's certificates are seen.
-	MainDefault  string              `json:"default,omitempty"`
-	PanelURL     string              `json:"panel_url,omitempty"`
-	CertsKnown   bool                `json:"certs_known,omitempty"`
-	Proxies      []ProxyView         `json:"proxies"`
-	Fronts       []FrontView         `json:"fronts"`
+	MainDefault string      `json:"default,omitempty"`
+	PanelURL    string      `json:"panel_url,omitempty"`
+	CertsKnown  bool        `json:"certs_known,omitempty"`
+	Proxies     []ProxyView `json:"proxies"`
+	Fronts      []FrontView `json:"fronts"`
+	// Which GeoIP databases answer: without one a rule by country or by
+	// network cannot be checked (prefer.go).
+	GeoCountry   bool                `json:"geo_country"`
+	GeoASN       bool                `json:"geo_asn"`
 	ProxyTraffic *uplink.ProxyReport `json:"proxy_traffic,omitempty"`
 }
 
@@ -155,6 +159,7 @@ func (e *Engine) Server(ctx context.Context, id uint32) (ServerView, error) {
 	d := &ServerDetail{ControlAddr: addr, HostKeyFP: hostKeyFP(s.SSHHostKey), Link: linkHealth(e.live[s.ID], now),
 		Channels: e.carried(s.ID), Addresses: e.addrViews(s.ID, pc.domains), AddressDist: s.AddressDist, PointTo: e.pointTo(s),
 		Proxies: e.proxyViews(s.ID, now), Fronts: []FrontView{}}
+	d.GeoCountry, d.GeoASN = e.geoReady()
 	if s.Role == RoleMain {
 		d.MainDefault, d.PanelURL, d.CertsKnown = e.mainDefault(e.servers[s.ID]), e.o.PublicURL, e.o.CaddyCertDir != ""
 	}

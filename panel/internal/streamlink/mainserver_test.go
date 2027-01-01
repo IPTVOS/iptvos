@@ -2,6 +2,7 @@ package streamlink
 
 import (
 	"net/netip"
+	"reflect"
 	"testing"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
@@ -29,7 +30,7 @@ func TestMainDefaults(t *testing.T) {
 	clientip.SetEdgeNetworks(nil)
 	set := main
 	set.PlayURL, set.RelayAddr = "https://play.example.test", "203.0.113.5:9000"
-	if s := e.withDefaults(set); s != set {
+	if s := e.withDefaults(set); !reflect.DeepEqual(s, set) {
 		t.Fatalf("set addresses changed: %+v", s)
 	}
 	e.o.PublicURL = ""
@@ -38,7 +39,7 @@ func TestMainDefaults(t *testing.T) {
 	}
 	lb := Server{ID: 2, Role: RoleLB, Status: StatusActive}
 	e.live[2] = &lbLive{rep: uplink.Report{Proxied: true}}
-	if s := e.withDefaults(lb); s != lb {
+	if s := e.withDefaults(lb); !reflect.DeepEqual(s, lb) {
 		t.Fatalf("a load balancer changed: %+v", s)
 	}
 	if !playHostIn("https://Play.Example.Test:8443", []string{"play.example.test"}) || playHostIn("https://panel.example.test", []string{"play.example.test"}) {

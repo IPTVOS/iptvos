@@ -5,7 +5,7 @@ import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import type { EngineCertificate } from './EngineCertificateCard';
-import type { CertView, HostLoad, ServerDetail, ServerIP, ServerIssue } from '../lib/serverPage';
+import type { CertView, HostLoad, PreferMode, ServerDetail, ServerIP, ServerIssue } from '../lib/serverPage';
 import { Button, Card, CardActions, CardBody, CardHeader, Field, Select, Switch, useConfirmAction } from '../components/ui';
 
 // The stream servers' settings (#143, K-227): the viewer distribution, the
@@ -18,6 +18,7 @@ export interface EngineServer {
   channels_running: number; draining: boolean; last_report_at?: string | null; created_at: string;
   role: 'main' | 'lb' | 'proxy'; ssh_host: string; ssh_port: number;
   address_distribution?: 'failover' | 'round_robin'; proxy_direct?: boolean; // #190, #191
+  prefer_mode?: PreferMode; prefer_countries?: string[] | null; prefer_asns?: number[] | null; // which viewers it prefers
   ssh_pinned?: boolean; // its SSH host key is saved: "Update agent" asks for no fingerprint
   ssh_key_first_use?: boolean; // the saved key was accepted on first use, not checked against a fingerprint
   play_at: string; // the play address in use (Main: its own, else the panel's)
