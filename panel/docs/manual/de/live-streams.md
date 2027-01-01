@@ -531,6 +531,40 @@ Timeshift-Server nicht erreichbar, meldet das Panel „Der Timeshift-Server von
 {channel} ist nicht erreichbar: …“, und „{channel} läuft wieder mit seinem
 Minute Delay.“, wenn es vorbei ist.
 
+#### An andere Plattformen senden
+
+Ein Kanal lässt sich über RTMP weitersenden, zum Beispiel an YouTube, Twitch oder
+den Server eines Partners. Die Karte **An andere Plattformen senden** steht unter
+**Catch-up**, auch bei eigenen Kanälen.
+
+1. Klicke auf **Plattform hinzufügen** und trage einen **Namen** ein.
+2. **Server-URL**: wie die Plattform sie anzeigt, ohne den Stream-Schlüssel. Sie
+   beginnt mit `rtmp://` oder `rtmps://`.
+3. **Stream-Schlüssel**: wird verschlüsselt gespeichert und nicht mehr angezeigt.
+   Lass ihn beim Bearbeiten leer, um den jetzigen zu behalten; eine neue
+   Server-URL braucht ihn noch einmal.
+4. Speichere. Ist **Aktiviert** an, geht es sofort los.
+
+Einer der Stream-Server des Kanals sendet ihn: normalerweise der Quellserver, ein
+anderer, wenn dieser geleert wird oder etwa eine Minute weg ist; nie zwei zugleich.
+Die Liste zeigt, von welchem, wie viel schon
+gesendet wurde und wie es steht: **Startet**, **Sendet**, **Fehlgeschlagen, neuer
+Versuch folgt** mit dem Grund, oder **Kein Server kann senden**. Nach einem Fehler
+wird es spätestens nach einer Minute wieder versucht. Dauert der Fehler länger als
+30 Sekunden, kommt eine Benachrichtigung, und eine weitere, wenn es seit zwei Minuten
+wieder geht.
+
+- Ein gesendeter Kanal läuft ständig und belegt eine Verbindung seines Providers.
+- Das Bild wird unverändert weitergegeben. Die Plattform muss es also annehmen,
+  meist H.264. Der Ton wird zu AAC stereo.
+- Bis zu fünf Plattformen pro Kanal. **Ausschalten** im Menü hält eine an, ohne sie
+  zu löschen; ein gestoppter Kanal wird nicht gesendet.
+- Nicht für Kanäle mit **Direkte Quelle** oder **Direkter Stream**: Die Stream-Server
+  lesen sie nicht.
+- Die Stream-Server brauchen den aktuellen Agenten (**Server → Agent aktualisieren**).
+
+Sende nur, woran du die Rechte hast: Plattformen sperren Konten schnell.
+
 ### 5.7 Server
 
 Hier legst du fest, welche Stream-Server den Kanal führen und woher jeder ihn

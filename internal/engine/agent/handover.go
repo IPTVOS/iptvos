@@ -417,6 +417,7 @@ func (a *Agent) Freeze(stopWorkers bool) (FreezeResult, error) {
 	if a.lb != nil {
 		st.LB = a.lb.export()
 	}
+	a.pushP.Load().close()
 	a.recr().close()
 	a.closeVOD()
 	if stopWorkers {

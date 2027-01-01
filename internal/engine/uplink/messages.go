@@ -37,6 +37,10 @@ const (
 	// route here any more. A route whose Token is lower than the highest
 	// this LB has applied for the channel is stale and ignored.
 	MsgRoutes = "routes"
+	// MsgPushes carries Pushes: the channels this LB sends on to other
+	// platforms (protocol 28). The list is whole, and is not kept over a
+	// restart of the agent. An agent before it ignores the message.
+	MsgPushes = "pushes"
 	// MsgControl carries Controls: channels Main starts, stops or restarts
 	// now (protocol 7, #82). An agent before it ignores the message.
 	MsgControl = "control"
@@ -121,6 +125,8 @@ type Message struct {
 	Channels []Channel `json:"channels,omitempty"`
 
 	Routes []Route `json:"routes,omitempty"`
+
+	Pushes []PushTarget `json:"pushes,omitempty"`
 
 	Controls []ChannelControl `json:"controls,omitempty"`
 
@@ -338,6 +344,39 @@ type Channel struct {
 	// is left for a better one. Main sets it under the same conditions, for
 	// all of the channel's sources.
 	LeavePoor bool `json:"leave_poor,omitempty"`
+}
+
+// PushTarget is a place a channel is sent to.
+type PushTarget struct {
+	ID      int64  `json:"id"`
+	Channel string `json:"channel"`
+	URL     string `json:"url"` // rtmp or rtmps, with the stream key
+}
+
+// PushLinkless is how long an agent goes on with its pushes without a word
+// from Main; then it ends them until Main names them again. Main gives them to
+// another server only PushMove after it lost the one that had them: a
+// platform takes one sender per stream key.
+const (
+	PushLinkless = 20 * time.Second
+	PushMove     = 45 * time.Second
+)
+
+// States of a push (PushState.State).
+const (
+	PushStarting = "starting"
+	PushSending  = "sending"
+	PushFailed   = "failed" // Error says why; it is tried again
+)
+
+// PushState is how a push does.
+type PushState struct {
+	ID      int64     `json:"id"`
+	Channel string    `json:"channel"`
+	State   string    `json:"state"`
+	Since   time.Time `json:"since"`
+	Error   string    `json:"error,omitempty"` // without the stream key
+	Bytes   int64     `json:"bytes,omitempty"` // sent since it was set up here
 }
 
 // Source is one of a channel's sources, in order (the first is the primary).
@@ -704,6 +743,7 @@ type Report struct {
 	Relays          []RelayHop      `json:"relays,omitempty"`    // protocol 4: this LB's hops to its parents
 	VOD             *VODStatus      `json:"vod,omitempty"`       // nil: VOD is off on this server
 	Record          *RecordReport   `json:"record,omitempty"`    // protocol 5: the recording disk and recorders (nil: nothing recorded here)
+	Pushes          []PushState     `json:"pushes,omitempty"`    // protocol 28
 	// Proxied: the agent serves viewers behind a reverse proxy on its
 	// server (main.proxy_listen: Caddy on the panel's own server, #69), so
 	// Main sends it viewers at the panel's address. Additive.

@@ -281,6 +281,8 @@ var (
 	errClosed   = errors.New("the agent is stopping")
 )
 
+const tailSize = 2048
+
 // tail keeps the end of FFmpeg's error output.
 type tail struct {
 	mu sync.Mutex
@@ -290,8 +292,8 @@ type tail struct {
 func (t *tail) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	t.b = append(t.b, p...)
-	if len(t.b) > 2048 {
-		t.b = append(t.b[:0], t.b[len(t.b)-2048:]...)
+	if len(t.b) > tailSize {
+		t.b = append(t.b[:0], t.b[len(t.b)-tailSize:]...)
 	}
 	t.mu.Unlock()
 	return len(p), nil

@@ -253,6 +253,9 @@ type Engine struct {
 	hops          map[string]*seed.HopHealth
 	hopSeen       map[hopKey]int // unreachable attempts last reported per hop
 	brokenAt      map[hopAt]time.Time
+	pushes        map[string][]ChannelPush // per channel: where it is sent (push.go)
+	pushTo        map[string][]uplink.PushTarget
+	pushAt        map[string]uint32   // and the server that sends it
 	orders        map[string][]uint32 // per channel: its servers in priority order
 	dists         map[string]seed.Distribution
 	sources       map[string]uint32     // per channel: its source node
@@ -333,6 +336,7 @@ type lbLive struct {
 	lostAt          time.Time
 	chanHash        [32]byte
 	routeHash       [32]byte
+	pushHash        [32]byte                   // the pushes last sent (push.go)
 	provHash        [32]byte                   // the provider shares last sent (providers.go)
 	proxyHash       [32]byte                   // its part in the proxy servers last sent (proxies.go)
 	picHash         [32]byte                   // the live pictures it was last asked for (pictures.go; zero: none)
@@ -711,7 +715,7 @@ func (e *Engine) tick(ctx context.Context) {
 		if !l.connected {
 			l.connected, fresh, l.upSince = true, true, now
 			// send everything again
-			l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
+			l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash, l.pushHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
 			if !l.lostAt.IsZero() { // back after an outage: its sessions and shares may be over the limits
 				e.reconcileSoon(now)
 			}
@@ -829,7 +833,7 @@ func (e *Engine) onConnect(id uint32) {
 		l.noteDrop(now)
 	}
 	l.connected, l.upSince = true, now
-	l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
+	l.chanHash, l.routeHash, l.provHash, l.proxyHash, l.picHash, l.pushHash = [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}, [32]byte{}
 	e.dirty = true
 	e.mu.Unlock()
 	e.vodConnected(id)
@@ -1000,6 +1004,10 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	pushes, pushTo, err := e.readPushes(ctx)
+	if err != nil {
+		return err
+	}
 	playouts, err := e.d.playoutLists(ctx)
 	if err != nil {
 		return err
@@ -1134,7 +1142,12 @@ func (e *Engine) Build(ctx context.Context) error {
 	chanSrc := make(map[string][]uplink.Source, len(list))
 	for _, ch := range list {
 		chanSrc[ch.ID] = ch.Sources
+		if ch.DirectSource || ch.DirectStream { // its stream servers do not read it
+			delete(pushes, ch.ID)
+			delete(pushTo, ch.ID)
+		}
 	}
+	e.pushes, e.pushTo = pushes, pushTo
 	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc, e.chanRows, e.chanFirst, e.provOff = list, info, confs, provMax, chanSrc, chanRows, chanFirst, provOff
 	e.stoppedRec = stoppedRec
 	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, stopped: stoppedRec, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})

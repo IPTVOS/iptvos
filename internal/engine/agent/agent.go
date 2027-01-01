@@ -28,6 +28,7 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/hls"
 	"github.com/IPTVOS/iptvos/internal/engine/source"
 	"github.com/IPTVOS/iptvos/internal/engine/ts"
+	"github.com/IPTVOS/iptvos/internal/engine/uplink"
 	"github.com/IPTVOS/iptvos/internal/engine/vod"
 	"github.com/IPTVOS/iptvos/internal/engine/worker"
 )
@@ -187,6 +188,9 @@ type Agent struct {
 	chans        atomic.Pointer[chanTable] // the channels: from the config, in LB mode Main's list (channels.go)
 	// RecordTuning is the recording's timing (StartRecording; tests shorten it).
 	RecordTuning RecordTuning
+	pushMin      time.Duration // a push's first pause; 0: pushPauseMin (tests shorten it)
+	pushWant     atomic.Pointer[[]uplink.PushTarget]
+	pushP        atomic.Pointer[pusher]   // nil before StartPushes: channels sent to other platforms (push.go)
 	recP         atomic.Pointer[recorder] // the recording (timeshift.go); swapped after a failed upgrade
 	meter        meter                    // the reports' channel detail (report_detail.go)
 	prov         providerState            // provider connections and Main's shares (providers.go)
@@ -303,6 +307,7 @@ func (a *Agent) StopWorkers() { a.pool.Shutdown() }
 // stay up for the next agent (see Resume); StopWorkers ends them.
 func (a *Agent) Close() {
 	a.pool.Detach()
+	a.pushP.Load().close()
 	a.recr().close()
 	a.cancel()
 	a.mu.Lock()

@@ -447,6 +447,7 @@ func (e *Engine) route(ctx context.Context) {
 	}
 	var sends []send
 	e.mu.Lock()
+	pushes := e.planPushes(plans, orders, carry, up, now)
 	for id, c := range carry {
 		l := e.live[id]
 		if l == nil || e.hmac[id] == nil {
@@ -528,6 +529,17 @@ func (e *Engine) route(ctx context.Context) {
 		e.mu.Unlock()
 		if !s.legacy {
 			sendRoutes(s, s.final)
+		}
+	}
+	for id, list := range pushes { // after the channels; also to a server that is being emptied
+		e.mu.Lock()
+		l, h := e.live[id], hash(list)
+		send := l != nil && l.connected && l.pushHash != h && (len(list) > 0 || l.pushHash != [32]byte{} || len(l.rep.Pushes) > 0)
+		e.mu.Unlock()
+		if send && e.hub.Send(id, uplink.Message{Type: uplink.MsgPushes, Pushes: list}) {
+			e.mu.Lock()
+			l.pushHash = h
+			e.mu.Unlock()
 		}
 	}
 }

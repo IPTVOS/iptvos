@@ -364,6 +364,7 @@ type upgradeRes struct {
 // VOD that cannot start stays off and the report says why (#71): live
 // viewers never depend on the VOD library's disk.
 func startRecording(a *agent.Agent, cfg agent.Config, log *slog.Logger) error {
+	a.StartPushes()
 	if err := a.StartRecording(cfg.Record); err != nil {
 		return fmt.Errorf("recording: %w", err)
 	}
