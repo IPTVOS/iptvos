@@ -26,6 +26,10 @@ const (
 	fetchFloor = 32 << 20
 	// fetchIdle: what is kept in memory of a title nobody reads any more.
 	fetchIdle = 10 * time.Minute
+	// fetchFresh: a session first seen later than this after it started was
+	// seen before (a paused film that goes on, a restart of the panel): only
+	// what it grows by from then on is counted, never its bytes twice.
+	fetchFresh = 2 * time.Minute
 
 	// copyWindow: the titles a line started on within this time count.
 	copyWindow = 24 * time.Hour
@@ -57,7 +61,7 @@ type FetchStore interface {
 type Fetches struct {
 	st    FetchStore
 	now   func() time.Time
-	since time.Time // sessions older than this were counted by the process before
+	since time.Time // when this process began: older sessions were counted by the one before
 
 	mu   sync.Mutex
 	sess map[string]*fetchSession
@@ -105,7 +109,7 @@ func (f *Fetches) Observe(session string, started time.Time, line, itemID, episo
 	if s == nil {
 		s = &fetchSession{}
 		f.sess[session] = s
-		if started.Before(f.since) { // what it had before this process began is counted already
+		if started.Before(f.since) || now.Sub(started) > fetchFresh {
 			s.bytes = bytes
 		}
 	}

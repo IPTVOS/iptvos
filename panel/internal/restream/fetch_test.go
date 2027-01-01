@@ -104,9 +104,18 @@ func TestFetches(t *testing.T) {
 	if err := f.Flush(ctx); err != nil || len(st.got) != 1 || st.got[0].Bytes != mib {
 		t.Fatalf("%v %+v", err, st.got)
 	}
+	started := now.Add(-time.Minute)
 	now = now.Add(fetchIdle + time.Minute)
 	if err := f.Flush(ctx); err != nil || len(f.pend) != 0 || len(f.sess) != 0 {
 		t.Fatalf("%v: kept %d titles and %d sessions of nobody", err, len(f.pend), len(f.sess))
+	}
+	// a film that was paused for an hour goes on: its first part is not counted again
+	st.got = nil
+	now = now.Add(time.Hour)
+	f.Observe("1/a", started, 7, 100, 0, 51*mib, 900*mib)
+	f.Observe("1/a", started, 7, 100, 0, 91*mib, 900*mib)
+	if err := f.Flush(ctx); err != nil || len(st.got) != 1 || st.got[0].Bytes != 40*mib {
+		t.Fatalf("after a pause: %v %+v", err, st.got)
 	}
 }
 
