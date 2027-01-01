@@ -32,6 +32,11 @@ func TestLeaks(t *testing.T) {
 	if err := st.SetSetting(ctx, "dns_main_ip", "203.0.113.5"); err != nil {
 		t.Fatal(err)
 	}
+	for _, k := range []string{cfCheckKey, leakCheckKey} { // what an earlier run noted
+		if err := st.SetSetting(ctx, k, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
 	ips := map[string][]string{"proxied.example.com": {"104.16.0.9"}, "direct.example.com": {"203.0.113.5"}, "other.example.com": {"198.51.100.4"}, "gone.example.com": nil}
 	for h := range ips {
 		if _, err := st.SaveDomain(ctx, 0, store.Domain{Host: h, Roles: []string{"login"}, Enabled: true}); err != nil {

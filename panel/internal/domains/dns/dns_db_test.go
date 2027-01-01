@@ -283,7 +283,9 @@ func TestZoneReaderTokenScopes(t *testing.T) {
 		t.Fatalf("without a token: %v", err)
 	}
 	f.must(f.SetDNSToken(f.ctx, "dns-only"))
-	a.refuse = func(r *http.Request) bool { return r.URL.Path != "/zones" && !strings.Contains(r.URL.Path, "/dns_records") }
+	a.refuse = func(r *http.Request) bool {
+		return r.URL.Path != "/zones" && !strings.Contains(r.URL.Path, "/dns_records")
+	}
 	z := f.ZoneReader(f.ctx)
 	if _, err := z.Findings(f.ctx, "tv.example.org"); !errors.Is(err, ErrNoZone) {
 		t.Fatalf("a name in a zone the token does not see: %v", err)
