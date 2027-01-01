@@ -301,7 +301,7 @@ func workKey(it *store.VODItem) string {
 //
 //	"work_key": "work:12",                   // "" = the title is alone; the key of the film's watch position, see progress.go
 //	"versions": [{
-//	    "stream_id": 2000000123,             // plays as /movie/<user>/<pass>/<stream_id>.<container_extension>, answers get_vod_info
+//	    "stream_id": 100000123,              // plays as /movie/<user>/<pass>/<stream_id>.<container_extension>, answers get_vod_info
 //	    "name": "Title (2020)",
 //	    "languages": ["de"],                 // audio, two letters; several when one file holds several; [] = not known
 //	    "subtitles": ["de", "en"],           // languages of the subtitles in the file
@@ -316,7 +316,7 @@ func workKey(it *store.VODItem) string {
 //
 //	"versions": [{
 //	    "series_id": 55, "name": "…", "languages": ["en"], "subtitles": [], "quality": {…}, "default": false, "current": true,
-//	    "episodes": {"1": [{"episode_num": 1, "id": "3000000456", "container_extension": "mkv"}], "2": […]}
+//	    "episodes": {"1": [{"episode_num": 1, "id": "200000456", "container_extension": "mkv"}], "2": […]}
 //	}]
 //
 // Versions of a series do not hold the same seasons and episodes. "episodes"
