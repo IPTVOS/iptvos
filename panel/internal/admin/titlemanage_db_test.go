@@ -560,3 +560,61 @@ func TestTitleSourcesRoles(t *testing.T) {
 		}
 	}
 }
+
+type faultyEngine struct {
+	StreamEngine
+	res     streamlink.VODFaultyResult
+	items   []int64
+	preview bool
+	did     string
+}
+
+func (e *faultyEngine) CheckFaultyVOD(_ context.Context, items []int64) (streamlink.VODFaultyResult, error) {
+	e.did, e.items = "check", items
+	return e.res, nil
+}
+
+func (e *faultyEngine) DeleteFaultyVOD(_ context.Context, items []int64, preview bool) (streamlink.VODFaultyResult, error) {
+	e.did, e.items, e.preview = "delete", items, preview
+	return e.res, nil
+}
+
+type refusal struct{}
+
+func (refusal) Error() string { return "refused" }
+func (refusal) Message() (string, []string) {
+	return "error.engine_vod_no_check_on", []string{"server", "LB 1"}
+}
+
+// TestTitlesBulkFaulty: check_files and delete_files hand the titles to the
+// stream engine and answer with what was done and what was not, in words.
+func TestTitlesBulkFaulty(t *testing.T) {
+	r := newVODRig(t)
+	e := &faultyEngine{res: streamlink.VODFaultyResult{Files: 3, Done: 1, Removed: 1, Skipped: 1, Failed: map[int64]error{7: refusal{}, 8: refusal{}}}}
+	r.engine2 = e
+	body := map[string]any{"kind": "movie", "keys": []string{"item:5", "item:6", "item:7", "item:8", "stream:9"}, "action": "delete_files"}
+	out := r.call(r.titlesBulkPreview, "POST", "", 0, body, 200)
+	if e.did != "delete" || !e.preview || len(e.items) != 4 {
+		t.Fatalf("%+v", e)
+	}
+	if got := fmt.Sprint(out["done"], out["failed"], out["skipped"], out["files"], out["titles_removed"], out["failed_keys"], out["errors"]); got !=
+		"1 2 2 3 1 [item:7 item:8] [LB 1 cannot check files now: it is not connected or needs an update.]" {
+		t.Fatal(got)
+	}
+	r.call(r.titlesBulk, "POST", "", 0, body, 200)
+	if e.preview {
+		t.Fatal("only a preview")
+	}
+	body["action"] = "check_files"
+	r.call(r.titlesBulkPreview, "POST", "", 0, body, 400)
+	r.call(r.titlesBulk, "POST", "", 0, body, 200)
+	if e.did != "check" {
+		t.Fatal(e.did)
+	}
+	keys := make([]string, 501)
+	for i := range keys {
+		keys[i] = "item:" + strconv.Itoa(i+1)
+	}
+	body["keys"] = keys
+	r.call(r.titlesBulk, "POST", "", 0, body, 400)
+}

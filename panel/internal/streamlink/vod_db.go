@@ -198,6 +198,13 @@ func (d db) dropVODTitle(ctx context.Context, f VODFile) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := dropVODTitleIn(ctx, tx, f); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func dropVODTitleIn(ctx context.Context, tx pgx.Tx, f VODFile) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM vod_files WHERE root_id IS NULL AND source_url = $1`, vodSourceURL(f.ID)); err != nil {
 		return err
 	}
@@ -213,7 +220,7 @@ func (d db) dropVODTitle(ctx context.Context, f VODFile) error {
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 // vodTitles names the files' titles ("Show · S01E02" for an episode).

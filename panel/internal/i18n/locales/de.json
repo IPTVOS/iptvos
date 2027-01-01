@@ -224,6 +224,7 @@
   "error.engine_vod_no_new_home": "Gerade kann kein anderer Server diese Datei übernehmen: Er muss verbunden sein, eine VOD-Bibliothek haben und Platz für die Datei bieten.",
   "error.engine_vod_replacing": "Für diese Datei wird bereits ein Ersatz importiert.",
   "error.engine_vod_no_check": "Der Heimserver der Datei kann sie gerade nicht prüfen: Er ist nicht verbunden oder braucht ein Update.",
+  "error.engine_vod_no_check_on": "{server} kann gerade keine Dateien prüfen: Er ist nicht verbunden oder braucht ein Update.",
   "error.engine_vod_library_gone": "Die Disk der Bibliothek auf {server} ist nicht da: Bis sie zurück ist, lässt sich dort nichts importieren oder löschen. Ist sie eingehängt?",
   "error.bouquet_in_use": "Dieses Bouquet ist das einzige von {lines} Line(s) und {packages} Paket(en). Ohne es sähen sie alle Kanäle – weise ihnen zuerst ein anderes Bouquet zu.",
   "error.internal": "Interner Serverfehler.",

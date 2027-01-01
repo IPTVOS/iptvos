@@ -224,6 +224,7 @@
   "error.engine_vod_no_new_home": "Aucun autre serveur ne peut prendre ce fichier pour l’instant : il faut un serveur connecté, avec une bibliothèque VOD et de la place pour le fichier.",
   "error.engine_vod_replacing": "Un nouveau fichier est déjà en cours d’importation à la place de celui-ci.",
   "error.engine_vod_no_check": "Le serveur d’origine du fichier ne peut pas le vérifier maintenant : il est absent ou doit être mis à jour.",
+  "error.engine_vod_no_check_on": "{server} ne peut pas vérifier de fichiers pour le moment : il n'est pas connecté ou doit être mis à jour.",
   "error.engine_vod_library_gone": "Le disque de la bibliothèque sur {server} n’est pas là : tant qu’il n’est pas revenu, rien ne peut y être importé ni supprimé. Vérifiez qu’il est monté.",
   "error.bouquet_in_use": "Ce bouquet est le seul bouquet de {lines} ligne(s) et {packages} forfait(s). Sans lui, ils verraient toutes les chaînes – attribuez-leur d'abord un autre bouquet.",
   "error.internal": "Erreur interne du serveur.",
