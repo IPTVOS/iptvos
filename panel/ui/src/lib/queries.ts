@@ -8,6 +8,7 @@ import type {
   TMDBHit, VODEpisode, VODFile, VODItem, VODLibrary, LibraryTitle,
   EPGChannel, EPGMapResult, EPGProgramme, EPGSource, LibraryLogo, LogoAssignResult, LogoStatus,
   Admin, Bouquet, Category, Connection, CreditEntry, ResellerGroup, Dashboard, ImportAction, ImportGroup, ImportResult, ImportSavedMapping, LineAccess, CatalogEntries, Package, ProbeResult, Provider, ProviderEntries, Role, SettingsResponse, SettingsValues, Stats, Stream, SystemSnapshot, User, LineIP, BillingSetup, CreditPack, BillingOffer, Order, Coupon, Currencies, UnlimitedPlan, AccountPlan, ShopText, PlayScheme } from './types';
+import type { Denial } from './tickets';
 
 // Live views poll every 5s; management lists refresh on focus and after mutations.
 const LIVE = 5000;
@@ -1139,7 +1140,7 @@ export function useRotatePortalToken() {
 }
 
 export const useLineIPs = (id: number | null) =>
-  useQuery({ queryKey: ['line-ips', id], queryFn: () => api<{ ips: LineIP[]; day_ips: number; day_countries: number; max_ips: number; max_countries: number }>('GET', `/api/admin/lines/${id}/ips`), enabled: !!id });
+  useQuery({ queryKey: ['line-ips', id], queryFn: () => api<{ ips: LineIP[]; denials: Denial[]; day_ips: number; day_countries: number; max_ips: number; max_countries: number }>('GET', `/api/admin/lines/${id}/ips`), enabled: !!id });
 
 // ---- statistics ----------------------------------------------------------------------------
 

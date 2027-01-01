@@ -132,6 +132,7 @@ func (h *Handler) playRedirect(w http.ResponseWriter, r *http.Request) {
 		err = h.auth.CheckClient(r.Context(), u, httpx.ClientIP(r), r.UserAgent())
 	}
 	if err != nil {
+		h.auth.Refused(r.Context(), u, err, httpx.ClientIP(r))
 		h.playError(w, r, err)
 		return
 	}

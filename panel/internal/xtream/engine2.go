@@ -7,7 +7,6 @@ import (
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
-	"github.com/IPTVOS/iptvos/panel/internal/statusclip"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -46,9 +45,7 @@ func (h *Handler) engine2Live(w http.ResponseWriter, r *http.Request, u *store.U
 	dest, limited, err := h.engine2.PlayURL(playCtx(r, u), u.ID, maxConn, httpx.ClientIP(r), s.ID, format != "ts")
 	switch {
 	case limited:
-		if !h.statusClip(w, r, statusclip.Limit) {
-			httpx.Text(w, r, h.b, http.StatusForbidden, "error.max_connections")
-		}
+		h.limitReached(w, r, u)
 	case errors.As(err, new(interface{ ProviderBusy() })): // a Direct Stream channel's provider is full (#114)
 		w.Header().Set("Retry-After", "10")
 		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.provider_connections_full")

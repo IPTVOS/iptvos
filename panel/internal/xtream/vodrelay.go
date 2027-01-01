@@ -120,6 +120,7 @@ func (h *Handler) vodRelay(w http.ResponseWriter, r *http.Request) {
 		err = h.auth.CheckClient(ctx, u, httpx.ClientIP(r), r.UserAgent())
 	}
 	if err != nil {
+		h.auth.Refused(ctx, u, err, httpx.ClientIP(r))
 		h.playError(w, r, err)
 		return
 	}

@@ -7,6 +7,7 @@ import { SavedViews } from '../components/SavedViews';
 import { WhitelistEditor } from '../components/WhitelistEditor';
 import { TrialDrawer } from './TrialLines';
 import { api, ApiError, openCustomerArea } from '../lib/api';
+import { denialTone } from '../lib/tickets';
 import { dateField, endOfDay, lineFields, linePatch, ownerInput, ownerKeyOf } from '../lib/linePatch';
 import { ChangePackageModal, LinePrice, packageLabel, quoteReady } from './LinePrice';
 import { useI18n } from '../lib/i18n';
@@ -967,6 +968,29 @@ function IPHistoryDrawer({ line, onClose }: { line: User; onClose: () => void })
             </table>
           </div>
         )}
+        <section className="space-y-3 border-t border-border pt-5">
+          <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{t('admin.tk_denials')}</h3>
+          {d.denials.length === 0 ? <p className="text-[13px] text-muted">{t('admin.ip_refused_empty')}</p> : (
+            <div className="relative overflow-x-auto">
+              <table className="w-full text-[13px]">
+                <thead><tr className="border-b border-border text-left text-xs text-muted">
+                  <th className="py-2 pr-3 font-medium">{t('admin.ip_refused_reason')}</th>
+                  <th className="py-2 pr-3 font-medium">{t('admin.col_ip')}</th>
+                  <th className="py-2 font-medium">{t('admin.ip_refused_when')}</th>
+                </tr></thead>
+                <tbody>
+                  {d.denials.map((x, i) => (
+                    <tr key={i} className="border-b border-border last:border-0">
+                      <td className="py-2 pr-3"><Badge tone={denialTone(x.reason)}>{t(`admin.tk_deny_${x.reason}`)}</Badge></td>
+                      <td className="py-2 pr-3 font-mono tabular">{x.ip || '–'}</td>
+                      <td className="py-2 text-text-2" title={dateTime(x.at)}>{fmtRelative(x.at, lang)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </>}
     </Modal>
   );

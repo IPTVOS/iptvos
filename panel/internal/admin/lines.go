@@ -338,7 +338,7 @@ func (h *Handler) lineIPs(w http.ResponseWriter, r *http.Request) {
 	}
 	ips, countries, _ := h.st.LineSpread(r.Context(), u.ID, time.Now().Add(-24*time.Hour))
 	v := h.set.Get()
-	httpx.JSON(w, http.StatusOK, map[string]any{"ips": list, "day_ips": ips, "day_countries": countries,
+	httpx.JSON(w, http.StatusOK, map[string]any{"ips": list, "denials": h.c.Denials(r.Context(), u.ID), "day_ips": ips, "day_countries": countries,
 		"max_ips": v.ShareMaxIPs, "max_countries": v.ShareMaxCountries})
 }
 

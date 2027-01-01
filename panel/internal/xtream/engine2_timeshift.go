@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
-	"github.com/IPTVOS/iptvos/panel/internal/statusclip"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
 )
 
@@ -41,9 +40,7 @@ func (h *Handler) engine2Timeshift(w http.ResponseWriter, r *http.Request, u *st
 	dest, limited, err := te.TimeshiftURL(playCtx(r, u), u.ID, maxConn, httpx.ClientIP(r), s.ID, start, minutes, timeshiftHLS(r))
 	switch {
 	case limited:
-		if !h.statusClip(w, r, statusclip.Limit) {
-			httpx.Text(w, r, h.b, http.StatusForbidden, "error.max_connections")
-		}
+		h.limitReached(w, r, u)
 	case err != nil:
 		h.log.Warn("log.timeshift_failed", "stream", s.Slug, "error", err.Error())
 		w.Header().Set("Retry-After", "60")
