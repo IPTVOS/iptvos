@@ -266,6 +266,8 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
   const stats = useQuery({ queryKey: ['titles-stats', kind, libraryId, nodeId], queryFn: () => api<Stats>('GET', `/api/admin/titles/stats?${new URLSearchParams(scope)}`), refetchInterval: 60_000 });
   const data = list.data;
   const pages = data ? Math.max(1, Math.ceil(data.total / data.per_page)) : 1;
+  // the last page's titles are gone (deleted, or a filter's): the last page there is
+  useEffect(() => { if (data && !list.isPlaceholderData && page > pages) update({ page: pages > 1 ? String(pages) : '' }); }); // eslint-disable-line react-hooks/exhaustive-deps
   const c = data?.counts;
   const st = stats.data;
   const title = t(kind === 'movie' ? 'admin.nav_movies' : 'admin.nav_series');
