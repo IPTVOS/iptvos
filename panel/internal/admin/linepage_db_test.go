@@ -104,7 +104,9 @@ func TestLinePages(t *testing.T) {
 			{"&type=mag", func(l line) bool { return l.Kind == "mag" }},
 			{"&type=line&state=active", func(l line) bool { return l.Kind != "mag" && state(l) == "active" }},
 			{"&owner=none", func(l line) bool { return l.OwnerID == nil }},
-			{fmt.Sprintf("&owner=%d&type=mag&state=expired", a.ID), func(l line) bool { return l.OwnerID != nil && *l.OwnerID == a.ID && l.Kind == "mag" && state(l) == "expired" }},
+			{fmt.Sprintf("&owner=%d&type=mag&state=expired", a.ID), func(l line) bool {
+				return l.OwnerID != nil && *l.OwnerID == a.ID && l.Kind == "mag" && state(l) == "expired"
+			}},
 			{"&q=PAGE1", func(l line) bool { return strings.HasPrefix(l.Username, "Page1") }},
 			{"&q=0%25_note", func(l line) bool { return l.Notes != "" }},
 			{"&q=TEAM", func(l line) bool { return l.AdminNotes != nil && *l.AdminNotes != "" }},
