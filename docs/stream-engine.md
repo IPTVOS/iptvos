@@ -11,13 +11,13 @@ the last keyframe. This page describes what is built.
 | `internal/engine/ts` | MPEG-TS packet, PES and PSI helpers; keyframe detection (H.264, HEVC, MPEG-2, MPEG-4 part 2) |
 | `internal/engine/norm` | One continuous output from any number of source sessions: own PAT/PMT on fixed PIDs (PMT 0x1000, streams from 0x100), PMT version up when the streams change, the source's PCR/PTS/DTS kept with one constant offset per joint (chosen so the keyframe comes after the last DTS, the last shown picture's PTS and the last PCR), continuity counters rewritten, nothing before a session's first keyframe. After a joint a stream whose timestamps lag the keyframe (audio muxed ahead) drops its PES packets until it is past what it already sent, so no PID goes back in time. A PCR on a PCR-only PID (or on a stream not passed) goes out as adaptation-field-only packets on 0x1FF. Codecs without keyframe rules (VC-1, AVS) start on the random access indicator; audio-only programs get a start point about every second. A jump of the source clock inside one connection (more than 10 s forward or 1 s back: encoder restart, looped file) is joined like a new session |
 | `internal/engine/buffer` | The channel buffer: the newest GOP, the GOP before it for one second after a new keyframe, never more than the cap (32 MB per channel; a GOP longer than that loses its start point); pooled pages, no allocation per packet. A new viewer starts at the newest keyframe; while that is younger than one second, at the one before it (`NewEarlyReader`: the player has a full GOP at once; kept 5 s for it, never across a joint or more than 5 s back; not for relays, recorders and HLS outputs that go on). A player whose connection pauses keeps its place up to 12 s back (`Lag`, `Reader.Hold`), within the cap and a quarter of the buffer budget for all channels together; this costs memory only while one is behind, and no channel is refused for it. Further behind, or with that memory used up, it jumps to the newest; the report counts the jumps per session (`skips`) |
-| `internal/engine/source` | Native HTTP(S) MPEG-TS reader (RTSP and RTSPS: phase 2a, below): resync, stall detection (1.5 s with viewers, 2.5 s without; longer by what a source that sends in bursts sent ahead of real time, by its PCR, at most 20 s; before the first data 4 s, 10 s for an only source; an only source that stalled within the last minutes gets 8 s), a source that keeps sending far faster than real time is read at real time; a start whose main source sends nothing for 1.2 s, or no picture for 3 s, opens the first backup beside it and the first picture plays (`channel/race.go`, `Channel.Race`: a free provider slot only, never on a relay, off with the setting `engine_early_backup`), 404/410 = dead, everything else = try again, DNS on every connection with the last good answer kept 30 s. A source with a bad URL, a control character in a header, User-Agent or cookie, or a hop/framing header is a configuration error (refused at config load, dead at run time), not retried |
-| `internal/engine/channel` | Source order and rules: 404 → next source and breaker; other failures → the same source once more, then the next; three failures in a row that span at least 2 min → breaker (30 min, then 60 min), so a short outage never opens it; when every breaker is open and viewers are attached, the soonest source is tried every 30 s, and every 2 min when only a recorder waits; a round of sources without data pauses 1, 2, 5, 10 s. The primary source is tried 5 min after it was last read and every 5 min from then on, in the background and also when the playing source keeps ending in between, and takes over at its first keyframe while the playing source keeps playing; without a keyframe in 15 s the attempt is given up (a failed source is replaced at once). Idle stop 60 s after the last viewer, never with a viewer. What a channel finds out outlives it (`memory.go`): a source that brought nothing is passed over for 5 min when the channel starts anew, and the primary is due again when they are over; not when every source failed, when Main starts or restarts the channel by hand, when the source is read in another way now, or when only the provider had no free connection |
-| `internal/engine/channel/swap.go` | `Config.LeavePoor`: a source whose picture stands still or whose sound is gone (the quality meter, 10 s) for 20 s more is judged against the next one, opened beside it with a free connection only. That one takes over when its picture moved over a whole window and its sound is there; else nothing changes for 10 min. A main source left this way is judged before it takes over again |
+| `internal/engine/source` | Native HTTP(S) MPEG-TS reader (RTSP and RTSPS: phase 2a, below): resync, stall detection (1.5 s with viewers, 2.5 s without; longer by what a source that sends in bursts sent ahead of real time, by its PCR, at most 20 s; before the first data 4 s, 10 s for an only source; an only source that stalled within the last minutes gets 8 s), a source that keeps sending far faster than real time is read at real time; a start whose main source sends nothing for 1.2 s, or no picture for 3 s, opens the first backup beside it and the first picture plays (`channel/race.go`, `Channel.Race`: a free provider slot only, never on a relay, off with the setting `engine_early_backup`), 404/410 = dead, everything else = try again, DNS on every connection with the last good answer kept 30 s. A source with a bad URL, a control character in a header, User-Agent or cookie, or a hop/framing header is a configuration error (refused at config load, dead at run time), not retried. Every packet is checked and what is wrong is counted ([Damaged sources](#damaged-sources-internalenginetsaligngo-sourcecountersgo-channelinputgo)). A session has a cookie jar of its own: a cookie that an answer on the way sets (a login that redirects to the stream) goes with the requests that follow it, to the hosts the jar's rules give it to; the source's own `Cookie` header is sent as before, and the standard library leaves it out when a redirect leads to another domain |
+| `internal/engine/channel` | Source order and rules: 404 → next source and breaker; other failures → the same source once more, then the next; three failures in a row that span at least 2 min → breaker (30 min, then 60 min), so a short outage never opens it; when every breaker is open and viewers are attached, the soonest source is tried every 30 s, and every 2 min when only a recorder waits; a round of sources without data pauses 1, 2, 5, 10 s. The primary source is tried 5 min after it was last read and every 5 min from then on, in the background and also when the playing source keeps ending in between, and takes over at its first keyframe while the playing source keeps playing; without a keyframe in 15 s the attempt is given up (a failed source is replaced at once). Idle stop 60 s after the last viewer, never with a viewer. What a channel finds out outlives it (`memory.go`): a source that brought nothing is passed over for 5 min when the channel starts anew, and the primary is due again when they are over; not when every source failed, when Main starts or restarts the channel by hand, when the source is read in another way now, or when only the provider had no free connection. A source that answers 200 and then sends not one byte is tried once more; the second such answer in a row is a refusal in its own words: its breaker opens like after a 404 and the next source plays (`source.Empty`) |
+| `internal/engine/channel/swap.go` | `Config.LeavePoor`: a source whose picture stands still or whose sound is gone (the quality meter, 10 s) for 20 s more is judged against the next one, opened beside it with a free connection only. That one takes over when its picture moved over a whole window and its sound is there; else nothing changes for 10 min. A main source left this way is judged before it takes over again. A source whose packets are damaged all the time is poor as well (`channel/input.go`, [Damaged sources](#damaged-sources-internalenginetsaligngo-sourcecountersgo-channelinputgo)) |
 | `internal/engine/admission` | A new channel is refused when less than 20 % of the buffer budget or of the machine's memory would stay free; every running channel counts at least 6 MB, so a burst of new channels is held back |
 | `internal/engine/agent`, `cmd/iptv-agent` | HTTP: `GET /live/<id>.ts` (MPEG-TS; the connection stays open through a source gap and closes after 30 s without data), `GET /metrics` (Prometheus), `GET /healthz` |
 | Status page (`internal/engine/agent/status.go`) | `GET /status` (HTML, refreshes every 5 s, light and dark) and `GET /status.json`: channels, state, viewers, uptime, every source with its active/breaker state and last error, failures, stalls, joints, buffer, the last failure and when; agent totals. Source addresses are shown as scheme and host only, never the path (provider credentials often sit there) |
-| `cmd/iptv-testsrc` | Synthetic test channels for local development and load tests (`/ch/<n>.ts`, `/dead`, `/flaky`, `/stall`, `/short`; for bench runs the chaos routes `/silent`, `/restart`, `/jump`, HTTPS and `GET /events`, see [bench.md](bench.md)) |
+| `cmd/iptv-testsrc` | Synthetic test channels for local development and load tests (`/ch/<n>.ts`, `/dead`, `/flaky`, `/stall`, `/short`; for bench runs the chaos routes `/silent`, `/restart`, `/jump`, HTTPS and `GET /events`, see [bench.md](bench.md); damaged and protected sources from `tstest.Faults`: `/torn`, `/flip`, `/wide192`, `/wide204`, `/cookie`, `/empty` and, as HLS with addresses that run out, `/token/<n>/master.m3u8` and `/token/<n>/index.m3u8`) |
 
 Not in phase 1: TLS/RTSP worker processes, HLS output and slate (phase 2, both below); seed tree, tokens, the Main connection
 and the link's admission rules (phase 3). HTTPS sources moved to worker processes in phase 2a.
@@ -828,7 +828,7 @@ name), both for a multicast group only; FFmpeg's socket options that imported pl
 `fifo_size`, `overrun_nonfatal`, `buffer_size`, `timeout`, `reuse`, `reuse_socket`, `ttl`) are accepted and ignored;
 anything else is a configuration error. A multicast socket is bound to the group's address, not to 0.0.0.0 (on
 Linux a socket on the any address gets every group joined on its port, and headends put many groups on one port;
-`IP_MULTICAST_ALL` is off as well), so channels on several groups of one port each get only their own. Packets are aligned as on HTTP and handed over in batches of up to 64 (at least every 20 ms);
+`IP_MULTICAST_ALL` is off as well), so channels on several groups of one port each get only their own. Packets are aligned and checked as on HTTP and handed over in batches of up to 64 (at least every 20 ms);
 no packet for the stall time is a stall; a socket that cannot be opened (port in use, no such interface) is
 transient. The receive buffer asks for 4 MB (the kernel may give less: `net.core.rmem_max`).
 
@@ -992,6 +992,17 @@ there (remembered for an hour). Without workers (`workers.disabled`) the agent r
   play, but never further from the live edge than a fresh start (no segment twice; a playlist that stopped
   advancing then stalls again without data), so the channel's usual rule (the same source once more, then the next)
   moves to the backup. A reload whose window lies wholly past what was seen starts before its live edge again.
+- **Addresses that run out** (a token in them): when a media playlist, or a segment, its key or its `EXT-X-MAP`
+  twice in a row, is answered 401, 403, 404 or 410, the session asks the source's address again (the master
+  playlist, through the same redirects) and the track goes on with the addresses it gets for the same media
+  sequence numbers: the segments that were queued are read by their new addresses, the one that was refused
+  first, so there is no joint and nothing is missing or played twice. When the new playlist no longer has a
+  segment, the next one is a joint, as with any segment that left the window. The picture and an audio rendition
+  each ask for themselves, when their own address is refused. A track asks at most once in 10 s (or three target
+  durations, when that is longer): a refusal sooner after it ends the session as before, so a source that means
+  it gets one playlist request more than it used to, and then the channel's usual pauses. The requests are the
+  session's own (its client, cookies, proxy and worker rule); no second session and no second provider
+  connection is opened.
 - **Headers:** the source's User-Agent, cookie and headers go with every playlist, key and segment request;
   cookies the server sets are kept for the session; redirects are followed.
 - **From the panel** (uplink protocol 9): `.m3u8` sources and `hls_max_bandwidth` go only to agents of protocol 9; a
@@ -1044,6 +1055,62 @@ rendition, with ID3 timestamps and without (21 ms, the encoder's priming frame, 
 as fMP4 decodes without an error; 4.4 leaves out the audio's edit list, and the 59 ms that puts between picture and
 sound are in the file. Two fuzz tests (`FuzzParse` in `fmp4`, `FuzzRemux` in `source`). Not verified: real providers'
 CMAF, other packagers, Dolby Vision entries (`dvh1`, refused), long runs.
+
+## Damaged sources (`internal/engine/ts/align.go`, `source/counters.go`, `channel/input.go`)
+
+What a source gets wrong in its MPEG-TS is found before it is passed on, counted, told to the panel and, when it
+does not stop, a reason to leave the source.
+
+**Every packet is checked** (`ts.Aligner`, used by the readers of MPEG-TS over HTTP(S), of UDP, of HLS segments
+that are MPEG-TS and of FFmpeg's output):
+
+- A packet without its sync byte between two good ones is left out; the packets after it stay where they are.
+- When the grid is lost (a packet that is too short or too long, bytes between two packets), the packet it was
+  lost at is left out and the grid is found again at three sync bytes in a row, a packet apart. Three are asked
+  for at the start of a stream as well.
+- 192-byte packets (four bytes before each) and 204-byte packets (sixteen bytes after each) are reduced to 188.
+- Packets may be split over reads in any way. A packet is handed on as soon as it is whole, so nothing is later
+  than before; the price is that a packet cut short exactly where a read ends is filled up from the next read
+  and passed on before the grid is found again.
+- Nothing is allocated per packet. `go test -bench Align ./internal/engine/ts` compares it with a loop
+  that looks at the first packet of a read only: per megabyte of input (5 577 packets, read in 64 KB pieces,
+  the copy into the read buffer included) 16 to 32 µs before and 47 to 50 µs after on the development machine
+  (Apple M-series, three runs each), 62 µs with 192-byte and 48 to 65 µs with 204-byte packets, 0 allocations in
+  all of them. That is about 5 ns more per packet; a channel of 8 Mbit/s has 5 300 packets a second.
+
+**Four counts per session** (`ts.Faults`, `source.Counters` in the session's context): packets dropped (no sync
+byte, or the bytes passed over until the grid was found again), realignments, continuity losses (a gap in a PID's
+continuity counter; one repeated packet and a discontinuity the source announces are none; packets without
+payload and null packets are not looked at) and packets the source itself marked as broken
+(`transport_error_indicator`; the normalizer drops them as before). In an HLS source every segment is counted on
+its own, so a packager that starts its counters again with each segment loses nothing. A worker process sends its
+counts on the data socket as a null packet with a fixed start (`source.InputMark`, like the joint packet), with
+what was counted since the last one; an agent that does not know the packet passes on a null packet. Sources
+that are written as MPEG-TS here (RTSP, HLS segments in other formats, everything FFmpeg reads) have nothing to
+count.
+
+**The measure is the errored second** (`channel/input.go`): a second in which at least one packet was dropped,
+lost or marked, counted over the last 60 seconds of the playing source. A count of packets would not do: one
+hiccup in the source's own network loses a packet on each of its streams at once, and a source that is damaged
+all the time may lose few each time.
+
+| Errored seconds of the last 60 | What happens |
+|---|---|
+| 0 | Nothing. A healthy source has none: the readers count only what is certain |
+| 1 or 2 | Nothing. One hiccup is one errored second, two when it falls on the turn of a second |
+| 3 or more | The input counts as damaged: `ChannelState.Input` (protocol 28, additive: the errored seconds and the four counts of the last minute) goes with the report, and the panel shows **Damaged input** at the channel with the numbers. An agent that does not count sends none |
+| 10 or more (one second in six), for 20 s | With `Config.LeavePoor` the source is poor like one with a frozen picture: the next source is opened beside it, with a free provider connection only |
+
+A source is never left for one that is no better, and two sources never take turns: the one beside a damaged
+source is read for 20 s, and takes over only when it had at most half the errored seconds in that time (and its
+picture moves and its sound is there, as always). The source that was left is not looked at again for 10 min; a
+main source that was left for its input comes back only after a trial of 20 s without being poor itself. Any
+other judged source (one beside a frozen picture) does not take over either while its own input is poor.
+
+Tests: `ts/align_test.go` (every case above at several read sizes, random damage, no allocation),
+`source/faults_test.go` (the readers against `tstest.Faults`, the routes `cmd/iptv-testsrc` serves),
+`channel/input_test.go` (the meter, the report's threshold, leaving, staying, coming back),
+`worker/pool_test.go` (the counts and the empty answer across a worker process).
 
 ## Fingerprint (`internal/engine/fpmark`, `agent/fingerprint.go`, `agent/overlay.go`, #108)
 
