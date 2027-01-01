@@ -132,6 +132,11 @@ type Values struct {
 	RetainIPHistoryDays int `json:"retain_ip_history_days"`
 	RetainStatsDays     int `json:"retain_stats_days"`
 
+	// WatchHistory keeps what each line watched (store.AddLineHistory), for
+	// so many days; off unless the operator wants it.
+	WatchHistory           bool `json:"watch_history"`
+	RetainWatchHistoryDays int  `json:"retain_watch_history_days"`
+
 	// Account sharing: more distinct IPs / countries per line within 24 h
 	// than allowed raises an alert (0 = rule off).
 	ShareMaxIPs       int    `json:"share_max_ips"`
@@ -216,7 +221,7 @@ func defaults() Values {
 		RequestsEnabled: true, RequestsPerDay: 10,
 		AutoUpdateAgents: true, AutoUpdateMain: true, EPGAutoMap: true, DefaultAdultMode: "allow",
 		PortalColor: "#3b82f6", StbLockSerial: true, StbBoxesOnly: false, StbPortalPerLine: true, TrialsPerDay: 5, TrialsMaxActive: 20, IdleTimeoutMin: 20, CustomerIdleTimeoutMin: 20, AltchaEnabled: true, StatusPage: true, StatusCheckMinutes: 5, StatusOutageMinutes: 10, TicketsAutoCloseDays: 3, TicketsReopenDays: 14, TicketsPerDay: 5, TicketsFileMB: 5,
-		RetainAuditDays: 90, RetainRequestsDays: 180, RetainReportsDays: 90, RetainIPHistoryDays: 30, RetainStatsDays: 400,
+		RetainAuditDays: 90, RetainRequestsDays: 180, RetainReportsDays: 90, RetainIPHistoryDays: 30, RetainStatsDays: 400, RetainWatchHistoryDays: 7,
 		ShareMaxIPs: 10, ShareMaxCountries: 2, ShareAction: "notify", RestreamMaxIPs: 100,
 		ExpiryNoticeDays: 7, ResellerExpiryMail: true, ResellerAPI: true, VPNDetection: "builtin", HealthWindowHours: 6, HealthUnstableFails: 10, StreamCheckSeconds: 15, TitleSyncHours: 1, CreditRefundMinutes: 30, PlanGraceDays: 3, TMDBRate: 10,
 		StreamTSOutput: "ts", StreamHLSMode: "hls",
@@ -460,6 +465,8 @@ var fields = map[string]struct {
 	"retain_reports_days":       {kInt, 0, 3650},
 	"retain_ip_history_days":    {kInt, 0, 3650},
 	"retain_stats_days":         {kInt, 0, 3650},
+	"watch_history":             {k: kBool},
+	"retain_watch_history_days": {kInt, 1, 365},
 	"share_max_ips":             {kInt, 0, 1000},
 	"share_max_countries":       {kInt, 0, 250},
 	"share_action":              {k: kText},
@@ -668,6 +675,7 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	i("retain_requests_days", &v.RetainRequestsDays)
 	i("retain_reports_days", &v.RetainReportsDays)
 	i("retain_ip_history_days", &v.RetainIPHistoryDays)
+	i("retain_watch_history_days", &v.RetainWatchHistoryDays)
 	i("retain_stats_days", &v.RetainStatsDays)
 	i("share_max_ips", &v.ShareMaxIPs)
 	i("restream_max_ips", &v.RestreamMaxIPs)
@@ -700,6 +708,7 @@ func (v *Values) apply(m map[string]string, lenient bool) {
 	i("status_check_minutes", &v.StatusCheckMinutes)
 	i("status_outage_minutes", &v.StatusOutageMinutes)
 	b("status_group_servers", &v.StatusGroupServers)
+	b("watch_history", &v.WatchHistory)
 	b("vpn_block", &v.VPNBlock)
 	t("vpn_detection", &v.VPNDetection)
 	t("vpn_block_asns", &v.VPNBlockASNs)
@@ -868,6 +877,8 @@ func (v Values) RetainDays(key string) int {
 		return v.RetainReportsDays
 	case "ip_history":
 		return v.RetainIPHistoryDays
+	case "watch_history":
+		return v.RetainWatchHistoryDays
 	case "stats", "stats_channels", "stats_vod":
 		return v.RetainStatsDays
 	}

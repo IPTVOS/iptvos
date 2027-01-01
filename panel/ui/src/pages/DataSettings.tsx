@@ -4,11 +4,11 @@ import { useAuth } from '../lib/auth';
 import { fmtBytes, fmtDate, fmtRelative } from '../lib/format';
 import { useLogAction, useLogStats } from '../lib/queries';
 import type { SettingsValues } from '../lib/types';
-import { Button, Card, CardBody, CardHeader, NumberInput, useConfirm, useToast } from '../components/ui';
+import { Button, Card, CardBody, CardHeader, NumberInput, Switch, useConfirm, useToast } from '../components/ui';
 
 const field: Record<string, keyof SettingsValues> = {
   audit: 'retain_audit_days', requests: 'retain_requests_days', reports: 'retain_reports_days',
-  ip_history: 'retain_ip_history_days', stats: 'retain_stats_days', stats_channels: 'retain_stats_days', stats_vod: 'retain_stats_days',
+  ip_history: 'retain_ip_history_days', watch_history: 'retain_watch_history_days', stats: 'retain_stats_days', stats_channels: 'retain_stats_days', stats_vod: 'retain_stats_days',
 };
 
 /** Settings tab: size of every log, how long it is kept, cleanup now / clear. */
@@ -72,11 +72,14 @@ export function DataSettings({ v, set, ro }: { v: SettingsValues; set: <K extend
               </div>
               <label className="flex items-center gap-2 text-[13px] text-text-2">
                 {t('admin.logs_keep')}
-                <NumberInput min={0} max={3650} value={v[k] as number} disabled={ro} className="w-20"
+                <NumberInput min={s.key === 'watch_history' ? 1 : 0} max={s.key === 'watch_history' ? 365 : 3650} value={v[k] as number} disabled={ro} style={{ width: '4.75rem' }}
                   onChange={(n) => set(k)(n as never)} aria-label={t('admin.logs_keep')} />
                 {t('admin.days')}
               </label>
               {isOwner && <Button size="icon-sm" variant="ghost" icon={<Trash2 />} aria-label={t('admin.logs_clear')} title={t('admin.logs_clear')} onClick={() => clear(s.key)} />}
+              {s.key === 'watch_history' && (
+                <div className="basis-full"><Switch checked={v.watch_history} disabled={ro} onChange={set('watch_history')} label={t('admin.watch_history_rec')} /></div>
+              )}
             </div>
           );
         })}

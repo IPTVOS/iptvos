@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/cache"
+	"github.com/IPTVOS/iptvos/panel/internal/store"
 	"github.com/IPTVOS/iptvos/panel/internal/streamlink"
 )
 
@@ -74,6 +75,11 @@ func (s *Service) sample(ctx context.Context, servers map[string]*acc, minutes, 
 		}
 	}
 	s.sampleVOD(vod)
+	if s.history != nil && s.history() {
+		if err := s.st.AddLineHistory(ctx, time.Now(), watchedNow(m.Channels, vod)); err != nil {
+			s.log.Warn("log.stats_failed", "error", err.Error())
+		}
+	}
 	day := time.Now().In(s.tz()).Format("20060102")
 	_ = s.c.AddViewers(ctx, day, unique)
 	_ = s.c.AddWatchMinutes(ctx, day, watching)
@@ -98,4 +104,22 @@ func (s *Service) sample(ctx context.Context, servers map[string]*acc, minutes, 
 		a.name = sv.Name
 		a.add(sv.Viewers, 0, 0, float64(sv.OutKbps), float64(sv.InKbps), 0)
 	}
+}
+
+// watchedNow is what the lines watched in the minute (staff previews are no line's).
+func watchedNow(channels map[int64]streamlink.StatChannel, vod []cache.VODSession) []store.Watched {
+	var out []store.Watched
+	for id, c := range channels {
+		for _, line := range c.Lines {
+			if line > 0 {
+				out = append(out, store.Watched{Line: line, StreamID: id})
+			}
+		}
+	}
+	for _, v := range vod {
+		if v.UserID > 0 && v.ItemID > 0 {
+			out = append(out, store.Watched{Line: v.UserID, ItemID: v.ItemID, EpisodeID: v.EpisodeID})
+		}
+	}
+	return out
 }

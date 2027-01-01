@@ -345,6 +345,7 @@ In der Zeile unter **Aktionen**:
 | **Verlängern** | Abschnitt 6. |
 | **Paket wechseln…** | Ein anderes Paket, ohne zu verlängern (Abschnitt 6). |
 | **IP-Verlauf** | Von wo die Line genutzt wurde (Apps, Playlist, Streams): IP-Adresse, Client, zuletzt gesehen, Zugriffe. Oben die Zusammenfassung der letzten 24 Stunden. Darunter **Zuletzt abgelehnt**: die letzten 20 Ablehnungen der letzten 7 Tage mit dem Grund (z. B. **zu viele Verbindungen**, **falsches Passwort**, **abgelaufen**), der IP-Adresse und dem Zeitpunkt. Reseller sehen das bei ihren eigenen Lines. |
+| **Wiedergabe-Verlauf** | Welche Sender, Filme und Folgen die Line gesehen hat, wann und wie lange, das Neueste zuerst. Leer, bis das Team unter **Einstellungen › Daten & Logs** **Aufzeichnen** einschaltet. Die Zeiten sind auf etwa zwei Minuten genau, und was du selbst über **Als Kunde ansehen** abspielst, zählt zur Line. Reseller sehen das bei ihren eigenen Lines. |
 | **Als Kunde ansehen** | Öffnet den Kundenbereich so, wie der Kunde ihn sieht. |
 | **Nachricht senden…** | Nur bei Lines mit Set-Top-Box: eine Nachricht auf den Bildschirm der Box (siehe unten). |
 | **Fingerprint** (nur Team) | Blendet für etwa 30 Sekunden einen Text (z. B. den Benutzernamen) in das Bild des Kanals ein, den die Line gerade schaut. Taucht ein Restream auf, zeigt der Text, wer ihn weitergibt. |

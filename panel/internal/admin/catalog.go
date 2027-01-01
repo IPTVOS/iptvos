@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/store"
@@ -53,7 +54,7 @@ func cleanName(s string) (string, bool) {
 	if strings.IndexFunc(s, func(c rune) bool { return c < 0x20 || c == 0x7f || c == 0x2028 || c == 0x2029 || c == 0x85 }) >= 0 {
 		return s, false
 	}
-	return s, s != "" && len(s) <= 100
+	return s, s != "" && utf8.RuneCountInString(s) <= 100
 }
 
 // ---- categories ----------------------------------------------------------------

@@ -122,6 +122,8 @@ file.
 | **Relays to {server} do not connect** | Three attempts in a row to read channels from another server did not reach it. | Check that this server reaches the other one on its relay port. |
 | **Play port {address} not reachable from the panel** | The panel checks every two minutes from outside whether it reaches the server's play port; two failures in a row. | Open the port in the server's and the provider's firewall; check the play address. |
 | **High network usage: {n} % of its {speed} Mbit/s network card** | The server sends or receives 95 % of its **Network card speed** or more (warning on its page and the dashboard, no incident). New viewers still come in. | Move some channels' source to another server, add a server, or ask your provider for a faster port. |
+| **Processor busy: {n} %** | The processor was at 90 % or more on average and has not dropped below 80 % for at least ten minutes (warning on its page and the dashboard, no incident; for Main the dashboard has its own). | Move some channels' source to another server, add a server, or take one with more cores. Converting films also uses the processor. |
+| **Memory almost full: {n} %** | The same for the memory. Without free memory the system stops programs. | Move some channels to another server, add a server, or give this one more memory. |
 | **The link to the panel dropped {n} times in the last hour** | The server's connection to the panel broke three times or more within an hour (warning). | Check the network between the server and the panel (packet loss, a firewall that closes idle connections, the provider's status page). Without the panel the server takes no new viewers. |
 | **Clock off by {n} seconds** | The server's clock differs from the panel's over its last ten reports: behind by 1.5 seconds or ahead by 5 (critical from 2 seconds behind or 20 ahead). Viewers are then turned away with a working channel. | `timedatectl set-ntp true` on the server. When several servers show it, check the clock of the panel's own server. |
 
@@ -404,6 +406,11 @@ When a **Network card speed** is set (section 6.2) and the server uses more than
 90 % of it (sent or received), a faint line below the charts says: "Uses {pct} % of its {n} Mbit/s
 network card. Consider moving channels' source to another server." From 95 %
 it is also an error (section 2.2). Viewers are not limited by it.
+
+Below the charts the panel sums up the day, once it has data for 20 hours: "There
+is room" or "Little room left". It takes the processor and the memory, leaves out
+the busiest 5 % of the minutes and names the part that was used more. From 85 % it is "Little room left", with what
+you can do. The time of the most viewers at once is beside it.
 
 Beside the charts, the card **Certificate** (section 2.3).
 

@@ -206,9 +206,9 @@ export interface ListServer extends LoadOf {
 
 /** What the panel sees wrong with a server (panel/internal/streamlink/serverissues.go). */
 export type IssueKind = 'away' | 'update_needed' | 'update_failed' | 'cert_failed' | 'cert_expiring' | 'disk_full' | 'sources_down'
-  | 'relay_unreachable' | 'port_unreachable' | 'link_flaps' | 'address_failed' | 'proxy_unreachable' | 'nic_busy' | 'clock_off';
+  | 'relay_unreachable' | 'port_unreachable' | 'link_flaps' | 'address_failed' | 'proxy_unreachable' | 'nic_busy' | 'cpu_busy' | 'mem_busy' | 'clock_off';
 export const ISSUE_KINDS: IssueKind[] = ['away', 'update_needed', 'update_failed', 'cert_failed', 'cert_expiring', 'disk_full', 'sources_down',
-  'relay_unreachable', 'port_unreachable', 'link_flaps', 'address_failed', 'proxy_unreachable', 'nic_busy', 'clock_off'];
+  'relay_unreachable', 'port_unreachable', 'link_flaps', 'address_failed', 'proxy_unreachable', 'nic_busy', 'cpu_busy', 'mem_busy', 'clock_off'];
 /** Why a load balancer keeps its version (agentupdate.go); "main": the panel's own server. */
 export type UpdateReason = 'auto_off' | 'away' | 'no_updater' | 'would_interrupt' | 'failed' | 'timeout' | 'busy' | 'main' | 'not_kept' | 'held';
 export const UPDATE_REASONS: UpdateReason[] = ['auto_off', 'away', 'no_updater', 'would_interrupt', 'failed', 'timeout', 'busy', 'main', 'not_kept', 'held'];
@@ -331,4 +331,33 @@ export function serverTotals(list: ListServer[]) {
     if (needsLook(s)) attention++;
   }
   return { total: list.length, online, viewers, sending, capacity, attention };
+}
+
+// ---- advice from the last day's load ---------------------------------------------------------------------------
+
+/** What the last day says about a server: how full its tightest resource was in the busiest 5 % of the minutes. */
+export interface LoadAdvice { tight: boolean; what: 'cpu' | 'mem'; pct: number; at: string; viewers: number }
+
+/** From this share in the busiest 5 % of the minutes a server is tight. */
+const TIGHT = 85;
+/** Fewer minutes than 20 hours say nothing about a day: its evening may be missing. */
+const ENOUGH = 20 * 60;
+
+/**
+ * at: the minute with the most viewers. The network is left out: the charts'
+ * figures are the sum of all interfaces and count a bond, a bridge or a VLAN
+ * twice; its own line says when the card is full.
+ */
+export function loadAdvice(points: LoadPoint[]): LoadAdvice | null {
+  if (points.length < ENOUGH) return null;
+  const p95 = (v: (number | null | undefined)[]) => {
+    const s = v.filter((x): x is number => x != null).sort((a, b) => a - b);
+    return s.length < ENOUGH ? null : s[Math.floor(0.95 * (s.length - 1))];
+  };
+  const all: { what: LoadAdvice['what']; pct: number | null }[] = [
+    { what: 'cpu', pct: p95(points.map((p) => p.cpu)) }, { what: 'mem', pct: p95(points.map((p) => p.mem)) }];
+  const worst = all.filter((x): x is { what: LoadAdvice['what']; pct: number } => x.pct != null).sort((a, b) => b.pct - a.pct)[0];
+  if (!worst) return null;
+  const top = points.reduce((a, b) => (b.viewers > a.viewers ? b : a));
+  return { tight: worst.pct >= TIGHT, what: worst.what, pct: Math.min(100, Math.round(worst.pct)), at: top.t, viewers: top.viewers };
 }

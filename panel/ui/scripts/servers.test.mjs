@@ -2,7 +2,7 @@
 // The Servers list's addresses and resource bars and the server page's helpers (src/lib/serverPage.ts, #145).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NIC_IGNORE, cardBusyBps, chartRows, countriesOf, issueFixKey, mainIP, nicBusy, nicPct, nicSpeed, parseASNs, parseMbps, preferList, rateTick, resourceBars, sendingBps, seriesNow, sortDisks, vodUse } from '../src/lib/serverPage.ts';
+import { NIC_IGNORE, cardBusyBps, chartRows, countriesOf, issueFixKey, loadAdvice, mainIP, nicBusy, nicPct, nicSpeed, parseASNs, parseMbps, preferList, rateTick, resourceBars, sendingBps, seriesNow, sortDisks, vodUse } from '../src/lib/serverPage.ts';
 
 const host = (extra = {}) => ({ cpu_pct: 37.4, cores: 8, mem_used: 3e9, mem_total: 12e9, uptime_s: 3600, net_in_bps: 50e6, net_out_bps: 800e6, ...extra });
 
@@ -207,4 +207,16 @@ test('which viewers a server prefers', () => {
   assert.deepEqual(parseASNs(' as64500, 64501;AS64500 '), [64500, 64501]);
   assert.deepEqual(parseASNs(''), []);
   for (const bad of ['DE', 'AS', '0', 'AS4294967296', '-5', '1.5']) assert.equal(parseASNs(bad), null, bad);
+});
+
+test('the advice from the last day: the tightest part in the busiest minutes, nothing without enough minutes', () => {
+  const day = (f) => Array.from({ length: 1440 }, (_, i) => ({ t: new Date(Date.UTC(2027, 0, 1, 0, i)).toISOString(), cpu: 30, mem: 40, disk: 5, net_in: 1e6, net_out: 100e6, viewers: i === 70 ? 90 : 10, ...f(i) }));
+  assert.equal(loadAdvice(day(() => ({})).slice(0, 1199)), null);
+  assert.deepEqual(loadAdvice(day(() => ({}))), { tight: false, what: 'mem', pct: 40, at: '2027-01-01T01:10:00.000Z', viewers: 90 });
+  // a few busy minutes are no reason; a tenth of the day is
+  assert.equal(loadAdvice(day((i) => (i < 50 ? { cpu: 99 } : {}))).tight, false);
+  const busy = loadAdvice(day((i) => (i < 150 ? { cpu: 97 } : {})));
+  assert.deepEqual([busy.tight, busy.what, busy.pct], [true, 'cpu', 97]);
+  // the sum of all interfaces says nothing about the card
+  assert.equal(loadAdvice(day(() => ({ net_out: 9e9 }))).what, 'mem');
 });

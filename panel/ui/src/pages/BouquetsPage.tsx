@@ -3,6 +3,7 @@ import { Clapperboard, Film, Package, Pencil, Plus, Radio, Trash2 } from 'lucide
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../lib/i18n';
 import { CatalogTerms } from './CatalogTerms';
+import { TemplatesButton } from './CatalogTemplates';
 import { useBouquet, useBouquets, useCategories, useAllLibraries, useDeleteBouquet, useDeleteBouquets, useReorderBouquets, useSaveBouquet, useStreams } from '../lib/queries';
 import { fmtDate, formatLocale } from '../lib/format';
 import { useSelection } from '../lib/listState';
@@ -71,7 +72,7 @@ export function BouquetsPage() {
   return (
     <>
       <PageHeader title={t('admin.nav_bouquets')} description={t('admin.bouquets_sub')}
-        actions={canWrite && <Button variant="primary" icon={<Plus />} onClick={() => setDrawer('new')}>{t('admin.new_bouquet')}</Button>} />
+        actions={canWrite && <><TemplatesButton /><Button variant="primary" icon={<Plus />} onClick={() => setDrawer('new')}>{t('admin.new_bouquet')}</Button></>} />
       <CatalogTerms here="bouquets" />
       <Card>
         <DataTable

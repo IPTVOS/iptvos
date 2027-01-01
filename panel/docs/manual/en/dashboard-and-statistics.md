@@ -71,6 +71,7 @@ matching page; for the play certificate that is **Settings › Streaming**:
 | "No play certificate: getting one failed" | critical |
 | "Servers on an older agent, update them: {n}" | warning |
 | "{server}: high network usage ({n} % of its network card)" (from 95 % of its **Network card speed**; the server still takes new viewers) | warning |
+| "{server}: processor busy ({n} %)", "{server}: memory almost full ({n} %)" (from 90 %, when it does not drop below 80 % for ten minutes) | warning |
 
 For channels that are down the dashboard names three at most. The checks of the
 panel's own server, the EPG sources and the providers are listed too. These

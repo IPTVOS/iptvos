@@ -193,8 +193,7 @@ func TestOverlayLifecycleAndLimits(t *testing.T) {
 	OverlayLinger, OverlayRetry = 300*time.Millisecond, time.Hour
 	t.Cleanup(func() { OverlayLinger, OverlayRetry = linger, retry })
 	m := newTestMain(t)
-	r := newLBRig(t, m, 7, uplink.Policy{})
-	r.a.ff.FFmpeg, r.a.ff.Dir = fakeFFmpeg(t, false), t.TempDir()
+	r := newLBRig(t, m, 7, uplink.Policy{}, func(a *Agent) { a.ff.FFmpeg, a.ff.Dir = fakeFFmpeg(t, false), t.TempDir() })
 	r.a.ov.max = 1
 	waitUntil(t, "connected", 5*time.Second, connected(r))
 	ov := func(line uint64) uplink.Overlay {
@@ -249,7 +248,9 @@ func TestOverlayLifecycleAndLimits(t *testing.T) {
 
 	// a failing FFmpeg: reported, the line plays the channel without the
 	// text, and the encode is not started again within the retry time
-	r.a.ff.FFmpeg = fakeFFmpeg(t, true)
+	if err := os.Rename(fakeFFmpeg(t, true), r.a.ff.FFmpeg); err != nil { // the program, not the running agent's setting
+		t.Fatal(err)
+	}
 	v6 := play(t, r.srv.URL+"/live/101.ts?t="+m.token(7, 6, testNum, "127.0.0.1"))
 	defer v6.cancel()
 	waitUntil(t, "the failure is reported", 5*time.Second, func() bool { return overlayState(r, 6) == uplink.OverlayFailed })
@@ -272,8 +273,7 @@ func TestOverlayCancelledJobNotJoined(t *testing.T) {
 	OverlayLinger = 300 * time.Millisecond
 	t.Cleanup(func() { OverlayLinger = linger })
 	m := newTestMain(t)
-	r := newLBRig(t, m, 7, uplink.Policy{})
-	r.a.ff.FFmpeg, r.a.ff.Dir = fakeFFmpeg(t, false), t.TempDir()
+	r := newLBRig(t, m, 7, uplink.Policy{}, func(a *Agent) { a.ff.FFmpeg, a.ff.Dir = fakeFFmpeg(t, false), t.TempDir() })
 	waitUntil(t, "connected", 5*time.Second, connected(r))
 	r.setFingerprint(t, false, uplink.Overlay{Line: 5, Channel: testNum, Text: "line five"})
 	id := ""
@@ -307,8 +307,7 @@ func TestOverlayHLS(t *testing.T) {
 	OverlayLinger = 300 * time.Millisecond
 	t.Cleanup(func() { OverlayLinger = linger })
 	m := newTestMain(t)
-	r := newLBRig(t, m, 7, uplink.Policy{})
-	r.a.ff.FFmpeg, r.a.ff.Dir = fakeFFmpeg(t, false), t.TempDir()
+	r := newLBRig(t, m, 7, uplink.Policy{}, func(a *Agent) { a.ff.FFmpeg, a.ff.Dir = fakeFFmpeg(t, false), t.TempDir() })
 	waitUntil(t, "connected", 5*time.Second, connected(r))
 	r.setFingerprint(t, true, uplink.Overlay{Line: 5, Channel: testNum, Text: "line five"})
 

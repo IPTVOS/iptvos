@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -287,5 +288,43 @@ func TestLoadSample(t *testing.T) {
 	rows = e.loadSample(t0.Add(120 * time.Second))
 	if len(rows) != 2 || rows[0].p.T.Sub(t0.Truncate(time.Minute)) != time.Minute {
 		t.Errorf("second minute: %+v", rows)
+	}
+}
+
+// A busy processor becomes a hint after ten minutes above the limit, stays
+// while it swings a little below it, and ends with the load; a short peak
+// and a server that was away in between are none.
+func TestBusyHints(t *testing.T) {
+	t0 := time.Date(2027, 1, 1, 20, 0, 0, 0, time.UTC)
+	var m loadMeter
+	at := func(min int) time.Time { return t0.Add(time.Duration(min) * time.Minute) }
+	minute := func(min int, cpu, mem float64) { m.note([]loadRow{{1, LoadPoint{T: at(min), CPU: &cpu, Mem: &mem}}}) }
+	kinds := func(min int) string {
+		var out []string
+		for _, i := range m.issues(1, at(min)) {
+			out = append(out, i.Kind+" "+i.Args["value"]+" "+i.Since.Format("15:04"))
+			if i.Level != "warning" || i.Alarm {
+				t.Errorf("%+v", i)
+			}
+		}
+		return strings.Join(out, ",")
+	}
+	for i := range 9 {
+		minute(i, 95, 50)
+	}
+	if got := kinds(9); got != "" {
+		t.Errorf("after nine minutes: %q", got)
+	}
+	minute(9, 85, 93) // a little less is no end
+	if got := kinds(10); got != "cpu_busy 85 20:00" {
+		t.Errorf("after ten minutes: %q", got)
+	}
+	minute(10, 60, 93)
+	if got := kinds(19); got != "mem_busy 93 20:09" {
+		t.Errorf("the processor is free again: %q", got)
+	}
+	m.note(nil) // away for a minute
+	if got := kinds(20); got != "" {
+		t.Errorf("after it was away: %q", got)
 	}
 }

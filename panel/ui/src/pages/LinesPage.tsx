@@ -2,7 +2,7 @@ import { isResellerRole, PLAY_SCHEMES, type LineAccess, type PlayScheme, type Us
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, KeyRound, Link2, Lock, MessageSquare, Minus, MonitorPlay, Package as PackageIcon, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical } from 'lucide-react';
+import { ArrowLeft, ChevronDown, CalendarPlus, CirclePause, CirclePlay, Globe, Coins, Download, Eye, EyeOff, History, KeyRound, Link2, Lock, MessageSquare, Minus, MonitorPlay, Package as PackageIcon, Pencil, Plus, RefreshCw, Server, Trash2, Tv, Fingerprint, FlaskConical } from 'lucide-react';
 import { SavedViews } from '../components/SavedViews';
 import { WhitelistEditor } from '../components/WhitelistEditor';
 import { TrialDrawer } from './TrialLines';
@@ -19,7 +19,7 @@ import { useListParams, usePagedQuery, useSelection, type Paged } from '../lib/l
 import { useDebounced } from './import/plan';
 import { MatchBar } from '../components/MatchBar';
 import {
-  useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, useLine, useLineQuote, usePackages, useSaveUser, type UserInput, useLineIPs, useLineDevices, useSetLineDevices, useRotatePortalToken
+  useAccounts, useBouquets, useBulk, useDeleteUser, useMyPlan, useExtendLine, useLineAccess, useLine, useLineQuote, usePackages, useSaveUser, type UserInput, useLineIPs, useLineHistory, useLineDevices, useSetLineDevices, useRotatePortalToken
 } from '../lib/queries';
 import { dateTime, fmtDate, fmtRelative, isExpired } from '../lib/format';
 import { COUNTRY_CODES, countryName, flag } from '../lib/countries';
@@ -98,6 +98,7 @@ export function LinesPage() {
   const [extending, setExtending] = useState<User | null>(null);
   const [changing, setChanging] = useState<User | null>(null);
   const [ipsOf, setIpsOf] = useState<User | null>(null);
+  const [historyOf, setHistoryOf] = useState<User | null>(null);
   const [fpOf, setFpOf] = useState<User | null>(null);
   const [wlOf, setWlOf] = useState<User | null>(null);
   const [messageTo, setMessageTo] = useState<User | null>(null);
@@ -228,6 +229,7 @@ export function LinesPage() {
               ...(canExtend(u, isStaff) ? [{ label: t('admin.extend'), icon: <CalendarPlus />, onSelect: () => setExtending(u) }] : []),
               ...(canChangePackage(u, isStaff) ? [{ label: `${t('admin.change_package')}…`, icon: <PackageIcon />, onSelect: () => setChanging(u) }] : []),
               { label: t('admin.ip_history'), icon: <Globe />, onSelect: () => setIpsOf(u) },
+              { label: t('admin.watch_history'), icon: <History />, onSelect: () => setHistoryOf(u) },
               { label: t('admin.view_as_customer'), icon: <Eye />, onSelect: () => { openCustomerArea(`/api/admin/lines/${u.id}/view-as`).catch((e) => toast((e as Error).message, 'error')); } },
               ...(hasBox(u) ? [{ label: `${t('admin.box_message')}…`, icon: <MessageSquare />, onSelect: () => setMessageTo(u) }] : []),
               ...(u.kind === 'restream' ? [{ label: t('ui.wl_title'), icon: <Server />, onSelect: () => setWlOf(u) }] : []),
@@ -310,6 +312,7 @@ export function LinesPage() {
       {connsOf && <LineConnections line={connsOf} onClose={() => setConnsOf(null)} />}
       {extending && <ExtendDrawer line={extending} onClose={() => setExtending(null)} />}
       {changing && <ChangePackageModal line={changing} onClose={() => setChanging(null)} />}
+      {historyOf && <WatchHistoryModal line={historyOf} onClose={() => setHistoryOf(null)} />}
       {ipsOf && <IPHistoryDrawer line={ipsOf} onClose={() => setIpsOf(null)} />}
       {fpOf && <LineFingerprint lineId={fpOf.id} username={fpOf.username} onClose={() => setFpOf(null)} />}
       {messageTo && <BoxMessageModal line={messageTo} onClose={() => setMessageTo(null)} />}
@@ -960,6 +963,45 @@ export function LineEditPage() {
 }
 
 
+
+/** What the line watched, while the team keeps it (Settings › Data). */
+function WatchHistoryModal({ line, onClose }: { line: User; onClose: () => void }) {
+  const { t, lang } = useI18n();
+  const q = useLineHistory(line.id);
+  const d = q.data;
+  const long = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
+  return (
+    <Modal open onClose={onClose} width={720} title={`${t('admin.watch_history')}: ${line.username}`} description={t('admin.watch_history_sub')}
+      footer={<Button onClick={onClose}>{t('admin.close')}</Button>}>
+      {q.isError && <Alert tone="danger">{q.error.message}</Alert>}
+      {q.isLoading && <div className="space-y-3"><Skeleton className="h-10" /><Skeleton className="h-6" /><Skeleton className="h-6" /></div>}
+      {d && <Alert>{d.on ? t('admin.watch_history_kept', { n: d.days }) : t('admin.watch_history_off')}</Alert>}
+      {d && (d.entries.length === 0 ? <EmptyState title={t('admin.watch_history_empty')} /> : (
+        <div className="relative overflow-x-auto">
+          <table className="w-full text-[13px]">
+            <thead><tr className="border-b border-border text-left text-xs text-muted">
+              <th className="py-2 pr-3 font-medium">{t('admin.watch_history_what')}</th>
+              <th className="py-2 pr-3 font-medium">{t('admin.watch_history_when')}</th>
+              <th className="py-2 text-right font-medium">{t('admin.watch_history_long')}</th>
+            </tr></thead>
+            <tbody>
+              {d.entries.map((e, i) => (
+                <tr key={i} className="border-b border-border last:border-0">
+                  <td className="py-2 pr-3">
+                    {e.name || <span className="text-muted">{t('admin.watch_history_gone')}</span>}
+                    {!!e.episode && <span className="ml-1.5 text-text-2">S{String(e.season).padStart(2, '0')}E{String(e.episode).padStart(2, '0')}</span>}
+                  </td>
+                  <td className="py-2 pr-3 whitespace-nowrap text-text-2" title={fmtRelative(e.started_at, lang)}>{dateTime(e.started_at)}</td>
+                  <td className="py-2 text-right whitespace-nowrap tabular">{long(e.minutes)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </Modal>
+  );
+}
 
 function IPHistoryDrawer({ line, onClose }: { line: User; onClose: () => void }) {
   const { t, lang } = useI18n();

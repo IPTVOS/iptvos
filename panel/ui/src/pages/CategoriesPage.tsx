@@ -4,6 +4,7 @@ import { useAuth } from '../lib/auth';
 import { useSelection, useTextFilter } from '../lib/listState';
 import { useI18n } from '../lib/i18n';
 import { CatalogTerms } from './CatalogTerms';
+import { TemplatesButton } from './CatalogTemplates';
 import { useCategories, useCategoryTitles, useDeleteCategories, useDeleteCategory, useReorderCategories, useSaveCategory, useSearchTitles, useSetCategoryTitles } from '../lib/queries';
 import type { Category, LibraryTitle } from '../lib/types';
 import { Poster } from './vod/Poster';
@@ -80,6 +81,7 @@ export function CategoriesPage() {
       <PageHeader title={t('admin.nav_categories')} description={t('admin.categories_sub')}
         actions={<>
           <RefreshButton keys={['categories']} />
+          {canWrite && <TemplatesButton />}
           {canWrite && <Button variant="primary" icon={<Plus />} onClick={() => setDrawer('new')}>{t('admin.new_category')}</Button>}
         </>} />
       <CatalogTerms here="categories" />

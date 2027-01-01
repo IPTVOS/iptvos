@@ -299,6 +299,7 @@ func run() error {
 	reqs.SetNotifier(alerts)
 	tz := func() *time.Location { return set.Get().Location() } // Settings › General
 	usage := stats.New(st, c, sysMon, log, tz)                  // usage statistics
+	usage.SetHistory(func() bool { return set.Get().WatchHistory })
 	workers.Go("usage", usage.Run)
 	workers.Go("daily report", func(ctx context.Context) { alerts.WatchDaily(ctx, tz) }) // the daily channel report by e-mail
 	workers.Go("expiry mail", func(ctx context.Context) {

@@ -3,6 +3,7 @@ package streamlink
 import (
 	"context"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/IPTVOS/iptvos/internal/engine/uplink"
@@ -44,6 +45,68 @@ type loadMeter struct {
 	minute  time.Time
 	servers map[uint32]*loadAcc
 	pruned  time.Time
+	high    map[uint32]*highLoad // the servers whose CPU or memory is busy
+}
+
+// A busy processor or memory becomes a hint (IssueCPUBusy, IssueMemBusy) once
+// the minutes' averages stayed high for busyAfter; it ends below busyEnd, so
+// a load that swings around the limit is one hint.
+const (
+	busyFrom  = 90.0
+	busyEnd   = 80.0
+	busyAfter = 10 * time.Minute
+)
+
+// highLoad is since when a server's processor and memory are busy (zero:
+// they are not) and the last minute's averages.
+type highLoad struct {
+	cpuSince, memSince time.Time
+	cpu, mem           float64
+}
+
+// note takes the minutes that ended; a server without one starts afresh.
+func (m *loadMeter) note(rows []loadRow) {
+	next := map[uint32]*highLoad{}
+	step := func(since *time.Time, last *float64, v *float64, t time.Time) {
+		switch {
+		case v == nil || *v < busyEnd:
+			*since = time.Time{}
+		case *v >= busyFrom && since.IsZero():
+			*since = t
+		}
+		if v != nil {
+			*last = *v
+		}
+	}
+	for _, r := range rows {
+		h := m.high[r.id]
+		if h == nil {
+			h = &highLoad{}
+		}
+		step(&h.cpuSince, &h.cpu, r.p.CPU, r.p.T)
+		step(&h.memSince, &h.mem, r.p.Mem, r.p.T)
+		if !h.cpuSince.IsZero() || !h.memSince.IsZero() {
+			next[r.id] = h
+		}
+	}
+	m.high = next
+}
+
+// issues are server id's hints now.
+func (m *loadMeter) issues(id uint32, now time.Time) []ServerIssue {
+	h := m.high[id]
+	if h == nil {
+		return nil
+	}
+	var out []ServerIssue
+	add := func(kind string, since time.Time, pct float64) {
+		if !since.IsZero() && now.Sub(since) >= busyAfter {
+			out = append(out, ServerIssue{Kind: kind, Level: "warning", Since: &since, Args: map[string]string{"value": strconv.Itoa(int(pct))}})
+		}
+	}
+	add(IssueCPUBusy, h.cpuSince, h.cpu)
+	add(IssueMemBusy, h.memSince, h.mem)
+	return out
 }
 
 // fullestDisk is the used share of the fullest of the disks (-1: none).
@@ -113,6 +176,7 @@ func (e *Engine) loadSample(now time.Time) []loadRow {
 				done = append(done, loadRow{id, a.point(m.minute)})
 			}
 		}
+		m.note(done)
 		m.servers = nil
 	}
 	m.minute = minute
