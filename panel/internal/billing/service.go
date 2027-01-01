@@ -640,6 +640,17 @@ const (
 	passChars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 )
 
+// lineLang is the language of an order's new line: the customer's, else the
+// panel's default.
+func (s *Service) lineLang(ctx context.Context, o *store.Order) string {
+	if o.CustomerID != nil {
+		if c, err := s.st.CustomerByID(ctx, *o.CustomerID); err == nil {
+			return s.b.Resolve(c.Lang)
+		}
+	}
+	return s.b.Default()
+}
+
 // newLine builds the line of a shop order.
 func (s *Service) newLine(ctx context.Context, o *store.Order) (*store.NewUser, error) {
 	if o.LineKind == "restream" {
@@ -674,7 +685,7 @@ func (s *Service) newLine(ctx context.Context, o *store.Order) (*store.NewUser, 
 	}
 	nu := &store.NewUser{
 		Username: randomString(10, userChars), PasswordHash: hash, PasswordEnc: s.box.Seal(pw), Status: "active",
-		ExpDate: &exp, MaxConnections: conns, ExtraConnections: o.ExtraConnections, LangPreference: s.b.Default(), PackageID: &pkg.ID,
+		ExpDate: &exp, MaxConnections: conns, ExtraConnections: o.ExtraConnections, LangPreference: s.lineLang(ctx, o), PackageID: &pkg.ID,
 		Notes: note, AdultMode: s.set.Get().DefaultAdultMode, BouquetIDs: pkg.BouquetIDs, Kind: o.LineKind,
 		CustomerID: o.CustomerID,
 	}

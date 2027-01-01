@@ -437,7 +437,7 @@ func (s *Service) restreamLine(ctx context.Context, o *store.Order, pkgID int) (
 	}
 	return &store.NewUser{
 		Username: randomString(10, userChars), PasswordHash: hash, PasswordEnc: s.box.Seal(pw), Status: "active",
-		ExpDate: &exp, MaxConnections: pkg.MaxConnections, LangPreference: s.b.Default(), RestreamPackageID: &pkg.ID,
+		ExpDate: &exp, MaxConnections: pkg.MaxConnections, LangPreference: s.lineLang(ctx, o), RestreamPackageID: &pkg.ID,
 		Notes: "Restream " + o.Ref[:8] + " · " + o.Email, AdultMode: s.set.Get().DefaultAdultMode, BouquetIDs: pkg.BouquetIDs,
 		Kind: "restream", CustomerID: o.CustomerID, IsTrial: pkg.TrialDays > 0,
 	}, nil
