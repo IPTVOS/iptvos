@@ -205,6 +205,9 @@ func (s *Service) draft(ctx context.Context, c *store.Customer, u *store.User, r
 	if err != nil {
 		return nil, nil, err
 	}
+	if u == nil && !pkg.AllowsKind(o.LineKind) { // a package for the other kind of line only
+		return nil, nil, ErrNotOffered
+	}
 	// The period: one the storefront sells the package for (none asked: its first).
 	per := pkg.Periods[0]
 	if req.Months != 0 || len(pkg.Periods) > 1 {

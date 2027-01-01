@@ -87,6 +87,9 @@ func (s *Service) Trial(ctx context.Context, c *store.Customer, kind, mac, ip st
 	if kind != "mag" {
 		kind, mac = "line", ""
 	}
+	if !pkg.AllowsKind(kind) { // a package for the other kind of line only
+		return nil, ErrNotOffered
+	}
 	if mac != "" {
 		if _, err := s.st.DeviceByMAC(ctx, mac); err == nil {
 			return nil, store.ErrConflict

@@ -1,0 +1,242 @@
+package store
+
+import (
+	"context"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// A package carries defaults for the access rules of its lines: the
+// countries and apps (user agents) a line may be used from, the ISP lock and
+// the exemption from the VPN block.
+//
+//	a line is made      it takes its package's defaults for every rule its
+//	                    maker did not give (createUserTx: every way a line is
+//	                    made ends there)
+//	a rule is edited    given another value on the line, it is the line's own
+//	                    from then on (updateUser)
+//	another package     the line takes the new package's defaults for the
+//	                    rules it has none of its own for; a renewal with the
+//	                    package it has changes nothing (followPackageRules)
+//	defaults change     the package's lines keep what they have until the
+//	                    operator applies them (ApplyPackageRules), and then
+//	                    only the rules a line has none of its own for change
+//
+// users.package_rules holds the rules a line has no value of its own for.
+
+// LineRules are the access rules a package gives its lines.
+type LineRules struct {
+	AllowedCountries []string `json:"allowed_countries"` // ISO codes (empty = any)
+	AllowedUAs       []string `json:"allowed_uas"`       // user agent substrings (empty = any)
+	ISPLock          bool     `json:"isp_lock"`
+	AllowVPN         bool     `json:"allow_vpn"`
+}
+
+// The rules by their names in users.package_rules.
+const (
+	RuleCountries = "countries"
+	RuleApps      = "apps"
+	RuleISPLock   = "isp_lock"
+	RuleVPN       = "vpn"
+)
+
+// RuleKeys are the rules a line can have from its package.
+var RuleKeys = []string{RuleCountries, RuleApps, RuleISPLock, RuleVPN}
+
+// PackageLineKinds are the values of a package's line_kinds.
+var PackageLineKinds = []string{"all", "line", "mag"}
+
+// AllowsKind reports whether the package is for lines of kind (line or mag).
+func (p *Package) AllowsKind(kind string) bool {
+	return p.LineKinds == "" || p.LineKinds == "all" || p.LineKinds == kind
+}
+
+func sameSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, v := range a {
+		if !slices.Contains(b, v) {
+			return false
+		}
+	}
+	return true
+}
+
+// startLineRules gives a new line its package's defaults for the rules its
+// maker did not give and notes which rules it has from the package. A line
+// without a package follows for what it has no value for.
+func startLineRules(ctx context.Context, tx pgx.Tx, u *User, in NewUser) (*User, error) {
+	var def LineRules
+	if in.PackageID != nil {
+		err := tx.QueryRow(ctx, `SELECT allowed_countries, allowed_uas, isp_lock, allow_vpn FROM packages WHERE id = $1`, *in.PackageID).
+			Scan(&def.AllowedCountries, &def.AllowedUAs, &def.ISPLock, &def.AllowVPN)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+	}
+	take := in.PackageID != nil && !in.OwnRules
+	now := LineRules{AllowedCountries: u.AllowedCountries, AllowedUAs: u.AllowedUAs, ISPLock: u.ISPLock, AllowVPN: u.AllowVPN}
+	if take && in.AllowedCountries == nil {
+		now.AllowedCountries = def.AllowedCountries
+	}
+	if take && in.AllowedUAs == nil {
+		now.AllowedUAs = def.AllowedUAs
+	}
+	if take && (in.Also == nil || in.Also.ISPLock == nil) {
+		now.ISPLock = def.ISPLock
+	}
+	if take && (in.Also == nil || in.Also.AllowVPN == nil) {
+		now.AllowVPN = def.AllowVPN
+	}
+	follows := []string{}
+	if sameSet(now.AllowedCountries, def.AllowedCountries) {
+		follows = append(follows, RuleCountries)
+	}
+	if sameSet(now.AllowedUAs, def.AllowedUAs) {
+		follows = append(follows, RuleApps)
+	}
+	if now.ISPLock == def.ISPLock {
+		follows = append(follows, RuleISPLock)
+	}
+	if now.AllowVPN == def.AllowVPN {
+		follows = append(follows, RuleVPN)
+	}
+	if sameSet(now.AllowedCountries, u.AllowedCountries) && sameSet(now.AllowedUAs, u.AllowedUAs) && now.ISPLock == u.ISPLock &&
+		now.AllowVPN == u.AllowVPN && sameSet(follows, u.PackageRules) {
+		return u, nil
+	}
+	return scanUser(tx.QueryRow(ctx, `UPDATE users SET allowed_countries = COALESCE($2::text[], '{}'), allowed_uas = COALESCE($3::text[], '{}'),
+		isp_lock = $4, allow_vpn = $5, package_rules = $6 WHERE id = $1 RETURNING `+userCols,
+		u.ID, now.AllowedCountries, now.AllowedUAs, now.ISPLock, now.AllowVPN, follows))
+}
+
+// rulesFromPackage is the SET list that gives lines u the defaults of
+// package p for the rules they have none of their own for. An ISP lock that
+// goes off forgets its provider, like on a single line.
+const rulesFromPackage = `
+	allowed_countries = CASE WHEN 'countries' = ANY(u.package_rules) THEN p.allowed_countries ELSE u.allowed_countries END,
+	allowed_uas       = CASE WHEN 'apps' = ANY(u.package_rules) THEN p.allowed_uas ELSE u.allowed_uas END,
+	isp_lock          = CASE WHEN 'isp_lock' = ANY(u.package_rules) THEN p.isp_lock ELSE u.isp_lock END,
+	isp_asn           = CASE WHEN 'isp_lock' = ANY(u.package_rules) AND NOT p.isp_lock THEN 0 ELSE u.isp_asn END,
+	isp_name          = CASE WHEN 'isp_lock' = ANY(u.package_rules) AND NOT p.isp_lock THEN '' ELSE u.isp_name END,
+	allow_vpn         = CASE WHEN 'vpn' = ANY(u.package_rules) THEN p.allow_vpn ELSE u.allow_vpn END`
+
+// rulesDiffer: a line u has a rule from its package p that is not the
+// package's default (any more).
+const rulesDiffer = `(
+	('countries' = ANY(u.package_rules) AND NOT (u.allowed_countries <@ p.allowed_countries AND u.allowed_countries @> p.allowed_countries))
+	OR ('apps' = ANY(u.package_rules) AND NOT (u.allowed_uas <@ p.allowed_uas AND u.allowed_uas @> p.allowed_uas))
+	OR ('isp_lock' = ANY(u.package_rules) AND u.isp_lock <> p.isp_lock)
+	OR ('vpn' = ANY(u.package_rules) AND u.allow_vpn <> p.allow_vpn))`
+
+// rulesOwn: a line u has a rule of its own that is not its package p's default.
+const rulesOwn = `(
+	(NOT 'countries' = ANY(u.package_rules) AND NOT (u.allowed_countries <@ p.allowed_countries AND u.allowed_countries @> p.allowed_countries))
+	OR (NOT 'apps' = ANY(u.package_rules) AND NOT (u.allowed_uas <@ p.allowed_uas AND u.allowed_uas @> p.allowed_uas))
+	OR (NOT 'isp_lock' = ANY(u.package_rules) AND u.isp_lock <> p.isp_lock)
+	OR (NOT 'vpn' = ANY(u.package_rules) AND u.allow_vpn <> p.allow_vpn))`
+
+// followPackageRules: a line that moves to another package takes that
+// package's defaults for the rules it has none of its own for. With the
+// package it has (a renewal) nothing changes. Called before package_id is
+// written, in its transaction.
+func followPackageRules(ctx context.Context, tx pgx.Tx, id int64, pkgID int) error {
+	_, err := tx.Exec(ctx, `UPDATE users u SET`+rulesFromPackage+`
+		FROM packages p WHERE u.id = $1 AND p.id = $2 AND u.package_id IS DISTINCT FROM $2 AND `+rulesDiffer, id, pkgID)
+	return err
+}
+
+// RulesApplied is what applying a package's defaults to its lines does.
+type RulesApplied struct {
+	Lines     int `json:"lines"`     // the lines of the package
+	Change    int `json:"change"`    // get a default they do not have yet
+	ByHand    int `json:"by_hand"`   // keep a rule of their own that differs from the defaults
+	Unchanged int `json:"unchanged"` // have all of it already
+	// Changed are the lines that changed (not in the JSON): their cached
+	// profiles are dropped.
+	Changed []User `json:"-"`
+}
+
+// PackageRulesPreview counts what ApplyPackageRules would do.
+func (s *Store) PackageRulesPreview(ctx context.Context, pkgID int) (*RulesApplied, error) {
+	return packageRulesCount(ctx, s.pool, pkgID)
+}
+
+func packageRulesCount(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, pkgID int) (*RulesApplied, error) {
+	var out RulesApplied
+	var found bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM packages WHERE id = $1),
+			count(u.id), count(u.id) FILTER (WHERE `+rulesDiffer+`), count(u.id) FILTER (WHERE `+rulesOwn+`),
+			count(u.id) FILTER (WHERE NOT `+rulesDiffer+` AND NOT `+rulesOwn+`)
+		FROM packages p JOIN users u ON u.package_id = p.id WHERE p.id = $1`, pkgID).Scan(&found, &out.Lines, &out.Change, &out.ByHand, &out.Unchanged)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, ErrNotFound
+	}
+	return &out, nil
+}
+
+// ApplyPackageRules gives the lines of a package its defaults of now for the
+// rules they have none of their own for. A rule somebody set on a line stays.
+func (s *Store) ApplyPackageRules(ctx context.Context, pkgID int) (*RulesApplied, error) {
+	var out *RulesApplied
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		// the package stays as it is while its lines are counted and changed
+		var one int
+		if err := tx.QueryRow(ctx, `SELECT 1 FROM packages WHERE id = $1 FOR UPDATE`, pkgID).Scan(&one); err != nil {
+			return mapErr(err)
+		}
+		var err error
+		if out, err = packageRulesCount(ctx, tx, pkgID); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `UPDATE users u SET`+rulesFromPackage+`
+			FROM packages p WHERE p.id = $1 AND u.package_id = p.id AND `+rulesDiffer+` RETURNING u.id, u.username`, pkgID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		out.Changed = out.Changed[:0]
+		for rows.Next() {
+			var u User
+			if err := rows.Scan(&u.ID, &u.Username); err != nil {
+				return err
+			}
+			out.Changed = append(out.Changed, u)
+		}
+		out.Change = len(out.Changed)
+		return rows.Err()
+	})
+	return out, err
+}
+
+// LineRuleState is a line's access rules as a mass edit compares them.
+type LineRuleState struct {
+	ID               int64
+	AllowedIPs       []string
+	AllowedCountries []string
+	AllowedUAs       []string
+	ISPLock          bool
+	ISPASN           int64
+	AllowVPN         bool
+}
+
+// LineRuleStates are the access rules of the lines ids of the owners (nil =
+// any owner's).
+func (s *Store) LineRuleStates(ctx context.Context, owners, ids []int64) ([]LineRuleState, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, allowed_ips, allowed_countries, allowed_uas, isp_lock, isp_asn, allow_vpn FROM users
+		WHERE id = ANY($2) AND ($1::bigint[] IS NULL OR owner_id = ANY($1))`, owners, ids)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[LineRuleState])
+}
+
+// SameRules reports whether two rule lists hold the same entries.
+func SameRules(a, b []string) bool { return sameSet(a, b) }

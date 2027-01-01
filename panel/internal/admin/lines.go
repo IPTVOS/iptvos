@@ -138,6 +138,9 @@ type lineView struct {
 	// StartHours: an activation code nobody has played yet: its time, which
 	// starts then; exp_date is the last day for that.
 	StartHours *int `json:"start_hours,omitempty"`
+	// PackageRules: the access rules the line has from its package, not set
+	// on the line itself (countries, apps, isp_lock, vpn; store/linerules.go).
+	PackageRules []string `json:"package_rules"`
 }
 
 // view shows a line with its bouquets and open connections.
@@ -154,7 +157,7 @@ func (h *Handler) view(u *store.User, ids []int, active int) lineView {
 		AllowedIPs: nonNil(u.AllowedIPs), AllowedCountries: nonNil(u.AllowedCountries), AllowedUAs: nonNil(u.AllowedUAs),
 		Kind: u.Kind, MACs: []string{}, CustomerID: u.CustomerID,
 		ISPLock: u.ISPLock, ISPASN: u.ISPASN, ISPName: u.ISPName, AllowVPN: u.AllowVPN, PlayScheme: u.PlayScheme, ParentPinSet: u.ParentPin != "",
-		ExternalRef: u.ExternalRef, StartHours: u.StartHours,
+		ExternalRef: u.ExternalRef, StartHours: u.StartHours, PackageRules: nonNil(u.PackageRules),
 		Paused: u.OwnerID != nil && auth.SuspendedOwner != nil && auth.SuspendedOwner(*u.OwnerID),
 	}
 }
@@ -599,6 +602,10 @@ func (h *Handler) createLine(w http.ResponseWriter, r *http.Request) {
 	}
 	pkg, ok := h.loadPackage(w, r, in.PackageID, p)
 	if !ok {
+		return
+	}
+	if pkg != nil && !pkg.AllowsKind(in.Kind) { // a package for the other kind of line only
+		httpx.Error(w, r, h.b, http.StatusConflict, "error.package_line_kind")
 		return
 	}
 	// Unlimited plan: free, of any length, up to the plan's line limit.
@@ -1263,8 +1270,23 @@ func (h *Handler) lineBase(r *http.Request, u *store.User) (string, error) {
 // packageView is a package with the names of its bouquets: a reseller (who
 // cannot list the bouquets) chooses among them on a line.
 type packageView struct {
-	store.Package
+	packageRules
 	Bouquets []packageBouquet `json:"bouquets"`
+}
+
+// packageRules is a package with the defaults of its lines' access rules
+// (store/linerules.go), which the package's own JSON leaves out.
+type packageRules struct {
+	store.Package
+	AllowedCountries []string `json:"allowed_countries"`
+	AllowedUAs       []string `json:"allowed_uas"`
+	ISPLock          bool     `json:"isp_lock"`
+	AllowVPN         bool     `json:"allow_vpn"`
+}
+
+func withRules(p store.Package) packageRules {
+	return packageRules{Package: p, AllowedCountries: nonNil(p.Rules.AllowedCountries),
+		AllowedUAs: nonNil(p.Rules.AllowedUAs), ISPLock: p.Rules.ISPLock, AllowVPN: p.Rules.AllowVPN}
 }
 
 type packageBouquet struct {
@@ -1294,7 +1316,7 @@ func (h *Handler) listPackages(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]packageView, len(list))
 	for i, p := range list {
-		out[i] = packageView{Package: p, Bouquets: []packageBouquet{}}
+		out[i] = packageView{packageRules: withRules(p), Bouquets: []packageBouquet{}}
 		for _, id := range p.BouquetIDs {
 			if name, ok := names[id]; ok {
 				out[i].Bouquets = append(out[i].Bouquets, packageBouquet{ID: id, Name: name})
@@ -1333,6 +1355,13 @@ type packageInput struct {
 	CompareCents *int    `json:"compare_cents"`
 	FirstOnly    *bool   `json:"first_only"`
 	RenewOnly    *bool   `json:"renew_only"`
+	// The defaults of its lines' access rules and the kinds of line it is
+	// for (all | line | mag).
+	AllowedCountries *[]string `json:"allowed_countries"`
+	AllowedUAs       *[]string `json:"allowed_uas"`
+	ISPLock          *bool     `json:"isp_lock"`
+	AllowVPN         *bool     `json:"allow_vpn"`
+	LineKinds        *string   `json:"line_kinds"`
 }
 
 func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
@@ -1389,6 +1418,15 @@ func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
 		h.badRequest(w, r, "trial_hours must be 0-720")
 		return
 	}
+	rules := Restrictions{AllowedCountries: in.AllowedCountries, AllowedUAs: in.AllowedUAs}
+	if msg := rules.normalize(); msg != "" {
+		h.badRequest(w, r, msg)
+		return
+	}
+	if in.LineKinds != nil && !slices.Contains(store.PackageLineKinds, *in.LineKinds) {
+		h.badRequest(w, r, "line_kinds must be all, line or mag")
+		return
+	}
 	// A package is one kind or the other: a trial package has no shop sale and
 	// no shop-only options, an official package has no runtime in hours.
 	if in.IsTrial != nil {
@@ -1431,6 +1469,7 @@ func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
 		ShopCategoryID: in.ShopCategoryID, Featured: in.Featured, Features: in.Features,
 		ExtraConnCents: in.ExtraConnCents, ExtraConnMax: in.ExtraConnMax, Translations: in.Translations, TrialHours: in.TrialHours,
 		Badge: in.Badge, Tagline: in.Tagline, CompareCents: in.CompareCents, FirstOnly: in.FirstOnly, RenewOnly: in.RenewOnly,
+		AllowedCountries: in.AllowedCountries, AllowedUAs: in.AllowedUAs, ISPLock: in.ISPLock, AllowVPN: in.AllowVPN, LineKinds: in.LineKinds,
 	})
 	if err != nil {
 		h.fail(w, r, err)
@@ -1443,7 +1482,7 @@ func (h *Handler) savePackage(w http.ResponseWriter, r *http.Request, id int) {
 	if id == 0 {
 		status = http.StatusCreated
 	}
-	httpx.JSON(w, status, pkg)
+	httpx.JSON(w, status, withRules(*pkg))
 }
 
 func (h *Handler) createPackage(w http.ResponseWriter, r *http.Request) { h.savePackage(w, r, 0) }
