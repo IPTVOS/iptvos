@@ -1,11 +1,12 @@
 import { isResellerRole } from '../lib/types';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MonitorSmartphone } from 'lucide-react';
+import { Antenna, Network, RefreshCcw, CalendarClock, Clock, CirclePause, ShieldAlert, CirclePlay, Eye, EyeOff, FolderTree, MoreHorizontal, Package as PackageIcon, RotateCcw, TimerReset, Trash2, UserCog, Users, Power, Square, History, Link2, MessageSquare, MonitorSmartphone } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useAuth } from '../lib/auth';
 import { BULK_SYNC_MAX, OWN_PACKAGE, startBulkJob, useAccounts, useBouquets, useBulk, useBulkJobs, useCategories, useInvalidateBulk, useLineQuote, usePackages, useProviders, type BulkJob, type BulkResult, type StartPassState } from '../lib/queries';
 import { BulkJobModal, UnclearNote } from './BulkJob';
 import { api, noAnswer } from '../lib/api';
+import { BoxMessageFields, WAIT_DEFAULT } from './BoxMessages';
 import { startText } from './StartReasons';
 import { ServerTree, useEngineServers, type EngineServer } from './ChannelEngineServers';
 import { normaliseTree, type SourceMode, type TreeRow } from '../lib/serverTree';
@@ -26,10 +27,11 @@ function useResult(kind: Kind, onFailed: (r: BulkResult) => void) {
   const toast = useToast();
   return (r: BulkResult) => {
     const never = r.never_expires ? ' ' + t('admin.bulk_never_expires', { n: r.never_expires }) : '';
+    const noBox = r.no_box ? ' ' + t('admin.bulk_no_box', { n: r.no_box }) : '';
     const unclear = r.unclear_ids?.length ? ' ' + t(`admin.bulk_unclear_${kind}`, { n: r.unclear_ids.length }) : '';
-    if (r.failed.length === 0 && !unclear) toast(t('admin.bulk_done', { n: r.ok }) + never);
+    if (r.failed.length === 0 && !unclear) toast(t('admin.bulk_done', { n: r.ok }) + never + noBox);
     else {
-      toast(`${t('admin.bulk_partial', { ok: r.ok, failed: r.failed.length })}.${never}${unclear}${r.failed.length ? ' ' + t(`admin.bulk_failed_selected_${kind}`) : ''}`, 'error');
+      toast(`${t('admin.bulk_partial', { ok: r.ok, failed: r.failed.length })}.${never}${noBox}${unclear}${r.failed.length ? ' ' + t(`admin.bulk_failed_selected_${kind}`) : ''}`, 'error');
       onFailed(r);
     }
   };
@@ -352,6 +354,7 @@ export function BulkActions({ kind, vod = false, ids, onClear, onSelect, selecti
             {isStaff && <Act icon={<CalendarClock />} onClick={() => valueDialog(t('admin.bulk_expiry'), (set) => <DateBody set={set} onBlocked={setBlocked} />, 'expiry')}>{t('admin.bulk_expiry')}</Act>}
             {isStaff && <Act icon={<PackageIcon />} onClick={() => listDialog(t('admin.nav_bouquets'), 'bouquets', bqs, true)}>{t('admin.nav_bouquets')}</Act>}
             <Act icon={<ShieldAlert />} onClick={() => valueDialog(t('admin.adult_mode'), (set) => <AdultBody set={set} />, 'adult_mode')}>{t('admin.adult_short')}</Act>
+            <Act icon={<MessageSquare />} onClick={() => valueDialog(t('admin.box_message'), (set) => <MessageBody set={set} onBlocked={setBlocked} />, 'message')}>{t('admin.box_message')}</Act>
             {isStaff && <Act icon={<UserCog />} onClick={() => valueDialog(t('admin.col_owner'), (set) => <OwnerBody set={set} accounts={(accounts.data ?? []).filter((a) => isResellerRole(a.role))} />, 'owner')}>{t('admin.col_owner')}</Act>}
           </>
         )}
@@ -511,6 +514,21 @@ function AdultBody({ set }: { set: (v: Record<string, unknown>) => void }) {
         {['allow', 'pin', 'hide'].map((m) => <option key={m} value={m}>{t(`admin.adult_mode_${m}`)}</option>)}
       </Select>}
     </Field>
+  );
+}
+
+function MessageBody({ set, onBlocked }: { set: (v: Record<string, unknown>) => void; onBlocked: (v: boolean) => void }) {
+  const { t } = useI18n();
+  const [text, setText] = useState('');
+  const [days, setDays] = useState(WAIT_DEFAULT);
+  set({ text, days });
+  const empty = !text.trim();
+  useEffect(() => { onBlocked(empty); }, [empty]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      <p className="text-[13px] text-muted">{t('admin.box_message_sub')} {t('admin.box_message_bulk_hint')}</p>
+      <BoxMessageFields text={text} days={days} onText={setText} onDays={setDays} />
+    </>
   );
 }
 

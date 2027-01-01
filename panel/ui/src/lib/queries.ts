@@ -1141,6 +1141,14 @@ export function useRotatePortalToken() {
   return useMutation({ mutationFn: (id: number) => api<{ portal: string; token: string }>('POST', `/api/admin/lines/${id}/portal-token/rotate`), onSuccess: invalidate });
 }
 
+/** A message on the screen of a line's set-top box. */
+export interface BoxMessage { id: number; text: string; sent_by: string; created_at: string; expires_at: string; delivered_at: string | null; state: 'pending' | 'delivered' | 'expired' }
+export const useBoxMessages = (id: number) =>
+  useQuery({ queryKey: ['box-messages', id], queryFn: () => api<BoxMessage[]>('GET', `/api/admin/lines/${id}/messages`), refetchInterval: 15_000 });
+export function useSendBoxMessage() {
+  const invalidate = useInvalidate('box-messages', 'audit');
+  return useMutation({ mutationFn: ({ id, ...body }: { id: number; text: string; days: number }) => api<BoxMessage>('POST', `/api/admin/lines/${id}/messages`, body), onSuccess: invalidate });
+}
 export const useLineIPs = (id: number | null) =>
   useQuery({ queryKey: ['line-ips', id], queryFn: () => api<{ ips: LineIP[]; denials: Denial[]; day_ips: number; day_countries: number; max_ips: number; max_countries: number }>('GET', `/api/admin/lines/${id}/ips`), enabled: !!id });
 
@@ -1233,6 +1241,8 @@ export type BulkResult = {
   ok: number; failed: { id: number; status: number; message: string }[]; disconnected?: number; restarting?: number;
   /** lines without an end date an extension left as they are */
   never_expires?: number;
+  /** lines without a set-top box, which a message passed over */
+  no_box?: number;
   /** changes that broke off without an answer: made or not */
   unclear_ids?: number[];
   /** channels started in the background: GET /api/admin/start-passes/{id} */
@@ -1252,7 +1262,7 @@ export function useBulk(kind: 'lines' | 'streams') {
 export type BulkJob = {
   id: string; kind: 'lines' | 'streams'; action: string; key?: string; state: 'running' | 'done';
   total: number; done: number; ok: number; failed_count: number; failed: BulkResult['failed'];
-  disconnected?: number; restarting?: number; never_expires?: number; starting?: BulkResult['starting'];
+  disconnected?: number; restarting?: number; never_expires?: number; no_box?: number; starting?: BulkResult['starting'];
   /** once done: every record it did not change – failed, or not reached when it stopped */
   failed_ids?: number[];
   /** once done: changes that broke off without an answer, made or not – not in failed_ids */
