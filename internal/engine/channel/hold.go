@@ -8,6 +8,13 @@ import (
 	"github.com/IPTVOS/iptvos/internal/engine/buffer"
 )
 
+// epoch gives the idle stop a clock that a step of the server's time (NTP, by
+// hand) does not move.
+var epoch = time.Now()
+
+// left notes that the last viewer or hold went now.
+func (c *Channel) left() { c.lastLeft.Store(int64(time.Since(epoch))) }
+
 // AddViewer counts a viewer that does not read the channel itself (an HLS
 // session): the channel does not idle-stop while it lasts. release must be
 // called when the viewer leaves.
@@ -15,7 +22,7 @@ func (c *Channel) AddViewer() (release func()) {
 	c.viewers.Add(1)
 	return sync.OnceFunc(func() {
 		if c.viewers.Add(-1) == 0 {
-			c.lastLeft.Store(time.Now().UnixNano())
+			c.left()
 		}
 	})
 }
@@ -26,7 +33,7 @@ func (c *Channel) Hold() (release func()) {
 	c.holds.Add(1)
 	return sync.OnceFunc(func() {
 		if c.holds.Add(-1) == 0 {
-			c.lastLeft.Store(time.Now().UnixNano())
+			c.left()
 		}
 	})
 }

@@ -281,7 +281,10 @@ is marked **Active**. The channel goes back to the main source by itself.
 In detail: when a source answers "not
 found" (404 or 410), the channel moves to the next row at once; on other errors
 it tries the same source once more, then the next one. An MPEG-TS source that
-delivers nothing for 1.5 seconds while someone watches counts as stalled. While
+delivers nothing for 1.5 seconds while someone watches counts as stalled. Some
+providers send several seconds at once and then pause: such a pause is no fault
+as long as what came before still plays. For its first data a source has
+4 seconds, or 10 when the channel has no other. While
 the channel runs on a backup, the server checks the main source every 5 minutes
 and switches back as soon as it delivers a picture, without breaking the
 running picture. Viewers stay connected through every switch.

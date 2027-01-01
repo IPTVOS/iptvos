@@ -13,6 +13,13 @@
 - **Replace file:** the new file is checked before it takes over. If something is wrong with it too, the old file stays, and you choose: delete the new one or use it all the same. **Update your stream servers** for it.
 - **Parental PIN of a box:** shown only to who may change the line. The **Viewer** role and read-only API keys see that one is set.
 
+### Fixed
+- **Channels that broke off every few seconds** although the source was fine: sources that send several seconds at once and then pause are played through. Before, each pause counted as a failure and the source was opened again and again. **Update your stream servers** for this and the next four points.
+- **Sources that need a few seconds to their first picture** start, instead of being given up after 1.5 seconds.
+- Sources that send much faster than real time are slowed to real time instead of being passed on to every viewer at that speed.
+- HLS sources whose playlist names a far too long segment length lose no more pieces.
+- A change of the server's clock no longer stops channels too early or keeps them running without viewers.
+
 ## [2.0.6] - 2027-01-01
 
 Changing channels is instant, faulty movie files are found by themselves, the web player plays the next episode, and the dashboard says what waits for you.

@@ -378,8 +378,8 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 		return r.runHLS(ctx, spec, stall, sink, batchN, &hlsFetched{url: resp.Request.URL, body: body})
 	}
 
-	var last atomic.Int64
-	last.Store(time.Now().UnixNano())
+	began := time.Now() // monotonic: a step of the server's clock is no silence
+	var last, burst atomic.Int64
 	errStall := errors.New("stall")
 	go func() { // stall watchdog
 		t := time.NewTicker(100 * time.Millisecond)
@@ -389,7 +389,7 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if time.Since(time.Unix(0, last.Load())) > stall() {
+				if time.Since(began)-time.Duration(last.Load()) > quiet(stall(), time.Duration(burst.Load())) {
 					cancel(errStall)
 					resp.Body.Close()
 					return
@@ -404,6 +404,8 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 	}
 	buf := make([]byte, bufSize)
 	have := 0
+	var lead ts.Lead
+	var rate governor
 	for {
 		n, rerr := resp.Body.Read(buf[have:])
 		have += n
@@ -414,8 +416,10 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 		}
 		whole := (have - start) / ts.PacketSize
 		if whole > 0 {
-			last.Store(time.Now().UnixNano())
-			data := buf[start : start+whole*ts.PacketSize]
+			data, now := buf[start:start+whole*ts.PacketSize], time.Now()
+			lead.Add(data, now)
+			burst.Store(int64(lead.Burst()))
+			last.Store(int64(now.Sub(began)))
 			for len(data) > 0 {
 				k := min(len(data)/ts.PacketSize, batchN)
 				b := append(GetBatch(batchN), data[:k*ts.PacketSize]...)
@@ -425,6 +429,12 @@ func (r *Reader) Run(ctx context.Context, spec Spec, stall func() time.Duration,
 		}
 		used := start + whole*ts.PacketSize
 		have = copy(buf, buf[used:have])
+		for d := rate.hold(&lead); d > 0 && ctx.Err() == nil; { // steps: the watchdog must not take the wait for silence
+			step := min(d, 200*time.Millisecond)
+			sleepCtx(ctx, step)
+			last.Store(int64(time.Since(began)))
+			d -= step
+		}
 		if rerr != nil {
 			switch {
 			case errors.Is(context.Cause(ctx), errStall):

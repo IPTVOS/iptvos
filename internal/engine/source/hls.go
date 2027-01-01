@@ -422,6 +422,31 @@ func redact(u *url.URL) string { return path.Base(u.Path) }
 // stops after its headers must not hang the stall rule).
 func smallTimeout(target time.Duration) time.Duration { return max(target, hlsMinIdle) + 5*time.Second }
 
+// reload is how long to wait after a changed playlist: the target duration
+// (RFC 8216 6.3.4), but with a target far above the real segments no longer
+// than the window lasts, else segments leave it unread.
+func (m *hlsMedia) reload() time.Duration {
+	if len(m.segs) < 2 {
+		return m.target
+	}
+	var window time.Duration
+	for _, seg := range m.segs {
+		window += seg.dur
+	}
+	last := m.segs[len(m.segs)-1].dur
+	return min(m.target, max(last, window-2*last))
+}
+
+// reloadNow is reload of the last playlist.
+func (t *hlsTrack) reloadNow() time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.last == nil {
+		return t.target
+	}
+	return t.last.reload()
+}
+
 func (t *hlsTrack) targetNow() time.Duration {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -667,7 +692,8 @@ func (t *hlsTrack) refresh(m *hlsMedia) {
 	if m.ended {
 		return
 	}
-	wait := m.target // RFC 8216 6.3.4: at least the target duration after a changed playlist
+	wait := m.reload()
+	changed := time.Now()
 	unchanged := 0
 	var lastErr *Error
 	for {
@@ -710,11 +736,12 @@ func (t *hlsTrack) refresh(m *hlsMedia) {
 		}
 		target := t.targetNow()
 		if added > 0 {
-			unchanged, wait = 0, target
+			unchanged, wait, changed = 0, m.reload(), time.Now()
 			continue
 		}
 		unchanged++
-		if unchanged >= 2 {
+		poll := t.reloadNow()
+		if unchanged >= 2 && (poll == target || time.Since(changed) >= target*3/2) {
 			if lastErr != nil {
 				s.fail(lastErr)
 			} else {
@@ -722,9 +749,9 @@ func (t *hlsTrack) refresh(m *hlsMedia) {
 			}
 			return
 		}
-		wait = target
+		wait = poll
 		if s.stall() < hlsHotStall {
-			wait = target / 2
+			wait = poll / 2
 		}
 	}
 }

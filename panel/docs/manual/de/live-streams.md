@@ -288,7 +288,10 @@ Im Einzelnen: Antwortet eine Quelle mit
 „nicht gefunden“ (404 oder 410), geht der Kanal sofort zur nächsten Zeile; bei
 anderen Fehlern versucht er dieselbe Quelle noch einmal, dann die nächste.
 Eine MPEG-TS-Quelle, die 1,5 Sekunden lang nichts liefert, während jemand
-schaut, gilt als hängend. Läuft der Kanal über ein Backup, prüft der Server alle 5 Minuten die
+schaut, gilt als hängend. Manche Anbieter senden mehrere Sekunden auf einmal
+und machen dann eine Pause: Sie ist kein Fehler, solange das Gesendete noch
+läuft. Für die ersten Daten hat eine Quelle 4 Sekunden, ohne weitere Quelle im
+Kanal 10. Läuft der Kanal über ein Backup, prüft der Server alle 5 Minuten die
 Hauptquelle und wechselt zurück, sobald sie ein Bild liefert, ohne dass das
 laufende Bild abreißt. Die Zuschauer bleiben bei jedem Wechsel verbunden.
 

@@ -45,6 +45,7 @@ type segmenter struct {
 	discNext  bool // the next segment gets a discontinuity
 	lastSkips int
 	lastWrite time.Time // last packet written to a source segment
+	lead      ts.Lead   // what the source sent ahead of real time
 
 	// what the segmenter knows of the channel's output
 	pat, pmt  []byte // the newest PAT and PMT packets
@@ -188,6 +189,7 @@ func (s *segmenter) data(b []byte, mark buffer.Mark, skips int, now time.Time) e
 	if s.cur == nil { // waiting for a start point
 		return nil
 	}
+	s.lead.Add(b, now)
 	if s.shift != 0 {
 		for i := 0; i+ts.PacketSize <= len(b); i += ts.PacketSize {
 			p := b[i : i+ts.PacketSize]
@@ -314,6 +316,9 @@ func (s *segmenter) setPMT(m ts.PMT) {
 	}
 }
 
+// maxAhead: at most this much content sent ahead puts the slate off.
+const maxAhead = 20 * time.Second
+
 // canSlate reports whether a slate can be made: the tables are known and,
 // for a video channel, a keyframe.
 func (s *segmenter) canSlate() bool {
@@ -324,7 +329,8 @@ func (s *segmenter) canSlate() bool {
 // segments in real time while it lasts.
 func (s *segmenter) gap(now time.Time) error {
 	if !s.slating {
-		if now.Sub(s.lastWrite) < s.opt.SlateAfter || !s.canSlate() {
+		// what a source that sends in bursts sent ahead still plays
+		if now.Sub(s.lastWrite) < s.opt.SlateAfter+min(s.lead.Burst(), maxAhead) || !s.canSlate() {
 			return nil
 		}
 		if err := s.finish(false); err != nil {

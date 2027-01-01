@@ -68,6 +68,9 @@ type Timing struct {
 	IdleStop       time.Duration // 60 s
 	StallWarm      time.Duration // 1.5 s, with viewers
 	StallNormal    time.Duration // 2.5 s
+	FirstData      time.Duration // 4 s: how long a connected source may take to its first data when another one waits
+	FirstDataOnly  time.Duration // 10 s: the same for the channel's only source: nothing is gained by leaving it
+	StallPatient   time.Duration // 8 s: the stall time of an only source that stalled after it played (for Remember)
 	BreakerFirst   time.Duration // 30 min
 	BreakerNext    time.Duration // 60 min
 	PrimaryRetry   time.Duration // 5 min
@@ -93,6 +96,9 @@ func (t Timing) withDefaults() Timing {
 	d(&t.IdleStop, 60*time.Second)
 	d(&t.StallWarm, 1500*time.Millisecond)
 	d(&t.StallNormal, 2500*time.Millisecond)
+	d(&t.FirstData, 4*time.Second)
+	d(&t.FirstDataOnly, 10*time.Second)
+	d(&t.StallPatient, 8*time.Second)
 	d(&t.BreakerFirst, 30*time.Minute)
 	d(&t.BreakerNext, 60*time.Minute)
 	d(&t.PrimaryRetry, 5*time.Minute)
@@ -141,6 +147,7 @@ type sourceState struct {
 	retried      bool
 	breakerUntil time.Time
 	breakerOpens int
+	stalledAt    time.Time // its last stall after it had played
 	lastErr      string
 }
 
@@ -275,7 +282,7 @@ func start(ctx context.Context, cfg Config, t Timing, rd Runner, log *slog.Logge
 		c.shape = n
 	}
 	c.active.Store(-1)
-	c.lastLeft.Store(time.Now().UnixNano())
+	c.left()
 	ctx, c.cancel = context.WithCancel(ctx)
 	c.recall()
 	go c.run(ctx)
@@ -409,7 +416,7 @@ func (c *Channel) attach(ctx context.Context, wait time.Duration, newReader func
 	c.viewers.Add(1)
 	release := sync.OnceFunc(func() {
 		if c.viewers.Add(-1) == 0 {
-			c.lastLeft.Store(time.Now().UnixNano())
+			c.left()
 		}
 	})
 	timer := time.NewTimer(wait)
@@ -461,7 +468,18 @@ func (c *Channel) Status() Status {
 	return s
 }
 
-func (c *Channel) stallTime() time.Duration {
+// stallTime is how long a session's source may send nothing. The reader adds
+// what the source sent ahead (source.quiet).
+func (c *Channel) stallTime(s *sess) time.Duration {
+	if !s.data.Load() {
+		if s.only {
+			return c.t.FirstDataOnly
+		}
+		return c.t.FirstData
+	}
+	if s.patient {
+		return c.t.StallPatient
+	}
 	if c.viewers.Load() > 0 {
 		return c.t.StallWarm
 	}
@@ -472,7 +490,7 @@ func (c *Channel) stallTime() time.Duration {
 func (c *Channel) Unwatched() bool { return c.viewers.Load() == 0 && c.holds.Load() == 0 }
 
 func (c *Channel) idle() bool {
-	return c.Unwatched() && time.Since(time.Unix(0, c.lastLeft.Load())) >= c.t.IdleStop
+	return c.Unwatched() && time.Since(epoch)-time.Duration(c.lastLeft.Load()) >= c.t.IdleStop
 }
 
 // pick makes the first source from the current one on (wrapping) whose
@@ -598,6 +616,9 @@ func (c *Channel) run(ctx context.Context) {
 		idx, n := c.cur, len(c.src)
 		st := &c.src[idx]
 		st.lastErr = res.err.Error()
+		if kind == source.KindStall && res.played > 0 {
+			st.stalledAt = time.Now()
+		}
 		c.lastFail, c.lastFailAt, c.lastFailIx = st.lastErr, time.Now(), idx
 		if res.played >= c.t.MinPlay && !res.fpsDrop {
 			st.fails, st.retried, st.breakerOpens = 0, false, 0
@@ -716,6 +737,10 @@ type sess struct {
 	cancel context.CancelFunc
 	start  time.Time
 	ended  bool // done was received
+
+	data    atomic.Bool // it sent something
+	only    bool        // the channel has no other source
+	patient bool        // and it stalled a short while ago, after it had played
 }
 
 // finish records that done was received and releases the session's context.
@@ -733,11 +758,14 @@ func (c *Channel) open(ctx context.Context, returning bool) *sess {
 		ctx = context.WithValue(ctx, returningKey{}, true)
 	}
 	src, spec := c.cfg.Sources[idx], c.cfg.SourceSpec(idx)
+	only := len(c.cfg.Sources) == 1
+	patient := only && time.Since(c.src[idx].stalledAt) < c.t.Remember
 	c.mu.Unlock()
 	sctx, cancel := context.WithCancel(ctx)
-	s := &sess{src: src, ev: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel, start: time.Now()}
+	s := &sess{src: src, ev: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel, start: time.Now(), only: only, patient: patient}
 	go func() {
-		err := c.rd.Run(sctx, spec, c.stallTime, func(b []byte) {
+		err := c.rd.Run(sctx, spec, func() time.Duration { return c.stallTime(s) }, func(b []byte) {
+			s.data.Store(true)
 			select {
 			case s.ev <- b:
 			case <-sctx.Done():
