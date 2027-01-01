@@ -333,7 +333,8 @@ export function TitlesPage({ kind }: { kind: 'movie' | 'series' }) {
     action={<div className="flex flex-wrap justify-center gap-2"><Link to="/import" className={buttonClass({ variant: 'primary' })}>{t('admin.import_m3u')}</Link>
       <Link to="/libraries" className={buttonClass({ variant: 'secondary' })}>{t('admin.nav_libraries')}</Link></div>} />;
   // no library of the kind: the ways to one, unless VOD streams fill the movies
-  if (libs.data && own.length === 0 && (kind === 'series' || (c !== undefined && !c['source:stream']))) {
+  const plain = !debounced && !res && !source && state === 'all' && !nodeId && !libraryId; // the counts follow the filters
+  if (libs.data && own.length === 0 && (kind === 'series' || (plain && c !== undefined && !c['source:stream']))) {
     return <><PageHeader title={title} /><Card>{noTitles}</Card></>;
   }
   return (
