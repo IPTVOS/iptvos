@@ -556,7 +556,13 @@ eigenen Links. Ein Import einer früheren Version kann beide in einen Titel gele
 haben. **Nach Sprache trennen…** zeigt dann die Sprachen, die in den Gruppen und
 Namen der Playlist gefunden wurden, mit der Zahl der Links und Folgen; **Trennen**
 gibt jeder Sprache einen eigenen Titel. Links mit unbekannter Sprache bleiben im
-Titel. Von selbst trennt das Panel nie.
+Titel. Von selbst trennt das Panel nie. Was du von Hand eingetragen hast (siehe
+unten), geht mit: Bilder, Jahr, Datum, Genres, Besetzung, Regie, Land, Laufzeit,
+Bewertung und Trailer bleiben auch im neuen Titel deine eigenen, und eine
+Staffel behält ihren eigenen Namen, ihre Handlung und ihr Poster. Titel und
+Handlung sind Texte einer Sprache: Der Titel, der seine Sprache behält, behält
+deine; der neue bekommt seine von TMDB in seiner Sprache und zeigt deine nur bis
+dahin. Dasselbe gilt für Titel und Handlung einer Folge.
 
 **Details von Hand.** Für eigene Aufnahmen, Sport oder Titel, die TMDB nicht
 kennt, öffnet **Details bearbeiten…** jedes Feld: **Titel**, **Jahr**,
@@ -565,6 +571,8 @@ kennt, öffnet **Details bearbeiten…** jedes Feld: **Titel**, **Jahr**,
 **Hintergrundbild**. Für ein Bild trägst du eine Adresse (`https://…`) ein oder
 klickst **Hochladen…** und wählst ein PNG oder JPEG mit höchstens 4 MB; das
 Panel verkleinert große Bilder und liefert sie von deinem Server aus.
+Ein hochgeladenes Bild, das kein Titel, keine Staffel und keine Folge mehr
+verwendet, wird nach einem Tag vom Server entfernt.
 **Trailer** nimmt die Adresse eines YouTube-Videos oder seinen Schlüssel.
 
 Ein Titel hat seine Texte in einer Sprache: in der, in der seine Details

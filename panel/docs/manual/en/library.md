@@ -527,6 +527,12 @@ an earlier version may have put both into one. **Split by language…** then sho
 the languages found in the playlist groups and names, with the number of links
 and episodes; **Split** gives each language a title of its own. Links whose
 language is not known stay in the title. The panel never splits by itself.
+What you typed by hand (see below) goes along: pictures, year, date, genres,
+cast, director, country, runtime, rating and trailer stay your own in the new
+title too, and a season keeps its own name, plot and poster. Title and plot are
+texts of one language: the title that keeps its language keeps yours, the new
+one gets its own from TMDB in its language and shows yours only until then. The
+same goes for an episode's title and plot.
 
 **Details by hand.** For your own recordings, sport, or titles TMDB does not
 know, **Edit details…** opens every field: **Title**, **Year**, **Release
@@ -534,6 +540,8 @@ date**, **Plot**, **Genres**, **Cast**, **Director**, **Country**, **Runtime**,
 **Rating**, **Trailer**, **Poster** and **Backdrop**. For a picture, type an
 address (`https://…`) or click **Upload…** and choose a PNG or JPEG of at most
 4 MB; the panel makes large pictures smaller and serves them from your server.
+An uploaded picture that no title, season or episode uses any more is removed
+from the server after a day.
 **Trailer** takes the address of a YouTube video or its key.
 
 A title has its texts in one language: the one its details are fetched in (its

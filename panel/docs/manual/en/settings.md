@@ -187,11 +187,17 @@ after that many days; off, a title gets its metadata once and the **TMDB**
 button on **Library › Movies** and **Series** fetches it again by hand.
 
 **Matching rules** help where a file or playlist entry has a title TMDB does not
-find. Enter the **Title of the file or playlist entry** and, under **Search title
-or TMDB id**, the title to search for instead, or only digits for the TMDB
+find. Enter the **Title of the file or playlist entry** as it stands in the file
+name or the playlist: the panel reads it as the import does, so
+`Quiet Valley (2018)`, `Quiet.Valley.2018.1080p.mkv` and
+`DE | Quiet Valley (2018)` are the same rule, and for a series one of its
+episodes' names will do. A rule with a year is for the title of that year only;
+without one it is for every year. Case, accents and punctuation do not matter.
+Under **Look it up by** choose **Search title** and enter the title to search
+for instead (it may be a number, like `1917`), or **TMDB id** and enter the
 number of the right title. Choose **Movie** or **Series** and click **Add
-rule**. Case, accents and punctuation do not matter. A rule is used when a new
-title is matched; titles that are matched already stay as they are.
+rule**. A name with no title in it is refused. A rule is used when a new title
+is matched; titles that are matched already stay as they are.
 
 ---
 
