@@ -447,6 +447,11 @@ func (e *Engine) route(ctx context.Context) {
 	}
 	var sends []send
 	e.mu.Lock()
+	pushAt := map[string]uint32{}
+	for ch := range e.pushTo {
+		pushAt[ch] = pushServer(plans[ch], e.pushing(ch), orders[ch], func(id uint32) bool { return up[id] && protos[id] >= pushProtocol && carry[id][ch] })
+	}
+	e.pushAt = pushAt
 	for id, c := range carry {
 		l := e.live[id]
 		if l == nil || e.hmac[id] == nil {
@@ -474,6 +479,9 @@ func (e *Engine) route(ctx context.Context) {
 				}
 				if timeshiftOf(plans, e.planView, lc.ID) == id { // only the timeshift server records (recording.go)
 					lc = withRecording(lc, chans[lc.ID].Rec)
+				}
+				if pushAt[lc.ID] == id {
+					lc.Push = e.pushTo[lc.ID]
 				}
 				cl = append(cl, lc)
 			}

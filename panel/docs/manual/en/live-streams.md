@@ -511,6 +511,38 @@ cannot be reached, the panel reports "The timeshift server of {channel} cannot
 be reached: …", and "{channel} plays with its Minute Delay again." when it is
 over.
 
+#### Send to other platforms
+
+A channel can be sent on over RTMP, for example to YouTube, Twitch or a partner's
+server. The card **Send to other platforms** stands below **Catch-up**, also for
+custom channels.
+
+1. Click **Add platform** and enter a **Name**.
+2. **Server URL**: as the platform shows it, without the stream key. It begins
+   with `rtmp://` or `rtmps://`.
+3. **Stream key**: stored encrypted and not shown again. When you edit a platform,
+   leave it empty to keep the current key; a new server URL needs it again.
+4. Save. It starts at once if **Enabled** is on.
+
+One of the channel's stream servers sends it: normally the source server, another
+one when that is gone. The list shows from which one, how much has been sent and
+how it is doing: **Starting**, **Sending**, **Failed, tried again** with the
+reason, or **No server can send it**. After a failure it is tried again, at most a
+minute later. When it fails for longer than 30 seconds, a notification goes out,
+and another when it works again.
+
+- A channel that is sent runs all the time and keeps one connection of its provider
+  busy.
+- The picture is passed unchanged, so it has to be one the platform takes, usually
+  H.264. The sound becomes AAC stereo.
+- Up to five platforms per channel. **Turn off** in the menu stops one without
+  deleting it; a stopped channel is not sent.
+- Not for channels with **Direct source** or **Direct stream**: the stream servers
+  do not read those.
+- The stream servers need the current agent (**Servers → Update agent**).
+
+Send only what you have the rights for: platforms block accounts quickly.
+
 ### 5.7 Servers
 
 Here you choose which stream servers carry the channel and from where each one

@@ -340,7 +340,7 @@ type recAlarm struct {
 
 // recAlarms are the recording alarms (e.mu).
 type recAlarms struct {
-	// "disk/<lb>", "rec/<lb>/<ch>", "delay/<ch>", "norec/<ch>", "vodpin/<lb>", "vodfault/<lb>"
+	// "disk/<lb>", "rec/<lb>/<ch>", "delay/<ch>", "norec/<ch>", "vodpin/<lb>", "vodfault/<lb>", "push/<push>"
 	st        map[string]*recAlarm
 	fallbacks map[string]uint64 // "<lb>/<ch>": the delay fallbacks last reported
 }
@@ -394,6 +394,8 @@ func resolvedKey(key string) string {
 		return "notify.vod_pins_ok"
 	case "vodfault":
 		return "notify.vod_files_ok"
+	case "push":
+		return "notify.push_ok"
 	}
 	return "notify.record_server_back"
 }
@@ -416,7 +418,7 @@ func (e *Engine) readAlarms(ctx context.Context) {
 // (ResolveAfter -1), which the engine sends for those it knows of.
 func (e *Engine) loadAlarms(ctx context.Context) error {
 	rows, err := e.o.Pool.Query(ctx, `SELECT key, type, level, title_key, args, link FROM ops_incidents
-		WHERE state <> 'resolved' AND (key = $1 OR key ~ '^(disk|rec|delay|norec|vodpin|vodfault)/')`, certIncident)
+		WHERE state <> 'resolved' AND (key = $1 OR key ~ '^(disk|rec|delay|norec|vodpin|vodfault|push)/')`, certIncident)
 	if err != nil {
 		return err
 	}
@@ -461,6 +463,8 @@ func alarmState(ev alert.Event) string {
 		return "too_big"
 	case "vodfault":
 		return "faulty"
+	case "push":
+		return strings.TrimPrefix(ev.Key, "notify.push_")
 	}
 	return "unavailable"
 }
@@ -633,6 +637,10 @@ func (e *Engine) recordTick(now time.Time) {
 			return alert.Event{Level: alert.LevelCritical, Key: "notify.record_no_server", Args: args, Link: chLink(ch)}
 		})
 	}
+	e.pushAlarms(now, func(key, state string, build func() alert.Event) {
+		seen[key] = true
+		set(key, state, after, build)
+	})
 	// what is gone (a server cancelled or removed, a channel no longer
 	// recorded or delayed, the engine not in use) is fine again at once
 	var gone []string

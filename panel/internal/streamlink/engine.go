@@ -253,6 +253,9 @@ type Engine struct {
 	hops          map[string]*seed.HopHealth
 	hopSeen       map[hopKey]int // unreachable attempts last reported per hop
 	brokenAt      map[hopAt]time.Time
+	pushes        map[string][]ChannelPush // per channel: where it is sent (push.go)
+	pushTo        map[string][]uplink.PushTarget
+	pushAt        map[string]uint32   // and the server that sends it
 	orders        map[string][]uint32 // per channel: its servers in priority order
 	dists         map[string]seed.Distribution
 	sources       map[string]uint32     // per channel: its source node
@@ -1000,6 +1003,10 @@ func (e *Engine) Build(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	pushes, pushTo, err := e.readPushes(ctx)
+	if err != nil {
+		return err
+	}
 	playouts, err := e.d.playoutLists(ctx)
 	if err != nil {
 		return err
@@ -1135,6 +1142,7 @@ func (e *Engine) Build(ctx context.Context) error {
 	for _, ch := range list {
 		chanSrc[ch.ID] = ch.Sources
 	}
+	e.pushes, e.pushTo = pushes, pushTo
 	e.chans, e.chanInfo, e.confs, e.provMax, e.chanSrc, e.chanRows, e.chanFirst, e.provOff = list, info, confs, provMax, chanSrc, chanRows, chanFirst, provOff
 	e.stoppedRec = stoppedRec
 	denied := e.deniedSessions(now, byLine, &chanAccess{live: live, stopped: stoppedRec, adult: adult, bq: bq, sets: map[int]map[int64]bool{}})

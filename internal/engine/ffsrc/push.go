@@ -15,10 +15,10 @@ import (
 	"time"
 )
 
-// A push sends a channel to another platform (RTMP, RTMPS, SRT): FFmpeg reads
+// A push sends a channel to another platform (RTMP, RTMPS): FFmpeg reads
 // the channel's MPEG-TS on its stdin and publishes it. The picture is passed
-// unchanged. For RTMP the sound becomes AAC stereo, the one kind every platform
-// takes, which costs next to nothing.
+// unchanged; the sound becomes AAC stereo, the one kind every platform takes,
+// which costs next to nothing.
 
 // pushStall is how long a push may send nothing before it is started again.
 const pushStall = 30 * time.Second
@@ -34,24 +34,17 @@ func CheckPush(target string) error {
 		if strings.Trim(u.Path, "/") == "" {
 			return errors.New("bad push address: no application and stream key")
 		}
-	case "srt":
-		if u.Port() == "" {
-			return errors.New("bad push address: no port")
-		}
 	default:
-		return errors.New("bad push address: rtmp, rtmps or srt")
+		return errors.New("bad push address: rtmp or rtmps")
 	}
 	return nil
 }
 
 func pushArgs(target string, timeout time.Duration) []string {
-	args := []string{"-hide_banner", "-nostats", "-loglevel", "error", "-progress", "pipe:1", "-stats_period", "2",
-		"-protocol_whitelist", "pipe", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0?", "-dn", "-sn", "-c:v", "copy"}
-	if strings.HasPrefix(strings.ToLower(target), "srt:") {
-		return append(args, "-map", "0:a?", "-c:a", "copy", "-f", "mpegts", target)
-	}
-	return append(args, "-map", "0:a:0?", "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000", "-af", "aresample=async=1000",
-		"-flvflags", "no_duration_filesize", "-rw_timeout", strconv.FormatInt(timeout.Microseconds(), 10), "-f", "flv", target)
+	return []string{"-hide_banner", "-nostats", "-loglevel", "error", "-progress", "pipe:1", "-stats_period", "2",
+		"-protocol_whitelist", "pipe", "-f", "mpegts", "-i", "pipe:0", "-map", "0:v:0?", "-map", "0:a:0?", "-dn", "-sn",
+		"-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000", "-af", "aresample=async=1000",
+		"-flvflags", "no_duration_filesize", "-rw_timeout", strconv.FormatInt(timeout.Microseconds(), 10), "-f", "flv", target}
 }
 
 // Push publishes what read gives to target until ctx ends, read fails or the

@@ -23,6 +23,7 @@ import {
 import type { ChannelOptions, ProbeResult, RestartSchedule, Stream, StreamDelivery, StreamLive } from '../lib/types';
 import { DEFAULT_CHANNEL_OPTIONS } from '../lib/types';
 import { ARCHIVE_DAYS, ChannelAdvanced, recordable } from './ChannelAdvanced';
+import { ChannelPushes } from './ChannelPushes';
 import {
   Alert, Badge, Button, buttonClass, InfoTip, Card, CardBody, CardHeader, EmptyState, Field, Input, NumberInput, MultiSelect, Segmented, Select, Skeleton, Switch, Textarea, cn,
   useConfirm, useDeleteAction, useToast, type MultiOption, FormBar, useLeaveGuard, PageTopBar,
@@ -843,6 +844,9 @@ function Editor({ stream, siblings }: { stream?: Stream; siblings: Stream[] }) {
               </Card>
             </Section>
           )}
+
+          {/* Other platforms: the channel sent on over RTMP */}
+          {edit && f.type === 'live' && <ChannelPushes streamId={stream!.id} direct={f.opts.direct_source || f.opts.direct_stream} disabled={!canWrite} />}
 
           {/* Advanced: the channel settings of plan §8 (#102) */}
           {f.type === 'live' && !isPlayout && (

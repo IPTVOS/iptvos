@@ -347,7 +347,7 @@ type Channel struct {
 // PushTarget is a place a channel is sent to.
 type PushTarget struct {
 	ID  int64  `json:"id"`
-	URL string `json:"url"` // rtmp, rtmps or srt, with the stream key
+	URL string `json:"url"` // rtmp or rtmps, with the stream key
 }
 
 // States of a push (PushState.State).
