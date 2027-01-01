@@ -1023,6 +1023,12 @@ func (s *Store) TicketChannels(ctx context.Context, lineID *int64, owners []int6
 	return out, rows.Err()
 }
 
+// LineMayWatch: channel is a live channel the line can watch.
+func (s *Store) LineMayWatch(ctx context.Context, lineID, channel int64) (ok bool, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM streams s WHERE s.id = $2 AND s.stream_type = 'live' AND`+visibleTo+`)`, lineID, channel).Scan(&ok)
+	return ok, err
+}
+
 // LineChannels lists the live channels a line can watch (by name).
 func (s *Store) LineChannels(ctx context.Context, lineID int64, q string, limit int) ([]ChannelChoice, error) {
 	rows, err := s.pool.Query(ctx, `SELECT s.id, s.name FROM streams s

@@ -185,13 +185,7 @@ func (h *Handler) accCreateTicket(w http.ResponseWriter, r *http.Request, s *ses
 		return
 	}
 	if in.StreamID != nil && in.LineID != nil {
-		ok := false
-		if list, err := h.st.LineChannels(r.Context(), *in.LineID, "", 5000); err == nil {
-			for _, c := range list {
-				ok = ok || c.ID == *in.StreamID
-			}
-		}
-		if !ok {
+		if ok, err := h.st.LineMayWatch(r.Context(), *in.LineID, *in.StreamID); err != nil || !ok {
 			in.StreamID = nil
 		}
 	}
