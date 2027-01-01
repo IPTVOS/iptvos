@@ -451,6 +451,7 @@ export interface BillingSetup {
   manual_enabled: boolean;
   manual_info: string;
   reminder_days: number;
+  reminder_again?: number[];
   reminder_trial_hours: number;
   restream_enabled?: boolean;
   shop_headline?: string;

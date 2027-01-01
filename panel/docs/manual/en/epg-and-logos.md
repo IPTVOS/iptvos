@@ -314,7 +314,7 @@ apps of your customers and resellers do not load it from GitHub.
 
 In the channel editor under **Logo & display**:
 
-1. Click **Choose from logo library**.
+1. Click **Choose or upload a logo**.
 2. At the top are up to 12 **Suggestions for "…"** that fit the channel name. If
    none fits, search under **Search logos…** and narrow it down by country
    (**All countries**).
@@ -325,8 +325,7 @@ your panel.** below it. You can also enter any other image address instead. The
 panel passes such outside addresses to the apps unchanged. If that server is
 down, the logo is missing.
 
-You can't upload channel logos. You pick them from the library or enter an
-address.
+With **Upload your own** in the same window you use a PNG or JPEG of your own.
 
 ### 6.3 Logos for many channels: Assign logos
 

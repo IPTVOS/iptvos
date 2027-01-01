@@ -329,7 +329,7 @@ von GitHub.
 
 Im Kanal-Editor unter **Logo & Darstellung**:
 
-1. Klicke auf **Aus Logo-Bibliothek wählen**.
+1. Klicke auf **Logo wählen oder hochladen**.
 2. Oben stehen bis zu 12 **Vorschläge für „…“** passend zum Kanalnamen. Findest du
    dort nichts, suche unter **Logos suchen…** und grenze mit dem Land ein
    (**Alle Länder**).
@@ -340,8 +340,7 @@ darunter **Von deinem Panel gehostet.** Du kannst stattdessen auch jede andere
 Bildadresse eintragen. Solche fremden Adressen gibt das Panel unverändert an die
 Apps weiter. Fällt der fremde Server aus, fehlt das Logo.
 
-Hochladen kannst du Senderlogos nicht. Du wählst sie aus der Bibliothek oder
-trägst eine Adresse ein.
+Mit **Eigenes hochladen** im selben Fenster nimmst du ein eigenes PNG oder JPEG.
 
 ### 6.3 Logos für viele Kanäle: Logos zuweisen
 

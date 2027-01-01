@@ -867,6 +867,31 @@ carry the `external_ref`. For a helpdesk or a monitoring system there are
 
 ---
 
+### Monitoring with Prometheus
+
+`GET /api/admin/engine/metrics` gives the state of all stream servers and
+channels in the format Prometheus and Grafana read. The panel answers from the
+reports it already has; your stream servers open no port for it. Use a key that
+only reads, made by an account of your team, and store it in the file named
+below:
+
+```yaml
+scrape_configs:
+  - job_name: iptvos
+    scheme: https
+    metrics_path: /api/admin/engine/metrics
+    authorization:
+      credentials_file: /etc/prometheus/iptvos.key
+    static_configs:
+      - targets: ["panel.muster-tv.example"]
+```
+
+Per server there are, among others, `iptvos_server_up`, viewers, running
+channels, data sent, the use of processor, memory and disk, and the number of
+problems; per channel `iptvos_channel_up` and its viewers. Channels nobody
+watches are only counted. With very many running channels, add
+`params: {channels: ["0"]}` to leave the single channels out.
+
 ## 15. Who may do what?
 
 In the panel:

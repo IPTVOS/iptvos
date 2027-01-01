@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, ImageOff, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, ImageOff, ImageUp, Sparkles } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { useLogoSearch, useLogoSuggest } from '../lib/queries';
+import { uploadFile } from '../lib/upload';
 import type { LibraryLogo } from '../lib/types';
 import { Alert, Button, Modal, EmptyState, SearchInput, Select, cn } from '../components/ui';
 import { formatLocale } from '../lib/format';
 
-export const libraryURL = (l: LibraryLogo) => `/logos/${l.path}`;
+export const libraryURL = (l: LibraryLogo) => `/logos/${l.path.split('/').map(encodeURIComponent).join('/')}`;
 
 function Tile({ logo, selected, onPick }: { logo: LibraryLogo; selected: boolean; onPick: () => void }) {
   const [broken, setBroken] = useState(false);
@@ -24,7 +25,7 @@ function Tile({ logo, selected, onPick }: { logo: LibraryLogo; selected: boolean
   );
 }
 
-/** Pick a logo from the hosted tv-logos library (suggestions first, then search). */
+/** Pick a logo from the hosted tv-logos library (suggestions first, then search) or upload one. */
 export function LogoPicker({ channelName, current, onPick, onClose }: {
   channelName: string; current: string; onPick: (url: string) => void; onClose: () => void;
 }) {
@@ -41,10 +42,27 @@ export function LogoPicker({ channelName, current, onPick, onClose }: {
   const data = search.data;
   const pages = data ? Math.max(1, Math.ceil(data.total / data.per_page)) : 1;
   const pick = (l: LibraryLogo) => { onPick(libraryURL(l)); onClose(); };
+  const file = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const upload = async (img: File) => {
+    setBusy(true); setError('');
+    try {
+      onPick((await uploadFile<{ url: string }>('/api/admin/logos', img)).url);
+      onClose();
+    } catch (e) { setError((e as Error).message); setBusy(false); }
+  };
 
   return (
     <Modal open onClose={onClose} width={760} title={t('admin.logo_library')} description={t('admin.logo_library_sub')}
       footer={<Button onClick={onClose}>{t('admin.cancel')}</Button>}>
+      <div className="flex flex-wrap items-center gap-3">
+        <input ref={file} type="file" accept="image/png,image/jpeg" className="hidden"
+          onChange={(e) => { const x = e.target.files?.[0]; if (x) upload(x); e.target.value = ''; }} />
+        <Button icon={<ImageUp />} loading={busy} onClick={() => file.current?.click()}>{t('admin.logo_upload')}</Button>
+        <p className="min-w-56 flex-1 text-xs text-muted">{t('admin.logo_upload_hint')}</p>
+      </div>
+      {error && <Alert tone="danger">{error}</Alert>}
       {!browsing && (
         <section className="space-y-3">
           <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase"><Sparkles className="size-3.5" />{t('admin.logo_suggestions', { name: channelName })}</h3>

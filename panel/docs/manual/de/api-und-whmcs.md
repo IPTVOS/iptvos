@@ -913,6 +913,31 @@ Monitoring gibt es `ticket.created` und `ticket.answered`, und für das Team
 
 ---
 
+### Überwachung mit Prometheus
+
+`GET /api/admin/engine/metrics` liefert den Zustand aller Stream-Server und
+Kanäle in dem Format, das Prometheus und Grafana lesen. Das Panel antwortet aus
+den Meldungen, die es ohnehin hat; deine Stream-Server öffnen dafür keinen Port.
+Nimm einen Key, der nur liest, angelegt von einem Konto deines Teams, und lege
+ihn in die unten genannte Datei:
+
+```yaml
+scrape_configs:
+  - job_name: iptvos
+    scheme: https
+    metrics_path: /api/admin/engine/metrics
+    authorization:
+      credentials_file: /etc/prometheus/iptvos.key
+    static_configs:
+      - targets: ["panel.muster-tv.example"]
+```
+
+Je Server gibt es unter anderem `iptvos_server_up`, Zuschauer, laufende Kanäle,
+gesendete Daten, die Auslastung von Prozessor, Speicher und Festplatte und die
+Zahl der Probleme; je Kanal `iptvos_channel_up` und seine Zuschauer. Kanäle,
+die niemand schaut, werden nur gezählt. Bei sehr vielen laufenden Kanälen lässt
+`params: {channels: ["0"]}` die einzelnen Kanäle weg.
+
 ## 15. Wer darf was?
 
 Im Panel:

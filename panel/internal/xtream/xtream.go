@@ -64,6 +64,7 @@ type Handler struct {
 	doms   *domains.Service // login DNS
 	brands *branding.Service
 	clips  *statusclip.Service // videos instead of playback errors
+	maint  maintCache          // whether maintenance of the live channels runs (outclip.go)
 	// engine2 is the stream engine (engine2.go); nil: nothing plays
 	engine2 StreamEngine
 	// relay passes titles of playlists on (vodrelay.go); titles says how
@@ -80,7 +81,7 @@ func (h *Handler) SetStatusClips(c *statusclip.Service) {
 // playError answers a refused stream request: the situation's clip when
 // there is one and it is switched on, else the error as before.
 func (h *Handler) playError(w http.ResponseWriter, r *http.Request, err error) {
-	if k, ok := statusclip.ForError(err); ok && h.statusClip(w, r, k) {
+	if k, ok := statusclip.ForError(err); ok && h.statusClip(w, r, k, nil) {
 		return
 	}
 	h.authError(w, r, err)
@@ -90,18 +91,19 @@ func (h *Handler) playError(w http.ResponseWriter, r *http.Request, err error) {
 // is in use: the clip or the error, and the refusal is remembered.
 func (h *Handler) limitReached(w http.ResponseWriter, r *http.Request, u *store.User) {
 	h.auth.Refused(r.Context(), u, auth.ErrMaxConnections, httpx.ClientIP(r))
-	if !h.statusClip(w, r, statusclip.Limit) {
+	if !h.statusClip(w, r, statusclip.Limit, nil) {
 		httpx.Text(w, r, h.b, http.StatusForbidden, "error.max_connections")
 	}
 }
 
-// statusClip plays a situation's clip; false when there is none or it is off.
-func (h *Handler) statusClip(w http.ResponseWriter, r *http.Request, k statusclip.Kind) bool {
+// statusClip plays a situation's clip (again while more says so, nil: for
+// some minutes); false when there is none or it is off.
+func (h *Handler) statusClip(w http.ResponseWriter, r *http.Request, k statusclip.Kind, more func() bool) bool {
 	if h.clips == nil || !h.clips.Enabled(r.Context(), k) {
 		return false
 	}
 	ext := streamExt(r)
-	return h.clips.Serve(w, r, k, ext == "m3u8" || (ext == "" && timeshiftHLS(r))) // timeshift.php names the format in its query
+	return h.clips.Serve(w, r, k, ext == "m3u8" || (ext == "" && timeshiftHLS(r)), more) // timeshift.php names the format in its query
 }
 
 // SetBranding shows resellers' brands under their domains (portal).
@@ -566,21 +568,6 @@ func (h *Handler) xuiChannel(ctx context.Context, u *store.User, id int64) *stor
 		}
 	}
 	return nil
-}
-
-// outageGrace: a channel on air this recently is in an outage, not offline.
-// The running scan marks a channel on air every minute, so an outage of up
-// to 2 min is bridged.
-const outageGrace = 3 * time.Minute
-
-// offline tells whether a channel gets the offline clip: its sources are
-// dead, and it was not on air within outageGrace. A channel whose only
-// source fails is dead at its first failed restart, and stays dead until
-// the next running scan after the source is back; a player that reconnects
-// meanwhile goes to the channel (its ingest retries the source) instead of
-// a clip that never turns into the picture.
-func offline(hl *store.StreamHealth, now time.Time) bool {
-	return hl != nil && hl.Status == "dead" && (hl.OKAt == nil || now.Sub(*hl.OKAt) >= outageGrace)
 }
 
 // ---- /player_api.php -------------------------------------------------------

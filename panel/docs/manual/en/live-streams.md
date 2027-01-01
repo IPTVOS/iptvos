@@ -361,7 +361,7 @@ How often the panel checks the names (hourly by default) you set under
 
 ### 5.2 Details
 
-The block at the top. A click on the logo opens **Choose from logo library**.
+The block at the top. A click on the logo opens **Choose or upload a logo**.
 
 | Field | Effect |
 |---|---|
@@ -395,8 +395,10 @@ EPG sources themselves are set up under **Streams › EPG** (chapter
 
 ### 5.5 Logo & display
 
-**Choose from logo library** or enter a **Logo URL**. The apps show the logo in
-the channel list. To give many channels a logo at once, use **Assign logos** in
+**Choose or upload a logo**, or enter a **Logo URL**. **Upload your own** takes a
+PNG or JPEG of up to 4 MB; the panel keeps it, makes it at most 512 pixels wide
+or high, and serves it from your server. The apps show the logo in the channel
+list. To give many channels a logo at once, use **Assign logos** in
 the list.
 
 ### 5.6 Catch-up

@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -40,6 +41,9 @@ const RawBase = "https://raw.githubusercontent.com/tv-logo/tv-logos/main/"
 // URLPrefix is where logos are served; stream logo URLs use it as a relative
 // URL and the player APIs turn it into an absolute one.
 const URLPrefix = "/logos/"
+
+// URL is the address of a library logo; a name may hold a percent sign.
+func URL(p string) string { return URLPrefix + (&url.URL{Path: p}).EscapedPath() }
 
 type Job struct {
 	Running   bool      `json:"running"`
@@ -74,6 +78,9 @@ func New(st *store.Store, dataDir string, log *i18n.Logger) *Library {
 func (l *Library) countCache() {
 	var n, b int64
 	_ = filepath.WalkDir(l.dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && d.Name() == ownDir {
+			return fs.SkipDir // not the library's
+		}
 		if err == nil && !d.IsDir() && !strings.HasSuffix(d.Name(), ".tmp") {
 			n++
 			if info, err := d.Info(); err == nil {
@@ -213,7 +220,7 @@ func (l *Library) fetch(ctx context.Context, p string) error {
 	if _, err := os.Stat(dst); err == nil {
 		return nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawBase+p, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawBase+(&url.URL{Path: p}).EscapedPath(), nil)
 	if err != nil {
 		return err
 	}

@@ -23,6 +23,7 @@ import { fmtDate, fmtRelative } from '../lib/format';
 import { closedManual, deliveryNotes, sellerActions } from '../lib/orders';
 import type { BillingSetup, Coupon, CouponQuote, CreditPack, Order, OrderStatus } from '../lib/types';
 import {
+  Checkbox,
   Alert, Badge, Button, buttonClass, Card, CardBody, CardGrid, CardHeader, CopyField, DataTable, actionsColumn, FormBar, FormModal, EmptyState, Field, Input, CreditInput, NumberInput, Menu, PageHeader, Segmented,
   Select, Switch, Tabs, Textarea, Toolbar, useConfirm, useDeleteAction, useToast, type Column, type Tone, Wide,
 } from '../components/ui';
@@ -286,12 +287,12 @@ function PackDrawer({ pack, currency, sell, onClose }: { pack?: CreditPack; curr
 
 type SetupForm = {
   currency: string; credits_enabled: boolean; renew_enabled: boolean; shop_enabled: boolean; signup_enabled: boolean;
-  shop_info: string; manual_enabled: boolean; manual_info: string; reminder_days: number; reminder_trial_hours: number; restream_enabled: boolean;
+  shop_info: string; manual_enabled: boolean; manual_info: string; reminder_days: number; reminder_again: number[]; reminder_trial_hours: number; restream_enabled: boolean;
   seller_shop: boolean;
 };
 const setupForm = (s: BillingSetup): SetupForm => ({
   currency: s.currency, credits_enabled: s.credits_enabled, renew_enabled: s.renew_enabled, shop_enabled: s.shop_enabled,
-  signup_enabled: s.signup_enabled, shop_info: s.shop_info, manual_enabled: s.manual_enabled, manual_info: s.manual_info, reminder_days: s.reminder_days, reminder_trial_hours: s.reminder_trial_hours ?? 24,
+  signup_enabled: s.signup_enabled, shop_info: s.shop_info, manual_enabled: s.manual_enabled, manual_info: s.manual_info, reminder_days: s.reminder_days, reminder_again: s.reminder_again ?? [], reminder_trial_hours: s.reminder_trial_hours ?? 24,
   restream_enabled: !!s.restream_enabled, seller_shop: !!s.seller_shop,
 });
 
@@ -381,6 +382,18 @@ export function SetupTab({ sell = false }: { sell?: boolean }) {
               </Select>
             )}
           </Field>
+          {form.reminder_days > 1 && (
+            <Field label={t('admin.reminder_again')}>
+              {() => (
+                <div className="flex flex-wrap gap-x-5 gap-y-2">
+                  {[...new Set([7, 3, 1, ...form.reminder_again])].filter((d) => d < form.reminder_days).sort((a, b) => b - a).map((d) => (
+                    <Checkbox key={d} checked={form.reminder_again.includes(d)} disabled={!canWrite} label={t('admin.reminder_n_days', { n: d })}
+                      onChange={(on) => set('reminder_again')([7, 3, 1, ...form.reminder_again].filter((x, i, all) => all.indexOf(x) === i && (x === d ? on : form.reminder_again.includes(x))).sort((a, b) => b - a))} />
+                  ))}
+                </div>
+              )}
+            </Field>
+          )}
           {form.reminder_days > 0 && (
             <Field label={t('admin.reminder_trials')} hint={t('admin.reminder_trials_hint')}>
               {(id) => (

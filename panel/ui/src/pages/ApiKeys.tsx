@@ -381,7 +381,7 @@ export function ApiDocsPage() {
         <CardHeader icon={<Webhook />} title={t('admin.apidocs_hooks')} description={t('admin.apidocs_hooks_sub')} />
         <CardBody className="space-y-3 text-[13px] text-text-2">
           <p>{t('admin.apidocs_hooks_body')}</p>
-          <p className="font-mono text-xs">line.created · line.updated · line.extended · line.deleted · line.expired · line.suspended · line.unsuspended · credits.low · order.paid · order.pending · customer.registered</p>
+          <p className="font-mono text-xs">line.created · line.updated · line.extended · line.deleted · line.expiring · line.expired · line.suspended · line.unsuspended · credits.low · order.paid · order.pending · customer.registered</p>
           <div className="relative">
             <pre className="overflow-x-auto rounded-md border border-border bg-surface-2 p-3 pr-12 font-mono text-xs text-text">{VERIFY}</pre>
             <Button size="icon-sm" variant="ghost" icon={<Copy />} className="absolute top-1.5 right-1.5" aria-label={t('admin.copy')}

@@ -1,6 +1,6 @@
 // Package statusclip plays a short video instead of an error when a line may
 // not watch: the subscription expired, the line is blocked, too many devices,
-// not allowed from here, or the channel is offline. Players show an error
+// not allowed from here, the channel is offline, or maintenance runs. Players show an error
 // text badly or not at all; a clip tells the viewer what is going on.
 //
 // Each situation has a standard clip (clips/*.ts, made with
@@ -38,10 +38,12 @@ const (
 	Limit   Kind = "limit"   // too many devices at once
 	Blocked Kind = "blocked" // not from this IP, country, network, ISP or app
 	Offline Kind = "offline" // the channel's sources are dead
+
+	Maintenance Kind = "maintenance" // as Offline, during announced maintenance
 )
 
 // Kinds in the order the settings show them.
-var Kinds = []Kind{Expired, Banned, Limit, Blocked, Offline}
+var Kinds = []Kind{Expired, Banned, Limit, Blocked, Offline, Maintenance}
 
 func valid(k Kind) bool {
 	for _, x := range Kinds {
@@ -143,8 +145,9 @@ func (s *Service) Enabled(ctx context.Context, k Kind) bool {
 // ---- playing --------------------------------------------------------------
 
 // Serve answers a stream request with the clip: an HLS playlist that repeats
-// it when the player asked for .m3u8, else the MPEG-TS clip in a loop.
-func (s *Service) Serve(w http.ResponseWriter, r *http.Request, k Kind, hls bool) bool {
+// it when the player asked for .m3u8, else the MPEG-TS clip in a loop while
+// more says so (nil: up to maxLoop). The player connects again after it.
+func (s *Service) Serve(w http.ResponseWriter, r *http.Request, k Kind, hls bool, more func() bool) bool {
 	c, err := s.get(k)
 	if err != nil || len(c.data) == 0 {
 		return false
@@ -178,6 +181,9 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, k Kind, hls bool
 		case <-r.Context().Done():
 			return true
 		case <-time.After(wait):
+		}
+		if more != nil && !more() {
+			return true
 		}
 	}
 	return true

@@ -357,6 +357,7 @@ Die Ereignisse:
 | `line.updated` | eine Line wurde geändert |
 | `line.extended` | eine Line wurde verlängert; bei einem Kauf im Shop steht in `order` die Bestellung |
 | `line.deleted` | eine Line wurde gelöscht |
+| `line.expiring` | eine Line läuft in 7, in 3 und in 1 Tag ab (`days_left`); jeweils einmal, und keins in der ersten Hälfte der Laufzeit |
 | `line.expired` | eine Line ist abgelaufen |
 | `line.suspended` | eine Line wurde ausgesetzt |
 | `line.unsuspended` | eine ausgesetzte Line wurde wieder eingeschaltet |

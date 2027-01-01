@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, CalendarX2, Clapperboard, Globe, Play, RotateCcw, Upload, Users, WifiOff } from 'lucide-react';
+import { Ban, CalendarX2, Clapperboard, Globe, Play, RotateCcw, Upload, Users, WifiOff, Wrench } from 'lucide-react';
 import type Hls from 'hls.js';
 import { api, ApiError } from '../lib/api';
 import { useI18n } from '../lib/i18n';
@@ -8,10 +8,10 @@ import { useAuth } from '../lib/auth';
 import { fmtRelative } from '../lib/format';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Modal, Skeleton, Switch, cn, useConfirm, useToast } from '../components/ui';
 
-type Kind = 'expired' | 'banned' | 'limit' | 'blocked' | 'offline';
+type Kind = 'expired' | 'banned' | 'limit' | 'blocked' | 'offline' | 'maintenance';
 interface Clip { kind: Kind; enabled: boolean; custom: boolean; seconds: number; size: number; updated_at?: string }
 
-const ICONS: Record<Kind, ReactNode> = { expired: <CalendarX2 />, banned: <Ban />, limit: <Users />, blocked: <Globe />, offline: <WifiOff /> };
+const ICONS: Record<Kind, ReactNode> = { expired: <CalendarX2 />, banned: <Ban />, limit: <Users />, blocked: <Globe />, offline: <WifiOff />, maintenance: <Wrench /> };
 
 /** Settings › Streaming: the videos players get instead of an error. */
 export function StatusClipsCard() {

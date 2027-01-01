@@ -344,6 +344,7 @@ The events:
 | `line.updated` | a line was changed |
 | `line.extended` | a line was extended; for a purchase in the shop `order` holds the order |
 | `line.deleted` | a line was deleted |
+| `line.expiring` | a line expires in 7, in 3 and in 1 day (`days_left`); each is sent once, and none in the first half of a line's time |
 | `line.expired` | a line expired |
 | `line.suspended` | a line was suspended |
 | `line.unsuspended` | a suspended line was switched on again |

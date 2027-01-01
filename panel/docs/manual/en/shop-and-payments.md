@@ -116,7 +116,9 @@ the currencies too.
 More cards on the same tab:
 
 - **Renewal reminders**: an e-mail to your customers 1–30 days before expiry,
-  with a link to renew. Needs the e-mail setup. **Test lines** sets from which
+  with a link to renew. Needs the e-mail setup. **And again** adds further
+  e-mails 7, 3 or 1 day before; each goes out once, and a line that is already
+  closer to its end gets only the latest one. **Test lines** sets from which
   length on tests get it too (default: **From 24 hours**), or **All test
   lines** or **No e-mail**. A test is reminded once half of its time is over.
 - **Restream packages**: **Sell restream packages**. The packages and their

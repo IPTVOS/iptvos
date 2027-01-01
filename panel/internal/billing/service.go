@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -265,6 +266,8 @@ type SetupInput struct {
 	ManualEnabled  bool   `json:"manual_enabled"`
 	ManualInfo     string `json:"manual_info"`
 	ReminderDays   int    `json:"reminder_days"`
+	// Again so many days before the expiry, each 1 to 29 and less than reminder_days (nil = unchanged).
+	ReminderAgain []int `json:"reminder_again"`
 	// Test lines that run at least this long are reminded too (0 = all, -1 = none; nil = unchanged).
 	ReminderTrialHours *int `json:"reminder_trial_hours"`
 	// Restream packages (operator only): on sale (the discount per period is each package's).
@@ -320,6 +323,21 @@ func (s *Service) SaveSetupFor(ctx context.Context, seller *int64, in SetupInput
 		return nil, &InputError{"reminder_days must be 0-30"}
 	}
 	cfg.ReminderDays = in.ReminderDays
+	if in.ReminderAgain != nil {
+		cfg.ReminderAgain = in.ReminderAgain
+	}
+	// what is left of it with the first reminder's days
+	again := []int{}
+	for _, d := range cfg.ReminderAgain {
+		if d < 1 || d > 29 {
+			return nil, &InputError{"reminder_again must be days from 1 to 29"}
+		}
+		if d < cfg.ReminderDays && !slices.Contains(again, d) {
+			again = append(again, d)
+		}
+	}
+	slices.SortFunc(again, func(a, b int) int { return b - a })
+	cfg.ReminderAgain = again
 	if h := in.ReminderTrialHours; h != nil {
 		if *h < -1 || *h > 8760 {
 			return nil, &InputError{"reminder_trial_hours must be -1 to 8760"}

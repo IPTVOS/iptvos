@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/IPTVOS/iptvos/panel/internal/httpx"
 	"github.com/IPTVOS/iptvos/panel/internal/playscheme"
@@ -42,6 +43,9 @@ func (h *Handler) engine2Live(w http.ResponseWriter, r *http.Request, u *store.U
 		maxConn = 0
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if h.channelOut(s.ID) && h.outClip(w, r, u, func() bool { return h.channelOut(s.ID) }) {
+		return
+	}
 	dest, limited, err := h.engine2.PlayURL(playCtx(r, u), u.ID, maxConn, httpx.ClientIP(r), s.ID, format != "ts")
 	switch {
 	case limited:
@@ -51,6 +55,9 @@ func (h *Handler) engine2Live(w http.ResponseWriter, r *http.Request, u *store.U
 		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.provider_connections_full")
 	case err != nil:
 		h.log.Warn("log.request_failed", "method", r.Method, "path", httpx.LogPath(r), "error", err.Error())
+		if end := time.Now().Add(time.Minute); h.outClip(w, r, u, func() bool { return time.Now().Before(end) }) {
+			return
+		}
 		w.Header().Set("Retry-After", "10")
 		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.stream_server_unavailable")
 	default:
@@ -82,6 +89,9 @@ func headAnswer(w http.ResponseWriter, r *http.Request, hls bool) bool {
 func (h *Handler) engine2Link(r *http.Request, u *store.User, s *store.Stream) string {
 	if isSTBApp(r) {
 		return "" // a portal app asks from its vendor's servers: the token would name their address, not the TV's
+	}
+	if u.Kind != "restream" && h.channelOut(s.ID) {
+		return "" // the panel address shows the clip
 	}
 	maxConn := u.MaxConnections
 	if u.Kind == "restream" {

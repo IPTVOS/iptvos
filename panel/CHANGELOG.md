@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+- **Your own channel logos:** **Choose or upload a logo** in the channel editor and for custom channels takes a PNG or JPEG. The panel makes large pictures smaller and serves them from your server.
+- **Prometheus:** `GET /api/admin/engine/metrics` gives the state and load of all stream servers and the running channels, read with an API key. The stream servers open no port for it.
+- **Renewal reminders in several steps:** besides the first e-mail, **And again** sends further ones 7, 3 or 1 day before the expiry. Reminders sent before the update count, so nobody gets one twice.
+- **Webhook `line.expiring`:** sent 7, 3 and 1 day before a line expires, with `days_left`, also for your resellers' own lines; not in the first half of a line's time. Webhooks without chosen events get it too.
+- **Maintenance video:** while announced maintenance runs, viewers of a channel that does not play see a short video about it (**Settings → Streaming → Status videos**).
+
+### Fixed
+- **Logo library:** logos with a percent sign in their name can be used.
+- **Channel offline video:** it was offered in the settings but never played. It now plays when a channel's sources fail or no stream server can take the viewer.
+
 ## [2.0.7] - 2027-01-01
 
 Channels with a slow or uneven source start and stay on, long lists open at once, faulty files can be dealt with together, and a disk that is not mounted no longer costs films or recordings.
