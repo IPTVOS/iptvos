@@ -47,6 +47,7 @@ func (h *Handler) engine2Timeshift(w http.ResponseWriter, r *http.Request, u *st
 		httpx.Text(w, r, h.b, http.StatusServiceUnavailable, "error.archive_unavailable")
 	default:
 		h.log.Info("log.timeshift", "user", u.Username, "stream", s.Slug, "start", start.In(h.loc()).Format("2006-01-02 15:04"), "minutes", strconv.Itoa(minutes))
+		h.played(r, u)
 		http.Redirect(w, r, dest, http.StatusFound)
 	}
 }

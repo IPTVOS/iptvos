@@ -297,7 +297,7 @@ func renewable(u *store.User) error {
 
 // daysLeft is the time a line still has, in days (rounded up).
 func daysLeft(u *store.User) int {
-	return int((time.Until(*u.ExpDate) + 24*time.Hour - 1) / (24 * time.Hour))
+	return int((time.Until(*u.PlayableUntil()) + 24*time.Hour - 1) / (24 * time.Hour))
 }
 
 // addUpgrade adds the difference a renewal of u pays for the time the line

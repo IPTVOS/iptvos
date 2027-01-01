@@ -12,6 +12,7 @@
 - **Watch history of a line:** the line's **Actions** menu shows which channels, movies and episodes it watched, when and for how long. Off until you turn on **Record** under **Settings › Data & logs**; kept for 7 days unless you change it, without IP addresses and adult content.
 - **Test a backup:** **Test restore** under **Maintenance › Backups** restores a backup into a separate, empty database, counts what it holds and deletes it there again, without touching your panel. Once a week by itself if you turn it on; the dashboard warns when it fails.
 - **Maintenance video:** while announced maintenance runs, viewers of a channel that does not play see a short video about it (**Settings → Streaming → Status videos**).
+- **Activation codes** (**Lines → Activation codes**): up to 200 lines at a time, each with its own login, whose time starts when they are first played. Until then they are **Not used yet** and get no reminders; a code not used by its last day expires. Resellers pay when they create them. Also `POST /api/admin/lines/codes`; the API and the webhooks give `start_hours` until the first use.
 - **Move a reseller:** **Actions → Move** under **Resellers** puts an account below another one or at the top level, with the accounts below it, its lines and its credits. The prices set for it are deleted; permissions, brand and DNS that come from above change at once. Also `PUT /api/admin/accounts/{id}/parent`.
 
 ### Fixed

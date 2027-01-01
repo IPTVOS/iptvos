@@ -11,6 +11,7 @@ import { useI18n } from '../../lib/i18n';
 import { useBackToList } from '../../lib/backToList';
 import { useAuth } from '../../lib/auth';
 import { fmtDate, fmtRelative } from '../../lib/format';
+import { fromFirstUse, waitingDays } from '../../lib/lineStart';
 import {
   apiForm, fmtDuration, minutesLeft, useSavedReplies, useTicketMeta, useTicketMutation, useTicketRefresh, useTicketView, type LineContext, type Ticket, type TicketStatus, type TicketView, denialTone,
 } from '../../lib/tickets';
@@ -52,7 +53,7 @@ function TicketScreen({ v }: { v: TicketView }) {
   const from = tk.kind === 'customer' ? (tk.requester_name || tk.line_name) : tk.account_name;
   const vars: Record<string, string> = {
     customer_name: tk.requester_name || tk.account_name, line_username: tk.line_name, ticket: `#${tk.id}`,
-    expiry_date: v.context?.line.exp_date ? fmtDate(v.context.line.exp_date, lang) : '', package: v.context?.line.package ?? '', agent: '',
+    expiry_date: v.context?.line.start_hours && !v.context.line.expired ? fromFirstUse(waitingDays(v.context.line), t) : v.context?.line.exp_date ? fmtDate(v.context.line.exp_date, lang) : '', package: v.context?.line.package ?? '', agent: '',
   };
   const closed = tk.status === 'closed' || tk.status === 'resolved';
 
@@ -280,7 +281,7 @@ function LineCard({ ctx, snapshot, ticket, actions }: { ctx: LineContext; snapsh
           <Prop k={t('admin.tk_line_status')}>
             <Badge tone={l.status === 'active' && !l.expired ? 'success' : 'danger'} dot>{l.expired ? t('admin.tk_expired') : t(`admin.status_${l.status}`)}</Badge>
           </Prop>
-          <Prop k={t('admin.tk_expires')}>{l.exp_date ? fmtDate(l.exp_date, lang) : t('admin.tk_unlimited')}{l.is_trial && <span className="ml-1 text-muted">· {t('admin.tk_trial')}</span>}</Prop>
+          <Prop k={t('admin.tk_expires')}>{l.start_hours && !l.expired ? fromFirstUse(waitingDays(l), t) : l.exp_date ? fmtDate(l.exp_date, lang) : t('admin.tk_unlimited')}{l.is_trial && <span className="ml-1 text-muted">· {t('admin.tk_trial')}</span>}</Prop>
           <Prop k={t('admin.tk_connections')}>{l.active} / {l.max_connections}</Prop>
           {l.owner_name && <Prop k={t('admin.tk_owner')}>{l.owner_name}</Prop>}
           {l.isp_lock && <Prop k={t('admin.tk_isp_lock')}>{l.isp_name || t('admin.tk_isp_not_yet')}</Prop>}

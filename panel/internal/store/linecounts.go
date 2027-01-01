@@ -78,7 +78,7 @@ func running(list []LineRef, paused func(owner int64) bool) []LineRef {
 
 // LinesEnding are the running lines of the owners (nil = all) that end before t.
 func (s *Store) LinesEnding(ctx context.Context, owners []int64, t time.Time, paused func(owner int64) bool) ([]LineRef, error) {
-	list, err := s.lineRefs(ctx, lineRuns+` AND exp_date < $2 AND ($1::bigint[] IS NULL OR owner_id = ANY($1))`, owners, t)
+	list, err := s.lineRefs(ctx, lineRuns+` AND exp_date < $2 AND start_hours IS NULL AND ($1::bigint[] IS NULL OR owner_id = ANY($1))`, owners, t)
 	return running(list, paused), err
 }
 

@@ -533,7 +533,7 @@ func lineState(u *store.User) string {
 // lineSummary is a line in the customer's list.
 func (h *Handler) lineSummary(ctx context.Context, u *store.User) map[string]any {
 	out := map[string]any{"id": u.ID, "username": u.Username, "kind": u.Kind, "status": lineState(u),
-		"exp_date": u.ExpDate, "max_connections": u.MaxConnections, "extra_connections": u.ExtraConnections, "is_trial": u.IsTrial, "package": nil}
+		"exp_date": u.PlayableUntil(), "max_connections": u.MaxConnections, "extra_connections": u.ExtraConnections, "is_trial": u.IsTrial, "package": nil}
 	if u.PackageID != nil {
 		if p, err := h.st.PackageByID(ctx, *u.PackageID); err == nil {
 			out["package"] = p.Name

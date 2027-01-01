@@ -15,7 +15,7 @@ func lineQuery(r *http.Request, scope []int64) (store.LineQuery, bool) {
 	lq := store.LineQuery{Owners: scope, State: q.Get("state"), Kind: q.Get("type"), Q: q.Get("q"),
 		TeamNotes: principal(r).IsStaff(), Sort: q.Get("sort"), Desc: q.Get("dir") == "desc", Paused: auth.SuspendedOwner}
 	switch lq.State {
-	case "", "due", "active", "expired", "disabled":
+	case "", "due", "unused", "active", "expired", "disabled":
 	default:
 		return lq, false
 	}

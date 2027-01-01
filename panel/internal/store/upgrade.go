@@ -120,10 +120,23 @@ func (q LineQuote) Total() credit.Amount { return q.Period + q.Upgrade }
 type lineTerm struct {
 	id           int64
 	exp          *time.Time
+	waits        time.Duration // the time of a code nobody has played yet (0: an ordinary line)
+	started      *time.Time    // when such a line's time began
 	trial        bool
 	conns, extra int
 	old          TermPrice // at the paying account's price
 	moreChannels bool      // the new package has bouquets the line lacks
+}
+
+// left is the time the line had at at: a code's does not run before it is played.
+func (t *lineTerm) left(at time.Time) time.Duration {
+	if t.waits > 0 {
+		return t.waits
+	}
+	if t.started != nil && t.started.After(at) {
+		at = *t.started
+	}
+	return t.exp.Sub(at)
 }
 
 type querier interface {
@@ -139,7 +152,7 @@ func lineTerms(ctx context.Context, q querier, owners, ids []int64, pkg *Package
 		bouquets[i] = int32(b)
 	}
 	rows, err := q.Query(ctx, `
-		SELECT u.id, u.exp_date, u.is_trial, u.max_connections, u.extra_connections,
+		SELECT u.id, CASE WHEN u.start_hours IS NULL THEN u.exp_date ELSE now() + make_interval(hours => u.start_hours) END, COALESCE(u.start_hours, 0), u.started_at, u.is_trial, u.max_connections, u.extra_connections,
 		       COALESCE(r.credits, p.credits, 0), COALESCE(p.duration_days, 0),
 		       EXISTS (SELECT 1 FROM user_bouquets x WHERE x.user_id = u.id)
 		       AND EXISTS (SELECT 1 FROM unnest($3::int[]) n(id)
@@ -155,9 +168,11 @@ func lineTerms(ctx context.Context, q querier, owners, ids []int64, pkg *Package
 	var out []lineTerm
 	for rows.Next() {
 		var t lineTerm
-		if err := rows.Scan(&t.id, &t.exp, &t.trial, &t.conns, &t.extra, &t.old.Amount, &t.old.Days, &t.moreChannels); err != nil {
+		var hours int
+		if err := rows.Scan(&t.id, &t.exp, &hours, &t.started, &t.trial, &t.conns, &t.extra, &t.old.Amount, &t.old.Days, &t.moreChannels); err != nil {
 			return nil, err
 		}
+		t.waits = time.Duration(hours) * time.Hour
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -312,7 +327,7 @@ func renewalDue(ctx context.Context, q querier, line int64, with RenewalWith, in
 	}
 	for _, r := range []*Renewal{&money, &credits} {
 		r.Connections, r.NewConnections, r.MoreChannels = t.conns, withExtra(pkg.MaxConnections, with.Extra), t.moreChannels
-		r.Left, r.Trial = t.exp.Sub(at), t.trial
+		r.Left, r.Trial = t.left(at), t.trial
 	}
 	if known && money.New.Amount > 0 {
 		due.Known, due.Cents = true, money.UpgradeCents()
@@ -370,8 +385,9 @@ func termPrice(f *Storefront, p *Package, cur Currencies) (cents, extra int) {
 // lineState names what the price of a renewal depends on in a line: as long
 // as it is the same, the difference that was worked out for it still holds.
 func lineState(ctx context.Context, q querier, line int64) (state string, err error) {
-	err = q.QueryRow(ctx, `SELECT md5(jsonb_build_array(extract(epoch FROM exp_date), is_trial, max_connections, extra_connections, package_id, restream_package_id,
-		(SELECT jsonb_agg(bouquet_id ORDER BY bouquet_id) FROM user_bouquets b WHERE b.user_id = u.id))::text) FROM users u WHERE id = $1`, line).Scan(&state)
+	err = q.QueryRow(ctx, `SELECT md5((jsonb_build_array(extract(epoch FROM exp_date), is_trial, max_connections, extra_connections, package_id, restream_package_id,
+		(SELECT jsonb_agg(bouquet_id ORDER BY bouquet_id) FROM user_bouquets b WHERE b.user_id = u.id))
+		|| CASE WHEN start_hours IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(start_hours) END)::text) FROM users u WHERE id = $1`, line).Scan(&state)
 	return state, mapErr(err)
 }
 

@@ -564,6 +564,7 @@ func (h *Handler) libraryRedirect(w http.ResponseWriter, r *http.Request, u *sto
 	if err == nil && f.SourceURL != "" && !strings.HasPrefix(f.SourceURL, "engine://") {
 		if link := h.relayLink(r, u, itemID, episodeID, f.Container); link != "" {
 			w.Header().Set("Cache-Control", "no-store")
+			h.played(r, u)
 			http.Redirect(w, r, link, http.StatusFound)
 			return
 		}

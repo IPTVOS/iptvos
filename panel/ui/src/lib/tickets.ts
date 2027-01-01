@@ -34,7 +34,7 @@ export const denialTone = (reason: string) => (reason === 'wrong_password' || re
 export interface LineIP { ip: string; country: string; user_agent: string; last_seen: string; hits: number }
 export interface LineContext {
   at: string;
-  line: { id: number; username: string; status: string; exp_date: string | null; expired: boolean; is_trial: boolean; kind: string;
+  line: { id: number; username: string; status: string; exp_date: string | null; start_hours?: number; expired: boolean; is_trial: boolean; kind: string;
     max_connections: number; active: number; package: string; owner_id: number | null; owner_name: string; isp_lock: boolean; isp_name: string;
     allow_vpn: boolean; countries: string[]; created_at: string };
   ips: LineIP[]; denials: Denial[];

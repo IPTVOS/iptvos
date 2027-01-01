@@ -127,6 +127,25 @@ func TestEngine2VODLink(t *testing.T) {
 	if len(eng.calls) != 1 || eng.calls[0] != fmt.Sprintf("%d 1 198.51.100.7 0 %d false", u.ID, ep) {
 		t.Fatalf("the engine was asked %v", eng.calls)
 	}
+	// an activation code: its time starts with the first link, not with a HEAD request
+	if _, err := pool.Exec(ctx, `UPDATE users SET start_hours = 48, exp_date = now() + interval '300 days' WHERE id = $1`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	code, err := st.UserByID(ctx, u.ID)
+	if err != nil || code.PlayableUntil().After(time.Now().Add(49*time.Hour)) {
+		t.Fatalf("code: %+v, %v", code, err)
+	}
+	h.played(httptest.NewRequest("HEAD", "/movie/a/b/1.mp4", nil), code)
+	if now, err := st.UserByID(ctx, u.ID); err != nil || now.StartHours == nil {
+		t.Fatalf("a HEAD request started it: %+v, %v", now, err)
+	}
+	if h.engine2VODLink(req(false), code, 0, ep) == "" {
+		t.Fatal("no link for a code")
+	}
+	if now, err := st.UserByID(ctx, u.ID); err != nil || now.StartHours != nil || time.Until(*now.ExpDate) > 49*time.Hour {
+		t.Fatalf("not started: %+v, %v", now, err)
+	}
+	eng.calls = eng.calls[:1]
 	if got := h.engine2VODLink(req(true), u, 0, ep); got != "" {
 		t.Fatalf("an app session got the stream server: %q", got)
 	}

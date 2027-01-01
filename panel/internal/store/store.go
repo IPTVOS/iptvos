@@ -67,6 +67,12 @@ type User struct {
 	PlayScheme string `json:"play_scheme"`
 	// ParentPin: the parental PIN a MAG line's box gets ("" = 0000).
 	ParentPin string `json:"parent_pin"`
+	// StartHours: a line made with an activation code that nobody has played
+	// yet: the hours it gets when that happens; ExpDate is the day by which it
+	// has to (linecodes.go). nil: an ordinary line.
+	StartHours *int `json:"start_hours"`
+	// StartedAt is when the time of such a line began (nil: an ordinary line).
+	StartedAt *time.Time `json:"started_at"`
 }
 
 type Stream struct {
@@ -184,7 +190,7 @@ const userCols = `id, username, password, status, exp_date, max_connections,
 	active_connections, lang_preference, is_trial, created_at, owner_id, password_enc, package_id, notes,
 	adult_mode, adult_pin_hash, allowed_ips, allowed_countries, allowed_uas, kind, customer_id,
 	isp_lock, isp_asn, isp_name, allow_vpn, restream_package_id, extra_connections, COALESCE(portal_token, ''), external_ref, COALESCE(updated_at, created_at),
-	play_scheme, parent_pin`
+	play_scheme, parent_pin, start_hours, started_at`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
@@ -192,7 +198,7 @@ func scanUser(row pgx.Row) (*User, error) {
 		&u.MaxConnections, &u.ActiveConnections, &u.LangPreference, &u.IsTrial, &u.CreatedAt,
 		&u.OwnerID, &u.PasswordEnc, &u.PackageID, &u.Notes, &u.AdultMode, &u.AdultPinHash, &u.AllowedIPs, &u.AllowedCountries, &u.AllowedUAs, &u.Kind, &u.CustomerID,
 		&u.ISPLock, &u.ISPASN, &u.ISPName, &u.AllowVPN, &u.RestreamPackageID, &u.ExtraConnections, &u.PortalToken, &u.ExternalRef, &u.UpdatedAt,
-		&u.PlayScheme, &u.ParentPin)
+		&u.PlayScheme, &u.ParentPin, &u.StartHours, &u.StartedAt)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -352,6 +358,8 @@ type NewUser struct {
 	ExtraConnections int
 	// ExternalRef: the billing system's id of the line ("" = none).
 	ExternalRef string
+	// StartHours: its time starts when it is first played (0: at once).
+	StartHours int
 	// Also: what else the line is made with (network rules, PINs, VOD mode …),
 	// written in the same transaction (nil = nothing).
 	Also *UserPatch
@@ -399,13 +407,13 @@ func createUserTx(ctx context.Context, tx pgx.Tx, in NewUser, charge *LineCharge
 		penc = &in.PasswordEnc
 	}
 	u, err := scanUser(tx.QueryRow(ctx, `
-		INSERT INTO users (username, password, status, exp_date, max_connections, lang_preference, is_trial, owner_id, password_enc, package_id, notes, adult_mode, allowed_ips, allowed_countries, allowed_uas, kind, customer_id, restream_package_id, extra_connections, portal_token, external_ref, admin_notes)
+		INSERT INTO users (username, password, status, exp_date, max_connections, lang_preference, is_trial, owner_id, password_enc, package_id, notes, adult_mode, allowed_ips, allowed_countries, allowed_uas, kind, customer_id, restream_package_id, extra_connections, portal_token, external_ref, admin_notes, start_hours)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE(NULLIF($12, ''), 'allow'),
 		        COALESCE($13::text[], '{}'), COALESCE($14::text[], '{}'), COALESCE($15::text[], '{}'), COALESCE(NULLIF($16, ''), 'line'), $17, $18, $19,
-		        CASE WHEN $16 = 'mag' THEN $20 END, $21, $22)
+		        CASE WHEN $16 = 'mag' THEN $20 END, $21, $22, NULLIF($23::int, 0))
 		RETURNING `+userCols,
 		in.Username, in.PasswordHash, in.Status, in.ExpDate, in.MaxConnections, in.LangPreference, in.IsTrial,
-		in.OwnerID, penc, in.PackageID, in.Notes, in.AdultMode, in.AllowedIPs, in.AllowedCountries, in.AllowedUAs, in.Kind, in.CustomerID, in.RestreamPackageID, in.ExtraConnections, NewPortalToken(), in.ExternalRef, in.AdminNotes))
+		in.OwnerID, penc, in.PackageID, in.Notes, in.AdultMode, in.AllowedIPs, in.AllowedCountries, in.AllowedUAs, in.Kind, in.CustomerID, in.RestreamPackageID, in.ExtraConnections, NewPortalToken(), in.ExternalRef, in.AdminNotes, in.StartHours))
 	if err != nil {
 		return nil, err
 	}
@@ -491,7 +499,10 @@ func extendUserTx(ctx context.Context, tx pgx.Tx, id int64, days int, pkg *Packa
 	}
 	u, err := scanUser(tx.QueryRow(ctx, `
 		UPDATE users SET
-			exp_date = GREATEST(exp_date, now()) + make_interval(days => $2),
+			-- a code nobody has played yet gets more time, its last day to start stays
+			exp_date = CASE WHEN start_hours IS NULL THEN GREATEST(exp_date, now()) + make_interval(days => $2)
+			                ELSE GREATEST(exp_date, now() + make_interval(days => $2)) END,
+			start_hours = start_hours + $2 * 24,
 			package_id = COALESCE($3, package_id),
 			max_connections = CASE WHEN $4::int IS NULL THEN max_connections WHEN $4 = 0 THEN 0 ELSE $4 + extra_connections END,
 			trial_converted_at = CASE WHEN is_trial AND $3::int IS NOT NULL THEN now() ELSE trial_converted_at END,
@@ -943,6 +954,7 @@ func updateUser(ctx context.Context, q interface {
 			password        = COALESCE($2, password),
 			status          = COALESCE($3, status),
 			exp_date        = CASE WHEN $4 THEN $5 ELSE exp_date END,
+			start_hours     = CASE WHEN $4 THEN NULL ELSE start_hours END, -- a date set by hand counts from now
 			max_connections = COALESCE($6, max_connections),
 			lang_preference = COALESCE($7, lang_preference),
 			is_trial        = COALESCE($8, is_trial),
@@ -1230,7 +1242,7 @@ func (s *Store) SetupCounts(ctx context.Context) (SetupCounts, error) {
 // a running line whose owner's lines are paused is left out.
 func (s *Store) LinesDue(ctx context.Context, d time.Duration, paused func(owner int64) bool) (int, error) {
 	rows, err := s.pool.Query(ctx, `SELECT COALESCE(owner_id, 0), count(*) FILTER (WHERE exp_date > now()), count(*) FILTER (WHERE exp_date <= now())
-		FROM users WHERE NOT is_trial AND status NOT IN ('disabled', 'banned') AND exp_date > now() - $1::interval AND exp_date < now() + $1::interval
+		FROM users WHERE NOT is_trial AND status NOT IN ('disabled', 'banned') AND exp_date > now() - $1::interval AND exp_date < now() + $1::interval AND start_hours IS NULL
 		GROUP BY 1`, d)
 	if err != nil {
 		return 0, err

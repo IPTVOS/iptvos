@@ -27,8 +27,8 @@ type LineAccess struct {
 // resellers).
 func (s *Service) Access(ctx context.Context, u *store.User, base string) (*LineAccess, error) {
 	a := &LineAccess{Kind: u.Kind, Server: base, Account: base + "/account"}
-	if u.ExpDate != nil {
-		a.ExpDate = u.ExpDate.In(s.set.Get().Location()).Format("2006-01-02")
+	if end := u.PlayableUntil(); end != nil {
+		a.ExpDate = end.In(s.set.Get().Location()).Format("2006-01-02")
 	}
 	if u.Kind == "mag" {
 		tok, err := s.st.EnsurePortalToken(ctx, u)

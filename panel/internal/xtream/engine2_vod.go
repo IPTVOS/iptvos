@@ -49,6 +49,7 @@ func (h *Handler) engine2VOD(w http.ResponseWriter, r *http.Request, u *store.Us
 		if r.Method != http.MethodHead {
 			go h.countPlay(u.ID, itemID, episodeID)
 		}
+		h.played(r, u)
 		http.Redirect(w, r, dest, http.StatusFound)
 	}
 	return true
@@ -93,6 +94,7 @@ func (h *Handler) engine2VODLink(r *http.Request, u *store.User, itemID, episode
 	if !found || limited || err != nil {
 		return ""
 	}
+	h.played(r, u)
 	go h.countPlay(u.ID, itemID, episodeID)
 	return dest
 }
