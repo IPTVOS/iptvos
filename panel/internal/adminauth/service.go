@@ -342,6 +342,18 @@ func (s *Service) Protect(minRole string, next http.HandlerFunc) http.HandlerFun
 	return s.protect(minRole, true, next)
 }
 
+// ProtectLead admits the owner and admins: pages whose rights no area gives
+// to staff accounts.
+func (s *Service) ProtectLead(next http.HandlerFunc) http.HandlerFunc {
+	return s.Protect("admin", func(w http.ResponseWriter, r *http.Request) {
+		if p := PrincipalFrom(r.Context()); p != nil && p.Role == "staff" {
+			httpx.Error(w, r, s.b, http.StatusForbidden, "error.insufficient_role")
+			return
+		}
+		next(w, r)
+	})
+}
+
 // protectSelf is for endpoints that act on the caller's own account: any
 // role (including resellers) may write (CSRF header still required).
 func (s *Service) protectSelf(next http.HandlerFunc) http.HandlerFunc {

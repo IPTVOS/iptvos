@@ -30,6 +30,8 @@ func TestStaffAllows(t *testing.T) {
 		{"/api/admin/restream/7/ignore", true, true},
 		{"/api/admin/ops-incidents", false, false}, // servers: no right
 		{"/api/admin/features", false, true},       // monitor
+		{"/api/admin/tickets/kb", false, true},
+		{"/api/admin/tickets/mailbox", false, false}, // settings
 		{"/api/v1/whmcs-module/download", false, true},
 		{"/api/v1/sso", true, true},                       // via lines
 		{"/api/v1/storefront/external-urls", true, false}, // storefronts or billing: no right

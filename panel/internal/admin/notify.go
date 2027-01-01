@@ -23,13 +23,13 @@ import (
 //	GET    /api/admin/notify/stream-digest       the channel report (interval, threshold)
 //	PUT    /api/admin/notify/stream-digest
 func (h *Handler) registerNotify(mux *http.ServeMux) {
-	p := func(next http.HandlerFunc) http.HandlerFunc { return h.guard.Protect("admin", next) }
+	p := func(next http.HandlerFunc) http.HandlerFunc { return h.guard.ProtectLead(next) }
 	mux.HandleFunc("GET /api/admin/notify/channels", p(h.listNotify))
 	mux.HandleFunc("POST /api/admin/notify/channels", p(h.createNotify))
 	mux.HandleFunc("PATCH /api/admin/notify/channels/{id}", p(h.updateNotify))
 	mux.HandleFunc("DELETE /api/admin/notify/channels/{id}", p(h.deleteNotify))
 	mux.HandleFunc("POST /api/admin/notify/channels/{id}/test", p(h.testNotify))
-	mux.HandleFunc("POST /api/admin/notify/expiry-mails", p(h.sendExpiryMails))
+	mux.HandleFunc("POST /api/admin/notify/expiry-mails", h.guard.Protect("admin", h.sendExpiryMails)) // Settings › General, with the settings right
 	mux.HandleFunc("GET /api/admin/notify/stream-digest", p(func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]any{"digest": h.notify.DigestConfig(r.Context()), "intervals": notify.DigestIntervals})
 	}))

@@ -48,12 +48,12 @@ func (h *Handler) registerTickets(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/admin/tickets/{id}/actions", anyone(h.ticketAction))
 	mux.HandleFunc("GET /api/admin/tickets/{id}/files/{file}", anyone(h.ticketFile))
 	mux.HandleFunc("GET /api/admin/tickets/categories", anyone(h.ticketCategories))
-	mux.HandleFunc("POST /api/admin/tickets/categories", h.guard.Protect("admin", func(w http.ResponseWriter, r *http.Request) { h.saveTicketCategory(w, r, 0) }))
-	mux.HandleFunc("PUT /api/admin/tickets/categories/{id}", h.guard.Protect("admin", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/admin/tickets/categories", h.guard.ProtectLead(func(w http.ResponseWriter, r *http.Request) { h.saveTicketCategory(w, r, 0) }))
+	mux.HandleFunc("PUT /api/admin/tickets/categories/{id}", h.guard.ProtectLead(func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.Atoi(r.PathValue("id"))
 		h.saveTicketCategory(w, r, id)
 	}))
-	mux.HandleFunc("DELETE /api/admin/tickets/categories/{id}", h.guard.Protect("admin", h.deleteTicketCategory))
+	mux.HandleFunc("DELETE /api/admin/tickets/categories/{id}", h.guard.ProtectLead(h.deleteTicketCategory))
 	mux.HandleFunc("GET /api/admin/tickets/replies", anyone(h.ticketReplies))
 	mux.HandleFunc("POST /api/admin/tickets/replies", anyone(func(w http.ResponseWriter, r *http.Request) { h.saveTicketReply(w, r, 0) }))
 	mux.HandleFunc("PUT /api/admin/tickets/replies/{id}", anyone(func(w http.ResponseWriter, r *http.Request) {

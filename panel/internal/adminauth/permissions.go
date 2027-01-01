@@ -41,6 +41,7 @@ var areaOfPrefix = map[string][]string{
 
 // areaOfPart: a part of a prefix (<prefix>/<next>) that belongs to other areas.
 var areaOfPart = map[string][]string{
+	"tickets/mailbox":       {"settings"},           // Settings › E-mail
 	"status-page/incidents": {"support", "servers"}, // the public updates; servers: only of incidents the status watch opened (admin/statuspage.go)
 }
 
