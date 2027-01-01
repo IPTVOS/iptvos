@@ -49,9 +49,11 @@ func identityOf(name string, episode bool) []entryIdentity {
 		s = name
 	}
 	var season, number int
+	var more []int // further episodes in the same file
 	if episode {
 		if ep, ok := vodparse.EpisodeName(s); ok {
 			s, season, number = ep.Show, ep.Season, ep.Episode
+			more = ep.Numbers()[1:]
 			if ep.Year > 0 {
 				s += " (" + strconv.Itoa(ep.Year) + ")"
 			}
@@ -76,6 +78,12 @@ func identityOf(name string, episode bool) []entryIdentity {
 				out = append(out, entryIdentity{strings.Join(words[:i], " "), y, season, number})
 				break
 			}
+		}
+	}
+	for _, r := range out {
+		for _, n := range more { // "S01E01E02" is the second one, too
+			r.episode = n
+			out = append(out, r)
 		}
 	}
 	return out

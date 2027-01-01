@@ -30,6 +30,7 @@ import (
 func (e *Engine) VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip string, itemID, episodeID int64, hls bool) (dest string, limited, found bool, err error) {
 	num := uint64(vodMovieOffset + itemID)
 	if episodeID > 0 {
+		episodeID = e.fileEpisode(ctx, episodeID)
 		num = uint64(vodEpisodeOffset + episodeID)
 	}
 	e.untilFree(ctx, lineID, maxConn, ip, uplink.VODChannel(num), func() bool {
@@ -37,6 +38,25 @@ func (e *Engine) VODPlayURL(ctx context.Context, lineID int64, maxConn int, ip s
 		return limited
 	})
 	return dest, limited, found, err
+}
+
+// fileEpisode is the episode whose number the file of episode id plays under
+// on the stream servers: another one when it is the second in its file
+// ("S01E01E02", vodTitle), else id itself.
+func (e *Engine) fileEpisode(ctx context.Context, id int64) int64 {
+	ready := func(id int64) bool {
+		e.vod.mu.Lock()
+		defer e.vod.mu.Unlock()
+		_, ok := e.vod.byNum[uint64(vodEpisodeOffset+id)]
+		return ok
+	}
+	if ready(id) {
+		return id
+	}
+	if first, err := e.d.vodFirstEpisode(ctx, id); err == nil && first != 0 && ready(first) {
+		return first
+	}
+	return id
 }
 
 func (e *Engine) vodPlayURL(ctx context.Context, lineID int64, maxConn int, ip string, itemID, episodeID int64, num uint64, hls bool) (dest string, limited, found bool, err error) {

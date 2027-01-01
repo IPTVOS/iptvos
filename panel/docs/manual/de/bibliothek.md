@@ -239,7 +239,10 @@ freien Platz jedes Heimservers. Hinweise erscheinen, wenn etwas fehlt, z. B.:
 1. **Datei importieren**.
 2. **Bibliothek**: eine Bibliothek mit der Quelle „URLs“ für Filme oder
    Serien. Seriendateien brauchen Staffel und Folge im Namen, z. B.
-   `Muster Serie S01E02.mkv`.
+   `Muster Serie S01E02.mkv`. `Muster Serie E02.mkv` ist Staffel 1. Eine Datei
+   mit zwei Folgen (`Muster Serie S01E01E02.mkv`) spielt bei beiden. Mit
+   `{tmdb-12345}` im Namen nimmt das Panel genau diesen Titel aus TMDB, bei
+   Filmen und Serien.
 3. **Heimserver**: **Automatisch** (der Server mit VOD-Bibliothek und dem
    meisten freien Platz) oder ein bestimmter Server.
 4. **Quelle**:

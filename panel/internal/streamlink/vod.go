@@ -618,7 +618,8 @@ type vodNameError string
 func (e vodNameError) Error() string { return string(e) }
 
 // vodTitle makes a ready file a title of its library: a movie, or an
-// episode of a series (the season and episode from the file name). Its
+// episode of a series (the season and episode from the file name; a file of
+// two episodes plays for both). Its
 // metadata (TMDB) is fetched as for every remote title.
 func (e *Engine) vodTitle(ctx context.Context, f *VODFile) error {
 	st := store.New(e.o.Pool)
@@ -631,8 +632,8 @@ func (e *Engine) vodTitle(ctx context.Context, f *VODFile) error {
 		if !ok {
 			return vodNameError("no season and episode in the file name")
 		}
-		t = store.RemoteTitle{Title: ep.Show, Year: ep.Year,
-			Episodes: []store.RemoteEpisode{{Season: ep.Season, Episode: ep.Episode, URL: src, Container: "mp4", Runtime: runtime, Key: "ep"}}}
+		t = store.RemoteTitle{Title: ep.Show, Year: ep.Year, TMDB: vodparse.Parse(f.Name, false).TMDB,
+			Episodes: store.EpisodesIn(ep, store.RemoteEpisode{URL: src, Container: "mp4", Runtime: runtime, Key: "ep"})}
 	} else {
 		info := vodparse.Parse(f.Name, false)
 		title, year := info.Title, info.Year

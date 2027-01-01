@@ -74,13 +74,31 @@ func TestEpisodeName(t *testing.T) {
 		"Quiet Valley S01EP02 - Arrival":  {Show: "Quiet Valley", Season: 1, Episode: 2, Title: "Arrival"},
 		"Quiet Valley S01.Ep.2":           {Show: "Quiet Valley", Season: 1, Episode: 2},
 		"Quiet Valley - S01 - E02":        {Show: "Quiet Valley", Season: 1, Episode: 2},
+		// several episodes in one file
+		"Quiet Valley S01E01E02":                 {Show: "Quiet Valley", Season: 1, Episode: 1, Last: 2},
+		"Quiet Valley S01E01-E03 - Arrival":      {Show: "Quiet Valley", Season: 1, Episode: 1, Last: 3, Title: "Arrival"},
+		"Quiet.Valley.S01E01E02E03.1080p":        {Show: "Quiet Valley", Season: 1, Episode: 1, Last: 3, Title: "1080p"},
+		"Quiet Valley S01E09-10":                 {Show: "Quiet Valley", Season: 1, Episode: 9, Last: 10},
+		"Quiet Valley S01E01 - E02":              {Show: "Quiet Valley", Season: 1, Episode: 1, Last: 2},
+		"Quiet Valley S01E01-720p":               {Show: "Quiet Valley", Season: 1, Episode: 1, Title: "720p"},
+		"Quiet Valley S01E05 - E2 and the Storm": {Show: "Quiet Valley", Season: 1, Episode: 5, Title: "E2 and the Storm"},
+		"Quiet Valley S01E01 - 02 Hours":         {Show: "Quiet Valley", Season: 1, Episode: 1, Title: "02 Hours"},
+		// other ways to write them
+		"Quiet Valley T01E05":                       {Show: "Quiet Valley", Season: 1, Episode: 5},
+		"ES - Quiet Valley (2019) T2 E11":           {Show: "Quiet Valley", Year: 2019, Season: 2, Episode: 11},
+		"Quiet Valley 2. Staffel 5. Folge":          {Show: "Quiet Valley", Season: 2, Episode: 5},
+		"Quiet Valley - 2. Staffel, 5. Folge 1080p": {Show: "Quiet Valley", Season: 2, Episode: 5, Title: "1080p"},
+		"Valley.5.Staffel.1.Folge.7":                {Show: "Valley 5", Season: 1, Episode: 7},
+		"Quiet Valley E05":                          {Show: "Quiet Valley", Season: 1, Episode: 5, Loose: true},
+		"Quiet.Valley.EP05.1080p":                   {Show: "Quiet Valley", Season: 1, Episode: 5, Title: "1080p", Loose: true},
 	} {
 		got, ok := EpisodeName(name)
 		if !ok || got != want {
 			t.Errorf("%q: %+v %v, want %+v", name, got, ok, want)
 		}
 	}
-	for _, name := range []string{"A Film (2020)", "S01 E02", "Show Season 1", "Sezon 1 Bölüm 2", "Apollo S5 Epilogue 2", "Type S3 - Edition 2"} {
+	for _, name := range []string{"A Film (2020)", "S01 E02", "Show Season 1", "Sezon 1 Bölüm 2", "Apollo S5 Epilogue 2", "Type S3 - Edition 2",
+		"Show Season 2 E05", "Show S2 - Part E05", "Agent E5", "E05", "Type E05x"} {
 		if got, ok := EpisodeName(name); ok {
 			t.Errorf("%q: %+v, want no episode", name, got)
 		}

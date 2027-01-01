@@ -228,7 +228,10 @@ example:
 1. **Import file**.
 2. **Library**: a library with the source "URLs" for movies or series. Series
    files need the season and episode in their name, e.g.
-   `Sample Show S01E02.mkv`.
+   `Sample Show S01E02.mkv`. `Sample Show E02.mkv` is season 1. A file with two
+   episodes (`Sample Show S01E01E02.mkv`) plays for both. With
+   `{tmdb-12345}` in the name the panel takes exactly that title from TMDB, for
+   movies and series.
 3. **Home server**: **Automatic** (the server with a VOD library that has the
    most free space) or a particular server.
 4. **Source**:

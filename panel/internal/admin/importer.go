@@ -932,8 +932,8 @@ func planImport(entries []store.ImportEntry, matches []*dupMatch, targets map[gk
 				if st.title.Poster == "" && validLogo(e.Logo) {
 					st.title.Poster = e.Logo
 				}
-				st.title.Episodes = append(st.title.Episodes, store.RemoteEpisode{Season: ep.Season, Episode: ep.Episode, Title: ep.Title, URL: e.URL, SourceName: e.Name,
-					Request: store.SourceRequest{UserAgent: e.UserAgent, Referer: e.Referer}})
+				st.title.Episodes = append(st.title.Episodes, store.EpisodesIn(ep, store.RemoteEpisode{Title: ep.Title, URL: e.URL, SourceName: e.Name,
+					Request: store.SourceRequest{UserAgent: e.UserAgent, Referer: e.Referer}})...)
 				if m != nil && (m.By == "url" || m.By == "stream") {
 					p.moved[e.URL] = append(p.moved[e.URL], m.ID) // imported before as a film: the episode replaces it
 				}
