@@ -121,7 +121,7 @@ func (h *Handler) checkCloudflare(w http.ResponseWriter, r *http.Request) {
 		out = append(out, c)
 	}
 	if anyProxied && !mode {
-		general = append(general, domains.Finding{Key: "mode_off", Level: domains.LevelBad, Fix: &domains.Fix{ID: "mode", Setting: "cf_mode", From: "off", To: "on"}})
+		general = append(general, domains.Finding{Key: "mode_off", Level: domains.LevelWarn, Fix: &domains.Fix{ID: "mode", Setting: "cf_mode", From: "off", To: "on"}})
 		bad++
 	}
 	// the stream servers' names: video does not run through Cloudflare's proxy

@@ -1,5 +1,23 @@
+import { api, ApiError } from './api';
+
+/**
+ * Cloudflare in front of the panel refuses a large upload with a page of its own, after the
+ * browser has sent it. The panel knows whether this session comes through Cloudflare: a file
+ * above its limit is refused here first, with the panel's own words. Anything but that refusal
+ * (no right to ask, an old core) lets the upload go on.
+ */
+export async function fitsProxy(size: number): Promise<void> {
+  if (size <= 100 << 20) return;
+  try {
+    await api('GET', `/api/admin/origin/upload?size=${size}`, undefined, { silent401: true });
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 413) throw e;
+  }
+}
+
 /** Sends a file as the request body with progress (fetch has no upload progress). */
-export function uploadFile<T = unknown>(path: string, file: File, onProgress?: (sent: number) => void): Promise<T> {
+export async function uploadFile<T = unknown>(path: string, file: File, onProgress?: (sent: number) => void): Promise<T> {
+  await fitsProxy(file.size);
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', path);
