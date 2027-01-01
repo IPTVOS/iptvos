@@ -435,6 +435,23 @@ einem Posterbild; ein Server, in dessen Agent-Konfiguration sie bewusst
 ausgeschaltet sind, behält das. Beim Verschieben (siehe „Auf einen anderen
 Server verschieben“) ziehen vorhandene Untertitel mit.
 
+Untertiteldateien, die auf dem Server neben einem Film oder einer Folge liegen,
+werden ebenfalls übernommen, `.srt` und `.vtt`:
+
+| Datei | Wird zu |
+| --- | --- |
+| `Film.srt` | Untertitel ohne Sprachangabe |
+| `Film.de.srt`, `Film.ger.srt`, `Film.deutsch.srt` | Deutsche Untertitel |
+| `Film.de.forced.srt` | Deutsche Untertitel nur für fremdsprachige Stellen |
+| `Subs/German.srt` | Deutsche Untertitel, wenn der Film das einzige Video in seinem Ordner ist |
+
+Der Name davor muss der des Videos sein. Die Dateien müssen da sein, **wenn das
+Video importiert wird**: Kopiere sie vorher oder zusammen mit ihm. Eine später
+hinzugefügte wird nicht übernommen. Am besten ist UTF-8; eine ältere Datei in
+einer anderen Kodierung wird nach der Sprache in ihrem Namen umgewandelt.
+Dateien über 8 MB und solche ohne lesbare Zeiten bleiben weg, der Film wird
+trotzdem importiert.
+
 ---
 
 ## 5. Filme und Serien

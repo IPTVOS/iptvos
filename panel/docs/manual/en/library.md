@@ -410,6 +410,22 @@ HLS version of each movie and a poster image; a server whose agent
 configuration switched them off on purpose keeps that. A move (see "Moving to
 another server") takes existing subtitles along.
 
+Subtitle files that lie next to a movie or an episode on the server are taken
+too, `.srt` and `.vtt`:
+
+| File | Becomes |
+| --- | --- |
+| `Movie.srt` | Subtitles without a language |
+| `Movie.en.srt`, `Movie.eng.srt`, `Movie.english.srt` | English subtitles |
+| `Movie.en.forced.srt` | English subtitles for the foreign parts only |
+| `Subs/English.srt` | English subtitles, when the movie is the only video in its folder |
+
+The name in front has to be the video's own. The files have to be there
+**when the video is imported**: copy them first or together with it. One that
+is added later is not picked up. UTF-8 is best; an older file in another
+encoding is converted by the language in its name. Files over 8 MB and ones
+without readable times are left out, the movie is imported all the same.
+
 ---
 
 ## 5. Movies and series

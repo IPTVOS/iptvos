@@ -67,6 +67,7 @@ type Subtitle struct {
 	File     string `json:"file"` // relative to the job's directory
 	Language string `json:"language,omitempty"`
 	Codec    string `json:"codec"`
+	Forced   bool   `json:"forced,omitempty"` // only what is foreign in the film
 }
 
 // Output is what an imported file became, under the library directory.
@@ -104,6 +105,8 @@ type Job struct {
 	// subtitles of a file copied from another server, which vod.mp4 does
 	// not carry); Derive takes them as the file's subtitles.
 	Subs []Subtitle `json:"subs,omitempty"`
+	// Sidecars are the subtitle files next to the source, read for Derive.
+	Sidecars []Sidecar `json:"-"`
 	// Pinned: Config.Pin opened the source when it was added; it is never
 	// read by its path, also when Pin no longer knows it (fails closed).
 	Pinned  bool      `json:"pinned,omitempty"`
@@ -969,6 +972,9 @@ func (p *Pipeline) derive(j *Job) error {
 		}
 		defer done()
 		ctx, dj.Source = c, src
+	}
+	if len(j.Subs) == 0 { // a copy from another server brings them itself
+		dj.Sidecars = sidecars(j.Source, func(path string) (*os.File, error) { return p.open(path, j.Pinned) })
 	}
 	if err := p.media.Derive(ctx, dj, mp4, dir, out); err != nil {
 		return fmt.Errorf("derive: %w", err)
