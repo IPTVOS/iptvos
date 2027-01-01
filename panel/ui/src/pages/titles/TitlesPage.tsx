@@ -96,7 +96,7 @@ export function Tile({ it, selected, onToggle, selecting }: { it: Title; selecte
       </Link>
       {!it.stream_id && <button type="button" onClick={onToggle} aria-label={t('admin.select')} aria-pressed={selected}
         className={cn('absolute top-1.5 left-1.5 flex size-6 items-center justify-center rounded-md border transition-opacity',
-          selected ? 'border-primary bg-primary text-white opacity-100' : 'border-white/70 bg-black/40 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+          selected ? 'border-primary bg-primary text-white opacity-100' : 'border-white/70 bg-black/40 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
           selecting && 'opacity-100')}>
         {selected && <Check className="size-3.5" strokeWidth={3} />}
       </button>}
